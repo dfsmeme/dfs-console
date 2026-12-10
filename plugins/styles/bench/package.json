@@ -1,0 +1,9 @@
+{
+  "name": "effect-bench",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "render": "npx --yes hyperframes@0.10.6 render",
+    "snapshot": "npx --yes hyperframes@0.10.6 snapshot"
+  }
+}

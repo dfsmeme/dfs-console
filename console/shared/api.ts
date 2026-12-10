@@ -1,0 +1,916 @@
+import type {
+  Engine,
+  Language,
+  LocalizedText,
+  MessageDelivery,
+  PickInfo,
+  SettingApplies,
+  SettingInput,
+  SettingValue,
+  ViewLinkTarget,
+} from '@dfs/contracts'
+import type { UpdateState } from '@dfs/contracts/desktop'
+
+export type { MessageDelivery, PickInfo, SettingApplies, SettingInput, SettingValue, UpdateState }
+
+export interface ProjectSummary {
+  id: string
+  name: string
+  title: string | null
+  dir: string
+  openedAt: number | null
+  problem: string | null
+}
+
+export interface ProjectList {
+  projects: ProjectSummary[]
+  home: string
+  newProjectsDir: string
+}
+
+export interface ProjectDetail {
+  id: string
+  name: string
+  dir: string
+}
+
+export interface ThreadExample {
+  stage: string
+  plugin: string
+  icon: string | null
+  name: LocalizedText
+  text: LocalizedText
+}
+
+export interface SessionInfo {
+  device: { id: string; name: string }
+  host: { name: string }
+}
+
+export interface DesktopInfo {
+  desktop: boolean
+}
+
+export type PairResponse = { ok: true; device: { id: string; name: string } } | { ok: false; error: string }
+
+export type AddProjectResponse = { ok: true; id: string; name: string; existed: boolean } | { ok: false; error: string }
+
+export interface BrowseEntry {
+  name: string
+  path: string
+  video: boolean
+  home: boolean
+}
+
+export type BrowseResponse =
+  | {
+      ok: true
+      dir: string
+      video: boolean
+      home: boolean
+      entries: BrowseEntry[]
+      truncated: boolean
+    }
+  | { ok: false; error: string }
+
+export interface NewProjectInfo {
+  dir: string
+  nextNumber: string
+  problem: string | null
+  problemInSettings: boolean
+  lastEngine: Engine | null
+}
+
+export interface CreateProjectBody {
+  number: string
+  slug: string
+  title?: string
+  engine: Engine
+}
+
+export interface RetryCreationBody {
+  name: string
+}
+
+export type CreationStep = 'files' | 'git' | 'engine' | 'gsap' | 'commit'
+
+export interface CreationProgress {
+  name: string
+  engine: Engine
+  step: CreationStep
+  line: string | null
+}
+
+export type CreateProjectResponse =
+  | { ok: true; id: string; name: string }
+  | { ok: false; error: string; cleanup: string | null; retry: string | null; step: CreationStep | null }
+
+export type OnboardingItemId = 'git' | 'node' | 'npm' | 'assistant' | 'tailscale'
+
+export interface OnboardingLink {
+  label: LocalizedText
+  url: string
+}
+
+export interface OnboardingItem {
+  id: OnboardingItemId
+  name: string
+  optional: boolean
+  ok: boolean
+  found: string | null
+  purpose: string
+  missing: string
+  links: OnboardingLink[]
+}
+
+export interface OnboardingReport {
+  items: OnboardingItem[]
+  projectsDir: { path: string; problem: string | null }
+  checkedAt: number
+  seen: boolean
+}
+
+export interface PairingLink {
+  kind: 'tailnet' | 'local' | 'lan'
+  url: string
+  qrSvg: string
+}
+
+export interface PairingOffer {
+  code: string
+  expiresAt: number
+  links: PairingLink[]
+  origin: string
+  tailnetProblem: string | null
+}
+
+export interface ThirdPartyPackage {
+  name: string
+  version: string
+  license: string | null
+  url: string
+}
+
+export interface ThirdPartyFile {
+  version: string
+  edition: 'personal' | 'release'
+  source: 'workspace' | 'installed'
+  packages: ThirdPartyPackage[]
+}
+
+export interface NoticeState {
+  accepted: number | null
+}
+
+export interface DeviceSummary {
+  id: string
+  name: string
+  pairedAt: number
+  lastUsedAt: number
+  current: boolean
+}
+
+export type PluginState = 'stopped' | 'starting' | 'running' | 'failed'
+
+export type PluginScope = 'project' | 'global'
+
+export type SidebarEntry = 'page' | 'panel'
+
+export interface PluginWindowFiles {
+  extensions: string[]
+  dirs: string[] | null
+}
+
+export interface PluginWindowStatus {
+  id: string
+  name: LocalizedText
+  icon: string | null
+  viewUrl: string
+  key: string | null
+  newTab: boolean
+  files: PluginWindowFiles | null
+}
+
+export type LocatedFile =
+  | { state: 'file' | 'dir'; path: string }
+  | { state: 'missing'; path: string }
+  | { state: 'outside'; path: string }
+
+export interface PluginStatus {
+  projectId: string | null
+  pluginId: string
+  name: LocalizedText
+  description: LocalizedText | null
+  icon: string | null
+  scope: PluginScope
+  sidebar: SidebarEntry | null
+  panel: boolean
+  state: PluginState
+  base: string
+  viewUrl: string
+  windows: PluginWindowStatus[]
+  reason: string | null
+  logTail: string[]
+}
+
+export interface OpenProjectResponse {
+  project: ProjectDetail
+  plugins: PluginStatus[]
+}
+
+export type StorageMoveState = 'pausing' | 'moving' | 'verifying' | 'done' | 'failed'
+
+export type StorageMoveMode = 'rename' | 'copy'
+
+export interface StorageMove {
+  from: string
+  to: string
+  state: StorageMoveState
+  mode: StorageMoveMode | null
+  doneBytes: number
+  totalBytes: number
+  doneFiles: number
+  totalFiles: number
+  current: string | null
+  error: string | null
+  leftovers: string[]
+  startedAt: number
+  endedAt: number | null
+}
+
+export interface StorageUser {
+  id: string
+  name: LocalizedText
+  prefix: string
+}
+
+export interface StorageStatus {
+  kind: 'local'
+  dir: string
+  defaultDir: string
+  free: number | null
+  problem: string | null
+  users: StorageUser[]
+  move: StorageMove | null
+}
+
+export type StorageChangeResponse = { ok: true; status: StorageStatus } | { ok: false; error: string }
+
+export interface CreatedNotice {
+  projectId: string
+  threadId: string
+  turnId: string
+  targets: ViewLinkTarget[]
+}
+
+export type ConsoleEvent =
+  | { type: 'plugin'; status: PluginStatus }
+  | ({ type: 'created' } & CreatedNotice)
+  | { type: 'storage'; storage: StorageStatus }
+  | { type: 'creation'; creation: CreationProgress }
+  | { type: 'thread'; thread: ThreadSummary }
+  | { type: 'thread-deleted'; threadId: string; projectId: string }
+  | { type: 'project-deleted'; projectId: string }
+  | { type: 'settings'; settings: SettingInfo[] }
+  | { type: 'providers'; providers: ProviderStatus[] }
+  | { type: 'climb'; climbId: string; projectId: string; threadId: string }
+  | { type: 'build'; build: string | null }
+
+export const CONSOLE_SETTINGS = {
+  newProjectsDir: 'console.newProjectsDir',
+  tailnet: 'console.tailnet',
+  lanDirect: 'console.lanDirect',
+  language: 'console.language',
+} as const
+
+export const THEMES = ['light', 'dark', 'system'] as const
+export type Theme = (typeof THEMES)[number]
+
+export type SettingSource = 'default' | 'stored' | 'env'
+
+export type SettingJson = SettingValue | null | SettingJson[] | { [key: string]: SettingJson }
+
+export type SettingInputInfo = SettingInput | { type: 'json' }
+
+export interface SettingNote {
+  tone: 'info' | 'warning'
+  text: string
+  link: string | null
+}
+
+export interface SettingInfo {
+  key: string
+  section: string
+  label: LocalizedText
+  description: LocalizedText | null
+  group: LocalizedText | null
+  input: SettingInputInfo
+  path: boolean
+  defaultValue: SettingJson
+  applies: SettingApplies
+  env: string | null
+  value: SettingJson
+  source: SettingSource
+  note: SettingNote | null
+  pendingRestarts: number
+}
+
+export interface SettingsSectionInfo {
+  id: string
+  title: LocalizedText
+  problem: string | null
+  icon?: string | null
+}
+
+export interface AgentSkillView {
+  plugin: string
+  source: LocalizedText
+  name: string
+  title: string
+  summary: string
+  text: string
+  chars: number
+  problem: string | null
+  removedAt: number | null
+}
+
+export interface OpeningTopicView {
+  id: string
+  title: string
+  summary: string
+  source: LocalizedText | null
+  provider: ProviderId | null
+  engines: Engine[] | null
+  text: string
+  chars: number
+  problem: string | null
+}
+
+export interface AgentInstructionsView {
+  language: Language
+  skills: AgentSkillView[]
+  opening: OpeningTopicView[]
+  problems: { plugin: string; source: LocalizedText; problem: string }[]
+}
+
+export interface SettingsSnapshot {
+  sections: SettingsSectionInfo[]
+  settings: SettingInfo[]
+}
+
+export type SettingResponse = { ok: true; setting: SettingInfo } | { ok: false; error: string }
+
+export interface SettingRestartResponse {
+  restarted: number
+}
+
+export interface ApiError {
+  error: string
+}
+
+export const THREAD_TITLE_MAX = 200
+
+export const PROVIDER_IDS = ['claude', 'codex', 'antigravity', 'pi'] as const
+export type ProviderId = (typeof PROVIDER_IDS)[number]
+
+export const PERMISSION_MODES = ['supervised', 'auto-accept-edits', 'auto', 'full-access'] as const
+export type PermissionMode = (typeof PERMISSION_MODES)[number]
+
+export interface ModelOption {
+  id: string
+  name: string
+  description: string | null
+  efforts: string[]
+  defaultEffort: string | null
+  fast: boolean
+  ultracode: boolean
+}
+
+export interface ModelTraits {
+  effort: string | null
+  fast: boolean
+  ultracode: boolean
+}
+
+export const DEFAULT_MODEL_TRAITS: ModelTraits = { effort: null, fast: false, ultracode: false }
+
+export const PROVIDERS_SECTION = 'providers'
+
+export const PROVIDER_SETTING_NAMES = [
+  'enabled',
+  'binaryPath',
+  'homePath',
+  'launchArgs',
+  'environment',
+  'accentColor',
+  'hiddenModels',
+  'modelOrder',
+  'favoriteModels',
+  'customModels',
+  'autoCompactWindow',
+  'updateChannel',
+  'authMode',
+  'credentials',
+] as const
+export type ProviderSettingName = (typeof PROVIDER_SETTING_NAMES)[number]
+
+export function providerSettingKey(provider: ProviderId, name: ProviderSettingName) {
+  return `providers.${provider}.${name}`
+}
+
+export interface ProviderEnvironmentVariable {
+  name: string
+  sensitive: boolean
+  value?: string
+}
+
+export interface CustomModel {
+  id: string
+  name: string
+}
+
+export interface ProviderAccount {
+  email: string | null
+  plan: string | null
+}
+
+export type VersionAdvisoryStatus = 'current' | 'behind' | 'unknown'
+
+export interface ProviderVersionAdvisory {
+  status: VersionAdvisoryStatus
+  latestVersion: string | null
+  method: string
+  command: string | null
+  canUpdate: boolean
+  message: string | null
+}
+
+export type ProviderUpdateStatus = 'running' | 'succeeded' | 'failed' | 'unchanged'
+
+export interface ProviderUpdateState {
+  status: ProviderUpdateStatus
+  message: string
+  output: string | null
+  startedAt: number
+  finishedAt: number | null
+}
+
+export interface ProviderStatus {
+  id: ProviderId
+  name: string
+  enabled: boolean
+  installed: boolean
+  executable: string | null
+  version: string | null
+  loggedIn: boolean
+  account: ProviderAccount | null
+  models: ModelOption[]
+  defaultModel: string | null
+  problem: string | null
+  problemAction?: 'settings'
+  checkedAt: number
+  advisory: ProviderVersionAdvisory | null
+  update: ProviderUpdateState | null
+  codexAuth?: CodexAuthState
+}
+
+export type CodexAuthMethod = 'chatgpt' | 'apiKey'
+
+export type CodexAuthActionResponse =
+  | { ok: true; flowId?: string; url?: string; warning?: string | null }
+  | { ok: false; error: string }
+
+export interface CodexAccountInfo {
+  clientId: string
+  email: string | null
+  plan: string | null
+  signedIn: boolean
+  active: boolean
+  planUsage: boolean
+}
+
+export interface CodexAuthState {
+  method: CodexAuthMethod | null
+  apiKey: boolean
+  accounts: CodexAccountInfo[]
+  pending: { flowId: string; url: string; startedAt: number } | null
+  error: string | null
+  notice: string | null
+}
+
+export type UpdateProviderResponse = { ok: true } | { ok: false; error: string }
+
+export interface ComposerDefaults {
+  provider: ProviderId
+  permissionMode: PermissionMode
+  models: Partial<Record<ProviderId, string>>
+  efforts: Partial<Record<ProviderId, string>>
+}
+
+export interface ProvidersResponse {
+  providers: ProviderStatus[]
+  defaults: ComposerDefaults
+}
+
+export type ThreadState = 'idle' | 'running' | 'waiting'
+
+export const CONSOLE_MCP_NAME = 'console'
+export const THREAD_WINDOW = 'console.thread'
+export const MAX_SUBTASK_DEPTH = 3
+
+export const SUBTASK_STATUSES = ['running', 'completed', 'failed', 'interrupted', 'cancelled'] as const
+export type SubtaskStatus = (typeof SUBTASK_STATUSES)[number]
+
+export const SUBTASK_ISOLATIONS = ['shared', 'worktree'] as const
+export type SubtaskIsolation = (typeof SUBTASK_ISOLATIONS)[number]
+
+export interface ThreadWorktree {
+  branch: string
+  dir: string
+}
+
+export interface SubtaskSummary {
+  id: string
+  status: SubtaskStatus
+  result: string | null
+  finishedAt: number | null
+}
+
+export interface ThreadSummary extends ModelTraits {
+  id: string
+  projectId: string
+  provider: ProviderId
+  model: string
+  permissionMode: PermissionMode
+  title: string
+  createdAt: number
+  updatedAt: number
+  state: ThreadState
+  pinned: boolean
+  archived: boolean
+  parentId: string | null
+  subtask: SubtaskSummary | null
+  worktree: ThreadWorktree | null
+}
+
+export interface SubtaskNote {
+  taskId: string
+  threadId: string
+  title: string
+  status: SubtaskStatus | 'question'
+}
+
+export interface ThreadSender {
+  threadId: string
+  title: string
+}
+
+export type ItemStatus = 'running' | 'completed' | 'failed' | 'declined' | 'interrupted'
+
+export type SteerState = 'pending' | 'delivered' | 'resent' | 'dropped'
+
+export interface FileChange {
+  path: string
+  movePath?: string
+  kind: 'add' | 'update' | 'delete'
+  diff: string | null
+}
+
+export interface ToolImage {
+  hash: string
+  mimeType: string
+  caption: string | null
+}
+
+export interface PlanStep {
+  text: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export type ThreadItem =
+  | {
+      type: 'user'
+      text: string
+      note?: string
+      card?: LegacyHandoffCard
+      cards?: HandoffCard[]
+      pick?: PickInfo
+      images?: ToolImage[]
+      steer?: SteerState
+      context?: string
+      contextSummary?: string
+      subtasks?: SubtaskNote[]
+      from?: ThreadSender
+    }
+  | { type: 'assistant'; text: string; streaming: boolean }
+  | { type: 'reasoning'; text: string; streaming: boolean }
+  | { type: 'command'; command: string; output: string; exitCode: number | null; status: ItemStatus }
+  | { type: 'file_change'; changes: FileChange[]; status: ItemStatus; error?: string }
+  | { type: 'file_read'; tool: string; target: string; status: ItemStatus }
+  | {
+      type: 'tool'
+      name: string
+      title?: string
+      input: string
+      output: string
+      status: ItemStatus
+      images?: ToolImage[]
+    }
+  | { type: 'plan'; explanation: string | null; steps: PlanStep[] }
+  | { type: 'notice'; tone: 'info' | 'warning' | 'error'; text: string }
+  | CardItem
+
+export interface CardItem {
+  type: 'card'
+  plugin: string
+  window: string
+  key: string | null
+  params: Record<string, string>
+  title: string
+}
+
+export type TurnFileStatus = 'added' | 'modified' | 'deleted' | 'renamed'
+
+export interface PluginRef {
+  id: string
+  name: LocalizedText
+}
+
+export interface TurnFile {
+  path: string
+  previousPath: string | null
+  status: TurnFileStatus
+  additions: number | null
+  deletions: number | null
+  plugin?: PluginRef
+}
+
+export type TurnEvent =
+  | { type: 'started' }
+  | { type: 'completed' }
+  | { type: 'interrupted'; reason: string | null }
+  | { type: 'failed'; error: string }
+  | {
+      type: 'changes'
+      files: TurnFile[]
+      ownerEdits: string[]
+      uncertain?: string[]
+      plugins?: PluginTurnChange[]
+    }
+  | { type: 'undone'; paths: string[]; kept?: string[]; plugins?: PluginTurnUndone[] }
+
+export interface PluginTurnChange {
+  plugin: string
+  name: LocalizedText
+  summary: string | null
+  items: string[]
+}
+
+export interface PluginTurnUndone {
+  plugin: string
+  name: LocalizedText
+  summary: string | null
+}
+
+export interface TurnChanges {
+  turnId: string
+  files: TurnFile[]
+  ownerEdits: string[]
+  uncertain: string[]
+  plugins: PluginTurnChange[]
+  undone: boolean
+}
+
+export interface TurnPatch {
+  path: string
+  patch: string
+  binary: boolean
+  truncated: boolean
+}
+
+export interface UndoConflict {
+  path: string
+  reason: string
+  lines: { start: number; end: number } | null
+  excerpt: string | null
+}
+
+export interface UndoConfirm {
+  plugin: string
+  name: LocalizedText
+  items: string[]
+}
+
+export type UndoResponse =
+  | { ok: true; paths: string[]; kept: string[]; plugins: PluginTurnUndone[] }
+  | { ok: false; error: string; conflicts: UndoConflict[]; confirm?: UndoConfirm[] }
+
+export type ApprovalDecision = 'accept' | 'decline' | 'cancel'
+
+export interface QuestionOption {
+  label: string
+  description: string
+  preview?: string
+}
+
+export interface Question {
+  header: string
+  question: string
+  options: QuestionOption[]
+  multiSelect: boolean
+}
+
+export interface QuestionAnswer {
+  picked: string[]
+  other: string | null
+  note: string | null
+}
+
+export type ApprovalRequest =
+  | { kind: 'command'; command: string; cwd: string | null; reason: string | null }
+  | { kind: 'file_change'; changes: FileChange[]; reason: string | null }
+  | { kind: 'tool'; name: string; input: string; reason: string | null }
+  | { kind: 'permissions'; permissions: string; reason: string | null }
+  | { kind: 'question'; questions: Question[] }
+
+export type ApprovalEvent =
+  | ({ state: 'pending'; turnId: string; itemId: string | null } & ApprovalRequest)
+  | {
+      state: 'resolved'
+      decision: ApprovalDecision | 'expired'
+      feedback: string | null
+      answers?: QuestionAnswer[]
+      answeredBy?: ThreadSender
+    }
+
+export interface LastReply {
+  lead: string | null
+}
+
+export interface PendingApprovalView {
+  approvalId: string
+  threadId: string
+  itemId: string | null
+  request: ApprovalRequest
+}
+
+export type ThreadEvent =
+  | { seq: number; threadId: string; kind: 'item'; itemId: string; turnId: string; at: number; data: ThreadItem }
+  | { seq: number; threadId: string; kind: 'turn'; itemId: string; turnId: string; at: number; data: TurnEvent }
+  | { seq: number; threadId: string; kind: 'approval'; itemId: string; turnId: string; at: number; data: ApprovalEvent }
+
+export interface ThreadBacklog {
+  kind: 'backlog'
+  seq: number
+  events: ThreadEvent[]
+}
+
+export type ThreadStreamMessage = ThreadEvent | ThreadBacklog
+
+export interface ThreadSettings extends Partial<ModelTraits> {
+  model: string
+  permissionMode: PermissionMode
+}
+
+export interface UploadImage {
+  data: string
+  mimeType: string
+}
+
+export const HANDOFF_CARD_LIMIT = 5
+
+export interface LegacyHandoffCard {
+  title: string
+  text: string
+}
+
+export interface HandoffCard {
+  title: string
+  text: string
+  pick?: PickInfo
+  images?: ToolImage[]
+  omittedImages?: number
+}
+
+export type HandOffResponse = { ok: true; thread: ThreadSummary; link: string } | { ok: false; error: string }
+
+export interface HandoffCardInput {
+  title: string
+  text: string
+  pick?: PickInfo | null
+  images?: UploadImage[]
+  omittedImages?: number
+  request?: string
+}
+
+export interface MessageInput {
+  text: string
+  cards?: HandoffCardInput[]
+  pick?: PickInfo | null
+  images?: UploadImage[]
+  context?: string
+  contextSummary?: string
+}
+
+export interface CreateThreadBody extends ThreadSettings, MessageInput {
+  provider: ProviderId
+}
+
+export interface SendMessageBody extends MessageInput {
+  steer?: boolean
+}
+
+export interface SendMessageResponse {
+  thread: ThreadSummary
+  delivery: MessageDelivery
+}
+
+export interface PinThreadBody {
+  pinned: boolean
+}
+
+export interface ArchiveThreadBody {
+  archived: boolean
+}
+
+export type ThreadChangeResponse = { ok: true; thread: ThreadSummary } | { ok: false; error: string }
+
+export interface WorktreeLeftover {
+  branch: string
+  dir: string
+  commits: string[]
+  commitCount: number
+  uncommitted: string[]
+  uncommittedCount: number
+}
+
+export interface ThreadDeletePreview {
+  worktree: (ThreadWorktree & { removed: boolean; leftover: WorktreeLeftover | null }) | null
+}
+
+export interface DeleteThreadBody {
+  confirmed?: boolean
+}
+
+export type DeleteThreadResponse =
+  | { ok: true; failure?: string }
+  | { ok: false; error: string; leftover?: WorktreeLeftover }
+
+export interface DeleteLine {
+  text: string
+  items: string[]
+}
+
+export interface DeleteFailure {
+  text: string
+  path: string | null
+}
+
+export interface ProjectDeletePluginPart {
+  plugin: string
+  name: LocalizedText
+  global: boolean
+  deletes: DeleteLine[]
+  keeps: DeleteLine[]
+}
+
+export interface ProjectDeleteBusyThread {
+  threadId: string
+  title: string
+  reason: string
+}
+
+export type ProjectDeleteDir =
+  | { state: 'delete'; size: number | null }
+  | { state: 'keep'; reason: string }
+  | { state: 'gone' }
+
+export interface ProjectDeletePreview {
+  project: { id: string; name: string; title: string | null; dir: string }
+  threads: number
+  worktrees: string[]
+  busy: ProjectDeleteBusyThread[]
+  dir: ProjectDeleteDir
+  plugins: ProjectDeletePluginPart[]
+  blocked: string | null
+}
+
+export type ProjectDeletePreviewResponse = { ok: true; preview: ProjectDeletePreview } | { ok: false; error: string }
+
+export interface DeleteProjectBody {
+  confirm: string
+}
+
+export type DeleteProjectResponse =
+  | { ok: true; failures: DeleteFailure[] }
+  | { ok: false; error: string; busy: ProjectDeleteBusyThread[] }
+
+export interface ApprovalResponseBody {
+  decision: ApprovalDecision
+  feedback?: string
+  answers?: QuestionAnswer[]
+}
+
+export interface UpdatesResponse {
+  state: UpdateState | null
+}

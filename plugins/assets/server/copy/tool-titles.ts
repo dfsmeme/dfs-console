@@ -1,0 +1,16 @@
+import { bilingual } from '@dfs/contracts'
+
+export const toolTitlesCopy = bilingual({
+  zh: {
+    transcribe: '转写录音',
+    findAssets: '找素材',
+    viewAssetInfo: '看素材的信息',
+    viewAssetFrames: '看素材的画面',
+  },
+  en: {
+    transcribe: 'Transcribe audio',
+    findAssets: 'Find assets',
+    viewAssetInfo: 'View asset info',
+    viewAssetFrames: 'View asset frames',
+  },
+})

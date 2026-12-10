@@ -1,0 +1,1165 @@
+import {
+  bothOf,
+  CONSOLE_CARD_PLUGIN,
+  copyOf,
+  formatList,
+  type LocalizedText,
+  listSeparator,
+  localized,
+} from '@dfs/contracts'
+import {
+  Brain,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleHelp,
+  CornerDownRight,
+  Eye,
+  Hammer,
+  Images,
+  Info,
+  ListTodo,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
+  SquarePen,
+  SquareTerminal,
+  TriangleAlert,
+  Undo2,
+  Wrench,
+  X,
+} from 'lucide-react'
+import { Fragment, type ReactNode, useEffect, useState } from 'react'
+import { ErrorText } from '@/components/error-text'
+import { PathText } from '@/components/path-text'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { ChatBubble } from '@/components/ui/chat/chat-bubble'
+import { ChatMessage } from '@/components/ui/chat/chat-message'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Spinner } from '@/components/ui/spinner'
+import { turnErrorText } from '@/lib/error-text'
+import { shownCards } from '@/lib/handoff'
+import { changedFilesHeading } from '@/lib/path-parts'
+import { Link } from '@/lib/router'
+import { threadPath } from '@/lib/routes'
+import type { TimelineEntry } from '@/lib/thread-state'
+import {
+  type ApprovalTimelineEntry,
+  foldLabel,
+  formatDuration,
+  stoppedLabel,
+  type TimelineRow,
+  type WaitingFor,
+} from '@/lib/timeline-rows'
+import { undoNoteSummary, undoNoteText, undoneNotice } from '@/lib/undo-note'
+import { cn } from '@/lib/utils'
+import { contextSummary } from '@/lib/view-bridge'
+import {
+  isWorkItem,
+  liveWork,
+  summarizeWork,
+  toolLabel,
+  unwrapShell,
+  type WorkCategory,
+  type WorkItem,
+  workCategory,
+  workIssues,
+} from '@/lib/work-log'
+import type { CardItem, FileChange, ItemStatus, ThreadItem } from '../../../../shared/api'
+import { CLIMB_WINDOW } from '../../../../shared/climbs'
+import { threadTimelineCopy } from '../../copy/components/chat/thread-timeline'
+import { useCopy } from '../../lib/language'
+import { ApprovalActions } from './approval-actions'
+import { CHAT_MENU_OPEN, CHAT_MENU_ROW, useChatMenu } from './chat-menu'
+import { ClimbCard } from './climb-card'
+import { CodexErrorAction } from './codex-error-action'
+import { DiffBlock } from './diff-block'
+import { DiffStatLabel } from './diff-stat-label'
+import { HandoffCardView } from './handoff-card'
+import { Markdown } from './markdown'
+import { MiddlePath } from './middle-path'
+import { PickCard } from './pick-card'
+import { PluginCard } from './plugin-card'
+import { PendingQuestion, ResolvedQuestion, type RespondHandler } from './question-card'
+import { ShellCommandBlock } from './shell-command-block'
+import { type ChildApprovalRenderer, isSubtaskItem, SubtaskCard, SubtaskNotes } from './subtask-card'
+import { lightboxImages, ToolImages } from './tool-images'
+import { TurnChanges } from './turn-changes'
+import { WorkLogButton, WorkLogDetails, WorkLogRow } from './work-log'
+
+type ApprovalEntry = Extract<TimelineEntry, { kind: 'approval' }>
+
+export function shortPath(path: string) {
+  const parts = path.split('/').filter(Boolean)
+  if (parts.length <= 3) return path
+  return `…/${parts.slice(-3).join('/')}`
+}
+
+function baseName(path: string) {
+  return path.split('/').pop() || path
+}
+
+function fileNames(changes: FileChange[]) {
+  const names = changes.map((change) => baseName(change.path))
+  if (names.length <= 3) return formatList(names)
+  return copyOf(threadTimelineCopy).filesAndMore(names.slice(0, 3).join(listSeparator()), names.length)
+}
+
+export function diffStat(changes: FileChange[]) {
+  let additions = 0
+  let deletions = 0
+  let counted = false
+  for (const change of changes) {
+    if (!change.diff) continue
+    counted = true
+    for (const line of change.diff.split('\n')) {
+      if (line.startsWith('+++') || line.startsWith('---')) continue
+      if (line.startsWith('+')) additions++
+      else if (line.startsWith('-')) deletions++
+    }
+  }
+  return counted ? { additions, deletions } : null
+}
+
+const CHANGE_KINDS: Record<FileChange['kind'], LocalizedText> = {
+  add: bothOf(threadTimelineCopy, 'kindAdd'),
+  update: bothOf(threadTimelineCopy, 'kindUpdate'),
+  delete: bothOf(threadTimelineCopy, 'kindDelete'),
+}
+
+const CHANGE_VERBS: Record<ItemStatus, LocalizedText> = {
+  running: bothOf(threadTimelineCopy, 'changeRunning'),
+  completed: bothOf(threadTimelineCopy, 'changeDone'),
+  failed: bothOf(threadTimelineCopy, 'changeFailed'),
+  declined: bothOf(threadTimelineCopy, 'changeDeclined'),
+  interrupted: bothOf(threadTimelineCopy, 'changeInterrupted'),
+}
+
+const COMMAND_VERBS: Record<ItemStatus, LocalizedText> = {
+  running: bothOf(threadTimelineCopy, 'commandRunning'),
+  completed: bothOf(threadTimelineCopy, 'commandDone'),
+  failed: bothOf(threadTimelineCopy, 'commandFailed'),
+  declined: bothOf(threadTimelineCopy, 'commandDeclined'),
+  interrupted: bothOf(threadTimelineCopy, 'commandInterrupted'),
+}
+
+function Shimmer({ active, children }: { active: boolean; children: ReactNode }) {
+  return <span className={cn(active && 'shimmer-text')}>{children}</span>
+}
+
+function FailedMark({ status }: { status: ItemStatus }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  if (status === 'failed') return <span className="sr-only">{copy.failed}</span>
+  if (status === 'declined') return <X aria-label={copy.declined} className="size-3 shrink-0 text-warning-foreground" />
+  return null
+}
+
+function statusIconClass(status: ItemStatus | null) {
+  return status === 'failed' ? 'text-destructive-foreground' : undefined
+}
+
+function FileChanges({ changes, dialogFooter }: { changes: FileChange[]; dialogFooter?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {changes.map((change) => (
+        <div key={`${change.kind}:${change.path}`} className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="shrink-0 text-muted-foreground">{localized(CHANGE_KINDS[change.kind])}</span>
+            <PathText path={change.path} className="min-w-0 text-foreground/85" />
+          </div>
+          {change.diff ? <DiffBlock diff={change.diff} title={change.path} dialogFooter={dialogFooter} /> : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ApprovalDiffs({ changes, dialogFooter }: { changes: FileChange[]; dialogFooter: ReactNode }) {
+  const withDiff = changes.filter((change) => change.diff)
+  if (!withDiff.length) return null
+  if (changes.length === 1 && withDiff[0].diff)
+    return <DiffBlock diff={withDiff[0].diff} title={withDiff[0].path} dialogFooter={dialogFooter} />
+  return <FileChanges changes={withDiff} dialogFooter={dialogFooter} />
+}
+
+function OutputBlock({ text, label }: { text: string; label?: string }) {
+  if (!text) return null
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {label ? <span className="text-muted-foreground">{label}</span> : null}
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted px-2.5 py-2 font-mono text-[11px] text-muted-foreground leading-relaxed">
+        {text}
+      </pre>
+    </div>
+  )
+}
+
+const APPROVAL_MARKS = {
+  accept: { label: bothOf(threadTimelineCopy, 'approved'), icon: ShieldCheck, className: 'text-success-foreground' },
+  decline: {
+    label: bothOf(threadTimelineCopy, 'approvalDeclined'),
+    icon: ShieldX,
+    className: 'text-warning-foreground',
+  },
+  cancel: { label: bothOf(threadTimelineCopy, 'approvalCancelled'), icon: ShieldX, className: 'text-muted-foreground' },
+  expired: { label: bothOf(threadTimelineCopy, 'approvalExpired'), icon: ShieldX, className: 'text-muted-foreground' },
+}
+
+function ApprovalMark({ approval }: { approval: ApprovalTimelineEntry | undefined }) {
+  if (!approval?.resolution) return null
+  const { label, icon: Icon, className } = APPROVAL_MARKS[approval.resolution.decision]
+  return (
+    <span className={cn('flex shrink-0 items-center gap-1 text-xs', className)} data-approval-mark>
+      <Icon aria-hidden="true" className="size-3.5" />
+      {localized(label)}
+    </span>
+  )
+}
+
+function ApprovalFeedback({ approval }: { approval: ApprovalTimelineEntry | undefined }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const feedback = approval?.resolution?.feedback
+  if (!feedback) return null
+  return (
+    <p className="ms-7 break-words pb-1 text-muted-foreground text-xs">
+      {copy.reason}
+      {feedback}
+    </p>
+  )
+}
+
+function markedStatus(status: ItemStatus, approval: ApprovalTimelineEntry | undefined) {
+  return status === 'declined' && approval?.resolution ? null : status
+}
+
+function ExpandableRow({
+  item,
+  icon,
+  label,
+  status,
+  trailing,
+  after,
+  children,
+}: {
+  item: WorkItem
+  icon: ReactNode
+  label: ReactNode
+  status: ItemStatus | null
+  trailing?: ReactNode
+  after?: ReactNode
+  children?: ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const menu = useChatMenu({ kind: 'step', item })
+  const marks = (
+    <>
+      {trailing}
+      {status ? <FailedMark status={status} /> : null}
+    </>
+  )
+  if (!children) {
+    return (
+      <WorkLogRow
+        {...menu}
+        icon={icon}
+        iconClassName={statusIconClass(status)}
+        label={label}
+        trailing={marks}
+        className={CHAT_MENU_ROW}
+      >
+        {after}
+      </WorkLogRow>
+    )
+  }
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger
+        render={
+          <WorkLogButton
+            {...menu}
+            className={CHAT_MENU_ROW}
+            icon={icon}
+            iconClassName={statusIconClass(status)}
+            label={label}
+            trailing={
+              <>
+                {marks}
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                  <ChevronRight
+                    className={cn(
+                      'size-3 text-muted-foreground opacity-70 transition-transform duration-200',
+                      open && 'rotate-90',
+                    )}
+                  />
+                </span>
+              </>
+            }
+          />
+        }
+      />
+      {after}
+      <CollapsiblePanel>
+        <WorkLogDetails>{children}</WorkLogDetails>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+function Code({ children }: { children: ReactNode }) {
+  return <span className="font-mono text-[0.92em] text-foreground/80">{children}</span>
+}
+
+function PlanCard({ item }: { item: Extract<ThreadItem, { type: 'plan' }> }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  return (
+    <Card
+      render={<section aria-label={copy.plan} />}
+      className="gap-2 rounded-xl px-3 py-3 text-sm shadow-none before:hidden"
+    >
+      <div className="flex items-center gap-2 font-medium">
+        <ListTodo className="size-4 text-muted-foreground" />
+        {copy.plan}
+      </div>
+      {item.explanation ? <Markdown text={item.explanation} className="text-muted-foreground" /> : null}
+      {item.steps.length ? (
+        <ol className="flex flex-col gap-1">
+          {item.steps.map((step) => (
+            <li key={step.text} className="flex items-start gap-2">
+              {step.status === 'completed' ? (
+                <CircleCheck className="mt-1 size-3.5 shrink-0 text-success-foreground" />
+              ) : step.status === 'in_progress' ? (
+                <CircleDot className="mt-1 size-3.5 shrink-0 text-info-foreground" />
+              ) : (
+                <CircleDashed className="mt-1 size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              <span
+                className={cn('leading-relaxed', step.status === 'completed' && 'text-muted-foreground line-through')}
+              >
+                {step.text}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </Card>
+  )
+}
+
+const NOTICE_TONES = {
+  info: { icon: Info, className: 'text-muted-foreground' },
+  warning: { icon: TriangleAlert, className: 'text-warning-foreground' },
+  error: { icon: CircleAlert, className: 'text-destructive-foreground' },
+}
+
+function Notice({ tone, children }: { tone: 'info' | 'warning' | 'error'; children: ReactNode }) {
+  const { icon: Icon, className } = NOTICE_TONES[tone]
+  return (
+    <WorkLogRow
+      wrapLabel
+      icon={<Icon className={cn('size-4', className)} />}
+      label={
+        <span className={cn('block whitespace-pre-wrap break-keep wrap-break-word', tone !== 'info' && className)}>
+          {children}
+        </span>
+      }
+    />
+  )
+}
+
+export const STEER_RESENT_TEXT = (): string => copyOf(threadTimelineCopy).steerLate
+
+function SteerMark({ steer }: { steer: NonNullable<Extract<ThreadItem, { type: 'user' }>['steer']> }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  if (steer === 'pending') {
+    return (
+      <p className="flex items-center gap-1 pe-1 text-muted-foreground text-xs" data-testid="steer-mark">
+        <Spinner className="size-3" aria-hidden="true" />
+        {copy.steerSending}
+      </p>
+    )
+  }
+  if (steer === 'dropped') {
+    return (
+      <p className="flex items-center gap-1 pe-1 text-warning-foreground text-xs" data-testid="steer-mark">
+        <TriangleAlert className="size-3" />
+        {copy.steerRestarted}
+      </p>
+    )
+  }
+  return (
+    <p className="flex items-center gap-1 pe-1 text-muted-foreground text-xs" data-testid="steer-mark">
+      <CornerDownRight className="size-3" />
+      {copy.steer}
+    </p>
+  )
+}
+
+function UndoNote({ note }: { note: string }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  return (
+    <Collapsible className="max-w-[83%] pe-1 text-muted-foreground" data-testid="message-undo-note">
+      <CollapsibleTrigger className="group/note flex cursor-pointer items-start gap-1 rounded-sm text-start outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Undo2 className="mt-0.5 size-3 shrink-0" />
+        <span className="min-w-0 break-keep wrap-break-word">
+          {copy.alsoTold}
+          {undoNoteSummary(note)}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <p className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 text-[11px] text-foreground leading-relaxed">
+          {undoNoteText(note)}
+        </p>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+function MessageContext({ context, summary }: { context: string; summary: string }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  return (
+    <Collapsible className="max-w-[83%] text-muted-foreground" data-testid="message-view-context">
+      <CollapsibleTrigger className="group/context flex cursor-pointer items-start gap-1 rounded-sm text-start outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Info className="mt-0.5 size-3 shrink-0" />
+        <span className="min-w-0 break-keep wrap-break-word">
+          {copy.alsoTold}
+          {summary}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 font-mono text-[11px] text-foreground leading-relaxed">
+          {context}
+        </pre>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+function SlashBreaks({ text }: { text: string }) {
+  let offset = 0
+  return text.split(/(?<=\/)(?=[^\s/])/).map((piece) => {
+    const key = offset
+    offset += piece.length
+    return (
+      <Fragment key={key}>
+        {key ? <wbr /> : null}
+        {piece}
+      </Fragment>
+    )
+  })
+}
+
+function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user' }>; resent: boolean }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const images = item.images ?? []
+  const shown = shownCards(item)
+  const words = shown ? shown.words : item.text
+  const steerBorder = item.steer && 'border border-foreground/20 border-dashed'
+  const menu = useChatMenu({ kind: 'message', words })
+  const bubbleMenu = 'data-[menu-open=true]:bg-foreground/16'
+  const footer =
+    item.steer || resent || item.note || item.context ? (
+      <div className="flex w-full flex-col items-end gap-1 text-xs">
+        {item.steer ? <SteerMark steer={item.steer} /> : null}
+        {resent ? (
+          <p className="flex items-center gap-1 pe-1 text-muted-foreground" data-testid="steer-mark">
+            <CornerDownRight className="size-3" />
+            {STEER_RESENT_TEXT()}
+          </p>
+        ) : null}
+        {item.note ? <UndoNote note={item.note} /> : null}
+        {item.context ? (
+          <MessageContext context={item.context} summary={item.contextSummary ?? contextSummary(item.context)} />
+        ) : null}
+      </div>
+    ) : undefined
+  const sender = item.from ? copy.fromThread(item.from.title) : null
+  return (
+    <ChatMessage
+      side="outgoing"
+      bubble={false}
+      aria-label={sender ? copy.messageFrom(sender) : item.steer ? copy.ownerSteer : copy.ownerMessage}
+      footer={footer}
+      className="[&_[data-slot=chat-message-footer]]:w-full [&_[data-slot=chat-message-footer]]:text-xs"
+    >
+      {item.from ? (
+        <Link
+          to={threadPath(item.from.threadId)}
+          data-message-from={item.from.threadId}
+          className="max-w-[83%] truncate pe-1 text-muted-foreground text-xs underline-offset-2 hover:underline"
+        >
+          {sender}
+        </Link>
+      ) : null}
+      {item.subtasks?.length ? (
+        <div className="w-full max-w-[83%]">
+          <SubtaskNotes notes={item.subtasks} />
+        </div>
+      ) : null}
+      {shown ? (
+        <ChatBubble
+          align="end"
+          data-handoff-message
+          {...menu}
+          className={cn('w-full max-w-[92%] gap-1 p-1', steerBorder, bubbleMenu)}
+        >
+          {shown.cards.map((card) => (
+            <HandoffCardView
+              key={card.key}
+              title={card.title}
+              text={card.text}
+              images={lightboxImages(card.images)}
+              pick={card.pick}
+              omittedImages={card.omittedImages}
+              wrapTitle
+              className="rounded-xl"
+            />
+          ))}
+          {words ? (
+            <div className="whitespace-pre-wrap break-words px-2 pt-0.5 pb-1.5 leading-relaxed">
+              <SlashBreaks text={words} />
+            </div>
+          ) : null}
+        </ChatBubble>
+      ) : null}
+      {!shown && item.pick ? <PickCard pick={item.pick} images={images} /> : null}
+      {!shown && !item.pick && images.length ? (
+        <div className="w-full max-w-[83%]">
+          <ToolImages images={images} />
+        </div>
+      ) : null}
+      {!shown && words ? (
+        <ChatBubble
+          align="end"
+          {...menu}
+          className={cn('max-w-[83%] whitespace-pre-wrap break-words leading-relaxed', steerBorder, bubbleMenu)}
+        >
+          <SlashBreaks text={words} />
+        </ChatBubble>
+      ) : null}
+    </ChatMessage>
+  )
+}
+
+function SubtaskWake({ notes }: { notes: NonNullable<Extract<ThreadItem, { type: 'user' }>['subtasks']> }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  return (
+    <div
+      role="note"
+      aria-label={copy.wroteBack}
+      data-subtask-wake
+      className="my-1 rounded-lg border border-dashed p-1.5"
+    >
+      <SubtaskNotes notes={notes} />
+    </div>
+  )
+}
+
+const renderChildApproval: ChildApprovalRenderer = (entry, responding, onRespond) =>
+  entry.request.kind === 'question' ? (
+    <PendingQuestion entry={entry} responding={responding} onRespond={onRespond} />
+  ) : (
+    <PendingApproval entry={entry} responding={responding} onRespond={onRespond} />
+  )
+
+function AssistantReply({ text }: { text: string }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const menu = useChatMenu({ kind: 'reply', markdown: text })
+  return (
+    <article aria-label={copy.agent} {...menu} className={cn('-mx-2 min-w-0 rounded-lg px-2 py-0.5', CHAT_MENU_OPEN)}>
+      <Markdown text={text} />
+    </article>
+  )
+}
+
+function CardEntry({ item, itemId }: { item: CardItem; itemId: string }) {
+  if (item.plugin === CONSOLE_CARD_PLUGIN) return item.window === CLIMB_WINDOW ? <ClimbCard item={item} /> : null
+  return <PluginCard item={item} itemId={itemId} />
+}
+
+function ItemView({
+  item,
+  itemId,
+  approval,
+  resent,
+}: {
+  item: ThreadItem
+  itemId: string
+  approval: ApprovalTimelineEntry | undefined
+  resent: boolean
+}) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const approvalAfter = <ApprovalFeedback approval={approval} />
+  switch (item.type) {
+    case 'user':
+      if (item.subtasks?.length && !item.text && !item.cards?.length && !item.pick && !item.images?.length)
+        return <SubtaskWake notes={item.subtasks} />
+      return <UserMessage item={item} resent={resent} />
+    case 'assistant':
+      return item.text ? <AssistantReply text={item.text} /> : null
+    case 'reasoning':
+      if (!item.text.trim()) return null
+      return (
+        <ExpandableRow
+          item={item}
+          icon={<Brain />}
+          label={<Shimmer active={item.streaming}>{item.streaming ? copy.thinkingNow : copy.thinking}</Shimmer>}
+          status={null}
+        >
+          <Markdown text={item.text} className="text-muted-foreground text-xs" />
+        </ExpandableRow>
+      )
+    case 'command':
+      return (
+        <ExpandableRow
+          item={item}
+          icon={<SquareTerminal />}
+          label={
+            <Shimmer active={item.status === 'running'}>
+              {localized(COMMAND_VERBS[item.status])} <Code>{unwrapShell(item.command)}</Code>
+            </Shimmer>
+          }
+          status={markedStatus(item.status, approval)}
+          trailing={<ApprovalMark approval={approval} />}
+          after={approvalAfter}
+        >
+          <div className="rounded-lg border bg-muted px-2.5 py-2 text-[11px]">
+            <ShellCommandBlock command={unwrapShell(item.command)} />
+          </div>
+          <OutputBlock text={item.output} />
+          {item.exitCode !== null && item.exitCode !== 0 ? (
+            <span className="text-destructive-foreground">
+              {copy.exitCode} {item.exitCode}
+            </span>
+          ) : null}
+        </ExpandableRow>
+      )
+    case 'file_change': {
+      const stat = diffStat(item.changes)
+      const applied = item.status === 'running' || item.status === 'completed'
+      return (
+        <ExpandableRow
+          item={item}
+          icon={<SquarePen />}
+          label={
+            <Shimmer active={item.status === 'running'}>
+              {localized(CHANGE_VERBS[item.status])} <Code>{fileNames(item.changes)}</Code>
+            </Shimmer>
+          }
+          status={markedStatus(item.status, approval)}
+          trailing={
+            <>
+              {stat && (stat.additions || stat.deletions) ? (
+                <DiffStatLabel
+                  {...stat}
+                  layout="inline"
+                  muted={!applied}
+                  struck={!applied}
+                  className="shrink-0 text-xs"
+                />
+              ) : null}
+              <ApprovalMark approval={approval} />
+            </>
+          }
+          after={approvalAfter}
+        >
+          {item.error ? <OutputBlock label={copy.failReason} text={item.error} /> : null}
+          <FileChanges changes={item.changes} />
+        </ExpandableRow>
+      )
+    }
+    case 'file_read':
+      return (
+        <ExpandableRow
+          item={item}
+          icon={<Eye />}
+          label={
+            <Shimmer active={item.status === 'running'}>
+              {item.tool.toLowerCase() === 'read' ? copy.read : `${item.tool} `}
+              <Code>{shortPath(item.target)}</Code>
+            </Shimmer>
+          }
+          status={markedStatus(item.status, approval)}
+          trailing={<ApprovalMark approval={approval} />}
+          after={approvalAfter}
+        />
+      )
+    case 'tool': {
+      if (isSubtaskItem(item)) return <SubtaskCard item={item} renderApproval={renderChildApproval} />
+      const images = item.images ?? []
+      return (
+        <ExpandableRow
+          item={item}
+          icon={images.length ? <Images /> : <Wrench />}
+          label={
+            <Shimmer active={item.status === 'running'}>
+              <span title={item.name}>
+                {item.status === 'interrupted' ? copy.stoppedPrefix : ''}
+                {toolLabel(item)}
+              </span>
+              {images.length ? <span> · {copyOf(threadTimelineCopy).images(images.length)}</span> : null}
+            </Shimmer>
+          }
+          status={markedStatus(item.status, approval)}
+          trailing={<ApprovalMark approval={approval} />}
+          after={approvalAfter}
+        >
+          <OutputBlock label={copy.args} text={item.input} />
+          {images.length ? <ToolImages images={images} /> : null}
+          <OutputBlock label={copy.returned} text={item.output} />
+        </ExpandableRow>
+      )
+    }
+    case 'plan':
+      return <PlanCard item={item} />
+    case 'card':
+      return <CardEntry item={item} itemId={itemId} />
+    case 'notice':
+      return (
+        <Notice tone={item.tone}>
+          <ErrorText text={item.text} />
+        </Notice>
+      )
+  }
+}
+
+function approvalTitle(request: ApprovalEntry['request']) {
+  switch (request.kind) {
+    case 'command':
+      return copyOf(threadTimelineCopy).runCommand
+    case 'file_change':
+      return request.changes.length
+        ? copyOf(threadTimelineCopy).editNames(formatList(request.changes.map((change) => change.path)))
+        : copyOf(threadTimelineCopy).editFiles
+    case 'tool':
+      return copyOf(threadTimelineCopy).callTool(request.name)
+    case 'permissions':
+      return copyOf(threadTimelineCopy).morePermissions
+    case 'question':
+      return copyOf(threadTimelineCopy).answerQuestions
+  }
+}
+
+function approvalDetail(request: ApprovalEntry['request']) {
+  switch (request.kind) {
+    case 'command':
+      return request.command
+    case 'file_change':
+      return request.changes.some((change) => change.diff)
+        ? null
+        : request.changes.map((change) => change.path).join('\n')
+    case 'tool':
+      return request.input || null
+    case 'permissions':
+      return request.permissions
+    case 'question':
+      return null
+  }
+}
+
+function approvalSummary(request: ApprovalEntry['request']) {
+  switch (request.kind) {
+    case 'command':
+      return request.command
+    case 'file_change':
+      return request.changes.length ? fileNames(request.changes) : copyOf(threadTimelineCopy).editFiles
+    case 'tool':
+      return request.name
+    case 'permissions':
+      return copyOf(threadTimelineCopy).permissions
+    case 'question':
+      return copyOf(threadTimelineCopy).questions
+  }
+}
+
+function ResolvedApproval({ entry }: { entry: ApprovalEntry }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const resolution = entry.resolution
+  if (!resolution) return null
+  const { label, icon: Icon, className } = APPROVAL_MARKS[resolution.decision]
+  return (
+    <WorkLogRow
+      icon={<Icon className={cn('size-4', className)} />}
+      label={
+        <span title={approvalSummary(entry.request)}>
+          <span className={className}>{localized(label)}</span> <Code>{approvalSummary(entry.request)}</Code>
+        </span>
+      }
+    >
+      {resolution.feedback ? (
+        <p className="ms-7 break-words pb-1 text-muted-foreground text-xs">
+          {copy.reason}
+          {resolution.feedback}
+        </p>
+      ) : null}
+    </WorkLogRow>
+  )
+}
+
+function ApprovalHeading({ request, title }: { request: ApprovalEntry['request']; title: string }) {
+  const copy = useCopy(threadTimelineCopy)
+
+  if (request.kind !== 'file_change' || !request.changes.length)
+    return (
+      <h3>
+        {copy.waitingApproval}
+        {title}
+      </h3>
+    )
+  const heading = changedFilesHeading(request.changes.map((change) => change.path))
+  return (
+    <h3 className="flex min-w-0 items-baseline" title={heading.full}>
+      <span className="shrink-0 whitespace-pre">{copy.waitingApprovalEdit} </span>
+      {heading.first ? <MiddlePath path={heading.first} className="font-mono text-[0.8125rem]" /> : null}
+      {heading.more ? (
+        <span className="shrink-0 whitespace-pre">{copyOf(threadTimelineCopy).moreFiles(heading.more + 1)}</span>
+      ) : null}
+    </h3>
+  )
+}
+
+export function PendingApproval({
+  entry,
+  responding,
+  onRespond,
+}: {
+  entry: ApprovalEntry
+  responding: boolean
+  onRespond: RespondHandler
+}) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const { request } = entry
+  const title = approvalTitle(request)
+  const detail = approvalDetail(request)
+  const actions = (
+    <>
+      <ApprovalActions approvalId={entry.approvalId} isResponding={responding} onRespond={onRespond} />
+      {responding ? <span>{copy.processing}</span> : null}
+    </>
+  )
+  return (
+    <Alert
+      variant="warning"
+      role="region"
+      aria-label={copy.waitingApprovalOf(title)}
+      data-pending-approval
+      data-approval-id={entry.approvalId}
+      className="relative my-1.5 overflow-hidden py-2.5 ps-4 pe-3 text-xs"
+    >
+      <span aria-hidden="true" className="absolute inset-y-0 start-0 w-[3px] bg-warning" />
+      <ShieldAlert />
+      <AlertTitle className="min-w-0 font-medium text-foreground text-sm leading-5">
+        <ApprovalHeading request={request} title={title} />
+      </AlertTitle>
+      <AlertDescription className="mt-1.5 min-w-0 gap-2 text-xs">
+        {detail ? (
+          <code className="block max-h-40 min-w-0 select-text overflow-auto whitespace-pre-wrap break-all rounded-md border bg-background px-2 py-1.5 font-mono text-foreground text-xs leading-5">
+            {detail}
+          </code>
+        ) : null}
+        {request.kind === 'command' && request.cwd ? (
+          <span>
+            {copy.in} <PathText path={request.cwd} className="font-sans" />
+          </span>
+        ) : null}
+        {'reason' in request && request.reason ? (
+          <span className="select-text break-words [word-break:normal]">{request.reason}</span>
+        ) : null}
+        {request.kind === 'file_change' ? (
+          <ApprovalDiffs
+            changes={request.changes}
+            dialogFooter={
+              <>
+                <span className="me-auto flex min-w-0 items-center gap-1.5 text-warning-foreground text-xs">
+                  <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+                  {copy.approveHere}
+                </span>
+                {actions}
+              </>
+            }
+          />
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-0.5">{actions}</div>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function useNow(active: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  return now
+}
+
+function waitedLabel(ms: number) {
+  return ms < 1000 ? copyOf(threadTimelineCopy).justNow : copyOf(threadTimelineCopy).waited(formatDuration(ms))
+}
+
+function WorkingRow({
+  startedAt,
+  waitingSince,
+  waitingFor,
+}: {
+  startedAt: number | null
+  waitingSince: number | null
+  waitingFor: WaitingFor | null
+}) {
+  const copy = useCopy(threadTimelineCopy)
+
+  const now = useNow(startedAt !== null || waitingSince !== null)
+  const elapsed = startedAt === null ? null : formatDuration(Math.max(0, now - startedAt))
+  return (
+    <div className="border-b pt-1 pb-2">
+      <div className="flex h-6 min-w-0 items-baseline gap-2 text-muted-foreground text-sm tabular-nums leading-relaxed">
+        {waitingSince === null ? (
+          <Shimmer active>{elapsed ? copy.working(elapsed) : copy.workingNow}</Shimmer>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            {waitingFor === 'answer' ? (
+              <CircleHelp aria-hidden="true" className="size-3.5 shrink-0 self-center text-info-foreground" />
+            ) : (
+              <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 self-center text-warning-foreground" />
+            )}
+            <span className={waitingFor === 'answer' ? 'text-info-foreground' : 'text-warning-foreground'}>
+              {waitingFor === 'answer' ? copy.waitingAnswer : copy.waitingApprovalShort}
+            </span>
+            <span>· {waitedLabel(now - waitingSince)}</span>
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function FoldRow({
+  row,
+  onToggle,
+}: {
+  row: Extract<TimelineRow, { kind: 'fold' }>
+  onToggle: (turnId: string) => void
+}) {
+  return (
+    <div className="border-b pt-1 pb-2">
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={row.expanded}
+        onClick={() => onToggle(row.turnId)}
+        className="-ms-2 font-normal text-muted-foreground tabular-nums hover:text-foreground"
+      >
+        <span>{foldLabel(row)}</span>
+        {row.expanded ? <ChevronDown /> : <ChevronRight />}
+      </Button>
+    </div>
+  )
+}
+
+const CATEGORY_ICONS: Record<WorkCategory, ReactNode> = {
+  command: <SquareTerminal />,
+  read: <Eye />,
+  edit: <SquarePen />,
+  tool: <Wrench />,
+  thinking: <Brain />,
+}
+
+function WorkGroup({ row }: { row: Extract<TimelineRow, { kind: 'work' }> }) {
+  const [open, setOpen] = useState(false)
+  const items = row.rows.flatMap((member) =>
+    member.entry.kind === 'item' && isWorkItem(member.entry.item) ? [member.entry.item] : [],
+  )
+  const latest = items.at(-1)
+  const categories = [...new Set(items.map(workCategory).filter((category) => category !== 'thinking'))]
+  const live = row.live && latest ? liveWork(latest) : null
+  const icon = live ? (
+    CATEGORY_ICONS[workCategory(latest as NonNullable<typeof latest>)]
+  ) : categories.length === 1 ? (
+    CATEGORY_ICONS[categories[0] as WorkCategory]
+  ) : categories.length ? (
+    <Hammer />
+  ) : (
+    <Brain />
+  )
+  const issues = live ? '' : workIssues(items)
+  const label = live ? (
+    <>
+      <Shimmer active>{live.label}</Shimmer>
+      {live.detail ? (
+        <span className="ms-2 text-muted-foreground/60">{live.code ? <Code>{live.detail}</Code> : live.detail}</span>
+      ) : null}
+    </>
+  ) : (
+    summarizeWork(items)
+  )
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger
+        render={
+          <WorkLogButton
+            icon={icon}
+            label={label}
+            trailing={
+              <>
+                {issues ? <span className="shrink-0 text-muted-foreground/70 text-xs">{issues}</span> : null}
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                  <ChevronRight
+                    className={cn(
+                      'size-3 text-muted-foreground opacity-70 transition-transform duration-200',
+                      open && 'rotate-90',
+                    )}
+                  />
+                </span>
+              </>
+            }
+          />
+        }
+      />
+      <CollapsiblePanel>
+        <div className="ms-2.5 flex min-w-0 flex-col border-s ps-1.5">
+          {row.rows.map((member) =>
+            member.entry.kind === 'item' ? (
+              <ItemView
+                key={member.key}
+                item={member.entry.item}
+                itemId={member.entry.itemId}
+                approval={member.approval}
+                resent={member.resent === true}
+              />
+            ) : null,
+          )}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+type RowGroup = 'message' | 'work' | 'divider' | 'card'
+
+function rowGroup(row: TimelineRow): RowGroup {
+  if (row.kind === 'work') return 'work'
+  if (row.kind !== 'entry') return 'divider'
+  const { entry } = row
+  if (entry.kind === 'changes') return 'card'
+  if (entry.kind === 'item') {
+    if (entry.item.type === 'user' || entry.item.type === 'assistant') return 'message'
+    if (entry.item.type === 'plan' || entry.item.type === 'card') return 'card'
+  }
+  return 'work'
+}
+
+function rowSpacing(row: TimelineRow, next: TimelineRow | undefined) {
+  const group = rowGroup(row)
+  const nextGroup = next ? rowGroup(next) : null
+  if (group === 'divider') return 'pb-1.5'
+  if (group === 'work') return nextGroup === 'work' ? 'pb-0' : 'pb-3'
+  if (group === 'card') return 'pb-4'
+  return nextGroup === 'work' ? 'pb-2' : 'pb-4'
+}
+
+export function ThreadTimeline({
+  rows,
+  responding,
+  undoableTurn,
+  running,
+  onRespond,
+  onToggleTurn,
+}: {
+  rows: TimelineRow[]
+  responding: ReadonlySet<string>
+  undoableTurn: string | null
+  running: boolean
+  onRespond: RespondHandler
+  onToggleTurn: (turnId: string) => void
+}) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      {rows.map((row, index) => (
+        <div
+          key={row.key}
+          data-entry-key={row.kind === 'entry' ? row.entry.key : undefined}
+          className={rowSpacing(row, rows[index + 1])}
+        >
+          <RowView
+            row={row}
+            responding={responding}
+            undoableTurn={undoableTurn}
+            running={running}
+            onRespond={onRespond}
+            onToggleTurn={onToggleTurn}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function RowView({
+  row,
+  responding,
+  undoableTurn,
+  running,
+  onRespond,
+  onToggleTurn,
+}: {
+  row: TimelineRow
+  responding: ReadonlySet<string>
+  undoableTurn: string | null
+  running: boolean
+  onRespond: RespondHandler
+  onToggleTurn: (turnId: string) => void
+}) {
+  if (row.kind === 'working')
+    return <WorkingRow startedAt={row.startedAt} waitingSince={row.waitingSince} waitingFor={row.waitingFor} />
+  if (row.kind === 'fold') return <FoldRow row={row} onToggle={onToggleTurn} />
+  if (row.kind === 'work') return <WorkGroup row={row} />
+  const { entry } = row
+  switch (entry.kind) {
+    case 'item':
+      return <ItemView item={entry.item} itemId={entry.itemId} approval={row.approval} resent={row.resent === true} />
+    case 'approval':
+      if (entry.request.kind === 'question')
+        return entry.resolution ? (
+          <ResolvedQuestion entry={entry} />
+        ) : (
+          <PendingQuestion entry={entry} responding={responding.has(entry.approvalId)} onRespond={onRespond} />
+        )
+      return entry.resolution ? (
+        <ResolvedApproval entry={entry} />
+      ) : (
+        <PendingApproval entry={entry} responding={responding.has(entry.approvalId)} onRespond={onRespond} />
+      )
+    case 'changes':
+      return <TurnChanges entry={entry} undoable={entry.turnId === undoableTurn} running={running} />
+    case 'undone':
+      return <Notice tone="info">{undoneNotice(entry.paths.length, entry.plugins, entry.kept)}</Notice>
+    case 'turn':
+      return entry.event.type === 'interrupted' ? (
+        <Notice tone="info">{stoppedLabel([entry.event.reason])}</Notice>
+      ) : (
+        <Notice tone="error">
+          <ErrorText text={turnErrorText(entry.event.error)} />
+          <CodexErrorAction text={entry.event.error} />
+        </Notice>
+      )
+  }
+}

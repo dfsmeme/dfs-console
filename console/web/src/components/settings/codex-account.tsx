@@ -1,0 +1,349 @@
+import { ExternalLinkIcon, XIcon } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
+import { OpenAIIcon } from '@/components/chat/provider-icons'
+import { ErrorText } from '@/components/error-text'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
+import { Spinner } from '@/components/ui/spinner'
+import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import type { CodexAccountInfo, CodexAuthActionResponse, CodexAuthMethod, CodexAuthState } from '../../../../shared/api'
+import { CODEX_USAGE_URL } from '../../../../shared/codex-auth'
+import { codexAccountCopy } from '../../copy/components/settings/codex-account'
+import { useCopy } from '../../lib/language'
+import { DraftInput } from './draft-input'
+import { RedactedText } from './redacted-text'
+import { SettingsRow, SettingsSection } from './settings-layout'
+
+const LOGIN_PATH = '/api/providers/codex/login'
+
+async function act(path: string, body?: unknown) {
+  const result = await api<CodexAuthActionResponse>(path, { method: 'POST', body: body ?? {} })
+  if (!result.ok) throw new Error(result.error)
+  return result
+}
+
+function ContinueWithChatGPT({
+  onClick,
+  busy,
+  className,
+}: {
+  onClick: () => void
+  busy?: boolean
+  className?: string
+}) {
+  return (
+    <button
+      type="button"
+      data-oai-siwc-button
+      onClick={onClick}
+      disabled={busy}
+      className={cn(
+        'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-black px-4 font-medium text-sm text-white outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-60 dark:bg-white dark:text-black',
+        className,
+      )}
+    >
+      {busy ? <Spinner aria-hidden="true" className="size-4" /> : <OpenAIIcon className="size-4" />}
+      Continue with ChatGPT
+    </button>
+  )
+}
+
+function ManageUsage() {
+  return (
+    <a
+      href={CODEX_USAGE_URL}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="inline-flex items-center gap-0.5 text-foreground underline-offset-4 hover:underline"
+    >
+      Manage usage
+      <ExternalLinkIcon aria-hidden="true" className="size-3" />
+    </a>
+  )
+}
+
+function Message({ tone, children }: { tone: 'error' | 'warning' | 'muted'; children: ReactNode }) {
+  return (
+    <p
+      aria-live="polite"
+      className={cn(
+        'text-xs leading-snug [overflow-wrap:anywhere]',
+        tone === 'error' && 'text-destructive-foreground',
+        tone === 'warning' && 'text-warning-foreground',
+        tone === 'muted' && 'text-muted-foreground',
+      )}
+    >
+      {children}
+    </p>
+  )
+}
+
+function useAction() {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
+  const run = async (key: string, task: () => Promise<CodexAuthActionResponse | undefined>) => {
+    setBusy(key)
+    setError(null)
+    setWarning(null)
+    try {
+      const result = await task()
+      if (result?.ok && result.warning) setWarning(result.warning)
+    } catch (caught) {
+      setError((caught as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { busy, error, warning, run }
+}
+
+async function signIn(clientId?: string) {
+  const result = await act(LOGIN_PATH, clientId ? { clientId } : {})
+  if (result.url) window.open(result.url, '_blank', 'noopener,noreferrer')
+  return result
+}
+
+function AccountRow({ account, action }: { account: CodexAccountInfo; action: ReturnType<typeof useAction> }) {
+  const copy = useCopy(codexAccountCopy)
+
+  const [confirming, setConfirming] = useState(false)
+  const state = !account.signedIn
+    ? copy.signedOut
+    : !account.planUsage
+      ? copy.noPlan
+      : account.active
+        ? copy.inUse
+        : copy.signedInIdle
+  const key = account.clientId
+  return (
+    <SettingsRow
+      data-codex-account
+      title={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+          <OpenAIIcon className="size-3.5 shrink-0 text-foreground/80" />
+          {account.email ? (
+            <RedactedText value={account.email} label={copy.toggleEmail} className="max-w-full truncate" />
+          ) : (
+            <span>{copy.chatgptAccount}</span>
+          )}
+          {account.plan ? <Badge variant="outline">{account.plan}</Badge> : null}
+        </span>
+      }
+      status={<span className={cn(account.active && account.signedIn && 'text-foreground')}>{state}</span>}
+      control={
+        <span className="flex flex-wrap items-center justify-end gap-1.5">
+          {account.signedIn && account.active ? (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={action.busy === `logout:${key}`}
+              onClick={() => void action.run(`logout:${key}`, () => act('/api/providers/codex/logout'))}
+            >
+              {copy.signOut}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={action.busy === `login:${key}`}
+              onClick={() => void action.run(`login:${key}`, () => signIn(account.clientId))}
+            >
+              {account.signedIn ? copy.useAccount : copy.signInAgain}
+            </Button>
+          )}
+          {confirming ? (
+            <Button
+              size="sm"
+              variant="destructive-outline"
+              loading={action.busy === `delete:${key}`}
+              onClick={() =>
+                void action.run(`delete:${key}`, () =>
+                  act(`/api/providers/codex/accounts/${encodeURIComponent(key)}/delete`),
+                )
+              }
+              onBlur={() => setConfirming(false)}
+            >
+              {copy.confirmDelete}
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+              {copy.delete}
+            </Button>
+          )}
+        </span>
+      }
+    />
+  )
+}
+
+function ApiKeyRow({ saved, action }: { saved: boolean; action: ReturnType<typeof useAction> }) {
+  const copy = useCopy(codexAccountCopy)
+
+  const [round, setRound] = useState(0)
+  return (
+    <SettingsRow
+      data-codex-api-key
+      title="OpenAI API key"
+      description={copy.apiKeyDesc}
+      control={
+        <div className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-72">
+          <DraftInput
+            key={round}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(
+              'min-w-0 flex-1 font-mono text-xs sm:text-xs',
+              saved && '[&_input]:placeholder:text-success-foreground',
+            )}
+            value=""
+            onCommit={(value) => {
+              const apiKey = value.trim()
+              if (!apiKey) return
+              void action.run('apiKey', async () => {
+                const result = await act('/api/providers/codex/api-key', { apiKey })
+                setRound((value) => value + 1)
+                return result
+              })
+            }}
+            disabled={action.busy === 'apiKey'}
+            placeholder={saved ? copy.savedReplace : 'sk-…'}
+            aria-label="OpenAI API key"
+          />
+          {saved ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="shrink-0 text-muted-foreground hover:text-destructive-foreground"
+              disabled={action.busy === 'apiKeyDelete'}
+              onClick={() => void action.run('apiKeyDelete', () => act('/api/providers/codex/api-key/delete'))}
+              aria-label={copy.deleteKey}
+              title={copy.deleteKey}
+            >
+              <XIcon />
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  )
+}
+
+function MethodRow({ method, action }: { method: CodexAuthMethod | null; action: ReturnType<typeof useAction> }) {
+  const copy = useCopy(codexAccountCopy)
+
+  const options: { value: CodexAuthMethod; label: string }[] = [
+    { value: 'chatgpt', label: copy.chatgptPlan },
+    { value: 'apiKey', label: 'API key' },
+  ]
+  return (
+    <SettingsRow
+      title={copy.whichOne}
+      description={copy.whichOneDesc}
+      control={
+        <SegmentedControl size="sm" aria-label={copy.method}>
+          {options.map((option) => (
+            <SegmentedControlItem
+              key={option.value}
+              aria-pressed={method === option.value}
+              data-pressed={method === option.value ? '' : undefined}
+              onClick={() => {
+                if (method === option.value) return
+                void action.run('method', () => act('/api/providers/codex/method', { method: option.value }))
+              }}
+            >
+              {option.label}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      }
+    />
+  )
+}
+
+export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined }) {
+  const copy = useCopy(codexAccountCopy)
+
+  const action = useAction()
+  if (!auth) return null
+  const pending = auth.pending
+  const hasPlanAccount = auth.accounts.some((account) => account.signedIn && account.planUsage)
+  return (
+    <SettingsSection title={copy.signIn} data-codex-auth>
+      <SettingsRow
+        title={copy.usePlan}
+        description={
+          <>
+            {copy.planDesc}
+            <ManageUsage />
+            {auth.accounts.length ? copy.planDescSuffix : null}
+          </>
+        }
+        status={
+          <>
+            {pending ? (
+              <Message tone="muted">
+                {copy.authOpened}{' '}
+                <a
+                  href={pending.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="text-foreground underline underline-offset-4"
+                >
+                  {copy.reopen}
+                </a>
+              </Message>
+            ) : null}
+            {auth.error ? (
+              <Message tone="error">
+                <ErrorText text={auth.error} />
+              </Message>
+            ) : null}
+            {auth.notice && auth.method === 'chatgpt' ? (
+              <Message tone="warning">
+                <ErrorText text={auth.notice} />
+              </Message>
+            ) : null}
+          </>
+        }
+        control={
+          pending ? (
+            <Button
+              size="sm"
+              variant="outline"
+              loading={action.busy === 'cancel'}
+              onClick={() => void action.run('cancel', () => act(`${LOGIN_PATH}/cancel`))}
+            >
+              <Spinner aria-hidden="true" />
+              {copy.cancelSignIn}
+            </Button>
+          ) : (
+            <ContinueWithChatGPT
+              busy={action.busy === 'login'}
+              onClick={() => void action.run('login', () => signIn())}
+            />
+          )
+        }
+      />
+      {auth.accounts.map((account) => (
+        <AccountRow key={account.clientId} account={account} action={action} />
+      ))}
+      <ApiKeyRow saved={auth.apiKey} action={action} />
+      {auth.apiKey && hasPlanAccount ? <MethodRow method={auth.method} action={action} /> : null}
+      {action.error || action.warning ? (
+        <div className="px-4 pb-3">
+          {action.error ? (
+            <Message tone="error">
+              <ErrorText text={action.error} />
+            </Message>
+          ) : null}
+          {action.warning ? <Message tone="warning">{action.warning}</Message> : null}
+        </div>
+      ) : null}
+    </SettingsSection>
+  )
+}

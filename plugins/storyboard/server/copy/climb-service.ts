@@ -1,0 +1,76 @@
+import { bilingual } from '@dfs/contracts'
+
+export const climbServiceCopy = bilingual({
+  zh: {
+    notEvaluated: '这次爬坡还没评原样，等工作台先评一次原样',
+    adoptLabel: '采纳爬坡建议',
+    moved: (o: string | number | null | undefined) => `${o} · 挪动`,
+    split: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o}拆成 ${p} 条`,
+    merged: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o}并成 ${p} 条`,
+    resplit: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o}重拆成 ${p} 条`,
+    added: (p: string | number | null | undefined) => `新加 ${p} 条`,
+    removed: (o: string | number | null | undefined) => `删掉${o}`,
+    noProject: '缺少项目 ID，请在工作台中打开分镜',
+    noClimb: (climbId: string | number | null | undefined) => `没有爬坡 ${climbId}`,
+    panelName: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
+      `第 ${value} 条${value2}`,
+    panels: '粗分镜',
+    noPanels: '分镜里还没有粗分镜',
+    panelId: (value: string | number | null | undefined, id: string | number | null | undefined) =>
+      `第 ${value} 条（${id}）`,
+    cantWrite: (adoption: string | number | null | undefined) => `有的建议写不进分镜：${adoption}`,
+    missing: (value: string | number | null | undefined) => `${value} 已不在分镜里，这一处没算进来`,
+    needClimb: '要给 climbId',
+    noPanelsInScope: '范围里没有粗分镜',
+    panelNumbers: (value: string | number | null | undefined) => `第 ${value} 条`,
+    noProposals: '这次爬坡还没有存下的建议',
+    noRoundProposals: (wanted: string | number | null | undefined) => `${wanted}没有存下的建议`,
+    adopted: (round: string | number | null | undefined) => `已采纳${round}的建议`,
+    originalGone: (value: string | number | null | undefined) => `原样已不在分镜里：${value}`,
+    panelNumber: (value: string | number | null | undefined) => `第 ${value} 条`,
+    stillRunning: '爬坡还在跑，停下以后再采纳',
+    nothingToAdopt: '没有可以采纳的建议',
+    adoptFailed: (adoption: string | number | null | undefined) => `采纳失败：${adoption}`,
+    notAdopted: (value: string | number | null | undefined) => `没有采纳：${value}`,
+    notYet: (what: string) => `暂无（${what || '没写'}）`,
+    movedTo: (text: string, at: number) => `${text} · 挪到第 ${at} 条`,
+  },
+  en: {
+    notEvaluated: "This climb hasn't evaluated the original yet. Wait for the console to evaluate it first",
+    adoptLabel: 'Adopt climb proposals',
+    moved: (o: string | number | null | undefined) => `${o} · moved`,
+    split: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o} split into ${p}`,
+    merged: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o} merged into ${p}`,
+    resplit: (o: string | number | null | undefined, p: string | number | null | undefined) =>
+      `${o} re-split into ${p}`,
+    added: (p: string | number | null | undefined) => `${p} added`,
+    removed: (o: string | number | null | undefined) => `Removed ${o}`,
+    noProject: 'Missing project ID. Open the storyboard in the console',
+    noClimb: (climbId: string | number | null | undefined) => `Climb ${climbId} not found`,
+    panelName: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
+      `Panel ${value}${value2}`,
+    panels: 'Panels',
+    noPanels: 'The storyboard has no panels yet',
+    panelId: (value: string | number | null | undefined, id: string | number | null | undefined) =>
+      `Panel ${value} (${id})`,
+    cantWrite: (adoption: string | number | null | undefined) =>
+      `Some proposals can't be written into the storyboard: ${adoption}`,
+    missing: (value: string | number | null | undefined) =>
+      `${value} is no longer in the storyboard and wasn't counted`,
+    needClimb: 'climbId is required',
+    noPanelsInScope: 'No panels in scope',
+    panelNumbers: (value: string | number | null | undefined) => `Panels ${value}`,
+    noProposals: 'This climb has no saved proposals yet',
+    noRoundProposals: (wanted: string | number | null | undefined) => `${wanted} has no saved proposals`,
+    adopted: (round: string | number | null | undefined) => `Adopted proposals from ${round}`,
+    originalGone: (value: string | number | null | undefined) =>
+      `The original is no longer in the storyboard: ${value}`,
+    panelNumber: (value: string | number | null | undefined) => `Panel ${value}`,
+    stillRunning: 'The climb is still running. Stop it before adopting',
+    nothingToAdopt: 'No proposals to adopt',
+    adoptFailed: (adoption: string | number | null | undefined) => `Couldn't adopt: ${adoption}`,
+    notAdopted: (value: string | number | null | undefined) => `Not adopted: ${value}`,
+    notYet: (what: string) => `Not yet (${what || 'no note'})`,
+    movedTo: (text: string, at: number) => `${text} · moved to panel ${at}`,
+  },
+})

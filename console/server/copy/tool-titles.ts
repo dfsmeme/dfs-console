@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const toolTitlesCopy = bilingual({
+  zh: {
+    orchestrator_capabilities: '查编排能用的助手',
+    delegate_task: '派子任务',
+    task_status: '查子任务',
+    task_cancel: '取消子任务',
+    thread_list: '列出对话',
+    thread_read: '读对话',
+    thread_send: '给对话发消息',
+    thread_wait: '等对话',
+    thread_interrupt: '打断对话',
+    thread_launch: '新开对话',
+    thread_rename: '改对话名',
+    thread_answer: '回答子对话的问题',
+    hill_climb_prepare: '准备爬坡',
+    hill_climb_status: '查爬坡',
+    hill_climb_review: '交评审',
+  },
+  en: {
+    orchestrator_capabilities: 'Check agents for orchestration',
+    delegate_task: 'Delegate subtask',
+    task_status: 'Check subtask',
+    task_cancel: 'Cancel subtask',
+    thread_list: 'List chats',
+    thread_read: 'Read chat',
+    thread_send: 'Message chat',
+    thread_wait: 'Wait for chat',
+    thread_interrupt: 'Interrupt chat',
+    thread_launch: 'Start chat',
+    thread_rename: 'Rename chat',
+    thread_answer: 'Answer subthread question',
+    hill_climb_prepare: 'Prepare hill climb',
+    hill_climb_status: 'Check hill climb',
+    hill_climb_review: 'Submit review',
+  },
+})

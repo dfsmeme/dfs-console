@@ -1,0 +1,519 @@
+import {
+  ASSET_KIND_LABELS,
+  ASSET_KINDS,
+  ASSETS_PLUGIN_ID,
+  type AssetKind,
+  copyOf,
+  EDITOR_PLUGIN_ID,
+  mediaClock,
+  pageViewLink,
+  parseClock,
+  projectViewLink,
+} from '@dfs/contracts'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+  type Tool,
+} from '@modelcontextprotocol/sdk/types.js'
+import type { AssetDetail, AssetItem, AssetList } from '../shared/api.ts'
+import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
+import { mcpText } from './agent-text/mcp.ts'
+import { isAssetKind } from './catalog.ts'
+import { toolTitlesCopy } from './copy/tool-titles.ts'
+import { thumbnailTime } from './derive.ts'
+import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
+
+const say = () => agentCopy(mcpText)
+
+export const FIND_ASSETS = 'find_assets'
+export const GET_ASSET = 'get_asset'
+export const LOOK_AT_ASSET = 'look_at_asset'
+export const FIND_PAGE = 100
+export const FIND_PAGE_MAX = 200
+export const FIND_PAGE_BYTES = 8000
+export const LOOK_SIZES = { small: { width: 480, limit: 16 }, large: { width: 1280, limit: 6 } } as const
+export const LOOK_COUNT = 12
+export const LOOK_MANY = LOOK_SIZES.small.limit
+
+export const wholeLibrary = () => say().k85
+export const currentProjectScope = () => say().k84
+
+export const mcpInstructions = () => say().k83
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+
+export interface AssetTools {
+  find(filter: { query: string | null; kind: AssetKind | null; project: string | null }): Promise<AssetList>
+  detail(id: string): Promise<AssetDetail | null>
+  resolveProject(text: string): Promise<string[]>
+  frames(id: string, times: readonly number[], width: number): Promise<LookedFrame[]>
+  still(id: string, side: number): Promise<LookedFrame | null>
+  transcribe(id: string, waitMs: number): Promise<TranscribeView | null>
+}
+
+export interface LookedFrame {
+  at: number
+  data: string | null
+  compressed: boolean
+}
+
+export function toolsFor(): Tool[] {
+  return [
+    {
+      name: FIND_ASSETS,
+      title: copyOf(toolTitlesCopy).findAssets,
+      description: say().k82(FIND_PAGE, FIND_PAGE_MAX, FIND_PAGE_BYTES / 1000),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: say().k81 },
+          kind: {
+            type: 'string',
+            enum: [...ASSET_KINDS],
+            description: ASSET_KINDS.map((kind) => `${kind}=${copyOf(ASSET_KIND_LABELS)[kind]}`).join(say().k80),
+          },
+          project: {
+            type: 'string',
+            description: say().k79,
+          },
+          limit: { type: 'integer', minimum: 1, maximum: FIND_PAGE_MAX, description: say().k78(FIND_PAGE) },
+          cursor: { type: 'string', description: say().k77 },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: copyOf(toolTitlesCopy).findAssets, ...READ_ONLY },
+    },
+    {
+      name: GET_ASSET,
+      title: copyOf(toolTitlesCopy).viewAssetInfo,
+      description: say().k76,
+      inputSchema: {
+        type: 'object',
+        properties: { id: { type: 'string', description: say().k75 } },
+        required: ['id'],
+        additionalProperties: false,
+      },
+      annotations: { title: copyOf(toolTitlesCopy).viewAssetInfo, ...READ_ONLY },
+    },
+    {
+      name: LOOK_AT_ASSET,
+      title: copyOf(toolTitlesCopy).viewAssetFrames,
+      description: say().k74(LOOK_MANY, LOOK_SIZES.large.limit, LOOK_COUNT),
+      inputSchema: {
+        type: 'object',
+        properties: {
+          asset_id: { type: 'string', description: say().k73 },
+          asset_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: LOOK_MANY,
+            description: say().k72,
+          },
+          times: {
+            type: 'array',
+            items: { type: ['number', 'string'] },
+            maxItems: LOOK_SIZES.small.limit,
+            description: say().k71,
+          },
+          from: { type: ['number', 'string'], description: say().k70 },
+          to: { type: ['number', 'string'], description: say().k69 },
+          count: {
+            type: 'integer',
+            minimum: 1,
+            maximum: LOOK_SIZES.small.limit,
+            description: say().k68(LOOK_COUNT),
+          },
+          size: {
+            type: 'string',
+            enum: Object.keys(LOOK_SIZES),
+            description: say().k67(
+              LOOK_SIZES.small.width,
+              LOOK_SIZES.small.limit,
+              LOOK_SIZES.large.width,
+              LOOK_SIZES.large.limit,
+            ),
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: { title: copyOf(toolTitlesCopy).viewAssetFrames, ...READ_ONLY },
+    },
+    transcribeTool(),
+  ]
+}
+
+function errorResult(message: string): CallToolResult {
+  return { content: [{ type: 'text', text: message }], isError: true }
+}
+
+function round(value: number | null, digits = 2) {
+  return value === null ? null : Number(value.toFixed(digits))
+}
+
+export function describeItem(item: AssetItem) {
+  return {
+    id: item.id,
+    name: item.name,
+    kind: item.kind,
+    kindLabel: copyOf(ASSET_KIND_LABELS)[item.kind],
+    durationSeconds: round(item.duration),
+    resolution: item.width && item.height ? `${item.width}×${item.height}` : null,
+    sizeBytes: item.size,
+    uploadedAt: new Date(item.uploadedAt).toISOString(),
+    project: item.projectId ? { id: item.projectId, name: item.projectName, dir: item.projectDir } : null,
+    link: assetLink(item.id),
+  }
+}
+
+export function assetLink(id: string) {
+  return pageViewLink(ASSETS_PLUGIN_ID, { params: { asset: id } })
+}
+
+export function usedInProjectLink(projectId: string, path: string) {
+  return projectViewLink(projectId, { window: EDITOR_PLUGIN_ID, params: { file: path } })
+}
+
+function previewText(detail: AssetDetail) {
+  switch (detail.derived.preview) {
+    case 'ready':
+      return say().k66
+    case 'none':
+      return detail.originalPlayable ? say().k65 : say().k64
+    case 'failed':
+      return say().k98(detail.derived.previewError ?? say().k63)
+    default:
+      return say().k62
+  }
+}
+
+export function describeDetail(detail: AssetDetail) {
+  return {
+    ...describeItem(detail),
+    mimeType: detail.mimeType,
+    fps: detail.info.fps,
+    videoCodec: detail.info.videoCodec,
+    audioCodec: detail.info.audioCodec,
+    alsoBroughtInBy: detail.projects.filter((project) => project.id !== detail.projectId),
+    importedFrom: detail.sourcePath,
+    preview: previewText(detail),
+    usedBy: detail.usedBy.map((use) => ({ ...use, link: usedInProjectLink(use.projectId, use.path) })),
+    ...(detail.renders.length
+      ? {
+          renderedAs: detail.renders.map((render) => ({
+            project: render.project.name ?? render.projectId,
+            projectId: render.projectId,
+            round: render.round,
+            composition: render.composition,
+            note: render.note,
+            renderedAt: new Date(render.renderedAt).toISOString(),
+          })),
+        }
+      : {}),
+    contentHash: detail.hash,
+  }
+}
+
+export type LookPlan = { ok: true; times: number[]; step: number | null; cut: number } | { ok: false; error: string }
+
+function clockOf(value: unknown, field: string): number | string {
+  const seconds = parseClock(value)
+  return seconds === null || seconds < 0 ? say().k61(field) : seconds
+}
+
+export function lookPlan(fields: Record<string, unknown>, duration: number | null, limit: number): LookPlan {
+  if (Array.isArray(fields.times)) {
+    if (fields.times.length === 0) return { ok: false, error: say().k60 }
+    const times: number[] = []
+    for (const value of fields.times) {
+      const at = clockOf(value, say().k59)
+      if (typeof at === 'string') return { ok: false, error: at }
+      times.push(at)
+    }
+    return { ok: true, times: times.slice(0, limit), step: null, cut: Math.max(0, times.length - limit) }
+  }
+  const from = fields.from === undefined ? 0 : clockOf(fields.from, 'from')
+  if (typeof from === 'string') return { ok: false, error: from }
+  const end = fields.to === undefined ? duration : clockOf(fields.to, 'to')
+  if (typeof end === 'string') return { ok: false, error: end }
+  if (end === null) return { ok: false, error: say().k58 }
+  const to = duration === null ? end : Math.min(end, duration)
+  if (!(to > from)) return { ok: false, error: say().k97(duration === null ? say().k57 : mediaClock(duration)) }
+  const wanted = Number.isInteger(fields.count) ? (fields.count as number) : LOOK_COUNT
+  const count = Math.min(limit, Math.max(1, wanted))
+  const step = (to - from) / count
+  const times = Array.from({ length: count }, (_, at) => Math.round((from + step * at) * 10) / 10)
+  return { ok: true, times, step, cut: Math.max(0, wanted - count) }
+}
+
+type LookSize = (typeof LOOK_SIZES)[keyof typeof LOOK_SIZES]
+
+const MANY_CONFLICTS = ['asset_id', 'times', 'from', 'to', 'count'] as const
+
+export function shapeText(width: number | null, height: number | null) {
+  if (!width || !height) return null
+  const facing = width > height ? say().k56 : width < height ? say().k55 : say().k54
+  return `${width}×${height} ${facing}`
+}
+
+function measureText(detail: Pick<AssetItem, 'duration' | 'width' | 'height'>) {
+  return [
+    detail.duration === null ? null : say().k53(mediaClock(detail.duration)),
+    shapeText(detail.width, detail.height),
+  ]
+    .filter(Boolean)
+    .join(say().k52)
+}
+
+async function look(tools: AssetTools, fields: Record<string, unknown>): Promise<CallToolResult> {
+  if (fields.size !== undefined && !Object.hasOwn(LOOK_SIZES, String(fields.size)))
+    return errorResult(say().k96(Object.keys(LOOK_SIZES).join(say().k51)))
+  const size = LOOK_SIZES[(fields.size as keyof typeof LOOK_SIZES | undefined) ?? 'small']
+  if (fields.asset_ids !== undefined) return lookMany(tools, fields, size)
+  if (typeof fields.asset_id !== 'string' || !fields.asset_id.trim()) return errorResult(say().k50)
+  const detail = await tools.detail(fields.asset_id.trim())
+  if (!detail) return errorResult(say().k49(fields.asset_id))
+  if (detail.media === 'image') return lookStill(tools, detail, size)
+  if (detail.media !== 'video') return errorResult(say().k48(detail.name, copyOf(ASSET_KIND_LABELS)[detail.kind]))
+  const plan = lookPlan(fields, detail.duration, size.limit)
+  if (!plan.ok) return errorResult(plan.error)
+  const shots = await tools.frames(detail.id, plan.times, size.width)
+  const compressed = shots.some((shot) => shot.compressed)
+  const head = [
+    [detail.name, measureText(detail)].filter(Boolean).join(say().k47),
+    compressed ? say().k46 : say().k45,
+    say().k95(shots.length, plan.step === null ? '' : say().k44(plan.step.toFixed(1))),
+  ]
+  const content: CallToolResult['content'] = [{ type: 'text', text: head.join(say().k43) }]
+  shots.forEach((shot, at) => {
+    content.push({ type: 'text', text: say().k94(at + 1, mediaClock(shot.at), shot.data ? '' : say().k42) })
+    if (shot.data) content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  })
+  const tail = [plan.cut ? say().k41(size.limit, plan.cut) : '', say().k40]
+  content.push({ type: 'text', text: tail.filter(Boolean).join(say().k39) })
+  return { content }
+}
+
+async function lookStill(tools: AssetTools, detail: AssetDetail, size: LookSize): Promise<CallToolResult> {
+  const shot = await tools.still(detail.id, size.width)
+  const head = [detail.name, copyOf(ASSET_KIND_LABELS)[detail.kind], shapeText(detail.width, detail.height)]
+    .filter(Boolean)
+    .join(say().k38)
+  const content: CallToolResult['content'] = [{ type: 'text', text: `${head}${shot?.data ? '' : say().k37}` }]
+  if (shot?.data) content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  return { content }
+}
+
+type Looked =
+  | { id: string; skipped: string }
+  | { id: string; detail: AssetDetail; at: number | null; shot: LookedFrame | null }
+
+async function lookOne(tools: AssetTools, id: string, size: LookSize): Promise<Looked> {
+  const detail = await tools.detail(id)
+  if (!detail) return { id, skipped: say().k36(id) }
+  if (detail.media === 'image') return { id, detail, at: null, shot: await tools.still(id, size.width) }
+  if (detail.media !== 'video')
+    return { id, skipped: say().k35(detail.name, id, copyOf(ASSET_KIND_LABELS)[detail.kind]) }
+  const at = thumbnailTime(detail.duration)
+  const [shot] = await tools.frames(id, [at], size.width)
+  return { id, detail, at: shot?.at ?? at, shot: shot ?? null }
+}
+
+async function lookMany(tools: AssetTools, fields: Record<string, unknown>, size: LookSize): Promise<CallToolResult> {
+  const conflict = MANY_CONFLICTS.find((field) => fields[field] !== undefined)
+  if (conflict) return errorResult(say().k34(conflict))
+  if (!Array.isArray(fields.asset_ids) || fields.asset_ids.length === 0) return errorResult(say().k33)
+  const ids = [
+    ...new Set(fields.asset_ids.filter((id): id is string => typeof id === 'string').map((id) => id.trim())),
+  ].filter(Boolean)
+  if (ids.length === 0) return errorResult(say().k32)
+  const picked = ids.slice(0, size.limit)
+  const left = ids.slice(size.limit)
+  const looked = await Promise.all(picked.map((id) => lookOne(tools, id, size)))
+  const seen = looked.filter((one) => !('skipped' in one))
+  const skipped = looked.filter((one) => 'skipped' in one)
+  const head = [
+    say().k31(seen.length),
+    skipped.length ? say().k30(skipped.length) : '',
+    left.length ? say().k29(left.length) : '',
+  ]
+  const content: CallToolResult['content'] = [{ type: 'text', text: head.filter(Boolean).join(say().k28) }]
+  seen.forEach((one, order) => {
+    if ('skipped' in one) return
+    const { detail, shot } = one
+    const facts = [copyOf(ASSET_KIND_LABELS)[detail.kind], measureText(detail)]
+    if (one.at !== null && shot) facts.push(say().k93(mediaClock(shot.at), shot.compressed ? '' : say().k27))
+    const missing = shot?.data ? '' : say().k26
+    content.push({
+      type: 'text',
+      text: say().k92(order + 1, detail.name, detail.id, facts.filter(Boolean).join(say().k25), missing),
+    })
+    if (shot?.data) content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
+  })
+  const tail = [
+    skipped.length ? say().k91(skipped.map((one) => ('skipped' in one ? one.skipped : '')).join(say().k24)) : '',
+    left.length ? say().k90(size.limit, left.join(say().k23)) : '',
+    say().k22,
+  ]
+  content.push({ type: 'text', text: tail.filter(Boolean).join('\n') })
+  return { content }
+}
+
+export function assetLine(item: AssetItem) {
+  const facts = [
+    item.id,
+    item.name.replace(/\s+/g, ' '),
+    copyOf(ASSET_KIND_LABELS)[item.kind],
+    item.duration === null ? null : mediaClock(item.duration),
+    item.width && item.height ? `${item.width}×${item.height}` : null,
+  ]
+  return facts.filter(Boolean).join(' | ')
+}
+
+export function kindCounts(items: readonly AssetItem[]) {
+  const counts = new Map<AssetKind, number>()
+  for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || ASSET_KINDS.indexOf(a[0]) - ASSET_KINDS.indexOf(b[0]))
+    .map(([kind, count]) => `${copyOf(ASSET_KIND_LABELS)[kind]} ${count}`)
+    .join(say().k21)
+}
+
+export function cursorOf(item: Pick<AssetItem, 'id' | 'uploadedAt'>) {
+  return `${item.uploadedAt}.${item.id}`
+}
+
+function pageOf(items: readonly AssetItem[], limit: number) {
+  const page: AssetItem[] = []
+  let bytes = 0
+  for (const item of items.slice(0, limit)) {
+    bytes += Buffer.byteLength(assetLine(item)) + 1
+    if (page.length > 0 && bytes > FIND_PAGE_BYTES) break
+    page.push(item)
+  }
+  return page
+}
+
+function newestFirst(a: AssetItem, b: AssetItem) {
+  return b.uploadedAt - a.uploadedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+}
+
+function afterCursor(items: readonly AssetItem[], cursor: string) {
+  const match = /^(\d+)\.(\S+)$/.exec(cursor.trim())
+  if (!match) return null
+  const at = Number(match[1])
+  const id = match[2] as string
+  return items.filter((item) => item.uploadedAt < at || (item.uploadedAt === at && item.id < id))
+}
+
+async function find(
+  tools: AssetTools,
+  fields: Record<string, unknown>,
+  currentProject: string | null,
+): Promise<CallToolResult> {
+  const query = typeof fields.query === 'string' && fields.query.trim() ? fields.query.trim() : null
+  if (fields.kind !== undefined && !isAssetKind(fields.kind)) {
+    return errorResult(say().k89(ASSET_KINDS.join(say().k20)))
+  }
+  const kind = (fields.kind as AssetKind | undefined) ?? null
+  if (fields.cursor !== undefined && typeof fields.cursor !== 'string') return errorResult(say().k19)
+  const limit = Number.isInteger(fields.limit)
+    ? Math.min(FIND_PAGE_MAX, Math.max(1, fields.limit as number))
+    : FIND_PAGE
+  let projects: (string | null)[] = [null]
+  let scope = wholeLibrary()
+  if (typeof fields.project === 'string' && fields.project.trim()) {
+    const wanted = fields.project.trim()
+    if (wanted === 'current') {
+      if (!currentProject) return errorResult(say().k18)
+      projects = [currentProject]
+      scope = currentProjectScope()
+    } else {
+      projects = await tools.resolveProject(wanted)
+      if (projects.length === 0) return errorResult(say().k17(wanted))
+      scope = say().k16(wanted)
+    }
+  }
+  const lists = await Promise.all(projects.map((project) => tools.find({ query, kind, project })))
+  const seen = new Set<string>()
+  const all = lists
+    .flatMap((list) => list.assets)
+    .filter((asset) => !seen.has(asset.id) && seen.add(asset.id))
+    .sort(newestFirst)
+  const capped = lists.some((list) => list.total > list.assets.length)
+  const rest = fields.cursor === undefined ? all : afterCursor(all, fields.cursor)
+  if (!rest) return errorResult(say().k15)
+  const page = pageOf(rest, limit)
+  const first = all.length - rest.length + 1
+  const filters = [query ? say().k14(query) : '', kind ? say().k13(copyOf(ASSET_KIND_LABELS)[kind]) : '']
+  const lines = [
+    say().k88([scope, ...filters].filter(Boolean).join(say().k12)),
+    say().k87(all.length, all.length ? say().k11(kindCounts(all)) : '', capped ? say().k10 : ''),
+  ]
+  if (page.length === 0) lines.push(all.length ? say().k9 : say().k8)
+  else {
+    const last = page.at(-1) as AssetItem
+    const more = rest.length > page.length
+    lines.push(
+      say().k86(first, first + page.length - 1, more ? say().k7(cursorOf(last)) : say().k6),
+      say().k5(assetLink('ID').replace(/ID$/, '<ID>')),
+      say().k4,
+      ...page.map(assetLine),
+    )
+  }
+  return { content: [{ type: 'text', text: lines.join('\n') }] }
+}
+
+function text(value: unknown): CallToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
+}
+
+export async function callTool(
+  tools: AssetTools,
+  name: string,
+  args: unknown,
+  currentProject: string | null,
+): Promise<CallToolResult> {
+  const fields = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
+  if (name === FIND_ASSETS) return find(tools, fields, currentProject)
+  if (name === GET_ASSET) {
+    if (typeof fields.id !== 'string' || !fields.id.trim()) return errorResult(say().k3)
+    const detail = await tools.detail(fields.id.trim())
+    if (!detail) return errorResult(say().k2(fields.id))
+    return text(describeDetail(detail))
+  }
+  if (name === LOOK_AT_ASSET) return look(tools, fields)
+  if (name === TRANSCRIBE_ASSET) return callTranscribe(tools, fields)
+  return errorResult(say().k1(name))
+}
+
+export function createMcpHandler(tools: AssetTools, projectHeader: string, version = '0.0.0') {
+  return (request: Request): Promise<Response> =>
+    withAgentLanguage(requestAgentLanguage(request.headers), () => handle(request))
+  async function handle(request: Request): Promise<Response> {
+    if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
+    const currentProject = request.headers.get(projectHeader)
+    const server = new Server(
+      { name: 'dfs-assets', title: say().k0, version },
+      { capabilities: { tools: {} }, instructions: mcpInstructions() },
+    )
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor() }))
+    server.setRequestHandler(CallToolRequestSchema, async (call) =>
+      callTool(tools, call.params.name, call.params.arguments, currentProject),
+    )
+    const transport = new WebStandardStreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    })
+    await server.connect(transport)
+    try {
+      return await transport.handleRequest(request)
+    } finally {
+      await transport.close().catch(() => {})
+      await server.close().catch(() => {})
+    }
+  }
+}

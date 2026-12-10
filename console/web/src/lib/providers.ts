@@ -1,0 +1,119 @@
+import { useSyncExternalStore } from 'react'
+import {
+  type CustomModel,
+  PROVIDER_IDS,
+  type ProviderId,
+  type ProviderStatus,
+  type ProvidersResponse,
+  providerSettingKey,
+  type SettingsSnapshot,
+  type UpdateProviderResponse,
+} from '../../../shared/api'
+import { EMPTY_MODEL_PREFERENCES, type ModelPreferences } from '../../../shared/provider-models'
+import { api } from './api'
+import { subscribeConsoleEvents } from './events'
+import { useSettings } from './settings'
+
+export interface ProvidersState {
+  response: ProvidersResponse | null
+  error: string | null
+  refreshing: boolean
+}
+
+let state: ProvidersState = { response: null, error: null, refreshing: false }
+let stopEvents: (() => void) | null = null
+let loading: Promise<void> | null = null
+const listeners = new Set<() => void>()
+
+function setState(next: ProvidersState) {
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function load(refresh: boolean) {
+  if (loading && !refresh) return loading
+  setState({ ...state, refreshing: true })
+  const request = api<ProvidersResponse>(`/api/providers${refresh ? '?refresh=1' : ''}`)
+    .then((response) => setState({ response, error: null, refreshing: false }))
+    .catch((error: Error) => setState({ ...state, error: error.message, refreshing: false }))
+    .finally(() => {
+      if (loading === request) loading = null
+    })
+  loading = request
+  return request
+}
+
+function merge(providers: ProviderStatus[]) {
+  if (!state.response) return
+  setState({ ...state, response: { ...state.response, providers } })
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  if (!stopEvents) {
+    stopEvents = subscribeConsoleEvents({
+      onEvent: (event) => {
+        if (event.type === 'providers') merge(event.providers)
+      },
+      onReconnect: () => void load(false),
+    })
+    void load(false)
+  }
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size || !stopEvents) return
+    stopEvents()
+    stopEvents = null
+  }
+}
+
+export function useProviders() {
+  return useSyncExternalStore(subscribe, () => state)
+}
+
+export function refreshProviders() {
+  return load(true)
+}
+
+export function reloadProviders() {
+  return load(false)
+}
+
+export function updateProvider(provider: ProviderId) {
+  return api<UpdateProviderResponse>(`/api/providers/${provider}/update`, { method: 'POST' })
+}
+
+export interface ProviderPreferences extends ModelPreferences {
+  enabled: boolean
+  accentColor: string | null
+}
+
+const DEFAULT_PREFERENCES: ProviderPreferences = { ...EMPTY_MODEL_PREFERENCES, enabled: true, accentColor: null }
+
+function list(value: unknown) {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
+}
+
+export function providerPreferences(snapshot: SettingsSnapshot | null, provider: ProviderId): ProviderPreferences {
+  if (!snapshot) return DEFAULT_PREFERENCES
+  const value = (name: Parameters<typeof providerSettingKey>[1]) =>
+    snapshot.settings.find((setting) => setting.key === providerSettingKey(provider, name))?.value
+  const custom = value('customModels')
+  const accent = value('accentColor')
+  return {
+    enabled: value('enabled') !== false,
+    accentColor: typeof accent === 'string' && accent ? accent : null,
+    hidden: list(value('hiddenModels')),
+    order: list(value('modelOrder')),
+    favorites: list(value('favoriteModels')),
+    custom: Array.isArray(custom) ? (custom as unknown as CustomModel[]) : [],
+  }
+}
+
+export function useProviderPreferences(): Record<ProviderId, ProviderPreferences> {
+  const { snapshot } = useSettings()
+  return Object.fromEntries(PROVIDER_IDS.map((id) => [id, providerPreferences(snapshot, id)])) as Record<
+    ProviderId,
+    ProviderPreferences
+  >
+}

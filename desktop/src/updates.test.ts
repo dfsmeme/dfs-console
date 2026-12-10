@@ -1,0 +1,269 @@
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { macFirstOpenNote, type UpdateState } from '@dfs/contracts/desktop'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  applyAppImage,
+  CHECKSUM_FILE,
+  compareVersions,
+  feedAllowed,
+  installKindOf,
+  notesPlainText,
+  parseChecksums,
+  parseFeed,
+  Updater,
+  type UpdaterOptions,
+  updateDialog,
+  updateMenuLabel,
+} from './updates.ts'
+
+const NEW_BYTES = Buffer.from('#!/bin/sh\necho new version\n'.repeat(1000))
+const ASSET = 'dfs-console-0.2.0-release-x86_64.AppImage'
+
+let dir: string
+let server: Server
+let origin: string
+let requests: { url: string; headers: IncomingHttpHeaders }[]
+let checksum: string
+let status: number
+
+function sha256(bytes: Buffer) {
+  return createHash('sha256').update(bytes).digest('hex')
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'dfs-updates-'))
+  requests = []
+  checksum = sha256(NEW_BYTES)
+  status = 200
+  server = createServer((req, res) => {
+    requests.push({ url: req.url ?? '', headers: req.headers })
+    if (status !== 200) {
+      res.writeHead(status).end()
+      return
+    }
+    if (req.url === '/releases/latest') {
+      res.setHeader('content-type', 'application/json')
+      res.end(
+        JSON.stringify({
+          tag_name: 'v0.2.0',
+          html_url: `${origin}/releases/tag/v0.2.0`,
+          body: '- 自动更新\n- 库迁移',
+          published_at: '2026-12-10T00:00:00Z',
+          assets: [
+            { name: ASSET, size: NEW_BYTES.length, browser_download_url: `${origin}/download/${ASSET}` },
+            { name: 'dfs-console-0.2.0-release-arm64.dmg', size: 10, browser_download_url: `${origin}/download/x.dmg` },
+            { name: CHECKSUM_FILE, size: 100, browser_download_url: `${origin}/download/${CHECKSUM_FILE}` },
+          ],
+        }),
+      )
+      return
+    }
+    if (req.url === `/download/${CHECKSUM_FILE}`) {
+      res.end(`${checksum}  ${ASSET}\n${'0'.repeat(64)}  dfs-console-0.2.0-release-arm64.dmg\n`)
+      return
+    }
+    if (req.url === `/download/${ASSET}`) {
+      res.setHeader('content-length', String(NEW_BYTES.length))
+      res.end(NEW_BYTES)
+      return
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen))
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+afterEach(async () => {
+  await new Promise((resolveClose) => server.close(resolveClose))
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function updater(patch: Partial<UpdaterOptions> = {}) {
+  const states: UpdateState[] = []
+  const instance = new Updater({
+    current: '0.1.0',
+    feed: `${origin}/releases/latest`,
+    platform: 'linux',
+    arch: 'x64',
+    install: 'restart',
+    dir: join(dir, 'updates'),
+    fetch: (url, init) => fetch(url, init),
+    now: () => 1000,
+    onChange: (state) => states.push(state),
+    ...patch,
+  })
+  return { instance, states }
+}
+
+describe('版本和发布页', () => {
+  it('比版本号：正式版比同号的预发布新', () => {
+    expect(compareVersions('0.2.0', '0.1.9')).toBe(1)
+    expect(compareVersions('v0.1.0', '0.1.0')).toBe(0)
+    expect(compareVersions('1.0.0-rc.1', '1.0.0')).toBe(-1)
+    expect(compareVersions('0.10.0', '0.9.0')).toBe(1)
+  })
+
+  it('只用 https 的发布地址，本机测试用的 http 例外', () => {
+    expect(feedAllowed('https://api.github.com/repos/dfsmeme/dfs-console/releases/latest')).toBe(true)
+    expect(feedAllowed('http://127.0.0.1:9013/releases/latest')).toBe(true)
+    expect(feedAllowed('http://example.com/releases/latest')).toBe(false)
+    expect(feedAllowed('nope')).toBe(false)
+  })
+
+  it('读 GitHub 的发布和校验和文件', () => {
+    const release = parseFeed({ tag_name: 'v1.2.3', body: ' 说明 ', html_url: 'https://x', assets: [{ name: 'a' }] })
+    expect(release).toMatchObject({ version: '1.2.3', notes: '说明', url: 'https://x', assets: [] })
+    expect(() => parseFeed({ message: 'Not Found' })).toThrow('没有版本号')
+    const sums = parseChecksums(`${'a'.repeat(64)}  one.AppImage\n${'B'.repeat(64)} *two.dmg\nbad line\n`)
+    expect([...sums]).toEqual([
+      ['one.AppImage', 'a'.repeat(64)],
+      ['two.dmg', 'b'.repeat(64)],
+    ])
+  })
+
+  it('AppImage 才自己换，deb 和 mac 给下载链接', () => {
+    expect(installKindOf('linux', { APPIMAGE: '/home/u/Apps/dfs.AppImage' })).toBe('restart')
+    expect(installKindOf('linux', {})).toBe('download')
+    expect(installKindOf('darwin', { APPIMAGE: '/x' })).toBe('download')
+  })
+})
+
+describe('查新版本和下载', () => {
+  it('有新版本：下载、核对校验和，等用户点重启；请求不带账号和本机信息', async () => {
+    const { instance, states } = updater()
+    await instance.check()
+    expect(instance.state).toMatchObject({
+      status: 'ready',
+      checkedAt: 1000,
+      release: { version: '0.2.0', notes: '- 自动更新\n- 库迁移' },
+      error: null,
+    })
+    expect(states.map((state) => state.status)).toEqual(
+      expect.arrayContaining(['checking', 'available', 'downloading', 'ready']),
+    )
+    expect(readFileSync(instance.downloaded ?? '').equals(NEW_BYTES)).toBe(true)
+    expect(requests.map((request) => request.url)).toEqual([
+      '/releases/latest',
+      `/download/${CHECKSUM_FILE}`,
+      `/download/${ASSET}`,
+    ])
+    for (const { headers } of requests) {
+      expect(headers['user-agent']).toBe('dfs-console-updater')
+      expect(headers.cookie).toBeUndefined()
+      expect(headers.authorization).toBeUndefined()
+    }
+  })
+
+  it('已经是最新：不下载', async () => {
+    const { instance } = updater({ current: '0.2.0' })
+    await instance.check()
+    expect(instance.state).toMatchObject({ status: 'none', release: null })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('mac 和 deb：只写明有新版本，不下载', async () => {
+    const { instance } = updater({ platform: 'mac', install: 'download' })
+    await instance.check()
+    expect(instance.state).toMatchObject({ status: 'available', release: { url: `${origin}/releases/tag/v0.2.0` } })
+    expect(requests).toHaveLength(1)
+    const dialog = updateDialog(instance.state, macFirstOpenNote())
+    expect(dialog).toMatchObject({ buttons: ['去下载', '以后再说'], action: 'open' })
+    expect(dialog?.detail).toContain('仍要打开')
+    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：去下载…')
+  })
+
+  it('校验和对不上：不装，下载的文件删掉', async () => {
+    checksum = 'f'.repeat(64)
+    const { instance } = updater()
+    await instance.check()
+    expect(instance.state.status).toBe('error')
+    expect(instance.state.error).toContain('和发布页的校验和对不上')
+    expect(instance.downloaded).toBeNull()
+    expect(readdirSync(join(dir, 'updates'))).toEqual([])
+  })
+
+  it('空间不够：写明要多少、剩多少，不下载', async () => {
+    const { instance } = updater({ freeBytes: () => 1024 })
+    await instance.check()
+    expect(instance.state.error).toMatch(/空间不够：新版本要 1 MB，.* 所在的盘只剩 1 MB/)
+    expect(requests.map((request) => request.url)).not.toContain(`/download/${ASSET}`)
+  })
+
+  it('发布地址出错、连不上：写明原因', async () => {
+    status = 404
+    const { instance } = updater()
+    await instance.check()
+    expect(instance.state).toMatchObject({ status: 'error', error: expect.stringContaining('返回 404') })
+    status = 403
+    await instance.check()
+    expect(instance.state.error).toContain('限制了查询次数')
+    const offline = updater({ feed: 'http://127.0.0.1:1/releases/latest' }).instance
+    await offline.check()
+    expect(offline.state.error).toContain('连不上 127.0.0.1:1')
+  })
+
+  it('已经下好、校验过的包再查时不重下', async () => {
+    const first = updater()
+    await first.instance.check()
+    const again = updater()
+    await again.instance.check()
+    expect(again.instance.state.status).toBe('ready')
+    expect(requests.filter((request) => request.url === `/download/${ASSET}`)).toHaveLength(1)
+  })
+})
+
+describe('托盘弹窗里的发布说明', () => {
+  it('Markdown 换成能读的纯文字，不留标记和 HTML', () => {
+    const text = notesPlainText(
+      '## 改了什么\n\n- **自动更新**\n  - 用 `SHA256SUMS.txt` 校验\n- 见 [发布页](https://example.com/r)\n\n<details><summary>更多</summary>细节</details>\n\n\n\n> 注意备份',
+    )
+    expect(text).toBe(
+      '改了什么\n\n• 自动更新\n  • 用 SHA256SUMS.txt 校验\n• 见 发布页（https://example.com/r）\n\n更多细节\n\n注意备份',
+    )
+  })
+
+  it('弹窗用的是纯文字', () => {
+    const state: UpdateState = {
+      current: '0.1.0',
+      platform: 'linux',
+      install: 'restart',
+      status: 'ready',
+      checkedAt: 1,
+      release: { version: '0.2.0', notes: '- 一\n- 二', url: 'https://x', publishedAt: null },
+      progress: null,
+      error: null,
+    }
+    expect(updateDialog(state, macFirstOpenNote())?.detail).toBe('• 一\n• 二')
+  })
+})
+
+describe('换 AppImage', () => {
+  it('文件名带旧版本号的换成新名字，旧的删掉', () => {
+    const apps = join(dir, 'Apps')
+    mkdirSync(apps)
+    const old = join(apps, 'dfs-console-0.1.0-release-x86_64.AppImage')
+    writeFileSync(old, 'old')
+    const downloaded = join(dir, ASSET)
+    writeFileSync(downloaded, NEW_BYTES)
+    const target = applyAppImage({ appImage: old, current: '0.1.0', downloaded })
+    expect(target).toBe(join(apps, ASSET))
+    expect(readFileSync(target).equals(NEW_BYTES)).toBe(true)
+    expect(statSync(target).mode & 0o111).toBeTruthy()
+    expect(existsSync(old)).toBe(false)
+    expect(existsSync(downloaded)).toBe(false)
+  })
+
+  it('用户改过名字的原地换', () => {
+    const mine = join(dir, 'DFS.AppImage')
+    writeFileSync(mine, 'old')
+    const downloaded = join(dir, ASSET)
+    writeFileSync(downloaded, NEW_BYTES)
+    expect(applyAppImage({ appImage: mine, current: '0.1.0', downloaded })).toBe(mine)
+    expect(readFileSync(mine).equals(NEW_BYTES)).toBe(true)
+  })
+})

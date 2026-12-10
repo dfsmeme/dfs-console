@@ -1,0 +1,2300 @@
+[
+  {
+    "response": "initialize",
+    "result": {
+      "protocolVersion": 1,
+      "agentCapabilities": {
+        "loadSession": true,
+        "load_session": true,
+        "promptCapabilities": {
+          "image": true,
+          "audio": false,
+          "embeddedContext": true
+        },
+        "sessionCapabilities": {
+          "resume": {},
+          "close": {},
+          "load": {},
+          "list": {},
+          "additionalDirectories": {},
+          "fork": {}
+        },
+        "session_capabilities": {
+          "resume": {},
+          "close": {},
+          "load": {},
+          "list": {},
+          "additionalDirectories": {},
+          "fork": {}
+        },
+        "auth": {
+          "logout": {}
+        },
+        "_meta": {
+          "antigravity": {
+            "tier": true,
+            "systemPrompt": {
+              "append": true
+            },
+            "autoReview": true
+          }
+        }
+      },
+      "agentInfo": {
+        "name": "Antigravity ACP Server",
+        "version": "1.5.25"
+      },
+      "authMethods": [
+        {
+          "id": "oauth-personal",
+          "name": "Log in with Google",
+          "description": "Log in with your Google account"
+        },
+        {
+          "id": "oauth-business",
+          "name": "Log in with Gemini Enterprise",
+          "description": "Log in with your Gemini Enterprise account"
+        },
+        {
+          "id": "gemini-api-key",
+          "name": "Gemini API key",
+          "description": "Use an API key with Gemini Developer API"
+        },
+        {
+          "id": "agent-platform",
+          "name": "Gemini Enterprise Agent Platform",
+          "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials"
+        }
+      ]
+    }
+  },
+  {
+    "response": "session/new",
+    "result": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "models": {
+        "availableModels": [
+          {
+            "modelId": "gemini-4-neon-high",
+            "name": "Gemini 4 Neon (High)"
+          },
+          {
+            "modelId": "gemini-4-neon-xhigh",
+            "name": "Gemini 4 Neon (XHigh)"
+          },
+          {
+            "modelId": "gemini-4-neon-medium",
+            "name": "Gemini 4 Neon (Medium)"
+          },
+          {
+            "modelId": "gemini-4-neon-low",
+            "name": "Gemini 4 Neon (Low)"
+          },
+          {
+            "modelId": "gemini-4-carbon-medium",
+            "name": "Gemini 4 Carbon (Medium)"
+          },
+          {
+            "modelId": "gemini-4-carbon-high",
+            "name": "Gemini 4 Carbon (High)"
+          },
+          {
+            "modelId": "gemini-4-carbon-low",
+            "name": "Gemini 4 Carbon (Low)"
+          },
+          {
+            "modelId": "gemini-4-hydrogen-high",
+            "name": "Gemini 4 Hydrogen (High)"
+          },
+          {
+            "modelId": "gemini-4-hydrogen-xhigh",
+            "name": "Gemini 4 Hydrogen (XHigh)"
+          },
+          {
+            "modelId": "gemini-4-hydrogen-medium",
+            "name": "Gemini 4 Hydrogen (Medium)"
+          },
+          {
+            "modelId": "gemini-4-hydrogen-low",
+            "name": "Gemini 4 Hydrogen (Low)"
+          },
+          {
+            "modelId": "gemini-pro-orchestrator-neon",
+            "name": "Orchestrator (Neon)"
+          },
+          {
+            "modelId": "gemini-pro-orchestrator",
+            "name": "Orchestrator (Carbon)"
+          },
+          {
+            "modelId": "gemini-pro-orchestrator-argon",
+            "name": "Orchestrator (Argon)"
+          },
+          {
+            "modelId": "claude-opus-5-5-low",
+            "name": "Claude Opus 5.5 (Low)"
+          },
+          {
+            "modelId": "claude-opus-5-5-medium",
+            "name": "Claude Opus 5.5 (Medium)"
+          },
+          {
+            "modelId": "claude-opus-5-5-high",
+            "name": "Claude Opus 5.5 (High)"
+          },
+          {
+            "modelId": "claude-sonnet-5-5-low",
+            "name": "Claude Sonnet 5.5 (Low)"
+          },
+          {
+            "modelId": "claude-sonnet-5-5-medium",
+            "name": "Claude Sonnet 5.5 (Medium)"
+          },
+          {
+            "modelId": "claude-sonnet-5-5-high",
+            "name": "Claude Sonnet 5.5 (High)"
+          }
+        ],
+        "currentModelId": "gemini-4-neon-high"
+      },
+      "modes": {
+        "currentModeId": "default",
+        "availableModes": [
+          {
+            "id": "default",
+            "name": "Default",
+            "description": "Ask before edits and commands, per your permission settings."
+          },
+          {
+            "id": "accept-edits",
+            "name": "Accept edits",
+            "description": "Approve file edits in the workspace without asking."
+          },
+          {
+            "id": "auto",
+            "name": "Auto",
+            "description": "Approve edits and safe commands; ask before irreversible actions."
+          },
+          {
+            "id": "plan",
+            "name": "Plan",
+            "description": "Plan carefully before executing a task."
+          }
+        ]
+      },
+      "configOptions": [
+        {
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "type": "select",
+          "currentValue": "gemini-4-neon",
+          "options": [
+            {
+              "value": "gemini-4-neon",
+              "name": "Gemini 4 Neon"
+            },
+            {
+              "value": "gemini-4-carbon",
+              "name": "Gemini 4 Carbon"
+            },
+            {
+              "value": "gemini-4-hydrogen",
+              "name": "Gemini 4 Hydrogen"
+            },
+            {
+              "value": "gemini-pro-orchestrator-neon",
+              "name": "Orchestrator (Neon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator",
+              "name": "Orchestrator (Carbon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator-argon",
+              "name": "Orchestrator (Argon)"
+            },
+            {
+              "value": "claude-opus-5-5",
+              "name": "Claude Opus 5.5"
+            },
+            {
+              "value": "claude-sonnet-5-5",
+              "name": "Claude Sonnet 5.5"
+            }
+          ]
+        },
+        {
+          "id": "thought_level",
+          "name": "Thinking Level",
+          "category": "thought_level",
+          "type": "select",
+          "currentValue": "high",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            },
+            {
+              "value": "xhigh",
+              "name": "Extra"
+            }
+          ]
+        },
+        {
+          "id": "mode",
+          "name": "Mode",
+          "category": "mode",
+          "type": "select",
+          "currentValue": "default",
+          "options": [
+            {
+              "value": "default",
+              "name": "Default",
+              "description": "Ask before edits and commands, per your permission settings."
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits",
+              "description": "Approve file edits in the workspace without asking."
+            },
+            {
+              "value": "auto",
+              "name": "Auto",
+              "description": "Approve edits and safe commands; ask before irreversible actions."
+            },
+            {
+              "value": "plan",
+              "name": "Plan",
+              "description": "Plan carefully before executing a task."
+            }
+          ]
+        }
+      ],
+      "_meta": {
+        "antigravity": {
+          "tier": {
+            "name": "Google AI Pro",
+            "id": "g1-pro-tier",
+            "upgradeUri": "https://antigravity.google/g1-upgrade"
+          }
+        }
+      }
+    }
+  },
+  {
+    "response": "session/set_config_option",
+    "result": {
+      "configOptions": [
+        {
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "type": "select",
+          "currentValue": "gemini-4-carbon",
+          "options": [
+            {
+              "value": "gemini-4-neon",
+              "name": "Gemini 4 Neon"
+            },
+            {
+              "value": "gemini-4-carbon",
+              "name": "Gemini 4 Carbon"
+            },
+            {
+              "value": "gemini-4-hydrogen",
+              "name": "Gemini 4 Hydrogen"
+            },
+            {
+              "value": "gemini-pro-orchestrator-neon",
+              "name": "Orchestrator (Neon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator",
+              "name": "Orchestrator (Carbon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator-argon",
+              "name": "Orchestrator (Argon)"
+            },
+            {
+              "value": "claude-opus-5-5",
+              "name": "Claude Opus 5.5"
+            },
+            {
+              "value": "claude-sonnet-5-5",
+              "name": "Claude Sonnet 5.5"
+            }
+          ]
+        },
+        {
+          "id": "thought_level",
+          "name": "Thinking Level",
+          "category": "thought_level",
+          "type": "select",
+          "currentValue": "high",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ]
+        },
+        {
+          "id": "mode",
+          "name": "Mode",
+          "category": "mode",
+          "type": "select",
+          "currentValue": "default",
+          "options": [
+            {
+              "value": "default",
+              "name": "Default",
+              "description": "Ask before edits and commands, per your permission settings."
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits",
+              "description": "Approve file edits in the workspace without asking."
+            },
+            {
+              "value": "auto",
+              "name": "Auto",
+              "description": "Approve edits and safe commands; ask before irreversible actions."
+            },
+            {
+              "value": "plan",
+              "name": "Plan",
+              "description": "Plan carefully before executing a task."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "config_option_update",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-4-carbon",
+            "options": [
+              {
+                "value": "gemini-4-neon",
+                "name": "Gemini 4 Neon"
+              },
+              {
+                "value": "gemini-4-carbon",
+                "name": "Gemini 4 Carbon"
+              },
+              {
+                "value": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen"
+              },
+              {
+                "value": "gemini-pro-orchestrator-neon",
+                "name": "Orchestrator (Neon)"
+              },
+              {
+                "value": "gemini-pro-orchestrator",
+                "name": "Orchestrator (Carbon)"
+              },
+              {
+                "value": "gemini-pro-orchestrator-argon",
+                "name": "Orchestrator (Argon)"
+              },
+              {
+                "value": "claude-opus-5-5",
+                "name": "Claude Opus 5.5"
+              },
+              {
+                "value": "claude-sonnet-5-5",
+                "name": "Claude Sonnet 5.5"
+              }
+            ]
+          },
+          {
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "high",
+            "options": [
+              {
+                "value": "low",
+                "name": "Low"
+              },
+              {
+                "value": "medium",
+                "name": "Medium"
+              },
+              {
+                "value": "high",
+                "name": "High"
+              }
+            ]
+          },
+          {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "value": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "value": "auto",
+                "name": "Auto",
+                "description": "Approve edits and safe commands; ask before irreversible actions."
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "response": "session/set_config_option",
+    "result": {
+      "configOptions": [
+        {
+          "id": "model",
+          "name": "Model",
+          "category": "model",
+          "type": "select",
+          "currentValue": "gemini-4-carbon",
+          "options": [
+            {
+              "value": "gemini-4-neon",
+              "name": "Gemini 4 Neon"
+            },
+            {
+              "value": "gemini-4-carbon",
+              "name": "Gemini 4 Carbon"
+            },
+            {
+              "value": "gemini-4-hydrogen",
+              "name": "Gemini 4 Hydrogen"
+            },
+            {
+              "value": "gemini-pro-orchestrator-neon",
+              "name": "Orchestrator (Neon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator",
+              "name": "Orchestrator (Carbon)"
+            },
+            {
+              "value": "gemini-pro-orchestrator-argon",
+              "name": "Orchestrator (Argon)"
+            },
+            {
+              "value": "claude-opus-5-5",
+              "name": "Claude Opus 5.5"
+            },
+            {
+              "value": "claude-sonnet-5-5",
+              "name": "Claude Sonnet 5.5"
+            }
+          ]
+        },
+        {
+          "id": "thought_level",
+          "name": "Thinking Level",
+          "category": "thought_level",
+          "type": "select",
+          "currentValue": "low",
+          "options": [
+            {
+              "value": "low",
+              "name": "Low"
+            },
+            {
+              "value": "medium",
+              "name": "Medium"
+            },
+            {
+              "value": "high",
+              "name": "High"
+            }
+          ]
+        },
+        {
+          "id": "mode",
+          "name": "Mode",
+          "category": "mode",
+          "type": "select",
+          "currentValue": "default",
+          "options": [
+            {
+              "value": "default",
+              "name": "Default",
+              "description": "Ask before edits and commands, per your permission settings."
+            },
+            {
+              "value": "accept-edits",
+              "name": "Accept edits",
+              "description": "Approve file edits in the workspace without asking."
+            },
+            {
+              "value": "auto",
+              "name": "Auto",
+              "description": "Approve edits and safe commands; ask before irreversible actions."
+            },
+            {
+              "value": "plan",
+              "name": "Plan",
+              "description": "Plan carefully before executing a task."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "config_option_update",
+        "configOptions": [
+          {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "gemini-4-carbon",
+            "options": [
+              {
+                "value": "gemini-4-neon",
+                "name": "Gemini 4 Neon"
+              },
+              {
+                "value": "gemini-4-carbon",
+                "name": "Gemini 4 Carbon"
+              },
+              {
+                "value": "gemini-4-hydrogen",
+                "name": "Gemini 4 Hydrogen"
+              },
+              {
+                "value": "gemini-pro-orchestrator-neon",
+                "name": "Orchestrator (Neon)"
+              },
+              {
+                "value": "gemini-pro-orchestrator",
+                "name": "Orchestrator (Carbon)"
+              },
+              {
+                "value": "gemini-pro-orchestrator-argon",
+                "name": "Orchestrator (Argon)"
+              },
+              {
+                "value": "claude-opus-5-5",
+                "name": "Claude Opus 5.5"
+              },
+              {
+                "value": "claude-sonnet-5-5",
+                "name": "Claude Sonnet 5.5"
+              }
+            ]
+          },
+          {
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "low",
+            "options": [
+              {
+                "value": "low",
+                "name": "Low"
+              },
+              {
+                "value": "medium",
+                "name": "Medium"
+              },
+              {
+                "value": "high",
+                "name": "High"
+              }
+            ]
+          },
+          {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "default",
+            "options": [
+              {
+                "value": "default",
+                "name": "Default",
+                "description": "Ask before edits and commands, per your permission settings."
+              },
+              {
+                "value": "accept-edits",
+                "name": "Accept edits",
+                "description": "Approve file edits in the workspace without asking."
+              },
+              {
+                "value": "auto",
+                "name": "Auto",
+                "description": "Approve edits and safe commands; ask before irreversible actions."
+              },
+              {
+                "value": "plan",
+                "name": "Plan",
+                "description": "Plan carefully before executing a task."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "session_info_update",
+        "title": "File Operations and Shell Commands"
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_5252861369585128047",
+        "name": "read_file",
+        "args": {
+          "Path": "/work/video/README.md"
+        },
+        "status": "in_progress",
+        "kind": "read",
+        "title": "File rec/README.md",
+        "locations": [
+          {
+            "path": "/work/video/README.md"
+          }
+        ],
+        "rawInput": {
+          "Path": "/work/video/README.md"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_5252861369585128047",
+        "name": "read_file",
+        "args": {
+          "Path": "/work/video/README.md"
+        },
+        "status": "completed",
+        "kind": "read",
+        "title": "File rec/README.md",
+        "locations": [
+          {
+            "path": "/work/video/README.md"
+          }
+        ],
+        "rawInput": {
+          "Path": "/work/video/README.md"
+        },
+        "rawOutput": "Showing lines 1-3 of 3\n1: # rec\n2: \n3: line two",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "Showing lines 1-3 of 3\n1: # rec\n2: \n3: line two"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_16235030834178644450",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "in_progress",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "pending",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "in_progress",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "pending",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_16235030834178644450",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "in_progress",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "pending",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "in_progress",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "pending",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_16235030834178644967",
+        "name": "write_file",
+        "args": {
+          "Content": "hello\n",
+          "Overwrite": true,
+          "Path": "/work/video/notes.txt"
+        },
+        "status": "in_progress",
+        "kind": "edit",
+        "title": "File rec/notes.txt",
+        "locations": [
+          {
+            "path": "/work/video/notes.txt"
+          }
+        ],
+        "rawInput": {
+          "Content": "hello\n",
+          "Overwrite": true,
+          "Path": "/work/video/notes.txt"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_16235030834178644967",
+        "name": "write_file",
+        "args": {
+          "Content": "hello\n",
+          "Overwrite": true,
+          "Path": "/work/video/notes.txt"
+        },
+        "status": "completed",
+        "kind": "edit",
+        "title": "File rec/notes.txt",
+        "locations": [
+          {
+            "path": "/work/video/notes.txt"
+          }
+        ],
+        "rawInput": {
+          "Content": "hello\n",
+          "Overwrite": true,
+          "Path": "/work/video/notes.txt"
+        },
+        "rawOutput": {},
+        "content": [
+          {
+            "type": "diff",
+            "path": "/work/video/notes.txt",
+            "newText": "hello\n"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "Created [notes."
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "txt](file:///work/video/"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "notes.txt); next, updating [README.md](file:///home/user/Projects/tmp/agy/"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "rec/README.md)."
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4000618726908217452",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "in_progress",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "in_progress",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4000618726908217452",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "in_progress",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "in_progress",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "pending",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4000618726908219313",
+        "name": "edit_file",
+        "args": {
+          "Path": "/work/video/README.md",
+          "Replacement": "line 2",
+          "Target": "line two"
+        },
+        "status": "in_progress",
+        "kind": "edit",
+        "title": "File rec/README.md",
+        "locations": [
+          {
+            "path": "/work/video/README.md"
+          }
+        ],
+        "rawInput": {
+          "Path": "/work/video/README.md",
+          "Replacement": "line 2",
+          "Target": "line two"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4000618726908219313",
+        "name": "edit_file",
+        "args": {
+          "Path": "/work/video/README.md",
+          "Replacement": "line 2",
+          "Target": "line two"
+        },
+        "status": "completed",
+        "kind": "edit",
+        "title": "File rec/README.md",
+        "locations": [
+          {
+            "path": "/work/video/README.md"
+          }
+        ],
+        "rawInput": {
+          "Path": "/work/video/README.md",
+          "Replacement": "line 2",
+          "Target": "line two"
+        },
+        "rawOutput": {},
+        "content": [
+          {
+            "type": "diff",
+            "path": "/work/video/README.md",
+            "newText": "# rec\n\nline 2\n",
+            "oldText": "# rec\n\nline two\n"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "\n\nUpdated [README.md](file:///home/user/Projects/tmp/agy"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "/rec/README.md); next, running `cat notes.txt`."
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_17794583875388931379",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "in_progress",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "in_progress",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_17794583875388931379",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "in_progress",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "in_progress",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "pending",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_17794583875388929916",
+        "name": "run_command",
+        "args": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "status": "in_progress",
+        "kind": "execute",
+        "title": "cat notes.txt",
+        "rawInput": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_17794583875388929916",
+        "name": "run_command",
+        "args": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "status": "pending",
+        "kind": "execute",
+        "title": "cat notes.txt",
+        "rawInput": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        }
+      }
+    }
+  },
+  {
+    "request": "session/request_permission",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "toolCall": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_17794583875388929916",
+        "name": "run_command",
+        "args": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "status": "pending",
+        "kind": "execute",
+        "title": "cat notes.txt",
+        "rawInput": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        }
+      },
+      "options": [
+        {
+          "optionId": "allow",
+          "name": "Allow",
+          "kind": "allow_once"
+        },
+        {
+          "optionId": "deny",
+          "name": "Deny",
+          "kind": "reject_once"
+        }
+      ]
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_17794583875388929916",
+        "name": "run_command",
+        "args": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "status": "in_progress",
+        "kind": "execute",
+        "title": "cat notes.txt",
+        "rawInput": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_17794583875388929916",
+        "name": "run_command",
+        "args": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "status": "completed",
+        "kind": "execute",
+        "title": "cat notes.txt",
+        "rawInput": {
+          "CommandLine": "cat notes.txt",
+          "WaitMsBeforeAsync": 5000,
+          "toolSummary": "Print notes.txt contents"
+        },
+        "rawOutput": {
+          "output": "Command exited with code 0.\n\nCommand output:\nhello\r\n",
+          "exit_code": 0
+        },
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "Command exited with code 0.\n\nCommand output:\nhello\r\n"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "\n\nPrinted ["
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "notes.txt](file:///home/user/Projects/tmp/agy/"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "rec/notes.txt); next, calling the storyboard `shout` tool."
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4305291647959965951",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "in_progress",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "in_progress",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4305291647959965951",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "in_progress",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "in_progress",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "pending",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4305291647959968798",
+        "name": "mcp_storyboard_shout",
+        "args": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run mcp_storyboard_shout",
+        "rawInput": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4305291647959968798",
+        "name": "mcp_storyboard_shout",
+        "args": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "status": "pending",
+        "kind": "other",
+        "title": "Run mcp_storyboard_shout",
+        "rawInput": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        }
+      }
+    }
+  },
+  {
+    "request": "session/request_permission",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "toolCall": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_4305291647959968798",
+        "name": "mcp_storyboard_shout",
+        "args": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "status": "pending",
+        "kind": "other",
+        "title": "Run mcp_storyboard_shout",
+        "rawInput": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        }
+      },
+      "options": [
+        {
+          "optionId": "allow",
+          "name": "Allow",
+          "kind": "allow_once"
+        },
+        {
+          "optionId": "deny",
+          "name": "Deny",
+          "kind": "reject_once"
+        }
+      ]
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4305291647959968798",
+        "name": "mcp_storyboard_shout",
+        "args": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run mcp_storyboard_shout",
+        "rawInput": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_4305291647959968798",
+        "name": "mcp_storyboard_shout",
+        "args": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run mcp_storyboard_shout",
+        "rawInput": {
+          "text": "hi",
+          "toolSummary": "Shout hi via storyboard"
+        },
+        "rawOutput": "HI\n[Resource offloaded to file:///home/user/.gemini/antigravity-cli/brain/5de8e372-b5b2-4a80-8110-ed1fa9ca386b/.system_generated/steps/14/media_0.png]",
+        "content": [
+          {
+            "type": "content",
+            "content": {
+              "type": "text",
+              "text": "HI\n[Resource offloaded to file:///home/user/.gemini/antigravity-cli/brain/5de8e372-b5b2-4a80-8110-ed1fa9ca386b/.system_generated/steps/14/media_0.png]"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "\n\nCalled the storyboard "
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "`shout` tool; next, asking whether to keep [notes.txt](file"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": ":///work/video/notes.txt)."
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_3873233665199871541",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "in_progress",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "in_progress",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_3873233665199871541",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "in_progress",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "in_progress",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_3873233665199873748",
+        "name": "ask_question",
+        "args": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run ask_question",
+        "rawInput": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_3873233665199873748",
+        "name": "ask_question",
+        "args": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        },
+        "status": "pending",
+        "kind": "other",
+        "title": "Run ask_question",
+        "rawInput": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "request": "elicitation/create",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "toolCallId": "call_3873233665199873748",
+      "mode": "form",
+      "message": "The agent has a question.",
+      "requestedSchema": {
+        "type": "object",
+        "properties": {
+          "q1": {
+            "type": "string",
+            "title": "Should I keep notes.txt?",
+            "oneOf": [
+              {
+                "const": "1",
+                "title": "keep"
+              },
+              {
+                "const": "2",
+                "title": "delete"
+              }
+            ]
+          },
+          "q1_other": {
+            "type": "string",
+            "title": "Other",
+            "description": "Optional free-form answer to: Should I keep notes.txt?"
+          }
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_3873233665199873748",
+        "name": "ask_question",
+        "args": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run ask_question",
+        "rawInput": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_3873233665199873748",
+        "name": "ask_question",
+        "args": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run ask_question",
+        "rawInput": {
+          "questions": [
+            {
+              "is_multi_select": false,
+              "options": ["keep", "delete"],
+              "question": "Should I keep notes.txt?"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call",
+        "toolCallId": "call_9445173996806846344",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "done",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "in_progress",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "done",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "call_9445173996806846344",
+        "name": "update_steps",
+        "args": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "done",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        },
+        "status": "completed",
+        "kind": "other",
+        "title": "Run update_steps",
+        "rawInput": {
+          "steps": [
+            {
+              "status": "done",
+              "title": "Create notes.txt with hello"
+            },
+            {
+              "status": "done",
+              "title": "Update README.md text"
+            },
+            {
+              "status": "done",
+              "title": "Run cat on notes.txt"
+            },
+            {
+              "status": "done",
+              "title": "Call storyboard shout tool"
+            },
+            {
+              "status": "done",
+              "title": "Ask whether to keep notes.txt"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "\n\nAll steps are complete"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": ", and I kept [notes.txt](file:///home/user/Projects/tmp/agy"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "/rec/notes.txt) alongside the updated [README.md](file:///home/user/Projects/tmp/"
+        }
+      }
+    }
+  },
+  {
+    "notification": "session/update",
+    "params": {
+      "sessionId": "5de8e372-b5b2-4a80-8110-ed1fa9ca386b",
+      "update": {
+        "sessionUpdate": "agent_message_chunk",
+        "content": {
+          "type": "text",
+          "text": "agy/rec/README.md)."
+        }
+      }
+    }
+  },
+  {
+    "response": "session/prompt",
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 30242,
+        "outputTokens": 1084,
+        "cachedReadTokens": 94200,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 0,
+        "totalTokens": 125526
+      }
+    }
+  }
+]

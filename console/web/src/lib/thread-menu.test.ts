@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import type { ThreadSummary } from '../../../shared/api'
+import { busyChildrenReason, busyReason } from '../../../shared/thread-actions'
+import {
+  busyChildTitles,
+  deleteConfirmText,
+  draftMenuModel,
+  leftoverRows,
+  menuTargetValue,
+  parseMenuTarget,
+  threadLink,
+  threadMenuModel,
+} from './thread-menu'
+
+function actions(groups: ReturnType<typeof threadMenuModel>) {
+  return groups.map((group) => group.map((entry) => entry.action))
+}
+
+describe('对话的右键菜单', () => {
+  it('有子对话在跑时归档和删除灰掉，写明先停下哪几个', () => {
+    const summary = (id: string, parentId: string | null, state: ThreadSummary['state']) =>
+      ({ id, title: id, parentId, state }) as ThreadSummary
+    const threads = [
+      summary('p', null, 'idle'),
+      summary('a', 'p', 'idle'),
+      summary('b', 'p', 'running'),
+      summary('a1', 'a', 'waiting'),
+      summary('x', null, 'running'),
+    ]
+    const titles = busyChildTitles(threads, 'p')
+    expect(titles).toEqual(['b', 'a1'])
+    const entries = threadMenuModel({ state: 'idle', pinned: false, archived: false }, titles).flat()
+    expect(entries.find((entry) => entry.action === 'delete')?.disabled).toBe(busyChildrenReason(titles, 'delete'))
+    expect(busyChildrenReason(titles, 'archive')).toBe('子对话正在运行，请先停下再归档：「b」、「a1」')
+    expect(busyChildTitles(threads, 'a')).toEqual(['a1'])
+  })
+
+  it('按故事的次序分组：新标签页打开；重命名、置顶；开新对话、复制链接；归档、删除', () => {
+    expect(actions(threadMenuModel({ state: 'idle', pinned: false, archived: false }))).toEqual([
+      ['open-tab'],
+      ['rename', 'pin'],
+      ['new-thread', 'copy-link'],
+      ['archive', 'delete'],
+    ])
+  })
+
+  it('已置顶的是取消置顶；归档的是取消归档，不出置顶', () => {
+    expect(actions(threadMenuModel({ state: 'idle', pinned: true, archived: false }))[1]).toEqual(['rename', 'unpin'])
+    expect(actions(threadMenuModel({ state: 'idle', pinned: true, archived: true }))).toEqual([
+      ['open-tab'],
+      ['rename'],
+      ['new-thread', 'copy-link'],
+      ['unarchive', 'delete'],
+    ])
+  })
+
+  it('运行中、等批准的归档和删除灰掉，写原因；别的项照常', () => {
+    for (const state of ['running', 'waiting'] as const) {
+      const entries = threadMenuModel({ state, pinned: false, archived: false }).flat()
+      const disabled = Object.fromEntries(entries.map((entry) => [entry.action, entry.disabled]))
+      expect(disabled).toEqual({
+        'open-tab': null,
+        rename: null,
+        pin: null,
+        'new-thread': null,
+        'copy-link': null,
+        archive: busyReason(state, 'archive'),
+        delete: busyReason(state, 'delete'),
+      })
+    }
+    expect(busyReason('running', 'delete')).toBe('助手正在运行，请先停止再删除')
+    expect(busyReason('waiting', 'archive')).toBe('助手正在等待批准或回答，请先停止再归档')
+    expect(busyReason('idle', 'delete')).toBeNull()
+  })
+
+  it('留着的新对话只有一项"放弃新对话"', () => {
+    expect(draftMenuModel()).toEqual([[{ action: 'discard-draft', label: '放弃新对话', disabled: null }]])
+  })
+
+  it('菜单挂在哪一行：对话和新对话的值互相转换，认不出的不算', () => {
+    expect(parseMenuTarget(menuTargetValue({ kind: 'thread', threadId: 'thr_1:x' }))).toEqual({
+      kind: 'thread',
+      threadId: 'thr_1:x',
+    })
+    expect(parseMenuTarget(menuTargetValue({ kind: 'draft', projectId: 'prj_1' }))).toEqual({
+      kind: 'draft',
+      projectId: 'prj_1',
+    })
+    for (const bad of [null, '', 'thread:', 'other:x', 'nocolon']) expect(parseMenuTarget(bad)).toBeNull()
+  })
+
+  it('复制的链接是这个对话的完整地址；删除的确认写标题和会丢什么', () => {
+    expect(threadLink('thr_1', 'https://box.tail.ts.net')).toBe('https://box.tail.ts.net/t/thr_1')
+    expect(deleteConfirmText('换字幕颜色')).toEqual({
+      title: '删除「换字幕颜色」？',
+      description: '对话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
+    })
+    expect(deleteConfirmText('改片头', { branch: 'dfs/thr_1', removed: true }).description).toBe(
+      '对话的消息、撤销记录、工作树和分支 dfs/thr_1 将被删除，无法恢复；主目录中的文件不受影响',
+    )
+    expect(deleteConfirmText('改片头', { branch: 'dfs/thr_1', removed: false }).description).toBe(
+      '对话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
+    )
+  })
+
+  it('工作树里没合回去的改动按提交和没提交的文件各一行，列不全的写总数', () => {
+    expect(
+      leftoverRows({
+        branch: 'dfs/thr_1',
+        dir: '/w',
+        commits: ['abc1234 改片头'],
+        commitCount: 1,
+        uncommitted: ['M index.html'],
+        uncommittedCount: 25,
+      }),
+    ).toEqual([
+      { key: 'commits', text: '1 个提交未合并', items: ['abc1234 改片头'] },
+      { key: 'uncommitted', text: '25 个文件的改动未提交', items: ['M index.html', '等 25 个'] },
+    ])
+  })
+})

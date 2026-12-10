@@ -1,0 +1,96 @@
+import { bilingual } from '@dfs/contracts'
+
+export const renderTextCopy = bilingual({
+  zh: {
+    seconds: (seconds: string | number | null | undefined) => `${seconds} 秒`,
+    minSec: (minutes: string | number | null | undefined, value: string | number | null | undefined) =>
+      `${minutes} 分 ${value} 秒`,
+    min: (minutes: string | number | null | undefined) => `${minutes} 分`,
+    hourMin: (hours: string | number | null | undefined, value: string | number | null | undefined) =>
+      `${hours} 小时 ${value} 分`,
+    hour: (hours: string | number | null | undefined) => `${hours} 小时`,
+    underMinute: '不到 1 分钟',
+    about: (_000: string | number | null | undefined) => `约 ${_000}`,
+    frames: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
+      `${value} / ${value2} 帧`,
+    stopping: '正在停止…',
+    finishing: '正在收尾…',
+    starting: '正在启动…',
+    percent: (percent: string | number | null | undefined) => `出片 ${percent}%`,
+    stage: (stage: string | number | null | undefined) => `出片 · ${stage}`,
+    rendering: '出片中',
+    done: '已完成',
+    failed: '失败',
+    stopped: '已停止',
+    round: (round: string | number | null | undefined) => `第 ${round} 轮`,
+    attempt: (attempt: string | number | null | undefined) => `第 ${attempt} 次出片`,
+    roundTitle: (
+      record: string | number | null | undefined,
+      round: string | number | null | undefined,
+      name: string | number | null | undefined,
+    ) => `${record}（要出第 ${round} 轮 ${name}）`,
+    failedTitle: (name: string | number | null | undefined, stage: string | number | null | undefined) =>
+      `出片失败 · ${name}${stage}`,
+    composition: (composition: string | number | null | undefined) => `合成 ${composition}`,
+    dirComposition: (
+      dir: string | number | null | undefined,
+      engine: string | number | null | undefined,
+      composition: string | number | null | undefined,
+    ) => `${dir}（${engine}）的 ${composition}`,
+    original: '原样',
+    shortSide: (resolution: string | number | null | undefined) => `短边 ${resolution}`,
+    compositionFps: '合成的帧率',
+    off: '不处理',
+    loudness: (loudness: string | number | null | undefined) => `统一到 ${loudness} LUFS`,
+    resolution: (settings: string | number | null | undefined) => `分辨率 ${settings}`,
+    fps: (settings: string | number | null | undefined) => `帧率 ${settings}`,
+    quality: (settings: string | number | null | undefined) => `画质 ${settings}`,
+    loudnessOf: (settings: string | number | null | undefined) => `响度 ${settings}`,
+  },
+  en: {
+    seconds: (seconds: string | number | null | undefined) => `${seconds}s`,
+    minSec: (minutes: string | number | null | undefined, value: string | number | null | undefined) =>
+      `${minutes} min ${value} s`,
+    min: (minutes: string | number | null | undefined) => `${minutes} min`,
+    hourMin: (hours: string | number | null | undefined, value: string | number | null | undefined) =>
+      `${hours} h ${value} min`,
+    hour: (hours: string | number | null | undefined) => `${hours} h`,
+    underMinute: 'Under 1 min',
+    about: (_000: string | number | null | undefined) => `About ${_000}`,
+    frames: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
+      `${value} / ${value2} frames`,
+    stopping: 'Stopping…',
+    finishing: 'Finishing…',
+    starting: 'Starting…',
+    percent: (percent: string | number | null | undefined) => `Rendering ${percent}%`,
+    stage: (stage: string | number | null | undefined) => `Rendering · ${stage}`,
+    rendering: 'Rendering',
+    done: 'Done',
+    failed: 'Failed',
+    stopped: 'Stopped',
+    round: (round: string | number | null | undefined) => `Round ${round}`,
+    attempt: (attempt: string | number | null | undefined) => `Render ${attempt}`,
+    roundTitle: (
+      record: string | number | null | undefined,
+      round: string | number | null | undefined,
+      name: string | number | null | undefined,
+    ) => `${record} (round ${round} ${name})`,
+    failedTitle: (name: string | number | null | undefined, stage: string | number | null | undefined) =>
+      `Render failed · ${name}${stage}`,
+    composition: (composition: string | number | null | undefined) => `Composition ${composition}`,
+    dirComposition: (
+      dir: string | number | null | undefined,
+      engine: string | number | null | undefined,
+      composition: string | number | null | undefined,
+    ) => `${composition} in ${dir} (${engine})`,
+    original: 'Original',
+    shortSide: (resolution: string | number | null | undefined) => `Short side ${resolution}`,
+    compositionFps: 'Composition frame rate',
+    off: 'Off',
+    loudness: (loudness: string | number | null | undefined) => `Normalize to ${loudness} LUFS`,
+    resolution: (settings: string | number | null | undefined) => `Resolution ${settings}`,
+    fps: (settings: string | number | null | undefined) => `Frame rate ${settings}`,
+    quality: (settings: string | number | null | undefined) => `Quality ${settings}`,
+    loudnessOf: (settings: string | number | null | undefined) => `Loudness ${settings}`,
+  },
+})

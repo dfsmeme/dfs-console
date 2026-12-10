@@ -1,0 +1,374 @@
+import '@hyperframes/player'
+import { copyOf } from '@dfs/contracts'
+import type { HyperframesPlayer } from '@hyperframes/player'
+import { framePlayerCopy } from '../copy/hyperframes/frame-player'
+import { type FrameMediaBridge, type FrameMediaPayload, parseFrameMediaUse } from './frame-media'
+import { type FramePickReply, parsePickReply } from './frame-pick'
+import {
+  clipIds,
+  type FrameFacts,
+  type FrameTimeline,
+  parseFacts,
+  parseMarkers,
+  parseTimeline,
+  sameTimeline,
+} from './timeline-message'
+
+export interface FrameFault {
+  kind: 'error' | 'resource' | 'blocked'
+  message: string
+  url: string | null
+  line: number | null
+  column: number | null
+  lines: string[]
+}
+
+export interface FrameHandlers {
+  onTimeline: (timeline: FrameTimeline) => void
+  onFacts: (facts: FrameFacts) => void
+  onFrame: (frame: number) => void
+  onPlaying: (playing: boolean) => void
+  onEnded: () => void
+  onFaults: (faults: FrameFault[], fresh: boolean) => void
+  onWaiting: (waiting: boolean) => void
+}
+
+export const READY_TIMEOUT_MS = 12_000
+const PICK_TIMEOUT_MS = 2000
+const LOAD_FAILED = (): string => copyOf(framePlayerCopy).loadFailed
+const NO_MEDIA: FrameMediaPayload = { files: [], versions: {}, original: false }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function text(value: unknown) {
+  return typeof value === 'string' && value ? value : null
+}
+
+function count(value: unknown) {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
+
+const DIAGNOSTICS: Record<string, (details: Record<string, unknown>) => string> = {
+  external_composition_load_failed: (details) =>
+    copyOf(framePlayerCopy).compositionFailed(text(details.hostCompositionSrc) ?? '', text(details.errorMessage) ?? ''),
+  external_composition_script_load_issue: (details) =>
+    copyOf(framePlayerCopy).scriptFailed(text(details.resolvedScriptSrc) ?? ''),
+  runtime_media_load_failed: (details) => copyOf(framePlayerCopy).mediaFailed(text(details.asset) ?? null),
+}
+
+function faultOf(data: Record<string, unknown>): FrameFault | null {
+  const kind = data.type === 'resource' || data.type === 'blocked' ? data.type : data.type === 'error' ? 'error' : null
+  if (!kind) return null
+  return {
+    kind,
+    message: text(data.message) ?? '',
+    url: text(data.url),
+    line: count(data.line),
+    column: count(data.column),
+    lines: (Array.isArray(data.lines) ? data.lines : []).filter((line): line is string => typeof line === 'string'),
+  }
+}
+
+export function faultKey({ kind, message, url, line }: FrameFault) {
+  return JSON.stringify([kind, message, url, line])
+}
+
+export interface FrameRange {
+  from: number
+  to: number
+  loop: boolean
+}
+
+interface Loaded {
+  element: HyperframesPlayer
+  timeline: FrameTimeline | null
+  faults: Map<string, FrameFault>
+  dispose: () => void
+}
+
+export class FramePlayer {
+  readonly #host: HTMLElement
+  readonly #handlers: FrameHandlers
+  #current: Loaded | null = null
+  #next: Loaded | null = null
+  #frame: number
+  #playing = false
+  #muted: boolean
+  #rate = 1
+  #range: FrameRange | null = null
+  #pickId = 0
+  readonly #picks = new Map<number, (reply: FramePickReply | null) => void>()
+  readonly #media: FrameMediaBridge | null
+
+  constructor(
+    host: HTMLElement,
+    handlers: FrameHandlers,
+    options: { frame: number; muted: boolean; media?: FrameMediaBridge },
+  ) {
+    this.#host = host
+    this.#handlers = handlers
+    this.#media = options.media ?? null
+    this.#frame = options.frame
+    this.#muted = options.muted
+    window.addEventListener('message', this.#onMessage)
+    document.addEventListener('securitypolicyviolation', this.#onViolation)
+  }
+
+  load(src: string) {
+    this.#next?.dispose()
+    this.#next = this.#create(src)
+    if (!this.#current) this.#handlers.onWaiting(true)
+  }
+
+  play() {
+    if (!this.#current) return
+    this.#setPlaying(true)
+    this.#current.element.play()
+  }
+
+  pause() {
+    this.#setPlaying(false)
+    this.#current?.element.pause()
+  }
+
+  get frame() {
+    return this.#frame
+  }
+
+  pick(mode: 'hover' | 'select', x: number, y: number): Promise<FramePickReply | null> {
+    const target = this.#current?.element.iframeElement?.contentWindow
+    if (!target) return Promise.resolve(null)
+    const id = ++this.#pickId
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.#picks.delete(id)
+        resolve(null)
+      }, PICK_TIMEOUT_MS)
+      this.#picks.set(id, (reply) => {
+        clearTimeout(timer)
+        resolve(reply)
+      })
+      target.postMessage({ source: 'dfs-host', type: 'pick', id, mode, x, y }, '*')
+    })
+  }
+
+  isPlaying() {
+    return this.#playing
+  }
+
+  seek(frame: number) {
+    const resume = this.#playing
+    this.#frame = frame
+    const loaded = this.#current
+    if (!loaded?.timeline) return
+    loaded.element.seek(frame / loaded.timeline.fps, { keepPlaying: resume })
+  }
+
+  setMuted(muted: boolean) {
+    this.#muted = muted
+    for (const loaded of [this.#current, this.#next]) if (loaded) loaded.element.muted = muted
+  }
+
+  setRange(range: FrameRange | null) {
+    this.#range = range
+    for (const loaded of [this.#current, this.#next]) if (loaded) this.#applyRange(loaded)
+  }
+
+  #applyRange(loaded: Loaded) {
+    const fps = loaded.timeline?.fps
+    const range = fps ? this.#range : null
+    loaded.element.loop = range?.loop ?? false
+    loaded.element.rangeStart = range && fps ? range.from / fps : null
+    loaded.element.rangeEnd = range && fps ? range.to / fps : null
+  }
+
+  setRate(rate: number) {
+    this.#rate = rate
+    for (const loaded of [this.#current, this.#next]) if (loaded) loaded.element.playbackRate = rate
+  }
+
+  destroy() {
+    window.removeEventListener('message', this.#onMessage)
+    document.removeEventListener('securitypolicyviolation', this.#onViolation)
+    this.#current?.dispose()
+    this.#next?.dispose()
+    this.#current = null
+    this.#next = null
+  }
+
+  #create(src: string): Loaded {
+    const element = document.createElement('hyperframes-player') as HyperframesPlayer
+    for (const name of ['src-carries-runtime', 'disable-click-to-play', 'disable-fullscreen', 'no-load-timeout'])
+      element.setAttribute(name, '')
+    element.setAttribute('sandbox-origin', 'opaque')
+    element.setAttribute('assets-loading-ui', 'none')
+    element.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:0'
+    element.muted = this.#muted
+    element.playbackRate = this.#rate
+    const faults = new Map<string, FrameFault>()
+    const swap = () => this.#swap(loaded)
+    const timer = setTimeout(() => {
+      if (!loaded.timeline && faults.size === 0) this.#fault(loaded, { message: LOAD_FAILED() })
+      swap()
+    }, READY_TIMEOUT_MS)
+    const loaded: Loaded = {
+      element,
+      timeline: null,
+      faults,
+      dispose: () => {
+        clearTimeout(timer)
+        element.remove()
+      },
+    }
+    const here = (listener: () => void) => () => {
+      if (this.#current === loaded) listener()
+    }
+    element.addEventListener(
+      'ready',
+      () => {
+        element.seek(this.#frame / (loaded.timeline?.fps ?? 30))
+        if (element.assetsReady) swap()
+      },
+      { once: true },
+    )
+    element.addEventListener('assetsready', swap)
+    element.addEventListener('error', (event) => {
+      this.#fault(loaded, { message: (event as CustomEvent<{ message?: string }>).detail?.message ?? LOAD_FAILED() })
+      swap()
+    })
+    element.addEventListener(
+      'ended',
+      here(() => {
+        this.#setPlaying(false)
+        this.#handlers.onEnded()
+      }),
+    )
+    element.addEventListener(
+      'playbackerror',
+      here(() => this.#fault(loaded, { message: copyOf(framePlayerCopy).audioBlocked })),
+    )
+    this.#host.prepend(element)
+    element.setAttribute('src', src)
+    return loaded
+  }
+
+  #swap(loaded: Loaded) {
+    if (this.#next !== loaded) return
+    const resume = this.#playing
+    this.#next = null
+    this.#current?.dispose()
+    this.#current = loaded
+    this.#handlers.onWaiting(false)
+    this.#handlers.onFaults([...loaded.faults.values()], true)
+    if (!loaded.timeline) {
+      this.#setPlaying(false)
+      return
+    }
+    this.#announce(loaded)
+    loaded.element.seek(Math.min(this.#frame, loaded.timeline.durationInFrames - 1) / loaded.timeline.fps)
+    if (resume) loaded.element.play()
+  }
+
+  #announce(loaded: Loaded) {
+    if (!loaded.timeline) return
+    this.#handlers.onTimeline(loaded.timeline)
+    loaded.element.iframeElement.contentWindow?.postMessage(
+      { source: 'dfs-host', type: 'facts', ids: clipIds(loaded.timeline) },
+      '*',
+    )
+  }
+
+  #fault(loaded: Loaded, given: Partial<FrameFault>) {
+    const fault: FrameFault = {
+      kind: 'error',
+      message: '',
+      url: null,
+      line: null,
+      column: null,
+      lines: [],
+      ...given,
+    }
+    const key = faultKey(fault)
+    if (loaded.faults.has(key)) return
+    loaded.faults.set(key, fault)
+    if (this.#current === loaded) this.#handlers.onFaults([...loaded.faults.values()], false)
+  }
+
+  #setPlaying(playing: boolean) {
+    if (this.#playing === playing) return
+    this.#playing = playing
+    this.#handlers.onPlaying(playing)
+  }
+
+  #onViolation = (event: SecurityPolicyViolationEvent) => {
+    const loaded = this.#current ?? this.#next
+    if (loaded && event.effectiveDirective === 'frame-src')
+      this.#fault(loaded, { kind: 'blocked', url: event.blockedURI })
+  }
+
+  #onMessage = (event: MessageEvent) => {
+    const loaded = [this.#current, this.#next].find(
+      (candidate) => candidate?.element.iframeElement.contentWindow === event.source,
+    )
+    if (!loaded || !event.source || !isRecord(event.data)) return
+    if (event.data.source === 'dfs-frame') this.#onFrameMessage(loaded, event.data)
+    else if (event.data.source === 'hf-preview') this.#onRuntimeMessage(loaded, event.data)
+  }
+
+  #onFrameMessage(loaded: Loaded, data: Record<string, unknown>) {
+    if (data.type === 'media-hello') {
+      const media = this.#media?.payload() ?? Promise.resolve(NO_MEDIA)
+      void media
+        .catch(() => NO_MEDIA)
+        .then((payload) =>
+          loaded.element.iframeElement.contentWindow?.postMessage(
+            { source: 'dfs-host', type: 'media', ...payload },
+            '*',
+          ),
+        )
+      return
+    }
+    if (data.type === 'media-used') {
+      this.#media?.used(parseFrameMediaUse(data))
+      return
+    }
+    if (data.type === 'pick') {
+      const id = typeof data.id === 'number' ? data.id : null
+      const settle = id === null || this.#current !== loaded ? null : this.#picks.get(id)
+      if (id !== null && settle) {
+        this.#picks.delete(id)
+        settle(parsePickReply(data))
+      }
+      return
+    }
+    if (data.type === 'facts') {
+      if (this.#current === loaded)
+        this.#handlers.onFacts({ clips: parseFacts(data.facts), markers: parseMarkers(data.markers) })
+      return
+    }
+    const fault = faultOf(data)
+    if (fault) this.#fault(loaded, fault)
+  }
+
+  #onRuntimeMessage(loaded: Loaded, data: Record<string, unknown>) {
+    if (data.type === 'timeline') {
+      const timeline = parseTimeline(data)
+      if (!timeline || sameTimeline(loaded.timeline, timeline)) return
+      loaded.timeline = timeline
+      this.#applyRange(loaded)
+      if (this.#current === loaded) this.#announce(loaded)
+      return
+    }
+    if (data.type === 'diagnostic') {
+      const describe = DIAGNOSTICS[text(data.code) ?? '']
+      if (describe) this.#fault(loaded, { message: describe(isRecord(data.details) ? data.details : {}) })
+      return
+    }
+    if (data.type !== 'state' || this.#current !== loaded || !this.#playing || data.isPlaying !== true) return
+    if (typeof data.frame !== 'number' || !loaded.timeline) return
+    this.#frame = Math.min(Math.max(0, Math.floor(data.frame)), loaded.timeline.durationInFrames - 1)
+    this.#handlers.onFrame(this.#frame)
+  }
+}

@@ -1,0 +1,75 @@
+@custom-variant sm {
+  &:where(:root[data-view-layout="desktop"], :root[data-view-layout="desktop"] *) {
+    @slot;
+  }
+  @media (width >= 48rem) {
+    &:where(:root:not([data-view-layout]), :root:not([data-view-layout]) *) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant max-sm {
+  &:where(:root[data-view-layout="mobile"], :root[data-view-layout="mobile"] *) {
+    @slot;
+  }
+  @media (width < 48rem) {
+    &:where(:root:not([data-view-layout]), :root:not([data-view-layout]) *) {
+      @slot;
+    }
+  }
+}
+
+@theme inline {
+  --color-track-video: var(--track-video);
+  --color-track-audio: var(--track-audio);
+  --color-track-image: var(--track-image);
+  --color-track-sequence: var(--track-sequence);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-used-range: var(--used-range);
+  --color-used-range-strong: var(--used-range-strong);
+}
+
+:root {
+  --track-video: var(--color-blue-500);
+  --track-audio: var(--color-emerald-500);
+  --track-image: var(--color-amber-400);
+  --track-sequence: color-mix(in srgb, var(--color-violet-400) 60%, var(--color-neutral-400));
+  --selection: var(--color-blue-500);
+  --selection-foreground: var(--color-white);
+  --used-range: var(--color-blue-500);
+  --used-range-strong: var(--color-blue-700);
+}
+
+.dark {
+  --track-video: var(--color-blue-400);
+  --track-audio: var(--color-emerald-400);
+  --track-image: var(--color-amber-300);
+  --track-sequence: color-mix(in srgb, var(--color-violet-300) 60%, var(--color-neutral-400));
+  --used-range: var(--color-blue-500);
+  --used-range-strong: var(--color-blue-300);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply text-sm antialiased;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent) transparent;
+  }
+}
+
+@utility h-view {
+  height: calc(100svh - var(--host-inset-bottom, 0px));
+}

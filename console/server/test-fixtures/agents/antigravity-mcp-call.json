@@ -1,0 +1,175 @@
+{
+  "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+  "messages": [
+    {
+      "notification": "session/update",
+      "params": {
+        "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+        "update": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_16034104854393820196",
+          "name": "call_mcp_tool",
+          "args": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "status": "in_progress",
+          "kind": "execute",
+          "title": "MCP Tool orchestrator_capabilities",
+          "rawInput": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          }
+        }
+      }
+    },
+    {
+      "notification": "session/update",
+      "params": {
+        "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_16034104854393820196",
+          "name": "call_mcp_tool",
+          "args": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "status": "pending",
+          "kind": "execute",
+          "title": "MCP Tool orchestrator_capabilities",
+          "rawInput": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "_meta": {
+            "antigravity": {
+              "autoReview": {
+                "decision": "escalated",
+                "mode": "auto",
+                "trigger": {
+                  "type": "default_fallback"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": "session/request_permission",
+      "params": {
+        "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+        "toolCall": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_16034104854393820196",
+          "name": "call_mcp_tool",
+          "args": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "status": "pending",
+          "kind": "execute",
+          "title": "MCP Tool orchestrator_capabilities",
+          "rawInput": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ],
+        "_meta": {
+          "antigravity": {
+            "autoReview": {
+              "decision": "escalated",
+              "mode": "auto",
+              "trigger": {
+                "type": "default_fallback"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "notification": "session/update",
+      "params": {
+        "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_16034104854393820196",
+          "name": "call_mcp_tool",
+          "args": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "status": "in_progress",
+          "kind": "execute",
+          "title": "MCP Tool orchestrator_capabilities",
+          "rawInput": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          }
+        }
+      }
+    },
+    {
+      "notification": "session/update",
+      "params": {
+        "sessionId": "93174e58-31a6-4671-aa3c-1fd8144acfdb",
+        "update": {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_16034104854393820196",
+          "name": "call_mcp_tool",
+          "args": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "status": "completed",
+          "kind": "execute",
+          "title": "MCP Tool orchestrator_capabilities",
+          "rawInput": {
+            "Arguments": {},
+            "ServerName": "console",
+            "ToolName": "orchestrator_capabilities"
+          },
+          "rawOutput": "file:///agy/brain/93174e58-31a6-4671-aa3c-1fd8144acfdb/.system_generated/steps/2/output.txt",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "resource_link",
+                "uri": "file:///agy/brain/93174e58-31a6-4671-aa3c-1fd8144acfdb/.system_generated/steps/2/output.txt",
+                "name": "mcp_tool_output",
+                "title": "Output stored at file:///agy/brain/93174e58-31a6-4671-aa3c-1fd8144acfdb/.system_generated/steps/2/output.txt"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "steps/2/output.txt": "{\n  \"you\": {\n    \"threadId\": \"thr_recorded\",\n    \"provider\": \"antigravity\",\n    \"model\": \"gemini-4-carbon\",\n    \"effort\": \"low\",\n    \"permissionMode\": \"auto\",\n    \"depth\": 0,\n    \"canDelegate\": true,\n    \"worktree\": null\n  }\n}",
+    "delegate_task": "{\n  \"taskId\": \"task_5c434f78-9ef6-48b6-963a-c206b585596f\",\n  \"threadId\": \"thr_464e1589-92b7-469e-8938-83b4c0f8df2b\",\n  \"title\": \"设计镜头：第 5–8 条\",\n  \"provider\": \"antigravity\",\n  \"model\": \"gemini-4-neon\",\n  \"effort\": \"xhigh\",\n  \"permissionMode\": \"full-access\",\n  \"isolation\": \"shared\",\n  \"status\": \"running\",\n  \"link\": \"/t/thr_a436001b-184a-424f-b8a8-8e32948d598b?tab=console.thread&key=thr_464e1589-92b7-469e-8938-83b4c0f8df2b\",\n  \"next\": \"做完会自动把结果写回你的对话并唤醒你：不用等、不用轮询，手上没别的事就结束这一轮\"\n}"
+  }
+}

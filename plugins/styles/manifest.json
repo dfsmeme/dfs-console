@@ -1,0 +1,35 @@
+{
+  "id": "styles",
+  "name": {
+    "zh": "风格",
+    "en": "Styles"
+  },
+  "description": {
+    "zh": "风格库：资料、工作台用法和示例",
+    "en": "Style library: references, console usage and examples"
+  },
+  "icon": "palette",
+  "scope": "global",
+  "sidebar": "page",
+  "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "events": {
+    "path": "api/host-events"
+  },
+  "view": "",
+  "mcp": "mcp",
+  "agentGuide": [
+    {
+      "file": "agent/styles.md",
+      "title": {
+        "zh": "风格库",
+        "en": "Style library"
+      },
+      "summary": {
+        "zh": "不擅自新建、修改风格，起草用法照 skill",
+        "en": "Do not create or change styles unasked; draft usage by the skill"
+      }
+    }
+  ],
+  "skills": "skills"
+}

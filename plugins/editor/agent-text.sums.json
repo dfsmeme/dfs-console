@@ -1,0 +1,62 @@
+{
+  "agent/checks.md": {
+    "zh": "a4be400a3e40c720",
+    "en": "7c8bf6586f97ecec"
+  },
+  "agent/edit.md": {
+    "zh": "57e80741e6c8530d",
+    "en": "2eb8edd2ac52f3cd"
+  },
+  "agent/frames.md": {
+    "zh": "b74e339a460f9622",
+    "en": "42ef0a4601453100"
+  },
+  "server/agent-text/checks.ts": {
+    "zh": "49be7242bbb7a08e",
+    "en": "66842c9ecfd7d3e2"
+  },
+  "server/agent-text/frames.ts": {
+    "zh": "02475f1ca06ad1e8",
+    "en": "abcec53c816463ea"
+  },
+  "server/agent-text/mcp.ts": {
+    "zh": "c4fa038c989ac96e",
+    "en": "d6834e697e3d9f72"
+  },
+  "server/agent-text/renders.ts": {
+    "zh": "e44060d2762348ab",
+    "en": "7f0faa7a4cc19989"
+  },
+  "server/agent-text/stills.ts": {
+    "zh": "31ec4f827a5ecbae",
+    "en": "caf850810dfafdd9"
+  },
+  "shared/agent-text/render-text.ts": {
+    "zh": "183521cfdbafad85",
+    "en": "c4d2649b7ff43001"
+  },
+  "skills/video-climb/SKILL.md": {
+    "zh": "e49e4733dec2aee2",
+    "en": "fa90b587c4d7f6dc"
+  },
+  "web/src/agent-text/climb/climb.ts": {
+    "zh": "60b36e01122975bf",
+    "en": "12d24a25a2c9628b"
+  },
+  "web/src/agent-text/editor/moment.ts": {
+    "zh": "202a739abfe03c2e",
+    "en": "88ee221432ec3260"
+  },
+  "web/src/agent-text/hyperframes/effect-site.ts": {
+    "zh": "fda40e252a2478eb",
+    "en": "6c3cc4421ce816d8"
+  },
+  "web/src/agent-text/renders/renders.ts": {
+    "zh": "67faef4da48fb37a",
+    "en": "295915d605ebc13b"
+  },
+  "web/src/agent-text/timeline/actions.ts": {
+    "zh": "763e26a0467fe18a",
+    "en": "904346547b3818bd"
+  }
+}

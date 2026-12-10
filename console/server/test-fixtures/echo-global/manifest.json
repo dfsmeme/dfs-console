@@ -1,0 +1,13 @@
+{
+  "id": "echo-global",
+  "name": "全局回声",
+  "scope": "global",
+  "command": ["node", "../echo-plugin/server.ts", "--port", "{port}", "--base", "{base}"],
+  "health": "health",
+  "projectDelete": "project-delete",
+  "view": "",
+  "sandbox": { "path": "open/" },
+  "mcp": "echo",
+  "storage": { "path": "storage" },
+  "events": { "path": "events" }
+}

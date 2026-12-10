@@ -1,0 +1,21 @@
+{
+  "Version": "1.90.0-example",
+  "TUN": true,
+  "BackendState": "NeedsLogin",
+  "HaveNodeKey": false,
+  "AuthURL": "",
+  "TailscaleIPs": null,
+  "Self": {
+    "ID": "",
+    "HostName": "studio",
+    "DNSName": "",
+    "OS": "linux",
+    "TailscaleIPs": null,
+    "Online": false
+  },
+  "Health": ["You are logged out."],
+  "MagicDNSSuffix": "",
+  "CurrentTailnet": null,
+  "Peer": null,
+  "User": null
+}

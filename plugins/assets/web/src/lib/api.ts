@@ -1,0 +1,188 @@
+import { type AddProjectAssetResponse, ASSET_API, type AssetConflict, type AssetPlacesResponse } from '@dfs/contracts'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import type {
+  AssetDeleteResponse,
+  AssetDetail,
+  AssetEditResponse,
+  AssetItem,
+  AssetKind,
+  AssetList,
+  BrowseResponse,
+  ImportJob,
+  ServerEvent,
+  ServerEventType,
+  StartImportResponse,
+  UploadSession,
+} from '../../../shared/api'
+import { appUrl } from './app-url'
+import { openEventSocket, shareWhileShown } from './event-socket'
+import { getJson, sendJson } from './request'
+
+export function fetchAssets(query: string, signal?: AbortSignal) {
+  return getJson<AssetList>(`api/assets${query ? `?${query}` : ''}`, signal)
+}
+
+export function fetchAsset(id: string, signal?: AbortSignal) {
+  return getJson<{ asset: AssetDetail | null }>(`api/assets/${encodeURIComponent(id)}`, signal).then(
+    (body) => body.asset,
+  )
+}
+
+export function editAsset(id: string, patch: { name?: string; kind?: AssetKind }) {
+  return sendJson<AssetEditResponse>('PATCH', `api/assets/${encodeURIComponent(id)}`, patch)
+}
+
+export function deleteAsset(id: string) {
+  return sendJson<AssetDeleteResponse>('DELETE', `api/assets/${encodeURIComponent(id)}`)
+}
+
+export function fetchProjectRefs(projectId: string, signal?: AbortSignal) {
+  return getJson<{ refs: { assetId: string; path: string }[] }>(
+    `api/refs?project=${encodeURIComponent(projectId)}`,
+    signal,
+  ).then((body) => body.refs)
+}
+
+export type AssetPlaces = AssetPlacesResponse & { error: string | null; sameDisk: boolean | null }
+
+export function fetchAssetPlaces(projectId: string, signal?: AbortSignal) {
+  return getJson<AssetPlaces>(`api/asset-places?project=${encodeURIComponent(projectId)}`, signal)
+}
+
+export function addToProject(id: string, projectId: string, path: string, conflict?: AssetConflict) {
+  return sendJson<AddProjectAssetResponse>('POST', `api/assets/${encodeURIComponent(id)}/add-to-project`, {
+    projectId,
+    path,
+    ...(conflict ? { conflict } : {}),
+  })
+}
+
+export function fetchFolderAssets(folder: string, signal?: AbortSignal) {
+  return getJson<{ assets: AssetItem[] }>(`api/folder-assets?folder=${encodeURIComponent(folder)}`, signal).then(
+    (body) => body.assets,
+  )
+}
+
+export function retryDerived(id: string) {
+  return sendJson<{ ok: true }>('POST', `api/assets/${encodeURIComponent(id)}/retry`)
+}
+
+export function fetchWaveform(id: string, signal?: AbortSignal) {
+  return getJson<{ peaks: number[] | null }>(`api/assets/${encodeURIComponent(id)}/waveform`, signal)
+}
+
+export function fetchPendingUploads() {
+  return getJson<UploadSession[]>('api/uploads')
+}
+
+export function abandonUpload(id: string) {
+  return sendJson<{ ok: true }>('DELETE', `api/uploads/${encodeURIComponent(id)}`)
+}
+
+export function browse(path: string, signal?: AbortSignal) {
+  return getJson<BrowseResponse>(`api/browse?path=${encodeURIComponent(path)}`, signal)
+}
+
+export function startImport(dir: string, projectId: string | null, confirmed = false) {
+  return sendJson<StartImportResponse>('POST', 'api/imports', { dir, projectId, confirmed })
+}
+
+export function cancelImport() {
+  return sendJson<{ ok: true }>('POST', 'api/imports/current/cancel')
+}
+
+export function markImportSeen(id: string) {
+  return sendJson<{ ok: boolean }>('POST', 'api/imports/current/seen', { id })
+}
+
+export function assetFileUrl(id: string, what: 'file' | 'preview' | 'thumbnail', download = false) {
+  return appUrl(`api/assets/${encodeURIComponent(id)}/${what}${download ? '?download=1' : ''}`)
+}
+
+export function smallThumbnailUrl(id: string) {
+  return appUrl(ASSET_API.thumbnail(id, true))
+}
+
+type Listener = (event: ServerEvent) => void
+type EventOf<T extends ServerEventType> = Extract<ServerEvent, { type: T }>
+
+const listeners = new Set<Listener>()
+const latest = new Map<ServerEventType, ServerEvent>()
+
+const serverEvents = shareWhileShown(() =>
+  openEventSocket<ServerEvent>({
+    path: appUrl('api/events'),
+    healthPath: appUrl('api/health'),
+    onMessage: (event) => {
+      latest.set(event.type, event)
+      for (const listener of listeners) listener(event)
+    },
+  }),
+)
+
+export function subscribeServerEvents(listener: Listener) {
+  listeners.add(listener)
+  const release = serverEvents.acquire()
+  return () => {
+    listeners.delete(listener)
+    release()
+  }
+}
+
+function latestOf<T extends ServerEventType>(type: T) {
+  return (latest.get(type) as EventOf<T> | undefined) ?? null
+}
+
+export function useLatest<T extends ServerEventType>(type: T) {
+  return useSyncExternalStore(subscribeServerEvents, () => latestOf(type))
+}
+
+export function useServerEvent<T extends ServerEventType>(type: T, handler: (event: EventOf<T>) => void) {
+  const handlerRef = useRef(handler)
+  handlerRef.current = handler
+  useEffect(
+    () =>
+      subscribeServerEvents((event) => {
+        if (event.type === type) handlerRef.current(event as EventOf<T>)
+      }),
+    [type],
+  )
+}
+
+export function useImportJob(): ImportJob | null {
+  return useLatest('import')?.job ?? null
+}
+
+export function useStorageMoving() {
+  return useLatest('storage')?.moving ?? false
+}
+
+let home: string | null = null
+let homeLoading = false
+const homeListeners = new Set<() => void>()
+
+function loadHome() {
+  if (home !== null || homeLoading) return
+  homeLoading = true
+  getJson<{ home: string }>('api/home')
+    .then((answer) => {
+      home = answer.home
+      for (const listener of homeListeners) listener()
+    })
+    .catch(() => {})
+    .finally(() => {
+      homeLoading = false
+    })
+}
+
+function subscribeHome(listener: () => void) {
+  homeListeners.add(listener)
+  loadHome()
+  return () => {
+    homeListeners.delete(listener)
+  }
+}
+
+export function useHome() {
+  return useSyncExternalStore(subscribeHome, () => home)
+}

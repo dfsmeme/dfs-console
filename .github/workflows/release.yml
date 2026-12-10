@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux, arch: x64 }
+          - { runner: macos-14, platform: mac, arch: arm64 }
+          - { runner: macos-13, platform: mac, arch: x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.platform == 'linux'
+        run: pnpm lint && pnpm typecheck && pnpm test
+      - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version ${{ github.ref_name }}
+      - run: pnpm --filter @dfs/desktop package --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
+      - name: 查 mac 的本机签名
+        if: matrix.platform == 'mac'
+        run: |
+          app=$(find desktop/out/release -maxdepth 2 -name '*.app' | head -1)
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dfs-console-${{ matrix.platform }}-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            desktop/out/release/*.AppImage
+            desktop/out/release/*.deb
+            desktop/out/release/*.dmg
+
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: 算校验和
+        working-directory: assets
+        run: sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: 建草稿 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" assets/* --draft --verify-tag --title "${{ github.ref_name }}" --notes-file .github/release-notes.md

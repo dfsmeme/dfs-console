@@ -1,0 +1,626 @@
+import { copyOf, messageImages, messageText } from '@dfs/contracts'
+import { SquarePen } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ChatMenuScope } from '@/components/chat/chat-menu'
+import { Composer, type ComposerChoice, type ComposeTarget, initialChoice } from '@/components/chat/composer'
+import { EmptyThread } from '@/components/chat/empty-thread'
+import { MiniChat } from '@/components/chat/mini-chat'
+import { StatusDot } from '@/components/chat/thread-switcher'
+import { ThreadTimeline } from '@/components/chat/thread-timeline'
+import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
+import { WorktreeBranch } from '@/components/chat/worktree-branch'
+import { LoadingArea } from '@/components/empty-area'
+import { ErrorText } from '@/components/error-text'
+import { useShell } from '@/components/shell/shell-context'
+import { Button } from '@/components/ui/button'
+import { ChatConversation } from '@/components/ui/chat/chat-conversation'
+import { ChatStatusBar } from '@/components/ui/chat/chat-states'
+import { ChatTypingIndicator } from '@/components/ui/chat/chat-typing-indicator'
+import { useChatScroll } from '@/components/ui/chat/hooks/use-chat-scroll'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { api } from '@/lib/api'
+import { useDraftContent } from '@/lib/draft-content'
+import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
+import type { Outgoing } from '@/lib/handoff'
+import { lastReplyLead, type MiniRow, miniAnchor, miniRows } from '@/lib/mini-chat'
+import { nextChoice, traitsOf } from '@/lib/model-picker'
+import { refreshProviders, reloadProviders, useProviders as useProviderStore } from '@/lib/providers'
+import { navigate } from '@/lib/router'
+import { draftPath } from '@/lib/routes'
+import { approvalOutcomes, pendingApprovals, undoableTurn, useThreadEvents } from '@/lib/thread-state'
+import { switcherTitle, threadStatusBadge } from '@/lib/thread-switcher'
+import { beginRename, shortTitle } from '@/lib/thread-title'
+import { patchThread, putThread } from '@/lib/threads'
+import { buildTimelineRows, groupWorkRows } from '@/lib/timeline-rows'
+import { cn } from '@/lib/utils'
+import { notifyComposeSent, registerViewHandler } from '@/lib/view-bridge'
+import { useViewContext } from '@/lib/view-context'
+import { delegateFromView } from '@/lib/view-delegate'
+import {
+  type ApprovalDecision,
+  type ApprovalResponseBody,
+  type ComposerDefaults,
+  type CreateThreadBody,
+  type QuestionAnswer,
+  type SendMessageBody,
+  type SendMessageResponse,
+  THREAD_TITLE_MAX,
+  type ThreadState,
+  type ThreadSummary,
+} from '../../../shared/api'
+import { conversationPaneCopy } from '../copy/components/conversation-pane'
+import { useCopy } from '../lib/language'
+
+export type ConversationActivity = ThreadState
+
+export const EMPTY_REQUEST_MESSAGE = (): string => copyOf(conversationPaneCopy).emptyRequest
+export const PROVIDERS_LOADING_MESSAGE = (): string => copyOf(conversationPaneCopy).providersLoading
+export const PICK_MODEL_MESSAGE = (): string => copyOf(conversationPaneCopy).pickModel
+export const COMPOSER_NOT_READY_MESSAGE = (): string => copyOf(conversationPaneCopy).composerNotReady
+
+export interface MiniChatHost {
+  slot: HTMLElement
+  onInset: (height: number) => void
+}
+
+function useComposerHost(miniActive: boolean) {
+  const [host] = useState(() => {
+    const element = document.createElement('div')
+    element.className = 'contents'
+    return element
+  })
+  const chatSlot = useRef<HTMLDivElement>(null)
+  const [miniSlot, setMiniSlot] = useState<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    const target = miniActive && miniSlot ? miniSlot : chatSlot.current
+    if (target && host.parentElement !== target) target.appendChild(host)
+  })
+  return { host, chatSlot, setMiniSlot }
+}
+
+function entryPresent(root: HTMLElement | null, key: string) {
+  return Boolean(root?.querySelector(`[data-entry-key="${CSS.escape(key)}"]`))
+}
+
+function useProviders() {
+  const { response, refreshing } = useProviderStore()
+  return {
+    providers: response,
+    refreshing,
+    refresh: () => void refreshProviders(),
+    reload: () => void reloadProviders(),
+  }
+}
+
+function useExpandedTurns(threadId: string | null) {
+  const [state, setState] = useState<{ threadId: string | null; turns: ReadonlySet<string> }>({
+    threadId,
+    turns: new Set(),
+  })
+  const turns = state.threadId === threadId ? state.turns : new Set<string>()
+  const toggle = (turnId: string) => {
+    const next = new Set(turns)
+    if (next.has(turnId)) next.delete(turnId)
+    else next.add(turnId)
+    setState({ threadId, turns: next })
+  }
+  return { turns, toggle }
+}
+
+function ThreadTitle({ title, draft, onRename }: { title: string; draft: boolean; onRename: (title: string) => void }) {
+  const copy = useCopy(conversationPaneCopy)
+
+  const [editing, setEditing] = useState<string | null>(null)
+  const settled = useRef(false)
+  const inputRef = useCallback((element: HTMLInputElement | null) => {
+    if (element) beginRename(element)
+  }, [])
+  const finish = (save: boolean) => {
+    if (settled.current || editing === null) return
+    settled.current = true
+    const next = editing.trim()
+    setEditing(null)
+    if (save && next && next !== title) onRename(next)
+  }
+  if (editing !== null) {
+    return (
+      <Input
+        size="sm"
+        ref={inputRef}
+        value={editing}
+        maxLength={THREAD_TITLE_MAX}
+        aria-label={copy.threadTitle}
+        onChange={(event) => setEditing(event.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') finish(true)
+          if (event.key === 'Escape') finish(false)
+        }}
+        className="-ms-2 min-w-0 flex-1 font-medium"
+      />
+    )
+  }
+  if (draft) return <h2 className="min-w-0 truncate font-medium text-muted-foreground text-sm">{title}</h2>
+  return (
+    <h2 className="flex min-w-0">
+      <button
+        type="button"
+        title={title}
+        onClick={() => {
+          settled.current = false
+          setEditing(title)
+        }}
+        className="-mx-1.5 min-w-0 cursor-text truncate rounded-md px-1.5 py-0.5 text-start font-medium text-foreground text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {shortTitle(title)}
+      </button>
+    </h2>
+  )
+}
+
+export function ConversationPane({
+  projectId,
+  projectLabel,
+  projectHint,
+  threadId,
+  owner,
+  visible,
+  threads,
+  threadsError,
+  onSettled,
+  onActivity,
+  headerEnd,
+  newThread = true,
+  mini = null,
+}: {
+  projectId: string
+  projectLabel: string | null
+  projectHint?: string
+  threadId: string | null
+  owner: string
+  visible: boolean
+  threads: ThreadSummary[] | null
+  threadsError: string | null
+  onSettled: (thread: ThreadSummary) => void
+  onActivity?: (activity: ConversationActivity) => void
+  headerEnd?: ReactNode
+  newThread?: boolean
+  mini?: MiniChatHost | null
+}) {
+  const copy = useCopy(conversationPaneCopy)
+
+  const upsert = putThread
+  const patch = patchThread
+  const [draftChoice, setDraftChoice] = useState<ComposerChoice | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [responding, setResponding] = useState<ReadonlySet<string>>(new Set())
+  const { providers, refreshing, refresh, reload: reloadProviders } = useProviders()
+  const { showChat, chatShown, setPanelMode } = useShell()
+  const miniActive = mini !== null
+  const composerHost = useComposerHost(miniActive)
+  const [miniOpen, setMiniOpen] = useState(false)
+  const reveal = useRef<string | null>(null)
+  const composeTarget = useRef<ComposeTarget | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const viewContext = useViewContext(owner)
+  const [composerContent, setComposerContent] = useState({ text: false, cards: 0 })
+  useDraftContent(owner, { ...composerContent, context: viewContext.shown !== null })
+
+  useEffect(() => {
+    if (draftChoice || !providers) return
+    setDraftChoice(initialChoice(providers.defaults, providers.providers))
+  }, [providers, draftChoice])
+
+  const current = threads?.find((thread) => thread.id === threadId) ?? null
+  const { thread: view, loaded, connected } = useThreadEvents(threadId, visible)
+  const expanded = useExpandedTurns(threadId)
+  const rows = useMemo(
+    () => groupWorkRows(buildTimelineRows(view, expanded.turns), view.runningTurn),
+    [view, expanded.turns],
+  )
+  const pending = pendingApprovals(view)
+  const firstPending = pending[0]?.kind === 'approval' ? pending[0] : null
+  const outcomes = useMemo(() => approvalOutcomes(view), [view])
+  const running = Boolean(view.runningTurn) || (current !== null && current.state !== 'idle')
+  const followed = useChatScroll({ active: chatShown && visible, itemCount: rows.length, layoutKey: view.lastSeq })
+  const scroll = useApprovalScroll(followed, firstPending?.approvalId ?? null, chatShown && visible)
+  const { atBottomRef, resetScroll } = followed
+  const stickNow = useCallback(() => {
+    atBottomRef.current = true
+  }, [atBottomRef])
+  const choice: ComposerChoice | null = current
+    ? {
+        provider: current.provider,
+        model: current.model,
+        permissionMode: current.permissionMode,
+        effort: current.effort,
+        fast: current.fast,
+        ultracode: current.ultracode,
+      }
+    : draftChoice
+
+  const latestProviders = useRef(providers)
+  latestProviders.current = providers
+  const previousThread = useRef(threadId)
+  useEffect(() => {
+    if (previousThread.current === threadId) return
+    previousThread.current = threadId
+    setError(null)
+    resetScroll(true)
+    const known = latestProviders.current
+    if (threadId === null && known) setDraftChoice(initialChoice(known.defaults, known.providers))
+  }, [threadId, resetScroll])
+
+  const startDraft = () => navigate(draftPath(projectId))
+
+  const changeChoice = (partial: Partial<ComposerChoice>) => {
+    setError(null)
+    const base = current ? choice : draftChoice
+    if (!base) return
+    const next = nextChoice(base, partial, providers)
+    if (current) {
+      const { provider: _provider, ...changed } = partial
+      api<ThreadSummary>(`/api/threads/${encodeURIComponent(current.id)}/settings`, {
+        method: 'POST',
+        body: partial.model === undefined ? changed : { ...changed, ...traitsOf(next) },
+      })
+        .then((thread) => {
+          upsert(thread)
+          reloadProviders()
+        })
+        .catch((e: Error) => setError(e.message))
+      patch(current.id, { model: next.model, permissionMode: next.permissionMode, ...traitsOf(next) })
+      return
+    }
+    setDraftChoice(next)
+    api<ComposerDefaults>('/api/providers/defaults', {
+      method: 'POST',
+      body: { provider: next.provider, model: next.model, permissionMode: next.permissionMode, effort: next.effort },
+    })
+      .then(() => reloadProviders())
+      .catch((e: Error) => setError(e.message))
+  }
+
+  const send = async ({ message, handoffs }: Outgoing) => {
+    setError(null)
+    stickNow()
+    const taken = viewContext.take()
+    const withContext = taken ? { ...message, context: taken.text, contextSummary: taken.summary } : message
+    try {
+      if (current) {
+        const body: SendMessageBody = { ...withContext, steer: true }
+        const sent = await api<SendMessageResponse>(`/api/threads/${encodeURIComponent(current.id)}/messages`, {
+          method: 'POST',
+          body,
+        })
+        upsert(sent.thread)
+        for (const handoff of handoffs) notifyComposeSent(owner, handoff, sent.thread.id)
+        if (taken) viewContext.sent(taken, sent.thread.id)
+        return true
+      }
+      if (!draftChoice) return false
+      const body: CreateThreadBody = { ...draftChoice, ...withContext }
+      const thread = await api<ThreadSummary>(`/api/projects/${encodeURIComponent(projectId)}/threads`, {
+        method: 'POST',
+        body,
+      })
+      reloadProviders()
+      onSettled(thread)
+      for (const handoff of handoffs) notifyComposeSent(owner, handoff, thread.id)
+      if (taken) viewContext.sent(taken, thread.id)
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    }
+  }
+
+  const rename = (title: string) => {
+    if (!current) return
+    setError(null)
+    patch(current.id, { title })
+    api<ThreadSummary>(`/api/threads/${encodeURIComponent(current.id)}/title`, { method: 'POST', body: { title } })
+      .then(upsert)
+      .catch((e: Error) => setError(e.message))
+  }
+
+  const stop = async () => {
+    if (!current) return
+    await api(`/api/threads/${encodeURIComponent(current.id)}/stop`, { method: 'POST' }).catch((e: Error) =>
+      setError(e.message),
+    )
+  }
+
+  const respond = async (
+    approvalId: string,
+    decision: ApprovalDecision,
+    feedback = '',
+    answers: QuestionAnswer[] | undefined = undefined,
+  ) => {
+    setError(null)
+    setResponding((set) => new Set(set).add(approvalId))
+    const body: ApprovalResponseBody = {
+      decision,
+      feedback: feedback.trim() || undefined,
+      ...(answers ? { answers } : {}),
+    }
+    try {
+      await api(`/api/approvals/${encodeURIComponent(approvalId)}`, { method: 'POST', body })
+      return true
+    } catch (e) {
+      setError((e as Error).message)
+      return false
+    } finally {
+      setResponding((set) => {
+        const next = new Set(set)
+        next.delete(approvalId)
+        return next
+      })
+    }
+  }
+
+  const decline = async (text: string) => (firstPending ? respond(firstPending.approvalId, 'decline', text) : false)
+
+  const activity: ConversationActivity = pending.length ? 'waiting' : running ? 'running' : 'idle'
+  useEffect(() => onActivity?.(activity), [activity, onActivity])
+
+  const latest = useRef({
+    threadId,
+    draftChoice,
+    providers,
+    stickNow,
+    reloadProviders,
+    showChat,
+    viewContext,
+    onSettled,
+    miniActive,
+  })
+  latest.current = {
+    threadId,
+    draftChoice,
+    providers,
+    stickNow,
+    reloadProviders,
+    showChat,
+    viewContext,
+    onSettled,
+    miniActive,
+  }
+
+  useEffect(
+    () =>
+      registerViewHandler(owner, 'message', async (message) => {
+        const { threadId: openThread, draftChoice: choice, providers: known } = latest.current
+        const text = messageText(message.content)
+        if (!text) throw new Error(EMPTY_REQUEST_MESSAGE())
+        const images = messageImages(message.content)
+        setError(null)
+        latest.current.stickNow()
+        const taken = latest.current.viewContext.take()
+        const context = taken ? { context: taken.text, contextSummary: taken.summary } : {}
+        if (openThread) {
+          const body: SendMessageBody = { text, pick: message.pick, images, steer: true, ...context }
+          const sent = await api<SendMessageResponse>(`/api/threads/${encodeURIComponent(openThread)}/messages`, {
+            method: 'POST',
+            body,
+          })
+          putThread(sent.thread)
+          if (taken) latest.current.viewContext.sent(taken, sent.thread.id)
+          return { threadId: sent.thread.id, delivery: sent.delivery }
+        }
+        if (!choice || !known) throw new Error(PROVIDERS_LOADING_MESSAGE())
+        const status = known.providers.find((provider) => provider.id === choice.provider)
+        if (!status?.installed || !status.loggedIn) {
+          throw new Error(status?.problem ?? copyOf(conversationPaneCopy).unavailable(status?.name ?? choice.provider))
+        }
+        if (!choice.model) throw new Error(PICK_MODEL_MESSAGE())
+        const body: CreateThreadBody = { ...choice, text, pick: message.pick, images, ...context }
+        const thread = await api<ThreadSummary>(`/api/projects/${encodeURIComponent(projectId)}/threads`, {
+          method: 'POST',
+          body,
+        })
+        latest.current.reloadProviders()
+        latest.current.onSettled(thread)
+        if (taken) latest.current.viewContext.sent(taken, thread.id)
+        return { threadId: thread.id, delivery: 'turn' }
+      }),
+    [projectId, owner],
+  )
+
+  useEffect(
+    () =>
+      registerViewHandler(owner, 'delegate', async (params) => {
+        const parentId = latest.current.threadId
+        const { result, thread } = await delegateFromView({ parentId, projectId }, params)
+        if (!parentId) {
+          latest.current.reloadProviders()
+          latest.current.onSettled(thread)
+        }
+        return result
+      }),
+    [projectId, owner],
+  )
+
+  useEffect(
+    () =>
+      registerViewHandler(owner, 'compose', async (params) => {
+        const target = composeTarget.current
+        if (!target) throw new Error(COMPOSER_NOT_READY_MESSAGE())
+        if (!latest.current.miniActive) latest.current.showChat(true)
+        target(params)
+        return { composed: true }
+      }),
+    [owner],
+  )
+
+  const draft = !threadId
+  const worktree = threadId ? (threads?.find((thread) => thread.id === threadId)?.worktree ?? null) : null
+  const composer = (
+    <Composer
+      thread={current}
+      choice={choice}
+      providers={providers?.providers ?? null}
+      running={running}
+      approvalId={firstPending?.approvalId ?? null}
+      approvalKind={firstPending?.request.kind === 'question' ? 'question' : firstPending ? 'approval' : null}
+      approvalOutcomes={outcomes}
+      onChoice={changeChoice}
+      onSend={send}
+      onDecline={decline}
+      onStop={stop}
+      onRefreshProviders={refresh}
+      refreshing={refreshing}
+      composeTarget={composeTarget}
+      viewContext={viewContext.shown}
+      onContent={setComposerContent}
+      mini={miniActive}
+    />
+  )
+  const shortRows = useMemo(() => (miniActive ? miniRows(view.entries) : []), [miniActive, view.entries])
+  const lead = useMemo(() => (miniActive ? lastReplyLead(view) : null), [miniActive, view])
+  const fullView = useCallback(
+    (shownRows: MiniRow[], index: number) => {
+      const key = miniAnchor(shownRows, index, (candidate) => entryPresent(root.current, candidate))
+      reveal.current = key
+      atBottomRef.current = key === null
+      setMiniOpen(false)
+      setPanelMode('split')
+    },
+    [atBottomRef, setPanelMode],
+  )
+  useLayoutEffect(() => {
+    const key = reveal.current
+    if (!chatShown || !visible || key === null) return
+    reveal.current = null
+    const element = root.current?.querySelector<HTMLElement>(`[data-entry-key="${CSS.escape(key)}"]`)
+    element?.scrollIntoView({ block: 'start' })
+  }, [chatShown, visible])
+  useEffect(() => {
+    if (!miniActive) setMiniOpen(false)
+  }, [miniActive])
+  const respondFromList = (approvalId: string, decision: ApprovalDecision, answers?: QuestionAnswer[]) =>
+    void respond(approvalId, decision, '', answers)
+  const shownError = error ?? threadsError
+  const errorLine = shownError ? (
+    <p
+      role="alert"
+      className="mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-4 pb-2 text-destructive-foreground text-xs"
+    >
+      <ErrorText text={shownError} />
+    </p>
+  ) : null
+  const badge = threadStatusBadge(activity)
+  const composerAccess = {
+    hasText: composerContent.text,
+    fill: (text: string) => {
+      const target = composeTarget.current
+      if (target) target({ text })
+      else setError(COMPOSER_NOT_READY_MESSAGE())
+    },
+  }
+  const contentClassName = 'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-4 pb-2'
+
+  return (
+    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+      <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
+        <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-4', LAST_ICON_SM_GHOST_AT_END)}>
+          <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
+            {badge ? <StatusDot tone={badge.tone} pulse={badge.pulse} /> : null}
+            <ThreadTitle
+              key={threadId ?? 'draft'}
+              title={switcherTitle(threads, threadId)}
+              draft={draft}
+              onRename={rename}
+            />
+            {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
+            {badge ? <span className="sr-only">{badge.label}</span> : null}
+          </div>
+          {newThread ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={startDraft}
+              disabled={draft}
+              title={copy.newThread}
+              aria-label={copy.newThread}
+              className="text-muted-foreground"
+            >
+              <SquarePen />
+            </Button>
+          ) : null}
+          {headerEnd}
+        </header>
+        {!draft && loaded && !connected ? (
+          <ChatStatusBar
+            title={copy.disconnected}
+            description={copy.reconnecting}
+            action={<Spinner className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          />
+        ) : null}
+        <ChatConversation
+          scroll={scroll}
+          label={copy.history}
+          jumpLabel={copy.jumpLatest}
+          live="off"
+          data-chat-log
+          contentClassName={cn(
+            contentClassName,
+            draft ? 'flex min-h-full flex-col justify-center px-0' : !loaded && 'flex h-full flex-col',
+          )}
+        >
+          {draft ? (
+            <EmptyThread
+              projectId={projectId}
+              projectLabel={projectLabel}
+              projectHint={projectHint}
+              onExample={(text) => composeTarget.current?.({ text })}
+            />
+          ) : !loaded ? (
+            <LoadingArea title={copy.loading} data-thread-loading />
+          ) : (
+            <>
+              <ThreadTimeline
+                rows={rows}
+                responding={responding}
+                undoableTurn={running ? null : undoableTurn(view)}
+                running={running}
+                onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
+                onToggleTurn={expanded.toggle}
+              />
+              <ChatTypingIndicator
+                visible={running && pending.length === 0}
+                label={copy.working}
+                data-chat-working
+                className="px-1 pt-1 pb-3"
+              />
+            </>
+          )}
+        </ChatConversation>
+        {errorLine}
+        <div ref={composerHost.chatSlot} className="contents" data-chat-composer />
+        {createPortal(composer, composerHost.host)}
+        {mini
+          ? createPortal(
+              <MiniChat
+                activity={activity}
+                lead={lead}
+                rows={shortRows}
+                running={running}
+                open={miniOpen}
+                onOpenChange={setMiniOpen}
+                composerSlot={composerHost.setMiniSlot}
+                responding={responding}
+                onRespond={respondFromList}
+                onFullView={fullView}
+                onInset={mini.onInset}
+              />,
+              mini.slot,
+            )
+          : null}
+      </ChatMenuScope>
+    </div>
+  )
+}

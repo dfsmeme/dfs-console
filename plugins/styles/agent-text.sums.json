@@ -1,0 +1,66 @@
+{
+  "agent/styles.md": {
+    "zh": "a58fc2b6b5b91618",
+    "en": "4691ebbf74355ab7"
+  },
+  "server/agent-text/curation-tools.ts": {
+    "zh": "0c4b32a0b757bd73",
+    "en": "b4dddfba4e52cf02"
+  },
+  "server/agent-text/curation.ts": {
+    "zh": "77680f89b82a2bec",
+    "en": "f4a8d4069131274d"
+  },
+  "server/agent-text/drafts.ts": {
+    "zh": "a6f9d8379ed85cb4",
+    "en": "ba5ca419dc3cca4e"
+  },
+  "server/agent-text/effects/service.ts": {
+    "zh": "9e33fac79e52f1be",
+    "en": "61dcd15f70e3dc3c"
+  },
+  "server/agent-text/effects/tools.ts": {
+    "zh": "64a9bb4a91b331a2",
+    "en": "f4e0dff57a19969a"
+  },
+  "server/agent-text/mcp.ts": {
+    "zh": "20278b2f859e22d9",
+    "en": "af4f883bbd6c2134"
+  },
+  "server/agent-text/proposal-tools.ts": {
+    "zh": "b33824efbe68ac38",
+    "en": "87ec6e85939cd09a"
+  },
+  "server/agent-text/proposals.ts": {
+    "zh": "7eaff501a7c2634b",
+    "en": "058b03116779a971"
+  },
+  "shared/agent-text/effect-hand-off.ts": {
+    "zh": "d8059782d9152337",
+    "en": "96e9c5bc8bf7c14b"
+  },
+  "shared/agent-text/proposals.ts": {
+    "zh": "c6a9a77fba7e98e6",
+    "en": "bcf0c15160aa2fb6"
+  },
+  "skills/effect-curate/SKILL.md": {
+    "zh": "9292046669e737bf",
+    "en": "7a95c4aa46f6534b"
+  },
+  "skills/effect-reference/SKILL.md": {
+    "zh": "a7c994ebe79dfadc",
+    "en": "a0096eb2b1a53ee6"
+  },
+  "skills/style-package/SKILL.md": {
+    "zh": "45dc99d9c63049e2",
+    "en": "786f96cc684e0be0"
+  },
+  "skills/style-reinforce/SKILL.md": {
+    "zh": "87a41a63592c0ed3",
+    "en": "f5ad56c93a2c71b4"
+  },
+  "web/src/agent-text/library/hand-off.ts": {
+    "zh": "b54a8cae8ad0cebb",
+    "en": "6dcaac720a0458e8"
+  }
+}

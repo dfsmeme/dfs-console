@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const assetPickerCopy = bilingual({
+  zh: {
+    cantUseHere: '这里用不了这种素材',
+    gone: '素材已不存在',
+    pickFailed: '选用失败',
+    upload: '上传',
+    pickAsset: '挑素材',
+    movingPaused: '正在更换存储目录，上传暂停，完成后自动继续',
+    use: '选用',
+    loading: '正在读取素材库…',
+    loadFailed: '素材列表读取失败',
+    noneInProject: '这个项目还没有素材',
+    noneInLibrary: '素材库还没有素材',
+    viewAll: '查看全部素材',
+    noMatch: '没有符合条件的素材',
+    assets: '素材',
+    recentOnly: (count: number) => `仅列出最近添加的 ${count} 个，按名字搜索找更早的`,
+  },
+  en: {
+    cantUseHere: "This kind of asset can't be used here",
+    gone: 'The asset no longer exists',
+    pickFailed: "Couldn't use it",
+    upload: 'Upload',
+    pickAsset: 'Pick an asset',
+    movingPaused: "The storage folder is being changed. Uploads are paused and continue automatically when it's done",
+    use: 'Use',
+    loading: 'Loading the asset library…',
+    loadFailed: "Couldn't load the asset list",
+    noneInProject: 'This project has no assets yet',
+    noneInLibrary: 'The asset library has no assets yet',
+    viewAll: 'View all assets',
+    noMatch: 'No matching assets',
+    assets: 'Assets',
+    recentOnly: (count: number) => `Only the ${count} most recent are listed. Search by name to find older ones`,
+  },
+})

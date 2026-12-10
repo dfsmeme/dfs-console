@@ -1,0 +1,771 @@
+import { createHash } from 'node:crypto'
+import { createReadStream, type Stats } from 'node:fs'
+import { mkdir, readFile, rm, stat } from 'node:fs/promises'
+import path from 'node:path'
+import {
+  type AddProjectAssetRequest,
+  type AddProjectAssetResponse,
+  ASSET_API,
+  ASSET_ID_PATTERN,
+  ASSETS_PLUGIN_ID,
+  type AssetBrief,
+  AssetContent,
+  AssetRefsResponse,
+  copyOf,
+  defaultAssetPath,
+  isAssetPath,
+  isReferencePath,
+  type PathTaken,
+  renamedAssetPath,
+} from '@dfs/contracts'
+import type {
+  LibraryConnection,
+  ProjectAssetEntry,
+  ProjectAssetProblem,
+  ProjectAssetState,
+  ProjectAssetsState,
+  PullMethod,
+} from '../shared/api.ts'
+import { ASSET_MANIFEST_PATH, LEGACY_ASSET_MANIFEST_PATH } from '../shared/asset-manifest.ts'
+import { writeAtomically } from './atomic-write.ts'
+import { projectAssetsCopy } from './copy/project-assets.ts'
+import { syncAssetGitignore } from './gitignore.ts'
+import { type HostClient, STANDALONE_LIBRARY } from './host-client.ts'
+import { pathPresent, pullAssetFile, removeStaleTemps, repoFilePath } from './pull.ts'
+
+export interface ProjectRef {
+  assetId: string
+  path: string
+}
+
+export interface LibraryApi {
+  register(refs: readonly ProjectRef[]): Promise<AssetRefsResponse>
+  content(id: string): Promise<AssetContent>
+  open(id: string, signal: AbortSignal): Promise<Response>
+}
+
+export function hostLibrary(host: HostClient): LibraryApi {
+  return {
+    register: async (refs) =>
+      AssetRefsResponse.parse(
+        await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.refs, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ refs }),
+        }),
+      ),
+    content: async (id) => AssetContent.parse(await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.content(id))),
+    open: (id, signal) => host.call(null, ASSETS_PLUGIN_ID, ASSET_API.file(id), { signal }),
+  }
+}
+
+export const NOT_IN_LIBRARY = (): string => copyOf(projectAssetsCopy).noAsset
+export const LOCAL_NOT_IN_LIBRARY = (): string => copyOf(projectAssetsCopy).notAsset
+export const PULL_WAIT_MS = 10 * 60 * 1000
+const RETRY_MS = 15_000
+const PROGRESS_MS = 250
+const WATCH_MS = 2000
+
+type ManifestRead =
+  | { kind: 'broken'; reason: string; file: string }
+  | {
+      kind: 'ok'
+      file: string
+      raw: Record<string, unknown> | null
+      entries: ParsedEntry[]
+      problems: ProjectAssetProblem[]
+    }
+
+export interface ParsedEntry {
+  index: number
+  id: string
+  path: string
+}
+
+interface PullInfo {
+  state: 'queued' | 'pulling' | 'failed'
+  bytes: number
+  total: number | null
+  error: string | null
+}
+
+export interface AssetTarget {
+  root: string
+  folder: string
+}
+
+export interface ProjectAssetsOptions {
+  repoDir: string
+  library: LibraryApi | null
+  target?: () => AssetTarget | null
+  hashCacheFile?: string
+  standaloneReason?: string
+  onChange?: (state: ProjectAssetsState) => void
+  log?: (message: string) => void
+  reflink?: (from: string, to: string) => Promise<void>
+  retryMs?: number
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+async function readText(file: string) {
+  return readFile(file, 'utf8').catch(() => null)
+}
+
+const ASSET_ID = new RegExp(`^${ASSET_ID_PATTERN}$`)
+
+export const BAD_PATH = (): string => copyOf(projectAssetsCopy).badPath
+
+function parseEntry(value: unknown, index: number): ParsedEntry | ProjectAssetProblem {
+  const fields = isRecord(value) ? value : {}
+  const id = typeof fields.id === 'string' ? fields.id : null
+  const repoPath = typeof fields.path === 'string' ? fields.path : null
+  if (!isRecord(value)) return { index, id, path: repoPath, reason: copyOf(projectAssetsCopy).badEntry }
+  if (id === null || !ASSET_ID.test(id)) return { index, id, path: repoPath, reason: copyOf(projectAssetsCopy).badId }
+  if (repoPath === null || !isAssetPath(repoPath))
+    return { index, id, path: repoPath, reason: copyOf(projectAssetsCopy).badPathIgnored(BAD_PATH()) }
+  return { index, id, path: repoPath }
+}
+
+function isProblem(value: ParsedEntry | ProjectAssetProblem): value is ProjectAssetProblem {
+  return 'reason' in value
+}
+
+export async function readAssetManifest(repoDir: string): Promise<ManifestRead> {
+  const file = ASSET_MANIFEST_PATH
+  const text = await readText(repoFilePath(repoDir, file))
+  if (text === null) return { kind: 'ok', file, raw: null, entries: [], problems: [] }
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (error) {
+    return { kind: 'broken', reason: copyOf(projectAssetsCopy).badJson(file, (error as Error).message), file }
+  }
+  if (!isRecord(raw) || !Array.isArray(raw.assets)) {
+    return { kind: 'broken', reason: copyOf(projectAssetsCopy).noAssets(file), file }
+  }
+  const entries: ParsedEntry[] = []
+  const problems: ProjectAssetProblem[] = []
+  const seen = new Map<string, number>()
+  raw.assets.forEach((value, index) => {
+    const parsed = parseEntry(value, index)
+    if (isProblem(parsed)) {
+      problems.push(parsed)
+      return
+    }
+    entries.push(parsed)
+    const first = seen.get(parsed.path)
+    if (first === undefined) seen.set(parsed.path, index)
+    else
+      problems.push({
+        ...parsed,
+        reason: copyOf(projectAssetsCopy).duplicate(first + 1),
+      })
+  })
+  problems.sort((a, b) => a.index - b.index)
+  return { kind: 'ok', file, raw, entries, problems }
+}
+
+export async function migrateLegacyManifest(repoDir: string): Promise<number> {
+  if (await pathPresent(repoFilePath(repoDir, ASSET_MANIFEST_PATH))) return 0
+  const text = await readText(repoFilePath(repoDir, LEGACY_ASSET_MANIFEST_PATH))
+  if (text === null) return 0
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch {
+    return 0
+  }
+  if (!isRecord(raw) || !Array.isArray(raw.assets) || raw.assets.length === 0) return 0
+  const file = repoFilePath(repoDir, ASSET_MANIFEST_PATH)
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeAtomically(file, `${JSON.stringify({ assets: raw.assets }, null, 2)}\n`)
+  return raw.assets.length
+}
+
+export function isInsideDir(repoPath: string, dir: string) {
+  return dir === '' || dir === '.' || repoPath.startsWith(`${dir.replace(/\/+$/, '')}/`)
+}
+
+export function mismatchReason(repoPath: string, asset: AssetBrief) {
+  return copyOf(projectAssetsCopy).conflict(repoPath, asset.name)
+}
+
+interface HashRecord {
+  size: number
+  mtimeMs: number
+  ino: number
+  sha256: string
+}
+
+function sameFile(record: Pick<HashRecord, 'size' | 'mtimeMs' | 'ino'>, info: Stats) {
+  return record.size === info.size && record.mtimeMs === info.mtimeMs && record.ino === info.ino
+}
+
+async function sha256Of(file: string) {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+export class FileHashes {
+  readonly #file: string | null
+  readonly #records = new Map<string, HashRecord>()
+  #loaded: Promise<void> | null = null
+  #changed = false
+  hashed = 0
+
+  constructor(file: string | null) {
+    this.#file = file
+  }
+
+  async #load() {
+    if (!this.#file) return
+    try {
+      const saved = JSON.parse(await readFile(this.#file, 'utf8')) as {
+        version: number
+        files: Record<string, HashRecord>
+      }
+      if (saved.version !== 1 || !isRecord(saved.files)) return
+      for (const [key, record] of Object.entries(saved.files)) {
+        if (typeof record?.sha256 === 'string' && !this.#records.has(key)) this.#records.set(key, record)
+      }
+    } catch {}
+  }
+
+  #ready() {
+    this.#loaded ??= this.#load()
+    return this.#loaded
+  }
+
+  async sha256(key: string, file: string, info: Stats) {
+    await this.#ready()
+    const known = this.#records.get(key)
+    if (known && sameFile(known, info)) return known.sha256
+    const sha256 = await sha256Of(file)
+    this.hashed += 1
+    const after = await stat(file).catch(() => null)
+    if (after && sameFile(after, info)) this.remember(key, info, sha256)
+    return sha256
+  }
+
+  remember(key: string, info: Stats, sha256: string) {
+    this.#records.set(key, { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, sha256 })
+    this.#changed = true
+  }
+
+  async save(keep: ReadonlySet<string>) {
+    await this.#ready()
+    for (const key of [...this.#records.keys()]) {
+      if (keep.has(key)) continue
+      this.#records.delete(key)
+      this.#changed = true
+    }
+    if (!this.#file || !this.#changed) return
+    this.#changed = false
+    await mkdir(path.dirname(this.#file), { recursive: true })
+    await writeAtomically(this.#file, JSON.stringify({ version: 1, files: Object.fromEntries(this.#records) }))
+  }
+}
+
+function firstByPath(entries: readonly ParsedEntry[]) {
+  const seen = new Set<string>()
+  return entries.filter((entry) => {
+    if (seen.has(entry.path)) return false
+    seen.add(entry.path)
+    return true
+  })
+}
+
+export function manifestRefs(entries: readonly ParsedEntry[]): ProjectRef[] {
+  return firstByPath(entries).map((entry) => ({ assetId: entry.id, path: entry.path }))
+}
+
+export class ProjectAssets {
+  readonly #options: ProjectAssetsOptions
+  #writes: Promise<unknown> = Promise.resolve()
+  readonly #controller = new AbortController()
+  readonly #briefs = new Map<string, AssetBrief | null>()
+  readonly #pulls = new Map<string, PullInfo>()
+  readonly #methods = new Map<string, PullMethod>()
+  readonly #waiters = new Set<() => void>()
+  readonly #swept = new Set<string>()
+  #pending: string[] = []
+  #worker: Promise<void> | null = null
+  #registered: string | null = null
+  #library: LibraryConnection
+  #libraryError: string | null
+  #running: Promise<ProjectAssetsState> | null = null
+  #again = false
+  #force = false
+  #retry: NodeJS.Timeout | null = null
+  #progressTimer: NodeJS.Timeout | null = null
+  #watchTimer: NodeJS.Timeout | null = null
+  #manifestStamp: string | null = null
+  #ignored: string | null = null
+  #state: ProjectAssetsState
+  readonly hashes: FileHashes
+
+  constructor(options: ProjectAssetsOptions) {
+    this.#options = options
+    this.hashes = new FileHashes(options.hashCacheFile ?? null)
+    this.#library = options.library ? 'ok' : 'standalone'
+    this.#libraryError = options.library ? null : (options.standaloneReason ?? STANDALONE_LIBRARY())
+    this.#state = {
+      available: 'readonly',
+      reason: copyOf(projectAssetsCopy).reading,
+      file: ASSET_MANIFEST_PATH,
+      entries: [],
+      problems: [],
+      library: this.#library,
+      libraryError: this.#libraryError,
+    }
+  }
+
+  state() {
+    return this.#state
+  }
+
+  async #stamp() {
+    const info = await stat(repoFilePath(this.#options.repoDir, ASSET_MANIFEST_PATH)).catch(() => null)
+    return info ? `${info.ino}:${info.size}:${info.mtimeMs}` : 'none'
+  }
+
+  watch(intervalMs = WATCH_MS) {
+    if (this.#watchTimer || this.#controller.signal.aborted) return
+    this.#watchTimer = setInterval(() => {
+      void this.#stamp().then((stamp) => {
+        if (this.#manifestStamp === null || stamp === this.#manifestStamp) return
+        void this.refresh()
+      })
+    }, intervalMs)
+    this.#watchTimer.unref?.()
+  }
+
+  refresh(options: { force?: boolean } = {}): Promise<ProjectAssetsState> {
+    if (options.force) this.#force = true
+    if (this.#running) {
+      this.#again = true
+      return this.#running
+    }
+    this.#running = this.#loop().finally(() => {
+      this.#running = null
+    })
+    return this.#running
+  }
+
+  async #loop() {
+    do {
+      this.#again = false
+      const force = this.#force
+      this.#force = false
+      await this.#refreshOnce(force)
+    } while (this.#again)
+    return this.#state
+  }
+
+  async #register(refs: ProjectRef[], force: boolean) {
+    const library = this.#options.library
+    if (!library) return
+    const key = JSON.stringify(refs)
+    if (!force && key === this.#registered && this.#library === 'ok') return
+    try {
+      const answer = await library.register(refs)
+      for (const [id, brief] of Object.entries(answer.assets)) this.#briefs.set(id, brief)
+      this.#registered = key
+      this.#library = 'ok'
+      this.#libraryError = null
+      for (const [repoPath, info] of this.#pulls) if (info.state === 'failed') this.#pulls.delete(repoPath)
+    } catch (error) {
+      this.#library = 'unreachable'
+      this.#libraryError = (error as Error).message
+      this.#scheduleRetry()
+    }
+  }
+
+  #scheduleRetry() {
+    if (this.#retry || this.#controller.signal.aborted) return
+    this.#retry = setTimeout(() => {
+      this.#retry = null
+      void this.refresh({ force: true })
+    }, this.#options.retryMs ?? RETRY_MS)
+    this.#retry.unref?.()
+  }
+
+  async #migrate() {
+    const run = this.#writes.then(() => migrateLegacyManifest(this.#options.repoDir))
+    this.#writes = run.catch(() => {})
+    const moved = await run.catch((error: Error) => {
+      this.#options.log?.(copyOf(projectAssetsCopy).legacyFailed(LEGACY_ASSET_MANIFEST_PATH, error.message))
+      return 0
+    })
+    if (moved)
+      this.#options.log?.(copyOf(projectAssetsCopy).legacyMoved(LEGACY_ASSET_MANIFEST_PATH, moved, ASSET_MANIFEST_PATH))
+  }
+
+  async #syncIgnore(paths: string[]) {
+    const key = JSON.stringify(paths)
+    if (key === this.#ignored) return
+    try {
+      await syncAssetGitignore(this.#options.repoDir, paths)
+      this.#ignored = key
+    } catch (error) {
+      this.#options.log?.(copyOf(projectAssetsCopy).gitignoreFailed((error as Error).message))
+    }
+  }
+
+  async #refreshOnce(force: boolean) {
+    await this.#migrate()
+    this.#manifestStamp = await this.#stamp()
+    const read = await readAssetManifest(this.#options.repoDir)
+    if (read.kind !== 'ok') {
+      this.#pending = []
+      this.#set({
+        available: read.kind,
+        reason: read.reason,
+        file: read.file,
+        entries: [],
+        problems: [],
+        library: this.#library,
+        libraryError: this.#libraryError,
+      })
+      return
+    }
+    if (force) this.#ignored = null
+    await this.#syncIgnore(firstByPath(read.entries).map((entry) => entry.path))
+    await this.#register(manifestRefs(read.entries), force)
+    const targets = firstByPath(read.entries)
+    const unswept = targets
+      .map((entry) => path.dirname(repoFilePath(this.#options.repoDir, entry.path)))
+      .filter((dir) => !this.#swept.has(dir))
+    for (const dir of unswept) this.#swept.add(dir)
+    await removeStaleTemps(unswept)
+    const entries: ProjectAssetEntry[] = []
+    for (const entry of targets) entries.push(await this.#entryState(entry))
+    await this.hashes
+      .save(new Set(targets.map((entry) => entry.path)))
+      .catch((error: Error) => this.#options.log?.(copyOf(projectAssetsCopy).hashFailed(error.message)))
+    const queued = entries.filter((entry) => entry.state === 'queued').map((entry) => entry.path)
+    this.#pending = queued
+    for (const repoPath of queued) {
+      if (!this.#pulls.has(repoPath)) this.#pulls.set(repoPath, { state: 'queued', bytes: 0, total: null, error: null })
+    }
+    this.#set({
+      available: 'ok',
+      reason: null,
+      file: read.file,
+      entries,
+      problems: read.problems,
+      library: this.#library,
+      libraryError: this.#libraryError,
+    })
+    this.#kick()
+  }
+
+  async #entryState(entry: ParsedEntry): Promise<ProjectAssetEntry> {
+    const brief = this.#briefs.get(entry.id)
+    const base = {
+      index: entry.index,
+      id: entry.id,
+      path: entry.path,
+      publicPath: null,
+      bytes: 0,
+      total: brief?.size ?? null,
+      error: null,
+      method: this.#methods.get(entry.path) ?? null,
+      asset: brief ?? null,
+    }
+    const info = this.#pulls.get(entry.path)
+    if (info?.state === 'pulling') return { ...base, ...info, state: 'pulling' }
+    const file = repoFilePath(this.#options.repoDir, entry.path)
+    if (await pathPresent(file)) {
+      if (info?.state !== 'queued') this.#pulls.delete(entry.path)
+      if (brief === null) return { ...base, state: 'unknown', error: LOCAL_NOT_IN_LIBRARY() }
+      if (brief && !(await this.#holds(entry.path, file, brief))) {
+        return { ...base, state: 'mismatch', error: mismatchReason(entry.path, brief) }
+      }
+      return { ...base, state: 'present', bytes: brief?.size ?? 0 }
+    }
+    if (brief === null) return { ...base, state: 'unknown' }
+    if (brief === undefined || this.#library !== 'ok') return { ...base, state: 'waiting' }
+    if (info?.state === 'failed') return { ...base, ...info, state: 'failed' }
+    return { ...base, state: 'queued' }
+  }
+
+  async #holds(repoPath: string, file: string, asset: AssetBrief) {
+    const info = await stat(file).catch(() => null)
+    if (!info?.isFile() || info.size !== asset.size) return false
+    const sha256 = await this.hashes.sha256(repoPath, file, info).catch(() => null)
+    return sha256 === asset.hash
+  }
+
+  async #remember(repoPath: string, asset: AssetBrief) {
+    const info = await stat(repoFilePath(this.#options.repoDir, repoPath)).catch(() => null)
+    if (info?.isFile() && info.size === asset.size) this.hashes.remember(repoPath, info, asset.hash)
+  }
+
+  #set(next: ProjectAssetsState) {
+    if (JSON.stringify(next) === JSON.stringify(this.#state)) return
+    this.#state = next
+    this.#options.onChange?.(next)
+    for (const waiter of [...this.#waiters]) waiter()
+  }
+
+  #patchEntry(repoPath: string, patch: Partial<ProjectAssetEntry> & { state: ProjectAssetState }) {
+    this.#set({
+      ...this.#state,
+      entries: this.#state.entries.map((entry) => (entry.path === repoPath ? { ...entry, ...patch } : entry)),
+    })
+  }
+
+  #kick() {
+    if (this.#worker || !this.#pending.length || !this.#options.library) return
+    this.#worker = this.#work().finally(() => {
+      this.#worker = null
+      if (this.#pending.length && !this.#controller.signal.aborted) this.#kick()
+    })
+  }
+
+  async #work() {
+    const library = this.#options.library
+    while (library && !this.#controller.signal.aborted) {
+      const repoPath = this.#pending.shift()
+      if (!repoPath) return
+      const entry = this.#state.entries.find((candidate) => candidate.path === repoPath)
+      if (entry?.state !== 'queued') continue
+      await this.#pullOne(library, entry)
+      await this.refresh()
+    }
+  }
+
+  async #pullOne(library: LibraryApi, entry: ProjectAssetEntry) {
+    const info: PullInfo = { state: 'pulling', bytes: 0, total: entry.asset?.size ?? null, error: null }
+    this.#pulls.set(entry.path, info)
+    this.#patchEntry(entry.path, { state: 'pulling', bytes: 0, error: null })
+    const fail = (error: string) => {
+      this.#pulls.set(entry.path, { ...info, state: 'failed', error })
+      this.#options.log?.(copyOf(projectAssetsCopy).pullFailed(entry.id, entry.path, error))
+    }
+    let content: AssetContent
+    try {
+      content = await library.content(entry.id)
+    } catch (error) {
+      this.#pulls.delete(entry.path)
+      this.#library = 'unreachable'
+      this.#libraryError = (error as Error).message
+      this.#scheduleRetry()
+      return
+    }
+    if (!content.asset) {
+      this.#pulls.delete(entry.path)
+      this.#briefs.set(entry.id, null)
+      return
+    }
+    const asset = content.asset
+    this.#briefs.set(entry.id, asset)
+    info.total = asset.size
+    const signal = this.#controller.signal
+    const result = await pullAssetFile({
+      repoDir: this.#options.repoDir,
+      repoPath: entry.path,
+      source: content.localPath
+        ? { kind: 'local', file: content.localPath }
+        : { kind: 'http', open: (abort) => library.open(entry.id, abort) },
+      size: asset.size,
+      hash: asset.hash,
+      signal,
+      reflink: this.#options.reflink,
+      hardlink: isReferencePath(entry.path),
+      onProgress: (bytes) => {
+        info.bytes = bytes
+        this.#progressTimer ??= setTimeout(() => {
+          this.#progressTimer = null
+          if (info.state === 'pulling') this.#patchEntry(entry.path, { state: 'pulling', bytes: info.bytes })
+        }, PROGRESS_MS)
+      },
+    })
+    if (this.#progressTimer) clearTimeout(this.#progressTimer)
+    this.#progressTimer = null
+    if (!result.ok) {
+      if (content.localPath && !signal.aborted) {
+        const retried = await pullAssetFile({
+          repoDir: this.#options.repoDir,
+          repoPath: entry.path,
+          source: { kind: 'http', open: (abort) => library.open(entry.id, abort) },
+          size: asset.size,
+          hash: asset.hash,
+          signal,
+        })
+        if (retried.ok) {
+          this.#pulls.delete(entry.path)
+          if (retried.method) {
+            this.#methods.set(entry.path, retried.method)
+            await this.#remember(entry.path, asset)
+          }
+          return
+        }
+      }
+      fail(result.error)
+      return
+    }
+    this.#pulls.delete(entry.path)
+    if (result.method) {
+      this.#methods.set(entry.path, result.method)
+      await this.#remember(entry.path, asset)
+    }
+  }
+
+  waitFor(repoPath: string, timeoutMs = PULL_WAIT_MS): Promise<ProjectAssetEntry | null> {
+    const settled = () => {
+      const entry = this.#state.entries.find((candidate) => candidate.path === repoPath)
+      if (!entry) return { done: true, entry: null }
+      return { done: !['queued', 'pulling'].includes(entry.state), entry }
+    }
+    const now = settled()
+    if (now.done) return Promise.resolve(now.entry)
+    return new Promise((resolve) => {
+      const finish = (entry: ProjectAssetEntry | null) => {
+        clearTimeout(timer)
+        this.#waiters.delete(check)
+        resolve(entry)
+      }
+      const check = () => {
+        const next = settled()
+        if (next.done) finish(next.entry)
+      }
+      const timer = setTimeout(() => finish(settled().entry), timeoutMs)
+      this.#waiters.add(check)
+    })
+  }
+
+  async add(request: AddProjectAssetRequest, options: { wait?: boolean } = {}): Promise<AddProjectAssetResponse> {
+    const library = this.#options.library
+    if (!library) return { ok: false, error: this.#options.standaloneReason ?? STANDALONE_LIBRARY() }
+    let content: AssetContent
+    try {
+      content = await library.content(request.assetId)
+    } catch (error) {
+      return { ok: false, error: copyOf(projectAssetsCopy).cantConnect((error as Error).message) }
+    }
+    const asset = content.asset
+    if (!asset) return { ok: false, error: NOT_IN_LIBRARY() }
+    const target = this.#options.target?.() ?? { root: '', folder: '' }
+    const run = this.#writes.then(() =>
+      this.#append(asset, request, target).catch((error: Error): { ok: false; error: string; taken?: PathTaken } => ({
+        ok: false,
+        error: copyOf(projectAssetsCopy).writeFailed(error.message),
+      })),
+    )
+    this.#writes = run.catch(() => {})
+    const written = await run
+    if (!written.ok) return { ok: false, error: written.error, ...(written.taken ? { taken: written.taken } : {}) }
+    const { repoPath, added } = written
+    if (written.replaced) {
+      this.#pulls.delete(repoPath)
+      this.#methods.delete(repoPath)
+    }
+    await this.refresh({ force: true })
+    const method = () => this.#methods.get(repoPath) ?? null
+    if (!options.wait) {
+      const entry = this.#state.entries.find((candidate) => candidate.path === repoPath)
+      if (entry?.state === 'mismatch') return { ok: false, error: entry.error ?? mismatchReason(repoPath, asset) }
+      return { ok: true, path: repoPath, added, pulled: entry?.state === 'present', method: method() }
+    }
+    const entry = await this.waitFor(repoPath)
+    if (entry?.state === 'present') return { ok: true, path: repoPath, added, pulled: true, method: method() }
+    if (entry?.state === 'mismatch') return { ok: false, error: entry.error ?? mismatchReason(repoPath, asset) }
+    const reason =
+      entry?.state === 'failed'
+        ? (entry.error ?? copyOf(projectAssetsCopy).unknown)
+        : entry?.state === 'unknown'
+          ? NOT_IN_LIBRARY()
+          : entry
+            ? copyOf(projectAssetsCopy).pulling
+            : copyOf(projectAssetsCopy).noLine
+    return { ok: false, error: copyOf(projectAssetsCopy).written(repoPath, reason) }
+  }
+
+  async #occupied(entries: readonly ParsedEntry[], repoPath: string) {
+    const holder = entries.find((entry) => entry.path === repoPath)
+    if (holder) return holder.id
+    return (await pathPresent(repoFilePath(this.#options.repoDir, repoPath))) ? '' : null
+  }
+
+  async #freeRename(entries: readonly ParsedEntry[], repoPath: string, assetId: string) {
+    for (let n = 2; ; n++) {
+      const candidate = renamedAssetPath(repoPath, n)
+      const holder = await this.#occupied(entries, candidate)
+      if (holder === null || holder === assetId) return candidate
+    }
+  }
+
+  async #append(
+    asset: AssetBrief,
+    request: AddProjectAssetRequest,
+    target: AssetTarget,
+  ): Promise<
+    { ok: true; repoPath: string; added: boolean; replaced: boolean } | { ok: false; error: string; taken?: PathTaken }
+  > {
+    const fail = (error: string, taken?: PathTaken) => ({ ok: false as const, error, ...(taken ? { taken } : {}) })
+    await migrateLegacyManifest(this.#options.repoDir)
+    const read = await readAssetManifest(this.#options.repoDir)
+    if (read.kind !== 'ok') return fail(read.reason)
+    const raw = read.raw ?? { assets: [] }
+    let rows = Array.isArray(raw.assets) ? raw.assets : []
+    const taken = new Set(read.entries.map((entry) => entry.path))
+    const existing = read.entries.find((entry) => entry.id === asset.id && isInsideDir(entry.path, target.root))
+    let wanted = request.path ?? (existing ? existing.path : defaultAssetPath(asset, target.folder, taken))
+    if (!isAssetPath(wanted)) return fail(copyOf(projectAssetsCopy).badWanted(BAD_PATH(), wanted))
+    const holder = await this.#occupied(read.entries, wanted)
+    if (holder === asset.id) return { ok: true, repoPath: wanted, added: false, replaced: false }
+    let replaced = false
+    if (holder !== null) {
+      const file = repoFilePath(this.#options.repoDir, wanted)
+      if (!request.conflict) {
+        const reason = holder
+          ? copyOf(projectAssetsCopy).taken(wanted, holder)
+          : copyOf(projectAssetsCopy).exists(wanted)
+        return fail(reason, { path: wanted, renamed: await this.#freeRename(read.entries, wanted, asset.id) })
+      }
+      if (request.conflict === 'rename') {
+        wanted = await this.#freeRename(read.entries, wanted, asset.id)
+        if ((await this.#occupied(read.entries, wanted)) === asset.id) {
+          return { ok: true, repoPath: wanted, added: false, replaced: false }
+        }
+      } else {
+        const info = await stat(file).catch(() => null)
+        if (info?.isDirectory()) return fail(copyOf(projectAssetsCopy).isFolder(wanted))
+        await rm(file, { force: true })
+        rows = rows.filter((row) => !(isRecord(row) && row.path === wanted))
+        replaced = true
+      }
+    }
+    const next = { ...raw, assets: [...rows, { id: asset.id, path: wanted }] }
+    const file = repoFilePath(this.#options.repoDir, read.file)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeAtomically(file, `${JSON.stringify(next, null, 2)}\n`)
+    return { ok: true, repoPath: wanted, added: true, replaced }
+  }
+
+  async brief(id: string): Promise<{ asset: AssetBrief | null; error: string | null }> {
+    const library = this.#options.library
+    if (!library) return { asset: null, error: this.#options.standaloneReason ?? STANDALONE_LIBRARY() }
+    try {
+      const content = await library.content(id)
+      if (content.asset) this.#briefs.set(id, content.asset)
+      return { asset: content.asset, error: content.asset ? null : NOT_IN_LIBRARY() }
+    } catch (error) {
+      return { asset: null, error: copyOf(projectAssetsCopy).cantConnect((error as Error).message) }
+    }
+  }
+
+  async close() {
+    this.#controller.abort()
+    if (this.#watchTimer) clearInterval(this.#watchTimer)
+    if (this.#retry) clearTimeout(this.#retry)
+    if (this.#progressTimer) clearTimeout(this.#progressTimer)
+    await this.#worker?.catch(() => {})
+  }
+}

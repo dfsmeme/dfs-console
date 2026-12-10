@@ -1,0 +1,34 @@
+import { createContext, useContext } from 'react'
+import type { PanelMode } from '@/lib/layout-prefs'
+
+export interface ShellControls {
+  wide: boolean
+  closeDrawer: () => void
+  openDrawer: () => void
+  chatShown: boolean
+  showChat: (shown: boolean) => void
+  panelShown: boolean
+  panelMode: PanelMode
+  showPanel: () => void
+  setPanelMode: (mode: PanelMode) => void
+}
+
+const noop = () => {}
+
+export const SHELL_DEFAULTS: ShellControls = {
+  wide: true,
+  closeDrawer: noop,
+  openDrawer: noop,
+  chatShown: false,
+  showChat: noop,
+  panelShown: false,
+  panelMode: 'collapsed',
+  showPanel: noop,
+  setPanelMode: noop,
+}
+
+export const ShellContext = createContext<ShellControls>(SHELL_DEFAULTS)
+
+export function useShell() {
+  return useContext(ShellContext)
+}

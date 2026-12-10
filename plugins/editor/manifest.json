@@ -1,0 +1,453 @@
+{
+  "id": "editor",
+  "name": {
+    "zh": "剪辑",
+    "en": "Editor"
+  },
+  "description": {
+    "zh": "预览视频工程，在画面和时间线上选择、截帧并交给助手修改",
+    "en": "Preview the video project, select and grab frames on the canvas and timeline, and hand them to the agent to edit"
+  },
+  "icon": "scissors",
+  "scope": "project",
+  "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "events": {
+    "path": "api/host-events"
+  },
+  "view": "",
+  "sandbox": {
+    "path": "sandbox/"
+  },
+  "projectDelete": "api/project-delete",
+  "windows": [
+    {
+      "id": "viewer",
+      "name": {
+        "zh": "查看文件",
+        "en": "View file"
+      },
+      "icon": "file-search",
+      "view": "viewer",
+      "key": "file",
+      "newTab": false,
+      "files": {
+        "extensions": [
+          "mp4",
+          "m4v",
+          "mov",
+          "webm",
+          "mkv",
+          "avi",
+          "mpg",
+          "mpeg",
+          "wav",
+          "mp3",
+          "m4a",
+          "aac",
+          "ogg",
+          "oga",
+          "opus",
+          "flac",
+          "aif",
+          "aiff",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "gif",
+          "avif",
+          "bmp",
+          "svg"
+        ]
+      }
+    },
+    {
+      "id": "renders",
+      "name": {
+        "zh": "出片",
+        "en": "Render"
+      },
+      "icon": "monitor-play",
+      "view": "renders",
+      "newTab": true
+    },
+    {
+      "id": "climb",
+      "name": {
+        "zh": "爬坡对比",
+        "en": "Hill climb compare"
+      },
+      "icon": "git-compare",
+      "view": "climb",
+      "key": "climb",
+      "newTab": false
+    },
+    {
+      "id": "effect",
+      "name": {
+        "zh": "效果演示",
+        "en": "Effect demo"
+      },
+      "icon": "sparkles",
+      "view": "effect",
+      "key": "effect",
+      "newTab": false
+    }
+  ],
+  "climb": {
+    "target": "video",
+    "name": {
+      "zh": "样片",
+      "en": "Sample"
+    },
+    "dimensions": [
+      {
+        "id": "ui",
+        "name": {
+          "zh": "UI 表现",
+          "en": "UI quality"
+        }
+      },
+      {
+        "id": "motion",
+        "name": {
+          "zh": "动效",
+          "en": "Motion"
+        }
+      },
+      {
+        "id": "alignment",
+        "name": {
+          "zh": "素材对齐",
+          "en": "Asset alignment"
+        }
+      }
+    ],
+    "scopeHint": {
+      "zh": "粗分镜或镜头的 ID",
+      "en": "Panel or shot ID"
+    },
+    "scope": "api/climb/scope",
+    "capture": "api/climb/capture",
+    "window": "climb"
+  },
+  "mcp": "mcp",
+  "settings": [
+    {
+      "name": "compress",
+      "label": {
+        "zh": "预览用压缩版",
+        "en": "Use previews for playback"
+      },
+      "description": {
+        "zh": "关闭后远程预览变慢，HEVC 等格式无法播放",
+        "en": "When off, remote playback is slower and formats like HEVC won't play"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "boolean"
+      },
+      "default": true
+    },
+    {
+      "name": "videoWidth",
+      "label": {
+        "zh": "视频压缩版的宽度",
+        "en": "Width of video previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 320,
+        "max": 3840,
+        "step": 2,
+        "unit": "px"
+      },
+      "default": 1280
+    },
+    {
+      "name": "videoBitrate",
+      "label": {
+        "zh": "视频压缩版的码率上限",
+        "en": "Max bitrate of video previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 200,
+        "max": 20000,
+        "step": 1,
+        "unit": "kbps"
+      },
+      "default": 1500
+    },
+    {
+      "name": "audioBitrate",
+      "label": {
+        "zh": "音频压缩版的码率",
+        "en": "Bitrate of audio previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 32,
+        "max": 320,
+        "step": 1,
+        "unit": "kbps"
+      },
+      "default": 96
+    },
+    {
+      "name": "imageMaxSide",
+      "label": {
+        "zh": "图片压缩版的最长边",
+        "en": "Long edge of image previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 320,
+        "max": 7680,
+        "step": 1,
+        "unit": "px"
+      },
+      "default": 1920
+    },
+    {
+      "name": "compressConcurrency",
+      "label": {
+        "zh": "同时压缩的文件数",
+        "en": "Files compressed at once"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 1,
+        "max": 8,
+        "step": 1
+      },
+      "default": 2
+    },
+    {
+      "name": "localCacheMaxMB",
+      "label": {
+        "zh": "本地缓存的上限",
+        "en": "Local cache limit"
+      },
+      "description": {
+        "zh": "每个浏览器单独计算",
+        "en": "Counted separately for each browser"
+      },
+      "group": {
+        "zh": "本地缓存",
+        "en": "Local cache"
+      },
+      "input": {
+        "type": "number",
+        "min": 100,
+        "max": 100000,
+        "step": 1,
+        "unit": "MB"
+      },
+      "default": 2048
+    },
+    {
+      "name": "localCacheMaxDays",
+      "label": {
+        "zh": "未使用缓存的保留天数",
+        "en": "Days to keep unused cache"
+      },
+      "group": {
+        "zh": "本地缓存",
+        "en": "Local cache"
+      },
+      "input": {
+        "type": "number",
+        "min": 1,
+        "max": 365,
+        "step": 1,
+        "unit": {
+          "zh": "天",
+          "en": "days"
+        }
+      },
+      "default": 30
+    },
+    {
+      "name": "timelineThumbnails",
+      "label": {
+        "zh": "时间线显示缩略图",
+        "en": "Show thumbnails on the timeline"
+      },
+      "group": {
+        "zh": "时间线",
+        "en": "Timeline"
+      },
+      "input": {
+        "type": "boolean"
+      },
+      "default": true
+    },
+    {
+      "name": "timelineWaveforms",
+      "label": {
+        "zh": "时间线显示波形",
+        "en": "Show waveforms on the timeline"
+      },
+      "group": {
+        "zh": "时间线",
+        "en": "Timeline"
+      },
+      "input": {
+        "type": "boolean"
+      },
+      "default": true
+    },
+    {
+      "name": "frameMaxSide",
+      "label": {
+        "zh": "截帧的长边",
+        "en": "Long edge of frame grabs"
+      },
+      "description": {
+        "zh": "用于助手截帧和选择时的截图，越大越占对话上下文",
+        "en": "For frames the agent grabs and screenshots of selections. Larger uses more of the conversation context"
+      },
+      "group": {
+        "zh": "截帧和预览",
+        "en": "Frame grabs and preview"
+      },
+      "input": {
+        "type": "number",
+        "min": 240,
+        "max": 1920,
+        "step": 1,
+        "unit": "px"
+      },
+      "default": 960
+    },
+    {
+      "name": "previewSource",
+      "label": {
+        "zh": "默认预览",
+        "en": "Default preview"
+      },
+      "group": {
+        "zh": "截帧和预览",
+        "en": "Frame grabs and preview"
+      },
+      "input": {
+        "type": "enum",
+        "options": [
+          {
+            "value": "compressed",
+            "label": {
+              "zh": "压缩版",
+              "en": "Preview"
+            }
+          },
+          {
+            "value": "original",
+            "label": {
+              "zh": "原片",
+              "en": "Original"
+            }
+          }
+        ]
+      },
+      "default": "compressed"
+    }
+  ],
+  "settingsPath": "api/settings",
+  "skills": "skills",
+  "agentGuide": [
+    {
+      "file": "agent/edit.md",
+      "title": {
+        "zh": "在剪辑里改",
+        "en": "Edit in the editor"
+      },
+      "summary": {
+        "zh": "先读主风格的这一环节，素材从素材库取，出片用剪辑的工具",
+        "en": "Read this stage of the main style; take assets from the library; render with the editor tools"
+      },
+      "stage": "edit"
+    },
+    {
+      "file": "agent/frames.md",
+      "title": {
+        "zh": "截帧",
+        "en": "Frame grabs"
+      },
+      "summary": {
+        "zh": "改完画面按镜头截几张自查",
+        "en": "After visual changes, grab a few frames per shot and check them"
+      },
+      "stage": "edit"
+    },
+    {
+      "file": "agent/checks.md",
+      "title": {
+        "zh": "量化检查",
+        "en": "Measured checks"
+      },
+      "summary": {
+        "zh": "能量出数字的几项用工具量，阈值取主风格的用法",
+        "en": "Measure what can be measured with the tool; thresholds come from the main style"
+      },
+      "stage": "edit",
+      "engines": ["hyperframes", "remotion"]
+    }
+  ],
+  "stages": [
+    {
+      "id": "edit",
+      "name": {
+        "zh": "在剪辑里改",
+        "en": "Edit in the editor"
+      },
+      "summary": {
+        "zh": "在预览上圈选、截帧，交给助手改工程",
+        "en": "Select and grab frames on the preview, and hand them to the agent to edit the project"
+      },
+      "example": {
+        "zh": "把开头那个镜头缩短到 3 秒",
+        "en": "Shorten the opening shot to 3 seconds"
+      },
+      "order": 40,
+      "engines": ["hyperframes", "remotion"]
+    },
+    {
+      "id": "render",
+      "name": {
+        "zh": "出片",
+        "en": "Render"
+      },
+      "summary": {
+        "zh": "渲染成片，检查后交付",
+        "en": "Render the final video, check it and deliver"
+      },
+      "order": 50,
+      "engines": ["hyperframes", "remotion"]
+    }
+  ]
+}

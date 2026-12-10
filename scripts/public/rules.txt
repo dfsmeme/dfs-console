@@ -1,0 +1,45 @@
+# 公开仓库的导出和扫描规则（故事 0134，docs/release.md 的"公开仓库"）
+# `pnpm export:public` 从 main 的树拷出来，先去掉 [exclude] 的，再扫一遍，扫到就停。
+# 路径都相对仓库根目录；以 / 结尾的是目录，* 匹配一段里的任意字符，** 匹配任意几段。
+
+[exclude]
+# 参照的源码和笔记（本来就不进 git，这里再挡一次）
+references/
+# 本机的东西：数据目录、临时目录、环境变量、编辑器和助手的本机配置
+data/
+tmp/
+**/.env
+**/.env.*
+.claude/
+**/*.local.json
+**/*.local.md
+# 真实项目的内容和截图
+**/screenshots/
+**/*.mp4
+**/*.mov
+**/*.webm
+# 只给负责人自己的：真实项目名的清单
+scripts/public/private-words.txt
+
+[media]
+# 能公开的图片：程序图标、占位图。别的图片、视频、音频一律当作截图或真实内容，扫到就停
+desktop/resources/icon.png
+desktop/resources/icon.svg
+desktop/resources/tray.png
+desktop/resources/tray.svg
+desktop/resources/tray@2x.png
+plugins/styles/bench/placeholder.svg
+docs/images/*.png
+
+[placeholders]
+# 路径里能出现的假用户名：/home/<名字>、/Users/<名字> 只认这些，别的都当作本机路径
+user
+me
+u
+a
+x
+someone
+owner
+example
+alice
+meow

@@ -1,0 +1,24 @@
+import { bilingual } from '@dfs/contracts'
+
+export const rendersAppCopy = bilingual({
+  zh: {
+    rendering: (name: string | number | null | undefined) => `正在出片：${name}`,
+    noProject: '没有工程：在剪辑里指定工程目录后再出片',
+    noAssets: '无法连接素材库，成片仅保存在工程中',
+    render: '出片',
+    noRecords: '暂无出片记录',
+    noSelection: '未选中出片记录',
+    title: (projectName: string | number | null | undefined) => `${projectName} · 出片`,
+    loading: '正在读取出片记录…',
+  },
+  en: {
+    rendering: (name: string | number | null | undefined) => `Rendering: ${name}`,
+    noProject: 'No project: set the project directory in Editor before rendering',
+    noAssets: "Can't reach the asset library. The video is saved only in the project",
+    render: 'Render',
+    noRecords: 'No render records yet',
+    noSelection: 'No render record selected',
+    title: (projectName: string | number | null | undefined) => `${projectName} · Render`,
+    loading: 'Loading render records…',
+  },
+})

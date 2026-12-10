@@ -1,0 +1,680 @@
+import { realpathSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import path from 'node:path'
+import type { Duplex } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import {
+  copyOf,
+  ENGINE_NAMES,
+  ENGINES,
+  type EngineProject,
+  envLanguage,
+  noEngineName,
+  PLUGIN_HOST_URL_ENV,
+  PLUGIN_OWNER_QUERY,
+  PLUGIN_SETTINGS_ENV,
+  PLUGIN_TOKEN_ENV,
+  PROJECT_DELETE_HEADER,
+  ProjectDeleteRequest,
+  projectDeleteOnly,
+  readPluginSettings,
+  type SettingDeclaration,
+  setAmbientLanguage,
+} from '@dfs/contracts'
+import { getRequestListener } from '@hono/node-server'
+import { Hono } from 'hono'
+import { NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
+import { PROJECT_ENGINE_PATH } from '../shared/engines.ts'
+import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
+import { AgentFrames, type Discovered } from './agent-frames.ts'
+import { assetPlaceOf, assetPlaces, assetTargetOf, repoDevice } from './asset-places.ts'
+import { assetRoutes, type ProjectAssetsApi } from './asset-routes.ts'
+import { type AuthConfig, checkRequest, checkUpgrade, gateRequestOf, generateToken } from './auth.ts'
+import { HyperframesSession } from './checks/hyperframes-session.ts'
+import { type CheckJobRequest, CheckManager } from './checks/manager.ts'
+import { RemotionSession } from './checks/remotion.ts'
+import type { PanelsResult } from './checks/run.ts'
+import { failureText } from './checks/session.ts'
+import { shotGroups } from './checks/shots.ts'
+import { defaultThresholds } from './checks/thresholds.ts'
+import type { CheckTools } from './checks/tool.ts'
+import { ClimbCaptures, FRAME_LONG_SIDE } from './climb/capture.ts'
+import { CLIMB_CAPTURE_PATH, CLIMB_SCOPE_PATH, climbCapture, climbScope } from './climb/routes.ts'
+import { engineStills } from './climb/stills.ts'
+import { RemotionVariants } from './climb/variants.ts'
+import { ClimbViews } from './climb/view.ts'
+import { mainCopy } from './copy/main.ts'
+import { EffectSites, effectEntrySlug } from './effect-sites.ts'
+import { entryLocation, routeOf } from './engine-routes.ts'
+import { enginePath, ProjectEngineFile } from './engines.ts'
+import { UNAUTHORIZED } from './event-socket.ts'
+import { IDLE_CLOSE_MS } from './frames/grabber.ts'
+import { HostClient } from './host-client.ts'
+import { serveSandbox } from './hyperframes.ts'
+import { createMcpHandler } from './mcp.ts'
+import { storyboardPanels } from './panels.ts'
+import { cacheDirFor, dataDirFor } from './project.ts'
+import { hostLibrary, ProjectAssets } from './project-assets.ts'
+import { type EditorDeleteSource, editorProjectDelete, recordEngineDirs, recordedEngineDirs } from './project-delete.ts'
+import type { RemotionInstance, ServerContext } from './remotion-instance.ts'
+import { hyperframesRoot } from './renders/engine.ts'
+import { hostRenderLibrary, projectIdReader, renderCompositions, selfKeepAlive } from './renders/host.ts'
+import { RenderManager } from './renders/manager.ts'
+import type { RendersApi } from './renders/routes.ts'
+import type { RenderTools } from './renders/tools.ts'
+import { isUnder, normalizeBase, splitUrl, stripBase } from './routing.ts'
+import { SANDBOX_PATH, SandboxPasses } from './sandbox.ts'
+import { EditorSettingsStore, loadSettingDeclarations } from './settings.ts'
+import { openUi, type UiInstance } from './ui-instance.ts'
+
+const host = '127.0.0.1'
+const USAGE = (): string => copyOf(mainCopy).usage
+const CLOSE_DELAY_MS = 1000
+const MCP_PATH = 'mcp'
+const NO_TOOLS = (): string => copyOf(mainCopy).toolsHosted
+const NOT_OPENED = (): string => copyOf(mainCopy).notRemotion
+const LOCAL_ONLY = (): string => copyOf(mainCopy).settingsInConsole
+const RETIRE_WORKER = `self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('activate', (event) => event.waitUntil(self.registration.unregister()))
+`
+
+const { values } = parseArgs({
+  options: { repo: { type: 'string' }, port: { type: 'string' }, base: { type: 'string' } },
+  strict: true,
+})
+const port = Number(values.port ?? process.env.PORT ?? 9011)
+const base = normalizeBase(values.base)
+if (!values.repo || !Number.isInteger(port) || port <= 0 || port > 65535 || base === null) {
+  console.error(USAGE())
+  process.exit(2)
+}
+
+setAmbientLanguage(envLanguage(process.env))
+const pluginToken = process.env[PLUGIN_TOKEN_ENV]
+delete process.env[PLUGIN_TOKEN_ENV]
+const hostUrl = process.env[PLUGIN_HOST_URL_ENV]
+delete process.env[PLUGIN_HOST_URL_ENV]
+const auth: AuthConfig = pluginToken
+  ? { mode: 'hosted', token: pluginToken }
+  : { mode: 'standalone', token: generateToken(), port }
+
+let settingDeclarations: SettingDeclaration[]
+try {
+  settingDeclarations = loadSettingDeclarations()
+} catch (error) {
+  console.error((): string => copyOf(mainCopy).failed((error as Error).message))
+  process.exit(2)
+}
+const settings = new EditorSettingsStore(settingDeclarations, readPluginSettings(settingDeclarations, process.env))
+delete process.env[PLUGIN_SETTINGS_ENV]
+
+const repoDir = realDirOf(values.repo)
+const hostClient = pluginToken && hostUrl ? new HostClient({ hostUrl, token: pluginToken }) : null
+const engine = new ProjectEngineFile(repoDir, base, onEngine)
+const passes = new SandboxPasses()
+
+let remotion: { slug: string; opening: Promise<RemotionInstance> } | null = null
+let ui: Promise<UiInstance> | null = null
+
+const renderManager = new RenderManager({
+  repoDir,
+  dataDir: dataDirFor(repoDir),
+  cacheDir: cacheDirFor(repoDir),
+  engine: () => engine.project,
+  library: hostClient ? hostRenderLibrary(hostClient) : null,
+  onChange: (state) => publishAll({ type: 'renders', state }),
+  keepAlive: hostClient ? selfKeepAlive(hostClient, projectIdReader(repoDir)) : undefined,
+  log: (message) => console.warn(message),
+})
+
+const NO_COMPOSITIONS = (): string => copyOf(mainCopy).listNeedConsole
+
+const rendersApi: RendersApi = {
+  manager: renderManager,
+  compositions: async (kind, dir) => {
+    const project = engine.project
+    if (!project || project.engine !== kind || project.dir !== dir)
+      return { ok: false, error: copyOf(mainCopy).notProject(dir), compositions: [] }
+    if (kind === 'hyperframes') {
+      const root = hyperframesRoot(path.join(repoDir, dir))
+      return root
+        ? { ok: true, compositions: [root] }
+        : { ok: false, error: copyOf(mainCopy).rootSizeFailed, compositions: [] }
+    }
+    const instance = await remotionInstance(project)
+    if (!instance.tools) return { ok: false, error: NO_COMPOSITIONS(), compositions: [] }
+    return renderCompositions(await instance.tools.compositions())
+  },
+}
+
+const renderTools: RenderTools = {
+  state: async () => {
+    await renderManager.load()
+    return renderManager.state()
+  },
+  start: (request, by) => renderManager.start(request, by),
+  cancel: () => renderManager.cancel(),
+  waitForChange: (ms) => renderManager.waitForChange(ms),
+}
+
+function engineProjectOf(body: unknown): EngineProject | null {
+  const { engine: kind, dir } = (body ?? {}) as Record<string, unknown>
+  const known = ENGINES.find((name) => name === kind)
+  return known && typeof dir === 'string' && dir ? { engine: known, dir } : null
+}
+
+const projectAssets = new ProjectAssets({
+  repoDir,
+  library: hostClient ? hostLibrary(hostClient) : null,
+  hashCacheFile: path.join(cacheDirFor(repoDir), 'asset-hashes.json'),
+  target: () => {
+    const { project } = engine
+    return project ? assetTargetOf(assetPlaceOf(repoDir, project)) : null
+  },
+  onChange: (state) => publishAll({ type: 'assets', state }),
+  log: (message) => console.warn(message),
+})
+
+const assetsApi: ProjectAssetsApi = {
+  state: () => projectAssets.state(),
+  refresh: (options) => projectAssets.refresh(options),
+  add: (request, options) => projectAssets.add(request, options),
+  places: () =>
+    assetPlaces(
+      repoDir,
+      engine.project,
+      projectAssets.state().entries.map((entry) => entry.path),
+      repoDevice(repoDir),
+    ),
+  brief: (id) => projectAssets.brief(id),
+}
+
+const handleAssetsApi = getRequestListener(
+  new Hono().basePath('/api').route(
+    '/',
+    assetRoutes(() => assetsApi),
+  ).fetch,
+)
+
+const deleteSource: EditorDeleteSource = {
+  repoDir,
+  projectId: projectIdReader(repoDir),
+  engineDirs: () => [
+    ...new Set([...(engine.project ? [engine.project.dir] : []), ...recordedEngineDirs(dataDirFor(repoDir))]),
+  ],
+  dataDirFor: (key) => dataDirFor(key),
+  cacheDirFor: (key) => cacheDirFor(key),
+  rendering: () => renderManager.state().active?.name ?? null,
+}
+
+const climbViews = new ClimbViews({
+  host: hostClient,
+  repoDir,
+  base: base as string,
+  passes,
+  hosted: auth.mode === 'hosted',
+  target: () => engine.project,
+})
+
+const effectSites = new EffectSites(hostClient)
+
+const context: ServerContext = {
+  repoDir,
+  editorDir: fileURLToPath(new URL('..', import.meta.url)),
+  host,
+  port,
+  auth,
+  settings,
+  hostClient,
+  engines: () => engine.state(),
+  renders: { manager: renderManager, api: rendersApi },
+  panels: storyboardPanels(hostClient, projectIdReader(repoDir)),
+  assets: assetsApi,
+  climbs: climbViews,
+  log: (line) => console.log(line),
+}
+
+function publishAll(event: Parameters<RemotionInstance['publish']>[0]) {
+  void remotion?.opening.then((instance) => instance.publish(event)).catch(() => {})
+  void ui?.then((instance) => instance.publish(event)).catch(() => {})
+}
+
+function realDirOf(dir: string) {
+  try {
+    return realpathSync(dir)
+  } catch {
+    return path.resolve(dir)
+  }
+}
+
+const findHyperframes = (slug: string) => engine.find('hyperframes', slug)
+
+async function remotionInstance(project: EngineProject): Promise<RemotionInstance> {
+  const slug = enginePath(project)
+  const current = remotion
+  if (current?.slug === slug) {
+    const opened = await current.opening
+    if (opened.opened || !opened.canOpen()) return opened
+    if (remotion !== current) return remotionInstance(project)
+    remotion = null
+    void opened.close()
+  }
+  if (!REMOTION_ENGINE) throw new Error(NO_REMOTION_PROJECT())
+  const opening = import('./remotion-instance.ts').then(({ openRemotion }) =>
+    openRemotion(context, { project, base: `${base}${slug}` }),
+  )
+  remotion = { slug, opening }
+  opening.catch(() => {
+    if (remotion?.opening === opening) remotion = null
+  })
+  return opening
+}
+
+let openedUi: UiInstance | null = null
+
+function frameMediaOf(slug: string) {
+  return openedUi?.frameMedia(slug) ?? null
+}
+
+function uiInstance() {
+  ui ??= openUi(context, {
+    base: `${base}h/`,
+    pluginBase: base as string,
+    passes,
+    find: findHyperframes,
+    effects: effectSites,
+  }).then((opened) => {
+    opened.watchProject(engine.project)
+    openedUi = opened
+    return opened
+  })
+  return ui
+}
+
+async function remotionOfProject() {
+  const { project } = engine
+  return project?.engine === 'remotion' ? remotionInstance(project) : null
+}
+
+function noteEngineDir() {
+  if (engine.project) recordEngineDirs(dataDirFor(repoDir), [engine.project.dir])
+}
+
+function onEngine() {
+  noteEngineDir()
+  renderManager.noteEnginesChange()
+  const state = engine.state()
+  const wanted = engine.project?.engine === 'remotion' ? enginePath(engine.project) : null
+  const current = remotion
+  if (current) {
+    void current.opening.then((instance) => {
+      instance.publish({ type: 'engines', state })
+      if (current.slug === wanted || remotion !== current) return
+      remotion = null
+      setTimeout(() => void instance.close(), CLOSE_DELAY_MS)
+    })
+  }
+  void ui?.then((instance) => {
+    instance.watchProject(engine.project)
+    instance.publish({ type: 'engines', state })
+  })
+}
+
+const variants = new RemotionVariants({
+  maxImageSide: () => FRAME_LONG_SIDE,
+})
+
+async function checkSession(request: CheckJobRequest, tempDir: string) {
+  const { project } = engine
+  if (!project || project.engine !== request.engine || project.dir !== request.dir)
+    return copyOf(mainCopy).notProject(request.dir)
+  if (project.engine === 'hyperframes')
+    return new HyperframesSession(
+      path.join(request.root ?? repoDir, project.dir),
+      tempDir,
+      copyOf(mainCopy).rootOf(project.dir),
+    )
+  if (request.root) {
+    const variant = variants.open(request.root, project)
+    if (typeof variant === 'string') return variant
+    return new RemotionSession(variant.capture, request.composition, project.dir)
+  }
+  const instance = await remotionInstance(project)
+  if (!instance.checks) return copyOf(mainCopy).cantOpen(project.dir)
+  return new RemotionSession(instance.checks, request.composition, project.dir)
+}
+
+async function checkPanels(): Promise<PanelsResult> {
+  const result = await context.panels()
+  return result.ok
+    ? { panels: result.panels, note: null }
+    : { panels: null, note: copyOf(mainCopy).noBoard(result.error) }
+}
+
+const checkManager = new CheckManager({
+  cacheDir: cacheDirFor(repoDir),
+  session: checkSession,
+  panels: checkPanels,
+  revision: async (project) => {
+    const revision = await renderManager.revisionOf(project)
+    return revision.fingerprint ? `${revision.commit ?? ''}|${revision.fingerprint}` : null
+  },
+})
+
+const climbCaptures = new ClimbCaptures({
+  target: () => engine.project,
+  checks: checkManager,
+  stills: engineStills(variants),
+  release: (root) => variants.release(root),
+  workDir: path.join(cacheDirFor(repoDir), 'climb'),
+})
+
+const DISCOVER_LIMIT_MS = 3 * 60 * 1000
+let discoveries = 0
+
+async function discoverShots(
+  project: EngineProject,
+  root: string | null,
+  composition: string | null,
+): Promise<Discovered> {
+  const tempDir = path.join(cacheDirFor(repoDir), 'grab', `shots-${discoveries++}`)
+  const session = await checkSession(
+    {
+      engine: project.engine,
+      dir: project.dir,
+      ...(root ? { root } : {}),
+      composition,
+      shots: null,
+      kinds: [],
+      thresholds: defaultThresholds(),
+      voice: null,
+    },
+    tempDir,
+  )
+  if (typeof session === 'string') return { ok: false, error: session }
+  try {
+    const found = await session.discover(AbortSignal.timeout(DISCOVER_LIMIT_MS), DISCOVER_LIMIT_MS)
+    const panels = await checkPanels()
+    return { ok: true, groups: shotGroups(found, found.spans, panels.panels), duration: found.duration }
+  } catch (error) {
+    return { ok: false, error: failureText(error) }
+  } finally {
+    await session.close().catch(() => {})
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+const worktreeReleases = new Map<string, NodeJS.Timeout>()
+
+function releaseLater(root: string) {
+  clearTimeout(worktreeReleases.get(root))
+  const timer = setTimeout(() => {
+    worktreeReleases.delete(root)
+    void variants.release(root)
+  }, IDLE_CLOSE_MS)
+  timer.unref()
+  worktreeReleases.set(root, timer)
+}
+
+const agentFrames = new AgentFrames({
+  repoDir,
+  project: () => engine.project,
+  worktree: async (threadId) => {
+    if (!hostClient) return { ok: true, dir: null }
+    try {
+      return { ok: true, dir: (await hostClient.thread(threadId)).worktree }
+    } catch (error) {
+      return { ok: false, error: copyOf(mainCopy).cwdFailed((error as Error).message) }
+    }
+  },
+  remotion: async (root, project) => {
+    if (root) {
+      const variant = variants.open(root, project)
+      return typeof variant === 'string' ? variant : variant.grabber
+    }
+    const instance = await remotionInstance(project)
+    return instance.tools ?? copyOf(mainCopy).cantOpen(project.dir)
+  },
+  discover: discoverShots,
+  maxSide: () => settings.current.frameMaxSide,
+  workDir: path.join(cacheDirFor(repoDir), 'grab'),
+  used: releaseLater,
+})
+
+const checkTools: CheckTools = {
+  manager: checkManager,
+  project: () => engine.project,
+}
+
+const handleMcp =
+  auth.mode === 'hosted'
+    ? getRequestListener(
+        createMcpHandler({
+          project: () => ({ project: engine.project, problem: engine.state().problem }),
+          frames: {
+            grab: (args, threadId) => agentFrames.grab(args, threadId),
+            maxImageSide: () => settings.current.frameMaxSide,
+          },
+          renders: renderTools,
+          checks: checkTools,
+          assets: {
+            add: (request) => projectAssets.add(request, { wait: true }),
+            places: () => (engine.project ? [assetPlaceOf(repoDir, engine.project)] : []),
+          },
+        }),
+      )
+    : null
+
+function sendText(res: ServerResponse, status: number, text: string) {
+  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(text)
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+function redirect(res: ServerResponse, location: string) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' })
+  res.end()
+}
+
+function wantsPage(req: IncomingMessage) {
+  if (req.method !== 'GET') return false
+  const dest = req.headers['sec-fetch-dest']
+  return dest ? dest === 'document' || dest === 'iframe' : (req.headers.accept ?? '').includes('text/html')
+}
+
+function ownerOf(inner: string) {
+  return new URLSearchParams(splitUrl(inner).query).get(PLUGIN_OWNER_QUERY)
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []
+  for await (const chunk of req) chunks.push(chunk as Buffer)
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    return undefined
+  }
+}
+
+async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: string) {
+  const { pathname } = splitUrl(inner)
+  if (pathname === '/api/health') return sendJson(res, 200, { ok: true, name: 'editor' })
+  if (pathname === '/api/engines') return sendJson(res, 200, engine.state())
+  if (pathname === `/${PROJECT_ENGINE_PATH}`) {
+    if (req.method === 'GET') {
+      engine.refresh()
+      return sendJson(res, 200, { state: engine.state(), candidates: engine.candidates() })
+    }
+    if (req.method !== 'PUT') return sendJson(res, 405, { error: copyOf(mainCopy).getOrPut })
+    const project = engineProjectOf(await readJson(req))
+    if (!project) return sendJson(res, 400, { error: copyOf(mainCopy).needEngine })
+    const problem = await engine.choose(project)
+    return problem ? sendJson(res, 409, { error: problem }) : sendJson(res, 200, engine.state())
+  }
+  if (pathname === '/api/settings') {
+    if (req.method !== 'PUT') return sendJson(res, 200, settings.current)
+    if (auth.mode !== 'hosted') return sendJson(res, 404, { error: LOCAL_ONLY() })
+    const body = await readJson(req)
+    if (typeof body !== 'object' || body === null || Array.isArray(body))
+      return sendJson(res, 400, { error: copyOf(mainCopy).needObject })
+    return sendJson(res, 200, settings.replace(body))
+  }
+  if (pathname === '/api/project-delete') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
+    if (!req.headers[PROJECT_DELETE_HEADER]) return sendJson(res, 403, { error: projectDeleteOnly })
+    const request = ProjectDeleteRequest.safeParse(await readJson(req))
+    if (!request.success) return sendJson(res, 400, { error: copyOf(mainCopy).needAction })
+    return sendJson(res, 200, await editorProjectDelete(deleteSource, request.data))
+  }
+  if (pathname === CLIMB_SCOPE_PATH) return sendJson(res, 200, await climbScope(context.panels))
+  if (pathname === CLIMB_CAPTURE_PATH) {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
+    const reply = await climbCapture(climbCaptures, await readJson(req), repoDir)
+    return sendJson(res, reply.status, reply.body)
+  }
+  if (isUnder(inner, 'api/project-assets') || isUnder(inner, 'api/library')) {
+    req.url = inner
+    return handleAssetsApi(req, res)
+  }
+  const instance = await remotionOfProject()
+  if (!instance) return sendJson(res, 404, { error: NOT_OPENED() })
+  req.url = inner
+  instance.handleApi(req, res)
+}
+
+function pageGone(req: IncomingMessage, res: ServerResponse, inner: string) {
+  if (!wantsPage(req)) return sendText(res, 404, 'not found')
+  const owner = ownerOf(inner)
+  redirect(res, `${base}${owner ? `?${PLUGIN_OWNER_QUERY}=${encodeURIComponent(owner)}` : ''}`)
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse, inner: string) {
+  const route = routeOf(inner)
+  if (route.kind === 'remotion') {
+    engine.refresh()
+    const project = engine.find('remotion', route.slug)
+    if (!project) return pageGone(req, res, inner)
+    return (await remotionInstance(project)).handle(req, res, route.inner)
+  }
+  if (route.kind === 'ui') {
+    const page = splitUrl(inner).pathname === `${route.prefix}${route.slug}/`
+    if (page && wantsPage(req)) {
+      engine.refresh()
+      if (route.slug && engine.find('hyperframes', route.slug)) void projectAssets.refresh({ force: true })
+    }
+    return (await uiInstance()).handle(req, res, route.inner)
+  }
+  if (route.kind === 'entry' && route.page === 'effect') {
+    const query = new URLSearchParams(splitUrl(inner).query)
+    const slug = effectEntrySlug(query)
+    if (!slug) return sendText(res, 404, 'not found')
+    const search = query.toString()
+    return redirect(res, `${base}h/${slug}/${search ? `?${search}` : ''}`)
+  }
+  if (route.kind === 'entry') {
+    engine.refresh()
+    return redirect(res, entryLocation(inner, route.page, base as string, engine.project))
+  }
+  if (isUnder(inner, 'api')) return handleRootApi(req, res, inner)
+  if (isUnder(inner, MCP_PATH)) {
+    if (!handleMcp) return sendText(res, 404, NO_TOOLS())
+    req.url = inner
+    handleMcp(req, res)
+    return
+  }
+  if (splitUrl(inner).pathname === `/${SERVICE_WORKER_PATH}`) {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end(RETIRE_WORKER)
+    return
+  }
+  sendText(res, 404, 'not found')
+}
+
+const httpServer = createServer((req, res) => {
+  const inner = stripBase(req.url ?? '/', base)
+  const fail = (error: Error) => {
+    if (!res.headersSent) sendText(res, 500, error.message)
+    else res.destroy()
+  }
+  if (inner !== null && isUnder(inner, SANDBOX_PATH)) {
+    serveSandbox(req, res, inner, {
+      base,
+      repoDir,
+      passes,
+      find: findHyperframes,
+      media: frameMediaOf,
+      variant: (slug) => climbViews.variant(slug) ?? effectSites.site(slug),
+    }).catch(fail)
+    return
+  }
+  const decision = checkRequest(gateRequestOf(req), auth)
+  if (decision.kind === 'deny') return sendText(res, decision.status, decision.message)
+  if (decision.kind === 'redirect') {
+    res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie, 'Cache-Control': 'no-store' })
+    res.end()
+    return
+  }
+  if (inner === null) return sendText(res, 404, 'not found')
+  handle(req, res, inner).catch(fail)
+})
+
+async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+  const route = routeOf(stripBase(req.url ?? '/', base as string) ?? '')
+  if (route.kind === 'remotion') {
+    const project = engine.find('remotion', route.slug)
+    if (project) return (await remotionInstance(project)).upgrade(req, socket, head)
+  }
+  if (route.kind === 'ui') return (await uiInstance()).upgrade(req, socket, head)
+  socket.destroy()
+}
+
+httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+  socket.on('error', () => socket.destroy())
+  if (!checkUpgrade(gateRequestOf(req), auth)) {
+    socket.end(UNAUTHORIZED)
+    return
+  }
+  upgrade(req, socket, head).catch(() => socket.destroy())
+})
+
+httpServer.on('error', (error: NodeJS.ErrnoException) => {
+  console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portTaken(port) : error)
+  process.exit(1)
+})
+
+httpServer.listen(port, host, () => {
+  if (auth.mode === 'standalone') console.log(copyOf(mainCopy).url(host, port, base, auth.token))
+  else console.log(copyOf(mainCopy).hosted(port, base))
+  const { problem, project } = engine.state()
+  if (problem) console.log(copyOf(mainCopy).problem(noEngineName(), problem))
+  if (project) console.log(copyOf(mainCopy).project(project.dir, ENGINE_NAMES[project.engine]))
+  noteEngineDir()
+  engine.watch()
+  void projectAssets.refresh({ force: true })
+  projectAssets.watch()
+  void renderManager.load().catch(console.error)
+  void remotionOfProject().catch(console.error)
+})
+
+let stopping = false
+async function shutdown() {
+  if (stopping) return
+  stopping = true
+  engine.close()
+  renderManager.close()
+  checkManager.close()
+  await variants.close()
+  await projectAssets.close()
+  const opened = await Promise.allSettled([...(remotion ? [remotion.opening] : []), ...(ui ? [ui] : [])])
+  await Promise.all(opened.map((result) => (result.status === 'fulfilled' ? result.value.close() : null)))
+  httpServer.close()
+  process.exit(0)
+}
+process.on('SIGINT', shutdown)
+process.on('SIGTERM', shutdown)

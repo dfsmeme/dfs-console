@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const subtaskCardCopy = bilingual({
+  zh: {
+    done: '已完成',
+    question: '在等回答',
+    failed: '出错',
+    interrupted: '已中断',
+    cancelled: '已取消',
+    running: '运行中',
+    waiting: '等批准',
+    delegating: '正在派',
+    gone: '已删除',
+    notDelegated: '没派出去',
+    subtask: '子任务',
+    noCommit: '没有提交',
+    subtaskLabel: (title: string | number | null | undefined) => `子任务：${title}`,
+    openInPanel: '在工作面板里打开',
+    consoleWrote: '工作台写回',
+  },
+  en: {
+    done: 'Done',
+    question: 'Waiting for answer',
+    failed: 'Failed',
+    interrupted: 'Interrupted',
+    cancelled: 'Cancelled',
+    running: 'Running',
+    waiting: 'Needs approval',
+    delegating: 'Delegating',
+    gone: 'Deleted',
+    notDelegated: 'Not delegated',
+    subtask: 'Subtask',
+    noCommit: 'No commit',
+    subtaskLabel: (title: string | number | null | undefined) => `Subtask: ${title}`,
+    openInPanel: 'Open in work panel',
+    consoleWrote: 'Written back by the console',
+  },
+})

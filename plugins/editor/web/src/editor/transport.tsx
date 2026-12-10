@@ -1,0 +1,148 @@
+import {
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import type { ReactNode, SyntheticEvent } from 'react'
+import { CompactSelect } from '@/components/compact-select'
+import { Hint } from '@/components/hint'
+import { Button } from '@/components/ui/button'
+import { Toggle } from '@/components/ui/toggle'
+import { ICON_SM_GHOST_AT_END, ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
+import { cn } from '@/lib/utils'
+import { transportCopy } from '../copy/editor/transport'
+import { useCopy } from '../lib/language'
+
+export const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2]
+
+export interface TransportProps {
+  playing: boolean
+  rate: number
+  muted: boolean
+  onToggle: (gesture: SyntheticEvent) => void
+  onStep: (frames: number) => void
+  onStepSeconds: (seconds: number) => void
+  onStart: () => void
+  onEnd: () => void
+  onRate: (rate: number) => void
+  onMuted: (muted: boolean) => void
+  readout: ReactNode
+}
+
+function IconButton({
+  label,
+  shortcut,
+  onClick,
+  className,
+  children,
+}: {
+  label: string
+  shortcut: string
+  onClick: () => void
+  className?: string
+  children: ReactNode
+}) {
+  const copy = useCopy(transportCopy)
+
+  return (
+    <Hint label={copy.labelShortcut(label, shortcut)}>
+      <Button variant="ghost" size="icon-sm" className={className} aria-label={label} onClick={onClick}>
+        {children}
+      </Button>
+    </Hint>
+  )
+}
+
+export function Transport(props: TransportProps) {
+  const copy = useCopy(transportCopy)
+
+  const { playing, rate, muted } = props
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 @[37.5rem]/transport:gap-x-4">
+      <div className={cn('flex items-center gap-0.5', ICON_SM_GHOST_AT_START)}>
+        <IconButton
+          label={copy.toStart}
+          shortcut="Home"
+          className="hidden @[16rem]/transport:inline-flex"
+          onClick={props.onStart}
+        >
+          <ChevronFirst />
+        </IconButton>
+        <IconButton
+          label={copy.back}
+          shortcut="Shift+←"
+          className="hidden @[37.5rem]/transport:inline-flex"
+          onClick={() => props.onStepSeconds(-1)}
+        >
+          <ChevronsLeft />
+        </IconButton>
+        <IconButton label={copy.prevFrame} shortcut="←" onClick={() => props.onStep(-1)}>
+          <ChevronLeft />
+        </IconButton>
+        <Hint label={copy.playPause(playing)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={playing ? copy.pause : copy.play}
+            onClick={props.onToggle}
+            data-testid="play-toggle"
+          >
+            {playing ? <Pause /> : <Play />}
+          </Button>
+        </Hint>
+        <IconButton label={copy.nextFrame} shortcut="→" onClick={() => props.onStep(1)}>
+          <ChevronRight />
+        </IconButton>
+        <IconButton
+          label={copy.forward}
+          shortcut="Shift+→"
+          className="hidden @[37.5rem]/transport:inline-flex"
+          onClick={() => props.onStepSeconds(1)}
+        >
+          <ChevronsRight />
+        </IconButton>
+        <IconButton
+          label={copy.toEnd}
+          shortcut="End"
+          className="hidden @[16rem]/transport:inline-flex"
+          onClick={props.onEnd}
+        >
+          <ChevronLast />
+        </IconButton>
+      </div>
+      <div className="order-last basis-full @[27rem]/transport:order-none @[27rem]/transport:basis-auto">
+        {props.readout}
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        <CompactSelect
+          label={copy.speed}
+          title={copy.speedHint}
+          labelClassName="hidden @[37.5rem]/transport:inline"
+          value={String(rate)}
+          options={PLAYBACK_RATES.map((value) => ({ value: String(value), label: `${value}×` }))}
+          onChange={(value) => props.onRate(Number(value))}
+          testId="rate-select"
+        />
+        <Hint label={muted ? copy.unmute : copy.mute}>
+          <Toggle
+            size="sm"
+            className={ICON_SM_GHOST_AT_END}
+            aria-label={muted ? copy.unmute : copy.mute}
+            pressed={muted}
+            onPressedChange={props.onMuted}
+            data-testid="mute-toggle"
+          >
+            {muted ? <VolumeX /> : <Volume2 />}
+          </Toggle>
+        </Hint>
+      </div>
+    </div>
+  )
+}

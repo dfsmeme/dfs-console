@@ -1,0 +1,42 @@
+{
+  "server/agent-text/agents/modes.ts": {
+    "zh": "45567cbf5b470730",
+    "en": "40171a882c2b0880"
+  },
+  "server/agent-text/agents/skills.ts": {
+    "zh": "7b3efa3911667a7c",
+    "en": "31d519ee991a19e9"
+  },
+  "server/agent-text/climbs/climbs.ts": {
+    "zh": "370db1fa3a39feb4",
+    "en": "48792775f0ee1f6d"
+  },
+  "server/agent-text/climbs/judge.ts": {
+    "zh": "99c3df3bc927fc3e",
+    "en": "f90dabfb3f22ed3d"
+  },
+  "server/agent-text/climbs/tools.ts": {
+    "zh": "0fc454844ae95697",
+    "en": "396e0ce373e89910"
+  },
+  "server/agent-text/orchestrator/orchestrator.ts": {
+    "zh": "2c8fac5d4a466783",
+    "en": "6c5805e141e50a61"
+  },
+  "server/agent-text/orchestrator/tools.ts": {
+    "zh": "2681bbc99d8dd733",
+    "en": "3cfabfd4b7ecb3e7"
+  },
+  "server/agent-text/project-creation.ts": {
+    "zh": "04d8d079fbe2831f",
+    "en": "8b8caf46ed021dd8"
+  },
+  "server/agent-text/threads/conversations.ts": {
+    "zh": "c7baca63aa488ebc",
+    "en": "225ab53e4e6b7e20"
+  },
+  "server/agent-text/threads/instructions.ts": {
+    "zh": "31eae065a4b961c1",
+    "en": "d8b6868e510c37f3"
+  }
+}

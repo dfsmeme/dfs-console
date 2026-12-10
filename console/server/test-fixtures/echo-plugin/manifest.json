@@ -1,0 +1,55 @@
+{
+  "id": "echo",
+  "name": "回声",
+  "scope": "project",
+  "command": ["node", "server.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
+  "health": "health",
+  "projectDelete": "project-delete",
+  "stages": [
+    { "id": "echo-late", "name": "回声之后", "summary": "测试用：排在后面的环节", "order": 20 },
+    {
+      "id": "echo-early",
+      "name": "回声之前",
+      "summary": "测试用：排在前面的环节",
+      "order": 10,
+      "guide": "测试用：只给助手的话"
+    }
+  ],
+  "view": "",
+  "sandbox": { "path": "open/" },
+  "settings": [
+    {
+      "name": "greeting",
+      "label": "问候语",
+      "description": "测试用：改了马上推给插件，回声页面上写着收到的值。",
+      "input": {
+        "type": "string",
+        "maxLength": 40,
+        "placeholder": "你好"
+      },
+      "default": "你好"
+    },
+    {
+      "name": "mode",
+      "label": "回声的方式",
+      "description": "测试用：重启插件后才用上新值。",
+      "group": "方式",
+      "input": {
+        "type": "enum",
+        "options": [
+          {
+            "value": "calm",
+            "label": "平静"
+          },
+          {
+            "value": "loud",
+            "label": "大声"
+          }
+        ]
+      },
+      "default": "calm",
+      "applies": "restart"
+    }
+  ],
+  "settingsPath": "settings"
+}

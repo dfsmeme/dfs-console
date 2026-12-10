@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const mediaPlayerCopy = bilingual({
+  zh: {
+    playFailed: '播放失败：文件不存在或浏览器不支持这种格式',
+    seek: '播放位置（←→ 一秒，Shift 十秒，空格播放）',
+    segmentStart: '回到片段开头',
+    loopSegment: '循环片段',
+    unmute: '取消静音',
+    mute: '静音',
+    volume: '音量',
+    pauseName: (title: string | number | null | undefined) => `暂停 ${title}`,
+    playName: (title: string | number | null | undefined) => `播放 ${title}`,
+    toStart: '跳到开头',
+    pause: '暂停',
+    play: '播放',
+    segment: (span: string) => `片段 ${span}`,
+    outside: (duration: string) => `超出素材时长（${duration}），无法播放`,
+    cut: (duration: string) => `超出素材时长，截至 ${duration}`,
+  },
+  en: {
+    playFailed: "Can't play: the file is missing or the browser doesn't support this format",
+    seek: 'Playback position (←→ 1 second, Shift 10 seconds, Space to play)',
+    segmentStart: 'Back to segment start',
+    loopSegment: 'Loop segment',
+    unmute: 'Unmute',
+    mute: 'Mute',
+    volume: 'Volume',
+    pauseName: (title: string | number | null | undefined) => `Pause ${title}`,
+    playName: (title: string | number | null | undefined) => `Play ${title}`,
+    toStart: 'Jump to start',
+    pause: 'Pause',
+    play: 'Play',
+    segment: (span: string) => `Segment ${span}`,
+    outside: (duration: string) => `Beyond the asset's length (${duration}), can't play`,
+    cut: (duration: string) => `Beyond the asset's length, cut at ${duration}`,
+  },
+})

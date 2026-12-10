@@ -1,0 +1,648 @@
+import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf, listSeparator } from '@dfs/contracts'
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Download,
+  FileQuestion,
+  MessageSquarePlus,
+  OctagonX,
+  RotateCw,
+  ScanEye,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { ErrorText } from '@/components/error-text'
+import { IconAction } from '@/components/icon-action'
+import { KindDot } from '@/components/kind-badge'
+import { PathText } from '@/components/path-text'
+import { ProgressLine } from '@/components/progress-line'
+import { TITLE_BAR, TITLE_BAR_TITLE } from '@/components/title-bar'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { Card, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
+import { toastManager } from '@/components/ui/toast'
+import { Toggle } from '@/components/ui/toggle'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
+import { assetFileUrl, deleteAsset, editAsset, fetchWaveform, retryDerived } from '@/lib/api'
+import { formatBytes, formatDate, formatDuration, formatPercent, formatResolution } from '@/lib/format'
+import { embedded, openProjectEditor, useHostModal } from '@/lib/host'
+import { cn } from '@/lib/utils'
+import type { PlaySegment } from '@/lib/view-state'
+import type { AssetDetail } from '../../../shared/api'
+import { projectText } from '../../../shared/project-text'
+import { assetDetailCopy } from '../copy/library/asset-detail'
+import { useCopy } from '../lib/language'
+import { folderSegments } from './add-to-project'
+import { AddToProject } from './add-to-project-card'
+import { MediaPlayer } from './media-player'
+import { defaultSource, type OriginalToggleState, originalToggle, type PlaySource } from './play-source'
+import { originText, ProjectNameText, unnamedProjectTitle } from './project-name'
+
+function OriginalToggle({ state, onPressed }: { state: OriginalToggleState; onPressed: (pressed: boolean) => void }) {
+  const toggle = (
+    <Toggle
+      variant="outline"
+      size="sm"
+      pressed={state.pressed}
+      disabled={!state.enabled}
+      onPressedChange={onPressed}
+      data-original-toggle
+    >
+      <ScanEye />
+      {state.label}
+    </Toggle>
+  )
+  if (!state.disabledReason) return toggle
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>{toggle}</TooltipTrigger>
+      <TooltipPopup>{state.disabledReason}</TooltipPopup>
+    </Tooltip>
+  )
+}
+
+function PreviewNote({ asset }: { asset: AssetDetail }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const { preview, previewProgress, previewError } = asset.derived
+  if (preview === 'pending' || preview === 'running') {
+    return (
+      <div className="flex flex-col gap-1.5" data-preview-note="making">
+        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          <Spinner className="size-3.5" aria-hidden="true" />
+          {copy.previewing}
+          {previewProgress !== null ? <span className="tabular-nums">{formatPercent(previewProgress)}</span> : null}
+        </p>
+        {previewProgress !== null ? <ProgressLine value={previewProgress} label={copy.previewProgress} /> : null}
+      </div>
+    )
+  }
+  if (preview === 'failed') {
+    return (
+      <Alert variant="warning" data-preview-note="failed">
+        <TriangleAlert />
+        <AlertTitle>{copy.previewFailed}</AlertTitle>
+        <AlertDescription>{previewError ?? copy.unknownReason}</AlertDescription>
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={() => void retryDerived(asset.id)}>
+            <RotateCw />
+            {copy.retry}
+          </Button>
+        </AlertAction>
+      </Alert>
+    )
+  }
+  return null
+}
+
+function usePeaks(asset: AssetDetail) {
+  const [peaks, setPeaks] = useState<number[] | null>(null)
+  const ready = asset.media === 'audio' && asset.derived.waveform === 'ready'
+  useEffect(() => {
+    if (!ready) return
+    const controller = new AbortController()
+    fetchWaveform(asset.id, controller.signal)
+      .then((result) => setPeaks(result.peaks))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [ready, asset.id])
+  return peaks
+}
+
+function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment | null }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [chosen, setChosen] = useState<PlaySource | null>(null)
+  const peaks = usePeaks(asset)
+  const fallback = defaultSource(asset)
+  const source =
+    chosen && (chosen === 'file' ? asset.originalPlayable : asset.derived.preview === 'ready') ? chosen : fallback
+  const src = source ? assetFileUrl(asset.id, source) : null
+  const toggleState = asset.media === 'other' ? null : originalToggle(asset, source)
+  const toggle = toggleState ? (
+    <OriginalToggle state={toggleState} onPressed={(pressed) => setChosen(pressed ? 'file' : 'preview')} />
+  ) : null
+  let body: ReactNode
+  if (!src) {
+    const other = asset.media === 'other'
+    body = (
+      <div
+        className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border bg-muted px-4 text-center text-muted-foreground"
+        data-player="none"
+      >
+        {other ? <FileQuestion className="size-6" aria-hidden="true" /> : <Spinner className="size-5" />}
+        <p className="text-xs">{other ? copy.cantPreview : copy.originalUnsupported}</p>
+      </div>
+    )
+  } else if (asset.media === 'video' || asset.media === 'audio') {
+    body = (
+      <MediaPlayer
+        key={src}
+        kind={asset.media}
+        src={src}
+        title={asset.name}
+        source={source ?? ''}
+        poster={
+          asset.media === 'video' && asset.derived.thumbnail === 'ready'
+            ? assetFileUrl(asset.id, 'thumbnail')
+            : undefined
+        }
+        aspect={asset.width && asset.height ? asset.width / asset.height : null}
+        knownDuration={asset.duration}
+        peaks={peaks}
+        segment={segment}
+        actions={toggle}
+      />
+    )
+  } else {
+    body = (
+      <a
+        href={src}
+        target="_blank"
+        rel="noreferrer"
+        className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        data-player={source ?? ''}
+      >
+        <img src={src} alt={asset.name} className="max-h-[60vh] w-full rounded-xl border bg-muted object-contain" />
+      </a>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      {body}
+      {asset.media === 'image' && toggle ? <div className="flex flex-wrap items-center gap-1.5">{toggle}</div> : null}
+      <PreviewNote asset={asset} />
+    </div>
+  )
+}
+
+function NameField({ asset, onSaved }: { asset: AssetDetail; onSaved: (next: AssetDetail) => void }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [draft, setDraft] = useState(asset.name)
+  const [error, setError] = useState<string | null>(null)
+  const editing = useRef(false)
+  useEffect(() => {
+    if (!editing.current) setDraft(asset.name)
+  }, [asset.name])
+  const commit = async () => {
+    editing.current = false
+    if (draft.trim() === asset.name) return setDraft(asset.name)
+    const result = await editAsset(asset.id, { name: draft }).catch((caught: Error) => ({
+      ok: false as const,
+      error: caught.message,
+    }))
+    if (result.ok) {
+      setError(null)
+      onSaved(result.asset)
+    } else setError(result.error)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter') event.currentTarget.blur()
+    if (event.key === 'Escape') {
+      editing.current = false
+      setDraft(asset.name)
+      setError(null)
+    }
+  }
+  return (
+    <Field invalid={error !== null} className="min-w-0 flex-1 basis-52">
+      <FieldLabel>{copy.name}</FieldLabel>
+      <Input
+        value={draft}
+        aria-label={copy.name}
+        onChange={(event) => {
+          editing.current = true
+          setDraft(event.currentTarget.value)
+        }}
+        onBlur={() => void commit()}
+        onKeyDown={onKeyDown}
+        data-name-field
+      />
+      {error ? (
+        <FieldError match>
+          <ErrorText text={error} />
+        </FieldError>
+      ) : null}
+    </Field>
+  )
+}
+
+function KindField({ asset, onSaved }: { asset: AssetDetail; onSaved: (next: AssetDetail) => void }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <Field invalid={error !== null} className="w-36 shrink-0">
+      <FieldLabel>{copy.kind}</FieldLabel>
+      <Select
+        value={asset.kind}
+        onValueChange={(value) => {
+          if (typeof value !== 'string' || value === asset.kind) return
+          editAsset(asset.id, { kind: value as AssetKind })
+            .then((result) => (result.ok ? onSaved(result.asset) : setError(result.error)))
+            .catch((caught: Error) => setError(caught.message))
+        }}
+      >
+        <SelectTrigger aria-label={copy.kind} className="min-w-0">
+          <SelectValue>
+            <span className="flex items-center gap-2">
+              <KindDot kind={asset.kind} />
+              {copyOf(ASSET_KIND_LABELS)[asset.kind]}
+            </span>
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup alignItemWithTrigger={false}>
+          {ASSET_KINDS.map((kind) => (
+            <SelectItem key={kind} value={kind}>
+              <span className="flex items-center gap-2">
+                <KindDot kind={kind} />
+                {copyOf(ASSET_KIND_LABELS)[kind]}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      {error ? (
+        <FieldError match>
+          <ErrorText text={error} />
+        </FieldError>
+      ) : null}
+    </Field>
+  )
+}
+
+export function DeleteAssetDialog({
+  asset,
+  open,
+  onOpenChange,
+  onDeleted,
+}: {
+  asset: AssetDetail
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onDeleted: () => void
+}) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const used = asset.usedBy
+  useHostModal(open, (reason) => {
+    if (reason !== 'escape' || busy) return
+    onOpenChange(false)
+    setError(null)
+  })
+  const remove = () => {
+    setBusy(true)
+    setError(null)
+    deleteAsset(asset.id)
+      .then((result) => {
+        if (!result.ok) return setError(result.error)
+        onOpenChange(false)
+        toastManager.add({ type: 'success', title: copy.deleted, description: asset.name })
+        onDeleted()
+      })
+      .catch((caught: Error) => setError(caught.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        onOpenChange(next)
+        if (!next) setError(null)
+      }}
+    >
+      <AlertDialogPopup data-delete-dialog={used.length ? 'used' : 'confirm'}>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="text-lg leading-7">
+            {used.length ? copy.cantDelete : copy.deleteName(asset.name)}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{used.length ? copy.removeFirst : copy.cantUndo}</AlertDialogDescription>
+          {used.length ? (
+            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-left text-sm">
+              {used.map((use) => (
+                <li key={`${use.projectId}:${use.path}`} className="break-keep wrap-break-word">
+                  <span className="font-medium">
+                    <ProjectNameText name={use.projectName} dir={use.projectDir} namesKnown={asset.projectNamesKnown} />
+                  </span>
+                  <span className="text-muted-foreground">{copy.colon}</span>
+                  <PathText path={use.path} className="text-muted-foreground text-xs" />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {error ? (
+            <Alert variant="error" className="text-left">
+              <OctagonX />
+              <AlertDescription className="text-destructive-foreground">
+                <ErrorText text={error} />
+              </AlertDescription>
+            </Alert>
+          ) : null}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="ghost" />}>
+            {used.length ? copy.close : copy.cancel}
+          </AlertDialogClose>
+          {used.length ? null : (
+            <Button variant="destructive" loading={busy} onClick={remove} data-confirm-delete>
+              {copy.confirmDelete}
+            </Button>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  )
+}
+
+function DeleteAsset({ asset, onDeleted }: { asset: AssetDetail; onDeleted: () => void }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="destructive-outline" className="self-start" onClick={() => setOpen(true)} data-delete-asset>
+        <Trash2 />
+        {copy.delete}
+      </Button>
+      <DeleteAssetDialog asset={asset} open={open} onOpenChange={setOpen} onDeleted={onDeleted} />
+    </>
+  )
+}
+
+function UseLabel({ use, namesKnown }: { use: AssetDetail['usedBy'][number]; namesKnown: boolean }) {
+  const copy = useCopy(assetDetailCopy)
+
+  return (
+    <span>
+      <span title={unnamedProjectTitle(use.projectName, namesKnown)}>{projectText(use.projectName, namesKnown)}</span>
+      {use.projectName && use.projectDir ? (
+        <span className="font-normal text-muted-foreground"> · {use.projectDir}</span>
+      ) : null}
+      {copy.colon}
+      <PathText path={use.path} />
+    </span>
+  )
+}
+
+function UsedBy({ asset }: { asset: AssetDetail }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const [error, setError] = useState<string | null>(null)
+  if (!asset.usedBy.length) return <span className="text-muted-foreground">{copy.none}</span>
+  return (
+    <span className="flex flex-col items-start gap-1">
+      {asset.usedBy.map((use) =>
+        embedded ? (
+          <button
+            key={`${use.projectId}:${use.path}`}
+            type="button"
+            className="inline-flex cursor-pointer items-start gap-0.5 break-words rounded-sm text-left font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => {
+              setError(null)
+              openProjectEditor(use.projectId, use.path).catch((caught: Error) => setError(caught.message))
+            }}
+            data-used-by={use.projectId}
+          >
+            <UseLabel use={use} namesKnown={asset.projectNamesKnown} />
+            <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+          </button>
+        ) : (
+          <span key={`${use.projectId}:${use.path}`} className="break-words">
+            <UseLabel use={use} namesKnown={asset.projectNamesKnown} />
+          </span>
+        ),
+      )}
+      {error ? (
+        <span className="text-destructive-foreground">
+          <ErrorText text={error} />
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2 py-0.5 text-xs">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </div>
+  )
+}
+
+function FolderPath({ path, onShowFolder }: { path: string; onShowFolder?: ((folder: string) => void) | null }) {
+  const file = path.slice(path.lastIndexOf('/') + 1)
+  return (
+    <span className="break-words font-mono" data-folder-path={path}>
+      {folderSegments(path).map((segment) => (
+        <Fragment key={segment.folder}>
+          {onShowFolder ? (
+            <button
+              type="button"
+              className="cursor-pointer rounded-sm font-medium text-foreground underline decoration-foreground/30 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => onShowFolder(segment.folder)}
+              data-show-folder={segment.folder}
+            >
+              {segment.name}
+            </button>
+          ) : (
+            segment.name
+          )}
+          /<wbr />
+        </Fragment>
+      ))}
+      {file}
+    </span>
+  )
+}
+
+function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?: ((folder: string) => void) | null }) {
+  const copy = useCopy(assetDetailCopy)
+
+  const { info } = asset
+  const codecs = [info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')
+  const others = asset.projects.filter((project) => project.id !== asset.projectId)
+  const timed = asset.media === 'video' || asset.media === 'audio'
+  const visual = asset.media === 'video' || asset.media === 'image'
+  return (
+    <Card
+      className="gap-0 overflow-hidden rounded-xl shadow-none before:hidden"
+      render={<section aria-label={copy.info} />}
+    >
+      <CardHeader className={TITLE_BAR}>
+        <CardTitle className={TITLE_BAR_TITLE}>{copy.info}</CardTitle>
+      </CardHeader>
+      <CardPanel className="p-3">
+        <dl className="flex flex-col">
+          {timed ? <InfoRow label={copy.duration}>{formatDuration(asset.duration) ?? '—'}</InfoRow> : null}
+          {visual ? (
+            <InfoRow label={copy.resolution}>
+              {formatResolution(asset.width, asset.height) ?? '—'}
+              {info.fps && asset.media === 'video' ? (
+                <span className="text-muted-foreground"> · {info.fps} fps</span>
+              ) : null}
+            </InfoRow>
+          ) : null}
+          <InfoRow label={copy.codec}>{codecs || asset.mimeType}</InfoRow>
+          <InfoRow label={copy.size}>{formatBytes(asset.size)}</InfoRow>
+          <InfoRow label={copy.uploadedAt}>{formatDate(asset.uploadedAt)}</InfoRow>
+          {asset.projectId ? (
+            <InfoRow label={copy.uploadedFrom}>
+              <ProjectNameText name={asset.projectName} dir={asset.projectDir} namesKnown={asset.projectNamesKnown} />
+            </InfoRow>
+          ) : (
+            <InfoRow label={copy.source}>{originText(asset, asset.projectNamesKnown)}</InfoRow>
+          )}
+          {asset.renders.map((render) => (
+            <InfoRow key={`${render.projectId}:${render.round}`} label={copy.render}>
+              <span data-render-origin>
+                <ProjectNameText
+                  name={render.project.name}
+                  dir={render.project.dir}
+                  namesKnown={asset.projectNamesKnown}
+                />{' '}
+                {copy.roundComposition(render.round, render.composition)}
+              </span>
+              <span className="block text-muted-foreground">
+                {render.note ? copy.changeNote(render.note) : copy.noChangeNote} ·{' '}
+                {copy.renderedAt(formatDate(render.renderedAt))}
+              </span>
+            </InfoRow>
+          ))}
+          {others.length ? (
+            <InfoRow label={copy.alsoIn}>
+              {others.map((project, index) => (
+                <span key={project.id}>
+                  {index > 0 ? listSeparator() : null}
+                  <ProjectNameText name={project.name} dir={project.dir} namesKnown={asset.projectNamesKnown} />
+                </span>
+              ))}
+            </InfoRow>
+          ) : null}
+          {asset.folderPath ? (
+            <InfoRow label={copy.folderPath}>
+              <FolderPath path={asset.folderPath} onShowFolder={onShowFolder} />
+            </InfoRow>
+          ) : null}
+          {asset.sourcePath ? (
+            <InfoRow label={copy.importedFrom}>
+              <PathText path={asset.sourcePath} data-source-path />
+            </InfoRow>
+          ) : null}
+          <InfoRow label={copy.usedBy}>
+            <UsedBy asset={asset} />
+          </InfoRow>
+          <InfoRow label="ID">
+            <code className="break-all">{asset.id}</code>
+          </InfoRow>
+        </dl>
+      </CardPanel>
+    </Card>
+  )
+}
+
+export function AssetDetailHeader({
+  asset,
+  compact,
+  onClose,
+  onHandOff,
+}: {
+  asset: AssetDetail | null
+  compact: boolean
+  onClose: () => void
+  onHandOff?: ((asset: AssetDetail) => void) | null
+}) {
+  const copy = useCopy(assetDetailCopy)
+
+  return (
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4" data-detail-bar>
+      <IconAction label={compact ? copy.backToList : copy.close} className="-ms-1.5 max-sm:-ms-1.75" onClick={onClose}>
+        {compact ? <ArrowLeft /> : <X />}
+      </IconAction>
+      <h2 className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={asset?.name}>
+        {asset ? asset.name : copy.assetDetails}
+      </h2>
+      {asset && onHandOff ? (
+        <Button size="sm" variant="outline" onClick={() => onHandOff(asset)} data-hand-off>
+          <MessageSquarePlus />
+          {copy.handOff}
+        </Button>
+      ) : null}
+      {asset && compact && onHandOff ? (
+        <IconAction
+          label={copy.download}
+          variant="outline"
+          render={<a href={assetFileUrl(asset.id, 'file', true)} download />}
+        >
+          <Download />
+        </IconAction>
+      ) : asset ? (
+        <Button size="sm" variant="outline" render={<a href={assetFileUrl(asset.id, 'file', true)} download />}>
+          <Download />
+          {copy.download}
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+export function AssetDetailBody({
+  asset,
+  segment = null,
+  onChanged,
+  onDeleted,
+  project = null,
+  revealAdd = 0,
+  onShowFolder = null,
+  className,
+}: {
+  asset: AssetDetail
+  segment?: PlaySegment | null
+  onChanged: (next: AssetDetail) => void
+  onDeleted: () => void
+  project?: { id: string; name: string | null; dir: string | null } | null
+  revealAdd?: number
+  onShowFolder?: ((folder: string) => void) | null
+  className?: string
+}) {
+  return (
+    <div className={cn('flex flex-col gap-5 p-4', className)} data-asset-detail={asset.id}>
+      <Player key={asset.id} asset={asset} segment={segment} />
+      <div className="flex flex-wrap items-start gap-3">
+        <NameField key={asset.id} asset={asset} onSaved={onChanged} />
+        <KindField asset={asset} onSaved={onChanged} />
+      </div>
+      {project ? (
+        <AddToProject
+          key={`add:${asset.id}`}
+          asset={asset}
+          projectId={project.id}
+          projectName={project.name}
+          projectDir={project.dir}
+          reveal={revealAdd}
+        />
+      ) : null}
+      <AssetInfo asset={asset} onShowFolder={onShowFolder} />
+      <DeleteAsset asset={asset} onDeleted={onDeleted} />
+    </div>
+  )
+}

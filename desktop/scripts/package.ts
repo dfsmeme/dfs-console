@@ -1,0 +1,35 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseArgs } from 'node:util'
+import { Arch, build, type Configuration, Platform } from 'electron-builder'
+import { EDITIONS, type Edition } from '../src/launch.ts'
+import { builderConfig, type TargetPlatform } from './builder-config.ts'
+import { stageDirOf } from './stage-plan.ts'
+
+const desktopDir = new URL('../', import.meta.url).pathname
+
+const { values } = parseArgs({
+  options: {
+    edition: { type: 'string', default: 'personal' },
+    platform: { type: 'string', default: process.platform === 'darwin' ? 'mac' : 'linux' },
+    arch: { type: 'string', default: process.arch === 'arm64' ? 'arm64' : 'x64' },
+  },
+})
+const edition = values.edition as Edition
+if (!EDITIONS.includes(edition)) throw new Error(`没有这个版本：${values.edition}（personal 或 release）`)
+const platform = values.platform as TargetPlatform
+if (platform !== 'linux' && platform !== 'mac') throw new Error(`不支持的平台：${values.platform}（linux 或 mac）`)
+const arch = values.arch === 'arm64' ? Arch.arm64 : Arch.x64
+
+const stageDir = stageDirOf(desktopDir, edition)
+if (!existsSync(join(stageDir, 'app', 'package.json'))) {
+  throw new Error(`没有暂存目录 ${stageDir}：先运行 pnpm stage --edition ${edition}`)
+}
+
+const config: Configuration = builderConfig({ desktopDir, stageDir, edition })
+const artifacts = await build({
+  targets: (platform === 'mac' ? Platform.MAC : Platform.LINUX).createTarget(null, arch),
+  config,
+  publish: 'never',
+})
+for (const artifact of artifacts) console.log(artifact)

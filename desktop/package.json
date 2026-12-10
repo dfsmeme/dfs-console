@@ -1,0 +1,26 @@
+{
+  "name": "@dfs/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "lint": "biome check . && node ../scripts/check-comments.ts . && node ../scripts/check-copy.ts .",
+    "typecheck": "tsc -b",
+    "build": "tsc -b && node scripts/build-main.ts",
+    "test": "vitest run",
+    "stage": "node scripts/stage.ts",
+    "package": "node scripts/package.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "electron": "45.4.1",
+    "electron-builder": "26.16.1",
+    "esbuild": "0.28.2",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.0"
+  },
+  "main": "build/shell/main.cjs",
+  "dependencies": {
+    "@dfs/contracts": "workspace:*"
+  }
+}

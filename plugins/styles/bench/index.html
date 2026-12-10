@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="bench/gsap.min.js"></script>
+    <link rel="stylesheet" href="bench/bench.css" />
+    {{effectStyle}}
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="{{duration}}"
+      data-width="1080"
+      data-height="1920"
+      data-seed="20261210"
+    >
+      <div id="stage" class="clip" data-start="0" data-duration="{{duration}}" data-track-index="0"></div>
+    </div>
+    <script src="bench/content.js"></script>
+    <script src="bench/bench.js"></script>
+    <script src="effect/effect.js"></script>
+    <script>
+      BENCH.start()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+export const ICON_SM_GHOST_AT_START = '-ms-1.5 max-sm:-ms-1.75'
+export const ICON_SM_GHOST_AT_END = '-me-1.5 max-sm:-me-1.75'
+export const ICON_XS_GHOST_AT_END = '-me-[5px] max-sm:-me-1.5'
+export const XS_GHOST_AT_START = '-ms-1.5'
+export const XS_LABELED_GHOST_AT_END = '-me-2'

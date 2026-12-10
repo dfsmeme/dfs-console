@@ -1,0 +1,712 @@
+import { createReadStream } from 'node:fs'
+import { homedir, hostname } from 'node:os'
+import { Readable } from 'node:stream'
+import {
+  ambientLanguage,
+  COMPOSE_TEXT_LIMIT,
+  COMPOSE_TITLE_LIMIT,
+  copyOf,
+  DELEGATE_NOTE_LIMIT,
+  ENGINES,
+  Language,
+  MODEL_CONTEXT_SUMMARY_LIMIT,
+  MODEL_CONTEXT_TEXT_LIMIT,
+  PickInfo,
+  PROJECT_REMOVED_EVENT,
+  type ProjectId,
+  parseLanguage,
+  ToolAudience,
+  VIEW_IMAGE_BASE64_LIMIT,
+  VIEW_IMAGE_LIMIT,
+  VIEW_TEXT_LIMIT,
+  ViewImageType,
+} from '@dfs/contracts'
+import { Hono } from 'hono'
+import { z } from 'zod'
+import {
+  type AddProjectResponse,
+  CONSOLE_SETTINGS,
+  type CreateProjectResponse,
+  type DeleteProjectResponse,
+  type DeleteThreadResponse,
+  type DesktopInfo,
+  type DeviceSummary,
+  HANDOFF_CARD_LIMIT,
+  type HandOffResponse,
+  type LastReply,
+  type LocatedFile,
+  type NoticeState,
+  type OpenProjectResponse,
+  type PairResponse,
+  PERMISSION_MODES,
+  PROVIDER_IDS,
+  type ProjectDeletePreviewResponse,
+  type ProjectList,
+  type ProvidersResponse,
+  type SendMessageResponse,
+  type SessionInfo,
+  type SettingResponse,
+  type SettingRestartResponse,
+  type StorageChangeResponse,
+  type ThreadChangeResponse,
+  type ThreadDeletePreview,
+  type UpdateProviderResponse,
+} from '../shared/api.ts'
+import { firstSentence } from '../shared/first-sentence.ts'
+import type { ProviderRegistry } from './agents/registry.ts'
+import { browseDirectory } from './browse.ts'
+import type { Climbs } from './climbs/climbs.ts'
+import { mountClimbRoutes } from './climbs/routes.ts'
+import { type CodexAuthRoutesDeps, codexAuthRoutes } from './codex-auth-routes.ts'
+import type { Connections } from './connections.ts'
+import { claimLanguage } from './console-settings.ts'
+import { forwardedProto, sessionCookie } from './cookies.ts'
+import { appCopy } from './copy/app.ts'
+import { type Database, transaction } from './db.ts'
+import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
+import type { MediaStore } from './media.ts'
+import type { Onboarding } from './onboarding.ts'
+import { type Orchestrator, OrchestratorError } from './orchestrator/orchestrator.ts'
+import { type ConsumeFailure, consumePairingCode, issuePairingCode } from './pairing-codes.ts'
+import { type PairingOrigins, pairingOffer } from './pairing-links.ts'
+import type { PluginHost } from './plugins/host.ts'
+import type { ProjectCreator } from './project-creation.ts'
+import type { ProjectDeletion } from './project-deletion.ts'
+import { byteRange, locateProjectFile, rawProjectFile } from './project-files.ts'
+import { ProjectError, type Projects, projectEngineOf } from './projects.ts'
+import { SettingError, type Settings } from './settings.ts'
+import type { Storage } from './storage.ts'
+import { agentInstructionsView, readAgentSources } from './threads/agent-instructions.ts'
+import { type Conversations, ThreadError, UNDO_KEEP_MESSAGE } from './threads/conversations.ts'
+import { panelWindows } from './threads/link-instructions.ts'
+import { removedSkills, removeSkill, restoreSkill } from './threads/removed-skills.ts'
+import { threadExamples } from './threads/thread-examples.ts'
+import { mountUpdateRoutes, type UpdatesBridge } from './updates.ts'
+
+export interface AppDeps {
+  db: Database
+  projects: Projects
+  host: PluginHost
+  connections: Connections
+  conversations: Conversations
+  settings: Settings
+  creator: ProjectCreator
+  home?: string
+  registry: ProviderRegistry
+  media?: Pick<MediaStore, 'read'>
+  storage?: Pick<Storage, 'status' | 'change'>
+  deletion?: Pick<ProjectDeletion, 'preview' | 'delete' | 'retry'>
+  climbs?: Climbs
+  orchestrator?: Pick<Orchestrator, 'handOff'>
+  codexAuth?: CodexAuthRoutesDeps
+  pairingOrigins?: () => PairingOrigins
+  onboarding?: Pick<Onboarding, 'report' | 'markSeen'>
+  hostName?: string
+  desktop?: { switchToClient: () => void } | null
+  updates?: UpdatesBridge | null
+}
+
+export type AppEnv = { Bindings: { device: Device | null } }
+
+function pairFailure(reason: ConsumeFailure) {
+  const copy = copyOf(appCopy)
+  return { unknown: copy.pairUnknown, used: copy.pairUsed, expired: copy.pairExpired }[reason]
+}
+
+const PairBody = z.object({ token: z.string().min(1).max(64) })
+const NoticeBody = z.object({ version: z.number().int().min(1).max(1_000_000) })
+const HandOffBody = z.object({
+  parentId: z.string().min(1).max(100).nullable(),
+  projectId: z.string().min(1).max(100).nullable(),
+  title: z.string().trim().min(1).max(COMPOSE_TITLE_LIMIT),
+  text: z.string().trim().min(1).max(COMPOSE_TEXT_LIMIT),
+  stoppedNote: z.string().trim().min(1).max(DELEGATE_NOTE_LIMIT).optional(),
+  audience: ToolAudience.optional(),
+})
+const AddProjectBody = z.object({ path: z.string().trim().min(1).max(4096) })
+const CreateProjectBody = z.object({
+  number: z.string().max(16),
+  slug: z.string().max(128),
+  title: z.string().max(400).optional(),
+  engine: z.enum(ENGINES),
+})
+const RetryCreationBody = z.object({ name: z.string().max(200) })
+const ModelId = z.string().trim().min(1).max(200)
+const Effort = z.string().trim().min(1).max(40).nullable()
+const TraitFields = { effort: Effort.optional(), fast: z.boolean().optional(), ultracode: z.boolean().optional() }
+const UploadImage = z.object({ data: z.string().min(1).max(VIEW_IMAGE_BASE64_LIMIT), mimeType: ViewImageType })
+const HandoffCardInput = z.object({
+  title: z.string().trim().min(1).max(COMPOSE_TITLE_LIMIT),
+  text: z.string().trim().min(1).max(COMPOSE_TEXT_LIMIT),
+  pick: PickInfo.nullable().optional(),
+  images: z.array(UploadImage).max(VIEW_IMAGE_LIMIT).optional(),
+  omittedImages: z
+    .number()
+    .int()
+    .min(0)
+    .max(VIEW_IMAGE_LIMIT * HANDOFF_CARD_LIMIT)
+    .optional(),
+  request: z.string().max(COMPOSE_TEXT_LIMIT).optional(),
+})
+const MessageFields = {
+  text: z.string().trim().max(VIEW_TEXT_LIMIT),
+  cards: z.array(HandoffCardInput).max(HANDOFF_CARD_LIMIT).optional(),
+  pick: PickInfo.nullable().optional(),
+  images: z.array(UploadImage).max(VIEW_IMAGE_LIMIT).optional(),
+  context: z.string().trim().max(MODEL_CONTEXT_TEXT_LIMIT).optional(),
+  contextSummary: z.string().trim().max(MODEL_CONTEXT_SUMMARY_LIMIT).optional(),
+}
+type MessageFieldsBody = z.infer<z.ZodObject<typeof MessageFields>>
+const hasContent = (body: MessageFieldsBody) => body.text.length > 0 || Boolean(body.cards?.length)
+const withinImageLimit = (body: MessageFieldsBody) =>
+  (body.images?.length ?? 0) + (body.cards ?? []).reduce((sum, card) => sum + (card.images?.length ?? 0), 0) <=
+  VIEW_IMAGE_LIMIT
+const CreateThreadBody = z
+  .object({
+    provider: z.enum(PROVIDER_IDS),
+    model: ModelId,
+    permissionMode: z.enum(PERMISSION_MODES),
+    ...TraitFields,
+    ...MessageFields,
+  })
+  .refine(hasContent)
+  .refine(withinImageLimit)
+const SendMessageBody = z
+  .object({ ...MessageFields, steer: z.boolean().optional() })
+  .refine(hasContent)
+  .refine(withinImageLimit)
+const SettingsBody = z
+  .object({ model: ModelId.optional(), permissionMode: z.enum(PERMISSION_MODES).optional(), ...TraitFields })
+  .refine((body) => Object.values(body).some((value) => value !== undefined))
+const TitleBody = z.object({ title: z.string().max(500) })
+const PinBody = z.object({ pinned: z.boolean() })
+const ArchiveBody = z.object({ archived: z.boolean() })
+const DeleteThreadBody = z.object({ confirmed: z.boolean().optional() })
+const DefaultsBody = z.object({
+  provider: z.enum(PROVIDER_IDS),
+  model: z.string().trim().max(200),
+  permissionMode: z.enum(PERMISSION_MODES),
+  effort: Effort.optional(),
+})
+const StorageBody = z.object({ dir: z.string().trim().min(1).max(4096) })
+const DeleteProjectBody = z.object({ confirm: z.string().max(500) })
+const SettingBody = z.object({ value: z.unknown() }).refine((body) => body.value !== undefined)
+const LanguageClaimBody = z.object({ language: Language })
+const QuestionAnswerBody = z.object({
+  picked: z.array(z.string().max(500)).max(10),
+  other: z.string().max(4000).nullable(),
+  note: z.string().max(2000).nullable(),
+})
+
+const ApprovalBody = z.object({
+  decision: z.enum(['accept', 'decline', 'cancel']),
+  feedback: z.string().max(2000).optional(),
+  answers: z.array(QuestionAnswerBody).max(10).optional(),
+})
+
+async function readBody(c: { req: { json: () => Promise<unknown> } }) {
+  return c.req.json().catch(() => null)
+}
+
+function userError(error: unknown) {
+  if (error instanceof ProjectError) return error.message
+  throw error
+}
+
+export function createApp({
+  db,
+  projects,
+  host,
+  connections,
+  conversations,
+  settings,
+  creator,
+  registry,
+  home = homedir(),
+  media,
+  storage,
+  deletion,
+  climbs,
+  orchestrator,
+  codexAuth,
+  pairingOrigins,
+  hostName = hostname(),
+  desktop = null,
+  onboarding,
+  updates = null,
+}: AppDeps) {
+  const app = new Hono<AppEnv>().basePath('/api')
+
+  app.onError((error, c) => {
+    if (error instanceof ProjectError) return c.json({ error: error.message }, error.status)
+    if (error instanceof ThreadError) return c.json({ error: error.message }, error.status)
+    if (error instanceof SettingError) return c.json({ error: error.message }, error.status)
+    console.error(error)
+    return c.json({ error: copyOf(appCopy).internalError }, 500)
+  })
+
+  app.post('/pair', async (c) => {
+    const body = PairBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: pairFailure('unknown') }, 400)
+    const userAgent = c.req.header('user-agent') ?? ''
+    const result = transaction(db, () => {
+      const consumed = consumePairingCode(db, body.data.token)
+      return consumed.ok ? { ok: true as const, ...createDevice(db, userAgent) } : consumed
+    })
+    if (!result.ok) return c.json({ ok: false, error: pairFailure(result.reason) } satisfies PairResponse)
+    const secure = forwardedProto({ 'x-forwarded-proto': c.req.header('x-forwarded-proto') }) === 'https'
+    c.header('set-cookie', sessionCookie(result.token, secure))
+    c.header('cache-control', 'no-store')
+    return c.json({ ok: true, device: { id: result.device.id, name: result.device.name } } satisfies PairResponse)
+  })
+
+  app.use('*', async (c, next) => {
+    if (!c.env?.device) return c.json({ error: copyOf(appCopy).needsPairing }, 401)
+    await next()
+  })
+
+  app.get('/health', (c) => c.json({ ok: true, name: 'console' }))
+
+  if (climbs) mountClimbRoutes(app, climbs)
+
+  app.get('/session', (c) => {
+    const device = c.env.device as Device
+    return c.json({ device: { id: device.id, name: device.name }, host: { name: hostName } } satisfies SessionInfo)
+  })
+
+  app.get('/desktop', (c) => c.json({ desktop: desktop !== null } satisfies DesktopInfo))
+
+  app.post('/desktop/switch-to-client', (c) => {
+    if (!desktop) return c.json({ error: copyOf(appCopy).notDesktop }, 404)
+    desktop.switchToClient()
+    return c.json({ ok: true })
+  })
+
+  app.get('/devices', (c) => {
+    const current = (c.env.device as Device).id
+    const devices: DeviceSummary[] = listDevices(db).map((device) => ({
+      id: device.id,
+      name: device.name,
+      pairedAt: device.pairedAt,
+      lastUsedAt: device.lastUsedAt,
+      current: device.id === current,
+    }))
+    return c.json(devices)
+  })
+
+  app.get('/notice', (c) => {
+    const device = c.env.device as Device
+    return c.json({ accepted: acceptedNoticeVersion(db, device.id) } satisfies NoticeState)
+  })
+
+  app.post('/notice', async (c) => {
+    const body = NoticeBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: copyOf(appCopy).badNoticeVersion }, 400)
+    const device = c.env.device as Device
+    acceptNotice(db, device.id, body.data.version)
+    return c.json({ accepted: body.data.version } satisfies NoticeState)
+  })
+
+  app.get('/onboarding', async (c) => {
+    if (!onboarding) return c.json({ error: copyOf(appCopy).noOnboarding }, 404)
+    return c.json(await onboarding.report())
+  })
+
+  app.post('/onboarding/seen', (c) => {
+    onboarding?.markSeen()
+    return c.json({ ok: true })
+  })
+
+  mountUpdateRoutes(app, updates)
+
+  app.post('/devices/pair', (c) => {
+    if (!pairingOrigins) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
+    const { code, expiresAt } = issuePairingCode(db)
+    return c.json(pairingOffer(pairingOrigins(), code, expiresAt))
+  })
+
+  app.post('/devices/:id/revoke', (c) => {
+    const id = c.req.param('id')
+    if (!revokeDevice(db, id)) return c.json({ error: copyOf(appCopy).noDevice }, 404)
+    setImmediate(() => connections.disconnect(id))
+    return c.json({ ok: true })
+  })
+
+  app.get('/settings', (c) => c.json(settings.snapshot()))
+
+  const instructionsView = (language: string | undefined) =>
+    agentInstructionsView(
+      panelWindows(host.plugins.map((plugin) => plugin.manifest)),
+      readAgentSources(host.plugins, removedSkills(db)),
+      parseLanguage(language) ?? ambientLanguage(),
+    )
+
+  app.get('/agent-instructions', (c) => c.json(instructionsView(c.req.query('language'))))
+
+  app.post('/agent-skills/:plugin/:name/:action{remove|restore}', (c) => {
+    const { plugin, name, action } = c.req.param()
+    const known = readAgentSources(host.plugins).some(
+      (source) => source.plugin === plugin && source.skills.some((skill) => skill.name === name),
+    )
+    if (!known) return c.json({ error: copyOf(appCopy).noSkill }, 404)
+    if (action === 'remove') removeSkill(db, plugin, name)
+    else restoreSkill(db, plugin, name)
+    return c.json(instructionsView(c.req.query('language')))
+  })
+
+  app.post('/settings/:key', async (c) => {
+    const body = SettingBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+    try {
+      return c.json({ ok: true, setting: settings.set(c.req.param('key'), body.data.value) } satisfies SettingResponse)
+    } catch (error) {
+      if (!(error instanceof SettingError) || error.status !== 400) throw error
+      return c.json({ ok: false, error: error.message } satisfies SettingResponse)
+    }
+  })
+
+  app.post('/language/claim', async (c) => {
+    const body = LanguageClaimBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+    return c.json({ ok: true, setting: claimLanguage(settings, body.data.language) } satisfies SettingResponse)
+  })
+
+  app.post('/settings/:key/reset', (c) =>
+    c.json({ ok: true, setting: settings.reset(c.req.param('key')) } satisfies SettingResponse),
+  )
+
+  app.post('/settings/:key/restart', (c) =>
+    c.json({ restarted: settings.restart(c.req.param('key')) } satisfies SettingRestartResponse),
+  )
+
+  app.get('/storage', (c) => {
+    if (!storage) return c.json({ error: copyOf(appCopy).noStorage }, 404)
+    return c.json(storage.status())
+  })
+
+  app.post('/storage', async (c) => {
+    if (!storage) return c.json({ error: copyOf(appCopy).noStorage }, 404)
+    const body = StorageBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json((await storage.change(body.data.dir)) satisfies StorageChangeResponse)
+  })
+
+  app.get('/projects', (c) =>
+    c.json({
+      projects: projects.list(),
+      home,
+      newProjectsDir: settings.get<string>(CONSOLE_SETTINGS.newProjectsDir),
+    } satisfies ProjectList),
+  )
+
+  app.post('/projects', async (c) => {
+    const body = AddProjectBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noEnginePath }, 400)
+    try {
+      return c.json({ ok: true, ...projects.add(body.data.path) } satisfies AddProjectResponse)
+    } catch (error) {
+      return c.json({ ok: false, error: userError(error) } satisfies AddProjectResponse)
+    }
+  })
+
+  app.post('/projects/:id/remove', async (c) => {
+    const id = c.req.param('id')
+    projects.remove(id)
+    await host.stopProject(id, copyOf(appCopy).projectRemoved)
+    await host.notify({ type: PROJECT_REMOVED_EVENT, projectId: id as ProjectId })
+    return c.json({ ok: true })
+  })
+
+  app.get('/projects/:id/delete', async (c) => {
+    if (!deletion)
+      return c.json({ ok: false, error: copyOf(appCopy).noDeletion } satisfies ProjectDeletePreviewResponse)
+    try {
+      const preview = await deletion.preview(c.req.param('id'))
+      return c.json({ ok: true, preview } satisfies ProjectDeletePreviewResponse)
+    } catch (error) {
+      return c.json({ ok: false, error: userError(error) } satisfies ProjectDeletePreviewResponse)
+    }
+  })
+
+  app.post('/projects/:id/delete', async (c) => {
+    const body = DeleteProjectBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).needName }, 400)
+    if (!deletion)
+      return c.json({ ok: false, error: copyOf(appCopy).noDeletion, busy: [] } satisfies DeleteProjectResponse)
+    try {
+      return c.json((await deletion.delete(c.req.param('id'), body.data.confirm)) satisfies DeleteProjectResponse)
+    } catch (error) {
+      return c.json({ ok: false, error: userError(error), busy: [] } satisfies DeleteProjectResponse)
+    }
+  })
+
+  app.post('/projects/:id/delete/retry', async (c) => {
+    if (!deletion)
+      return c.json({ ok: false, error: copyOf(appCopy).noDeletion, busy: [] } satisfies DeleteProjectResponse)
+    try {
+      return c.json((await deletion.retry(c.req.param('id'))) satisfies DeleteProjectResponse)
+    } catch (error) {
+      return c.json({ ok: false, error: userError(error), busy: [] } satisfies DeleteProjectResponse)
+    }
+  })
+
+  app.get('/browse', (c) => c.json(browseDirectory(c.req.query('path') ?? '~/', home)))
+
+  app.get('/projects/new', (c) => c.json(creator.info()))
+
+  const creationFailed = (error: unknown) =>
+    ({ ok: false, error: userError(error), cleanup: null, step: null, retry: null }) satisfies CreateProjectResponse
+
+  app.post('/projects/new', async (c) => {
+    const body = CreateProjectBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).needNewProject }, 400)
+    try {
+      return c.json((await creator.create(body.data)) satisfies CreateProjectResponse)
+    } catch (error) {
+      return c.json(creationFailed(error))
+    }
+  })
+
+  app.post('/projects/new/retry', async (c) => {
+    const body = RetryCreationBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noProjectDir }, 400)
+    try {
+      return c.json((await creator.retry(body.data.name)) satisfies CreateProjectResponse)
+    } catch (error) {
+      return c.json(creationFailed(error))
+    }
+  })
+
+  app.post('/projects/:id/open', (c) => {
+    const project = projects.open(c.req.param('id'))
+    for (const plugin of host.projectPlugins) void host.ensureStarted(project.id, plugin.manifest.id)
+    const response: OpenProjectResponse = {
+      project: { id: project.id, name: project.name, dir: project.dir },
+      plugins: host.list(project.id),
+    }
+    return c.json(response)
+  })
+
+  app.post('/projects/:id/seen', (c) => {
+    projects.open(c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  app.get('/projects/:id/files/locate', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    const path = c.req.query('path') ?? ''
+    if (!path.trim()) return c.json({ error: copyOf(appCopy).noPath }, 400)
+    return c.json(locateProjectFile(project.dir, path, home) satisfies LocatedFile)
+  })
+
+  app.get('/projects/:id/files/raw', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    const found = rawProjectFile(project.dir, c.req.query('path') ?? '')
+    if (!found.ok) return c.json({ error: found.error }, found.status)
+    const headers: Record<string, string> = {
+      'content-type': found.type,
+      'cache-control': 'private, no-cache',
+      'accept-ranges': 'bytes',
+      'content-security-policy': 'sandbox',
+      'x-content-type-options': 'nosniff',
+    }
+    const range = byteRange(c.req.header('range'), found.size)
+    if (range === 'invalid') return c.body(null, 416, { ...headers, 'content-range': `bytes */${found.size}` })
+    const { start, end } = range ?? { start: 0, end: found.size - 1 }
+    const length = Math.max(0, end - start + 1)
+    if (range) headers['content-range'] = `bytes ${start}-${end}/${found.size}`
+    headers['content-length'] = String(length)
+    if (c.req.method === 'HEAD' || length === 0) return c.body(null, range ? 206 : 200, headers)
+    const stream = Readable.toWeb(createReadStream(found.file, { start, end })) as ReadableStream
+    return c.body(stream, range ? 206 : 200, headers)
+  })
+
+  app.get('/projects/:id/plugins', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    return c.json(host.list(project.id))
+  })
+
+  app.get('/projects/:id/examples', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    return c.json(
+      threadExamples(
+        host.plugins.map((plugin) => plugin.manifest),
+        projectEngineOf(project.dir),
+      ),
+    )
+  })
+
+  app.post('/projects/:id/plugins/:plugin/restart', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    const pluginId = c.req.param('plugin')
+    if (!host.status(project.id, pluginId)) return c.json({ error: copyOf(appCopy).noPlugin }, 404)
+    void host.restart(project.id, pluginId)
+    return c.json(host.status(project.id, pluginId))
+  })
+
+  app.get('/plugins', (c) => c.json(host.listGlobal()))
+
+  app.post('/plugins/:plugin/open', (c) => {
+    const pluginId = c.req.param('plugin')
+    if (!host.routable(null, pluginId)) return c.json({ error: copyOf(appCopy).noGlobalPlugin }, 404)
+    void host.ensureStarted(null, pluginId)
+    return c.json(host.status(null, pluginId))
+  })
+
+  app.post('/plugins/:plugin/restart', (c) => {
+    const pluginId = c.req.param('plugin')
+    if (!host.routable(null, pluginId)) return c.json({ error: copyOf(appCopy).noGlobalPlugin }, 404)
+    void host.restart(null, pluginId)
+    return c.json(host.status(null, pluginId))
+  })
+
+  app.get('/providers', async (c) => {
+    const refresh = c.req.query('refresh') === '1'
+    const providers = refresh ? await registry.refresh({ refresh }) : await registry.list()
+    return c.json({ providers, defaults: conversations.defaults() } satisfies ProvidersResponse)
+  })
+
+  app.post('/providers/defaults', async (c) => {
+    const body = DefaultsBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noPermission }, 400)
+    return c.json(conversations.rememberDefaults(body.data))
+  })
+
+  if (codexAuth) codexAuthRoutes(app, codexAuth)
+
+  app.post('/providers/:id/update', async (c) => {
+    const id = c.req.param('id')
+    if (!(PROVIDER_IDS as readonly string[]).includes(id)) return c.json({ error: copyOf(appCopy).noProvider }, 404)
+    return c.json((await registry.update(id as (typeof PROVIDER_IDS)[number])) satisfies UpdateProviderResponse)
+  })
+
+  app.get('/threads', (c) => c.json(conversations.listAll(new Set(projects.list().map((project) => project.id)))))
+
+  app.get('/projects/:id/threads', (c) => {
+    const project = projects.resolve(c.req.param('id'))
+    return c.json(conversations.list(project.id))
+  })
+
+  app.post('/projects/:id/threads', async (c) => {
+    const body = CreateThreadBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).needMessage }, 400)
+    return c.json(await conversations.create(c.req.param('id'), body.data))
+  })
+
+  app.post('/hand-offs', async (c) => {
+    if (!orchestrator) return c.json({ ok: false, error: copyOf(appCopy).noOrchestrator } satisfies HandOffResponse)
+    const body = HandOffBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ ok: false, error: copyOf(appCopy).handOffEmpty } satisfies HandOffResponse, 400)
+    const { parentId, projectId, title, text, stoppedNote, audience } = body.data
+    try {
+      const opened = await orchestrator.handOff({
+        parentId,
+        projectId,
+        card: { title, text },
+        ...(stoppedNote ? { stoppedNote } : {}),
+        ...(audience ? { audience } : {}),
+      })
+      return c.json({ ok: true, ...opened } satisfies HandOffResponse)
+    } catch (error) {
+      if (error instanceof OrchestratorError || error instanceof ThreadError)
+        return c.json({ ok: false, error: error.message } satisfies HandOffResponse)
+      throw error
+    }
+  })
+
+  app.post('/threads/:id/messages', async (c) => {
+    const body = SendMessageBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).emptyMessage }, 400)
+    const { steer, ...message } = body.data
+    const sent = await conversations.send(c.req.param('id'), message, { steer })
+    return c.json(sent satisfies SendMessageResponse)
+  })
+
+  app.post('/threads/:id/stop', async (c) => {
+    await conversations.stop(c.req.param('id'))
+    return c.json(conversations.summary(conversations.get(c.req.param('id'))))
+  })
+
+  app.post('/threads/:id/settings', async (c) => {
+    const body = SettingsBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noTraits }, 400)
+    return c.json(await conversations.updateSettings(c.req.param('id'), body.data))
+  })
+
+  app.post('/threads/:id/title', async (c) => {
+    const body = TitleBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noTitle }, 400)
+    return c.json(conversations.rename(c.req.param('id'), body.data.title))
+  })
+
+  app.post('/threads/:id/pin', async (c) => {
+    const body = PinBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noPinned }, 400)
+    return c.json(conversations.pin(c.req.param('id'), body.data.pinned) satisfies ThreadChangeResponse)
+  })
+
+  app.post('/threads/:id/archive', async (c) => {
+    const body = ArchiveBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noArchived }, 400)
+    return c.json(conversations.archive(c.req.param('id'), body.data.archived) satisfies ThreadChangeResponse)
+  })
+
+  app.get('/threads/:id/delete', async (c) =>
+    c.json((await conversations.deletePreview(c.req.param('id'))) satisfies ThreadDeletePreview),
+  )
+
+  app.post('/threads/:id/delete', async (c) => {
+    const body = DeleteThreadBody.safeParse((await readBody(c)) ?? {})
+    const confirmed = body.success ? body.data.confirmed === true : false
+    return c.json((await conversations.delete(c.req.param('id'), { confirmed })) satisfies DeleteThreadResponse)
+  })
+
+  app.get('/threads/:id/approvals', (c) => {
+    const thread = conversations.get(c.req.param('id'))
+    return c.json(conversations.pendingApprovals(thread.id))
+  })
+
+  app.get('/threads/:id/last-reply', (c) => {
+    const thread = conversations.get(c.req.param('id'))
+    const reply = conversations.store.lastReply(thread.id)
+    return c.json({ lead: reply === null ? null : firstSentence(reply) || null } satisfies LastReply)
+  })
+
+  app.post('/approvals/:id', async (c) => {
+    const body = ApprovalBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).badDecision }, 400)
+    conversations.respond(c.req.param('id'), {
+      decision: body.data.decision,
+      feedback: body.data.feedback?.trim() || null,
+      ...(body.data.answers ? { answers: body.data.answers } : {}),
+    })
+    return c.json({ ok: true })
+  })
+
+  app.get('/turns/:id/diff', async (c) => {
+    const path = c.req.query('path')
+    if (path === undefined) return c.json(conversations.turnChanges(c.req.param('id')))
+    return c.json(await conversations.turnPatch(c.req.param('id'), path))
+  })
+
+  app.post('/turns/:id/undo', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { confirmed?: unknown; keep?: unknown } | null
+    const keep = body?.keep
+    if (keep !== undefined && !(Array.isArray(keep) && keep.every((path) => typeof path === 'string'))) {
+      return c.json({ error: UNDO_KEEP_MESSAGE() }, 400)
+    }
+    return c.json(await conversations.undo(c.req.param('id'), { confirmed: body?.confirmed === true, keep }))
+  })
+
+  app.get('/media/:hash', (c) => {
+    const found = media?.read(c.req.param('hash'))
+    if (!found) return c.json({ error: copyOf(appCopy).noImage }, 404)
+    return c.body(new Uint8Array(found.bytes), 200, {
+      'content-type': found.mimeType,
+      'cache-control': 'private, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    })
+  })
+
+  return app
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@dfs/contracts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./plugin-page": "./src/plugin-page.ts",
+    "./local-cache": "./src/local-cache.ts",
+    "./desktop": "./src/desktop.ts"
+  },
+  "scripts": {
+    "dev": "vitest",
+    "lint": "biome check . && node ../../scripts/check-comments.ts . && node ../../scripts/check-copy.ts .",
+    "typecheck": "tsc -b",
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.8",
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1,0 +1,109 @@
+# DFS Console
+
+[中文](#中文) · [English](#english)
+
+![工作台（亮色）/ DFS Console (light)](docs/images/console-light.png)
+
+![工作台（暗色）/ DFS Console (dark)](docs/images/console-dark.png)
+
+## 中文
+
+面向科技类短视频博主的视频生产控制台。在对话里让你自己的 AI 助手（Claude、Codex、Antigravity、Pi）读素材、写分镜、做画面、剪辑出片；视频工程是你电脑上的一个普通 git 仓库，引擎用 HyperFrames。工作台跑在你自己的电脑上，手机和别的电脑配对后可以远程用。只管到出片，不做发布。
+
+### 安装
+
+从 [GitHub Releases](https://github.com/dfsmeme/dfs-console/releases) 下载发布版（发布流程见 [docs/release.md](docs/release.md)）：Linux 用 AppImage（能自动更新）或 deb，macOS 用 dmg（Apple 芯片 `arm64`、Intel `x64`）。下载后可以用发布页的 `SHA256SUMS.txt` 核对：Linux `sha256sum -c SHA256SUMS.txt --ignore-missing`，macOS `shasum -a 256 -c SHA256SUMS.txt --ignore-missing`。
+
+**macOS 第一次打开**：程序没有用 Apple 开发者账号签名和公证，第一次打开时 macOS 会说无法验证开发者。点"完成"，打开"系统设置 → 隐私与安全性"，往下找到 DFS Console 被阻止的那一条，点"仍要打开"，再确认一次、输入密码。以后打开不用再点；mac 版不自动更新，有新版本时工作台会提醒去下载，装新版后再点一次"仍要打开"。
+
+**Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时加 `--appimage-extract-and-run`；deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己下载，点"重启并更新"才换；deb 提醒去下载。
+
+升级后第一次打开会先把数据目录（`~/.dfs-console`）里的库备份到 `backups/` 再迁移，迁移失败会退回备份。
+
+### 需要的账号和命令行
+
+工作台不提供模型，也不替你装程序。第一次打开时的"上手检查"会逐项告诉你缺什么：
+
+- **git**、**Node.js 22.19 以上和 npm**：新建视频工程、预览、截帧、出片要用
+- **至少一个助手的命令行**，用你自己的账号：
+  - Claude Code（`claude`）：发布版只能用你自己的 Anthropic API key，或 Amazon Bedrock、Google Vertex AI、Microsoft Foundry，在设置里填；不支持 Claude 订阅登录
+  - Codex（`codex`）：在设置里"用 ChatGPT 登录"，或填 OpenAI API key
+  - Antigravity（`agy`）：在终端里用它自己的登录
+  - Pi（`pi`）：只能用允许第三方客户端的那几家登录
+- **Tailscale**（可选）：手机和别的电脑经 Tailscale HTTPS 远程打开工作台
+
+### 条款提醒
+
+- 用你自己的账号和 key，费用由各家直接收；遵守各家的使用条款
+- 工作台和配对的设备只给你自己用，不要共用账号、额度或把工作台开给别人
+- 工作台什么都不收集，没有遥测和崩溃上报；联网只为助手的请求、查新版本、下载引擎和模型（设置的"关于"里列了地址）
+- 第三方组件各按自己的许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：GSAP 按 Webflow 的 GSAP 标准许可；转写用的 SenseVoice-Small 由工作台在你的电脑上下载，按 FunASR 模型开源协议；发布版不带 Remotion
+- 从源码自己打的自用版带 Claude 订阅登录和 Remotion，只能给你自己用；用 Remotion 出片的公司超过 3 人要自己买 Remotion 的公司许可
+
+### 从源码开发
+
+需要 Node.js 24 和 pnpm 9。根目录 `pnpm install` 装好全部依赖，`pnpm lint`、`pnpm typecheck`、`pnpm build`、`pnpm test` 检查全部工程；各工程怎么启动见它自己的 AGENTS.md。先在根目录 `pnpm build`，再 `pnpm --filter @dfs/console dev` 启动工作台；开发界面时用 `DFS_CONSOLE_DEV=1 pnpm --filter @dfs/console dev` 或在插件目录跑它的开发命令，界面能热更新。
+
+| 目录 | 内容 |
+|---|---|
+| `console/` | 工作台（核心）：对话、配对、插件的启动和转发 |
+| `desktop/` | 桌面程序：Electron 外壳和打包脚本 |
+| `plugins/` | 插件：剪辑 `editor`、素材 `assets`、分镜 `storyboard`、风格 `styles` |
+| `packages/contracts/` | 工作台和插件共用的约定 |
+| `docs/` | 需求、用户故事、架构、术语、决策、功能设计（中文） |
+
+文档从 [docs/README.md](docs/README.md) 看起；用 AI 编码助手开发时的约定见 [AGENTS.md](AGENTS.md)。
+
+### 反馈
+
+现在只收 issue，先不收 PR，见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+### 许可
+
+[MIT](LICENSE)。第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## English
+
+A video production console for tech short-video creators. In a conversation, your own AI assistant (Claude, Codex, Antigravity or Pi) reads your footage, writes the storyboard, builds the shots and edits the cut. Each video project is a plain git repository on your computer, rendered with HyperFrames. The console runs on your own computer; your phone and other computers pair with it for remote use. It stops at the finished video and does not publish.
+
+### Install
+
+Download a release build from [GitHub Releases](https://github.com/dfsmeme/dfs-console/releases) (release process: [docs/release.md](docs/release.md), in Chinese): AppImage (updates itself) or deb on Linux, dmg on macOS (`arm64` for Apple silicon, `x64` for Intel). Check downloads against `SHA256SUMS.txt` on the release page: `sha256sum -c SHA256SUMS.txt --ignore-missing` on Linux, `shasum -a 256 -c SHA256SUMS.txt --ignore-missing` on macOS.
+
+**First launch on macOS**: the app is not signed with an Apple developer account or notarized, so macOS says it cannot verify the developer. Click Done, open System Settings → Privacy & Security, scroll to the entry saying DFS Console was blocked, click Open Anyway, confirm and enter your password. Later launches need nothing; the mac app does not update itself, the console tells you when a new version is out, and you click Open Anyway once more after installing it.
+
+**Linux**: `chmod +x` the AppImage before opening it, and add `--appimage-extract-and-run` if libfuse2 is missing; install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions itself and switches only when you click Restart and update; the deb tells you to download.
+
+The first launch after an upgrade backs up the database in the data directory (`~/.dfs-console`) to `backups/` before migrating it, and restores the backup if the migration fails.
+
+### Accounts and command-line tools
+
+The console provides no models and installs nothing for you. The onboarding checks on first launch list what is missing:
+
+- **git**, **Node.js 22.19 or later and npm**: creating video projects, previews, frame grabs and renders
+- **At least one assistant CLI**, signed in with your own account:
+  - Claude Code (`claude`): the release build only works with your own Anthropic API key, or Amazon Bedrock, Google Vertex AI or Microsoft Foundry, entered in Settings; Claude subscription sign-in is not supported
+  - Codex (`codex`): Sign in with ChatGPT in Settings, or an OpenAI API key
+  - Antigravity (`agy`): its own sign-in in your terminal
+  - Pi (`pi`): only the providers that allow third-party clients
+- **Tailscale** (optional): opening the console remotely over Tailscale HTTPS
+
+### Terms
+
+- Use your own accounts and keys; each provider bills you directly. Follow each provider's terms of use
+- The console and the devices paired with it are for you alone: do not share accounts or quotas, and do not open your console to others
+- The console collects nothing: no telemetry, no crash reports. It goes online only for assistant requests, update checks and downloading engines and models (Settings → About lists the addresses)
+- Third-party components keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): GSAP under the Webflow GSAP Standard License; SenseVoice-Small for transcripts is downloaded on your computer, under the FunASR Model License; release builds do not include Remotion
+- A personal build you make from source includes Claude subscription sign-in and Remotion and is for your own use only; a company of more than 3 people that renders with Remotion needs its own Remotion company license
+
+### Developing from source
+
+Requires Node.js 24 and pnpm 9. Run `pnpm install` at the root once; `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm test` cover every project, and each project's AGENTS.md says how to start it. Run `pnpm build` at the root, then `pnpm --filter @dfs/console dev` to start the console; for UI work use `DFS_CONSOLE_DEV=1 pnpm --filter @dfs/console dev` or a plugin's own dev command for hot reload. The docs under `docs/` are in Chinese; start at [docs/README.md](docs/README.md).
+
+### Feedback
+
+Issues only for now; pull requests are not accepted yet. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### License
+
+[MIT](LICENSE). Third-party components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,0 +1,82 @@
+import { AssetId, ProjectId } from '@dfs/contracts'
+import { describe, expect, it } from 'vitest'
+import type { AssetDetail } from '../../../shared/api'
+import { assetHandoff, NOT_IN_PROJECT, TOOL_NOTE } from './hand-off'
+
+const ID = AssetId.parse('ast_01JD0000000000000000000000')
+const P4 = ProjectId.parse('prj_01JD0000000000000000000004')
+const P3 = ProjectId.parse('prj_01JD0000000000000000000003')
+const P5 = ProjectId.parse('prj_01JD0000000000000000000005')
+
+function asset(extra: Partial<AssetDetail> = {}): AssetDetail {
+  return {
+    id: ID,
+    name: '录音 (0042).wav',
+    kind: 'audio',
+    mimeType: 'audio/wav',
+    size: 130 * 1024 * 1024,
+    duration: 708,
+    width: null,
+    height: null,
+    projectId: P4,
+    uploadedAt: 0,
+    hash: '0'.repeat(64),
+    ext: 'wav',
+    folderPath: null,
+    media: 'audio',
+    projectName: '004 口播',
+    projectDir: '004',
+    imported: false,
+    originalPlayable: true,
+    derived: { thumbnail: 'none', waveform: 'ready', preview: 'none', previewProgress: null, previewError: null },
+    info: {} as AssetDetail['info'],
+    sourcePath: null,
+    projects: [],
+    usedBy: [],
+    renders: [],
+    projectNamesKnown: true,
+    ...extra,
+  }
+}
+
+describe('把素材交给助手', () => {
+  it('卡片写名字、ID、种类、时长、大小、在哪个项目传的，写明按 ID 用两个工具', () => {
+    const card = assetHandoff(asset(), P4)
+    expect(card.title).toBe('素材 · 录音 (0042).wav')
+    expect(card.handoff).toBe(`asset-${ID}`)
+    expect(card.text.split('\n')).toEqual([
+      '素材库里的素材「录音 (0042).wav」',
+      `- 素材 ID：${ID}`,
+      '- 种类：录音',
+      '- 时长：11:48',
+      '- 大小：130 MB',
+      '- 在哪个项目传的：004 口播',
+      `- ${NOT_IN_PROJECT()}`,
+      TOOL_NOTE(),
+    ])
+  })
+
+  it('在这个项目的清单里时写出每一处路径，别的项目用着的不算', () => {
+    const used = asset({
+      usedBy: [
+        { projectId: P4, projectName: '004 口播', projectDir: '004', path: 'hyperframe1/assets/vo.wav' },
+        { projectId: P3, projectName: '003', projectDir: '003', path: 'remotion/public/vo.wav' },
+        { projectId: P4, projectName: '004 口播', projectDir: '004', path: 'remotion2/public/vo.wav' },
+      ],
+    })
+    expect(assetHandoff(used, P4).text).toContain(
+      '- 这个项目的素材清单里放在：hyperframe1/assets/vo.wav、remotion2/public/vo.wav',
+    )
+    expect(assetHandoff(used, P5).text).toContain(`- ${NOT_IN_PROJECT()}`)
+  })
+
+  it('视频和图片写分辨率，图片没有时长；不是在项目里传的写怎么进的素材库', () => {
+    const image = assetHandoff(
+      asset({ kind: 'image', media: 'image', width: 1920, height: 1080, duration: null, projectId: null }),
+      P4,
+    ).text
+    expect(image).toContain('- 分辨率：1920×1080')
+    expect(image).not.toContain('时长')
+    expect(image).toContain('- 怎么进的素材库：直接上传到素材库')
+  })
+})

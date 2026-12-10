@@ -1,0 +1,268 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
+import { acceptLanguageOf, copyOf, type Language, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
+import { isClientUserAgent } from '@dfs/contracts/desktop'
+import { getRequestListener } from '@hono/node-server'
+import type { Hono } from 'hono'
+import type { AppEnv } from './app.ts'
+import { compressResponses } from './compression.ts'
+import type { Connections } from './connections.ts'
+import { forwardedProto, readCookie, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, sessionCookie } from './cookies.ts'
+import { httpServerCopy } from './copy/http-server.ts'
+import type { Database } from './db.ts'
+import { type Device, findDeviceBySession, TOUCH_INTERVAL_MS, touchDevice } from './devices.ts'
+import { type EventSockets, eventRouteOf } from './event-sockets.ts'
+import type { GatePages } from './gate-page.ts'
+import { isLoopbackRequest } from './listener.ts'
+import { isOriginAllowed, needsOriginCheck } from './origin.ts'
+import { type AgentTools, isAgentPath } from './plugins/agent-tools.ts'
+import type { PluginHost } from './plugins/host.ts'
+import { type HostApiDeps, handleHostApi, isHostApiPath } from './plugins/host-api.ts'
+import { isPluginPath, parsePluginPath, proxyHttp, proxyUpgrade } from './plugins/proxy.ts'
+import { SandboxGrants } from './sandbox-grants.ts'
+
+export interface WebHandler {
+  handle: (req: IncomingMessage, res: ServerResponse) => void
+  upgrade: (req: IncomingMessage, socket: Duplex, head: Buffer) => void
+}
+
+export interface ConsoleServerDeps {
+  db: Database
+  app: Hono<AppEnv>
+  host: PluginHost
+  connections: Connections
+  eventSockets: Pick<EventSockets, 'upgrade'>
+  pages: GatePages
+  pageLanguage?: (acceptLanguage: string | undefined) => Language
+  web: WebHandler
+  agentTools?: Pick<AgentTools, 'handle'>
+  hostProjects?: () => { id: string; name: string; title: string | null; dir?: string }[]
+  hostCreated?: HostApiDeps['created']
+  hostClimbs?: HostApiDeps['climbs']
+  hostThreads?: HostApiDeps['threads']
+  hostHandOff?: HostApiDeps['handOff']
+  now?: () => number
+}
+
+function pathnameOf(req: IncomingMessage) {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost').pathname
+  } catch {
+    return '/'
+  }
+}
+
+function pathOf(url: string | undefined) {
+  return (url ?? '').split('?', 1)[0]
+}
+
+function isApi(pathname: string) {
+  return pathname === '/api' || pathname.startsWith('/api/')
+}
+
+function wantsHtml(req: IncomingMessage) {
+  const dest = req.headers['sec-fetch-dest']
+  if (dest === 'document' || dest === 'iframe') return true
+  return (req.headers.accept ?? '').includes('text/html')
+}
+
+function opensPage(req: IncomingMessage) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false
+  const dest = req.headers['sec-fetch-dest']
+  if (dest) return dest === 'document'
+  return (req.headers.accept ?? '').includes('text/html')
+}
+
+function send(res: ServerResponse, status: number, type: string, body: string) {
+  res.writeHead(status, {
+    'content-type': `${type}; charset=utf-8`,
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body),
+  })
+  res.end(body)
+}
+
+function rejectUpgrade(socket: Duplex, status: 401 | 403, reason: string) {
+  const body = Buffer.from(reason)
+  socket.end(
+    `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : 'Forbidden'}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\n\r\n${reason}`,
+  )
+}
+
+const FORBIDDEN_ORIGIN = (): string => copyOf(httpServerCopy).badOrigin
+const PAIRING_NEEDED = (): string => copyOf(httpServerCopy).needsPairing
+const SANDBOX_GRANT_REJECTED = (): string => copyOf(httpServerCopy).badViewGrant
+const SANDBOX_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const PLUGIN_NOT_RUNNING = (): string => copyOf(httpServerCopy).pluginNotRunning
+const CLIENT_ONLY = (): string => copyOf(httpServerCopy).clientOnly
+const LOCAL_ONLY = (): string => copyOf(httpServerCopy).localOnly
+
+export type DirectAccess = 'local' | 'client' | 'browser'
+
+export function directAccessOf(req: Pick<IncomingMessage, 'socket' | 'headers'>): DirectAccess {
+  if (isLoopbackRequest(req.socket)) return 'local'
+  return isClientUserAgent(req.headers['user-agent']) ? 'client' : 'browser'
+}
+
+export function createConsoleServer({
+  db,
+  app,
+  host,
+  connections,
+  eventSockets,
+  pages,
+  pageLanguage = acceptLanguageOf,
+  web,
+  agentTools,
+  hostProjects = () => [],
+  hostCreated,
+  hostClimbs,
+  hostThreads,
+  hostHandOff,
+  now = Date.now,
+}: ConsoleServerDeps) {
+  const server = createServer()
+  const devices = new WeakMap<object, Device>()
+  const grants = new SandboxGrants(db, now)
+  const handleApi = getRequestListener((request, env) =>
+    app.fetch(request, { device: devices.get(env.incoming) ?? null }),
+  )
+
+  const authenticate = (req: IncomingMessage) => {
+    const token = readCookie(req.headers.cookie, SESSION_COOKIE)
+    const device = findDeviceBySession(db, token, now() - SESSION_MAX_AGE_SECONDS * 1000)
+    return device && token ? { device, token } : undefined
+  }
+
+  const refresh = (req: IncomingMessage, res: ServerResponse, device: Device, token: string) => {
+    const at = now()
+    if (at - device.lastUsedAt < TOUCH_INTERVAL_MS) return
+    touchDevice(db, device.id, at)
+    res.setHeader('set-cookie', sessionCookie(token, forwardedProto(req.headers) === 'https'))
+  }
+
+  const pagesFor = (req: IncomingMessage) =>
+    pages[pageLanguage(typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : undefined)]
+
+  const unauthorized = (req: IncomingMessage, res: ServerResponse, pathname: string) => {
+    if (isApi(pathname)) send(res, 401, 'application/json', JSON.stringify({ error: PAIRING_NEEDED() }))
+    else if (wantsHtml(req)) send(res, 401, 'text/html', pagesFor(req).locked)
+    else send(res, 401, 'text/plain', PAIRING_NEEDED())
+  }
+
+  const proxyToPlugin = (req: IncomingMessage, res: ServerResponse, pathname: string, deviceId: string) => {
+    const route = parsePluginPath(pathname)
+    const target =
+      route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)
+    if (route && target) {
+      const sandboxed = host.sandboxPrefix(route.projectId, route.pluginId) !== null
+      const setHeaders: Record<string, string> = sandboxed
+        ? { [SANDBOX_GRANT_HEADER]: grants.issue(deviceId, route) }
+        : {}
+      return proxyHttp(req, res, target, { setHeaders })
+    }
+    if (opensPage(req)) return web.handle(req, res)
+    send(res, 503, 'text/plain', PLUGIN_NOT_RUNNING())
+  }
+
+  const sandboxRequest = (req: IncomingMessage, pathname: string) => {
+    if (!SANDBOX_METHODS.has(req.method ?? '') || pathOf(req.url) !== pathname) return undefined
+    const owner = parsePluginPath(pathname)
+    const prefix = owner && host.sandboxPrefix(owner.projectId, owner.pluginId)
+    if (!prefix || !pathname.startsWith(prefix)) return undefined
+    return { owner, grant: pathname.slice(prefix.length).split('/', 1)[0] ?? '' }
+  }
+
+  const serveSandbox = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    { owner, grant }: NonNullable<ReturnType<typeof sandboxRequest>>,
+  ) => {
+    const deviceId = grants.deviceOf(grant, owner)
+    if (!deviceId) return send(res, 401, 'text/plain', SANDBOX_GRANT_REJECTED())
+    const target = host.sandboxTarget(owner.projectId, owner.pluginId)
+    if (!target) return send(res, 503, 'text/plain', PLUGIN_NOT_RUNNING())
+    connections.track(deviceId, res)
+    proxyHttp(req, res, target, { dropHeaders: ['cookie', 'authorization'] })
+  }
+
+  server.on('request', (req: IncomingMessage, res: ServerResponse) => {
+    const pathname = pathnameOf(req)
+    const access = directAccessOf(req)
+    if (access !== 'local' && (isAgentPath(pathname) || isHostApiPath(pathname))) {
+      return send(res, 403, 'text/plain', LOCAL_ONLY())
+    }
+    if (access === 'browser') {
+      if (isApi(pathname)) return send(res, 403, 'application/json', JSON.stringify({ error: CLIENT_ONLY() }))
+      if (wantsHtml(req)) return send(res, 403, 'text/html', pagesFor(req).clientOnly)
+      return send(res, 403, 'text/plain', CLIENT_ONLY())
+    }
+    if (!isAgentPath(pathname) && !isHostApiPath(pathname)) compressResponses(req, res)
+    const sandbox = sandboxRequest(req, pathname)
+    if (sandbox) return serveSandbox(req, res, sandbox)
+    if (needsOriginCheck(req.method, false) && !isOriginAllowed(req.headers)) {
+      return send(res, 403, 'text/plain', FORBIDDEN_ORIGIN())
+    }
+    if (pathname === '/pair' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return send(res, 200, 'text/html', authenticate(req) ? pagesFor(req).paired : pagesFor(req).pair)
+    }
+    if (pathname === '/api/pair') return handleApi(req, res)
+    if (isAgentPath(pathname)) {
+      if (!agentTools)
+        return send(res, 404, 'application/json', JSON.stringify({ error: copyOf(httpServerCopy).noAgentTools }))
+      agentTools.handle(req, res, pathname).catch((error: Error) => {
+        if (!res.headersSent) send(res, 502, 'application/json', JSON.stringify({ error: error.message }))
+        else res.destroy()
+      })
+      return
+    }
+    if (isHostApiPath(pathname)) {
+      return handleHostApi(
+        {
+          callerOf: (token) => host.callerOf(token),
+          projects: hostProjects,
+          host,
+          created: hostCreated,
+          climbs: hostClimbs,
+          threads: hostThreads,
+          handOff: hostHandOff,
+        },
+        req,
+        res,
+        pathname,
+      )
+    }
+    const session = authenticate(req)
+    if (!session) return unauthorized(req, res, pathname)
+    refresh(req, res, session.device, session.token)
+    devices.set(req, session.device)
+    if (isApi(pathname)) return handleApi(req, res)
+    if (isPluginPath(pathname)) return proxyToPlugin(req, res, pathname, session.device.id)
+    web.handle(req, res)
+  })
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on('error', () => socket.destroy())
+    if (directAccessOf(req) === 'browser') return rejectUpgrade(socket, 403, CLIENT_ONLY())
+    if (needsOriginCheck(req.method, true) && !isOriginAllowed(req.headers)) {
+      return rejectUpgrade(socket, 403, FORBIDDEN_ORIGIN())
+    }
+    const session = authenticate(req)
+    if (!session) return rejectUpgrade(socket, 401, PAIRING_NEEDED())
+    connections.track(session.device.id, socket)
+    const eventRoute = eventRouteOf(req.url)
+    if (eventRoute) return eventSockets.upgrade(req, socket, head, eventRoute)
+    const pathname = pathnameOf(req)
+    if (isPluginPath(pathname)) {
+      const route = parsePluginPath(pathname)
+      const target =
+        route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)
+      if (!route || !target) return socket.destroy()
+      host.trackSocket(route.projectId, route.pluginId, socket)
+      return proxyUpgrade(req, socket, head, target)
+    }
+    web.upgrade(req, socket, head)
+  })
+
+  return server
+}

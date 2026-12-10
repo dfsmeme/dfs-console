@@ -1,0 +1,79 @@
+{
+  "id": "assets",
+  "name": {
+    "zh": "素材",
+    "en": "Assets"
+  },
+  "description": {
+    "zh": "录屏、配音、图片这些素材，能搜、能传、看谁在用",
+    "en": "Screen recordings, voiceovers, images and more. Search, upload and see where each is used"
+  },
+  "icon": "images",
+  "scope": "global",
+  "sidebar": "page",
+  "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "view": "",
+  "mcp": "mcp",
+  "storage": {
+    "path": "api/storage"
+  },
+  "events": {
+    "path": "api/host-events"
+  },
+  "projectDelete": "api/project-delete",
+  "settings": [
+    {
+      "name": "previewWidth",
+      "label": {
+        "zh": "视频压缩版的长边",
+        "en": "Long edge of video previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 640,
+        "max": 3840,
+        "step": 2,
+        "unit": "px"
+      },
+      "default": 1920
+    },
+    {
+      "name": "previewBitrate",
+      "label": {
+        "zh": "视频压缩版的码率上限",
+        "en": "Max bitrate of video previews"
+      },
+      "group": {
+        "zh": "压缩版",
+        "en": "Previews"
+      },
+      "input": {
+        "type": "number",
+        "min": 500,
+        "max": 20000,
+        "step": 1,
+        "unit": "kbps"
+      },
+      "default": 4000
+    }
+  ],
+  "settingsPath": "api/settings",
+  "agentGuide": [
+    {
+      "file": "agent/find.md",
+      "title": {
+        "zh": "找素材",
+        "en": "Finding assets"
+      },
+      "summary": {
+        "zh": "用素材库的工具查找素材、查看画面",
+        "en": "Find assets and look at them with the asset library tools"
+      }
+    }
+  ]
+}

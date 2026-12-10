@@ -1,0 +1,180 @@
+[
+  {
+    "type": "assistant",
+    "message": {
+      "model": "claude-sonnet-5-5",
+      "id": "msg_011ChBnhqhPUGent5iMaBJYv",
+      "type": "message",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_011ZEvLbQ9FVwpwrLQjK1JmU",
+          "name": "mcp__editor__grab_frames",
+          "input": {
+            "frames": [1087, 1110, 1140]
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "container": null,
+      "stop_reason": null,
+      "stop_sequence": null,
+      "stop_details": null,
+      "input_transformations": [],
+      "diagnostics": null,
+      "context_management": null
+    },
+    "parent_tool_use_id": null,
+    "session_id": "6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81",
+    "uuid": "e67ca3b5-1b9e-44b4-b694-2972b441a40d",
+    "wire_tool_inputs": {
+      "toolu_011ZEvLbQ9FVwpwrLQjK1JmU": {
+        "frames": [1087, 1110, 1140]
+      }
+    },
+    "tool_use_meta": [
+      {
+        "id": "toolu_011ZEvLbQ9FVwpwrLQjK1JmU",
+        "display_name": "截帧",
+        "server_display_name": "dfs-editor",
+        "tool_name": "grab_frames"
+      }
+    ]
+  },
+  {
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "tool_use_id": "toolu_011ZEvLbQ9FVwpwrLQjK1JmU",
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "合成 CityWalkV15（1920×1080，30 fps，共 9290 帧）"
+            },
+            {
+              "type": "text",
+              "text": "帧 1087（36.233 秒）"
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/jpeg",
+                "data": "/9j/4AAQSkZJRgABAQ=="
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-9r1x5o.jpg]"
+            },
+            {
+              "type": "text",
+              "text": "帧 1110（37 秒）"
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/jpeg",
+                "data": "/9j/4AAQSkZJRgABAQ=="
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-4y5sei.jpg]"
+            },
+            {
+              "type": "text",
+              "text": "帧 1140（38 秒）"
+            },
+            {
+              "type": "image",
+              "source": {
+                "type": "base64",
+                "media_type": "image/jpeg",
+                "data": "/9j/4AAQSkZJRgABAQ=="
+              }
+            },
+            {
+              "type": "text",
+              "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-t0w3kc.jpg]"
+            }
+          ]
+        }
+      ]
+    },
+    "parent_tool_use_id": null,
+    "session_id": "6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81",
+    "uuid": "489ae941-123c-493b-a078-2ee4e77c73ec",
+    "tool_use_result": [
+      {
+        "type": "text",
+        "text": "合成 CityWalkV15（1920×1080，30 fps，共 9290 帧）"
+      },
+      {
+        "type": "text",
+        "text": "帧 1087（36.233 秒）"
+      },
+      {
+        "type": "image",
+        "source": {
+          "type": "base64",
+          "media_type": "image/jpeg",
+          "data": "/9j/4AAQSkZJRgABAQ=="
+        }
+      },
+      {
+        "type": "text",
+        "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-9r1x5o.jpg]"
+      },
+      {
+        "type": "text",
+        "text": "帧 1110（37 秒）"
+      },
+      {
+        "type": "image",
+        "source": {
+          "type": "base64",
+          "media_type": "image/jpeg",
+          "data": "/9j/4AAQSkZJRgABAQ=="
+        }
+      },
+      {
+        "type": "text",
+        "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-4y5sei.jpg]"
+      },
+      {
+        "type": "text",
+        "text": "帧 1140（38 秒）"
+      },
+      {
+        "type": "image",
+        "source": {
+          "type": "base64",
+          "media_type": "image/jpeg",
+          "data": "/9j/4AAQSkZJRgABAQ=="
+        }
+      },
+      {
+        "type": "text",
+        "text": "[Image: source: /home/user/.claude/projects/-work-video/6c4c14a3-a215-4c8c-9fd1-06b32ca2ee81/tool-results/mcp-editor-blob-1795068586043-t0w3kc.jpg]"
+      }
+    ],
+    "tool_result_meta": [
+      {
+        "id": "toolu_011ZEvLbQ9FVwpwrLQjK1JmU",
+        "permission_decision": {
+          "decision": "accept",
+          "source": "config",
+          "reason_type": "rule"
+        }
+      }
+    ]
+  }
+]

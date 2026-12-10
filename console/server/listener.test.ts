@@ -1,0 +1,124 @@
+import { createServer, type IncomingMessage, type Server } from 'node:http'
+import { createServer as createNetServer, type Socket } from 'node:net'
+import { afterEach, describe, expect, it } from 'vitest'
+import { directAccessOf } from './http-server.ts'
+import { ConsoleListener, LAN_HOST, LOCAL_HOST, lanNote, lanOrigins } from './listener.ts'
+
+function freePort() {
+  return new Promise<number>((resolvePort) => {
+    const probe = createNetServer()
+    probe.listen(0, LOCAL_HOST, () => {
+      const address = probe.address()
+      probe.close(() => resolvePort(typeof address === 'object' && address ? address.port : 0))
+    })
+  })
+}
+
+const interfaces = () => ({
+  lo: [{ address: '127.0.0.1', family: 'IPv4' as const, internal: true, netmask: '', mac: '', cidr: null }],
+  eth0: [
+    { address: '192.168.1.5', family: 'IPv4' as const, internal: false, netmask: '', mac: '', cidr: null },
+    { address: 'fe80::1', family: 'IPv6' as const, internal: false, netmask: '', mac: '', cidr: null, scopeid: 2 },
+  ],
+  docker0: [{ address: '172.17.0.1', family: 'IPv4' as const, internal: false, netmask: '', mac: '', cidr: null }],
+  tailscale0: [{ address: '100.80.1.2', family: 'IPv4' as const, internal: false, netmask: '', mac: '', cidr: null }],
+  wan: [{ address: '203.0.113.9', family: 'IPv4' as const, internal: false, netmask: '', mac: '', cidr: null }],
+})
+
+let server: Server | null = null
+
+afterEach(async () => {
+  const current = server
+  server = null
+  if (current?.listening) await new Promise((done) => current.close(done))
+})
+
+function fakeSocket(remoteAddress: string) {
+  const socket = { remoteAddress, destroyed: false, destroy: () => {} } as unknown as Socket & { destroyed: boolean }
+  socket.destroy = (() => {
+    socket.destroyed = true
+    return socket
+  }) as Socket['destroy']
+  return socket
+}
+
+describe('内网直连的地址', () => {
+  it('列出内网和 tailnet 的 IPv4 地址，跳过本机、虚拟网卡和公网地址', () => {
+    expect(lanOrigins(9010, interfaces)).toEqual(['http://192.168.1.5:9010', 'http://100.80.1.2:9010'])
+  })
+
+  it('关着不写说明；开着写地址；出了问题写原因', () => {
+    expect(lanNote({ kind: 'off' }, [])).toBeNull()
+    expect(lanNote({ kind: 'on' }, ['http://192.168.1.5:9010'])?.text).toContain('http://192.168.1.5:9010')
+    expect(lanNote({ kind: 'on' }, [])?.text).toContain('没有内网地址')
+    expect(lanNote({ kind: 'problem', message: '内网直连没打开：x' }, [])).toEqual({
+      tone: 'warning',
+      text: '内网直连没打开：x',
+      link: null,
+    })
+  })
+})
+
+describe('监听', () => {
+  it('默认只监听本机；打开后换到所有网卡，关掉换回来，接着收请求', async () => {
+    const port = await freePort()
+    server = createServer((_req, res) => res.end('ok'))
+    const listener = new ConsoleListener({ server, port, interfaces })
+    await listener.start(false)
+    expect(server.address()).toMatchObject({ address: LOCAL_HOST, port })
+    expect(listener.state).toEqual({ kind: 'off' })
+
+    const changes: string[] = []
+    listener.onChange(() => changes.push(listener.state.kind))
+    await listener.apply(true)
+    expect(server.address()).toMatchObject({ address: LAN_HOST, port })
+    expect(listener.origins()).toEqual([`http://192.168.1.5:${port}`, `http://100.80.1.2:${port}`])
+    expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe('ok')
+
+    await listener.apply(false)
+    expect(server.address()).toMatchObject({ address: LOCAL_HOST, port })
+    expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe('ok')
+    expect(changes).toEqual(['on', 'off'])
+  })
+
+  it('启动时就开着：直接监听所有网卡', async () => {
+    const port = await freePort()
+    server = createServer((_req, res) => res.end('ok'))
+    const listener = new ConsoleListener({ server, port, interfaces })
+    await listener.start(true)
+    expect(server.address()).toMatchObject({ address: LAN_HOST, port })
+    expect(listener.state).toEqual({ kind: 'on' })
+  })
+
+  it('开着时只收本机、内网和 tailnet 来的连接，别的直接断开', async () => {
+    const port = await freePort()
+    server = createServer()
+    const listener = new ConsoleListener({ server, port, interfaces })
+    await listener.start(true)
+    const results = ['192.168.1.9', '100.100.1.1', '127.0.0.1', '8.8.8.8', '::ffff:1.1.1.1'].map((address) => {
+      const socket = fakeSocket(address)
+      server?.listeners('connection')[0]?.call(server, socket)
+      return socket.destroyed
+    })
+    expect(results).toEqual([false, false, false, true, true])
+  })
+})
+
+describe('从内网直连来的请求', () => {
+  const request = (remoteAddress: string, userAgent?: string) =>
+    ({
+      socket: { remoteAddress },
+      headers: userAgent ? { 'user-agent': userAgent } : {},
+    }) as unknown as IncomingMessage
+
+  it('本机来的（含 tailscale serve 转进来的）照旧', () => {
+    expect(directAccessOf(request('127.0.0.1'))).toBe('local')
+    expect(directAccessOf(request('::ffff:127.0.0.1', 'Mozilla/5.0 Chrome/142'))).toBe('local')
+  })
+
+  it('别的地址来的：桌面客户端放行，浏览器给"只给桌面客户端用"', () => {
+    expect(directAccessOf(request('192.168.1.9', 'Mozilla/5.0 Electron/45.4.1 DFSConsoleClient/0.1.0'))).toBe('client')
+    expect(directAccessOf(request('192.168.1.9', 'Mozilla/5.0 Chrome/142'))).toBe('browser')
+    expect(directAccessOf(request('100.100.1.1'))).toBe('browser')
+  })
+})

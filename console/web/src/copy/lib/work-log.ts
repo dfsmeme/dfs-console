@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const workLogCopy = bilingual({
+  zh: {
+    commands: (count: number) => `运行 ${count} 条命令`,
+    reads: (count: number) => `读取 ${count} 个文件`,
+    edits: (count: number) => `修改 ${count} 个文件`,
+    tools: (count: number) => `调用 ${count} 次工具`,
+    thinking: '思考',
+    withRest: (value: string, rest: number) => `${value}，另有 ${rest} 步`,
+    sep: '，',
+    failed: (failed: number) => `其中 ${failed} 步失败`,
+    stopped: (stopped: number) => `${stopped} 步已停止`,
+    runningCommand: '正在运行命令',
+    readingFiles: '正在读取文件',
+    editingFiles: '正在修改文件',
+    callingTool: '正在调用工具',
+    thinkingNow: '正在思考',
+    listSep: '、',
+  },
+  en: {
+    commands: (count: number) => `Ran ${count} ${count === 1 ? 'command' : 'commands'}`,
+    reads: (count: number) => `Read ${count} ${count === 1 ? 'file' : 'files'}`,
+    edits: (count: number) => `Edited ${count} ${count === 1 ? 'file' : 'files'}`,
+    tools: (count: number) => `Called tools ${count} ${count === 1 ? 'time' : 'times'}`,
+    thinking: 'Thinking',
+    withRest: (value: string, rest: number) => `${value}, and ${rest} more ${rest === 1 ? 'step' : 'steps'}`,
+    sep: ', ',
+    failed: (failed: number) => `${failed} ${failed === 1 ? 'step' : 'steps'} failed`,
+    stopped: (stopped: number) => `${stopped} ${stopped === 1 ? 'step' : 'steps'} stopped`,
+    runningCommand: 'Running command',
+    readingFiles: 'Reading files',
+    editingFiles: 'Editing files',
+    callingTool: 'Calling tool',
+    thinkingNow: 'Thinking',
+    listSep: ', ',
+  },
+})

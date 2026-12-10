@@ -1,0 +1,70 @@
+{
+  "agent/climb.md": {
+    "zh": "79b0fb194426f913",
+    "en": "5b107b22d948a07e"
+  },
+  "agent/flow.md": {
+    "zh": "00c3a995a73af099",
+    "en": "b1fb5c3ed91d6522"
+  },
+  "agent/notes.md": {
+    "zh": "a722b0607f257992",
+    "en": "c2e100e7ede27e36"
+  },
+  "server/agent-text/climb-plan.ts": {
+    "zh": "0fa9fb92f5f00577",
+    "en": "3b82462a8597bbad"
+  },
+  "server/agent-text/climb-service.ts": {
+    "zh": "800ad214861f21f3",
+    "en": "e71ebcf26e53a3a5"
+  },
+  "server/agent-text/context.ts": {
+    "zh": "b8dc8f5c1d5a97b4",
+    "en": "4940ddbed13b6201"
+  },
+  "server/agent-text/mcp-guide.ts": {
+    "zh": "17172356efa5134c",
+    "en": "d90dab95c1f004d7"
+  },
+  "server/agent-text/mcp.ts": {
+    "zh": "df1e316f545ec6ee",
+    "en": "f1a995de714e87e8"
+  },
+  "skills/storyboard-animatic/SKILL.md": {
+    "zh": "e41ffe5cb8241878",
+    "en": "60015b90c7813dd5"
+  },
+  "skills/storyboard-climb/SKILL.md": {
+    "zh": "8acef86103edabd2",
+    "en": "c50cbf7f4f5a251c"
+  },
+  "skills/storyboard-design/SKILL.md": {
+    "zh": "c70f7fe64869f7fd",
+    "en": "c14aa15a4fddc8ed"
+  },
+  "skills/storyboard-rough/SKILL.md": {
+    "zh": "65abaca870dd70b7",
+    "en": "cbcff0f22baddce5"
+  },
+  "web/src/agent-text/board/climb-text.ts": {
+    "zh": "afbdd2e47ca52a78",
+    "en": "1e3aa63b4f9a0bc7"
+  },
+  "web/src/agent-text/board/comments.ts": {
+    "zh": "7a53e11dd69fc37a",
+    "en": "3079f6a611996bcf"
+  },
+  "web/src/agent-text/board/design.ts": {
+    "zh": "a0857a1a7589aa95",
+    "en": "794519f1650b543c"
+  },
+  "web/src/agent-text/board/page.ts": {
+    "zh": "fe9d563f475d1e12",
+    "en": "9bea0af5ab68aab3"
+  },
+  "web/src/agent-text/board/script-side.ts": {
+    "zh": "edeb7e9a0a9a6287",
+    "en": "32a42fbb78893c88"
+  }
+}

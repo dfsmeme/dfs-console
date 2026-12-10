@@ -1,0 +1,182 @@
+{
+  "id": "storyboard",
+  "name": {
+    "zh": "分镜",
+    "en": "Storyboard"
+  },
+  "description": {
+    "zh": "一条条粗分镜，每条拆成几个镜头、各一张关键帧",
+    "en": "Panels, each split into shots with one keyframe per shot"
+  },
+  "icon": "layout-list",
+  "scope": "project",
+  "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "events": {
+    "path": "api/host-events"
+  },
+  "view": "",
+  "mcp": "mcp",
+  "windows": [
+    {
+      "id": "climb",
+      "name": {
+        "zh": "爬坡建议",
+        "en": "Hill climb proposals"
+      },
+      "icon": "list-checks",
+      "view": "",
+      "key": "climb",
+      "newTab": false
+    }
+  ],
+  "climb": {
+    "target": "storyboard",
+    "name": {
+      "zh": "分镜",
+      "en": "Storyboard"
+    },
+    "result": "proposal",
+    "dimensions": [
+      {
+        "id": "subject",
+        "name": {
+          "zh": "视觉主语和拆分",
+          "en": "Visual subject and split"
+        }
+      },
+      {
+        "id": "pacing",
+        "name": {
+          "zh": "时长和节奏",
+          "en": "Length and pacing"
+        }
+      },
+      {
+        "id": "transition",
+        "name": {
+          "zh": "转场的搭配",
+          "en": "Transition choices"
+        }
+      },
+      {
+        "id": "visual",
+        "name": {
+          "zh": "画面描述清不清楚",
+          "en": "Clear visual descriptions"
+        }
+      },
+      {
+        "id": "material",
+        "name": {
+          "zh": "配图素材够不够",
+          "en": "Enough supporting assets"
+        }
+      }
+    ],
+    "scopeHint": {
+      "zh": "粗分镜的 ID",
+      "en": "Panel ID"
+    },
+    "scope": "api/climb/scope",
+    "capture": "api/climb/capture",
+    "window": "climb"
+  },
+  "turnUndo": "api/turn-undo",
+  "projectDelete": "api/project-delete",
+  "agentGuide": [
+    {
+      "file": "agent/flow.md",
+      "title": {
+        "zh": "做片子的流程",
+        "en": "Video workflow"
+      },
+      "summary": {
+        "zh": "常见的步骤和各步的 skill，步骤行由工作台照环节生成",
+        "en": "Common steps and the skill for each; the console builds the step lines from the stages"
+      },
+      "flow": true
+    },
+    {
+      "file": "agent/notes.md",
+      "title": {
+        "zh": "主风格和底线",
+        "en": "Main style and hard rules"
+      },
+      "summary": {
+        "zh": "每一步先读主风格的这一环节，风格优先，几条底线不让",
+        "en": "Read the main style for each stage first; the style wins, except for a few hard rules"
+      }
+    },
+    {
+      "file": "agent/climb.md",
+      "title": {
+        "zh": "爬坡",
+        "en": "Hill climb"
+      },
+      "summary": {
+        "zh": "给分镜、样片爬坡时用 hill_climb_prepare，先读哪个 skill",
+        "en": "Use hill_climb_prepare to climb panels or the sample, and which skill to read first"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "rough",
+      "name": {
+        "zh": "拆粗分镜",
+        "en": "Panels"
+      },
+      "summary": {
+        "zh": "把文案拆成粗分镜：口播、画面描述、配图素材",
+        "en": "Split the script into panels: voiceover, visual description, supporting assets"
+      },
+      "example": {
+        "zh": "把这篇文案拆成粗分镜",
+        "en": "Split this script into panels"
+      },
+      "order": 10,
+      "skill": "storyboard-rough"
+    },
+    {
+      "id": "design",
+      "name": {
+        "zh": "设计镜头",
+        "en": "Design shots"
+      },
+      "summary": {
+        "zh": "把粗分镜拆成镜头，画关键帧，定怎么动、怎么接",
+        "en": "Split panels into shots, draw keyframes, decide motion and transitions"
+      },
+      "guide": {
+        "zh": "条数多时照 skill 先做一条样板请负责人看，再分组派子对话并行做",
+        "en": "With many panels, follow the skill: make one sample panel for the user to review, then split into groups for child chats"
+      },
+      "example": {
+        "zh": "给第 1–3 条分镜设计镜头",
+        "en": "Design shots for panels 1–3"
+      },
+      "order": 20,
+      "skill": "storyboard-design"
+    },
+    {
+      "id": "animatic",
+      "name": {
+        "zh": "做样片",
+        "en": "Sample"
+      },
+      "summary": {
+        "zh": "在项目的工程里按镜头顺序把整片写成一条连续的动画",
+        "en": "Build the whole video as one continuous animation in the project, shot by shot"
+      },
+      "example": {
+        "zh": "把设计好的镜头做成样片",
+        "en": "Turn the designed shots into a sample"
+      },
+      "order": 30,
+      "skill": "storyboard-animatic",
+      "engines": ["hyperframes", "remotion"]
+    }
+  ],
+  "skills": "skills"
+}

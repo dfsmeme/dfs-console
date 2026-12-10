@@ -1,0 +1,109 @@
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+export type Database = DatabaseSync
+
+export const DB_FILE = 'assets.db'
+const SCHEMA_VERSION = 1
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS assets (
+  id TEXT PRIMARY KEY,
+  hash TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  guessed_kind TEXT NOT NULL,
+  file_key TEXT NOT NULL,
+  ext TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  media TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  duration REAL,
+  width INTEGER,
+  height INTEGER,
+  info TEXT NOT NULL,
+  project_id TEXT,
+  source_path TEXT,
+  folder_path TEXT,
+  uploaded_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assets_by_time ON assets (uploaded_at);
+CREATE TABLE IF NOT EXISTS asset_projects (
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (asset_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS asset_projects_by_project ON asset_projects (project_id);
+CREATE TABLE IF NOT EXISTS asset_refs (
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE RESTRICT,
+  project_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  registered_at INTEGER NOT NULL,
+  PRIMARY KEY (asset_id, project_id, path)
+);
+CREATE INDEX IF NOT EXISTS asset_refs_by_project ON asset_refs (project_id);
+CREATE TABLE IF NOT EXISTS asset_renders (
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  round INTEGER NOT NULL,
+  composition TEXT NOT NULL,
+  note TEXT NOT NULL,
+  rendered_at INTEGER NOT NULL,
+  PRIMARY KEY (asset_id, project_id, round)
+);
+CREATE TABLE IF NOT EXISTS uploads (
+  id TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mime_type TEXT,
+  project_id TEXT,
+  folder_path TEXT,
+  part_key TEXT NOT NULL,
+  state TEXT NOT NULL,
+  asset_id TEXT,
+  duplicate INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS uploads_by_fingerprint ON uploads (fingerprint, state);
+`
+
+const ADDED_COLUMNS = [
+  { table: 'assets', column: 'folder_path', type: 'TEXT' },
+  { table: 'uploads', column: 'folder_path', type: 'TEXT' },
+] as const
+
+function addMissingColumns(db: Database) {
+  for (const { table, column, type } of ADDED_COLUMNS) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    if (!columns.some((entry) => entry.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+}
+
+export function openDatabase(file: string): Database {
+  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
+  const db = new DatabaseSync(file, { timeout: 5000 })
+  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA foreign_keys = ON')
+  db.exec(SCHEMA)
+  addMissingColumns(db)
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
+  return db
+}
+
+export function transaction<T>(db: Database, run: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = run()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}

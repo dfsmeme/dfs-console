@@ -1,0 +1,837 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type ConsoleEvent, type PickInfo, THREAD_TITLE_MAX, type ThreadEvent } from '../../shared/api.ts'
+import { timecode } from '../../shared/timecode.ts'
+import type { ApprovalAnswer } from '../agents/types.ts'
+import { type Database, openDataDir } from '../db.ts'
+import { EventHub } from '../events.ts'
+import { MediaStore } from '../media.ts'
+import { FakeProvider, type FakeSession, tempDir, until } from '../testing.ts'
+import {
+  Conversations,
+  CREATED_GRACE_MS,
+  displayItem,
+  displayRequest,
+  EMPTY_MESSAGE,
+  EMPTY_TITLE_MESSAGE,
+  IMAGE_TYPE_MESSAGE,
+  providerDisabledMessage,
+  RESTART_APPROVAL_NOTICE,
+  RESTART_TURN_ERROR,
+  STEER_BUSY_MESSAGE,
+  TEXT_FLUSH_MS,
+  ThreadError,
+  TURN_BUSY_MESSAGE,
+} from './conversations.ts'
+import { pickPrompt } from './pick-prompt.ts'
+
+const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
+
+let db: Database
+let data: ReturnType<typeof tempDir>
+let hub: EventHub
+let hubEvents: ConsoleEvent[]
+let provider: FakeProvider
+let conversations: Conversations
+
+function make() {
+  return new Conversations({
+    db,
+    hub,
+    providers: [provider],
+    media: new MediaStore(`${data.dir}/media`),
+    projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+  })
+}
+
+beforeEach(() => {
+  data = tempDir()
+  db = openDataDir(data.dir)
+  hub = new EventHub()
+  hubEvents = []
+  hub.subscribe((event) => hubEvents.push(event))
+  provider = new FakeProvider()
+  conversations = make()
+})
+
+afterEach(async () => {
+  vi.useRealTimers()
+  await conversations.shutdown()
+  db.close()
+  data.remove()
+})
+
+function events(threadId: string) {
+  return conversations.store.eventsAfter(threadId, 0)
+}
+
+async function newThread(text = '把 C6 的标注改小') {
+  const thread = await conversations.create(PROJECT, {
+    provider: 'claude',
+    model: 'haiku',
+    permissionMode: 'supervised',
+    text,
+  })
+  return { thread, session: provider.sessions.at(-1) as FakeSession }
+}
+
+describe('对话', () => {
+  it('新建对话：记下用户消息和这一轮开始，助手在工程目录里工作，第一轮用我们分配的会话 ID', async () => {
+    const { thread, session } = await newThread()
+    expect(thread).toMatchObject({
+      projectId: PROJECT,
+      provider: 'claude',
+      title: '把 C6 的标注改小',
+      state: 'running',
+    })
+    expect(session.ctx).toMatchObject({ cwd: '/work/video', providerSessionId: 'session-1', resume: false })
+    expect(session.turns).toEqual([
+      {
+        turnId: expect.stringMatching(/^turn_/),
+        text: '把 C6 的标注改小',
+        images: [],
+        model: 'haiku',
+        permissionMode: 'supervised',
+        traits: { effort: null, fast: false, ultracode: false },
+      },
+    ])
+    expect(events(thread.id).map((event) => [event.kind, event.data])).toEqual([
+      ['item', { type: 'user', text: '把 C6 的标注改小' }],
+      ['turn', { type: 'started' }],
+    ])
+    expect(hubEvents.at(-1)).toMatchObject({ type: 'thread', thread: { id: thread.id, state: 'running' } })
+  })
+
+  it('开会话时带上告诉助手视图链接怎么写的说明，写明这个对话的地址', async () => {
+    const { thread, session } = await newThread()
+    expect(session.ctx.instructions).toContain(`这个对话是 /t/${thread.id}`)
+  })
+
+  it('对话按项目分开，按最近更新排', async () => {
+    const first = await newThread('第一个')
+    first.session.ctx.sink.turnEnded({ status: 'completed' })
+    const second = await newThread('第二个')
+    expect(conversations.list(PROJECT).map((thread) => thread.title)).toEqual(['第二个', '第一个'])
+    expect(conversations.list('prj_01ARYZ6S41TSV4RRFFQ69G5FAW')).toEqual([])
+    expect(second.thread.id).not.toBe(first.thread.id)
+  })
+
+  it('新对话默认用上次的选择，每个 provider 记住自己的模型', async () => {
+    await newThread()
+    const thread = conversations.list(PROJECT)[0]
+    await conversations.updateSettings(thread.id, { permissionMode: 'full-access', model: 'sonnet' })
+    expect(conversations.defaults()).toEqual({
+      provider: 'claude',
+      permissionMode: 'full-access',
+      models: { claude: 'sonnet' },
+      efforts: {},
+    })
+  })
+
+  it('推理强度、快、Ultracode 每个对话各记各的，下一轮按选的发；新对话的推理强度用上次的', async () => {
+    const created = await conversations.create(PROJECT, {
+      provider: 'claude',
+      model: 'opus',
+      permissionMode: 'supervised',
+      effort: 'xhigh',
+      fast: true,
+      ultracode: true,
+      text: '一',
+    })
+    const first = provider.sessions.at(-1) as FakeSession
+    expect(created).toMatchObject({ effort: 'xhigh', fast: true, ultracode: true })
+    expect(first.turns[0].traits).toEqual({ effort: 'xhigh', fast: true, ultracode: true })
+    expect(conversations.defaults().efforts).toEqual({ claude: 'xhigh' })
+
+    const other = await newThread('另一个')
+    expect(other.thread).toMatchObject({ effort: null, fast: false, ultracode: false })
+
+    first.ctx.sink.turnEnded({ status: 'completed' })
+    const updated = await conversations.updateSettings(created.id, { effort: 'low', fast: false })
+    expect(updated).toMatchObject({ effort: 'low', fast: false, ultracode: true })
+    expect(conversations.defaults().efforts).toEqual({ claude: 'low' })
+    await conversations.send(created.id, { text: '二' })
+    expect(first.turns[1].traits).toEqual({ effort: 'low', fast: false, ultracode: true })
+
+    await conversations.updateSettings(created.id, { effort: null })
+    expect(conversations.get(created.id)).toMatchObject({ effort: null })
+    expect(conversations.defaults().efforts).toEqual({ claude: 'model' })
+    await conversations.updateSettings(created.id, { ultracode: false })
+    expect(conversations.defaults().efforts).toEqual({ claude: 'model' })
+  })
+
+  it('Codex 没有上次选的推理强度时，用 DFS_CONSOLE_CODEX_EFFORT 给的初始档；选过就照选的', async () => {
+    await conversations.shutdown()
+    conversations = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+      initialEffort: (id) => (id === 'codex' ? 'low' : null),
+    })
+    expect(conversations.defaults().efforts).toEqual({ codex: 'low' })
+    conversations.rememberDefaults({ provider: 'codex', model: 'gpt-mini', permissionMode: 'supervised', effort: null })
+    expect(conversations.defaults().efforts).toEqual({ codex: 'model' })
+    conversations.rememberDefaults({
+      provider: 'codex',
+      model: 'gpt-mini',
+      permissionMode: 'supervised',
+      effort: 'high',
+    })
+    expect(conversations.defaults().efforts).toEqual({ codex: 'high' })
+  })
+
+  it('一轮没结束不能再发；结束后可以接着发，用 resume 不重新开会话', async () => {
+    const { thread, session } = await newThread()
+    await expect(conversations.send(thread.id, '再来')).rejects.toBeInstanceOf(ThreadError)
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, '再来')
+    expect(session.turns).toHaveLength(2)
+    expect(provider.sessions).toHaveLength(1)
+  })
+
+  it('文字增量每 50 毫秒合并一次，事件里是到目前为止的全文；结束时立刻写', async () => {
+    const { thread, session } = await newThread()
+    const before = events(thread.id).length
+    session.ctx.sink.item('msg:text:0', { type: 'assistant', text: '把', streaming: true }, true)
+    session.ctx.sink.item('msg:text:0', { type: 'assistant', text: '把标注', streaming: true }, true)
+    session.ctx.sink.item('msg:text:0', { type: 'assistant', text: '把标注改小了', streaming: true }, true)
+    expect(events(thread.id)).toHaveLength(before)
+    await new Promise((resolve) => setTimeout(resolve, TEXT_FLUSH_MS + 30))
+    const flushed = events(thread.id).slice(before)
+    expect(flushed.map((event) => event.data)).toEqual([{ type: 'assistant', text: '把标注改小了', streaming: true }])
+    session.ctx.sink.item('msg:text:0', { type: 'assistant', text: '把标注改小了。', streaming: true }, true)
+    session.ctx.sink.item('tool', { type: 'command', command: 'ls', output: '', exitCode: null, status: 'running' })
+    const ordered = events(thread.id).slice(before + 1)
+    expect(ordered.map((event) => event.itemId)).toEqual(['msg:text:0', 'tool'])
+  })
+
+  it('助手的循环不管有没有浏览器连着都写事件', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.item('cmd', {
+      type: 'command',
+      command: 'pnpm tsc',
+      output: '',
+      exitCode: null,
+      status: 'running',
+    })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    expect(events(thread.id).map((event) => event.kind)).toEqual(['item', 'turn', 'item', 'turn'])
+    expect(conversations.summary(conversations.get(thread.id)).state).toBe('idle')
+  })
+})
+
+describe('批准', () => {
+  it('等批准时对话标成等批准；批准后记一条已处理，助手拿到回答', async () => {
+    const { thread, session } = await newThread()
+    const answer = session.ctx.sink.approval('toolu_1', {
+      kind: 'command',
+      command: 'rm -rf out',
+      cwd: null,
+      reason: null,
+    })
+    const pending = events(thread.id).at(-1) as Extract<ThreadEvent, { kind: 'approval' }>
+    expect(pending).toMatchObject({
+      kind: 'approval',
+      data: { state: 'pending', itemId: 'toolu_1', kind: 'command', command: 'rm -rf out' },
+    })
+    expect(conversations.summary(conversations.get(thread.id)).state).toBe('waiting')
+    expect(hubEvents.at(-1)).toMatchObject({ type: 'thread', thread: { state: 'waiting' } })
+    conversations.respond(pending.itemId, { decision: 'decline', feedback: '先备份' })
+    await expect(answer).resolves.toEqual({ decision: 'decline', feedback: '先备份' })
+    expect(events(thread.id).at(-1)).toMatchObject({
+      kind: 'approval',
+      itemId: pending.itemId,
+      data: { state: 'resolved', decision: 'decline', feedback: '先备份' },
+    })
+    expect(conversations.summary(conversations.get(thread.id)).state).toBe('running')
+    expect(() => conversations.respond(pending.itemId, { decision: 'accept', feedback: null })).toThrow(ThreadError)
+  })
+
+  it('问题卡片：回答对不上问题时拒绝、卡片还在；答对了记下回答，助手拿到', async () => {
+    const { thread, session } = await newThread()
+    const answer = session.ctx.sink.approval('toolu_q', {
+      kind: 'question',
+      questions: [
+        {
+          header: '风格',
+          question: '用哪种？',
+          multiSelect: false,
+          options: [
+            { label: '科技蓝', description: '' },
+            { label: '极简白', description: '' },
+          ],
+        },
+      ],
+    })
+    const pending = events(thread.id).at(-1) as Extract<ThreadEvent, { kind: 'approval' }>
+    expect(conversations.summary(conversations.get(thread.id)).state).toBe('waiting')
+    const respond = (answers: ApprovalAnswer['answers']) =>
+      conversations.respond(pending.itemId, { decision: 'accept', feedback: null, answers })
+    expect(() => respond(undefined)).toThrow(ThreadError)
+    expect(() => respond([{ picked: ['霓虹'], other: null, note: null }])).toThrow(ThreadError)
+    expect(() => respond([{ picked: ['科技蓝'], other: '都要', note: null }])).toThrow('"风格"只能选一个')
+    expect(() => respond([{ picked: [], other: '  ', note: null }])).toThrow('"风格"尚未回答')
+    respond([{ picked: ['科技蓝'], other: null, note: ' 字大一点 ' }])
+    const answers = [{ picked: ['科技蓝'], other: null, note: '字大一点' }]
+    await expect(answer).resolves.toEqual({ decision: 'accept', feedback: null, answers })
+    expect(events(thread.id).at(-1)).toMatchObject({
+      kind: 'approval',
+      itemId: pending.itemId,
+      data: { state: 'resolved', decision: 'accept', answers },
+    })
+  })
+
+  it('停止时等批准的请求按取消处理，这一轮记成被停止', async () => {
+    const { thread, session } = await newThread()
+    const answer = session.ctx.sink.approval(null, { kind: 'tool', name: 'WebFetch', input: '{}', reason: null })
+    await conversations.stop(thread.id)
+    await expect(answer).resolves.toEqual<ApprovalAnswer>({ decision: 'cancel', feedback: null })
+    expect(session.stops).toBe(1)
+    expect(
+      events(thread.id)
+        .slice(-2)
+        .map((event) => event.data),
+    ).toEqual([
+      { state: 'resolved', decision: 'cancel', feedback: null },
+      { type: 'interrupted', reason: null },
+    ])
+  })
+
+  it('适配器撤回请求（signal 中止）时按取消记下', async () => {
+    const { thread, session } = await newThread()
+    const abort = new AbortController()
+    const answer = session.ctx.sink.approval(
+      null,
+      { kind: 'command', command: 'ls', cwd: null, reason: null },
+      abort.signal,
+    )
+    abort.abort()
+    await expect(answer).resolves.toMatchObject({ decision: 'cancel' })
+    expect(events(thread.id).at(-1)?.data).toMatchObject({ state: 'resolved', decision: 'cancel' })
+  })
+
+  it('改权限模式和模型立即交给适配器', async () => {
+    const { thread, session } = await newThread()
+    const updated = await conversations.updateSettings(thread.id, { permissionMode: 'auto' })
+    expect(updated.permissionMode).toBe('auto')
+    expect(session.modes).toEqual(['auto'])
+    await conversations.updateSettings(thread.id, { model: 'sonnet' })
+    expect(session.models).toEqual(['sonnet'])
+  })
+})
+
+describe('显示', () => {
+  it('工程目录里的路径显示成相对路径，命令在工程目录里跑时不再重复写目录', () => {
+    expect(
+      displayItem(
+        {
+          type: 'file_change',
+          changes: [{ path: '/work/video/remotion/src/a.tsx', kind: 'update', diff: null }],
+          status: 'running',
+        },
+        '/work/video',
+      ),
+    ).toMatchObject({ changes: [{ path: 'remotion/src/a.tsx' }] })
+    expect(
+      displayItem({ type: 'file_read', tool: 'Read', target: '/etc/hosts', status: 'completed' }, '/work/video'),
+    ).toMatchObject({
+      target: '/etc/hosts',
+    })
+    expect(
+      displayRequest({ kind: 'command', command: 'ls', cwd: '/work/video', reason: null }, '/work/video'),
+    ).toMatchObject({ cwd: null })
+  })
+})
+
+describe('服务重启', () => {
+  it('没处理的批准作废并在对话里说明，没结束的一轮记成失败，之后用 resume 续上', async () => {
+    const { thread, session } = await newThread()
+    void session.ctx.sink.approval('toolu_1', { kind: 'command', command: 'rm x', cwd: null, reason: null })
+    const restarted = make()
+    restarted.recover()
+    const tail = events(thread.id).slice(-3)
+    expect(tail.map((event) => event.data)).toEqual([
+      { state: 'resolved', decision: 'expired', feedback: null },
+      { type: 'notice', tone: 'warning', text: RESTART_APPROVAL_NOTICE() },
+      { type: 'failed', error: RESTART_TURN_ERROR() },
+    ])
+    restarted.recover()
+    expect(events(thread.id).slice(-3)).toEqual(tail)
+    await restarted.send(thread.id, '接着做')
+    expect(provider.sessions.at(-1)?.ctx).toMatchObject({ resume: true, providerSessionId: 'session-1' })
+    await restarted.shutdown()
+  })
+})
+
+const PICK: PickInfo = {
+  composition: { id: 'Main', width: 1920, height: 1080, fps: 30, durationInFrames: 900 },
+  frame: 45,
+  target: { kind: 'element', name: '<span>', at: { file: 'remotion/src/hook.tsx', line: 383, column: 11 } },
+  components: [
+    {
+      name: 'EqPlate',
+      at: { file: 'remotion/src/hook.tsx', line: 267, column: 7 },
+      returns: { file: 'remotion/src/hook.tsx', line: 373, column: 5 },
+    },
+    { name: 'Film', at: null, returns: { file: 'remotion/src/Film.tsx', line: 34, column: 5 } },
+  ],
+  text: '投流',
+  box: { x: 1010.4, y: 80, width: 120, height: 90 },
+}
+
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64')
+
+function pointed(text = '把投流两个字改小') {
+  return { text, pick: PICK, images: [{ data: JPEG, mimeType: 'image/jpeg' }] }
+}
+
+function steerItems(threadId: string) {
+  return events(threadId)
+    .filter((event) => event.kind === 'item' && event.itemId.startsWith('user:steer_'))
+    .map((event) => [event.turnId, event.data])
+}
+
+describe('带选中信息的消息', () => {
+  it('对话里记负责人写的话、选中信息和截图；给助手的是拼好的说明和图片文件', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const sent = await conversations.send(thread.id, pointed())
+    expect(sent.delivery).toBe('turn')
+    const user = events(thread.id).findLast((event) => event.kind === 'item' && event.data.type === 'user')
+    expect(user?.data).toEqual({
+      type: 'user',
+      text: '把投流两个字改小',
+      pick: PICK,
+      images: [{ hash: expect.stringMatching(/^[0-9a-f]{64}$/), mimeType: 'image/jpeg', caption: null }],
+    })
+    const request = session.turns.at(-1)
+    expect(request?.text).toBe(pickPrompt(PICK, '把投流两个字改小', true))
+    expect(request?.images).toEqual([
+      { mimeType: 'image/jpeg', data: JPEG, path: expect.stringMatching(/media\/[0-9a-f]{64}\.jpg$/) },
+    ])
+  })
+
+  it('不收别的图片格式', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await expect(
+      conversations.send(thread.id, { text: '看看', images: [{ data: JPEG, mimeType: 'image/gif' }] }),
+    ).rejects.toThrow(IMAGE_TYPE_MESSAGE())
+  })
+
+  it('新建对话时也能带', async () => {
+    const thread = await conversations.create(PROJECT, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'auto',
+      ...pointed('把投流改小'),
+    })
+    expect(thread.title).toBe('把投流改小')
+    expect(provider.sessions.at(-1)?.turns[0]?.text).toContain('写在：remotion/src/hook.tsx:383:11')
+  })
+})
+
+const CARD = { title: '审片批注 · C8 选题 · 1 条批注', text: '审片批注：C8 选题（共 1 场）\n批注：\n1. 标题字太小' }
+const SWAP = { title: '换素材 · film.mp4 → m03.mp4', text: '选中的这段视频：film.mp4' }
+const IMAGE = { data: JPEG, mimeType: 'image/jpeg' }
+const SAVED = { hash: expect.stringMatching(/^[0-9a-f]{64}$/), mimeType: 'image/jpeg', caption: null }
+
+function lastUser(threadId: string) {
+  return events(threadId).findLast((event) => event.kind === 'item' && event.data.type === 'user')?.data
+}
+
+describe('交接卡片', () => {
+  it('一张卡片：全文接在负责人写的话前面交给助手；对话里分开记，截图跟着卡片存', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, { text: '先改第一条', cards: [{ ...CARD, images: [IMAGE] }] })
+    expect(lastUser(thread.id)).toEqual({ type: 'user', text: '先改第一条', cards: [{ ...CARD, images: [SAVED] }] })
+    expect(session.turns.at(-1)?.text).toBe(`${CARD.text}\n\n先改第一条`)
+    expect(session.turns.at(-1)?.images).toHaveLength(1)
+  })
+
+  it('一张卡片、负责人没写话时只发卡片；带选中信息时负责人写的话是要做的，卡片的全文只作附带的说明', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, { text: '', cards: [CARD] })
+    expect(session.turns.at(-1)?.text).toBe(CARD.text)
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const pickCard = {
+      title: '选中 · 投流',
+      text: 'Title「投流」 · hook.tsx:3 · 第 45 帧',
+      pick: PICK,
+      images: [IMAGE],
+    }
+    await conversations.send(thread.id, { text: '字号小一点', cards: [pickCard] })
+    const prompt = session.turns.at(-1)?.text ?? ''
+    expect(prompt).toBe(pickPrompt(PICK, '字号小一点', true, 'Title「投流」 · hook.tsx:3 · 第 45 帧'))
+    expect(prompt.endsWith('选中时附的说明：\nTitle「投流」 · hook.tsx:3 · 第 45 帧\n\n要做的：\n字号小一点')).toBe(
+      true,
+    )
+    expect(lastUser(thread.id)).toMatchObject({ cards: [{ title: '选中 · 投流', pick: PICK, images: [SAVED] }] })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, { text: '', cards: [{ ...pickCard, text: '把投流两个字改小' }] })
+    expect(session.turns.at(-1)?.text).toBe(pickPrompt(PICK, '把投流两个字改小', true))
+  })
+
+  it('几张卡片：一张一段，截图按先后编号、写明哪张是哪张卡片的，最后是负责人写的话', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, {
+      text: '标题字小一点\n把这段换成 m03.mp4',
+      cards: [
+        { title: '选中 · 投流', text: '选中 · 投流', pick: PICK, images: [IMAGE], request: '标题字小一点' },
+        { ...SWAP, request: '把这段换成 m03.mp4' },
+        { ...CARD, images: [IMAGE, IMAGE, IMAGE], omittedImages: 2 },
+      ],
+    })
+    const prompt = session.turns.at(-1)?.text ?? ''
+    expect(
+      prompt.startsWith(
+        '[这条消息带了 3 张交接卡片，按填进对话的先后列出；最后是负责人写的话]\n\n—— 卡片 1：选中 · 投流 ——\n',
+      ),
+    ).toBe(true)
+    expect(prompt).toContain('写在：remotion/src/hook.tsx:383:11')
+    expect(prompt).toContain('附图第 1 张是这一帧的截图，红框框出了选中的这一处。')
+    expect(prompt).not.toContain('选中时附的说明')
+    expect(prompt).toContain('负责人为这张卡片写的（也在最后负责人写的话里）：\n标题字小一点')
+    expect(prompt).toContain(`—— 卡片 2：${SWAP.title} ——\n${SWAP.text}\n负责人为这张卡片写的`)
+    expect(prompt).toContain(
+      `—— 卡片 3：${CARD.title} ——\n${CARD.text}\n附图第 2–4 张是这张卡片带的截图。这张卡片还有 2 张截图没有附上（一条消息最多带 4 张）。`,
+    )
+    expect(prompt.endsWith('\n\n负责人写的话（要做的）：\n标题字小一点\n把这段换成 m03.mp4')).toBe(true)
+    expect(session.turns.at(-1)?.images).toHaveLength(4)
+    expect(lastUser(thread.id)).toEqual({
+      type: 'user',
+      text: '标题字小一点\n把这段换成 m03.mp4',
+      cards: [
+        { title: '选中 · 投流', text: '选中 · 投流', pick: PICK, images: [SAVED] },
+        SWAP,
+        { ...CARD, images: [SAVED, SAVED, SAVED], omittedImages: 2 },
+      ],
+    })
+  })
+
+  it('几张卡片、负责人没写话：按每张卡片的内容去做', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, { text: ' ', cards: [CARD, SWAP] })
+    expect(session.turns.at(-1)?.text.endsWith(`${SWAP.text}\n\n负责人没有另外写话：按上面每张卡片的内容去做。`)).toBe(
+      true,
+    )
+  })
+
+  it('新建对话：负责人写了话用这句话起名，只有卡片时用第一张卡片的主体；什么都没写的不收', async () => {
+    const worded = await conversations.create(PROJECT, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'auto',
+      text: '标题字号改大',
+      cards: [CARD],
+    })
+    expect(worded.title).toBe('标题字号改大')
+    const thread = await conversations.create(PROJECT, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'auto',
+      text: '',
+      cards: [CARD, SWAP],
+    })
+    expect(thread.title).toBe('C8 选题')
+    provider.sessions.at(-1)?.ctx.sink.turnEnded({ status: 'completed' })
+    await expect(conversations.send(thread.id, { text: '  ' })).rejects.toThrow(EMPTY_MESSAGE())
+  })
+
+  it('插话也带着几张卡片', async () => {
+    const { thread, session } = await newThread()
+    await conversations.send(thread.id, { text: '顺便', cards: [CARD, SWAP] }, { steer: true })
+    expect(steerItems(thread.id).at(-1)?.[1]).toMatchObject({ text: '顺便', cards: [CARD, SWAP], steer: 'pending' })
+    expect(session.steers.at(-1)?.request.text).toContain('—— 卡片 2：')
+  })
+})
+
+describe('改名', () => {
+  it('改成负责人写的标题，去掉多余的空白，推给页面', async () => {
+    const { thread } = await newThread()
+    const renamed = conversations.rename(thread.id, '  E1   标题字号 ')
+    expect(renamed.title).toBe('E1 标题字号')
+    expect(conversations.list(PROJECT).find((entry) => entry.id === thread.id)?.title).toBe('E1 标题字号')
+  })
+
+  it('空的不收，太长的截到上限', async () => {
+    const { thread } = await newThread()
+    expect(() => conversations.rename(thread.id, '   ')).toThrow(EMPTY_TITLE_MESSAGE())
+    expect(Array.from(conversations.rename(thread.id, '长'.repeat(THREAD_TITLE_MAX + 9)).title)).toHaveLength(
+      THREAD_TITLE_MAX,
+    )
+  })
+})
+
+describe('给助手的说明', () => {
+  it('写明合成、帧和时间码、选中的是什么、写在哪、所在组件和位置', () => {
+    const text = pickPrompt(PICK, '把投流两个字改小', true)
+    expect(text).toContain('合成：Main（1920×1080，30 fps），第 45 帧（1.50 秒，00:00:01:15）')
+    expect(text).toContain('选中：<span>，画面上的文字"投流"')
+    expect(text).toContain('写在：remotion/src/hook.tsx:383:11')
+    expect(text).toContain(
+      '- EqPlate：在 remotion/src/hook.tsx:267:7 用到，返回的 JSX 从 remotion/src/hook.tsx:373:5 开始',
+    )
+    expect(text).toContain('- Film：合成的组件，返回的 JSX 从 remotion/src/Film.tsx:34:5 开始')
+    expect(text).toContain('x 1010，y 80，宽 120，高 90')
+    expect(text).toContain('不一定直接写在这一行')
+    expect(text).toContain('红框')
+    expect(text.endsWith('要做的：\n把投流两个字改小')).toBe(true)
+  })
+
+  it('选中的是组件时写用到它的地方；没有截图就不提红框', () => {
+    const text = pickPrompt(
+      { ...PICK, target: { kind: 'component', name: 'EqPlate', at: PICK.components[0]?.at ?? null }, text: null },
+      '挪到下面',
+      false,
+    )
+    expect(text).toContain('选中：EqPlate\n用到它的地方：remotion/src/hook.tsx:267:7')
+    expect(text).not.toContain('红框')
+  })
+
+  it('时间码按帧率进位', () => {
+    expect(timecode(0, 30)).toBe('00:00:00:00')
+    expect(timecode(29, 30)).toBe('00:00:00:29')
+    expect(timecode(30 * 3661 + 7, 30)).toBe('01:01:01:07')
+  })
+})
+
+describe('插话', () => {
+  async function running() {
+    const { thread, session } = await newThread()
+    return { thread, session }
+  }
+
+  it('有一轮在进行时作为插话送进这一轮：记在这一轮里、标着插话，送到后改成已送到，不另开一轮', async () => {
+    const { thread, session } = await running()
+    const turnId = session.turns[0]?.turnId
+    const sent = await conversations.send(thread.id, pointed(), { steer: true })
+    expect(sent.delivery).toBe('steer')
+    expect(session.steers).toHaveLength(1)
+    expect(session.steers[0]?.request).toMatchObject({
+      steerId: expect.stringMatching(/^steer_/),
+      text: pickPrompt(PICK, '把投流两个字改小', true),
+    })
+    expect(steerItems(thread.id)).toEqual([[turnId, expect.objectContaining({ steer: 'pending', pick: PICK })]])
+    session.steers[0]?.settle('delivered')
+    await until(() => steerItems(thread.id).length === 2)
+    expect(steerItems(thread.id).at(-1)).toEqual([turnId, expect.objectContaining({ steer: 'delivered' })])
+    expect(session.turns).toHaveLength(1)
+  })
+
+  it('输入框发的消息在进行中照旧不收', async () => {
+    const { thread } = await running()
+    await expect(conversations.send(thread.id, '再来')).rejects.toThrow(TURN_BUSY_MESSAGE())
+  })
+
+  it('上一条插话还没送到时，第二条不收', async () => {
+    const { thread } = await running()
+    await conversations.send(thread.id, pointed(), { steer: true })
+    await expect(conversations.send(thread.id, pointed('再改改'), { steer: true })).rejects.toThrow(
+      STEER_BUSY_MESSAGE(),
+    )
+  })
+
+  it('没有进行中的一轮时，带 steer 的消息开始新的一轮', async () => {
+    const { thread, session } = await running()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const sent = await conversations.send(thread.id, pointed(), { steer: true })
+    expect(sent.delivery).toBe('turn')
+    expect(session.steers).toHaveLength(0)
+    expect(session.turns).toHaveLength(2)
+  })
+
+  it('送到之前这一轮结束了：插话标成改发，用同样的内容开始新的一轮，告诉适配器是哪条插话', async () => {
+    const { thread, session } = await running()
+    await conversations.send(thread.id, pointed(), { steer: true })
+    const steerId = session.steers[0]?.request.steerId
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    session.steers[0]?.settle('missed')
+    await until(() => session.turns.length === 2)
+    expect(session.turns[1]).toMatchObject({ steerId, text: pickPrompt(PICK, '把投流两个字改小', true) })
+    expect(steerItems(thread.id).at(-1)?.[1]).toMatchObject({ steer: 'resent' })
+    const users = events(thread.id).filter(
+      (event) => event.kind === 'item' && event.itemId === `user:${session.turns[1]?.turnId}`,
+    )
+    expect(users.map((event) => event.data)).toEqual([
+      {
+        type: 'user',
+        text: '把投流两个字改小',
+        pick: PICK,
+        images: [expect.objectContaining({ mimeType: 'image/jpeg' })],
+      },
+    ])
+  })
+
+  it('适配器先说没送到、这一轮还没结束：等它结束再开始新的一轮', async () => {
+    const { thread, session } = await running()
+    await conversations.send(thread.id, pointed(), { steer: true })
+    session.steers[0]?.settle('missed')
+    await until(() => steerItems(thread.id).length === 2)
+    expect(session.turns).toHaveLength(1)
+    session.ctx.sink.turnEnded({ status: 'interrupted', reason: null })
+    await until(() => session.turns.length === 2)
+    expect(session.turns[1]?.steerId).toBe(session.steers[0]?.request.steerId)
+  })
+
+  it('工作台重启时还没送到的插话记成没送到', async () => {
+    const { thread } = await running()
+    await conversations.send(thread.id, pointed(), { steer: true })
+    const restarted = make()
+    restarted.recover()
+    expect(steerItems(thread.id).at(-1)?.[1]).toMatchObject({ steer: 'dropped' })
+    restarted.recover()
+    expect(steerItems(thread.id)).toHaveLength(2)
+    await restarted.shutdown()
+  })
+})
+
+describe('停用的 provider', () => {
+  it('不能新建对话，用它开的对话不能再发、不能插话；进行中的一轮照常做完；打开后照常发', async () => {
+    let enabled = true
+    await conversations.shutdown()
+    conversations = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      enabled: () => enabled,
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+    })
+    const { thread, session } = await newThread()
+    enabled = false
+    await expect(conversations.send(thread.id, '插一句', { steer: true })).rejects.toMatchObject({
+      status: 409,
+      message: providerDisabledMessage('claude'),
+    })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => conversations.summary(conversations.get(thread.id)).state === 'idle')
+    expect(events(thread.id).some((event) => event.kind === 'turn' && event.data.type === 'completed')).toBe(true)
+    await expect(conversations.send(thread.id, '再来')).rejects.toBeInstanceOf(ThreadError)
+    await expect(
+      conversations.create(PROJECT, { provider: 'claude', model: 'haiku', permissionMode: 'supervised', text: '新的' }),
+    ).rejects.toMatchObject({ status: 409 })
+    expect(conversations.list(PROJECT)).toHaveLength(1)
+    enabled = true
+    await expect(conversations.send(thread.id, '再来')).resolves.toMatchObject({ delivery: 'turn' })
+  })
+})
+
+describe('插件声明建了东西时找是哪个对话建的', () => {
+  let clock = 1_000
+
+  beforeEach(async () => {
+    await conversations.shutdown()
+    clock = 1_000
+    conversations = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      media: new MediaStore(`${data.dir}/media`),
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+      now: () => clock,
+    })
+  })
+
+  const command = {
+    type: 'command',
+    command: 'npx hyperframes init intro',
+    output: '',
+    exitCode: 0,
+    status: 'completed',
+  } as const
+
+  it('这个项目里正在干活的对话；几个都在干活时取最近跑过命令、改过文件的那个', async () => {
+    expect(conversations.creatorOf(PROJECT)).toBeNull()
+    const a = await newThread('甲')
+    const b = await newThread('乙')
+    const turnA = conversations.currentTurn(a.thread.id)
+    const turnB = conversations.currentTurn(b.thread.id)
+    expect(conversations.creatorOf(PROJECT)?.threadId).toBeDefined()
+    clock += 100
+    a.session.ctx.sink.item('cmd:1', command, false)
+    expect(conversations.creatorOf(PROJECT)).toEqual({ threadId: a.thread.id, turnId: turnA })
+    clock += 100
+    b.session.ctx.sink.item('cmd:2', command, false)
+    expect(conversations.creatorOf(PROJECT)).toEqual({ threadId: b.thread.id, turnId: turnB })
+    expect(conversations.creatorOf('prj_01ARYZ6S41TSV4RRFFQ69G5FAW')).toBeNull()
+  })
+
+  it('一轮刚结束的还算这一轮，过了一会儿就不算了', async () => {
+    const { thread, session } = await newThread()
+    const turnId = conversations.currentTurn(thread.id)
+    session.ctx.sink.item('cmd:1', command, false)
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    clock += CREATED_GRACE_MS
+    expect(conversations.creatorOf(PROJECT)).toEqual({ threadId: thread.id, turnId })
+    clock += 1
+    expect(conversations.creatorOf(PROJECT)).toBeNull()
+  })
+})
+
+describe('对话的语言', () => {
+  let ui: 'zh' | 'en'
+
+  function withLanguage() {
+    return new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      media: new MediaStore(`${data.dir}/media`),
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+      language: () => ui,
+      tools: { serversFor: (_thread, _project, language) => [{ name: `tools-${language}` }] as never },
+      skillsFor: (_sources, language) => ({ pluginDir: `/skills/${language}`, names: [language] }) as never,
+    })
+  }
+
+  it('开对话时按界面语言定下，记在库里；子对话跟着上级', async () => {
+    ui = 'en'
+    conversations = withLanguage()
+    const { thread } = await newThread()
+    expect(conversations.store.get(thread.id)?.language).toBe('en')
+    ui = 'zh'
+    const child = await conversations.open(
+      {
+        projectId: PROJECT,
+        provider: 'claude',
+        model: 'haiku',
+        permissionMode: 'supervised',
+        traits: { effort: null, fast: false, ultracode: false },
+        title: null,
+        parentId: thread.id,
+        text: 'sub',
+        from: null,
+      },
+      true,
+    )
+    expect(conversations.store.get(child.thread.id)?.language).toBe('en')
+  })
+
+  it('中途改界面语言：重开会话时开头、工具、skill 逐字节和原来一样；新对话才用新语言', async () => {
+    ui = 'en'
+    conversations = withLanguage()
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const first = session.ctx
+    expect(first.instructions).toContain('Reply in the user’s language')
+    await conversations.shutdown()
+
+    ui = 'zh'
+    conversations = withLanguage()
+    await conversations.send(thread.id, 'continue')
+    const again = (provider.sessions.at(-1) as FakeSession).ctx
+    expect(again).not.toBe(first)
+    expect(again.instructions).toBe(first.instructions)
+    expect(again.mcpServers).toEqual([{ name: 'tools-en' }])
+    expect(again.skills).toEqual(first.skills)
+    expect(again.language).toBe('en')
+
+    const fresh = await newThread('新的')
+    expect(fresh.session.ctx.language).toBe('zh')
+    expect(fresh.session.ctx.instructions).not.toBe(first.instructions)
+  })
+})

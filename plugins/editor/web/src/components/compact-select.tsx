@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react'
+import { Select, SelectItem, SelectPopup, SelectTrigger } from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+
+export function CompactSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  title,
+  className,
+  labelClassName,
+  testId,
+}: {
+  label: string
+  value: T
+  options: readonly { value: T; label: ReactNode }[]
+  onChange: (value: T) => void
+  title?: string
+  className?: string
+  labelClassName?: string
+  testId?: string
+}) {
+  const current = options.find((option) => option.value === value)
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        const option = options.find((entry) => entry.value === next)
+        if (option) onChange(option.value)
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        className={cn('w-auto min-w-0 shrink-0 gap-1.5', className)}
+        title={title}
+        aria-label={label}
+        data-testid={testId}
+      >
+        <span className={cn('text-muted-foreground', labelClassName)}>{label}</span>
+        <span className="font-medium tabular-nums">{current?.label ?? value}</span>
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false}>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value} className="tabular-nums">
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  )
+}

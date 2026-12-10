@@ -1,0 +1,149 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import type { Edition } from '../src/launch.ts'
+import { DEFAULT_UPDATE_FEED, feedAllowed, parseVersion } from '../src/updates.ts'
+
+export const APP_ID = 'com.dfs.console'
+
+export const PRODUCT_NAME = 'DFS Console'
+
+export const HOMEPAGE = 'https://github.com/dfsmeme'
+
+const DEV_ONLY = new Set(['tsx', 'shadcn'])
+
+export const REMOTION_PACKAGE = /^(remotion|@remotion\/.+)$/
+
+interface PackageManifest {
+  name?: string
+  version?: string
+  type?: string
+  dependencies?: Record<string, string>
+  [key: string]: unknown
+}
+
+export function stageDirOf(desktopDir: string, edition: Edition) {
+  return join(desktopDir, 'build', `stage-${edition}`)
+}
+
+export function stagedDependencies(manifest: PackageManifest, edition: Edition): PackageManifest {
+  const dependencies = Object.fromEntries(
+    Object.entries(manifest.dependencies ?? {}).filter(
+      ([name]) => !DEV_ONLY.has(name) && !(edition === 'release' && REMOTION_PACKAGE.test(name)),
+    ),
+  )
+  const staged: PackageManifest = { name: manifest.name, version: manifest.version, private: true }
+  if (manifest.type) staged.type = manifest.type
+  if (manifest.exports) staged.exports = manifest.exports
+  staged.dependencies = dependencies
+  return staged
+}
+
+export function stageAppManifest(
+  desktop: PackageManifest,
+  edition: Edition,
+  options: { version?: string; updateFeed?: string } = {},
+) {
+  const version = options.version ?? desktop.version
+  if (!version || !parseVersion(version)) throw new Error(`版本号看不懂：${version}（要写成 0.2.0 这样）`)
+  const updateFeed = edition === 'release' ? (options.updateFeed ?? DEFAULT_UPDATE_FEED) : undefined
+  if (updateFeed && !feedAllowed(updateFeed))
+    throw new Error(`发布地址要用 https（本机测试可以用 http://127.0.0.1）：${updateFeed}`)
+  return {
+    name: 'dfs-console',
+    productName: PRODUCT_NAME,
+    version,
+    description: '视频生产工作台',
+    homepage: HOMEPAGE,
+    desktopName: 'dfs-console.desktop',
+    main: 'shell/main.cjs',
+    dfs: updateFeed ? { edition, updateFeed } : { edition },
+  }
+}
+
+const REMOTION_IMPORT = /(?:from\s*|import\s*\(\s*|require\s*\(\s*)["'](?:remotion|@remotion\/[^"']+)["']/
+
+function walk(dir: string, visit: (path: string, isDir: boolean) => boolean) {
+  let entries: import('node:fs').Dirent[]
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry.name)
+    const isDir = entry.isDirectory()
+    if (visit(path, isDir) && isDir) walk(path, visit)
+  }
+}
+
+export function remotionLeftovers(serverDir: string) {
+  const found: string[] = []
+  walk(serverDir, (path, isDir) => {
+    const name = relative(serverDir, path)
+    const base = name.split('/').at(-1) ?? ''
+    if (isDir && (base === 'remotion' || base === '@remotion') && name.split('/').at(-2) === 'node_modules') {
+      found.push(`依赖包：${name}`)
+      return false
+    }
+    if (isDir) return true
+    if (name.includes('node_modules')) return false
+    if (/\/dist-server\/.*\.js$/.test(name) || /^console\/dist-release\/server\.js$/.test(name)) {
+      if (REMOTION_IMPORT.test(readFileSync(path, 'utf8'))) found.push(`代码引用：${name}`)
+    }
+    return false
+  })
+  return found
+}
+
+export function supportedArchitectures(platform: string, arch: string) {
+  if (platform !== 'linux' && platform !== 'mac') throw new Error(`不支持的平台：${platform}（linux 或 mac）`)
+  if (arch !== 'x64' && arch !== 'arm64') throw new Error(`不支持的架构：${arch}（x64 或 arm64）`)
+  return {
+    os: [platform === 'mac' ? 'darwin' : 'linux'],
+    cpu: [arch],
+    libc: platform === 'linux' ? ['glibc'] : [],
+  }
+}
+
+export const UNUSED_PACKAGES = [/^@anthropic-ai\/claude-agent-sdk-/]
+
+export function unusedPackages(nodeModules: string) {
+  const found: string[] = []
+  for (const scope of readdirSync(nodeModules)) {
+    const names = scope.startsWith('@')
+      ? readdirSync(join(nodeModules, scope)).map((name) => `${scope}/${name}`)
+      : [scope]
+    for (const name of names) if (UNUSED_PACKAGES.some((pattern) => pattern.test(name))) found.push(name)
+  }
+  return found
+}
+
+const CONSOLE_RUNTIME = [
+  'package.json',
+  'THIRD_PARTY_NOTICES.md',
+  'web',
+  'web/index.html',
+  'web/src',
+  'web/src/index.css',
+]
+
+export function thirdPartyListOf(edition: Edition) {
+  return edition === 'release' ? 'console/dist-release/web/third-party.json' : 'console/dist/third-party.json'
+}
+
+export function consoleRuntimeFile(edition: Edition) {
+  const dists = edition === 'release' ? ['dist-release'] : ['dist', 'dist-personal']
+  return (path: string) => {
+    const top = path.split('/')[0] ?? ''
+    return dists.includes(top) || CONSOLE_RUNTIME.includes(path)
+  }
+}
+
+const PLUGIN_SOURCES = new Set(['server', 'web', 'shared', 'scripts', 'dist-server', 'components.json'])
+
+export function pluginRuntimeFile(path: string) {
+  const top = path.split('/')[0] ?? ''
+  return (
+    !PLUGIN_SOURCES.has(top) && !/^(tsconfig\..*json|tsconfig\.json|vite\.config\.ts|vitest\.config\.ts)$/.test(top)
+  )
+}

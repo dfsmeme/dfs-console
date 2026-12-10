@@ -1,0 +1,468 @@
+[
+  {
+    "notification": "turn/started",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turn": {
+        "id": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+        "rootTurnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+        "items": [],
+        "itemsView": "notLoaded",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1795035488,
+        "completedAt": null,
+        "durationMs": null
+      }
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1f073-e2f7-76f0-89b1-c382b2ebb3fe",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Use the Bash tool to run exactly: echo hello > notes.txt . Then use the Edit tool to replace hello with hi in notes.txt. Reply with one short sentence at the end.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1795035489015,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "startedAtMs": 1795035489015
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1f073-e2f7-76f0-89b1-c382b2ebb3fe",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Use the Bash tool to run exactly: echo hello > notes.txt . Then use the Edit tool to replace hello with hi in notes.txt. Reply with one short sentence at the end.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1795035489015,
+        "completedAtMs": 1795035489015
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "contentTokenCount": null,
+      "completedAtMs": 1795035489015
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-c989c3b5-4cf3-4891-a944-5dc3ae7062ff",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/bash -lc 'echo hello > notes.txt'",
+        "cwd": "/work/video",
+        "processId": null,
+        "source": "agent",
+        "status": "inProgress",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "echo hello > notes.txt"
+          }
+        ],
+        "aggregatedOutput": null,
+        "exitCode": null,
+        "durationMs": null,
+        "startedAtMs": 1795035490941,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "startedAtMs": 1795035490941
+    }
+  },
+  {
+    "request": "item/commandExecution/requestApproval",
+    "params": {
+      "kind": "command",
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "exec-c989c3b5-4cf3-4891-a944-5dc3ae7062ff",
+      "startedAtMs": 1795035490941,
+      "environmentId": "local",
+      "command": "/bin/bash -lc 'echo hello > notes.txt'",
+      "cwd": "/work/video",
+      "commandActions": [
+        {
+          "type": "unknown",
+          "command": "echo hello > notes.txt"
+        }
+      ],
+      "proposedExecpolicyAmendment": ["/bin/bash", "-lc", "echo hello > notes.txt"],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": ["/bin/bash", "-lc", "echo hello > notes.txt"]
+          }
+        },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-c989c3b5-4cf3-4891-a944-5dc3ae7062ff",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/bash -lc 'echo hello > notes.txt'",
+        "cwd": "/work/video",
+        "processId": "66701",
+        "source": "unifiedExecStartup",
+        "status": "completed",
+        "commandActions": [
+          {
+            "type": "unknown",
+            "command": "echo hello > notes.txt"
+          }
+        ],
+        "aggregatedOutput": null,
+        "exitCode": 0,
+        "durationMs": 0,
+        "startedAtMs": 1795035490941,
+        "completedAtMs": 1795035491012
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "contentTokenCount": null,
+      "completedAtMs": 1795035491012
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+        "text": "",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1795035491713,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "startedAtMs": 1795035491713
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "I"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " ran"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " the"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " Bash"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " command"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": ","
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " but"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " the"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " Edit"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " tool"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " isn"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "’t"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " available"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " here"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": ","
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " so"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " I"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " couldn"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "’t"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " replace"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " `"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "hello"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "`"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " with"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": " `"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "hi"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "itemId": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+      "delta": "`."
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+        "text": "I ran the Bash command, but the Edit tool isn’t available here, so I couldn’t replace `hello` with `hi`.",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1795035491713,
+        "completedAtMs": 1795035492246
+      },
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+      "contentTokenCount": 28,
+      "completedAtMs": 1795035492246
+    }
+  },
+  {
+    "notification": "turn/completed",
+    "params": {
+      "threadId": "01a1f073-de70-72c0-ac28-f912fc44388e",
+      "turn": {
+        "id": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+        "rootTurnId": "01a1f073-dfe3-7e73-840d-1a92782d9d24",
+        "items": [
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_08d4c19202aee00a016afe1163b20887d080a49e37f1374fdc",
+            "text": "I ran the Bash command, but the Edit tool isn’t available here, so I couldn’t replace `hello` with `hi`.",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1795035491713,
+            "completedAtMs": 1795035492246
+          }
+        ],
+        "itemsView": "summary",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1795035488,
+        "completedAt": 1795035492,
+        "durationMs": 4028
+      }
+    }
+  }
+]

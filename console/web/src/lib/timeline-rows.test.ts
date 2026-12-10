@@ -1,0 +1,434 @@
+import { describe, expect, it } from 'vitest'
+import type { ThreadEvent, ThreadItem, TurnEvent } from '../../../shared/api'
+import { applyEvent, EMPTY_THREAD, type ThreadState } from './thread-state'
+import {
+  buildTimelineRows,
+  foldLabel,
+  formatDuration,
+  groupWorkRows,
+  stoppedLabel,
+  type TimelineRow,
+} from './timeline-rows'
+
+let seq = 0
+
+function item(turnId: string, itemId: string, data: ThreadItem, at = 0): ThreadEvent {
+  return { seq: ++seq, threadId: 't', kind: 'item', itemId, turnId, at, data }
+}
+
+function turn(turnId: string, data: TurnEvent, at: number): ThreadEvent {
+  return { seq: ++seq, threadId: 't', kind: 'turn', itemId: `${turnId}:${data.type}`, turnId, at, data }
+}
+
+function build(events: ThreadEvent[]): ThreadState {
+  return events.reduce(applyEvent, EMPTY_THREAD)
+}
+
+function describeRows(rows: TimelineRow[]) {
+  return rows.map((row) => (row.kind === 'entry' ? row.entry.key : row.key))
+}
+
+const command = (status: 'running' | 'completed'): ThreadItem => ({
+  type: 'command',
+  command: 'ls',
+  output: '',
+  exitCode: status === 'completed' ? 0 : null,
+  status,
+})
+
+describe('buildTimelineRows', () => {
+  it('派子任务的卡片不收进"用时"，也不和别的工具调用合成一组', () => {
+    const delegate = (id: string): ThreadItem => ({
+      type: 'tool',
+      name: 'console/delegate_task',
+      input: '{"task":"设计第 1 条"}',
+      output: `{"taskId":"task_${id}","threadId":"thr_${id}"}`,
+      status: 'completed',
+    })
+    const state = build([
+      turn('r1', { type: 'started' }, 1_000),
+      item('r1', 'u1', { type: 'user', text: '分两半做' }),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'd1', delegate('1')),
+      item('r1', 'd2', delegate('2')),
+      item('r1', 'a1', { type: 'assistant', text: '派出去了', streaming: false }),
+      turn('r1', { type: 'completed' }, 9_000),
+    ])
+    const rows = groupWorkRows(buildTimelineRows(state, new Set()), null)
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:d1', 'item:d2', 'item:a1'])
+  })
+
+  it('结束的一轮把工具调用和中间的话收进"用时"，最后的回复和改动留在外面', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 1_000),
+      item('r1', 'u1', { type: 'user', text: '改小标注' }),
+      item('r1', 'a1', { type: 'assistant', text: '先看看', streaming: false }),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'a2', { type: 'assistant', text: '改好了', streaming: false }),
+      turn('r1', { type: 'changes', files: [], ownerEdits: [] }, 64_000),
+      turn('r1', { type: 'completed' }, 64_000),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:a2', 'changes:r1'])
+    const fold = rows[1]
+    expect(fold.kind === 'fold' && foldLabel(fold)).toBe('用时 1 分 3 秒')
+  })
+
+  it('展开后原样放回被收起的条目', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'a1', { type: 'assistant', text: 'done', streaming: false }),
+      turn('r1', { type: 'completed' }, 5_000),
+    ])
+    const rows = buildTimelineRows(state, new Set(['r1']))
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:c1', 'item:a1'])
+    expect(rows[1]).toMatchObject({ kind: 'fold', expanded: true })
+    expect(rows[2]).toMatchObject({ kind: 'entry', folded: true })
+  })
+
+  it('没有可收的就不出折叠行', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'a1', { type: 'assistant', text: 'hello', streaming: false }),
+      turn('r1', { type: 'completed' }, 1_000),
+    ])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'item:a1'])
+  })
+
+  it('进行中的一轮不收，用户消息后面放"正在工作"', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('running')),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:c1'])
+    expect(rows[1]).toMatchObject({ kind: 'working', startedAt: 0 })
+  })
+
+  it('等批准时"正在工作"那一行记着从最早那条请求起等了多久，批完就不记', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      { ...approvalEvent('p1', null), at: 7_000 },
+      { ...approvalEvent('p2', null), at: 9_000 },
+    ])
+    expect(buildTimelineRows(state, new Set())[1]).toMatchObject({ kind: 'working', startedAt: 0, waitingSince: 7_000 })
+    const answered = [approvalEvent('p1', null, 'accept'), approvalEvent('p2', null, 'accept')].reduce(
+      applyEvent,
+      state,
+    )
+    expect(buildTimelineRows(answered, new Set())[1]).toMatchObject({ kind: 'working', waitingSince: null })
+  })
+
+  it('刚开始还没有条目时，"正在工作"放在最后', () => {
+    const state = build([turn('r1', { type: 'started' }, 0), item('r1', 'u1', { type: 'user', text: 'hi' })])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1'])
+  })
+
+  it('等批准的请求留在外面，处理过的一起收起', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      {
+        seq: ++seq,
+        threadId: 't',
+        kind: 'approval',
+        itemId: 'p1',
+        turnId: 'r1',
+        at: 0,
+        data: {
+          state: 'pending',
+          turnId: 'r1',
+          itemId: null,
+          kind: 'command',
+          command: 'rm x',
+          cwd: null,
+          reason: null,
+        },
+      },
+    ])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
+    const resolved = [
+      {
+        seq: ++seq,
+        threadId: 't',
+        kind: 'approval',
+        itemId: 'p1',
+        turnId: 'r1',
+        at: 0,
+        data: { state: 'resolved', decision: 'accept', feedback: null },
+      } satisfies ThreadEvent,
+      item('r1', 'a1', { type: 'assistant', text: 'ok', streaming: false }),
+      turn('r1', { type: 'completed' }, 2_000),
+    ].reduce(applyEvent, state)
+    expect(describeRows(buildTimelineRows(resolved, new Set()))).toEqual(['item:u1', 'fold:r1', 'item:a1'])
+  })
+
+  it('停止的一轮只留一行：已停止、用了多久、做完的步骤保留', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('completed')),
+      turn('r1', { type: 'interrupted', reason: null }, 3_000),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1'])
+    const fold = rows[1]
+    expect(fold.kind === 'fold' && foldLabel(fold)).toBe('已停止（3 秒），已完成的步骤保留')
+  })
+
+  it('停止的原因写在同一行；没有可收的步骤时提示单独一行', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('completed')),
+      turn('r1', { type: 'interrupted', reason: '工作台退出了' }, 3_000),
+      turn('r2', { type: 'started' }, 4_000),
+      item('r2', 'u2', { type: 'user', text: 'again' }),
+      turn('r2', { type: 'interrupted', reason: null }, 5_000),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:u2', 'turn:r2'])
+    const fold = rows[1]
+    expect(fold.kind === 'fold' && foldLabel(fold)).toBe('已停止（3 秒，工作台退出了），已完成的步骤保留')
+    expect(stoppedLabel([null])).toBe('已停止，已完成的步骤保留')
+  })
+})
+
+function approvalEvent(approvalId: string, itemId: string | null, decision?: 'accept' | 'decline'): ThreadEvent {
+  return {
+    seq: ++seq,
+    threadId: 't',
+    kind: 'approval',
+    itemId: approvalId,
+    turnId: 'r1',
+    at: 0,
+    data: decision
+      ? { state: 'resolved', decision, feedback: decision === 'decline' ? '先别动' : null }
+      : { state: 'pending', turnId: 'r1', itemId, kind: 'command', command: 'ls', cwd: null, reason: null },
+  }
+}
+
+describe('批准和它对应的工具调用', () => {
+  it('等批准时只有批准卡片，工具调用那一行先不画', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('running')),
+      approvalEvent('p1', 'c1'),
+    ])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
+  })
+
+  it('处理完、这一轮还在进行时，工具调用那一行回来，行尾标结果', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('running')),
+      approvalEvent('p1', 'c1'),
+      approvalEvent('p1', null, 'decline'),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:c1'])
+    expect(rows[2]).toMatchObject({ approval: { resolution: { decision: 'decline' } } })
+  })
+
+  it('处理过以后合成一行：不再单列"已批准"，结果标在工具调用那一行上', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'c1', command('running')),
+      approvalEvent('p1', 'c1'),
+      approvalEvent('p1', null, 'accept'),
+      item('r1', 'c1', command('completed')),
+      turn('r1', { type: 'completed' }, 2_000),
+    ])
+    const rows = buildTimelineRows(state, new Set(['r1']))
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:c1'])
+    expect(rows[2]).toMatchObject({ approval: { resolution: { decision: 'accept' } } })
+  })
+
+  it('找不到对应工具调用的批准照旧单列一行', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      approvalEvent('p1', 'gone'),
+      approvalEvent('p1', null, 'decline'),
+      turn('r1', { type: 'completed' }, 2_000),
+    ])
+    expect(describeRows(buildTimelineRows(state, new Set(['r1'])))).toEqual(['item:u1', 'fold:r1', 'approval:p1'])
+  })
+})
+
+describe('没赶上的插话', () => {
+  it('原来插话的位置不再占一行，说明挂在重新发出的那条消息上', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: '先做这个' }),
+      item('r1', 'user:s1', { type: 'user', text: '最后再加一句', steer: 'resent' }),
+      item('r1', 'a1', { type: 'assistant', text: '做好了', streaming: false }),
+      turn('r1', { type: 'completed' }, 1_000),
+      turn('r2', { type: 'started' }, 1_000),
+      item('r2', 'user:r2', { type: 'user', text: '最后再加一句' }),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'item:a1', 'item:user:r2', 'working:r2'])
+    expect(rows.find((row) => row.key === 'item:user:r2')).toMatchObject({ resent: true })
+    expect(rows.find((row) => row.key === 'item:u1')).not.toHaveProperty('resent')
+  })
+
+  it('带交接卡片的插话按卡片全文和写的话一起认，只写了卡片的不会认错', () => {
+    const card = { title: '审片批注 · C8', text: '审片批注：C8' }
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: '先做这个' }),
+      item('r1', 'user:s1', { type: 'user', text: '', card, steer: 'resent' }),
+      turn('r1', { type: 'completed' }, 1_000),
+      turn('r2', { type: 'started' }, 1_000),
+      item('r2', 'user:r2', { type: 'user', text: '', card: { title: 'x', text: '别的卡片' } }),
+      turn('r2', { type: 'completed' }, 2_000),
+      turn('r3', { type: 'started' }, 2_000),
+      item('r3', 'user:r3', { type: 'user', text: '', card }),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(rows.find((row) => row.key === 'item:user:r2')).not.toHaveProperty('resent')
+    expect(rows.find((row) => row.key === 'item:user:r3')).toMatchObject({ resent: true })
+  })
+})
+
+describe('折叠行的位置', () => {
+  it('照 T3 放在用户消息后面，哪怕留在外面的回复在工具调用前面', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: 'hi' }),
+      item('r1', 'a1', { type: 'assistant', text: '我先看看', streaming: false }),
+      item('r1', 'c1', command('completed')),
+      turn('r1', { type: 'interrupted', reason: null }, 76_000),
+    ])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'fold:r1', 'item:a1'])
+  })
+})
+
+describe('formatDuration', () => {
+  it('按秒、分、小时写', () => {
+    expect(formatDuration(400)).toBe('不足 1 秒')
+    expect(formatDuration(45_000)).toBe('45 秒')
+    expect(formatDuration(120_000)).toBe('2 分钟')
+    expect(formatDuration(3_723_000)).toBe('1 小时 2 分')
+  })
+})
+
+function questionEvent(
+  approvalId: string,
+  answers?: { picked: string[]; other: string | null; note: string | null }[],
+): ThreadEvent {
+  return {
+    seq: ++seq,
+    threadId: 't',
+    kind: 'approval',
+    itemId: approvalId,
+    turnId: 'r1',
+    at: 3_000,
+    data: answers
+      ? { state: 'resolved', decision: 'accept', feedback: null, answers }
+      : {
+          state: 'pending',
+          turnId: 'r1',
+          itemId: 'toolu_q',
+          kind: 'question',
+          questions: [
+            {
+              header: '风格',
+              question: '用哪种？',
+              multiSelect: false,
+              options: [{ label: '科技蓝', description: '' }],
+            },
+          ],
+        },
+  }
+}
+
+describe('问题卡片', () => {
+  it('等回答时"正在工作"那一行写的是等回答；有批准一起等时按批准写', () => {
+    const asking = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: '先选风格' }),
+      questionEvent('q1'),
+    ])
+    expect(buildTimelineRows(asking, new Set())[1]).toMatchObject({
+      kind: 'working',
+      waitingSince: 3_000,
+      waitingFor: 'answer',
+    })
+    const both = applyEvent(asking, approvalEvent('p1', null))
+    expect(buildTimelineRows(both, new Set())[1]).toMatchObject({ kind: 'working', waitingFor: 'approval' })
+  })
+
+  it('答完的问题记着回答，这一轮结束后也不收进"工作了 X"', () => {
+    const answers = [{ picked: ['科技蓝'], other: null, note: null }]
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', { type: 'user', text: '先选风格' }),
+      questionEvent('q1'),
+      questionEvent('q1', answers),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'a1', { type: 'assistant', text: '好，用科技蓝', streaming: false }),
+      turn('r1', { type: 'completed' }, 9_000),
+    ])
+    const rows = buildTimelineRows(state, new Set())
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'approval:q1', 'item:a1'])
+    expect(rows[2]).toMatchObject({ entry: { resolution: { decision: 'accept', answers } } })
+  })
+})
+
+describe('groupWorkRows', () => {
+  const user: ThreadItem = { type: 'user', text: '做分镜' }
+  const say = (text: string): ThreadItem => ({ type: 'assistant', text, streaming: false })
+
+  it('两段回复之间连续两步以上的工作收成一行，只有一步的不收', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', user),
+      item('r1', 'a1', say('先找素材')),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'c2', command('completed')),
+      item('r1', 'a2', say('找到了')),
+      item('r1', 'c3', command('running')),
+    ])
+    const rows = groupWorkRows(buildTimelineRows(state, new Set()), 'r1')
+    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:a1', 'work:item:c1', 'item:a2', 'item:c3'])
+    expect(rows[3]).toMatchObject({ kind: 'work', live: false })
+  })
+
+  it('这一轮正在做、后面没有别的的那一段算正在进行', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', user),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'c2', command('running')),
+    ])
+    const rows = groupWorkRows(buildTimelineRows(state, new Set()), 'r1')
+    expect(rows.at(-1)).toMatchObject({ kind: 'work', live: true })
+    expect(rows.at(-1)?.kind === 'work' && rows.at(-1)).toMatchObject({
+      rows: [{ key: 'item:c1' }, { key: 'item:c2' }],
+    })
+  })
+
+  it('展开的已结束的一轮里也收，且不算正在进行', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'u1', user),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'c2', command('completed')),
+      item('r1', 'a1', say('好了')),
+      turn('r1', { type: 'completed' }, 10),
+    ])
+    const rows = groupWorkRows(buildTimelineRows(state, new Set(['r1'])), null)
+    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'work:item:c1', 'item:a1'])
+    expect(rows[2]).toMatchObject({ live: false })
+  })
+})

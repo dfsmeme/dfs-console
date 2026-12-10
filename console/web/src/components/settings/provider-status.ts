@@ -1,0 +1,46 @@
+import { copyOf } from '@dfs/contracts'
+import type { ProviderStatus } from '../../../../shared/api'
+import { providerStatusCopy } from '../../copy/components/settings/provider-status'
+
+export const PROVIDER_STATUS_DOTS = {
+  disabled: 'bg-muted-foreground/50',
+  error: 'bg-destructive',
+  neutral: 'bg-muted-foreground',
+  ready: 'bg-success',
+  warning: 'bg-warning',
+} as const
+
+export type ProviderStatusKey = keyof typeof PROVIDER_STATUS_DOTS
+
+export function providerStatusKey(provider: ProviderStatus | undefined): ProviderStatusKey {
+  if (!provider) return 'neutral'
+  if (!provider.enabled) return 'disabled'
+  if (!provider.installed) return 'error'
+  if (!provider.loggedIn || provider.problem) return 'warning'
+  return 'ready'
+}
+
+export function providerSummary(provider: ProviderStatus | undefined): { headline: string; detail: string | null } {
+  if (!provider) return { headline: copyOf(providerStatusCopy).checking, detail: null }
+  if (!provider.enabled) return { headline: copyOf(providerStatusCopy).disabled, detail: null }
+  if (!provider.installed) return { headline: copyOf(providerStatusCopy).notInstalled, detail: provider.problem }
+  if (!provider.loggedIn) return { headline: copyOf(providerStatusCopy).signedOut, detail: provider.problem }
+  if (provider.problem) return { headline: copyOf(providerStatusCopy).needsAction, detail: provider.problem }
+  const plan = provider.account?.plan
+  return {
+    headline: plan ? copyOf(providerStatusCopy).signedInPlan(plan) : copyOf(providerStatusCopy).signedIn,
+    detail: null,
+  }
+}
+
+export function providerVersionLabel(version: string | null | undefined) {
+  if (!version) return null
+  return /^\d/.test(version) ? `v${version}` : version
+}
+
+export function lastCheckedAt(providers: readonly ProviderStatus[]) {
+  return providers.reduce<number | null>(
+    (latest, provider) => (latest === null || provider.checkedAt > latest ? provider.checkedAt : latest),
+    null,
+  )
+}

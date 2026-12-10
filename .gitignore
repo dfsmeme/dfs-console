@@ -1,0 +1,15 @@
+data/
+.env
+.env.*
+.DS_Store
+references/
+node_modules/
+dist/
+dist-release/
+dist-personal/
+dist-server/
+coverage/
+*.tsbuildinfo
+.cache/
+desktop/build/
+desktop/out/

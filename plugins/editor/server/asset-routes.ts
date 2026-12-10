@@ -1,0 +1,54 @@
+import {
+  AddProjectAssetRequest,
+  type AddProjectAssetResponse,
+  type AssetBrief,
+  type AssetPlacesResponse,
+  copyOf,
+} from '@dfs/contracts'
+import { Hono } from 'hono'
+import type { ProjectAssetsState } from '../shared/api.ts'
+import { assetRoutesCopy } from './copy/asset-routes.ts'
+import { BAD_PATH } from './project-assets.ts'
+
+export interface ProjectAssetsApi {
+  state: () => ProjectAssetsState
+  refresh: (options?: { force?: boolean }) => Promise<ProjectAssetsState>
+  add: (request: AddProjectAssetRequest, options: { wait?: boolean }) => Promise<AddProjectAssetResponse>
+  places: () => AssetPlacesResponse
+  brief: (id: string) => Promise<{ asset: AssetBrief | null; error: string | null }>
+}
+
+const NOT_OPENED = (): string => copyOf(assetRoutesCopy).cantOpen
+const NO_STORE = { 'Cache-Control': 'no-store' }
+
+export function assetRoutes(get: () => ProjectAssetsApi | null) {
+  return new Hono()
+    .get('/project-assets', async (c) => {
+      const assets = get()
+      if (!assets) return c.json({ error: NOT_OPENED() }, 404)
+      return c.json(await assets.refresh({ force: true }), 200, NO_STORE)
+    })
+    .get('/project-assets/places', (c) => {
+      const assets = get()
+      if (!assets) return c.json({ error: NOT_OPENED() }, 404)
+      return c.json(assets.places(), 200, NO_STORE)
+    })
+    .post('/project-assets', async (c) => {
+      const assets = get()
+      if (!assets) return c.json({ ok: false, error: NOT_OPENED() } satisfies AddProjectAssetResponse)
+      const request = AddProjectAssetRequest.safeParse(await c.req.json().catch(() => null))
+      if (!request.success) {
+        return c.json({
+          ok: false,
+          error: copyOf(assetRoutesCopy).needId(BAD_PATH()),
+        } satisfies AddProjectAssetResponse)
+      }
+      const wait = c.req.query('wait') === '1'
+      return c.json(await assets.add(request.data, { wait }), 200, NO_STORE)
+    })
+    .get('/library/:id', async (c) => {
+      const assets = get()
+      if (!assets) return c.json({ error: NOT_OPENED() }, 404)
+      return c.json(await assets.brief(c.req.param('id')), 200, NO_STORE)
+    })
+}

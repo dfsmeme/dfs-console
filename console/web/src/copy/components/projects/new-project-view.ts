@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const newProjectViewCopy = bilingual({
+  zh: {
+    loading: '正在读取…',
+    slug: '短名',
+    newProject: '新建项目',
+    colon: '：',
+    goSettings: '前往设置',
+    changeTo: '改为',
+    number: '编号',
+    title: '标题（选填）',
+    engine: '引擎',
+    noChange: '新建后不能更换',
+    close: '关闭',
+    cancel: '取消',
+    retry: '重试',
+    creating: '正在新建',
+    create: '新建',
+  },
+  en: {
+    loading: 'Loading…',
+    slug: 'Slug',
+    newProject: 'New project',
+    colon: ': ',
+    goSettings: 'Open Settings',
+    changeTo: 'Change to',
+    number: 'Number',
+    title: 'Title (optional)',
+    engine: 'Engine',
+    noChange: "Can't be changed after creation",
+    close: 'Close',
+    cancel: 'Cancel',
+    retry: 'Retry',
+    creating: 'Creating',
+    create: 'Create',
+  },
+})

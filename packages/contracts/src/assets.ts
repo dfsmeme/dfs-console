@@ -1,0 +1,249 @@
+import { z } from 'zod'
+import { ENGINES } from './engines.ts'
+import { AssetId, ProjectId } from './ids.ts'
+import { RENDER_NOTE_LIMIT } from './render.ts'
+
+export const ASSET_MANIFEST_FILE = '.dfs/assets.json'
+export const ASSET_PATH_EXCLUDED = ['.dfs', '.git'] as const
+
+function isPlainPath(value: string) {
+  if (!value || value.startsWith('/') || value.includes('\\') || /^[a-z][a-z0-9+.-]*:/i.test(value)) return false
+  return value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
+}
+
+export function isAssetPath(value: string) {
+  if (!isPlainPath(value) || /\p{Cc}/u.test(value)) return false
+  const first = value.split('/')[0] ?? ''
+  return !ASSET_PATH_EXCLUDED.some((dir) => dir === first)
+}
+
+export const ASSETS_PLUGIN_ID = 'assets'
+export const EDITOR_PLUGIN_ID = 'editor'
+
+export const ASSET_KINDS = ['screen', 'audio', 'footage', 'image', 'render', 'other'] as const
+
+export const AssetKind = z.enum(ASSET_KINDS)
+
+export type AssetKind = z.infer<typeof AssetKind>
+
+export const ASSET_NAME_LIMIT = 200
+
+export const AssetSummary = z.object({
+  id: AssetId,
+  name: z.string().min(1).max(ASSET_NAME_LIMIT),
+  kind: AssetKind,
+  mimeType: z.string(),
+  size: z.number().int().nonnegative(),
+  duration: z.number().nonnegative().nullable(),
+  width: z.number().int().positive().nullable(),
+  height: z.number().int().positive().nullable(),
+  projectId: ProjectId.nullable(),
+  uploadedAt: z.number().int(),
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  ext: z.string(),
+})
+
+export type AssetSummary = z.infer<typeof AssetSummary>
+
+export const AssetBrief = AssetSummary.extend({
+  projectName: z.string().nullable(),
+  originalPlayable: z.boolean(),
+})
+
+export type AssetBrief = z.infer<typeof AssetBrief>
+
+export const AssetListResponse = z.object({ assets: z.array(AssetBrief), total: z.number().int().nonnegative() })
+
+export type AssetListResponse = z.infer<typeof AssetListResponse>
+
+export const AssetRef = z.object({ assetId: AssetId, path: z.string().refine(isAssetPath) })
+
+export type AssetRef = z.infer<typeof AssetRef>
+
+export const ASSET_REFS_LIMIT = 5000
+
+export const AssetRefsRequest = z.object({ refs: z.array(AssetRef).max(ASSET_REFS_LIMIT) })
+
+export type AssetRefsRequest = z.infer<typeof AssetRefsRequest>
+
+export const AssetRefsResponse = z.object({
+  ok: z.literal(true),
+  assets: z.record(z.string(), AssetBrief.nullable()),
+})
+
+export type AssetRefsResponse = z.infer<typeof AssetRefsResponse>
+
+export const AssetContent = z.object({ asset: AssetBrief.nullable(), localPath: z.string().nullable() })
+
+export type AssetContent = z.infer<typeof AssetContent>
+
+export const ASSET_BRIEFS_LIMIT = 500
+
+export const AssetBriefsRequest = z.object({ ids: z.array(z.string()).max(ASSET_BRIEFS_LIMIT) })
+
+export type AssetBriefsRequest = z.infer<typeof AssetBriefsRequest>
+
+export const AssetBriefsResponse = z.object({ assets: z.record(z.string(), AssetBrief.nullable()) })
+
+export type AssetBriefsResponse = z.infer<typeof AssetBriefsResponse>
+
+export const REFERENCES_DIR = 'references'
+
+export function isReferencePath(value: string) {
+  return isAssetPath(value) && value.startsWith(`${REFERENCES_DIR}/`)
+}
+
+export const ASSET_CONFLICTS = ['replace', 'rename'] as const
+
+export const AssetConflict = z.enum(ASSET_CONFLICTS)
+
+export type AssetConflict = z.infer<typeof AssetConflict>
+
+export const PULL_METHODS = ['reflink', 'link', 'copy', 'download'] as const
+
+export const PullMethod = z.enum(PULL_METHODS)
+
+export type PullMethod = z.infer<typeof PullMethod>
+
+export const AddProjectAssetRequest = z.object({
+  assetId: AssetId,
+  path: z.string().refine(isAssetPath).optional(),
+  conflict: AssetConflict.optional(),
+})
+
+export type AddProjectAssetRequest = z.infer<typeof AddProjectAssetRequest>
+
+export const PathTaken = z.object({ path: z.string(), renamed: z.string() })
+
+export type PathTaken = z.infer<typeof PathTaken>
+
+export const AddProjectAssetResponse = z.union([
+  z.object({
+    ok: z.literal(true),
+    path: z.string(),
+    added: z.boolean(),
+    pulled: z.boolean(),
+    method: PullMethod.nullable().optional(),
+  }),
+  z.object({ ok: z.literal(false), error: z.string(), taken: PathTaken.optional() }),
+])
+
+export type AddProjectAssetResponse = z.infer<typeof AddProjectAssetResponse>
+
+export const AssetPlace = z.object({ engine: z.enum(ENGINES), dir: z.string(), folder: z.string() })
+
+export type AssetPlace = z.infer<typeof AssetPlace>
+
+export const AssetPlacesResponse = z.object({
+  places: z.array(AssetPlace),
+  current: z.string().nullable(),
+  taken: z.array(z.string()),
+  device: z.number().nullable().optional(),
+})
+
+export type AssetPlacesResponse = z.infer<typeof AssetPlacesResponse>
+
+export const PROJECT_ASSETS_API = { add: 'api/project-assets', places: 'api/project-assets/places' } as const
+
+const UNSAFE_NAME = /[\\/:*?"<>|\p{Cc}\s]+/gu
+
+export function assetFileName(name: string, ext: string) {
+  const cleaned = name
+    .replace(UNSAFE_NAME, '_')
+    .replace(/^[._]+/, '')
+    .replace(/_+$/, '')
+  const base = cleaned || 'asset'
+  const lowerExt = ext.toLowerCase()
+  return lowerExt && !base.toLowerCase().endsWith(lowerExt) ? `${base}${lowerExt}` : base
+}
+
+export function defaultAssetPath(
+  asset: { name: string; ext: string },
+  folder: string,
+  taken: ReadonlySet<string> = new Set(),
+) {
+  const file = assetFileName(asset.name, asset.ext)
+  const dot = file.lastIndexOf('.')
+  const stem = dot > 0 ? file.slice(0, dot) : file
+  const suffix = dot > 0 ? file.slice(dot) : ''
+  const dir = folder ? `${folder.replace(/\/+$/, '')}/` : ''
+  let candidate = `${dir}${file}`
+  for (let n = 2; taken.has(candidate); n++) candidate = `${dir}${stem}-${n}${suffix}`
+  return candidate
+}
+
+const UNSAFE_REFERENCE_NAME = /[\\/\p{Cc}]+/gu
+
+export function referenceAssetPath(asset: { name: string; ext: string; folderPath?: string | null }) {
+  const folderPath = asset.folderPath ?? null
+  if (folderPath && isAssetPath(folderPath)) return `${REFERENCES_DIR}/${folderPath}`
+  const cleaned = asset.name.replace(UNSAFE_REFERENCE_NAME, '_').trim().replace(/^\.+/, '')
+  const base = cleaned || 'asset'
+  const lowerExt = asset.ext.toLowerCase()
+  const file = lowerExt && !base.toLowerCase().endsWith(lowerExt) ? `${base}${lowerExt}` : base
+  return `${REFERENCES_DIR}/${file}`
+}
+
+export function renamedAssetPath(path: string, n: number) {
+  const slash = path.lastIndexOf('/')
+  const dir = path.slice(0, slash + 1)
+  const file = path.slice(slash + 1)
+  const dot = file.lastIndexOf('.')
+  const stem = dot > 0 ? file.slice(0, dot) : file
+  const suffix = dot > 0 ? file.slice(dot) : ''
+  return `${dir}${stem} (${n})${suffix}`
+}
+
+function assetPath(id: string) {
+  return `api/assets/${encodeURIComponent(id)}`
+}
+
+export const ASSET_SIZE_QUERY = 'size'
+export const ASSET_SMALL_SIZE = 's'
+export const ASSET_SMALL_SIDE = 128
+
+export function isSmallAssetSize(value: string | null | undefined) {
+  return value === ASSET_SMALL_SIZE
+}
+
+export const ASSET_API = {
+  health: 'api/health',
+  list: 'api/assets',
+  briefs: 'api/assets/briefs',
+  refs: 'api/refs',
+  asset: assetPath,
+  content: (id: string) => `${assetPath(id)}/content`,
+  file: (id: string) => `${assetPath(id)}/file`,
+  preview: (id: string) => `${assetPath(id)}/preview`,
+  thumbnail: (id: string, small = false) =>
+    `${assetPath(id)}/thumbnail${small ? `?${ASSET_SIZE_QUERY}=${ASSET_SMALL_SIZE}` : ''}`,
+  frame: (id: string) => `${assetPath(id)}/frame`,
+  waveform: (id: string) => `${assetPath(id)}/waveform`,
+  renders: 'api/renders',
+} as const
+
+export const RenderOrigin = z.object({
+  projectId: ProjectId,
+  round: z.number().int().positive(),
+  composition: z.string().min(1).max(200),
+  note: z.string().max(RENDER_NOTE_LIMIT),
+  renderedAt: z.number().int(),
+})
+
+export type RenderOrigin = z.infer<typeof RenderOrigin>
+
+export const StoreRenderRequest = RenderOrigin.omit({ projectId: true }).extend({
+  file: z.string().min(1).max(4096),
+  name: z.string().min(1).max(ASSET_NAME_LIMIT),
+})
+
+export type StoreRenderRequest = z.infer<typeof StoreRenderRequest>
+
+export const STORE_RENDER_FAILURES = ['moving', 'missing', 'full', 'failed'] as const
+
+export const StoreRenderResponse = z.union([
+  z.object({ ok: z.literal(true), asset: AssetBrief, duplicate: z.boolean() }),
+  z.object({ ok: z.literal(false), reason: z.enum(STORE_RENDER_FAILURES), error: z.string() }),
+])
+
+export type StoreRenderResponse = z.infer<typeof StoreRenderResponse>

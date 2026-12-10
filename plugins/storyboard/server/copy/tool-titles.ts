@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const toolTitlesCopy = bilingual({
+  zh: {
+    readStoryboard: '读分镜表',
+    readPanels: '读几条分镜',
+    addPanels: '加粗分镜',
+    editPanel: '改一条粗分镜',
+    addShots: '加镜头',
+    editShot: '改一个镜头',
+    editStoryboard: '改整份',
+    arrange: '挪和删',
+    linkAssets: '关联素材',
+    viewKeyframes: '看关键帧',
+    viewHistory: '看历史',
+    revertVersion: '退回一版',
+    markBuilt: '标记已制作',
+    readClimbRound: '读爬坡的一轮',
+    saveClimbRound: '存爬坡的一轮',
+  },
+  en: {
+    readStoryboard: 'Read storyboard',
+    readPanels: 'Read storyboards',
+    addPanels: 'Add panels',
+    editPanel: 'Edit a panel',
+    addShots: 'Add shots',
+    editShot: 'Edit a shot',
+    editStoryboard: 'Edit whole storyboard',
+    arrange: 'Move and delete',
+    linkAssets: 'Link assets',
+    viewKeyframes: 'View keyframes',
+    viewHistory: 'View history',
+    revertVersion: 'Revert to a version',
+    markBuilt: 'Mark as built',
+    readClimbRound: 'Read a hill climb round',
+    saveClimbRound: 'Save a hill climb round',
+  },
+})

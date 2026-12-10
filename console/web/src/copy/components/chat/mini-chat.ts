@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const miniChatCopy = bilingual({
+  zh: {
+    ownerSteer: '负责人的插话',
+    ownerMessage: '负责人的消息',
+    agent: '助手',
+    usedPrefix: '用了',
+    usedSuffix: '个工具',
+    working: '助手正在工作',
+    waiting: '等待回应',
+    noReply: '还没有回复',
+    recent: '最近的消息',
+    openFull: '在完整对话里看',
+    miniMessages: '小对话的消息',
+    jumpLatest: '跳到最新',
+    noMessages: '还没有消息',
+    collapseRecent: '收起最近的消息',
+    expandRecent: '展开最近的消息',
+  },
+  en: {
+    ownerSteer: "Owner's interjection",
+    ownerMessage: "Owner's message",
+    agent: 'Agent',
+    usedPrefix: 'Used',
+    usedSuffix: 'tools',
+    working: 'The agent is working',
+    waiting: 'Waiting for you',
+    noReply: 'No reply yet',
+    recent: 'Recent messages',
+    openFull: 'View in full chat',
+    miniMessages: 'Mini chat messages',
+    jumpLatest: 'Jump to latest',
+    noMessages: 'No messages yet',
+    collapseRecent: 'Collapse recent messages',
+    expandRecent: 'Expand recent messages',
+  },
+})

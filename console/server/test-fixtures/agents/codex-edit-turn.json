@@ -1,0 +1,383 @@
+[
+  {
+    "notification": "turn/started",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turn": {
+        "id": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+        "rootTurnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+        "items": [],
+        "itemsView": "notLoaded",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1795035503,
+        "completedAt": null,
+        "durationMs": null
+      }
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1f074-1fc2-78b0-b4b8-3558446d55a0",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Edit notes.txt with your patch tool (not the shell) so that it contains hi instead of hello. Then reply with one short sentence.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1795035504578,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "startedAtMs": 1795035504578
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a1f074-1fc2-78b0-b4b8-3558446d55a0",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Edit notes.txt with your patch tool (not the shell) so that it contains hi instead of hello. Then reply with one short sentence.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1795035504578,
+        "completedAtMs": 1795035504578
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "contentTokenCount": null,
+      "completedAtMs": 1795035504578
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-e3ca1d52-2fac-4e69-a382-a6d16d44cecd",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/bash -lc 'cat notes.txt'",
+        "cwd": "/work/video",
+        "processId": null,
+        "source": "agent",
+        "status": "inProgress",
+        "commandActions": [
+          {
+            "type": "read",
+            "command": "cat notes.txt",
+            "name": "notes.txt",
+            "path": "/work/video/notes.txt"
+          }
+        ],
+        "aggregatedOutput": null,
+        "exitCode": null,
+        "durationMs": null,
+        "startedAtMs": 1795035505868,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "startedAtMs": 1795035505868
+    }
+  },
+  {
+    "request": "item/commandExecution/requestApproval",
+    "params": {
+      "kind": "command",
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "exec-e3ca1d52-2fac-4e69-a382-a6d16d44cecd",
+      "startedAtMs": 1795035505868,
+      "environmentId": "local",
+      "command": "/bin/bash -lc 'cat notes.txt'",
+      "cwd": "/work/video",
+      "commandActions": [
+        {
+          "type": "read",
+          "command": "cat notes.txt",
+          "name": "notes.txt",
+          "path": "/work/video/notes.txt"
+        }
+      ],
+      "proposedExecpolicyAmendment": ["cat", "notes.txt"],
+      "availableDecisions": [
+        "accept",
+        {
+          "acceptWithExecpolicyAmendment": {
+            "execpolicy_amendment": ["cat", "notes.txt"]
+          }
+        },
+        "cancel"
+      ]
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "commandExecution",
+        "id": "exec-e3ca1d52-2fac-4e69-a382-a6d16d44cecd",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/bash -lc 'cat notes.txt'",
+        "cwd": "/work/video",
+        "processId": "59871",
+        "source": "unifiedExecStartup",
+        "status": "completed",
+        "commandActions": [
+          {
+            "type": "read",
+            "command": "cat notes.txt",
+            "name": "notes.txt",
+            "path": "/work/video/notes.txt"
+          }
+        ],
+        "aggregatedOutput": "hello\n",
+        "exitCode": 0,
+        "durationMs": 0,
+        "startedAtMs": 1795035505868,
+        "completedAtMs": 1795035505909
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "contentTokenCount": null,
+      "completedAtMs": 1795035505909
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "fileChange",
+        "id": "exec-007187bc-09cf-450a-aa52-33408379a5b1",
+        "changes": [
+          {
+            "path": "/work/video/notes.txt",
+            "kind": {
+              "type": "update",
+              "move_path": null
+            },
+            "diff": "@@ -1 +1 @@\n-hello\n+hi\n"
+          }
+        ],
+        "status": "inProgress",
+        "startedAtMs": 1795035507387,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "startedAtMs": 1795035507387
+    }
+  },
+  {
+    "request": "item/fileChange/requestApproval",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "exec-007187bc-09cf-450a-aa52-33408379a5b1",
+      "startedAtMs": 1795035507388,
+      "reason": null,
+      "grantRoot": null
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "fileChange",
+        "id": "exec-007187bc-09cf-450a-aa52-33408379a5b1",
+        "changes": [
+          {
+            "path": "/work/video/notes.txt",
+            "kind": {
+              "type": "update",
+              "move_path": null
+            },
+            "diff": "@@ -1 +1 @@\n-hello\n+hi\n"
+          }
+        ],
+        "status": "completed",
+        "startedAtMs": 1795035507387,
+        "completedAtMs": 1795035507419
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "contentTokenCount": null,
+      "completedAtMs": 1795035507419
+    }
+  },
+  {
+    "notification": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+        "text": "",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1795035508202,
+        "completedAtMs": null
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "startedAtMs": 1795035508202
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": "Updated"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": " `"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": "notes"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": ".txt"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": "`"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": " to"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": " contain"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": " `"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": "hi"
+    }
+  },
+  {
+    "notification": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "itemId": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+      "delta": "`."
+    }
+  },
+  {
+    "notification": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+        "text": "Updated `notes.txt` to contain `hi`.",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1795035508202,
+        "completedAtMs": 1795035508433
+      },
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+      "contentTokenCount": 11,
+      "completedAtMs": 1795035508433
+    }
+  },
+  {
+    "notification": "turn/completed",
+    "params": {
+      "threadId": "01a1f074-1c16-73a1-b456-8bf69a44afd9",
+      "turn": {
+        "id": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+        "rootTurnId": "01a1f074-1c38-7aa3-adcf-a10b1d182f13",
+        "items": [
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_0eb9e44a8b31995e016afe1174304887d0a2ecdbbfaae0af41",
+            "text": "Updated `notes.txt` to contain `hi`.",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1795035508202,
+            "completedAtMs": 1795035508433
+          }
+        ],
+        "itemsView": "summary",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1795035503,
+        "completedAt": 1795035508,
+        "durationMs": 4769
+      }
+    }
+  }
+]
