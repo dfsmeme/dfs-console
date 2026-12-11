@@ -30,6 +30,9 @@ export const mainCopy = bilingual({
     updateFailed: (message: string | number | null | undefined) => `更新失败：${message}`,
     noUpdate: '没有更新',
     updateSwapped: (target: string | number | null | undefined) => `换好新版本：${target}，重启`,
+    updateInstalling: (installer: string | number | null | undefined) => `退出并静默安装：${installer}`,
+    updateNotInstalled: (code: string | number | null | undefined) =>
+      `新版本没装上（安装包退出码 ${code}），这是原来的版本，照常能用。可以稍后在托盘里再试，或去发布页下载安装包`,
     updateLog: (error: string | number | null | undefined) => `更新：${error}`,
     badFeed: (updateFeed: string | number | null | undefined) => `发布地址不能用：${updateFeed}`,
     openConsole: '打开工作台',
@@ -79,6 +82,9 @@ export const mainCopy = bilingual({
     updateFailed: (message: string | number | null | undefined) => `Update failed: ${message}`,
     noUpdate: 'No update',
     updateSwapped: (target: string | number | null | undefined) => `New version installed: ${target}, restarting`,
+    updateInstalling: (installer: string | number | null | undefined) => `Quitting to install silently: ${installer}`,
+    updateNotInstalled: (code: string | number | null | undefined) =>
+      `The new version wasn't installed (installer exit code ${code}). This is the previous version and works as before. Try again later from the tray, or download the installer from the release page`,
     updateLog: (error: string | number | null | undefined) => `Update: ${error}`,
     badFeed: (updateFeed: string | number | null | undefined) => `Unusable release address: ${updateFeed}`,
     openConsole: 'Open console',

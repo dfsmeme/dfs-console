@@ -9,6 +9,7 @@ import {
   buildMachinePaths,
   consoleRuntimeFile,
   filesMentioning,
+  installArgs,
   pluginRuntimeFile,
   pnpmLeftovers,
   remotionLeftovers,
@@ -124,18 +125,7 @@ writeJson(join(serverDir, 'package.json'), {
 })
 writeFileSync(join(serverDir, 'pnpm-workspace.yaml'), 'packages:\n  - console\n  - plugins/*\n  - packages/*\n')
 cpSync(join(repoDir, 'pnpm-lock.yaml'), join(serverDir, 'pnpm-lock.yaml'))
-run(
-  'pnpm',
-  [
-    'install',
-    '--prod',
-    '--config.node-linker=hoisted',
-    '--prefer-offline',
-    '--no-frozen-lockfile',
-    '--reporter=append-only',
-  ],
-  serverDir,
-)
+run('pnpm', installArgs(values.platform), serverDir)
 rmSync(join(serverDir, 'pnpm-lock.yaml'), { force: true })
 for (const path of pnpmLeftovers(join(serverDir, 'node_modules'))) rmSync(path, { recursive: true, force: true })
 for (const name of unusedPackages(join(serverDir, 'node_modules'))) {

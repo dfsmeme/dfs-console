@@ -46,6 +46,8 @@ export const updatesCopy = bilingual({
     swapFailed: (error: string | number | null | undefined) => `换新版本失败：${error}`,
     noAppImage: (version: string | number | null | undefined) =>
       `新版本 ${version} 无适配本机的 AppImage，去发布页查看`,
+    noWindowsInstaller: (version: string | number | null | undefined) =>
+      `新版本 ${version} 无适配本机的 Windows 安装包，去发布页查看`,
     downloading: (version: string | number | null | undefined, percent: string | number | null | undefined) =>
       `正在下载新版本 ${version}（${percent}%）`,
     menuRestart: (version: string | number | null | undefined) => `新版本 ${version}：重启并更新…`,
@@ -108,6 +110,8 @@ export const updatesCopy = bilingual({
     swapFailed: (error: string | number | null | undefined) => `Couldn't install the new version: ${error}`,
     noAppImage: (version: string | number | null | undefined) =>
       `New version ${version} has no AppImage for this computer. Check the release page`,
+    noWindowsInstaller: (version: string | number | null | undefined) =>
+      `New version ${version} has no Windows installer for this computer. Check the release page`,
     downloading: (version: string | number | null | undefined, percent: string | number | null | undefined) =>
       `Downloading new version ${version} (${percent}%)`,
     menuRestart: (version: string | number | null | undefined) => `New version ${version}: restart and update…`,

@@ -7,7 +7,7 @@ const LOUDNESS_TIMEOUT_MS = 10 * 60_000
 
 function run(command: string, args: string[], timeout: number) {
   return new Promise<{ stdout: string; stderr: string } | null>((resolve) => {
-    execFile(command, args, { timeout, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
+    execFile(command, args, { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) =>
       resolve(error ? null : { stdout, stderr }),
     )
   })

@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
@@ -6,6 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { colon, copyOf } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { EFFECT_STYLE, type EffectFile } from '../../shared/effects.ts'
 import type { Blobs } from '../blobs.ts'
 import { benchCopy } from '../copy/effects/bench.ts'
@@ -116,22 +116,20 @@ export type Runner = (args: string[], cwd: string, env: NodeJS.ProcessEnv, timeo
 export const runHyperframes: Runner = (args, cwd, env, timeoutMs) =>
   new Promise((resolve) => {
     const [file, ...rest] = [...hyperframesCommand(), ...args]
-    const child = spawn(file as string, rest, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawnCommand(file as string, rest, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], group: true })
     let stdout = ''
     let stderr = ''
     let timedOut = false
     const keep = (current: string, chunk: Buffer) => (current + chunk.toString()).slice(-OUTPUT_LIMIT)
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout = keep(stdout, chunk)
     })
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr = keep(stderr, chunk)
     })
     const timer = setTimeout(() => {
       timedOut = true
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL')
-      } catch {}
+      killChildTree(child, 'SIGKILL')
     }, timeoutMs)
     const done = (code: number | null) => {
       clearTimeout(timer)

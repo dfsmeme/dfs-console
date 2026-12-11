@@ -27,6 +27,7 @@ export type FfmpegRun = (
 export const runFfmpeg: FfmpegRun = (args, options) =>
   new Promise((resolve) => {
     const child = spawn('ffmpeg', args, {
+      windowsHide: true,
       stdio: ['ignore', options.onStdout ? 'pipe' : 'ignore', 'pipe'],
       signal: options.signal,
     })

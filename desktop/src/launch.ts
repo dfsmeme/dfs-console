@@ -1,6 +1,7 @@
 import { delimiter, join, resolve } from 'node:path'
 import { bothOf, comma, copyOf, type LocalizedText } from '@dfs/contracts'
 import { DESKTOP_ENV } from '@dfs/contracts/desktop'
+import { withPath } from '@dfs/contracts/process'
 import { launchCopy } from './copy/launch.ts'
 
 export type Edition = 'personal' | 'release'
@@ -77,7 +78,7 @@ export function isQuitRequest(argv: readonly string[]) {
 }
 
 export function serverEnv(env: Env, path: string): Env {
-  return { ...env, PATH: path, ELECTRON_RUN_AS_NODE: '1', [DESKTOP_ENV]: '1' }
+  return { ...withPath(env, path), ELECTRON_RUN_AS_NODE: '1', [DESKTOP_ENV]: '1' }
 }
 
 export interface Busy {

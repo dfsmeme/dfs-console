@@ -1,10 +1,10 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { shotOfMarker } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { agentCopy } from '../agent-language.ts'
 import { checksText } from '../agent-text/checks.ts'
 import { MEASURE_SOURCE } from '../frames/probe.ts'
@@ -120,27 +120,25 @@ export function runCommand(
 ) {
   return new Promise<CommandResult>((resolve) => {
     const [file, ...args] = command
-    const child = spawn(file as string, args, {
+    const child = spawnCommand(file as string, args, {
       cwd: options.cwd,
       env: options.env,
       stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
+      group: true,
     })
     let stdout = ''
     let stderr = ''
     let timedOut = false
     let aborted = false
     const keep = (current: string, chunk: Buffer) => (current + chunk.toString()).slice(-OUTPUT_LIMIT)
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout = keep(stdout, chunk)
     })
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr = keep(stderr, chunk)
     })
     const kill = () => {
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL')
-      } catch {}
+      killChildTree(child, 'SIGKILL')
     }
     const timer = setTimeout(() => {
       timedOut = true

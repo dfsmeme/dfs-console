@@ -9,8 +9,8 @@
 | 命令 | 作用 |
 |---|---|
 | `pnpm build` | 类型检查，把主进程打成 `build/shell/main.cjs`、客户端页面的 preload 打成 `preload.cjs`（esbuild，CJS，`electron` 不打进去），客户端的本地页面打到 `build/shell/ui/` |
-| `pnpm stage --edition personal` | 按版本（`personal` 自用版、`release` 发布版）构建工作台和插件，拷进 `build/stage-<版本>/`：`app/`（外壳）和 `server/`（工作台、插件、contracts，`pnpm install --prod` 平铺装依赖）。`--platform mac --arch arm64` 装别的平台的原生包；`--skip-build` 用已有的构建产物；`--version 0.2.0` 换版本号（CI 用 tag）；发布版的 `--update-feed <地址>` 换发布地址（默认 GitHub 的 `dfsmeme/dfs-console`，只认 https 和本机 http） |
-| `pnpm package --edition personal` | 用 electron-builder 打包暂存目录：Linux 出 AppImage 和 deb，macOS 出 dmg（只做本机签名 ad-hoc，只能在 mac 上打），放在 `out/<版本>/` |
+| `pnpm stage --edition personal` | 按版本（`personal` 自用版、`release` 发布版）构建工作台和插件，拷进 `build/stage-<版本>/`：`app/`（外壳）和 `server/`（工作台、插件、contracts，`pnpm install --prod` 平铺装依赖）。`--platform mac --arch arm64`（或 `--platform windows --arch x64`）装别的平台的原生包，跨平台时不跑依赖的安装脚本（esbuild 的会换回本机的二进制）；`--skip-build` 用已有的构建产物；`--version 0.2.0` 换版本号（CI 用 tag）；发布版的 `--update-feed <地址>` 换发布地址（默认 GitHub 的 `dfsmeme/dfs-console`，只认 https 和本机 http） |
+| `pnpm package --edition personal` | 用 electron-builder 打包暂存目录：Linux 出 AppImage 和 deb，macOS 出 dmg（只做本机签名 ad-hoc，只能在 mac 上打），Windows 出 NSIS 安装包，放在 `out/<版本>/`。Windows 在 Linux 上打：先 `pnpm stage --platform windows --arch x64`，再在 wine 镜像里跑 `package`（改 exe 的图标和版本信息要 wine），仓库和家目录照原路径挂进去：`docker run --rm --user $(id -u):$(id -g) -e HOME=$HOME -v $HOME:$HOME -w $PWD electronuserland/builder:wine node scripts/package.ts --edition release --platform windows` |
 | `pnpm test` | 跑 `src/`、`scripts/` 下的 vitest 测试 |
 | `node scripts/icons.ts` | 用 Chrome 无头模式把 `resources/*.svg` 画成图标 PNG |
 
@@ -24,6 +24,8 @@
 - Linux 的安装目录、可执行文件路径不带空格：electron-builder 按 `productName` 定 `/opt/<名字>`，Linux 用 `dfs-console`，开始菜单的名字写在 `linux.desktop.entry.Name`；程序里显示的名字照旧取暂存的 `app/package.json`。deb 的依赖、推荐写在 `scripts/builder-config.ts`，改了要在干净的 Ubuntu 上只用 `apt install ./xxx.deb` 装一遍试
 - 服务和插件整个放在 asar 外（`resources/server`）：插件在自己的目录里起进程，Vite、rolldown 这些读不了 asar
 - 插件的服务端在打包时编成 `dist-server/`（`scripts/bundle-plugin.ts`）：`new URL('<相对路径>', import.meta.url)` 按打出来的文件改写，指向 `server/` 里 `.ts` 的当作另起的入口一起编；清单的命令 `tsx server/x.ts` 换成 `node dist-server/x.js`，工作台用自己的 Electron 当 Node 跑
+- Windows 上起子进程用 contracts 的 `process.ts`（`.cmd` 转义、`windowsHide`、`taskkill` 停整棵树）；Windows 的分支在 Linux 上靠单元测试，没有 Windows 机器跑。wine 里装不上安装包（wine 的 `powershell.exe` 是空壳，安装包查不出程序有没有在运行，退出码 2），只能解开查结构：`7z x <安装包>.exe` 再 `7z x '$PLUGINSDIR/app-64.7z'`
+- 暂存的 `app/package.json` 要有 `author`：Windows 的 exe 属性里"公司"取它，没有就是 Electron 自带的 GitHub, Inc.
 - 发布版去掉 Remotion 的包，打完查一遍（`stage-plan.ts` 的 `remotionLeftovers`），查到就失败
 - 包里不带构建机的路径：暂存时删掉 pnpm 留下的 `node_modules/.modules.yaml` 和包自己 `node_modules/.bin` 里的包装脚本（`stage-plan.ts` 的 `pnpmLeftovers`），暂存完和打包完各查一遍构建机家目录、仓库目录（`filesMentioning`），查到就失败
 - 第三方许可列表按暂存目录里装进去的包重写（`console/scripts/third-party.ts --installed`），加上 Electron；改了要去掉的包（开发用的、用不上的），`console/scripts/third-party.ts` 的同名清单一起改

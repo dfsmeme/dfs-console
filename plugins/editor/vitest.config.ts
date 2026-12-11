@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
     alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) },
   },
   test: {
+    globalSetup: ['../../scripts/test-tmpdir.ts'],
     include: ['server/**/*.test.ts', 'scripts/**/*.test.ts', 'web/src/**/*.test.ts', 'web/sw/**/*.test.ts'],
     css: { include: [/index\.css/] },
   },

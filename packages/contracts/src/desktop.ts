@@ -71,7 +71,7 @@ export interface UpdateRelease {
 
 export interface UpdateState {
   current: string
-  platform: 'linux' | 'mac'
+  platform: 'linux' | 'mac' | 'windows'
   install: 'restart' | 'download'
   status: UpdateStatus
   checkedAt: number | null

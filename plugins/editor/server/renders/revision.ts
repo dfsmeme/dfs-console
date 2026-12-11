@@ -14,7 +14,13 @@ function git(cwd: string, args: string[]) {
     execFile(
       'git',
       ['-c', 'core.quotepath=off', ...args],
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_BUFFER, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+      {
+        windowsHide: true,
+        cwd,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: GIT_BUFFER,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      },
       (error, stdout) => resolve(error ? null : stdout),
     )
   })

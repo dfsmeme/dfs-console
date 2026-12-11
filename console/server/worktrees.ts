@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, link, lstat, mkdir, readdir, rm, rmdir, symlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { copyOf, projectDeleteErrorReason } from '@dfs/contracts'
+import { isWindows } from '@dfs/contracts/process'
 import type { DeleteFailure, WorktreeLeftover } from '../shared/api.ts'
 import { worktreesCopy } from './copy/worktrees.ts'
 import { gitEnvironment } from './project-creation.ts'
@@ -360,7 +361,7 @@ async function linkFile(source: string, target: string) {
   const stat = await lstat(source).catch(() => null)
   if (!stat) return false
   if (stat.isSymbolicLink() || stat.isDirectory()) {
-    await symlink(source, target).catch(() => {})
+    await symlink(source, target, stat.isDirectory() && isWindows() ? 'junction' : undefined).catch(() => {})
     return true
   }
   try {
@@ -392,5 +393,9 @@ async function linkTree(source: string, target: string) {
   }
   await mkdir(target, { recursive: true })
   for (const entry of await readdir(source, { withFileTypes: true }).catch(() => []))
-    await symlink(join(source, entry.name), join(target, entry.name)).catch(() => {})
+    await symlink(
+      join(source, entry.name),
+      join(target, entry.name),
+      entry.isDirectory() && isWindows() ? 'junction' : undefined,
+    ).catch(() => {})
 }

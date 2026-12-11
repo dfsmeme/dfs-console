@@ -223,7 +223,7 @@ export type Prober = (file: string) => Promise<MediaInfo | null>
 export const ffprobe: Prober = (file) => {
   const args = ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]
   return new Promise((resolve) => {
-    execFile('ffprobe', args, { maxBuffer: 4 << 20, timeout: 60_000 }, (error, stdout) => {
+    execFile('ffprobe', args, { windowsHide: true, maxBuffer: 4 << 20, timeout: 60_000 }, (error, stdout) => {
       resolve(error ? null : parseFfprobe(stdout))
     })
   })

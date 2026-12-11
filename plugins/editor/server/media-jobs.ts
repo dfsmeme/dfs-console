@@ -58,7 +58,7 @@ function lowerPriority(pid: number | undefined) {
 
 export function runFfmpeg(args: string[], onStdout?: (chunk: Buffer) => void): Promise<FfmpegResult> {
   return new Promise((resolve) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', onStdout ? 'pipe' : 'ignore', 'pipe'] })
+    const child = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', onStdout ? 'pipe' : 'ignore', 'pipe'] })
     lowerPriority(child.pid)
     let stderr = ''
     if (onStdout) child.stdout?.on('data', onStdout)
@@ -75,7 +75,7 @@ export function runFfmpeg(args: string[], onStdout?: (chunk: Buffer) => void): P
 export function probeDuration(file: string): Promise<number | null> {
   const args = ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file]
   return new Promise((resolve) => {
-    execFile('ffprobe', args, { timeout: 30_000 }, (error, stdout) => {
+    execFile('ffprobe', args, { windowsHide: true, timeout: 30_000 }, (error, stdout) => {
       const value = Number(stdout.trim())
       resolve(error || !Number.isFinite(value) || value <= 0 ? null : value)
     })

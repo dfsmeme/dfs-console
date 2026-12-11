@@ -237,3 +237,18 @@ describe('inspectTailscale', () => {
     expect(calls).toHaveLength(2)
   })
 })
+
+describe('找 tailscale', () => {
+  it('Windows 上不在 PATH 时认默认安装位置，Linux、mac 照旧用 PATH 上的', async () => {
+    const { tailscaleExecutable } = await import('./tailscale.ts')
+    const installed = 'D:\\Program Files\\Tailscale\\tailscale.exe'
+    expect(tailscaleExecutable({ ProgramFiles: 'D:\\Program Files', Path: '' }, 'win32', (f) => f === installed)).toBe(
+      installed,
+    )
+    expect(tailscaleExecutable({ ProgramFiles: 'D:\\Program Files', Path: '' }, 'win32', () => false)).toBe('tailscale')
+    expect(
+      tailscaleExecutable({ Path: 'C:\\bin' }, 'win32', (f) => f === 'C:\\bin\\tailscale.exe' || f === installed),
+    ).toBe('tailscale')
+    expect(tailscaleExecutable({ PATH: '' }, 'linux', () => true)).toBe('tailscale')
+  })
+})

@@ -580,3 +580,12 @@ describe('新建失败和重试', () => {
     expect(c.projects.list()).toEqual([])
   })
 })
+
+describe('Windows 上的 git 换行', () => {
+  it('新建的工程关掉 autocrlf，工程文件照原样存，不被换成 CRLF；Linux、mac 不改', async () => {
+    const { projectGitConfig } = await import('./project-creation.ts')
+    expect(projectGitConfig('win32')).toEqual([['config', 'core.autocrlf', 'false']])
+    expect(projectGitConfig('linux')).toEqual([])
+    expect(projectGitConfig('darwin')).toEqual([])
+  })
+})

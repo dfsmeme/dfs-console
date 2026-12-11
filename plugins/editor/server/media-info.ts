@@ -87,7 +87,7 @@ export const probeMedia: MediaProber = (file) => {
     file,
   ]
   return new Promise((resolve) => {
-    execFile('ffprobe', args, { maxBuffer: 1 << 20, timeout: 30_000 }, (error, stdout) => {
+    execFile('ffprobe', args, { windowsHide: true, maxBuffer: 1 << 20, timeout: 30_000 }, (error, stdout) => {
       resolve(error ? EMPTY_PROBE : parseMediaProbe(stdout))
     })
   })

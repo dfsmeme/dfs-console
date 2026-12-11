@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { setPriority } from 'node:os'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { spawnCommand } from '@dfs/contracts/process'
 import type { TypecheckResult, TypecheckStatus, TypeDiagnostic } from '../shared/api.ts'
 import { typecheckCopy } from './copy/typecheck.ts'
 
@@ -55,7 +55,7 @@ export function classify(run: RunOutput): TypecheckResult['outcome'] {
 
 export const spawnTsc: TscRunner = (tsc, cwd, signal) =>
   new Promise((resolve) => {
-    const child = spawn(tsc, TSC_ARGS, { cwd, stdio: ['ignore', 'pipe', 'pipe'], signal })
+    const child = spawnCommand(tsc, TSC_ARGS, { cwd, stdio: ['ignore', 'pipe', 'pipe'], signal })
     if (child.pid) {
       try {
         setPriority(child.pid, 10)

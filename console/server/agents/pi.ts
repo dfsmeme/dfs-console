@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { execFileCommand } from '@dfs/contracts/process'
 import {
   DEFAULT_MODEL_TRAITS,
   type ItemStatus,
@@ -707,11 +707,11 @@ export interface PiProviderOptions {
 
 export const runPi: PiRun = (executable, args, env) =>
   new Promise((resolve) => {
-    execFile(
+    execFileCommand(
       executable,
       args,
-      { env, timeout: AUTH_CHECK_TIMEOUT_MS, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (_error, stdout) => resolve(String(stdout ?? '')),
+      { env, timeout: AUTH_CHECK_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      (_error, stdout) => resolve(stdout),
     )
   })
 

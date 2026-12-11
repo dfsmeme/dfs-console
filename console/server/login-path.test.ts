@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loginPathRefresher, readLoginPath } from './login-path.ts'
+import { loginPathRefresher, parseWindowsPath, readLoginPath } from './login-path.ts'
 import { tempDir } from './testing.ts'
 
 describe('重新读登录 shell 的 PATH', () => {
@@ -23,14 +23,47 @@ describe('重新读登录 shell 的 PATH', () => {
   })
 
   it('真的去跑登录 shell；卡住的 shell 到时间就放弃', async () => {
-    const { dir } = tempDir()
-    const stuck = join(dir, 'stuck.sh')
-    writeFileSync(stuck, '#!/bin/sh\nsleep 10\n', { mode: 0o755 })
-    const env: NodeJS.ProcessEnv = { SHELL: stuck, PATH: '/usr/bin:/bin' }
-    const started = Date.now()
-    expect(await loginPathRefresher(env, readLoginPath(env, 200))()).toBe(false)
-    expect(Date.now() - started).toBeLessThan(3000)
-    expect(env.PATH).toBe('/usr/bin:/bin')
-    expect(await readLoginPath({ PATH: process.env.PATH }, 3000)('/bin/sh')).toContain('/usr/bin')
+    const temp = tempDir()
+    try {
+      const stuck = join(temp.dir, 'stuck.sh')
+      writeFileSync(stuck, '#!/bin/sh\nsleep 10\n', { mode: 0o755 })
+      const env: NodeJS.ProcessEnv = { SHELL: stuck, PATH: '/usr/bin:/bin' }
+      const started = Date.now()
+      expect(await loginPathRefresher(env, readLoginPath(env, 200))()).toBe(false)
+      expect(Date.now() - started).toBeLessThan(3000)
+      expect(env.PATH).toBe('/usr/bin:/bin')
+      expect(await readLoginPath({ PATH: process.env.PATH }, 3000)('/bin/sh')).toContain('/usr/bin')
+    } finally {
+      temp.remove()
+    }
+  })
+})
+
+describe('Windows 上重新读系统和用户的 Path', () => {
+  it('不走登录 shell：系统的、用户的排前面，原来的留着，写回原来的键', async () => {
+    const env: NodeJS.ProcessEnv = { Path: 'C:\\Windows;C:\\old' }
+    const refresh = loginPathRefresher(env, async () => '/不该读', {
+      platform: 'win32',
+      readWindows: async () => 'C:\\Windows;C:\\Program Files\\nodejs;C:\\Users\\张三\\AppData\\Roaming\\npm',
+    })
+    expect(await refresh()).toBe(true)
+    expect(env).toEqual({
+      Path: 'C:\\Windows;C:\\Program Files\\nodejs;C:\\Users\\张三\\AppData\\Roaming\\npm;C:\\old',
+    })
+    expect(await refresh()).toBe(false)
+  })
+
+  it('读不到时沿用原来的', async () => {
+    const env: NodeJS.ProcessEnv = { Path: 'C:\\Windows' }
+    expect(await loginPathRefresher(env, undefined, { platform: 'win32', readWindows: async () => null })()).toBe(false)
+    expect(env.Path).toBe('C:\\Windows')
+  })
+
+  it('PowerShell 的两行（系统、用户）拼成一个 Path，空的用户 Path 不留分号', () => {
+    expect(parseWindowsPath('C:\\Windows;C:\\Git\\cmd\r\nC:\\Users\\张三\\npm\r\n')).toBe(
+      'C:\\Windows;C:\\Git\\cmd;C:\\Users\\张三\\npm',
+    )
+    expect(parseWindowsPath('C:\\Windows\r\n\r\n')).toBe('C:\\Windows')
+    expect(parseWindowsPath('')).toBeNull()
   })
 })

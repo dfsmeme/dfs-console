@@ -11,10 +11,10 @@
 | `desktop/` | 桌面程序：Electron 外壳（窗口、托盘、只开一个、拉起工作台的服务；或当客户端连别的电脑上的工作台）和打包成安装包的脚本 |
 | `plugins/` | 各插件，每个是独立工程；现在有剪辑 `editor`（跟着项目）、素材 `assets`（全局）、分镜 `storyboard`（跟着项目，管文案、分镜和镜头的画面稿）和风格 `styles`（全局，风格库） |
 | `packages/contracts/` | 工作台和插件共用的约定：ID、事件、清单、接口描述 |
-| `scripts/` | 仓库级的检查脚本；`public/` 是公开仓库的导出、发布前扫描和排除规则（`docs/release.md`） |
+| `scripts/` | 仓库级的检查脚本和各工程 vitest 共用的 `test-tmpdir.ts`；`public/` 是公开仓库的导出、发布前扫描和排除规则（`docs/release.md`） |
 | `references/` | 参照的源码：T3 Code、旧的 planner、Sentry 的前端（只取界面相关的目录）；不进 git，只读，不在里面安装和运行 |
 
-根目录是 pnpm workspace：`pnpm install` 一次装好所有工程的依赖，`pnpm lint`、`typecheck`、`build`、`test` 跑所有工程。各工程有自己的依赖、脚本和 AGENTS.md，独立启动，互不引用代码，只共用 `packages/contracts`（`docs/decisions/0027`）。工作台和插件用到的视频工程在仓库外，见 `docs/architecture.md`。
+根目录是 pnpm workspace：`pnpm install` 一次装好所有工程的依赖，`pnpm lint`、`typecheck`、`build`、`test` 跑所有工程。每轮 vitest 的 `TMPDIR` 指到自己的 `dfs-test-run-*` 目录，跑完整个删掉；测试建的临时目录要自己删（故意锁住的先放开权限），剩下的会被列出来并让这轮测试失败。各工程有自己的依赖、脚本和 AGENTS.md，独立启动，互不引用代码，只共用 `packages/contracts`（`docs/decisions/0027`）。工作台和插件用到的视频工程在仓库外，见 `docs/architecture.md`。
 
 工作台和插件的界面平常读各自 `pnpm build` 的产物：改了界面，不开开发模式（`DFS_CONSOLE_DEV=1`）时要先 `pnpm build` 再重启工作台才看得到（`docs/architecture.md` 的"插件界面的加载"）。
 

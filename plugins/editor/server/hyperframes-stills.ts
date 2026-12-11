@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { hyperframesStillsCopy } from './copy/hyperframes-stills.ts'
 import { hyperframesCommand } from './renders/engine.ts'
 import { HYPERFRAMES_ENV } from './renders/engine-args.ts'
@@ -66,22 +66,20 @@ function tail(text: string) {
 function run(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = TIMEOUT_MS) {
   return new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>((resolve) => {
     const [file, ...args] = command
-    const child = spawn(file as string, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawnCommand(file as string, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], group: true })
     let stdout = ''
     let stderr = ''
     let timedOut = false
     const keep = (current: string, chunk: Buffer) => (current + chunk.toString()).slice(-OUTPUT_LIMIT)
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       stdout = keep(stdout, chunk)
     })
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       stderr = keep(stderr, chunk)
     })
     const timer = setTimeout(() => {
       timedOut = true
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGKILL')
-      } catch {}
+      killChildTree(child, 'SIGKILL')
     }, timeoutMs)
     const done = (code: number | null) => {
       clearTimeout(timer)

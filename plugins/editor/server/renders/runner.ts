@@ -3,6 +3,7 @@ import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, wr
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { spawnCommand } from '@dfs/contracts/process'
 import type { RenderFailureCode, RenderStage } from '../../shared/renders.ts'
 import { renderRunnerCopy } from '../copy/renders/runner.ts'
 import {
@@ -229,7 +230,7 @@ async function renderHyperframes() {
   const env: NodeJS.ProcessEnv = { ...process.env, ...HYPERFRAMES_ENV }
   delete env.HYPERFRAMES_STDOUT_IS_TTY
   const code = await new Promise<number | null>((resolve, reject) => {
-    const child = spawn(command, args, { cwd: job.engineDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnCommand(command, args, { cwd: job.engineDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let rest = ''
     let errRest = ''
     const onLine = (line: string) => {
@@ -241,12 +242,12 @@ async function renderHyperframes() {
       if (next.stage === 'video' && next.frames !== undefined) capturing = true
       update(next)
     }
-    child.stdout.setEncoding('utf8')
-    child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
       rest = forward(chunk, rest, onLine)
     })
-    child.stderr.on('data', (chunk: string) => {
+    child.stderr?.on('data', (chunk: string) => {
       errRest = forward(chunk, errRest, (line) => {
         if (line.trim()) log(line)
       })
@@ -266,7 +267,7 @@ async function renderHyperframes() {
 
 function run(command: string, args: string[]) {
   return new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
@@ -283,7 +284,7 @@ async function hasAudio(file: string) {
     const child = spawn(
       'ffprobe',
       ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file],
-      { stdio: ['ignore', 'pipe', 'ignore'] },
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
     )
     let out = ''
     child.stdout.setEncoding('utf8')

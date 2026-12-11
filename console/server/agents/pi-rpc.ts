@@ -1,6 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { copyOf } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { piRpcCopy } from '../copy/agents/pi-rpc.ts'
 
 type Env = Record<string, string | undefined>
@@ -137,16 +138,6 @@ function errorText(value: unknown) {
   return ''
 }
 
-function signalGroup(pid: number | undefined, signal: NodeJS.Signals | 0) {
-  if (!pid) return false
-  try {
-    process.kill(-pid, signal)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export interface SpawnPiOptions {
   cwd: string
   env: Env
@@ -154,13 +145,12 @@ export interface SpawnPiOptions {
 }
 
 export function spawnPi(executable: string, args: string[], options: SpawnPiOptions): PiProcess {
-  const child: ChildProcessWithoutNullStreams = spawn(executable, args, {
+  const child = spawnCommand(executable, args, {
     cwd: options.cwd,
     env: options.env,
     stdio: ['pipe', 'pipe', 'pipe'],
-    detached: true,
-    windowsHide: true,
-  })
+    group: true,
+  }) as ChildProcessWithoutNullStreams
   const stderr: string[] = []
   const channel = new PiChannel((line) => {
     if (child.stdin.writable) child.stdin.write(line)
@@ -187,13 +177,13 @@ export function spawnPi(executable: string, args: string[], options: SpawnPiOpti
   })
   const stop = async () => {
     if (gone) {
-      signalGroup(child.pid, 'SIGKILL')
+      killChildTree(child, 'SIGKILL')
       return
     }
-    if (!signalGroup(child.pid, 'SIGTERM')) child.kill('SIGTERM')
+    if (!killChildTree(child, 'SIGTERM')) child.kill('SIGTERM')
     const timer = new Promise<void>((resolve) => setTimeout(resolve, KILL_GRACE_MS).unref())
     await Promise.race([exited, timer])
-    if (signalGroup(child.pid, 0)) signalGroup(child.pid, 'SIGKILL')
+    if (killChildTree(child, 0)) killChildTree(child, 'SIGKILL')
     if (!gone) child.kill('SIGKILL')
   }
   return {

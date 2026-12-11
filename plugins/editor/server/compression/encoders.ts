@@ -105,7 +105,7 @@ export function ffmpegArgs(profile: Exclude<Profile, { kind: 'font' }>, src: str
 
 function run(command: string, args: string[], signal: AbortSignal, failure: string): Promise<EncodeResult> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], signal })
+    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], signal })
     if (child.pid) {
       try {
         setPriority(child.pid, BACKGROUND_NICENESS)

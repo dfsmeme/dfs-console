@@ -57,6 +57,7 @@ export function stageAppManifest(
     version,
     description: '视频生产工作台',
     homepage: HOMEPAGE,
+    author: PRODUCT_NAME,
     desktopName: 'dfs-console.desktop',
     main: 'shell/main.cjs',
     dfs: updateFeed ? { edition, updateFeed } : { edition },
@@ -142,14 +143,28 @@ export function filesMentioning(dir: string, needles: string[]) {
   return found
 }
 
+const NODE_PLATFORMS: Record<string, string> = { linux: 'linux', mac: 'darwin', windows: 'win32' }
+
 export function supportedArchitectures(platform: string, arch: string) {
-  if (platform !== 'linux' && platform !== 'mac') throw new Error(`不支持的平台：${platform}（linux 或 mac）`)
+  const os = NODE_PLATFORMS[platform]
+  if (!os) throw new Error(`不支持的平台：${platform}（linux、mac 或 windows）`)
   if (arch !== 'x64' && arch !== 'arm64') throw new Error(`不支持的架构：${arch}（x64 或 arm64）`)
+  if (platform === 'windows' && arch !== 'x64') throw new Error(`Windows 只出 x64：${arch}`)
   return {
-    os: [platform === 'mac' ? 'darwin' : 'linux'],
+    os: [os],
     cpu: [arch],
     libc: platform === 'linux' ? ['glibc'] : [],
   }
+}
+
+export function hostPlatform(platform: NodeJS.Platform = process.platform) {
+  return Object.entries(NODE_PLATFORMS).find(([, os]) => os === platform)?.[0] ?? platform
+}
+
+export function installArgs(target: string, host = hostPlatform()) {
+  const args = ['install', '--prod', '--config.node-linker=hoisted', '--prefer-offline', '--no-frozen-lockfile']
+  if (target !== host) args.push('--ignore-scripts')
+  return [...args, '--reporter=append-only']
 }
 
 export const UNUSED_PACKAGES = [/^@anthropic-ai\/claude-agent-sdk-/]

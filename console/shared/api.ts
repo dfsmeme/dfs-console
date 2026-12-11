@@ -105,7 +105,7 @@ export type CreateProjectResponse =
   | { ok: true; id: string; name: string }
   | { ok: false; error: string; cleanup: string | null; retry: string | null; step: CreationStep | null }
 
-export type OnboardingItemId = 'git' | 'node' | 'npm' | 'assistant' | 'tailscale'
+export type OnboardingItemId = 'git' | 'node' | 'npm' | 'ffmpeg' | 'assistant' | 'tailscale'
 
 export interface OnboardingLink {
   label: LocalizedText

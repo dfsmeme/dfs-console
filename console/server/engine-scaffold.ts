@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { copyOf, DEFAULT_FRAME_SIZE, ENGINE_NAMES, type Engine, REMOTION_VERSION } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { REMOTION_ENGINE } from '../shared/edition.ts'
 import { withDetail } from '../shared/error-detail.ts'
 import { engineScaffoldCopy } from './copy/engine-scaffold.ts'
@@ -56,12 +56,10 @@ export const runCommand: CommandRunner = (command, args, { cwd, env, onLine }) =
     let output = ''
     let pending = ''
     let timedOut = false
-    const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    const child = spawnCommand(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], group: true })
     const timer = setTimeout(() => {
       timedOut = true
-      try {
-        if (child.pid) process.kill(-child.pid, 'SIGTERM')
-      } catch {}
+      killChildTree(child, 'SIGTERM')
     }, COMMAND_TIMEOUT_MS)
     const take = (chunk: Buffer) => {
       const text = chunk.toString('utf8')
@@ -71,8 +69,8 @@ export const runCommand: CommandRunner = (command, args, { cwd, env, onLine }) =
       const last = lines.map(cleanLine).filter(Boolean).at(-1)
       if (last) onLine(last)
     }
-    child.stdout.on('data', take)
-    child.stderr.on('data', take)
+    child.stdout?.on('data', take)
+    child.stderr?.on('data', take)
     child.on('error', (error) => {
       clearTimeout(timer)
       const missing = (error as NodeJS.ErrnoException).code === 'ENOENT'

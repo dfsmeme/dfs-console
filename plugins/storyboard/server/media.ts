@@ -34,7 +34,12 @@ export interface Shrinker {
 
 function run(command: string, args: string[]): Promise<{ ok: boolean; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'], cwd: tmpdir(), timeout: GRAB_TIMEOUT_MS })
+    const child = spawn(command, args, {
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: tmpdir(),
+      timeout: GRAB_TIMEOUT_MS,
+    })
     let out = ''
     child.stdout.on('data', (chunk: Buffer) => {
       out += chunk.toString('utf8')
@@ -108,7 +113,7 @@ export const grabWithFfmpeg: FrameGrabber = (file, at, out) =>
         '3',
         out,
       ],
-      { stdio: 'ignore', cwd: tmpdir(), timeout: GRAB_TIMEOUT_MS },
+      { windowsHide: true, stdio: 'ignore', cwd: tmpdir(), timeout: GRAB_TIMEOUT_MS },
     )
     child.on('error', () => resolve(false))
     child.on('close', (code) => resolve(code === 0 && existsSync(out)))

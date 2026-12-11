@@ -70,7 +70,7 @@ class Browser {
         '--host-resolver-rules=MAP * ~NOTFOUND',
         'about:blank',
       ],
-      { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], cwd: this.#profile },
+      { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], cwd: this.#profile },
     )
     this.#write = this.#child.stdio[3] as Writable
     const read = this.#child.stdio[4] as Readable

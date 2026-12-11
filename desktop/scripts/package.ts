@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Arch, build, type Configuration, Platform } from 'electron-builder'
 import { EDITIONS, type Edition } from '../src/launch.ts'
-import { builderConfig, type TargetPlatform } from './builder-config.ts'
+import { builderConfig, TARGET_PLATFORMS, type TargetPlatform } from './builder-config.ts'
 import { buildMachinePaths, filesMentioning, stageDirOf } from './stage-plan.ts'
 
 const desktopDir = new URL('../', import.meta.url).pathname
@@ -18,7 +18,7 @@ const { values } = parseArgs({
 const edition = values.edition as Edition
 if (!EDITIONS.includes(edition)) throw new Error(`没有这个版本：${values.edition}（personal 或 release）`)
 const platform = values.platform as TargetPlatform
-if (platform !== 'linux' && platform !== 'mac') throw new Error(`不支持的平台：${values.platform}（linux 或 mac）`)
+if (!TARGET_PLATFORMS.includes(platform)) throw new Error(`不支持的平台：${values.platform}（linux、mac 或 windows）`)
 const arch = values.arch === 'arm64' ? Arch.arm64 : Arch.x64
 
 const stageDir = stageDirOf(desktopDir, edition)
@@ -28,7 +28,7 @@ if (!existsSync(join(stageDir, 'app', 'package.json'))) {
 
 const config: Configuration = builderConfig({ desktopDir, stageDir, edition, platform })
 const artifacts = await build({
-  targets: (platform === 'mac' ? Platform.MAC : Platform.LINUX).createTarget(null, arch),
+  targets: { linux: Platform.LINUX, mac: Platform.MAC, windows: Platform.WINDOWS }[platform].createTarget(null, arch),
   config,
   publish: 'never',
 })

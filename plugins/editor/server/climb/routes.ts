@@ -24,10 +24,15 @@ export async function climbScope(panels: PanelsSource): Promise<ClimbScopeRespon
 
 function commonDir(dir: string) {
   return new Promise<string | null>((resolve) => {
-    execFile('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 10_000 }, (error, stdout) => {
-      if (error) return resolve(null)
-      realpath(path.resolve(dir, stdout.trim())).then(resolve, () => resolve(null))
-    })
+    execFile(
+      'git',
+      ['rev-parse', '--git-common-dir'],
+      { windowsHide: true, cwd: dir, timeout: 10_000 },
+      (error, stdout) => {
+        if (error) return resolve(null)
+        realpath(path.resolve(dir, stdout.trim())).then(resolve, () => resolve(null))
+      },
+    )
   })
 }
 

@@ -63,7 +63,7 @@ async function run(job: WorkerJob) {
       vad.pop()
     }
   }
-  const ffmpeg = spawn('ffmpeg', decodeArgs(job.file), { stdio: ['ignore', 'pipe', 'pipe'] })
+  const ffmpeg = spawn('ffmpeg', decodeArgs(job.file), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   ffmpeg.stderr.on('data', (chunk: Buffer) => {
     stderr = (stderr + chunk.toString()).slice(-2000)

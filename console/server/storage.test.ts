@@ -92,14 +92,22 @@ describe('存储目录的检查', () => {
     const locked = join(scratch.dir, 'locked')
     mkdirSync(locked)
     chmodSync(locked, 0o555)
-    const result = bareStorage().checkDir(join(locked, 'storage'))
-    chmodSync(locked, 0o755)
+    let result: ReturnType<Storage['checkDir']>
+    try {
+      result = bareStorage().checkDir(join(locked, 'storage'))
+    } finally {
+      chmodSync(locked, 0o755)
+    }
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('没有权限') })
     const readOnly = join(scratch.dir, 'ro')
     mkdirSync(readOnly)
     chmodSync(readOnly, 0o555)
-    const second = bareStorage().checkDir(readOnly)
-    chmodSync(readOnly, 0o755)
+    let second: ReturnType<Storage['checkDir']>
+    try {
+      second = bareStorage().checkDir(readOnly)
+    } finally {
+      chmodSync(readOnly, 0o755)
+    }
     expect(second).toEqual({ ok: false, error: '无法写入目录（没有权限）：~/ro' })
   })
 

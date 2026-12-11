@@ -111,7 +111,7 @@ export function grayFrames(
         'rawvideo',
         'pipe:1',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
     )
     const frameBytes = size.width * size.height
     let pending: Buffer = Buffer.alloc(0)

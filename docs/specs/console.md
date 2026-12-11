@@ -285,7 +285,7 @@
 - 项目插件：打开项目时按需启动这个项目的；一个项目只起一个，前缀 `/projects/<项目>/plugins/<插件>/`
 - 全局插件：只有一个实例，前缀 `/plugins/<插件>/`；不跟着项目启动，打开它的整页或工作面板里的窗口（`POST /api/plugins/:plugin/open`）或助手用它的工具时才启动；移除项目不停它
 - 启动：分配空闲端口，令牌经环境变量 `DFS_PLUGIN_TOKEN` 传入，缓存目录经 `DFS_PLUGIN_CACHE_DIR`（`~/.dfs-console/cache/<插件>`）、数据目录经 `DFS_PLUGIN_DATA_DIR`（`~/.dfs-console/data/<插件>`）传入，两个目录由插件自己建，工作台的本机地址经 `DFS_PLUGIN_HOST_URL`，设置的值经 `DFS_PLUGIN_SETTINGS`，声明了 `storage` 的经 `DFS_PLUGIN_STORAGE` 给存储配置，等健康检查通过（60 秒）；没有转发请求、也没有开着的 WebSocket 满 30 分钟就停掉（每分钟查一次）
-- 进程：工作目录是插件目录，`PATH` 前面加插件的 `node_modules/.bin`，环境变量去掉 `PORT`、`DFS_CONSOLE_*` 和工作台自己环境里的 `DFS_PLUGIN_*`；自成进程组，停时先 SIGTERM 整组，3 秒后 SIGKILL；工作台退出时停掉所有插件
+- 进程：工作目录是插件目录，`PATH` 前面加插件的 `node_modules/.bin`，环境变量去掉 `PORT`、`DFS_CONSOLE_*` 和工作台自己环境里的 `DFS_PLUGIN_*`；自成进程组，停时先 SIGTERM 整组，3 秒后 SIGKILL（Windows 上没有 SIGTERM，直接 `taskkill /T /F` 停整棵树）；工作台退出时停掉所有插件
 - 转发：`/projects/<项目>/plugins/<插件>/*`、`/plugins/<插件>/*` 原样转到插件同样的路径，包括 WebSocket（Vite 的热更新、插件自己的事件流）。插件以这个前缀作 Vite 的 `base`。转发时 `Host` 换成 `127.0.0.1:<端口>`，原来的放进 `X-Forwarded-Host`，加 `X-Forwarded-Proto`；加请求头 `x-dfs-plugin-token`（客户端自己带的丢掉，`x-dfs-project-id` 也只由工作台加），从 Cookie 里去掉工作台的会话 Cookie；插件回的 Set-Cookie 不能覆盖会话 Cookie。请求体边收边转（几 GB 的上传也不进内存），客户端断开时上游的请求一起断。转发不了时（前缀不完整如 `/projects`、没有这个项目或插件、插件没在运行）：浏览器直接打开的页面（GET、HEAD，`Sec-Fetch-Dest: document`，没有这个头时看 Accept 带不带 `text/html`）交给界面，按地址写"页面不存在"和回全部项目，不回错误状态；iframe、接口和别的请求回 503 纯文本"插件未运行"（插件没运行时工作面板不挂 iframe，显示停了的样子）
 - 隔离框（0050，`server/sandbox-grants.ts`）：不透明来源的框里的请求不带会话 Cookie，插件在清单里用可选的 `sandbox`（`{path}`，插件前缀下的一段，以 `/` 结尾）声明取文件的地方
   - 标记：工作台转发有会话的请求给声明了 `sandbox` 的插件时，带请求头 `x-dfs-sandbox-grant`（32 字节随机，只由工作台加，外来的同名头一律去掉；插件之间、助手工具、WebSocket 的转发不带）。一台设备、一个项目、一个插件一个，只在内存里，按哈希查；10 分钟过期，同一台设备再有带会话的请求经过就往后延，取文件不延；过期的不能续活，换新的。视图照旧只和自己的插件说话，插件把标记原样放进隔离框地址的第一段，不认识设备
@@ -433,7 +433,7 @@
 - 换令牌：`/api/accounts/oauth/token`；ID 令牌按 JWKS 验签（`iss`、`aud`、`exp`、`nonce`），重新登录的 `sub` 要和原来的一样。给了 `chatgpt.tokens.use.direct` 才能用来聊天，邮箱和套餐取 ID 令牌（套餐是 `https://api.openai.com/auth` 的 `chatgpt_plan_type`，可能没有）
 - 存放：`secrets/codex.chatgpt`（0600，几个账号、当前用哪个、登录方式）和 `secrets/codex.apiKey`；令牌不进日志、事件，不回给页面
 - 交给 app-server：环境先去掉 `ACCESS_TOKEN`、`OPENAI_API_KEY`、`CODEX_API_KEY`、`CODEX_HOME`；ChatGPT 登录设 `ACCESS_TOKEN`，加 `-c` 配 `model_provider="openai_chatgpt_plan"`（`env_key=ACCESS_TOKEN`、`wire_api=responses`、`requires_openai_auth=false`、`supports_websockets=false`）；API key 设 `OPENAI_API_KEY`，provider 是 `openai_api_key`。令牌算进会话配置的指纹
-- `CODEX_HOME` 是数据目录的 `codex-home/`（0700）：把共用的配置目录（设置里的配置目录，没设是 `~/.codex`）里的东西逐个软链过来，`auth.json`、`auth.json.lock`、`auth.lock`、`models_cache*.json` 不链、有就删。没登录时 app-server 拿不到 `ACCESS_TOKEN`，用不到 `~/.codex` 的登录
+- `CODEX_HOME` 是数据目录的 `codex-home/`（0700）：把共用的配置目录（设置里的配置目录，没设是 `~/.codex`）里的东西逐个软链过来（Windows 上目录用 junction，文件软链不了就硬链接，再不行拷一份），`auth.json`、`auth.json.lock`、`auth.lock`、`models_cache*.json` 不链、有就删。没登录时 app-server 拿不到 `ACCESS_TOKEN`，用不到 `~/.codex` 的登录
 - 续期：每一轮开始前取令牌，剩不到 20 分钟就刷新（`refresh_token`，带 `resource`、不带 `scope`）；令牌变了指纹就变，下一轮换新的 app-server 再 `thread/resume`，不记"重开会话"的说明。刷新回 `invalid_grant` 等（不能再用）就删掉这个账号的令牌，写"Codex 的登录失效了"；网络之类的失败，令牌还没过期就接着用
 - 旧对话：`thread/resume` 回的 `modelProvider` 和现在的不一样（终端登录时开的是 `openai`），就 `thread/fork` 到新的 provider，换掉 provider 会话 ID，对话里记一条说明
 - 一轮里 401：令牌过期写明这一轮跑过了令牌的一小时、重新发送会先续期；被撤销写"Codex 的登录失效了"，API key 写"OpenAI 不接受设置里的 API key"，这两种带"前往设置"；都不自动重来（文案在 `shared/codex-auth.ts`）。`usageLimitExceeded`、`subscription_sharing_usage_limit_exceeded` 写额度用完，带"Manage usage"（`chatgpt.com/settings/usage`）
@@ -719,7 +719,9 @@
   - Node.js（`node --version`）：新建时跑引擎的官方命令，剪辑的预览、截帧、出片；写明工作台自己不靠它运行。低于 22.19（HyperFrames 要的）算缺，写明找到的版本和要换新的
   - npm 和 npx（`npm --version`、`npx --version`，缺一个就算没有）：新建时跑官方命令、装依赖；找到了 node 没找到 npm 时写明重装 Node.js
   - 助手的命令行：provider 的状态里至少一个装了（`claude`、`codex`、`agy`、`pi`），列出找到的和版本；一个没有时给四家的安装说明，写明登录在终端里自己完成
-  - Tailscale（可选，`tailscale version`）：远程访问才要
+  - ffmpeg（`ffmpeg -version`）：素材的探测、转写和压缩，剪辑的截帧和出片
+  - Tailscale（可选，`tailscale version`；Windows 上 PATH 里没有时找 `%ProgramFiles%\Tailscale\tailscale.exe`）：远程访问才要
+- 缺了怎么装按系统给：git、Node.js、ffmpeg 在 Linux 写 apt、macOS 写 brew、Windows 写 winget（`Git.Git`、`OpenJS.NodeJS.LTS`、`Gyan.FFmpeg`）；Windows 上助手只给 Claude Code 和 Codex 的装法
 - 不替用户装，只给官网的链接；"重新检查"再跑一次
 - 看过没有存在表 `preferences` 的 `onboardingSeen`（`POST /api/onboarding/seen` 记下时间，只记第一次）
 - 第一次打开（没看过）时，在使用须知之后（见"使用须知"）弹窗"欢迎使用工作台"（`onboarding-dialog.tsx`）：一句总结（"必需的都装好了"或"还缺 N 项：…"）、每项一行（状态图标、名字、找到的版本或"未找到"、可选的标"可选"，缺的下面写做什么用、怎么办和链接）、新建工程的目录一行（"前往设置"）；底下"重新检查"和"开始使用"，关掉就记看过
@@ -766,7 +768,7 @@
 
 Electron 外壳（`desktop/`），只管窗口、托盘、只开一个和拉起服务；核心照旧在服务里，服务仍能不带界面单独跑（`pnpm dev`、`start:personal`、`start:release`）。做法照 T3 Code 的 `apps/desktop`。
 
-- 拉起服务：主进程用自己的可执行文件当 Node（`ELECTRON_RUN_AS_NODE=1`）跑 `console/dist-<版本>/server.js`，`stdio` 带 IPC，环境变量加 `DFS_CONSOLE_DESKTOP=1`（服务读到后删掉，不传给插件和助手）；PATH 先读登录 shell 的（`$SHELL -ilc`，5 秒超时，前后加标记取出），再接上自己的，去重：从桌面、Dock 打开的程序拿不到用户在 shell 配置里加的路径
+- 拉起服务：主进程用自己的可执行文件当 Node（`ELECTRON_RUN_AS_NODE=1`）跑 `console/dist-<版本>/server.js`，`stdio` 带 IPC，环境变量加 `DFS_CONSOLE_DESKTOP=1`（服务读到后删掉，不传给插件和助手）；PATH 先读登录 shell 的（`$SHELL -ilc`，5 秒超时，前后加标记取出），再接上自己的，去重：从桌面、Dock 打开的程序拿不到用户在 shell 配置里加的路径。Windows 不读登录 shell：开始菜单打开的程序本来就带系统和用户的 `Path`；上手检查前改用 PowerShell 读注册表里系统和用户的 `Path`，接在自己的后面
 - 服务这一侧（`server/desktop.ts`、`server/node-runtime.ts`）：带 `ELECTRON_RUN_AS_NODE` 启动时记下自己的可执行文件，清单命令是 `node` 的插件用它跑（同样带 `ELECTRON_RUN_AS_NODE=1`），别的子进程（助手、git、npm）不带这个变量。IPC 消息在 contracts 的 `desktop.ts`：服务发 `ready`（本机地址，开始监听时）、`pair`（配对码）、`busy`（在进行和在等回答的对话数，对话事件来时算、变了才发）、`locked`（数据目录锁的说明）、`database`（库打不开的说明，见"进程和数据"的库迁移）、`update-check`、`update-install`（设置页点的检查、重启更新）、`language`（界面语言，启动时和改了时发；外壳记在 `<数据目录>/desktop/language.json`，托盘、对话框和客户端的本地页面用它，没记过按系统语言）；外壳发 `pair`（要一条配对码）、`update`（更新的状态，变了就发，服务记下最后一份）
 - 窗口配对：`ready` 后用窗口的会话请求 `/api/session`，401 就经 IPC 要一条配对码，窗口打开 `/pair#token=<码>`，照普通配对换会话（设备名"桌面程序"）；Cookie 存在 Electron 的数据目录（`<数据目录>/desktop/`），之后直接打开
 - 窗口：关掉只是藏起来，服务和正在进行的轮次不停；同源的新窗口照开，别的地址交给系统浏览器；隔离上下文、开沙箱、不开 Node 集成；服务还没好时显示"工作台正在启动…"
@@ -781,9 +783,10 @@ Electron 外壳（`desktop/`），只管窗口、托盘、只开一个和拉起�
   - 请求只带 `Accept` 和 `User-Agent: dfs-console-updater`，用 Node 的 fetch（不带窗口的 Cookie、不读 `GH_TOKEN`），不带版本号以外的本机信息；30 秒超时。403、429 写明被限了次数；发布地址回 404（仓库还没公开、还没有发布）当作没有新版本，显示已是最新；别的状态码、连不上写明地址和原因
   - 比版本号（`v0.2.0` 和程序的 `0.1.0`），发布页的 `body` 是"改了什么"，`html_url` 是下载链接
   - Linux 的 AppImage（有 `APPIMAGE`）：找 `-release-x86_64.AppImage`（arm64 认 `arm64`、`aarch64`）和 `SHA256SUMS.txt`，没有校验和不下；先看 `<数据目录>/desktop/updates/` 所在的盘够不够（包的大小加 64 MB），边下边算 sha256（60 秒没数据算断），对不上删掉、写明两边的值；下好的同版本下次核对后直接用。点"重启并更新"：有对话在进行先问，停服务，把新包拷到原 AppImage 的目录再改名换上（文件名带旧版本号的换成新名字、删掉旧的，否则原地换），放开单实例锁，起新的、自己退出；换不了（没权限、空间）写明原因、重新拉起服务
+  - Windows（NSIS 装的）：找 `-release-x64.exe`，下载和核对同 AppImage。点"重启并更新"：有对话在进行先问，断开 IPC 让服务自己退，放开单实例锁，起一个隐藏的 PowerShell 跑新安装包 `/S --updated --force-run`（静默装、装完自己打开），外壳退出；安装包先停掉安装目录里的所有进程（出片不在里面，见 `specs/editor.md` 的"出片"）。安装包退出码不是 0 时 PowerShell 拉起旧程序、带 `--update-failed=<码>`，旧程序弹窗写明没装上；没有新版本时清掉下载目录
   - mac 和 deb：只写明有新版本、发布说明和"去下载"（发布页）；mac 加一段第一次打开怎么点"仍要打开"（contracts 的 `MAC_FIRST_OPEN_NOTE`）
   - 托盘：有新版本时多一项（"正在下载新版本 vX（N%）"、"新版本 vX：重启并更新…"、"新版本 vX：去下载…"、没下好时"新版本 vX 没下载好…"），点了弹窗写版本号、发布说明（系统弹窗不认 Markdown：去掉标记和 HTML，列表换成"•"，链接写成"文字（地址）"），按钮"重启并更新"或"去下载"和"以后再说"；提示里加一行
-- 服务这一侧（`server/updates.ts`）：`GET /api/updates` 回 `{state}`（不是桌面程序、或桌面程序还没报时是 null），`POST /api/updates/check`、`POST /api/updates/install` 经 IPC 转给外壳（还没下好、不是 AppImage 回 409）；只有发布版挂这几条的状态（自用版 `state` 总是 null）
+- 服务这一侧（`server/updates.ts`）：`GET /api/updates` 回 `{state}`（不是桌面程序、或桌面程序还没报时是 null），`POST /api/updates/check`、`POST /api/updates/install` 经 IPC 转给外壳（还没下好、不是 AppImage 或 Windows 安装版回 409）；只有发布版挂这几条的状态（自用版 `state` 总是 null）
 - 设置页"更新"分区（发布版才有，工作台组，上手检查后面，`settings/update-settings.tsx`）：一句"现在是 vX，上次检查在…；只请求公开的发布页"；面板"新版本"（标题条右边"检查更新"）：一行写状态（还没查过、正在查、已经是最新、有新版本 vX、正在下载（进度条）、已经下载好、没下载好和原因）、怎么换（AppImage 自动下、点了才换、换前备份库；mac 去下载 dmg；deb 去下载 deb），右边"重启并更新"或"去下载"；下面"vX 改了什么"和发布日期，发布说明按 Markdown 显示（标题、列表、链接，GitHub 风格；原始 HTML 不画，链接在系统浏览器打开）；mac 再加一行第一次打开。正在查、正在下载时 1.5 秒取一次状态，平时 30 秒
 
 ### 客户端（0129）
@@ -924,7 +927,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - 页面写入的值：`[{name, sensitive, value?}]`，名字 `^[A-Za-z_][A-Za-z0-9_]*$`、不重复，最多 50 个，值最长 32KB
 - 库里存的、回给页面的：明文的 `{name, sensitive: false, value}`；敏感的只有 `{name, sensitive: true}`
 - 敏感的一条带了 `value` 就换掉存的值；没带就沿用原来存的（同名、原来就是敏感的）；没存过又没带，整次写入不存，回"敏感变量 X 需填写值"。删掉的、改成明文的、恢复默认的，删掉存的值
-- 敏感值存在数据目录的 `secrets/`（目录 0700），一个变量一个文件 `providers.<provider>.environment.<名字>`（0600，先写同目录的临时文件再改名）。不进 `settings` 表、事件、日志，不回给页面；页面上只显示"已保存"，改名或改成明文要重新填值（照 T3）
+- 敏感值存在数据目录的 `secrets/`（目录 0700），一个变量一个文件 `providers.<provider>.environment.<名字>`（0600，先写同目录的临时文件再改名；Windows 上文件里存的是 DPAPI 按当前用户加密后的值，前缀 `dpapi:`，没有前缀的照明文读）。不进 `settings` 表、事件、日志，不回给页面；页面上只显示"已保存"，改名或改成明文要重新填值（照 T3）
 
 ### 会话配置和下一轮生效
 

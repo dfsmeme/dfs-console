@@ -18,7 +18,7 @@ dfs-console/
 │  ├─ styles/            风格（风格库：一条是资料、工作台用法和示例的一整套）
 │  └─ intel/             情报
 ├─ packages/contracts/   共用的约定：ID、事件、清单、视图消息的格式，各插件接口的描述；由 schema 生成，别的语言也能用
-├─ scripts/              仓库级的检查；public/ 是公开仓库的导出、扫描和排除规则（0134）
+├─ scripts/              仓库级的检查、各工程测试共用的临时目录收尾（test-tmpdir.ts）；public/ 是公开仓库的导出、扫描和排除规则（0134）
 ├─ docs/
 └─ references/           参照的源码，不进 git：t3code/、planner_v1/
 ```
@@ -74,7 +74,7 @@ dfs-console/
 
 ## 数据
 
-- 都在 `~/.dfs-console/`（`DFS_CONSOLE_HOME` 可以换，`decisions/0030`）。工作台的库 `console.db`（SQLite）只存工作台自己的数据：对话的事件、设备、设置，以及暂时代管的项目记录（`business-architecture.md` 的"第一期"）；`checkpoints/` 下是每个项目的影子仓库，`worktrees/` 下是子对话的 git 工作树和爬坡取出来的各轮（分支在工程自己的仓库里），`media/` 下是工具返回的图片和爬坡的截帧（按内容哈希，事件里只记引用），`secrets/` 下是 provider 环境变量和 Claude 登录配置的敏感值（每个一个文件，0600，不回给页面）（`specs/console.md`）。provider 自己的会话记录只用来续接对话；`antigravity-probe/` 是检查 agy 登录和模型时开探测会话的空目录；`pi/` 下是给 pi 挂的扩展 `dfs-console.js`、给它的说明 `instructions/`（启动时清掉）和查模型时短进程用的空目录 `probe/`，pi 的会话记录在 pi 自己的目录里
+- 都在 `~/.dfs-console/`（`DFS_CONSOLE_HOME` 可以换，`decisions/0030`）。工作台的库 `console.db`（SQLite）只存工作台自己的数据：对话的事件、设备、设置，以及暂时代管的项目记录（`business-architecture.md` 的"第一期"）；`checkpoints/` 下是每个项目的影子仓库，`worktrees/` 下是子对话的 git 工作树和爬坡取出来的各轮（分支在工程自己的仓库里），`media/` 下是工具返回的图片和爬坡的截帧（按内容哈希，事件里只记引用），`secrets/` 下是 provider 环境变量和 Claude 登录配置的敏感值（每个一个文件，0600，Windows 上另用 DPAPI 按当前用户加密；不回给页面）（`specs/console.md`）。provider 自己的会话记录只用来续接对话；`antigravity-probe/` 是检查 agy 登录和模型时开探测会话的空目录；`pi/` 下是给 pi 挂的扩展 `dfs-console.js`、给它的说明 `instructions/`（启动时清掉）和查模型时短进程用的空目录 `probe/`，pi 的会话记录在 pi 自己的目录里
 - 插件的派生数据在 `cache/<插件>/`，随时可删：剪辑插件的压缩版、波形、缩略图、截帧用的打包结果和 webpack 缓存在 `cache/editor/`（`specs/editor.md`）
 - 插件自己的数据在 `data/<插件>/`，要留着：每个插件用自己的库，放在这里，不共用 `console.db`（`decisions/0036`）；剪辑插件的出片记录、出片日志在 `data/editor/`（`specs/editor.md` 的"出片"），素材插件的库在 `data/assets/`（`specs/assets.md`），分镜插件的库在 `data/storyboard/`（所有项目一个库，按项目 ID 分行，`specs/storyboard.md`），风格插件的库在 `data/styles/`（`style-library.db`，含各版，和按内容哈希存的封面、资料、示例 `blobs/`，各版共用；更早的 `prompts.db`、`covers/`、`library/`、`styles.db` 变过来以后留着不动，`specs/styles.md`）
 - 文件存储：插件的大文件（素材的原文件）放在存储里，不放库。现在是本机的一个目录（默认 `~/.dfs-console/storage/`，设置页"存储"分区能换，换的时候工作台把文件搬过去），以后可以是兼容 S3 的服务（地址、桶，密钥在 `secrets/`）。插件在清单里声明要用存储，工作台启动它时把存储配置（种类、目录、它专用的前缀 `<插件 ID>/`）传进去，配置变了推给它；插件只在自己的前缀下读写，库里只记相对前缀的键（`specs/console.md` 的"存储"）
@@ -87,8 +87,8 @@ dfs-console/
 |---|---|
 | 本机工作站 | 工作台：桌面程序拉起的服务，或不带界面的常驻服务（开发、没有桌面的机器；负责人这台照旧用 systemd 跑自用版），只监听 127.0.0.1（打开内网直连时监听所有网卡，0129），默认端口 9010；同一个数据目录只能有一个（数据目录锁）；所有插件：工作台按清单启动，只监听本机，端口由系统分配（剪辑插件单独运行时默认端口 9011）。本工程在本机端口登记 `~/.config/ports.toml` 里占 9010–9019，worktree 里另起工作台用 9012–9019 |
 | 工作台的两种构建 | 自用版：`pnpm dev` 跑源码、`pnpm build` 打界面，`pnpm build:personal` 再把服务打成 `console/dist-personal/server.js`，负责人本机用，Claude 能用订阅、有 Remotion；发布版：`pnpm build:release` 打到 `console/dist-release/`（服务一个 `server.js`、界面 `web/`），打包变量关掉 Claude 订阅和 Remotion（`decisions/0057`）；剪辑的 `build:release` 把界面里的 Remotion 换成空壳、构建后查有没有漏。两种构建都在界面的打包目录里生成第三方许可列表 `third-party.json`（从各工程的依赖往下找，设置的"关于"读它，0130） |
-| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包）。`stage --version` 换版本号，发布版的 `--update-feed` 换发布地址。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败 |
-| 发布（0133） | GitHub Releases（公开仓库 `dfsmeme/dfs-console`）：打 tag 后 CI（`.github/workflows/release.yml`）打三个平台的发布版、算 `SHA256SUMS.txt`、建草稿，负责人写发布说明后发布，流程见 `release.md`。发布版的桌面程序查 `releases/latest`：AppImage 自己下载、核对校验和、点了重启才换，mac 和 deb 只提醒去下载；自用版不查（`specs/console.md` 的"桌面程序"）。公开仓库（0134）不是私有仓库的镜像：`pnpm export:public` 把私有 main 按排除规则拷出来、扫过，在公开仓库的本机目录里提交一个新提交，负责人看过自己推 |
+| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包），Windows 出 NSIS 安装包（x64，装在用户自己的 `%LOCALAPPDATA%\Programs\dfs-console`，不要管理员，桌面和开始菜单里叫 DFS Console；不签名；在 Linux 上交叉打：`stage --platform windows` 装 win32 的原生包、不跑依赖的安装脚本，`package` 在 electron-builder 的 wine 镜像 `electronuserland/builder:wine` 里跑，改 exe 的图标和版本信息要 wine）。`stage --version` 换版本号，发布版的 `--update-feed` 换发布地址。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败 |
+| 发布（0133） | GitHub Releases（公开仓库 `dfsmeme/dfs-console`）：打 tag 后 CI（`.github/workflows/release.yml`）打 Linux、macOS、Windows 的发布版（Windows 也在 Linux 机器上打）、算 `SHA256SUMS.txt`、建草稿，负责人写发布说明后发布，流程见 `release.md`。发布版的桌面程序查 `releases/latest`：AppImage 和 Windows 的安装包自己下载、核对校验和、点了重启才换，mac 和 deb 只提醒去下载；自用版不查（`specs/console.md` 的"桌面程序"）。公开仓库（0134）不是私有仓库的镜像：`pnpm export:public` 把私有 main 按排除规则拷出来、扫过，在公开仓库的本机目录里提交一个新提交，负责人看过自己推 |
 | 兼容 S3 的存储（以后，可选） | 只放插件的文件，不放库；现在文件在本机的存储目录 |
 
 ## 远程访问
@@ -113,7 +113,8 @@ dfs-console/
 - **合规**：只驱动官方原版的 agent 程序或用 API key，代码不读、不存、不转发第三方账号的凭据；接了订阅的工作台只给负责人自己用，发布版的 Claude 只用用户自己填的 API key 或云厂商（`research/vendor-terms.md`、故事 0126）
 - **范围**：工作台只打开加进项目列表的视频工程，工程可以在本机任何目录（`decisions/0031`）；浏览目录只列目录名；助手的工作目录限定在当前项目
 - **截帧**：剪辑插件在子进程里用工程自己装的引擎渲染（版本跟工程走），打包结果和缓存都不写进工程
-- **出片**：剪辑插件调引擎自己的出片命令，出片要求由负责人设、没设的照引擎默认；出片进程自成进程组、不跟剪辑的进程走，状态和日志写进剪辑的数据目录、临时文件放剪辑的缓存目录，剪辑重启后接上；成片在这份工程的 `out/`，出完另存一份进素材库（`specs/editor.md` 的"出片"）
+- **出片**：剪辑插件调引擎自己的出片命令，出片要求由负责人设、没设的照引擎默认；出片进程自成进程组（Windows 上不挂在工作台的作业对象里）、不跟剪辑的进程走，状态和日志写进剪辑的数据目录、临时文件放剪辑的缓存目录，剪辑重启后接上；成片在这份工程的 `out/`，出完另存一份进素材库（`specs/editor.md` 的"出片"）
+- **子进程**：工作台、外壳和插件起子进程都走 contracts 的 `process.ts`：Windows 上 `.cmd`、`.bat` 经 `cmd.exe` 转义后跑，不弹控制台窗口，停时 `taskkill /T /F` 停整棵树；Linux、macOS 照旧用进程组。找命令照 `PATHEXT`，环境变量的 `Path` 不分大小写
 - **插件界面的加载**：工作台默认通过插件原有的鉴权和转发路径读取预构建界面。插件按挂载前缀提供入口页，带内容哈希的资源由浏览器缓存。工作台自己的界面也一样，默认读 `console/dist/`，没打包时退回 Vite 并警告。开发模式只有一个开关：工作台以 `DFS_CONSOLE_DEV=1`（旧名 `DFS_CONSOLE_PLUGIN_DEV=1` 照样认）启动时，自己的界面走内嵌 Vite，并给插件传 `DFS_PLUGIN_DEV=1`，两边都用 Vite 热更新；插件单独启动时也用开发模式。不开开发模式时，改了工作台或插件的界面要先 `pnpm build` 才看得到
 - **剪辑插件的预览**：视图里直接跑视频工程的源码（剪辑插件内嵌 Vite 编译）；工程的 `remotion` 版本和剪辑插件不一致时照样打开，只提示；一个页面只能注册一次根组件，换工程要重新载入视图；读合成列表等用到 Remotion 的非公开接口，升级时逐个核对
 

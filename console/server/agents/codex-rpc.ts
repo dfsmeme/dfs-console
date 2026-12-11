@@ -1,6 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { copyOf } from '@dfs/contracts'
+import { isWindows, killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { codexRpcCopy } from '../copy/agents/codex-rpc.ts'
 
 export type RequestId = string | number
@@ -136,11 +137,10 @@ export function spawnJsonRpc(
   args: string[],
   options: { name: string; jsonrpc?: boolean },
 ): CodexProcess {
-  const child: ChildProcessWithoutNullStreams = spawn(executable, args, {
+  const child = spawnCommand(executable, args, {
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-  })
+  }) as ChildProcessWithoutNullStreams
   const stderr: string[] = []
   const rpc = new JsonLineRpc(
     (line) => {
@@ -165,5 +165,9 @@ export function spawnJsonRpc(
     child.once('error', (error) => finish(copyOf(codexRpcCopy).startFailed(options.name, error.message)))
     child.once('exit', (code, signal) => finish(copyOf(codexRpcCopy).exited(options.name, signal ?? code)))
   })
-  return { rpc, exited, kill: () => child.kill('SIGTERM') }
+  return {
+    rpc,
+    exited,
+    kill: () => (isWindows() && killChildTree(child, 'SIGTERM')) || child.kill('SIGTERM'),
+  }
 }

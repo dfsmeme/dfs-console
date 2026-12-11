@@ -14,6 +14,7 @@ import {
 import { basename, dirname, join } from 'node:path'
 import { colon, copyOf, parens } from '@dfs/contracts'
 import type { UpdateRelease, UpdateState } from '@dfs/contracts/desktop'
+import { powerShellArgs, windowsPowerShell } from '@dfs/contracts/process'
 import { updatesCopy } from './copy/updates.ts'
 
 export const CHECKSUM_FILE = 'SHA256SUMS.txt'
@@ -114,6 +115,18 @@ export function appImageAsset(release: FeedRelease, arch: string) {
   return release.assets.find((asset) => names.some((name) => asset.name.endsWith(`-release-${name}.AppImage`))) ?? null
 }
 
+export function windowsInstallerAsset(release: FeedRelease, arch: string) {
+  const names = ARCH_NAMES[arch] ?? [arch]
+  return release.assets.find((asset) => names.some((name) => asset.name.endsWith(`-release-${name}.exe`))) ?? null
+}
+
+export type UpdatePlatform = UpdateState['platform']
+
+export function updatePlatformOf(platform: NodeJS.Platform): UpdatePlatform {
+  if (platform === 'darwin') return 'mac'
+  return platform === 'win32' ? 'windows' : 'linux'
+}
+
 export function parseChecksums(content: string) {
   const sums = new Map<string, string>()
   for (const line of content.split('\n')) {
@@ -124,6 +137,7 @@ export function parseChecksums(content: string) {
 }
 
 export function installKindOf(platform: NodeJS.Platform, env: Record<string, string | undefined>) {
+  if (platform === 'win32') return 'restart'
   return platform === 'linux' && env.APPIMAGE ? 'restart' : 'download'
 }
 
@@ -282,10 +296,57 @@ export function applyAppImage(options: { appImage: string; current: string; down
   return target
 }
 
+export const WINDOWS_INSTALLER_ARGS = ['/S', '--updated', '--force-run']
+
+export const UPDATE_FAILED_FLAG = '--update-failed'
+
+function powerShellString(value: string) {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+export function windowsInstallScript(installer: string, app: string) {
+  const args = WINDOWS_INSTALLER_ARGS.map(powerShellString).join(',')
+  return [
+    `$installer=${powerShellString(installer)}`,
+    `$app=${powerShellString(app)}`,
+    'try{$p=Start-Process -FilePath $installer -ArgumentList ' +
+      args +
+      ' -Wait -PassThru;$code=$p.ExitCode}catch{$code=-1}',
+    `if($code -ne 0){Start-Process -FilePath $app -ArgumentList ('${UPDATE_FAILED_FLAG}='+$code)}`,
+  ].join(';')
+}
+
+export function windowsInstallCommand(options: {
+  installer: string
+  app: string
+  env?: Record<string, string | undefined>
+}) {
+  return {
+    file: windowsPowerShell(options.env),
+    args: powerShellArgs(windowsInstallScript(options.installer, options.app)),
+  }
+}
+
+export function updateFailedCode(argv: readonly string[]) {
+  const flag = argv.find((arg) => arg === UPDATE_FAILED_FLAG || arg.startsWith(`${UPDATE_FAILED_FLAG}=`))
+  if (!flag) return null
+  return flag.slice(UPDATE_FAILED_FLAG.length + 1) || '?'
+}
+
+export function clearDownloads(dir: string, keep: string | null = null) {
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const name of names) if (name !== keep) rmSync(join(dir, name), { force: true, recursive: true })
+}
+
 export interface UpdaterOptions {
   current: string
   feed: string
-  platform: 'linux' | 'mac'
+  platform: UpdatePlatform
   arch: string
   install: 'restart' | 'download'
   dir: string
@@ -358,14 +419,23 @@ export class Updater {
       publishedAt: release.publishedAt,
     }
     if (compareVersions(release.version, this.#options.current) <= 0) {
+      if (this.#options.platform === 'windows') clearDownloads(this.#options.dir)
       this.#set({ status: 'none', checkedAt: now(), release: null })
       return
     }
     this.#set({ status: 'available', checkedAt: now(), release: info })
     if (this.#options.install !== 'restart') return
-    const asset = appImageAsset(release, this.#options.arch)
+    const windows = this.#options.platform === 'windows'
+    const asset = windows
+      ? windowsInstallerAsset(release, this.#options.arch)
+      : appImageAsset(release, this.#options.arch)
     if (!asset) {
-      this.#set({ status: 'error', error: copyOf(updatesCopy).noAppImage(release.version) })
+      this.#set({
+        status: 'error',
+        error: windows
+          ? copyOf(updatesCopy).noWindowsInstaller(release.version)
+          : copyOf(updatesCopy).noAppImage(release.version),
+      })
       return
     }
     try {

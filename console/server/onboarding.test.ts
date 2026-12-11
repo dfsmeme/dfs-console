@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { ProviderStatus } from '../shared/api.ts'
 import { openDataDir } from './db.ts'
 import { nodeTooOld, Onboarding, type ProbeCommand, versionOf } from './onboarding.ts'
@@ -9,7 +9,20 @@ const FOUND: Record<string, string> = {
   node: 'v24.22.2',
   npm: '11.6.2',
   npx: '11.6.2',
+  ffmpeg: 'ffmpeg version 7.1.1 Copyright (c) 2000-2025 the FFmpeg developers',
   tailscale: '1.90.6\n  tailscale commit: abc',
+}
+
+const temps: ReturnType<typeof tempDir>[] = []
+
+afterEach(() => {
+  for (const temp of temps.splice(0)) temp.remove()
+})
+
+function scratchDir() {
+  const temp = tempDir()
+  temps.push(temp)
+  return temp.dir
 }
 
 function fakeProbe(missing: string[] = []): ProbeCommand {
@@ -20,14 +33,19 @@ function provider(name: string, installed: boolean, version: string | null = nul
   return { name, installed, version } as ProviderStatus
 }
 
-function onboarding(probe: ProbeCommand, providers: ProviderStatus[] = [provider('Codex', true, '0.130.0')]) {
-  const db = openDataDir(tempDir().dir)
+function onboarding(
+  probe: ProbeCommand,
+  providers: ProviderStatus[] = [provider('Codex', true, '0.130.0')],
+  extra: { platform?: NodeJS.Platform; tailscale?: () => string } = {},
+) {
+  const db = openDataDir(scratchDir())
   return new Onboarding({
     db,
     probe,
     providers: async () => providers,
     projectsDir: () => ({ path: '/home/me/Documents/DFS Console', problem: null }),
     now: () => 42,
+    ...extra,
   })
 }
 
@@ -38,6 +56,7 @@ describe('上手检查', () => {
       ['git', true, 'git 2.47.3'],
       ['node', true, 'Node.js 24.22.2'],
       ['npm', true, 'npm 11.6.2'],
+      ['ffmpeg', true, 'ffmpeg 7.1.1'],
       ['assistant', true, 'Codex 0.130.0'],
       ['tailscale', true, 'Tailscale 1.90.6'],
     ])
@@ -46,7 +65,7 @@ describe('上手检查', () => {
   })
 
   it('缺的写明做什么用、去哪装；Tailscale 是可选的', async () => {
-    const report = await onboarding(fakeProbe(['git', 'node', 'npm', 'npx', 'tailscale']), [
+    const report = await onboarding(fakeProbe(['git', 'node', 'npm', 'npx', 'ffmpeg', 'tailscale']), [
       provider('Claude', false),
       provider('Codex', false),
     ]).report()
@@ -55,9 +74,44 @@ describe('上手检查', () => {
     expect(byId.git?.missing).toContain('未找到 git')
     expect(byId.git?.links[0]?.url).toBe('https://git-scm.com/downloads')
     expect(byId.npm?.missing).toContain('随 Node.js 一同安装')
+    expect(byId.ffmpeg?.missing).toContain('sudo apt install ffmpeg')
+    expect(byId.ffmpeg?.links[0]?.url).toBe('https://ffmpeg.org/download.html')
     expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Pi'])
     expect(byId.tailscale?.optional).toBe(true)
     expect(report.items.filter((item) => item.optional).map((item) => item.id)).toEqual(['tailscale'])
+  })
+
+  it('Windows 上缺的给 winget 的装法，助手只列能用的 Claude Code 和 Codex', async () => {
+    const report = await onboarding(
+      fakeProbe(['git', 'node', 'npm', 'npx', 'ffmpeg', 'tailscale']),
+      [provider('Claude', false)],
+      { platform: 'win32' },
+    ).report()
+    const byId = Object.fromEntries(report.items.map((item) => [item.id, item]))
+    expect(byId.git?.missing).toContain('winget install --id Git.Git -e')
+    expect(byId.node?.missing).toContain('winget install OpenJS.NodeJS.LTS')
+    expect(byId.ffmpeg?.missing).toContain('winget install Gyan.FFmpeg')
+    expect(byId.tailscale?.missing).toContain('winget install tailscale.tailscale')
+    expect(byId.assistant?.missing).toContain('Windows 上用 Claude Code 或 Codex')
+    expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex'])
+  })
+
+  it('macOS 上 ffmpeg 给 brew 的装法；Windows 上 node 旧了给升级命令', async () => {
+    const mac = await onboarding(fakeProbe(['ffmpeg']), undefined, { platform: 'darwin' }).report()
+    expect(mac.items.find((item) => item.id === 'ffmpeg')?.missing).toContain('brew install ffmpeg')
+    const old: ProbeCommand = async (command) => (command === 'node' ? 'v22.11.0' : (FOUND[command] ?? null))
+    const win = await onboarding(old, undefined, { platform: 'win32' }).report()
+    expect(win.items.find((item) => item.id === 'node')?.missing).toContain('winget upgrade OpenJS.NodeJS.LTS')
+  })
+
+  it('Tailscale 用找到的那个程序查（Windows 上不在 PATH 时认默认安装位置）', async () => {
+    const asked: string[] = []
+    const probe: ProbeCommand = async (command) => {
+      asked.push(command)
+      return FOUND[command] ?? null
+    }
+    await onboarding(probe, undefined, { tailscale: () => 'C:\\Program Files\\Tailscale\\tailscale.exe' }).report()
+    expect(asked).toContain('C:\\Program Files\\Tailscale\\tailscale.exe')
   })
 
   it('有 npm 没有 npx 时算 npm 缺', async () => {
@@ -82,7 +136,7 @@ describe('上手检查', () => {
     const probe: ProbeCommand = async (command) =>
       command === 'node' && !path.includes('nvm') ? null : (FOUND[command] ?? null)
     const check = new Onboarding({
-      db: openDataDir(tempDir().dir),
+      db: openDataDir(scratchDir()),
       probe,
       providers: async (refresh) => {
         refreshes.push(refresh)
@@ -104,7 +158,7 @@ describe('上手检查', () => {
     const refreshes: boolean[] = []
     let installed = false
     const check = new Onboarding({
-      db: openDataDir(tempDir().dir),
+      db: openDataDir(scratchDir()),
       probe: fakeProbe(),
       providers: async (refresh) => {
         refreshes.push(refresh)

@@ -68,7 +68,7 @@ import { SecretStore } from './secrets.ts'
 import { Settings } from './settings.ts'
 import { Storage } from './storage.ts'
 import { refuseTailscale, TAILNET_OFF_NOTE, Tailnet } from './tailnet.ts'
-import { spawnTailscale } from './tailscale.ts'
+import { spawnTailscale, tailscaleExecutable } from './tailscale.ts'
 import { clearSkills, materializeSkills, readAgentSources } from './threads/agent-instructions.ts'
 import { Conversations } from './threads/conversations.ts'
 import { panelWindows } from './threads/link-instructions.ts'
@@ -292,6 +292,7 @@ const server = createConsoleServer({
     onboarding: new Onboarding({
       db,
       probe: probeCommand(),
+      tailscale: () => tailscaleExecutable(),
       providers: (refresh) => registry.list({ refresh }),
       ...(desktopPort ? { refreshPath: loginPathRefresher(process.env) } : {}),
       projectsDir: () => {

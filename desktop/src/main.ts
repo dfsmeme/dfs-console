@@ -41,10 +41,15 @@ import {
   installKindOf,
   Updater,
   updateDialog,
+  updateFailedCode,
   updateMenuLabel,
+  updatePlatformOf,
+  windowsInstallCommand,
 } from './updates.ts'
 
 const APP_NAME = 'DFS Console'
+const APP_ID = 'com.dfs.console'
+const windows = process.platform === 'win32'
 const SHELL_TIMEOUT_MS = 5000
 const STOP_TIMEOUT_MS = 15000
 
@@ -64,6 +69,7 @@ const updateFeed = updateFeedOf(manifest, app.isPackaged)
 const userDataDir = join(dataDir, 'desktop')
 app.setName(APP_NAME)
 app.setPath('userData', userDataDir)
+if (windows) app.setAppUserModelId(APP_ID)
 const mode = readMode(userDataDir, dataDir)
 const connections = connectionStore(userDataDir)
 const secureOrigins = secureOriginsOf(connections)
@@ -98,10 +104,15 @@ function loginPath(): Promise<string | null> {
   const loginShell = process.env.SHELL
   if (!loginShell || process.platform === 'win32') return Promise.resolve(null)
   return new Promise((resolvePath) => {
-    execFile(loginShell, loginShellArgs(), { timeout: SHELL_TIMEOUT_MS, env: process.env }, (error, stdout) => {
-      if (error) writeLog(copyOf(mainCopy).shellPathFailed(error.message))
-      resolvePath(parseLoginPath(stdout ?? ''))
-    })
+    execFile(
+      loginShell,
+      loginShellArgs(),
+      { windowsHide: true, timeout: SHELL_TIMEOUT_MS, env: process.env },
+      (error, stdout) => {
+        if (error) writeLog(copyOf(mainCopy).shellPathFailed(error.message))
+        resolvePath(parseLoginPath(stdout ?? ''))
+      },
+    )
   })
 }
 
@@ -234,6 +245,7 @@ function onServerMessage(message: ConsoleToDesktop) {
 async function startServer() {
   const path = mergePath(await loginPath(), process.env.PATH)
   const child = spawn(process.execPath, [layout.entry], {
+    windowsHide: true,
     cwd: layout.serverDir,
     env: serverEnv({ ...process.env, PORT: String(port) }, path),
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -280,7 +292,8 @@ function stopServer(): Promise<void> {
       clearTimeout(timer)
       resolveStop()
     })
-    child.kill('SIGTERM')
+    if (windows && child.connected) child.disconnect()
+    else child.kill('SIGTERM')
   })
 }
 
@@ -375,7 +388,7 @@ async function showUpdate() {
 async function installUpdate() {
   const downloaded = updater?.downloaded
   const appImage = process.env.APPIMAGE
-  if (!updater || !downloaded || !appImage || quitting) return
+  if (!updater || !downloaded || (!appImage && !windows) || quitting) return
   if (busy.running) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
@@ -392,6 +405,11 @@ async function installUpdate() {
   updateTray()
   writeLog(copyOf(mainCopy).updateStopping(updater.state.release?.version))
   await stopServer()
+  if (windows) {
+    installOnWindows(downloaded)
+    return
+  }
+  if (!appImage) return
   let target: string
   try {
     target = applyAppImage({ appImage, current: updater.state.current, downloaded })
@@ -407,8 +425,43 @@ async function installUpdate() {
   }
   writeLog(copyOf(mainCopy).updateSwapped(target))
   app.releaseSingleInstanceLock()
-  spawn(target, process.argv.slice(1), { detached: true, stdio: 'ignore', env: process.env }).unref()
+  spawn(target, process.argv.slice(1), { windowsHide: true, detached: true, stdio: 'ignore', env: process.env }).unref()
   app.exit(0)
+}
+
+async function updateNotApplied(message: string) {
+  writeLog(copyOf(mainCopy).updateFailed(message))
+  quitting = false
+  updateTray()
+  dialog.showErrorBox(copyOf(mainCopy).noUpdate, message)
+  showMessage(copyOf(mainCopy).starting)
+  await startServer()
+}
+
+function installOnWindows(installer: string) {
+  const command = windowsInstallCommand({ installer, app: process.execPath, env: process.env })
+  writeLog(copyOf(mainCopy).updateInstalling(installer))
+  let child: ChildProcess
+  try {
+    child = spawn(command.file, command.args, { detached: true, stdio: 'ignore', windowsHide: true })
+  } catch (error) {
+    void updateNotApplied(error instanceof Error ? error.message : String(error))
+    return
+  }
+  child.once('error', (error) => void updateNotApplied(error.message))
+  child.once('spawn', () => {
+    child.unref()
+    app.releaseSingleInstanceLock()
+    app.exit(0)
+  })
+}
+
+function reportFailedUpdate() {
+  const code = updateFailedCode(process.argv)
+  if (code === null) return
+  const message = copyOf(mainCopy).updateNotInstalled(code)
+  writeLog(message)
+  void dialog.showMessageBox({ type: 'warning', title: APP_NAME, message })
 }
 
 function onUpdate(state: UpdateState) {
@@ -426,7 +479,7 @@ function startUpdater() {
   updater = new Updater({
     current: app.getVersion(),
     feed: updateFeed,
-    platform: process.platform === 'darwin' ? 'mac' : 'linux',
+    platform: updatePlatformOf(process.platform),
     arch: process.arch,
     install: installKindOf(process.platform, process.env),
     dir: join(dataDir, 'desktop', 'updates'),
@@ -486,6 +539,7 @@ function startHost() {
     startUpdater()
     createTray()
     createWindow()
+    reportFailedUpdate()
     await startServer()
   })
 }

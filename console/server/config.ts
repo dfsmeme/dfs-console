@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { LegacyDirs } from './home.ts'
 
@@ -38,7 +38,7 @@ function pluginManifestsFrom(env: Env) {
   const listed = env.DFS_CONSOLE_PLUGINS
   if (listed === undefined) return [join(repoRoot, 'plugins')]
   return listed
-    .split(':')
+    .split(delimiter)
     .filter(Boolean)
     .map((path) => resolve(path))
 }

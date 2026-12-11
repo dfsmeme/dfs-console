@@ -1,7 +1,20 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { isWindows } from '@dfs/contracts/process'
 import { codexHomeCopy } from '../copy/agents/codex-home.ts'
 
 const PRIVATE_ENTRIES = new Set(['auth.json', 'auth.json.lock', 'auth.lock'])
@@ -23,6 +36,58 @@ function linkTarget(path: string) {
   }
 }
 
+export interface LinkOps {
+  isDirectory: (path: string) => boolean
+  symlink: (target: string, path: string, type?: 'dir' | 'file' | 'junction') => void
+  hardlink: (target: string, path: string) => void
+  copy: (target: string, path: string) => void
+}
+
+const FS_LINKS: LinkOps = {
+  isDirectory: (path) => {
+    try {
+      return statSync(path).isDirectory()
+    } catch {
+      return false
+    }
+  },
+  symlink: (target, path, type) => symlinkSync(target, path, type),
+  hardlink: (target, path) => linkSync(target, path),
+  copy: (target, path) => copyFileSync(target, path),
+}
+
+export function linkShared(
+  target: string,
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+  ops: LinkOps = FS_LINKS,
+) {
+  if (!isWindows(platform)) {
+    ops.symlink(target, path)
+    return
+  }
+  if (ops.isDirectory(target)) {
+    ops.symlink(target, path, 'junction')
+    return
+  }
+  try {
+    ops.symlink(target, path, 'file')
+    return
+  } catch {}
+  try {
+    ops.hardlink(target, path)
+  } catch {
+    ops.copy(target, path)
+  }
+}
+
+function sameTarget(current: string, target: string) {
+  if (current === target) return true
+  if (!isWindows()) return false
+  const clean = (path: string) => resolve(path.replace(/^\\\\\?\\/, '')).toLowerCase()
+  return clean(current) === clean(target)
+}
+
 export function prepareCodexHome(dir: string, shared: string) {
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)
@@ -35,14 +100,14 @@ export function prepareCodexHome(dir: string, shared: string) {
       const path = join(dir, name)
       const target = join(shared, name)
       const current = linkTarget(path)
-      if (current === target) continue
+      if (current !== null && current !== undefined && sameTarget(current, target)) continue
       if (current === null) {
-        symlinkSync(target, path)
+        linkShared(target, path)
         continue
       }
       if (current === undefined) continue
       rmSync(path, { force: true })
-      symlinkSync(target, path)
+      linkShared(target, path)
     }
   }
   for (const name of readdirSync(dir)) {

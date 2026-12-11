@@ -3,7 +3,9 @@ import type { Configuration } from 'electron-builder'
 import type { Edition } from '../src/launch.ts'
 import { APP_ID, LINUX_INSTALL_NAME, PRODUCT_NAME } from './stage-plan.ts'
 
-export type TargetPlatform = 'linux' | 'mac'
+export type TargetPlatform = 'linux' | 'mac' | 'windows'
+
+export const TARGET_PLATFORMS: readonly TargetPlatform[] = ['linux', 'mac', 'windows']
 
 export const ELECTRON_VERSION = '45.4.1'
 
@@ -68,5 +70,23 @@ export function builderConfig(options: {
       },
     },
     dmg: { sign: false },
+    win: {
+      target: ['nsis'],
+      icon,
+      executableName: 'dfs-console',
+      signAndEditExecutable: true,
+    },
+    nsis: {
+      oneClick: true,
+      perMachine: false,
+      allowElevation: false,
+      runAfterFinish: true,
+      createStartMenuShortcut: true,
+      createDesktopShortcut: true,
+      shortcutName: PRODUCT_NAME,
+      uninstallDisplayName: PRODUCT_NAME,
+      deleteAppDataOnUninstall: false,
+      artifactName: `dfs-console-\${version}-${options.edition}-\${arch}.\${ext}`,
+    },
   }
 }

@@ -7,6 +7,8 @@ import {
   buildMachinePaths,
   consoleRuntimeFile,
   filesMentioning,
+  hostPlatform,
+  installArgs,
   pluginRuntimeFile,
   pnpmLeftovers,
   remotionLeftovers,
@@ -74,7 +76,25 @@ describe('stageAppManifest', () => {
 describe('supportedArchitectures', () => {
   it('installs native packages for the target machine', () => {
     expect(supportedArchitectures('mac', 'arm64')).toEqual({ os: ['darwin'], cpu: ['arm64'], libc: [] })
+    expect(supportedArchitectures('windows', 'x64')).toEqual({ os: ['win32'], cpu: ['x64'], libc: [] })
+    expect(supportedArchitectures('linux', 'x64')).toEqual({ os: ['linux'], cpu: ['x64'], libc: ['glibc'] })
+    expect(() => supportedArchitectures('windows', 'arm64')).toThrow('Windows 只出 x64')
     expect(() => supportedArchitectures('win', 'x64')).toThrow('不支持的平台')
+  })
+
+  it('跨平台暂存时不跑依赖的安装脚本（esbuild 会给构建机装一份自己平台的程序），本平台照旧', () => {
+    expect(installArgs('windows', 'linux')).toContain('--ignore-scripts')
+    expect(installArgs('linux', 'linux')).not.toContain('--ignore-scripts')
+    expect(installArgs('linux', 'linux')).toEqual([
+      'install',
+      '--prod',
+      '--config.node-linker=hoisted',
+      '--prefer-offline',
+      '--no-frozen-lockfile',
+      '--reporter=append-only',
+    ])
+    expect(hostPlatform('win32')).toBe('windows')
+    expect(hostPlatform('darwin')).toBe('mac')
   })
 })
 
@@ -182,6 +202,22 @@ describe('本机路径', () => {
 
 describe('builderConfig', () => {
   const options = { desktopDir: '/d', stageDir: '/s', edition: 'release' as const }
+
+  it('Windows 是装在用户目录的一键安装包：不要管理员权限，卸载不删数据', () => {
+    const win = builderConfig({ ...options, platform: 'windows' })
+    expect(win.productName).toBe('DFS Console')
+    expect(win.win?.target).toEqual(['nsis'])
+    expect(win.nsis).toMatchObject({
+      oneClick: true,
+      perMachine: false,
+      allowElevation: false,
+      runAfterFinish: true,
+      createStartMenuShortcut: true,
+      shortcutName: 'DFS Console',
+      deleteAppDataOnUninstall: false,
+    })
+    expect(win.nsis?.artifactName).toBe(win.artifactName)
+  })
 
   it('Linux 的安装目录不带空格，开始菜单里照旧叫 DFS Console', () => {
     const linux = builderConfig({ ...options, platform: 'linux' })

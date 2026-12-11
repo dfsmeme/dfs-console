@@ -1,5 +1,7 @@
-import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { win32 } from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { envValue, findExecutable, isWindows, spawnCommand } from '@dfs/contracts/process'
 import { tailscaleCopy } from './copy/tailscale.ts'
 
 export const STATUS_TIMEOUT_MS = 3500
@@ -23,10 +25,24 @@ export class TailscaleCommandError extends Error {
 
 export type TailscaleRunner = (args: string[], timeoutMs: number) => Promise<CommandResult>
 
-export function spawnTailscale(executable = 'tailscale'): TailscaleRunner {
+export function tailscaleExecutable(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+  exists: (file: string) => boolean = existsSync,
+) {
+  if (!isWindows(platform) || findExecutable('tailscale', { env, platform, isExecutable: exists })) return 'tailscale'
+  const installed = win32.join(
+    envValue(env, 'ProgramFiles', platform) || 'C:\\Program Files',
+    'Tailscale',
+    'tailscale.exe',
+  )
+  return exists(installed) ? installed : 'tailscale'
+}
+
+export function spawnTailscale(executable?: string): TailscaleRunner {
   return (args, timeoutMs) =>
     new Promise((resolve, reject) => {
-      const child = spawn(executable, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawnCommand(executable ?? tailscaleExecutable(), args, { stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
       let timedOut = false
@@ -34,10 +50,10 @@ export function spawnTailscale(executable = 'tailscale'): TailscaleRunner {
         timedOut = true
         child.kill('SIGKILL')
       }, timeoutMs)
-      child.stdout.on('data', (chunk: Buffer) => {
+      child.stdout?.on('data', (chunk: Buffer) => {
         stdout += chunk.toString('utf8')
       })
-      child.stderr.on('data', (chunk: Buffer) => {
+      child.stderr?.on('data', (chunk: Buffer) => {
         stderr += chunk.toString('utf8')
       })
       child.once('error', (error: NodeJS.ErrnoException) => {

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "pnpm -r --if-present lint && pnpm lint:scripts",
-    "lint:scripts": "biome check scripts/public && node scripts/check-comments.ts scripts/public",
+    "lint:scripts": "biome check scripts/public scripts/test-tmpdir.ts && node scripts/check-comments.ts scripts/public",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test": "pnpm -r --if-present test && pnpm test:scripts",

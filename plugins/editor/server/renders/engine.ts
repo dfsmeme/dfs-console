@@ -1,7 +1,8 @@
-import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { copyOf, ENGINE_NAMES, type EngineProject, engineDirLabel, HYPERFRAMES_ENTRY } from '@dfs/contracts'
+import { findExecutable } from '@dfs/contracts/process'
 import type { RenderComposition, RenderTargetInfo } from '../../shared/renders.ts'
 import { RENDER_OUT_DIR } from '../../shared/renders.ts'
 import { renderEngineCopy } from '../copy/renders/engine.ts'
@@ -50,15 +51,7 @@ export function declaredCliVersion(pkg: Record<string, unknown> | null): string 
 }
 
 export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env) {
-  for (const dir of (env.PATH ?? '').split(path.delimiter)) {
-    if (!dir) continue
-    const file = path.join(dir, name)
-    try {
-      accessSync(file, constants.X_OK)
-      return file
-    } catch {}
-  }
-  return null
+  return findExecutable(name, { env })
 }
 
 export function hyperframesCommand(engineDir: string, env: NodeJS.ProcessEnv = process.env): HyperframesCommand {

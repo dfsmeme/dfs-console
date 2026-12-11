@@ -9,8 +9,11 @@ import {
   type SDKMessage,
   type SDKResultMessage,
   type SDKUserMessage,
+  type SpawnedProcess,
+  type SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { isWindows, killChildTree, spawnCommand } from '@dfs/contracts/process'
 import {
   DEFAULT_MODEL_TRAITS,
   type ModelOption,
@@ -474,6 +477,7 @@ class ClaudeSession implements AgentSession {
       permissionMode: requested,
       allowDangerouslySkipPermissions: true,
       pathToClaudeCodeExecutable: executable,
+      ...(isWindows() ? { spawnClaudeCodeProcess: spawnClaudeOnWindows } : {}),
       settingSources: ['user', 'project', 'local'],
       settings: {
         showThinkingSummaries: true,
@@ -707,6 +711,18 @@ class ClaudeSession implements AgentSession {
   }
 }
 
+export function spawnClaudeOnWindows(options: SpawnOptions): SpawnedProcess {
+  const child = spawnCommand(options.command, options.args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    ...(options.signal ? { signal: options.signal } : {}),
+  })
+  const kill = child.kill.bind(child)
+  child.kill = (signal) => killChildTree(child, typeof signal === 'string' ? signal : 'SIGTERM') || kill(signal)
+  return child as SpawnedProcess
+}
+
 export class ClaudeProvider implements AgentProvider {
   readonly id = 'claude' as const
   readonly #runQuery: QueryFn
@@ -810,6 +826,7 @@ export class ClaudeProvider implements AgentProvider {
       options: {
         persistSession: false,
         pathToClaudeCodeExecutable: executable,
+        ...(isWindows() ? { spawnClaudeCodeProcess: spawnClaudeOnWindows } : {}),
         abortController: abort,
         settingSources: ['user', 'project', 'local'],
         settings: { disableAllHooks: true },

@@ -1,6 +1,4 @@
-import { execFile } from 'node:child_process'
-import { accessSync, constants } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { execFileCommand, findExecutable as findOnPath } from '@dfs/contracts/process'
 
 type Env = Record<string, string | undefined>
 
@@ -36,15 +34,7 @@ export function agentEnvironment(base: Env = process.env): Env {
 }
 
 export function findExecutable(name: string, env: Env = process.env) {
-  for (const dir of (env.PATH ?? '').split(delimiter)) {
-    if (!dir) continue
-    const candidate = join(dir, name)
-    try {
-      accessSync(candidate, constants.X_OK)
-      return candidate
-    } catch {}
-  }
-  return null
+  return findOnPath(name, { env })
 }
 
 export function parseVersion(output: string) {
@@ -53,8 +43,8 @@ export function parseVersion(output: string) {
 
 export function readVersion(executable: string, env: Env, timeoutMs = 20_000) {
   return new Promise<string | null>((resolve) => {
-    execFile(executable, ['--version'], { env, timeout: timeoutMs, windowsHide: true }, (error, stdout) => {
-      resolve(error ? null : parseVersion(String(stdout)))
+    execFileCommand(executable, ['--version'], { env, timeout: timeoutMs }, (error, stdout) => {
+      resolve(error ? null : parseVersion(stdout))
     })
   })
 }

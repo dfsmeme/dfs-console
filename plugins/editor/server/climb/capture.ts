@@ -65,7 +65,7 @@ function shrink(png: Uint8Array, maxSide: number): Promise<Uint8Array | null> {
         'mjpeg',
         'pipe:1',
       ],
-      { stdio: ['pipe', 'pipe', 'ignore'] },
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] },
     )
     const chunks: Buffer[] = []
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk))

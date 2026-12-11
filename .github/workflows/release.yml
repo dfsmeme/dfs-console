@@ -16,6 +16,8 @@ jobs:
           - { runner: ubuntu-24.04, platform: linux, arch: x64 }
           - { runner: macos-14, platform: mac, arch: arm64 }
           - { runner: macos-13, platform: mac, arch: x64 }
+          # Windows 不用 Windows 机器：在 Linux 上交叉打包，改 exe 图标和版本信息要 wine，所以在 electron-builder 的 wine 镜像里打
+          - { runner: ubuntu-24.04, platform: windows, arch: x64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +30,15 @@ jobs:
       - if: matrix.platform == 'linux'
         run: pnpm lint && pnpm typecheck && pnpm test
       - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version ${{ github.ref_name }}
-      - run: pnpm --filter @dfs/desktop package --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
+      - if: matrix.platform != 'windows'
+        run: pnpm --filter @dfs/desktop package --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
+      - name: 在 wine 镜像里打 Windows 安装包
+        if: matrix.platform == 'windows'
+        # 家目录原样挂进去（仓库也在里面），打包后查本机路径时查的还是这台机器的路径
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" -v "$HOME:$HOME"
+          -w "$GITHUB_WORKSPACE/desktop" electronuserland/builder:wine
+          node scripts/package.ts --edition release --platform windows --arch ${{ matrix.arch }}
       - name: 查 mac 的本机签名
         if: matrix.platform == 'mac'
         run: |
@@ -43,6 +53,7 @@ jobs:
             desktop/out/release/*.AppImage
             desktop/out/release/*.deb
             desktop/out/release/*.dmg
+            desktop/out/release/*.exe
 
   release:
     needs: package

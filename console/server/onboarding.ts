@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
 import { bothOf, copyOf } from '@dfs/contracts'
+import { execFileCommand } from '@dfs/contracts/process'
 import type { OnboardingItem, OnboardingLink, OnboardingReport, ProviderStatus } from '../shared/api.ts'
 import { onboardingCopy } from './copy/onboarding.ts'
 import type { Database } from './db.ts'
@@ -13,7 +13,7 @@ export type ProbeCommand = (command: string, args: string[]) => Promise<string |
 export function probeCommand(env: NodeJS.ProcessEnv = process.env): ProbeCommand {
   return (command, args) =>
     new Promise((resolve) => {
-      execFile(command, args, { env, timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+      execFileCommand(command, args, { env, timeout: PROBE_TIMEOUT_MS }, (error, stdout, stderr) => {
         if (error) return resolve(null)
         resolve(`${stdout}\n${stderr}`.trim())
       })
@@ -35,9 +35,14 @@ export const ONBOARDING_LINKS = {
   antigravity: { label: 'Antigravity', url: 'https://antigravity.google/docs/cli' },
   pi: { label: 'Pi', url: 'https://pi.dev' },
   tailscale: { label: bothOf(onboardingCopy, 'tailscaleSite'), url: 'https://tailscale.com/download' },
+  ffmpeg: { label: bothOf(onboardingCopy, 'ffmpegSite'), url: 'https://ffmpeg.org/download.html' },
 } satisfies Record<string, OnboardingLink>
 
-function gitItem(output: string | null): OnboardingItem {
+function windows(platform: NodeJS.Platform) {
+  return platform === 'win32'
+}
+
+function gitItem(output: string | null, platform: NodeJS.Platform): OnboardingItem {
   const version = versionOf(output)
   return {
     id: 'git',
@@ -45,7 +50,7 @@ function gitItem(output: string | null): OnboardingItem {
     optional: false,
     ok: version !== null,
     found: version === null ? null : `git ${version}`,
-    missing: copyOf(onboardingCopy).noGit,
+    missing: windows(platform) ? copyOf(onboardingCopy).noGitWindows : copyOf(onboardingCopy).noGit,
     links: [ONBOARDING_LINKS.git],
   }
 }
@@ -57,7 +62,7 @@ export function nodeTooOld(version: string) {
   return major < NODE_MINIMUM[0] || (major === NODE_MINIMUM[0] && minor < NODE_MINIMUM[1])
 }
 
-function nodeItem(output: string | null): OnboardingItem {
+function nodeItem(output: string | null, platform: NodeJS.Platform): OnboardingItem {
   const version = versionOf(output)
   const old = version !== null && nodeTooOld(version)
   const minimum = NODE_MINIMUM.join('.')
@@ -67,7 +72,13 @@ function nodeItem(output: string | null): OnboardingItem {
     optional: false,
     ok: version !== null && !old,
     found: version === null ? null : `Node.js ${version}`,
-    missing: old ? copyOf(onboardingCopy).oldNode(version, minimum) : copyOf(onboardingCopy).noNode,
+    missing: windows(platform)
+      ? old
+        ? copyOf(onboardingCopy).oldNodeWindows(version, minimum)
+        : copyOf(onboardingCopy).noNodeWindows
+      : old
+        ? copyOf(onboardingCopy).oldNode(version, minimum)
+        : copyOf(onboardingCopy).noNode,
     links: [ONBOARDING_LINKS.node],
   }
 }
@@ -85,7 +96,26 @@ function npmItem(output: string | null, nodeFound: boolean): OnboardingItem {
   }
 }
 
-function assistantItem(providers: ProviderStatus[]): OnboardingItem {
+export const FFMPEG_INSTALL: Partial<Record<NodeJS.Platform, string>> = {
+  win32: 'winget install Gyan.FFmpeg',
+  darwin: 'brew install ffmpeg',
+  linux: 'sudo apt install ffmpeg',
+}
+
+function ffmpegItem(output: string | null, platform: NodeJS.Platform): OnboardingItem {
+  const version = versionOf(output)
+  return {
+    id: 'ffmpeg',
+    name: 'ffmpeg',
+    optional: false,
+    ok: version !== null,
+    found: version === null ? null : `ffmpeg ${version}`,
+    missing: copyOf(onboardingCopy).noFfmpeg(FFMPEG_INSTALL[platform] ?? FFMPEG_INSTALL.linux),
+    links: [ONBOARDING_LINKS.ffmpeg],
+  }
+}
+
+function assistantItem(providers: ProviderStatus[], platform: NodeJS.Platform): OnboardingItem {
   const installed = providers.filter((provider) => provider.installed)
   return {
     id: 'assistant',
@@ -97,12 +127,14 @@ function assistantItem(providers: ProviderStatus[]): OnboardingItem {
           .map((provider) => [provider.name, provider.version].filter(Boolean).join(' '))
           .join(copyOf(onboardingCopy).separator)
       : null,
-    missing: copyOf(onboardingCopy).noAgents,
-    links: [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex, ONBOARDING_LINKS.antigravity, ONBOARDING_LINKS.pi],
+    missing: windows(platform) ? copyOf(onboardingCopy).noAgentsWindows : copyOf(onboardingCopy).noAgents,
+    links: windows(platform)
+      ? [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex]
+      : [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex, ONBOARDING_LINKS.antigravity, ONBOARDING_LINKS.pi],
   }
 }
 
-function tailscaleItem(output: string | null): OnboardingItem {
+function tailscaleItem(output: string | null, platform: NodeJS.Platform): OnboardingItem {
   const version = versionOf(output)
   return {
     id: 'tailscale',
@@ -110,7 +142,7 @@ function tailscaleItem(output: string | null): OnboardingItem {
     optional: true,
     ok: version !== null,
     found: version === null ? null : `Tailscale ${version}`,
-    missing: copyOf(onboardingCopy).noTailscale,
+    missing: windows(platform) ? copyOf(onboardingCopy).noTailscaleWindows : copyOf(onboardingCopy).noTailscale,
     links: [ONBOARDING_LINKS.tailscale],
   }
 }
@@ -122,6 +154,8 @@ export interface OnboardingOptions {
   refreshPath?: () => Promise<boolean>
   projectsDir: () => { path: string; problem: string | null }
   now?: () => number
+  platform?: NodeJS.Platform
+  tailscale?: () => string
 }
 
 export class Onboarding {
@@ -150,18 +184,27 @@ export class Onboarding {
 
   async report(): Promise<OnboardingReport> {
     const { probe } = this.#options
+    const platform = this.#options.platform ?? process.platform
     const pathChanged = (await this.#options.refreshPath?.()) ?? false
-    const [git, node, npm, npx, tailscale, providers] = await Promise.all([
+    const [git, node, npm, npx, ffmpeg, tailscale, providers] = await Promise.all([
       probe('git', ['--version']),
       probe('node', ['--version']),
       probe('npm', ['--version']),
       probe('npx', ['--version']),
-      probe('tailscale', ['version']),
+      probe('ffmpeg', ['-version']),
+      probe(this.#options.tailscale?.() ?? 'tailscale', ['version']),
       this.#providers(pathChanged),
     ])
     const npmItemValue = npmItem(npx === null ? null : npm, node !== null)
     return {
-      items: [gitItem(git), nodeItem(node), npmItemValue, assistantItem(providers), tailscaleItem(tailscale)],
+      items: [
+        gitItem(git, platform),
+        nodeItem(node, platform),
+        npmItemValue,
+        ffmpegItem(ffmpeg, platform),
+        assistantItem(providers, platform),
+        tailscaleItem(tailscale, platform),
+      ],
       projectsDir: this.#options.projectsDir(),
       checkedAt: (this.#options.now ?? Date.now)(),
       seen: this.seen(),

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
 import { delimiter, join } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -24,6 +24,7 @@ import {
   windowKinds,
 } from '@dfs/contracts'
 import { PLUGIN_DEV_ENV } from '@dfs/contracts/plugin-page'
+import { killChildTree, pathOf, spawnCommand, withPath } from '@dfs/contracts/process'
 import type { PluginStatus } from '../../shared/api.ts'
 import { withDetail } from '../../shared/error-detail.ts'
 import { devModeFrom } from '../config.ts'
@@ -157,15 +158,11 @@ export function pluginEnv(
   if (plugin.manifest.settings.length) env[PLUGIN_SETTINGS_ENV] = JSON.stringify(settings)
   if (plugin.manifest.storage && storage) env[PLUGIN_STORAGE_ENV] = JSON.stringify(storage)
   if (deleteOnly) env[PROJECT_DELETE_ONLY_ENV] = '1'
-  env.PATH = [join(plugin.dir, 'node_modules', '.bin'), parent.PATH].filter(Boolean).join(delimiter)
-  return env
+  return withPath(env, [join(plugin.dir, 'node_modules', '.bin'), pathOf(parent)].filter(Boolean).join(delimiter))
 }
 
 function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
-  if (child.pid === undefined) return
-  try {
-    process.kill(-child.pid, signal)
-  } catch {}
+  killChildTree(child, signal)
 }
 
 function isActive(instance: Instance) {
@@ -439,7 +436,7 @@ export class PluginHost {
     let spawnError: string | undefined
     let child: ChildProcess
     try {
-      child = spawn(command, args, {
+      child = spawnCommand(command, args, {
         cwd: instance.plugin.dir,
         env: {
           ...pluginEnv(
@@ -454,7 +451,7 @@ export class PluginHost {
           [LANGUAGE_ENV]: ambientLanguage(),
           ...runtime.env,
         },
-        detached: true,
+        group: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {

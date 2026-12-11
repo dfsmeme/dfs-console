@@ -20,7 +20,10 @@ export interface RunResult {
 
 export function runFfmpeg(args: string[], signal?: AbortSignal): Promise<RunResult> {
   return new Promise((resolve) => {
-    const child = spawn('ffmpeg', ['-hide_banner', '-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn('ffmpeg', ['-hide_banner', '-nostdin', ...args], {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
     let stderr = ''
     const abort = () => child.kill('SIGKILL')
     signal?.addEventListener('abort', abort, { once: true })
@@ -61,7 +64,7 @@ export function hasAudio(file: string, signal?: AbortSignal): Promise<boolean> {
     const child = spawn(
       'ffprobe',
       ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file],
-      { stdio: ['ignore', 'pipe', 'ignore'] },
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
     )
     let out = ''
     const abort = () => child.kill('SIGKILL')

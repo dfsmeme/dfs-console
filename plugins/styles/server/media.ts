@@ -23,7 +23,7 @@ export type Run = (command: 'ffmpeg' | 'ffprobe', args: string[]) => Promise<Run
 
 export const runTool: Run = (command, args) =>
   new Promise((resolve) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: TIMEOUT_MS })
+    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], timeout: TIMEOUT_MS })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (chunk: Buffer) => {

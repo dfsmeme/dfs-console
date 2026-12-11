@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { isWindows } from '@dfs/contracts/process'
 import {
   DEFAULT_MODEL_TRAITS,
   type ModelOption,
@@ -128,7 +129,8 @@ export function agySkillDirectory(skills: AgentSkills) {
   try {
     if (!existsSync(link)) {
       mkdirSync(dirname(link), { recursive: true })
-      symlinkSync(relative(dirname(link), skills.skillsRoot), link)
+      if (isWindows()) symlinkSync(skills.skillsRoot, link, 'junction')
+      else symlinkSync(relative(dirname(link), skills.skillsRoot), link)
     }
     return statSync(link).isDirectory() ? skills.pluginDir : null
   } catch {

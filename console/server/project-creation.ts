@@ -12,6 +12,7 @@ import {
   newProjectId,
   type ProjectId,
 } from '@dfs/contracts'
+import { isWindows } from '@dfs/contracts/process'
 import type {
   ConsoleEvent,
   CreateProjectBody,
@@ -65,6 +66,10 @@ export function gitEnvironment(base: Env = process.env): Env {
   const env = agentEnvironment(base)
   for (const key of INHERITED_GIT_VARIABLES) delete env[key]
   return env
+}
+
+export function projectGitConfig(platform: NodeJS.Platform = process.platform) {
+  return isWindows(platform) ? [['config', 'core.autocrlf', 'false']] : []
 }
 
 export function firstCommitMessage(name: string, language: Language = ambientLanguage()) {
@@ -325,6 +330,10 @@ export class ProjectCreator {
     this.#progress(creation, 'git')
     const init = await runGit(['init', '-q', '-b', 'main'], dir, env)
     if (init) return stop('git', copyOf(projectCreationCopy).gitInitFailed(init))
+    for (const args of projectGitConfig()) {
+      const configured = await runGit(args, dir, env)
+      if (configured) return stop('git', copyOf(projectCreationCopy).gitInitFailed(configured))
+    }
     const scaffold = { projectDir: dir, engineDir: NEW_ENGINE_DIR, env, run: this.#run }
     this.#progress(creation, 'engine')
     const engineProblem = await scaffoldEngine({

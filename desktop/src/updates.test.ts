@@ -15,20 +15,29 @@ import {
   notesPlainText,
   parseChecksums,
   parseFeed,
+  UPDATE_FAILED_FLAG,
   Updater,
   type UpdaterOptions,
   updateDialog,
+  updateFailedCode,
   updateMenuLabel,
+  updatePlatformOf,
+  windowsInstallCommand,
+  windowsInstallerAsset,
+  windowsInstallScript,
 } from './updates.ts'
 
 const NEW_BYTES = Buffer.from('#!/bin/sh\necho new version\n'.repeat(1000))
 const ASSET = 'dfs-console-0.2.0-release-x86_64.AppImage'
+const WIN_BYTES = Buffer.from('MZ windows installer '.repeat(1000))
+const WIN_ASSET = 'dfs-console-0.2.0-release-x64.exe'
 
 let dir: string
 let server: Server
 let origin: string
 let requests: { url: string; headers: IncomingHttpHeaders }[]
 let checksum: string
+let winChecksum: string
 let status: number
 
 function sha256(bytes: Buffer) {
@@ -39,6 +48,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'dfs-updates-'))
   requests = []
   checksum = sha256(NEW_BYTES)
+  winChecksum = sha256(WIN_BYTES)
   status = 200
   server = createServer((req, res) => {
     requests.push({ url: req.url ?? '', headers: req.headers })
@@ -56,6 +66,7 @@ beforeEach(async () => {
           published_at: '2026-12-10T00:00:00Z',
           assets: [
             { name: ASSET, size: NEW_BYTES.length, browser_download_url: `${origin}/download/${ASSET}` },
+            { name: WIN_ASSET, size: WIN_BYTES.length, browser_download_url: `${origin}/download/${WIN_ASSET}` },
             { name: 'dfs-console-0.2.0-release-arm64.dmg', size: 10, browser_download_url: `${origin}/download/x.dmg` },
             { name: CHECKSUM_FILE, size: 100, browser_download_url: `${origin}/download/${CHECKSUM_FILE}` },
           ],
@@ -64,7 +75,14 @@ beforeEach(async () => {
       return
     }
     if (req.url === `/download/${CHECKSUM_FILE}`) {
-      res.end(`${checksum}  ${ASSET}\n${'0'.repeat(64)}  dfs-console-0.2.0-release-arm64.dmg\n`)
+      res.end(
+        `${checksum}  ${ASSET}\n${winChecksum}  ${WIN_ASSET}\n${'0'.repeat(64)}  dfs-console-0.2.0-release-arm64.dmg\n`,
+      )
+      return
+    }
+    if (req.url === `/download/${WIN_ASSET}`) {
+      res.setHeader('content-length', String(WIN_BYTES.length))
+      res.end(WIN_BYTES)
       return
     }
     if (req.url === `/download/${ASSET}`) {
@@ -130,6 +148,10 @@ describe('版本和发布页', () => {
     expect(installKindOf('linux', { APPIMAGE: '/home/u/Apps/dfs.AppImage' })).toBe('restart')
     expect(installKindOf('linux', {})).toBe('download')
     expect(installKindOf('darwin', { APPIMAGE: '/x' })).toBe('download')
+    expect(installKindOf('win32', {})).toBe('restart')
+    expect(updatePlatformOf('win32')).toBe('windows')
+    expect(updatePlatformOf('linux')).toBe('linux')
+    expect(updatePlatformOf('darwin')).toBe('mac')
   })
 })
 
@@ -272,5 +294,82 @@ describe('换 AppImage', () => {
     writeFileSync(downloaded, NEW_BYTES)
     expect(applyAppImage({ appImage: mine, current: '0.1.0', downloaded })).toBe(mine)
     expect(readFileSync(mine).equals(NEW_BYTES)).toBe(true)
+  })
+})
+
+describe('Windows 的更新', () => {
+  it('挑本机架构的安装包，不挑 AppImage 和 dmg', () => {
+    const release = parseFeed({
+      tag_name: 'v0.2.0',
+      assets: [
+        { name: ASSET, browser_download_url: 'https://x/a' },
+        { name: 'dfs-console-0.2.0-release-arm64.exe', browser_download_url: 'https://x/arm' },
+        { name: WIN_ASSET, browser_download_url: 'https://x/win' },
+      ],
+    })
+    expect(windowsInstallerAsset(release, 'x64')?.url).toBe('https://x/win')
+    expect(windowsInstallerAsset(release, 'arm64')?.url).toBe('https://x/arm')
+    expect(windowsInstallerAsset({ ...release, assets: [] }, 'x64')).toBeNull()
+  })
+
+  it('后台下载安装包、核对校验和，等用户点重启', async () => {
+    const { instance } = updater({ platform: 'windows' })
+    await instance.check()
+    expect(instance.state).toMatchObject({ status: 'ready', platform: 'windows', error: null })
+    expect(instance.downloaded?.endsWith(WIN_ASSET)).toBe(true)
+    expect(readFileSync(instance.downloaded ?? '').equals(WIN_BYTES)).toBe(true)
+    expect(requests.map((request) => request.url)).toEqual([
+      '/releases/latest',
+      `/download/${CHECKSUM_FILE}`,
+      `/download/${WIN_ASSET}`,
+    ])
+    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：重启并更新…')
+    expect(updateDialog(instance.state, macFirstOpenNote())?.detail).not.toContain('仍要打开')
+  })
+
+  it('校验和对不上：不装，下载的删掉', async () => {
+    winChecksum = 'e'.repeat(64)
+    const { instance } = updater({ platform: 'windows' })
+    await instance.check()
+    expect(instance.state.status).toBe('error')
+    expect(instance.state.error).toContain('和发布页的校验和对不上')
+    expect(readdirSync(join(dir, 'updates'))).toEqual([])
+  })
+
+  it('发布页没有 Windows 安装包：写明，不下载', async () => {
+    const { instance } = updater({ platform: 'windows', arch: 'ia32' })
+    await instance.check()
+    expect(instance.state.error).toContain('无适配本机的 Windows 安装包')
+    expect(requests).toHaveLength(1)
+  })
+
+  it('装好新版本以后再查：已是最新，删掉留下的安装包', async () => {
+    const updates = join(dir, 'updates')
+    mkdirSync(updates, { recursive: true })
+    writeFileSync(join(updates, WIN_ASSET), WIN_BYTES)
+    const { instance } = updater({ platform: 'windows', current: '0.2.0' })
+    await instance.check()
+    expect(instance.state.status).toBe('none')
+    expect(readdirSync(updates)).toEqual([])
+  })
+
+  it('静默安装：PowerShell 等安装包装完；装不上就打开原来的程序并带上退出码', () => {
+    const installer = "C:\\Users\\张三 O'Neil\\.dfs-console\\desktop\\updates\\dfs-console-0.2.0-release-x64.exe"
+    const app = "C:\\Users\\张三 O'Neil\\AppData\\Local\\Programs\\DFS Console\\dfs-console.exe"
+    const script = windowsInstallScript(installer, app)
+    expect(script).toContain("$installer='C:\\Users\\张三 O''Neil\\.dfs-console")
+    expect(script).toContain("-ArgumentList '/S','--updated','--force-run' -Wait -PassThru")
+    expect(script).toContain(
+      `if($code -ne 0){Start-Process -FilePath $app -ArgumentList ('${UPDATE_FAILED_FLAG}='+$code)}`,
+    )
+    const command = windowsInstallCommand({ installer, app, env: { SystemRoot: 'C:\\Windows' } })
+    expect(command.file).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
+    expect(Buffer.from(command.args.at(-1) as string, 'base64').toString('utf16le')).toContain(script)
+  })
+
+  it('装不上时原来的程序读出退出码', () => {
+    expect(updateFailedCode(['dfs-console.exe', '--update-failed=2'])).toBe('2')
+    expect(updateFailedCode(['dfs-console.exe', '--update-failed'])).toBe('?')
+    expect(updateFailedCode(['dfs-console.exe'])).toBeNull()
   })
 })

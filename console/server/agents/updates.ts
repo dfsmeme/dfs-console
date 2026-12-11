@@ -1,6 +1,7 @@
-import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { stripVTControlCharacters } from 'node:util'
 import { copyOf } from '@dfs/contracts'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { updatesCopy } from '../copy/agents/updates.ts'
 import type { UpdateCommand } from './maintenance.ts'
 
@@ -82,13 +83,12 @@ export function runUpdateCommand(
       onProgress?.(line)
     }
     const ticker = setInterval(flush, PROGRESS_INTERVAL_MS)
-    let child: ReturnType<typeof spawn>
+    let child: ChildProcess
     try {
-      child = spawn(command.executable, command.args, {
+      child = spawnCommand(command.executable, command.args, {
         env: command.env,
         stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
-        windowsHide: true,
+        group: true,
       })
     } catch (error) {
       clearInterval(ticker)
@@ -96,9 +96,7 @@ export function runUpdateCommand(
       return
     }
     const killGroup = (signal: NodeJS.Signals) => {
-      try {
-        if (child.pid) process.kill(-child.pid, signal)
-      } catch {}
+      killChildTree(child, signal)
     }
     const timer = setTimeout(() => {
       result.timedOut = true

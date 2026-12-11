@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
 import { copyOf } from '@dfs/contracts'
+import { spawnCommand } from '@dfs/contracts/process'
 import type { InstallStatus, PackageManager } from '../shared/api.ts'
 import { installCopy } from './copy/install.ts'
 
@@ -52,13 +52,13 @@ export class Installer {
     this.exitCode = null
     this.log = copyOf(installCopy).command(this.command, this.options.cwd)
     this.emitNow()
-    const child = spawn(bin, args, { cwd: this.options.cwd, env: childEnv(process.env), shell: false })
+    const child = spawnCommand(bin, args, { cwd: this.options.cwd, env: childEnv(process.env) })
     const append = (chunk: Buffer | string) => {
       this.log = (this.log + chunk.toString()).slice(-LOG_LIMIT)
       this.emitSoon()
     }
-    child.stdout.on('data', append)
-    child.stderr.on('data', append)
+    child.stdout?.on('data', append)
+    child.stderr?.on('data', append)
     let finished = false
     const finish = (code: number | null, error?: Error) => {
       if (finished) return

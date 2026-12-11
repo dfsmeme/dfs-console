@@ -1,6 +1,7 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { agentCopy } from '../agent-language.ts'
 import { checksText } from '../agent-text/checks.ts'
 
@@ -115,9 +116,7 @@ export class ChromePage {
 }
 
 function killGroup(child: ChildProcess) {
-  try {
-    if (child.pid) process.kill(-child.pid, 'SIGKILL')
-  } catch {}
+  killChildTree(child, 'SIGKILL')
 }
 
 function devtoolsUrl(child: ChildProcess) {
@@ -145,7 +144,7 @@ function devtoolsUrl(child: ChildProcess) {
 
 export async function openPage(executable: string, tempDir: string, size: PageSize): Promise<ChromePage> {
   const profile = await mkdtemp(path.join(tempDir, 'chrome-'))
-  const child = spawn(
+  const child = spawnCommand(
     executable,
     [
       '--headless',
@@ -159,7 +158,7 @@ export async function openPage(executable: string, tempDir: string, size: PageSi
       `--window-size=${size.width},${size.height}`,
       'about:blank',
     ],
-    { stdio: ['ignore', 'ignore', 'pipe'], detached: true, env: { ...process.env, TMPDIR: tempDir } },
+    { stdio: ['ignore', 'ignore', 'pipe'], group: true, env: { ...process.env, TMPDIR: tempDir } },
   )
   try {
     const url = await devtoolsUrl(child)

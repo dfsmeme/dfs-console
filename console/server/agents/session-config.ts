@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { findExecutable as findCommandFile, isWindows } from '@dfs/contracts/process'
 import type { ProviderId } from '../../shared/api.ts'
 import { type ClaudeAuthMode, DEFAULT_CLAUDE_AUTH_MODE } from '../../shared/claude-auth.ts'
 import { agentEnvironment, findExecutable } from './env.ts'
@@ -48,21 +48,16 @@ export const PROVIDER_COMMANDS: Record<ProviderId, string> = {
 
 export function expandHomePath(path: string, home = homedir()) {
   if (path === '~') return home
-  if (path.startsWith('~/')) return join(home, path.slice(2))
+  if (path.startsWith('~/') || (isWindows() && path.startsWith('~\\'))) return join(home, path.slice(2))
   return path
 }
 
 export function resolveCommand(command: string, env: Env, home = homedir()) {
-  if (!command.includes('/') && !command.startsWith('~')) return findExecutable(command, env)
+  const hasDir = isWindows() ? /[\\/]/.test(command) : command.includes('/')
+  if (!hasDir && !command.startsWith('~')) return findExecutable(command, env)
   const path = expandHomePath(command, home)
   if (!isAbsolute(path)) return null
-  try {
-    if (!statSync(path).isFile()) return null
-    accessSync(path, constants.X_OK)
-    return path
-  } catch {
-    return null
-  }
+  return findCommandFile(path, { env })
 }
 
 export interface SessionConfigInput {
