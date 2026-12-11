@@ -13,6 +13,7 @@ import {
   pluginRuntimeFile,
   pnpmLeftovers,
   remotionLeftovers,
+  splitUpstream,
   stageAppManifest,
   stageDirOf,
   stagedDependencies,
@@ -166,7 +167,13 @@ if (release) {
     process.exit(1)
   }
 }
-const leaks = filesMentioning(stageDir, buildMachinePaths(repoDir))
+const { leaks, upstream } = splitUpstream(
+  stageDir,
+  filesMentioning(stageDir, buildMachinePaths(repoDir)),
+  join(repoDir, 'node_modules', '.pnpm'),
+)
+if (upstream.length)
+  console.log(`第三方原样带的，跳过（和仓库装的同一个包、同一个版本的文件逐字节相同）：\n${upstream.join('\n')}`)
 if (leaks.length) {
   console.error(`暂存目录里有本机的路径：\n${leaks.join('\n')}`)
   process.exit(1)

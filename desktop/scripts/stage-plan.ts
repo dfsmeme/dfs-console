@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import type { Edition } from '../src/launch.ts'
@@ -141,6 +141,60 @@ export function filesMentioning(dir: string, needles: string[]) {
     return false
   })
   return found
+}
+
+export function packageFileOf(file: string) {
+  const parts = file.split(/[\\/]/)
+  const at = parts.lastIndexOf('node_modules')
+  if (at < 0) return null
+  const scoped = parts[at + 1]?.startsWith('@')
+  const nameParts = parts.slice(at + 1, at + (scoped ? 3 : 2))
+  const inside = parts.slice(at + 1 + nameParts.length)
+  if (!nameParts.length || !inside.length) return null
+  return {
+    name: nameParts.join('/'),
+    packageDir: parts.slice(0, at + 1 + nameParts.length).join(sep),
+    path: inside.join('/'),
+  }
+}
+
+function versionOf(packageDir: string) {
+  try {
+    const version = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version
+    return typeof version === 'string' ? version : null
+  } catch {
+    return null
+  }
+}
+
+export function upstreamCopyOf(file: string, pnpmDir: string) {
+  const found = packageFileOf(file)
+  if (!found) return null
+  const version = versionOf(found.packageDir)
+  if (!version) return null
+  const prefix = `${found.name.replace('/', '+')}@${version}`
+  let entries: string[]
+  try {
+    entries = readdirSync(pnpmDir)
+  } catch {
+    return null
+  }
+  const bytes = readFileSync(file)
+  for (const entry of entries) {
+    if (entry !== prefix && !entry.startsWith(`${prefix}_`)) continue
+    const installed = join(pnpmDir, entry, 'node_modules', ...found.name.split('/'))
+    if (versionOf(installed) !== version) continue
+    const original = join(installed, ...found.path.split('/'))
+    if (existsSync(original) && readFileSync(original).equals(bytes)) return original
+  }
+  return null
+}
+
+export function splitUpstream(dir: string, files: string[], pnpmDir: string) {
+  const leaks: string[] = []
+  const upstream: string[] = []
+  for (const file of files) (upstreamCopyOf(join(dir, file), pnpmDir) ? upstream : leaks).push(file)
+  return { leaks, upstream }
 }
 
 const NODE_PLATFORMS: Record<string, string> = { linux: 'linux', mac: 'darwin', windows: 'win32' }

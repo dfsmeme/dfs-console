@@ -12,6 +12,7 @@ import {
   pluginRuntimeFile,
   pnpmLeftovers,
   remotionLeftovers,
+  splitUpstream,
   stageAppManifest,
   stagedDependencies,
   supportedArchitectures,
@@ -197,6 +198,71 @@ describe('本机路径', () => {
     expect(needles).toEqual(['/home/u/', '/srv/repo/'])
     expect(filesMentioning(dir, needles)).toEqual(['a/leak.sh'])
     expect(buildMachinePaths('/srv/repo', '/')).toEqual(['/srv/repo/'])
+  })
+})
+
+describe('splitUpstream', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  const binary = Buffer.from('\0ELF /home/u/.cargo/registry/src/aho-corasick/src/lib.rs \0')
+
+  function write(file: string, content: string | Buffer) {
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, content)
+  }
+
+  function setup() {
+    dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const pnpm = join(dir, 'repo', 'node_modules', '.pnpm')
+    const installed = join(pnpm, '@scope+binding@1.2.0', 'node_modules', '@scope', 'binding')
+    write(join(installed, 'package.json'), '{"version":"1.2.0"}')
+    write(join(installed, 'binding.node'), binary)
+    write(join(pnpm, 'plain@2.0.0_peer@1.0.0', 'node_modules', 'plain', 'package.json'), '{"version":"2.0.0"}')
+    write(join(pnpm, 'plain@2.0.0_peer@1.0.0', 'node_modules', 'plain', 'lib', 'x.node'), binary)
+    const stage = join(dir, 'stage')
+    write(join(stage, 'server', 'node_modules', '@scope', 'binding', 'package.json'), '{"version":"1.2.0"}')
+    write(join(stage, 'server', 'node_modules', 'plain', 'package.json'), '{"version":"2.0.0"}')
+    return { pnpm, stage }
+  }
+
+  it('和仓库装的同一个包、同一个版本、同一个相对路径的文件逐字节相同才跳过', () => {
+    const { pnpm, stage } = setup()
+    write(join(stage, 'server', 'node_modules', '@scope', 'binding', 'binding.node'), binary)
+    write(join(stage, 'server', 'node_modules', 'plain', 'lib', 'x.node'), binary)
+    const files = ['server/node_modules/@scope/binding/binding.node', 'server/node_modules/plain/lib/x.node']
+    expect(splitUpstream(stage, files, pnpm)).toEqual({ leaks: [], upstream: files })
+  })
+
+  it('第三方的文件改了一个字节就照样查出来', () => {
+    const { pnpm, stage } = setup()
+    const changed = Buffer.from(binary)
+    changed[1] = 0x46
+    write(join(stage, 'server', 'node_modules', '@scope', 'binding', 'binding.node'), changed)
+    const file = 'server/node_modules/@scope/binding/binding.node'
+    expect(splitUpstream(stage, [file], pnpm)).toEqual({ leaks: [file], upstream: [] })
+  })
+
+  it('版本、相对路径对不上，或者仓库里没装这个包，都照样查出来', () => {
+    const { pnpm, stage } = setup()
+    write(join(stage, 'server', 'node_modules', 'plain', 'package.json'), '{"version":"2.0.1"}')
+    write(join(stage, 'server', 'node_modules', 'plain', 'lib', 'x.node'), binary)
+    write(join(stage, 'server', 'node_modules', '@scope', 'binding', 'other.node'), binary)
+    write(join(stage, 'server', 'node_modules', 'stranger', 'package.json'), '{"version":"1.0.0"}')
+    write(join(stage, 'server', 'node_modules', 'stranger', 'x.node'), binary)
+    const files = [
+      'server/node_modules/plain/lib/x.node',
+      'server/node_modules/@scope/binding/other.node',
+      'server/node_modules/stranger/x.node',
+    ]
+    expect(splitUpstream(stage, files, pnpm)).toEqual({ leaks: files, upstream: [] })
+  })
+
+  it('我们自己构建出来的文件不会因为这条被跳过，内容和第三方的一样也不行', () => {
+    const { pnpm, stage } = setup()
+    write(join(stage, 'server', 'console', 'dist-release', 'server.js'), binary)
+    write(join(stage, 'server', 'plugins', 'editor', 'dist-server', 'binding.node'), binary)
+    const files = ['server/console/dist-release/server.js', 'server/plugins/editor/dist-server/binding.node']
+    expect(splitUpstream(stage, files, pnpm)).toEqual({ leaks: files, upstream: [] })
   })
 })
 

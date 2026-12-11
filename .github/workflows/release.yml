@@ -3,6 +3,8 @@ name: release
 on:
   push:
     tags: ['v*.*.*']
+  # 手动跑只打包、上传 artifacts，不建 Release，版本用 desktop/package.json 的：改了发布流程先这样跑通再打 tag
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: matrix.platform == 'linux'
         run: pnpm lint && pnpm typecheck && pnpm test
-      - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version ${{ github.ref_name }}
+      - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ github.ref_type == 'tag' && format('--version {0}', github.ref_name) || '' }}
       - if: matrix.platform != 'windows'
         run: pnpm --filter @dfs/desktop package --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
       - name: 在 wine 镜像里打 Windows 安装包
@@ -60,6 +62,7 @@ jobs:
 
   release:
     needs: package
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
