@@ -197,6 +197,26 @@ export function splitUpstream(dir: string, files: string[], pnpmDir: string) {
   return { leaks, upstream }
 }
 
+export function stagedFileOf(file: string, stageDir: string) {
+  const parts = file.split(/[\\/]/)
+  for (let at = parts.length - 2; at >= 0; at--) {
+    if (parts[at].toLowerCase() === 'resources' && parts[at + 1] === 'server')
+      return join(stageDir, 'server', ...parts.slice(at + 2))
+  }
+  return null
+}
+
+export function splitPackagedUpstream(dir: string, files: string[], stageDir: string, pnpmDir: string) {
+  const leaks: string[] = []
+  const upstream: string[] = []
+  for (const file of files) {
+    const staged = stagedFileOf(join(dir, file), stageDir)
+    const pristine = staged !== null && existsSync(staged) && upstreamCopyOf(staged, pnpmDir) !== null
+    ;(pristine ? upstream : leaks).push(file)
+  }
+  return { leaks, upstream }
+}
+
 const NODE_PLATFORMS: Record<string, string> = { linux: 'linux', mac: 'darwin', windows: 'win32' }
 
 export function supportedArchitectures(platform: string, arch: string) {

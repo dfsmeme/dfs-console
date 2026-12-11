@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util'
 import { Arch, build, type Configuration, Platform } from 'electron-builder'
 import { EDITIONS, type Edition } from '../src/launch.ts'
 import { builderConfig, TARGET_PLATFORMS, type TargetPlatform } from './builder-config.ts'
-import { buildMachinePaths, filesMentioning, splitUpstream, stageDirOf } from './stage-plan.ts'
+import { buildMachinePaths, filesMentioning, splitPackagedUpstream, stageDirOf } from './stage-plan.ts'
 
 const desktopDir = new URL('../', import.meta.url).pathname
 
@@ -41,7 +41,7 @@ const checked = readdirSync(outDir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .map((entry) => {
     const dir = join(outDir, entry.name)
-    const { leaks, upstream } = splitUpstream(dir, filesMentioning(dir, needles), pnpmDir)
+    const { leaks, upstream } = splitPackagedUpstream(dir, filesMentioning(dir, needles), stageDir, pnpmDir)
     return {
       leaks: leaks.map((file) => `${entry.name}/${file}`),
       upstream: upstream.map((file) => `${entry.name}/${file}`),
@@ -50,7 +50,9 @@ const checked = readdirSync(outDir, { withFileTypes: true })
 const upstream = checked.flatMap((entry) => entry.upstream)
 const leaks = checked.flatMap((entry) => entry.leaks)
 if (upstream.length)
-  console.log(`第三方原样带的，跳过（和仓库装的同一个包、同一个版本的文件逐字节相同）：\n${upstream.join('\n')}`)
+  console.log(
+    `第三方原样带的，跳过（暂存目录里的那份和仓库装的同一个包、同一个版本的文件逐字节相同）：\n${upstream.join('\n')}`,
+  )
 if (leaks.length) {
   console.error(`安装包里有本机的路径（${needles.join('、')}）：\n${leaks.join('\n')}`)
   process.exit(1)

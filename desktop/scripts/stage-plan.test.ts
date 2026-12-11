@@ -12,9 +12,11 @@ import {
   pluginRuntimeFile,
   pnpmLeftovers,
   remotionLeftovers,
+  splitPackagedUpstream,
   splitUpstream,
   stageAppManifest,
   stagedDependencies,
+  stagedFileOf,
   supportedArchitectures,
   thirdPartyListOf,
   unusedPackages,
@@ -263,6 +265,60 @@ describe('splitUpstream', () => {
     write(join(stage, 'server', 'plugins', 'editor', 'dist-server', 'binding.node'), binary)
     const files = ['server/console/dist-release/server.js', 'server/plugins/editor/dist-server/binding.node']
     expect(splitUpstream(stage, files, pnpm)).toEqual({ leaks: files, upstream: [] })
+  })
+})
+
+describe('splitPackagedUpstream', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+  const binary = Buffer.from('\0MACHO /Users/u/.cargo/registry/src/x.rs \0')
+
+  function write(file: string, content: string | Buffer) {
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, content)
+  }
+
+  function setup(staged: Buffer) {
+    dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const pnpm = join(dir, 'repo', 'node_modules', '.pnpm')
+    const installed = join(pnpm, 'lightningcss-darwin-x64@1.33.0', 'node_modules', 'lightningcss-darwin-x64')
+    write(join(installed, 'package.json'), '{"version":"1.33.0"}')
+    write(join(installed, 'lightningcss.node'), binary)
+    const stage = join(dir, 'stage')
+    const stagedPackage = join(stage, 'server', 'node_modules', 'lightningcss-darwin-x64')
+    write(join(stagedPackage, 'package.json'), '{"version":"1.33.0"}')
+    write(join(stagedPackage, 'lightningcss.node'), staged)
+    write(join(stage, 'server', 'console', 'dist-release', 'server.js'), binary)
+    const out = join(dir, 'out')
+    const resources = join(out, 'mac', 'dfs-console.app', 'Contents', 'Resources', 'server')
+    const signed = Buffer.concat([binary, Buffer.from('signature')])
+    write(join(resources, 'node_modules', 'lightningcss-darwin-x64', 'lightningcss.node'), signed)
+    write(join(resources, 'console', 'dist-release', 'server.js'), binary)
+    return { pnpm, stage, out }
+  }
+
+  const packaged =
+    'mac/dfs-console.app/Contents/Resources/server/node_modules/lightningcss-darwin-x64/lightningcss.node'
+  const ours = 'mac/dfs-console.app/Contents/Resources/server/console/dist-release/server.js'
+
+  it('打包后的文件被签名改过也认：看暂存目录里的那份是不是从 npm 原样拷来的', () => {
+    const { pnpm, stage, out } = setup(binary)
+    expect(stagedFileOf(join(out, packaged), stage)).toBe(
+      join(stage, 'server', 'node_modules', 'lightningcss-darwin-x64', 'lightningcss.node'),
+    )
+    expect(splitPackagedUpstream(out, [packaged], stage, pnpm)).toEqual({ leaks: [], upstream: [packaged] })
+  })
+
+  it('暂存的那份改过一个字节，打包后的照样报出来', () => {
+    const changed = Buffer.from(binary)
+    changed[1] = 0x4e
+    const { pnpm, stage, out } = setup(changed)
+    expect(splitPackagedUpstream(out, [packaged], stage, pnpm)).toEqual({ leaks: [packaged], upstream: [] })
+  })
+
+  it('我们自己构建出来的文件不跳过', () => {
+    const { pnpm, stage, out } = setup(binary)
+    expect(splitPackagedUpstream(out, [ours], stage, pnpm)).toEqual({ leaks: [ours], upstream: [] })
   })
 })
 
