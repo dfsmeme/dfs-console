@@ -10,12 +10,12 @@ permissions:
 jobs:
   package:
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - { runner: ubuntu-24.04, platform: linux, arch: x64 }
-          - { runner: macos-14, platform: mac, arch: arm64 }
-          - { runner: macos-13, platform: mac, arch: x64 }
+          - { runner: macos-15, platform: mac, arch: arm64 }
+          - { runner: macos-15-intel, platform: mac, arch: x64 }
           # Windows 不用 Windows 机器：在 Linux 上交叉打包，改 exe 图标和版本信息要 wine，所以在 electron-builder 的 wine 镜像里打
           - { runner: ubuntu-24.04, platform: windows, arch: x64 }
     runs-on: ${{ matrix.runner }}
@@ -27,6 +27,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: 装 ffmpeg（素材、剪辑的测试要用）
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: matrix.platform == 'linux'
         run: pnpm lint && pnpm typecheck && pnpm test
       - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version ${{ github.ref_name }}

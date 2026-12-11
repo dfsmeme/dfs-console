@@ -15,7 +15,16 @@ beforeEach(() => {
   writeText(join(repo, 'index.html'), '<h1>片头</h1>\n<p>第 1 条</p>\n')
   git(repo, 'init', '-q', '-b', 'main')
   commitAll(repo, '初始')
-  worktrees = new Worktrees({ dir: join(root.dir, 'home', 'worktrees') })
+  worktrees = new Worktrees({
+    dir: join(root.dir, 'home', 'worktrees'),
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: '测试',
+      GIT_AUTHOR_EMAIL: 'test@localhost',
+      GIT_COMMITTER_NAME: '测试',
+      GIT_COMMITTER_EMAIL: 'test@localhost',
+    },
+  })
 })
 
 afterEach(() => root.remove())
