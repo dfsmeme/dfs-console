@@ -158,13 +158,21 @@ export function packageFileOf(file: string) {
   }
 }
 
+function missing(error: unknown) {
+  const code = (error as NodeJS.ErrnoException).code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
 function versionOf(packageDir: string) {
+  let text: string
   try {
-    const version = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')).version
-    return typeof version === 'string' ? version : null
-  } catch {
-    return null
+    text = readFileSync(join(packageDir, 'package.json'), 'utf8')
+  } catch (error) {
+    if (missing(error)) return null
+    throw error
   }
+  const version = JSON.parse(text).version
+  return typeof version === 'string' ? version : null
 }
 
 export function upstreamCopyOf(file: string, pnpmDir: string) {
@@ -176,8 +184,9 @@ export function upstreamCopyOf(file: string, pnpmDir: string) {
   let entries: string[]
   try {
     entries = readdirSync(pnpmDir)
-  } catch {
-    return null
+  } catch (error) {
+    if (missing(error)) return null
+    throw error
   }
   const bytes = readFileSync(file)
   for (const entry of entries) {

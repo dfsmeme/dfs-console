@@ -36,15 +36,14 @@ jobs:
         run: pnpm lint && pnpm typecheck && pnpm test
       - run: pnpm --filter @dfs/desktop stage --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ github.ref_type == 'tag' && format('--version {0}', github.ref_name) || '' }}
       - if: matrix.platform != 'windows'
-        # mac 默认最多开 256 个文件，签名时遍历 server/ 会 EMFILE
+        # 签名时一次打开 server/ 里的所有文件看是不是二进制，mac 的内核上限不够会 EMFILE；Node 自己会把 ulimit 调到内核上限
         run: |
-          ulimit -n 65536 || ulimit -n "$(ulimit -Hn)"
+          if [ "$RUNNER_OS" = macOS ]; then
+            sudo sysctl -w kern.maxfiles=524288 kern.maxfilesperproc=524288
+            ulimit -n 524288
+          fi
+          echo "打开文件数上限：$(ulimit -n)"
           pnpm --filter @dfs/desktop package --edition release --platform ${{ matrix.platform }} --arch ${{ matrix.arch }}
-      - name: 比对 tailwind 的 wasm（排查打包后对不上）
-        if: always() && matrix.platform == 'mac'
-        run: |
-          find node_modules/.pnpm desktop/build/stage-release/server/node_modules desktop/out/release -path '*oxide-wasm32-wasi*' \( -name '*.wasm' -o -name package.json \) -print0 2>/dev/null | xargs -0 shasum -a 256 || true
-          find desktop/out/release -name '*.wasm' -path '*oxide*' -exec xattr -l {} \; || true
       - name: 在 wine 镜像里打 Windows 安装包
         if: matrix.platform == 'windows'
         # 家目录原样挂进去（仓库也在里面），打包后查本机路径时查的还是这台机器的路径

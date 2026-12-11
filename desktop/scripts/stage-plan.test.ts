@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -233,6 +233,18 @@ describe('splitUpstream', () => {
     write(join(stage, 'server', 'node_modules', 'plain', 'lib', 'x.node'), binary)
     const files = ['server/node_modules/@scope/binding/binding.node', 'server/node_modules/plain/lib/x.node']
     expect(splitUpstream(stage, files, pnpm)).toEqual({ leaks: [], upstream: files })
+  })
+
+  it('读不了（不是不存在）时报错，不当成没找到', () => {
+    const { pnpm, stage } = setup()
+    write(join(stage, 'server', 'node_modules', '@scope', 'binding', 'binding.node'), binary)
+    const manifest = join(stage, 'server', 'node_modules', '@scope', 'binding', 'package.json')
+    chmodSync(manifest, 0)
+    try {
+      expect(() => splitUpstream(stage, ['server/node_modules/@scope/binding/binding.node'], pnpm)).toThrow(/EACCES/)
+    } finally {
+      chmodSync(manifest, 0o644)
+    }
   })
 
   it('第三方的文件改了一个字节就照样查出来', () => {
