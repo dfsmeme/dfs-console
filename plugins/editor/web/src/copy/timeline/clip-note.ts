@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const clipNoteCopy = bilingual({
   zh: {
-    hand: '交给助手',
+    hand: '引用到对话',
     title: (
       label: string | number | null | undefined,
       value: string | number | null | undefined,
@@ -10,7 +10,7 @@ export const clipNoteCopy = bilingual({
     ) => `${label} · ${value}–${value2} 秒`,
   },
   en: {
-    hand: 'Send to agent',
+    hand: 'Add to chat',
     title: (
       label: string | number | null | undefined,
       value: string | number | null | undefined,

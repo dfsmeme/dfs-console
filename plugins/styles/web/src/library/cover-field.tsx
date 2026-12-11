@@ -1,6 +1,7 @@
 import { copyOf, STYLE_COVER_BYTES_LIMIT } from '@dfs/contracts'
 import { ImageIcon, ImagePlus, X } from 'lucide-react'
 import { type ReactNode, useRef } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { Button } from '@/components/ui/button'
 import { COVER_TYPES } from '../../../shared/api'
 import { coverFieldCopy } from '../copy/library/cover-field'
@@ -36,7 +37,14 @@ export function CoverField({
 
   const input = useRef<HTMLInputElement>(null)
   return (
-    <section className="flex min-w-0 flex-col gap-2" aria-label={copy.cover} data-cover={url ? 'set' : 'none'}>
+    <FileDropArea
+      accept={COVER_TYPES.join(',')}
+      disabled={readOnly || busy}
+      onFiles={([file]) => file && onPick(file)}
+      className="flex min-w-0 flex-col gap-2"
+      aria-label={copy.cover}
+      data-cover={url ? 'set' : 'none'}
+    >
       <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border bg-muted">
         {url ? (
           <img src={url} alt={copy.cover} className="size-full object-contain" />
@@ -80,6 +88,6 @@ export function CoverField({
           {error}
         </p>
       ) : null}
-    </section>
+    </FileDropArea>
   )
 }

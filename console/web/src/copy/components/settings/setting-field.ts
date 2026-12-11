@@ -8,6 +8,8 @@ export const settingFieldCopy = bilingual({
     colon: '：',
     envPrefix: '由环境变量',
     envSuffix: '指定；如需在此修改，请先去掉该变量并重启工作台',
+    choose: '选择…',
+    chooseFor: (label: string | number | null | undefined) => `选择${label}`,
   },
   en: {
     withUnit: (label: string | number | null | undefined, suffix: string | number | null | undefined) =>
@@ -16,5 +18,7 @@ export const settingFieldCopy = bilingual({
     colon: ': ',
     envPrefix: 'Set by the environment variable',
     envSuffix: '— remove it and restart the console to change it here',
+    choose: 'Choose…',
+    chooseFor: (label: string | number | null | undefined) => `Choose ${label}`,
   },
 })

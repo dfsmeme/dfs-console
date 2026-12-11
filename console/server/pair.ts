@@ -7,10 +7,12 @@ import { consoleLanguage, defineConsoleSettings, settleProjectsDirDefault } from
 import { pairCopy } from './copy/pair.ts'
 import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
 import { migrateLegacyHome } from './home.ts'
+import { directOrigins } from './listener.ts'
 import { issuePairingCode } from './pairing-codes.ts'
-import { formatPairingLink, pairingUrl } from './pairing-links.ts'
+import { formatPairingLinks } from './pairing-links.ts'
+import { reachability } from './reachability.ts'
 import { Settings } from './settings.ts'
-import { readTailnet, TAILNET_OFF_NOTE } from './tailnet.ts'
+import { readTailnet } from './tailnet.ts'
 
 const config = loadConfig()
 setAmbientLanguage(envLanguage(process.env))
@@ -27,14 +29,15 @@ const settings = new Settings({ db })
 defineConsoleSettings(settings, { existingInstall })
 setAmbientLanguage(consoleLanguage(settings))
 const tailnetEnabled = config.tailscaleAllowed && settings.get(CONSOLE_SETTINGS.tailnet) === true
+const lanDirect = settings.get(CONSOLE_SETTINGS.lanDirect) === true
 const { code } = issuePairingCode(db)
 db.close()
 
-const lines = [copyOf(pairCopy).header, '']
-lines.push(formatPairingLink(copyOf(pairCopy).local, pairingUrl(`http://${config.host}:${config.port}`, code)))
-const tailnet = await readTailnet(tailnetEnabled, config.port)
-if (!tailnet) lines.push(TAILNET_OFF_NOTE())
-else if (!tailnet.ok) lines.push(copyOf(pairCopy).tailnet(tailnet.message))
-else if (!tailnet.published) lines.push(copyOf(pairCopy).tailnetPending)
-else lines.push(formatPairingLink('tailnet', pairingUrl(tailnet.url, code)))
-console.log(lines.join('\n'))
+const found = reachability({
+  local: `http://${config.host}:${config.port}`,
+  tailnet: await readTailnet(tailnetEnabled, config.port),
+  tailscaleAllowed: config.tailscaleAllowed,
+  lan: lanDirect ? { kind: 'on' } : { kind: 'off' },
+  direct: directOrigins(config.port),
+})
+console.log(formatPairingLinks(found, code, copyOf(pairCopy).header))

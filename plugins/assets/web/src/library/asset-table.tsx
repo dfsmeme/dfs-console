@@ -5,6 +5,7 @@ import { KindDot } from '@/components/kind-badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { isEditableField } from '@/lib/context-menu'
 import { formatBytes, formatDate, formatDay, formatDuration, formatResolution } from '@/lib/format'
+import type { RefDragProps } from '@/lib/ref-drag'
 import { useWidth } from '@/lib/use-width'
 import { cn } from '@/lib/utils'
 import type { AssetItem } from '../../../shared/api'
@@ -74,11 +75,13 @@ function AssetRow({
   renaming,
   onSelect,
   onRenamed,
+  drag,
 }: Pick<AssetViewProps, 'projectNamesKnown' | 'onSelect' | 'onRenamed'> & {
   asset: AssetItem
   columns: TableColumns
   selected: boolean
   renaming: boolean
+  drag: RefDragProps | null
 }) {
   const timed = asset.media === 'video' || asset.media === 'audio'
   const framed = asset.media === 'video' || asset.media === 'image'
@@ -96,6 +99,7 @@ function AssetRow({
       aria-selected={selected}
       data-asset={asset.id}
       {...{ [ASSET_MENU_ATTR]: asset.id }}
+      {...drag}
       data-renaming={renaming || undefined}
       onClick={renaming ? undefined : () => onSelect(asset.id)}
       onKeyDown={onKeyDown}
@@ -164,6 +168,7 @@ export function AssetTable({
   renaming,
   onSelect,
   onRenamed,
+  dragOf,
   order,
   onSort,
 }: AssetViewProps & { order: AssetOrder; onSort: (sort: AssetSort) => void }) {
@@ -232,6 +237,7 @@ export function AssetTable({
                       renaming={asset.id === renaming}
                       onSelect={onSelect}
                       onRenamed={onRenamed}
+                      drag={dragOf && asset.id !== renaming ? dragOf(asset) : null}
                     />
                   ))}
             </TableBody>

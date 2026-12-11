@@ -10,10 +10,10 @@ export const mcpText = bilingual({
     k91: (SKILL_NOTE: unknown) => `用法还是空的：${SKILL_NOTE}`,
     k90: '挂在「长相」上的示例图片（照着学怎么组织画面和松紧，不照抄内容）：',
     k89: '资料换过新版本：照 skill『整理风格』（style-package）的「核对用法」对比新旧资料改用法，再照 skill『加固风格』（style-reinforce）核对采纳过的加固',
-    k88: '风格插件：风格库。风格由什么组成、什么时候读和改，见开头「风格库」；各工具做什么见工具说明。返回里的 link 是风格在工作台里的地址。',
+    k88: '风格插件：风格库；规矩见开头『风格库』，各工具做什么见工具说明。',
     k87: '风格 ID（sty_ 开头）',
     k86: '名字',
-    k85: '是不是品牌风格（叠加时优先级最高）；不写是不改',
+    k85: '是不是品牌风格；不写是不改',
     k84: (STYLE_OVERVIEW: unknown, STYLE_LOOK: unknown) =>
       `用法的哪一节：${STYLE_OVERVIEW}（总述）、${STYLE_LOOK}（长相），或环节 ID（get_style 的 usage 里列着）`,
     k83: '资料里的路径（list_materials 给的 path）',
@@ -23,13 +23,13 @@ export const mcpText = bilingual({
     k79: '还在整理中：整理完才能挑成主风格、另挂；整理用 get_curation',
     k78: '列出风格库里的全部风格：ID、名字、是不是品牌风格（brand）、长相的第一句、用法写了哪几节、资料几个文件、示例几个、link。',
     k77: '按 ID 看一条风格：名字、品牌标记、version（改的时候要带）、总述和长相全文、用法每一节的名字和字数、示例的列表（说明、挂在哪一节）、资料有几个文件和顶层目录；挂在长相上的示例图片一起给。删了的也读得到，deleted 是 true。',
-    k76: '读一条风格的工作台用法：给 section 读这一节（sections），总述不空时一起给在前面（overview），不用另读；不给读全部。每节带挂在它上面的示例（用 view_example 看）。做到哪个环节就读哪一节，照总述和这一节读点名的资料、看示例，做完照它查。',
+    k76: '读一条风格的工作台用法：给 section 读这一节（sections），总述不空时一起给在前面（overview）；不给读全部。每节按必守、倾向、参考分段给并带挂在其上的示例（用 view_example 看）。',
     k75: '列出一条风格的资料（从原件整理出来的）：路径、种类（markdown、text、image、video、audio、font、other）和大小；给 dir 只列这个目录下的；带 originals 列原件。',
     k74: '只列这个目录下的（如 app/）',
     k73: (PAGE_CHARS: unknown) =>
-      `读资料里的一个文件：文字（Markdown、代码、文本）给全文，超过 ${PAGE_CHARS} 字分页，用 page 翻；图片给图；视频给时长和按画面变化抽的几张；音频给时长；字体等别的给种类和大小。资料和原件只读来学，包里的脚本、参考工程要跑时先 copy_material 拷进项目，照对话的权限模式运行。`,
+      `读资料里的一个文件：文字给全文，超过 ${PAGE_CHARS} 字分页（用 page 翻）；图片给图；视频给时长和按画面变化抽的几张；音频给时长；字体等别的给种类和大小。脚本或参考工程要跑时先用 copy_material 拷进项目。`,
     k72: '第几页，不写是 1',
-    k71: '看一条风格的一个示例：说明、挂在哪一节；图片给图，视频给时长和按画面变化抽的几张，音频给时长。照着学，不照抄内容。',
+    k71: '看一条风格的一个示例：说明、挂在哪一节；图片给图，视频给时长和抽帧，音频给时长（参考用，不照抄）。',
     k70: '示例 ID（ex_ 开头）',
     k69: (v0: unknown) =>
       `把资料里的一个文件或一个目录（字体、库、音效这类）拷进当前项目。to 是相对项目目录的路径：拷一个文件时是新文件的路径（以 / 结尾就放进这个目录、用原来的文件名），拷目录时是放到的目录。不能拷进 .dfs/、.git/；项目里已有不一样的文件时不拷，列出来，确定要覆盖再加 overwrite。一次最多 ${v0} MB。`,
@@ -38,8 +38,8 @@ export const mcpText = bilingual({
     k66: '项目里已有不一样的文件时覆盖',
     k65: '在风格库里新建一条风格（没有资料），可以先写长相；返回它的 ID、version 和 link。',
     k64: '长相：一段能照着画的话',
-    k63: (STYLE_SECTION_LIMIT: unknown, SKILL_NOTE: unknown) =>
-      `只在交来起草、核对用法的卡片里，或负责人明说"写进风格"时用；别的意见用 propose_style_changes。改一条风格的名字、品牌标记、用法和示例的说明，没给的不动。usage 按节给整节新的全文（节名见 get_style 的 usage，写空字符串是清空这一节，每节最多 ${STYLE_SECTION_LIMIT} 字）；examples 改示例的说明（caption）和挂在哪一节（section，空字符串是不挂）。先用 get_style 取 version，库里已经有更新的就不存，重新取了再改。起草用法时${SKILL_NOTE}。`,
+    k63: (STYLE_SECTION_LIMIT: unknown) =>
+      `负责人明说"写进风格"、或在交来起草和核对用法的卡片里才用。改一条风格的名字、品牌标记、用法和示例的说明，没给的不动。usage 按节给整节新的全文（节名见 get_style 的 usage，空字符串是清空这一节，每节最多 ${STYLE_SECTION_LIMIT} 字）；examples 改示例的说明（caption）和挂在哪一节（section，空字符串是不挂）。先用 get_style 取 version，库里已经有更新的就不存，重新取了再改。`,
     k62: 'get_style 给的 version',
     k61: '按节名给的整节全文，如 {"overview": "…", "look": "…", "rough": "…"}',
     k60: '一句说明',
@@ -105,6 +105,11 @@ export const mcpText = bilingual({
     k2: '、',
     k1: 'name、brand、usage、examples 至少写一样',
     k0: '风格',
+    tierLead: {
+      must: '必守：这些要守，偏离先问负责人；做完只照这一级查',
+      prefer: '倾向：默认这样做；这一条的画面描述或负责人要别的时照他们的，回复里写一句',
+      reference: '参考：学气质，不照抄，不进检查',
+    },
   },
   en: {
     k96: (wanted: unknown, v1: unknown) => `No such section: ${wanted}; there are: ${v1}`,
@@ -117,10 +122,10 @@ export const mcpText = bilingual({
     k91: (SKILL_NOTE: unknown) => `The usage is still empty: ${SKILL_NOTE}`,
     k90: "Example images hung on the look (learn how they organize the frame and spacing, don't copy their content):",
     k89: 'The materials were replaced by a new version: compare the old and new materials and update the usage as in "Checking the usage" in the skill "Curate a style" (style-package), then check the adopted reinforcements as in the skill "Reinforce a style" (style-reinforce)',
-    k88: 'Styles plugin: the style library. What a style is made of and when to read or change it is in "Style library" at the top; what each tool does is in its description. link in results is the style\'s address in the console.',
+    k88: 'Styles plugin: the style library; see "Style library" at the top for the rules, and each tool\'s description for what it does.',
     k87: 'Style ID (starting with sty_)',
     k86: 'Name',
-    k85: "Whether it's a brand style (highest priority when layered); leave out to keep it",
+    k85: "Whether it's a brand style; leave out to keep it",
     k84: (STYLE_OVERVIEW: unknown, STYLE_LOOK: unknown) =>
       `Which section of the usage: ${STYLE_OVERVIEW} (overview), ${STYLE_LOOK} (look), or a stage ID (listed in usage from get_style)`,
     k83: 'Path in the materials (the path from list_materials)',
@@ -130,13 +135,13 @@ export const mcpText = bilingual({
     k79: ' is still being curated: it can be picked as a main style or hung only after curation finishes; curate with get_curation',
     k78: "List every style in the style library: ID, name, whether it's a brand style (brand), the first sentence of the look, which sections the usage has, how many material files and examples, and link.",
     k77: "Look at a style by ID: name, brand flag, version (needed when changing it), full overview and look, each usage section's name and length, the examples (caption, which section they hang on), how many material files and the top-level folders; example images hung on the look come along. Deleted styles can still be read, with deleted true.",
-    k76: "Read a style's usage for the console: with section, read that section (sections), with the overview first when it isn't empty (overview), no separate read needed; without section, read everything. Each section carries the examples hung on it (look at them with view_example). Read the section for the stage you're at, read the materials and look at the examples the overview and that section name, and check your work against it when done.",
+    k76: "Read a style's usage for the console: with section, read that section (sections) plus overview first when non-empty; without section, read everything. Each section comes split into must, prefer and reference, with attached examples (view with view_example).",
     k75: "List a style's materials (curated from the originals): path, kind (markdown, text, image, video, audio, font, other) and size; with dir, only that folder; with originals, list the originals.",
     k74: 'Only list this folder (e.g. app/)',
     k73: (PAGE_CHARS: unknown) =>
-      `Read one file of the materials: text (Markdown, code, plain text) in full, paged with page beyond ${PAGE_CHARS} characters; images as images; videos as duration plus a few frames taken where the picture changes; audio as duration; fonts and other kinds as kind and size. Materials and originals are read-only for learning; to run scripts or reference engines from the package, first copy them into the project with copy_material and run them under the chat's permission mode.`,
+      `Read one file of the materials: text in full, paged with page beyond ${PAGE_CHARS} characters; images as images; videos as duration plus frames where the picture changes; audio as duration; fonts and others as kind and size. Copy scripts or reference engines into the project with copy_material before running.`,
     k72: 'Which page, default 1',
-    k71: "Look at one example of a style: caption and which section it hangs on; images as images, videos as duration plus a few frames taken where the picture changes, audio as duration. Learn from it, don't copy its content.",
+    k71: "Look at one example of a style: caption and section; images as images, videos as duration plus sampled frames, audio as duration (reference only, don't copy).",
     k70: 'Example ID (starting with ex_)',
     k69: (v0: unknown) =>
       `Copy a file or a folder (fonts, libraries, sound effects and the like) from the materials into the current project. to is a path relative to the project folder: when copying a file, the new file's path (ending in / puts it into that folder under its original name); when copying a folder, the folder to put it in. Nothing can be copied into .dfs/ or .git/; when the project already has a different file it isn't copied and is listed; to overwrite, add overwrite. At most ${v0} MB per call.`,
@@ -145,8 +150,8 @@ export const mcpText = bilingual({
     k66: 'Overwrite when the project already has a different file',
     k65: 'Create a new style in the style library (with no materials); you can write its look first. Returns its ID, version and link.',
     k64: 'Look: a passage someone could draw from',
-    k63: (STYLE_SECTION_LIMIT: unknown, SKILL_NOTE: unknown) =>
-      `Only use this in a card handed over for drafting or checking the usage, or when the user explicitly says "write it into the style"; for other feedback use propose_style_changes. Changes a style's name, brand flag, usage and example captions; what you don't give stays. usage gives each section's new full text by section (section names are in usage from get_style; an empty string clears the section; at most ${STYLE_SECTION_LIMIT} characters per section); examples changes an example's caption (caption) and the section it hangs on (section, empty string for none). First get version with get_style; if the library already has a newer one, nothing is saved — get it again and redo the change. When drafting the usage, ${SKILL_NOTE}.`,
+    k63: (STYLE_SECTION_LIMIT: unknown) =>
+      `Only use this when the user explicitly says "write it into the style", or in a card handed over for drafting or checking the usage. Changes a style's name, brand flag, usage and example captions; what you don't give stays. usage gives each section's new full text by section (section names are in usage from get_style; an empty string clears the section; at most ${STYLE_SECTION_LIMIT} characters per section); examples changes an example's caption (caption) and the section it hangs on (section, empty string for none). First get version with get_style; if the library already has a newer one, nothing is saved — get it again and redo the change.`,
     k62: 'The version from get_style',
     k61: 'Full text of whole sections by section name, e.g. {"overview": "…", "look": "…", "rough": "…"}',
     k60: 'One-line caption',
@@ -212,5 +217,11 @@ export const mcpText = bilingual({
     k2: ', ',
     k1: 'Write at least one of name, brand, usage and examples',
     k0: 'Styles',
+    tierLead: {
+      must: 'Must: keep these, and ask the user before departing from one; check your work only against this tier',
+      prefer:
+        "Prefer: do it this way by default; when this panel's visual description or the user asks for something else, do what they ask and say so in one sentence in your reply",
+      reference: "Reference: learn the feel, don't copy it, don't check against it",
+    },
   },
 })

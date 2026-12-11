@@ -29,6 +29,7 @@ export function ShownCover({
       src={url}
       alt={alt}
       loading="lazy"
+      draggable={false}
       className="size-full object-contain"
       data-shown-cover={style.shownCover}
       onError={() => setFailed(url)}

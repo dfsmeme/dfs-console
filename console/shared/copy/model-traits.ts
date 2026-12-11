@@ -10,6 +10,7 @@ export const modelTraitsCopy = bilingual({
     xhigh: '超高',
     max: '最高',
     ultra: '极致',
+    persistent: '持续',
     default: '默认',
   },
   en: {
@@ -21,6 +22,7 @@ export const modelTraitsCopy = bilingual({
     xhigh: 'Extra high',
     max: 'Max',
     ultra: 'Ultra',
+    persistent: 'Persistent',
     default: 'Default',
   },
 })

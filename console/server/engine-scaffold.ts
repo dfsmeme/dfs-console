@@ -1,9 +1,18 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { copyOf, DEFAULT_FRAME_SIZE, ENGINE_NAMES, type Engine, REMOTION_VERSION } from '@dfs/contracts'
+import {
+  ambientLanguage,
+  copyOf,
+  DEFAULT_FRAME_SIZE,
+  ENGINE_NAMES,
+  type Engine,
+  type Language,
+  REMOTION_VERSION,
+} from '@dfs/contracts'
 import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { REMOTION_ENGINE } from '../shared/edition.ts'
 import { withDetail } from '../shared/error-detail.ts'
+import { projectCreationAgentText } from './agent-text/project-creation.ts'
 import { engineScaffoldCopy } from './copy/engine-scaffold.ts'
 import { personalCopy } from './copy/personal.ts'
 
@@ -140,8 +149,34 @@ export async function scaffoldEngine({ projectDir, engineDir, engine, env, run, 
   const marker = engine === 'remotion' ? REMOTION_MARKER : 'index.html'
   if (!existsSync(join(projectDir, engineDir, marker)))
     return withDetail(copyOf(engineScaffoldCopy).noMarker(what, engineDir, marker), result.output)
-  if (engine === 'hyperframes') return frameEngine(projectDir, engineDir, engine)
+  if (engine === 'hyperframes') {
+    const problem = frameEngine(projectDir, engineDir, engine)
+    if (problem) return problem
+    patchHyperframesAgentDocs(projectDir, engineDir)
+    return null
+  }
   return (await pinRemotion({ projectDir, engineDir, env, run, onLine })) ?? frameEngine(projectDir, engineDir, engine)
+}
+
+const HYPERFRAMES_AGENT_DOCS = ['AGENTS.md', 'CLAUDE.md'] as const
+
+export function prependHyperframesNotice(content: string, language: Language = ambientLanguage()) {
+  const line = `> ${projectCreationAgentText[language].hyperframesNotice}`
+  if (content.startsWith(line)) return content
+  return `${line}\n\n${content}`
+}
+
+export function patchHyperframesAgentDocs(
+  projectDir: string,
+  engineDir: string,
+  language: Language = ambientLanguage(),
+) {
+  const dir = join(projectDir, engineDir)
+  for (const name of HYPERFRAMES_AGENT_DOCS) {
+    const file = join(dir, name)
+    if (!existsSync(file)) continue
+    writeFileSync(file, prependHyperframesNotice(readFileSync(file, 'utf8'), language))
+  }
 }
 
 const HYPERFRAMES_VIEWPORT = /(<meta\s+name="viewport"\s+content=")[^"]*(")/

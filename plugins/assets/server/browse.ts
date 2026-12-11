@@ -1,7 +1,7 @@
 import { type Dirent, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, expandHostHome, hostPlatform, notAbsolutePath, resolveHostPath } from '@dfs/contracts'
 import type { BrowseEntry, BrowseResponse } from '../shared/api.ts'
 import { browseCopy } from './copy/browse.ts'
 import { extensionOf, isMediaExtension } from './probe.ts'
@@ -10,10 +10,7 @@ export const BROWSE_LIMIT = 1000
 const COUNT_LIMIT = 5000
 
 export function expandHome(input: string, home = homedir()) {
-  const trimmed = input.trim()
-  if (trimmed === '~') return home
-  if (trimmed.startsWith('~/')) return path.join(home, trimmed.slice(2))
-  return trimmed
+  return expandHostHome(input.trim(), home, hostPlatform())
 }
 
 function isDirectoryEntry(dir: string, entry: Dirent) {
@@ -49,9 +46,8 @@ function countMedia(dir: string) {
 }
 
 export function browseDirectory(input: string, home = homedir()): BrowseResponse {
-  const expanded = expandHome(input || '~', home)
-  if (!path.isAbsolute(expanded)) return { ok: false, error: copyOf(browseCopy).needAbsolute }
-  const dir = path.resolve(expanded)
+  const dir = resolveHostPath(input || '~', home, hostPlatform())
+  if (!dir) return { ok: false, error: notAbsolutePath(hostPlatform()) }
   try {
     if (!statSync(dir).isDirectory()) return { ok: false, error: copyOf(browseCopy).notDir(dir) }
   } catch (error) {

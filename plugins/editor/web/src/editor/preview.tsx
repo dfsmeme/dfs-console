@@ -55,10 +55,12 @@ import { storedHeight } from './layout'
 import { LocatedError } from './located-error'
 import { MediaProblems, useMediaProblems } from './media-problems'
 import { MomentNote } from './moment-note'
+import { NotesTray } from './notes-tray'
 import { type Gesture, playFromGesture, togglePlayback } from './playback'
 import { PREVIEW_MENU, PreviewMenu } from './preview-menu'
 import { FrameReadout, Scrubber } from './scrubber'
 import { SidePanel, type SideTab, type SideViewState } from './side-panel'
+import type { StagedNote } from './staged-notes'
 import { clampFrame, fitContain } from './timecode'
 import { PLAYBACK_RATES, Transport } from './transport'
 import { useElementSize } from './use-element-size'
@@ -302,6 +304,7 @@ export function Preview({
   })
   const momentOf = useCallback((frame: number) => momentAt(panelsRef.current, frame, fps), [fps])
   const pausePlayer = useCallback(() => playerRef.current?.pause(), [])
+  const shooter = useMemo(() => ({ compositionId: picker.composition.id, still: picker.still }), [picker])
   useEffect(() => {
     if (noting) playerRef.current?.pause()
   }, [noting])
@@ -741,6 +744,7 @@ export function Preview({
       ) : null}
       {clipNoting && selected && selected.item.kind !== 'image' ? (
         <ClipNote
+          composition={picker.composition}
           project={project}
           item={selected.item}
           tracks={tracks}
@@ -782,45 +786,54 @@ export function Preview({
     </div>
   )
 
+  const jumpToNote = (note: StagedNote) => {
+    if (note.composition.id !== composition.id) return
+    pausePlayer()
+    seek(note.frame)
+  }
+
   return (
-    <EditorBody
-      rootRef={rootRef}
-      layout={layout}
-      stage={stage}
-      transport={transport}
-      timeline={
-        <Timeline
-          project={project}
-          compositionId={composition.id}
-          store={store}
-          durationInFrames={durationInFrames}
-          fps={fps}
-          playing={playing}
-          panels={panels}
-          tracks={tracks}
-          scan={timeline.snapshot}
-          showAll={showAll}
-          rulerRows={rulerRows}
-          play={segmentPlay}
-          loopRange={loopRange}
-          selectedKey={selected?.item.key ?? null}
-          pickedKeys={pickMatch?.keys ?? null}
-          onSeek={seek}
-          onScrubStart={onScrubStart}
-          onScrubEnd={onScrubEnd}
-          onPlaySegment={playSegment}
-          onLoopRange={loopRangeOn}
-          onShowAll={setShowAll}
-          onSelect={select}
-          onMenuSelect={selectFromMenu}
-          revealSelected={sheetOpen}
-          onContentHeight={noteTimelineContent}
-          clipMenu={clipMenu}
-        />
-      }
-      sidePanel={sidePanel}
-    >
-      <PanelClipMenu tracks={tracks} deps={clipMenu} selected={selected?.item ?? null} />
-    </EditorBody>
+    <>
+      <EditorBody
+        rootRef={rootRef}
+        layout={layout}
+        stage={stage}
+        transport={transport}
+        timeline={
+          <Timeline
+            project={project}
+            compositionId={composition.id}
+            store={store}
+            durationInFrames={durationInFrames}
+            fps={fps}
+            playing={playing}
+            panels={panels}
+            tracks={tracks}
+            scan={timeline.snapshot}
+            showAll={showAll}
+            rulerRows={rulerRows}
+            play={segmentPlay}
+            loopRange={loopRange}
+            selectedKey={selected?.item.key ?? null}
+            pickedKeys={pickMatch?.keys ?? null}
+            onSeek={seek}
+            onScrubStart={onScrubStart}
+            onScrubEnd={onScrubEnd}
+            onPlaySegment={playSegment}
+            onLoopRange={loopRangeOn}
+            onShowAll={setShowAll}
+            onSelect={select}
+            onMenuSelect={selectFromMenu}
+            revealSelected={sheetOpen}
+            onContentHeight={noteTimelineContent}
+            clipMenu={clipMenu}
+          />
+        }
+        sidePanel={sidePanel}
+      >
+        <PanelClipMenu tracks={tracks} deps={clipMenu} selected={selected?.item ?? null} />
+      </EditorBody>
+      <NotesTray shooter={shooter} onJump={jumpToNote} />
+    </>
   )
 }

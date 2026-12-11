@@ -11,6 +11,7 @@ function setting(key: string, value: string): SettingInfo {
     group: null,
     input: { type: 'string', maxLength: 100 },
     path: false,
+    pick: null,
     defaultValue: '',
     applies: 'now',
     env: null,

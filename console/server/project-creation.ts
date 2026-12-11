@@ -89,7 +89,7 @@ function engineLines(engine: Engine, language: Language) {
   const text = projectCreationAgentText[language]
   const where = text.engine(ENGINE_NAMES[engine], NEW_ENGINE_DIR)
   if (engine !== 'hyperframes') return [where]
-  return [where, text.gsap(GSAP_LOCAL_SCRIPT)]
+  return [where, text.gsap(GSAP_LOCAL_SCRIPT), text.hyperframesDocs(NEW_ENGINE_DIR)]
 }
 
 export function projectAgentsText(name: string, engine: Engine, language: Language = ambientLanguage()) {

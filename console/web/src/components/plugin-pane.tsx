@@ -11,6 +11,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { ViewModalShade } from '@/components/view-modal-shade'
 import { useViewBottomInset } from '@/components/work-panel/view-insets'
 import { errorParts } from '@/lib/error-text'
+import { endRefDrag, forgetRefDrags, noteRefDrag, viewRefDrag } from '@/lib/ref-drag'
 import {
   answerViewRequest,
   hostContext,
@@ -177,6 +178,7 @@ function PluginView({
 
   const onLoad = () => {
     loaded.current = true
+    forgetRefDrags(owner)
     setModal(false)
     pageActionsRef.current?.([])
     context.loaded()
@@ -195,6 +197,13 @@ function PluginView({
         setModal(modalOpen)
         return
       }
+      const drag = viewRefDrag(event.data)
+      if (drag) {
+        if (drag.kind === 'started') {
+          noteRefDrag({ ref: drag.ref, owner, post: (message) => frame.postMessage(message, window.location.origin) })
+        } else endRefDrag(drag.token)
+        return
+      }
       const actions = viewPageActions(event.data)
       if (actions !== null) {
         pageActionsRef.current?.(
@@ -207,7 +216,10 @@ function PluginView({
       })
     }
     window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
+    return () => {
+      window.removeEventListener('message', onMessage)
+      forgetRefDrags(owner)
+    }
   }, [owner, source])
 
   return (

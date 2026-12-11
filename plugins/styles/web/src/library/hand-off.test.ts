@@ -44,7 +44,7 @@ describe('让助手起草的交接卡片', () => {
   it('写明风格 ID、资料、各环节和 skill', () => {
     const card = usageHandoff(style, sectionList(stages, []))
     expect(card.title).toBe('风格 · 深色粒子风')
-    expect(card.handoff).toBe(`style-${style.id}`)
+    expect(card.handoff).toBe(`style-task-${style.id}`)
     expect(card.text.split('\n')).toEqual([
       '风格库里的风格「深色粒子风」，用法为空',
       `- 风格 ID：${style.id}`,
@@ -75,7 +75,7 @@ describe('让助手核对用法的交接卡片', () => {
       },
       sectionList(stages, ['overview']),
     )
-    expect(card.handoff).toBe(`style-${style.id}`)
+    expect(card.handoff).toBe(`style-task-${style.id}`)
     expect(card.text.split('\n')).toEqual([
       '风格库里的风格「深色粒子风」的资料换了新版本',
       `- 风格 ID：${style.id}`,

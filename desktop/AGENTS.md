@@ -28,6 +28,7 @@
 - 暂存的 `app/package.json` 要有 `author`：Windows 的 exe 属性里"公司"取它，没有就是 Electron 自带的 GitHub, Inc.
 - 发布版去掉 Remotion 的包，打完查一遍（`stage-plan.ts` 的 `remotionLeftovers`），查到就失败
 - 包里不带构建机的路径：暂存时删掉 pnpm 留下的 `node_modules/.modules.yaml` 和包自己 `node_modules/.bin` 里的包装脚本（`stage-plan.ts` 的 `pnpmLeftovers`），暂存完和打包完各查一遍构建机家目录、仓库目录（`filesMentioning`），查到就失败；`node_modules` 里和仓库装的同一个包、同一个版本、同一个相对路径的文件逐字节相同时算第三方原样带的，跳过并列出来（`splitUpstream`）；打包后的检查看暂存目录里对应的那份（`splitPackagedUpstream`），因为 mac 的本机签名会改写二进制
+- 暂存时删掉 `node_modules` 里运行用不上的文件（`stage-plan.ts` 的 `prunableFile`：`.map`、类型声明、TypeScript 源码、Markdown、`test` 这类目录、lint 配置），LICENSE、NOTICE 这类留着；删前记下各包 `main`、`module`、`bin`、`exports` 指向的文件，删完少了就失败（`packageEntries`、`missingEntries`）。`node_modules` 外的文件（插件的 `AGENTS.md`、`skills/`）不动
 - 第三方许可列表按暂存目录里装进去的包重写（`console/scripts/third-party.ts --installed`），加上 Electron；改了要去掉的包（开发用的、用不上的），`console/scripts/third-party.ts` 的同名清单一起改
 - Agent SDK 自带的 Claude 程序不进包：工作台只驱动用户自己装的 `claude`
 - 客户端窗口里主机的页面按不可信的远程网页对待：不给 preload、开沙箱、隔离上下文，会话只在主进程的内存里、请求时加进请求头；本地页面只经 `dfsClient` 那几个调用和主进程说话

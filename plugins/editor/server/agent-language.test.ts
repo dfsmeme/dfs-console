@@ -29,7 +29,7 @@ function texts(value: unknown): string[] {
 function listed(language: Language) {
   return withAgentLanguage(language, () => ({
     tools: [grabTool(1568), addAssetTool([]), ...renderToolsList(), checkTool()] as Tool[],
-    instructions: instructionsFor(true, true, true, '', true),
+    instructions: instructionsFor(true),
   }))
 }
 

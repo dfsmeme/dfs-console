@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inlineLatinFontFace, loadTheme, renderGatePages } from './gate-page.ts'
+import { inlineLatinFontFace, loadTheme, lockedPage, renderGatePages } from './gate-page.ts'
 
 describe('只给桌面客户端用的页', () => {
   it('写明内网直连只给客户端、浏览器用 Tailscale 的地址', () => {
@@ -67,6 +67,31 @@ describe('配对页和需要配对页', () => {
     const { locked } = renderGatePages().zh
     expect(locked).toContain('需要配对')
     expect(locked).toContain('pnpm pair')
+  })
+
+  it('需要配对页只写当前进来的地址是哪种、给谁用，不列别的地址', () => {
+    const pages = renderGatePages()
+    const tailnet = lockedPage(pages, 'zh', {
+      kind: 'tailnet',
+      url: 'https://tim01.tail8e4d7f.ts.net/',
+      audience: 'browser',
+      state: 'ok',
+      problem: null,
+    })
+    expect(tailnet).toContain('当前地址 <code>https://tim01.tail8e4d7f.ts.net/</code>')
+    expect(tailnet).toContain('Tailscale · 手机和别的电脑的浏览器用')
+    expect(tailnet).not.toContain('127.0.0.1')
+    const english = lockedPage(pages, 'en', {
+      kind: 'local',
+      url: 'http://127.0.0.1:9010',
+      audience: 'this-computer',
+      state: 'ok',
+      problem: null,
+    })
+    expect(english).toContain('This computer · Only on this computer')
+    const unknown = lockedPage(pages, 'zh', null)
+    expect(unknown).not.toContain('当前地址')
+    expect(unknown).not.toContain('<!--current-address-->')
   })
 
   it('已经配对过的页面写明配对过了，链接回工作台，没用掉的码留给别的设备', () => {

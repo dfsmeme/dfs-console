@@ -25,9 +25,6 @@ export const mainCopy = bilingual({
     badManifest: (file: string | number | null | undefined, message: string | number | null | undefined) =>
       `插件清单 ${file} 有问题：${message}`,
     pairHint: '\n配对链接 10 分钟内有效，只能用一次；要新链接时在 console 目录执行 pnpm pair。\n',
-    local: '本机',
-    lan: '内网直连（只给桌面客户端用）',
-    tailnet: (message: string | number | null | undefined) => `tailnet：${message}`,
     pairNotPrinted: '配对链接没打印出来：',
     portInUse: (port: string | number | null | undefined) => `端口 ${port} 已被占用，用 PORT 换一个`,
     desktopGone: '桌面程序断开了，工作台服务跟着退出',
@@ -59,9 +56,6 @@ export const mainCopy = bilingual({
       `Plugin manifest ${file} has a problem: ${message}`,
     pairHint:
       '\nPairing links are valid for 10 minutes and can be used once. For a new link, run pnpm pair in the console folder.\n',
-    local: 'This machine',
-    lan: 'LAN direct (desktop clients only)',
-    tailnet: (message: string | number | null | undefined) => `tailnet: ${message}`,
     pairNotPrinted: "The pairing link wasn't printed:",
     portInUse: (port: string | number | null | undefined) => `Port ${port} is in use. Choose another with PORT`,
     desktopGone: 'The desktop app disconnected, so the console service is quitting',

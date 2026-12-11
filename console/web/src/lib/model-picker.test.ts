@@ -97,23 +97,17 @@ const keys = (models: { key: string }[]) => models.map((model) => model.key)
 
 describe('推理强度、快、Ultracode', () => {
   it('档按从低到高排，名字是中文', () => {
-    expect(sortEfforts(['ultra', 'max', 'low', 'xhigh', 'low', 'turbo'])).toEqual([
+    expect(sortEfforts(['persistent', 'ultra', 'max', 'low', 'xhigh', 'low', 'turbo'])).toEqual([
       'low',
       'xhigh',
       'max',
       'ultra',
+      'persistent',
       'turbo',
     ])
-    expect(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'none', 'minimal'].map(effortLabel)).toEqual([
-      '低',
-      '中',
-      '高',
-      '超高',
-      '最高',
-      '极致',
-      '不推理',
-      '极低',
-    ])
+    expect(
+      ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'none', 'minimal'].map(effortLabel),
+    ).toEqual(['低', '中', '高', '超高', '最高', '极致', '持续', '不推理', '极低'])
   })
 
   it('模型不支持的档回到默认，不支持的快和 Ultracode 关掉；不知道模型能做什么时只保留推理强度', () => {

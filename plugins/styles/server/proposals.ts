@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { defaultStyleTier, type StyleTier } from '@dfs/contracts'
 import type {
   ExampleKind,
   ProposalConflict,
@@ -25,6 +26,7 @@ export interface NewProposal {
   section: string
   find: string | null
   text: string
+  tier: StyleTier | null
   reason: string
   conflict: ProposalConflict | null
   sources: ProposalSource[]
@@ -84,6 +86,7 @@ export interface ProposalRow {
   edited: number
   adopted_version: number | null
   example_id: string | null
+  tier: StyleTier | null
 }
 
 export interface ProposalFilter {
@@ -115,6 +118,7 @@ export function proposalOf(
   styleName: string,
   sectionText: string,
   captions: ReadonlyMap<string, string>,
+  brand = false,
 ): StyleProposal {
   const exampleKind = isExampleKind(row.kind)
   const pending = row.status === 'pending'
@@ -128,6 +132,8 @@ export function proposalOf(
     section: row.section,
     find: row.find,
     text: row.text,
+    tier: exampleKind ? null : row.tier,
+    sectionTier: defaultStyleTier(row.section, brand),
     reason: row.reason,
     conflict: conflictOf(row.conflict),
     sources: parseSources(row.sources),
@@ -216,7 +222,7 @@ export class ProposalStore {
     const id = newProposalId()
     this.#db
       .prepare(
-        'INSERT INTO proposals (id, style_id, batch, position, kind, section, find, text, reason, conflict, sources, blob, blob_kind, blob_size, blob_name, project_id, project_name, thread_id, thread_title, turn_id, status, created_at, example_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO proposals (id, style_id, batch, position, kind, section, find, text, reason, conflict, sources, blob, blob_kind, blob_size, blob_name, project_id, project_name, thread_id, thread_title, turn_id, status, created_at, example_id, tier) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         id,
@@ -242,16 +248,25 @@ export class ProposalStore {
         'pending',
         at,
         isExampleKind(item.kind) ? item.find : null,
+        isExampleKind(item.kind) ? null : item.tier,
       )
     return id
   }
 
-  adopted(id: string, text: string, edited: boolean, version: number, at: number, exampleId: string | null = null) {
+  adopted(
+    id: string,
+    text: string,
+    edited: boolean,
+    version: number,
+    at: number,
+    exampleId: string | null = null,
+    tier: StyleTier | null = null,
+  ) {
     this.#db
       .prepare(
-        'UPDATE proposals SET status = ?, final_text = ?, edited = ?, adopted_version = ?, decided_at = ?, example_id = COALESCE(?, example_id) WHERE id = ?',
+        'UPDATE proposals SET status = ?, final_text = ?, edited = ?, adopted_version = ?, decided_at = ?, example_id = COALESCE(?, example_id), tier = COALESCE(?, tier) WHERE id = ?',
       )
-      .run('adopted', text, edited ? 1 : 0, version, at, exampleId, id)
+      .run('adopted', text, edited ? 1 : 0, version, at, exampleId, tier, id)
   }
 
   rejected(id: string, at: number) {

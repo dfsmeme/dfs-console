@@ -2,6 +2,7 @@ import { copyOf } from '@dfs/contracts'
 import { ChevronDown, ChevronRight, CornerRightDown, Plus, TriangleAlert } from 'lucide-react'
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
+import type { RefDragProps } from '@/lib/ref-drag'
 import { cn } from '@/lib/utils'
 import { frameCellRem, type PanelView, type ShotView } from '../../../shared/api'
 import { panelListCopy } from '../copy/board/panel-list'
@@ -48,6 +49,7 @@ interface PanelsProps {
   onPickAll: () => void
   onMissing: (panel: string) => void
   onAdd: (() => void) | null
+  dragOf?: ((id: string) => RefDragProps | null) | null
 }
 
 const COLUMNS =
@@ -196,6 +198,29 @@ function TransitionNote({ label, text, full }: { label: string; text: string; fu
   )
 }
 
+function RowNumber({
+  drag,
+  className,
+  children,
+}: {
+  drag: RefDragProps | null
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <span
+      {...drag}
+      className={cn(
+        'font-medium tabular-nums',
+        drag ? 'relative z-10 cursor-grab rounded-sm active:cursor-grabbing' : 'pointer-events-none',
+        className,
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
 function editingIn(cells: Cells, id: string) {
   return cells.editing?.id === id ? cells.editing.field : ''
 }
@@ -216,6 +241,7 @@ function ShotRow({
   onFrame,
   onMenu,
   onSelect,
+  drag,
 }: {
   panel: PanelView
   shot: ShotView
@@ -232,6 +258,7 @@ function ShotRow({
   onFrame: () => void
   onMenu: (element: Element, keyboard: boolean) => void
   onSelect: (checked: boolean) => void
+  drag: RefDragProps | null
 }) {
   const copy = useCopy(panelListCopy)
 
@@ -282,7 +309,9 @@ function ShotRow({
           data-testid="shot-select"
         />
       </span>
-      <span className="pointer-events-none w-8 shrink-0 font-medium text-xs tabular-nums leading-5">{shot.number}</span>
+      <RowNumber drag={drag} className="w-8 shrink-0 text-xs leading-5">
+        {shot.number}
+      </RowNumber>
       {shot.hasHtml ? (
         <button
           type="button"
@@ -290,6 +319,7 @@ function ShotRow({
           aria-label={copy.viewShot(shot.number)}
           onClick={onFrame}
           data-testid="shot-frame"
+          {...drag}
         >
           {frame}
         </button>
@@ -425,6 +455,7 @@ function PanelRow({
   onDialog,
   onMissing,
   children,
+  drag,
 }: {
   panel: PanelView
   shots: readonly ShotView[]
@@ -448,6 +479,7 @@ function PanelRow({
   onDialog: PanelsProps['onDialog']
   onMissing: () => void
   children: ReactNode
+  drag: RefDragProps | null
 }) {
   const copy = useCopy(panelListCopy)
 
@@ -511,7 +543,7 @@ function PanelRow({
               data-testid="panel-select"
             />
           </span>
-          <span className="pointer-events-none font-medium tabular-nums">{at + 1}</span>
+          <RowNumber drag={drag}>{at + 1}</RowNumber>
         </span>
         {narrow ? name : null}
         <span className="pointer-events-none ms-auto @min-[44rem]:ms-0 @min-[44rem]:basis-full">
@@ -662,6 +694,7 @@ export function PanelList({
   onPickAll,
   onMissing,
   onAdd,
+  dragOf,
 }: PanelsProps) {
   const copy = useCopy(panelListCopy)
 
@@ -731,6 +764,7 @@ export function PanelList({
               onSelect={(checked) => check(panel.id, checked)}
               onDialog={onDialog}
               onMissing={() => onMissing(panel.id)}
+              drag={dragOf?.(panel.id) ?? null}
             >
               {shots.map((shot) => (
                 <ShotRow
@@ -750,6 +784,7 @@ export function PanelList({
                   onFrame={() => onDialog({ kind: 'frame', shot: shot.id })}
                   onMenu={(element, keyboard) => onMenu(shot.id, element, keyboard)}
                   onSelect={(checked) => check(shot.id, checked)}
+                  drag={dragOf?.(shot.id) ?? null}
                 />
               ))}
             </PanelRow>

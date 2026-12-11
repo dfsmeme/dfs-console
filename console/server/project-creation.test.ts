@@ -10,6 +10,7 @@ import {
   frameHyperframes,
   frameRemotion,
   localizeGsap,
+  prependHyperframesNotice,
   REMOTION_PIN_COMMAND,
   scaffoldCommand,
 } from './engine-scaffold.ts'
@@ -110,6 +111,8 @@ ${REMOTION_TEMPLATE}TEMPLATE
     dir="$4"; mkdir -p "$dir"
     echo '{"name":"video","private":true}' > "$dir/package.json"
     echo '{}' > "$dir/hyperframes.json"
+    printf '# HyperFrames Composition Project\n\nnpm run render\n' > "$dir/AGENTS.md"
+    printf '# HyperFrames Composition Project\n\nnpm run render\n' > "$dir/CLAUDE.md"
     cat > "$dir/index.html" <<'TEMPLATE'
 ${HYPERFRAMES_TEMPLATE}TEMPLATE
     echo "Created $dir/";;
@@ -300,6 +303,22 @@ describe('建工程的命令', () => {
     expect(frameHyperframes('<html><body><div data-composition-id="main"></div></body></html>')).toBeNull()
   })
 
+  it('HyperFrames 的 video/AGENTS.md、CLAUDE.md 开头加覆盖说明且幂等，支持中英', () => {
+    const raw = '# HyperFrames Composition Project\n\nnpm run render\n'
+    const zh = prependHyperframesNotice(raw, 'zh')
+    expect(
+      zh.startsWith(
+        '> 截帧、出片、发布照工作台的说明（剪辑的 grab_frames、在剪辑里出片、不发布），这里的预览、截帧、render、publish 命令不用。\n\n',
+      ),
+    ).toBe(true)
+    expect(zh).toContain(raw)
+    expect(prependHyperframesNotice(zh, 'zh')).toBe(zh)
+    const en = prependHyperframesNotice(raw, 'en')
+    expect(en.startsWith('> Follow the console instructions for frame grabs, rendering and publishing')).toBe(true)
+    expect(en).toContain(raw)
+    expect(prependHyperframesNotice(en, 'en')).toBe(en)
+  })
+
   it('Remotion 的画幅照分镜表默认的：只改 Composition 的 width、height', () => {
     const framed = frameRemotion(REMOTION_TEMPLATE) ?? ''
     expect(framed).toBe(
@@ -334,8 +353,18 @@ describe('新建', () => {
     expect(agents).toContain('这个目录是一条视频的项目：AI 开会。')
     expect(agents).toContain('视频工程用 HyperFrames，在 `video/`')
     expect(agents).toContain('- GSAP 装在工程里：页面里引 `node_modules/gsap/dist/gsap.min.js`\n')
+    expect(agents).toContain(
+      '- `video/AGENTS.md`、`video/CLAUDE.md` 里的预览、截帧、render、publish 命令不用，截帧、出片、发布照工作台的说明（剪辑的 grab_frames、在剪辑里出片、不发布）\n',
+    )
     expect(agents).toContain('- 预览、出片在剪辑里，用剪辑的工具\n')
-    expect(agents).not.toContain('截帧')
+    for (const doc of ['video/AGENTS.md', 'video/CLAUDE.md']) {
+      const content = readFileSync(join(dir, doc), 'utf8')
+      expect(
+        content.startsWith(
+          '> 截帧、出片、发布照工作台的说明（剪辑的 grab_frames、在剪辑里出片、不发布），这里的预览、截帧、render、publish 命令不用。\n\n# HyperFrames Composition Project\n',
+        ),
+      ).toBe(true)
+    }
     expect(readFileSync(join(dir, '.gitignore'), 'utf8')).toBe('node_modules/\n.DS_Store\n.env\n.hyperframes/\n')
     mkdirSync(join(dir, 'video/.hyperframes/artifacts'), { recursive: true })
     writeText(join(dir, 'video/.hyperframes/video-state.json'), '{}')
@@ -359,6 +388,8 @@ describe('新建', () => {
       '.gitignore',
       'AGENTS.md',
       'CLAUDE.md',
+      'video/AGENTS.md',
+      'video/CLAUDE.md',
       'video/hyperframes.json',
       'video/index.html',
       'video/package.json',

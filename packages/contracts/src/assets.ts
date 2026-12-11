@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ENGINES } from './engines.ts'
+import type { Language } from './i18n.ts'
 import { AssetId, ProjectId } from './ids.ts'
 import { RENDER_NOTE_LIMIT } from './render.ts'
 
@@ -18,6 +19,7 @@ export function isAssetPath(value: string) {
 }
 
 export const ASSETS_PLUGIN_ID = 'assets'
+
 export const EDITOR_PLUGIN_ID = 'editor'
 
 export const ASSET_KINDS = ['screen', 'audio', 'footage', 'image', 'render', 'other'] as const
@@ -220,7 +222,64 @@ export const ASSET_API = {
   frame: (id: string) => `${assetPath(id)}/frame`,
   waveform: (id: string) => `${assetPath(id)}/waveform`,
   renders: 'api/renders',
+  uploads: 'api/uploads',
+  upload: (id: string) => `api/uploads/${encodeURIComponent(id)}`,
+  card: (id: string, project: string | null, language: Language) =>
+    `${assetPath(id)}/card?${new URLSearchParams({ ...(project ? { project } : {}), lang: language })}`,
 } as const
+
+export const AssetCard = z.object({
+  title: z.string().min(1),
+  text: z.string().min(1),
+  handoff: z.string().min(1),
+})
+
+export type AssetCard = z.infer<typeof AssetCard>
+
+export const AssetCardResponse = z.object({ card: AssetCard.nullable() })
+
+export type AssetCardResponse = z.infer<typeof AssetCardResponse>
+
+export type UploadState = 'uploading' | 'finishing' | 'done' | 'failed'
+
+export interface UploadSession {
+  id: string
+  name: string
+  size: number
+  offset: number
+  state: UploadState
+  projectId: string | null
+  folderPath: string | null
+  assetId: string | null
+  duplicate: boolean
+  error: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateUploadBody {
+  name: string
+  size: number
+  type?: string
+  lastModified?: number
+  projectId?: string | null
+  folderPath?: string | null
+  head?: string
+  tail?: string
+}
+
+export type CreateUploadResponse = { ok: true; session: UploadSession } | { ok: false; error: string }
+
+export type UploadFailure = 'offset' | 'moving' | 'gone' | 'failed'
+
+export type UploadPatchResponse<Asset = AssetSummary> =
+  | { ok: true; session: UploadSession; asset: Asset | null }
+  | { ok: false; reason: UploadFailure; error: string; session: UploadSession | null }
+
+export const UPLOAD_OFFSET_HEADER = 'upload-offset'
+export const UPLOAD_CHUNK_LIMIT = 64 * 1024 * 1024
+export const UPLOAD_SIZE_LIMIT = 256 * 1024 ** 3
+export const UPLOAD_SAMPLE_BYTES = 16 * 1024
 
 export const RenderOrigin = z.object({
   projectId: ProjectId,

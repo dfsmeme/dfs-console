@@ -15,6 +15,7 @@ import {
 import { app, BrowserWindow, dialog, Menu, nativeImage, session, shell, Tray } from 'electron'
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
 import { mainCopy } from './copy/main.ts'
+import { opensExternally } from './external.ts'
 import { readLanguage, writeLanguage } from './language.ts'
 import {
   type Busy,
@@ -134,7 +135,7 @@ function createWindow() {
     title: APP_NAME,
     icon: iconPath('icon.png'),
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, sandbox: true },
+    webPreferences: { contextIsolation: true, sandbox: true, preload: join(__dirname, 'host-preload.cjs') },
   })
   window.once('ready-to-show', () => window?.show())
   window.on('close', (event) => {
@@ -147,13 +148,13 @@ function createWindow() {
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (origin && url.startsWith(origin)) return { action: 'allow' }
-    void shell.openExternal(url)
+    if (opensExternally(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event, url) => {
     if (origin && url.startsWith(origin)) return
     event.preventDefault()
-    void shell.openExternal(url)
+    if (opensExternally(url)) void shell.openExternal(url)
   })
   if (origin) void openConsole()
   else showMessage(problem ?? copyOf(mainCopy).starting)

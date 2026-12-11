@@ -1,0 +1,94 @@
+import { hasDragRef } from '@dfs/contracts'
+import { FileUp, MessageSquarePlus, Upload } from 'lucide-react'
+import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { isFileDrag, type Received, splitTransfer } from '@/lib/file-drop'
+import { activeRefDrag } from '@/lib/ref-drag'
+import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
+import { useCopy } from '../../lib/language'
+
+function movedWithin(event: DragEvent<HTMLElement>) {
+  const related = event.relatedTarget
+  return related instanceof Node && event.currentTarget.contains(related)
+}
+
+const STALE_DRAG_MS = 1000
+
+export type DropKind = 'ref' | 'files'
+
+export function dropKindOf(types: ReadonlyArray<string> | undefined | null): DropKind | null {
+  if (hasDragRef(types)) return 'ref'
+  if (isFileDrag(types)) return 'files'
+  return null
+}
+
+export function useDropZone({
+  onFiles,
+  onRef,
+}: {
+  onFiles: (received: Received) => void
+  onRef: (transfer: DataTransfer) => void
+}) {
+  const [active, setActive] = useState<DropKind | null>(null)
+  const stale = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(
+    () => () => {
+      if (stale.current) clearTimeout(stale.current)
+    },
+    [],
+  )
+  const handlers = useMemo(
+    () => ({
+      onDragEnter: (event: DragEvent<HTMLElement>) => {
+        const kind = dropKindOf(event.dataTransfer.types)
+        if (!kind) return
+        event.preventDefault()
+        setActive(kind)
+      },
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        const kind = dropKindOf(event.dataTransfer.types)
+        if (!kind) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setActive(kind)
+        if (stale.current) clearTimeout(stale.current)
+        stale.current = setTimeout(() => setActive(null), STALE_DRAG_MS)
+      },
+      onDragLeave: (event: DragEvent<HTMLElement>) => {
+        if (!dropKindOf(event.dataTransfer.types) || movedWithin(event)) return
+        setActive(null)
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        const kind = dropKindOf(event.dataTransfer.types)
+        if (!kind) return
+        event.preventDefault()
+        setActive(null)
+        if (kind === 'ref') onRef(event.dataTransfer)
+        else onFiles(splitTransfer(event.dataTransfer))
+      },
+    }),
+    [onFiles, onRef],
+  )
+  return { active, handlers }
+}
+
+export function FileDropOverlay({ kind, upload }: { kind: DropKind; upload: boolean }) {
+  const copy = useCopy(fileReceiverCopy)
+  const label = kind === 'ref' ? (activeRefDrag()?.ref.label ?? null) : null
+  const Icon = kind === 'ref' ? MessageSquarePlus : upload ? Upload : FileUp
+  const title =
+    kind === 'ref' ? (label ? copy.dropRef(label) : copy.dropRefUnnamed) : upload ? copy.dropUpload : copy.dropPaths
+  return (
+    <div
+      data-file-drop={kind}
+      className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-foreground/24 border-dashed bg-background/80 backdrop-blur-sm"
+    >
+      <div className="flex flex-col items-center gap-3 px-6 text-center">
+        <span className="flex size-10 items-center justify-center rounded-lg border bg-card shadow-xs/5">
+          <Icon className="size-5" />
+        </span>
+        <p className="font-semibold text-base">{title}</p>
+        {kind === 'files' && upload ? <p className="text-muted-foreground text-sm">{copy.dropUploadHint}</p> : null}
+      </div>
+    </div>
+  )
+}

@@ -13,6 +13,7 @@ const ADDED_COLUMNS = [
   { table: 'version_examples', column: 'counter', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'versions', column: 'proposal', type: 'TEXT' },
   { table: 'proposals', column: 'example_id', type: 'TEXT' },
+  { table: 'proposals', column: 'tier', type: 'TEXT' },
   { table: 'styles', column: 'originals', type: 'INTEGER' },
   { table: 'styles', column: 'curation', type: 'TEXT' },
   { table: 'versions', column: 'originals', type: 'INTEGER' },

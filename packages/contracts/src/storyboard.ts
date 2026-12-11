@@ -134,9 +134,14 @@ export type StoryboardStyle = z.infer<typeof StoryboardStyle>
 
 export const EMPTY_STORYBOARD_STYLE: StoryboardStyle = { styleIds: [], notes: '' }
 
+export const STYLE_FREEDOMS = ['strict', 'balanced', 'free'] as const
+export const StyleFreedom = z.enum(STYLE_FREEDOMS)
+export type StyleFreedom = z.infer<typeof StyleFreedom>
+
 export const BoardStyle = StoryboardStyle.extend({
   main: StyleId.nullable().default(null),
   noMain: z.boolean().default(false),
+  freedom: StyleFreedom.optional(),
 })
   .refine((style) => style.main === null || !style.noMain, {
     error: () => copyOf(CONTRACTS_COPY).storyboard.mainAndNone,

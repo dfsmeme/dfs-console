@@ -6,7 +6,10 @@ import {
   createdTargetsOf,
   pageViewLink,
   projectViewLink,
+  subjectMeta,
+  subjectOf,
   threadViewLink,
+  withSubject,
 } from './console-links.ts'
 
 describe('工作台里能点的地址', () => {
@@ -64,5 +67,24 @@ describe('插件卡片', () => {
     expect(cardOf({ 'dfs/card': { window: 'styles', title: '提议', params: many } })).toBeNull()
     expect(cardOf({ other: 1 })).toBeNull()
     expect(cardOf(null)).toBeNull()
+  })
+})
+
+describe('工具的对象', () => {
+  it('_meta 里的一句短名，空白并成一个空格，太长截断', () => {
+    expect(subjectMeta(' 录音_(0042).wav \n')).toEqual({ 'dfs/subject': '录音_(0042).wav' })
+    expect(subjectMeta('  ')).toEqual({})
+    expect(subjectMeta(null)).toEqual({})
+    expect(subjectOf(subjectMeta('第 3 条 · 镜头 3.2'))).toBe('第 3 条 · 镜头 3.2')
+    expect(subjectOf(subjectMeta('长'.repeat(300)))).toHaveLength(120)
+    expect(subjectOf({ 'dfs/subject': 3 })).toBeNull()
+    expect(subjectOf(undefined)).toBeNull()
+  })
+
+  it('补进工具返回的 _meta，原有的留着；出错的和没有对象的原样', () => {
+    const result = { content: [], _meta: { 'dfs/created': [] } }
+    expect(withSubject(result, 'a.wav')._meta).toEqual({ 'dfs/created': [], 'dfs/subject': 'a.wav' })
+    expect(withSubject({ content: [], isError: true }, 'a.wav')).toEqual({ content: [], isError: true })
+    expect(withSubject(result, '')).toBe(result)
   })
 })

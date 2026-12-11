@@ -28,9 +28,9 @@ export interface MoveOptions {
   hashFile?: (file: string) => Promise<string>
 }
 
-export type MoveResult =
-  | { ok: true; mode: StorageMoveMode; cleanup: () => Promise<string[]> }
-  | { ok: false; error: string }
+export type MoveResult = { ok: true; mode: StorageMoveMode } | { ok: false; error: string }
+
+const RENAME_FALLBACK = new Set(['EXDEV', 'EPERM', 'EBUSY', 'EACCES'])
 
 const ERRNO_TEXT: Record<string, LocalizedText> = {
   ENOSPC: bothOf(storageMoveCopy, 'diskFull'),
@@ -42,6 +42,10 @@ const ERRNO_TEXT: Record<string, LocalizedText> = {
   ENOENT: bothOf(storageMoveCopy, 'noFile'),
   EEXIST: bothOf(storageMoveCopy, 'exists'),
   ENOTEMPTY: bothOf(storageMoveCopy, 'notEmpty'),
+  EBUSY: bothOf(storageMoveCopy, 'busy'),
+  EXDEV: bothOf(storageMoveCopy, 'crossDevice'),
+  ENAMETOOLONG: bothOf(storageMoveCopy, 'nameTooLong'),
+  EMFILE: bothOf(storageMoveCopy, 'tooManyOpen'),
 }
 
 export function describeFsError(error: unknown) {
@@ -144,7 +148,7 @@ async function renameAll(options: MoveOptions, prefixes: string[]): Promise<Move
       for (const done of moved.reverse()) {
         await renameDir(join(options.to, done), join(options.from, done)).catch(() => {})
       }
-      if ((error as NodeJS.ErrnoException).code === 'EXDEV' && moved.length === 0) return copyAll(options, prefixes)
+      if (RENAME_FALLBACK.has((error as NodeJS.ErrnoException).code ?? '')) return copyAll(options, prefixes)
       return { ok: false, error: copyOf(storageMoveCopy).moveFailed(prefix, describeFsError(error)) }
     }
   }
@@ -157,7 +161,7 @@ async function renameAll(options: MoveOptions, prefixes: string[]): Promise<Move
     totalFiles: 0,
     current: null,
   })
-  return { ok: true, mode: 'rename', cleanup: async () => [] }
+  return { ok: true, mode: 'rename' }
 }
 
 async function copyAll(options: MoveOptions, prefixes: string[]): Promise<MoveResult> {
@@ -245,19 +249,44 @@ async function copyAll(options: MoveOptions, prefixes: string[]): Promise<MoveRe
     for (const dir of created) await rm(dir, { recursive: true, force: true }).catch(() => {})
     return { ok: false, error: error instanceof MoveError ? error.message : describeFsError(error) }
   }
-  return {
-    ok: true,
-    mode: 'copy',
-    cleanup: async () => {
-      const leftovers: string[] = []
-      for (const prefix of prefixes) {
-        await rm(join(from, prefix), { recursive: true, force: true }).catch((error) =>
-          leftovers.push(`${join(from, prefix)}: ${describeFsError(error)}`),
-        )
-      }
-      return leftovers
-    },
+  return { ok: true, mode: 'copy' }
+}
+
+export async function removePrefixes(dir: string, prefixes: string[]) {
+  const leftovers: string[] = []
+  for (const prefix of prefixes) {
+    await rm(join(dir, prefix), { recursive: true, force: true }).catch((error) =>
+      leftovers.push(`${join(dir, prefix)}: ${describeFsError(error)}`),
+    )
   }
+  return leftovers
+}
+
+export interface PrefixSize {
+  prefix: string
+  files: number
+  bytes: number
+}
+
+async function measure(path: string, size: { files: number; bytes: number }) {
+  const info = await lstat(path)
+  if (info.isFile()) {
+    size.files += 1
+    size.bytes += info.size
+    return
+  }
+  if (!info.isDirectory()) return
+  for (const name of await readdir(path)) await measure(join(path, name), size)
+}
+
+export async function measurePrefixes(dir: string, prefixes: string[]): Promise<PrefixSize[]> {
+  const sizes: PrefixSize[] = []
+  for (const prefix of prefixes) {
+    const size = { files: 0, bytes: 0 }
+    await measure(join(dir, prefix), size).catch(() => {})
+    sizes.push({ prefix, ...size })
+  }
+  return sizes
 }
 
 export async function prefixesToMove(from: string, prefixes: string[]) {
@@ -280,7 +309,7 @@ export async function conflictingPrefixes(to: string, prefixes: string[]) {
 }
 
 export async function moveStorage(options: MoveOptions): Promise<MoveResult> {
-  if (options.prefixes.length === 0) return { ok: true, mode: 'rename', cleanup: async () => [] }
+  if (options.prefixes.length === 0) return { ok: true, mode: 'rename' }
   const same = await (options.sameDevice ?? defaultSameDevice)(options.from, options.to).catch(() => false)
   return same ? renameAll(options, options.prefixes) : copyAll(options, options.prefixes)
 }

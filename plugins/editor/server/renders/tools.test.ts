@@ -106,9 +106,8 @@ describe('render tools', () => {
     expect(render?.inputSchema.properties?.dir).toBeUndefined()
     expect(render?.description).toContain('HyperFrames 出 index.html')
     expect(render?.description).not.toContain('@remotion/renderer')
-    expect(instructionsFor(true, true)).not.toContain('不要自己在终端里跑')
-    expect(instructionsFor(false, true)).toContain('render_status')
-    expect(instructionsFor(true, false)).not.toContain('render_status')
+    expect(instructionsFor(true)).not.toContain('不要自己在终端里跑')
+    expect(instructionsFor(true)).not.toContain('render_status')
   })
 
   it('renders the project engine with the next round and the settings used last time', async () => {

@@ -20,6 +20,7 @@ import {
   WebContentsView,
 } from 'electron'
 import { shellCopy } from '../copy/client/shell.ts'
+import { opensExternally } from '../external.ts'
 import type { DesktopMode } from '../mode.ts'
 import { ConnectionStore } from './connections.ts'
 import { KeyringCheck } from './keyring.ts'
@@ -58,7 +59,6 @@ const KEYRING_TIMEOUT_MS = 10_000
 const KEYRING_ADD_TIMEOUT_MS = 60_000
 const OFFLINE_AFTER = 2
 const CONNECTED_WRITE_MS = 60_000
-const EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:'])
 
 export const CONNECTIONS_FILE = 'connections.json'
 
@@ -111,9 +111,7 @@ export interface ClientShellOptions {
 }
 
 function openExternal(url: string) {
-  try {
-    if (EXTERNAL_PROTOCOLS.has(new URL(url).protocol)) void shell.openExternal(url)
-  } catch {}
+  if (opensExternally(url)) void shell.openExternal(url)
 }
 
 export class ClientShell {

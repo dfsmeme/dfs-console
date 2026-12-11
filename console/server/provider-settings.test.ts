@@ -231,6 +231,31 @@ describe('设置项的检查', () => {
     expect(checkCommand('claude; rm', '/home/me').ok).toBe(false)
   })
 
+  it('Windows：可执行文件写 C:\\…\\claude.exe、C:/…、~\\… 都认，命令名照旧', () => {
+    const home = 'C:\\Users\\张三'
+    expect(checkCommand('C:\\Users\\张三\\AppData\\Roaming\\npm\\claude.cmd', home, 'win32')).toEqual({
+      ok: true,
+      value: 'C:\\Users\\张三\\AppData\\Roaming\\npm\\claude.cmd',
+    })
+    expect(checkCommand('c:/Program Files/Claude/claude.exe', home, 'win32')).toEqual({
+      ok: true,
+      value: 'C:\\Program Files\\Claude\\claude.exe',
+    })
+    expect(checkCommand('~\\.local\\bin\\claude.exe', home, 'win32')).toEqual({
+      ok: true,
+      value: 'C:\\Users\\张三\\.local\\bin\\claude.exe',
+    })
+    expect(checkCommand('\\\\nas\\tools\\codex.exe', home, 'win32')).toEqual({
+      ok: true,
+      value: '\\\\nas\\tools\\codex.exe',
+    })
+    expect(checkCommand('claude.exe', home, 'win32')).toEqual({ ok: true, value: 'claude.exe' })
+    expect(checkCommand('bin\\claude.exe', home, 'win32')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('D:\\'),
+    })
+  })
+
   it('配置目录：空着是默认，要已经存在', () => {
     const dir = scratch()
     expect(checkConfigDir('', dir)).toEqual({ ok: true, value: '' })

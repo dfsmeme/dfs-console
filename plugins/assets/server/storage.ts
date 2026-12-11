@@ -1,8 +1,15 @@
 import path from 'node:path'
-import { copyOf, localStorageRoot, type PluginStorage, type StorageConfig } from '@dfs/contracts'
+import {
+  copyOf,
+  localStorageRoot,
+  type PluginStorage,
+  type PluginStorageTask,
+  type StorageConfig,
+} from '@dfs/contracts'
 import { storageCopy } from './copy/storage.ts'
 
 export const STORAGE_MOVING = (): string => copyOf(storageCopy).moving
+export const STORAGE_WRITE = (): string => copyOf(storageCopy).write
 
 export class StorageMovingError extends Error {
   constructor() {
@@ -19,10 +26,12 @@ interface ActiveWrite {
   controller: AbortController
   done: Promise<void>
   abortable: boolean
+  label: string | null
 }
 
 export interface WriteOptions {
   abortable?: boolean
+  label?: string
 }
 
 function rootOf(config: StorageConfig) {
@@ -35,6 +44,7 @@ export class StorageGate {
   readonly #active = new Set<ActiveWrite>()
   readonly #waiters = new Set<() => void>()
   readonly #listeners = new Set<(moving: boolean) => void>()
+  #reads = new AbortController()
 
   constructor(initial: PluginStorage) {
     this.#config = initial.config
@@ -76,6 +86,7 @@ export class StorageGate {
         finish = resolve
       }),
       abortable: options.abortable ?? false,
+      label: options.label ?? null,
     }
     this.#active.add(entry)
     try {
@@ -87,6 +98,17 @@ export class StorageGate {
       this.#active.delete(entry)
       finish()
     }
+  }
+
+  get tasks(): PluginStorageTask[] {
+    return [...this.#active].map((entry) => ({
+      label: entry.label ?? STORAGE_WRITE(),
+      interruptible: entry.abortable,
+    }))
+  }
+
+  readSignal() {
+    return this.#reads.signal
   }
 
   whenWritable(signal?: AbortSignal) {
@@ -112,6 +134,7 @@ export class StorageGate {
       const wasMoving = this.#moving
       this.#moving = true
       if (!wasMoving) this.#notify()
+      this.#reads.abort(new StorageMovingError())
       for (const entry of this.#active) {
         if (entry.abortable) entry.controller.abort(new StorageMovingError())
       }
@@ -120,6 +143,7 @@ export class StorageGate {
     }
     const wasMoving = this.#moving
     this.#moving = false
+    if (this.#reads.signal.aborted) this.#reads = new AbortController()
     if (wasMoving) this.#notify()
     for (const waiter of [...this.#waiters]) waiter()
   }

@@ -6,6 +6,7 @@ import {
   CircleSlash,
   CornerDownRight,
   Info,
+  Paperclip,
   RotateCw,
   ShieldAlert,
   ShieldX,
@@ -13,6 +14,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import {
+  type ClipboardEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -49,6 +51,8 @@ import {
   initialApprovalDraft,
   textChanged,
 } from '@/lib/composer-mode'
+import { isFileDrag, splitTransfer } from '@/lib/file-drop'
+import { insertText } from '@/lib/file-paths'
 import {
   addHandoff,
   composerAddition,
@@ -69,11 +73,13 @@ import { appendComposerText, type ViewCompose } from '@/lib/view-bridge'
 import type { ShownContext } from '@/lib/view-context'
 import type { ApprovalDecision, ComposerDefaults, ProviderStatus, ThreadSummary } from '../../../../shared/api'
 import { composerCopy } from '../../copy/components/chat/composer'
+import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy } from '../../lib/language'
 import { ComposerCards } from './composer-cards'
 import { FOOTER_FITS, footerOverflows, nextFooterFit, shouldUseCompactComposerFooter } from './composer-footer-layout'
 import { ComposerPermissionModeControl } from './composer-permissions'
 import { modelLabel, ProviderModelPicker } from './provider-model-picker'
+import { type FileTarget, useFileReceiver } from './use-file-receiver'
 
 export type ComposeTarget = (compose: ViewCompose) => void
 
@@ -444,6 +450,9 @@ export function Composer({
   viewContext = null,
   onContent,
   mini = false,
+  projectId = null,
+  fileTarget,
+  dropActive = false,
 }: {
   thread: ThreadSummary | null
   choice: ComposerChoice | null
@@ -462,8 +471,12 @@ export function Composer({
   viewContext?: ShownContext | null
   onContent?: (content: { text: boolean; cards: number }) => void
   mini?: boolean
+  projectId?: string | null
+  fileTarget?: RefObject<FileTarget | null>
+  dropActive?: boolean
 }) {
   const copy = useCopy(composerCopy)
+  const fileCopy = useCopy(fileReceiverCopy)
 
   const [text, setText] = useState('')
   const [cards, setCards] = useState<HandoffDraft[]>([])
@@ -479,6 +492,46 @@ export function Composer({
     return true
   }, [])
   const textareaRef = useComposeTarget(composeTarget, setText, addCard)
+  const caret = useRef<number | null>(null)
+  const insertPaths = useCallback(
+    (addition: string) => {
+      const element = textareaRef.current
+      const current = element?.value ?? ''
+      const focused = element !== null && document.activeElement === element
+      const start = focused ? element.selectionStart : current.length
+      const end = focused ? element.selectionEnd : current.length
+      const next = insertText(current, start, end, addition)
+      caret.current = next.caret
+      setText(next.text)
+      setDraft((draft) => textChanged(draft, next.text.trim().length > 0))
+    },
+    [textareaRef],
+  )
+  const files = useFileReceiver({ projectId, cardsRef, addCard, insertText: insertPaths })
+  const picker = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    const at = caret.current
+    const element = textareaRef.current
+    if (at === null || !element || element.value.length < at) return
+    caret.current = null
+    element.focus()
+    element.setSelectionRange(at, at)
+  })
+  useEffect(() => {
+    if (!fileTarget) return
+    const receive = files.receive
+    fileTarget.current = receive
+    return () => {
+      if (fileTarget.current === receive) fileTarget.current = null
+    }
+  }, [fileTarget, files.receive])
+  const pasteFiles = (event: ClipboardEvent<HTMLElement>) => {
+    const data = event.clipboardData
+    if (!isFileDrag(data.types) || !data.files.length) return
+    if (data.types.includes('text/html') && data.getData('text/plain')) return
+    event.preventDefault()
+    files.receive(splitTransfer(data))
+  }
   const [sending, setSending] = useState(false)
   const { ref: formRef, compact } = useFooterWidth()
   const status = providers?.find((provider) => provider.id === choice?.provider)
@@ -494,7 +547,8 @@ export function Composer({
   const live = approvalChanged(draft, approvalId, hasText, outcomeOf(draft.approvalId))
   const mode = composerMode(live, running, approvalKind)
   const question = approvalKind === 'question' && mode === 'decline'
-  const submittable = canSubmit(mode, { ready, sending, hasText, hasCard: cards.length > 0 })
+  const submittable =
+    canSubmit(mode, { ready, sending, hasText, hasCard: cards.length > 0 }) && files.uploads.length === 0
   const size = compact ? 'xs' : 'sm'
 
   const deliver = async (outgoing: Outgoing, sentText: string, sentCards: HandoffDraft[]) => {
@@ -615,6 +669,7 @@ export function Composer({
             ? 'max-w-none shadow-lg/8 [--composer-min-rows:1] md:[--composer-min-rows:1] md:[--composer-max-rows:6]'
             : 'max-w-(--chat-content-max-width)',
           cards.length > 0 && '[--composer-min-rows:1] md:[--composer-min-rows:1]',
+          dropActive && 'ring-2 ring-primary/40',
         )}
       >
         {question ? (
@@ -633,17 +688,44 @@ export function Composer({
             onRelease={() => setDraft((current) => ({ ...current, held: false }))}
           />
         ) : null}
-        {cards.length ? <ComposerCards cards={cards} onRemove={removeCard} /> : null}
+        {cards.length || files.uploads.length ? (
+          <ComposerCards cards={cards} uploads={files.uploads} onRemove={removeCard} onCancelUpload={files.cancel} />
+        ) : null}
         {viewContext ? <ViewContextLine context={viewContext} /> : null}
         <ComposerInput
           aria-label={thread ? copy.inputLabelOf(thread.title) : copy.inputLabel}
           placeholder={placeholderFor(mode, cards, thread !== null, question)}
           onKeyDown={stopOnEscape}
+          onPaste={pasteFiles}
           className="leading-relaxed"
           render={<textarea ref={textareaRef} />}
         />
         <ComposerActions>
           <ComposerActionGroup align="end" className="min-w-0 flex-1 flex-nowrap gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size={compact ? 'icon-xs' : 'icon-sm'}
+              title={fileCopy.addFile}
+              aria-label={fileCopy.addFile}
+              onClick={() => picker.current?.click()}
+              className={cn('shrink-0 text-muted-foreground', mini && 'hidden')}
+              data-add-file
+            >
+              <Paperclip />
+            </Button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              tabIndex={-1}
+              onChange={(event) => {
+                const chosen = Array.from(event.currentTarget.files ?? [])
+                event.currentTarget.value = ''
+                if (chosen.length) files.receive({ files: chosen, folders: [] })
+              }}
+            />
             <div
               ref={footer.ref}
               className={cn('flex min-w-0 flex-1 items-center justify-end gap-0.5', mini && 'hidden')}

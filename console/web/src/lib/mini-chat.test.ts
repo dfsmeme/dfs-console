@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadItem } from '../../../shared/api'
 import { firstSentence } from '../../../shared/first-sentence'
-import { lastReplyLead, miniAnchor, miniRows, shownMiniRows } from './mini-chat'
+import { lastReplyLead, miniAnchor, miniLines, miniRows as rowsOf } from './mini-chat'
 import { EMPTY_THREAD, type TimelineEntry } from './thread-state'
 
-function item(key: string, data: ThreadItem): TimelineEntry {
-  return { key, kind: 'item', itemId: key, turnId: 'turn', item: data }
+function item(key: string, data: ThreadItem, turnId = 'turn'): TimelineEntry {
+  return { key, kind: 'item', itemId: key, turnId, item: data }
 }
+
+const miniRows = (entries: TimelineEntry[]) => rowsOf({ entries, runningTurn: 'turn', turnTimes: {} })
 
 const user = (key: string, text: string) => item(key, { type: 'user', text })
 const reply = (key: string, text: string) => item(key, { type: 'assistant', text, streaming: false })
@@ -14,13 +16,13 @@ const command = (key: string) =>
   item(key, { type: 'command', command: 'ls', output: '', exitCode: 0, status: 'completed' })
 const reasoning = (key: string) => item(key, { type: 'reasoning', text: '想一想', streaming: false })
 
-function approval(key: string, resolved: boolean): TimelineEntry {
+function approval(key: string, resolved: boolean, turnId = 'turn'): TimelineEntry {
   return {
     key,
     kind: 'approval',
     approvalId: key,
     requestedAt: 0,
-    request: { kind: 'command', command: 'rm -rf out', cwd: null, reason: null, turnId: 'turn' } as never,
+    request: { kind: 'command', command: 'rm -rf out', cwd: null, reason: null, turnId } as never,
     resolution: resolved ? { decision: 'accept', feedback: null } : null,
   }
 }
@@ -95,11 +97,66 @@ describe('miniRows', () => {
     const rows = miniRows([user('u1', '删掉 out'), approval('a1', false)])
     expect(rows.map((row) => row.kind)).toEqual(['user', 'approval'])
   })
+})
 
-  it('往上滚时多给一页，最新的在最后', () => {
-    const rows = miniRows(Array.from({ length: 5 }, (_, index) => user(`u${index}`, `第 ${index} 条`)))
-    expect(shownMiniRows(rows, 2).map((row) => row.key)).toEqual(['u3', 'u4'])
-    expect(shownMiniRows(rows, 10)).toHaveLength(5)
+describe('miniRows 按轮', () => {
+  const t1 = [
+    item('u1', { type: 'user', text: '先定开场' }, 't1'),
+    item('c1', { type: 'command', command: 'ls', output: '', exitCode: 0, status: 'completed' }, 't1'),
+    item('m1', { type: 'assistant', text: '我先看看。', streaming: false }, 't1'),
+    item('c2', { type: 'command', command: 'ls', output: '', exitCode: 0, status: 'completed' }, 't1'),
+    item('m2', { type: 'assistant', text: '开场定好了。', streaming: false }, 't1'),
+  ]
+  const t2 = [
+    item('u2', { type: 'user', text: '再改结尾' }, 't2'),
+    item('c3', { type: 'command', command: 'ls', output: '', exitCode: 0, status: 'completed' }, 't2'),
+    item('m3', { type: 'assistant', text: '在改。', streaming: false }, 't2'),
+  ]
+  const turnTimes = { t1: { startedAt: 0, endedAt: 4000, outcome: 'completed' as const } }
+
+  it('结束的轮次过程收成一行，留负责人的话和最后一条回复；正在跑的一轮照排', () => {
+    const rows = rowsOf({ entries: [...t1, ...t2], runningTurn: 't2', turnTimes })
+    expect(rows.map((row) => row.key)).toEqual(['u1', 'fold:t1', 'm2', 'u2', 'c3', 'm3'])
+    const fold = rows[1]
+    expect(fold?.kind === 'fold' && fold.fold.durationMs).toBe(4000)
+    expect(fold?.kind === 'fold' && fold.rows.map((row) => [row.kind, row.key])).toEqual([
+      ['tools', 'c1'],
+      ['reply', 'm1'],
+      ['tools', 'c2'],
+    ])
+  })
+
+  it('点开的轮次把过程排在那一行下面', () => {
+    const rows = rowsOf({ entries: t1, runningTurn: null, turnTimes })
+    expect(miniLines(rows, new Set()).map((line) => line.row.key)).toEqual(['u1', 'fold:t1', 'm2'])
+    expect(miniLines(rows, new Set(['t1'])).map((line) => [line.row.key, line.nested])).toEqual([
+      ['u1', false],
+      ['fold:t1', false],
+      ['c1', true],
+      ['m1', true],
+      ['c2', true],
+      ['m2', false],
+    ])
+  })
+
+  it('等批准、等回答的卡片不收进那一行', () => {
+    const rows = rowsOf({ entries: [...t1, approval('a1', false, 't1')], runningTurn: null, turnTimes })
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'fold', 'reply', 'approval'])
+  })
+
+  it('停下的轮次不另写"已停止"，那一行写着', () => {
+    const stop: TimelineEntry = {
+      key: 's1',
+      kind: 'turn',
+      turnId: 't1',
+      event: { type: 'interrupted', turnId: 't1', reason: null },
+    } as never
+    const rows = rowsOf({
+      entries: [...t1, stop],
+      runningTurn: null,
+      turnTimes: { t1: { startedAt: 0, endedAt: 1000, outcome: 'interrupted' } },
+    })
+    expect(rows.map((row) => row.kind)).toEqual(['user', 'fold', 'reply'])
   })
 })
 

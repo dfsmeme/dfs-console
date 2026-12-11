@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises'
 import { copyOf, ProjectId } from '@dfs/contracts'
 import type { CreateUploadBody, UploadSession, UploadState } from '../shared/api.ts'
 import { UPLOAD_CHUNK_LIMIT, UPLOAD_SAMPLE_BYTES, UPLOAD_SIZE_LIMIT } from '../shared/api.ts'
+import { storageCopy } from './copy/storage.ts'
 import { uploadsCopy } from './copy/uploads.ts'
 import type { Database } from './db.ts'
 import { randomId, sha256File, sha256Text } from './hash.ts'
@@ -281,7 +282,7 @@ export class Uploads {
           }
           return null
         },
-        { abortable: true },
+        { abortable: true, label: copyOf(storageCopy).upload },
       )
     } catch (error) {
       await drain(body)
@@ -334,7 +335,7 @@ export class Uploads {
             folderPath: row.folder_path,
           })
         },
-        { abortable: true },
+        { abortable: true, label: copyOf(storageCopy).upload },
       )
       this.#setState(id, 'done', { assetId: result.record.id, duplicate: result.duplicate })
       return { ok: true, session: (await this.session(id)) as UploadSession, record: result.record }

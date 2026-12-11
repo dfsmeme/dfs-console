@@ -70,7 +70,7 @@
 
 说法用书面、规范的短语，不用口语：状态写"上传成功""上传失败：文件为空""已删除""已保存""正在上传"，不写"没传成：空文件不用传""已经删了""就存"；不用"了、吧、就、呢、啦"这类语气词，不用第一、第二人称（"我""你"），句末不加句号；同一种状态全工作台用同一个词：失败写"<动作>失败：<原因>"（上传失败、删除失败、移除失败、撤销失败、读取失败），成功写"已<动作>"或"<动作>成功"，进行中写"正在<动作>…"，连不上写"无法连接<什么>"，不知道原因时写"原因未知"，按钮写"重试"；插件停止写"<插件>已停止"，意外退出写"<插件>异常停止"。
 
-英文照同样的规矩：句首大写、其余小写（专有名词除外），按钮和菜单项用动词开头（"Add project""Retry"），单句的标签、状态、提示不加句号；状态的固定说法：`Uploaded`、`Upload failed: <reason>` 或 `Couldn't <verb>: <reason>`、`Uploading…`、`Can't connect to <what>`、`Unknown reason`、`Retry`、`<Plugin> stopped`、`<Plugin> stopped unexpectedly`、`Waiting for reply`。用词照 `glossary.md` 的"界面的英文"，全工作台一致；"交给助手"按钮没有具体动词时用 `Send to agent`，状态用 `Sent to agent`。
+英文照同样的规矩：句首大写、其余小写（专有名词除外），按钮和菜单项用动词开头（"Add project""Retry"），单句的标签、状态、提示不加句号；状态的固定说法：`Uploaded`、`Upload failed: <reason>` 或 `Couldn't <verb>: <reason>`、`Uploading…`、`Can't connect to <what>`、`Unknown reason`、`Retry`、`<Plugin> stopped`、`<Plugin> stopped unexpectedly`、`Waiting for reply`。用词照 `glossary.md` 的"界面的英文"，全工作台一致；"交给助手"按钮没有具体动词时用 `Send to agent`，状态用 `Sent to agent`；只引用不派活的菜单项"引用到对话"用 `Add to chat`。
 
 例外：使用须知和"关于"里的条款、隐私联网说明、第三方声明（0130）按正文条款写，不套"不用'你'、不加句号"；历史记录里区分操作者（谁改的、谁采纳的）的"负责人 / Owner"照留。
 

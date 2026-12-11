@@ -63,11 +63,40 @@ export function fittedSize(width: number, height: number, maxEdge: number) {
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
+function drawLabel(
+  context: CanvasRenderingContext2D,
+  label: string,
+  spot: { x: number; y: number } | null,
+  size: { width: number; height: number },
+) {
+  const font = Math.max(16, Math.round(Math.max(size.width, size.height) / 28))
+  const pad = Math.round(font * 0.35)
+  context.font = `bold ${font}px sans-serif`
+  context.textBaseline = 'top'
+  const width = context.measureText(label).width + pad * 2
+  const height = font + pad * 2
+  const at = spot ?? { x: pad, y: pad }
+  const x = Math.max(0, Math.min(size.width - width, at.x))
+  const y = spot && spot.y >= height ? spot.y - height : Math.max(0, Math.min(size.height - height, at.y))
+  context.fillStyle = BOX_COLOR
+  context.fillRect(x, y, width, height)
+  context.fillStyle = '#ffffff'
+  context.fillText(label, x + pad, y + pad)
+}
+
+export function imageBlob(image: { data: string; mimeType: string }) {
+  const binary = atob(image.data)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+  return new Blob([bytes], { type: image.mimeType })
+}
+
 export async function boxedShot(
   image: Blob,
   box: Box | null,
   composition: { width: number; height: number },
   maxEdge = Number.POSITIVE_INFINITY,
+  label: string | null = null,
 ) {
   const bitmap = await createImageBitmap(image)
   const canvas = document.createElement('canvas')
@@ -78,12 +107,13 @@ export async function boxedShot(
   if (!context) throw new Error(copyOf(shotCopy).noCanvas)
   context.drawImage(bitmap, 0, 0, size.width, size.height)
   bitmap.close()
-  if (box) {
-    const drawn = boxOnImage(box, composition, canvas)
+  const drawn = box ? boxOnImage(box, composition, canvas) : null
+  if (drawn) {
     context.strokeStyle = BOX_COLOR
     context.lineWidth = drawn.line
     context.strokeRect(drawn.x, drawn.y, drawn.width, drawn.height)
   }
+  if (label) drawLabel(context, label, drawn, canvas)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', SHOT_QUALITY))
   if (!blob) throw new Error(copyOf(shotCopy).encodeFailed)
   return { data: toBase64(await blob.arrayBuffer()), mimeType: 'image/jpeg' as const }

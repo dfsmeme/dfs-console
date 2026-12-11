@@ -1,4 +1,4 @@
-import { STYLES_API, type StyleBrief } from '@dfs/contracts'
+import { STYLES_API, type StyleBrief, type StyleTier } from '@dfs/contracts'
 import { useEffect, useState } from 'react'
 import type {
   CompareResponse,
@@ -178,8 +178,11 @@ export const fetchProposals = (
   return getJson<ProposalsResponse>(`api/proposals?${query}`, signal)
 }
 
-export const adoptProposal = (id: string, text?: string) =>
-  sendJson<ProposalResult>('POST', `api/proposals/${encodeURIComponent(id)}/adopt`, text === undefined ? {} : { text })
+export const adoptProposal = (id: string, text?: string, tier?: StyleTier) =>
+  sendJson<ProposalResult>('POST', `api/proposals/${encodeURIComponent(id)}/adopt`, {
+    ...(text === undefined ? {} : { text }),
+    ...(tier === undefined ? {} : { tier }),
+  })
 
 export const rejectProposal = (id: string) =>
   sendJson<ProposalResult>('POST', `api/proposals/${encodeURIComponent(id)}/reject`)

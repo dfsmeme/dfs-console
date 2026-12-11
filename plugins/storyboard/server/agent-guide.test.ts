@@ -42,9 +42,12 @@ function sectionsOf(text: string) {
 }
 
 describe('分镜给助手的流程和目录、skill', () => {
-  it('流程和目录短，每一步在清单的环节上标 skill、爬坡点名 skill；不是必须的顺序', () => {
+  it('流程和目录短，含分镜数据模型，每一步在清单的环节上标 skill、爬坡点名 skill；不是必须的顺序', () => {
     expect(parsed.ok).toBe(true)
-    expect([...guide].length).toBeLessThan(1000)
+    expect([...guide].length).toBeLessThan(1600)
+    expect(guide).toContain('## 分镜数据模型')
+    expect(guide).toContain('第 4 条的第 2 个镜头')
+    expect(guide).toContain('designChanges')
     const declared = (manifest?.stages ?? []).map((stage) => stage.skill)
     expect(declared).toEqual(['storyboard-rough', 'storyboard-design', 'storyboard-animatic'])
     for (const name of declared) expect(skills).toHaveProperty(name as string)
@@ -110,7 +113,7 @@ describe('分镜给助手的流程和目录、skill', () => {
 
   it('底线全文只在「主风格和底线」一处，和代码里的一份一样；skill 都指向它', () => {
     expect(notes).toMatch(/^## 主风格和底线\n/)
-    expect(notes).toContain(`底线风格改不了：${baseline().join('、')}`)
+    expect(notes).toContain(`底线风格改不了（必须守）：${baseline().join('、')}`)
     expect(verbatim().startsWith(baseline()[0])).toBe(true)
     for (const text of [guide, ...Object.values(skills)])
       expect(text.split(baseline()[0]).length).toBeLessThanOrEqual(2)
@@ -122,7 +125,7 @@ describe('分镜给助手的流程和目录、skill', () => {
   it('先读哪一节、挑风格、沿用上个项目的主风格只在「主风格和底线」写全文，skill 和情况提示指向它', () => {
     expect(notes).toContain('get_usage 读它这一步那一节')
     expect(notes).toMatch(
-      /挑风格：mainStyle 带 inherited 时照用、不问[^\n]*还没有主风格（mainStyleMissing）时先问负责人/,
+      /挑风格：mainStyle 带 inherited 时默认沿用不问[^\n]*还没定主风格（mainStyleMissing）时必须先问负责人/,
     )
     const others = [guide.replace(notes, ''), mainUsage(), noMain(), noStyle(), ...Object.values(skills)]
     for (const text of others) {
@@ -136,14 +139,16 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(notes).not.toMatch(/读了哪几章/)
   })
 
-  it('回复怎么写照工作台的「做完就停」，各处不再各写一遍读了哪几章', () => {
+  it('回复怎么写照工作台的「做和停」，各处不再各写一遍读了哪几章', () => {
     for (const text of [guide, mainUsage(), ...Object.values(skills)])
       expect(text).not.toMatch(/回复里(照「风格」)?写(照用法)?读了哪几章/)
   })
 
-  it('风格优先；不再写风格只管长相、只用 GSAP', () => {
+  it('风格分三级，负责人对这一条的话高于风格的倾向；不再写风格只管长相、只用 GSAP', () => {
     const all = [guide, ...Object.values(skills)].join('\n')
-    expect(guide).toContain('风格说了的听风格')
+    expect(guide).toMatch(/必守必须守[^\n]*倾向默认照做[^\n]*参考学气质/)
+    expect(guide).toContain('主风格必守 > 负责人对这一条的话和画面描述 > 风格倾向 > skill 通用做法 > 参考')
+    expect(all).not.toMatch(/风格说了的听风格|做完照它查/)
     expect(all).not.toMatch(/风格只管|和风格无关|不引别的动画库|动画只用 GSAP/)
     expect(skills['storyboard-animatic']).toContain('不自己跑循环')
   })
@@ -155,13 +160,13 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(many).toContain('超过 6 条')
     expect(many).toContain('6 条以内照上面自己做完')
     expect(many).toMatch(/有代表性的粗分镜[^\n]*不挑开场钩子/)
-    expect(many).toMatch(/就停下回复[^\n]*为什么挑它[^\n]*负责人说接着做才往下/)
+    expect(many).toMatch(/就停下交代[^\n]*为什么挑它[^\n]*负责人说接着做才往下/)
     expect(many).toMatch(/连续 4 条一组[^\n]*delegate_task[^\n]*isolation 用 shared[^\n]*助手和模型不填/)
     expect(many).toMatch(
       /先读 skill『做设计』[^\n]*只设计第几条到第几条[^\n]*look_at_keyframes[^\n]*前后各一条只读、不改/,
     )
     expect(many).toContain('报冲突就重新读再写')
-    expect(many).toMatch(/全部回来以后，用 look_at_keyframes 看每两组交界处[^\n]*照「做完就停」回复/)
+    expect(many).toMatch(/全部回来以后，用 look_at_keyframes 看每两组交界处[^\n]*再交代哪组有拿不准的/)
     expect(guide).not.toContain('条数多时')
     const step = (manifest?.stages ?? []).find((stage) => stage.id === STAGES.design)
     expect(step?.summary).not.toContain('条数多时')

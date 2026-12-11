@@ -17,6 +17,9 @@ export const toolTitlesCopy = bilingual({
     markBuilt: '标记已制作',
     readClimbRound: '读爬坡的一轮',
     saveClimbRound: '存爬坡的一轮',
+    panelSubject: (number: number) => `第 ${number} 条`,
+    shotSubject: (numbers: string) => `镜头 ${numbers}`,
+    andMore: (shown: string, total: number) => `${shown} 等 ${total} 个`,
   },
   en: {
     readStoryboard: 'Read storyboard',
@@ -34,5 +37,8 @@ export const toolTitlesCopy = bilingual({
     markBuilt: 'Mark as built',
     readClimbRound: 'Read a hill climb round',
     saveClimbRound: 'Save a hill climb round',
+    panelSubject: (number: number) => `Panel ${number}`,
+    shotSubject: (numbers: string) => `Shot ${numbers}`,
+    andMore: (shown: string, total: number) => `${shown} and ${total - 2} more`,
   },
 })

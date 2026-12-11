@@ -4,7 +4,7 @@ import { lstat, readdir, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { copyOf } from '@dfs/contracts'
+import { absolutePathHint, copyOf, hostPlatform, resolveHostPath } from '@dfs/contracts'
 import type { Skipped } from '../shared/api.ts'
 import type { Blobs } from './blobs.ts'
 import { folderCopy } from './copy/folder.ts'
@@ -23,7 +23,7 @@ import {
 const SNIFF_BYTES = 8192
 export const GIT_DIR = '.git'
 export const SKIP_GIT = (): string => copyOf(folderCopy).gitInternal
-export const FOLDER_NOT_ABSOLUTE = (): string => copyOf(folderCopy).needFullPath
+export const FOLDER_NOT_ABSOLUTE = (): string => copyOf(folderCopy).needFullPath(absolutePathHint(hostPlatform()))
 
 interface Found {
   file: string
@@ -34,9 +34,8 @@ interface Found {
 export function folderOf(input: string): { ok: true; dir: string } | { ok: false; error: string } {
   const raw = input.trim()
   if (!raw) return { ok: false, error: copyOf(folderCopy).needPath }
-  const expanded = raw === '~' ? homedir() : raw.startsWith('~/') ? path.join(homedir(), raw.slice(2)) : raw
-  if (!path.isAbsolute(expanded)) return { ok: false, error: FOLDER_NOT_ABSOLUTE() }
-  return { ok: true, dir: path.resolve(expanded) }
+  const dir = resolveHostPath(raw, homedir(), hostPlatform())
+  return dir ? { ok: true, dir } : { ok: false, error: FOLDER_NOT_ABSOLUTE() }
 }
 
 export function folderName(dir: string) {

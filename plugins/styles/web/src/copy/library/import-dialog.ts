@@ -4,7 +4,7 @@ export const importDialogCopy = bilingual({
   zh: {
     skipped: (n: number) => `原件跳过 ${n} 个条目：`,
     tooBig: (_000_000: string | number | null | undefined) => `压缩包最大 ${_000_000} MB`,
-    pathHint: '工作台所在电脑上的完整路径，以 / 或 ~ 开头',
+    pathHint: '工作台所在电脑上的完整路径',
     handing: '正在开子对话交给助手…',
     needZip: '需为 zip 压缩包',
     colon: '：',
@@ -43,7 +43,7 @@ export const importDialogCopy = bilingual({
   en: {
     skipped: (n: number) => `Skipped ${n} items in the originals:`,
     tooBig: (_000_000: string | number | null | undefined) => `The zip can be up to ${_000_000} MB`,
-    pathHint: "Full path on the console's computer, starting with / or ~",
+    pathHint: "Full path on the console's computer",
     handing: 'Opening a child chat for the agent…',
     needZip: 'Must be a zip file',
     colon: ': ',

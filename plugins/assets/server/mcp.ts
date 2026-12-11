@@ -5,10 +5,12 @@ import {
   type AssetKind,
   copyOf,
   EDITOR_PLUGIN_ID,
+  listSeparator,
   mediaClock,
   pageViewLink,
   parseClock,
   projectViewLink,
+  withSubject,
 } from '@dfs/contracts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -294,7 +296,7 @@ async function look(tools: AssetTools, fields: Record<string, unknown>): Promise
   })
   const tail = [plan.cut ? say().k41(size.limit, plan.cut) : '', say().k40]
   content.push({ type: 'text', text: tail.filter(Boolean).join(say().k39) })
-  return { content }
+  return withSubject<CallToolResult>({ content }, detail.name)
 }
 
 async function lookStill(tools: AssetTools, detail: AssetDetail, size: LookSize): Promise<CallToolResult> {
@@ -304,7 +306,7 @@ async function lookStill(tools: AssetTools, detail: AssetDetail, size: LookSize)
     .join(say().k38)
   const content: CallToolResult['content'] = [{ type: 'text', text: `${head}${shot?.data ? '' : say().k37}` }]
   if (shot?.data) content.push({ type: 'image', data: shot.data, mimeType: 'image/jpeg' })
-  return { content }
+  return withSubject<CallToolResult>({ content }, detail.name)
 }
 
 type Looked =
@@ -359,7 +361,15 @@ async function lookMany(tools: AssetTools, fields: Record<string, unknown>, size
     say().k22,
   ]
   content.push({ type: 'text', text: tail.filter(Boolean).join('\n') })
-  return { content }
+  return withSubject<CallToolResult>(
+    { content },
+    namesSubject(seen.flatMap((one) => ('detail' in one ? [one.detail.name] : []))),
+  )
+}
+
+function namesSubject(names: readonly string[]) {
+  if (names.length <= 2) return names.join(listSeparator())
+  return copyOf(toolTitlesCopy).andMore(names.slice(0, 2).join(listSeparator()), names.length)
 }
 
 export function assetLine(item: AssetItem) {
@@ -464,7 +474,8 @@ async function find(
       ...page.map(assetLine),
     )
   }
-  return { content: [{ type: 'text', text: lines.join('\n') }] }
+  const subject = [query, kind ? copyOf(ASSET_KIND_LABELS)[kind] : null].filter(Boolean).join(' · ')
+  return withSubject<CallToolResult>({ content: [{ type: 'text', text: lines.join('\n') }] }, subject)
 }
 
 function text(value: unknown): CallToolResult {
@@ -483,7 +494,7 @@ export async function callTool(
     if (typeof fields.id !== 'string' || !fields.id.trim()) return errorResult(say().k3)
     const detail = await tools.detail(fields.id.trim())
     if (!detail) return errorResult(say().k2(fields.id))
-    return text(describeDetail(detail))
+    return withSubject(text(describeDetail(detail)), detail.name)
   }
   if (name === LOOK_AT_ASSET) return look(tools, fields)
   if (name === TRANSCRIBE_ASSET) return callTranscribe(tools, fields)

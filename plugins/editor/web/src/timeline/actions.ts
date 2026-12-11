@@ -104,12 +104,11 @@ export function clipTitle(context: ReferenceContext) {
   return copyOf(actionsCopy).title(kindName(context), fileName(context.path), at(from, fps), at(to, fps))
 }
 
+export function clipLines(context: ReferenceContext) {
+  return [...describeReference(context), copyOf(actionsAgentText).assetHint, `- ${onlyThis(context)}`]
+}
+
 export function clipHandoff(context: ReferenceContext, request: string) {
-  const lines = [
-    copyOf(actionsAgentText).handoffIntro,
-    ...describeReference(context),
-    copyOf(actionsAgentText).assetHint,
-    `- ${onlyThis(context)}`,
-  ]
+  const lines = [copyOf(actionsAgentText).handoffIntro, ...clipLines(context)]
   return { title: clipTitle(context), text: lines.join('\n'), draft: request.trim() }
 }

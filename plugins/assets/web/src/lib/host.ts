@@ -9,21 +9,25 @@ import {
   type PageAction,
   parseHostMessage,
   parseHostResponse,
+  REF_DROPPED,
   VIEW_COMPOSE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_PAGE_ACTIONS,
   VIEW_PARAMS,
+  VIEW_PICK_DIRECTORY,
   VIEW_VISIBILITY,
   type ViewComposeRequest,
   type ViewOpenRequest,
   type ViewParams,
+  type ViewPickDirectoryRequest,
   type ViewTheme,
 } from '@dfs/contracts'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
 import { createModalStack } from './host-modal'
 import { followHostLocale } from './language'
+import { refDropped } from './ref-drag'
 import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from './view-layout'
 
 export const embedded = window.parent !== window
@@ -53,6 +57,10 @@ window.addEventListener('message', (event) => {
     return
   }
   const message = parseHostMessage(event.data)
+  if (message?.method === REF_DROPPED) {
+    refDropped(message.params.token)
+    return
+  }
   if (message?.method === MODAL_DISMISS) {
     modals.dismiss(message.params.reason)
     return
@@ -126,6 +134,18 @@ function requestHost(request: ViewOpenRequest | ViewComposeRequest) {
       clearTimeout(timer)
       if ('error' in response) reject(new Error(response.error.message))
       else resolve()
+    })
+    window.parent.postMessage(request, window.location.origin)
+  })
+}
+
+export function pickDirectoryInHost(params: ViewPickDirectoryRequest['params']): Promise<string | null> {
+  if (!embedded) return Promise.reject(new Error(copyOf(hostCopy).needHostForProject))
+  const request: ViewPickDirectoryRequest = { method: VIEW_PICK_DIRECTORY, id: `assets-${nextRequest++}`, params }
+  return new Promise((resolve, reject) => {
+    pending.set(String(request.id), (response) => {
+      if ('error' in response) reject(new Error(response.error.message))
+      else resolve('path' in response.result && typeof response.result.path === 'string' ? response.result.path : null)
     })
     window.parent.postMessage(request, window.location.origin)
   })

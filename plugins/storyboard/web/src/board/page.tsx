@@ -21,6 +21,7 @@ import { postUndo } from '@/lib/api'
 import { BOARD_COLUMN } from '@/lib/columns'
 import { isEditableField } from '@/lib/context-menu'
 import { onViewParams } from '@/lib/host'
+import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { useContextMenu } from '@/lib/use-context-menu'
 import { cn } from '@/lib/utils'
 import { boardInsetStyle } from '@/lib/view-layout'
@@ -40,12 +41,15 @@ import { designText } from './design'
 import { allShots, findPanel, findShot, missingItems } from './format'
 import { BoardHeader, BoardTitle, type HeaderAction } from './header'
 import { type ItemDialog, ItemDialogs } from './item-dialogs'
+import { nextCommentId, readKept, writeKept } from './kept-comments'
 import { PanelList } from './panel-list'
 import { PanelMenu } from './panel-menu'
 import { PANEL_MENU_ATTR } from './panel-menu-model'
 import { PanelSide } from './panel-side'
 import { PickedBar, pickedLabel, scrollerOf } from './picked-bar'
+import { refCard } from './ref-card'
 import { RefPickerHost } from './ref-picker'
+import { CAN_REFER, referInChat } from './refer'
 import { SaveStyleDialog, type StyleDraft } from './save-style-dialog'
 import { placeUnplaced, ScriptSide, SPLIT_SCRIPT, UnplacedList } from './script-side'
 import { afterPickAll, pickAllOf, useEscapeClear } from './select-all'
@@ -172,7 +176,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const climbs = useClimbs()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [only, setOnly] = useState(false)
-  const [comments, setComments] = useState<readonly Comment[]>([])
+  const [comments, setComments] = useState<readonly Comment[]>(readKept)
   const [composing, setComposing] = useState(false)
   const [wanted, setWanted] = useState<string | null>(takeWanted)
   const [absent, setAbsent] = useState<string | null>(null)
@@ -184,7 +188,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const [dialog, setDialog] = useState<ItemDialog | null>(null)
   const [editing, setEditing] = useState<CellKey | null>(null)
   const [styleOpen, setStyleOpen] = useState(false)
-  const nextComment = useRef(1)
+  const nextComment = useRef(nextCommentId(comments))
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
   const panelMenu = useContextMenu(PANEL_MENU_ATTR)
@@ -259,6 +263,15 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const shown = showingPicked
     ? panels.filter((panel) => selected.has(panel.id) || panel.shots.some((shot) => selected.has(shot.id)))
     : panels
+  const canDrag = useCanDragRefs(CAN_REFER)
+  const dragOf = canDrag
+    ? (id: string) => {
+        const card = refCard(panels, id)
+        return card
+          ? refDragProps({ kind: card.kind, id, label: card.title }, () => void referInChat(panels, id))
+          : null
+      }
+    : null
   const shotsOf = (panel: PanelView): readonly ShotView[] =>
     showingPicked && !selected.has(panel.id) ? panel.shots.filter((shot) => selected.has(shot.id)) : panel.shots
   const missing = missingItems(state).length
@@ -355,6 +368,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [dialog, editing, disabled, state.owner.undo, run])
+
+  useEffect(() => writeKept(comments), [comments])
 
   const keepComment = (comment: CommentDraft) => {
     const id = nextComment.current++
@@ -670,6 +685,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
                 }}
                 onMissing={openMissing}
                 onAdd={showingPicked || disabled ? null : () => void addPanel()}
+                dragOf={dragOf}
               />
             </div>
           )}
@@ -724,6 +740,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
           onSelect: select,
           onOnly: () => setOnly(true),
           onClear: clearPicked,
+          onRefer: CAN_REFER ? (id) => void referInChat(panels, id) : null,
           onRemoved: (id) => {
             select(id, false)
             setOpened((now) => (now && 'id' in now && now.id === id ? null : now))

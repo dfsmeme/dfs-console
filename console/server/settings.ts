@@ -41,6 +41,7 @@ export interface SettingDefinition {
   group?: LocalizedText
   input: SettingInput | JsonInput
   path?: boolean
+  pick?: 'projects' | 'config'
   defaultValue: SettingJson
   applies?: SettingApplies
   env?: { name: string; parse: (raw: string) => SettingJson }
@@ -170,6 +171,7 @@ export class Settings {
       group: definition.group ?? null,
       input: definition.input.type === 'json' ? { type: 'json' } : definition.input,
       path: definition.path ?? false,
+      pick: definition.pick ?? null,
       defaultValue: definition.defaultValue,
       applies: definition.applies ?? 'now',
       env: definition.env?.name ?? null,

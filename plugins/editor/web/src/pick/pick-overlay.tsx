@@ -15,6 +15,8 @@ import { menuTarget, PageMenu, type PageMenuTrigger, usePageMenu } from '@/compo
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import type { FrameStore } from '@/editor/frame-store'
+import { frameTimeText } from '@/editor/preview-menu-model'
+import { stageNote } from '@/editor/staged-notes'
 import type { Point } from '@/lib/context-menu'
 import { errorText } from '@/lib/failure'
 import { composeInHost, embedded } from '@/lib/host'
@@ -36,6 +38,7 @@ import {
   type PickTarget,
   POPOVER_WIDTH,
   pickHandoff,
+  pickName,
   popoverPlacement,
   type SelectedLayer,
   shortLocation,
@@ -442,6 +445,38 @@ export function PickOverlay({
     }
   }
 
+  const stage = () => {
+    if (!selection) return
+    const layer = selection.layers[selection.index]
+    const request = text.trim()
+    if (!layer || !request || send.kind === 'sending') return
+    const at = moment?.(selection.frame) ?? null
+    const image = selection.still.then((shot) =>
+      shot.ok ? boxedShot(shot.image, null, composition, STILL_MAX_EDGE) : null,
+    )
+    stageNote(
+      {
+        composition: { id: composition.id, width: composition.width, height: composition.height, fps: composition.fps },
+        frame: selection.frame,
+        where: at?.where ?? null,
+        short: at?.short ?? null,
+        time: at?.time ?? frameTimeText(selection.frame, composition.fps),
+        request,
+        source: {
+          kind: 'pick',
+          name: pickName(layer),
+          at: layer.at ? `${layer.at.file}:${layer.at.line}:${layer.at.column}` : null,
+          box: layer.box,
+        },
+        image: null,
+      },
+      image,
+    )
+    setSend({ kind: 'staged' })
+    setText('')
+    exitLater(selection)
+  }
+
   const onText = (value: string) => {
     setText(value)
     if (send.kind === 'failed') setSend({ kind: 'idle' })
@@ -498,6 +533,7 @@ export function PickOverlay({
         onMove={moveLayer}
         onText={onText}
         onSend={() => void submit()}
+        onStage={stage}
         onClose={onExit}
       />
     ) : null

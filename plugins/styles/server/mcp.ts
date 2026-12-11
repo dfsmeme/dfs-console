@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import {
   copyOf,
   createdMeta,
+  defaultStyleTier,
   localized,
   PLUGIN_PROJECT_HEADER,
   pageViewLink,
@@ -9,7 +10,11 @@ import {
   STYLE_NAME_LIMIT,
   STYLE_OVERVIEW,
   STYLE_SECTION_LIMIT,
+  STYLE_TIERS,
   STYLES_PLUGIN_ID,
+  type StyleTier,
+  styleSummaryText,
+  styleTierSegments,
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
@@ -66,6 +71,7 @@ export const LOOK_IMAGES_LIMIT = 8
 export const SKILL_NOTE = (): string => say().k92
 export const USAGE_EMPTY = (): string => say().k91(SKILL_NOTE())
 export const LOOK_IMAGES_NOTE = (): string => say().k90
+export const TIER_LEAD = () => say().tierLead
 export const CHECK_NOTE = (): string => say().k89
 
 export const MCP_INSTRUCTIONS = (): string => say().k88
@@ -198,7 +204,7 @@ export function toolsFor(): Tool[] {
     {
       name: UPDATE_STYLE,
       title: copyOf(toolTitlesCopy).editStyle,
-      description: say().k63(STYLE_SECTION_LIMIT, SKILL_NOTE()),
+      description: say().k63(STYLE_SECTION_LIMIT),
       inputSchema: object(
         {
           id: ID(),
@@ -409,7 +415,7 @@ function listStyles(deps: McpDeps) {
       id: brief.id,
       name: brief.name,
       brand: brief.brand,
-      look: firstSentence(brief.look) || null,
+      look: firstSentence(styleSummaryText(brief.look)) || null,
       usage: Object.keys(style?.sections ?? {}),
       materials: style?.materials.files ?? 0,
       examples: style?.examples.length ?? 0,
@@ -684,6 +690,14 @@ async function getStyle(deps: McpDeps, style: StyleDetail): Promise<CallToolResu
   return { content: images.length ? [...content, text(LOOK_IMAGES_NOTE()), ...images] : content }
 }
 
+function tiersOf(text: string, fallback: StyleTier) {
+  const segments = styleTierSegments(text, fallback)
+  return STYLE_TIERS.flatMap((tier) => {
+    const body = segments[tier]
+    return body ? [{ tier, text: `${TIER_LEAD()[tier]}\n${body}` }] : []
+  })
+}
+
 async function getUsage(deps: McpDeps, style: StyleDetail, wanted: string | null): Promise<CallToolResult> {
   const sections = await sectionsOf(deps, style)
   const picked = wanted ? sections.filter((section) => section.id === wanted) : sections
@@ -693,7 +707,7 @@ async function getUsage(deps: McpDeps, style: StyleDetail, wanted: string | null
     return {
       section: section.id,
       name: localized(section.name),
-      text: style.sections[section.id] ?? '',
+      tiers: tiersOf(style.sections[section.id] ?? '', defaultStyleTier(section.id, style.brand)),
       ...(stale?.files.length ? { goneFiles: stale.files } : {}),
       ...(stale?.chapters.length ? { goneChapters: stale.chapters } : {}),
       examples: style.examples.filter((example) => example.section === section.id).map(exampleBrief),

@@ -58,16 +58,12 @@ export function guideHeading(language: Language) {
   return textOf(language).guideHeading
 }
 
-function stopNote(language: Language) {
-  return textOf(language).stop.join('\n')
+function readingNote(language: Language) {
+  return textOf(language).reading(CONSOLE_MCP_NAME).join('\n')
 }
 
-function handoffNote(language: Language) {
-  return textOf(language).handoff.join('\n')
-}
-
-function orchestrationNote(language: Language) {
-  return textOf(language).orchestration(CONSOLE_MCP_NAME).join('\n')
+function workNote(language: Language) {
+  return textOf(language).work.join('\n')
 }
 
 export interface GuideSection {
@@ -374,16 +370,23 @@ export function guideText(sources: readonly AgentSource[], engine: Engine | null
   ].join('\n\n')
 }
 
-export function workbenchText(threadId: string, windows: readonly WindowKind[], language: Language = 'zh') {
+export function workbenchText(
+  threadId: string,
+  windows: readonly WindowKind[],
+  language: Language = 'zh',
+  worktree?: WorktreePlace | null,
+) {
   const text = textOf(language)
   return [
     text.workbenchHeading,
-    text.language,
-    stopNote(language),
+    text.identity,
+    worktree ? worktreeNote(worktree, language) : null,
+    readingNote(language),
+    workNote(language),
     viewLinkInstructions(threadId, windows, language),
-    handoffNote(language),
-    orchestrationNote(language),
-  ].join('\n\n')
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 export interface WorktreePlace {
@@ -406,8 +409,7 @@ export function agentInstructions(input: {
 }) {
   const language = input.language ?? 'zh'
   return [
-    workbenchText(input.threadId, input.windows, language),
-    input.worktree ? worktreeNote(input.worktree, language) : null,
+    workbenchText(input.threadId, input.windows, language, input.worktree),
     guideText(input.sources, input.engine, language),
   ]
     .filter(Boolean)
@@ -541,11 +543,10 @@ function openingView(
   const guided = sources.some((source) => guideOf(source, language).some((part) => !part.problem))
   const removed = removedNames(sources)
   return [
-    openingTopic('language', text.language, language),
-    openingTopic('stop', stopNote(language), language),
+    openingTopic('identity', text.identity, language),
+    openingTopic('reading', readingNote(language), language),
+    openingTopic('work', workNote(language), language),
     openingTopic('links', links, language),
-    openingTopic('handoff', handoffNote(language), language),
-    openingTopic('orchestration', orchestrationNote(language), language),
     openingTopic('permissions', codexSandboxNote(language), language, 'codex'),
     ...(guided ? [openingTopic('skills', text.guideIntro, language)] : []),
     ...(guided && removed.length ? [openingTopic('removed', removedNote(removed, language), language)] : []),

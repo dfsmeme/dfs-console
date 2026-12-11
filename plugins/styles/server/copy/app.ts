@@ -25,6 +25,7 @@ export const appCopy = bilingual({
     badStatus: (value: string | number | null | undefined) => `status 是 ${value} 之一`,
     needStyleOrBatch: '要给 style 或 batch',
     needText: 'text 要是一段文字',
+    badTier: 'tier 只能是 must、prefer、reference',
     noImage: '这条提议没有图',
   },
   en: {
@@ -51,6 +52,7 @@ export const appCopy = bilingual({
     badStatus: (value: string | number | null | undefined) => `status must be one of ${value}`,
     needStyleOrBatch: 'Send style or batch',
     needText: 'text must be text',
+    badTier: 'tier must be must, prefer or reference',
     noImage: 'This proposal has no image',
   },
 })

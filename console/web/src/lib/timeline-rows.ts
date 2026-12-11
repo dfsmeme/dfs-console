@@ -61,7 +61,7 @@ function isFoldable(entry: TimelineEntry, terminal: TimelineEntry | undefined) {
   return WORK_ITEM_TYPES.has(entry.item.type) || entry.item.type === 'assistant'
 }
 
-function groupByTurn(entries: TimelineEntry[]) {
+export function groupByTurn(entries: readonly TimelineEntry[]) {
   const turns = new Map<string, TimelineEntry[]>()
   for (const entry of entries) {
     const turnId = entryTurnId(entry)
@@ -72,7 +72,7 @@ function groupByTurn(entries: TimelineEntry[]) {
   return turns
 }
 
-function foldedEntries(turnEntries: TimelineEntry[]) {
+export function foldedEntries(turnEntries: readonly TimelineEntry[]) {
   const terminal = turnEntries.findLast(isTerminalCandidate)
   return new Set(turnEntries.filter((entry) => isFoldable(entry, terminal)))
 }
@@ -114,11 +114,26 @@ function waitingFor(entries: TimelineEntry[]): WaitingFor | null {
   return found
 }
 
-function stopOf(turnEntries: TimelineEntry[]) {
+function stopOf(turnEntries: readonly TimelineEntry[]) {
   for (const entry of turnEntries) {
     if (entry.kind === 'turn' && entry.event.type === 'interrupted') return entry.event
   }
   return null
+}
+
+export type TurnFold = Pick<Extract<TimelineRow, { kind: 'fold' }>, 'outcome' | 'durationMs' | 'reason'>
+
+export function turnFold(
+  turnTimes: ThreadState['turnTimes'],
+  turnId: string,
+  turnEntries: readonly TimelineEntry[],
+): TurnFold {
+  const time = turnTimes[turnId]
+  return {
+    outcome: time?.outcome ?? null,
+    durationMs: time?.endedAt ? Math.max(0, time.endedAt - time.startedAt) : null,
+    reason: stopOf(turnEntries)?.reason ?? null,
+  }
 }
 
 export function buildTimelineRows(state: ThreadState, expandedTurns: ReadonlySet<string>): TimelineRow[] {
@@ -158,14 +173,11 @@ export function buildTimelineRows(state: ThreadState, expandedTurns: ReadonlySet
     if (turnId === state.runningTurn && !isUserMessage(entry)) placeWorking()
     const folded = folds.get(turnId)?.has(entry) ?? false
     if (foldAnchors.has(entry)) {
-      const time = state.turnTimes[turnId]
       rows.push({
         kind: 'fold',
         key: `fold:${turnId}`,
         turnId,
-        outcome: time?.outcome ?? null,
-        durationMs: time?.endedAt ? Math.max(0, time.endedAt - time.startedAt) : null,
-        reason: stopOf(turns.get(turnId) ?? [])?.reason ?? null,
+        ...turnFold(state.turnTimes, turnId, turns.get(turnId) ?? []),
         expanded: expandedTurns.has(turnId),
       })
     }
@@ -218,7 +230,7 @@ export function stoppedLabel(details: (string | null)[]) {
   return copyOf(timelineRowsCopy).stopped(shown.length ? parens(shown.join(comma())) : '', STOPPED_KEPT())
 }
 
-export function foldLabel(row: Extract<TimelineRow, { kind: 'fold' }>) {
+export function foldLabel(row: TurnFold) {
   const duration = row.durationMs === null ? null : formatDuration(row.durationMs)
   if (row.outcome === 'interrupted') return stoppedLabel([duration, row.reason])
   return duration ? copyOf(timelineRowsCopy).took(duration) : copyOf(timelineRowsCopy).workLog

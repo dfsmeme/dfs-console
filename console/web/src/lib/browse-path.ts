@@ -2,54 +2,6 @@ import type { BrowseEntry } from '../../../shared/api'
 
 const BOUNDARY_MARKERS = [' ', '-', '_', '.']
 
-export function isBrowseQuery(value: string) {
-  return value === '~' || value.startsWith('/') || value.startsWith('~/')
-}
-
-export function restartedPath(value: string) {
-  const root = value.lastIndexOf('//')
-  const home = Math.max(value.lastIndexOf('/~/'), value.endsWith('/~') ? value.length - 2 : -1)
-  if (root < 0 && home < 0) return value
-  return value.slice(Math.max(root, home) + 1)
-}
-
-export function hasTrailingSeparator(value: string) {
-  return value.endsWith('/')
-}
-
-export function browseDirectoryPath(value: string) {
-  if (value === '~') return '~/'
-  if (hasTrailingSeparator(value)) return value
-  const index = value.lastIndexOf('/')
-  return index < 0 ? value : value.slice(0, index + 1)
-}
-
-export function browseLeaf(value: string) {
-  if (value === '~') return ''
-  return value.slice(value.lastIndexOf('/') + 1)
-}
-
-function trimTrailingSeparators(value: string) {
-  return value.length > 1 ? value.replace(/\/+$/, '') : value
-}
-
-export function parentPath(directory: string, resolvedDir: string | null = null): string | null {
-  const trimmed = trimTrailingSeparators(directory)
-  if (trimmed === '/' || trimmed === '') return null
-  if (trimmed === '~') return resolvedDir && resolvedDir !== '/' ? parentPath(`${resolvedDir}/`) : null
-  const index = trimmed.lastIndexOf('/')
-  if (index < 0) return null
-  return trimmed.slice(0, index + 1)
-}
-
-export function appendSegment(value: string, segment: string) {
-  return `${browseDirectoryPath(value)}${segment}/`
-}
-
-export function withTrailingSeparator(path: string) {
-  return hasTrailingSeparator(path) ? path : `${path}/`
-}
-
 function lengthPenalty(value: string, query: string) {
   return Math.min(64, Math.max(0, value.length - query.length))
 }

@@ -333,6 +333,7 @@ interface ActiveThread {
 export interface AgentToolSource {
   serversFor(threadId: string, projectId: string, language: Language): AgentMcpServer[]
   toolTitle?(name: string): string | null
+  toolSubject?(threadId: string, name: string, input: string): string | null
   pluginOf?(toolName: string): PluginRef | null
   passive?(item: ThreadItem): boolean
 }
@@ -661,17 +662,18 @@ export class Conversations {
     }
   }
 
-  #titled(item: ThreadItem): ThreadItem {
-    if (item.type !== 'tool' || item.title) return item
-    const title = this.#tools?.toolTitle?.(item.name)
-    return title ? { ...item, title } : item
+  #titled(threadId: string, item: ThreadItem): ThreadItem {
+    if (item.type !== 'tool') return item
+    const title = item.title || this.#tools?.toolTitle?.(item.name)
+    const subject = item.subject || this.#tools?.toolSubject?.(threadId, item.name, item.input)
+    return title || subject ? { ...item, ...(title ? { title } : {}), ...(subject ? { subject } : {}) } : item
   }
 
   #item(active: ActiveThread, itemId: string, raw: ThreadItem, streaming: boolean) {
     if (active.detached) return
     if (!this.#tools?.passive?.(raw)) active.recording?.recorder.item(itemId, raw)
     if (raw.type === 'command' || raw.type === 'file_change') active.lastWriteAt = this.#now()
-    const item = this.#titled(displayItem(raw, active.cwd))
+    const item = this.#titled(active.thread.id, displayItem(raw, active.cwd))
     if (streaming) {
       active.pending.delete(itemId)
       active.pending.set(itemId, item)

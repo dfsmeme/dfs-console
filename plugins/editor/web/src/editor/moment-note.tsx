@@ -12,6 +12,7 @@ import type { FrameStore } from './frame-store'
 import type { HeaderAction } from './header-actions'
 import { momentHandoff, momentTitle } from './moment'
 import { NoteBox } from './note-box'
+import { stageNote } from './staged-notes'
 
 export const MOMENT_STILL_DELAY_MS = 500
 
@@ -81,6 +82,26 @@ export function MomentNote({ store, composition, momentAt, still, onClose }: Mom
     await composeInHost(momentHandoff(at, composition, request, image))
   }
 
+  const stage = async (request: string) => {
+    const at = momentAt(store.get())
+    const image = stillOf(at.frame).then((result) =>
+      result.ok ? boxedShot(result.image, null, composition, STILL_MAX_EDGE) : null,
+    )
+    stageNote(
+      {
+        composition: { id: composition.id, width: composition.width, height: composition.height, fps: composition.fps },
+        frame: at.frame,
+        where: at.where,
+        short: at.short,
+        time: at.time,
+        request,
+        source: { kind: 'moment' },
+        image: null,
+      },
+      image,
+    )
+  }
+
   let status: ReactNode = null
   if (shot.kind === 'pending')
     status = (
@@ -106,6 +127,7 @@ export function MomentNote({ store, composition, momentAt, still, onClose }: Mom
       subtitle={moment.where}
       status={status}
       onSend={send}
+      onStage={stage}
       onClose={onClose}
     />
   )

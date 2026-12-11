@@ -61,18 +61,23 @@ function baseName(path: string) {
   return path.split('/').filter(Boolean).at(-1) ?? path
 }
 
-function clause(category: WorkCategory, count: number) {
-  switch (category) {
+const TOOL_KEY = 'tool:'
+
+function summaryKey(item: WorkItem) {
+  const category = workCategory(item)
+  if (category === 'thinking') return null
+  return item.type === 'tool' ? `${TOOL_KEY}${toolLabel(item)}` : category
+}
+
+function clause(key: string, count: number) {
+  if (key.startsWith(TOOL_KEY)) return copyOf(workLogCopy).toolTimes(key.slice(TOOL_KEY.length), count)
+  switch (key) {
     case 'command':
       return copyOf(workLogCopy).commands(count)
     case 'read':
       return copyOf(workLogCopy).reads(count)
-    case 'edit':
+    default:
       return copyOf(workLogCopy).edits(count)
-    case 'tool':
-      return copyOf(workLogCopy).tools(count)
-    case 'thinking':
-      return copyOf(workLogCopy).thinking
   }
 }
 
@@ -83,25 +88,25 @@ function units(item: WorkItem): string[] {
 }
 
 export function summarizeWork(items: readonly WorkItem[]) {
-  const order: WorkCategory[] = []
-  const steps = new Map<WorkCategory, number>()
-  const files = new Map<WorkCategory, Set<string>>()
+  const order: string[] = []
+  const steps = new Map<string, number>()
+  const files = new Map<string, Set<string>>()
   for (const item of items) {
-    const category = workCategory(item)
-    if (category === 'thinking') continue
-    if (!steps.has(category)) order.push(category)
-    steps.set(category, (steps.get(category) ?? 0) + 1)
+    const key = summaryKey(item)
+    if (key === null) continue
+    if (!steps.has(key)) order.push(key)
+    steps.set(key, (steps.get(key) ?? 0) + 1)
     const paths = units(item)
     if (paths.length) {
-      const set = files.get(category) ?? new Set<string>()
+      const set = files.get(key) ?? new Set<string>()
       for (const path of paths) set.add(path)
-      files.set(category, set)
+      files.set(key, set)
     }
   }
   if (!order.length) return copyOf(workLogCopy).thinking
-  const count = (category: WorkCategory) => files.get(category)?.size || (steps.get(category) ?? 0)
-  const shown = order.slice(0, SUMMARY_CLAUSES).map((category) => clause(category, count(category)))
-  const rest = order.slice(SUMMARY_CLAUSES).reduce((sum, category) => sum + (steps.get(category) ?? 0), 0)
+  const count = (key: string) => files.get(key)?.size || (steps.get(key) ?? 0)
+  const shown = order.slice(0, SUMMARY_CLAUSES).map((key) => clause(key, count(key)))
+  const rest = order.slice(SUMMARY_CLAUSES).reduce((sum, key) => sum + (steps.get(key) ?? 0), 0)
   return rest ? copyOf(workLogCopy).withRest(shown.join(comma()), rest) : shown.join(copyOf(workLogCopy).sep)
 }
 
@@ -137,8 +142,70 @@ export function liveWork(item: WorkItem) {
         code: true,
       }
     case 'tool':
-      return { label, detail: toolLabel(item), code: false }
+      return { label, detail: [toolLabel(item), item.subject].filter(Boolean).join(' '), code: false }
     case 'reasoning':
       return { label, detail: '', code: false }
   }
+}
+
+type ToolItem = Extract<WorkItem, { type: 'tool' }>
+
+export type WorkSegment<T> = { kind: 'step'; member: T } | { kind: 'run'; members: T[]; tools: ToolItem[] }
+
+function runName(item: WorkItem | null) {
+  return item?.type === 'tool' ? item.name : null
+}
+
+export function mergeToolRuns<T>(members: readonly T[], itemOf: (member: T) => WorkItem | null): WorkSegment<T>[] {
+  const segments: WorkSegment<T>[] = []
+  const state: { run: { name: string; members: T[]; tools: ToolItem[] } | null; held: T[] } = { run: null, held: [] }
+  const close = () => {
+    const { run, held } = state
+    if (run && run.tools.length > 1) segments.push({ kind: 'run', members: run.members, tools: run.tools })
+    else if (run) for (const member of run.members) segments.push({ kind: 'step', member })
+    for (const member of held) segments.push({ kind: 'step', member })
+    state.run = null
+    state.held = []
+  }
+  for (const member of members) {
+    const item = itemOf(member)
+    const name = runName(item)
+    const { run } = state
+    if (item?.type === 'reasoning' && run) {
+      state.held.push(member)
+      continue
+    }
+    if (name !== null && run?.name === name) {
+      run.members.push(...state.held, member)
+      run.tools.push(item as ToolItem)
+      state.held = []
+      continue
+    }
+    close()
+    if (name !== null) state.run = { name, members: [member], tools: [item as ToolItem] }
+    else segments.push({ kind: 'step', member })
+  }
+  close()
+  return segments
+}
+
+const SHOWN_SUBJECTS = 2
+
+export function runSubjects(tools: readonly ToolItem[]) {
+  const subjects = [...new Set(tools.flatMap((tool) => (tool.subject ? [tool.subject] : [])))]
+  if (!subjects.length) return ''
+  const shown = subjects.slice(0, SHOWN_SUBJECTS).join(copyOf(workLogCopy).listSep)
+  return tools.length > SHOWN_SUBJECTS ? copyOf(workLogCopy).subjectsAndMore(shown, tools.length) : shown
+}
+
+const MARKUP = /\*\*|__|`|^\s*(?:#+|>|[-*]|\d+\.)\s+/g
+const SENTENCE_END = /^(.+?(?:[\u3002\uff01\uff1f]|[.!?](?=\s|$)))/u
+
+export function firstSentence(text: string) {
+  const line =
+    text
+      .split('\n')
+      .map((part) => part.replace(MARKUP, '').trim())
+      .find(Boolean) ?? ''
+  return SENTENCE_END.exec(line)?.[1] ?? line
 }

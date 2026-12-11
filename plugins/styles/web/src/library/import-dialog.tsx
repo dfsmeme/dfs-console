@@ -1,6 +1,7 @@
 import { copyOf, STYLE_NAME_LIMIT } from '@dfs/contracts'
 import { FileArchive, Folder } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -119,7 +120,12 @@ export function SourceField({
         </TabsList>
       </Tabs>
       {kind === 'zip' ? (
-        <div className="flex min-w-0 items-center gap-2">
+        <FileDropArea
+          accept=".zip,application/zip"
+          disabled={busy}
+          onFiles={([next]) => next && onPick(next)}
+          className="flex min-w-0 items-center gap-2"
+        >
           <Button variant="outline" disabled={busy} onClick={() => input.current?.click()} data-pick-package>
             <FileArchive />
             {file ? copy.change : copy.chooseZip}
@@ -142,7 +148,7 @@ export function SourceField({
               if (next) onPick(next)
             }}
           />
-        </div>
+        </FileDropArea>
       ) : (
         <>
           <Input

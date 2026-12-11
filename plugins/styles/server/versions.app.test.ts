@@ -245,6 +245,7 @@ describe('导出再导入', () => {
       kind: 'rule' as const,
       section: 'rough',
       find: null,
+      tier: null,
       reason: '负责人说了三次',
       conflict: { chapter: '02_视觉语法.md · 时长分档', says: '短 1.4 秒' },
       sources: [{ kind: 'message' as const, label: '强调色只能一处', link: '/t/thr_1' }],

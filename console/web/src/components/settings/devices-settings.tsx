@@ -7,9 +7,10 @@ import { api } from '@/lib/api'
 import type { DeviceList } from '@/lib/devices'
 import { formatDate, formatRelative } from '@/lib/format'
 import { useArmedConfirm } from '@/lib/use-armed-confirm'
-import type { DeviceSummary } from '../../../../shared/api'
+import type { DeviceSummary, SettingsSnapshot } from '../../../../shared/api'
 import { devicesSettingsCopy } from '../../copy/components/settings/devices-settings'
 import { useCopy } from '../../lib/language'
+import { AddressesSettings } from './addresses-settings'
 import { PairDeviceDialog } from './pair-device-dialog'
 import { SettingsSection } from './settings-layout'
 
@@ -75,27 +76,30 @@ function DeviceRow({ device, onRevoked }: { device: DeviceSummary; onRevoked: ()
   )
 }
 
-export function DevicesSettingsPanel({ list }: { list: DeviceList }) {
+export function DevicesSettingsPanel({ list, snapshot }: { list: DeviceList; snapshot: SettingsSnapshot | null }) {
   const copy = useCopy(devicesSettingsCopy)
 
   const { devices, error, refresh } = list
 
   return (
-    <SettingsSection title={copy.paired} headerAction={<PairDeviceDialog onPaired={refresh} />}>
-      {error ? (
-        <p className="px-4 py-4 text-destructive-foreground text-xs">
-          <ErrorText text={error} />
-        </p>
-      ) : null}
-      {devices === null && !error ? (
-        <p className="flex items-center gap-2 px-4 py-4 text-muted-foreground text-xs">
-          <Spinner aria-hidden="true" className="size-3.5" />
-          {copy.loading}
-        </p>
-      ) : null}
-      {devices?.map((device) => (
-        <DeviceRow key={device.id} device={device} onRevoked={refresh} />
-      ))}
-    </SettingsSection>
+    <>
+      <AddressesSettings snapshot={snapshot} />
+      <SettingsSection title={copy.paired} headerAction={<PairDeviceDialog onPaired={refresh} />} data-paired-devices>
+        {error ? (
+          <p className="px-4 py-4 text-destructive-foreground text-xs">
+            <ErrorText text={error} />
+          </p>
+        ) : null}
+        {devices === null && !error ? (
+          <p className="flex items-center gap-2 px-4 py-4 text-muted-foreground text-xs">
+            <Spinner aria-hidden="true" className="size-3.5" />
+            {copy.loading}
+          </p>
+        ) : null}
+        {devices?.map((device) => (
+          <DeviceRow key={device.id} device={device} onRevoked={refresh} />
+        ))}
+      </SettingsSection>
+    </>
   )
 }

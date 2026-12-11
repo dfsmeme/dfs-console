@@ -156,7 +156,7 @@ describe('配对', () => {
     expect(await (await send()).json()).toEqual({ ok: false, error: '配对链接或配对码已使用' })
   })
 
-  it('已配对的设备生成配对新设备用的链接、二维码和配对码，码能给别的设备用', async () => {
+  it('已配对的设备生成配对新设备用的链接和配对码（本机的不出二维码），码能给别的设备用', async () => {
     const { cookie } = await pair()
     const res = await post('/api/devices/pair', cookie)
     expect(res.status).toBe(200)
@@ -165,8 +165,8 @@ describe('配对', () => {
     expect(offer.expiresAt).toBeGreaterThan(Date.now())
     expect(offer.links.map((link) => link.kind)).toEqual(['local'])
     expect(offer.links[0]?.url).toBe(`http://127.0.0.1:9010/pair#token=${offer.code.replaceAll('-', '')}`)
-    expect(offer.links[0]?.qrSvg).toContain('<svg')
-    expect(offer.tailnetProblem).toBe('远程访问关着')
+    expect(offer.links[0]?.qrSvg).toBeNull()
+    expect(offer.tailnetProblem).toContain('DFS_CONSOLE_TAILSCALE=off')
     const other = await fetch(`${c.origin}/api/pair`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -17,8 +17,8 @@ export async function compose(composed: ComposedText, extra: Partial<ComposePara
   if (!embedded) return failed(NOT_EMBEDDED_MESSAGE())
   if (!composed.ok) return failed(composed.error)
   try {
-    const handoff = `storyboard-${Date.now()}`
-    await composeInHost({ title: composed.title, text: composed.text, handoff, ...extra })
+    const handoff = extra.handoff ?? `storyboard-${Date.now()}`
+    await composeInHost({ ...extra, title: composed.title, text: composed.text, handoff })
     showComposedToast(handoff)
     return true
   } catch (error) {

@@ -10,8 +10,11 @@ import {
   consoleRuntimeFile,
   filesMentioning,
   installArgs,
+  missingEntries,
+  packageEntries,
   pluginRuntimeFile,
   pnpmLeftovers,
+  pruneNodeModules,
   remotionLeftovers,
   splitUpstream,
   stageAppManifest,
@@ -132,6 +135,14 @@ for (const path of pnpmLeftovers(join(serverDir, 'node_modules'))) rmSync(path, 
 for (const name of unusedPackages(join(serverDir, 'node_modules'))) {
   rmSync(join(serverDir, 'node_modules', name), { recursive: true, force: true })
   console.log(`去掉用不上的包：${name}`)
+}
+const entries = packageEntries(serverDir)
+const pruned = pruneNodeModules(serverDir)
+console.log(`去掉运行用不上的文件：${pruned.files} 个，${(pruned.bytes / 1024 / 1024).toFixed(1)} MB`)
+const brokenEntries = missingEntries(entries)
+if (brokenEntries.length) {
+  console.error(`删掉了包的入口文件：\n${brokenEntries.map((file) => relative(serverDir, file)).join('\n')}`)
+  process.exit(1)
 }
 
 const electronVersion = readJson<{ version: string }>(

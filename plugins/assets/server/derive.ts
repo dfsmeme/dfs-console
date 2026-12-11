@@ -313,8 +313,15 @@ export class Queue {
   }
 }
 
+export interface DerivedStorage {
+  readonly moving: boolean
+  readSignal(): AbortSignal
+  whenWritable(signal?: AbortSignal): Promise<void>
+}
+
 export interface DerivedOptions {
   cacheDir: string
+  storage?: DerivedStorage
   source: (record: AssetRecord) => string
   settings: () => AssetsSettings
   onChange?: (record: AssetRecord, status: DerivedStatus) => void
@@ -450,8 +457,13 @@ export class DerivedFiles {
     for (const record of records) this.ensure(record)
   }
 
-  async #make(record: AssetRecord, work: Work, task: Task) {
+  async #make(record: AssetRecord, work: Work, task: Task): Promise<void> {
     if (this.#stop.signal.aborted) return
+    const storage = this.#options.storage
+    if (storage?.moving) await storage.whenWritable(this.#stop.signal).catch(() => {})
+    if (this.#stop.signal.aborted) return
+    const signal = storage ? AbortSignal.any([this.#stop.signal, storage.readSignal()]) : this.#stop.signal
+    const pausedForMove = () => !this.#stop.signal.aborted && signal.aborted
     task.state = 'running'
     this.#emit(record)
     const out = this.#file(record, work)
@@ -461,9 +473,10 @@ export class DerivedFiles {
     if (work === 'waveform') {
       const collector = new PeakCollector()
       const result = await this.#ffmpeg(waveformArgs(src), {
-        signal: this.#stop.signal,
+        signal,
         onStdout: (chunk) => collector.push(chunk),
       })
+      if (!result.ok && pausedForMove()) return this.#make(record, work, task)
       if (!result.ok) return this.#fail(task, result.error)
       await writeFile(part, JSON.stringify(collector.finish()))
       await rename(part, out)
@@ -487,12 +500,13 @@ export class DerivedFiles {
             }
           }
         : undefined
-    let result = await this.#ffmpeg(args, { signal: this.#stop.signal, onStdout })
+    let result = await this.#ffmpeg(args, { signal, onStdout })
     if (!result.ok && work === 'thumbnail' && record.media === 'video') {
-      result = await this.#ffmpeg(thumbnailArgs(src, part, 0), { signal: this.#stop.signal })
+      result = await this.#ffmpeg(thumbnailArgs(src, part, 0), { signal })
     }
     if (!result.ok) {
       await rm(part, { force: true })
+      if (pausedForMove()) return this.#make(record, work, task)
       return this.#fail(task, result.error)
     }
     await rename(part, out)

@@ -60,8 +60,11 @@ import { undoNoteSummary, undoNoteText, undoneNotice } from '@/lib/undo-note'
 import { cn } from '@/lib/utils'
 import { contextSummary } from '@/lib/view-bridge'
 import {
+  firstSentence,
   isWorkItem,
   liveWork,
+  mergeToolRuns,
+  runSubjects,
   summarizeWork,
   toolLabel,
   unwrapShell,
@@ -314,6 +317,14 @@ function ExpandableRow({
 
 function Code({ children }: { children: ReactNode }) {
   return <span className="font-mono text-[0.92em] text-foreground/80">{children}</span>
+}
+
+function Subject({ text }: { text: string }) {
+  return <span className="text-foreground/80"> {text}</span>
+}
+
+function Gist({ text }: { text: string }) {
+  return text ? <span className="ms-2 text-muted-foreground/60">{text}</span> : null
 }
 
 function PlanCard({ item }: { item: Extract<ThreadItem, { type: 'plan' }> }) {
@@ -617,7 +628,12 @@ function ItemView({
         <ExpandableRow
           item={item}
           icon={<Brain />}
-          label={<Shimmer active={item.streaming}>{item.streaming ? copy.thinkingNow : copy.thinking}</Shimmer>}
+          label={
+            <>
+              <Shimmer active={item.streaming}>{item.streaming ? copy.thinkingNow : copy.thinking}</Shimmer>
+              <Gist text={firstSentence(item.text)} />
+            </>
+          }
           status={null}
         >
           <Markdown text={item.text} className="text-muted-foreground text-xs" />
@@ -711,6 +727,7 @@ function ItemView({
                 {item.status === 'interrupted' ? copy.stoppedPrefix : ''}
                 {toolLabel(item)}
               </span>
+              {item.subject ? <Subject text={item.subject} /> : null}
               {images.length ? <span> · {copyOf(threadTimelineCopy).images(images.length)}</span> : null}
             </Shimmer>
           }
@@ -1035,19 +1052,88 @@ function WorkGroup({ row }: { row: Extract<TimelineRow, { kind: 'work' }> }) {
         }
       />
       <CollapsiblePanel>
-        <div className="ms-2.5 flex min-w-0 flex-col border-s ps-1.5">
-          {row.rows.map((member) =>
-            member.entry.kind === 'item' ? (
-              <ItemView
-                key={member.key}
-                item={member.entry.item}
-                itemId={member.entry.itemId}
-                approval={member.approval}
-                resent={member.resent === true}
-              />
-            ) : null,
-          )}
-        </div>
+        <WorkMembers members={row.rows} merge />
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+type WorkMember = Extract<TimelineRow, { kind: 'work' }>['rows'][number]
+
+function memberItem(member: WorkMember) {
+  return member.entry.kind === 'item' && isWorkItem(member.entry.item) ? member.entry.item : null
+}
+
+function MemberView({ member }: { member: WorkMember }) {
+  if (member.entry.kind !== 'item') return null
+  return (
+    <ItemView
+      item={member.entry.item}
+      itemId={member.entry.itemId}
+      approval={member.approval}
+      resent={member.resent === true}
+    />
+  )
+}
+
+function WorkMembers({ members, merge = false }: { members: readonly WorkMember[]; merge?: boolean }) {
+  return (
+    <div className="ms-2.5 flex min-w-0 flex-col border-s ps-1.5">
+      {merge
+        ? mergeToolRuns(members, memberItem).map((segment) =>
+            segment.kind === 'step' ? (
+              <MemberView key={segment.member.key} member={segment.member} />
+            ) : (
+              <ToolRun key={segment.members[0]?.key} members={segment.members} tools={segment.tools} />
+            ),
+          )
+        : members.map((member) => <MemberView key={member.key} member={member} />)}
+    </div>
+  )
+}
+
+function ToolRun({
+  members,
+  tools,
+}: {
+  members: readonly WorkMember[]
+  tools: readonly Extract<WorkItem, { type: 'tool' }>[]
+}) {
+  const [open, setOpen] = useState(false)
+  const first = tools[0] as Extract<WorkItem, { type: 'tool' }>
+  const subjects = runSubjects(tools)
+  const issues = workIssues(tools)
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger
+        render={
+          <WorkLogButton
+            data-tool-run
+            icon={tools.some((tool) => tool.images?.length) ? <Images /> : <Wrench />}
+            label={
+              <Shimmer active={tools.some((tool) => tool.status === 'running')}>
+                <span title={first.name}>{copyOf(threadTimelineCopy).toolRun(toolLabel(first), tools.length)}</span>
+                {subjects ? <Subject text={subjects} /> : null}
+              </Shimmer>
+            }
+            trailing={
+              <>
+                {issues ? <span className="shrink-0 text-muted-foreground/70 text-xs">{issues}</span> : null}
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                  <ChevronRight
+                    className={cn(
+                      'size-3 text-muted-foreground opacity-70 transition-transform duration-200',
+                      open && 'rotate-90',
+                    )}
+                  />
+                </span>
+              </>
+            }
+          />
+        }
+      />
+      <CollapsiblePanel>
+        <WorkMembers members={members} />
       </CollapsiblePanel>
     </Collapsible>
   )

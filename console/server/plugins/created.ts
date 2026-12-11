@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http'
-import { cardOf, createdTargetsOf, type PluginCard, type ViewLinkTarget } from '@dfs/contracts'
+import { cardOf, createdTargetsOf, type PluginCard, subjectOf, type ViewLinkTarget } from '@dfs/contracts'
 import type { ConsoleEvent } from '../../shared/api.ts'
 import type { AgentTools } from './agent-tools.ts'
 
@@ -24,19 +24,44 @@ function parsed(text: string): unknown[] {
   }
 }
 
-function metaOfMessage(message: unknown): unknown[] {
+interface ResultMeta {
+  id: unknown
+  meta: object
+}
+
+function metaOfMessage(message: unknown): ResultMeta[] {
   if (!message || typeof message !== 'object') return []
   const result = (message as { result?: unknown }).result
   if (!result || typeof result !== 'object') return []
   if ((result as { isError?: unknown }).isError === true) return []
   const meta = (result as { _meta?: unknown })._meta
-  return meta && typeof meta === 'object' ? [meta] : []
+  return meta && typeof meta === 'object' ? [{ id: (message as { id?: unknown }).id, meta }] : []
 }
 
-export function metasInMcpResponse(body: string, contentType: string | undefined): unknown[] {
+function resultMetas(body: string, contentType: string | undefined) {
   return messagesOf(body, (contentType ?? '').toLowerCase())
     .flatMap(parsed)
     .flatMap(metaOfMessage)
+}
+
+export function metasInMcpResponse(body: string, contentType: string | undefined): unknown[] {
+  return resultMetas(body, contentType).map((found) => found.meta)
+}
+
+export interface ResultSubject {
+  id: string | number
+  subject: string
+}
+
+function subjectsOf(found: readonly ResultMeta[]): ResultSubject[] {
+  return found.flatMap(({ id, meta }) => {
+    const subject = subjectOf(meta)
+    return subject && (typeof id === 'string' || typeof id === 'number') ? [{ id, subject }] : []
+  })
+}
+
+export function subjectsInMcpResponse(body: string, contentType: string | undefined): ResultSubject[] {
+  return subjectsOf(resultMetas(body, contentType))
 }
 
 export function createdInMcpResponse(body: string, contentType: string | undefined): ViewLinkTarget[] {
@@ -57,6 +82,7 @@ function cardsOf(metas: readonly unknown[]) {
 export interface ToolResultMeta {
   targets: ViewLinkTarget[]
   cards: PluginCard[]
+  subjects: ResultSubject[]
 }
 
 export function watchToolMeta(response: IncomingMessage, found: (meta: ToolResultMeta) => void) {
@@ -71,10 +97,12 @@ export function watchToolMeta(response: IncomingMessage, found: (meta: ToolResul
   })
   response.on('end', () => {
     if (size > CREATED_BODY_LIMIT) return
-    const metas = metasInMcpResponse(Buffer.concat(chunks).toString('utf8'), contentType)
+    const results = resultMetas(Buffer.concat(chunks).toString('utf8'), contentType)
+    const metas = results.map((entry) => entry.meta)
     const targets = metas.flatMap(createdTargetsOf)
     const cards = cardsOf(metas)
-    if (targets.length || cards.length) found({ targets, cards })
+    const subjects = subjectsOf(results)
+    if (targets.length || cards.length || subjects.length) found({ targets, cards, subjects })
   })
 }
 

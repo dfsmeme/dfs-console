@@ -263,7 +263,7 @@ function Panel({
   snapshot: SettingsSnapshot | null
   devices: DeviceList
 }) {
-  if (section.panel === 'devices') return <DevicesSettingsPanel list={devices} />
+  if (section.panel === 'devices') return <DevicesSettingsPanel list={devices} snapshot={snapshot} />
   if (section.panel === 'storage') return <StorageSettingsPanel />
   if (section.panel === 'onboarding') return <OnboardingSettingsPanel />
   if (section.panel === 'about') return <AboutSettingsPanel />

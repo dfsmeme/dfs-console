@@ -16,6 +16,7 @@ import { copyText } from '@/lib/clipboard'
 import { composeInHost, embedded, onViewParams, type PageActionInput, usePageActions } from '@/lib/host'
 import { useMediaQuery } from '@/lib/media-query'
 import { droppedEntries, pickedFromEntries, pickedFromInput } from '@/lib/pick-files'
+import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { type PickedFile, uploadQueue, useUploads } from '@/lib/uploads'
 import { useContextMenu } from '@/lib/use-context-menu'
 import { useWidth } from '@/lib/use-width'
@@ -33,6 +34,7 @@ import {
 } from '@/lib/view-state'
 import type { AssetDetail, AssetItem, AssetList, UploadSession } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
+import { cardCopy } from '../../../shared/copy/hand-off'
 import { errorParts } from '../../../shared/error-detail'
 import { libraryCopy } from '../copy/library/library'
 import { useCopy } from '../lib/language'
@@ -447,6 +449,7 @@ export function Library() {
     if (state.asset) revealIn(gridRef.current, state.asset, list.assets.find((item) => item.id === state.asset)?.kind)
   }, [prefs, fresh, list, state.asset])
   const showProject = state.scope === 'all' || !state.project
+  const canDrag = useCanDragRefs(IN_CONVERSATION && state.project !== null)
   const currentProject = list?.currentProject?.id === state.project ? list.currentProject : null
   const jobRunning = isImportRunning(job)
   const unseenTone = hasUnseenImportResult(job) ? importSummary(job).tone : null
@@ -478,6 +481,12 @@ export function Library() {
         projectNamesKnown: list.projectNamesKnown,
         renaming,
         onSelect: select,
+        dragOf: canDrag
+          ? (asset) =>
+              refDragProps({ kind: 'asset', id: asset.id, label: copyOf(cardCopy).cardTitle(asset.name) }, () =>
+                withDetail(asset, tx.handOffFailed, handOff),
+              )
+          : null,
         onRenamed: (saved) => {
           setRenaming(null)
           if (!saved) return

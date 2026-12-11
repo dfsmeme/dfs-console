@@ -43,6 +43,7 @@ import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
+import { reachability } from './reachability.ts'
 import { SecretStore } from './secrets.ts'
 import { type Env, Settings } from './settings.ts'
 import { Storage, type StorageOptions } from './storage.ts'
@@ -176,7 +177,7 @@ export async function startTestConsole(
     publish: (event) => hub.publish(event),
   })
   const tailnet = new Tailnet({ run: options.tailscale ?? refuseTailscale(), localPort: 9010 })
-  defineConsoleSettings(settings, { home: options.home ?? data.dir, tailnetNote: () => tailnet.note() })
+  defineConsoleSettings(settings, { home: options.home ?? data.dir })
   const home = options.home ?? data.dir
   const newProjectsDir = () => settings.get<string>(CONSOLE_SETTINGS.newProjectsDir)
   const projects = new Projects(db, { home })
@@ -212,6 +213,7 @@ export async function startTestConsole(
     healthIntervalMs: 50,
     settingValues: (plugin) => pluginSettingValues(settings, plugin),
     storage: (plugin) => storage.pluginStorage(plugin),
+    storageProblem: () => storage.unreadable(),
     hostUrl: () => origin,
     ...options.host,
   })
@@ -221,7 +223,9 @@ export async function startTestConsole(
     consoleRepo: CONSOLE_REPO,
     plugins: () => host.plugins,
     projectDirs: () => projects.list().map((project) => project.dir),
-    sync: () => host.syncStorage(),
+    sync: (timeoutMs) => host.syncStorage(timeoutMs),
+    tasks: () => host.storageTasks(),
+    recovered: () => host.restartStorageUsers(),
     restart: (failure) => void host.restart(failure.projectId, failure.pluginId),
     publish: (event) => hub.publish(event),
     publishIntervalMs: 0,
@@ -276,7 +280,7 @@ export async function startTestConsole(
     worktrees,
     publish: (event) => hub.publish(event),
     home,
-    guarded: () => [data.dir, storage.dir(), CONSOLE_REPO],
+    guarded: () => [data.dir, storage.dir() ?? storage.defaultDir, CONSOLE_REPO],
     roots: () => [newProjectsDir()],
   })
   const webUpgrades: IncomingMessage[] = []
@@ -296,7 +300,14 @@ export async function startTestConsole(
         registry,
         storage,
         deletion,
-        pairingOrigins: () => ({ local: 'http://127.0.0.1:9010', tailnet: null, tailnetProblem: '远程访问关着' }),
+        reachability: () =>
+          reachability({
+            local: 'http://127.0.0.1:9010',
+            tailnet: tailnet.state,
+            tailscaleAllowed: false,
+            lan: { kind: 'off' },
+            direct: { lan: [], tailnet: [] },
+          }),
       }),
       host,
       connections,
@@ -347,6 +358,7 @@ export async function startTestConsole(
       return { origin: await listen(again), close: () => closeServer(again) }
     },
     close: async () => {
+      storage.decide(false)
       await storage.whenIdle()
       eventSockets.close()
       await conversations.shutdown()

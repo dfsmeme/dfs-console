@@ -151,24 +151,26 @@ function DesktopRoleRow() {
       .catch((error: Error) => setState({ kind: 'failed', error: error.message }))
   }
   return (
-    <SettingsRow
-      data-setting="desktop-role"
-      title={copy.role}
-      status={
-        state.kind === 'asked' ? (
-          <p>{copy.confirmShown}</p>
-        ) : state.kind === 'failed' ? (
-          <p role="alert" className="text-destructive-foreground">
-            {state.error}
-          </p>
-        ) : null
-      }
-      control={
-        <Button variant="outline" size="sm" onClick={ask} data-desktop-switch-client>
-          {copy.toClient}
-        </Button>
-      }
-    />
+    <SettingsSection title={copy.thisComputer}>
+      <SettingsRow
+        data-setting="desktop-role"
+        title={copy.role}
+        status={
+          state.kind === 'asked' ? (
+            <p>{copy.confirmShown}</p>
+          ) : state.kind === 'failed' ? (
+            <p role="alert" className="text-destructive-foreground">
+              {state.error}
+            </p>
+          ) : null
+        }
+        control={
+          <Button variant="outline" size="sm" onClick={ask} data-desktop-switch-client>
+            {copy.toClient}
+          </Button>
+        }
+      />
+    </SettingsSection>
   )
 }
 
@@ -177,8 +179,6 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
 
   const find = (key: string) => snapshot.settings.find((setting) => setting.key === key)
   const newProjectsDir = find(CONSOLE_SETTINGS.newProjectsDir)
-  const tailnet = find(CONSOLE_SETTINGS.tailnet)
-  const lanDirect = find(CONSOLE_SETTINGS.lanDirect)
   const language = find(CONSOLE_SETTINGS.language)
   return (
     <>
@@ -197,13 +197,7 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
           <SettingFieldRow setting={newProjectsDir} />
         </SettingsSection>
       ) : null}
-      {tailnet || lanDirect ? (
-        <SettingsSection title={copy.connection}>
-          {tailnet ? <SettingFieldRow setting={tailnet} /> : null}
-          {lanDirect ? <SettingFieldRow setting={lanDirect} /> : null}
-          <DesktopRoleRow />
-        </SettingsSection>
-      ) : null}
+      <DesktopRoleRow />
     </>
   )
 }

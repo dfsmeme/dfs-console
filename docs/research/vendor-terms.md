@@ -66,7 +66,7 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 - 本机用官方 Codex（命令行、IDE、桌面应用），`codex login` 登录自己的 ChatGPT 套餐：官方支持；工作台不用这个登录（0127）
 - 程序化的流程（如 CI）官方建议用 API key；`~/.codex/auth.json` 按密码对待，不共享
-- 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
+- 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`；模型目录只读官方 CLI 自己存的 `models_cache.json`（没有凭据），拷一份经 Codex 的配置项 `model_catalog_json` 交给 app-server，不替官方 CLI 去拉（0149）：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
 - 第三方应用要用用户的 ChatGPT 套餐，走官方的"用 ChatGPT 登录"：开源应用用动态注册（`dynamic_agent_client`），用户在 OpenAI 页面授权共享套餐，额度上限由用户在 ChatGPT 设置里定；令牌按密码对待，访问令牌一小时、刷新令牌 30 天，经 `ACCESS_TOKEN` 交给 app-server；界面用官方的"Continue with ChatGPT"按钮，能列出、删掉几个账号的登录。工作台照这个做（`specs/console.md` 的"Codex 的登录"）
 
 ## 速度和编排：Claude 的 Fast、Ultracode，Codex 的快速档

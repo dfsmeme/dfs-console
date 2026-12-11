@@ -21,6 +21,11 @@ export const styleFieldsCopy = bilingual({
     brand: '品牌风格',
     editNotes: '修改风格描述',
     attachLook: '另挂长相',
+    freedom: '自由度',
+    strict: '照风格',
+    balanced: '平衡',
+    free: '放开',
+    setFreedom: '修改自由度',
   },
   en: {
     cantConnect: "Can't connect to the style library",
@@ -42,5 +47,10 @@ export const styleFieldsCopy = bilingual({
     brand: 'Brand style',
     editNotes: 'Edit style notes',
     attachLook: 'Attach a look',
+    freedom: 'Freedom',
+    strict: 'By the style',
+    balanced: 'Balanced',
+    free: 'Free',
+    setFreedom: 'Change freedom',
   },
 })

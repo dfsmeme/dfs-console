@@ -52,8 +52,8 @@ function materials(fields: Fields) {
 }
 
 function styleText(value: unknown) {
-  const { styleIds, notes, main, noMain } = value as Partial<BoardStyle> & StoryboardStyle
-  const head = main ? say().k60(main) : noMain ? say().k59 : ''
+  const { styleIds, notes, main, noMain, freedom } = value as Partial<BoardStyle> & StoryboardStyle
+  const head = `${main ? say().k60(main) : noMain ? say().k59 : ''}${freedom && freedom !== 'balanced' ? say().freedom[freedom] : ''}`
   return say().k76(head, styleIds.join(say().k58) || say().k57, shown(notes))
 }
 

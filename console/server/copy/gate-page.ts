@@ -5,9 +5,10 @@ export const gatePageCopy = bilingual({
     htmlLang: 'zh-CN',
     titleSuffix: '工作台',
     howToPair: '获取配对链接',
+    currentAddress: '当前地址',
     onPairedTitle: '在已配对的设备上生成',
     onPairedDesc:
-      '打开<span class="keep">"设置 → 已配对的设备"</span>，点<span class="keep">"配对新设备"</span>，扫码或打开链接',
+      '打开<span class="keep">"设置 → 地址和设备"</span>，点<span class="keep">"配对新设备"</span>，扫码或打开链接',
     codeTitle: '或输入配对码',
     codeDesc: '"配对新设备"里的配对码，如 <code>ABCD-EFGH-JKLM</code>',
     codeLabel: '配对码',
@@ -19,8 +20,7 @@ export const gatePageCopy = bilingual({
     clientTitle: '使用桌面客户端',
     clientDesc: '安装桌面程序，首次打开选<span class="keep">"连接到已有的工作台"</span>，填这个地址和配对码',
     tailscaleTitle: '或在浏览器用 Tailscale 地址',
-    tailscaleDesc:
-      '主机开启远程访问后，在<span class="keep">"设置 → 已配对的设备 → 配对新设备"</span>获取 tailnet HTTPS 链接',
+    tailscaleDesc: '主机开启远程访问后，在<span class="keep">"设置 → 地址和设备"</span>复制 Tailscale 地址',
     lanFooter: '内网直连使用明文 HTTP，浏览器无法使用通知和离线缓存，流量对同网络设备可见',
     pairFailed: '配对失败',
     cantConnect: '无法连接工作台',
@@ -42,9 +42,10 @@ export const gatePageCopy = bilingual({
     htmlLang: 'en',
     titleSuffix: 'Console',
     howToPair: 'Get a pairing link',
+    currentAddress: 'Current address',
     onPairedTitle: 'Create one on a paired device',
     onPairedDesc:
-      'Open <span class="keep">"Settings → Paired devices"</span>, click <span class="keep">"Pair new device"</span>, then scan or open the link',
+      'Open <span class="keep">"Settings → Addresses &amp; devices"</span>, click <span class="keep">"Pair new device"</span>, then scan or open the link',
     codeTitle: 'Or enter a pairing code',
     codeDesc: 'Pairing code under "Pair new device", e.g. <code>ABCD-EFGH-JKLM</code>',
     codeLabel: 'Pairing code',
@@ -58,7 +59,7 @@ export const gatePageCopy = bilingual({
       'Install the desktop app, choose <span class="keep">"Connect to an existing console"</span>, and enter this address and code',
     tailscaleTitle: 'Or use the Tailscale address in a browser',
     tailscaleDesc:
-      'With remote access on, copy the tailnet HTTPS link from <span class="keep">"Settings → Paired devices → Pair new device"</span>',
+      'With remote access on, copy the Tailscale address from <span class="keep">"Settings → Addresses &amp; devices"</span>',
     lanFooter:
       'LAN direct is plain HTTP. Browsers can’t use notifications or the offline cache on it, and devices on the same network can see the traffic',
     pairFailed: 'Pairing failed',

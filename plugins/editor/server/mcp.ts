@@ -4,15 +4,18 @@ import {
   ASSET_ID_PATTERN,
   ASSETS_PLUGIN_ID,
   type AssetPlace,
+  copyOf,
   createdMeta,
   EDITOR_PLUGIN_ID,
   type EngineProject,
   engineProjectName,
+  listSeparator,
   noEngineName,
   PLUGIN_PROJECT_HEADER,
   projectViewLink,
   TURN_THREAD_HEADER,
   windowId,
+  withSubject,
 } from '@dfs/contracts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -27,16 +30,10 @@ import { GRAB_LIMIT, type GrabArgs, type Grabbed, type GrabbedFrame } from './ag
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { assetTargetOf } from './asset-places.ts'
-import { CHECK_VIDEO, type CheckTools, callCheckTool, checkInstructions, checkTool } from './checks/tool.ts'
+import { CHECK_VIDEO, type CheckTools, callCheckTool, checkTool } from './checks/tool.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import type { CompositionListing, FrameGrab, GrabRequest } from './frames/grabber.ts'
-import {
-  callRenderTool,
-  RENDER_TOOL_NAMES,
-  type RenderTools,
-  renderInstructions,
-  renderToolsList,
-} from './renders/tools.ts'
+import { callRenderTool, RENDER_TOOL_NAMES, type RenderTools, renderToolsList } from './renders/tools.ts'
 
 const say = () => agentCopy(mcpText)
 
@@ -61,14 +58,6 @@ export const GRAB_FRAMES = 'grab_frames'
 export const ADD_ASSET = 'add_asset'
 
 export const VIEWER_WINDOW = windowId(EDITOR_PLUGIN_ID, 'viewer')
-
-export function mcpInstructions() {
-  return say().k41
-}
-
-export function assetInstructions() {
-  return say().k40
-}
 
 export function viewerLink(projectId: string | null, path: string) {
   return projectId ? projectViewLink(projectId, { window: VIEWER_WINDOW, key: path }) : null
@@ -106,15 +95,8 @@ export function projectEngineText(project: EngineProject | null, problem: string
   return say().k34(noEngineName(), problem)
 }
 
-export function instructionsFor(
-  withFrames: boolean,
-  withRenders: boolean,
-  withAssets = false,
-  main = '',
-  withChecks = false,
-) {
-  const base = withFrames ? mcpInstructions() : ''
-  return `${main}${base}${withAssets ? assetInstructions() : ''}${withRenders ? renderInstructions() : ''}${withChecks ? checkInstructions() : ''}`
+export function instructionsFor(withTools: boolean, main = '') {
+  return `${main}${withTools ? say().k41 : ''}`
 }
 
 export function grabTool(maxImageSide: number): Tool {
@@ -212,7 +194,16 @@ export function grabbedResult(grabbed: Grabbed): CallToolResult {
         mimeType: frame.result.image.mimeType,
       })
   }
-  return { content, isError: grabbed.frames.every((frame) => !frame.result.ok) }
+  return withSubject<CallToolResult>(
+    { content, isError: grabbed.frames.every((frame) => !frame.result.ok) },
+    grabbedSubject(grabbed),
+  )
+}
+
+function grabbedSubject(grabbed: Extract<Grabbed, { ok: true }>) {
+  const points = grabbed.frames.map((frame) => frame.shot ?? say().k20(String(Number(frame.seconds.toFixed(2)))))
+  const shown = points.slice(0, 2).join(listSeparator())
+  return points.length > 2 ? copyOf(toolTitlesCopy).andMore(shown, points.length) : shown
 }
 
 export async function callGrabTool(tools: GrabTools, args: unknown, threadId: string | null) {
@@ -280,7 +271,11 @@ export async function callAssetTool(
   const created = response.added
     ? createdMeta([{ window: ASSETS_PLUGIN_ID, params: { asset: request.assetId } }])
     : null
-  return { content: [{ type: 'text', text }], ...(created ? { _meta: created } : {}) }
+  const name = response.path.split('/').filter(Boolean).at(-1) ?? response.path
+  return withSubject<CallToolResult>(
+    { content: [{ type: 'text', text }], ...(created ? { _meta: created } : {}) },
+    name,
+  )
 }
 
 export interface EngineTools {
@@ -298,11 +293,8 @@ async function buildServer(engines: EngineTools, version: string, projectId: str
     {
       capabilities: { tools: {} },
       instructions: instructionsFor(
-        Boolean(frames),
-        Boolean(renders),
-        Boolean(assets),
+        Boolean(frames || renders || assets || checks),
         engines.project ? projectEngineText(engines.project().project, engines.project().problem) : '',
-        Boolean(checks),
       ),
     },
   )

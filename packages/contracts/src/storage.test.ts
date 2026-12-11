@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   localStorageRoot,
   PLUGIN_STORAGE_ENV,
@@ -38,5 +38,27 @@ describe('存储配置', () => {
     expect(readPluginStorage({ [PLUGIN_STORAGE_ENV]: '{' })).toBeNull()
     expect(readPluginStorage({})).toBeNull()
     expect(parsePluginStorage({ config })).toBeNull()
+  })
+})
+
+describe('Windows 上的存储配置', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor
+  beforeEach(() => Object.defineProperty(process, 'platform', { value: 'win32' }))
+  afterEach(() => Object.defineProperty(process, 'platform', platform))
+
+  it.each(['C:\\Users\\张三\\.dfs-console\\storage', 'D:/DFS/storage', 'd:\\素材', '\\\\nas\\share\\storage'])(
+    '认 %s',
+    (dir) => {
+      expect(StorageConfig.safeParse({ ...config, dir }).success).toBe(true)
+    },
+  )
+
+  it.each(['/data/storage', 'storage', 'D:\\a\\..\\b', '\\storage'])('不认 %s', (dir) => {
+    expect(StorageConfig.safeParse({ ...config, dir }).success).toBe(false)
+  })
+
+  it('插件的目录用 \\ 拼', () => {
+    const parsed = StorageConfig.parse({ ...config, dir: 'D:\\DFS\\storage' })
+    expect(localStorageRoot(parsed)).toBe('D:\\DFS\\storage\\assets\\')
   })
 })

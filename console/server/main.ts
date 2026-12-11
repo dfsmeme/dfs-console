@@ -42,15 +42,16 @@ import { EventHub } from './events.ts'
 import { renderGatePages } from './gate-page.ts'
 import { migrateLegacyHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
-import { ConsoleListener } from './listener.ts'
+import { ConsoleListener, directOrigins } from './listener.ts'
 import { loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
+import { NativePicker, pickerTool } from './native-picker.ts'
 import { takeNodeRuntime } from './node-runtime.ts'
 import { Onboarding, probeCommand } from './onboarding.ts'
 import { ConsoleMcp } from './orchestrator/mcp.ts'
 import { Orchestrator } from './orchestrator/orchestrator.ts'
 import { issuePairingCode } from './pairing-codes.ts'
-import { formatPairingLink, pairingTailnetProblem, pairingUrl } from './pairing-links.ts'
+import { formatPairingLinks } from './pairing-links.ts'
 import { AgentTools } from './plugins/agent-tools.ts'
 import { wireCards } from './plugins/cards.ts'
 import { wireCreatedNotices } from './plugins/created.ts'
@@ -64,10 +65,11 @@ import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
+import { addressForHost, reachability } from './reachability.ts'
 import { SecretStore } from './secrets.ts'
 import { Settings } from './settings.ts'
 import { Storage } from './storage.ts'
-import { refuseTailscale, TAILNET_OFF_NOTE, Tailnet } from './tailnet.ts'
+import { refuseTailscale, Tailnet } from './tailnet.ts'
 import { spawnTailscale, tailscaleExecutable } from './tailscale.ts'
 import { clearSkills, materializeSkills, readAgentSources } from './threads/agent-instructions.ts'
 import { Conversations } from './threads/conversations.ts'
@@ -119,11 +121,7 @@ const tailnet = new Tailnet({
   localPort: config.port,
 })
 let listener: ConsoleListener | null = null
-defineConsoleSettings(settings, {
-  tailnetNote: () => tailnet.note(),
-  lanNote: () => listener?.note() ?? null,
-  existingInstall,
-})
+defineConsoleSettings(settings, { existingInstall })
 setAmbientLanguage(consoleLanguage(settings))
 const preparedProjectsDir = prepareDefaultProjectsDir(settings)
 if (preparedProjectsDir) console.log(copyOf(mainCopy).projectsDir(preparedProjectsDir))
@@ -161,6 +159,14 @@ const registry = new ProviderRegistry({
 wireProviderSettings({ settings, changed: (provider) => registry.changed(provider) })
 const connections = new Connections()
 const localOrigin = `http://${config.host}:${config.port}`
+const currentReachability = () =>
+  reachability({
+    local: localOrigin,
+    tailnet: tailnet.state,
+    tailscaleAllowed: config.tailscaleAllowed,
+    lan: listener?.state ?? { kind: 'off' },
+    direct: listener?.directOrigins() ?? directOrigins(config.port),
+  })
 const host = new PluginHost({
   plugins: manifests.plugins,
   resolveRepoDir: (id) => projects.resolve(id).dir,
@@ -169,6 +175,7 @@ const host = new PluginHost({
   hostUrl: localOrigin,
   settingValues: (plugin) => pluginSettingValues(settings, plugin),
   storage: (plugin) => storage.pluginStorage(plugin),
+  storageProblem: () => storage.unreadable(),
   nodeRuntime,
 })
 const storage = new Storage({
@@ -177,7 +184,9 @@ const storage = new Storage({
   consoleRepo: config.repoDir,
   plugins: () => host.plugins,
   projectDirs: () => projects.list().map((project) => project.dir),
-  sync: () => host.syncStorage(),
+  sync: (timeoutMs) => host.syncStorage(timeoutMs),
+  tasks: () => host.storageTasks(),
+  recovered: () => host.restartStorageUsers(),
   restart: (failure) => void host.restart(failure.projectId, failure.pluginId),
   publish: (event) => hub.publish(event),
 })
@@ -266,10 +275,12 @@ const deletion = new ProjectDeletion({
   worktrees,
   publish: (event) => hub.publish(event),
   home: config.home,
-  guarded: () => [config.dataDir, storage.dir(), config.repoDir],
+  guarded: () => [config.dataDir, storage.dir() ?? storage.defaultDir, config.repoDir],
   roots: () => [newProjectsDir()],
 })
 
+const nativeTool = desktopPort ? pickerTool() : null
+const nativePicker = nativeTool ? new NativePicker(nativeTool) : null
 const desktop = desktopPort ? new DesktopChannel(desktopPort, { issueCode: () => issuePairingCode(db).code }) : null
 
 const server = createConsoleServer({
@@ -285,6 +296,7 @@ const server = createConsoleServer({
     creator,
     registry,
     storage,
+    nativePicker,
     deletion,
     climbs,
     orchestrator,
@@ -301,15 +313,7 @@ const server = createConsoleServer({
       },
     }),
     updates: RELEASE_BUILD ? desktop : null,
-    pairingOrigins: () => {
-      const state = tailnet.state
-      return {
-        local: localOrigin,
-        tailnet: state.kind === 'on' ? state.url : null,
-        tailnetProblem: pairingTailnetProblem(state),
-        lan: listener?.origins() ?? [],
-      }
-    },
+    reachability: currentReachability,
     desktop: desktopPort ? { switchToClient: () => desktopPort.send({ type: 'switch-to-client' }) } : null,
   }),
   host,
@@ -331,6 +335,7 @@ const server = createConsoleServer({
     return { threadId: opened.thread.id, title: opened.thread.title, link: opened.link }
   },
   pages: renderGatePages(),
+  currentAddress: (host) => addressForHost(currentReachability().addresses, host),
   pageLanguage: (acceptLanguage) =>
     settings.info(CONSOLE_SETTINGS.language).source === 'default'
       ? acceptLanguageOf(acceptLanguage)
@@ -340,6 +345,9 @@ const server = createConsoleServer({
 const consoleListener = new ConsoleListener({ server, port: config.port })
 listener = consoleListener
 wireLanDirect(settings, consoleListener)
+const publishReachability = () => hub.publish({ type: 'reachability', reachability: currentReachability() })
+consoleListener.onChange(publishReachability)
+tailnet.onChange(publishReachability)
 
 async function announce() {
   const pluginNames = manifests.plugins.map((plugin) =>
@@ -348,30 +356,16 @@ async function announce() {
   console.log(copyOf(mainCopy).console(localOrigin))
   console.log(copyOf(mainCopy).dataDir(config.dataDir))
   console.log(copyOf(mainCopy).newProjects(newProjectsDir()))
-  console.log(copyOf(mainCopy).storage(storage.dir()))
+  console.log(copyOf(mainCopy).storage(storage.dir() ?? storage.unreadable()))
   console.log(copyOf(mainCopy).plugins(pluginNames.join(copyOf(mainCopy).pluginSeparator) || copyOf(mainCopy).none))
   for (const problem of manifests.problems) console.warn(copyOf(mainCopy).badManifest(problem.file, problem.message))
   for (const plugin of manifests.plugins) if (plugin.settingsProblem) console.warn(plugin.settingsProblem)
   const lanState = consoleListener.state
   if (lanState.kind === 'problem') console.warn(lanState.message)
-  if (desktopPort) {
-    if (settings.get(CONSOLE_SETTINGS.tailnet)) await tailnet.apply(true)
-    return
-  }
+  if (settings.get(CONSOLE_SETTINGS.tailnet)) await tailnet.apply(true)
+  if (desktopPort) return
   const { code } = issuePairingCode(db)
-  console.log(copyOf(mainCopy).pairHint)
-  console.log(formatPairingLink(copyOf(mainCopy).local, pairingUrl(localOrigin, code)))
-  for (const origin of consoleListener.origins()) {
-    console.log(formatPairingLink(copyOf(mainCopy).lan, pairingUrl(origin, code)))
-  }
-  if (!settings.get(CONSOLE_SETTINGS.tailnet)) {
-    console.log(TAILNET_OFF_NOTE())
-    return
-  }
-  await tailnet.apply(true)
-  const state = tailnet.state
-  if (state.kind === 'problem') console.warn(copyOf(mainCopy).tailnet(state.message))
-  else if (state.kind === 'on') console.log(formatPairingLink('tailnet', pairingUrl(state.url, code)))
+  console.log(formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHint))
 }
 
 server.on('error', (error: NodeJS.ErrnoException) => {
@@ -383,6 +377,7 @@ settings.onChange(CONSOLE_SETTINGS.language, () => {
   setAmbientLanguage(language)
   hub.publish({ type: 'settings', settings: settings.snapshot().settings })
   hub.publish({ type: 'storage', storage: storage.status() })
+  publishReachability()
   registry.relabel()
   desktop?.language(language)
   agentTools.forgetTitles()

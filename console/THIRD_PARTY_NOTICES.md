@@ -30,6 +30,7 @@
 | `web/src/components/chat/thread-timeline.tsx` | `apps/web/src/components/chat/MessagesTimeline.tsx`、`TimelineUserMessageRow.tsx`、`TimelineWorkGroupRows.tsx`、`TimelinePendingApprovalRow.tsx` |
 | `web/src/components/chat/turn-changes.tsx` | `apps/web/src/components/chat/ChangedFilesTree.tsx` |
 | `web/src/components/chat/thread-switcher.tsx` | `apps/web/src/components/sidebar/SidebarThreadRow.tsx`、`Sidebar.logic.ts`（状态点） |
+| `web/src/lib/file-drop.ts`、`web/src/components/chat/file-drop-zone.tsx` | `apps/web/src/components/chat/workspaceFileDrop.ts`（只接带文件的拖放、拆出文件和文件夹、在区域里移动不算离开）、`folderDrop.ts`（`resolveLocalFilePath`） |
 | `web/src/lib/timeline-rows.ts` | `apps/web/src/components/chat/MessagesTimeline.logic.ts`（一轮结束后的折叠） |
 | `web/src/components/settings/settings-layout.tsx` | `apps/web/src/components/settings/settingsLayout.tsx`（`SettingsSection`、`SettingsRow`、`SettingResetButton`、`SettingsPageContainer`，去掉搜索、作用范围和继承）、`SettingsGroup.tsx` |
 | `web/src/components/settings/settings-nav.tsx` | `apps/web/src/components/settings/SettingsSidebarNav.tsx`（去掉搜索；窄屏改成分区列表） |

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
+import { expandHostHome, hostPlatform } from '@dfs/contracts'
 import { findExecutable as findCommandFile, isWindows } from '@dfs/contracts/process'
 import type { ProviderId } from '../../shared/api.ts'
 import { type ClaudeAuthMode, DEFAULT_CLAUDE_AUTH_MODE } from '../../shared/claude-auth.ts'
@@ -46,10 +47,8 @@ export const PROVIDER_COMMANDS: Record<ProviderId, string> = {
   pi: 'pi',
 }
 
-export function expandHomePath(path: string, home = homedir()) {
-  if (path === '~') return home
-  if (path.startsWith('~/') || (isWindows() && path.startsWith('~\\'))) return join(home, path.slice(2))
-  return path
+export function expandHomePath(path: string, home = homedir(), platform = hostPlatform()) {
+  return expandHostHome(path, home, platform)
 }
 
 export function resolveCommand(command: string, env: Env, home = homedir()) {

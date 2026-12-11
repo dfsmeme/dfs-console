@@ -6,7 +6,6 @@ export const rendersText = bilingual({
     k49: (v0: unknown) => `没存进素材库：${v0}；成片留在工程里，负责人能在出片标签里再存一次`,
     k48: (out: unknown, v1: unknown, v2: unknown) => `成片：${out}${v1}${v2}`,
     k47: (durationText: unknown, v1: unknown) => `用了 ${durationText}${v1}`,
-    k46: '出片（把 Remotion 的合成或 HyperFrames 的根合成渲成成片）用 render：它调引擎自己的出片命令在后台出，负责人在工作台里看得到进度、能停，出完记进出片记录、存进素材库；用 render_status 查进度和结果，cancel_render 停下。',
     k45: (RENDER_STATUS: unknown) =>
       `把项目的工程渲成成片（Remotion 出一个合成，HyperFrames 出 index.html），放在 out/<成片名>.mp4，出完存进素材库、记进出片记录。出片要求不写时沿用上次。后台出、马上返回，用 ${RENDER_STATUS} 查进度；一个项目同时只出一片，用的是调用这一刻的工程。`,
     k44: (DEFAULT_COMPOSITION: unknown) =>
@@ -69,7 +68,6 @@ export const rendersText = bilingual({
       `Not saved to the asset library: ${v0}; the render stays in the engine, and the user can save it again from the Renders tab`,
     k48: (out: unknown, v1: unknown, v2: unknown) => `Render: ${out}${v1}${v2}`,
     k47: (durationText: unknown, v1: unknown) => `Took ${durationText}${v1}`,
-    k46: "To render (turn a Remotion composition or the HyperFrames root composition into a finished video) use render: it runs the engine's own render command in the background, the user can watch progress and stop it in the console, and when done it is logged in the render history and saved to the asset library; use render_status for progress and results, and cancel_render to stop.",
     k45: (RENDER_STATUS: unknown) =>
       `Render the project's engine into a finished video (Remotion renders one composition, HyperFrames renders index.html) at out/<render name>.mp4; when done it is saved to the asset library and logged in the render history. Settings you leave out keep last time's values. Runs in the background and returns right away; check progress with ${RENDER_STATUS}. A project renders one video at a time, using the engine as it is at the moment of the call.`,
     k44: (DEFAULT_COMPOSITION: unknown) =>

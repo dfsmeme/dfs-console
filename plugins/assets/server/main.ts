@@ -44,7 +44,7 @@ import { ProjectNames } from './projects.ts'
 import { storeRender } from './renders.ts'
 import { isUnder, linkedPackageDir, normalizeBase, splitUrl, storeRootOf, stripBase, viteAllowList } from './routing.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
-import { StorageGate } from './storage.ts'
+import { STORAGE_MOVING, StorageGate } from './storage.ts'
 import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
 import { drain, Uploads } from './uploads.ts'
@@ -100,6 +100,7 @@ const names = new ProjectNames({
 const hostClient = new HostClient({ hostUrl, token: pluginToken ?? null })
 const derived = new DerivedFiles({
   cacheDir,
+  storage: gate,
   source: (record) => gate.path(record.fileKey),
   settings: () => settings.current,
   onChange: (record, status) => events.publish({ type: 'derived', id: record.id, derived: status }),
@@ -279,6 +280,11 @@ async function serveAssetFile(req: IncomingMessage, res: ServerResponse, id: str
     })
   }
   const original = gate.path(record.fileKey)
+  if (gate.moving && (what === 'file' || (what === 'thumbnail' && record.ext === '.svg'))) {
+    res.writeHead(503, { 'Retry-After': '5', 'Cache-Control': 'no-store' })
+    res.end(STORAGE_MOVING())
+    return
+  }
   if (what === 'file') {
     const download = new URLSearchParams(query).has('download')
     return sendFile(req, res, original, {
@@ -286,10 +292,16 @@ async function serveAssetFile(req: IncomingMessage, res: ServerResponse, id: str
       etag: `o-${record.hash}`,
       immutable: true,
       downloadName: download ? downloadName(record.name, record.ext) : undefined,
+      signal: gate.readSignal(),
     })
   }
   if (what === 'thumbnail' && record.ext === '.svg') {
-    return sendFile(req, res, original, { mimeType: record.mimeType, etag: `o-${record.hash}`, immutable: true })
+    return sendFile(req, res, original, {
+      mimeType: record.mimeType,
+      etag: `o-${record.hash}`,
+      immutable: true,
+      signal: gate.readSignal(),
+    })
   }
   const wantSmall = what === 'thumbnail' && isSmallAssetSize(new URLSearchParams(query).get(ASSET_SIZE_QUERY))
   const small = wantSmall ? await derived.smallThumbnail(record) : null

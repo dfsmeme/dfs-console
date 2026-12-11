@@ -1,4 +1,13 @@
-import { ChevronDown, ChevronUp, CircleCheck, GalleryHorizontalEnd, Layers, MessageSquarePlus, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronUp,
+  CircleCheck,
+  GalleryHorizontalEnd,
+  Layers,
+  MessageSquarePlus,
+  Plus,
+  X,
+} from 'lucide-react'
 import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 import { Hint } from '@/components/hint'
 import { Button } from '@/components/ui/button'
@@ -18,6 +27,7 @@ export type SendState =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'composed' }
+  | { kind: 'staged' }
   | { kind: 'failed'; error: string }
 
 export type StillState = { kind: 'pending' } | { kind: 'ready' } | { kind: 'failed'; error: string }
@@ -40,6 +50,7 @@ export interface PickPanelProps {
   onMove: (delta: 1 | -1) => void
   onText: (text: string) => void
   onSend: () => void
+  onStage: () => void
   onClose: () => void
 }
 
@@ -112,12 +123,12 @@ export function PickPanel(props: PickPanelProps) {
   const layer = layers[index]
   if (!layer) return null
   const panel = variant === 'panel'
-  const done = send.kind === 'composed'
+  const done = send.kind === 'composed' || send.kind === 'staged'
 
   const onTextKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
-    props.onSend()
+    props.onStage()
   }
 
   const header = (
@@ -241,7 +252,7 @@ export function PickPanel(props: PickPanelProps) {
   const sent = (
     <p className="flex items-center gap-1.5 py-2 text-success-foreground" data-testid="pick-sent">
       <CircleCheck className="size-4" />
-      {copy.filled}
+      {send.kind === 'staged' ? copy.staged : copy.filled}
     </p>
   )
 
@@ -262,6 +273,18 @@ export function PickPanel(props: PickPanelProps) {
 
   const buttons = (
     <div className="flex items-center justify-end gap-2">
+      <Hint label={text.trim() ? null : copy.needNote}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={props.onStage}
+          disabled={!text.trim() || send.kind === 'sending'}
+          data-testid="pick-stage"
+        >
+          <Plus />
+          {copy.stage}
+        </Button>
+      </Hint>
       <Hint label={!embedded ? NOT_EMBEDDED_MESSAGE() : !text.trim() ? copy.needNote : null}>
         <Button
           size="sm"

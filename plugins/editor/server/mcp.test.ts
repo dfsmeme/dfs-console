@@ -12,7 +12,6 @@ import { describeFailure } from './frames/bundle-problems.ts'
 import {
   type AssetTools,
   addAssetTool,
-  assetInstructions,
   callAssetTool,
   createMcpHandler,
   describeAddedAsset,
@@ -96,9 +95,9 @@ describe('给助手的工具（MCP）', () => {
     expect(tool?.annotations?.destructiveHint).toBe(false)
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['seconds', 'shots', 'composition'])
     expect(tool?.description).toContain('要镜头号就用 shots')
-    expect(client.getInstructions()).toContain('grab_frames')
-    expect(client.getInstructions()).not.toContain('list_compositions')
-    expect(client.getInstructions()).not.toContain('Remotion 工程的合成')
+    expect(client.getInstructions()).toBe(
+      '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
+    )
   })
 
   it('截帧工具的说明写着现在设置的长边', async () => {
@@ -127,6 +126,7 @@ describe('给助手的工具（MCP）', () => {
       '29.70 秒 · 镜头 5.1 · 帧 891',
     ])
     expect(content[2]).toEqual({ type: 'image', mimeType: 'image/jpeg', data: Buffer.from(JPEG).toString('base64') })
+    expect(result._meta).toEqual({ 'dfs/subject': '0 秒、镜头 4.2 等 3 个' })
   })
 
   it('工作树里截的写明是哪一份', async () => {
@@ -225,7 +225,6 @@ describe('把素材加进项目（add_asset）', () => {
     expect(tool.description).toContain('find_assets')
     expect(tool.description).toContain('：hyperframe1/assets/')
     expect(tool.inputSchema.properties?.dir).toBeUndefined()
-    expect(assetInstructions()).toContain('按素材 ID 加进项目')
     expect(tool.description).not.toContain('不要手动')
   })
 
@@ -252,9 +251,12 @@ describe('把素材加进项目（add_asset）', () => {
       `已把素材 ${ID} 加进素材清单，放在项目的 remotion2/public/voice.wav，文件已经拉到本机。\nRemotion 工程里这样用：staticFile('voice.wav')。`,
     )
     places = [{ engine: 'hyperframes', dir: 'hyperframe1', folder: 'hyperframe1/assets' }]
-    expect(first._meta).toEqual({ 'dfs/created': [{ window: 'assets', params: { asset: ID } }] })
+    expect(first._meta).toEqual({
+      'dfs/created': [{ window: 'assets', params: { asset: ID } }],
+      'dfs/subject': 'voice.wav',
+    })
     const second = await callAssetTool(assets, { asset_id: ID }, null)
-    expect(second._meta).toBeUndefined()
+    expect(second._meta).toEqual({ 'dfs/subject': 'r01.mov' })
     expect(texts(second.content)[0]).toContain('素材清单里已经有素材')
     expect(texts(second.content)[0]).toContain('HyperFrames 工程里相对 index.html 引用：assets/r01.mov')
     const third = await callAssetTool(assets, { asset_id: ID }, null)
@@ -287,7 +289,7 @@ describe('把素材加进项目（add_asset）', () => {
     await other.connect(new StreamableHTTPClientTransport(new URL(url)))
     try {
       expect((await other.listTools()).tools.map((tool) => tool.name)).toEqual(['add_asset'])
-      expect(other.getInstructions()).toContain('add_asset 把素材库里的素材')
+      expect(other.getInstructions()).toContain('各工具做什么见工具说明')
       const result = await other.callTool({ name: 'add_asset', arguments: { asset_id: ID } })
       expect(texts(result.content)[0]).toContain('hyperframe1/assets/a.wav')
     } finally {
@@ -337,7 +339,7 @@ describe('出片的工具跟着项目，只看项目的工程', () => {
         'render_status',
         'cancel_render',
       ])
-      expect(other.getInstructions()).toContain('render_status')
+      expect(other.getInstructions()).not.toContain('render_status')
       await other.callTool({ name: 'render', arguments: { loudness: '-14' } })
       expect(started).toEqual([
         expect.objectContaining({ ...hf, settings: expect.objectContaining({ loudness: -14 }) }),
@@ -351,7 +353,7 @@ describe('出片的工具跟着项目，只看项目的工程', () => {
 })
 
 describe('量化检查的工具跟着项目', () => {
-  it('只有 HyperFrames 工程时也给 check_video，总说明写阈值从主风格的用法里取', async () => {
+  it('只有 HyperFrames 工程时也给 check_video，总说明不再写阈值', async () => {
     const hf = { engine: 'hyperframes' as const, dir: 'hf' }
     const checks: CheckTools = {
       manager: new CheckManager({
@@ -375,7 +377,7 @@ describe('量化检查的工具跟着项目', () => {
       const listed = (await other.listTools()).tools
       expect(listed.map((tool) => tool.name)).toEqual(['check_video'])
       expect(listed[0]?.annotations?.readOnlyHint).toBe(true)
-      expect(other.getInstructions()).toContain('阈值先从主风格这一环节的用法里取数传进 thresholds')
+      expect(other.getInstructions()).not.toContain('阈值')
       const result = await other.callTool({ name: 'check_video', arguments: { wait_seconds: 5 } })
       expect(result.isError).toBe(true)
       expect(texts(result.content)[0]).toBe('没查成：打不开')
@@ -391,7 +393,8 @@ describe('项目的工程写进给助手的说明', () => {
   it('有工程时写是哪份', () => {
     const text = projectEngineText({ engine: 'hyperframes', dir: 'video' }, null)
     expect(text).toBe('项目的工程（做样片和成片的那份，读自 .dfs/project.json）是 video（HyperFrames）。')
-    expect(instructionsFor(false, false, false, text).startsWith(text)).toBe(true)
+    expect(instructionsFor(false, text)).toBe(text)
+    expect(instructionsFor(true, text).startsWith(text)).toBe(true)
   })
 
   it('没有工程时写原因，请负责人在剪辑里指定工程目录', () => {

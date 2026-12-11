@@ -1,6 +1,12 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
 import { useSyncExternalStore } from 'react'
-import type { StorageChangeResponse, StorageMove, StorageStatus } from '../../../shared/api'
+import type {
+  StorageChangeResponse,
+  StorageMove,
+  StorageOldResponse,
+  StoragePlanResponse,
+  StorageStatus,
+} from '../../../shared/api'
 import { storageCopy } from '../copy/lib/storage'
 import { api } from './api'
 import { subscribeConsoleEvents } from './events'
@@ -14,7 +20,12 @@ function emit() {
   for (const listener of listeners) listener()
 }
 
-function set(next: StorageStatus) {
+export function newerStatus(current: StorageStatus | null, next: StorageStatus) {
+  return current === null || next.revision > current.revision
+}
+
+function set(next: StorageStatus, fresh = false) {
+  if (!fresh && !newerStatus(status, next)) return
   status = next
   error = null
   emit()
@@ -22,7 +33,7 @@ function set(next: StorageStatus) {
 
 export function reloadStorage() {
   api<StorageStatus>('/api/storage')
-    .then(set)
+    .then((next) => set(next, true))
     .catch((e: Error) => {
       error = e.message
       emit()
@@ -54,28 +65,45 @@ export function useStorage() {
   return { status: current, error: failure }
 }
 
+export function planStorageMove(dir: string) {
+  return api<StoragePlanResponse>('/api/storage/plan', { method: 'POST', body: { dir } })
+}
+
 export async function changeStorageDir(dir: string) {
   const result = await api<StorageChangeResponse>('/api/storage', { method: 'POST', body: { dir } })
   if (result.ok) set(result.status)
   return result
 }
 
+export function decideStorageWait(wait: boolean) {
+  return api<{ ok: boolean }>('/api/storage/wait', { method: 'POST', body: { wait } })
+}
+
+export async function removeOldStorage(dir: string) {
+  const result = await api<StorageOldResponse>('/api/storage/old/remove', { method: 'POST', body: { dir } })
+  if (result.ok) set(result.status)
+  return result
+}
+
 export function moveRunning(move: StorageMove | null) {
-  return move !== null && (move.state === 'pausing' || move.state === 'moving' || move.state === 'verifying')
+  return (
+    move !== null &&
+    (move.state === 'pausing' || move.state === 'waiting' || move.state === 'moving' || move.state === 'verifying')
+  )
 }
 
 const MOVE_LABELS: Record<StorageMove['state'], LocalizedText> = {
   pausing: bothOf(storageCopy, 'pausing'),
+  waiting: bothOf(storageCopy, 'waiting'),
   moving: bothOf(storageCopy, 'moving'),
   verifying: bothOf(storageCopy, 'verifying'),
   done: bothOf(storageCopy, 'done'),
   failed: bothOf(storageCopy, 'failed'),
+  cancelled: bothOf(storageCopy, 'cancelled'),
 }
 
 export function moveLabel(move: StorageMove) {
   if (move.state === 'moving' && move.mode === 'copy') return copyOf(storageCopy).copying
-  if (move.state === 'done' && move.mode === 'rename') return copyOf(storageCopy).done
-  if (move.state === 'done' && move.mode === 'copy') return copyOf(storageCopy).done
   return localized(MOVE_LABELS[move.state])
 }
 

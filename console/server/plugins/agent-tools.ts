@@ -19,6 +19,7 @@ import { watchToolMeta } from './created.ts'
 import { isGlobal, type PluginHost, type PluginTarget } from './host.ts'
 import { proxyHttp } from './proxy.ts'
 import { filterToolsList, isToolsList, readBody } from './tool-audience.ts'
+import { ToolSubjects, toolCallsIn } from './tool-subjects.ts'
 
 export const AGENT_MCP_PREFIX = '/agent/mcp/'
 const BEARER = /^Bearer\s+(\S+)\s*$/i
@@ -152,6 +153,7 @@ export class AgentTools {
   readonly #fetchTools: ToolTitleFetch
   readonly #titles = new Map<string, Map<string, string>>()
   readonly #loading = new Set<string>()
+  readonly #subjects = new ToolSubjects()
   turnOf: TurnOf | null
   audiencesOf: AudiencesOf | null
   onCreated: ((notice: CreatedNotice) => void) | null
@@ -188,6 +190,10 @@ export class AgentTools {
     const server = name.slice(0, slash)
     const titles = server === CONSOLE_MCP_NAME ? this.console?.titles : this.#titles.get(server)
     return titles?.get(name.slice(slash + 1)) ?? null
+  }
+
+  toolSubject(threadId: string, name: string, input: string) {
+    return this.#subjects.find(threadId, name, input)
   }
 
   passive(item: ThreadItem) {
@@ -265,9 +271,15 @@ export class AgentTools {
         ...(turnId ? { [TURN_ID_HEADER]: turnId } : {}),
       },
       onResponse: (response) => {
-        if (!turnId) return
-        watchToolMeta(response, ({ targets, cards }) => {
+        const calls = toolCallsIn(body)
+        if (!turnId && !calls.length) return
+        watchToolMeta(response, ({ targets, cards, subjects }) => {
           const { projectId, threadId } = grant
+          for (const { id, subject } of subjects) {
+            const call = calls.find((candidate) => candidate.id === id)
+            if (call) this.#subjects.remember(threadId, `${pluginId}/${call.name}`, call.args, subject)
+          }
+          if (!turnId) return
           if (targets.length) this.onCreated?.({ projectId, threadId, turnId, targets })
           for (const card of cards)
             if (windowPlugin(card.window) === pluginId)

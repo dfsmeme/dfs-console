@@ -13,7 +13,7 @@ Panels are about getting the logic straight and staying easy to change.
 ## Style
 
 - Read "Split into panels" (rough) as in "Main style and hard rules": split the way it says; where it says nothing, follow "What each panel holds"
-- When the user changes the main style after the split, don't split again automatically: look over the existing panels with the new style and say in your reply which panels may need splitting again and why
+- When the user changes the main style after the split, don't split again automatically: look over the existing panels with the new style and note which panels may need splitting again and why
 
 ## Starting from a recording
 
@@ -25,7 +25,7 @@ When the user recorded the voiceover first and wants you to take the script from
 - Once the script is written, go on to split it; don't wait for the user to check the script first
 - Give every voiceover sentence its take (take: this recording's asset ID and the sentence's start and end in the recording, from the transcript's sentence times, using the kept take). One sentence matches one part only: when a transcribed sentence contains a flub or retake to cut, set start and end to avoid it (to cut down to a word, see each word's start with words in transcribe_asset); when a voiceover sentence needs two non-adjacent parts of the recording, split it into two sentences
 - Don't link the recording as an image material; image materials are visuals only
-- Say in your reply that the script is machine-transcribed, and list which words you changed and which you're unsure of; where you couldn't decide which take to use (several complete, differing only in tone), say which sentences, which take you picked and where the other is, and ask the user to check
+- Note that the script is machine-transcribed, listing which words you changed and which you're unsure of; where you couldn't decide which take to use (several complete, differing only in tone), state which sentences, which take you picked and where the other is, and ask the user to check
 
 ## What each panel holds
 
@@ -34,7 +34,7 @@ When the user recorded the voiceover first and wants you to take the script from
   - Visual description: what is on screen in this part and what appears at which word, e.g. the presenter on camera, which step of the screen recording to cut to, labels for a few tools popping up
   - Image materials: which image or which part of a screen recording goes with it; link the ones the project or the asset library has; for ones that don't exist yet, say what to shoot or record
   - Notes: pacing, things to watch
-- After splitting or changing, every sentence of the script must land in some panel's voiceover (the result's and get_storyboard's unplaced lists the ones that haven't); add them before replying. Without a script, write what the user says, using the user's own words for the voiceover
+- After splitting or changing, every sentence of the script must land in some panel's voiceover (the result's and get_storyboard's unplaced lists the ones that haven't); fill in any missing ones first. Without a script, write what the user says, using the user's own words for the voiceover
 
 ## A part of an image material
 

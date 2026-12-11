@@ -47,6 +47,6 @@ describe('浏览本机目录', () => {
       ok: false,
       error: `目录不存在：${path.join(scratch.dir, 'nope')}`,
     })
-    expect(browseDirectory('relative')).toEqual({ ok: false, error: '需为绝对路径（以 / 或 ~ 开头）' })
+    expect(browseDirectory('relative')).toEqual({ ok: false, error: '需填写绝对路径（以 / 或 ~ 开头）' })
   })
 })

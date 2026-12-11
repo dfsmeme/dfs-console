@@ -29,7 +29,7 @@ An effect is a piece of motion kept in the effect library: the description is th
   - Keep the effect's key points: the structure of the animation, how it unfolds over time, how it follows the voiceover or time
   - What the key points don't cover (colours, fonts, texture, how tight the pacing is) follows this panel's stacked styles (main style, hung looks, style notes; read them the way the skills "Design shots" and "Build the sample" stack styles)
   - When the effect's signature is a colour, font or the like (the description says that's what makes it stand out), you judge whether to keep it: if kept, say why; if not, say what from the style replaced it
-  - Brand styles and hard rules still can't be overridden: voiceover only taken word for word from the script, size as in the storyboard, nothing that must be seen where portrait platform UI covers it, the sample as one timeline for the whole video, shots with markers
+  - Brand styles and hard rules must still be kept (as in "Main style and hard rules")
 - What changes is the project's own work (keyframes, the sample's code): change it the way shots and the sample are normally changed; don't start a separate copy
 - Set the description's tunable parameters for this shot's content and duration, and say what values you used
 
@@ -41,11 +41,6 @@ The test bench is HyperFrames (one GSAP main timeline); the project's engine may
 - Remotion: port the description and demo to Remotion's style, computing every frame from the current frame (useCurrentFrame, interpolate, spring and the like), without GSAP playing by itself, CSS animations and transitions, requestAnimationFrame or timers; randomness uses Remotion's random(seed); convert each beat the demo times in seconds into frames (seconds × frame rate)
 - For both: scrubbing previews and frame-by-frame rendering draw the same, and the same frame drawn twice is the same
 
-## Reply
+## What to report
 
-After the change, write these subsections separately in your reply (titles as below; leave out sections with nothing in them):
-
-- Referenced effect: which effect (name) and which shots changed
-- Kept from the effect: which things (e.g. "three cards stacking in one after another, each offset by 0.35 s, the previous one shrinking back")
-- Changed to the style: which things (e.g. "the cards' colours and font switched to the main style's dark background and headline font", "the placeholder body text replaced by the three steps from the voiceover"); if the effect's signature was kept, say why
-- Given up for brand and hard rules: what from the effect
+After the change, report which effect was referenced and which shots changed, what was kept from the effect, what was adapted to the style (and why if the effect's signature was kept), and what was given up for brand and hard rules (skip empty items).

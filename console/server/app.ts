@@ -25,16 +25,20 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import {
   type AddProjectResponse,
+  type BrowsePlacesResponse,
   CONSOLE_SETTINGS,
   type CreateProjectResponse,
   type DeleteProjectResponse,
   type DeleteThreadResponse,
   type DesktopInfo,
   type DeviceSummary,
+  type DirectoryCheckResponse,
   HANDOFF_CARD_LIMIT,
   type HandOffResponse,
   type LastReply,
   type LocatedFile,
+  type MakeDirectoryResponse,
+  type NativePickResponse,
   type NoticeState,
   type OpenProjectResponse,
   type PairResponse,
@@ -43,18 +47,21 @@ import {
   type ProjectDeletePreviewResponse,
   type ProjectList,
   type ProvidersResponse,
+  type Reachability,
   type SendMessageResponse,
   type SessionInfo,
   type SettingResponse,
   type SettingRestartResponse,
   type StorageChangeResponse,
+  type StorageOldResponse,
+  type StoragePlanResponse,
   type ThreadChangeResponse,
   type ThreadDeletePreview,
   type UpdateProviderResponse,
 } from '../shared/api.ts'
 import { firstSentence } from '../shared/first-sentence.ts'
 import type { ProviderRegistry } from './agents/registry.ts'
-import { browseDirectory } from './browse.ts'
+import { browseDirectory, browsePlaces, checkDirectory, expandedStart, makeDirectory } from './browse.ts'
 import type { Climbs } from './climbs/climbs.ts'
 import { mountClimbRoutes } from './climbs/routes.ts'
 import { type CodexAuthRoutesDeps, codexAuthRoutes } from './codex-auth-routes.ts'
@@ -62,13 +69,16 @@ import type { Connections } from './connections.ts'
 import { claimLanguage } from './console-settings.ts'
 import { forwardedProto, sessionCookie } from './cookies.ts'
 import { appCopy } from './copy/app.ts'
+import { browseCopy } from './copy/browse.ts'
 import { type Database, transaction } from './db.ts'
 import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
 import type { MediaStore } from './media.ts'
+import { isLoopbackHost, type NativePicker } from './native-picker.ts'
 import type { Onboarding } from './onboarding.ts'
 import { type Orchestrator, OrchestratorError } from './orchestrator/orchestrator.ts'
 import { type ConsumeFailure, consumePairingCode, issuePairingCode } from './pairing-codes.ts'
-import { type PairingOrigins, pairingOffer } from './pairing-links.ts'
+import { pairingOffer } from './pairing-links.ts'
+import { HOST_PLATFORM } from './paths.ts'
 import type { PluginHost } from './plugins/host.ts'
 import type { ProjectCreator } from './project-creation.ts'
 import type { ProjectDeletion } from './project-deletion.ts'
@@ -94,12 +104,13 @@ export interface AppDeps {
   home?: string
   registry: ProviderRegistry
   media?: Pick<MediaStore, 'read'>
-  storage?: Pick<Storage, 'status' | 'change'>
+  storage?: Pick<Storage, 'status' | 'change' | 'plan' | 'decide' | 'removeOld' | 'placeProblem'>
+  nativePicker?: Pick<NativePicker, 'pick'> | null
   deletion?: Pick<ProjectDeletion, 'preview' | 'delete' | 'retry'>
   climbs?: Climbs
   orchestrator?: Pick<Orchestrator, 'handOff'>
   codexAuth?: CodexAuthRoutesDeps
-  pairingOrigins?: () => PairingOrigins
+  reachability?: () => Reachability
   onboarding?: Pick<Onboarding, 'report' | 'markSeen'>
   hostName?: string
   desktop?: { switchToClient: () => void } | null
@@ -189,6 +200,13 @@ const DefaultsBody = z.object({
   effort: Effort.optional(),
 })
 const StorageBody = z.object({ dir: z.string().trim().min(1).max(4096) })
+const StorageWaitBody = z.object({ wait: z.boolean() })
+const BrowseCheckBody = z.object({
+  path: z.string().trim().min(1).max(4096),
+  purpose: z.enum(['storage', 'projects', 'config', 'project', 'read', 'write']),
+})
+const MakeDirectoryBody = z.object({ parent: z.string().trim().min(1).max(4096), name: z.string().max(255) })
+const NativePickBody = z.object({ start: z.string().max(4096).optional() })
 const DeleteProjectBody = z.object({ confirm: z.string().max(500) })
 const SettingBody = z.object({ value: z.unknown() }).refine((body) => body.value !== undefined)
 const LanguageClaimBody = z.object({ language: Language })
@@ -225,11 +243,12 @@ export function createApp({
   home = homedir(),
   media,
   storage,
+  nativePicker,
   deletion,
   climbs,
   orchestrator,
   codexAuth,
-  pairingOrigins,
+  reachability,
   hostName = hostname(),
   desktop = null,
   onboarding,
@@ -319,10 +338,15 @@ export function createApp({
 
   mountUpdateRoutes(app, updates)
 
+  app.get('/reachability', (c) => {
+    if (!reachability) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
+    return c.json(reachability())
+  })
+
   app.post('/devices/pair', (c) => {
-    if (!pairingOrigins) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
+    if (!reachability) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
     const { code, expiresAt } = issuePairingCode(db)
-    return c.json(pairingOffer(pairingOrigins(), code, expiresAt))
+    return c.json(pairingOffer(reachability(), code, expiresAt))
   })
 
   app.post('/devices/:id/revoke', (c) => {
@@ -391,6 +415,27 @@ export function createApp({
     return c.json((await storage.change(body.data.dir)) satisfies StorageChangeResponse)
   })
 
+  app.post('/storage/plan', async (c) => {
+    if (!storage) return c.json({ error: copyOf(appCopy).noStorage }, 404)
+    const body = StorageBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json((await storage.plan(body.data.dir)) satisfies StoragePlanResponse)
+  })
+
+  app.post('/storage/wait', async (c) => {
+    if (!storage) return c.json({ error: copyOf(appCopy).noStorage }, 404)
+    const body = StorageWaitBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json({ ok: storage.decide(body.data.wait) })
+  })
+
+  app.post('/storage/old/remove', async (c) => {
+    if (!storage) return c.json({ error: copyOf(appCopy).noStorage }, 404)
+    const body = StorageBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json((await storage.removeOld(body.data.dir)) satisfies StorageOldResponse)
+  })
+
   app.get('/projects', (c) =>
     c.json({
       projects: projects.list(),
@@ -451,6 +496,48 @@ export function createApp({
   })
 
   app.get('/browse', (c) => c.json(browseDirectory(c.req.query('path') ?? '~/', home)))
+
+  const nativeHere = (host: string | undefined) => Boolean(nativePicker) && isLoopbackHost(host)
+
+  app.get('/browse/places', (c) =>
+    c.json({
+      platform: HOST_PLATFORM,
+      home,
+      places: browsePlaces(home),
+      native: nativeHere(c.req.header('host')),
+    } satisfies BrowsePlacesResponse),
+  )
+
+  app.post('/browse/check', async (c) => {
+    const body = BrowseCheckBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json(
+      checkDirectory(body.data.path, body.data.purpose, {
+        home,
+        storageProblem: storage ? (dir) => storage.placeProblem(dir) : undefined,
+      }) satisfies DirectoryCheckResponse,
+    )
+  })
+
+  app.post('/browse/mkdir', async (c) => {
+    const body = MakeDirectoryBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).noDir }, 400)
+    return c.json(makeDirectory(body.data.parent, body.data.name, home) satisfies MakeDirectoryResponse)
+  })
+
+  app.post('/browse/native', async (c) => {
+    if (!nativePicker || !nativeHere(c.req.header('host'))) {
+      return c.json({ ok: false, error: copyOf(browseCopy).nativeUnavailable } satisfies NativePickResponse, 403)
+    }
+    const body = NativePickBody.safeParse(await readBody(c))
+    const start = expandedStart(body.success ? body.data.start : undefined, home)
+    const result = await nativePicker.pick(start, copyOf(browseCopy).nativeTitle)
+    if (result.ok) return c.json(result satisfies NativePickResponse)
+    return c.json({
+      ok: false,
+      error: result.busy ? copyOf(browseCopy).nativeBusy : copyOf(browseCopy).nativeFailed(result.error),
+    } satisfies NativePickResponse)
+  })
 
   app.get('/projects/new', (c) => c.json(creator.info()))
 

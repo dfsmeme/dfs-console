@@ -1,4 +1,4 @@
-import { copyOf, localized } from '@dfs/contracts'
+import { copyOf, localized, type StyleTier } from '@dfs/contracts'
 import { Check, ChevronRight, PenLine, X } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { ErrorText } from '@/components/error-text'
@@ -24,6 +24,7 @@ import { clock } from '../../../shared/versions'
 import { proposalsCopy } from '../copy/library/proposals'
 import { useCopy } from '../lib/language'
 import { TextDiffView } from './text-diff-view'
+import { TierTag } from './tier-lines'
 
 const STALE_TEXT = (): string => copyOf(proposalsCopy).stale
 
@@ -137,7 +138,7 @@ export function ProposalSources({
   )
 }
 
-function Change({ proposal, text }: { proposal: StyleProposal; text: string }) {
+function Change({ proposal, text, tier }: { proposal: StyleProposal; text: string; tier: StyleTier | null }) {
   if (isExampleKind(proposal.kind))
     return (
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
@@ -168,7 +169,13 @@ function Change({ proposal, text }: { proposal: StyleProposal; text: string }) {
     )
   if (proposal.status === 'pending') {
     const before = proposal.current ?? ''
-    const after = appliedText(before, proposal.find, text, proposal.conflict)
+    const after = appliedText(
+      before,
+      proposal.find,
+      text,
+      proposal.conflict,
+      tier ? { tier, fallback: proposal.sectionTier } : null,
+    )
     if (after !== null) return <TextDiffView before={before} after={after} />
   }
   return (
@@ -209,6 +216,7 @@ export function ProposalItem({
   const copy = useCopy(proposalsCopy)
 
   const [editing, setEditing] = useState<string | null>(null)
+  const [tier, setTier] = useState<StyleTier | null>(proposal.tier)
   const [busy, setBusy] = useState<'adopt' | 'reject' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const pending = proposal.status === 'pending'
@@ -232,7 +240,14 @@ export function ProposalItem({
       setBusy(null)
     }
   }
-  const adopt = () => void decide('adopt', () => adoptProposal(proposal.id, editing === null ? undefined : editing))
+  const adopt = () =>
+    void decide('adopt', () =>
+      adoptProposal(
+        proposal.id,
+        editing === null ? undefined : editing,
+        tier !== proposal.tier ? (tier ?? undefined) : undefined,
+      ),
+    )
   const reject = () => void decide('reject', () => rejectProposal(proposal.id))
 
   return (
@@ -245,6 +260,7 @@ export function ProposalItem({
         <Badge variant={proposal.kind === 'counter' ? 'error' : 'secondary'} className="shrink-0">
           {localized(PROPOSAL_KIND_NAMES[proposal.kind])}
         </Badge>
+        {tier ? <TierTag tier={tier} disabled={!pending || busy !== null} onChange={setTier} /> : null}
         <span className="min-w-0 truncate text-sm">
           {proposalWords(proposal)} {copy.dotOpen}
           {sectionName}
@@ -267,7 +283,7 @@ export function ProposalItem({
           data-proposal-edit
         />
       ) : null}
-      <Change proposal={proposal} text={text} />
+      <Change proposal={proposal} text={text} tier={tier} />
       {proposal.stale ? <p className="text-warning-foreground text-xs">{STALE_TEXT()}</p> : null}
       {proposal.conflict ? (
         <p className="text-warning-foreground text-xs wrap-anywhere" data-proposal-conflict>

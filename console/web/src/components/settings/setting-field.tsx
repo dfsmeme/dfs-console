@@ -1,14 +1,18 @@
 import { localized } from '@dfs/contracts'
+import { FolderOpen } from 'lucide-react'
 import { type ChangeEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { ErrorText } from '@/components/error-text'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { openDirectoryPicker } from '@/lib/directory-picker'
 import { useCachedProjectList } from '@/lib/projects'
 import { resetSetting, saveSetting, shownSettingValue } from '@/lib/settings'
 import { cn } from '@/lib/utils'
 import type { SettingInfo, SettingJson, SettingNote, SettingValue } from '../../../../shared/api'
+import { directoryPickerCopy } from '../../copy/components/directory-picker/directory-picker'
 import { settingFieldCopy } from '../../copy/components/settings/setting-field'
 import { useCopy } from '../../lib/language'
 import { SettingResetButton, SettingsRow } from './settings-layout'
@@ -172,8 +176,44 @@ function SettingControl(props: ControlProps) {
         />
       )
     case 'string':
+      if (setting.pick) return <PickedDirInput {...props} />
       return <DraftInput {...props} type="text" parse={(draft) => draft} className="@min-[32rem]/settings-row:w-80" />
   }
+}
+
+function PickedDirInput(props: ControlProps) {
+  const copy = useCopy(settingFieldCopy)
+  const pickerCopy = useCopy(directoryPickerCopy)
+  const { setting, disabled, onSave } = props
+  const home = useCachedProjectList()?.home ?? null
+  const value = typeof setting.value === 'string' ? setting.value : ''
+  const fallback = typeof setting.defaultValue === 'string' ? setting.defaultValue : ''
+  const pick = async () => {
+    const path = await openDirectoryPicker({
+      title: localized(setting.label),
+      purpose: setting.pick ?? 'read',
+      confirmLabel: pickerCopy.choose,
+      start: value || fallback || home,
+      current: value || null,
+      defaultPath: fallback || null,
+    })
+    if (path) await onSave(path)
+  }
+  return (
+    <div className="flex w-full min-w-0 gap-2 @min-[32rem]/settings-row:w-96">
+      <DraftInput {...props} type="text" parse={(draft) => draft} className="min-w-0 flex-1" />
+      <Button
+        variant="outline"
+        disabled={disabled}
+        onClick={() => void pick()}
+        aria-label={copy.chooseFor(localized(setting.label))}
+        data-setting-pick={setting.key}
+      >
+        <FolderOpen aria-hidden="true" />
+        <span className="max-sm:sr-only">{copy.choose}</span>
+      </Button>
+    </div>
+  )
 }
 
 export function SettingNoteLine({ note }: { note: SettingNote }) {

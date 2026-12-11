@@ -75,6 +75,7 @@ type Fields = Record<string, unknown>
 type Spawn = (executable: string, env: Env, handlers: RpcHandlers, args: string[]) => CodexProcess
 
 const STATUS_TTL_MS = 60_000
+export const AGY_CATALOG_TTL_MS = 24 * 60 * 60_000
 const REQUEST_TIMEOUT_MS = 30_000
 const CANCEL_TIMEOUT_MS = 10_000
 const RETRY_NOTICE = /^\s*⚠ Model produced invalid output\.\s*$/
@@ -641,6 +642,8 @@ interface Catalog {
   defaultModel: string | null
   loggedIn: boolean
   problem: string | null
+  version: string | null
+  at: number
 }
 
 export class AntigravityProvider implements AgentProvider {
@@ -648,6 +651,7 @@ export class AntigravityProvider implements AgentProvider {
   readonly #spawn: Spawn
   readonly #config: () => SessionConfig
   readonly #probeDir: string
+  readonly #now: () => number
   readonly #connections = new Map<string, AgyConnection>()
   readonly #starting = new Map<string, Promise<AgyConnection>>()
   readonly #allSessions = new Set<AntigravitySession>()
@@ -659,7 +663,9 @@ export class AntigravityProvider implements AgentProvider {
   #checking: { generation: number; promise: Promise<ProviderStatus> } | null = null
   #generation = 0
 
-  constructor(options: { env?: Env; spawn?: Spawn; config?: () => SessionConfig; probeDir?: string } = {}) {
+  constructor(
+    options: { env?: Env; spawn?: Spawn; config?: () => SessionConfig; probeDir?: string; now?: () => number } = {},
+  ) {
     const env = options.env ?? process.env
     this.#spawn =
       options.spawn ??
@@ -667,6 +673,7 @@ export class AntigravityProvider implements AgentProvider {
         spawnJsonRpc(executable, spawnEnv, handlers, args, { name: 'agy acp', jsonrpc: true }))
     this.#config = options.config ?? (() => defaultSessionConfig('antigravity', env))
     this.#probeDir = options.probeDir ?? tmpdir()
+    this.#now = options.now ?? Date.now
   }
 
   config() {
@@ -814,7 +821,7 @@ export class AntigravityProvider implements AgentProvider {
 
   async status(options: { refresh?: boolean } = {}) {
     const cached = this.#status
-    if (!options.refresh && cached && Date.now() - cached.at < STATUS_TTL_MS) return cached.value
+    if (!options.refresh && cached && this.#now() - cached.at < STATUS_TTL_MS) return cached.value
     if (options.refresh) this.#catalog = null
     const generation = this.#generation
     if (this.#checking?.generation !== generation) {
@@ -827,13 +834,22 @@ export class AntigravityProvider implements AgentProvider {
       this.#checking = checking
     }
     const value = await this.#checking.promise
-    if (generation === this.#generation) this.#status = { at: Date.now(), value }
+    if (generation === this.#generation) this.#status = { at: this.#now(), value }
     return value
   }
 
-  async #catalogFor(config: SessionConfig): Promise<Catalog> {
+  async #catalogFor(config: SessionConfig, version: string | null): Promise<Catalog> {
     const known = this.#catalog
-    if (known && known.fingerprint === config.fingerprint && known.loggedIn) return known
+    if (
+      known &&
+      known.fingerprint === config.fingerprint &&
+      known.loggedIn &&
+      known.version === version &&
+      this.#now() - known.at < AGY_CATALOG_TTL_MS
+    )
+      return known
+    const idle = this.#connections.get(config.fingerprint)
+    if (idle && ![...idle.members].some((session) => session.busy)) this.#retire(idle)
     const conn = await this.connect(config)
     mkdirSync(this.#probeDir, { recursive: true })
     let catalog: Catalog
@@ -846,7 +862,14 @@ export class AntigravityProvider implements AgentProvider {
       const id = text(created.sessionId)
       if (id) conn.rpc.request('session/close', { sessionId: id }).catch(() => {})
       this.noteTier(agyTier(created))
-      catalog = { fingerprint: config.fingerprint, ...agyCatalogModels(created), loggedIn: true, problem: null }
+      catalog = {
+        fingerprint: config.fingerprint,
+        ...agyCatalogModels(created),
+        loggedIn: true,
+        problem: null,
+        version,
+        at: this.#now(),
+      }
     } catch (error) {
       if (!agyNeedsLogin(error)) throw error
       catalog = {
@@ -855,6 +878,8 @@ export class AntigravityProvider implements AgentProvider {
         defaultModel: null,
         loggedIn: false,
         problem: AGY_LOGIN_HINT(),
+        version,
+        at: this.#now(),
       }
     }
     this.#catalog = catalog
@@ -886,7 +911,7 @@ export class AntigravityProvider implements AgentProvider {
     const found = { ...base, installed: true, executable, version }
     if (version && agyVersionTooOld(version)) return { ...found, problem: agyOutdatedHint(version) }
     try {
-      const catalog = await this.#catalogFor(config)
+      const catalog = await this.#catalogFor(config, version)
       return {
         ...found,
         loggedIn: catalog.loggedIn,

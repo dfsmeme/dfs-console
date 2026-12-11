@@ -1,17 +1,6 @@
-import { copyOf } from '@dfs/contracts'
-import { projectText, REMOVED_PROJECT, UNKNOWN_PROJECT_HINT } from '../../../shared/project-text'
-import { projectNameCopy } from '../copy/library/project-name'
+import { originText, projectText, REMOVED_PROJECT, UNKNOWN_PROJECT_HINT } from '../../../shared/project-text'
 
-export const IMPORTED_ORIGIN = (): string => copyOf(projectNameCopy).fromFolder
-export const DIRECT_ORIGIN = (): string => copyOf(projectNameCopy).directUpload
-
-export function originText(
-  asset: { projectId: string | null; projectName: string | null; imported: boolean },
-  namesKnown: boolean,
-) {
-  if (asset.projectId) return projectText(asset.projectName, namesKnown)
-  return asset.imported ? IMPORTED_ORIGIN() : DIRECT_ORIGIN()
-}
+export { originText }
 
 export function projectHint(name: string, dir: string | null) {
   return dir ? `${name} · ${dir}` : name

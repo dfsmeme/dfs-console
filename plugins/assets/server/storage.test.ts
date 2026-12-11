@@ -68,4 +68,41 @@ describe('存储的闸门', () => {
     await waiting
     expect(resumed).toBe(true)
   })
+
+  it('报出在跑的写入：名字、能不能打断', async () => {
+    const storage = gate()
+    let release = () => {}
+    const steady = storage.write(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    const upload = storage.write(
+      (_root, signal) => new Promise<void>((_r, reject) => signal.addEventListener('abort', reject)),
+      {
+        abortable: true,
+        label: '上传',
+      },
+    )
+    expect(storage.tasks).toEqual([
+      { label: '写入素材', interruptible: false },
+      { label: '上传', interruptible: true },
+    ])
+    const paused = storage.apply({ config, moving: true })
+    await expect(upload).rejects.toSatisfy(isMovingError)
+    release()
+    await steady
+    await paused
+    expect(storage.tasks).toEqual([])
+  })
+
+  it('换目录时停读：开着的读收到中止，搬完换一个新的', async () => {
+    const storage = gate()
+    const before = storage.readSignal()
+    await storage.apply({ config, moving: true })
+    expect(before.aborted).toBe(true)
+    await storage.apply({ config: { ...config, dir: '/big' }, moving: false })
+    expect(storage.readSignal().aborted).toBe(false)
+  })
 })

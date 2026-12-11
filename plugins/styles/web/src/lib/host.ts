@@ -8,6 +8,7 @@ import {
   type PageAction,
   parseHostMessage,
   parseHostResponse,
+  REF_DROPPED,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_MODAL_CHANGED,
@@ -29,6 +30,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
 import { createModalStack } from './host-modal'
 import { followHostLocale } from './language'
+import { refDropped } from './ref-drag'
 import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from './view-layout'
 
 export const embedded = typeof window !== 'undefined' && window.parent !== window
@@ -58,6 +60,10 @@ function onHostMessage(event: MessageEvent) {
     return
   }
   const message = parseHostMessage(event.data)
+  if (message?.method === REF_DROPPED) {
+    refDropped(message.params.token)
+    return
+  }
   if (message?.method === MODAL_DISMISS) {
     modals.dismiss(message.params.reason)
     return

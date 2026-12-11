@@ -15,10 +15,6 @@ export const CHECK_WAIT_LIMIT_SECONDS = 50
 export const CHECK_WAIT_DEFAULT_SECONDS = 45
 const DEFAULT_COMPOSITION = 'Main'
 
-export function checkInstructions() {
-  return say().k260(CHECK_VIDEO)
-}
-
 export interface CheckTools {
   manager: CheckManager
   project(): EngineProject | null
@@ -52,7 +48,7 @@ export function checkTool(): Tool {
   return {
     name: CHECK_VIDEO,
     title: agentCopy(toolTitlesCopy).metricCheck,
-    description: [say().k254, say().k253, say().k252, say().k251(CHECK_LIMIT_MS / 60000)].join(''),
+    description: [say().k254, say().k253, say().k251(CHECK_LIMIT_MS / 60000)].join(''),
     inputSchema: {
       type: 'object',
       properties: {

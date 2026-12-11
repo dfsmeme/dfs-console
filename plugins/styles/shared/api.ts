@@ -1,4 +1,4 @@
-import type { StyleBrief } from '@dfs/contracts'
+import type { StyleBrief, StyleTier } from '@dfs/contracts'
 import { copyOf, type LocalizedText } from '@dfs/contracts'
 import { apiCopy } from './copy/api.ts'
 
@@ -261,6 +261,8 @@ export interface StyleProposal extends ProposalBrief {
   section: string
   find: string | null
   text: string
+  tier: StyleTier | null
+  sectionTier: StyleTier
   conflict: ProposalConflict | null
   example: { kind: ExampleKind; size: number } | null
   exampleId: string | null
@@ -282,6 +284,7 @@ export type ProposalResult = { ok: true; proposal: StyleProposal } | { ok: false
 
 export interface AdoptBody {
   text?: string
+  tier?: StyleTier
 }
 
 export interface VersionExample extends StyleExample {

@@ -1,6 +1,6 @@
 import type { StyleBrief } from '@dfs/contracts'
 import { copyOf } from '@dfs/contracts'
-import { ClipboardCopy, Copy, FileText, Palette, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
+import { ClipboardCopy, Copy, FileText, MessageSquarePlus, Palette, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ErrorText } from '@/components/error-text'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@/components/item-menu'
@@ -13,10 +13,14 @@ import { LibrarySwitch } from '@/effects/library-switch'
 import { copyStyle, draftCoverUrl, fetchLibrary } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { embedded, usePageActions } from '@/lib/host'
+import { type RefDragProps, refDragProps, useCanDragRefs } from '@/lib/ref-drag'
+import { CAN_REFER, referInChat } from '@/lib/refer'
+import { styleCard } from '@/lib/refer-card'
 import { useContextMenu } from '@/lib/use-context-menu'
 import { navigate, opensAsPage, styleView } from '@/lib/view-state'
 import type { DraftBrief } from '../../../shared/api'
 import { lookSummary } from '../../../shared/sentence'
+import { referCopy } from '../copy/lib/refer'
 import { wallCopy } from '../copy/library/wall'
 import { useCopy } from '../lib/language'
 import { AreaFailure, AreaNone, AreaWait } from './area'
@@ -29,6 +33,7 @@ import { ShownCover } from './shown-cover'
 const HOST_PAGE = embedded && opensAsPage(embedded, window.location.search)
 const STYLE_MENU_ATTR = 'data-style-menu'
 const NO_LOOK = (): string => copyOf(wallCopy).lookEmpty
+const referLabel = (): string => copyOf(referCopy).refer
 const WALL_GRID =
   'grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-3 p-4 @min-[90rem]:grid-cols-[repeat(auto-fill,minmax(22rem,1fr))] @min-[135rem]:grid-cols-[repeat(auto-fill,minmax(26rem,1fr))]'
 
@@ -83,6 +88,14 @@ function StyleMenu({
                 action="open"
                 onRun={() => void navigate(styleView(item.id))}
               />
+              {CAN_REFER ? (
+                <ItemMenuEntry
+                  icon={MessageSquarePlus}
+                  label={referLabel()}
+                  action="refer"
+                  onRun={() => referInChat(styleCard(item))}
+                />
+              ) : null}
               <ItemMenuEntry icon={Copy} label={tx.duplicate} action="copy" onRun={() => copyAsNew(item.id)} />
               <ItemMenuEntry
                 icon={ClipboardCopy}
@@ -139,7 +152,7 @@ function DraftCard({ draft }: { draft: DraftBrief }) {
   )
 }
 
-function Card({ item, curating }: { item: StyleBrief; curating: boolean }) {
+function Card({ item, curating, drag }: { item: StyleBrief; curating: boolean; drag: RefDragProps | null }) {
   const tx = useCopy(wallCopy)
 
   const sentence = lookSummary(item.look)
@@ -149,6 +162,7 @@ function Card({ item, curating }: { item: StyleBrief; curating: boolean }) {
       onClick={() => void navigate(styleView(item.id))}
       data-card={item.id}
       {...{ [STYLE_MENU_ATTR]: item.id }}
+      {...drag}
       className={CARD_CLASS}
     >
       <span className="flex aspect-video w-full items-center justify-center overflow-hidden border-b bg-muted">
@@ -178,6 +192,7 @@ export function Wall({ revision }: { revision: number }) {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const menu = useContextMenu(STYLE_MENU_ATTR)
+  const canDrag = useCanDragRefs(CAN_REFER)
   const [deleting, setDeleting] = useState<StyleBrief | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -261,6 +276,13 @@ export function Wall({ revision }: { revision: number }) {
                   key={item.id}
                   item={item}
                   curating={drafts.some((draft) => draft.kind === 'package' && draft.id === item.id)}
+                  drag={
+                    canDrag
+                      ? refDragProps({ kind: 'style', id: item.id, label: styleCard(item).title }, () =>
+                          referInChat(styleCard(item)),
+                        )
+                      : null
+                  }
                 />
               ))}
             </div>

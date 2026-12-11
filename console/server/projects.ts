@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, sep } from 'node:path'
-import { copyOf, type Engine, newProjectId, ProjectId, projectEngine } from '@dfs/contracts'
+import { basename, join } from 'node:path'
+import { copyOf, type Engine, isInsideHostPath, newProjectId, ProjectId, projectEngine } from '@dfs/contracts'
 import type { ProjectSummary } from '../shared/api.ts'
 import { tildePath } from '../shared/home-path.ts'
 import { projectsCopy } from './copy/projects.ts'
 import type { Database } from './db.ts'
-import { absolutePath, NOT_ABSOLUTE } from './paths.ts'
+import { absolutePath, HOST_PLATFORM, NOT_ABSOLUTE } from './paths.ts'
 
 export const PROJECT_FILE = join('.dfs', 'project.json')
 
@@ -87,8 +87,8 @@ function isDirectory(dir: string) {
   }
 }
 
-export function isInside(dir: string, parent: string) {
-  return dir === parent || dir.startsWith(parent.endsWith(sep) ? parent : parent + sep)
+export function isInside(dir: string, parent: string, platform = HOST_PLATFORM) {
+  return isInsideHostPath(dir, parent, platform)
 }
 
 function compareNames(a: string, b: string) {

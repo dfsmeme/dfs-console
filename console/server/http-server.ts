@@ -4,6 +4,7 @@ import { acceptLanguageOf, copyOf, type Language, SANDBOX_GRANT_HEADER } from '@
 import { isClientUserAgent } from '@dfs/contracts/desktop'
 import { getRequestListener } from '@hono/node-server'
 import type { Hono } from 'hono'
+import type { ConsoleAddress } from '../shared/api.ts'
 import type { AppEnv } from './app.ts'
 import { compressResponses } from './compression.ts'
 import type { Connections } from './connections.ts'
@@ -12,7 +13,7 @@ import { httpServerCopy } from './copy/http-server.ts'
 import type { Database } from './db.ts'
 import { type Device, findDeviceBySession, TOUCH_INTERVAL_MS, touchDevice } from './devices.ts'
 import { type EventSockets, eventRouteOf } from './event-sockets.ts'
-import type { GatePages } from './gate-page.ts'
+import { type GatePages, lockedPage } from './gate-page.ts'
 import { isLoopbackRequest } from './listener.ts'
 import { isOriginAllowed, needsOriginCheck } from './origin.ts'
 import { type AgentTools, isAgentPath } from './plugins/agent-tools.ts'
@@ -33,6 +34,7 @@ export interface ConsoleServerDeps {
   connections: Connections
   eventSockets: Pick<EventSockets, 'upgrade'>
   pages: GatePages
+  currentAddress?: (host: string | undefined) => ConsoleAddress | null
   pageLanguage?: (acceptLanguage: string | undefined) => Language
   web: WebHandler
   agentTools?: Pick<AgentTools, 'handle'>
@@ -111,6 +113,7 @@ export function createConsoleServer({
   connections,
   eventSockets,
   pages,
+  currentAddress = () => null,
   pageLanguage = acceptLanguageOf,
   web,
   agentTools,
@@ -141,12 +144,14 @@ export function createConsoleServer({
     res.setHeader('set-cookie', sessionCookie(token, forwardedProto(req.headers) === 'https'))
   }
 
-  const pagesFor = (req: IncomingMessage) =>
-    pages[pageLanguage(typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : undefined)]
+  const languageOf = (req: IncomingMessage) =>
+    pageLanguage(typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : undefined)
+  const pagesFor = (req: IncomingMessage) => pages[languageOf(req)]
 
   const unauthorized = (req: IncomingMessage, res: ServerResponse, pathname: string) => {
     if (isApi(pathname)) send(res, 401, 'application/json', JSON.stringify({ error: PAIRING_NEEDED() }))
-    else if (wantsHtml(req)) send(res, 401, 'text/html', pagesFor(req).locked)
+    else if (wantsHtml(req))
+      send(res, 401, 'text/html', lockedPage(pages, languageOf(req), currentAddress(req.headers.host)))
     else send(res, 401, 'text/plain', PAIRING_NEEDED())
   }
 

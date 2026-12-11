@@ -33,7 +33,7 @@ export function usageHandoff(style: StyleDetail, sections: readonly SectionInfo[
     ...(stages.length ? [say().k38(stages.join(say().k30))] : []),
     say().k29(SKILL_LINE()),
   ]
-  return { title: copyOf(handOffCopy).style(style.name), text: lines.join('\n'), handoff: `style-${style.id}` }
+  return { title: copyOf(handOffCopy).style(style.name), text: lines.join('\n'), handoff: `style-task-${style.id}` }
 }
 
 export function staleText(stale: Pick<StaleSection, 'files' | 'chapters'>, language: Language = ambientLanguage()) {
@@ -54,7 +54,7 @@ export function checkHandoff(style: StyleDetail, sections: readonly SectionInfo[
     ...stale.map((stale) => say().k25(names.get(stale.section) ?? stale.section, staleText(stale))),
     say().k24(CHECK_LINE()),
   ]
-  return { title: copyOf(handOffCopy).style(style.name), text: lines.join('\n'), handoff: `style-${style.id}` }
+  return { title: copyOf(handOffCopy).style(style.name), text: lines.join('\n'), handoff: `style-task-${style.id}` }
 }
 
 export const CURATE_SKILL = (): string => say().k23

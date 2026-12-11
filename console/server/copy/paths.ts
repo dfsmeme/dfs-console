@@ -2,7 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const pathsCopy = bilingual({
   zh: {
-    notAbsolute: '需填写绝对路径（以 / 或 ~ 开头）',
     notDir: (shown: string | number | null | undefined) => `不是目录：${shown}`,
     missing: (shown: string | number | null | undefined) => `目录不存在：${shown}`,
     unreadable: (value: string | number | null | undefined, shown: string | number | null | undefined) =>
@@ -12,7 +11,6 @@ export const pathsCopy = bilingual({
     unknownReason: '原因未知',
   },
   en: {
-    notAbsolute: 'Enter an absolute path (starting with / or ~)',
     notDir: (shown: string | number | null | undefined) => `Not a folder: ${shown}`,
     missing: (shown: string | number | null | undefined) => `Folder not found: ${shown}`,
     unreadable: (value: string | number | null | undefined, shown: string | number | null | undefined) =>

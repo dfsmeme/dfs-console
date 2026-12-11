@@ -265,6 +265,36 @@ describe('工具返回里声明建了东西', () => {
     expect(events[0]?.type === 'created' && events[0].targets).toEqual(created['dfs/created'])
   })
 
+  it('记下工具的对象，按工具名和参数对上各家报的参数', async () => {
+    const [server] = c.agentTools.serversFor('thr_a', projectId)
+    const call = (id: number, args: unknown, result: unknown) =>
+      fetch(`${c.origin}${AGENT_MCP_PREFIX}echo?type=application%2Fjson`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(server?.headers ?? {}) },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: { name: 'add', arguments: args },
+          result,
+        }),
+      }).then((res) => res.text())
+    c.agentTools.turnOf = () => null
+    await call(1, { asset_id: 'ast_1', size: 2 }, { content: [], _meta: { 'dfs/subject': '录音_(0042).wav' } })
+    await call(2, { asset_id: 'ast_2' }, { content: [], isError: true, _meta: { 'dfs/subject': 'b.wav' } })
+    await until(() => c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_1","size":2}') !== null)
+    expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{\n  "size": "2",\n  "asset_id": "ast_1"\n}')).toBe(
+      '录音_(0042).wav',
+    )
+    expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_1","size":2,"path":null}')).toBe(
+      '录音_(0042).wav',
+    )
+    expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_2"}')).toBeNull()
+    expect(c.agentTools.toolSubject('thr_b', 'echo/add', '{"asset_id":"ast_1","size":2}')).toBeNull()
+    expect(c.agentTools.toolSubject('thr_a', 'echo/other', '{"asset_id":"ast_1","size":2}')).toBeNull()
+    expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_1","size":2,…')).toBeNull()
+  })
+
   it('不在一轮里、出错的结果、没声明的都不推', async () => {
     const events = createdEvents()
     c.agentTools.turnOf = () => null

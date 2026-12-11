@@ -5,6 +5,7 @@ import {
   LANGUAGE_CHANGED_EVENT,
   listSeparator,
   STYLE_COVER_BYTES_LIMIT,
+  STYLE_TIERS,
   StyleId,
   setAmbientLanguage,
 } from '@dfs/contracts'
@@ -639,7 +640,9 @@ export function createApp({ library, drafts, importer, stages, uses, threads, me
     const body = (await c.req.json().catch(() => null)) as AdoptBody | null
     if (body?.text !== undefined && typeof body.text !== 'string')
       return c.json({ ok: false, error: copyOf(appCopy).needText } satisfies ProposalResult)
-    return c.json(library.adopt(c.req.param('id'), body?.text) satisfies ProposalResult, 200, NO_CACHE)
+    if (body?.tier !== undefined && !STYLE_TIERS.includes(body.tier))
+      return c.json({ ok: false, error: copyOf(appCopy).badTier } satisfies ProposalResult)
+    return c.json(library.adopt(c.req.param('id'), body?.text, body?.tier) satisfies ProposalResult, 200, NO_CACHE)
   })
 
   app.post('/proposals/:id/reject', (c) =>

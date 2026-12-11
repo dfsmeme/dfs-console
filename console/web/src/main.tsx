@@ -7,12 +7,14 @@ import { ToastProvider } from './components/ui/toast'
 import './index.css'
 import { installBrowserMenuGuard } from './lib/browser-menu'
 import { buildUpdateToasts } from './lib/build-update'
+import { installFileDropGuard } from './lib/file-drop'
 import { followLanguageSetting, startLanguage, useLanguage } from './lib/language'
 import { useSetting } from './lib/settings'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
 installBrowserMenuGuard()
+installFileDropGuard()
 startLanguage()
 
 function LanguageFollower() {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
 import { tempDir, until, writeText } from '../testing.ts'
 import {
+  AGY_CATALOG_TTL_MS,
   AGY_ENV,
   AGY_INSTALL_HINT,
   AGY_LAUNCH_ARGS,
@@ -303,6 +304,33 @@ describe('Antigravity 的状态', () => {
     expect(agy.sent.some((message) => message.method === 'session/close')).toBe(true)
     await provider.status({ refresh: false })
     expect(agy.sent.filter((message) => message.method === 'session/new')).toHaveLength(1)
+  })
+
+  it('模型清单最多缓存一天；agy 换了版本马上重探；重探都用新起的 agy 进程', async () => {
+    const { agy, spawn } = fakeAgy(responder())
+    let config = agyConfig()
+    let now = 1_000_000
+    const provider = new AntigravityProvider({
+      spawn,
+      config: () => config,
+      probeDir: join(data.dir, 'probe'),
+      now: () => now,
+    })
+    const probes = () => agy.sent.filter((message) => message.method === 'session/new').length
+    await provider.status()
+    expect([probes(), agy.spawns]).toEqual([1, 1])
+    now += 2 * 60_000
+    await provider.status()
+    expect([probes(), agy.spawns]).toEqual([1, 1])
+    now += AGY_CATALOG_TTL_MS
+    await provider.status()
+    expect([probes(), agy.spawns]).toEqual([2, 2])
+    config = agyConfig('1.5.30')
+    now += 2 * 60_000
+    expect(await provider.status()).toMatchObject({ version: '1.5.30', loggedIn: true })
+    expect([probes(), agy.spawns]).toEqual([3, 3])
+    await provider.status({ refresh: true })
+    expect([probes(), agy.spawns]).toEqual([4, 4])
   })
 
   it('没登录时写明在终端里运行 agy 登录', async () => {

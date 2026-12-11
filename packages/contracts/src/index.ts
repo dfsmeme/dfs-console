@@ -14,6 +14,14 @@ export {
   parseAssetPickSession,
   readAssetPick,
 } from './asset-pick.ts'
+export type {
+  CreateUploadBody,
+  CreateUploadResponse,
+  UploadFailure,
+  UploadPatchResponse,
+  UploadSession,
+  UploadState,
+} from './assets.ts'
 export {
   AddProjectAssetRequest,
   AddProjectAssetResponse,
@@ -32,6 +40,8 @@ export {
   AssetBrief,
   AssetBriefsRequest,
   AssetBriefsResponse,
+  AssetCard,
+  AssetCardResponse,
   AssetConflict,
   AssetContent,
   AssetKind,
@@ -59,6 +69,10 @@ export {
   STORE_RENDER_FAILURES,
   StoreRenderRequest,
   StoreRenderResponse,
+  UPLOAD_CHUNK_LIMIT,
+  UPLOAD_OFFSET_HEADER,
+  UPLOAD_SAMPLE_BYTES,
+  UPLOAD_SIZE_LIMIT,
 } from './assets.ts'
 export {
   CLIMB_CAPTURE_WAIT_SECONDS,
@@ -110,8 +124,13 @@ export {
   PluginCard,
   pageViewLink,
   projectViewLink,
+  SUBJECT_LIMIT,
+  SUBJECT_META_KEY,
+  subjectMeta,
+  subjectOf,
   threadViewLink,
   type ViewLinkTarget,
+  withSubject,
 } from './console-links.ts'
 export {
   ASSET_KIND_LABELS,
@@ -122,6 +141,7 @@ export {
   RENDER_BY_LABELS,
   STYLE_FIXED_SECTION_NAMES,
 } from './copy.ts'
+export * from './drag-ref.ts'
 export * from './effects.ts'
 export {
   ENGINE_NAMES,
@@ -175,6 +195,7 @@ export {
   PROJECT_REMOVED_EVENT,
   parseHostPluginPath,
 } from './host.ts'
+export * from './host-path.ts'
 export {
   acceptLanguageOf,
   ambientLanguage,
@@ -324,6 +345,8 @@ export {
   localStorageRoot,
   PLUGIN_STORAGE_ENV,
   PluginStorage,
+  PluginStorageState,
+  PluginStorageTask,
   parsePluginStorage,
   readPluginStorage,
   StorageConfig,
@@ -331,6 +354,19 @@ export {
   storagePrefix,
 } from './storage.ts'
 export * from './storyboard.ts'
+export {
+  defaultStyleTier,
+  parseStyleTiers,
+  STYLE_TIER_HEADINGS,
+  STYLE_TIERS,
+  type StyleTier,
+  type StyleTierItem,
+  type StyleTierLanguage,
+  type StyleTierParse,
+  styleSummaryText,
+  styleTierSegments,
+  writeStyleTiers,
+} from './style-tiers.ts'
 export * from './styles.ts'
 export * from './tool-audience.ts'
 export {
@@ -378,6 +414,7 @@ export {
   PickBox,
   PickComponent,
   PickComposition,
+  PickDirectoryPurpose,
   PickInfo,
   PickTarget,
   parseHostMessage,
@@ -400,6 +437,7 @@ export {
   VIEW_PARAMS,
   VIEW_PARAMS_LIMIT,
   VIEW_PARAMS_QUERY,
+  VIEW_PICK_DIRECTORY,
   VIEW_SIZE_CHANGED,
   VIEW_TAB_TITLE_LIMIT,
   VIEW_TEXT_LIMIT,
@@ -422,6 +460,8 @@ export {
   ViewPageActions,
   ViewParams,
   ViewParamsSent,
+  ViewPickDirectoryRequest,
+  ViewPickDirectoryResult,
   ViewRequest,
   ViewSizeChanged,
   ViewTheme,

@@ -5,12 +5,13 @@ export const proposalToolsText = bilingual({
     k56: (at: unknown, section: unknown, v2: unknown) => `第 ${at} 条的 section 不对：${section}；能写的节：${v2}`,
     k55: (shot: unknown, v1: unknown, extension: unknown) => `关键帧-${shot}${v1}.${extension}`,
     k54: (v0: unknown) => `status 是 ${v0} 之一`,
-    k53: '照 skill『加固风格』（style-reinforce）',
-    k52: (REINFORCE_NOTE: unknown, PROPOSAL_BATCH_LIMIT: unknown, CAPTION_LIMIT: unknown) =>
-      `把负责人反复给的、对这套风格通用的意见提成风格提议，放进对话里的一张卡片，负责人在卡片上采纳、改字后采纳或不要；${REINFORCE_NOTE}判断提不提、怎么写。一次一条风格，最多 ${PROPOSAL_BATCH_LIMIT} 条。先用 get_usage 读全部用法：已经有一行说同一件事的，用 find 改那一行，不在别的节另加；挂在做哪一步时用到的那一节。rule（规矩）、check（要查的项）改用法的字：text 是用法里的一行；改或去掉现有的一段时 find 写原样的那段（用 get_usage 取），text 写换成的字，去掉写空字符串；插在某句后面时 find 写那一句、text 写那一句加新的一行；只往这一节末尾加时不写 find。example（示例）、counter（反例）带一张图挂在 section 上，text 是说明（最多 ${CAPTION_LIMIT} 字，反例写明不要这样、为什么），图用 example 指：shot 是分镜里镜头的关键帧（version 是那个镜头的第几版，不写是现在的），file 是项目里的图片或视频（视频加 at 秒取一帧）；改或去掉现有的示例时 find 写示例 ID（get_style 的 examples 里，采纳过的示例提议带 exampleId），text 写新的说明、去掉写空字符串，不带 example。和资料某章说法不同时写 conflict，采纳后的字里自动补"与资料某章不同，以此为准"。拒过的、待采纳里已有的、用法里已经有的不收，返回里写原因。只改用法和示例，不改资料；负责人没明说"写进风格"时只提议，不用 update_style 直接改。`,
+    k52: (PROPOSAL_BATCH_LIMIT: unknown) =>
+      `把对这套风格通用的意见提成风格提议，放进对话里的一张卡片，负责人采纳、改字后采纳或不要。一次一条风格，最多 ${PROPOSAL_BATCH_LIMIT} 条。先读 skill『加固风格』（style-reinforce）：提不提、挂哪一节、find 和 text 怎么写、示例和反例怎么指都照它。拒过的、待采纳里已有的、用法里已经有的不收，返回里写原因。`,
     k51: '风格 ID（sty_ 开头）',
     k50: '用法的哪一节（get_style 的 usage 里列着）',
     k49: '要改或去掉的原样的那段字；示例、反例写示例 ID',
+    tier: '规矩、要查的项放进这一节的哪一级：must 必守、prefer 倾向、reference 参考；不写时要查的项是必守、规矩是倾向；示例、反例不写',
+    badTier: (at: unknown) => `第 ${at} 条的 tier 不对：只有规矩、要查的项能写，只能是 must、prefer、reference`,
     k48: '为什么：一两句',
     k47: '来源，负责人点得开',
     k46: 'message 哪条消息、feedback 分镜或关键帧上的意见、undo 哪一轮撤销、check 哪项没过的检查、render 哪一版成片、other',
@@ -68,12 +69,14 @@ export const proposalToolsText = bilingual({
       `Item ${at} has a wrong section: ${section}; sections you can write: ${v2}`,
     k55: (shot: unknown, v1: unknown, extension: unknown) => `keyframe-${shot}${v1}.${extension}`,
     k54: (v0: unknown) => `status is one of ${v0}`,
-    k53: 'following the skill "Reinforce a style" (style-reinforce)',
-    k52: (REINFORCE_NOTE: unknown, PROPOSAL_BATCH_LIMIT: unknown, CAPTION_LIMIT: unknown) =>
-      `Turn feedback the user keeps giving, which applies to this style in general, into style proposals placed on one card in the chat; the user adopts, adopts with edits or declines them on the card; decide whether and how to propose ${REINFORCE_NOTE}. One style per call, at most ${PROPOSAL_BATCH_LIMIT} items. First read the whole usage with get_usage: where a line already says the same thing, change that line with find instead of adding to another section; hang it on the section used for the step it applies to. rule and check change the usage text: text is one line of the usage; to change or remove an existing passage, find is that passage verbatim (from get_usage) and text the replacement, or an empty string to remove it; to insert after a sentence, find is that sentence and text is that sentence plus the new line; to add only at the end of the section, leave find out. example and counter hang one image on section, with text as the caption (at most ${CAPTION_LIMIT} characters; for a counter-example say not to do this and why), and the image given by example: shot is a shot's keyframe in the storyboard (version is that shot's version, left out for the current one), file is an image or video in the project (for a video add at, seconds, to take a frame); to change or remove an existing example, find is the example ID (in examples from get_style; adopted example proposals carry exampleId) and text the new caption or an empty string to remove it, without example. When it disagrees with a chapter of the materials, write conflict, and the adopted text automatically gets "differs from that chapter in the materials; this takes precedence". Items declined before, already waiting to be adopted or already in the usage are refused, with the reason in the result. Only the usage and examples change, never the materials; unless the user explicitly says "write it into the style", only propose and don't change it directly with update_style.`,
+    k52: (PROPOSAL_BATCH_LIMIT: unknown) =>
+      `Turn feedback that applies to this style in general into style proposals placed on one card in the chat; the user adopts, adopts with edits or declines them. One style per call, at most ${PROPOSAL_BATCH_LIMIT} items. First read the skill "Reinforce a style" (style-reinforce): whether to propose, which section to hang it on, how to write find and text, and how to point to examples and counter-examples all follow it. Items declined before, already waiting to be adopted or already in the usage are refused, with the reason in the result.`,
     k51: 'Style ID (starting with sty_)',
     k50: 'Which usage section (listed in usage from get_style)',
     k49: 'The passage to change or remove, verbatim; for examples and counter-examples, the example ID',
+    tier: 'Which tier of the section a rule or check item goes in: must, prefer or reference; left out, a check item is must and a rule is prefer; not for examples and counter-examples',
+    badTier: (at: unknown) =>
+      `Item ${at} has a bad tier: only rules and check items take one, and it must be must, prefer or reference`,
     k48: 'Why: one or two sentences',
     k47: 'Sources the user can open',
     k46: 'message a message, feedback a comment on the storyboard or a keyframe, undo an undone round, check a failed check, render a rendered version, other',

@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { codexApiKeyRejected, codexErrorLink, codexTurnExpired } from '../../shared/codex-auth.ts'
@@ -397,14 +397,14 @@ describe('Codex 适配器接上登录', () => {
     return { value, items, outcomes, sessions }
   }
 
-  function setup(respond: (message: Fields) => unknown) {
+  function setup(respond: (message: Fields) => unknown, command = '/bin/sh') {
     const fake = fakeSpawn(respond)
     const shared = join(temp.dir, 'dot-codex')
     mkdirSync(shared)
     writeFileSync(join(shared, 'auth.json'), '{}')
     const config = buildSessionConfig({
       provider: 'codex',
-      command: '/bin/sh',
+      command,
       configDir: shared,
       launchArgs: ['--x'],
       variables: [],
@@ -524,6 +524,71 @@ describe('Codex 适配器接上登录', () => {
     expect([...recorded.items.keys()].some((key) => key.startsWith('error:'))).toBe(false)
     expect(fake.spawned[0]?.sent.filter((message) => message.method === 'turn/start')).toHaveLength(1)
     expect(auth.state().accounts[0]?.signedIn).toBe(true)
+  })
+
+  it('官方 CLI 的模型缓存和 codex 同版本时交给 app-server；缓存更新后下一次检查、下一轮就换，对话里不记重开', async () => {
+    const codex = join(temp.dir, 'bin', 'codex')
+    mkdirSync(join(temp.dir, 'bin'))
+    writeFileSync(codex, '#!/bin/sh\necho "codex-cli 0.177.1"\n', { mode: 0o755 })
+    let turns = 0
+    const { provider, fake, auth, openai } = setup((message) => {
+      if (message.method === 'account/read') return { account: null, requiresOpenaiAuth: false }
+      if (message.method === 'model/list') return { data: [{ model: 'gpt-6-luna' }], nextCursor: null }
+      if (message.method === 'thread/start') return { thread: { id: 'th' } }
+      if (message.method === 'thread/resume') return { thread: { id: 'th', modelProvider: CODEX_CHATGPT_PROVIDER } }
+      if (message.method === 'turn/start') return { turn: { id: `ct${++turns}` } }
+      return {}
+    }, codex)
+    const cache = (slugs: string[], client_version = '0.177.1') =>
+      writeFileSync(
+        join(temp.dir, 'dot-codex', 'models_cache.json'),
+        JSON.stringify({ client_version, identity: 'cli', models: slugs.map((slug) => ({ slug })) }),
+      )
+    const catalogPath = join(temp.dir, 'codex-models', 'codex-models-0.177.1.json')
+    const catalogArg = `model_catalog_json=${JSON.stringify(catalogPath)}`
+    const models = () => JSON.parse(readFileSync(catalogPath, 'utf8')).models.map((model: Fields) => model.slug)
+
+    cache(['gpt-6-luna'], '0.169.0')
+    await provider.status({ refresh: true })
+    expect(fake.spawned[0]?.args).not.toContain(catalogArg)
+
+    cache(['gpt-6-luna'])
+    await provider.status({ refresh: true })
+    expect(fake.spawned).toHaveLength(2)
+    expect(fake.spawned[1]?.args).toContain(catalogArg)
+    expect(models()).toEqual(['gpt-6-luna'])
+    expect(readdirSync(join(temp.dir, 'dot-codex')).sort()).toEqual(['auth.json', 'models_cache.json'])
+
+    await signIn(auth, openai)
+    const recorded = sink()
+    const session = open(provider, recorded, null)
+    await session.startTurn({ turnId: 't1', text: 'a', model: 'gpt-6-luna', permissionMode: 'supervised' })
+    const turnApp = fake.spawned.length - 1
+    expect(fake.spawned[turnApp]?.args).toContain(catalogArg)
+    fake.notify('turn/completed', { threadId: 'th', turn: { id: 'ct1', status: 'completed' } })
+    await until(() => recorded.outcomes[0])
+
+    cache(['gpt-6.3-astra', 'gpt-6-luna'])
+    await provider.status({ refresh: true })
+    expect(models()).toEqual(['gpt-6.3-astra', 'gpt-6-luna'])
+    expect(fake.spawned.at(-1)?.args).toContain(catalogArg)
+    const before = fake.spawned.length
+    await session.startTurn({ turnId: 't2', text: 'b', model: 'gpt-6.3-astra', permissionMode: 'supervised' })
+    expect(fake.spawned).toHaveLength(before + 1)
+    expect(fake.spawned.at(-1)?.sent.some((message) => message.method === 'thread/resume')).toBe(true)
+    expect([...recorded.items.keys()].some((key) => key.includes('reopen'))).toBe(false)
+
+    cache(['gpt-6-luna'], '0.169.0')
+    await provider.status({ refresh: true })
+    expect(models()).toEqual(['gpt-6.3-astra', 'gpt-6-luna'])
+
+    cache(['gpt-6.4-sol', 'gpt-6.3-astra', 'gpt-6-luna'])
+    await until(() => models().length === 3 || undefined)
+    const spawns = fake.spawned.length
+    await provider.status()
+    expect(fake.spawned).toHaveLength(spawns + 1)
+    expect(fake.spawned.at(-1)?.args).toContain(catalogArg)
+    await provider.shutdown()
   })
 
   it('状态取工作台存的登录：没登录时写明怎么登录，登录后是邮箱和套餐', async () => {

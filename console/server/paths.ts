@@ -1,21 +1,26 @@
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import {
+  copyOf,
+  expandHostHome,
+  type HostPlatform,
+  hostPlatform,
+  notAbsolutePath,
+  resolveHostPath,
+} from '@dfs/contracts'
 import { tildePath } from '../shared/home-path.ts'
 import { pathsCopy } from './copy/paths.ts'
 
-export function expandHome(path: string, home = homedir()) {
-  if (path === '~') return home
-  if (path.startsWith('~/')) return join(home, path.slice(2))
-  return path
+export const HOST_PLATFORM: HostPlatform = hostPlatform()
+
+export function expandHome(path: string, home = homedir(), platform = HOST_PLATFORM) {
+  return expandHostHome(path, home, platform)
 }
 
-export const NOT_ABSOLUTE = (): string => copyOf(pathsCopy).notAbsolute
+export const NOT_ABSOLUTE = (platform = HOST_PLATFORM): string => notAbsolutePath(platform)
 
-export function absolutePath(input: string, home = homedir()) {
-  const expanded = expandHome(input.trim(), home)
-  return isAbsolute(expanded) ? resolve(expanded) : null
+export function absolutePath(input: string, home = homedir(), platform = HOST_PLATFORM) {
+  return resolveHostPath(input, home, platform)
 }
 
 export function dirProblem(dir: string, { writable = false, home = homedir() } = {}): string | null {

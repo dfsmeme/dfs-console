@@ -163,6 +163,7 @@ describe('给助手的工具', () => {
       '第 2 张 0:05.0（没取到）',
       '要细看就把 from、to 缩到看中的两张之间再看',
     ])
+    expect(result._meta).toEqual({ 'dfs/subject': 'r01.mov' })
     const big = await callTool(tools(), LOOK_AT_ASSET, { asset_id: item.id, size: 'large', count: 9 }, null)
     expect(textOf(big)).toContain('6 张，每张往后 2.1 秒')
     expect(big.content.at(-1)).toMatchObject({ text: expect.stringContaining('少取了 3 张') })
@@ -176,6 +177,7 @@ describe('给助手的工具', () => {
     const result = await callTool(tools(calls), LOOK_AT_ASSET, { asset_id: photo.id, size: 'large' }, null)
     expect(calls).toEqual([{ still: photo.id, side: 1280 }])
     expect(partsOf(result)).toEqual(['截图 1.png，图片，1080×1920 竖', 'image'])
+    expect(result._meta).toEqual({ 'dfs/subject': '截图 1.png' })
   })
 
   it('一次看几个：一个素材一张小图，视频取缩略图那一刻，录音和不在的跳过并写明', async () => {
@@ -187,6 +189,7 @@ describe('给助手的工具', () => {
       null,
     )
     expect(result.isError).toBeUndefined()
+    expect(result._meta).toEqual({ 'dfs/subject': '截图 1.png、r01.mov' })
     expect(calls).toEqual(
       expect.arrayContaining([
         { still: photo.id, side: 480 },
@@ -238,6 +241,9 @@ describe('给助手的工具', () => {
     const whole = textOf(await callTool(tools([], library), FIND_ASSETS, { limit: 200 }, null))
     expect(whole).toContain('这页第 1–121 个（最新传的在前）；翻到底了')
     expect((await callTool(tools([], library), FIND_ASSETS, { cursor: 'abc' }, null)).isError).toBe(true)
+    expect((await callTool(tools([], library), FIND_ASSETS, {}, null))._meta).toBeUndefined()
+    const found = await callTool(tools([], library), FIND_ASSETS, { query: '片头', kind: 'image' }, null)
+    expect(found._meta).toEqual({ 'dfs/subject': '片头 · 图片' })
   })
 
   it('找素材：名字长时一页少放几个，清单不超过约 8 KB，照样翻到底', async () => {
@@ -307,7 +313,7 @@ describe('给助手的工具', () => {
     expect(JSON.stringify(find?.inputSchema)).toContain('不写：整个素材库（默认）')
     expect(mcpInstructions()).not.toContain('先调 find_assets 查')
     expect(readFileSync(fileURLToPath(new URL('../agent/find.md', import.meta.url)), 'utf8')).toContain(
-      '先用素材插件的 find_assets 查',
+      '必须先用素材插件的 find_assets',
     )
     expect(mcpInstructions()).not.toContain('find_assets')
   })
@@ -330,7 +336,8 @@ describe('给助手的工具', () => {
     expect(usedInProjectLink(A, 'remotion/public/assets/r01.mov')).toBe(
       `/p/${A}?tab=editor&view=file%3Dremotion%252Fpublic%252Fassets%252Fr01.mov`,
     )
-    expect(mcpInstructions()).toContain('返回里的 link 原样写进回复')
+    expect(mcpInstructions()).toContain('『找素材』')
+    expect(mcpInstructions()).not.toContain('原样写进回复')
   })
 
   it('按 MCP 的 HTTP 方式应答，从请求头取当前项目', async () => {

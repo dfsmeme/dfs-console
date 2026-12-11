@@ -1,18 +1,50 @@
 import { bilingual } from '@dfs/contracts'
 
+type Value = string | number | null | undefined
+
 export const browseCopy = bilingual({
   zh: {
-    unreadable: (value: string | number | null | undefined, home: string | number | null | undefined) =>
-      `无法读取目录（${value}）：${home}`,
-    notDir: (home: string | number | null | undefined) => `不是目录：${home}`,
-    missing: (home: string | number | null | undefined) => `目录不存在：${home}`,
+    unreadable: (value: Value, home: Value) => `无法读取目录（${value}）：${home}`,
+    notDir: (home: Value) => `不是目录：${home}`,
+    missing: (home: Value) => `目录不存在：${home}`,
     unknownReason: '原因未知',
+    willCreate: '还没有这个目录，会新建',
+    writable: '能写入',
+    notWritable: '写不进去（没有权限）',
+    free: (size: Value) => `所在的盘还剩 ${size}`,
+    empty: '是空的',
+    items: (count: Value) => `里面有 ${count} 项`,
+    videoRepo: '是视频工程',
+    notVideo: '还不是视频工程，添加时会建 .dfs/project.json',
+    containsHome: '包含家目录，选它下面的目录',
+    badName: '文件夹名不能为空，也不能含 / \\ : * ? " < > |',
+    exists: (name: Value) => `已有同名的 ${name}`,
+    mkdirFailed: (reason: Value) => `新建失败：${reason}`,
+    nativeBusy: '系统对话框已经开着',
+    nativeUnavailable: '这里用不了系统对话框',
+    nativeFailed: (reason: Value) => `系统对话框出错：${reason}`,
+    nativeTitle: '选择文件夹',
   },
   en: {
-    unreadable: (value: string | number | null | undefined, home: string | number | null | undefined) =>
-      `Can't read the folder (${value}): ${home}`,
-    notDir: (home: string | number | null | undefined) => `Not a folder: ${home}`,
-    missing: (home: string | number | null | undefined) => `Folder not found: ${home}`,
+    unreadable: (value: Value, home: Value) => `Can't read the folder (${value}): ${home}`,
+    notDir: (home: Value) => `Not a folder: ${home}`,
+    missing: (home: Value) => `Folder not found: ${home}`,
     unknownReason: 'unknown reason',
+    willCreate: "Doesn't exist yet; it will be created",
+    writable: 'Writable',
+    notWritable: "Can't write here (permission denied)",
+    free: (size: Value) => `${size} free on this disk`,
+    empty: 'Empty',
+    items: (count: Value) => `${count} items inside`,
+    videoRepo: 'A video repo',
+    notVideo: 'Not a video repo yet; adding it creates .dfs/project.json',
+    containsHome: 'Contains your home folder; choose a folder inside it',
+    badName: 'The folder name must not be empty or contain / \\ : * ? " < > |',
+    exists: (name: Value) => `${name} already exists`,
+    mkdirFailed: (reason: Value) => `Couldn't create it: ${reason}`,
+    nativeBusy: 'The system dialog is already open',
+    nativeUnavailable: "The system dialog isn't available here",
+    nativeFailed: (reason: Value) => `The system dialog failed: ${reason}`,
+    nativeTitle: 'Choose a folder',
   },
 })

@@ -1,6 +1,6 @@
 # 工作台（console）
 
-对应故事 0004、0007、0008、0009、0010（第二步）、0011 里助手这一侧、0012 里工作台这一侧、0013、0014 里工作台这一侧、0015（第二步）、0074 里工作台这一侧（`ui/update-model-context`）、0028 和 0029 里工作台这一侧（全局插件、存储）、0030 里工作台这一侧（插件之间的调用、项目移除的事件）、0072（删除工程）、0031 里工作台这一侧（`ui/open-view`）、0032（对话和工作面板）、0033（插件的入口、整页）、0034（对话是第一入口：对话列表、新对话、每个对话的窗口）、0036 里工作台这一侧（几种窗口、按窗口键各开的标签、视图显示没显示）、0041（侧栏对话的右键菜单、置顶、归档、删除）、0059（浏览器自己的右键菜单不出，工作台各处的右键菜单）、0048 里工作台这一侧（新建好的项目进新对话）、0019（新建）、0052 里工作台这一侧（去掉模板）、0056（助手建了东西时工作面板自动开到它）、0088 里工作台这一侧（插件卡片、`ui/open-link`、`/host/threads`）、0093 里工作台这一侧（`ui/delegate`：视图开子对话交卡片）、0123 里工作台这一侧（`/host/threads` 带对话的工作树）、0124 里工作台这一侧（`/host/hand-offs`）、0111（界面默认读打包产物）、0112（入口统一压缩文本响应）、0128（桌面程序、上手检查、配对新设备、默认的新建目录）、0130（使用须知、设置的"关于"）、0129（客户端、内网直连）。规则写在故事里，这里写怎么做。做法参照 T3 Code（`research/t3code.md`），用普通 TypeScript 重写，搬过来的文件保留 MIT 版权声明。
+对应故事 0004、0007、0008、0009、0010（第二步）、0011 里助手这一侧、0012 里工作台这一侧、0013、0014 里工作台这一侧、0015（第二步）、0074 里工作台这一侧（`ui/update-model-context`）、0028 和 0029 里工作台这一侧（全局插件、存储）、0142（选目录、换存储目录的预检）、0030 里工作台这一侧（插件之间的调用、项目移除的事件）、0072（删除工程）、0031 里工作台这一侧（`ui/open-view`）、0032（对话和工作面板）、0033（插件的入口、整页）、0034（对话是第一入口：对话列表、新对话、每个对话的窗口）、0036 里工作台这一侧（几种窗口、按窗口键各开的标签、视图显示没显示）、0041（侧栏对话的右键菜单、置顶、归档、删除）、0059（浏览器自己的右键菜单不出，工作台各处的右键菜单）、0048 里工作台这一侧（新建好的项目进新对话）、0019（新建）、0052 里工作台这一侧（去掉模板）、0056（助手建了东西时工作面板自动开到它）、0088 里工作台这一侧（插件卡片、`ui/open-link`、`/host/threads`）、0093 里工作台这一侧（`ui/delegate`：视图开子对话交卡片）、0123 里工作台这一侧（`/host/threads` 带对话的工作树）、0124 里工作台这一侧（`/host/hand-offs`）、0111（界面默认读打包产物）、0112（入口统一压缩文本响应）、0128（桌面程序、上手检查、配对新设备、默认的新建目录）、0130（使用须知、设置的"关于"）、0129（客户端、内网直连）。规则写在故事里，这里写怎么做。做法参照 T3 Code（`research/t3code.md`），用普通 TypeScript 重写，搬过来的文件保留 MIT 版权声明。
 
 ## 进程和数据
 
@@ -8,7 +8,7 @@
 - 界面（0111）：默认读 `console/dist/`（`pnpm build` 的产物），不起 Vite、页面不带热更新客户端；`/assets/` 下带哈希的文件 `Cache-Control: public, max-age=31536000, immutable`，`dist/` 根上的别的文件（如 `notify-sw.js`）`no-cache`，其余浏览器打开的页面地址都回 `index.html`（`no-store`），找不到的资源回 404 不回入口页，写请求 405，WebSocket 升级直接断开。开发模式（`DFS_CONSOLE_DEV=1`，旧的 `DFS_CONSOLE_PLUGIN_DEV=1` 等同）才起中间件模式的 Vite，热更新的 WebSocket 挂在一个不监听的 `http.Server` 上，由 `http-server.ts` 校验会话后再交给它；同一个开关让插件也走开发模式（`DFS_PLUGIN_DEV=1`）。不在开发模式而 `dist/index.html` 不在时照旧用 Vite，终端打一行警告说明要 `pnpm build`
 - 界面的版本：`index.html` 内容的 sha256 前 16 位（文件改了按修改时间重新算），给出入口页时写进 `<meta name="dfs-build">`；`/api/events` 每次连上先发一条 `{type: 'build', build}`（开发模式下 `build` 是 null）。页面（`lib/build-update.ts`）带着版本、收到的不一样时在顶部居中弹一条不自动消失的提示"工作台已更新"，按钮"刷新"，点了才重载（单独一个 toast 管理器，不和右下角的提示叠在一起、不挡输入框）；同一个版本只提示一次，开发模式下页面没有版本、不提示
 - 压缩（0112，`server/compression.ts`）：`http-server.ts` 收到请求先挂上压缩，`/api`、插件转发（含视图的沙箱地址）、界面、配对页都在这一处，给助手的 `/agent/`、给插件的 `/host/` 不压；本机和远程一样压，插件不改。浏览器说能收 br 或 gzip（br 优先）、响应是文本类（`text/*` 除了 `text/event-stream`，js、json、xml、svg、`+json`、`+xml`）、还没有 `Content-Encoding`、没有 `Cache-Control: no-transform`、不是 Range 请求也不是 206、不是 HEAD、长度已知时不小于 1 KB（长度不知道的照压）时，去掉 `Content-Length`，加 `Content-Encoding` 和 `Vary: Accept-Encoding`，边收边压：上游给的内容攒到 8 MB、或从这一批的第一段起过了 20 ms，就交给 zlib 压一批并冲出去，流式的响应最多晚 20 ms；视频、音频、图片、字体原样。brotli 第 3 档、gzip 第 5 档，zlib 的输出块 256 KB：本机负载高时 CPU 紧，第 4 档的 CPU 约是第 3 档的两倍，剪辑页首屏比不压慢约 0.6 秒，第 3 档持平；转发来的内容是几十 KB 一块，一块一压时线程池来回太多，也会拖慢首屏，所以攒成一批再压。强 ETag 压缩后换成弱的 `W/"<原值>-z"`，请求带回来的 `If-None-Match` 里这种先还原成原值再交下去，插件按原值比对照样回 304，304 的 ETag 再换回去；本来就是弱 ETag 的原样
-- 数据放在 `~/.dfs-console/`（`DFS_CONSOLE_HOME` 可以改；测试和手动试用一律指到临时目录，`decisions/0030`）：`console.db`（SQLite，Node 自带的 `node:sqlite`，WAL；设置也在这里，见"设置"）、`checkpoints/<项目 ID>.git`（影子仓库，见"检查点和撤销"）、`media/`（工具返回的图片，见"截帧"）、`secrets/`（provider 环境变量的敏感值和 Claude 登录配置里的敏感值，见"Provider 的设置"；Codex 的登录，见"Codex 的登录"）、`codex-home/`（Codex 的 `CODEX_HOME`）、`cache/<插件>/`（插件的派生数据，随时可删）、`data/<插件>/`（插件自己的数据，要留着，如剪辑的审片）、`storage/`（存储目录的默认位置，能换，见"存储"）、`worktrees/<项目 ID>/<对话 ID>`（子对话的 git 工作树，见"编排"的"工作树"；爬坡取出来的一轮是 `<对话 ID>.r<n>`，见"爬坡"）
+- 数据放在 `~/.dfs-console/`（`DFS_CONSOLE_HOME` 可以改；测试和手动试用一律指到临时目录，`decisions/0030`）：`console.db`（SQLite，Node 自带的 `node:sqlite`，WAL；设置也在这里，见"设置"）、`checkpoints/<项目 ID>.git`（影子仓库，见"检查点和撤销"）、`media/`（工具返回的图片，见"截帧"）、`secrets/`（provider 环境变量的敏感值和 Claude 登录配置里的敏感值，见"Provider 的设置"；Codex 的登录，见"Codex 的登录"）、`codex-home/`（Codex 的 `CODEX_HOME`）、`codex-models/`（交给 Codex 的模型目录，见"Codex 的登录"）、`cache/<插件>/`（插件的派生数据，随时可删）、`data/<插件>/`（插件自己的数据，要留着，如剪辑的审片）、`storage/`（存储目录的默认位置，能换，见"存储"）、`worktrees/<项目 ID>/<对话 ID>`（子对话的 git 工作树，见"编排"的"工作树"；爬坡取出来的一轮是 `<对话 ID>.r<n>`，见"爬坡"）
 - 数据目录锁（0128，`server/data-dir-lock.ts`）：启动时在数据目录写 `console.lock`（`wx` 新建；JSON：进程号、端口、`desktop` 或 `service`、启动命令、启动目录、启动时间，格式在 contracts 的 `desktop.ts`），正常退出时删掉。已有锁、写锁的进程还活着（`kill(pid, 0)`）就不启动：终端写明谁占着（`describeDataDirLock`：桌面程序还是另一个工作台服务、进程、端口、启动命令和目录、启动时间，怎么办），桌面程序拉起的再经 IPC 发 `locked`，退出码 3；锁里的进程不在了（上次没正常退出）就覆盖。`pnpm pair` 不拿锁
 - 库的版本和迁移（0133，`server/db-migrations.ts`、`server/db.ts` 的 `MIGRATIONS`）：版本记在 `PRAGMA user_version`；每一步迁移有版本号和名字，只往末尾加，发布过的步骤不改。打开时先只读打开读版本：
   - 比程序认的新（降级）：不建会话、不写库，终端写明"库是第 N 版，这个程序只认到第 M 版，装回新版本"；桌面程序经 IPC 发 `database`，退出码 4
@@ -23,23 +23,32 @@
 - 配对码：12 位，字母表去掉易混的字符；10 分钟有效，只能用一次（一条 UPDATE 原子地标记用掉）；库里只存哈希
 - 链接 `<地址>/pair#token=<码>`：放在 `#` 后面，不进服务端和代理的日志；页面读出后 POST 换会话，再用 `history.replaceState` 从地址栏去掉；换不到时（`ok: false`）页面写出原因
 - 已经配对过的设备（带着有效的会话）打开 `/pair`：页面写"这台设备已配对"和主按钮"返回工作台"（`/`），不拿链接里的码去换；链接里带着码时加一句这个码没用掉、还能给别的设备配对
-- 不带界面启动时在终端打印本机地址和 tailnet 地址的配对链接，各带一个二维码；`pnpm pair` 往库里写一条新配对码并打印链接，不用重启服务。桌面程序拉起的服务不打印（窗口自己配对，见"桌面程序"）
-- 设置页"配对新设备"（0128）：`POST /api/devices/pair` 写一条新配对码，回 `PairingOffer`：短码（码按 4 位一组用 `-` 连起来，`formatPairingCode`）、过期时间、链接（远程访问开着且 serve 好了时 tailnet 的在前，再是本机的；各带二维码的 SVG，`uqr`）、tailnet 链接给不出时的原因（`pairingTailnetProblem`：远程访问关着、正在配置、出了问题）；内网直连开着时本机的后面再接上各个内网地址的链接（`lan`，弹框写明只给桌面客户端用）。规矩和终端打印的一样：10 分钟、一次。短码就是链接里的码：填码时去掉空格、连字符、转大写（`normalizePairingCode`），`POST /api/pair` 也认带连字符的写法
-- "需要配对"页写三种拿到配对的办法：在已配对的设备上打开"设置 › 已配对的设备 › 配对新设备"扫码或打开链接；在这一页填短码（一个输入框和"配对"按钮，提交照链接一样换会话，换不到写原因）；在运行工作台的电脑上执行 `pnpm pair`。失败的原因写明"配对链接或配对码无效/已使用/已过期（有效期 10 分钟）"
+- 不带界面启动时在终端先打印访问地址的列表（见"访问地址"，和设置页同一份：种类、地址、给谁用，不能用的写原因），再打印能用的地址各一条配对链接，默认的那条（排第一的，不是本机）带二维码；`pnpm pair` 往库里写一条新配对码，照样打印，不用重启服务。桌面程序拉起的服务不打印（窗口自己配对，见"桌面程序"）
+- 设置页"配对新设备"（0128、0140）：`POST /api/devices/pair` 写一条新配对码，回 `PairingOffer`：短码（码按 4 位一组用 `-` 连起来，`formatPairingCode`）、过期时间、能用的访问地址各一条链接（种类、给谁用、地址本身、配对链接、二维码的 SVG（`uqr`），本机的不给二维码），按 Tailscale、内网直连、Tailscale 直连、本机排，第一条是默认；Tailscale 不能用时带上原因（`tailnetProblem`）。规矩和终端打印的一样：10 分钟、一次。短码就是链接里的码：填码时去掉空格、连字符、转大写（`normalizePairingCode`），`POST /api/pair` 也认带连字符的写法
+- "需要配对"页标题下写当前进来的地址（按请求的 `Host` 在访问地址里找，`addressForHost`；`localhost` 也算本机）：地址、种类、给谁用，找不到就不写，不列别的地址；再写三种拿到配对的办法：在已配对的设备上打开"设置 › 地址和设备 › 配对新设备"扫码或打开链接；在这一页填短码（一个输入框和"配对"按钮，提交照链接一样换会话，换不到写原因）；在运行工作台的电脑上执行 `pnpm pair`。失败的原因写明"配对链接或配对码无效/已使用/已过期（有效期 10 分钟）"
 - 设备名：UA 里有客户端标记（`DFSConsoleClient/<版本>`，contracts 的 `desktop.ts`）的叫"桌面客户端"，别的带 `Electron` 的叫"桌面程序"
 - 会话：随机 32 字节，Cookie 设 HttpOnly、SameSite=Lax、Path=/、https（`X-Forwarded-Proto: https`，即经 tailscale serve 来的）下加 Secure，Max-Age 400 天（浏览器上限），使用时续期，服务端也按最近使用超过 400 天算过期；库里存哈希和设备名（从 UA 取浏览器和系统）、UA、配对时间、最近使用、撤销时间。续期和"最近使用"一分钟最多写一次
 - 每个 `/api`、事件流、插件转发、界面请求和 WebSocket 升级都要会话；例外只有 `/pair` 页、`POST /api/pair`，助手用的 `/agent/`（认工具令牌，见"截帧"），和插件的隔离框取文件的那一段（认工作台自己发的隔离框标记，见"插件宿主"）。写请求（POST 等）和 WebSocket 升级再校验来源：没有 Origin，或 `Sec-Fetch-Site: same-origin`，或 Origin 的 host 等于 `Host` / `X-Forwarded-Host`
 - 没有会话时：页面请求给"需要配对"页（401，写明怎么拿链接），接口给 401 JSON，其余 401 纯文本。`/pair` 页和"需要配对"页由服务直接给出、不经 Vite，主题变量和防闪烁脚本从 `web/src/index.css`、`web/index.html` 读，不另写一份；两页照 `specs/ui.md` 的"空状态"排（`--background` 底上一栏，最宽 480px）：顶上是空状态的图标（叠着两张的小方块，出错是 destructive 色、配对过了是 success 色、正在配对转圈），下面标题和一句灰字说明；怎么拿配对链接放在一张卡片里（coss 的 `Card` 的样子：每种办法一行，左边浅灰底的图标、标题和灰字说明，底下一条浅灰底写链接的有效期），"返回工作台"是主按钮；这些用 CSS 照着 coss 的类写，图标是启动时把 lucide 的组件渲染成内联 SVG；字体和界面一样，Inter、Geist Mono 的 latin 子集以 data URL 内联在页面里（这两页不认会话，不能去 Vite 取字体文件），中文用系统字体
 - 浏览器对 127.0.0.1 上的 Cookie 不分端口：单独打开本机的插件（如剪辑插件单独运行）时，工作台的会话 Cookie 也会发给它。插件不得记录、转发收到的 Cookie
-- 设置页的"已配对的设备"分区列出已配对的设备，能撤销；撤销后立即断开它的 WebSocket 和正在发的隔离框文件（事件流、热更新、转发给插件的；按设备记下这些连接，撤销时关掉）
+- 设置页"地址和设备"分区的下半块列出已配对的设备，能撤销；撤销后立即断开它的 WebSocket 和正在发的隔离框文件（事件流、热更新、转发给插件的；按设备记下这些连接，撤销时关掉）
 
 ## Tailscale（0004）
 
 - 远程访问开着（见"设置"）时，启动时 `tailscale status --json`（超时 3.5 秒）：要求 `BackendState` 是 `Running`、有 `Self.DNSName`、`Self.CapMap` 里有 `https`
 - 满足就先读 `tailscale serve status --json`（超时 3.5 秒）：443 的根路径已经指向工作台就不再执行；空着才 `tailscale serve --bg --https=443 http://127.0.0.1:9010`（超时 10 秒）；指向别的服务或是 TCP 转发就不覆盖，写明原因。读本机的 serve 配置，不请求自己的 MagicDNS 地址（本机常常连不上自己）。配置会一直保留，工作台退出不撤
-- `DFS_CONSOLE_TAILSCALE=off` 时一律不碰 tailscale，手动试用和测试一律用它（`tailscale serve` 会持久改动 tailnet 的配置）。`pnpm pair` 只读状态，远程访问开着且已发布时才打印 tailnet 链接
+- `DFS_CONSOLE_TAILSCALE=off` 时一律不碰 tailscale，手动试用和测试一律用它（`tailscale serve` 会持久改动 tailnet 的配置）。`pnpm pair` 只读状态，远程访问开着且已发布时才打印 tailnet 链接，没发布时地址列表里写原因
 - 执行 tailscale 的部分做成可替换的接口，解析、命令和报错分类用录下来的输出（去掉真实的机器名）做单元测试
 - 不满足或失败时，按情况给出提示：没装；没登录或没运行；没有 MagicDNS 名（`tailscale up` 并打开 MagicDNS）；tailnet 没开 HTTPS 证书（到管理后台打开）；Linux 上没有权限（执行一次 `sudo tailscale set --operator=$USER`）；443 被占；超时；其他失败给出手动执行的命令。改好后在设置页把远程访问关掉再打开就重试，或者重启工作台
+
+## 访问地址（0140）
+
+这台工作台从哪些地址能连上，设置页、配对新设备、"需要配对"页和终端用同一份（`server/reachability.ts` 的 `reachability()`，接口 `GET /api/reachability`，变了推 `reachability` 事件）。
+
+- 每条（`ConsoleAddress`）：种类（本机 `local`、Tailscale HTTPS `tailnet`、Tailscale 直连 `tailnet-direct`、内网直连 `lan`）、地址本身（不带配对码；还不知道时为空）、给谁用（只在这台电脑、浏览器、只给桌面客户端）、状态（能用、关着、配置中、有问题）、不能用时的原因和修法
+- 本机总能用。Tailscale HTTPS 跟着远程访问的状态（见"Tailscale"）：关着写怎么打开（环境变量关的写去掉 `DFS_CONSOLE_TAILSCALE=off`），出问题照搬"Tailscale"一节的提示。Tailscale 直连和内网直连来自网卡（`directOrigins`，见"内网直连"），内网直连关着时也列出来、状态是关着；没有内网地址时写明。tailnet 名和这台机器在 tailnet 里的名字从 Tailscale 地址的主机名拆出来，只用来显示
+- 终端打印（`formatReachability`）每行：种类、地址、能用写给谁用，不能用写原因
+- 桌面程序拉起的服务不打印，照样配好远程访问
 
 ## 布局和导航（0017、0032、0033、0034）
 
@@ -178,8 +187,8 @@
 - 工作面板最大化时（只有宽屏有），这个对话缩成浮在视图上的小对话（`components/chat/mini-chat.tsx`，由对话栏 `conversation-pane.tsx` 用 portal 画进工作面板窗口区上的一层 `data-mini-chat-slot`）：底部居中，最宽 640px，窄了随工作面板收窄、两边各留 16px，离底 12px。从下往上是输入框、贴在它上面的展开条，展开时再往上是消息列表。不占视图的位置，盖在视图上；空着的地方不挡点击。还原、收起工作面板时消失；切标签、开关列表都不动视图的 iframe
 - 输入框和对话栏的是同一个 `Composer`（同一份草稿、卡片、给助手的上下文、等批准时的三种样子）：一个挂在 `document` 外的容器里，按最大化与否挪进对话栏或小对话里（挪 DOM，不重新挂），所以写了一半的字、上方的卡片切过去都在。小对话里不放模型选框和权限模式（`mini`），没有横幅、卡片时排成一行（coss 的 `adaptive`），回车发、Shift 加回车换行，干活时有停止，Esc 停止照旧。视图交来的 `ui/compose` 放进它、焦点落进去
 - 展开条（`data-mini-bar`，高 28px，比输入框两边各窄 12px，像贴在上面的一片标签）：在干活写转圈和"助手正在工作"；等批准、等回答写警示色底和圆点"等待回应"；闲着写最后一条回复的头一句（去掉 Markdown 的记号，到第一个句号、问号、叹号为止，`lib/mini-chat.ts` 的 `firstSentence`；没有回复时写"还没有回复"），放不下截断。右端一个箭头，列表开着时朝下。鼠标停住时 0.12 秒里往上抬 2px、底色加深（盖在不透明的底上，不透出视图）；点了开、关消息列表
-- 消息列表（`data-mini-list`）：第一次展开时才挂，之后藏起来不卸。从展开条往上展开（0.18 秒，从下往上露出、淡入、往上移 8px），最高到窗口区的一半，内容少时按内容高；打开时停在最新，跟着新消息走（`useChatScroll`），往上翻过就不跟，出"跳到最新"。顶上一行"最近的消息"和"在完整对话里看"。比对话栏紧凑：字 12px，行距、间隔都紧。按 `lib/mini-chat.ts` 的 `miniRows` 排：负责人的话是靠右的小气泡（交接卡片、选中信息只写标题一行）；助手的回复照排 Markdown；两段之间连着的工具调用、处理过的批准合成一行"用了 n 个工具"（思考不算，只有思考的一段不出这一行）；插件卡片写标题、计划写"计划"、每轮的改动写"改了 n 个文件"、撤销、停止、出错各一行灰字；等批准、等回答的是和对话栏同一个组件的卡片（`PendingApproval`、`PendingQuestion`），在这里就能批准、拒绝、回答。先给最近的 30 行，滚到离顶 80px 以内再往前多给 30 行，看着的那一行不动
-- "在完整对话里看"：还原最大化，对话栏滚到列表里看着的最上面一行（对话栏里它被收进"用时"的，往前找最近一条对话栏里有的，`miniAnchor`；时间线的每行带 `data-entry-key`），不再滚到最底下
+- 消息列表（`data-mini-list`）：第一次展开时才挂，之后藏起来不卸。从展开条往上展开（0.18 秒，从下往上露出、淡入、往上移 8px），最高到窗口区的一半，内容少时按内容高；每次打开停在最新，跟着新消息走（`useChatScroll`），往上翻过就不跟，出"跳到最新"；离开顶部时顶上一行出"回到开头"（只有图标）。顶上一行"对话记录"和"在完整对话里看"。比对话栏紧凑：字 12px，行距、间隔都紧。按 `lib/mini-chat.ts` 的 `miniRows` 排这段对话的全部轮次（0139），不截断、不分页：结束了的轮次照对话栏的折叠（`timeline-rows.ts` 的 `foldedEntries`）把过程收成一行"用时 x"（停下的写"已停止…"，同一个 `foldLabel`），点了在原处展开、再点收起，展开的过程缩进一格、灰字；点开过的轮次收起列表再打开还开着。正在跑的那一轮不收。每行：负责人的话是靠右的小气泡（交接卡片、选中信息只写标题一行）；助手的回复照排 Markdown；两段之间连着的工具调用、处理过的批准合成一行"已用 n 个工具"（思考不算，只有思考的一段不出这一行）；插件卡片写标题、计划写"计划"、每轮的改动写"已修改 n 个文件"、撤销、停止、出错各一行灰字；等批准、等回答的是和对话栏同一个组件的卡片（`PendingApproval`、`PendingQuestion`），从不收进"用时"那一行，在这里就能批准、拒绝、回答
+- "在完整对话里看"：还原最大化，对话栏滚到列表里看着的最上面一行（展开的过程里的行也算；对话栏里它被收进"用时"的，往前找最近一条对话栏里有的，`miniAnchor`；时间线的每行带 `data-entry-key`），不再滚到最底下
 - 收起列表：再点展开条、Esc（输入框里 Esc 先停止干活）、点列表和输入框以外的地方（含点进视图的 iframe：页面失焦到 iframe 时算）。输入框和展开条留着。等批准、等回答时不自动展开，只换展开条的样子
 - 底边被盖住多高：小对话的输入框和展开条那一块（不含列表）的高度，加离底的 12px 和留给视图的 8px，跟着它变高变矮（ResizeObserver）；经 `host-context-changed` 的 `safeAreaInsets.bottom` 告诉工作面板里这个对话的每个视图（见"插件宿主"），小对话消失时是 0。列表开着时盖住的不算，视图不跟着挪
 - 系统设了减少动画时（`prefers-reduced-motion`），展开条的抬起、列表的展开、箭头的转动都直接变（`specs/ui.md` 的"动画"）
@@ -220,15 +229,17 @@
 - 同一个 ID 已在列表里：目录一样就是"已经加过"（`existed: true`），页面直接打开；原来的目录已经不是这个工程（挪了地方）就改记新目录
 - 加不进来回 `{ok: false, error}`，不算请求出错（同设置的写入）；加进来回 `{ok: true, id, existed}`，页面换到这个项目
 
-### 浏览目录
+### 浏览目录和选目录（0142）
 
-- `GET /api/browse?path=<目录>`：列出这个目录下的子目录（名字、绝对路径、是不是视频工程、是不是家目录或它的上级 `home`），按名字排，最多 1000 个，另外回这个目录本身是不是视频工程（`video`）；`~` 展开，只认绝对路径，文件不列。读不了（没权限）的当空目录；不存在、不是目录回 `{ok: false, error}`
+- `GET /api/browse?path=<目录>`：列出这个目录下的子目录（名字、绝对路径、是不是视频工程、是不是家目录或它的上级 `home`），按名字排，最多 1000 个，另外回这个目录本身是不是视频工程（`video`）和工作台所在的系统 `platform`；`~` 展开，只认绝对路径，文件不列。读不了（没权限）的当空目录；不存在、不是目录回 `{ok: false, error}`
 - 范围是本机任何目录（`decisions/0031`）；只列目录名，判断视频工程只看子目录里有没有 `.dfs/project.json`
-- 页面照搬 T3 Code 添加项目的浏览（`CommandPalette` 的 browse 模式、`CommandPalette.logic.ts`）：输入框里是路径，初始是"新建工程的目录"（家目录写成 `~`）；在路径后面接着打 `~`、`~/…`、`/` 或粘贴绝对路径时换掉整条路径：最后一个 `//` 起从根目录算、最后一个 `/~`（后面是 `/` 或结尾）起从家目录算（`lib/browse-path.ts` 的 `restartedPath`），名字以 `~` 开头的目录不算；以 `/` 结尾时列这个目录，否则列它所在的目录、按最后一段筛（前缀优先，再按词首、包含、模糊，不分大小写；最后一段以 `.` 开头才显示隐藏目录）；有上一级时第一行是 `..`；列的目录没有子目录时 `..` 下面写"没有子目录"（筛不出来时写"没有匹配的子目录"），`..` 默认高亮、按 Enter 回上一级（`lib/browse-path.ts` 的 `defaultHighlight`）
-- 点一行或选中按 Enter 都是进入；视频工程那一行行尾有按钮"添加"（加过的是"打开"）。列的目录本身能添加时，列表上面一行写它的名字、有没有视频工程和主按钮"添加 <名字>"（加过的写"打开"）。家目录和它的上级没有这一行
-- 加不进来的原因用带图标的提示条（coss 的 `Alert`，浅红底），在输入框下面
-- 键盘照 T3：方向键选一行，Enter 进入选中的那行（`..` 回上一级）；没选中行时，只有输入框里的路径是能添加的目录，Enter 才添加它，否则 Enter 不做事；Ctrl / ⌘ + Enter 总是添加输入框里的路径，Tab 进入选中的目录、没选中时补全（唯一匹配就进入，多个就补到共同前缀）。输入框里的路径是能添加的目录时，输入框右边出现"添加此目录"按钮，输入框右边按按钮的实际宽度留空，长路径的结尾不被盖住；家目录和它的上级、还没读出来的路径都不显示这个按钮。Ctrl / ⌘ + Enter 碰到已经知道不能添加的目录时只在提示条里写原因、不去添加；还没读出来的路径照常交给 `POST /api/projects` 判断。底栏的 Enter 提示只在 Enter 有事可做时出现（添加、进入）。键盘提示（底栏一整行和按钮里的按键）只在主指针是精细指针（鼠标、触控板）时显示，触屏和没有指针的设备上不显示；工作台里画按键一律经 `components/key-hint.tsx`，模型选框里的快捷键同样
-- 弹框顶上有标题：先是"添加项目"，列两项：新建项目、添加已有目录（浏览）；输入以 `/` 或 `~/` 开头时直接进浏览，标题是"添加已有目录"，左边是返回
+- 路径的规矩都在 `packages/contracts` 的 `host-path.ts`，纯函数，按工作台所在的系统（`posix`、`win32`）算，服务端和页面共用：Windows 上认 `C:\…`、`C:/…`、`~\…`、`\\服务器\共享\…`，先规整再比，不分大小写，盘根没有上一级；要绝对路径时的提示按系统给例子
+- `GET /api/browse/places`：`{platform, home, places, native}`。常用位置是家目录，桌面、文档、视频存在才有（Linux 读 `user-dirs.dirs`，Windows 也看 OneDrive 下的，macOS 的视频是 Movies）；盘和挂载点：Windows 上 C–Z 里在的盘，别的系统是 `/` 和 `/mnt`、`/media`、`/run/media`、`/Volumes` 下的挂载点。`native` 是能不能用系统的选目录框
+- `POST /api/browse/check`（`{path, purpose}`）：按用途（`storage`、`projects`、`config`、`project`、`read`）写明这个目录能不能用：在不在、能不能写、所在的盘剩多少、是不是空的、是不是视频工程，存储目录另外照"存储"查；`usable` 为假时不能点确定。`POST /api/browse/mkdir`（`{parent, name}`）新建文件夹，名字不能有分隔符、控制字符、`.`、`..`
+- 选目录的弹框（`components/directory-picker.tsx`，`lib/directory-picker.ts` 的 `openDirectoryPicker` 回选好的路径或 `null`，`app-shell.tsx` 挂一个）：顶上是标题和路径栏，左边一栏常用位置（加上调用方给的现在的值和默认值）和盘，手机上换成横排一行；中间是子目录列表，下面是检查的结果，底栏"新建文件夹"、"用系统对话框选"（有时）、"取消"和确认。路径栏照搬 T3 Code 添加项目的浏览（`CommandPalette` 的 browse 模式）：能粘贴整条路径；接着打 `~`、`~/…`、`/`（Windows 上也认 `C:\`、`\\`）时换掉整条路径（`restartedPath`）；以分隔符结尾时列这个目录，否则列它所在的目录、按最后一段筛（前缀优先，再按词首、包含、模糊，不分大小写；最后一段以 `.` 开头才显示隐藏目录）；有上一级时第一行是 `..`；方向键选一行，Enter 进入，Tab 进入选中的或补全，Ctrl / ⌘ + Enter 选输入框里的目录
+- 用它的地方：存储目录、新建工程的目录和 provider 的配置目录（设置项声明 `pick`，输入框旁有"选择…"）、添加已有工程（`purpose: 'project'`，确认就是添加，加不进来的原因写在弹框里）；插件经 `ui/pick-directory`（见"视图和工作台之间的消息"）
+- 系统的选目录框：只有工作台由桌面程序拉起（`desktopPort`）时 `native` 才可能为真，再看这台机器有没有工具（Windows 的 PowerShell 调 `IFileOpenDialog`，macOS 的 osascript，Linux 有 `DISPLAY` 或 `WAYLAND_DISPLAY` 时的 zenity、kdialog；`server/native-picker.ts`）。不看来源 IP（`decisions/0026`）：按钮只在页面的主机名是 `localhost`、`127.0.0.1`、`::1` 时出现，`POST /api/browse/native` 也要请求的 `Host` 是这几个，否则 403。同时只弹一个，2 分钟没选算取消；选到的路径回到弹框里照样检查
+- 弹框顶上有标题：先是"添加项目"，列两项：新建项目、添加已有目录；输入以 `/`、`~/`（Windows 上 `C:\` 这类）开头时直接进选目录
 
 ### 新建
 
@@ -237,7 +248,7 @@
   - 上次新建用的引擎（0099）：存在表 `preferences` 的 `newProjectEngine`（同新对话的默认选择，不是设置、不进设置页），新建成功提交后记下；失败、重试没建成的不记
   - 下一个编号：放在哪的目录里、项目列表里，目录名以三位数字加 `_` 开头的取最大的加一，没有就是 `001`
 - `POST /api/projects/new`（编号、短名、可选的标题、引擎 `remotion` 或 `hyperframes`，必填）：编号三位数字、短名只用小写字母数字下划线，标题一行、最长 100；`<放在哪>/<编号>_<短名>` 已存在（或正在建）、放在哪有问题时不建，回 `{ok: false, error, cleanup: null, step: null, retry: null}`。请求等建完才回（一两分钟），每进一步在 `/api/events` 推 `creation`（目录名、引擎、步骤、命令输出的最后一行）：
-  1. `files`：建目录（不建上级），写 `.dfs/project.json`（新的项目 ID，填了标题才有 `title`，`engine` 和 `engineDir: "video"`）、`AGENTS.md`、`CLAUDE.md`（一行 `@AGENTS.md`）、`.gitignore`（`node_modules/`、`.DS_Store`、`.env`；HyperFrames 再加 `.hyperframes/`，是 `hyperframes snapshot`、`check` 在工程里写的状态和截图，剪辑截帧、检查时会写）。`AGENTS.md` 只写项目事实（`project-creation.ts` 的 `projectAgentsText`）：标题（没填写目录名）、这是一条视频的项目；视频工程用哪种引擎、在 `video/`、是官方命令建的；HyperFrames 再写 GSAP 装在工程里、页面里引哪个文件；不写截帧命令（截帧用剪辑的 `grab_frames`，0123）；分镜在分镜插件里，用它的工具读写；预览、出片在剪辑里，用剪辑的工具。不写做片子的规矩，不提 skill
+  1. `files`：建目录（不建上级），写 `.dfs/project.json`（新的项目 ID，填了标题才有 `title`，`engine` 和 `engineDir: "video"`）、`AGENTS.md`、`CLAUDE.md`（一行 `@AGENTS.md`）、`.gitignore`（`node_modules/`、`.DS_Store`、`.env`；HyperFrames 再加 `.hyperframes/`，是 `hyperframes snapshot`、`check` 在工程里写的状态和截图，剪辑截帧、检查时会写）。`AGENTS.md` 只写项目事实（`project-creation.ts` 的 `projectAgentsText`）：标题（没填写目录名）、这是一条视频的项目；视频工程用哪种引擎、在 `video/`、是官方命令建的；HyperFrames 再写 GSAP 装在工程里、页面里引哪个文件，并写一句 `video/AGENTS.md`、`video/CLAUDE.md` 里的预览、截帧、render、publish 命令不用、截帧出片发布照工作台说明（0146）；Remotion 不写截帧命令（截帧用剪辑的 `grab_frames`，0123）；分镜在分镜插件里，用它的工具读写；预览、出片在剪辑里，用剪辑的工具。不写做片子的规矩，不提 skill。HyperFrames 脚手架跑完后，若生成了 `video/AGENTS.md`、`video/CLAUDE.md`，在两者开头各加一句同样的工作台覆盖说明（幂等，保留原正文；已有项目不迁移，0146）
   2. `git`：`git init -b main`。git 用负责人自己的配置，只去掉继承的 `GIT_DIR` 这类指向别的仓库的变量和助手子进程也去掉的那些
   3. `engine`：在项目目录里跑官方命令（`server/engine-scaffold.ts`），版本锁定：Remotion 是 `npx --yes create-video@4.0.537 --yes --blank video`（它自己用 npm 装好依赖，`remotion` 装的是当时最新的版本），装完版本不是剪辑用的就在 `video/` 里跑官方的 `npx --no-install remotion upgrade --version 4.0.537 --skip-skills`（npm 精确版本装回 `remotion`、`@remotion/*`；不动它的 skills），版本是 contracts 的 `REMOTION_VERSION`，剪辑的 `package.json` 跟着它（剪辑有测试核对）；HyperFrames 是 `npx --yes hyperframes@0.10.6 init video --non-interactive --skip-skills`（和剪辑带的运行时同一版本；不装它的 skills，`research/vendor-terms.md`）。先删掉上次没建完的 `video/`。环境同 git，再去掉 `npm_` 开头的变量和 `INIT_CWD`（工作台由 pnpm 起，不去掉时 create-video 会改用 pnpm），加 `NO_COLOR`；HyperFrames 带上关掉上报、查新版本、自动装新版的四个变量。命令 5 分钟没完就停掉整个进程组。跑完查 `video/node_modules/remotion/package.json`（Remotion，版本要是 `REMOTION_VERSION`）或 `video/index.html`（HyperFrames）在不在。最后把工程的画幅改成分镜表默认的（contracts 的 `DEFAULT_FRAME_SIZE`，1080×1920，0099），只用引擎自己的写法、只动尺寸（`engine-scaffold.ts` 的 `frameHyperframes`、`frameRemotion`）：HyperFrames 改 `index.html` 里根合成的 `data-width`、`data-height`（官方文档定合成尺寸的写法），页面的 viewport 和 `html, body` 的宽高跟着改；Remotion 改 `src/` 里唯一一个 `<Composition>` 的 `width`、`height`。找不到这几处（官方模板变了）时写明哪个文件里缺什么，能重试；别的照官方命令建出来的不动
   4. `gsap`（只有 HyperFrames）：官方模板从 jsDelivr 引 GSAP，剪辑的预览不连外网、引了也加载不了：在 `video/` 里 `npm install --save-exact gsap@<模板引的版本>`，再把 `index.html` 里那个地址换成 `node_modules/gsap/dist/gsap.min.js`（`hyperframes render` 也认）
@@ -302,6 +313,7 @@
   - 显示（`components/chat/plugin-card.tsx`）：时间线里一个圆角框，宽同消息，里面是这个窗口视图的 iframe（地址同工作面板里的这个窗口，另带 `card=1`，窗口键拼上 `key`），`loading="lazy"`，地址只在挂上时定。高度跟视图发的 `ui/notifications/size-changed`（`{height}`，不带 `id`、不用回，照 MCP Apps）走，最高 32rem，超出的由视图自己滚；没报过高度时，载入完之前是一行标题和"正在载入"，载入完了按 15rem。主题、布局照 `host-context-changed` 发；卡片发来的请求照工作面板里的视图交给这个对话，交给助手的上下文每张卡片各记一份。插件没装是一行标题和"插件未安装"；没在运行是一行标题、"<插件>已停止"（失败的写"异常停止"，手机上不写）和"启动<插件>"（失败的"重启<插件>"）；正在启动写"正在启动<插件>"；全局插件没起来时卡片自己起它
   - 视图看到地址带 `card=1` 时只画这张卡片要的内容，不画自己的顶栏，内容变了就重报高度
   - `plugin` 是 `console` 的卡片由工作台自己加、自己画（不开 iframe），时间线按 `plugin` 分派
+- 工具的对象（0138，contracts 的 `console-links.ts`）：工具的返回 `_meta` 里写 `dfs/subject`（`subjectMeta`、`withSubject`；一句短名，空白并成一个空格，最多 120 字，`isError` 的结果不带）。工作台转发 `tools/call` 时按响应的 `id` 对上请求，记下（对话、`插件/工具名`、参数）→ 对象（`plugins/tool-subjects.ts`，每个对话最多 400 条，只在内存里）；条目落库前和 `title` 一起补进 `subject`。参数统一成：键排序、去掉 `null`、数字和布尔当字符串，各家 provider 报的参数（缩进、类型不同）都能对上；参数被截断、对不上的不补。插件现在给的：剪辑 `add_asset`（文件名）、`grab_frames`（镜头或秒数）；素材 `find_assets`（搜索词、种类）、`get_asset`、`look_at_asset`（素材名）；分镜 `update_panel`、`add_shots`（"第 N 条"）、`update_shot`、`look_at_keyframes`（"镜头 N.M"）
 - 插件之间的调用（0030，`decisions/0036`）：调全局插件 `/host/plugins/<插件>/<路径>`，调项目插件 `/host/projects/<项目>/plugins/<插件>/<路径>`（contracts 的 `hostPluginPath`）。工作台认出调用方，目标插件没起来就先启动（项目插件按项目启动，项目不在列表里时起不来，回 503 写原因），转发到目标插件前缀下的同一路径（查询串照带，请求体和响应体边收边转）：调用方的令牌换成目标的，加 `x-dfs-caller-plugin`（调用方的插件 ID）和 `x-dfs-project-id`（调用方跟着项目时是调用方的项目，否则是目标的项目；都没有时不加）。这两个请求头和插件令牌一样只由工作台加，浏览器经转发带来的一律丢掉，插件据此分出别的插件来的调用。跟着项目的插件只能调自己这个项目的插件和全局插件（403）；路径和插件的作用范围对不上、没有这个插件时 404
 - 工作台的事件：清单可选的 `events`（`{path}`，相对插件前缀）声明插件要收工作台的事件，工作台 `POST` JSON（contracts 的 `HostEvent`，5 秒超时，送不到记进插件的日志）给正在运行的实例；现在只有项目从列表里移除 `{type: 'project-removed', projectId}`（删除工程的最后也推它）。没在运行的插件收不到，要自己在下次启动时对一遍 `/host/projects`
 - 删除工程时问插件（0072，contracts 的 `project-delete.ts`）：清单可选的 `projectDelete`（相对插件前缀的路径）。工作台 `POST <前缀><projectDelete>`（`server/plugins/project-delete.ts`，带插件令牌和只有工作台直接调时才有的请求头 `x-dfs-project-delete`，60 秒超时），请求 `ProjectDeleteRequest`：`projectId`、`action`（`check` 只列出，`apply` 真删）。全局插件没在运行就先启动。跟着项目的插件：项目目录打得开时用这个项目的实例（没在运行就先启动）；项目目录打不开（不在了、挪走了、ID 对不上）、工程已经从列表里拿掉（重试）、或实例起不来时，先停掉这个项目的实例，再以只清理的方式另起一个（`PluginHost.launchDeleteOnly`：同一条启动命令，`{repoDir}` 填登记的路径，环境变量 `DFS_PLUGIN_DELETE_ONLY=1`，同样的令牌、数据目录、缓存目录和前缀，状态不推给页面），问完就停。只清理的方式下插件不打开、不读写项目目录（`{repoDir}` 只能当作算键的字符串），只回 `health` 和 `projectDelete`，项目 ID 从前缀取，按项目 ID 和自己记下的东西找到这个项目的数据。回 `ProjectDeleteReport`：`blocked`（现在不能删的原因，`apply` 时也不删）、`deletes`、`keeps`（每行一句 `text`、可选的 `items` 明细；`text` 只写数量和大小，如"分镜 16 条、镜头 23 个""素材 5 个，345 MB""素材 2 个，别的工程还在用"，数量是 0 的不写行，不写处理说明）、`failures`（`apply` 时真没删掉的，`text` 写清什么没删掉和简短的原因（contracts 的 `projectDeleteErrorReason`，如"没有权限"），`path` 是本机上的位置，能复制；不写负责人要做的步骤）。`apply` 能重复调：没删掉的要留着能让下一次 `apply` 找到。插件只删这个项目的数据，别的项目在用的留着；删的是自己库里、数据目录、缓存目录和存储里的，项目目录由工作台删。转发浏览器和插件之间的调用时去掉 `x-dfs-project-delete`，插件不带它的请求一律 403，删除接口只有工作台调得到
@@ -358,22 +370,22 @@
 
 用户在 Claude 的设置里禁了 bypass 时，"全部放行"降到 `auto`（再禁了就降到 `default`），并在对话里说明。不读 Claude 的设置文件：启动时比对 `init` 消息里实际的 `permissionMode`，中途切换时看 `setPermissionMode` 是否失败。
 
-### 给助手的说明（0033、0069、0077、0089、0105、0115、0132）
+### 给助手的说明（0033、0069、0077、0089、0105、0115、0132、0144）
 
 给助手的文字照决策 0051 分层，一条规矩只写在一层：
 
 | 层 | 写什么 | 在哪 |
 |---|---|---|
-| 工作台说明 | 做完就停、链接怎么写、交接卡片和 `<view_context>` 怎么读、编排的消息是谁发的；Codex 另有权限的一段 | 工作台，`server/threads/agent-instructions.ts`、`link-instructions.ts`、`agents/modes.ts` |
+| 工作台说明 | 定位和语言（含工作树，在子对话里紧跟定位）、读消息（交接卡片、`<view_context>`、跨对话消息与编排）、做和停（范围、全仓库唯一一份回复总纲、提议下一步）、回复里的链接；Codex 另有权限的一段 | 工作台，`server/threads/agent-instructions.ts`、`link-instructions.ts`、`agents/modes.ts` |
 | 流程和目录 | 常见的做法（不是必须的顺序）、每一步先读哪个 skill、风格和规矩冲突时听谁的，几百字 | 插件清单的 `agentGuide`；步骤行照清单的 `stages` 生成 |
 | skill | 每一步的细则（拆粗分镜、做设计、做样片） | 插件清单的 `skills` |
 | 项目事实 | 引擎、工程目录 | 项目的 `AGENTS.md`（见"新建"） |
 | 工具说明、情况提示 | 工具做什么、参数；出状况时一句话点名哪个 skill 的哪一节 | 插件的 MCP |
 | 这一次的要求 | 交接卡片只写这次做什么，点名先读哪个 skill | 插件页面 |
 
-- 开会话时拼开头的说明（`agentInstructions`）：`# 工作台说明`（做完就停、链接、交接卡片和页面记下的变化、编排），后面接 `# 做片子的流程和目录`、一句怎么用 skill，再接各插件给到的几段（限定引擎的段和步骤按项目的工程挑，只从 `.dfs/project.json` 读，`projects.ts` 的 `projectEngineOf`）。各段只按清单的标记排（决策 0055）：先是标了 `flow` 的那段（几个插件都标了取排在前面的插件的，别的当通用的段），后面接一行一步的步骤行，照各插件的 `stages` 按先后（同 `GET /host/stages`）编号，写"名字：一句话；guide。先读 skill『标题』（名字）"（没有 `guide` 时不带）（`skill` 写了、能用时才有后半句，标题取 `SKILL.md` 的 `metadata.title`；删掉的照下面标"已删掉"）；再是没标 `stage` 的段；最后是标了 `stage` 的段按步骤的先后，`stage` 对不上任何声明的步骤的排在最末。插件之间按它最早的一步排，没声明步骤的插件排在后面，其次照清单的先后；同一插件里照 `agentGuide` 的先后。没有插件标 `flow` 时不生成步骤行。Claude 追加在系统提示后面，Codex 放进开发者说明（权限那段在前），Antigravity 放进 `session/new`、`session/resume` 的 `_meta.antigravity.systemPrompt.append`（agy 在 `initialize` 里报了支持才这样给，没报就包在 `<workbench_instructions>` 里接在这个会话第一条消息前面），Pi 写进数据目录的 `pi/instructions/<内容哈希>.md`，用 `--append-system-prompt <文件>` 追加在系统提示后面（工作台启动时清掉这个目录）。插件的规矩不放 MCP 的 `instructions`：Claude Code 只取它的前 4096 个字符，Codex（0.174 核过源码）只把它当这个服务器工具组的描述，不当开发者说明给模型
-- 做完就停（0089、0105）：只做负责人这一次交代的事，做完就停，不顺着做片子的流程往下做；回复末尾一两句提议下一步，不写成问句、不列一长串；负责人明说连着做几步时做到那一步；要负责人定的事照旧先问；派来的子任务做完只交回结果，不提议。回复的总纲也在这里：先写结果和要负责人看、要负责人定的事，过程（读了哪几章、查了什么）合成一两句，插件页面里看得到的（分镜、镜头、素材清单）不再列，用链接指过去；不定字数。对所有对话都给，插件的流程、skill、工具返回只写要读什么、查什么，回复怎么写不再各写一遍
-- 链接：回复里给能点的链接用以 `/` 开头的工作台地址，不写主机和端口；这个对话是 `/t/<对话>`，`?tab=<窗口>` 在工作面板里开那种窗口，按窗口键开的加 `&key=<键值>`，定位参数加 `&view=<查询串>`，都做 URL 编码；按清单列出能在工作面板里开的窗口（窗口 ID、名字、窗口键是什么、能开哪些工程文件）和一个查看文件的例子（取那种窗口能开的第一个目录）；工程里的文件也能直接把相对工程根的路径当链接（例子用新项目的 `video/`，见"工作面板"）；插件的工具返回的 `link` 原样用，插件的工具说明里不再各写一遍
+- 开会话时拼开头的说明（`agentInstructions`）：`# 工作台说明` 按"你在哪、和谁 → 一轮怎么走"排（定位和语言、子对话的工作树、读消息、做和停、回复里的链接），后面接 `# 做片子的流程和目录`、一句怎么用 skill，再接各插件给到的几段（限定引擎的段和步骤按项目的工程挑，只从 `.dfs/project.json` 读，`projects.ts` 的 `projectEngineOf`）。各段只按清单的标记排（决策 0055）：先是标了 `flow` 的那段（几个插件都标了取排在前面的插件的，别的当通用的段），后面接一行一步的步骤行，照各插件的 `stages` 按先后（同 `GET /host/stages`）编号，写"名字：一句话；guide。先读 skill『标题』（名字）"（没有 `guide` 时不带）（`skill` 写了、能用时才有后半句，标题取 `SKILL.md` 的 `metadata.title`；删掉的照下面标"已删掉"）；再是没标 `stage` 的段；最后是标了 `stage` 的段按步骤的先后，`stage` 对不上任何声明的步骤的排在最末。插件之间按它最早的一步排，没声明步骤的插件排在后面，其次照清单的先后；同一插件里照 `agentGuide` 的先后。没有插件标 `flow` 时不生成步骤行。Claude 追加在系统提示后面，Codex 放进开发者说明（权限那段在前），Antigravity 放进 `session/new`、`session/resume` 的 `_meta.antigravity.systemPrompt.append`（agy 在 `initialize` 里报了支持才这样给，没报就包在 `<workbench_instructions>` 里接在这个会话第一条消息前面），Pi 写进数据目录的 `pi/instructions/<内容哈希>.md`，用 `--append-system-prompt <文件>` 追加在系统提示后面（工作台启动时清掉这个目录）。插件的规矩不放 MCP 的 `instructions`：Claude Code 只取它的前 4096 个字符，Codex（0.174 核过源码）只把它当这个服务器工具组的描述，不当开发者说明给模型
+- 做和停（0089、0105、0144）：只做负责人这一次交代的事，做完就停，不顺着做片子的流程往下做；普通对话回复末尾默认用一两句提议下一步，不写成问句、不列一长串；负责人明说连着做几步时做到那一步；要负责人定的事必须先问；派来的子任务做完只交回结果，不提议。全仓库唯一的回复总纲也在这里：先写结果和要负责人看、要负责人定的事，过程（读了哪几章、查了什么）合成一两句，插件页面里看得到的（分镜、镜头、素材清单）不再列，用链接指过去；不定字数。对所有对话都给，插件的流程、skill、工具返回只写这一步特有要交代的信息，不再各写回复格式
+- 链接：回复里给能点的链接用以 `/` 开头的工作台地址，不写主机和端口；工具返回的 `link` 原样用（插件的 MCP 总说明和工具说明不再重复）；工程文件也能直接把相对工程根的路径当链接（例子用新项目的 `video/`，见"工作面板"）；这个对话是 `/t/<对话>`，`?tab=<窗口>` 在工作面板里开那种窗口，按窗口键开的加 `&key=<键值>`，定位参数加 `&view=<查询串>`，都做 URL 编码；按清单列出能在工作面板里开的窗口（窗口 ID、名字、窗口键是什么、能开哪些工程文件，超过 8 种扩展名时缩略列出前 6 种加总数）和一个查看文件的例子（取那种窗口能开的第一个目录）
 - 插件的工具不知道对话，给的地址用进工程 `/p/<项目>?tab=…&key=…&view=…` 或整页 `/g/<插件>?view=…`（项目 ID 取工作台放在请求头的 `x-dfs-project-id`）；拼地址用 contracts 的 `projectViewLink`、`pageViewLink`、`threadViewLink`，和"地址"一节的写法一致。凡是返回某个文件、某个素材、某一处的工具都附上：剪辑的 `add_asset` 给查看文件的地址，素材的 `get_asset` 给素材库选中它的地址（`find_assets` 一行一个素材，开头写一次这个地址的写法），被哪些工程用着的每一处给进那个工程、在剪辑里定位的地址
 - 交 skill（`materializeSkills`）：开会话时把各插件能用的 skill（写对了、没被删掉）拷进数据目录的 `agent-skills/<内容哈希>/`，这个目录是一个本地插件（`.claude-plugin/plugin.json`，名字 `dfs`），`skills/` 下一个 skill 一个目录；内容没变就用已有的，变了另起一个（开着的会话还用旧的），开会话时删掉开着的会话都没在用的旧目录，工作台启动时整个清掉。`agent-skills/` 本身权限 0711：助手读得到交给它的那一个目录，列不出旁边还有哪些（不然删掉的 skill 会被它从旧目录里翻出来）。skill 不随项目、引擎变，每个会话都一样。各助手各接一遍：
   - Claude：`query()` 的 `plugins: [{type: 'local', path}]`，skill 叫 `dfs:<名字>`
@@ -386,7 +398,7 @@
 - 页面记下的变化（`ui/update-model-context` 的 `context`）是插件页面在运行时写的，当不可信的输入：包在 `<view_context>…</view_context>` 里放在这条用户消息最前面，不进系统提示和开发者说明
 - 大小：开头的说明（工作台说明加流程和目录）最长约 6.4KB（项目的工程是 HyperFrames 时）；Codex 的开发者说明（加上权限那段约 7KB）在这个大小下核过末尾一段读得到（0.174），不像 `turn/start` 的 `additionalContext` 那样每段约 4KB 就截断，所以不分段
 - 改了说明和 skill 以后新开的会话用新的；开着的会话下次续上（闲置关掉后、服务重启后）时才换
-- 设置里看（"给助手的说明"分区，见"设置"）：`GET /api/agent-instructions?language=zh|en` 回哪一份（不带时按界面语言），回的 `language` 是这一份的语言，另外三样：`skills`：每个插件预设的 skill 一项（插件、插件名、`name`、`title`、`summary`、去掉开头 `---` 那段的全文和字数、删掉的时间 `removedAt`（装着是 `null`）、没给助手的原因）。`opening`：对话开头的说明一个话题一项（`id`、`title`、`summary`、来源的插件名（工作台的是 `null`）、只给哪种助手 `provider`、只在哪几种引擎时给 `engines`、全文和字数、没给助手的原因）：先是工作台的几段（回复的语言、做完就停、回复里的链接（对话地址写成 `<对话 ID>`）、交接卡片、只给 Codex 的权限；有流程和目录时再有使用 skill，删掉过 skill 时再有已删除的 skill），名字和一句话写在 `agent-instructions.ts` 里；再照开头的顺序是各插件的流程和目录（不按引擎挑，步骤行也全列），名字和一句话取清单，全文是接上步骤行、点名已删掉的 skill 处标好以后给助手的那份。`problems`：读不到 skill 目录的插件和原因。认不了 skill 时的索引是按 skill 自动生成的，不列
+- 设置里看（"给助手的说明"分区，见"设置"）：`GET /api/agent-instructions?language=zh|en` 回哪一份（不带时按界面语言），回的 `language` 是这一份的语言，另外三样：`skills`：每个插件预设的 skill 一项（插件、插件名、`name`、`title`、`summary`、去掉开头 `---` 那段的全文和字数、删掉的时间 `removedAt`（装着是 `null`）、没给助手的原因）。`opening`：对话开头的说明一个话题一项（`id`、`title`、`summary`、来源的插件名（工作台的是 `null`）、只给哪种助手 `provider`、只在哪几种引擎时给 `engines`、全文和字数、没给助手的原因）：先是工作台的几段（定位和语言、读消息、做和停、回复里的链接（对话地址写成 `<对话 ID>`）、只给 Codex 的权限；有流程和目录时再有使用 skill，删掉过 skill 时再有已删除的 skill），名字和一句话写在 `agent-instructions.ts` 里；再照开头的顺序是各插件的流程和目录（不按引擎挑，步骤行也全列），名字和一句话取清单，全文是接上步骤行、点名已删掉的 skill 处标好以后给助手的那份。`problems`：读不到 skill 目录的插件和原因。认不了 skill 时的索引是按 skill 自动生成的，不列
 - 两种语言（0132）：给助手的文字都有中文、英文两份，结构一样（同样的段、同样的清单条数、同样的 skill 名单、同样的工具和参数），只是字不同；工具名、参数名、skill 名、文件名、代码里的标识不翻译。英文照术语表（`glossary.md` 的"给助手的英文用词"）用词。两份都写"用用户的语言回复"（工作台说明的第一句）
   - 定在对话上：开对话时按当时的界面语言（`console.language`）定下，记在 `threads.language`（库的第 4 版加的列，旧对话按 `zh`）；子对话、爬坡的改进和评审对话跟着上级。之后开头的说明、工具列表、skill 名单都按它给，逐字节不变（提示词缓存）；改界面语言只影响之后开的对话。不做一个对话中途换语言
   - 放在哪：工作台的在 `server/agent-text/`，一张表一处，用 `bilingual({zh, en})`；插件的流程和目录段、skill 在中文文件旁边放一份 `X.en.md`（`SKILL.en.md`），清单的 `agentGuide[].title`、`summary`、`stages[].guide` 写成 `{"zh", "en"}`；插件服务端给助手的字（MCP 工具说明、参数说明、工具结果里的话、MCP 的 `instructions`）在各插件的 `server/agent-text/`，插件页面拼进交接卡片的话在 `web/src/agent-text/`（跟界面语言，因为是负责人发出的消息）。没有英文那份的（别人的插件）给中文那份。英文的字数上限是中文的 3 倍（contracts 的 `agentTextLimit`）
@@ -434,6 +446,7 @@
 - 存放：`secrets/codex.chatgpt`（0600，几个账号、当前用哪个、登录方式）和 `secrets/codex.apiKey`；令牌不进日志、事件，不回给页面
 - 交给 app-server：环境先去掉 `ACCESS_TOKEN`、`OPENAI_API_KEY`、`CODEX_API_KEY`、`CODEX_HOME`；ChatGPT 登录设 `ACCESS_TOKEN`，加 `-c` 配 `model_provider="openai_chatgpt_plan"`（`env_key=ACCESS_TOKEN`、`wire_api=responses`、`requires_openai_auth=false`、`supports_websockets=false`）；API key 设 `OPENAI_API_KEY`，provider 是 `openai_api_key`。令牌算进会话配置的指纹
 - `CODEX_HOME` 是数据目录的 `codex-home/`（0700）：把共用的配置目录（设置里的配置目录，没设是 `~/.codex`）里的东西逐个软链过来（Windows 上目录用 junction，文件软链不了就硬链接，再不行拷一份），`auth.json`、`auth.json.lock`、`auth.lock`、`models_cache*.json` 不链、有就删。没登录时 app-server 拿不到 `ACCESS_TOKEN`，用不到 `~/.codex` 的登录
+- 模型目录（0149）：`models_cache*.json` 不链，是因为它按 provider 和登录对号（工作台的 provider 不同，链了 Codex 也不认），而且链着时工作台的 app-server 会改写、清空官方 CLI 的这份。工作台的 provider 下 Codex 只会去 `api.openai.com/v1/models` 拉目录（不带令牌时缺变量，带了是 401），只剩安装包内置的；官方目录在官方 CLI 用自己的登录拉下来的 `models_cache.json`。所以每次起 app-server 前（检查状态、每一轮开始）和这个文件一有改动（`fs.watch` 共用配置目录，等 300 毫秒再读），读共用配置目录的 `models_cache.json`：它的 `client_version` 和工作台用的 `codex --version` 的 x.y.z 一样（Codex 自己认缓存也要同版本，同版本才能保证这一版解析得了；版本按可执行文件的路径、大小、修改时间缓存），`models` 是非空、`slug` 不重名的数组，就把 `{ models }` 写进数据目录的 `codex-models/codex-models-<版本>.json`（0600，内容变了才重写，删掉别的版本的）。缓存不合用（桌面应用里带的旧版 Codex 也写这个文件）时用拷下的这一版的副本，没有才用内置的。有目录就加 `-c model_catalog_json="<路径>"` 交给 app-server。目录的摘要算进 app-server 的指纹、不算进会话配置：目录变了，下一次检查状态起新的 app-server（改动是看着文件发现的就清掉状态缓存），下一轮换新的再 `thread/resume`，不记"重开会话"。不写官方 CLI 的缓存，也不替它刷新（刷新要它自己的登录）
 - 续期：每一轮开始前取令牌，剩不到 20 分钟就刷新（`refresh_token`，带 `resource`、不带 `scope`）；令牌变了指纹就变，下一轮换新的 app-server 再 `thread/resume`，不记"重开会话"的说明。刷新回 `invalid_grant` 等（不能再用）就删掉这个账号的令牌，写"Codex 的登录失效了"；网络之类的失败，令牌还没过期就接着用
 - 旧对话：`thread/resume` 回的 `modelProvider` 和现在的不一样（终端登录时开的是 `openai`），就 `thread/fork` 到新的 provider，换掉 provider 会话 ID，对话里记一条说明
 - 一轮里 401：令牌过期写明这一轮跑过了令牌的一小时、重新发送会先续期；被撤销写"Codex 的登录失效了"，API key 写"OpenAI 不接受设置里的 API key"，这两种带"前往设置"；都不自动重来（文案在 `shared/codex-auth.ts`）。`usageLimitExceeded`、`subscription_sharing_usage_limit_exceeded` 写额度用完，带"Manage usage"（`chatgpt.com/settings/usage`）
@@ -454,7 +467,7 @@
 - 问题卡片：`elicitation/create` 的表单（每个问题一个 `oneOf` 单选或 `items.anyOf` 多选的字段，加 `<字段>_other` 自己写）换成问题卡片，回答写回同名字段，自己写的和备注放进 `_other`；不回答是 `decline`
 - 插话：发一条新的 `session/prompt`；agy 读到时让前一条以 `end_turn` 回复，新的接着做。只有最后一条 prompt 的回复结束这一轮，前面的回复到了只收起当前一段回复
 - 停下：`session/cancel`（通知），agy 停下正在跑的命令、让 prompt 回 `cancelled`；10 秒没回就当这一轮中断了
-- 状态：`agy --version`；低于 1.5.15（Orca 认为过旧的下限，T3 Code 要 1.5.1 以上）不起进程，写明在终端里执行 `agy update`。登录和模型：开一个探测会话（`session/new`，`cwd` 是数据目录的 `antigravity-probe/`），从回复的 `models.availableModels` 和 `configOptions` 取模型，`_meta` 里的套餐写成账号的套餐（没有邮箱）；探测会话会留在 agy 的会话列表里，所以模型清单按会话配置缓存，只在"重新检查"或没登录时重探
+- 状态：`agy --version`；低于 1.5.15（Orca 认为过旧的下限，T3 Code 要 1.5.1 以上）不起进程，写明在终端里执行 `agy update`。登录和模型：开一个探测会话（`session/new`，`cwd` 是数据目录的 `antigravity-probe/`），从回复的 `models.availableModels` 和 `configOptions` 取模型，`_meta` 里的套餐写成账号的套餐（没有邮箱）；探测会话会留在 agy 的会话列表里，所以模型清单按会话配置缓存，"重新检查"、没登录、`agy --version` 变了、或者探过超过一天才重探（0149）。重探前先换掉这份配置闲着的 agy 进程（有一轮在跑就照用），让新起的进程报当前的清单
 - 模型：agy 把推理强度编进模型 ID（如 `gemini-4-neon-high`），工作台按 `configOptions` 的模型分组（`gemini-4-neon`）列模型，后缀（`low`、`medium`、`high` 这类）当推理强度，没后缀的是默认档
 - 版本：agy 自己有 `agy update`，工作台不执行，只在版本过旧时给这条命令；不查最新版本
 
@@ -679,6 +692,7 @@
 - 以前直接发出去的审片批注（没有 `card`、文字以"审片批注："开头的用户消息）也显示成同样的卡片，标题是第一行
 - `ui/open-view`（带 `id` 的请求，0031，命名照 MCP Apps 的 `ui/open-link`，格式在 `view.ts`）：视图请工作台换到另一个插件的视图。`params`：`plugin`（插件 ID）、可选的 `window`（插件的哪种窗口，清单 `windows` 的 `id`；不写是主窗口）、可选的 `project`（项目 ID；不写就是视图所属对话的工程，写 `null` 是不带项目）、可选的 `params`（给目标视图的参数，键是字母数字、最多 8 个；按窗口键开的窗口要带窗口键，否则回 `error`）、可选的 `title`、`icon`（按窗口键开的标签用的标题和图标，见"工作面板"）。没有这种窗口、插件的窗口还没读到时回 `error`；整页只开主窗口。怎么开（`lib/view-open.ts` 的 `viewOpenOutcome`，不看插件的 `sidebar`）：对话里，全局插件和这个工程的项目插件在这个对话的工作面板里打开或切到那个标签，带上参数（见"工作面板"）；别的工程的项目插件进那个工程（`/p/<项目>?tab=<窗口>&key=<窗口键的值>&view=<参数串>`：最近的对话，没有就新对话；窗口键不进 `view`）。整页里（没有对话）：带工程的同样进那个工程，不带工程的全局插件开它的整页 `/g/<插件>?view=<参数串>`（清单没声明 `sidebar: 'page'` 的回 `error`）；跟着项目的插件不带工程时回 `error`。目标的清单写了 `panel: false` 时不在工作面板里开：能整页的开整页，否则回 `error`。目标视图从自己的地址读参数，已经开着时收 `ui/notifications/view-params`（素材库读 `asset` 选中素材，剪辑读 `file`、`use` 选中那一块、读 `shot` 停在那个镜头的开头，剪辑的查看文件读 `use`、`at`、`clip` 定位）。工作台不认识的插件回 `error`；打开了就回 `{opened: true}`。每个对话和整页各自按归属接这个请求（`components/use-view-open.ts`）
 - `ui/open-link`（带 `id` 的请求，照 MCP Apps，`{url}`，0088）：视图请工作台换到工作台里的一个地址（同源、`lib/routes.ts` 认得的：对话 `/t/…`、工程 `/p/…`、整页 `/g/…`、全部项目 `/`），在这个浏览器标签页里换页，回 `{opened: true}`；别的地址回 `error`（"只能打开工作台里的地址"），网页由视图自己在新标签页开
+- `ui/pick-directory`（带 `id` 的请求，`{purpose, title?, confirmLabel?, start?}`，`purpose` 是 `read` 或 `write`，0142）：视图请工作台弹选目录的框（见"浏览目录和选目录"），回 `{path}` 或 `{cancelled: true}`
 - `ui/delegate`（带 `id` 的请求，MCP Apps 没有，是这里加的，格式在 `view.ts`，0093）：视图请工作台开一个对话、把一张交接卡片（`{title, text}`）作为第一条消息发出去，交给助手做一件要好几轮的事（如风格的导入整理），不经输入框；可带 `stoppedNote`：没做完就停了时转告负责人的一句（最长 `DELEGATE_NOTE_LIMIT`，如"可以在风格页点「重新交给助手」接着整理"）；可带 `audience`：这个对话的场合（见"插件的工具"的"按场合列工具"），如风格页交来整理的是 `curation`。工作台调 `POST /api/hand-offs`（`{parentId, projectId, title, text, stoppedNote, audience}`，`server/orchestrator/orchestrator.ts` 的 `handOff`）：视图属于一个对话时开成它的子对话（同"编排"的派子对话：同一个目录 `shared`、助手和模型用父对话的，父对话的助手用不了时换一家能用的；发起的算父对话），回子对话的标签地址。这件事只在子对话里做，父对话的助手不接手：子对话做完一轮写回、唤醒父对话，写回的结果后面多一句"这件事是页面交给这个子对话做的，只在它里面做，你不要自己接着做；它没做完的话，告诉负责人：<stoppedNote>"；子对话被停、出错时不唤醒父对话、记成已送达，只在父对话最后一轮末尾加一条提示"子对话「标题」已中断：<stoppedNote>"（出错写"出错"）；整页的视图（没有对话）新开一个对话：带了 `projectId` 的开在那个工程，没带开在最近打开的、没有问题的工程，助手和模型用新对话的默认选择（默认的用不了换一家能用的）。都没有能用的助手、没有工程、子对话层数满了时回 `error` 写原因（如"没有配好能用的助手（…）：先在设置里装好、登录一个"）。成了回 `{threadId, parentId, title, link}`，侧栏照常出现这个对话；视图自己记下，用 `ui/open-link` 打开
 - `ui/update-model-context`（带 `id` 的请求，照 MCP Apps，0074）：视图把"下一条消息要一并告诉助手的事"交给工作台，`params.content` 是至多 4 段文字（`MODEL_CONTEXT_TEXT_LIMIT`），可带视图自己的 `structuredContent` 和一行摘要 `summary`（最长 `MODEL_CONTEXT_SUMMARY_LIMIT`，只给工作台显示，不交给助手；MCP Apps 没有这一项，是这里加的）；回 `{}`。每个视图交的分开记：同一个视图每次整份替换它上一次的，`content` 是空的就清掉它的。工作台按视图所属的对话记着（只在页面内存里，`lib/view-context.ts`；对话被丢出留着的 5 个时一起丢，再挂上时视图会重新交一份），几个视图交的按交来的先后接起来（全文空一行，摘要用"；"），输入框上方一行灰字"发送时一并告知助手：<摘要>"，点一下展开全文（最高约 12rem、可滚动；靠点不靠悬停，手机上也能看）；视图没给摘要时，每一段第一句的要点用"；"连起来（`lib/view-bridge.ts`）。负责人在这个对话里发下一条消息（输入框、视图的 `ui/message` 都算，插话也算；别的对话发的不带）时，请求多一个 `context` 字段带上全文、`contextSummary` 带上摘要；发出去以后清掉发出去的那几份，并给交它的视图各发一条 `ui/notifications/model-context-sent`（`threadId`，带回它那一份的 `structuredContent`），视图据此知道哪些已经告诉过助手。没发出去就留着。剪辑视图没开着时收不到这条通知，下次它会再交一份（可能重复说一遍）
 - 消息的 `context`：最长 `MODEL_CONTEXT_TEXT_LIMIT`，只跟着有内容的消息走（只有 `context` 的消息照样回 400）；给助手的文字是包在 `<view_context>` 里的 `context`、空一行、原来的文字（撤销的说明在最前面）；用户消息记下 `context` 和 `contextSummary`（最长 `MODEL_CONTEXT_SUMMARY_LIMIT`，没有 `context` 时不记），对话里气泡下面一行灰字"已一并告知助手：<摘要>"，点开看全文；以前没记摘要的消息按上面的办法从全文取每一段的要点
@@ -704,12 +718,12 @@
 
 ## 内网直连（0129）
 
-给同一个家里网络或 tailnet 里的桌面客户端直接连，不经 `tailscale serve`。设置 `console.lanDirect`（见"基础"），默认关。
+给同一个家里网络或 tailnet 里的桌面客户端直接连，不经 `tailscale serve`。设置 `console.lanDirect`（在"地址和设备"），默认关。
 
 - 监听（`server/listener.ts` 的 `ConsoleListener`）：关着时监听 127.0.0.1，开着时 0.0.0.0，同一个 `http.Server` 关掉再换地址监听，连着切换时排队、以最后一次为准。换不过去（如端口被别的程序在那张网卡上占着）就退回 127.0.0.1，说明里写原因；启动时 127.0.0.1 也被占就照旧退出
 - 只收这些地址来的连接（contracts 的 `directAddressKind`，IPv4 映射的 IPv6 先还原）：本机（127.0.0.0/8、::1）、内网（10/8、172.16/12、192.168/16、169.254/16、fe80::/10）、tailnet（100.64.0.0/10、fd7a:115c:a1e0::/48）；别的连接一建立就断开，不回任何内容
 - 不是本机来的请求：给助手的 `/agent/`、给插件的 `/host/` 一律 403；UA 里没有客户端标记的（浏览器）接口回 403 JSON、页面回"只给桌面客户端用"页（403，和"需要配对"页同一套样子：两种办法，用桌面客户端，或在浏览器里用 Tailscale 的地址；底下写明明文 HTTP 的问题）、别的 403 纯文本，WebSocket 升级也 403。这个标记只用来提醒走错了路，挡人的照旧是配对和会话：带了标记的请求和本机来的一样要会话
-- 说明里列出内网地址（`lanOrigins`：IPv4、去掉 docker、veth、网桥这些虚拟网卡，内网的在前、tailnet 的在后），配对新设备的链接也用这些地址；不带界面启动时终端也打印
+- 访问地址里列出这些地址（`directOrigins`：IPv4、去掉 docker、veth、网桥这些虚拟网卡；内网的放在"内网直连"一组，tailnet 的 100.x 放在"Tailscale"一组、标明只给桌面客户端），配对新设备的链接也用这些地址；不带界面启动时终端也打印
 - 经 `tailscale serve` 来的请求看起来来自本机，不受这几条影响
 
 ## 上手检查（0128）
@@ -771,7 +785,7 @@ Electron 外壳（`desktop/`），只管窗口、托盘、只开一个和拉起�
 - 拉起服务：主进程用自己的可执行文件当 Node（`ELECTRON_RUN_AS_NODE=1`）跑 `console/dist-<版本>/server.js`，`stdio` 带 IPC，环境变量加 `DFS_CONSOLE_DESKTOP=1`（服务读到后删掉，不传给插件和助手）；PATH 先读登录 shell 的（`$SHELL -ilc`，5 秒超时，前后加标记取出），再接上自己的，去重：从桌面、Dock 打开的程序拿不到用户在 shell 配置里加的路径。Windows 不读登录 shell：开始菜单打开的程序本来就带系统和用户的 `Path`；上手检查前改用 PowerShell 读注册表里系统和用户的 `Path`，接在自己的后面
 - 服务这一侧（`server/desktop.ts`、`server/node-runtime.ts`）：带 `ELECTRON_RUN_AS_NODE` 启动时记下自己的可执行文件，清单命令是 `node` 的插件用它跑（同样带 `ELECTRON_RUN_AS_NODE=1`），别的子进程（助手、git、npm）不带这个变量。IPC 消息在 contracts 的 `desktop.ts`：服务发 `ready`（本机地址，开始监听时）、`pair`（配对码）、`busy`（在进行和在等回答的对话数，对话事件来时算、变了才发）、`locked`（数据目录锁的说明）、`database`（库打不开的说明，见"进程和数据"的库迁移）、`update-check`、`update-install`（设置页点的检查、重启更新）、`language`（界面语言，启动时和改了时发；外壳记在 `<数据目录>/desktop/language.json`，托盘、对话框和客户端的本地页面用它，没记过按系统语言）；外壳发 `pair`（要一条配对码）、`update`（更新的状态，变了就发，服务记下最后一份）
 - 窗口配对：`ready` 后用窗口的会话请求 `/api/session`，401 就经 IPC 要一条配对码，窗口打开 `/pair#token=<码>`，照普通配对换会话（设备名"桌面程序"）；Cookie 存在 Electron 的数据目录（`<数据目录>/desktop/`），之后直接打开
-- 窗口：关掉只是藏起来，服务和正在进行的轮次不停；同源的新窗口照开，别的地址交给系统浏览器；隔离上下文、开沙箱、不开 Node 集成；服务还没好时显示"工作台正在启动…"
+- 窗口：关掉只是藏起来，服务和正在进行的轮次不停；同源的新窗口照开，别的地址只有 http、https、mailto 交给系统浏览器，`file:` 这类（文件拖到页面外）只拦下、什么都不开（`external.ts`）；隔离上下文、开沙箱、不开 Node 集成；preload（`host-preload.ts`）只露出 `dfsDesktop.pathForFile`（Electron 的 `webUtils.getPathForFile`，拿拖进来的文件在本机的路径，0143），不给别的；服务还没好时显示"工作台正在启动…"
 - 托盘：图标和提示写几个对话在进行；菜单"打开工作台"、对话状态（"没有对话在进行"或"N 个对话在进行，M 个在等你回答"）、版本和端口、"退出"。退出时有对话在进行先问（"退出会打断它们"），确认后 SIGTERM 服务、等它退出（15 秒不退就 SIGKILL）再退出；macOS 点 Dock 图标打开窗口
 - 只开一个：Electron 的数据目录放在 `<数据目录>/desktop/`，单实例锁跟着数据目录走；再打开第二个时把已开的窗口提到前面。`dfs-console --quit`：经单实例通道让已开的那个照托盘"退出"、SIGTERM 一样退出（停服务，不问正在进行的对话；客户端模式直接退），没开就直接退、返回 0。别用 `pkill -x dfs-console` 退：它按名字把网络服务、GPU 这些同名的子进程一起杀掉，刚配对的会话 cookie 来不及写盘，下次打开要重新配对。数据目录被别的工作台占着（数据目录锁）时弹窗写明是谁占着，然后退出
 - 外壳没了（主进程被硬杀、崩溃）：服务发现 IPC 断开就照收到 SIGTERM 一样退出（停插件、停助手、删数据目录锁），下次打开不撞锁；不带界面单独跑时没有 IPC，不受影响
@@ -793,11 +807,11 @@ Electron 外壳（`desktop/`），只管窗口、托盘、只开一个和拉起�
 
 客户端（`desktop/src/client/`）只是外壳：本机不跑服务，窗口里放主机给的界面。
 
-- 窗口：一个 `BaseWindow`，里面两块。本地页面（`build/shell/ui/`，不经网络，preload 只露出 `dfsClient` 几个调用，IPC 只认这块页面发的）画选择角色、连接列表、正在连接、连不上、被撤销几种画面；连上后主机的页面放在另一块 `WebContentsView` 里盖满窗口：不开 Node 集成、隔离上下文、开沙箱、不带 preload，每个连接一个独立的会话分区（`persist:connection-<ID>`）。主机页面里同源的新窗口照开，别的地址（含要跳出去的导航）交给系统浏览器；权限只给通知、写剪贴板、全屏，且只给这个主机的来源
+- 窗口：一个 `BaseWindow`，里面两块。本地页面（`build/shell/ui/`，不经网络，preload 只露出 `dfsClient` 几个调用，IPC 只认这块页面发的）画选择角色、连接列表、正在连接、连不上、被撤销几种画面；连上后主机的页面放在另一块 `WebContentsView` 里盖满窗口：不开 Node 集成、隔离上下文、开沙箱、不带 preload，每个连接一个独立的会话分区（`persist:connection-<ID>`）。主机页面里同源的新窗口照开，别的地址（含要跳出去的导航）只有 http、https、mailto 交给系统浏览器，别的只拦下；没有 preload，所以拖进对话的文件一律上传（0143）；权限只给通知、写剪贴板、全屏，且只给这个主机的来源
 - 连接存在 `<数据目录>/desktop/connections.json`（0600，写临时文件再改名）：ID、名字、地址、主机上这台设备的 ID、加密后的会话、配对时间、上次打开、最近连上、上次的错误。会话用 Electron 的 safeStorage 加密（macOS 钥匙串、Linux 的 libsecret 或 KWallet），解开后只放在内存里，请求这个主机时在 `onBeforeSendHeaders` 里加进 Cookie 头、UA 加客户端标记，主机回的会话 `Set-Cookie` 在 `onHeadersReceived` 里去掉，不进分区的 Cookie 库；日志只写地址。Linux 上没有系统钥匙串（safeStorage 只剩简单加密）时照样能配对，列表上方写明这一点、装好钥匙串后删掉重配；启动时 10 秒查不出能不能加密（钥匙串可能在等解锁）就先按不能算，配对时再等最多 60 秒，还是不行就不让配对、写明原因
 - 加一台：粘贴配对链接（`/pair#token=…`），或填地址和短码（只写 IP 的当 `http://<IP>:9010`，写域名的当 https）。http 只收内网、tailnet 和本机的地址（写域名的先解析），别的写明要用 Tailscale 的 HTTPS 地址。用 `POST /api/pair` 换会话（带客户端标记，8 秒超时），再 `GET /api/session` 拿主机的电脑名当默认名字（拿不到时用地址里的主机名）；同一个地址再配一次就换掉会话、名字不变。内网和 tailnet 的 http 地址要当安全来源（`unsafely-treat-insecure-origin-as-secure`，启动前按存着的连接设），加了新的这种地址后程序重开一次
 - 打开一台：先用存着的会话请求 `/api/session`，通了再载入主机的页面；之后每 15 秒查一次，连着两次连不上就换成"连不上"画面：哪一台、地址、原因（连接被拒绝、超时、找不到主机……）、上次连上的时间，"重试"、"连接列表"和别的连接（切过去），10 秒后自动重试。页面整页 401、`/api/session` 401 就换成"不再接受这台电脑"画面（主机撤销后，主机的页面断开事件流、查会话 401，马上就到这里），能重新配对或切到别的
-- 连接列表：每台写名字、种类（内网直连、Tailscale、本机）、地址、最近连上的时间或上次连不上的原因；"打开"、"改名"（就地改，名字不能空、最多 80 字）、"删除"（点了再确认）。删除先请主机撤销这台设备（`POST /api/devices/<本机的设备 ID>/revoke`，主机答 401、404 也当撤销了），连不上就只删本机的记录，提示写明原因、要到主机的"设置 › 已配对的设备"里手动撤销；都会清掉这个连接的分区数据，删不掉的下次启动时清
+- 连接列表：每台写名字、种类（内网直连、Tailscale、本机）、地址、最近连上的时间或上次连不上的原因；"打开"、"改名"（就地改，名字不能空、最多 80 字）、"删除"（点了再确认）。删除先请主机撤销这台设备（`POST /api/devices/<本机的设备 ID>/revoke`，主机答 401、404 也当撤销了），连不上就只删本机的记录，提示写明原因、要到主机的"设置 › 地址和设备"里手动撤销；都会清掉这个连接的分区数据，删不掉的下次启动时清
 - 菜单：连接（前 9 台各一个 `Ctrl/Cmd+数字`、连接列表 `Ctrl/Cmd+Shift+L`）、视图（重新载入主机的页面、缩放、全屏）；macOS 另有应用、编辑、窗口菜单。托盘：打开窗口、各连接、退出。关窗口只是藏起来，macOS 点 Dock 图标打开
 
 ## 设置（0013）
@@ -838,22 +852,22 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - 默认的新建目录（0128）：`~/Documents/DFS Console`，取的是默认值时启动就建好（没有才建，建不了写在终端）。已经在用的工作台（启动时数据目录里已有 `console.db`）没存过这一项时，把原来的默认 `~/Projects/dfs` 存进去，不换地方；`pnpm pair` 一样
 - 没有"用哪个模板工程"：新建不用模板（`decisions/0049`）。库里存过的旧键 `console.templateDir` 留着不用
 - 库里存过的旧键 `console.projectsRoot`（原来的根目录）在 `console.newProjectsDir` 没存过时搬过去；旧键 `console.theme` 留在库里不用
-- 基础页面依次是：外观（主题）、通知（系统通知的开关，每台设备各自记，见"页外提醒"）、助手（一行"全部助手"：多久前检查、"重新检查"，有能执行的更新时"更新 Claude 和 Codex"，写出要更新的是哪几个，点了先确认，见"Provider 的设置"的页面）、新建项目（新建工程的目录）、连接（远程访问、内网直连；桌面程序拉起的服务再加一行"这台电脑的角色"："改为客户端"，点了在桌面程序里弹确认，见"桌面程序"）
+- 基础页面依次是：外观（主题）、通知（系统通知的开关，每台设备各自记，见"页外提醒"）、助手（一行"全部助手"：多久前检查、"重新检查"，有能执行的更新时"更新 Claude 和 Codex"，写出要更新的是哪几个，点了先确认，见"Provider 的设置"的页面）、新建项目（新建工程的目录）；桌面程序拉起的服务再加一块"这台电脑"，一行"这台电脑的角色"："改为客户端"，点了在桌面程序里弹确认，见"桌面程序"。远程访问、内网直连的开关在"地址和设备"
 - 主题（亮、暗、跟随系统，默认亮）每台设备各自记，和 T3 Code 一样：存在浏览器的 localStorage（`dfs-theme`），`web/index.html` 的防闪烁脚本读它画第一帧；不经服务端、不随 `settings` 事件同步，同一个浏览器的别的标签页经 `storage` 事件跟着换。设置页"基础"里的主题行就改这台设备的，改过才有恢复默认。地址里的 `?theme=` 只改这个标签页（存进 sessionStorage 的 `dfs-theme-preview`，优先于这台设备记的），截图用
-- 远程访问：打开时照"Tailscale"一节检查并配 serve（443 空着才执行），成功后说明里写地址；关掉时读 serve 配置，443 的根路径指向工作台才执行 `tailscale serve --https=443 off`，指向别的服务、读不出来都不动。连着切换时排队执行，以最后一次为准。启动时开着才配，存的是关就不碰 tailscale；环境变量 `DFS_CONSOLE_TAILSCALE=off` 时一律不碰
+- 远程访问：打开时照"Tailscale"一节检查并配 serve（443 空着才执行），状态和地址写在"地址和设备"的 Tailscale 一组；关掉时读 serve 配置，443 的根路径指向工作台才执行 `tailscale serve --https=443 off`，指向别的服务、读不出来都不动。连着切换时排队执行，以最后一次为准。启动时开着才配，存的是关就不碰 tailscale；环境变量 `DFS_CONSOLE_TAILSCALE=off` 时一律不碰
 
 ### 界面
 
 面板和表单用 coss ui 的卡片、表单组件（`decisions/0037`）：
 
 - 地址 `/settings/<分区>`；`/settings` 转到第一个分区；`/devices` 转到 `/settings/devices`。插件的分区（`plugin:<插件>`）要等设置读到才认得出：直接打开它的地址时，还没读到写"正在读取…"（过 300ms 才出现），读不出来写"设置读取失败"、原因和"重试"，读到了还没有才写"分区不存在"
-- 直接铺在内容里，没有页头（见"内容"）：左边一栏（宽 200px，右边一条细线）按组列出分区，组名是小号灰字：工作台（基础、上手检查、更新（发布版才有）、存储、已配对的设备（带台数）、关于）、助手（Claude、Codex、Antigravity、Pi、给助手的说明）、插件（服务端多出来的分区），当前的浅灰底高亮；右边是这个分区的内容，换分区时从顶上开始显示（手机上一样）。provider 的项带图标（有强调色时带角标），停用的半透明，有新版本时带小徽章"有更新"（更新时写"更新中"，插件分区有问题时写"需处理"），悬停写明哪个、新版本号
+- 直接铺在内容里，没有页头（见"内容"）：左边一栏（宽 200px，右边一条细线）按组列出分区，组名是小号灰字：工作台（基础、上手检查、更新（发布版才有）、存储、地址和设备（带已配对的台数）、关于）、助手（Claude、Codex、Antigravity、Pi、给助手的说明）、插件（服务端多出来的分区），当前的浅灰底高亮；右边是这个分区的内容，换分区时从顶上开始显示（手机上一样）。provider 的项带图标（有强调色时带角标），停用的半透明，有新版本时带小徽章"有更新"（更新时写"更新中"，插件分区有问题时写"需处理"），悬停写明哪个、新版本号
 - 手机上先列分区，点进去整屏是这个分区（从顶上开始），页头是返回（回到分区列表）和分区名（页标题）：手机顶上一条只写路径的第一段"设置"，分区名只在这里
 - 插件那一组要等设置读到：还没读到时在这一组的位置转圈（过 300ms 才出现），读不出来写原因和"重试"，不让这一组直接不见；手机的分区列表和宽屏的左栏一样。宽屏右边已经整块写了"设置读取失败"时，左栏这一组只占一行写"读取失败"，不再写原因和"重试"
 - 分区里是几块面板（`SettingsPanel`：coss 的 `CardFrame`，灰底的标题条，下面一张卡片里是行），面板最宽 48rem（`SettingsPageContainer`），从左起挨着设置左栏、不居中，各分区（含插件的分区）一样，只有"关于"跟着宽度铺开（见"关于"）；一行（`SettingsRow`）左边是名字、说明、状态，名字旁是恢复默认，改过才有，右边是输入，窄的时候换到下面。输入右对齐、宽度一致：数字、选项都是 160px，数字的单位写在输入框里面靠右，开关靠右。环境变量指定的项输入不可用，状态写"由环境变量 X 指定"，没有恢复默认
 - 改了马上存：开关、选项一改就存；文字在回车或离开输入框时存，Esc 放弃。存不了时在这一行写原因，输入框里留着写的内容，存下的值不变
-- 已配对的设备：一块面板，每台一行（名字、"本机"、配对时间、最近使用、撤销），撤销要再点一次确认；面板的标题条右边是"配对新设备"
-- 配对新设备（`settings/pair-device-dialog.tsx`）：点了弹窗、马上生成一条；上面是二维码（扫码打开第一条链接），下面每条链接一行（"tailnet"或"本机"、地址、"复制"），再下面是短码（大号等宽字、"复制"）和"10 分钟内有效，只能用一次，到 HH:MM 失效"，过期了写"已过期"；tailnet 给不出时一行黄字写原因（只能在这台电脑上用本机链接）。底下"重新生成"和"完成"；生成失败写原因和"重试"
+- 地址和设备（`settings/devices-settings.tsx`、`addresses-settings.tsx`）：上面是访问地址，三块面板：本机；Tailscale（标题条右边写 tailnet 名 · 机器名，第一行是远程访问的开关，下面是 HTTPS 地址和 100.x 直连地址）；内网直连（第一行是开关，下面是内网地址）。每个地址一行：地址（等宽字，不知道时写种类）、状态的小徽章、给谁用；不能用时写原因（有问题是黄字），关着的、开关就在同一块的不重复写；右边"复制"，能用的（本机除外）还有"二维码"，点了在这一行下面显示地址本身的二维码。下面是"已配对的设备"：一块面板，每台一行（名字、"本机"、配对时间、最近使用、撤销），撤销要再点一次确认；面板的标题条右边是"配对新设备"
+- 配对新设备（`settings/pair-device-dialog.tsx`）：点了弹窗、马上生成一条；Tailscale 不能用时顶上一条黄框写原因；能用的地址不止一个时列成单选（种类 · 给谁用、地址），默认选第一个；下面是选中地址的配对链接的二维码（本机没有）、配对链接和"复制"、"配对后用这个地址打开"和地址、"复制"，再下面是短码（大号等宽字、"复制"）和"10 分钟内有效，只能用一次，到 HH:MM 失效"，过期了写"已过期"。底下"重新生成"和"完成"；生成失败写原因和"重试"
 
 ### 本地缓存（0016）
 
@@ -871,22 +885,23 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - 行宽时名字一列 10rem（放不下折行，不截断）、一句话接在右边，窄时一句话折到名字下面；名字和一句话的那块是一个按钮，盖满整行（右边的按钮除外），悬停整行变浅灰
 - 点一行（全文为空的不能点）弹窗看全文：标题是名字，下面灰字写来源和字数，正文用对话里的 Markdown 渲染（`components/chat/markdown.tsx`）；全文开头的标题和名字一样时不再重复。关闭按钮在标题右边，打开时焦点落在它上面；Esc、点外面关掉。删除、恢复以后整页换成接口回的新数据
 
-### 存储（0028）
+### 存储（0028、0142）
 
 存储目录不是普通的一项设置：改它要先搬文件，由 `server/storage.ts` 管，不走 `POST /api/settings/:key`。
 
 - 存在 `settings` 表的 `console.storageDir`（只存改过的；没存时是 `<家目录>/storage`）。存储配置给插件时是 `{config: {kind: 'local', dir, prefix: '<插件 ID>/'}, moving}`（`packages/contracts` 的 `storage.ts`），以后兼容 S3 的存储加一种 `kind`，插件只按配置读写
-- 换目录（`POST /api/storage`，`{dir}`）先查：`~` 展开、要绝对路径；按 realpath（还不存在的部分接在最近的已有目录后面）比：在工作台仓库里、在某个视频工程里（往上找有 `.dfs/project.json` 的目录，加上项目列表里的工程目录）、和现在的存储目录互相包含的不收；不存在就一级一级建（上一级要写得进，不用 `recursive`：它在 `/proc` 这类地方会一直转），建好试写一个文件，写不进不收并删掉刚建的目录。和现在的一样就什么都不做
-- 要搬的只有声明了 `storage` 的插件各自的前缀（`<插件 ID>/`），里面有文件的才搬；新目录里同名前缀有文件就不搬，写明是哪个；跨盘时新目录所在的盘剩的空间不够也不搬，写明剩多少、要多少
-- 没有要搬的就直接存新目录、把新配置推给正在运行的插件。要搬的：
-  1. 状态"正在暂停插件写入"：把 `moving: true`（还是原来的目录）推给每个正在运行或正在启动的实例（启动中的等它起来再推），插件停下写入后回 200；有一个没回（30 秒超时）或回错就不搬，写明是哪个插件，再推 `moving: false`
-  2. 同一块盘（`stat` 的 `dev` 一样）直接改名挪每个前缀；改名报 `EXDEV` 就改成拷。中途有一个挪不过去，已经挪过去的挪回来
-  3. 跨盘：先数文件和字节，逐个拷（保留权限、修改时间、软链接），边拷边算 SHA-256；拷完重读新目录里的每个文件核对大小和哈希。任何一步出错（读不了、盘满、核对不上）就删掉新目录里拷过去的前缀，原来的不动，写明"复制 <文件> 时出错：<原因>"
-  4. 成功：存新目录（和下面的标记同一个事务），把新配置（`moving: false`）推给插件，推不到的插件重启；跨盘的再删原来的前缀，删不掉的列在状态里让负责人自己删
+- 存的值读不出来（不是 JSON、按工作台所在系统不是完整路径、目录不在或不是目录）时 `dir` 为空、`unreadable` 写原因（如"存的存储目录读不出来：`D:\DFS\storage`（不是这台电脑上的完整路径）"）：不给插件下发配置，声明了 `storage` 的插件不启动（状态"出错"，写同一个原因），不退回默认目录。换一个能用的目录（或目录回来了）后恢复，起这些插件
+- 预检（`POST /api/storage/plan`，`{dir}`，只读）：先照下面查目录，再回 `StoragePlan`：从哪到哪、一样不一样、要不要建、要搬的前缀（各自文件数、字节、新目录里有没有同名的）、合计、同一块盘没有（两边最近的已有目录 `stat` 的 `dev`）、目标盘剩多少、能不能写（试写一个文件再删）、插件报的任务（`GET <前缀><storage.path>` 回的 `tasks`：`{label, interruptible}`）和挡路的问题 `blockers`（正在搬、写不进、有同名前缀、跨盘时空间不够）
+- 查目录：`~` 展开、要绝对路径；按 realpath（还不存在的部分接在最近的已有目录后面）比：在工作台仓库里、在某个视频工程里（往上找有 `.dfs/project.json` 的目录，加上项目列表里的工程目录）、和现在的存储目录互相包含的不收；不存在就一级一级建（上一级要写得进，不用 `recursive`：它在 `/proc` 这类地方会一直转）
+- 换目录（`POST /api/storage`，`{dir}`）先跑一遍预检，有 `blockers` 就不换；和现在的一样什么都不做；没有要搬的就直接存新目录、推新配置。要搬的：
+  1. "正在让插件停下读写"：把 `moving: true`（还是原来的目录）推给每个正在运行或正在启动的实例，插件停下读写、关掉开着的文件后回 200。回错就不搬，写明是哪个插件；1 分钟没回状态改成 `waiting`，`waitingFor` 写明在等哪个插件的哪件事（插件报的不能打断的任务），页面选"接着等"（`POST /api/storage/wait` `{wait: true}`，再等 1 分钟）或"不搬了"（`{wait: false}`，状态 `cancelled`）；不搬时推 `moving: false`
+  2. 同一块盘先改名挪每个前缀；改名报 `EXDEV`、`EPERM`、`EBUSY`、`EACCES`（Windows 上文件被占用、没权限）就把已经挪过去的挪回来，整个改成拷
+  3. 拷：先数文件和字节，逐个拷（保留权限、修改时间、软链接），边拷边算 SHA-256；拷完重读新目录里的每个文件核对大小和哈希。任何一步出错就删掉新目录里拷过去的前缀，原来的不动，设置不变，写明哪个文件、什么错（`storage-move.ts` 的错误码表，含文件被占用、不在同一块盘、路径太长）
+  4. 成功：存新目录，把新配置（`moving: false`）推给插件，推不到的插件重启。拷的不删旧文件：和新目录同一个事务记进 `console.storageOld`（目录、前缀、字节、时间），设置页写"旧目录还留着 <大小>"，"删掉旧文件"再确认一次（`POST /api/storage/old/remove`，`{dir}`）才删；旧目录是现在的存储目录时不删
+- 没搬成或不搬了时，这次为新目录建的空目录也删掉（只删空的）
 - 搬之前在 `settings` 表记一个标记（从哪、到哪、哪些前缀），搬完删掉；工作台启动时看到标记说明上次没搬完：原来的不在、新的在就挪回来，两边都在就删掉新目录里没搬完的，打印在终端
-- 同时只搬一次，搬的时候再改回"正在更换存储目录，请等待完成后再修改"。状态（从哪到哪、阶段、同盘挪还是拷、字节和文件数、当前文件、错误、没删掉的）只在内存里，经 `/api/events` 的 `storage` 事件推（最多 200 毫秒一次），`GET /api/storage` 取整份
-- 搬的时候启动的插件实例拿到的是 `moving: true`，插件这时不写新文件（素材插件的上传、导入在等，搬完接着做）
-- 设置页"存储"分区（工作台组，在基础后面）：一块面板"存储"，一行"存储目录"：所在的盘还剩多少；右边是目录输入框、"浏览"（就地展开目录列表，用 `GET /api/browse`，视频工程不能选）和"切换目录"（回车也是）；不收时在这一行写原因。下面是搬的进度条、文件数和字节、当前文件、错误和没删掉的。另一块面板"使用存储的插件"列出用存储的插件和各自的目录
+- 同时只搬一次，搬的时候再改回"正在更换存储目录，请等待完成后再修改"。状态（`StorageStatus`：目录、存的值、读不出来的原因、旧文件、搬的阶段、同盘挪还是拷、字节和文件数、当前文件、错误、在等什么）只在内存里，经 `/api/events` 的 `storage` 事件推（最多 200 毫秒一次），`GET /api/storage` 取整份。状态带递增的 `revision`，页面只收比手上新的（`lib/storage.ts` 的 `newerStatus`），`POST` 回得比事件晚时不把进度倒回去
+- 设置页"存储"分区（工作台组，在基础后面）：一块面板"存储"，一行"存储目录"：所在的盘还剩多少，右边"换目录…"打开选目录的弹框（用途 `storage`），选好后弹预检：从哪到哪、几个文件多大、同盘还是跨盘、剩多少、插件在做的事、挡路的问题，按钮"搬过去"（没有要搬的是"换过去"）、"换一个"、"取消"。下面是搬的进度、在等的事和"接着等""不搬了"、错误；旧文件一行"删掉旧文件"。另一块面板"使用存储的插件"列出用存储的插件和各自的目录
 
 ### 0014 怎么接
 
@@ -1024,7 +1039,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 
 ## 界面
 
-对话这一栏的排布照 T3 Code 的 `ChatView` 一系（`apps/web/src/components/chat/`），部件用 coss 的 Chat UI（`decisions/0037`）：消息区是 `ChatConversation` 和 `useChatScroll`（滚动跟随、"跳到最新"），负责人的消息是 `ChatMessage`（`outgoing`），输入框是 `Composer`，读取中、空对话、断线是 `ChatLoadingState`、`ChatEmptyState`、`ChatStatusBar`，正在干活是 `ChatTypingIndicator`；Chat UI 没有的（助手的回复、工作记录、批准卡片、每轮的改动、撤销、交接卡片、给助手的上下文）用 coss 的 `Card`、`Collapsible`、`Alert`、`Badge`、`Button` 拼。T3 里我们没有的功能（附件、分支、终端、引用、上下文用量、复制、时间戳等）不搬。搬过来的文件去掉 Effect 和多语言，版权和对照表记在 `console/THIRD_PARTY_NOTICES.md`。
+对话这一栏的排布照 T3 Code 的 `ChatView` 一系（`apps/web/src/components/chat/`），部件用 coss 的 Chat UI（`decisions/0037`）：消息区是 `ChatConversation` 和 `useChatScroll`（滚动跟随、"跳到最新"），负责人的消息是 `ChatMessage`（`outgoing`），输入框是 `Composer`，读取中、空对话、断线是 `ChatLoadingState`、`ChatEmptyState`、`ChatStatusBar`，正在干活是 `ChatTypingIndicator`；Chat UI 没有的（助手的回复、工作记录、批准卡片、每轮的改动、撤销、交接卡片、给助手的上下文）用 coss 的 `Card`、`Collapsible`、`Alert`、`Badge`、`Button` 拼。T3 里我们没有的功能（分支、终端、引用、上下文用量、复制、时间戳等）不搬；附件只搬拖放的判断和遮罩（`file-drop.ts`、`file-drop-zone.tsx`），文件不随消息发，见"对话里接收文件"。搬过来的文件去掉 Effect 和多语言，版权和对照表记在 `console/THIRD_PARTY_NOTICES.md`。
 
 - 对话栏顶上一行：当前对话的标题（没选对话时写"新对话"），当前对话运行中、等批准时标题前有状态点；点标题原地换成输入框改名，进入时全选、从标题开头显示（`lib/thread-title.ts` 的 `beginRename`），回车或离开输入框存，Esc 放弃；右边是新建对话，工作面板收起时再多一个打开工作面板。标题只在显示时缩短（标题栏、侧栏的对话、侧栏收起时的对话菜单、浏览器标签页的标题；`lib/thread-title.ts` 的 `shortTitle`），悬停看全，改名框里是存下的全文：不超过 30 个字照原样；超过时先把路径的目录部分换成"…/"、留着文件名（`…/chapters.tsx`），还长就在前 30 个字里最后一个逗号、冒号处断开（前面至少 8 个字），没有这样的断点才截断加省略号，断点落在路径、文件名、英文词中间时退到它前面；地方再窄由 CSS 在末尾省略。新建对话进这个工程的新对话（见"新对话"）。对话列表在侧栏的「对话」组里（见"对话列表"）
 - 空对话：输入框和有对话时一样在最下面；上面的空白处居中放占位（`empty-thread.tsx`）：图标、"在 <项目名> 中新建对话"（"在 <项目名>"连在一起，一行放得下时不从名字中间折行），下面一列能点的例句（0120）：照插件清单的环节（`stages`）先后，列出全部写了 `example` 的环节，不截条数，跳过这个项目的引擎用不到的（和对话开头的步骤行同一份、同一个过滤，`GET /api/projects/<项目>/examples`），每条写环节名和例句、带所属插件清单的图标（`plugin-icon.tsx`）；最后固定一条"问进度"："这个项目现在做到哪了？"，用通用的提问图标；没有插件写例句时只剩这一条。工作台只排列，不判断项目做到了哪一步（决策 0047）。最宽 384 居中，窄了离栏边 16，和输入框同一列；点了把例句填进输入框（输入框里已有字就接在下一行）、不发出去（换工程用侧栏顶上的"新对话"，这里不再放）；发了第一条消息才落库、换成对话
@@ -1034,14 +1049,24 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
   - 负责人的消息靠右，圆角气泡（Chat UI 的气泡），最宽 83%；撤销后附带的说明在气泡下面写成给负责人看的一句（"已一并告知助手：撤销上一轮"，`lib/undo-note.ts`），点开看给助手的原文。气泡里的路径在 `/` 后面能断行，长路径不整段换到下一行，后面的全角标点不落到行首
   - 助手的回复是不带气泡的 Markdown（`react-markdown` + `remark-gfm` + `remark-cjk-friendly`，流式时按块缓存，搬 `markdownStreamBlocks.ts`）。粗体、斜体的 `*`、`**` 紧挨着中文的引号、书名号、括号、句号时照样认（CommonMark 的定界符规则在这里不认，`remark-cjk-friendly` 按中日韩字符放宽，MIT）；夹在字中间的 `_` 照 CommonMark 不算强调，删除线 `~~` 不放宽。插件列表在 `lib/markdown-plugins.ts`
   - 回复里的表格照 T3 的 `MarkdownTable`：放进横着滚的 `ScrollArea`（两头渐隐，有横向滚动时滚动条一直显示、下面留出它的位置），只画行分隔线，首尾两列贴着正文，格子顶端对齐。按格子里的字算显示宽度（中文两格，`lib/markdown-table.ts`）：不超过 16 格的短格子不折行；长格子最窄 7em、可以折行，里面的行内代码（路径）在哪都能断开。表格比对话栏宽时横着滚，不挤成一字一行
-  - 工具调用和思考是工作记录（照 `WorkLog.tsx`）：两段回复之间连续两步以上收成一行（`groupWorkRows`），写前两类的次数（运行几条命令、读取和修改几个文件、调用几次工具，读和改按文件数），其余写"另有 N 步"，思考不算一类；失败和停了的在行尾淡淡写"其中 N 步失败""N 步已停止"；这一轮正在做、后面没别的那一段写最新一步的进行时和对象（"正在运行命令 ffmpeg …"）；默认收着，点开一步一行。一步一行时：图标、动词加对象（已运行、已修改、读取、工具的中文名、几张图），只有命令和路径用等宽字体；命令去掉 `bash -lc` 这类外壳和引号；工具名用插件在 `tools/list` 里给的 `title`（工作台第一次转发某个插件的 MCP 请求时顺手向它要一次工具列表，缓存在 `AgentTools` 里，条目落库前补进 `title`），没有的写"服务 / 工具"，悬停看原名；改文件带增删行数；失败的图标变红，被拒在行尾打叉，被停止打断的是 `interrupted`（"已停止"），不算失败；改文件失败时 provider 给了原因的（Claude 的工具报错，去掉 `<tool_use_error>`，记在 `file_change` 的 `error`），点开先写"失败原因"和原因，下面是想改成的补丁；进行中的那条文字有流光；能点开的行点开看全文（命令和输出、改动的补丁、工具的参数和返回、截到的图）
+  - 工具调用和思考是工作记录（照 `WorkLog.tsx`）：两段回复之间连续两步以上收成一行（`groupWorkRows`），写前两类的次数（运行几条命令、读取和修改几个文件，读和改按文件数；工具按中文名各算一类，"把素材加进项目 20 次"，一次的只写名字），其余写"另有 N 步"，思考不算一类；失败和停了的在行尾淡淡写"其中 N 步失败""N 步已停止"；这一轮正在做、后面没别的那一段写最新一步的进行时和对象（"正在运行命令 ffmpeg …"）；默认收着，点开一步一行；组里相邻的同名工具并成一行（`mergeToolRuns`："把素材加进项目 ×20"，后面写前两个对象加"等 20 个"，点开再一步一行），夹着思考不断开、思考收进这一行，夹着别的就断开。一步一行时：图标、动词加对象（已运行、已修改、读取、工具的中文名加工具的对象、几张图；思考后面淡淡写第一句，`firstSentence`），只有命令和路径用等宽字体；命令去掉 `bash -lc` 这类外壳和引号；工具名用插件在 `tools/list` 里给的 `title`（工作台第一次转发某个插件的 MCP 请求时顺手向它要一次工具列表，缓存在 `AgentTools` 里，条目落库前补进 `title`），没有的写"服务 / 工具"，悬停看原名；改文件带增删行数；失败的图标变红，被拒在行尾打叉，被停止打断的是 `interrupted`（"已停止"），不算失败；改文件失败时 provider 给了原因的（Claude 的工具报错，去掉 `<tool_use_error>`，记在 `file_change` 的 `error`），点开先写"失败原因"和原因，下面是想改成的补丁；进行中的那条文字有流光；能点开的行点开看全文（命令和输出、改动的补丁、工具的参数和返回、截到的图）
   - 一轮结束后，这一轮的工具调用、思考、中间的回复和处理过的批准收进用户消息下面的"用时 X"（停止的写"已停止（X），已完成的步骤保留"，有原因时括号里接着写原因，不再另起一行提示；没有可收的步骤时提示单独一行），点开展开；最后一段回复、计划、提示、改动留在外面。正在进行的一轮不收，用户消息下面一行"正在工作 X"（等批准时这一行换成 warning 色的"等待批准"加"· 已等待 X"，从最早那条待批准算起）；时间线最下面是 Chat UI 的"正在输入"（三个跳动的点，写"助手正在工作"），等批准时不显示
   - 待批准放在它出现的位置，是一张左边带 3px warning 色竖条的卡片（coss 的 `Alert`，warning 色浅底）：顶上是标题"等待批准：<要做的事>"（执行命令、修改 <工程里的相对路径>、调用工具 <名字>、授予更多权限；改几个文件时写第一个的路径和"等 N 个文件"；路径长了从中间省略、留着文件名，悬停看全部路径），下面是命令全文或要改的补丁、原因，最下面是两个正常按钮"批准"（主按钮）和"拒绝"（怎么附理由只在输入框顶上的提示里说一次，卡片里不重复）；拒绝并停止这一轮就用输入框的停止（停止会取消待批准），不另放按钮；提交中写"正在处理…"。处理过的卡片收掉：请求带着对应工具调用的条目 ID、时间线上又有这一条时，结果（已批准、已拒绝、已取消、已作废）标在那一行的行尾，拒绝的理由写在它下面，不另列一行；找不到对应工具调用的变成一行（已批准、已拒绝和理由、已取消、已作废）。等批准时对应工具调用那一行不画，只有批准卡片，处理完才出现、行尾标结果；被拒绝的行尾只有"已拒绝"，不再另打叉，增删行数是灰的、划掉（没改成的也一样）
-  - 问题卡片（0049）：助手提问时放在它出现的位置，是一张左边带 3px info 色竖条的卡片（`Alert` 的 info）：顶上"等待回答"，几个问题时后面写"N 个问题，已答 M 个"、下面一排按问题的 `header` 切换的小标签（答过的带勾）；每个问题是原文、"单选 / 多选"，选项是带说明的一行（单选 `Radio`、多选 `Checkbox`），名字末尾写着"（推荐）""(Recommended)"的换成"推荐"标记；最后一行"其他"，选了出输入框自己写；单选的选项带预览时，旁边（卡片窄时在下面）是等宽字的预览，跟着指着的选项、没指着时看选中的；再下面一行备注。底下是"上一个""下一个""提交回答"，每个问题都答了才能提交，提交中写"正在处理…"；服务端说回答不对时卡片还在，原因和别的出错一样显示在对话栏里。处理过的收成一条记录：标题"已回答"（不回答、取消、作废写"未回答""问题已取消""问题已作废"），下面每个问题一行"header 回答（备注）"，没答的写问题原文；不回答时再写"回复：…"。记录不收进"用时 X"。等回答时"正在工作"那一行是 info 色的"等待回答 · 已等待 X"（同时有等批准的写"等待批准"）
+  - 问题卡片（0049）：助手提问时放在它出现的位置，是一张左边带 3px info 色竖条的卡片（`Alert` 的 info）：顶上"等待回答"，几个问题时后面写"N 个问题，已答 M 个"、下面一排按问题的 `header` 切换的小标签（答过的带勾）；每个问题是原文、"单选 / 多选"，选项是带说明的一行（单选 `Radio`、多选 `Checkbox`），名字开头或末尾写着"（推荐）""(Recommended)"的换成"推荐"标记（记录里去掉）；最后一行"其他"，选了出输入框自己写；单选的选项带预览时，旁边（卡片窄时在下面）是等宽字的预览，跟着指着的选项、没指着时看选中的；再下面一行备注。底下是"上一个""下一个""提交回答"，每个问题都答了才能提交，提交中写"正在处理…"；服务端说回答不对时卡片还在，原因和别的出错一样显示在对话栏里。处理过的收成一条记录：标题"已回答"（不回答、取消、作废写"未回答""问题已取消""问题已作废"），下面每个问题一行"header 回答（备注）"，没答的写问题原文；不回答时再写"回复：…"。记录不收进"用时 X"。等回答时"正在工作"那一行是 info 色的"等待回答 · 已等待 X"（同时有等批准的写"等待批准"）
   - 每轮的改动（照 `ChangedFilesTree`，coss 的 `Card`，文件行用 `Collapsible`）：头上写改了几个文件和总增删行数（搬 `DiffStatLabel.tsx`），右边是撤销；下面一个文件一行，点开看补丁。没改文件的一轮不放这张卡片。撤销只在最近一轮改了文件的上面，点了在卡片里再确认一次（一行说明，下面"取消"和"确认撤销"排在一行靠右）；撤不了时在卡片里列出冲突；撤销后卡片划掉，打开着的补丁收起，文件行和补丁一律变灰（不再是红绿），下面记一条
   - 补丁（批准卡片、工作记录、每轮的改动里都一样）：每行不折，长的在框里横着滚；第一处改动落在框的右边看不见时，这份补丁改成折行（续行比行首缩进 2 格，能在空格处折就在空格处折），不横着滚，行首、上下文和改动一起看得到；左边一栏是行号（加的行用新行号，删的行用旧行号，横着滚时不动，底色不透明、从框顶到框底，代码不会从它底下透出来；加删行的行号也带那一行的底色），没有 `@@` 的补丁不知道在第几行就不标；框下面"查看全部"，在一个宽的弹框里看整份补丁；批准卡片里的补丁，弹框底下也有"批准""拒绝"，在弹框里就能处理
   - 补丁另外标出一行里改了哪一段：相邻的删行和加行一对一对地比，去掉前后相同的部分，中间的那段加深底色（整行都不一样的不标）；打开时让第一处改动露出来（在右边看不见时照上一条折行，被挡在下面时竖着滚到它；打开时补丁看不见，如手机上停在工作面板、工作面板最大化，就等它显示出来再滚），不用自己滚就看得到改了什么。弹框里不标、不滚
 - 输入框（Chat UI 的 `Composer`，排布照 `ChatComposer`）：圆角卡片，上面是文本框（`submitOnEnter="desktop"`：鼠标、触控板的设备上 Enter 发送、Shift+Enter 换行，中文输入法上屏的回车不发；触屏上 Enter 换行，用发送按钮发），下面一行靠右是模型选框的按钮（见"输入框的模型选框"）、它旁边是当前的权限模式（照 T3 的 `ComposerFooterModeControls`：图标和名字，如"每次询问"，停住写名字，点开的小框和选框底下的一样；名字和图标搬 `runtimeModeConfig.ts`，说明照 provider 实际的做法写，见"适配器"，各家不一样的按当前的 provider 写），最右是圆形的发送；运行中旁边多一个停止。有交接卡片时卡片放在文本框上面（见"指着改"）
+- 对话里接收文件（0143）：对话栏（含小对话）收拖进来的文件、粘贴的文件和截图、输入框左下角回形针"添加文件"选的文件；只在拖的东西里有文件（`types` 含 `Files`）时接管，拖字照旧。拖到对话栏上时整栏一层虚线遮罩，写松开以后会怎样。去哪条路只看这个窗口是不是主机桌面程序的窗口（有 `dfsDesktop`），不看来源地址，判断不了一律当远程：
+  - 主机窗口：把路径插进输入框光标处，带空格或特殊字符的加引号，几个用空格隔开；文件夹也插路径。拿不到路径的（截图）走上传
+  - 别的（桌面客户端、浏览器、手机）：传进素材库（素材插件的续传接口 `api/uploads`，格式在 contracts 的 `assets.ts`；素材库没在跑先启动它，起不来按插件状态提示原因、不传），输入框上方先是"上传中"卡片（进度、取消），传完换成交接卡片：素材 ID、种类、时长、分辨率、大小、在哪个项目传的、还没加进项目、用素材插件的工具看（素材插件的 `api/assets/briefs`）；卡片由素材库写（`api/assets/<ID>/card`，和素材库"引用到对话"同一份内容，素材库答不上时只写名字、ID 和工具），交接 ID 是 contracts 的 `refHandoffId('asset', ID)`，同一个素材只留一张。上传中不能发送；文件夹不传、提示去素材库上传；超过卡片上限的不传
+  - 粘贴：剪贴板里有文件且不是网页上复制的带格式文字时才当文件
+  - 拖到对话栏外的文件不打开、不跳转（`installFileDropGuard`，各插件页面同样装一份）
+- 拖进对话的引用（0147，contracts 的 `drag-ref.ts`）：视图里能拖的东西（素材、粗分镜和镜头、风格、效果）只在对话的工作面板里、主指针不是触屏（不是 `pointer: coarse`）时可拖；触屏（含 iPad）和手机用菜单的"引用到对话"，做的事一样
+  - 拖动只带 `application/x-dfs-ref+json` 一种数据（`DragRef`：`plugin`、`kind`、`id`、`label`、`token`），不带 `text/plain`、`text/uri-list`：拖到输入框不插字，拖到别处不跳页
+  - 视图在 `dragstart` 时发 `ui/notifications/drag-started`（参数是这个 `DragRef`），`dragend` 时发 `ui/notifications/drag-ended`（`{token}`）；工作台记下这一次拖动和发起的 iframe（`lib/ref-drag.ts`）。拖动中只看得到类型、读不到数据，提示里的名字取自这条通知
+  - 对话栏的放置区和收文件的是同一个（`useDropZone`），先认引用、再认 `Files`、别的不管；引用盖同一层虚线框，写"松开，引用「<标题>」"
+  - 松手时读出 `DragRef`，`token` 和记下的那次对得上、发起的视图属于这个对话，就给那个 iframe 发 `ui/notifications/ref-dropped`（`{token, kind, id}`）；视图照点了"引用到对话"发 `ui/compose`，后面全走老路（同一个东西只留一张、满了回错）。来源 iframe 重新载入或卸下时工作台丢掉它记着的那次拖动；对不上（来源页面关了、刷新了）时对话栏写"没引用上"和去菜单里点，工作面板最大化、只剩小对话框时改成弹出提示，下一次放进去了就去掉这句
 - 等批准时输入框分三种（插话的规则见"插话"），顶上都多一条通栏的提示（warning 色浅底，等着发的那种是灰底）：
   - 写拒绝理由：提示"发送即拒绝该步骤"，文本框提示"拒绝理由…"；圆形发送换成红字描边、带图标的"拒绝并说明"，没写字时灰着；Enter 同样是拒绝最早那条待批准。等批准时给这个按钮让地方的是模型，权限模式最后才收（见"紧凑"）
   - 要选：提示"此段写于批准请求之前，发送将拒绝该步骤"，下面两个小按钮"拒绝并发送"（红字）和"暂存"；这时没有发送按钮，Enter 不做事
@@ -1062,7 +1087,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 | `GET /api/projects`、`POST /api/projects` | 项目列表（带家目录和"新建工程的目录"，页面用来把路径写成 `~`、定浏览的起点）、添加（见"项目"） |
 | `POST /api/projects/:id/remove` | 移除 |
 | `GET /api/projects/:id/delete`、`POST /api/projects/:id/delete` | 删除工程：会删掉什么、删（`{confirm}`，见"项目"的"删除"） |
-| `GET /api/browse` | 浏览目录 |
+| `GET /api/browse`、`/browse/places`；`POST /api/browse/check`、`/browse/mkdir`、`/browse/native` | 浏览目录、常用位置和盘、按用途检查、新建文件夹、系统的选目录框（见"浏览目录和选目录"） |
 | `GET /api/projects/new`、`POST /api/projects/new` | 新建要用的信息、新建（建完才回） |
 | `POST /api/projects/:id/open` | 打开项目：记下打开时间，启动项目插件，返回项目和项目插件的状态 |
 | `POST /api/projects/:id/seen` | 离开项目：记下打开时间，不启动插件，回 `{ok: true}` |
@@ -1071,7 +1096,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 | `GET /api/projects/:id/files/locate?path=` | 助手回复里的文件路径换成工程里的路径（见"工作面板"的"对话里指向本机文件的链接"） |
 | `GET /api/projects/:id/files/raw?path=` | 工程里的一个文件原样给浏览器看（"在浏览器打开原文件"）：路径相对工程根，经链接指到工程外的、目录、不在的回 404；只给浏览器能显示的种类（视频、音频、图片、PDF、文字，`shared/raw-files.ts`），别的回 415；文字一律按 `text/plain` 给（HTML 不渲染）；带 `Content-Security-Policy: sandbox` 和 `nosniff`，支持单段的 `Range` |
 | `GET /api/plugins`、`POST /api/plugins/:plugin/open`、`/restart` | 全局插件的状态、打开（按需启动）、重启 |
-| `GET /api/storage`、`POST /api/storage` | 存储目录的状态、换目录（见"存储"） |
+| `GET /api/storage`；`POST /api/storage`、`/storage/plan`、`/storage/wait`、`/storage/old/remove` | 存储目录的状态、换目录、预检、接着等或不搬了、删旧文件（见"存储"） |
 | `GET /api/events` | WebSocket：插件状态变化、对话的摘要变化（运行中、等批准、模式和模型、标题、置顶、归档）和删除（`thread-deleted`）、工程删了（`project-deleted`）、设置的变化、provider 的状态、换存储目录的进度 |
 | `GET /api/providers`、`POST /api/providers/:id/update` | 每个 provider 的启用、安装、登录、版本和模型（见"Provider 的设置"），加新对话的默认选择；立即更新 |
 | `POST /api/providers/defaults` | 记下新对话的默认选择（provider、模型、权限模式；模型空着时留着上次的） |

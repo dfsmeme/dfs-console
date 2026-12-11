@@ -9,8 +9,12 @@ import {
   filesMentioning,
   hostPlatform,
   installArgs,
+  missingEntries,
+  packageEntries,
   pluginRuntimeFile,
   pnpmLeftovers,
+  prunableFile,
+  pruneNodeModules,
   remotionLeftovers,
   splitPackagedUpstream,
   splitUpstream,
@@ -130,6 +134,62 @@ describe('unusedPackages', () => {
       mkdirSync(join(dir, name), { recursive: true })
     }
     expect(unusedPackages(dir)).toEqual(['@anthropic-ai/claude-agent-sdk-linux-x64'])
+  })
+})
+
+describe('运行用不上的文件', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('只删依赖包里的源码映射、类型、源码、文档和测试，许可证留着', () => {
+    for (const path of [
+      'node_modules/zod/index.js.map',
+      'node_modules/zod/index.d.ts',
+      'node_modules/zod/index.d.cts',
+      'node_modules/zod/src/index.ts',
+      'node_modules/@scope/pkg/README.md',
+      'node_modules/@scope/pkg/test/index.js',
+      'node_modules/qs/.github/FUNDING.yml',
+      'node_modules/qs/.eslintrc',
+      'plugins/editor/node_modules/zod/CHANGELOG.md',
+    ])
+      expect(prunableFile(path), path).toBe(true)
+    for (const path of [
+      'node_modules/zod/index.js',
+      'node_modules/zod/index.cjs',
+      'node_modules/zod/package.json',
+      'node_modules/zod/LICENSE',
+      'node_modules/zod/LICENSE.md',
+      'node_modules/zod/NOTICE.md',
+      'node_modules/fonts/latin.woff2',
+      'node_modules/latest/index.js',
+      'plugins/editor/AGENTS.md',
+      'plugins/editor/skills/cut/SKILL.md',
+      'console/THIRD_PARTY_NOTICES.md',
+    ])
+      expect(prunableFile(path), path).toBe(false)
+  })
+
+  it('删完包的入口还在，删到入口就报出来', () => {
+    dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const pkg = join(dir, 'node_modules', 'pkg')
+    mkdirSync(join(pkg, 'lib'), { recursive: true })
+    writeFileSync(join(pkg, 'lib', 'index.js'), '')
+    writeFileSync(join(pkg, 'lib', 'index.js.map'), '')
+    writeFileSync(join(pkg, 'lib', 'index.d.ts'), '')
+    writeFileSync(join(pkg, 'cli.ts'), '')
+    writeFileSync(
+      join(pkg, 'package.json'),
+      JSON.stringify({
+        main: 'lib/index',
+        bin: { pkg: 'cli.ts' },
+        exports: { '.': { types: './lib/index.d.ts', default: './lib/index.js' }, './*': './lib/*.js' },
+      }),
+    )
+    const entries = packageEntries(dir)
+    expect(entries.get(pkg)?.sort()).toEqual(['./lib/index.js', 'cli.ts', 'lib/index'])
+    expect(pruneNodeModules(dir).files).toBe(3)
+    expect(missingEntries(entries)).toEqual([join(pkg, 'cli.ts')])
   })
 })
 

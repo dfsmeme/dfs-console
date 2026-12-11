@@ -10,12 +10,14 @@ import {
   ENGINE_NAMES,
   type FrameRef,
   frameRefText,
+  listSeparator,
   pageViewLink,
   parseClock,
   parseFrameRef,
   projectViewLink,
   STORYBOARD_PANEL_PARAM,
   STORYBOARD_PLUGIN_ID,
+  STYLE_FREEDOMS,
   STYLES_LIMIT,
   STYLES_PLUGIN_ID,
   type Storyboard,
@@ -26,6 +28,7 @@ import {
   shotLines,
   shotNumber,
   uncoveredLines,
+  withSubject,
 } from '@dfs/contracts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -47,6 +50,7 @@ import { frameRefs } from './frame-html.ts'
 import {
   brandLayer,
   drawnNext,
+  freedomNote,
   inheritedNote,
   keyframeFormat,
   lookAgain,
@@ -115,6 +119,7 @@ function schemas() {
     properties: {
       main: { type: ['string', 'null'] },
       noMain: { type: 'boolean' },
+      freedom: { type: 'string', enum: STYLE_FREEDOMS },
       styleIds: STYLE_IDS,
       notes: TEXT,
     },
@@ -565,7 +570,8 @@ export class StoryboardTools {
         const refused = await this.#climbs.guard(this.#turn.threadId)
         if (refused) return errorResult(refused)
       }
-      return await this.#run(name, args)
+      const subject = this.#subject(name, args)
+      return withSubject(await this.#run(name, args), subject)
     } catch (error) {
       if (error instanceof ToolError || error instanceof ClimbFault) return errorResult(error.message)
       throw error
@@ -717,6 +723,7 @@ export class StoryboardTools {
         ...(style.deleted ? { deleted: true } : {}),
         ...(style.problem ? { problem: say().k26(style.problem) } : {}),
         usage: mainUsage(),
+        freedom: freedomNote(board.style.freedom ?? 'balanced'),
       },
     }
   }
@@ -990,6 +997,36 @@ export class StoryboardTools {
     )
   }
 
+  #subject(name: string, args: Args) {
+    const titles = copyOf(toolTitlesCopy)
+    const panelNumber = (id: unknown) => {
+      const at = this.#service.board.panels.findIndex((panel) => panel.id === id)
+      return at < 0 ? null : titles.panelSubject(at + 1)
+    }
+    switch (name) {
+      case TOOL.updatePanel:
+      case TOOL.addShots:
+        return panelNumber(args.panel)
+      case TOOL.updateShot: {
+        const found = typeof args.shot === 'string' ? this.#service.findShot(args.shot) : null
+        return found ? titles.shotSubject(found.number) : null
+      }
+      case TOOL.look: {
+        let numbers: string[]
+        try {
+          numbers = this.#lookTargets(ids(args, 'ids')).map((found) => found.number)
+        } catch {
+          return null
+        }
+        if (!numbers.length) return null
+        const shown = numbers.slice(0, 2).join(listSeparator())
+        return titles.shotSubject(numbers.length > 2 ? titles.andMore(shown, numbers.length) : shown)
+      }
+      default:
+        return null
+    }
+  }
+
   #lookTargets(wanted: readonly string[]): FoundShot[] {
     const found: FoundShot[] = []
     for (const id of wanted) {
@@ -1094,7 +1131,7 @@ function boardStyleOf(before: BoardStyle, given: Args): BoardStyle {
   const noMain = given.noMain === undefined ? before.noMain && main === null : given.noMain === true
   return {
     ...before,
-    ...only(given, ['styleIds', 'notes']),
+    ...only(given, ['styleIds', 'notes', 'freedom']),
     main: noMain ? null : main,
     noMain,
   } as BoardStyle

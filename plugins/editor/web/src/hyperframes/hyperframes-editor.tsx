@@ -11,9 +11,11 @@ import { frameKeyOf, rememberOwnedFrame } from '@/editor/frame-memory'
 import { createFrameStore } from '@/editor/frame-store'
 import type { HeaderAction } from '@/editor/header-actions'
 import { MomentNote, momentAction } from '@/editor/moment-note'
+import { NotesTray } from '@/editor/notes-tray'
 import { PREVIEW_MENU, PreviewMenu } from '@/editor/preview-menu'
 import { FrameReadout, Scrubber } from '@/editor/scrubber'
 import { SidePanel, type SideTab, useSideView } from '@/editor/side-panel'
+import type { StagedNote } from '@/editor/staged-notes'
 import { StatusIndicator } from '@/editor/status-indicator'
 import { clampFrame, clockSeconds, fitContain } from '@/editor/timecode'
 import { PLAYBACK_RATES, Transport } from '@/editor/transport'
@@ -51,6 +53,7 @@ import { usePanelSpans } from '@/timeline/use-panels'
 import { useCompositionShotJump } from '@/timeline/use-shot-jump'
 import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { HyperframesInfo } from '../../../shared/api'
+import { resolutionLabel } from '../../../shared/render-settings'
 import { hyperframesEditorCopy } from '../copy/hyperframes/hyperframes-editor'
 import { useCopy } from '../lib/language'
 import { framePayload } from './frame-cache'
@@ -430,6 +433,12 @@ export function HyperframesEditor({
     [slug, width, height, fps, durationInFrames],
   )
   const pausePlayer = useCallback(() => playerRef.current?.pause(), [])
+  const shooter = useMemo(() => ({ compositionId: picker.composition.id, still: picker.still }), [picker])
+  const jumpToNote = (note: StagedNote) => {
+    if (note.composition.id !== picker.composition.id) return
+    pausePlayer()
+    seek(note.frame)
+  }
   const stopPicking = useCallback(() => setPicking(false), [setPicking])
 
   const side = useSideView()
@@ -631,9 +640,13 @@ export function HyperframesEditor({
             {timeline && level !== 'icon' ? (
               <span
                 className="min-w-0 shrink-[200] truncate text-muted-foreground text-sm tabular-nums"
+                title={`${width}×${height} · ${Number(fps.toFixed(3))} fps · ${clockSeconds(durationInFrames / fps)}`}
                 data-testid="frame-meta"
               >
-                {`${width}×${height} · ${Number(fps.toFixed(3))} fps · ${clockSeconds(durationInFrames / fps)}`}
+                {copy.frameShape(
+                  width === height ? 'square' : width < height ? 'portrait' : 'landscape',
+                  resolutionLabel(Math.min(width, height)),
+                )}
               </span>
             ) : null}
             <StatusIndicator level={level} assets={projectAssets} typecheck={null} compression={compression} />
@@ -713,6 +726,7 @@ export function HyperframesEditor({
             ) : null}
             {clipNoting && selected && selected.item.kind !== 'image' ? (
               <ClipNote
+                composition={picker.composition}
                 project={mediaProject}
                 item={selected.item}
                 tracks={tracks.tracks}
@@ -781,6 +795,7 @@ export function HyperframesEditor({
       >
         <PanelClipMenu tracks={tracks.tracks} deps={clipMenu} selected={selected?.item ?? null} />
       </EditorBody>
+      <NotesTray shooter={shooter} onJump={jumpToNote} />
     </div>
   )
 }

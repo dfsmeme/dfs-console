@@ -1,0 +1,36 @@
+import { bilingual } from '@dfs/contracts'
+
+export const fileReceiverCopy = bilingual({
+  zh: {
+    addFile: '添加文件',
+    folders: '文件夹传不进对话，请在素材库里上传',
+    uploadFailed: (name: string | number | null | undefined) => `${name} 没传上`,
+    tooMany: '卡片满了，多出的文件没传',
+    dropPaths: '松开，把路径放进输入框',
+    dropUpload: '松开，上传到素材库',
+    dropUploadHint: '传完交给助手',
+    dropRef: (label: string | number | null | undefined) => `松开，引用「${label}」`,
+    dropRefUnnamed: '松开，引用到对话',
+    refLost: '没引用上：来源页面已关或刷新了，请在它的菜单里点「引用到对话」',
+    uploading: (percent: string | number | null | undefined) => `上传中 ${percent}`,
+    cancelUpload: '取消上传',
+    cancelUploadOf: (name: string | number | null | undefined) => `取消上传 ${name}`,
+    waitUpload: '等文件传完再发',
+  },
+  en: {
+    addFile: 'Add files',
+    folders: 'Folders can’t go into the chat. Upload them in the asset library',
+    uploadFailed: (name: string | number | null | undefined) => `${name} wasn’t uploaded`,
+    tooMany: 'The cards are full. The extra files weren’t uploaded',
+    dropPaths: 'Drop to put the paths in the input',
+    dropUpload: 'Drop to upload to the asset library',
+    dropUploadHint: 'Then it goes to the agent',
+    dropRef: (label: string | number | null | undefined) => `Drop to add “${label}” to the chat`,
+    dropRefUnnamed: 'Drop to add to the chat',
+    refLost: 'Not added: the page it came from closed or reloaded. Use Add to chat in its menu',
+    uploading: (percent: string | number | null | undefined) => `Uploading ${percent}`,
+    cancelUpload: 'Cancel upload',
+    cancelUploadOf: (name: string | number | null | undefined) => `Cancel uploading ${name}`,
+    waitUpload: 'Send after the upload finishes',
+  },
+})

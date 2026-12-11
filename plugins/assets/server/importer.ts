@@ -4,9 +4,10 @@ import { lstat, mkdir, readdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { copyOf, ProjectId } from '@dfs/contracts'
+import { copyOf, hostPlatform, isInsideHostPath, ProjectId } from '@dfs/contracts'
 import type { ImportEstimate, ImportJob, ImportSkip, StartImportResponse } from '../shared/api.ts'
 import { importerCopy } from './copy/importer.ts'
+import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
 import type { Ingest } from './ingest.ts'
 import { extensionOf, ffprobe, IMAGE_EXTENSIONS, isMediaExtension, type Prober } from './probe.ts'
@@ -204,10 +205,10 @@ export class Importer {
     if (!path.isAbsolute(dir)) return { ok: false, error: copyOf(importerCopy).needAbsolute }
     const root = path.resolve(dir)
     const storageRoot = path.resolve(this.#options.gate.root)
-    if (root === storageRoot || root.startsWith(storageRoot + path.sep)) {
+    if (isInsideHostPath(root, storageRoot, hostPlatform())) {
       return { ok: false, error: copyOf(importerCopy).cantImportStorage }
     }
-    if (storageRoot.startsWith(root + path.sep)) {
+    if (isInsideHostPath(storageRoot, root, hostPlatform())) {
       return { ok: false, error: copyOf(importerCopy).containsStorage(storageRoot) }
     }
     try {
@@ -327,7 +328,7 @@ export class Importer {
               relativePath: pathFromImportedDir(job.dir, candidate.rel),
             })
           },
-          { abortable: true },
+          { abortable: true, label: copyOf(storageCopy).import },
         )
         if (!result) return
         if (result.duplicate) {

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { type FSWatcher, realpathSync, statSync, watch } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import {
   type CodexAuthState,
@@ -14,6 +16,7 @@ import { withDetail } from '../../shared/error-detail.ts'
 import { fitTraits, type ModelCapabilities, sortEfforts } from '../../shared/model-traits.ts'
 import { codexCopy } from '../copy/agents/codex.ts'
 import type { CodexCredential } from './codex-auth.ts'
+import { CODEX_MODELS_CACHE, type CodexCatalog, codexCatalogArgs, syncCodexCatalog } from './codex-catalog.ts'
 import { prepareCodexHome, sharedCodexHome } from './codex-home.ts'
 import {
   type CodexItem,
@@ -61,6 +64,7 @@ type Fields = Record<string, unknown>
 type Spawn = (executable: string, env: Env, handlers: RpcHandlers, args: string[]) => CodexProcess
 
 const STATUS_TTL_MS = 60_000
+const CATALOG_SETTLE_MS = 300
 const REQUEST_TIMEOUT_MS = 20_000
 const INTERRUPT_TIMEOUT_MS = 10_000
 
@@ -137,6 +141,7 @@ export interface CodexConnection {
   settings?: string
   credential?: CodexCredential | null
   modelProvider?: string | null
+  catalog?: string | null
   process: CodexProcess
   rpc: JsonLineRpc
   loaded: Set<string>
@@ -820,6 +825,9 @@ export class CodexProvider implements AgentProvider {
   readonly #auth: CodexAuthSource | null
   readonly #failedProbes = new WeakSet<ProviderStatus>()
   readonly #codexHome: string | null
+  readonly #versions = new Map<string, { stamp: string; version: string | null }>()
+  #catalogWatch: { dir: string; watcher: FSWatcher } | null = null
+  #catalogHash: string | null = null
   #status: { at: number; value: ProviderStatus } | null = null
   #checking: { generation: number; promise: Promise<ProviderStatus> } | null = null
   #generation = 0
@@ -840,7 +848,11 @@ export class CodexProvider implements AgentProvider {
     this.#codexHome = options.codexHome ?? null
   }
 
-  runtime(config: CodexConfig, credential: CodexCredential | null): CodexConfig & { modelProvider: string | null } {
+  runtime(
+    config: CodexConfig,
+    credential: CodexCredential | null,
+    catalog: CodexCatalog | null = null,
+  ): CodexConfig & { modelProvider: string | null } {
     if (!this.#auth) return { ...config, modelProvider: null }
     const env: Env = { ...config.env }
     for (const name of CREDENTIAL_VARIABLES) delete env[name]
@@ -849,22 +861,83 @@ export class CodexProvider implements AgentProvider {
     const method = credential?.method ?? 'chatgpt'
     if (credential) env[method === 'chatgpt' ? 'ACCESS_TOKEN' : 'OPENAI_API_KEY'] = credential.token
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([config.fingerprint, method, credential?.token ?? null, env.CODEX_HOME ?? null]))
+      .update(
+        JSON.stringify([
+          config.fingerprint,
+          method,
+          credential?.token ?? null,
+          env.CODEX_HOME ?? null,
+          catalog?.hash ?? null,
+        ]),
+      )
       .digest('hex')
     return {
       ...config,
       env,
-      launchArgs: [...codexProviderArgs(method), ...config.launchArgs],
+      launchArgs: [...codexProviderArgs(method), ...codexCatalogArgs(catalog), ...config.launchArgs],
       fingerprint,
       modelProvider: method === 'chatgpt' ? CODEX_CHATGPT_PROVIDER : CODEX_API_KEY_PROVIDER,
     }
+  }
+
+  async catalog(config: CodexConfig, version?: string | null): Promise<CodexCatalog | null> {
+    if (!this.#auth || !this.#codexHome || !config.executable) return null
+    const known = version === undefined ? await this.#version(config.executable, config.env) : version
+    const shared = sharedCodexHome(config.configDir, config.env)
+    this.#watchCatalog(shared)
+    try {
+      return syncCodexCatalog(shared, join(dirname(this.#codexHome), 'codex-models'), known)
+    } catch {
+      return null
+    }
+  }
+
+  #watchCatalog(shared: string) {
+    if (this.#catalogWatch?.dir === shared) return
+    this.#catalogWatch?.watcher.close()
+    this.#catalogWatch = null
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const watcher = watch(shared, (_event, name) => {
+        if (name !== CODEX_MODELS_CACHE) return
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          void this.catalog(this.#config()).then((catalog) => {
+            if (catalog?.hash !== this.#catalogHash) this.#status = null
+          })
+        }, CATALOG_SETTLE_MS)
+        timer.unref()
+      })
+      watcher.on('error', () => {})
+      watcher.unref()
+      this.#catalogWatch = { dir: shared, watcher }
+    } catch {}
+  }
+
+  async #version(executable: string, env: Env) {
+    let stamp = executable
+    try {
+      const real = realpathSync(executable)
+      const stat = statSync(real)
+      stamp = `${real}:${stat.size}:${stat.mtimeMs}`
+    } catch {}
+    const known = this.#versions.get(executable)
+    if (known?.stamp === stamp) return known.version
+    const version = await readVersion(executable, env)
+    this.#versions.set(executable, { stamp, version })
+    return version
   }
 
   async connectForTurn(): Promise<CodexConnection> {
     const config = this.#config()
     if (!this.#auth) return this.connect(config)
     const credential = await this.#auth.credential()
-    return this.connect(this.runtime(config, credential), { settings: config.fingerprint, credential })
+    const catalog = await this.catalog(config)
+    return this.connect(this.runtime(config, credential, catalog), {
+      settings: config.fingerprint,
+      credential,
+      catalog: catalog?.hash ?? null,
+    })
   }
 
   unauthorizedText(conn: CodexConnection | null, original: string) {
@@ -913,7 +986,7 @@ export class CodexProvider implements AgentProvider {
 
   async connect(
     config: CodexConfig & { modelProvider?: string | null },
-    extra: { settings?: string; credential?: CodexCredential | null } = {},
+    extra: { settings?: string; credential?: CodexCredential | null; catalog?: string | null } = {},
   ): Promise<CodexConnection> {
     this.#current = config.fingerprint
     const existing = this.#connections.get(config.fingerprint)
@@ -948,7 +1021,7 @@ export class CodexProvider implements AgentProvider {
 
   async #start(
     config: CodexConfig & { modelProvider?: string | null },
-    extra: { settings?: string; credential?: CodexCredential | null },
+    extra: { settings?: string; credential?: CodexCredential | null; catalog?: string | null },
   ): Promise<CodexConnection> {
     const executable = config.executable
     if (!executable) throw new Error(codexInstallHint(config))
@@ -983,6 +1056,7 @@ export class CodexProvider implements AgentProvider {
       settings: extra.settings ?? config.fingerprint,
       credential: extra.credential ?? null,
       modelProvider: config.modelProvider ?? null,
+      catalog: extra.catalog ?? null,
       process: started,
       rpc: started.rpc,
       loaded: new Set(),
@@ -1080,12 +1154,20 @@ export class CodexProvider implements AgentProvider {
     }
     const executable = config.executable
     if (!executable) return base
-    const version = await readVersion(executable, config.env)
+    const version = await this.#version(executable, config.env)
     try {
+      const catalog = await this.catalog(config, version)
+      const hash = catalog?.hash ?? null
+      this.#catalogHash = hash
       const reuse = this.#auth
-        ? [...this.#connections.values()].find((conn) => conn.settings === config.fingerprint)
+        ? [...this.#connections.values()].find(
+            (conn) => conn.settings === config.fingerprint && (conn.catalog ?? null) === hash,
+          )
         : undefined
-      const rpc = (reuse ?? (await this.connect(this.runtime(config, null), { settings: config.fingerprint }))).rpc
+      const rpc = (
+        reuse ??
+        (await this.connect(this.runtime(config, null, catalog), { settings: config.fingerprint, catalog: hash }))
+      ).rpc
       const account = await withTimeout(
         rpc.request<{ account: unknown; requiresOpenaiAuth: boolean }>('account/read', {}),
         REQUEST_TIMEOUT_MS,
@@ -1140,5 +1222,7 @@ export class CodexProvider implements AgentProvider {
     this.#allSessions.clear()
     this.#current = null
     for (const conn of [...this.#connections.values()]) this.#retire(conn)
+    this.#catalogWatch?.watcher.close()
+    this.#catalogWatch = null
   }
 }

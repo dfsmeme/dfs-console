@@ -20,13 +20,14 @@ Some of the feedback the user gives while making videos only holds for that vide
 - Before proposing, look at this style with list_style_proposals: don't propose again what the user declined, even reworded; don't repeat what's already waiting to be adopted; don't propose what the usage already says
 - Propose what should be proposed directly, without asking the user whether to: on the card the user adopts or declines it themselves; changes to the video this round go ahead as usual
 - Propose what you noticed in one round together as one batch, not a card after every comment
-- Only change it directly with update_style when the user explicitly says "write it into the style" in the chat, and say in your reply which section and what text you changed; otherwise only propose — "always like this from now on" is a proposal too, not a direct change
+- Only change it directly with update_style when the user explicitly says "write it into the style" in the chat, noting which section and text changed; otherwise only propose — "always like this from now on" is a proposal too, not a direct change
 
 ## How to write it
 
 - Before proposing, read the style's whole usage with get_usage: if a section already has a line about the same thing (say with another value), change that line with `find` instead of adding one in another section; otherwise the assistant doing that step still reads the old one
 - One proposal says one thing and hangs on the section used for the step it applies to (`usage` in get_style lists the sections; e.g. caption font size hangs on "Design shots"); only what holds for every stage goes in the overview (`overview`), and what's about the look goes in `look`
 - A rule (`rule`) says how to do it; a check item (`check`) says what to check afterwards, with values where it can be measured. Follow the section's existing style: one short sentence per line, list items starting with `- `
+- Give rules and check items a tier (`tier`): what the user called a must or a never, check items and brand pieces are `must`; practices and defaults the user approved are `prefer`; feel and what to learn from are `reference`. When unsure use `prefer`; the user can change it when adopting
 - Changing existing text: `find` copies the passage exactly as get_usage gives it, `text` is the replacement; to remove a passage, `text` is an empty string; to insert after a sentence, `find` is that sentence and `text` is that sentence plus the new line; to only add at the end of the section, leave out `find`
 - When it disagrees with a chapter of the materials, write `conflict` (which chapter, what the materials say); the adopted text automatically gets "differs from that chapter in the materials; this takes precedence", so don't write it in `text`
 - An example (`example`) is a keyframe the user approved or a frame from a rendered video; a counter-example (`counter`) is a keyframe or frame the user rejected, with a caption saying "Don't do this:" and why. Point to the image with `example`: `shot` is a shot ID in the storyboard (add `version` when it was an older version of that shot that was rejected), `file` is an image or video in the project (add `at`, in seconds, for a video)
@@ -48,7 +49,7 @@ When the user clicks "Retrospective" in the render history or the storyboard's "
 - Read the comments and history on the storyboard (the storyboard's get_panels and history) and the results checked against the usage (the editor's check_video)
 - Read the usage of the styles this engine uses (the storyboard's main style and brand styles) and list_style_proposals
 - Pick what should be proposed following "When to propose" and "How to write it", one batch per style
-- Say in your reply how many items you proposed; separately list what you noticed but didn't propose, one kind per line: only for this video (and which style notes it was written into), already in the usage, declined by the user before
+- Report how many items were proposed, and what you noticed but didn't propose with reasons (only for this video and where it was written, already in the usage, previously declined by the user)
 
 ## When the materials get a new version
 
@@ -56,4 +57,4 @@ After checking the usage as in "Checking the usage" in the skill "Curate a style
 
 - The new materials already have the same rule: propose removing this reinforcement (`find` is the reinforcement's current text in the usage, from get_usage; for examples and counter-examples, the `exampleId`; empty `text`), with `reason` saying which chapter of the new materials already has it
 - It conflicts with the new materials: propose a change (follow the new materials, or keep the reinforcement and write `conflict`), with `reason` saying where the conflict is; examples and counter-examples are removed following the new materials, or kept with a changed caption and `conflict`
-- Each is its own proposal, one batch per style; say in your reply how many reinforcements you checked and which need no change
+- Each is its own proposal, one batch per style; report how many reinforcements were checked and which need no change

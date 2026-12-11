@@ -10,6 +10,10 @@ export const storageMoveCopy = bilingual({
     noFile: '文件不存在',
     exists: '已存在同名文件',
     notEmpty: '目录非空',
+    busy: '文件被占用',
+    crossDevice: '不在同一块盘',
+    nameTooLong: '路径太长',
+    tooManyOpen: '打开的文件太多',
     errno: (code: string | number | null | undefined, code2: string | number | null | undefined) =>
       `${code}（${code2}）`,
     actionFailed: (
@@ -35,6 +39,10 @@ export const storageMoveCopy = bilingual({
     noFile: 'File not found',
     exists: 'A file with the same name exists',
     notEmpty: 'Folder not empty',
+    busy: 'File in use',
+    crossDevice: 'Not on the same disk',
+    nameTooLong: 'Path too long',
+    tooManyOpen: 'Too many open files',
     errno: (code: string | number | null | undefined, code2: string | number | null | undefined) =>
       `${code} (${code2})`,
     actionFailed: (

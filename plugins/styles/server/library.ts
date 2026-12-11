@@ -1,5 +1,6 @@
 import {
   copyOf,
+  defaultStyleTier,
   newStyleId,
   STYLE_COVER_BYTES_LIMIT,
   STYLE_LOOK,
@@ -7,6 +8,7 @@ import {
   STYLE_SECTION_LIMIT,
   type StyleBrief,
   StyleCreate,
+  type StyleTier,
 } from '@dfs/contracts'
 import {
   type Author,
@@ -770,17 +772,22 @@ export class Library {
   proposals(filter: { styleId?: string; batch?: string; status?: ProposalStatus }): StyleProposal[] {
     const styles = new Map<
       string,
-      { name: string; sections: Record<string, string>; captions: ReadonlyMap<string, string> }
+      { name: string; brand: boolean; sections: Record<string, string>; captions: ReadonlyMap<string, string> }
     >()
     return this.#proposals.rows(filter).flatMap((row) => {
       let style = styles.get(row.style_id)
       if (!style) {
         const found = this.#row(row.style_id)
         if (!found) return []
-        style = { name: found.name, sections: this.#sections(row.style_id), captions: this.#captions(row.style_id) }
+        style = {
+          name: found.name,
+          brand: found.brand === 1,
+          sections: this.#sections(row.style_id),
+          captions: this.#captions(row.style_id),
+        }
         styles.set(row.style_id, style)
       }
-      return [proposalOf(row, style.name, style.sections[row.section] ?? '', style.captions)]
+      return [proposalOf(row, style.name, style.sections[row.section] ?? '', style.captions, style.brand)]
     })
   }
 
@@ -788,7 +795,13 @@ export class Library {
     const row = this.#proposals.row(proposalId)
     const style = row ? this.#row(row.style_id) : undefined
     if (!row || !style) return null
-    return proposalOf(row, style.name, this.#sections(row.style_id)[row.section] ?? '', this.#captions(row.style_id))
+    return proposalOf(
+      row,
+      style.name,
+      this.#sections(row.style_id)[row.section] ?? '',
+      this.#captions(row.style_id),
+      style.brand === 1,
+    )
   }
 
   proposalFile(proposalId: string): StoredFile | null {
@@ -829,7 +842,7 @@ export class Library {
     return { ok: true, batch, proposals: this.proposals({ batch }), refused }
   }
 
-  adopt(proposalId: string, text?: string): ProposalResult {
+  adopt(proposalId: string, text?: string, wantedTier?: StyleTier): ProposalResult {
     const row = this.#proposals.row(proposalId)
     if (!row) return { ok: false, error: copyOf(libraryCopy).noProposal(proposalId) }
     if (row.status !== 'pending')
@@ -839,6 +852,8 @@ export class Library {
     const finalText = (text ?? row.text).trim()
     const edited = text !== undefined && finalText !== row.text.trim()
     const example = isExampleKind(row.kind)
+    const tier = example ? null : (wantedTier ?? row.tier)
+    const placed = tier ? { tier, fallback: defaultStyleTier(row.section, style.brand === 1) } : null
     const conflict = proposalOf(row, style.name, '', new Map()).conflict
     const caption = example ? withConflictNote(finalText, conflict) : ''
     if (example && caption.length > CAPTION_LIMIT)
@@ -883,7 +898,13 @@ export class Library {
             counter: row.kind === 'counter',
           })
         } else {
-          const next = appliedText(this.#sections(row.style_id)[row.section] ?? '', row.find, finalText, conflict)
+          const next = appliedText(
+            this.#sections(row.style_id)[row.section] ?? '',
+            row.find,
+            finalText,
+            conflict,
+            placed,
+          )
           if (next === null) throw new Refusal(PROPOSAL_STALE())
           const problem = sectionsProblem({ [row.section]: next })
           if (problem) throw new Refusal(problem)
@@ -894,7 +915,7 @@ export class Library {
           else
             this.#db.prepare('DELETE FROM sections WHERE style_id = ? AND section = ?').run(row.style_id, row.section)
         }
-        this.#proposals.adopted(row.id, finalText, edited, current.version + 1, this.#now(), exampleId)
+        this.#proposals.adopted(row.id, finalText, edited, current.version + 1, this.#now(), exampleId, tier)
         return { released }
       },
       [],
@@ -902,7 +923,7 @@ export class Library {
     )
     if (!result.ok) return { ok: false, error: result.error }
     if (this.#proposals.row(row.id)?.status === 'pending') {
-      this.#proposals.adopted(row.id, finalText, edited, result.style.version, this.#now(), exampleId)
+      this.#proposals.adopted(row.id, finalText, edited, result.style.version, this.#now(), exampleId, tier)
       this.changed()
     }
     const adopted = this.proposal(row.id)

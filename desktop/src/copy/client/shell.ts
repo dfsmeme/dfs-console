@@ -19,7 +19,7 @@ export const shellCopy = bilingual({
     unreadable: '本机会话读取失败',
     removedRevoked: (name: string | number | null | undefined) => `已删除「${name}」，主机已同步撤销`,
     removedLocal: (name: string | number | null | undefined, error: string | number | null | undefined) =>
-      `已删除「${name}」的本机记录；主机撤销失败（${error}），到主机"设置 › 已配对的设备"手动撤销"桌面客户端"`,
+      `已删除「${name}」的本机记录；主机撤销失败（${error}），到主机"设置 › 地址和设备"手动撤销"桌面客户端"`,
     toHostTitle: '改为在这台电脑上运行工作台？',
     toHostBody: '程序会重新打开并在本机启动工作台，已保存的连接会保留，改回客户端仍可用',
     toHost: '改为主机',
@@ -62,7 +62,7 @@ export const shellCopy = bilingual({
     removedRevoked: (name: string | number | null | undefined) =>
       `Removed "${name}". The host revoked this computer too`,
     removedLocal: (name: string | number | null | undefined, error: string | number | null | undefined) =>
-      `Removed the local record of "${name}". The host didn't revoke it (${error}); revoke "Desktop client" in the host's Settings › Paired devices`,
+      `Removed the local record of "${name}". The host didn't revoke it (${error}); revoke "Desktop client" in the host's Settings › Addresses & devices`,
     toHostTitle: 'Run the console on this computer?',
     toHostBody:
       'The app will reopen and start the console on this computer. Saved connections stay when switching back to client',

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { createServer as createNetServer, type Socket } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { directAccessOf } from './http-server.ts'
-import { ConsoleListener, LAN_HOST, LOCAL_HOST, lanNote, lanOrigins } from './listener.ts'
+import { ConsoleListener, directOrigins, LAN_HOST, LOCAL_HOST } from './listener.ts'
 
 function freePort() {
   return new Promise<number>((resolvePort) => {
@@ -43,18 +43,10 @@ function fakeSocket(remoteAddress: string) {
 }
 
 describe('内网直连的地址', () => {
-  it('列出内网和 tailnet 的 IPv4 地址，跳过本机、虚拟网卡和公网地址', () => {
-    expect(lanOrigins(9010, interfaces)).toEqual(['http://192.168.1.5:9010', 'http://100.80.1.2:9010'])
-  })
-
-  it('关着不写说明；开着写地址；出了问题写原因', () => {
-    expect(lanNote({ kind: 'off' }, [])).toBeNull()
-    expect(lanNote({ kind: 'on' }, ['http://192.168.1.5:9010'])?.text).toContain('http://192.168.1.5:9010')
-    expect(lanNote({ kind: 'on' }, [])?.text).toContain('没有内网地址')
-    expect(lanNote({ kind: 'problem', message: '内网直连没打开：x' }, [])).toEqual({
-      tone: 'warning',
-      text: '内网直连没打开：x',
-      link: null,
+  it('分开列出内网和 tailnet 的 IPv4 地址，跳过本机、虚拟网卡和公网地址', () => {
+    expect(directOrigins(9010, interfaces)).toEqual({
+      lan: ['http://192.168.1.5:9010'],
+      tailnet: ['http://100.80.1.2:9010'],
     })
   })
 })
@@ -72,7 +64,10 @@ describe('监听', () => {
     listener.onChange(() => changes.push(listener.state.kind))
     await listener.apply(true)
     expect(server.address()).toMatchObject({ address: LAN_HOST, port })
-    expect(listener.origins()).toEqual([`http://192.168.1.5:${port}`, `http://100.80.1.2:${port}`])
+    expect(listener.directOrigins()).toEqual({
+      lan: [`http://192.168.1.5:${port}`],
+      tailnet: [`http://100.80.1.2:${port}`],
+    })
     expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe('ok')
 
     await listener.apply(false)

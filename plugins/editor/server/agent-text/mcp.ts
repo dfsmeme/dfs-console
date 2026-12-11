@@ -3,8 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const mcpText = bilingual({
   zh: {
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}，放在项目的 ${path}${v2}。`,
-    k41: '剪辑插件给的工具：grab_frames 把项目的工程（Remotion 或 HyperFrames）按秒或按镜头截几张图给你看，截帧都用它，不在终端里跑引擎的截图命令。',
-    k40: 'add_asset 把素材库里的素材（录音、录屏、图片、实拍）按素材 ID 加进项目，返回放在哪、代码里怎么读和在剪辑里单独查看它的地址（link）。',
+    k41: '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
     k39: (folder: unknown) => `：${folder}/`,
     k38: (folder: unknown) =>
       `把素材库里的一个素材加进当前项目（素材 ID 用 find_assets 找），返回放在哪、代码里怎么读和 link。不写 path 时放在引擎读素材的地方（Remotion 的 public/，HyperFrames 的 assets/）${folder}；path 相对项目目录，不能带 ..，不能放进 .dfs/、.git/。已经在项目里时直接返回已有的路径。`,
@@ -53,8 +52,7 @@ export const mcpText = bilingual({
   },
   en: {
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}, at ${path} in the project${v2}.`,
-    k41: "Editor tools: grab_frames renders the project's engine project (Remotion or HyperFrames) at given seconds or shots and shows you the images. Use it for every frame grab; do not run the engine's screenshot commands in the terminal.",
-    k40: 'add_asset adds an asset from the asset library (recording, screen recording, image, footage) to the project by asset ID, and returns where it went, how to load it in code, and an address (link) to view it on its own in the editor.',
+    k41: "Editor plugin: tools for the project's engine project (Remotion or HyperFrames); what each tool does is in its description.",
     k39: (folder: unknown) => `: ${folder}/`,
     k38: (folder: unknown) =>
       `Adds an asset from the asset library to the current project (find asset IDs with find_assets) and returns where it went, how to load it in code, and a link. Without path, it goes where the engine reads assets (public/ for Remotion, assets/ for HyperFrames)${folder}; path is relative to the project folder, cannot contain .., and cannot be inside .dfs/ or .git/. If it is already in the project, returns the existing path.`,

@@ -37,6 +37,7 @@ import {
   PAGE_CHARS,
   READ_MATERIAL,
   styleLink,
+  TIER_LEAD,
   toolsFor,
   UPDATE_STYLE,
   USAGE_EMPTY,
@@ -217,6 +218,24 @@ describe('给助手的工具', () => {
     expect((await call(GET_USAGE, { id: style.id, section: 'nope' })).failed).toBe(true)
   })
 
+  it('get_usage 按必守、倾向、参考分段，每段开头一句固定的话；品牌风格没分级的长相整节算必守', async () => {
+    const { call, style } = setup()
+    await call(UPDATE_STYLE, {
+      id: style.id,
+      version: 1,
+      brand: true,
+      usage: { look: '深底，绿字。', rough: '- 一条三镜\n### 必守\n- 标志在左上\n### 参考\n- 看案例的松紧' },
+    })
+    const rough = (await call(GET_USAGE, { id: style.id, section: 'rough' })).json()
+    expect(rough.sections[0].tiers).toEqual([
+      { tier: 'must', text: `${TIER_LEAD().must}\n- 标志在左上` },
+      { tier: 'prefer', text: `${TIER_LEAD().prefer}\n- 一条三镜` },
+      { tier: 'reference', text: `${TIER_LEAD().reference}\n- 看案例的松紧` },
+    ])
+    const look = (await call(GET_USAGE, { id: style.id, section: 'look' })).json()
+    expect(look.sections[0].tiers).toEqual([{ tier: 'must', text: `${TIER_LEAD().must}\n深底，绿字。` }])
+  })
+
   it('update_style 按节写、改示例的说明和挂的节；没声明的节不收；没写的节留着', async () => {
     const { call, style, library } = setup()
     const example = style.examples[0]?.id
@@ -238,9 +257,19 @@ describe('给助手的工具', () => {
       rough: '读 05_分镜推导.md。',
     })
     const rough = (await call(GET_USAGE, { id: style.id, section: 'rough' })).json()
-    expect(rough.sections).toEqual([{ section: 'rough', name: '拆粗分镜', text: '读 05_分镜推导.md。', examples: [] }])
-    expect(rough.overview).toEqual({ section: 'overview', name: '总述', text: '先读 00_索引.md。', examples: [] })
+    const prefer = (text: string) => [{ tier: 'prefer', text: `${TIER_LEAD().prefer}\n${text}` }]
+    expect(rough.sections).toEqual([
+      { section: 'rough', name: '拆粗分镜', tiers: prefer('读 05_分镜推导.md。'), examples: [] },
+    ])
+    expect(rough.overview).toEqual({
+      section: 'overview',
+      name: '总述',
+      tiers: prefer('先读 00_索引.md。'),
+      examples: [],
+    })
     expect(Object.keys(rough).indexOf('overview')).toBeLessThan(Object.keys(rough).indexOf('sections'))
+    const look = (await call(GET_USAGE, { id: style.id, section: 'look' })).json()
+    expect(look.sections[0].tiers).toEqual(prefer('深底。'))
     const onlyOverview = (await call(GET_USAGE, { id: style.id, section: 'overview' })).json()
     expect(onlyOverview.overview).toBeUndefined()
     expect(onlyOverview.sections.map((section: { section: string }) => section.section)).toEqual(['overview'])
@@ -562,7 +591,8 @@ describe('风格提议', () => {
       ok: true,
       proposal: { edited: true },
     })
-    expect(library.detail(style.id)?.sections.render).toBe('- 四角亮度不高于 6%')
+    expect(check?.tier).toBe('must')
+    expect(library.detail(style.id)?.sections.render).toBe('### 必守\n- 四角亮度不高于 6%')
     expect(library.adopt(example?.id ?? '').ok).toBe(true)
     const added = library.detail(style.id)?.examples.at(-1)
     expect(added).toMatchObject({ source: 'added', section: 'look', caption: '认可的关键帧', counter: false })

@@ -1,4 +1,4 @@
-import { STYLE_SECTION_LIMIT, type StyleLayer } from '@dfs/contracts'
+import { STYLE_SECTION_LIMIT, type StyleLayer, styleSummaryText } from '@dfs/contracts'
 import type { StyleView } from '../../../shared/api'
 
 export function styleDraftOf(layers: readonly StyleLayer[], styles: Readonly<Record<string, StyleView>>): string {
@@ -22,5 +22,5 @@ const STOCK_OPENING =
   /^\u7167\u300c[^\u300d]*\u300d\u8fd9\u79cd\u98ce\u683c[^\uff1a:\u3002\uff01\uff1f!?]*[\uff1a:\u3002\uff01\uff1f!?]?\s*/
 
 export function lookSummary(text: string, limit = 80) {
-  return firstSentence(text.replace(/\s+/g, ' ').trim().replace(STOCK_OPENING, ''), limit)
+  return firstSentence(styleSummaryText(text).replace(/\s+/g, ' ').trim().replace(STOCK_OPENING, ''), limit)
 }

@@ -1,4 +1,14 @@
-import { bothOf, comma, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import {
+  bothOf,
+  comma,
+  copyOf,
+  type LocalizedText,
+  localized,
+  parseStyleTiers,
+  type StyleTier,
+  type StyleTierLanguage,
+  writeStyleTiers,
+} from '@dfs/contracts'
 import { proposalsAgentText } from './agent-text/proposals.ts'
 import type { ProposalConflict, ProposalKind, ProposalStatus, SourceKind, StyleProposal } from './api.ts'
 import { proposalsCopy } from './copy/proposals.ts'
@@ -47,8 +57,44 @@ function joinerFor(text: string) {
   return /^\s*([-*+]|\d+[.\u3001)])\s/.test(text) ? '\n' : '\n\n'
 }
 
-export function appliedText(current: string, find: string | null, text: string, conflict: ProposalConflict | null) {
+export interface ProposalTier {
+  tier: StyleTier
+  fallback: StyleTier
+}
+
+function tierLanguage(...texts: string[]): StyleTierLanguage {
+  return texts.some((text) => /[\u4e00-\u9fff]/.test(text)) ? 'zh' : 'en'
+}
+
+function tierAt(text: string, at: number, fallback: StyleTier) {
+  return parseStyleTiers(`${text.slice(0, at)}x`).items.at(-1)?.tier ?? fallback
+}
+
+function placedInTier(rest: string, next: string, { tier, fallback }: ProposalTier) {
+  const parsed = parseStyleTiers(rest)
+  const added = parseStyleTiers(next).items.map((item) => ({ tier, text: item.text }))
+  const items = parsed.items.map((item) => ({ tier: item.tier ?? fallback, text: item.text }))
+  const last = items.findLastIndex((item) => item.tier === tier)
+  items.splice(last < 0 ? items.length : last + 1, 0, ...added)
+  return writeStyleTiers(items, fallback, parsed.language ?? tierLanguage(rest, next))
+}
+
+export function appliedText(
+  current: string,
+  find: string | null,
+  text: string,
+  conflict: ProposalConflict | null,
+  tier: ProposalTier | null = null,
+) {
   const next = withConflictNote(text.trim(), conflict)
+  const plain = tier && tier.tier === tier.fallback && !parseStyleTiers(current).tiered
+  if (tier && next && !plain) {
+    if (!find) return placedInTier(current, next, tier)
+    const at = current.indexOf(find)
+    if (at < 0) return null
+    if (tierAt(current, at, tier.fallback) !== tier.tier)
+      return placedInTier(`${current.slice(0, at)}${current.slice(at + find.length)}`, next, tier)
+  }
   if (find) {
     const at = current.indexOf(find)
     if (at < 0) return null

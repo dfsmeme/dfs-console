@@ -221,7 +221,7 @@ describe('原来的根目录', () => {
 })
 
 describe('远程访问的开关', () => {
-  it('没有环境变量时能在页上开关，说明跟着推', async () => {
+  it('没有环境变量时能在页上开关，状态跟着变', async () => {
     const calls: string[] = []
     const c = await startTestConsole({
       env: { DFS_CONSOLE_TAILSCALE: undefined },
@@ -231,16 +231,13 @@ describe('远程访问的开关', () => {
       },
     })
     cleanups.push(c.close)
-    const notes: (string | undefined)[] = []
-    c.hub.subscribe((event) => {
-      if (event.type === 'settings') notes.push(event.settings[0]?.note?.text)
-    })
+    const states: string[] = []
+    c.tailnet.onChange((state) => states.push(state.kind === 'problem' ? state.message : state.kind))
     expect(c.settings.info('console.tailnet')).toMatchObject({ value: true, source: 'default' })
     c.settings.set('console.tailnet', false)
     c.settings.set('console.tailnet', true)
-    await until(() => notes.some((text) => text?.startsWith('未安装 tailscale')))
-    expect(notes).toContain('正在配置 tailscale serve…')
-    expect(notes[0]).toBeUndefined()
+    await until(() => states.some((text) => text.startsWith('未安装 tailscale')))
+    expect(states[0]).toBe('busy')
     expect(calls[0]).toBe('status --json')
   })
 })

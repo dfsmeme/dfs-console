@@ -1,0 +1,50 @@
+import { ASSET_KIND_LABELS, type AssetCard, copyOf, listSeparator, refHandoffId } from '@dfs/contracts'
+import { handOffAgentText } from './agent-text/hand-off.ts'
+import type { AssetDetail } from './api.ts'
+import { formatBytes } from './bytes.ts'
+import { cardCopy } from './copy/hand-off.ts'
+import { formatDuration, formatResolution } from './media-format.ts'
+import { originText } from './project-text.ts'
+
+export type CardSource = Pick<
+  AssetDetail,
+  | 'id'
+  | 'name'
+  | 'kind'
+  | 'media'
+  | 'duration'
+  | 'width'
+  | 'height'
+  | 'size'
+  | 'projectId'
+  | 'projectName'
+  | 'imported'
+  | 'usedBy'
+  | 'projectNamesKnown'
+>
+
+export function assetCard(asset: CardSource, projectId: string | null): AssetCard {
+  const say = copyOf(handOffAgentText)
+  const timed = asset.media === 'video' || asset.media === 'audio'
+  const visual = asset.media === 'video' || asset.media === 'image'
+  const duration = timed ? formatDuration(asset.duration) : null
+  const resolution = visual ? formatResolution(asset.width, asset.height) : null
+  const paths = asset.usedBy.filter((use) => use.projectId === projectId).map((use) => use.path)
+  const origin = originText(asset, asset.projectNamesKnown)
+  const lines = [
+    say.intro(asset.name),
+    say.idLine(asset.id),
+    say.kindLine(copyOf(ASSET_KIND_LABELS)[asset.kind]),
+    ...(duration ? [say.durationLine(duration)] : []),
+    ...(resolution ? [say.resolutionLine(resolution)] : []),
+    say.sizeLine(formatBytes(asset.size)),
+    asset.projectId ? say.originProject(origin) : say.originOther(origin),
+    paths.length ? say.pathsLine(paths.join(listSeparator())) : `- ${say.notInProject}`,
+    say.toolNote,
+  ]
+  return {
+    title: copyOf(cardCopy).cardTitle(asset.name),
+    text: lines.join('\n'),
+    handoff: refHandoffId('asset', asset.id),
+  }
+}

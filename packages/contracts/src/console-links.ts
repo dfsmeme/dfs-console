@@ -55,6 +55,32 @@ export function cardOf(meta: unknown): PluginCard | null {
   return parsed.success ? parsed.data : null
 }
 
+export const SUBJECT_META_KEY = 'dfs/subject'
+export const SUBJECT_LIMIT = 120
+
+export function subjectMeta(subject: string | null | undefined): Record<string, string> {
+  const text = subject?.replace(/\s+/g, ' ').trim()
+  if (!text) return {}
+  return { [SUBJECT_META_KEY]: text.length > SUBJECT_LIMIT ? `${text.slice(0, SUBJECT_LIMIT - 1)}…` : text }
+}
+
+export function subjectOf(meta: unknown): string | null {
+  if (!meta || typeof meta !== 'object') return null
+  const value = (meta as Record<string, unknown>)[SUBJECT_META_KEY]
+  if (typeof value !== 'string') return null
+  const text = value.replace(/\s+/g, ' ').trim()
+  return text ? text.slice(0, SUBJECT_LIMIT) : null
+}
+
+export function withSubject<T extends { _meta?: Record<string, unknown> | undefined; isError?: boolean | undefined }>(
+  result: T,
+  subject: string | null | undefined,
+): T {
+  const meta = subjectMeta(subject)
+  if (result.isError || !Object.keys(meta).length) return result
+  return { ...result, _meta: { ...result._meta, ...meta } }
+}
+
 function withQuery(path: string, entries: [string, string | null | undefined][]) {
   const query = new URLSearchParams()
   for (const [name, value] of entries) if (value) query.set(name, value)

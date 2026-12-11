@@ -1,5 +1,4 @@
 import { copyOf } from '@dfs/contracts'
-import type { SettingNote } from '../shared/api.ts'
 import { withDetail } from '../shared/error-detail.ts'
 import { tailnetCopy } from './copy/tailnet.ts'
 import {
@@ -12,8 +11,6 @@ import {
   type TailscaleRunner,
   unserveCommand,
 } from './tailscale.ts'
-
-export const TAILNET_OFF_NOTE = (): string => copyOf(tailnetCopy).off
 
 const UNSERVE_FAILED = (): string => copyOf(tailnetCopy).unserveFailed(unserveCommand().join(' '))
 
@@ -121,27 +118,16 @@ export class Tailnet {
       throw error
     }
   }
-
-  note(): SettingNote | null {
-    const state = this.#state
-    switch (state.kind) {
-      case 'off':
-        return null
-      case 'busy':
-        return {
-          tone: 'info',
-          text: state.enabling ? copyOf(tailnetCopy).configuring : copyOf(tailnetCopy).removing,
-          link: null,
-        }
-      case 'on':
-        return { tone: 'info', text: copyOf(tailnetCopy).address, link: state.url }
-      case 'problem':
-        return { tone: 'warning', text: state.message, link: null }
-    }
-  }
 }
 
-export async function readTailnet(enabled: boolean, localPort: number): Promise<TailscaleResult | undefined> {
-  if (!enabled) return undefined
-  return inspectTailscale({ run: spawnTailscale(), localPort })
+export function tailnetStateOf(result: TailscaleResult | undefined): TailnetState {
+  if (!result) return { kind: 'off' }
+  if (!result.ok) return { kind: 'problem', message: result.message }
+  if (!result.published) return { kind: 'problem', message: copyOf(tailnetCopy).notPublished }
+  return { kind: 'on', url: result.url }
+}
+
+export async function readTailnet(enabled: boolean, localPort: number): Promise<TailnetState> {
+  if (!enabled) return { kind: 'off' }
+  return tailnetStateOf(await inspectTailscale({ run: spawnTailscale(), localPort }))
 }

@@ -28,15 +28,19 @@
     "en": "3cfabfd4b7ecb3e7"
   },
   "server/agent-text/project-creation.ts": {
-    "zh": "04d8d079fbe2831f",
-    "en": "8b8caf46ed021dd8"
+    "zh": "1c1070110b36e5a7",
+    "en": "22712fcd8c9c3b3c"
   },
   "server/agent-text/threads/conversations.ts": {
     "zh": "c7baca63aa488ebc",
     "en": "225ab53e4e6b7e20"
   },
   "server/agent-text/threads/instructions.ts": {
-    "zh": "31eae065a4b961c1",
-    "en": "d8b6868e510c37f3"
+    "zh": "bf83b2f34fcdabd1",
+    "en": "5d925ce1f0d94382"
+  },
+  "web/src/agent-text/lib/library-upload.ts": {
+    "zh": "19868f1cbf5899ec",
+    "en": "51060e9f0329d519"
   }
 }

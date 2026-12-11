@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { DirectoryPickerHost } from '@/components/directory-picker'
 import { FirstRun } from '@/components/first-run'
 import { DeleteProjectDialog } from '@/components/projects/delete-project-dialog'
 import { Button } from '@/components/ui/button'
@@ -149,6 +150,7 @@ function ShellBody({ active, conversation, children, wide }: FrameProps & { wide
       </div>
       <AddProjectHost />
       <DeleteProjectDialog />
+      <DirectoryPickerHost />
       <FirstRun />
     </ShellContext.Provider>
   )

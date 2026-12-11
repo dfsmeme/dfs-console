@@ -1,5 +1,6 @@
 import type {
   Engine,
+  HostPlatform,
   Language,
   LocalizedText,
   MessageDelivery,
@@ -65,6 +66,7 @@ export interface BrowseEntry {
 export type BrowseResponse =
   | {
       ok: true
+      platform: HostPlatform
       dir: string
       video: boolean
       home: boolean
@@ -72,6 +74,35 @@ export type BrowseResponse =
       truncated: boolean
     }
   | { ok: false; error: string }
+
+export type DirectoryPurpose = 'storage' | 'projects' | 'config' | 'project' | 'read' | 'write'
+
+export type BrowsePlaceKind = 'home' | 'desktop' | 'documents' | 'videos' | 'drive'
+
+export interface BrowsePlace {
+  kind: BrowsePlaceKind
+  path: string
+}
+
+export interface BrowsePlacesResponse {
+  platform: HostPlatform
+  home: string
+  places: BrowsePlace[]
+  native: boolean
+}
+
+export interface DirectoryCheckNote {
+  tone: 'ok' | 'info' | 'warning' | 'error'
+  text: string
+}
+
+export type DirectoryCheckResponse =
+  | { ok: true; path: string; exists: boolean; usable: boolean; notes: DirectoryCheckNote[] }
+  | { ok: false; error: string }
+
+export type MakeDirectoryResponse = { ok: true; path: string } | { ok: false; error: string }
+
+export type NativePickResponse = { ok: true; path: string | null } | { ok: false; error: string }
 
 export interface NewProjectInfo {
   dir: string
@@ -129,17 +160,42 @@ export interface OnboardingReport {
   seen: boolean
 }
 
+export type ConsoleAddressKind = 'local' | 'tailnet' | 'tailnet-direct' | 'lan'
+
+export type ConsoleAddressAudience = 'this-computer' | 'browser' | 'desktop-client'
+
+export type ConsoleAddressState = 'ok' | 'off' | 'busy' | 'problem'
+
+export interface ConsoleAddress {
+  kind: ConsoleAddressKind
+  url: string | null
+  audience: ConsoleAddressAudience
+  state: ConsoleAddressState
+  problem: string | null
+}
+
+export interface TailnetIdentity {
+  machine: string
+  tailnet: string
+}
+
+export interface Reachability {
+  addresses: ConsoleAddress[]
+  tailnet: TailnetIdentity | null
+}
+
 export interface PairingLink {
-  kind: 'tailnet' | 'local' | 'lan'
+  kind: ConsoleAddressKind
+  audience: ConsoleAddressAudience
+  address: string
   url: string
-  qrSvg: string
+  qrSvg: string | null
 }
 
 export interface PairingOffer {
   code: string
   expiresAt: number
   links: PairingLink[]
-  origin: string
   tailnetProblem: string | null
 }
 
@@ -217,7 +273,7 @@ export interface OpenProjectResponse {
   plugins: PluginStatus[]
 }
 
-export type StorageMoveState = 'pausing' | 'moving' | 'verifying' | 'done' | 'failed'
+export type StorageMoveState = 'pausing' | 'waiting' | 'moving' | 'verifying' | 'done' | 'failed' | 'cancelled'
 
 export type StorageMoveMode = 'rename' | 'copy'
 
@@ -232,7 +288,7 @@ export interface StorageMove {
   totalFiles: number
   current: string | null
   error: string | null
-  leftovers: string[]
+  waitingFor: string[]
   startedAt: number
   endedAt: number | null
 }
@@ -243,17 +299,60 @@ export interface StorageUser {
   prefix: string
 }
 
-export interface StorageStatus {
-  kind: 'local'
+export interface StorageOldFiles {
   dir: string
+  prefixes: string[]
+  bytes: number
+  movedAt: number
+}
+
+export interface StorageStatus {
+  revision: number
+  kind: 'local'
+  dir: string | null
   defaultDir: string
+  stored: string | null
+  unreadable: string | null
   free: number | null
   problem: string | null
   users: StorageUser[]
   move: StorageMove | null
+  old: StorageOldFiles[]
 }
 
 export type StorageChangeResponse = { ok: true; status: StorageStatus } | { ok: false; error: string }
+
+export interface StoragePlanPrefix {
+  prefix: string
+  files: number
+  bytes: number
+  conflict: boolean
+}
+
+export interface StorageTask {
+  plugin: string
+  label: string
+  interruptible: boolean
+}
+
+export interface StoragePlan {
+  from: string | null
+  to: string
+  same: boolean
+  creates: boolean
+  prefixes: StoragePlanPrefix[]
+  files: number
+  bytes: number
+  sameDisk: boolean | null
+  free: number | null
+  writable: boolean
+  tasks: StorageTask[]
+  blockers: string[]
+}
+
+export type StoragePlanResponse = { ok: true; plan: StoragePlan } | { ok: false; error: string }
+
+export type StorageOldResponse = { ok: true; leftovers: string[]; status: StorageStatus } | { ok: false; error: string }
 
 export interface CreatedNotice {
   projectId: string
@@ -266,6 +365,7 @@ export type ConsoleEvent =
   | { type: 'plugin'; status: PluginStatus }
   | ({ type: 'created' } & CreatedNotice)
   | { type: 'storage'; storage: StorageStatus }
+  | { type: 'reachability'; reachability: Reachability }
   | { type: 'creation'; creation: CreationProgress }
   | { type: 'thread'; thread: ThreadSummary }
   | { type: 'thread-deleted'; threadId: string; projectId: string }
@@ -305,6 +405,7 @@ export interface SettingInfo {
   group: LocalizedText | null
   input: SettingInputInfo
   path: boolean
+  pick: 'projects' | 'config' | null
   defaultValue: SettingJson
   applies: SettingApplies
   env: string | null
@@ -610,6 +711,7 @@ export type ThreadItem =
       type: 'tool'
       name: string
       title?: string
+      subject?: string
       input: string
       output: string
       status: ItemStatus

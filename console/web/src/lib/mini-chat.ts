@@ -4,6 +4,7 @@ import { firstSentence } from '../../../shared/first-sentence'
 import { miniChatCopy } from '../copy/lib/mini-chat'
 import { pickLabel, shownCards } from './handoff'
 import type { ThreadState, TimelineEntry } from './thread-state'
+import { entryTurnId, foldedEntries, groupByTurn, type TurnFold, turnFold } from './timeline-rows'
 import { isWorkItem } from './work-log'
 
 export type MiniApproval = Extract<TimelineEntry, { kind: 'approval' }>
@@ -20,8 +21,12 @@ export type MiniRow =
   | { kind: 'card'; key: string; title: string }
   | { kind: 'approval'; key: string; entry: MiniApproval }
   | { kind: 'note'; key: string; tone: 'info' | 'error'; text: string }
+  | { kind: 'fold'; key: string; turnId: string; fold: TurnFold; rows: MiniRow[] }
 
-export const MINI_PAGE = 30
+export interface MiniLine {
+  row: MiniRow
+  nested: boolean
+}
 
 function userRow(key: string, item: Extract<ThreadItem, { type: 'user' }>): MiniRow | null {
   const shown = shownCards(item)
@@ -83,7 +88,7 @@ function countsAsTool(entry: TimelineEntry) {
   return entry.kind === 'item' && isWorkItem(entry.item) && entry.item.type !== 'reasoning'
 }
 
-export function miniRows(entries: readonly TimelineEntry[]): MiniRow[] {
+function flatRows(entries: readonly TimelineEntry[]): MiniRow[] {
   const rows: MiniRow[] = []
   let tools: Extract<MiniRow, { kind: 'tools' }> | null = null
   for (const entry of entries) {
@@ -104,8 +109,59 @@ export function miniRows(entries: readonly TimelineEntry[]): MiniRow[] {
   return rows
 }
 
-export function shownMiniRows(rows: readonly MiniRow[], limit: number) {
-  return rows.slice(Math.max(0, rows.length - limit))
+export function miniRows(state: Pick<ThreadState, 'entries' | 'runningTurn' | 'turnTimes'>): MiniRow[] {
+  const turns = groupByTurn(state.entries)
+  const folded = new Map<string, Set<TimelineEntry>>()
+  for (const [turnId, turnEntries] of turns) {
+    if (turnId === state.runningTurn) continue
+    const set = foldedEntries(turnEntries)
+    if (set.size) folded.set(turnId, set)
+  }
+  const shown: (TimelineEntry | Extract<MiniRow, { kind: 'fold' }>)[] = []
+  const folds = new Map<string, { row: Extract<MiniRow, { kind: 'fold' }>; entries: TimelineEntry[] }>()
+  for (const entry of state.entries) {
+    const turnId = entryTurnId(entry)
+    const set = folded.get(turnId)
+    if (set?.has(entry)) {
+      let fold = folds.get(turnId)
+      if (!fold) {
+        const fields = turnFold(state.turnTimes, turnId, turns.get(turnId) ?? [])
+        fold = { row: { kind: 'fold', key: `fold:${turnId}`, turnId, fold: fields, rows: [] }, entries: [] }
+        folds.set(turnId, fold)
+        shown.push(fold.row)
+      }
+      fold.entries.push(entry)
+      continue
+    }
+    if (set && entry.kind === 'turn' && entry.event.type === 'interrupted') continue
+    shown.push(entry)
+  }
+  for (const fold of folds.values()) fold.row.rows = flatRows(fold.entries)
+
+  const rows: MiniRow[] = []
+  let run: TimelineEntry[] = []
+  const flush = () => {
+    rows.push(...flatRows(run))
+    run = []
+  }
+  for (const part of shown) {
+    if (part.kind === 'fold') {
+      flush()
+      rows.push(part)
+    } else run.push(part)
+  }
+  flush()
+  return rows
+}
+
+export function miniLines(rows: readonly MiniRow[], expanded: ReadonlySet<string>): MiniLine[] {
+  const lines: MiniLine[] = []
+  for (const row of rows) {
+    lines.push({ row, nested: false })
+    if (row.kind === 'fold' && expanded.has(row.turnId))
+      for (const inner of row.rows) lines.push({ row: inner, nested: true })
+  }
+  return lines
 }
 
 export function lastReplyLead(state: ThreadState) {

@@ -249,8 +249,6 @@ export const checksText = bilingual({
     k262: (v0: unknown) => `checks 只能是 ${v0}`,
     k261: (v0: unknown, kindsText: unknown, CHECK_VIDEO: unknown) =>
       `还在查（${v0}）：查的是 ${kindsText}。用同样的参数再调用 ${CHECK_VIDEO} 接着等结果。`,
-    k260: (CHECK_VIDEO: unknown) =>
-      `${CHECK_VIDEO} 按镜头量片子（亮度、排版、死帧和闪、响度、人声和背景声、切点对停顿），给数字、时刻和过没过；阈值先从主风格这一环节的用法里取数传进 thresholds。`,
     k259: (kind: unknown, v1: unknown) => `${kind}（${v1}）`,
     k258: '、',
     k257: '默认不查',
@@ -258,7 +256,6 @@ export const checksText = bilingual({
     k255: (label: unknown, fallback: unknown, description: unknown) => `${label}（${fallback}）：${description}`,
     k254: '按镜头量项目的工程：亮度、文字溢出/出画/互相压住、竖屏平台遮挡区、死帧和闪、响度和真峰值、人声比背景声、切点对停顿。',
     k253: '只给数字、时刻和过没过，不评好不好看，不拦出片。不写 shots 查整片。',
-    k252: 'thresholds 从主风格这一环节的用法里取（写了几项传几项），没传的用默认。',
     k251: (v0: unknown) =>
       `在后台查：wait_seconds 内没查完先回进度，用同样的参数再调接着等；整片 20 秒约一两分钟，限时 ${v0} 分钟。`,
     k250: (DEFAULT_COMPOSITION: unknown) =>
@@ -546,8 +543,6 @@ export const checksText = bilingual({
     k262: (v0: unknown) => `checks can only be ${v0}`,
     k261: (v0: unknown, kindsText: unknown, CHECK_VIDEO: unknown) =>
       `Still checking (${v0}): checking ${kindsText}. Call ${CHECK_VIDEO} again with the same parameters to keep waiting for the result.`,
-    k260: (CHECK_VIDEO: unknown) =>
-      `${CHECK_VIDEO} measures the video shot by shot (brightness, layout, frozen frames and flashes, loudness, voice over background, cuts against pauses) and gives numbers, moments and pass/fail; first take threshold values from the usage of the main style stage and pass them in thresholds.`,
     k259: (kind: unknown, v1: unknown) => `${kind} (${v1})`,
     k258: ', ',
     k257: 'not checked by default',
@@ -555,7 +550,6 @@ export const checksText = bilingual({
     k255: (label: unknown, fallback: unknown, description: unknown) => `${label} (${fallback}): ${description}`,
     k254: "Measure the project's engine shot by shot: brightness, text overflow / off frame / overlap, portrait platform overlay zones, frozen frames and flashes, loudness and true peak, voice over background, cuts against pauses.",
     k253: "Gives only numbers, moments and pass/fail; doesn't judge how it looks and doesn't block rendering. Leave out shots to check the whole video.",
-    k252: 'Take thresholds from the usage of the main style stage (pass only the ones it gives); the rest use defaults.',
     k251: (v0: unknown) =>
       `Runs in the background: if it isn't done within wait_seconds it returns progress first; call again with the same parameters to keep waiting. A 20 s video takes about a minute or two; the time limit is ${v0} min.`,
     k250: (DEFAULT_COMPOSITION: unknown) =>

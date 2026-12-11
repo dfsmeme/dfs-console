@@ -101,9 +101,13 @@ export function shownName(layer: Pick<SelectedLayer, 'name' | 'label'>) {
   return layer.label ?? layer.name
 }
 
-export function pickTitle(layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>) {
+export function pickName(layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>) {
   const text = layer.text ? copyOf(selectionCopy).quoted(clipText(layer.text, TITLE_TEXT_CHARS)) : ''
-  return copyOf(selectionCopy).picked(shownName(layer), text)
+  return `${shownName(layer)}${text}`
+}
+
+export function pickTitle(layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>) {
+  return copyOf(selectionCopy).picked(pickName(layer), '')
 }
 
 export function pickHandoff(

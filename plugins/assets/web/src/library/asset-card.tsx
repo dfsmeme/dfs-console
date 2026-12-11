@@ -9,6 +9,7 @@ import { toastManager } from '@/components/ui/toast'
 import { Waveform } from '@/components/waveform'
 import { assetFileUrl, editAsset, fetchWaveform, smallThumbnailUrl } from '@/lib/api'
 import { formatBytes, formatDate, formatDay, formatDuration, formatPercent, formatResolution } from '@/lib/format'
+import type { RefDragProps } from '@/lib/ref-drag'
 import { cn } from '@/lib/utils'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import { assetCardCopy } from '../copy/library/asset-card'
@@ -205,6 +206,7 @@ export function AssetCard({
   renaming,
   onSelect,
   onRenamed,
+  drag,
 }: {
   asset: AssetItem
   selected: boolean
@@ -213,6 +215,7 @@ export function AssetCard({
   renaming: boolean
   onSelect: (id: string) => void
   onRenamed: (saved: AssetDetail | null) => void
+  drag: RefDragProps | null
 }) {
   const duration = formatDuration(asset.duration)
   const resolution = formatResolution(asset.width, asset.height)
@@ -223,6 +226,7 @@ export function AssetCard({
       render={renaming ? <div /> : <button type="button" />}
       data-asset={asset.id}
       {...{ [ASSET_MENU_ATTR]: asset.id }}
+      {...drag}
       aria-pressed={renaming ? undefined : selected}
       data-renaming={renaming || undefined}
       onClick={renaming ? undefined : () => onSelect(asset.id)}

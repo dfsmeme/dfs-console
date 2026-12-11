@@ -59,7 +59,8 @@ export function answerSummary(answer: QuestionAnswer) {
   return parts.join(copyOf(questionDraftCopy).listSep)
 }
 
-export const RECOMMENDED_MARK = /[\uff08(]\s*(\u63a8\u8350|recommended)\s*[)\uff09]\s*$/i
+export const RECOMMENDED_MARK =
+  /^\s*[\uff08(]\s*(?:\u63a8\u8350|recommended)\s*[)\uff09]\s*|\s*[\uff08(]\s*(?:\u63a8\u8350|recommended)\s*[)\uff09]\s*$/i
 
 export function optionLabel(label: string) {
   const recommended = RECOMMENDED_MARK.test(label)

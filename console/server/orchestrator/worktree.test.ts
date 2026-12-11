@@ -140,7 +140,7 @@ describe('子对话在单独的工作树里', () => {
     const session = sessionOf(task.threadId)
     expect(session.ctx.cwd).toBe(child.worktree?.dir)
     expect(session.ctx.instructions).toContain(`分支 \`dfs/${task.threadId}\``)
-    expect(session.ctx.instructions).toContain('剪辑的截帧（grab_frames）截的是这个工作树里的那一份')
+    expect(session.ctx.instructions).toContain('剪辑的 grab_frames 截的是这个工作树里的副本')
     expect(c.conversations.summary(child).worktree).toEqual({
       branch: `dfs/${task.threadId}`,
       dir: child.worktree?.dir,

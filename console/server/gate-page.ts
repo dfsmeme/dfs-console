@@ -13,7 +13,9 @@ import Terminal from 'lucide-react/icons/terminal'
 import TriangleAlert from 'lucide-react/icons/triangle-alert'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { ConsoleAddress } from '../shared/api.ts'
 import { gatePageCopy } from './copy/gate-page.ts'
+import { reachabilityCopy } from './copy/reachability.ts'
 
 const webDir = new URL('../web/', import.meta.url)
 const require = createRequire(import.meta.url)
@@ -310,6 +312,23 @@ function page(theme: { script: string; css: string }, copy: GateCopy, title: str
 `
 }
 
+const ADDRESS_SLOT = '<!--current-address-->'
+
+function escapeHtml(text: string) {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
+}
+
+export function currentAddressNote(language: Language, address: ConsoleAddress | null) {
+  if (!address?.url) return ''
+  const copy = gatePageCopy[language]
+  const labels = reachabilityCopy[language]
+  return `<p class="desc" data-current-address="${address.kind}">${copy.currentAddress} <code>${escapeHtml(address.url)}</code><span class="sentence">${labels.kinds[address.kind]} · ${labels.audiences[address.audience]}</span></p>`
+}
+
+export function lockedPage(pages: GatePages, language: Language, address: ConsoleAddress | null) {
+  return pages[language].locked.replace(ADDRESS_SLOT, currentAddressNote(language, address))
+}
+
 export interface GatePageSet {
   locked: string
   clientOnly: string
@@ -335,6 +354,7 @@ ${clientOnlyWays(copy)}`,
       copy,
       copy.lockedTitle,
       `${media(LockKeyhole)}<h1>${copy.lockedTitle}</h1>
+${ADDRESS_SLOT}
 ${pairing}`,
       codeScript(copy),
     ),

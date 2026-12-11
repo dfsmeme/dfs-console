@@ -1,7 +1,11 @@
 import { AssetId, ProjectId } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
+import { handOffAgentText } from '../../../shared/agent-text/hand-off'
 import type { AssetDetail } from '../../../shared/api'
-import { assetHandoff, NOT_IN_PROJECT, TOOL_NOTE } from './hand-off'
+import { assetHandoff } from './hand-off'
+
+const NOT_IN_PROJECT = () => handOffAgentText.zh.notInProject
+const TOOL_NOTE = () => handOffAgentText.zh.toolNote
 
 const ID = AssetId.parse('ast_01JD0000000000000000000000')
 const P4 = ProjectId.parse('prj_01JD0000000000000000000004')

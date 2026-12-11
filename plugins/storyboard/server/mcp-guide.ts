@@ -1,3 +1,4 @@
+import type { StyleFreedom } from '@dfs/contracts'
 import { agentCopy } from './agent-language.ts'
 import { guideText } from './agent-text/mcp-guide.ts'
 
@@ -6,6 +7,7 @@ const say = () => agentCopy(guideText)
 export const mcpInstructions = () => say().mcpInstructions
 export const baseline = (): readonly string[] => say().baseline
 export const mainUsage = () => say().mainUsage
+export const freedomNote = (freedom: StyleFreedom) => say().freedom[freedom]
 export const noMain = () => say().noMain
 export const mainDeclined = () => say().mainDeclined
 export const mainChanged = () => say().mainChanged

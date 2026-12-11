@@ -16,7 +16,7 @@ export const generalSettingsCopy = bilingual({
     notifications: '通知',
     agents: '助手',
     newProjects: '新建项目',
-    connection: '连接',
+    thisComputer: '这台电脑',
   },
   en: {
     theme: 'Theme',
@@ -33,6 +33,6 @@ export const generalSettingsCopy = bilingual({
     notifications: 'Notifications',
     agents: 'Agents',
     newProjects: 'New projects',
-    connection: 'Connection',
+    thisComputer: 'This computer',
   },
 })

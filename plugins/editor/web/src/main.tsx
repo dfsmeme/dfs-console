@@ -6,7 +6,9 @@ import { Entry } from './engines/entry'
 import { blockBrowserMenus } from './lib/context-menu'
 import { startLanguage, useLanguage } from './lib/language'
 import './index.css'
+import { installFileDropGuard } from './lib/file-drop-guard'
 
+installFileDropGuard()
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root')
 

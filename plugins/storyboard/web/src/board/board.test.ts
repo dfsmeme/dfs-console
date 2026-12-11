@@ -15,6 +15,7 @@ import {
   shotTitle,
 } from './format'
 import { playRequest, watchRequest } from './play-request'
+import { refCard } from './ref-card'
 import { VersionChain } from './versions'
 
 function shot(id: string, patch: Partial<ShotView> = {}): ShotView {
@@ -363,5 +364,27 @@ describe('配图素材的一段', () => {
   it('镜头在剪辑里看：只带镜头 ID；没有镜头时只开剪辑', () => {
     expect(watchRequest('p4_s2')).toEqual({ plugin: 'editor', params: { shot: 'p4_s2' } })
     expect(watchRequest(null)).toEqual({ plugin: 'editor', params: {} })
+  })
+})
+
+describe('引用到对话的卡片', () => {
+  it('粗分镜写第几条、ID、口播、镜头和 get_panels，交接 ID 按种类和 ID', () => {
+    const card = refCard(panels, 'hub1')
+    expect(card).toMatchObject({ kind: 'panel', title: '分镜 · 1 神经中枢', handoff: 'panel-hub1' })
+    expect(card?.text.split('\n')).toEqual([
+      '分镜表里的第 1 条「神经中枢」',
+      '- ID：hub1',
+      '- 口播：hub1 的口播',
+      '- 镜头：1.1',
+      '要看全文用 get_panels，panels 里写这个 ID',
+    ])
+  })
+
+  it('镜头写在第几条、ID、自己的口播；认不出的 ID 没有卡片', () => {
+    const card = refCard(panels, 'hub2_s1')
+    expect(card).toMatchObject({ kind: 'shot', title: '镜头 · 2.1', handoff: 'shot-hub2_s1' })
+    expect(card?.text).toContain('分镜表里第 2 条的镜头 2.1')
+    expect(card?.text).toContain('- 口播：hub2 的口播')
+    expect(refCard(panels, 'nope')).toBeNull()
   })
 })

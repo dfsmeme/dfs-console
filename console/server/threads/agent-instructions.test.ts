@@ -101,13 +101,15 @@ describe('流程和目录', () => {
     ])
     const text = agentInstructions({ threadId: 'thr_1', windows: [], sources, engine: null })
     expect(text.indexOf('# 工作台说明')).toBe(0)
-    expect(text).toContain('这个对话是 /t/thr_1')
-    expect(text.indexOf('## 做完就停')).toBeLessThan(text.indexOf(guideHeading('zh')))
+    expect(text).toContain('当前对话是 /t/thr_1')
+    expect(text.indexOf('## 读消息')).toBeLessThan(text.indexOf('## 做和停'))
+    expect(text.indexOf('## 做和停')).toBeLessThan(text.indexOf('## 回复里的链接'))
+    expect(text.indexOf('## 回复里的链接')).toBeLessThan(text.indexOf(guideHeading('zh')))
     expect(text.indexOf(guideHeading('zh'))).toBeLessThan(text.indexOf('## 拆粗分镜'))
     expect(text.indexOf('## 拆粗分镜')).toBeLessThan(text.indexOf('## 在剪辑里改'))
   })
 
-  it('做完就停对所有对话都给：没有插件的、子对话的工作树里的都有，子任务只交回结果', () => {
+  it('做和停对所有对话都给：没有插件的、子对话的工作树里的都有，工作树紧跟定位在读消息之前，子任务只交回结果', () => {
     const bare = agentInstructions({ threadId: 'thr_1', windows: [], sources: [], engine: null })
     const child = agentInstructions({
       threadId: 'thr_2',
@@ -116,19 +118,22 @@ describe('流程和目录', () => {
       engine: null,
       worktree: { branch: 'dfs/thr_2', dir: '/w/thr_2', mainDir: '/p' },
     })
+    expect(child.indexOf('## 工作树')).toBeGreaterThan(0)
+    expect(child.indexOf('## 工作树')).toBeLessThan(child.indexOf('## 读消息'))
     for (const text of [bare, child]) {
-      expect(text).toContain('## 做完就停')
-      expect(text).toContain('做完就停，不顺着做片子的流程接着做下一步')
+      expect(text).toContain('到出片为止，不做发布')
+      expect(text).toContain('## 做和停')
+      expect(text).toContain('做完就停，不要顺着流程往下做下一步')
       expect(text).toContain('派给你的子任务做完只交回结果，不提议下一步')
     }
   })
 
   it('回复先写结果和要负责人定的事，过程一两句，页面上看得到的不再列', () => {
     const text = agentInstructions({ threadId: 'thr_1', windows: [], sources: [], engine: null })
-    const stop = text.slice(text.indexOf('## 做完就停'), text.indexOf('## 回复里的链接'))
-    expect(stop).toContain('回复先写结果和要负责人看、要负责人定的事')
-    expect(stop).toContain('合成一两句')
-    expect(stop).toContain('不再列一遍，用链接指过去')
+    const work = text.slice(text.indexOf('## 做和停'), text.indexOf('## 回复里的链接'))
+    expect(work).toContain('回复先写结果和要负责人看、要负责人定的事')
+    expect(work).toContain('合成一两句')
+    expect(work).toContain('不要再列一遍，用链接指过去')
   })
 
   it('仓库里的插件拼出的开头说明里，底线和主风格的规矩全文只有一份，别处都指向它', () => {
@@ -136,12 +141,14 @@ describe('流程和目录', () => {
     const sources = readAgentSources(plugins)
     for (const engine of [null, 'hyperframes', 'remotion'] as const) {
       const text = agentInstructions({ threadId: 'thr_1', windows: [], sources, engine })
-      expect(text.match(/底线风格改不了：/g)).toHaveLength(1)
+      expect(text.match(/底线风格改不了（必须守）：/g)).toHaveLength(1)
       expect(text.match(/口播只从文案原样取/g)).toHaveLength(1)
       expect(text.match(/get_usage 读它这一步那一节/g)).toHaveLength(1)
       expect(text).not.toMatch(/读主风格的总述|读它的总述/)
       expect(text.match(/挑风格：/g)).toHaveLength(1)
       expect(text.match(/list_styles/g)).toHaveLength(1)
+      expect(text).toContain('## 分镜数据模型')
+      expect(text).toContain('第 4 条的第 2 个镜头')
       if (engine) expect(text).toContain('主风格照『主风格和底线』读「在剪辑里改」')
     }
   })
@@ -261,6 +268,7 @@ describe('流程和目录', () => {
     const text = guideText(readAgentSources(plugins), 'hyperframes')
     expect([...text.matchAll(/^## (.+)$/gm)].map((match) => match[1])).toEqual([
       '做片子的流程',
+      '分镜数据模型',
       '主风格和底线',
       '爬坡',
       '找素材',
@@ -444,19 +452,18 @@ describe('设置里看到的', () => {
     )
     const view = agentInstructionsView([], readAgentSources([board]))
     expect(view.opening.map((topic) => [topic.title, topic.source, topic.provider])).toEqual([
-      ['回复的语言', null, null],
-      ['做完就停', null, null],
+      ['定位和语言', null, null],
+      ['读消息', null, null],
+      ['做和停', null, null],
       ['回复里的链接', null, null],
-      ['交接卡片', null, null],
-      ['编排', null, null],
       ['权限', null, 'codex'],
       ['使用 skill', null, null],
       ['做片子的流程', '分镜', null],
       ['话题', '分镜', null],
     ])
-    expect(view.opening[1]?.text).toContain('回复末尾用一两句提议接下来可以做什么')
-    expect(view.opening[2]?.text).toContain('这个对话是 /t/<对话 ID>')
-    expect(view.opening[7]).toEqual({
+    expect(view.opening[2]?.text).toContain('普通对话末尾默认用一两句提议接下来可以做什么')
+    expect(view.opening[3]?.text).toContain('当前对话是 /t/<对话 ID>')
+    expect(view.opening[6]).toEqual({
       id: 'board/a.md',
       title: '做片子的流程',
       summary: '常见的步骤',
@@ -467,13 +474,12 @@ describe('设置里看到的', () => {
       chars: 5,
       problem: null,
     })
-    expect(view.opening[8]?.problem).toBe('b.md 内容为空')
+    expect(view.opening[7]?.problem).toBe('b.md 内容为空')
     expect(agentInstructionsView([], []).opening.map((topic) => topic.title)).toEqual([
-      '回复的语言',
-      '做完就停',
+      '定位和语言',
+      '读消息',
+      '做和停',
       '回复里的链接',
-      '交接卡片',
-      '编排',
       '权限',
     ])
   })

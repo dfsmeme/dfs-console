@@ -40,6 +40,7 @@ export interface SendOptions {
   mimeType: string
   etag: string
   downloadName?: string
+  signal?: AbortSignal
   immutable?: boolean
 }
 
@@ -90,7 +91,7 @@ export async function sendFile(req: IncomingMessage, res: ServerResponse, file: 
     return
   }
   try {
-    await pipeline(createReadStream(file, { start, end }), res)
+    await pipeline(createReadStream(file, { start, end }), res, { signal: options.signal })
   } catch {
     res.destroy()
   }

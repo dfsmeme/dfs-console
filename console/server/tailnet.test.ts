@@ -49,14 +49,14 @@ const SERVE = 'serve --bg --https=443 http://127.0.0.1:9010'
 const UNSERVE = 'serve --https=443 off'
 
 describe('打开远程访问', () => {
-  it('443 空着时配上 serve，说明里写地址', async () => {
+  it('443 空着时配上 serve，得到地址', async () => {
     const fake = fakeTailscale()
     const tailnet = new Tailnet({ run: fake.run, localPort: 9010 })
     const states = track(tailnet)
     await tailnet.apply(true)
     expect(fake.calls).toEqual(['status --json', 'serve status --json', SERVE])
     expect(states).toEqual(['busy', 'on'])
-    expect(tailnet.note()).toEqual({ tone: 'info', text: '地址', link: 'https://studio.example-tailnet.ts.net/' })
+    expect(tailnet.state).toEqual({ kind: 'on', url: 'https://studio.example-tailnet.ts.net/' })
   })
 
   it('已经指向工作台就不再执行', async () => {
@@ -71,25 +71,27 @@ describe('打开远程访问', () => {
     const fake = fakeTailscale({ status: 'status-needs-login' })
     const tailnet = new Tailnet({ run: fake.run, localPort: 9010 })
     await tailnet.apply(true)
-    expect(tailnet.note()?.tone).toBe('warning')
-    expect(tailnet.note()?.text).toContain('tailscale up')
-    expect(tailnet.note()?.text).toContain('在设置中关闭再开启远程访问')
+    const state = tailnet.state
+    expect(state.kind).toBe('problem')
+    const message = state.kind === 'problem' ? state.message : ''
+    expect(message).toContain('tailscale up')
+    expect(message).toContain('在设置中关闭再开启远程访问')
     fake.state.status = fixture('status-running')
     await tailnet.apply(true)
     expect(tailnet.state.kind).toBe('on')
   })
 
-  it('配置期间的说明', async () => {
+  it('配置期间的状态', async () => {
     const tailnet = new Tailnet({ run: fakeTailscale().run, localPort: 9010 })
-    const notes: ReturnType<Tailnet['note']>[] = []
-    tailnet.onChange(() => notes.push(tailnet.note()))
+    const states: TailnetState[] = []
+    tailnet.onChange((state) => states.push(state))
     await tailnet.apply(true)
     await tailnet.apply(false)
-    expect(notes.map((note) => note?.text ?? null)).toEqual([
-      '正在配置 tailscale serve…',
-      '地址',
-      '正在撤销 tailscale serve…',
-      null,
+    expect(states).toEqual([
+      { kind: 'busy', enabling: true },
+      { kind: 'on', url: 'https://studio.example-tailnet.ts.net/' },
+      { kind: 'busy', enabling: false },
+      { kind: 'off' },
     ])
   })
 })
@@ -103,7 +105,6 @@ describe('关掉远程访问', () => {
     await tailnet.apply(false)
     expect(fake.calls).toEqual(['status --json', 'serve status --json', UNSERVE])
     expect(tailnet.state.kind).toBe('off')
-    expect(tailnet.note()).toBeNull()
   })
 
   it('443 指向别的服务时不动', async () => {

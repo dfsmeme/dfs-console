@@ -62,10 +62,6 @@ const ORIGINAL = 'original'
 const DEFAULT = 'default'
 const OFF = 'off'
 
-export function renderInstructions() {
-  return say().k46
-}
-
 const RESOLUTION_NAMES = [ORIGINAL, ...RENDER_RESOLUTIONS.map((value) => resolutionLabel(value).toLowerCase())]
 
 export function renderToolsList(): Tool[] {

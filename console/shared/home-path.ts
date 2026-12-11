@@ -1,5 +1,9 @@
+import { type HostPlatform, isAbsoluteHostPath, tildeHostPath } from '@dfs/contracts'
+
+export function platformOfHome(home: string | null): HostPlatform {
+  return home && !home.startsWith('/') && isAbsoluteHostPath(home, 'win32') ? 'win32' : 'posix'
+}
+
 export function tildePath(path: string, home: string | null) {
-  if (!home || home === '/') return path
-  if (path === home) return '~'
-  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+  return tildeHostPath(path, home, platformOfHome(home))
 }

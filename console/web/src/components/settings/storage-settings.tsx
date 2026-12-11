@@ -1,129 +1,193 @@
-import { localized } from '@dfs/contracts'
-import { ArrowUp, CircleAlert, Folder, FolderOpen, HardDrive, TriangleAlert } from 'lucide-react'
-import { type KeyboardEvent, useEffect, useState } from 'react'
+import { joinHostPath, localized } from '@dfs/contracts'
+import { CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { ErrorText } from '@/components/error-text'
 import { Pathed, PathText } from '@/components/path-text'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@/components/ui/dialog'
 import { Progress, ProgressIndicator, ProgressTrack } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
-import { api } from '@/lib/api'
-import { parentPath, withTrailingSeparator } from '@/lib/browse-path'
+import { openDirectoryPicker } from '@/lib/directory-picker'
 import { refreshProjectList, useCachedProjectList } from '@/lib/projects'
-import { changeStorageDir, formatBytes, moveFraction, moveLabel, moveRunning, useStorage } from '@/lib/storage'
+import {
+  changeStorageDir,
+  decideStorageWait,
+  formatBytes,
+  moveFraction,
+  moveLabel,
+  moveRunning,
+  planStorageMove,
+  removeOldStorage,
+  useStorage,
+} from '@/lib/storage'
 import { cn } from '@/lib/utils'
-import type { BrowseResponse, StorageMove, StorageStatus } from '../../../../shared/api'
-import { tildePath } from '../../../../shared/home-path'
+import type { StorageMove, StorageOldFiles, StoragePlan, StorageStatus } from '../../../../shared/api'
+import { platformOfHome, tildePath } from '../../../../shared/home-path'
 import { storageSettingsCopy } from '../../copy/components/settings/storage-settings'
 import { useCopy } from '../../lib/language'
 import { SettingResetButton, SettingsRow, SettingsSection } from './settings-layout'
 
-function DirBrowser({
-  start,
+function Fact({ tone, children }: { tone: 'ok' | 'info' | 'warning' | 'error'; children: ReactNode }) {
+  const Icon = tone === 'ok' ? CircleCheck : tone === 'info' ? Info : tone === 'warning' ? TriangleAlert : CircleAlert
+  return (
+    <li
+      className={cn(
+        'flex items-start gap-2',
+        tone === 'error' && 'text-destructive-foreground',
+        tone === 'warning' && 'text-warning-foreground',
+        tone === 'info' && 'text-muted-foreground',
+      )}
+    >
+      <Icon className={cn('mt-0.5 size-4 shrink-0', tone === 'ok' && 'text-success-foreground')} aria-hidden="true" />
+      <span className="min-w-0 break-words">{children}</span>
+    </li>
+  )
+}
+
+function PlanFacts({ plan, home }: { plan: StoragePlan; home: string | null }) {
+  const copy = useCopy(storageSettingsCopy)
+  return (
+    <ul className="flex flex-col gap-1.5 text-sm" data-storage-plan>
+      {plan.same ? <Fact tone="info">{copy.same}</Fact> : null}
+      {!plan.same && plan.files === 0 ? <Fact tone="info">{copy.nothing}</Fact> : null}
+      {plan.files > 0 ? <Fact tone="info">{copy.files(plan.files, formatBytes(plan.bytes))}</Fact> : null}
+      {plan.files > 0 && plan.sameDisk !== null ? (
+        <Fact tone="info">{plan.sameDisk ? copy.sameDisk : copy.otherDisk}</Fact>
+      ) : null}
+      {plan.creates ? <Fact tone="info">{copy.creates}</Fact> : null}
+      {plan.writable ? <Fact tone="ok">{copy.writable}</Fact> : null}
+      {plan.free !== null ? <Fact tone="info">{copy.free(formatBytes(plan.free))}</Fact> : null}
+      {plan.tasks.map((task) => (
+        <Fact key={`${task.plugin}:${task.label}`} tone="warning">
+          {copy.task(task.plugin, task.label, task.interruptible ? copy.paused : copy.waits)}
+        </Fact>
+      ))}
+      {plan.blockers.map((blocker) => (
+        <Fact key={blocker} tone="error">
+          <ErrorText text={tildePath(blocker, home)} />
+        </Fact>
+      ))}
+    </ul>
+  )
+}
+
+function PlanDialog({
+  dir,
   home,
-  onPick,
   onClose,
+  onOther,
 }: {
-  start: string
+  dir: string
   home: string | null
-  onPick: (dir: string) => void
   onClose: () => void
+  onOther: () => void
 }) {
   const copy = useCopy(storageSettingsCopy)
-
-  const [path, setPath] = useState(withTrailingSeparator(start))
-  const [listing, setListing] = useState<BrowseResponse | null>(null)
+  const [plan, setPlan] = useState<StoragePlan | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    setListing(null)
-    api<BrowseResponse>(`/api/browse?path=${encodeURIComponent(path)}`)
+    planStorageMove(dir)
       .then((result) => {
-        if (!cancelled) setListing(result)
+        if (cancelled) return
+        if (result.ok) setPlan(result.plan)
+        else setError(result.error)
       })
-      .catch((error: Error) => {
-        if (!cancelled) setListing({ ok: false, error: error.message })
+      .catch((caught: Error) => {
+        if (!cancelled) setError(caught.message)
       })
     return () => {
       cancelled = true
     }
-  }, [path])
+  }, [dir])
 
-  const dir = listing?.ok ? listing.dir : null
-  const up = parentPath(path, dir)
-  const blocked = listing?.ok ? listing.video : true
+  const go = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await changeStorageDir(dir)
+      if (result.ok) onClose()
+      else setError(result.error)
+    } catch (caught) {
+      setError((caught as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const blocked = !plan || plan.same || plan.blockers.length > 0
   return (
-    <div className="mt-3 overflow-hidden rounded-xl border bg-background" data-storage-browser>
-      <div className="flex min-h-9 flex-wrap items-center gap-2 border-b bg-muted/72 px-3 py-1">
-        <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <PathText path={dir ? tildePath(dir, home) : path} className="min-w-0 flex-1 text-foreground text-xs" />
-        <div className="flex shrink-0 gap-1.5">
-          <Button size="xs" variant="ghost" onClick={onClose}>
-            {copy.collapse}
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogPopup className="sm:max-w-lg" data-storage-plan-dialog>
+        <DialogHeader>
+          <DialogTitle>{copy.planTitle}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel className="flex flex-col gap-4">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+            {plan?.from ? (
+              <>
+                <dt className="text-muted-foreground">{copy.from}</dt>
+                <dd className="min-w-0">
+                  <PathText path={tildePath(plan.from, home)} />
+                </dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">{copy.to}</dt>
+            <dd className="min-w-0">
+              <PathText path={tildePath(plan?.to ?? dir, home)} />
+            </dd>
+          </dl>
+          {plan ? (
+            <PlanFacts plan={plan} home={home} />
+          ) : !error ? (
+            <p className="flex items-center gap-2 text-muted-foreground text-sm">
+              <Spinner className="size-4" aria-hidden="true" />
+              {copy.reading}
+            </p>
+          ) : null}
+          {error ? (
+            <p role="alert" className="text-destructive-foreground text-sm">
+              <ErrorText text={error} />
+            </p>
+          ) : null}
+        </DialogPanel>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onOther} className="sm:me-auto">
+            <FolderOpen aria-hidden="true" />
+            {copy.other}
           </Button>
-          <Button size="xs" disabled={!dir || blocked} onClick={() => dir && onPick(dir)} data-storage-pick>
-            {copy.useFolder}
+          <Button variant="outline" onClick={onClose}>
+            {copy.cancel}
           </Button>
-        </div>
-      </div>
-      {listing && !listing.ok ? (
-        <p className="px-3 py-2 text-destructive-foreground text-xs">
-          <ErrorText text={listing.error} />
-        </p>
-      ) : null}
-      {listing?.ok && listing.video ? <p className="px-3 py-2 text-warning-foreground text-xs">{copy.noRepo}</p> : null}
-      <ul className="m-0 max-h-64 list-none overflow-y-auto p-1">
-        {up ? (
-          <li>
-            <button
-              type="button"
-              className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => setPath(up)}
-            >
-              <ArrowUp className="size-4 text-muted-foreground" aria-hidden="true" />
-              ..
-            </button>
-          </li>
-        ) : null}
-        {listing === null ? (
-          <li className="flex h-8 items-center gap-2 px-2 text-muted-foreground text-xs">
-            <Spinner aria-hidden="true" className="size-3.5" />
-            {copy.loading}
-          </li>
-        ) : null}
-        {listing?.ok && listing.entries.length === 0 ? (
-          <li className="px-2 py-1.5 text-muted-foreground text-xs">{copy.noSubfolders}</li>
-        ) : null}
-        {listing?.ok
-          ? listing.entries.map((entry) => (
-              <li key={entry.path}>
-                <button
-                  type="button"
-                  className={cn(
-                    'flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
-                    entry.video && 'text-muted-foreground',
-                  )}
-                  onClick={() => setPath(`${entry.path}/`)}
-                >
-                  <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                  {entry.video ? <span className="shrink-0 text-xs">{copy.videoRepo}</span> : null}
-                </button>
-              </li>
-            ))
-          : null}
-      </ul>
-    </div>
+          <Button disabled={blocked || busy} onClick={() => void go()} data-storage-go>
+            {busy ? <Spinner aria-hidden="true" /> : null}
+            {plan && plan.files > 0 ? copy.move : copy.switch}
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
 function MoveProgress({ move, home }: { move: StorageMove; home: string | null }) {
   const copy = useCopy(storageSettingsCopy)
-
+  const [deciding, setDeciding] = useState(false)
   const running = moveRunning(move)
   const fraction = moveFraction(move)
   const showBar = running || move.state === 'done'
+
+  const decide = async (wait: boolean) => {
+    setDeciding(true)
+    try {
+      await decideStorageWait(wait)
+    } finally {
+      setDeciding(false)
+    }
+  }
+
   return (
     <div className="space-y-2 px-4 py-4" data-storage-move={move.state}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -156,6 +220,27 @@ function MoveProgress({ move, home }: { move: StorageMove; home: string | null }
           ) : null}
         </p>
       ) : null}
+      {move.state === 'waiting' ? (
+        <Alert variant="warning" data-storage-waiting>
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle className="font-normal">{copy.waitingFor}</AlertTitle>
+          <AlertDescription>
+            <ul className="list-disc ps-5 text-xs">
+              {move.waitingFor.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" variant="outline" disabled={deciding} onClick={() => void decide(true)}>
+                {copy.keepWaiting}
+              </Button>
+              <Button size="sm" variant="outline" disabled={deciding} onClick={() => void decide(false)}>
+                {copy.stop}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {move.error ? (
         <Alert variant="error">
           <CircleAlert aria-hidden="true" />
@@ -164,161 +249,175 @@ function MoveProgress({ move, home }: { move: StorageMove; home: string | null }
           </AlertTitle>
         </Alert>
       ) : null}
-      {move.leftovers.length ? (
-        <Alert variant="warning" role="status">
-          <TriangleAlert aria-hidden="true" />
-          <AlertTitle className="font-normal">{copy.leftover}</AlertTitle>
-          <AlertDescription>
-            <ul className="list-disc ps-5 text-xs">
-              {move.leftovers.map((line) => (
-                <li key={line}>
-                  <Pathed text={line} />
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      ) : null}
     </div>
   )
 }
 
-function DirRow({ status, home }: { status: StorageStatus; home: string | null }) {
+function OldFilesRow({ old, home, disabled }: { old: StorageOldFiles; home: string | null; disabled: boolean }) {
   const copy = useCopy(storageSettingsCopy)
-
-  const shown = tildePath(status.dir, home)
-  const [draft, setDraft] = useState(shown)
-  const [editing, setEditing] = useState(false)
-  const [browsing, setBrowsing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const running = moveRunning(status.move)
+  const [leftovers, setLeftovers] = useState<string[]>([])
 
-  useEffect(() => {
-    if (!editing) setDraft(shown)
-  }, [shown, editing])
-
-  const submit = async (dir: string) => {
+  const remove = async () => {
     setBusy(true)
     setError(null)
     try {
-      const result = await changeStorageDir(dir)
-      if (result.ok) {
-        setEditing(false)
-        setBrowsing(false)
-      } else setError(result.error)
+      const result = await removeOldStorage(old.dir)
+      if (!result.ok) setError(result.error)
+      else setLeftovers(result.leftovers)
     } catch (caught) {
       setError((caught as Error).message)
     } finally {
       setBusy(false)
+      setConfirming(false)
     }
   }
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return
-    if (event.key === 'Enter' && draft.trim() && draft.trim() !== shown) {
-      event.preventDefault()
-      void submit(draft.trim())
-    } else if (event.key === 'Escape') {
-      setEditing(false)
-      setDraft(shown)
-      setError(null)
-    }
-  }
+  return (
+    <SettingsRow
+      data-storage-old={old.dir}
+      title={copy.oldTitle(formatBytes(old.bytes))}
+      description={<PathText path={tildePath(old.dir, home)} />}
+      status={
+        error || leftovers.length ? (
+          <>
+            {error ? (
+              <p role="alert" className="text-destructive-foreground">
+                <ErrorText text={error} />
+              </p>
+            ) : null}
+            {leftovers.length ? (
+              <div className="text-warning-foreground">
+                <p>{copy.leftover}</p>
+                <ul className="list-disc ps-5">
+                  {leftovers.map((line) => (
+                    <li key={line}>
+                      <Pathed text={line} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </>
+        ) : null
+      }
+      control={
+        confirming ? (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setConfirming(false)} disabled={busy}>
+              {copy.cancel}
+            </Button>
+            <Button variant="destructive" onClick={() => void remove()} disabled={busy} data-storage-old-confirm>
+              {busy ? <Spinner aria-hidden="true" /> : null}
+              {busy ? copy.removing : copy.confirmRemove}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            className="text-destructive-foreground"
+            disabled={disabled}
+            onClick={() => setConfirming(true)}
+            data-storage-old-remove
+          >
+            {copy.removeOld}
+          </Button>
+        )
+      }
+    />
+  )
+}
 
-  const changed = draft.trim() !== '' && draft.trim() !== shown
-  const isDefault = status.dir === status.defaultDir
+function DirRow({
+  status,
+  home,
+  onChange,
+}: {
+  status: StorageStatus
+  home: string | null
+  onChange: (dir: string | null) => void
+}) {
+  const copy = useCopy(storageSettingsCopy)
+  const running = moveRunning(status.move)
+  const isDefault = status.dir === status.defaultDir && !status.unreadable
   return (
     <SettingsRow
       data-storage-dir
       title={copy.storageDir}
+      description={status.dir ? <PathText path={tildePath(status.dir, home)} /> : null}
       resetAction={
         isDefault || running ? null : (
-          <SettingResetButton label={copy.storageDir} disabled={busy} onClick={() => void submit(status.defaultDir)} />
+          <SettingResetButton label={copy.storageDir} onClick={() => onChange(status.defaultDir)} />
         )
       }
       status={
-        <>
-          {status.free !== null ? (
-            <p data-storage-free>
-              {copy.freeSpace} <span className="text-foreground tabular-nums">{formatBytes(status.free)}</span>
-            </p>
-          ) : null}
-          {status.problem ? <p className="text-warning-foreground">{status.problem}</p> : null}
-          {error ? (
-            <p role="alert" className="text-destructive-foreground">
-              <ErrorText text={error} />
-            </p>
-          ) : null}
-        </>
+        status.unreadable || status.free !== null || status.problem ? (
+          <>
+            {status.unreadable ? (
+              <p role="alert" className="text-destructive-foreground" data-storage-unreadable>
+                <ErrorText text={status.unreadable} />
+              </p>
+            ) : null}
+            {status.free !== null ? (
+              <p data-storage-free>
+                {copy.freeSpace} <span className="text-foreground tabular-nums">{formatBytes(status.free)}</span>
+              </p>
+            ) : null}
+            {status.problem ? <p className="text-warning-foreground">{status.problem}</p> : null}
+          </>
+        ) : null
       }
       control={
-        <div className="flex w-full min-w-0 flex-col gap-2 @min-[32rem]/settings-row:w-96">
-          <Input
-            value={draft}
-            disabled={running || busy}
-            aria-label={copy.storageDir}
-            aria-invalid={error !== null || undefined}
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono text-xs sm:text-xs"
-            onChange={(event) => {
-              setEditing(true)
-              setDraft(event.currentTarget.value)
-            }}
-            onKeyDown={onKeyDown}
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" disabled={running || busy} onClick={() => setBrowsing((open) => !open)}>
-              <FolderOpen />
-              {copy.browse}
-            </Button>
-            <Button disabled={!changed || running || busy} onClick={() => void submit(draft.trim())}>
-              {busy ? <Spinner aria-hidden="true" /> : null}
-              {busy ? copy.checking : copy.switchDir}
-            </Button>
-          </div>
-        </div>
+        <Button variant="outline" disabled={running} onClick={() => onChange(null)} data-storage-change>
+          <FolderOpen aria-hidden="true" />
+          {copy.change}
+        </Button>
       }
-    >
-      {browsing ? (
-        <DirBrowser
-          start={draft.trim() || status.dir}
-          home={home}
-          onClose={() => setBrowsing(false)}
-          onPick={(dir) => {
-            setEditing(true)
-            setDraft(tildePath(dir, home))
-            setBrowsing(false)
-            setError(null)
-          }}
-        />
-      ) : null}
-    </SettingsRow>
+    />
   )
 }
 
 export function StorageSettingsPanel() {
   const copy = useCopy(storageSettingsCopy)
-
   const { status } = useStorage()
   const list = useCachedProjectList()
   const home = list?.home ?? null
   const listed = list !== null
+  const [planFor, setPlanFor] = useState<string | null>(null)
 
   useEffect(() => {
     if (!listed) void refreshProjectList().catch(() => {})
   }, [listed])
 
   if (!status) return null
+
+  const pick = async () => {
+    const dir = await openDirectoryPicker({
+      title: copy.pickTitle,
+      purpose: 'storage',
+      confirmLabel: copy.next,
+      start: status.dir ?? status.defaultDir,
+      current: status.dir,
+      defaultPath: status.defaultDir,
+    })
+    if (dir) setPlanFor(dir)
+  }
+
+  const platform = platformOfHome(home)
+  const running = moveRunning(status.move)
   return (
     <>
       <SettingsSection
         title={copy.storage}
         icon={<HardDrive className="size-4 text-muted-foreground" aria-hidden="true" />}
       >
-        <DirRow status={status} home={home} />
+        <DirRow status={status} home={home} onChange={(dir) => (dir ? setPlanFor(dir) : void pick())} />
         {status.move ? <MoveProgress move={status.move} home={home} /> : null}
+        {status.old.map((old) => (
+          <OldFilesRow key={old.dir} old={old} home={home} disabled={running} />
+        ))}
       </SettingsSection>
       <SettingsSection title={copy.users}>
         {status.users.length === 0 ? (
@@ -329,11 +428,27 @@ export function StorageSettingsPanel() {
               key={user.id}
               data-storage-user={user.id}
               title={localized(user.name)}
-              description={<PathText path={tildePath(`${status.dir}/${user.prefix}`, home)} />}
+              description={
+                status.dir ? (
+                  <PathText path={tildePath(joinHostPath(status.dir, user.prefix.slice(0, -1), platform), home)} />
+                ) : null
+              }
             />
           ))
         )}
       </SettingsSection>
+      {planFor ? (
+        <PlanDialog
+          key={planFor}
+          dir={planFor}
+          home={home}
+          onClose={() => setPlanFor(null)}
+          onOther={() => {
+            setPlanFor(null)
+            void pick()
+          }}
+        />
+      ) : null}
     </>
   )
 }

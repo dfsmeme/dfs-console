@@ -27,6 +27,15 @@ export const storageCopy = bilingual({
     removedPartial: (target: string | number | null | undefined) => `已删除未迁移完成的 ${target}`,
     cleanupFailed: (target: string | number | null | undefined, error: string | number | null | undefined) =>
       `清理 ${target} 失败：${error}`,
+    unreadable: (value: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `存的存储目录读不出来：${value}（${reason}）`,
+    notDir: '不是目录',
+    notFullPath: '不是这台电脑上的完整路径',
+    noReply: '没有回应',
+    task: (plugin: string | number | null | undefined, label: string | number | null | undefined) =>
+      `${plugin}：${label}`,
+    noOld: '没有这份旧文件的记录',
+    oldIsCurrent: '这个目录现在就是存储目录，没有删',
   },
   en: {
     moving: 'The storage folder is being moved. Wait for it to finish before changing it',
@@ -57,5 +66,14 @@ export const storageCopy = bilingual({
     removedPartial: (target: string | number | null | undefined) => `Deleted the partly moved ${target}`,
     cleanupFailed: (target: string | number | null | undefined, error: string | number | null | undefined) =>
       `Failed to clean up ${target}: ${error}`,
+    unreadable: (value: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `Can't read the saved storage folder: ${value} (${reason})`,
+    notDir: 'not a folder',
+    notFullPath: 'not a full path on this computer',
+    noReply: 'no response',
+    task: (plugin: string | number | null | undefined, label: string | number | null | undefined) =>
+      `${plugin}: ${label}`,
+    noOld: 'No record of these old files',
+    oldIsCurrent: 'This folder is the storage folder now, so nothing was deleted',
   },
 })

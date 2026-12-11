@@ -1,5 +1,12 @@
-import type { AssetKind, AssetSummary, PullMethod } from '@dfs/contracts'
+import type {
+  AssetKind,
+  AssetSummary,
+  UploadPatchResponse as ContractUploadPatchResponse,
+  PullMethod,
+} from '@dfs/contracts'
 
+export type { CreateUploadBody, UploadSession, UploadState } from '@dfs/contracts'
+export { UPLOAD_CHUNK_LIMIT, UPLOAD_OFFSET_HEADER, UPLOAD_SAMPLE_BYTES, UPLOAD_SIZE_LIMIT } from '@dfs/contracts'
 export type { AssetKind, AssetSummary }
 
 export type DerivedState = 'none' | 'pending' | 'running' | 'ready' | 'failed'
@@ -103,42 +110,7 @@ export type AssetEditResponse = { ok: true; asset: AssetDetail } | { ok: false; 
 
 export type AssetDeleteResponse = { ok: true } | { ok: false; error: string; usedBy: AssetUse[] }
 
-export type UploadState = 'uploading' | 'finishing' | 'done' | 'failed'
-
-export interface UploadSession {
-  id: string
-  name: string
-  size: number
-  offset: number
-  state: UploadState
-  projectId: string | null
-  folderPath: string | null
-  assetId: string | null
-  duplicate: boolean
-  error: string | null
-  createdAt: number
-  updatedAt: number
-}
-
-export interface CreateUploadBody {
-  name: string
-  size: number
-  type?: string
-  lastModified?: number
-  projectId?: string | null
-  folderPath?: string | null
-  head?: string
-  tail?: string
-}
-
-export type UploadPatchResponse =
-  | { ok: true; session: UploadSession; asset: AssetItem | null }
-  | { ok: false; reason: 'offset' | 'moving' | 'gone' | 'failed'; error: string; session: UploadSession | null }
-
-export const UPLOAD_OFFSET_HEADER = 'upload-offset'
-export const UPLOAD_CHUNK_LIMIT = 64 * 1024 * 1024
-export const UPLOAD_SIZE_LIMIT = 256 * 1024 ** 3
-export const UPLOAD_SAMPLE_BYTES = 16 * 1024
+export type UploadPatchResponse = ContractUploadPatchResponse<AssetItem>
 
 export type ImportSkipKind = 'not-media' | 'duplicate' | 'problem'
 

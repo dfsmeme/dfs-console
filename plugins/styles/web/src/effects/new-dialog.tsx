@@ -1,6 +1,7 @@
 import { copyOf } from '@dfs/contracts'
 import { FilePlus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -187,7 +188,13 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
               </Field>
               <Field className="items-stretch">
                 <FieldLabel>{copy.files}</FieldLabel>
-                <div className="flex flex-col gap-2">
+                <FileDropArea
+                  accept={ACCEPT}
+                  multiple
+                  disabled={sending}
+                  onFiles={(dropped) => setFiles((current) => [...current, ...dropped])}
+                  className="flex flex-col gap-2"
+                >
                   {files.length ? (
                     <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm" data-effect-files={files.length}>
                       {files.map((file, index) => (
@@ -236,7 +243,7 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
                       setFiles((current) => [...current, ...picked])
                     }}
                   />
-                </div>
+                </FileDropArea>
                 <FieldDescription>{copy.filesHint}</FieldDescription>
               </Field>
               <Field className="items-stretch">

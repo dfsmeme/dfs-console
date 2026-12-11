@@ -103,7 +103,7 @@ describe('对话', () => {
 
   it('开会话时带上告诉助手视图链接怎么写的说明，写明这个对话的地址', async () => {
     const { thread, session } = await newThread()
-    expect(session.ctx.instructions).toContain(`这个对话是 /t/${thread.id}`)
+    expect(session.ctx.instructions).toContain(`当前对话是 /t/${thread.id}`)
   })
 
   it('对话按项目分开，按最近更新排', async () => {
@@ -340,6 +340,36 @@ describe('显示', () => {
     expect(
       displayRequest({ kind: 'command', command: 'ls', cwd: '/work/video', reason: null }, '/work/video'),
     ).toMatchObject({ cwd: null })
+  })
+})
+
+describe('工具的名字和对象', () => {
+  it('落库前补进插件给的中文名和这次调用的对象，对不上的不补', async () => {
+    conversations = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      media: new MediaStore(`${data.dir}/media`),
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+      tools: {
+        serversFor: () => [],
+        toolTitle: (name) => (name === 'editor/add_asset' ? '把素材加进项目' : null),
+        toolSubject: (_thread, name, input) =>
+          name === 'editor/add_asset' && input.includes('ast_1') ? 'a.wav' : null,
+      },
+    })
+    const { thread, session } = await newThread()
+    const tool = (input: string) =>
+      ({ type: 'tool', name: 'editor/add_asset', input, output: '', status: 'completed' }) as const
+    session.ctx.sink.item('t:1', tool('{"asset_id":"ast_1"}'), false)
+    session.ctx.sink.item('t:2', tool('{"asset_id":"ast_2"}'), false)
+    const items = events(thread.id).flatMap((event) =>
+      event.kind === 'item' && event.data.type === 'tool' ? [event.data] : [],
+    )
+    expect(items.map((item) => [item.title, item.subject])).toEqual([
+      ['把素材加进项目', 'a.wav'],
+      ['把素材加进项目', undefined],
+    ])
   })
 })
 
@@ -817,7 +847,7 @@ describe('对话的语言', () => {
     const { thread, session } = await newThread()
     session.ctx.sink.turnEnded({ status: 'completed' })
     const first = session.ctx
-    expect(first.instructions).toContain('Reply in the user’s language')
+    expect(first.instructions).toContain("Reply in the user's language")
     await conversations.shutdown()
 
     ui = 'zh'

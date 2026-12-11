@@ -1,8 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { PluginStorage } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, StorageChangeResponse, StorageStatus } from '../shared/api.ts'
+import { tildePath } from '../shared/home-path.ts'
 import { openDatabase } from './db.ts'
 import { NOT_ABSOLUTE } from './paths.ts'
 import { MOVE_BUSY, STORAGE_MOVE_KEY, Storage } from './storage.ts'
@@ -46,14 +48,14 @@ describe('存储目录的检查', () => {
   it('默认在家目录的 storage/，启动时建好', () => {
     const storage = bareStorage()
     expect(storage.dir()).toBe(join(scratch.dir, 'home', 'storage'))
-    expect(existsSync(storage.dir())).toBe(true)
+    expect(existsSync(storage.defaultDir)).toBe(true)
     expect(storage.status()).toMatchObject({ kind: 'local', problem: null, users: [{ id: 'echo-global' }] })
     expect(storage.status().free).toBeGreaterThan(0)
   })
 
   it('~ 展开，不存在就建', () => {
     const result = bareStorage().checkDir('~/big/disk/storage')
-    expect(result).toEqual({ ok: true, dir: join(scratch.dir, 'big', 'disk', 'storage') })
+    expect(result).toEqual({ ok: true, dir: join(scratch.dir, 'big', 'disk', 'storage'), creates: true })
     expect(existsSync(join(scratch.dir, 'big', 'disk', 'storage'))).toBe(true)
   })
 
@@ -120,7 +122,7 @@ describe('存储目录的检查', () => {
 
   it('和现在的存储目录互相包含的不收', () => {
     const storage = bareStorage()
-    expect(storage.checkDir(join(storage.dir(), 'inner'))).toMatchObject({
+    expect(storage.checkDir(join(storage.defaultDir, 'inner'))).toMatchObject({
       ok: false,
       error: expect.stringContaining('位于当前存储目录'),
     })
@@ -128,7 +130,7 @@ describe('存储目录的检查', () => {
       ok: false,
       error: expect.stringContaining('包含当前存储目录'),
     })
-    expect(storage.checkDir(storage.dir())).toEqual({ ok: true, dir: storage.dir() })
+    expect(storage.checkDir(storage.defaultDir)).toEqual({ ok: true, dir: storage.defaultDir, creates: false })
   })
 })
 
@@ -160,7 +162,7 @@ describe('换存储目录', () => {
   it('启动插件时把存储配置和它的前缀传进去', async () => {
     await c.host.ensureStarted(null, 'echo-global')
     expect((await pluginStorage()).launched).toEqual({
-      config: { kind: 'local', dir: c.storage.dir(), prefix: 'echo-global/' },
+      config: { kind: 'local', dir: c.storage.defaultDir, prefix: 'echo-global/' },
       moving: false,
     })
   })
@@ -176,7 +178,7 @@ describe('换存储目录', () => {
   })
 
   it('有文件时先让插件停下写入，搬完再换成新配置；进度经事件推出去', async () => {
-    const old = c.storage.dir()
+    const old = c.storage.defaultDir
     writeText(join(old, 'echo-global', 'files', 'a.bin'), Buffer.alloc(50_000, 1))
     writeText(join(old, 'unrelated', 'keep.txt'), 'keep')
     await c.host.ensureStarted(null, 'echo-global')
@@ -199,22 +201,158 @@ describe('换存储目录', () => {
     expect(states.at(-1)).toBe('done')
     expect(events.at(-1)?.move).toMatchObject({ from: old, to: next, error: null })
     expect(c.db.prepare('SELECT 1 FROM settings WHERE key = ?').get(STORAGE_MOVE_KEY)).toBeUndefined()
+    expect(c.storage.status().old).toEqual([])
   })
 
-  it('跨盘时拷过去核对再删，原来的目录只剩别的东西', async () => {
+  it('跨盘时拷过去核对，旧文件留到确认再删', async () => {
     await c.close()
     c = await startTestConsole({
       plugins: [echoGlobalPlugin()],
       storage: { moveOptions: { sameDevice: async () => false } },
     })
-    const old = c.storage.dir()
+    const old = c.storage.defaultDir
     writeText(join(old, 'echo-global', 'a', 'b.txt'), 'b')
     const next = join(scratch.dir, 'other-disk')
     await c.storage.change(next)
     await c.storage.whenIdle()
     expect(c.storage.status().move).toMatchObject({ state: 'done', mode: 'copy', doneFiles: 1, totalFiles: 1 })
     expect(readFileSync(join(next, 'echo-global', 'a', 'b.txt'), 'utf8')).toBe('b')
+    expect(readFileSync(join(old, 'echo-global', 'a', 'b.txt'), 'utf8')).toBe('b')
+    expect(c.storage.status().old).toMatchObject([{ dir: old, prefixes: ['echo-global/'], bytes: 1 }])
+    expect(await c.storage.removeOld(old)).toMatchObject({ ok: true, leftovers: [], status: { old: [] } })
     expect(existsSync(join(old, 'echo-global'))).toBe(false)
+    expect(readFileSync(join(next, 'echo-global', 'a', 'b.txt'), 'utf8')).toBe('b')
+  })
+
+  it('同一块盘挪不动（文件被占用）就改成拷，旧文件留着', async () => {
+    await c.close()
+    c = await startTestConsole({
+      plugins: [echoGlobalPlugin()],
+      storage: {
+        moveOptions: {
+          renameDir: async () => {
+            throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+          },
+        },
+      },
+    })
+    const old = c.storage.defaultDir
+    writeText(join(old, 'echo-global', 'a.txt'), 'a')
+    const next = join(scratch.dir, 'next')
+    await c.storage.change(next)
+    await c.storage.whenIdle()
+    expect(c.storage.status()).toMatchObject({ dir: next, move: { state: 'done', mode: 'copy' } })
+    expect(c.storage.status().old).toMatchObject([{ dir: old }])
+  })
+
+  it('预检只读：列出要搬的、同盘与否、剩余空间、冲突和在跑的任务，不建目录', async () => {
+    writeText(join(c.storage.defaultDir, 'echo-global', 'a.txt'), 'abc')
+    writeText(join(c.storage.defaultDir, 'echo-global', 'sub', 'b.txt'), 'de')
+    const next = join(scratch.dir, 'plan', 'next')
+    const planned = await c.storage.plan(next)
+    expect(planned).toMatchObject({
+      ok: true,
+      plan: {
+        to: next,
+        same: false,
+        creates: true,
+        files: 2,
+        bytes: 5,
+        sameDisk: true,
+        writable: true,
+        prefixes: [{ prefix: 'echo-global/', files: 2, bytes: 5, conflict: false }],
+        blockers: [],
+      },
+    })
+    expect(existsSync(join(scratch.dir, 'plan'))).toBe(false)
+    writeText(join(next, 'echo-global', 'x.txt'), 'x')
+    const conflict = await c.storage.plan(next)
+    expect(conflict.ok && conflict.plan.prefixes[0]?.conflict).toBe(true)
+    expect(conflict.ok && conflict.plan.blockers).toEqual([
+      '新目录中已有非空的 echo-global/，请选择空目录或先移走这些文件',
+    ])
+  })
+
+  it('预检：写不进去的目录挡住', async () => {
+    const locked = join(scratch.dir, 'locked')
+    mkdirSync(locked)
+    chmodSync(locked, 0o500)
+    try {
+      const planned = await c.storage.plan(join(locked, 'x'))
+      expect(planned.ok && planned.plan.writable).toBe(false)
+      expect(planned.ok && planned.plan.blockers[0]).toContain('无法写入目录')
+    } finally {
+      chmodSync(locked, 0o755)
+    }
+  })
+
+  it('不能打断的任务超时：写明是哪个，选不搬时设置不变、插件恢复', async () => {
+    await c.close()
+    c = await startTestConsole({ plugins: [echoGlobalPlugin()], storage: { pauseTimeoutMs: 300 } })
+    process.env.ECHO_SLOW_PAUSE = '60000'
+    try {
+      await c.host.ensureStarted(null, 'echo-global')
+    } finally {
+      delete process.env.ECHO_SLOW_PAUSE
+    }
+    const old = c.storage.defaultDir
+    writeText(join(old, 'echo-global', 'a.txt'), 'a')
+    await c.storage.change(join(scratch.dir, 'made', 'next'))
+    await until(() => c.storage.status().move?.state === 'waiting')
+    expect(c.storage.status().move?.waitingFor).toEqual(['全局回声：slow write'])
+    expect(c.storage.decide(false)).toBe(true)
+    await c.storage.whenIdle()
+    expect(c.storage.status()).toMatchObject({ dir: old, move: { state: 'cancelled' } })
+    expect(existsSync(join(scratch.dir, 'made'))).toBe(false)
+    expect((await pluginStorage()).received.at(-1)).toMatchObject({ moving: false })
+  })
+
+  it('不能打断的任务超时后选接着等，做完就搬', async () => {
+    await c.close()
+    c = await startTestConsole({ plugins: [echoGlobalPlugin()], storage: { pauseTimeoutMs: 300 } })
+    process.env.ECHO_SLOW_PAUSE = '700'
+    try {
+      await c.host.ensureStarted(null, 'echo-global')
+    } finally {
+      delete process.env.ECHO_SLOW_PAUSE
+    }
+    writeText(join(c.storage.defaultDir, 'echo-global', 'a.txt'), 'a')
+    const next = join(scratch.dir, 'next')
+    await c.storage.change(next)
+    await until(() => c.storage.status().move?.state === 'waiting')
+    let running = true
+    void c.storage.whenIdle().then(() => {
+      running = false
+    })
+    while (running) {
+      c.storage.decide(true)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    expect(c.storage.status()).toMatchObject({ dir: next, move: { state: 'done' } })
+  })
+
+  it('存的目录读不出来：报出来，不退回默认目录，不启动用存储的插件；换个能用的目录后恢复', async () => {
+    c.db
+      .prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 0)')
+      .run('console.storageDir', JSON.stringify('D:\\DFS\\storage'))
+    const status = c.storage.status()
+    expect(status.dir).toBeNull()
+    expect(status.unreadable).toBe('存的存储目录读不出来：D:\\DFS\\storage（不是这台电脑上的完整路径）')
+    expect(c.storage.pluginStorage(echoGlobalPlugin())).toBeNull()
+    await c.host.ensureStarted(null, 'echo-global').catch(() => {})
+    expect(c.host.status(null, 'echo-global')).toMatchObject({ state: 'failed' })
+    const next = join(scratch.dir, 'fixed')
+    expect(await c.storage.change(next)).toMatchObject({ ok: true, status: { dir: next, unreadable: null } })
+    await until(() => c.host.status(null, 'echo-global')?.state === 'running')
+    expect((await pluginStorage()).launched).toMatchObject({ config: { dir: next } })
+  })
+
+  it('存的目录不在了（如拔掉的盘）也一样报出来', async () => {
+    c.db
+      .prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 0)')
+      .run('console.storageDir', JSON.stringify(join(scratch.dir, 'gone')))
+    expect(c.storage.status()).toMatchObject({ dir: null, unreadable: expect.stringContaining('gone') })
+    expect(existsSync(join(scratch.dir, 'gone'))).toBe(false)
   })
 
   it('插件停不下写入就不搬，写明是哪个插件', async () => {
@@ -224,7 +362,7 @@ describe('换存储目录', () => {
     } finally {
       delete process.env.ECHO_REFUSE_PAUSE
     }
-    const old = c.storage.dir()
+    const old = c.storage.defaultDir
     writeText(join(old, 'echo-global', 'a.txt'), 'a')
     await c.storage.change(join(scratch.dir, 'next'))
     await c.storage.whenIdle()
@@ -241,7 +379,7 @@ describe('换存储目录', () => {
   })
 
   it('新目录里已经有这个插件的文件就不搬', async () => {
-    writeText(join(c.storage.dir(), 'echo-global', 'a.txt'), 'a')
+    writeText(join(c.storage.defaultDir, 'echo-global', 'a.txt'), 'a')
     const next = join(scratch.dir, 'next')
     writeText(join(next, 'echo-global', 'b.txt'), 'b')
     expect(await c.storage.change(next)).toEqual({
@@ -256,19 +394,19 @@ describe('换存储目录', () => {
       plugins: [echoGlobalPlugin()],
       storage: { moveOptions: { sameDevice: async () => false, hashFile: async () => 'x' } },
     })
-    const old = c.storage.dir()
+    const old = c.storage.defaultDir
     writeText(join(old, 'echo-global', 'a.txt'), 'a')
     await c.storage.change(join(scratch.dir, 'next'))
     await c.storage.whenIdle()
     expect(c.storage.dir()).toBe(old)
     expect(c.storage.status().move?.error).toBe(
-      `核对 echo-global/a.txt 失败：复制后的内容与原文件不一致，原文件未改动，仍在 ${old}`,
+      `核对 echo-global/a.txt 失败：复制后的内容与原文件不一致，原文件未改动，仍在 ${tildePath(old, homedir())}`,
     )
     expect(existsSync(join(scratch.dir, 'next', 'echo-global'))).toBe(false)
   })
 
   it('上次搬到一半工作台退出了：启动时收拾新目录里没搬完的', async () => {
-    const old = c.storage.dir()
+    const old = c.storage.defaultDir
     writeText(join(old, 'echo-global', 'a.txt'), 'a')
     const next = join(scratch.dir, 'next')
     writeText(join(next, 'echo-global', 'partial.txt'), 'p')
@@ -284,7 +422,7 @@ describe('换存储目录', () => {
   it('接口：GET 看状态，POST 换目录，不能用的目录回 ok: false', async () => {
     const cookie = await pairCookie(c)
     const status = (await (await fetch(`${c.origin}/api/storage`, { headers: { cookie } })).json()) as StorageStatus
-    expect(status).toMatchObject({ kind: 'local', dir: c.storage.dir(), defaultDir: c.storage.dir() })
+    expect(status).toMatchObject({ kind: 'local', dir: c.storage.defaultDir, defaultDir: c.storage.defaultDir })
     const post = (dir: string) =>
       fetch(`${c.origin}/api/storage`, {
         method: 'POST',
@@ -293,6 +431,13 @@ describe('换存储目录', () => {
       }).then((res) => res.json() as Promise<StorageChangeResponse>)
     expect(await post('relative')).toEqual({ ok: false, error: NOT_ABSOLUTE() })
     const next = join(scratch.dir, 'api')
+    const plan = await fetch(`${c.origin}/api/storage/plan`, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ dir: next }),
+    }).then((res) => res.json())
+    expect(plan).toMatchObject({ ok: true, plan: { to: next, blockers: [] } })
+    expect(existsSync(next)).toBe(false)
     expect(await post(next)).toMatchObject({ ok: true, status: { dir: next } })
     await until(() => c.storage.dir() === next)
   })

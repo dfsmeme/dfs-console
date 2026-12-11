@@ -8,6 +8,7 @@ export const toolTitlesCopy = bilingual({
     render: '出片',
     renderStatus: '出片的进度和结果',
     stopRender: '停止出片',
+    andMore: (shown: string, total: number) => `${shown} 等 ${total} 个`,
   },
   en: {
     addAssetsToProject: 'Add assets to project',
@@ -16,5 +17,6 @@ export const toolTitlesCopy = bilingual({
     render: 'Render',
     renderStatus: 'Render progress and results',
     stopRender: 'Stop render',
+    andMore: (shown: string, total: number) => `${shown} and ${total - 2} more`,
   },
 })

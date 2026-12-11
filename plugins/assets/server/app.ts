@@ -4,6 +4,7 @@ import path from 'node:path'
 import {
   AddProjectAssetResponse,
   AssetBriefsRequest,
+  type AssetCardResponse,
   AssetConflict,
   AssetPlacesResponse,
   AssetRefsRequest,
@@ -19,6 +20,7 @@ import {
   type ProjectDeleteReport,
   ProjectDeleteRequest,
   ProjectId,
+  parseLanguage,
   parsePluginStorage,
   projectDeleteOnly,
   StoreRenderRequest,
@@ -29,7 +31,8 @@ import { Hono } from 'hono'
 import type { AssetsSettings, CreateUploadBody, ImportJob, ServerEvent, StartImportResponse } from '../shared/api.ts'
 import { readSortParams } from '../shared/asset-sort.ts'
 import { withDetail } from '../shared/error-detail.ts'
-import { agentLanguageMiddleware } from './agent-language.ts'
+import { assetCard } from '../shared/hand-off.ts'
+import { agentLanguageMiddleware, withAgentLanguage } from './agent-language.ts'
 import { browseDirectory, expandHome } from './browse.ts'
 import { type Catalog, isAssetKind } from './catalog.ts'
 import { appCopy } from './copy/app.ts'
@@ -159,7 +162,9 @@ export function createApp(deps: AppDeps) {
       if (!body) return c.json({ error: copyOf(appCopy).needJsonObject }, 400)
       return c.json(replace(body))
     })
-    .get('/storage', (c) => c.json({ config: deps.gate.config, moving: deps.gate.moving, root: deps.gate.root }))
+    .get('/storage', (c) =>
+      c.json({ config: deps.gate.config, moving: deps.gate.moving, root: deps.gate.root, tasks: deps.gate.tasks }),
+    )
     .put('/storage', async (c) => {
       if (!deps.hosted) return c.json({ error: copyOf(appCopy).noStorageStandalone }, 404)
       const next = parsePluginStorage(await c.req.json().catch(() => null))
@@ -188,6 +193,13 @@ export function createApp(deps: AppDeps) {
       const body = AssetBriefsRequest.safeParse(await c.req.json().catch(() => null))
       if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
       return c.json(await deps.catalog.briefs(body.data.ids), 200, NO_CACHE)
+    })
+    .get('/assets/:id/card', async (c) => {
+      const detail = await deps.catalog.detail(c.req.param('id'))
+      const language = parseLanguage(c.req.query('lang'))
+      const build = () => (detail ? assetCard(detail, projectParam(c.req.query('project'))) : null)
+      const body: AssetCardResponse = { card: language ? withAgentLanguage(language, build) : build() }
+      return c.json(body, 200, NO_CACHE)
     })
     .get('/assets/:id', async (c) => c.json({ asset: await deps.catalog.detail(c.req.param('id')) }, 200, NO_CACHE))
     .get('/assets/:id/content', async (c) => {

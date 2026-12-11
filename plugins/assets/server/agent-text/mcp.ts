@@ -18,9 +18,9 @@ export const mcpText = bilingual({
     k86: (first: unknown, v1: unknown, v2: unknown) => `这页第 ${first}–${v1} 个（最新传的在前）；${v2}`,
     k85: '整个素材库',
     k84: '当前对话所在的项目（在这个项目里传的、带进来过的、用着的），不是整个素材库',
-    k83: '素材插件：素材库。素材按 ID（ast_ 开头）引用；返回里的 link 原样写进回复。',
+    k83: '素材插件：全局素材库；规矩见开头『找素材』，各工具做什么见工具说明。',
     k82: (FIND_PAGE: unknown, FIND_PAGE_MAX: unknown, v2: unknown) =>
-      `在素材库里按名字、种类、项目找素材，最新传的在前，一页默认 ${FIND_PAGE} 个、最多 ${FIND_PAGE_MAX} 个，名字长时一页少几个（每页的清单不超过约 ${v2} KB，免得被截断）。开头写查的范围、一共多少、各种类几个，还有下一页怎么取；之后一行一个素材：ID | 名字 | 种类 | 时长 | 宽×高（没有的不写）。要整个范围的清单就带着上一页给的 cursor 往下翻，不要换着字串凑。大小、上传时间、项目这些用 get_asset 看。范围：project 不写（默认）查整个素材库，问"素材库里有哪些录屏"这类问题就不写；写 current 只查当前对话所在的项目（在这个项目里传的、带进来过的、用着的），只在问"这个工程、这个项目里的"时用；写项目 ID 或项目名字（如 003_xxx）查那个项目。`,
+      `按名字、种类、项目在素材库查素材，最新传的在前，每页默认 ${FIND_PAGE}、最多 ${FIND_PAGE_MAX} 个（不超过约 ${v2} KB）。开头给范围、总数、分类计数和下一页 cursor，之后每行一个：ID | 名字 | 种类 | 时长 | 宽×高。详情用 get_asset 看。范围：project 不写（默认）查整个素材库；写 current 只查当前项目，只在问"这个工程、这个项目里的"时用；写项目 ID 或名字查那个项目。`,
     k81: '名字里包含的字，不分大小写',
     k80: '，',
     k79: '不写：整个素材库（默认）；current：只查当前对话所在的项目；也能写项目 ID 或项目名字',
@@ -123,9 +123,9 @@ export const mcpText = bilingual({
     k86: (first: unknown, v1: unknown, v2: unknown) => `This page has #${first}–${v1} (newest uploads first); ${v2}`,
     k85: 'the whole asset library',
     k84: 'the project of the current chat (uploaded in it, brought into it, or in use there), not the whole asset library',
-    k83: 'Assets plugin: the asset library. Refer to assets by ID (starting with ast_); copy the link in results into your reply as is.',
+    k83: 'Assets plugin: the global asset library; see "Finding assets" at the top for the rules, and each tool\'s description for what it does.',
     k82: (FIND_PAGE: unknown, FIND_PAGE_MAX: unknown, v2: unknown) =>
-      `Find assets in the asset library by name, kind and project, newest uploads first; a page holds ${FIND_PAGE} by default and at most ${FIND_PAGE_MAX}, fewer when names are long (each page's list stays under about ${v2} KB so it isn't cut off). The first lines give the scope, the total, the count per kind and how to get the next page; then one asset per line: ID | name | kind | duration | width×height (blank when missing). For the full list of a scope, page on with the cursor the previous page gave instead of trying different strings. Use get_asset for size, upload time and projects. Scope: leave project out (default) to search the whole asset library, e.g. for "which screen recordings are in the asset library"; current searches only the project of the current chat (uploaded in it, brought into it, or in use there), only for questions about "this engine" or "this project"; a project ID or project name (e.g. 003_xxx) searches that project.`,
+      `Search assets in the asset library by name, kind and project, newest first (${FIND_PAGE} per page by default, max ${FIND_PAGE_MAX}, under about ${v2} KB). Returns scope, totals, per-kind counts and next-page cursor, then one line per asset: ID | name | kind | duration | width×height. Use get_asset for details. Scope: leave project out (default) for the whole library; current for the current project only (only when asked about "this engine" or "this project"); or a project ID or name.`,
     k81: 'Text the name contains, case-insensitive',
     k80: ', ',
     k79: 'Leave out: the whole asset library (default); current: only the project of the current chat; or a project ID or project name',

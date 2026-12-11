@@ -64,6 +64,7 @@ export const threadTimelineCopy = bilingual({
     waitingApprovalShort: '等待批准',
     filesAndMore: (first: string, total: number) => `${first} 等 ${total} 个文件`,
     images: (count: number) => `${count} 张图`,
+    toolRun: (label: string, count: number) => `${label} ×${count}`,
     moreFiles: (total: number) => ` 等 ${total} 个文件`,
   },
   en: {
@@ -129,6 +130,7 @@ export const threadTimelineCopy = bilingual({
     waitingApprovalShort: 'Waiting for approval',
     filesAndMore: (first: string, total: number) => `${first} and ${total - 3} more`,
     images: (count: number) => `${count} ${count === 1 ? 'image' : 'images'}`,
+    toolRun: (label: string, count: number) => `${label} ×${count}`,
     moreFiles: (total: number) => ` and ${total - 1} more`,
   },
 })

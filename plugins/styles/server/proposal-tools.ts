@@ -1,5 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { cardMeta, copyOf, localized, pageViewLink, STYLES_PLUGIN_ID } from '@dfs/contracts'
+import {
+  cardMeta,
+  copyOf,
+  localized,
+  pageViewLink,
+  STYLE_TIERS,
+  STYLES_PLUGIN_ID,
+  type StyleTier,
+} from '@dfs/contracts'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   CAPTION_LIMIT,
@@ -38,7 +46,6 @@ const say = () => agentCopy(proposalToolsText)
 
 export const PROPOSE_STYLE_CHANGES = 'propose_style_changes'
 export const LIST_STYLE_PROPOSALS = 'list_style_proposals'
-export const REINFORCE_NOTE = (): string => say().k53
 export const SOURCE_LINK_LIMIT = 2000
 
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
@@ -80,7 +87,7 @@ export function proposalTools(): Tool[] {
     {
       name: PROPOSE_STYLE_CHANGES,
       title: copyOf(toolTitlesCopy).proposeStyleFix,
-      description: say().k52(REINFORCE_NOTE(), PROPOSAL_BATCH_LIMIT, CAPTION_LIMIT),
+      description: say().k52(PROPOSAL_BATCH_LIMIT),
       inputSchema: object(
         {
           id: { type: 'string', description: say().k51 },
@@ -94,6 +101,7 @@ export function proposalTools(): Tool[] {
                 section: { type: 'string', description: say().k50 },
                 text: { type: 'string', maxLength: PROPOSAL_TEXT_LIMIT },
                 find: { type: 'string', description: say().k49 },
+                tier: { type: 'string', enum: [...STYLE_TIERS], description: say().tier },
                 reason: { type: 'string', maxLength: PROPOSAL_REASON_LIMIT, description: say().k48 },
                 sources: {
                   type: 'array',
@@ -238,7 +246,10 @@ export function parseItems(raw: unknown, sections: ReadonlySet<string>): ParsedI
       if (typeof found === 'string') return found
       spec = found
     } else if (fields.example !== undefined) return say().k17(at, kind)
-    parsed.push({ item: { kind, section, find, text, reason, conflict, sources }, example: spec })
+    const given = str(fields.tier)
+    if (given && (example || !(STYLE_TIERS as readonly string[]).includes(given))) return say().badTier(at)
+    const tier = example ? null : given ? (given as StyleTier) : kind === 'check' ? 'must' : 'prefer'
+    parsed.push({ item: { kind, section, find, text, tier, reason, conflict, sources }, example: spec })
   }
   return parsed
 }

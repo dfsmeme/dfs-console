@@ -1,11 +1,15 @@
 import { copyOf } from '@dfs/contracts'
-import { TriangleAlert } from 'lucide-react'
+import { TriangleAlert, Upload, X } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef } from 'react'
+import { Button } from '@/components/ui/button'
 import { type HandoffDraft, imageBudget, stackNotes } from '@/lib/handoff'
 import { cn } from '@/lib/utils'
 import { composerCardsCopy } from '../../copy/components/chat/composer-cards'
+import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy } from '../../lib/language'
+import { formatBytes } from '../../lib/storage'
 import { HandoffCardView } from './handoff-card'
+import type { UploadDraft } from './use-file-receiver'
 
 function cardImages(card: HandoffDraft) {
   return card.images.map((image, index) => ({
@@ -44,11 +48,68 @@ function ComposerCard({
   )
 }
 
-export function ComposerCards({ cards, onRemove }: { cards: HandoffDraft[]; onRemove: (card: HandoffDraft) => void }) {
+function UploadingCard({ upload, onCancel }: { upload: UploadDraft; onCancel: () => void }) {
+  const copy = useCopy(fileReceiverCopy)
+
+  const fraction = upload.size ? Math.min(1, upload.sent / upload.size) : 0
+  const percent = `${Math.floor(fraction * 100)}%`
+  return (
+    <section
+      aria-label={upload.name}
+      data-upload-card
+      className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-muted text-xs"
+    >
+      <div className="flex min-w-0 items-start gap-0.5 p-1">
+        <div className="flex min-w-0 flex-1 items-start gap-2 px-1.5 py-1">
+          <Upload aria-hidden className="mt-[3px] size-3.5 shrink-0 animate-pulse text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span title={upload.name} className="truncate font-medium text-[13px] text-foreground leading-5">
+              {upload.name}
+            </span>
+            <span className="text-muted-foreground tabular-nums">
+              {copy.uploading(percent)} · {formatBytes(upload.size)}
+            </span>
+          </span>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={onCancel}
+          aria-label={copy.cancelUploadOf(upload.name)}
+          title={copy.cancelUpload}
+          className="text-muted-foreground"
+        >
+          <X />
+        </Button>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.floor(fraction * 100)}
+        className="absolute inset-x-0 bottom-0 h-0.5 bg-border"
+      >
+        <div className="h-full bg-primary transition-[width]" style={{ width: percent }} />
+      </div>
+    </section>
+  )
+}
+
+export function ComposerCards({
+  cards,
+  uploads = [],
+  onRemove,
+  onCancelUpload,
+}: {
+  cards: HandoffDraft[]
+  uploads?: UploadDraft[]
+  onRemove: (card: HandoffDraft) => void
+  onCancelUpload?: (key: string) => void
+}) {
   const copy = useCopy(composerCardsCopy)
 
   const list = useRef<HTMLUListElement>(null)
-  const count = cards.length
+  const count = cards.length + uploads.length
   const seen = useRef(count)
   const notes = stackNotes(cards)
   const budget = imageBudget(cards)
@@ -89,6 +150,11 @@ export function ComposerCards({ cards, onRemove }: { cards: HandoffDraft[]; onRe
               stacked={count > 1}
               onRemove={() => onRemove(card)}
             />
+          </li>
+        ))}
+        {uploads.map((upload) => (
+          <li key={upload.key} className="min-w-0">
+            <UploadingCard upload={upload} onCancel={() => onCancelUpload?.(upload.key)} />
           </li>
         ))}
       </ul>

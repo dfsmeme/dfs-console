@@ -39,14 +39,12 @@ function unusableNote(problem: string | null): SettingNote | null {
 
 export interface ConsoleSettingsOptions {
   home?: string
-  tailnetNote?: () => SettingNote | null
-  lanNote?: () => SettingNote | null
   existingInstall?: boolean
 }
 
 export function defineConsoleSettings(
   settings: Settings,
-  { home = homedir(), tailnetNote, lanNote, existingInstall = false }: ConsoleSettingsOptions = {},
+  { home = homedir(), existingInstall = false }: ConsoleSettingsOptions = {},
 ) {
   const parseDir = (raw: string) => absolutePath(raw, home) ?? raw
   settings.defineSection({ id: GENERAL_SECTION, title: bothOf(consoleSettingsCopy, 'general'), problem: null })
@@ -57,6 +55,7 @@ export function defineConsoleSettings(
       label: bothOf(consoleSettingsCopy, 'newProjectsDir'),
       input: { type: 'string', maxLength: 1024, placeholder: '~/Documents/DFS Console' },
       path: true,
+      pick: 'projects',
       defaultValue: defaultProjectsDir(home),
       env: { name: 'DFS_CONSOLE_PROJECTS_DIR', parse: parseDir },
       check: (value) => checkNewProjectsDir(String(value), home),
@@ -69,7 +68,6 @@ export function defineConsoleSettings(
       input: { type: 'boolean' },
       defaultValue: true,
       env: { name: 'DFS_CONSOLE_TAILSCALE', parse: (raw) => raw !== 'off' },
-      note: () => tailnetNote?.() ?? null,
     },
     {
       key: CONSOLE_SETTINGS.lanDirect,
@@ -78,7 +76,6 @@ export function defineConsoleSettings(
       description: bothOf(consoleSettingsCopy, 'lanDirectDescription'),
       input: { type: 'boolean' },
       defaultValue: false,
-      note: () => lanNote?.() ?? null,
     },
     {
       key: CONSOLE_SETTINGS.language,

@@ -18,6 +18,7 @@ import {
   PLUGIN_TOKEN_HEADER,
   type PluginSettingValues,
   type PluginStorage,
+  PluginStorageTask,
   PROJECT_DELETE_ONLY_ENV,
   pluginBase,
   resolvePluginSettings,
@@ -58,6 +59,7 @@ export interface PluginHostOptions {
   hostUrl?: string | (() => string)
   settingValues?: (plugin: LoadedPlugin) => PluginSettingValues
   storage?: (plugin: LoadedPlugin) => PluginStorage | null
+  storageProblem?: () => string | null
   settingsTimeoutMs?: number
   storageTimeoutMs?: number
   idleMs?: number
@@ -73,6 +75,12 @@ export interface StorageDeliveryFailure {
   projectId: string | null
   name: string
   reason: string
+  timedOut: boolean
+}
+
+export interface PluginStorageTasks {
+  name: string
+  tasks: PluginStorageTask[]
 }
 
 export interface PluginCaller {
@@ -208,6 +216,7 @@ export class PluginHost {
       hostUrl: options.hostUrl,
       settingValues: options.settingValues ?? defaultSettingValues,
       storage: options.storage ?? noStorage,
+      storageProblem: options.storageProblem ?? (() => null),
       settingsTimeoutMs: options.settingsTimeoutMs ?? SETTINGS_PUSH_TIMEOUT_MS,
       storageTimeoutMs: options.storageTimeoutMs ?? STORAGE_PUSH_TIMEOUT_MS,
       idleMs: options.idleMs ?? IDLE_STOP_MS,
@@ -415,6 +424,11 @@ export class PluginHost {
     const settings = this.#options.settingValues(instance.plugin)
     instance.launchedSettings = settings
     instance.deliveredSettings = JSON.stringify(settings)
+    const storageProblem = manifest.storage ? this.#options.storageProblem() : null
+    if (storageProblem) {
+      this.#set(instance, 'failed', storageProblem)
+      return
+    }
     const storage = manifest.storage ? this.#options.storage(instance.plugin) : null
     instance.deliveredStorage = JSON.stringify(storage)
     this.#set(instance, 'starting', null)
@@ -503,12 +517,13 @@ export class PluginHost {
     instance.lastActivity = this.#options.now()
     this.#set(instance, 'running', null)
     this.#deliver(instance)
-    void this.#pushStorage(instance)
+    void this.#pushStorage(instance, this.#options.storageTimeoutMs)
   }
 
-  async #pushStorage(instance: Instance): Promise<StorageDeliveryFailure | null> {
+  async #pushStorage(instance: Instance, timeoutMs: number): Promise<StorageDeliveryFailure | null> {
     const { manifest } = instance.plugin
     if (!manifest.storage || instance.state !== 'running' || instance.port === null) return null
+    if (this.#options.storageProblem()) return null
     const body = JSON.stringify(this.#options.storage(instance.plugin))
     if (body === instance.deliveredStorage) return null
     const { launchId } = instance
@@ -518,7 +533,7 @@ export class PluginHost {
         method: 'PUT',
         headers: { [PLUGIN_TOKEN_HEADER]: instance.token, 'content-type': 'application/json' },
         body,
-        signal: AbortSignal.timeout(this.#options.storageTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       })
       const text = await res.text().catch(() => '')
       if (!res.ok) throw new Error(text.trim() || copyOf(pluginHostCopy).returned(res.status))
@@ -527,24 +542,55 @@ export class PluginHost {
     } catch (error) {
       if (instance.launchId !== launchId || instance.state !== 'running') return null
       instance.deliveredStorage = ''
-      const reason =
-        (error as Error).name === 'TimeoutError' ? copyOf(pluginHostCopy).noResponse : (error as Error).message
+      const timedOut = (error as Error).name === 'TimeoutError'
+      const reason = timedOut ? copyOf(pluginHostCopy).noResponse : (error as Error).message
       this.#log(instance, copyOf(pluginHostCopy).storageNotSent(reason))
-      return { pluginId: manifest.id, projectId: instance.projectId, name: localized(manifest.name), reason }
+      return { pluginId: manifest.id, projectId: instance.projectId, name: localized(manifest.name), reason, timedOut }
     }
   }
 
-  async syncStorage(): Promise<StorageDeliveryFailure[]> {
-    const instances = [...this.#instances.values()].filter(
-      (instance) => instance.plugin.manifest.storage && isActive(instance),
-    )
+  #storageInstances() {
+    return [...this.#instances.values()].filter((instance) => instance.plugin.manifest.storage && isActive(instance))
+  }
+
+  async syncStorage(timeoutMs = this.#options.storageTimeoutMs): Promise<StorageDeliveryFailure[]> {
     const results = await Promise.all(
-      instances.map(async (instance) => {
+      this.#storageInstances().map(async (instance) => {
         if (instance.starting) await instance.starting
-        return this.#pushStorage(instance)
+        return this.#pushStorage(instance, timeoutMs)
       }),
     )
     return results.filter((failure): failure is StorageDeliveryFailure => failure !== null)
+  }
+
+  async storageTasks(): Promise<PluginStorageTasks[]> {
+    const results = await Promise.all(
+      this.#storageInstances().map(async (instance): Promise<PluginStorageTasks | null> => {
+        const { manifest } = instance.plugin
+        if (!manifest.storage || instance.state !== 'running' || instance.port === null) return null
+        const url = `http://127.0.0.1:${instance.port}${pluginBase(instance.projectId, manifest.id)}${manifest.storage.path}`
+        try {
+          const res = await fetch(url, {
+            headers: { [PLUGIN_TOKEN_HEADER]: instance.token },
+            signal: AbortSignal.timeout(5_000),
+          })
+          const body = (await res.json()) as { tasks?: unknown }
+          const tasks = PluginStorageTask.array().safeParse(body.tasks ?? [])
+          return { name: localized(manifest.name), tasks: tasks.success ? tasks.data : [] }
+        } catch {
+          return null
+        }
+      }),
+    )
+    return results.filter((entry): entry is PluginStorageTasks => entry !== null)
+  }
+
+  restartStorageUsers() {
+    for (const instance of this.#instances.values()) {
+      if (instance.plugin.manifest.storage && instance.state === 'failed') {
+        void this.restart(instance.projectId, instance.plugin.manifest.id)
+      }
+    }
   }
 
   async notify(event: HostEvent) {

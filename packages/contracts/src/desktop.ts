@@ -179,3 +179,9 @@ export function directAddressKind(address: string | undefined): DirectAddressKin
   if (g0 === 0xfd7a && g1 === 0x115c && g2 === 0xa1e0) return 'tailnet'
   return null
 }
+
+export const DESKTOP_BRIDGE = 'dfsDesktop'
+
+export interface DesktopBridge {
+  pathForFile(file: File): string
+}

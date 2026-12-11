@@ -6,7 +6,7 @@ export type ModelCapabilities = Pick<ModelOption, 'efforts' | 'defaultEffort' | 
 
 export const NO_CAPABILITIES: ModelCapabilities = { efforts: [], defaultEffort: null, fast: false, ultracode: false }
 
-export const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+export const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const
 
 const EFFORT_LABELS: Record<string, LocalizedText> = {
   none: bothOf(modelTraitsCopy, 'none'),
@@ -17,6 +17,7 @@ const EFFORT_LABELS: Record<string, LocalizedText> = {
   xhigh: bothOf(modelTraitsCopy, 'xhigh'),
   max: bothOf(modelTraitsCopy, 'max'),
   ultra: bothOf(modelTraitsCopy, 'ultra'),
+  persistent: bothOf(modelTraitsCopy, 'persistent'),
 }
 
 export const DEFAULT_EFFORT_LABEL = (): string => copyOf(modelTraitsCopy).default

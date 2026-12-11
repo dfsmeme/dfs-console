@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import type { Edition } from '../src/launch.ts'
@@ -291,4 +291,86 @@ export function pluginRuntimeFile(path: string) {
   return (
     !PLUGIN_SOURCES.has(top) && !/^(tsconfig\..*json|tsconfig\.json|vite\.config\.ts|vitest\.config\.ts)$/.test(top)
   )
+}
+
+const LICENSE_FILE = /^(licen[cs]e|notice|copying|authors|patents|third[-_]party)/i
+const PRUNED_DIRS = new Set(['test', 'tests', '__tests__', '.github'])
+const PRUNED_FILE =
+  /(\.map|\.d\.[cm]?ts|\.[cm]?ts|\.tsx|\.md|\.markdown)$|^\.(eslintrc|eslintignore|nycrc|editorconfig|npmignore|prettierrc|travis\.yml|gitattributes|jshintrc)/i
+
+export function prunableFile(file: string) {
+  const found = packageFileOf(file)
+  if (!found) return false
+  const parts = found.path.split('/')
+  const base = parts.at(-1) ?? ''
+  if (LICENSE_FILE.test(base) || base === 'package.json') return false
+  return parts.slice(0, -1).some((part) => PRUNED_DIRS.has(part)) || PRUNED_FILE.test(base)
+}
+
+export function pruneNodeModules(dir: string) {
+  let files = 0
+  let bytes = 0
+  walk(dir, (path, isDir) => {
+    if (isDir) return true
+    if (!prunableFile(relative(dir, path))) return false
+    bytes += statSync(path).size
+    rmSync(path)
+    files += 1
+    return false
+  })
+  return { files, bytes }
+}
+
+const TYPE_CONDITIONS = /^(types|typings|source|@.+)$/
+
+function exportTargets(value: unknown, key = ''): string[] {
+  if (TYPE_CONDITIONS.test(key)) return []
+  if (typeof value === 'string') return value.includes('*') || /\.d\.[cm]?ts$/.test(value) ? [] : [value]
+  if (Array.isArray(value)) return value.flatMap((item) => exportTargets(item))
+  if (value && typeof value === 'object')
+    return Object.entries(value).flatMap(([name, item]) => exportTargets(item, name))
+  return []
+}
+
+export function entryFiles(manifest: Record<string, unknown>) {
+  const targets = [manifest.main, manifest.module].filter((value) => typeof value === 'string') as string[]
+  if (typeof manifest.bin === 'string') targets.push(manifest.bin)
+  else if (manifest.bin && typeof manifest.bin === 'object')
+    targets.push(...Object.values(manifest.bin).filter((value) => typeof value === 'string'))
+  targets.push(...exportTargets(manifest.exports))
+  return [...new Set(targets)]
+}
+
+function resolvesTo(packageDir: string, target: string) {
+  const path = join(packageDir, target)
+  return [path, `${path}.js`, `${path}.json`, join(path, 'index.js')].some(
+    (candidate) => existsSync(candidate) && (candidate !== path || !statSync(candidate).isDirectory()),
+  )
+}
+
+export function packageEntries(dir: string) {
+  const entries = new Map<string, string[]>()
+  walk(dir, (path, isDir) => {
+    if (isDir || !path.endsWith(`${sep}package.json`)) return isDir
+    const found = packageFileOf(relative(dir, path))
+    if (found?.path !== 'package.json') return false
+    const packageDir = join(dir, found.packageDir)
+    let manifest: Record<string, unknown>
+    try {
+      manifest = JSON.parse(readFileSync(path, 'utf8'))
+    } catch {
+      return false
+    }
+    const present = entryFiles(manifest).filter((target) => resolvesTo(packageDir, target))
+    if (present.length) entries.set(packageDir, present)
+    return false
+  })
+  return entries
+}
+
+export function missingEntries(entries: Map<string, string[]>) {
+  const missing: string[] = []
+  for (const [packageDir, targets] of entries)
+    for (const target of targets) if (!resolvesTo(packageDir, target)) missing.push(join(packageDir, target))
+  return missing
 }

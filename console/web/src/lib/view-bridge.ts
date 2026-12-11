@@ -16,6 +16,7 @@ import {
   VIEW_OPEN,
   VIEW_OPEN_LINK,
   VIEW_PARAMS,
+  VIEW_PICK_DIRECTORY,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
   type ViewComposeRequest,
@@ -26,11 +27,13 @@ import {
   type ViewModelContext,
   type ViewOpenRequest,
   type ViewParams,
+  type ViewPickDirectoryResult,
   type ViewTheme,
   type ViewUserMessage,
   viewRequestId,
 } from '@dfs/contracts'
 import { viewBridgeCopy } from '../copy/lib/view-bridge'
+import { openDirectoryPicker } from './directory-picker'
 import { navigate } from './router'
 import { parseRoute } from './routes'
 
@@ -227,6 +230,17 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
       if (!open) return failure(id, OPEN_NOT_READY_MESSAGE())
       const error = open(request.params)
       return error ? failure(id, error) : { id, result: { opened: true } }
+    }
+    if (request.method === VIEW_PICK_DIRECTORY) {
+      const { params } = request
+      const path = await openDirectoryPicker({
+        title: params.title ?? copyOf(viewBridgeCopy).pickTitle,
+        purpose: params.purpose,
+        confirmLabel: params.confirmLabel ?? copyOf(viewBridgeCopy).pickConfirm,
+        start: params.start ?? null,
+      })
+      const result: ViewPickDirectoryResult = path ? { path } : { cancelled: true }
+      return { id, result }
     }
     if (request.method === VIEW_OPEN_LINK) {
       const path = inAppLink(request.params.url, window.location.origin)

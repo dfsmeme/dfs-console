@@ -1,5 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { CircleCheck, X } from 'lucide-react'
+import { CircleCheck, MessageSquarePlus, Plus, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/hint'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,12 @@ import { insertPhrase } from '@/timeline/actions'
 import { noteBoxCopy } from '../copy/editor/note-box'
 import { useCopy } from '../lib/language'
 
-type SendState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'composed' } | { kind: 'failed'; error: string }
+type SendState =
+  | { kind: 'idle' }
+  | { kind: 'sending'; staging: boolean }
+  | { kind: 'composed' }
+  | { kind: 'staged' }
+  | { kind: 'failed'; error: string }
 
 function focusUnlessTouch(element: HTMLTextAreaElement | null) {
   const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
@@ -27,6 +32,7 @@ export interface NoteBoxProps {
   status?: ReactNode
   phrases?: readonly string[]
   onSend: (request: string) => Promise<void>
+  onStage: (request: string) => Promise<void>
   onClose: () => void
 }
 
@@ -40,6 +46,7 @@ export function NoteBox({
   status = null,
   phrases = [],
   onSend,
+  onStage,
   onClose,
 }: NoteBoxProps) {
   const copy = useCopy(noteBoxCopy)
@@ -59,25 +66,27 @@ export function NoteBox({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const reason = !embedded ? NOT_EMBEDDED_MESSAGE() : (blocked ?? (!text.trim() ? copy.needNote : null))
+  const stageReason = blocked ?? (!text.trim() ? copy.needNote : null)
+  const reason = !embedded ? NOT_EMBEDDED_MESSAGE() : stageReason
 
-  const submit = async () => {
+  const submit = async (staging: boolean) => {
     const request = text.trim()
-    if (!request || !embedded || blocked || send.kind === 'sending') return
-    setSend({ kind: 'sending' })
+    if (!request || blocked || send.kind === 'sending' || (!staging && !embedded)) return
+    setSend({ kind: 'sending', staging })
     try {
-      await onSend(request)
+      await (staging ? onStage : onSend)(request)
       setText('')
-      setSend({ kind: 'composed' })
+      setSend({ kind: staging ? 'staged' : 'composed' })
     } catch (error) {
-      setSend({ kind: 'failed', error: copyOf(noteBoxCopy).fillFailed(errorText(error)) })
+      const failed = staging ? copyOf(noteBoxCopy).stageFailed : copyOf(noteBoxCopy).fillFailed
+      setSend({ kind: 'failed', error: failed(errorText(error)) })
     }
   }
 
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
-    void submit()
+    void submit(true)
   }
 
   const insert = (phrase: string) => {
@@ -95,11 +104,11 @@ export function NoteBox({
 
   let line: ReactNode
   if (send.kind === 'failed') line = <span className="text-destructive-foreground">{send.error}</span>
-  else if (send.kind === 'composed')
+  else if (send.kind === 'composed' || send.kind === 'staged')
     line = (
       <span className="inline-flex items-center gap-1 text-success-foreground" data-testid={`${testId}-sent`}>
         <CircleCheck className="size-3.5" />
-        {copy.filled}
+        {send.kind === 'staged' ? copy.staged : copy.filled}
       </span>
     )
   else if (!embedded) line = NOT_EMBEDDED_MESSAGE()
@@ -173,14 +182,28 @@ export function NoteBox({
         <p className="min-w-0 flex-1 text-[11px] text-muted-foreground" data-testid={`${testId}-status`}>
           {line}
         </p>
+        <Hint label={stageReason}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void submit(true)}
+            disabled={stageReason !== null || (send.kind === 'sending' && !send.staging)}
+            loading={send.kind === 'sending' && send.staging}
+            data-testid={`${testId}-stage`}
+          >
+            <Plus />
+            {copy.stage}
+          </Button>
+        </Hint>
         <Hint label={reason}>
           <Button
             size="sm"
-            onClick={() => void submit()}
-            disabled={reason !== null}
-            loading={send.kind === 'sending'}
+            onClick={() => void submit(false)}
+            disabled={reason !== null || (send.kind === 'sending' && send.staging)}
+            loading={send.kind === 'sending' && !send.staging}
             data-testid={`${testId}-send`}
           >
+            <MessageSquarePlus />
             {copy.fill}
           </Button>
         </Hint>

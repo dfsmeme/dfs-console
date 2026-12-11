@@ -15,6 +15,8 @@ export const hyperframesEditorCopy = bilingual({
     play: '播放',
     loading: '正在载入…',
     notLoaded: '画面未载入',
+    frameShape: (shape: 'portrait' | 'landscape' | 'square', size: string) =>
+      `${{ portrait: '竖', landscape: '横', square: '方' }[shape]} ${size}`,
   },
   en: {
     versionMismatch: (note: string | number | null | undefined) => `HyperFrames version mismatch: ${note}`,
@@ -30,5 +32,6 @@ export const hyperframesEditorCopy = bilingual({
     play: 'Play',
     loading: 'Loading…',
     notLoaded: 'Frame not loaded',
+    frameShape: (shape: 'portrait' | 'landscape' | 'square', size: string) => `${size} ${shape}`,
   },
 })

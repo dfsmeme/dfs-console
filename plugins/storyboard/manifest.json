@@ -98,14 +98,25 @@
       "flow": true
     },
     {
+      "file": "agent/model.md",
+      "title": {
+        "zh": "分镜数据模型",
+        "en": "Storyboard data model"
+      },
+      "summary": {
+        "zh": "两层结构、叫法、状态、风格叠层和版本冲突规则",
+        "en": "Two-layer structure, naming, status, style stack and version conflict rules"
+      }
+    },
+    {
       "file": "agent/notes.md",
       "title": {
         "zh": "主风格和底线",
         "en": "Main style and hard rules"
       },
       "summary": {
-        "zh": "每一步先读主风格的这一环节，风格优先，几条底线不让",
-        "en": "Read the main style for each stage first; the style wins, except for a few hard rules"
+        "zh": "优先级链、底线、品牌定义、风格三级用法和挑风格",
+        "en": "Priority chain, hard rules, brand definition, three-tier style usage and picking a style"
       }
     },
     {

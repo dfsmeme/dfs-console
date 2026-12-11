@@ -1,8 +1,16 @@
-import { type BoardStyle, STYLES_LIMIT, type StoryboardStyle, type StyleBrief, type StyleLayer } from '@dfs/contracts'
+import {
+  type BoardStyle,
+  STYLE_FREEDOMS,
+  STYLES_LIMIT,
+  type StoryboardStyle,
+  type StyleBrief,
+  type StyleLayer,
+} from '@dfs/contracts'
 import { BookmarkPlus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { FailureText } from '@/components/failure-detail'
 import { Button } from '@/components/ui/button'
+import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
 import { fetchStyles } from '@/lib/api'
 import { onHostShown } from '@/lib/host'
 import type { StoryboardState, StylesResponse, WriteResponse } from '../../../shared/api'
@@ -224,6 +232,26 @@ export function BoardStyleFields({
         ) : null}
         <LibraryFailure styles={styles.styles} />
       </Field>
+      {style.main ? (
+        <Field label={copy.freedom}>
+          <SegmentedControl size="sm" aria-label={copy.freedom} className="w-full" data-testid="style-freedom">
+            {STYLE_FREEDOMS.map((freedom) => (
+              <SegmentedControlItem
+                key={freedom}
+                className="flex-1"
+                aria-current={(style.freedom ?? 'balanced') === freedom ? 'page' : undefined}
+                disabled={disabled}
+                onClick={() => {
+                  if ((style.freedom ?? 'balanced') !== freedom) void save({ freedom }, copy.setFreedom)
+                }}
+                data-freedom={freedom}
+              >
+                {copy[freedom]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </Field>
+      ) : null}
       <MainStylePicker
         open={picking}
         main={style.main}

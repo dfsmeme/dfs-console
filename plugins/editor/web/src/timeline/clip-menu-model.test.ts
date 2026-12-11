@@ -61,14 +61,14 @@ describe('时间线素材块的右键菜单', () => {
     expect(hasClipMenu(item({ kind: 'sequence', src: null }))).toBe(false)
   })
 
-  it('视频、音频：看、播、只有一个"交给助手"、复制路径、打开原文件；没有直接改，也没有"提成数据"', () => {
+  it('视频、音频：看、播、只有一个"引用到对话"、复制路径、打开原文件；没有直接改，也没有"提成数据"', () => {
     const model = clipMenuModel(facts())
     expect(actions(model)).toEqual(['view', 'play', 'loop', 'assistant', 'copy', 'original'])
-    expect(entry(model, 'assistant')).toEqual({ action: 'assistant', label: '交给助手', disabled: null })
+    expect(entry(model, 'assistant')).toEqual({ action: 'assistant', label: '引用到对话', disabled: null })
     expect(actions(clipMenuModel(facts({ item: item({ kind: 'audio' }) })))).toContain('assistant')
   })
 
-  it('图片没有交给助手和直接改；没有"查看原录屏"', () => {
+  it('图片没有引用到对话和直接改；没有"查看原录屏"', () => {
     const image = clipMenuModel(
       facts({ item: item({ kind: 'image', src: '/static/a.png' }), path: 'a.png', asset: true }),
     )
@@ -76,7 +76,7 @@ describe('时间线素材块的右键菜单', () => {
     expect(actions(clipMenuModel(facts({ asset: true })))).not.toContain('recording')
   })
 
-  it('静音的视频也能交给助手；太短的循环不了；不在工作台里开不了新标签', () => {
+  it('静音的视频也能引用到对话；太短的循环不了；不在工作台里开不了新标签', () => {
     expect(entry(clipMenuModel(facts({ item: item({ muted: true }) })), 'assistant')?.disabled).toBeNull()
     expect(entry(clipMenuModel(facts({ item: item({ to: 31 }) })), 'loop')?.disabled).toMatch('无法循环')
     expect(entry(clipMenuModel(facts({ looping: true })), 'loop')?.label).toBe('停止循环')

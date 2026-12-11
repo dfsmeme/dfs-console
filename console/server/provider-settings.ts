@@ -1,6 +1,5 @@
 import { homedir } from 'node:os'
-import { isAbsolute, resolve } from 'node:path'
-import { bothOf, copyOf } from '@dfs/contracts'
+import { bothOf, copyOf, notAbsolutePath, resolveHostPath } from '@dfs/contracts'
 import { z } from 'zod'
 import {
   type CustomModel,
@@ -30,7 +29,7 @@ import {
   wireClaudeAuthSettings,
 } from './claude-auth-settings.ts'
 import { providerSettingsCopy } from './copy/provider-settings.ts'
-import { dirProblem } from './paths.ts'
+import { dirProblem, HOST_PLATFORM } from './paths.ts'
 import type { SecretStore } from './secrets.ts'
 import { type Env, type JsonCheck, SettingError, type SettingStorage, type Settings } from './settings.ts'
 
@@ -158,23 +157,22 @@ export function environmentStorage(provider: ProviderId, secrets: SecretStore): 
   }
 }
 
-export function checkCommand(value: string, home = homedir()): JsonCheck {
+export function checkCommand(value: string, home = homedir(), platform = HOST_PLATFORM): JsonCheck {
   const text = value.trim()
-  if (!text.includes('/') && !text.startsWith('~')) {
+  const hasDir = platform === 'win32' ? /[\\/:]/.test(text) : text.includes('/')
+  if (!hasDir && !text.startsWith('~')) {
     return COMMAND_NAME.test(text)
       ? { ok: true, value: text }
       : { ok: false, error: copyOf(providerSettingsCopy).needCommand }
   }
-  const expanded = expandHomePath(text, home)
-  if (!isAbsolute(expanded)) return { ok: false, error: copyOf(providerSettingsCopy).needAbsolute }
-  return { ok: true, value: resolve(expanded) }
+  const path = resolveHostPath(text, home, platform)
+  return path ? { ok: true, value: path } : { ok: false, error: notAbsolutePath(platform) }
 }
 
-export function checkConfigDir(value: string, home = homedir()): JsonCheck {
+export function checkConfigDir(value: string, home = homedir(), platform = HOST_PLATFORM): JsonCheck {
   if (!value) return { ok: true, value: '' }
-  const expanded = expandHomePath(value, home)
-  if (!isAbsolute(expanded)) return { ok: false, error: copyOf(providerSettingsCopy).needAbsolute }
-  const dir = resolve(expanded)
+  const dir = resolveHostPath(value, home, platform)
+  if (!dir) return { ok: false, error: notAbsolutePath(platform) }
   const problem = dirProblem(dir, { home })
   return problem ? { ok: false, error: problem } : { ok: true, value: dir }
 }
@@ -219,6 +217,7 @@ export function defineProviderSettings(settings: Settings, { secrets, home = hom
           optional: true,
         },
         path: true,
+        pick: 'config',
         defaultValue: '',
         check: (value) => checkConfigDir(String(value), home),
       })

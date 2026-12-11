@@ -503,3 +503,14 @@ describe('卡片里的视图', () => {
     expect(parseViewRequest({ method: VIEW_OPEN_LINK, id: 3, params: { url: '' } })).toBeNull()
   })
 })
+
+describe('ui/pick-directory', () => {
+  it('视图请工作台弹选目录的框，回选到的路径或取消', () => {
+    expect(
+      parseViewRequest({ method: 'ui/pick-directory', id: 1, params: { purpose: 'read', start: 'D:\\素材' } }),
+    ).toMatchObject({ params: { purpose: 'read', start: 'D:\\素材' } })
+    expect(parseViewRequest({ method: 'ui/pick-directory', id: 1, params: { purpose: 'delete' } })).toBeNull()
+    expect(parseHostResponse({ id: 1, result: { path: 'D:\\素材' } })).toEqual({ id: 1, result: { path: 'D:\\素材' } })
+    expect(parseHostResponse({ id: 1, result: { cancelled: true } })).toEqual({ id: 1, result: { cancelled: true } })
+  })
+})

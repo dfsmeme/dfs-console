@@ -1,17 +1,15 @@
+import {
+  appendBrowseSegment,
+  browseDirectoryPath,
+  browseLeaf,
+  isBrowseQuery,
+  parentBrowsePath,
+  restartedPath,
+} from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import type { BrowseEntry } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
-import {
-  appendSegment,
-  browseDirectoryPath,
-  browseLeaf,
-  defaultHighlight,
-  filterBrowseEntries,
-  isBrowseQuery,
-  parentPath,
-  restartedPath,
-  tabCompletion,
-} from './browse-path'
+import { defaultHighlight, filterBrowseEntries, tabCompletion } from './browse-path'
 
 function entries(...names: string[]): BrowseEntry[] {
   return names.map((name) => ({ name, path: `/x/${name}`, video: false, home: false }))
@@ -19,32 +17,38 @@ function entries(...names: string[]): BrowseEntry[] {
 
 describe('输入框里的路径', () => {
   it('以 / 或 ~ 开头才是在浏览', () => {
-    expect(isBrowseQuery('~')).toBe(true)
-    expect(isBrowseQuery('~/Projects')).toBe(true)
-    expect(isBrowseQuery('/srv')).toBe(true)
-    expect(isBrowseQuery('新建')).toBe(false)
-    expect(isBrowseQuery('~x')).toBe(false)
+    expect(isBrowseQuery('~', 'posix')).toBe(true)
+    expect(isBrowseQuery('~/Projects', 'posix')).toBe(true)
+    expect(isBrowseQuery('/srv', 'posix')).toBe(true)
+    expect(isBrowseQuery('新建', 'posix')).toBe(false)
+    expect(isBrowseQuery('~x', 'posix')).toBe(false)
   })
 
   it('以 / 结尾时列这个目录，否则列所在的目录、按最后一段筛', () => {
-    expect([browseDirectoryPath('~/Projects/dfs/'), browseLeaf('~/Projects/dfs/')]).toEqual(['~/Projects/dfs/', ''])
-    expect([browseDirectoryPath('~/Projects/df'), browseLeaf('~/Projects/df')]).toEqual(['~/Projects/', 'df'])
-    expect([browseDirectoryPath('~'), browseLeaf('~')]).toEqual(['~/', ''])
-    expect([browseDirectoryPath('/'), browseLeaf('/')]).toEqual(['/', ''])
+    expect([browseDirectoryPath('~/Projects/dfs/', 'posix'), browseLeaf('~/Projects/dfs/', 'posix')]).toEqual([
+      '~/Projects/dfs/',
+      '',
+    ])
+    expect([browseDirectoryPath('~/Projects/df', 'posix'), browseLeaf('~/Projects/df', 'posix')]).toEqual([
+      '~/Projects/',
+      'df',
+    ])
+    expect([browseDirectoryPath('~', 'posix'), browseLeaf('~', 'posix')]).toEqual(['~/', ''])
+    expect([browseDirectoryPath('/', 'posix'), browseLeaf('/', 'posix')]).toEqual(['/', ''])
   })
 
   it('上一级；家目录的上一级按服务端展开的目录算，根目录没有上一级', () => {
-    expect(parentPath('~/Projects/dfs/')).toBe('~/Projects/')
-    expect(parentPath('~/Projects/')).toBe('~/')
-    expect(parentPath('~/', '/home/me')).toBe('/home/')
-    expect(parentPath('~/')).toBeNull()
-    expect(parentPath('/home/')).toBe('/')
-    expect(parentPath('/')).toBeNull()
+    expect(parentBrowsePath('~/Projects/dfs/', null, 'posix')).toBe('~/Projects/')
+    expect(parentBrowsePath('~/Projects/', null, 'posix')).toBe('~/')
+    expect(parentBrowsePath('~/', '/home/me', 'posix')).toBe('/home/')
+    expect(parentBrowsePath('~/', null, 'posix')).toBeNull()
+    expect(parentBrowsePath('/home/', null, 'posix')).toBe('/')
+    expect(parentBrowsePath('/', null, 'posix')).toBeNull()
   })
 
   it('进入一个子目录', () => {
-    expect(appendSegment('~/Projects/', 'dfs')).toBe('~/Projects/dfs/')
-    expect(appendSegment('~/Projects/d', 'dfs')).toBe('~/Projects/dfs/')
+    expect(appendBrowseSegment('~/Projects/', 'dfs', 'posix')).toBe('~/Projects/dfs/')
+    expect(appendBrowseSegment('~/Projects/d', 'dfs', 'posix')).toBe('~/Projects/dfs/')
   })
 
   it('家目录写成 ~', () => {
@@ -52,32 +56,33 @@ describe('输入框里的路径', () => {
     expect(tildePath('/home/me', '/home/me')).toBe('~')
     expect(tildePath('/home/meow', '/home/me')).toBe('/home/meow')
     expect(tildePath('/srv/x', null)).toBe('/srv/x')
+    expect(tildePath('c:\\users\\me\\Videos', 'C:\\Users\\me')).toBe('~\\Videos')
   })
 })
 
 describe('在预填的路径后面接着打新的路径', () => {
   it('打 ~ 或 ~/… 换成从家目录起', () => {
-    expect(restartedPath('~/Projects/dfs/~')).toBe('~')
-    expect(restartedPath('~/Projects/dfs/~/.cache/r3/')).toBe('~/.cache/r3/')
-    expect(restartedPath('/srv/video/~/x')).toBe('~/x')
+    expect(restartedPath('~/Projects/dfs/~', 'posix')).toBe('~')
+    expect(restartedPath('~/Projects/dfs/~/.cache/r3/', 'posix')).toBe('~/.cache/r3/')
+    expect(restartedPath('/srv/video/~/x', 'posix')).toBe('~/x')
   })
 
   it('打 / 或粘贴绝对路径换成从根目录起', () => {
-    expect(restartedPath('~/Projects/dfs//')).toBe('/')
-    expect(restartedPath('~/Projects/dfs//home/user/video')).toBe('/home/user/video')
-    expect(restartedPath('/a///b')).toBe('/b')
+    expect(restartedPath('~/Projects/dfs//', 'posix')).toBe('/')
+    expect(restartedPath('~/Projects/dfs//home/user/video', 'posix')).toBe('/home/user/video')
+    expect(restartedPath('/a///b', 'posix')).toBe('/b')
   })
 
   it('最后打的那一段算数', () => {
-    expect(restartedPath('~/a//b/~/c')).toBe('~/c')
-    expect(restartedPath('~/a/~/b//c')).toBe('/c')
+    expect(restartedPath('~/a//b/~/c', 'posix')).toBe('~/c')
+    expect(restartedPath('~/a/~/b//c', 'posix')).toBe('/c')
   })
 
   it('普通路径和名字里带 ~ 的目录不动', () => {
-    expect(restartedPath('~/Projects/dfs/')).toBe('~/Projects/dfs/')
-    expect(restartedPath('/home/user/~backup/x')).toBe('/home/user/~backup/x')
-    expect(restartedPath('~')).toBe('~')
-    expect(restartedPath('')).toBe('')
+    expect(restartedPath('~/Projects/dfs/', 'posix')).toBe('~/Projects/dfs/')
+    expect(restartedPath('/home/user/~backup/x', 'posix')).toBe('/home/user/~backup/x')
+    expect(restartedPath('~', 'posix')).toBe('~')
+    expect(restartedPath('', 'posix')).toBe('')
   })
 })
 

@@ -20,7 +20,7 @@ An effect is a piece of motion that can be reproduced in other videos: the descr
 ## Reading the originals
 
 - Look at the originals, links and source with get_effect_draft; read them one by one with read_effect_original: text in full, images as images, videos and GIFs as a few extracted frames plus duration
-- Open links with your own tools and look at the public parts; don't get around what needs a login, payment or subscription (prompts, source code): say in the description what you couldn't see, and in your reply ask the user to paste that part in
+- Open links with your own tools and look at the public parts; don't bypass what needs a login, payment or subscription (prompts, source code): note in the description what couldn't be seen and ask the user to paste that part in
 - After reading, you should be able to say: what it looks like at a glance, what makes it good, how it unfolds step by step over time, what originally drove it (scrolling, the mouse, clicks, data), and which values decide the feel
 
 ## Writing the description
@@ -62,4 +62,4 @@ Comments the user makes in the editor by circling a spot or stopping at a moment
 
 - Only call finish_effect once the user says they're happy; take coverAt at the moment that best represents the effect
 - It first checks that the same frame renders the same twice; if not, something outside the timeline is being used — go back and fix it
-- Once saved, reply in one sentence: which version it was saved as, the description's first sentence, and how long the demo is
+- Once saved, report which version it was saved as, the description's first sentence and the demo duration

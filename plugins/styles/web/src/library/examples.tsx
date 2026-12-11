@@ -1,6 +1,7 @@
 import { copyOf, localized } from '@dfs/contracts'
 import { Expand, Music, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@/components/item-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -242,7 +243,15 @@ export function ExamplesTab({
   const menu = useContextMenu(EXAMPLE_MENU_ATTR)
   const readOnly = lockReason !== null
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-label={copy.examples} data-examples={examples.length}>
+    <FileDropArea
+      accept={EXAMPLE_ACCEPT}
+      multiple
+      disabled={readOnly || busy}
+      onFiles={onAdd}
+      className="flex min-w-0 flex-col gap-3"
+      aria-label={copy.examples}
+      data-examples={examples.length}
+    >
       {readOnly ? null : (
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" loading={busy} onClick={() => input.current?.click()} data-pick-examples>
@@ -305,6 +314,6 @@ export function ExamplesTab({
         busy={busy}
         onDrop={onDrop}
       />
-    </section>
+    </FileDropArea>
   )
 }

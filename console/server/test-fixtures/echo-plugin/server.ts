@@ -16,6 +16,8 @@ const launched: unknown = JSON.parse(process.env.DFS_PLUGIN_SETTINGS ?? 'null')
 let current = launched
 const launchedStorage: unknown = JSON.parse(process.env.DFS_PLUGIN_STORAGE ?? 'null')
 const storageLog: unknown[] = []
+let storageHolds = 0
+let pauseStarted = 0
 const eventLog: unknown[] = []
 const deleteLog: unknown[] = []
 const openHits: string[] = []
@@ -221,7 +223,13 @@ const server = createServer((req, res) => {
     return
   }
   if (path === `${base}storage` && req.method === 'GET') {
-    return send(res, 200, 'application/json', JSON.stringify({ launched: launchedStorage, received: storageLog }))
+    const tasks = storageHolds > 0 ? [{ label: 'slow write', interruptible: false }] : []
+    return send(
+      res,
+      200,
+      'application/json',
+      JSON.stringify({ launched: launchedStorage, received: storageLog, tasks }),
+    )
   }
   if (path === `${base}storage` && req.method === 'PUT') {
     const chunks: Buffer[] = []
@@ -230,7 +238,15 @@ const server = createServer((req, res) => {
       const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { moving?: boolean }
       storageLog.push(value)
       if (value.moving && process.env.ECHO_REFUSE_PAUSE === '1') return send(res, 500, 'text/plain', '停不下来')
-      send(res, 200, 'application/json', JSON.stringify({ ok: true }))
+      const hold = value.moving ? Number(process.env.ECHO_SLOW_PAUSE ?? 0) : 0
+      if (hold > 0 && pauseStarted === 0) pauseStarted = Date.now()
+      const left = hold > 0 ? Math.max(0, pauseStarted + hold - Date.now()) : 0
+      if (left === 0) return send(res, 200, 'application/json', JSON.stringify({ ok: true }))
+      storageHolds += 1
+      setTimeout(() => {
+        storageHolds -= 1
+        send(res, 200, 'application/json', JSON.stringify({ ok: true }))
+      }, left)
     })
     return
   }

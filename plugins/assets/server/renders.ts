@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { AssetBrief, StoreRenderRequest, StoreRenderResponse } from '@dfs/contracts'
 import { copyOf } from '@dfs/contracts'
 import { rendersCopy } from './copy/renders.ts'
+import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
 import { copyHashing } from './importer.ts'
 import type { Ingest } from './ingest.ts'
@@ -60,7 +61,7 @@ export async function storeRender(
           kind: 'render',
         })
       },
-      { abortable: true },
+      { abortable: true, label: copyOf(storageCopy).render },
     )
     library.addRender(result.record.id, {
       projectId,

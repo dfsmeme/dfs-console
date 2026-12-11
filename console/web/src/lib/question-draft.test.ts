@@ -67,7 +67,10 @@ describe('问题卡片的草稿', () => {
     expect(shownPreview(multi, emptyDrafts([multi])[0], null)).toBeNull()
   })
 
-  it('选项名末尾的"（推荐）"换成标记', () => {
+  it('选项名开头或末尾的"（推荐）"换成标记', () => {
+    expect(optionLabel('(Recommended) DFS 暗底卡片 — 黑底')).toEqual({ text: 'DFS 暗底卡片 — 黑底', recommended: true })
+    expect(optionLabel('（推荐）科技蓝')).toEqual({ text: '科技蓝', recommended: true })
+    expect(optionLabel('选 (Recommended) 的那个')).toEqual({ text: '选 (Recommended) 的那个', recommended: false })
     expect(optionLabel('科技蓝（推荐）')).toEqual({ text: '科技蓝', recommended: true })
     expect(optionLabel('Tech blue (Recommended)')).toEqual({ text: 'Tech blue', recommended: true })
     expect(optionLabel('极简白')).toEqual({ text: '极简白', recommended: false })

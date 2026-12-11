@@ -170,12 +170,16 @@ describe('检查的工具和排队', () => {
     expect(parseCheckArguments({ shots: 'p1' }, fake)).toBe('shots 要是字符串的数组')
   })
 
-  it('工具说明让助手先从主风格的用法里取阈值，每个阈值写了默认值', () => {
+  it('取阈值的规矩只在 thresholds 参数的说明里，每个阈值写了默认值', () => {
     const tool = checkTool()
-    expect(tool.description).toContain('thresholds 从主风格这一环节的用法里取')
+    expect(tool.description).not.toContain('用法里取')
     const thresholdSchema = (
-      tool.inputSchema.properties as Record<string, { properties: Record<string, { description: string }> }>
+      tool.inputSchema.properties as Record<
+        string,
+        { description: string; properties: Record<string, { description: string }> }
+      >
     ).thresholds
+    expect(thresholdSchema?.description).toContain('从主风格这一环节的用法里取数')
     expect(thresholdSchema?.properties.corner_min?.description).toContain('默认 8')
   })
 

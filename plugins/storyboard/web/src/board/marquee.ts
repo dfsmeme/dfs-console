@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { isEditableField } from '@/lib/context-menu'
+import { REF_DRAG_ATTR } from '@/lib/ref-drag'
 import { insetOf, isMobileLayout } from '@/lib/view-layout'
 import { PANEL_MENU_ATTR } from './panel-menu-model'
 import { scrollerOf } from './picked-bar'
@@ -92,6 +93,7 @@ interface Latest {
 function startMarquee(container: HTMLElement, event: PointerEvent, latest: Latest, setBox: (box: Box | null) => void) {
   if (event.pointerType !== 'mouse' || event.button !== 0 || isMobileLayout()) return
   if (isEditableField(event.target instanceof Element ? event.target : null)) return
+  if (event.target instanceof Element && event.target.closest(`[${REF_DRAG_ATTR}]`)) return
   const scroller = scrollerOf(container)
   const origin = container.getBoundingClientRect()
   const start = { x: event.clientX - origin.left, y: event.clientY - origin.top }
@@ -181,7 +183,10 @@ export function useMarquee(
   useEffect(() => {
     const container = ref.current
     if (!container) return
-    const noDrag = (event: DragEvent) => event.preventDefault()
+    const noDrag = (event: DragEvent) => {
+      if (event.target instanceof Element && event.target.closest(`[${REF_DRAG_ATTR}]`)) return
+      event.preventDefault()
+    }
     const noShiftSelect = (event: MouseEvent) => {
       if (event.shiftKey) event.preventDefault()
     }

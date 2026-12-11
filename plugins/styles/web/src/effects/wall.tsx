@@ -1,16 +1,24 @@
-import { Plus, Sparkles, WandSparkles } from 'lucide-react'
+import { copyOf } from '@dfs/contracts'
+import { FileText, MessageSquarePlus, Plus, Sparkles, WandSparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ErrorText } from '@/components/error-text'
+import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@/components/item-menu'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ContextMenuGroup, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { embedded, usePageActions } from '@/lib/host'
+import { type RefDragProps, refDragProps, useCanDragRefs } from '@/lib/ref-drag'
+import { CAN_REFER, referInChat } from '@/lib/refer'
+import { effectCard } from '@/lib/refer-card'
+import { useContextMenu } from '@/lib/use-context-menu'
 import { effectView, navigate, opensAsPage } from '@/lib/view-state'
 import { AreaFailure, AreaNone, AreaWait } from '@/library/area'
 import { CuratingBadge } from '@/library/curating'
 import { isCurationBroken } from '@/library/curating-state'
 import type { EffectBrief, EffectDraftBrief } from '../../../shared/effects'
 import { effectWallCopy } from '../copy/effects/wall'
+import { referCopy } from '../copy/lib/refer'
 import { useCopy } from '../lib/language'
 import { effectCoverUrl, fetchEffects } from './api'
 import { effectCuratingLine, useEffectThread } from './curating'
@@ -20,6 +28,7 @@ import { NewEffectDialog } from './new-dialog'
 const HOST_PAGE = embedded && opensAsPage(embedded, window.location.search)
 export const EFFECT_GRID =
   'grid grid-cols-[repeat(auto-fill,minmax(min(11rem,100%),1fr))] gap-3 p-4 @min-[40rem]:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] @min-[90rem]:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] @min-[135rem]:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]'
+const EFFECT_MENU_ATTR = 'data-effect-menu'
 const CARD_CLASS =
   'flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border bg-card text-left shadow-xs/5 outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring'
 const COVER_BOX = 'relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden border-b bg-muted'
@@ -33,6 +42,7 @@ function Cover({ url }: { url: string | null }) {
       src={url}
       alt=""
       loading="lazy"
+      draggable={false}
       className="size-full object-cover object-top"
       data-effect-cover
       onError={() => setFailed(url)}
@@ -64,11 +74,54 @@ function DraftCard({ draft }: { draft: EffectDraftBrief }) {
   )
 }
 
-function Card({ item }: { item: EffectBrief }) {
+function EffectMenu({ menu, items }: { menu: ReturnType<typeof useContextMenu>; items: readonly EffectBrief[] }) {
+  const copy = useCopy(effectWallCopy)
+  const refer = useCopy(referCopy)
+
+  return (
+    <ItemMenu menu={menu.menu} close={menu.close} focusBack={menu.focusBack} testId="effect">
+      {(state) => {
+        const item = items.find((candidate) => candidate.id === state.value)
+        if (!item) return null
+        return (
+          <>
+            <ItemMenuTitle title={item.name} />
+            <ContextMenuSeparator />
+            <ContextMenuGroup>
+              <ItemMenuEntry
+                icon={FileText}
+                label={copy.open}
+                action="open"
+                onRun={() => void navigate(effectView(item.id))}
+              />
+              {CAN_REFER ? (
+                <ItemMenuEntry
+                  icon={MessageSquarePlus}
+                  label={refer.refer}
+                  action="refer"
+                  onRun={() => referInChat(effectCard(item))}
+                />
+              ) : null}
+            </ContextMenuGroup>
+          </>
+        )
+      }}
+    </ItemMenu>
+  )
+}
+
+function Card({ item, drag }: { item: EffectBrief; drag: RefDragProps | null }) {
   const copy = useCopy(effectWallCopy)
 
   return (
-    <button type="button" onClick={() => void navigate(effectView(item.id))} data-card={item.id} className={CARD_CLASS}>
+    <button
+      type="button"
+      onClick={() => void navigate(effectView(item.id))}
+      data-card={item.id}
+      {...{ [EFFECT_MENU_ATTR]: item.id }}
+      {...drag}
+      className={CARD_CLASS}
+    >
       <span className={COVER_BOX}>
         <Cover url={item.cover ? effectCoverUrl(item.id, { version: null }, item.version) : null} />
       </span>
@@ -100,6 +153,8 @@ export function EffectsWall({ revision }: { revision: number }) {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [creating, setCreating] = useState(false)
+  const menu = useContextMenu(EFFECT_MENU_ATTR)
+  const canDrag = useCanDragRefs(CAN_REFER)
 
   useEffect(() => {
     void revision
@@ -161,7 +216,18 @@ export function EffectsWall({ revision }: { revision: number }) {
                 <DraftCard key={draft.id} draft={draft} />
               ))}
               {items.map((item) => (
-                <Card key={item.id} item={item} />
+                <Card
+                  key={item.id}
+                  item={item}
+                  drag={
+                    canDrag
+                      ? refDragProps(
+                          { kind: 'effect', id: item.id, label: copyOf(referCopy).effectTitle(item.name) },
+                          () => referInChat(effectCard(item)),
+                        )
+                      : null
+                  }
+                />
               ))}
             </div>
           </div>
@@ -178,6 +244,7 @@ export function EffectsWall({ revision }: { revision: number }) {
       ) : (
         <AreaWait title={copy.loading} />
       )}
+      <EffectMenu menu={menu} items={items ?? []} />
       <NewEffectDialog open={creating} onOpenChange={setCreating} />
     </div>
   )

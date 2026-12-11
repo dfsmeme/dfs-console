@@ -30,6 +30,15 @@ await build({
 })
 await build({
   ...shared,
+  entryPoints: ['src/host-preload.ts'],
+  outfile: 'build/shell/host-preload.cjs',
+  platform: 'node',
+  format: 'cjs',
+  target: 'node24',
+  external: ['electron'],
+})
+await build({
+  ...shared,
   entryPoints: ['src/ui/app.ts'],
   outfile: 'build/shell/ui/app.js',
   platform: 'browser',

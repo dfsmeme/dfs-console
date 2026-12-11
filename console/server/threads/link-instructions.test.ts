@@ -38,24 +38,40 @@ describe('告诉助手视图链接怎么写', () => {
     ])
   })
 
-  it('写明这个对话的地址、tab/key/view 的写法、每种窗口和一个能直接点的例子', () => {
+  it('写明这个对话的地址、tab/key/view 的写法、每种窗口和一个能直接点的例子；长扩展名列表缩略', () => {
     const text = viewLinkInstructions('thr_1', panelWindows([editor, assets]))
-    expect(text).toContain('这个对话是 /t/thr_1')
+    expect(text).toContain('当前对话是 /t/thr_1')
     expect(text).toContain('?tab=<窗口>')
     expect(text).toContain('&key=<键值>')
-    expect(text).toContain('&view=<参数>')
-    expect(text).toContain('- editor：剪辑')
+    expect(text).toContain('&view=<查询串>')
+    expect(text).toContain('- editor（剪辑）')
     expect(text).toContain(
-      '- editor.viewer：查看文件，key 是相对工程根的文件路径，能开remotion/public/、resources/ 下的 mp4、wav',
+      '- editor.viewer（查看文件）：key 为相对工程根路径，支持 remotion/public/、resources/ 下的 mp4、wav',
     )
-    expect(text).toContain('- assets：素材')
+    expect(text).toContain('- assets（素材）')
     expect(text).toContain('[clip.mp4](/t/thr_1?tab=editor.viewer&key=remotion%2Fpublic%2Fexample%2Fclip.mp4)')
-    expect(text).toContain('link 是现成的工作台地址')
+    expect(text).toContain('工具返回的 link 是现成地址')
+
+    const manyExt = PluginManifest.parse({
+      ...editor,
+      windows: [
+        {
+          id: 'viewer',
+          name: '查看文件',
+          view: 'viewer',
+          key: 'file',
+          files: { extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'wav', 'mp3', 'png'] },
+        },
+      ],
+    })
+    const short = viewLinkInstructions('thr_1', panelWindows([manyExt]))
+    expect(short).toContain('mp4、m4v、mov、webm、mkv、avi 等 9 种')
+    expect(short).not.toContain('png')
   })
 
   it('没有插件时照样写对话的地址，不写例子', () => {
     const text = viewLinkInstructions('thr_2', [])
-    expect(text).toContain('这个对话是 /t/thr_2')
+    expect(text).toContain('当前对话是 /t/thr_2')
     expect(text).not.toContain('例：')
   })
 })

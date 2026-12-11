@@ -15,17 +15,24 @@ export function PaletteDialog({
   onOpenChange,
   title,
   initialFocus,
+  wide = false,
   children,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
   initialFocus?: RefObject<HTMLElement | null>
+  wide?: boolean
   children: ReactNode
 }) {
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandDialogPopup initialFocus={initialFocus ?? true} className="max-h-full" data-add-project-dialog>
+      <CommandDialogPopup
+        initialFocus={initialFocus ?? true}
+        className={cn('max-h-full', wide && 'h-[min(38rem,calc(100dvh-2rem))] max-h-none sm:max-w-3xl')}
+        data-add-project-dialog={wide ? undefined : true}
+        data-directory-picker-dialog={wide || undefined}
+      >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         {children}
       </CommandDialogPopup>

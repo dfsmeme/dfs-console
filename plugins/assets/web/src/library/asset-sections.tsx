@@ -1,6 +1,7 @@
 import { ASSET_KIND_LABELS, type AssetKind, copyOf } from '@dfs/contracts'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { KindDot } from '@/components/kind-badge'
+import type { RefDragProps } from '@/lib/ref-drag'
 import { cn } from '@/lib/utils'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import { AssetCard } from './asset-card'
@@ -16,6 +17,7 @@ export interface AssetViewProps {
   renaming: string | null
   onSelect: (id: string) => void
   onRenamed: (saved: AssetDetail | null) => void
+  dragOf: ((asset: AssetItem) => RefDragProps) | null
 }
 
 export function sectionClosed(section: AssetSection<unknown>, collapsed: readonly AssetKind[]) {
@@ -65,6 +67,7 @@ export function AssetCards({
   renaming,
   onSelect,
   onRenamed,
+  dragOf,
 }: AssetViewProps) {
   return sections.map((section) => {
     const closed = sectionClosed(section, collapsed)
@@ -91,6 +94,7 @@ export function AssetCards({
                 renaming={asset.id === renaming}
                 onSelect={onSelect}
                 onRenamed={onRenamed}
+                drag={dragOf && asset.id !== renaming ? dragOf(asset) : null}
               />
             ))}
           </div>

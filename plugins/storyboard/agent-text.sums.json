@@ -1,15 +1,19 @@
 {
   "agent/climb.md": {
-    "zh": "79b0fb194426f913",
-    "en": "5b107b22d948a07e"
+    "zh": "8a61ae2a0b6aa3a5",
+    "en": "883e19dc11b4826a"
   },
   "agent/flow.md": {
-    "zh": "00c3a995a73af099",
-    "en": "b1fb5c3ed91d6522"
+    "zh": "86cd101be707d899",
+    "en": "7553d014d184ff46"
+  },
+  "agent/model.md": {
+    "zh": "4aa003a4ace9cef6",
+    "en": "bc74bc08bb627e65"
   },
   "agent/notes.md": {
-    "zh": "a722b0607f257992",
-    "en": "c2e100e7ede27e36"
+    "zh": "873ed26066de1667",
+    "en": "c2153bc6baf59071"
   },
   "server/agent-text/climb-plan.ts": {
     "zh": "0fa9fb92f5f00577",
@@ -20,32 +24,32 @@
     "en": "e71ebcf26e53a3a5"
   },
   "server/agent-text/context.ts": {
-    "zh": "b8dc8f5c1d5a97b4",
-    "en": "4940ddbed13b6201"
+    "zh": "8c0f74f3d9f49b97",
+    "en": "00137ee1811b9d9d"
   },
   "server/agent-text/mcp-guide.ts": {
-    "zh": "17172356efa5134c",
-    "en": "d90dab95c1f004d7"
+    "zh": "bcc17183d35cfcdb",
+    "en": "a1571406192c10bf"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "df1e316f545ec6ee",
-    "en": "f1a995de714e87e8"
+    "zh": "8932423fd9d3d3b8",
+    "en": "2fbe96f8293574f2"
   },
   "skills/storyboard-animatic/SKILL.md": {
-    "zh": "e41ffe5cb8241878",
-    "en": "60015b90c7813dd5"
+    "zh": "de8a92a4678b694c",
+    "en": "eeccc0214f300e53"
   },
   "skills/storyboard-climb/SKILL.md": {
     "zh": "8acef86103edabd2",
     "en": "c50cbf7f4f5a251c"
   },
   "skills/storyboard-design/SKILL.md": {
-    "zh": "c70f7fe64869f7fd",
-    "en": "c14aa15a4fddc8ed"
+    "zh": "4a82c3833a2f42c8",
+    "en": "8a033b91e5b316a1"
   },
   "skills/storyboard-rough/SKILL.md": {
-    "zh": "65abaca870dd70b7",
-    "en": "cbcff0f22baddce5"
+    "zh": "2c68fd9b4773f8b1",
+    "en": "bc3fd17f252f7895"
   },
   "web/src/agent-text/board/climb-text.ts": {
     "zh": "afbdd2e47ca52a78",
@@ -62,6 +66,10 @@
   "web/src/agent-text/board/page.ts": {
     "zh": "fe9d563f475d1e12",
     "en": "9bea0af5ab68aab3"
+  },
+  "web/src/agent-text/board/ref-card.ts": {
+    "zh": "a6e3f2f93e4da7ed",
+    "en": "e6ee813134a9c3df"
   },
   "web/src/agent-text/board/script-side.ts": {
     "zh": "edeb7e9a0a9a6287",

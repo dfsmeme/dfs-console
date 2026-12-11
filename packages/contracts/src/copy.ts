@@ -148,6 +148,10 @@ export const CONTRACTS_COPY = bilingual({
     styleNameEmpty: '名字不能为空',
     renderNameMp4: '成片名不带 .mp4',
     absolutePath: '要是绝对路径',
+    hostPath: {
+      posix: { hint: '以 / 或 ~ 开头', notAbsolute: '需填写绝对路径（以 / 或 ~ 开头）' },
+      win32: { hint: '如 D:\\素材 或 ~\\Videos', notAbsolute: '需填写完整路径（如 D:\\素材 或 ~\\Videos）' },
+    },
     storyboard: {
       frameState: { none: '未制作', built: '已制作', stale: '画面待更新' },
       designState: { rough: '粗稿', designed: '已设计', stale: '设计待更新' },
@@ -283,6 +287,10 @@ export const CONTRACTS_COPY = bilingual({
     styleNameEmpty: 'Name cannot be empty',
     renderNameMp4: 'Render names do not include .mp4',
     absolutePath: 'Must be an absolute path',
+    hostPath: {
+      posix: { hint: 'Starting with / or ~', notAbsolute: 'Enter an absolute path (starting with / or ~)' },
+      win32: { hint: 'Like D:\\Media or ~\\Videos', notAbsolute: 'Enter a full path (like D:\\Media or ~\\Videos)' },
+    },
     storyboard: {
       frameState: { none: 'Not built', built: 'Built', stale: 'Frames outdated' },
       designState: { rough: 'Rough', designed: 'Designed', stale: 'Design outdated' },

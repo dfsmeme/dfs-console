@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createMcpHandler, StoryboardTools, TOOL, toolsFor } from './mcp.ts'
 import {
   brandLayer,
+  freedomNote,
   lookLayer,
   mainChanged,
   mainDeclined,
@@ -157,9 +158,23 @@ describe('给助手的工具', () => {
     const { panels } = JSON.parse((added.content[0] as { text: string }).text)
     const updated = await raw(TOOL.updatePanel, { panel: 'n1', version: panels[0].version, lines: ['改'] })
     expect(updated.isError).toBeFalsy()
-    expect(updated._meta).toBeUndefined()
+    expect(updated._meta?.['dfs/created']).toBeUndefined()
     const read = await raw(TOOL.getStoryboard)
     expect(read._meta).toBeUndefined()
+  })
+
+  it('改和看的返回里写这次作用在哪条、哪个镜头上', async () => {
+    const { raw, call } = started()
+    const read = await call(TOOL.getPanels, { panels: ['hub2'] })
+    const panel = await raw(TOOL.updatePanel, { panel: 'hub2', version: read.panels[0].version, visual: '换' })
+    expect(panel._meta).toEqual({ 'dfs/subject': '第 2 条' })
+    const shot = await raw(TOOL.updateShot, { shot: 'hub2_s1', version: read.panels[0].shots[0].version, motion: '推' })
+    expect(shot._meta).toEqual({ 'dfs/subject': '镜头 2.1' })
+    const looked = await raw(TOOL.look, { ids: ['hub2_s1'] })
+    expect(looked._meta?.['dfs/subject']).toBe('镜头 2.1')
+    const failed = await raw(TOOL.updateShot, { shot: 'hub2_s1', version: 0, motion: '推' })
+    expect(failed.isError).toBe(true)
+    expect(failed._meta).toBeUndefined()
   })
 
   it('读几条带关键帧 HTML、叠好的风格、素材和待更新的地方；读整份不带 HTML', async () => {
@@ -220,7 +235,11 @@ describe('给助手的工具', () => {
       name: '暗底',
       link: `/g/styles?view=${encodeURIComponent(`style=${STYLE_A}`)}`,
       usage: mainUsage(),
+      freedom: freedomNote('balanced'),
     })
+    owner(s, [{ op: 'update_board', style: { main: STYLE_A, freedom: 'free' } }])
+    expect((await call(TOOL.getStoryboard)).mainStyle.freedom).toBe(freedomNote('free'))
+    owner(s, [{ op: 'update_board', style: { main: STYLE_A } }])
     expect(board.style).toEqual([
       {
         level: 1,
@@ -528,10 +547,11 @@ describe('给助手的工具', () => {
     expect(JSON.stringify(add?.inputSchema)).not.toContain('html')
   })
 
-  it('总说明只说工具和分镜表的两层，指向开头的流程和目录；关键帧的写法跟着 add_shots，点名先读 skill『做设计』', () => {
-    expect(mcpInstructions()).toContain('第 4 条的第 2 个镜头')
-    expect(mcpInstructions()).toContain('designChanges')
-    expect(mcpInstructions()).toContain('「做片子的流程和目录」')
+  it('总说明只留一句话指向开头『分镜数据模型』『主风格和底线』；关键帧的写法跟着 add_shots，点名先读 skill『做设计』', () => {
+    expect(mcpInstructions()).toContain('『分镜数据模型』')
+    expect(mcpInstructions()).toContain('『主风格和底线』')
+    expect(mcpInstructions()).not.toContain('第 4 条的第 2 个镜头')
+    expect(mcpInstructions()).not.toContain('designChanges')
     const add = toolsFor().find((tool) => tool.name === TOOL.addShots)
     expect(add?.description).toContain('data-caption')
     expect(add?.description).toContain('先读 skill『做设计』（storyboard-design）')

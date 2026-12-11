@@ -13,6 +13,16 @@ export function panelWindows(manifests: readonly PluginManifest[]): WindowKind[]
   return manifests.filter((manifest) => manifest.panel).flatMap((manifest) => windowKinds(manifest))
 }
 
+const EXTENSION_PREVIEW_LIMIT = 8
+const EXTENSION_PREVIEW_SHOWN = 6
+
+function formatExtensions(extensions: readonly string[], language: Language) {
+  const text = instructionsAgentText[language].links
+  if (extensions.length <= EXTENSION_PREVIEW_LIMIT) return extensions.join(text.listSeparator)
+  const shown = extensions.slice(0, EXTENSION_PREVIEW_SHOWN).join(text.listSeparator)
+  return text.moreExtensions(shown, extensions.length)
+}
+
 function describeWindow(window: WindowKind, language: Language) {
   const text = instructionsAgentText[language].links
   const name = localized(window.name, language)
@@ -21,7 +31,7 @@ function describeWindow(window: WindowKind, language: Language) {
       window.id,
       name,
       window.files.dirs ? window.files.dirs.join(text.listSeparator) : '',
-      window.files.extensions.join(text.listSeparator),
+      formatExtensions(window.files.extensions, language),
     )
   }
   if (window.key) return text.keyWindow(window.id, name, window.key)
@@ -43,6 +53,8 @@ export function viewLinkInstructions(threadId: string, windows: readonly WindowK
     text.heading,
     '',
     text.intro,
+    text.toolLinks,
+    text.files(`${NEW_ENGINE_DIR}/index.html:12`),
     text.thread(conversation),
     ...(windows.length ? [text.windows, ...windows.map((window) => describeWindow(window, language))] : []),
     ...(fileWindow && example
@@ -54,7 +66,5 @@ export function viewLinkInstructions(threadId: string, windows: readonly WindowK
           ),
         ]
       : []),
-    text.files(`${NEW_ENGINE_DIR}/index.html:12`),
-    text.toolLinks,
   ].join('\n')
 }

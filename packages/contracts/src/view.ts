@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { CONTRACTS_COPY } from './copy.ts'
+import { RefDropped, ViewDragEnded, ViewDragStarted } from './drag-ref.ts'
 import { copyOf } from './i18n.ts'
 import { ToolAudience } from './tool-audience.ts'
 
@@ -11,6 +12,7 @@ export const VIEW_UPDATE_MODEL_CONTEXT = 'ui/update-model-context'
 export const VIEW_OPEN = 'ui/open-view'
 export const VIEW_OPEN_LINK = 'ui/open-link'
 export const VIEW_DELEGATE = 'ui/delegate'
+export const VIEW_PICK_DIRECTORY = 'ui/pick-directory'
 export const VIEW_SIZE_CHANGED = 'ui/notifications/size-changed'
 export const VIEW_PARAMS_QUERY = 'view'
 export const VIEW_PARAMS_LIMIT = 8
@@ -134,6 +136,7 @@ export const HostMessage = z.discriminatedUnion('method', [
   ModalDismiss,
   ViewVisibilityChanged,
   PageActionClicked,
+  RefDropped,
 ])
 
 export type HostMessage = z.infer<typeof HostMessage>
@@ -323,7 +326,32 @@ export const ViewDelegateRequest = z.object({
 
 export type ViewDelegateRequest = z.infer<typeof ViewDelegateRequest>
 
+export const PickDirectoryPurpose = z.enum(['read', 'write'])
+
+export type PickDirectoryPurpose = z.infer<typeof PickDirectoryPurpose>
+
+export const ViewPickDirectoryRequest = z.object({
+  method: z.literal(VIEW_PICK_DIRECTORY),
+  id: RequestId,
+  params: z.object({
+    purpose: PickDirectoryPurpose,
+    title: z.string().trim().min(1).max(100).optional(),
+    confirmLabel: z.string().trim().min(1).max(20).optional(),
+    start: z.string().min(1).max(PATH_LIMIT).optional(),
+  }),
+})
+
+export type ViewPickDirectoryRequest = z.infer<typeof ViewPickDirectoryRequest>
+
+export const ViewPickDirectoryResult = z.union([
+  z.object({ path: z.string().min(1).max(PATH_LIMIT) }),
+  z.object({ cancelled: z.literal(true) }),
+])
+
+export type ViewPickDirectoryResult = z.infer<typeof ViewPickDirectoryResult>
+
 export const ViewRequest = z.discriminatedUnion('method', [
+  ViewPickDirectoryRequest,
   ViewMessageRequest,
   ViewComposeRequest,
   ViewUpdateModelContextRequest,
@@ -388,7 +416,13 @@ export const ViewSizeChanged = z.object({
 
 export type ViewSizeChanged = z.infer<typeof ViewSizeChanged>
 
-export const ViewNotification = z.discriminatedUnion('method', [ViewModalChanged, ViewPageActions, ViewSizeChanged])
+export const ViewNotification = z.discriminatedUnion('method', [
+  ViewModalChanged,
+  ViewPageActions,
+  ViewSizeChanged,
+  ViewDragStarted,
+  ViewDragEnded,
+])
 
 export type ViewNotification = z.infer<typeof ViewNotification>
 
@@ -452,6 +486,7 @@ export const HostResponse = z.union([
   z.object({ id: RequestId, result: ViewOpenResult }),
   z.object({ id: RequestId, result: ViewDelegateResult }),
   z.object({ id: RequestId, result: ViewUpdateModelContextResult }),
+  z.object({ id: RequestId, result: ViewPickDirectoryResult }),
   z.object({ id: RequestId, error: z.object({ message: z.string() }) }),
 ])
 

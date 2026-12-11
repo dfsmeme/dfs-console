@@ -1,10 +1,9 @@
-import { localized } from '@dfs/contracts'
+import { defaultStyleTier, localized } from '@dfs/contracts'
 import { Info, Sparkles, TriangleAlert } from 'lucide-react'
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import type { StaleSection } from '../../../shared/api'
 import type { SectionInfo } from '../../../shared/sections'
@@ -12,6 +11,7 @@ import { usageCopy } from '../copy/library/usage'
 import { useCopy } from '../lib/language'
 import { type Draft, isUsageEmpty, sectionProblem } from './draft'
 import { CHECK_LABEL, DRAFT_LABEL, staleText } from './hand-off'
+import { TierLines } from './tier-lines'
 
 export function DraftButton({
   reason,
@@ -130,15 +130,15 @@ export function UsageTab({
                 </Badge>
               )}
             </FieldLabel>
-            <Textarea
-              value={text}
+            <TierLines
+              section={section.id}
+              text={text}
+              fallback={defaultStyleTier(section.id, draft.brand)}
               readOnly={readOnly}
+              invalid={problem !== null}
               placeholder={section.summary ? localized(section.summary) : undefined}
-              aria-invalid={problem ? true : undefined}
-              className="[&_textarea]:max-h-[60svh] [&_textarea]:min-h-24 [&_textarea]:resize-none [&_textarea]:leading-6"
-              onChange={(event) => onChange(section.id, event.currentTarget.value)}
+              onChange={(next) => onChange(section.id, next)}
               onFocus={() => onFocusSection?.(section.id)}
-              data-section-text={section.id}
             />
             {problem ? <FieldDescription className="text-destructive-foreground">{problem}</FieldDescription> : null}
             {gone ? (

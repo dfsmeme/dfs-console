@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
+import type { AssetCard, AssetCardResponse } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssetList, BrowseResponse, ServerEvent, UploadSession } from '../shared/api.ts'
 import { createApp } from './app.ts'
@@ -150,7 +151,7 @@ describe('素材的接口', () => {
     expect(result.ok && result.entries.map((entry) => entry.name)).toEqual(['rec'])
     expect(await (await app.request('/api/browse?path=relative')).json()).toEqual({
       ok: false,
-      error: '需为绝对路径（以 / 或 ~ 开头）',
+      error: '需填写绝对路径（以 / 或 ~ 开头）',
     })
   })
 
@@ -214,6 +215,20 @@ describe('和工程打交道', () => {
     expect(answer).toEqual({ assets: { [id]: expect.objectContaining({ id, name: 'r01.mov' }), [gone]: null } })
     expect((await json('POST', '/api/assets/briefs', { ids: 'x' })).status).toBe(400)
     expect((await json('POST', '/api/assets/briefs', { ids: Array(501).fill(id) })).status).toBe(400)
+  })
+
+  it('素材的交接卡片：清单里的路径按项目写，按要的语言写，没有的是 null', async () => {
+    const id = await uploadOne('r01.mov')
+    await json('PUT', '/api/refs', { refs: [{ assetId: id, path: 'resources/rec/r01.mov' }] }, FROM_EDITOR)
+    const card = async (query: string) =>
+      ((await (await app.request(`/api/assets/${id}/card${query}`)).json()) as AssetCardResponse).card as AssetCard
+    const here = await card(`?project=${PROJECT}&lang=zh`)
+    expect(here).toMatchObject({ title: '素材 · r01.mov', handoff: `asset-${id}` })
+    expect(here.text).toContain('resources/rec/r01.mov')
+    expect((await card('?lang=en')).text).toContain('not added to this project yet')
+    expect(
+      ((await (await app.request('/api/assets/ast_01ARYZ6S41TSV4RRFFQ69G5FAV/card')).json()) as AssetCardResponse).card,
+    ).toBeNull()
   })
 
   it('工作台说项目移除了，去掉它的引用', async () => {

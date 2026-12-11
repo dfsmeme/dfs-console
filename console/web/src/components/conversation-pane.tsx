@@ -5,10 +5,12 @@ import { createPortal } from 'react-dom'
 import { ChatMenuScope } from '@/components/chat/chat-menu'
 import { Composer, type ComposerChoice, type ComposeTarget, initialChoice } from '@/components/chat/composer'
 import { EmptyThread } from '@/components/chat/empty-thread'
+import { FileDropOverlay, useDropZone } from '@/components/chat/file-drop-zone'
 import { MiniChat } from '@/components/chat/mini-chat'
 import { StatusDot } from '@/components/chat/thread-switcher'
 import { ThreadTimeline } from '@/components/chat/thread-timeline'
 import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
+import type { FileTarget } from '@/components/chat/use-file-receiver'
 import { WorktreeBranch } from '@/components/chat/worktree-branch'
 import { LoadingArea } from '@/components/empty-area'
 import { ErrorText } from '@/components/error-text'
@@ -20,13 +22,16 @@ import { ChatTypingIndicator } from '@/components/ui/chat/chat-typing-indicator'
 import { useChatScroll } from '@/components/ui/chat/hooks/use-chat-scroll'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { toastManager } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { useDraftContent } from '@/lib/draft-content'
+import { desktopPathOf, type Received } from '@/lib/file-drop'
 import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import type { Outgoing } from '@/lib/handoff'
 import { lastReplyLead, type MiniRow, miniAnchor, miniRows } from '@/lib/mini-chat'
 import { nextChoice, traitsOf } from '@/lib/model-picker'
 import { refreshProviders, reloadProviders, useProviders as useProviderStore } from '@/lib/providers'
+import { dropRef } from '@/lib/ref-drag'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
 import { approvalOutcomes, pendingApprovals, undoableTurn, useThreadEvents } from '@/lib/thread-state'
@@ -50,6 +55,7 @@ import {
   type ThreadState,
   type ThreadSummary,
 } from '../../../shared/api'
+import { fileReceiverCopy } from '../copy/components/chat/file-receiver'
 import { conversationPaneCopy } from '../copy/components/conversation-pane'
 import { useCopy } from '../lib/language'
 
@@ -204,6 +210,18 @@ export function ConversationPane({
   const [miniOpen, setMiniOpen] = useState(false)
   const reveal = useRef<string | null>(null)
   const composeTarget = useRef<ComposeTarget | null>(null)
+  const fileTarget = useRef<FileTarget | null>(null)
+  const dropFiles = useCallback((received: Received) => fileTarget.current?.(received), [])
+  const dropRefHere = useCallback(
+    (transfer: DataTransfer) => {
+      const lost = copyOf(fileReceiverCopy).refLost
+      if (dropRef(transfer, owner) !== 'lost') setError((current) => (current === lost ? null : current))
+      else if (miniActive) toastManager.add({ title: lost, type: 'error' })
+      else setError(lost)
+    },
+    [owner, miniActive],
+  )
+  const drop = useDropZone({ onFiles: dropFiles, onRef: dropRefHere })
   const root = useRef<HTMLDivElement>(null)
   const viewContext = useViewContext(owner)
   const [composerContent, setComposerContent] = useState({ text: false, cards: 0 })
@@ -477,12 +495,15 @@ export function ConversationPane({
       viewContext={viewContext.shown}
       onContent={setComposerContent}
       mini={miniActive}
+      projectId={projectId}
+      fileTarget={fileTarget}
+      dropActive={miniActive && drop.active !== null}
     />
   )
-  const shortRows = useMemo(() => (miniActive ? miniRows(view.entries) : []), [miniActive, view.entries])
+  const shortRows = useMemo(() => (miniActive ? miniRows(view) : []), [miniActive, view])
   const lead = useMemo(() => (miniActive ? lastReplyLead(view) : null), [miniActive, view])
   const fullView = useCallback(
-    (shownRows: MiniRow[], index: number) => {
+    (shownRows: readonly MiniRow[], index: number) => {
       const key = miniAnchor(shownRows, index, (candidate) => entryPresent(root.current, candidate))
       reveal.current = key
       atBottomRef.current = key === null
@@ -524,7 +545,8 @@ export function ConversationPane({
   const contentClassName = 'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-4 pb-2'
 
   return (
-    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+    <div ref={root} className="relative flex min-h-0 flex-1 flex-col" {...drop.handlers}>
+      {drop.active && !miniActive ? <FileDropOverlay kind={drop.active} upload={desktopPathOf() === null} /> : null}
       <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
         <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-4', LAST_ICON_SM_GHOST_AT_END)}>
           <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>

@@ -11,6 +11,7 @@ import {
   History,
   Link2,
   Maximize2,
+  MessageSquarePlus,
   MessageSquareText,
   Palette,
   PanelRight,
@@ -70,6 +71,7 @@ export interface PanelMenuDeps {
   onOnly: () => void
   onClear: () => void
   onRemoved: (id: string) => void
+  onRefer: ((id: string) => void) | null
 }
 
 const MOVE_AFTER = (): string => copyOf(panelMenuCopy).moveAfter
@@ -99,6 +101,14 @@ function SingleMenu({ panel, deps }: { panel: PanelView; deps: PanelMenuDeps }) 
       <ItemMenuTitle title={titleAt(panel, at)} />
       <ContextMenuSeparator />
       <ContextMenuGroup>
+        {deps.onRefer ? (
+          <ItemMenuEntry
+            icon={MessageSquarePlus}
+            label={tx.refer}
+            action="refer"
+            onRun={() => deps.onRefer?.(panel.id)}
+          />
+        ) : null}
         <ItemMenuEntry
           icon={MessageSquareText}
           label={tx.addNote}
@@ -210,6 +220,14 @@ function ShotMenu({ found, deps }: { found: FoundShot; deps: PanelMenuDeps }) {
           disabled={shot.hasHtml ? null : tx.noKeyframe}
           onRun={() => deps.onDialog({ kind: 'frame', shot: shot.id })}
         />
+        {deps.onRefer ? (
+          <ItemMenuEntry
+            icon={MessageSquarePlus}
+            label={tx.refer}
+            action="refer"
+            onRun={() => deps.onRefer?.(shot.id)}
+          />
+        ) : null}
         <ItemMenuEntry
           icon={MessageSquareText}
           label={tx.addNote}

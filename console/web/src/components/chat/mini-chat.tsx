@@ -1,4 +1,4 @@
-import { ChevronUp, Minimize2, SquareStack, Wrench } from 'lucide-react'
+import { ArrowUpToLine, ChevronRight, ChevronUp, Minimize2, SquareStack, Wrench } from 'lucide-react'
 import { type RefCallback, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ChatBubble } from '@/components/ui/chat/chat-bubble'
@@ -6,7 +6,8 @@ import { ChatConversation } from '@/components/ui/chat/chat-conversation'
 import { ChatTypingIndicator } from '@/components/ui/chat/chat-typing-indicator'
 import { useChatScroll } from '@/components/ui/chat/hooks/use-chat-scroll'
 import { Spinner } from '@/components/ui/spinner'
-import { MINI_PAGE, type MiniRow, shownMiniRows } from '@/lib/mini-chat'
+import { type MiniLine, type MiniRow, miniLines } from '@/lib/mini-chat'
+import { foldLabel } from '@/lib/timeline-rows'
 import { cn } from '@/lib/utils'
 import type { ThreadState } from '../../../../shared/api'
 import { miniChatCopy } from '../../copy/components/chat/mini-chat'
@@ -17,34 +18,20 @@ import { PendingApproval } from './thread-timeline'
 
 export const MINI_CHAT_GAP = 12
 const INSET_CLEARANCE = 8
-const LOAD_EARLIER_AT = 80
-
-function useEarlierPages(total: number, viewport: { current: HTMLDivElement | null }) {
-  const [limit, setLimit] = useState(MINI_PAGE)
-  const anchor = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const element = viewport.current
-    if (anchor.current === null || !element) return
-    element.scrollTop = element.scrollHeight - anchor.current
-    anchor.current = null
-  })
-  const more = () => {
-    const element = viewport.current
-    if (!element || limit >= total || element.scrollTop > LOAD_EARLIER_AT) return
-    anchor.current = element.scrollHeight - element.scrollTop
-    setLimit((current) => current + MINI_PAGE)
-  }
-  return { limit, more, reset: () => setLimit(MINI_PAGE) }
-}
+const AWAY_FROM_TOP = 64
 
 function MiniRowView({
   row,
+  expanded,
   responding,
   onRespond,
+  onToggle,
 }: {
   row: MiniRow
+  expanded: boolean
   responding: ReadonlySet<string>
   onRespond: RespondHandler
+  onToggle: (turnId: string) => void
 }) {
   const copy = useCopy(miniChatCopy)
 
@@ -100,6 +87,21 @@ function MiniRowView({
       return (
         <p className={cn('text-muted-foreground', row.tone === 'error' && 'text-destructive-foreground')}>{row.text}</p>
       )
+    case 'fold':
+      return (
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={expanded}
+          onClick={() => onToggle(row.turnId)}
+          className="-ms-2 h-5 font-normal text-muted-foreground tabular-nums hover:text-foreground"
+        >
+          <span>{foldLabel(row.fold)}</span>
+          <ChevronRight
+            className={cn('transition-transform duration-180 motion-reduce:transition-none', expanded && 'rotate-90')}
+          />
+        </Button>
+      )
     case 'approval':
       return row.entry.request.kind === 'question' ? (
         <PendingQuestion entry={row.entry} responding={responding.has(row.entry.approvalId)} onRespond={onRespond} />
@@ -151,7 +153,7 @@ export function MiniChat({
   composerSlot: RefCallback<HTMLDivElement>
   responding: ReadonlySet<string>
   onRespond: RespondHandler
-  onFullView: (rows: MiniRow[], index: number) => void
+  onFullView: (rows: readonly MiniRow[], index: number) => void
   onInset: (height: number) => void
 }) {
   const copy = useCopy(miniChatCopy)
@@ -160,17 +162,34 @@ export function MiniChat({
   const dock = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(open)
   if (open && !mounted) setMounted(true)
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const lines = useMemo<MiniLine[]>(() => miniLines(rows, expanded), [rows, expanded])
   const scroll = useChatScroll({ active: open, itemCount: rows.length, layoutKey: rows.at(-1)?.key })
-  const pages = useEarlierPages(rows.length, scroll.viewportRef)
-  const shown = useMemo(() => shownMiniRows(rows, pages.limit), [rows, pages.limit])
-  const reopen = useRef({ reset: pages.reset, resetScroll: scroll.resetScroll })
-  reopen.current = { reset: pages.reset, resetScroll: scroll.resetScroll }
+  const [awayFromTop, setAwayFromTop] = useState(false)
+  const resetScroll = useRef(scroll.resetScroll)
+  resetScroll.current = scroll.resetScroll
+  const toggle = useCallback((turnId: string) => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (!next.delete(turnId)) next.add(turnId)
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     if (!open) return
-    reopen.current.reset()
-    reopen.current.resetScroll(true)
+    resetScroll.current(true)
   }, [open])
+
+  const toTop = () => {
+    const viewport = scroll.viewportRef.current
+    if (!viewport) return
+    scroll.atBottomRef.current = false
+    viewport.scrollTo({
+      top: 0,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    })
+  }
 
   useLayoutEffect(() => {
     const element = dock.current
@@ -211,16 +230,18 @@ export function MiniChat({
 
   const fullView = useCallback(() => {
     const viewport = scroll.viewportRef.current
-    const offset = rows.length - shown.length
-    let index = shown.length - 1
+    let index = lines.length - 1
     if (viewport) {
       const top = viewport.getBoundingClientRect().top
       const items = [...viewport.querySelectorAll<HTMLElement>('[data-mini-row]')]
       const seen = items.findIndex((item) => item.getBoundingClientRect().bottom > top + 4)
       if (seen !== -1) index = seen
     }
-    onFullView(rows, offset + index)
-  }, [rows, shown.length, onFullView, scroll.viewportRef])
+    onFullView(
+      lines.map((line) => line.row),
+      index,
+    )
+  }, [lines, onFullView, scroll.viewportRef])
 
   const waiting = activity === 'waiting'
 
@@ -247,6 +268,19 @@ export function MiniChat({
         >
           <header className="flex h-9 shrink-0 items-center gap-2 border-b ps-3 pe-1.5">
             <h2 className="min-w-0 flex-1 truncate font-medium text-foreground">{copy.recent}</h2>
+            {awayFromTop ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                onClick={toTop}
+                aria-label={copy.toTop}
+                title={copy.toTop}
+                data-mini-top
+                className="text-muted-foreground"
+              >
+                <ArrowUpToLine />
+              </Button>
+            ) : null}
             <Button variant="ghost" size="xs" onClick={fullView} data-mini-full className="text-muted-foreground">
               <Minimize2 />
               {copy.openFull}
@@ -257,7 +291,7 @@ export function MiniChat({
               ...scroll,
               onScroll: (event) => {
                 scroll.onScroll(event)
-                pages.more()
+                setAwayFromTop(event.currentTarget.scrollTop > AWAY_FROM_TOP)
               },
             }}
             label={copy.miniMessages}
@@ -266,10 +300,20 @@ export function MiniChat({
             className="flex-initial"
             contentClassName="flex flex-col gap-2.5 px-3 pt-3 pb-3"
           >
-            {shown.length ? (
-              shown.map((row) => (
-                <div key={row.key} data-mini-row={row.key} className="min-w-0">
-                  <MiniRowView row={row} responding={responding} onRespond={onRespond} />
+            {lines.length ? (
+              lines.map(({ row, nested }) => (
+                <div
+                  key={row.key}
+                  data-mini-row={row.key}
+                  className={cn('min-w-0', nested && '-mt-1 ms-1 border-s ps-2.5 text-muted-foreground')}
+                >
+                  <MiniRowView
+                    row={row}
+                    expanded={row.kind === 'fold' && expanded.has(row.turnId)}
+                    responding={responding}
+                    onRespond={onRespond}
+                    onToggle={toggle}
+                  />
                 </div>
               ))
             ) : (

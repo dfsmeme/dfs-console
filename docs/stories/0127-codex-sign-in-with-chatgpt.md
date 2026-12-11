@@ -15,7 +15,7 @@
 ## 验收
 
 - 设置页 Codex 分区：照 OpenAI 的界面要求放"Continue with ChatGPT"按钮（官方的文字和样式），在系统浏览器里打开 OpenAI 的授权页，授权完回到工作台显示邮箱和套餐；或者填 API key（按敏感值存）。能管理几个账号的登录（列出、删掉），照官方要求；不做一键切换
-- 照 OpenAI 给开源应用的流程注册（动态注册，`agent_name_hint` 和 app-server 的 `clientInfo.name` 一致），令牌存在本机数据目录、按敏感值对待（0600，不进日志、不回给页面），经 `ACCESS_TOKEN` 交给 `codex app-server`；令牌一小时过期，在两轮之间续期（重启 app-server 再接着对话），一轮跑过一小时中途失效时写明原因、不自动重来；app-server 用工作台自己的一个 `CODEX_HOME`（不放 `auth.json`），不读、不写、也用不到 `~/.codex` 里的登录
+- 照 OpenAI 给开源应用的流程注册（动态注册，`agent_name_hint` 和 app-server 的 `clientInfo.name` 一致），令牌存在本机数据目录、按敏感值对待（0600，不进日志、不回给页面），经 `ACCESS_TOKEN` 交给 `codex app-server`；令牌一小时过期，在两轮之间续期（重启 app-server 再接着对话），一轮跑过一小时中途失效时写明原因、不自动重来；app-server 用工作台自己的一个 `CODEX_HOME`（不放 `auth.json`），不读、不写、也用不到 `~/.codex` 里的登录；模型目录用官方 CLI 缓存的副本（0149）
 - 退出登录：删掉本机存的令牌，正在开着的 app-server 停掉，下一次发消息时写明要先登录
 - 授权被撤销、令牌刷新失败时，对话里写明"Codex 的登录失效了"，带去设置的链接；不自动反复重试
 - 用户在 ChatGPT 设置里定的额度用完时，照 app-server 报的错写明，不当成工作台出错

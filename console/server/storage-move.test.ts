@@ -1,7 +1,14 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { conflictingPrefixes, type MoveProgress, moveStorage, prefixesToMove } from './storage-move.ts'
+import {
+  conflictingPrefixes,
+  type MoveProgress,
+  measurePrefixes,
+  moveStorage,
+  prefixesToMove,
+  removePrefixes,
+} from './storage-move.ts'
 import { tempDir, writeText } from './testing.ts'
 
 let root: ReturnType<typeof tempDir>
@@ -52,7 +59,7 @@ describe('搬存储目录', () => {
     expect(existsSync(join(to, 'assets', 'empty'))).toBe(true)
   })
 
-  it('跨盘时拷过去、逐个核对，清理时才删原来的；进度按字节和文件数算', async () => {
+  it('跨盘时拷过去、逐个核对，原来的留着，确认后才删；进度按字节和文件数算', async () => {
     symlinkSync('files/ab/abc.mov', join(from, 'assets', 'latest'))
     const mtime = statSync(join(from, 'assets', 'files', 'ab', 'abc.mov')).mtimeMs
     const progress: MoveProgress[] = []
@@ -74,19 +81,23 @@ describe('搬存储目录', () => {
     const copying = progress.filter((p) => p.phase === 'moving').at(-1)
     expect(copying).toMatchObject({ doneBytes: 300_014, totalBytes: 300_014, doneFiles: 3, totalFiles: 3 })
     expect(progress.at(-1)).toMatchObject({ phase: 'verifying', doneFiles: 3, doneBytes: 300_014 })
-    expect(await result.cleanup()).toEqual([])
+    expect(await measurePrefixes(from, ['assets/', 'capture/'])).toEqual([
+      { prefix: 'assets/', files: 2, bytes: 300_007 },
+      { prefix: 'capture/', files: 1, bytes: 7 },
+    ])
+    expect(await removePrefixes(from, ['assets/', 'capture/'])).toEqual([])
     expect(existsSync(join(from, 'assets'))).toBe(false)
     expect(existsSync(join(from, 'capture'))).toBe(false)
   })
 
-  it('改名遇到跨盘（EXDEV）就改成拷', async () => {
+  it.each(['EXDEV', 'EPERM', 'EBUSY'])('改名遇到 %s 就改成拷', async (code) => {
     const result = await moveStorage({
       from,
       to,
       prefixes: ['assets/'],
       sameDevice: async () => true,
       renameDir: async () => {
-        throw Object.assign(new Error('cross-device'), { code: 'EXDEV' })
+        throw Object.assign(new Error(code), { code })
       },
     })
     expect(result).toMatchObject({ ok: true, mode: 'copy' })
@@ -129,14 +140,33 @@ describe('搬存储目录', () => {
       sameDevice: async () => true,
       renameDir: async (a, b) => {
         calls++
-        if (calls === 2) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        if (calls === 2) throw Object.assign(new Error('io'), { code: 'EIO' })
         const { rename } = await import('node:fs/promises')
         await rename(a, b)
       },
     })
-    expect(result).toEqual({ ok: false, error: '移动 capture/ 失败：没有权限（EACCES）' })
+    expect(result).toEqual({ ok: false, error: '移动 capture/ 失败：读写错误（EIO）' })
     expect(read(from, 'assets/files/ab/abc.mov').length).toBe(300_000)
     expect(existsSync(join(to, 'assets'))).toBe(false)
+  })
+
+  it('改名中途被占用：挪过去的挪回来，整批改成拷', async () => {
+    let calls = 0
+    const result = await moveStorage({
+      from,
+      to,
+      prefixes: ['assets/', 'capture/'],
+      sameDevice: async () => true,
+      renameDir: async (a, b) => {
+        calls++
+        if (calls === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        const { rename } = await import('node:fs/promises')
+        await rename(a, b)
+      },
+    })
+    expect(result).toEqual({ ok: true, mode: 'copy' })
+    expect(read(from, 'assets/files/ab/abc.mov').length).toBe(300_000)
+    expect(read(to, 'capture/x.txt').toString()).toBe('capture')
   })
 
   it('没有要搬的前缀时什么都不做', async () => {

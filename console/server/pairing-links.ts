@@ -1,9 +1,7 @@
-import { copyOf } from '@dfs/contracts'
 import { renderSVG, renderUnicodeCompact } from 'uqr'
-import type { PairingOffer } from '../shared/api.ts'
-import { pairingLinksCopy } from './copy/pairing-links.ts'
+import type { PairingOffer, Reachability } from '../shared/api.ts'
 import { formatPairingCode } from './pairing-codes.ts'
-import type { TailnetState } from './tailnet.ts'
+import { addressLabel, formatReachability, usableAddresses } from './reachability.ts'
 
 export function pairingUrl(origin: string, code: string) {
   const url = new URL('/pair', origin)
@@ -23,37 +21,33 @@ export function pairingQrSvg(text: string) {
   return renderSVG(text, { border: 2, whiteColor: '#ffffff', blackColor: '#000000' })
 }
 
-export interface PairingOrigins {
-  local: string
-  lan?: string[]
-  tailnet: string | null
-  tailnetProblem: string | null
-}
-
-export function pairingOffer(origins: PairingOrigins, code: string, expiresAt: number): PairingOffer {
-  const links = [
-    ...(origins.tailnet ? [{ kind: 'tailnet' as const, url: pairingUrl(origins.tailnet, code) }] : []),
-    { kind: 'local' as const, url: pairingUrl(origins.local, code) },
-    ...(origins.lan ?? []).map((origin) => ({ kind: 'lan' as const, url: pairingUrl(origin, code) })),
-  ].map((link) => ({ ...link, qrSvg: pairingQrSvg(link.url) }))
+export function pairingOffer({ addresses }: Reachability, code: string, expiresAt: number): PairingOffer {
+  const links = usableAddresses(addresses).map((entry) => {
+    const url = pairingUrl(entry.url, code)
+    return {
+      kind: entry.kind,
+      audience: entry.audience,
+      address: entry.url,
+      url,
+      qrSvg: entry.kind === 'local' ? null : pairingQrSvg(url),
+    }
+  })
+  const tailnet = addresses.find((entry) => entry.kind === 'tailnet')
   return {
     code: formatPairingCode(code),
     expiresAt,
     links,
-    origin: origins.tailnet ?? origins.local,
-    tailnetProblem: origins.tailnet ? null : origins.tailnetProblem,
+    tailnetProblem: tailnet && tailnet.state !== 'ok' ? tailnet.problem : null,
   }
 }
 
-export function pairingTailnetProblem(state: TailnetState) {
-  switch (state.kind) {
-    case 'on':
-      return null
-    case 'off':
-      return copyOf(pairingLinksCopy).remoteOff
-    case 'busy':
-      return copyOf(pairingLinksCopy).remoteSettingUp
-    case 'problem':
-      return state.message
-  }
+export function formatPairingLinks(found: Reachability, code: string, header: string) {
+  const links = usableAddresses(found.addresses)
+  const blocks = [formatReachability(found), '', header]
+  links.forEach((entry, index) => {
+    const url = pairingUrl(entry.url, code)
+    const label = addressLabel(entry.kind)
+    blocks.push(index === 0 && entry.kind !== 'local' ? formatPairingLink(label, url).trimEnd() : `${label}: ${url}`)
+  })
+  return blocks.join('\n')
 }

@@ -8,3 +8,14 @@ export function projectText(name: string | null, namesKnown: boolean) {
   if (name) return name
   return namesKnown ? REMOVED_PROJECT() : UNKNOWN_PROJECT()
 }
+
+export const IMPORTED_ORIGIN = (): string => copyOf(projectTextCopy).fromFolder
+export const DIRECT_ORIGIN = (): string => copyOf(projectTextCopy).directUpload
+
+export function originText(
+  asset: { projectId: string | null; projectName: string | null; imported: boolean },
+  namesKnown: boolean,
+) {
+  if (asset.projectId) return projectText(asset.projectName, namesKnown)
+  return asset.imported ? IMPORTED_ORIGIN() : DIRECT_ORIGIN()
+}

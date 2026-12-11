@@ -3,7 +3,6 @@ import type { Socket } from 'node:net'
 import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os'
 import { copyOf } from '@dfs/contracts'
 import { directAddressKind } from '@dfs/contracts/desktop'
-import type { SettingNote } from '../shared/api.ts'
 import { listenerCopy } from './copy/listener.ts'
 
 export const LOCAL_HOST = '127.0.0.1'
@@ -15,7 +14,7 @@ type Interfaces = () => NodeJS.Dict<NetworkInterfaceInfo[]>
 
 const VIRTUAL_INTERFACE = /^(docker|br-|veth|virbr|cni|flannel|vmnet|vboxnet|podman|lxc|lxd)/
 
-export function lanOrigins(port: number, interfaces: Interfaces = networkInterfaces) {
+export function directOrigins(port: number, interfaces: Interfaces = networkInterfaces) {
   const lan: string[] = []
   const tailnet: string[] = []
   for (const [name, infos] of Object.entries(interfaces())) {
@@ -27,7 +26,7 @@ export function lanOrigins(port: number, interfaces: Interfaces = networkInterfa
       else if (kind === 'tailnet') tailnet.push(`http://${info.address}:${port}`)
     }
   }
-  return [...lan, ...tailnet]
+  return { lan, tailnet }
 }
 
 export function acceptsDirect(socket: Pick<Socket, 'remoteAddress'>) {
@@ -36,17 +35,6 @@ export function acceptsDirect(socket: Pick<Socket, 'remoteAddress'>) {
 
 export function isLoopbackRequest(socket: Pick<Socket, 'remoteAddress'>) {
   return directAddressKind(socket.remoteAddress) === 'loopback'
-}
-
-export function lanNote(state: LanState, origins: string[]): SettingNote | null {
-  if (state.kind === 'off') return null
-  if (state.kind === 'problem') return { tone: 'warning', text: state.message, link: null }
-  const where = origins.length ? origins.join(copyOf(listenerCopy).separator) : copyOf(listenerCopy).noLan
-  return {
-    tone: 'info',
-    text: copyOf(listenerCopy).lanAddresses(where),
-    link: null,
-  }
 }
 
 function listenOn(server: Server, port: number, host: string) {
@@ -97,12 +85,8 @@ export class ConsoleListener {
     return this.#host
   }
 
-  origins() {
-    return this.#state.kind === 'on' ? lanOrigins(this.#port, this.#interfaces) : []
-  }
-
-  note() {
-    return lanNote(this.#state, this.origins())
+  directOrigins() {
+    return directOrigins(this.#port, this.#interfaces)
   }
 
   onChange(listener: () => void) {

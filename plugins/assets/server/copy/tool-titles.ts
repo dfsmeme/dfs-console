@@ -6,11 +6,13 @@ export const toolTitlesCopy = bilingual({
     findAssets: '找素材',
     viewAssetInfo: '看素材的信息',
     viewAssetFrames: '看素材的画面',
+    andMore: (shown: string, total: number) => `${shown} 等 ${total} 个`,
   },
   en: {
     transcribe: 'Transcribe audio',
     findAssets: 'Find assets',
     viewAssetInfo: 'View asset info',
     viewAssetFrames: 'View asset frames',
+    andMore: (shown: string, total: number) => `${shown} and ${total - 2} more`,
   },
 })

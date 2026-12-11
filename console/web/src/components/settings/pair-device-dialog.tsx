@@ -1,6 +1,6 @@
 import { localized } from '@dfs/contracts'
-import { Check, Copy, QrCode, RotateCw, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { QrCode, RotateCw, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { ErrorText } from '@/components/error-text'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -13,62 +13,69 @@ import {
   DialogPopup,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Radio, RadioGroup } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { api } from '@/lib/api'
-import { copyText } from '@/lib/located-files'
-import { PAIRING_LINK_LABELS, pairingExpiry } from '@/lib/pairing'
+import { ADDRESS_LABELS, AUDIENCE_LABELS, pairingExpiry, qrSvgDataUrl } from '@/lib/pairing'
 import type { PairingLink, PairingOffer } from '../../../../shared/api'
 import { pairDeviceDialogCopy } from '../../copy/components/settings/pair-device-dialog'
 import { useCopy } from '../../lib/language'
+import { CopyButton } from './copy-button'
 
 type OfferState = { kind: 'loading' } | { kind: 'failed'; error: string } | { kind: 'ready'; offer: PairingOffer }
 
-function CopyButton({ text, label }: { text: string; label: string }) {
+function linkLabel(link: PairingLink) {
+  return `${localized(ADDRESS_LABELS[link.kind])} · ${localized(AUDIENCE_LABELS[link.audience])}`
+}
+
+function AddressChoice({
+  links,
+  selected,
+  onSelect,
+}: {
+  links: PairingLink[]
+  selected: number
+  onSelect: (index: number) => void
+}) {
   const tx = useCopy(pairDeviceDialogCopy)
 
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1500)
-    return () => clearTimeout(timer)
-  }, [copied])
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => void copyText(text).then(setCopied)}
-      aria-label={label}
-      data-copy={label}
+    <RadioGroup
+      aria-label={tx.address}
+      value={String(selected)}
+      onValueChange={(value) => onSelect(Number(value))}
+      className="gap-2"
+      data-pairing-addresses
     >
-      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      {copied ? tx.copied : tx.copy}
-    </Button>
+      {links.map((link, index) => (
+        <Label
+          key={link.address}
+          className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 has-data-checked:border-primary/48 has-data-checked:bg-accent/50"
+          data-pairing-address={link.kind}
+        >
+          <Radio value={String(index)} className="mt-0.5" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-foreground text-sm">{linkLabel(link)}</span>
+            <span className="truncate font-mono text-muted-foreground text-xs">{link.address}</span>
+          </span>
+        </Label>
+      ))}
+    </RadioGroup>
   )
 }
 
-function LinkBlock({ link, primary }: { link: PairingLink; primary: boolean }) {
-  const tx = useCopy(pairDeviceDialogCopy)
-
+function CopyLine({ text, label, ...props }: { text: string; label: string; [data: `data-${string}`]: boolean }) {
   return (
-    <div className="flex flex-col gap-2" data-pairing-link={link.kind}>
-      <p className="font-medium text-foreground text-sm">{localized(PAIRING_LINK_LABELS[link.kind])}</p>
-      {primary ? (
-        <img
-          className="mx-auto size-48 rounded-lg border bg-white p-2"
-          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.qrSvg)}`}
-          alt={tx.qr}
-          data-pairing-qr
-        />
-      ) : null}
-      <div className="flex items-center gap-2">
-        <code
-          className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 font-mono text-foreground text-xs"
-          title={link.url}
-        >
-          {link.url}
-        </code>
-        <CopyButton text={link.url} label={tx.copyLabel(localized(PAIRING_LINK_LABELS[link.kind]))} />
-      </div>
+    <div className="flex items-center gap-2">
+      <code
+        className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 font-mono text-foreground text-xs"
+        title={text}
+        {...props}
+      >
+        {text}
+      </code>
+      <CopyButton text={text} label={label} />
     </div>
   )
 }
@@ -76,10 +83,12 @@ function LinkBlock({ link, primary }: { link: PairingLink; primary: boolean }) {
 function OfferBody({ offer }: { offer: PairingOffer }) {
   const tx = useCopy(pairDeviceDialogCopy)
 
-  const [primary, ...others] = offer.links
+  const [selected, setSelected] = useState(0)
+  const link = offer.links[selected] ?? offer.links[0]
+  const tailnetUsable = offer.links.some((candidate) => candidate.kind === 'tailnet')
   return (
     <div className="flex flex-col gap-5">
-      {offer.tailnetProblem ? (
+      {offer.tailnetProblem && !tailnetUsable ? (
         <Alert variant="warning" data-pairing-tailnet-problem>
           <TriangleAlert />
           <AlertDescription>
@@ -87,7 +96,28 @@ function OfferBody({ offer }: { offer: PairingOffer }) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {primary ? <LinkBlock link={primary} primary /> : null}
+      {offer.links.length > 1 ? <AddressChoice links={offer.links} selected={selected} onSelect={setSelected} /> : null}
+      {link ? (
+        <div className="flex flex-col gap-2" data-pairing-link={link.kind}>
+          {offer.links.length === 1 ? <p className="font-medium text-foreground text-sm">{linkLabel(link)}</p> : null}
+          {link.qrSvg ? (
+            <img
+              className="mx-auto size-48 rounded-lg border bg-white p-2"
+              src={qrSvgDataUrl(link.qrSvg)}
+              alt={tx.qr}
+              data-pairing-qr
+            />
+          ) : null}
+          <p className="font-medium text-foreground text-sm">{tx.link}</p>
+          <CopyLine text={link.url} label={tx.copyLink} data-pairing-url />
+        </div>
+      ) : null}
+      {link ? (
+        <div className="flex flex-col gap-2">
+          <p className="font-medium text-foreground text-sm">{tx.openAfter}</p>
+          <CopyLine text={link.address} label={tx.copyAddress} data-pairing-open />
+        </div>
+      ) : null}
       <div className="flex flex-col gap-2">
         <p className="font-medium text-foreground text-sm">{tx.code}</p>
         <div className="flex items-center gap-2">
@@ -99,14 +129,8 @@ function OfferBody({ offer }: { offer: PairingOffer }) {
           </span>
           <CopyButton text={offer.code} label={tx.copyCode} />
         </div>
-        <p className="text-muted-foreground text-xs">
-          {tx.openOn} {offer.origin}
-          {tx.enterOn}
-        </p>
+        <p className="text-muted-foreground text-xs">{tx.codeHint}</p>
       </div>
-      {others.map((link) => (
-        <LinkBlock key={link.url} link={link} primary={false} />
-      ))}
       <p className="text-muted-foreground text-xs" data-pairing-expiry>
         {pairingExpiry(offer.expiresAt)}
         {tx.oneUse}
