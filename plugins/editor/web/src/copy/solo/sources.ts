@@ -14,7 +14,7 @@ export const sourcesCopy = bilingual({
     otherUpload: '非项目内上传',
     assetId: '素材 ID',
     source: '来源',
-    location: '放在',
+    location: '位置',
     projectFile: '工程内文件',
     notInLibraryTail: '，不在素材库中',
     hfProject: (dir: string) => `HyperFrames 工程 ${dir ? `${dir}/` : '根目录'}`,

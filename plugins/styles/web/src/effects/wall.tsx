@@ -168,7 +168,6 @@ export function EffectsWall({ revision }: { revision: number }) {
         </ScrollArea>
       ) : items ? (
         <AreaNone title={copy.empty} icon={<Sparkles />}>
-          <p className="max-w-96 text-center text-muted-foreground text-sm">{copy.emptyHint}</p>
           <Button size="lg" onClick={create} data-new-effect-button>
             <Plus />
             {copy.newEffect}

@@ -14,9 +14,9 @@ describe('出错说明和详情', () => {
   })
 
   it('这一轮出错时，中文的原因照写，英文的原始报错收进详情', () => {
-    expect(turnErrorText('工作台重启了，这一轮没有做完')).toBe('本轮出错：工作台重启了，这一轮没有做完')
+    expect(turnErrorText('工作台重启了，这一轮没有做完')).toBe('本轮失败：工作台重启了，这一轮没有做完')
     expect(errorParts(turnErrorText('Claude Code process exited with code 1'))).toEqual({
-      message: '本轮出错，请重新发送',
+      message: '本轮失败，请重新发送',
       detail: 'Claude Code process exited with code 1',
     })
   })

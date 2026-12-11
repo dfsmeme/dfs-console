@@ -27,11 +27,11 @@
       "name": "previewWidth",
       "label": {
         "zh": "视频压缩版的长边",
-        "en": "Long edge of video previews"
+        "en": "Long edge of compressed videos"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -46,11 +46,11 @@
       "name": "previewBitrate",
       "label": {
         "zh": "视频压缩版的码率上限",
-        "en": "Max bitrate of video previews"
+        "en": "Max bitrate of compressed videos"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",

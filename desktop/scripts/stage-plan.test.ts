@@ -2,9 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { builderConfig, DEB_DEPENDS } from './builder-config.ts'
 import {
+  buildMachinePaths,
   consoleRuntimeFile,
+  filesMentioning,
   pluginRuntimeFile,
+  pnpmLeftovers,
   remotionLeftovers,
   stageAppManifest,
   stagedDependencies,
@@ -146,5 +150,51 @@ describe('runtime files', () => {
       expect(consoleRuntimeFile(edition)(path.slice('console/'.length))).toBe(true)
     }
     expect(thirdPartyListOf('release')).toBe('console/dist-release/web/third-party.json')
+  })
+})
+
+describe('本机路径', () => {
+  let dir = ''
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  it('找出 pnpm 留下的 .modules.yaml 和包自己的 .bin，顶层的 .bin 留着', () => {
+    dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    const nodeModules = join(dir, 'node_modules')
+    mkdirSync(join(nodeModules, '.bin'), { recursive: true })
+    mkdirSync(join(nodeModules, 'esbuild', 'node_modules', '.bin'), { recursive: true })
+    expect(pnpmLeftovers(nodeModules).map((path) => path.slice(nodeModules.length + 1))).toEqual([
+      '.modules.yaml',
+      'esbuild/node_modules/.bin',
+    ])
+  })
+
+  it('查出写着构建机家目录的文件，别人的家目录不算', () => {
+    dir = mkdtempSync(join(tmpdir(), 'stage-'))
+    mkdirSync(join(dir, 'a'))
+    writeFileSync(join(dir, 'a', 'leak.sh'), 'NODE_PATH=/home/u/.cache/pnpm')
+    writeFileSync(join(dir, 'a', 'other.map'), '"/home/owner/work/x.ts" "/home/user/x"')
+    const needles = buildMachinePaths('/srv/repo', '/home/u')
+    expect(needles).toEqual(['/home/u/', '/srv/repo/'])
+    expect(filesMentioning(dir, needles)).toEqual(['a/leak.sh'])
+    expect(buildMachinePaths('/srv/repo', '/')).toEqual(['/srv/repo/'])
+  })
+})
+
+describe('builderConfig', () => {
+  const options = { desktopDir: '/d', stageDir: '/s', edition: 'release' as const }
+
+  it('Linux 的安装目录不带空格，开始菜单里照旧叫 DFS Console', () => {
+    const linux = builderConfig({ ...options, platform: 'linux' })
+    expect(linux.productName).toBe('dfs-console')
+    expect(linux.linux?.desktop).toEqual({ entry: { Name: 'DFS Console' } })
+    expect(builderConfig({ ...options, platform: 'mac' }).productName).toBe('DFS Console')
+  })
+
+  it('deb 依赖带上 ALSA 的新旧两个包名和 libatomic1，推荐中文字体', () => {
+    const deb = builderConfig({ ...options, platform: 'linux' }).deb
+    expect(deb?.depends).toEqual(DEB_DEPENDS)
+    expect(DEB_DEPENDS).toContain('libasound2t64 | libasound2')
+    expect(DEB_DEPENDS).toContain('libatomic1')
+    expect(deb?.recommends).toContain('fonts-noto-cjk')
   })
 })

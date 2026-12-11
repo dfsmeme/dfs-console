@@ -37,7 +37,7 @@ describe('整理记录的写法', () => {
     const flagged = { ...entry('edit', '00_索引.md', '00_索引.md'), restored: true, carry: 'new' as const }
     const plain = { ...entry('edit', '01_定位.md', '01_定位.md'), carry: 'new' as const }
     expect(restoredSummary({ entries: [flagged, plain] })).toBe(
-      '1 处负责人上次恢复过原样：新原件里这个文件变了，助手照新原件又整理了，看一下要不要再恢复',
+      '1 处负责人上次恢复过原样：新原件里这个文件已变更，助手已按新原件重新整理，确认是否再次恢复',
     )
     expect(restoredSummary({ entries: [plain] })).toBeNull()
     expect(groupEntries([flagged, plain]).map((group) => group.entries.length)).toEqual([1, 1])

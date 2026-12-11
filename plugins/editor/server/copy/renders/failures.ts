@@ -6,7 +6,7 @@ export const renderFailuresCopy = bilingual({
     exitCode: (exitCode: string | number | null | undefined) => `（退出码 ${exitCode}）`,
     crashed: (exit: string | number | null | undefined) => `出片进程异常退出${exit}，详见日志`,
     stageFailed: (stage: string | number | null | undefined, exit: string | number | null | undefined) =>
-      `「${stage}」阶段出错${exit}，详见日志`,
+      `「${stage}」阶段失败${exit}，详见日志`,
   },
   en: {
     interrupted:

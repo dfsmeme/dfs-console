@@ -28,14 +28,14 @@ export const registryCopy = bilingual({
     notInstalled: (id: string | number | null | undefined) => `${id} is not installed on this machine`,
     runToUpdate: (command: string | number | null | undefined, id: string | number | null | undefined) =>
       `Run ${command} in a terminal to update ${id}`,
-    updateWithTool: (id: string | number | null | undefined) => `Update ${id} with the tool you installed it with`,
+    updateWithTool: (id: string | number | null | undefined) => `Update ${id} with the tool that installed it`,
     installedWith: (
       id: string | number | null | undefined,
       method: string | number | null | undefined,
       display: string | number | null | undefined,
     ) => `${id} was installed with ${method}. Run ${display} in a terminal to update`,
     unknownMethod: (id: string | number | null | undefined) =>
-      `Can't tell how ${id} was installed. Update it with the tool you installed it with`,
+      `Can't tell how ${id} was installed. Update with the tool that installed it`,
     running: (display: string | number | null | undefined) => `Running ${display}`,
     checkingVersion: 'Checking the installed version',
     updated: (version: string | number | null | undefined) =>

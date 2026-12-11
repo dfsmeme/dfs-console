@@ -26,12 +26,12 @@ describe('projectEngine', () => {
     expect(projectEngine('{"id":"x"}', isDir)).toMatchObject({
       ok: false,
       kind: 'unknown-engine',
-      reason: '.dfs/project.json 里没写引擎和工程目录',
+      reason: '.dfs/project.json 里未写引擎和工程目录',
       canChoose: true,
     })
     expect(projectEngine('{"engine":"flash","engineDir":"video"}', isDir)).toMatchObject({
       kind: 'unknown-engine',
-      reason: '.dfs/project.json 里引擎 flash 不认识（只认 remotion、hyperframes）',
+      reason: '.dfs/project.json 里不支持引擎 flash（支持 remotion、hyperframes）',
     })
     expect(projectEngine('{"engine":"remotion","engineDir":"gone"}', isDir)).toMatchObject({
       kind: 'dir-missing',
@@ -40,7 +40,7 @@ describe('projectEngine', () => {
     expect(projectEngine('{"engine":"remotion","engineDir":"../x"}', isDir)).toMatchObject({ kind: 'dir-missing' })
     expect(projectEngine('{"engine":"remotion"}', isDir)).toMatchObject({
       kind: 'dir-missing',
-      reason: '.dfs/project.json 里没写工程目录',
+      reason: '.dfs/project.json 里未写工程目录',
     })
   })
 })

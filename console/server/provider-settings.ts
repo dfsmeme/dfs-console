@@ -212,7 +212,6 @@ export function defineProviderSettings(settings: Settings, { secrets, home = hom
         key: key('homePath'),
         section: PROVIDERS_SECTION,
         label: bothOf(providerSettingsCopy, 'configDir'),
-        ...(provider === 'codex' ? { description: bothOf(providerSettingsCopy, 'configDirDescription') } : {}),
         input: {
           type: 'string',
           maxLength: 1024,

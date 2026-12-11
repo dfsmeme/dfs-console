@@ -1,7 +1,6 @@
 import { localized } from '@dfs/contracts'
 import { CircleCheck, CircleDashed, CircleX, ExternalLink, FolderOpen } from 'lucide-react'
 import { ErrorText } from '@/components/error-text'
-import { Link } from '@/lib/router'
 import type { OnboardingItem, OnboardingReport } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
 import { onboardingChecksCopy } from '../copy/components/onboarding-checks'
@@ -30,7 +29,6 @@ export function OnboardingItemRow({ item, className = 'px-4' }: { item: Onboardi
           {item.found ? <span className="text-muted-foreground text-xs">{item.found}</span> : null}
           {!item.ok && item.optional ? <span className="text-muted-foreground text-xs">{copy.optional}</span> : null}
         </div>
-        <p className="break-keep wrap-break-word text-muted-foreground text-xs leading-normal">{item.purpose}</p>
         {item.ok ? null : (
           <>
             <p
@@ -88,13 +86,6 @@ export function ProjectsDirRow({
             <ErrorText text={report.projectsDir.problem} />
           </p>
         ) : null}
-        <p className="text-muted-foreground text-xs">
-          {copy.changePrefix}
-          <Link to="/settings/general" className="mx-0.5 text-foreground underline-offset-2 hover:underline">
-            {copy.settingsGeneral}
-          </Link>
-          {copy.changeSuffix}
-        </p>
       </div>
     </div>
   )

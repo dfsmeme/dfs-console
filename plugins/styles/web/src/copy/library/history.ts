@@ -17,7 +17,7 @@ export const historyCopy = bilingual({
     quoted: (section: string | number | null | undefined) => `「${section}」`,
     unattached: '不挂',
     added: '加',
-    fileChanged: '换了文件',
+    fileChanged: '更换文件',
     captionOf: (example: string | number | null | undefined) => `${example} 的说明`,
     empty: '（空）',
     sectionOf: (example: string | number | null | undefined) => `${example} 挂的节`,

@@ -46,7 +46,7 @@ export const libraryCopy = bilingual({
     loading: 'Loading the asset library…',
     listFailed: "Couldn't load the asset list",
     noMatch: 'No matching assets',
-    handOffFailed: "Couldn't hand it to the agent",
+    handOffFailed: "Couldn't send to agent",
     gone: 'The asset no longer exists',
     copiedId: 'Asset ID copied',
     copyFailed: "Couldn't copy: the browser blocked clipboard access",

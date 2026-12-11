@@ -16,9 +16,11 @@ export function OnboardingSettingsPanel() {
   const home = useCachedProjectList()?.home ?? null
   return (
     <>
-      <p className="break-keep wrap-break-word text-muted-foreground text-sm leading-relaxed" data-onboarding-summary>
-        {report ? copy.description(onboardingSummary(report.items)) : copy.summary}
-      </p>
+      {report ? (
+        <p className="break-keep wrap-break-word text-muted-foreground text-sm leading-relaxed" data-onboarding-summary>
+          {onboardingSummary(report.items)}
+        </p>
+      ) : null}
       <SettingsSection
         title={copy.programs}
         headerAction={

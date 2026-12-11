@@ -411,7 +411,7 @@ describe('给助手的工具', () => {
       lines: ['另一边接上了全部的表格', '多维表格'],
     })
     expect(panelOf(s, 'hub2').lines[0]?.take).toBeUndefined()
-    expect(changed.removed).toEqual(['分镜 hub2 的「另一边接上了全部的表格」改了字，去掉了它原来的录音段'])
+    expect(changed.removed).toEqual(['分镜 hub2 的「另一边接上了全部的表格」已改字，原录音段已移除'])
     await expect(
       call(TOOL.updatePanel, {
         panel: 'hub2',

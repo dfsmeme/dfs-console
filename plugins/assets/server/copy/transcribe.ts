@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const transcribeCopy = bilingual({
   zh: {
-    interrupted: '插件停了，转写被打断',
-    failed: '转写没成功',
-    failedWith: (message: string | number | null | undefined) => `转写没成功：${message}`,
+    interrupted: '插件已停止，转写中断',
+    failed: '转写失败',
+    failedWith: (message: string | number | null | undefined) => `转写失败：${message}`,
     workerExited: (reason: string, detail: string) => `转写进程意外退出（${reason}）${detail ? `：${detail}` : ''}`,
     exitCode: (code: number | null) => `退出码 ${code}`,
   },

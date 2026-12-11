@@ -348,7 +348,6 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
               {copy.skipped((done ?? handed)?.skipped.length ?? 0)}
             </DialogDescription>
           ) : null}
-          {done || handed || asking ? null : <DialogDescription>{copy.intro}</DialogDescription>}
           {asking ? (
             <DialogDescription data-import-existing={asking.existing.version}>
               {copy.sameId}

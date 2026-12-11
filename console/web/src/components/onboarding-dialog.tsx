@@ -39,10 +39,7 @@ export function OnboardingDialog() {
       <DialogPopup className="sm:max-w-lg" initialFocus={start} data-onboarding-dialog>
         <DialogHeader>
           <DialogTitle>{copy.welcome}</DialogTitle>
-          <DialogDescription>
-            {report ? onboardingSummary(report.items) : copy.checking}
-            {copy.noInstall}
-          </DialogDescription>
+          <DialogDescription>{report ? onboardingSummary(report.items) : copy.checking}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="divide-y">
           {report?.items.map((item) => (

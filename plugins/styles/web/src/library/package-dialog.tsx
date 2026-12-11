@@ -117,9 +117,9 @@ export function PackageDialog({
       <DialogPopup showCloseButton={false} className="sm:max-w-xl" data-package-dialog={phase.kind}>
         <DialogHeader>
           <DialogTitle>{handed ? copy.handedTitle : copy.title}</DialogTitle>
-          <DialogDescription data-skipped-title={handed ? true : undefined}>
-            {handed ? copy.skipped(handed.skipped.length) : copy.intro(style.version)}
-          </DialogDescription>
+          {handed ? (
+            <DialogDescription data-skipped-title>{copy.skipped(handed.skipped.length)}</DialogDescription>
+          ) : null}
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
           {handed ? (

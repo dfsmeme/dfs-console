@@ -145,6 +145,6 @@ export const statusCopy = bilingual({
       `Manifest: ${problemsCount} lines not recognized`,
     pullFailed: (path: string, error: string | null) => `${path}: pull failed: ${error ?? 'unknown reason'}`,
     notPulled: (path: string, standalone: boolean, error: string | null) =>
-      `${path}: not pulled. ${standalone ? "Can't reach the asset library when running standalone" : `Can't reach the asset library (${error ?? 'unknown reason'})`}`,
+      `${path}: not pulled. ${standalone ? "Can't connect to the asset library when running standalone" : `Can't connect to the asset library (${error ?? 'unknown reason'})`}`,
   },
 })

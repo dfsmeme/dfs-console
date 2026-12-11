@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Arch, build, type Configuration, Platform } from 'electron-builder'
 import { EDITIONS, type Edition } from '../src/launch.ts'
 import { builderConfig, type TargetPlatform } from './builder-config.ts'
-import { stageDirOf } from './stage-plan.ts'
+import { buildMachinePaths, filesMentioning, stageDirOf } from './stage-plan.ts'
 
 const desktopDir = new URL('../', import.meta.url).pathname
 
@@ -26,10 +26,20 @@ if (!existsSync(join(stageDir, 'app', 'package.json'))) {
   throw new Error(`没有暂存目录 ${stageDir}：先运行 pnpm stage --edition ${edition}`)
 }
 
-const config: Configuration = builderConfig({ desktopDir, stageDir, edition })
+const config: Configuration = builderConfig({ desktopDir, stageDir, edition, platform })
 const artifacts = await build({
   targets: (platform === 'mac' ? Platform.MAC : Platform.LINUX).createTarget(null, arch),
   config,
   publish: 'never',
 })
 for (const artifact of artifacts) console.log(artifact)
+
+const outDir = config.directories?.output ?? ''
+const needles = buildMachinePaths(join(desktopDir, '..'))
+const leaks = readdirSync(outDir, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .flatMap((entry) => filesMentioning(join(outDir, entry.name), needles).map((file) => `${entry.name}/${file}`))
+if (leaks.length) {
+  console.error(`安装包里有本机的路径（${needles.join('、')}）：\n${leaks.join('\n')}`)
+  process.exit(1)
+}

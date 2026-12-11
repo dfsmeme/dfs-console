@@ -9,7 +9,7 @@ export const pathsCopy = bilingual({
       `无法读取目录（${value}）：${shown}`,
     noRead: (shown: string | number | null | undefined) => `无法读取目录（没有权限）：${shown}`,
     noWrite: (shown: string | number | null | undefined) => `无法写入目录（没有权限）：${shown}`,
-    unknownReason: '未知原因',
+    unknownReason: '原因未知',
   },
   en: {
     notAbsolute: 'Enter an absolute path (starting with / or ~)',

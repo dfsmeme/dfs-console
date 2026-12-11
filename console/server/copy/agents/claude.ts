@@ -3,23 +3,22 @@ import { bilingual } from '@dfs/contracts'
 export const claudeCopy = bilingual({
   zh: {
     settingsChanged: 'Claude 的设置已更改，从本轮起按新设置重新开启会话',
-    releaseNeedsKey:
-      '发布版的 Claude 要用你自己的 API key 或云厂商：在设置的 Provider › Claude 里选好登录方式、填好再用',
+    releaseNeedsKey: '发布版的 Claude 要用 API key 或云厂商：在设置 › Provider › Claude 选好登录方式并填写',
     badCommand: (command: string | number | null | undefined) =>
       `找不到设置里的可执行文件 ${command}或无法执行：请在设置中改为本机安装的 claude`,
     notInstalled: (claudeInstallCommand: string | number | null | undefined) =>
       `本机未安装 claude：在终端中安装 Claude Code（${claudeInstallCommand}）`,
     authUnusable: (mode: string | number | null | undefined) =>
-      `Claude 用不了设置里的${mode}：在设置的 Provider › Claude 里检查填的值，改好后点"重新检查"`,
+      `Claude 无法使用设置里的${mode}：在设置 › Provider › Claude 检查并修改，再点"重新检查"`,
     authMissing: (mode: string | number | null | undefined, value: string | number | null | undefined) =>
-      `登录方式是${mode}，还没填${value}：在设置的 Provider › Claude 里填好再用`,
+      `登录方式是${mode}，还没填${value}：在设置 › Provider › Claude 填好再用`,
     apiKey: (apiKeySource: string | number | null | undefined) => `API key（${apiKeySource}）`,
     noApiKey: '没有 API key',
     noAccountInfo: '没有报登录信息',
     authMismatch: (mode: string | number | null | undefined, reported: string | number | null | undefined) =>
-      `Claude 没有用上设置里的${mode}（claude 报的是：${reported}）：看看 ~/.claude/settings.json 的 env、apiKeyHelper 是不是盖过了它`,
+      `Claude 未使用设置里的${mode}（claude 报告：${reported}）：检查 ~/.claude/settings.json 的 env、apiKeyHelper 是否覆盖`,
     gateway: '企业网关',
-    turnFailed: (subtype: string | number | null | undefined) => `Claude 本轮出错（${subtype}）`,
+    turnFailed: (subtype: string | number | null | undefined) => `Claude 本轮失败（${subtype}）`,
     turnRunning: '上一轮尚未结束',
     authModeTimeout: '检查 Claude 登录方式超时',
     modeDowngraded: (requested: string | number | null | undefined, actual: string | number | null | undefined) =>
@@ -35,7 +34,7 @@ export const claudeCopy = bilingual({
   en: {
     settingsChanged: 'Claude settings changed. A new session starts with the new settings from this turn',
     releaseNeedsKey:
-      'The release build of Claude needs your own API key or a cloud provider. Choose the sign-in method and fill it in under Settings › Provider › Claude',
+      'The release build of Claude needs an API key or a cloud provider. Choose the sign-in method and fill it in under Settings › Provider › Claude',
     badCommand: (command: string | number | null | undefined) =>
       `The executable ${command} from Settings can't be found or run. Change it in Settings to the claude installed on this machine`,
     notInstalled: (claudeInstallCommand: string | number | null | undefined) =>

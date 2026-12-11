@@ -118,7 +118,7 @@ describe('转写', () => {
       throw new Error('ffmpeg 读不了')
     }
     const transcriber = new Transcriber({ cacheDir: dir, models: readyModels(dir), source: () => 'x', run })
-    expect(await transcriber.view(record('a'), 1000)).toEqual({ state: 'failed', error: '转写没成功：ffmpeg 读不了' })
+    expect(await transcriber.view(record('a'), 1000)).toEqual({ state: 'failed', error: '转写失败：ffmpeg 读不了' })
     expect(tries).toBe(1)
     await transcriber.view(record('a'), 1000)
     expect(tries).toBe(2)

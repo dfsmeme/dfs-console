@@ -567,7 +567,7 @@ describe('风格提议', () => {
     const added = library.detail(style.id)?.examples.at(-1)
     expect(added).toMatchObject({ source: 'added', section: 'look', caption: '认可的关键帧', counter: false })
     expect(added?.name).toContain('out.mp4-第2秒')
-    expect(library.adopt(rule?.id ?? '')).toMatchObject({ ok: false, error: '这条已经采纳了' })
+    expect(library.adopt(rule?.id ?? '')).toMatchObject({ ok: false, error: '这条已采纳' })
     const listed = (await call(LIST_STYLE_PROPOSALS, { id: style.id, status: 'adopted' })).json()
     expect(listed.total).toBe(3)
   })
@@ -619,7 +619,7 @@ describe('风格提议', () => {
     const body = made.json()
     expect(body.refused).toEqual([
       { item: 2, reason: expect.stringContaining('没有示例 ex_gone') },
-      { item: 3, reason: expect.stringContaining('资料里的示例不能删') },
+      { item: 3, reason: expect.stringContaining('资料示例无法删除') },
     ])
     const [removal, caption] = library.proposals({ batch: body.batch })
     expect(removal).toMatchObject({ find: exampleId, exampleId, current: '不要这样：粒子全没了', stale: false })

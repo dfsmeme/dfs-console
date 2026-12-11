@@ -13,8 +13,8 @@ export const jumpCopy = bilingual({
   },
   en: {
     cantOpenCode: (path: string | number | null | undefined) =>
-      `Editor can't open code file ${path}: Editor only locates videos, audio and images in the video. Hand code to the agent in a chat`,
-    andMore: (unknownCount: string | number | null | undefined) => `and ${unknownCount} more`,
+      `Editor can't open code file ${path}: Editor only locates videos, audio and images in the video. Ask the agent to edit code in a chat`,
+    andMore: (unknownCount: string | number | null | undefined) => ` and ${unknownCount} more`,
     badParams: (value: string | number | null | undefined, more: string | number | null | undefined) =>
       `Unrecognized locate parameters ${value}${more}: Editor supports only file (path in the project), use (timeline clip) and shot (storyboard shot ID)`,
     noFile: "The locate parameters are missing file, so the file can't be found",

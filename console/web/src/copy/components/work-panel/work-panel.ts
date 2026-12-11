@@ -42,7 +42,7 @@ export const workPanelCopy = bilingual({
     parenEnd: ')',
     panelTabs: 'Work panel tabs',
     newTabBtn: 'New tab',
-    waiting: 'Waiting for you',
+    waiting: 'Waiting for reply',
     working: 'The agent is working',
     restoreShow: (value: string | number | null | undefined) => `Restore and show the chat${value}`,
     maximize: 'Maximize work panel',

@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const proposalsCopy = bilingual({
   zh: {
     handledCount: (n: number) => `处理过的 ${n} 条`,
-    stale: '这一节改过了，要改的那段已经不在',
+    stale: '这一节已修改，要改的那段已不存在',
     chat: '对话',
     open: '「',
     close: '」',
@@ -16,7 +16,7 @@ export const proposalsCopy = bilingual({
     adopt: '采纳',
     editAdopt: '改字后采纳',
     cancel: '取消',
-    reject: '不要',
+    reject: '拒绝',
     retry: '重试',
     loading: '正在读取…',
     proposals: '提议',
@@ -37,7 +37,7 @@ export const proposalsCopy = bilingual({
     adopt: 'Adopt',
     editAdopt: 'Edit and adopt',
     cancel: 'Cancel',
-    reject: 'Reject',
+    reject: 'Decline',
     retry: 'Retry',
     loading: 'Loading…',
     proposals: 'Proposals',

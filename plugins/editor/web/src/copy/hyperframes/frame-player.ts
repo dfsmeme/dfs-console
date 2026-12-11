@@ -6,7 +6,7 @@ export const framePlayerCopy = bilingual({
     compositionFailed: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
       `合成 ${value} 载入失败：${value2}`,
     scriptFailed: (value: string | number | null | undefined) => `脚本 ${value} 载入失败`,
-    audioBlocked: '播放失败：浏览器阻止了声音，点击播放键重试',
+    audioBlocked: '播放失败：浏览器阻止声音，点击播放键重试',
     mediaFailed: (asset: string | null) => `${asset ?? '音视频'} 载入失败`,
   },
   en: {

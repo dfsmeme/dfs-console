@@ -45,14 +45,14 @@ export const CLAUDE_CREDENTIAL_FIELDS: Record<ClaudeKeyMode, readonly ClaudeCred
       label: bothOf(claudeAuthCopy, 'awsProfile'),
       sensitive: false,
       required: false,
-      placeholder: bothOf(claudeAuthCopy, 'awsDefault'),
+      placeholder: '',
     },
     {
       name: 'AWS_BEARER_TOKEN_BEDROCK',
       label: 'Bedrock API key',
       sensitive: true,
       required: false,
-      placeholder: bothOf(claudeAuthCopy, 'awsCredentials'),
+      placeholder: '',
     },
   ],
   vertex: [
@@ -84,7 +84,7 @@ export const CLAUDE_CREDENTIAL_FIELDS: Record<ClaudeKeyMode, readonly ClaudeCred
       label: 'API key',
       sensitive: true,
       required: false,
-      placeholder: bothOf(claudeAuthCopy, 'entra'),
+      placeholder: '',
     },
   ],
 }

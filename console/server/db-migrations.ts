@@ -217,7 +217,7 @@ export function prepareDatabase(options: {
         }
       }
       lines.push(copyOf(dbMigrationsCopy).fallback)
-      return { ok: false, kind: 'failed', message: lines.join(''), dbVersion: from, appVersion, backup }
+      return { ok: false, kind: 'failed', message: lines.join('\n'), dbVersion: from, appVersion, backup }
     }
   }
   return {

@@ -3,7 +3,7 @@ import type { OnboardingItem } from '../../../shared/api'
 import { missingRequired, onboardingSummary } from './onboarding'
 
 function item(id: OnboardingItem['id'], ok: boolean, optional = false): OnboardingItem {
-  return { id, name: id, ok, optional, found: null, purpose: '', missing: '', links: [] }
+  return { id, name: id, ok, optional, found: null, missing: '', links: [] }
 }
 
 describe('上手检查的说法', () => {
@@ -14,6 +14,6 @@ describe('上手检查的说法', () => {
   })
 
   it('必需的都有了', () => {
-    expect(onboardingSummary([item('git', true), item('tailscale', false, true)])).toBe('必需的都装好了，可以开始用')
+    expect(onboardingSummary([item('git', true), item('tailscale', false, true)])).toBe('必需程序已安装')
   })
 })

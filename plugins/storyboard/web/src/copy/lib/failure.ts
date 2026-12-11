@@ -10,7 +10,7 @@ export const failureCopy = bilingual({
       `分镜插件返回 ${status}：${text}`,
   },
   en: {
-    unreachable: "Can't reach the Storyboard plugin. It may be restarting",
+    unreachable: "Can't connect to the Storyboard plugin. It may be restarting",
     hostSilent: "The console isn't responding",
     retryLater: 'Try again later. If it still fails, refresh the page',
     returned: (status: string | number | null | undefined) => `The Storyboard plugin returned ${status}`,

@@ -351,7 +351,6 @@ function footer() {
   return h(
     'footer',
     { class: 'footer' },
-    h('span', {}, copyOf(appCopy).clientNote),
     h(
       'button',
       { class: 'link-button', 'data-switch-host': true, onClick: () => void api.switchToHost() },
@@ -484,21 +483,13 @@ function revokedView(id: string) {
 }
 
 function chooseView() {
-  const choice = (
-    mode: 'host' | 'client',
-    iconName: IconName,
-    title: string,
-    text: string,
-    points: string[],
-    label: string,
-  ) =>
+  const choice = (mode: 'host' | 'client', iconName: IconName, title: string, text: string, label: string) =>
     h(
       'section',
       { class: 'choice', 'data-choice': mode },
       h('span', { class: 'choice-icon' }, icon(iconName)),
       h('h2', {}, title),
       h('p', {}, text),
-      h('ul', {}, ...points.map((point) => h('li', {}, point))),
       h(
         'button',
         { class: `button${mode === 'client' ? '' : ' primary'}`, onClick: () => void api.choose(mode) },
@@ -512,31 +503,12 @@ function chooseView() {
     h(
       'div',
       { class: 'choose' },
-      h(
-        'div',
-        { class: 'choose-head' },
-        h('h1', {}, copyOf(appCopy).chooseTitle),
-        h('p', {}, copyOf(appCopy).chooseBody),
-      ),
+      h('div', { class: 'choose-head' }, h('h1', {}, copyOf(appCopy).chooseTitle)),
       h(
         'div',
         { class: 'choices' },
-        choice(
-          'host',
-          'server',
-          copyOf(appCopy).hostTitle,
-          copyOf(appCopy).hostBody,
-          [copyOf(appCopy).hostPoint1, copyOf(appCopy).hostPoint2],
-          copyOf(appCopy).beHost,
-        ),
-        choice(
-          'client',
-          'laptop',
-          copyOf(appCopy).clientTitle,
-          copyOf(appCopy).clientBody,
-          [copyOf(appCopy).clientPoint1, copyOf(appCopy).clientPoint2],
-          copyOf(appCopy).beClient,
-        ),
+        choice('host', 'server', copyOf(appCopy).hostTitle, copyOf(appCopy).hostBody, copyOf(appCopy).beHost),
+        choice('client', 'laptop', copyOf(appCopy).clientTitle, copyOf(appCopy).clientBody, copyOf(appCopy).beClient),
       ),
       h('p', { class: 'choose-foot' }, copyOf(appCopy).changeLater),
     ),

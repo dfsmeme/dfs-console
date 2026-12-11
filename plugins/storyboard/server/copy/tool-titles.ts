@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const toolTitlesCopy = bilingual({
   zh: {
     readStoryboard: '读分镜表',
-    readPanels: '读几条分镜',
+    readPanels: '读取分镜',
     addPanels: '加粗分镜',
     editPanel: '改一条粗分镜',
     addShots: '加镜头',
@@ -20,7 +20,7 @@ export const toolTitlesCopy = bilingual({
   },
   en: {
     readStoryboard: 'Read storyboard',
-    readPanels: 'Read storyboards',
+    readPanels: 'Read panels',
     addPanels: 'Add panels',
     editPanel: 'Edit a panel',
     addShots: 'Add shots',

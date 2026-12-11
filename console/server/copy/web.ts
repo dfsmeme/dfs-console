@@ -5,7 +5,7 @@ export const webCopy = bilingual({
     devMode:
       '工作台界面还没打包（没有 console/dist/index.html），这次用 Vite 开发模式提供界面，手机上会慢；在仓库根目录运行 pnpm build 后重启工作台',
     notFound: '没有这个文件',
-    readFailed: '读取界面文件出错',
+    readFailed: '读取界面文件失败',
   },
   en: {
     devMode:

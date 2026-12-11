@@ -173,7 +173,7 @@ describe('库的版本和迁移', () => {
     const steps = MIGRATIONS.length + 2
     expect(opening.message).toContain(`第 ${steps}/${steps} 步"坏掉的一步"`)
     expect(opening.message).toContain('故意失败')
-    expect(opening.message).toContain('已经退回升级前的库')
+    expect(opening.message).toContain('已回退到升级前的库')
     expect(opening.message).toContain(opening.backup ?? '没有备份')
     expect(versionOf(file)).toBe(0)
     const db = new DatabaseSync(file, { readOnly: true })
@@ -194,7 +194,7 @@ describe('库的版本和迁移', () => {
     expect(opening.ok).toBe(false)
     if (opening.ok) return
     expect(opening.kind).toBe('newer')
-    expect(opening.message).toContain(`库是第 ${addNote.version} 版，这个程序只认到第 ${SCHEMA_VERSION} 版`)
+    expect(opening.message).toContain(`库版本 ${addNote.version}，当前只支持到第 ${SCHEMA_VERSION} 版`)
     expect(opening.message).toContain('装回新版本')
     expect(versionOf(file)).toBe(addNote.version)
     expect(readFileSync(file).equals(before)).toBe(true)

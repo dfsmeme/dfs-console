@@ -50,7 +50,7 @@ export const addProjectCopy = bilingual({
     openName: (name: string | number | null | undefined) => `Open ${name}`,
     addName: (name: string | number | null | undefined) => `Add ${name}`,
     add: 'Add',
-    homeDir: "Can't add your home folder or any folder above it",
+    homeDir: "Can't add the home folder or any folder above it",
     added: 'Added',
     videoProject: 'Video project',
     noVideoProject: 'No video project',

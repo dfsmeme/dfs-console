@@ -5,9 +5,9 @@ export const orchestratorCopy = bilingual({
     handOffDepth: (
       maxSubtaskDepth: string | number | null | undefined,
       maxSubtaskDepth2: string | number | null | undefined,
-    ) => `子对话最多 ${maxSubtaskDepth} 层，这个对话已经在第 ${maxSubtaskDepth2} 层，开不了子对话：整页打开再交`,
+    ) => `子对话最多 ${maxSubtaskDepth} 层，这个对话已在第 ${maxSubtaskDepth2} 层，无法新开子对话：整页打开再试`,
     problemPart: (problem: string | number | null | undefined) => `：${problem}`,
-    unusable: ' 用不了',
+    unusable: ' 不可用',
     noAgent: (value: string | number | null | undefined) => `没有配好能用的助手${value}：先在设置里装好、登录一个`,
     handOffEmpty: '交接卡片要有标题和内容',
     noProject: (given: string | number | null | undefined) => `没有工程 ${given}`,

@@ -59,7 +59,7 @@ describe('告诉助手卡片上的处理', () => {
       ],
       name,
     )
-    expect(note?.summary).toBe('风格提议：采纳 2 条，不要 1 条，1 条待处理')
+    expect(note?.summary).toBe('风格提议：采纳 2 条，拒绝 1 条，1 条待处理')
     expect(note?.text.split('\n')).toEqual([
       '负责人在风格提议卡片上处理了「深色粒子风」的提议：',
       '- 采纳 prp_1（规矩，「剪辑」，记为第 4 版）',

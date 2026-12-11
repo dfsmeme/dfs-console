@@ -15,7 +15,7 @@ export const attentionCopy = bilingual({
   en: {
     waitingMany: (waiting: string | number | null | undefined) => `● Waiting (${waiting}) · `,
     waitingOne: '● Waiting · ',
-    waiting: 'Waiting for you',
+    waiting: 'Waiting for reply',
     question: 'Waiting for an answer',
     runCommand: (command: string | number | null | undefined) => `Waiting for approval: run ${command}`,
     editFiles: (changesCount: number) =>

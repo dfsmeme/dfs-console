@@ -118,7 +118,6 @@ export interface OnboardingItem {
   optional: boolean
   ok: boolean
   found: string | null
-  purpose: string
   missing: string
   links: OnboardingLink[]
 }

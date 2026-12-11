@@ -24,7 +24,6 @@ export const agentInstructionsSettingsCopy = bilingual({
     opening: '对话开头的说明',
     versionTitle: '语言',
     version: '查看哪一份',
-    versionDesc: '说明和 skill 有中英两份。新对话按开始时的界面语言用其中一份，之后不换；改界面语言只影响之后开的对话',
   },
   en: {
     console: 'Console',
@@ -49,7 +48,5 @@ export const agentInstructionsSettingsCopy = bilingual({
     opening: 'Chat opening instructions',
     versionTitle: 'Language',
     version: 'Version to view',
-    versionDesc:
-      'Instructions and skills come in Chinese and English. A new chat uses the version of the UI language when it starts and keeps it; changing the UI language only affects chats started later',
   },
 })

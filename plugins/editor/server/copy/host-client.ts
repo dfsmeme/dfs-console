@@ -7,7 +7,7 @@ export const hostClientCopy = bilingual({
     badStatus: (status: string | number | null | undefined) => `响应异常（状态 ${status}）`,
   },
   en: {
-    noAssets: "Can't reach the asset library: available once Editor is open in the console",
+    noAssets: "Can't connect to the asset library: available once Editor is open in the console",
     consoleBad: (status: string | number | null | undefined) => `The console responded unexpectedly (status ${status})`,
     badStatus: (status: string | number | null | undefined) => `Unexpected response (status ${status})`,
   },

@@ -24,7 +24,7 @@ export const renderRunnerCopy = bilingual({
       width2: string | number | null | undefined,
       height2: string | number | null | undefined,
     ) => `合成 ${id}：${width}×${height}，${fps} fps，${durationInFrames} 帧；出 ${width2}×${height2}`,
-    renderFailed: 'Remotion 渲染出错，详见日志',
+    renderFailed: 'Remotion 渲染失败，详见日志',
     noHfCommand: '出片任务缺少 HyperFrames 命令',
     noCommand: (command: string | number | null | undefined) =>
       `未找到命令 ${command}：请安装 Node.js（含 npm、npx）或在工程中安装 hyperframes`,
@@ -42,9 +42,9 @@ export const renderRunnerCopy = bilingual({
     ) => `量到 ${input_i} LUFS，真峰值 ${input_tp} dBTP，响度范围 ${input_lra} LU`,
     mute: '声音是静音，不统一响度',
     normalizeFailed: '统一响度失败，详见日志',
-    normalized: '响度统一好了',
+    normalized: '响度已统一',
     exists: (out: string | number | null | undefined) => `${out} 已存在，请更换成片名`,
-    failed: (error: string | number | null | undefined) => `出片出错：${error}`,
+    failed: (error: string | number | null | undefined) => `出片失败：${error}`,
   },
   en: {
     notInstalled:
@@ -92,6 +92,6 @@ export const renderRunnerCopy = bilingual({
     normalizeFailed: 'Loudness normalization failed. See the log',
     normalized: 'Loudness normalized',
     exists: (out: string | number | null | undefined) => `${out} already exists. Choose another output name`,
-    failed: (error: string | number | null | undefined) => `Render error: ${error}`,
+    failed: (error: string | number | null | undefined) => `Render failed: ${error}`,
   },
 })

@@ -13,7 +13,7 @@ export const projectDeleteCopy = bilingual({
   en: {
     stopFirst: 'Stop chats that are running or waiting for approval first',
     typeName: 'Type the project name to delete it',
-    threads: (threads: number) => `${threads} ${threads === 1 ? 'thread' : 'threads'}`,
+    threads: (threads: number) => `${threads} ${threads === 1 ? 'chat' : 'chats'}`,
     worktrees: (worktreesCount: number) => `${worktreesCount} ${worktreesCount === 1 ? 'worktree' : 'worktrees'}`,
     projectDir: 'Project folder',
     projectDirSize: (dirCount: string | number | null | undefined) => `Project folder ${dirCount}`,

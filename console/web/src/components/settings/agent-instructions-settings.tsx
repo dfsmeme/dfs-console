@@ -257,7 +257,6 @@ function VersionRow({ version, onChange }: { version: Language; onChange: (versi
   return (
     <SettingsRow
       title={copy.version}
-      description={copy.versionDesc}
       control={
         <SegmentedControl size="sm" aria-label={copy.version}>
           {VERSIONS.map((option) => (

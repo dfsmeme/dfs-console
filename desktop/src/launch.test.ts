@@ -1,11 +1,11 @@
+import { loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
 import { describe, expect, it } from 'vitest'
 import {
   busyLabel,
   dataDirOf,
   editionOf,
-  loginShellArgs,
+  isQuitRequest,
   mergePath,
-  parseLoginPath,
   portOf,
   quitWarning,
   serverEnv,
@@ -83,11 +83,20 @@ describe('login shell PATH', () => {
 describe('busy state', () => {
   it('describes running and waiting conversations', () => {
     expect(busyLabel({ running: 0, waiting: 0 })).toBe('没有对话在进行')
-    expect(busyLabel({ running: 2, waiting: 1 })).toBe('2 个对话在进行，1 个在等你回答')
+    expect(busyLabel({ running: 2, waiting: 1 })).toBe('2 个对话在进行，1 个对话等待回应')
   })
 
   it('asks before quitting only while a turn is running', () => {
     expect(quitWarning({ running: 0, waiting: 3 })).toBeNull()
-    expect(quitWarning({ running: 1, waiting: 0 })).toContain('退出会打断')
+    expect(quitWarning({ running: 1, waiting: 0 })).toContain('退出将中断')
+  })
+})
+
+describe('dfs-console --quit', () => {
+  it('认出命令行里的 --quit，别的参数不算', () => {
+    expect(isQuitRequest(['/opt/dfs-console/dfs-console', '--quit'])).toBe(true)
+    expect(isQuitRequest(['/opt/dfs-console/dfs-console', '--no-sandbox', '--quit'])).toBe(true)
+    expect(isQuitRequest(['/opt/dfs-console/dfs-console'])).toBe(false)
+    expect(isQuitRequest(['/opt/dfs-console/dfs-console', '--quiet'])).toBe(false)
   })
 })

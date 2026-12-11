@@ -36,7 +36,7 @@ export const serviceCopy = bilingual({
       `分镜 ${id} 不存在第 ${version} 版`,
     restoreVersion: '恢复版本',
     undoFailed: (ELSEWHERE: string | number | null | undefined) => `撤销失败：${ELSEWHERE}`,
-    undone: (label: string | number | null | undefined) => `撤销了：${label}`,
+    undone: (label: string | number | null | undefined) => `已撤销：${label}`,
     boardLabel: '整份',
     idReused: (value: string | number | null | undefined) =>
       `无法撤销：${value} 在本轮中删除后 ID 已被重新使用，请先删除现有的再撤销`,

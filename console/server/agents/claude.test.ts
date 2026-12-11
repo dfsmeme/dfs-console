@@ -1004,14 +1004,14 @@ describe('Claude 的设置', () => {
 
   it('选了 API key 或云厂商：提示不叫人去终端登录，叫人去设置', () => {
     const auth: ClaudeAuth = { mode: 'bedrock', missing: [] }
-    expect(claudeLoginHint({ configDir: null, auth })).toContain('设置的 Provider › Claude')
+    expect(claudeLoginHint({ configDir: null, auth })).toContain('设置 › Provider › Claude')
     expect(claudeLoginHint({ configDir: null, auth })).not.toContain('claude auth login')
     expect(claudeInstallHint({ command: 'claude', auth })).not.toContain('claude auth login')
     expect(claudeAuthProblem({ mode: 'bedrock', missing: ['区域'] })).toContain('还没填区域')
     expect(claudeAuthProblem({ mode: 'bedrock', missing: [] })).toBeNull()
     expect(claudeAuthProblem({ mode: 'apiKey', missing: ['API key'] })).toBe(
       CLAUDE_SUBSCRIPTION
-        ? '登录方式是API key，还没填API key：在设置的 Provider › Claude 里填好再用'
+        ? '登录方式是API key，还没填API key：在设置 › Provider › Claude 填好再用'
         : claudeReleaseAuthHint(),
     )
     expect(claudeAuthMismatch({ mode: 'bedrock', missing: [] }, { apiKeySource: 'ANTHROPIC_API_KEY' })).toContain(
@@ -1101,7 +1101,7 @@ describe('Claude 的登录方式：API key、云厂商', () => {
     })
     await expect(
       session.startTurn({ turnId: 't', text: '开始', model: 'haiku', permissionMode: 'supervised' }),
-    ).rejects.toThrow('设置的 Provider › Claude')
+    ).rejects.toThrow('设置 › Provider › Claude')
     expect(fake.queries).toHaveLength(0)
   })
 
@@ -1115,7 +1115,7 @@ describe('Claude 的登录方式：API key、云厂商', () => {
     const fake = fakeRunQuery(PROBED_MODELS, SUBSCRIBED)
     const status = await provider(fake.runQuery, {}, { mode: 'apiKey', missing: [] }).status()
     expect(status).toMatchObject({ loggedIn: false, account: null, problemAction: 'settings' })
-    expect(status.problem).toEqual(CLAUDE_SUBSCRIPTION ? expect.stringContaining('没有用上') : claudeReleaseAuthHint())
+    expect(status.problem).toEqual(CLAUDE_SUBSCRIPTION ? expect.stringContaining('未使用') : claudeReleaseAuthHint())
   })
 
   it('云厂商：claude 报的 apiProvider 对上才算登录', async () => {

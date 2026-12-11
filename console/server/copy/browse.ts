@@ -6,7 +6,7 @@ export const browseCopy = bilingual({
       `无法读取目录（${value}）：${home}`,
     notDir: (home: string | number | null | undefined) => `不是目录：${home}`,
     missing: (home: string | number | null | undefined) => `目录不存在：${home}`,
-    unknownReason: '未知原因',
+    unknownReason: '原因未知',
   },
   en: {
     unreadable: (value: string | number | null | undefined, home: string | number | null | undefined) =>

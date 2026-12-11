@@ -15,7 +15,7 @@ export const storageCopy = bilingual({
       `新目录中已有非空的 ${value}，请选择空目录或先移走这些文件`,
     noSpace: (free: string | number | null | undefined, needed: string | number | null | undefined) =>
       `新目录所在磁盘剩余 ${free}，需迁移的文件共 ${needed}`,
-    moveError: '换存储目录时出错：',
+    moveError: '更换存储目录失败：',
     notStopped: (name: string | number | null | undefined, reason: string | number | null | undefined) =>
       `${name}未停止写入（${reason}）`,
     separator: '、',
@@ -45,7 +45,7 @@ export const storageCopy = bilingual({
       `The new folder already has non-empty ${value}. Choose an empty folder or move those files away first`,
     noSpace: (free: string | number | null | undefined, needed: string | number | null | undefined) =>
       `The disk of the new folder has ${free} free, but the files to move total ${needed}`,
-    moveError: 'Error while moving the storage folder:',
+    moveError: 'Failed to move the storage folder:',
     notStopped: (name: string | number | null | undefined, reason: string | number | null | undefined) =>
       `${name} didn't stop writing (${reason})`,
     separator: ', ',

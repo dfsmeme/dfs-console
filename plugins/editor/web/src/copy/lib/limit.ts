@@ -5,6 +5,6 @@ export const limitCopy = bilingual({
     canceled: '已取消',
   },
   en: {
-    canceled: 'Canceled',
+    canceled: 'Cancelled',
   },
 })

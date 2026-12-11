@@ -7,7 +7,9 @@ import {
   type ConsoleToDesktop,
   DATABASE_EXIT_CODE,
   isConsoleMessage,
+  loginShellArgs,
   macFirstOpenNote,
+  parseLoginPath,
   type UpdateState,
 } from '@dfs/contracts/desktop'
 import { app, BrowserWindow, dialog, Menu, nativeImage, session, shell, Tray } from 'electron'
@@ -21,10 +23,9 @@ import {
   type DesktopManifest,
   dataDirOf,
   EDITION_NAMES,
+  isQuitRequest,
   LOCKED_EXIT_CODE,
-  loginShellArgs,
   mergePath,
-  parseLoginPath,
   portOf,
   quitWarning,
   serverEnv,
@@ -467,7 +468,10 @@ function createTray() {
 }
 
 function startHost() {
-  app.on('second-instance', showWindow)
+  app.on('second-instance', (_event, argv) => {
+    if (isQuitRequest(argv)) quitNow()
+    else showWindow()
+  })
   app.on('activate', showWindow)
   app.on('before-quit', (event) => {
     if (quitting) return
@@ -498,7 +502,7 @@ function startClient(choose: boolean) {
     setMode,
     relaunch,
     chooseHost: () => {
-      app.off('second-instance', showClient)
+      app.off('second-instance', onSecondInstance)
       app.off('activate', showClient)
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, quitClient)
       startHost()
@@ -506,7 +510,11 @@ function startClient(choose: boolean) {
   })
   const showClient = () => client.show()
   const quitClient = () => app.quit()
-  app.on('second-instance', showClient)
+  const onSecondInstance = (_event: Electron.Event, argv: string[]) => {
+    if (isQuitRequest(argv)) quitClient()
+    else showClient()
+  }
+  app.on('second-instance', onSecondInstance)
   app.on('activate', showClient)
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, quitClient)
   void app.whenReady().then(() => {
@@ -517,7 +525,7 @@ function startClient(choose: boolean) {
   })
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock() || isQuitRequest(process.argv)) {
   app.exit(0)
 } else {
   app.on('window-all-closed', () => {})

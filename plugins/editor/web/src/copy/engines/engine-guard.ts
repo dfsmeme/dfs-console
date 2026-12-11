@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const engineGuardCopy = bilingual({
   zh: {
     editor: '剪辑',
-    changed: '项目的工程变了',
-    changedBody: '.dfs/project.json 写的工程目录或引擎改了，重新打开就是新的那份',
+    changed: '工程已变更',
+    changedBody: '.dfs/project.json 中的工程目录或引擎已变更，重新打开即可载入',
     reopen: '重新打开',
   },
   en: {

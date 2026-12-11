@@ -1,17 +1,38 @@
 import { join } from 'node:path'
 import type { Configuration } from 'electron-builder'
 import type { Edition } from '../src/launch.ts'
-import { APP_ID, PRODUCT_NAME } from './stage-plan.ts'
+import { APP_ID, LINUX_INSTALL_NAME, PRODUCT_NAME } from './stage-plan.ts'
 
 export type TargetPlatform = 'linux' | 'mac'
 
 export const ELECTRON_VERSION = '45.4.1'
 
-export function builderConfig(options: { desktopDir: string; stageDir: string; edition: Edition }): Configuration {
+export const DEB_DEPENDS = [
+  'libgtk-3-0',
+  'libnotify4',
+  'libnss3',
+  'libxss1',
+  'libxtst6',
+  'xdg-utils',
+  'libatspi2.0-0',
+  'libuuid1',
+  'libsecret-1-0',
+  'libasound2t64 | libasound2',
+  'libatomic1',
+]
+
+export const DEB_RECOMMENDS = ['libappindicator3-1', 'fonts-noto-cjk']
+
+export function builderConfig(options: {
+  desktopDir: string
+  stageDir: string
+  edition: Edition
+  platform: TargetPlatform
+}): Configuration {
   const icon = join(options.desktopDir, 'resources', 'icon.png')
   return {
     appId: APP_ID,
-    productName: PRODUCT_NAME,
+    productName: options.platform === 'linux' ? LINUX_INSTALL_NAME : PRODUCT_NAME,
     executableName: 'dfs-console',
     artifactName: `dfs-console-\${version}-${options.edition}-\${arch}.\${ext}`,
     electronVersion: ELECTRON_VERSION,
@@ -32,7 +53,9 @@ export function builderConfig(options: { desktopDir: string; stageDir: string; e
       icon,
       synopsis: '视频生产工作台',
       maintainer: 'DFS Console <noreply@dfs-console.invalid>',
+      desktop: { entry: { Name: PRODUCT_NAME } },
     },
+    deb: { depends: DEB_DEPENDS, recommends: DEB_RECOMMENDS },
     mac: {
       target: ['dmg'],
       category: 'public.app-category.video',

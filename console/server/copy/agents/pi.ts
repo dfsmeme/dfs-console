@@ -20,14 +20,14 @@ export const piCopy = bilingual({
       `模型 ${model} 不支持推理强度 ${effort}，本轮使用模型默认值`,
     selfUpdate: 'pi 自带的更新',
     turnRunning: '上一轮尚未结束',
-    turnFailed: 'Pi 本轮出错',
+    turnFailed: 'Pi 本轮失败',
     startFailed: 'Pi 启动失败',
     threadClosed: '对话已关闭',
     noModel: (model: string | number | null | undefined) =>
       `Pi 中没有可用的模型 ${model}：请换用其他模型，或在终端中运行 pi 检查登录`,
     blockedModel: (provider: string | number | null | undefined) =>
       `Pi 当前模型的登录（${provider}）不能在工作台中使用：请换用其他模型`,
-    extensionFailed: 'Pi 的扩展出错',
+    extensionFailed: 'Pi 扩展失败',
     extensionError: (extensionPath: string | number | null | undefined, value: string | number | null | undefined) =>
       `${extensionPath}：${value}`,
     notStopped: 'pi 未停止',

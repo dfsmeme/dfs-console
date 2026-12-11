@@ -17,7 +17,7 @@ export const wallCopy = bilingual({
     import: '导入',
     newStyle: '新建风格',
     styles: '风格',
-    empty: '还没有风格',
+    empty: '暂无风格',
     loadFailed: '风格读取失败',
     loading: '正在读取风格…',
   },

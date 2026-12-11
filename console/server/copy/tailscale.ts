@@ -43,7 +43,7 @@ export const tailscaleCopy = bilingual({
     tcp: (TCPForward: string | number | null | undefined) => `TCP forward to ${TCPForward}`,
     retry: 'then turn remote access off and on again in Settings, or restart the console',
     notInstalled: (retry: string | number | null | undefined) =>
-      `tailscale is not installed. Install Tailscale and sign in, ${retry}. You can ignore this if you only use this machine`,
+      `tailscale is not installed. Install Tailscale and sign in, ${retry}. Ignorable if only using this machine`,
     notRunning: (retry: string | number | null | undefined) =>
       `Tailscale isn't signed in or running. Run tailscale up to sign in, ${retry}`,
     noMagicDns: (adminDns: string | number | null | undefined, retry: string | number | null | undefined) =>

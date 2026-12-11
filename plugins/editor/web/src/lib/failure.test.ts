@@ -9,7 +9,7 @@ describe('failureOf', () => {
 
   it('turns a bare HTTP status into a sentence with the code', () => {
     expect(failureOf(new Error('502 Bad Gateway'))).toEqual({
-      text: '剪辑服务出错（状态 502），请稍后重试',
+      text: '剪辑服务异常（状态 502），请稍后重试',
       detail: '502 Bad Gateway',
     })
   })
@@ -24,13 +24,13 @@ describe('failureOf', () => {
 
   it('gives a one-line Chinese text where there is no room for details', () => {
     expect(errorText(new TypeError('Failed to fetch'))).toBe(OFFLINE_TEXT())
-    expect(errorText(new Error('404 Not Found'))).toBe('剪辑服务出错（状态 404），请稍后重试')
+    expect(errorText(new Error('404 Not Found'))).toBe('剪辑服务异常（状态 404），请稍后重试')
     expect(errorText(new Error('没存上：磁盘满了'))).toBe('没存上：磁盘满了')
   })
 
   it('says why the browser would not play a file', () => {
     expect(playFailureText(new DOMException('play() failed because the user didn’t interact', 'NotAllowedError'))).toBe(
-      '播放失败：浏览器阻止了播放，点击播放键重试',
+      '播放失败：浏览器阻止播放，点击播放键重试',
     )
     expect(playFailureText(new DOMException('The element has no supported sources.', 'NotSupportedError'))).toMatch(
       /^无法播放：文件不存在或格式不受支持/,

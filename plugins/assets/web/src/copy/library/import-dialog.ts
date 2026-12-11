@@ -46,7 +46,7 @@ export const importDialogCopy = bilingual({
     folderPath: 'Folder path',
     home: 'Home folder',
     subfolders: 'Subfolders',
-    homeFolders: 'Folders in your home folder',
+    homeFolders: 'Folders in the home folder',
     noMatchingSub: 'No matching subfolders',
     noSub: 'This folder has no subfolders',
     firstThousand: 'Only the first 1,000 subfolders are listed',

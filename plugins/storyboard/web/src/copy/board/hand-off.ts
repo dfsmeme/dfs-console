@@ -20,7 +20,7 @@ export const handOffCopy = bilingual({
     commentsGone: 'A panel or shot in the notes was deleted. Delete that note first',
     commentsTooLong: 'The saved notes are too long. Send them in batches',
     commentsTitle: (first: string, count: number) => `Storyboard notes · ${first} · ${count}`,
-    designTooLong: 'The selected panels are too long. Hand them to the agent in batches',
+    designTooLong: 'The selected panels are too long. Send them to the agent in batches',
     designTitle: (names: string, count: number) => `Design · panel ${names} · ${count}`,
     climbWhole: 'Climb · whole storyboard',
     climbTitle: (numbers: string) => `Climb · panel ${numbers}`,

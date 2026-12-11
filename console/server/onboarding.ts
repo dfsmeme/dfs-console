@@ -45,7 +45,6 @@ function gitItem(output: string | null): OnboardingItem {
     optional: false,
     ok: version !== null,
     found: version === null ? null : `git ${version}`,
-    purpose: copyOf(onboardingCopy).gitPurpose,
     missing: copyOf(onboardingCopy).noGit,
     links: [ONBOARDING_LINKS.git],
   }
@@ -68,7 +67,6 @@ function nodeItem(output: string | null): OnboardingItem {
     optional: false,
     ok: version !== null && !old,
     found: version === null ? null : `Node.js ${version}`,
-    purpose: copyOf(onboardingCopy).nodePurpose(minimum),
     missing: old ? copyOf(onboardingCopy).oldNode(version, minimum) : copyOf(onboardingCopy).noNode,
     links: [ONBOARDING_LINKS.node],
   }
@@ -82,7 +80,6 @@ function npmItem(output: string | null, nodeFound: boolean): OnboardingItem {
     optional: false,
     ok: version !== null,
     found: version === null ? null : `npm ${version}`,
-    purpose: copyOf(onboardingCopy).npmPurpose,
     missing: nodeFound ? copyOf(onboardingCopy).nodeNoNpm : copyOf(onboardingCopy).noNpm,
     links: [ONBOARDING_LINKS.node],
   }
@@ -100,7 +97,6 @@ function assistantItem(providers: ProviderStatus[]): OnboardingItem {
           .map((provider) => [provider.name, provider.version].filter(Boolean).join(' '))
           .join(copyOf(onboardingCopy).separator)
       : null,
-    purpose: copyOf(onboardingCopy).agentsPurpose,
     missing: copyOf(onboardingCopy).noAgents,
     links: [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex, ONBOARDING_LINKS.antigravity, ONBOARDING_LINKS.pi],
   }
@@ -114,7 +110,6 @@ function tailscaleItem(output: string | null): OnboardingItem {
     optional: true,
     ok: version !== null,
     found: version === null ? null : `Tailscale ${version}`,
-    purpose: copyOf(onboardingCopy).tailscalePurpose,
     missing: copyOf(onboardingCopy).noTailscale,
     links: [ONBOARDING_LINKS.tailscale],
   }
@@ -123,7 +118,8 @@ function tailscaleItem(output: string | null): OnboardingItem {
 export interface OnboardingOptions {
   db: Database
   probe: ProbeCommand
-  providers: () => Promise<ProviderStatus[]>
+  providers: (refresh: boolean) => Promise<ProviderStatus[]>
+  refreshPath?: () => Promise<boolean>
   projectsDir: () => { path: string; problem: string | null }
   now?: () => number
 }
@@ -146,15 +142,22 @@ export class Onboarding {
       .run(ONBOARDING_SEEN_KEY, String((this.#options.now ?? Date.now)()))
   }
 
+  async #providers(refresh: boolean) {
+    const list = await this.#options.providers(refresh).catch(() => [])
+    if (refresh || list.some((provider) => provider.installed)) return list
+    return this.#options.providers(true).catch(() => list)
+  }
+
   async report(): Promise<OnboardingReport> {
     const { probe } = this.#options
+    const pathChanged = (await this.#options.refreshPath?.()) ?? false
     const [git, node, npm, npx, tailscale, providers] = await Promise.all([
       probe('git', ['--version']),
       probe('node', ['--version']),
       probe('npm', ['--version']),
       probe('npx', ['--version']),
       probe('tailscale', ['version']),
-      this.#options.providers().catch(() => []),
+      this.#providers(pathChanged),
     ])
     const npmItemValue = npmItem(npx === null ? null : npm, node !== null)
     return {

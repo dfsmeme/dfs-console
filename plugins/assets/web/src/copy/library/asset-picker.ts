@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const assetPickerCopy = bilingual({
   zh: {
-    cantUseHere: '这里用不了这种素材',
+    cantUseHere: '无法使用这种素材',
     gone: '素材已不存在',
     pickFailed: '选用失败',
     upload: '上传',

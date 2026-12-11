@@ -4,7 +4,7 @@ export const pluginHostCopy = bilingual({
   zh: {
     startFailedRestart: '启动失败，请重启插件',
     unexpectedExit: '意外退出，可能被其他程序关闭',
-    errorExit: '出错退出，原因见日志',
+    errorExit: '异常退出，原因见日志',
     killed: '被系统结束，可能是内存不足或被其他程序关闭',
     exitCode: (code: string | number | null | undefined) => `进程已退出，退出码 ${code}`,
     exitSignal: (signal: string | number | null | undefined) => `进程被信号 ${signal} 结束`,

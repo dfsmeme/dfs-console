@@ -8,7 +8,7 @@ export const hostCopy = bilingual({
     jumpNeedConsole: '在工作台中打开剪辑后可跳转',
   },
   en: {
-    needConsole: 'Open Editor in the console to hand things to the agent',
+    needConsole: 'Open Editor in the console to send items to the agent',
     silent: "The console isn't responding",
     badReply: 'The console replied in an invalid format',
     jumpNeedConsole: 'Open Editor in the console to jump',

@@ -10,7 +10,7 @@ export const clipNoteCopy = bilingual({
     ) => `${label} · ${value}–${value2} 秒`,
   },
   en: {
-    hand: 'Hand to agent',
+    hand: 'Send to agent',
     title: (
       label: string | number | null | undefined,
       value: string | number | null | undefined,

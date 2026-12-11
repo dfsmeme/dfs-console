@@ -9,7 +9,7 @@ export const climbServiceCopy = bilingual({
     merged: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o}并成 ${p} 条`,
     resplit: (o: string | number | null | undefined, p: string | number | null | undefined) => `${o}重拆成 ${p} 条`,
     added: (p: string | number | null | undefined) => `新加 ${p} 条`,
-    removed: (o: string | number | null | undefined) => `删掉${o}`,
+    removed: (o: string | number | null | undefined) => `已删除${o}`,
     noProject: '缺少项目 ID，请在工作台中打开分镜',
     noClimb: (climbId: string | number | null | undefined) => `没有爬坡 ${climbId}`,
     panelName: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
@@ -28,11 +28,11 @@ export const climbServiceCopy = bilingual({
     adopted: (round: string | number | null | undefined) => `已采纳${round}的建议`,
     originalGone: (value: string | number | null | undefined) => `原样已不在分镜里：${value}`,
     panelNumber: (value: string | number | null | undefined) => `第 ${value} 条`,
-    stillRunning: '爬坡还在跑，停下以后再采纳',
+    stillRunning: '爬坡正在运行，停止后再采纳',
     nothingToAdopt: '没有可以采纳的建议',
     adoptFailed: (adoption: string | number | null | undefined) => `采纳失败：${adoption}`,
     notAdopted: (value: string | number | null | undefined) => `没有采纳：${value}`,
-    notYet: (what: string) => `暂无（${what || '没写'}）`,
+    notYet: (what: string) => `暂无（${what || '未填写'}）`,
     movedTo: (text: string, at: number) => `${text} · 挪到第 ${at} 条`,
   },
   en: {

@@ -59,7 +59,7 @@ export const turnChangesCopy = bilingual({
     cancel: 'Cancel',
     undoAnyway: 'Undo anyway',
     sep: ', ',
-    markOnly: 'Files stay as they are. This turn is only marked as undone, and you can keep undoing earlier turns',
+    markOnly: 'Files stay as they are. This turn is only marked as undone, and earlier turns can still be undone',
     filesRestore: (files: number) => `${files} ${files === 1 ? 'file' : 'files'} will be restored to before this turn`,
     filesSame: 'Files stay as they are',
     dataUndone: (data: string | number | null | undefined) => `${data} undone too`,

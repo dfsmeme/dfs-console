@@ -144,7 +144,7 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
       <DialogPopup showCloseButton={false} className="sm:max-w-xl" data-new-effect={phase.kind}>
         <DialogHeader>
           <DialogTitle>{handed ? copy.handedName(handed.draft.name) : copy.title}</DialogTitle>
-          <DialogDescription>{handed ? copy.skipped(handed.skipped.length) : copy.intro}</DialogDescription>
+          {handed ? <DialogDescription>{copy.skipped(handed.skipped.length)}</DialogDescription> : null}
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-4">
           {handed ? (
@@ -157,7 +157,6 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
                   value={name}
                   readOnly={sending}
                   maxLength={EFFECT_NAME_LIMIT}
-                  placeholder={copy.nameHint}
                   autoComplete="off"
                   onChange={(event) => setName(event.currentTarget.value)}
                   data-effect-name
@@ -174,7 +173,6 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
                   onChange={(event) => setLinks(event.currentTarget.value)}
                   data-effect-links
                 />
-                <FieldDescription>{copy.linksHint}</FieldDescription>
               </Field>
               <Field className="items-stretch">
                 <FieldLabel>{copy.pasted}</FieldLabel>

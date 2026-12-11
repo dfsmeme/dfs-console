@@ -162,7 +162,7 @@ describe('改了哪几处', () => {
     expect(frameChanges(html('旧', 'project:a.png'), html('新', 'project:b.png'))).toBe(
       '「旧 行」 → 「新 行」，图 project:a.png → 图 project:b.png',
     )
-    expect(frameChanges('<p>一</p>', '<p>一</p><p>二</p>')).toBe('加了「二」')
+    expect(frameChanges('<p>一</p>', '<p>一</p><p>二</p>')).toBe('已添加「二」')
     expect(frameChanges('<p style="color:red">一</p>', '<p>一</p>')).toBeNull()
   })
 })

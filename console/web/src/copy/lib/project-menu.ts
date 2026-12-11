@@ -25,7 +25,7 @@ export const projectMenuCopy = bilingual({
     showArchived: 'Show archived chats',
     hideArchived: 'Hide archived chats',
     copyPath: 'Copy project path',
-    draftKeepsOpen: "You're in a new chat in this project, so it can't collapse",
+    draftKeepsOpen: "In a new chat in this project, so it can't collapse",
     open: 'Open',
     openTab: 'Open in new browser tab',
     remove: 'Remove from list',

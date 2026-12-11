@@ -6,7 +6,7 @@ export const handOffCopy = bilingual({
     cardTitle: (name: string | number | null | undefined) => `素材 · ${name}`,
   },
   en: {
-    handedOff: 'Put in the conversation',
+    handedOff: 'Added to chat',
     cardTitle: (name: string | number | null | undefined) => `Asset · ${name}`,
   },
 })

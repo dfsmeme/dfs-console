@@ -15,7 +15,7 @@ export const climbCopy = bilingual({
     viewName: 'Climb comparison',
     action: 'Climb',
     notReviewed: 'Not reviewed',
-    recommended: '· Recommended',
+    recommended: ' · Recommended',
     seconds: (value: string | number | null | undefined) => `${value}s`,
     whole: 'Whole video',
     shotLabel: (label: string) => `Shot ${label}`,

@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const pairingLinksCopy = bilingual({
   zh: {
-    remoteOff: '远程访问关着，手机和别的电脑连不上这台工作台；在"基础"里打开远程访问后再生成',
-    remoteSettingUp: '正在配置远程访问，好了以后再生成一次就有 Tailscale 的链接',
+    remoteOff: '远程访问已关闭，手机和别的电脑无法连接这台工作台；在"基础"打开远程访问后再生成',
+    remoteSettingUp: '正在配置远程访问，完成后再生成即可获取 Tailscale 链接',
   },
   en: {
     remoteOff:

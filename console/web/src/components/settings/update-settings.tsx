@@ -60,7 +60,7 @@ function UpdateAction({ state, acting, install }: { state: UpdateState; acting: 
 }
 
 function describeInstall(state: UpdateState) {
-  if (state.install === 'restart') return copyOf(updateSettingsCopy).autoNote
+  if (state.install === 'restart') return undefined
   if (state.platform === 'mac') return copyOf(updateSettingsCopy).macNote
   return copyOf(updateSettingsCopy).debNote
 }
@@ -92,7 +92,6 @@ export function UpdateSettingsPanel() {
         {state.current}
         {copy.sep}
         {checked}
-        {copy.privacy}
       </p>
       <SettingsSection
         title={copy.newVersion}

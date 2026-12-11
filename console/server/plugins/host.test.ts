@@ -237,7 +237,7 @@ describe('PluginHost', () => {
 
   it('退出的原因写成负责人看得懂的话，退出码和信号只记进日志', () => {
     expect(describeExit(0)).toBe('意外退出，可能被其他程序关闭')
-    expect(describeExit(3)).toBe('出错退出，原因见日志')
+    expect(describeExit(3)).toBe('异常退出，原因见日志')
     expect(describeExit(null)).toBe('被系统结束，可能是内存不足或被其他程序关闭')
     expect(exitLogLine(0, null)).toBe('进程已退出，退出码 0')
     expect(exitLogLine(null, 'SIGKILL')).toBe('进程被信号 SIGKILL 结束')
@@ -258,7 +258,7 @@ describe('PluginHost', () => {
     const plugin = inlinePlugin('crash', "console.log('准备'); console.error('缺少依赖 remotion'); process.exit(2)")
     const status = await makeHost([plugin]).ensureStarted(PROJECT_A, 'crash')
     expect(status?.state).toBe('failed')
-    expect(status?.reason).toBe('crash启动时出错退出，原因见日志')
+    expect(status?.reason).toBe('crash启动时异常退出，原因见日志')
     expect(status?.logTail).toEqual(expect.arrayContaining(['准备', '缺少依赖 remotion', '进程已退出，退出码 2']))
   })
 
@@ -306,7 +306,7 @@ describe('PluginHost', () => {
       const status = plugins.status(PROJECT_A, 'echo')
       return status?.state === 'failed' && status
     })
-    expect(failed.reason).toBe('回声出错退出，原因见日志')
+    expect(failed.reason).toBe('回声异常退出，原因见日志')
     expect(failed.logTail.some((line) => line.includes('回声插件'))).toBe(true)
     expect(plugins.acquire(PROJECT_A, 'echo')).toBeUndefined()
     const restarted = await plugins.restart(PROJECT_A, 'echo')

@@ -1,6 +1,5 @@
 import { bothOf, type LocalizedText, STYLE_FIXED_SECTION_NAMES, STYLE_LOOK, STYLE_OVERVIEW } from '@dfs/contracts'
 import type { Stage } from './api.ts'
-import { sectionsCopy } from './copy/sections.ts'
 
 export interface SectionInfo {
   id: string
@@ -14,14 +13,14 @@ export const FIXED_SECTIONS: SectionInfo[] = [
   {
     id: STYLE_OVERVIEW,
     name: bothOf(STYLE_FIXED_SECTION_NAMES, 'overview'),
-    summary: bothOf(sectionsCopy, 'overviewSummary'),
+    summary: null,
     pluginName: null,
     declared: true,
   },
   {
     id: STYLE_LOOK,
     name: bothOf(STYLE_FIXED_SECTION_NAMES, 'look'),
-    summary: bothOf(sectionsCopy, 'lookSummary'),
+    summary: null,
     pluginName: null,
     declared: true,
   },

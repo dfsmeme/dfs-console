@@ -12,7 +12,7 @@ export const chatPanelCopy = bilingual({
   },
   en: {
     running: ', agent is working',
-    waiting: ', waiting for you',
+    waiting: ', waiting for reply',
     toggle: (contentLabel: string | number | null | undefined) => `Switch between chat and ${contentLabel}`,
     threadTab: (activity: string | number | null | undefined) => `Chat${activity}`,
     thread: 'Chat',

@@ -618,14 +618,9 @@ code,
 }
 
 .choose-head h1 {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 22px;
   font-weight: 600;
-}
-
-.choose-head p {
-  margin: 0;
-  color: var(--muted-foreground);
 }
 
 .choices {
@@ -657,13 +652,7 @@ code,
 }
 
 .choice p {
-  margin: 0;
-  color: var(--muted-foreground);
-}
-
-.choice ul {
-  margin: 0;
-  padding-left: 18px;
+  margin: 0 0 6px;
   color: var(--muted-foreground);
 }
 

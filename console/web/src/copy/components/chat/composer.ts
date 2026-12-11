@@ -4,7 +4,7 @@ export const composerCopy = bilingual({
   zh: {
     stopping: '正在停止…',
     stopTurnEsc: '停止本轮（Esc）',
-    stoppingShort: '正在停止',
+    stoppingShort: '正在停止…',
     stopTurn: '停止本轮',
     goSettings: '前往设置',
     recheck: '重新检查',
@@ -44,11 +44,11 @@ export const composerCopy = bilingual({
   en: {
     stopping: 'Stopping…',
     stopTurnEsc: 'Stop this turn (Esc)',
-    stoppingShort: 'Stopping',
+    stoppingShort: 'Stopping…',
     stopTurn: 'Stop this turn',
     goSettings: 'Open Settings',
     recheck: 'Check again',
-    disabledCantSend: (name: string | number | null | undefined) => `${name} is turned off, so you can't keep sending`,
+    disabledCantSend: (name: string | number | null | undefined) => `${name} is turned off and can't send`,
     disabled: (name: string | number | null | undefined) => `${name} is turned off`,
     sendWill: 'Sending will',
     skipQuestions: 'skip the questions',

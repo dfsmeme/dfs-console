@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogClose,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -104,11 +103,6 @@ function OfferBody({ offer }: { offer: PairingOffer }) {
           {tx.openOn} {offer.origin}
           {tx.enterOn}
         </p>
-        {offer.links.some((link) => link.kind === 'lan') ? (
-          <p className="text-muted-foreground text-xs" data-pairing-client-hint>
-            {tx.desktopClient}
-          </p>
-        ) : null}
       </div>
       {others.map((link) => (
         <LinkBlock key={link.url} link={link} primary={false} />
@@ -156,7 +150,6 @@ export function PairDeviceDialog({ onPaired }: { onPaired?: () => void }) {
       <DialogPopup className="sm:max-w-md" data-pair-device-dialog>
         <DialogHeader>
           <DialogTitle>{tx.pairNew}</DialogTitle>
-          <DialogDescription>{tx.pairDesc}</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {state.kind === 'loading' ? (

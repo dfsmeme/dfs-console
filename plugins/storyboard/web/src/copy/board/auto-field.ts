@@ -7,6 +7,6 @@ export const autoFieldCopy = bilingual({
   },
   en: {
     viewLatest: 'View latest version',
-    keepLocal: 'Keep my edits',
+    keepLocal: 'Keep local edits',
   },
 })

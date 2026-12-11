@@ -23,7 +23,7 @@ export const mediaPlayerCopy = bilingual({
   },
   en: {
     playFailed:
-      "Couldn't play: can't reach the asset library, the preview isn't ready yet, or the browser doesn't support this format",
+      "Couldn't play: can't connect to the asset library, the compressed version isn't ready yet, or the browser doesn't support this format",
     position: 'Position (←→ one second, Shift ten seconds, comma and period one frame)',
     pauseTitle: (title: string | number | null | undefined) => `Pause ${title}`,
     playTitle: (title: string | number | null | undefined) => `Play ${title}`,

@@ -194,17 +194,24 @@ describe('查新版本和下载', () => {
     expect(requests.map((request) => request.url)).not.toContain(`/download/${ASSET}`)
   })
 
-  it('发布地址出错、连不上：写明原因', async () => {
+  it('发布地址回 404（仓库没公开、还没有发布）：当作没有新版本', async () => {
     status = 404
     const { instance } = updater()
     await instance.check()
-    expect(instance.state).toMatchObject({ status: 'error', error: expect.stringContaining('返回 404') })
+    expect(instance.state).toMatchObject({ status: 'none', release: null, error: null })
+  })
+
+  it('发布地址出错、连不上：写明原因', async () => {
+    status = 500
+    const { instance } = updater()
+    await instance.check()
+    expect(instance.state).toMatchObject({ status: 'error', error: expect.stringContaining('返回 500') })
     status = 403
     await instance.check()
-    expect(instance.state.error).toContain('限制了查询次数')
+    expect(instance.state.error).toContain('限制查询频率')
     const offline = updater({ feed: 'http://127.0.0.1:1/releases/latest' }).instance
     await offline.check()
-    expect(offline.state.error).toContain('连不上 127.0.0.1:1')
+    expect(offline.state.error).toContain('无法连接 127.0.0.1:1')
   })
 
   it('已经下好、校验过的包再查时不重下', async () => {

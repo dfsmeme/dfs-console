@@ -62,27 +62,18 @@ export function portOf(env: Env) {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT
 }
 
-const PATH_MARK = '__DFS_LOGIN_PATH__'
-
-export function loginShellArgs() {
-  return ['-ilc', `printf '%s%s%s' ${PATH_MARK} "$PATH" ${PATH_MARK}`]
-}
-
-export function parseLoginPath(output: string) {
-  const start = output.indexOf(PATH_MARK)
-  if (start < 0) return null
-  const end = output.indexOf(PATH_MARK, start + PATH_MARK.length)
-  if (end < 0) return null
-  const path = output.slice(start + PATH_MARK.length, end).trim()
-  return path || null
-}
-
 export function mergePath(...paths: (string | null | undefined)[]) {
   const seen = new Set<string>()
   for (const path of paths) {
     for (const entry of (path ?? '').split(delimiter)) if (entry) seen.add(entry)
   }
   return [...seen].join(delimiter)
+}
+
+export const QUIT_FLAG = '--quit'
+
+export function isQuitRequest(argv: readonly string[]) {
+  return argv.includes(QUIT_FLAG)
 }
 
 export function serverEnv(env: Env, path: string): Env {

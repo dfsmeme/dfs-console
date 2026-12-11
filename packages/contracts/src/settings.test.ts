@@ -39,7 +39,7 @@ describe('checkSettingValue', () => {
   it('文字去掉首尾空白，不能是空的，不能超长', () => {
     const input = SettingInput.parse({ type: 'string', maxLength: 5 })
     expect(checkSettingValue(input, '  abc ')).toEqual({ ok: true, value: 'abc' })
-    expect(checkSettingValue(input, '   ')).toEqual({ ok: false, error: '不能是空的' })
+    expect(checkSettingValue(input, '   ')).toEqual({ ok: false, error: '不能为空' })
     expect(checkSettingValue(input, 'abcdef')).toEqual({ ok: false, error: '最多 5 个字符' })
   })
 

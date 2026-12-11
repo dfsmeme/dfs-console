@@ -10,7 +10,7 @@ export const hostCopy = bilingual({
   en: {
     needConsole: 'Open Styles in the console',
     noResponse: "The console isn't responding",
-    needPanel: "Open Styles in a chat's work panel to hand it to the agent",
+    needPanel: "Open Styles in a chat's work panel to send to the agent",
     badReply: 'The console replied in an unexpected format',
   },
 })

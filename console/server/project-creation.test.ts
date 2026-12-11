@@ -526,7 +526,7 @@ describe('新建失败和重试', () => {
       step: 'engine',
       retry: '003_no_pin',
       error:
-        '将 Remotion 换成剪辑使用的 4.0.537（remotion upgrade）失败：命令出错，输出见详情\nnpm error ETARGET No matching version',
+        '将 Remotion 换成剪辑使用的 4.0.537（remotion upgrade）失败：命令失败，输出见详情\nnpm error ETARGET No matching version',
     })
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_PIN_NOOP: '1' })
@@ -545,7 +545,7 @@ describe('新建失败和重试', () => {
     expect(await create({ number: '003', slug: 'no_gsap', engine: 'hyperframes' })).toMatchObject({
       ok: false,
       step: 'gsap',
-      error: '安装 GSAP（3.15.0）失败：命令出错，输出见详情\nnpm error 404 Not Found',
+      error: '安装 GSAP（3.15.0）失败：命令失败，输出见详情\nnpm error 404 Not Found',
     })
   })
 

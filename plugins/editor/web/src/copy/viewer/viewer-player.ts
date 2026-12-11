@@ -24,7 +24,7 @@ export const viewerPlayerCopy = bilingual({
     playHint: '播放（空格）',
     nextFrameHint: '下一帧（→）',
     nextFrame: '下一帧',
-    unknownRange: '未识别片子使用的区间',
+    unknownRange: '未识别成片使用的区间',
     stopLoop: '停止循环',
     loop: '循环此段',
     unmute: '取消静音',

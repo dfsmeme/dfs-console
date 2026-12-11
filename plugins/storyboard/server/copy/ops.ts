@@ -19,7 +19,7 @@ export const opsCopy = bilingual({
       `${what}：${item}`,
     aLine: '一句口播',
     textChanged: (id: string | number | null | undefined, value: string | number | null | undefined) =>
-      `分镜 ${id} 的「${value}」改了字，去掉了它原来的录音段`,
+      `分镜 ${id} 的「${value}」已改字，原录音段已移除`,
     aMaterial: '一个素材',
     needLineIds: (id: string | number | null | undefined) => `镜头 ${id} 的 lines 要写对着的句 ID`,
     lineLabel: (id: string | number | null | undefined, value: string | number | null | undefined) =>
@@ -33,7 +33,7 @@ export const opsCopy = bilingual({
     ) => `镜头 ${id} 对着的句 ${item} 不在分镜 ${id2} 的口播里，有：${known}`,
     shotLabel: (id: string | number | null | undefined) => `镜头 ${id}`,
     aPanel: '一条分镜',
-    idTaken: (id: string | number | null | undefined) => `ID ${id} 已经有了`,
+    idTaken: (id: string | number | null | undefined) => `ID ${id} 已存在`,
     panelLabel: (id: string | number | null | undefined) => `分镜 ${id}`,
     aShot: '一个镜头',
     panelWord: '分镜',

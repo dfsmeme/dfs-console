@@ -4,10 +4,10 @@ export const miniChatCopy = bilingual({
   zh: {
     subtask: (title: string | number | null | undefined) => `子任务「${title}」`,
     plan: '计划',
-    filesChanged: (filesCount: number) => `改了 ${filesCount} 个文件`,
+    filesChanged: (filesCount: number) => `已修改 ${filesCount} 个文件`,
     undone: '已撤销上一轮的改动',
     stopped: '已停止',
-    failed: '本轮出错',
+    failed: '本轮失败',
   },
   en: {
     subtask: (title: string | number | null | undefined) => `Subtask "${title}"`,

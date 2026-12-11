@@ -52,7 +52,7 @@ export const pageCopy = bilingual({
     empty: 'No panels yet',
     handSplit: 'Ask agent to split',
     paste: 'Paste script',
-    hand: 'Hand to agent',
+    hand: 'Send to agent',
     manual: 'Add manually',
     writeTitle: 'Write storyboard · from scratch',
     retroTitle: 'Retrospective · this project',

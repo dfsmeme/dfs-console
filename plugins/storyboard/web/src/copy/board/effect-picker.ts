@@ -4,7 +4,7 @@ export const effectPickerCopy = bilingual({
   zh: {
     reference: '参照效果',
     named: (name: string | number | null | undefined) => `《${name}》`,
-    loading: '读取中…',
+    loading: '正在读取…',
     empty: '效果库里还没有效果',
     none: '不参照',
     noReference: '不参照效果',
@@ -17,6 +17,6 @@ export const effectPickerCopy = bilingual({
     empty: 'No effects in the library yet',
     none: 'No reference',
     noReference: 'No reference effect',
-    cantConnect: "Can't reach the effect library",
+    cantConnect: "Can't connect to the effect library",
   },
 })

@@ -20,7 +20,7 @@ export const mainStyleCopy = bilingual({
     remove: 'Remove',
     removeMain: (name: string | number | null | undefined) => `Remove main style ${name}`,
     pick: 'Choose main style',
-    cantConnect: "Can't reach the style library",
+    cantConnect: "Can't connect to the style library",
     noMain: 'No main style',
   },
 })

@@ -110,7 +110,7 @@ describe('爬坡的截帧和检查', () => {
   it('检查没跑成时写明原因，不截帧', async () => {
     outcome = { ok: false, error: '片子里找不到 9.9' }
     const result = await captures().request({ root: '/w/r1', scope: ['9.9'], dimensions: ['ui'], waitSeconds: 5 })
-    expect(result).toMatchObject({ done: true, frames: [], failed: null, problem: '量化检查没跑成：片子里找不到 9.9' })
+    expect(result).toMatchObject({ done: true, frames: [], failed: null, problem: '量化检查失败：片子里找不到 9.9' })
     expect(stillsAt).toEqual([])
   })
 

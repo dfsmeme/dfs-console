@@ -76,14 +76,14 @@ describe('连不上的原因', () => {
     ['UND_ERR_CONNECT_TIMEOUT', '连接超时'],
     ['EHOSTUNREACH', '网络不通'],
     ['ECONNRESET', '连接被主机断开'],
-    ['CERT_HAS_EXPIRED', '证书不对'],
+    ['CERT_HAS_EXPIRED', '证书无效'],
   ])('%s', (code, text) => {
     expect(describeNetworkError(failure(code))).toContain(text)
   })
 
   it('超时和没见过的', () => {
     expect(describeNetworkError(new DOMException('timeout', 'TimeoutError'))).toContain('连接超时')
-    expect(describeNetworkError(failure('EWHAT'))).toBe('连不上：EWHAT')
+    expect(describeNetworkError(failure('EWHAT'))).toBe('无法连接：EWHAT')
   })
 })
 

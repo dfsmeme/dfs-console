@@ -32,10 +32,10 @@ export const appCopy = bilingual({
     pluginsOnly: 'Only other plugins can call this, through the console',
     notInHostAdd: 'Open the asset library in the console to add assets to a project',
     editorBadResponse: (status: string | number | null | undefined) => `The editor responded with an error (${status})`,
-    editorUnreachable: "Can't reach the editor. Make sure the project is open, then try again",
+    editorUnreachable: "Can't connect to Editor. Make sure the project is open, then try again",
     editorBadResponseManual: (status: string | number | null | undefined) =>
-      `The editor responded with an error (${status}). Enter the path by hand`,
-    editorProjectsUnreachable: "Can't reach the editor to read the project list. Enter the path by hand",
+      `The editor responded with an error (${status}). Enter the path manually`,
+    editorProjectsUnreachable: "Can't connect to Editor to read the project list. Enter the path manually",
     notPulled: 'Not pulled yet',
     noSettingsStandalone: "Settings aren't accepted when running on its own",
     needJsonObject: 'Send a JSON object',

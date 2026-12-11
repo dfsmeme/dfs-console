@@ -169,7 +169,7 @@ describe('PluginManifest', () => {
     expect(page.ok).toBe(false)
     expect(page.ok ? '' : page.problem).toContain('sidebar：跟着项目的插件不能从侧栏整页打开')
     const panel = parsePluginManifest({ ...editor, sidebar: 'panel', panel: false })
-    expect(panel.ok ? '' : panel.problem).toContain('panel 就不能是 false')
+    expect(panel.ok ? '' : panel.problem).toContain('panel 不能是 false')
     expect(PluginManifest.safeParse({ ...editor, sidebar: 'tab' }).success).toBe(false)
   })
 

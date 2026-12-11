@@ -99,7 +99,7 @@ describe('一条条分镜', () => {
     expect(ids()).toEqual(['hub2', 'p1', 'p2', 'hub1'])
     expect(s.service.agentWrite([{ op: 'add_panels', panels: [{ id: 'hub1' }] }])).toMatchObject({
       ok: false,
-      error: expect.stringContaining('已经有了'),
+      error: expect.stringContaining('已存在'),
     })
   })
 
@@ -307,7 +307,7 @@ describe('告诉助手', () => {
     const s = started()
     owner(s, [{ op: 'update_panel', id: 'hub1', notes: 'x' }], '改了备注')
     s.service.undo('')
-    expect(s.service.state('').owner.context?.text).toContain('撤销了：改了备注')
+    expect(s.service.state('').owner.context?.text).toContain('已撤销：改了备注')
   })
 })
 

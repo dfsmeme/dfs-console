@@ -60,7 +60,7 @@ export const renderManagerCopy = bilingual({
       engine: string | number | null | undefined,
       dir2: string | number | null | undefined,
       engine2: string | number | null | undefined,
-    ) => `The project's project is ${dir} (${engine}), not ${dir2} (${engine2})`,
+    ) => `The video project directory is ${dir} (${engine}), not ${dir2} (${engine2})`,
     pickComposition: 'Choose a composition',
     exists: (out: string | number | null | undefined) => `${out} already exists. Choose another output name`,
     project: 'The project',
@@ -78,14 +78,14 @@ export const renderManagerCopy = bilingual({
       `The render process failed to start: ${message} (${name})`,
     diskFull: (free: string | number | null | undefined, reason: string | number | null | undefined) =>
       `Not enough disk space (${free} left). Free up space and retry; ${reason}`,
-    noAssets: "Can't reach the asset library. The video is saved only in the project",
+    noAssets: "Can't connect to the asset library. The video is saved only in the project",
     notSaved: (message: string | number | null | undefined) =>
       `Editor: the video wasn't saved to the asset library: ${message}`,
     noRecord: "This video isn't in the render records",
-    assetsNeedConsole: "Can't reach the asset library: open Editor in the console and retry",
+    assetsNeedConsole: "Can't connect to the asset library: open Editor in the console and retry",
     notDone: "The render isn't finished. Nothing to save",
     gone: (out: string | number | null | undefined) => `${out} no longer exists in the project`,
-    cantConnect: (message: string | number | null | undefined) => `Can't reach the asset library: ${message}`,
+    cantConnect: (message: string | number | null | undefined) => `Can't connect to the asset library: ${message}`,
     sizeUnsupported: (width: number, height: number, wanted: string, offered: string) =>
       `This project's size (${width}×${height}) doesn't support ${wanted}${offered ? `. Options: original, ${offered}` : '. Only the original is supported'}`,
   },

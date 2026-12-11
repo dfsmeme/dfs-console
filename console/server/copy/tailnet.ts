@@ -6,7 +6,7 @@ export const tailnetCopy = bilingual({
     unserveFailed: (value: string | number | null | undefined) =>
       `撤销 tailscale serve 失败：请手动执行 tailscale ${value} 查看原因`,
     envOff: 'DFS_CONSOLE_TAILSCALE=off：不执行 tailscale',
-    failed: 'tailscale 出错：请确认已登录并在运行，然后重新开启',
+    failed: 'tailscale 失败：请确认已登录并在运行，然后重新开启',
     configuring: '正在配置 tailscale serve…',
     removing: '正在撤销 tailscale serve…',
     address: '地址',

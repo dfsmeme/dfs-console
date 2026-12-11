@@ -12,7 +12,7 @@ export const assetMenuCopy = bilingual({
   },
   en: {
     viewDetails: 'View details',
-    handOff: 'Hand to agent',
+    handOff: 'Send to agent',
     addToProject: 'Add to current project',
     download: 'Download original',
     copyId: 'Copy asset ID',

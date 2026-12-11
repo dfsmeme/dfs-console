@@ -18,7 +18,7 @@ export const antigravityCopy = bilingual({
     selfUpdate: 'agy 自带的更新',
     closed: 'agy acp 已关闭',
     turnRunning: '上一轮尚未结束',
-    turnFailed: 'Antigravity 本轮出错',
+    turnFailed: 'Antigravity 本轮失败',
     noSessionNew: 'agy 未响应 session/new',
     noSessionId: 'agy 未返回会话 ID',
     noSessionResume: 'agy 未响应 session/resume',

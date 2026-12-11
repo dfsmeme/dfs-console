@@ -602,7 +602,7 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
                       onChange={(event) => change({ ...text.value, description: event.currentTarget.value })}
                       data-effect-description
                     />
-                    <FieldDescription>{lockReason ?? copy.descriptionHint}</FieldDescription>
+                    {lockReason ? <FieldDescription>{lockReason}</FieldDescription> : null}
                   </Field>
                 </div>
                 <Side id={id} state={effect.state} which={which} stamp={effect.version} />

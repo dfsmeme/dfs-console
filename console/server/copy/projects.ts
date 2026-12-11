@@ -16,7 +16,7 @@ export const projectsCopy = bilingual({
     notListed: '项目不在列表中',
     addFirst: '项目不在列表中，请先添加',
     cantOpen: (problem: string | number | null | undefined) => `无法打开项目：${problem}，如已移动请从新位置重新添加`,
-    unknownReason: '未知原因',
+    unknownReason: '原因未知',
   },
   en: {
     badFile: (projectFile: string | number | null | undefined) => `${projectFile} is invalid. Fix or delete it`,

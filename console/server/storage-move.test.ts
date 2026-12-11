@@ -97,7 +97,7 @@ describe('搬存储目录', () => {
     chmodSync(join(from, 'capture', 'x.txt'), 0o000)
     const result = await moveStorage({ from, to, prefixes: ['assets/', 'capture/'], sameDevice: async () => false })
     chmodSync(join(from, 'capture', 'x.txt'), 0o644)
-    expect(result).toEqual({ ok: false, error: '复制 capture/x.txt 时出错：没有权限（EACCES）' })
+    expect(result).toEqual({ ok: false, error: '复制 capture/x.txt 失败：没有权限（EACCES）' })
     expect(existsSync(join(to, 'assets'))).toBe(false)
     expect(existsSync(join(to, 'capture'))).toBe(false)
     expect(read(from, 'assets/files/ab/abc.mov').length).toBe(300_000)
@@ -134,7 +134,7 @@ describe('搬存储目录', () => {
         await rename(a, b)
       },
     })
-    expect(result).toEqual({ ok: false, error: '移动 capture/ 时出错：没有权限（EACCES）' })
+    expect(result).toEqual({ ok: false, error: '移动 capture/ 失败：没有权限（EACCES）' })
     expect(read(from, 'assets/files/ab/abc.mov').length).toBe(300_000)
     expect(existsSync(join(to, 'assets'))).toBe(false)
   })

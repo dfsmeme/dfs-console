@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const climbRoutesCopy = bilingual({
   zh: {
     badRoot: 'root 要是这个工程的 git 仓库的工作树',
-    noBoard: (error: string | number | null | undefined) => `没取到分镜（${error}），范围只能选整片`,
+    noBoard: (error: string | number | null | undefined) => `分镜读取失败（${error}），范围只能选整片`,
     noPanels: '分镜里还没有粗分镜，范围只能选整片',
     needFields: '要给 root、scope、dimensions、waitSeconds',
   },

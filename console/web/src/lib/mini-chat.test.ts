@@ -87,7 +87,7 @@ describe('miniRows', () => {
         steer: false,
       },
       { kind: 'card', key: 'k1', title: '风格提议' },
-      { kind: 'card', key: 'ch1', title: '改了 2 个文件' },
+      { kind: 'card', key: 'ch1', title: '已修改 2 个文件' },
     ])
   })
 

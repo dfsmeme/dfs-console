@@ -78,10 +78,7 @@ export function ChooseEngine({ state }: { state: EnginesState }) {
 
   return (
     <div className="flex w-full flex-col gap-4 text-left" data-testid="choose-engine">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium text-sm">{copy.title}</h2>
-        <p className="text-muted-foreground text-sm">{copy.intro}</p>
-      </div>
+      <h2 className="font-medium text-sm">{copy.title}</h2>
       <RadioGroup
         value={dir ?? ''}
         onValueChange={(value) => pick(String(value))}

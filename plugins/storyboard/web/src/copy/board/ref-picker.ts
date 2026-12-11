@@ -26,7 +26,7 @@ export const refPickerCopy = bilingual({
     cantRead: "Can't read project files",
     notFound: 'Nothing found',
     connecting: 'Connecting to the asset library…',
-    cantConnect: "Can't reach the asset library",
+    cantConnect: "Can't connect to the asset library",
     retry: 'Retry',
     assets: 'Asset library',
     changeImage: 'Change image',

@@ -488,7 +488,7 @@ describe('插件转发', () => {
     await post(`/projects/${id}/plugins/echo/exit`, cookie)
     await until(() => c.host.status(id, 'echo')?.state === 'failed')
     const [failed] = (await (await get(`/api/projects/${id}/plugins`, cookie)).json()) as PluginStatus[]
-    expect(failed.reason).toBe('回声出错退出，原因见日志')
+    expect(failed.reason).toBe('回声异常退出，原因见日志')
     expect(failed.logTail.length).toBeGreaterThan(0)
     const restart = await post(`/api/projects/${id}/plugins/echo/restart`, cookie)
     expect(restart.status).toBe(200)

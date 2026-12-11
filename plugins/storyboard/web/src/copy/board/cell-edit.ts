@@ -33,7 +33,7 @@ export const cellEditCopy = bilingual({
     editMotion: 'Edit motion',
     editTransition: 'Edit transition',
     viewLatest: 'View latest version',
-    keepLocal: 'Keep my edits',
+    keepLocal: 'Keep local edits',
     discard: 'Discard',
     save: 'Save',
   },

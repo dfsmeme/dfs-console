@@ -7,7 +7,7 @@ export const requestCopy = bilingual({
     networkDown: '网络中断',
   },
   en: {
-    unreachable: "Can't reach the Styles plugin. Make sure the console is running, then retry",
+    unreachable: "Can't connect to the Styles plugin. Make sure the console is running, then retry",
     badResponse: 'The Styles plugin responded unexpectedly. Try again later',
     networkDown: 'Network interrupted',
   },

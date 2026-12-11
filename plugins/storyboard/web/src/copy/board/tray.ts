@@ -8,7 +8,7 @@ export const trayCopy = bilingual({
     fillSuffix: '条）',
   },
   en: {
-    referenceName: (name: string | number | null | undefined) => `· reference "${name}"`,
+    referenceName: (name: string | number | null | undefined) => ` · reference "${name}"`,
     removeAt: (value: string | number | null | undefined) => `Delete note ${value}`,
     fillPrefix: 'Add to chat (',
     fillSuffix: ')',

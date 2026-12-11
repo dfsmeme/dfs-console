@@ -17,12 +17,12 @@ const RELEASE = { version: '0.2.0', notes: '', url: 'https://example.com', publi
 
 describe('设置页的更新', () => {
   it('按状态写明版本号', () => {
-    expect(updateHeadline(BASE)).toBe('还没查过新版本')
-    expect(updateHeadline({ ...BASE, status: 'none' })).toBe('已经是最新版本')
+    expect(updateHeadline(BASE)).toBe('尚未检查更新')
+    expect(updateHeadline({ ...BASE, status: 'none' })).toBe('已是最新版本')
     expect(updateHeadline({ ...BASE, status: 'available', release: RELEASE })).toBe('有新版本 v0.2.0')
-    expect(updateHeadline({ ...BASE, status: 'ready', release: RELEASE })).toBe('新版本 v0.2.0 已经下载好，重启就换上')
-    expect(updateHeadline({ ...BASE, status: 'error' })).toBe('没查到新版本')
-    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('新版本 v0.2.0 没下载好')
+    expect(updateHeadline({ ...BASE, status: 'ready', release: RELEASE })).toBe('新版本 v0.2.0 已下载，重启后更新')
+    expect(updateHeadline({ ...BASE, status: 'error' })).toBe('检查更新失败')
+    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('新版本 v0.2.0 下载失败')
   })
 
   it('下载进度', () => {

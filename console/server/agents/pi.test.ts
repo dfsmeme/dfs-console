@@ -899,10 +899,10 @@ describe('Pi 的续上', () => {
 describe('Pi 工具在工作记录里的样子', () => {
   it('报错只留状态码和原因；没有状态码时短的、不像 key 的原话照写，其余只写厂商报错', () => {
     expect(piModelError('429 {"error":{"type":"rate_limit_error","message":"slow down"}}', 'anthropic')).toBe(
-      '模型厂商（anthropic）返回 429：用量或频率超了（rate_limit_error）',
+      '模型厂商（anthropic）返回 429：用量或频率超限（rate_limit_error）',
     )
     expect(piModelError('Request failed with status code 503', 'openrouter')).toBe(
-      '模型厂商（openrouter）返回 503：厂商的服务出错',
+      '模型厂商（openrouter）返回 503：厂商服务失败',
     )
     expect(piModelError('Connection error.', 'openai')).toBe('模型厂商（openai）报错：Connection error.')
     expect(piModelError('bad key xk_0000aaaa1111bbbb2222', 'openai')).toBe('模型厂商（openai）报错')

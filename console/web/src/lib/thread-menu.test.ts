@@ -31,7 +31,7 @@ describe('对话的右键菜单', () => {
     expect(titles).toEqual(['b', 'a1'])
     const entries = threadMenuModel({ state: 'idle', pinned: false, archived: false }, titles).flat()
     expect(entries.find((entry) => entry.action === 'delete')?.disabled).toBe(busyChildrenReason(titles, 'delete'))
-    expect(busyChildrenReason(titles, 'archive')).toBe('子对话正在运行，请先停下再归档：「b」、「a1」')
+    expect(busyChildrenReason(titles, 'archive')).toBe('子对话正在运行，请先停止再归档：「b」、「a1」')
     expect(busyChildTitles(threads, 'a')).toEqual(['a1'])
   })
 

@@ -7,7 +7,7 @@ export const threadSwitcherCopy = bilingual({
     newThread: '新对话',
     thread: '对话',
     waitingCount: (waiting: number) => `${waiting} 个对话等待回应`,
-    runningCount: (running: number) => `${running} 个对话运行中`,
+    runningCount: (running: number) => `${running} 个对话正在运行`,
     sep: '，',
   },
   en: {
@@ -15,8 +15,8 @@ export const threadSwitcherCopy = bilingual({
     waiting: 'Waiting',
     newThread: 'New chat',
     thread: 'Chat',
-    waitingCount: (waiting: number) => `${waiting} ${waiting === 1 ? 'thread' : 'threads'} waiting`,
-    runningCount: (running: number) => `${running} ${running === 1 ? 'thread' : 'threads'} running`,
+    waitingCount: (waiting: number) => `${waiting} ${waiting === 1 ? 'chat' : 'chats'} waiting`,
+    runningCount: (running: number) => `${running} ${running === 1 ? 'chat' : 'chats'} running`,
     sep: ', ',
   },
 })

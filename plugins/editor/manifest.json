@@ -6,7 +6,7 @@
   },
   "description": {
     "zh": "预览视频工程，在画面和时间线上选择、截帧并交给助手修改",
-    "en": "Preview the video project, select and grab frames on the canvas and timeline, and hand them to the agent to edit"
+    "en": "Preview the video project, select and grab frames on the canvas and timeline, and ask the agent to edit"
   },
   "icon": "scissors",
   "scope": "project",
@@ -138,7 +138,7 @@
       "name": "compress",
       "label": {
         "zh": "预览用压缩版",
-        "en": "Use previews for playback"
+        "en": "Use compressed versions for playback"
       },
       "description": {
         "zh": "关闭后远程预览变慢，HEVC 等格式无法播放",
@@ -146,7 +146,7 @@
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "boolean"
@@ -157,11 +157,11 @@
       "name": "videoWidth",
       "label": {
         "zh": "视频压缩版的宽度",
-        "en": "Width of video previews"
+        "en": "Width of compressed videos"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -176,11 +176,11 @@
       "name": "videoBitrate",
       "label": {
         "zh": "视频压缩版的码率上限",
-        "en": "Max bitrate of video previews"
+        "en": "Max bitrate of compressed videos"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -195,11 +195,11 @@
       "name": "audioBitrate",
       "label": {
         "zh": "音频压缩版的码率",
-        "en": "Bitrate of audio previews"
+        "en": "Bitrate of compressed audio"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -214,11 +214,11 @@
       "name": "imageMaxSide",
       "label": {
         "zh": "图片压缩版的最长边",
-        "en": "Long edge of image previews"
+        "en": "Long edge of compressed images"
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -237,7 +237,7 @@
       },
       "group": {
         "zh": "压缩版",
-        "en": "Previews"
+        "en": "Compressed versions"
       },
       "input": {
         "type": "number",
@@ -330,7 +330,7 @@
       },
       "description": {
         "zh": "用于助手截帧和选择时的截图，越大越占对话上下文",
-        "en": "For frames the agent grabs and screenshots of selections. Larger uses more of the conversation context"
+        "en": "For frames the agent grabs and screenshots of selections. Larger uses more of the chat context"
       },
       "group": {
         "zh": "截帧和预览",
@@ -362,7 +362,7 @@
             "value": "compressed",
             "label": {
               "zh": "压缩版",
-              "en": "Preview"
+              "en": "Compressed version"
             }
           },
           {

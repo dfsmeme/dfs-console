@@ -20,7 +20,6 @@ import {
 import { CLAUDE_SUBSCRIPTION } from '../shared/edition.ts'
 import type { ClaudeAuth } from './agents/session-config.ts'
 import { claudeAuthSettingsCopy } from './copy/claude-auth-settings.ts'
-import { personalCopy } from './copy/personal.ts'
 import type { SecretStore } from './secrets.ts'
 import { SettingError, type SettingStorage, type Settings } from './settings.ts'
 
@@ -29,9 +28,7 @@ type Env = Record<string, string | undefined>
 export const CLAUDE_AUTH_MODE_KEY = providerSettingKey('claude', 'authMode')
 export const CLAUDE_CREDENTIALS_KEY = providerSettingKey('claude', 'credentials')
 
-export const CLAUDE_AUTH_DESCRIPTION = CLAUDE_SUBSCRIPTION
-  ? bothOf(personalCopy, 'terminalNote')
-  : bothOf(claudeAuthSettingsCopy, 'releaseNote')
+export const CLAUDE_AUTH_DESCRIPTION = CLAUDE_SUBSCRIPTION ? undefined : bothOf(claudeAuthSettingsCopy, 'releaseNote')
 
 const CredentialsSchema = z
   .array(
@@ -111,7 +108,7 @@ export function defineClaudeAuthSettings(settings: Settings, secrets: SecretStor
       key: CLAUDE_AUTH_MODE_KEY,
       section: PROVIDERS_SECTION,
       label: bothOf(claudeAuthSettingsCopy, 'authMode'),
-      description: CLAUDE_AUTH_DESCRIPTION,
+      ...(CLAUDE_AUTH_DESCRIPTION ? { description: CLAUDE_AUTH_DESCRIPTION } : {}),
       input: {
         type: 'enum',
         options: CLAUDE_AUTH_MODES.map((mode) => ({ value: mode, label: CLAUDE_AUTH_LABELS[mode] })),

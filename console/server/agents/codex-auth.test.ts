@@ -211,7 +211,7 @@ describe('用 ChatGPT 登录', () => {
   it('没允许用 ChatGPT 套餐：留下登录、不能用，提示再授权一次', async () => {
     const { auth, openai } = makeAuth(fakeOpenAI({ scope: 'openid profile email offline_access' }))
     const { page } = await signIn(auth, openai)
-    expect(page).toContain('没有允许 Codex 用你的 ChatGPT 套餐')
+    expect(page).toContain('未授权 Codex 使用 ChatGPT 套餐')
     expect(auth.state().accounts[0]).toMatchObject({ signedIn: true, planUsage: false })
     await expect(auth.credential()).rejects.toBeInstanceOf(CodexAuthError)
     const again = new URL(auth.authorizationUrl((await auth.start({ clientId: 'oaiapp_friend' })).flowId) ?? '')
@@ -228,7 +228,7 @@ describe('用 ChatGPT 登录', () => {
     callback.searchParams.set('state', url.searchParams.get('state') ?? '')
     await fetch(callback)
     expect(openai.calls.some((call) => call.url.endsWith('/token'))).toBe(false)
-    expect(auth.state().error).toContain('取消了授权')
+    expect(auth.state().error).toContain('取消授权')
   })
 
   it('不认 state 不对的回调，正在进行的登录不受影响', async () => {
@@ -283,7 +283,7 @@ describe('续期、失效、退出', () => {
     now += 50 * 60_000
     expect((await auth.credential()).token).toBe('access-1')
     now += 20 * 60_000
-    await expect(auth.credential()).rejects.toThrow('续期 ChatGPT 登录没成功')
+    await expect(auth.credential()).rejects.toThrow('续期 ChatGPT 登录失败')
     expect(auth.state().accounts[0]?.signedIn).toBe(true)
   })
 

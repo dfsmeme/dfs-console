@@ -5,8 +5,7 @@ export const mainCopy = bilingual({
     shellPathFailed: (message: string | number | null | undefined) => `读登录 shell 的 PATH 失败：${message}`,
     starting: '工作台正在启动…',
     serverReady: (origin: string | number | null | undefined) => `工作台服务就绪：${origin}`,
-    notOpened: (message: string | number | null | undefined) =>
-      `工作台没有打开：${message}\n\n托盘里能看新版本、退出。`,
+    notOpened: (message: string | number | null | undefined) => `工作台启动失败：${message}\n\n托盘里可查更新、退出`,
     dataDirBusy: '数据目录正在被使用',
     serverStart: (
       edition: string | number | null | undefined,
@@ -20,13 +19,12 @@ export const mainCopy = bilingual({
     quit: '退出',
     shellExit: '桌面程序退出',
     toClientTitle: '改为客户端，连接别的电脑上的工作台？',
-    toClientBody:
-      '程序会重新打开，这台电脑上的工作台服务停掉、不再接受配对的设备；这里的项目、对话和设置都留着，以后改回主机还在。',
+    toClientBody: '程序会重新打开，本机工作台服务停止、不再接受配对设备；项目、对话和设置都会保留，改回主机仍可用',
     toClient: '改为客户端',
     cancel: '取消',
-    quitBody: '关掉窗口不会打断对话；退出会停掉工作台服务。',
-    updateBusy: (running: string | number | null | undefined) => `有 ${running} 个对话正在进行，重启更新会打断它们。`,
-    updateBusyDetail: '等它们做完再更新，或者现在就重启。',
+    quitBody: '关闭窗口不会打断对话；退出会停止工作台服务',
+    updateBusy: (running: string | number | null | undefined) => `有 ${running} 个对话正在进行，重启更新将中断它们`,
+    updateBusyDetail: '等它们完成后更新，或现在重启',
     restartUpdate: '重启并更新',
     updateStopping: (version: string | number | null | undefined) => `更新到 ${version}：停掉工作台服务`,
     updateFailed: (message: string | number | null | undefined) => `更新失败：${message}`,
@@ -53,7 +51,7 @@ export const mainCopy = bilingual({
     starting: 'Console is starting…',
     serverReady: (origin: string | number | null | undefined) => `Console server ready: ${origin}`,
     notOpened: (message: string | number | null | undefined) =>
-      `The console didn't open: ${message}\n\nUse the tray to check for updates or quit.`,
+      `The console didn't open: ${message}\n\nUse the tray to check for updates or quit`,
     dataDirBusy: 'The data folder is in use',
     serverStart: (
       edition: string | number | null | undefined,
@@ -68,13 +66,13 @@ export const mainCopy = bilingual({
     shellExit: 'Desktop app exited',
     toClientTitle: 'Switch to client and connect to a console on another computer?',
     toClientBody:
-      'The app will reopen. The console server on this computer stops and paired devices can no longer connect. Projects, chats and settings stay here for when you switch back to host.',
+      'The app will reopen. The console server on this computer stops and paired devices can no longer connect. Projects, chats and settings stay here when switching back to host',
     toClient: 'Switch to client',
     cancel: 'Cancel',
-    quitBody: "Closing the window doesn't interrupt chats. Quitting stops the console server.",
+    quitBody: "Closing the window doesn't interrupt chats. Quitting stops the console server",
     updateBusy: (running: string | number | null | undefined) =>
-      `${running === 1 ? '1 chat is' : `${running} chats are`} running. Restarting to update will interrupt them.`,
-    updateBusyDetail: 'Wait for them to finish, or restart now.',
+      `${running === 1 ? '1 chat is' : `${running} chats are`} running. Restarting to update will interrupt them`,
+    updateBusyDetail: 'Wait for them to finish, or restart now',
     restartUpdate: 'Restart and update',
     updateStopping: (version: string | number | null | undefined) =>
       `Updating to ${version}: stopping the console server`,

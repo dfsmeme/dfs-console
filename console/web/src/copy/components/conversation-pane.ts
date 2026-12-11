@@ -17,7 +17,7 @@ export const conversationPaneCopy = bilingual({
     working: '助手正在工作',
   },
   en: {
-    emptyRequest: 'Describe the change you want',
+    emptyRequest: 'Enter the requested change',
     providersLoading: 'Checking agents. Send in a moment',
     pickModel: 'Choose a model in the input first',
     composerNotReady: "The input isn't ready yet. Try again in a moment",

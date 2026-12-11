@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const stagesCopy = bilingual({
   zh: {
     status: (status: string | number | null | undefined) => `返回 ${status}`,
-    stagesFailed: (message: string | number | null | undefined) => `取不到各插件的环节：${message}`,
+    stagesFailed: (message: string | number | null | undefined) => `读取各插件环节失败：${message}`,
   },
   en: {
     status: (status: string | number | null | undefined) => `Status ${status}`,

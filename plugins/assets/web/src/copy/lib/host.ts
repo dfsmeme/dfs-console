@@ -9,6 +9,6 @@ export const hostCopy = bilingual({
   en: {
     noResponse: "The console isn't responding",
     needHostForProject: 'Open the asset library in the console to jump to a project',
-    needPanelForHandoff: "Open the asset library in a conversation's work panel to hand assets to the agent",
+    needPanelForHandoff: "Open the asset library in a chat's work panel to send assets to the agent",
   },
 })

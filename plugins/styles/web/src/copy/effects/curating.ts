@@ -2,15 +2,15 @@ import { bilingual } from '@dfs/contracts'
 
 export const effectCuratingCopy = bilingual({
   zh: {
-    threadDeleted: (title: string | number | null | undefined) => `对话「${title}」已经删了`,
-    threadStopped: (title: string | number | null | undefined) => `对话「${title}」停了`,
-    firstVersion: '负责人满意了才存成第 1 版',
+    threadDeleted: (title: string | number | null | undefined) => `对话「${title}」已删除`,
+    threadStopped: (title: string | number | null | undefined) => `对话「${title}」已停止`,
+    firstVersion: '确认后存为第 1 版',
     nextVersion: (base: string | number | null | undefined) => `存下才成新的一版，之前用的还是第 ${base} 版`,
     notHandedWhat: (what: string | number | null | undefined) => `还没交给助手：${what}`,
     interruptedWhat: (state: string | number | null | undefined) =>
-      `整理中断：${state}，还没存下；暂存的描述和代码都在，可以重新交给助手接着整理`,
+      `整理中断：${state}，尚未保存；暂存的描述和代码已保留，可重新交给助手继续`,
     curatingIn: (title: string | number | null | undefined, what: string | number | null | undefined) =>
-      `助手在对话「${title}」里整理，${what}；在剪辑里看演示，在对话里说怎么调`,
+      `助手正在对话「${title}」中整理，${what}`,
     notHanded: '还没交给助手',
     interrupted: (state: string | number | null | undefined) => `整理中断：${state}`,
     curatingShort: (title: string | number | null | undefined) => `助手在对话「${title}」里整理`,
@@ -18,8 +18,8 @@ export const effectCuratingCopy = bilingual({
     discardFailed: (message: string | number | null | undefined) => `放弃失败：${message}`,
     discardTitle: '放弃整理「',
     discardTitleEnd: '」？',
-    discardNew: '这条效果和存下的原件一起删掉，无法恢复',
-    discardRevise: (base: string | number | null | undefined) => `助手暂存的描述和代码都删掉，效果保持第 ${base} 版`,
+    discardNew: '这条效果和已存原件将一并删除，无法恢复',
+    discardRevise: (base: string | number | null | undefined) => `助手暂存的描述和代码会删除，效果保持第 ${base} 版`,
     cancel: '取消',
     discard: '放弃',
     handed: (value: string | number | null | undefined) => `已交给助手：${value}`,
@@ -33,15 +33,15 @@ export const effectCuratingCopy = bilingual({
   en: {
     threadDeleted: (title: string | number | null | undefined) => `Chat "${title}" was deleted`,
     threadStopped: (title: string | number | null | undefined) => `Chat "${title}" stopped`,
-    firstVersion: "Saved as version 1 only once you're happy with it",
+    firstVersion: 'Saved as version 1 once confirmed',
     nextVersion: (base: string | number | null | undefined) =>
       `Saving makes a new version. Version ${base} is still in use until then`,
-    notHandedWhat: (what: string | number | null | undefined) => `Not handed to the agent yet: ${what}`,
+    notHandedWhat: (what: string | number | null | undefined) => `Not sent to agent yet: ${what}`,
     interruptedWhat: (state: string | number | null | undefined) =>
-      `Curation interrupted: ${state}. Nothing saved yet. The draft description and code are kept, so you can hand it to the agent again`,
+      `Curation interrupted: ${state}. Nothing saved yet. Draft description and code are kept; ask the agent to continue curating`,
     curatingIn: (title: string | number | null | undefined, what: string | number | null | undefined) =>
-      `The agent is curating in chat "${title}". ${what}. Watch the demo in Editor and say how to adjust it in the chat`,
-    notHanded: 'Not handed to the agent yet',
+      `The agent is curating in chat "${title}". ${what}`,
+    notHanded: 'Not sent to agent yet',
     interrupted: (state: string | number | null | undefined) => `Curation interrupted: ${state}`,
     curatingShort: (title: string | number | null | undefined) => `The agent is curating in chat "${title}"`,
     discardDone: "Couldn't discard: already saved or discarded",
@@ -53,12 +53,12 @@ export const effectCuratingCopy = bilingual({
       `The agent's draft description and code will be deleted. The effect stays at version ${base}`,
     cancel: 'Cancel',
     discard: 'Discard',
-    handed: (value: string | number | null | undefined) => `Handed to the agent: ${value}`,
-    handFailed: "Couldn't hand to the agent",
+    handed: (value: string | number | null | undefined) => `Sent to agent: ${value}`,
+    handFailed: "Couldn't send to agent",
     openChatFailed: "Couldn't open the chat",
     watchDemo: 'Watch demo in Editor',
     openChat: 'Open chat',
-    handAgain: 'Hand to agent again',
-    hand: 'Hand to agent',
+    handAgain: 'Ask agent to curate again',
+    hand: 'Send to agent',
   },
 })

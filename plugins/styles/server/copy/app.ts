@@ -34,7 +34,7 @@ export const appCopy = bilingual({
     exampleTooLarge: (_000_000: string | number | null | undefined) => `Each example can be up to ${_000_000} MB`,
     exampleKind: 'Examples must be images, videos or audio',
     noStyle: (id: string | number | null | undefined) => `${id} isn't in the style library`,
-    noFile: "This file isn't in the references",
+    noFile: "This file isn't in the materials",
     notText: 'Not a text file',
     noCover: 'This style has no cover',
     curatingName: (name: string | number | null | undefined, CURATING: string | number | null | undefined) =>

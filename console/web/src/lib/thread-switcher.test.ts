@@ -41,8 +41,8 @@ describe('对话下拉', () => {
   it('数出在等批准和在跑的对话，可以不算当前对话', () => {
     const threads = [thread('a', 'waiting'), thread('b', 'waiting'), thread('c', 'running'), thread('d', 'idle')]
     expect(threadsAttention(threads, 'a')).toEqual({ waiting: 1, running: 1 })
-    expect(attentionLabel(threadsAttention(threads, 'a'))).toBe('1 个对话等待回应，1 个对话运行中')
-    expect(attentionLabel(threadsAttention(threads, 'd'))).toBe('2 个对话等待回应，1 个对话运行中')
+    expect(attentionLabel(threadsAttention(threads, 'a'))).toBe('1 个对话等待回应，1 个对话正在运行')
+    expect(attentionLabel(threadsAttention(threads, 'd'))).toBe('2 个对话等待回应，1 个对话正在运行')
     expect(threadsAttention(threads)).toEqual({ waiting: 2, running: 1 })
     expect(attentionLabel({ waiting: 0, running: 0 })).toBe('')
   })

@@ -9,7 +9,7 @@ export const soloPreviewCopy = bilingual({
     play: '播放',
     nextFrame: '下一帧',
     toUsedStart: '跳到使用区间的开头',
-    unknownRange: '未识别片子使用的区间',
+    unknownRange: '未识别成片使用的区间',
     stopLoop: '停止循环',
     loopUsed: '循环使用区间',
     rangesText: (rangesLabel: string | number | null | undefined, fps: string | number | null | undefined) =>

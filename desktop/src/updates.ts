@@ -137,20 +137,24 @@ function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function request(fetchImpl: Fetch, url: string, what: string) {
+async function request(fetchImpl: Fetch, url: string, what: string): Promise<Response>
+async function request(fetchImpl: Fetch, url: string, what: string, allow404: true): Promise<Response | null>
+async function request(fetchImpl: Fetch, url: string, what: string, allow404 = false) {
   let res: Response
   try {
     res = await fetchImpl(url, { headers: REQUEST_HEADERS, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   } catch (error) {
     throw new UpdateError(copyOf(updatesCopy).cantReach(what, new URL(url).host, reason(error)))
   }
+  if (allow404 && res.status === 404) return null
   if (res.status === 403 || res.status === 429) throw new UpdateError(copyOf(updatesCopy).rateLimited(what, res.status))
   if (!res.ok) throw new UpdateError(copyOf(updatesCopy).badStatus(what, new URL(url).host, res.status))
   return res
 }
 
-export async function fetchLatest(fetchImpl: Fetch, feed: string) {
-  const res = await request(fetchImpl, feed, copyOf(updatesCopy).checking)
+export async function fetchLatest(fetchImpl: Fetch, feed: string): Promise<FeedRelease | null> {
+  const res = await request(fetchImpl, feed, copyOf(updatesCopy).checking, true)
+  if (!res) return null
   let body: unknown
   try {
     body = await res.json()
@@ -336,11 +340,15 @@ export class Updater {
   async #check() {
     const now = this.#options.now ?? Date.now
     this.#set({ status: 'checking', error: null, progress: null })
-    let release: FeedRelease
+    let release: FeedRelease | null
     try {
       release = await fetchLatest(this.#options.fetch, this.#options.feed)
     } catch (error) {
       this.#set({ status: 'error', checkedAt: now(), error: reason(error) })
+      return
+    }
+    if (!release) {
+      this.#set({ status: 'none', checkedAt: now(), release: null })
       return
     }
     const info: UpdateRelease = {

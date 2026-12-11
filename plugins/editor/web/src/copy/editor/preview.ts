@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const previewCopy = bilingual({
   zh: {
-    autoReload: '保存代码后自动重新加载',
+    autoReload: '保存代码后自动重新载入',
     segment: '片段',
     picked: '选中',
     loading: '正在载入…',
@@ -13,7 +13,7 @@ export const previewCopy = bilingual({
     frameErrorShort: '此帧出错',
   },
   en: {
-    autoReload: 'Reloads automatically after you save the code',
+    autoReload: 'Reloads automatically after saving the code',
     segment: 'Segment',
     picked: 'Selected',
     loading: 'Loading…',

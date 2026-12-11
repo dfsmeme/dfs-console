@@ -11,7 +11,7 @@ export const actionsCopy = bilingual({
       fps: string | number | null | undefined,
       fps2: string | number | null | undefined,
     ) => `${context} · ${path} · ${fps}–${fps2} 秒`,
-    phrases: ['提前 0.5 秒', '推后 0.5 秒', '音量调小一点', '音量调大一点', '删掉这段', '换成……'],
+    phrases: ['提前 0.5 秒', '推后 0.5 秒', '音量调小一点', '音量调大一点', '删除这段', '换成……'],
     replacePhrase: '换成……',
     replaceWords: '换成',
   },

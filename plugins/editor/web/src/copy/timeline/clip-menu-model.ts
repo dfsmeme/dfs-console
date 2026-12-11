@@ -22,7 +22,7 @@ export const clipMenuCopy = bilingual({
     loop: 'Loop this clip',
     tooShort: (MIN_LOOP_FRAMES: string | number | null | undefined) =>
       `This clip is too short (under ${MIN_LOOP_FRAMES} frames) to loop`,
-    hand: 'Hand to agent',
+    hand: 'Send to agent',
     openInAssets: 'Open in Assets',
     copyPath: 'Copy path',
     openOriginal: 'Open the original file in the browser',

@@ -60,7 +60,7 @@ export const panelsCopy = bilingual({
     panel: (number: string | number | null | undefined) => `Panel ${number}`,
     codeNotIn: (code: string | number | null | undefined, NOT_IN_STORYBOARD: string | number | null | undefined) =>
       `${code} (${NOT_IN_STORYBOARD})`,
-    codeNote: (code: string | number | null | undefined) => `· ${code} in the code`,
+    codeNote: (code: string | number | null | undefined) => ` · ${code} in the code`,
     shotDetail: (
       number: string | number | null | undefined,
       id: string | number | null | undefined,

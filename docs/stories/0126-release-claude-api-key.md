@@ -1,6 +1,6 @@
 # 0126 发布版里 Claude 只走用户自己的 API key 或云厂商
 
-- 状态：已确认
+- 状态：已实现
 - 步骤：11 发布
 - 相关：改 0008（Claude 的登录不再只沿用终端里的 `claude auth login`）、改 0015（设置页的 Claude 分区）；`decisions/0057`、`0026`，`research/vendor-terms.md` 的"公开发布"
 
@@ -19,7 +19,7 @@
 - 发布版发现本机的 `claude` 走的是订阅登录（`init.account` 有套餐、`apiKeySource` 是 `none`）而工作台没配 key 或云厂商时，不开会话：对话里和设置页写明"发布版的 Claude 要用你自己的 API key 或云厂商"，带去设置的链接
 - 配了 API key 时，即使本机 `claude` 登着订阅，也只用 API key：设置页的账号一栏写"API key"，不写订阅的套餐
 - 子对话、编排、爬坡开的 Claude 会话照同样的规矩
-- 自用版、发布版各用一份临时数据目录实测：发布版没 key 时拦下、填 key 后能聊、换成 Bedrock 能聊（有条件就测，没有就写明没测）；自用版用订阅能聊
+- 自用版、发布版各用一份临时数据目录实测：发布版没 key 时拦下、填 key 后能聊、换成 Bedrock 能聊（有条件就测，没有就写明没测）；自用版用订阅能聊。API key、Bedrock、Vertex、Foundry 都没有真实测过，等有 key 再补测
 - 0008、0015 的正文、`specs/console.md` 的 Claude 一节跟着改
 
 ## 不做

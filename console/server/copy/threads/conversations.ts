@@ -12,7 +12,7 @@ export const conversationsCopy = bilingual({
     imageType: '图片仅支持 JPEG、PNG、WebP',
     emptyMessage: '消息不能为空',
     emptyTitle: '标题不能为空',
-    cardNoTurn: '对话还没有开始，放不了卡片',
+    cardNoTurn: '对话未开始，无法添加卡片',
     worktreeLeftover: '工作树中有未合并的提交或未提交的改动，确认后再删除',
     undoKeep: '要保留的文件不在本轮修改者不明的文件中',
     undoConfirm: '本轮之后以下位置又被修改，撤销会将其一并恢复到本轮开始前的状态，之后的修改不会保留',

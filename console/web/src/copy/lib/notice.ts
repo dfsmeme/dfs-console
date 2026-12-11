@@ -31,7 +31,7 @@ export const NOTICE_COPY: Record<Language, NoticeCopy> = {
     },
     accept: '我知道了，开始用',
     accepting: '正在保存…',
-    failed: '没存上，请重试',
+    failed: '保存失败，请重试',
   },
   en: {
     title: 'Before you start',
@@ -49,6 +49,6 @@ export const NOTICE_COPY: Record<Language, NoticeCopy> = {
     },
     accept: 'Got it, start',
     accepting: 'Saving…',
-    failed: 'Could not save, please try again',
+    failed: "Couldn't save, please try again",
   },
 }

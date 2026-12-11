@@ -48,7 +48,7 @@ export const viewerInfoCopy = bilingual({
     stopLoop: '停止循环',
     loop: '循环此段',
     composition: (compositionId: string | number | null | undefined) => `合成 ${compositionId}`,
-    video: '片子',
+    video: '成片',
     usedAt: (value: string | number | null | undefined) => `片中使用位置${value}`,
     scanning: '正在扫描',
     usesFailed: '使用位置读取失败：',

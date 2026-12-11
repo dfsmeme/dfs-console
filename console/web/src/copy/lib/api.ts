@@ -7,7 +7,7 @@ export const apiCopy = bilingual({
     pairingRequired: '需要配对',
   },
   en: {
-    unreachable: "Can't reach the console. Make sure it's running, then retry",
+    unreachable: "Can't connect to the console. Make sure it's running, then retry",
     badResponse: 'The console sent an unexpected response. Try again later',
     pairingRequired: 'Pairing required',
   },

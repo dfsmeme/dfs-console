@@ -13,7 +13,7 @@ export const settingsSectionsCopy = bilingual({
     about: '关于',
     agentInstructions: '给助手的说明',
     needsAction: '需处理',
-    updating: '更新中',
+    updating: '正在更新…',
     updatingName: (name: string | number | null | undefined) => `${name} 正在更新`,
     hasUpdate: '有更新',
     updateTip: (name: string | number | null | undefined, latest: string | number | null | undefined) =>
@@ -31,7 +31,7 @@ export const settingsSectionsCopy = bilingual({
     about: 'About',
     agentInstructions: 'Agent instructions',
     needsAction: 'Needs attention',
-    updating: 'Updating',
+    updating: 'Updating…',
     updatingName: (name: string | number | null | undefined) => `${name} is updating`,
     hasUpdate: 'Update',
     updateTip: (name: string | number | null | undefined, latest: string | number | null | undefined) =>

@@ -56,7 +56,7 @@ export const versionsCopy = bilingual({
     coverReplaced: 'Replaced cover',
     coverRemoved: 'Removed cover',
     examples: (value: string | number | null | undefined) => `Examples: ${value}`,
-    materials: (materials: string | number | null | undefined) => `References: ${materials}`,
+    materials: (materials: string | number | null | undefined) => `Materials: ${materials}`,
     originals: (originals: string | number | null | undefined) => `Originals: ${originals}`,
     restoredFrom: (source: string | number | null | undefined) => `Reverted to version ${source}`,
     edited: 'Edited',

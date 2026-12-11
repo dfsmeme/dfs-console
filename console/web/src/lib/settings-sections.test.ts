@@ -240,7 +240,7 @@ describe('分区旁的徽章', () => {
 
   it('正在更新、有问题各有自己的字；停用的、已是最新的没有徽章', () => {
     const running = { ...claude, update: { status: 'running' } } as unknown as ProviderStatus
-    expect(sectionBadge(null, running)?.label).toBe('更新中')
+    expect(sectionBadge(null, running)?.label).toBe('正在更新…')
     expect(sectionBadge('清单写错了', null)).toEqual({ label: '需处理', tip: '清单写错了', tone: 'warning' })
     expect(sectionBadge(null, { ...claude, enabled: false })).toBeNull()
     expect(

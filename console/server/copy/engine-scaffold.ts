@@ -7,7 +7,7 @@ export const engineScaffoldCopy = bilingual({
     timedOut: (what: string | number | null | undefined, _000: string | number | null | undefined) =>
       `${what}失败：超过 ${_000} 分钟未完成，已停止`,
     noNpm: '无法连接 npm，请检查网络后重试',
-    commandFailed: '命令出错，输出见详情',
+    commandFailed: '命令失败，输出见详情',
     failed: (what: string | number | null | undefined, reason: string | number | null | undefined) =>
       `${what}失败：${reason}`,
     create: (value: string | number | null | undefined, engine: string | number | null | undefined) =>
@@ -23,7 +23,7 @@ export const engineScaffoldCopy = bilingual({
       height: string | number | null | undefined,
     ) => `设置 ${engine} 工程的画幅（${width}×${height}）`,
     noSize: (what: string | number | null | undefined, engineDir: string | number | null | undefined) =>
-      `${what}失败：${engineDir}/index.html 里没找到 viewport、html 和 body 的宽高或根合成的 data-width、data-height`,
+      `${what}失败：${engineDir}/index.html 里未找到 viewport、html 和 body 的宽高或根合成的 data-width、data-height`,
     noComposition: (what: string | number | null | undefined, engineDir: string | number | null | undefined) =>
       `${what}失败：${engineDir}/src 里要有且只有一个带 width、height 的 <Composition>`,
     installed: (installed: string | number | null | undefined) => `已安装 ${installed}`,

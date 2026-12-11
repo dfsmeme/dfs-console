@@ -30,7 +30,7 @@ export const toolTitlesCopy = bilingual({
     thread_interrupt: 'Interrupt chat',
     thread_launch: 'Start chat',
     thread_rename: 'Rename chat',
-    thread_answer: 'Answer subthread question',
+    thread_answer: 'Answer child chat question',
     hill_climb_prepare: 'Prepare hill climb',
     hill_climb_status: 'Check hill climb',
     hill_climb_review: 'Submit review',

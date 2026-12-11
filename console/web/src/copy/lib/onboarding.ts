@@ -2,11 +2,11 @@ import { bilingual } from '@dfs/contracts'
 
 export const onboardingCopy = bilingual({
   zh: {
-    allSet: '必需的都装好了，可以开始用',
+    allSet: '必需程序已安装',
     missing: (missingCount: number, value: string) => `还缺 ${missingCount} 项：${value}`,
   },
   en: {
-    allSet: "Everything required is installed. You're ready to go",
+    allSet: 'All required items installed',
     missing: (missingCount: number, value: string) =>
       `${missingCount} required ${missingCount === 1 ? 'item is' : 'items are'} missing: ${value}`,
   },

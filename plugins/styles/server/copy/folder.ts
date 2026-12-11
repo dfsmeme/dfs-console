@@ -5,7 +5,7 @@ export const folderCopy = bilingual({
     gitInternal: 'git 仓库的内部文件',
     needFullPath: '要写工作台所在电脑上的完整路径（以 / 或 ~ 开头）',
     needPath: '要写文件夹的路径',
-    unreadable: (message: string | number | null | undefined) => `读不出来：${message}`,
+    unreadable: (message: string | number | null | undefined) => `读取失败：${message}`,
     tooManyEntries: (entries: string | number | null | undefined) => `条目超过 ${entries} 个`,
     tooLarge: (_000_000_000: string | number | null | undefined) => `加起来超过 ${_000_000_000} GB`,
     notFolder: (dir: string | number | null | undefined) => `${dir} 不是文件夹`,

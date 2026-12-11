@@ -154,7 +154,6 @@ function DesktopRoleRow() {
     <SettingsRow
       data-setting="desktop-role"
       title={copy.role}
-      description={copy.roleDesc}
       status={
         state.kind === 'asked' ? (
           <p>{copy.confirmShown}</p>

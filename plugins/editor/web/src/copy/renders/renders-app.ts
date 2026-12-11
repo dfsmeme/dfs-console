@@ -14,7 +14,7 @@ export const rendersAppCopy = bilingual({
   en: {
     rendering: (name: string | number | null | undefined) => `Rendering: ${name}`,
     noProject: 'No project: set the project directory in Editor before rendering',
-    noAssets: "Can't reach the asset library. The video is saved only in the project",
+    noAssets: "Can't connect to the asset library. The video is saved only in the project",
     render: 'Render',
     noRecords: 'No render records yet',
     noSelection: 'No render record selected',

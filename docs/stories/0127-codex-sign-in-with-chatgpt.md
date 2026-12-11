@@ -1,6 +1,6 @@
 # 0127 Codex 改用"用 ChatGPT 登录"或 API key
 
-- 状态：已确认
+- 状态：已实现
 - 步骤：11 发布
 - 相关：改 0008（Codex 不再沿用终端里 `codex login` 的登录）、改 0015；`decisions/0057`、`0026`，`research/vendor-terms.md` 的"公开发布"
 

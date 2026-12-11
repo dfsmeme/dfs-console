@@ -193,7 +193,6 @@ function howToPair(copy: GateCopy) {
       </div>
     </li>
   </ol>
-  <div class="card-footer">${copy.validity}</div>
 </section>
 `
 }
@@ -336,7 +335,6 @@ ${clientOnlyWays(copy)}`,
       copy,
       copy.lockedTitle,
       `${media(LockKeyhole)}<h1>${copy.lockedTitle}</h1>
-<p class="desc">${copy.lockedDesc}</p>
 ${pairing}`,
       codeScript(copy),
     ),
@@ -352,7 +350,7 @@ ${pairing}`,
       theme,
       copy,
       copy.pairedTitle,
-      `${media(CircleCheck, 'success')}<h1>${copy.pairedHeading}</h1><p class="desc">${copy.pairedDesc}</p>
+      `${media(CircleCheck, 'success')}<h1>${copy.pairedHeading}</h1>
 <p class="note" id="unused" hidden>${copy.unused}</p>
 <a class="button" href="/">${copy.back}</a>`,
       PAIRED_SCRIPT,

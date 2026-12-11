@@ -39,7 +39,7 @@ export const compressionCopy = bilingual({
       `Remote access: ${waiting} assets in this composition aren't compressed yet`,
     running: (value: string | number | null | undefined) => `Compressing: ${value}`,
     failed: (value: string | number | null | undefined) => `Compression failed:\n${value}`,
-    failedCount: (failed: string | number | null | undefined) => `· ${failed} failed`,
+    failedCount: (failed: string | number | null | undefined) => ` · ${failed} failed`,
     preparing: (waiting: string | number | null | undefined, mediaCount: string | number | null | undefined) =>
       `Preparing ${waiting}/${mediaCount}`,
     prepare: (progress: string | number | null | undefined) => `Preparing ${progress}`,

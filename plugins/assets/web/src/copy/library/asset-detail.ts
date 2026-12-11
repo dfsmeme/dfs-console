@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const assetDetailCopy = bilingual({
   zh: {
     previewing: '正在生成压缩版…',
-    previewProgress: '压缩版的进度',
+    previewProgress: '压缩版进度',
     previewFailed: '压缩版生成失败',
     unknownReason: '原因未知',
     retry: '重试',
@@ -45,9 +45,9 @@ export const assetDetailCopy = bilingual({
     renderedAt: (date: string) => `${date} 出片`,
   },
   en: {
-    previewing: 'Making preview…',
-    previewProgress: 'Preview progress',
-    previewFailed: "Couldn't make the preview",
+    previewing: 'Generating compressed version…',
+    previewProgress: 'Compressed version progress',
+    previewFailed: "Couldn't make the compressed version",
     unknownReason: 'Unknown reason',
     retry: 'Retry',
     cantPreview: "This kind of file can't be previewed on the page",
@@ -80,7 +80,7 @@ export const assetDetailCopy = bilingual({
     usedBy: 'Used by projects',
     backToList: 'Back to list',
     assetDetails: 'Asset details',
-    handOff: 'Hand to agent',
+    handOff: 'Send to agent',
     download: 'Download original',
     roundComposition: (round: number, composition: string) => `Round ${round} · composition ${composition}`,
     changeNote: (note: string) => `Changes: ${note}`,

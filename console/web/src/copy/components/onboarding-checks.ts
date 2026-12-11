@@ -7,9 +7,6 @@ export const onboardingChecksCopy = bilingual({
     missing: '缺少',
     optional: '可选',
     projectsDir: '新建的项目放在',
-    changePrefix: '要换地方，在',
-    settingsGeneral: '设置 › 基础',
-    changeSuffix: '里改',
   },
   en: {
     installed: 'Installed',
@@ -17,8 +14,5 @@ export const onboardingChecksCopy = bilingual({
     missing: 'Missing',
     optional: 'Optional',
     projectsDir: 'New projects go in',
-    changePrefix: 'To change it, open',
-    settingsGeneral: 'Settings › General',
-    changeSuffix: '.',
   },
 })

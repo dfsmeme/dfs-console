@@ -10,7 +10,7 @@ export const curationCopy = bilingual({
     carryKept: '沿用',
     carryNew: '新加',
     restoredAgain: (count: string | number | null | undefined, value: string | number | null | undefined) =>
-      `${count} 处${value}原样：新原件里这个文件变了，助手照新原件又整理了，看一下要不要再恢复`,
+      `${count} 处${value}原样：新原件里这个文件已变更，助手已按新原件重新整理，确认是否再次恢复`,
     restoredByOwner: (value: string | number | null | undefined) =>
       `负责人恢复过原样的：${value}；导入新版本时原件没变就不再改`,
     putBack: (original: string | number | null | undefined) => `把原件「${original}」放回资料`,
@@ -18,7 +18,7 @@ export const curationCopy = bilingual({
     swapBack: (path: string | number | null | undefined, original: string | number | null | undefined) =>
       `去掉「${path}」，放回原件「${original}」`,
     revertTo: (path: string | number | null | undefined) => `「${path}」换回原件`,
-    mentioned: (value: string | number | null | undefined) => `用法「${value}」点名了它`,
+    mentioned: (value: string | number | null | undefined) => `用法「${value}」已引用`,
     originalFailed: '原件读取失败',
     materialFailed: '资料读取失败',
     firstTwoMb: '只对比开头 2 MB',
@@ -27,7 +27,7 @@ export const curationCopy = bilingual({
     restore: '恢复原样',
     filesUnder: (value: string | number | null | undefined, entriesCount: string | number | null | undefined) =>
       `${value}/ 下 ${entriesCount} 个文件`,
-    andMore: (entriesCount: string | number | null | undefined) => ` 等 ${entriesCount} 个文件`,
+    andMore: (entriesCount: number) => ` 等 ${entriesCount} 个文件`,
     lastTime: '上次',
     lastTimeColon: '上次：',
     droppedColon: '不再需要：',
@@ -37,7 +37,7 @@ export const curationCopy = bilingual({
       added: string | number | null | undefined,
       droppedCount: string | number | null | undefined,
     ) => `照第 ${base} 版的整理重做：沿用 ${kept} 处，新加 ${added} 处，不再需要 ${droppedCount} 处`,
-    noRecord: '没有整理记录：资料就是原件',
+    noRecord: '无整理记录：资料即原件',
     dropped: '不再需要',
     restoreTitle: '恢复原样？',
     checkUsage: '：恢复后要核对用法',
@@ -71,7 +71,7 @@ export const curationCopy = bilingual({
     restore: 'Restore original',
     filesUnder: (value: string | number | null | undefined, entriesCount: string | number | null | undefined) =>
       `${entriesCount} files under ${value}/`,
-    andMore: (entriesCount: string | number | null | undefined) => `and ${entriesCount} more files`,
+    andMore: (entriesCount: number) => ` and ${entriesCount - 3} more files`,
     lastTime: 'Last time',
     lastTimeColon: 'Last time: ',
     droppedColon: 'No longer needed: ',

@@ -17,7 +17,6 @@ export const providerSettingsCopy = bilingual({
     badColor: '需为 # 加 6 位十六进制，如 #2563eb',
     badCompact: '需为 100000 到 1000000 之间的整数',
     configDir: '配置目录',
-    configDirDescription: '共用这里的配置、对话记录和 skills；登录不用这里的，在上面的"登录"分区',
     enable: (name: string | number | null | undefined) => `启用 ${name}`,
     executable: '可执行文件',
     args: '启动参数',
@@ -48,8 +47,6 @@ export const providerSettingsCopy = bilingual({
     badColor: 'Use # and 6 hex digits, such as #2563eb',
     badCompact: 'Use a whole number from 100000 to 1000000',
     configDir: 'Config folder',
-    configDirDescription:
-      'Shares the config, chat history and skills here. Sign-in doesn\'t use this; see the "Sign-in" section above',
     enable: (name: string | number | null | undefined) => `Enable ${name}`,
     executable: 'Executable',
     args: 'Launch arguments',

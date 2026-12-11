@@ -25,6 +25,6 @@ export const maintenanceCopy = bilingual({
     updateWith: (latest: string | number | null | undefined, method: string | number | null | undefined) =>
       `Version ${latest} is available, installed with ${method}. Run the command below in a terminal to update`,
     updateManually: (latest: string | number | null | undefined) =>
-      `Version ${latest} is available. Update it with the tool you installed it with`,
+      `Version ${latest} is available. Update with the tool that installed it`,
   },
 })

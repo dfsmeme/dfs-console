@@ -5,9 +5,9 @@ export const climbTargetsCopy = bilingual({
     notStarted: (pluginName: string | number | null | undefined, value: string | number | null | undefined) =>
       `${pluginName}没有启动${value}`,
     slow: (pluginName: string | number | null | undefined) => `${pluginName}没有及时响应`,
-    unreachable: (pluginName: string | number | null | undefined) => `连不上${pluginName}`,
+    unreachable: (pluginName: string | number | null | undefined) => `无法连接${pluginName}`,
     refused: (pluginName: string | number | null | undefined, reason: string | number | null | undefined) =>
-      `${pluginName}拒绝了请求：${reason}`,
+      `${pluginName}拒绝请求：${reason}`,
     badScope: (pluginName: string | number | null | undefined) => `${pluginName}返回的范围格式无效`,
     badCapture: (pluginName: string | number | null | undefined) => `${pluginName}返回的截帧和检查格式无效`,
     reason: (reason: string | number | null | undefined) => `：${reason}`,

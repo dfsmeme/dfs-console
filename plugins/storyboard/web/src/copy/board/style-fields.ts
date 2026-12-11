@@ -23,7 +23,7 @@ export const styleFieldsCopy = bilingual({
     attachLook: '另挂长相',
   },
   en: {
-    cantConnect: "Can't reach the style library",
+    cantConnect: "Can't connect to the style library",
     add: (label: string | number | null | undefined) => `Add ${label}`,
     none: 'None',
     notes: 'Style notes',

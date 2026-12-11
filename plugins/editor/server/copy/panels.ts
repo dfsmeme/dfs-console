@@ -8,7 +8,7 @@ export const panelsCopy = bilingual({
     failed: (message: string | number | null | undefined) => `分镜读取失败：${message}`,
   },
   en: {
-    noBoard: "Can't reach the storyboard. The ruler shows only names from the code",
+    noBoard: "Can't connect to the storyboard. The ruler shows only names from the code",
     noProjectId: "No project ID in the project directory (.dfs/project.json), so the storyboard can't be read",
     badFormat: 'The storyboard returned an invalid format',
     failed: (message: string | number | null | undefined) => `Couldn't read the storyboard: ${message}`,

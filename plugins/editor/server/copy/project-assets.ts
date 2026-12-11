@@ -58,7 +58,7 @@ export const projectAssetsCopy = bilingual({
     noAssets: (file: string | number | null | undefined) => `Asset manifest ${file} has no assets array`,
     duplicate: (value: string | number | null | undefined) => `Path duplicates line ${value}, this line ignored`,
     conflict: (repoPath: string | number | null | undefined, name: string | number | null | undefined) =>
-      `${repoPath} in the project differs from asset "${name}" in the manifest and wasn't overwritten. To use the library version, move the local file away first; to keep your edits, upload it to the library and update the manifest`,
+      `${repoPath} in the project differs from asset "${name}" in the manifest and wasn't overwritten. To use the library version, move the local file away first; to keep local edits, upload it to the library and update the manifest`,
     reading: 'Reading the asset manifest…',
     legacyFailed: (
       LEGACY_ASSET_MANIFEST_PATH: string | number | null | undefined,
@@ -77,7 +77,7 @@ export const projectAssetsCopy = bilingual({
       path: string | number | null | undefined,
       error: string | number | null | undefined,
     ) => `Asset ${id} wasn't pulled to ${path}: ${error}`,
-    cantConnect: (message: string | number | null | undefined) => `Can't reach the asset library: ${message}`,
+    cantConnect: (message: string | number | null | undefined) => `Can't connect to the asset library: ${message}`,
     writeFailed: (message: string | number | null | undefined) => `Couldn't write the asset manifest: ${message}`,
     unknown: 'Unknown reason',
     pulling: 'Pulling',

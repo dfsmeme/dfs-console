@@ -50,7 +50,7 @@ describe('项目的工程', () => {
     expect(changes.at(-1)).toMatchObject({ project: null, problem: '.dfs/project.json 写的工程目录 gone/ 不在' })
     project({ id: 'p', engine: 'flash', engineDir: 'gone' })
     file.refresh()
-    expect(changes.at(-1)?.problem).toContain('引擎 flash 不认识')
+    expect(changes.at(-1)?.problem).toContain('不支持引擎 flash')
     write('gone/package.json', REMOTION)
     project({ id: 'p', engine: 'remotion', engineDir: 'gone' })
     file.refresh()
@@ -89,7 +89,7 @@ describe('指定工程目录', () => {
     write('remotion2/package.json', REMOTION)
     project({ id: 'p', title: '标题' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state()).toMatchObject({ canChoose: true, problem: '.dfs/project.json 里没写引擎和工程目录' })
+    expect(file.state()).toMatchObject({ canChoose: true, problem: '.dfs/project.json 里未写引擎和工程目录' })
     expect(await file.choose({ engine: 'remotion', dir: 'nope' })).toContain('没有 nope')
     expect(await file.choose({ engine: 'remotion', dir: 'remotion2' })).toBeNull()
     expect(JSON.parse(readFileSync(path.join(root, '.dfs/project.json'), 'utf8'))).toEqual({

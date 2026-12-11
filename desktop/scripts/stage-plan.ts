@@ -1,11 +1,14 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, relative, sep } from 'node:path'
 import type { Edition } from '../src/launch.ts'
 import { DEFAULT_UPDATE_FEED, feedAllowed, parseVersion } from '../src/updates.ts'
 
 export const APP_ID = 'com.dfs.console'
 
 export const PRODUCT_NAME = 'DFS Console'
+
+export const LINUX_INSTALL_NAME = 'dfs-console'
 
 export const HOMEPAGE = 'https://github.com/dfsmeme'
 
@@ -90,6 +93,50 @@ export function remotionLeftovers(serverDir: string) {
     if (/\/dist-server\/.*\.js$/.test(name) || /^console\/dist-release\/server\.js$/.test(name)) {
       if (REMOTION_IMPORT.test(readFileSync(path, 'utf8'))) found.push(`代码引用：${name}`)
     }
+    return false
+  })
+  return found
+}
+
+export function pnpmLeftovers(nodeModules: string) {
+  const found: string[] = [join(nodeModules, '.modules.yaml')]
+  walk(nodeModules, (path, isDir) => {
+    if (!isDir) return false
+    const parts = relative(nodeModules, path).split(sep)
+    if (parts.at(-1) === '.bin' && parts.at(-2) === 'node_modules') {
+      found.push(path)
+      return false
+    }
+    return true
+  })
+  return found
+}
+
+export function buildMachinePaths(repoDir: string, home = homedir()) {
+  const paths = new Set<string>()
+  for (const dir of [home, repoDir]) {
+    const trimmed = dir.replace(/\/+$/, '')
+    if (trimmed.split('/').filter(Boolean).length < 2) continue
+    paths.add(`${trimmed}/`)
+    try {
+      paths.add(`${realpathSync(trimmed)}/`)
+    } catch {}
+  }
+  return [...paths]
+}
+
+export function filesMentioning(dir: string, needles: string[]) {
+  const patterns = needles.map((needle) => Buffer.from(needle))
+  const found: string[] = []
+  walk(dir, (path, isDir) => {
+    if (isDir) return true
+    let bytes: Buffer
+    try {
+      bytes = readFileSync(path)
+    } catch {
+      return false
+    }
+    if (patterns.some((pattern) => bytes.includes(pattern))) found.push(relative(dir, path))
     return false
   })
   return found

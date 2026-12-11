@@ -33,7 +33,7 @@ export const timelineCopy = bilingual({
     spanDuration: (fps: string | number | null | undefined, fps2: string | number | null | undefined) =>
       `${fps} (${fps2})`,
     panel: (text: string | number | null | undefined) => `Storyboard: ${text}`,
-    loops: (loops: string | number | null | undefined) => `· loops ${loops} times`,
+    loops: (loops: string | number | null | undefined) => ` · loops ${loops} times`,
     code: (location: string | number | null | undefined) => `Code: ${location}`,
     originalAudio: 'Original video audio',
     muted: 'Muted',

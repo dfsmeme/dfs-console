@@ -6,8 +6,11 @@ import { localized } from '@dfs/contracts'
 import { EDITION_NAMES, EDITIONS, type Edition, serverEntry } from '../src/launch.ts'
 import { bundlePlugin, commandEntry, compiledCommand } from './bundle-plugin.ts'
 import {
+  buildMachinePaths,
   consoleRuntimeFile,
+  filesMentioning,
   pluginRuntimeFile,
+  pnpmLeftovers,
   remotionLeftovers,
   stageAppManifest,
   stageDirOf,
@@ -134,6 +137,7 @@ run(
   serverDir,
 )
 rmSync(join(serverDir, 'pnpm-lock.yaml'), { force: true })
+for (const path of pnpmLeftovers(join(serverDir, 'node_modules'))) rmSync(path, { recursive: true, force: true })
 for (const name of unusedPackages(join(serverDir, 'node_modules'))) {
   rmSync(join(serverDir, 'node_modules', name), { recursive: true, force: true })
   console.log(`去掉用不上的包：${name}`)
@@ -171,5 +175,10 @@ if (release) {
     console.error(`发布版里还有 Remotion：\n${leftovers.join('\n')}`)
     process.exit(1)
   }
+}
+const leaks = filesMentioning(stageDir, buildMachinePaths(repoDir))
+if (leaks.length) {
+  console.error(`暂存目录里有本机的路径：\n${leaks.join('\n')}`)
+  process.exit(1)
 }
 console.log(`${localized(EDITION_NAMES[edition])}的暂存目录：${relative(repoDir, stageDir)}`)

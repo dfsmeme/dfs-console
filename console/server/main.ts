@@ -43,6 +43,7 @@ import { renderGatePages } from './gate-page.ts'
 import { migrateLegacyHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
 import { ConsoleListener } from './listener.ts'
+import { loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
 import { takeNodeRuntime } from './node-runtime.ts'
 import { Onboarding, probeCommand } from './onboarding.ts'
@@ -291,7 +292,8 @@ const server = createConsoleServer({
     onboarding: new Onboarding({
       db,
       probe: probeCommand(),
-      providers: () => registry.list(),
+      providers: (refresh) => registry.list({ refresh }),
+      ...(desktopPort ? { refreshPath: loginPathRefresher(process.env) } : {}),
       projectsDir: () => {
         const dir = newProjectsDir()
         return { path: dir, problem: newProjectsDirProblem(dir) }

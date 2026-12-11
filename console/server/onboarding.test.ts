@@ -52,10 +52,9 @@ describe('上手检查', () => {
     ]).report()
     const byId = Object.fromEntries(report.items.map((item) => [item.id, item]))
     expect(Object.values(byId).every((item) => !item.ok)).toBe(true)
-    expect(byId.git?.missing).toContain('没找到 git')
+    expect(byId.git?.missing).toContain('未找到 git')
     expect(byId.git?.links[0]?.url).toBe('https://git-scm.com/downloads')
-    expect(byId.node?.purpose).toContain('新建项目')
-    expect(byId.npm?.missing).toContain('随 Node.js 一起装')
+    expect(byId.npm?.missing).toContain('随 Node.js 一同安装')
     expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Pi'])
     expect(byId.tailscale?.optional).toBe(true)
     expect(report.items.filter((item) => item.optional).map((item) => item.id)).toEqual(['tailscale'])
@@ -75,6 +74,48 @@ describe('上手检查', () => {
     expect(nodeTooOld('22.19.0')).toBe(false)
     expect(nodeTooOld('22.12.1')).toBe(true)
     expect(nodeTooOld('24.1')).toBe(false)
+  })
+
+  it('检查前先重新读 PATH，变了就让助手重新探测', async () => {
+    let path = '/usr/bin'
+    const refreshes: boolean[] = []
+    const probe: ProbeCommand = async (command) =>
+      command === 'node' && !path.includes('nvm') ? null : (FOUND[command] ?? null)
+    const check = new Onboarding({
+      db: openDataDir(tempDir().dir),
+      probe,
+      providers: async (refresh) => {
+        refreshes.push(refresh)
+        return [provider('Codex', true, '0.130.0')]
+      },
+      refreshPath: async () => {
+        if (path.includes('nvm')) return false
+        path = `/home/me/.nvm/bin:${path}`
+        return true
+      },
+      projectsDir: () => ({ path: '/p', problem: null }),
+    })
+    expect((await check.report()).items.find((item) => item.id === 'node')?.ok).toBe(true)
+    await check.report()
+    expect(refreshes).toEqual([true, false])
+  })
+
+  it('一个助手都没找到时重新探测，开着程序装的助手也查得到', async () => {
+    const refreshes: boolean[] = []
+    let installed = false
+    const check = new Onboarding({
+      db: openDataDir(tempDir().dir),
+      probe: fakeProbe(),
+      providers: async (refresh) => {
+        refreshes.push(refresh)
+        return [provider('Codex', refresh && installed, '0.177.1')]
+      },
+      projectsDir: () => ({ path: '/p', problem: null }),
+    })
+    expect((await check.report()).items.find((item) => item.id === 'assistant')?.ok).toBe(false)
+    installed = true
+    expect((await check.report()).items.find((item) => item.id === 'assistant')?.ok).toBe(true)
+    expect(refreshes).toEqual([false, true, false, true])
   })
 
   it('看过一次就记下', async () => {

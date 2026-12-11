@@ -4,6 +4,21 @@ export const DATA_DIR_LOCK_FILE = 'console.lock'
 
 export const DESKTOP_ENV = 'DFS_CONSOLE_DESKTOP'
 
+const LOGIN_PATH_MARK = '__DFS_LOGIN_PATH__'
+
+export function loginShellArgs() {
+  return ['-ilc', `printf '%s%s%s' ${LOGIN_PATH_MARK} "$PATH" ${LOGIN_PATH_MARK}`]
+}
+
+export function parseLoginPath(output: string) {
+  const start = output.indexOf(LOGIN_PATH_MARK)
+  if (start < 0) return null
+  const end = output.indexOf(LOGIN_PATH_MARK, start + LOGIN_PATH_MARK.length)
+  if (end < 0) return null
+  const path = output.slice(start + LOGIN_PATH_MARK.length, end).trim()
+  return path || null
+}
+
 export const SESSION_COOKIE = 'dfs_session'
 
 export const DATABASE_EXIT_CODE = 4
