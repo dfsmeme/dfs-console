@@ -52,16 +52,18 @@ export function frameRelOf(src: string | null, page: string, origin: string): st
 
 export function frameTargets(timeline: FrameTimeline, page: string, origin: string): CacheTarget[] {
   const spans = new Map<string, { from: number; to: number }[]>()
+  const seconds = new Map<string, number>()
   for (const clip of timeline.clips) {
     const rel = frameRelOf(clip.assetUrl, page, origin)
     if (!rel) continue
+    seconds.set(rel, (seconds.get(rel) ?? 0) + Math.max(0, clip.duration))
     const from = Math.max(0, Math.floor(clip.start * timeline.fps))
     const to = Math.max(from + 1, Math.ceil((clip.start + clip.duration) * timeline.fps))
     const list = spans.get(rel) ?? []
     list.push({ from, to })
     spans.set(rel, list)
   }
-  return [...spans].map(([rel, list]) => ({ path: encodePublicPath(rel), spans: list }))
+  return [...spans].map(([rel, list]) => ({ path: encodePublicPath(rel), spans: list, seconds: seconds.get(rel) }))
 }
 
 export class FrameVersions {

@@ -494,3 +494,30 @@ export function draftPanels(): DraftPanels {
     },
   }
 }
+
+export function movedPath(path: string, from: string, to: string) {
+  if (path === from) return to
+  return path.startsWith(`${from}/`) ? `${to}${path.slice(from.length)}` : null
+}
+
+export function renameKeyedTabs(state: PanelState, window: string, from: string, to: string): PanelState {
+  const renamed = new Map<string, string>()
+  for (const tab of state.tabs) {
+    const ref = tabRefOf(tab)
+    if (ref?.window !== window || ref.key === null) continue
+    const next = movedPath(ref.key, from, to)
+    if (next !== null && validKey(next)) renamed.set(tab, tabIdOf(window, next))
+  }
+  if (!renamed.size) return state
+  const tabs = state.tabs.map((tab) => renamed.get(tab) ?? tab).filter((tab, index, all) => all.indexOf(tab) === index)
+  const labels: Record<string, TabLabel> = {}
+  for (const [tab, label] of Object.entries(state.labels ?? {})) {
+    const next = renamed.get(tab)
+    if (!next) labels[tab] = label
+    else {
+      const key = tabRefOf(next)?.key ?? ''
+      labels[next] = { ...label, title: key.slice(key.lastIndexOf('/') + 1) }
+    }
+  }
+  return settle(tabs, renamed.get(state.active) ?? state.active, Object.keys(labels).length ? labels : undefined)
+}

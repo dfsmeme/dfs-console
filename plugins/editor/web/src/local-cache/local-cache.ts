@@ -26,6 +26,7 @@ import {
   servesVersion,
 } from '../../../shared/local-cache'
 import { localCacheCopy } from '../copy/local-cache/local-cache'
+import { spanSeconds } from './admission'
 import {
   type CacheLimits,
   type CacheOwner,
@@ -33,6 +34,7 @@ import {
   type DownloadSnapshot,
   type Exclusive,
   type FrameSpan,
+  type LengthOf,
   LocalCacheDownloader,
 } from './downloader'
 
@@ -69,6 +71,7 @@ let opened: { db: IDBDatabase; owner: CacheOwner; site: LocalCacheSite } | null 
 const touched = new Map<string, number>()
 const assembled = new Map<string, { id: string; blob: Blob }>()
 let targets: { list: CacheTarget[]; playhead: () => number; settled: boolean } | null = null
+let lengths: LengthOf | null = null
 let limits: CacheLimits = localCacheLimitsOf(null)
 const listeners = new Set<() => void>()
 
@@ -202,6 +205,7 @@ async function start(site: LocalCacheSite) {
   })
   instance.setLimits(limits)
   if (targets) instance.setTargets(targets.list, targets.playhead, targets.settled)
+  if (lengths) instance.setLengths(lengths)
   void requestLocalCachePersistence().then((persistence) => instance.setPersistence(persistence))
 }
 
@@ -279,6 +283,11 @@ export function setLocalCacheTargets(list: CacheTarget[], playhead: () => number
   downloader?.setTargets(list, playhead, settled)
 }
 
+export function setLocalCacheLengths(lengthOf: LengthOf) {
+  lengths = lengthOf
+  downloader?.setLengths(lengthOf)
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {
@@ -290,7 +299,12 @@ export function useLocalCacheState() {
   return useSyncExternalStore(subscribe, () => state)
 }
 
-export function cacheTargetsOf(elements: readonly ObservedElement[], bases: readonly string[], origin: string) {
+export function cacheTargetsOf(
+  elements: readonly ObservedElement[],
+  bases: readonly string[],
+  origin: string,
+  fps: number,
+) {
   const spans = new Map<string, FrameSpan[]>()
   for (const { element, spans: observed } of elements) {
     const media = publicMediaOf(element.src, bases, origin)
@@ -299,7 +313,7 @@ export function cacheTargetsOf(elements: readonly ObservedElement[], bases: read
     list.push(...observed)
     spans.set(media.path, list)
   }
-  return [...spans].map(([path, list]): CacheTarget => ({ path, spans: list }))
+  return [...spans].map(([path, list]): CacheTarget => ({ path, spans: list, seconds: spanSeconds(list, fps) }))
 }
 
 export function useLocalCacheTargets(
@@ -307,9 +321,12 @@ export function useLocalCacheTargets(
   scanning: boolean,
   project: ProjectInfo,
   playhead: () => number,
+  fps: number,
+  lengthOf: LengthOf,
 ) {
   useEffect(() => {
     const bases = [appUrl(project.staticPath), appUrl(project.originalStaticPath)]
-    setLocalCacheTargets(cacheTargetsOf(elements, bases, window.location.origin), playhead, !scanning)
-  }, [elements, scanning, project, playhead])
+    setLocalCacheTargets(cacheTargetsOf(elements, bases, window.location.origin, fps), playhead, !scanning)
+  }, [elements, scanning, project, playhead, fps])
+  useEffect(() => setLocalCacheLengths(lengthOf), [lengthOf])
 }

@@ -1,12 +1,15 @@
 import { localized } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink, History, Palette, RotateCcw } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Spinner } from '@/components/ui/spinner'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   type FileSide,
   fetchCompare,
@@ -15,8 +18,6 @@ import {
   versionCoverUrl,
   versionMaterialUrl,
 } from '@/lib/api'
-import { useRevealed } from '@/lib/loading-delay'
-import { cn } from '@/lib/utils'
 import type {
   CompareResponse,
   MaterialChanges,
@@ -30,7 +31,6 @@ import type {
 import type { SectionInfo } from '../../../shared/sections'
 import { AUTHOR_NAMES, clock, describeVersion, hasMaterialChanges } from '../../../shared/versions'
 import { historyCopy } from '../copy/library/history'
-import { useCopy } from '../lib/language'
 import { SIDE_NAMES } from './file-source'
 import { kindName } from './material-tree'
 import { ProposalSources } from './proposals'

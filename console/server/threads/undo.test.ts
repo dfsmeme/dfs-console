@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type TurnUndoReport, TurnUndoReport as TurnUndoReportSchema } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -417,5 +418,87 @@ describe('看改动、撤销', () => {
   it('改动记录不存在时 404', async () => {
     expect((await get('/api/turns/turn_x/diff')).status).toBe(404)
     expect((await post('/api/turns/turn_x/undo')).status).toBe(404)
+  })
+})
+
+describe('开始前没能记录工程状态', () => {
+  function breakRecording() {
+    mkdirSync(join(repo, 'sub'))
+    execFileSync('git', ['init', '--quiet', join(repo, 'sub')])
+  }
+
+  async function finish(session: FakeSession, threadId: string) {
+    const turnId = session.turns.at(-1)?.turnId as string
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() =>
+      events(threadId).find(
+        (event) => event.kind === 'turn' && event.turnId === turnId && event.data.type === 'completed',
+      ),
+    )
+    return turnId
+  }
+
+  function notices(threadId: string, turnId: string) {
+    return events(threadId).flatMap((event) =>
+      event.kind === 'item' && event.turnId === turnId && event.data.type === 'notice' ? [event.data.text] : [],
+    )
+  }
+
+  it('这一轮没有能改文件的条目：不提示', async () => {
+    breakRecording()
+    const { thread, session } = await startThread('测试链接')
+    session.ctx.sink.item('msg', { type: 'assistant', text: '收到', streaming: false })
+    const turnId = await finish(session, thread.id)
+    expect(notices(thread.id, turnId)).toEqual([])
+  })
+
+  it('改了文件：结束时说不能撤销，写下一步和详情里的子命令、目录', async () => {
+    breakRecording()
+    const { thread, session } = await startThread()
+    const changes = [{ path: join(repo, 'requirements.md'), kind: 'update' as const, diff: null }]
+    session.ctx.sink.item('tool', { type: 'file_change', changes, status: 'running' })
+    writeText(join(repo, 'requirements.md'), '# 需求\n改了\n')
+    session.ctx.sink.item('tool', { type: 'file_change', changes, status: 'completed' })
+    const turnId = await finish(session, thread.id)
+    const [text, ...rest] = notices(thread.id, turnId)
+    expect(rest).toEqual([])
+    const [message, detail] = (text as string).split('\n')
+    expect(message).toBe(
+      '本轮修改了文件，但开始前没能记录工程状态，不能撤销；sub/ 是没有提交的 git 仓库，提交一次或加进 .gitignore',
+    )
+    expect(detail).toMatch(/^git add 失败（128）：/)
+    expect(detail).toContain("'sub/'")
+    expect(events(thread.id).some((event) => event.kind === 'turn' && event.data.type === 'changes')).toBe(false)
+  })
+
+  it('影子仓库里残留的 index.lock 不影响下一轮', async () => {
+    const { thread, session } = await startThread()
+    await agentTurn(session, thread.id, { 'remotion/src/C6.tsx': 'const size = 9\nconst color = "red"\n' })
+    writeFileSync(join(c.dataDir, 'checkpoints', `${projectId}.git`, 'index.lock'), '')
+    await nextTurn(thread.id, '再小一点')
+    const turnId = await agentTurn(session, thread.id, {
+      'remotion/src/C6.tsx': 'const size = 6\nconst color = "red"\n',
+    })
+    expect(notices(thread.id, turnId)).toEqual([])
+    expect((await post(`/api/turns/${turnId}/undo`)).status).toBe(200)
+    expect(read('remotion/src/C6.tsx')).toBe('const size = 9\nconst color = "red"\n')
+  })
+})
+
+describe('文件窗口和轮次', () => {
+  it('工程目录有一轮在跑时改名回 409；结束后查引用写出这一轮将不能撤销', async () => {
+    const { thread, session } = await startThread()
+    const rename = () =>
+      post(`/api/projects/${projectId}/files/rename`, { path: 'remotion/src/C6.tsx', name: 'C7.tsx' })
+    const busy = await rename()
+    expect(busy.status).toBe(409)
+    expect(await busy.json()).toMatchObject({ code: 'running' })
+    const turnId = await agentTurn(session, thread.id, { 'remotion/src/C6.tsx': 'const size = 9\n' })
+    const refs = await post(`/api/projects/${projectId}/files/refs`, { paths: ['remotion/src'] })
+    expect(await refs.json()).toMatchObject({ turns: [{ threadId: thread.id, turnId }] })
+    const other = await post(`/api/projects/${projectId}/files/refs`, { paths: ['remotion/package.json'] })
+    expect(await other.json()).toMatchObject({ turns: [] })
+    expect((await rename()).status).toBe(200)
+    expect(existsSync(join(repo, 'remotion/src/C7.tsx'))).toBe(true)
   })
 })

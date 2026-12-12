@@ -1,5 +1,6 @@
+import type { MenuOpenedBy } from '@dfs/ui/lib/context-menu'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { focusTaken, type MenuOpenedBy } from '@/lib/context-menu'
+import { focusTaken } from '@/lib/context-menu'
 import { useHostVisible } from '@/lib/host'
 import {
   closeWhenLeaving,

@@ -1,11 +1,11 @@
+import { Alert, AlertAction, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { TriangleAlert, X } from 'lucide-react'
 import { type RefObject, useCallback, useEffect, useState } from 'react'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { fetchMediaInfo, useServerEvent } from '@/lib/api'
 import type { PathOf } from '@/timeline/references'
 import { mediaProblemsCopy } from '../copy/editor/media-problems'
-import { useCopy } from '../lib/language'
 import { addProblem, type MediaProblem, mediaProblemText } from './media-problem-text'
 
 export function useMediaProblems(frameRef: RefObject<HTMLElement | null>, pathOf: PathOf) {

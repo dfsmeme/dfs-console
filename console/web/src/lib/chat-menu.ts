@@ -67,8 +67,8 @@ export function fileOpenBlocker(
   if (!located) return FILE_PENDING()
   if (located.state === 'outside') return FILE_OUTSIDE()
   if (located.state === 'missing') return missing
-  if (located.state === 'dir') return FILE_IS_DIR()
   if (opens) return null
+  if (located.state === 'dir') return FILE_IS_DIR()
   return pluginsKnown ? NO_WINDOW_FOR_FILE() : PLUGINS_PENDING()
 }
 

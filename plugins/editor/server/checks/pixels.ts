@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import type { FrameStat } from './types.ts'
 

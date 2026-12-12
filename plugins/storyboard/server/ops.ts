@@ -1,32 +1,25 @@
 import {
-  type BrandOf,
   bothOf,
-  buildContent,
   copyOf,
-  designBasisOf,
   frameRefText,
   type LocalizedText,
-  listSeparator,
   localized,
   MaterialRef,
   MaterialSegment,
   PANEL_FIELDS,
   type PanelLine,
   parseFrameRef,
-  SHOT_FIELDS,
   Storyboard,
   type StoryboardAuthor,
   StoryboardId,
   StoryboardMaterial,
   StoryboardPanel,
-  StoryboardShot,
   semicolon,
   storyboardIssues,
   takeStillFits,
 } from '@dfs/contracts'
 import { sameJsonValue } from '../shared/json.ts'
 import { opsCopy } from './copy/ops.ts'
-import { cleanFrameHtml, frameRefs, replaceFrameRef, setFrameImage, setFrameText } from './frame-html.ts'
 
 export type Op = Record<string, unknown> & { op: string }
 
@@ -103,12 +96,6 @@ export function freshId(base: string, taken: ReadonlySet<string>, from = 1) {
   for (let n = from; ; n += 1) if (!taken.has(`${stem}${n}`)) return `${stem}${n}`
 }
 
-interface FoundShot {
-  panel: StoryboardPanel
-  shot: StoryboardShot
-  at: number
-}
-
 class Draft {
   board: Storyboard
   readonly removed: string[] = []
@@ -123,15 +110,6 @@ class Draft {
     return panel
   }
 
-  shot(id: string): FoundShot {
-    for (const panel of this.board.panels) {
-      const at = panel.shots.findIndex((candidate) => candidate.id === id)
-      const shot = panel.shots[at]
-      if (shot) return { panel, shot, at }
-    }
-    throw new OpError(copyOf(opsCopy).noShot(id), { target: id })
-  }
-
   check(op: Op, item: { version: number; by: StoryboardAuthor }, what: string, target: string) {
     if (op.version === undefined || op.version === item.version) return
     throw new OpError(copyOf(opsCopy).changedBy(what, localized(WHO[item.by])), { conflict: true, target })
@@ -141,18 +119,10 @@ class Draft {
     const ids = { item: new Set<string>(), line: new Set<string>(), material: new Set<string>() }
     for (const panel of this.board.panels) {
       ids.item.add(panel.id)
-      for (const shot of panel.shots) ids.item.add(shot.id)
       for (const material of panel.materials) ids.material.add(material.id)
       for (const line of panel.lines) ids.line.add(line.id)
     }
     return ids
-  }
-
-  html(raw: unknown, what: string) {
-    if (typeof raw !== 'string') throw new OpError(copyOf(opsCopy).needHtml(what))
-    const clean = cleanFrameHtml(raw)
-    for (const item of clean.removed) this.removed.push(copyOf(opsCopy).whatItem(what, item))
-    return clean.html
   }
 
   lines(value: unknown[], id: string, old: readonly PanelLine[]) {
@@ -200,51 +170,13 @@ class Draft {
     return fields
   }
 
-  shotLines(value: unknown, panel: StoryboardPanel, id: string) {
-    if (!Array.isArray(value)) throw new OpError(copyOf(opsCopy).needLineIds(id), { target: id })
-    const known =
-      panel.lines.map((line) => copyOf(opsCopy).lineLabel(line.id, line.text.slice(0, 12))).join(listSeparator()) ||
-      copyOf(opsCopy).noLines
-    return value.map((item) => {
-      const given = typeof item === 'string' ? item.trim() : ''
-      const found =
-        panel.lines.find((line) => line.id === given) ?? panel.lines.find((line) => line.text === given) ?? null
-      if (!found)
-        throw new OpError(copyOf(opsCopy).lineMissing(id, String(item), panel.id, known), {
-          target: id,
-        })
-      return found.id
-    })
-  }
-
-  shotFields(value: Record<string, unknown>, panel: StoryboardPanel, id: string) {
-    const fields: Record<string, unknown> = only(value, SHOT_FIELDS)
-    if (fields.html !== undefined) fields.html = this.html(fields.html, copyOf(opsCopy).shotLabel(id))
-    if (fields.lines !== undefined) fields.lines = this.shotLines(fields.lines, panel, id)
-    return fields
-  }
-
   newPanel(value: unknown, taken: Set<string>): StoryboardPanel {
     const given = record(value, copyOf(opsCopy).aPanel)
     const id = typeof given.id === 'string' && given.id ? given.id : freshId('p', taken)
     if (taken.has(id)) throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
     taken.add(id)
-    return parsed(StoryboardPanel, { ...this.fields(given, id), id, shots: [] }, copyOf(opsCopy).panelLabel(id), id)
+    return parsed(StoryboardPanel, { ...this.fields(given, id), id }, copyOf(opsCopy).panelLabel(id), id)
   }
-
-  newShot(value: unknown, panel: StoryboardPanel, taken: Set<string>): StoryboardShot {
-    const given = record(value, copyOf(opsCopy).aShot)
-    const id = typeof given.id === 'string' && given.id ? given.id : freshId(`${panel.id}_s`, taken)
-    if (taken.has(id)) throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
-    taken.add(id)
-    const shot = parsed(StoryboardShot, { ...this.shotFields(given, panel, id), id }, copyOf(opsCopy).shotLabel(id), id)
-    return designed(given, panel, shot)
-  }
-}
-
-function designed(given: Record<string, unknown>, panel: StoryboardPanel, shot: StoryboardShot): StoryboardShot {
-  if (given.html === undefined || given.designBasis !== undefined) return shot
-  return { ...shot, designBasis: shot.html ? designBasisOf(panel, shot) : null }
 }
 
 function insert<T extends { id: string }>(list: T[], item: T, after: unknown, what = copyOf(opsCopy).panelWord) {
@@ -267,7 +199,7 @@ function scope(draft: Draft, op: Op) {
   return has(op, 'panel') ? [draft.panel(text(op, 'panel'))] : draft.board.panels
 }
 
-type Handler = (draft: Draft, op: Op, brandOf: BrandOf) => void
+type Handler = (draft: Draft, op: Op) => void
 
 const HANDLERS: Record<string, Handler> = {
   replace_panels: replacePanels,
@@ -288,8 +220,6 @@ const HANDLERS: Record<string, Handler> = {
     let after = op.after
     for (const value of op.panels) {
       const panel = draft.newPanel(value, taken)
-      const shots = (value as { shots?: unknown } | null)?.shots
-      if (Array.isArray(shots)) panel.shots = shots.map((shot) => draft.newShot(shot, panel, taken))
       insert(draft.board.panels, panel, after)
       after = panel.id
     }
@@ -302,7 +232,6 @@ const HANDLERS: Record<string, Handler> = {
       panel,
       parsed(StoryboardPanel, { ...panel, ...draft.fields(op, id, panel.lines) }, copyOf(opsCopy).panelLabel(id), id),
     )
-    tidyShots(panel)
   },
   remove_panel(draft, op) {
     const id = text(op, 'id')
@@ -314,64 +243,6 @@ const HANDLERS: Record<string, Handler> = {
     if (op.after === panel.id) return
     draft.board.panels = draft.board.panels.filter((candidate) => candidate !== panel)
     insert(draft.board.panels, panel, op.after ?? null)
-  },
-  add_shots(draft, op) {
-    const panel = draft.panel(text(op, 'panel'))
-    if (!Array.isArray(op.shots) || op.shots.length === 0) throw new OpError(copyOf(opsCopy).needShots)
-    const taken = draft.ids().item
-    let after = op.after
-    for (const value of op.shots) {
-      const shot = draft.newShot(value, panel, taken)
-      insert(panel.shots, shot, after, copyOf(opsCopy).shotWord)
-      after = shot.id
-    }
-  },
-  update_shot(draft, op) {
-    const id = text(op, 'id')
-    const { panel, shot, at } = draft.shot(id)
-    draft.check(op, shot, copyOf(opsCopy).shotPrefix(id), id)
-    const next = parsed(
-      StoryboardShot,
-      { ...shot, ...draft.shotFields(op, panel, id) },
-      copyOf(opsCopy).shotLabel(id),
-      id,
-    )
-    panel.shots[at] = designed(op, panel, next)
-  },
-  remove_shot(draft, op) {
-    const id = text(op, 'id')
-    const { panel, shot } = draft.shot(id)
-    draft.check(op, shot, copyOf(opsCopy).shotPrefix(id), id)
-    panel.shots = panel.shots.filter((candidate) => candidate !== shot)
-  },
-  move_shot(draft, op) {
-    const id = text(op, 'id')
-    const { panel, shot } = draft.shot(id)
-    const target = has(op, 'panel') ? draft.panel(text(op, 'panel')) : panel
-    if (op.after === shot.id) return
-    panel.shots = panel.shots.filter((candidate) => candidate !== shot)
-    const lines = has(op, 'lines') ? draft.shotLines(op.lines, target, id) : target === panel ? shot.lines : []
-    insert(target.shots, { ...shot, lines }, op.after ?? null, copyOf(opsCopy).shotWord)
-  },
-  set_text(draft, op) {
-    const id = text(op, 'id')
-    const { shot } = draft.shot(id)
-    draft.check(op, shot, copyOf(opsCopy).shotPrefix(id), id)
-    if (typeof op.node !== 'number' || typeof op.was !== 'string' || typeof op.text !== 'string')
-      throw new OpError(copyOf(opsCopy).needSetText)
-    const child = typeof op.child === 'number' ? op.child : null
-    const edit = setFrameText(shot.html, op.node, child, op.was, op.text)
-    if (!edit.ok) throw new OpError(edit.error, { conflict: true, target: id })
-    shot.html = draft.html(edit.html, copyOf(opsCopy).shotLabel(id))
-  },
-  set_image(draft, op) {
-    const id = text(op, 'id')
-    const { shot } = draft.shot(id)
-    draft.check(op, shot, copyOf(opsCopy).shotPrefix(id), id)
-    if (typeof op.node !== 'number') throw new OpError(copyOf(opsCopy).needSetImage)
-    const edit = setFrameImage(shot.html, op.node, frameRefOf(op, 'ref'))
-    if (!edit.ok) throw new OpError(edit.error, { conflict: true, target: id })
-    shot.html = draft.html(edit.html, copyOf(opsCopy).shotLabel(id))
   },
   link_material(draft, op) {
     const id = text(op, 'id')
@@ -400,9 +271,6 @@ const HANDLERS: Record<string, Handler> = {
     const to = frameRefOf(op, 'to')
     const fromText = frameRefText({ ...from, at: null })
     for (const panel of scope(draft, op)) {
-      for (const shot of panel.shots)
-        if (shot.html.includes(fromText))
-          shot.html = draft.html(replaceFrameRef(shot.html, from, to), copyOf(opsCopy).shotLabel(shot.id))
       panel.materials = panel.materials.map((material) => {
         if (!material.ref || frameRefText({ ...material.ref, at: null }) !== fromText) return material
         if (to.kind === 'material') return material
@@ -413,22 +281,6 @@ const HANDLERS: Record<string, Handler> = {
         return { ...material, ref }
       })
     }
-  },
-  mark_built(draft, op, brandOf) {
-    const { panel, shot } = draft.shot(text(op, 'id'))
-    if (op.version !== shot.picture)
-      throw new OpError(copyOf(opsCopy).staleVersion(shot.id, String(op.version), shot.picture), {
-        conflict: true,
-        target: shot.id,
-      })
-    draft.board.builds = draft.board.builds.filter((build) => build.shot !== shot.id)
-    draft.board.builds.push({
-      shot: shot.id,
-      version: shot.picture,
-      revision: typeof op.revision === 'number' ? op.revision : 0,
-      at: typeof op.at === 'number' ? op.at : 0,
-      content: structuredClone(buildContent(draft.board, panel, shot, brandOf)),
-    })
   },
 }
 
@@ -459,14 +311,11 @@ function replacePanels(draft: Draft, op: Op) {
   }
   const taken = draft.ids()
   const linePool = originals.flatMap((panel) => panel.lines)
-  const shotPool = new Map(originals.flatMap((panel) => panel.shots.map((shot) => [shot.id, shot] as const)))
   const materialPool = new Map<string, StoryboardMaterial>()
   for (const panel of originals)
     for (const material of panel.materials) if (!materialPool.has(material.id)) materialPool.set(material.id, material)
   for (const line of linePool) taken.line.add(line.id)
-  for (const id of shotPool.keys()) taken.item.add(id)
   for (const id of materialPool.keys()) taken.material.add(id)
-  const usedShots = new Set<string>()
   const built = new Set<string>()
   const panels = op.panels.map((value) => {
     const given = record(value, copyOf(opsCopy).aPanel)
@@ -485,12 +334,6 @@ function replacePanels(draft: Draft, op: Op) {
       taken.line.add(lineId)
       return found?.take ? { id: lineId, text: line, take: found.take } : { id: lineId, text: line }
     })
-    const lineOf = (texts: unknown, shot: string) =>
-      strings(texts ?? [], copyOf(opsCopy).shotLines(shot)).map((line) => {
-        const found = lines.find((candidate) => candidate.text === line)
-        if (!found) throw new OpError(copyOf(opsCopy).shotLineMissing(shot, line, id), { target: id })
-        return found.id
-      })
     const materials = (Array.isArray(given.materials) ? given.materials : []).map((item) => {
       const material = record(item, copyOf(opsCopy).aMaterial)
       if (typeof material.id === 'string' && material.id) {
@@ -504,31 +347,7 @@ function replacePanels(draft: Draft, op: Op) {
       taken.material.add(materialId)
       return { id: materialId, what, ref: null, segment: null, doubt: '' }
     })
-    const shots = (Array.isArray(given.shots) ? given.shots : []).map((item) => {
-      const shot = record(item, copyOf(opsCopy).aShot)
-      const motion = typeof shot.motion === 'string' ? shot.motion : ''
-      const transition = typeof shot.transition === 'string' ? shot.transition : ''
-      if (typeof shot.id === 'string' && shot.id) {
-        const found = shotPool.get(shot.id)
-        if (!found || usedShots.has(shot.id)) throw new OpError(copyOf(opsCopy).shotNotHere(shot.id), { target: id })
-        usedShots.add(shot.id)
-        return { ...found, lines: lineOf(shot.lines, shot.id), motion, transition }
-      }
-      const shotId = freshId(`${id}_s`, taken.item)
-      taken.item.add(shotId)
-      return parsed(
-        StoryboardShot,
-        { id: shotId, lines: lineOf(shot.lines, shotId), motion, transition },
-        copyOf(opsCopy).shotLabel(shotId),
-        id,
-      )
-    })
-    for (const shot of shots)
-      for (const ref of frameRefs(shot.html)) {
-        const found = ref.kind === 'material' ? materialPool.get(ref.id) : undefined
-        if (found && !materials.some((material) => material.id === found.id)) materials.push(found)
-      }
-    const base = kept ?? { style: like?.style, notes: like?.notes ?? '' }
+    const base = kept ?? { notes: like?.notes ?? '' }
     return parsed(
       StoryboardPanel,
       {
@@ -536,10 +355,8 @@ function replacePanels(draft: Draft, op: Op) {
         id,
         name: typeof given.name === 'string' ? given.name : (kept?.name ?? ''),
         lines,
-        seconds: lines.length ? null : typeof given.seconds === 'number' ? given.seconds : null,
         visual: typeof given.visual === 'string' ? given.visual : '',
         materials,
-        shots,
       },
       copyOf(opsCopy).panelLabel(id),
       id,
@@ -548,38 +365,14 @@ function replacePanels(draft: Draft, op: Op) {
   draft.board.panels.splice(at, 0, ...panels)
 }
 
-function tidyShots(panel: StoryboardPanel) {
-  const order = new Map(panel.lines.map((line, at) => [line.id, at]))
-  for (const shot of panel.shots)
-    shot.lines = shot.lines
-      .filter((line) => order.has(line))
-      .sort((a, b) => (order.get(a) as number) - (order.get(b) as number))
-}
-
-function checkMaterialRefs(board: Storyboard, before: Storyboard) {
-  const old = new Map(before.panels.map((panel) => [panel.id, panel]))
-  for (const panel of board.panels) {
-    const was = old.get(panel.id)
-    if (was && sameJsonValue(was.shots, panel.shots) && sameJsonValue(was.materials, panel.materials)) continue
-    const known = new Set(panel.materials.map((material) => material.id))
-    for (const shot of panel.shots)
-      for (const ref of frameRefs(shot.html))
-        if (ref.kind === 'material' && !known.has(ref.id))
-          throw new OpError(copyOf(opsCopy).badMaterialRef(shot.id, ref.id, panel.id), { target: shot.id })
-  }
-}
-
-export function applyOps(before: Storyboard, ops: readonly Op[], brandOf: BrandOf = () => null): OpsResult {
+export function applyOps(before: Storyboard, ops: readonly Op[]): OpsResult {
   const draft = new Draft(before)
   try {
     for (const op of ops) {
       const handler = Object.hasOwn(HANDLERS, op.op) ? HANDLERS[op.op] : undefined
       if (!handler) throw new OpError(copyOf(opsCopy).noOp(String(op.op)))
-      handler(draft, op, brandOf)
+      handler(draft, op)
     }
-    for (const panel of draft.board.panels) tidyShots(panel)
-    const present = new Set(draft.board.panels.flatMap((panel) => panel.shots.map((shot) => shot.id)))
-    draft.board.builds = draft.board.builds.filter((build) => present.has(build.shot))
     const issues = storyboardIssues(draft.board)
     if (issues.length)
       throw new OpError(
@@ -588,7 +381,6 @@ export function applyOps(before: Storyboard, ops: readonly Op[], brandOf: BrandO
           .map((issue) => issue.message)
           .join(semicolon()),
       )
-    checkMaterialRefs(draft.board, before)
     return { ok: true, board: parsed(Storyboard, draft.board, copyOf(opsCopy).storyboard), removed: draft.removed }
   } catch (error) {
     if (!(error instanceof OpError)) throw error
@@ -610,25 +402,11 @@ export function stamped(before: Storyboard, after: Storyboard, stamp: Stamp): St
     at: item.at,
   })
   const old = new Map(before.panels.map((panel) => [panel.id, panel]))
-  const oldShots = new Map(
-    before.panels.flatMap((panel) => panel.shots.map((shot) => [shot.id, { panel, shot }] as const)),
-  )
   const same = (a: object, b: object, fields: readonly string[]) =>
     sameJsonValue(only(a as Record<string, unknown>, fields), only(b as Record<string, unknown>, fields))
   const panels = after.panels.map((panel) => {
     const was = old.get(panel.id)
-    const shots = panel.shots.map((shot) => {
-      const found = oldShots.get(shot.id)
-      const samePicture =
-        found && sameJsonValue(buildContent(before, found.panel, found.shot), buildContent(after, panel, shot))
-      const sameShot = found && found.panel.id === panel.id && same(found.shot, shot, SHOT_FIELDS)
-      return {
-        ...shot,
-        picture: samePicture ? found.shot.picture : stamp.revision,
-        ...(sameShot ? trace(found.shot) : fresh),
-      }
-    })
-    return { ...panel, shots, ...(was && same(was, panel, PANEL_FIELDS) ? trace(was) : fresh) }
+    return { ...panel, ...(was && same(was, panel, PANEL_FIELDS) ? trace(was) : fresh) }
   })
   return { ...after, panels, ...(same(before, after, BOARD_FIELDS) ? trace(before) : fresh) }
 }
@@ -639,9 +417,7 @@ export function isStoryboardId(value: unknown): value is string {
 
 export function styleIdsIn(ops: readonly Op[]): string[] {
   const ids = ops.flatMap((op) => {
-    const given = Array.isArray(op.panels) ? (op.panels as unknown[]) : []
-    const styles = [op.style, ...given.map((panel) => (panel as { style?: unknown } | null)?.style)]
-    return styles.flatMap((style) => {
+    return [op.style].flatMap((style) => {
       const { styleIds, main } = (style ?? {}) as { styleIds?: unknown; main?: unknown }
       const ids = Array.isArray(styleIds) ? styleIds : []
       return [...ids, main].filter((id): id is string => typeof id === 'string')

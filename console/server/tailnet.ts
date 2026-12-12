@@ -1,5 +1,4 @@
-import { copyOf } from '@dfs/contracts'
-import { withDetail } from '../shared/error-detail.ts'
+import { copyOf, withDetail } from '@dfs/contracts'
 import { tailnetCopy } from './copy/tailnet.ts'
 import {
   inspectTailscale,

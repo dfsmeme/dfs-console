@@ -1,5 +1,6 @@
-import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
 import type {
+  AgentFailure,
   ApprovalRequest,
   FileChange,
   ItemStatus,
@@ -11,6 +12,7 @@ import type {
 import { sortEfforts } from '../../shared/model-traits.ts'
 import { piMappingCopy } from '../copy/agents/pi-mapping.ts'
 import { type LocateEdit, lineDiff } from './claude-mapping.ts'
+import { failureOf } from './failure.ts'
 import { compareVersions } from './maintenance.ts'
 import { type AgentImage, type ApprovalAnswer, clipOutput, compactJson } from './types.ts'
 
@@ -460,36 +462,7 @@ export function piErrorText(error: unknown) {
   return piScrub(typeof error === 'string' ? error : compactJson(error))
 }
 
-const PI_ERROR_CODES: Record<string, LocalizedText> = {
-  invalid_api_key: bothOf(piMappingCopy, 'badKey'),
-  insufficient_quota: bothOf(piMappingCopy, 'quota'),
-  rate_limit_exceeded: bothOf(piMappingCopy, 'rateLimited'),
-  model_not_found: bothOf(piMappingCopy, 'noModel'),
-  context_length_exceeded: bothOf(piMappingCopy, 'tooLong'),
-}
-
-function piStatusReason(status: number) {
-  if (status === 401) return copyOf(piMappingCopy).badKeyOrLogin
-  if (status === 403) return copyOf(piMappingCopy).forbidden
-  if (status === 404) return copyOf(piMappingCopy).notFound
-  if (status === 408) return copyOf(piMappingCopy).timeout
-  if (status === 413) return copyOf(piMappingCopy).tooLongShort
-  if (status === 429) return copyOf(piMappingCopy).limited
-  if (status >= 500) return copyOf(piMappingCopy).serverError
-  return copyOf(piMappingCopy).refused
-}
-
-export function piModelError(errorMessage: string, provider: string) {
-  const who = provider ? copyOf(piMappingCopy).vendorNamed(provider) : copyOf(piMappingCopy).vendor
-  const status = /^([45]\d\d)\b|\(([45]\d\d)\)|\bstatus(?: code)?:? ?([45]\d\d)\b/i.exec(errorMessage)
-  const code = /"(?:code|type)"\s*:\s*"([a-z_]{3,40})"/.exec(errorMessage)?.[1] ?? null
-  if (status) {
-    const value = Number(status[1] ?? status[2] ?? status[3])
-    const reason = (code && PI_ERROR_CODES[code]) || piStatusReason(value)
-    return copyOf(piMappingCopy).returned(who, value, localized(reason), code ? copyOf(piMappingCopy).code(code) : '')
-  }
-  const plain = errorMessage.trim()
-  if (plain && plain.length <= 300 && !plain.includes('{') && piScrub(plain) === plain)
-    return copyOf(piMappingCopy).failedWith(who, plain)
-  return copyOf(piMappingCopy).failedCode(who, code ? copyOf(piMappingCopy).code(code) : '')
+export function piFailure(errorMessage: string, provider: string): { error: string; failure: AgentFailure } {
+  const error = piScrub(errorMessage.trim())
+  return { error, failure: failureOf(error, { service: provider || null }) }
 }

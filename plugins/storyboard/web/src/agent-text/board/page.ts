@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const pageAgentText = bilingual({
   zh: {
-    writeText: '请按负责人下面说的写粗分镜，先读 skill『拆粗分镜』（storyboard-rough）。',
+    writeText: '请按负责人下面说的写分镜，先读 skill『拆分镜』（storyboard-rough）。',
     retroText:
       '请复盘这个工程，照 skill『加固风格』（style-reinforce）的「复盘」：读这个工程的对话、分镜上的意见和历史、撤销的轮次、照用法查的结果，给用到的风格一次提一批提议；回复里另写看到但没提的。',
   },

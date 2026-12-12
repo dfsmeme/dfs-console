@@ -1,7 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { Clapperboard, Ellipsis, ExternalLink, Info, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -10,15 +8,18 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { Clapperboard, Ellipsis, ExternalLink, Info, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { embedded, useHostModal } from '@/lib/host'
 import { type EffectTab, type EffectView, effectView, navigate, opensAsPage, type ViewState } from '@/lib/view-state'
 import { AreaFailure, AreaWait } from '@/library/area'
@@ -39,7 +40,6 @@ import {
   originLine,
 } from '../../../shared/effects'
 import { effectPageCopy } from '../copy/effects/effect-page'
-import { useCopy } from '../lib/language'
 import {
   deleteEffect,
   type EffectWhich,

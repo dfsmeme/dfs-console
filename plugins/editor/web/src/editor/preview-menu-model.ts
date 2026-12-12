@@ -1,5 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import type { MenuOpenedBy } from '@/lib/context-menu'
+import type { MenuOpenedBy } from '@dfs/ui/lib/context-menu'
 import { previewMenuCopy } from '../copy/editor/preview-menu-model'
 
 export type PreviewMenuAction = 'pick' | 'moment' | 'toggle' | 'copy-time'

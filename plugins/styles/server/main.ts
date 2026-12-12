@@ -6,10 +6,20 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventHub } from '@dfs/plugin-server/events'
+import {
+  isUnder,
+  linkedPackageDir,
+  normalizeBase,
+  storeRootOf,
+  stripBase,
+  viteAllowList,
+} from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
 import { createApp } from './app.ts'
-import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from './auth.ts'
 import { Blobs } from './blobs.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
@@ -17,8 +27,6 @@ import { DB_FILE, openDatabase } from './db.ts'
 import { Drafts } from './drafts.ts'
 import { EFFECTS_DB_FILE, EffectLibrary, openEffectsDatabase } from './effects/library.ts'
 import { EffectService } from './effects/service.ts'
-import { EventSockets, routeUpgrade } from './event-socket.ts'
-import { EventHub } from './events.ts'
 import { HostClient } from './host-client.ts'
 import { Importer } from './importer.ts'
 import { Library } from './library.ts'
@@ -26,8 +34,8 @@ import { createMcpHandler } from './mcp.ts'
 import { Media } from './media.ts'
 import { migrate } from './migrate.ts'
 import { HostOrigins } from './origins.ts'
+import { PLUGIN } from './plugin.ts'
 import { ProjectDirs } from './project-files.ts'
-import { isUnder, linkedPackageDir, normalizeBase, storeRootOf, stripBase, viteAllowList } from './routing.ts'
 import { Stages } from './stages.ts'
 import { StyleUses } from './uses.ts'
 
@@ -48,15 +56,15 @@ setAmbientLanguage(envLanguage(process.env))
 const pluginToken = process.env[PLUGIN_TOKEN_ENV]
 delete process.env[PLUGIN_TOKEN_ENV]
 const auth: AuthConfig = pluginToken
-  ? { mode: 'hosted', token: pluginToken }
-  : { mode: 'standalone', token: generateToken(), port }
+  ? { plugin: PLUGIN, mode: 'hosted', token: pluginToken }
+  : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
 const pluginDir = fileURLToPath(new URL('..', import.meta.url))
 const dataDir = dataDirFrom(process.env)
 const cacheDir = cacheDirFrom(process.env)
 const viteCacheDir = path.join(cacheDir, 'vite')
 
-const events = new EventHub()
+const events = new EventHub<ServerEvent>()
 const db = openDatabase(path.join(dataDir, DB_FILE))
 const blobs = new Blobs(dataDir)
 blobs.clearTemp()
@@ -157,6 +165,7 @@ const vite = dev
             pluginDir,
             storeRootOf(pluginDir),
             linkedPackageDir(pluginDir, '@dfs/contracts'),
+            linkedPackageDir(pluginDir, '@dfs/ui'),
             viteCacheDir,
           ]),
         },

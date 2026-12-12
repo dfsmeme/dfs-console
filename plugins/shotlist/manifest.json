@@ -1,0 +1,77 @@
+{
+  "id": "shotlist",
+  "name": {
+    "zh": "镜头表",
+    "en": "Shot list"
+  },
+  "description": {
+    "zh": "按整片的口播切镜头，每个镜头一张关键帧，动效盖住镜头之间的接缝",
+    "en": "Shots cut along the whole voiceover, one keyframe each, with motions covering the seams between shots"
+  },
+  "icon": "clapperboard",
+  "scope": "project",
+  "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "events": {
+    "path": "api/host-events"
+  },
+  "view": "",
+  "mcp": "mcp",
+  "turnUndo": "api/turn-undo",
+  "projectDelete": "api/project-delete",
+  "agentGuide": [
+    {
+      "file": "agent/model.md",
+      "title": {
+        "zh": "镜头表数据模型",
+        "en": "Shot list data model"
+      },
+      "summary": {
+        "zh": "镜头、动效、接缝、对不上的句和版本冲突规则",
+        "en": "Shots, motions, seams, mismatched lines and version conflict rules"
+      }
+    }
+  ],
+  "stages": [
+    {
+      "id": "design",
+      "name": {
+        "zh": "设计镜头",
+        "en": "Design shots"
+      },
+      "summary": {
+        "zh": "按口播切镜头，画关键帧，写盖住每处接缝的动效",
+        "en": "Cut shots along the voiceover, draw keyframes, write motions covering every seam"
+      },
+      "guide": {
+        "zh": "镜头多时照 skill 先切好整片、做一段样板请负责人看，再分组派子对话并行做",
+        "en": "With many shots, follow the skill: cut the whole video and make one sample stretch for the user to review, then split into groups for child chats"
+      },
+      "example": {
+        "zh": "给第 1–3 条分镜设计镜头",
+        "en": "Design shots for panels 1–3"
+      },
+      "order": 20,
+      "skill": "shotlist-design"
+    },
+    {
+      "id": "animatic",
+      "name": {
+        "zh": "做样片",
+        "en": "Sample"
+      },
+      "summary": {
+        "zh": "在项目的工程里照镜头和动效把整片写成一条连续的动画",
+        "en": "Build the whole video as one continuous animation in the project from the shots and motions"
+      },
+      "example": {
+        "zh": "把设计好的镜头做成样片",
+        "en": "Turn the designed shots into a sample"
+      },
+      "order": 30,
+      "skill": "shotlist-animatic",
+      "engines": ["hyperframes", "remotion"]
+    }
+  ],
+  "skills": "skills"
+}

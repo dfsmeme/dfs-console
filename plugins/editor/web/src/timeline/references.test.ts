@@ -130,7 +130,7 @@ describe('交给助手要用到的信息', () => {
       { code: 'A1', from: 0, to: 60, note: null },
       { code: 'A2', from: 60, to: 200, note: null },
     ],
-    [{ id: 'A1', name: '开场', voiceover: '', visual: '' }],
+    { panels: [{ id: 'A1', name: '开场', voiceover: '', visual: '' }], shots: [], motions: [], shotsProblem: null },
   )
 
   it('用了文件的哪一段：从媒体时间算，按速度换算', () => {

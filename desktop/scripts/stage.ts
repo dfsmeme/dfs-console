@@ -97,7 +97,9 @@ mkdirSync(serverDir, { recursive: true })
 
 copyProject(join(repoDir, 'console'), join(serverDir, 'console'), consoleRuntimeFile(edition))
 if (!existsSync(join(serverDir, serverEntry(edition)))) throw new Error(`没有 ${serverEntry(edition)}，先构建工作台`)
-copyProject(join(repoDir, 'packages', 'contracts'), join(serverDir, 'packages', 'contracts'), () => true)
+for (const name of ['contracts', 'ui', 'plugin-server']) {
+  copyProject(join(repoDir, 'packages', name), join(serverDir, 'packages', name), () => true)
+}
 
 for (const id of pluginIds) {
   const source = join(repoDir, 'plugins', id)
@@ -114,7 +116,13 @@ for (const id of pluginIds) {
   }
 }
 
-for (const dir of ['console', ...pluginIds.map((id) => `plugins/${id}`), 'packages/contracts']) {
+for (const dir of [
+  'console',
+  ...pluginIds.map((id) => `plugins/${id}`),
+  'packages/contracts',
+  'packages/ui',
+  'packages/plugin-server',
+]) {
   const file = join(serverDir, dir, 'package.json')
   writeJson(file, stagedDependencies(readJson(file), edition))
 }

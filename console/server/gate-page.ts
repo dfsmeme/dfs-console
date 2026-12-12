@@ -36,11 +36,11 @@ function resolveColors(css: string, tailwindTheme: string) {
   return `:root { ${declarations.join(' ')} }\n${withoutAlpha}`
 }
 
-export function extractTheme(indexHtml: string, indexCss: string, tailwindTheme: string) {
+export function extractTheme(indexHtml: string, themeCss: string, tailwindTheme: string) {
   const script = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)?.[1]
-  const light = /:root\s*\{[^}]*--background[^}]*\}/.exec(indexCss)?.[0]
-  const dark = /\.dark\s*\{[^}]*--background[^}]*\}/.exec(indexCss)?.[0]
-  if (!script || !light || !dark) throw new Error("Can't read the theme from web/index.html and web/src/index.css")
+  const light = /:root\s*\{[^}]*--background[^}]*\}/.exec(themeCss)?.[0]
+  const dark = /\.dark\s*\{[^}]*--background[^}]*\}/.exec(themeCss)?.[0]
+  if (!script || !light || !dark) throw new Error("Can't read the theme from web/index.html and @dfs/ui/theme.css")
   return { script, css: resolveColors(`${light}\n${dark}`, tailwindTheme) }
 }
 
@@ -67,7 +67,7 @@ function loadFonts() {
 export function loadTheme() {
   const theme = extractTheme(
     readFileSync(new URL('index.html', webDir), 'utf8'),
-    readFileSync(new URL('src/index.css', webDir), 'utf8'),
+    readFileSync(require.resolve('@dfs/ui/theme.css'), 'utf8'),
     readFileSync(require.resolve('tailwindcss/theme.css'), 'utf8'),
   )
   return { ...theme, css: `${loadFonts()}\n${theme.css}` }

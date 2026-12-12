@@ -1,6 +1,6 @@
+import { cn } from '@dfs/ui/lib/utils'
 import { type KeyboardEvent, type PointerEvent, type RefObject, useId, useRef, useState } from 'react'
 import type { HsvColor } from '@/lib/color'
-import { cn } from '@/lib/utils'
 import { colorPickerCopy } from '../../copy/components/settings/color-picker'
 import { useCopy } from '../../lib/language'
 

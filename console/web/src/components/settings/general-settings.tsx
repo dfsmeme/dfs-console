@@ -1,13 +1,13 @@
 import { localized } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
+import { Switch } from '@dfs/ui/components/ui/switch'
+import { cn } from '@dfs/ui/lib/utils'
 import { useEffect, useState } from 'react'
 import { useTheme } from '@/components/theme-provider'
-import { Button } from '@/components/ui/button'
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
 import { api } from '@/lib/api'
 import { disableNotify, enableNotify, NOTIFY_DENIED, NOTIFY_DISMISSED, useNotifyState } from '@/lib/notify'
 import { DEFAULT_THEME, isTheme, THEME_OPTIONS } from '@/lib/theme'
-import { cn } from '@/lib/utils'
 import type { DesktopInfo, SettingsSnapshot } from '../../../../shared/api'
 import { CONSOLE_SETTINGS } from '../../../../shared/api'
 import { generalSettingsCopy } from '../../copy/components/settings/general-settings'
@@ -180,6 +180,7 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
   const find = (key: string) => snapshot.settings.find((setting) => setting.key === key)
   const newProjectsDir = find(CONSOLE_SETTINGS.newProjectsDir)
   const language = find(CONSOLE_SETTINGS.language)
+  const autoTitles = find(CONSOLE_SETTINGS.autoTitles)
   return (
     <>
       <SettingsSection title={copy.appearance}>
@@ -190,6 +191,7 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
         <NotifyRow />
       </SettingsSection>
       <SettingsSection title={copy.agents}>
+        {autoTitles ? <SettingFieldRow setting={autoTitles} /> : null}
         <ProvidersOverviewRow />
       </SettingsSection>
       {newProjectsDir ? (

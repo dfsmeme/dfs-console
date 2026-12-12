@@ -82,3 +82,7 @@ export function projectBadges(projects: readonly BadgeOf[]) {
 export function projectBadgeLook(project: BadgeOf, looks: ReadonlyMap<string, BadgeLook> | null = null): BadgeLook {
   return looks?.get(project.id) ?? { label: projectBadge(project.name), tone: preferredTone(project) }
 }
+
+export function labelBesideBadge(label: string) {
+  return NUMBERED.exec(label)?.[2]?.trim() || label
+}

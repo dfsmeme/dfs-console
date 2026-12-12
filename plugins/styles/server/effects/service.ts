@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import {
   EFFECT_LINK_LIMIT,
   EFFECT_LINKS_LIMIT,
@@ -18,7 +19,6 @@ import {
   NOTE_FILE,
   PASTED_FILE,
 } from '../../shared/effects.ts'
-import { agentCopy } from '../agent-language.ts'
 import { effectsServiceAgentText } from '../agent-text/effects/service.ts'
 import type { Blobs } from '../blobs.ts'
 import { effectsServiceCopy } from '../copy/effects/service.ts'

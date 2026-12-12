@@ -1,5 +1,5 @@
+import sidebarSource from '@dfs/ui/components/ui/sidebar?raw'
 import { describe, expect, it } from 'vitest'
-import sidebarSource from '../components/ui/sidebar.tsx?raw'
 import indexCss from '../index.css?raw'
 import { WIDE_MIN_WIDTH, WIDE_QUERY } from './layout'
 

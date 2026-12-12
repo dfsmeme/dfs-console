@@ -23,7 +23,8 @@ export const conversationsCopy = bilingual({
     undoPrepareFailed: '整理本轮的改动失败，无法撤销本轮',
     unsupported: (id: string | number | null | undefined) => `不支持 ${id}`,
     worktreeGone: (cwd: string | number | null | undefined) => `工作树已不存在：${cwd}`,
-    checkpointFailed: '记录本轮开始前的工程状态失败，本轮结束后无法撤销',
+    checkpointFailed: (hint: string | null) =>
+      `本轮修改了文件，但开始前没能记录工程状态，不能撤销${hint ? `；${hint}` : ''}`,
     noTurnRecord: '未找到本轮的改动记录',
     fileNotChanged: '本轮未修改此文件',
     alreadyUndone: '本轮已撤销',
@@ -73,7 +74,8 @@ export const conversationsCopy = bilingual({
     undoPrepareFailed: "Failed to collect this turn's changes, so it can't be undone",
     unsupported: (id: string | number | null | undefined) => `${id} is not supported`,
     worktreeGone: (cwd: string | number | null | undefined) => `The worktree no longer exists: ${cwd}`,
-    checkpointFailed: "Failed to record the project before this turn, so it can't be undone afterwards",
+    checkpointFailed: (hint: string | null) =>
+      `This turn changed files, but the project wasn't recorded before it started, so it can't be undone${hint ? `; ${hint}` : ''}`,
     noTurnRecord: "This turn's changes were not found",
     fileNotChanged: "This turn didn't change this file",
     alreadyUndone: 'This turn has been undone',

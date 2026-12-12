@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isFileDrag, planFiles, refuseStrayDrop, splitTransfer, type TransferItem } from './file-drop'
+import { planFiles, splitTransfer, type TransferItem } from './file-drop'
 
 function file(name: string) {
   return new File(['x'], name)
@@ -9,24 +9,25 @@ function item(entry: File, directory = false): TransferItem {
   return { kind: 'file', getAsFile: () => entry, webkitGetAsEntry: () => ({ isDirectory: directory }) }
 }
 
-describe('isFileDrag', () => {
-  it('takes over only drags that carry files', () => {
-    expect(isFileDrag(['Files'])).toBe(true)
-    expect(isFileDrag(['text/uri-list', 'Files'])).toBe(true)
-    expect(isFileDrag(['text/plain'])).toBe(false)
-    expect(isFileDrag(undefined)).toBe(false)
-  })
-})
-
 describe('splitTransfer', () => {
   it('separates folders from files and skips strings', () => {
     const clip = file('录屏 01.mp4')
     const folder = file('录屏')
     const text: TransferItem = { kind: 'string', getAsFile: () => null }
-    expect(splitTransfer({ files: [clip, folder], items: [item(clip), item(folder, true), text] })).toEqual({
+    expect(splitTransfer({ files: [clip, folder], items: [item(clip), item(folder, true), text] })).toMatchObject({
       files: [clip],
       folders: [folder],
     })
+  })
+
+  it('keeps the file handle of a dropped file so the upload can resume after a reload', async () => {
+    const clip = file('录屏 01.mp4')
+    const handle = { kind: 'file', name: clip.name } as FileSystemHandle
+    const dropped = splitTransfer({
+      files: [clip],
+      items: [{ ...item(clip), getAsFileSystemHandle: async () => handle }],
+    })
+    expect(await dropped.handles?.get(clip)).toBe(handle)
   })
 
   it('reads files when items are missing, as on paste in some browsers', () => {
@@ -58,34 +59,5 @@ describe('planFiles', () => {
       uploads: [clip],
       folders: 1,
     })
-  })
-})
-
-describe('refuseStrayDrop', () => {
-  function event(types: string[], prevented = false) {
-    return {
-      defaultPrevented: prevented,
-      dataTransfer: { types, dropEffect: 'copy' },
-      prevented: false,
-      preventDefault() {
-        this.prevented = true
-      },
-    }
-  }
-
-  it('stops a file dropped outside the chat from opening', () => {
-    const stray = event(['Files'])
-    refuseStrayDrop(stray)
-    expect(stray.prevented).toBe(true)
-    expect(stray.dataTransfer.dropEffect).toBe('none')
-  })
-
-  it('leaves text drags and drops someone already took', () => {
-    const text = event(['text/plain'])
-    refuseStrayDrop(text)
-    expect(text.prevented).toBe(false)
-    const taken = event(['Files'], true)
-    refuseStrayDrop(taken)
-    expect(taken.dataTransfer.dropEffect).toBe('copy')
   })
 })

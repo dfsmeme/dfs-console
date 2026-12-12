@@ -1,5 +1,15 @@
-import { copyOf, messageImages, messageText } from '@dfs/contracts'
-import { SquarePen } from 'lucide-react'
+import { copyOf, messageImages, messageText, PROJECT_FILE_DRAG_TYPE, parseProjectFileDrag } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ChatConversation } from '@dfs/ui/components/ui/chat/chat-conversation'
+import { ChatStatusBar } from '@dfs/ui/components/ui/chat/chat-states'
+import { ChatTypingIndicator } from '@dfs/ui/components/ui/chat/chat-typing-indicator'
+import { useChatScroll } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { cn } from '@dfs/ui/lib/utils'
+import { ChevronRight, SquarePen } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChatMenuScope } from '@/components/chat/chat-menu'
@@ -7,39 +17,39 @@ import { Composer, type ComposerChoice, type ComposeTarget, initialChoice } from
 import { EmptyThread } from '@/components/chat/empty-thread'
 import { FileDropOverlay, useDropZone } from '@/components/chat/file-drop-zone'
 import { MiniChat } from '@/components/chat/mini-chat'
-import { StatusDot } from '@/components/chat/thread-switcher'
 import { ThreadTimeline } from '@/components/chat/thread-timeline'
 import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
 import type { FileTarget } from '@/components/chat/use-file-receiver'
 import { WorktreeBranch } from '@/components/chat/worktree-branch'
 import { LoadingArea } from '@/components/empty-area'
-import { ErrorText } from '@/components/error-text'
+import { ProjectMenu } from '@/components/shell/project-menu'
 import { useShell } from '@/components/shell/shell-context'
-import { Button } from '@/components/ui/button'
-import { ChatConversation } from '@/components/ui/chat/chat-conversation'
-import { ChatStatusBar } from '@/components/ui/chat/chat-states'
-import { ChatTypingIndicator } from '@/components/ui/chat/chat-typing-indicator'
-import { useChatScroll } from '@/components/ui/chat/hooks/use-chat-scroll'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
+import { ThreadStatus } from '@/components/shell/thread-list'
 import { api } from '@/lib/api'
-import { useDraftContent } from '@/lib/draft-content'
+import { moveDraft, takeDraftText, useDraftContent } from '@/lib/draft-content'
 import { desktopPathOf, type Received } from '@/lib/file-drop'
 import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import type { Outgoing } from '@/lib/handoff'
 import { lastReplyLead, type MiniRow, miniAnchor, miniRows } from '@/lib/mini-chat'
 import { nextChoice, traitsOf } from '@/lib/model-picker'
+import { referFiles } from '@/lib/project-files/chat'
 import { refreshProviders, reloadProviders, useProviders as useProviderStore } from '@/lib/providers'
 import { dropRef } from '@/lib/ref-drag'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
-import { approvalOutcomes, pendingApprovals, undoableTurn, useThreadEvents } from '@/lib/thread-state'
-import { switcherTitle, threadStatusBadge } from '@/lib/thread-switcher'
+import { useThreadSeen } from '@/lib/thread-seen'
+import {
+  approvalOutcomes,
+  continuableTurn,
+  pendingApprovals,
+  retryWaiting,
+  undoableTurn,
+  useThreadEvents,
+} from '@/lib/thread-state'
+import { switcherTitle } from '@/lib/thread-switcher'
 import { beginRename, shortTitle } from '@/lib/thread-title'
 import { patchThread, putThread } from '@/lib/threads'
 import { buildTimelineRows, groupWorkRows } from '@/lib/timeline-rows'
-import { cn } from '@/lib/utils'
 import { notifyComposeSent, registerViewHandler } from '@/lib/view-bridge'
 import { useViewContext } from '@/lib/view-context'
 import { delegateFromView } from '@/lib/view-delegate'
@@ -55,6 +65,7 @@ import {
   type ThreadState,
   type ThreadSummary,
 } from '../../../shared/api'
+import { continueText } from '../../../shared/continue-text'
 import { fileReceiverCopy } from '../copy/components/chat/file-receiver'
 import { conversationPaneCopy } from '../copy/components/conversation-pane'
 import { useCopy } from '../lib/language'
@@ -210,6 +221,7 @@ export function ConversationPane({
   const [miniOpen, setMiniOpen] = useState(false)
   const reveal = useRef<string | null>(null)
   const composeTarget = useRef<ComposeTarget | null>(null)
+  const takeText = useRef<(() => string) | null>(null)
   const fileTarget = useRef<FileTarget | null>(null)
   const dropFiles = useCallback((received: Received) => fileTarget.current?.(received), [])
   const dropRefHere = useCallback(
@@ -221,11 +233,33 @@ export function ConversationPane({
     },
     [owner, miniActive],
   )
-  const drop = useDropZone({ onFiles: dropFiles, onRef: dropRefHere })
+  const dropProjectFiles = useCallback(
+    (transfer: DataTransfer) => {
+      const dragged = parseProjectFileDrag(transfer.getData(PROJECT_FILE_DRAG_TYPE))
+      if (!dragged) return
+      const fail = (message: string) => {
+        if (miniActive) toastManager.add({ title: message, type: 'error' })
+        else setError(message)
+      }
+      const wrong = copyOf(fileReceiverCopy).wrongProject
+      if (dragged.projectId !== projectId) return fail(wrong)
+      setError((current) => (current === wrong ? null : current))
+      referFiles(owner, projectId, dragged.paths).catch((problem: Error) => fail(problem.message))
+    },
+    [owner, projectId, miniActive],
+  )
+  const drop = useDropZone({ onFiles: dropFiles, onRef: dropRefHere, onProjectFiles: dropProjectFiles })
   const root = useRef<HTMLDivElement>(null)
   const viewContext = useViewContext(owner)
-  const [composerContent, setComposerContent] = useState({ text: false, cards: 0 })
-  useDraftContent(owner, { ...composerContent, context: viewContext.shown !== null })
+  const [composerContent, setComposerContent] = useState({ text: false, cards: 0, snippet: '' })
+  useDraftContent(owner, { ...composerContent, context: viewContext.shown !== null }, visible)
+  const shownThread = threadId ? (threads?.find((thread) => thread.id === threadId) ?? null) : null
+  useThreadSeen(shownThread, visible && chatShown && !miniActive)
+  useEffect(() => {
+    if (threadId || !visible) return
+    const moved = takeDraftText(projectId)
+    if (moved) composeTarget.current?.({ text: moved })
+  }, [threadId, visible, projectId])
 
   useEffect(() => {
     if (draftChoice || !providers) return
@@ -494,6 +528,7 @@ export function ConversationPane({
       composeTarget={composeTarget}
       viewContext={viewContext.shown}
       onContent={setComposerContent}
+      takeText={takeText}
       mini={miniActive}
       projectId={projectId}
       fileTarget={fileTarget}
@@ -533,7 +568,7 @@ export function ConversationPane({
       <ErrorText text={shownError} />
     </p>
   ) : null
-  const badge = threadStatusBadge(activity)
+  const status = activity === 'idle' ? null : activity
   const composerAccess = {
     hasText: composerContent.text,
     fill: (text: string) => {
@@ -550,7 +585,18 @@ export function ConversationPane({
       <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
         <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-4', LAST_ICON_SM_GHOST_AT_END)}>
           <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
-            {badge ? <StatusDot tone={badge.tone} pulse={badge.pulse} /> : null}
+            {newThread && projectLabel ? (
+              <>
+                <ProjectMenu
+                  projectId={projectId}
+                  label={projectLabel}
+                  hint={projectHint}
+                  className="-ms-1 max-w-[40%] max-sm:hidden"
+                />
+                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
+              </>
+            ) : null}
+            <ThreadStatus kind={status} />
             <ThreadTitle
               key={threadId ?? 'draft'}
               title={switcherTitle(threads, threadId)}
@@ -558,7 +604,6 @@ export function ConversationPane({
               onRename={rename}
             />
             {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
-            {badge ? <span className="sr-only">{badge.label}</span> : null}
           </div>
           {newThread ? (
             <Button
@@ -598,6 +643,7 @@ export function ConversationPane({
               projectId={projectId}
               projectLabel={projectLabel}
               projectHint={projectHint}
+              onMove={(target) => moveDraft(projectId, target, takeText.current)}
               onExample={(text) => composeTarget.current?.({ text })}
             />
           ) : !loaded ? (
@@ -608,12 +654,15 @@ export function ConversationPane({
                 rows={rows}
                 responding={responding}
                 undoableTurn={running ? null : undoableTurn(view)}
+                continueTurn={running ? null : continuableTurn(view)}
                 running={running}
                 onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
                 onToggleTurn={expanded.toggle}
+                onContinue={() => void send({ message: { text: continueText() }, handoffs: [] })}
+                onStopRetry={() => void stop()}
               />
               <ChatTypingIndicator
-                visible={running && pending.length === 0}
+                visible={running && pending.length === 0 && !retryWaiting(view)}
                 label={copy.working}
                 data-chat-working
                 className="px-1 pt-1 pb-3"

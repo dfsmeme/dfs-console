@@ -8,8 +8,8 @@ export const climbCopy = bilingual({
     recommended: ' · 推荐',
     seconds: (value: string | number | null | undefined) => `${value} 秒`,
     whole: '整片',
-    shotLabel: (label: string) => `镜头 ${label}`,
-    panelLabel: (label: string) => `粗分镜 ${label}`,
+    shotLabel: (label: string) => `第 ${label} 个镜头`,
+    panelLabel: (label: string) => label,
   },
   en: {
     viewName: 'Climb comparison',
@@ -19,6 +19,6 @@ export const climbCopy = bilingual({
     seconds: (value: string | number | null | undefined) => `${value}s`,
     whole: 'Whole video',
     shotLabel: (label: string) => `Shot ${label}`,
-    panelLabel: (label: string) => `Panel ${label}`,
+    panelLabel: (label: string) => label,
   },
 })

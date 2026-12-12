@@ -9,13 +9,13 @@ import {
   subscribeLocalCacheChanges,
   usageByProject,
 } from '@dfs/contracts/local-cache'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { cn } from '@dfs/ui/lib/utils'
 import { useCallback, useEffect, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Button } from '@/components/ui/button'
 import { formatBytes, localCacheRows, persistenceState } from '@/lib/local-cache'
 import { useProjectList } from '@/lib/projects'
 import { useArmedConfirm } from '@/lib/use-armed-confirm'
-import { cn } from '@/lib/utils'
 import { localCachePanelCopy } from '../../copy/components/settings/local-cache-panel'
 import { useCopy } from '../../lib/language'
 import { SettingsRow, SettingsSection } from './settings-layout'

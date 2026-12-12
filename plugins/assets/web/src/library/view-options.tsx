@@ -1,6 +1,5 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, LayoutGrid, List } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Menu,
   MenuGroup,
@@ -10,14 +9,15 @@ import {
   MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
-} from '@/components/ui/menu'
-import { RadioGroupPrimitive, RadioPrimitive } from '@/components/ui/radio-group'
-import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
-import { cn } from '@/lib/utils'
+} from '@dfs/ui/components/ui/menu'
+import { RadioGroupPrimitive, RadioPrimitive } from '@dfs/ui/components/ui/radio-group'
+import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, LayoutGrid, List } from 'lucide-react'
 import type { Display, Grouping, ViewPrefs } from '@/lib/view-prefs'
 import { ASSET_SORTS, type AssetSort, defaultOrderOf, isAssetSort, type SortOrder } from '../../../shared/asset-sort'
 import { viewOptionsCopy } from '../copy/library/view-options'
-import { useCopy } from '../lib/language'
 
 export const SORT_LABELS: Record<AssetSort, LocalizedText> = {
   name: bothOf(viewOptionsCopy, 'sortName'),

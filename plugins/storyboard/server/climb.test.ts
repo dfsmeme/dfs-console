@@ -23,8 +23,6 @@ function board(s: Setup) {
       ],
     },
   ])
-  const lines = panelOf(s, 'a').lines.map((line) => line.id)
-  owner(s, [{ op: 'add_shots', panel: 'a', shots: [{ id: 'a_s1', lines, motion: '推近', transition: '切' }] }])
 }
 
 function round(n: number, status: HostClimbRound['status'], issues: HostClimbRound['issues'] = null): HostClimbRound {
@@ -70,7 +68,6 @@ const SPLIT = [
     id: 'a',
     lines: ['第一句。'],
     visual: '甲一',
-    shots: [{ id: 'a_s1', lines: ['第一句。'], motion: '推近' }],
     why: '一条一个主语',
   },
   { from: ['a'], lines: ['第二句。'], visual: '甲二', materials: [{ what: '截图乙' }] },
@@ -131,27 +128,21 @@ describe('一轮的结果分成几处建议', () => {
     ])
   })
 
-  it('沿用的条、镜头、素材没写的字段照原来的，不算改动', () => {
+  it('沿用的条、素材没写的字段照原来的，不算改动', () => {
     const base = baseOf()
     const material = panelOf(s, 'a').materials[0]?.id
-    const items = itemsOf(
-      base,
-      drafts([{ id: 'a', materials: [{ id: material }], shots: [{ id: 'a_s1' }] }, { id: 'b' }, { id: 'c' }], base),
-    )
+    const items = itemsOf(base, drafts([{ id: 'a', materials: [{ id: material }] }, { id: 'b' }, { id: 'c' }], base))
     expect(items).toEqual([])
   })
 
-  it('不在范围里的 ID、对不上口播的镜头说清楚', () => {
+  it('不在范围里的 ID 说清楚', () => {
     const base = baseOf(['a'])
     expect(parseDraft([{ id: 'b', lines: ['第三句。'] }], base, new Set(['a', 'b', 'c']))).toContain(
       '不在这次爬坡的范围里',
     )
-    expect(parseDraft([{ id: 'a', lines: ['第一句。'], shots: [{ lines: ['第二句。'] }] }], base, new Set())).toContain(
-      '不在这一条的口播里',
-    )
   })
 
-  it('采纳拆开：原来的句 ID、录音段、镜头和素材跟着走，新的一条接在后面', () => {
+  it('采纳拆开：原来的句 ID、录音段和素材跟着走，新的一条接在后面', () => {
     const take = { assetId: ASSET_A, start: 2, end: 3.5 }
     const said = panelOf(s, 'a').lines.map((line, at) => (at === 1 ? { ...line, take } : line))
     owner(s, [{ op: 'update_panel', id: 'a', lines: said }])
@@ -167,7 +158,6 @@ describe('一轮的结果分成几处建议', () => {
     expect(panelOf(s, 'a').lines.map((line) => line.id)).toEqual([before[0]])
     expect(panelOf(s, added).lines.map((line) => line.id)).toEqual([before[1]])
     expect(panelOf(s, added).lines[0]?.take).toEqual(take)
-    expect(panelOf(s, 'a').shots.map((shot) => shot.id)).toEqual(['a_s1'])
     expect(panelOf(s, added).materials.map((material) => material.what)).toEqual(['截图乙'])
   })
 
@@ -322,7 +312,7 @@ describe('分镜的爬坡', () => {
     await started()
     await climbs.save(IMPROVER, 'clm_1', 1, SPLIT)
     host.set('stopped', [round(0, 'done', []), round(1, 'done', [])], 1)
-    const app = createApp({ service: s.service, library: s.library, media: s.media, thumbs: s.thumbs, climbs })
+    const app = createApp({ service: s.service, library: s.library, media: s.media, climbs })
     const listed = (await (await app.request('/api/climbs')).json()) as ClimbsResponse
     expect(listed.climbs[0]?.pending).toBe(1)
     const view = (await (await app.request('/api/climbs/clm_1')).json()) as ClimbProposalsResponse

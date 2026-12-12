@@ -8,7 +8,7 @@ import {
   threadViewLink,
   windowId,
 } from '@dfs/contracts'
-import { toastManager } from '@/components/ui/toast'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { openLinkInHost, openViewInHost } from '@/lib/host'
 import type { EffectThread } from '../../../shared/effects'
 import { effectDemoCopy } from '../copy/effects/demo'

@@ -1,6 +1,6 @@
+import { KbdGroup, Kbd as KbdKey } from '@dfs/ui/components/ui/kbd'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentProps, ReactNode } from 'react'
-import { KbdGroup, Kbd as KbdKey } from '@/components/ui/kbd'
-import { cn } from '@/lib/utils'
 
 export const KEY_HINTS_HIDDEN = 'not-pointer-fine:hidden'
 

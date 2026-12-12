@@ -23,10 +23,10 @@ import {
   type ViewPickDirectoryRequest,
   type ViewTheme,
 } from '@dfs/contracts'
+import { createModalStack } from '@dfs/ui/lib/host-modal'
+import { followHostLocale } from '@dfs/ui/lib/language'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
-import { createModalStack } from './host-modal'
-import { followHostLocale } from './language'
 import { refDropped } from './ref-drag'
 import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from './view-layout'
 

@@ -1,3 +1,4 @@
+import { useCopy } from '@dfs/ui/lib/language'
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { pickComposition } from '@/editor/compositions'
@@ -16,7 +17,6 @@ import { usePanelSpans } from '@/timeline/use-panels'
 import { useTimelineItems } from '@/timeline/use-timeline-items'
 import type { MediaProject, ProjectInfo } from '../../../shared/api'
 import { viewerScanCopy } from '../copy/viewer/viewer-scan'
-import { useCopy } from '../lib/language'
 import { type SharedScan, type SharedState, settledScan } from './shared-scan'
 import { useScanProvider } from './use-shared-scan'
 
@@ -124,7 +124,7 @@ function ScanRunner({
 
 function useViewerTracks(project: ProjectInfo, elements: ObservedElement[]) {
   const pathOf = usePathOf(project)
-  const mediaLength = useMediaLengths(elements, pathOf)
+  const { mediaLength } = useMediaLengths(elements, pathOf)
   const codeSpans = useMemo(() => codeSpansOf(elements), [elements])
   const panels = usePanelSpans(codeSpans)
   const tracks = useMemo(() => buildTracks(elements, panels, true, mediaLength), [elements, panels, mediaLength])

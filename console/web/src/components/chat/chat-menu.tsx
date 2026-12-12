@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import {
   ChevronsDownUp,
   ChevronsUpDown,
@@ -24,7 +25,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toastManager } from '@/components/ui/toast'
 import {
   absoluteLink,
   CHAT_MENU_ATTR,
@@ -42,9 +42,10 @@ import {
   workStepText,
   workStepTitle,
 } from '@/lib/chat-menu'
-import { baseNameOf, copiedPath, type FileLink, fileOpenRequest, withLine } from '@/lib/file-links'
+import { baseNameOf, copiedPath, type FileLink, withLine } from '@/lib/file-links'
 import { useGlobalPlugins } from '@/lib/global-plugins'
 import { locateFile } from '@/lib/located-files'
+import { openProjectFile, projectFileOpenRequest } from '@/lib/project-files/open'
 import { useProjectEntry } from '@/lib/project-plugins'
 import { openViewRequest } from '@/lib/view-bridge'
 import { viewLinkProblem } from '@/lib/view-open'
@@ -183,7 +184,7 @@ function FileMenu({
 
   const located = useFreshLocated(projectId, path)
   const { plugins } = useProjectEntry(projectId)
-  const request = fileOpenRequest(plugins, projectId, located)
+  const request = projectFileOpenRequest(plugins, projectId, located)
   const groups = changed
     ? changedFileMenuModel(changed.open, located, request !== null, plugins !== null)
     : fileLinkMenuModel(located, request !== null, plugins !== null)
@@ -193,7 +194,7 @@ function FileMenu({
     else if (action === 'open-panel') {
       if (!changed) row()?.click()
       else if (request) {
-        const error = openViewRequest(owner, request)
+        const error = openProjectFile(owner, projectId, request, located?.state === 'file' ? located.path : null)
         if (error) openFailed(error)
       }
     }

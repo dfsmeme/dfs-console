@@ -1,8 +1,8 @@
+import { Avatar, AvatarFallback } from '@dfs/ui/components/ui/avatar'
+import { cn } from '@dfs/ui/lib/utils'
 import { FolderKanban } from 'lucide-react'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { type BadgeLook, type BadgeOf, projectBadgeLook, projectBadges } from '@/lib/project-badge'
 import { useCachedProjectList } from '@/lib/projects'
-import { cn } from '@/lib/utils'
 
 export interface BadgeProject {
   id: string

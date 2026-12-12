@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, relative, sep } from 'node:path'
-import { copyOf } from '@dfs/contracts'
-import { isWindows } from '@dfs/contracts/process'
+import { copyOf, withDetail } from '@dfs/contracts'
+import { execFileCommand, isWindows } from '@dfs/contracts/process'
 import {
   DEFAULT_MODEL_TRAITS,
   type ModelOption,
@@ -11,11 +11,11 @@ import {
   type ProviderVersionAdvisory,
   type ThreadItem,
 } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { fitTraits } from '../../shared/model-traits.ts'
 import { antigravityCopy } from '../copy/agents/antigravity.ts'
 import {
   AGY_MIN_VERSION,
+  AGY_SERVICE,
   AGY_SESSION_MODES,
   type AgyForm,
   agyAllow,
@@ -24,6 +24,7 @@ import {
   agyConfigValues,
   agyDeclineFeedback,
   agyErrorText,
+  agyFailure,
   agyForm,
   agyFormResponse,
   agyInteractionQuestion,
@@ -53,9 +54,11 @@ import {
   spawnJsonRpc,
 } from './codex-rpc.ts'
 import { CLIENT_NAME, CLIENT_TITLE, CLIENT_VERSION, readVersion, withTimeout } from './env.ts'
+import { failureOf } from './failure.ts'
 import { locateEditIn } from './locate-edit.ts'
 import { defaultSessionConfig, type SessionConfig } from './session-config.ts'
 import { type AgentSkills, skillIndexText } from './skills.ts'
+import { handshake, StartupError, type StartupTiming } from './startup.ts'
 import {
   type AgentProvider,
   type AgentSession,
@@ -73,6 +76,17 @@ import {
 type Env = Record<string, string | undefined>
 type Fields = Record<string, unknown>
 type Spawn = (executable: string, env: Env, handlers: RpcHandlers, args: string[]) => CodexProcess
+type Forget = (config: SessionConfig, sessionId: string) => Promise<void>
+
+export const AGY_FORGET_ARGS = (sessionId: string) => ['conversations', 'clean', '--yes', sessionId]
+
+const forgetConversation: Forget = (config, sessionId) =>
+  new Promise((resolve) => {
+    if (!config.executable) return resolve()
+    execFileCommand(config.executable, AGY_FORGET_ARGS(sessionId), { env: config.env, timeout: 30_000 }, () =>
+      resolve(),
+    )
+  })
 
 const STATUS_TTL_MS = 60_000
 export const AGY_CATALOG_TTL_MS = 24 * 60 * 60_000
@@ -155,6 +169,16 @@ export interface AgyConnection {
   loaded: Set<string>
   sessions: Map<string, AntigravitySession>
   members: Set<AntigravitySession>
+  listeners: Map<string, (update: Fields) => void>
+  holds: number
+}
+
+export interface AgyOneShot {
+  model: string
+  effort: string | null
+  prompt: string
+  cwd: string
+  timeoutMs: number
 }
 
 interface TextSegment {
@@ -311,7 +335,11 @@ export class AntigravitySession implements AgentSession {
             return
           }
           const message = agyNeedsLogin(error) ? AGY_LOGIN_HINT() : agyErrorText(error)
-          this.#finish(turn, { status: 'failed', error: message || copyOf(antigravityCopy).turnFailed })
+          this.#finish(turn, {
+            status: 'failed',
+            error: message || copyOf(antigravityCopy).turnFailed,
+            failure: agyFailure(error, AGY_LOGIN_HINT()),
+          })
         },
       )
   }
@@ -612,7 +640,11 @@ export class AntigravitySession implements AgentSession {
       turn,
       turn.interrupted
         ? { status: 'interrupted', reason: null }
-        : { status: 'failed', error: detail || copyOf(antigravityCopy).exited },
+        : {
+            status: 'failed',
+            error: detail || copyOf(antigravityCopy).exited,
+            failure: failureOf(detail, { kind: 'exited', service: AGY_SERVICE }),
+          },
     )
   }
 
@@ -649,6 +681,8 @@ interface Catalog {
 export class AntigravityProvider implements AgentProvider {
   readonly id = 'antigravity' as const
   readonly #spawn: Spawn
+  readonly #forget: Forget
+  readonly #timing: Partial<StartupTiming> | undefined
   readonly #config: () => SessionConfig
   readonly #probeDir: string
   readonly #now: () => number
@@ -664,16 +698,26 @@ export class AntigravityProvider implements AgentProvider {
   #generation = 0
 
   constructor(
-    options: { env?: Env; spawn?: Spawn; config?: () => SessionConfig; probeDir?: string; now?: () => number } = {},
+    options: {
+      env?: Env
+      spawn?: Spawn
+      forget?: Forget
+      config?: () => SessionConfig
+      probeDir?: string
+      now?: () => number
+      startupTiming?: Partial<StartupTiming>
+    } = {},
   ) {
     const env = options.env ?? process.env
     this.#spawn =
       options.spawn ??
       ((executable, spawnEnv, handlers, args) =>
         spawnJsonRpc(executable, spawnEnv, handlers, args, { name: 'agy acp', jsonrpc: true }))
+    this.#forget = options.forget ?? forgetConversation
     this.#config = options.config ?? (() => defaultSessionConfig('antigravity', env))
     this.#probeDir = options.probeDir ?? tmpdir()
     this.#now = options.now ?? Date.now
+    this.#timing = options.startupTiming
   }
 
   config() {
@@ -728,7 +772,7 @@ export class AntigravityProvider implements AgentProvider {
   sweep() {
     for (const conn of [...this.#connections.values()]) {
       if (conn.fingerprint === this.#current) continue
-      if ([...conn.members].some((session) => session.busy)) continue
+      if (conn.holds || [...conn.members].some((session) => session.busy)) continue
       this.#retire(conn)
     }
   }
@@ -744,34 +788,35 @@ export class AntigravityProvider implements AgentProvider {
     const executable = config.executable
     if (!executable) throw new Error(agyInstallHint(config))
     let conn: AgyConnection | null = null
-    const started = this.#spawn(
-      executable,
-      config.env,
-      {
-        notification: (method, params) => {
-          if (conn && method === 'session/update') this.#onUpdate(conn, params as Fields)
-        },
-        request: (method, params) => this.#onRequest(conn, method, params as Fields),
+    const handlers: RpcHandlers = {
+      notification: (method, params) => {
+        if (conn && method === 'session/update') this.#onUpdate(conn, params as Fields)
       },
-      [...AGY_LAUNCH_ARGS, ...config.launchArgs],
-    )
+      request: (method, params) => this.#onRequest(conn, method, params as Fields),
+    }
+    let started: CodexProcess
     let initialize: Fields
     try {
-      initialize = await withTimeout(
-        started.rpc.request<Fields>('initialize', {
-          protocolVersion: 1,
-          clientInfo: { name: CLIENT_NAME, title: CLIENT_TITLE, version: CLIENT_VERSION },
-          clientCapabilities: {
-            fs: { readTextFile: false, writeTextFile: false },
-            terminal: false,
-            elicitation: { form: {} },
-          },
-        }),
-        REQUEST_TIMEOUT_MS,
-        copyOf(antigravityCopy).noInitialize,
-      )
+      const ready = await handshake({
+        spawn: () => this.#spawn(executable, config.env, handlers, [...AGY_LAUNCH_ARGS, ...config.launchArgs]),
+        request: (process) =>
+          process.rpc.request<Fields>('initialize', {
+            protocolVersion: 1,
+            clientInfo: { name: CLIENT_NAME, title: CLIENT_TITLE, version: CLIENT_VERSION },
+            clientCapabilities: {
+              fs: { readTextFile: false, writeTextFile: false },
+              terminal: false,
+              elicitation: { form: {} },
+            },
+          }),
+        timing: this.#timing,
+      })
+      started = ready.process
+      initialize = ready.result
     } catch (error) {
-      started.kill()
+      if (!(error instanceof StartupError)) throw error
+      error.message = withDetail(copyOf(antigravityCopy).noInitialize, error.tail)
+      error.failure = failureOf(error.message, { kind: 'startup', service: AGY_SERVICE })
       throw error
     }
     const ready: AgyConnection = {
@@ -782,6 +827,8 @@ export class AntigravityProvider implements AgentProvider {
       loaded: new Set(),
       sessions: new Map(),
       members: new Set(),
+      listeners: new Map(),
+      holds: 0,
     }
     conn = ready
     this.#connections.set(config.fingerprint, ready)
@@ -796,7 +843,76 @@ export class AntigravityProvider implements AgentProvider {
   }
 
   #onUpdate(conn: AgyConnection, params: Fields) {
-    conn.sessions.get(text(params.sessionId))?.update(fields(params.update))
+    const id = text(params.sessionId)
+    conn.listeners.get(id)?.(fields(params.update))
+    conn.sessions.get(id)?.update(fields(params.update))
+  }
+
+  async oneShot(request: AgyOneShot): Promise<string> {
+    const config = this.config()
+    const conn = await this.connect(config)
+    conn.holds++
+    let sessionId: string | null = null
+    try {
+      const created = await withTimeout(
+        conn.rpc.request<Fields>('session/new', { cwd: request.cwd, mcpServers: [] }),
+        REQUEST_TIMEOUT_MS,
+        copyOf(antigravityCopy).noSessionNew,
+      )
+      const id = text(created.sessionId)
+      if (!id) throw new Error(copyOf(antigravityCopy).noSessionId)
+      sessionId = id
+      let config = agyConfigOptions(created) ?? []
+      const set = async (configId: string, value: string) => {
+        const response = await withTimeout(
+          conn.rpc.request('session/set_config_option', { sessionId: id, configId, value }),
+          REQUEST_TIMEOUT_MS,
+          copyOf(antigravityCopy).noConfigOption(configId),
+        )
+        config = agyConfigOptions(response) ?? config
+      }
+      const model = agyConfigValues(config, 'model')
+      if (model.current !== request.model) {
+        if (model.values.length && !model.values.includes(request.model)) {
+          throw new Error(copyOf(antigravityCopy).noModel(request.model))
+        }
+        await set('model', request.model)
+      }
+      const thought = agyConfigValues(config, 'thought_level')
+      if (request.effort && thought.values.includes(request.effort) && thought.current !== request.effort) {
+        await set('thought_level', request.effort)
+      }
+      let reply = ''
+      conn.listeners.set(id, (update) => {
+        if (text(update.sessionUpdate) !== 'agent_message_chunk') return
+        const chunk = text(fields(update.content).text)
+        if (chunk && !RETRY_NOTICE.test(chunk)) reply += chunk
+      })
+      const result = await withTimeout(
+        conn.rpc.request<{ stopReason?: string }>('session/prompt', {
+          sessionId: id,
+          prompt: agyPrompt(request.prompt),
+        }),
+        request.timeoutMs,
+        copyOf(antigravityCopy).oneShotTimeout,
+      )
+      if (result?.stopReason === 'cancelled') throw new Error(copyOf(antigravityCopy).oneShotTimeout)
+      return reply
+    } catch (error) {
+      if (sessionId) conn.rpc.notify('session/cancel', { sessionId })
+      throw agyNeedsLogin(error) ? new Error(AGY_LOGIN_HINT()) : error
+    } finally {
+      if (sessionId) {
+        const id = sessionId
+        conn.listeners.delete(id)
+        void conn.rpc
+          .request('session/close', { sessionId: id })
+          .catch(() => {})
+          .then(() => this.#forget(config, id))
+      }
+      conn.holds = Math.max(0, conn.holds - 1)
+      this.sweep()
+    }
   }
 
   async #onRequest(conn: AgyConnection | null, method: string, params: Fields) {
@@ -849,7 +965,7 @@ export class AntigravityProvider implements AgentProvider {
     )
       return known
     const idle = this.#connections.get(config.fingerprint)
-    if (idle && ![...idle.members].some((session) => session.busy)) this.#retire(idle)
+    if (idle && !idle.holds && ![...idle.members].some((session) => session.busy)) this.#retire(idle)
     const conn = await this.connect(config)
     mkdirSync(this.#probeDir, { recursive: true })
     let catalog: Catalog

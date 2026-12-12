@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PROJECT_BADGE_TONES, projectBadge, projectBadgeLook, projectBadges } from './project-badge'
+import { labelBesideBadge, PROJECT_BADGE_TONES, projectBadge, projectBadgeLook, projectBadges } from './project-badge'
 
 describe('projectBadge', () => {
   it('编号开头的取编号', () => {
@@ -78,5 +78,15 @@ describe('项目图标的颜色和字在同一个列表里分得开', () => {
     expect(looks.get('prj_01C')?.label).toBe('002')
     expect(looks.get('prj_01D')?.label).toBe('SA')
     expect(looks.get('prj_01E')?.label).toBe('SB')
+  })
+})
+
+describe('徽标旁边的项目名', () => {
+  it('徽标写了编号时去掉名字开头的编号和下划线；没有编号的照旧', () => {
+    expect(labelBesideBadge('007_iphone_teardown')).toBe('iphone_teardown')
+    expect(labelBesideBadge('003 aroll')).toBe('aroll')
+    expect(labelBesideBadge('007')).toBe('007')
+    expect(labelBesideBadge('scratch-a')).toBe('scratch-a')
+    expect(labelBesideBadge('键盘测评')).toBe('键盘测评')
   })
 })

@@ -1,5 +1,5 @@
+import { cn } from '@dfs/ui/lib/utils'
 import { memo } from 'react'
-import { cn } from '@/lib/utils'
 import { diffStatLabelCopy } from '../../copy/components/chat/diff-stat-label'
 import { useCopy } from '../../lib/language'
 

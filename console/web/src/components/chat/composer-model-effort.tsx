@@ -1,10 +1,10 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { RadioGroupPrimitive, RadioPrimitive } from '@dfs/ui/components/ui/radio-group'
+import { TogglePrimitive } from '@dfs/ui/components/ui/toggle'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import { CheckIcon, WorkflowIcon, ZapIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { RadioGroupPrimitive, RadioPrimitive } from '@/components/ui/radio-group'
-import { TogglePrimitive } from '@/components/ui/toggle'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
 import type { ModelTraits, PermissionMode, ProviderId } from '../../../../shared/api'
 import {
   effortChoices,

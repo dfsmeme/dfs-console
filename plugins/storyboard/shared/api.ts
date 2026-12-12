@@ -1,20 +1,17 @@
 import type {
   AssetBrief,
   BoardStyle,
-  BuildStatus,
-  DesignStatus,
   EffectBrief,
   InheritedStyle,
   PanelLine,
   ShownCover,
   StoryboardAuthor,
   StoryboardMaterial,
-  StoryboardStyle,
   StyleBrief,
   StyleLayer,
 } from '@dfs/contracts'
 
-export const STAGES = { rough: 'rough', design: 'design', animatic: 'animatic' } as const
+export const STAGES = { rough: 'rough' } as const
 
 export interface RefState {
   ref: string
@@ -23,20 +20,6 @@ export interface RefState {
 }
 
 export type MaterialMedia = Pick<AssetBrief, 'kind' | 'mimeType' | 'duration' | 'width' | 'height'>
-
-export interface BuildView {
-  status: BuildStatus
-  version: number
-  at: number
-  changes: string[]
-  details: string[]
-}
-
-export interface DesignView {
-  status: DesignStatus
-  changes: string[]
-  details: string[]
-}
 
 export interface StyleView {
   id: string
@@ -52,22 +35,18 @@ export interface StyleView {
   curating: boolean
 }
 
-export interface ShotView {
-  id: string
-  number: string
-  version: number
-  picture: string
-  by: StoryboardAuthor
-  at: number
-  lines: string[]
-  motion: string
-  transition: string
-  hasHtml: boolean
-  frame: string
-  refs: RefState[]
-  versions: number
-  build: BuildView | null
-  design: DesignView
+export type UnreadField = 'name' | 'voice' | 'visual' | 'materials' | 'notes'
+
+export interface UnreadChange {
+  field: UnreadField
+  before: string | null
+  after: string | null
+}
+
+export interface UnreadView {
+  added: boolean
+  known: boolean
+  changes: UnreadChange[]
 }
 
 export interface PanelView {
@@ -77,23 +56,15 @@ export interface PanelView {
   by: StoryboardAuthor
   at: number
   lines: PanelLine[]
-  seconds: number | null
   visual: string
-  style: StoryboardStyle
-  layers: StyleLayer[]
   materials: (StoryboardMaterial & {
     state: RefState | null
     segmentProblem: string | null
     media: MaterialMedia | null
   })[]
-  usedRefs: RefState[]
   notes: string
-  refs: RefState[]
   versions: number
-  build: BuildView | null
-  design: DesignView
-  uncovered: string[]
-  shots: ShotView[]
+  unread: UnreadView | null
 }
 
 export interface VideoRepoView {
@@ -168,8 +139,6 @@ export interface VersionView {
   version: number
   by: StoryboardAuthor
   at: number
-  frame: string | null
-  hasHtml: boolean
   text: string | null
 }
 
@@ -177,51 +146,10 @@ export interface VersionsResponse {
   versions: VersionView[]
 }
 
-export interface SnapshotBox {
-  x: number
-  y: number
-  width: number
-  height: number
-  label: string
+export interface ShotRange {
+  id: string
+  number: number
+  panels: string[]
 }
 
-export interface SnapshotRequestBody {
-  shot: string
-  boxes: SnapshotBox[]
-  scale?: number
-  format?: 'jpeg' | 'png'
-}
-
-export type SnapshotResponse =
-  | { ok: true; data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }
-  | { ok: false; error: string }
-
-export const FRAME_THUMB_STEP = 8
-export const FRAME_THUMB_SCALE = 2
-
-export function frameThumbWidth(wanted: number, canvas: number) {
-  const width = Math.ceil(Math.max(wanted, 1) / FRAME_THUMB_STEP) * FRAME_THUMB_STEP
-  return Math.min(width, Math.max(canvas, FRAME_THUMB_STEP))
-}
-
-const ROOT_PX = 16
-
-export const FRAME_CELL_REM = {
-  row: [3.5, 7],
-  strip: [1.25, 2.25],
-  side: [2.75, 5],
-} as const
-
-export type FrameCell = keyof typeof FRAME_CELL_REM
-
-export function frameCellRem(cell: FrameCell, width: number, height: number) {
-  return FRAME_CELL_REM[cell][width > height ? 1 : 0]
-}
-
-export function frameCellThumbWidths(width: number, height: number) {
-  const cells = Object.keys(FRAME_CELL_REM) as FrameCell[]
-  const widths = cells.map((cell) =>
-    frameThumbWidth(frameCellRem(cell, width, height) * ROOT_PX * FRAME_THUMB_SCALE, width),
-  )
-  return [...new Set(widths)]
-}
+export type PanelShotsResponse = { ok: true; shots: ShotRange[] } | { ok: false; error: string }

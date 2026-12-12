@@ -1,26 +1,29 @@
 import type { AssetKind } from '@dfs/contracts'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, errorParts } from '@dfs/contracts'
+import { AreaLoading } from '@dfs/ui/components/area-loading'
+import { ErrorDetail, ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { Sheet, SheetPopup } from '@dfs/ui/components/ui/sheet'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { copyText } from '@dfs/ui/lib/clipboard'
+import { useCopy } from '@dfs/ui/lib/language'
+import type { PickedFile } from '@dfs/ui/lib/pick-files'
+import { droppedEntries, pickedFromEntries, pickedFromInput } from '@dfs/ui/lib/pick-files'
+import { canPickHandles, droppedHandles, pickedFromHandles, pickWithHandles } from '@dfs/ui/lib/upload-handles'
+import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
+import { cn } from '@dfs/ui/lib/utils'
 import { FolderInput, FolderUp, HardDriveUpload, Images, RotateCw, SearchX, TriangleAlert, Upload } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AreaLoading } from '@/components/area-loading'
-import { ErrorDetail, ErrorText } from '@/components/error-text'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Sheet, SheetPopup } from '@/components/ui/sheet'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
-import { fetchAsset, fetchAssets, fetchPendingUploads, useImportJob, useServerEvent, useStorageMoving } from '@/lib/api'
-import { copyText } from '@/lib/clipboard'
+import { fetchAsset, fetchAssets, useImportJob, useServerEvent, useStorageMoving } from '@/lib/api'
 import { composeInHost, embedded, onViewParams, type PageActionInput, usePageActions } from '@/lib/host'
 import { useMediaQuery } from '@/lib/media-query'
-import { droppedEntries, pickedFromEntries, pickedFromInput } from '@/lib/pick-files'
 import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
-import { type PickedFile, uploadQueue, useUploads } from '@/lib/uploads'
-import { useContextMenu } from '@/lib/use-context-menu'
+import { uploadClient } from '@/lib/upload-client'
 import { useWidth } from '@/lib/use-width'
-import { cn } from '@/lib/utils'
 import { isMobileLayout, watchMobileLayout } from '@/lib/view-layout'
 import { sortedBy, toggledGroup, useViewPrefs, type ViewPrefs } from '@/lib/view-prefs'
 import {
@@ -32,12 +35,10 @@ import {
   type ViewState,
   writeViewState,
 } from '@/lib/view-state'
-import type { AssetDetail, AssetItem, AssetList, UploadSession } from '../../../shared/api'
+import type { AssetDetail, AssetItem, AssetList } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
 import { cardCopy } from '../../../shared/copy/hand-off'
-import { errorParts } from '../../../shared/error-detail'
 import { libraryCopy } from '../copy/library/library'
-import { useCopy } from '../lib/language'
 import { ASSET_MENU_ATTR } from './asset-card'
 import { AssetDetailBody, AssetDetailHeader, DeleteAssetDialog } from './asset-detail'
 import { assetSections } from './asset-groups'
@@ -49,7 +50,7 @@ import { assetHandoff, HANDED_OFF_TITLE } from './hand-off'
 import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
 import { listCountText, listEmpty } from './list-count'
-import { UploadPanel } from './upload-panel'
+import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { DisplaySwitch, SortMenu } from './view-options'
 
 const WIDE_QUERY = '(min-width: 900px)'
@@ -168,17 +169,6 @@ function useAssetDetail(id: string | null) {
     retry: () => setRevision((value) => value + 1),
     setDetail,
   }
-}
-
-export function usePendingUploads() {
-  const [pending, setPending] = useState<UploadSession[]>([])
-  const refresh = useCallback(() => {
-    fetchPendingUploads()
-      .then(setPending)
-      .catch(() => {})
-  }, [])
-  useEffect(refresh, [refresh])
-  return { pending, refresh }
 }
 
 const UNSEEN_DOT = {
@@ -352,8 +342,14 @@ function useFileDrop(onFiles: (files: PickedFile[]) => void) {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDepth(0)
+      const handles = droppedHandles(event.dataTransfer)
       const entries = droppedEntries(event.dataTransfer)
-      if (entries) void pickedFromEntries(entries).then((picked) => handler.current(picked))
+      if (handles) {
+        void handles
+          .then(pickedFromHandles)
+          .catch(() => (entries ? pickedFromEntries(entries) : []))
+          .then((picked) => handler.current(picked))
+      } else if (entries) void pickedFromEntries(entries).then((picked) => handler.current(picked))
       else handler.current(pickedFromInput([...(event.dataTransfer?.files ?? [])]))
     }
     window.addEventListener('dragenter', enter)
@@ -408,8 +404,7 @@ export function Library() {
   const gridRef = useRef<HTMLDivElement>(null)
   const revealing = useRef(false)
   const { detail, missing, failure, retry, setDetail } = useAssetDetail(state.asset)
-  const items = useUploads()
-  const { pending, refresh: refreshPending } = usePendingUploads()
+  const hasUploads = useHasUploads()
   const moving = useStorageMoving()
   const job = useImportJob()
   const [importing, setImporting] = useState(false)
@@ -421,15 +416,6 @@ export function Library() {
   const [deleting, setDeleting] = useState<AssetDetail | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [revealAdd, setRevealAdd] = useState<{ id: string; at: number } | null>(null)
-
-  useEffect(() => {
-    uploadQueue.onDone = () => refreshPending()
-  }, [refreshPending])
-
-  useServerEvent('storage', (event) => {
-    if (event.moving) uploadQueue.hold()
-    else uploadQueue.wake()
-  })
 
   const select = useCallback((id: string | null) => update({ asset: id }), [update])
   const changeView = useCallback(
@@ -453,18 +439,33 @@ export function Library() {
   const currentProject = list?.currentProject?.id === state.project ? list.currentProject : null
   const jobRunning = isImportRunning(job)
   const unseenTone = hasUnseenImportResult(job) ? importSummary(job).tone : null
-  const pickFiles = () => fileInput.current?.click()
-  const pickFolder = () => folderInput.current?.click()
+  const pickWith = (directory: boolean) => {
+    if (!canPickHandles()) {
+      ;(directory ? folderInput : fileInput).current?.click()
+      return
+    }
+    pickWithHandles(directory)
+      .then(addFiles)
+      .catch((caught: Error) =>
+        toastManager.add({ type: 'error', title: tx.uploadFailed, description: caught.message }),
+      )
+  }
+  const pickFiles = () => pickWith(false)
+  const pickFolder = () => pickWith(true)
 
   const addFiles = (files: PickedFile[]) => {
-    if (files.length) uploadQueue.add(files, state.project)
+    if (!files.length) return
+    uploadClient
+      .submit(files, { kind: 'library', projectId: state.project })
+      .catch((caught: Error) =>
+        toastManager.add({ type: 'error', title: tx.uploadFailed, description: caught.message }),
+      )
   }
   const dragging = useFileDrop(addFiles)
 
   const project = state.project
     ? { id: state.project, name: currentProject?.name ?? null, dir: currentProject?.dir ?? null }
     : null
-  const hasUploads = items.length > 0 || pending.length > 0
 
   const empty = list ? listEmpty(list, state) : null
   const areaEmpty = empty === 'library' || empty === 'project'
@@ -520,7 +521,7 @@ export function Library() {
                 </AlertDescription>
               </Alert>
             ) : null}
-            <UploadPanel items={items} pending={pending} onOpen={select} onPendingChanged={refreshPending} />
+            <UploadsLine />
           </div>
         ) : null}
         {loading ? (
@@ -806,6 +807,7 @@ export function Library() {
           }}
         />
       ) : null}
+      <StandaloneUploads />
     </div>
   )
 }

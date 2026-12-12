@@ -1,4 +1,6 @@
-import { localized } from '@dfs/contracts'
+import { errorParts, localized } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { cn } from '@dfs/ui/lib/utils'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ClimbPane } from '@/components/chat/climb-card'
 import { ConversationProjectContext, ViewOwnerContext } from '@/components/chat/markdown'
@@ -6,11 +8,13 @@ import { MINI_CHAT_GAP } from '@/components/chat/mini-chat'
 import { ChildThreadPane } from '@/components/child-thread-pane'
 import { type ConversationActivity, ConversationPane, type MiniChatHost } from '@/components/conversation-pane'
 import { AreaFailure, EmptyArea } from '@/components/empty-area'
+import { FilesBrowser } from '@/components/files/files-browser'
+import { TextFileView } from '@/components/files/text-file-view'
 import { MobileBar, useDocumentTitle, Workspace } from '@/components/shell/app-shell'
 import { ChatToggle, PanelOpenButton } from '@/components/shell/chat-panel'
 import { ProjectBadge } from '@/components/shell/project-badge'
+import { ProjectMenu } from '@/components/shell/project-menu'
 import { ShellContext, type ShellControls, useShell } from '@/components/shell/shell-context'
-import { Button } from '@/components/ui/button'
 import { useViewOpen } from '@/components/use-view-open'
 import {
   settleDraftMemory,
@@ -26,9 +30,9 @@ import { THREAD_WINDOW_ICON, THREAD_WINDOW_KEY, THREAD_WINDOW_NAME } from '@/lib
 import { CLIMB_WINDOW_ICON, CLIMB_WINDOW_KEY, CLIMB_WINDOW_NAME } from '@/lib/climbs'
 import { ownerTabAction, registerCreatedHandler } from '@/lib/created-open'
 import { type DeckSlot, settleConversation } from '@/lib/deck'
-import { errorParts } from '@/lib/error-text'
 import { openGlobalPlugin, restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
 import { rememberConversation } from '@/lib/last-conversation'
+import { FILE_WINDOW_ICON, FILE_WINDOW_NAME, FILES_WINDOW_ICON, FILES_WINDOW_NAME } from '@/lib/project-files/open'
 import { markProjectPluginStarting, openProject, useProjectEntry, watchStartingPlugins } from '@/lib/project-plugins'
 import { recordProjectSeen, useCachedProjectList } from '@/lib/projects'
 import { Link, navigate } from '@/lib/router'
@@ -36,7 +40,6 @@ import { threadPath } from '@/lib/routes'
 import { switcherTitle } from '@/lib/thread-switcher'
 import { shortTitle } from '@/lib/thread-title'
 import { putThread, threadsActivity, useThreads } from '@/lib/threads'
-import { cn } from '@/lib/utils'
 import {
   activeTab,
   closeOtherTabs,
@@ -47,6 +50,7 @@ import {
 } from '@/lib/work-panel'
 import { CONSOLE_MCP_NAME, type PluginStatus, THREAD_WINDOW, type ThreadSummary } from '../../../shared/api'
 import { CLIMB_WINDOW } from '../../../shared/climbs'
+import { FILE_WINDOW, FILE_WINDOW_KEY, FILES_WINDOW } from '../../../shared/project-files'
 import { projectHint, projectLabel } from '../../../shared/project-title'
 import { conversationSlotCopy } from '../copy/components/conversation-slot'
 import { useCopy } from '../lib/language'
@@ -83,6 +87,36 @@ function climbWorkView(): WorkView {
     opensFiles: false,
     global: false,
     windowKey: CLIMB_WINDOW_KEY,
+    newTab: false,
+    viewUrl: '',
+    status: undefined,
+  }
+}
+
+function filesWorkView(): WorkView {
+  return {
+    key: FILES_WINDOW,
+    plugin: CONSOLE_MCP_NAME,
+    name: FILES_WINDOW_NAME,
+    icon: FILES_WINDOW_ICON,
+    opensFiles: false,
+    global: false,
+    windowKey: null,
+    newTab: true,
+    viewUrl: '',
+    status: undefined,
+  }
+}
+
+function fileWorkView(): WorkView {
+  return {
+    key: FILE_WINDOW,
+    plugin: CONSOLE_MCP_NAME,
+    name: FILE_WINDOW_NAME,
+    icon: FILE_WINDOW_ICON,
+    opensFiles: false,
+    global: false,
+    windowKey: FILE_WINDOW_KEY,
     newTab: false,
     viewUrl: '',
     status: undefined,
@@ -198,7 +232,7 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
   const titleOf = useCallback((id: string) => threads?.find((thread) => thread.id === id)?.title ?? null, [threads])
   const views = useMemo(() => {
     const listed = workViews(entry.plugins, globals)
-    return listed ? [...listed, threadWorkView(titleOf), climbWorkView()] : null
+    return listed ? [filesWorkView(), ...listed, threadWorkView(titleOf), climbWorkView(), fileWorkView()] : null
   }, [entry.plugins, globals, titleOf])
   const panel = useWorkPanel({
     projectId,
@@ -326,9 +360,15 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
       <ShellContext.Provider value={shell}>
         {wide ? null : (
           <MobileBar
-            title={label ?? copy.opening}
+            title={label ? '' : copy.opening}
             hint={hint}
-            leading={<ProjectBadge project={project} className="size-6 rounded-md text-[10px]" />}
+            leading={
+              label ? (
+                <ProjectMenu projectId={projectId} label={label} hint={hint} className="text-foreground" />
+              ) : (
+                <ProjectBadge project={project} className="size-6 rounded-md text-[10px]" />
+              )
+            }
             end={entry.error ? null : <ChatToggle activity={combined} contentLabel={localized(tabName)} />}
           />
         )}
@@ -377,6 +417,19 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
                         ) : null
                       }
                       renderClimb={(climbId) => <ClimbPane id={climbId} />}
+                      renderFiles={(delivery, shown) => (
+                        <FilesBrowser
+                          projectId={projectId}
+                          mode="panel"
+                          owner={owner}
+                          threadId={threadId}
+                          visible={shown}
+                          delivery={delivery}
+                        />
+                      )}
+                      renderTextFile={(path, shown) => (
+                        <TextFileView projectId={projectId} path={path} owner={owner} shown={shown} />
+                      )}
                       renderThread={(child, shown) => (
                         <ChildThreadPane
                           projectId={projectId}

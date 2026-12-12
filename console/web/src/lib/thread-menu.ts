@@ -8,10 +8,14 @@ import { threadPath } from './routes'
 export type ThreadMenuAction =
   | 'open-tab'
   | 'rename'
+  | 'retitle'
   | 'pin'
   | 'unpin'
+  | 'mark-unseen'
+  | 'only-project'
   | 'new-thread'
   | 'copy-link'
+  | 'dismiss'
   | 'archive'
   | 'unarchive'
   | 'delete'
@@ -24,10 +28,14 @@ export type ThreadMenuTarget = { kind: 'thread'; threadId: string } | { kind: 'd
 export const THREAD_MENU_LABELS: Record<ThreadMenuAction, LocalizedText> = {
   'open-tab': bothOf(threadMenuCopy, 'openTab'),
   rename: bothOf(threadMenuCopy, 'rename'),
+  retitle: bothOf(threadMenuCopy, 'retitle'),
   pin: bothOf(threadMenuCopy, 'pin'),
   unpin: bothOf(threadMenuCopy, 'unpin'),
+  'mark-unseen': bothOf(threadMenuCopy, 'markUnseen'),
+  'only-project': bothOf(threadMenuCopy, 'onlyProject'),
   'new-thread': bothOf(threadMenuCopy, 'newThread'),
   'copy-link': bothOf(threadMenuCopy, 'copyLink'),
+  dismiss: bothOf(threadMenuCopy, 'dismiss'),
   archive: bothOf(threadMenuCopy, 'archive'),
   unarchive: bothOf(threadMenuCopy, 'unarchive'),
   delete: bothOf(threadMenuCopy, 'delete'),
@@ -59,17 +67,35 @@ export function busyChildTitles(threads: readonly ThreadSummary[] | null, thread
   return busy
 }
 
+export interface ThreadMenuFacts {
+  filtered?: boolean
+  canUnseen?: boolean
+  canDismiss?: boolean
+}
+
 export function threadMenuModel(
   thread: Pick<ThreadSummary, 'state' | 'pinned' | 'archived'>,
   busyChildren: readonly string[] = [],
+  facts: ThreadMenuFacts = {},
 ): ThreadMenuEntry[][] {
   const blocked = (action: BlockedAction) =>
     busyReason(thread.state, action) ?? busyChildrenReason(busyChildren, action)
   return [
     [entry('open-tab')],
-    thread.archived ? [entry('rename')] : [entry('rename'), entry(thread.pinned ? 'unpin' : 'pin')],
-    [entry('new-thread'), entry('copy-link')],
-    [thread.archived ? entry('unarchive') : entry('archive', blocked('archive')), entry('delete', blocked('delete'))],
+    thread.archived
+      ? [entry('rename')]
+      : [
+          entry('rename'),
+          entry('retitle'),
+          entry(thread.pinned ? 'unpin' : 'pin'),
+          ...(facts.canUnseen ? [entry('mark-unseen')] : []),
+        ],
+    [...(facts.filtered ? [] : [entry('only-project')]), entry('new-thread'), entry('copy-link')],
+    [
+      ...(facts.canDismiss ? [entry('dismiss')] : []),
+      thread.archived ? entry('unarchive') : entry('archive', blocked('archive')),
+      entry('delete', blocked('delete')),
+    ],
   ]
 }
 

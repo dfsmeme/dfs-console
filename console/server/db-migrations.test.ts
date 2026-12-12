@@ -95,7 +95,7 @@ describe('第 2 版：设备记下看过的使用须知版本', () => {
     expect(opening.ok).toBe(true)
     if (!opening.ok) return
     expect(opening.migrated).toMatchObject({ from: 1, to: SCHEMA_VERSION })
-    expect(opening.migrated?.backup).toMatch(/console-v1-to-v4-\d{8}T\d{6}\.db$/)
+    expect(opening.migrated?.backup).toMatch(new RegExp(`console-v1-to-v${SCHEMA_VERSION}-\\d{8}T\\d{6}\\.db$`))
     expect(opening.db.prepare("SELECT name, notice_version FROM devices WHERE id = 'dev_old'").get()).toEqual({
       name: '旧设备',
       notice_version: null,

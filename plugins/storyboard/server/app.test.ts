@@ -1,11 +1,13 @@
 import {
-  STORYBOARD_BUILDS_PATH,
+  STORYBOARD_BRIEF_PATH,
   STORYBOARD_PANELS_PATH,
   STORYBOARD_STYLE_USES_PATH,
+  StoryboardBrief,
   StoryboardPanelBriefs,
 } from '@dfs/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { publicOrigin } from './app.ts'
+import { createApp } from './app.ts'
+import { ShotListClient } from './host-client.ts'
 import { agent, cleanTempDirs, HUB, STYLE_A, STYLE_B, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
@@ -20,40 +22,6 @@ const get = (s: ReturnType<typeof setup>, url: string, headers: Record<string, s
   s.app.fetch(new Request(`http://127.0.0.1:4730${url}`, { headers }))
 const post = (s: ReturnType<typeof setup>, url: string, body: unknown) =>
   s.app.fetch(new Request(`http://127.0.0.1:4730${url}`, { method: 'POST', body: JSON.stringify(body) }))
-
-describe('画面稿的响应', () => {
-  it('CSP 默认全禁，图和字体只放行本插件的媒体地址，不执行脚本', async () => {
-    const s = started()
-    const res = await get(s, '/api/frames/hub1_s1', {
-      'x-forwarded-host': 'box.tail.ts.net',
-      'x-forwarded-proto': 'https',
-    })
-    const csp = res.headers.get('content-security-policy') ?? ''
-    expect(csp.split('; ')).toEqual([
-      "default-src 'none'",
-      'img-src https://box.tail.ts.net/api/media/',
-      'font-src https://box.tail.ts.net/api/media/',
-      "style-src 'unsafe-inline'",
-      "base-uri 'none'",
-      "form-action 'none'",
-      "frame-ancestors 'self'",
-      'sandbox allow-same-origin',
-    ])
-    expect(csp).not.toContain('allow-scripts')
-  })
-
-  it('来源的主机名不对时一张图也不放行，拼不进 CSP', () => {
-    const origin = (host: string) => publicOrigin(new Request('http://x/', { headers: { 'x-forwarded-host': host } }))
-    expect(origin("a; script-src 'unsafe-inline'")).toBeNull()
-    expect(origin('a b')).toBeNull()
-    expect(origin('[::1]:9010')).toBe('http://[::1]:9010')
-    expect(origin('127.0.0.1:9010')).toBe('http://127.0.0.1:9010')
-  })
-
-  it('没有这一段回 404', async () => {
-    expect((await get(started(), '/api/frames/nope')).status).toBe(404)
-  })
-})
 
 describe('接口', () => {
   it('风格显示的封面转给风格插件取（不自己挑），带沙箱；没有可显示的、ID 不对回 204', async () => {
@@ -108,14 +76,20 @@ describe('接口', () => {
     expect((await get(s, '/api/library/ast_01ARYZ6S41TSV4RRFFQ69G5FAZ/media')).status).toBe(204)
   })
 
-  it('给别的插件的：关联着哪些风格、做到哪一版', async () => {
+  it('给别的插件的：关联着哪些风格、每条分镜、给镜头表的整份', async () => {
     const s = started()
     expect(await (await get(s, `/${STORYBOARD_STYLE_USES_PATH}`)).json()).toEqual({ styles: [] })
-    expect(await (await get(s, `/${STORYBOARD_BUILDS_PATH}`)).json()).toEqual({ builds: [] })
+    expect((await get(s, '/api/builds')).status).toBe(404)
     const { panels } = StoryboardPanelBriefs.parse(await (await get(s, `/${STORYBOARD_PANELS_PATH}`)).json())
     expect(panels.map(({ id }) => id)).toEqual(['hub1', 'hub2'])
-    expect(Object.keys(panels[0] ?? {})).toEqual(['id', 'name', 'voiceover', 'visual', 'shots'])
-    expect(panels[0]?.shots).toEqual([{ id: 'hub1_s1', number: '1.1', voiceover: '这个对话框已经变成了一个神经中枢' }])
+    expect(Object.keys(panels[0] ?? {})).toEqual(['id', 'name', 'voiceover', 'visual'])
+    const brief = StoryboardBrief.parse(await (await get(s, `/${STORYBOARD_BRIEF_PATH}`)).json())
+    expect(brief.problem).toBeNull()
+    expect(brief.panels.map((panel) => panel.lines.map((line) => line.text))).toEqual([
+      ['这个对话框已经变成了一个神经中枢'],
+      ['一边连接飞书云文档', '多维表格'],
+    ])
+    expect(brief.revision).toBeGreaterThan(0)
   })
 
   it('写入回整份的状态，格式不对回 400', async () => {
@@ -129,18 +103,50 @@ describe('接口', () => {
     expect((await post(s, '/api/storyboard/ops', { ops: [null] })).status).toBe(400)
     expect((await post(s, '/api/turn-undo', {})).status).toBe(400)
   })
+})
 
-  it('截图带上点中的框，框里的字转义', async () => {
-    const s = started()
-    const boxes = [{ x: 10, y: 20, width: 30, height: 40, label: '<b>1' }, { x: 'bad' }]
-    expect(await (await post(s, '/api/snapshots', { shot: 'hub1_s1', boxes })).json()).toMatchObject({
+describe('分镜落在哪几个镜头', () => {
+  const brief = {
+    shots: [
+      { id: 'shot_a', number: 1, lines: ['l1'], voiceover: '一', panels: ['p1'], seconds: 2 },
+      { id: 'shot_b', number: 2, lines: ['l2'], voiceover: '二', panels: ['p1', 'p2'], seconds: null },
+    ],
+    motions: [],
+    panels: [],
+    problem: null,
+  }
+
+  function withShotList(answer: () => Response, projectId: string | null = 'prj_demo') {
+    const s = setup()
+    const asked: string[] = []
+    const fetcher: typeof fetch = async (input) => {
+      asked.push(new URL(String(input)).pathname)
+      return answer()
+    }
+    const shotList = new ShotListClient({ hostUrl: 'http://127.0.0.1:1', token: 'token', fetch: fetcher }, projectId)
+    const app = createApp({ service: s.service, library: s.library, media: s.media, shotList })
+    return { app, asked }
+  }
+
+  it('经工作台读本项目的镜头表，只回每个镜头的 ID、序号和落在哪几条', async () => {
+    const { app, asked } = withShotList(() => Response.json(brief))
+    const res = await app.fetch(new Request('http://127.0.0.1:4730/api/shots'))
+    expect(await res.json()).toEqual({
       ok: true,
-      mimeType: 'image/jpeg',
+      shots: [
+        { id: 'shot_a', number: 1, panels: ['p1'] },
+        { id: 'shot_b', number: 2, panels: ['p1', 'p2'] },
+      ],
     })
-    const html = s.snapshots.requests[0]?.html ?? ''
-    expect(html).toContain('left:10px;top:20px;width:30px;height:40px')
-    expect(html).toContain('&#60;b&#62;1')
-    s.snapshots.available = false
-    expect(await (await post(s, '/api/snapshots', { shot: 'hub1_s1' })).json()).toMatchObject({ ok: false })
+    expect(asked).toEqual(['/host/projects/prj_demo/plugins/shotlist/api/shots'])
+  })
+
+  it('镜头表没起来、回的不对、不在工作台里时回 ok: false 和原因', async () => {
+    const read = async (app: ReturnType<typeof createApp>) =>
+      (await app.fetch(new Request('http://127.0.0.1:4730/api/shots'))).json()
+    expect(await read(withShotList(() => new Response('no', { status: 502 })).app)).toMatchObject({ ok: false })
+    expect(await read(withShotList(() => Response.json({ shots: 'x' })).app)).toMatchObject({ ok: false })
+    expect(await read(withShotList(() => Response.json(brief), null).app)).toMatchObject({ ok: false })
+    expect(await read(setup().app)).toMatchObject({ ok: false })
   })
 })

@@ -138,7 +138,11 @@ describe('Claude 消息映射（录下来的一轮）', () => {
       is_error: true,
       errors: ['boom'],
     } as SDKResultMessage
-    expect(claudeTurnOutcome(failed, false)).toEqual({ status: 'failed', error: 'boom' })
+    expect(claudeTurnOutcome(failed, false)).toMatchObject({
+      status: 'failed',
+      error: 'boom',
+      failure: { kind: 'unknown' },
+    })
   })
 })
 

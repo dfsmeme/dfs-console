@@ -1,4 +1,5 @@
 import { STYLES_API, type StyleBrief, type StyleTier } from '@dfs/contracts'
+import { openEventSocket } from '@dfs/ui/lib/event-socket'
 import { useEffect, useState } from 'react'
 import type {
   CompareResponse,
@@ -25,7 +26,6 @@ import type {
   UsesResponse,
 } from '../../../shared/api'
 import { appUrl } from './app-url'
-import { openEventSocket } from './event-socket'
 import { getJson, sendFile, sendJson, uploadFile } from './request'
 
 const item = STYLES_API.item

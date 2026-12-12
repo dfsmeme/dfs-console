@@ -1,7 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -10,19 +8,21 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@/components/ui/tabs'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { abandonDraft, draftCoverUrl, fetchCurationThread, fetchDraft, setDraftThread } from '@/lib/api'
 import { delegateInHost, openLinkInHost, useHostModal } from '@/lib/host'
 import { navigate, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
 import type { CurationThreadState, DraftBrief, DraftDetail } from '../../../shared/api'
 import { formatBytes } from '../../../shared/bytes'
 import { curatingCopy } from '../copy/library/curating'
-import { useCopy } from '../lib/language'
 import { AreaFailure, AreaWait } from './area'
 import { curatingTitle, isCurationBroken, THREAD_POLL_MS } from './curating-state'
 import { CurationList } from './curation'

@@ -6,12 +6,12 @@ import {
   type StyleTierLanguage,
   writeStyleTiers,
 } from '@dfs/contracts'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { useCopy, useLanguage } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
-import { Badge } from '@/components/ui/badge'
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@/components/ui/menu'
-import { cn } from '@/lib/utils'
 import { tiersCopy } from '../copy/library/tiers'
-import { useCopy, useLanguage } from '../lib/language'
 
 const TIER_VARIANT = { must: 'warning', prefer: 'secondary', reference: 'outline' } as const
 const LIST_MARK = /^([-*+] )/

@@ -1,11 +1,12 @@
+import { ThemeProvider } from '@dfs/ui/components/theme-provider'
+import { ToastProvider } from '@dfs/ui/components/ui/toast'
+import { TooltipProvider } from '@dfs/ui/components/ui/tooltip'
+import { startLanguage, useLanguage } from '@dfs/ui/lib/language'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { ThemeProvider } from './components/theme-provider'
-import { ToastProvider } from './components/ui/toast'
-import { TooltipProvider } from './components/ui/tooltip'
-import { startLanguage, useLanguage } from './lib/language'
 import './index.css'
-import { installFileDropGuard } from './lib/file-drop-guard'
+import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
+import { useHostTheme } from './lib/host'
 
 installFileDropGuard()
 const root = document.getElementById('root')
@@ -16,7 +17,7 @@ startLanguage()
 function Root() {
   useLanguage()
   return (
-    <ThemeProvider>
+    <ThemeProvider useHostTheme={useHostTheme}>
       <TooltipProvider>
         <ToastProvider>
           <App />

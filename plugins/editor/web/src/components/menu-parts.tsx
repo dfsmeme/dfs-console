@@ -1,11 +1,11 @@
-import { type PointerEvent, type ReactNode, type SyntheticEvent, useState } from 'react'
 import {
   ContextMenuGroup,
   ContextMenuGroupLabel,
   ContextMenuItem,
   ContextMenuLinkItem,
-} from '@/components/ui/context-menu'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@dfs/ui/components/ui/context-menu'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { type PointerEvent, type ReactNode, type SyntheticEvent, useState } from 'react'
 import { type Box, boxAround, type HintPlace, hintPlacement } from '@/lib/context-menu'
 
 const KEEP_SIDE = { side: 'none', align: 'shift' } as const

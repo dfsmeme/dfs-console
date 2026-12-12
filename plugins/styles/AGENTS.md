@@ -27,7 +27,7 @@ skills/effect-reference/ skill『参照效果』：负责人改片子时点名�
 bench/              试做台的骨架（index.html、bench.js、bench.css、占位内容 content.js、placeholder.svg）：竖屏 1080×1920、一条 GSAP 主时间线、固定种子；每条效果的每一份在缓存里拷一套，只写效果自己的 effect/
 skills/style-reinforce/ skill『加固风格』：什么时候提风格提议、怎么写、复盘、资料换了新版本后核对采纳过的加固
 server/main.ts       Node HTTP 服务：鉴权、去前缀；/api 给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite；启动时清上传的临时文件、变旧库
-server/auth.ts、routing.ts、event-socket.ts、events.ts  照素材插件：鉴权、路由、事件流
+server/plugin.ts     插件的 ID 和名字（同素材插件）
 server/config.ts     数据、缓存的目录
 server/db.ts         style-library.db 的表
 server/library.ts    库：列、读、新建、导入的写入、改、换封面、加删示例、整理完的写入、恢复原样、退回、复制、软删、提议、采纳、不要；写入对版本、记一版，没人用的文件收掉；原件补齐（旧库的资料存成原件）
@@ -61,13 +61,13 @@ server/effects/      效果库：表和各版（library.ts）、试做台的拷�
 shared/              server 和 web 共用：类型和上限（api.ts）、用法的节（sections.ts）、各版的说明（versions.ts）、逐行对比（text-diff.ts）、提议改字、同一条的判断和告诉助手的话（proposals.ts）、默认名字、第一句、字节数
 web/src/library/     封面墙和卡片的右键菜单（wall.tsx）、导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、删除、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
 web/src/effects/     效果库：墙（wall.tsx）、新建（new-dialog.tsx）、一条的页面（effect-page.tsx）、历史（history.tsx）、整理的横幅（curating.tsx）、在剪辑里看演示（demo.ts）
-web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，含 ui/compose、ui/delegate、ui/open-link、ui/update-model-context、卡片报高度）、右键菜单的规矩和打开、关（context-menu.ts、use-context-menu.ts，样子在 components/item-menu.tsx）；地址里的状态和离开前的确认（view-state.ts）
+web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，含 ui/compose、ui/delegate、ui/open-link、ui/update-model-context、卡片报高度）；地址里的状态和离开前的确认（view-state.ts）
 ```
 
 ## 写法约定
 
-- 代码零注释，含义靠命名；注释检查是仓库根的 `scripts/check-comments.ts`（`components/ui/` 除外）
-- 颜色只用主题变量，亮色和暗色都要成立；coss ui 有的组件一律用 `components/ui/` 里的（`decisions/0037`）；尺寸照 `docs/specs/ui.md`，断点照素材插件（`sm:` 认视图布局）
+- 代码零注释，含义靠命名；注释检查是仓库根的 `scripts/check-comments.ts`
+- 颜色只用主题变量，亮色和暗色都要成立；coss ui 有的组件一律用 `@dfs/ui/components/ui/` 里的（`decisions/0037`），右键菜单、主题、语言、事件流这些通用件也从 `@dfs/ui` 引用，不另写一份；`index.css` 先引 `@dfs/ui/theme.css` 和 `@dfs/ui/plugin-layout.css`；尺寸照 `docs/specs/ui.md`
 - 别的插件只走 contracts 的 `styles.ts`，要改它先和分镜插件对齐
 - 库只经 `Library` 写；给表加列写成打开时能升级（没有才加），不改已有的行；旧的 `prompts.db`、`covers/`、`library/`、`styles.db` 一个字节都不写
 - 风格包里的东西只解开存下、给人看和给助手读，不运行；回文件一律带 `Content-Security-Policy: sandbox`

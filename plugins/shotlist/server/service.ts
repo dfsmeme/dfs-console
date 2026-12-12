@@ -1,0 +1,852 @@
+import { createHash } from 'node:crypto'
+import {
+  type AssetBrief,
+  checkLines,
+  clipTurnUndoItems,
+  clipTurnUndoText,
+  copyOf,
+  type EffectBrief,
+  type FrameRef,
+  frameRefText,
+  listSeparator,
+  type MotionContent,
+  motionSpan,
+  type ProjectDeleteReport,
+  type ProjectDeleteRequest,
+  parseFrameRef,
+  type ScriptLine,
+  type Shot,
+  ShotList,
+  type ShotListBrief,
+  type StoryboardAuthor,
+  type StoryboardBrief,
+  type StoryboardMaterial,
+  scriptLines,
+  seamsOf,
+  shotPanels,
+  TURN_ID_HEADER,
+  TURN_THREAD_HEADER,
+  type TurnUndoReport,
+  type TurnUndoRequest,
+} from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { linesSeconds } from '../shared/animatic.ts'
+import type {
+  EffectsResponse,
+  EngineView,
+  MotionView,
+  OwnerState,
+  RefState,
+  ShotListState,
+  ShotView,
+  SnapshotBox,
+  UnreadView,
+  VersionView,
+  WriteResponse,
+} from '../shared/api.ts'
+import { sameJsonValue } from '../shared/json.ts'
+import { contextText } from './agent-text/context.ts'
+import { assistantContext, type ContextNames, diffItems, diffSummary, rangeText } from './context-text.ts'
+import { serviceCopy } from './copy/service.ts'
+import { type Database, RevisionConflict, Store, type StoredList } from './db.ts'
+import type { FrameBlocks } from './frame-blocks.ts'
+import { EMPTY_FRAME_TEXT, frameDocument, frameRefs } from './frame-html.ts'
+import type { LibraryClient, StoryboardClient, StylesClient } from './host-client.ts'
+import { applyOps, type Op, type OpsContext, stamped } from './ops.ts'
+import { OwnerLog } from './owners.ts'
+import { shotListProjectDelete } from './project-delete.ts'
+import { findProjectFile, readProjectEngine } from './project-files.ts'
+import { type Diff, diffLists, isEmptyDiff, listOf, mergeDiff, parseKey, recordsOf, reverse } from './records.ts'
+import { type RelaySide, relayBlocks, relaysOf } from './relay.ts'
+import { FRAME_ORIGIN, NO_BROWSER, type Snapshot, type SnapshotFormat, type SnapshotTaker } from './snapshots.ts'
+import { ADDED, isUnread, motionUnread, shotUnread } from './unread.ts'
+
+export const NO_PROJECT = (): string => copyOf(serviceCopy).noProject
+export const NOTHING_TO_UNDO = (): string => copyOf(serviceCopy).nothingToUndo
+const ELSEWHERE = (): string => copyOf(serviceCopy).elsewhere
+const MEDIA_PATH = 'api/media/'
+const DEFAULT_SIZE = { width: 1080, height: 1920 }
+
+export interface AgentTurn {
+  threadId: string
+  turnId: string
+}
+
+const KEY = /^[\x21-\x7e]{1,200}$/
+
+export function agentTurnOf(headers: Headers): AgentTurn | null {
+  const threadId = headers.get(TURN_THREAD_HEADER)
+  const turnId = headers.get(TURN_ID_HEADER)
+  if (!threadId || !turnId || !KEY.test(threadId) || !KEY.test(turnId)) return null
+  return { threadId, turnId }
+}
+
+export interface ServiceOptions {
+  projectDir: string
+  projectId: string | null
+  db: Database
+  library: LibraryClient
+  styles: StylesClient
+  storyboard: StoryboardClient
+  snapshots: SnapshotTaker
+  blocks: FrameBlocks
+  now?: () => number
+}
+
+export type AgentResult =
+  | { ok: true; list: ShotList; touched: string[]; removed: string[] }
+  | { ok: false; error: string }
+
+export interface ResolvedRef {
+  ref: FrameRef
+  label: string
+  missing: string | null
+  stamp: string
+}
+
+function escaped(text: string) {
+  return encodeURIComponent(text).replace(/['()*!]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
+function hash(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)
+}
+
+export interface FrameTrace {
+  key: string
+  html: string
+  refs: { ref: string; stamp: string; missing: string | null }[]
+}
+
+function itemsOf(list: ShotList): { id: string; version: number }[] {
+  return [...list.shots, ...list.motions].map(({ id, version }) => ({ id, version }))
+}
+
+export interface StoryboardView {
+  brief: StoryboardBrief | null
+  problem: string | null
+  script: ScriptLine[]
+}
+
+export class Service {
+  readonly #options: ServiceOptions
+  readonly #store: Store | null
+  readonly #log = new OwnerLog()
+  readonly #listeners = new Set<(stamp: number) => void>()
+  readonly #briefs = new Map<string, AssetBrief | null>()
+  #libraryError: string | null = null
+  #effects = new Map<string, EffectBrief>()
+  #effectsKnown = false
+  #storyboard: StoryboardBrief | null
+  #storyboardProblem: string | null = null
+  #doc: StoredList | null = null
+  #stamp = 0
+  #names: Promise<void> = Promise.resolve()
+  #polling: ReturnType<typeof setInterval> | null = null
+
+  constructor(options: ServiceOptions) {
+    this.#options = options
+    this.#store = options.projectId ? new Store(options.db, options.projectId) : null
+    this.#doc = this.#store?.load() ?? null
+    this.#storyboard = this.#store?.storyboard() ?? null
+    if (!options.storyboard.available) this.#storyboardProblem = null
+  }
+
+  get stamp() {
+    return this.#stamp
+  }
+
+  get list(): ShotList {
+    this.#sync()
+    return this.#doc?.list ?? ShotList.parse({})
+  }
+
+  get board() {
+    const brief = this.#storyboard
+    return brief ? { width: brief.width, height: brief.height } : DEFAULT_SIZE
+  }
+
+  get projectId() {
+    return this.#options.projectId
+  }
+
+  get projectDir() {
+    return this.#options.projectDir
+  }
+
+  get snapshotsAvailable() {
+    return this.#options.snapshots.available
+  }
+
+  storyboardView(): StoryboardView {
+    const brief = this.#storyboard
+    return { brief, problem: this.#storyboardProblem, script: brief ? scriptLines(brief.panels) : [] }
+  }
+
+  subscribe(listener: (stamp: number) => void) {
+    this.#listeners.add(listener)
+    return () => {
+      this.#listeners.delete(listener)
+    }
+  }
+
+  start(pollMs = 2000) {
+    this.#refreshAssets()
+    this.#names = this.#names.then(() => this.refreshEffects()).catch(() => {})
+    void this.refreshStoryboard()
+    if (this.#options.storyboard.available && pollMs > 0) {
+      this.#polling = setInterval(() => void this.refreshStoryboard(), pollMs)
+      this.#polling.unref?.()
+    }
+  }
+
+  stop() {
+    if (this.#polling) clearInterval(this.#polling)
+    this.#polling = null
+  }
+
+  async whenIdle() {
+    await this.#names
+  }
+
+  #now() {
+    return (this.#options.now ?? Date.now)()
+  }
+
+  #bump() {
+    this.#stamp += 1
+    for (const listener of this.#listeners) listener(this.#stamp)
+  }
+
+  #sync() {
+    const revision = this.#store?.revision() ?? null
+    if (revision === (this.#doc?.revision ?? null)) return
+    this.#doc = this.#store?.load() ?? null
+    this.#bump()
+  }
+
+  async refreshStoryboard() {
+    const answer = await this.#options.storyboard.brief()
+    const problem = answer.ok ? answer.brief.problem : answer.error
+    let changed = problem !== this.#storyboardProblem
+    this.#storyboardProblem = problem
+    if (answer.ok && !sameJsonValue(answer.brief, this.#storyboard)) {
+      const materialsChanged = !sameJsonValue(
+        answer.brief.panels.map((panel) => panel.materials),
+        this.#storyboard?.panels.map((panel) => panel.materials),
+      )
+      this.#storyboard = answer.brief
+      this.#store?.saveStoryboard(answer.brief, this.#now())
+      changed = true
+      if (materialsChanged) this.#refreshAssets()
+    }
+    if (changed) this.#bump()
+    return changed
+  }
+
+  get writeBlocked(): string | null {
+    if (!this.#store) return NO_PROJECT()
+    if (!this.#storyboard || this.#storyboardProblem)
+      return copyOf(serviceCopy).saveFailed(this.#storyboardProblem ?? '')
+    return null
+  }
+
+  #context(): OpsContext {
+    const panels = this.#storyboard?.panels ?? []
+    const current = this.list
+    const used = this.#store?.usedIds() ?? new Set<string>()
+    for (const item of [...current.shots, ...current.motions]) used.add(item.id)
+    return {
+      script: scriptLines(panels),
+      materials: new Set(panels.flatMap((panel) => panel.materials.map((material) => material.id))),
+      used,
+    }
+  }
+
+  #commit(before: ShotList, next: ShotList, by: StoryboardAuthor, seen = by === 'owner') {
+    if (!this.#store) throw new Error(NO_PROJECT())
+    const revision = (this.#doc?.revision ?? 0) + 1
+    const at = this.#now()
+    const list = stamped(before, next, { revision, by, at })
+    try {
+      this.#store.save(this.#doc?.revision ?? null, list, revision, at)
+    } catch (error) {
+      if (!(error instanceof RevisionConflict)) throw error
+      this.#sync()
+      return { ok: false as const }
+    }
+    this.#doc = { revision, list }
+    if (seen) this.#store.see(itemsOf(list).filter((item) => item.version === revision))
+    this.#refreshAssets()
+    if ([...list.motions].some((motion) => motion.effect && !this.#effects.has(motion.effect)))
+      this.#names = this.#names.then(() => this.refreshEffects()).catch(() => {})
+    return { ok: true as const, list }
+  }
+
+  #material(id: string): StoryboardMaterial | null {
+    for (const panel of this.#storyboard?.panels ?? []) {
+      const found = panel.materials.find((material) => material.id === id)
+      if (found) return found
+    }
+    return null
+  }
+
+  assetIds(): string[] {
+    const ids = new Set<string>()
+    for (const shot of this.#doc?.list.shots ?? [])
+      for (const ref of frameRefs(shot.html)) {
+        if (ref.kind === 'asset') ids.add(ref.assetId)
+        const material = ref.kind === 'material' ? this.#material(ref.id) : null
+        if (material?.ref?.kind === 'asset') ids.add(material.ref.assetId)
+      }
+    return [...ids]
+  }
+
+  #refreshAssets() {
+    this.#names = this.#names.then(() => this.refreshAssets()).catch(() => {})
+  }
+
+  async refreshAssets() {
+    const ids = this.assetIds()
+    const answer = await this.#options.library.briefs(ids)
+    let changed = this.#libraryError !== answer.error
+    this.#libraryError = answer.error
+    if (answer.ok) {
+      const names = new Map<string, string>()
+      for (const id of ids) {
+        const brief = answer.assets[id] ?? null
+        if (!this.#briefs.has(id) || !sameJsonValue(this.#briefs.get(id) ?? null, brief)) changed = true
+        this.#briefs.set(id, brief)
+        if (brief) names.set(id, brief.name)
+      }
+      this.#store?.saveAssetNames(names, this.#now())
+    }
+    if (changed) this.#bump()
+  }
+
+  async refreshEffects() {
+    const answer = await this.#options.styles.effects()
+    if (!answer.ok) return
+    const next = new Map(answer.effects.map((effect) => [effect.id, effect]))
+    const changed = !this.#effectsKnown || !sameJsonValue([...next], [...this.#effects])
+    this.#effects = next
+    this.#effectsKnown = true
+    if (changed) this.#bump()
+  }
+
+  effect(id: string) {
+    const found = this.#effects.get(id)
+    return { id, name: found?.name ?? null, missing: this.#effectsKnown && !found }
+  }
+
+  readonly names: ContextNames = {
+    lineText: (id) => this.storyboardView().script.find((line) => line.id === id)?.text ?? id,
+    effectName: (id) => {
+      if (id === null) return ''
+      const { name, missing } = this.effect(id)
+      return missing ? agentCopy(contextText).effectGone(name ?? id) : (name ?? id)
+    },
+  }
+
+  #assetName(id: string) {
+    return this.#briefs.get(id)?.name ?? this.#store?.assetNames([id]).get(id) ?? id
+  }
+
+  resolve(ref: FrameRef): ResolvedRef {
+    if (ref.kind === 'asset') {
+      const gone = this.#briefs.get(ref.assetId) === null
+      const name = this.#assetName(ref.assetId)
+      const stamp = this.#briefs.get(ref.assetId)?.hash ?? ''
+      return { ref, label: name, missing: gone ? copyOf(serviceCopy).assetDeleted(name) : null, stamp }
+    }
+    if (ref.kind === 'file') {
+      const found = findProjectFile(this.#options.projectDir, ref.path)
+      const missing = found ? null : copyOf(serviceCopy).notInProject(ref.path)
+      return { ref, label: ref.path, missing, stamp: found ? `${found.size}-${found.mtimeMs}` : '' }
+    }
+    const material = this.#material(ref.id)
+    if (!material) return { ref, label: ref.id, missing: copyOf(serviceCopy).notInMaterials(ref.id), stamp: '' }
+    if (!material.ref)
+      return { ref, label: material.what, missing: copyOf(serviceCopy).notYet(material.what), stamp: '' }
+    const real = this.resolve({ ...material.ref, at: ref.at })
+    return { ...real, label: material.what || real.label }
+  }
+
+  #mediaUrl(ref: FrameRef, base: string) {
+    const real = this.resolve(ref)
+    if (real.missing)
+      return { url: `${base}${MEDIA_PATH}missing?label=${escaped(real.missing)}`, missing: real.missing }
+    const query = [ref.at === null ? '' : `t=${ref.at}`, real.stamp ? `v=${escaped(real.stamp.slice(0, 32))}` : '']
+    const tail = query.filter(Boolean).join('&')
+    const target = real.ref
+    const path =
+      target.kind === 'asset'
+        ? `asset/${target.assetId}${tail ? `?${tail}` : ''}`
+        : target.kind === 'file'
+          ? `file?p=${escaped(target.path)}${tail ? `&${tail}` : ''}`
+          : `missing?label=${escaped(real.label)}`
+    return { url: `${base}${MEDIA_PATH}${path}`, missing: null }
+  }
+
+  #refState(ref: FrameRef): RefState {
+    const { label, missing } = this.resolve(ref)
+    return { ref: frameRefText({ ...ref, at: null }), label, missing }
+  }
+
+  #frameKey(html: string) {
+    const states = frameRefs(html).map((ref) => {
+      const { missing, stamp } = this.resolve(ref)
+      return [frameRefText(ref), missing, stamp]
+    })
+    const { width, height } = this.board
+    return hash([html, width, height, states])
+  }
+
+  shotsWithFrames(): string[] {
+    return this.list.shots.filter((shot) => shot.html).map((shot) => shot.id)
+  }
+
+  frameTraceOf(shotId: string): FrameTrace | null {
+    const shot = this.findShot(shotId)
+    if (!shot?.html) return null
+    const refs = frameRefs(shot.html).map((ref) => {
+      const { stamp, missing } = this.resolve(ref)
+      return { ref: frameRefText(ref), stamp, missing }
+    })
+    return { key: this.#frameKey(shot.html), html: shot.html, refs }
+  }
+
+  blocksKnown(key: string) {
+    return this.#options.blocks.has(key)
+  }
+
+  relaySide(shotId: string, list: ShotList = this.list): RelaySide {
+    const shot = this.findShot(shotId, list)
+    if (!shot?.html) return { hasFrame: false, blocks: null }
+    const measured = this.#options.snapshots.available ? this.#options.blocks.get(this.#frameKey(shot.html)) : null
+    const { width, height } = this.board
+    return { hasFrame: true, blocks: measured ? relayBlocks(measured, width, height) : null }
+  }
+
+  relays(list: ShotList = this.list) {
+    return relaysOf(seamsOf(list), (id) => this.relaySide(id, list))
+  }
+
+  get relayProblem(): string | null {
+    return this.#options.snapshots.available ? null : NO_BROWSER()
+  }
+
+  frameKeyOf(shotId: string): string | null {
+    const shot = this.findShot(shotId)
+    return shot?.html ? this.#frameKey(shot.html) : null
+  }
+
+  findShot(id: string, list: ShotList = this.list): Shot | null {
+    return list.shots.find((shot) => shot.id === id) ?? null
+  }
+
+  shotNumber(id: string, list: ShotList = this.list) {
+    const at = list.shots.findIndex((shot) => shot.id === id)
+    return at < 0 ? null : at + 1
+  }
+
+  findMotion(id: string, list: ShotList = this.list) {
+    return list.motions.find((motion) => motion.id === id) ?? null
+  }
+
+  frameHtml(shotId: string, version: number | null, base: string): string | null {
+    const shot = this.findShot(shotId)
+    if (!shot) return null
+    const html = version === null ? shot.html : this.#store?.shotVersion(shotId, version)?.content.html
+    if (html === undefined) return null
+    const { width, height } = this.board
+    return frameDocument({
+      html:
+        html ||
+        `<div style="position:absolute;inset:0;display:grid;place-items:center;color:#8b909a;font-size:${Math.round(width / 24)}px">${EMPTY_FRAME_TEXT()}</div>`,
+      width,
+      height,
+      urlOf: (ref) => this.#mediaUrl(ref, base),
+    })
+  }
+
+  async snapshot(
+    shotId: string,
+    options: { version?: number | null; boxes?: readonly SnapshotBox[]; scale?: number; format?: SnapshotFormat } = {},
+  ): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; error: string }> {
+    if (!this.#options.snapshots.available) return { ok: false, error: NO_BROWSER() }
+    const html = this.frameHtml(shotId, options.version ?? null, `${FRAME_ORIGIN}/`)
+    if (html === null) return { ok: false, error: copyOf(serviceCopy).noShot(shotId) }
+    const { width, height } = this.board
+    const marks = (options.boxes ?? []).map((box) => boxMark(box, width)).join('')
+    const current = options.version == null && !marks ? this.frameKeyOf(shotId) : null
+    try {
+      const snapshot = await this.#options.snapshots.take({
+        html: html.replace('</body>', () => `${marks}</body>`),
+        width,
+        height,
+        scale: options.scale ?? Math.min(1, 960 / Math.max(width, height)),
+        format: options.format ?? 'jpeg',
+        ...(current ? { measure: true } : {}),
+      })
+      if (current && snapshot.blocks && !this.#options.blocks.has(current)) {
+        this.#options.blocks.save(current, snapshot.blocks)
+        this.#bump()
+      }
+      return { ok: true, snapshot }
+    } catch (error) {
+      return { ok: false, error: copyOf(serviceCopy).grabFailed((error as Error).message) }
+    }
+  }
+
+  #shotUnread(shot: Shot, seen: ReadonlyMap<string, number>): UnreadView | null {
+    if (!isUnread(shot, seen)) return null
+    const was = seen.get(shot.id)
+    if (was === undefined) return ADDED
+    return shotUnread(this.#store?.shotVersion(shot.id, was)?.content ?? null, shot, this.names.lineText)
+  }
+
+  #motionUnread(
+    list: ShotList,
+    motion: MotionContent & { id: string; version: number; by: StoryboardAuthor },
+    seen: ReadonlyMap<string, number>,
+  ) {
+    if (!isUnread(motion, seen)) return null
+    const was = seen.get(motion.id)
+    if (was === undefined) return ADDED
+    return motionUnread(
+      this.#store?.motionVersion(motion.id, was)?.content ?? null,
+      motion,
+      (content) => rangeText(list, content),
+      this.names.effectName,
+    )
+  }
+
+  #ownerState(owner: string, list: ShotList): OwnerState {
+    const undo = this.#log.undoOf(owner)
+    const { diff, notes } = this.#log.changes(owner)
+    return {
+      undo: undo ? { label: undo.label } : null,
+      context: assistantContext(list, this.names, diff, notes),
+      through: this.#log.through(owner),
+    }
+  }
+
+  state(owner: string): ShotListState {
+    const list = this.list
+    const versions = this.#store?.versionCounts() ?? new Map<string, number>()
+    const seen = this.#store?.seen() ?? new Map<string, number>()
+    const { brief, script } = this.storyboardView()
+    const lineOf = new Map(script.map((line) => [line.id, line]))
+    const takes = new Map(
+      (brief?.panels ?? []).flatMap((panel) => panel.lines.map((line) => [line.id, line.take ?? null] as const)),
+    )
+    const check = brief ? checkLines(list.shots, script) : null
+    const spans = new Map(list.motions.map((motion) => [motion.id, motionSpan(list.shots, motion)]))
+    const shots: ShotView[] = list.shots.map((shot, at) => ({
+      id: shot.id,
+      number: at + 1,
+      version: shot.version,
+      by: shot.by,
+      at: shot.at,
+      lines: shot.lines,
+      seconds: shot.seconds,
+      voiceSeconds: shot.lines.length
+        ? linesSeconds(
+            shot.lines.flatMap((id) => {
+              const line = lineOf.get(id)
+              return line ? [{ text: line.text, take: takes.get(id) ?? undefined }] : []
+            }),
+          )
+        : shot.seconds,
+      panels: shotPanels(shot, script),
+      lineState: check?.shots.get(shot.id) ?? null,
+      hasHtml: shot.html !== '',
+      frame: this.#frameKey(shot.html),
+      refs: frameRefs(shot.html).map((ref) => this.#refState(ref)),
+      versions: versions.get(shot.id) ?? 1,
+      motions: list.motions
+        .filter((motion) => {
+          const span = spans.get(motion.id)
+          return span && span.from <= at && span.to >= at
+        })
+        .map((motion) => motion.id),
+      blocks: this.relaySide(shot.id, list).blocks,
+      unread: this.#shotUnread(shot, seen),
+    }))
+    const motions: MotionView[] = list.motions.map((motion) => ({
+      id: motion.id,
+      version: motion.version,
+      by: motion.by,
+      at: motion.at,
+      from: motion.from,
+      to: motion.to,
+      span: spans.get(motion.id) ?? null,
+      text: motion.text,
+      effect: motion.effect ? this.effect(motion.effect) : null,
+      versions: versions.get(motion.id) ?? 1,
+      unread: this.#motionUnread(list, motion, seen),
+    }))
+    const { width, height } = this.board
+    return {
+      projectId: this.#options.projectId,
+      readOnlyReason: this.#store ? (this.#storyboardProblem ?? (brief ? null : '')) : NO_PROJECT(),
+      storyboardProblem: this.#storyboardProblem,
+      revision: this.#doc?.revision ?? 0,
+      stamp: this.#stamp,
+      version: list.version,
+      width,
+      height,
+      panels: (brief?.panels ?? []).map((panel, at) => ({ id: panel.id, number: at + 1, name: panel.name })),
+      script: script.map((line) => ({ ...line, take: takes.get(line.id) ?? null })),
+      uncovered: check?.uncovered.map((line) => line.id) ?? [],
+      shots,
+      motions,
+      seams: this.relays(list),
+      relayProblem: this.relayProblem,
+      engine: this.engine(),
+      libraryError: this.#libraryError,
+      owner: this.#ownerState(owner, list),
+    }
+  }
+
+  brief(): ShotListBrief {
+    const list = this.list
+    const { brief, script, problem } = this.storyboardView()
+    const lineOf = new Map(script.map((line) => [line.id, line.text]))
+    return {
+      shots: list.shots.map((shot, at) => ({
+        id: shot.id,
+        number: at + 1,
+        lines: shot.lines,
+        voiceover: shot.lines.map((id) => lineOf.get(id) ?? '').join('\n'),
+        panels: shotPanels(shot, script),
+        seconds: shot.seconds,
+      })),
+      motions: list.motions.map(({ id, from, to, text }) => ({ id, from, to, text })),
+      panels: (brief?.panels ?? []).map((panel, at) => ({ id: panel.id, number: at + 1, name: panel.name })),
+      problem,
+    }
+  }
+
+  engine(): EngineView {
+    return readProjectEngine(this.#options.projectDir)
+  }
+
+  versions(id: string): VersionView[] {
+    if (this.findMotion(id))
+      return (this.#store?.motionVersions(id) ?? []).map(({ version, by, at, content }) => ({
+        version,
+        by,
+        at,
+        frame: null,
+        hasHtml: false,
+        text: copyOf(serviceCopy).motionText(content.text),
+      }))
+    return (this.#store?.shotVersions(id) ?? []).map(({ version, by, at, content }) => ({
+      version,
+      by,
+      at,
+      frame: this.#frameKey(content.html),
+      hasHtml: content.html !== '',
+      text: null,
+    }))
+  }
+
+  storedVersions(id: string): { version: number; by: StoryboardAuthor; at: number; content: object }[] {
+    if (!this.#store) return []
+    return this.findMotion(id) ? this.#store.motionVersions(id) : this.#store.shotVersions(id)
+  }
+
+  #failure(owner: string, error: string, conflict = false, target: string | null = null): WriteResponse {
+    return { ok: false, conflict, error, target, state: this.state(owner) }
+  }
+
+  async write(owner: string, ops: readonly Op[], label: string, undone?: () => void): Promise<WriteResponse> {
+    await this.refreshStoryboard()
+    const blocked = this.writeBlocked
+    if (blocked) return this.#failure(owner, blocked)
+    const before = this.list
+    const result = applyOps(before, ops, this.#context())
+    if (!result.ok) return this.#failure(owner, result.error, result.conflict, result.target)
+    const diff = diffLists(before, result.list)
+    if (isEmptyDiff(diff)) return { ok: true, state: this.state(owner), removed: result.removed }
+    if (!this.#commit(before, result.list, 'owner').ok)
+      return this.#failure(owner, copyOf(serviceCopy).saveFailed(ELSEWHERE()), true)
+    this.#log.record(owner, diff, { label, undoable: true, undone })
+    this.#bump()
+    return { ok: true, state: this.state(owner), removed: result.removed }
+  }
+
+  async agentWrite(ops: readonly Op[], turn: AgentTurn | null = null): Promise<AgentResult> {
+    await this.refreshStoryboard()
+    const blocked = this.writeBlocked
+    if (blocked) return { ok: false, error: blocked }
+    const before = this.list
+    const result = applyOps(before, ops, this.#context())
+    if (!result.ok)
+      return { ok: false, error: result.conflict ? copyOf(serviceCopy).readLatest(result.error) : result.error }
+    const diff = diffLists(before, result.list)
+    if (isEmptyDiff(diff)) return { ok: true, list: before, touched: [], removed: result.removed }
+    const committed = this.#commit(before, result.list, 'agent')
+    if (!committed.ok) return { ok: false, error: copyOf(serviceCopy).saveFailedRead(ELSEWHERE()) }
+    if (turn) this.#recordTurn(turn, diff)
+    this.#bump()
+    return { ok: true, list: committed.list, touched: Object.keys(diff), removed: result.removed }
+  }
+
+  #recordTurn(turn: AgentTurn, diff: Diff) {
+    const existing = this.#store?.turn(turn.turnId) ?? null
+    if (existing && (existing.threadId !== turn.threadId || existing.undoneAt !== null)) return
+    const merged = mergeDiff(existing?.diff ?? {}, diff)
+    const interleaved = [...new Set([...(existing?.interleaved ?? []), ...merged.interleaved])]
+    this.#store?.saveTurn(
+      turn.turnId,
+      { threadId: turn.threadId, diff: merged.diff, interleaved, undoneAt: null },
+      this.#now(),
+    )
+  }
+
+  revertOp(id: string, version: number, expected: number | null): Op | string {
+    const base = expected === null ? {} : { version: expected }
+    if (this.findMotion(id)) {
+      const stored = this.#store?.motionVersion(id, version)
+      if (!stored) return copyOf(serviceCopy).noMotionVersion(id, version)
+      return { op: 'update_motion', id, ...base, ...stored.content }
+    }
+    if (!this.findShot(id)) return copyOf(serviceCopy).noItem(id)
+    const stored = this.#store?.shotVersion(id, version)
+    if (!stored) return copyOf(serviceCopy).noShotVersion(id, version)
+    const known = new Set(this.storyboardView().script.map((line) => line.id))
+    const lines = stored.content.lines.filter((line) => known.has(line))
+    return { op: 'update_shot', id, ...base, ...stored.content, lines }
+  }
+
+  async revert(owner: string, id: string, version: number, expected: number): Promise<WriteResponse> {
+    const op = this.revertOp(id, version, expected)
+    if (typeof op === 'string') return this.#failure(owner, op)
+    return this.write(owner, [op], copyOf(serviceCopy).restoreVersion)
+  }
+
+  undo(owner: string): WriteResponse {
+    const entry = this.#log.undoOf(owner)
+    if (!entry || !this.#store) return this.#failure(owner, NOTHING_TO_UNDO())
+    const before = this.list
+    const reversal = reverse(recordsOf(before), entry.diff)
+    this.#log.forgetUndo(owner)
+    const blocked = [...reversal.conflicts, ...reversal.reused]
+    if (blocked.length) {
+      this.#bump()
+      const items = diffItems(before, entry.diff, blocked)
+      return this.#failure(owner, copyOf(serviceCopy).undoChangedAfter(items.join(listSeparator())), true)
+    }
+    const next = ShotList.parse(listOf(reversal.records))
+    const diff = diffLists(before, next)
+    if (!this.#commit(before, next, 'owner').ok)
+      return this.#failure(owner, copyOf(serviceCopy).undoFailed(ELSEWHERE()), true)
+    this.#log.record(owner, diff, { label: '', undoable: false, note: copyOf(serviceCopy).undone(entry.label) })
+    entry.undone?.()
+    this.#bump()
+    return { ok: true, state: this.state(owner), removed: [] }
+  }
+
+  turnUndo(request: TurnUndoRequest): TurnUndoReport {
+    const base: TurnUndoReport = {
+      ok: true,
+      error: null,
+      changed: false,
+      summary: null,
+      items: [],
+      conflicts: [],
+      blocked: null,
+      files: [],
+      undone: false,
+    }
+    const stored = this.#store?.turn(request.turnId) ?? null
+    if (!stored || stored.threadId !== request.threadId || stored.undoneAt !== null || isEmptyDiff(stored.diff))
+      return base
+    const before = this.list
+    const reversal = reverse(recordsOf(before), stored.diff)
+    const items = clipTurnUndoItems(diffItems(before, stored.diff))
+    const interleaved = stored.interleaved.filter((key) => stored.diff[key])
+    const conflicts = clipTurnUndoItems(
+      diffItems(before, stored.diff, [...new Set([...reversal.conflicts, ...interleaved])]),
+    )
+    const reused = reversal.reused
+      .map((key) => parseKey(key))
+      .map((key) => ('id' in key ? key.id : copyOf(serviceCopy).listLabel))
+    const report: TurnUndoReport = {
+      ...base,
+      changed: true,
+      summary: clipTurnUndoText(diffSummary(stored.diff)),
+      items,
+      conflicts,
+      blocked: reused.length ? clipTurnUndoText(copyOf(serviceCopy).idReused(reused.join(listSeparator()))) : null,
+    }
+    if (request.action === 'check') return report
+    if (report.blocked) return { ...report, ok: false, error: report.blocked }
+    if (conflicts.length && !request.confirmed)
+      return {
+        ...report,
+        ok: false,
+        error: clipTurnUndoText(copyOf(serviceCopy).changedAfter(conflicts.join(listSeparator()))),
+      }
+    const next = ShotList.parse(listOf(reversal.records))
+    if (!this.#commit(before, next, 'agent', true).ok)
+      return { ...report, ok: false, error: copyOf(serviceCopy).undoRetry(ELSEWHERE()) }
+    this.#store?.saveTurn(request.turnId, { ...stored, undoneAt: this.#now() }, this.#now())
+    this.#bump()
+    return { ...report, undone: true }
+  }
+
+  projectDelete(request: ProjectDeleteRequest): ProjectDeleteReport {
+    const report = shotListProjectDelete(this.#store, this.projectId, request)
+    if (request.action === 'apply' && !report.blocked && !report.failures.length) {
+      this.#doc = null
+      this.#bump()
+    }
+    return report
+  }
+
+  see(owner: string, ids: readonly string[] | null): WriteResponse {
+    if (!this.#store) return this.#failure(owner, NO_PROJECT())
+    const wanted = ids && new Set(ids)
+    this.#store.see(itemsOf(this.list).filter((item) => !wanted || wanted.has(item.id)))
+    this.#bump()
+    return { ok: true, state: this.state(owner), removed: [] }
+  }
+
+  sent(owner: string, through: number) {
+    this.#log.markSent(owner, through)
+    this.#bump()
+  }
+
+  touch() {
+    this.#bump()
+  }
+
+  async listEffects(): Promise<EffectsResponse> {
+    const answer = await this.#options.styles.effects()
+    if (answer.ok) {
+      this.#effects = new Map(answer.effects.map((effect) => [effect.id, effect]))
+      this.#effectsKnown = true
+    }
+    return answer
+  }
+
+  effectCover(id: string): Promise<Response> {
+    return this.#options.styles.effectCover(id)
+  }
+
+  parseRef(text: string) {
+    return parseFrameRef(text)
+  }
+}
+
+function boxMark(box: SnapshotBox, width: number) {
+  const line = Math.max(4, Math.round(width / 180))
+  const label = box.label.replace(/[<>&"]/g, (char) => `&#${char.charCodeAt(0)};`)
+  const size = Math.round(width / 26)
+  const place = `left:${Math.round(box.x)}px;top:${Math.round(box.y)}px;width:${Math.round(box.width)}px;height:${Math.round(box.height)}px`
+  return `<div style="position:absolute;z-index:2147483647;${place};outline:${line}px solid #ff3b30;outline-offset:2px"><b style="position:absolute;left:0;top:0;padding:0 ${Math.round(size / 3)}px;background:#ff3b30;color:#fff;font:700 ${size}px/1.4 sans-serif">${label}</b></div>`
+}

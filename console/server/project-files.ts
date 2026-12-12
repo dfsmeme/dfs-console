@@ -1,10 +1,7 @@
 import { type Dirent, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { copyOf } from '@dfs/contracts'
 import type { LocatedFile } from '../shared/api.ts'
-import { rawFileType } from '../shared/raw-files.ts'
-import { projectFilesCopy } from './copy/project-files.ts'
 import { expandHome } from './paths.ts'
 import { isInside } from './projects.ts'
 
@@ -77,26 +74,7 @@ export function locateProjectFile(projectDir: string, input: string, home = home
   return { state: 'missing', path }
 }
 
-export type RawProjectFile =
-  | { ok: true; file: string; size: number; type: string }
-  | { ok: false; status: 404 | 415; error: string }
-
-export function rawProjectFile(projectDir: string, input: string): RawProjectFile {
-  const root = real(projectDir)
-  const target = real(resolve(root, input))
-  const missing = { ok: false, status: 404, error: copyOf(projectFilesCopy).notFound } as const
-  if (isAbsolute(input) || !isInside(target, root) || target === root) return missing
-  const type = rawFileType(target)
-  if (!type) return { ok: false, status: 415, error: copyOf(projectFilesCopy).cantOpen }
-  try {
-    const stat = statSync(target)
-    return stat.isFile() ? { ok: true, file: target, size: stat.size, type } : missing
-  } catch {
-    return missing
-  }
-}
-
-export function byteRange(header: string | undefined, size: number) {
+export function byteRange(header: string | undefined, size: number, openLimit = Number.POSITIVE_INFINITY) {
   const match = header ? /^bytes=(\d*)-(\d*)$/.exec(header.trim()) : null
   if (!match || (!match[1] && !match[2])) return null
   if (!match[1]) {
@@ -104,6 +82,6 @@ export function byteRange(header: string | undefined, size: number) {
     return suffix > 0 ? { start: size - suffix, end: size - 1 } : 'invalid'
   }
   const start = Number(match[1])
-  const end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1
+  const end = match[2] ? Math.min(Number(match[2]), size - 1) : Math.min(size - 1, start + openLimit - 1)
   return start < size && start <= end ? { start, end } : 'invalid'
 }

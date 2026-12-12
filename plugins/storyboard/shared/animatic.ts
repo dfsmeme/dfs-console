@@ -3,7 +3,6 @@ const WORD = /[A-Za-z0-9]+(?:[.'][A-Za-z0-9]+)*/g
 
 export const CHARS_PER_SECOND = 4.5
 export const WORD_CHARS = 2
-export const SILENT_SHOT_SECONDS = '1–2'
 
 export function spokenChars(text: string) {
   return (text.match(HAN)?.length ?? 0) + (text.match(WORD)?.length ?? 0) * WORD_CHARS
@@ -32,15 +31,4 @@ export function linesSeconds(lines: readonly SpokenLine[]) {
   const guess = voiceSeconds(rest.join('\n'))
   if (!hasTake) return guess
   return Math.round((taken + (guess ?? 0)) * 10 + 1e-6) / 10
-}
-
-export function shotSeconds(
-  lines: readonly SpokenLine[],
-  panel: { hasVoice: boolean; seconds: number | null; shots: number },
-) {
-  const spoken = linesSeconds(lines)
-  if (spoken !== null) return spoken
-  if (!panel.hasVoice && panel.seconds !== null && panel.shots > 0)
-    return Math.round((panel.seconds / panel.shots) * 10) / 10
-  return null
 }

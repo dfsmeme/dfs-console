@@ -1,5 +1,5 @@
+import { errorParts } from '@dfs/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { errorParts } from '../../../shared/error-detail'
 import { BAD_RESPONSE, getJson, sendJson, UNREACHABLE } from './request'
 
 describe('请求素材插件出错', () => {

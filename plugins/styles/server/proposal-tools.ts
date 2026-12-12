@@ -8,6 +8,7 @@ import {
   STYLES_PLUGIN_ID,
   type StyleTier,
 } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   CAPTION_LIMIT,
@@ -32,7 +33,6 @@ import {
   type StyleProposal,
 } from '../shared/api.ts'
 import { isExampleKind, PROPOSAL_KIND_NAMES, PROPOSAL_STATUS_NAMES, shownText } from '../shared/proposals.ts'
-import { agentCopy } from './agent-language.ts'
 import { proposalToolsText } from './agent-text/proposal-tools.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { exampleKindOf, kindByName } from './files.ts'
@@ -269,7 +269,7 @@ async function exampleFile(
     const taken = await deps.origins.snapshot(context.projectId, spec.shot, spec.version)
     if (!taken.ok) return taken.error
     const stored = deps.library.blobs.putBytes(taken.bytes)
-    const extension = taken.mimeType === 'image/png' ? 'png' : 'jpg'
+    const extension = { 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg' }[taken.mimeType]
     const name = say().k55(spec.shot, spec.version ? say().k14(spec.version) : '', extension)
     return { blob: stored.hash, kind: 'image', size: stored.size, name }
   }

@@ -18,7 +18,7 @@ export const claudeCopy = bilingual({
     authMismatch: (mode: string | number | null | undefined, reported: string | number | null | undefined) =>
       `Claude 未使用设置里的${mode}（claude 报告：${reported}）：检查 ~/.claude/settings.json 的 env、apiKeyHelper 是否覆盖`,
     gateway: '企业网关',
-    turnFailed: (subtype: string | number | null | undefined) => `Claude 本轮失败（${subtype}）`,
+    turnFailed: (subtype: string | number | null | undefined) => `Claude 本轮出错（${subtype}）`,
     turnRunning: '上一轮尚未结束',
     authModeTimeout: '检查 Claude 登录方式超时',
     modeDowngraded: (requested: string | number | null | undefined, actual: string | number | null | undefined) =>

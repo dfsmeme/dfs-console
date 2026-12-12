@@ -1,9 +1,10 @@
 import { EDITOR_EFFECT_KEY, PLUGIN_OWNER_QUERY } from '@dfs/contracts'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
 import { ScanEye, SquareMousePointer, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { climbAction } from '@/climb/climb-action'
 import { menuTarget } from '@/components/page-menu'
-import { Spinner } from '@/components/ui/spinner'
 import { setCompositionMedia } from '@/editor/composition-media'
 import { EditorBody, useEditorLayout } from '@/editor/editor-body'
 import { EditorHeader, type HeaderHint } from '@/editor/editor-header'
@@ -25,6 +26,7 @@ import { locateHyperframes, useEditorSettings, useFrameCompression, useProjectAs
 import { viewOwner } from '@/lib/app-url'
 import { readStored, storageKeys, writeStored } from '@/lib/storage'
 import {
+  setLocalCacheLengths,
   setLocalCacheLimits,
   setLocalCacheTargets,
   touchLocalCacheFiles,
@@ -37,25 +39,25 @@ import { useFileJump } from '@/solo/use-file-jump'
 import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
 import { ClipNote } from '@/timeline/clip-note'
 import { canLoop, type LoopRange, rangeLoopAfterSeek } from '@/timeline/loop'
+import { MotionNote } from '@/timeline/motion-note'
+import { motionLabelMarks } from '@/timeline/motions'
 import {
   findSegment,
   momentAt,
   panelJumpTarget,
   type RulerSegment,
-  rulerRows as rulerRowsOf,
   type SegmentPlay,
   segmentPlayAfterSeek,
 } from '@/timeline/panels'
 import { type PathOf, reselect, type Selected } from '@/timeline/references'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import type { TimelineItem } from '@/timeline/tracks'
-import { usePanelSpans } from '@/timeline/use-panels'
+import { usePanelSpans, useRulerRows } from '@/timeline/use-panels'
 import { useCompositionShotJump } from '@/timeline/use-shot-jump'
 import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { HyperframesInfo } from '../../../shared/api'
 import { resolutionLabel } from '../../../shared/render-settings'
 import { hyperframesEditorCopy } from '../copy/hyperframes/hyperframes-editor'
-import { useCopy } from '../lib/language'
 import { framePayload } from './frame-cache'
 import { type FrameMediaBridge, type FrameMediaUse, type FrameVersions, frameRelOf, frameTargets } from './frame-media'
 import { hyperframesPicker } from './frame-picker'
@@ -173,12 +175,14 @@ export function HyperframesEditor({
   const [picking, setPickingState] = useState(false)
   const [noting, setNotingState] = useState(false)
   const [clipNoting, setClipNoting] = useState(false)
+  const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
   const [pickAt, setPickAt] = useState<PickAt | null>(null)
   const setPicking = useCallback((next: boolean) => {
     setPickingState(next)
     if (next) {
       setNotingState(false)
       setClipNoting(false)
+      setMotionNote(null)
     }
   }, [])
   const setNoting = useCallback((next: boolean) => {
@@ -186,6 +190,7 @@ export function HyperframesEditor({
     if (next) {
       setPickingState(false)
       setClipNoting(false)
+      setMotionNote(null)
       playerRef.current?.pause()
     }
   }, [])
@@ -208,7 +213,8 @@ export function HyperframesEditor({
   const width = timeline?.width ?? 0
   const height = timeline?.height ?? 0
   const durationInFrames = timeline?.durationInFrames ?? 1
-  const tracks = useFrameTracks(slug, project.dir, page, timeline, facts)
+  const { tracks, lookup: lengthOf } = useFrameTracks(slug, project.dir, page, timeline, facts)
+  useEffect(() => setLocalCacheLengths(lengthOf), [lengthOf])
   const panels = usePanelSpans(tracks.panels)
   const sharedScan = useMemo(
     () =>
@@ -227,7 +233,11 @@ export function HyperframesEditor({
   const panelsRef = useRef(panels)
   panelsRef.current = panels
   const momentOf = useCallback((frame: number) => momentAt(panelsRef.current, frame, fps), [fps])
-  const rulerRows = useMemo(() => rulerRowsOf(panels), [panels])
+  const marks = useMemo(
+    () => motionLabelMarks(facts?.markers ?? [], fps, durationInFrames),
+    [facts, fps, durationInFrames],
+  )
+  const rulerRows = useRulerRows(panels, marks)
   const rulerRowsRef = useRef(rulerRows)
   rulerRowsRef.current = rulerRows
   const [segmentPlayState, setSegmentPlay] = useState<SegmentPlay | null>(null)
@@ -499,10 +509,22 @@ export function HyperframesEditor({
         selectFromMenu({ kind: 'reference', item })
         setPickingState(false)
         setNotingState(false)
+        setMotionNote(null)
       }
       setClipNoting(open)
     },
     [selectFromMenu],
+  )
+  const noteSegment = useCallback(
+    (segment: RulerSegment) => {
+      if (!segment.motion) return
+      setPickingState(false)
+      setNotingState(false)
+      setClipNoting(false)
+      seek(segment.from)
+      setMotionNote(segment)
+    },
+    [seek],
   )
   const assistant = useCallback((item: TimelineItem) => clipNote(item, true), [clipNote])
   const clipMenu = useMemo<ClipMenuDeps>(
@@ -736,6 +758,17 @@ export function HyperframesEditor({
                 onClose={() => setClipNoting(false)}
               />
             ) : null}
+            {motionNote?.motion && timeline ? (
+              <MotionNote
+                key={motionNote.key}
+                motion={motionNote.motion}
+                frame={motionNote.from}
+                composition={picker.composition}
+                momentAt={momentOf}
+                still={picker.still}
+                onClose={() => setMotionNote(null)}
+              />
+            ) : null}
           </div>
         }
         transport={
@@ -783,6 +816,7 @@ export function HyperframesEditor({
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
             onPlaySegment={playSegment}
+            onNoteSegment={noteSegment}
             onLoopRange={loopRangeOn}
             onSelect={select}
             onMenuSelect={selectFromMenu}

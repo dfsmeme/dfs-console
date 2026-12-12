@@ -1,10 +1,10 @@
 import { localized } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { cn } from '@dfs/ui/lib/utils'
 import { XIcon } from 'lucide-react'
 import { useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Button } from '@/components/ui/button'
 import { saveSetting } from '@/lib/settings'
-import { cn } from '@/lib/utils'
 import {
   type ProviderEnvironmentVariable,
   providerSettingKey,

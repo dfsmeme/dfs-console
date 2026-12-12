@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { TurnFile, TurnFileStatus } from '../../shared/api.ts'
 import { gitEnvironment, runGit, splitNul } from './git.ts'
@@ -43,9 +43,9 @@ const STATUS_CODES: Record<string, TurnFileStatus> = {
   C: 'added',
 }
 
-export async function dropRefs(gitDir: string, prefix: string) {
+export async function dropRefs(gitDir: string, prefix: string, globalConfig: string) {
   if (!existsSync(join(gitDir, 'HEAD'))) return []
-  const env = gitEnvironment()
+  const env = gitEnvironment(globalConfig)
   const listed = await runGit(['--git-dir', gitDir, 'for-each-ref', '--format=%(refname)', prefix], {
     cwd: gitDir,
     env,
@@ -79,27 +79,38 @@ export function worktreeIndex(gitDir: string, worktree: string) {
   return join(gitDir, `index-${worktree}`)
 }
 
+export interface ShadowRepoOptions {
+  globalConfig: string
+  worktree?: string | null
+  queue?: GitQueue
+}
+
 export class ShadowRepo {
   readonly gitDir: string
   readonly workTree: string
   readonly #env: ReturnType<typeof gitEnvironment>
+  readonly #indexFile: string
   readonly #listings = new Map<string, Listing>()
   readonly #queue: GitQueue
   #ready = false
 
-  constructor(gitDir: string, workTree: string, options: { worktree?: string | null; queue?: GitQueue } = {}) {
+  constructor(gitDir: string, workTree: string, options: ShadowRepoOptions) {
     this.gitDir = gitDir
     this.workTree = workTree
     this.#queue = options.queue ?? new GitQueue()
-    const env = gitEnvironment()
-    this.#env = options.worktree ? { ...env, GIT_INDEX_FILE: worktreeIndex(gitDir, options.worktree) } : env
+    const env = gitEnvironment(options.globalConfig)
+    this.#indexFile = options.worktree ? worktreeIndex(gitDir, options.worktree) : join(gitDir, 'index')
+    this.#env = options.worktree ? { ...env, GIT_INDEX_FILE: this.#indexFile } : env
   }
 
   exclusive<T>(run: () => Promise<T>): Promise<T> {
     return this.#queue.run(run)
   }
 
-  #git(args: string[], options: { input?: string | Buffer; okCodes?: (code: number) => boolean } = {}) {
+  #git(
+    args: string[],
+    options: { input?: string | Buffer; okCodes?: (code: number) => boolean; signal?: AbortSignal } = {},
+  ) {
     return runGit(['--git-dir', this.gitDir, '--work-tree', this.workTree, '-c', 'core.quotePath=false', ...args], {
       cwd: this.workTree,
       env: this.#env,
@@ -111,29 +122,42 @@ export class ShadowRepo {
     return (await this.#git(args, { input })).stdout.toString('utf8').trim()
   }
 
-  async ensure() {
+  async ensure(signal?: AbortSignal) {
     if (this.#ready) return
     if (!existsSync(join(this.gitDir, 'HEAD'))) {
       mkdirSync(this.gitDir, { recursive: true })
       await runGit(['--git-dir', this.gitDir, 'init', '--quiet', '--template='], {
         cwd: this.gitDir,
         env: this.#env,
+        signal,
       })
     }
     mkdirSync(join(this.gitDir, 'info'), { recursive: true })
     writeFileSync(join(this.gitDir, 'info', 'exclude'), `${EXCLUDED_PATTERNS.join('\n')}\n`)
-    await runGit(['--git-dir', this.gitDir, 'config', 'core.autocrlf', 'false'], { cwd: this.gitDir, env: this.#env })
+    await runGit(['--git-dir', this.gitDir, 'config', 'core.autocrlf', 'false'], {
+      cwd: this.gitDir,
+      env: this.#env,
+      signal,
+    })
     this.#ready = true
   }
 
-  async snapshot() {
-    await this.ensure()
-    await this.#git(['-c', 'advice.addEmbeddedRepo=false', 'add', '--all', '--', '.'])
-    const ignored = (await this.#git(['ls-files', '-z', '--cached', '--ignored', '--exclude-standard'])).stdout
+  #dropStaleLock() {
+    try {
+      rmSync(`${this.#indexFile}.lock`, { force: true })
+    } catch {}
+  }
+
+  async snapshot(signal?: AbortSignal) {
+    await this.ensure(signal)
+    this.#dropStaleLock()
+    await this.#git(['-c', 'advice.addEmbeddedRepo=false', 'add', '--all', '--', '.'], { signal })
+    const ignored = (await this.#git(['ls-files', '-z', '--cached', '--ignored', '--exclude-standard'], { signal }))
+      .stdout
     if (ignored.length) {
-      await this.#git(['update-index', '--force-remove', '-z', '--stdin'], { input: ignored })
+      await this.#git(['update-index', '--force-remove', '-z', '--stdin'], { input: ignored, signal })
     }
-    return this.#text(['write-tree'])
+    return (await this.#git(['write-tree'], { signal })).stdout.toString('utf8').trim()
   }
 
   commit(tree: string, parent: string | null, message: string) {

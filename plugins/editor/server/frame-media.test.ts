@@ -127,8 +127,20 @@ describe('HyperFrames 工程的压缩版', () => {
       rawPath: 'a%20b.png',
       query: 'v=2',
       original: false,
+      repo: false,
     })
-    expect(frameStaticPath('/hf/static-orig/a.png', 'hf')).toEqual({ rawPath: 'a.png', query: '', original: true })
+    expect(frameStaticPath('/hf/static-orig/a.png', 'hf')).toEqual({
+      rawPath: 'a.png',
+      query: '',
+      original: true,
+      repo: false,
+    })
+    expect(frameStaticPath('/hf/repo-files/references/a.wav', 'hf')).toEqual({
+      rawPath: 'references/a.wav',
+      query: '',
+      original: true,
+      repo: true,
+    })
     expect(frameStaticPath('/other/static/a.png', 'hf')).toBeNull()
   })
 
@@ -160,15 +172,36 @@ describe('HyperFrames 工程的压缩版', () => {
     expect((await get(`assets/a.png?v=${version}`, 'bad')).status).toBe(403)
   })
 
-  it('素材接口：只认工程目录里、不在跳过的目录里的文件（按项目里的路径给时也一样）', async () => {
+  it('素材接口：不在跳过的目录里的文件；按项目里的路径给时项目根下的媒体也认（如 references/）', async () => {
     write('assets/a.mp4')
     write('node_modules/x/b.mp4')
+    mkdirSync(path.join(root, 'references'), { recursive: true })
+    writeFileSync(path.join(root, 'references/a.wav'), ORIGINAL)
+    writeFileSync(path.join(root, 'notes.txt'), 'x')
     const frame = open()
     expect(await frame.media.info('node_modules/x/b.mp4', 'public')).toMatchObject({ ok: false, status: 404 })
     expect(await frame.media.info('../escape.mp4', 'public')).toMatchObject({ ok: false, status: 404 })
-    expect(await frame.media.info('assets/a.mp4', 'repo')).toMatchObject({ ok: false, status: 400 })
+    expect(await frame.media.info('assets/a.mp4', 'repo')).toMatchObject({ ok: false, status: 404 })
+    expect(await frame.media.info('references/a.wav', 'repo')).toMatchObject({ ok: true })
+    expect(await frame.media.info('notes.txt', 'repo')).toMatchObject({ ok: false, status: 404 })
+    expect(await frame.media.info('.dfs/x.wav', 'repo')).toMatchObject({ ok: false, status: 404 })
+    const origin = await listen((url, req, res) => {
+      const file = frameStaticPath(url, 'hf')
+      if (file) void frame.serve(req, res, file.rawPath, file.query, {}, file.original, file.repo)
+      else res.writeHead(404).end()
+    })
+    expect(await (await fetch(`${origin}/hf/repo-files/references/a.wav`)).text()).toBe(ORIGINAL)
+    expect((await fetch(`${origin}/hf/repo-files/notes.txt`)).status).toBe(204)
     expect(await frame.media.info('hf/node_modules/x/b.mp4', 'repo')).toMatchObject({ ok: false, status: 404 })
     expect(await frame.media.info('hf/assets/gone.mp4', 'repo')).toMatchObject({ ok: false, status: 404 })
+  })
+
+  it('素材接口读得到出片目录 out/ 里的成片，压缩和监听照旧跳过它', async () => {
+    write('out/film_r1.mp4')
+    const frame = open()
+    expect(await frame.media.info('hf/out/film_r1.mp4', 'repo')).toMatchObject({ ok: true })
+    expect(await frame.media.info('out/film_r1.mp4', 'public')).toMatchObject({ ok: true })
+    expect(frame.snapshot().find((event) => event.type === 'frame-compression')).toMatchObject({ status: { total: 0 } })
   })
 })
 

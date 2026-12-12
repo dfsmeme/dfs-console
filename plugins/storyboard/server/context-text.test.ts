@@ -10,12 +10,9 @@ describe('撤销用的一句话总结', () => {
         'panel:a': { before: null, after: panel('新') },
         'panel:b': { before: null, after: panel('新二') },
         'panel:c': { before: panel('旧'), after: null },
-        'shot:s1': { before: null, after: { lines: [] } },
-        'shot:s2': { before: { motion: '一' }, after: { motion: '二' } },
-        'build:d:remotion': { before: null, after: { version: 1 } },
         board: { before: { width: 1080 }, after: { width: 720 } },
       }),
-    ).toBe('添加 2 条分镜，删除 1 条分镜，添加 1 个镜头，修改 1 个镜头，标记 1 个镜头已制作，修改画幅')
+    ).toBe('添加 2 条分镜，删除 1 条分镜，修改画幅')
   })
 
   it('整份写出改的是文案、风格还是画幅', () => {

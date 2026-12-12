@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { defaultStyleTier, type StyleTier } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type {
   ExampleKind,
   ProposalConflict,
@@ -9,7 +10,6 @@ import type {
   StyleProposal,
 } from '../shared/api.ts'
 import { isExampleKind, normalized, similar } from '../shared/proposals.ts'
-import { agentCopy } from './agent-language.ts'
 import { proposalsAgentText } from './agent-text/proposals.ts'
 import type { Database } from './db.ts'
 import { parseSources } from './history.ts'

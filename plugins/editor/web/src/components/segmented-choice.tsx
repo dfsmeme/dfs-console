@@ -1,6 +1,6 @@
+import { RadioGroupPrimitive, RadioPrimitive } from '@dfs/ui/components/ui/radio-group'
+import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
 import type { ReactNode } from 'react'
-import { RadioGroupPrimitive, RadioPrimitive } from '@/components/ui/radio-group'
-import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
 
 export function SegmentedChoice<T extends string>({
   value,

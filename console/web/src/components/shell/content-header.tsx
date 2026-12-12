@@ -1,5 +1,3 @@
-import { Fragment, type ReactNode } from 'react'
-import { type PageActionItem, PageActions } from '@/components/shell/page-actions'
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -7,10 +5,12 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb'
-import { Separator } from '@/components/ui/separator'
+} from '@dfs/ui/components/ui/breadcrumb'
+import { Separator } from '@dfs/ui/components/ui/separator'
+import { cn } from '@dfs/ui/lib/utils'
+import { Fragment, type ReactNode } from 'react'
+import { type PageActionItem, PageActions } from '@/components/shell/page-actions'
 import { Link } from '@/lib/router'
-import { cn } from '@/lib/utils'
 import { contentHeaderCopy } from '../../copy/components/shell/content-header'
 import { useCopy } from '../../lib/language'
 

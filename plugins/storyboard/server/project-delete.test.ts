@@ -11,7 +11,7 @@ const request = (action: ProjectDeleteRequest['action'], projectId = PROJECT_ID)
   ({ projectId, action }) as ProjectDeleteRequest
 
 describe('删除工程时分镜这边', () => {
-  it('只列分镜几条、镜头几个，删掉以后重新打开也没有（连历史和撤销记录），别的项目不动', () => {
+  it('只列分镜几条，删掉以后重新打开也没有（连历史和撤销记录），别的项目不动', () => {
     const db = openDatabase(`${tempDir()}/${DB_FILE}`)
     const s = setup({ db })
     agent(s, [structuredClone(HUB)], { threadId: 't1', turnId: 'u1' })
@@ -21,7 +21,7 @@ describe('删除工程时分镜这边', () => {
     const checked = s.service.projectDelete(request('check'))
     expect(checked.blocked).toBeNull()
     expect(checked.deletes).toHaveLength(1)
-    expect(checked.deletes[0]?.text).toMatch(/^分镜 2 条、镜头 \d+ 个$/)
+    expect(checked.deletes[0]?.text).toBe('分镜 2 条')
     expect(setup({ db }).service.board.panels).toHaveLength(2)
 
     expect(s.service.projectDelete(request('apply'))).toMatchObject({ failures: [], deletes: checked.deletes })

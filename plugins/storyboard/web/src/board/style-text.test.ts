@@ -21,20 +21,17 @@ const view = (id: string, patch: Partial<StyleView>): StyleView => ({
 describe('存成库里新的一条', () => {
   it('品牌层和取不到的不放进去，其余按从高到低拼', () => {
     const layers: StyleLayer[] = [
-      { from: 'board', kind: 'style', styleId: 'brand', brand: true, main: false },
-      { from: 'panel', kind: 'style', styleId: 'unknown', brand: null, main: false },
-      { from: 'panel', kind: 'notes', notes: ' 讲录屏 ' },
-      { from: 'panel', kind: 'style', styleId: 'mag', brand: false, main: false },
-      { from: 'board', kind: 'notes', notes: '别闪' },
-      { from: 'board', kind: 'style', styleId: 'main', brand: false, main: true },
+      { kind: 'style', styleId: 'brand', brand: true, main: false },
+      { kind: 'style', styleId: 'unknown', brand: null, main: false },
+      { kind: 'notes', notes: ' 别闪 ' },
+      { kind: 'style', styleId: 'main', brand: false, main: true },
     ]
     const styles = {
       brand: view('brand', { brand: true }),
       unknown: view('unknown', { brand: null, look: null, problem: '连不上' }),
-      mag: view('mag', { name: '杂志' }),
       main: view('main', {}),
     }
-    expect(styleDraftOf(layers, styles)).toBe('讲录屏\n\nmag 的长相\n\n别闪\n\nmain 的长相')
+    expect(styleDraftOf(layers, styles)).toBe('别闪\n\nmain 的长相')
     expect(styleDraftOf(layers.slice(0, 2), styles)).toBe('')
   })
 })

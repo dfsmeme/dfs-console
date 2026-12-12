@@ -15,9 +15,17 @@ export {
   readAssetPick,
 } from './asset-pick.ts'
 export type {
-  CreateUploadBody,
-  CreateUploadResponse,
+  CreateUploadBatchBody,
+  CreateUploadBatchResponse,
+  UploadBatchCounts,
+  UploadBatchesResponse,
+  UploadBatchItemsResponse,
+  UploadBatchState,
+  UploadBatchSummary,
+  UploadClaimResponse,
+  UploadEvent,
   UploadFailure,
+  UploadItemInput,
   UploadPatchResponse,
   UploadSession,
   UploadState,
@@ -170,6 +178,8 @@ export {
   ROOT_ENGINE_DIR,
   withProjectEngine,
 } from './engines.ts'
+export * from './error-detail.ts'
+export * from './file-kinds.ts'
 export {
   HOST_API_PREFIX,
   HOST_CARDS_PATH,
@@ -265,6 +275,7 @@ export {
   PLUGIN_CACHE_DIR_ENV,
   PLUGIN_CARD_QUERY,
   PLUGIN_DATA_DIR_ENV,
+  PLUGIN_DEVICE_HEADER,
   PLUGIN_HOST_URL_ENV,
   PLUGIN_MANIFEST_FILE,
   PLUGIN_OWNER_QUERY,
@@ -320,6 +331,7 @@ export {
   projectDeleteErrorReason,
   projectDeleteOnly,
 } from './project-delete.ts'
+export * from './project-file-drag.ts'
 export {
   RENDER_NAME_PATTERN,
   RENDER_NOTE_LIMIT,
@@ -339,6 +351,7 @@ export {
   SettingValue,
   settingNumberText,
 } from './settings.ts'
+export * from './shotlist.ts'
 export * from './stages.ts'
 export {
   LocalStorageConfig,

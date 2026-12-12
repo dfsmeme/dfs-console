@@ -48,10 +48,20 @@ export function descendsFrameDir(name: string) {
   return !name.startsWith('.') && !FRAME_SKIPPED_DIRS.has(name)
 }
 
-export function isFrameFile(rel: string) {
+const FRAME_VIEWER_SKIPPED_DIRS = new Set(['node_modules', 'renders'])
+
+function frameFileUnder(rel: string, skipped: ReadonlySet<string>) {
   const segments = rel.split(/[\\/]/).filter(Boolean)
   if (segments.some((segment) => segment.startsWith('.'))) return false
-  return segments.length > 0 && !segments.slice(0, -1).some((segment) => FRAME_SKIPPED_DIRS.has(segment))
+  return segments.length > 0 && !segments.slice(0, -1).some((segment) => skipped.has(segment))
+}
+
+export function isFrameFile(rel: string) {
+  return frameFileUnder(rel, FRAME_SKIPPED_DIRS)
+}
+
+export function isFrameViewerFile(rel: string) {
+  return frameFileUnder(rel, FRAME_VIEWER_SKIPPED_DIRS)
 }
 
 export function watchFrameFiles(options: Pick<SourceWatchOptions, 'dir' | 'debounceMs' | 'onChange'>): Watching {

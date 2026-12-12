@@ -1,4 +1,4 @@
-import { bothOf, copyOf, type LocalizedText, localized, shotOfMarker } from '@dfs/contracts'
+import { bothOf, copyOf, type LocalizedText, localized, motionOfMarker, shotOfMarker } from '@dfs/contracts'
 import type { JsxSource } from '@/pick/sources'
 import { tracksCopy } from '../copy/timeline/tracks'
 import type { ObservedElement, Span } from './observed'
@@ -71,7 +71,7 @@ export function matchesPanel(range: Span, panels: readonly Span[]) {
 
 export function isOnTrack(element: TimelineElement, children: readonly TimelineElement[], panels: readonly Span[]) {
   if (element.kind !== 'sequence') return true
-  if (shotOfMarker(element.name)) return false
+  if (shotOfMarker(element.name) || motionOfMarker(element.name)) return false
   if (children.some((child) => child.kind === 'sequence')) return false
   if (element.name === '' && children.length > 0) return false
   return !matchesPanel(element, panels)

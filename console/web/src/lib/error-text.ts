@@ -1,8 +1,6 @@
-import { copyOf } from '@dfs/contracts'
-import { withDetail } from '../../../shared/error-detail'
+import { copyOf, withDetail } from '@dfs/contracts'
+import type { AgentFailure } from '../../../shared/api'
 import { errorTextCopy } from '../copy/lib/error-text'
-
-export { errorParts } from '../../../shared/error-detail'
 
 const CHINESE = /\p{Script=Han}/u
 
@@ -11,5 +9,32 @@ export const TURN_FAILED = (): string => copyOf(errorTextCopy).turnFailed
 export function turnErrorText(error: string) {
   const [first = '', ...rest] = error.split('\n')
   if (CHINESE.test(first)) return [copyOf(errorTextCopy).failedWith(TURN_FAILED(), first), ...rest].join('\n')
-  return withDetail(copyOf(errorTextCopy).failedResend(TURN_FAILED()), error)
+  return withDetail(TURN_FAILED(), error)
+}
+
+export function failureTitle(failure: AgentFailure) {
+  if (failure.reason) return failure.reason
+  const copy = copyOf(errorTextCopy)
+  const title = copy.kinds[failure.kind](failure.service ?? copy.service)
+  const statusShown = failure.status !== null && failure.kind !== 'contextWindow' && failure.kind !== 'exited'
+  return statusShown ? `${title}${copy.status(failure.status)}` : title
+}
+
+export function failureDetail(error: string, failure: AgentFailure, retries = 0) {
+  const copy = copyOf(errorTextCopy)
+  const lines = error.split('\n')
+  const raw = failure.reason && lines[0]?.trim() === failure.reason ? lines.slice(1).join('\n') : error
+  return [
+    raw.trim(),
+    failure.detail ?? '',
+    copy.kind(failure.kind, failure.retryable),
+    retries ? copy.retried(retries) : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+export function failureText(error: string, failure: AgentFailure | undefined, retries = 0) {
+  if (!failure) return turnErrorText(error)
+  return withDetail(failureTitle(failure), failureDetail(error, failure, retries))
 }

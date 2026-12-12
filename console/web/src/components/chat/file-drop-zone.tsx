@@ -1,7 +1,8 @@
-import { hasDragRef } from '@dfs/contracts'
-import { FileUp, MessageSquarePlus, Upload } from 'lucide-react'
+import { hasDragRef, hasProjectFileDrag } from '@dfs/contracts'
+import { isFileDrag } from '@dfs/ui/lib/file-drop-guard'
+import { FileSymlink, FileUp, MessageSquarePlus, Upload } from 'lucide-react'
 import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { isFileDrag, type Received, splitTransfer } from '@/lib/file-drop'
+import { type Received, splitTransfer } from '@/lib/file-drop'
 import { activeRefDrag } from '@/lib/ref-drag'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy } from '../../lib/language'
@@ -13,10 +14,11 @@ function movedWithin(event: DragEvent<HTMLElement>) {
 
 const STALE_DRAG_MS = 1000
 
-export type DropKind = 'ref' | 'files'
+export type DropKind = 'ref' | 'project-file' | 'files'
 
 export function dropKindOf(types: ReadonlyArray<string> | undefined | null): DropKind | null {
   if (hasDragRef(types)) return 'ref'
+  if (types && hasProjectFileDrag(types)) return 'project-file'
   if (isFileDrag(types)) return 'files'
   return null
 }
@@ -24,9 +26,11 @@ export function dropKindOf(types: ReadonlyArray<string> | undefined | null): Dro
 export function useDropZone({
   onFiles,
   onRef,
+  onProjectFiles,
 }: {
   onFiles: (received: Received) => void
   onRef: (transfer: DataTransfer) => void
+  onProjectFiles: (transfer: DataTransfer) => void
 }) {
   const [active, setActive] = useState<DropKind | null>(null)
   const stale = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -63,10 +67,11 @@ export function useDropZone({
         event.preventDefault()
         setActive(null)
         if (kind === 'ref') onRef(event.dataTransfer)
+        else if (kind === 'project-file') onProjectFiles(event.dataTransfer)
         else onFiles(splitTransfer(event.dataTransfer))
       },
     }),
-    [onFiles, onRef],
+    [onFiles, onRef, onProjectFiles],
   )
   return { active, handlers }
 }
@@ -74,9 +79,17 @@ export function useDropZone({
 export function FileDropOverlay({ kind, upload }: { kind: DropKind; upload: boolean }) {
   const copy = useCopy(fileReceiverCopy)
   const label = kind === 'ref' ? (activeRefDrag()?.ref.label ?? null) : null
-  const Icon = kind === 'ref' ? MessageSquarePlus : upload ? Upload : FileUp
+  const Icon = kind === 'ref' ? MessageSquarePlus : kind === 'project-file' ? FileSymlink : upload ? Upload : FileUp
   const title =
-    kind === 'ref' ? (label ? copy.dropRef(label) : copy.dropRefUnnamed) : upload ? copy.dropUpload : copy.dropPaths
+    kind === 'ref'
+      ? label
+        ? copy.dropRef(label)
+        : copy.dropRefUnnamed
+      : kind === 'project-file'
+        ? copy.dropProjectFiles
+        : upload
+          ? copy.dropUpload
+          : copy.dropPaths
   return (
     <div
       data-file-drop={kind}

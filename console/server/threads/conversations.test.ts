@@ -92,6 +92,7 @@ describe('对话', () => {
         model: 'haiku',
         permissionMode: 'supervised',
         traits: { effort: null, fast: false, ultracode: false },
+        onPreparing: expect.any(Function),
       },
     ])
     expect(events(thread.id).map((event) => [event.kind, event.data])).toEqual([
@@ -178,6 +179,22 @@ describe('对话', () => {
       effort: 'high',
     })
     expect(conversations.defaults().efforts).toEqual({ codex: 'high' })
+  })
+
+  it('助手说在准备（Codex 回填）：发消息不等它准备好就回，准备完接着跑；准备失败记在这一轮上', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    let fail = (_error: Error) => {}
+    session.preparing = new Promise<void>((_resolve, reject) => {
+      fail = reject
+    })
+    const sent = await conversations.send(thread.id, '再来')
+    expect(sent.delivery).toBe('turn')
+    expect(conversations.summary(conversations.get(thread.id)).state).toBe('running')
+    fail(Object.assign(new Error('Codex 启动时退出了'), { failure: { kind: 'startup', retryable: false } }))
+    await until(() => events(thread.id).find((event) => event.kind === 'turn' && event.data.type === 'failed'))
+    const failed = events(thread.id).find((event) => event.kind === 'turn' && event.data.type === 'failed')
+    expect(failed?.data).toMatchObject({ error: 'Codex 启动时退出了', failure: { kind: 'startup' } })
   })
 
   it('一轮没结束不能再发；结束后可以接着发，用 resume 不重新开会话', async () => {
@@ -383,12 +400,154 @@ describe('服务重启', () => {
     expect(tail.map((event) => event.data)).toEqual([
       { state: 'resolved', decision: 'expired', feedback: null },
       { type: 'notice', tone: 'warning', text: RESTART_APPROVAL_NOTICE() },
-      { type: 'failed', error: RESTART_TURN_ERROR() },
+      {
+        type: 'failed',
+        error: RESTART_TURN_ERROR(),
+        failure: expect.objectContaining({ reason: RESTART_TURN_ERROR() }),
+      },
     ])
     restarted.recover()
     expect(events(thread.id).slice(-3)).toEqual(tail)
     await restarted.send(thread.id, '接着做')
     expect(provider.sessions.at(-1)?.ctx).toMatchObject({ resume: true, providerSessionId: 'session-1' })
+    await restarted.shutdown()
+  })
+})
+
+describe('出错和自动重试', () => {
+  const BARE_400 = '{"error":{"message":"Bad Request","type":null,"code":null,"param":null},"status":400}'
+  let retrying: Conversations
+
+  beforeEach(() => {
+    retrying = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+      retryDelays: [10, 10, 10, 10, 10],
+    })
+  })
+
+  afterEach(() => retrying.shutdown())
+
+  async function failingThread() {
+    const thread = await retrying.create(PROJECT, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'supervised',
+      text: '调研',
+    })
+    return { thread, session: provider.sessions.at(-1) as FakeSession }
+  }
+
+  const turnData = (threadId: string) =>
+    events(threadId)
+      .filter((event) => event.kind === 'turn')
+      .map((event) => event.data)
+
+  it('能重试的错误：这一轮不结束，隔一会儿在原会话上发固定的话接着做；接着做成了只留一行小字', async () => {
+    const { thread, session } = await failingThread()
+    const turnId = session.turns[0].turnId
+    session.ctx.sink.turnEnded({ status: 'failed', error: BARE_400 })
+    expect(turnData(thread.id).at(-1)).toMatchObject({
+      type: 'retrying',
+      attempt: 1,
+      max: 5,
+      waiting: true,
+      error: BARE_400,
+      failure: { kind: 'badRequest', retryable: true },
+    })
+    expect(retrying.summary(retrying.get(thread.id)).state).toBe('running')
+    await until(() => session.turns.length === 2)
+    expect(session.turns[1]).toMatchObject({
+      turnId: `${turnId}:retry1`,
+      text: '上一轮因为出错中断了，从中断的地方接着做',
+    })
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'retrying', attempt: 1, waiting: false })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'completed', retries: 1, failure: { kind: 'badRequest' } })
+    expect(events(thread.id).filter((event) => event.kind === 'item' && event.data.type === 'user')).toHaveLength(1)
+  })
+
+  it('5 次都失败才写出错，带最后的错误和重试次数', async () => {
+    const { thread, session } = await failingThread()
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      session.ctx.sink.turnEnded({ status: 'failed', error: 'read ECONNRESET' })
+      await until(() => session.turns.length === attempt + 1)
+    }
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'read ECONNRESET' })
+    expect(turnData(thread.id).at(-1)).toMatchObject({
+      type: 'failed',
+      error: 'read ECONNRESET',
+      retries: 5,
+      failure: { kind: 'network' },
+    })
+    expect(retrying.summary(retrying.get(thread.id)).state).not.toBe('running')
+  })
+
+  it.each([
+    ['登录失效', 'HTTP 401 Unauthorized'],
+    ['额度用完', '{"error":{"code":"insufficient_quota"}}'],
+    ['超出上下文', '{"error":{"code":"context_length_exceeded"}}'],
+    [
+      '带具体原因的 400',
+      '{"error":{"message":"bad param","type":"invalid_request_error","param":"input"},"status":400}',
+    ],
+  ])('%s不重试', async (_name, error) => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error })
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'failed', error })
+    expect(turnData(thread.id).at(-1)).not.toHaveProperty('retries')
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(session.turns).toHaveLength(1)
+  })
+
+  it('等着重试时停止：立即停，写出错；没跑的那次不算', async () => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
+    await retrying.stop(thread.id)
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'failed', error: 'Overloaded', retries: 0 })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(session.turns).toHaveLength(1)
+    expect(session.stops).toBe(0)
+  })
+
+  it('重试中途被停下：记成出错（不是已停止），带上原来的错误', async () => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
+    await until(() => session.turns.length === 2)
+    await retrying.stop(thread.id)
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'failed', error: 'Overloaded', retries: 1 })
+  })
+
+  it('等着重试时发了新消息：先结束这一轮，再照常发出', async () => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
+    const sent = await retrying.send(thread.id, { text: '换个方向' }, { steer: true })
+    expect(sent.delivery).toBe('turn')
+    expect(turnData(thread.id).slice(-3)).toMatchObject([
+      { type: 'retrying' },
+      { type: 'failed', error: 'Overloaded' },
+      { type: 'started' },
+    ])
+    expect(session.turns.at(-1)).toMatchObject({ text: '换个方向' })
+  })
+
+  it('助手中途的错误提示也带归类', async () => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.item('error:1', { type: 'notice', tone: 'error', text: BARE_400 })
+    await until(() => events(thread.id).some((event) => event.itemId === 'error:1'))
+    expect(events(thread.id).find((event) => event.itemId === 'error:1')?.data).toMatchObject({
+      failure: { kind: 'badRequest' },
+    })
+  })
+
+  it('重启时还在等重试的一轮记成没做完', async () => {
+    const { thread, session } = await failingThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
+    const restarted = make()
+    restarted.recover()
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'failed', error: RESTART_TURN_ERROR() })
     await restarted.shutdown()
   })
 })

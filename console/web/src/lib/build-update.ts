@@ -1,5 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { ToastPrimitive } from '@/components/ui/toast'
+import { ToastPrimitive } from '@dfs/ui/components/ui/toast'
 import { BUILD_META } from '../../../shared/build'
 import { buildUpdateCopy } from '../copy/lib/build-update'
 import { useConsoleEvents } from './events'

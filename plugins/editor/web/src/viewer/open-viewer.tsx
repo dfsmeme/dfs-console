@@ -1,15 +1,15 @@
 import type { ViewOpenRequest } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { FileSearch } from 'lucide-react'
 import { useState } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
 import { embedded, openViewInHost } from '@/lib/host'
 import { repoPathOf } from '@/solo/sources'
 import { fileRangeOf } from '@/timeline/references'
 import { referenceKey, type TimelineItem } from '@/timeline/tracks'
 import type { MediaProject } from '../../../shared/api'
 import { openViewerCopy } from '../copy/viewer/open-viewer'
-import { useCopy } from '../lib/language'
 import { fileKindOf, NOT_EMBEDDED_VIEWER, viewerOpenRequest } from './viewer'
 
 export function viewerRequestFor(project: MediaProject, item: TimelineItem, publicPath: string) {

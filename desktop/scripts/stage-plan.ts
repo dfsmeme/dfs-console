@@ -263,14 +263,7 @@ export function unusedPackages(nodeModules: string) {
   return found
 }
 
-const CONSOLE_RUNTIME = [
-  'package.json',
-  'THIRD_PARTY_NOTICES.md',
-  'web',
-  'web/index.html',
-  'web/src',
-  'web/src/index.css',
-]
+const CONSOLE_RUNTIME = ['package.json', 'THIRD_PARTY_NOTICES.md', 'web', 'web/index.html']
 
 export function thirdPartyListOf(edition: Edition) {
   return edition === 'release' ? 'console/dist-release/web/third-party.json' : 'console/dist/third-party.json'

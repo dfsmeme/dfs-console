@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { killChildTree, spawnCommand } from '@dfs/contracts/process'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 
 const say = () => agentCopy(checksText)
@@ -17,6 +17,13 @@ export interface PageSize {
 
 type Listener = (params: Record<string, unknown>) => void
 
+interface ExceptionDetails {
+  text?: string
+  exception?: { description?: string }
+}
+
+const REPORT_LIMIT = 300
+
 export class ChromePage {
   readonly #child: ChildProcess
   readonly #socket: WebSocket
@@ -25,6 +32,7 @@ export class ChromePage {
   readonly #listeners = new Map<string, Set<Listener>>()
   #next = 1
   #closed = false
+  #lastReport: string | null = null
 
   constructor(child: ChildProcess, socket: WebSocket, profile: string) {
     this.#child = child
@@ -33,6 +41,29 @@ export class ChromePage {
     socket.addEventListener('message', (event) => this.#receive(String(event.data)))
     socket.addEventListener('close', () => this.#fail(say().k85))
     child.once('exit', () => this.#fail(say().k84))
+    this.on('Runtime.exceptionThrown', (params) => {
+      const details = params.exceptionDetails as ExceptionDetails | undefined
+      this.#report(details?.exception?.description ?? details?.text)
+    })
+    this.on('Runtime.consoleAPICalled', (params) => {
+      if (params.type !== 'error' && params.type !== 'warning') return
+      const args = Array.isArray(params.args) ? (params.args as { value?: unknown; description?: string }[]) : []
+      this.#report(args.map((arg) => arg.description ?? String(arg.value ?? '')).join(' '))
+    })
+    this.on('Log.entryAdded', (params) => {
+      const entry = params.entry as { level?: string; text?: string; url?: string } | undefined
+      if (entry?.level !== 'error' && entry?.level !== 'warning') return
+      this.#report(entry.url ? `${entry.text ?? ''} ${entry.url}` : entry.text)
+    })
+  }
+
+  #report(text: string | undefined) {
+    const line = text?.trim().split('\n')[0]?.slice(0, REPORT_LIMIT)
+    if (line) this.#lastReport = line
+  }
+
+  get lastReport() {
+    return this.#lastReport
   }
 
   #receive(text: string) {
@@ -95,7 +126,7 @@ export class ChromePage {
   async evaluate<T>(expression: string, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
     const result = await this.send<{
       result?: { value?: unknown }
-      exceptionDetails?: { text?: string; exception?: { description?: string } }
+      exceptionDetails?: ExceptionDetails
     }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs)
     if (result.exceptionDetails) {
       const detail = result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? say().k80
@@ -177,6 +208,7 @@ export async function openPage(executable: string, tempDir: string, size: PageSi
     const page = new ChromePage(child, socket, profile)
     await page.send('Runtime.enable')
     await page.send('Page.enable')
+    await page.send('Log.enable')
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: size.width,
       height: size.height,

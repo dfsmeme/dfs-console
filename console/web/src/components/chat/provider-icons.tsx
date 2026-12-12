@@ -1,6 +1,6 @@
+import { cn } from '@dfs/ui/lib/utils'
 import { type SVGProps, useId } from 'react'
 import { useSetting } from '@/lib/settings'
-import { cn } from '@/lib/utils'
 import { type ProviderId, providerSettingKey } from '../../../../shared/api'
 
 type IconProps = SVGProps<SVGSVGElement>

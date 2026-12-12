@@ -1,6 +1,6 @@
 import { type EngineProject, noEngineName } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
-import { agentCopy } from '../agent-language.ts'
 import { checksText } from '../agent-text/checks.ts'
 import { toolTitlesCopy } from '../copy/tool-titles.ts'
 import type { CheckJob, CheckJobRequest, CheckManager } from './manager.ts'

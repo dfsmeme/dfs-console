@@ -1,16 +1,18 @@
 import { CLIMB_SEVERITY_NAMES, CLIMB_STATUS_NAMES, climbRoundName, copyOf, type HostClimbIssue } from '@dfs/contracts'
+import { type Choice, ChoiceSelect } from '@dfs/ui/components/choice-select'
+import { Notice } from '@dfs/ui/components/notice'
+import { Field, Side } from '@dfs/ui/components/side'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { errorFailure, UNREACHABLE } from '@dfs/ui/lib/failure'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Check, CheckCheck, PencilLine, RotateCcw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { type Choice, ChoiceSelect } from '@/components/choice-select'
-import { Notice } from '@/components/notice'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import { type ClimbWriteResponse, fetchClimb, postAdopt, postClimbDecision } from '@/lib/api'
-import { errorFailure, UNREACHABLE } from '@/lib/failure'
-import { cn } from '@/lib/utils'
 import type { StoryboardState, WriteResponse } from '../../../shared/api'
 import type {
   ClimbBrief,
@@ -20,8 +22,6 @@ import type {
   ProposalPanelView,
 } from '../../../shared/climb'
 import { climbSideCopy } from '../copy/board/climb-side'
-import { useCopy } from '../lib/language'
-import { Field, Side } from './side'
 import type { WriteNotice } from './use-board'
 
 function keyed<T>(values: readonly T[], text: (value: T) => string) {
@@ -36,11 +36,9 @@ function keyed<T>(values: readonly T[], text: (value: T) => string) {
 
 const SEVERITY_TONE = { critical: 'error', major: 'warning', minor: 'secondary' } as const
 
-function secondsText(panel: Pick<ProposalPanelView, 'seconds' | 'fixedSeconds'>) {
+function secondsText(panel: Pick<ProposalPanelView, 'seconds'>) {
   if (panel.seconds === null) return ''
-  return panel.fixedSeconds
-    ? copyOf(climbSideCopy).seconds(panel.seconds)
-    : copyOf(climbSideCopy).aboutSeconds(panel.seconds)
+  return copyOf(climbSideCopy).aboutSeconds(panel.seconds)
 }
 
 export function roundChoices(climb: ClimbBrief): Choice[] {
@@ -91,8 +89,6 @@ function PanelBlock({
   const copy = useCopy(climbSideCopy)
 
   const editing = edit !== null && onEdit !== null
-  const shotEdit = (at: number, field: 'motion' | 'transition', value: string) =>
-    onEdit?.({ ...edit, shots: { ...edit?.shots, [String(at)]: { ...edit?.shots?.[String(at)], [field]: value } } })
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-testid="climb-panel">
       <div className="flex min-w-0 items-baseline gap-1.5 text-sm">
@@ -110,7 +106,7 @@ function PanelBlock({
         ) : (
           <span className="min-w-0 truncate">{panel.name}</span>
         )}
-        {secondsText(panel) && !(editing && panel.fixedSeconds) ? (
+        {secondsText(panel) ? (
           <span className="ms-auto shrink-0 text-muted-foreground text-xs tabular-nums">{secondsText(panel)}</span>
         ) : null}
       </div>
@@ -119,21 +115,6 @@ function PanelBlock({
           {keyed(panel.lines, (line) => line).map(({ value, key }) => (
             <p key={key}>{value}</p>
           ))}
-        </Line>
-      ) : editing && panel.fixedSeconds ? (
-        <Line label={copy.seconds2}>
-          <Input
-            size="sm"
-            type="number"
-            min={0.5}
-            step={0.5}
-            value={edit.seconds === undefined ? (panel.seconds ?? '') : (edit.seconds ?? '')}
-            aria-label={copy.seconds2}
-            onChange={(event) => {
-              const value = Number(event.target.value)
-              onEdit({ ...edit, seconds: event.target.value === '' || !(value > 0) ? null : value })
-            }}
-          />
         </Line>
       ) : null}
       <Line label={copy.visual}>
@@ -155,45 +136,6 @@ function PanelBlock({
               {material.label}
             </p>
           ))}
-        </Line>
-      ) : null}
-      {panel.shots.length ? (
-        <Line label={copy.shots}>
-          <ol className="flex flex-col gap-1.5">
-            {panel.shots.map((shot, at) => (
-              <li key={shot.number} className="flex flex-col gap-1">
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {shot.number}
-                  {shot.seconds !== null ? copy.aboutShot(shot.seconds) : ''}
-                  {shot.lines.length && panel.shots.length > 1 ? ` · ${shot.lines.join('')}` : ''}
-                </span>
-                {editing ? (
-                  <>
-                    <Input
-                      size="sm"
-                      value={edit.shots?.[String(at)]?.motion ?? shot.motion}
-                      placeholder={copy.motion}
-                      aria-label={copy.motionOf(shot.number)}
-                      onChange={(event) => shotEdit(at, 'motion', event.target.value)}
-                    />
-                    <Input
-                      size="sm"
-                      value={edit.shots?.[String(at)]?.transition ?? shot.transition}
-                      placeholder={copy.transition}
-                      aria-label={copy.transitionOf(shot.number)}
-                      onChange={(event) => shotEdit(at, 'transition', event.target.value)}
-                    />
-                  </>
-                ) : (
-                  <span>
-                    {shot.motion || '—'}
-                    <span className="text-muted-foreground"> {copy.dotTransition} </span>
-                    {shot.transition || '—'}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ol>
         </Line>
       ) : null}
     </div>

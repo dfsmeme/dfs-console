@@ -7,22 +7,23 @@ import { AgentFrames, type AgentFramesDeps, GRAB_LIMIT, settleAt, shotTargets } 
 import type { ShotGroup } from './checks/shots.ts'
 import type { GrabRequest } from './frames/grabber.ts'
 
-function group(number: string, from: number, to: number, panelId = `p${number.split('.')[0]}`): ShotGroup {
+function group(number: string, from: number, to: number, panel = 1): ShotGroup {
   return {
     key: `shot:${number}`,
     code: `shot:s${number}`,
     kind: 'shot',
-    title: `镜头 ${number}`,
+    title: `第 ${number} 个镜头`,
     short: number,
-    panelId,
+    panelId: `p${panel}`,
     shotId: `s${number}`,
     number,
+    panels: [{ id: `p${panel}`, number: panel }],
     from,
     to,
   }
 }
 
-const groups = [group('1.1', 0, 3), group('1.2', 3, 3.6), group('2.1', 3.6, 8)]
+const groups = [group('1', 0, 3), group('2', 3, 3.6), group('3', 3.6, 8, 2)]
 
 describe('镜头停住的那一刻', () => {
   it('镜头结束前 0.5 秒，不到 1 秒的镜头取中间', () => {
@@ -31,16 +32,16 @@ describe('镜头停住的那一刻', () => {
     expect(settleAt({ from: 7, to: 8 }, 8)).toBe(7.5)
   })
 
-  it('镜头号、粗分镜号都能认，认不出时列出能截的', () => {
-    const found = shotTargets(groups, 8, ['1', '2.1'])
+  it('第几个镜头、第几条分镜都能认，认不出时列出能截的', () => {
+    const found = shotTargets(groups, 8, ['第 1 条', '3'])
     expect(found.ok && found.targets).toEqual([
-      { seconds: 2.5, shot: '镜头 1.1' },
-      { seconds: 3.3, shot: '镜头 1.2' },
-      { seconds: 7.5, shot: '镜头 2.1' },
+      { seconds: 2.5, shot: '第 1 个镜头' },
+      { seconds: 3.3, shot: '第 2 个镜头' },
+      { seconds: 7.5, shot: '第 3 个镜头' },
     ])
-    const missing = shotTargets(groups, 8, ['9.9'])
+    const missing = shotTargets(groups, 8, ['9'])
     expect(missing.ok).toBe(false)
-    expect(!missing.ok && missing.error).toContain('能查的：1.1（s1.1）')
+    expect(!missing.ok && missing.error).toContain('能查的：第 1 个镜头（s1）')
   })
 })
 
@@ -105,13 +106,13 @@ describe('助手截帧', () => {
   })
 
   it('给了镜头时找镜头，秒也写上在哪个镜头；某一张出错不影响别的', async () => {
-    const result = await new AgentFrames(deps).grab({ composition: null, seconds: [4], shots: ['1.2', '2.1'] }, null)
+    const result = await new AgentFrames(deps).grab({ composition: null, seconds: [4], shots: ['2', '3'] }, null)
     expect(discovered).toEqual([null])
     if (!result.ok) throw new Error(result.error)
     expect(result.frames.map((frame) => [frame.seconds, frame.shot, frame.result.ok])).toEqual([
-      [4, '镜头 2.1', true],
-      [3.3, '镜头 1.2', false],
-      [7.5, '镜头 2.1', true],
+      [4, '第 3 个镜头', true],
+      [3.3, '第 2 个镜头', false],
+      [7.5, '第 3 个镜头', true],
     ])
   })
 
@@ -139,10 +140,10 @@ describe('助手截帧', () => {
   it('镜头展开后超过上限时说明', async () => {
     deps.discover = async () => ({
       ok: true,
-      groups: Array.from({ length: GRAB_LIMIT }, (_, index) => group(`1.${index + 1}`, index, index + 1)),
+      groups: Array.from({ length: GRAB_LIMIT }, (_, index) => group(`${index + 1}`, index, index + 1)),
       duration: GRAB_LIMIT,
     })
-    const result = await new AgentFrames(deps).grab({ composition: null, seconds: [0], shots: ['1'] }, null)
+    const result = await new AgentFrames(deps).grab({ composition: null, seconds: [0], shots: ['第 1 条'] }, null)
     expect(!result.ok && result.error).toContain(`一次最多截 ${GRAB_LIMIT} 张，这次要 ${GRAB_LIMIT + 1} 张`)
     expect(grabs).toEqual([])
   })

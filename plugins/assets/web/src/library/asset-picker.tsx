@@ -1,29 +1,30 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetPickMedia, copyOf } from '@dfs/contracts'
+import { AreaLoading } from '@dfs/ui/components/area-loading'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import type { PickedFile } from '@dfs/ui/lib/pick-files'
 import { HardDriveUpload, TriangleAlert, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { AreaLoading } from '@/components/area-loading'
-import { ErrorText } from '@/components/error-text'
 import { KindDot } from '@/components/kind-badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { toastManager } from '@/components/ui/toast'
-import { fetchAsset, useServerEvent, useStorageMoving } from '@/lib/api'
+import { fetchAsset, useStorageMoving } from '@/lib/api'
 import { formatDuration } from '@/lib/format'
 import { listenPickSession, PickSessions, pickable, pickedOf, sendPickCancel, sendPicked } from '@/lib/pick-session'
-import { type PickedFile, uploadQueue, useUploads } from '@/lib/uploads'
+import { uploadClient } from '@/lib/upload-client'
 import { readViewState, type ViewState } from '@/lib/view-state'
-import type { AssetItem } from '../../../shared/api'
+import type { AssetItem, UploadSession } from '../../../shared/api'
 import { DEFAULT_ORDER } from '../../../shared/asset-sort'
 import { assetPickerCopy } from '../copy/library/asset-picker'
-import { useCopy } from '../lib/language'
 import { AssetVisual } from './asset-card'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
-import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, useAssetList, usePendingUploads } from './library'
+import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, useAssetList } from './library'
 import { listEmpty } from './list-count'
-import { UploadPanel } from './upload-panel'
+import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 
 const sessions = new PickSessions()
 listenPickSession(sessions)
@@ -74,8 +75,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
   const [state, setState] = useState<ViewState>(() => readViewState(location.search))
   const update = useCallback((patch: Partial<ViewState>) => setState((current) => ({ ...current, ...patch })), [])
   const { list, error, refresh } = useAssetList(state, DEFAULT_ORDER)
-  const items = useUploads()
-  const { pending, refresh: refreshPending } = usePendingUploads()
+  const hasUploads = useHasUploads()
   const moving = useStorageMoving()
   const open = useSessionOpen()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -109,17 +109,14 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
     [media, pick],
   )
 
-  useEffect(() => {
-    uploadQueue.onDone = (item) => {
-      refreshPending()
-      if (item.assetId && sessions.claims(item.key)) pickById(item.assetId, true)
-    }
-  }, [refreshPending, pickById])
+  const claimDone = useCallback(
+    (item: UploadSession) => {
+      if (item.assetId && sessions.claims(item.id)) pickById(item.assetId, true)
+    },
+    [pickById],
+  )
 
-  useServerEvent('storage', (event) => {
-    if (event.moving) uploadQueue.hold()
-    else uploadQueue.wake()
-  })
+  useEffect(() => uploadClient.center.onDone(claimDone), [claimDone])
 
   const refreshList = useRef(refresh)
   refreshList.current = refresh
@@ -141,14 +138,19 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
 
   const addFiles = (files: PickedFile[]) => {
     if (!files.length) return
-    const before = new Set(uploadQueue.items().map((item) => item.key))
-    uploadQueue.add(files, state.project)
-    sessions.track(
-      uploadQueue
-        .items()
-        .map((item) => item.key)
-        .filter((key) => !before.has(key)),
-    )
+    const requestId = `pick-${Date.now()}`
+    uploadClient
+      .submit(files, { kind: 'pick', projectId: state.project, requestId })
+      .then(async ({ batchId, itemIds }) => {
+        sessions.track(itemIds.filter((id): id is string => id !== null))
+        await uploadClient.center.loadItems(batchId)
+        for (const item of uploadClient.center.snapshot().items[batchId] ?? []) {
+          if (item.state === 'done') claimDone(item)
+        }
+      })
+      .catch((caught: Error) =>
+        toastManager.add({ type: 'error', title: copyOf(assetPickerCopy).uploadFailed, description: caught.message }),
+      )
   }
 
   const kinds = media.includes('audio') || media.length === 0 ? ASSET_KINDS : ASSET_KINDS.filter((k) => k !== 'audio')
@@ -191,7 +193,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
       </div>
       <ScrollArea className="min-h-0 flex-1" fill={!list || empty === 'library' || empty === 'project'}>
         <div className="flex min-h-full flex-col">
-          {moving || (error && list) || items.length || pending.length ? (
+          {moving || (error && list) || hasUploads ? (
             <div className="flex flex-col gap-3 px-4 pt-4">
               {moving ? (
                 <Alert variant="warning">
@@ -207,13 +209,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
                   </AlertDescription>
                 </Alert>
               ) : null}
-              <UploadPanel
-                items={items}
-                pending={pending}
-                openLabel={copy.use}
-                onOpen={(id) => pickById(id, false)}
-                onPendingChanged={refreshPending}
-              />
+              <UploadsLine />
             </div>
           ) : null}
           {list === null && !error ? (
@@ -271,6 +267,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
           ) : null}
         </div>
       </ScrollArea>
+      <StandaloneUploads />
     </div>
   )
 }

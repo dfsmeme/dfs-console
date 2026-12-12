@@ -1,26 +1,28 @@
-import { ChevronLeft, ChevronRight, Ellipsis, PencilRuler, TriangleAlert } from 'lucide-react'
+import { AutoField } from '@dfs/ui/components/auto-field'
+import { Hint } from '@dfs/ui/components/hint'
+import { Field, Section, Side } from '@dfs/ui/components/side'
+import { CommentBox, VersionBar, VersionText } from '@dfs/ui/components/side-parts'
+import { Clamped } from '@dfs/ui/components/table-cells'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useArmed } from '@dfs/ui/lib/use-armed'
+import { ChevronLeft, ChevronRight, Ellipsis, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@/components/ui/menu'
 import { postRevert } from '@/lib/api'
-import { useArmed } from '@/lib/use-armed'
-import { frameCellRem, type PanelView, type StoryboardState, type WriteResponse } from '../../../shared/api'
+import type { PanelView, StoryboardState, UnreadView, WriteResponse } from '../../../shared/api'
 import { panelSideCopy } from '../copy/board/panel-side'
-import { useCopy } from '../lib/language'
-import { AutoField } from './auto-field'
-import { StageMarks } from './build-status'
 import { type CellKey, type Cells, isEditing, saveCell } from './cell-edit'
 import type { Comment } from './comments'
-import { type FoundPanel, linesOfText, neighbour, panelTitle, shotVoice, uncoveredText, voiceOf } from './format'
-import { FrameView } from './frame-view'
+import { type FoundPanel, linesOfText, neighbour, voiceOf } from './format'
 import { Materials } from './materials'
-import { Field, Section, Side } from './side'
-import { CommentBox, StatusLine, useVersions, VersionBar, VersionText } from './side-parts'
-import { PanelStyleFields, type Styles } from './style-fields'
-import { Clamped, EditCell } from './table-cells'
+import type { PanelShots } from './shot-ranges'
+import { ShotsLink } from './shots-link'
+import { useVersions } from './side-parts'
+import { EditCell } from './table-cells'
 import { ListenButton, TakeButton } from './take-button'
 import { hasTakes, NO_TAKES, type TakeScope } from './takes'
+import { SinceSeen } from './unread'
 import type { BoardOp, BoardWrite } from './use-board'
 
 function PanelMenu({
@@ -95,116 +97,6 @@ function PanelMenu({
   )
 }
 
-function SecondsField({
-  value,
-  version,
-  disabled,
-  onSave,
-}: {
-  value: number | null
-  version: number
-  disabled: boolean
-  onSave: (seconds: number | null, version: number) => Promise<WriteResponse | null>
-}) {
-  const copy = useCopy(panelSideCopy)
-
-  return (
-    <Field label={copy.seconds}>
-      <AutoField
-        oneLine
-        value={value === null ? '' : String(value)}
-        version={version}
-        disabled={disabled}
-        label={copy.seconds}
-        onSave={(text, base) => {
-          const seconds = Number(text)
-          return onSave(text.trim() === '' || !Number.isFinite(seconds) || seconds <= 0 ? null : seconds, base)
-        }}
-        testId="panel-seconds"
-      />
-    </Field>
-  )
-}
-
-function ShotList({
-  panel,
-  state,
-  onOpenShot,
-  onDesign,
-}: {
-  panel: PanelView
-  state: StoryboardState
-  onOpenShot: (id: string) => void
-  onDesign: () => void
-}) {
-  const copy = useCopy(panelSideCopy)
-
-  const left = uncoveredText(panel)
-  const thumb = `${frameCellRem('side', state.width, state.height)}rem`
-  return (
-    <Section title={copy.shots} meta={panel.shots.length ? copy.count(panel.shots.length) : null} testId="side-shots">
-      {panel.shots.length === 0 ? (
-        <div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm" data-testid="no-shots">
-          {copy.noShots}
-          <Button variant="outline" size="xs" onClick={onDesign}>
-            <PencilRuler />
-            {copy.design}
-          </Button>
-        </div>
-      ) : (
-        <ol className="flex flex-col gap-1" data-testid="panel-shots">
-          {panel.shots.map((shot) => (
-            <li key={shot.id}>
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-start gap-2 rounded-lg p-1 text-start text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => onOpenShot(shot.id)}
-                data-testid="panel-shot"
-              >
-                <span className="shrink-0" style={{ width: thumb }}>
-                  {shot.hasHtml ? (
-                    <FrameView
-                      shot={shot.id}
-                      frame={shot.frame}
-                      width={state.width}
-                      height={state.height}
-                      thumb
-                      className="rounded-md"
-                    />
-                  ) : (
-                    <span
-                      className="block rounded-md border border-dashed bg-muted/40"
-                      style={{ aspectRatio: `${state.width} / ${state.height}` }}
-                    />
-                  )}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium tabular-nums">{shot.number}</span>
-                    <StageMarks panel={shot} />
-                  </span>
-                  <span className="line-clamp-2 whitespace-pre-line text-muted-foreground text-xs wrap-anywhere">
-                    {shotVoice(panel, shot) || copy.noVoice}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
-      {panel.shots.length && left.length ? (
-        <p className="flex gap-1 text-warning-foreground text-xs" data-testid="uncovered">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 wrap-anywhere">
-            {left.length} {copy.uncovered}
-            {left.map((text) => copy.quoted(text)).join('')}
-          </span>
-        </p>
-      ) : null}
-    </Section>
-  )
-}
-
 function SideTakes({ lines, onPlay }: { lines: PanelView['lines']; onPlay: (line: string) => void }) {
   const copy = useCopy(panelSideCopy)
 
@@ -265,41 +157,35 @@ function PanelName({ found, disabled, write }: { found: FoundPanel; disabled: bo
 export function PanelSide({
   found,
   state,
-  styles,
+  shots,
   disabled,
   composing,
   write,
   run,
   onOpen,
-  onOpenShot,
   onAdd,
   onDesign,
   onClose,
   onComment,
   onSend,
-  onSaveStyle,
   onTakes,
-  styleOpen,
-  onStyleOpen,
+  sinceSeen,
 }: {
   found: FoundPanel
   state: StoryboardState
-  styles: Styles
+  shots: PanelShots | null
   disabled: boolean
   composing: boolean
   write: BoardWrite
   run: (action: () => Promise<WriteResponse>) => Promise<WriteResponse | null>
   onOpen: (panel: string) => void
-  onOpenShot: (shot: string) => void
   onAdd: (after: string) => void
   onDesign: () => void
   onClose: () => void
   onComment: (comment: Omit<Comment, 'id'>) => void
   onSend: (comment: Omit<Comment, 'id'>) => Promise<boolean>
-  onSaveStyle: (look: string) => void
   onTakes: (scope: TakeScope) => void
-  styleOpen: boolean
-  onStyleOpen: (open: boolean) => void
+  sinceSeen: UnreadView | null
 }) {
   const copy = useCopy(panelSideCopy)
 
@@ -310,8 +196,7 @@ export function PanelSide({
     write([{ op: 'update_panel', id: panel.id, version, ...patch }], label, { quietConflict: true })
   const previous = neighbour(state.panels, panel.id, -1)
   const next = neighbour(state.panels, panel.id, 1)
-  const missing = panel.refs.filter((ref) => ref.missing)
-  const title = panelTitle(state.panels, panel.id)
+  const missing = panel.materials.flatMap((material) => (material.state?.missing ? [material.state] : []))
 
   return (
     <Side
@@ -355,7 +240,8 @@ export function PanelSide({
         </>
       }
     >
-      <StatusLine item={panel} state={state} />
+      <ShotsLink shots={shots} className="w-fit text-muted-foreground" />
+      <SinceSeen unread={sinceSeen} />
       <VersionBar
         versions={versions}
         viewing={viewing}
@@ -380,7 +266,6 @@ export function PanelSide({
       <CommentBox
         target={panel.id}
         label={copy.thisPanel}
-        spot={null}
         composing={composing}
         onComment={onComment}
         onSend={onSend}
@@ -407,15 +292,6 @@ export function PanelSide({
             <SideTakes lines={panel.lines} onPlay={(line) => onTakes({ kind: 'line', panel: panel.id, line })} />
           ) : null}
         </Field>
-        {panel.lines.length === 0 ? (
-          <SecondsField
-            key={`${panel.id}-seconds`}
-            value={panel.seconds}
-            version={panel.version}
-            disabled={disabled}
-            onSave={(seconds, version) => save({ seconds }, version, copy.editSeconds)}
-          />
-        ) : null}
         <Field label={copy.visual}>
           <AutoField
             key={`${panel.id}-visual`}
@@ -449,26 +325,6 @@ export function PanelSide({
           </Section>
         )}
       />
-      <ShotList panel={panel} state={state} onOpenShot={onOpenShot} onDesign={onDesign} />
-      <Section
-        title={copy.style}
-        meta={panel.layers.length ? copy.layers(panel.layers.length) : copy.none}
-        open={styleOpen}
-        onToggle={() => onStyleOpen(!styleOpen)}
-        testId="side-style"
-      >
-        <PanelStyleFields
-          key={`${panel.id}-style`}
-          style={panel.style}
-          layers={panel.layers}
-          state={state}
-          version={panel.version}
-          styles={styles}
-          disabled={disabled}
-          onStyle={(style, version, label) => save({ style }, version, copy.labelTitle(label, title))}
-          onSaveAs={onSaveStyle}
-        />
-      </Section>
     </Side>
   )
 }

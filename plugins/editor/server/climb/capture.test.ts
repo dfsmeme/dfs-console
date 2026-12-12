@@ -59,9 +59,9 @@ beforeEach(() => {
   stillsAt = []
   outcome = {
     ok: true,
-    text: '镜头 1.1：亮度 过',
+    text: '第 1 个镜头：亮度 过',
     failed: 1,
-    groups: [{ kind: 'shot', short: '1.1', title: '镜头 1.1（p1_s1）', from: 0, to: 2 }],
+    groups: [{ kind: 'shot', short: '1', title: '第 1 个镜头（s1）', from: 0, to: 2 }],
     duration: 2,
   }
 })
@@ -80,8 +80,8 @@ describe('爬坡的截帧和检查', () => {
     expect(stillsAt).toEqual([[1]])
     expect(result).toEqual({
       done: true,
-      frames: [{ label: '镜头 1.1 · 1 秒', at: 1, scope: '镜头 1.1', mimeType: 'image/jpeg', data: 'AQID' }],
-      report: '镜头 1.1：亮度 过',
+      frames: [{ label: '第 1 个镜头 · 1 秒', at: 1, scope: '第 1 个镜头', mimeType: 'image/jpeg', data: 'AQID' }],
+      report: '第 1 个镜头：亮度 过',
       failed: 1,
       problem: null,
     })

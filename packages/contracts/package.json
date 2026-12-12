@@ -8,7 +8,8 @@
     "./plugin-page": "./src/plugin-page.ts",
     "./local-cache": "./src/local-cache.ts",
     "./desktop": "./src/desktop.ts",
-    "./process": "./src/process.ts"
+    "./process": "./src/process.ts",
+    "./uploads": "./src/uploads.ts"
   },
   "scripts": {
     "dev": "vitest",

@@ -9,13 +9,13 @@ import {
   type HostClimb,
   type HostClimbIssue,
   listSeparator,
-  PANEL_SECONDS_MAX,
   panelText,
   type Storyboard,
   type StoryboardMaterial,
   type StoryboardPanel,
   semicolon,
 } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { WriteResponse } from '../shared/api.ts'
 import {
   CLIMB_TARGET,
@@ -28,7 +28,6 @@ import {
   type ProposalItemView,
   type ProposalPanelView,
 } from '../shared/climb.ts'
-import { agentCopy } from './agent-language.ts'
 import { climbServiceAgentText } from './agent-text/climb-service.ts'
 import {
   adopt,
@@ -105,8 +104,8 @@ function mentions(scope: string | null, ids: readonly string[]) {
   return ids.some((id) => new RegExp(`(^|[^A-Za-z0-9_])${id}($|[^A-Za-z0-9_])`).test(scope))
 }
 
-function idsOf(panels: readonly Pick<StoryboardPanel, 'id' | 'shots'>[]) {
-  return panels.flatMap((panel) => [panel.id, ...panel.shots.map((shot) => shot.id)])
+function idsOf(panels: readonly Pick<StoryboardPanel, 'id'>[]) {
+  return panels.map((panel) => panel.id)
 }
 
 const KIND_LABELS = {
@@ -278,25 +277,12 @@ export class ClimbProposals {
       name: panel.name,
       lines: panel.lines.map((line) => line.text),
       seconds: panelSeconds(panel),
-      fixedSeconds: panel.lines.length === 0,
       visual: panel.visual,
       materials: panel.materials.map((material) => ({
         id: material.id,
         label: this.#material(panel, material),
         missing: material.ref === null,
       })),
-      shots: panel.shots.map((shot, at) => {
-        const said = panel.lines.filter((line) => shot.lines.includes(line.id)).map((line) => line.text)
-        return {
-          id: shot.id,
-          number: number === null ? `${at + 1}` : `${number}.${at + 1}`,
-          lines: said,
-          seconds: panelSeconds({ lines: panel.lines.filter((line) => shot.lines.includes(line.id)), seconds: null }),
-          motion: shot.motion,
-          transition: shot.transition,
-          hasKeyframe: shot.html !== '',
-        }
-      }),
     }
   }
 
@@ -315,7 +301,6 @@ export class ClimbProposals {
       )
     const board = this.#service.board
     const evaluated = wanted === 0 ? null : this.#evaluate(base, drafts, board)
-    const shots = new Map(base.panels.flatMap((panel) => panel.shots.map((shot) => [shot.id, shot] as const)))
     const materials = new Map(
       base.panels.flatMap((panel) => panel.materials.map((material) => [material.id, { panel, material }] as const)),
     )
@@ -330,7 +315,6 @@ export class ClimbProposals {
         from: draft.from,
         ...(draft.name ? { name: draft.name } : {}),
         lines: draft.lines,
-        ...(draft.seconds !== null ? { seconds: draft.seconds } : {}),
         visual: draft.visual,
         materials: draft.materials.map((material) => {
           const found = material.id ? materials.get(material.id) : undefined
@@ -340,12 +324,6 @@ export class ClimbProposals {
             ...(found ? { name: this.#material(found.panel, found.material) } : {}),
           }
         }),
-        shots: draft.shots.map((shot) => ({
-          ...(shot.id ? { id: shot.id, hasKeyframe: (shots.get(shot.id)?.html ?? '') !== '' } : {}),
-          lines: shot.lines,
-          motion: shot.motion,
-          transition: shot.transition,
-        })),
         ...(draft.why ? { why: draft.why } : {}),
       })),
       ...(evaluated ? { checks: checkReport(evaluated.check).report } : {}),
@@ -488,7 +466,6 @@ export class ClimbProposals {
     const number = this.#number(result?.board ?? state.board)
     const baseById = new Map(state.base.panels.map((panel) => [panel.id, panel]))
     const boardNumber = this.#number(state.board)
-    const shotIds = new Map(state.base.panels.map((panel) => [panel.id, panel.shots.map((shot) => shot.id)]))
     const matched = new Set<HostClimbIssue>()
     const views = state.items.map((item): ProposalItemView => {
       const decision = state.decisions.find((each) => each.round === state.round && each.item === item.key)
@@ -512,11 +489,8 @@ export class ClimbProposals {
       const proposals = item.proposals.map((key) =>
         this.#draftView(drafted.get(key) as DraftPanel, state, number(realOf(key))),
       )
-      const originalIds = item.originals.flatMap((id) => [id, ...(shotIds.get(id) ?? [])])
-      const proposalIds = item.proposals.flatMap((key) => [
-        key,
-        ...(drafted.get(key)?.shots ?? []).flatMap((shot) => (shot.id ? [shot.id] : [])),
-      ])
+      const originalIds = item.originals
+      const proposalIds = item.proposals
       const beforeIssues = before.filter((issue) => mentions(issue.scope, originalIds))
       const afterIssues = after.filter((issue) => mentions(issue.scope, proposalIds))
       for (const issue of afterIssues) matched.add(issue)
@@ -536,16 +510,12 @@ export class ClimbProposals {
         blocked: this.#blocked(state, item, decision),
       }
     })
-    const unchanged = state.drafts.flatMap((draft) => [
-      draft.key,
-      ...draft.shots.flatMap((shot) => (shot.id ? [shot.id] : [])),
-    ])
+    const unchanged = state.drafts.map((draft) => draft.key)
     const other = after.filter((issue) => !matched.has(issue) && !mentions(issue.scope, unchanged))
     return { views, other, failure: typeof all === 'string' ? all : null }
   }
 
   #draftView(draft: DraftPanel, state: RoundState, number: number | null): ProposalPanelView {
-    const shots = new Map(state.base.panels.flatMap((panel) => panel.shots.map((shot) => [shot.id, shot] as const)))
     const materials = new Map(
       state.base.panels.flatMap((panel) =>
         panel.materials.map((material) => [material.id, { panel, material }] as const),
@@ -556,8 +526,7 @@ export class ClimbProposals {
       number,
       name: draft.name,
       lines: draft.lines,
-      seconds: panelSeconds({ lines: draft.lines.map((text, at) => ({ id: `l${at}`, text })), seconds: draft.seconds }),
-      fixedSeconds: draft.lines.length === 0,
+      seconds: panelSeconds({ lines: draft.lines.map((text, at) => ({ id: `l${at}`, text })) }),
       visual: draft.visual,
       materials: draft.materials.map((material) => {
         const found = material.id ? materials.get(material.id) : undefined
@@ -567,15 +536,6 @@ export class ClimbProposals {
           missing: !found || found.material.ref === null,
         }
       }),
-      shots: draft.shots.map((shot, at) => ({
-        id: shot.id,
-        number: number === null ? `${at + 1}` : `${number}.${at + 1}`,
-        lines: shot.lines,
-        seconds: panelSeconds({ lines: shot.lines.map((text, index) => ({ id: `l${index}`, text })), seconds: null }),
-        motion: shot.motion,
-        transition: shot.transition,
-        hasKeyframe: shot.id ? (shots.get(shot.id)?.html ?? '') !== '' : false,
-      })),
     }
   }
 
@@ -707,24 +667,10 @@ export function parseEdits(value: unknown): ItemEdits {
   const result: ItemEdits = {}
   for (const [key, raw] of Object.entries(value).slice(0, EDITS_LIMIT)) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-    const { name, visual, seconds, shots } = raw as Record<string, unknown>
-    const shotEdits: Record<string, { motion?: string; transition?: string }> = {}
-    if (shots && typeof shots === 'object' && !Array.isArray(shots))
-      for (const [at, change] of Object.entries(shots).slice(0, EDITS_LIMIT)) {
-        if (!/^\d+$/.test(at) || !change || typeof change !== 'object') continue
-        const { motion, transition } = change as Record<string, unknown>
-        shotEdits[at] = {
-          ...(text(motion) !== undefined ? { motion: text(motion) } : {}),
-          ...(text(transition) !== undefined ? { transition: text(transition) } : {}),
-        }
-      }
+    const { name, visual } = raw as Record<string, unknown>
     result[key] = {
       ...(text(name) !== undefined ? { name: text(name) } : {}),
       ...(text(visual) !== undefined ? { visual: text(visual) } : {}),
-      ...(seconds === null || (typeof seconds === 'number' && seconds > 0 && seconds <= PANEL_SECONDS_MAX)
-        ? { seconds: seconds as number | null }
-        : {}),
-      ...(Object.keys(shotEdits).length ? { shots: shotEdits } : {}),
     }
   }
   return result

@@ -1,4 +1,4 @@
-import { Progress, ProgressIndicator, ProgressTrack } from '@/components/ui/progress'
+import { Progress, ProgressIndicator, ProgressTrack } from '@dfs/ui/components/ui/progress'
 
 export type ProgressTone = 'primary' | 'success' | 'warning'
 

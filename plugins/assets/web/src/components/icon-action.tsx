@@ -1,6 +1,6 @@
+import { Button, type ButtonProps } from '@dfs/ui/components/ui/button'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import type { ReactNode } from 'react'
-import { Button, type ButtonProps } from '@/components/ui/button'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 
 export function IconAction({
   label,

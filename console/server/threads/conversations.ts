@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import type { Engine, Language, WindowKind } from '@dfs/contracts'
-import { ambientLanguage, copyOf, localized } from '@dfs/contracts'
+import { ambientLanguage, copyOf, localized, withDetail } from '@dfs/contracts'
 import {
+  type AgentFailure,
   type ApprovalDecision,
   type ApprovalEvent,
   type ApprovalRequest,
@@ -36,13 +37,14 @@ import {
   type ThreadState,
   type ThreadStreamMessage,
   type ThreadSummary,
+  type TitleSource,
   type ToolImage,
   type TurnEvent,
   type TurnPatch,
   type UndoResponse,
   type UploadImage,
 } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
+import { continueText } from '../../shared/continue-text.ts'
 import {
   type BlockedAction,
   busyChildrenReason,
@@ -51,6 +53,7 @@ import {
   threadGoneMessage,
 } from '../../shared/thread-actions.ts'
 import { conversationsAgentText } from '../agent-text/threads/conversations.ts'
+import { failureOf, RETRY_DELAYS_MS } from '../agents/failure.ts'
 import { PROVIDER_NAMES } from '../agents/registry.ts'
 import type { AgentSkills } from '../agents/skills.ts'
 import type {
@@ -64,6 +67,8 @@ import type {
   TurnOutcome,
 } from '../agents/types.ts'
 import type { CheckpointRecord, Checkpoints, FinishedChanges, TurnRecording } from '../checkpoints/checkpoints.ts'
+import { checkpointHint } from '../checkpoints/failure.ts'
+import { isWriterItem } from '../checkpoints/recorder.ts'
 import { conversationsCopy } from '../copy/threads/conversations.ts'
 import type { Database } from '../db.ts'
 import type { EventHub } from '../events.ts'
@@ -100,6 +105,11 @@ const STEER_ITEM_PREFIX = 'user:steer_'
 const NOTE_FILE_LIMIT = 10
 const SUBTASK_RESULT_SHOWN = 1200
 const MAX_DEPTH_WALK = 16
+
+function failedTurn(error: unknown): TurnOutcome {
+  const failure = (error as { failure?: AgentFailure } | null)?.failure
+  return { status: 'failed', error: (error as Error).message, ...(failure ? { failure } : {}) }
+}
 
 function listFiles(files: readonly string[], language: Language) {
   const text = conversationsAgentText[language]
@@ -322,12 +332,22 @@ interface ActiveThread {
   starting: boolean
   stopRequested: boolean
   recording: TurnRecording | null
+  unrecorded: { error: unknown; wrote: boolean } | null
   finalizing: Promise<void> | null
   turnStart: Promise<void>
   steer: PendingSteer | null
   resend: PendingSteer | null
   queued: OutgoingMessage[]
   quiet: boolean
+  retry: PendingRetry | null
+}
+
+interface PendingRetry {
+  attempt: number
+  error: string
+  failure: AgentFailure
+  timer: NodeJS.Timeout | null
+  stopped: boolean
 }
 
 export interface AgentToolSource {
@@ -376,6 +396,7 @@ export interface ConversationsOptions {
   enabled?: (provider: ProviderId) => boolean
   initialEffort?: (provider: ProviderId) => string | null
   now?: () => number
+  retryDelays?: readonly number[]
 }
 
 export interface BusyThread {
@@ -436,9 +457,11 @@ export class Conversations {
   readonly #background = new Set<Promise<void>>()
   readonly #waiters = new Map<string, Set<() => void>>()
   readonly #now: () => number
+  readonly #retryDelays: readonly number[]
   #sweeper: NodeJS.Timeout | null = null
   orchestration: OrchestrationHooks | null = null
   readonly turnObservers = new Set<(thread: ThreadRecord, turnId: string, outcome: TurnOutcome) => void>()
+  readonly createObservers = new Set<(thread: ThreadRecord, message: { text: string; cards: string[] }) => void>()
 
   constructor(options: ConversationsOptions) {
     this.store = new ThreadStore(options.db)
@@ -458,6 +481,7 @@ export class Conversations {
     this.#enabled = options.enabled ?? (() => true)
     this.#initialEffort = options.initialEffort ?? (() => null)
     this.#now = options.now ?? Date.now
+    this.#retryDelays = options.retryDelays ?? RETRY_DELAYS_MS
   }
 
   get providers() {
@@ -495,10 +519,16 @@ export class Conversations {
       fast: thread.fast,
       ultracode: thread.ultracode,
       title: thread.title,
+      titleSource: thread.titleSource,
       createdAt: thread.createdAt,
       updatedAt: thread.updatedAt,
+      actedAt: thread.actedAt,
+      seenAt: this.store.seenAt(thread.id),
+      lastTurn: this.store.lastTurn(thread.id),
+      attentionDismissedAt: thread.attentionDismissedAt,
       state: this.state(thread.id),
       pinned: thread.pinnedAt !== null,
+      pinnedAt: thread.pinnedAt,
       archived: thread.archivedAt !== null,
       parentId: thread.parentId,
       subtask: shownSubtask(subtask),
@@ -669,9 +699,16 @@ export class Conversations {
     return title || subject ? { ...item, ...(title ? { title } : {}), ...(subject ? { subject } : {}) } : item
   }
 
-  #item(active: ActiveThread, itemId: string, raw: ThreadItem, streaming: boolean) {
+  #item(active: ActiveThread, itemId: string, given: ThreadItem, streaming: boolean) {
     if (active.detached) return
-    if (!this.#tools?.passive?.(raw)) active.recording?.recorder.item(itemId, raw)
+    const raw: ThreadItem =
+      given.type === 'notice' && given.tone === 'error' && !given.failure
+        ? { ...given, failure: failureOf(given.text) }
+        : given
+    if (!this.#tools?.passive?.(raw)) {
+      active.recording?.recorder.item(itemId, raw)
+      if (active.unrecorded && isWriterItem(raw)) active.unrecorded.wrote = true
+    }
     if (raw.type === 'command' || raw.type === 'file_change') active.lastWriteAt = this.#now()
     const item = this.#titled(active.thread.id, displayItem(raw, active.cwd))
     if (streaming) {
@@ -747,17 +784,41 @@ export class Conversations {
     }
   }
 
-  #endTurn(active: ActiveThread, outcome: TurnOutcome) {
+  #endTurn(active: ActiveThread, ended: TurnOutcome) {
     if (active.detached || !active.turnId) return
     this.#flush(active)
     this.#cancelApprovals(active)
     const turnId = active.turnId
+    const retry = active.retry
+    let outcome = ended
+    if (retry && outcome.status === 'interrupted') {
+      retry.stopped = true
+      outcome = { status: 'failed', error: retry.error, failure: retry.failure }
+    }
+    if (outcome.status === 'failed') {
+      const failure = outcome.failure ?? failureOf(outcome.error)
+      outcome = { ...outcome, failure }
+      if (this.#retries(active, failure)) {
+        this.#scheduleRetry(active, turnId, outcome.error, failure)
+        return
+      }
+    }
+    if (retry?.timer) clearTimeout(retry.timer)
+    active.retry = null
+    const retried = retry ? { retries: retry.attempt } : {}
     const data: TurnEvent =
       outcome.status === 'completed'
-        ? { type: 'completed' }
+        ? retry
+          ? { type: 'completed', ...retried, error: retry.error, failure: retry.failure }
+          : { type: 'completed' }
         : outcome.status === 'interrupted'
           ? { type: 'interrupted', reason: outcome.reason }
-          : { type: 'failed', error: outcome.error }
+          : {
+              type: 'failed',
+              error: outcome.error,
+              ...(outcome.failure ? { failure: outcome.failure } : {}),
+              ...retried,
+            }
     this.#append(active.thread.id, { kind: 'turn', itemId: turnId, turnId, data })
     active.lastTurnId = turnId
     active.turnId = null
@@ -766,6 +827,9 @@ export class Conversations {
     const recording = active.recording
     active.recording = null
     if (recording) active.finalizing = this.#track(this.#finalize(active.thread.id, turnId, recording))
+    const unrecorded = active.unrecorded
+    active.unrecorded = null
+    if (unrecorded?.wrote) this.#unrecordedNotice(active.thread.id, turnId, unrecorded.error)
     this.store.touch(active.thread.id, this.#now())
     const quiet = active.quiet
     active.quiet = false
@@ -783,6 +847,69 @@ export class Conversations {
       return
     }
     if (outcome.status !== 'interrupted') this.#wakeActive(active)
+  }
+
+  #retries(active: ActiveThread, failure: AgentFailure) {
+    if (!failure.retryable || active.stopRequested || active.retry?.stopped) return false
+    if ((active.retry?.attempt ?? 0) >= this.#retryDelays.length) return false
+    if (this.#shuttingDown || this.#closing.has(active.thread.projectId)) return false
+    return this.#enabled(active.thread.provider)
+  }
+
+  #scheduleRetry(active: ActiveThread, turnId: string, error: string, failure: AgentFailure) {
+    const attempt = (active.retry?.attempt ?? 0) + 1
+    const delayMs = this.#retryDelays[attempt - 1] ?? 0
+    const retry: PendingRetry = { attempt, error, failure, timer: null, stopped: false }
+    active.retry = retry
+    this.#appendRetry(active, turnId, retry, true)
+    retry.timer = setTimeout(() => void this.#runRetry(active, turnId, retry), delayMs)
+  }
+
+  #appendRetry(active: ActiveThread, turnId: string, retry: PendingRetry, waiting: boolean) {
+    this.#append(active.thread.id, {
+      kind: 'turn',
+      itemId: turnId,
+      turnId,
+      data: {
+        type: 'retrying',
+        attempt: retry.attempt,
+        max: this.#retryDelays.length,
+        delayMs: this.#retryDelays[retry.attempt - 1] ?? 0,
+        waiting,
+        error: retry.error,
+        failure: retry.failure,
+      },
+    })
+    this.#publish(active.thread.id)
+  }
+
+  async #runRetry(active: ActiveThread, turnId: string, retry: PendingRetry) {
+    retry.timer = null
+    if (active.detached || active.turnId !== turnId || active.retry !== retry) return
+    this.#appendRetry(active, turnId, retry, false)
+    const thread = active.thread
+    try {
+      await active.session.startTurn({
+        turnId: `${turnId}:retry${retry.attempt}`,
+        text: continueText(thread.language),
+        model: thread.model,
+        permissionMode: thread.permissionMode,
+        traits: { effort: thread.effort, fast: thread.fast, ultracode: thread.ultracode },
+      })
+    } catch (error) {
+      if (active.turnId === turnId) this.#endTurn(active, failedTurn(error))
+    }
+  }
+
+  #stopRetry(active: ActiveThread) {
+    const retry = active.retry
+    if (!retry?.timer) return false
+    clearTimeout(retry.timer)
+    retry.timer = null
+    retry.stopped = true
+    retry.attempt -= 1
+    this.#endTurn(active, { status: 'failed', error: retry.error, failure: retry.failure })
+    return true
   }
 
   #wakeActive(active: ActiveThread) {
@@ -829,6 +956,11 @@ export class Conversations {
       turnId,
       data: { type: 'notice', tone: 'warning', text },
     })
+  }
+
+  #unrecordedNotice(threadId: string, turnId: string, error: unknown) {
+    const text = copyOf(conversationsCopy).checkpointFailed(checkpointHint(error))
+    this.#notice(threadId, turnId, withDetail(text, error instanceof Error ? error.message : String(error)))
   }
 
   async #finalize(threadId: string, turnId: string, recording: TurnRecording) {
@@ -929,12 +1061,14 @@ export class Conversations {
       starting: false,
       stopRequested: false,
       recording: null,
+      unrecorded: null,
       finalizing: null,
       turnStart: Promise.resolve(),
       steer: null,
       resend: null,
       queued: [],
       quiet: false,
+      retry: null,
     }
     const sources = this.#agentSources()
     const inUse = new Set([...this.#active.values()].flatMap((each) => (each.skillsDir ? [each.skillsDir] : [])))
@@ -984,9 +1118,8 @@ export class Conversations {
       model: input.model,
       permissionMode: input.permissionMode,
       traits: input.traits,
-      title: input.title
-        ? clampTitle(input.title) || threadTitle(input.text, input.cards?.[0])
-        : threadTitle(input.text, input.cards?.[0]),
+      title: (input.title && clampTitle(input.title)) || threadTitle(input.text, input.cards?.[0]),
+      titleSource: input.title && clampTitle(input.title) ? 'agent' : 'rule',
       providerSessionId: provider.newSessionId(),
       parentId: input.parentId,
       worktree: input.worktree ?? null,
@@ -1037,6 +1170,8 @@ export class Conversations {
       ...(body.effort === undefined ? {} : { effort: traits.effort }),
     })
     this.#publish(thread.id)
+    const opening = { text: body.text, cards: (body.cards ?? []).map((card) => card.title).filter(Boolean) }
+    for (const observe of this.createObservers) observe(thread, opening)
     await this.send(thread.id, {
       text: body.text,
       cards: body.cards,
@@ -1091,9 +1226,11 @@ export class Conversations {
     this.#requireOpen(thread.projectId)
     this.#requireEnabled(thread.provider)
     const active = this.#activate(thread)
+    this.#stopRetry(active)
     if (active.turnId && !options.steer) throw new ThreadError(409, TURN_BUSY_MESSAGE())
     if (active.turnId && (active.steer || active.resend)) throw new ThreadError(409, STEER_BUSY_MESSAGE())
     const message = this.#prepare(typeof input === 'string' ? { text: input } : input, options.from ?? null)
+    if (!options.from) this.store.act(threadId, this.#now())
     if (thread.archivedAt !== null) {
       this.store.setArchived(threadId, null)
       active.thread.archivedAt = null
@@ -1171,6 +1308,7 @@ export class Conversations {
     this.store.touch(threadId, this.#now())
     this.#publish(threadId)
     let recording: TurnRecording | null = null
+    let unrecorded: unknown = null
     if (this.#checkpoints) {
       try {
         recording = await this.#checkpoints.begin({
@@ -1182,7 +1320,7 @@ export class Conversations {
           pluginOf: (item) => (item.type === 'tool' ? (this.#tools?.pluginOf?.(item.name) ?? null) : null),
         })
       } catch (error) {
-        this.#notice(threadId, turnId, withDetail(copyOf(conversationsCopy).checkpointFailed, (error as Error).message))
+        unrecorded = error ?? new Error()
       }
     }
     if (active.turnId !== turnId) {
@@ -1190,14 +1328,19 @@ export class Conversations {
       return
     }
     active.recording = recording
+    active.unrecorded = unrecorded ? { error: unrecorded, wrote: false } : null
     if (active.stopRequested) {
       this.#endTurn(active, { status: 'interrupted', reason: null })
       return
     }
     active.starting = false
     const text = [note, mail?.text, agentText(message, thread.language)].filter(Boolean).join('\n\n')
-    try {
-      await active.session.startTurn({
+    let preparing = () => {}
+    const waiting = new Promise<void>((resolve) => {
+      preparing = resolve
+    })
+    const starting = active.session
+      .startTurn({
         turnId,
         text,
         images: message.agentImages,
@@ -1205,11 +1348,17 @@ export class Conversations {
         model: active.thread.model,
         permissionMode: active.thread.permissionMode,
         traits: { effort: active.thread.effort, fast: active.thread.fast, ultracode: active.thread.ultracode },
+        onPreparing: preparing,
       })
-      if (pending) this.#checkpoints?.markNoted(pending.turnIds)
-    } catch (error) {
-      if (active.turnId === turnId) this.#endTurn(active, { status: 'failed', error: (error as Error).message })
-    }
+      .then(
+        () => {
+          if (pending) this.#checkpoints?.markNoted(pending.turnIds)
+        },
+        (error) => {
+          if (active.turnId === turnId) this.#endTurn(active, failedTurn(error))
+        },
+      )
+    await Promise.race([starting, waiting])
   }
 
   #steer(active: ActiveThread, message: OutgoingMessage) {
@@ -1275,6 +1424,7 @@ export class Conversations {
     active.queued = []
     if (!active.turnId) return
     if (quiet) active.quiet = true
+    if (this.#stopRetry(active)) return
     if (active.starting) {
       active.stopRequested = true
       return
@@ -1359,6 +1509,7 @@ export class Conversations {
       data: { type: 'undone', paths: result.paths, kept: result.kept, plugins: result.plugins },
     })
     this.store.touch(thread.id, this.#now())
+    this.store.setSeen(thread.id, this.#now())
     this.#publish(thread.id)
     return result
   }
@@ -1495,13 +1646,32 @@ export class Conversations {
     return this.summary(this.get(threadId))
   }
 
-  rename(threadId: string, title: string) {
+  rename(threadId: string, title: string, source: TitleSource = 'owner') {
     this.get(threadId)
     const trimmed = clampTitle(title)
     if (!trimmed) throw new ThreadError(400, EMPTY_TITLE_MESSAGE())
-    this.store.rename(threadId, trimmed)
+    this.store.rename(threadId, trimmed, source)
     this.#publish(threadId)
     return this.summary(this.get(threadId))
+  }
+
+  seen(threadId: string, unseen = false): ThreadChangeResponse {
+    const thread = this.store.get(threadId)
+    if (!thread) return { ok: false, error: threadGoneMessage() }
+    const last = this.store.lastTurn(threadId)
+    if (unseen) {
+      if (last?.outcome === 'completed') this.store.setSeen(threadId, last.endedAt - 1)
+    } else this.store.setSeen(threadId, this.#now())
+    this.#publish(threadId)
+    return { ok: true, thread: this.summary(this.get(threadId)) }
+  }
+
+  dismiss(threadId: string): ThreadChangeResponse {
+    const thread = this.store.get(threadId)
+    if (!thread) return { ok: false, error: threadGoneMessage() }
+    this.store.dismissAttention(threadId, this.#now())
+    this.#publish(threadId)
+    return { ok: true, thread: this.summary(this.get(threadId)) }
   }
 
   #blocked(thread: ThreadRecord, action: BlockedAction) {
@@ -1535,6 +1705,7 @@ export class Conversations {
     if ((thread.archivedAt !== null) !== archived) {
       const at = archived ? this.#now() : null
       this.store.setArchived(threadId, at)
+      if (!archived) this.store.act(threadId, this.#now())
       const active = this.#active.get(threadId)
       if (active) active.thread.archivedAt = at
       this.#publish(threadId)
@@ -1625,6 +1796,27 @@ export class Conversations {
     })
   }
 
+  filesBlocked(projectId: string): 'undoing' | 'running' | null {
+    if (this.#undoing.has(projectId)) return 'undoing'
+    for (const active of this.#active.values()) {
+      if (active.thread.projectId !== projectId || !active.turnId || active.thread.worktree) continue
+      return 'running'
+    }
+    return null
+  }
+
+  undoableTurnsTouching(projectId: string, paths: readonly string[]) {
+    const touches = (path: string) => paths.some((target) => path === target || path.startsWith(`${target}/`))
+    return this.store.list(projectId).flatMap((thread) => {
+      if (thread.worktree) return []
+      const turnId = this.#latestTurn(thread.id)
+      const record = turnId ? this.#checkpoints?.get(turnId) : null
+      if (!turnId || !record?.finishedAt || record.worktree) return []
+      const hit = record.files.some((file) => touches(file.path) || (file.previousPath && touches(file.previousPath)))
+      return hit ? [{ threadId: thread.id, turnId, title: thread.title }] : []
+    })
+  }
+
   projectBlocked(projectId: string) {
     if (this.#closing.has(projectId)) return PROJECT_CLOSING_MESSAGE()
     if (this.#undoing.has(projectId)) return projectUndoingReason()
@@ -1679,8 +1871,13 @@ export class Conversations {
       if (problem || !answers) throw new ThreadError(400, problem ?? ANSWERS_MISMATCH())
       checked = { ...rest, feedback: null, answers: answers.map(cleanAnswer) }
     }
+    const threadId = this.#approvals.get(approvalId)?.threadId ?? null
     if (!this.#resolveApproval(approvalId, checked, checked.decision, answeredBy))
       throw new ThreadError(404, copyOf(conversationsCopy).requestGone)
+    if (request.kind === 'question' && !answeredBy && threadId && this.store.get(threadId)) {
+      this.store.act(threadId, this.#now())
+      this.#publish(threadId)
+    }
   }
 
   follow(
@@ -1705,6 +1902,7 @@ export class Conversations {
     for (const event of this.store.lifecycleEvents()) {
       if (event.kind === 'turn') {
         if (event.data.type === 'started') openTurns.set(event.threadId, event.turnId)
+        else if (event.data.type === 'retrying') continue
         else if (openTurns.get(event.threadId) === event.turnId) openTurns.delete(event.threadId)
       } else if (event.kind === 'approval') {
         if (event.data.state === 'pending')
@@ -1743,7 +1941,7 @@ export class Conversations {
         kind: 'turn',
         itemId: turnId,
         turnId,
-        data: { type: 'failed', error: RESTART_TURN_ERROR() },
+        data: { type: 'failed', error: RESTART_TURN_ERROR(), failure: failureOf(RESTART_TURN_ERROR()) },
       })
     }
     for (const record of this.store.allSubtasks()) {

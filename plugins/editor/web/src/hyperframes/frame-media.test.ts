@@ -28,7 +28,7 @@ describe('隔离框交上来的素材', () => {
     expect(frameRelOf(null, PAGE, ORIGIN)).toBeNull()
   })
 
-  it('时间线上的素材按出现的时段排进本地缓存', () => {
+  it('时间线上的素材按出现的时段排进本地缓存，记下各片段时长之和', () => {
     const timeline: FrameTimeline = {
       fps: 30,
       width: 1080,
@@ -84,6 +84,7 @@ describe('隔离框交上来的素材', () => {
           { from: 30, to: 90 },
           { from: 300, to: 301 },
         ],
+        seconds: 2,
       },
     ])
   })

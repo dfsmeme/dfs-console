@@ -10,6 +10,7 @@ export type StagedSource =
   | { kind: 'moment' }
   | { kind: 'pick'; name: string; at: string | null; box: Box | null }
   | { kind: 'clip'; title: string; lines: readonly string[] }
+  | { kind: 'motion'; id: string; text: string; range: string; effect: { id: string; name: string } | null }
 
 export interface StagedComposition {
   id: string
@@ -152,7 +153,17 @@ function sourceLines(note: StagedNote) {
   const { source } = note
   if (source.kind === 'moment') return [say.moment]
   if (source.kind === 'pick') return [source.at ? say.pick(source.name, source.at) : say.pickNoCode(source.name)]
+  if (source.kind === 'motion') return motionLines(source)
   return [say.clip(source.title), ...source.lines.map((line) => `   ${line}`)]
+}
+
+export function motionLines(source: Extract<StagedSource, { kind: 'motion' }>) {
+  const say = copyOf(stagedNotesAgentText)
+  return [
+    say.motion(source.id, source.range),
+    say.motionText(source.text.replace(/\s*\n\s*/g, ' ')),
+    ...(source.effect ? [say.effect(source.effect.name, source.effect.id)] : []),
+  ]
 }
 
 export function imagedNotes(notes: readonly StagedNote[]) {
@@ -181,7 +192,13 @@ export function stagedText(notes: readonly StagedNote[], imaged: ReadonlySet<num
   ]
     .filter(Boolean)
     .join('\n')
-  const text = [say.intro, shared === null ? '' : say.composition(shared), lines.join('\n'), images]
+  const named = notes.some((note) => note.source.kind === 'motion' && note.source.effect)
+  const text = [
+    named ? `${say.intro}${say.effectIntro}` : say.intro,
+    shared === null ? '' : say.composition(shared),
+    lines.join('\n'),
+    images,
+  ]
     .filter(Boolean)
     .join('\n\n')
   if (text.length > COMPOSE_TEXT_LIMIT) return { ok: false, error: copyOf(stagedNotesCopy).tooLong }

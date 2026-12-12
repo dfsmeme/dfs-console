@@ -1,6 +1,6 @@
+import { cn } from '@dfs/ui/lib/utils'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import { REMARK_PLUGINS } from '@/lib/markdown-plugins'
-import { cn } from '@/lib/utils'
 
 const COMPONENTS: Components = {
   a: ({ href, children }) => (

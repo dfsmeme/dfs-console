@@ -1,4 +1,4 @@
-import { ASSETS_PLUGIN_ID, copyOf, EDITOR_PLUGIN_ID, EDITOR_SHOT_PARAM, type ViewOpenRequest } from '@dfs/contracts'
+import { ASSETS_PLUGIN_ID, copyOf, type ViewOpenRequest } from '@dfs/contracts'
 import type { PanelView } from '../../../shared/api'
 import { playRequestCopy } from '../copy/board/play-request'
 
@@ -16,8 +16,4 @@ export function playRequest(material: Material): ViewOpenRequest['params'] | nul
 
 export function playLabel(material: Material) {
   return material.segment ? copyOf(playRequestCopy).playSegment : copyOf(playRequestCopy).viewMaterial
-}
-
-export function watchRequest(shot: string | null): ViewOpenRequest['params'] {
-  return { plugin: EDITOR_PLUGIN_ID, params: shot ? { [EDITOR_SHOT_PARAM]: shot } : {} }
 }

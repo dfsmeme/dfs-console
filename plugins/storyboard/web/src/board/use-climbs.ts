@@ -1,7 +1,7 @@
+import { embedded, onHostShown } from '@dfs/ui/lib/host'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchClimbs } from '@/lib/api'
 import { subscribeEvents } from '@/lib/events'
-import { embedded, onHostShown } from '@/lib/host'
 import type { ClimbBrief } from '../../../shared/climb'
 
 export const CLIMB_POLL_MS = 10_000

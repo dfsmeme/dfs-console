@@ -8,10 +8,10 @@ import {
   type Engine,
   type Language,
   REMOTION_VERSION,
+  withDetail,
 } from '@dfs/contracts'
 import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { REMOTION_ENGINE } from '../shared/edition.ts'
-import { withDetail } from '../shared/error-detail.ts'
 import { projectCreationAgentText } from './agent-text/project-creation.ts'
 import { engineScaffoldCopy } from './copy/engine-scaffold.ts'
 import { personalCopy } from './copy/personal.ts'

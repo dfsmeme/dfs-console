@@ -1,3 +1,20 @@
+import { FullscreenButton } from '@dfs/ui/components/fullscreen-button'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Slider } from '@dfs/ui/components/ui/slider'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import {
+  blurryInFullscreen,
+  FULLSCREEN_BAR,
+  FULLSCREEN_IDLE,
+  FULLSCREEN_ROOT,
+  type Fullscreen,
+  useFullscreen,
+  useFullscreenKey,
+  useIdle,
+  useStageClick,
+} from '@dfs/ui/lib/fullscreen'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ChevronFirst,
   ChevronLeft,
@@ -24,21 +41,16 @@ import {
 import { Hint } from '@/components/hint'
 import { MEDIA_BAR_CLASS, MediaBar, type MediaBarMark, UsedBand, UsedMarkHint } from '@/components/media-bar'
 import { TextWithPath } from '@/components/path-text'
-import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/slider'
-import { Toggle } from '@/components/ui/toggle'
 import { clockSeconds } from '@/editor/timecode'
 import { useElementSize } from '@/editor/use-element-size'
 import { playFailureText } from '@/lib/failure'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import { cn } from '@/lib/utils'
 import type { SourceRange } from '@/solo/solo'
 import { clampTime, loopTarget, percentOf, stepTime, timeAt } from '@/solo/solo'
 import { peakBetween, usePeaks } from '@/timeline/media'
 import { PEAKS_PER_SECOND } from '../../../shared/api'
 import { viewerPlayerCopy } from '../copy/viewer/viewer-player'
-import { useCopy } from '../lib/language'
 import { barMarks, imageZoomOf, type UseMarkRange, type ViewerKind } from './viewer'
 import type { ViewerSource } from './viewer-media'
 
@@ -198,12 +210,16 @@ function ImageStage({
   url,
   title,
   zoomed,
+  filled,
   onError,
+  onWidth,
 }: {
   url: string
   title: string
   zoomed: boolean
+  filled: boolean
   onError: () => void
+  onWidth: (width: number | null) => void
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
@@ -215,6 +231,7 @@ function ImageStage({
         className="absolute inset-0 size-full object-contain"
         draggable={false}
         onError={onError}
+        onLoad={(event) => onWidth(event.currentTarget.naturalWidth || null)}
         data-testid="viewer-image"
       />
     )
@@ -222,8 +239,15 @@ function ImageStage({
   return (
     <div
       ref={frame}
-      className="cursor-grab overflow-auto overscroll-contain active:cursor-grabbing"
-      style={{ maxHeight: STAGE_MAX_HEIGHT, scrollbarColor: THEMED_SCROLLBAR }}
+      className={cn(
+        'cursor-grab overflow-auto overscroll-contain active:cursor-grabbing',
+        filled && 'absolute inset-0 grid',
+      )}
+      style={
+        filled
+          ? { scrollbarColor: THEMED_SCROLLBAR }
+          : { maxHeight: STAGE_MAX_HEIGHT, scrollbarColor: THEMED_SCROLLBAR }
+      }
       onPointerDown={(event) => {
         if (event.pointerType !== 'mouse' || !frame.current) return
         drag.current = {
@@ -251,9 +275,10 @@ function ImageStage({
       <img
         src={url}
         alt={title}
-        className="mx-auto block max-w-none select-none"
+        className={cn('mx-auto block max-w-none select-none', filled && 'm-auto')}
         draggable={false}
         onError={onError}
+        onLoad={(event) => onWidth(event.currentTarget.naturalWidth || null)}
         data-testid="viewer-image"
       />
     </div>
@@ -293,6 +318,7 @@ export interface ViewerPlayerProps {
   onOriginal: (original: boolean) => void
   positionRef?: { current: number }
   wholeFile?: boolean
+  originalWidth?: number | null
 }
 
 export function ViewerPlayer(props: ViewerPlayerProps) {
@@ -303,14 +329,54 @@ export function ViewerPlayer(props: ViewerPlayerProps) {
 const STAGE_MAX_HEIGHT = 'max(12rem, 62svh)'
 const THEMED_SCROLLBAR = 'color-mix(in srgb, var(--muted-foreground) 55%, transparent) var(--background)'
 
-function StageFrame({ aspect, children }: { aspect: number | 'content' | null; children: ReactNode }) {
+function StageFrame({
+  aspect,
+  filled = false,
+  children,
+}: {
+  aspect: number | 'content' | null
+  filled?: boolean
+  children: ReactNode
+}) {
   return (
     <div
-      className="relative w-full overflow-hidden rounded-xl bg-black"
-      style={aspect === 'content' ? undefined : { aspectRatio: aspect ?? 16 / 9, maxHeight: STAGE_MAX_HEIGHT }}
+      className={cn('relative w-full overflow-hidden bg-black', filled ? 'absolute inset-0' : 'rounded-xl')}
+      style={
+        filled || aspect === 'content' ? undefined : { aspectRatio: aspect ?? 16 / 9, maxHeight: STAGE_MAX_HEIGHT }
+      }
       data-testid="viewer-stage"
     >
       {children}
+    </div>
+  )
+}
+
+function FullscreenFrame({
+  fullscreen,
+  idle,
+  stage,
+  children,
+}: {
+  fullscreen: Fullscreen | null
+  idle: boolean
+  stage: ReactNode
+  children: ReactNode
+}) {
+  const active = fullscreen?.active === true
+  return (
+    <div
+      ref={fullscreen?.ref}
+      className={cn('flex flex-col gap-2', active && FULLSCREEN_ROOT, idle && FULLSCREEN_IDLE)}
+      data-testid="viewer-player"
+      data-fullscreen={active || undefined}
+    >
+      {stage}
+      <div
+        className={cn('flex flex-col gap-2', active && FULLSCREEN_BAR, idle && 'pointer-events-none opacity-0')}
+        data-fullscreen-bar={active || undefined}
+      >
+        {children}
+      </div>
     </div>
   )
 }
@@ -332,7 +398,15 @@ function SourceNote({ source, error }: { source: ViewerSource; error: string | n
   )
 }
 
-function OriginalToggle({ source, onOriginal }: { source: ViewerSource; onOriginal: (original: boolean) => void }) {
+function OriginalToggle({
+  source,
+  blurry,
+  onOriginal,
+}: {
+  source: ViewerSource
+  blurry: boolean
+  onOriginal: (original: boolean) => void
+}) {
   const copy = useCopy(viewerPlayerCopy)
 
   return (
@@ -343,21 +417,33 @@ function OriginalToggle({ source, onOriginal }: { source: ViewerSource; onOrigin
         pressed={source.original}
         disabled={!source.canToggle}
         onPressedChange={onOriginal}
+        className="relative"
         data-testid="viewer-original"
       >
         <ScanEye />
         {source.original ? copy.viewingSource : copy.viewSource}
+        {blurry && source.canToggle && !source.original ? (
+          <span
+            className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-info ring-2 ring-background"
+            data-testid="viewer-original-dot"
+          />
+        ) : null}
       </Toggle>
     </Hint>
   )
 }
 
-function ImagePlayer({ title, source, aspect, onOriginal }: ViewerPlayerProps) {
+function ImagePlayer({ title, source, aspect, onOriginal, visible, originalWidth = null }: ViewerPlayerProps) {
   const copy = useCopy(viewerPlayerCopy)
 
   const [zoomed, setZoomed] = useState(false)
   const [originalForZoom, setOriginalForZoom] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [shownWidth, setShownWidth] = useState<number | null>(null)
+  const fullscreen = useFullscreen()
+  const idle = useIdle(fullscreen)
+  useFullscreenKey(fullscreen, visible)
+  const stageClick = useStageClick(() => {}, fullscreen)
   const zoom = imageZoomOf(source)
   const changeZoom = (next: boolean) => {
     setZoomed(next)
@@ -373,23 +459,41 @@ function ImagePlayer({ title, source, aspect, onOriginal }: ViewerPlayerProps) {
     setOriginalForZoom(false)
     onOriginal(next)
   }
+  const { active } = fullscreen
   return (
-    <div className="flex flex-col gap-2" data-testid="viewer-player">
-      <StageFrame aspect={zoomed && source.url ? 'content' : aspect}>
-        {source.url ? (
-          <ImageStage
-            key={`${source.url}:${zoomed}`}
-            url={source.url}
-            title={title}
-            zoomed={zoomed}
-            onError={() => setError(copy.cantShow)}
-          />
-        ) : (
-          <p className="absolute inset-0 grid place-items-center p-4 text-center text-neutral-300 text-sm">
-            {source.waiting ?? copy.noFile}
-          </p>
-        )}
-      </StageFrame>
+    <FullscreenFrame
+      fullscreen={fullscreen}
+      idle={idle}
+      stage={
+        <StageFrame aspect={zoomed && source.url ? 'content' : aspect} filled={active}>
+          {source.url ? (
+            <ImageStage
+              key={`${source.url}:${zoomed}`}
+              url={source.url}
+              title={title}
+              zoomed={zoomed}
+              filled={active}
+              onError={() => setError(copy.cantShow)}
+              onWidth={setShownWidth}
+            />
+          ) : (
+            <p className="absolute inset-0 grid place-items-center p-4 text-center text-neutral-300 text-sm">
+              {source.waiting ?? copy.noFile}
+            </p>
+          )}
+          {source.url && !zoomed ? (
+            <button
+              type="button"
+              className="absolute inset-0 cursor-default outline-none"
+              aria-label={title}
+              tabIndex={-1}
+              onClick={stageClick}
+              data-testid="viewer-image-stage"
+            />
+          ) : null}
+        </StageFrame>
+      }
+    >
       <div className="flex flex-wrap items-center gap-1.5">
         <Hint label={zoomed ? null : zoom.hint}>
           <Toggle
@@ -404,10 +508,17 @@ function ImagePlayer({ title, source, aspect, onOriginal }: ViewerPlayerProps) {
             {zoomed ? copy.fit : zoom.label}
           </Toggle>
         </Hint>
-        <OriginalToggle source={source} onOriginal={changeOriginal} />
+        <OriginalToggle
+          source={source}
+          blurry={blurryInFullscreen(active, shownWidth, originalWidth)}
+          onOriginal={changeOriginal}
+        />
+        <div className="ms-auto">
+          <FullscreenButton fullscreen={fullscreen} disabled={!source.url} />
+        </div>
       </div>
       <SourceNote source={source} error={error} />
-    </div>
+    </FullscreenFrame>
   )
 }
 
@@ -428,6 +539,7 @@ function TimePlayer({
   onOriginal,
   positionRef,
   wholeFile = false,
+  originalWidth = null,
 }: ViewerPlayerProps) {
   const copy = useCopy(viewerPlayerCopy)
 
@@ -445,6 +557,11 @@ function TimePlayer({
   const loopRef = useRef(loop)
   loopRef.current = loop
   const total = knownDuration ?? duration
+  const [shownWidth, setShownWidth] = useState<number | null>(null)
+  const video = kind === 'video'
+  const fullscreen = useFullscreen()
+  const idle = useIdle(fullscreen)
+  useFullscreenKey(fullscreen, visible && video)
 
   useTicker(element, playing, (current) => {
     const jump = loopTarget(current, loopRef.current?.range ?? null)
@@ -506,14 +623,18 @@ function TimePlayer({
     seekTo(stepTime(element?.currentTime ?? time, fps, direction, total))
   }
 
-  const keys = useRef({ toggle, step, seekTo, time })
-  keys.current = { toggle, step, seekTo, time }
+  const stageClick = useStageClick(toggle, fullscreen)
+
+  const keys = useRef({ toggle, step, seekTo, time, root: fullscreen.element })
+  keys.current = { toggle, step, seekTo, time, root: fullscreen.element }
   useEffect(() => {
     if (!visible) return
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const target = event.target as HTMLElement | null
-      if (event.defaultPrevented || target?.closest(SHORTCUT_EXEMPT)) return
       const current = keys.current
+      const exempt = target?.closest(SHORTCUT_EXEMPT)
+      const ownButton = exempt?.tagName === 'BUTTON' && current.root?.contains(exempt) === true
+      if (event.defaultPrevented || (exempt && !ownButton)) return
       if (event.key === ' ') {
         event.preventDefault()
         current.toggle()
@@ -540,6 +661,7 @@ function TimePlayer({
         const target = event.currentTarget
         setError(null)
         setDuration(Number.isFinite(target.duration) ? target.duration : null)
+        if (target instanceof HTMLVideoElement && target.videoWidth > 0) setShownWidth(target.videoWidth)
         target.currentTime = clampTime(timeRef.current, Number.isFinite(target.duration) ? target.duration : null)
       }}
       onPlay={() => setPlaying(true)}
@@ -567,50 +689,48 @@ function TimePlayer({
   const waiting = source.url ? null : (source.waiting ?? copy.noFile)
   const looping = loop !== null
   const loopChoice = loop ?? loopCandidate
+  const stage = video ? (
+    <StageFrame aspect={aspect} filled={fullscreen.active}>
+      {media}
+      {waiting ? (
+        <p className="absolute inset-0 grid place-items-center p-4 text-center text-neutral-300 text-sm">{waiting}</p>
+      ) : null}
+      {source.url ? (
+        <button
+          type="button"
+          className="absolute inset-0 cursor-pointer outline-none"
+          aria-label={playing ? copy.pause : copy.play}
+          onClick={stageClick}
+          data-testid="viewer-stage-toggle"
+        />
+      ) : null}
+    </StageFrame>
+  ) : (
+    <div className="h-40 sm:h-48">
+      {media}
+      <Scrubber
+        duration={total}
+        time={time}
+        marks={marks}
+        fps={fps}
+        tall
+        onSeek={seekTo}
+        onScrubStart={() => {
+          element?.pause()
+          setScrubbing(true)
+        }}
+      >
+        {waveformUrl ? <Waveform url={waveformUrl} duration={total} /> : null}
+        {waiting ? (
+          <p className="absolute inset-0 grid place-items-center p-4 text-center text-muted-foreground text-sm">
+            {waiting}
+          </p>
+        ) : null}
+      </Scrubber>
+    </div>
+  )
   return (
-    <div className="flex flex-col gap-2" data-testid="viewer-player">
-      {kind === 'video' ? (
-        <StageFrame aspect={aspect}>
-          {media}
-          {waiting ? (
-            <p className="absolute inset-0 grid place-items-center p-4 text-center text-neutral-300 text-sm">
-              {waiting}
-            </p>
-          ) : null}
-          {source.url ? (
-            <button
-              type="button"
-              className="absolute inset-0 cursor-pointer outline-none"
-              aria-label={playing ? copy.pause : copy.play}
-              onClick={toggle}
-              data-testid="viewer-stage-toggle"
-            />
-          ) : null}
-        </StageFrame>
-      ) : (
-        <div className="h-40 sm:h-48">
-          {media}
-          <Scrubber
-            duration={total}
-            time={time}
-            marks={marks}
-            fps={fps}
-            tall
-            onSeek={seekTo}
-            onScrubStart={() => {
-              element?.pause()
-              setScrubbing(true)
-            }}
-          >
-            {waveformUrl ? <Waveform url={waveformUrl} duration={total} /> : null}
-            {waiting ? (
-              <p className="absolute inset-0 grid place-items-center p-4 text-center text-muted-foreground text-sm">
-                {waiting}
-              </p>
-            ) : null}
-          </Scrubber>
-        </div>
-      )}
+    <FullscreenFrame fullscreen={video ? fullscreen : null} idle={idle} stage={stage}>
       {kind === 'video' ? (
         <Scrubber
           duration={total}
@@ -682,7 +802,7 @@ function TimePlayer({
           {clockSeconds(time)}
           {total !== null ? ` / ${clockSeconds(total)}` : ''}
         </span>
-        <div className="ms-auto flex flex-wrap items-center gap-1.5">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5">
           {wholeFile ? null : (
             <Hint label={loopChoice ? null : copy.unknownRange}>
               <Toggle
@@ -727,10 +847,17 @@ function TimePlayer({
               />
             </div>
           </div>
-          {wholeFile ? null : <OriginalToggle source={source} onOriginal={onOriginal} />}
+          {wholeFile ? null : (
+            <OriginalToggle
+              source={source}
+              blurry={blurryInFullscreen(fullscreen.active, shownWidth, originalWidth)}
+              onOriginal={onOriginal}
+            />
+          )}
+          {video ? <FullscreenButton fullscreen={fullscreen} disabled={!source.url} /> : null}
         </div>
       </div>
       <SourceNote source={source} error={error} />
-    </div>
+    </FullscreenFrame>
   )
 }

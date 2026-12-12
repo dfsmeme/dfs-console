@@ -6,6 +6,7 @@ import {
   isSmallAssetSize,
   LANGUAGE_CHANGED_EVENT,
   panelBriefs,
+  STORYBOARD_BRIEF_PATH,
   STORYBOARD_PANELS_PATH,
   STORYBOARD_STYLE_USES_PATH,
   StyleCreate,
@@ -13,21 +14,19 @@ import {
   setAmbientLanguage,
   TurnUndoRequest,
 } from '@dfs/contracts'
+import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { Hono } from 'hono'
 import type {
   FilesResponse,
-  SnapshotBox,
-  SnapshotResponse,
+  PanelShotsResponse,
   StyleResponse,
   VersionsResponse,
   WriteResponse,
 } from '../shared/api.ts'
 import type { ClimbProposalsResponse } from '../shared/climb.ts'
-import { agentLanguageMiddleware } from './agent-language.ts'
 import { ClimbFault, type ClimbProposals, parseEdits } from './climb-service.ts'
 import { appCopy } from './copy/app.ts'
-import type { FrameThumbs } from './frame-thumbs.ts'
-import type { LibraryClient } from './host-client.ts'
+import { type LibraryClient, type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
 import type { Media } from './media.ts'
 import { type Op, styleIdsIn } from './ops.ts'
 import { ownerParam } from './owners.ts'
@@ -38,14 +37,13 @@ import type { Service } from './service.ts'
 const NO_CACHE = { 'Cache-Control': 'no-store' }
 const FILES_LIMIT = 200
 const FRAME_THUMB_WIDTH = 320
-const BOXES_LIMIT = 20
 
 export interface AppDeps {
   service: Service
   library: LibraryClient
   media: Media
-  thumbs: FrameThumbs
   climbs?: ClimbProposals | null
+  shotList?: ShotListClient | null
   base?: string
 }
 
@@ -58,50 +56,10 @@ async function jsonBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-const HOST = /^[\w.-]+(?::\d{1,5})?$|^\[[0-9a-fA-F:]+\](?::\d{1,5})?$/
-
-export function publicOrigin(request: Request) {
-  const { headers } = request
-  const host = headers.get('x-forwarded-host') || headers.get('host') || new URL(request.url).host
-  const proto = headers.get('x-forwarded-proto') === 'https' ? 'https' : 'http'
-  return HOST.test(host) ? `${proto}://${host}` : null
-}
-
-export function frameHeaders(origin: string | null, base: string) {
-  const media = origin ? `${origin}${base}api/media/` : "'none'"
-  return {
-    'Content-Type': 'text/html; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Security-Policy': [
-      "default-src 'none'",
-      `img-src ${media}`,
-      `font-src ${media}`,
-      "style-src 'unsafe-inline'",
-      "base-uri 'none'",
-      "form-action 'none'",
-      "frame-ancestors 'self'",
-      'sandbox allow-same-origin',
-    ].join('; '),
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
-    'Cross-Origin-Resource-Policy': 'same-origin',
-  }
-}
-
 function seconds(value: string | undefined) {
   if (value === undefined) return null
   const number = Number(value)
   return Number.isFinite(number) && number >= 0 ? number : null
-}
-
-function boxesOf(value: unknown): SnapshotBox[] {
-  if (!Array.isArray(value)) return []
-  return value.slice(0, BOXES_LIMIT).flatMap((item) => {
-    const { x, y, width, height, label } = (item ?? {}) as Record<string, unknown>
-    const numbers = [x, y, width, height]
-    if (!numbers.every((number) => typeof number === 'number' && Number.isFinite(number))) return []
-    return [{ x, y, width, height, label: typeof label === 'string' ? label.slice(0, 8) : '' } as SnapshotBox]
-  })
 }
 
 const NO_CLIMBS = (): string => copyOf(appCopy).climbNeedConsole
@@ -172,7 +130,9 @@ function climbRoutes(climbs: ClimbProposals | null) {
     })
 }
 
-export function createApp({ service, library, media, thumbs, climbs = null, base = '/' }: AppDeps) {
+const SEEN_LIMIT = 2000
+
+export function createApp({ service, library, media, climbs = null, shotList = null }: AppDeps) {
   const reply = (body: WriteResponse) => Response.json(body, { headers: NO_CACHE })
   return new Hono()
     .basePath('/api')
@@ -184,8 +144,15 @@ export function createApp({ service, library, media, thumbs, climbs = null, base
       if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
       return c.json({ ok: true })
     })
-    .get('/builds', (c) => c.json(service.builds(), 200, NO_CACHE))
+    .get(`/${STORYBOARD_BRIEF_PATH.slice('api/'.length)}`, (c) => c.json(service.brief(), 200, NO_CACHE))
     .get(`/${STORYBOARD_PANELS_PATH.slice('api/'.length)}`, (c) => c.json(panelBriefs(service.board), 200, NO_CACHE))
+    .get('/shots', async (c) => {
+      const result = shotList ? await shotList.shots() : { ok: false as const, error: STANDALONE_SHOT_LIST() }
+      const answer: PanelShotsResponse = result.ok
+        ? { ok: true, shots: result.shots.map(({ id, number, panels }) => ({ id, number, panels })) }
+        : result
+      return c.json(answer, 200, NO_CACHE)
+    })
     .get(`/${STORYBOARD_STYLE_USES_PATH.slice('api/'.length)}`, (c) => c.json(service.styleUses(), 200, NO_CACHE))
     .route('/', climbRoutes(climbs))
     .post(
@@ -213,6 +180,12 @@ export function createApp({ service, library, media, thumbs, climbs = null, base
         return c.json({ error: copyOf(appCopy).needVersion }, 400)
       return reply(service.revert(ownerParam(c.req.query('owner')), id, version, expected))
     })
+    .post('/storyboard/seen', async (c) => {
+      const { ids, all } = await jsonBody(c.req.raw)
+      const list = Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? (ids as string[]) : null
+      if (all !== true && (!list || list.length > SEEN_LIMIT)) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return reply(service.see(ownerParam(c.req.query('owner')), all === true ? null : list))
+    })
     .post('/storyboard/sent', async (c) => {
       const { through } = await jsonBody(c.req.raw)
       if (typeof through !== 'number' || !Number.isInteger(through))
@@ -227,32 +200,6 @@ export function createApp({ service, library, media, thumbs, climbs = null, base
     .get('/versions/:id', (c) =>
       c.json({ versions: service.versions(c.req.param('id')) } satisfies VersionsResponse, 200, NO_CACHE),
     )
-    .get('/frames/:id', (c) => {
-      const given = c.req.query('version')
-      const version = given === undefined ? null : Number(given)
-      const html = service.frameHtml(c.req.param('id'), version, base)
-      const headers = frameHeaders(publicOrigin(c.req.raw), base)
-      return new Response(html ?? copyOf(appCopy).noShotPage, {
-        status: html === null ? 404 : 200,
-        headers,
-      })
-    })
-    .get('/frames/:id/thumb', (c) =>
-      thumbs.get(
-        c.req.param('id'),
-        c.req.query('k') ?? null,
-        Number(c.req.query('w')) || 0,
-        c.req.header('if-none-match') ?? null,
-      ),
-    )
-    .post('/snapshots', async (c) => {
-      const body = await jsonBody(c.req.raw)
-      if (typeof body.shot !== 'string') return c.json({ error: copyOf(appCopy).needShot }, 400)
-      const version = Number.isInteger(body.version) && (body.version as number) > 0 ? (body.version as number) : null
-      const result = await service.snapshot(body.shot, { boxes: boxesOf(body.boxes), version })
-      const answer: SnapshotResponse = result.ok ? { ok: true, ...result.snapshot } : result
-      return c.json(answer, 200, NO_CACHE)
-    })
     .get('/media/asset/:id', (c) =>
       media.asset(c.req.param('id'), seconds(c.req.query('t')), c.req.query('v') !== undefined, c.req.raw.signal),
     )
@@ -293,7 +240,6 @@ export function createApp({ service, library, media, thumbs, climbs = null, base
           200,
           NO_CACHE,
         )
-      const cover = typeof body.coverShot === 'string' ? body.coverShot : null
-      return c.json(await service.saveStyle(parsed.data.name, parsed.data.look, cover), 200, NO_CACHE)
+      return c.json(await service.saveStyle(parsed.data.name, parsed.data.look), 200, NO_CACHE)
     })
 }

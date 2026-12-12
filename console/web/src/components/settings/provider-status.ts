@@ -6,6 +6,7 @@ export const PROVIDER_STATUS_DOTS = {
   disabled: 'bg-muted-foreground/50',
   error: 'bg-destructive',
   neutral: 'bg-muted-foreground',
+  preparing: 'bg-info',
   ready: 'bg-success',
   warning: 'bg-warning',
 } as const
@@ -16,6 +17,7 @@ export function providerStatusKey(provider: ProviderStatus | undefined): Provide
   if (!provider) return 'neutral'
   if (!provider.enabled) return 'disabled'
   if (!provider.installed) return 'error'
+  if (provider.preparing) return 'preparing'
   if (!provider.loggedIn || provider.problem) return 'warning'
   return 'ready'
 }
@@ -24,6 +26,7 @@ export function providerSummary(provider: ProviderStatus | undefined): { headlin
   if (!provider) return { headline: copyOf(providerStatusCopy).checking, detail: null }
   if (!provider.enabled) return { headline: copyOf(providerStatusCopy).disabled, detail: null }
   if (!provider.installed) return { headline: copyOf(providerStatusCopy).notInstalled, detail: provider.problem }
+  if (provider.preparing) return { headline: copyOf(providerStatusCopy).preparing, detail: provider.preparing }
   if (!provider.loggedIn) return { headline: copyOf(providerStatusCopy).signedOut, detail: provider.problem }
   if (provider.problem) return { headline: copyOf(providerStatusCopy).needsAction, detail: provider.problem }
   const plan = provider.account?.plan

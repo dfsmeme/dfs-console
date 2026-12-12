@@ -27,6 +27,7 @@ export const libraryCopy = bilingual({
     assets: '素材',
     assetDetails: '素材详情',
     uploadToLibrary: '松开，上传到素材库',
+    uploadFailed: '没能开始上传',
     firstOnly: (count: number) => `仅列出前 ${count} 个`,
   },
   en: {
@@ -56,6 +57,7 @@ export const libraryCopy = bilingual({
     assets: 'Assets',
     assetDetails: 'Asset details',
     uploadToLibrary: 'Drop to upload to the asset library',
+    uploadFailed: "Couldn't start the upload",
     firstOnly: (count: number) => `Only the first ${count} are listed`,
   },
 })

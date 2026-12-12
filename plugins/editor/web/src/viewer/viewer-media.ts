@@ -1,4 +1,5 @@
 import { ASSET_API, ASSETS_PLUGIN_ID, bothOf, copyOf, type LocalizedText, localized, pluginBase } from '@dfs/contracts'
+import { useCopy } from '@dfs/ui/lib/language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchLibraryAsset, fetchMediaInfo, useCompressionStatus, useServerEvent } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
@@ -9,7 +10,6 @@ import { encodePublicPath, publicVersion, usePublicRevision } from '@/remotion/s
 import { useAssetEntry } from '@/solo/sources'
 import type { CompressedState, MediaInfo, MediaProject, ProjectAssetEntry } from '../../../shared/api'
 import { viewerMediaCopy } from '../copy/viewer/viewer-media'
-import { useCopy } from '../lib/language'
 import {
   currentInfo,
   type InfoState,

@@ -1,6 +1,6 @@
+import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { ScanSearch } from 'lucide-react'
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
-import { Spinner } from '@/components/ui/spinner'
 import { type FitTexts, scanProgressTexts, scanStatsTexts, watchFit, widestFitting } from './header-fit'
 
 function Measure({ icon, text }: { icon: ReactNode; text: string }) {

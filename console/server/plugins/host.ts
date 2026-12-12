@@ -23,11 +23,11 @@ import {
   pluginBase,
   resolvePluginSettings,
   windowKinds,
+  withDetail,
 } from '@dfs/contracts'
 import { PLUGIN_DEV_ENV } from '@dfs/contracts/plugin-page'
 import { killChildTree, pathOf, spawnCommand, withPath } from '@dfs/contracts/process'
 import type { PluginStatus } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { devModeFrom } from '../config.ts'
 import { pluginHostCopy } from '../copy/plugins/host.ts'
 import { randomToken, sha256 } from '../hash.ts'

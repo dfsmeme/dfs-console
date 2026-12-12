@@ -1,5 +1,4 @@
-import { copyOf } from '@dfs/contracts'
-import { withDetail } from '../../../shared/error-detail'
+import { copyOf, withDetail } from '@dfs/contracts'
 import { apiCopy } from '../copy/lib/api'
 
 export class ApiError extends Error {

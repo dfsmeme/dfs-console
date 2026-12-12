@@ -1,6 +1,4 @@
-import { createReadStream } from 'node:fs'
 import { homedir, hostname } from 'node:os'
-import { Readable } from 'node:stream'
 import {
   ambientLanguage,
   COMPOSE_TEXT_LIMIT,
@@ -70,8 +68,11 @@ import { claimLanguage } from './console-settings.ts'
 import { forwardedProto, sessionCookie } from './cookies.ts'
 import { appCopy } from './copy/app.ts'
 import { browseCopy } from './copy/browse.ts'
+import { titlesCopy } from './copy/titles.ts'
 import { type Database, transaction } from './db.ts'
 import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
+import { FileWriteError } from './file-writes.ts'
+import { type FilesRoutesDeps, mountFilesRoutes } from './files-routes.ts'
 import type { MediaStore } from './media.ts'
 import { isLoopbackHost, type NativePicker } from './native-picker.ts'
 import type { Onboarding } from './onboarding.ts'
@@ -82,7 +83,7 @@ import { HOST_PLATFORM } from './paths.ts'
 import type { PluginHost } from './plugins/host.ts'
 import type { ProjectCreator } from './project-creation.ts'
 import type { ProjectDeletion } from './project-deletion.ts'
-import { byteRange, locateProjectFile, rawProjectFile } from './project-files.ts'
+import { locateProjectFile } from './project-files.ts'
 import { ProjectError, type Projects, projectEngineOf } from './projects.ts'
 import { SettingError, type Settings } from './settings.ts'
 import type { Storage } from './storage.ts'
@@ -91,6 +92,7 @@ import { type Conversations, ThreadError, UNDO_KEEP_MESSAGE } from './threads/co
 import { panelWindows } from './threads/link-instructions.ts'
 import { removedSkills, removeSkill, restoreSkill } from './threads/removed-skills.ts'
 import { threadExamples } from './threads/thread-examples.ts'
+import type { ThreadTitles } from './titles/thread-titles.ts'
 import { mountUpdateRoutes, type UpdatesBridge } from './updates.ts'
 
 export interface AppDeps {
@@ -115,6 +117,8 @@ export interface AppDeps {
   hostName?: string
   desktop?: { switchToClient: () => void } | null
   updates?: UpdatesBridge | null
+  files?: Omit<FilesRoutesDeps, 'conversations'>
+  titles?: Pick<ThreadTitles, 'retitle'>
 }
 
 export type AppEnv = { Bindings: { device: Device | null } }
@@ -191,6 +195,7 @@ const SettingsBody = z
   .refine((body) => Object.values(body).some((value) => value !== undefined))
 const TitleBody = z.object({ title: z.string().max(500) })
 const PinBody = z.object({ pinned: z.boolean() })
+const SeenBody = z.object({ unseen: z.boolean().optional() })
 const ArchiveBody = z.object({ archived: z.boolean() })
 const DeleteThreadBody = z.object({ confirmed: z.boolean().optional() })
 const DefaultsBody = z.object({
@@ -253,13 +258,21 @@ export function createApp({
   desktop = null,
   onboarding,
   updates = null,
+  files,
+  titles,
 }: AppDeps) {
   const app = new Hono<AppEnv>().basePath('/api')
+  const forgetFiles = (projectId: string) => {
+    files?.seen.forget(projectId)
+    files?.hub.forget(projectId)
+  }
 
   app.onError((error, c) => {
     if (error instanceof ProjectError) return c.json({ error: error.message }, error.status)
     if (error instanceof ThreadError) return c.json({ error: error.message }, error.status)
     if (error instanceof SettingError) return c.json({ error: error.message }, error.status)
+    if (error instanceof FileWriteError)
+      return c.json({ error: error.message, code: error.code }, error.status as 400 | 404 | 409 | 423)
     console.error(error)
     return c.json({ error: copyOf(appCopy).internalError }, 500)
   })
@@ -287,6 +300,7 @@ export function createApp({
   app.get('/health', (c) => c.json({ ok: true, name: 'console' }))
 
   if (climbs) mountClimbRoutes(app, climbs)
+  if (files) mountFilesRoutes(app, { ...files, conversations })
 
   app.get('/session', (c) => {
     const device = c.env.device as Device
@@ -457,6 +471,7 @@ export function createApp({
   app.post('/projects/:id/remove', async (c) => {
     const id = c.req.param('id')
     projects.remove(id)
+    forgetFiles(id)
     await host.stopProject(id, copyOf(appCopy).projectRemoved)
     await host.notify({ type: PROJECT_REMOVED_EVENT, projectId: id as ProjectId })
     return c.json({ ok: true })
@@ -479,7 +494,9 @@ export function createApp({
     if (!deletion)
       return c.json({ ok: false, error: copyOf(appCopy).noDeletion, busy: [] } satisfies DeleteProjectResponse)
     try {
-      return c.json((await deletion.delete(c.req.param('id'), body.data.confirm)) satisfies DeleteProjectResponse)
+      const result = await deletion.delete(c.req.param('id'), body.data.confirm)
+      if (result.ok) forgetFiles(c.req.param('id'))
+      return c.json(result satisfies DeleteProjectResponse)
     } catch (error) {
       return c.json({ ok: false, error: userError(error), busy: [] } satisfies DeleteProjectResponse)
     }
@@ -584,28 +601,6 @@ export function createApp({
     const path = c.req.query('path') ?? ''
     if (!path.trim()) return c.json({ error: copyOf(appCopy).noPath }, 400)
     return c.json(locateProjectFile(project.dir, path, home) satisfies LocatedFile)
-  })
-
-  app.get('/projects/:id/files/raw', (c) => {
-    const project = projects.resolve(c.req.param('id'))
-    const found = rawProjectFile(project.dir, c.req.query('path') ?? '')
-    if (!found.ok) return c.json({ error: found.error }, found.status)
-    const headers: Record<string, string> = {
-      'content-type': found.type,
-      'cache-control': 'private, no-cache',
-      'accept-ranges': 'bytes',
-      'content-security-policy': 'sandbox',
-      'x-content-type-options': 'nosniff',
-    }
-    const range = byteRange(c.req.header('range'), found.size)
-    if (range === 'invalid') return c.body(null, 416, { ...headers, 'content-range': `bytes */${found.size}` })
-    const { start, end } = range ?? { start: 0, end: found.size - 1 }
-    const length = Math.max(0, end - start + 1)
-    if (range) headers['content-range'] = `bytes ${start}-${end}/${found.size}`
-    headers['content-length'] = String(length)
-    if (c.req.method === 'HEAD' || length === 0) return c.body(null, range ? 206 : 200, headers)
-    const stream = Readable.toWeb(createReadStream(found.file, { start, end })) as ReadableStream
-    return c.body(stream, range ? 206 : 200, headers)
   })
 
   app.get('/projects/:id/plugins', (c) => {
@@ -731,6 +726,22 @@ export function createApp({
     if (!body.success) return c.json({ error: copyOf(appCopy).noPinned }, 400)
     return c.json(conversations.pin(c.req.param('id'), body.data.pinned) satisfies ThreadChangeResponse)
   })
+
+  app.post('/threads/:id/seen', async (c) => {
+    const body = SeenBody.safeParse((await readBody(c)) ?? {})
+    const unseen = body.success ? body.data.unseen === true : false
+    return c.json(conversations.seen(c.req.param('id'), unseen) satisfies ThreadChangeResponse)
+  })
+
+  app.post('/threads/:id/retitle', async (c) => {
+    conversations.get(c.req.param('id'))
+    if (!titles) return c.json({ ok: false, error: copyOf(titlesCopy).retitleFailed } satisfies ThreadChangeResponse)
+    return c.json((await titles.retitle(c.req.param('id'))) satisfies ThreadChangeResponse)
+  })
+
+  app.post('/threads/:id/dismiss', (c) =>
+    c.json(conversations.dismiss(c.req.param('id')) satisfies ThreadChangeResponse),
+  )
 
   app.post('/threads/:id/archive', async (c) => {
     const body = ArchiveBody.safeParse(await readBody(c))

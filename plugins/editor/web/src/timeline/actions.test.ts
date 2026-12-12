@@ -18,7 +18,12 @@ const tap: ReferenceContext = {
   fileTo: 2,
   fileHold: 0,
   loops: null,
-  panels: matchPanels([{ code: 'A3', from: 700, to: 900, note: null }], [brief('A3', '一个人跑完')]),
+  panels: matchPanels([{ code: 'A3', from: 700, to: 900, note: null }], {
+    panels: [brief('A3', '一个人跑完')],
+    shots: [],
+    motions: [],
+    shotsProblem: null,
+  }),
   occurrence: null,
   others: 0,
   asset: null,
@@ -54,7 +59,7 @@ describe('交给助手的话：先写清是哪一段', () => {
           { code: 'F', from: 0, to: 10, note: null },
           { code: 'G', from: 10, to: 20, note: null },
         ],
-        [brief('F', '成片')],
+        { panels: [brief('F', '成片')], shots: [], motions: [], shotsProblem: null },
       ),
     })
     expect(lines[0]).toBe('剪辑时间线上选中的这段视频里的声音：')

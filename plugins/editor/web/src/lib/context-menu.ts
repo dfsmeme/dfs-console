@@ -1,15 +1,7 @@
-export const LONG_PRESS_MS = 500
-export const LONG_PRESS_SLOP = 10
-export const MENU_EDGE = 8
+import type { Point } from '@dfs/ui/lib/context-menu'
+
 export const MENU_TARGET = 'data-page-menu'
 export const MENU_KEY = 'data-page-menu-key'
-
-export type MenuOpenedBy = 'mouse' | 'touch' | 'keyboard'
-
-export interface Point {
-  x: number
-  y: number
-}
 
 export type HintSide = 'left' | 'right' | 'top' | 'bottom'
 
@@ -52,14 +44,6 @@ export function boxAround(boxes: readonly Box[]): Box | null {
     right: Math.max(...boxes.map((box) => box.right)),
     bottom: Math.max(...boxes.map((box) => box.bottom)),
   }
-}
-
-export function isMenuKey(event: { key: string; shiftKey: boolean }) {
-  return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')
-}
-
-export function movedBeyond(start: Point, point: Point, slop: number) {
-  return Math.abs(point.x - start.x) > slop || Math.abs(point.y - start.y) > slop
 }
 
 const NOT_TYPED = new Set([

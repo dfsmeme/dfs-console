@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { copyOf, type EngineProject, engineProjectSlug, HYPERFRAMES_ENTRY } from '@dfs/contracts'
+import { splitUrl } from '@dfs/plugin-server/routing'
 import type { HyperframesInfo } from '../shared/api.ts'
 import { kindOf } from './compression/kinds.ts'
 import { hyperframesCopy } from './copy/hyperframes.ts'
@@ -19,7 +20,6 @@ import {
   RUNTIME_FILE,
 } from './hyperframes-page.ts'
 import { projectId } from './project.ts'
-import { splitUrl } from './routing.ts'
 import { SANDBOX_PATH, type SandboxPasses } from './sandbox.ts'
 import { contentType, decodeSegments, sendFile, statPublicFile } from './static.ts'
 

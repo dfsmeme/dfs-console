@@ -73,6 +73,9 @@ function entryRow(entry: TimelineEntry): MiniRow | null {
     case 'undone':
       return { kind: 'note', key: entry.key, tone: 'info', text: copyOf(miniChatCopy).undone }
     case 'turn':
+      if (entry.event.type === 'completed') return null
+      if (entry.event.type === 'retrying')
+        return { kind: 'note', key: entry.key, tone: 'info', text: copyOf(miniChatCopy).retrying }
       return entry.event.type === 'interrupted'
         ? { kind: 'note', key: entry.key, tone: 'info', text: copyOf(miniChatCopy).stopped }
         : { kind: 'note', key: entry.key, tone: 'error', text: copyOf(miniChatCopy).failed }

@@ -1,7 +1,4 @@
-import { RotateCw } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { OnboardingItemRow, ProjectsDirRow } from '@/components/onboarding-checks'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogDescription,
@@ -10,8 +7,11 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Spinner } from '@/components/ui/spinner'
+} from '@dfs/ui/components/ui/dialog'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { RotateCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { OnboardingItemRow, ProjectsDirRow } from '@/components/onboarding-checks'
 import { markOnboardingSeen, onboardingSummary, useOnboarding } from '@/lib/onboarding'
 import { useCachedProjectList } from '@/lib/projects'
 import { onboardingDialogCopy } from '../copy/components/onboarding-dialog'

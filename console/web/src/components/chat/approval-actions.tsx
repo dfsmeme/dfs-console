@@ -1,6 +1,6 @@
+import { Button } from '@dfs/ui/components/ui/button'
 import { Check, X } from 'lucide-react'
 import { memo } from 'react'
-import { Button } from '@/components/ui/button'
 import type { ApprovalDecision } from '../../../../shared/api'
 import { approvalActionsCopy } from '../../copy/components/chat/approval-actions'
 import { useCopy } from '../../lib/language'

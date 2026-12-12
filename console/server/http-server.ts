@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { acceptLanguageOf, copyOf, type Language, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
+import { acceptLanguageOf, copyOf, type Language, PLUGIN_DEVICE_HEADER, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
 import { isClientUserAgent } from '@dfs/contracts/desktop'
 import { getRequestListener } from '@hono/node-server'
 import type { Hono } from 'hono'
@@ -161,9 +161,10 @@ export function createConsoleServer({
       route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)
     if (route && target) {
       const sandboxed = host.sandboxPrefix(route.projectId, route.pluginId) !== null
-      const setHeaders: Record<string, string> = sandboxed
-        ? { [SANDBOX_GRANT_HEADER]: grants.issue(deviceId, route) }
-        : {}
+      const setHeaders: Record<string, string> = {
+        [PLUGIN_DEVICE_HEADER]: deviceId,
+        ...(sandboxed ? { [SANDBOX_GRANT_HEADER]: grants.issue(deviceId, route) } : {}),
+      }
       return proxyHttp(req, res, target, { setHeaders })
     }
     if (opensPage(req)) return web.handle(req, res)

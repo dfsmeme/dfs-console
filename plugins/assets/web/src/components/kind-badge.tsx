@@ -1,6 +1,6 @@
 import { ASSET_KIND_LABELS, type AssetKind, copyOf } from '@dfs/contracts'
-import { Badge } from '@/components/ui/badge'
-import { cn } from '@/lib/utils'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { cn } from '@dfs/ui/lib/utils'
 
 export const KIND_DOTS: Record<AssetKind, string> = {
   screen: 'bg-kind-screen',

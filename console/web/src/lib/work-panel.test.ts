@@ -13,6 +13,7 @@ import {
   forgetThreads,
   initialPanel,
   keepKnownTabs,
+  movedPath,
   NEW_TAB,
   NEW_TAB_PANEL,
   openNewTab,
@@ -25,6 +26,7 @@ import {
   recallOwner,
   recallPanel,
   rememberPanel,
+  renameKeyedTabs,
   samePanel,
   selectTab,
   syncWithUrl,
@@ -506,5 +508,23 @@ describe('fitHead', () => {
   it('放不下就留最多的字再加省略号，不超过给的宽度', () => {
     expect(fitHead('竖屏实拍_带', 40, measure)).toBe('竖屏实…')
     expect(fitHead('竖屏实拍_带', 5, measure)).toBe('…')
+  })
+})
+
+describe('改名后文本标签跟着换路径', () => {
+  it('换掉这个文件和目录下面的标签，标题跟着新名字，别的不动', () => {
+    const state = {
+      tabs: ['console.file|a/b.md', 'console.file|a/c/d.md', 'console.file|x.md', 'editor.viewer'],
+      active: 'console.file|a/b.md',
+      labels: { 'console.file|a/b.md': { title: 'b.md', icon: 'file-text' } },
+    }
+    const file = renameKeyedTabs(state, 'console.file', 'a/b.md', 'a/e.md')
+    expect(file.tabs[0]).toBe('console.file|a/e.md')
+    expect(file.active).toBe('console.file|a/e.md')
+    expect(file.labels?.['console.file|a/e.md']).toEqual({ title: 'e.md', icon: 'file-text' })
+    const dir = renameKeyedTabs(state, 'console.file', 'a', 'z')
+    expect(dir.tabs).toEqual(['console.file|z/b.md', 'console.file|z/c/d.md', 'console.file|x.md', 'editor.viewer'])
+    expect(renameKeyedTabs(state, 'console.file', 'q', 'r')).toBe(state)
+    expect(movedPath('ab/c', 'a', 'z')).toBeNull()
   })
 })

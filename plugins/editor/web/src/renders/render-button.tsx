@@ -1,7 +1,8 @@
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
 import { MonitorPlay } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
 import type { HeaderAction } from '@/editor/header-actions'
 import { appUrl } from '@/lib/app-url'
 import { embedded, openViewInHost } from '@/lib/host'
@@ -14,7 +15,6 @@ import {
   type RenderTarget,
 } from '../../../shared/renders'
 import { renderButtonCopy } from '../copy/renders/render-button'
-import { useCopy } from '../lib/language'
 import { useRendersState } from './api'
 import { rendersOpenRequest } from './renders'
 import { StartRenderDialog } from './start-dialog'

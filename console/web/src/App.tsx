@@ -28,6 +28,7 @@ import { navigate, usePathname, useSearch } from '@/lib/router'
 import { parseRoute, projectEntry, TAB_QUERY } from '@/lib/routes'
 import { latestThreadOf, useThreads } from '@/lib/threads'
 import { recallOwner } from '@/lib/work-panel'
+import { FilesPage } from '@/pages/files-page'
 import { PluginPage } from '@/pages/plugin-page'
 import { ProjectsPage } from '@/pages/projects-page'
 import { SettingsPage } from '@/pages/settings-page'
@@ -151,14 +152,16 @@ export function App() {
         ? { kind: 'settings' }
         : route.kind === 'page'
           ? { kind: 'page', pluginId: route.pluginId }
-          : current
-            ? {
-                kind: 'conversation',
-                projectId: current.projectId,
-                threadId: current.threadId,
-                tab: new URLSearchParams(search).get(TAB_QUERY),
-              }
-            : null
+          : route.kind === 'files'
+            ? { kind: 'files' }
+            : current
+              ? {
+                  kind: 'conversation',
+                  projectId: current.projectId,
+                  threadId: current.threadId,
+                  tab: new URLSearchParams(search).get(TAB_QUERY),
+                }
+              : null
 
   let content: React.ReactNode = null
   if (route.kind === 'projects') content = <ProjectsPage />
@@ -170,6 +173,7 @@ export function App() {
         pluginId={route.pluginId}
       />
     )
+  else if (route.kind === 'files') content = <FilesPage projectId={route.projectId} />
   else if (route.kind === 'notFound')
     content = <MissingPage title={copy.notFound} description={copy.notFoundDesc} icon={<FileQuestion />} />
   else if (projectDeleted)

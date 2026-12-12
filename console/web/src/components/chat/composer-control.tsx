@@ -1,6 +1,6 @@
+import { Button, type ButtonProps } from '@dfs/ui/components/ui/button'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentType, SVGProps } from 'react'
-import { Button, type ButtonProps } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
 export type ComposerControlSize = 'sm' | 'xs'
 

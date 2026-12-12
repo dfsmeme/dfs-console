@@ -1,9 +1,9 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card, CardFrame, CardFrameAction, CardFrameHeader, CardFrameTitle } from '@dfs/ui/components/ui/card'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import { Undo2 } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
-import { Button } from '@/components/ui/button'
-import { Card, CardFrame, CardFrameAction, CardFrameHeader, CardFrameTitle } from '@/components/ui/card'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
 import { settingsLayoutCopy } from '../../copy/components/settings/settings-layout'
 import { useCopy } from '../../lib/language'
 

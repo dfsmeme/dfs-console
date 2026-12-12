@@ -1,5 +1,5 @@
 import { copyOf, PLUGIN_OWNER_QUERY } from '@dfs/contracts'
-import { toastManager } from '@/components/ui/toast'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { referCopy } from '../copy/lib/refer'
 import { composeInHost, embedded } from './host'
 import type { ReferCard } from './refer-card'

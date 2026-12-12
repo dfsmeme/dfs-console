@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { shotOfMarker } from '@dfs/contracts'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import type { CheckRender, CheckResult } from '../frames/grabber.ts'
 import type { ProbeAsset, ProbeFrame, ProbeSpan } from '../frames/probe.ts'

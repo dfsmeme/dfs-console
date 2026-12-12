@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogDescription,
@@ -8,13 +7,14 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/dialog'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useState } from 'react'
 import { importNewVersion, importNewVersionFolder } from '@/lib/api'
 import { useHostModal } from '@/lib/host'
 import type { DraftDetail, PackageResult, Skipped, StyleDetail } from '../../../shared/api'
 import { packageDialogCopy } from '../copy/library/package-dialog'
-import { useCopy } from '../lib/language'
 import { startCuration } from './curating'
 import { ErrorAlert } from './error-alert'
 import { packageProblem, SendingProgress, SkippedList, SourceField, type SourceKind } from './import-dialog'

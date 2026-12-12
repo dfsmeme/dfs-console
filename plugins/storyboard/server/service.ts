@@ -1,9 +1,5 @@
-import { createHash } from 'node:crypto'
 import {
   type AssetBrief,
-  type BuildStatus,
-  buildContent,
-  buildStyleLayers,
   clipTurnUndoItems,
   clipTurnUndoText,
   copyOf,
@@ -12,55 +8,47 @@ import {
   type HostProject,
   idTime,
   listSeparator,
-  type PanelContent,
   type ProjectDeleteReport,
   type ProjectDeleteRequest,
   parseFrameRef,
   STYLE_LOOK,
   Storyboard,
   type StoryboardAuthor,
-  type StoryboardBuilds,
+  type StoryboardBrief,
   type StoryboardMaterial,
   type StoryboardPanel,
-  type StoryboardShot,
   type StoryboardStyleUses,
   type StyleBrief,
   type StyleLayer,
-  type StyleLayerSource,
   segmentProblem,
   semicolon,
-  shotNumber,
+  storyboardBrief,
   styleIdsUsed,
   styleLayers,
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
   type TurnUndoReport,
   type TurnUndoRequest,
-  uncoveredLines,
 } from '@dfs/contracts'
 import type {
-  BuildView,
   EffectsResponse,
   EngineView,
   MaterialMedia,
   OwnerState,
   PanelView,
   RefState,
-  ShotView,
-  SnapshotBox,
   StoryboardState,
   StyleResponse,
   StylesResponse,
   StyleView,
+  UnreadView,
   VersionView,
   WriteResponse,
 } from '../shared/api.ts'
 import { sameJsonValue } from '../shared/json.ts'
-import { type BuildChanges, buildChanges, panelDesign, shotDesign } from './build-diff.ts'
 import { assistantContext, diffItems, diffSummary } from './context-text.ts'
 import { serviceCopy } from './copy/service.ts'
 import { type Database, RevisionConflict, Store, type StoredBoard } from './db.ts'
-import { EMPTY_FRAME_TEXT, frameDocument, frameRefs } from './frame-html.ts'
 import type { LibraryClient, StylesClient } from './host-client.ts'
 import { pickInheritedStyle } from './inherit-style.ts'
 import { sortMainStyle } from './migrate.ts'
@@ -70,13 +58,12 @@ import { storyboardProjectDelete } from './project-delete.ts'
 import { findProjectFile, readProjectEngine } from './project-files.ts'
 import { boardOf, type Diff, diffBoards, isEmptyDiff, mergeDiff, parseKey, recordsOf, reverse } from './records.ts'
 import { unplacedSentences } from './script.ts'
-import { FRAME_ORIGIN, NO_BROWSER, type Snapshot, type SnapshotFormat, type SnapshotTaker } from './snapshots.ts'
+import { ADDED, isUnread, materialName, panelUnread } from './unread.ts'
 
 export const NO_PROJECT = (): string => copyOf(serviceCopy).noProject
 export const NOTHING_TO_UNDO = (): string => copyOf(serviceCopy).nothingToUndo
 const ELSEWHERE = (): string => copyOf(serviceCopy).elsewhere
-const MEDIA_PATH = 'api/media/'
-const CHANGES_SHOWN = 20
+export const BEFORE_SHOT_LIST = (): string => copyOf(serviceCopy).beforeShotList
 
 export interface AgentTurn {
   threadId: string
@@ -98,7 +85,6 @@ export interface ServiceOptions {
   db: Database
   library: LibraryClient
   styles: StylesClient
-  snapshots: SnapshotTaker
   now?: () => number
 }
 
@@ -113,9 +99,7 @@ export interface ResolvedRef {
   stamp: string
 }
 
-export type StyleLayerView =
-  | { from: StyleLayerSource; kind: 'notes'; notes: string }
-  | { from: StyleLayerSource; kind: 'style'; main: boolean; style: StyleView }
+export type StyleLayerView = { kind: 'notes'; notes: string } | { kind: 'style'; main: boolean; style: StyleView }
 
 const UNREAD = (): string => copyOf(serviceCopy).stylesNotRead
 
@@ -140,33 +124,13 @@ export function curatingProblem(styles: readonly StyleView[]) {
   return styles.map((style) => style.problem ?? copyOf(serviceCopy).stillCurating(style.id)).join(semicolon())
 }
 
-function escaped(text: string) {
-  return encodeURIComponent(text).replace(/['()*!]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+interface ViewContext {
+  versions: ReadonlyMap<string, number>
+  seen: ReadonlyMap<string, number>
 }
 
-function hash(value: unknown) {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)
-}
-
-export interface FoundShot {
-  panel: StoryboardPanel
-  shot: StoryboardShot
-  panelAt: number
-  shotAt: number
-  number: string
-}
-
-export interface PanelBuild {
-  status: BuildStatus
-  version: number
-  at: number
-  changes: BuildChanges
-}
-
-export interface FrameTrace {
-  key: string
-  html: string
-  refs: { ref: string; stamp: string; missing: string | null }[]
+function itemsOf(board: Storyboard): { id: string; version: number }[] {
+  return board.panels.map(({ id, version }) => ({ id, version }))
 }
 
 export class Service {
@@ -204,8 +168,14 @@ export class Service {
     return this.#options.projectDir
   }
 
-  get snapshotsAvailable() {
-    return this.#options.snapshots.available
+  get readOnlyReason() {
+    if (!this.#store) return NO_PROJECT()
+    this.#sync()
+    return this.#doc?.beforeShotList ? BEFORE_SHOT_LIST() : null
+  }
+
+  brief(): StoryboardBrief {
+    return storyboardBrief(this.#doc?.revision ?? 0, this.board, this.readOnlyReason)
   }
 
   subscribe(listener: (stamp: number) => void) {
@@ -274,6 +244,7 @@ export class Service {
     before: Storyboard,
     next: Storyboard,
     by: 'owner' | 'agent',
+    seen = by === 'owner',
   ): { ok: true; board: Storyboard } | { ok: false } {
     if (!this.#store) throw new Error(NO_PROJECT())
     const revision = (this.#doc?.revision ?? 0) + 1
@@ -286,7 +257,8 @@ export class Service {
       this.#sync()
       return { ok: false }
     }
-    this.#doc = { revision, board }
+    this.#doc = { revision, board, beforeShotList: false }
+    if (seen) this.#store.see(itemsOf(board).filter((item) => item.version === revision))
     this.#refreshAssets()
     this.#refreshNewStyles()
     return { ok: true, board }
@@ -296,8 +268,6 @@ export class Service {
     const ids = new Set<string>()
     for (const panel of this.#doc?.board.panels ?? []) {
       for (const material of panel.materials) if (material.ref?.kind === 'asset') ids.add(material.ref.assetId)
-      for (const shot of panel.shots)
-        for (const ref of frameRefs(shot.html)) if (ref.kind === 'asset') ids.add(ref.assetId)
     }
     return [...ids]
   }
@@ -368,8 +338,8 @@ export class Service {
     if (!store?.mainStylePending()) return
     const board = this.board
     const doc = this.#doc
-    if (!doc) return
-    const sorted = sortMainStyle(board, this.#brandOf)
+    if (!doc || doc.beforeShotList) return
+    const sorted = sortMainStyle(board, this.#brandOf, (id) => this.style(id).name ?? id)
     if (!sorted) return
     const changed = !sameJsonValue(sorted, board)
     try {
@@ -380,7 +350,7 @@ export class Service {
       return
     }
     if (!changed) return
-    this.#doc = { revision: doc.revision + 1, board: sorted }
+    this.#doc = { revision: doc.revision + 1, board: sorted, beforeShotList: false }
     this.#refreshNewStyles()
     this.#bump()
   }
@@ -391,36 +361,14 @@ export class Service {
 
   readonly #brandOf = (id: string) => this.style(id).brand
 
-  layers(board: Storyboard, panel: StoryboardPanel | null): StyleLayer[] {
-    return styleLayers(board, panel, this.#brandOf)
+  layers(board: Storyboard): StyleLayer[] {
+    return styleLayers(board, this.#brandOf)
   }
 
-  layerViews(board: Storyboard, panel: StoryboardPanel | null): StyleLayerView[] {
-    return this.layers(board, panel).map((layer) =>
-      layer.kind === 'notes'
-        ? layer
-        : { from: layer.from, kind: 'style', main: layer.main, style: this.style(layer.styleId) },
+  layerViews(board: Storyboard): StyleLayerView[] {
+    return this.layers(board).map((layer) =>
+      layer.kind === 'notes' ? layer : { kind: 'style', main: layer.main, style: this.style(layer.styleId) },
     )
-  }
-
-  pictureOf(board: Storyboard, panel: StoryboardPanel, shot: StoryboardShot) {
-    const layers = this.layers(board, panel)
-    const known = layers.every((layer) => layer.kind === 'notes' || layer.brand !== null)
-    return known && layers.length ? `${shot.picture}-${hash(layers).slice(0, 6)}` : String(shot.picture)
-  }
-
-  markBuilt(marks: readonly { id: string; picture: string }[], turn: AgentTurn | null): AgentResult {
-    const { board } = this
-    const ops: Op[] = []
-    for (const { id, picture } of marks) {
-      const found = this.findShot(id, board)
-      if (!found) return { ok: false, error: copyOf(serviceCopy).noShot(id) }
-      const [version = '', seen] = picture.split('-')
-      const [, now] = this.pictureOf(board, found.panel, found.shot).split('-')
-      if (seen && now && seen !== now) return { ok: false, error: copyOf(serviceCopy).layersChanged(id) }
-      ops.push({ op: 'mark_built', id, version: Number(version) })
-    }
-    return this.agentWrite(ops, turn)
   }
 
   segmentProblemOf(material: StoryboardMaterial): string | null {
@@ -460,189 +408,26 @@ export class Service {
     return { ...real, label: material.what || real.label }
   }
 
-  #mediaUrl(ref: FrameRef, base: string, panel: Pick<StoryboardPanel, 'materials'>) {
-    const real = this.resolve(ref, panel)
-    if (real.missing)
-      return { url: `${base}${MEDIA_PATH}missing?label=${escaped(real.missing)}`, missing: real.missing }
-    const query = [ref.at === null ? '' : `t=${ref.at}`, real.stamp ? `v=${escaped(real.stamp.slice(0, 32))}` : '']
-    const tail = query.filter(Boolean).join('&')
-    const target = real.ref
-    const path =
-      target.kind === 'asset'
-        ? `asset/${target.assetId}${tail ? `?${tail}` : ''}`
-        : target.kind === 'file'
-          ? `file?p=${escaped(target.path)}${tail ? `&${tail}` : ''}`
-          : `missing?label=${escaped(real.label)}`
-    return { url: `${base}${MEDIA_PATH}${path}`, missing: null }
-  }
-
   #refState(ref: FrameRef, panel: Pick<StoryboardPanel, 'materials'>): RefState {
     const { label, missing } = this.resolve(ref, panel)
     return { ref: frameRefText({ ...ref, at: null }), label, missing }
-  }
-
-  #frameKey(board: Storyboard, panel: Pick<PanelContent, 'materials'>, html: string) {
-    const states = frameRefs(html).map((ref) => {
-      const { missing, stamp } = this.resolve(ref, panel)
-      return [frameRefText(ref), missing, stamp]
-    })
-    return hash([html, board.width, board.height, states])
-  }
-
-  shotsWithFrames(): string[] {
-    return this.board.panels.flatMap((panel) => panel.shots.filter((shot) => shot.html).map((shot) => shot.id))
-  }
-
-  frameTraceOf(shotId: string): FrameTrace | null {
-    const board = this.board
-    const found = this.findShot(shotId, board)
-    if (!found?.shot.html) return null
-    const refs = frameRefs(found.shot.html).map((ref) => {
-      const { stamp, missing } = this.resolve(ref, found.panel)
-      return { ref: frameRefText(ref), stamp, missing }
-    })
-    return { key: this.#frameKey(board, found.panel, found.shot.html), html: found.shot.html, refs }
-  }
-
-  frameKeyOf(shotId: string): string | null {
-    const board = this.board
-    const found = this.findShot(shotId, board)
-    return found?.shot.html ? this.#frameKey(board, found.panel, found.shot.html) : null
   }
 
   findPanel(id: string, board: Storyboard = this.board) {
     return board.panels.find((panel) => panel.id === id) ?? null
   }
 
-  findShot(id: string, board: Storyboard = this.board): FoundShot | null {
-    for (const [panelAt, panel] of board.panels.entries()) {
-      const shotAt = panel.shots.findIndex((shot) => shot.id === id)
-      const shot = panel.shots[shotAt]
-      if (shot) return { panel, shot, panelAt, shotAt, number: shotNumber(panelAt, shotAt) }
-    }
-    return null
+  #panelUnread(panel: StoryboardPanel, seen: ReadonlyMap<string, number>): UnreadView | null {
+    if (!isUnread(panel, seen)) return null
+    const was = seen.get(panel.id)
+    if (was === undefined) return ADDED
+    const stored = this.#store?.panelVersion(panel.id, was)?.content ?? null
+    return panelUnread(stored, panel, (material) => materialName(material, (id) => this.#assetName(id)))
   }
 
-  frameHtml(shotId: string, version: number | null, base: string): string | null {
-    const board = this.board
-    const found = this.findShot(shotId, board)
-    if (!found) return null
-    const html = version === null ? found.shot.html : this.#store?.shotVersion(shotId, version)?.content.html
-    if (html === undefined) return null
-    return frameDocument({
-      html:
-        html ||
-        `<div style="position:absolute;inset:0;display:grid;place-items:center;color:#8b909a;font-size:${Math.round(board.width / 24)}px">${EMPTY_FRAME_TEXT()}</div>`,
-      width: board.width,
-      height: board.height,
-      urlOf: (ref) => this.#mediaUrl(ref, base, found.panel),
-    })
-  }
-
-  async snapshot(
-    shotId: string,
-    options: { version?: number | null; boxes?: readonly SnapshotBox[]; scale?: number; format?: SnapshotFormat } = {},
-  ): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; error: string }> {
-    if (!this.#options.snapshots.available) return { ok: false, error: NO_BROWSER() }
-    const html = this.frameHtml(shotId, options.version ?? null, `${FRAME_ORIGIN}/`)
-    if (html === null) return { ok: false, error: copyOf(serviceCopy).noShot(shotId) }
-    const { width, height } = this.board
-    const marks = (options.boxes ?? []).map((box) => boxMark(box, width)).join('')
-    try {
-      const snapshot = await this.#options.snapshots.take({
-        html: html.replace('</body>', () => `${marks}</body>`),
-        width,
-        height,
-        scale: options.scale ?? Math.min(1, 960 / Math.max(width, height)),
-        format: options.format ?? 'jpeg',
-      })
-      return { ok: true, snapshot }
-    } catch (error) {
-      return { ok: false, error: copyOf(serviceCopy).grabFailed((error as Error).message) }
-    }
-  }
-
-  shotBuild(board: Storyboard, panel: StoryboardPanel, shot: StoryboardShot): PanelBuild | null {
-    const build = board.builds.findLast((candidate) => candidate.shot === shot.id)
-    if (!build) return null
-    const now = buildContent(board, panel, shot, this.#brandOf)
-    const changes = buildChanges(build.content, now, (id) => this.style(id).name ?? id)
-    const status: BuildStatus = changes.short.length ? 'stale' : 'built'
-    return { status, version: build.version, at: build.at, changes }
-  }
-
-  panelBuild(board: Storyboard, panel: StoryboardPanel): PanelBuild | null {
-    const at = board.panels.indexOf(panel)
-    const perShot = panel.shots.map((shot) => this.shotBuild(board, panel, shot))
-    if (!perShot.some(Boolean)) return null
-    const changes: BuildChanges = { short: [], full: [] }
-    let built = 0
-    let latest = 0
-    perShot.forEach((build, index) => {
-      const label = copyOf(serviceCopy).shot(shotNumber(at, index))
-      latest = Math.max(latest, build?.at ?? 0)
-      if (build?.status === 'built') built += 1
-      else if (build) {
-        changes.short.push(copyOf(serviceCopy).changesOf(label, build.changes.short.join(listSeparator())))
-        changes.full.push(...build.changes.full.map((line) => copyOf(serviceCopy).labelLine(label, line)))
-      } else {
-        changes.short.push(copyOf(serviceCopy).notBuiltOf(label))
-        changes.full.push(copyOf(serviceCopy).notBuilt(label))
-      }
-    })
-    const status: BuildStatus = built === panel.shots.length ? 'built' : 'stale'
-    return { status, version: 0, at: latest, changes }
-  }
-
-  #buildView(build: PanelBuild | null): BuildView | null {
-    if (!build) return null
-    const { changes, ...rest } = build
-    return { ...rest, changes: changes.short.slice(0, CHANGES_SHOWN), details: changes.full }
-  }
-
-  #refStates(panel: StoryboardPanel, html: string) {
-    return frameRefs(html).map((ref) => this.#refState(ref, panel))
-  }
-
-  #shotView(
-    board: Storyboard,
-    panel: StoryboardPanel,
-    shot: StoryboardShot,
-    versions: ReadonlyMap<string, number>,
-  ): ShotView {
-    const design = shotDesign(panel, shot)
-    const found = this.findShot(shot.id, board) as FoundShot
-    return {
-      id: shot.id,
-      number: found.number,
-      version: shot.version,
-      picture: this.pictureOf(board, panel, shot),
-      by: shot.by,
-      at: shot.at,
-      lines: shot.lines,
-      motion: shot.motion,
-      transition: shot.transition,
-      hasHtml: shot.html !== '',
-      frame: this.#frameKey(board, panel, shot.html),
-      refs: this.#refStates(panel, shot.html),
-      versions: versions.get(shot.id) ?? 1,
-      build: this.#buildView(this.shotBuild(board, panel, shot)),
-      design: { status: design.status, changes: design.changes.short, details: design.changes.full },
-    }
-  }
-
-  #panelView(board: Storyboard, panel: StoryboardPanel, versions: ReadonlyMap<string, number>): PanelView {
-    const at = board.panels.indexOf(panel)
-    const states = panel.shots.flatMap((shot) => this.#refStates(panel, shot.html))
-    const linked = new Set(
-      panel.materials.flatMap((material) => (material.ref ? [frameRefText({ ...material.ref, at: null })] : [])),
-    )
-    const used = new Map<string, RefState>()
-    for (const state of states)
-      if (!state.ref.startsWith('material:') && !linked.has(state.ref)) used.set(state.ref, state)
-    const refs = new Map(states.map((state) => [state.ref, state]))
-    const { id, name, version, by, at: changedAt, lines, seconds, visual, style, notes } = panel
-    const design = panelDesign(panel, (shotAt) => shotNumber(at, shotAt))
+  #panelView(panel: StoryboardPanel, known: ViewContext): PanelView {
+    const { versions, seen } = known
+    const { id, name, version, by, at: changedAt, lines, visual, notes } = panel
     return {
       id,
       name,
@@ -650,24 +435,16 @@ export class Service {
       by,
       at: changedAt,
       lines,
-      seconds,
       visual,
-      style,
-      layers: this.layers(board, panel),
       materials: panel.materials.map((material) => ({
         ...material,
         state: material.ref ? this.#refState({ ...material.ref, at: null }, panel) : null,
         segmentProblem: this.segmentProblemOf(material),
         media: this.mediaOf(material),
       })),
-      usedRefs: [...used.values()],
       notes,
-      refs: [...refs.values()],
       versions: versions.get(id) ?? 1,
-      build: this.#buildView(this.panelBuild(board, panel)),
-      design: { status: design.status, changes: design.changes.short, details: design.changes.full },
-      uncovered: uncoveredLines(panel).map((line) => line.id),
-      shots: panel.shots.map((shot) => this.#shotView(board, panel, shot, versions)),
+      unread: this.#panelUnread(panel, seen),
     }
   }
 
@@ -683,10 +460,13 @@ export class Service {
 
   state(owner: string): StoryboardState {
     const board = this.board
-    const versions = this.#store?.versionCounts() ?? new Map<string, number>()
+    const known: ViewContext = {
+      versions: this.#store?.versionCounts() ?? new Map<string, number>(),
+      seen: this.#store?.seen() ?? new Map<string, number>(),
+    }
     return {
       projectId: this.#options.projectId,
-      readOnlyReason: this.#store ? null : NO_PROJECT(),
+      readOnlyReason: this.readOnlyReason,
       revision: this.#doc?.revision ?? 0,
       version: board.version,
       width: board.width,
@@ -695,9 +475,9 @@ export class Service {
       inheritedStyle: board.inheritedStyle,
       script: board.script,
       unplaced: unplacedSentences(board.script, board.panels),
-      layers: this.layers(board, null),
+      layers: this.layers(board),
       styles: Object.fromEntries(styleIdsUsed(board).map((id) => [id, this.style(id)])),
-      panels: board.panels.map((panel) => this.#panelView(board, panel, versions)),
+      panels: board.panels.map((panel) => this.#panelView(panel, known)),
       engine: this.engine(),
       libraryError: this.#libraryError,
       owner: this.#ownerState(owner, board),
@@ -709,25 +489,12 @@ export class Service {
   }
 
   versions(id: string): VersionView[] {
-    const board = this.board
-    const found = this.findShot(id, board)
-    if (found)
-      return (this.#store?.shotVersions(id) ?? []).map(({ version, by, at, content }) => ({
-        version,
-        by,
-        at,
-        frame: this.#frameKey(board, found.panel, content.html),
-        hasHtml: content.html !== '',
-        text: null,
-      }))
     return (this.#store?.panelVersions(id) ?? []).map(({ version, by, at, content }) => ({
       version,
       by,
       at,
-      frame: null,
-      hasHtml: false,
       text: [
-        copyOf(serviceCopy).voiceover(content.lines.map((line) => line.text).join(' '), content.seconds),
+        copyOf(serviceCopy).voiceover(content.lines.map((line) => line.text).join(' ')),
         content.visual ? copyOf(serviceCopy).visual(content.visual) : '',
         content.notes ? copyOf(serviceCopy).notes(content.notes) : '',
       ]
@@ -737,8 +504,7 @@ export class Service {
   }
 
   storedVersions(id: string): { version: number; by: StoryboardAuthor; at: number; content: object }[] {
-    if (!this.#store) return []
-    return this.findShot(id) ? this.#store.shotVersions(id) : this.#store.panelVersions(id)
+    return this.#store?.panelVersions(id) ?? []
   }
 
   #failure(owner: string, error: string, conflict = false, target: string | null = null): WriteResponse {
@@ -756,8 +522,8 @@ export class Service {
   }
 
   write(owner: string, ops: readonly Op[], label: string, undone?: () => void): WriteResponse {
-    if (!this.#store) return this.#failure(owner, NO_PROJECT())
-    if (ops.some((op) => op.op === 'mark_built')) return this.#failure(owner, copyOf(serviceCopy).agentOnly)
+    const locked = this.readOnlyReason
+    if (locked) return this.#failure(owner, locked)
     const before = this.board
     const result = applyOps(before, ops)
     if (!result.ok) return this.#failure(owner, result.error, result.conflict, result.target)
@@ -773,15 +539,10 @@ export class Service {
   }
 
   agentWrite(ops: readonly Op[], turn: AgentTurn | null = null): AgentResult {
-    if (!this.#store) return { ok: false, error: NO_PROJECT() }
+    const locked = this.readOnlyReason
+    if (locked) return { ok: false, error: locked }
     const before = this.board
-    const at = this.#now()
-    const revision = (this.#doc?.revision ?? 0) + 1
-    const result = applyOps(
-      before,
-      ops.map((op) => (op.op === 'mark_built' ? { ...op, at, revision } : op)),
-      this.#brandOf,
-    )
+    const result = applyOps(before, ops)
     if (!result.ok)
       return { ok: false, error: result.conflict ? copyOf(serviceCopy).readLatest(result.error) : result.error }
     const curating = this.#newlyCurating(before, result.board)
@@ -809,14 +570,6 @@ export class Service {
 
   revertOp(id: string, version: number, expected: number | null): Op | string {
     const base = expected === null ? {} : { version: expected }
-    const found = this.findShot(id)
-    if (found) {
-      const stored = this.#store?.shotVersion(id, version)
-      if (!stored) return copyOf(serviceCopy).noShotVersion(id, version)
-      const own = new Set(found.panel.lines.map((line) => line.id))
-      const lines = stored.content.lines.filter((line) => own.has(line))
-      return { op: 'update_shot', id, ...base, ...stored.content, lines }
-    }
     const stored = this.#store?.panelVersion(id, version)
     if (!stored) return copyOf(serviceCopy).noPanelVersion(id, version)
     return { op: 'update_panel', id, ...base, ...stored.content }
@@ -862,6 +615,7 @@ export class Service {
       files: [],
       undone: false,
     }
+    if (this.readOnlyReason) return base
     const stored = this.#store?.turn(request.turnId) ?? null
     if (!stored || stored.threadId !== request.threadId || stored.undoneAt !== null || isEmptyDiff(stored.diff))
       return base
@@ -892,7 +646,7 @@ export class Service {
         error: clipTurnUndoText(copyOf(serviceCopy).changedAfter(conflicts.join(listSeparator()))),
       }
     const next = Storyboard.parse(boardOf(reversal.records, before))
-    if (!this.#commit(before, next, 'agent').ok)
+    if (!this.#commit(before, next, 'agent', true).ok)
       return { ...report, ok: false, error: copyOf(serviceCopy).undoRetry(ELSEWHERE()) }
     this.#store?.saveTurn(request.turnId, { ...stored, undoneAt: this.#now() }, this.#now())
     this.#bump()
@@ -908,6 +662,14 @@ export class Service {
     return report
   }
 
+  see(owner: string, ids: readonly string[] | null): WriteResponse {
+    if (!this.#store) return this.#failure(owner, NO_PROJECT())
+    const wanted = ids && new Set(ids)
+    this.#store.see(itemsOf(this.board).filter((item) => !wanted || wanted.has(item.id)))
+    this.#bump()
+    return { ok: true, state: this.state(owner), removed: [] }
+  }
+
   sent(owner: string, through: number) {
     this.#log.markSent(owner, through)
     this.#bump()
@@ -915,21 +677,6 @@ export class Service {
 
   touch() {
     this.#bump()
-  }
-
-  builds(): StoryboardBuilds {
-    const board = this.board
-    return {
-      builds: board.builds.flatMap((build) => {
-        const found = this.findShot(build.shot, board)
-        if (!found) return []
-        const now = buildContent(board, found.panel, found.shot, this.#brandOf)
-        const { short } = buildChanges(build.content, now)
-        const content = hash([{ ...now, style: null }, buildStyleLayers(now.style, build.content.style)])
-        const version = short.length ? build.revision + 1 : build.revision
-        return [{ shot: build.shot, builtVersion: build.revision, version, content }]
-      }),
-    }
   }
 
   styleUses(): StoryboardStyleUses {
@@ -952,27 +699,12 @@ export class Service {
     return this.#options.styles.effectCover(id)
   }
 
-  async saveStyle(name: string, look: string, coverShot: string | null): Promise<StyleResponse> {
-    let coverPng: string | null = null
-    if (coverShot) {
-      const { width, height } = this.board
-      const taken = await this.snapshot(coverShot, { format: 'png', scale: Math.min(1, 720 / Math.max(width, height)) })
-      if (!taken.ok) return taken
-      coverPng = taken.snapshot.data
-    }
-    const saved = await this.#options.styles.create({ name, look, coverPng })
+  async saveStyle(name: string, look: string): Promise<StyleResponse> {
+    const saved = await this.#options.styles.create({ name, look, coverPng: null })
     return saved.ok ? { ok: true, style: saved.style satisfies StyleBrief } : saved
   }
 
   parseRef(text: string) {
     return parseFrameRef(text)
   }
-}
-
-function boxMark(box: SnapshotBox, width: number) {
-  const line = Math.max(4, Math.round(width / 180))
-  const label = box.label.replace(/[<>&"]/g, (char) => `&#${char.charCodeAt(0)};`)
-  const size = Math.round(width / 26)
-  const place = `left:${Math.round(box.x)}px;top:${Math.round(box.y)}px;width:${Math.round(box.width)}px;height:${Math.round(box.height)}px`
-  return `<div style="position:absolute;z-index:2147483647;${place};outline:${line}px solid #ff3b30;outline-offset:2px"><b style="position:absolute;left:0;top:0;padding:0 ${Math.round(size / 3)}px;background:#ff3b30;color:#fff;font:700 ${size}px/1.4 sans-serif">${label}</b></div>`
 }

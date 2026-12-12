@@ -1,8 +1,8 @@
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { TriangleAlert, X } from 'lucide-react'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { problemListCopy } from '../copy/hyperframes/problem-list'
-import { useCopy } from '../lib/language'
 import type { FrameProblem } from './problems'
 
 const LISTED = 6

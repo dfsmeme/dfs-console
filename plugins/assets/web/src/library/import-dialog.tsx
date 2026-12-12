@@ -1,4 +1,13 @@
 import { copyOf, hostBaseName } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { CommandDialog, CommandDialogPopup, CommandFooter } from '@dfs/ui/components/ui/command'
+import { DialogTitle } from '@dfs/ui/components/ui/dialog'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   CircleAlert,
   CircleCheck,
@@ -12,22 +21,13 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
 import { PathText } from '@/components/path-text'
 import { ProgressLine } from '@/components/progress-line'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { CommandDialog, CommandDialogPopup, CommandFooter } from '@/components/ui/command'
-import { DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
 import { browse, cancelImport, markImportSeen, startImport, useImportJob } from '@/lib/api'
 import { platformOfPath } from '@/lib/browse-path'
 import { embedded, pickDirectoryInHost, useHostModal } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import type { BrowseResponse, ImportEstimate, ImportJob } from '../../../shared/api'
 import { importDialogCopy } from '../copy/library/import-dialog'
-import { useCopy } from '../lib/language'
 import {
   directoryMediaText,
   hasUnseenImportResult,

@@ -1,6 +1,5 @@
 import type { StyleBrief } from '@dfs/contracts'
 import { colon, copyOf } from '@dfs/contracts'
-import { useEffect, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -9,16 +8,17 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useEffect, useState } from 'react'
 import { deleteStyle, fetchUses } from '@/lib/api'
 import { useHostModal } from '@/lib/host'
 import { answerLeave, useLeaveQuestion } from '@/lib/view-state'
 import type { ProjectRef, UsesResponse } from '../../../shared/api'
 import { dialogsCopy } from '../copy/library/dialogs'
-import { useCopy } from '../lib/language'
 import { ErrorAlert } from './error-alert'
 
 function ProjectList({ projects, testId }: { projects: (ProjectRef & { error?: string })[]; testId: string }) {

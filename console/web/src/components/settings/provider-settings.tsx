@@ -1,8 +1,5 @@
 import { ambientLanguage, copyOf, formatList } from '@dfs/contracts'
-import { ArrowUpCircleIcon, CheckIcon, CopyIcon, DownloadIcon, RefreshCwIcon } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
-import { ProviderIcon } from '@/components/chat/provider-icons'
-import { ErrorText } from '@/components/error-text'
+import { ErrorText } from '@dfs/ui/components/error-text'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -12,18 +9,21 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
   AlertDialogTrigger,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Popover, PopoverDescription, PopoverPopup, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
-import { Spinner } from '@/components/ui/spinner'
-import { Switch } from '@/components/ui/switch'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Label } from '@dfs/ui/components/ui/label'
+import { Popover, PopoverDescription, PopoverPopup, PopoverTitle, PopoverTrigger } from '@dfs/ui/components/ui/popover'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Switch } from '@dfs/ui/components/ui/switch'
+import { cn } from '@dfs/ui/lib/utils'
+import { ArrowUpCircleIcon, CheckIcon, CopyIcon, DownloadIcon, RefreshCwIcon } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ProviderIcon } from '@/components/chat/provider-icons'
 import { formatRelative } from '@/lib/format'
 import { useCachedProjectList } from '@/lib/projects'
 import { providerPreferences, refreshProviders, updateProvider, useProviders } from '@/lib/providers'
 import { saveSetting } from '@/lib/settings'
-import { cn } from '@/lib/utils'
 import {
   type ProviderEnvironmentVariable,
   type ProviderId,

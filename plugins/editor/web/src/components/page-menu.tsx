@@ -1,19 +1,15 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ContextMenu, ContextMenuPopup } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuPopup } from '@dfs/ui/components/ui/context-menu'
 import {
-  focusTaken,
   isMenuKey,
-  keepsBrowserMenu,
   LONG_PRESS_MS,
   LONG_PRESS_SLOP,
   MENU_EDGE,
-  MENU_KEY,
-  MENU_TARGET,
   type MenuOpenedBy,
   movedBeyond,
   type Point,
-  pointOf,
-} from '@/lib/context-menu'
+} from '@dfs/ui/lib/context-menu'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { focusTaken, keepsBrowserMenu, MENU_KEY, MENU_TARGET, pointOf } from '@/lib/context-menu'
 import { useHostVisible } from '@/lib/host'
 
 export interface MenuAnchor {

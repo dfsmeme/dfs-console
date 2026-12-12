@@ -1,4 +1,4 @@
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import { type Item, rangeText } from './analyze.ts'
 import type { ShotGroup } from './shots.ts'

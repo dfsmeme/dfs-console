@@ -1,11 +1,12 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Combobox, ComboboxItem, ComboboxPrimitive } from '@dfs/ui/components/ui/combobox'
+import { Toolbar, ToolbarButton } from '@dfs/ui/components/ui/toolbar'
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import { CheckIcon, SearchIcon, StarIcon } from 'lucide-react'
 import { Fragment, type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Kbd } from '@/components/key-hint'
-import { Button } from '@/components/ui/button'
-import { Combobox, ComboboxItem, ComboboxPrimitive } from '@/components/ui/combobox'
-import { Toolbar, ToolbarButton } from '@/components/ui/toolbar'
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   adjacentTab,
   enterTarget,
@@ -24,7 +25,6 @@ import {
   tabModels,
   tabSwitch,
 } from '@/lib/model-picker'
-import { cn } from '@/lib/utils'
 import type { ProviderId, ProviderStatus } from '../../../../shared/api'
 import { modelPickerContentCopy } from '../../copy/components/chat/model-picker-content'
 import { useCopy } from '../../lib/language'

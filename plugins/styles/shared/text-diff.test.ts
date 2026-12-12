@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foldContext, lineDiff, unifiedDiff } from './text-diff.ts'
+import { diffSummary, foldContext, lineDiff, unifiedDiff } from './text-diff.ts'
 
 describe('两版文字的差别', () => {
   it('按行比，改了的一行标出改的字', () => {
@@ -38,5 +38,12 @@ describe('两版文字的差别', () => {
 
   it('给助手的是统一格式的 diff', () => {
     expect(unifiedDiff('a.md', 'x\n', 'y\n', '第 1 版', '第 2 版')).toContain('--- a.md\t第 1 版\n+++ a.md\t第 2 版')
+  })
+
+  it('数删加的行和折起后显示几行', () => {
+    const before = Array.from({ length: 20 }, (_, at) => `第 ${at} 行`).join('\n')
+    const after = before.replace('第 10 行', '第十行')
+    expect(diffSummary(lineDiff(before, after) ?? [])).toEqual({ removed: 1, added: 1, rows: 10 })
+    expect(diffSummary(lineDiff('', '一\n二') ?? [])).toEqual({ removed: 0, added: 2, rows: 2 })
   })
 })

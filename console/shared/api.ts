@@ -380,6 +380,7 @@ export const CONSOLE_SETTINGS = {
   tailnet: 'console.tailnet',
   lanDirect: 'console.lanDirect',
   language: 'console.language',
+  autoTitles: 'console.autoTitles',
 } as const
 
 export const THEMES = ['light', 'dark', 'system'] as const
@@ -568,6 +569,7 @@ export interface ProviderStatus {
   defaultModel: string | null
   problem: string | null
   problemAction?: 'settings'
+  preparing?: string | null
   checkedAt: number
   advisory: ProviderVersionAdvisory | null
   update: ProviderUpdateState | null
@@ -636,6 +638,18 @@ export interface SubtaskSummary {
   finishedAt: number | null
 }
 
+export const TITLE_SOURCES = ['rule', 'auto', 'owner', 'agent'] as const
+export type TitleSource = (typeof TITLE_SOURCES)[number]
+
+export type TurnEnding = 'completed' | 'failed' | 'stopped'
+
+export interface LastTurn {
+  outcome: TurnEnding
+  endedAt: number
+  error?: string
+  failure?: AgentFailure
+}
+
 export interface ThreadSummary extends ModelTraits {
   id: string
   projectId: string
@@ -643,10 +657,16 @@ export interface ThreadSummary extends ModelTraits {
   model: string
   permissionMode: PermissionMode
   title: string
+  titleSource: TitleSource
   createdAt: number
   updatedAt: number
+  actedAt: number
+  seenAt: number | null
+  lastTurn: LastTurn | null
+  attentionDismissedAt: number | null
   state: ThreadState
   pinned: boolean
+  pinnedAt: number | null
   archived: boolean
   parentId: string | null
   subtask: SubtaskSummary | null
@@ -718,7 +738,7 @@ export type ThreadItem =
       images?: ToolImage[]
     }
   | { type: 'plan'; explanation: string | null; steps: PlanStep[] }
-  | { type: 'notice'; tone: 'info' | 'warning' | 'error'; text: string }
+  | { type: 'notice'; tone: 'info' | 'warning' | 'error'; text: string; failure?: AgentFailure }
   | CardItem
 
 export interface CardItem {
@@ -746,11 +766,45 @@ export interface TurnFile {
   plugin?: PluginRef
 }
 
+export type FailureKind =
+  | 'auth'
+  | 'usage'
+  | 'rateLimit'
+  | 'contextWindow'
+  | 'badRequest'
+  | 'server'
+  | 'network'
+  | 'exited'
+  | 'startup'
+  | 'unknown'
+
+export type FailureAction = 'settings' | 'usage'
+
+export interface AgentFailure {
+  kind: FailureKind
+  retryable: boolean
+  service: string | null
+  status: number | null
+  reason: string | null
+  action: FailureAction | null
+  detail: string | null
+}
+
+export interface TurnRetry {
+  attempt: number
+  max: number
+  delayMs: number
+  waiting: boolean
+  error: string
+  failure: AgentFailure
+}
+
 export type TurnEvent =
   | { type: 'started' }
-  | { type: 'completed' }
+  | { type: 'completed'; retries?: number; error?: string; failure?: AgentFailure }
   | { type: 'interrupted'; reason: string | null }
-  | { type: 'failed'; error: string }
+  | { type: 'failed'; error: string; failure?: AgentFailure; retries?: number }
+  | ({ type: 'retrying' } & TurnRetry)
   | {
       type: 'changes'
       files: TurnFile[]

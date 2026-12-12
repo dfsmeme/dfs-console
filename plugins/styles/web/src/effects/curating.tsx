@@ -1,7 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { Clapperboard, MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -10,9 +8,12 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { Clapperboard, MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { delegateInHost, openLinkInHost, useHostModal } from '@/lib/host'
 import { isCurationBroken, THREAD_POLL_MS } from '@/library/curating-state'
 import { ErrorAlert } from '@/library/error-alert'
@@ -20,7 +21,6 @@ import type { CurationThreadState } from '../../../shared/api'
 import { effectHandoff } from '../../../shared/effect-hand-off'
 import type { EffectDraftBrief, EffectDraftDetail } from '../../../shared/effects'
 import { effectCuratingCopy } from '../copy/effects/curating'
-import { useCopy } from '../lib/language'
 import { discardEffectDraft, fetchEffectDraft, fetchEffectThread, setEffectThread } from './api'
 import { openDemo } from './demo'
 

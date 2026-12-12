@@ -551,6 +551,7 @@ function startClient(choose: boolean) {
     version: app.getVersion(),
     appPath: app.getAppPath(),
     shellDir: __dirname,
+    userDataDir,
     store: connections,
     secureOrigins,
     log: writeLog,

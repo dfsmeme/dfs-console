@@ -1,11 +1,11 @@
+import { AreaLoading } from '@dfs/ui/components/area-loading'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Palette, RotateCw } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { AreaLoading } from '@/components/area-loading'
-import { ErrorText } from '@/components/error-text'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { areaCopy } from '../copy/library/area'
-import { useCopy } from '../lib/language'
 
 const AREA_EMPTY = 'gap-6 px-4 py-0 md:py-0'
 

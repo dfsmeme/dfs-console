@@ -1,14 +1,14 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { useCopy } from '@dfs/ui/lib/language'
 import { CircleCheck, MessageSquarePlus, Plus, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { errorText } from '@/lib/failure'
 import { embedded, NOT_EMBEDDED_MESSAGE } from '@/lib/host'
 import { insertPhrase } from '@/timeline/actions'
 import { noteBoxCopy } from '../copy/editor/note-box'
-import { useCopy } from '../lib/language'
 
 type SendState =
   | { kind: 'idle' }
@@ -30,6 +30,7 @@ export interface NoteBoxProps {
   subtitle?: ReactNode
   blocked?: string | null
   status?: ReactNode
+  extra?: ReactNode
   phrases?: readonly string[]
   onSend: (request: string) => Promise<void>
   onStage: (request: string) => Promise<void>
@@ -44,6 +45,7 @@ export function NoteBox({
   subtitle = null,
   blocked = null,
   status = null,
+  extra = null,
   phrases = [],
   onSend,
   onStage,
@@ -158,6 +160,7 @@ export function NoteBox({
         className="*:max-h-32 *:min-h-14 *:resize-none"
         data-testid={`${testId}-text`}
       />
+      {extra}
       {phrases.length ? (
         <fieldset
           className="m-0 flex flex-wrap gap-1 border-0 p-0"

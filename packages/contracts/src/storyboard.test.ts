@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildContent,
-  buildStyleLayers,
-  designBasisOf,
-  EMPTY_BOARD_STYLE,
   frameRefText,
   mediaClock,
   PanelLine,
@@ -14,11 +10,9 @@ import {
   Storyboard,
   StoryboardMaterial,
   StoryboardPanel,
-  StoryboardShot,
   segmentProblem,
   segmentText,
-  shotMarkerName,
-  shotOfMarker,
+  storyboardBrief,
   storyboardIssues,
   styleIdsUsed,
   styleLayers,
@@ -41,20 +35,11 @@ describe('分镜的格式', () => {
     expect(StoryboardPanel.parse({ id: 'hub_1' })).toMatchObject({
       name: '',
       lines: [],
-      seconds: null,
       visual: '',
-      style: { styleIds: [], notes: '' },
       materials: [],
       notes: '',
-      shots: [],
     })
-    expect(StoryboardPanel.parse({ id: 'hub_1', shots: [{ id: 'hub_1_s1' }] }).shots[0]).toMatchObject({
-      lines: [],
-      motion: '',
-      transition: '',
-      html: '',
-      designBasis: null,
-    })
+    expect(StoryboardPanel.parse({ id: 'hub_1', seconds: 3, style: { notes: 'x' } })).not.toHaveProperty('seconds')
   })
 
   it('还没有的素材要写拍什么，工程文件只能是项目目录里的相对路径', () => {
@@ -83,161 +68,80 @@ describe('分镜的格式', () => {
       ],
     })
     expect(storyboardIssues(board).map((issue) => issue.message)).toEqual([
-      '分镜 ID a 重复：分镜和镜头的 ID 整份里要唯一',
+      '分镜 ID a 重复：整份里要唯一',
       '分镜 a 的素材 id m2 重复：一条分镜里要唯一',
       '句 ID l1 重复：整份里要唯一',
     ])
   })
-
-  it('镜头的 ID 和分镜的一起唯一，对着的句只能是这一条的，一句只落在一个镜头上', () => {
-    const board = Storyboard.parse({
-      panels: [
-        {
-          id: 'a',
-          lines: [
-            { id: 'l1', text: '一' },
-            { id: 'l2', text: '二' },
-          ],
-          shots: [
-            { id: 's1', lines: ['l1'] },
-            { id: 'b', lines: ['l1', 'l3'] },
-          ],
-        },
-        { id: 'b' },
-      ],
-    })
-    expect(storyboardIssues(board).map((issue) => issue.message)).toEqual([
-      '句 l1 同时在镜头 s1 和 b 里：一句只落在一个镜头上',
-      '镜头 b 对着的句 l3 不在分镜 a 的口播里',
-      '分镜 ID b 重复：分镜和镜头的 ID 整份里要唯一',
-    ])
-  })
 })
 
-describe('给剪辑的分镜', () => {
-  it('按顺序给 ID、名字、口播和画面描述，口播一句一行；镜头带 4.2 这种号码和它对着的口播', () => {
-    const board = Storyboard.parse({
-      panels: [
-        {
-          id: 'hook',
-          name: '开场',
-          lines: [
-            { id: 'l1', text: '第一句' },
-            { id: 'l2', text: '第二句' },
-          ],
-          visual: '桌面',
-          shots: [
-            { id: 'hook_s1', lines: ['l1'] },
-            { id: 'hook_s2', lines: ['l2'] },
-          ],
-        },
-        { id: 'end' },
-      ],
-    })
+describe('给剪辑和镜头表的分镜', () => {
+  const board = Storyboard.parse({
+    panels: [
+      {
+        id: 'hook',
+        name: '开场',
+        lines: [
+          { id: 'l1', text: '第一句' },
+          { id: 'l2', text: '第二句' },
+        ],
+        visual: '桌面',
+        materials: [{ id: 'm1', what: '录屏' }],
+      },
+      { id: 'end' },
+    ],
+  })
+
+  it('按顺序给 ID、名字、口播和画面描述，口播一句一行', () => {
     expect(panelBriefs(board)).toEqual({
       panels: [
-        {
-          id: 'hook',
-          name: '开场',
-          voiceover: '第一句\n第二句',
-          visual: '桌面',
-          shots: [
-            { id: 'hook_s1', number: '1.1', voiceover: '第一句' },
-            { id: 'hook_s2', number: '1.2', voiceover: '第二句' },
-          ],
-        },
-        { id: 'end', name: '', voiceover: '', visual: '', shots: [] },
+        { id: 'hook', name: '开场', voiceover: '第一句\n第二句', visual: '桌面' },
+        { id: 'end', name: '', voiceover: '', visual: '' },
       ],
     })
   })
-})
 
-describe('样片里镜头的标记', () => {
-  it('标记名是 shot: 加镜头 ID，读回来只认合法的 ID', () => {
-    expect(shotMarkerName('p4_s2')).toBe('shot:p4_s2')
-    expect(shotOfMarker('shot:p4_s2')).toBe('p4_s2')
-    expect(shotOfMarker('p4_s2')).toBeNull()
-    expect(shotOfMarker('shot:')).toBeNull()
-    expect(shotOfMarker('shot:a b')).toBeNull()
-    expect(shotOfMarker('hf:transition:a:b:fade')).toBeNull()
+  it('给镜头表的带画幅、句 ID、配图素材和整份的版本号', () => {
+    const brief = storyboardBrief(7, board)
+    expect(brief).toMatchObject({ revision: 7, width: 1080, height: 1920, problem: null })
+    expect(brief.panels[0]?.lines.map((line) => line.id)).toEqual(['l1', 'l2'])
+    expect(brief.panels[0]?.materials[0]?.id).toBe('m1')
   })
 })
 
-describe('一条分镜叠好的风格', () => {
-  const [B1, B2, S1, S2, P1, P2, M] = ['1', '2', '3', '4', '5', '6', '7'].map(
-    (n) => `${STYLE_A.slice(0, -1)}${n}`,
-  ) as string[]
+describe('叠好的风格', () => {
+  const [B1, B2, S1, M] = ['1', '2', '3', '7'].map((n) => `${STYLE_A.slice(0, -1)}${n}`) as string[]
   const brands = new Set([B1, B2])
   const isBrand = (id: string) => brands.has(id)
-  const style = (styleIds: (string | undefined)[], notes = '') => ({ style: { styleIds: styleIds as string[], notes } })
   const board = (styleIds: (string | undefined)[], notes = '', main: string | null = null) => ({
-    style: { ...style(styleIds, notes).style, main, noMain: false },
+    style: { styleIds: styleIds as string[], notes, main, noMain: false },
   })
-  const shown = (
-    whole: ReturnType<typeof board>,
-    panel: ReturnType<typeof style> | null,
-    brandOf: (id: string) => boolean | null = isBrand,
-  ) =>
-    styleLayers(whole, panel, brandOf).map((layer) =>
-      layer.kind === 'notes'
-        ? `${layer.from}:${layer.notes}`
-        : `${layer.from}:${layer.styleId}:${layer.brand}${layer.main ? ':主风格' : ''}`,
+  const shown = (whole: ReturnType<typeof board>, brandOf: (id: string) => boolean | null = isBrand) =>
+    styleLayers(whole, brandOf).map((layer) =>
+      layer.kind === 'notes' ? layer.notes : `${layer.styleId}:${layer.brand}${layer.main ? ':主风格' : ''}`,
     )
 
-  it('从高到低：品牌、这一条的描述、这一条另挂的长相、整份的描述、主风格；同一层按排的先后', () => {
-    expect(shown(board([B2], '整份的', M), style([S1, B1, S2], '这一条的'))).toEqual([
-      `panel:${B1}:true`,
-      `board:${B2}:true`,
-      'panel:这一条的',
-      `panel:${S1}:false`,
-      `panel:${S2}:false`,
-      'board:整份的',
-      `board:${M}:false:主风格`,
-    ])
-    expect(shown(board([], '', M), null)).toEqual([`board:${M}:false:主风格`])
+  it('三层从高到低：品牌风格、整份的风格描述、主风格', () => {
+    expect(shown(board([B2, B1], '整份的', M))).toEqual([`${B2}:true`, `${B1}:true`, '整份的', `${M}:false:主风格`])
+    expect(shown(board([], '', M))).toEqual([`${M}:false:主风格`])
   })
 
-  it('整份上的品牌风格去掉了品牌标记：只当长相，排在整份的描述后面、主风格前面', () => {
-    expect(shown(board([P1], '整份的', M), style([]))).toEqual([
-      'board:整份的',
-      `board:${P1}:false`,
-      `board:${M}:false:主风格`,
-    ])
-  })
-
-  it('品牌风格只挂在一条分镜上，别的分镜没有它', () => {
-    const whole = board([], '整份的', M)
-    expect(shown(whole, style([B1]))[0]).toBe(`panel:${B1}:true`)
-    expect(shown(whole, style([]))).toEqual(['board:整份的', `board:${M}:false:主风格`])
-    expect(shown(whole, null)).toEqual(['board:整份的', `board:${M}:false:主风格`])
-  })
-
-  it('整份和一条分镜挂了同一条，只留高的那一处；主风格又挂在这一条上时只留这一条的', () => {
-    expect(shown(board([B1], '', M), style([M, B1]))).toEqual([`panel:${B1}:true`, `panel:${M}:false`])
+  it('整份上的品牌风格去掉了品牌标记：只当长相，排在描述后面、主风格前面', () => {
+    expect(shown(board([S1], '整份的', M))).toEqual(['整份的', `${S1}:false`, `${M}:false:主风格`])
   })
 
   it('主风格标成了品牌：排进品牌层，照旧是主风格', () => {
-    expect(shown(board([B1], '', B2), style([S1]))).toEqual([
-      `board:${B1}:true`,
-      `board:${B2}:true:主风格`,
-      `panel:${S1}:false`,
-    ])
+    expect(shown(board([B1], '', B2))).toEqual([`${B1}:true`, `${B2}:true:主风格`])
   })
 
-  it('空的描述不成层，什么都没写就一层也没有', () => {
-    expect(shown(board([], '  '), style([], ''))).toEqual([])
-  })
-
-  it('不知道是不是品牌的单独排在品牌后面；主风格取不到时照旧排在最下面', () => {
-    const half = (id: string) => (id === P1 || id === S1 || id === M ? null : isBrand(id))
-    expect(shown(board([P1, B1], '整份的', M), style([S1, P2], '这一条的'), half)).toEqual([
-      `board:${B1}:true`,
-      `panel:${S1}:null`,
-      `board:${P1}:null`,
-      'panel:这一条的',
-      `panel:${P2}:false`,
-      'board:整份的',
-      `board:${M}:null:主风格`,
+  it('空的描述不成层；不知道是不是品牌的排在品牌后面，主风格取不到时照旧在最下面', () => {
+    expect(shown(board([], '  '))).toEqual([])
+    const half = (id: string) => (id === S1 || id === M ? null : isBrand(id))
+    expect(shown(board([S1, B1], '整份的', M), half)).toEqual([
+      `${B1}:true`,
+      `${S1}:null`,
+      '整份的',
+      `${M}:null:主风格`,
     ])
   })
 })
@@ -255,10 +159,7 @@ describe('风格的格式', () => {
   })
 
   it('一份分镜用到的全部风格，去重，含主风格', () => {
-    const board = Storyboard.parse({
-      style: { styleIds: [STYLE_A] },
-      panels: [{ id: 'a' }, { id: 'b', style: { styleIds: [STYLE_B, STYLE_A] } }],
-    })
+    const board = Storyboard.parse({ style: { styleIds: [STYLE_A], main: STYLE_B } })
     expect(styleIdsUsed(board)).toEqual([STYLE_A, STYLE_B])
     expect(styleIdsUsed(Storyboard.parse({ style: { main: STYLE_B } }))).toEqual([STYLE_B])
   })
@@ -274,39 +175,6 @@ describe('风格的格式', () => {
       parses({ main: STYLE_A, styleIds: [STYLE_A] }),
       parses({ main: 'x' }),
     ]).toEqual([true, true, false, false, false])
-  })
-
-  it('做画面时的内容记下风格和当时是不是品牌，不带备注', () => {
-    const board = Storyboard.parse({ style: { main: STYLE_A, notes: '深底' } })
-    const panel = StoryboardPanel.parse({
-      id: 'a',
-      name: '只给人看',
-      notes: '只给人看',
-      style: { styleIds: [STYLE_B] },
-      shots: [{ id: 's1', html: '<p>x</p>' }],
-    })
-    expect(buildContent(board, panel, panel.shots[0] as StoryboardShot, (id) => id === STYLE_B)).toEqual({
-      lines: [],
-      seconds: null,
-      visual: '',
-      motion: '',
-      transition: '',
-      materials: [],
-      html: '<p>x</p>',
-      style: {
-        board: { main: STYLE_A, noMain: false, styleIds: [], notes: '深底' },
-        panel: { styleIds: [STYLE_B], notes: '' },
-        brands: { [STYLE_A]: false, [STYLE_B]: true },
-      },
-    })
-  })
-
-  it('比做画面时的层：一边取不到是不是品牌时按另一边的算', () => {
-    const style = { main: null, noMain: false, styleIds: [STYLE_A], notes: '' }
-    const was = { board: style, panel: { styleIds: [], notes: '深底' }, brands: { [STYLE_A]: true } }
-    const now = { ...was, brands: { [STYLE_A]: null } }
-    expect(buildStyleLayers(now, was)).toEqual(buildStyleLayers(was, now))
-    expect(buildStyleLayers({ ...was, brands: { [STYLE_A]: false } }, was)).not.toEqual(buildStyleLayers(was, was))
   })
 })
 
@@ -365,22 +233,6 @@ describe('素材的一段', () => {
       }).success,
     ).toBe(false)
     expect(StoryboardMaterial.safeParse({ id: 'r1', what: '录屏', segment: { start: 1, end: 2 } }).success).toBe(false)
-  })
-
-  it('做画面时的内容、设计时的依据都带起止，不带拿不准', () => {
-    const panel = StoryboardPanel.parse({
-      id: 'p1',
-      materials: [
-        { id: 'r1', ref: { kind: 'asset', assetId: ASSET }, segment: { start: 1, end: 2 }, doubt: '可能是 3:10 那段' },
-      ],
-    })
-    const shot = StoryboardShot.parse({ id: 's1' })
-    expect(buildContent({ style: EMPTY_BOARD_STYLE }, panel, shot).materials[0]).toMatchObject({
-      segment: { start: 1, end: 2 },
-      doubt: '',
-    })
-    expect(designBasisOf(panel, shot).materials[0]).toMatchObject({ segment: { start: 1, end: 2 }, doubt: '' })
-    expect(panel.materials[0]?.doubt).toBe('可能是 3:10 那段')
   })
 
   it('口播句的录音段：素材 ID 和起止，结束晚于开始；不写是没有', () => {

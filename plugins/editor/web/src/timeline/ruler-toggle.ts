@@ -6,7 +6,10 @@ import { playLabel } from './ruler-menu-model'
 export function rulerCount(rows: readonly RulerRow[]) {
   const panels = rows.find((row) => row.layer === 'panel')?.segments.filter((segment) => !segment.missing).length ?? 0
   const shots = rows.find((row) => row.layer === 'shot')?.segments.filter((segment) => !segment.missing).length ?? 0
-  const loose = rows.flatMap((row) => row.segments).filter((segment) => segment.missing).length
+  const loose = rows
+    .filter((row) => row.layer !== 'motion')
+    .flatMap((row) => row.segments)
+    .filter((segment) => segment.missing).length
   if (!panels) return copyOf(rulerToggleCopy).loose(loose)
   const parts = [copyOf(rulerToggleCopy).panels(panels)]
   if (shots) parts.push(copyOf(rulerToggleCopy).shots(shots))

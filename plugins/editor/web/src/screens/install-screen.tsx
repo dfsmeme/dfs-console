@@ -1,15 +1,15 @@
 import { listSeparator } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { PackageOpen, Scissors } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AreaEmpty } from '@/components/area-empty'
 import { FailureDetail } from '@/components/failure-detail'
 import { Detail, PageShell } from '@/components/page-shell'
-import { Button } from '@/components/ui/button'
 import { startInstall, useInstallStatus } from '@/lib/api'
 import { type Failure, failureOf } from '@/lib/failure'
 import type { ProjectInfo } from '../../../shared/api'
 import { installScreenCopy } from '../copy/screens/install-screen'
-import { useCopy } from '../lib/language'
 import { relativeDir } from './paths'
 
 export function InstallScreen({ project }: { project: ProjectInfo }) {

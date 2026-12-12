@@ -1,6 +1,6 @@
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ReactElement, ReactNode } from 'react'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
 
 function isDisabled(element: ReactElement) {
   return Boolean((element.props as { disabled?: unknown }).disabled)

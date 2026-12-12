@@ -72,7 +72,7 @@ function thresholds(raw?: unknown): Thresholds {
 function context(session: CheckSession, extra: Partial<Parameters<typeof runChecks>[1]> = {}) {
   return {
     session,
-    panels: async () => ({ panels: null, note: null }),
+    panels: async () => ({ board: null, note: null }),
     workDir: path.join(dir, 'work'),
     signal: new AbortController().signal,
     onProgress: () => {},
@@ -118,6 +118,19 @@ describe('一次检查', () => {
     expect(unknown).toEqual({ ok: false, error: '片子里找不到 zz。能查的：a、b' })
   })
 
+  it('找镜头没成时写明卡在这一步、还没渲', async () => {
+    const session = new FakeSession()
+    session.discover = async () => {
+      throw new Error('页面没打开')
+    }
+    const outcome = await runChecks(
+      { engine: 'hyperframes', shots: null, kinds: ['layout'], thresholds: thresholds(), voice: null },
+      context(session),
+    )
+    expect(outcome).toEqual({ ok: false, error: '卡在「读合成、找镜头」这一步，一段都还没渲：页面没打开' })
+    expect(session.captures).toEqual([])
+  })
+
   it('到了时限停下渲染，写明查到哪、哪几段没查完，查完的照样给', async () => {
     const session = new FakeSession()
     session.discover = async () => ({
@@ -152,7 +165,7 @@ describe('检查的工具和排队', () => {
     const manager = new CheckManager({
       cacheDir: dir,
       session: async () => session,
-      panels: async () => ({ panels: null, note: null }),
+      panels: async () => ({ board: null, note: null }),
       revision: async () => revision.value,
     })
     return { manager, project: () => project as typeof project | null }

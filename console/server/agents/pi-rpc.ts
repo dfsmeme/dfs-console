@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { copyOf } from '@dfs/contracts'
 import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { piRpcCopy } from '../copy/agents/pi-rpc.ts'
+import { ProcessExitedError } from './failure.ts'
 
 type Env = Record<string, string | undefined>
 export type PiRecord = Record<string, unknown>
@@ -169,7 +170,7 @@ export function spawnPi(executable: string, args: string[], options: SpawnPiOpti
     const finish = (detail: string) => {
       gone = true
       const tail = stderr.join('').trim().split('\n').slice(-5).join('\n')
-      channel.close(new Error(tail ? `${detail}: ${tail}` : detail))
+      channel.close(new ProcessExitedError(tail ? `${detail}: ${tail}` : detail))
       resolve(tail ? `${detail}: ${tail}` : detail)
     }
     child.once('error', (error) => finish(copyOf(piRpcCopy).startFailed(error.message)))

@@ -1,8 +1,8 @@
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { useMemo, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { type DiffLine, foldContext, lineDiff } from '../../../shared/text-diff'
 import { textDiffCopy } from '../copy/library/text-diff-view'
-import { useCopy } from '../lib/language'
 
 const LINE_TONES: Record<DiffLine['kind'], string> = {
   same: '',

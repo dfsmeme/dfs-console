@@ -1,6 +1,6 @@
 import { copyOf } from '@dfs/contracts'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Mountain } from 'lucide-react'
-import { toastManager } from '@/components/ui/toast'
 import type { HeaderAction } from '@/editor/header-actions'
 import { composeInHost } from '@/lib/host'
 import { climbActionCopy } from '../copy/climb/climb-action'

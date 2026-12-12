@@ -44,6 +44,7 @@ import {
   type KeyringState,
   type Result,
 } from './ui-state.ts'
+import { UploadHub } from './uploads/hub.ts'
 import {
   clientRequestHeaders,
   isSecureOriginCandidate,
@@ -59,6 +60,7 @@ const KEYRING_TIMEOUT_MS = 10_000
 const KEYRING_ADD_TIMEOUT_MS = 60_000
 const OFFLINE_AFTER = 2
 const CONNECTED_WRITE_MS = 60_000
+const LEAVE_TIMEOUT_MS = 3_000
 
 export const CONNECTIONS_FILE = 'connections.json'
 
@@ -102,6 +104,7 @@ export interface ClientShellOptions {
   version: string
   appPath: string
   shellDir: string
+  userDataDir: string
   store: ConnectionStore
   secureOrigins: readonly string[]
   log: (line: string) => void
@@ -122,6 +125,9 @@ export class ClientShell {
   #ui: WebContentsView | null = null
   #remote: { id: string; view: WebContentsView } | null = null
   #remoteLoaded = false
+  #remoteDead = false
+  #unreachable: string | null = null
+  #onStay: (() => void) | null = null
   #view: ClientView = { kind: 'list' }
   #notice: string | null = null
   #tray: Tray | null = null
@@ -139,6 +145,8 @@ export class ClientShell {
     platform: process.platform,
   })
   readonly #tokens = new Map<string, string>()
+  #uploads: UploadHub | null = null
+  #trayLabels = ''
 
   constructor(options: ClientShellOptions) {
     this.#options = options
@@ -170,6 +178,7 @@ export class ClientShell {
       this.#push()
     })
     this.#createTray()
+    this.#startUploads()
     this.#updateMenus()
     const id = this.#store.lastOpenedId
     if (id) void this.open(id)
@@ -185,7 +194,41 @@ export class ClientShell {
     window.focus()
   }
 
+  #startUploads() {
+    if (this.#uploads) return
+    const hub = new UploadHub({
+      userDataDir: this.#options.userDataDir,
+      originOf: (id) => this.#store.get(id)?.origin ?? null,
+      http: (id) => ({
+        request: async (path, init = {}) => {
+          const connection = this.#store.get(id)
+          if (!connection) throw new Error(copyOf(shellCopy).gone)
+          const token = this.#tokens.get(id) ?? (await this.#store.session(id))
+          if (token) this.#tokens.set(id, token)
+          const headers = clientRequestHeaders(
+            { 'User-Agent': this.#http.userAgent, ...(init.headers as Record<string, string> | undefined) },
+            { token: token ?? undefined, version: this.#options.version },
+          )
+          return this.#http.fetch(`${connection.origin}${path}`, { ...init, headers, redirect: 'manual' })
+        },
+      }),
+      remote: () => (this.#remote ? { id: this.#remote.id, contents: this.#remote.view.webContents } : null),
+      window: () => this.#window,
+      show: () => this.show(),
+      log: this.#options.log,
+      onChange: () => {
+        const labels = JSON.stringify(hub.trayItems().map((item) => item.label ?? ''))
+        if (labels === this.#trayLabels) return
+        this.#trayLabels = labels
+        this.#updateMenus()
+      },
+    })
+    this.#uploads = hub
+    hub.start()
+  }
+
   quit() {
+    this.#uploads?.stop()
     this.#quitting = true
     this.#stopTimers()
     this.#window?.destroy()
@@ -328,9 +371,56 @@ export class ClientShell {
     const remote = this.#remote
     this.#remote = null
     this.#remoteLoaded = false
+    this.#remoteDead = false
     if (!remote) return
     this.#window?.contentView.removeChildView(remote.view)
-    remote.view.webContents.close()
+    if (!remote.view.webContents.isDestroyed()) remote.view.webContents.close()
+  }
+
+  #remoteAlive(id: string) {
+    return this.#remote?.id === id && this.#remoteLoaded && !this.#remoteDead
+  }
+
+  #leaveRemote(): Promise<boolean> {
+    const remote = this.#remote
+    if (!remote) return Promise.resolve(true)
+    if (!this.#remoteAlive(remote.id)) {
+      this.#closeRemote()
+      return Promise.resolve(true)
+    }
+    const contents = remote.view.webContents
+    return new Promise((resolve) => {
+      let settled = false
+      const settle = (left: boolean) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.#onStay = null
+        contents.off('destroyed', gone)
+        if (left && this.#remote === remote) this.#closeRemote()
+        resolve(left)
+      }
+      const gone = () => settle(true)
+      const timer = setTimeout(() => settle(true), LEAVE_TIMEOUT_MS)
+      this.#onStay = () => settle(false)
+      contents.once('destroyed', gone)
+      contents.close({ waitForBeforeUnload: true })
+    })
+  }
+
+  #confirmLeave() {
+    const options = {
+      type: 'question' as const,
+      title: this.#options.appName,
+      message: copyOf(shellCopy).leaveTitle,
+      detail: copyOf(shellCopy).leaveBody,
+      buttons: [copyOf(shellCopy).leave, copyOf(shellCopy).stay],
+      defaultId: 0,
+      cancelId: 1,
+    }
+    const window = this.#window
+    const choice = window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options)
+    return choice === 0
   }
 
   #createRemote(id: string, origin: string) {
@@ -339,6 +429,7 @@ export class ClientShell {
     const view = new WebContentsView({
       webPreferences: {
         session: ses,
+        preload: join(this.#options.shellDir, 'upload-preload.cjs'),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
@@ -364,16 +455,28 @@ export class ClientShell {
       if (code === 401 && this.#remote?.view === view) this.#revoked(id)
     })
     contents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3 && this.#remote?.view === view) void this.#check(id, true)
+      if (!isMainFrame || code === -3 || this.#remote?.view !== view) return
+      this.#remoteDead = true
+      void this.#check(id, true)
     })
     contents.on('did-finish-load', () => {
-      if (this.#remote?.view !== view || this.#remoteLoaded) return
+      if (this.#remote?.view !== view) return
+      this.#remoteDead = false
+      if (this.#remoteLoaded) return
       this.#remoteLoaded = true
       if (this.#view.kind === 'open' && this.#view.id === id) this.#setView(this.#view)
     })
     contents.on('page-title-updated', () => this.#updateTitle())
     contents.on('render-process-gone', () => {
-      if (this.#remote?.view === view) void this.#check(id, true)
+      if (this.#remote?.view !== view) return
+      this.#remoteDead = true
+      void this.#check(id, true).then((ready) => {
+        if (ready && this.#remote?.view === view && this.#view.kind === 'open') void this.open(id)
+      })
+    })
+    contents.on('will-prevent-unload', (event) => {
+      if (this.#confirmLeave()) event.preventDefault()
+      else this.#onStay?.()
     })
     void contents.loadURL(`${origin}/`).catch(() => {})
   }
@@ -381,10 +484,15 @@ export class ClientShell {
   async open(id: string) {
     const connection = this.#store.get(id)
     if (!connection) return
+    if (this.#remote && this.#remote.id !== id && !(await this.#leaveRemote())) return
     this.#stopTimers()
     this.#notice = null
     this.#store.opened(id)
-    if (this.#remote?.id === id && this.#remoteLoaded) {
+    if (this.#remoteAlive(id)) {
+      if (this.#view.kind === 'offline' && this.#view.id === id) {
+        const ready = await this.#check(id, false)
+        if (!ready || !this.#remoteAlive(id) || this.#view.kind !== 'offline' || this.#view.id !== id) return
+      }
       this.#setView({ kind: 'open', id })
       this.#startHeartbeat(id)
       return
@@ -409,6 +517,11 @@ export class ClientShell {
     const probe = await probeSession(this.#http, connection.origin, token)
     if (probe.kind === 'ok') {
       this.#offlineStreak = 0
+      if (this.#unreachable === id) {
+        this.#unreachable = null
+        this.#options.log(copyOf(shellCopy).reconnected(connection.origin))
+        this.#uploads?.wake()
+      }
       const at = Date.now()
       if (at - this.#lastConnectedWrite > CONNECTED_WRITE_MS || connection.lastError) {
         this.#lastConnectedWrite = at
@@ -421,6 +534,7 @@ export class ClientShell {
       this.#revoked(id)
       return false
     }
+    if (fromPage && this.#uploads?.respondedRecently(id)) return true
     this.#offlineStreak += 1
     if (!fromPage || this.#offlineStreak >= OFFLINE_AFTER || !this.#remoteLoaded) this.#offline(id, probe.error)
     return false
@@ -428,6 +542,7 @@ export class ClientShell {
 
   #revoked(id: string) {
     this.#options.log(copyOf(shellCopy).sessionExpired(this.#store.get(id)?.origin ?? id))
+    this.#uploads?.forget(id)
     this.#stopTimers()
     this.#closeRemote()
     this.#store.failed(id, copyOf(shellCopy).revokedOrExpired)
@@ -435,9 +550,12 @@ export class ClientShell {
   }
 
   #offline(id: string, error: string) {
-    this.#options.log(copyOf(shellCopy).cantReach(this.#store.get(id)?.origin ?? id, error))
+    if (this.#unreachable !== id) {
+      this.#unreachable = id
+      this.#options.log(copyOf(shellCopy).cantReach(this.#store.get(id)?.origin ?? id, error))
+    }
     this.#stopTimers()
-    this.#closeRemote()
+    if (!this.#remoteAlive(id)) this.#closeRemote()
     this.#store.failed(id, error)
     const retryAt = Date.now() + RETRY_MS
     this.#setView({ kind: 'offline', id, error, retryAt })
@@ -532,6 +650,7 @@ export class ClientShell {
       ? await revokeSelf(this.#http, connection.origin, token, connection.deviceId)
       : { kind: 'unreachable' as const, error: copyOf(shellCopy).unreadable }
     this.#store.remove(id)
+    this.#uploads?.forget(id)
     const ses = session.fromPartition(partitionOf(id))
     await ses.clearStorageData().catch(() => {})
     await ses.clearCache().catch(() => {})
@@ -572,6 +691,7 @@ export class ClientShell {
     if (mode === 'host') {
       this.quit()
       this.#unregisterIpc()
+      this.#uploads?.unregister()
       this.#options.chooseHost()
       return
     }
@@ -661,6 +781,7 @@ export class ClientShell {
         { role: 'zoomOut', label: copyOf(shellCopy).zoomOut },
         { type: 'separator' },
         { role: 'togglefullscreen', label: copyOf(shellCopy).fullScreen },
+        ...(this.#uploads ? [{ type: 'separator' as const }, this.#uploads.keepAwakeItem()] : []),
       ],
     }
     const template: MenuItemConstructorOptions[] =
@@ -672,6 +793,7 @@ export class ClientShell {
       Menu.buildFromTemplate([
         { label: copyOf(shellCopy).openWindow, click: () => this.show() },
         { type: 'separator' },
+        ...(this.#uploads?.trayItems() ?? []),
         ...this.#connectionItems().map((item) => ({ ...item, accelerator: undefined })),
         { label: copyOf(shellCopy).connections, click: () => this.showList() },
         { type: 'separator' },

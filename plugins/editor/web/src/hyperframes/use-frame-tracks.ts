@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchMediaTags, useServerEvent } from '@/lib/api'
-import { usePathLengths } from '@/timeline/use-media-lengths'
+import { lengthLookup, usePathLengthMap } from '@/timeline/use-media-lengths'
 import type { MediaTag } from '../../../shared/api'
 import { frameRelOf } from './frame-media'
 import {
@@ -54,10 +54,13 @@ export function useFrameTracks(
     [page],
   )
   const rels = useMemo(() => mediaRels(timeline, relOf), [timeline, relOf])
-  const lengthOf = usePathLengths(rels)
+  const lengths = usePathLengthMap(rels)
+  const lengthOf = useCallback((rel: string | null) => (rel ? (lengths.get(rel) ?? null) : null), [lengths])
   const sources = useMemo<FrameSources>(() => ({ relOf, tags, lengthOf }), [relOf, tags, lengthOf])
-  return useMemo(
+  const tracks = useMemo(
     () => (timeline ? frameTracks(timeline, facts?.clips, facts?.markers, sources) : NO_TRACKS),
     [timeline, facts, sources],
   )
+  const lookup = useMemo(() => lengthLookup(rels, lengths), [rels, lengths])
+  return { tracks, lookup }
 }

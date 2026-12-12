@@ -148,7 +148,8 @@ describe('流程和目录', () => {
       expect(text.match(/挑风格：/g)).toHaveLength(1)
       expect(text.match(/list_styles/g)).toHaveLength(1)
       expect(text).toContain('## 分镜数据模型')
-      expect(text).toContain('第 4 条的第 2 个镜头')
+      expect(text).toContain('## 镜头表数据模型')
+      expect(text).toContain('叫"第 6 个镜头"')
       if (engine) expect(text).toContain('主风格照『主风格和底线』读「在剪辑里改」')
     }
   })
@@ -271,6 +272,7 @@ describe('流程和目录', () => {
       '分镜数据模型',
       '主风格和底线',
       '爬坡',
+      '镜头表数据模型',
       '找素材',
       '风格库',
       '在剪辑里改',
@@ -282,7 +284,7 @@ describe('流程和目录', () => {
     expect(text).toContain('先读 skill『样片爬坡』（video-climb）')
     expect(text).not.toContain('从第一个未制作的镜头按顺序往后做')
     expect(text).toMatch(
-      /^2\. 设计镜头：[^\n]*条数多时照 skill 先做一条样板请负责人看，再分组派子对话并行做。先读 skill『做设计』（storyboard-design）$/m,
+      /^2\. 设计镜头：[^\n]*镜头多时照 skill 先切好整片、做一段样板请负责人看，再分组派子对话并行做。先读 skill『做设计』（shotlist-design）$/m,
     )
     expect(guideText(readAgentSources(plugins), null)).not.toMatch(/\d\. 做样片/)
   })

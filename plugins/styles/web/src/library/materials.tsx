@@ -1,3 +1,10 @@
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ArrowLeft,
   ChevronRight,
@@ -15,17 +22,10 @@ import {
 } from 'lucide-react'
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
-import { ErrorText } from '@/components/error-text'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { useRevealed } from '@/lib/loading-delay'
 import { REMARK_PLUGINS } from '@/lib/markdown-plugins'
-import { cn } from '@/lib/utils'
 import type { FileKind, MaterialFile, MaterialText } from '../../../shared/api'
 import { formatBytes } from '../../../shared/bytes'
 import { materialsCopy } from '../copy/library/materials'
-import { useCopy } from '../lib/language'
 import type { FileSource } from './file-source'
 import { buildTree, foldersOf, kindName, resolveMaterialLink, type TreeNode } from './material-tree'
 

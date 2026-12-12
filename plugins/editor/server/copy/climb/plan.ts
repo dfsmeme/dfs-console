@@ -7,8 +7,8 @@ export const climbPlanCopy = bilingual({
     alignment: '素材对齐',
     panel: (value: string | number | null | undefined, name: string | number | null | undefined) =>
       `第 ${value} 条 ${name}`,
-    panels: '粗分镜',
-    shot: (number: string | number | null | undefined) => `镜头 ${number}`,
+    panels: '分镜',
+    shot: (number: string | number | null | undefined) => `第 ${number} 个镜头`,
     shots: '镜头',
     seconds: (value: string | number | null | undefined) => `${value} 秒`,
     before: '前',

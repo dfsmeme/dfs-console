@@ -8,6 +8,7 @@ import {
   type RenderBy,
   windowId,
 } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { parseRenderSettings, resolutionLabel } from '../../shared/render-settings.ts'
 import {
@@ -36,7 +37,6 @@ import {
   type StartRenderRequest,
   type StartRenderResponse,
 } from '../../shared/renders.ts'
-import { agentCopy } from '../agent-language.ts'
 import { rendersText } from '../agent-text/renders.ts'
 import { toolTitlesCopy } from '../copy/tool-titles.ts'
 

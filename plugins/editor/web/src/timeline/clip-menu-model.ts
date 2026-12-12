@@ -25,6 +25,7 @@ export interface ClipMenuFacts {
 
 export const UNKNOWN_FILE = (): string => copyOf(clipMenuCopy).unknownFile
 
+export { isMenuKey, LONG_PRESS_MS, LONG_PRESS_SLOP, MENU_EDGE, movedBeyond } from '@dfs/ui/lib/context-menu'
 export {
   type Box,
   boxAround,
@@ -32,11 +33,6 @@ export {
   type HintPlace,
   type HintSide,
   hintPlacement,
-  isMenuKey,
-  LONG_PRESS_MS,
-  LONG_PRESS_SLOP,
-  MENU_EDGE,
-  movedBeyond,
 } from '@/lib/context-menu'
 
 export function hasClipMenu(item: TimelineItem) {

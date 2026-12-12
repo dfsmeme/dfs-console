@@ -1,18 +1,15 @@
 import { z } from 'zod'
 import { CONTRACTS_COPY } from './copy.ts'
-import { type Bilingual, copyOf, type Language, textLanguage } from './i18n.ts'
+import { copyOf, type Language, textLanguage } from './i18n.ts'
 import { ASSET_ID_PATTERN } from './ids.ts'
 import { StyleId } from './styles.ts'
 
 export const STORYBOARD_PLUGIN_ID = 'storyboard'
 export const STORYBOARD_PANEL_PARAM = 'panel'
-export const EDITOR_SHOT_PARAM = 'shot'
-export const SHOT_MARKER_PREFIX = 'shot:'
 
 export const STORYBOARD_ID_PATTERN = /^[A-Za-z0-9_]{1,32}$/
 export const PANELS_LIMIT = 1000
 export const LINES_PER_PANEL_LIMIT = 50
-export const SHOTS_PER_PANEL_LIMIT = 30
 export const MATERIALS_PER_PANEL_LIMIT = 100
 export const PANEL_NAME_LIMIT = 60
 export const LINE_TEXT_LIMIT = 500
@@ -22,25 +19,9 @@ export const STYLES_LIMIT = 8
 export const MATERIAL_WHAT_LIMIT = 500
 export const MATERIAL_DOUBT_LIMIT = 500
 export const SEGMENT_SECONDS_MAX = 86_400
-export const FRAME_HTML_LIMIT = 200_000
-export const PANEL_SECONDS_MAX = 3600
 export const FRAME_SIZE_MIN = 16
 export const FRAME_SIZE_MAX = 8192
 export const DEFAULT_FRAME_SIZE = { width: 1080, height: 1920 } as const
-
-export const BUILD_STATUSES = ['none', 'built', 'stale'] as const
-export type BuildStatus = (typeof BUILD_STATUSES)[number]
-export const BUILD_STATUS_LABELS = {
-  zh: CONTRACTS_COPY.zh.storyboard.frameState,
-  en: CONTRACTS_COPY.en.storyboard.frameState,
-} satisfies Bilingual<Record<BuildStatus, string>>
-
-export const DESIGN_STATUSES = ['rough', 'designed', 'stale'] as const
-export type DesignStatus = (typeof DESIGN_STATUSES)[number]
-export const DESIGN_STATUS_LABELS = {
-  zh: CONTRACTS_COPY.zh.storyboard.designState,
-  en: CONTRACTS_COPY.en.storyboard.designState,
-} satisfies Bilingual<Record<DesignStatus, string>>
 
 export const STORYBOARD_AUTHORS = ['owner', 'agent'] as const
 export type StoryboardAuthor = (typeof STORYBOARD_AUTHORS)[number]
@@ -56,7 +37,7 @@ const LongText = z
 
 const Stamp = z.int().nonnegative().default(0)
 
-const Trace = {
+export const Trace = {
   version: Stamp,
   by: z.enum(STORYBOARD_AUTHORS).default('owner'),
   at: z.int().nonnegative().default(0),
@@ -163,12 +144,9 @@ export const InheritedStyle = z.object({
 
 export type InheritedStyle = z.infer<typeof InheritedStyle>
 
-export const STYLE_LAYER_SOURCES = ['board', 'panel'] as const
-export type StyleLayerSource = (typeof STYLE_LAYER_SOURCES)[number]
-
 export type StyleLayer =
-  | { from: StyleLayerSource; kind: 'style'; styleId: string; brand: boolean | null; main: boolean }
-  | { from: StyleLayerSource; kind: 'notes'; notes: string }
+  | { kind: 'style'; styleId: string; brand: boolean | null; main: boolean }
+  | { kind: 'notes'; notes: string }
 
 export type BrandOf = (styleId: string) => boolean | null
 
@@ -194,14 +172,6 @@ export const PanelLine = z.object({
 
 export type PanelLine = z.infer<typeof PanelLine>
 
-export const DesignBasis = z.object({
-  lines: z.array(z.string()).default([]),
-  visual: z.string().default(''),
-  materials: z.array(StoryboardMaterial).default([]),
-})
-
-export type DesignBasis = z.infer<typeof DesignBasis>
-
 export const PanelContent = z.object({
   name: z
     .string()
@@ -212,14 +182,7 @@ export const PanelContent = z.object({
     .array(PanelLine)
     .max(LINES_PER_PANEL_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.linesLimit(LINES_PER_PANEL_LIMIT) })
     .default([]),
-  seconds: z
-    .number()
-    .positive({ error: () => copyOf(CONTRACTS_COPY).storyboard.secondsPositive })
-    .max(PANEL_SECONDS_MAX, { error: () => copyOf(CONTRACTS_COPY).storyboard.secondsMax(PANEL_SECONDS_MAX) })
-    .nullable()
-    .default(null),
   visual: LongText.default(''),
-  style: StoryboardStyle.default(EMPTY_STORYBOARD_STYLE),
   materials: z
     .array(StoryboardMaterial)
     .max(MATERIALS_PER_PANEL_LIMIT, {
@@ -234,84 +197,17 @@ export type PanelContent = z.infer<typeof PanelContent>
 export const PANEL_FIELDS = [
   'name',
   'lines',
-  'seconds',
   'visual',
-  'style',
   'materials',
   'notes',
 ] as const satisfies readonly (keyof PanelContent)[]
 
-export const ShotContent = z.object({
-  lines: z
-    .array(StoryboardId)
-    .max(LINES_PER_PANEL_LIMIT, {
-      error: () => copyOf(CONTRACTS_COPY).storyboard.shotLinesLimit(LINES_PER_PANEL_LIMIT),
-    })
-    .default([]),
-  motion: LongText.default(''),
-  transition: LongText.default(''),
-  html: z
-    .string()
-    .max(FRAME_HTML_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.frameLimit(FRAME_HTML_LIMIT) })
-    .default(''),
-  designBasis: DesignBasis.nullable().default(null),
-})
-
-export type ShotContent = z.infer<typeof ShotContent>
-
-export const SHOT_FIELDS = [
-  'lines',
-  'motion',
-  'transition',
-  'html',
-  'designBasis',
-] as const satisfies readonly (keyof ShotContent)[]
-
-export const StoryboardShot = ShotContent.extend({ id: StoryboardId, picture: Stamp, ...Trace })
-
-export type StoryboardShot = z.infer<typeof StoryboardShot>
-
 export const StoryboardPanel = PanelContent.extend({
   id: StoryboardId,
-  shots: z
-    .array(StoryboardShot)
-    .max(SHOTS_PER_PANEL_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.shotsLimit(SHOTS_PER_PANEL_LIMIT) })
-    .default([]),
   ...Trace,
 })
 
 export type StoryboardPanel = z.infer<typeof StoryboardPanel>
-
-export const BuildStyle = z.object({
-  board: BoardStyle,
-  panel: StoryboardStyle,
-  brands: z.record(z.string(), z.boolean().nullable()),
-})
-
-export type BuildStyle = z.infer<typeof BuildStyle>
-
-export const BuildContent = z.object({
-  lines: PanelContent.shape.lines,
-  seconds: PanelContent.shape.seconds,
-  visual: PanelContent.shape.visual,
-  motion: ShotContent.shape.motion,
-  transition: ShotContent.shape.transition,
-  materials: PanelContent.shape.materials,
-  html: ShotContent.shape.html,
-  style: BuildStyle,
-})
-
-export type BuildContent = z.infer<typeof BuildContent>
-
-export const StoryboardBuild = z.object({
-  shot: StoryboardId,
-  version: z.int().nonnegative(),
-  revision: z.int().nonnegative(),
-  at: z.int().nonnegative(),
-  content: BuildContent,
-})
-
-export type StoryboardBuild = z.infer<typeof StoryboardBuild>
 
 const FrameLength = z.int().min(FRAME_SIZE_MIN).max(FRAME_SIZE_MAX)
 
@@ -328,7 +224,6 @@ export const Storyboard = z.object({
     .array(StoryboardPanel)
     .max(PANELS_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.panelsLimit(PANELS_LIMIT) })
     .default([]),
-  builds: z.array(StoryboardBuild).default([]),
   ...Trace,
 })
 
@@ -344,12 +239,9 @@ export function storyboardIssues(board: Pick<Storyboard, 'panels'>): StoryboardI
   const issues: StoryboardIssue[] = []
   const ids = new Set<string>()
   const lines = new Set<string>()
-  const claim = (id: string, path: (string | number)[], what: string) => {
-    if (ids.has(id)) issues.push({ path, message: copy.idRepeated(what, id) })
-    ids.add(id)
-  }
   board.panels.forEach((panel, at) => {
-    claim(panel.id, [at, 'id'], copy.panel)
+    if (ids.has(panel.id)) issues.push({ path: [at, 'id'], message: copy.idRepeated(copy.panel, panel.id) })
+    ids.add(panel.id)
     const materials = new Set<string>()
     panel.materials.forEach((material, index) => {
       if (materials.has(material.id))
@@ -363,25 +255,6 @@ export function storyboardIssues(board: Pick<Storyboard, 'panels'>): StoryboardI
       if (lines.has(line.id)) issues.push({ path: [at, 'lines', row, 'id'], message: copy.lineRepeated(line.id) })
       lines.add(line.id)
     })
-    const own = new Set(panel.lines.map((line) => line.id))
-    const covered = new Map<string, string>()
-    panel.shots.forEach((shot, index) => {
-      claim(shot.id, [at, 'shots', index, 'id'], copy.shot)
-      for (const line of shot.lines) {
-        if (!own.has(line))
-          issues.push({
-            path: [at, 'shots', index, 'lines'],
-            message: copy.lineNotInPanel(shot.id, line, panel.id),
-          })
-        const other = covered.get(line)
-        if (other !== undefined && other !== shot.id)
-          issues.push({
-            path: [at, 'shots', index, 'lines'],
-            message: copy.lineInTwoShots(line, other, shot.id),
-          })
-        covered.set(line, shot.id)
-      }
-    })
   })
   return issues
 }
@@ -390,107 +263,33 @@ export function panelText(panel: { lines: readonly Pick<PanelLine, 'text'>[] }) 
   return panel.lines.map((line) => line.text).join('\n')
 }
 
-export function styleLayers(
-  board: { style: BoardStyle },
-  panel: { style: StoryboardStyle } | null,
-  brandOf: BrandOf,
-): StyleLayer[] {
-  const own = panel?.style ?? EMPTY_STORYBOARD_STYLE
-  const layer = (from: StyleLayerSource, styleId: string, main = false) => ({
-    from,
+export function styleLayers(board: { style: BoardStyle }, brandOf: BrandOf): StyleLayer[] {
+  const layer = (styleId: string, main = false) => ({
     kind: 'style' as const,
     styleId,
     brand: brandOf(styleId),
     main,
   })
-  const ofPanel = own.styleIds.map((styleId) => layer('panel', styleId))
-  const ofBoard = board.style.styleIds
-    .filter((styleId) => !own.styleIds.includes(styleId))
-    .map((styleId) => layer('board', styleId))
+  const ofBoard = board.style.styleIds.map((styleId) => layer(styleId))
   const { main } = board.style
-  const ofMain =
-    main && !own.styleIds.includes(main) && !board.style.styleIds.includes(main) ? [layer('board', main, true)] : []
-  const all = [...ofPanel, ...ofBoard, ...ofMain]
-  const notes = (from: StyleLayerSource, text: string): StyleLayer[] =>
-    text.trim() ? [{ from, kind: 'notes', notes: text }] : []
+  const ofMain = main && !board.style.styleIds.includes(main) ? [layer(main, true)] : []
+  const all = [...ofBoard, ...ofMain]
+  const notes: StyleLayer[] = board.style.notes.trim() ? [{ kind: 'notes', notes: board.style.notes }] : []
   return [
     ...all.filter((item) => item.brand === true),
     ...all.filter((item) => item.brand === null && !item.main),
-    ...notes('panel', own.notes),
-    ...ofPanel.filter((item) => item.brand === false),
-    ...notes('board', board.style.notes),
+    ...notes,
     ...ofBoard.filter((item) => item.brand === false),
     ...ofMain.filter((item) => item.brand !== true),
   ]
-}
-
-export function shotLines(panel: { lines: readonly PanelLine[] }, shot: { lines: readonly string[] }): PanelLine[] {
-  const covered = new Set(shot.lines)
-  return panel.lines.filter((line) => covered.has(line.id))
-}
-
-export function uncoveredLines(panel: {
-  lines: readonly PanelLine[]
-  shots: readonly { lines: readonly string[] }[]
-}): PanelLine[] {
-  const covered = new Set(panel.shots.flatMap((shot) => shot.lines))
-  return panel.lines.filter((line) => !covered.has(line.id))
-}
-
-export function shotNumber(panelAt: number, shotAt: number) {
-  return `${panelAt + 1}.${shotAt + 1}`
-}
-
-export function designBasisOf(
-  panel: Pick<PanelContent, 'lines' | 'visual' | 'materials'>,
-  shot: { lines: readonly string[] },
-): DesignBasis {
-  return {
-    lines: shotLines(panel, shot).map((line) => line.text),
-    visual: panel.visual,
-    materials: panel.materials.map((material) => ({ ...structuredClone(material), doubt: '' })),
-  }
-}
-
-const unknownBrand: BrandOf = () => null
-
-export function buildContent(
-  board: Pick<Storyboard, 'style'>,
-  panel: PanelContent,
-  shot: ShotContent,
-  brandOf: BrandOf = unknownBrand,
-): BuildContent {
-  const ids = [...new Set([...panel.style.styleIds, ...boardStyleIds(board.style)])]
-  return {
-    lines: shotLines(panel, shot),
-    seconds: panel.seconds,
-    visual: panel.visual,
-    motion: shot.motion,
-    transition: shot.transition,
-    materials: panel.materials.map(({ id, what, ref, segment }) => ({ id, what, ref, segment, doubt: '' })),
-    html: shot.html,
-    style: {
-      board: board.style,
-      panel: panel.style,
-      brands: Object.fromEntries(ids.map((id) => [id, brandOf(id)])),
-    },
-  }
-}
-
-export function buildStyleLayers(style: BuildStyle, other: BuildStyle): StyleLayer[] {
-  return styleLayers(
-    { style: style.board },
-    { style: style.panel },
-    (id) => style.brands[id] ?? other.brands[id] ?? null,
-  )
 }
 
 export function boardStyleIds(style: BoardStyle) {
   return style.main ? [...style.styleIds, style.main] : style.styleIds
 }
 
-export function styleIdsUsed(board: Pick<Storyboard, 'style' | 'panels'>) {
-  return [...new Set([...boardStyleIds(board.style), ...board.panels.flatMap(({ style }) => style.styleIds)])]
+export function styleIdsUsed(board: Pick<Storyboard, 'style'>) {
+  return [...new Set(boardStyleIds(board.style))]
 }
 
 export function mediaClock(seconds: number) {
@@ -620,53 +419,13 @@ function escapeChar(char: string) {
   return `%${char.charCodeAt(0).toString(16).toUpperCase()}`
 }
 
-export const STORYBOARD_BUILDS_PATH = 'api/builds'
-
-export const StoryboardBuildBrief = z.object({
-  shot: z.string(),
-  builtVersion: z.int().nonnegative(),
-  version: z.int().nonnegative(),
-  content: z.string(),
-})
-
-export type StoryboardBuildBrief = z.infer<typeof StoryboardBuildBrief>
-
-export const StoryboardBuilds = z.object({ builds: z.array(StoryboardBuildBrief) })
-
-export type StoryboardBuilds = z.infer<typeof StoryboardBuilds>
-
-export const STORYBOARD_SNAPSHOTS_PATH = 'api/snapshots'
-
-export const StoryboardSnapshotRequest = z.object({
-  shot: z.string().min(1).max(100),
-  version: z.int().positive().nullish(),
-})
-
-export type StoryboardSnapshotRequest = z.infer<typeof StoryboardSnapshotRequest>
-
-export const StoryboardSnapshotResponse = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), data: z.string().min(1), mimeType: z.enum(['image/jpeg', 'image/png']) }),
-  z.object({ ok: z.literal(false), error: z.string() }),
-])
-
-export type StoryboardSnapshotResponse = z.infer<typeof StoryboardSnapshotResponse>
-
 export const STORYBOARD_PANELS_PATH = 'api/panels'
-
-export const StoryboardShotBrief = z.object({
-  id: z.string(),
-  number: z.string(),
-  voiceover: z.string(),
-})
-
-export type StoryboardShotBrief = z.infer<typeof StoryboardShotBrief>
 
 export const StoryboardPanelBrief = z.object({
   id: z.string(),
   name: z.string(),
   voiceover: z.string(),
   visual: z.string(),
-  shots: z.array(StoryboardShotBrief).optional(),
 })
 
 export type StoryboardPanelBrief = z.infer<typeof StoryboardPanelBrief>
@@ -677,26 +436,65 @@ export type StoryboardPanelBriefs = z.infer<typeof StoryboardPanelBriefs>
 
 export function panelBriefs(board: Pick<Storyboard, 'panels'>): StoryboardPanelBriefs {
   return {
-    panels: board.panels.map((panel, at) => ({
+    panels: board.panels.map((panel) => ({
       id: panel.id,
       name: panel.name,
       voiceover: panelText(panel),
       visual: panel.visual,
-      shots: panel.shots.map((shot, index) => ({
-        id: shot.id,
-        number: shotNumber(at, index),
-        voiceover: panelText({ lines: shotLines(panel, shot) }),
-      })),
     })),
   }
 }
 
-export function shotMarkerName(shotId: string) {
-  return `${SHOT_MARKER_PREFIX}${shotId}`
+const MOVED_PANEL_FIELDS = ['shots', 'seconds', 'style'] as const
+
+export function boardBeforeShotList(doc: unknown): boolean {
+  if (doc === null || typeof doc !== 'object') return false
+  if ('builds' in doc) return true
+  const panels = (doc as { panels?: unknown }).panels
+  return (
+    Array.isArray(panels) &&
+    panels.some(
+      (panel) => panel !== null && typeof panel === 'object' && MOVED_PANEL_FIELDS.some((field) => field in panel),
+    )
+  )
 }
 
-export function shotOfMarker(name: string): string | null {
-  if (!name.startsWith(SHOT_MARKER_PREFIX)) return null
-  const id = name.slice(SHOT_MARKER_PREFIX.length)
-  return STORYBOARD_ID_PATTERN.test(id) ? id : null
+export const STORYBOARD_BRIEF_PATH = 'api/brief'
+
+export const StoryboardBriefPanel = z.object({
+  id: z.string(),
+  name: z.string(),
+  lines: z.array(PanelLine),
+  visual: z.string(),
+  materials: z.array(StoryboardMaterial),
+  notes: z.string(),
+})
+
+export type StoryboardBriefPanel = z.infer<typeof StoryboardBriefPanel>
+
+export const StoryboardBrief = z.object({
+  revision: z.int().nonnegative(),
+  width: z.int(),
+  height: z.int(),
+  panels: z.array(StoryboardBriefPanel),
+  problem: z.string().nullable().default(null),
+})
+
+export type StoryboardBrief = z.infer<typeof StoryboardBrief>
+
+export function storyboardBrief(revision: number, board: Storyboard, problem: string | null = null): StoryboardBrief {
+  return {
+    revision,
+    width: board.width,
+    height: board.height,
+    panels: board.panels.map(({ id, name, lines, visual, materials, notes }) => ({
+      id,
+      name,
+      lines,
+      visual,
+      materials,
+      notes,
+    })),
+    problem,
+  }
 }

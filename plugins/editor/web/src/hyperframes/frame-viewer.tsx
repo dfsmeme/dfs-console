@@ -196,7 +196,7 @@ function FrameOwnScanner({
     version.current += 1
     playerRef.current?.load(`${pageRef.current}?v=${version.current}`)
   })
-  const tracks = useFrameTracks(slug, project.dir, path, timeline, facts)
+  const { tracks } = useFrameTracks(slug, project.dir, path, timeline, facts)
   const panels = usePanelSpans(tracks.panels)
   const shared = useMemo(
     () =>

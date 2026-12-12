@@ -1,5 +1,5 @@
+import type { ChatScrollController } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { type UIEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ChatScrollController } from '@/components/ui/chat/hooks/use-chat-scroll'
 import {
   approvalRevealDelta,
   distanceToEnd,

@@ -1,4 +1,7 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { MonitorPlay } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
@@ -6,15 +9,12 @@ import { AreaFailure } from '@/components/area-failure'
 import { Hint } from '@/components/hint'
 import { PageShell } from '@/components/page-shell'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { Button } from '@/components/ui/button'
 import { useEnginesState, useRendersEvent } from '@/lib/api'
 import { type Failure, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { embedded, onViewParams } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import { cn } from '@/lib/utils'
 import type { RenderRecord, RendersState } from '../../../shared/renders'
 import { rendersAppCopy } from '../copy/renders/renders-app'
-import { useCopy } from '../lib/language'
 import { fetchRenders, useNow } from './api'
 import { RenderMenu } from './render-menu'
 import { ActiveRender, RecordView, RenderHistory } from './render-views'
@@ -93,12 +93,14 @@ function Renders({ state }: { state: RendersState }) {
         <h1 className="font-heading font-medium text-sm">{copy.render}</h1>
         {!embedded ? <span className="min-w-0 truncate text-muted-foreground text-sm">{state.projectName}</span> : null}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <Hint label={blocker}>
-            <Button size="sm" onClick={start} disabled={Boolean(blocker)} data-testid="renders-start">
-              <MonitorPlay />
-              {copy.render}
-            </Button>
-          </Hint>
+          {nothing ? null : (
+            <Hint label={blocker}>
+              <Button size="sm" onClick={start} disabled={Boolean(blocker)} data-testid="renders-start">
+                <MonitorPlay />
+                {copy.render}
+              </Button>
+            </Hint>
+          )}
           {embedded ? null : <ThemeToggle />}
         </div>
       </header>

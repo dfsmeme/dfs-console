@@ -1,12 +1,12 @@
 import { copyOf } from '@dfs/contracts'
+import { AutoField } from '@dfs/ui/components/auto-field'
+import { Field, Side } from '@dfs/ui/components/side'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquarePlus } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import type { StoryboardState } from '../../../shared/api'
 import { scriptSideAgentText } from '../agent-text/board/script-side'
 import { scriptSideCopy } from '../copy/board/script-side'
-import { useCopy } from '../lib/language'
-import { AutoField } from './auto-field'
-import { Field, Side } from './side'
 import type { BoardWrite } from './use-board'
 
 export const SPLIT_SCRIPT = {

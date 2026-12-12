@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { copyOf, ENGINES, type Engine } from '@dfs/contracts'
+import { splitUrl } from '@dfs/plugin-server/routing'
 import { Hono } from 'hono'
 import { parseRenderSettings } from '../../shared/render-settings.ts'
 import {
@@ -11,7 +12,6 @@ import {
   type StartRenderResponse,
 } from '../../shared/renders.ts'
 import { renderRoutesCopy } from '../copy/renders/routes.ts'
-import { splitUrl } from '../routing.ts'
 import { sendFile, sendMissing } from '../static.ts'
 import type { RenderManager } from './manager.ts'
 

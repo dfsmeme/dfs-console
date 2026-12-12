@@ -1,5 +1,6 @@
+import { pathPieces } from '@dfs/ui/lib/path-pieces'
 import { Fragment } from 'react'
-import { aroundPath, pathPieces } from '@/lib/path-pieces'
+import { aroundPath } from '@/lib/path-pieces'
 
 export function PathText({ path }: { path: string }) {
   return pathPieces(path).map((piece) => (

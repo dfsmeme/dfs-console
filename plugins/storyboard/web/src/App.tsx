@@ -1,5 +1,5 @@
+import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
 import { useEffect } from 'react'
-import { blockNativeMenu } from '@/lib/use-context-menu'
 import { BoardPage } from './board/page'
 
 export function App() {

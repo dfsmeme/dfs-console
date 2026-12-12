@@ -1,4 +1,9 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ContextMenu, ContextMenuPopup } from '@dfs/ui/components/ui/context-menu'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Minus, Plus, Repeat } from 'lucide-react'
 import {
   type KeyboardEvent,
@@ -13,12 +18,8 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { ContextMenu, ContextMenuPopup } from '@/components/ui/context-menu'
-import { Toggle } from '@/components/ui/toggle'
 import type { FrameStore } from '@/editor/frame-store'
 import { clockSpan, durationText } from '@/editor/timecode'
-import { cn } from '@/lib/utils'
 import { ClipMenuContent, type ClipMenuDeps } from '@/timeline/clip-menu'
 import { MENU_EDGE } from '@/timeline/clip-menu-model'
 import type { LoopRange } from '@/timeline/loop'
@@ -32,7 +33,6 @@ import { activeItemAt, type Track } from '@/timeline/tracks'
 import { clipElement, useClipMenu } from '@/timeline/use-clip-menu'
 import { clampZoom, fitPixelsPerFrame, fitRange, followScroll, wheelZoomFactor, zoomAround } from '@/timeline/zoom'
 import { frameTimelineCopy } from '../copy/hyperframes/frame-timeline'
-import { useCopy } from '../lib/language'
 import type { FrameRow, RowItem, RowKind } from './timeline-message'
 
 const LABEL_WIDTH = 64
@@ -207,6 +207,7 @@ export function FrameTimeline({
   onScrubStart,
   onScrubEnd,
   onPlaySegment,
+  onNoteSegment,
   onLoopRange,
   onSelect,
   onMenuSelect,
@@ -229,6 +230,7 @@ export function FrameTimeline({
   onScrubStart: () => void
   onScrubEnd: () => void
   onPlaySegment: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
+  onNoteSegment?: (segment: RulerSegment) => void
   onLoopRange: (range: LoopRange | null) => void
   onSelect: (selected: Selected) => void
   onMenuSelect?: (selected: Selected) => void
@@ -516,6 +518,7 @@ export function FrameTimeline({
                 onSeek={onSeek}
                 onZoom={zoomTo}
                 onPlay={onPlaySegment}
+                onNote={onNoteSegment}
               />
             ) : null}
           </div>

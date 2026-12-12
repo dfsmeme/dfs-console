@@ -1,12 +1,12 @@
 import { localized } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card } from '@dfs/ui/components/ui/card'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Power, RotateCw, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useContext, useEffect, useRef, useState } from 'react'
 import { pluginIcon } from '@/components/plugin-icon'
 import { useShell } from '@/components/shell/shell-context'
 import { useTheme } from '@/components/theme-provider'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Spinner } from '@/components/ui/spinner'
 import { api } from '@/lib/api'
 import { openGlobalPlugin, restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
 import { CARD_DEFAULT_HEIGHT_PX, CARD_MAX_HEIGHT_PX, cardHeight, cardSrc, cardWindow } from '@/lib/plugin-card'
@@ -142,6 +142,7 @@ function CardView({
         ref={frameRef}
         title={item.title}
         src={src}
+        allow="fullscreen"
         loading="lazy"
         onLoad={() => {
           setLoaded(true)

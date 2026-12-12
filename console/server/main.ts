@@ -34,11 +34,13 @@ import {
   wireLanDirect,
 } from './console-settings.ts'
 import { mainCopy } from './copy/main.ts'
+import { titlesCopy } from './copy/titles.ts'
 import { acquireDataDirLock, launchCommand } from './data-dir-lock.ts'
 import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
 import { DesktopChannel, processPort, takeDesktopFlag } from './desktop.ts'
 import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
+import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { migrateLegacyHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
@@ -63,6 +65,7 @@ import { threadAudiences } from './plugins/tool-audience.ts'
 import { PluginTurnUndo } from './plugins/turn-undo.ts'
 import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
+import { FilesHub } from './project-watch.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
 import { addressForHost, reachability } from './reachability.ts'
@@ -75,6 +78,9 @@ import { clearSkills, materializeSkills, readAgentSources } from './threads/agen
 import { Conversations } from './threads/conversations.ts'
 import { panelWindows } from './threads/link-instructions.ts'
 import { removedSkills } from './threads/removed-skills.ts'
+import { TITLE_SCHEMA } from './titles/prompt.ts'
+import { ThreadTitles } from './titles/thread-titles.ts'
+import { Titler } from './titles/titler.ts'
 import { builtWeb, hasBuiltWeb, MISSING_BUILD_WARNING, viteWeb } from './web.ts'
 import { Worktrees } from './worktrees.ts'
 
@@ -121,7 +127,8 @@ const tailnet = new Tailnet({
   localPort: config.port,
 })
 let listener: ConsoleListener | null = null
-defineConsoleSettings(settings, { existingInstall })
+let titler: Titler | null = null
+defineConsoleSettings(settings, { existingInstall, autoTitleModel: () => titler?.describe() ?? null })
 setAmbientLanguage(consoleLanguage(settings))
 const preparedProjectsDir = prepareDefaultProjectsDir(settings)
 if (preparedProjectsDir) console.log(copyOf(mainCopy).projectsDir(preparedProjectsDir))
@@ -136,14 +143,16 @@ const codexProvider = new CodexProvider({
   config: () => providerConfigs.codex(),
   auth: codexAuth,
   codexHome: join(config.dataDir, 'codex-home'),
+  onChange: () => void registry.refresh().catch(() => {}),
+})
+const antigravityProvider = new AntigravityProvider({
+  config: () => providerConfigs.session('antigravity'),
+  probeDir: join(config.dataDir, 'antigravity-probe'),
 })
 const providers = [
   new ClaudeProvider({ config: () => providerConfigs.claude() }),
   codexProvider,
-  new AntigravityProvider({
-    config: () => providerConfigs.session('antigravity'),
-    probeDir: join(config.dataDir, 'antigravity-probe'),
-  }),
+  antigravityProvider,
   new PiProvider({ config: () => providerConfigs.session('pi'), dir: join(config.dataDir, 'pi') }),
 ]
 const registry = new ProviderRegistry({
@@ -232,6 +241,40 @@ const orchestrator = new Orchestrator({
   },
 })
 conversations.orchestration = orchestrator
+const activeTitler = new Titler({
+  backends: {
+    status: async (vendor) =>
+      providerConfigs.enabled(vendor)
+        ? ((await providers.find((provider) => provider.id === vendor)?.status()) ?? null)
+        : null,
+    codex: (request) => codexProvider.oneShot({ ...request, schema: TITLE_SCHEMA }),
+    agy: (request) => antigravityProvider.oneShot(request),
+  },
+  enabled: () => settings.get(CONSOLE_SETTINGS.autoTitles) === true,
+  workDir: join(config.dataDir, 'titles'),
+})
+titler = activeTitler
+const titles = new ThreadTitles({
+  conversations,
+  titler: activeTitler,
+  projectName: (projectId) => {
+    try {
+      return projects.resolve(projectId).name
+    } catch {
+      return ''
+    }
+  },
+  failedText: () => copyOf(titlesCopy).retitleFailed,
+})
+const refreshTitleModel = () =>
+  void activeTitler
+    .refreshPreview()
+    .then(() => settings.refresh(CONSOLE_SETTINGS.autoTitles))
+    .catch(() => {})
+hub.subscribe((event) => {
+  if (event.type === 'providers') refreshTitleModel()
+})
+refreshTitleModel()
 const climbs = new Climbs({
   db,
   conversations,
@@ -262,7 +305,10 @@ const web = builtWebReady
   ? builtWeb(distDir)
   : await viteWeb(fileURLToPath(new URL('../vite.config.ts', import.meta.url)))
 
+const fileSeen = new FileSeen(db)
+const filesHub = new FilesHub({ resolve: (id) => projects.resolve(id), seen: fileSeen })
 const eventSockets = new EventSockets({
+  files: filesHub,
   hub,
   threads: conversations,
   greeting: () => ({ type: 'build', build: web.build() }),
@@ -286,6 +332,8 @@ const desktop = desktopPort ? new DesktopChannel(desktopPort, { issueCode: () =>
 const server = createConsoleServer({
   db,
   app: createApp({
+    files: { projects, seen: fileSeen, hub: filesHub },
+    titles,
     db,
     projects,
     host,
@@ -407,6 +455,7 @@ async function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
   eventSockets.close()
+  filesHub.close()
   codexAuth.shutdown()
   server.closeAllConnections()
   server.close()

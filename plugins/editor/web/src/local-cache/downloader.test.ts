@@ -25,6 +25,7 @@ interface ServedFile {
 }
 
 interface Seen {
+  method: string
   path: string
   range: string | null
   ifRange: string | null
@@ -45,7 +46,9 @@ function fakeServer(files: Record<string, ServedFile>) {
     const url = new URL(String(input))
     const path = decodeURIComponent(url.pathname.replace(/^\/static\//, ''))
     const headers = new Headers(init?.headers)
+    const method = init?.method ?? 'GET'
     seen.push({
+      method,
       path,
       range: headers.get('Range'),
       ifRange: headers.get('If-Range'),
@@ -57,6 +60,12 @@ function fakeServer(files: Record<string, ServedFile>) {
     if (!file) return new Response(null, { status: 404 })
     const size = file.bytes.length
     const compressed: Record<string, string> = file.pending ? { 'X-Editor-Compressed': 'pending' } : {}
+    if (method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: { ETag: file.etag, 'Content-Length': String(size), ...compressed },
+      })
+    }
     const range = /^bytes=(\d+)-(\d+)$/.exec(headers.get('Range') ?? '')
     const ifRange = headers.get('If-Range')
     if (!range || (ifRange && ifRange !== file.etag)) {
@@ -501,5 +510,136 @@ describe('LocalCacheDownloader', () => {
     expect(await getLocalCacheFile(db, '/static/gone.mp4')).toBeNull()
     downloader.want('gone.mp4')
     expect(server.seen).toHaveLength(1)
+  })
+})
+
+describe('只用了一小段的长素材', () => {
+  const LONG = 16 * MB + 1
+  const huge = () => new Uint8Array(LONG)
+  const gets = (server: ReturnType<typeof fakeServer>, path: string) =>
+    server.seen.filter((entry) => entry.path === path && entry.method === 'GET')
+
+  it('大于 16 MB、用到不到 25% 的不存：只取一次大小，状态里算按需读取，不进 n/m', async () => {
+    const db = await freshDb()
+    const server = fakeServer({
+      'rec.mp4': { bytes: huge(), etag: '"r1"' },
+      'shot.mp4': { bytes: bytes(10, 1), etag: '"s1"' },
+    })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths((path) => (path === 'rec.mp4' ? 400 : 5))
+    downloader.setTargets(
+      [
+        { path: 'rec.mp4', spans: [span(0, 195)], seconds: 6.5 },
+        { path: 'shot.mp4', spans: [span(200, 300)], seconds: 3 },
+      ],
+      () => 0,
+    )
+    await settle(downloader, 1)
+    await downloader.want('rec.mp4')
+    await settle(downloader, 1)
+
+    expect(gets(server, 'rec.mp4')).toEqual([])
+    expect(server.seen.filter((entry) => entry.method === 'HEAD').map((entry) => [entry.path, entry.marked])).toEqual([
+      ['rec.mp4', true],
+    ])
+    expect(downloader.getSnapshot()).toMatchObject({ stored: 1, total: 1, onDemand: 1 })
+    downloader.dispose()
+  })
+
+  it('用到的比例到了 25%，下一次扫描后排进去存', async () => {
+    const db = await freshDb()
+    const server = fakeServer({ 'rec.mp4': { bytes: huge(), etag: '"r1"' } })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths(() => 400)
+    downloader.setTargets([{ path: 'rec.mp4', spans: [span(0, 30)], seconds: 1 }], () => 0)
+    await vi.waitFor(() => expect(downloader.getSnapshot().onDemand).toBe(1), { timeout: 5000, interval: 5 })
+    expect(gets(server, 'rec.mp4')).toEqual([])
+
+    downloader.setTargets([{ path: 'rec.mp4', spans: [span(0, 3000)], seconds: 100 }], () => 0)
+    await vi.waitFor(() => expect(gets(server, 'rec.mp4').length).toBeGreaterThan(0), { timeout: 5000, interval: 5 })
+    expect(downloader.getSnapshot()).toMatchObject({ onDemand: 0, total: 1 })
+    downloader.dispose()
+  })
+
+  it('正在存的变成只用一小段：停下，不再取', async () => {
+    const db = await freshDb()
+    const server = fakeServer({ 'rec.mp4': { bytes: huge(), etag: '"r1"' } })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths(() => 400)
+    downloader.setTargets([{ path: 'rec.mp4', spans: [span(0, 3000)], seconds: 300 }], () => 0)
+    await vi.waitFor(() => expect(gets(server, 'rec.mp4').length).toBeGreaterThan(1), { timeout: 5000, interval: 5 })
+
+    downloader.setTargets([{ path: 'rec.mp4', spans: [span(0, 30)], seconds: 1 }], () => 0)
+    await vi.waitFor(() => expect(downloader.getSnapshot()).toMatchObject({ downloading: null, onDemand: 1 }), {
+      timeout: 5000,
+      interval: 5,
+    })
+    const count = gets(server, 'rec.mp4').length
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(gets(server, 'rec.mp4').length).toBe(count)
+    expect(count).toBeLessThan(17)
+    downloader.dispose()
+  })
+
+  it('不到 16 MB 的、没有时长的、用到 25% 以上的照常存，不取大小', async () => {
+    const db = await freshDb()
+    const server = fakeServer({
+      'short.mp4': { bytes: bytes(20, 1), etag: '"a"' },
+      'image.webp': { bytes: bytes(20, 2), etag: '"b"' },
+      'half.mp4': { bytes: bytes(20, 3), etag: '"c"' },
+    })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths((path) => (path === 'image.webp' ? null : 400))
+    downloader.setTargets(
+      [
+        { path: 'short.mp4', spans: [span(0, 30)], seconds: 1 },
+        { path: 'image.webp', spans: [span(0, 30)], seconds: 1 },
+        { path: 'half.mp4', spans: [span(0, 3000)], seconds: 100 },
+      ],
+      () => 0,
+    )
+    await settle(downloader, 3)
+    expect(server.seen.filter((entry) => entry.method === 'HEAD').map((entry) => entry.path)).toEqual(['short.mp4'])
+    expect(downloader.getSnapshot()).toMatchObject({ stored: 3, total: 3, onDemand: 0 })
+    downloader.dispose()
+  })
+
+  it('时间线没扫完时，不在时间线上的大文件先等着；扫完还不在时间线上就照常存', async () => {
+    const db = await freshDb()
+    const server = fakeServer({ 'font.woff2': { bytes: huge(), etag: '"f"' } })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths(() => undefined)
+    downloader.setTargets([], () => 0, false)
+    await downloader.want('font.woff2')
+    await vi.waitFor(() => expect(server.seen.length).toBe(1), { timeout: 5000, interval: 5 })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(gets(server, 'font.woff2')).toEqual([])
+
+    downloader.setTargets([], () => 0, true)
+    await vi.waitFor(() => expect(gets(server, 'font.woff2').length).toBeGreaterThan(0), { timeout: 5000, interval: 5 })
+    downloader.dispose()
+  })
+
+  it('时长还没回来时先等着，回来以后按比例定', async () => {
+    const db = await freshDb()
+    const server = fakeServer({ 'rec.mp4': { bytes: huge(), etag: '"r1"' } })
+    const downloader = makeDownloader(db, server)
+    await downloader.prepare()
+    downloader.setLengths(() => undefined)
+    downloader.setTargets([{ path: 'rec.mp4', spans: [span(0, 30)], seconds: 1 }], () => 0)
+    await vi.waitFor(() => expect(server.seen.length).toBe(1), { timeout: 5000, interval: 5 })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(gets(server, 'rec.mp4')).toEqual([])
+
+    downloader.setLengths(() => 400)
+    await vi.waitFor(() => expect(downloader.getSnapshot().onDemand).toBe(1), { timeout: 5000, interval: 5 })
+    downloader.setLengths(() => 2)
+    await vi.waitFor(() => expect(gets(server, 'rec.mp4').length).toBeGreaterThan(0), { timeout: 5000, interval: 5 })
+    downloader.dispose()
   })
 })

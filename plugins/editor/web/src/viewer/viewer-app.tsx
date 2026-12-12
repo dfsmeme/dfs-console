@@ -1,4 +1,6 @@
 import { copyOf, localized } from '@dfs/contracts'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { useCopy } from '@dfs/ui/lib/language'
 import { CircleAlert, FileImage, FilePlay, FileSearch, FileVolume } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AreaLoading } from '@/components/area-empty'
@@ -6,7 +8,6 @@ import { AreaFailure } from '@/components/area-failure'
 import { menuTarget } from '@/components/page-menu'
 import { PageShell } from '@/components/page-shell'
 import { ToneBadge } from '@/components/tone'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { fetchProject, serverEvent, useServerEvent } from '@/lib/api'
 import { viewOwner } from '@/lib/app-url'
 import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
@@ -16,7 +17,6 @@ import { notePublicChange } from '@/remotion/static-files'
 import type { PathOf } from '@/timeline/references'
 import type { MediaProject, ProjectInfo } from '../../../shared/api'
 import { viewerAppCopy } from '../copy/viewer/viewer-app'
-import { useCopy } from '../lib/language'
 import { useSharedScan } from './use-shared-scan'
 import {
   editorJumpRequest,
@@ -327,6 +327,7 @@ export function ViewerView({
             title={fileNameOf(file)}
             source={source}
             aspect={aspectOf(info)}
+            originalWidth={info.kind === 'ready' ? info.info.width : null}
             fps={info.kind === 'ready' && info.info.fps ? info.info.fps : 30}
             knownDuration={info.kind === 'ready' ? info.info.duration : null}
             marks={marks}

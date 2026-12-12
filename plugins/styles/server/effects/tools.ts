@@ -14,6 +14,7 @@ import {
   threadViewLink,
   windowId,
 } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { effectHandoff } from '../../shared/effect-hand-off.ts'
 import {
@@ -31,7 +32,6 @@ import {
   type EffectFile,
   originLine,
 } from '../../shared/effects.ts'
-import { agentCopy } from '../agent-language.ts'
 import { effectToolsText } from '../agent-text/effects/tools.ts'
 import { readHead } from '../blobs.ts'
 import { effectsServiceCopy } from '../copy/effects/service.ts'

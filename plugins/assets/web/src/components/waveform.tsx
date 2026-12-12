@@ -1,7 +1,7 @@
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { downsamplePeaks } from '@/lib/peaks'
-import { cn } from '@/lib/utils'
 import { waveformCopy } from '../copy/components/waveform'
-import { useCopy } from '../lib/language'
 
 export function Waveform({
   peaks,

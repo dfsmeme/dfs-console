@@ -23,6 +23,7 @@ import {
   servesVersion,
 } from '../../../shared/local-cache'
 import { downloaderCopy } from '../copy/local-cache/downloader'
+import { admission, type UsedShare, usedShare } from './admission'
 
 export interface CacheOwner {
   plugin: string
@@ -42,11 +43,15 @@ export interface FrameSpan {
 export interface CacheTarget {
   path: string
   spans: readonly FrameSpan[]
+  seconds?: number
 }
+
+export type LengthOf = (path: string) => number | null | undefined
 
 export interface DownloadSnapshot {
   stored: number
   total: number
+  onDemand: number
   bytes: number
   maxBytes: number
   downloading: string | null
@@ -69,7 +74,7 @@ export interface DownloaderDeps {
 
 export type Exclusive = <T>(signal: AbortSignal, task: () => Promise<T>) => Promise<T>
 
-type Outcome = 'complete' | 'missing' | 'retry' | 'pending' | 'too-big' | 'aborted' | 'lost' | 'stopped'
+type Outcome = 'complete' | 'missing' | 'retry' | 'pending' | 'too-big' | 'aborted' | 'lost' | 'stopped' | 'on-demand'
 
 const RETRY_MS = 30_000
 const LOST_RETRY_MS = 1000
@@ -112,6 +117,8 @@ export class LocalCacheDownloader {
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private stopped: string | null = null
   private tooBig = new Set<string>()
+  private lengthOf: LengthOf | null = null
+  private sizes = new Map<string, number | null>()
   private bytes = 0
   private persistence: LocalCachePersistence = 'unknown'
   private disposed = false
@@ -190,6 +197,7 @@ export class LocalCacheDownloader {
     this.settled = settled
     const active = this.active
     if (settled && active && !this.isWanted(active.path)) active.abort.abort()
+    this.stopOnDemand()
     this.publish()
     if (!justSettled) {
       this.pump()
@@ -207,6 +215,13 @@ export class LocalCacheDownloader {
     const { key } = this.keyOf(path)
     if (this.completed.has(key) && !(await getLocalCacheFile(this.db, key))?.complete) this.completed.delete(key)
     this.wants.add(path)
+    this.publish()
+    this.pump()
+  }
+
+  setLengths(lengthOf: LengthOf) {
+    this.lengthOf = lengthOf
+    this.stopOnDemand()
     this.publish()
     this.pump()
   }
@@ -271,6 +286,35 @@ export class LocalCacheDownloader {
 
   private owns = (file: LocalCacheFile) => file.key.startsWith(this.scope)
 
+  private shareOf(path: string): UsedShare {
+    if (!this.lengthOf) return null
+    const target = this.targets.find((item) => item.path === path)
+    if (!target) return this.settled ? null : undefined
+    return usedShare(target.seconds, this.lengthOf(path))
+  }
+
+  private sizeKey(path: string) {
+    const { key, version } = this.keyOf(path)
+    return `${key}\n${version ?? ''}`
+  }
+
+  private admissionOf(path: string) {
+    return admission(this.shareOf(path), this.sizes.get(this.sizeKey(path)))
+  }
+
+  private isOnDemand(path: string) {
+    return this.admissionOf(path) === 'on-demand'
+  }
+
+  private held(path: string) {
+    const decision = this.admissionOf(path)
+    return decision === 'on-demand' || decision === 'wait'
+  }
+
+  private stopOnDemand() {
+    if (this.active && this.held(this.active.path)) this.active.abort.abort()
+  }
+
   private keyOf(path: string) {
     return localCacheKeyOf(new URL(this.urlOf(path)))
   }
@@ -298,7 +342,7 @@ export class LocalCacheDownloader {
     const now = this.now()
     const pending = (path: string) => {
       const { key } = this.keyOf(path)
-      return !this.isComplete(path) && !this.tooBig.has(key) && (this.skipped.get(key) ?? 0) <= now
+      return !this.isComplete(path) && !this.tooBig.has(key) && (this.skipped.get(key) ?? 0) <= now && !this.held(path)
     }
     const frame = this.playhead()
     let best: { path: string; distance: number } | null = null
@@ -320,7 +364,8 @@ export class LocalCacheDownloader {
     void (async () => {
       try {
         for (let path = this.nextPath(); path && !this.stopped && !this.disposed; path = this.nextPath()) {
-          await this.download(path)
+          if (this.admissionOf(path) === 'measure') await this.measure(path)
+          else await this.download(path)
         }
       } finally {
         this.pumping = false
@@ -337,6 +382,30 @@ export class LocalCacheDownloader {
     const next = Math.min(...[...this.skipped.values()].filter((until) => until > now && Number.isFinite(until)))
     if (!Number.isFinite(next) || this.disposed) return
     this.retryTimer = setTimeout(() => this.pump(), next - now)
+  }
+
+  private async measure(path: string) {
+    const url = this.urlOf(path)
+    const { key } = localCacheKeyOf(new URL(url))
+    try {
+      const response = await this.fetcher(url, {
+        method: 'HEAD',
+        headers: { [LOCAL_CACHE_DOWNLOAD_HEADER]: '1' },
+        cache: 'no-store',
+        priority: 'low',
+      } as RequestInit)
+      if (response.status === 404 || response.status === 410) {
+        this.skipped.set(key, Number.POSITIVE_INFINITY)
+      } else if (!response.ok || isCompressionPending(response.headers)) {
+        this.skipped.set(key, this.now() + this.retryMs)
+      } else {
+        const length = Number(response.headers.get('Content-Length') ?? Number.NaN)
+        this.sizes.set(this.sizeKey(path), Number.isFinite(length) && length >= 0 ? length : null)
+      }
+    } catch {
+      this.skipped.set(key, this.now() + this.retryMs)
+    }
+    this.publish()
   }
 
   private async download(path: string) {
@@ -408,6 +477,8 @@ export class LocalCacheDownloader {
     let restarts = 0
     for (;;) {
       if (signal.aborted) return 'aborted'
+      if (file.size !== null) this.sizes.set(this.sizeKey(path), file.size)
+      if (this.held(path)) return 'on-demand'
       const range = nextChunkRange(file)
       if (!range) return 'complete'
       const headers: Record<string, string> = {
@@ -585,14 +656,17 @@ export class LocalCacheDownloader {
   private buildSnapshot(): DownloadSnapshot {
     const paths = new Set([...this.targets.map((target) => target.path), ...this.wants])
     let stored = 0
+    let onDemand = 0
     let overLimit = false
     for (const path of paths) {
       if (this.isComplete(path)) stored += 1
+      else if (this.isOnDemand(path)) onDemand += 1
       else if (this.tooBig.has(this.keyOf(path).key)) overLimit = true
     }
     return {
       stored,
-      total: paths.size,
+      total: paths.size - onDemand,
+      onDemand,
       bytes: this.bytes,
       maxBytes: this.limits.maxBytes,
       downloading: this.active?.path ?? null,
@@ -608,6 +682,7 @@ export class LocalCacheDownloader {
     if (
       next.stored === previous.stored &&
       next.total === previous.total &&
+      next.onDemand === previous.onDemand &&
       next.bytes === previous.bytes &&
       next.maxBytes === previous.maxBytes &&
       next.downloading === previous.downloading &&

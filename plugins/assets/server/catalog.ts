@@ -8,6 +8,7 @@ import {
   type AssetRefsResponse,
   copyOf,
   formatList,
+  withDetail,
 } from '@dfs/contracts'
 import type {
   AssetDeleteResponse,
@@ -19,7 +20,6 @@ import type {
   ProjectLabel,
   ProjectRefName,
 } from '../shared/api.ts'
-import { withDetail } from '../shared/error-detail.ts'
 import { projectText } from '../shared/project-text.ts'
 import { catalogCopy } from './copy/catalog.ts'
 import type { DerivedFiles } from './derive.ts'

@@ -1,5 +1,3 @@
-import type { LucideIcon } from 'lucide-react'
-import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useState } from 'react'
 import {
   ContextMenu,
   ContextMenuGroup,
@@ -8,22 +6,24 @@ import {
   ContextMenuLinkItem,
   ContextMenuPopup,
   ContextMenuSeparator,
-} from '@/components/ui/context-menu'
-import { toastManager } from '@/components/ui/toast'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { fromKeyboard, keepsBrowserMenu } from '@/lib/browser-menu'
+} from '@dfs/ui/components/ui/context-menu'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { copyText } from '@dfs/ui/lib/clipboard'
 import {
-  copiedToast,
+  fromKeyboard,
   isMenuKey,
   LONG_PRESS_MS,
   LONG_PRESS_SLOP,
   MENU_EDGE,
-  type MenuEntry,
   type MenuOpenedBy,
   movedBeyond,
-} from '@/lib/context-menu'
-import { copyText } from '@/lib/located-files'
-import { cn } from '@/lib/utils'
+  wantsNativeMenu,
+} from '@dfs/ui/lib/context-menu'
+import { cn } from '@dfs/ui/lib/utils'
+import type { LucideIcon } from 'lucide-react'
+import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useState } from 'react'
+import { copiedToast, type MenuEntry } from '@/lib/context-menu'
 
 interface MenuAnchor {
   getBoundingClientRect: () => DOMRect
@@ -135,7 +135,7 @@ export function useItemMenu<T>(attr: string, parse: (value: string) => T | null,
         openByTouch(row, start.x, start.y)
         return
       }
-      if (keepsBrowserMenu(event)) return
+      if (wantsNativeMenu(event)) return
       event.preventDefault()
       if (echoes(keyboard, value, KEYBOARD_ECHO_MS) || echoes(touched, value, TOUCH_ECHO_MS)) return
       const keyed = fromKeyboard(event)

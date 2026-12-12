@@ -10,6 +10,13 @@ import {
   restartedPath,
   withTrailingSeparator,
 } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { CommandPanel } from '@dfs/ui/components/ui/command'
+import { Input } from '@dfs/ui/components/ui/input'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   AppWindow,
   CircleAlert,
@@ -29,13 +36,7 @@ import {
   Video,
 } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
 import { KbdHint } from '@/components/key-hint'
-import { Button } from '@/components/ui/button'
-import { CommandPanel } from '@/components/ui/command'
-import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Spinner } from '@/components/ui/spinner'
 import { defaultHighlight, filterBrowseEntries, tabCompletion } from '@/lib/browse-path'
 import {
   browsePlaces,
@@ -48,7 +49,6 @@ import {
   useOpenDirectoryPicker,
 } from '@/lib/directory-picker'
 import { browse, useCachedProjectList } from '@/lib/projects'
-import { cn } from '@/lib/utils'
 import type {
   BrowsePlace,
   BrowsePlacesResponse,

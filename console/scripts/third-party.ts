@@ -133,6 +133,8 @@ export function workspaceProjects(repoDir: string) {
   return [
     join(repoDir, 'console'),
     join(repoDir, 'packages', 'contracts'),
+    join(repoDir, 'packages', 'ui'),
+    join(repoDir, 'packages', 'plugin-server'),
     ...readdirSync(plugins)
       .filter((id) => existsSync(join(plugins, id, 'manifest.json')))
       .map((id) => join(plugins, id)),

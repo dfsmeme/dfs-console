@@ -3,7 +3,7 @@ import { rulerMenuCopy } from '../copy/timeline/ruler-menu-model'
 import { canLoop, MIN_LOOP_FRAMES } from './loop'
 import type { RulerSegment, SegmentPlay } from './panels'
 
-export type RulerMenuAction = 'seek' | 'play' | 'loop' | 'open' | 'climb'
+export type RulerMenuAction = 'seek' | 'play' | 'loop' | 'open' | 'climb' | 'note'
 
 export interface RulerMenuEntry {
   action: RulerMenuAction
@@ -16,6 +16,7 @@ export const CLIMB_STANDALONE = (): string => copyOf(rulerMenuCopy).climbNeedCon
 
 function noun(segment: RulerSegment) {
   if (segment.missing) return copyOf(rulerMenuCopy).thisSegment
+  if (segment.layer === 'motion') return copyOf(rulerMenuCopy).thisMotion
   return segment.layer === 'shot' ? copyOf(rulerMenuCopy).thisShot : copyOf(rulerMenuCopy).thisPanel
 }
 
@@ -47,8 +48,14 @@ export function rulerMenuModel(
       label: mine?.loop ? copyOf(rulerMenuCopy).stopLoop : copyOf(rulerMenuCopy).loopIt(noun(segment)),
       disabled: mine?.loop ? null : tooShort,
     },
-    { action: 'open', label: copyOf(rulerMenuCopy).viewInBoard, disabled: openBlocker(segment, facts.embedded) },
-    { action: 'climb', label: copyOf(rulerMenuCopy).climb, disabled: climbBlocker(segment, facts.embedded) },
+    {
+      action: 'open',
+      label: segment.layer === 'panel' ? copyOf(rulerMenuCopy).viewInBoard : copyOf(rulerMenuCopy).viewInShotList,
+      disabled: openBlocker(segment, facts.embedded),
+    },
+    segment.layer === 'motion'
+      ? { action: 'note', label: copyOf(rulerMenuCopy).addNote, disabled: null }
+      : { action: 'climb', label: copyOf(rulerMenuCopy).climb, disabled: climbBlocker(segment, facts.embedded) },
   ]
 }
 

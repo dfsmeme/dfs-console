@@ -26,6 +26,7 @@ import { defineConsoleSettings, wireConsoleSettings } from './console-settings.t
 import { type Database, openDataDir } from './db.ts'
 import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
+import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { createConsoleServer } from './http-server.ts'
 import { MediaStore } from './media.ts'
@@ -41,6 +42,7 @@ import { definePluginSettings, pluginSettingValues, wirePluginSettings } from '.
 import { type PluginTurnSource, PluginTurnUndo } from './plugins/turn-undo.ts'
 import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
+import { FilesHub } from './project-watch.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
 import { reachability } from './reachability.ts'
@@ -266,7 +268,10 @@ export async function startTestConsole(
     agentTools,
     creatorOf: (projectId) => conversations.creatorOf(projectId),
   })
+  const fileSeen = new FileSeen(db)
+  const filesHub = new FilesHub({ resolve: (id) => projects.resolve(id), seen: fileSeen })
   const eventSockets = new EventSockets({
+    files: filesHub,
     hub,
     threads: conversations,
     greeting: options.greeting,
@@ -288,6 +293,7 @@ export async function startTestConsole(
     createConsoleServer({
       db,
       app: createApp({
+        files: { projects, seen: fileSeen, hub: filesHub },
         db,
         projects,
         host,
@@ -361,6 +367,7 @@ export async function startTestConsole(
       storage.decide(false)
       await storage.whenIdle()
       eventSockets.close()
+      filesHub.close()
       await conversations.shutdown()
       await host.stopAll()
       await closeServer(server)
@@ -531,8 +538,13 @@ export class FakeSession implements AgentSession {
     this.ctx = ctx
   }
 
+  preparing: Promise<void> | null = null
+
   async startTurn(request: TurnRequest) {
     this.turns.push(request)
+    if (!this.preparing) return
+    request.onPreparing?.()
+    await this.preparing
   }
 
   steer(request: SteerRequest) {

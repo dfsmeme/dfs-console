@@ -1,4 +1,5 @@
 import type { AssetBrief } from '@dfs/contracts'
+import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { encodePublicPath } from '@/remotion/static-files'
 import type {
@@ -21,7 +22,6 @@ import type {
 import { stateForPublicDir } from '../../../shared/asset-manifest'
 import type { ClimbPlayResponse, ClimbsResponse } from '../../../shared/climb'
 import { appUrl } from './app-url'
-import { openEventSocket, shareWhileShown } from './event-socket'
 import { enterFrameSite, mediaApiUrl, mediaSite } from './media-site'
 
 export async function fetchProject(): Promise<ProjectResponse> {

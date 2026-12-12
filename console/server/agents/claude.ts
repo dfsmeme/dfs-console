@@ -12,10 +12,12 @@ import {
   type SpawnedProcess,
   type SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
-import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { bothOf, copyOf, type LocalizedText, localized, withDetail } from '@dfs/contracts'
 import { isWindows, killChildTree, spawnCommand } from '@dfs/contracts/process'
 import {
+  type AgentFailure,
   DEFAULT_MODEL_TRAITS,
+  type FailureKind,
   type ModelOption,
   type ModelTraits,
   type PermissionMode,
@@ -24,7 +26,6 @@ import {
 } from '../../shared/api.ts'
 import { CLAUDE_AUTH_LABELS, type ClaudeAuthMode } from '../../shared/claude-auth.ts'
 import { CLAUDE_SUBSCRIPTION, RELEASE_BUILD } from '../../shared/edition.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { fitTraits, type ModelCapabilities } from '../../shared/model-traits.ts'
 import { claudeCopy } from '../copy/agents/claude.ts'
 import { personalCopy } from '../copy/personal.ts'
@@ -33,6 +34,7 @@ import { ClaudeTurnMapper, claudeApprovalRequest, claudePermissionResult, isMcpT
 import { claudeModelOption } from './claude-models.ts'
 import { parseCliArgs } from './cli-args.ts'
 import { CLIENT_NAME, CLIENT_VERSION, readVersion, withTimeout } from './env.ts'
+import { failureOf } from './failure.ts'
 import { locateEditIn } from './locate-edit.ts'
 import { CLAUDE_MODE_FALLBACKS, CLAUDE_MODE_NAMES, CLAUDE_PERMISSION_MODES } from './modes.ts'
 import { type ClaudeAuth, type ClaudeConfig, DEFAULT_CLAUDE_AUTH, defaultSessionConfig } from './session-config.ts'
@@ -273,14 +275,39 @@ export function claudeUserContent(
   ]
 }
 
-export function claudeTurnOutcome(message: SDKResultMessage, interrupted: boolean): TurnOutcome {
+const CLAUDE_KINDS: Record<string, FailureKind> = {
+  authentication_failed: 'auth',
+  oauth_org_not_allowed: 'auth',
+  account_on_hold: 'auth',
+  verification_required: 'auth',
+  cloud_credential_error: 'auth',
+  billing_error: 'usage',
+  rate_limit: 'rateLimit',
+  overloaded: 'server',
+  server_error: 'server',
+  invalid_request: 'badRequest',
+  model_not_found: 'badRequest',
+}
+
+export function claudeFailure(raw: string, status: number | null, assistantError: string | null = null): AgentFailure {
+  return failureOf(raw, {
+    kind: (assistantError && CLAUDE_KINDS[assistantError]) || null,
+    service: 'Anthropic',
+    status,
+  })
+}
+
+export function claudeTurnOutcome(
+  message: SDKResultMessage,
+  interrupted: boolean,
+  assistantError: string | null = null,
+): TurnOutcome {
   if (interrupted) return { status: 'interrupted', reason: null }
   if (message.subtype === 'success' && !message.is_error) return { status: 'completed' }
   const errors = message.subtype === 'success' ? [message.result] : message.errors
-  return {
-    status: 'failed',
-    error: errors.filter(Boolean).join('\n') || copyOf(claudeCopy).turnFailed(message.subtype),
-  }
+  const error = errors.filter(Boolean).join('\n') || copyOf(claudeCopy).turnFailed(message.subtype)
+  const status = 'api_error_status' in message ? (message.api_error_status ?? null) : null
+  return { status: 'failed', error, failure: claudeFailure(error, status, assistantError) }
 }
 
 class PromptQueue implements AsyncIterable<SDKUserMessage> {
@@ -333,6 +360,7 @@ interface ActiveTurn {
   promptUuid: string
   mapper: ClaudeTurnMapper
   interrupted: boolean
+  assistantError: string | null
   steers: Map<string, PendingSteer>
   done: Promise<void>
   resolveDone: () => void
@@ -398,6 +426,7 @@ class ClaudeSession implements AgentSession {
       promptUuid: adopted ? adopted.uuid : randomUUID(),
       mapper: new ClaudeTurnMapper(this.#ctx.sink, request.turnId),
       interrupted: false,
+      assistantError: null,
       steers: new Map(),
       done,
       resolveDone,
@@ -565,9 +594,11 @@ class ClaudeSession implements AgentSession {
     if (turn.steers.size) this.#steersEchoed(turn, claudeEchoedUuids(message))
     if (message.type === 'result') {
       if (!claudeResultBelongsToTurn(message, turn.promptUuid)) return
-      this.#finishTurn(turn, claudeTurnOutcome(message, turn.interrupted))
+      this.#finishTurn(turn, claudeTurnOutcome(message, turn.interrupted, turn.assistantError))
       return
     }
+    if (message.type === 'assistant' && !message.parent_tool_use_id && message.error)
+      turn.assistantError = message.error
     if (message.type === 'assistant' && !message.parent_tool_use_id && message.error === 'authentication_failed') {
       this.#notice(claudeLoginHint(this.#provider.config()), 'error')
     }
@@ -610,7 +641,11 @@ class ClaudeSession implements AgentSession {
     if (turn.interrupted) return this.#finishTurn(turn, { status: 'interrupted', reason: null })
     const detail =
       failure instanceof Error ? failure.message : this.#stderr.join('').trim().split('\n').slice(-5).join('\n')
-    this.#finishTurn(turn, { status: 'failed', error: detail || copyOf(claudeCopy).exited })
+    this.#finishTurn(turn, {
+      status: 'failed',
+      error: detail || copyOf(claudeCopy).exited,
+      failure: failureOf(detail, { kind: 'exited', service: 'Anthropic' }),
+    })
   }
 
   async #canUseTool(

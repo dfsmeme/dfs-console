@@ -1,20 +1,31 @@
-import { copyOf, mediaClock, segmentText } from '@dfs/contracts'
+import { copyOf, mediaClock, segmentText, withDetail } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { FullscreenButton } from '@dfs/ui/components/fullscreen-button'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Slider } from '@dfs/ui/components/ui/slider'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import {
+  blurryInFullscreen,
+  FULLSCREEN_BAR,
+  FULLSCREEN_IDLE,
+  FULLSCREEN_ROOT,
+  isPlayKey,
+  useFullscreen,
+  useFullscreenKey,
+  useIdle,
+  useStageClick,
+} from '@dfs/ui/lib/fullscreen'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, Pause, Play, Repeat, Volume2, VolumeX } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
 import { IconAction } from '@/components/icon-action'
-import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/slider'
-import { Toggle } from '@/components/ui/toggle'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { Waveform } from '@/components/waveform'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { useHostVisible } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import type { PlaySegment } from '@/lib/view-state'
-import { withDetail } from '../../../shared/error-detail'
 import { mediaPlayerCopy } from '../copy/library/media-player'
-import { useCopy } from '../lib/language'
 import {
   clampTime,
   clock,
@@ -239,6 +250,7 @@ export function MediaPlayer({
   peaks,
   source,
   segment = null,
+  originalWidth = null,
   actions,
 }: {
   kind: 'video' | 'audio'
@@ -250,7 +262,8 @@ export function MediaPlayer({
   peaks: number[] | null
   source: string
   segment?: PlaySegment | null
-  actions?: ReactNode
+  originalWidth?: number | null
+  actions?: (view: { blurry: boolean }) => ReactNode
 }) {
   const copy = useCopy(mediaPlayerCopy)
 
@@ -266,6 +279,16 @@ export function MediaPlayer({
   const span = segment ? fitSegment(segment, duration) : null
   const loop = span && !span.outside && looping ? span : null
   const last = useRef(0)
+  const [shownWidth, setShownWidth] = useState<number | null>(null)
+  const [shownSrc, setShownSrc] = useState(src)
+  const resume = useRef<{ time: number; play: boolean } | null>(null)
+  if (shownSrc !== src) {
+    setShownSrc(src)
+    resume.current = { time, play: playing }
+  }
+  const fullscreen = useFullscreen()
+  const idle = useIdle(fullscreen)
+  useFullscreenKey(fullscreen, kind === 'video' && visible)
 
   useTicker(element, playing, (now) => {
     const back = loopTarget(last.current, now, loop)
@@ -316,6 +339,20 @@ export function MediaPlayer({
   }
 
   const scrubStart = () => element?.pause()
+  const stageClick = useStageClick(toggle, fullscreen)
+
+  const keys = useRef({ toggle, root: fullscreen.element })
+  keys.current = { toggle, root: fullscreen.element }
+  useEffect(() => {
+    if (!visible) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isPlayKey(event, keys.current.root)) return
+      event.preventDefault()
+      keys.current.toggle()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible])
 
   const mediaProps = {
     ref: setElement,
@@ -325,6 +362,14 @@ export function MediaPlayer({
       const target = event.currentTarget
       setError(null)
       if (Number.isFinite(target.duration)) setDuration(target.duration)
+      if (target instanceof HTMLVideoElement && target.videoWidth > 0) setShownWidth(target.videoWidth)
+      const back = resume.current
+      resume.current = null
+      if (back) {
+        target.currentTime = back.time
+        last.current = back.time
+        if (back.play) void target.play().catch(() => {})
+      }
     },
     onPlay: () => setPlaying(true),
     onPause: (event: { currentTarget: HTMLMediaElement }) => {
@@ -343,24 +388,41 @@ export function MediaPlayer({
   } as const
 
   return (
-    <div className="flex flex-col gap-2" data-media-player={kind}>
+    <div
+      ref={kind === 'video' ? fullscreen.ref : undefined}
+      className={cn('flex flex-col gap-2', fullscreen.active && FULLSCREEN_ROOT, idle && FULLSCREEN_IDLE)}
+      data-media-player={kind}
+      data-fullscreen={fullscreen.active || undefined}
+    >
       {kind === 'video' ? (
-        <>
-          <div
-            className="relative w-full overflow-hidden rounded-xl bg-black"
-            style={{ aspectRatio: aspect ?? 16 / 9, maxHeight: 'max(12rem, 60vh)' }}
-          >
-            <video {...mediaProps} playsInline poster={poster} className="absolute inset-0 size-full object-contain">
-              <track kind="captions" />
-            </video>
-            <button
-              type="button"
-              className="absolute inset-0 cursor-pointer outline-none"
-              aria-label={playing ? copy.pauseName(title) : copy.playName(title)}
-              onClick={toggle}
-              data-player-stage
-            />
-          </div>
+        <div
+          className={cn(
+            'relative w-full overflow-hidden bg-black',
+            fullscreen.active ? 'absolute inset-0' : 'rounded-xl',
+          )}
+          style={fullscreen.active ? undefined : { aspectRatio: aspect ?? 16 / 9, maxHeight: 'max(12rem, 60vh)' }}
+        >
+          <video {...mediaProps} playsInline poster={poster} className="absolute inset-0 size-full object-contain">
+            <track kind="captions" />
+          </video>
+          <button
+            type="button"
+            className="absolute inset-0 cursor-pointer outline-none"
+            aria-label={playing ? copy.pauseName(title) : copy.playName(title)}
+            onClick={stageClick}
+            data-player-stage
+          />
+        </div>
+      ) : null}
+      <div
+        className={cn(
+          'flex flex-col gap-2',
+          fullscreen.active && FULLSCREEN_BAR,
+          idle && 'pointer-events-none opacity-0',
+        )}
+        data-fullscreen-bar={fullscreen.active || undefined}
+      >
+        {kind === 'video' ? (
           <Scrubber
             duration={duration}
             time={time}
@@ -371,68 +433,69 @@ export function MediaPlayer({
           >
             {span ? <SegmentBand span={span} duration={duration} tall={false} /> : null}
           </Scrubber>
-        </>
-      ) : (
-        <>
-          <audio {...mediaProps} className="hidden">
-            <track kind="captions" />
-          </audio>
-          <Scrubber duration={duration} time={time} tall onSeek={seekTo} onScrubStart={scrubStart} onToggle={toggle}>
-            {span ? <SegmentBand span={span} duration={duration} tall /> : null}
-            {peaks ? (
-              <div className="pointer-events-none absolute inset-x-2 inset-y-3">
-                <Waveform peaks={peaks} bars={160} progress={fractionOf(time, duration)} className="h-full" />
-              </div>
-            ) : null}
-          </Scrubber>
-        </>
-      )}
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <div className={cn('flex items-center gap-0.5', ICON_SM_GHOST_AT_START)}>
-          <IconAction label={copy.toStart} disabled={!element} onClick={() => seekTo(0)}>
-            <ChevronFirst />
-          </IconAction>
-          <IconAction
-            label={playing ? copy.pause : copy.play}
-            size="icon"
-            disabled={!element}
-            onClick={toggle}
-            data-player-play
-          >
-            {playing ? <Pause /> : <Play />}
-          </IconAction>
+        ) : (
+          <>
+            <audio {...mediaProps} className="hidden">
+              <track kind="captions" />
+            </audio>
+            <Scrubber duration={duration} time={time} tall onSeek={seekTo} onScrubStart={scrubStart} onToggle={toggle}>
+              {span ? <SegmentBand span={span} duration={duration} tall /> : null}
+              {peaks ? (
+                <div className="pointer-events-none absolute inset-x-2 inset-y-3">
+                  <Waveform peaks={peaks} bars={160} progress={fractionOf(time, duration)} className="h-full" />
+                </div>
+              ) : null}
+            </Scrubber>
+          </>
+        )}
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+          <div className={cn('flex items-center gap-0.5', ICON_SM_GHOST_AT_START)}>
+            <IconAction label={copy.toStart} disabled={!element} onClick={() => seekTo(0)}>
+              <ChevronFirst />
+            </IconAction>
+            <IconAction
+              label={playing ? copy.pause : copy.play}
+              size="icon"
+              disabled={!element}
+              onClick={toggle}
+              data-player-play
+            >
+              {playing ? <Pause /> : <Play />}
+            </IconAction>
+          </div>
+          <span className="min-w-0 text-muted-foreground text-xs tabular-nums" data-player-time>
+            {clock(time)}
+            {duration !== null ? ` / ${clock(duration)}` : ''}
+          </span>
+          <div className="ms-auto flex items-center gap-1.5">
+            <VolumeControl
+              volume={volume}
+              muted={muted}
+              onVolume={(next) => {
+                setVolume(next)
+                if (next > 0) setMuted(false)
+              }}
+              onMuted={setMuted}
+            />
+            {actions?.({ blurry: blurryInFullscreen(fullscreen.active, shownWidth, originalWidth) })}
+            {kind === 'video' ? <FullscreenButton fullscreen={fullscreen} disabled={!element} /> : null}
+          </div>
         </div>
-        <span className="min-w-0 text-muted-foreground text-xs tabular-nums" data-player-time>
-          {clock(time)}
-          {duration !== null ? ` / ${clock(duration)}` : ''}
-        </span>
-        <div className="ms-auto flex items-center gap-1.5">
-          <VolumeControl
-            volume={volume}
-            muted={muted}
-            onVolume={(next) => {
-              setVolume(next)
-              if (next > 0) setMuted(false)
-            }}
-            onMuted={setMuted}
+        {span ? (
+          <SegmentRow
+            span={span}
+            duration={duration}
+            looping={looping}
+            onLooping={setLooping}
+            onRestart={() => seekTo(span.start)}
           />
-          {actions}
-        </div>
+        ) : null}
+        {error ? (
+          <p className="text-destructive-foreground text-xs" data-player-error>
+            <ErrorText text={error} />
+          </p>
+        ) : null}
       </div>
-      {span ? (
-        <SegmentRow
-          span={span}
-          duration={duration}
-          looping={looping}
-          onLooping={setLooping}
-          onRestart={() => seekTo(span.start)}
-        />
-      ) : null}
-      {error ? (
-        <p className="text-destructive-foreground text-xs" data-player-error>
-          <ErrorText text={error} />
-        </p>
-      ) : null}
     </div>
   )
 }

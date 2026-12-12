@@ -1,11 +1,11 @@
+import { useTheme } from '@dfs/ui/components/theme-provider'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Moon, Sun } from 'lucide-react'
-import { useTheme } from '@/components/theme-provider'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import { embedded } from '@/lib/host'
 import { themeToggleCopy } from '../copy/components/theme-toggle'
-import { useCopy } from '../lib/language'
 
 export function ThemeToggle() {
   const copy = useCopy(themeToggleCopy)

@@ -1,17 +1,17 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { FrameTitle } from '@dfs/ui/components/ui/frame'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, ChevronLeft, ChevronRight, Pause, Play, Repeat, X } from 'lucide-react'
 import { type PointerEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/hint'
 import { MEDIA_BAR_CLASS, MediaBar } from '@/components/media-bar'
 import { SectionBody, SectionFrame, SectionHeader } from '@/components/section-frame'
-import { Button } from '@/components/ui/button'
-import { FrameTitle } from '@/components/ui/frame'
-import { Toggle } from '@/components/ui/toggle'
 import { clockSeconds } from '@/editor/timecode'
 import { playFailureText } from '@/lib/failure'
 import { ICON_SM_GHOST_AT_START, ICON_XS_GHOST_AT_END } from '@/lib/ghost-edge'
-import { cn } from '@/lib/utils'
 import { soloPreviewCopy } from '../copy/solo/solo-preview'
-import { useCopy } from '../lib/language'
 import {
   hullOf,
   loopTarget,

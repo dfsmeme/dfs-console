@@ -1,8 +1,5 @@
-import { CircleAlert, Copy, RotateCw, Trash2, TriangleAlert } from 'lucide-react'
-import { type FormEvent, useEffect, useId, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { copyWithToast } from '@/components/item-menu'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -11,11 +8,14 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { CircleAlert, Copy, RotateCw, Trash2, TriangleAlert } from 'lucide-react'
+import { type FormEvent, useEffect, useId, useState } from 'react'
+import { copyWithToast } from '@/components/item-menu'
 import {
   closeDeleteProject,
   deleteBlocker,

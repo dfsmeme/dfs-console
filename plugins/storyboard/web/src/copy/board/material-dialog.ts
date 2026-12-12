@@ -18,6 +18,8 @@ export const materialDialogCopy = bilingual({
     changeShort: '更换',
     linkShort: '关联',
     pickerTitle: (change: boolean, name: string) => `${change ? '更换' : '关联'}：${name}`,
+    originalSize: '原尺寸',
+    fit: '整张显示',
   },
   en: {
     notYet: 'Not yet',
@@ -36,5 +38,7 @@ export const materialDialogCopy = bilingual({
     changeShort: 'Change',
     linkShort: 'Link',
     pickerTitle: (change: boolean, name: string) => `${change ? 'Change' : 'Link'}: ${name}`,
+    originalSize: 'Original size',
+    fit: 'Fit to view',
   },
 })

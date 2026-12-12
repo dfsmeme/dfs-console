@@ -1,6 +1,6 @@
+import { Select, SelectItem, SelectPopup, SelectTrigger } from '@dfs/ui/components/ui/select'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ReactNode } from 'react'
-import { Select, SelectItem, SelectPopup, SelectTrigger } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
 
 export function CompactSelect<T extends string>({
   label,

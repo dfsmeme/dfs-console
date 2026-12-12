@@ -2,7 +2,14 @@ import { statSync } from 'node:fs'
 import path from 'node:path'
 import type { AssetCard, AssetCardResponse } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AssetList, BrowseResponse, ServerEvent, UploadSession } from '../shared/api.ts'
+import type {
+  AssetList,
+  BrowseResponse,
+  CreateUploadBatchResponse,
+  ServerEvent,
+  UploadBatchesResponse,
+  UploadSession,
+} from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { DerivedFiles } from './derive.ts'
@@ -90,10 +97,22 @@ function json(method: string, url: string, body?: unknown, headers: Record<strin
   })
 }
 
-async function uploadOne(name: string) {
-  const created = (await (await json('POST', '/api/uploads', { name, size: 5, projectId: PROJECT })).json()) as {
-    session: UploadSession
+async function createUpload(name: string, text: string, projectId: string | null = null, size = text.length) {
+  const bytes = Buffer.from(text)
+  const body = {
+    target: { kind: 'library', projectId },
+    projectId,
+    folder: null,
+    backend: 'browser',
+    items: [{ name, size, head: bytes.toString('base64'), tail: bytes.toString('base64') }],
   }
+  const created = (await (await json('POST', '/api/upload-batches', body)).json()) as CreateUploadBatchResponse
+  if (!created.ok) throw new Error(created.error)
+  return { batchId: created.batch.id, session: created.items[0] as UploadSession }
+}
+
+async function uploadOne(name: string) {
+  const created = await createUpload(name, 'hello', PROJECT)
   await uploads.append(created.session.id, 0, chunks('hello'))
   const list = (await (await app.request('/api/assets')).json()) as AssetList
   return list.assets.find((asset) => asset.name === name)?.id ?? ''
@@ -103,19 +122,13 @@ const FROM_EDITOR = { 'x-dfs-caller-plugin': 'editor', 'x-dfs-project-id': PROJE
 
 describe('素材的接口', () => {
   it('传一个文件以后列表里有它，能改名、能删', async () => {
-    const created = (await (
-      await json('POST', '/api/uploads', { name: 'r01.mov', size: 5, projectId: PROJECT })
-    ).json()) as {
-      session: UploadSession
-    }
+    const created = await createUpload('r01.mov', 'hello', PROJECT)
     await uploads.append(created.session.id, 0, chunks('hello'))
     const list = (await (await app.request(`/api/assets?project=${PROJECT}&current=${PROJECT}`)).json()) as AssetList
     expect(list.assets.map((asset) => asset.name)).toEqual(['r01.mov'])
     const id = list.assets[0]?.id ?? ''
     expect((await (await app.request('/api/assets?kind=audio')).json()) as AssetList).toMatchObject({ total: 0 })
-    const second = (await (await json('POST', '/api/uploads', { name: 'R00.mov', size: 6 })).json()) as {
-      session: UploadSession
-    }
+    const second = await createUpload('R00.mov', 'second')
     await uploads.append(second.session.id, 0, chunks('second'))
     const names = async (query: string) =>
       ((await (await app.request(`/api/assets?${query}`)).json()) as AssetList).assets.map((asset) => asset.name)
@@ -131,15 +144,12 @@ describe('素材的接口', () => {
     expect(await (await app.request(`/api/assets/${id}`)).json()).toEqual({ asset: null })
   })
 
-  it('没传完的列出来，能放弃', async () => {
-    const created = (await (await json('POST', '/api/uploads', { name: 'big.mov', size: 100 })).json()) as {
-      session: UploadSession
-    }
-    expect(((await (await app.request('/api/uploads')).json()) as UploadSession[]).map((s) => s.id)).toEqual([
-      created.session.id,
-    ])
-    await json('DELETE', `/api/uploads/${created.session.id}`)
-    expect(await (await app.request('/api/uploads')).json()).toEqual([])
+  it('没传完的按批列出来，能取消', async () => {
+    const created = await createUpload('big.mov', 'big', null, 100)
+    const listed = (await (await app.request('/api/upload-batches')).json()) as UploadBatchesResponse
+    expect(listed.batches.map((batch) => batch.id)).toEqual([created.batchId])
+    await json('POST', `/api/upload-batches/${created.batchId}/cancel`)
+    expect(((await (await app.request('/api/upload-batches')).json()) as UploadBatchesResponse).batches).toEqual([])
   })
 
   it('浏览本机目录：只列子目录，数一下里面有几个媒体文件', async () => {

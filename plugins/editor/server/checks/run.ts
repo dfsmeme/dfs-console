@@ -1,7 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
-import type { StoryboardPanelBrief } from '@dfs/contracts'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
+import type { EditorBoard } from '../../shared/panels.ts'
 import { checksText } from '../agent-text/checks.ts'
 import {
   blocksWithin,
@@ -63,7 +63,7 @@ export interface CheckRequest {
 }
 
 export interface PanelsResult {
-  panels: StoryboardPanelBrief[] | null
+  board: EditorBoard | null
   note: string | null
 }
 
@@ -298,10 +298,10 @@ export async function runChecks(request: CheckRequest, context: RunContext): Pro
     try {
       discovery = await context.session.discover(context.signal, Math.min(DISCOVER_LIMIT_MS, deadline - now()))
     } catch (error) {
-      return { ok: false, error: failureText(error) }
+      return { ok: false, error: say().k273(failureText(error)) }
     }
     const panels = await context.panels()
-    const groups = shotGroups(discovery, discovery.spans, panels.panels)
+    const groups = shotGroups(discovery, discovery.spans, panels.board)
     const scope = pickScope(groups, request.shots)
     if (!scope.ok) return { ok: false, error: scope.error }
     const selected = scope.groups

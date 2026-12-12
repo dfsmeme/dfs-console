@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LocatedFile } from '../shared/api.ts'
 import { issuePairingCode } from './pairing-codes.ts'
-import { byteRange, findBySuffix, locateProjectFile, rawProjectFile } from './project-files.ts'
+import { byteRange, findBySuffix, locateProjectFile } from './project-files.ts'
 import { addProject, makeVideoRepo, startTestConsole, tempDir, writeText } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
@@ -104,29 +104,6 @@ describe('助手回复里的文件路径', () => {
 })
 
 describe('在浏览器里打开原文件', () => {
-  it('只给工程里浏览器能打开的文件', () => {
-    expect(rawProjectFile(repo, 'remotion/public/example/clip.mp4')).toMatchObject({
-      ok: true,
-      size: 3,
-      type: 'video/mp4',
-    })
-    expect(rawProjectFile(repo, 'remotion/src/chapters/example.tsx')).toMatchObject({
-      ok: true,
-      type: 'text/plain; charset=utf-8',
-    })
-    writeText(join(repo, 'pack.zip'), 'zip')
-    expect(rawProjectFile(repo, 'pack.zip')).toMatchObject({ ok: false, status: 415 })
-    expect(rawProjectFile(repo, 'nope.png')).toMatchObject({ ok: false, status: 404 })
-    expect(rawProjectFile(repo, 'remotion/src')).toMatchObject({ ok: false })
-    writeText(join(scratch.dir, 'outside.png'), 'x')
-    expect(rawProjectFile(repo, '../../outside.png')).toMatchObject({ ok: false, status: 404 })
-    expect(rawProjectFile(repo, join(scratch.dir, 'outside.png'))).toMatchObject({ ok: false, status: 404 })
-    mkdirSync(join(scratch.dir, 'elsewhere'))
-    writeText(join(scratch.dir, 'elsewhere/secret.txt'), 'x')
-    symlinkSync(join(scratch.dir, 'elsewhere'), join(repo, 'linked'))
-    expect(rawProjectFile(repo, 'linked/secret.txt')).toMatchObject({ ok: false, status: 404 })
-  })
-
   it('分段读', () => {
     expect(byteRange(undefined, 10)).toBeNull()
     expect(byteRange('bytes=0-', 10)).toEqual({ start: 0, end: 9 })
@@ -135,6 +112,8 @@ describe('在浏览器里打开原文件', () => {
     expect(byteRange('bytes=-3', 10)).toEqual({ start: 7, end: 9 })
     expect(byteRange('bytes=10-', 10)).toBe('invalid')
     expect(byteRange('bytes=0-1,3-4', 10)).toBeNull()
+    expect(byteRange('bytes=2-', 10, 4)).toEqual({ start: 2, end: 5 })
+    expect(byteRange('bytes=2-8', 10, 4)).toEqual({ start: 2, end: 8 })
   })
 
   it('接口要会话，带分段，页面不能跑脚本', async () => {

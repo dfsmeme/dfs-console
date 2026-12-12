@@ -12,6 +12,7 @@ import {
   projectViewLink,
   withSubject,
 } from '@dfs/contracts'
+import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -21,7 +22,6 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AssetDetail, AssetItem, AssetList } from '../shared/api.ts'
-import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { isAssetKind } from './catalog.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'

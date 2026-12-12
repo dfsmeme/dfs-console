@@ -1,7 +1,7 @@
+import { useCopy } from '@dfs/ui/lib/language'
 import { Detail } from '@/components/page-shell'
 import type { TypecheckStatus, TypeDiagnostic } from '../../../shared/api'
 import { typecheckCopy } from '../copy/editor/typecheck'
-import { useCopy } from '../lib/language'
 
 function position(diagnostic: TypeDiagnostic) {
   if (!diagnostic.file) return null

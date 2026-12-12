@@ -30,6 +30,15 @@ await build({
 })
 await build({
   ...shared,
+  entryPoints: ['src/client/upload-preload.ts'],
+  outfile: 'build/shell/upload-preload.cjs',
+  platform: 'browser',
+  format: 'cjs',
+  target: 'chrome140',
+  external: ['electron'],
+})
+await build({
+  ...shared,
   entryPoints: ['src/host-preload.ts'],
   outfile: 'build/shell/host-preload.cjs',
   platform: 'node',

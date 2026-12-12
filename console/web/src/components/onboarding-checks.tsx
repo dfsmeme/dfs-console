@@ -1,6 +1,6 @@
 import { localized } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
 import { CircleCheck, CircleDashed, CircleX, ExternalLink, FolderOpen } from 'lucide-react'
-import { ErrorText } from '@/components/error-text'
 import type { OnboardingItem, OnboardingReport } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
 import { onboardingChecksCopy } from '../copy/components/onboarding-checks'

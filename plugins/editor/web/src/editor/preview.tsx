@@ -1,11 +1,12 @@
 import { PLUGIN_OWNER_QUERY } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Player, type PlayerRef } from '@remotion/player'
 import { SquareMousePointer } from 'lucide-react'
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { menuTarget } from '@/components/page-menu'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
 import { COMPOSITION_PARAM } from '@/editor/compositions'
 import { frameKeyOf, rememberOwnedFrame } from '@/editor/frame-memory'
 import { appUrl, viewOwner } from '@/lib/app-url'
@@ -23,13 +24,14 @@ import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
 import { ClipNote } from '@/timeline/clip-note'
 import { canLoop, type LoopRange, rangeLoopAfterSeek } from '@/timeline/loop'
 import { publicPathFromSrc } from '@/timeline/media'
+import { MotionNote } from '@/timeline/motion-note'
+import { motionMarks } from '@/timeline/motions'
 import {
   codeSpansOf,
   findSegment,
   momentAt,
   panelJumpTarget,
   type RulerSegment,
-  rulerRows as rulerRowsOf,
   type SegmentPlay,
   segmentPlayAfterSeek,
 } from '@/timeline/panels'
@@ -40,14 +42,13 @@ import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import { Timeline } from '@/timeline/timeline'
 import type { TimelineItem } from '@/timeline/tracks'
 import { useMediaLengths } from '@/timeline/use-media-lengths'
-import { usePanelSpans } from '@/timeline/use-panels'
+import { usePanelSpans, useRulerRows } from '@/timeline/use-panels'
 import { useSequenceShotJump } from '@/timeline/use-shot-jump'
 import { useTimelineItems } from '@/timeline/use-timeline-items'
 import { useTimelineTracks } from '@/timeline/use-timeline-tracks'
 import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { ProjectInfo } from '../../../shared/api'
 import { previewCopy } from '../copy/editor/preview'
-import { useCopy } from '../lib/language'
 import { useReportCompositionMedia } from './composition-media'
 import { EditorBody, useEditorLayout } from './editor-body'
 import { createFrameStore } from './frame-store'
@@ -169,7 +170,8 @@ export function Preview({
   const panels = usePanelSpans(codeSpans)
   const panelsRef = useRef(panels)
   panelsRef.current = panels
-  const rulerRows = useMemo(() => rulerRowsOf(panels), [panels])
+  const marks = useMemo(() => motionMarks(timeline.snapshot.elements), [timeline.snapshot.elements])
+  const rulerRows = useRulerRows(panels, marks)
   const rulerRowsRef = useRef(rulerRows)
   rulerRowsRef.current = rulerRows
   const [segmentPlayState, setSegmentPlay] = useState<SegmentPlay | null>(null)
@@ -184,7 +186,7 @@ export function Preview({
     (src: string | null) => publicPathFromSrc(src, staticBases, window.location.origin),
     [staticBases],
   )
-  const mediaLength = useMediaLengths(timeline.snapshot.elements, pathOf)
+  const { mediaLength, lookup: lengthOf } = useMediaLengths(timeline.snapshot.elements, pathOf)
   const mediaProblems = useMediaProblems(playerFrameRef, pathOf)
   const sharedScan = useMemo(
     () => ({ compositionId: composition.id, fps, durationInFrames, elements: timeline.snapshot.elements }),
@@ -257,7 +259,7 @@ export function Preview({
     closeSide()
   }, [closeSide])
 
-  useLocalCacheTargets(timeline.snapshot.elements, timeline.snapshot.scanning, project, store.get)
+  useLocalCacheTargets(timeline.snapshot.elements, timeline.snapshot.scanning, project, store.get, fps, lengthOf)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const rootSize = useElementSize(rootRef)
@@ -468,9 +470,24 @@ export function Preview({
   )
 
   const [clipNoting, setClipNoting] = useState(false)
+  const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
   useEffect(() => {
     if (noting || picking) setClipNoting(false)
   }, [noting, picking])
+  useEffect(() => {
+    if (noting || picking || clipNoting) setMotionNote(null)
+  }, [noting, picking, clipNoting])
+  const noteSegment = useCallback(
+    (segment: RulerSegment) => {
+      if (!segment.motion) return
+      setClipNoting(false)
+      onNotingChange?.(false)
+      onPickingChange?.(false)
+      seek(segment.from)
+      setMotionNote(segment)
+    },
+    [onNotingChange, onPickingChange, seek],
+  )
   useEffect(() => {
     if (!selected || selected.item.kind === 'image') setClipNoting(false)
   }, [selected])
@@ -754,6 +771,17 @@ export function Preview({
           onClose={() => setClipNoting(false)}
         />
       ) : null}
+      {motionNote?.motion && !frameError ? (
+        <MotionNote
+          key={motionNote.key}
+          motion={motionNote.motion}
+          frame={motionNote.from}
+          composition={picker.composition}
+          momentAt={momentOf}
+          still={picker.still}
+          onClose={() => setMotionNote(null)}
+        />
+      ) : null}
     </div>
   )
 
@@ -820,6 +848,7 @@ export function Preview({
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
             onPlaySegment={playSegment}
+            onNoteSegment={noteSegment}
             onLoopRange={loopRangeOn}
             onShowAll={setShowAll}
             onSelect={select}

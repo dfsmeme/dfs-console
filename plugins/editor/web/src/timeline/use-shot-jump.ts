@@ -1,5 +1,5 @@
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { toastManager } from '@/components/ui/toast'
 import type { FrameFacts, FrameTimeline } from '@/hyperframes/timeline-message'
 import { onViewParams } from '@/lib/host'
 import type { ItemsSnapshot } from './items-source'

@@ -35,21 +35,40 @@ describe('对话的右键菜单', () => {
     expect(busyChildTitles(threads, 'a')).toEqual(['a1'])
   })
 
-  it('按故事的次序分组：新标签页打开；重命名、置顶；开新对话、复制链接；归档、删除', () => {
+  it('按故事的次序分组：新标签页打开；重命名、置顶；只看这个项目、开新对话、复制链接；归档、删除', () => {
     expect(actions(threadMenuModel({ state: 'idle', pinned: false, archived: false }))).toEqual([
       ['open-tab'],
-      ['rename', 'pin'],
+      ['rename', 'retitle', 'pin'],
+      ['only-project', 'new-thread', 'copy-link'],
+      ['archive', 'delete'],
+    ])
+  })
+
+  it('做完已看的多一项标为未看；已经在筛选这个项目时没有只看这个项目', () => {
+    const facts = { filtered: true, canUnseen: true }
+    expect(actions(threadMenuModel({ state: 'idle', pinned: false, archived: false }, [], facts))).toEqual([
+      ['open-tab'],
+      ['rename', 'retitle', 'pin', 'mark-unseen'],
       ['new-thread', 'copy-link'],
       ['archive', 'delete'],
     ])
   })
 
+  it('出错停下、还没点过知道了的，最后一组多一项知道了', () => {
+    const groups = threadMenuModel({ state: 'idle', pinned: false, archived: false }, [], { canDismiss: true })
+    expect(actions(groups)[3]).toEqual(['dismiss', 'archive', 'delete'])
+  })
+
   it('已置顶的是取消置顶；归档的是取消归档，不出置顶', () => {
-    expect(actions(threadMenuModel({ state: 'idle', pinned: true, archived: false }))[1]).toEqual(['rename', 'unpin'])
+    expect(actions(threadMenuModel({ state: 'idle', pinned: true, archived: false }))[1]).toEqual([
+      'rename',
+      'retitle',
+      'unpin',
+    ])
     expect(actions(threadMenuModel({ state: 'idle', pinned: true, archived: true }))).toEqual([
       ['open-tab'],
       ['rename'],
-      ['new-thread', 'copy-link'],
+      ['only-project', 'new-thread', 'copy-link'],
       ['unarchive', 'delete'],
     ])
   })
@@ -61,7 +80,9 @@ describe('对话的右键菜单', () => {
       expect(disabled).toEqual({
         'open-tab': null,
         rename: null,
+        retitle: null,
         pin: null,
+        'only-project': null,
         'new-thread': null,
         'copy-link': null,
         archive: busyReason(state, 'archive'),
@@ -73,8 +94,8 @@ describe('对话的右键菜单', () => {
     expect(busyReason('idle', 'delete')).toBeNull()
   })
 
-  it('留着的新对话只有一项"放弃新对话"', () => {
-    expect(draftMenuModel()).toEqual([[{ action: 'discard-draft', label: '放弃新对话', disabled: null }]])
+  it('草稿只有一项"放弃草稿"', () => {
+    expect(draftMenuModel()).toEqual([[{ action: 'discard-draft', label: '放弃草稿', disabled: null }]])
   })
 
   it('菜单挂在哪一行：对话和新对话的值互相转换，认不出的不算', () => {

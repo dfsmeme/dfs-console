@@ -220,7 +220,7 @@ describe('runtime files', () => {
     const release = consoleRuntimeFile('release')
     expect(release('dist-release/server.js')).toBe(true)
     expect(release('dist-personal/server.js')).toBe(false)
-    expect(release('web/src/index.css')).toBe(true)
+    expect(release('web/src/index.css')).toBe(false)
     expect(release('web/src/main.tsx')).toBe(false)
     expect(release('server/main.ts')).toBe(false)
     expect(consoleRuntimeFile('personal')('dist/index.html')).toBe(true)

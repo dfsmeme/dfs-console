@@ -24,3 +24,17 @@ export function pluginMenuModel(hasSettings: boolean | null): MenuEntry<PluginMe
     [entry('settings', hasSettings === false ? NO_PLUGIN_SETTINGS() : null)],
   ]
 }
+
+export type FilesMenuAction = 'open' | 'open-panel' | 'open-tab' | 'copy-link'
+
+export function filesMenuModel(hasConversation: boolean): MenuEntry<FilesMenuAction>[][] {
+  const entry = (action: FilesMenuAction, label: LocalizedText) => menuEntry(action, localized(label))
+  return [
+    [
+      entry('open', LABELS.open),
+      ...(hasConversation ? [entry('open-panel', bothOf(pluginMenuCopy, 'openPanel'))] : []),
+      entry('open-tab', LABELS['open-tab']),
+    ],
+    [entry('copy-link', LABELS['copy-link'])],
+  ]
+}

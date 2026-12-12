@@ -4,6 +4,7 @@ export interface TransferItem {
   readonly kind: string
   getAsFile(): File | null
   webkitGetAsEntry?(): { readonly isDirectory: boolean } | null
+  getAsFileSystemHandle?(): Promise<FileSystemHandle | null>
 }
 
 export interface Transfer {
@@ -15,24 +16,30 @@ export interface Transfer {
 export interface Received {
   files: File[]
   folders: File[]
-}
-
-export function isFileDrag(types: ReadonlyArray<string> | undefined | null) {
-  return Boolean(types && Array.from(types).includes('Files'))
+  handles?: Map<File, Promise<FileSystemHandle | null>>
 }
 
 export function splitTransfer(transfer: Pick<Transfer, 'files' | 'items'>): Received {
   if (!transfer.items) return { files: Array.from(transfer.files), folders: [] }
   const files: File[] = []
   const folders: File[] = []
+  const handles = new Map<File, Promise<FileSystemHandle | null>>()
   for (const item of Array.from(transfer.items)) {
     if (item.kind !== 'file') continue
     const file = item.getAsFile()
     if (!file) continue
     if (item.webkitGetAsEntry?.()?.isDirectory === true) folders.push(file)
-    else files.push(file)
+    else {
+      files.push(file)
+      const handle = item.getAsFileSystemHandle?.()
+      if (handle)
+        handles.set(
+          file,
+          handle.catch(() => null),
+        )
+    }
   }
-  return { files, folders }
+  return { files, folders, handles }
 }
 
 export type PathOf = (file: File) => string | null
@@ -72,21 +79,4 @@ export function planFiles(received: Received, pathOf: PathOf | null): FilePlan {
     else folders += 1
   }
   return { paths, uploads, folders }
-}
-
-interface DropEvent {
-  readonly defaultPrevented: boolean
-  readonly dataTransfer: { readonly types: ReadonlyArray<string>; dropEffect: string } | null
-  preventDefault(): void
-}
-
-export function refuseStrayDrop(event: DropEvent) {
-  if (event.defaultPrevented || !isFileDrag(event.dataTransfer?.types)) return
-  event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
-}
-
-export function installFileDropGuard(target: Pick<Window, 'addEventListener'> = window) {
-  target.addEventListener('dragover', refuseStrayDrop)
-  target.addEventListener('drop', refuseStrayDrop)
 }

@@ -125,7 +125,7 @@
       }
     ],
     "scopeHint": {
-      "zh": "粗分镜或镜头的 ID",
+      "zh": "分镜或镜头的 ID",
       "en": "Panel or shot ID"
     },
     "scope": "api/climb/scope",

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ConsoleEvent } from '../../../shared/api'
 import { CONSOLE_EVENTS_PATH } from '../../../shared/event-stream'
-import { openEventSocket } from './event-socket'
+import { openConsoleSocket } from './console-socket'
 import { openWhileShown } from './while-shown'
 
 export interface ConsoleEventSubscriber {
@@ -13,7 +13,7 @@ const subscribers = new Set<ConsoleEventSubscriber>()
 let stop: (() => void) | null = null
 
 function connect(reopened: boolean) {
-  return openEventSocket<ConsoleEvent>({
+  return openConsoleSocket<ConsoleEvent>({
     path: () => CONSOLE_EVENTS_PATH,
     reopened,
     onMessage: (event) => {

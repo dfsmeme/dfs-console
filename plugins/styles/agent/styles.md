@@ -2,5 +2,5 @@
 
 - 一条风格含原件（只读存档）、资料、用法（总述、长相和各环节）和示例，用风格插件工具读最新内容。资料只读来学；要跑或用脚本、参考工程、字体、库，必须先 copy_material 拷进项目
 - 负责人没要求时不要新建、改风格（品牌标记照『主风格和底线』）
-- 画面或风格意见分两种：只对这条片子的，写入分镜表风格描述（整份用 update_storyboard 的 `style.notes`，单条用 update_panel）并交代记在哪；对这套风格通用的，照 skill『加固风格』（style-reinforce）提议。只有负责人明说"写进风格"才用 update_style 直接改
+- 画面或风格意见分两种：只对这条片子的，用 update_storyboard 写入分镜表的风格描述（`style.notes`）并交代记在哪；对这套风格通用的，照 skill『加固风格』（style-reinforce）提议。只有负责人明说"写进风格"才用 update_style 直接改
 - 整理风格、起草或核对用法必须先读 skill『整理风格』（style-package）；整理中的风格不要拿来做片子

@@ -1,5 +1,30 @@
 import { copyOf, STORYBOARD_PANEL_PARAM } from '@dfs/contracts'
+import { AreaFailure } from '@dfs/ui/components/area-failure'
+import { BoardHeader, type HeaderAction } from '@dfs/ui/components/board-header'
+import { CommentDialog } from '@dfs/ui/components/comment-dialog'
+import { CommentTray } from '@dfs/ui/components/comment-tray'
+import { EmptyArea, EmptyIntro, LoadingArea } from '@dfs/ui/components/empty-area'
+import { Notice } from '@dfs/ui/components/notice'
+import { RefPickerHost } from '@dfs/ui/components/ref-picker'
+import { SideSplitter } from '@dfs/ui/components/splitter'
+import { Button } from '@dfs/ui/components/ui/button'
+import { EmptyContent } from '@dfs/ui/components/ui/empty'
+import { useAssistantContext } from '@dfs/ui/lib/assistant-context'
+import { isEditableField } from '@dfs/ui/lib/context-menu'
+import { onViewParams } from '@dfs/ui/lib/host'
+import { type CommentDraft, nextCommentId, readKept, writeKept } from '@dfs/ui/lib/kept-comments'
+import { useCopy } from '@dfs/ui/lib/language'
+import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
+import { scrollerOf } from '@dfs/ui/lib/scroller'
+import { afterPickAll, pickAllOf, useEscapeClear } from '@dfs/ui/lib/select-all'
+import { sideWidth, useSideShare } from '@dfs/ui/lib/side-share'
+import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
+import { useUnread } from '@dfs/ui/lib/use-unread'
+import { cn } from '@dfs/ui/lib/utils'
+import { boardInsetStyle } from '@dfs/ui/lib/view-layout'
 import {
+  CheckCheck,
+  CircleDot,
   ClipboardCheck,
   FileText,
   Headphones,
@@ -12,63 +37,41 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AreaFailure } from '@/components/area-failure'
-import { EmptyArea, EmptyIntro, LoadingArea } from '@/components/empty-area'
-import { Notice } from '@/components/notice'
-import { Button } from '@/components/ui/button'
-import { EmptyContent } from '@/components/ui/empty'
-import { postUndo } from '@/lib/api'
+import { postSeen, postSent, postUndo } from '@/lib/api'
 import { BOARD_COLUMN } from '@/lib/columns'
-import { isEditableField } from '@/lib/context-menu'
-import { onViewParams } from '@/lib/host'
-import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
-import { useContextMenu } from '@/lib/use-context-menu'
-import { cn } from '@/lib/utils'
-import { boardInsetStyle } from '@/lib/view-layout'
-import type { PanelView, ShotView, StoryboardState } from '../../../shared/api'
+import type { PanelView, StoryboardState } from '../../../shared/api'
 import { CLIMB_PARAM } from '../../../shared/climb'
 import { pageAgentText } from '../agent-text/board/page'
 import { pageCopy } from '../copy/board/page'
-import { useCopy } from '../lib/language'
 import { BoardSide, MissingSide } from './board-side'
 import { type CellKey, type Cells, saveCell } from './cell-edit'
 import { ClimbSide } from './climb-side'
 import { climbScope, climbText } from './climb-text'
-import { CommentDialog, type CommentDraft } from './comment-dialog'
-import type { Comment } from './comments'
+import { type Comment, commentPreview, commentWhere } from './comments'
 import { compose, composeComments } from './compose'
 import { designText } from './design'
-import { allShots, findPanel, findShot, missingItems } from './format'
-import { BoardHeader, BoardTitle, type HeaderAction } from './header'
+import { findPanel, missingItems } from './format'
+import { BoardTitle } from './header'
 import { type ItemDialog, ItemDialogs } from './item-dialogs'
-import { nextCommentId, readKept, writeKept } from './kept-comments'
 import { PanelList } from './panel-list'
 import { PanelMenu } from './panel-menu'
 import { PANEL_MENU_ATTR } from './panel-menu-model'
 import { PanelSide } from './panel-side'
-import { PickedBar, pickedLabel, scrollerOf } from './picked-bar'
+import { PickedBar, pickedLabel } from './picked-bar'
 import { refCard } from './ref-card'
-import { RefPickerHost } from './ref-picker'
 import { CAN_REFER, referInChat } from './refer'
 import { SaveStyleDialog, type StyleDraft } from './save-style-dialog'
 import { placeUnplaced, ScriptSide, SPLIT_SCRIPT, UnplacedList } from './script-side'
-import { afterPickAll, pickAllOf, useEscapeClear } from './select-all'
-import { ShotSide } from './shot-side'
-import { sideWidth, useSideShare } from './side-share'
-import { SideSplitter } from './splitter'
+import { panelShots, useShotRanges } from './shot-ranges'
 import { useStyles } from './style-fields'
 import { hasTakes, NO_TAKES, type TakeScope, takeCommentText } from './takes'
-import { Tray } from './tray'
-import { useAssistantContext } from './use-assistant-context'
 import { useBoard } from './use-board'
 import { useClimbs } from './use-climbs'
-import { watchInEditor } from './watch-in-editor'
 
-const HIGHLIGHT_MS = 2000
+const THROUGH_KEY = 'storyboardChangesThrough'
 
 type Opened =
   | { kind: 'panel'; id: string }
-  | { kind: 'shot'; id: string }
   | { kind: 'board' }
   | { kind: 'missing'; panel: string | null }
   | { kind: 'script' }
@@ -135,7 +138,7 @@ export function BoardPage() {
   const copy = useCopy(pageCopy)
 
   const { state, loadError, notice, setNotice, run, write, refresh } = useBoard()
-  useAssistantContext(state?.owner)
+  useAssistantContext(state?.owner, THROUGH_KEY, postSent)
   if (!state)
     return (
       <main className="flex h-dvh flex-col bg-background">
@@ -180,14 +183,12 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const [composing, setComposing] = useState(false)
   const [wanted, setWanted] = useState<string | null>(takeWanted)
   const [absent, setAbsent] = useState<string | null>(null)
-  const [highlight, setHighlight] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(null)
   const [styleDraft, setStyleDraft] = useState<StyleDraft | null>(null)
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
   const [commentPrefill, setCommentPrefill] = useState('')
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [dialog, setDialog] = useState<ItemDialog | null>(null)
   const [editing, setEditing] = useState<CellKey | null>(null)
-  const [styleOpen, setStyleOpen] = useState(false)
   const nextComment = useRef(nextCommentId(comments))
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
@@ -210,59 +211,47 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     if (row && scroller) holdRow(row, scroller)
   }
 
-  const reveal = useCallback((id: string) => {
+  const reveal = useCallback((id: string, block: ScrollLogicalPosition = 'nearest') => {
     requestAnimationFrame(() =>
-      (document.getElementById(`item-${id}`) ?? document.getElementById(`panel-${id}`))?.scrollIntoView({
-        block: 'nearest',
-      }),
+      (document.getElementById(`item-${id}`) ?? document.getElementById(`panel-${id}`))?.scrollIntoView({ block }),
     )
   }, [])
 
-  const expand = useCallback((id: string, open: boolean) => {
-    setExpanded((now) => {
-      if (now.has(id) === open) return now
-      const next = new Set(now)
-      if (open) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  }, [])
+  const { unread, sinceSeen, markRead } = useUnread(panels, (ids) => run(() => postSeen(ids)))
+
+  const focus = useCallback(
+    (id: string) => {
+      setFocused(id)
+      markRead([id])
+    },
+    [markRead],
+  )
 
   useEffect(() => {
     if (!wanted) return
     setWanted(null)
-    const shot = findShot(panels, wanted)
-    if (!shot && !findPanel(panels, wanted)) {
+    if (!findPanel(panels, wanted)) {
       setAbsent(wanted)
       return
     }
     setAbsent(null)
     setOnly(false)
-    setHighlight(wanted)
-    if (shot) expand(shot.panel.id, true)
-    setOpened({ kind: shot ? 'shot' : 'panel', id: wanted })
+    focus(wanted)
+    setOpened({ kind: 'panel', id: wanted })
     reveal(wanted)
-  }, [wanted, panels, reveal, expand])
-
-  useEffect(() => {
-    if (!highlight) return
-    const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
-    return () => clearTimeout(timer)
-  }, [highlight])
+  }, [wanted, panels, reveal, focus])
 
   const picked = panels.filter((panel) => selected.has(panel.id))
-  const pickedShots = allShots(panels).filter((item) => selected.has(item.shot.id))
-  const pickedCount = picked.length + pickedShots.length
+  const pickedCount = picked.length
   const showingPicked = only && pickedCount > 0
-  const pickAll = pickAllOf(panels.length, picked.length, pickedShots.length)
+  const pickAll = pickAllOf(panels.length, picked.length, 0)
   const clearPicked = () => {
     setSelected(new Set())
     setOnly(false)
+    setFocused(null)
   }
   useEscapeClear(pickedCount > 0, clearPicked)
-  const shown = showingPicked
-    ? panels.filter((panel) => selected.has(panel.id) || panel.shots.some((shot) => selected.has(shot.id)))
-    : panels
+  const shown = showingPicked ? picked : panels
   const canDrag = useCanDragRefs(CAN_REFER)
   const dragOf = canDrag
     ? (id: string) => {
@@ -272,8 +261,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
           : null
       }
     : null
-  const shotsOf = (panel: PanelView): readonly ShotView[] =>
-    showingPicked && !selected.has(panel.id) ? panel.shots.filter((shot) => selected.has(shot.id)) : panel.shots
+  const ranges = useShotRanges(state.revision)
+  const shotsOf = (panel: PanelView) => (ranges ? panelShots(ranges, panel.id) : null)
   const missing = missingItems(state).length
   const marked = useMemo(() => {
     const notes = new Map<string, Comment[]>()
@@ -282,19 +271,26 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     return notes
   }, [comments])
   const found = opened?.kind === 'panel' ? findPanel(panels, opened.id) : null
-  const foundShot = opened?.kind === 'shot' ? findShot(panels, opened.id) : null
-  const current = found?.panel.id ?? foundShot?.shot.id ?? null
 
   const openItem = useCallback(
     (id: string) => {
-      const shot = findShot(panels, id)
-      if (!shot && !findPanel(panels, id)) return
-      if (shot) expand(shot.panel.id, true)
-      setOpened({ kind: shot ? 'shot' : 'panel', id })
+      if (!findPanel(panels, id)) return
+      focus(id)
+      setOpened({ kind: 'panel', id })
       reveal(id)
     },
-    [panels, reveal, expand],
+    [panels, reveal, focus],
   )
+
+  const nextUnread = () => {
+    const order = panels.map((panel) => panel.id)
+    const from = focused ? order.indexOf(focused) : -1
+    const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
+    if (!id) return
+    setOnly(false)
+    setFocused(id)
+    reveal(id, 'center')
+  }
 
   const cells: Cells = {
     editing,
@@ -316,24 +312,21 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const editVoice = (id: string) => {
     if (showingPicked) select(id, true)
     else setSelected(new Set([id]))
+    focus(id)
     setEditing({ id, field: 'voice' })
     reveal(id)
   }
 
   const toggle = (next: Opened) => setOpened((now) => (now?.kind === next.kind ? null : next))
-  const design = (ids: readonly string[]) => {
-    const only = new Map<string, Set<string>>()
-    const list = panels.filter((panel) => {
-      if (ids.includes(panel.id)) return true
-      const shots = panel.shots.filter((shot) => ids.includes(shot.id)).map((shot) => shot.id)
-      if (shots.length) only.set(panel.id, new Set(shots))
-      return shots.length > 0
-    })
-    void compose(designText(list, panels, only))
-  }
-  const pickedIds = [...picked.map((panel) => panel.id), ...pickedShots.map((item) => item.shot.id)]
-  const pickedPanelIds = new Set([...picked.map((panel) => panel.id), ...pickedShots.map((item) => item.panel.id)])
-  const pickedPanels = panels.filter((panel) => pickedPanelIds.has(panel.id))
+  const design = (ids: readonly string[]) =>
+    void compose(
+      designText(
+        panels.filter((panel) => ids.includes(panel.id)),
+        panels,
+      ),
+    )
+  const pickedIds = picked.map((panel) => panel.id)
+  const pickedPanels = picked
   const listen = (scope: TakeScope) => setDialog({ kind: 'takes', scope })
   const select = (id: string, checked: boolean) =>
     setSelected((now) => {
@@ -411,9 +404,22 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
 
   const climb = (ids: readonly string[]) => void compose(climbText(panels, climbScope(panels, ids)))
 
+  const unreadAction: HeaderAction[] = unread.size
+    ? [
+        {
+          key: 'unread',
+          label: copy.unread(unread.size),
+          icon: <CircleDot />,
+          onClick: nextUnread,
+          testId: 'unread-next',
+        },
+      ]
+    : []
+
   const headerActions: HeaderAction[] = panels.length
     ? [
         scriptAction,
+        ...unreadAction,
         ...climbAction,
         {
           key: 'missing',
@@ -446,6 +452,17 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     : [scriptAction]
 
   const headerMenu: HeaderAction[] = [
+    ...(unread.size
+      ? [
+          {
+            key: 'read-all',
+            label: copy.readAll,
+            icon: <CheckCheck />,
+            onClick: () => markRead(null),
+            testId: 'read-all',
+          },
+        ]
+      : []),
     ...(panels.length
       ? [
           {
@@ -463,8 +480,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     { key: 'retro', label: copy.retro, icon: <ClipboardCheck />, onClick: () => void compose(RETRO), testId: 'retro' },
   ]
 
-  const saveStyle = (cover: string | null) => (look: string) => setStyleDraft({ name: '', look, cover })
-  const firstFrame = (list: readonly PanelView[]) => allShots(list).find((item) => item.shot.hasHtml)?.shot.id ?? null
+  const saveStyle = (look: string) => setStyleDraft({ name: '', look })
   const close = () => setOpened(null)
 
   const side = found ? (
@@ -472,39 +488,19 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       key={found.panel.id}
       found={found}
       state={state}
-      styles={styles}
+      shots={shotsOf(found.panel)}
       disabled={disabled}
       composing={composing}
       write={write}
       run={run}
       onOpen={openItem}
-      onOpenShot={openItem}
       onAdd={(after) => void addPanel(after)}
       onDesign={() => design([found.panel.id])}
       onClose={close}
       onComment={keepComment}
       onSend={(comment) => send([{ ...comment, id: 0 }])}
-      onSaveStyle={saveStyle(firstFrame([found.panel]))}
       onTakes={listen}
-      styleOpen={styleOpen}
-      onStyleOpen={setStyleOpen}
-    />
-  ) : foundShot ? (
-    <ShotSide
-      key={foundShot.shot.id}
-      found={foundShot}
-      state={state}
-      disabled={disabled}
-      composing={composing}
-      write={write}
-      run={run}
-      onOpen={openItem}
-      onOpenPanel={openItem}
-      onWatch={() => watchInEditor(foundShot.shot.id)}
-      onDesign={() => design([foundShot.shot.id])}
-      onClose={close}
-      onComment={keepComment}
-      onSend={(comment) => send([{ ...comment, id: 0 }])}
+      sinceSeen={sinceSeen(found.panel.id)}
     />
   ) : opened?.kind === 'board' ? (
     <BoardSide
@@ -513,7 +509,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       disabled={disabled}
       write={write}
       onClose={close}
-      onSaveStyle={saveStyle(firstFrame(panels))}
+      onSaveStyle={saveStyle}
     />
   ) : opened?.kind === 'missing' ? (
     <MissingSide
@@ -554,10 +550,11 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       data-testid="storyboard"
     >
       <BoardHeader
-        counts={panels.length ? copy.summary(panels.length, allShots(panels).length) : ''}
+        title={<BoardTitle />}
+        counts={panels.length ? copy.summary(panels.length) : ''}
         actions={headerActions}
         menu={headerMenu}
-        owner={state.owner}
+        undo={state.owner.undo}
         disabled={disabled}
         onUndo={() => void run(postUndo)}
       />
@@ -661,16 +658,15 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
                 shotsOf={shotsOf}
                 width={state.width}
                 height={state.height}
-                current={current}
+                focused={focused}
+                unread={unread}
                 selected={selected}
                 pickAll={pickAll}
                 marked={marked}
-                highlight={highlight}
-                expanded={showingPicked ? new Set(shown.map((panel) => panel.id)) : expanded}
                 disabled={disabled}
                 cells={cells}
-                onExpand={expand}
                 onPick={pick}
+                onFocus={focus}
                 onMenu={(id, element, keyboard) => panelMenu.openAt(id, element, keyboard ? 'keyboard' : 'mouse')}
                 onDialog={setDialog}
                 onSelect={select}
@@ -691,7 +687,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
           )}
           {pickedCount ? (
             <PickedBar
-              count={pickedLabel(picked.length, pickedShots.length)}
+              count={pickedLabel(picked.length)}
               only={showingPicked}
               onOnly={() => setOnly((now) => !now)}
               onComment={() => setCommentTarget(pickedIds)}
@@ -711,9 +707,9 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
         {side ? <SideSplitter row={row} onResize={setShare} onResizeEnd={keep} /> : null}
         {side}
       </div>
-      <Tray
+      <CommentTray
         comments={comments}
-        panels={panels}
+        where={(targets) => commentWhere(panels, targets)}
         composing={composing}
         onRemove={(id) => setComments((now) => now.filter((comment) => comment.id !== id))}
         onOpen={openItem}
@@ -734,7 +730,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
           onOpen: openItem,
           onDialog: setDialog,
           onComment: setCommentTarget,
-          onWatch: (shot) => watchInEditor(shot),
           onDesign: design,
           onAdd: (after) => void addPanel(after),
           onSelect: select,
@@ -750,7 +745,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       <CommentDialog
         target={commentTarget}
         prefill={commentPrefill}
-        panels={panels}
+        where={(targets) => commentWhere(panels, targets)}
+        preview={(id) => commentPreview(panels, id)}
         composing={composing}
         onClose={() => {
           setCommentTarget(null)
@@ -762,24 +758,16 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       <ItemDialogs
         dialog={dialog}
         state={state}
-        styles={styles}
         disabled={disabled}
-        composing={composing}
         write={write}
         run={run}
         onDialog={setDialog}
-        onComment={keepComment}
-        onSend={(comment) => send([{ ...comment, id: 0 }])}
-        onCaption={editVoice}
         onTakeComment={(stop) => {
           setCommentPrefill(takeCommentText(stop))
           setCommentTarget([stop.panel])
         }}
-        onSaveStyle={saveStyle(
-          dialog && 'panel' in dialog ? firstFrame(panels.filter((panel) => panel.id === dialog.panel)) : null,
-        )}
       />
-      <SaveStyleDialog draft={styleDraft} state={state} onDraft={setStyleDraft} onSaved={styles.reload} />
+      <SaveStyleDialog draft={styleDraft} onDraft={setStyleDraft} onSaved={styles.reload} />
     </main>
   )
 }

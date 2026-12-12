@@ -191,6 +191,7 @@ export interface KillOptions extends PlatformOptions {
   env?: Env
   run?: RunSync
   kill?: (pid: number, signal: NodeJS.Signals | 0) => void
+  force?: boolean
 }
 
 export function taskkillPath(env: Env = process.env) {
@@ -218,7 +219,8 @@ export function killProcessTree(pid: number | undefined, signal: NodeJS.Signals 
       return false
     }
   }
-  return (options.run ?? runSync)(taskkillPath(options.env), ['/PID', String(pid), '/T', '/F']) === 0
+  const args = ['/PID', String(pid), '/T', ...(options.force === false ? [] : ['/F'])]
+  return (options.run ?? runSync)(taskkillPath(options.env), args) === 0
 }
 
 export function childGone(child: Pick<ChildProcess, 'exitCode' | 'signalCode'>) {

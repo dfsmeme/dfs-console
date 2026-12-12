@@ -1,16 +1,15 @@
-import { copyOf, localized, type ModalDismissReason, viewParamsOfQuery } from '@dfs/contracts'
+import { copyOf, errorParts, localized, type ModalDismissReason, viewParamsOfQuery } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Power, Puzzle, RotateCw, TriangleAlert } from 'lucide-react'
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { AreaFailure, EmptyArea, LoadingArea } from '@/components/empty-area'
 import { type PageActionItem, pageActionItems } from '@/components/shell/page-actions'
 import { useShell } from '@/components/shell/shell-context'
 import { useTheme } from '@/components/theme-provider'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { ViewModalShade } from '@/components/view-modal-shade'
 import { useViewBottomInset } from '@/components/work-panel/view-insets'
-import { errorParts } from '@/lib/error-text'
 import { endRefDrag, forgetRefDrags, noteRefDrag, viewRefDrag } from '@/lib/ref-drag'
 import {
   answerViewRequest,
@@ -228,6 +227,7 @@ function PluginView({
         ref={frameRef}
         title={title}
         src={initialSrc}
+        allow="fullscreen"
         onLoad={onLoad}
         className="min-h-0 w-full flex-1 border-0 bg-transparent"
       />

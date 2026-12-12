@@ -1,7 +1,8 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { FILES_WINDOW } from '../../../shared/project-files'
 import { tabMenuCopy } from '../copy/lib/tab-menu'
 import { type MenuEntry, menuEntry } from './context-menu'
-import { conversationPath, pagePath, panelUrl } from './routes'
+import { conversationPath, filesPath, pagePath, panelUrl } from './routes'
 import { canCloseTab, isViewTab, type PanelState, tabRefOf } from './work-panel'
 
 export const TAB_MENU_ATTR = 'data-tab-menu'
@@ -33,6 +34,7 @@ export interface PageWindow {
 export function pageBlocker(view: PageWindow | null, tab: string) {
   if (!isViewTab(tab)) return NEW_TAB_NO_WINDOW()
   if (!view) return WINDOW_NOT_READY()
+  if (view.key === FILES_WINDOW) return null
   if (!view.global || view.sidebar !== 'page' || view.key !== view.plugin || tabRefOf(tab)?.key)
     return copyOf(tabMenuCopy).panelOnly(view.name)
   return null
@@ -59,5 +61,6 @@ export function windowPath(projectId: string, threadId: string | null, tab: stri
 }
 
 export function windowPagePath(view: PageWindow, projectId: string) {
+  if (view.key === FILES_WINDOW) return filesPath(projectId)
   return pagePath(view.plugin, projectId)
 }

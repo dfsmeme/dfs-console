@@ -1,12 +1,12 @@
 import { listSeparator } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Ellipsis } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from '@/components/ui/menu'
-import { Toggle } from '@/components/ui/toggle'
 import { headerActionsCopy } from '../copy/editor/header-actions'
-import { useCopy } from '../lib/language'
 
 interface ActionBase {
   id: string

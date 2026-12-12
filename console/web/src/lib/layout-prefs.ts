@@ -5,8 +5,8 @@ const CHANGE_EVENT = 'dfs:layout-pref'
 export const SIDEBAR_COLLAPSED_KEY = 'dfs-sidebar-collapsed'
 export const PANEL_SHARE_KEY = 'dfs-work-panel-share'
 export const PANEL_TABS_KEY = 'dfs-work-panel-tabs'
-export const SIDEBAR_GROUPS_KEY = 'dfs-sidebar-groups'
-export const SIDEBAR_CHILDREN_KEY = 'dfs-sidebar-children'
+export const SIDEBAR_CHILDREN_OPEN_KEY = 'dfs-sidebar-children-open'
+export const NEEDS_YOU_COLLAPSED_KEY = 'dfs-needs-you-collapsed'
 
 export const SIDEBAR_WIDTH = 240
 export const SIDEBAR_COLLAPSED_WIDTH = 56

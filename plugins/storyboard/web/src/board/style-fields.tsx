@@ -1,24 +1,17 @@
-import {
-  type BoardStyle,
-  STYLE_FREEDOMS,
-  STYLES_LIMIT,
-  type StoryboardStyle,
-  type StyleBrief,
-  type StyleLayer,
-} from '@dfs/contracts'
+import { type BoardStyle, STYLE_FREEDOMS, STYLES_LIMIT, type StyleBrief, type StyleLayer } from '@dfs/contracts'
+import { AutoField } from '@dfs/ui/components/auto-field'
+import { FailureText } from '@dfs/ui/components/failure-detail'
+import { Field } from '@dfs/ui/components/side'
+import { Button } from '@dfs/ui/components/ui/button'
+import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
+import { onHostShown } from '@dfs/ui/lib/host'
+import { useCopy } from '@dfs/ui/lib/language'
 import { BookmarkPlus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { FailureText } from '@/components/failure-detail'
-import { Button } from '@/components/ui/button'
-import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
 import { fetchStyles } from '@/lib/api'
-import { onHostShown } from '@/lib/host'
 import type { StoryboardState, StylesResponse, WriteResponse } from '../../../shared/api'
 import { styleFieldsCopy } from '../copy/board/style-fields'
-import { useCopy } from '../lib/language'
-import { AutoField } from './auto-field'
 import { MainStyleCard, MainStylePicker } from './main-style'
-import { Field } from './side'
 import { AddStyle, LayerList, StyleList } from './style-list'
 import { styleDraftOf } from './style-text'
 
@@ -283,50 +276,6 @@ export function BoardStyleFields({
         onSave={(notes, version) => save({ notes }, copy.editNotes, version)}
       />
       <Layers layers={state.layers} state={state} styles={styles} disabled={disabled} onSaveAs={onSaveAs} />
-    </>
-  )
-}
-
-export function PanelStyleFields({
-  style,
-  layers,
-  state,
-  version,
-  styles,
-  disabled,
-  onStyle,
-  onSaveAs,
-}: {
-  style: StoryboardStyle
-  layers: readonly StyleLayer[]
-  state: StoryboardState
-  version: number
-  styles: Styles
-  disabled: boolean
-  onStyle: (style: StoryboardStyle, version: number, label: string) => Promise<WriteResponse | null>
-  onSaveAs: (look: string) => void
-}) {
-  const copy = useCopy(styleFieldsCopy)
-
-  return (
-    <>
-      <AttachedStyles
-        label={copy.attachLook}
-        ids={style.styleIds}
-        state={state}
-        styles={styles}
-        disabled={disabled}
-        only={(brief) => brief.id !== state.style.main}
-        onIds={(styleIds, label) => void onStyle({ ...style, styleIds }, version, label)}
-      />
-      <LibraryFailure styles={styles.styles} />
-      <NotesField
-        notes={style.notes}
-        version={version}
-        disabled={disabled}
-        onSave={(notes, base) => onStyle({ ...style, notes }, base, copy.editNotes)}
-      />
-      <Layers layers={layers} state={state} styles={styles} disabled={disabled} onSaveAs={onSaveAs} />
     </>
   )
 }

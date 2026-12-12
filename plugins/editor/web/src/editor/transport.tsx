@@ -1,3 +1,7 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ChevronFirst,
   ChevronLast,
@@ -13,12 +17,8 @@ import {
 import type { ReactNode, SyntheticEvent } from 'react'
 import { CompactSelect } from '@/components/compact-select'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Toggle } from '@/components/ui/toggle'
 import { ICON_SM_GHOST_AT_END, ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
-import { cn } from '@/lib/utils'
 import { transportCopy } from '../copy/editor/transport'
-import { useCopy } from '../lib/language'
 
 export const PLAYBACK_RATES = [0.25, 0.5, 1, 1.5, 2]
 

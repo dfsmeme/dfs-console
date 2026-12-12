@@ -29,8 +29,8 @@ When the user recorded the voiceover first and wants you to take the script from
 
 ## What each panel holds
 
-- Each panel only holds voiceover, visual description, image materials and notes, no shots (shots are added during design)
-  - Voiceover: one or more sentences taken word for word from the script, not rewritten, skipped or repeated; without voiceover, write the seconds. When starting from a recording, each sentence carries its take (see above); when changing the voiceover's words, the take stays if only punctuation or a few typos changed and is removed for bigger changes (removed in the result says so); write it again from the recording
+- Each panel only holds voiceover, visual description, image materials and notes; shots live in the shot list and are cut during design
+  - Voiceover: one or more sentences taken word for word from the script, not rewritten, skipped or repeated. When starting from a recording, each sentence carries its take (see above); when changing the voiceover's words, the take stays if only punctuation or a few typos changed and is removed for bigger changes (removed in the result says so); write it again from the recording
   - Visual description: what is on screen in this part and what appears at which word, e.g. the presenter on camera, which step of the screen recording to cut to, labels for a few tools popping up
   - Image materials: which image or which part of a screen recording goes with it; link the ones the project or the asset library has; for ones that don't exist yet, say what to shoot or record
   - Notes: pacing, things to watch
@@ -42,4 +42,4 @@ When an image material is a long screen recording or footage in the asset librar
 
 ## Changing panels
 
-When the user comments on the storyboard, change only what they mention; voiceover is only taken from the script, and don't rewrite its words unless the user says so; split, merge, move and delete with the storyboard tools. Changes reaching shots and keyframes follow the skill "Design shots" (storyboard-design).
+When the user comments on the storyboard, change only what they mention; voiceover is only taken from the script, and don't rewrite its words unless the user says so; split, merge, move and delete with the storyboard tools. Shots, keyframes and motions live in the shot list; change them following the skill "Design shots" (shotlist-design).

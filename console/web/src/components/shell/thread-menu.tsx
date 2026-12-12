@@ -1,15 +1,31 @@
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import {
   Archive,
   ArchiveRestore,
   ExternalLink,
+  Filter,
   Link2,
   type LucideIcon,
+  MailWarning,
   PencilLine,
   Pin,
   PinOff,
+  Sparkles,
   SquarePen,
   Trash2,
   TriangleAlert,
+  X,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import {
@@ -21,24 +37,11 @@ import {
   menuRowOf,
   useItemMenu,
 } from '@/components/item-menu'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { toastManager } from '@/components/ui/toast'
 import { api } from '@/lib/api'
 import { dropConversation, type KeptDraft, renewDraft } from '@/lib/deck'
-import { draftContentOf, hasDraftContent } from '@/lib/draft-content'
 import { navigate } from '@/lib/router'
 import { draftPath, threadPath } from '@/lib/routes'
-import { archiveThread, deleteThread, pinThread } from '@/lib/thread-actions'
+import { archiveThread, deleteThread, dismissAttention, pinThread, retitleThread } from '@/lib/thread-actions'
 import {
   busyChildTitles,
   DESTRUCTIVE_ACTIONS,
@@ -55,8 +58,10 @@ import {
   threadLink,
   threadMenuModel,
 } from '@/lib/thread-menu'
+import { markSeen } from '@/lib/thread-seen'
 import { shortTitle } from '@/lib/thread-title'
 import type { ThreadDeletePreview, ThreadSummary, WorktreeLeftover } from '../../../../shared/api'
+import { canMarkUnseen, isFailed } from '../../../../shared/thread-attention'
 import { threadMenuCopy } from '../../copy/components/shell/thread-menu'
 import { useCopy } from '../../lib/language'
 import { useShell } from './shell-context'
@@ -74,10 +79,14 @@ export function useThreadMenu() {
 const ICONS: Record<ThreadMenuAction, LucideIcon> = {
   'open-tab': ExternalLink,
   rename: PencilLine,
+  retitle: Sparkles,
   pin: Pin,
   unpin: PinOff,
+  'mark-unseen': MailWarning,
+  'only-project': Filter,
   'new-thread': SquarePen,
   'copy-link': Link2,
+  dismiss: X,
   archive: Archive,
   unarchive: ArchiveRestore,
   delete: Trash2,
@@ -91,10 +100,12 @@ export type ThreadConfirm =
 export interface ThreadMenuDeps {
   threads: readonly ThreadSummary[] | null
   drafts: readonly KeptDraft[]
+  filter: string | null
   currentThread: string | null
   currentDraft: string | null
   onRename: (threadId: string) => void
   onConfirm: (confirm: ThreadConfirm) => void
+  onFilter: (projectId: string | null) => void
 }
 
 function failed(title: string, error: string) {
@@ -119,7 +130,13 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
   const draft =
     target.kind === 'draft' ? (deps.drafts.find((item) => item.projectId === target.projectId) ?? null) : null
   if (!thread && !draft) return null
-  const groups = thread ? threadMenuModel(thread, busyChildTitles(deps.threads, thread.id)) : draftMenuModel()
+  const groups = thread
+    ? threadMenuModel(thread, busyChildTitles(deps.threads, thread.id), {
+        filtered: deps.filter === thread.projectId,
+        canUnseen: canMarkUnseen(thread),
+        canDismiss: thread.parentId === null && isFailed(thread),
+      })
+    : draftMenuModel()
   const title = thread ? shortTitle(thread.title) : DRAFT_LABEL()
   const projectId = thread?.projectId ?? draft?.projectId ?? ''
 
@@ -142,6 +159,27 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
             if (!result.ok) failed(action === 'archive' ? tx.archiveFailed : tx.unarchiveFailed, result.error)
           })
         return
+      case 'mark-unseen':
+        if (thread)
+          void markSeen(thread.id, true).then((result) => {
+            if (!result.ok) failed(tx.markUnseenFailed, result.error)
+          })
+        return
+      case 'retitle':
+        if (thread)
+          void retitleThread(thread.id).then((result) => {
+            if (!result.ok) failed(tx.retitleFailed, result.error)
+          })
+        return
+      case 'dismiss':
+        if (thread)
+          void dismissAttention(thread.id).then((result) => {
+            if (!result.ok) failed(tx.dismissFailed, result.error)
+          })
+        return
+      case 'only-project':
+        deps.onFilter(projectId)
+        return
       case 'new-thread':
         closeDrawer()
         showChat(true)
@@ -154,10 +192,7 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
         if (thread) deps.onConfirm({ kind: 'delete', thread })
         return
       case 'discard-draft':
-        if (!draft) return
-        if (hasDraftContent(draftContentOf(draft.key)))
-          deps.onConfirm({ kind: 'discard', draft, visible: deps.currentDraft === draft.projectId })
-        else discardDraft(draft, deps.currentDraft === draft.projectId)
+        if (draft) deps.onConfirm({ kind: 'discard', draft, visible: deps.currentDraft === draft.projectId })
         return
     }
   }

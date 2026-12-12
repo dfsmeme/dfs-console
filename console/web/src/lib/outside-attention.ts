@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { LastReply, PendingApprovalView, ThreadState, ThreadSummary } from '../../../shared/api'
+import { threadAttention } from '../../../shared/thread-attention'
 import { api } from './api'
 import {
   finishedLead,
@@ -12,11 +13,11 @@ import {
   unattended,
   waitingLead,
 } from './attention'
+import { useAttentionNow } from './attention-clock'
 import { notifyActive, notifyWorker, startNotifyWorker } from './notify'
 import { setTitlePrefix } from './page-title'
 import { navigate } from './router'
 import { parseRoute, threadPath } from './routes'
-import { threadsAttention } from './thread-switcher'
 import { shortTitle } from './thread-title'
 
 const PRESENCE_CHANNEL = 'dfs-console-presence'
@@ -130,7 +131,6 @@ function onWorkerMessage(event: MessageEvent<{ type?: string; threadId?: unknown
 export function useOutsideAttention(threads: ThreadSummary[] | null) {
   const foreground = useForeground()
   const previous = useRef<Map<string, ThreadState> | null>(null)
-  const [done, setDone] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     startPresence()
@@ -146,18 +146,14 @@ export function useOutsideAttention(threads: ThreadSummary[] | null) {
     if (!threads) return
     const changes = threadChanges(previous.current, threads)
     previous.current = threadStates(threads)
-    const own = [presence()]
-    const unseen = changes.finished.filter((thread) => unattended(own, thread.id)).map((thread) => thread.id)
-    if (unseen.length) setDone((current) => new Set([...current, ...unseen]))
     if (changes.waiting.length || changes.finished.length) void notifyChanges(changes)
   }, [threads])
+  const now = useAttentionNow(threads)
 
+  const kinds = (threads ?? []).map((thread) => threadAttention(thread, now))
+  const waiting = kinds.filter((kind) => kind === 'waiting').length
+  const unseen = kinds.includes('unseen')
   useEffect(() => {
-    if (foreground) setDone(new Set())
-  }, [foreground])
-
-  const waiting = threadsAttention(threads).waiting
-  useEffect(() => {
-    setTitlePrefix(foreground ? '' : titlePrefix(waiting, done.size > 0))
-  }, [foreground, waiting, done])
+    setTitlePrefix(foreground ? '' : titlePrefix(waiting, unseen))
+  }, [foreground, waiting, unseen])
 }

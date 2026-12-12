@@ -2,28 +2,23 @@ import {
   LINE_TEXT_LIMIT,
   LINES_PER_PANEL_LIMIT,
   PANEL_NAME_LIMIT,
-  PANEL_SECONDS_MAX,
   panelText,
-  SHOTS_PER_PANEL_LIMIT,
   STORYBOARD_TEXT_LIMIT,
   type Storyboard,
   type StoryboardMaterial,
   type StoryboardPanel,
-  shotLines,
-  shotNumber,
 } from '@dfs/contracts'
-import { linesSeconds, shotSeconds } from '../shared/animatic.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { linesSeconds } from '../shared/animatic.ts'
 import {
   CLIMB_WHY_LIMIT,
   type DraftMaterial,
   type DraftPanel,
-  type DraftShot,
   type ItemEdit,
   type ItemEdits,
   type ItemKind,
 } from '../shared/climb.ts'
 import { sameJsonValue } from '../shared/json.ts'
-import { agentCopy } from './agent-language.ts'
 import { climbPlanText } from './agent-text/climb-plan.ts'
 import { baseline } from './mcp-guide.ts'
 import { applyOps, freshId, isStoryboardId, type Op } from './ops.ts'
@@ -48,9 +43,7 @@ type Args = Record<string, unknown>
 
 export function scopePanels(board: Pick<Storyboard, 'panels'>, scope: readonly string[]): StoryboardPanel[] {
   if (!scope.length) return board.panels
-  const wanted = new Set(
-    scope.map((id) => board.panels.find((panel) => panel.id === id || panel.shots.some((shot) => shot.id === id))?.id),
-  )
+  const wanted = new Set(scope)
   return board.panels.filter((panel) => wanted.has(panel.id))
 }
 
@@ -60,15 +53,8 @@ export function draftOf(panel: StoryboardPanel): DraftPanel {
     from: [panel.id],
     name: panel.name,
     lines: panel.lines.map((line) => line.text),
-    seconds: panel.lines.length ? null : panel.seconds,
     visual: panel.visual,
     materials: panel.materials.map((material) => ({ id: material.id, what: material.what })),
-    shots: panel.shots.map((shot) => ({
-      id: shot.id,
-      lines: shotLines(panel, shot).map((line) => line.text),
-      motion: shot.motion,
-      transition: shot.transition,
-    })),
     why: '',
   }
 }
@@ -117,14 +103,11 @@ function readDraft(input: unknown, base: ClimbBase, taken: ReadonlySet<string>):
   if (!Array.isArray(input)) throw new DraftError(say().k47)
   const scope = new Set(base.scope)
   const scopeText = base.scope.join(say().k46) || say().k45
-  const shotOwner = new Map(base.panels.flatMap((panel) => panel.shots.map((shot) => [shot.id, panel.id] as const)))
   const originals = new Map(base.panels.map((panel) => [panel.id, draftOf(panel)]))
-  const originalShots = new Map([...originals.values()].flatMap((draft) => draft.shots.map((shot) => [shot.id, shot])))
   const materials = new Map(
     base.panels.flatMap((panel) => panel.materials.map((material) => [material.id, material.what] as const)),
   )
   const keys = new Set<string>()
-  const usedShots = new Set<string>()
   const drafts = input.map((raw, at): DraftPanel => {
     const where = say().k44(at + 1)
     const given = (raw && typeof raw === 'object' ? raw : {}) as Args
@@ -142,43 +125,6 @@ function readDraft(input: unknown, base: ClimbBase, taken: ReadonlySet<string>):
     const original = originals.get(key)
     const lines = given.lines === undefined && original ? original.lines : textList(given.lines, say().k39(where))
     if (lines.length > LINES_PER_PANEL_LIMIT) throw new DraftError(say().k38(where, LINES_PER_PANEL_LIMIT))
-    const seconds =
-      given.seconds === undefined && original
-        ? original.seconds
-        : typeof given.seconds === 'number' && given.seconds > 0 && given.seconds <= PANEL_SECONDS_MAX
-          ? given.seconds
-          : null
-    const givenShots =
-      given.shots === undefined && original ? original.shots.map((shot) => ({ id: shot.id })) : given.shots
-    const shots = (Array.isArray(givenShots) ? givenShots : []).map((item, index): DraftShot => {
-      const shot = (item && typeof item === 'object' ? item : {}) as Args
-      const shotId = typeof shot.id === 'string' && shot.id.trim() ? shot.id.trim() : null
-      if (shotId) {
-        if (!shotOwner.has(shotId)) throw new DraftError(say().k37(where, index + 1, shotId))
-        if (usedShots.has(shotId)) throw new DraftError(say().k36(shotId))
-        usedShots.add(shotId)
-      }
-      const before = shotId ? originalShots.get(shotId) : undefined
-      const shotLineTexts =
-        shot.lines === undefined && before
-          ? before.lines.filter((line) => lines.includes(line))
-          : textList(shot.lines, say().k35(where, index + 1))
-      for (const line of shotLineTexts)
-        if (!lines.includes(line)) throw new DraftError(say().k34(where, index + 1, line))
-      return {
-        id: shotId,
-        lines: shotLineTexts,
-        motion:
-          shot.motion === undefined && before
-            ? before.motion
-            : textField(shot.motion, say().k33, STORYBOARD_TEXT_LIMIT),
-        transition:
-          shot.transition === undefined && before
-            ? before.transition
-            : textField(shot.transition, say().k32, STORYBOARD_TEXT_LIMIT),
-      }
-    })
-    if (shots.length > SHOTS_PER_PANEL_LIMIT) throw new DraftError(say().k31(where, SHOTS_PER_PANEL_LIMIT))
     const givenMaterials = given.materials === undefined && original ? original.materials : given.materials
     const draftMaterials = (Array.isArray(givenMaterials) ? givenMaterials : []).map((item): DraftMaterial => {
       const material = (item && typeof item === 'object' ? item : {}) as Args
@@ -196,13 +142,11 @@ function readDraft(input: unknown, base: ClimbBase, taken: ReadonlySet<string>):
           ? original.name
           : textField(given.name, say().k27(where), PANEL_NAME_LIMIT),
       lines,
-      seconds: lines.length ? null : seconds,
       visual:
         given.visual === undefined && original
           ? original.visual
           : textField(given.visual, say().k26(where), STORYBOARD_TEXT_LIMIT),
       materials: draftMaterials,
-      shots,
       why: textField(given.why, say().k25(where), CLIMB_WHY_LIMIT),
     }
   })
@@ -213,14 +157,13 @@ function readDraft(input: unknown, base: ClimbBase, taken: ReadonlySet<string>):
     draft.key = `n${next}`
     keys.add(draft.key)
   }
-  return drafts.map((draft) => ({ ...draft, from: sourcesOf(draft, base, shotOwner) }))
+  return drafts.map((draft) => ({ ...draft, from: sourcesOf(draft, base) }))
 }
 
-function sourcesOf(draft: DraftPanel, base: ClimbBase, shotOwner: ReadonlyMap<string, string>) {
+function sourcesOf(draft: DraftPanel, base: ClimbBase) {
   const from = new Set(draft.from)
   const scope = new Set(base.scope)
   if (scope.has(draft.key)) from.add(draft.key)
-  for (const shot of draft.shots) if (shot.id) from.add(shotOwner.get(shot.id) as string)
   const add = (candidates: string[]) => {
     if (candidates.length && !candidates.some((id) => from.has(id))) from.add(candidates[0] as string)
   }
@@ -332,16 +275,6 @@ function edited(draft: DraftPanel, edit: ItemEdit | undefined): DraftPanel {
     ...draft,
     ...(typeof edit.name === 'string' ? { name: edit.name.trim().slice(0, PANEL_NAME_LIMIT) } : {}),
     ...(typeof edit.visual === 'string' ? { visual: edit.visual.trim().slice(0, STORYBOARD_TEXT_LIMIT) } : {}),
-    ...(edit.seconds !== undefined && !draft.lines.length ? { seconds: edit.seconds } : {}),
-    shots: draft.shots.map((shot, at) => {
-      const change = edit.shots?.[String(at)]
-      if (!change) return shot
-      return {
-        ...shot,
-        ...(typeof change.motion === 'string' ? { motion: change.motion.trim() } : {}),
-        ...(typeof change.transition === 'string' ? { transition: change.transition.trim() } : {}),
-      }
-    }),
   }
 }
 
@@ -350,7 +283,7 @@ export function editedDrafts(drafts: readonly DraftPanel[], edits: ItemEdits) {
 }
 
 function allIds(board: Pick<Storyboard, 'panels'>) {
-  return new Set(board.panels.flatMap((panel) => [panel.id, ...panel.shots.map((shot) => shot.id)]))
+  return new Set(board.panels.map((panel) => panel.id))
 }
 
 export type Mapping = Record<string, string>
@@ -434,15 +367,8 @@ export function adopt(
           ...(draft.from[0] ? { like: draft.from[0] } : {}),
           name: draft.name,
           lines: draft.lines,
-          seconds: draft.seconds,
           visual: draft.visual,
           materials: draft.materials.map((material) => (material.id ? { id: material.id } : { what: material.what })),
-          shots: draft.shots.map((shot) => ({
-            ...(shot.id ? { id: shot.id } : {}),
-            lines: shot.lines,
-            motion: shot.motion,
-            transition: shot.transition,
-          })),
         }
       }),
     }
@@ -523,8 +449,8 @@ export interface PanelLabel {
   number: number
 }
 
-export function panelSeconds(panel: Pick<StoryboardPanel, 'lines' | 'seconds'>) {
-  return linesSeconds(panel.lines) ?? panel.seconds
+export function panelSeconds(panel: Pick<StoryboardPanel, 'lines'>) {
+  return linesSeconds(panel.lines)
 }
 
 function secondsText(seconds: number | null) {
@@ -553,31 +479,6 @@ function panelBlock(panel: StoryboardPanel, number: number, options: TextOptions
     say().k56(panel.visual || say().k10),
     say().k55(panel.materials.map((material) => options.material(panel, material)).join(say().k9) || say().k8),
   ]
-  if (panel.shots.length)
-    lines.push(
-      say().k60(
-        panel.shots
-          .map((shot, at) => {
-            const spoken = shotLines(panel, shot)
-            const said = spoken.map((line) => line.text).join('')
-            const seconds = shotSeconds(spoken, {
-              hasVoice: panel.lines.length > 0,
-              seconds: panel.seconds,
-              shots: panel.shots.length,
-            })
-            return say().k54(
-              shotNumber(number - 1, at),
-              secondsText(seconds),
-              said || say().k7,
-              shot.motion || say().k6,
-              shot.transition || say().k5,
-              shot.html ? say().k4 : say().k3,
-            )
-          })
-          .join('\n'),
-      ),
-    )
-  else lines.push(say().k2)
   return lines.join('\n')
 }
 

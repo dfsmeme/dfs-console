@@ -1,4 +1,26 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf, listSeparator } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
+import { Field, FieldError, FieldLabel } from '@dfs/ui/components/ui/field'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -13,51 +35,39 @@ import {
   X,
 } from 'lucide-react'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
 import { IconAction } from '@/components/icon-action'
 import { KindDot } from '@/components/kind-badge'
 import { PathText } from '@/components/path-text'
 import { ProgressLine } from '@/components/progress-line'
 import { TITLE_BAR, TITLE_BAR_TITLE } from '@/components/title-bar'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import {
-  AlertDialog,
-  AlertDialogClose,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogPopup,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { Card, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Spinner } from '@/components/ui/spinner'
-import { toastManager } from '@/components/ui/toast'
-import { Toggle } from '@/components/ui/toggle'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { assetFileUrl, deleteAsset, editAsset, fetchWaveform, retryDerived } from '@/lib/api'
 import { formatBytes, formatDate, formatDuration, formatPercent, formatResolution } from '@/lib/format'
 import { embedded, openProjectEditor, useHostModal } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import type { PlaySegment } from '@/lib/view-state'
 import type { AssetDetail } from '../../../shared/api'
 import { projectText } from '../../../shared/project-text'
 import { assetDetailCopy } from '../copy/library/asset-detail'
-import { useCopy } from '../lib/language'
 import { folderSegments } from './add-to-project'
 import { AddToProject } from './add-to-project-card'
+import { ImageView } from './image-view'
 import { MediaPlayer } from './media-player'
 import { defaultSource, type OriginalToggleState, originalToggle, type PlaySource } from './play-source'
 import { originText, ProjectNameText, unnamedProjectTitle } from './project-name'
 
-function OriginalToggle({ state, onPressed }: { state: OriginalToggleState; onPressed: (pressed: boolean) => void }) {
+function OriginalToggle({
+  state,
+  blurry,
+  onPressed,
+}: {
+  state: OriginalToggleState
+  blurry: boolean
+  onPressed: (pressed: boolean) => void
+}) {
   const toggle = (
     <Toggle
       variant="outline"
       size="sm"
+      className="relative"
       pressed={state.pressed}
       disabled={!state.enabled}
       onPressedChange={onPressed}
@@ -65,6 +75,12 @@ function OriginalToggle({ state, onPressed }: { state: OriginalToggleState; onPr
     >
       <ScanEye />
       {state.label}
+      {blurry && state.enabled && !state.pressed ? (
+        <span
+          className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-info ring-2 ring-background"
+          data-original-dot
+        />
+      ) : null}
     </Toggle>
   )
   if (!state.disabledReason) return toggle
@@ -134,9 +150,15 @@ function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment |
     chosen && (chosen === 'file' ? asset.originalPlayable : asset.derived.preview === 'ready') ? chosen : fallback
   const src = source ? assetFileUrl(asset.id, source) : null
   const toggleState = asset.media === 'other' ? null : originalToggle(asset, source)
-  const toggle = toggleState ? (
-    <OriginalToggle state={toggleState} onPressed={(pressed) => setChosen(pressed ? 'file' : 'preview')} />
-  ) : null
+  const toggle = ({ blurry }: { blurry: boolean }) =>
+    toggleState ? (
+      <OriginalToggle
+        state={toggleState}
+        blurry={blurry}
+        onPressed={(pressed) => setChosen(pressed ? 'file' : 'preview')}
+      />
+    ) : null
+  const zoomedToOriginal = useRef(false)
   let body: ReactNode
   if (!src) {
     const other = asset.media === 'other'
@@ -152,7 +174,6 @@ function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment |
   } else if (asset.media === 'video' || asset.media === 'audio') {
     body = (
       <MediaPlayer
-        key={src}
         kind={asset.media}
         src={src}
         title={asset.name}
@@ -166,26 +187,34 @@ function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment |
         knownDuration={asset.duration}
         peaks={peaks}
         segment={segment}
+        originalWidth={asset.width}
         actions={toggle}
       />
     )
   } else {
     body = (
-      <a
-        href={src}
-        target="_blank"
-        rel="noreferrer"
-        className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        data-player={source ?? ''}
-      >
-        <img src={src} alt={asset.name} className="max-h-[60vh] w-full rounded-xl border bg-muted object-contain" />
-      </a>
+      <ImageView
+        src={src}
+        title={asset.name}
+        source={source ?? ''}
+        originalHref={assetFileUrl(asset.id, 'file')}
+        originalWidth={asset.width}
+        onZoom={(zoomed) => {
+          if (zoomed && toggleState?.enabled && !toggleState.pressed) {
+            zoomedToOriginal.current = true
+            setChosen('file')
+          } else if (!zoomed && zoomedToOriginal.current) {
+            zoomedToOriginal.current = false
+            setChosen('preview')
+          }
+        }}
+        actions={toggle}
+      />
     )
   }
   return (
     <div className="flex flex-col gap-2">
       {body}
-      {asset.media === 'image' && toggle ? <div className="flex flex-wrap items-center gap-1.5">{toggle}</div> : null}
       <PreviewNote asset={asset} />
     </div>
   )

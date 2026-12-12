@@ -1,13 +1,13 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquarePlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/failure'
 import { composeInHost, embedded, NOT_EMBEDDED_MESSAGE } from '@/lib/host'
 import { boxedShot, imageBlob, STILL_MAX_EDGE, type Still } from '@/pick/shot'
 import { notesTrayCopy } from '../copy/editor/notes-tray'
-import { useCopy } from '../lib/language'
 import { frameClock } from './preview-menu-model'
 import {
   clearStaged,

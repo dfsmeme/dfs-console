@@ -3,6 +3,10 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { copyOf, type EngineProject, engineProjectSlug, HYPERFRAMES_ENTRY, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { loopbackHeaders } from '@dfs/plugin-server/auth'
+import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventHub } from '@dfs/plugin-server/events'
+import { isUnder, linkedPackageDir, storeRootOf, viteAllowList } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
 import type {
@@ -17,12 +21,10 @@ import type {
 import { RENDER_OUT_PATH } from '../shared/renders.ts'
 import { mediaRoutes } from './app.ts'
 import { assetRoutes } from './asset-routes.ts'
-import { loopbackHeaders } from './auth.ts'
 import { climbViewRoutes } from './climb/view.ts'
 import { uiInstanceCopy } from './copy/ui-instance.ts'
 import { type EffectSite, type EffectSites, effectSiteName } from './effect-sites.ts'
-import { EventSockets, routeUpgrade } from './event-socket.ts'
-import { EventHub } from './events.ts'
+import { effectRoutes } from './effects.ts'
 import { type FrameMedia, frameStaticBase, frameStaticPath, openFrameMedia } from './frame-media.ts'
 import { hyperframesInfo, sandboxBase, sandboxSlugBase } from './hyperframes.ts'
 import { locateLine } from './hyperframes-check.ts'
@@ -35,7 +37,6 @@ import { panelRoutes } from './panels.ts'
 import { cacheDirFor } from './project.ts'
 import type { ProjectInstance, ServerContext } from './remotion-instance.ts'
 import { renderRoutes, serveRenderOut } from './renders/routes.ts'
-import { isUnder, linkedPackageDir, storeRootOf, viteAllowList } from './routing.ts'
 import { grantOf, type SandboxPasses } from './sandbox.ts'
 import { type Watching, watchFrameFiles } from './watch.ts'
 
@@ -183,6 +184,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
     renderRoutes(() => renders.api),
   )
   app.route('/panels', panelRoutes(panels))
+  app.route('/effects', effectRoutes(context.hostClient))
   app.route('/climbs', climbViewRoutes(context.climbs))
   app.route(
     '/',
@@ -229,6 +231,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
               editorDir,
               storeRootOf(editorDir),
               linkedPackageDir(editorDir, '@dfs/contracts'),
+              linkedPackageDir(editorDir, '@dfs/ui'),
               cacheDir,
             ]),
           },
@@ -294,7 +297,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
       const frame = media.get(slug)
       const file = frame ? frameStaticPath(inner, slug) : null
       if (frame && file) {
-        frame.serve(req, res, file.rawPath, file.query, {}, file.original).catch((error: Error) => {
+        frame.serve(req, res, file.rawPath, file.query, {}, file.original, file.repo).catch((error: Error) => {
           if (!res.headersSent) res.writeHead(500).end(error.message)
           else res.destroy()
         })

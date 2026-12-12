@@ -1,4 +1,15 @@
 import { bothOf, comma, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { PathText } from '@dfs/ui/components/path-text'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card } from '@dfs/ui/components/ui/card'
+import { Checkbox } from '@dfs/ui/components/ui/checkbox'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
+import { Label } from '@dfs/ui/components/ui/label'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   Blocks,
   ChevronRight,
@@ -11,21 +22,10 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { PathText } from '@/components/path-text'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Label } from '@/components/ui/label'
-import { Spinner } from '@/components/ui/spinner'
 import { api } from '@/lib/api'
 import { undoBlocker } from '@/lib/chat-menu'
 import type { TimelineEntry } from '@/lib/thread-state'
 import { filesText, shortSummary, turnHeadline } from '@/lib/turn-summary'
-import { cn } from '@/lib/utils'
 import type {
   PluginTurnChange,
   TurnFile,

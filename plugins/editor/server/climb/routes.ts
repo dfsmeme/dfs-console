@@ -17,8 +17,8 @@ export async function climbScope(panels: PanelsSource): Promise<ClimbScopeRespon
   const result = await panels()
   if (!result.ok) return { items: [], problem: copyOf(climbRoutesCopy).noBoard(result.error) }
   return {
-    items: scopeItems(result.panels),
-    problem: result.panels.length ? null : copyOf(climbRoutesCopy).noPanels,
+    items: scopeItems(result.board),
+    problem: result.board.panels.length ? null : copyOf(climbRoutesCopy).noPanels,
   }
 }
 

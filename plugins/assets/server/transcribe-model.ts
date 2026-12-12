@@ -6,8 +6,8 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { formatBytes } from '../shared/bytes.ts'
-import { agentCopy } from './agent-language.ts'
 import { transcribeText } from './agent-text/transcribe.ts'
 
 const say = () => agentCopy(transcribeText)

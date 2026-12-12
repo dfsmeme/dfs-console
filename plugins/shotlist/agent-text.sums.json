@@ -1,0 +1,34 @@
+{
+  "agent/model.md": {
+    "zh": "4878c13d4d906648",
+    "en": "277442eb9fbad511"
+  },
+  "server/agent-text/context.ts": {
+    "zh": "4e7d76d868e2dc57",
+    "en": "9206fbf530dff020"
+  },
+  "server/agent-text/mcp-guide.ts": {
+    "zh": "792259a116cc9f69",
+    "en": "9f35a59848486d74"
+  },
+  "server/agent-text/mcp.ts": {
+    "zh": "13fd002909140e65",
+    "en": "cded7baa41ffbe34"
+  },
+  "skills/shotlist-animatic/SKILL.md": {
+    "zh": "c07e17d57507f7d9",
+    "en": "3deb0eebd14482b8"
+  },
+  "skills/shotlist-design/SKILL.md": {
+    "zh": "3206d7bf9d0f19d9",
+    "en": "c1110289b4d2200b"
+  },
+  "web/src/agent-text/board/comments.ts": {
+    "zh": "18490a184c18e8d6",
+    "en": "3d12e5151d08206b"
+  },
+  "web/src/agent-text/board/page.ts": {
+    "zh": "e0feb1a910f5ea39",
+    "en": "c01db6da327f278f"
+  }
+}

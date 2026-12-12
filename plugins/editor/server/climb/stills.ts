@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { EngineProject } from '@dfs/contracts'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { stillsText } from '../agent-text/stills.ts'
 import { describeFailure } from '../frames/bundle-problems.ts'
 import type { FrameGrab, GrabRequest } from '../frames/grabber.ts'

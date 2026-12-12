@@ -4,6 +4,9 @@ export const threadMenuCopy = bilingual({
   zh: {
     pinFailed: '置顶失败',
     unpinFailed: '取消置顶失败',
+    markUnseenFailed: '标为未看失败',
+    dismissFailed: '没能标为知道了',
+    retitleFailed: '没能重新起标题',
     archiveFailed: '归档失败',
     unarchiveFailed: '取消归档失败',
     link: '链接',
@@ -19,6 +22,9 @@ export const threadMenuCopy = bilingual({
   en: {
     pinFailed: "Couldn't pin",
     unpinFailed: "Couldn't unpin",
+    markUnseenFailed: "Couldn't mark as unread",
+    dismissFailed: "Couldn't dismiss",
+    retitleFailed: "Couldn't write a new title",
     archiveFailed: "Couldn't archive",
     unarchiveFailed: "Couldn't unarchive",
     link: 'link',

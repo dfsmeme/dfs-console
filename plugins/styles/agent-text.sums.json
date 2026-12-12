@@ -1,7 +1,7 @@
 {
   "agent/styles.md": {
-    "zh": "6691a39c985da1c0",
-    "en": "5e8f5d56b6c2895c"
+    "zh": "59e247ac9cb58660",
+    "en": "56e1ff8467d207cb"
   },
   "server/agent-text/curation-tools.ts": {
     "zh": "0c4b32a0b757bd73",
@@ -28,8 +28,8 @@
     "en": "76f6f5020ed77ec0"
   },
   "server/agent-text/proposal-tools.ts": {
-    "zh": "c01447a7455d5189",
-    "en": "0fcab8e6181acfea"
+    "zh": "34f372b3c7747052",
+    "en": "b6023beadbe921f2"
   },
   "server/agent-text/proposals.ts": {
     "zh": "7eaff501a7c2634b",
@@ -44,20 +44,20 @@
     "en": "bcf0c15160aa2fb6"
   },
   "skills/effect-curate/SKILL.md": {
-    "zh": "ca8a91bdff345a5c",
-    "en": "e617d0fae5cf9a99"
+    "zh": "de093bd0f3cbfcd1",
+    "en": "254b7479b5f2aa84"
   },
   "skills/effect-reference/SKILL.md": {
-    "zh": "4d878c7c2438d6bb",
-    "en": "cb3fccf272d409c4"
+    "zh": "8749b76a83e9267b",
+    "en": "afe9a9aa370dceea"
   },
   "skills/style-package/SKILL.md": {
     "zh": "2770fb00a9fc20fa",
     "en": "6dd0b2559e793528"
   },
   "skills/style-reinforce/SKILL.md": {
-    "zh": "c38f4d08e78f5ca1",
-    "en": "e3bd281a6ad9a173"
+    "zh": "27e43af91f339dca",
+    "en": "96c73b1767caf8c0"
   },
   "web/src/agent-text/lib/refer.ts": {
     "zh": "99825affe1865817",

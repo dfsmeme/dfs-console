@@ -12,6 +12,13 @@ export const uploadsCopy = bilingual({
     badFolder: '文件夹路径无效：格式需为"文件夹/…/文件名"',
     uploadFailed: '上传失败',
     offsetMismatch: (mismatch: string | number | null | undefined) => `续传位置不一致：已收到 ${mismatch} 字节`,
+    paused: '已暂停',
+    leased: '另一台设备正在上传这个文件',
+    noItems: '没有要上传的文件',
+    tooManyItems: (limit: number) => `一次最多登记 ${limit} 个文件`,
+    noBatch: '这一批上传不存在，可能已取消',
+    badTarget: '上传的去处无效',
+    hashMismatch: '传上去的内容和本机文件对不上',
   },
   en: {
     uploadGone: "The upload record doesn't exist and may have been abandoned. Choose the file again to upload",
@@ -25,5 +32,12 @@ export const uploadsCopy = bilingual({
     uploadFailed: 'Upload failed',
     offsetMismatch: (mismatch: string | number | null | undefined) =>
       `Resume offset doesn't match: ${mismatch} bytes received so far`,
+    paused: 'Paused',
+    leased: 'Another device is uploading this file',
+    noItems: 'No files to upload',
+    tooManyItems: (limit: number) => `Register at most ${limit} files at a time`,
+    noBatch: "This upload batch doesn't exist and may have been canceled",
+    badTarget: 'Invalid upload destination',
+    hashMismatch: "The uploaded content doesn't match the local file",
   },
 })

@@ -1,26 +1,12 @@
-import {
-  ambientLanguage,
-  type Bilingual,
-  LANGUAGE_STORAGE_KEY,
-  type Language,
-  LOCALES,
-  languageOf,
-  onAmbientLanguage,
-  parseLanguage,
-  setAmbientLanguage,
-} from '@dfs/contracts'
-import { useSyncExternalStore } from 'react'
+import { LANGUAGE_STORAGE_KEY, type Language, parseLanguage } from '@dfs/contracts'
+import { applyLanguage as applyAmbientLanguage, systemLanguage } from '@dfs/ui/lib/language'
 import { CONSOLE_SETTINGS, type SettingInfo, type SettingResponse } from '../../../shared/api'
 import { api } from './api'
 
+export { useCopy, useLanguage } from '@dfs/ui/lib/language'
 export type { Language }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
-
-export function systemLanguage(): Language {
-  if (typeof navigator === 'undefined') return 'zh'
-  return languageOf(navigator.languages?.length ? navigator.languages : [navigator.language ?? ''])
-}
 
 export function readCachedLanguage(storage: () => StorageLike): Language | null {
   try {
@@ -38,8 +24,7 @@ function cacheLanguage(storage: () => StorageLike, language: Language) {
 
 export function applyLanguage(language: Language, storage: () => StorageLike = () => localStorage) {
   cacheLanguage(storage, language)
-  if (typeof document !== 'undefined') document.documentElement.lang = LOCALES[language]
-  setAmbientLanguage(language)
+  applyAmbientLanguage(language)
 }
 
 export function startLanguage(storage: () => StorageLike = () => localStorage) {
@@ -68,12 +53,4 @@ export function followLanguageSetting(setting: SettingInfo | undefined) {
 
 export function languageSetting(settings: readonly SettingInfo[] | undefined) {
   return settings?.find((setting) => setting.key === CONSOLE_SETTINGS.language)
-}
-
-export function useLanguage(): Language {
-  return useSyncExternalStore(onAmbientLanguage, ambientLanguage, ambientLanguage)
-}
-
-export function useCopy<T>(table: Bilingual<T>): T {
-  return table[useLanguage()]
 }

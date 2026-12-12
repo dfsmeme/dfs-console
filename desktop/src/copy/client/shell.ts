@@ -39,6 +39,11 @@ export const shellCopy = bilingual({
     fullScreen: '全屏',
     openWindow: '打开窗口',
     removedLog: (origin: string, revoked: boolean) => `删掉连接 ${origin}：${revoked ? '主机已撤销' : '只删了本机'}`,
+    reconnected: (id: string | number | null | undefined) => `重新连上 ${id}`,
+    leaveTitle: '离开这个页面？',
+    leaveBody: '页面上可能有还没保存或没传完的内容。',
+    leave: '离开',
+    stay: '留下',
   },
   en: {
     cleanupFailed: (name: string | number | null | undefined, message: string | number | null | undefined) =>
@@ -84,5 +89,10 @@ export const shellCopy = bilingual({
     openWindow: 'Open window',
     removedLog: (origin: string, revoked: boolean) =>
       `Removed connection ${origin}: ${revoked ? 'host revoked' : 'local only'}`,
+    reconnected: (id: string | number | null | undefined) => `Reconnected to ${id}`,
+    leaveTitle: 'Leave this page?',
+    leaveBody: 'The page may have unsaved changes or unfinished uploads.',
+    leave: 'Leave',
+    stay: 'Stay',
   },
 })

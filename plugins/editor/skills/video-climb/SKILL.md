@@ -12,7 +12,7 @@ metadata:
 
 用工作台的 hill_climb_prepare，target 是 video：
 - 维度：ui（UI 表现：字的层级、排版、亮度、平台遮挡区）、motion（动效：转场、节奏、死帧和闪）、alignment（素材对齐：切点对停顿、录屏那一段对得上说的话），照负责人说的选，可多选
-- 范围：粗分镜或镜头的 ID（分镜的 get_storyboard 里有），负责人说整片时不写
+- 范围：分镜或镜头的 ID（分镜表的 get_storyboard、镜头表的 get_shot_list 里有），负责人说整片时不写
 - 评判标准（criteria）每条一句能判断对错的话，标上 source 和 dimension：
   - style：用风格插件的 get_usage 读主风格的「做样片」（animatic）和「在剪辑里改」（edit）（总述随着给），摘出和所选维度有关的红线和要查的项，有数的照抄数；没有主风格时不写这一类
   - rule：底线照『主风格和底线』，只摘和所选维度有关的

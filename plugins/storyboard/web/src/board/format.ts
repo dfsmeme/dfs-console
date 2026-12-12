@@ -1,6 +1,6 @@
 import type { StoryboardAuthor } from '@dfs/contracts'
 import { ambientLanguage, bothOf, copyOf, formatDateTime, type LocalizedText } from '@dfs/contracts'
-import type { PanelView, ShotView, StoryboardState } from '../../../shared/api'
+import type { PanelView, StoryboardState } from '../../../shared/api'
 import { formatCopy } from '../copy/board/format'
 
 export function voiceOf(panel: Pick<PanelView, 'lines'>) {
@@ -46,10 +46,6 @@ export function clock(at: number, now = Date.now()) {
   return `${date.getMonth() + 1} \u6708 ${date.getDate()} \u65e5 ${time}`
 }
 
-export function panelSeconds(panel: Pick<PanelView, 'lines' | 'seconds'>) {
-  return panel.lines.length === 0 && panel.seconds !== null ? copyOf(formatCopy).seconds(panel.seconds) : ''
-}
-
 export interface FoundPanel {
   panel: PanelView
   at: number
@@ -63,50 +59,6 @@ export function findPanel(panels: readonly PanelView[], id: string): FoundPanel 
 export function neighbour(panels: readonly Pick<PanelView, 'id'>[], id: string, step: 1 | -1) {
   const at = panels.findIndex((panel) => panel.id === id)
   return at < 0 ? null : (panels[at + step]?.id ?? null)
-}
-
-export interface FoundShot {
-  panel: PanelView
-  shot: ShotView
-  panelAt: number
-  shotAt: number
-}
-
-export function findShot(panels: readonly PanelView[], id: string): FoundShot | null {
-  for (const [panelAt, panel] of panels.entries()) {
-    const shotAt = panel.shots.findIndex((shot) => shot.id === id)
-    const shot = panel.shots[shotAt]
-    if (shot) return { panel, shot, panelAt, shotAt }
-  }
-  return null
-}
-
-export function allShots(panels: readonly PanelView[]): FoundShot[] {
-  return panels.flatMap((panel, panelAt) => panel.shots.map((shot, shotAt) => ({ panel, shot, panelAt, shotAt })))
-}
-
-export function neighbourShot(panels: readonly PanelView[], id: string, step: 1 | -1) {
-  const all = allShots(panels)
-  const at = all.findIndex((item) => item.shot.id === id)
-  return at < 0 ? null : (all[at + step]?.shot.id ?? null)
-}
-
-export function shotTitle(found: Pick<FoundShot, 'panelAt' | 'shotAt'>) {
-  return copyOf(formatCopy).shotOf(found.panelAt + 1, found.shotAt + 1)
-}
-
-export function shotLines(panel: Pick<PanelView, 'lines'>, shot: Pick<ShotView, 'lines'>) {
-  const covered = new Set(shot.lines)
-  return panel.lines.filter((line) => covered.has(line.id))
-}
-
-export function shotVoice(panel: Pick<PanelView, 'lines'>, shot: Pick<ShotView, 'lines'>) {
-  return voiceOf({ lines: shotLines(panel, shot) })
-}
-
-export function uncoveredText(panel: Pick<PanelView, 'lines' | 'uncovered'>) {
-  const left = new Set(panel.uncovered)
-  return panel.lines.filter((line) => left.has(line.id)).map((line) => line.text)
 }
 
 export interface MissingItem {
@@ -135,7 +87,7 @@ export function missingItems(state: Pick<StoryboardState, 'panels'>): MissingIte
           gone: false,
           target: { kind: 'material', id: material.id },
         })
-    for (const ref of [...panel.materials.flatMap((item) => item.state ?? []), ...panel.usedRefs])
+    for (const ref of panel.materials.flatMap((item) => item.state ?? []))
       if (ref.missing)
         add(`ref:${ref.ref}`, panel, {
           what: ref.missing,

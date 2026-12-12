@@ -1,7 +1,7 @@
-import { copyOf, type Language } from '@dfs/contracts'
+import type { Language } from '@dfs/contracts'
+import { withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
-import { withAgentLanguage } from './agent-language.ts'
 import { checkTool } from './checks/tool.ts'
 import { addAssetTool, grabTool, instructionsFor } from './mcp.ts'
 import { renderToolsList } from './renders/tools.ts'
@@ -45,11 +45,5 @@ describe('给助手的文字照对话的语言', () => {
     const en = listed('en')
     expect(texts(en.tools).filter((text) => HAN.test(text))).toEqual([])
     expect(HAN.test(en.instructions)).toBe(false)
-  })
-
-  it('对话的请求里，copyOf 跟着对话的语言；请求外照主机的语言', () => {
-    const table = { zh: '中', en: 'en' }
-    expect(withAgentLanguage('en', () => copyOf(table))).toBe('en')
-    expect(copyOf(table)).toBe('中')
   })
 })

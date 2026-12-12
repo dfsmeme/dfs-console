@@ -1,5 +1,6 @@
+import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
+import { cn } from '@dfs/ui/lib/utils'
 import { useRef, useState } from 'react'
-import { Popover, PopoverPopup, PopoverTrigger } from '@/components/ui/popover'
 import {
   modelCapabilities,
   PICKER_PANEL_PADDING,
@@ -12,7 +13,6 @@ import {
 import { useProviderPreferences } from '@/lib/providers'
 import { useMediaQuery } from '@/lib/router'
 import { saveSetting } from '@/lib/settings'
-import { cn } from '@/lib/utils'
 import {
   type ModelTraits,
   PROVIDER_IDS,

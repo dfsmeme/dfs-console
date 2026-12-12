@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { copyOf, type EngineProject, ROOT_ENGINE_DIR } from '@dfs/contracts'
+import { splitUrl } from '@dfs/plugin-server/routing'
 import type { MediaRoot, ServerEvent } from '../shared/api.ts'
+import { mediaKindOfPath } from '../shared/media-files.ts'
 import type { MediaApi } from './app.ts'
 import type { Encoder } from './compression/encoders.ts'
 import { CompressionManager } from './compression/manager.ts'
@@ -13,16 +15,15 @@ import { JobQueue } from './media-jobs.ts'
 import { ffprobe } from './probe.ts'
 import { cacheDirFor } from './project.ts'
 import { engineKey } from './repo.ts'
-import { splitUrl } from './routing.ts'
 import { compressionConfigOf, type EditorSettingsStore } from './settings.ts'
 import { decodeSegments, sendMissing, statPublicFile } from './static.ts'
 import { ThumbnailMaker } from './thumbnails.ts'
-import { descendsFrameDir, isFrameFile } from './watch.ts'
+import { descendsFrameDir, isFrameViewerFile } from './watch.ts'
 import { waveformFor } from './waveform.ts'
 
 export const FRAME_STATIC_PATH = 'static'
 export const FRAME_ORIGINAL_PATH = 'static-orig'
-const OUTSIDE_FRAME = (): string => copyOf(frameMediaCopy).ownDirOnly
+export const FRAME_REPO_PATH = 'repo-files'
 
 export interface FrameMediaOptions {
   repoDir: string
@@ -44,6 +45,7 @@ export interface FrameMedia {
     query: string,
     headers?: Record<string, string>,
     original?: boolean,
+    repo?: boolean,
   ): Promise<void>
   check(paths: string[]): ReturnType<typeof checkStaticVersions>
   media: MediaApi
@@ -96,17 +98,25 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
     query: string,
     headers: Record<string, string> = {},
     original = false,
+    repo = false,
   ) {
     if (!isFrameFilePath(rawPath)) return sendMissing(res)
-    const found = await statPublicFile(projectDir, rawPath)
+    const found = repo ? await repoFile(rawPath) : await statPublicFile(projectDir, rawPath)
     if (!found.ok) return sendMissing(res)
     const params = new URLSearchParams(query)
     return sendPublicFile(req, res, found.source, {
-      original: original || params.has('orig'),
+      original: repo || original || params.has('orig'),
       compression,
       version: requestVersion(query),
       headers,
     })
+  }
+
+  async function repoFile(raw: string) {
+    const missing = { ok: false as const, status: 404 as const, error: copyOf(frameMediaCopy).notInProject }
+    if (!isFrameFilePath(raw) || !isFrameViewerFile(raw) || !mediaKindOfPath(raw)) return missing
+    const found = await statPublicFile(options.repoDir, raw)
+    return found.ok ? found : missing
   }
 
   const mediaQueue = new JobQueue()
@@ -116,16 +126,14 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
     if (!isFrameFilePath(raw))
       return { ok: false as const, status: 404 as const, error: copyOf(frameMediaCopy).notInProject }
     const found = await statPublicFile(projectDir, raw)
-    return found.ok && !isFrameFile(found.source.rel)
+    return found.ok && !isFrameViewerFile(found.source.rel)
       ? { ok: false as const, status: 404 as const, error: copyOf(frameMediaCopy).notInProject }
       : found
   }
   const prefix = dir === ROOT_ENGINE_DIR ? '' : `${dir}/`
   const located = (raw: string, root: MediaRoot) => {
     if (root === 'public') return fileIn(raw)
-    return raw.startsWith(prefix) && raw.length > prefix.length
-      ? fileIn(raw.slice(prefix.length))
-      : Promise.resolve({ ok: false as const, status: 400 as const, error: OUTSIDE_FRAME() })
+    return raw.startsWith(prefix) && raw.length > prefix.length ? fileIn(raw.slice(prefix.length)) : repoFile(raw)
   }
   const media: MediaApi = {
     waveform: async (raw, root) => {
@@ -170,12 +178,13 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
 
 export function frameStaticPath(inner: string, slug: string) {
   const { pathname, query } = splitUrl(inner)
-  for (const [name, original] of [
-    [FRAME_STATIC_PATH, false],
-    [FRAME_ORIGINAL_PATH, true],
+  for (const [name, original, repo] of [
+    [FRAME_STATIC_PATH, false, false],
+    [FRAME_ORIGINAL_PATH, true, false],
+    [FRAME_REPO_PATH, true, true],
   ] as const) {
     const prefix = `/${slug}/${name}/`
-    if (pathname.startsWith(prefix)) return { rawPath: pathname.slice(prefix.length), query, original }
+    if (pathname.startsWith(prefix)) return { rawPath: pathname.slice(prefix.length), query, original, repo }
   }
   return null
 }

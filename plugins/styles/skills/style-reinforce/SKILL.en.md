@@ -14,7 +14,7 @@ Some of the feedback the user gives while making videos only holds for that vide
 
 - The user has said the same thing twice or more (in different words counts too), or said "always like this from now on" or "every video needs it", or the same kind of change was undone as a whole round twice or more, or the same item checked against the usage failed on several panels or shots
 - First tell whether it applies to the style in general:
-  - Holds only for this video (this video's script, materials, the content of some shot; the user said "this one" or "here"): write it into this engine's whole-storyboard style notes with the storyboard plugin's update_storyboard (`style.notes`), or for one panel only into that panel's style notes with update_panel; don't propose it
+  - Holds only for this video (this video's script, materials, the content of some shot; the user said "this one" or "here"): write it into this engine's storyboard style notes with the storyboard plugin's update_storyboard (`style.notes`); don't propose it
   - Holds for every video using this style (colours, type, pacing, layout, transitions, thresholds to check): propose it
   - When unsure, ask the user one question and hold off proposing
 - Before proposing, look at this style with list_style_proposals: don't propose again what the user declined, even reworded; don't repeat what's already waiting to be adopted; don't propose what the usage already says
@@ -30,12 +30,12 @@ Some of the feedback the user gives while making videos only holds for that vide
 - Give rules and check items a tier (`tier`): what the user called a must or a never, check items and brand pieces are `must`; practices and defaults the user approved are `prefer`; feel and what to learn from are `reference`. When unsure use `prefer`; the user can change it when adopting
 - Changing existing text: `find` copies the passage exactly as get_usage gives it, `text` is the replacement; to remove a passage, `text` is an empty string; to insert after a sentence, `find` is that sentence and `text` is that sentence plus the new line; to only add at the end of the section, leave out `find`
 - When it disagrees with a chapter of the materials, write `conflict` (which chapter, what the materials say); the adopted text automatically gets "differs from that chapter in the materials; this takes precedence", so don't write it in `text`
-- An example (`example`) is a keyframe the user approved or a frame from a rendered video; a counter-example (`counter`) is a keyframe or frame the user rejected, with a caption saying "Don't do this:" and why. Point to the image with `example`: `shot` is a shot ID in the storyboard (add `version` when it was an older version of that shot that was rejected), `file` is an image or video in the project (add `at`, in seconds, for a video)
+- An example (`example`) is a keyframe the user approved or a frame from a rendered video; a counter-example (`counter`) is a keyframe or frame the user rejected, with a caption saying "Don't do this:" and why. Point to the image with `example`: `shot` is a shot ID in the shot list (add `version` when it was an older version of that shot that was rejected), `file` is an image or video in the project (add `at`, in seconds, for a video)
 - Changing or removing an existing example or counter-example: `find` is the example ID (`examples` in get_style; adopted example proposals carry `exampleId` in list_style_proposals), `text` is the new caption or an empty string to remove it, with no `example`; examples from the materials can only have their caption changed
 - `reason`, one or two sentences: why it applies to the style in general (how many times it was said, on which panels)
 - `sources`, at least one per item, which the user can open:
   - `message`: which message from the user, `label` quoting it, `link` to that chat `/t/<chat ID>` (not needed when it's the current chat)
-  - `feedback`: a comment on the storyboard or a keyframe, `label` giving the panel, shot and comment, `link` copied from the address the storyboard tools return
+  - `feedback`: a comment on the storyboard, the shot list or a keyframe, `label` giving the panel or shot number and the comment, `link` copied from the address the storyboard or shot list tools return
   - `undo`: which round was undone as a whole, `label` giving the note written when undoing, `link` to that chat (as above)
   - `check`: which item failed against the usage (the editor's check_video), `label` saying which panels failed and the measured values
   - `render`: which rendered version

@@ -1,8 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { PanelView, ShotView } from '../../../shared/api'
+import type { PanelView } from '../../../shared/api'
 import type { Cells } from './cell-edit'
+import type { PanelShots } from './shot-ranges'
 
 vi.hoisted(() => {
   const page = Object.assign(new EventTarget(), { location: new URL('http://localhost/') })
@@ -11,28 +12,7 @@ vi.hoisted(() => {
 })
 
 const { PanelList } = await import('./panel-list')
-const { pickAllOf } = await import('./select-all')
-
-function shot(id: string, patch: Partial<ShotView> = {}): ShotView {
-  return {
-    id,
-    number: '1.1',
-    version: 1,
-    picture: '4-ab12cd',
-    by: 'agent',
-    at: 0,
-    lines: [],
-    motion: '',
-    transition: '',
-    hasHtml: false,
-    frame: 'f',
-    refs: [],
-    versions: 1,
-    build: null,
-    design: { status: 'designed', changes: [], details: [] },
-    ...patch,
-  }
-}
+const { pickAllOf } = await import('@dfs/ui/lib/select-all')
 
 function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
   return {
@@ -42,19 +22,11 @@ function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
     by: 'agent',
     at: 0,
     lines: [],
-    seconds: null,
     visual: '',
-    style: { styleIds: [], notes: '' },
-    layers: [],
     materials: [],
-    usedRefs: [],
     notes: '',
-    refs: [],
     versions: 1,
-    build: null,
-    design: { status: 'designed', changes: [], details: [] },
-    uncovered: [],
-    shots: [],
+    unread: null,
     ...patch,
   }
 }
@@ -78,11 +50,15 @@ const panels = [
     visual: long,
     notes: long,
     materials: Array.from({ length: 16 }, (_, at) => material(`m${at}`)),
-    shots: [shot('p1_s1', { lines: ['p1_1'], motion: long }), shot('p1_s2', { number: '1.2' })],
   }),
   panel('p2', { lines: [{ id: 'p2_1', text: '短的口播' }] }),
-  panel('p3', { seconds: 3, materials: [material('m99')] }),
+  panel('p3', { materials: [material('m99')] }),
 ]
+
+const SHOTS: Record<string, PanelShots> = {
+  p1: { ids: ['s1', 's2'], first: 1, last: 2 },
+  p2: { ids: [], first: 0, last: 0 },
+}
 
 const cells: Cells = {
   editing: null,
@@ -92,28 +68,28 @@ const cells: Cells = {
   save: async () => null,
 }
 
-function table(selected: readonly string[], disabled = false) {
+function table(
+  selected: readonly string[],
+  disabled = false,
+  focused: string | null = null,
+  unread: readonly string[] = [],
+) {
   return renderToStaticMarkup(
     createElement(PanelList, {
       panels,
       all: panels,
-      shotsOf: (item: PanelView) => item.shots,
+      shotsOf: (item: PanelView) => SHOTS[item.id] ?? null,
       width: 1080,
       height: 1920,
-      current: null,
+      focused,
+      unread: new Set(unread),
       selected: new Set(selected),
-      pickAll: pickAllOf(
-        panels.length,
-        panels.filter((item) => selected.includes(item.id)).length,
-        selected.filter((id) => !panels.some((item) => item.id === id)).length,
-      ),
+      pickAll: pickAllOf(panels.length, selected.length, 0),
       marked: new Map(),
-      highlight: null,
-      expanded: new Set(['p1']),
       disabled,
       cells: { ...cells, disabled },
-      onExpand: () => undefined,
       onPick: () => undefined,
+      onFocus: () => undefined,
       onMenu: () => undefined,
       onDialog: () => undefined,
       onSelect: () => undefined,
@@ -129,11 +105,10 @@ function withoutSelection(markup: string) {
   return markup
     .replace(/base-ui-[\w-]+/g, 'base-ui')
     .replace(
-      / (aria-pressed|aria-checked|aria-label="(全选|全部取消选择)"|data-selected|data-checked|data-unchecked|data-indeterminate|checked)(="[^"]*")?/g,
+      / (aria-pressed|aria-checked|aria-current|aria-label="(全选|全部取消选择)"|data-selected|data-focused|data-checked|data-unchecked|data-indeterminate|checked)(="[^"]*")?/g,
       '',
     )
     .replace(/<span data-slot="checkbox-indicator".*?<\/svg><\/span>/g, '')
-    .replace(/ bg-accent\/60/g, '')
 }
 
 describe('分镜表选中只是高亮', () => {
@@ -142,12 +117,12 @@ describe('分镜表选中只是高亮', () => {
   it.each([
     ['单选一条', ['p1']],
     ['单选另一条', ['p2']],
-    ['单选一个镜头', ['p1_s1']],
-    ['加选几条和镜头', ['p1', 'p3', 'p1_s2']],
-    ['框选或连续选中一段', ['p1', 'p1_s1', 'p1_s2', 'p2', 'p3']],
+    ['加选几条', ['p1', 'p3']],
+    ['框选或连续选中一段', ['p1', 'p2', 'p3']],
     ['表头全选', ['p1', 'p2', 'p3']],
-  ])('%s时各行的排版和没选时一样', (_, selected) => {
-    const picked = table(selected)
+    ['勾上一条、焦点在另一条', ['p1'], 'p2'],
+  ])('%s时各行的排版和没选时一样', (_, selected, focused?: string) => {
+    const picked = table(selected, false, focused ?? null)
     expect(picked).not.toBe(plain)
     expect(withoutSelection(picked)).toBe(withoutSelection(plain))
   })
@@ -160,6 +135,27 @@ describe('分镜表选中只是高亮', () => {
   })
 })
 
+describe('未读', () => {
+  const rows = (markup: string) => markup.match(/<li [^>]*data-row-item[^>]*>/g) ?? []
+
+  it('未读的行带竖条和"已改"，焦点项带描边', () => {
+    const markup = table([], false, 'p2', ['p1', 'p3'])
+    const unread = rows(markup).filter((row) => row.includes(' data-unread="'))
+    expect(unread.map((row) => /data-panel="([^"]+)"/.exec(row)?.[1])).toEqual(['p1', 'p3'])
+    expect(markup.match(/data-testid="row-unread"/g)).toHaveLength(2)
+    expect(rows(markup).filter((row) => row.includes(' data-focused="'))).toHaveLength(1)
+  })
+})
+
+describe('落在哪几个镜头', () => {
+  it('有镜头的写镜头几到几，没落入的写明，镜头表没读到时不写', () => {
+    const markup = table([])
+    expect(markup).toContain('第 1–2 个镜头')
+    expect(markup.match(/data-testid="shots-link"/g)).toHaveLength(1)
+    expect(markup.match(/data-testid="shots-none"/g)).toHaveLength(1)
+  })
+})
+
 describe('表头全选框', () => {
   const head = (selected: readonly string[]) =>
     table(selected).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
@@ -168,7 +164,6 @@ describe('表头全选框', () => {
     expect(head([])).toContain('aria-checked="false"')
     expect(head([])).toContain('aria-label="全选"')
     expect(head(['p2'])).toContain('aria-checked="mixed"')
-    expect(head(['p1_s1'])).toContain('aria-checked="mixed"')
     expect(head(['p1', 'p2', 'p3'])).toContain('aria-checked="true"')
     expect(head(['p1', 'p2', 'p3'])).toContain('aria-label="全部取消选择"')
   })
@@ -194,19 +189,18 @@ describe('口播格里的录音段', () => {
     createElement(PanelList, {
       panels: voiced,
       all: voiced,
-      shotsOf: () => [],
+      shotsOf: () => null,
       width: 1080,
       height: 1920,
-      current: null,
+      focused: null,
+      unread: new Set<string>(),
       selected: new Set<string>(),
       pickAll: pickAllOf(1, 0, 0),
       marked: new Map(),
-      highlight: null,
-      expanded: new Set<string>(),
       disabled: false,
       cells,
-      onExpand: () => undefined,
       onPick: () => undefined,
+      onFocus: () => undefined,
       onMenu: () => undefined,
       onDialog: () => undefined,
       onSelect: () => undefined,

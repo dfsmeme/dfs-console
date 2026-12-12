@@ -1,5 +1,5 @@
+import { cn } from '@dfs/ui/lib/utils'
 import { useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { type ErrorLocation, locateError, locationText } from './error-location'
 
 export function useErrorLocation(error: unknown, repoDir: string | null) {

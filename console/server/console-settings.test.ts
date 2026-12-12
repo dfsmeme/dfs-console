@@ -111,7 +111,7 @@ describe('设置的接口', () => {
     expect(res.status).toBe(401)
   })
 
-  it('列出基础分区的三项、当前值和来源；主题、模板不在设置里', async () => {
+  it('列出基础分区的各项、当前值和来源；主题、模板不在设置里', async () => {
     const { c, cookie } = await start()
     const snapshot = await client(c, cookie).get<SettingsSnapshot>('/api/settings')
     expect(snapshot.sections[0]).toEqual({ id: 'general', title: { zh: '基础', en: 'General' }, problem: null })
@@ -120,7 +120,9 @@ describe('设置的接口', () => {
       'console.tailnet',
       'console.lanDirect',
       'console.language',
+      'console.autoTitles',
     ])
+    expect(info(snapshot, 'console.autoTitles')).toMatchObject({ value: true, source: 'default', note: null })
     expect(info(snapshot, 'console.lanDirect')).toMatchObject({ value: false, source: 'default', note: null })
     expect(info(snapshot, 'console.newProjectsDir')).toMatchObject({
       source: 'default',

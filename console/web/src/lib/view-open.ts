@@ -21,6 +21,7 @@ import {
 import { viewOpenCopy } from '../copy/lib/view-open'
 import { THREAD_WINDOW_STATUS } from './child-threads'
 import { CLIMB_WINDOW_STATUS } from './climbs'
+import { FILE_WINDOW_STATUS, FILES_WINDOW_STATUS } from './project-files/open'
 import { pagePath, panelUrl, parseRoute, projectPath, TAB_KEY_QUERY, TAB_QUERY } from './routes'
 import type { OpenRequest } from './view-bridge'
 import { isViewTab, type TabLabel, tabIdOf } from './work-panel'
@@ -36,6 +37,13 @@ export type OpenOutcome =
   | { ok: true; kind: 'panel'; tab: string; params: string; label: TabLabel | null }
   | { ok: true; kind: 'navigate'; path: string }
   | { ok: false; error: string }
+
+const CONSOLE_WINDOWS: readonly PluginWindowStatus[] = [
+  THREAD_WINDOW_STATUS,
+  CLIMB_WINDOW_STATUS,
+  FILES_WINDOW_STATUS,
+  FILE_WINDOW_STATUS,
+]
 
 export const WINDOWS_NOT_READY = (): string => copyOf(viewOpenCopy).pluginsNotLoaded
 
@@ -173,8 +181,7 @@ export function openTargetOf(
   projectPlugins: readonly PluginStatus[] | null,
   globalPlugins: readonly PluginStatus[] | null,
 ): OpenTarget | null {
-  if (pluginId === CONSOLE_MCP_NAME)
-    return { scope: 'project', panel: true, sidebar: null, windows: [THREAD_WINDOW_STATUS, CLIMB_WINDOW_STATUS] }
+  if (pluginId === CONSOLE_MCP_NAME) return { scope: 'project', panel: true, sidebar: null, windows: CONSOLE_WINDOWS }
   const known = [...(globalPlugins ?? []), ...(projectPlugins ?? [])].find((plugin) => plugin.pluginId === pluginId)
   if (known) return { scope: known.scope, panel: known.panel, sidebar: known.sidebar, windows: known.windows }
   return projectPlugins === null && project ? { scope: 'project', panel: true, sidebar: null, windows: null } : null
@@ -198,9 +205,10 @@ export function viewLinkProblem(
 export function viewLinkIcon(request: OpenRequest | null, plugins: readonly PluginStatus[]) {
   if (!request) return null
   if (request.plugin === CONSOLE_MCP_NAME)
-    return request.window === CLIMB_WINDOW_STATUS.id.slice(CONSOLE_MCP_NAME.length + 1)
-      ? CLIMB_WINDOW_STATUS.icon
-      : THREAD_WINDOW_STATUS.icon
+    return (
+      CONSOLE_WINDOWS.find((window) => window.id === windowId(CONSOLE_MCP_NAME, request.window ?? null))?.icon ??
+      THREAD_WINDOW_STATUS.icon
+    )
   const plugin = plugins.find((candidate) => candidate.pluginId === request.plugin)
   const window = plugin?.windows.find((candidate) => candidate.id === windowId(request.plugin, request.window ?? null))
   return window?.icon ?? plugin?.icon ?? null

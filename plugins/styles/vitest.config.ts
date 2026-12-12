@@ -8,6 +8,6 @@ export default defineConfig({
   test: {
     globalSetup: ['../../scripts/test-tmpdir.ts'],
     include: ['server/**/*.test.ts', 'shared/**/*.test.ts', 'web/src/**/*.test.ts'],
-    css: { include: [/index\.css/] },
+    css: { include: [/(index|theme)\.css/] },
   },
 })

@@ -1,4 +1,4 @@
-import { Badge, type BadgeProps } from '@/components/ui/badge'
+import { Badge, type BadgeProps } from '@dfs/ui/components/ui/badge'
 
 export type Tone = 'muted' | 'info' | 'warning' | 'danger' | 'success'
 

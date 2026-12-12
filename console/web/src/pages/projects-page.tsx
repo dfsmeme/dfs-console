@@ -1,8 +1,18 @@
 import { copyOf } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ContextMenuItem } from '@dfs/ui/components/ui/context-menu'
+import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@dfs/ui/components/ui/table'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   Copy,
   Ellipsis,
   ExternalLink,
+  Filter,
   FolderKanban,
   FolderOpen,
   FolderPlus,
@@ -11,9 +21,8 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EmptyArea, FailureArea, LoadingArea } from '@/components/empty-area'
-import { ErrorText } from '@/components/error-text'
 import {
   copyWithToast,
   ItemMenu,
@@ -26,14 +35,10 @@ import { ContentFrame } from '@/components/shell/app-shell'
 import { ContentPage } from '@/components/shell/content-header'
 import type { PageActionItem } from '@/components/shell/page-actions'
 import { ProjectBadge } from '@/components/shell/project-badge'
-import { Button } from '@/components/ui/button'
-import { ContextMenuItem } from '@/components/ui/context-menu'
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@/components/ui/menu'
-import { Spinner } from '@/components/ui/spinner'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { toastManager } from '@/components/ui/toast'
+import { useShowProjectThreads } from '@/components/shell/project-menu'
+import { ThreadStatus } from '@/components/shell/thread-list'
 import { forgetRemovedProjects } from '@/components/work-panel/use-work-panel'
+import { useAttentionNow } from '@/lib/attention-clock'
 import { formatRelative } from '@/lib/format'
 import { ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
@@ -43,8 +48,9 @@ import { DIR_SHARE, type ProjectTableLayout, projectTableLayout, showsHeader } f
 import { openAddProject, removeProject, useProjectList } from '@/lib/projects'
 import { Link, navigate, useMediaQuery } from '@/lib/router'
 import { draftPath, projectPath } from '@/lib/routes'
+import { type ProjectThreadCount, projectThreadCounts } from '@/lib/thread-list'
+import { useThreads } from '@/lib/threads'
 import { useArmedConfirm } from '@/lib/use-armed-confirm'
-import { cn } from '@/lib/utils'
 import type { ProjectList, ProjectSummary } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
 import { projectHint, projectLabel, shownTitle } from '../../../shared/project-title'
@@ -122,11 +128,13 @@ function ProjectRow({
   project,
   home,
   layout,
+  threads,
   onRemoved,
 }: {
   project: ProjectSummary
   home: string | null
   layout: ProjectTableLayout
+  threads: ProjectThreadCount | undefined
   onRemoved: () => void
 }) {
   const tx = useCopy(projectsPageCopy)
@@ -148,7 +156,7 @@ function ProjectRow({
               <TriangleAlert className="size-4 text-warning" />
             </span>
           ) : (
-            <ProjectBadge project={project} className="size-7 text-[10px]" />
+            <ProjectBadge project={project} className="size-7 rounded-[6px] text-[10px]" />
           )}
           <div className="min-w-0 flex-1">
             {project.problem ? (
@@ -195,6 +203,11 @@ function ProjectRow({
           </span>
         </TableCell>
       ) : null}
+      {layout.threads ? (
+        <TableCell className="px-3 py-3 text-muted-foreground tabular-nums leading-normal" data-project-threads>
+          <ThreadCount threads={threads} />
+        </TableCell>
+      ) : null}
       {layout.opened ? (
         <TableCell className="px-3 py-3 text-muted-foreground leading-normal">{opened}</TableCell>
       ) : null}
@@ -205,10 +218,27 @@ function ProjectRow({
   )
 }
 
+function ThreadCount({ threads }: { threads: ProjectThreadCount | undefined }) {
+  if (!threads?.count && !threads?.urgent) return <span aria-hidden="true">—</span>
+  return (
+    <span className="flex items-center gap-1.5">
+      <span>{threads.count}</span>
+      {threads.urgent ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <ThreadStatus kind={threads.urgent} />
+          <span>{threads.urgentCount}</span>
+        </>
+      ) : null}
+    </span>
+  )
+}
+
 const PROJECT_MENU_ICONS: Record<ProjectMenuAction, LucideIcon> = {
   open: FolderOpen,
   'open-tab': ExternalLink,
   'new-thread': SquarePen,
+  'only-project': Filter,
   'copy-path': Copy,
   remove: Trash2,
   delete: Trash2,
@@ -267,11 +297,13 @@ function ProjectMenuContent({
 }) {
   const tx = useCopy(projectsPageCopy)
 
+  const showThreads = useShowProjectThreads()
   const project = list.projects.find((candidate) => candidate.id === menu.target)
   if (!project) return null
   const run = (action: ProjectMenuAction) => {
     if (action === 'open') navigate(projectPath(project.id))
     else if (action === 'new-thread') navigate(draftPath(project.id))
+    else if (action === 'only-project') showThreads(project.id)
     else if (action === 'copy-path') copyWithToast(project.dir, tx.projectPath)
     else if (action === 'delete') openDeleteProject(project.id)
   }
@@ -370,6 +402,9 @@ function ProjectsTable({ list, onRemoved }: { list: ProjectList; onRemoved: () =
   const wide = useMediaQuery(WIDE_QUERY)
   const [box, width] = useWidth<HTMLDivElement>()
   const layout = projectTableLayout(width, !wide)
+  const { threads } = useThreads()
+  const now = useAttentionNow(threads)
+  const counts = useMemo(() => projectThreadCounts(threads, now), [threads, now])
   const { menu, close } = useItemMenu(PROJECT_MENU_ATTR, parseProject)
   return (
     <div ref={box} className="max-w-300" data-projects-box>
@@ -389,6 +424,7 @@ function ProjectsTable({ list, onRemoved }: { list: ProjectList; onRemoved: () =
         <colgroup>
           <col />
           {layout.dir ? <col style={{ width: `${DIR_SHARE * 100}%` }} /> : null}
+          {layout.threads ? <col className="w-24" /> : null}
           {layout.opened ? <col className="w-32" /> : null}
           <col className="w-28" />
         </colgroup>
@@ -401,6 +437,11 @@ function ProjectsTable({ list, onRemoved }: { list: ProjectList; onRemoved: () =
               {layout.dir ? (
                 <TableHead scope="col" className="px-3">
                   {tx.folder}
+                </TableHead>
+              ) : null}
+              {layout.threads ? (
+                <TableHead scope="col" className="px-3">
+                  {tx.threads}
                 </TableHead>
               ) : null}
               {layout.opened ? (
@@ -416,7 +457,14 @@ function ProjectsTable({ list, onRemoved }: { list: ProjectList; onRemoved: () =
         ) : null}
         <TableBody>
           {list.projects.map((project) => (
-            <ProjectRow key={project.id} project={project} home={list.home} layout={layout} onRemoved={onRemoved} />
+            <ProjectRow
+              key={project.id}
+              project={project}
+              home={list.home}
+              layout={layout}
+              threads={counts.get(project.id)}
+              onRemoved={onRemoved}
+            />
           ))}
         </TableBody>
       </Table>

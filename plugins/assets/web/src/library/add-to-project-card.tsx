@@ -1,15 +1,16 @@
 import { type AssetConflict, copyOf, ENGINE_NAMES, engineDirLabel, listSeparator } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@dfs/ui/components/ui/field'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
 import { CircleCheck, FolderInput, FolderTree, OctagonX, Plus, TriangleAlert } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
 import { PathText } from '@/components/path-text'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Card, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Spinner } from '@/components/ui/spinner'
 import {
   type AssetPlaces,
   addToProject,
@@ -20,7 +21,6 @@ import {
 } from '@/lib/api'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import { addToProjectCardCopy } from '../copy/library/add-to-project-card'
-import { useCopy } from '../lib/language'
 import {
   ADD_BUSY,
   ADD_FORM,

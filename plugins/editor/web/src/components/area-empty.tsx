@@ -1,9 +1,9 @@
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentProps, ReactNode } from 'react'
 import { FailureDetail } from '@/components/failure-detail'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Spinner } from '@/components/ui/spinner'
-import { useRevealed } from '@/lib/loading-delay'
-import { cn } from '@/lib/utils'
 
 export function AreaEmpty({
   icon,

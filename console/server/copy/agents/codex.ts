@@ -14,6 +14,7 @@ export const codexCopy = bilingual({
     closed: 'codex app-server 已关闭',
     turnRunning: '上一轮尚未结束',
     noTurnStart: 'Codex 未响应 turn/start',
+    oneShotTimeout: '起标题超时',
     noTurnSteer: 'Codex 未响应 turn/steer',
     noSkillRoots: 'Codex 未响应 skills/extraRoots/set',
     noThreadStart: 'Codex 未响应 thread/start',
@@ -26,6 +27,17 @@ export const codexCopy = bilingual({
     authTimeout: '检查 Codex 登录状态超时',
     modelsTimeout: '列出 Codex 模型超时',
     checkFailed: '检查 Codex 状态失败，请点“重新检查”重试',
+    preparing: 'Codex 正在整理本机会话记录（首次或升级后），可能要几分钟',
+    preparingTurn: 'Codex 准备中',
+    preparedTurn: 'Codex 准备好了',
+    startup: {
+      backfillBusy: '另一个 Codex 进程在整理本机会话记录，等它做完（最多约 15 分钟）再试',
+      locked: '别的 Codex 进程占着工作台的本地数据：关掉多开的工作台后点“重新检查”',
+      damaged: 'Codex 的本地库损坏了：点“重新检查”让它重建，会重新整理会话记录',
+      quiet: 'Codex 启动时 60 秒没有动静，已停下：点“重新检查”重试',
+      tooLong: 'Codex 整理会话记录 10 分钟还没做完，让它在后台接着做：过几分钟点“重新检查”',
+      exited: 'Codex 启动时退出了：点“重新检查”重试，还不行看详情里的报错',
+    },
   },
   en: {
     notInstalled:
@@ -41,6 +53,7 @@ export const codexCopy = bilingual({
     closed: 'codex app-server closed',
     turnRunning: "The previous turn hasn't finished",
     noTurnStart: "Codex didn't respond to turn/start",
+    oneShotTimeout: 'Title generation timed out',
     noTurnSteer: "Codex didn't respond to turn/steer",
     noSkillRoots: "Codex didn't respond to skills/extraRoots/set",
     noThreadStart: "Codex didn't respond to thread/start",
@@ -53,5 +66,19 @@ export const codexCopy = bilingual({
     authTimeout: 'Checking the Codex sign-in timed out',
     modelsTimeout: 'Listing Codex models timed out',
     checkFailed: 'Checking Codex failed. Click "Check again" to retry',
+    preparing: 'Codex is organizing local chat history (first run or after an update). This may take a few minutes',
+    preparingTurn: 'Codex is getting ready',
+    preparedTurn: 'Codex is ready',
+    startup: {
+      backfillBusy:
+        'Another Codex process is organizing local chat history. Try again when it finishes (up to about 15 minutes)',
+      locked:
+        'Another Codex process is using the console\'s local data. Close extra consoles, then click "Check again"',
+      damaged: 'Codex\'s local database is damaged. Click "Check again" to rebuild it and reorganize chat history',
+      quiet: 'Codex showed no activity for 60 seconds while starting and was stopped. Click "Check again" to retry',
+      tooLong:
+        'Codex is still organizing chat history after 10 minutes and keeps going in the background. Click "Check again" in a few minutes',
+      exited: 'Codex exited while starting. Click "Check again" to retry, or see the details',
+    },
   },
 })

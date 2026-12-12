@@ -17,6 +17,7 @@ import {
   windowId,
   withSubject,
 } from '@dfs/contracts'
+import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -27,7 +28,6 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { assetPublicPath } from '../shared/asset-manifest.ts'
 import { GRAB_LIMIT, type GrabArgs, type Grabbed, type GrabbedFrame } from './agent-frames.ts'
-import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { assetTargetOf } from './asset-places.ts'
 import { CHECK_VIDEO, type CheckTools, callCheckTool, checkTool } from './checks/tool.ts'

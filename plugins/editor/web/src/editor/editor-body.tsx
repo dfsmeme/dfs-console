@@ -1,8 +1,8 @@
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, useCallback, useState } from 'react'
 import { readStored, storageKeys, writeStored } from '@/lib/storage'
-import { cn } from '@/lib/utils'
 import { editorBodyCopy } from '../copy/editor/editor-body'
-import { useCopy } from '../lib/language'
 import {
   DIVIDER_HEIGHT,
   sheetShareAfter,

@@ -13,7 +13,7 @@ export function frameMediaProject(
     publicDir: root ? '' : project.dir,
     staticPath: `${slug}/static`,
     originalStaticPath: `${slug}/static-orig`,
-    repoFilesPath: `${slug}/static-orig`,
+    repoFilesPath: `${slug}/repo-files`,
     frameDir: project.dir,
   }
 }

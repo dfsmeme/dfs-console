@@ -980,7 +980,7 @@ export class Orchestrator implements OrchestrationHooks {
   rename(callerId: string, input: { threadId?: string; title: string }) {
     const caller = this.#thread(callerId)
     const target = this.#thread(input.threadId?.trim() || caller.id)
-    const renamed = this.#conversations.rename(target.id, input.title ?? '')
+    const renamed = this.#conversations.rename(target.id, input.title ?? '', 'agent')
     return { threadId: renamed.id, title: renamed.title }
   }
 

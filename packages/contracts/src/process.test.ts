@@ -187,6 +187,16 @@ describe('结束进程树', () => {
     expect(taskkillPath({})).toBe('C:\\Windows\\System32\\taskkill.exe')
   })
 
+  it('Windows 上 force 为 false 时 taskkill 不加 /F', () => {
+    const runs: string[][] = []
+    const run = (_file: string, args: string[]) => {
+      runs.push(args)
+      return 0
+    }
+    expect(killProcessTree(42, 'SIGTERM', { platform: 'win32', env: winEnv, run, force: false })).toBe(true)
+    expect(runs).toEqual([['/PID', '42', '/T']])
+  })
+
   it('Windows 上信号 0 只看进程在不在，不调 taskkill', () => {
     const run = () => {
       throw new Error('不该调')

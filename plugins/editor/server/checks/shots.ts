@@ -1,5 +1,6 @@
 import type { StoryboardPanelBrief } from '@dfs/contracts'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
+import type { EditorBoard } from '../../shared/panels.ts'
 import { checksText } from '../agent-text/checks.ts'
 import type { CodeSpan, Composition } from './types.ts'
 
@@ -19,8 +20,14 @@ export interface ShotGroup {
   panelId: string | null
   shotId: string | null
   number: string | null
+  panels: GroupPanel[]
   from: number
   to: number
+}
+
+export interface GroupPanel {
+  id: string
+  number: number
 }
 
 export interface Span {
@@ -28,32 +35,41 @@ export interface Span {
   to: number
 }
 
-interface Match {
-  panel: StoryboardPanelBrief
-  number: number
-  shot: { id: string; number: string } | null
-}
+type Match =
+  | { kind: 'shot'; id: string; number: number; panels: GroupPanel[] }
+  | { kind: 'panel'; panel: StoryboardPanelBrief; number: number }
 
-function matchesOf(panels: readonly StoryboardPanelBrief[] | null) {
+function matchesOf(board: EditorBoard | null) {
   const byId = new Map<string, Match>()
-  ;(panels ?? []).forEach((panel, index) => {
-    byId.set(panel.id, { panel, number: index + 1, shot: null })
-    for (const shot of panel.shots ?? [])
-      if (!byId.has(shot.id))
-        byId.set(shot.id, { panel, number: index + 1, shot: { id: shot.id, number: shot.number } })
+  const numbers = new Map<string, number>()
+  ;(board?.panels ?? []).forEach((panel, index) => {
+    numbers.set(panel.id, index + 1)
+    byId.set(panel.id, { kind: 'panel', panel, number: index + 1 })
   })
+  for (const shot of board?.shots ?? [])
+    if (!byId.has(shot.id))
+      byId.set(shot.id, {
+        kind: 'shot',
+        id: shot.id,
+        number: shot.number,
+        panels: shot.panels.flatMap((id) => {
+          const number = numbers.get(id)
+          return number ? [{ id, number }] : []
+        }),
+      })
   return byId
 }
 
 function describe(code: string, marker: boolean, match: Match | undefined) {
-  if (match?.shot)
+  if (match?.kind === 'shot')
     return {
       kind: 'shot' as const,
-      title: say().k191(match.shot.number, match.shot.id),
-      short: match.shot.number,
-      panelId: match.panel.id,
-      shotId: match.shot.id,
-      number: match.shot.number,
+      title: say().k191(match.number, match.id),
+      short: String(match.number),
+      panelId: match.panels[0]?.id ?? null,
+      shotId: match.id,
+      number: String(match.number),
+      panels: match.panels,
     }
   if (match)
     return {
@@ -63,6 +79,7 @@ function describe(code: string, marker: boolean, match: Match | undefined) {
       panelId: match.panel.id,
       shotId: null,
       number: String(match.number),
+      panels: [{ id: match.panel.id, number: match.number }],
     }
   return {
     kind: 'code' as const,
@@ -71,13 +88,14 @@ function describe(code: string, marker: boolean, match: Match | undefined) {
     panelId: null,
     shotId: null,
     number: null,
+    panels: [],
   }
 }
 
 export function shotGroups(
   composition: Composition,
   spans: readonly CodeSpan[],
-  panels: readonly StoryboardPanelBrief[] | null,
+  board: EditorBoard | null,
 ): ShotGroup[] {
   const total = composition.duration
   const sorted = spans
@@ -95,11 +113,12 @@ export function shotGroups(
         panelId: null,
         shotId: null,
         number: null,
+        panels: [],
         from: 0,
         to: total,
       },
     ]
-  const matches = matchesOf(panels)
+  const matches = matchesOf(board)
   const groups: ShotGroup[] = []
   const keys = new Set<string>()
   let cursor = 0
@@ -114,6 +133,7 @@ export function shotGroups(
       panelId: null,
       shotId: null,
       number: null,
+      panels: [],
       from,
       to,
     })
@@ -142,11 +162,25 @@ export function shotGroups(
 
 export type ScopePick = { ok: true; groups: ShotGroup[]; whole: boolean } | { ok: false; error: string }
 
-function normalize(value: string) {
-  return value
-    .trim()
-    .replace(/^(?:\u955c\u5934|shot)\s*/i, '')
-    .replace(/^(?:\u7b2c\s*(\d+)\s*\u6761|panel\s*(\d+))$/i, '$1$2')
+const SHOT_WORDS = /^(?:\u7b2c\s*(\d+)\s*\u4e2a\u955c\u5934|(?:\u955c\u5934|shot)\s*(\d+))$/i
+const PANEL_WORDS = /^(?:\u7b2c\s*(\d+)\s*\u6761(?:\u5206\u955c)?|panel\s*(\d+))$/i
+
+function hitsOf(groups: readonly ShotGroup[], raw: string) {
+  const value = raw.trim()
+  const shot = SHOT_WORDS.exec(value)
+  if (shot) return groups.filter((group) => group.kind === 'shot' && group.number === (shot[1] ?? shot[2]))
+  const panel = PANEL_WORDS.exec(value)
+  if (panel) {
+    const number = Number(panel[1] ?? panel[2])
+    return groups.filter((group) => group.panels.some((item) => item.number === number))
+  }
+  return groups.filter(
+    (group) =>
+      group.code === value ||
+      group.shotId === value ||
+      group.panels.some((item) => item.id === value) ||
+      (group.kind === 'shot' && group.number === value),
+  )
 }
 
 export function pickScope(groups: readonly ShotGroup[], wanted: readonly string[] | null): ScopePick {
@@ -154,15 +188,7 @@ export function pickScope(groups: readonly ShotGroup[], wanted: readonly string[
   const picked = new Set<ShotGroup>()
   const unknown: string[] = []
   for (const raw of wanted) {
-    const value = normalize(raw)
-    const hits = groups.filter(
-      (group) =>
-        group.code === value ||
-        group.shotId === value ||
-        group.panelId === value ||
-        group.number === value ||
-        (group.number !== null && group.kind === 'shot' && group.number.split('.')[0] === value),
-    )
+    const hits = hitsOf(groups, raw)
     if (hits.length) for (const hit of hits) picked.add(hit)
     else unknown.push(raw)
   }

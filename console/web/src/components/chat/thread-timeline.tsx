@@ -7,6 +7,16 @@ import {
   listSeparator,
   localized,
 } from '@dfs/contracts'
+import { ErrorDetail, ErrorText } from '@dfs/ui/components/error-text'
+import { PathText } from '@dfs/ui/components/path-text'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Card } from '@dfs/ui/components/ui/card'
+import { ChatBubble } from '@dfs/ui/components/ui/chat/chat-bubble'
+import { ChatMessage } from '@dfs/ui/components/ui/chat/chat-message'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   Brain,
   ChevronDown,
@@ -33,21 +43,12 @@ import {
   X,
 } from 'lucide-react'
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { PathText } from '@/components/path-text'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import { ChatBubble } from '@/components/ui/chat/chat-bubble'
-import { ChatMessage } from '@/components/ui/chat/chat-message'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Spinner } from '@/components/ui/spinner'
-import { turnErrorText } from '@/lib/error-text'
+import { failureDetail, failureText } from '@/lib/error-text'
 import { shownCards } from '@/lib/handoff'
 import { changedFilesHeading } from '@/lib/path-parts'
 import { Link } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
-import type { TimelineEntry } from '@/lib/thread-state'
+import type { TimelineEntry, TurnRow } from '@/lib/thread-state'
 import {
   type ApprovalTimelineEntry,
   foldLabel,
@@ -57,7 +58,6 @@ import {
   type WaitingFor,
 } from '@/lib/timeline-rows'
 import { undoNoteSummary, undoNoteText, undoneNotice } from '@/lib/undo-note'
-import { cn } from '@/lib/utils'
 import { contextSummary } from '@/lib/view-bridge'
 import {
   firstSentence,
@@ -73,14 +73,15 @@ import {
   workCategory,
   workIssues,
 } from '@/lib/work-log'
-import type { CardItem, FileChange, ItemStatus, ThreadItem } from '../../../../shared/api'
+import type { AgentFailure, CardItem, FileChange, ItemStatus, ThreadItem } from '../../../../shared/api'
 import { CLIMB_WINDOW } from '../../../../shared/climbs'
 import { threadTimelineCopy } from '../../copy/components/chat/thread-timeline'
+import { errorTextCopy } from '../../copy/lib/error-text'
 import { useCopy } from '../../lib/language'
 import { ApprovalActions } from './approval-actions'
 import { CHAT_MENU_OPEN, CHAT_MENU_ROW, useChatMenu } from './chat-menu'
 import { ClimbCard } from './climb-card'
-import { CodexErrorAction } from './codex-error-action'
+import { CodexErrorAction, FailureActionButton } from './codex-error-action'
 import { DiffBlock } from './diff-block'
 import { DiffStatLabel } from './diff-stat-label'
 import { HandoffCardView } from './handoff-card'
@@ -748,7 +749,12 @@ function ItemView({
     case 'notice':
       return (
         <Notice tone={item.tone}>
-          <ErrorText text={item.text} />
+          <ErrorText text={item.failure ? failureText(item.text, item.failure) : item.text} />
+          {item.failure?.action ? (
+            <span className="mt-1.5 flex">
+              <FailureActionButton action={item.failure.action} />
+            </span>
+          ) : null}
         </Notice>
       )
   }
@@ -1166,16 +1172,22 @@ export function ThreadTimeline({
   rows,
   responding,
   undoableTurn,
+  continueTurn,
   running,
   onRespond,
   onToggleTurn,
+  onContinue,
+  onStopRetry,
 }: {
   rows: TimelineRow[]
   responding: ReadonlySet<string>
   undoableTurn: string | null
+  continueTurn: string | null
   running: boolean
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
+  onContinue: () => void
+  onStopRetry: () => void
 }) {
   return (
     <div className="flex min-w-0 flex-col">
@@ -1189,9 +1201,12 @@ export function ThreadTimeline({
             row={row}
             responding={responding}
             undoableTurn={undoableTurn}
+            continueTurn={continueTurn}
             running={running}
             onRespond={onRespond}
             onToggleTurn={onToggleTurn}
+            onContinue={onContinue}
+            onStopRetry={onStopRetry}
           />
         </div>
       ))}
@@ -1203,16 +1218,22 @@ function RowView({
   row,
   responding,
   undoableTurn,
+  continueTurn,
   running,
   onRespond,
   onToggleTurn,
+  onContinue,
+  onStopRetry,
 }: {
   row: TimelineRow
   responding: ReadonlySet<string>
   undoableTurn: string | null
+  continueTurn: string | null
   running: boolean
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
+  onContinue: () => void
+  onStopRetry: () => void
 }) {
   if (row.kind === 'working')
     return <WorkingRow startedAt={row.startedAt} waitingSince={row.waitingSince} waitingFor={row.waitingFor} />
@@ -1239,13 +1260,108 @@ function RowView({
     case 'undone':
       return <Notice tone="info">{undoneNotice(entry.paths.length, entry.plugins, entry.kept)}</Notice>
     case 'turn':
-      return entry.event.type === 'interrupted' ? (
-        <Notice tone="info">{stoppedLabel([entry.event.reason])}</Notice>
-      ) : (
-        <Notice tone="error">
-          <ErrorText text={turnErrorText(entry.event.error)} />
-          <CodexErrorAction text={entry.event.error} />
-        </Notice>
+      return (
+        <TurnRowView
+          entry={entry}
+          canContinue={entry.turnId === continueTurn}
+          onContinue={onContinue}
+          onStopRetry={onStopRetry}
+        />
       )
   }
+}
+
+function TurnRowView({
+  entry,
+  canContinue,
+  onContinue,
+  onStopRetry,
+}: {
+  entry: Extract<TimelineEntry, { kind: 'turn' }>
+  canContinue: boolean
+  onContinue: () => void
+  onStopRetry: () => void
+}) {
+  const { event } = entry
+  switch (event.type) {
+    case 'interrupted':
+      return <Notice tone="info">{stoppedLabel([event.reason])}</Notice>
+    case 'retrying':
+      return <RetryingRow event={event} at={entry.at} onStopRetry={onStopRetry} />
+    case 'completed':
+      return event.failure ? (
+        <RecoveredRow error={event.error ?? ''} failure={event.failure} retries={event.retries ?? 0} />
+      ) : null
+    case 'failed': {
+      const action = event.failure?.action ?? null
+      const continuable = canContinue && event.failure?.kind !== 'contextWindow'
+      return (
+        <Notice tone="error">
+          <ErrorText text={failureText(event.error, event.failure, event.retries)} />
+          {event.failure ? null : <CodexErrorAction text={event.error} />}
+          {action || continuable ? (
+            <span className="mt-1.5 flex flex-wrap gap-2">
+              {action ? <FailureActionButton action={action} /> : null}
+              {continuable ? (
+                <Button size="xs" variant="outline" onClick={onContinue} data-turn-continue>
+                  {copyOf(errorTextCopy).continue}
+                </Button>
+              ) : null}
+            </span>
+          ) : null}
+        </Notice>
+      )
+    }
+  }
+}
+
+function RetryingRow({
+  event,
+  at,
+  onStopRetry,
+}: {
+  event: Extract<TurnRow, { type: 'retrying' }>
+  at: number
+  onStopRetry: () => void
+}) {
+  const copy = useCopy(errorTextCopy)
+  const now = useNow(event.waiting)
+  const seconds = Math.max(0, Math.ceil((at + event.delayMs - now) / 1000))
+  return (
+    <WorkLogRow
+      wrapLabel
+      data-turn-retrying
+      icon={<Spinner className="size-3.5 text-muted-foreground" aria-hidden="true" />}
+      label={
+        <span className="block text-muted-foreground">
+          {event.waiting ? copy.retryIn(seconds, event.attempt, event.max) : copy.retrying(event.attempt, event.max)}
+          <ErrorDetail detail={failureDetail(event.error, event.failure, event.attempt - 1)} />
+        </span>
+      }
+      trailing={
+        event.waiting ? (
+          <Button size="xs" variant="ghost" onClick={onStopRetry} data-turn-stop-retry>
+            {copy.stopRetry}
+          </Button>
+        ) : null
+      }
+    />
+  )
+}
+
+function RecoveredRow({ error, failure, retries }: { error: string; failure: AgentFailure; retries: number }) {
+  const copy = useCopy(errorTextCopy)
+  return (
+    <WorkLogRow
+      wrapLabel
+      data-turn-recovered
+      icon={<Info className="size-3.5 text-muted-foreground" />}
+      label={
+        <span className="block text-muted-foreground text-xs">
+          {copy.recovered(retries)}
+          <ErrorDetail detail={failureDetail(error, failure, retries)} />
+        </span>
+      }
+    />
+  )
 }

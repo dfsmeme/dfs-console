@@ -1,0 +1,21 @@
+@custom-variant sm {
+  @media (width >= 48rem) {
+    &:where(:root:not([data-layout]) *) {
+      @slot;
+    }
+  }
+  &:where([data-layout="desktop"] *) {
+    @slot;
+  }
+}
+
+@custom-variant max-sm {
+  @media (width < 48rem) {
+    &:where(:root:not([data-layout]) *) {
+      @slot;
+    }
+  }
+  &:where([data-layout="mobile"] *) {
+    @slot;
+  }
+}

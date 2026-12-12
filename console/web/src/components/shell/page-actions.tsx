@@ -1,5 +1,8 @@
 import type { PageAction, PageActionDot } from '@dfs/contracts'
 import { parens } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   Download,
   FolderInput,
@@ -13,9 +16,6 @@ import {
 } from 'lucide-react'
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { pluginIcon } from '@/components/plugin-icon'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { cn } from '@/lib/utils'
 import { pageActionsCopy } from '../../copy/components/shell/page-actions'
 import { useCopy } from '../../lib/language'
 

@@ -1,3 +1,4 @@
+import uiTheme from '@dfs/ui/theme.css?raw'
 import { compile } from 'tailwindcss'
 import tailwindIndex from 'tailwindcss/index.css?raw'
 import { describe, expect, it } from 'vitest'
@@ -6,7 +7,11 @@ import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout, LAYOUT_ATTRIBUTE } fr
 
 async function buildCss(candidates: string[]) {
   const compiler = await compile(indexCss, {
-    loadStylesheet: async (id) => ({ path: id, base: '', content: id === 'tailwindcss' ? tailwindIndex : '' }),
+    loadStylesheet: async (id) => ({
+      path: id,
+      base: '',
+      content: id === 'tailwindcss' ? tailwindIndex : id === '@dfs/ui/theme.css' ? uiTheme : '',
+    }),
   })
   return compiler.build(candidates).replace(/\s+/g, ' ')
 }
@@ -39,21 +44,7 @@ describe('视图布局', () => {
   })
 })
 
-describe('组件尺寸的断点认布局', () => {
-  it('宽屏布局一律用 sm 的尺寸，单独打开时按窗口宽度在 768 换', async () => {
-    const css = await buildCss(['sm:h-8'])
-    expect(css).toContain('.sm\\:h-8:where([data-layout="desktop"] *) { height:')
-    expect(css).toMatch(/@media \(width >= 48rem\) \{ \.sm\\:h-8:where\(:root:not\(\[data-layout\]\) \*\) \{/)
-    expect(css).not.toContain('data-layout="mobile"')
-  })
-
-  it('手机布局一律用 max-sm 的尺寸，单独打开时按窗口宽度在 768 换', async () => {
-    const css = await buildCss(['max-sm:hidden'])
-    expect(css).toContain('.max-sm\\:hidden:where([data-layout="mobile"] *) { display: none;')
-    expect(css).toMatch(/@media \(width < 48rem\) \{ \.max-sm\\:hidden:where\(:root:not\(\[data-layout\]\) \*\) \{/)
-    expect(css).not.toContain('data-layout="desktop"')
-  })
-
+describe('风格自己的断点', () => {
   it('素材自己的排列（wide、narrow）只看实际宽度', async () => {
     const css = await buildCss(['wide:flex-1', 'narrow:hidden'])
     expect(css).toMatch(/@media \(width >= 40rem\) \{ \.wide\\:flex-1 \{/)

@@ -1,4 +1,5 @@
 import { copyOf, HostEvent, LANGUAGE_CHANGED_EVENT, setAmbientLanguage } from '@dfs/contracts'
+import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { type Context, Hono } from 'hono'
 import {
   type EditorSettings,
@@ -9,10 +10,11 @@ import {
   type StillFailure,
 } from '../shared/api.ts'
 import type { LocalCacheCheckResponse } from '../shared/local-cache.ts'
-import { agentLanguageMiddleware } from './agent-language.ts'
 import { assetRoutes, type ProjectAssetsApi } from './asset-routes.ts'
 import { type ClimbViews, climbViewRoutes } from './climb/view.ts'
 import { appCopy } from './copy/app.ts'
+import { effectRoutes } from './effects.ts'
+import type { HostClient } from './host-client.ts'
 import type { Installer } from './install.ts'
 import { parseCheckRequest } from './local-cache.ts'
 import { type PanelsSource, panelRoutes, storyboardPanels } from './panels.ts'
@@ -59,6 +61,7 @@ export interface AppDeps {
   renders?: () => RendersApi | null
   panels?: PanelsSource
   climbs?: ClimbViews | null
+  host?: HostClient | null
 }
 
 const NO_PROJECT = (): string => copyOf(appCopy).cantOpenInstall
@@ -161,6 +164,7 @@ export function createApp(deps: AppDeps) {
       renderRoutes(() => deps.renders?.() ?? null),
     )
     .route('/panels', panelRoutes(deps.panels ?? storyboardPanels(null, async () => null)))
+    .route('/effects', effectRoutes(deps.host ?? null))
     .route('/climbs', climbViewRoutes(deps.climbs ?? null))
     .get('/still', async (c) => {
       const stills = deps.stills?.()

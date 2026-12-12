@@ -1,5 +1,4 @@
-import { copyOf } from '@dfs/contracts'
-import { withDetail } from '../../../shared/error-detail'
+import { copyOf, withDetail } from '@dfs/contracts'
 import { requestCopy } from '../copy/lib/request'
 import { appUrl } from './app-url'
 

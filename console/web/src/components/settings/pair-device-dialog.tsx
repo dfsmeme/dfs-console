@@ -1,9 +1,7 @@
 import { localized } from '@dfs/contracts'
-import { QrCode, RotateCw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogClose,
@@ -12,10 +10,12 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
-import { Radio, RadioGroup } from '@/components/ui/radio-group'
-import { Spinner } from '@/components/ui/spinner'
+} from '@dfs/ui/components/ui/dialog'
+import { Label } from '@dfs/ui/components/ui/label'
+import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { QrCode, RotateCw, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { api } from '@/lib/api'
 import { ADDRESS_LABELS, AUDIENCE_LABELS, pairingExpiry, qrSvgDataUrl } from '@/lib/pairing'
 import type { PairingLink, PairingOffer } from '../../../../shared/api'

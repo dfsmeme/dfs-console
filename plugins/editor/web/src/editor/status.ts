@@ -153,11 +153,12 @@ export function localCacheEntry(state: LocalCacheState): StatusEntry | null {
     }
   }
   const { snapshot } = state
-  if (snapshot.total === 0 && !snapshot.problem) return null
+  if (snapshot.total === 0 && snapshot.onDemand === 0 && !snapshot.problem) return null
   const progress = progressOf(snapshot.stored, snapshot.total)
   const detail = [
     copyOf(statusCopy).cached(snapshot.stored, snapshot.total),
     copyOf(statusCopy).browserCache(formatBytes(snapshot.bytes), formatBytes(snapshot.maxBytes)),
+    snapshot.onDemand ? copyOf(statusCopy).onDemand(snapshot.onDemand) : '',
     snapshot.downloading ? copyOf(statusCopy).caching(decoded(snapshot.downloading)) : '',
     snapshot.persistence === 'transient' ? copyOf(statusCopy).notPersistent : '',
     snapshot.problem ?? '',

@@ -1,8 +1,5 @@
 import { copyOf } from '@dfs/contracts'
-import { FilePlus, X } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { FileDropArea } from '@/components/file-drop-area'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogDescription,
@@ -11,11 +8,15 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { FilePlus, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { useHostModal } from '@/lib/host'
 import { effectView, navigate } from '@/lib/view-state'
 import { ErrorAlert } from '@/library/error-alert'
@@ -30,7 +31,6 @@ import {
   type EffectDraftDetail,
 } from '../../../shared/effects'
 import { newEffectCopy } from '../copy/effects/new-dialog'
-import { useCopy } from '../lib/language'
 import { addEffectOriginal, createEffectDraft, discardEffectDraft } from './api'
 import { handEffectToAssistant } from './curating'
 

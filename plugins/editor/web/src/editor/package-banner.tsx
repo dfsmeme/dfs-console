@@ -1,10 +1,10 @@
+import { Alert, AlertAction, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { TriangleAlert } from 'lucide-react'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { usePackageHash } from '@/lib/api'
 import type { ProjectInfo } from '../../../shared/api'
 import { packageBannerCopy } from '../copy/editor/package-banner'
-import { useCopy } from '../lib/language'
 
 export function PackageBanner({ project }: { project: ProjectInfo }) {
   const copy = useCopy(packageBannerCopy)

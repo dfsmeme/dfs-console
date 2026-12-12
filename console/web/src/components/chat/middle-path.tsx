@@ -1,5 +1,5 @@
+import { cn } from '@dfs/ui/lib/utils'
 import { pathParts } from '@/lib/path-parts'
-import { cn } from '@/lib/utils'
 
 export function MiddlePath({ path, className }: { path: string; className?: string }) {
   const { head, tail } = pathParts(path)

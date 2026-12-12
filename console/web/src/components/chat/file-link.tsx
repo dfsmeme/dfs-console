@@ -1,7 +1,8 @@
-import { windowId } from '@dfs/contracts'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { copyText } from '@dfs/ui/lib/clipboard'
+import { cn } from '@dfs/ui/lib/utils'
 import { File, FileCode, FileImage, FilePlay, FileVolume, Folder, type LucideIcon } from 'lucide-react'
 import { Children, isValidElement, type ReactNode, useState } from 'react'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   copiedPath,
   type FileLinkKind,
@@ -9,14 +10,11 @@ import {
   fileLinkHint,
   fileLinkKind,
   fileLinkLabel,
-  fileOpenRequest,
 } from '@/lib/file-links'
-import { copyText, useLocatedFile } from '@/lib/located-files'
+import { useLocatedFile } from '@/lib/located-files'
+import { openProjectFile, projectFileHref, projectFileOpenRequest } from '@/lib/project-files/open'
 import { useProjectEntry } from '@/lib/project-plugins'
 import { navigate } from '@/lib/router'
-import { panelUrl, projectPath } from '@/lib/routes'
-import { cn } from '@/lib/utils'
-import { openViewRequest } from '@/lib/view-bridge'
 import { fileLinkCopy } from '../../copy/components/chat/file-link'
 import { useCopy } from '../../lib/language'
 import { CHAT_MENU_LINK, useChatMenu } from './chat-menu'
@@ -79,14 +77,14 @@ export function FileLink({
   const [hinting, setHinting] = useState(false)
   const text = plainText(children)
   const label = text === null ? children : fileLinkLabel(text, href, link)
-  const request = fileOpenRequest(plugins, projectId, file)
+  const request = projectFileOpenRequest(plugins, projectId, file)
   const menu = useChatMenu({ kind: 'file-link', link })
 
-  if (request && file?.state === 'file') {
-    const tab = windowId(request.plugin, request.window ?? null)
+  if (request && (file?.state === 'file' || file?.state === 'dir')) {
+    const seen = file.state === 'file' ? file.path : null
     return (
       <a
-        href={panelUrl(projectPath(projectId), '', { tab, key: file.path, view: null })}
+        href={projectFileHref(projectId, request)}
         data-file-link="open"
         {...menu}
         title={file.path}
@@ -95,7 +93,7 @@ export function FileLink({
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
           event.preventDefault()
           const href = event.currentTarget.getAttribute('href')
-          if (openViewRequest(owner, request) !== null && href) navigate(href)
+          if (openProjectFile(owner, projectId, request, seen) !== null && href) navigate(href)
         }}
       >
         <ChipIcon kind={fileLinkKind(file.path, file)} />
@@ -106,8 +104,9 @@ export function FileLink({
 
   const copy = async () => {
     const fresh = file?.state === 'missing' || file === null ? await refresh() : file
-    const nextRequest = fileOpenRequest(plugins, projectId, fresh)
-    if (nextRequest && openViewRequest(owner, nextRequest) === null) return
+    const nextRequest = projectFileOpenRequest(plugins, projectId, fresh)
+    const seen = fresh?.state === 'file' ? fresh.path : null
+    if (nextRequest && openProjectFile(owner, projectId, nextRequest, seen) === null) return
     const ok = await copyText(copiedPath(fresh, link))
     setCopied(ok ? 'ok' : 'failed')
     setHinting(true)

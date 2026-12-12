@@ -1,8 +1,8 @@
 import { type LineTake, segmentText, takeSeconds } from '@dfs/contracts'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Headphones, Play } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { takeButtonCopy } from '../copy/board/take-button'
-import { useCopy } from '../lib/language'
 
 export function TakeButton({ take, name, onPlay }: { take: LineTake; name: string; onPlay: () => void }) {
   const copy = useCopy(takeButtonCopy)

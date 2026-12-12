@@ -4,9 +4,9 @@ import {
   HostProjects,
   HostThread,
   hostThreadPath,
-  STORYBOARD_PLUGIN_ID,
-  STORYBOARD_SNAPSHOTS_PATH,
-  StoryboardSnapshotResponse,
+  SHOTLIST_PLUGIN_ID,
+  SHOTLIST_SNAPSHOTS_PATH,
+  ShotListSnapshotResponse,
 } from '@dfs/contracts'
 import type { CurationThreadState } from '../shared/api.ts'
 import { originsCopy } from './copy/origins.ts'
@@ -16,7 +16,9 @@ import { projectRef } from './uses.ts'
 export const ORIGIN_TIMEOUT_MS = 5000
 export const SNAPSHOT_TIMEOUT_MS = 60_000
 
-export type SnapshotResult = { ok: true; bytes: Buffer; mimeType: string } | { ok: false; error: string }
+export type SnapshotResult =
+  | { ok: true; bytes: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }
+  | { ok: false; error: string }
 
 export interface Origins {
   threadTitle(threadId: string): Promise<string | null>
@@ -68,13 +70,13 @@ export class HostOrigins implements Origins {
 
   async snapshot(projectId: string, shot: string, version: number | null): Promise<SnapshotResult> {
     try {
-      const res = await this.#host.callPlugin(projectId, STORYBOARD_PLUGIN_ID, STORYBOARD_SNAPSHOTS_PATH, {
+      const res = await this.#host.callPlugin(projectId, SHOTLIST_PLUGIN_ID, SHOTLIST_SNAPSHOTS_PATH, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ shot, version }),
         signal: AbortSignal.timeout(SNAPSHOT_TIMEOUT_MS),
       })
-      const parsed = StoryboardSnapshotResponse.safeParse(await res.json().catch(() => null))
+      const parsed = ShotListSnapshotResponse.safeParse(await res.json().catch(() => null))
       if (!parsed.success) return { ok: false, error: copyOf(originsCopy).noKeyframe(res.status) }
       if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
       return { ok: true, bytes: Buffer.from(parsed.data.data, 'base64'), mimeType: parsed.data.mimeType }

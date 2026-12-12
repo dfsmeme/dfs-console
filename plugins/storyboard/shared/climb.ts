@@ -10,13 +10,6 @@ export const CLIMB_CAPTURE_PATH = 'api/climb/capture'
 export const CLIMB_WHY_LIMIT = 600
 export const CLIMB_ACTION = (): string => copyOf(climbCopy).climb
 
-export interface DraftShot {
-  id: string | null
-  lines: string[]
-  motion: string
-  transition: string
-}
-
 export interface DraftMaterial {
   id: string | null
   what: string
@@ -27,10 +20,8 @@ export interface DraftPanel {
   from: string[]
   name: string
   lines: string[]
-  seconds: number | null
   visual: string
   materials: DraftMaterial[]
-  shots: DraftShot[]
   why: string
 }
 
@@ -39,16 +30,6 @@ export type ItemKind = (typeof ITEM_KINDS)[number]
 
 export const DECISIONS = ['adopted', 'rejected'] as const
 export type Decision = (typeof DECISIONS)[number]
-
-export interface ProposalShotView {
-  id: string | null
-  number: string
-  lines: string[]
-  seconds: number | null
-  motion: string
-  transition: string
-  hasKeyframe: boolean
-}
 
 export interface ProposalMaterialView {
   id: string | null
@@ -62,17 +43,13 @@ export interface ProposalPanelView {
   name: string
   lines: string[]
   seconds: number | null
-  fixedSeconds: boolean
   visual: string
   materials: ProposalMaterialView[]
-  shots: ProposalShotView[]
 }
 
 export interface ItemEdit {
   name?: string
   visual?: string
-  seconds?: number | null
-  shots?: Record<string, { motion?: string; transition?: string }>
 }
 
 export type ItemEdits = Record<string, ItemEdit>

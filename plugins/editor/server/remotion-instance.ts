@@ -5,6 +5,10 @@ import type { Duplex } from 'node:stream'
 import type { EngineProject } from '@dfs/contracts'
 import { copyOf, listSeparator } from '@dfs/contracts'
 import { builtPageHtml, missingPluginBuild, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { type AuthConfig, loopbackHeaders } from '@dfs/plugin-server/auth'
+import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventHub } from '@dfs/plugin-server/events'
+import { isUnder, linkedPackageDir, splitUrl, storeRootOf, viteAllowList } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { createLogger, createServer as createViteServer, type Plugin } from 'vite'
 import type { EnginesState, MediaRoot, ProjectAssetsState, ServerEvent } from '../shared/api.ts'
@@ -14,14 +18,11 @@ import { mediaKindOfPath } from '../shared/media-files.ts'
 import { RENDER_OUT_PATH } from '../shared/renders.ts'
 import { createApp, type MediaApi, type StillApi } from './app.ts'
 import type { ProjectAssetsApi } from './asset-routes.ts'
-import { type AuthConfig, loopbackHeaders } from './auth.ts'
 import type { RemotionCapture } from './checks/remotion.ts'
 import type { ClimbViews } from './climb/view.ts'
 import { CompressionManager } from './compression/manager.ts'
 import { requestVersion, sendPublicFile } from './compression/serve.ts'
 import { remotionInstanceCopy } from './copy/remotion-instance.ts'
-import { EventSockets, routeUpgrade } from './event-socket.ts'
-import { EventHub } from './events.ts'
 import { describeFailure } from './frames/bundle-problems.ts'
 import { FrameGrabber } from './frames/grabber.ts'
 import type { HostClient } from './host-client.ts'
@@ -46,7 +47,6 @@ import {
 import type { RenderManager } from './renders/manager.ts'
 import { type RendersApi, serveRenderOut } from './renders/routes.ts'
 import { describeRepo, detectPackageManager, installedVersion } from './repo.ts'
-import { isUnder, linkedPackageDir, splitUrl, storeRootOf, viteAllowList } from './routing.ts'
 import { compressionConfigOf, type EditorSettingsStore } from './settings.ts'
 import { resolvePublicPath, sendFile, sendMissing, statPublicFile } from './static.ts'
 import { ThumbnailMaker } from './thumbnails.ts'
@@ -310,6 +310,7 @@ export async function openRemotion(
     renders: () => context.renders.api,
     panels: context.panels,
     climbs: context.climbs,
+    host: context.hostClient,
   })
   const handleApi = getRequestListener(app.fetch)
 
@@ -345,6 +346,7 @@ export async function openRemotion(
           editorDir,
           storeRootOf(editorDir),
           linkedPackageDir(editorDir, '@dfs/contracts'),
+          linkedPackageDir(editorDir, '@dfs/ui'),
           layout?.remotionDir ?? null,
           viteCacheDir,
         ]),

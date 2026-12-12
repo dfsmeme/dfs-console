@@ -1,4 +1,19 @@
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { Alert, AlertAction, AlertDescription } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
+import {
+  ComposerActionGroup,
+  ComposerActions,
+  Composer as ComposerFrame,
+  ComposerInput,
+  ComposerSubmit,
+  type ComposerValue,
+  getComposerText,
+} from '@dfs/ui/components/ui/composer'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { isFileDrag } from '@dfs/ui/lib/file-drop-guard'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ArrowUp,
   ChevronRight,
@@ -25,19 +40,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/ui/collapsible'
-import {
-  ComposerActionGroup,
-  ComposerActions,
-  Composer as ComposerFrame,
-  ComposerInput,
-  ComposerSubmit,
-  type ComposerValue,
-  getComposerText,
-} from '@/components/ui/composer'
-import { Spinner } from '@/components/ui/spinner'
 import {
   type ApprovalDraft,
   type ApprovalKind,
@@ -51,7 +53,7 @@ import {
   initialApprovalDraft,
   textChanged,
 } from '@/lib/composer-mode'
-import { isFileDrag, splitTransfer } from '@/lib/file-drop'
+import { splitTransfer } from '@/lib/file-drop'
 import { insertText } from '@/lib/file-paths'
 import {
   addHandoff,
@@ -68,7 +70,6 @@ import {
 import { modelCapabilities, type PickerChoice, traitsForNewChoice } from '@/lib/model-picker'
 import { navigate } from '@/lib/router'
 import { providerSectionId, settingsPath } from '@/lib/settings-sections'
-import { cn } from '@/lib/utils'
 import { appendComposerText, type ViewCompose } from '@/lib/view-bridge'
 import type { ShownContext } from '@/lib/view-context'
 import type { ApprovalDecision, ComposerDefaults, ProviderStatus, ThreadSummary } from '../../../../shared/api'
@@ -218,9 +219,19 @@ function StopButton({ onStop }: { onStop: () => Promise<void> }) {
   )
 }
 
-function ComposerAlert({ icon, action, children }: { icon: ReactNode; action: ReactNode; children: ReactNode }) {
+function ComposerAlert({
+  icon,
+  action,
+  children,
+  variant = 'warning',
+}: {
+  icon: ReactNode
+  action?: ReactNode
+  children: ReactNode
+  variant?: 'warning' | 'info'
+}) {
   return (
-    <Alert variant="warning" className="mx-auto mb-2 w-full max-w-(--chat-content-max-width) px-3 py-2 text-xs">
+    <Alert variant={variant} className="mx-auto mb-2 w-full max-w-(--chat-content-max-width) px-3 py-2 text-xs">
       {icon}
       <AlertDescription className="text-foreground leading-relaxed">{children}</AlertDescription>
       <AlertAction>{action}</AlertAction>
@@ -257,6 +268,14 @@ function ProviderProblem({
       }
     >
       {status.problem}
+    </ComposerAlert>
+  )
+}
+
+function ProviderPreparing({ status }: { status: ProviderStatus }) {
+  return (
+    <ComposerAlert variant="info" icon={<Spinner aria-hidden="true" />}>
+      <span data-provider-preparing>{status.preparing}</span>
     </ComposerAlert>
   )
 }
@@ -392,6 +411,17 @@ function ViewContextLine({ context }: { context: ShownContext }) {
   )
 }
 
+const SNIPPET_MAX = 60
+
+export function draftSnippet(text: string, cardTitle: string) {
+  const line =
+    text
+      .split('\n')
+      .find((each) => each.trim())
+      ?.trim() ?? cardTitle.trim()
+  return line.length > SNIPPET_MAX ? line.slice(0, SNIPPET_MAX) : line
+}
+
 function placeholderFor(mode: ComposerMode, cards: HandoffDraft[], inThread: boolean, question: boolean) {
   if (mode === 'decline') return question ? copyOf(composerCopy).phSkip : copyOf(composerCopy).phDecline
   if (cards.some((card) => card.pick)) return copyOf(composerCopy).phRequest
@@ -453,6 +483,7 @@ export function Composer({
   projectId = null,
   fileTarget,
   dropActive = false,
+  takeText,
 }: {
   thread: ThreadSummary | null
   choice: ComposerChoice | null
@@ -469,11 +500,12 @@ export function Composer({
   refreshing: boolean
   composeTarget?: RefObject<ComposeTarget | null>
   viewContext?: ShownContext | null
-  onContent?: (content: { text: boolean; cards: number }) => void
+  onContent?: (content: { text: boolean; cards: number; snippet: string }) => void
   mini?: boolean
   projectId?: string | null
   fileTarget?: RefObject<FileTarget | null>
   dropActive?: boolean
+  takeText?: RefObject<(() => string) | null>
 }) {
   const copy = useCopy(composerCopy)
   const fileCopy = useCopy(fileReceiverCopy)
@@ -492,6 +524,20 @@ export function Composer({
     return true
   }, [])
   const textareaRef = useComposeTarget(composeTarget, setText, addCard)
+  const textRef = useRef(text)
+  textRef.current = text
+  useEffect(() => {
+    if (!takeText) return
+    const take = () => {
+      const taken = textRef.current
+      setText('')
+      return taken
+    }
+    takeText.current = take
+    return () => {
+      if (takeText.current === take) takeText.current = null
+    }
+  }, [takeText])
   const caret = useRef<number | null>(null)
   const insertPaths = useCallback(
     (addition: string) => {
@@ -507,7 +553,7 @@ export function Composer({
     },
     [textareaRef],
   )
-  const files = useFileReceiver({ projectId, cardsRef, addCard, insertText: insertPaths })
+  const files = useFileReceiver({ projectId, thread, cardsRef, addCard, insertText: insertPaths })
   const picker = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
     const at = caret.current
@@ -540,9 +586,10 @@ export function Composer({
   const hasText = text.trim().length > 0
   const onContentRef = useRef(onContent)
   onContentRef.current = onContent
+  const snippet = draftSnippet(text, cards[0]?.title ?? '')
   useEffect(() => {
-    onContentRef.current?.({ text: hasText, cards: cards.length })
-  }, [hasText, cards.length])
+    onContentRef.current?.({ text: hasText, cards: cards.length, snippet })
+  }, [hasText, cards.length, snippet])
   const outcomeOf = (id: string | null): ApprovalOutcome => (id ? (approvalOutcomes[id] ?? null) : null)
   const live = approvalChanged(draft, approvalId, hasText, outcomeOf(draft.approvalId))
   const mode = composerMode(live, running, approvalKind)
@@ -649,6 +696,8 @@ export function Composer({
     <div className={cn('shrink-0', !mini && 'px-4 pb-3')} data-composer-mini={mini || undefined}>
       {status && disabled ? (
         <ProviderDisabled status={status} inThread={thread !== null} />
+      ) : status?.preparing ? (
+        <ProviderPreparing status={status} />
       ) : status && !ready && status.problem ? (
         <ProviderProblem status={status} refreshing={refreshing} onRefresh={onRefreshProviders} />
       ) : null}

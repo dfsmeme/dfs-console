@@ -1,7 +1,7 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { copyText } from '@dfs/ui/lib/clipboard'
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { copyText } from '@/lib/located-files'
 import { copyButtonCopy } from '../../copy/components/settings/copy-button'
 import { useCopy } from '../../lib/language'
 

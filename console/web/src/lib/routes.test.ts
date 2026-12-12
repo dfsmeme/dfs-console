@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   conversationPath,
   draftPath,
+  filesPath,
   isConversationRoute,
   pagePath,
   panelSearch,
@@ -123,5 +124,14 @@ describe('withSearch', () => {
   it('去掉一项，没有剩下的就不带问号', () => {
     expect(withSearch('/t/a', '?v=1', { v: null })).toBe('/t/a')
     expect(withSearch('/t/a', '', { t: null })).toBe('/t/a')
+  })
+})
+
+describe('文件整页', () => {
+  it('/files 带不带工程都认', () => {
+    expect(parseRoute('/files', '?project=prj_1')).toEqual({ kind: 'files', projectId: 'prj_1' })
+    expect(parseRoute('/files/')).toEqual({ kind: 'files', projectId: null })
+    expect(filesPath('prj_1')).toBe('/files?project=prj_1')
+    expect(filesPath(null)).toBe('/files')
   })
 })

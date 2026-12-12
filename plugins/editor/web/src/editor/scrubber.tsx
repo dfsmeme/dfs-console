@@ -1,6 +1,6 @@
+import { useCopy } from '@dfs/ui/lib/language'
 import { type PointerEvent, useRef, useSyncExternalStore } from 'react'
 import { scrubberCopy } from '../copy/editor/scrubber'
-import { useCopy } from '../lib/language'
 import type { FrameStore } from './frame-store'
 import { timecode } from './timecode'
 

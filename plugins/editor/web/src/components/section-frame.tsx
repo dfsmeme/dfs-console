@@ -1,6 +1,6 @@
+import { Frame, FrameHeader, FramePanel } from '@dfs/ui/components/ui/frame'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentProps } from 'react'
-import { Frame, FrameHeader, FramePanel } from '@/components/ui/frame'
-import { cn } from '@/lib/utils'
 
 export function SectionFrame({ className, ...props }: ComponentProps<typeof Frame>) {
   return <Frame className={cn('rounded-xl border bg-background p-0', className)} {...props} />

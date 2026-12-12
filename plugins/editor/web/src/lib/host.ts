@@ -17,10 +17,10 @@ import {
   type ViewRequest,
   type ViewTheme,
 } from '@dfs/contracts'
+import { createModalStack } from '@dfs/ui/lib/host-modal'
+import { followHostLocale } from '@dfs/ui/lib/language'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
-import { createModalStack } from './host-modal'
-import { followHostLocale } from './language'
 import { applyBottomInset, applyViewLayout, DEFAULT_VIEW_LAYOUT, hostBottomInset, hostLayout } from './view-layout'
 
 export const embedded = window.parent !== window

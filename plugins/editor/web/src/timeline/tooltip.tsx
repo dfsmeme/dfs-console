@@ -1,5 +1,5 @@
+import { Tooltip, TooltipPopup } from '@dfs/ui/components/ui/tooltip'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
-import { Tooltip, TooltipPopup } from '@/components/ui/tooltip'
 
 interface Tip {
   x: number

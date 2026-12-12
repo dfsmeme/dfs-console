@@ -9,6 +9,7 @@ import {
   StyleId,
   setAmbientLanguage,
 } from '@dfs/contracts'
+import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { Hono } from 'hono'
 import {
   type AdoptBody,
@@ -39,7 +40,6 @@ import {
   type UsesResponse,
 } from '../shared/api.ts'
 import { sectionList } from '../shared/sections.ts'
-import { agentLanguageMiddleware } from './agent-language.ts'
 import { readHead } from './blobs.ts'
 import { appCopy } from './copy/app.ts'
 import { type DraftSide, type Drafts, NO_DRAFT } from './drafts.ts'

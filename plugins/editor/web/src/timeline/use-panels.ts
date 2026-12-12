@@ -1,11 +1,11 @@
-import type { StoryboardPanelBrief } from '@dfs/contracts'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { appUrl } from '@/lib/app-url'
 import { useHostVisible } from '@/lib/host'
-import { PANELS_POLL_MS, type PanelsResponse } from '../../../shared/panels'
-import { type CodeSpan, matchPanels, type PanelSpan } from './panels'
+import { type EditorBoard, PANELS_POLL_MS, type PanelsResponse } from '../../../shared/panels'
+import { type MotionMark, motionRows, motionSegments } from './motions'
+import { type CodeSpan, matchPanels, type PanelSpan, type RulerRow, rulerRows } from './panels'
 
-let panels: StoryboardPanelBrief[] | null = null
+let board: EditorBoard | null = null
 let text = 'null'
 let stopped = false
 let timer: ReturnType<typeof setTimeout> | null = null
@@ -13,11 +13,11 @@ let polling = 0
 let busy = false
 const listeners = new Set<() => void>()
 
-function publish(next: StoryboardPanelBrief[] | null) {
+function publish(next: EditorBoard | null) {
   const nextText = JSON.stringify(next)
   if (nextText === text) return
   text = nextText
-  panels = next
+  board = next
   for (const listener of listeners) listener()
 }
 
@@ -27,7 +27,7 @@ async function poll() {
   try {
     const res = await fetch(appUrl('api/panels'), { cache: 'no-store' })
     const body = (await res.json()) as PanelsResponse
-    if (body.ok) publish(body.panels)
+    if (body.ok) publish(body.board)
     else {
       publish(null)
       stopped = !body.retry
@@ -57,13 +57,21 @@ function subscribe(listener: () => void) {
   }
 }
 
-export function useStoryboardPanels() {
+export function useEditorBoard() {
   const visible = useHostVisible()
   useEffect(() => (visible ? startPolling() : undefined), [visible])
-  return useSyncExternalStore(subscribe, () => panels)
+  return useSyncExternalStore(subscribe, () => board)
 }
 
 export function usePanelSpans(code: readonly CodeSpan[]): PanelSpan[] {
-  const briefs = useStoryboardPanels()
+  const briefs = useEditorBoard()
   return useMemo(() => matchPanels(code, briefs), [code, briefs])
+}
+
+export function useRulerRows(spans: readonly PanelSpan[], marks: readonly MotionMark[]): RulerRow[] {
+  const briefs = useEditorBoard()
+  return useMemo(() => {
+    const base = rulerRows(spans)
+    return base.length ? [...base, ...motionRows(motionSegments(briefs, marks, spans))] : base
+  }, [spans, marks, briefs])
 }

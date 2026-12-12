@@ -31,6 +31,7 @@ src/local-cache.ts 本地缓存（IndexedDB `dfs-local-cache`）：记录的格�
 src/view.ts       视图消息（命名照 MCP Apps）：工作台发给视图的主题通知、交接卡片和上下文发出去了的通知；视图发给工作台的 ui/message（文字、图片和选中信息 pick）、ui/compose、ui/update-model-context、ui/open-view（换到另一个插件的视图，带给它的参数）和工作台的回复
 src/storyboard.ts 分镜（分镜插件，`docs/specs/storyboard.md`）：分镜表、一条分镜、素材（带素材的一段和拿不准，时刻的写法 `mediaClock`、`segmentText`、`parseClock`，一段的问题 `segmentProblem`）、已做标记的格式和上限，ID 重复的检查（`storyboardIssues`），叠好的风格只由 `styleLayers` 算，做画面时的内容（`buildContent`、`buildStyleLayers`），画面稿里素材的地址（`parseFrameRef`、`frameRefText`），视图参数（`STORYBOARD_PANEL_PARAM`），给剪辑的已做版本（`STORYBOARD_BUILDS_PATH`）
 src/style-prompts.ts 风格提示词：格式、风格插件的接口、分镜给它的"关联着哪些风格"
+src/error-detail.ts 出错说明的写法：第一行是原因和下一步，换行后是原始的报错（`withDetail`、`errorParts`），服务端和页面共用
 ```
 
 ## 写法约定

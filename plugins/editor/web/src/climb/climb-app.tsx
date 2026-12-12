@@ -9,6 +9,9 @@ import {
   type HostClimbIssue,
   type HostClimbRound,
 } from '@dfs/contracts'
+import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@dfs/ui/components/ui/dialog'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { GitCompare, ImageOff } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
@@ -17,14 +20,11 @@ import { CompactSelect } from '@/components/compact-select'
 import { SegmentedChoice } from '@/components/segmented-choice'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { type Tone, ToneBadge } from '@/components/tone'
-import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@/components/ui/dialog'
 import { climbMediaUrl, fetchClimbs } from '@/lib/api'
 import { type Failure, failureOf, UNREACHABLE_TEXT } from '@/lib/failure'
 import { embedded, onViewParams, useHostModal, useHostVisible } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import { CLIMB_PARAM } from '../../../shared/climb'
 import { climbAppCopy } from '../copy/climb/climb-app'
-import { useCopy } from '../lib/language'
 import {
   CLIMB_VIEW_NAME,
   type ClimbParams,

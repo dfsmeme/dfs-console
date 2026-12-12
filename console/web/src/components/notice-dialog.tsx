@@ -1,6 +1,5 @@
 import { LOCALES } from '@dfs/contracts'
-import { useRef } from 'react'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogDescription,
@@ -9,8 +8,9 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Spinner } from '@/components/ui/spinner'
+} from '@dfs/ui/components/ui/dialog'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useRef } from 'react'
 import { useLanguage } from '@/lib/language'
 import { NOTICE_COPY, noticePoints } from '@/lib/notice'
 

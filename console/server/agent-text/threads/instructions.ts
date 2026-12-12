@@ -38,7 +38,7 @@ export const instructionsAgentText = bilingual({
       '',
       `- 你在工程的 git 工作树里干活：\`${dir}\`，分支 \`${branch}\`；工程主目录是 \`${mainDir}\`，不要改主目录的文件`,
       '- 做完把改动提交到这个分支（git add、git commit），合回主目录由派你的对话或负责人做；提交不了就交代清楚',
-      '- 分镜、素材数据与主目录共用；剪辑的 grab_frames 截的是这个工作树里的副本，预览、量化检查和出片看的是主目录',
+      '- 分镜表、镜头表、素材数据与主目录共用；剪辑的 grab_frames 截的是这个工作树里的副本，预览、量化检查和出片看的是主目录',
     ],
     skillsPlugin: 'DFS 工作台交给助手的 skill',
     topics: {
@@ -53,7 +53,7 @@ export const instructionsAgentText = bilingual({
     links: {
       heading: '## 回复里的链接',
       intro: '给能点开的链接时，用以 `/` 开头的相对地址写 Markdown 链接（不写主机和端口）：',
-      toolLinks: '- 工具返回的 link 是现成地址：提到分镜、素材、风格、文件时原样当链接地址',
+      toolLinks: '- 工具返回的 link 是现成地址：提到分镜、镜头、素材、风格、文件时原样当链接地址',
       files: (example: string) =>
         `- 工程文件也可以直接写相对工程根的路径（如 [index.html](${example})）：能预览的在工作面板打开，其余显示文件名、点了复制路径`,
       thread: (conversation: string) =>
@@ -143,7 +143,7 @@ export const instructionsAgentText = bilingual({
       '',
       `- You are working in a git worktree of this project: \`${dir}\`, branch \`${branch}\`; the main folder is \`${mainDir}\`, do not edit files there`,
       '- Commit your changes to this branch when done (git add, git commit); merging back is done by the parent chat or the user; if you cannot commit, say so',
-      "- Storyboard and asset data are shared with the main folder; the editor's grab_frames reads this worktree's copy, while preview, measured checks and renders read the main folder",
+      "- Storyboard, shot list and asset data are shared with the main folder; the editor's grab_frames reads this worktree's copy, while preview, measured checks and renders read the main folder",
     ],
     skillsPlugin: 'Skills the DFS console gives the agent',
     topics: {
@@ -165,7 +165,7 @@ export const instructionsAgentText = bilingual({
       heading: '## Links in replies',
       intro: 'Write clickable links as Markdown links with relative addresses starting with `/` (no host or port):',
       toolLinks:
-        '- Tool results include a ready-made link: use it as is when mentioning panels, assets, styles or files',
+        '- Tool results include a ready-made link: use it as is when mentioning panels, shots, assets, styles or files',
       files: (example: string) =>
         `- Project files can also use paths relative to the project root (e.g. [index.html](${example})): previewable files open in the work panel, others show the file name and copy the path`,
       thread: (conversation: string) =>

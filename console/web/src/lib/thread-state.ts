@@ -12,7 +12,7 @@ import type {
   TurnFile,
 } from '../../../shared/api'
 import { threadEventsPath } from '../../../shared/event-stream'
-import { openEventSocket } from './event-socket'
+import { openConsoleSocket } from './console-socket'
 import { forgetThread } from './threads'
 import { openWhileShown } from './while-shown'
 
@@ -32,7 +32,7 @@ export type TimelineEntry =
         answers?: QuestionAnswer[]
       } | null
     }
-  | { key: string; kind: 'turn'; turnId: string; event: Extract<TurnEvent, { type: 'interrupted' | 'failed' }> }
+  | { key: string; kind: 'turn'; turnId: string; at: number; event: TurnRow }
   | {
       key: string
       kind: 'changes'
@@ -45,6 +45,8 @@ export type TimelineEntry =
       kept: string[]
     }
   | { key: string; kind: 'undone'; turnId: string; paths: string[]; kept: string[]; plugins: PluginTurnUndone[] }
+
+export type TurnRow = Extract<TurnEvent, { type: 'interrupted' | 'failed' | 'retrying' | 'completed' }>
 
 export interface ThreadState {
   entries: TimelineEntry[]
@@ -96,6 +98,19 @@ class ThreadDraft {
   entry(key: string) {
     const position = this.state.index[key]
     return position === undefined ? undefined : this.state.entries[position]
+  }
+
+  last(entry: TimelineEntry) {
+    const position = this.state.index[entry.key]
+    if (position === undefined || position === this.state.entries.length - 1) {
+      this.upsert(entry)
+      return
+    }
+    const entries = this.#own('entries')
+    const index = this.#own('index')
+    entries.splice(position, 1)
+    entries.push(entry)
+    for (let i = position; i < entries.length; i++) index[entries[i].key] = i
   }
 
   upsert(entry: TimelineEntry) {
@@ -180,6 +195,11 @@ class ThreadDraft {
       })
       return
     }
+    const key = `turn:${event.turnId}`
+    if (turn.type === 'retrying') {
+      this.last({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
+      return
+    }
     if (this.state.runningTurn === event.turnId) this.state.runningTurn = null
     const started = this.state.turnTimes[event.turnId]
     this.#own('turnTimes')[event.turnId] = {
@@ -187,9 +207,8 @@ class ThreadDraft {
       endedAt: event.at,
       outcome: turn.type,
     }
-    if (turn.type !== 'completed') {
-      this.upsert({ key: `turn:${event.turnId}`, kind: 'turn', turnId: event.turnId, event: turn })
-    }
+    if (turn.type !== 'completed') this.last({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
+    else if (turn.retries) this.upsert({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
   }
 }
 
@@ -225,6 +244,19 @@ export function undoableTurn(state: ThreadState) {
     return turnId
   }
   return null
+}
+
+export function retryWaiting(state: ThreadState) {
+  if (!state.runningTurn) return false
+  const position = state.index[`turn:${state.runningTurn}`]
+  const entry = position === undefined ? undefined : state.entries[position]
+  return entry?.kind === 'turn' && entry.event.type === 'retrying' && entry.event.waiting
+}
+
+export function continuableTurn(state: ThreadState) {
+  if (state.runningTurn) return null
+  const last = state.turns.at(-1)
+  return last && state.turnTimes[last]?.outcome === 'failed' ? last : null
 }
 
 export function approvalOutcomes(state: ThreadState) {
@@ -269,7 +301,7 @@ export function useThreadEvents(threadId: string | null, live = true) {
       })
     }
     const connect = () =>
-      openEventSocket<ThreadStreamMessage>({
+      openConsoleSocket<ThreadStreamMessage>({
         path: () => threadEventsPath(threadId, lastSeq.current.threadId === threadId ? lastSeq.current.seq : 0),
         onMessage: (message) => {
           if (lastSeq.current.threadId === threadId) lastSeq.current.seq = Math.max(lastSeq.current.seq, message.seq)

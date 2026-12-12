@@ -1,22 +1,60 @@
+import { errorParts } from '@dfs/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { withDetail } from '../../../shared/error-detail'
+import type { AgentFailure } from '../../../shared/api'
 import { ApiError, api, BAD_RESPONSE, UNREACHABLE } from './api'
-import { errorParts, turnErrorText } from './error-text'
+import { failureText, failureTitle, turnErrorText } from './error-text'
 
 describe('出错说明和详情', () => {
-  it('第一行是给人看的说明，后面是原始的报错', () => {
-    expect(errorParts(withDetail('连不上工作台', 'Failed to fetch'))).toEqual({
-      message: '连不上工作台',
-      detail: 'Failed to fetch',
+  const failure = (change: Partial<AgentFailure>): AgentFailure => ({
+    kind: 'unknown',
+    retryable: false,
+    service: null,
+    status: null,
+    reason: null,
+    action: null,
+    detail: null,
+    ...change,
+  })
+  const BODY = '{\n  "error": {\n    "message": "Bad Request"\n  },\n  "status": 400\n}'
+
+  it('按归类写一句中文原因，原文、补充、归类和重试次数进详情，不拿 JSON 的第一行当标题', () => {
+    const text = failureText(
+      BODY,
+      failure({
+        kind: 'badRequest',
+        retryable: true,
+        service: 'OpenAI',
+        status: 400,
+        detail: 'codexErrorInfo: "badRequest"',
+      }),
+      5,
+    )
+    expect(errorParts(text)).toEqual({
+      message: 'OpenAI 拒绝了这次请求（400）',
+      detail: `${BODY}\ncodexErrorInfo: "badRequest"\n归类：badRequest（可重试）\n自动重试了 5 次`,
     })
-    expect(errorParts('目录不存在：~/x')).toEqual({ message: '目录不存在：~/x', detail: null })
-    expect(withDetail('启动失败', '  ')).toBe('启动失败')
   })
 
-  it('这一轮出错时，中文的原因照写，英文的原始报错收进详情', () => {
-    expect(turnErrorText('工作台重启了，这一轮没有做完')).toBe('本轮失败：工作台重启了，这一轮没有做完')
-    expect(errorParts(turnErrorText('Claude Code process exited with code 1'))).toEqual({
-      message: '本轮失败，请重新发送',
+  it('各类的标题', () => {
+    expect(failureTitle(failure({ kind: 'contextWindow', status: 400 }))).toBe(
+      '对话超出模型的上下文，新开一个对话接着做',
+    )
+    expect(failureTitle(failure({ kind: 'network' }))).toBe('与模型服务的连接断开')
+    expect(failureTitle(failure({ kind: 'rateLimit', service: 'Anthropic', status: 429 }))).toBe(
+      'Anthropic 限流，请求太频繁（429）',
+    )
+    expect(failureTitle(failure({ kind: 'unknown' }))).toBe('本轮出错')
+  })
+
+  it('工作台写过原因的用原因当标题，详情里不再重复', () => {
+    const text = failureText('Codex 登录已失效\n401', failure({ kind: 'auth', reason: 'Codex 登录已失效' }))
+    expect(errorParts(text)).toEqual({ message: 'Codex 登录已失效', detail: '401\n归类：auth' })
+  })
+
+  it('旧事件没有归类：中文的原因照写，英文的原始报错收进详情', () => {
+    expect(turnErrorText('工作台重启了，这一轮没有做完')).toBe('本轮出错：工作台重启了，这一轮没有做完')
+    expect(errorParts(failureText('Claude Code process exited with code 1', undefined))).toEqual({
+      message: '本轮出错',
       detail: 'Claude Code process exited with code 1',
     })
   })

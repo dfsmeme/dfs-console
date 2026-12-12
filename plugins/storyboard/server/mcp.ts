@@ -1,16 +1,12 @@
 import {
   audienceMeta,
   type BoardStyle,
-  BUILD_STATUS_LABELS,
   CLIMB_AUDIENCE,
   copyOf,
   createdMeta,
-  DESIGN_STATUS_LABELS,
-  type DesignStatus,
   ENGINE_NAMES,
   type FrameRef,
   frameRefText,
-  listSeparator,
   pageViewLink,
   parseClock,
   parseFrameRef,
@@ -23,13 +19,10 @@ import {
   type Storyboard,
   type StoryboardMaterial,
   type StoryboardPanel,
-  type StoryboardShot,
   segmentText,
-  shotLines,
-  shotNumber,
-  uncoveredLines,
   withSubject,
 } from '@dfs/contracts'
+import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -38,35 +31,25 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import { shotSeconds } from '../shared/animatic.ts'
 import { sameJsonValue } from '../shared/json.ts'
-import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
 import { mcpText } from './agent-text/mcp.ts'
-import { panelDesign, shotDesign } from './build-diff.ts'
 import { ClimbFault, type ClimbProposals } from './climb-service.ts'
 import { fieldChanges } from './context-text.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
-import { frameRefs } from './frame-html.ts'
 import {
   brandLayer,
-  drawnNext,
   freedomNote,
   inheritedNote,
-  keyframeFormat,
-  lookAgain,
-  lookLayer,
   mainChanged,
   mainDeclined,
   mainUsage,
   mcpInstructions,
   noMain as noMainNote,
   noStyle,
-  seeExamples,
-  uncovered,
 } from './mcp-guide.ts'
 import { type Op, styleIdsIn } from './ops.ts'
 import { unplacedSentences } from './script.ts'
-import { type AgentTurn, agentTurnOf, type FoundShot, type PanelBuild, type Service } from './service.ts'
+import { type AgentTurn, agentTurnOf, type Service } from './service.ts'
 
 const say = () => agentCopy(mcpText)
 
@@ -75,15 +58,11 @@ export const TOOL = {
   getPanels: 'get_panels',
   addPanels: 'add_panels',
   updatePanel: 'update_panel',
-  addShots: 'add_shots',
-  updateShot: 'update_shot',
   updateStoryboard: 'update_storyboard',
   arrange: 'arrange',
   linkMaterial: 'link_material',
-  look: 'look_at_keyframes',
   history: 'history',
   revert: 'revert',
-  markBuilt: 'mark_built',
   getClimbRound: 'get_climb_round',
   saveClimbRound: 'save_climb_round',
 } as const
@@ -91,13 +70,11 @@ export const TOOL = {
 const READ_TOOLS: ReadonlySet<string> = new Set([
   TOOL.getStoryboard,
   TOOL.getPanels,
-  TOOL.look,
   TOOL.history,
   TOOL.getClimbRound,
   TOOL.saveClimbRound,
 ])
 
-const FRAMES_LIMIT = 8
 const READ_LIMIT = 20
 const ARRANGE_ACTIONS = ['move', 'remove'] as const
 
@@ -107,12 +84,6 @@ function schemas() {
   const VERSION = { type: 'integer', description: say().k104 } as const
   const AFTER = { type: ['string', 'null'], description: say().k103 } as const
   const STYLE_IDS = { type: 'array', items: TEXT, maxItems: STYLES_LIMIT } as const
-  const PANEL_STYLE = {
-    type: 'object',
-    description: say().k102,
-    properties: { styleIds: STYLE_IDS, notes: TEXT },
-    additionalProperties: false,
-  } as const
   const BOARD_STYLE = {
     type: 'object',
     description: say().k101,
@@ -168,12 +139,10 @@ function schemas() {
       items: { anyOf: [TEXT, LINE] },
       description: say().k91,
     },
-    seconds: { type: ['number', 'null'], description: say().k90 },
     visual: {
       type: 'string',
       description: say().k89,
     },
-    style: PANEL_STYLE,
     materials: MATERIALS,
     notes: { type: 'string', description: say().k88 },
   } as const
@@ -182,28 +151,6 @@ function schemas() {
     properties: { id: { type: 'string', description: say().k87 }, ...PANEL_FIELDS },
     additionalProperties: false,
   } as const
-  const SHOT_FIELDS = {
-    lines: {
-      type: 'array',
-      items: TEXT,
-      description: say().k86,
-    },
-    html: {
-      type: 'string',
-      description: say().k85,
-    },
-    motion: { type: 'string', description: say().k84 },
-    transition: {
-      type: 'string',
-      description: say().k83,
-    },
-  } as const
-  const SHOT = {
-    type: 'object',
-    properties: { id: { type: 'string', description: say().k82 }, ...SHOT_FIELDS },
-    additionalProperties: false,
-  } as const
-
   const CLIMB_ID = { type: 'string', description: say().k81 } as const
   const CLIMB_LINES = { type: 'array', items: TEXT, description: say().k80 } as const
   const CLIMB_PANEL = {
@@ -216,21 +163,11 @@ function schemas() {
       from: { type: 'array', items: TEXT, description: say().k78 },
       name: TEXT,
       lines: CLIMB_LINES,
-      seconds: { type: 'number', description: say().k77 },
       visual: { type: 'string', description: say().k76 },
       materials: {
         type: 'array',
         description: say().k75,
         items: { type: 'object', properties: { id: TEXT, what: TEXT }, additionalProperties: false },
-      },
-      shots: {
-        type: 'array',
-        description: say().k74,
-        items: {
-          type: 'object',
-          properties: { id: TEXT, lines: CLIMB_LINES, motion: TEXT, transition: TEXT },
-          additionalProperties: false,
-        },
       },
       why: { type: 'string', description: say().k73 },
     },
@@ -242,7 +179,6 @@ function schemas() {
     VERSION,
     AFTER,
     STYLE_IDS,
-    PANEL_STYLE,
     BOARD_STYLE,
     REF,
     CLOCK,
@@ -253,8 +189,6 @@ function schemas() {
     MATERIALS,
     PANEL_FIELDS,
     PANEL,
-    SHOT_FIELDS,
-    SHOT,
     CLIMB_ID,
     CLIMB_LINES,
     CLIMB_PANEL,
@@ -289,21 +223,8 @@ function climbTool(...args: Parameters<typeof tool>): Tool {
 }
 
 export function toolsFor(): Tool[] {
-  const {
-    TEXT,
-    IDS,
-    VERSION,
-    AFTER,
-    BOARD_STYLE,
-    SEGMENT,
-    DOUBT,
-    PANEL_FIELDS,
-    PANEL,
-    SHOT_FIELDS,
-    SHOT,
-    CLIMB_ID,
-    CLIMB_PANEL,
-  } = schemas()
+  const { TEXT, IDS, VERSION, AFTER, BOARD_STYLE, SEGMENT, DOUBT, PANEL_FIELDS, PANEL, CLIMB_ID, CLIMB_PANEL } =
+    schemas()
   return [
     tool(TOOL.getStoryboard, copyOf(toolTitlesCopy).readStoryboard, say().k72, {}, [], { readOnly: true }),
     tool(
@@ -329,24 +250,6 @@ export function toolsFor(): Tool[] {
       ['panel', 'version'],
     ),
     tool(
-      TOOL.addShots,
-      copyOf(toolTitlesCopy).addShots,
-      say().k67(keyframeFormat()),
-      {
-        panel: { type: 'string', description: say().k66 },
-        shots: { type: 'array', items: SHOT },
-        after: { type: ['string', 'null'], description: say().k65 },
-      },
-      ['panel', 'shots'],
-    ),
-    tool(
-      TOOL.updateShot,
-      copyOf(toolTitlesCopy).editShot,
-      say().k64,
-      { shot: TEXT, version: VERSION, ...SHOT_FIELDS },
-      ['shot', 'version'],
-    ),
-    tool(
       TOOL.updateStoryboard,
       copyOf(toolTitlesCopy).editStoryboard,
       say().k63,
@@ -368,8 +271,6 @@ export function toolsFor(): Tool[] {
         id: { type: 'string', description: say().k58 },
         version: VERSION,
         after: AFTER,
-        panel: { type: 'string', description: say().k57 },
-        lines: { ...SHOT_FIELDS.lines, description: say().k56 },
       },
       ['action', 'id'],
       { destructive: true },
@@ -386,14 +287,6 @@ export function toolsFor(): Tool[] {
         doubt: DOUBT,
       },
       ['material', 'ref'],
-    ),
-    tool(
-      TOOL.look,
-      copyOf(toolTitlesCopy).viewKeyframes,
-      say().k53(FRAMES_LIMIT),
-      { ids: { ...IDS, description: say().k52 } },
-      ['ids'],
-      { readOnly: true },
     ),
     tool(
       TOOL.history,
@@ -413,23 +306,6 @@ export function toolsFor(): Tool[] {
         version: VERSION,
       },
       ['id', 'to', 'version'],
-    ),
-    tool(
-      TOOL.markBuilt,
-      copyOf(toolTitlesCopy).markBuilt,
-      say().k46,
-      {
-        shots: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: { shot: TEXT, picture: TEXT },
-            required: ['shot', 'picture'],
-            additionalProperties: false,
-          },
-        },
-      },
-      ['shots'],
     ),
     climbTool(
       TOOL.getClimbRound,
@@ -534,7 +410,6 @@ export function materialFields(item: Args, before: StoryboardMaterial | undefine
 
 function panelFields(args: Args, old?: StoryboardPanel) {
   const fields: Args = only(args, Object.keys(schemas().PANEL_FIELDS))
-  if (fields.style && old) fields.style = { ...old.style, ...(fields.style as object) }
   if (Array.isArray(fields.lines)) fields.lines = fields.lines.map(lineOf)
   if (Array.isArray(fields.materials))
     fields.materials = fields.materials.map((item: Args) =>
@@ -605,7 +480,7 @@ export class StoryboardTools {
         await this.#service.refreshStyles()
         return textResult(this.#storyboard())
       case TOOL.getPanels: {
-        const wanted = [...new Set(ids(args, 'panels').map((id) => this.#panelOf(id).id))]
+        const wanted = [...new Set(ids(args, 'panels').map((id) => this.#panel(id).id))]
         await this.#service.refreshStyles()
         const { board } = this.#service
         const panels = wanted.slice(0, READ_LIMIT).map((id) => this.#panel(id))
@@ -629,19 +504,6 @@ export class StoryboardTools {
         const version = int(args, 'version')
         return this.#write([{ op: 'update_panel', id: panel.id, version, ...panelFields(args, panel) }])
       }
-      case TOOL.addShots: {
-        const panel = this.#panel(str(args, 'panel'))
-        if (!Array.isArray(args.shots) || args.shots.length === 0) return errorResult(say().k30)
-        const shots = (args.shots as Args[]).map((shot) =>
-          only(shot ?? {}, ['id', ...Object.keys(schemas().SHOT_FIELDS)]),
-        )
-        return this.#write([{ op: 'add_shots', panel: panel.id, shots, ...only(args, ['after']) }])
-      }
-      case TOOL.updateShot: {
-        const { shot } = this.#shot(str(args, 'shot'))
-        const fields = only(args, Object.keys(schemas().SHOT_FIELDS))
-        return this.#write([{ op: 'update_shot', id: shot.id, version: int(args, 'version'), ...fields }])
-      }
       case TOOL.updateStoryboard:
         return this.#updateStoryboard(args)
       case TOOL.arrange:
@@ -659,8 +521,6 @@ export class StoryboardTools {
           },
         ])
       }
-      case TOOL.look:
-        return this.#look(ids(args, 'ids'))
       case TOOL.history:
         return this.#history(args)
       case TOOL.revert: {
@@ -668,8 +528,6 @@ export class StoryboardTools {
         if (typeof op === 'string') return errorResult(op)
         return this.#write([op])
       }
-      case TOOL.markBuilt:
-        return this.#markBuilt(args)
       case TOOL.getClimbRound:
         return this.#climbRound(args)
       case TOOL.saveClimbRound:
@@ -732,29 +590,15 @@ export class StoryboardTools {
     const action = String(args.action)
     if (!(ARRANGE_ACTIONS as readonly string[]).includes(action))
       return errorResult(say().k108(ARRANGE_ACTIONS.join(say().k25)))
-    const id = str(args, 'id')
-    const isShot = this.#service.findShot(id) !== null
-    if (!isShot) this.#panel(id)
-    if (action === 'remove')
-      return this.#write([{ op: isShot ? 'remove_shot' : 'remove_panel', id, ...only(args, ['version']) }])
-    if (!isShot) return this.#write([{ op: 'move_panel', id, ...only(args, ['after']) }])
-    return this.#write([{ op: 'move_shot', id, ...only(args, ['after', 'panel', 'lines']) }])
+    const id = this.#panel(str(args, 'id')).id
+    if (action === 'remove') return this.#write([{ op: 'remove_panel', id, ...only(args, ['version']) }])
+    return this.#write([{ op: 'move_panel', id, ...only(args, ['after']) }])
   }
 
   #panel(id: string): StoryboardPanel {
     const panel = this.#service.findPanel(id)
     if (!panel) throw new ToolError(say().k24(id))
     return panel
-  }
-
-  #shot(id: string): FoundShot {
-    const found = this.#service.findShot(id)
-    if (!found) throw new ToolError(say().k23(id))
-    return found
-  }
-
-  #panelOf(id: string): StoryboardPanel {
-    return this.#service.findShot(id)?.panel ?? this.#panel(id)
   }
 
   #link(id: string | null) {
@@ -764,22 +608,19 @@ export class StoryboardTools {
     return { link: projectViewLink(projectId, { window: STORYBOARD_PLUGIN_ID, params }) }
   }
 
-  #layers(board: Storyboard, panel: StoryboardPanel | null, full: boolean) {
-    return this.#service.layerViews(board, panel).map((layer, at) => {
-      const from = layer.from === 'panel' ? say().k22 : say().k21
-      if (layer.kind === 'notes') return { level: at + 1, from, notes: layer.notes }
-      const { id, name, look, brand, deleted, lookExamples, problem } = layer.style
-      const role = brand === true ? brandLayer() : layer.main ? say().k20 : brand === false ? lookLayer() : null
+  #layers(board: Storyboard, full: boolean) {
+    return this.#service.layerViews(board).map((layer, at) => {
+      if (layer.kind === 'notes') return { level: at + 1, notes: layer.notes }
+      const { id, name, look, brand, deleted, problem } = layer.style
+      const role = brand === true ? brandLayer() : layer.main ? say().k20 : null
       return {
         level: at + 1,
-        from,
         styleId: id,
         name,
         brand: brand ?? say().k19,
         ...(role ? { role } : {}),
         ...(deleted ? { deleted: true } : {}),
         ...(problem ? { problem: say().k18(problem) } : full ? { look } : {}),
-        ...(lookExamples ? { lookExamples, seeExamples: seeExamples() } : {}),
       }
     })
   }
@@ -798,75 +639,24 @@ export class StoryboardTools {
       .filter((material) => material.ref === null)
       .map((material) => ({ material: material.id, what: material.what }))
     const gone = new Set<string>()
-    const refs = [
-      ...panel.materials.flatMap((material) => (material.ref ? [{ ...material.ref, at: null }] : [])),
-      ...panel.shots.flatMap((shot) => frameRefs(shot.html)),
-    ]
+    const refs = panel.materials.flatMap((material) => (material.ref ? [{ ...material.ref, at: null }] : []))
     for (const ref of refs) {
       const { missing } = this.#service.resolve(ref, panel)
-      if (missing && ref.kind !== 'material') gone.add(say().k16(frameRefText(ref), missing))
+      if (missing) gone.add(say().k16(frameRefText(ref), missing))
     }
     return { todo, gone: [...gone] }
   }
 
-  #build(build: PanelBuild | null) {
-    if (!build) return { build: copyOf(BUILD_STATUS_LABELS).none }
-    return {
-      build: copyOf(BUILD_STATUS_LABELS)[build.status],
-      ...(build.status === 'stale' ? { buildChanges: build.changes.full } : {}),
-    }
-  }
-
-  #design(status: DesignStatus, changes: readonly string[]) {
-    return {
-      design: copyOf(DESIGN_STATUS_LABELS)[status],
-      ...(status === 'stale' ? { designChanges: changes } : {}),
-    }
-  }
-
-  #shotBrief(board: Storyboard, panel: StoryboardPanel, shot: StoryboardShot, full: boolean) {
+  #brief(board: Storyboard, panel: StoryboardPanel) {
     const at = board.panels.indexOf(panel)
-    const { status, changes } = shotDesign(panel, shot)
-    return {
-      id: shot.id,
-      number: shotNumber(at, panel.shots.indexOf(shot)),
-      version: shot.version,
-      picture: this.#service.pictureOf(board, panel, shot),
-      lines: shot.lines,
-      ...this.#voiceSeconds(panel, shot),
-      motion: shot.motion,
-      transition: shot.transition,
-      ...this.#design(status, changes.full),
-      ...this.#build(this.#service.shotBuild(board, panel, shot)),
-      ...(full ? { html: shot.html } : { hasKeyframe: shot.html !== '' }),
-    }
-  }
-
-  #voiceSeconds(panel: StoryboardPanel, shot: StoryboardShot) {
-    const seconds = shotSeconds(shotLines(panel, shot), {
-      hasVoice: panel.lines.length > 0,
-      seconds: panel.seconds,
-      shots: panel.shots.length,
-    })
-    return seconds === null ? {} : { voiceSeconds: seconds }
-  }
-
-  #brief(board: Storyboard, panel: StoryboardPanel, full: boolean) {
-    const at = board.panels.indexOf(panel)
-    const { status, changes } = panelDesign(panel, (shotAt) => shotNumber(at, shotAt))
-    const left = uncoveredLines(panel)
     return {
       id: panel.id,
       number: at + 1,
       ...(panel.name ? { name: panel.name } : {}),
       version: panel.version,
       lines: panel.lines,
-      ...(panel.seconds === null ? {} : { seconds: panel.seconds }),
       visual: panel.visual,
       notes: panel.notes,
-      ...this.#design(status, changes.full),
-      ...(panel.shots.length && left.length ? { uncoveredLines: left.map((line) => line.id) } : {}),
-      shots: panel.shots.map((shot) => this.#shotBrief(board, panel, shot, full)),
       ...this.#link(panel.id),
     }
   }
@@ -879,13 +669,12 @@ export class StoryboardTools {
       script: board.script,
       ...this.#unplaced(board),
       ...this.#mainStyle(board),
-      style: this.#layers(board, null, false),
+      style: this.#layers(board, false),
       ...this.#engine(),
       panels: board.panels.map((panel) => {
         const { todo, gone } = this.#missing(panel)
         return {
-          ...this.#brief(board, panel, false),
-          ...(panel.style.styleIds.length || panel.style.notes ? { ownStyle: panel.style } : {}),
+          ...this.#brief(board, panel),
           materials: this.#materials(panel),
           ...(todo.length ? { missingMaterials: todo } : {}),
           ...(gone.length ? { goneMaterials: gone } : {}),
@@ -918,21 +707,13 @@ export class StoryboardTools {
 
   #panelView(board: Storyboard, panel: StoryboardPanel) {
     const { gone } = this.#missing(panel)
-    const used = new Map<string, { ref: string; name: string }>()
-    for (const shot of panel.shots)
-      for (const ref of frameRefs(shot.html)) {
-        const text = frameRefText(ref)
-        used.set(text, { ref: text, name: this.#service.resolve(ref, panel).label })
-      }
-    const style = this.#layers(board, panel, true)
+    const style = this.#layers(board, true)
     return {
-      ...this.#brief(board, panel, true),
+      ...this.#brief(board, panel),
       style,
       ...(style.length || board.style.noMain ? {} : { styleMissing: noStyle() }),
-      ownStyle: panel.style,
       boardStyle: board.style,
       materials: this.#materials(panel),
-      usedInKeyframes: [...used.values()],
       ...(gone.length ? { goneMaterials: gone } : {}),
     }
   }
@@ -948,10 +729,9 @@ export class StoryboardTools {
     const firstAdded = board.panels.find((panel) => !before.has(panel.id))
     const touched = new Set(result.touched)
     const panels = board.panels
-      .filter((panel) => touched.has(`panel:${panel.id}`) || panel.shots.some((shot) => touched.has(`shot:${shot.id}`)))
+      .filter((panel) => touched.has(`panel:${panel.id}`))
       .map((panel) => {
         const at = board.panels.indexOf(panel)
-        const left = uncoveredLines(panel)
         return {
           id: panel.id,
           number: at + 1,
@@ -964,21 +744,9 @@ export class StoryboardTools {
             ...(segmentProblem ? { segmentProblem } : {}),
             ...(doubt ? { doubt } : {}),
           })),
-          shots: panel.shots.map((shot, index) => ({
-            id: shot.id,
-            number: shotNumber(at, index),
-            version: shot.version,
-            picture: this.#service.pictureOf(board, panel, shot),
-            lines: shot.lines,
-            hasKeyframe: shot.html !== '',
-          })),
-          ...(panel.shots.length && left.length
-            ? { uncoveredLines: left.map((line) => line.id), uncoveredNote: uncovered() }
-            : {}),
           ...this.#link(panel.id),
         }
       })
-    const drawn = panels.length > 0 && ops.some(writesFrame)
     const created = firstAdded
       ? createdMeta([{ window: STORYBOARD_PLUGIN_ID, params: { [STORYBOARD_PANEL_PARAM]: firstAdded.id } }])
       : null
@@ -991,7 +759,7 @@ export class StoryboardTools {
         ...this.#unplaced(board),
         ...(result.removed.length ? { removed: result.removed } : {}),
         ...(firstAdded && !board.style.main && !board.style.noMain ? { mainStyleMissing: noMainNote() } : {}),
-        ...(drawn ? { next: drawnNext() } : extra),
+        ...extra,
       },
       created,
     )
@@ -1005,74 +773,10 @@ export class StoryboardTools {
     }
     switch (name) {
       case TOOL.updatePanel:
-      case TOOL.addShots:
         return panelNumber(args.panel)
-      case TOOL.updateShot: {
-        const found = typeof args.shot === 'string' ? this.#service.findShot(args.shot) : null
-        return found ? titles.shotSubject(found.number) : null
-      }
-      case TOOL.look: {
-        let numbers: string[]
-        try {
-          numbers = this.#lookTargets(ids(args, 'ids')).map((found) => found.number)
-        } catch {
-          return null
-        }
-        if (!numbers.length) return null
-        const shown = numbers.slice(0, 2).join(listSeparator())
-        return titles.shotSubject(numbers.length > 2 ? titles.andMore(shown, numbers.length) : shown)
-      }
       default:
         return null
     }
-  }
-
-  #lookTargets(wanted: readonly string[]): FoundShot[] {
-    const found: FoundShot[] = []
-    for (const id of wanted) {
-      const shot = this.#service.findShot(id)
-      if (shot) found.push(shot)
-      else for (const each of this.#panel(id).shots) found.push(this.#service.findShot(each.id) as FoundShot)
-    }
-    return [...new Map(found.map((item) => [item.shot.id, item])).values()]
-  }
-
-  async #look(wanted: readonly string[]): Promise<CallToolResult> {
-    const targets = this.#lookTargets(wanted)
-    if (targets.length === 0) return errorResult(say().k14)
-    const shown = targets.slice(0, FRAMES_LIMIT)
-    const content: CallToolResult['content'] = []
-    for (const { panel, shot, number } of shown) {
-      const missing = frameRefs(shot.html)
-        .map((ref) => this.#service.resolve(ref, panel).missing)
-        .filter((text) => text !== null)
-      const head = say().k111(
-        number,
-        shot.id,
-        missing.length ? say().k107(missing.join(say().k13)) : '',
-        shot.transition || say().k12,
-      )
-      if (!shot.html) {
-        content.push({ type: 'text', text: say().k11(head) })
-        continue
-      }
-      const taken = await this.#service.snapshot(shot.id)
-      if (!taken.ok) return errorResult(taken.error)
-      content.push({ type: 'text', text: head })
-      content.push({ type: 'image', data: taken.snapshot.data, mimeType: taken.snapshot.mimeType })
-    }
-    if (targets.length > shown.length)
-      content.push({
-        type: 'text',
-        text: say().k106(
-          targets
-            .slice(FRAMES_LIMIT)
-            .map((item) => item.shot.id)
-            .join(say().k10),
-        ),
-      })
-    content.push({ type: 'text', text: lookAgain() })
-    return { content }
   }
 
   #history(args: Args): CallToolResult {
@@ -1090,37 +794,17 @@ export class StoryboardTools {
         by: by === 'owner' ? say().k7 : say().k6,
         at: new Date(at).toISOString(),
       })),
-      ...this.#sinceYours(id, versions),
+      ...this.#sinceYours(versions),
     })
   }
 
-  #sinceYours(id: string, versions: ReturnType<Service['storedVersions']>) {
+  #sinceYours(versions: ReturnType<Service['storedVersions']>) {
     const latest = versions.at(-1)
     if (!latest || latest.by === 'agent') return {}
     const yours = versions.findLast((item) => item.by === 'agent')
     if (!yours) return { sinceYours: { note: say().k5 } }
-    const kind = this.#service.findShot(id) ? 'shot' : 'panel'
-    const changes = fieldChanges(
-      this.#service.board,
-      kind,
-      yours.content as Record<string, unknown>,
-      latest.content as Record<string, unknown>,
-    )
+    const changes = fieldChanges(yours.content as Record<string, unknown>, latest.content as Record<string, unknown>)
     return { sinceYours: { yours: yours.version, now: latest.version, changes } }
-  }
-
-  async #markBuilt(args: Args): Promise<CallToolResult> {
-    const { project, problem } = this.#service.engine()
-    if (!project) return errorResult(say().k4(problem))
-    if (!Array.isArray(args.shots) || args.shots.length === 0) return errorResult(say().k3)
-    const marks = (args.shots as Args[]).map((item) => ({
-      id: str(item ?? {}, 'shot'),
-      picture: str(item ?? {}, 'picture'),
-    }))
-    await this.#service.refreshStyles()
-    const result = this.#service.markBuilt(marks, this.#turn)
-    if (!result.ok) return errorResult(result.error)
-    return textResult({ ok: true, note: say().k105(marks.map((mark) => mark.id).join(say().k2)) })
   }
 }
 
@@ -1135,11 +819,6 @@ function boardStyleOf(before: BoardStyle, given: Args): BoardStyle {
     main: noMain ? null : main,
     noMain,
   } as BoardStyle
-}
-
-function writesFrame(op: Op) {
-  const parts = [op, ...((op.shots as unknown[] | undefined) ?? [])]
-  return parts.some((part) => part !== null && typeof part === 'object' && 'html' in part)
 }
 
 export function createMcpHandler(service: Service, version = '0.0.0', climbs: ClimbProposals | null = null) {

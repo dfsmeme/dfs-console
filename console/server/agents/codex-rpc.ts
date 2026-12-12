@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 import { copyOf } from '@dfs/contracts'
 import { isWindows, killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { codexRpcCopy } from '../copy/agents/codex-rpc.ts'
+import { ProcessExitedError } from './failure.ts'
 
 export type RequestId = string | number
 
@@ -119,6 +120,26 @@ export interface CodexProcess {
   rpc: JsonLineRpc
   exited: Promise<string>
   kill: () => void
+  tail?: (lines?: number) => string
+  onOutput?: (listener: (chunk: string) => void) => () => void
+  end?: () => void
+  terminate?: () => void
+}
+
+export const STDERR_TAIL_LINES = 5
+
+const ANSI_COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
+
+export function stderrTail(chunks: readonly string[], lines = STDERR_TAIL_LINES) {
+  return chunks
+    .join('')
+    .replace(ANSI_COLOR, '')
+    .trim()
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .slice(-lines)
+    .join('\n')
 }
 
 export function spawnAppServer(
@@ -142,6 +163,7 @@ export function spawnJsonRpc(
     stdio: ['pipe', 'pipe', 'pipe'],
   }) as ChildProcessWithoutNullStreams
   const stderr: string[] = []
+  const listeners = new Set<(chunk: string) => void>()
   const rpc = new JsonLineRpc(
     (line) => {
       if (child.stdin.writable) child.stdin.write(line)
@@ -154,12 +176,13 @@ export function spawnJsonRpc(
   child.stderr.on('data', (chunk: string) => {
     stderr.push(chunk)
     if (stderr.length > 40) stderr.splice(0, stderr.length - 40)
+    for (const listener of listeners) listener(chunk)
   })
   child.stdin.on('error', () => {})
   const exited = new Promise<string>((resolve) => {
     const finish = (detail: string) => {
-      const tail = stderr.join('').trim().split('\n').slice(-5).join('\n')
-      rpc.close(new Error(tail ? `${detail}: ${tail}` : detail))
+      const tail = stderrTail(stderr)
+      rpc.close(new ProcessExitedError(tail ? `${detail}: ${tail}` : detail))
       resolve(tail)
     }
     child.once('error', (error) => finish(copyOf(codexRpcCopy).startFailed(options.name, error.message)))
@@ -169,5 +192,14 @@ export function spawnJsonRpc(
     rpc,
     exited,
     kill: () => (isWindows() && killChildTree(child, 'SIGTERM')) || child.kill('SIGTERM'),
+    tail: (lines) => stderrTail(stderr, lines),
+    onOutput: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    end: () => {
+      if (child.stdin.writable) child.stdin.end()
+    },
+    terminate: () => (isWindows() && killChildTree(child, 'SIGTERM', { force: false })) || child.kill('SIGTERM'),
   }
 }

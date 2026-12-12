@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { ThreadEvent, ThreadItem, TurnEvent, TurnFile } from '../../../shared/api'
+import type { AgentFailure, ThreadEvent, ThreadItem, TurnEvent, TurnFile } from '../../../shared/api'
 import {
   applyEvent,
   applyMessages,
   approvalOutcomes,
+  continuableTurn,
   EMPTY_THREAD,
   pendingApprovals,
+  retryWaiting,
   type ThreadState,
   undoableTurn,
 } from './thread-state'
@@ -230,5 +232,75 @@ describe('补发', () => {
     const snapshot = structuredClone(before)
     applyMessages(before, events.slice(3))
     expect(before).toEqual(snapshot)
+  })
+})
+
+describe('出错和自动重试只占一行', () => {
+  const failure: AgentFailure = {
+    kind: 'server',
+    retryable: true,
+    service: 'OpenAI',
+    status: 503,
+    reason: null,
+    action: null,
+    detail: null,
+  }
+  const retry = (attempt: number, waiting: boolean): TurnEvent => ({
+    type: 'retrying',
+    attempt,
+    max: 5,
+    delayMs: 5000,
+    waiting,
+    error: '503',
+    failure,
+  })
+  const item = (seq: number, itemId: string): ThreadEvent => ({
+    seq,
+    threadId: 't1',
+    kind: 'item',
+    itemId,
+    turnId: 'a',
+    at: seq,
+    data: { type: 'assistant', text: itemId, streaming: false },
+  })
+  const keys = (state: ThreadState) => state.entries.map((entry) => entry.key)
+
+  it('等着重试的一行排到最后，这一轮还在跑；接着做成了留在原处，收成一条 completed', () => {
+    let state = applyMessages(EMPTY_THREAD, [
+      turnEvent(1, 'a', { type: 'started' }),
+      item(2, 'x'),
+      turnEvent(3, 'a', retry(1, true)),
+      turnEvent(4, 'a', retry(1, false)),
+      item(5, 'y'),
+    ])
+    expect(state.runningTurn).toBe('a')
+    expect(retryWaiting(state)).toBe(false)
+    expect(keys(state)).toEqual(['item:x', 'turn:a', 'item:y'])
+    state = applyEvent(state, turnEvent(6, 'a', retry(2, true)))
+    expect(keys(state)).toEqual(['item:x', 'item:y', 'turn:a'])
+    expect(state.index['turn:a']).toBe(2)
+    expect(retryWaiting(state)).toBe(true)
+    state = applyEvent(state, item(7, 'z'))
+    state = applyEvent(state, turnEvent(8, 'a', { type: 'completed', retries: 2, error: '503', failure }))
+    expect(keys(state)).toEqual(['item:x', 'item:y', 'turn:a', 'item:z'])
+    expect(state.runningTurn).toBeNull()
+    expect(continuableTurn(state)).toBeNull()
+  })
+
+  it('最后出错停下的排到最后，换掉重试的那一行，能继续', () => {
+    const state = applyMessages(EMPTY_THREAD, [
+      turnEvent(1, 'a', { type: 'started' }),
+      turnEvent(2, 'a', retry(1, true)),
+      item(3, 'y'),
+      turnEvent(4, 'a', { type: 'failed', error: '503', failure, retries: 5 }),
+    ])
+    expect(keys(state)).toEqual(['item:y', 'turn:a'])
+    expect(state.entries.at(-1)).toMatchObject({ kind: 'turn', event: { type: 'failed', retries: 5 } })
+    expect(continuableTurn(state)).toBe('a')
+  })
+
+  it('没有出错的一轮不留 completed 的一行', () => {
+    const state = play([{ id: 'a', files: [] }])
+    expect(keys(state)).not.toContain('turn:a')
   })
 })

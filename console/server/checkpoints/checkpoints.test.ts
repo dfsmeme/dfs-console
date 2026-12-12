@@ -28,7 +28,7 @@ let clockOffset = 0
 function userGit(args: string[]) {
   return execFileSync('git', ['-c', 'user.name=owner', '-c', 'user.email=owner@example.com', ...args], {
     cwd: work,
-    env: gitEnvironment(),
+    env: gitEnvironment(checkpoints.globalConfig),
   }).toString('utf8')
 }
 

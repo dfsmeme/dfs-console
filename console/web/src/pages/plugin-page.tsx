@@ -19,7 +19,7 @@ import { projectLabel } from '../../../shared/project-title'
 import { pluginPageCopy } from '../copy/pages/plugin-page'
 import { useCopy } from '../lib/language'
 
-function usePageDelivery() {
+export function usePageDelivery() {
   const navigation = useNavigations()
   const handled = useRef(navigation)
   const [delivery, setDelivery] = useState<ViewDelivery>(() => ({ params: viewParamsOf(location.search), nonce: 0 }))

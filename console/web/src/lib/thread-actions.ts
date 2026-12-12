@@ -83,3 +83,29 @@ export async function deleteThread(
     return failed(error)
   }
 }
+
+export async function dismissAttention(threadId: string): Promise<ActionResult> {
+  try {
+    const result = await api<ThreadChangeResponse>(`/api/threads/${encodeURIComponent(threadId)}/dismiss`, {
+      method: 'POST',
+    })
+    if (!result.ok) return result
+    putThread(result.thread)
+    return { ok: true }
+  } catch (error) {
+    return failed(error)
+  }
+}
+
+export async function retitleThread(threadId: string): Promise<ActionResult> {
+  try {
+    const result = await api<ThreadChangeResponse>(`/api/threads/${encodeURIComponent(threadId)}/retitle`, {
+      method: 'POST',
+    })
+    if (!result.ok) return result
+    putThread(result.thread)
+    return { ok: true }
+  } catch (error) {
+    return failed(error)
+  }
+}

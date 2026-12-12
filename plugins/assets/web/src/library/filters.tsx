@@ -1,11 +1,8 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf } from '@dfs/contracts'
-import { Search, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { KindDot } from '@/components/kind-badge'
-import { Button } from '@/components/ui/button'
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
-import { RadioGroupPrimitive, RadioPrimitive } from '@/components/ui/radio-group'
-import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
+import { Button } from '@dfs/ui/components/ui/button'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@dfs/ui/components/ui/input-group'
+import { RadioGroupPrimitive, RadioPrimitive } from '@dfs/ui/components/ui/radio-group'
+import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
 import {
   Select,
   SelectGroup,
@@ -15,12 +12,15 @@ import {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
-} from '@/components/ui/select'
-import { cn } from '@/lib/utils'
+} from '@dfs/ui/components/ui/select'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
+import { Search, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { KindDot } from '@/components/kind-badge'
 import type { ViewState } from '@/lib/view-state'
 import type { AssetList } from '../../../shared/api'
 import { filtersCopy } from '../copy/library/filters'
-import { useCopy } from '../lib/language'
 import { kindRowFits } from './kind-row'
 import {
   ALL_PROJECTS,

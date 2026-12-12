@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { fillCommand, PluginManifest, pluginBase, windowKinds, windowOpensFile } from '@dfs/contracts'
+import { normalizeBase } from '@dfs/plugin-server/routing'
 import { describe, expect, it } from 'vitest'
 import { mediaKindOfPath } from '../shared/media-files.ts'
-import { normalizeBase } from './routing.ts'
 
 const manifest = PluginManifest.parse(JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')))
 

@@ -1,8 +1,8 @@
+import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
+import { cn } from '@dfs/ui/lib/utils'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Card, CardHeader, CardPanel, CardTitle } from '@/components/ui/card'
 import { embedded } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import { ThemeToggle } from './theme-toggle'
 
 export function PageShell({

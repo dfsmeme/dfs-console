@@ -1,6 +1,6 @@
 import { readAssetPick } from '@dfs/contracts'
+import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
 import { useEffect } from 'react'
-import { blockNativeMenu } from '@/lib/use-context-menu'
 import { AssetPicker } from './library/asset-picker'
 import { Library } from './library/library'
 

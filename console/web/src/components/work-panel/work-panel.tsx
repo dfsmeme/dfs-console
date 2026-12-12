@@ -1,4 +1,11 @@
 import { copyOf, localized } from '@dfs/contracts'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { ScrollAreaPrimitive } from '@dfs/ui/components/ui/scroll-area'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   AppWindow,
   ArrowRightToLine,
@@ -40,12 +47,6 @@ import { pluginIcon } from '@/components/plugin-icon'
 import { PluginPane, ViewBar } from '@/components/plugin-pane'
 import { ACTIVITY_LABELS, type ChatActivity } from '@/components/shell/chat-panel'
 import { useShell } from '@/components/shell/shell-context'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from '@/components/ui/menu'
-import { ScrollAreaPrimitive } from '@/components/ui/scroll-area'
-import { Spinner } from '@/components/ui/spinner'
 import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import {
   type PageWindow,
@@ -70,7 +71,6 @@ import {
   tabWindow,
   wheelToScroll,
 } from '@/lib/tab-strip'
-import { cn } from '@/lib/utils'
 import { viewQuery } from '@/lib/view-open'
 import {
   canCloseTab,
@@ -81,10 +81,12 @@ import {
   tabIcon,
   tabKeyTitle,
   tabRefOf,
+  type ViewDelivery,
   windowParams,
 } from '@/lib/work-panel'
 import { CONSOLE_MCP_NAME } from '../../../../shared/api'
 import { CLIMB_WINDOW } from '../../../../shared/climbs'
+import { FILE_WINDOW, FILES_WINDOW } from '../../../../shared/project-files'
 import { workPanelCopy } from '../../copy/components/work-panel/work-panel'
 import { useCopy } from '../../lib/language'
 import { TabName } from './tab-name'
@@ -880,6 +882,8 @@ export function WorkPanel({
   onRestart,
   renderThread,
   renderClimb,
+  renderFiles,
+  renderTextFile,
   overlay = null,
 }: {
   panel: WorkPanelApi
@@ -893,6 +897,8 @@ export function WorkPanel({
   onRestart: (view: WorkView) => void
   renderThread?: (threadId: string, shown: boolean) => ReactNode
   renderClimb?: (climbId: string) => ReactNode
+  renderFiles?: (delivery: ViewDelivery, shown: boolean) => ReactNode
+  renderTextFile?: (path: string, shown: boolean) => ReactNode
   overlay?: ReactNode
 }) {
   const tx = useCopy(workPanelCopy)
@@ -934,6 +940,10 @@ export function WorkPanel({
             >
               {view?.key === CLIMB_WINDOW && found?.key && renderClimb ? (
                 renderClimb(found.key)
+              ) : view?.key === FILES_WINDOW && renderFiles ? (
+                renderFiles(delivery, shown && visible && panelShown)
+              ) : view?.key === FILE_WINDOW && found?.key && renderTextFile ? (
+                renderTextFile(found.key, shown && visible && panelShown)
               ) : view?.plugin === CONSOLE_MCP_NAME && found?.key && renderThread ? (
                 renderThread(found.key, shown && visible && panelShown)
               ) : (

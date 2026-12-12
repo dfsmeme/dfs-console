@@ -71,7 +71,7 @@ describe('暂存的意见', () => {
     if (!result.ok) throw new Error(result.error)
     expect(result.title).toBe('样片意见 · 5 条')
     const { text } = result
-    expect(text.split('\n')[0]).toContain('storyboard-animatic')
+    expect(text.split('\n')[0]).toContain('shotlist-animatic')
     expect(text).toContain('合成：Main')
     expect(text).toContain('1. 第 1 条的第 1 个镜头 1.1（镜头 ID s1，第 1 条 开场），0:01.00（第 30 帧），1.00 秒：')
     expect(text).toContain('   停在这一刻，没有点中画面上的哪一处')

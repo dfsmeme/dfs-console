@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type {
   CarryNote,
   CurationEntry,
@@ -9,7 +10,6 @@ import type {
   RestoredFile,
 } from '../shared/api.ts'
 import { lineDiff } from '../shared/text-diff.ts'
-import { agentCopy } from './agent-language.ts'
 import { curationAgentText } from './agent-text/curation.ts'
 import { compareFiles, type MaterialRecord } from './history.ts'
 

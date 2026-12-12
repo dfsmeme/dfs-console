@@ -10,7 +10,7 @@ export const projectCreationAgentText = bilingual({
     hyperframesDocs: (dir: string) =>
       `\`${dir}/AGENTS.md\`、\`${dir}/CLAUDE.md\` 里的预览、截帧、render、publish 命令不用，截帧、出片、发布照工作台的说明（剪辑的 grab_frames、在剪辑里出片、不发布）`,
     intro: (name: string) => `这个目录是一条视频的项目：${name}。`,
-    storyboard: '- 分镜在分镜插件里，用它的工具读写',
+    storyboard: '- 文案和分镜在分镜表插件里，镜头、关键帧和动效在镜头表插件里，用它们的工具读写',
     editor: '- 预览、出片在剪辑里，用剪辑的工具',
   },
   en: {
@@ -23,7 +23,8 @@ export const projectCreationAgentText = bilingual({
     hyperframesDocs: (dir: string) =>
       `Do not use the preview, snapshot, render or publish commands in \`${dir}/AGENTS.md\` or \`${dir}/CLAUDE.md\`; follow the console instructions for frame grabs, rendering and publishing (the editor’s grab_frames, render in the editor, no publishing)`,
     intro: (name: string) => `This folder is the project for one video: ${name}.`,
-    storyboard: '- The storyboard lives in the Storyboard plugin; read and write it with its tools',
+    storyboard:
+      '- The script and panels live in the Storyboard plugin, shots, keyframes and motions in the Shot list plugin; read and write them with their tools',
     editor: '- Preview and rendering live in the Editor; use the Editor tools',
   },
 })

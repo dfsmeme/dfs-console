@@ -2,10 +2,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loopbackHeaders } from '@dfs/plugin-server/auth'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { LOCAL_CACHE_CHECK_LIMIT } from '../shared/local-cache.ts'
-import { loopbackHeaders } from './auth.ts'
 import { checkStaticVersions, loopbackStaticProbe, parseCheckRequest, ServiceWorkerScript } from './local-cache.ts'
+import { PLUGIN } from './plugin.ts'
 
 const editorDir = fileURLToPath(new URL('..', import.meta.url))
 const swEntry = path.join(editorDir, 'web', 'sw', 'main.ts')
@@ -93,7 +94,7 @@ describe('checkStaticVersions', () => {
     const probe = loopbackStaticProbe(
       origin(server),
       '/projects/p/plugins/editor/',
-      loopbackHeaders({ mode: 'hosted', token: 'plugin-token' }),
+      loopbackHeaders({ plugin: PLUGIN, mode: 'hosted', token: 'plugin-token' }),
       () => 7,
     )
     expect(await checkStaticVersions(['a.mp4', 'gone.mp4'], probe)).toEqual({
@@ -105,7 +106,9 @@ describe('checkStaticVersions', () => {
 
 describe('loopbackHeaders', () => {
   it('由工作台启动时带插件令牌，单独运行时带 Cookie', () => {
-    expect(loopbackHeaders({ mode: 'hosted', token: 't' })).toEqual({ 'x-dfs-plugin-token': 't' })
-    expect(loopbackHeaders({ mode: 'standalone', token: 't', port: 9011 })).toEqual({ cookie: 'dfs-editor-9011=t' })
+    expect(loopbackHeaders({ plugin: PLUGIN, mode: 'hosted', token: 't' })).toEqual({ 'x-dfs-plugin-token': 't' })
+    expect(loopbackHeaders({ plugin: PLUGIN, mode: 'standalone', token: 't', port: 9011 })).toEqual({
+      cookie: 'dfs-editor-9011=t',
+    })
   })
 })

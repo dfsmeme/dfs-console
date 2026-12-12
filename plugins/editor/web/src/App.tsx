@@ -1,4 +1,6 @@
 import { copyOf } from '@dfs/contracts'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Scissors } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { isClimbPath } from '@/climb/climb'
@@ -17,7 +19,6 @@ import { fetchProject, fetchSettings, serverEvent, useServerEvent } from '@/lib/
 import { appUrl } from '@/lib/app-url'
 import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import { cn } from '@/lib/utils'
 import { remotionSite, startLocalCache } from '@/local-cache/local-cache'
 import { loadRoot } from '@/remotion/load-root'
 import { notePublicChange } from '@/remotion/static-files'
@@ -28,7 +29,6 @@ import { isViewerPath } from '@/viewer/viewer'
 import { ViewerApp } from '@/viewer/viewer-app'
 import type { EditorSettings, ProjectInfo } from '../../shared/api'
 import { appCopy } from './copy/App'
-import { useCopy } from './lib/language'
 
 type BootState =
   | { kind: 'loading' }

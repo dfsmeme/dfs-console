@@ -1,8 +1,8 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { RotateCw, TriangleAlert } from 'lucide-react'
 import { AreaEmpty } from '@/components/area-empty'
-import { Button } from '@/components/ui/button'
 import { areaFailureCopy } from '../copy/components/area-failure'
-import { useCopy } from '../lib/language'
 
 export function AreaFailure({
   title,

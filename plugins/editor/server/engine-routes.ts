@@ -1,7 +1,7 @@
 import type { EngineProject } from '@dfs/contracts'
+import { splitUrl } from '@dfs/plugin-server/routing'
 import { NO_ENGINE_SLUG } from '../shared/engines.ts'
 import { ENGINE_PREFIXES, enginePath } from './engines.ts'
-import { splitUrl } from './routing.ts'
 
 const PAGES = ['', 'viewer', 'renders', 'climb', 'effect'] as const
 export type EntryPage = (typeof PAGES)[number]

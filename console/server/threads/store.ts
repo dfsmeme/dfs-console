@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { copyOf, type Language, parseLanguage } from '@dfs/contracts'
 import {
   type ComposerDefaults,
+  type LastTurn,
   type ModelTraits,
   PERMISSION_MODES,
   type PermissionMode,
@@ -12,11 +13,13 @@ import {
   type SubtaskIsolation,
   type SubtaskStatus,
   type SubtaskSummary,
-  THREAD_TITLE_MAX,
   type ThreadEvent,
   type ThreadItem,
+  TITLE_SOURCES,
+  type TitleSource,
 } from '../../shared/api.ts'
 import { MODEL_DEFAULT_EFFORT } from '../../shared/model-traits.ts'
+import { clampTitle, ruleTitle } from '../../shared/thread-title-rule.ts'
 import { storeCopy } from '../copy/threads/store.ts'
 import { type Database, transaction } from '../db.ts'
 import { parseWorktree, type WorktreeRecord } from '../worktrees.ts'
@@ -29,8 +32,11 @@ export interface ThreadRecord extends ModelTraits {
   permissionMode: PermissionMode
   providerSessionId: string | null
   title: string
+  titleSource: TitleSource
   createdAt: number
   updatedAt: number
+  actedAt: number
+  attentionDismissedAt: number | null
   pinnedAt: number | null
   archivedAt: number | null
   parentId: string | null
@@ -104,6 +110,9 @@ interface ThreadRow {
   worktree: string | null
   audience: string | null
   language: string | null
+  acted_at: number | null
+  title_source: string | null
+  attention_dismissed_at: number | null
 }
 
 interface EventRow {
@@ -118,7 +127,9 @@ interface EventRow {
 export type NewEvent = Omit<ThreadEvent, 'seq' | 'threadId' | 'at'>
 
 const THREAD_COLUMNS =
-  'id, project_id, provider, model, permission_mode, provider_session_id, title, created_at, updated_at, effort, fast, ultracode, pinned_at, archived_at, parent_id, worktree, audience, language'
+  'id, project_id, provider, model, permission_mode, provider_session_id, title, created_at, updated_at, effort, fast, ultracode, pinned_at, archived_at, parent_id, worktree, audience, language, acted_at, title_source, attention_dismissed_at'
+
+const ENDED_TURNS = "('completed', 'failed', 'interrupted')"
 
 const DEFAULTS_KEY = 'composer-defaults'
 
@@ -143,8 +154,11 @@ function toThread(row: ThreadRow): ThreadRecord {
     permissionMode: isPermissionMode(row.permission_mode) ? row.permission_mode : 'supervised',
     providerSessionId: row.provider_session_id,
     title: row.title,
+    titleSource: TITLE_SOURCES.includes(row.title_source as TitleSource) ? (row.title_source as TitleSource) : 'owner',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    actedAt: row.acted_at ?? row.updated_at,
+    attentionDismissedAt: row.attention_dismissed_at ?? null,
     effort: row.effort || null,
     fast: row.fast === 1,
     ultracode: row.ultracode === 1,
@@ -179,17 +193,25 @@ function toEvent(row: EventRow): ThreadEvent {
   } as ThreadEvent
 }
 
-const SENTENCE_END = /[\u3002\uff01\uff1f!?\uff1b;]|\.(?=\s)/
-
-export function clampTitle(text: string) {
-  return Array.from(text.trim().replace(/\s+/g, ' ')).slice(0, THREAD_TITLE_MAX).join('').trimEnd()
-}
+export { clampTitle }
 
 export function titleFrom(text: string) {
-  const line = text.trim().split('\n')[0]?.trim() ?? ''
-  if (!line) return copyOf(storeCopy).newThread
-  const sentence = line.split(SENTENCE_END)[0]?.trim() || line
-  return clampTitle(sentence)
+  return ruleTitle(text, copyOf(storeCopy).newThread)
+}
+
+function lastTurnOf(event: ThreadEvent): LastTurn | null {
+  if (event.kind !== 'turn') return null
+  const data = event.data
+  if (data.type === 'completed') return { outcome: 'completed', endedAt: event.at }
+  if (data.type === 'interrupted') return { outcome: 'stopped', endedAt: event.at }
+  if (data.type === 'failed')
+    return {
+      outcome: 'failed',
+      endedAt: event.at,
+      error: data.error,
+      ...(data.failure ? { failure: data.failure } : {}),
+    }
+  return null
 }
 
 const CARD_TITLE_SEPARATOR = ' · '
@@ -209,6 +231,7 @@ export function threadTitle(text: string, card?: { title: string } | null) {
 
 export class ThreadStore {
   readonly #db: Database
+  readonly #lastTurns = new Map<string, LastTurn | null>()
 
   constructor(db: Database) {
     this.#db = db
@@ -221,6 +244,7 @@ export class ThreadStore {
     permissionMode: PermissionMode
     traits: ModelTraits
     title: string
+    titleSource?: TitleSource
     providerSessionId: string | null
     parentId?: string | null
     worktree?: WorktreeRecord | null
@@ -238,8 +262,11 @@ export class ThreadStore {
       permissionMode: input.permissionMode,
       providerSessionId: input.providerSessionId,
       title: input.title,
+      titleSource: input.titleSource ?? 'rule',
       createdAt: now,
       updatedAt: now,
+      actedAt: now,
+      attentionDismissedAt: null,
       pinnedAt: null,
       archivedAt: null,
       parentId: input.parentId ?? null,
@@ -249,7 +276,9 @@ export class ThreadStore {
       ...input.traits,
     }
     this.#db
-      .prepare(`INSERT INTO threads (${THREAD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .prepare(
+        `INSERT INTO threads (${THREAD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
       .run(
         thread.id,
         thread.projectId,
@@ -269,7 +298,11 @@ export class ThreadStore {
         thread.worktree ? JSON.stringify(thread.worktree) : null,
         thread.audience,
         thread.language,
+        thread.actedAt,
+        thread.titleSource,
+        thread.attentionDismissedAt,
       )
+    this.#lastTurns.set(thread.id, null)
     return thread
   }
 
@@ -303,8 +336,44 @@ export class ThreadStore {
       )
   }
 
-  rename(id: string, title: string) {
-    this.#db.prepare('UPDATE threads SET title = ? WHERE id = ?').run(title, id)
+  rename(id: string, title: string, source: TitleSource) {
+    this.#db.prepare('UPDATE threads SET title = ?, title_source = ? WHERE id = ?').run(title, source, id)
+  }
+
+  act(id: string, now = Date.now()) {
+    this.#db.prepare('UPDATE threads SET acted_at = ? WHERE id = ?').run(now, id)
+  }
+
+  dismissAttention(id: string, now = Date.now()) {
+    this.#db.prepare('UPDATE threads SET attention_dismissed_at = ? WHERE id = ?').run(now, id)
+  }
+
+  seenAt(id: string) {
+    const row = this.#db.prepare('SELECT seen_at FROM thread_seen WHERE thread_id = ?').get(id) as
+      | { seen_at: number }
+      | undefined
+    return row?.seen_at ?? null
+  }
+
+  setSeen(id: string, at: number) {
+    this.#db
+      .prepare(
+        'INSERT INTO thread_seen (thread_id, seen_at) VALUES (?, ?) ON CONFLICT(thread_id) DO UPDATE SET seen_at = excluded.seen_at',
+      )
+      .run(id, at)
+  }
+
+  lastTurn(threadId: string): LastTurn | null {
+    const cached = this.#lastTurns.get(threadId)
+    if (cached !== undefined) return cached
+    const row = this.#db
+      .prepare(
+        `SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(threadId) as EventRow | undefined
+    const last = row ? lastTurnOf(toEvent(row)) : null
+    this.#lastTurns.set(threadId, last)
+    return last
   }
 
   setPinned(id: string, at: number | null) {
@@ -337,7 +406,9 @@ export class ThreadStore {
       this.#db.prepare('DELETE FROM subtasks WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM events WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM checkpoints WHERE thread_id = ?').run(id)
+      this.#db.prepare('DELETE FROM thread_seen WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM threads WHERE id = ?').run(id)
+      this.#lastTurns.delete(id)
       return orphans
     })
   }
@@ -434,6 +505,30 @@ export class ThreadStore {
     return event.kind === 'item' && event.data.type === 'assistant' ? event.data.text.trim() || null : null
   }
 
+  firstMessage(threadId: string) {
+    const row = this.#db
+      .prepare(
+        "SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'item' AND json_extract(data, '$.body.type') = 'user' ORDER BY seq LIMIT 1",
+      )
+      .get(threadId) as EventRow | undefined
+    if (!row) return null
+    const event = toEvent(row)
+    if (event.kind !== 'item' || event.data.type !== 'user') return null
+    const cards = [...(event.data.cards ?? []), ...(event.data.card ? [event.data.card] : [])]
+    return { text: event.data.text, cards: cards.map((card) => card.title).filter(Boolean) }
+  }
+
+  firstReply(threadId: string) {
+    const row = this.#db
+      .prepare(
+        "SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'item' AND json_extract(data, '$.body.type') = 'assistant' AND trim(json_extract(data, '$.body.text')) <> '' ORDER BY seq LIMIT 1",
+      )
+      .get(threadId) as EventRow | undefined
+    if (!row) return null
+    const event = toEvent(row)
+    return event.kind === 'item' && event.data.type === 'assistant' ? event.data.text.trim() : null
+  }
+
   lastReply(threadId: string) {
     const row = this.#db
       .prepare(
@@ -467,7 +562,10 @@ export class ThreadStore {
     const result = this.#db
       .prepare('INSERT INTO events (thread_id, kind, item_id, data, at) VALUES (?, ?, ?, ?, ?)')
       .run(threadId, event.kind, event.itemId, data, now)
-    return { ...event, seq: Number(result.lastInsertRowid), threadId, at: now } as ThreadEvent
+    const appended = { ...event, seq: Number(result.lastInsertRowid), threadId, at: now } as ThreadEvent
+    const ended = lastTurnOf(appended)
+    if (ended) this.#lastTurns.set(threadId, ended)
+    return appended
   }
 
   eventsAfter(threadId: string, seq: number) {

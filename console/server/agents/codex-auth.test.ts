@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { codexApiKeyRejected, codexErrorLink, codexTurnExpired } from '../../shared/codex-auth.ts'
 import { SecretStore } from '../secrets.ts'
 import { tempDir, until } from '../testing.ts'
-import { CODEX_CHATGPT_PROVIDER, CodexProvider, codexErrorKind, codexProviderArgs } from './codex.ts'
+import { CODEX_CHATGPT_PROVIDER, CodexProvider, codexErrorKind, codexProviderArgs, codexStateArgs } from './codex.ts'
 import {
   CODEX_LOGIN_LOST,
   CODEX_PLAN_SCOPE,
@@ -466,7 +466,9 @@ describe('Codex 适配器接上登录', () => {
     expect(first?.env.OPENAI_API_KEY).toBeUndefined()
     expect(first?.env.CODEX_HOME).toBe(join(temp.dir, 'codex-home'))
     expect(existsSync(join(temp.dir, 'codex-home', 'auth.json'))).toBe(false)
-    expect(first?.args).toEqual(['app-server', ...codexProviderArgs('chatgpt'), '--x'])
+    const stateDir = join(temp.dir, 'codex-state')
+    expect(first?.env.CODEX_SQLITE_HOME).toBe(stateDir)
+    expect(first?.args).toEqual(['app-server', ...codexProviderArgs('chatgpt'), ...codexStateArgs(stateDir), '--x'])
     expect(first?.args).toContain(`model_providers.${CODEX_CHATGPT_PROVIDER}.env_key="ACCESS_TOKEN"`)
     const fork = first?.sent.find((message) => message.method === 'thread/fork')
     expect(fork?.params).toMatchObject({ threadId: 'old', modelProvider: CODEX_CHATGPT_PROVIDER })

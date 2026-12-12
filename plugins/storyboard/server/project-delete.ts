@@ -21,10 +21,7 @@ export function storyboardProjectDelete(
   const empty: ProjectDeleteReport = { blocked: null, deletes: [], keeps: [], failures: [] }
   if (!store || request.projectId !== projectId) return { ...empty, blocked: OTHER_PROJECT() }
   const panels = store.load()?.board.panels ?? []
-  const shots = panels.reduce((sum, panel) => sum + panel.shots.length, 0)
-  const deletes = panels.length
-    ? [{ text: copyOf(projectDeleteCopy).panelsShots(panels.length, shots), items: [] }]
-    : []
+  const deletes = panels.length ? [{ text: copyOf(projectDeleteCopy).panels(panels.length), items: [] }] : []
   if (request.action === 'check') return { ...empty, deletes }
   try {
     store.deleteProject()

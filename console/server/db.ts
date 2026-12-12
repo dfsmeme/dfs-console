@@ -167,6 +167,38 @@ export const MIGRATIONS: Migration[] = [
         db.exec("ALTER TABLE threads ADD COLUMN language TEXT NOT NULL DEFAULT 'zh'")
     },
   },
+  {
+    version: 5,
+    name: 'Chats record when the owner last acted, where the title came from, and when the owner saw them (0169)',
+    up: (db) => {
+      if (!hasColumn(db, 'threads', 'acted_at')) {
+        db.exec('ALTER TABLE threads ADD COLUMN acted_at INTEGER')
+        db.exec('UPDATE threads SET acted_at = updated_at')
+      }
+      if (!hasColumn(db, 'threads', 'title_source')) {
+        db.exec('ALTER TABLE threads ADD COLUMN title_source TEXT')
+        db.exec("UPDATE threads SET title_source = 'owner'")
+      }
+      if (!hasColumn(db, 'threads', 'attention_dismissed_at'))
+        db.exec('ALTER TABLE threads ADD COLUMN attention_dismissed_at INTEGER')
+      db.exec(`CREATE TABLE IF NOT EXISTS thread_seen (
+  thread_id TEXT PRIMARY KEY REFERENCES threads (id) ON DELETE CASCADE,
+  seen_at INTEGER NOT NULL
+)`)
+    },
+  },
+  {
+    version: 6,
+    name: 'Files window remembers when each project path was last seen (0168)',
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS project_file_seen (
+  project_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  seen_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, path)
+)`)
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']

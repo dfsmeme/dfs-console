@@ -1,17 +1,23 @@
-import { copyOf, STORYBOARD_PANEL_PARAM, STORYBOARD_PLUGIN_ID } from '@dfs/contracts'
-import { BookOpen, Mountain, Play, Repeat, SkipBack, Square } from 'lucide-react'
+import {
+  copyOf,
+  SHOTLIST_PLUGIN_ID,
+  SHOTLIST_SHOT_PARAM,
+  STORYBOARD_PANEL_PARAM,
+  STORYBOARD_PLUGIN_ID,
+} from '@dfs/contracts'
+import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
+import { BookOpen, MessageSquarePlus, Mountain, Play, Repeat, SkipBack, Square } from 'lucide-react'
 import { memo, type ReactNode, type SyntheticEvent, useCallback, useState, useSyncExternalStore } from 'react'
 import { startClimb } from '@/climb/climb-action'
 import { MenuRow, MenuTitle } from '@/components/menu-parts'
 import { menuTarget, PageMenu, type PageMenuState, usePageMenu } from '@/components/page-menu'
-import { ContextMenuGroup, ContextMenuSeparator } from '@/components/ui/context-menu'
-import { toastManager } from '@/components/ui/toast'
 import type { FrameStore } from '@/editor/frame-store'
 import { clockSpan, durationText } from '@/editor/timecode'
 import { embedded, openViewInHost } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import { panelRulerCopy } from '../copy/timeline/panel-ruler'
-import { useCopy } from '../lib/language'
 import { floatingRulerLabel, rulerLabelParts, uncoveredSlice } from './labels'
 import type { VisibleRange } from './media-views'
 import { findSegment, type RulerRow, type RulerSegment, type SegmentPlay, segmentIndexAt } from './panels'
@@ -38,18 +44,23 @@ export interface PanelRulerProps {
   onSeek: (frame: number) => void
   onZoom: (from: number, to: number) => void
   onPlay: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
+  onNote?: (segment: RulerSegment) => void
 }
 
 export function openSegmentInStoryboard(segment: RulerSegment) {
   if (!segment.open) return
-  openViewInHost({ plugin: STORYBOARD_PLUGIN_ID, params: { [STORYBOARD_PANEL_PARAM]: segment.open } }).catch(
-    (error: Error) =>
-      toastManager.add({ title: copyOf(panelRulerCopy).openFailed, description: error.message, type: 'error' }),
+  const view: { plugin: string; params: Record<string, string> } =
+    segment.layer !== 'panel'
+      ? { plugin: SHOTLIST_PLUGIN_ID, params: { [SHOTLIST_SHOT_PARAM]: segment.open } }
+      : { plugin: STORYBOARD_PLUGIN_ID, params: { [STORYBOARD_PANEL_PARAM]: segment.open } }
+  openViewInHost(view).catch((error: Error) =>
+    toastManager.add({ title: copyOf(panelRulerCopy).openFailed, description: error.message, type: 'error' }),
   )
 }
 
 function climbSegment(segment: RulerSegment) {
-  if (segment.open) startClimb({ id: segment.open, label: segment.label, layer: segment.layer })
+  if (segment.open && segment.layer !== 'motion')
+    startClimb({ id: segment.open, label: segment.label, layer: segment.layer })
 }
 
 function tipDetail(segment: RulerSegment, fps: number) {
@@ -68,6 +79,7 @@ const ICONS: Record<RulerMenuAction, (stop: boolean) => ReactNode> = {
   loop: () => <Repeat />,
   open: () => <BookOpen />,
   climb: () => <Mountain />,
+  note: () => <MessageSquarePlus />,
 }
 
 function RulerMenuContent({
@@ -76,12 +88,14 @@ function RulerMenuContent({
   play,
   onSeek,
   onPlay,
+  onNote,
 }: {
   state: PageMenuState
   segment: RulerSegment
   play: SegmentPlay | null
   onSeek: (frame: number) => void
   onPlay: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
+  onNote?: (segment: RulerSegment) => void
 }) {
   const mine = play?.key === segment.key ? play : null
   const run = (action: RulerMenuAction, event: SyntheticEvent) => {
@@ -89,6 +103,7 @@ function RulerMenuContent({
     else if (action === 'play') onPlay(mine && !mine.loop ? null : segment, false, event)
     else if (action === 'loop') onPlay(mine?.loop ? null : segment, true, event)
     else if (action === 'climb') climbSegment(segment)
+    else if (action === 'note') onNote?.(segment)
     else openSegmentInStoryboard(segment)
   }
   return (
@@ -96,17 +111,19 @@ function RulerMenuContent({
       <MenuTitle full={segment.detail.join('\n')}>{segment.title}</MenuTitle>
       <ContextMenuSeparator />
       <ContextMenuGroup>
-        {rulerMenuModel(segment, { play, embedded }).map((entry) => (
-          <MenuRow
-            key={entry.action}
-            id={entry.action}
-            icon={ICONS[entry.action](entry.action === 'play' && mine !== null && !mine.loop)}
-            label={entry.label}
-            disabled={entry.disabled}
-            inlineReason={state.openedBy !== 'mouse'}
-            onRun={(event) => run(entry.action, event)}
-          />
-        ))}
+        {rulerMenuModel(segment, { play, embedded })
+          .filter((entry) => entry.action !== 'note' || onNote)
+          .map((entry) => (
+            <MenuRow
+              key={entry.action}
+              id={entry.action}
+              icon={ICONS[entry.action](entry.action === 'play' && mine !== null && !mine.loop)}
+              label={entry.label}
+              disabled={entry.disabled}
+              inlineReason={state.openedBy !== 'mouse'}
+              onRun={(event) => run(entry.action, event)}
+            />
+          ))}
       </ContextMenuGroup>
     </>
   )
@@ -259,7 +276,7 @@ function RulerRowView({
   )
 }
 
-export const PanelRuler = memo(function PanelRuler({ rows, play, onSeek, onPlay, ...rest }: PanelRulerProps) {
+export const PanelRuler = memo(function PanelRuler({ rows, play, onSeek, onPlay, onNote, ...rest }: PanelRulerProps) {
   const [menuSegment, setMenuSegment] = useState<RulerSegment | null>(null)
   const { menu, close } = usePageMenu(PANEL_RULER_MENU, {
     onTrigger: (trigger, show) => {
@@ -273,7 +290,13 @@ export const PanelRuler = memo(function PanelRuler({ rows, play, onSeek, onPlay,
   return (
     <div className="flex flex-col" data-testid="panel-ruler">
       {rows.map((row) => (
-        <RulerRowView key={row.layer} row={row} play={play} onSeek={onSeek} {...rest} />
+        <RulerRowView
+          key={`${row.layer}:${row.segments[0]?.key ?? ''}`}
+          row={row}
+          play={play}
+          onSeek={onSeek}
+          {...rest}
+        />
       ))}
       <PageMenu menu={menu} close={close} testId="panel-menu">
         {(state) =>
@@ -285,6 +308,7 @@ export const PanelRuler = memo(function PanelRuler({ rows, play, onSeek, onPlay,
               play={play}
               onSeek={onSeek}
               onPlay={onPlay}
+              onNote={onNote}
             />
           ) : null
         }

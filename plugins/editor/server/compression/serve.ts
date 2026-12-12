@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { copyOf } from '@dfs/contracts'
+import { isRemoteRequest } from '@dfs/plugin-server/routing'
 import { compressionServeCopy } from '../copy/compression/serve.ts'
-import { isRemoteRequest } from '../routing.ts'
 import { sendFile } from '../static.ts'
 import type { Choice, ChooseOptions } from './manager.ts'
 

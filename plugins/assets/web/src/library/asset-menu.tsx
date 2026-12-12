@@ -1,11 +1,11 @@
+import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
+import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { useCopy } from '@dfs/ui/lib/language'
+import type { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { Copy, Download, FolderInput, MessageSquarePlus, PanelRight, PencilLine, Trash2 } from 'lucide-react'
-import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@/components/item-menu'
-import { ContextMenuGroup, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { assetFileUrl } from '@/lib/api'
-import type { useContextMenu } from '@/lib/use-context-menu'
 import type { AssetItem } from '../../../shared/api'
 import { assetMenuCopy } from '../copy/library/asset-menu'
-import { useCopy } from '../lib/language'
 
 export interface AssetMenuDeps {
   assets: readonly AssetItem[]

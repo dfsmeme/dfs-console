@@ -20,7 +20,7 @@ export const piCopy = bilingual({
       `模型 ${model} 不支持推理强度 ${effort}，本轮使用模型默认值`,
     selfUpdate: 'pi 自带的更新',
     turnRunning: '上一轮尚未结束',
-    turnFailed: 'Pi 本轮失败',
+    turnFailed: 'Pi 本轮出错',
     startFailed: 'Pi 启动失败',
     threadClosed: '对话已关闭',
     noModel: (model: string | number | null | undefined) =>

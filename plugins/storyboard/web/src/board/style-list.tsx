@@ -1,16 +1,16 @@
 import type { StyleBrief, StyleLayer } from '@dfs/contracts'
-import { bothOf, copyOf, localized } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
+import { Hint } from '@dfs/ui/components/hint'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { useCopy } from '@dfs/ui/lib/language'
+import { dropIndex, moved } from '@dfs/ui/lib/sort'
+import { cn } from '@dfs/ui/lib/utils'
 import { GripVertical, Plus, TriangleAlert, X } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
-import { Hint } from '@/components/hint'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@/components/ui/menu'
-import { cn } from '@/lib/utils'
 import type { StylesResponse, StyleView } from '../../../shared/api'
 import { styleListCopy } from '../copy/board/style-list'
-import { useCopy } from '../lib/language'
-import { dropIndex, moved } from './sort'
 
 export type StyleOf = (id: string) => StyleView | undefined
 
@@ -216,8 +216,6 @@ export function AddStyle({
   )
 }
 
-const FROM = { board: bothOf(styleListCopy, 'fromBoard'), panel: bothOf(styleListCopy, 'fromPanel') } as const
-
 export function LayerList({ layers, styleOf }: { layers: readonly StyleLayer[]; styleOf: StyleOf }) {
   const copy = useCopy(styleListCopy)
 
@@ -225,7 +223,7 @@ export function LayerList({ layers, styleOf }: { layers: readonly StyleLayer[]; 
   return (
     <ol className="overflow-hidden rounded-lg border" data-testid="style-layers">
       {layers.map((layer, at) => {
-        const id = layer.kind === 'notes' ? `${layer.from}-notes` : layer.styleId
+        const id = layer.kind === 'notes' ? 'notes' : layer.styleId
         const style = layer.kind === 'notes' ? undefined : styleOf(layer.styleId)
         const text = layer.kind === 'notes' ? layer.notes : style?.look
         return (
@@ -253,7 +251,6 @@ export function LayerList({ layers, styleOf }: { layers: readonly StyleLayer[]; 
                 </Badge>
               ) : null}
               {layer.kind === 'style' ? <StyleMarks style={style} /> : null}
-              <span className="shrink-0 text-muted-foreground text-xs">{localized(FROM[layer.from])}</span>
             </button>
             {open === id ? (
               <p className="max-h-60 select-text overflow-y-auto whitespace-pre-wrap border-t bg-muted/50 px-2 py-1.5 text-xs wrap-anywhere">

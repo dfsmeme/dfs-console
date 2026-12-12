@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { EngineProject } from '@dfs/contracts'
-import { agentCopy } from './agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { framesText } from './agent-text/frames.ts'
 import { groupAt, pickScope, type ShotGroup } from './checks/shots.ts'
 import {

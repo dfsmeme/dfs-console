@@ -7,6 +7,7 @@ export type Route =
   | { kind: 'project'; projectId: string; threadId: string | null }
   | { kind: 'page'; pluginId: string }
   | { kind: 'settings' }
+  | { kind: 'files'; projectId: string | null }
   | { kind: 'redirect'; to: string }
   | { kind: 'notFound' }
 
@@ -15,6 +16,8 @@ export type ConversationRoute = Extract<Route, { kind: 'thread' | 'draft' }>
 export const THREAD_QUERY = 't'
 export const TAB_QUERY = 'tab'
 export const TAB_KEY_QUERY = 'key'
+export const FILES_PROJECT_QUERY = 'project'
+const FILES_PATH = '/files'
 
 const THREAD_PATH = /^\/t\/([^/]+)\/?$/
 const DRAFT_PATH = /^\/new\/([^/]+)\/?$/
@@ -39,6 +42,8 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (pathname === '/') return { kind: 'projects' }
   if (pathname === '/devices' || pathname === '/devices/') return { kind: 'redirect', to: '/settings/devices' }
   if (pathname === '/settings' || pathname.startsWith('/settings/')) return { kind: 'settings' }
+  if (pathname === FILES_PATH || pathname === `${FILES_PATH}/`)
+    return { kind: 'files', projectId: new URLSearchParams(search).get(FILES_PROJECT_QUERY) || null }
   for (const [pattern, make] of [
     [THREAD_PATH, (threadId: string): Route => ({ kind: 'thread', threadId })],
     [DRAFT_PATH, (projectId: string): Route => ({ kind: 'draft', projectId })],
@@ -114,6 +119,10 @@ export function pagePath(pluginId: string, projectId: string | null = null, view
     [PLUGIN_PROJECT_QUERY]: projectId,
     [VIEW_PARAMS_QUERY]: view || null,
   })
+}
+
+export function filesPath(projectId: string | null, view = '') {
+  return withSearch(FILES_PATH, '', { [FILES_PROJECT_QUERY]: projectId, [VIEW_PARAMS_QUERY]: view || null })
 }
 
 export function withSearch(path: string, search: string, updates: Record<string, string | null>) {

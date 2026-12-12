@@ -1,4 +1,9 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
 import { ScanEye, SquareMousePointer, X } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { climbAction } from '@/climb/climb-action'
@@ -6,9 +11,6 @@ import { BLOCK_EMPTY_TITLE } from '@/components/area-empty'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { FailureDetail } from '@/components/failure-detail'
 import { Panel } from '@/components/page-shell'
-import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Spinner } from '@/components/ui/spinner'
 import {
   refreshProjectAssets,
   useCompressionStatus,
@@ -17,7 +19,6 @@ import {
   useServerEvent,
   useTypecheckStatus,
 } from '@/lib/api'
-import { useRevealed } from '@/lib/loading-delay'
 import { recheckLocalCacheFiles, setLocalCacheLimits } from '@/local-cache/local-cache'
 import { CompositionRegistry } from '@/remotion/composition-registry'
 import type { AnyComposition } from '@/remotion/internals'
@@ -26,7 +27,6 @@ import { useRenderAction } from '@/renders/render-button'
 import { remotionTarget, renderComposition } from '@/renders/renders'
 import type { ProjectInfo } from '../../../shared/api'
 import { editorCopy } from '../copy/editor/editor'
-import { useCopy } from '../lib/language'
 import { CompileErrorOverlay } from './compile-error-overlay'
 import { useCompileErrors } from './compile-errors'
 import { type SelectionNotice, useCompositionSelection } from './compositions'

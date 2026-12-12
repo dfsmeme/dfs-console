@@ -12,6 +12,7 @@ import {
   codexAccount,
   codexEffortNotice,
   codexFastTier,
+  codexStartupFailure,
   codexUserInput,
 } from './codex.ts'
 import {
@@ -403,6 +404,74 @@ describe('Codex 适配器（录下来的一轮）', () => {
     await stopping
     expect(recorded.outcomes).toEqual([{ status: 'interrupted', reason: null }])
     await provider.shutdown()
+  })
+})
+
+describe('Codex 一轮出错', () => {
+  const BAD_REQUEST =
+    '{\n  "error": {\n    "message": "Bad Request",\n    "type": null,\n    "code": null,\n    "param": null\n  },\n  "status": 400\n}'
+
+  async function failingTurn(completedError: Fields | null) {
+    const threadId = 'codex-thread'
+    const turnId = 'codex-turn'
+    const fake = fakeCodex(responder(threadId, turnId))
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
+    const recorded = recordingSink()
+    const session = provider.open({
+      threadId: 'thr',
+      cwd: '/work/video',
+      providerSessionId: null,
+      resume: false,
+      model: 'gpt-6-luna',
+      permissionMode: 'supervised',
+      mcpServers: [],
+      sink: recorded.sink,
+    })
+    await session.startTurn({ turnId: 'turn_1', text: '调研', model: 'gpt-6-luna', permissionMode: 'supervised' })
+    const error = { message: BAD_REQUEST, codexErrorInfo: 'badRequest', additionalDetails: 'request id abc' }
+    fake.server.notify('error', {
+      threadId,
+      turnId,
+      willRetry: true,
+      error: { message: 'stream disconnected', codexErrorInfo: { responseStreamDisconnected: {} } },
+    })
+    fake.server.notify('error', { threadId, turnId, willRetry: false, error })
+    fake.server.notify('turn/completed', {
+      threadId,
+      turn: { id: turnId, status: 'failed', error: completedError === null ? null : { ...error, ...completedError } },
+    })
+    await until(() => recorded.outcomes.length > 0)
+    await provider.shutdown()
+    return recorded
+  }
+
+  it('先报 error（不再重试）再报 turn/completed（失败）：只记一次失败，不另写提示，带上 Codex 的归类', async () => {
+    const recorded = await failingTurn({})
+    expect([...recorded.items.values()].filter((item) => item.type === 'notice')).toEqual([])
+    expect(recorded.outcomes).toEqual([
+      {
+        status: 'failed',
+        error: BAD_REQUEST,
+        failure: {
+          kind: 'badRequest',
+          retryable: true,
+          service: 'OpenAI',
+          status: 400,
+          reason: null,
+          action: null,
+          detail: 'codexErrorInfo: "badRequest"\nrequest id abc',
+        },
+      },
+    ])
+  })
+
+  it('turn/completed 的 turn.error 为空时用记下的 error', async () => {
+    const recorded = await failingTurn(null)
+    expect(recorded.outcomes[0]).toMatchObject({
+      status: 'failed',
+      error: BAD_REQUEST,
+      failure: { kind: 'badRequest' },
+    })
   })
 })
 
@@ -1080,5 +1149,230 @@ describe('Codex 的设置', () => {
     })
     expect(codexAccount({ account: { type: 'apiKey' } })).toEqual({ email: null, plan: 'API key' })
     expect(codexAccount({ account: null })).toBeNull()
+  })
+})
+
+describe('Codex 启动等回填（0163）', () => {
+  const timing = { quietMs: 1_000, maxMs: 3_000, preparingMs: 20, pollMs: 5, respawnMs: 10 }
+  const context = (sink: AgentSink) => ({
+    threadId: 'thr',
+    cwd: '/work/video',
+    providerSessionId: null,
+    resume: false,
+    model: 'gpt-6-luna',
+    permissionMode: 'full-access' as const,
+    mcpServers: [],
+    sink,
+  })
+
+  it('initialize 回得慢：状态先写"准备中"，这一轮写"Codex 准备中"，好了接着跑、不判失败', async () => {
+    let release = () => {}
+    const ready = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const base = responder('thread-1', 'turn-1')
+    const fake = fakeCodex((message) => (message.method === 'initialize' ? ready.then(() => ({})) : base(message)))
+    let changes = 0
+    const provider = new CodexProvider({
+      env: { PATH: bin.dir },
+      spawn: fake.spawn,
+      startupTiming: timing,
+      onChange: () => changes++,
+    })
+    const recorded = recordingSink()
+    const session = provider.open(context(recorded.sink))
+    let told = 0
+    const turn = session.startTurn({
+      turnId: 'turn_1',
+      text: 'hi',
+      model: 'gpt-6-luna',
+      permissionMode: 'full-access',
+      onPreparing: () => told++,
+    })
+    await until(() => recorded.items.get('notice:turn_1:preparing'))
+    expect(told).toBe(1)
+    expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ type: 'notice', text: 'Codex 准备中' })
+    const status = await provider.status({ refresh: true })
+    expect(status.preparing).toBe('Codex 正在整理本机会话记录（首次或升级后），可能要几分钟')
+    expect(status.problem).toBeNull()
+    expect(changes).toBeGreaterThan(0)
+    release()
+    await turn
+    expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ text: 'Codex 准备好了' })
+    expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(true)
+    expect(recorded.outcomes).toEqual([])
+    expect(fake.server.spawns).toBe(1)
+    const after = await provider.status()
+    expect(after.preparing).toBeUndefined()
+    await provider.shutdown()
+  })
+
+  it('同一个 CODEX_HOME 同时只起一个：另一份配置等正在启动的那个起好再起', async () => {
+    let release = () => {}
+    const ready = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let spawnedBeforeReady = 0
+    let initialized = false
+    const fake = fakeCodex((message) => {
+      if (message.method !== 'initialize') return {}
+      return ready.then(() => {
+        initialized = true
+        return {}
+      })
+    })
+    const spawn: typeof fake.spawn = (...args) => {
+      if (!initialized) spawnedBeforeReady++
+      return fake.spawn(...args)
+    }
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn, startupTiming: timing })
+    const config = provider.config()
+    const first = provider.connect({ ...config, fingerprint: 'a' })
+    const second = provider.connect({ ...config, fingerprint: 'b' })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(spawnedBeforeReady).toBe(1)
+    release()
+    await Promise.all([first, second])
+    expect(fake.server.spawns).toBe(2)
+    await provider.shutdown()
+  })
+
+  it('状态检查拿到的连接用完前不被换掉：先起的检查和后到的一轮同时等，检查起好后不会被当成旧的停掉', async () => {
+    let release = () => {}
+    const ready = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fake = fakeCodex((message) => (message.method === 'initialize' ? ready.then(() => ({})) : {}))
+    const kills: number[] = []
+    const spawn: typeof fake.spawn = (...args) => {
+      const process = fake.spawn(...args)
+      const index = fake.server.spawns
+      return { ...process, kill: () => kills.push(index) }
+    }
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn, startupTiming: timing })
+    const config = provider.config()
+    const probing = provider.connect({ ...config, fingerprint: 'probe' }, {}, undefined, true)
+    const turn = provider.connect({ ...config, fingerprint: 'turn' })
+    release()
+    const held = await probing
+    expect(kills).toEqual([])
+    await turn
+    expect(kills).toEqual([])
+    held.holds = 0
+    provider.sweep()
+    expect(kills).toEqual([1])
+    await provider.shutdown()
+  })
+
+  it('等别人的回填租约超过上限：这一轮失败，归"助手启动失败"，标题写原因，详情是 Codex 原话', async () => {
+    const spawn = (): CodexProcess => {
+      const rpc = new JsonLineRpc(() => {}, { notification: () => {}, request: async () => ({}) })
+      const line = 'Error: timed out waiting for state db backfill at /h after 30s (status: running)'
+      let exit = (_: string) => {}
+      const exited = new Promise<string>((resolve) => {
+        exit = resolve
+      })
+      setTimeout(() => {
+        rpc.close(new Error(line))
+        exit(line)
+      }, 5)
+      return { rpc, exited, kill: () => {}, tail: () => line, onOutput: () => () => {}, end: () => {} }
+    }
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn, startupTiming: { ...timing, maxMs: 60 } })
+    const recorded = recordingSink()
+    const session = provider.open(context(recorded.sink))
+    const error = await session
+      .startTurn({ turnId: 'turn_1', text: 'hi', model: 'gpt-6-luna', permissionMode: 'full-access' })
+      .catch((e) => e)
+    expect(error.failure).toMatchObject({ kind: 'startup', retryable: false })
+    expect(error.failure.reason).toContain('另一个 Codex 进程在整理本机会话记录')
+    expect(error.message).toContain('timed out waiting for state db backfill')
+    expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ text: 'Codex 准备中' })
+    const status = await provider.status()
+    expect(status.problem).toContain('另一个 Codex 进程在整理本机会话记录')
+    await provider.shutdown()
+  })
+
+  it('按 stderr 认出常见原因', () => {
+    expect(codexStartupFailure('exited', 'Error: database is locked').failure.reason).toContain('占着')
+    expect(
+      codexStartupFailure('exited', 'Codex detected a damaged local database, moved it into a backup folder').failure
+        .reason,
+    ).toContain('损坏')
+    expect(codexStartupFailure('quiet', 'WARNING: x').failure.reason).toContain('60 秒没有动静')
+    expect(codexStartupFailure('tooLong', '').failure.reason).toContain('10 分钟')
+    expect(codexStartupFailure('exited', 'boom').error).toBe(
+      'Codex 启动时退出了：点“重新检查”重试，还不行看详情里的报错\nboom',
+    )
+  })
+})
+
+describe('起标题的临时会话', () => {
+  const SCHEMA = { type: 'object' }
+  const shot = {
+    model: 'm-mini',
+    effort: 'low',
+    prompt: '起标题',
+    schema: SCHEMA,
+    cwd: '/data/titles',
+    timeoutMs: 2000,
+  }
+
+  it('临时、只读、不批准；带 outputSchema 和推理强度；服务端要批准一律拒绝；读最后一条助手消息，结束后退订', async () => {
+    const fake = fakeCodex((message) => {
+      if (message.method === 'thread/start') return { thread: { id: 'title-thread' } }
+      if (message.method === 'turn/start') return { turn: { id: 'title-turn' } }
+      return {}
+    })
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
+    const result = provider.oneShot(shot)
+    await until(() => fake.server.sent.find((message) => message.method === 'turn/start'))
+    const start = fake.server.sent.find((message) => message.method === 'thread/start')
+    expect(start?.params).toEqual({
+      cwd: '/data/titles',
+      model: 'm-mini',
+      ephemeral: true,
+      threadSource: 'thread_title',
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+    })
+    const turn = fake.server.sent.find((message) => message.method === 'turn/start')
+    expect(turn?.params).toMatchObject({
+      threadId: 'title-thread',
+      model: 'm-mini',
+      effort: 'low',
+      outputSchema: SCHEMA,
+    })
+    const declined = await fake.server.request(900, 'item/commandExecution/requestApproval', {
+      threadId: 'title-thread',
+      itemId: 'x',
+    })
+    expect(declined.result).toEqual({ decision: 'decline' })
+    fake.server.notify('item/agentMessage/delta', { threadId: 'title-thread', itemId: 'a1', delta: '{"title":"开场' })
+    fake.server.notify('item/agentMessage/delta', { threadId: 'title-thread', itemId: 'a1', delta: '动效"}' })
+    fake.server.notify('item/completed', { threadId: 'title-thread', item: { id: 'a1', type: 'agentMessage' } })
+    fake.server.notify('turn/completed', { threadId: 'title-thread', turn: { id: 'title-turn', status: 'completed' } })
+    expect(await result).toBe('{"title":"开场动效"}')
+    await until(() => fake.server.sent.find((message) => message.method === 'thread/unsubscribe'))
+    await provider.shutdown()
+  })
+
+  it('这一轮失败就报错；超时打断这一轮', async () => {
+    const fake = fakeCodex((message) => {
+      if (message.method === 'thread/start') return { thread: { id: 'title-thread' } }
+      if (message.method === 'turn/start') return { turn: { id: 'title-turn' } }
+      return {}
+    })
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
+    const failing = provider.oneShot(shot)
+    await until(() => fake.server.sent.find((message) => message.method === 'turn/start'))
+    fake.server.notify('turn/completed', {
+      threadId: 'title-thread',
+      turn: { id: 'title-turn', status: 'failed', error: { message: 'usage limit' } },
+    })
+    await expect(failing).rejects.toThrow('usage limit')
+    await expect(provider.oneShot({ ...shot, timeoutMs: 50 })).rejects.toThrow()
+    await until(() => fake.server.sent.find((message) => message.method === 'turn/interrupt'))
+    await provider.shutdown()
   })
 })

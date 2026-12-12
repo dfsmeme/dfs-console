@@ -1,6 +1,4 @@
 import { CLIMB_SEVERITY_NAMES, copyOf, formatList, localized } from '@dfs/contracts'
-import { ChevronDown, GitCompare, ListChecks, Mountain, Play, RotateCw, Square, Trash2 } from 'lucide-react'
-import { useContext, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -9,12 +7,15 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
-import { toastManager } from '@/components/ui/toast'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { cn } from '@dfs/ui/lib/utils'
+import { ChevronDown, GitCompare, ListChecks, Mountain, Play, RotateCw, Square, Trash2 } from 'lucide-react'
+import { useContext, useState } from 'react'
 import {
   activeRound,
   climbAction,
@@ -26,7 +27,6 @@ import {
   useClimb,
 } from '@/lib/climbs'
 import { useProviders } from '@/lib/providers'
-import { cn } from '@/lib/utils'
 import { openViewRequest } from '@/lib/view-bridge'
 import type { CardItem } from '../../../../shared/api'
 import {

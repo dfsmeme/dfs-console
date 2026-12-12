@@ -12,8 +12,7 @@ export const appCopy = bilingual({
     edit: '修改',
     needVersion: '要给 id、version 和 expected',
     needThrough: '要给 through',
-    noShotPage: '<!doctype html><meta charset="utf-8"><p>镜头不存在</p>',
-    needShot: '要给 shot',
+    needIds: '要给 ids 或 all',
   },
   en: {
     climbNeedConsole: 'Open the storyboard in the console to climb',
@@ -26,7 +25,6 @@ export const appCopy = bilingual({
     edit: 'Edit',
     needVersion: 'id, version and expected are required',
     needThrough: 'through is required',
-    noShotPage: '<!doctype html><meta charset="utf-8"><p>Shot not found</p>',
-    needShot: 'shot is required',
+    needIds: 'ids or all is required',
   },
 })

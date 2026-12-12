@@ -18,6 +18,7 @@ import {
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
+import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -31,7 +32,6 @@ import { type SectionInfo, sectionList } from '../shared/sections.ts'
 import { firstSentence } from '../shared/sentence.ts'
 import { unifiedDiff } from '../shared/text-diff.ts'
 import { AUTHOR_NAMES, describeVersion } from '../shared/versions.ts'
-import { agentCopy, requestAgentLanguage, withAgentLanguage } from './agent-language.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { readHead } from './blobs.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'

@@ -1,4 +1,6 @@
-import { PROJECT_DELETE_ONLY_ENV } from '@dfs/contracts'
+import { launch } from '@dfs/plugin-server/launch'
 
-if (process.env[PROJECT_DELETE_ONLY_ENV]) await import('./delete-only.ts')
-else await import('./main.ts')
+await launch(
+  () => import('./main.ts'),
+  () => import('./delete-only.ts'),
+)

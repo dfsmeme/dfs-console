@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { shotOfMarker } from '@dfs/contracts'
 import { killChildTree, spawnCommand } from '@dfs/contracts/process'
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import { MEASURE_SOURCE } from '../frames/probe.ts'
 import { GUARD_FILE, preparePage, RUNTIME_FILE } from '../hyperframes-page.ts'
@@ -314,7 +314,7 @@ export class HyperframesSession implements CheckSession {
       .map((entry) => entry.trim())
       .reverse()
       .find((entry) => entry.startsWith('/') && existsSync(entry))
-    if (!line) throw new CheckFailure(say().k94(lastLines(ran.stderr || ran.stdout)))
+    if (!line) throw new CheckFailure(say().k269(say().k94(lastLines(ran.stderr || ran.stdout))))
     return line
   }
 
@@ -328,27 +328,42 @@ export class HyperframesSession implements CheckSession {
     this.#rows = this.#run(['timeline', '--json'], COMMAND_TIMEOUT_MS, signal).then((ran) => timelineRows(ran.stdout))
     const executable = await this.#browser(signal)
     const url = await this.#startServer()
-    const page = await openPage(executable, this.#tempDir, { width: root.width, height: root.height })
+    const page = await openPage(executable, this.#tempDir, { width: root.width, height: root.height }).catch(
+      (error: unknown) => {
+        throw new CheckFailure(say().k269(failureText(error)))
+      },
+    )
     this.#page = page
+    const facts = await this.#open(page, url)
+    this.#facts = facts
+    const duration = number(facts.duration, 0)
+    if (duration <= 0) throw new CheckFailure(say().k92)
+    const fps = number(facts.fps, root.fps) || root.fps
+    const markers = markerSpans(facts.labels ?? {}, duration)
+    return {
+      width: number(facts.width, root.width),
+      height: number(facts.height, root.height),
+      fps,
+      duration,
+      frames: Math.round(duration * fps),
+      spans: markers.length ? markers : sceneSpans(facts.scenes ?? []),
+    }
+  }
+
+  async #open(page: ChromePage, url: string) {
+    let started = Date.now()
+    const waited = () => Math.round((Date.now() - started) / 1000)
     try {
-      await page.send('Page.navigate', { url })
-      const facts = await page.evaluate<PageFacts>(factsScript(), READY_TIMEOUT_MS + 10_000)
-      this.#facts = facts
-      const duration = number(facts.duration, 0)
-      if (duration <= 0) throw new CheckFailure(say().k92)
-      const fps = number(facts.fps, root.fps) || root.fps
-      const markers = markerSpans(facts.labels ?? {}, duration)
-      return {
-        width: number(facts.width, root.width),
-        height: number(facts.height, root.height),
-        fps,
-        duration,
-        frames: Math.round(duration * fps),
-        spans: markers.length ? markers : sceneSpans(facts.scenes ?? []),
-      }
+      const opened = await page.send<{ errorText?: string }>('Page.navigate', { url })
+      if (opened.errorText) throw new Error(opened.errorText)
     } catch (error) {
-      if (error instanceof CheckFailure) throw error
-      throw new CheckFailure(say().k91(failureText(error)))
+      throw new CheckFailure(say().k270(waited(), failureText(error)))
+    }
+    started = Date.now()
+    try {
+      return await page.evaluate<PageFacts>(factsScript(), READY_TIMEOUT_MS + 10_000)
+    } catch (error) {
+      throw new CheckFailure(say().k271(waited(), failureText(error), page.lastReport ?? say().k272))
     }
   }
 

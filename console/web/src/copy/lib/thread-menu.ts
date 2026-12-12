@@ -11,8 +11,12 @@ export const threadMenuCopy = bilingual({
     archive: '归档',
     unarchive: '取消归档',
     delete: '删除',
-    discardDraft: '放弃新对话',
-    draft: '新对话',
+    discardDraft: '放弃草稿',
+    onlyProject: '只看这个项目的对话',
+    markUnseen: '标为未看',
+    retitle: '重新起标题',
+    dismiss: '知道了',
+    draft: '草稿',
     deleteTitle: (title: string | number | null | undefined) => `删除「${title}」？`,
     deleteWorktree: (branch: string | number | null | undefined) =>
       `对话的消息、撤销记录、工作树和分支 ${branch} 将被删除，无法恢复；主目录中的文件不受影响`,
@@ -20,7 +24,7 @@ export const threadMenuCopy = bilingual({
     andMore: (count: string | number | null | undefined) => `等 ${count} 个`,
     commits: (commitCount: number) => `${commitCount} 个提交未合并`,
     uncommitted: (uncommittedCount: number) => `${uncommittedCount} 个文件的改动未提交`,
-    discardTitle: '放弃新对话？',
+    discardTitle: '放弃草稿？',
     discardDesc: '输入框中的草稿、卡片和尚未告知助手的直接修改将被丢弃；工程中的文件不受影响',
   },
   en: {
@@ -33,8 +37,12 @@ export const threadMenuCopy = bilingual({
     archive: 'Archive',
     unarchive: 'Unarchive',
     delete: 'Delete',
-    discardDraft: 'Discard new chat',
-    draft: 'New chat',
+    discardDraft: 'Discard draft',
+    onlyProject: "Show only this project's chats",
+    markUnseen: 'Mark as unread',
+    retitle: 'Write a new title',
+    dismiss: 'Got it',
+    draft: 'Draft',
     deleteTitle: (title: string | number | null | undefined) => `Delete "${title}"?`,
     deleteWorktree: (branch: string | number | null | undefined) =>
       `The chat's messages, undo history, worktree and branch ${branch} will be deleted and can't be restored. Files in the main folder aren't affected`,
@@ -44,7 +52,7 @@ export const threadMenuCopy = bilingual({
     commits: (commitCount: number) => `${commitCount} unmerged ${commitCount === 1 ? 'commit' : 'commits'}`,
     uncommitted: (uncommittedCount: number) =>
       `Uncommitted changes in ${uncommittedCount} ${uncommittedCount === 1 ? 'file' : 'files'}`,
-    discardTitle: 'Discard new chat?',
+    discardTitle: 'Discard draft?',
     discardDesc:
       "The draft, cards and edits the agent hasn't been told about will be discarded. Files in the project aren't affected",
   },

@@ -1,5 +1,5 @@
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentProps, ReactNode } from 'react'
-import { cn } from '@/lib/utils'
 
 interface RowContent {
   icon?: ReactNode

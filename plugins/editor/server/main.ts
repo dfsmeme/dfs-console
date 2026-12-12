@@ -23,6 +23,9 @@ import {
   type SettingDeclaration,
   setAmbientLanguage,
 } from '@dfs/contracts'
+import { type AuthConfig, checkRequest, checkUpgrade, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { UNAUTHORIZED } from '@dfs/plugin-server/event-socket'
+import { isUnder, normalizeBase, splitUrl, stripBase } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
 import { NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
@@ -31,7 +34,6 @@ import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
 import { AgentFrames, type Discovered } from './agent-frames.ts'
 import { assetPlaceOf, assetPlaces, assetTargetOf, repoDevice } from './asset-places.ts'
 import { assetRoutes, type ProjectAssetsApi } from './asset-routes.ts'
-import { type AuthConfig, checkRequest, checkUpgrade, gateRequestOf, generateToken } from './auth.ts'
 import { HyperframesSession } from './checks/hyperframes-session.ts'
 import { type CheckJobRequest, CheckManager } from './checks/manager.ts'
 import { RemotionSession } from './checks/remotion.ts'
@@ -47,14 +49,15 @@ import { RemotionVariants } from './climb/variants.ts'
 import { ClimbViews } from './climb/view.ts'
 import { mainCopy } from './copy/main.ts'
 import { EffectSites, effectEntrySlug } from './effect-sites.ts'
+import { effectRoutes } from './effects.ts'
 import { entryLocation, routeOf } from './engine-routes.ts'
 import { enginePath, ProjectEngineFile } from './engines.ts'
-import { UNAUTHORIZED } from './event-socket.ts'
 import { IDLE_CLOSE_MS } from './frames/grabber.ts'
 import { HostClient } from './host-client.ts'
 import { serveSandbox } from './hyperframes.ts'
 import { createMcpHandler } from './mcp.ts'
 import { storyboardPanels } from './panels.ts'
+import { PLUGIN } from './plugin.ts'
 import { cacheDirFor, dataDirFor } from './project.ts'
 import { hostLibrary, ProjectAssets } from './project-assets.ts'
 import { type EditorDeleteSource, editorProjectDelete, recordEngineDirs, recordedEngineDirs } from './project-delete.ts'
@@ -64,7 +67,6 @@ import { hostRenderLibrary, projectIdReader, renderCompositions, selfKeepAlive }
 import { RenderManager } from './renders/manager.ts'
 import type { RendersApi } from './renders/routes.ts'
 import type { RenderTools } from './renders/tools.ts'
-import { isUnder, normalizeBase, splitUrl, stripBase } from './routing.ts'
 import { SANDBOX_PATH, SandboxPasses } from './sandbox.ts'
 import { EditorSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { openUi, type UiInstance } from './ui-instance.ts'
@@ -97,8 +99,8 @@ delete process.env[PLUGIN_TOKEN_ENV]
 const hostUrl = process.env[PLUGIN_HOST_URL_ENV]
 delete process.env[PLUGIN_HOST_URL_ENV]
 const auth: AuthConfig = pluginToken
-  ? { mode: 'hosted', token: pluginToken }
-  : { mode: 'standalone', token: generateToken(), port }
+  ? { plugin: PLUGIN, mode: 'hosted', token: pluginToken }
+  : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
 let settingDeclarations: SettingDeclaration[]
 try {
@@ -196,6 +198,10 @@ const handleAssetsApi = getRequestListener(
     '/',
     assetRoutes(() => assetsApi),
   ).fetch,
+)
+
+const handleEffectsApi = getRequestListener(
+  new Hono().basePath('/api').route('/effects', effectRoutes(hostClient)).fetch,
 )
 
 const deleteSource: EditorDeleteSource = {
@@ -348,9 +354,7 @@ async function checkSession(request: CheckJobRequest, tempDir: string) {
 
 async function checkPanels(): Promise<PanelsResult> {
   const result = await context.panels()
-  return result.ok
-    ? { panels: result.panels, note: null }
-    : { panels: null, note: copyOf(mainCopy).noBoard(result.error) }
+  return result.ok ? { board: result.board, note: null } : { board: null, note: copyOf(mainCopy).noBoard(result.error) }
 }
 
 const checkManager = new CheckManager({
@@ -397,7 +401,7 @@ async function discoverShots(
   try {
     const found = await session.discover(AbortSignal.timeout(DISCOVER_LIMIT_MS), DISCOVER_LIMIT_MS)
     const panels = await checkPanels()
-    return { ok: true, groups: shotGroups(found, found.spans, panels.panels), duration: found.duration }
+    return { ok: true, groups: shotGroups(found, found.spans, panels.board), duration: found.duration }
   } catch (error) {
     return { ok: false, error: failureText(error) }
   } finally {
@@ -537,6 +541,10 @@ async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: s
     if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
     const reply = await climbCapture(climbCaptures, await readJson(req), repoDir)
     return sendJson(res, reply.status, reply.body)
+  }
+  if (isUnder(inner, 'api/effects')) {
+    req.url = inner
+    return handleEffectsApi(req, res)
   }
   if (isUnder(inner, 'api/project-assets') || isUnder(inner, 'api/library')) {
     req.url = inner

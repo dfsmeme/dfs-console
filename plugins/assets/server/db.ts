@@ -71,11 +71,28 @@ CREATE TABLE IF NOT EXISTS uploads (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS uploads_by_fingerprint ON uploads (fingerprint, state);
+CREATE TABLE IF NOT EXISTS upload_batches (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  backend TEXT NOT NULL,
+  target TEXT NOT NULL,
+  project_id TEXT,
+  folder TEXT,
+  state TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `
 
 const ADDED_COLUMNS = [
   { table: 'assets', column: 'folder_path', type: 'TEXT' },
   { table: 'uploads', column: 'folder_path', type: 'TEXT' },
+  { table: 'uploads', column: 'batch_id', type: 'TEXT' },
+  { table: 'uploads', column: 'ordinal', type: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'uploads', column: 'last_modified', type: 'INTEGER' },
+  { table: 'uploads', column: 'lease_device', type: 'TEXT' },
+  { table: 'uploads', column: 'lease_until', type: 'INTEGER' },
+  { table: 'uploads', column: 'sha256', type: 'TEXT' },
 ] as const
 
 function addMissingColumns(db: Database) {
@@ -92,6 +109,7 @@ export function openDatabase(file: string): Database {
   db.exec('PRAGMA foreign_keys = ON')
   db.exec(SCHEMA)
   addMissingColumns(db)
+  db.exec('CREATE INDEX IF NOT EXISTS uploads_by_batch ON uploads (batch_id, ordinal)')
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   return db
 }

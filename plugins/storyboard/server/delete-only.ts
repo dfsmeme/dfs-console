@@ -2,14 +2,15 @@ import { createServer } from 'node:http'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { copyOf, PLUGIN_TOKEN_ENV, parsePluginBase } from '@dfs/contracts'
+import { checkRequest, gateRequestOf } from '@dfs/plugin-server/auth'
+import { isUnder, normalizeBase, stripBase } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
-import { checkRequest, gateRequestOf } from './auth.ts'
 import { dataDirFrom } from './config.ts'
 import { deleteOnlyCopy } from './copy/delete-only.ts'
 import { DB_FILE, openDatabase, Store } from './db.ts'
+import { PLUGIN } from './plugin.ts'
 import { projectDeleteRoute, storyboardProjectDelete } from './project-delete.ts'
-import { isUnder, normalizeBase, stripBase } from './routing.ts'
 
 const host = '127.0.0.1'
 const { values } = parseArgs({
@@ -38,7 +39,7 @@ const app = new Hono()
 const handleApi = getRequestListener(app.fetch)
 
 const server = createServer((req, res) => {
-  const decision = checkRequest(gateRequestOf(req), { mode: 'hosted', token })
+  const decision = checkRequest(gateRequestOf(req), { plugin: PLUGIN, mode: 'hosted', token })
   const inner = stripBase(req.url ?? '/', base)
   if (decision.kind !== 'allow' || inner === null || !isUnder(inner, 'api')) {
     res.writeHead(decision.kind === 'deny' ? decision.status : 404, { 'Content-Type': 'text/plain; charset=utf-8' })

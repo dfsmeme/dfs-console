@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "@dfs/ui/theme.css";
+@import "@dfs/ui/plugin-layout.css";
+
+@custom-variant wide (@media (width >= 48rem));
+@custom-variant narrow (@media (width < 48rem));
+
+html {
+  overflow: hidden;
+}

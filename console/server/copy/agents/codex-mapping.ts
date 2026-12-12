@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const codexMappingCopy = bilingual({
   zh: {
-    turnFailed: 'Codex 本轮失败',
+    turnFailed: 'Codex 本轮出错',
     network: (network: string | number | null | undefined) => `网络：${network}`,
     fileSystem: (fileSystem: string | number | null | undefined) => `文件系统：${fileSystem}`,
     writeRequest: (grantRoot: string | number | null | undefined) => `请求写入 ${grantRoot}`,

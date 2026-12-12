@@ -1,8 +1,5 @@
 import { copyOf, STYLE_NAME_LIMIT } from '@dfs/contracts'
-import { FileArchive, Folder } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { FileDropArea } from '@/components/file-drop-area'
-import { Button } from '@/components/ui/button'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogDescription,
@@ -11,14 +8,18 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Progress } from '@/components/ui/progress'
-import { Spinner } from '@/components/ui/spinner'
-import { Tabs, TabsList, TabsTab } from '@/components/ui/tabs'
-import { toastManager } from '@/components/ui/toast'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@dfs/ui/components/ui/dialog'
+import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Progress } from '@dfs/ui/components/ui/progress'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Tabs, TabsList, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
+import { FileArchive, Folder } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { FileDropArea } from '@/components/file-drop-area'
 import { cancelImport, importFolder, importPackage, resolveImport } from '@/lib/api'
 import { useHostModal } from '@/lib/host'
 import { navigate, styleView } from '@/lib/view-state'
@@ -33,7 +34,6 @@ import {
 import { formatBytes } from '../../../shared/bytes'
 import { nameFromFile } from '../../../shared/package-name'
 import { importDialogCopy } from '../copy/library/import-dialog'
-import { useCopy } from '../lib/language'
 import { startCuration } from './curating'
 import { ErrorAlert } from './error-alert'
 

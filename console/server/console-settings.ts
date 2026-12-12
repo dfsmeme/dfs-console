@@ -40,11 +40,12 @@ function unusableNote(problem: string | null): SettingNote | null {
 export interface ConsoleSettingsOptions {
   home?: string
   existingInstall?: boolean
+  autoTitleModel?: () => string | null
 }
 
 export function defineConsoleSettings(
   settings: Settings,
-  { home = homedir(), existingInstall = false }: ConsoleSettingsOptions = {},
+  { home = homedir(), existingInstall = false, autoTitleModel = () => null }: ConsoleSettingsOptions = {},
 ) {
   const parseDir = (raw: string) => absolutePath(raw, home) ?? raw
   settings.defineSection({ id: GENERAL_SECTION, title: bothOf(consoleSettingsCopy, 'general'), problem: null })
@@ -89,6 +90,18 @@ export function defineConsoleSettings(
         ],
       },
       defaultValue: envLanguage(process.env),
+    },
+    {
+      key: CONSOLE_SETTINGS.autoTitles,
+      section: GENERAL_SECTION,
+      label: bothOf(consoleSettingsCopy, 'autoTitles'),
+      description: bothOf(consoleSettingsCopy, 'autoTitlesDescription'),
+      input: { type: 'boolean' },
+      defaultValue: true,
+      note: (value) => {
+        const model = value === true ? autoTitleModel() : null
+        return model ? { tone: 'info', text: copyOf(consoleSettingsCopy).autoTitlesModel(model), link: null } : null
+      },
     },
   )
   settings.moveStored(LEGACY_PROJECTS_ROOT, CONSOLE_SETTINGS.newProjectsDir)

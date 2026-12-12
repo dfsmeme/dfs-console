@@ -1,13 +1,68 @@
 import { localized } from '@dfs/contracts'
-import { CornerDownLeft, type LucideIcon, MessageCircleQuestionMark, MessageSquare } from 'lucide-react'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ChatEmptyState } from '@dfs/ui/components/ui/chat/chat-states'
+import { Menu, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { ChevronDown, CornerDownLeft, type LucideIcon, MessageCircleQuestionMark, MessageSquare } from 'lucide-react'
 import { pluginIcon } from '@/components/plugin-icon'
-import { Button } from '@/components/ui/button'
-import { ChatEmptyState } from '@/components/ui/chat/chat-states'
+import { ProjectChoices } from '@/components/shell/new-thread-menu'
+import { refreshProjectList, useCachedProjectList } from '@/lib/projects'
 import { PROGRESS_EXAMPLE, useThreadExamples } from '@/lib/thread-examples'
 import { emptyThreadCopy } from '../../copy/components/chat/empty-thread'
 import { useCopy } from '../../lib/language'
 
-function EmptyThreadTitle({ projectLabel }: { projectLabel: string | null }) {
+function ProjectSwitch({
+  projectId,
+  projectLabel,
+  onMove,
+}: {
+  projectId: string
+  projectLabel: string
+  onMove?: (projectId: string) => void
+}) {
+  const copy = useCopy(emptyThreadCopy)
+  const list = useCachedProjectList()
+  if (!onMove) {
+    return (
+      <span className="inline-block wrap-anywhere" data-empty-thread-project>
+        {projectLabel}
+      </span>
+    )
+  }
+  return (
+    <Menu
+      onOpenChange={(open) => {
+        if (open) refreshProjectList().catch(() => {})
+      }}
+    >
+      <MenuTrigger
+        aria-label={copy.switchProject(projectLabel)}
+        data-empty-thread-project
+        className="inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1 wrap-anywhere underline decoration-muted-foreground/50 decoration-dotted underline-offset-4 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+      >
+        {projectLabel}
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+      </MenuTrigger>
+      <MenuPopup align="center" className="w-[min(20rem,calc(100vw-2rem))]">
+        <ProjectChoices
+          projects={list?.projects ?? []}
+          loading={list === null}
+          current={projectId}
+          onChoose={(project) => onMove(project.id)}
+        />
+      </MenuPopup>
+    </Menu>
+  )
+}
+
+function EmptyThreadTitle({
+  projectId,
+  projectLabel,
+  onMove,
+}: {
+  projectId: string
+  projectLabel: string | null
+  onMove?: (projectId: string) => void
+}) {
   const copy = useCopy(emptyThreadCopy)
 
   if (!projectLabel) return copy.newThread
@@ -15,9 +70,7 @@ function EmptyThreadTitle({ projectLabel }: { projectLabel: string | null }) {
   return (
     <>
       {before}
-      <span className="inline-block wrap-anywhere" data-empty-thread-project>
-        {projectLabel}
-      </span>
+      <ProjectSwitch projectId={projectId} projectLabel={projectLabel} onMove={onMove} />
       {after}
     </>
   )
@@ -63,11 +116,13 @@ export function EmptyThread({
   projectLabel,
   projectHint,
   onExample,
+  onMove,
 }: {
   projectId: string
   projectLabel: string | null
   projectHint?: string
   onExample: (text: string) => void
+  onMove?: (projectId: string) => void
 }) {
   const copy = useCopy(emptyThreadCopy)
 
@@ -77,7 +132,7 @@ export function EmptyThread({
       icon={<MessageSquare />}
       title={
         <span className="font-semibold text-lg leading-7" title={projectHint}>
-          <EmptyThreadTitle projectLabel={projectLabel} />
+          <EmptyThreadTitle projectId={projectId} projectLabel={projectLabel} onMove={onMove} />
         </span>
       }
     >

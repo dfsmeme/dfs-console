@@ -1,5 +1,5 @@
+import { Input } from '@dfs/ui/components/ui/input'
 import { type ComponentProps, useEffect, useRef, useState } from 'react'
-import { Input } from '@/components/ui/input'
 
 export function DraftInput({
   value,

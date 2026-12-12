@@ -1,3 +1,8 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   ChevronDown,
   ChevronUp,
@@ -10,17 +15,12 @@ import {
 } from 'lucide-react'
 import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import { clockSpan, clockTime, durationText } from '@/editor/timecode'
 import { XS_GHOST_AT_START, XS_LABELED_GHOST_AT_END } from '@/lib/ghost-edge'
 import { embedded, NOT_EMBEDDED_MESSAGE } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import type { PickMatch } from '@/timeline/pick-match'
 import { occurrenceText } from '@/timeline/references'
 import { pickPanelCopy } from '../copy/pick/pick-panel'
-import { useCopy } from '../lib/language'
 import { layerDepthText, type SelectedLayer, shortLocation, shownName } from './selection'
 
 export type SendState =

@@ -3,22 +3,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { localized, parsePluginManifest } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
-import { CHARS_PER_SECOND, SILENT_SHOT_SECONDS } from '../shared/animatic.ts'
 import { STAGES } from '../shared/api.ts'
 import { verbatim } from './climb-plan.ts'
-import {
-  baseline,
-  drawnNext,
-  keyframeFormat,
-  lookAgain,
-  mainChanged,
-  mainUsage,
-  mcpInstructions,
-  noMain,
-  noStyle,
-  seeExamples,
-  uncovered,
-} from './mcp-guide.ts'
+import { toolsFor } from './mcp.ts'
+import { baseline, mainChanged, mainUsage, mcpInstructions, noMain, noStyle } from './mcp-guide.ts'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const parsed = parsePluginManifest(JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8')))
@@ -29,10 +17,12 @@ const skills = Object.fromEntries(
   readdirSync(skillsDir).map((name) => [name, readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8')]),
 )
 const titles: Record<string, string> = {
-  做设计: 'storyboard-design',
-  拆粗分镜: 'storyboard-rough',
-  做样片: 'storyboard-animatic',
+  拆分镜: 'storyboard-rough',
   分镜爬坡: 'storyboard-climb',
+}
+const elsewhere: Record<string, string> = {
+  做设计: 'shotlist-design',
+  样片爬坡: 'video-climb',
 }
 
 const notes = readFileSync(path.join(root, 'agent/notes.md'), 'utf8')
@@ -46,10 +36,9 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(parsed.ok).toBe(true)
     expect([...guide].length).toBeLessThan(1600)
     expect(guide).toContain('## 分镜数据模型')
-    expect(guide).toContain('第 4 条的第 2 个镜头')
-    expect(guide).toContain('designChanges')
+    expect(guide).toContain('第 4 条')
     const declared = (manifest?.stages ?? []).map((stage) => stage.skill)
-    expect(declared).toEqual(['storyboard-rough', 'storyboard-design', 'storyboard-animatic'])
+    expect(declared).toEqual(['storyboard-rough'])
     for (const name of declared) expect(skills).toHaveProperty(name as string)
     expect(guide).toContain('storyboard-climb')
     expect(guide).toContain('不是必须的顺序')
@@ -74,27 +63,11 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(all).not.toMatch(/Claude|Codex|GPT|Opus|Sonnet|Haiku/)
   })
 
-  it('估时长的数和代码里的一样', () => {
-    expect(skills['storyboard-animatic']).toContain(`没对着口播的镜头 ${SILENT_SHOT_SECONDS} 秒`)
-    expect(CHARS_PER_SECOND).toBeGreaterThanOrEqual(4)
-    expect(CHARS_PER_SECOND).toBeLessThanOrEqual(5)
-  })
-
   it('工具说明、情况提示点名的 skill 和节都有', () => {
-    const pointers = [
-      mcpInstructions(),
-      uncovered(),
-      seeExamples(),
-      noStyle(),
-      noMain(),
-      mainChanged(),
-      lookAgain(),
-      drawnNext(),
-      keyframeFormat(),
-    ]
+    const pointers = [mcpInstructions(), noStyle(), noMain(), mainChanged(), guide, ...Object.values(skills)]
     for (const text of pointers)
       for (const [, title, name, section] of text.matchAll(/skill『([^』]+)』（([a-z-]+)）(?:的「([^」]+)」)?/g)) {
-        expect(titles[title as string]).toBe(name)
+        expect(titles[title as string] ?? elsewhere[title as string]).toBe(name)
         if (section) expect(sectionsOf(skills[name as string] ?? '')).toContain(section)
       }
   })
@@ -103,12 +76,7 @@ describe('分镜给助手的流程和目录、skill', () => {
     const declared = new Map((manifest?.stages ?? []).map((stage) => [stage.id, localized(stage.name, 'zh')]))
     expect([...declared.keys()]).toEqual(Object.values(STAGES))
     for (const [id, name] of declared) expect(notes).toContain(`${name} ${id}`)
-    for (const [folder, id] of [
-      ['storyboard-rough', STAGES.rough],
-      ['storyboard-design', STAGES.design],
-      ['storyboard-animatic', STAGES.animatic],
-    ] as const)
-      expect(skills[folder]).toContain(`「${declared.get(id)}」（${id}）`)
+    expect(skills['storyboard-rough']).toContain(`「${declared.get(STAGES.rough)}」（${STAGES.rough}）`)
   })
 
   it('底线全文只在「主风格和底线」一处，和代码里的一份一样；skill 都指向它', () => {
@@ -118,8 +86,7 @@ describe('分镜给助手的流程和目录、skill', () => {
     for (const text of [guide, ...Object.values(skills)])
       expect(text.split(baseline()[0]).length).toBeLessThanOrEqual(2)
     expect(guide.split(baseline()[0])).toHaveLength(2)
-    for (const name of ['storyboard-rough', 'storyboard-design', 'storyboard-animatic', 'storyboard-climb'])
-      expect(skills[name]).toContain('『主风格和底线』')
+    for (const name of ['storyboard-rough', 'storyboard-climb']) expect(skills[name]).toContain('『主风格和底线』')
   })
 
   it('先读哪一节、挑风格、沿用上个项目的主风格只在「主风格和底线」写全文，skill 和情况提示指向它', () => {
@@ -150,31 +117,15 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(guide).toContain('主风格必守 > 负责人对这一条的话和画面描述 > 风格倾向 > skill 通用做法 > 参考')
     expect(all).not.toMatch(/风格说了的听风格|做完照它查/)
     expect(all).not.toMatch(/风格只管|和风格无关|不引别的动画库|动画只用 GSAP/)
-    expect(skills['storyboard-animatic']).toContain('不自己跑循环')
   })
 
-  it('一次交来很多条时先做样板停下，再 4 条一组派子对话，最后查交界；流程里点到', () => {
-    const design = skills['storyboard-design'] ?? ''
-    expect(sectionsOf(design)).toContain('一次交来很多条时')
-    const many = design.slice(design.indexOf('## 一次交来很多条时'))
-    expect(many).toContain('超过 6 条')
-    expect(many).toContain('6 条以内照上面自己做完')
-    expect(many).toMatch(/有代表性的粗分镜[^\n]*不挑开场钩子/)
-    expect(many).toMatch(/就停下交代[^\n]*为什么挑它[^\n]*负责人说接着做才往下/)
-    expect(many).toMatch(/连续 4 条一组[^\n]*delegate_task[^\n]*isolation 用 shared[^\n]*助手和模型不填/)
-    expect(many).toMatch(
-      /先读 skill『做设计』[^\n]*只设计第几条到第几条[^\n]*look_at_keyframes[^\n]*前后各一条只读、不改/,
-    )
-    expect(many).toContain('报冲突就重新读再写')
-    expect(many).toMatch(/全部回来以后，用 look_at_keyframes 看每两组交界处[^\n]*再交代哪组有拿不准的/)
-    expect(guide).not.toContain('条数多时')
-    const step = (manifest?.stages ?? []).find((stage) => stage.id === STAGES.design)
-    expect(step?.summary).not.toContain('条数多时')
-    expect(localized(step?.guide, 'zh')).toBe('条数多时照 skill 先做一条样板请负责人看，再分组派子对话并行做')
+  it('工具说明里不写规矩', () => {
+    expect(mcpInstructions()).not.toMatch(/自查：|一帧一个主体|缓入缓出|内容区是/)
   })
 
-  it('工具说明里不再写规矩：自查、排版、怎么动只在 skill 里', () => {
-    const tools = [mcpInstructions(), keyframeFormat()].join('\n')
-    expect(tools).not.toMatch(/自查：|一帧一个主体|缓入缓出|内容区是/)
+  it('一条只叫分镜：流程、skill、工具说明里没有粗分镜、细分镜、4.2 这种镜头号', () => {
+    const tools = JSON.stringify(toolsFor())
+    for (const text of [guide, tools, ...Object.values(skills), JSON.stringify(manifest)])
+      expect(text).not.toMatch(/粗分镜|细分镜|\d\.\d 这样|写作 \d\.\d|add_shots|look_at_keyframes|mark_built/)
   })
 })

@@ -19,6 +19,9 @@ import {
   HostProjects,
   hostPluginPath,
   PLUGIN_TOKEN_HEADER,
+  SHOTLIST_PLUGIN_ID,
+  SHOTLIST_SHOTS_PATH,
+  ShotListBrief,
   STYLES_API,
   STYLES_PLUGIN_ID,
   type StyleBrief,
@@ -44,9 +47,11 @@ export interface HostClientOptions {
 class HostCaller {
   readonly #options: HostClientOptions
   readonly #plugin: string
-  constructor(options: HostClientOptions, plugin: string) {
+  readonly #projectId: string | null
+  constructor(options: HostClientOptions, plugin: string, projectId: string | null = null) {
     this.#options = options
     this.#plugin = plugin
+    this.#projectId = projectId
   }
 
   get available() {
@@ -56,7 +61,7 @@ class HostCaller {
   request(path: string, init: RequestInit = {}) {
     const { hostUrl, token } = this.#options
     if (!hostUrl || !token) throw new Error(copyOf(hostClientCopy).notHosted)
-    return (this.#options.fetch ?? fetch)(`${hostUrl}${hostPluginPath(null, this.#plugin, path)}`, {
+    return (this.#options.fetch ?? fetch)(`${hostUrl}${hostPluginPath(this.#projectId, this.#plugin, path)}`, {
       ...init,
       headers: { ...(init.headers as Record<string, string> | undefined), [PLUGIN_TOKEN_HEADER]: token },
       signal: init.signal ?? AbortSignal.timeout(15_000),
@@ -343,6 +348,33 @@ export class ProjectsClient {
       return parsed.success ? parsed.data.projects : null
     } catch {
       return null
+    }
+  }
+}
+
+export const STANDALONE_SHOT_LIST = (): string => copyOf(hostClientCopy).noShotList
+
+export type ShotsResult = { ok: true; shots: ShotListBrief['shots'] } | { ok: false; error: string }
+
+export class ShotListClient {
+  readonly #host: HostCaller
+  readonly #projectId: string | null
+
+  constructor(options: HostClientOptions, projectId: string | null) {
+    this.#host = new HostCaller(options, SHOTLIST_PLUGIN_ID, projectId)
+    this.#projectId = projectId
+  }
+
+  async shots(): Promise<ShotsResult> {
+    if (!this.#host.available || this.#projectId === null) return { ok: false, error: STANDALONE_SHOT_LIST() }
+    try {
+      const parsed = ShotListBrief.safeParse(
+        await this.#host.json(SHOTLIST_SHOTS_PATH, { signal: AbortSignal.timeout(10_000) }),
+      )
+      if (!parsed.success) return { ok: false, error: copyOf(hostClientCopy).shotListBad }
+      return { ok: true, shots: parsed.data.shots }
+    } catch (error) {
+      return { ok: false, error: copyOf(hostClientCopy).shotListFailed((error as Error).message) }
     }
   }
 }

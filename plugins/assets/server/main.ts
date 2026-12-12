@@ -10,6 +10,7 @@ import {
   copyOf,
   envLanguage,
   isSmallAssetSize,
+  PLUGIN_DEVICE_HEADER,
   PLUGIN_PROJECT_HEADER,
   PLUGIN_SETTINGS_ENV,
   PLUGIN_STORAGE_ENV,
@@ -19,18 +20,27 @@ import {
   setAmbientLanguage,
 } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventHub } from '@dfs/plugin-server/events'
+import {
+  isUnder,
+  linkedPackageDir,
+  normalizeBase,
+  splitUrl,
+  storeRootOf,
+  stripBase,
+  viteAllowList,
+} from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
 import { UPLOAD_OFFSET_HEADER } from '../shared/api.ts'
 import { createApp } from './app.ts'
-import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from './auth.ts'
 import { Catalog } from './catalog.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
 import { DerivedFiles } from './derive.ts'
-import { EventSockets, routeUpgrade } from './event-socket.ts'
-import { EventHub } from './events.ts'
 import { sendFile } from './files.ts'
 import { Frames, frameSize, frameWidth } from './frames.ts'
 import { HostClient } from './host-client.ts'
@@ -38,16 +48,16 @@ import { Importer } from './importer.ts'
 import { Ingest } from './ingest.ts'
 import { LIST_LIMIT, Library } from './library.ts'
 import { createMcpHandler } from './mcp.ts'
+import { PLUGIN } from './plugin.ts'
 import { mimeOf } from './probe.ts'
 import { assetsProjectDelete } from './project-delete.ts'
 import { ProjectNames } from './projects.ts'
 import { storeRender } from './renders.ts'
-import { isUnder, linkedPackageDir, normalizeBase, splitUrl, storeRootOf, stripBase, viteAllowList } from './routing.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { STORAGE_MOVING, StorageGate } from './storage.ts'
 import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
-import { drain, Uploads } from './uploads.ts'
+import { drain, LOCAL_DEVICE, Uploads } from './uploads.ts'
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -70,8 +80,8 @@ setAmbientLanguage(envLanguage(process.env))
 const pluginToken = process.env[PLUGIN_TOKEN_ENV]
 delete process.env[PLUGIN_TOKEN_ENV]
 const auth: AuthConfig = pluginToken
-  ? { mode: 'hosted', token: pluginToken }
-  : { mode: 'standalone', token: generateToken(), port }
+  ? { plugin: PLUGIN, mode: 'hosted', token: pluginToken }
+  : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
 let settingDeclarations: SettingDeclaration[]
 try {
@@ -88,7 +98,7 @@ const dataDir = dataDirFrom(process.env)
 const cacheDir = cacheDirFrom(process.env)
 const pluginDir = fileURLToPath(new URL('..', import.meta.url))
 
-const events = new EventHub()
+const events = new EventHub<ServerEvent>()
 const db = openDatabase(path.join(dataDir, DB_FILE))
 const library = new Library(db)
 const hostUrl = hostUrlFrom(process.env)
@@ -124,7 +134,7 @@ const transcriber = new Transcriber({
   source: (record) => gate.path(record.fileKey),
 })
 const ingest = new Ingest({ library, onAdded: (record) => derived.ensure(record) })
-const uploads = new Uploads({ db, gate, ingest })
+const uploads = new Uploads({ db, gate, ingest, onEvent: (event) => events.publish(event) })
 const importer = new Importer({ gate, ingest, publish: (job) => events.publish({ type: 'import', job }) })
 const catalog = new Catalog({ library, derived, names, gate })
 
@@ -241,7 +251,8 @@ async function patchUpload(req: IncomingMessage, res: ServerResponse, id: string
     }
     return sendJson(res, 200, body)
   }
-  const result = await uploads.append(id, offset, req)
+  const device = req.headers[PLUGIN_DEVICE_HEADER]
+  const result = await uploads.append(id, offset, req, typeof device === 'string' && device ? device : LOCAL_DEVICE)
   const body: UploadPatchResponse = result.ok
     ? { ok: true, session: result.session, asset: result.record ? await catalog.itemOf(result.record) : null }
     : result
@@ -331,7 +342,12 @@ const vite = dev
         hmr: { overlay: false },
         ws: { server: hmrGate },
         fs: {
-          allow: viteAllowList([pluginDir, storeRootOf(pluginDir), linkedPackageDir(pluginDir, '@dfs/contracts')]),
+          allow: viteAllowList([
+            pluginDir,
+            storeRootOf(pluginDir),
+            linkedPackageDir(pluginDir, '@dfs/contracts'),
+            linkedPackageDir(pluginDir, '@dfs/ui'),
+          ]),
         },
       },
     })

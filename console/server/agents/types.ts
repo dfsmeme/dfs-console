@@ -1,5 +1,6 @@
 import { copyOf, type Language } from '@dfs/contracts'
 import type {
+  AgentFailure,
   ApprovalDecision,
   ApprovalRequest,
   ItemStatus,
@@ -27,7 +28,7 @@ export interface ApprovalAnswer {
 export type TurnOutcome =
   | { status: 'completed' }
   | { status: 'interrupted'; reason: string | null }
-  | { status: 'failed'; error: string }
+  | { status: 'failed'; error: string; failure?: AgentFailure }
 
 export interface ToolImageData {
   mimeType: string
@@ -57,6 +58,7 @@ export interface TurnRequest {
   model: string
   permissionMode: PermissionMode
   traits?: ModelTraits
+  onPreparing?: () => void
 }
 
 export interface SteerRequest {

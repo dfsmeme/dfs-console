@@ -1,6 +1,6 @@
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import type { CSSProperties, ReactElement } from 'react'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
-import { cn } from '@/lib/utils'
 
 export interface MediaBarMark {
   key: string

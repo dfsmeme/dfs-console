@@ -14,6 +14,16 @@ export function formatRelative(time: number, now = Date.now()) {
   return formatDate(time)
 }
 
+export function formatListTime(time: number, now = Date.now()) {
+  if (now - time < 30 * DAY) return formatRelative(time, now)
+  const sameYear = new Date(time).getFullYear() === new Date(now).getFullYear()
+  return formatDateTime(
+    time,
+    undefined,
+    sameYear ? { month: 'numeric', day: 'numeric' } : { year: 'numeric', month: 'numeric' },
+  )
+}
+
 export function formatDate(time: number) {
   return formatDateTime(time, undefined, {
     year: 'numeric',

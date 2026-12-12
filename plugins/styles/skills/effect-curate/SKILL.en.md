@@ -8,7 +8,7 @@ metadata:
 
 # Curate an effect
 
-An effect is a piece of motion that can be reproduced in other videos: the description comes first, written for the assistant who will reference it later when changing a video; the code and demo on the test bench are for the user to look at and fine-tune. Effects don't hang on panels or shots and don't go into styles; later, when changing a video, the user names one to reference.
+An effect is a piece of motion that can be reproduced in other videos: the description comes first, written for the assistant who will reference it later when changing a video; the code and demo on the test bench are for the user to look at and fine-tune. Effects don't hang on panels or shots and don't go into styles; later, when changing a video, the user names one to reference, and the motion being changed gets it attached (motions in the shot list).
 
 ## Saving as an effect from a project chat
 

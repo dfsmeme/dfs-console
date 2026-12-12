@@ -1,4 +1,5 @@
 import { type AddProjectAssetResponse, ASSET_API, type AssetConflict, type AssetPlacesResponse } from '@dfs/contracts'
+import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type {
   AssetDeleteResponse,
@@ -12,10 +13,8 @@ import type {
   ServerEvent,
   ServerEventType,
   StartImportResponse,
-  UploadSession,
 } from '../../../shared/api'
 import { appUrl } from './app-url'
-import { openEventSocket, shareWhileShown } from './event-socket'
 import { getJson, sendJson } from './request'
 
 export function fetchAssets(query: string, signal?: AbortSignal) {
@@ -69,14 +68,6 @@ export function retryDerived(id: string) {
 
 export function fetchWaveform(id: string, signal?: AbortSignal) {
   return getJson<{ peaks: number[] | null }>(`api/assets/${encodeURIComponent(id)}/waveform`, signal)
-}
-
-export function fetchPendingUploads() {
-  return getJson<UploadSession[]>('api/uploads')
-}
-
-export function abandonUpload(id: string) {
-  return sendJson<{ ok: true }>('DELETE', `api/uploads/${encodeURIComponent(id)}`)
 }
 
 export function browse(path: string, signal?: AbortSignal) {

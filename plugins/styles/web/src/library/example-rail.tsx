@@ -1,10 +1,10 @@
 import { localized } from '@dfs/contracts'
+import { useCopy } from '@dfs/ui/lib/language'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { exampleThumbUrl, exampleUrl } from '@/lib/api'
 import { EXAMPLE_THUMB_SCALE, exampleThumbWidth, type StyleExample } from '../../../shared/api'
 import type { SectionInfo } from '../../../shared/sections'
 import { exampleRailCopy } from '../copy/library/example-rail'
-import { useCopy } from '../lib/language'
 import { type Draft, metaOf } from './draft'
 
 const RETRY_FALLBACK_S = 3

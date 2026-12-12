@@ -11,6 +11,7 @@ import {
   NEW_ENGINE_DIR,
   newProjectId,
   type ProjectId,
+  withDetail,
 } from '@dfs/contracts'
 import { isWindows } from '@dfs/contracts/process'
 import type {
@@ -20,7 +21,6 @@ import type {
   CreationStep,
   NewProjectInfo,
 } from '../shared/api.ts'
-import { withDetail } from '../shared/error-detail.ts'
 import { tildePath } from '../shared/home-path.ts'
 import {
   ENGINE_RULE,

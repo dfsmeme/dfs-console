@@ -23,7 +23,6 @@ import {
   piDialogResponse,
   piLaunchArgs,
   piMcpTool,
-  piModelError,
   piProbeArgs,
   piResolveModel,
   piScrub,
@@ -805,7 +804,7 @@ describe('Pi 的一轮', () => {
     expect(outcomes).toEqual([{ status: 'interrupted', reason: null }])
   })
 
-  it('模型厂商报错时这一轮失败，只写状态码和原因，不带报错原文里的 key', async () => {
+  it('模型厂商报错时这一轮失败，按状态码归类，不带报错原文里的 key', async () => {
     const { pi, session, outcomes } = openSession()
     await session.startTurn(turnRequest())
     pi.emit({
@@ -820,7 +819,10 @@ describe('Pi 的一轮', () => {
     })
     settle(pi)
     await until(() => outcomes.length > 0)
-    expect(outcomes).toEqual([{ status: 'failed', error: '模型厂商（openai）返回 401：key 无效（invalid_api_key）' }])
+    expect(outcomes).toMatchObject([
+      { status: 'failed', failure: { kind: 'auth', service: 'openai', status: 401, retryable: false } },
+    ])
+    expect(JSON.stringify(outcomes)).not.toContain('ab12')
   })
 
   it('pi 中途退出：这一轮失败并带上退出原因；下一轮用会话文件重新开', async () => {
@@ -828,7 +830,9 @@ describe('Pi 的一轮', () => {
     await session.startTurn(turnRequest())
     opened(pi).at(-1)?.exit('pi 已退出（1）：boom')
     await until(() => outcomes.length > 0)
-    expect(outcomes).toEqual([{ status: 'failed', error: 'pi 已退出（1）：boom' }])
+    expect(outcomes).toMatchObject([
+      { status: 'failed', error: 'pi 已退出（1）：boom', failure: { kind: 'exited', retryable: true } },
+    ])
   })
 
   it('改权限模式时带 --session 重开进程；换了设置时说明一下', async () => {
@@ -897,16 +901,7 @@ describe('Pi 的续上', () => {
 })
 
 describe('Pi 工具在工作记录里的样子', () => {
-  it('报错只留状态码和原因；没有状态码时短的、不像 key 的原话照写，其余只写厂商报错', () => {
-    expect(piModelError('429 {"error":{"type":"rate_limit_error","message":"slow down"}}', 'anthropic')).toBe(
-      '模型厂商（anthropic）返回 429：用量或频率超限（rate_limit_error）',
-    )
-    expect(piModelError('Request failed with status code 503', 'openrouter')).toBe(
-      '模型厂商（openrouter）返回 503：厂商服务失败',
-    )
-    expect(piModelError('Connection error.', 'openai')).toBe('模型厂商（openai）报错：Connection error.')
-    expect(piModelError('bad key xk_0000aaaa1111bbbb2222', 'openai')).toBe('模型厂商（openai）报错')
-    expect(piModelError('{"code":"insufficient_quota"}', '')).toBe('模型厂商报错（insufficient_quota）')
+  it('报错里像 key 的字样抹掉（归类见 failure.test.ts）', () => {
     expect(piScrub('Authorization: Bearer abcd1234efgh5678ijkl failed; key sk-1***9')).toBe(
       'Authorization: Bearer … failed; key …',
     )

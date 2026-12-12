@@ -1,6 +1,6 @@
 ---
 name: effect-reference
-description: "Reference an effect: when the user, changing the video, names an effect from the effect library (the chat names the effect, or a comment says “reference effect ‘name’” with its ID), change the shots and sample following its description. Don't use it, read the effect library or recommend effects when the user hasn't named one."
+description: "Reference an effect: when the user, changing the video, names an effect from the effect library (the chat names the effect, or a comment says “reference effect ‘name’” with its ID), change the shots and sample following its description. Don't use it, read the effect library or recommend effects when the user hasn't named one and the motion has no effect attached."
 metadata:
   title: Reference an effect
   summary: Read when the user names an effect to reference while changing the video
@@ -15,6 +15,7 @@ An effect is a piece of motion kept in the effect library: the description is th
 - Only when the user names one: the chat names the effect, or a comment says `reference effect "name"` (with the effect ID). Otherwise don't call list_effects or get_effect, don't mention the effect library, and don't recommend effects unprompted
 - When a comment gives the ID, go straight to get_effect; when only a name is given, first find it by name with list_effects; if nothing matches or several look alike, list their names and first sentences and ask the user which one; don't guess
 - Naming an effect only covers the shots mentioned this time; other shots stay as they were
+- When what you change following it is a motion in the shot list, attach the effect to that motion with the shot list's update_motion (`effect` set to the effect ID); from then on, read the attached effect before changing that motion and follow it. When a motion already has an effect attached and the user didn't name one this time, still follow the attached one
 
 ## Reading the effect
 
@@ -25,9 +26,9 @@ An effect is a piece of motion kept in the effect library: the description is th
 ## Making the change
 
 - Follow the description's key points, don't copy the demo's code and placeholder content one to one: the demo's title, body text, three cards and placeholder images are the test bench's placeholders; replace them with this shot's own voiceover, materials and visuals; the demo's 1080×1920 and duration belong to the test bench; retime it to this shot's size, start and end, and voiceover timing
-- The effect leads, built with reference to this panel's stacked styles:
+- The effect leads, built with reference to the stacked styles:
   - Keep the effect's key points: the structure of the animation, how it unfolds over time, how it follows the voiceover or time
-  - What the key points don't cover (colours, fonts, texture, how tight the pacing is) follows this panel's stacked styles (main style, hung looks, style notes; read them the way the skills "Design shots" and "Build the sample" stack styles)
+  - What the key points don't cover (colours, fonts, texture, how tight the pacing is) follows the stacked styles (brand style, style notes, main style; read them the way the shot list skills "Design shots" and "Build the sample" stack styles)
   - When the effect's signature is a colour, font or the like (the description says that's what makes it stand out), you judge whether to keep it: if kept, say why; if not, say what from the style replaced it
   - Brand styles and hard rules must still be kept (as in "Main style and hard rules")
 - What changes is the project's own work (keyframes, the sample's code): change it the way shots and the sample are normally changed; don't start a separate copy

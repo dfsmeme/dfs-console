@@ -1,5 +1,6 @@
 import { copyOf } from '@dfs/contracts'
 import type {
+  AgentFailure,
   ApprovalRequest,
   FileChange,
   ItemStatus,
@@ -14,6 +15,7 @@ import { EFFORT_ORDER, sortEfforts } from '../../shared/model-traits.ts'
 import { antigravityMappingCopy } from '../copy/agents/antigravity-mapping.ts'
 import type { AgentMcpServer } from '../plugins/agent-tools.ts'
 import { type LocateEdit, lineDiff } from './claude-mapping.ts'
+import { failureOf, ProcessExitedError } from './failure.ts'
 import { type AgentImage, type ApprovalAnswer, clipOutput, compactJson } from './types.ts'
 
 type Fields = Record<string, unknown>
@@ -539,4 +541,12 @@ export function agyErrorText(error: unknown) {
 
 export function agyNeedsLogin(error: unknown) {
   return fields(error).code === AGY_AUTH_REQUIRED
+}
+
+export const AGY_SERVICE = 'Antigravity'
+
+export function agyFailure(error: unknown, loginHint: string): AgentFailure {
+  if (agyNeedsLogin(error)) return failureOf(loginHint, { kind: 'auth', service: AGY_SERVICE, reason: loginHint })
+  const exited = error instanceof ProcessExitedError ? 'exited' : null
+  return failureOf(agyErrorText(error), { kind: exited, service: AGY_SERVICE })
 }

@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, withDetail } from '@dfs/contracts'
 import { execFileCommand } from '@dfs/contracts/process'
 import {
+  type AgentFailure,
   DEFAULT_MODEL_TRAITS,
   type ItemStatus,
   type ModelOption,
@@ -12,10 +13,10 @@ import {
   type ProviderVersionAdvisory,
   type ThreadItem,
 } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { fitTraits } from '../../shared/model-traits.ts'
 import { piCopy } from '../copy/agents/pi.ts'
 import { readVersion, withTimeout } from './env.ts'
+import { failureOf, ProcessExitedError } from './failure.ts'
 import { locateEditIn } from './locate-edit.ts'
 import type { UpdatePlan } from './maintenance.ts'
 import { materializePiExtension, materializePiInstructions } from './pi-extension.ts'
@@ -37,10 +38,10 @@ import {
   piDialogQuestion,
   piDialogResponse,
   piErrorText,
+  piFailure,
   piFileChanges,
   piLaunchArgs,
   piMcpTool,
-  piModelError,
   piModelId,
   piProbeArgs,
   piPrompt,
@@ -178,7 +179,7 @@ interface PiTurn {
   resolveAccepted: () => void
   prompted: boolean
   interrupted: boolean
-  error: string | null
+  error: { error: string; failure: AgentFailure } | null
   segments: number
   open: Map<number, Segment>
   calls: Map<string, PiToolCall>
@@ -281,7 +282,13 @@ export class PiSession implements AgentSession {
           this.#finish(turn, { status: 'interrupted', reason: null })
           return
         }
-        this.#finish(turn, { status: 'failed', error: piErrorText(error) || copyOf(piCopy).turnFailed })
+        const exited = error instanceof ProcessExitedError
+        const message = piErrorText(error) || copyOf(piCopy).turnFailed
+        this.#finish(turn, {
+          status: 'failed',
+          error: message,
+          ...(exited ? { failure: failureOf(message, { kind: 'exited' }) } : {}),
+        })
       },
     )
   }
@@ -375,7 +382,9 @@ export class PiSession implements AgentSession {
       if (!current) return
       this.#finish(
         current,
-        current.interrupted ? { status: 'interrupted', reason: null } : { status: 'failed', error: piScrub(detail) },
+        current.interrupted
+          ? { status: 'interrupted', reason: null }
+          : { status: 'failed', error: piScrub(detail), failure: failureOf(piScrub(detail), { kind: 'exited' }) },
       )
     })
     return running
@@ -534,7 +543,7 @@ export class PiSession implements AgentSession {
         if (message.role !== 'assistant') return
         this.#closeSegments(turn)
         const reason = text(message.stopReason)
-        if (reason === 'error') turn.error = piModelError(text(message.errorMessage), text(message.provider))
+        if (reason === 'error') turn.error = piFailure(text(message.errorMessage), text(message.provider))
         else if (reason && reason !== 'aborted') turn.error = null
         return
       }
@@ -581,7 +590,7 @@ export class PiSession implements AgentSession {
       }
     }
     if (aborted || turn.interrupted) this.#finish(turn, { status: 'interrupted', reason: null })
-    else if (turn.error) this.#finish(turn, { status: 'failed', error: turn.error })
+    else if (turn.error) this.#finish(turn, { status: 'failed', ...turn.error })
     else this.#finish(turn, { status: 'completed' })
   }
 

@@ -18,8 +18,9 @@ export const antigravityCopy = bilingual({
     selfUpdate: 'agy 自带的更新',
     closed: 'agy acp 已关闭',
     turnRunning: '上一轮尚未结束',
-    turnFailed: 'Antigravity 本轮失败',
+    turnFailed: 'Antigravity 本轮出错',
     noSessionNew: 'agy 未响应 session/new',
+    oneShotTimeout: '起标题超时',
     noSessionId: 'agy 未返回会话 ID',
     noSessionResume: 'agy 未响应 session/resume',
     noConfigOption: (configId: string | number | null | undefined) =>
@@ -52,6 +53,7 @@ export const antigravityCopy = bilingual({
     turnRunning: "The previous turn hasn't finished",
     turnFailed: 'Antigravity failed in this turn',
     noSessionNew: "agy didn't respond to session/new",
+    oneShotTimeout: 'Title generation timed out',
     noSessionId: "agy didn't return a session ID",
     noSessionResume: "agy didn't respond to session/resume",
     noConfigOption: (configId: string | number | null | undefined) =>

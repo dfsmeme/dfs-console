@@ -5,11 +5,9 @@ import { handOffCopy } from '../copy/board/hand-off'
 
 const say = () => agentCopy(climbAgentText)
 
-export function climbScope(panels: readonly Pick<PanelView, 'id' | 'shots'>[], ids: readonly string[]) {
+export function climbScope(panels: readonly Pick<PanelView, 'id'>[], ids: readonly string[]) {
   const wanted = new Set(ids)
-  return panels
-    .filter((panel) => wanted.has(panel.id) || panel.shots.some((shot) => wanted.has(shot.id)))
-    .map((panel) => panel.id)
+  return panels.filter((panel) => wanted.has(panel.id)).map((panel) => panel.id)
 }
 
 export function climbText(panels: readonly Pick<PanelView, 'id'>[], scope: readonly string[]) {

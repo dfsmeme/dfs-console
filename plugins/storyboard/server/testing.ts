@@ -4,12 +4,10 @@ import path from 'node:path'
 import { type AssetBrief, type AssetKind, STYLE_LOOK, type StyleBrief } from '@dfs/contracts'
 import { createApp } from './app.ts'
 import { type Database, openDatabase } from './db.ts'
-import { FrameThumbs } from './frame-thumbs.ts'
 import { LibraryClient, StylesClient } from './host-client.ts'
 import { type FrameGrabber, Media, type Shrinker } from './media.ts'
 import type { Op } from './ops.ts'
 import { Service } from './service.ts'
-import type { Snapshot, SnapshotRequest, SnapshotTaker } from './snapshots.ts'
 
 export const PROJECT_ID = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
 export const ASSET_A = 'ast_01ARYZ6S41TSV4RRFFQ69G5FAA'
@@ -201,22 +199,11 @@ export const fakeShrinker: Shrinker = {
   },
 }
 
-export class FakeSnapshots implements SnapshotTaker {
-  available = true
-  readonly requests: SnapshotRequest[] = []
-  async take(request: SnapshotRequest): Promise<Snapshot> {
-    this.requests.push(request)
-    return { data: PNG.toString('base64'), mimeType: `image/${request.format}` }
-  }
-  async close() {}
-}
-
 export function setup(options: { projectId?: string | null; db?: Database; host?: FakeHost; dir?: string } = {}) {
   const dir = options.dir ?? tempDir()
   const cacheDir = tempDir('sb-cache-')
   const db = options.db ?? openDatabase(':memory:')
   const host = options.host ?? new FakeHost()
-  const snapshots = new FakeSnapshots()
   let clock = 1000
   const grab: FrameGrabber = async (_file, _at, out) => {
     writeFileSync(out, PNG)
@@ -238,12 +225,10 @@ export function setup(options: { projectId?: string | null; db?: Database; host?
     db,
     library,
     styles: new StylesClient(host.options()),
-    snapshots,
     now: () => ++clock,
   })
-  const thumbs = new FrameThumbs({ source: service, cacheDir, settleMs: 5 })
-  const app = createApp({ service, library, media, thumbs })
-  return { dir, db, host, snapshots, library, media, thumbs, service, app, cacheDir }
+  const app = createApp({ service, library, media })
+  return { dir, db, host, library, media, service, app, cacheDir }
 }
 
 export type Setup = ReturnType<typeof setup>
@@ -266,12 +251,6 @@ export function panelOf(setup: Setup, id: string) {
   return panel
 }
 
-export function shotOf(setup: Setup, id: string) {
-  const found = setup.service.findShot(id)
-  if (!found) throw new Error(`没有镜头 ${id}`)
-  return found.shot
-}
-
 export const HUB: Op = {
   op: 'add_panels',
   panels: [
@@ -280,16 +259,12 @@ export const HUB: Op = {
       name: '神经中枢',
       lines: ['这个对话框已经变成了一个神经中枢'],
       visual: '深底点阵',
-      shots: [
-        { id: 'hub1_s1', lines: ['这个对话框已经变成了一个神经中枢'], motion: '缩成对话框', html: '<p>中枢</p>' },
-      ],
     },
     {
       id: 'hub2',
       name: '神经中枢',
       lines: ['一边连接飞书云文档', '多维表格'],
       visual: '深底点阵',
-      shots: [{ id: 'hub2_s1', lines: ['一边连接飞书云文档', '多维表格'], html: '<p>数据</p>' }],
     },
   ],
 }

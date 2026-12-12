@@ -1,4 +1,5 @@
 import { newStyleId, STYLE_COVER_BYTES_LIMIT, STYLE_LOOK, STYLE_OVERVIEW } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import {
   CAPTION_LIMIT,
   type CarryNote,
@@ -16,7 +17,6 @@ import {
   PACKAGE_UNPACKED_LIMIT,
   type StyleResult,
 } from '../shared/api.ts'
-import { agentCopy } from './agent-language.ts'
 import { draftsText } from './agent-text/drafts.ts'
 import { readHead } from './blobs.ts'
 import {

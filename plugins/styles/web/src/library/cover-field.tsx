@@ -1,11 +1,11 @@
 import { copyOf, STYLE_COVER_BYTES_LIMIT } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { ImageIcon, ImagePlus, X } from 'lucide-react'
 import { type ReactNode, useRef } from 'react'
 import { FileDropArea } from '@/components/file-drop-area'
-import { Button } from '@/components/ui/button'
 import { COVER_TYPES } from '../../../shared/api'
 import { coverFieldCopy } from '../copy/library/cover-field'
-import { useCopy } from '../lib/language'
 
 const LIMIT_MB = STYLE_COVER_BYTES_LIMIT / 1_000_000
 

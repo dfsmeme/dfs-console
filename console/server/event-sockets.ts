@@ -3,7 +3,9 @@ import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { ConsoleEvent, ThreadStreamMessage } from '../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE } from '../shared/event-stream.ts'
+import { FILES_EVENTS_PATH, type FilesEvent } from '../shared/project-files.ts'
 import type { EventHub } from './events.ts'
+import { ProjectError } from './projects.ts'
 import { ThreadError } from './threads/conversations.ts'
 import { parseSeq } from './threads/stream.ts'
 
@@ -14,7 +16,10 @@ const THREAD_EVENTS_PATH = /^\/api\/threads\/([^/]+)\/events$/
 const GOING_AWAY = 1001
 const SERVER_ERROR = 1011
 
-export type EventRoute = { kind: 'console' } | { kind: 'thread'; threadId: string; afterSeq: number }
+export type EventRoute =
+  | { kind: 'console' }
+  | { kind: 'thread'; threadId: string; afterSeq: number }
+  | { kind: 'files'; projectId: string }
 
 export function eventRouteOf(url: string | undefined): EventRoute | undefined {
   let parsed: URL
@@ -24,6 +29,14 @@ export function eventRouteOf(url: string | undefined): EventRoute | undefined {
     return undefined
   }
   if (parsed.pathname === CONSOLE_EVENTS_PATH) return { kind: 'console' }
+  const files = FILES_EVENTS_PATH.exec(parsed.pathname)
+  if (files) {
+    try {
+      return { kind: 'files', projectId: decodeURIComponent(files[1] as string) }
+    } catch {
+      return undefined
+    }
+  }
   const match = THREAD_EVENTS_PATH.exec(parsed.pathname)
   if (!match) return undefined
   let threadId: string
@@ -44,9 +57,14 @@ export interface ThreadFollower {
   ) => () => void
 }
 
+export interface FilesFollower {
+  follow: (projectId: string, send: (event: FilesEvent) => void) => () => void
+}
+
 export interface EventSocketsOptions {
   hub: EventHub
   threads: ThreadFollower
+  files?: FilesFollower
   greeting?: () => ConsoleEvent
   heartbeatMs?: number
 }
@@ -85,19 +103,26 @@ export class EventSockets {
     this.#answered.add(ws)
     ws.on('pong', () => this.#answered.add(ws))
     ws.on('error', () => ws.terminate())
-    const send = (message: ConsoleEvent | ThreadStreamMessage) => {
+    const send = (message: ConsoleEvent | ThreadStreamMessage | FilesEvent) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message))
     }
     let stop: () => void
     try {
-      stop =
-        route.kind === 'console'
-          ? this.#greet(send)
-          : this.#options.threads.follow(route.threadId, route.afterSeq, send, (reason) =>
-              ws.close(THREAD_GONE_CLOSE_CODE, reason),
-            )
+      if (route.kind === 'console') stop = this.#greet(send)
+      else if (route.kind === 'files') {
+        const files = this.#options.files
+        if (!files) {
+          ws.close(THREAD_GONE_CLOSE_CODE)
+          return
+        }
+        stop = files.follow(route.projectId, send)
+      } else
+        stop = this.#options.threads.follow(route.threadId, route.afterSeq, send, (reason) =>
+          ws.close(THREAD_GONE_CLOSE_CODE, reason),
+        )
     } catch (error) {
-      if (error instanceof ThreadError && error.status === 404) ws.close(THREAD_GONE_CLOSE_CODE, error.message)
+      if ((error instanceof ThreadError || error instanceof ProjectError) && error.status === 404)
+        ws.close(THREAD_GONE_CLOSE_CODE, error.message)
       else {
         console.error(error)
         ws.close(SERVER_ERROR)

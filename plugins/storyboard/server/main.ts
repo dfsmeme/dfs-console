@@ -6,23 +6,29 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventHub } from '@dfs/plugin-server/events'
+import {
+  isUnder,
+  linkedPackageDir,
+  normalizeBase,
+  storeRootOf,
+  stripBase,
+  viteAllowList,
+} from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
 import { createApp } from './app.ts'
-import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from './auth.ts'
 import { ClimbProposals } from './climb-service.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, projectIdFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
-import { EventSockets, routeUpgrade } from './event-socket.ts'
-import { EventHub } from './events.ts'
-import { FrameThumbs } from './frame-thumbs.ts'
-import { ClimbHostClient, LibraryClient, ProjectsClient, StylesClient } from './host-client.ts'
+import { ClimbHostClient, LibraryClient, ProjectsClient, ShotListClient, StylesClient } from './host-client.ts'
 import { createMcpHandler } from './mcp.ts'
 import { Media } from './media.ts'
-import { isUnder, linkedPackageDir, normalizeBase, storeRootOf, stripBase, viteAllowList } from './routing.ts'
+import { PLUGIN } from './plugin.ts'
 import { Service } from './service.ts'
-import { ChromeSnapshots } from './snapshots.ts'
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -44,8 +50,8 @@ setAmbientLanguage(envLanguage(process.env))
 const pluginToken = process.env[PLUGIN_TOKEN_ENV]
 delete process.env[PLUGIN_TOKEN_ENV]
 const auth: AuthConfig = pluginToken
-  ? { mode: 'hosted', token: pluginToken }
-  : { mode: 'standalone', token: generateToken(), port }
+  ? { plugin: PLUGIN, mode: 'hosted', token: pluginToken }
+  : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
 const dataDir = dataDirFrom(process.env)
 const cacheDir = cacheDirFrom(process.env)
@@ -60,23 +66,17 @@ const media = new Media({
   library,
   side: () => Math.max(service.board.width, service.board.height),
 })
-const snapshots = new ChromeSnapshots({
-  cacheDir,
-  media: async (url) => app.fetch(new Request(url)),
-})
 const service = new Service({
   projectDir: repoDir,
   projectId,
   db,
   library,
   styles: new StylesClient(hostOptions),
-  snapshots,
 })
 if (service.waitsForInheritedStyle) service.inheritStyle(await new ProjectsClient(hostOptions).list())
 const climbs = new ClimbProposals({ service, db, host: new ClimbHostClient(hostOptions) })
-const thumbs = new FrameThumbs({ source: service, cacheDir })
-const app = createApp({ service, library, media, thumbs, climbs, base })
-const events = new EventHub()
+const app = createApp({ service, library, media, climbs, shotList: new ShotListClient(hostOptions, projectId) })
+const events = new EventHub<ServerEvent>()
 service.subscribe((stamp) => events.publish({ type: 'changed', stamp }))
 
 function snapshot(): ServerEvent[] {
@@ -105,7 +105,12 @@ const vite = dev
         hmr: { overlay: false },
         ws: { server: hmrGate },
         fs: {
-          allow: viteAllowList([pluginDir, storeRootOf(pluginDir), linkedPackageDir(pluginDir, '@dfs/contracts')]),
+          allow: viteAllowList([
+            pluginDir,
+            storeRootOf(pluginDir),
+            linkedPackageDir(pluginDir, '@dfs/contracts'),
+            linkedPackageDir(pluginDir, '@dfs/ui'),
+          ]),
         },
       },
     })
@@ -163,7 +168,6 @@ httpServer.listen(port, host, () => {
   console.log(copyOf(mainCopy).project(projectId ?? null))
   console.log(copyOf(mainCopy).dataDir(dataDir))
   service.start()
-  void service.whenIdle().then(() => thumbs.watch())
 })
 
 let stopping = false
@@ -171,9 +175,7 @@ async function shutdown() {
   if (stopping) return
   stopping = true
   eventSockets.close()
-  thumbs.close()
   await service.whenIdle().catch(() => {})
-  await snapshots.close().catch(() => {})
   await vite?.close().catch(() => {})
   httpServer.close()
   db.close()

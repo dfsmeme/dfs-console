@@ -6,6 +6,7 @@ import {
   STYLE_SECTION_LIMIT,
   STYLES_PLUGIN_ID,
 } from '@dfs/contracts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
   CAPTION_LIMIT,
@@ -21,7 +22,6 @@ import {
 } from '../shared/api.ts'
 import type { SectionInfo } from '../shared/sections.ts'
 import { unifiedDiff } from '../shared/text-diff.ts'
-import { agentCopy } from './agent-language.ts'
 import { curationToolsText } from './agent-text/curation-tools.ts'
 import { readHead } from './blobs.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'

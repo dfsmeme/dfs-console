@@ -94,7 +94,7 @@ describe('给助手的工具（MCP）', () => {
     expect(tool?.annotations?.readOnlyHint).toBe(true)
     expect(tool?.annotations?.destructiveHint).toBe(false)
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['seconds', 'shots', 'composition'])
-    expect(tool?.description).toContain('要镜头号就用 shots')
+    expect(tool?.description).toContain('要第几个镜头就用 shots')
     expect(client.getInstructions()).toBe(
       '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
     )
@@ -359,7 +359,7 @@ describe('量化检查的工具跟着项目', () => {
       manager: new CheckManager({
         cacheDir: '/nonexistent',
         session: async () => '打不开',
-        panels: async () => ({ panels: null, note: null }),
+        panels: async () => ({ board: null, note: null }),
         revision: async () => null,
       }),
       project: () => hf,

@@ -53,6 +53,14 @@ export class Ingest {
     return rm(keyPath(root, input.tempKey), { force: true }).then(() => ({ record: existing, duplicate: true }))
   }
 
+  adopt(input: { hash: string; projectId: string | null; folderPath: string | null }) {
+    const existing = this.#library.byHash(input.hash)
+    if (!existing) return null
+    if (input.projectId) this.#library.linkProject(existing.id, input.projectId)
+    if (input.folderPath) this.#library.keepFolderPath(existing.id, input.folderPath)
+    return existing
+  }
+
   async commit(root: string, input: IngestInput): Promise<IngestResult> {
     const existing = this.#library.byHash(input.hash)
     if (existing) return this.#duplicate(root, input, existing)

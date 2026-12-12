@@ -1,13 +1,13 @@
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Label } from '@dfs/ui/components/ui/label'
+import { Switch } from '@dfs/ui/components/ui/switch'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { cn } from '@dfs/ui/lib/utils'
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
 import { saveSetting } from '@/lib/settings'
-import { cn } from '@/lib/utils'
 import {
   type CustomModel,
   type ModelOption,

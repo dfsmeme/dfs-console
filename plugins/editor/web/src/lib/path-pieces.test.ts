@@ -1,18 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { aroundPath, pathPieces } from './path-pieces'
+import { aroundPath } from './path-pieces'
 
 describe('路径只在 / 后面折行', () => {
-  it('每一段带着它后面的 /，拼回去就是原路径', () => {
-    const texts = (value: string) => pathPieces(value).map((piece) => piece.text)
-    expect(texts('remotion/out/meeting_notes_r1.mp4')).toEqual(['remotion/', 'out/', 'meeting_notes_r1.mp4'])
-    expect(pathPieces('remotion/out/')).toEqual([
-      { text: 'remotion/', end: 9 },
-      { text: 'out/', end: 13 },
-    ])
-    expect(texts('a.mp4')).toEqual(['a.mp4'])
-    expect(texts('')).toEqual([])
-  })
-
   it('路径前后的字和路径连着，不在路径前后折开', () => {
     const path = 'remotion/out/demo_r3.mp4'
     expect(aroundPath(`放的是工程里的成片 ${path}`, path)).toEqual({ before: '放的是工程里的成片 ', after: '' })

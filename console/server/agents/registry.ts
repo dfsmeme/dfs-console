@@ -1,4 +1,4 @@
-import { copyOf, localized } from '@dfs/contracts'
+import { copyOf, localized, withDetail } from '@dfs/contracts'
 import type {
   ConsoleEvent,
   ProviderId,
@@ -7,7 +7,6 @@ import type {
   ProviderVersionAdvisory,
   UpdateProviderResponse,
 } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { registryCopy } from '../copy/agents/registry.ts'
 import { readVersion } from './env.ts'
 import {

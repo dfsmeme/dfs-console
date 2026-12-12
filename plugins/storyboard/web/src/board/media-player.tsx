@@ -1,4 +1,21 @@
 import { copyOf, mediaClock, segmentText } from '@dfs/contracts'
+import { FullscreenButton } from '@dfs/ui/components/fullscreen-button'
+import { Hint } from '@dfs/ui/components/hint'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import {
+  FULLSCREEN_BAR,
+  FULLSCREEN_IDLE,
+  FULLSCREEN_ROOT,
+  type Fullscreen,
+  useFullscreen,
+  useFullscreenKey,
+  useIdle,
+  useStageClick,
+} from '@dfs/ui/lib/fullscreen'
+import { onHostHidden } from '@dfs/ui/lib/host'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, Pause, Play, Repeat, StepBack, StepForward, UnfoldHorizontal } from 'lucide-react'
 import {
   type KeyboardEvent,
@@ -9,13 +26,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { Toggle } from '@/components/ui/toggle'
-import { onHostHidden } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import { mediaPlayerCopy } from '../copy/board/media-player'
-import { useCopy } from '../lib/language'
 import {
   clampTime,
   type FittedSegment,
@@ -148,6 +159,7 @@ export function MediaPlayer({
   loopAtStart = true,
   onEnd,
   handle,
+  fullscreen: outer,
 }: {
   kind: 'video' | 'audio'
   src: string
@@ -160,6 +172,7 @@ export function MediaPlayer({
   loopAtStart?: boolean
   onEnd?: () => boolean
   handle?: Ref<PlayerHandle>
+  fullscreen?: Fullscreen
 }) {
   const copy = useCopy(mediaPlayerCopy)
 
@@ -182,6 +195,10 @@ export function MediaPlayer({
   const range = scrubRange(span, duration, whole)
   const edge = zoomable && !whole ? range : null
   const last = useRef(segment?.start ?? 0)
+  const own = useFullscreen()
+  const fullscreen = outer ?? own
+  const idle = useIdle(fullscreen)
+  useFullscreenKey(own, !outer && kind === 'video')
 
   useTicker(element, playing, (now) => {
     if (stopAt && element && last.current < stopAt.end && now >= stopAt.end) {
@@ -267,6 +284,8 @@ export function MediaPlayer({
     seekTo((element?.currentTime ?? time) + frames * FRAME_SECONDS)
   }
 
+  const stageClick = useStageClick(toggle, fullscreen)
+
   useImperativeHandle(handle, () => ({ toggle, step, pause: () => element?.pause() }))
 
   const mediaProps = {
@@ -293,11 +312,28 @@ export function MediaPlayer({
   } as const
 
   return (
-    <div className="flex flex-col gap-2" data-testid="media-player" data-kind={kind}>
+    <div
+      ref={outer || kind !== 'video' ? undefined : own.ref}
+      className={cn(
+        'flex flex-col gap-2',
+        fullscreen.active && kind === 'video' && cn(FULLSCREEN_ROOT, 'size-full'),
+        idle && FULLSCREEN_IDLE,
+      )}
+      data-testid="media-player"
+      data-kind={kind}
+      data-fullscreen={fullscreen.active || undefined}
+    >
       {kind === 'video' ? (
         <div
-          className="relative mx-auto w-full overflow-hidden rounded-xl bg-black"
-          style={{ aspectRatio: aspect ?? 16 / 9, maxHeight: 'max(12rem, calc(100dvh - 18rem))' }}
+          className={cn(
+            'relative mx-auto w-full overflow-hidden bg-black',
+            fullscreen.active ? 'absolute inset-0' : 'rounded-xl',
+          )}
+          style={
+            fullscreen.active
+              ? undefined
+              : { aspectRatio: aspect ?? 16 / 9, maxHeight: 'max(12rem, calc(100dvh - 18rem))' }
+          }
         >
           <video {...mediaProps} playsInline poster={poster} className="absolute inset-0 size-full object-contain">
             <track kind="captions" />
@@ -306,7 +342,8 @@ export function MediaPlayer({
             type="button"
             className="absolute inset-0 cursor-pointer outline-none"
             aria-label={playing ? copy.pauseTitle(title) : copy.playTitle(title)}
-            onClick={toggle}
+            onClick={stageClick}
+            data-testid="player-stage"
           />
         </div>
       ) : (
@@ -314,86 +351,100 @@ export function MediaPlayer({
           <track kind="captions" />
         </audio>
       )}
-      <div className="flex items-center gap-1.5">
-        <Scrubber range={range} time={time} span={span} onSeek={seekTo} onScrubStart={() => element?.pause()} />
-        {zoomable ? (
-          <Hint label={whole ? copy.segmentOnly : copy.wholeBar}>
-            <Toggle
-              size="sm"
-              variant="outline"
-              pressed={whole}
-              onPressedChange={setWhole}
-              aria-label={copy.wholeBar}
-              data-testid="player-whole"
-            >
-              <UnfoldHorizontal />
-              {copy.whole}
-            </Toggle>
-          </Hint>
-        ) : null}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <Hint label={span ? copy.toSegmentStart : copy.toStart}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={span ? copy.toSegmentStart : copy.toStart}
-            onClick={() => seekTo(span?.start ?? 0)}
-          >
-            <ChevronFirst />
-          </Button>
-        </Hint>
-        <Hint label={copy.prevFrameHint}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={copy.prevFrame}
-            onClick={() => step(-1)}
-            data-testid="player-back"
-          >
-            <StepBack />
-          </Button>
-        </Hint>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={playing ? copy.pause : copy.play}
-          onClick={toggle}
-          data-testid="player-play"
-        >
-          {playing ? <Pause /> : <Play />}
-        </Button>
-        <Hint label={copy.nextFrameHint}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={copy.nextFrame}
-            onClick={() => step(1)}
-            data-testid="player-next"
-          >
-            <StepForward />
-          </Button>
-        </Hint>
-        <span className="min-w-0 text-muted-foreground text-xs tabular-nums" data-testid="player-time">
-          {mediaClock(time)}
-          {duration !== null ? ` / ${mediaClock(duration)}` : ''}
-        </span>
-        {span ? (
-          <span className="ms-auto flex flex-wrap items-center gap-1.5 text-xs">
-            <span className={cn('tabular-nums', span.outside && 'text-warning-foreground')}>
-              {copy.segment} {segmentText(span)}
-              {span.outside ? copy.beyond : ''}
-            </span>
-            {span.outside ? null : (
-              <Toggle size="sm" variant="outline" pressed={looping} onPressedChange={setLooping}>
-                <Repeat />
-                {copy.loop}
+      <div
+        className={cn(
+          'flex flex-col gap-2',
+          fullscreen.active && kind === 'video' && FULLSCREEN_BAR,
+          idle && 'pointer-events-none opacity-0',
+        )}
+        data-fullscreen-bar={fullscreen.active || undefined}
+      >
+        <div className="flex items-center gap-1.5">
+          <Scrubber range={range} time={time} span={span} onSeek={seekTo} onScrubStart={() => element?.pause()} />
+          {zoomable ? (
+            <Hint label={whole ? copy.segmentOnly : copy.wholeBar}>
+              <Toggle
+                size="sm"
+                variant="outline"
+                pressed={whole}
+                onPressedChange={setWhole}
+                aria-label={copy.wholeBar}
+                data-testid="player-whole"
+              >
+                <UnfoldHorizontal />
+                {copy.whole}
               </Toggle>
-            )}
+            </Hint>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+          <Hint label={span ? copy.toSegmentStart : copy.toStart}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={span ? copy.toSegmentStart : copy.toStart}
+              onClick={() => seekTo(span?.start ?? 0)}
+            >
+              <ChevronFirst />
+            </Button>
+          </Hint>
+          <Hint label={copy.prevFrameHint}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copy.prevFrame}
+              onClick={() => step(-1)}
+              data-testid="player-back"
+            >
+              <StepBack />
+            </Button>
+          </Hint>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={playing ? copy.pause : copy.play}
+            onClick={toggle}
+            data-testid="player-play"
+          >
+            {playing ? <Pause /> : <Play />}
+          </Button>
+          <Hint label={copy.nextFrameHint}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copy.nextFrame}
+              onClick={() => step(1)}
+              data-testid="player-next"
+            >
+              <StepForward />
+            </Button>
+          </Hint>
+          <span className="min-w-0 text-muted-foreground text-xs tabular-nums" data-testid="player-time">
+            {mediaClock(time)}
+            {duration !== null ? ` / ${mediaClock(duration)}` : ''}
           </span>
-        ) : null}
+          {span ? (
+            <span className="ms-auto flex flex-wrap items-center gap-1.5 text-xs">
+              <span className={cn('tabular-nums', span.outside && 'text-warning-foreground')}>
+                {copy.segment} {segmentText(span)}
+                {span.outside ? copy.beyond : ''}
+              </span>
+              {span.outside ? null : (
+                <Toggle size="sm" variant="outline" pressed={looping} onPressedChange={setLooping}>
+                  <Repeat />
+                  {copy.loop}
+                </Toggle>
+              )}
+            </span>
+          ) : null}
+          {kind === 'video' ? (
+            <span className={cn('flex', !span && 'ms-auto')}>
+              <FullscreenButton fullscreen={fullscreen} disabled={!element} />
+            </span>
+          ) : null}
+        </div>
+        {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
       </div>
-      {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import type { LocalizedText } from '@dfs/contracts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PANEL_TABS_KEY, type PanelMode, readPref, writePref } from '@/lib/layout-prefs'
+import { onFileRenamed } from '@/lib/project-files/renames'
 import { rewriteUrl, useNavigations } from '@/lib/router'
 import {
   applyPanelRequest,
@@ -16,6 +17,7 @@ import {
   initialPanel,
   isViewTab,
   type MountedViews,
+  movedPath,
   type OpenedPanel,
   openNewTab,
   type PanelMemory,
@@ -23,14 +25,17 @@ import {
   type PanelState,
   parsePanelMemory,
   rememberPanel,
+  renameKeyedTabs,
   samePanel,
   selectTab,
   syncWithUrl,
   type TabLabel,
+  tabIdOf,
   tabRefOf,
   tabSearch,
 } from '@/lib/work-panel'
 import type { PluginStatus } from '../../../../shared/api'
+import { FILE_WINDOW } from '../../../../shared/project-files'
 
 export interface WorkView {
   key: string
@@ -210,6 +215,26 @@ export function useWorkPanel({
   const setMode = useCallback(
     (mode: PanelMode) => setPanel((current) => (!current || current.mode === mode ? current : { ...current, mode })),
     [],
+  )
+  useEffect(
+    () =>
+      onFileRenamed((rename) => {
+        if (rename.projectId !== projectId) return
+        const before = panelRef.current?.state
+        if (!before) return
+        const after = renameKeyedTabs(before, FILE_WINDOW, rename.from, rename.to)
+        if (after === before) return
+        change(() => after)
+        setMounted((current) => {
+          const entries = Object.entries(current).map(([key, value]) => {
+            const ref = tabRefOf(key)
+            const moved = ref?.window === FILE_WINDOW && ref.key ? movedPath(ref.key, rename.from, rename.to) : null
+            return [moved === null ? key : tabIdOf(FILE_WINDOW, moved), value] as const
+          })
+          return Object.fromEntries(entries)
+        })
+      }),
+    [projectId, change],
   )
   const openNew = useCallback(() => change(openNewTab), [change])
   const select = useCallback((key: string) => change((current) => selectTab(current, key)), [change])

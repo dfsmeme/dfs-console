@@ -7,6 +7,7 @@ export const newThreadMenuCopy = bilingual({
     loading: '正在读取…',
     noProjects: '暂无工程',
     allProjects: '全部项目',
+    newThreadIn: (project: string) => `新对话 · ${project}`,
   },
   en: {
     newThread: 'New chat',
@@ -14,5 +15,6 @@ export const newThreadMenuCopy = bilingual({
     loading: 'Loading…',
     noProjects: 'No projects yet',
     allProjects: 'All projects',
+    newThreadIn: (project: string) => `New chat · ${project}`,
   },
 })

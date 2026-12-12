@@ -23,6 +23,7 @@ const passed: TypecheckStatus = {
 const snapshot = {
   stored: 211,
   total: 211,
+  onDemand: 0,
   bytes: 1024,
   maxBytes: 2048,
   downloading: null,
@@ -93,6 +94,15 @@ describe('状态', () => {
     expect(chipEntries(entries)).toEqual([])
     expect(entries.every((entry) => entry.inactive)).toBe(true)
     expect(overallStatus(entries)).toBe('ok')
+  })
+
+  it('按需读取的长素材不算进 n/m，详情里写几个，照样是对勾', () => {
+    const entry = localCacheEntry({ kind: 'on', snapshot: { ...snapshot, stored: 24, total: 24, onDemand: 2 } })
+    expect(entry?.label).toBe('24/24')
+    expect(entry?.tone).toBe('success')
+    expect(entry?.detail).toContain('2 个长素材只用了一小段，按需读取，不存本地')
+    const only = localCacheEntry({ kind: 'on', snapshot: { ...snapshot, stored: 0, total: 0, onDemand: 1 } })
+    expect(only?.detail).toContain('1 个长素材')
   })
 
   it('本地缓存还没开始或没有素材时不列', () => {

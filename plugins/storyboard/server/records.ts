@@ -3,12 +3,8 @@ import {
   type InheritedStyle,
   PANEL_FIELDS,
   type PanelContent,
-  SHOT_FIELDS,
-  type ShotContent,
   type Storyboard,
-  type StoryboardBuild,
   type StoryboardPanel,
-  type StoryboardShot,
 } from '@dfs/contracts'
 import { sameJsonValue } from '../shared/json.ts'
 
@@ -21,35 +17,23 @@ export interface BoardFields {
   order: string[]
 }
 
-export type PanelFields = PanelContent & { shots: string[] }
-
-export type ShotFields = ShotContent & { panel: string }
-
-export interface BuildFields {
-  mark: Omit<StoryboardBuild, 'shot'>
-}
+export type PanelFields = PanelContent
 
 export type Fields = Record<string, unknown>
 export type Records = Map<string, Fields>
 
 export const BOARD_KEY = 'board'
 export const panelKey = (id: string) => `panel:${id}`
-export const shotKey = (id: string) => `shot:${id}`
-export const buildKey = (shot: string) => `build:${shot}`
 
-export type RecordKey =
-  | { kind: 'board' }
-  | { kind: 'panel'; id: string }
-  | { kind: 'shot'; id: string }
-  | { kind: 'build'; id: string }
+export type RecordKey = { kind: 'board' } | { kind: 'panel'; id: string }
 
 export function parseKey(key: string): RecordKey {
   const [kind, id = ''] = key.split(':')
-  if (kind === 'panel' || kind === 'shot' || kind === 'build') return { kind, id }
+  if (kind === 'panel') return { kind, id }
   return { kind: 'board' }
 }
 
-const ORDER_FIELDS = new Set(['order', 'shots'])
+const ORDER_FIELDS = new Set(['order'])
 
 export function isOrderField(field: string) {
   return ORDER_FIELDS.has(field)
@@ -57,10 +41,6 @@ export function isOrderField(field: string) {
 
 export function panelContent(panel: PanelContent): PanelContent {
   return Object.fromEntries(PANEL_FIELDS.map((field) => [field, panel[field]])) as PanelContent
-}
-
-export function shotContent(shot: ShotContent): ShotContent {
-  return Object.fromEntries(SHOT_FIELDS.map((field) => [field, shot[field]])) as ShotContent
 }
 
 export function recordsOf(board: Storyboard): Records {
@@ -73,15 +53,7 @@ export function recordsOf(board: Storyboard): Records {
     script: board.script,
     order: board.panels.map((panel) => panel.id),
   } satisfies BoardFields)
-  for (const panel of board.panels) {
-    records.set(panelKey(panel.id), {
-      ...panelContent(panel),
-      shots: panel.shots.map((shot) => shot.id),
-    } satisfies PanelFields)
-    for (const shot of panel.shots)
-      records.set(shotKey(shot.id), { ...shotContent(shot), panel: panel.id } satisfies ShotFields)
-  }
-  for (const { shot, ...mark } of board.builds) records.set(buildKey(shot), { mark } satisfies BuildFields & Fields)
+  for (const panel of board.panels) records.set(panelKey(panel.id), { ...panelContent(panel) } satisfies PanelFields)
   return records
 }
 
@@ -96,24 +68,10 @@ const UNTRACED = { version: 0, by: 'owner', at: 0 } as const
 export function boardOf(records: Records, base: Storyboard): Storyboard {
   const head = (records.get(BOARD_KEY) ?? recordsOf(base).get(BOARD_KEY)) as unknown as BoardFields
   const panels: StoryboardPanel[] = []
-  const orders = new Map<string, string[]>()
-  const shots = new Map<string, StoryboardShot[]>()
-  const builds: StoryboardBuild[] = []
   for (const [key, fields] of records) {
     const parsed = parseKey(key)
-    if (parsed.kind === 'panel') {
-      const { shots: order, ...content } = fields as unknown as PanelFields
-      orders.set(parsed.id, order ?? [])
-      panels.push({ id: parsed.id, ...content, shots: [], ...UNTRACED })
-    }
-    if (parsed.kind === 'shot') {
-      const { panel, ...content } = fields as unknown as ShotFields
-      shots.set(panel, [...(shots.get(panel) ?? []), { id: parsed.id, ...content, picture: 0, ...UNTRACED }])
-    }
-    if (parsed.kind === 'build') builds.push({ shot: parsed.id, ...(fields as unknown as BuildFields).mark })
+    if (parsed.kind === 'panel') panels.push({ id: parsed.id, ...(fields as unknown as PanelFields), ...UNTRACED })
   }
-  for (const panel of panels) panel.shots = ordered(shots.get(panel.id) ?? [], orders.get(panel.id) ?? [])
-  const present = new Set(panels.flatMap((panel) => panel.shots.map((shot) => shot.id)))
   return {
     width: head.width,
     height: head.height,
@@ -121,7 +79,6 @@ export function boardOf(records: Records, base: Storyboard): Storyboard {
     inheritedStyle: head.inheritedStyle ?? null,
     script: head.script ?? base.script,
     panels: ordered(panels, head.order),
-    builds: builds.filter((build) => present.has(build.shot)),
     ...UNTRACED,
   }
 }
@@ -183,13 +140,11 @@ export interface Reversal {
   reused: string[]
 }
 
-function presentFor(records: Records, key: string) {
-  const owner = parseKey(key)
+function presentFor(records: Records) {
   const ids = new Set<string>()
-  for (const [candidate, fields] of records) {
+  for (const candidate of records.keys()) {
     const parsed = parseKey(candidate)
-    if (owner.kind === 'board' && parsed.kind === 'panel') ids.add(parsed.id)
-    if (owner.kind === 'panel' && parsed.kind === 'shot' && fields.panel === owner.id) ids.add(parsed.id)
+    if (parsed.kind === 'panel') ids.add(parsed.id)
   }
   return ids
 }
@@ -230,7 +185,7 @@ export function reverse(current: Records, diff: Diff): Reversal {
     const fields = records.get(key)
     if (!fields) continue
     const now = (current.get(key)?.[field] as string[] | undefined) ?? []
-    records.set(key, { ...fields, [field]: mergedOrder(order, now, presentFor(records, key)) })
+    records.set(key, { ...fields, [field]: mergedOrder(order, now, presentFor(records)) })
   }
   return { records, touched: Object.keys(diff), conflicts: [...conflicts], reused }
 }

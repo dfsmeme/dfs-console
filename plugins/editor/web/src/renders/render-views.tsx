@@ -1,4 +1,10 @@
 import { ASSETS_PLUGIN_ID, type Engine, engineDirLabel, localized } from '@dfs/contracts'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Progress } from '@dfs/ui/components/ui/progress'
+import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import {
   Bot,
   Check,
@@ -21,14 +27,9 @@ import { Detail } from '@/components/page-shell'
 import { PathText, TextWithPath } from '@/components/path-text'
 import { SectionBody, SectionFrame, SectionHeader } from '@/components/section-frame'
 import { type Tone, ToneBadge } from '@/components/tone'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
-import { Spinner } from '@/components/ui/spinner'
 import { embedded, openViewInHost, useHostVisible } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
 import { useArmed } from '@/lib/use-armed'
-import { cn } from '@/lib/utils'
 import { NOT_EMBEDDED_JUMP } from '@/viewer/viewer'
 import { ViewerPlayer } from '@/viewer/viewer-player'
 import {
@@ -53,7 +54,6 @@ import {
   stageLabel,
 } from '../../../shared/renders'
 import { renderViewsCopy } from '../copy/renders/render-views'
-import { useCopy } from '../lib/language'
 import { cancelRender, HANDED_OFF, handOffFailure, renderLogUrl, storeRenderAgain } from './api'
 import { ACTIVE_RENDER_KEY, NOT_EMBEDDED_HANDOFF, RENDER_MENU } from './render-menu'
 import { byText, clockText, renderSourceOf, stageSteps } from './renders'

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchMediaInfo } from '@/lib/api'
 import { createLimiter } from '@/lib/limit'
 import { publicVersion, usePublicRevision } from '@/remotion/static-files'
+import { decodePublicPath } from './media'
 import { LENGTH_BATCH_MS, mediaPaths, mergeLengths } from './media-lengths'
 import type { ObservedElement } from './observed'
 import type { PathOf } from './references'
@@ -28,7 +29,16 @@ function lengthOf(path: string, signal: AbortSignal) {
   return loading
 }
 
-export function usePathLengths(paths: readonly string[]) {
+export function lengthLookup(paths: readonly string[], lengths: ReadonlyMap<string, number | null>) {
+  const known = new Set(paths)
+  return (encoded: string): number | null | undefined => {
+    const path = decodePublicPath(encoded)
+    if (lengths.has(path)) return lengths.get(path) ?? null
+    return known.has(path) ? undefined : null
+  }
+}
+
+export function usePathLengthMap(paths: readonly string[]) {
   const joined = paths.join('\n')
   const revision = usePublicRevision()
   const request = useMemo(() => ({ paths: joined, revision }), [joined, revision])
@@ -60,11 +70,24 @@ export function usePathLengths(paths: readonly string[]) {
     }
   }, [request])
 
+  return lengths
+}
+
+export function usePathLengths(paths: readonly string[]) {
+  const lengths = usePathLengthMap(paths)
   return useCallback((path: string | null) => (path ? (lengths.get(path) ?? null) : null), [lengths])
 }
 
-export function useMediaLengths(elements: readonly ObservedElement[], pathOf: PathOf): MediaLength {
+export function useMediaLengths(elements: readonly ObservedElement[], pathOf: PathOf) {
   const paths = useMemo(() => mediaPaths(elements, pathOf), [elements, pathOf])
-  const lengthAt = usePathLengths(paths)
-  return useCallback((src: string | null) => lengthAt(pathOf(src)), [lengthAt, pathOf])
+  const lengths = usePathLengthMap(paths)
+  const mediaLength = useCallback<MediaLength>(
+    (src: string | null) => {
+      const path = pathOf(src)
+      return path ? (lengths.get(path) ?? null) : null
+    },
+    [lengths, pathOf],
+  )
+  const lookup = useMemo(() => lengthLookup(paths, lengths), [paths, lengths])
+  return { mediaLength, lookup }
 }

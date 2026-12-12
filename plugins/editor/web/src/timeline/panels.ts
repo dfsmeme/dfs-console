@@ -1,12 +1,16 @@
 import {
   copyOf,
   listSeparator,
+  motionOfMarker,
+  type ShotListShotBrief,
   type StoryboardPanelBrief,
-  type StoryboardShotBrief,
   shotOfMarker,
 } from '@dfs/contracts'
+import { bandGroups, bandParts, type BandPart as SharedBandPart } from '@dfs/ui/lib/panel-bands'
 import { frameTimeText } from '@/editor/preview-menu-model'
+import type { EditorBoard } from '../../../shared/panels'
 import { panelsCopy } from '../copy/timeline/panels'
+import type { MotionNoteTarget } from './motions'
 import type { ObservedElement } from './observed'
 
 export const PANEL_RESTART_SECONDS = 0.5
@@ -19,14 +23,20 @@ export interface CodeSpan {
   note: string | null
 }
 
+export interface NumberedPanel {
+  panel: StoryboardPanelBrief
+  number: number
+}
+
 export interface PanelSpan extends CodeSpan {
   key: string
   panel: StoryboardPanelBrief | null
   number: number | null
-  shot: StoryboardShotBrief | null
+  shot: ShotListShotBrief | null
+  crossed: NumberedPanel[]
 }
 
-export type RulerLayer = 'panel' | 'shot'
+export type RulerLayer = 'panel' | 'shot' | 'motion'
 
 export interface RulerSegment {
   key: string
@@ -39,6 +49,7 @@ export interface RulerSegment {
   title: string
   detail: string[]
   open: string | null
+  motion?: MotionNoteTarget
 }
 
 export interface RulerRow {
@@ -47,12 +58,31 @@ export interface RulerRow {
   segments: RulerSegment[]
 }
 
-export function matchPanels(spans: readonly CodeSpan[], panels: readonly StoryboardPanelBrief[] | null): PanelSpan[] {
-  const byId = new Map<string, { panel: StoryboardPanelBrief; number: number; shot: StoryboardShotBrief | null }>()
-  ;(panels ?? []).forEach((panel, index) => {
-    byId.set(panel.id, { panel, number: index + 1, shot: null })
-    for (const shot of panel.shots ?? []) if (!byId.has(shot.id)) byId.set(shot.id, { panel, number: index + 1, shot })
+type Found = {
+  panel: StoryboardPanelBrief | null
+  number: number | null
+  shot: ShotListShotBrief | null
+  crossed: NumberedPanel[]
+}
+
+function foundById(board: EditorBoard | null) {
+  const byId = new Map<string, Found>()
+  const numbered = new Map<string, NumberedPanel>()
+  ;(board?.panels ?? []).forEach((panel, index) => {
+    const entry = { panel, number: index + 1 }
+    numbered.set(panel.id, entry)
+    byId.set(panel.id, { ...entry, shot: null, crossed: [entry] })
   })
+  for (const shot of board?.shots ?? []) {
+    if (byId.has(shot.id)) continue
+    const crossed = shot.panels.flatMap((id) => numbered.get(id) ?? [])
+    byId.set(shot.id, { panel: crossed[0]?.panel ?? null, number: crossed[0]?.number ?? null, shot, crossed })
+  }
+  return byId
+}
+
+export function matchPanels(spans: readonly CodeSpan[], board: EditorBoard | null): PanelSpan[] {
+  const byId = foundById(board)
   const sorted = [...spans].sort((a, b) => a.from - b.from || b.to - a.to || a.code.localeCompare(b.code))
   const keys = new Set<string>()
   return sorted.map((span, index) => {
@@ -62,7 +92,15 @@ export function matchPanels(spans: readonly CodeSpan[], panels: readonly Storybo
     for (let copy = 2; keys.has(key); copy++) key = `${span.code}@${span.from}#${copy}`
     keys.add(key)
     const found = byId.get(span.code)
-    return { ...span, to, key, panel: found?.panel ?? null, number: found?.number ?? null, shot: found?.shot ?? null }
+    return {
+      ...span,
+      to,
+      key,
+      panel: found?.panel ?? null,
+      number: found?.number ?? null,
+      shot: found?.shot ?? null,
+      crossed: found?.crossed ?? [],
+    }
   })
 }
 
@@ -72,13 +110,14 @@ export function outermostSequences(observed: readonly ObservedElement[]): CodeSp
     for (let key = parentKey, depth = 0; key !== null && depth < byKey.size; depth++) {
       const parent = byKey.get(key)
       if (!parent) return false
-      if (parent.kind === 'sequence' && parent.name !== '') return true
+      if (parent.kind === 'sequence' && parent.name !== '' && !motionOfMarker(parent.name)) return true
       key = parent.parentKey
     }
     return false
   }
   return observed.flatMap(({ element, spans }) => {
-    if (element.kind !== 'sequence' || element.name === '' || namedAbove(element.parentKey)) return []
+    if (element.kind !== 'sequence' || element.name === '' || motionOfMarker(element.name)) return []
+    if (namedAbove(element.parentKey)) return []
     return spans.map((span) => ({ code: element.name, from: span.from, to: span.to, note: null }))
   })
 }
@@ -95,17 +134,16 @@ export function codeSpansOf(observed: readonly ObservedElement[]): CodeSpan[] {
   return markers.length ? markers : outermostSequences(observed)
 }
 
-export function shotWords(number: string) {
-  const [panel, shot] = number.split('.')
-  return shot ? copyOf(panelsCopy).shotOfPanel(panel, shot) : copyOf(panelsCopy).shot(number)
-}
-
 function panelName(number: number | null, panel: StoryboardPanelBrief) {
   return copyOf(panelsCopy).panelName(number, panel.name ? ` ${panel.name}` : '')
 }
 
+function crossedText(crossed: readonly NumberedPanel[]) {
+  return copyOf(panelsCopy).crosses(crossed.map((item) => item.number).join(listSeparator()))
+}
+
 export function panelLabel(span: PanelSpan) {
-  if (span.shot) return span.shot.number
+  if (span.shot) return String(span.shot.number)
   if (span.panel) return copyOf(panelsCopy).panel(span.number)
   return span.code
 }
@@ -122,9 +160,16 @@ function codeNote(span: PanelSpan, id: string) {
 
 export function panelDetail(span: PanelSpan) {
   const lines: string[] = []
-  if (span.shot && span.panel) {
-    lines.push(copyOf(panelsCopy).shotDetail(shotWords(span.shot.number), span.shot.id, codeNote(span, span.shot.id)))
-    lines.push(panelName(span.number, span.panel))
+  if (span.shot) {
+    lines.push(
+      copyOf(panelsCopy).shotDetail(
+        copyOf(panelsCopy).shot(span.shot.number),
+        span.shot.id,
+        codeNote(span, span.shot.id),
+      ),
+    )
+    if (span.crossed.length > 1) lines.push(crossedText(span.crossed))
+    else if (span.panel) lines.push(panelName(span.number, span.panel))
     if (span.shot.voiceover) lines.push(copyOf(panelsCopy).voice(span.shot.voiceover))
   } else if (span.panel) {
     lines.push(copyOf(panelsCopy).panelDetail(span.number, span.panel.id, codeNote(span, span.panel.id)))
@@ -143,20 +188,25 @@ function spanSegment(layer: RulerLayer, span: PanelSpan): RulerSegment {
     to: span.to,
     label: panelLabel(span),
     secondary: span.shot ? null : span.panel ? span.panel.name || null : NOT_IN_STORYBOARD(),
-    missing: span.panel === null,
+    missing: span.panel === null && span.shot === null,
     title: panelTitle(span),
     detail: panelDetail(span),
     open: span.shot?.id ?? span.panel?.id ?? null,
   }
 }
 
-function bandSegment(group: PanelSpan[]): RulerSegment {
-  const first = group[0] as PanelSpan
-  const last = group[group.length - 1] as PanelSpan
-  const panel = first.panel as StoryboardPanelBrief
-  const shots = group.flatMap((span) => (span.shot ? [span.shot.number] : []))
-  const detail = [copyOf(panelsCopy).panelId(first.number, panel.id)]
-  if (shots.length) detail.push(copyOf(panelsCopy).shots([...new Set(shots)].join(listSeparator())))
+type BandPart = SharedBandPart<PanelSpan, NumberedPanel>
+
+function bandSegment(group: BandPart[]): RulerSegment {
+  const first = group[0] as BandPart
+  const last = group[group.length - 1] as BandPart
+  const { panel, number } = first.entry
+  const shots = [...new Set(group.flatMap((part) => (part.span.shot ? [part.span.shot.number] : [])))]
+  const detail = [copyOf(panelsCopy).panelId(number, panel.id)]
+  if (shots.length) detail.push(copyOf(panelsCopy).shots(shots.join(listSeparator())))
+  for (const part of group)
+    if (part.span.shot && part.span.crossed.length > 1)
+      detail.push(`${copyOf(panelsCopy).shot(part.span.shot.number)} ${crossedText(part.span.crossed)}`)
   if (panel.voiceover) detail.push(copyOf(panelsCopy).voice(panel.voiceover))
   if (panel.visual) detail.push(copyOf(panelsCopy).visual(panel.visual))
   return {
@@ -164,11 +214,11 @@ function bandSegment(group: PanelSpan[]): RulerSegment {
     layer: 'panel',
     from: first.from,
     to: last.to,
-    label: copyOf(panelsCopy).panel(first.number),
+    label: copyOf(panelsCopy).panel(number),
     secondary: panel.name || null,
     missing: false,
-    title: panelName(first.number, panel),
-    detail,
+    title: panelName(number, panel),
+    detail: [...new Set(detail)],
     open: panel.id,
   }
 }
@@ -184,18 +234,10 @@ export function rulerRows(spans: readonly PanelSpan[]): RulerRow[] {
       },
     ]
   }
-  const groups: PanelSpan[][] = []
-  let previous: PanelSpan | null = null
-  for (const span of spans) {
-    const group = groups.at(-1)
-    if (!span.panel) {
-      previous = span
-      continue
-    }
-    if (group && previous?.panel?.id === span.panel.id) group.push(span)
-    else groups.push([span])
-    previous = span
-  }
+  const groups = bandGroups(
+    bandParts(spans, (span) => span.crossed, Math.round),
+    (entry) => entry.panel.id,
+  )
   return [
     { layer: 'panel', name: copyOf(panelsCopy).panels, segments: groups.map(bandSegment) },
     {
@@ -219,7 +261,7 @@ export function findSegment(rows: readonly RulerRow[], key: string | null) {
 }
 
 export function finestSegmentAt(rows: readonly RulerRow[], frame: number): RulerSegment | null {
-  for (const row of [...rows].reverse()) {
+  for (const row of rows.filter((candidate) => candidate.layer !== 'motion').reverse()) {
     const found = row.segments[segmentIndexAt(row.segments, frame)]
     if (found) return found
   }
@@ -250,7 +292,7 @@ export function segmentPlayAfterSeek(rows: readonly RulerRow[], play: SegmentPla
   if (play === null) return null
   const playing = findSegment(rows, play.key)
   if (playing && frame >= playing.from && frame < playing.to) return play
-  if (!play.loop || !playing) return null
+  if (!play.loop || !playing || playing.layer === 'motion') return null
   const row = rows.find((candidate) => candidate.layer === playing.layer)
   const next = row?.segments[segmentIndexAt(row.segments, frame)]
   return next ? { key: next.key, loop: true } : null
@@ -284,14 +326,17 @@ export function momentAt(spans: readonly PanelSpan[], frame: number, fps: number
   const span = spans[segmentIndexAt(spans, frame)]
   const time = frameTimeText(frame, fps)
   if (!span) return { frame, where: null, short: null, time }
-  if (span.shot && span.panel)
+  if (span.shot)
     return {
       frame,
       where: copyOf(panelsCopy).shotWhere(
-        shotWords(span.shot.number),
-        span.shot.number,
+        copyOf(panelsCopy).shot(span.shot.number),
         span.shot.id,
-        panelName(span.number, span.panel),
+        span.crossed.length > 1
+          ? crossedText(span.crossed)
+          : span.panel
+            ? panelName(span.number, span.panel)
+            : NOT_IN_STORYBOARD(),
       ),
       short: copyOf(panelsCopy).shot(span.shot.number),
       time,

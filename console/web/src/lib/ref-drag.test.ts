@@ -1,4 +1,11 @@
-import { DRAG_REF_TYPE, type DragRef, REF_DROPPED, VIEW_DRAG_ENDED, VIEW_DRAG_STARTED } from '@dfs/contracts'
+import {
+  DRAG_REF_TYPE,
+  type DragRef,
+  PROJECT_FILE_DRAG_TYPE,
+  REF_DROPPED,
+  VIEW_DRAG_ENDED,
+  VIEW_DRAG_STARTED,
+} from '@dfs/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { dropKindOf } from '@/components/chat/file-drop-zone'
 import { activeRefDrag, dropRef, endRefDrag, forgetRefDrags, noteRefDrag, viewRefDrag } from './ref-drag'
@@ -13,6 +20,7 @@ describe('从视图拖进对话的引用', () => {
   it('先认引用，再认文件，文字不管', () => {
     expect(dropKindOf(['Files', DRAG_REF_TYPE])).toBe('ref')
     expect(dropKindOf(['Files'])).toBe('files')
+    expect(dropKindOf([PROJECT_FILE_DRAG_TYPE, 'text/plain'])).toBe('project-file')
     expect(dropKindOf(['text/plain'])).toBeNull()
   })
 

@@ -1,8 +1,8 @@
 import { copyOf, listSeparator } from '@dfs/contracts'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { acceptsFile, isFileDrag } from '@dfs/ui/lib/file-drop-guard'
+import { cn } from '@dfs/ui/lib/utils'
 import { type DragEvent, type ReactNode, useState } from 'react'
-import { toastManager } from '@/components/ui/toast'
-import { acceptsFile, isFileDrag } from '@/lib/file-drop-guard'
-import { cn } from '@/lib/utils'
 import { fileDropAreaCopy } from '../copy/components/file-drop-area'
 
 function movedWithin(event: DragEvent<HTMLElement>) {

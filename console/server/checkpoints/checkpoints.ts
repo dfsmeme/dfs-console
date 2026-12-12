@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { copyOf, projectDeleteErrorReason } from '@dfs/contracts'
@@ -87,7 +87,11 @@ export interface CheckpointsOptions {
   now?: () => number
   idleIntervalMs?: number
   marginMs?: number
+  beginTimeoutMs?: number
 }
+
+export const BEGIN_TIMEOUT_MS = 60_000
+export const EMPTY_GLOBAL_CONFIG = 'empty.gitconfig'
 
 const COLUMNS =
   'turn_id, thread_id, project_id, worktree, before_commit, after_commit, segments, files, owner_edits, uncertain, plugin_changes, undo_result, created_at, finished_at, undone_at, noted_at'
@@ -205,6 +209,8 @@ export class Checkpoints {
   readonly #now: () => number
   readonly #idleIntervalMs: number | undefined
   readonly #marginMs: number | undefined
+  readonly #beginTimeoutMs: number
+  readonly #globalConfig: string
   readonly #repos = new Map<string, ShadowRepo>()
   readonly #queues = new Map<string, GitQueue>()
   readonly #recordings = new Map<string, { recorder: TurnRecorder; repo: ShadowRepo; record: CheckpointRecord }>()
@@ -215,6 +221,14 @@ export class Checkpoints {
     this.#now = options.now ?? Date.now
     this.#idleIntervalMs = options.idleIntervalMs
     this.#marginMs = options.marginMs
+    this.#beginTimeoutMs = options.beginTimeoutMs ?? BEGIN_TIMEOUT_MS
+    this.#globalConfig = join(options.dir, EMPTY_GLOBAL_CONFIG)
+    mkdirSync(options.dir, { recursive: true })
+    if (!existsSync(this.#globalConfig)) writeFileSync(this.#globalConfig, '')
+  }
+
+  get globalConfig() {
+    return this.#globalConfig
   }
 
   #gitDir(projectId: string) {
@@ -234,7 +248,11 @@ export class Checkpoints {
     const key = `${projectId}/${worktree ?? ''}`
     const existing = this.#repos.get(key)
     if (existing && existing.workTree === workTree) return existing
-    const repo = new ShadowRepo(this.#gitDir(projectId), workTree, { worktree, queue: this.#queue(projectId) })
+    const repo = new ShadowRepo(this.#gitDir(projectId), workTree, {
+      globalConfig: this.#globalConfig,
+      worktree,
+      queue: this.#queue(projectId),
+    })
     this.#repos.set(key, repo)
     return repo
   }
@@ -292,12 +310,26 @@ export class Checkpoints {
   }) {
     const worktree = input.worktree ?? null
     const repo = this.repo(input.projectId, input.workTree, worktree)
-    const { tree, commit } = await repo.exclusive(async () => {
-      const tree = await repo.snapshot()
+    const controller = new AbortController()
+    const seconds = Math.round(this.#beginTimeoutMs / 1000)
+    const timer = setTimeout(
+      () => controller.abort(new Error(copyOf(checkpointsCopy).beginTimedOut(seconds))),
+      this.#beginTimeoutMs,
+    )
+    const work = repo.exclusive(async () => {
+      controller.signal.throwIfAborted()
+      const tree = await repo.snapshot(controller.signal)
+      controller.signal.throwIfAborted()
       const commit = await repo.commit(tree, null, `dfs before ${input.turnId}`)
       await repo.updateRef(turnRef(input.threadId, input.turnId, 'before'), commit)
       return { tree, commit }
     })
+    const timedOut = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+    })
+    work.catch(() => {})
+    timedOut.catch(() => {})
+    const { tree, commit } = await Promise.race([work, timedOut]).finally(() => clearTimeout(timer))
     const createdAt = this.#now()
     this.#db
       .prepare(
@@ -407,7 +439,7 @@ export class Checkpoints {
   }
 
   async forgetThread(projectId: string, threadId: string) {
-    return this.#queue(projectId).run(() => dropRefs(this.#gitDir(projectId), threadRefs(threadId)))
+    return this.#queue(projectId).run(() => dropRefs(this.#gitDir(projectId), threadRefs(threadId), this.#globalConfig))
   }
 
   #dropRepos(projectId: string, worktree?: string) {

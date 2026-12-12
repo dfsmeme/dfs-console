@@ -28,18 +28,22 @@
     "en": "3cfabfd4b7ecb3e7"
   },
   "server/agent-text/project-creation.ts": {
-    "zh": "1c1070110b36e5a7",
-    "en": "22712fcd8c9c3b3c"
+    "zh": "cbd91a8260e5eccc",
+    "en": "52e9f4d27df356ba"
   },
   "server/agent-text/threads/conversations.ts": {
     "zh": "c7baca63aa488ebc",
     "en": "225ab53e4e6b7e20"
   },
   "server/agent-text/threads/instructions.ts": {
-    "zh": "bf83b2f34fcdabd1",
-    "en": "5d925ce1f0d94382"
+    "zh": "126ba0b0a6f8c2c3",
+    "en": "abafde800eb1c666"
   },
-  "web/src/agent-text/lib/library-upload.ts": {
+  "server/agent-text/titles/titles.ts": {
+    "zh": "2f4e42220a86d75f",
+    "en": "236d564895fe6859"
+  },
+  "web/src/agent-text/lib/uploads-library.ts": {
     "zh": "19868f1cbf5899ec",
     "en": "51060e9f0329d519"
   }

@@ -3,9 +3,22 @@ import type {
   AssetSummary,
   UploadPatchResponse as ContractUploadPatchResponse,
   PullMethod,
+  UploadEvent,
 } from '@dfs/contracts'
 
-export type { CreateUploadBody, UploadSession, UploadState } from '@dfs/contracts'
+export type {
+  CreateUploadBatchBody,
+  CreateUploadBatchResponse,
+  UploadBatchesResponse,
+  UploadBatchItemsResponse,
+  UploadBatchSummary,
+  UploadClaimResponse,
+  UploadEvent,
+  UploadFailure,
+  UploadItemInput,
+  UploadSession,
+  UploadState,
+} from '@dfs/contracts'
 export { UPLOAD_CHUNK_LIMIT, UPLOAD_OFFSET_HEADER, UPLOAD_SAMPLE_BYTES, UPLOAD_SIZE_LIMIT } from '@dfs/contracts'
 export type { AssetKind, AssetSummary }
 
@@ -174,6 +187,7 @@ export interface AssetsSettings {
 }
 
 export type ServerEvent =
+  | UploadEvent
   | { type: 'library'; revision: number }
   | { type: 'derived'; id: string; derived: DerivedStatus }
   | { type: 'import'; job: ImportJob | null }

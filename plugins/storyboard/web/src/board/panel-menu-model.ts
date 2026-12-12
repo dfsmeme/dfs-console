@@ -1,6 +1,6 @@
 import type { BoardOp } from './use-board'
 
-export const PANEL_MENU_ATTR = 'data-panel-menu'
+export { ROW_MENU_ATTR as PANEL_MENU_ATTR } from '@dfs/ui/lib/marquee'
 export const MISSING_MENU_ATTR = 'data-missing-menu'
 
 const SUBMENU_WIDTH = 224

@@ -4,26 +4,29 @@
 
 ## 工程
 
-一个仓库，根目录是 pnpm workspace，依赖一次装好。工作台和每个插件都是独立工程：自己的依赖、脚本和 AGENTS.md，自己启动、自己部署，互不引用代码，只共用 `packages/contracts` 里的约定。Biome 配置和注释检查脚本在根目录，各工程共用。
+一个仓库，根目录是 pnpm workspace，依赖一次装好。工作台和每个插件都是独立工程：自己的依赖、脚本和 AGENTS.md，自己启动、自己部署，互不引用代码，只共用 `packages/` 里的包：`contracts` 的约定、`ui` 的界面件、`plugin-server` 的插件服务端通用件（0059）。包直接导出 TypeScript 源码，各工程构建时把用到的部分打进自己的产物。Biome 配置和注释检查脚本在根目录，各工程共用。
 
 ```
 dfs-console/
 ├─ console/              工作台（核心）：server/ + web/ + shared/
-├─ desktop/              桌面程序：Electron 外壳（主机：窗口、托盘、只开一个、拉起服务；客户端：连接列表和连别的电脑上的工作台）和打包脚本
+├─ desktop/              桌面程序：Electron 外壳（主机：窗口、托盘、只开一个、拉起服务；客户端：连接列表、连别的电脑上的工作台、按本机文件续传上传）和打包脚本
 ├─ plugins/
 │  ├─ editor/            剪辑：server/ + web/
 │  ├─ capture/           录制
 │  ├─ assets/            素材
-│  ├─ storyboard/        分镜
+│  ├─ storyboard/        分镜表（文案、分镜、风格）
+│  ├─ shotlist/          镜头表（镜头、关键帧、动效）
 │  ├─ styles/            风格（风格库：一条是资料、工作台用法和示例的一整套）
 │  └─ intel/             情报
-├─ packages/contracts/   共用的约定：ID、事件、清单、视图消息的格式，各插件接口的描述；由 schema 生成，别的语言也能用
+├─ packages/contracts/   共用的约定：ID、事件、清单、视图消息的格式，各插件接口的描述；由 schema 生成，别的语言也能用；上传的分段、重试、优先级（`uploads.ts`）工作台、插件、桌面客户端共用一份
+├─ packages/ui/         页面共用的界面件：coss 组件、主题、右键菜单、语言、事件流等通用小件
+├─ packages/plugin-server/ 插件服务端共用的：鉴权、路径、事件流、启动、给助手的语言
 ├─ scripts/              仓库级的检查、各工程测试共用的临时目录收尾（test-tmpdir.ts）；public/ 是公开仓库的导出、扫描和排除规则（0134）
 ├─ docs/
 └─ references/           参照的源码，不进 git：t3code/、planner_v1/
 ```
 
-`plugins/` 下现在有 editor、assets、storyboard 和 styles，其余插件开做时再建。
+`plugins/` 下现在有 editor、assets、storyboard、shotlist 和 styles，其余插件开做时再建。
 
 ## 仓库外的依赖
 
@@ -48,6 +51,8 @@ dfs-console/
 | 视图（网页） | 工作台 | 插件自己的网页，工作台经转发用 iframe 嵌进来；能往对话里发消息、告诉助手用户在看什么 |
 | 事件 | 别的插件、工作台 | 告诉别人发生了什么，订阅方自己决定做什么 |
 
+工作台除了驱动负责人的对话，还自己调便宜的模型给对话起标题：经工作台管着的 `codex app-server` 开临时会话，或经本机 `agy` 的单次调用，用的是这两家已接好的登录（`decisions/0064`，`specs/console.md` 的"起标题"）。
+
 工作台自己也给助手一组工具：编排（派子对话、查和管别的对话，`specs/console.md` 的"编排"）和爬坡（`specs/console.md` 的"爬坡"），同样是 MCP，服务名 `console`、地址 `/agent/mcp/console`，凭同一个工具令牌，只在工作台开的会话里有；插件 ID 不能用 `console`。
 
 视图和工作台之间用 postMessage 通信，消息格式定义在 `packages/contracts`，命名照 MCP Apps（如 `ui/message`、`ui/update-model-context`、`ui/open-view`），但不实现 MCP Apps，插件也不打算装进别的宿主。视图之间不直接通信：要跳到别的插件的视图时请工作台打开它（`ui/open-view`），参数经工作台交给目标视图（第一次载入时在地址里，已经开着时用 `ui/notifications/view-params`）。例外是一个视图在自己的弹框里嵌别的插件的视图、用它挑东西（分镜挑素材，0104）：同源的 iframe，两者直接用 postMessage 交结果，格式同样在 `packages/contracts`，工作台不经手。视图开着弹框时告诉工作台（`ui/notifications/modal-changed`），工作台把视图以外的地方一起压暗。工作台在视图显示、藏起来时告诉它（`ui/notifications/visibility-changed`），视图据此停下播放、推迟重活。视图要换到工作台里的地址（对话、工程、整页）时请工作台换页（`ui/open-link`）。视图要把一件要好几轮的事交给助手时请工作台开一个对话、发一张交接卡片（`ui/delegate`；在对话里开成它的子对话）。对话里的插件卡片也是视图，按内容报高度（`ui/notifications/size-changed`）。
@@ -56,7 +61,7 @@ dfs-console/
 
 - **项目上下文由工作台带过去**：项目插件（如剪辑）的接口和视图按项目挂在工作台的不同路径下（如 `/projects/<项目>/plugins/editor/…`），启动时带上本机目录，只管单个项目，不管多项目、配对和远程。全局插件（如素材）整个工作台一个实例，挂在 `/plugins/<插件>/…`，不跟着项目启动；在对话的工作面板里、或带着当前对话的工程整页打开时视图地址带 `?project=<项目 ID>`，助手用它的工具时工作台在请求头带上对话所在的项目（`specs/console.md` 的"插件宿主"）
 - **插件用工作台的接口**：插件凭自己的插件令牌调工作台的 `/host/…`（项目列表、对话的标题和工程、建成声明、插件卡片、在对话下开子对话、爬坡、插件之间的调用），格式在 `packages/contracts`
-- **插件之间只走约定**：只调 `packages/contracts` 里定的业务 API、收发那里定的事件，经工作台的 `/host/plugins/<插件>/…`（项目插件 `/host/projects/<项目>/plugins/<插件>/…`）转发，由工作台换成目标的令牌、带上调用方和项目；不跨插件读表，也不跨插件做事务。现在有剪辑调素材插件（登记引用、拉文件、列素材、存成片）、剪辑调分镜插件（时间线分镜标尺用的各条粗分镜和它们的镜头，`STORYBOARD_PANELS_PATH`；各个镜头的画面标到哪一版，`STORYBOARD_BUILDS_PATH`）、素材插件调剪辑（加到当前工程）、分镜插件调素材插件（挑素材前问连不连得上、取名字和缩略图、取关键帧里素材的文件，查用到的素材还在不在）、分镜插件调风格插件（列风格、取长相和封面、存新的一条，`STYLES_API`；"添加意见"里挑参照效果时列效果、取封面，`EFFECTS_API.list`、`EFFECTS_API.cover`）、风格插件调分镜插件（这个项目关联着哪些风格，`STORYBOARD_STYLE_USES_PATH`；风格提议的示例取镜头的关键帧，`STORYBOARD_SNAPSHOTS_PATH`）、剪辑调风格插件（效果演示要的试做台目录，`EFFECTS_API.bench`；剪辑照这个目录开一份只读的 HyperFrames 站点给逐帧看、点着问，不拷进视频工程）。工作台自己的页面也照约定调插件：对话栏把拖进来的文件经 `/plugins/assets/…` 传进素材库、取素材的简介（`ASSET_API.uploads`、`ASSET_API.briefs`，0143）
+- **插件之间只走约定**：只调 `packages/contracts` 里定的业务 API、收发那里定的事件，经工作台的 `/host/plugins/<插件>/…`（项目插件 `/host/projects/<项目>/plugins/<插件>/…`）转发，由工作台换成目标的令牌、带上调用方和项目；不跨插件读表，也不跨插件做事务。现在有剪辑调素材插件（登记引用、拉文件、列素材、存成片）、剪辑调分镜插件（时间线标尺的分镜一行，`STORYBOARD_PANELS_PATH`）、剪辑调镜头表插件（标尺的镜头和动效、截帧和量化检查认镜头，`SHOTLIST_SHOTS_PATH`）、镜头表插件调分镜插件（画幅、口播句和分镜的边界、配图素材，`STORYBOARD_BRIEF_PATH`）、镜头表插件调素材插件和风格插件（关键帧里的素材；对动效挑参照效果时列效果、取封面，`EFFECTS_API`）、分镜插件调镜头表插件（每条分镜落在哪几个镜头，`SHOTLIST_SHOTS_PATH`）、素材插件调剪辑（加到当前工程）、分镜插件调素材插件（挑素材前问连不连得上、取名字和缩略图、取关键帧里素材的文件，查用到的素材还在不在）、分镜插件调风格插件（列风格、取长相和封面、存新的一条，`STYLES_API`；"添加意见"里挑参照效果时列效果、取封面，`EFFECTS_API.list`、`EFFECTS_API.cover`）、风格插件调分镜插件（这个项目关联着哪些风格，`STORYBOARD_STYLE_USES_PATH`）、风格插件调镜头表插件（风格提议的示例取镜头的关键帧，`SHOTLIST_SNAPSHOTS_PATH`）、剪辑调风格插件（效果演示要的试做台目录，`EFFECTS_API.bench`；剪辑照这个目录开一份只读的 HyperFrames 站点给逐帧看、点着问，不拷进视频工程）。工作台自己的页面也照约定调插件：对话栏把拖进来的文件经 `/plugins/assets/…` 传进素材库、取素材的简介（`ASSET_API.uploads`、`ASSET_API.briefs`，0143）
 - **爬坡**：循环在工作台里（轮次、停的条件、派改和评的子对话、工作树、挑一轮），爬什么、范围、截帧和量化检查、对比的界面由插件在清单的 `climb` 里声明、由插件的接口给；工作台调插件的 `scope`、`capture`，插件经 `/host/climbs` 读爬坡、取出某一轮、取截帧的图。结果不在工程里的（分镜）声明另存建议：不开工作树，每轮的结果由插件存，`capture` 回这一轮的样子给评审，停下后在插件里逐条采纳。工作台不写风格、剪辑和分镜的知识，换一种爬坡只换插件这一边（`specs/console.md` 的"爬坡"）
 - **工作台给插件的事件**：清单声明了 `events` 的插件收工作台推的事（现在只有项目移除），没在运行的插件下次启动时自己对一遍项目列表
 - **删除工程时问插件**：清单声明了 `projectDelete` 的插件由工作台直接调（浏览器和别的插件调不到），先列出会删的和留着的，再删掉自己存的这个项目的数据；删自己的数据不依赖项目目录：项目目录打不开时，工作台以只清理的方式起跟着项目的插件（环境变量 `DFS_PLUGIN_DELETE_ONLY`），插件只按项目 ID 回答；项目目录由工作台删（`specs/console.md` 的"删除"）
@@ -76,9 +81,9 @@ dfs-console/
 
 - 都在 `~/.dfs-console/`（`DFS_CONSOLE_HOME` 可以换，`decisions/0030`）。工作台的库 `console.db`（SQLite）只存工作台自己的数据：对话的事件、设备、设置，以及暂时代管的项目记录（`business-architecture.md` 的"第一期"）；`checkpoints/` 下是每个项目的影子仓库，`worktrees/` 下是子对话的 git 工作树和爬坡取出来的各轮（分支在工程自己的仓库里），`media/` 下是工具返回的图片和爬坡的截帧（按内容哈希，事件里只记引用），`secrets/` 下是 provider 环境变量和 Claude 登录配置的敏感值（每个一个文件，0600，Windows 上另用 DPAPI 按当前用户加密；不回给页面）（`specs/console.md`）。provider 自己的会话记录只用来续接对话；`antigravity-probe/` 是检查 agy 登录和模型时开探测会话的空目录；`pi/` 下是给 pi 挂的扩展 `dfs-console.js`、给它的说明 `instructions/`（启动时清掉）和查模型时短进程用的空目录 `probe/`，pi 的会话记录在 pi 自己的目录里
 - 插件的派生数据在 `cache/<插件>/`，随时可删：剪辑插件的压缩版、波形、缩略图、截帧用的打包结果和 webpack 缓存在 `cache/editor/`（`specs/editor.md`）
-- 插件自己的数据在 `data/<插件>/`，要留着：每个插件用自己的库，放在这里，不共用 `console.db`（`decisions/0036`）；剪辑插件的出片记录、出片日志在 `data/editor/`（`specs/editor.md` 的"出片"），素材插件的库在 `data/assets/`（`specs/assets.md`），分镜插件的库在 `data/storyboard/`（所有项目一个库，按项目 ID 分行，`specs/storyboard.md`），风格插件的库在 `data/styles/`（`style-library.db`，含各版，和按内容哈希存的封面、资料、示例 `blobs/`，各版共用；更早的 `prompts.db`、`covers/`、`library/`、`styles.db` 变过来以后留着不动，`specs/styles.md`）
+- 插件自己的数据在 `data/<插件>/`，要留着：每个插件用自己的库，放在这里，不共用 `console.db`（`decisions/0036`）；剪辑插件的出片记录、出片日志在 `data/editor/`（`specs/editor.md` 的"出片"），素材插件的库在 `data/assets/`（`specs/assets.md`），分镜插件的库在 `data/storyboard/`（所有项目一个库，按项目 ID 分行，`specs/storyboard.md`），镜头表插件的库在 `data/shotlist/`（同样一个库按项目分行，`specs/shotlist.md`），风格插件的库在 `data/styles/`（`style-library.db`，含各版，和按内容哈希存的封面、资料、示例 `blobs/`，各版共用；更早的 `prompts.db`、`covers/`、`library/`、`styles.db` 变过来以后留着不动，`specs/styles.md`）
 - 文件存储：插件的大文件（素材的原文件）放在存储里，不放库。现在是本机的一个目录（默认 `~/.dfs-console/storage/`，设置页"存储"分区能换，换的时候工作台把文件搬过去），以后可以是兼容 S3 的服务（地址、桶，密钥在 `secrets/`）。插件在清单里声明要用存储，工作台启动它时把存储配置（种类、目录、它专用的前缀 `<插件 ID>/`）传进去，配置变了推给它；插件只在自己的前缀下读写，库里只记相对前缀的键（`specs/console.md` 的"存储"）
-- 工作台在视频工程里只写 `.dfs/project.json`（项目 ID、标题、项目的工程）和新建时的几个文件，新建时用引擎官方的命令建一份工程（`specs/console.md` 的"新建"）；剪辑在"没有工程"那里指定工程目录时也写 `.dfs/project.json`；剪辑写素材清单 `.dfs/assets.json` 和它在 `.gitignore` 里的那几行；分镜插件不写工程里的文件
+- 工作台在视频工程里只写 `.dfs/project.json`（项目 ID、标题、项目的工程）、新建时的几个文件，和文件窗口里负责人做的改名、删除（删掉的进 `.dfs/trash/`，`decisions/0062`），新建时用引擎官方的命令建一份工程（`specs/console.md` 的"新建"）；剪辑在"没有工程"那里指定工程目录时也写 `.dfs/project.json`；剪辑写素材清单 `.dfs/assets.json` 和它在 `.gitignore` 里的那几行；分镜和镜头表插件不写工程里的文件
 - 浏览器本地缓存：剪辑视图把预览用的素材和时间线的缩略图、波形存在打开它的浏览器里（IndexedDB `dfs-local-cache`；Remotion 工程由 Service Worker 从这里回，HyperFrames 工程的隔离框不透明、没有存储，由外层页面读出来交进框里），每个浏览器、每个地址各存一份，有上限，设置页能清空；格式在 `@dfs/contracts/local-cache`（`specs/editor.md` 的"本地缓存"）
 
 ## 部署
@@ -87,7 +92,7 @@ dfs-console/
 |---|---|
 | 本机工作站 | 工作台：桌面程序拉起的服务，或不带界面的常驻服务（开发、没有桌面的机器；负责人这台照旧用 systemd 跑自用版），只监听 127.0.0.1（打开内网直连时监听所有网卡，0129），默认端口 9010；同一个数据目录只能有一个（数据目录锁）；所有插件：工作台按清单启动，只监听本机，端口由系统分配（剪辑插件单独运行时默认端口 9011）。本工程在本机端口登记 `~/.config/ports.toml` 里占 9010–9019，worktree 里另起工作台用 9012–9019 |
 | 工作台的两种构建 | 自用版：`pnpm dev` 跑源码、`pnpm build` 打界面，`pnpm build:personal` 再把服务打成 `console/dist-personal/server.js`，负责人本机用，Claude 能用订阅、有 Remotion；发布版：`pnpm build:release` 打到 `console/dist-release/`（服务一个 `server.js`、界面 `web/`），打包变量关掉 Claude 订阅和 Remotion（`decisions/0057`）；剪辑的 `build:release` 把界面里的 Remotion 换成空壳、构建后查有没有漏。两种构建都在界面的打包目录里生成第三方许可列表 `third-party.json`（从各工程的依赖往下找，设置的"关于"读它，0130） |
-| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍；各个 `node_modules` 里删掉运行用不上的源码映射、类型声明、TypeScript 源码、Markdown 文档和测试目录，许可证类文件留着，删完查各包 `package.json` 的入口文件都还在，0150）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包），Windows 出 NSIS 安装包（x64，装在用户自己的 `%LOCALAPPDATA%\Programs\dfs-console`，不要管理员，桌面和开始菜单里叫 DFS Console；不签名；在 Linux 上交叉打：`stage --platform windows` 装 win32 的原生包、不跑依赖的安装脚本，`package` 在 electron-builder 的 wine 镜像 `electronuserland/builder:wine` 里跑，改 exe 的图标和版本信息要 wine）。`stage --version` 换版本号，发布版的 `--update-feed` 换发布地址。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败（`node_modules` 里和仓库自己装的同一个包、同一个版本、同一个相对路径的文件逐字节相同的，是从 npm 原样拷来的，跳过并列出来：GitHub 各台 runner 的家目录是同一个，别人在 runner 上编的预编译二进制里也写着它；打包后 mac 的本机签名会改写二进制，所以打包后的检查看暂存目录里对应的那份） |
+| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts、ui 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍；各个 `node_modules` 里删掉运行用不上的源码映射、类型声明、TypeScript 源码、Markdown 文档和测试目录，许可证类文件留着，删完查各包 `package.json` 的入口文件都还在，0150）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包），Windows 出 NSIS 安装包（x64，装在用户自己的 `%LOCALAPPDATA%\Programs\dfs-console`，不要管理员，桌面和开始菜单里叫 DFS Console；不签名；在 Linux 上交叉打：`stage --platform windows` 装 win32 的原生包、不跑依赖的安装脚本，`package` 在 electron-builder 的 wine 镜像 `electronuserland/builder:wine` 里跑，改 exe 的图标和版本信息要 wine）。`stage --version` 换版本号，发布版的 `--update-feed` 换发布地址。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败（`node_modules` 里和仓库自己装的同一个包、同一个版本、同一个相对路径的文件逐字节相同的，是从 npm 原样拷来的，跳过并列出来：GitHub 各台 runner 的家目录是同一个，别人在 runner 上编的预编译二进制里也写着它；打包后 mac 的本机签名会改写二进制，所以打包后的检查看暂存目录里对应的那份） |
 | 发布（0133） | GitHub Releases（公开仓库 `dfsmeme/dfs-console`）：打 tag 后 CI（`.github/workflows/release.yml`）打 Linux、macOS、Windows 的发布版（Windows 也在 Linux 机器上打）、算 `SHA256SUMS.txt`、建草稿，负责人写发布说明后发布，流程见 `release.md`。发布版的桌面程序查 `releases/latest`：AppImage 和 Windows 的安装包自己下载、核对校验和、点了重启才换，mac 和 deb 只提醒去下载；自用版不查（`specs/console.md` 的"桌面程序"）。公开仓库（0134）不是私有仓库的镜像：`pnpm export:public` 把私有 main 按排除规则拷出来、扫过，在公开仓库的本机目录里提交一个新提交，负责人看过自己推 |
 | 兼容 S3 的存储（以后，可选） | 只放插件的文件，不放库；现在文件在本机的存储目录 |
 
@@ -98,6 +103,7 @@ dfs-console/
 - **大文件不绕道本机**：放在 S3 的文件，由持有存储配置的插件签发有时效的下载链接，经工作台照常转发给已配对的设备，设备凭链接直接从 S3 读，不占家里的上行带宽
 - **本机关机就都看不到**，包括 S3 里的文件（拿不到链接）
 - **内网直连只给桌面客户端**（0129，可选、默认关）：主机监听所有网卡，只收内网和 tailnet 地址来的连接，浏览器经这个地址进来只给一页说明（明文 HTTP 下没有 Service Worker、Cookie 能被看到）；客户端把它当安全来源，会话加密存在客户端本机，请求时才带上。给助手的 `/agent/`、给插件的 `/host/` 只收本机（`specs/console.md` 的"内网直连"）
+- **桌面客户端替页面读本机文件上传**（0060）：主机的页面只经 preload 的 `dfsUploads` 交文件，路径和会话令牌不进页面；客户端只读用户给的文件，队列和暂存在客户端的 `<数据目录>/desktop/uploads/`
 - **每个请求都要有会话**，本机来的也一样：Tailscale 转发进来的请求看起来也来自本机。插件隔离框取文件不带 Cookie，改凭工作台发的隔离框标记：绑一台设备、一个项目的一个插件，只读，由工作台自己验，没有有效的标记请求到不了插件；撤销设备、会话过期、工作台重启马上失效（`specs/console.md` 的"插件宿主"）
 
 ## 同步
@@ -114,6 +120,7 @@ dfs-console/
 - **范围**：工作台只打开加进项目列表的视频工程，工程可以在本机任何目录（`decisions/0031`）；浏览目录只列目录名；助手的工作目录限定在当前项目
 - **截帧**：剪辑插件在子进程里用工程自己装的引擎渲染（版本跟工程走），打包结果和缓存都不写进工程
 - **出片**：剪辑插件调引擎自己的出片命令，出片要求由负责人设、没设的照引擎默认；出片进程自成进程组（Windows 上不挂在工作台的作业对象里）、不跟剪辑的进程走，状态和日志写进剪辑的数据目录、临时文件放剪辑的缓存目录，剪辑重启后接上；成片在这份工程的 `out/`，出完另存一份进素材库（`specs/editor.md` 的"出片"）
+- **工程目录的监听**：工作台只在有页面开着文件窗口时监听这个工程（Node 的 `fs.watch`；Linux 按顶层子目录、跳过 `node_modules`，别的系统整棵递归，不行就轮询展开的目录），变化经每个工程一条 WebSocket 推给开着的页面，不进 `/api/events`（`decisions/0062`）
 - **子进程**：工作台、外壳和插件起子进程都走 contracts 的 `process.ts`：Windows 上 `.cmd`、`.bat` 经 `cmd.exe` 转义后跑，不弹控制台窗口，停时 `taskkill /T /F` 停整棵树；Linux、macOS 照旧用进程组。找命令照 `PATHEXT`，环境变量的 `Path` 不分大小写
 - **插件界面的加载**：工作台默认通过插件原有的鉴权和转发路径读取预构建界面。插件按挂载前缀提供入口页，带内容哈希的资源由浏览器缓存。工作台自己的界面也一样，默认读 `console/dist/`，没打包时退回 Vite 并警告。开发模式只有一个开关：工作台以 `DFS_CONSOLE_DEV=1`（旧名 `DFS_CONSOLE_PLUGIN_DEV=1` 照样认）启动时，自己的界面走内嵌 Vite，并给插件传 `DFS_PLUGIN_DEV=1`，两边都用 Vite 热更新；插件单独启动时也用开发模式。不开开发模式时，改了工作台或插件的界面要先 `pnpm build` 才看得到
 - **剪辑插件的预览**：视图里直接跑视频工程的源码（剪辑插件内嵌 Vite 编译）；工程的 `remotion` 版本和剪辑插件不一致时照样打开，只提示；一个页面只能注册一次根组件，换工程要重新载入视图；读合成列表等用到 Remotion 的非公开接口，升级时逐个核对

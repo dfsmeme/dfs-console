@@ -5,10 +5,12 @@ export const emptyThreadCopy = bilingual({
     newThread: '新对话',
     examples: '例句',
     newIn: '在\u00a0{project} 中新建对话',
+    switchProject: (project: string) => `换个工程（现在是 ${project}）`,
   },
   en: {
     newThread: 'New chat',
     examples: 'Examples',
     newIn: 'New chat in\u00a0{project}',
+    switchProject: (project: string) => `Switch project (now ${project})`,
   },
 })

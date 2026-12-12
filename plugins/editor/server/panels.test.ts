@@ -5,6 +5,14 @@ import { NO_PROJECT_ID, panelRoutes, STANDALONE_PANELS, storyboardPanels } from 
 
 const PROJECT = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
 const PANEL = { id: 'hook', name: '开场', voiceover: '第一句', visual: '桌面' }
+const SHOT = { id: 'shot1', number: 1, lines: ['l1'], voiceover: '第一句', panels: ['hook'], seconds: null }
+const MOTION = { id: 'm1', from: 'shot1', to: 'shot1', text: '推近' }
+const SHOT_LIST = { shots: [SHOT], motions: [MOTION], panels: [{ id: 'hook', number: 1, name: '开场' }], problem: null }
+const BOARD = { panels: [PANEL], shots: [SHOT], motions: [MOTION], shotsProblem: null }
+
+function byPlugin(url: string) {
+  return url.includes('/plugins/shotlist/') ? Response.json(SHOT_LIST) : Response.json({ panels: [PANEL] })
+}
 
 function hostReplying(reply: (url: string, init: RequestInit) => Response) {
   const calls: { url: string; token: string | null }[] = []
@@ -15,11 +23,26 @@ function hostReplying(reply: (url: string, init: RequestInit) => Response) {
   return { host: new HostClient({ hostUrl: 'http://host/', token: 't', fetch }), calls }
 }
 
-describe('从分镜插件取分镜', () => {
-  it('经工作台转给这个项目的分镜插件', async () => {
-    const { host, calls } = hostReplying(() => Response.json({ panels: [PANEL] }))
-    expect(await storyboardPanels(host, async () => PROJECT)()).toEqual({ ok: true, panels: [PANEL] })
-    expect(calls).toEqual([{ url: `http://host/host/projects/${PROJECT}/plugins/storyboard/api/panels`, token: 't' }])
+describe('从分镜表和镜头表取标尺用的数据', () => {
+  it('经工作台转给这个项目的分镜表和镜头表', async () => {
+    const { host, calls } = hostReplying(byPlugin)
+    expect(await storyboardPanels(host, async () => PROJECT)()).toEqual({ ok: true, board: BOARD })
+    expect(calls).toEqual([
+      { url: `http://host/host/projects/${PROJECT}/plugins/shotlist/api/shots`, token: 't' },
+      { url: `http://host/host/projects/${PROJECT}/plugins/storyboard/api/panels`, token: 't' },
+    ])
+  })
+
+  it('镜头表连不上时分镜照给，写明镜头表的原因', async () => {
+    const { host } = hostReplying((url) =>
+      url.includes('/plugins/shotlist/')
+        ? Response.json({ error: '插件没在运行' }, { status: 502 })
+        : Response.json({ panels: [PANEL] }),
+    )
+    expect(await storyboardPanels(host, async () => PROJECT)()).toEqual({
+      ok: true,
+      board: { panels: [PANEL], shots: [], motions: [], shotsProblem: '镜头表读取失败：插件没在运行' },
+    })
   })
 
   it('单独运行、没有项目 ID 时不再试', async () => {
@@ -48,8 +71,8 @@ describe('从分镜插件取分镜', () => {
   })
 
   it('接口不缓存', async () => {
-    const res = await panelRoutes(async () => ({ ok: true, panels: [PANEL] })).request('/')
+    const res = await panelRoutes(async () => ({ ok: true, board: BOARD })).request('/')
     expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(await res.json()).toEqual({ ok: true, panels: [PANEL] })
+    expect(await res.json()).toEqual({ ok: true, board: BOARD })
   })
 })

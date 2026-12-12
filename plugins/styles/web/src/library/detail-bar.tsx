@@ -1,10 +1,10 @@
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { ArrowLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { navigate, type ViewState } from '@/lib/view-state'
 import { detailBarCopy } from '../copy/library/detail-bar'
-import { useCopy } from '../lib/language'
 
 export function DetailBar({
   title,

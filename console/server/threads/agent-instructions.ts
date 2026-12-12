@@ -32,9 +32,9 @@ import {
   type StageDeclaration,
   stagesForEngine,
   type WindowKind,
+  withDetail,
 } from '@dfs/contracts'
 import { type AgentInstructionsView, CONSOLE_MCP_NAME, type OpeningTopicView } from '../../shared/api.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { instructionsAgentText } from '../agent-text/threads/instructions.ts'
 import { codexSandboxNote } from '../agents/modes.ts'
 import { type AgentSkills, SKILLS_PLUGIN_NAME } from '../agents/skills.ts'

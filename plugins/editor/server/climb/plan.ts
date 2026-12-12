@@ -1,11 +1,5 @@
-import {
-  bothOf,
-  CLIMB_FRAMES_LIMIT,
-  type ClimbDimension,
-  type ClimbScopeItem,
-  copyOf,
-  type StoryboardPanelBrief,
-} from '@dfs/contracts'
+import { bothOf, CLIMB_FRAMES_LIMIT, type ClimbDimension, type ClimbScopeItem, copyOf } from '@dfs/contracts'
+import type { EditorBoard } from '../../shared/panels.ts'
 import type { CheckedGroup } from '../checks/run.ts'
 import type { CheckKind } from '../checks/types.ts'
 import { climbPlanCopy } from '../copy/climb/plan.ts'
@@ -44,23 +38,23 @@ function short(text: string) {
   return line.length > DETAIL_LIMIT ? `${line.slice(0, DETAIL_LIMIT - 1)}…` : line
 }
 
-export function scopeItems(panels: readonly StoryboardPanelBrief[]): ClimbScopeItem[] {
-  return panels.flatMap((panel, index) => [
-    {
+export function scopeItems(board: Pick<EditorBoard, 'panels' | 'shots'>): ClimbScopeItem[] {
+  return [
+    ...board.panels.map((panel, index) => ({
       id: panel.id,
       label: copyOf(climbPlanCopy)
         .panel(index + 1, panel.name)
         .trim(),
       group: copyOf(climbPlanCopy).panels,
       detail: panel.voiceover ? short(panel.voiceover) : null,
-    },
-    ...(panel.shots ?? []).map((shot) => ({
+    })),
+    ...board.shots.map((shot) => ({
       id: shot.id,
       label: copyOf(climbPlanCopy).shot(shot.number),
       group: copyOf(climbPlanCopy).shots,
       detail: shot.voiceover ? short(shot.voiceover) : null,
     })),
-  ])
+  ]
 }
 
 function round3(value: number) {

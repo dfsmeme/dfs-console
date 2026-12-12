@@ -109,3 +109,16 @@ export function unifiedDiff(path: string, before: string, after: string, fromLab
     }) ?? null
   )
 }
+
+export interface DiffSummary {
+  removed: number
+  added: number
+  rows: number
+}
+
+export function diffSummary(lines: readonly DiffLine[]): DiffSummary {
+  const removed = lines.filter((line) => line.kind === 'removed').length
+  const added = lines.filter((line) => line.kind === 'added').length
+  const rows = foldContext(lines).reduce((sum, block) => sum + (block.kind === 'fold' ? 1 : block.lines.length), 0)
+  return { removed, added, rows }
+}

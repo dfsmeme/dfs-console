@@ -6,6 +6,7 @@ import { tempDir, until, writeText } from '../testing.ts'
 import {
   AGY_CATALOG_TTL_MS,
   AGY_ENV,
+  AGY_FORGET_ARGS,
   AGY_INSTALL_HINT,
   AGY_LAUNCH_ARGS,
   AGY_LOGIN_HINT,
@@ -280,6 +281,26 @@ describe('Antigravity 的模型和版本', () => {
 })
 
 describe('Antigravity 的状态', () => {
+  it('agy acp 启动时退出：和超时走同一条路，归"助手启动失败"，详情带 stderr 最后几行', async () => {
+    const spawn = (): CodexProcess => {
+      const rpc = new JsonLineRpc(() => {}, { notification: () => {}, request: async () => ({}) })
+      let exit = (_: string) => {}
+      const exited = new Promise<string>((resolve) => {
+        exit = resolve
+      })
+      setTimeout(() => {
+        rpc.close(new Error('exited'))
+        exit('panic: no config')
+      }, 5)
+      return { rpc, exited, kill: () => {}, tail: () => 'panic: no config', onOutput: () => () => {}, end: () => {} }
+    }
+    const config = agyConfig()
+    const provider = new AntigravityProvider({ spawn, config: () => config, probeDir: join(data.dir, 'probe') })
+    const error = await provider.connect(config).catch((e) => e)
+    expect(error.message).toBe('agy acp 未响应 initialize\npanic: no config')
+    expect(error.failure).toMatchObject({ kind: 'startup', retryable: false })
+  })
+
   it('启动官方的 agy acp，关掉自动更新，不调 authenticate；模型和套餐取自 agy', async () => {
     const { agy, spawn } = fakeAgy(responder())
     const config = agyConfig()
@@ -852,5 +873,72 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     }
     expect(agyToolItem(titled, servers)).toMatchObject({ type: 'tool', name: 'console/delegate_task' })
     expect(agyOwnsToolCall(titled, servers)).toBe(true)
+  })
+})
+
+describe('Antigravity 的一次性会话（起标题）', () => {
+  it('走同一个带 --disable-telemetry 的 agy acp：不挂 MCP，换模型和推理强度，只收回复的文字，用完关掉并从 agy 的会话记录里删掉', async () => {
+    const prompts: { resolve: (value: Fields) => void }[] = []
+    const { agy, spawn } = fakeAgy(responder(prompts))
+    const config = agyConfig()
+    const forgotten: { executable: string | null; id: string }[] = []
+    const provider = new AntigravityProvider({
+      spawn,
+      config: () => config,
+      probeDir: join(data.dir, 'probe'),
+      forget: async (used, id) => {
+        forgotten.push({ executable: used.executable, id })
+      },
+    })
+    const reply = provider.oneShot({
+      model: 'gemini-4-hydrogen',
+      effort: 'low',
+      prompt: '起标题',
+      cwd: join(data.dir, 'titles'),
+      timeoutMs: 5000,
+    })
+    await until(() => prompts.length === 1 || undefined)
+    expect(agy.args[0]).toEqual(AGY_LAUNCH_ARGS)
+    expect(AGY_LAUNCH_ARGS).toContain('--disable-telemetry')
+    expect(agy.sent.find((message) => message.method === 'session/new')?.params).toEqual({
+      cwd: join(data.dir, 'titles'),
+      mcpServers: [],
+    })
+    const options = agy.sent
+      .filter((message) => message.method === 'session/set_config_option')
+      .map((message) => message.params as Fields)
+    expect(options).toEqual([
+      { sessionId: SESSION_ID, configId: 'model', value: 'gemini-4-hydrogen' },
+      { sessionId: SESSION_ID, configId: 'thought_level', value: 'low' },
+    ])
+    const update = (sessionUpdate: string, value: string) =>
+      agy.notify('session/update', { sessionId: SESSION_ID, update: { sessionUpdate, content: { text: value } } })
+    update('agent_thought_chunk', '想一想')
+    update('agent_message_chunk', '{"title":"开场",')
+    update('agent_message_chunk', '"needsRefinement":false}')
+    const answer = await agy.request('perm-1', 'session/request_permission', {
+      sessionId: SESSION_ID,
+      toolCall: { toolCallId: 't1' },
+      options: [],
+    })
+    expect(answer.result).toEqual({ outcome: { outcome: 'cancelled' } })
+    prompts[0]?.resolve({ stopReason: 'end_turn' })
+    expect(await reply).toBe('{"title":"开场","needsRefinement":false}')
+    await until(() => agy.sent.find((message) => message.method === 'session/close'))
+    expect(provider.connections[0]?.holds).toBe(0)
+    await until(() => forgotten.length === 1 || undefined)
+    expect(forgotten).toEqual([{ executable: config.executable, id: SESSION_ID }])
+    expect(AGY_FORGET_ARGS(SESSION_ID)).toEqual(['conversations', 'clean', '--yes', SESSION_ID])
+  })
+
+  it('模型不在 agy 的清单里就报错，不发提示词', async () => {
+    const { agy, spawn } = fakeAgy(responder())
+    const config = agyConfig()
+    const provider = new AntigravityProvider({ spawn, config: () => config, forget: async () => {} })
+    const error = await provider
+      .oneShot({ model: 'nope', effort: null, prompt: 'p', cwd: data.dir, timeoutMs: 5000 })
+      .catch((e: Error) => e)
+    expect((error as Error).message).toContain('nope')
+    expect(agy.sent.some((message) => message.method === 'session/prompt')).toBe(false)
   })
 })

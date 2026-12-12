@@ -1,19 +1,19 @@
+import { ToastProvider } from '@dfs/ui/components/ui/toast'
 import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CONSOLE_SETTINGS } from '../../shared/api'
 import { App } from './App'
 import { ThemeProvider } from './components/theme-provider'
-import { ToastProvider } from './components/ui/toast'
 import './index.css'
-import { installBrowserMenuGuard } from './lib/browser-menu'
+import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
+import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
 import { buildUpdateToasts } from './lib/build-update'
-import { installFileDropGuard } from './lib/file-drop'
 import { followLanguageSetting, startLanguage, useLanguage } from './lib/language'
 import { useSetting } from './lib/settings'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
-installBrowserMenuGuard()
+blockNativeMenu()
 installFileDropGuard()
 startLanguage()
 

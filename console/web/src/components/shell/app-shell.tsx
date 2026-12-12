@@ -1,4 +1,7 @@
 import { copyOf } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { SidebarProvider, useSidebar } from '@dfs/ui/components/ui/sidebar'
+import { cn } from '@dfs/ui/lib/utils'
 import { Menu } from 'lucide-react'
 import {
   type CSSProperties,
@@ -15,8 +18,6 @@ import {
 import { DirectoryPickerHost } from '@/components/directory-picker'
 import { FirstRun } from '@/components/first-run'
 import { DeleteProjectDialog } from '@/components/projects/delete-project-dialog'
-import { Button } from '@/components/ui/button'
-import { SidebarProvider, useSidebar } from '@/components/ui/sidebar'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
 import {
@@ -31,15 +32,16 @@ import {
 } from '@/lib/layout-prefs'
 import { setBaseTitle } from '@/lib/page-title'
 import { useMediaQuery, usePathname } from '@/lib/router'
-import { cn } from '@/lib/utils'
 import { appShellCopy } from '../../copy/components/shell/app-shell'
 import { useCopy } from '../../lib/language'
 import { AddProjectHost } from './add-project-host'
 import { WorkspaceSplitter } from './chat-panel'
 import { type Crumb, PathRow } from './content-header'
+import { NeedsYouDot } from './needs-you'
 import { type PageActionItem, PageActions } from './page-actions'
 import { SHELL_DEFAULTS, ShellContext, type ShellControls, useShell } from './shell-context'
 import { SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON, Sidebar, type SidebarActive, type SidebarConversation } from './sidebar'
+import { MobileUploadsButton, MobileUploadsSheet, useUploadsRefresh } from './upload-badge'
 
 type MobileView = 'chat' | 'panel'
 
@@ -118,6 +120,7 @@ export function ShellFrame(props: FrameProps) {
 }
 
 function ShellBody({ active, conversation, children, wide }: FrameProps & { wide: boolean }) {
+  useUploadsRefresh()
   const { setOpenMobile } = useSidebar()
   const [mobileView, setMobileView] = useState<MobileView>('chat')
 
@@ -148,6 +151,7 @@ function ShellBody({ active, conversation, children, wide }: FrameProps & { wide
       <div data-main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         {children}
       </div>
+      {wide ? null : <MobileUploadsSheet />}
       <AddProjectHost />
       <DeleteProjectDialog />
       <DirectoryPickerHost />
@@ -184,9 +188,10 @@ export function MobileBar({
         aria-label={copy.openMenu}
         title={copy.menu}
         onClick={openDrawer}
-        className={ICON_SM_GHOST_AT_START}
+        className={cn(ICON_SM_GHOST_AT_START, 'relative')}
       >
         <Menu />
+        <NeedsYouDot />
       </Button>
       <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {leading}
@@ -194,6 +199,7 @@ export function MobileBar({
           {title}
         </span>
       </div>
+      <MobileUploadsButton />
       {end}
       <PageActions actions={actions} title={titleRef} fit />
     </header>

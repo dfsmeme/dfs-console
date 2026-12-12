@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { type FSWatcher, realpathSync, statSync, watch } from 'node:fs'
+import { chmodSync, type FSWatcher, mkdirSync, realpathSync, statSync, watch } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, withDetail } from '@dfs/contracts'
 import {
+  type AgentFailure,
   type CodexAuthState,
   DEFAULT_MODEL_TRAITS,
   type ModelOption,
@@ -12,7 +13,6 @@ import {
   type ThreadItem,
 } from '../../shared/api.ts'
 import { codexApiKeyRejected, codexForkedNotice, codexTurnExpired, codexUsageLimit } from '../../shared/codex-auth.ts'
-import { withDetail } from '../../shared/error-detail.ts'
 import { fitTraits, type ModelCapabilities, sortEfforts } from '../../shared/model-traits.ts'
 import { codexCopy } from '../copy/agents/codex.ts'
 import type { CodexCredential } from './codex-auth.ts'
@@ -24,6 +24,7 @@ import {
   codexApprovalResponse,
   codexDeclineFeedback,
   codexElicitationAcceptance,
+  codexFailure,
   codexMcpConfig,
   codexPlan,
   codexReasoningText,
@@ -41,9 +42,11 @@ import {
   spawnAppServer,
 } from './codex-rpc.ts'
 import { CLIENT_NAME, CLIENT_TITLE, CLIENT_VERSION, readVersion, withTimeout } from './env.ts'
+import { failureOf } from './failure.ts'
 import { CODEX_TURN_POLICIES, codexDeveloperInstructions } from './modes.ts'
 import { type CodexConfig, defaultSessionConfig } from './session-config.ts'
 import { skillIndexText } from './skills.ts'
+import { folderStamp, handshake, StartupError, type StartupTiming } from './startup.ts'
 import {
   type AgentImage,
   type AgentProvider,
@@ -67,6 +70,40 @@ const STATUS_TTL_MS = 60_000
 const CATALOG_SETTLE_MS = 300
 const REQUEST_TIMEOUT_MS = 20_000
 const INTERRUPT_TIMEOUT_MS = 10_000
+
+export const CODEX_STATE_DIR = 'codex-state'
+const CODEX_BACKFILL = /state db backfill/i
+const CODEX_BACKFILL_WAIT = /timed out waiting for state db backfill|state db backfill (?:is|already) running/i
+const CODEX_LOCKED = /database is locked|another database migration is running|another codex process/i
+const CODEX_DAMAGED = /damaged (?:codex )?local database|database disk image is malformed|file is not a database/i
+
+export type CodexStartupReason = 'backfillBusy' | 'locked' | 'damaged' | 'quiet' | 'tooLong' | 'exited'
+
+export function codexStartupReason(cause: StartupError['why'], tail: string): CodexStartupReason {
+  if (CODEX_BACKFILL_WAIT.test(tail)) return 'backfillBusy'
+  if (CODEX_LOCKED.test(tail)) return 'locked'
+  if (CODEX_DAMAGED.test(tail)) return 'damaged'
+  return cause
+}
+
+export function codexStartupFailure(
+  cause: StartupError['why'],
+  tail: string,
+): { error: string; failure: AgentFailure } {
+  const reason = copyOf(codexCopy).startup[codexStartupReason(cause, tail)]
+  return {
+    error: withDetail(reason, tail),
+    failure: { kind: 'startup', retryable: false, service: 'OpenAI', status: null, reason, action: null, detail: null },
+  }
+}
+
+function startupError(error: unknown) {
+  if (!(error instanceof StartupError)) return error
+  const { error: message, failure } = codexStartupFailure(error.why, error.tail)
+  error.message = message
+  error.failure = failure
+  return error
+}
 
 export const CODEX_INSTALL_HINT = (): string => copyOf(codexCopy).notInstalled
 export const CODEX_LOGIN_HINT = (): string => copyOf(codexCopy).signedOut
@@ -149,7 +186,20 @@ export interface CodexConnection {
   sessions: Set<CodexSession>
   skillsRoot?: string | null
   skillsRefused?: boolean
+  holds?: number
+  listeners?: Map<string, (method: string, params: Fields) => void>
 }
+
+export interface CodexOneShot {
+  model: string
+  effort: string | null
+  prompt: string
+  schema: object
+  cwd: string
+  timeoutMs: number
+}
+
+export const CODEX_ONE_SHOT_SOURCE = 'thread_title'
 
 export const CODEX_SKILL_ROOTS_METHOD = 'skills/extraRoots/set'
 
@@ -191,6 +241,10 @@ export interface CodexAuthSource {
 
 export const CODEX_CHATGPT_PROVIDER = 'openai_chatgpt_plan'
 export const CODEX_API_KEY_PROVIDER = 'openai_api_key'
+
+export function codexStateArgs(stateDir: string | undefined) {
+  return stateDir ? ['-c', `sqlite_home=${JSON.stringify(stateDir)}`] : []
+}
 
 export function codexProviderArgs(method: 'chatgpt' | 'apiKey') {
   const [id, name, envKey] =
@@ -250,6 +304,7 @@ interface CodexTurn {
   aborts: Set<AbortController>
   interrupted: boolean
   explained?: string
+  error?: Fields
   started: Promise<void>
   resolveStarted: () => void
   done: Promise<void>
@@ -332,7 +387,23 @@ export class CodexSession implements AgentSession {
     }
     this.#turn = turn
     try {
-      const conn = await this.#provider.connectForTurn()
+      let preparing = false
+      const conn = await this.#provider.connectForTurn(() => {
+        preparing = true
+        request.onPreparing?.()
+        this.#ctx.sink.item(`notice:${request.turnId}:preparing`, {
+          type: 'notice',
+          tone: 'info',
+          text: copyOf(codexCopy).preparingTurn,
+        })
+      })
+      if (preparing) {
+        this.#ctx.sink.item(`notice:${request.turnId}:preparing`, {
+          type: 'notice',
+          tone: 'info',
+          text: copyOf(codexCopy).preparedTurn,
+        })
+      }
       const previous = this.#conn
       if (previous && previous !== conn) {
         this.#leave()
@@ -680,29 +751,43 @@ export class CodexSession implements AgentSession {
       case 'error': {
         if (params.willRetry === true) return
         const error = params.error as Fields | undefined
-        if (this.#explain(error)) return
-        const message = text(error?.message)
-        if (message) this.#ctx.sink.item(`error:${turn.id}`, { type: 'notice', tone: 'error', text: message })
+        if (error) turn.error = error
         return
       }
       case 'turn/completed': {
         const completed = params.turn as Fields | undefined
         const status = text(completed?.status)
-        const outcome: TurnOutcome =
-          turn.interrupted || status === 'interrupted'
-            ? { status: 'interrupted', reason: null }
-            : status === 'failed'
-              ? {
-                  status: 'failed',
-                  error: this.#explain(completed?.error as Fields | undefined) ?? codexTurnError(completed),
-                }
-              : { status: 'completed' }
-        this.#finish(turn, outcome)
+        const interrupted = turn.interrupted || status === 'interrupted'
+        if (status === 'failed' && !interrupted) {
+          const error = (completed?.error as Fields | null | undefined) || turn.error
+          const explained = this.#explain(error)
+          const failed = error ? { ...completed, error } : completed
+          this.#finish(turn, {
+            status: 'failed',
+            error: explained ?? codexTurnError(failed),
+            failure: codexFailure(error, explained),
+          })
+          return
+        }
+        if (turn.error && !interrupted) this.#errorNotice(turn, turn.error)
+        this.#finish(turn, interrupted ? { status: 'interrupted', reason: null } : { status: 'completed' })
         return
       }
       default:
         return
     }
+  }
+
+  #errorNotice(turn: CodexTurn, error: Fields) {
+    const explained = this.#explain(error)
+    const message = explained ?? text(error.message)
+    if (!message) return
+    this.#ctx.sink.item(`error:${turn.id}`, {
+      type: 'notice',
+      tone: 'error',
+      text: message,
+      failure: codexFailure(error, explained),
+    })
   }
 
   #finish(turn: CodexTurn, outcome: TurnOutcome) {
@@ -787,7 +872,11 @@ export class CodexSession implements AgentSession {
       turn,
       turn.interrupted
         ? { status: 'interrupted', reason: null }
-        : { status: 'failed', error: detail || copyOf(codexCopy).exited },
+        : {
+            status: 'failed',
+            error: detail || copyOf(codexCopy).exited,
+            failure: failureOf(detail, { kind: 'exited', service: 'OpenAI' }),
+          },
     )
   }
 
@@ -818,7 +907,17 @@ export class CodexProvider implements AgentProvider {
   readonly #spawn: Spawn
   readonly #config: () => CodexConfig
   readonly #connections = new Map<string, CodexConnection>()
-  readonly #starting = new Map<string, Promise<CodexConnection>>()
+  readonly #starting = new Map<
+    string,
+    { settings: string; catalog: string | null; promise: Promise<CodexConnection> }
+  >()
+  readonly #homes = new Map<string, Promise<void>>()
+  #preparing = 0
+  readonly #preparingWaiters = new Set<() => void>()
+  #failedStart: Error | null = null
+  #known: ProviderStatus | null = null
+  readonly #onChange: () => void
+  readonly #timing: Partial<StartupTiming> | undefined
   readonly #allSessions = new Set<CodexSession>()
   readonly #models = new Map<string, ModelCapabilities & { fastTier: string | null }>()
   #current: string | null = null
@@ -839,6 +938,8 @@ export class CodexProvider implements AgentProvider {
       config?: () => CodexConfig
       auth?: CodexAuthSource
       codexHome?: string
+      onChange?: () => void
+      startupTiming?: Partial<StartupTiming>
     } = {},
   ) {
     const env = options.env ?? process.env
@@ -846,6 +947,12 @@ export class CodexProvider implements AgentProvider {
     this.#config = options.config ?? (() => defaultSessionConfig('codex', env))
     this.#auth = options.auth ?? null
     this.#codexHome = options.codexHome ?? null
+    this.#onChange = options.onChange ?? (() => {})
+    this.#timing = options.startupTiming
+  }
+
+  stateDir() {
+    return this.#codexHome ? join(dirname(this.#codexHome), CODEX_STATE_DIR) : null
   }
 
   runtime(
@@ -856,8 +963,13 @@ export class CodexProvider implements AgentProvider {
     if (!this.#auth) return { ...config, modelProvider: null }
     const env: Env = { ...config.env }
     for (const name of CREDENTIAL_VARIABLES) delete env[name]
-    if (this.#codexHome)
+    const stateDir = this.stateDir()
+    if (this.#codexHome && stateDir) {
       env.CODEX_HOME = prepareCodexHome(this.#codexHome, sharedCodexHome(config.configDir, config.env))
+      mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+      chmodSync(stateDir, 0o700)
+      env.CODEX_SQLITE_HOME = stateDir
+    }
     const method = credential?.method ?? 'chatgpt'
     if (credential) env[method === 'chatgpt' ? 'ACCESS_TOKEN' : 'OPENAI_API_KEY'] = credential.token
     const fingerprint = createHash('sha256')
@@ -874,7 +986,12 @@ export class CodexProvider implements AgentProvider {
     return {
       ...config,
       env,
-      launchArgs: [...codexProviderArgs(method), ...codexCatalogArgs(catalog), ...config.launchArgs],
+      launchArgs: [
+        ...codexProviderArgs(method),
+        ...codexCatalogArgs(catalog),
+        ...codexStateArgs(env.CODEX_SQLITE_HOME),
+        ...config.launchArgs,
+      ],
       fingerprint,
       modelProvider: method === 'chatgpt' ? CODEX_CHATGPT_PROVIDER : CODEX_API_KEY_PROVIDER,
     }
@@ -928,16 +1045,17 @@ export class CodexProvider implements AgentProvider {
     return version
   }
 
-  async connectForTurn(): Promise<CodexConnection> {
+  async connectForTurn(onPreparing?: () => void): Promise<CodexConnection> {
     const config = this.#config()
-    if (!this.#auth) return this.connect(config)
+    this.#failedStart = null
+    if (!this.#auth) return this.connect(config, {}, onPreparing)
     const credential = await this.#auth.credential()
     const catalog = await this.catalog(config)
-    return this.connect(this.runtime(config, credential, catalog), {
-      settings: config.fingerprint,
-      credential,
-      catalog: catalog?.hash ?? null,
-    })
+    return this.connect(
+      this.runtime(config, credential, catalog),
+      { settings: config.fingerprint, credential, catalog: catalog?.hash ?? null },
+      onPreparing,
+    )
   }
 
   unauthorizedText(conn: CodexConnection | null, original: string) {
@@ -987,26 +1105,66 @@ export class CodexProvider implements AgentProvider {
   async connect(
     config: CodexConfig & { modelProvider?: string | null },
     extra: { settings?: string; credential?: CodexCredential | null; catalog?: string | null } = {},
+    onPreparing?: () => void,
+    hold = false,
   ): Promise<CodexConnection> {
     this.#current = config.fingerprint
     const existing = this.#connections.get(config.fingerprint)
     if (existing) {
+      if (hold) existing.holds = (existing.holds ?? 0) + 1
       this.sweep()
       return existing
     }
     let starting = this.#starting.get(config.fingerprint)
     if (!starting) {
-      starting = this.#start(config, extra).finally(() => this.#starting.delete(config.fingerprint))
+      const home = config.env.CODEX_HOME ?? ''
+      const before = this.#homes.get(home) ?? Promise.resolve()
+      const promise = before
+        .then(() => this.#start(config, extra))
+        .finally(() => this.#starting.delete(config.fingerprint))
+      this.#homes.set(
+        home,
+        promise.then(
+          () => {},
+          (error) => (error instanceof StartupError ? error.settled : undefined),
+        ),
+      )
+      starting = { settings: extra.settings ?? config.fingerprint, catalog: extra.catalog ?? null, promise }
       this.#starting.set(config.fingerprint, starting)
     }
-    const conn = await starting
-    this.sweep()
-    return conn
+    if (onPreparing) {
+      if (this.#preparing > 0) onPreparing()
+      else this.#preparingWaiters.add(onPreparing)
+    }
+    try {
+      const conn = await starting.promise
+      if (hold) conn.holds = (conn.holds ?? 0) + 1
+      this.sweep()
+      return conn
+    } finally {
+      if (onPreparing) this.#preparingWaiters.delete(onPreparing)
+    }
+  }
+
+  #startPreparing() {
+    this.#preparing++
+    const waiters = [...this.#preparingWaiters]
+    this.#preparingWaiters.clear()
+    for (const waiter of waiters) waiter()
+    this.#onChange()
+  }
+
+  #endPreparing(error: unknown) {
+    this.#preparing--
+    if (error) this.#failedStart = error as Error
+    this.#status = null
+    this.#onChange()
   }
 
   sweep() {
     for (const conn of [...this.#connections.values()]) {
       if (conn.fingerprint === this.#current) continue
+      if ((conn.holds ?? 0) > 0) continue
       if ([...conn.sessions].some((session) => session.busy)) continue
       this.#retire(conn)
     }
@@ -1026,30 +1184,40 @@ export class CodexProvider implements AgentProvider {
     const executable = config.executable
     if (!executable) throw new Error(codexInstallHint(config))
     let conn: CodexConnection | null = null
-    const started = this.#spawn(
-      executable,
-      config.env,
-      {
-        notification: (method, params) => {
-          if (conn) this.#onNotification(conn, method, params as Fields)
-        },
-        request: (method, params, id) => this.#onRequest(conn, method, params as Fields, id),
+    const handlers: RpcHandlers = {
+      notification: (method, params) => {
+        if (conn) this.#onNotification(conn, method, params as Fields)
       },
-      ['app-server', ...config.launchArgs],
-    )
-    try {
-      await withTimeout(
-        started.rpc.request('initialize', {
-          clientInfo: { name: CLIENT_NAME, title: CLIENT_TITLE, version: CLIENT_VERSION },
-          capabilities: { experimentalApi: true },
-        }),
-        REQUEST_TIMEOUT_MS,
-        copyOf(codexCopy).noInitialize,
-      )
-    } catch (error) {
-      started.kill()
-      throw error
+      request: (method, params, id) => this.#onRequest(conn, method, params as Fields, id),
     }
+    const stateDir = config.env.CODEX_SQLITE_HOME
+    let preparing = false
+    let started: CodexProcess
+    try {
+      started = (
+        await handshake({
+          spawn: () => this.#spawn(executable, config.env, handlers, ['app-server', ...config.launchArgs]),
+          request: (process) =>
+            process.rpc.request('initialize', {
+              clientInfo: { name: CLIENT_NAME, title: CLIENT_TITLE, version: CLIENT_VERSION },
+              capabilities: { experimentalApi: true },
+            }),
+          activity: stateDir ? () => folderStamp(stateDir) : undefined,
+          preparing: (chunk) => CODEX_BACKFILL.test(chunk),
+          again: (tail) => CODEX_BACKFILL_WAIT.test(tail),
+          onPreparing: () => {
+            preparing = true
+            this.#startPreparing()
+          },
+          timing: this.#timing,
+        })
+      ).process
+    } catch (error) {
+      const failed = startupError(error)
+      if (preparing) this.#endPreparing(failed)
+      throw failed
+    }
+    if (preparing) this.#endPreparing(null)
     started.rpc.notify('initialized')
     const ready: CodexConnection = {
       fingerprint: config.fingerprint,
@@ -1078,10 +1246,18 @@ export class CodexProvider implements AgentProvider {
   #onNotification(conn: CodexConnection, method: string, params: Fields) {
     const threadId = text(params?.threadId)
     if (!threadId) return
+    const listener = conn.listeners?.get(threadId)
+    if (listener) {
+      listener(method, params)
+      return
+    }
     conn.threads.get(threadId)?.notification(method, params)
   }
 
   async #onRequest(conn: CodexConnection | null, method: string, params: Fields, _id: RequestId) {
+    if (conn?.listeners?.has(text(params?.threadId)) && CODEX_APPROVAL_METHODS.includes(method)) {
+      return codexApprovalResponse(method, params, { decision: 'decline', feedback: null })
+    }
     const session = conn?.threads.get(text(params?.threadId))
     if (method === CODEX_ELICITATION_METHOD && session?.ownsMcpServer(params?.serverName)) {
       return codexElicitationAcceptance(params)
@@ -1093,6 +1269,72 @@ export class CodexProvider implements AgentProvider {
     return session.request(method, params)
   }
 
+  async oneShot(request: CodexOneShot): Promise<string> {
+    const conn = await this.connectForTurn()
+    conn.holds = (conn.holds ?? 0) + 1
+    let threadId: string | null = null
+    let turnId: string | null = null
+    try {
+      const started = await withTimeout(
+        conn.rpc.request<{ thread: { id: string } }>('thread/start', {
+          cwd: request.cwd,
+          model: request.model,
+          ephemeral: true,
+          threadSource: CODEX_ONE_SHOT_SOURCE,
+          sandbox: 'read-only',
+          approvalPolicy: 'never',
+        }),
+        REQUEST_TIMEOUT_MS,
+        copyOf(codexCopy).noThreadStart,
+      )
+      const id = started.thread.id
+      threadId = id
+      const finished = new Promise<string>((resolve, reject) => {
+        const texts = new Map<string, string>()
+        let last = ''
+        const listeners = conn.listeners ?? new Map<string, (method: string, params: Fields) => void>()
+        conn.listeners = listeners
+        listeners.set(id, (method, params) => {
+          if (method === 'item/agentMessage/delta') {
+            const itemId = text(params.itemId)
+            texts.set(itemId, (texts.get(itemId) ?? '') + text(params.delta))
+          } else if (method === 'item/completed') {
+            const item = params.item as CodexItem | undefined
+            if (item?.type === 'agentMessage') last = text(item.text) || texts.get(item.id) || last
+          } else if (method === 'turn/completed') {
+            const turn = params.turn as Fields | undefined
+            const status = text(turn?.status)
+            if (status === 'completed') resolve(last)
+            else reject(new Error(codexTurnError(turn) || status || 'failed'))
+          }
+        })
+      })
+      const response = await withTimeout(
+        conn.rpc.request<{ turn: { id: string } }>('turn/start', {
+          threadId: id,
+          input: codexUserInput(request.prompt),
+          model: request.model,
+          ...(request.effort ? { effort: request.effort } : {}),
+          outputSchema: request.schema,
+        }),
+        REQUEST_TIMEOUT_MS,
+        copyOf(codexCopy).noTurnStart,
+      )
+      turnId = response.turn.id
+      return await withTimeout(finished, request.timeoutMs, copyOf(codexCopy).oneShotTimeout)
+    } catch (error) {
+      if (threadId && turnId) conn.rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
+      throw error
+    } finally {
+      if (threadId) {
+        conn.listeners?.delete(threadId)
+        conn.rpc.request('thread/unsubscribe', { threadId }).catch(() => {})
+      }
+      conn.holds = Math.max(0, (conn.holds ?? 1) - 1)
+      this.sweep()
+    }
+  }
+
   open(context: SessionContext): AgentSession {
     const session = new CodexSession(this, context)
     this.#allSessions.add(session)
@@ -1100,21 +1342,68 @@ export class CodexProvider implements AgentProvider {
   }
 
   async status(options: { refresh?: boolean } = {}) {
+    if (options.refresh) this.#failedStart = null
+    if (this.#preparing > 0) return this.#withAuth(this.#preparingStatus())
     const cached = this.#status
     if (!options.refresh && cached && Date.now() - cached.at < STATUS_TTL_MS) return this.#withAuth(cached.value)
     const generation = this.#generation
     if (this.#checking?.generation !== generation) {
       const checking = {
         generation,
-        promise: this.#probe().finally(() => {
-          if (this.#checking === checking) this.#checking = null
-        }),
+        promise: this.#probe()
+          .then((value) => {
+            if (generation === this.#generation) this.#status = { at: Date.now(), value }
+            return value
+          })
+          .finally(() => {
+            if (this.#checking === checking) this.#checking = null
+          }),
       }
       this.#checking = checking
     }
-    const value = await this.#checking.promise
-    if (generation === this.#generation) this.#status = { at: Date.now(), value }
+    let preparing = () => {}
+    const value = await Promise.race([
+      this.#checking.promise,
+      new Promise<null>((resolve) => {
+        preparing = () => resolve(null)
+        this.#preparingWaiters.add(preparing)
+      }),
+    ]).finally(() => this.#preparingWaiters.delete(preparing))
+    if (value === null) return this.#withAuth(this.#preparingStatus())
     return this.#withAuth(value)
+  }
+
+  #preparingStatus(): ProviderStatus {
+    const config = this.#config()
+    const known = this.#known
+    return {
+      ...(known ?? this.#base(config)),
+      installed: true,
+      executable: config.executable,
+      version: known?.version ?? (config.executable ? (this.#versions.get(config.executable)?.version ?? null) : null),
+      problem: null,
+      preparing: copyOf(codexCopy).preparing,
+      checkedAt: Date.now(),
+    }
+  }
+
+  #base(config: CodexConfig): ProviderStatus {
+    return {
+      id: 'codex',
+      name: 'Codex',
+      enabled: true,
+      installed: false,
+      executable: null,
+      version: null,
+      loggedIn: false,
+      account: null,
+      models: [],
+      defaultModel: null,
+      problem: codexInstallHint(config),
+      checkedAt: Date.now(),
+      advisory: null,
+      update: null,
+    }
   }
 
   #withAuth(value: ProviderStatus): ProviderStatus {
@@ -1136,38 +1425,31 @@ export class CodexProvider implements AgentProvider {
 
   async #probe(): Promise<ProviderStatus> {
     const config = this.#config()
-    const base: ProviderStatus = {
-      id: 'codex',
-      name: 'Codex',
-      enabled: true,
-      installed: false,
-      executable: null,
-      version: null,
-      loggedIn: false,
-      account: null,
-      models: [],
-      defaultModel: null,
-      problem: codexInstallHint(config),
-      checkedAt: Date.now(),
-      advisory: null,
-      update: null,
-    }
+    const base = this.#base(config)
     const executable = config.executable
     if (!executable) return base
     const version = await this.#version(executable, config.env)
+    let held: CodexConnection | null = null
     try {
       const catalog = await this.catalog(config, version)
       const hash = catalog?.hash ?? null
       this.#catalogHash = hash
-      const reuse = this.#auth
-        ? [...this.#connections.values()].find(
-            (conn) => conn.settings === config.fingerprint && (conn.catalog ?? null) === hash,
-          )
-        : undefined
-      const rpc = (
+      if (this.#failedStart) throw this.#failedStart
+      const matches = (conn: { settings?: string; catalog?: string | null }) =>
+        conn.settings === config.fingerprint && (conn.catalog ?? null) === hash
+      const inFlight = this.#auth ? [...this.#starting.values()].find(matches) : undefined
+      if (inFlight) await inFlight.promise.catch(() => {})
+      const reuse = this.#auth ? [...this.#connections.values()].find(matches) : undefined
+      if (reuse) reuse.holds = (reuse.holds ?? 0) + 1
+      held =
         reuse ??
-        (await this.connect(this.runtime(config, null, catalog), { settings: config.fingerprint, catalog: hash }))
-      ).rpc
+        (await this.connect(
+          this.runtime(config, null, catalog),
+          { settings: config.fingerprint, catalog: hash },
+          undefined,
+          true,
+        ))
+      const rpc = held.rpc
       const account = await withTimeout(
         rpc.request<{ account: unknown; requiresOpenaiAuth: boolean }>('account/read', {}),
         REQUEST_TIMEOUT_MS,
@@ -1193,7 +1475,7 @@ export class CodexProvider implements AgentProvider {
         cursor = listed.nextCursor
         if (!cursor) break
       }
-      return {
+      const value: ProviderStatus = {
         ...base,
         installed: true,
         executable,
@@ -1204,16 +1486,26 @@ export class CodexProvider implements AgentProvider {
         defaultModel: defaultModel ?? models[0]?.id ?? null,
         problem: loggedIn ? null : codexLoginHint(config),
       }
+      this.#known = value
+      return value
     } catch (error) {
       const failed: ProviderStatus = {
         ...base,
         installed: true,
         executable,
         version,
-        problem: withDetail(copyOf(codexCopy).checkFailed, (error as Error).message),
+        problem:
+          error instanceof StartupError
+            ? (error as Error).message
+            : withDetail(copyOf(codexCopy).checkFailed, (error as Error).message),
       }
       this.#failedProbes.add(failed)
       return failed
+    } finally {
+      if (held) {
+        held.holds = Math.max(0, (held.holds ?? 1) - 1)
+        this.sweep()
+      }
     }
   }
 

@@ -75,7 +75,7 @@ describe('连不上的原因', () => {
     ['ENOTFOUND', '找不到这个地址'],
     ['UND_ERR_CONNECT_TIMEOUT', '连接超时'],
     ['EHOSTUNREACH', '网络不通'],
-    ['ECONNRESET', '连接被主机断开'],
+    ['ECONNRESET', '连接中断，连不上主机'],
     ['CERT_HAS_EXPIRED', '证书无效'],
   ])('%s', (code, text) => {
     expect(describeNetworkError(failure(code))).toContain(text)

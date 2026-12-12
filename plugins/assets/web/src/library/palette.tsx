@@ -1,7 +1,7 @@
+import { CommandPanel } from '@dfs/ui/components/ui/command'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { cn } from '@dfs/ui/lib/utils'
 import type { ComponentProps, ReactNode } from 'react'
-import { CommandPanel } from '@/components/ui/command'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { cn } from '@/lib/utils'
 
 export function PaletteHeader({ title, description }: { title: string; description?: ReactNode }) {
   return (

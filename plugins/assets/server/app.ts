@@ -13,6 +13,7 @@ import {
   HostEvent,
   LANGUAGE_CHANGED_EVENT,
   PLUGIN_CALLER_HEADER,
+  PLUGIN_DEVICE_HEADER,
   PLUGIN_PROJECT_HEADER,
   PROJECT_ASSETS_API,
   PROJECT_DELETE_HEADER,
@@ -26,13 +27,21 @@ import {
   StoreRenderRequest,
   type StoreRenderResponse,
   setAmbientLanguage,
+  withDetail,
 } from '@dfs/contracts'
+import { agentLanguageMiddleware, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Hono } from 'hono'
-import type { AssetsSettings, CreateUploadBody, ImportJob, ServerEvent, StartImportResponse } from '../shared/api.ts'
+import type {
+  AssetsSettings,
+  CreateUploadBatchBody,
+  ImportJob,
+  ServerEvent,
+  StartImportResponse,
+  UploadBatchesResponse,
+  UploadItemInput,
+} from '../shared/api.ts'
 import { readSortParams } from '../shared/asset-sort.ts'
-import { withDetail } from '../shared/error-detail.ts'
 import { assetCard } from '../shared/hand-off.ts'
-import { agentLanguageMiddleware, withAgentLanguage } from './agent-language.ts'
 import { browseDirectory, expandHome } from './browse.ts'
 import { type Catalog, isAssetKind } from './catalog.ts'
 import { appCopy } from './copy/app.ts'
@@ -40,7 +49,7 @@ import type { DerivedFiles } from './derive.ts'
 import type { HostClient } from './host-client.ts'
 import type { Library } from './library.ts'
 import type { StorageGate } from './storage.ts'
-import type { Uploads } from './uploads.ts'
+import { type BatchAction, type ItemAction, LOCAL_DEVICE, type Uploads } from './uploads.ts'
 
 export interface AppDeps {
   catalog: Catalog
@@ -71,6 +80,11 @@ const NO_CACHE = { 'Cache-Control': 'no-store' }
 
 function projectParam(value: string | undefined) {
   return value && ProjectId.safeParse(value).success ? value : null
+}
+
+function callerDevice(c: { req: { header: (name: string) => string | undefined } }) {
+  const value = c.req.header(PLUGIN_DEVICE_HEADER)?.trim()
+  return value && value.length <= 200 ? value : LOCAL_DEVICE
 }
 
 async function jsonBody(c: { req: { json: () => Promise<unknown> } }) {
@@ -306,15 +320,51 @@ export function createApp(deps: AppDeps) {
       const peaks = record ? await deps.derived.waveform(record) : null
       return c.json({ peaks }, 200, NO_CACHE)
     })
-    .get('/uploads', async (c) => c.json(await deps.uploads.pending(), 200, NO_CACHE))
-    .post('/uploads', async (c) => {
+    .get('/upload-batches', async (c) => {
+      const body: UploadBatchesResponse = { device: callerDevice(c), batches: await deps.uploads.batches() }
+      return c.json(body, 200, NO_CACHE)
+    })
+    .post('/upload-batches', async (c) => {
       const body = await jsonBody(c)
       if (!body) return c.json({ ok: false, error: copyOf(appCopy).needFileNameSize })
-      return c.json(await deps.uploads.create(body as unknown as CreateUploadBody))
+      return c.json(await deps.uploads.createBatch(body as unknown as CreateUploadBatchBody, callerDevice(c)))
+    })
+    .post('/upload-batches/clear', async (c) => {
+      await deps.uploads.clearFinished()
+      return c.json({ ok: true })
+    })
+    .get('/upload-batches/:id/items', async (c) => {
+      const cursor = Math.max(0, Number(c.req.query('cursor') ?? 0) || 0)
+      const limit = Math.min(500, Math.max(1, Number(c.req.query('limit') ?? 200) || 200))
+      return c.json(await deps.uploads.items(c.req.param('id'), cursor, limit), 200, NO_CACHE)
+    })
+    .post('/upload-batches/:id/items', async (c) => {
+      const body = await jsonBody(c)
+      return c.json(await deps.uploads.addToBatch(c.req.param('id'), (body?.items ?? []) as UploadItemInput[]))
+    })
+    .post('/upload-batches/:id/claim', async (c) => {
+      const body = await jsonBody(c)
+      return c.json(
+        await deps.uploads.claim(c.req.param('id'), (body?.items ?? []) as UploadItemInput[], callerDevice(c)),
+      )
+    })
+    .post('/upload-batches/:id/:action{pause|resume|cancel|retry}', async (c) => {
+      const ok = await deps.uploads.batchAction(c.req.param('id'), c.req.param('action') as BatchAction)
+      return c.json({ ok })
     })
     .get('/uploads/:id', async (c) => {
       const session = await deps.uploads.session(c.req.param('id'))
       return c.json({ session }, 200, NO_CACHE)
+    })
+    .post('/uploads/:id/:action{pause|resume|retry|restart}', async (c) => {
+      const action = c.req.param('action') as ItemAction
+      const changed = action === 'restart' ? await jsonBody(c) : null
+      const session = await deps.uploads.itemAction(c.req.param('id'), action, changed)
+      return c.json({ session })
+    })
+    .post('/uploads/:id/precheck', async (c) => {
+      const body = await jsonBody(c)
+      return c.json({ session: await deps.uploads.precheck(c.req.param('id'), body?.sha256) })
     })
     .delete('/uploads/:id', async (c) => {
       await deps.uploads.cancel(c.req.param('id'))

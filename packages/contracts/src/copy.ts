@@ -152,9 +152,20 @@ export const CONTRACTS_COPY = bilingual({
       posix: { hint: '以 / 或 ~ 开头', notAbsolute: '需填写绝对路径（以 / 或 ~ 开头）' },
       win32: { hint: '如 D:\\素材 或 ~\\Videos', notAbsolute: '需填写完整路径（如 D:\\素材 或 ~\\Videos）' },
     },
+    shotlist: {
+      frameLimit: (limit: number) => `画面稿最长 ${limit} 个字`,
+      shotLinesLimit: (limit: number) => `一个镜头最多对着 ${limit} 句`,
+      shotsLimit: (limit: number) => `最多 ${limit} 个镜头`,
+      motionsLimit: (limit: number) => `最多 ${limit} 条动效`,
+      motionEmpty: '动效要写文字',
+      shot: '镜头',
+      motion: '动效',
+      idRepeated: (what: string, id: string) => `${what} ID ${id} 重复：镜头和动效的 ID 整份里要唯一`,
+      lineInTwoShots: (line: string, other: string, shot: string) =>
+        `句 ${line} 同时在镜头 ${other} 和 ${shot} 里：一句只落在一个镜头里`,
+      linesAndSeconds: (shot: string) => `镜头 ${shot} 对着口播时不写秒数`,
+    },
     storyboard: {
-      frameState: { none: '未制作', built: '已制作', stale: '画面待更新' },
-      designState: { rough: '粗稿', designed: '已设计', stale: '设计待更新' },
       id: '只用字母、数字、_，最长 32',
       textLimit: (limit: number) => `最长 ${limit} 个字`,
       assetId: '素材 ID 要写成 ast_ 加 26 位',
@@ -177,20 +188,13 @@ export const CONTRACTS_COPY = bilingual({
       secondsPositive: '秒数要大于 0',
       secondsMax: (max: number) => `最多 ${max} 秒`,
       materialsLimit: (limit: number) => `一条分镜最多 ${limit} 个素材`,
-      shotLinesLimit: (limit: number) => `一个镜头最多对着 ${limit} 句`,
       frameLimit: (limit: number) => `画面稿最长 ${limit} 个字`,
-      shotsLimit: (limit: number) => `一条分镜最多 ${limit} 个镜头`,
       scriptLimit: (limit: number) => `文案最长 ${limit} 个字`,
       panelsLimit: (limit: number) => `最多 ${limit} 条分镜`,
       panel: '分镜',
-      shot: '镜头',
-      idRepeated: (what: string, id: string) => `${what} ID ${id} 重复：分镜和镜头的 ID 整份里要唯一`,
+      idRepeated: (what: string, id: string) => `${what} ID ${id} 重复：整份里要唯一`,
       materialRepeated: (panel: string, id: string) => `分镜 ${panel} 的素材 id ${id} 重复：一条分镜里要唯一`,
       lineRepeated: (id: string) => `句 ID ${id} 重复：整份里要唯一`,
-      lineNotInPanel: (shot: string, line: string, panel: string) =>
-        `镜头 ${shot} 对着的句 ${line} 不在分镜 ${panel} 的口播里`,
-      lineInTwoShots: (line: string, other: string, shot: string) =>
-        `句 ${line} 同时在镜头 ${other} 和 ${shot} 里：一句只落在一个镜头上`,
     },
   },
   en: {
@@ -291,9 +295,21 @@ export const CONTRACTS_COPY = bilingual({
       posix: { hint: 'Starting with / or ~', notAbsolute: 'Enter an absolute path (starting with / or ~)' },
       win32: { hint: 'Like D:\\Media or ~\\Videos', notAbsolute: 'Enter a full path (like D:\\Media or ~\\Videos)' },
     },
+    shotlist: {
+      frameLimit: (limit: number) => `A frame is at most ${limit} characters`,
+      shotLinesLimit: (limit: number) => `A shot covers at most ${limit} lines`,
+      shotsLimit: (limit: number) => `At most ${limit} shots`,
+      motionsLimit: (limit: number) => `At most ${limit} motions`,
+      motionEmpty: 'A motion needs text',
+      shot: 'Shot',
+      motion: 'Motion',
+      idRepeated: (what: string, id: string) =>
+        `${what} ID ${id} is repeated. Shot and motion IDs must be unique in the shot list`,
+      lineInTwoShots: (line: string, other: string, shot: string) =>
+        `Line ${line} is in both shot ${other} and shot ${shot}. A line belongs to one shot`,
+      linesAndSeconds: (shot: string) => `Shot ${shot} covers voiceover lines, so it takes no seconds`,
+    },
     storyboard: {
-      frameState: { none: 'Not built', built: 'Built', stale: 'Frames outdated' },
-      designState: { rough: 'Rough', designed: 'Designed', stale: 'Design outdated' },
       id: 'Letters, digits and _ only, up to 32',
       textLimit: (limit: number) => `At most ${limit} characters`,
       assetId: 'Asset IDs are ast_ followed by 26 characters',
@@ -316,22 +332,14 @@ export const CONTRACTS_COPY = bilingual({
       secondsPositive: 'Seconds must be greater than 0',
       secondsMax: (max: number) => `At most ${max}s`,
       materialsLimit: (limit: number) => `A panel has at most ${limit} assets`,
-      shotLinesLimit: (limit: number) => `A shot covers at most ${limit} lines`,
       frameLimit: (limit: number) => `A frame is at most ${limit} characters`,
-      shotsLimit: (limit: number) => `A panel has at most ${limit} shots`,
       scriptLimit: (limit: number) => `Script is at most ${limit} characters`,
       panelsLimit: (limit: number) => `At most ${limit} panels`,
       panel: 'Panel',
-      shot: 'Shot',
-      idRepeated: (what: string, id: string) =>
-        `${what} ID ${id} is repeated. Panel and shot IDs must be unique in the storyboard`,
+      idRepeated: (what: string, id: string) => `${what} ID ${id} is repeated. It must be unique in the storyboard`,
       materialRepeated: (panel: string, id: string) =>
         `Asset id ${id} in panel ${panel} is repeated. It must be unique in the panel`,
       lineRepeated: (id: string) => `Line ID ${id} is repeated. It must be unique in the storyboard`,
-      lineNotInPanel: (shot: string, line: string, panel: string) =>
-        `Line ${line} of shot ${shot} is not in the voiceover of panel ${panel}`,
-      lineInTwoShots: (line: string, other: string, shot: string) =>
-        `Line ${line} is in both shot ${other} and shot ${shot}. A line belongs to one shot`,
     },
   },
 })

@@ -24,7 +24,7 @@
 ```
 manifest.json        给工作台的清单
 agent/*.md           给助手的流程和目录：在剪辑里改、截帧、量化检查
-server/launch.ts     入口：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进 delete-only.ts，平时进 main.ts
+server/launch.ts     入口（`@dfs/plugin-server/launch`）：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进 delete-only.ts，平时进 main.ts
 server/delete-only.ts 只清理的方式：不打开项目目录，只回 health 和删除工程
 server/main.ts       Node HTTP 服务：隔离框的文件只认地址里的通行证（由工作台启动时，标记已经由工作台验过），别的先过鉴权；按 --base 去掉前缀，入口跳到项目的工程（读不到时到"没有工程"页），r/、h/ 交给各自的实例；素材清单的接口和工具自己答，别的插件之间的接口落到 Remotion 工程
 server/remotion-instance.ts 一份 Remotion 工程：它的 Vite、接口、事件流、监听和给助手的工具，前缀 r/<目录>/
@@ -32,14 +32,13 @@ server/ui-instance.ts 剪辑的固定界面和 HyperFrames 的接口、监听，
 server/project-delete.ts 删除工程时：按项目目录和用过的工程目录的键（记在 engine-dirs.json）删掉数据目录和缓存目录下这个项目的目录
 server/engines.ts    只从 `.dfs/project.json` 读项目的工程（读法在 contracts 的 engines.ts），读不到时写原因；"指定工程目录"列出项目目录和下一级各像什么引擎、写一次项目文件；engine-routes.ts 地址
 server/hyperframes.ts 发隔离框的文件、工程写的版本；hyperframes-page.ts 插守卫和运行时、CSP（守卫回答 facts 时带上根合成主时间线的标签）；hyperframes-check.ts 静态检查、按原文找行；sandbox.ts 通行证、隔离框标记从哪来；frame-media.ts 一份 HyperFrames 工程的压缩版和给外层页面下载的地址；frame-media-guard.ts 守卫里的素材交接（换成外层页面交来的本地文件）；frame-pick-guard.ts 守卫里的点选应答；hyperframes-elements.ts 点中的元素对回 HTML 里的文件和行；hyperframes-media-tags.ts 时间线块的代码位置（静态读根合成和子合成里的视频、声音、图片标签）；hyperframes-stills.ts 用 `hyperframes snapshot` 截一刻
-server/auth.ts       鉴权，唯一的入口：单独运行时令牌换 Cookie、POST 的 Origin；工作台启动时只认插件令牌；WebSocket 升级同样
+server/plugin.ts     插件的 ID 和名字（名字在 copy/plugin.ts），鉴权的 Cookie 名和拒绝的说明用；鉴权、路径、事件流、启动、给助手的语言在 `@dfs/plugin-server`
 server/app.ts        Hono 应用，接口都挂在 /api 下
 server/settings.ts   设置：读清单里的声明，按 DFS_PLUGIN_SETTINGS 或工作台推来的值取值，变了通知各部分
-server/event-socket.ts 事件流（/api/events）的 WebSocket：先发各项当前状态再推变化、心跳；升级先过鉴权，再分给事件流或 Vite 的热更新
 server/watch.ts      监听工程代码（跳过 node_modules、public、点开头和输出目录）和 public
 server/project-assets.ts 素材清单（项目的 `.dfs/assets.json`，路径在 shared/asset-manifest.ts；一个进程一份，main.ts 起）：搬旧清单、读清单、写 `.gitignore` 那一段（gitignore.ts）、经工作台整份登记引用、排队拉缺的文件、核对已经在的文件（哈希按路径、大小、修改时间、inode 缓存）、加进工程（写清单）、换文件时列素材库；asset-places.ts 项目的工程默认放哪、Remotion 页面按自己的 public 补路径；asset-routes.ts 它的接口（进程、Remotion、HyperFrames 三处挂同一份）；atomic-write.ts 临时文件再改名的写法
 server/pull.ts       拉一个素材文件：新建临时文件，reflink 或整份拷（核对哈希）或下载，再改名；不用硬链接和软链接，不打开已有的文件写；收拾没拉完的临时文件
-server/host-client.ts 凭插件令牌经工作台调别的插件（/host/plugins/<插件>/…）、声明多了一份工程（/host/created）；panels.ts 经它取分镜给标尺（api/panels）
+server/host-client.ts 凭插件令牌经工作台调别的插件（/host/plugins/<插件>/…）、声明多了一份工程（/host/created）；panels.ts 经它取分镜表的分镜、镜头表的镜头和动效给标尺（api/panels）
 server/hot-graph.ts  从工程入口找不到了的模块（摘掉、删掉的章节），给页面转成 dfs:hot-prune，并让 Vite 下次 import 时重新执行
 server/typecheck.ts  后台类型检查：工程自己的 tsc、防抖、一次一个、解析输出
 server/repo.ts       一份 Remotion 工程：入口、public、包管理器、依赖装了没有（只读，不执行工程代码）
@@ -65,7 +64,7 @@ web/                 Vite + React 页面，@ 指向 web/src
   src/remotion/internals.ts  用到的 Remotion 非公开接口全在这里
   src/remotion/static-files.ts  remotion_staticBase 和换过的 public 文件的地址
   src/editor/        顶栏（editor-header.tsx；放不下时按量出的宽度一样样收：不写工程名和合成尺寸、状态换短写法、按钮收成图标、收进"⋯"，header-fit.ts 算，header-actions.tsx 是按钮、"⋯"菜单和量宽度用的几份看不见的按钮）、合成选择、预览和播放控制、右侧面板（side-panel.tsx，片段和选中两页）、预览画面的右键菜单（preview-menu.tsx，菜单项和时间的写法 preview-menu-model.ts）、这一刻写一句（moment-note.tsx，交给助手的话 moment.ts；浮在画面下沿的小输入框 note-box.tsx，片段引用到对话也用它）、右侧面板放哪和预览、时间线各占多高（layout.ts，两种引擎共用的排布 editor-body.tsx）、编译错误（compile-error-overlay.tsx）、顶栏的状态（status.ts 汇总素材清单、类型检查、压缩、本地缓存，status-indicator.tsx 对勾、三种写法（顶栏挑）、弹出的详情）、类型错误的列表（typecheck.tsx）、压缩的状态（compression.ts、当前合成用到的素材 composition-media.ts）、时间的写法（timecode.ts）、预览里放不出来的媒体（media-problems.tsx，在捕获阶段接住 Player 里媒体的 error，话在 media-problem-text.ts）、热更新没换上的模块和热更新的事件 `dfs:hot-update`、`dfs:hot-prune`（发在 window 上，hot-failures.ts）、错误的文件和行号（error-location.ts 读调用栈、按 Vite 的 source map 换回源文件，located-error.tsx 显示）
-  src/timeline/      时间线：全片扫描、换算绝对帧（sequences.ts）、实际挂着的时间（observed.ts）、媒体上轨道、音频按文件长度截断、排轨（tracks.ts，文件长度由 use-media-lengths.ts 取）、分镜的标尺：按镜头的标记（没有标记的旧样片按代码里的段）对上粗分镜和镜头、分两层、只播和只循环跟着跳、这一刻在哪（panels.ts），标尺和它的右键菜单（panel-ruler.tsx，两种引擎共用，菜单项 ruler-menu-model.ts，顶上的循环开关和条数 ruler-toggle.ts），视图参数 shot 跳到镜头的开头（找标记或段 shot-jump.ts，收参数、跳 use-shot-jump.ts），取分镜（use-panels.ts）、引用按文件归组和热更新后找回选中（references.ts）、选中对到时间线上的片段（pick-match.ts）、交给助手的卡片和快捷短语（actions.ts），点一块引用到对话的小输入框（clip-note.tsx，和批注同一个 editor/note-box.tsx），面板和输入框共用的这一块是哪一块（use-reference-context.ts）、右侧面板里的素材（selection-panel.tsx）、循环一段（loop.ts）、素材块的右键菜单（菜单项 clip-menu-model.ts，菜单 clip-menu.tsx，右键、菜单键、长按和关 use-clip-menu.ts；片段面板里同一个菜单是 clip-menu.tsx 的 PanelClipMenu）、块的 key 对不上时按种类、文件和起点找回（use-key.ts）、顶上一行按放得下多少收成图标或收进"⋯"（header-fit.ts 算，header-tools.tsx 是那几个按钮和量宽度用的几份看不见的按钮；扫描中的进度和扫完的统计放不下时换短写法，scan-stats.tsx）、波形、缩略图、缩放
+  src/timeline/      时间线：全片扫描、换算绝对帧（sequences.ts）、实际挂着的时间（observed.ts）、媒体上轨道、音频按文件长度截断、排轨（tracks.ts，文件长度由 use-media-lengths.ts 取）、分镜的标尺：按镜头的标记（没有标记的旧样片按代码里的段）对上分镜和镜头、分两层、只播和只循环跟着跳、这一刻在哪（panels.ts），下面一行动效（按动效的标记画、重叠的分行 motions.ts，添加意见和挑参照效果 motion-note.tsx），标尺和它的右键菜单（panel-ruler.tsx，两种引擎共用，菜单项 ruler-menu-model.ts，顶上的循环开关和条数 ruler-toggle.ts），视图参数 shot 跳到镜头的开头（找标记或段 shot-jump.ts，收参数、跳 use-shot-jump.ts），取分镜、镜头和动效，拼出标尺的几行（use-panels.ts）、引用按文件归组和热更新后找回选中（references.ts）、选中对到时间线上的片段（pick-match.ts）、交给助手的卡片和快捷短语（actions.ts），点一块引用到对话的小输入框（clip-note.tsx，和批注同一个 editor/note-box.tsx），面板和输入框共用的这一块是哪一块（use-reference-context.ts）、右侧面板里的素材（selection-panel.tsx）、循环一段（loop.ts）、素材块的右键菜单（菜单项 clip-menu-model.ts，菜单 clip-menu.tsx，右键、菜单键、长按和关 use-clip-menu.ts；片段面板里同一个菜单是 clip-menu.tsx 的 PanelClipMenu）、块的 key 对不上时按种类、文件和起点找回（use-key.ts）、顶上一行按放得下多少收成图标或收进"⋯"（header-fit.ts 算，header-tools.tsx 是那几个按钮和量宽度用的几份看不见的按钮；扫描中的进度和扫完的统计放不下时换短写法，scan-stats.tsx）、波形、缩略图、缩放
   src/pick/          选择：工程代码的 jsx-dev-runtime 换成记位置的一层（source-plugin.ts、jsx-dev-runtime.ts、sources.ts），fiber 取层和所在组件（fiber.ts、layers.ts），把 JSX 对到 Sequence 和媒体的登记上、给时间线用（registrations.ts），命中（hit.ts），截图画框（shot.ts），两种引擎各自怎么命中、取层、截图（picker.ts 是接口和 Remotion 的，HyperFrames 的在 hyperframes/frame-picker.ts），盖在画面上的一层（pick-overlay.tsx），弹框或放进右侧面板的那一页（pick-panel.tsx），选中的那一层的右键菜单（pick-menu.tsx）
   src/solo/          单独预览一个文件（solo-preview.tsx）、用到的几段和逐帧、循环的换算（solo.ts）、文件放哪个地址和它在素材库里是哪个（sources.tsx）、从素材库和查看文件跳回来时找用它的块（jump.ts，收参数、选中 use-file-jump.ts）
   src/viewer/        查看文件这种窗口（地址 viewer）：页面和启动（viewer-app.tsx，两种引擎共用的 ViewerPage、ViewerView）、同一个对话里共用扫描结果（shared-scan.ts 消息和谁答谁收，use-shared-scan.ts 答的一方和问的一方）、没人答时自己载入工程扫全片得出用到的几处（viewer-scan.tsx）、预览和进度条（viewer-player.tsx）、文件信息和来源和用到的几处（viewer-info.tsx）、放哪个地址和文件信息（viewer-media.ts）、哪几块算用了它、突出哪一处、打开和跳回的参数（viewer.ts）、剪辑里打开它的按钮和请求（open-viewer.tsx）、右键菜单（viewer-menu.tsx）
@@ -77,12 +76,10 @@ web/                 Vite + React 页面，@ 指向 web/src
   src/lib/media-site.ts  文件信息、波形、缩略图、文件列表的接口按引擎拼（Remotion 的 api/，HyperFrames 的 api/hyperframes/<目录>/）
   src/lib/app-url.ts  插件前缀下的地址；工作台给的归属（地址里的 ?owner=，载入时读一次），按它记播放位置
   src/lib/limit.ts   同时最多跑几个请求（时间线取文件长度用）
-  src/lib/context-menu.ts  右键菜单的规矩：浏览器自己的菜单什么时候出（blockBrowserMenus、keepsBrowserMenu）、菜单键、长按、灰掉原因的提示放哪
-  src/lib/clipboard.ts  复制到剪贴板（不让写时退回选中复制）和结果的提示条
-  src/lib/event-socket.ts  事件流的连接：有订阅时开、前进后退缓存、断线重连
-  src/index.css      coss ui 的主题变量（照 `@coss/style` 的 cssVars 和 base 层原样放，不改值）和字体（Inter、Geist Mono，中文用系统字体）；base 层末尾让 coss 的提示条、空状态、弹框、弹出层的标题和说明只在标点处折（`docs/specs/ui.md` 的"字号"）
-  src/editor-theme.css  剪辑自己多的变量（时间线各轨道的颜色 `--track-*`、画面上选择框的选中色 `--selection`、进度条上用到的几段 `--used-range`），用 coss 的调色板定，亮暗两套；页面的 base 样式（color-scheme、字号、滚动条）；按视图布局认的 `sm`、`max-sm` 变体
-  src/components/ui/ coss ui 的组件（shadcn CLI 从 `@coss` 仓库装），许可在同目录的 `LICENSE-coss`
+  src/lib/context-menu.ts  右键菜单的规矩：浏览器自己的菜单什么时候出（blockBrowserMenus、keepsBrowserMenu，按事件所在的文档判断，预览的 iframe 里也能用）、灰掉原因的提示放哪；菜单键、长按、挪开距离用 `@dfs/ui/lib/context-menu`
+  src/lib/clipboard.ts  复制路径和结果的提示条（复制本身用 `@dfs/ui/lib/clipboard`）
+  src/index.css      先引 `@dfs/ui/theme.css`（coss 的主题、字体、base 层），再引 `editor-theme.css`
+  src/editor-theme.css  剪辑自己多的变量（时间线各轨道的颜色 `--track-*`、画面上选择框的选中色 `--selection`、进度条上用到的几段 `--used-range`），用 coss 的调色板定，亮暗两套；滚动条；按视图布局（`<html>` 的 `data-view-layout`）认的 `sm`、`max-sm` 变体
   src/components/    用 coss 组件拼的几个小件：语气对徽标和字色（tone.tsx）、带提示的按钮（hint.tsx，按钮禁用时套一层 span 接悬停）、选择框（compact-select.tsx）、分段控件接单选（segmented-choice.tsx）、面板里一块一层边框的分区（section-frame.tsx，coss 的 Frame 改成不套卡片）、视频的进度条（media-bar.tsx，细轨道、用到的段、线加圆点的播放头，查看文件和单独预览共用；素材插件的播放控件照它的样子另写一份）、整块的空和载入中（area-empty.tsx，中心在 40%；载入中过 300ms 还没好才画，lib/loading-delay.ts）、整块的出错（area-failure.tsx，连不上、打不开时照空状态的样子，带"再试一次"）、原因下面的"详情"（failure-detail.tsx）、只在 / 后面折行的路径（path-text.tsx，拆段和把前后的字连上在 lib/path-pieces.ts）、右键菜单的弹出和开关（page-menu.tsx：`data-page-menu` 标出有菜单的东西，右键、菜单键、长按、关）和菜单的标题、一行（menu-parts.tsx）
 vite.config.ts       root 是 web/，打包输出到 dist/；react、react-dom、remotion、@remotion/player 只用 editor 的一份
 tsconfig.sw.json     web/sw/ 用 WebWorker 的类型单独检查
@@ -93,23 +90,23 @@ vitest.config.ts     收 server/**/*.test.ts 和 web/src/**/*.test.ts
 
 ## 写法约定
 
-- 代码零注释，含义靠命名；要说明的约束写进本文件或 `docs/`。注释检查是仓库根的 `scripts/check-comments.ts`（`components/ui/`、`*.gen.ts` 除外），`node ../../scripts/check-comments.ts . --fix` 批量删除
+- 代码零注释，含义靠命名；要说明的约束写进本文件或 `docs/`。注释检查是仓库根的 `scripts/check-comments.ts`（`*.gen.ts` 除外），`node ../../scripts/check-comments.ts . --fix` 批量删除
 - `biome-ignore` 也是注释，会被拦下，只能改代码满足 Biome 规则；Biome 配置在仓库根的 `biome.json`
-- 颜色只用主题变量（`web/src/index.css` 和 `web/src/editor-theme.css`），亮色和暗色都要成立；表示视频画面的区域可以用固定颜色。`index.css` 里 coss 的变量原样不改（工作台和素材插件放的是同一份）；剪辑要多的颜色加在 `editor-theme.css`，和工作台同名的变量不改名
+- 颜色只用主题变量（`@dfs/ui/theme.css` 和 `web/src/editor-theme.css`），亮色和暗色都要成立；表示视频画面的区域可以用固定颜色。剪辑要多的颜色加在 `editor-theme.css`，和包里同名的变量不改名
 - 界面文字用中文，标识符用英文，对照见 `docs/glossary.md`
-- 界面组件用 coss ui（`docs/decisions/0037`）：coss 有的一律用它，不自己写。在本目录用 `pnpm exec shadcn add @coss/<名字> --yes --overwrite` 装进 `web/src/components/ui/`（仓库地址在 `components.json` 的 `registries`），只装用到的；仓库条目写死了更老的 `@base-ui/react` 时保留工程现有的版本。装进来的文件当自己的代码，可以改但尽量少改，改了的地方写注释说明为什么（这个目录不参与 Biome 和注释检查）。组合组件用 `render` 属性（coss 的 Button 用 `useRender`，渲染成链接不用加别的）。coss 的 Input、Textarea 的 `className` 给的是外面那层，里面输入框的样式用 `size` 或 `*:` 写
+- 界面组件用 coss ui（`docs/decisions/0037`、`0059`）：coss 有的一律用 `@dfs/ui/components/ui/` 里的，不自己写；主题、语言、事件流、弹框告诉工作台、全屏和全屏按钮、拖文件的保护、剪贴板、路径的拆段、载入的延迟这些通用件也从 `@dfs/ui` 引用（`packages/ui/AGENTS.md`），不另写一份；要改就改包。组合组件用 `render` 属性（coss 的 Button 用 `useRender`，渲染成链接不用加别的）。coss 的 Input、Textarea 的 `className` 给的是外面那层，里面输入框的样式用 `size` 或 `*:` 写
 - coss 组件的大小（手机尺寸更高、字更大）看 `<html>` 的 `data-view-layout`：嵌在工作台里时 `lib/host.ts` 按工作台给的视图布局写它（没收到时 `desktop`），单独打开时不写、按视口 768px 分（和工作台的手机布局一样）；`sm`、`max-sm` 两个变体在 `editor-theme.css` 里改成认它，不要用 Tailwind 原来的视口断点写尺寸。剪辑自己的排布按容器查询和 `editor/layout.ts` 的宽度，不看布局
 - 按钮、开关的说明用 `components/hint.tsx` 的 Hint，不写 `title`：coss 的按钮禁用后 `pointer-events: none`，`title` 和直接套的 Tooltip 都看不到；Hint 遇到禁用的子元素会套一层 span 接悬停，提示里写为什么不能点
 - 右键菜单一律用 `components/page-menu.tsx`（给东西加 `menuTarget(...)`，菜单项用 `menu-parts.tsx` 的 MenuRow），时间线的素材块除外（`use-clip-menu.ts` 在滚动层上听）；浏览器自己的菜单什么时候出只在 `lib/context-menu.ts` 判断，不要在别处 `preventDefault` 掉 `contextmenu` 或另写一套
 - 开关类的按钮（看原片、选择、循环、交给助手的操作）用 Toggle 的 `pressed`/`onPressedChange`，不用 `aria-pressed` 自己画按下的样子
-- 主题存储的 key `dfs-theme` 在 `theme-provider.tsx` 和 `web/index.html` 的防闪烁脚本里各写一次，改名两处一起改
+- 主题存储的 key `dfs-theme` 在 `@dfs/ui` 的 `components/theme-provider.tsx` 和 `web/index.html` 的防闪烁脚本里各写一次，改名两处一起改
 - `remotion`、`@remotion/player` 固定成 `packages/contracts` 的 `REMOTION_VERSION`（4.0.537），新建的工程也锁这个版本；升级时两处一起改，`server/versions.test.ts` 核对；`zod` 是 `@modelcontextprotocol/sdk` 要的，我们自己的代码只在测试里用
 - 不引用工作台或别的插件的代码，共用的约定放 `packages/contracts`
 - `Internals.*`、`PlayerInternals.*` 只在 `web/src/remotion/internals.ts` 里用，升级 Remotion 时只核对这一处
 - React 的非公开结构（DOM 上的 `__reactFiber$`、根容器上的 `__reactContainer$`、fiber 的 `tag`、`key`、`type`（找 Context 的提供者）、`memoizedProps`、`return`、`child`、`_debugOwner`，根 fiber 的 `stateNode.current`）只在 `web/src/pick/fiber.ts` 里用，例外是量化检查的检查脚本 `server/frames/probe.ts`（在 Remotion 渲染的页面里找 `<Sequence>` 提供的范围，只读 `__reactContainer$`、`memoizedProps`、`child`、`sibling`、`return`），升级 React 时核对这两处；`_debugOwner` 只有开发版 React 有。DOM 上取到的 fiber 可能是旧的那一份，要整棵当前的树时从根的 `stateNode.current` 往下走
 - 工程代码对 `react/jsx-dev-runtime` 的引用由 `web/src/pick/source-plugin.ts` 换成 `web/src/pick/jsx-dev-runtime.ts`（只记位置，元素原样返回）；剪辑插件自己的代码和 `node_modules` 不换。这个 Vite 插件要排在 `@vitejs/plugin-react` 前面
 - 页面里的地址（`/api`、`/static`、`remotion_staticBase`、`@fs` 入口）都用 `appUrl()` 从页面的挂载前缀拼，不写死 `/`；服务端按 Vite 的 `base` 去掉前缀再分路由。例外只有单独预览、查看文件放素材库的压缩版和原片：用 contracts 的 `pluginBase(null, 'assets')` 拼工作台上素材插件的地址，只在嵌在工作台里时用
-- 鉴权只在 `server/auth.ts`，新的凭据方式加在那里
+- 鉴权只在 `@dfs/plugin-server/auth`，新的凭据方式加在那里，各插件一起变
 - 嵌在工作台里时主题跟工作台的消息走（`packages/contracts` 的 `HostMessage`），不显示自己的主题切换；消息只收 `window.parent` 发来、同源的
 - Vite 自带的报错层关掉，编译错误由 `vite:error` 收进自己的报错层；每次热更新后重新请求出错的模块，成功才去掉那一条
 - public 的文件换了：换过的文件经 `window.remotion_staticFiles` 换成带 `?v=` 的地址再重挂 Player（同一页里浏览器不会为同一个地址重新取图片和视频）。模块顶层就算好的 `staticFile` 地址换不过来
@@ -124,7 +121,7 @@ vitest.config.ts     收 server/**/*.test.ts 和 web/src/**/*.test.ts
 - 拉素材只经 `server/pull.ts`：先建临时文件再改名，不打开已有的文件写，不用硬链接、软链接（会和素材库共用原文件），工程里的改动绝不能改到素材库里的原文件；调素材插件只经 `server/host-client.ts`，不读它的库和存储目录（本机路径由它的接口给）
 - 设置的声明只写在 `manifest.json`，代码里不另写默认值；加一项设置要同时改 `shared/api.ts` 的 `EditorSettings` 和 `server/settings.ts` 的转换，`server/settings.test.ts` 核对两边对得上
 - 转 WOFF2 的子进程（`server/compression/woff2-worker.ts`）和截帧进程一样由 Node 直接跑，不经 tsx：只用 Node 内置模块和 `wawoff2`，写法只用能直接擦掉的类型
-- 从别的机器来的请求只按 `X-Forwarded-Host`（工作台转发时带上）认，判断只在 `server/routing.ts` 的 `isRemoteRequest`；页面按自己的主机名认（`web/src/editor/compression.ts`）
+- 从别的机器来的请求只按 `X-Forwarded-Host`（工作台转发时带上）认，判断只在 `@dfs/plugin-server/routing` 的 `isRemoteRequest`；页面按自己的主机名认（`web/src/editor/compression.ts`）
 - 截帧不用剪辑插件自己的 Remotion：`@remotion/bundler`、`@remotion/renderer` 只在截帧进程里从工程的 `node_modules` 解析。截帧进程（`server/frames/worker.ts`）由 Node 自己去掉类型直接跑，不经 tsx：只能引用 Node 内置模块和同目录的文件，写法只用能直接擦掉的类型（`erasableSyntaxOnly`）
 - webpack 的缓存目录由截帧进程里的插件改到缓存目录，不能去掉，否则会写进工程的 `node_modules/.cache`
 - 时间线的轨道来自 Player 报上来的 Sequence 和媒体：看得见的 Player 外面套 `TimelineSequenceObserverContext` 收当前挂着的；全片扫描用一个不挂进文档的 React 根，里面是 `<Thumbnail>`，在空闲时逐帧 `flushSync` 渲染再读登记表。扫描时媒体经 Remotion 的预载上下文换成内存里的静音 WAV 和 1 像素 GIF，不去下载真的视频和声音。片段的起止按扫描时实际挂着的取样帧算，不直接用登记的范围（没包 Sequence 的 `<Img>` 登记成整片）
@@ -151,6 +148,10 @@ rm -rf "$profile"
 每个配置目录约 200MB，不删会占满 `/tmp`，用完一定删。
 
 要交互时用 `--remote-debugging-port` 启动无头 Chrome，通过 DevTools 协议操作、等待、再截图，结束时按 PID 关掉 Chrome 再删配置目录。后台跑 `pnpm dev` 时用 `setsid pnpm dev &` 让它自成进程组，记下 PID，用 `kill -- -<PID>` 停掉整组。不要用 `pkill -f`，它会匹配到执行它的 shell 自己，后面的删除就不跑了。
+
+## 测试环境的坑
+
+在私有 `HOME`、私有 dbus 的临时环境里测 HyperFrames 的找镜头和量化检查时，起插件前 `unset DBUS_SESSION_BUS_ADDRESS`（或指回 `/run/user/<uid>/bus`）：无头浏览器继承了没有桌面服务的总线，打开 http 页面要等总线超时，会报"页面没打开"（`docs/specs/editor.md` 的"量化检查"）。
 
 ## 发布版
 

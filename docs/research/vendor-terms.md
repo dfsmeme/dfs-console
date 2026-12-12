@@ -1,12 +1,20 @@
 # 第三方条款：模型厂商、Remotion、动画库、界面组件、口播转写和别的库
 
-调研日期 2026-11-19（Codex app-server 补查于同日；动画和特效库、Remotion 官方 skills 查于 2026-11-20；Fast、Ultracode、Codex 速度档查于 2026-11-23；新建用的 `create-video`、`hyperframes init` 查于 2026-12-04（定合成尺寸的写法补查于 2026-12-09）；口播转写用的 sherpa-onnx、SenseVoice、silero VAD 查于 2026-12-09；Google Antigravity 重查于 2026-12-05；Pi 和它能登录的各家订阅查于 2026-12-07；公开发布要守的查于 2026-12-10）。这些条款 2026 年内改过多次（Anthropic 2 月收紧、6 月暂停 Agent SDK 单独计费、10 月给套餐附带 API 额度），接一个厂商或换认证方式之前，按文末链接重新核对。
+调研日期 2026-11-19（Codex app-server 补查于同日；动画和特效库、Remotion 官方 skills 查于 2026-11-20；Fast、Ultracode、Codex 速度档查于 2026-11-23；新建用的 `create-video`、`hyperframes init` 查于 2026-12-04（定合成尺寸的写法补查于 2026-12-09）；口播转写用的 sherpa-onnx、SenseVoice、silero VAD 查于 2026-12-09；Google Antigravity 重查于 2026-12-05；Pi 和它能登录的各家订阅查于 2026-12-07；公开发布要守的查于 2026-12-10；工作台自己起标题用的 Codex 临时会话和 agy 的打印模式、ACP 会话查于 2026-12-13）。这些条款 2026 年内改过多次（Anthropic 2 月收紧、6 月暂停 Agent SDK 单独计费、10 月给套餐附带 API 额度），接一个厂商或换认证方式之前，按文末链接重新核对。
 
 ## 结论
 
 个人自用可以在条款之内做：用官方原版程序加自己的登录（Claude Code、Antigravity；Codex 用官方给开源应用的"用 ChatGPT 登录"；Pi 只用允许第三方客户端的那几家登录，见"Pi"），或者用 API key。不能做的是：碰账号凭据、把账号给别人用、多账号轮换。给别人用的产品要另按商业条款设计（见下）。
 
 设置页（0015）在条款之内：账号的邮箱和套餐只取官方程序自己报的（Agent SDK 的 `init.account`、Codex "用 ChatGPT 登录"给的 ID 令牌、agy 的 `session/new` 回复；Pi 没有账号，只用 `pi auth check` 报的登录方式）；负责人自己填的 API key 按敏感值单独存在本机；查新版本只请求官方公开的发布地址和 npm，不带账号和本机信息；更新只执行官方程序自己的更新命令或装它的包管理器。不做多实例、在工作台里登录、读令牌查用量。
+
+## 工作台自己调模型起标题
+
+查于 2026-12-13（`decisions/0064`，故事 0171）。这是工作台第一次不为负责人的对话、而是为自己的界面调模型，两条路都在条款之内：
+
+- Codex：用工作台已经接好的 `codex app-server` 和"用 ChatGPT 登录"（或 API key）。开源应用用 ChatGPT 套餐的说明里，套餐额度给的是应用发出的、合格的 Responses API 请求，没有限定只能用在编程对话上；起标题是同一个 app-server 上的又一个回合，`thread/start` 的 `ephemeral`（不进会话列表）、`threadSource`（本机 0.177.3 的协议定义里有），`turn/start` 的 `outputSchema`（官方文档写明只作用于这一回合）都是它公开的参数。不用 `codex exec`（它读 `~/.codex` 的登录）
+- Gemini：在工作台已经接好的 `agy acp --disable-telemetry` 上多开一个会话。2026-12-13 的条款在允许的一句里比 12-05 多写了两种："calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode"，起标题正是这种。它仍用负责人自己在 `agy` 里的登录，工作台不碰凭据。不用打印模式（`agy -p`，官方的 headless 文档 https://antigravity.google/docs/cli/headless ）：它不认 `--disable-telemetry`，文档只说遥测的选择跟着账号存、没有给打印模式关遥测的参数或环境变量，用它会比对话多报一份使用数据
+- 不用 Claude、Pi 起标题，不另接 API key。第一条消息会多发给 OpenAI 或 Google 一次（对话本身是那家的除外），设置里写明、能关
 
 ## 公开发布
 
@@ -66,7 +74,7 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 - 本机用官方 Codex（命令行、IDE、桌面应用），`codex login` 登录自己的 ChatGPT 套餐：官方支持；工作台不用这个登录（0127）
 - 程序化的流程（如 CI）官方建议用 API key；`~/.codex/auth.json` 按密码对待，不共享
-- 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`；模型目录只读官方 CLI 自己存的 `models_cache.json`（没有凭据），拷一份经 Codex 的配置项 `model_catalog_json` 交给 app-server，不替官方 CLI 去拉（0149）：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
+- 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`；和官方 CLI、桌面版共用配置和会话记录，不共用登录、模型缓存、状态库和锁（状态库用 Codex 自带的 `CODEX_SQLITE_HOME` 和 `sqlite_home` 配置项指到工作台自己的目录，不改官方的 `config.toml`，0163、`decisions/0061`）；模型目录只读官方 CLI 自己存的 `models_cache.json`（没有凭据），拷一份经 Codex 的配置项 `model_catalog_json` 交给 app-server，不替官方 CLI 去拉（0149）：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
 - 第三方应用要用用户的 ChatGPT 套餐，走官方的"用 ChatGPT 登录"：开源应用用动态注册（`dynamic_agent_client`），用户在 OpenAI 页面授权共享套餐，额度上限由用户在 ChatGPT 设置里定；令牌按密码对待，访问令牌一小时、刷新令牌 30 天，经 `ACCESS_TOKEN` 交给 app-server；界面用官方的"Continue with ChatGPT"按钮，能列出、删掉几个账号的登录。工作台照这个做（`specs/console.md` 的"Codex 的登录"）
 
 ## 速度和编排：Claude 的 Fast、Ultracode，Codex 的快速档
@@ -86,6 +94,7 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 查于 2026-12-05，看的是官方的条款页（https://antigravity.google/terms ）和 FAQ（https://antigravity.google/docs/faq ）。
 
+- 2026-12-13 重查：允许的一句扩成"wrapping it with a third-party user interface (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode, or configuring it through supported customization and extension mechanisms"，禁止的三件事没变
 - 条款 2026-12 初改过：之前写的是不许用第三方工具接 Antigravity（Wayback 2026-11-26 的版本），现在的写法是禁止三件事：(a) 把 Antigravity 发的额度或凭据（如 OAuth 令牌）直接拿到官方运行时之外的第三方软件里用；(b) 改动、绕过 Antigravity 的运行时，或者把它当成给外部代理循环、推理后端用的裸模型代理；(c) 把个人额度共享、合用、转售给多人。同一条明说允许："running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party user interface (e.g., via agent client protocol)…or configuring it through supported customization and extension mechanisms (such as custom agents, MCP servers, skills, rules, hooks, plugins, or supported prompt extensions)—is permitted"。违反的后果是停用 Antigravity 的使用权、可以申诉，不影响整个 Google 账号。FAQ 的"能不能用第三方软件"一问写的一样
 - 结论：工作台在条款之内。它只启动本机装的官方原版 `agy`，走它官方的 ACP 接口（`agy acp`，https://antigravity.google/docs/cli/acp ），对话、工具、批准都由 agy 自己的运行时做，工作台只是界面；插件的工具是 ACP 的 `mcpServers`，给助手的说明是 ACP 的 `_meta.antigravity.systemPrompt.append`，skill 经会话的 `additionalDirectories`，都是它支持的扩展方式。工作台不调 `authenticate`、不读写 agy 的凭据文件和系统钥匙串、不碰它的令牌，登录由负责人自己在终端里运行 `agy` 完成；只给负责人一个人在本机用
 - 负责人的选择（2026-12-05）：知道开发者论坛上有用第三方工具接订阅登录被封号的报告（多是 2026-02 前后、旧条款下直接拿 OAuth 令牌的工具），仍选用自己本机 agy 的登录接进工作台（故事 0075）。不做 API key、Vertex 方式
@@ -164,7 +173,7 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 | 库 | 许可 | 要注意的 |
 |---|---|---|
-| coss ui（`cosscom/ui`，组件仓库 `https://coss.com/ui/r/{name}.json`） | MIT | 拷进来的源码旁边放一份它的许可声明（各工程 `components/ui/LICENSE-coss`） |
+| coss ui（`cosscom/ui`，组件仓库 `https://coss.com/ui/r/{name}.json`） | MIT | 拷进来的源码旁边放一份它的许可声明（`packages/ui/src/components/ui/LICENSE-coss`） |
 | Base UI（`@base-ui/react`） | MIT | |
 | motion | MIT | Chat UI 要的动画库 |
 | Inter、Geist Mono | OFL 1.1 | 字体打包进工程，不从网上取 |
@@ -196,6 +205,7 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 - 2026 年 2 月收紧的报道：https://www.theregister.com/software/2026/02/20/anthropic-clarifies-ban-on-third-party-tool-access-to-claude/5014546
 - Codex 认证：https://learn.chatgpt.com/docs/auth
 - Codex app-server：https://learn.chatgpt.com/docs/app-server
+- Antigravity 的 headless（打印）模式：https://antigravity.google/docs/cli/headless
 - Claude Code Fast：https://code.claude.com/docs/en/fast-mode 、API 的 Fast 和价格：https://platform.claude.com/docs/en/build-with-claude/fast-mode 、https://platform.claude.com/docs/en/about-claude/pricing
 - Claude Code 的工作流和 Ultracode：https://code.claude.com/docs/en/workflows 、设置项：https://code.claude.com/docs/en/settings-reference 、Agent SDK 的 `applyFlagSettings`：https://code.claude.com/docs/en/agent-sdk/typescript
 - Codex 速度：https://learn.chatgpt.com/docs/agent-configuration/speed 、价格和倍数：https://learn.chatgpt.com/docs/pricing 、https://help.openai.com/en/articles/20001106-codex-rate-card

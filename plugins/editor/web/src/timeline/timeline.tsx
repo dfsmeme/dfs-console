@@ -1,4 +1,10 @@
 import { copyOf, listSeparator } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { ContextMenu, ContextMenuPopup } from '@dfs/ui/components/ui/context-menu'
+import { Progress, ProgressIndicator, ProgressTrack } from '@dfs/ui/components/ui/progress'
+import { Toggle } from '@dfs/ui/components/ui/toggle'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronsDownUp, Layers, Minus, Plus, Repeat } from 'lucide-react'
 import {
   memo,
@@ -12,20 +18,14 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { Hint } from '@/components/hint'
-import { Button } from '@/components/ui/button'
-import { ContextMenu, ContextMenuPopup } from '@/components/ui/context-menu'
-import { Progress, ProgressIndicator, ProgressTrack } from '@/components/ui/progress'
-import { Toggle } from '@/components/ui/toggle'
 import { useEditorSettings } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
 import { readStored, writeStored } from '@/lib/storage'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import { cn } from '@/lib/utils'
 import type { ProjectInfo } from '../../../shared/api'
 import { timelineCopy } from '../copy/timeline/timeline'
 import type { FrameStore } from '../editor/frame-store'
 import { clockSpan, durationText } from '../editor/timecode'
-import { useCopy } from '../lib/language'
 import { loopsText } from './actions'
 import { ClipMenuContent, type ClipMenuDeps } from './clip-menu'
 import { MENU_EDGE } from './clip-menu-model'
@@ -162,6 +162,7 @@ export interface TimelineProps {
   onScrubStart: () => void
   onScrubEnd: () => void
   onPlaySegment: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
+  onNoteSegment?: (segment: RulerSegment) => void
   onLoopRange: (range: LoopRange | null) => void
   onShowAll: (showAll: boolean) => void
   onSelect: (selected: Selected) => void
@@ -675,6 +676,7 @@ export function Timeline(props: TimelineProps) {
                 onSeek={props.onSeek}
                 onZoom={zoomToRange}
                 onPlay={props.onPlaySegment}
+                onNote={props.onNoteSegment}
               />
             ) : null}
           </div>

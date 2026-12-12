@@ -1,4 +1,20 @@
-import { copyOf, listSeparator } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
+import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
+import {
+  ContextMenuGroup,
+  ContextMenuGroupLabel,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubPopup,
+  ContextMenuSubTrigger,
+} from '@dfs/ui/components/ui/context-menu'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { copyText } from '@dfs/ui/lib/clipboard'
+import { MENU_EDGE } from '@dfs/ui/lib/context-menu'
+import { useCopy } from '@dfs/ui/lib/language'
+import { useArmed } from '@dfs/ui/lib/use-armed'
+import type { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -10,39 +26,20 @@ import {
   Headphones,
   History,
   Link2,
-  Maximize2,
   MessageSquarePlus,
   MessageSquareText,
-  Palette,
   PanelRight,
   PencilRuler,
   Plus,
-  Scissors,
   Square,
   SquareCheck,
   Trash2,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
-import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@/components/item-menu'
-import {
-  ContextMenuGroup,
-  ContextMenuGroupLabel,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuSub,
-  ContextMenuSubPopup,
-  ContextMenuSubTrigger,
-} from '@/components/ui/context-menu'
-import { toastManager } from '@/components/ui/toast'
-import { copyText } from '@/lib/clipboard'
-import { MENU_EDGE } from '@/lib/context-menu'
-import { useArmed } from '@/lib/use-armed'
-import type { useContextMenu } from '@/lib/use-context-menu'
 import type { PanelView } from '../../../shared/api'
 import { panelMenuCopy } from '../copy/board/panel-menu'
-import { useCopy } from '../lib/language'
-import { allShots, type FoundShot, findShot, titleAt } from './format'
+import { titleAt } from './format'
 import type { ItemDialog } from './item-dialogs'
 import {
   backwardTarget,
@@ -64,7 +61,6 @@ export interface PanelMenuDeps {
   onOpen: (id: string) => void
   onDialog: (dialog: ItemDialog) => void
   onComment: (ids: readonly string[]) => void
-  onWatch: (shot: string) => void
   onDesign: (ids: readonly string[]) => void
   onAdd: (after: string) => void
   onSelect: (id: string, checked: boolean) => void
@@ -133,12 +129,6 @@ function SingleMenu({ panel, deps }: { panel: PanelView; deps: PanelMenuDeps }) 
           onRun={() => deps.onDialog({ kind: 'materials', panel: panel.id })}
         />
         <ItemMenuEntry
-          icon={Palette}
-          label={tx.style}
-          action="style"
-          onRun={() => deps.onDialog({ kind: 'style', panel: panel.id })}
-        />
-        <ItemMenuEntry
           icon={History}
           label={tx.history}
           action="history"
@@ -203,67 +193,6 @@ function SingleMenu({ panel, deps }: { panel: PanelView; deps: PanelMenuDeps }) 
   )
 }
 
-function ShotMenu({ found, deps }: { found: FoundShot; deps: PanelMenuDeps }) {
-  const tx = useCopy(panelMenuCopy)
-
-  const { shot, panel, panelAt } = found
-  const selected = deps.selected.has(shot.id)
-  return (
-    <>
-      <ItemMenuTitle title={tx.shot(shot.number)} />
-      <ContextMenuSeparator />
-      <ContextMenuGroup>
-        <ItemMenuEntry
-          icon={Maximize2}
-          label={tx.viewLarge}
-          action="frame"
-          disabled={shot.hasHtml ? null : tx.noKeyframe}
-          onRun={() => deps.onDialog({ kind: 'frame', shot: shot.id })}
-        />
-        {deps.onRefer ? (
-          <ItemMenuEntry
-            icon={MessageSquarePlus}
-            label={tx.refer}
-            action="refer"
-            onRun={() => deps.onRefer?.(shot.id)}
-          />
-        ) : null}
-        <ItemMenuEntry
-          icon={MessageSquareText}
-          label={tx.addNote}
-          action="comment"
-          onRun={() => deps.onComment([shot.id])}
-        />
-        <ItemMenuEntry icon={PencilRuler} label={tx.redraw} action="design" onRun={() => deps.onDesign([shot.id])} />
-        <ItemMenuEntry icon={Scissors} label={tx.watch} action="watch" onRun={() => deps.onWatch(shot.id)} />
-      </ContextMenuGroup>
-      <ContextMenuSeparator />
-      <ContextMenuGroup>
-        <ItemMenuEntry
-          icon={History}
-          label={tx.history}
-          action="history"
-          onRun={() => deps.onDialog({ kind: 'history', id: shot.id })}
-        />
-        <ItemMenuEntry icon={PanelRight} label={tx.details} action="open" onRun={() => deps.onOpen(shot.id)} />
-        <ItemMenuEntry
-          icon={PanelRight}
-          label={tx.openPanel(panelAt + 1)}
-          action="open-panel"
-          onRun={() => deps.onOpen(panel.id)}
-        />
-        <ItemMenuEntry
-          icon={selected ? Square : SquareCheck}
-          label={selected ? tx.unpick : tx.pick}
-          action="select"
-          onRun={() => deps.onSelect(shot.id, !selected)}
-        />
-        <ItemMenuEntry icon={Copy} label={tx.copyShotId} action="copy-id" onRun={() => copyId(shot.id, tx.shotWord)} />
-      </ContextMenuGroup>
-    </>
-  )
-}
-
 function TargetItems({
   targets,
   onPick,
@@ -284,24 +213,16 @@ function GroupMenu({ deps }: { deps: PanelMenuDeps }) {
 
   const { panels, selected } = deps
   const picked = panels.filter((panel) => selected.has(panel.id))
-  const pickedShots = allShots(panels).filter((item) => selected.has(item.shot.id))
-  const ids = [...picked.map((panel) => panel.id), ...pickedShots.map((item) => item.shot.id)]
-  const count = [
-    picked.length ? tx.panelsCount(picked.length) : '',
-    pickedShots.length ? tx.shotsCount(pickedShots.length) : '',
-  ]
-    .filter(Boolean)
-    .join(listSeparator())
+  const ids = picked.map((panel) => panel.id)
+  const count = tx.panelsCount(picked.length)
   const targets = moveTargets(panels, selected).map((panel) => ({ panel, at: panels.indexOf(panel) }))
   const [drills] = useState(() => drillsIntoSubmenu(document.documentElement.clientWidth))
   const [drilled, setDrilled] = useState(false)
   const moveBlocked = deps.readOnlyReason
     ? tx.readOnly(deps.readOnlyReason)
-    : picked.length === 0
-      ? tx.onlyShots
-      : targets.length === 0
-        ? tx.allPicked
-        : null
+    : targets.length === 0
+      ? tx.allPicked
+      : null
   const move = (target: string) => void deps.write(moveAfterOps(panels, selected, target), tx.movePanels(picked.length))
 
   if (drilled)
@@ -379,8 +300,6 @@ export function PanelMenu({ menu, deps }: { menu: ReturnType<typeof useContextMe
       {(state) => {
         const id = state.value
         if (menuForGroup(deps.selected, id)) return <GroupMenu deps={deps} />
-        const shot = findShot(deps.panels, id)
-        if (shot) return <ShotMenu found={shot} deps={deps} />
         const panel = deps.panels.find((candidate) => candidate.id === id)
         return panel ? <SingleMenu panel={panel} deps={deps} /> : null
       }}

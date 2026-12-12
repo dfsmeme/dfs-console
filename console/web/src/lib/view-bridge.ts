@@ -260,3 +260,16 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
     return failure(id, (error as Error).message || copyOf(viewBridgeCopy).sendFailed)
   }
 }
+
+export function composeInView(owner: string, compose: ViewCompose) {
+  const handler = handlerOf(owner, 'compose')
+  if (!handler) return Promise.reject(new Error(NOT_READY_MESSAGE()))
+  return handler(compose)
+}
+
+export function setViewContext(owner: string, source: string, context: ViewModelContext) {
+  const handler = handlerOf(owner, 'context')
+  if (!handler) return false
+  handler(context, source)
+  return true
+}

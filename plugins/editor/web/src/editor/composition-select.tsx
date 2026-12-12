@@ -1,4 +1,3 @@
-import { ChevronsUpDownIcon } from 'lucide-react'
 import {
   Select,
   SelectGroup,
@@ -8,11 +7,12 @@ import {
   SelectTrigger,
   selectTriggerIconClassName,
   selectTriggerVariants,
-} from '@/components/ui/select'
-import { cn } from '@/lib/utils'
+} from '@dfs/ui/components/ui/select'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
+import { ChevronsUpDownIcon } from 'lucide-react'
 import type { AnyComposition } from '@/remotion/internals'
 import { compositionSelectCopy } from '../copy/editor/composition-select'
-import { useCopy } from '../lib/language'
 import { compositionMeta } from './compositions'
 import type { CompositionFace } from './header-fit'
 

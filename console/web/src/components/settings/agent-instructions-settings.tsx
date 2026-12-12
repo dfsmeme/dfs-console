@@ -1,12 +1,7 @@
 import { bothOf, copyOf, formatNumber, type Language, type LocalizedText, localized } from '@dfs/contracts'
-import { X } from 'lucide-react'
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from 'react'
-import { Markdown } from '@/components/chat/markdown'
-import { PROVIDER_NAMES } from '@/components/chat/provider-icons'
-import { FailureArea, LoadingArea } from '@/components/empty-area'
-import { ErrorText } from '@/components/error-text'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
   DialogClose,
@@ -15,12 +10,17 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-} from '@/components/ui/dialog'
-import { SegmentedControl, SegmentedControlItem } from '@/components/ui/segmented-control'
+} from '@dfs/ui/components/ui/dialog'
+import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
+import { cn } from '@dfs/ui/lib/utils'
+import { X } from 'lucide-react'
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { Markdown } from '@/components/chat/markdown'
+import { PROVIDER_NAMES } from '@/components/chat/provider-icons'
+import { FailureArea, LoadingArea } from '@/components/empty-area'
 import { engineTag, skillActionPath, withoutTitleHeading } from '@/lib/agent-instructions'
 import { api } from '@/lib/api'
 import { useArmedConfirm } from '@/lib/use-armed-confirm'
-import { cn } from '@/lib/utils'
 import type { AgentInstructionsView, AgentSkillView, OpeningTopicView } from '../../../../shared/api'
 import { agentInstructionsSettingsCopy } from '../../copy/components/settings/agent-instructions-settings'
 import { useCopy, useLanguage } from '../../lib/language'

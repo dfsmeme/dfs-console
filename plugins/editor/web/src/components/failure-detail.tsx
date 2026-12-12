@@ -1,9 +1,9 @@
 import { copyOf } from '@dfs/contracts'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronRight } from 'lucide-react'
 import { useId, useState } from 'react'
-import { cn } from '@/lib/utils'
 import { failureDetailCopy } from '../copy/components/failure-detail'
-import { useCopy } from '../lib/language'
 
 export function FailureDetail({
   detail,

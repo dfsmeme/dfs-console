@@ -16,6 +16,7 @@ export const PLUGIN_HOST_URL_ENV = 'DFS_PLUGIN_HOST_URL'
 export const PLUGIN_SETTINGS_LIMIT = 64
 export const PLUGIN_TOKEN_HEADER = 'x-dfs-plugin-token'
 export const PLUGIN_PROJECT_HEADER = 'x-dfs-project-id'
+export const PLUGIN_DEVICE_HEADER = 'x-dfs-device-id'
 export const AGENT_LANGUAGE_HEADER = 'x-dfs-agent-language'
 export const SANDBOX_GRANT_HEADER = 'x-dfs-sandbox-grant'
 export const PLUGIN_PROJECT_QUERY = 'project'

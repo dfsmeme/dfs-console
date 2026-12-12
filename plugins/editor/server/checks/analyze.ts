@@ -1,4 +1,4 @@
-import { agentCopy } from '../agent-language.ts'
+import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import { type CutAlignment, integratedLoudness, loudestMoment, truePeak } from './audio.ts'
 import { analyzeLayout, type LayoutIssue, type LayoutIssueKind, zoneText } from './layout.ts'

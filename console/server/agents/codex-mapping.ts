@@ -1,6 +1,16 @@
 import { copyOf } from '@dfs/contracts'
-import type { ApprovalRequest, FileChange, ItemStatus, PlanStep, ThreadItem } from '../../shared/api.ts'
+import type {
+  AgentFailure,
+  ApprovalRequest,
+  FailureKind,
+  FileChange,
+  ItemStatus,
+  PlanStep,
+  ThreadItem,
+} from '../../shared/api.ts'
+import { codexErrorLink } from '../../shared/codex-auth.ts'
 import { codexMappingCopy } from '../copy/agents/codex-mapping.ts'
+import { failureOf, kindOf } from './failure.ts'
 import { type ApprovalAnswer, clipOutput, compactJson, contentImages, type ToolImageData } from './types.ts'
 
 export type CodexItem = { type: string; id: string; [key: string]: unknown }
@@ -159,6 +169,52 @@ export function codexPlan(params: Fields): ThreadItem {
 export function codexTurnError(turn: Fields | undefined) {
   const error = turn?.error as Fields | null | undefined
   return text(error?.message) || copyOf(codexMappingCopy).turnFailed
+}
+
+const CODEX_KINDS: Record<string, FailureKind> = {
+  unauthorized: 'auth',
+  usageLimitExceeded: 'usage',
+  contextWindowExceeded: 'contextWindow',
+  badRequest: 'badRequest',
+  modelNotFound: 'badRequest',
+  serverOverloaded: 'server',
+  internalServerError: 'server',
+  responseTooManyFailedAttempts: 'server',
+  httpConnectionFailed: 'network',
+  responseStreamConnectionFailed: 'network',
+  responseStreamDisconnected: 'network',
+}
+
+function codexInfoStatus(info: unknown): number | null {
+  if (!info || typeof info !== 'object') return null
+  for (const nested of Object.values(info as Fields)) {
+    const status = (nested as Fields | null)?.httpStatusCode
+    if (typeof status === 'number') return status
+  }
+  return null
+}
+
+export function codexFailure(error: Fields | null | undefined, explained: string | null = null): AgentFailure {
+  const message = text(error?.message)
+  const info = error?.codexErrorInfo
+  const name = typeof info === 'string' ? info : info && typeof info === 'object' ? Object.keys(info)[0] : ''
+  const status = codexInfoStatus(info)
+  let kind: FailureKind | null = (name && CODEX_KINDS[name]) || null
+  if (kind === 'network' && status !== null) kind = kindOf(message, status)
+  if (!kind && status !== null) kind = kindOf(message, status)
+  const details = text(error?.additionalDetails)
+  const detail = [info === undefined || info === null ? '' : `codexErrorInfo: ${JSON.stringify(info)}`, details]
+    .filter(Boolean)
+    .join('\n')
+  const link = explained ? codexErrorLink(explained) : null
+  return failureOf(`${message}${details ? `\n${details}` : ''}`, {
+    kind,
+    service: 'OpenAI',
+    status,
+    reason: explained ? explained.split('\n', 1)[0] : null,
+    action: link,
+    detail,
+  })
 }
 
 function describePermissions(permissions: unknown) {

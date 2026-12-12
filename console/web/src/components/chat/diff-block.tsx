@@ -1,9 +1,9 @@
+import { Button } from '@dfs/ui/components/ui/button'
+import { Dialog, DialogClose, DialogPopup, DialogTitle } from '@dfs/ui/components/ui/dialog'
+import { cn } from '@dfs/ui/lib/utils'
 import { Maximize2, X } from 'lucide-react'
 import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogPopup, DialogTitle } from '@/components/ui/dialog'
 import { type ChangedSpan, changedSpans, type DiffRow, diffRows, firstChange, longestNumber } from '@/lib/diff-rows'
-import { cn } from '@/lib/utils'
 import { diffBlockCopy } from '../../copy/components/chat/diff-block'
 import { useCopy } from '../../lib/language'
 

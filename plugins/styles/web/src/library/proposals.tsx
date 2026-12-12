@@ -1,14 +1,15 @@
 import { copyOf, localized, type StyleTier } from '@dfs/contracts'
+import { ErrorText } from '@dfs/ui/components/error-text'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
+import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Check, ChevronRight, PenLine, X } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ErrorText } from '@/components/error-text'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Textarea } from '@/components/ui/textarea'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { adoptProposal, fetchProposals, proposalFileUrl, rejectProposal } from '@/lib/api'
 import { embedded, openLinkInHost } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import { CAPTION_LIMIT, PROPOSAL_TEXT_LIMIT, type ProposalResult, type StyleProposal } from '../../../shared/api'
 import {
   appliedText,
@@ -20,11 +21,13 @@ import {
   shownText,
   withConflictNote,
 } from '../../../shared/proposals'
+import { diffSummary, lineDiff } from '../../../shared/text-diff'
 import { clock } from '../../../shared/versions'
 import { proposalsCopy } from '../copy/library/proposals'
-import { useCopy } from '../lib/language'
 import { TextDiffView } from './text-diff-view'
 import { TierTag } from './tier-lines'
+
+const OPEN_DIFF_ROWS = 8
 
 const STALE_TEXT = (): string => copyOf(proposalsCopy).stale
 
@@ -138,7 +141,31 @@ export function ProposalSources({
   )
 }
 
-function Change({ proposal, text, tier }: { proposal: StyleProposal; text: string; tier: StyleTier | null }) {
+type ChangePair = { before: string; after: string }
+
+function changePair(proposal: StyleProposal, text: string, tier: StyleTier | null): ChangePair | null {
+  if (isExampleKind(proposal.kind))
+    return proposal.status === 'pending' && proposal.current !== null
+      ? { before: proposal.current, after: withConflictNote(text, proposal.conflict) }
+      : null
+  if (proposal.status === 'pending') {
+    const before = proposal.current ?? ''
+    const after = appliedText(
+      before,
+      proposal.find,
+      text,
+      proposal.conflict,
+      tier ? { tier, fallback: proposal.sectionTier } : null,
+    )
+    if (after !== null) return { before, after }
+  }
+  return {
+    before: proposal.find ?? '',
+    after: proposal.status === 'adopted' ? withConflictNote(text, proposal.conflict) : text,
+  }
+}
+
+function Change({ proposal, text, pair }: { proposal: StyleProposal; text: string; pair: ChangePair | null }) {
   if (isExampleKind(proposal.kind))
     return (
       <figure className="m-0 flex min-w-0 flex-col gap-1.5">
@@ -159,31 +186,11 @@ function Change({ proposal, text, tier }: { proposal: StyleProposal; text: strin
           </a>
         ) : null}
         <figcaption className="text-sm wrap-anywhere">
-          {proposal.status === 'pending' && proposal.current !== null ? (
-            <TextDiffView before={proposal.current} after={withConflictNote(text, proposal.conflict)} />
-          ) : (
-            text
-          )}
+          {pair ? <TextDiffView before={pair.before} after={pair.after} /> : text}
         </figcaption>
       </figure>
     )
-  if (proposal.status === 'pending') {
-    const before = proposal.current ?? ''
-    const after = appliedText(
-      before,
-      proposal.find,
-      text,
-      proposal.conflict,
-      tier ? { tier, fallback: proposal.sectionTier } : null,
-    )
-    if (after !== null) return <TextDiffView before={before} after={after} />
-  }
-  return (
-    <TextDiffView
-      before={proposal.find ?? ''}
-      after={proposal.status === 'adopted' ? withConflictNote(text, proposal.conflict) : text}
-    />
-  )
+  return <TextDiffView before={pair?.before ?? ''} after={pair?.after ?? text} />
 }
 
 function StatusBadge({ proposal }: { proposal: StyleProposal }) {
@@ -225,6 +232,17 @@ export function ProposalItem({
   const limit = example ? CAPTION_LIMIT : PROPOSAL_TEXT_LIMIT
   const tooLong = text.trim().length > limit
   const empty = !text.trim() && !proposal.find
+  const pair = changePair(proposal, text, tier)
+  const before = pair?.before ?? null
+  const after = pair?.after ?? null
+  const summary = useMemo(() => {
+    if (before === null || after === null) return null
+    const lines = lineDiff(before, after)
+    return lines ? diffSummary(lines) : null
+  }, [before, after])
+  const short = pair === null || (summary !== null && summary.rows <= OPEN_DIFF_ROWS)
+  const [open, setOpen] = useState(short)
+  const fold = example ? copy.exampleFold : copy.diffFold
 
   const decide = async (kind: 'adopt' | 'reject', send: () => Promise<ProposalResult>) => {
     setBusy(kind)
@@ -272,18 +290,9 @@ export function ProposalItem({
           <span className="shrink-0 text-muted-foreground text-xs">{clock(proposal.decidedAt)}</span>
         ) : null}
       </div>
-      {editing !== null ? (
-        <Textarea
-          value={editing}
-          aria-label={example ? copy.reason : copy.editedText}
-          aria-invalid={tooLong || empty ? true : undefined}
-          className="text-sm"
-          autoFocus
-          onChange={(event) => setEditing(event.currentTarget.value)}
-          data-proposal-edit
-        />
-      ) : null}
-      <Change proposal={proposal} text={text} tier={tier} />
+      <p className="text-sm wrap-anywhere" data-proposal-reason>
+        {proposal.reason}
+      </p>
       {proposal.stale ? <p className="text-warning-foreground text-xs">{STALE_TEXT()}</p> : null}
       {proposal.conflict ? (
         <p className="text-warning-foreground text-xs wrap-anywhere" data-proposal-conflict>
@@ -293,10 +302,6 @@ export function ProposalItem({
           {proposal.conflict.says}
         </p>
       ) : null}
-      <p className="text-muted-foreground text-sm wrap-anywhere" data-proposal-reason>
-        {proposal.reason}
-      </p>
-      <ProposalSources proposal={proposal} origin={origin} onError={setError} />
       {error ? (
         <p className="text-destructive-foreground text-xs wrap-anywhere" role="alert" data-proposal-error>
           <ErrorText text={error} />
@@ -319,7 +324,10 @@ export function ProposalItem({
               size="sm"
               variant="outline"
               disabled={busy !== null || proposal.stale}
-              onClick={() => setEditing(proposal.text)}
+              onClick={() => {
+                setEditing(proposal.text)
+                setOpen(true)
+              }}
               data-proposal-edit-start
             >
               <PenLine />
@@ -345,6 +353,30 @@ export function ProposalItem({
           ) : null}
         </div>
       ) : null}
+      {editing !== null ? (
+        <Textarea
+          value={editing}
+          aria-label={example ? copy.reason : copy.editedText}
+          aria-invalid={tooLong || empty ? true : undefined}
+          className="text-sm"
+          autoFocus
+          onChange={(event) => setEditing(event.currentTarget.value)}
+          data-proposal-edit
+        />
+      ) : null}
+      <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-1.5">
+        <CollapsibleTrigger
+          className="group flex w-fit cursor-pointer items-center gap-1 text-muted-foreground text-xs hover:text-foreground"
+          data-proposal-diff={summary ? `${summary.removed}:${summary.added}` : ''}
+        >
+          <ChevronRight className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
+          {summary ? copy.foldCount(fold, summary.removed, summary.added) : fold}
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <Change proposal={proposal} text={text} pair={pair} />
+        </CollapsiblePanel>
+      </Collapsible>
+      <ProposalSources proposal={proposal} origin={origin} onError={setError} />
     </li>
   )
 }

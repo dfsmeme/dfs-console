@@ -1,13 +1,14 @@
 import { copyOf } from '@dfs/contracts'
+import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Checkbox } from '@dfs/ui/components/ui/checkbox'
+import { Input } from '@dfs/ui/components/ui/input'
+import { Label } from '@dfs/ui/components/ui/label'
+import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
+import { cn } from '@dfs/ui/lib/utils'
 import { Check, CircleHelp, CircleSlash, MessageSquareText } from 'lucide-react'
 import { useState } from 'react'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Radio, RadioGroup } from '@/components/ui/radio-group'
 import {
   answeredCount,
   answerSummary,
@@ -21,7 +22,6 @@ import {
   shownPreview,
 } from '@/lib/question-draft'
 import type { TimelineEntry } from '@/lib/thread-state'
-import { cn } from '@/lib/utils'
 import type { ApprovalDecision, Question, QuestionAnswer } from '../../../../shared/api'
 import { questionCardCopy } from '../../copy/components/chat/question-card'
 import { useCopy } from '../../lib/language'

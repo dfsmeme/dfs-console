@@ -1,14 +1,14 @@
 import { copyOf } from '@dfs/contracts'
+import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { toastManager } from '@dfs/ui/components/ui/toast'
+import { copyText } from '@dfs/ui/lib/clipboard'
+import type { Point } from '@dfs/ui/lib/context-menu'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Clock, MessageSquareText, Pause, Play, SquareMousePointer } from 'lucide-react'
 import { type ReactNode, type SyntheticEvent, useState } from 'react'
 import { MenuRow, MenuTitle } from '@/components/menu-parts'
 import { PageMenu, type PageMenuState, usePageMenu } from '@/components/page-menu'
-import { ContextMenuGroup, ContextMenuSeparator } from '@/components/ui/context-menu'
-import { toastManager } from '@/components/ui/toast'
-import { copyText } from '@/lib/clipboard'
-import type { Point } from '@/lib/context-menu'
 import { previewMenuViewCopy } from '../copy/editor/preview-menu'
-import { useCopy } from '../lib/language'
 import {
   frameClock,
   frameTimeText,

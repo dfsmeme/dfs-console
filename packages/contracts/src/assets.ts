@@ -222,8 +222,13 @@ export const ASSET_API = {
   frame: (id: string) => `${assetPath(id)}/frame`,
   waveform: (id: string) => `${assetPath(id)}/waveform`,
   renders: 'api/renders',
-  uploads: 'api/uploads',
   upload: (id: string) => `api/uploads/${encodeURIComponent(id)}`,
+  uploadAction: (id: string, action: 'pause' | 'resume' | 'retry' | 'restart' | 'precheck') =>
+    `api/uploads/${encodeURIComponent(id)}/${action}`,
+  uploadBatches: 'api/upload-batches',
+  uploadBatchesClear: 'api/upload-batches/clear',
+  uploadBatch: (id: string, action: 'items' | 'pause' | 'resume' | 'cancel' | 'retry' | 'claim') =>
+    `api/upload-batches/${encodeURIComponent(id)}/${action}`,
   card: (id: string, project: string | null, language: Language) =>
     `${assetPath(id)}/card?${new URLSearchParams({ ...(project ? { project } : {}), lang: language })}`,
 } as const
@@ -240,12 +245,15 @@ export const AssetCardResponse = z.object({ card: AssetCard.nullable() })
 
 export type AssetCardResponse = z.infer<typeof AssetCardResponse>
 
-export type UploadState = 'uploading' | 'finishing' | 'done' | 'failed'
+export type UploadState = 'queued' | 'uploading' | 'paused' | 'finishing' | 'done' | 'failed'
 
 export interface UploadSession {
   id: string
+  batchId: string | null
+  ordinal: number
   name: string
   size: number
+  lastModified: number | null
   offset: number
   state: UploadState
   projectId: string | null
@@ -257,24 +265,78 @@ export interface UploadSession {
   updatedAt: number
 }
 
-export interface CreateUploadBody {
+export interface UploadItemInput {
   name: string
   size: number
   type?: string
   lastModified?: number
-  projectId?: string | null
   folderPath?: string | null
   head?: string
   tail?: string
 }
 
-export type CreateUploadResponse = { ok: true; session: UploadSession } | { ok: false; error: string }
+export interface CreateUploadBatchBody {
+  target: unknown
+  projectId: string | null
+  folder: string | null
+  backend: 'browser' | 'desktop'
+  items: UploadItemInput[]
+}
 
-export type UploadFailure = 'offset' | 'moving' | 'gone' | 'failed'
+export type UploadBatchState = 'active' | 'paused' | 'done'
+
+export interface UploadBatchCounts {
+  total: number
+  done: number
+  duplicate: number
+  failed: number
+  queued: number
+  paused: number
+}
+
+export interface UploadBatchSummary {
+  id: string
+  deviceId: string
+  backend: 'browser' | 'desktop'
+  target: unknown
+  projectId: string | null
+  folder: string | null
+  state: UploadBatchState
+  counts: UploadBatchCounts
+  bytes: { total: number; received: number }
+  speed: number
+  leased: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export type CreateUploadBatchResponse =
+  | { ok: true; batch: UploadBatchSummary; items: UploadSession[] }
+  | { ok: false; error: string }
+
+export interface UploadBatchesResponse {
+  device: string
+  batches: UploadBatchSummary[]
+}
+
+export interface UploadBatchItemsResponse {
+  items: UploadSession[]
+  next: number | null
+}
+
+export interface UploadClaimResponse {
+  matches: (UploadSession | null)[]
+}
+
+export type UploadFailure = 'offset' | 'moving' | 'gone' | 'paused' | 'leased' | 'failed'
 
 export type UploadPatchResponse<Asset = AssetSummary> =
   | { ok: true; session: UploadSession; asset: Asset | null }
   | { ok: false; reason: UploadFailure; error: string; session: UploadSession | null }
+
+export type UploadEvent =
+  | { type: 'uploads-changed'; batchId: string; batch: UploadBatchSummary | null }
+  | { type: 'upload-item'; item: UploadSession }
 
 export const UPLOAD_OFFSET_HEADER = 'upload-offset'
 export const UPLOAD_CHUNK_LIMIT = 64 * 1024 * 1024

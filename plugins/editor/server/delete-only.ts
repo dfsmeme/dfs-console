@@ -9,11 +9,12 @@ import {
   parsePluginBase,
   projectDeleteOnly,
 } from '@dfs/contracts'
-import { checkRequest, gateRequestOf } from './auth.ts'
+import { checkRequest, gateRequestOf } from '@dfs/plugin-server/auth'
+import { normalizeBase, splitUrl, stripBase } from '@dfs/plugin-server/routing'
 import { deleteOnlyCopy } from './copy/delete-only.ts'
+import { PLUGIN } from './plugin.ts'
 import { cacheDirFor, dataDirFor } from './project.ts'
 import { type EditorDeleteSource, editorProjectDelete, recordedEngineDirs } from './project-delete.ts'
-import { normalizeBase, splitUrl, stripBase } from './routing.ts'
 
 const host = '127.0.0.1'
 const { values } = parseArgs({
@@ -56,7 +57,7 @@ async function readJson(req: AsyncIterable<Buffer>) {
 }
 
 const server = createServer(async (req, res) => {
-  const decision = checkRequest(gateRequestOf(req), { mode: 'hosted', token })
+  const decision = checkRequest(gateRequestOf(req), { plugin: PLUGIN, mode: 'hosted', token })
   if (decision.kind === 'deny') return sendJson(res, decision.status, { error: decision.message })
   const inner = stripBase(req.url ?? '/', base)
   const pathname = inner === null ? null : splitUrl(inner).pathname

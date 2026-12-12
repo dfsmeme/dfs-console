@@ -1,6 +1,4 @@
 import { bothOf, copyOf, type LocalizedText, listSeparator, localized } from '@dfs/contracts'
-import { ChevronRight, RotateCcw, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -9,13 +7,16 @@ import {
   AlertDialogHeader,
   AlertDialogPopup,
   AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipPopup, TooltipTrigger } from '@/components/ui/tooltip'
+} from '@dfs/ui/components/ui/alert-dialog'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
+import { ChevronRight, RotateCcw, TriangleAlert } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { type FileSide, fetchCuration, type MaterialsResult } from '@/lib/api'
 import { useHostModal } from '@/lib/host'
-import { cn } from '@/lib/utils'
 import type {
   CurationEntry,
   CurationKind,
@@ -28,7 +29,6 @@ import type {
 } from '../../../shared/api'
 import { RESTORED_BEFORE } from '../../../shared/api'
 import { curationCopy } from '../copy/library/curation'
-import { useCopy } from '../lib/language'
 import { ErrorAlert } from './error-alert'
 import type { FileSource } from './file-source'
 import { Failure, Loading } from './materials'

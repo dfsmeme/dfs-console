@@ -14,14 +14,14 @@ export const climbServiceCopy = bilingual({
     noClimb: (climbId: string | number | null | undefined) => `没有爬坡 ${climbId}`,
     panelName: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
       `第 ${value} 条${value2}`,
-    panels: '粗分镜',
-    noPanels: '分镜里还没有粗分镜',
+    panels: '分镜',
+    noPanels: '分镜表里还没有分镜',
     panelId: (value: string | number | null | undefined, id: string | number | null | undefined) =>
       `第 ${value} 条（${id}）`,
     cantWrite: (adoption: string | number | null | undefined) => `有的建议写不进分镜：${adoption}`,
     missing: (value: string | number | null | undefined) => `${value} 已不在分镜里，这一处没算进来`,
     needClimb: '要给 climbId',
-    noPanelsInScope: '范围里没有粗分镜',
+    noPanelsInScope: '范围里没有分镜',
     panelNumbers: (value: string | number | null | undefined) => `第 ${value} 条`,
     noProposals: '这次爬坡还没有存下的建议',
     noRoundProposals: (wanted: string | number | null | undefined) => `${wanted}没有存下的建议`,

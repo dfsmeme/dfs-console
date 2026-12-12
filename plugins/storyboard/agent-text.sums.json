@@ -8,71 +8,63 @@
     "en": "7553d014d184ff46"
   },
   "agent/model.md": {
-    "zh": "4aa003a4ace9cef6",
-    "en": "bc74bc08bb627e65"
+    "zh": "30d1b28dd9b74c02",
+    "en": "139ef13ceab2f52f"
   },
   "agent/notes.md": {
-    "zh": "873ed26066de1667",
+    "zh": "368bdc5bafa7d279",
     "en": "c2153bc6baf59071"
   },
   "server/agent-text/climb-plan.ts": {
-    "zh": "0fa9fb92f5f00577",
-    "en": "3b82462a8597bbad"
+    "zh": "84d86898383b0871",
+    "en": "16690952fbfa97c0"
   },
   "server/agent-text/climb-service.ts": {
     "zh": "800ad214861f21f3",
     "en": "e71ebcf26e53a3a5"
   },
   "server/agent-text/context.ts": {
-    "zh": "8c0f74f3d9f49b97",
-    "en": "00137ee1811b9d9d"
+    "zh": "20d29ec45337b1d8",
+    "en": "48babd3dc82195e9"
   },
   "server/agent-text/mcp-guide.ts": {
-    "zh": "bcc17183d35cfcdb",
-    "en": "a1571406192c10bf"
+    "zh": "de4cac1e3d7e6a9e",
+    "en": "9814d1b39e3d1dca"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "8932423fd9d3d3b8",
-    "en": "2fbe96f8293574f2"
-  },
-  "skills/storyboard-animatic/SKILL.md": {
-    "zh": "de8a92a4678b694c",
-    "en": "eeccc0214f300e53"
+    "zh": "f062a09c2b8bab34",
+    "en": "3647b890f7a7f1f2"
   },
   "skills/storyboard-climb/SKILL.md": {
-    "zh": "8acef86103edabd2",
-    "en": "c50cbf7f4f5a251c"
-  },
-  "skills/storyboard-design/SKILL.md": {
-    "zh": "4a82c3833a2f42c8",
-    "en": "8a033b91e5b316a1"
+    "zh": "98866e05dc4e5f79",
+    "en": "03f4c7d5ac3d1cd7"
   },
   "skills/storyboard-rough/SKILL.md": {
-    "zh": "2c68fd9b4773f8b1",
-    "en": "bc3fd17f252f7895"
+    "zh": "dd5630531b6b9d43",
+    "en": "2c4896f8251a0330"
   },
   "web/src/agent-text/board/climb-text.ts": {
-    "zh": "afbdd2e47ca52a78",
+    "zh": "b4fe91953015071b",
     "en": "1e3aa63b4f9a0bc7"
   },
   "web/src/agent-text/board/comments.ts": {
-    "zh": "7a53e11dd69fc37a",
-    "en": "3079f6a611996bcf"
+    "zh": "e7185b2a8e4468da",
+    "en": "9a1a55e6b330a6b3"
   },
   "web/src/agent-text/board/design.ts": {
-    "zh": "a0857a1a7589aa95",
-    "en": "794519f1650b543c"
+    "zh": "26a10025fe45f5cb",
+    "en": "ef77e8e3608015cf"
   },
   "web/src/agent-text/board/page.ts": {
-    "zh": "fe9d563f475d1e12",
+    "zh": "1e3794688bd8ad3a",
     "en": "9bea0af5ab68aab3"
   },
   "web/src/agent-text/board/ref-card.ts": {
-    "zh": "a6e3f2f93e4da7ed",
-    "en": "e6ee813134a9c3df"
+    "zh": "6c7ff04e64af07ca",
+    "en": "e9bc027db5defaae"
   },
   "web/src/agent-text/board/script-side.ts": {
-    "zh": "edeb7e9a0a9a6287",
-    "en": "32a42fbb78893c88"
+    "zh": "7bf557f4720f37c8",
+    "en": "da6773fae39b7fce"
   }
 }

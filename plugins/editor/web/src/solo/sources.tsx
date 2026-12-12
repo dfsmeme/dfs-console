@@ -1,7 +1,8 @@
 import { ASSET_API, ASSET_KIND_LABELS, ASSETS_PLUGIN_ID, type AssetBrief, copyOf, pluginBase } from '@dfs/contracts'
+import { Button } from '@dfs/ui/components/ui/button'
+import { useCopy } from '@dfs/ui/lib/language'
 import { LibraryBig } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { fetchLibraryAsset, useProjectAssets } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
 import { embedded, openViewInHost } from '@/lib/host'
@@ -9,7 +10,6 @@ import { encodePublicPath, publicFileUrl } from '@/remotion/static-files'
 import type { MediaProject, ProjectAssetEntry } from '../../../shared/api'
 import { mediaKindOfPath } from '../../../shared/media-files'
 import { sourcesCopy } from '../copy/solo/sources'
-import { useCopy } from '../lib/language'
 import type { SoloKind, SoloMedia } from './solo-preview'
 
 export function filesInOf(project: MediaProject) {

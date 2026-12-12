@@ -12,7 +12,7 @@ metadata:
 
 Use the console's hill_climb_prepare with target video:
 - Dimensions: ui (UI: text hierarchy, layout, brightness, platform overlay zones), motion (motion: transitions, pacing, frozen frames and flashes), alignment (material alignment: cuts against pauses, screen recording parts matching what's said); pick as the user says, several are fine
-- Scope: panel or shot IDs (in the storyboard's get_storyboard); leave out when the user says the whole video
+- Scope: panel or shot IDs (in the storyboard's get_storyboard and the shot list's get_shot_list); leave out when the user says the whole video
 - Each criterion (criteria) is one sentence that can be judged right or wrong, tagged with source and dimension:
   - style: read the main style's "Build the sample" (animatic) and "Edit in the editor" (edit) with the styles plugin's get_usage (the overview comes along), pick out the red lines and checks related to the chosen dimensions, copying numbers as they are; skip this kind when there's no main style
   - rule: the hard rules from "Main style and hard rules", only the ones related to the chosen dimensions

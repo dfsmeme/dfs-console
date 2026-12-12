@@ -1,11 +1,11 @@
 import { copyOf } from '@dfs/contracts'
+import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { useCopy } from '@dfs/ui/lib/language'
 import { ChevronDown, ChevronUp, LogOut, MessageSquarePlus } from 'lucide-react'
 import { MenuRow, MenuTitle } from '@/components/menu-parts'
 import type { PageMenuState } from '@/components/page-menu'
-import { ContextMenuGroup, ContextMenuSeparator } from '@/components/ui/context-menu'
 import { embedded, NOT_EMBEDDED_MESSAGE } from '@/lib/host'
 import { pickMenuCopy } from '../copy/pick/pick-menu'
-import { useCopy } from '../lib/language'
 import type { SendState } from './pick-panel'
 import { type SelectedLayer, shortLocation, shownName } from './selection'
 

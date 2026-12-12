@@ -1,18 +1,18 @@
 import { copyOf, segmentText } from '@dfs/contracts'
+import { AutoField } from '@dfs/ui/components/auto-field'
+import { Hint } from '@dfs/ui/components/hint'
+import { materialRefOf, RefPicker } from '@dfs/ui/components/ref-picker'
+import { Field } from '@dfs/ui/components/side'
+import { Badge } from '@dfs/ui/components/ui/badge'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Input } from '@dfs/ui/components/ui/input'
+import { useCopy } from '@dfs/ui/lib/language'
 import { Link2, Play, Plus, TriangleAlert, Unlink, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
-import { Hint } from '@/components/hint'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import type { PanelView, RefState } from '../../../shared/api'
 import { materialsCopy } from '../copy/board/materials'
-import { useCopy } from '../lib/language'
-import { AutoField } from './auto-field'
 import { playMaterial } from './play-material'
 import { playLabel, playRequest } from './play-request'
-import { materialRefOf, pickedText, RefPicker } from './ref-picker'
-import { Field } from './side'
 import type { BoardWrite } from './use-board'
 
 type Material = PanelView['materials'][number]
@@ -199,31 +199,6 @@ export function Materials({
           </li>
         ))}
       </ul>
-      {panel.usedRefs.length ? (
-        <ul className="flex flex-col gap-1" data-testid="used-refs">
-          {panel.usedRefs.map((state) => (
-            <li key={state.ref} className="flex items-center gap-1">
-              <span className="min-w-0 flex-1">
-                <RefLine state={state} />
-              </span>
-              <RefPicker
-                disabled={disabled}
-                trigger={
-                  <Button variant="ghost" size="xs">
-                    {copy.changeShort}
-                  </Button>
-                }
-                onPick={(picked) =>
-                  void write(
-                    [{ op: 'replace_ref', panel: panel.id, from: state.ref, to: pickedText(picked) }],
-                    copy.changeInFrame,
-                  )
-                }
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
       <form
         className="flex gap-1.5"
         onSubmit={(event) => {
