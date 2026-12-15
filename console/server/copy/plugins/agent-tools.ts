@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const agentToolsCopy = bilingual({
   zh: {
-    badToken: '工具令牌不对：只有工作台开的对话能用插件的工具',
+    badToken: '工具令牌不对：只有工作台开的会话能用插件的工具',
     noTools: '没有这个插件的工具',
     startFailed: (message: string | number | null | undefined) => `插件起不来：${message}`,
     notRunning: (value: string | number | null | undefined) => `插件没有运行${value}`,

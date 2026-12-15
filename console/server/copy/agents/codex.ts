@@ -21,7 +21,7 @@ export const codexCopy = bilingual({
     noThreadResume: 'Codex 未响应 thread/resume',
     noThreadFork: 'Codex 未响应 thread/fork',
     exited: 'codex app-server 意外退出',
-    threadClosed: '对话已关闭',
+    threadClosed: '会话已关闭',
     unauthorized: 'OpenAI 拒绝这次请求（401）',
     noInitialize: 'codex app-server 未响应 initialize',
     authTimeout: '检查 Codex 登录状态超时',

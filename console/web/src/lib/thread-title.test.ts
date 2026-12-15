@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { beginRename, SHORT_TITLE_MAX, shortTitle } from './thread-title'
 
-describe('对话标题的显示', () => {
+describe('会话标题的显示', () => {
   it('不超过上限的照原样，路径也不动', () => {
     expect(shortTitle('把投流改小')).toBe('把投流改小')
     expect(shortTitle(' 把 remotion/src/Root.tsx 改一下 ')).toBe('把 remotion/src/Root.tsx 改一下')

@@ -108,7 +108,7 @@ describe('给助手的工具（MCP）', () => {
     expect(await describe()).toContain('长边 1280 像素')
   })
 
-  it('每张前一行写秒、镜头和帧号，出错的那张只写一行；带上对话', async () => {
+  it('每张前一行写秒、镜头和帧号，出错的那张只写一行；带上会话', async () => {
     const result = await client.callTool({
       name: 'grab_frames',
       arguments: { seconds: [0], shots: ['4.2', '5.1'] },
@@ -267,7 +267,7 @@ describe('把素材加进项目（add_asset）', () => {
     expect(describeAddedAsset({ assetId: ID as never }, { ok: false, error: 'x' })).toBe('x')
   })
 
-  it('在工作台里调时附上能点的地址：进工程、在剪辑的查看文件里打开这个文件', async () => {
+  it('在工作台里调时附上能点的地址：进项目、在剪辑的查看文件里打开这个文件', async () => {
     const assets = fakeAssets([{ ok: true, path: 'remotion2/public/配音 一.wav', added: true, pulled: true }], [])
     const result = await callAssetTool(assets, { asset_id: ID }, 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV')
     expect(texts(result.content)[0]).toContain(
@@ -276,7 +276,7 @@ describe('把素材加进项目（add_asset）', () => {
     expect(viewerLink(null, 'remotion/public/a.wav')).toBeNull()
   })
 
-  it('只有 HyperFrames 工程时也给 add_asset，说明里写素材库', async () => {
+  it('只有 HyperFrames 项目时也给 add_asset，说明里写素材库', async () => {
     const assets = fakeAssets([{ ok: true, path: 'hyperframe1/assets/a.wav', added: true, pulled: true }], [])
     const only = createServer(getRequestListener(createMcpHandler({ assets })))
     const url = await new Promise<string>((resolve) =>
@@ -301,7 +301,7 @@ describe('把素材加进项目（add_asset）', () => {
 })
 
 describe('出片的工具跟着项目，只看项目的工程', () => {
-  it('只有 HyperFrames 工程时也给出片的三个工具，调用不经 dir 分派', async () => {
+  it('只有 HyperFrames 项目时也给出片的三个工具，调用不经 dir 分派', async () => {
     const started: unknown[] = []
     const hf = { engine: 'hyperframes' as const, dir: 'hf' }
     const renders: RenderTools = {
@@ -353,7 +353,7 @@ describe('出片的工具跟着项目，只看项目的工程', () => {
 })
 
 describe('量化检查的工具跟着项目', () => {
-  it('只有 HyperFrames 工程时也给 check_video，总说明不再写阈值', async () => {
+  it('只有 HyperFrames 项目时也给 check_video，总说明不再写阈值', async () => {
     const hf = { engine: 'hyperframes' as const, dir: 'hf' }
     const checks: CheckTools = {
       manager: new CheckManager({
@@ -390,16 +390,16 @@ describe('量化检查的工具跟着项目', () => {
 })
 
 describe('项目的工程写进给助手的说明', () => {
-  it('有工程时写是哪份', () => {
+  it('有项目时写是哪份', () => {
     const text = projectEngineText({ engine: 'hyperframes', dir: 'video' }, null)
     expect(text).toBe('项目的工程（做样片和成片的那份，读自 .dfs/project.json）是 video（HyperFrames）。')
     expect(instructionsFor(false, text)).toBe(text)
     expect(instructionsFor(true, text).startsWith(text)).toBe(true)
   })
 
-  it('没有工程时写原因，请负责人在剪辑里指定工程目录', () => {
-    expect(projectEngineText(null, '.dfs/project.json 里没写引擎和工程目录')).toBe(
-      '没有工程：.dfs/project.json 里没写引擎和工程目录。动手写样片、成片前请负责人在剪辑里指定工程目录，不自己建、不自己挑。',
+  it('没有项目时写原因，请负责人在剪辑里指定项目目录', () => {
+    expect(projectEngineText(null, '.dfs/project.json 里没写引擎和项目目录')).toBe(
+      '没有项目：.dfs/project.json 里没写引擎和项目目录。动手写样片、成片前请负责人在剪辑里指定工程目录，不自己建、不自己挑。',
     )
     expect(projectEngineText(null, null)).toBe('')
   })

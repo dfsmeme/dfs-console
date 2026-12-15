@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises'
+import { rmSync } from 'node:fs'
 import {
   ASSET_KINDS,
   type AssetBrief,
@@ -10,33 +10,46 @@ import {
   formatList,
   withDetail,
 } from '@dfs/contracts'
+import type { ItemMarks } from '@dfs/plugin-server/collections'
 import type {
   AssetDeleteResponse,
   AssetDetail,
   AssetEditResponse,
   AssetItem,
   AssetList,
+  AssetsDeleteResponse,
   AssetUse,
+  AssetUsesResponse,
+  DeletePlan,
   ProjectLabel,
   ProjectRefName,
+  UnusedCount,
 } from '../shared/api.ts'
 import { projectText } from '../shared/project-text.ts'
 import { catalogCopy } from './copy/catalog.ts'
+import { usesCopy } from './copy/uses.ts'
 import type { DerivedFiles } from './derive.ts'
 import type { AssetFilter, AssetRecord, Library, ProjectRef } from './library.ts'
 import { cleanName } from './library.ts'
 import { originalPlayable } from './probe.ts'
 import type { ProjectNames } from './projects.ts'
 import { isMovingError, STORAGE_MOVING, type StorageGate } from './storage.ts'
+import type { AssetUses } from './uses.ts'
 
 export interface CatalogOptions {
   library: Library
   derived: DerivedFiles
   names: ProjectNames
   gate: StorageGate
+  uses?: Pick<AssetUses, 'view' | 'used'>
 }
 
 type LabelOf = (id: string | null) => ProjectLabel | null
+
+const NOT_ASKED = (): UnusedCount['unanswered'] => [
+  { plugin: 'console', name: copyOf(usesCopy).console, reason: 'failed' },
+]
+const NO_MARKS: ItemMarks = { favorite: false, collections: [] }
 
 function refName(id: string, labelOf: LabelOf): ProjectRefName {
   const label = labelOf(id)
@@ -59,7 +72,11 @@ export class Catalog {
     this.#options = options
   }
 
-  item(record: AssetRecord, labelOf: LabelOf): AssetItem {
+  item(
+    record: AssetRecord,
+    labelOf: LabelOf,
+    marks: ItemMarks = this.#options.library.collections.marks([record.id])(record.id),
+  ): AssetItem {
     const project = labelOf(record.projectId)
     return {
       id: record.id,
@@ -81,6 +98,7 @@ export class Catalog {
       imported: record.sourcePath !== null,
       originalPlayable: originalPlayable(record.media, record.ext, record.info),
       derived: this.#options.derived.status(record),
+      ...marks,
     }
   }
 
@@ -91,8 +109,10 @@ export class Catalog {
       projectDir: _projectDir,
       imported: _imported,
       folderPath: _folderPath,
+      favorite: _favorite,
+      collections: _collections,
       ...brief
-    } = this.item(record, labelOf)
+    } = this.item(record, labelOf, NO_MARKS)
     return brief
   }
 
@@ -114,12 +134,22 @@ export class Catalog {
   }
 
   async content(id: string): Promise<AssetContent> {
-    const record = this.#options.library.get(id)
+    return this.#content(this.#options.library.get(id))
+  }
+
+  async contentByHash(hash: string): Promise<AssetContent> {
+    return this.#content(this.#options.library.byHash(hash))
+  }
+
+  async #content(record: AssetRecord | undefined): Promise<AssetContent> {
     if (!record) return { asset: null, localPath: null }
     const labelOf = await this.#options.names.lookup()
-    const { gate } = this.#options
+    const { gate, derived } = this.#options
     return {
       asset: this.brief(record, labelOf),
+      ...(record.media === 'video' && derived.status(record).preview === 'ready'
+        ? { previewPath: derived.previewFile(record) }
+        : {}),
       localPath: gate.config.kind === 'local' ? gate.path(record.fileKey) : null,
     }
   }
@@ -144,10 +174,26 @@ export class Catalog {
     return this.item(record, await this.#options.names.lookup())
   }
 
-  async list(filter: AssetFilter, current: string | null): Promise<AssetList> {
+  async #unusedAmong(): Promise<{ ids: string[]; unanswered: UnusedCount['unanswered'] }> {
+    const candidates = this.#options.library.maybeUnused()
+    if (!this.#options.uses) return { ids: [], unanswered: NOT_ASKED() }
+    const { ids, unanswered } = await this.#options.uses.used(candidates)
+    return unanswered.length ? { ids: [], unanswered } : { ids: candidates.filter((id) => !ids.has(id)), unanswered }
+  }
+
+  async unusedCount(filter: AssetFilter): Promise<UnusedCount> {
+    const { ids, unanswered } = await this.#unusedAmong()
+    const count = this.#options.library.matching({ ...filter, show: null, collection: null, among: ids })
+    return { count, unanswered }
+  }
+
+  async list(asked: AssetFilter, current: string | null): Promise<AssetList> {
     const { library, names } = this.#options
     const labelOf = await names.lookup()
+    const unused = asked.show === 'unused' && !asked.collection ? await this.#unusedAmong() : null
+    const filter = unused ? { ...asked, among: unused.ids } : asked
     const { records, total } = library.list(filter)
+    const marksOf = library.collections.marks(records.map((record) => record.id))
     const counts = library.projectCounts()
     if (filter.project && !counts.some((entry) => entry.projectId === filter.project)) {
       counts.push({ projectId: filter.project, count: 0 })
@@ -156,7 +202,10 @@ export class Catalog {
       .map((entry) => ({ ...refName(entry.projectId, labelOf), count: entry.count }))
       .sort(byProjectName)
     return {
-      assets: records.map((record) => this.item(record, labelOf)),
+      facets: library.facets(filter),
+      collections: library.collections.list().map(({ id, name }) => ({ id, name })),
+      unanswered: unused?.unanswered ?? [],
+      assets: records.map((record) => this.item(record, labelOf, marksOf(record.id))),
       total,
       libraryTotal: library.count(),
       projects,
@@ -208,22 +257,28 @@ export class Catalog {
     return { ok: true, asset: (await this.detail(id)) as AssetDetail }
   }
 
+  #lockedBy(record: AssetRecord, labelOf: LabelOf) {
+    const usedBy = this.#uses(record, labelOf)
+    if (!usedBy.length) return null
+    const known = this.#options.names.known
+    const names = formatList([...new Set(usedBy.map((use) => projectText(use.projectName, known)))])
+    return { error: copyOf(catalogCopy).stillUsed(names), usedBy }
+  }
+
   async remove(id: string): Promise<AssetDeleteResponse> {
-    const { library, derived, gate } = this.#options
+    const { library, derived, gate, names } = this.#options
     const record = library.get(id)
     if (!record) return { ok: true }
-    const usedBy = this.#uses(record, await this.#options.names.lookup())
-    if (usedBy.length) {
-      const known = this.#options.names.known
-      const names = formatList([...new Set(usedBy.map((use) => projectText(use.projectName, known)))])
-      return { ok: false, error: copyOf(catalogCopy).stillUsed(names), usedBy }
-    }
+    const labelOf = await names.lookup()
+    const locked = this.#lockedBy(record, labelOf)
+    if (locked) return { ok: false, ...locked }
     try {
       await gate.write(async () => {
-        library.remove(id)
-        await rm(gate.path(record.fileKey), { force: true })
+        library.remove(id, () => rmSync(gate.path(record.fileKey), { force: true }))
       })
     } catch (error) {
+      const taken = this.#lockedBy(record, labelOf)
+      if (taken) return { ok: false, ...taken }
       return {
         ok: false,
         error: isMovingError(error)
@@ -234,5 +289,45 @@ export class Catalog {
     }
     await derived.forget(record)
     return { ok: true }
+  }
+
+  async deletePlan(ids: readonly string[]): Promise<DeletePlan> {
+    const { library, names, uses } = this.#options
+    const labelOf = await names.lookup()
+    const plan: DeletePlan = {
+      free: [],
+      renders: [],
+      used: { uses: [], unanswered: uses ? [] : NOT_ASKED(), projectNamesKnown: names.known },
+      locked: [],
+      names: {},
+    }
+    const open: string[] = []
+    for (const id of new Set(ids)) {
+      const record = library.get(id)
+      if (!record) continue
+      plan.names[id] = record.name
+      if (record.kind === 'render' || library.rendersOf(id).length) plan.renders.push(id)
+      const usedBy = this.#uses(record, labelOf)
+      if (usedBy.length) plan.locked.push({ id, name: record.name, usedBy })
+      else open.push(id)
+    }
+    if (uses && open.length) plan.used = (await uses.view(open)) satisfies AssetUsesResponse
+    const inUse = new Set(plan.used.uses.map((use) => use.assetId))
+    plan.free = open.filter((id) => !inUse.has(id))
+    return plan
+  }
+
+  removeMany(ids: readonly string[]): Promise<AssetsDeleteResponse> {
+    const { library } = this.#options
+    return library.together(async () => {
+      const result: AssetsDeleteResponse = { deleted: [], kept: [] }
+      for (const id of new Set(ids)) {
+        const name = library.get(id)?.name ?? id
+        const answer = await this.remove(id).catch((error: Error) => ({ ok: false as const, error: error.message }))
+        if (answer.ok) result.deleted.push(id)
+        else result.kept.push({ id, name, error: answer.error })
+      }
+      return result
+    })
   }
 }

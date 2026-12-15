@@ -1,19 +1,19 @@
 import {
   copyOf as agentCopy,
   ambientLanguage,
-  COMPOSE_TEXT_LIMIT,
   copyOf,
   type Language,
   listSeparator,
+  type ReviewEntry,
   segmentText,
 } from '@dfs/contracts'
 import type { CommentTarget } from '@dfs/ui/components/comment-dialog'
-import type { ComposedText } from '@dfs/ui/lib/compose'
 import type { Comment, CommentEffect } from '@dfs/ui/lib/kept-comments'
+import { reviewId, reviewOrder } from '@dfs/ui/lib/review-entry'
 import type { PanelView } from '../../../shared/api'
 import { commentsAgentText } from '../agent-text/board/comments'
 import { handOffCopy } from '../copy/board/hand-off'
-import { findPanel, materialName, voiceOf } from './format'
+import { findPanel, materialName, panelCode, voiceOf } from './format'
 
 const say = () => agentCopy(commentsAgentText)
 
@@ -60,7 +60,7 @@ export function commentWhere(
   const copy = copyOf(handOffCopy, language)
   const separator = listSeparator(language)
   const rows = ids.flatMap((id) => findPanel(panels, id) ?? [])
-  return rows.length ? copy.rows(rows.map((row) => row.at + 1).join(separator)) : ids.join(separator)
+  return rows.length ? copy.rows(rows.map((row) => panelCode(row.at)).join(separator)) : ids.join(separator)
 }
 
 function targetLines(panels: readonly PanelView[], id: string) {
@@ -73,33 +73,33 @@ function targetLines(panels: readonly PanelView[], id: string) {
   }
 }
 
-function spaced(text: string) {
-  return /\d$/.test(text) ? `${text} ` : text
-}
-
-function commentLines(comment: Comment, index: number, panels: readonly PanelView[]) {
-  const text = comment.text.replace(/\n/g, '\n   ')
-  const effect = comment.effect ? [`   ${effectLine(comment.effect)}`] : []
-  const found = comment.targets.flatMap((id) => targetLines(panels, id) ?? [])
-  const [only] = found
-  if (found.length === 1 && only) return [say().k6(index + 1, only.head), `   ${text}`, ...effect, say().k5(only.now)]
-  return [
-    say().k4(index + 1, spaced(commentWhere(panels, comment.targets))),
-    `   ${text}`,
-    ...effect,
-    ...found.map((item) => say().k3(item.head, item.now)),
-  ]
-}
-
-export function commentsText(comments: readonly Comment[], panels: readonly PanelView[]): ComposedText {
-  const gone = comments.filter((comment) => comment.targets.some((id) => !findPanel(panels, id)))
-  if (gone.length) return { ok: false, error: copyOf(handOffCopy).commentsGone }
-  const lines = comments.map((comment, index) => commentLines(comment, index, panels).join('\n'))
-  const intro = comments.some((comment) => comment.effect) ? `${commentsIntro()}${effectIntro()}` : commentsIntro()
-  const text = [intro, lines.join('\n')].join('\n\n')
-  if (text.length > COMPOSE_TEXT_LIMIT) return { ok: false, error: copyOf(handOffCopy).commentsTooLong }
-  const first = comments[0] ? commentWhere(panels, comments[0].targets) : ''
-  return { ok: true, title: copyOf(handOffCopy).commentsTitle(first, comments.length), text }
+export function reviewEntry(comment: Omit<Comment, 'id'>, panels: readonly PanelView[]): ReviewEntry {
+  const ids = [...comment.targets]
+  const first = ids[0] ?? ''
+  const detail = ids.map((id) => {
+    const found = targetLines(panels, id)
+    return found ? say().k3(found.head, found.now) : id
+  })
+  if (comment.effect) detail.push(effectLine(comment.effect))
+  return {
+    key: reviewId(),
+    plugin: 'storyboard',
+    targets: ids,
+    text: comment.text,
+    where: `${say().heading} · ${commentWhere(panels, ids)}`,
+    params: { panel: first },
+    group: 1,
+    heading: say().heading,
+    order: findPanel(panels, first)?.at ?? 0,
+    cluster: `panel:${first}`,
+    instructions: {
+      order: reviewOrder(),
+      panels: commentsIntro(),
+      ...(comment.effect ? { effect: effectIntro() } : {}),
+    },
+    detail: detail.join('\n'),
+    focused: false,
+  }
 }
 
 export function commentPreview(panels: readonly PanelView[], id: string): CommentTarget | null {

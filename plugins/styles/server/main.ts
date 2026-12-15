@@ -9,6 +9,7 @@ import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { itemsNotice } from '@dfs/plugin-server/items'
 import {
   isUnder,
   linkedPackageDir,
@@ -36,6 +37,8 @@ import { migrate } from './migrate.ts'
 import { HostOrigins } from './origins.ts'
 import { PLUGIN } from './plugin.ts'
 import { ProjectDirs } from './project-files.ts'
+import { ProjectStyle } from './project-style.ts'
+import { Shelf } from './shelf.ts'
 import { Stages } from './stages.ts'
 import { StyleUses } from './uses.ts'
 
@@ -106,11 +109,14 @@ const effects = new EffectService({
   cacheDir,
 })
 
+const shelf = new Shelf({ db, library, drafts, effects: effectLibrary, uses })
+
 function stylesEvent(): ServerEvent {
   return { type: 'styles', revision: library.revision }
 }
 
 library.onChange(() => events.publish(stylesEvent()))
+library.onChange(itemsNotice({ hostUrl: hostUrlFrom(process.env), token: pluginToken ?? null, projectId: null }))
 effectLibrary.onChange(() => events.publish({ type: 'effects', revision: effectLibrary.revision }))
 const eventSockets = new EventSockets({ events, snapshot: () => [stylesEvent()] })
 
@@ -121,7 +127,8 @@ const handleApi = getRequestListener(
     drafts,
     importer,
     stages,
-    uses,
+    shelf,
+    projectStyle: new ProjectStyle(host),
     media,
     effects,
     ...(auth.mode === 'hosted' ? { threads: origins } : {}),

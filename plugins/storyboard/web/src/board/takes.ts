@@ -7,6 +7,7 @@ import {
   type ViewOpenRequest,
 } from '@dfs/contracts'
 import type { PanelView } from '../../../shared/api'
+import { panelCode } from '../../../shared/panel-text'
 import { takesCopy } from '../copy/board/takes'
 
 export const NO_TAKES = (): string => copyOf(takesCopy).noTakes
@@ -54,7 +55,7 @@ export function firstPlayable(stops: readonly TakeStop[]) {
 }
 
 export function stopName(stop: Pick<TakeStop, 'panelAt' | 'lineAt'>) {
-  return copyOf(takesCopy).stopName(stop.panelAt + 1, stop.lineAt + 1)
+  return copyOf(takesCopy).stopName(panelCode(stop.panelAt), stop.lineAt + 1)
 }
 
 export function takeSpan(take: Pick<LineTake, 'start' | 'end'>) {
@@ -70,7 +71,7 @@ export function missingTakesText(stops: readonly TakeStop[]) {
   if (missing.length === 0) return null
   const multiPanel = new Set(stops.map((stop) => stop.panel)).size > 1
   const names = missing.map((stop) =>
-    copyOf(takesCopy).panelLine(multiPanel ? stop.panelAt + 1 : null, stop.lineAt + 1),
+    copyOf(takesCopy).panelLine(multiPanel ? panelCode(stop.panelAt) : null, stop.lineAt + 1),
   )
   return copyOf(takesCopy).skipped(names.join(listSeparator()))
 }
@@ -81,7 +82,7 @@ export function takesTitle(panels: readonly Pick<PanelView, 'id'>[], scope: Take
     return stop ? copyOf(takesCopy).takeOf(stopName(stop)) : copyOf(takesCopy).take
   }
   if (scope.panels.length === panels.length && panels.length > 1) return copyOf(takesCopy).listenBoard
-  const numbers = panels.flatMap((panel, at) => (scope.panels.includes(panel.id) ? [at + 1] : []))
+  const numbers = panels.flatMap((panel, at) => (scope.panels.includes(panel.id) ? [panelCode(at)] : []))
   return copyOf(takesCopy).listenPanels(numbers.join(listSeparator()))
 }
 

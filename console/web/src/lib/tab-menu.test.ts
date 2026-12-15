@@ -56,7 +56,7 @@ describe('工作面板标签的菜单', () => {
     expect(windowPagePath(assets, 'prj_1')).toBe('/g/assets?project=prj_1')
   })
 
-  it('窗口的链接是这个对话带上标签和窗口键；新对话用新对话的地址', () => {
+  it('窗口的链接是这个会话带上标签和窗口键；新会话用新会话的地址', () => {
     expect(windowPath('prj_1', 'thr_1', 'editor.viewer|remotion/public/a.mp4')).toBe(
       '/t/thr_1?tab=editor.viewer&key=remotion%2Fpublic%2Fa.mp4',
     )

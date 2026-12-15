@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const handoffCardCopy = bilingual({
   zh: {
+    source: '返回首个引用位置',
     frameN: (frame: string | number | null | undefined) => `第 ${frame} 帧`,
     screenshots: (images: number) => `${images} 张截图`,
     omitted: (omitted: string | number | null | undefined) => `${omitted} 张超出上限，不发送`,
@@ -17,6 +18,7 @@ export const handoffCardCopy = bilingual({
     viewLarge: (label: string | number | null | undefined) => `查看大图：${label}`,
   },
   en: {
+    source: 'Return to first reference',
     frameN: (frame: string | number | null | undefined) => `Frame ${frame}`,
     screenshots: (images: number) => `${images} ${images === 1 ? 'screenshot' : 'screenshots'}`,
     omitted: (omitted: string | number | null | undefined) => `${omitted} over the limit, not sent`,

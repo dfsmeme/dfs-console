@@ -4,6 +4,12 @@ type Text = string | number | null | undefined
 
 export const opsCopy = bilingual({
   zh: {
+    order: (id: Text) => `镜头 ${id} 的句子重复或逆序，按口播顺序重排，每句只写一次`,
+    gap: (id: Text) => `镜头 ${id} 的句子不连续，补齐中间的句子`,
+    start: (id: Text) => `镜头 ${id} 的起点对不上。请从前镜末句中间抄开头几个字，晚于上个起点，两边都要有口播`,
+    ambiguous: (id: Text) => `镜头 ${id} 的起点出现多次，请多写几个字`,
+    panel: (id: Text) => `镜头 ${id} 的分镜对不上，换成现有分镜 ID 或用 null 恢复默认`,
+    useId: (id: Text) => `镜头 ${id} 的句子有重名，请用句 ID`,
     owner: '负责人',
     agent: '助手',
     needField: (op: Text, field: Text) => `${op} 要给 ${field}`,
@@ -40,6 +46,13 @@ export const opsCopy = bilingual({
     shotList: '镜头表',
   },
   en: {
+    order: (id: Text) => `Shot ${id}: list each line once, in script order`,
+    gap: (id: Text) => `Shot ${id}: include the missing lines in between`,
+    start: (id: Text) =>
+      `Shot ${id}: copy the opening words from within the previous shot’s last line, after the previous start. Leave speech on both sides`,
+    ambiguous: (id: Text) => `Shot ${id}: startText occurs more than once. Include more words`,
+    panel: (id: Text) => `Shot ${id}: use an existing panel ID or null for automatic assignment`,
+    useId: (id: Text) => `Shot ${id}: multiple lines match. Use a line ID`,
     owner: 'the owner',
     agent: 'the agent',
     needField: (op: Text, field: Text) => `${op} needs ${field}`,

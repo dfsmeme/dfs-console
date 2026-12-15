@@ -1,4 +1,5 @@
 import { copyOf, withDetail } from '@dfs/contracts'
+import { fetchThroughEvents } from '@dfs/ui/lib/event-requests'
 import { apiCopy } from '../copy/lib/api'
 
 export class ApiError extends Error {
@@ -13,10 +14,10 @@ export class ApiError extends Error {
 export const UNREACHABLE = (): string => copyOf(apiCopy).unreachable
 export const BAD_RESPONSE = (): string => copyOf(apiCopy).badResponse
 
-export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: 'GET' | 'POST' | 'PUT'; body?: unknown } = {}): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetchThroughEvents(path, {
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       headers: init.body === undefined ? undefined : { 'content-type': 'application/json' },

@@ -3,12 +3,12 @@ import { bilingual } from '@dfs/contracts'
 export const appCopy = bilingual({
   zh: {
     pluginsOnly: '只接受其他插件经工作台调用',
-    notInHostAdd: '需在工作台中打开素材库才能添加到工程',
+    notInHostAdd: '需在工作台中打开素材库才能加入项目',
     editorBadResponse: (status: string | number | null | undefined) => `剪辑响应异常（${status}）`,
-    editorUnreachable: '无法连接剪辑：确认这个工程已打开后重试',
+    editorUnreachable: '无法连接剪辑：确认这个项目已打开后重试',
     editorBadResponseManual: (status: string | number | null | undefined) =>
       `剪辑响应异常（${status}）：需手动填写路径`,
-    editorProjectsUnreachable: '无法连接剪辑，工程列表读取失败：需手动填写路径',
+    editorProjectsUnreachable: '无法连接剪辑，项目列表读取失败：需手动填写路径',
     notPulled: '尚未拉取',
     noSettingsStandalone: '单独运行时不收设置',
     needJsonObject: '要给一个 JSON 对象',

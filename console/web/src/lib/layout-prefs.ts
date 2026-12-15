@@ -7,14 +7,20 @@ export const PANEL_SHARE_KEY = 'dfs-work-panel-share'
 export const PANEL_TABS_KEY = 'dfs-work-panel-tabs'
 export const SIDEBAR_CHILDREN_OPEN_KEY = 'dfs-sidebar-children-open'
 export const NEEDS_YOU_COLLAPSED_KEY = 'dfs-needs-you-collapsed'
+export const BOOKMARKS_COLLAPSED_KEY = 'dfs-bookmarks-collapsed'
 
-export const SIDEBAR_WIDTH = 240
-export const SIDEBAR_COLLAPSED_WIDTH = 56
-export const CHAT_MIN_WIDTH = 360
+export const CHAT_MIN_WIDTH = 252
 export const PANEL_MIN_WIDTH = 480
-export const PANEL_DEFAULT_SHARE = 0.6
-export const PANEL_COMFORT_WIDTH = 640
+export const PANEL_DEFAULT_SHARE = 0.71
 export const PANEL_KEY_STEP = 16
+
+export function railWidth(width: number) {
+  return Math.round(Math.max(50, Math.min(60, width / 24)))
+}
+
+export function projectWidth(width: number) {
+  return Math.round(Math.max(200, Math.min(240, width / 6)))
+}
 
 export const PANEL_MODES = ['split', 'maximized', 'collapsed'] as const
 export type PanelMode = (typeof PANEL_MODES)[number]
@@ -68,7 +74,7 @@ export function parseShare(raw: string | null) {
 }
 
 export function workspaceSpace(windowWidth: number, sidebarCollapsed: boolean) {
-  return windowWidth - (sidebarCollapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH)
+  return windowWidth - railWidth(windowWidth) - (sidebarCollapsed ? 0 : projectWidth(windowWidth))
 }
 
 export function panelWidthLimits(space: number) {
@@ -82,7 +88,7 @@ export function clampPanelWidth(width: number, space: number) {
 }
 
 export function panelWidth(share: number, space: number) {
-  return clampPanelWidth(space * share, space)
+  return clampPanelWidth(share === PANEL_DEFAULT_SHARE ? Math.max(space - 440, space * share) : space * share, space)
 }
 
 export function shareOf(width: number, space: number) {
@@ -91,7 +97,7 @@ export function shareOf(width: number, space: number) {
 }
 
 export function sidebarCrowded(windowWidth: number) {
-  return workspaceSpace(windowWidth, false) < CHAT_MIN_WIDTH + PANEL_COMFORT_WIDTH
+  return workspaceSpace(windowWidth, false) < CHAT_MIN_WIDTH + PANEL_MIN_WIDTH
 }
 
 export function sidebarCollapsed(chosen: boolean | null, crowded: boolean, peeking: boolean) {

@@ -1,7 +1,9 @@
 import { copyOf } from '@dfs/contracts'
 import { StatusMark } from '@dfs/ui/components/status-mark'
-import { Menu, MenuGroup, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
-import { SidebarGroup, SidebarGroupContent, SidebarMenuButton, SidebarMenuItem } from '@dfs/ui/components/ui/sidebar'
+import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
+import { SidebarGroup, SidebarGroupContent } from '@dfs/ui/components/ui/sidebar'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronRight, Ellipsis, Inbox, MailCheck, X } from 'lucide-react'
@@ -20,7 +22,7 @@ import {
   needsUrgent,
   stepNeeds,
 } from '@/lib/needs-you'
-import { Link, navigate } from '@/lib/router'
+import { Link } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
 import { dismissAttention } from '@/lib/thread-actions'
 import { MENU_ATTR, menuTargetValue } from '@/lib/thread-menu'
@@ -93,7 +95,17 @@ function dismiss(threadId: string) {
   })
 }
 
-function NeedsYouRow({ row, project, current }: { row: NeedsRow; project: ProjectSummary | null; current: boolean }) {
+function NeedsYouRow({
+  row,
+  project,
+  current,
+  onSelect,
+}: {
+  onSelect: () => void
+  row: NeedsRow
+  project: ProjectSummary | null
+  current: boolean
+}) {
   const tx = useCopy(needsYouCopy)
   const { showChat, closeDrawer } = useShell()
   const target = menuTargetValue({ kind: 'thread', threadId: row.thread.id })
@@ -108,6 +120,7 @@ function NeedsYouRow({ row, project, current }: { row: NeedsRow; project: Projec
       <Link
         to={threadPath(row.thread.id)}
         onClick={() => {
+          onSelect()
           showChat(true)
           closeDrawer()
         }}
@@ -166,11 +179,13 @@ function HeaderMenu({ rows }: { rows: readonly NeedsRow[] }) {
   )
 }
 
-export function NeedsYouSection({
+function NeedsYouSection({
+  onSelect,
   rows,
   projects,
   currentThread,
 }: {
+  onSelect: () => void
   rows: readonly NeedsRow[]
   projects: ReadonlyMap<string, ProjectSummary>
   currentThread: string | null
@@ -178,7 +193,7 @@ export function NeedsYouSection({
   const tx = useCopy(needsYouCopy)
   const [collapsed, setCollapsed] = useBooleanPref(NEEDS_YOU_COLLAPSED_KEY, false)
   const [all, setAll] = useState(shownAll)
-  if (!rows.length) return null
+  if (!rows.length) return <p className="p-4 text-muted-foreground text-sm">{tx.empty}</p>
   const live = liveRows(rows)
   const urgent = needsUrgent(live.map((row) => row.kind))
   const shown = all ? rows : rows.slice(0, NEEDS_SHOWN)
@@ -210,6 +225,7 @@ export function NeedsYouSection({
           <ul id="needs-you-list" className="flex flex-col gap-0.5" data-needs-you-list>
             {shown.map((row) => (
               <NeedsYouRow
+                onSelect={onSelect}
                 key={row.thread.id}
                 row={row}
                 project={projects.get(row.thread.projectId) ?? null}
@@ -248,57 +264,37 @@ export function RailNeedsYou({
   currentThread: string | null
 }) {
   const tx = useCopy(needsYouCopy)
-  const { showChat, closeDrawer } = useShell()
   const live = liveRows(rows)
-  if (!live.length) return null
   const urgent = needsUrgent(live.map((row) => row.kind))
-  const label = tx.railLabel(live.length)
+  const [open, setOpen] = useState(false)
   return (
-    <SidebarMenuItem>
-      <Menu>
-        <MenuTrigger
-          render={
-            <SidebarMenuButton
-              tooltip={label}
-              aria-label={label}
-              data-sidebar-needs-you
-              className="relative overflow-visible data-popup-open:bg-sidebar-accent"
-            />
-          }
-        >
-          <Inbox aria-hidden="true" />
-          <CountBadge
-            count={live.length}
-            kind={urgent}
-            className="-top-1 -right-1.5 absolute h-3.5 min-w-3.5 px-0.5 text-[9px] ring-2 ring-sidebar"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            data-sidebar-needs-you
+            aria-label={tx.railLabel(live.length)}
+            title={tx.title}
+            className="relative text-muted-foreground"
           />
-        </MenuTrigger>
-        <MenuPopup align="start" side="right" className="w-[min(20rem,calc(100vw-2rem))]">
-          <p className="px-2 py-1 font-medium text-muted-foreground text-xs">{tx.title}</p>
-          <MenuSeparator />
-          <MenuGroup>
-            {live.map((row) => (
-              <MenuItem
-                key={row.thread.id}
-                data-needs-you-menu-item={row.thread.id}
-                aria-current={row.thread.id === currentThread ? 'true' : undefined}
-                onClick={() => {
-                  closeDrawer()
-                  showChat(true)
-                  navigate(threadPath(row.thread.id))
-                }}
-                className={cn('gap-2 py-1.5', row.thread.id === currentThread && 'bg-accent')}
-              >
-                <RowBody row={row} project={projects.get(row.thread.projectId) ?? null} />
-                <span className="grid size-4 shrink-0 place-items-center">
-                  <StatusMark kind={row.kind} label={statusLabel(row.kind)} />
-                </span>
-              </MenuItem>
-            ))}
-          </MenuGroup>
-        </MenuPopup>
-      </Menu>
-    </SidebarMenuItem>
+        }
+      >
+        <Inbox />
+        <CountBadge count={live.length} kind={urgent} className="absolute -top-0.5 -end-0.5" />
+      </PopoverTrigger>
+      <PopoverPopup align="end" side="right" className="w-[min(21rem,calc(100vw-2rem))]">
+        <div className="max-h-[70svh] overflow-y-auto">
+          <NeedsYouSection
+            onSelect={() => setOpen(false)}
+            rows={rows}
+            projects={projects}
+            currentThread={currentThread}
+          />
+        </div>
+      </PopoverPopup>
+    </Popover>
   )
 }
 

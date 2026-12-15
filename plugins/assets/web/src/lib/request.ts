@@ -1,4 +1,5 @@
 import { copyOf, withDetail } from '@dfs/contracts'
+import { fetchThroughEvents } from '@dfs/ui/lib/event-requests'
 import { requestCopy } from '../copy/lib/request'
 import { appUrl } from './app-url'
 
@@ -12,7 +13,7 @@ async function errorOf(res: Response) {
 
 async function reach(path: string, init: RequestInit) {
   try {
-    return await fetch(appUrl(path), init)
+    return await fetchThroughEvents(appUrl(path), init)
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error
     throw new Error(withDetail(UNREACHABLE(), (error as Error).message))

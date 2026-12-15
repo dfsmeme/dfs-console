@@ -23,6 +23,7 @@ import { climbPlanText } from './agent-text/climb-plan.ts'
 import { baseline } from './mcp-guide.ts'
 import { applyOps, freshId, isStoryboardId, type Op } from './ops.ts'
 import { bareText, scriptSentences } from './script.ts'
+import type { UsedIds } from './used-ids.ts'
 
 const say = () => agentCopy(climbPlanText)
 
@@ -336,6 +337,7 @@ export function adopt(
   drafts: readonly DraftPanel[],
   items: readonly PlanItem[],
   mapping: Mapping,
+  used: UsedIds,
 ): Adoption | string {
   let current = board
   const ops: Op[] = []
@@ -345,11 +347,9 @@ export function adopt(
   for (const item of items) {
     const gone = missingOriginals(item, current)
     if (gone.length) return say().k59(gone.join(say().k24))
-    const taken = new Set([...allIds(current), ...Object.values(next)])
+    const taken = new Set([...allIds(current), ...used.panel.keys(), ...Object.values(next)])
     const reals = item.proposals.map((key) => {
       if (item.originals.includes(key)) return key
-      const known = next[key]
-      if (known && !taken.has(known)) return known
       const real = freshId('p', taken)
       taken.add(real)
       next[key] = real
@@ -372,7 +372,7 @@ export function adopt(
         }
       }),
     }
-    const result = applyOps(current, [op])
+    const result = applyOps(current, [op], used)
     if (!result.ok) return result.error
     current = result.board
     ops.push(op)

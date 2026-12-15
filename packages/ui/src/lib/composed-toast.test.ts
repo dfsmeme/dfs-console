@@ -19,7 +19,7 @@ function sent(handoff: string) {
   for (const listener of [...listeners]) listener({ handoff, threadId: 'thr_1' })
 }
 
-describe('"已填入对话"的提示', () => {
+describe('"已填入会话"的提示', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -31,7 +31,7 @@ describe('"已填入对话"的提示', () => {
 
   it('不用 toast 自己的计时：视图失去焦点时那个会停住', () => {
     showComposedToast('storyboard-1')
-    expect(toastManager.add).toHaveBeenCalledWith(expect.objectContaining({ title: '已填入对话', timeout: 0 }))
+    expect(toastManager.add).toHaveBeenCalledWith(expect.objectContaining({ title: '已填入会话', timeout: 0 }))
   })
 
   it('过 5 秒自己收起，焦点在不在视图里都一样', () => {

@@ -8,15 +8,14 @@ import { menuTarget } from '@/components/page-menu'
 import { setCompositionMedia } from '@/editor/composition-media'
 import { EditorBody, useEditorLayout } from '@/editor/editor-body'
 import { EditorHeader, type HeaderHint } from '@/editor/editor-header'
-import { frameKeyOf, rememberOwnedFrame } from '@/editor/frame-memory'
+import { frameKeyOf, rememberOwned } from '@/editor/frame-memory'
 import { createFrameStore } from '@/editor/frame-store'
 import type { HeaderAction } from '@/editor/header-actions'
 import { MomentNote, momentAction } from '@/editor/moment-note'
-import { NotesTray } from '@/editor/notes-tray'
 import { PREVIEW_MENU, PreviewMenu } from '@/editor/preview-menu'
-import { FrameReadout, Scrubber } from '@/editor/scrubber'
+import { ReviewSource } from '@/editor/review-source'
+import { FrameReadout } from '@/editor/scrubber'
 import { SidePanel, type SideTab, useSideView } from '@/editor/side-panel'
-import type { StagedNote } from '@/editor/staged-notes'
 import { StatusIndicator } from '@/editor/status-indicator'
 import { clampFrame, clockSeconds, fitContain } from '@/editor/timecode'
 import { PLAYBACK_RATES, Transport } from '@/editor/transport'
@@ -26,6 +25,7 @@ import { locateHyperframes, useEditorSettings, useFrameCompression, useProjectAs
 import { viewOwner } from '@/lib/app-url'
 import { readStored, storageKeys, writeStored } from '@/lib/storage'
 import {
+  pauseLocalCacheDownloads,
   setLocalCacheLengths,
   setLocalCacheLimits,
   setLocalCacheTargets,
@@ -33,11 +33,19 @@ import {
   wantLocalCacheFiles,
 } from '@/local-cache/local-cache'
 import { type PickAt, PickOverlay } from '@/pick/pick-overlay'
-import { encodePublicPath, notePublicChange, setStaticBase } from '@/remotion/static-files'
+import {
+  encodePublicPath,
+  notePublicChange,
+  publicVersion,
+  setStaticBase,
+  usePublicRevision,
+} from '@/remotion/static-files'
 import { useRenderAction } from '@/renders/render-button'
 import { useFileJump } from '@/solo/use-file-jump'
 import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
 import { ClipNote } from '@/timeline/clip-note'
+import { DeskBar } from '@/timeline/desk-bar'
+import { DeskFinder, type FinderView, finderActions } from '@/timeline/desk-finder'
 import { canLoop, type LoopRange, rangeLoopAfterSeek } from '@/timeline/loop'
 import { MotionNote } from '@/timeline/motion-note'
 import { motionLabelMarks } from '@/timeline/motions'
@@ -51,29 +59,33 @@ import {
 } from '@/timeline/panels'
 import { type PathOf, reselect, type Selected } from '@/timeline/references'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
-import type { TimelineItem } from '@/timeline/tracks'
+import { Timeline } from '@/timeline/timeline'
+import { isDefaultKind, type TimelineItem, type Track } from '@/timeline/tracks'
+import { useNarration } from '@/timeline/use-narration'
 import { usePanelSpans, useRulerRows } from '@/timeline/use-panels'
-import { useCompositionShotJump } from '@/timeline/use-shot-jump'
+import { useCompositionStarts } from '@/timeline/use-starts'
+import { useTimelineDesk } from '@/timeline/use-timeline-desk'
+import { useShowAll } from '@/timeline/use-timeline-tracks'
 import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { HyperframesInfo } from '../../../shared/api'
 import { resolutionLabel } from '../../../shared/render-settings'
 import { hyperframesEditorCopy } from '../copy/hyperframes/hyperframes-editor'
+import { focusCopy } from '../copy/timeline/focus'
 import { framePayload } from './frame-cache'
 import { type FrameMediaBridge, type FrameMediaUse, type FrameVersions, frameRelOf, frameTargets } from './frame-media'
 import { hyperframesPicker } from './frame-picker'
 import { type FrameFault, FramePlayer, faultKey } from './frame-player'
 import { frameMediaProject } from './frame-project'
-import { FrameTimeline } from './frame-timeline'
 import { ProblemList } from './problem-list'
 import { blockedUrls, faultProblem, issueProblems, versionNote, visibleFaults } from './problems'
-import type { FrameFacts, FrameTimeline as FrameTimelineData } from './timeline-message'
+import type { FrameFacts, FrameTimeline } from './timeline-message'
 import { useFrameTracks } from './use-frame-tracks'
 
 const MAIN = 'index.html'
 const ADDRESS_PARAMS: ReadonlySet<string> = new Set([PLUGIN_OWNER_QUERY, EDITOR_EFFECT_KEY, 'token', 'theme'])
 const noDock = () => {}
-const noExpand = () => false
 const framePathOf: PathOf = (src) => src
+const isDefaultTrack = (track: Track) => track.kind !== 'narration' && isDefaultKind(track.kind)
 
 function useLocated(slug: string, faults: readonly FrameFault[]) {
   const [located, setLocated] = useState<ReadonlyMap<string, { file: string; line: number }>>(new Map())
@@ -106,6 +118,7 @@ function useFrameMedia(versions: FrameVersions, initialOriginal: boolean, reload
   }, [])
   const bridge = useMemo<FrameMediaBridge>(
     () => ({
+      pauseDownloads: pauseLocalCacheDownloads,
       payload: () => framePayload(versions, originalRef.current),
       used: ({ local, network }: FrameMediaUse) => {
         for (const rel of [...local, ...network]) used.current.add(rel)
@@ -118,7 +131,7 @@ function useFrameMedia(versions: FrameVersions, initialOriginal: boolean, reload
   )
   useEffect(() => setCompositionMedia([]), [])
   const noteTimeline = useCallback(
-    (timeline: FrameTimelineData, page: string, playhead: () => number) => {
+    (timeline: FrameTimeline, page: string, playhead: () => number) => {
       const targets = frameTargets(timeline, page, window.location.origin)
       timelineRels.current = timeline.clips
         .map((clip) => frameRelOf(clip.assetUrl, page, window.location.origin))
@@ -150,14 +163,17 @@ export function HyperframesEditor({
   initialOriginal: boolean
 }) {
   const copy = useCopy(hyperframesEditorCopy)
+  const words = useCopy(focusCopy)
+  const [finder, setFinder] = useState<FinderView | null>(null)
 
   const frameKey = frameKeyOf(project.id, MAIN, viewOwner())
   const [store] = useState(() => createFrameStore(Math.max(0, Math.round(Number(readStored(frameKey) ?? 0)) || 0)))
-  const [timeline, setTimeline] = useState<FrameTimelineData | null>(null)
+  const [timeline, setTimeline] = useState<FrameTimeline | null>(null)
   const [facts, setFacts] = useState<FrameFacts | null>(null)
   const [faults, setFaults] = useState<readonly FrameFault[]>([])
   const [dismissed, setDismissed] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [buffering, setBuffering] = useState(false)
   const [waiting, setWaiting] = useState(true)
   const [rate, setRate] = useState(1)
   const [muted, setMuted] = useState(() => readStored(storageKeys.muted) === '1')
@@ -202,7 +218,7 @@ export function HyperframesEditor({
   )
   useEffect(() => setStaticBase(mediaProject, media.original), [mediaProject, media.original])
   useServerEvent('public', (event) => {
-    notePublicChange(event.files)
+    notePublicChange(event.files, event.sourceChanged)
   })
   const frameCompression = useFrameCompression(project.dir)
   const compression = project.effect ? null : frameCompression
@@ -216,6 +232,17 @@ export function HyperframesEditor({
   const { tracks, lookup: lengthOf } = useFrameTracks(slug, project.dir, page, timeline, facts)
   useEffect(() => setLocalCacheLengths(lengthOf), [lengthOf])
   const panels = usePanelSpans(tracks.panels)
+  const { showAll, setShowAll, expand } = useShowAll()
+  const shownTracks = useMemo(() => (showAll ? tracks.all : tracks.all.filter(isDefaultTrack)), [tracks.all, showAll])
+  const publicRevision = usePublicRevision()
+  const mediaOf = useCallback(
+    (src: string | null) => {
+      const version = src && publicRevision ? publicVersion(src) : null
+      return src ? { path: encodePublicPath(src), version: version === null ? null : String(version) } : null
+    },
+    [publicRevision],
+  )
+  const lanes = useNarration(mediaProject, shownTracks, framePathOf, fps)
   const sharedScan = useMemo(
     () =>
       timeline
@@ -292,6 +319,7 @@ export function HyperframesEditor({
             if (fresh) setDismissed(false)
           },
           onWaiting: setWaiting,
+          onBuffering: setBuffering,
         },
         { frame: store.get(), muted: initialMuted.current, media: bridge },
       )
@@ -327,7 +355,7 @@ export function HyperframesEditor({
   useEffect(() => {
     const save = () => {
       writeStored(frameKey, String(playerRef.current?.frame ?? store.get()))
-      if (viewOwner()) rememberOwnedFrame(localStorage, frameKey)
+      if (viewOwner()) rememberOwned(localStorage, frameKey)
     }
     const timer = setInterval(save, 1000)
     window.addEventListener('pagehide', save)
@@ -414,7 +442,6 @@ export function HyperframesEditor({
     const target = panelJumpTarget(panels, store.get(), fps, direction)
     if (target !== null) seek(target)
   }
-  useCompositionShotJump(timeline, facts, seek, () => playerRef.current?.pause())
   useShortcuts({
     toggle,
     step: (frames) => seek(store.get() + frames),
@@ -443,12 +470,6 @@ export function HyperframesEditor({
     [slug, width, height, fps, durationInFrames],
   )
   const pausePlayer = useCallback(() => playerRef.current?.pause(), [])
-  const shooter = useMemo(() => ({ compositionId: picker.composition.id, still: picker.still }), [picker])
-  const jumpToNote = (note: StagedNote) => {
-    if (note.composition.id !== picker.composition.id) return
-    pausePlayer()
-    seek(note.frame)
-  }
   const stopPicking = useCallback(() => setPicking(false), [setPicking])
 
   const side = useSideView()
@@ -459,12 +480,14 @@ export function HyperframesEditor({
   useEffect(() => {
     const current = selectedRef.current
     if (!current) return
-    const next = reselect(tracks.tracks, current)
+    const next = reselect(lanes, current)
     if (!next) setSelected(null)
     else if (next.item !== current.item) setSelected(next)
-  }, [tracks.tracks])
+  }, [lanes])
+  const dropSegment = useRef(() => {})
   const select = useCallback(
     (next: Selected) => {
+      dropSegment.current()
       setSelected(next)
       showSide('selection')
     },
@@ -477,6 +500,7 @@ export function HyperframesEditor({
         select(next)
         return
       }
+      dropSegment.current()
       setSelected(next)
     },
     [select],
@@ -492,11 +516,11 @@ export function HyperframesEditor({
   }, [showSide])
   const fileJumpNote = useFileJump({
     project: mediaProject,
-    tracks: tracks.tracks,
+    tracks: lanes,
     pathOf: framePathOf,
     waiting: timeline === null,
     ignored: ADDRESS_PARAMS,
-    expand: noExpand,
+    expand,
     select,
     reveal: revealJumpNote,
   })
@@ -547,6 +571,42 @@ export function HyperframesEditor({
   const fitted = fitContain(boxSize.width, boxSize.height, width || 16, height || 9)
   const panelOpen = side.side === 'selection'
   menuSelectsQuietly.current = !panelOpen
+  const starts = useCompositionStarts(timeline, facts)
+  const restore = useCallback(
+    (next: Selected | null, panel: boolean) => {
+      dropSegment.current()
+      setSelected(next)
+      if (panel) showSide('selection')
+    },
+    [showSide],
+  )
+  const desk = useTimelineDesk({
+    project: mediaProject,
+    compositionId: MAIN,
+    composition: null,
+    store,
+    fps,
+    total: durationInFrames,
+    ready: timeline !== null,
+    settled: timeline !== null && facts !== null,
+    spans: panels,
+    rows: rulerRows,
+    tracks: lanes,
+    starts,
+    pathOf: framePathOf,
+    selected,
+    panelOpen,
+    busy: picking || noting || clipNoting || motionNote !== null,
+    showAll,
+    loopRange,
+    onShowAll: setShowAll,
+    onLoopRange: loopRangeOn,
+    onRestore: restore,
+    seek,
+    pause: pausePlayer,
+  })
+  dropSegment.current = desk.dropSegment
+  const [toolsSlot, setToolsSlot] = useState<HTMLDivElement | null>(null)
   const layout = useEditorLayout({
     root: rootSize,
     transportHeight: transportSize.height,
@@ -580,12 +640,12 @@ export function HyperframesEditor({
       testId: 'blocked-chip',
     })
 
-  const actions: HeaderAction[] = []
+  const actions: HeaderAction[] = timeline ? finderActions(words, setFinder) : []
   if (compression && compression.total > 0)
     actions.push({
       kind: 'toggle',
       id: 'original',
-      rank: 4,
+      rank: 6,
       icon: <ScanEye />,
       label: media.original ? copy.viewingSource : copy.viewSource,
       menuLabel: copy.viewSource,
@@ -624,7 +684,7 @@ export function HyperframesEditor({
         <SelectionPanel
           project={mediaProject}
           selected={selected}
-          tracks={tracks.tracks}
+          tracks={lanes}
           panels={panels}
           fps={fps}
           pathOf={framePathOf}
@@ -700,6 +760,17 @@ export function HyperframesEditor({
                   data-testid="stage-toggle"
                 />
                 <div ref={attach} className="absolute -inset-px" data-testid="frame-host" />
+                {buffering ? (
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute inset-x-0 bottom-3 z-[1] flex justify-center"
+                  >
+                    <span className="flex items-center gap-2 rounded-md bg-black/75 px-2 py-1 text-white text-xs">
+                      <Spinner className="size-3.5" />
+                      {copy.buffering}
+                    </span>
+                  </div>
+                ) : null}
                 {waiting ? (
                   <div className="absolute inset-0 z-[1] flex items-center justify-center gap-2 bg-black text-neutral-400 text-xs">
                     <Spinner className="size-3.5" />
@@ -751,7 +822,7 @@ export function HyperframesEditor({
                 composition={picker.composition}
                 project={mediaProject}
                 item={selected.item}
-                tracks={tracks.tracks}
+                tracks={lanes}
                 panels={panels}
                 fps={fps}
                 pathOf={framePathOf}
@@ -772,18 +843,7 @@ export function HyperframesEditor({
           </div>
         }
         transport={
-          <div
-            ref={transportRef}
-            className="@container/transport flex shrink-0 flex-col gap-1.5 border-t bg-background px-4 pt-2 pb-2"
-          >
-            <Scrubber
-              store={store}
-              durationInFrames={durationInFrames}
-              fps={fps}
-              onSeek={seek}
-              onScrubStart={onScrubStart}
-              onScrubEnd={onScrubEnd}
-            />
+          <div ref={transportRef} className="@container/transport shrink-0 border-t bg-background px-4 py-1.5">
             <Transport
               playing={playing}
               rate={rate}
@@ -796,28 +856,42 @@ export function HyperframesEditor({
               onRate={setRate}
               onMuted={changeMuted}
               readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
+              toolsRef={setToolsSlot}
             />
           </div>
         }
         timeline={
-          <FrameTimeline
+          <Timeline
+            project={mediaProject}
+            memoryKey={desk.memoryKey}
+            store={store}
+            range={desk.range}
+            selecting={desk.selecting}
+            onSelecting={desk.setSelecting}
+            durationInFrames={durationInFrames}
+            ready={timeline !== null}
+            fps={fps}
+            playing={playing}
             panels={panels}
-            rows={tracks.rows}
-            tracks={tracks.tracks}
             rulerRows={rulerRows}
+            tracks={lanes}
+            mediaOf={mediaOf}
+            showAll={showAll}
             play={segmentPlay}
             loopRange={loopRange}
             selectedKey={selected?.item.key ?? null}
-            store={store}
-            durationInFrames={durationInFrames}
-            fps={fps}
-            playing={playing}
+            segmentKey={desk.segmentKey}
+            reveal={desk.reveal}
+            toolsSlot={toolsSlot}
             onSeek={seek}
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
             onPlaySegment={playSegment}
+            onPickSegment={desk.pickSegment}
             onNoteSegment={noteSegment}
+            onLoopSelection={desk.loopSelection}
             onLoopRange={loopRangeOn}
+            onShowAll={setShowAll}
             onSelect={select}
             onMenuSelect={selectFromMenu}
             revealSelected={layout.sheetOpen}
@@ -827,9 +901,43 @@ export function HyperframesEditor({
         }
         sidePanel={sidePanel}
       >
-        <PanelClipMenu tracks={tracks.tracks} deps={clipMenu} selected={selected?.item ?? null} />
+        <PanelClipMenu tracks={lanes} deps={clipMenu} selected={selected?.item ?? null} />
       </EditorBody>
-      <NotesTray shooter={shooter} onJump={jumpToNote} />
+      <DeskBar
+        desk={desk}
+        store={store}
+        project={mediaProject}
+        composition={null}
+        item={selected?.item ?? null}
+        pathOf={framePathOf}
+        ready={timeline !== null}
+        returnable={!project.effect}
+        rows={rulerRows}
+        tracks={lanes}
+        spans={panels}
+        fps={fps}
+        total={durationInFrames}
+      />
+      <DeskFinder
+        view={finder}
+        onClose={() => setFinder(null)}
+        onGo={desk.go}
+        rows={rulerRows}
+        tracks={lanes}
+        spans={panels}
+        fps={fps}
+        total={durationInFrames}
+      />
+      <ReviewSource
+        ready={timeline !== null && facts !== null}
+        composition={picker.composition}
+        still={picker.still}
+        momentOf={momentOf}
+        onJump={(frame) => {
+          pausePlayer()
+          seek(frame)
+        }}
+      />
     </div>
   )
 }

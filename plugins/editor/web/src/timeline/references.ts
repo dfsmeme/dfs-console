@@ -54,9 +54,11 @@ export function otherReferences(groups: ReadonlyMap<string, TimelineItem[]>, pat
 export function occurrenceAmong(items: readonly TimelineItem[], item: TimelineItem) {
   const key = sourceKey(item.at)
   if (!key) return null
+  const seen = new Set<string>()
   const same = items
     .filter((entry) => !entry.sound && sourceKey(entry.at) === key)
     .sort((a, b) => a.from - b.from || a.to - b.to)
+    .filter((entry) => !seen.has(referenceKey(entry)) && seen.add(referenceKey(entry)))
   if (same.length < 2) return null
   const index = same.findIndex((entry) => referenceKey(entry) === referenceKey(item))
   return index < 0 ? null : { index: index + 1, total: same.length }
@@ -73,6 +75,7 @@ export function isSelectable(item: TimelineItem) {
 }
 
 function laneOf(item: TimelineItem) {
+  if (item.line) return 'narration'
   return item.kind === 'video' ? 'video' : item.kind === 'image' ? 'image' : 'audio'
 }
 
@@ -98,7 +101,7 @@ export function adjacentSelected(tracks: readonly Track[], current: Selected, di
   return item ? { kind: 'reference', item } : null
 }
 
-export function reselect(tracks: readonly Track[], previous: Selected): Selected | null {
+export function reselect(tracks: readonly Track[], previous: Selected, settled = true): Selected | null {
   const same = findSelected(tracks, previous.item.key)
   if (same) return same
   const before = previous.item
@@ -109,7 +112,11 @@ export function reselect(tracks: readonly Track[], previous: Selected): Selected
       item.src === before.src &&
       sourceKey(item.at) === sourceKey(before.at),
   )
-  const nearest = candidates.sort((a, b) => Math.abs(a.from - before.from) - Math.abs(b.from - before.from))[0]
+  const sameLine = before.line ? candidates.filter((item) => item.line?.id === before.line?.id) : []
+  if (!settled && !sameLine.length) return previous
+  const nearest = (sameLine.length ? sameLine : candidates).sort(
+    (a, b) => Math.abs(a.from - before.from) - Math.abs(b.from - before.from),
+  )[0]
   return nearest ? { kind: 'reference', item: nearest } : null
 }
 

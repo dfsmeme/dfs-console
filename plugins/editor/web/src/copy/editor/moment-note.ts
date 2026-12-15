@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const momentNoteCopy = bilingual({
   zh: {
-    addNote: '添加批注',
-    closeNote: '关闭批注（Esc）',
+    addNote: '添加意见',
+    closeNote: '关闭意见（Esc）',
     capturing: '正在截图…',
     captureFailed: '截图失败：',
   },

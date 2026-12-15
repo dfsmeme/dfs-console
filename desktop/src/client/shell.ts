@@ -520,6 +520,7 @@ export class ClientShell {
       if (this.#unreachable === id) {
         this.#unreachable = null
         this.#options.log(copyOf(shellCopy).reconnected(connection.origin))
+        void session.fromPartition(partitionOf(id)).closeAllConnections()
         this.#uploads?.wake()
       }
       const at = Date.now()

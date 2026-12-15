@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const startDialogCopy = bilingual({
   zh: {
-    noProject: '没有工程：在剪辑里指定工程目录后再出片',
+    noProject: '没有项目：在剪辑里指定项目目录后再出片',
     failed: (text: string | number | null | undefined) => `出片失败：${text}`,
     original: '原样',
     shortSide: (value: string | number | null | undefined) => `短边 ${value}`,
@@ -18,7 +18,7 @@ export const startDialogCopy = bilingual({
     settings: '出片要求',
     resolution: '分辨率',
     resolutionReset: (number: string | number | null | undefined) =>
-      `上次使用的短边 ${number} 不适用于此工程，已改为原样`,
+      `上次使用的短边 ${number} 不适用于此项目，已改为原样`,
     fps: '帧率',
     noFps: 'Remotion 不支持修改帧率',
     quality: '画质',
@@ -26,7 +26,7 @@ export const startDialogCopy = bilingual({
     off: '不处理',
     normalize: '统一到',
     loudnessLufs: '响度（LUFS）',
-    unchanged: '上次出片后工程未修改',
+    unchanged: '上次出片后项目未修改',
     cancel: '取消',
     start: '开始出片',
     title: (round: number) => `出片 · 第 ${round} 轮`,

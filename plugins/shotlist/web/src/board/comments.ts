@@ -1,19 +1,19 @@
 import {
   copyOf as agentCopy,
   ambientLanguage,
-  COMPOSE_TEXT_LIMIT,
   copyOf,
   type Language,
   listSeparator,
-  VIEW_IMAGE_LIMIT,
+  type ReviewEntry,
 } from '@dfs/contracts'
 import type { CommentTarget } from '@dfs/ui/components/comment-dialog'
-import type { ComposedText } from '@dfs/ui/lib/compose'
 import type { Comment, CommentEffect } from '@dfs/ui/lib/kept-comments'
+import { reviewId, reviewOrder } from '@dfs/ui/lib/review-entry'
 import type { MotionView, ShotListState, SnapshotBox } from '../../../shared/api'
 import { commentsAgentText } from '../agent-text/board/comments'
 import { handOffCopy } from '../copy/board/hand-off'
 import { findMotion, findShot, lineMap, shotPanels, shotVoice } from './format'
+import { shotCode } from './shot-names'
 
 const say = () => agentCopy(commentsAgentText)
 
@@ -71,7 +71,10 @@ function motionNow(motion: MotionView) {
 export function commentWhere(state: ShotListState, ids: readonly string[], language: Language = ambientLanguage()) {
   const copy = copyOf(handOffCopy, language)
   const separator = listSeparator(language)
-  const shots = ids.flatMap((id) => findShot(state, id)?.shot.number ?? [])
+  const shots = ids.flatMap((id) => {
+    const found = findShot(state, id)
+    return found ? [shotCode(found.at)] : []
+  })
   const motions = ids.filter((id) => findMotion(state, id))
   const parts = [
     shots.length ? copy.shots(shots.join(separator)) : '',
@@ -98,68 +101,43 @@ function targetLines(state: ShotListState, id: string, spot: PickedSpot | null) 
   return { head: say().motionHead(motion.id, spanText(motion)), now: motionNow(motion) }
 }
 
-function spaced(text: string) {
-  return /\d$/.test(text) ? `${text} ` : text
-}
-
-function commentLines(comment: ShotComment, index: number, state: ShotListState) {
-  const text = comment.text.replace(/\n/g, '\n   ')
-  const effect = comment.effect ? [`   ${effectLine(comment.effect)}`] : []
-  const found = comment.targets.flatMap((id) => targetLines(state, id, comment.spot ?? null) ?? [])
-  const [only] = found
-  if (found.length === 1 && only)
-    return [say().single(index + 1, only.head), `   ${text}`, ...effect, say().now(only.now)]
-  return [
-    say().group(index + 1, spaced(commentWhere(state, comment.targets))),
-    `   ${text}`,
-    ...effect,
-    ...found.map((item) => say().groupItem(item.head, item.now)),
-  ]
-}
-
-export interface SnapshotPlan {
-  shot: string
-  boxes: SnapshotBox[]
-}
-
-export function snapshotPlans(comments: readonly ShotComment[], state: ShotListState): SnapshotPlan[] {
-  const plans = new Map<string, SnapshotPlan>()
-  comments.forEach((comment, index) => {
-    for (const id of comment.targets) {
-      if (!findShot(state, id)?.shot.hasHtml) continue
-      const plan = plans.get(id) ?? { shot: id, boxes: [] }
-      if (comment.spot?.box) plan.boxes.push({ ...comment.spot.box, label: String(index + 1) })
-      plans.set(id, plan)
-    }
+export function reviewEntry(comment: Omit<ShotComment, 'id'>, state: ShotListState): ReviewEntry {
+  const ids = [...comment.targets]
+  const first = ids[0] ?? ''
+  const shot = findShot(state, first)?.shot
+  const motion = findMotion(state, first)
+  const drawn = ids.filter((id) => findShot(state, id)?.shot.hasHtml)
+  const capture = drawn[0]
+    ? JSON.stringify({
+        shot: drawn[0],
+        frame: findShot(state, drawn[0])?.shot.frame,
+        boxes: comment.spot?.box ? [{ ...comment.spot.box, label: first }] : [],
+      })
+    : undefined
+  const detail = ids.map((id) => {
+    const found = targetLines(state, id, comment.spot ?? null)
+    return found ? say().groupItem(found.head, found.now) : id
   })
-  return [...plans.values()].slice(0, VIEW_IMAGE_LIMIT)
-}
-
-function drawnShots(state: ShotListState, ids: readonly string[]) {
-  return ids.flatMap((id) => (findShot(state, id)?.shot.hasHtml ? [id] : []))
-}
-
-export function commentsText(
-  comments: readonly ShotComment[],
-  state: ShotListState,
-  snapshots: readonly string[],
-): ComposedText {
-  const gone = comments.filter((comment) =>
-    comment.targets.some((id) => !findShot(state, id) && !findMotion(state, id)),
-  )
-  if (gone.length) return { ok: false, error: copyOf(handOffCopy).commentsGone }
-  const lines = comments.map((comment, index) => commentLines(comment, index, state).join('\n'))
-  const drawn = [...new Set(comments.flatMap((comment) => drawnShots(state, comment.targets)))]
-  const label = (id: string) => findShot(state, id)?.shot.number ?? id
-  const order = snapshots.map((shot, index) => say().image(index + 1, label(shot)))
-  const left = drawn.filter((id) => !snapshots.includes(id))
-  const images = [
-    order.length ? say().images(order.join(say().comma)) : '',
-    left.length ? say().noImages(left.map(label).join(say().list)) : '',
-  ].join('')
-  const intro = comments.some((comment) => comment.effect) ? `${say().intro}${say().effectIntro}` : say().intro
-  const text = [intro, lines.join('\n'), images].filter(Boolean).join('\n\n')
-  if (text.length > COMPOSE_TEXT_LIMIT) return { ok: false, error: copyOf(handOffCopy).commentsTooLong }
-  const first = comments[0] ? commentWhere(state, comments[0].targets) : ''
-  return { ok: true, title: copyOf(handOffCopy).commentsTitle(first, comments.length), text }
+  if (comment.effect) detail.push(effectLine(comment.effect))
+  return {
+    key: reviewId(),
+    plugin: 'shotlist',
+    targets: ids,
+    text: comment.text,
+    where: commentWhere(state, ids),
+    params: { shot: first },
+    group: 2,
+    heading: say().heading,
+    order: shot?.number ?? (motion?.span?.from ?? 0) + 1,
+    cluster: motion ? `motion:${first}` : `shot:${first}`,
+    instructions: {
+      order: reviewOrder(),
+      design: say().intro,
+      ...(comment.effect ? { effect: say().effectIntro } : {}),
+    },
+    detail: detail.join('\n'),
+    focused: Boolean(comment.spot),
+    capture,
+    missing: drawn.length ? say().noImages(drawn.join(say().list)) : undefined,
+  }
 }

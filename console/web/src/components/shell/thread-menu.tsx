@@ -9,10 +9,12 @@ import {
   AlertDialogTitle,
 } from '@dfs/ui/components/ui/alert-dialog'
 import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import {
   Archive,
   ArchiveRestore,
+  Ellipsis,
   ExternalLink,
   Filter,
   Link2,
@@ -39,6 +41,7 @@ import {
 } from '@/components/item-menu'
 import { api } from '@/lib/api'
 import { dropConversation, type KeptDraft, renewDraft } from '@/lib/deck'
+import { reviewScope } from '@/lib/review-store'
 import { navigate } from '@/lib/router'
 import { draftPath, threadPath } from '@/lib/routes'
 import { archiveThread, deleteThread, dismissAttention, pinThread, retitleThread } from '@/lib/thread-actions'
@@ -62,6 +65,7 @@ import { markSeen } from '@/lib/thread-seen'
 import { shortTitle } from '@/lib/thread-title'
 import type { ThreadDeletePreview, ThreadSummary, WorktreeLeftover } from '../../../../shared/api'
 import { canMarkUnseen, isFailed } from '../../../../shared/thread-attention'
+import { conversationPaneCopy } from '../../copy/components/conversation-pane'
 import { threadMenuCopy } from '../../copy/components/shell/thread-menu'
 import { useCopy } from '../../lib/language'
 import { useShell } from './shell-context'
@@ -113,6 +117,9 @@ function failed(title: string, error: string) {
 }
 
 export function discardDraft(draft: KeptDraft, visible: boolean) {
+  void reviewScope(draft.projectId, null)
+    .discard()
+    .catch(() => {})
   if (visible) {
     renewDraft(draft.key)
     navigate(draftPath(draft.projectId), { replace: true })
@@ -121,9 +128,85 @@ export function discardDraft(draft: KeptDraft, visible: boolean) {
   dropConversation(draft.key)
 }
 
+function useChangeThread() {
+  const tx = useCopy(threadMenuCopy)
+  return (thread: ThreadSummary, action: ThreadMenuAction) => {
+    switch (action) {
+      case 'pin':
+      case 'unpin':
+        void pinThread(thread.id, action === 'pin').then((result) => {
+          if (!result.ok) failed(action === 'pin' ? tx.pinFailed : tx.unpinFailed, result.error)
+        })
+        return
+      case 'archive':
+      case 'unarchive':
+        void archiveThread(thread.id, action === 'archive').then((result) => {
+          if (!result.ok) failed(action === 'archive' ? tx.archiveFailed : tx.unarchiveFailed, result.error)
+        })
+        return
+    }
+  }
+}
+
+export function CurrentThreadMenu({
+  thread,
+  threads,
+  onRename,
+  onNew,
+}: {
+  thread: ThreadSummary
+  threads: ThreadSummary[] | null
+  onRename: () => void
+  onNew?: () => void
+}) {
+  const tx = useCopy(conversationPaneCopy)
+  const changeThread = useChangeThread()
+  const actions = threadMenuModel(thread, busyChildTitles(threads, thread.id)).flat()
+  const order: ThreadMenuAction[] = ['pin', 'unpin', 'rename', 'archive', 'unarchive']
+  if (onNew) order.push('new-thread')
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button variant="ghost" size="icon-sm" aria-label={tx.manage} title={tx.manage} data-current-thread-menu />
+        }
+      >
+        <Ellipsis />
+      </MenuTrigger>
+      <MenuPopup align="end" className="max-w-72">
+        {order.map((action) => {
+          const entry = actions.find((item) => item.action === action)
+          if (!entry) return null
+          const Icon = ICONS[action]
+          return (
+            <MenuItem
+              key={action}
+              disabled={!!entry.disabled}
+              onClick={() => {
+                if (action === 'rename') requestAnimationFrame(onRename)
+                else if (action === 'new-thread') onNew?.()
+                else changeThread(thread, action)
+              }}
+            >
+              <Icon />
+              <span className="min-w-0">
+                {entry.label}
+                {entry.disabled ? (
+                  <span className="block whitespace-normal text-xs wrap-anywhere">{entry.disabled}</span>
+                ) : null}
+              </span>
+            </MenuItem>
+          )
+        })}
+      </MenuPopup>
+    </Menu>
+  )
+}
+
 function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: ThreadMenuDeps }) {
   const tx = useCopy(threadMenuCopy)
 
+  const changeThread = useChangeThread()
   const { closeDrawer, showChat } = useShell()
   const { target } = state
   const thread = target.kind === 'thread' ? (deps.threads?.find((item) => item.id === target.threadId) ?? null) : null
@@ -147,17 +230,9 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
         return
       case 'pin':
       case 'unpin':
-        if (thread)
-          void pinThread(thread.id, action === 'pin').then((result) => {
-            if (!result.ok) failed(action === 'pin' ? tx.pinFailed : tx.unpinFailed, result.error)
-          })
-        return
       case 'archive':
       case 'unarchive':
-        if (thread)
-          void archiveThread(thread.id, action === 'archive').then((result) => {
-            if (!result.ok) failed(action === 'archive' ? tx.archiveFailed : tx.unarchiveFailed, result.error)
-          })
+        if (thread) changeThread(thread, action)
         return
       case 'mark-unseen':
         if (thread)

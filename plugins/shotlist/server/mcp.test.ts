@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMcpHandler, ShotListTools, TOOL, toolsFor } from './mcp.ts'
-import { agent, cleanTempDirs, EFFECT_A, HUB, owner, setup } from './testing.ts'
+import { ASSET_A, agent, cleanTempDirs, EFFECT_A, HUB, owner, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -67,11 +67,30 @@ describe('镜头表给助手的工具', () => {
     })
     expect(result.shots.map((shot: { id: string; panels: string }) => [shot.id, shot.panels])).toEqual([
       ['a', '第 1、2 条分镜'],
-      ['b', undefined],
+      ['b', '第 2 条分镜'],
     ])
     expect(result.uncoveredLines).toEqual(['l3'])
     expect(result.openSeams).toHaveLength(1)
     expect(result.next).toContain('look_at_keyframes')
+  })
+
+  it('看关键帧时没加载完的那张写明是哪个素材，齐的不写', async () => {
+    const { s, raw } = await started()
+    s.host.addAsset(ASSET_A, '录屏封面')
+    await s.service.refreshAssets()
+    await agent(s, [{ op: 'update_shot', id: 's1', html: `<img src="asset:${ASSET_A}">` }])
+    await s.service.refreshAssets()
+    const look = async () => {
+      const { content } = await raw(TOOL.look, { ids: ['s1', 's2'] })
+      return content.flatMap((item) => (item.type === 'text' ? [item.text] : []))
+    }
+    expect((await look()).join('\n')).not.toContain('没加载完')
+    s.snapshots.gather = async (request) => {
+      s.snapshots.late = request.media.filter((url) => url.includes(ASSET_A))
+    }
+    const texts = await look()
+    expect(texts[0]).toContain('这张没加载完（录屏封面）')
+    expect(texts[1]).not.toContain('没加载完')
   })
 
   it('加动效盖住接缝；挪动效报错；删掉动效以后接缝又露出来', async () => {
@@ -203,4 +222,61 @@ describe('镜头表给助手的工具', () => {
     const texts = result.content.filter((item) => item.type === 'text').map((item) => (item as { text: string }).text)
     expect(texts).toContain('接力：\n第 1 和第 2 个镜头之间：接上了：卡')
   })
+})
+
+it('成组重分句子，冲突时全不写，按条读取只给片段，一轮撤回全部引用', async () => {
+  const { s, call, raw } = await started(true)
+  await agent(s, [
+    { op: 'add_shots', shots: [{ id: 'a', lines: ['l1', 'l2'] }, { id: 'b' }, { id: 'c', lines: ['l3'] }] },
+  ])
+  const before = s.service.list.shots
+  const params = {
+    shot: 'a',
+    version: before[0]?.version,
+    lines: ['l1'],
+    also: [
+      { shot: 'b', version: before[1]?.version, lines: ['l1', 'l2'], startText: '神经中枢' },
+      { shot: 'c', version: before[2]?.version, lines: ['l2', 'l3'], startText: '飞书' },
+    ],
+  }
+  const stale = structuredClone(params)
+  if (stale.also[1]) stale.also[1].version = 999
+  expect((await raw(TOOL.updateShot, stale)).isError).toBe(true)
+  expect(s.service.list.shots).toEqual(before)
+  await call(TOOL.updateShot, params)
+  const list = await call(TOOL.getShotList)
+  expect(list.noSecondsShots).toBeUndefined()
+  expect(list.uncoveredLines).toBeUndefined()
+  expect((await call(TOOL.getShots, { ids: ['hub1'] })).shots).toMatchObject([
+    { id: 'a', voiceover: '这个对话框已经变成了一个', estimated: true },
+    { id: 'b', startText: '神经中枢', voiceover: '神经中枢一边连接', panels: '第 1、2 条分镜' },
+  ])
+  expect(s.service.brief().shots[2]?.voiceover).toBe('飞书云文档\n多维表格')
+  expect(s.service.turnUndo({ ...TURN, action: 'apply', confirmed: false }).undone).toBe(true)
+  expect(s.service.list.shots.map(({ lines, startText }) => [lines, startText])).toEqual(
+    before.map(({ lines }) => [lines, undefined]),
+  )
+})
+
+it('拒绝重复、逆序、隔镜接用及重字起点，允许清除指定归属', async () => {
+  const { s, raw, call } = await started(true)
+  for (const lines of [
+    ['l1', 'l1'],
+    ['l2', 'l1'],
+  ])
+    expect((await raw(TOOL.addShots, { shots: [{ lines }] })).isError).toBe(true)
+  const bad = await raw(TOOL.addShots, { shots: [{ lines: ['l1'] }, { lines: ['l1'], startText: '个' }] })
+  expect(bad.content[0]).toMatchObject({ text: expect.stringContaining('多写几个字') })
+  expect(
+    (await raw(TOOL.addShots, { shots: [{ lines: ['l1'] }, {}, { lines: ['l1'], startText: '神经' }] })).isError,
+  ).toBe(true)
+  await call(TOOL.addShots, {
+    shots: [
+      { id: 'a', lines: ['l1'] },
+      { id: 'b', panelId: 'hub2', seconds: 2 },
+    ],
+  })
+  expect(s.service.brief().shots[1]?.panels).toEqual(['hub2'])
+  await call(TOOL.updateShot, { shot: 'b', version: s.service.list.shots[1]?.version, panelId: null })
+  expect(s.service.brief().shots[1]?.panels).toEqual(['hub1'])
 })

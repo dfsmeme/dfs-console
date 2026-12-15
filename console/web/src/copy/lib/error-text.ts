@@ -23,7 +23,7 @@ export const errorTextCopy = bilingual({
       auth: (who: Value) => `${leading(who)}的登录已失效`,
       usage: (who: Value) => `${leading(who)}的额度已用完`,
       rateLimit: (who: Value) => `${leading(who)}限流，请求太频繁`,
-      contextWindow: () => '对话超出模型的上下文，新开一个对话接着做',
+      contextWindow: () => '会话超出模型的上下文，新开一个会话接着做',
       badRequest: (who: Value) => `${leading(who)}拒绝了这次请求`,
       server: (who: Value) => `${leading(who)}的服务出错`,
       network: (who: Value) => `与${named(who)}的连接断开`,
@@ -38,6 +38,10 @@ export const errorTextCopy = bilingual({
     recovered: (count: Value) => `出错后自动重试 ${count} 次`,
     stopRetry: '停止重试',
     continue: '继续',
+    recover: '接着做',
+    pastInput: 'ChatGPT 订阅不支持当时输入中的某一项。',
+    rejectedInput: 'ChatGPT 订阅不支持这次输入中的某一项。接着做或发新消息时，Codex 会用新会话衔接。',
+    recoveryFailed: 'Codex 未能恢复上下文，已停止。请核对进度后发送新消息。',
   },
   en: {
     turnFailed: 'This turn failed',
@@ -63,5 +67,10 @@ export const errorTextCopy = bilingual({
     recovered: (count: Value) => `Recovered after ${count} automatic retries`,
     stopRetry: 'Stop retrying',
     continue: 'Continue',
+    recover: 'Resume work',
+    pastInput: 'The ChatGPT plan did not support an item in that input.',
+    rejectedInput:
+      'Your ChatGPT plan does not support an item in this input. Resume work or send a message to continue in a fresh Codex session.',
+    recoveryFailed: 'Codex could not recover the context and stopped. Check progress before sending a new message.',
   },
 })

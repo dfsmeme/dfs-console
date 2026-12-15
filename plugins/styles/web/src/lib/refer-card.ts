@@ -1,4 +1,13 @@
-import { copyOf, refHandoffId, type StyleBrief } from '@dfs/contracts'
+import {
+  type CardPreview,
+  type CitationSource,
+  copyOf,
+  pluginBase,
+  refHandoffId,
+  STYLES_API,
+  STYLES_PLUGIN_ID,
+  type StyleBrief,
+} from '@dfs/contracts'
 import type { EffectBrief } from '../../../shared/effects'
 import { lookSummary } from '../../../shared/sentence'
 import { referAgentText } from '../agent-text/lib/refer'
@@ -9,9 +18,27 @@ export interface ReferCard {
   title: string
   text: string
   handoff: string
+  source: CitationSource
+  preview: CardPreview
 }
 
-export function styleCard(style: Pick<StyleBrief, 'id' | 'name' | 'look'>): ReferCard {
+const BASE = pluginBase(null, STYLES_PLUGIN_ID)
+
+function stylePreview(style: Pick<StyleBrief, 'id' | 'version' | 'shownCover'>): CardPreview {
+  return {
+    icon: 'palette',
+    ...(style.shownCover ? { thumb: `${BASE}${STYLES_API.shownCover(style.id)}?v=${style.version}` } : {}),
+  }
+}
+
+function effectPreview(effect: Pick<EffectBrief, 'id' | 'version' | 'cover'>): CardPreview {
+  return {
+    icon: 'sparkles',
+    ...(effect.cover ? { thumb: `${BASE}api/effects/${encodeURIComponent(effect.id)}/cover?s=${effect.version}` } : {}),
+  }
+}
+
+export function styleCard(style: Pick<StyleBrief, 'id' | 'name' | 'look' | 'version' | 'shownCover'>): ReferCard {
   const say = copyOf(referAgentText)
   const look = lookSummary(style.look)
   return {
@@ -23,10 +50,12 @@ export function styleCard(style: Pick<StyleBrief, 'id' | 'name' | 'look'>): Refe
       say.styleTool,
     ].join('\n'),
     handoff: refHandoffId('style', style.id),
+    source: { window: STYLES_PLUGIN_ID, params: { style: style.id } },
+    preview: stylePreview(style),
   }
 }
 
-export function effectCard(effect: Pick<EffectBrief, 'id' | 'name' | 'summary'>): ReferCard {
+export function effectCard(effect: Pick<EffectBrief, 'id' | 'name' | 'summary' | 'version' | 'cover'>): ReferCard {
   const say = copyOf(referAgentText)
   const summary = effect.summary.trim()
   return {
@@ -38,5 +67,7 @@ export function effectCard(effect: Pick<EffectBrief, 'id' | 'name' | 'summary'>)
       say.effectTool,
     ].join('\n'),
     handoff: refHandoffId('effect', effect.id),
+    source: { window: STYLES_PLUGIN_ID, params: { effect: effect.id } },
+    preview: effectPreview(effect),
   }
 }

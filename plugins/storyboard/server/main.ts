@@ -9,6 +9,7 @@ import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { itemsNotice, itemUsesRoute } from '@dfs/plugin-server/items'
 import {
   isUnder,
   linkedPackageDir,
@@ -25,6 +26,7 @@ import { cacheDirFrom, dataDirFrom, hostUrlFrom, projectIdFrom } from './config.
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
 import { ClimbHostClient, LibraryClient, ProjectsClient, ShotListClient, StylesClient } from './host-client.ts'
+import { ITEM_USES_PATH, itemUses } from './item-uses.ts'
 import { createMcpHandler } from './mcp.ts'
 import { Media } from './media.ts'
 import { PLUGIN } from './plugin.ts'
@@ -76,8 +78,10 @@ const service = new Service({
 if (service.waitsForInheritedStyle) service.inheritStyle(await new ProjectsClient(hostOptions).list())
 const climbs = new ClimbProposals({ service, db, host: new ClimbHostClient(hostOptions) })
 const app = createApp({ service, library, media, climbs, shotList: new ShotListClient(hostOptions, projectId) })
+app.post(ITEM_USES_PATH, itemUsesRoute(itemUses(db)))
 const events = new EventHub<ServerEvent>()
 service.subscribe((stamp) => events.publish({ type: 'changed', stamp }))
+service.subscribe(itemsNotice({ ...hostOptions, projectId }))
 
 function snapshot(): ServerEvent[] {
   return [{ type: 'changed', stamp: service.stamp }]

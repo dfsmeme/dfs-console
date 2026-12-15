@@ -18,7 +18,15 @@ export const FOOTER_FITS: readonly FooterFit[] = [
   { model: 'icon', permission: 'icon' },
 ]
 
-export function footerOverflows(available: number, widths: readonly number[], gap: number) {
+const MIN_MODEL_LABEL_PX = 32
+
+export function footerOverflows(
+  available: number,
+  widths: readonly number[],
+  gap: number,
+  label?: Pick<HTMLElement, 'clientWidth' | 'scrollWidth'> | null,
+) {
+  if (label && label.clientWidth < Math.min(MIN_MODEL_LABEL_PX, label.scrollWidth)) return true
   const used = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, widths.length - 1)
   return used > available + 0.5
 }

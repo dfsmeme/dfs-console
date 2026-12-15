@@ -1,4 +1,5 @@
 import { ASSET_KINDS, type AssetKind, copyOf, PLUGIN_OWNER_QUERY, PLUGIN_PROJECT_QUERY } from '@dfs/contracts'
+import { ASSET_SHOWS, type AssetShow } from '../../../shared/api'
 import { type AssetOrder, DEFAULT_ORDER, sortParams } from '../../../shared/asset-sort'
 import { viewStateCopy } from '../copy/lib/view-state'
 
@@ -11,6 +12,8 @@ export interface ViewState {
   project: string | null
   scope: 'project' | 'all'
   filterProject: string | null
+  show: AssetShow | null
+  collection: string | null
   kind: AssetKind | null
   query: string
   asset: string | null
@@ -32,6 +35,10 @@ function isKind(value: string | null): value is AssetKind {
   return value !== null && (ASSET_KINDS as readonly string[]).includes(value)
 }
 
+export function asksUnused(state: Pick<ViewState, 'show' | 'collection'>) {
+  return state.show === 'unused' && state.collection === null
+}
+
 export function readViewState(search: string): ViewState {
   const params = new URLSearchParams(search)
   const project = params.get(PLUGIN_PROJECT_QUERY)
@@ -40,6 +47,8 @@ export function readViewState(search: string): ViewState {
     project: project || null,
     scope: project && params.get('scope') !== 'all' ? 'project' : 'all',
     filterProject: params.get('in') || null,
+    show: ASSET_SHOWS.find((show) => show === params.get('show')) ?? null,
+    collection: params.get('collection') || null,
     kind: isKind(kind) ? kind : null,
     query: params.get('q') ?? '',
     asset: params.get('asset') || null,
@@ -56,6 +65,8 @@ export function writeViewState(state: ViewState, search = '') {
   set(PLUGIN_PROJECT_QUERY, state.project)
   set('scope', state.project && state.scope === 'all' ? 'all' : null)
   set('in', state.scope === 'all' ? state.filterProject : null)
+  set('show', state.collection ? null : state.show)
+  set('collection', state.collection)
   set('kind', state.kind)
   set('q', state.query.trim() || null)
   set('asset', state.asset)
@@ -64,10 +75,19 @@ export function writeViewState(state: ViewState, search = '') {
   return text ? `?${text}` : ''
 }
 
+const SHOWN_KEYS = ['in', 'show', 'collection', 'kind', 'q', 'asset'] as const
+
+export function shownParams(state: ViewState) {
+  const params = new URLSearchParams(writeViewState(state))
+  return Object.fromEntries(SHOWN_KEYS.flatMap((key) => (params.has(key) ? [[key, params.get(key) ?? '']] : [])))
+}
+
 export function listQuery(state: ViewState, order: AssetOrder = DEFAULT_ORDER) {
   const params = new URLSearchParams()
   const project = state.scope === 'project' ? state.project : state.filterProject
   if (project) params.set('project', project)
+  if (state.collection) params.set('collection', state.collection)
+  else if (state.show) params.set('show', state.show)
   if (state.kind) params.set('kind', state.kind)
   if (state.query.trim()) params.set('q', state.query.trim())
   if (state.project) params.set('current', state.project)
@@ -77,6 +97,14 @@ export function listQuery(state: ViewState, order: AssetOrder = DEFAULT_ORDER) {
 
 export function opensAsPage(embedded: boolean, search: string) {
   return !embedded || !new URLSearchParams(search).has(PLUGIN_OWNER_QUERY)
+}
+
+export function asLibrary(state: ViewState): ViewState {
+  return state.project && state.scope === 'project' ? { ...state, scope: 'all', filterProject: state.project } : state
+}
+
+export function picksFromLibrary(search: string) {
+  return new URLSearchParams(search).get('picking') === '1'
 }
 
 export function missingAssetLines(id: string | null) {

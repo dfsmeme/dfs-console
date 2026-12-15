@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, MessageSquarePlus, Plus, RotateCcw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, RotateCcw } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { sidePartsCopy } from '../copy/components/side-parts'
 import { clock } from '../lib/clock'
 import { useCopy } from '../lib/language'
+import { saveOnEnter } from '../lib/review'
 import { Hint } from './hint'
 import { Field } from './side'
 import { Button } from './ui/button'
@@ -124,34 +125,44 @@ export function VersionText({ versions, viewing }: { versions: readonly SideVers
   )
 }
 
+const unsent = new Map<string, string>()
+
 export function CommentBox({
   target,
   label,
   extra,
-  composing,
   onComment,
-  onSend,
   onDone,
 }: {
   target: string
   label: string
   extra?: ReactNode
-  composing: boolean
-  onComment: (comment: CommentDraft) => void
-  onSend: (comment: CommentDraft) => Promise<boolean>
+  onComment: (comment: CommentDraft) => Promise<boolean>
   onDone: () => void
 }) {
   const copy = useCopy(sidePartsCopy)
 
-  const [text, setText] = useState('')
+  const [text, setNow] = useState(() => unsent.get(target) ?? '')
+  const setText = (next: string) => {
+    if (next) unsent.set(target, next)
+    else unsent.delete(target)
+    setNow(next)
+  }
   const comment = { targets: [target], text: text.trim() }
-  const clear = () => {
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (!comment.text || busy) return
+    setBusy(true)
+    const done = await onComment(comment).finally(() => setBusy(false))
+    if (!done) return
     setText('')
     onDone()
   }
   return (
     <Field label={label} extra={extra}>
       <Textarea
+        disabled={busy}
+        onKeyDown={(e) => saveOnEnter(e, save)}
         value={text}
         placeholder={copy.editNote}
         aria-label={copy.editNote}
@@ -159,34 +170,10 @@ export function CommentBox({
         onChange={(event) => setText(event.target.value)}
         data-testid="comment-text"
       />
-      <div className="flex gap-1.5">
-        <Button
-          size="sm"
-          disabled={!comment.text || composing}
-          onClick={() =>
-            void onSend(comment).then((sent) => {
-              if (sent) clear()
-            })
-          }
-          data-testid="comment-send"
-        >
-          <MessageSquarePlus />
-          {copy.fill}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!comment.text}
-          onClick={() => {
-            onComment(comment)
-            clear()
-          }}
-          data-testid="comment-add"
-        >
-          <Plus />
-          {copy.save}
-        </Button>
-      </div>
+      <Button size="sm" disabled={busy || !comment.text} onClick={save} data-testid="comment-add">
+        <Plus />
+        {copy.save}
+      </Button>
     </Field>
   )
 }

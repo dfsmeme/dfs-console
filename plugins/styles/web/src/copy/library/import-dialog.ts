@@ -5,7 +5,7 @@ export const importDialogCopy = bilingual({
     skipped: (n: number) => `原件跳过 ${n} 个条目：`,
     tooBig: (_000_000: string | number | null | undefined) => `压缩包最大 ${_000_000} MB`,
     pathHint: '工作台所在电脑上的完整路径',
-    handing: '正在开子对话交给助手…',
+    handing: '正在开子会话交给助手…',
     needZip: '需为 zip 压缩包',
     colon: '：',
     from: '从哪里导入',

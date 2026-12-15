@@ -38,20 +38,20 @@ describe('试听口播的一串', () => {
     expect(playableAfter(stops, 1, 1)).toBe(3)
     expect(playableAfter(stops, 3, 1)).toBeNull()
     expect(playableAfter(stops, 3, -1)).toBe(1)
-    expect(missingTakesText(stops)).toBe('第 2 条第 1 句、第 3 条第 2 句还没有录音段，跳过')
+    expect(missingTakesText(stops)).toBe('P02 第 1 句、P03 第 2 句还没有录音段，跳过')
   })
 
   it('一条里的只写第几句；一句的只有它自己', () => {
     expect(missingTakesText(takeStops(panels, { kind: 'panels', panels: ['p3'] }))).toBe('第 2 句还没有录音段，跳过')
     const one = takeStops(panels, { kind: 'line', panel: 'p1', line: 'b' })
     expect(one).toHaveLength(1)
-    expect(takesTitle(panels, { kind: 'line', panel: 'p1', line: 'b' }, one)).toBe('第 1 条 · 第 2 句的录音段')
+    expect(takesTitle(panels, { kind: 'line', panel: 'p1', line: 'b' }, one)).toBe('P01 · 第 2 句的录音段')
   })
 
   it('标题：几条写号码，全部是整份', () => {
     const all = { kind: 'panels', panels: ['p1', 'p2', 'p3'] } as const
     expect(takesTitle(panels, all, [])).toBe('试听口播 · 整份')
-    expect(takesTitle(panels, { kind: 'panels', panels: ['p3', 'p1'] }, [])).toBe('试听口播 · 第 1、3 条')
+    expect(takesTitle(panels, { kind: 'panels', panels: ['p3', 'p1'] }, [])).toBe('试听口播 · P01、P03')
   })
 
   it('一句都没有时没得听', () => {

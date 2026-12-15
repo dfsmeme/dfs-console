@@ -29,7 +29,7 @@ function listed(language: Language) {
   return withAgentLanguage(language, () => ({ tools: toolsFor() as Tool[], instructions: mcpInstructions() }))
 }
 
-describe('给助手的文字照对话的语言', () => {
+describe('给助手的文字照会话的语言', () => {
   it('中英两份的工具一样：名字、参数、必填、取值都对得上，只有说明的字不同', () => {
     const zh = listed('zh')
     const en = listed('en')

@@ -5,6 +5,7 @@ import { ENGINES } from './engines.ts'
 import { copyOf, EN_LENGTH_FACTOR, type Language, LocalizedText, localizedText, parseLanguage } from './i18n.ts'
 import { checkSettingValue, SettingDeclaration, type SettingValue } from './settings.ts'
 import { AgentSkillName, PLUGIN_STAGES_LIMIT, StageDeclaration, StageId } from './stages.ts'
+import { ViewParams } from './view.ts'
 
 export { AgentSkillName }
 
@@ -259,6 +260,80 @@ export const PluginSandbox = z.object({
   path: z.string().regex(/^[a-z][a-z0-9-]{0,31}\/$/, { error: () => copyOf(CONTRACTS_COPY).manifest.sandboxPath }),
 })
 
+export const PROJECT_ITEM_KINDS_LIMIT = 8
+export const PROJECT_ITEM_NAME_LIMIT = 8
+
+export const ItemKindId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
+
+export const ProjectItemKind = z.object({
+  id: ItemKindId,
+  name: localizedText(PROJECT_ITEM_NAME_LIMIT),
+  icon: PluginIcon.optional(),
+  key: WindowKeyName,
+  params: ViewParams.optional(),
+})
+
+export type ProjectItemKind = z.infer<typeof ProjectItemKind>
+
+const ProjectItemsUse = z.object({
+  path: RelativeUrlPath,
+  kinds: z
+    .array(ProjectItemKind)
+    .min(1)
+    .max(PROJECT_ITEM_KINDS_LIMIT)
+    .refine((kinds) => new Set(kinds.map((kind) => kind.id)).size === kinds.length, {
+      error: () => copyOf(CONTRACTS_COPY).manifest.itemKindRepeated,
+    }),
+  uses: z
+    .object({
+      path: RelativeUrlPath,
+      kinds: z.array(ItemKindId).min(1).max(PROJECT_ITEM_KINDS_LIMIT),
+      projects: z.enum(['all', 'own']).default('all'),
+    })
+    .optional(),
+})
+
+export const VIEW_PLACES_LIMIT = 12
+
+export const ViewPlace = z.object({
+  key: WindowKeyName,
+  with: z.array(WindowKeyName).max(4).default([]),
+})
+
+export type ViewPlace = z.infer<typeof ViewPlace>
+
+const ViewPlaces = z
+  .array(ViewPlace)
+  .max(VIEW_PLACES_LIMIT)
+  .refine((places) => new Set(places.map((place) => place.key)).size === places.length, {
+    error: () => copyOf(CONTRACTS_COPY).manifest.placeRepeated,
+  })
+
+export const FILE_ACTIONS_LIMIT = 4
+export const FILE_ACTION_NAME_LIMIT = 8
+
+export const FileActionId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
+
+export const FileAction = z.object({
+  id: FileActionId,
+  name: localizedText(FILE_ACTION_NAME_LIMIT),
+  icon: PluginIcon.optional(),
+  extensions: z.array(FileExtension).min(1).max(WINDOW_FILE_EXTENSIONS_LIMIT),
+})
+
+export type FileAction = z.infer<typeof FileAction>
+
+const FileActionsUse = z.object({
+  path: RelativeUrlPath,
+  actions: z
+    .array(FileAction)
+    .min(1)
+    .max(FILE_ACTIONS_LIMIT)
+    .refine((actions) => new Set(actions.map((action) => action.id)).size === actions.length, {
+      error: () => copyOf(CONTRACTS_COPY).manifest.fileActionRepeated,
+    }),
+})
+
 export const PluginManifest = z
   .object({
     id: PluginId,
@@ -267,6 +342,22 @@ export const PluginManifest = z
     icon: PluginIcon.optional(),
     scope: PluginScope,
     sidebar: SidebarEntry.optional(),
+    workspace: z
+      .object({
+        order: z.number().int().nonnegative().optional(),
+        library: LocalizedText.optional(),
+        page: LocalizedText.optional(),
+        content: z
+          .object({
+            name: LocalizedText,
+            icon: PluginIcon.optional(),
+            params: ViewParams.optional(),
+            items: ItemKindId.optional(),
+          })
+          .optional(),
+        pick: ViewParams.optional(),
+      })
+      .optional(),
     panel: z.boolean().default(true),
     command: Command,
     health: RelativeUrlPath,
@@ -278,6 +369,9 @@ export const PluginManifest = z
     projectDelete: RelativeUrlPath.optional(),
     storage: StorageUse.optional(),
     events: EventsUse.optional(),
+    items: ProjectItemsUse.optional(),
+    places: ViewPlaces.default([]),
+    fileActions: FileActionsUse.optional(),
     sandbox: PluginSandbox.optional(),
     settings: PluginSettingDeclarations.default([]),
     settingsPath: RelativeUrlPath.optional(),
@@ -311,6 +405,17 @@ export const PluginManifest = z
           message: copyOf(CONTRACTS_COPY).manifest.flowStage,
         })
     })
+    const contentItems = manifest.workspace?.content?.items
+    if (contentItems && !manifest.items?.kinds.some((kind) => kind.id === contentItems))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['workspace', 'content', 'items'],
+        message: copyOf(CONTRACTS_COPY).manifest.contentItems(contentItems),
+      })
+    if (manifest.items && !manifest.panel)
+      ctx.addIssue({ code: 'custom', path: ['items'], message: copyOf(CONTRACTS_COPY).manifest.panelItems })
+    if (manifest.places.length && !manifest.panel)
+      ctx.addIssue({ code: 'custom', path: ['places'], message: copyOf(CONTRACTS_COPY).manifest.panelPlaces })
     if (manifest.climb?.window && !manifest.windows.some((window) => window.id === manifest.climb?.window))
       ctx.addIssue({
         code: 'custom',

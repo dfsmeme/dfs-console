@@ -9,7 +9,8 @@
     "./local-cache": "./src/local-cache.ts",
     "./desktop": "./src/desktop.ts",
     "./process": "./src/process.ts",
-    "./uploads": "./src/uploads.ts"
+    "./uploads": "./src/uploads.ts",
+    "./socket-requests": "./src/socket-requests.ts"
   },
   "scripts": {
     "dev": "vitest",

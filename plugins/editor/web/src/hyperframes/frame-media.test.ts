@@ -89,6 +89,14 @@ describe('隔离框交上来的素材', () => {
     ])
   })
 
+  it('隔离框保持已借用的版本直到原文件变化', () => {
+    const versions = new FrameVersions()
+    versions.note({ 'a.mov': 'asset-a' })
+    expect(versions.note({ 'a.mov': 5, 'b.mov': 5 })).toEqual(['b.mov'])
+    expect(versions.all()).toEqual({ 'a.mov': 'asset-a', 'b.mov': 5 })
+    expect(versions.note({ 'a.mov': 6 }, true)).toEqual(['a.mov'])
+  })
+
   it('版本号只记变了的，回变了哪些', () => {
     const versions = new FrameVersions()
     expect(versions.note({ 'a.mp4': 2, '../x': 3 })).toEqual(['a.mp4'])

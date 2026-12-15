@@ -11,7 +11,7 @@ export const engineScaffoldCopy = bilingual({
     failed: (what: string | number | null | undefined, reason: string | number | null | undefined) =>
       `${what}失败：${reason}`,
     create: (value: string | number | null | undefined, engine: string | number | null | undefined) =>
-      `用 ${value} 创建 ${engine} 工程`,
+      `用 ${value} 创建 ${engine} 项目`,
     noMarker: (
       what: string | number | null | undefined,
       engineDir: string | number | null | undefined,
@@ -21,7 +21,7 @@ export const engineScaffoldCopy = bilingual({
       engine: string | number | null | undefined,
       width: string | number | null | undefined,
       height: string | number | null | undefined,
-    ) => `设置 ${engine} 工程的画幅（${width}×${height}）`,
+    ) => `设置 ${engine} 项目的画幅（${width}×${height}）`,
     noSize: (what: string | number | null | undefined, engineDir: string | number | null | undefined) =>
       `${what}失败：${engineDir}/index.html 里未找到 viewport、html 和 body 的宽高或根合成的 data-width、data-height`,
     noComposition: (what: string | number | null | undefined, engineDir: string | number | null | undefined) =>

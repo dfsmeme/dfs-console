@@ -257,6 +257,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
       const { dir } = project
       if (watching.has(slug)) continue
       const frame = openFrameMedia({
+        findPreview: context.findPreview,
         repoDir,
         project,
         settings,

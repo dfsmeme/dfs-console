@@ -9,7 +9,6 @@ import {
   finestSegmentAt,
   matchPanels,
   momentAt,
-  momentLines,
   outermostSequences,
   type PanelSpan,
   panelDetail,
@@ -23,7 +22,7 @@ import {
   segmentPlayAfterSeek,
 } from './panels'
 import { rulerMenuModel } from './ruler-menu-model'
-import { playToggle, rulerCount } from './ruler-toggle'
+import { playToggle } from './ruler-toggle'
 import { elementKey, type TimelineElement } from './sequences'
 
 const fps = 30
@@ -33,7 +32,7 @@ const code = (name: string, from: number, to: number, note: string | null = null
   to,
   note,
 })
-const brief = (id: string, name = '', voiceover = '', visual = '') => ({ id, name, voiceover, visual })
+const brief = (id: string, name = '', voiceover = '', visual = '') => ({ id, name, voiceover, visual, lines: [] })
 
 const panels = [brief('hook', '开场', '大家好\n今天讲', '桌面特写'), brief('demo'), brief('end', '收尾')]
 const board = (list: ReturnType<typeof brief>[], shots: ShotListShotBrief[] = []): EditorBoard => ({
@@ -77,9 +76,9 @@ describe('代码里的段对上分镜', () => {
       ['demo', 'demo', 2],
       ['extra', null, null],
     ])
-    expect(spans.map(panelLabel)).toEqual(['第 1 条', '第 2 条', 'extra'])
-    expect(panelTitle(hook)).toBe('第 1 条 开场')
-    expect(panelTitle(demo)).toBe('第 2 条')
+    expect(spans.map(panelLabel)).toEqual(['P01', 'P02', 'extra'])
+    expect(panelTitle(hook)).toBe('P01 开场')
+    expect(panelTitle(demo)).toBe('P02')
     expect(panelTitle(extra)).toBe('extra（不在分镜中）')
   })
 
@@ -101,8 +100,8 @@ describe('代码里的段对上分镜', () => {
   })
 
   it('停住看得到口播和画面描述，对不上的写明', () => {
-    expect(panelDetail(hook)).toEqual(['第 1 条分镜（分镜 ID hook）', '口播：大家好\n今天讲', '画面：桌面特写'])
-    expect(panelDetail(demo)).toEqual(['第 2 条分镜（分镜 ID demo）'])
+    expect(panelDetail(hook)).toEqual(['P01（分镜 ID hook）', '口播：大家好\n今天讲', '画面：桌面特写'])
+    expect(panelDetail(demo)).toEqual(['P02（分镜 ID demo）'])
     expect(panelDetail({ ...extra, note: '另有 2 个小元素' })).toEqual([
       '分镜表和镜头表中没有 ID 为 extra 的分镜或镜头',
       '另有 2 个小元素',
@@ -160,7 +159,7 @@ describe('分镜的标尺', () => {
 
   it('片段在哪几条', () => {
     expect(panelsOverlapping(spans, 100, 200).map((span) => span.code)).toEqual(['hook'])
-    expect(panelsText(panelsOverlapping(spans, 250, 650))).toBe('第 1 条 开场（hook） 至 extra（不在分镜中）（3 段）')
+    expect(panelsText(panelsOverlapping(spans, 250, 650))).toBe('P01 开场（hook） 至 extra（不在分镜中）（3 段）')
     expect(panelsText([])).toBeNull()
   })
 })
@@ -216,52 +215,44 @@ describe('分镜和镜头两层', () => {
       ['s4', 4, [2]],
       ['p3', null, [3]],
     ])
-    expect(shotSpans.map(panelLabel)).toEqual(['1', '2', 'x9', '3', '4', '第 3 条'])
-    expect(panelDetail(shotSpans[0] as PanelSpan)).toEqual([
-      '第 1 个镜头（镜头 ID s1）',
-      '第 1 条 开场',
-      '口播：大家好',
-    ])
-    expect(panelDetail(shotSpans[3] as PanelSpan)).toEqual(['第 3 个镜头（镜头 ID s3）', '跨第 1、2 条'])
+    expect(shotSpans.map(panelLabel)).toEqual(['S01', 'S02', 'x9', 'S03', 'S04', 'P03'])
+    expect(panelDetail(shotSpans[0] as PanelSpan)).toEqual(['S01（镜头 ID s1）', 'P01 开场', '口播：大家好'])
+    expect(panelDetail(shotSpans[3] as PanelSpan)).toEqual(['S03（镜头 ID s3）', '跨 P01、P02'])
   })
 
   it('上面一层一条分镜从它第一句所在的镜头画到最后一句所在的镜头，跨两条的镜头上各占一半', () => {
     const [top, bottom] = rulerRows(shotSpans)
     expect(top?.name).toBe('分镜')
     expect(top?.segments.map((segment) => [segment.label, segment.secondary, segment.from, segment.to])).toEqual([
-      ['第 1 条', '开场', 0, 300],
-      ['第 1 条', '开场', 360, 480],
-      ['第 2 条', null, 480, 700],
-      ['第 3 条', '收尾', 700, 900],
+      ['P01', '开场', 0, 300],
+      ['P01', '开场', 360, 480],
+      ['P02', null, 480, 700],
+      ['P03', '收尾', 700, 900],
     ])
-    expect(top?.segments[2]?.detail).toContain('第 3 个镜头 跨第 1、2 条')
+    expect(top?.segments[2]?.detail).toContain('S03 跨 P01、P02')
     expect(bottom?.name).toBe('镜头')
     expect(bottom?.segments.map((segment) => [segment.label, segment.missing, segment.open])).toEqual([
-      ['1', false, 's1'],
-      ['2', false, 's2'],
+      ['S01', false, 's1'],
+      ['S02', false, 's2'],
       ['x9', true, null],
-      ['3', false, 's3'],
-      ['4', false, 's4'],
+      ['S03', false, 's3'],
+      ['S04', false, 's4'],
     ])
-    expect(rulerCount(rulerRows(shotSpans))).toBe('4 条 · 4 个镜头 · 1 段未匹配')
   })
 
   it('代码里没有镜头时只有一层', () => {
     const rows = rulerRows(spans)
     expect(rows.map((row) => row.name)).toEqual(['分镜'])
-    expect(rows[0]?.segments.map((segment) => segment.label)).toEqual(['第 1 条', '第 2 条', 'extra'])
+    expect(rows[0]?.segments.map((segment) => segment.label)).toEqual(['P01', 'P02', 'extra'])
     expect(rulerRows([])).toEqual([])
-    expect(rulerCount(rulerRows(matchPanels([code('a', 0, 10)], null)))).toBe('1 段，不在分镜中')
   })
 
   it('卡片写第几个镜头、在哪条和时间点', () => {
     const moment = momentAt(shotSpans, 150, fps)
-    expect(moment.short).toBe('第 2 个镜头')
-    expect(momentLines(moment)).toEqual(['所在：第 2 个镜头（镜头 ID s2，第 1 条 开场）', '时间：0:05.00（第 150 帧）'])
-    expect(momentAt(shotSpans, 400, fps).where).toBe('第 3 个镜头（镜头 ID s3，跨第 1、2 条）')
-    expect(momentAt(shotSpans, 800, fps).where).toBe('第 3 条 收尾（分镜 ID p3，代码中未分镜头）')
+    expect(moment.short).toBe('S02')
+    expect(momentAt(shotSpans, 400, fps).where).toBe('S03（镜头 ID s3，跨 P01、P02）')
+    expect(momentAt(shotSpans, 800, fps).where).toBe('P03 收尾（分镜 ID p3，代码中未分镜头）')
     expect(momentAt(shotSpans, 320, fps).where).toBe('代码中的段 x9（不在分镜中）')
-    expect(momentLines(momentAt(shotSpans, 950, fps))).toEqual(['时间：0:31.20（第 950 帧）'])
   })
 })
 
@@ -283,12 +274,12 @@ describe('只播、循环一段', () => {
   })
 
   it('顶上的开关循环播放头所在最细的那段', () => {
-    expect(finestSegmentAt(rows, 150)?.label).toBe('2')
-    expect(finestSegmentAt(rows, 800)?.label).toBe('第 3 条')
+    expect(finestSegmentAt(rows, 150)?.label).toBe('S02')
+    expect(finestSegmentAt(rows, 800)?.label).toBe('P03')
     const off = playToggle(rows, null, () => 150)
-    expect([off.label, off.pressed, off.next()?.label]).toEqual(['循环当前镜头', false, '2'])
+    expect([off.label, off.pressed, off.next()?.label]).toEqual(['循环当前镜头', false, 'S02'])
     const on = playToggle(rows, { key: 's2@100', loop: false }, () => 150)
-    expect([on.label, on.pressed, on.next()]).toEqual(['仅播放 2', true, null])
+    expect([on.label, on.pressed, on.next()]).toEqual(['仅播放 S02', true, null])
   })
 
   it('右键菜单：跳到开头、仅播放、循环、在分镜中查看、爬坡', () => {

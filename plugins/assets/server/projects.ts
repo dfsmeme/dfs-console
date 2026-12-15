@@ -29,6 +29,7 @@ export class ProjectNames {
   readonly #fetch: typeof fetch
   readonly #now: () => number
   #labels = new Map<string, ProjectLabel>()
+  #dirs = new Map<string, string>()
   #known = false
   #loadedAt = 0
   #loading: Promise<void> | null = null
@@ -61,6 +62,7 @@ export class ProjectNames {
     this.#known = projects !== null
     if (!projects) return
     this.#labels = new Map(projects.map((project) => [project.id as string, projectLabel(project)]))
+    this.#dirs = new Map(projects.flatMap((project) => (project.dir ? [[project.id as string, project.dir]] : [])))
     this.#loadedAt = this.#now()
     this.#options.onLoaded?.(new Set(this.#labels.keys()), requestedAt)
   }
@@ -83,6 +85,15 @@ export class ProjectNames {
 
   label(projectId: string | null) {
     return projectId ? (this.#labels.get(projectId) ?? null) : null
+  }
+
+  async dirOf(projectId: string) {
+    await this.refresh()
+    if (!this.#dirs.has(projectId)) {
+      this.invalidate()
+      await this.refresh()
+    }
+    return this.#dirs.get(projectId) ?? null
   }
 
   async lookup() {

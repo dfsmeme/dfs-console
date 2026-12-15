@@ -90,7 +90,8 @@ function frameKey(type: FrameEventType, dir: string) {
 function siteEventOf(event: ServerEvent): ServerEvent | null {
   const dir = mediaSite().frameDir
   if (dir === null) return null
-  if (event.type === 'frame-public' && event.dir === dir) return { type: 'public', files: event.files }
+  if (event.type === 'frame-public' && event.dir === dir)
+    return { type: 'public', files: event.files, sourceChanged: event.sourceChanged }
   if (event.type === 'frame-compression' && event.dir === dir) return { type: 'compression', status: event.status }
   return null
 }
@@ -266,6 +267,14 @@ function enginePost<T>(path: string, body: unknown) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+export async function fetchVideoVersions() {
+  try {
+    const response = await fetch(mediaApiUrl('video-previews'), { signal: AbortSignal.timeout(4000) })
+    if (response.ok) return (await response.json()) as Record<string, string>
+  } catch {}
+  return {}
 }
 
 export function fetchHyperframes(slug: string) {

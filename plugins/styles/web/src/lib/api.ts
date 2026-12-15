@@ -1,19 +1,31 @@
-import { STYLES_API, type StyleBrief, type StyleTier } from '@dfs/contracts'
+import {
+  type AssignCollectionsBody,
+  type CollectionResponse,
+  type MainStyleChange,
+  type MainStyleResult,
+  STYLES_API,
+  type StyleBrief,
+  type StyleTier,
+} from '@dfs/contracts'
 import { openEventSocket } from '@dfs/ui/lib/event-socket'
 import { useEffect, useState } from 'react'
 import type {
   CompareResponse,
   CurationResponse,
   CurationThreadResult,
+  DeleteItem,
+  DeleteItemsResponse,
   DraftResult,
   DraftThread,
   HistoryResponse,
   ImportChoice,
   ImportResult,
+  LibraryResponse,
   MaterialFile,
   MaterialText,
   NewStyleBody,
   PackageResult,
+  ProjectStyleResponse,
   ProposalResult,
   ProposalStatus,
   ProposalsResponse,
@@ -21,7 +33,6 @@ import type {
   ServerEvent,
   StagesResponse,
   StyleResult,
-  StylesResponse,
   UpdateBody,
   UsesResponse,
 } from '../../../shared/api'
@@ -47,7 +58,33 @@ const draftPath = (id: string) => `api/drafts/${encodeURIComponent(id)}`
 const draftFilePath = (id: string, side: FileSide, path: string) => `${draftPath(id)}/files/${side}/${encodePath(path)}`
 const examplePath = (id: string, example: string) => `${item(id)}/examples/${encodeURIComponent(example)}`
 
-export const fetchLibrary = (signal?: AbortSignal) => getJson<StylesResponse>(STYLES_API.list, signal)
+export const fetchLibrary = (signal?: AbortSignal) => getJson<LibraryResponse>('api/library', signal)
+
+export const fetchUses = (signal?: AbortSignal) => getJson<UsesResponse>('api/library/uses', signal)
+
+export const fetchProjectStyle = (project: string, owner: string, signal?: AbortSignal) =>
+  getJson<ProjectStyleResponse>(`api/project-style?${new URLSearchParams({ project, owner })}`, signal)
+
+export const setProjectStyle = (project: string, owner: string, change: MainStyleChange) =>
+  sendJson<MainStyleResult>('POST', `api/project-style?${new URLSearchParams({ project, owner })}`, change)
+
+export const favoriteItems = (ids: readonly string[], favorite: boolean) =>
+  sendJson<{ ok: true }>('POST', 'api/library/favorite', { ids, favorite })
+
+export const deleteItems = (items: readonly DeleteItem[]) =>
+  sendJson<DeleteItemsResponse>('POST', 'api/library/delete', { items })
+
+export const createCollection = (name: string) => sendJson<CollectionResponse>('POST', 'api/collections', { name })
+
+const collectionPath = (id: string) => `api/collections/${encodeURIComponent(id)}`
+
+export const renameCollection = (id: string, name: string) =>
+  sendJson<CollectionResponse>('PATCH', collectionPath(id), { name })
+
+export const deleteCollection = (id: string) => sendJson<{ ok: true }>('DELETE', collectionPath(id))
+
+export const assignCollections = (body: AssignCollectionsBody) =>
+  sendJson<CollectionResponse>('POST', 'api/collections/assign', body)
 
 export const fetchStyle = (id: string, signal?: AbortSignal) => getJson<StyleResult>(item(id), signal)
 
@@ -58,9 +95,6 @@ export const createStyle = (body: NewStyleBody) => sendJson<StyleResult>('POST',
 export const saveStyle = (id: string, body: UpdateBody) => sendJson<StyleResult>('PUT', item(id), body)
 
 export const copyStyle = (id: string) => sendJson<StyleResult>('POST', `${item(id)}/copy`)
-
-export const deleteStyle = (id: string, version: number) =>
-  sendJson<StyleResult>('DELETE', `${item(id)}?version=${version}`)
 
 export const saveCover = (id: string, file: Blob, version: number) =>
   sendFile<StyleResult>('PUT', `${cover(id)}?version=${version}`, file)
@@ -131,8 +165,6 @@ export const importPackage = (file: File, name: string, onProgress: (share: numb
 
 export const importFolder = (path: string, name: string) =>
   sendJson<ImportResult>('POST', 'api/imports/folder', { path, name })
-
-export const fetchUses = (id: string, signal?: AbortSignal) => getJson<UsesResponse>(`${item(id)}/uses`, signal)
 
 export const fetchHistory = (id: string, signal?: AbortSignal) =>
   getJson<HistoryResponse>(`${item(id)}/versions`, signal)

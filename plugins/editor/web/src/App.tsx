@@ -15,7 +15,7 @@ import { Editor } from '@/editor/editor'
 import { watchHotFailures } from '@/editor/hot-failures'
 import { LocatedError } from '@/editor/located-error'
 import { versionHint } from '@/editor/version-hint'
-import { fetchProject, fetchSettings, serverEvent, useServerEvent } from '@/lib/api'
+import { fetchProject, fetchSettings, fetchVideoVersions, serverEvent, useServerEvent } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
 import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
@@ -46,6 +46,7 @@ function describeError(error: unknown) {
 const PUBLIC_SNAPSHOT_WAIT_MS = 3000
 
 async function boot(): Promise<BootState> {
+  const videos = fetchVideoVersions()
   const publicSnapshot = serverEvent('public', PUBLIC_SNAPSHOT_WAIT_MS)
   let response: Awaited<ReturnType<typeof fetchProject>>
   let settings: EditorSettings
@@ -67,6 +68,7 @@ async function boot(): Promise<BootState> {
   const original = settings.previewSource === 'original'
   const published = await publicSnapshot
   if (published) notePublicChange(published.files)
+  notePublicChange(await videos)
   await startLocalCache(remotionSite(project), settings)
   watchHotFailures(project.repoDir)
   try {

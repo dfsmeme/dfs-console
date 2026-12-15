@@ -19,3 +19,7 @@ export function originText(
   if (asset.projectId) return projectText(asset.projectName, namesKnown)
   return asset.imported ? IMPORTED_ORIGIN() : DIRECT_ORIGIN()
 }
+
+export function usingProjectText(name: string | null, namesKnown: boolean) {
+  return name ?? (namesKnown ? copyOf(projectTextCopy).unlistedProject : UNKNOWN_PROJECT())
+}

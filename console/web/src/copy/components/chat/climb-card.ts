@@ -24,7 +24,7 @@ export const climbCardCopy = bilingual({
     deleteOthers: '删除其余几轮',
     deleteOthersTitle: '删除其余几轮和工作树？',
     worktreeGone: (branch: string | number | null | undefined) => `工作树 ${branch} 和各轮的检出将被删除，`,
-    notMerged: '挑的一轮尚未合回工程，',
+    notMerged: '挑的一轮尚未合回项目，',
     cantUndo: '无法恢复',
     cancel: '取消',
     remove: '删除',

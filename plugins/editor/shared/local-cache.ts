@@ -47,12 +47,17 @@ export function isWantMessage(value: unknown): value is WantMessage {
   return message?.type === LOCAL_CACHE_WANT && typeof message.url === 'string'
 }
 
-export function servesVersion(file: { complete: boolean; version: string | null }, version: string | null) {
-  return file.complete && file.version === version
+export function isBorrowedVersion(version: string | null) {
+  return version?.startsWith('asset-') ?? false
 }
 
-export function isCompressionPending(headers: Headers) {
-  return headers.get(COMPRESSED_HEADER) === COMPRESSION_PENDING
+export function servesVersion(file: { complete: boolean; version: string | null }, version: string | null) {
+  return !isBorrowedVersion(version) && file.complete && file.version === version
+}
+
+export function isTransientMedia(headers: Headers) {
+  const state = headers.get(COMPRESSED_HEADER)
+  return state === COMPRESSION_PENDING || state === 'borrowed'
 }
 
 export function keptHeaders(headers: Headers) {

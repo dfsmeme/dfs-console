@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import type { AssetCard, AssetCardResponse } from '@dfs/contracts'
+import { ASSET_API, type AssetCard, type AssetCardResponse, AssetContent } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AssetList,
@@ -27,6 +27,7 @@ const seenIds: string[] = []
 const hostCalls: { projectId: string | null; pluginId: string; path: string; body: unknown }[] = []
 const published: ServerEvent[] = []
 let pullAnswer: unknown = { ok: true, path: 'resources/rec/r01.mov', added: false, pulled: true }
+let removeAnswer: unknown = null
 let removedProjects = 0
 
 beforeEach(() => {
@@ -71,6 +72,7 @@ beforeEach(() => {
               device: statSync(scratch.dir).dev,
             }),
           )
+        if (path.endsWith('/remove')) return new Response(JSON.stringify(removeAnswer))
         if (path.endsWith('?wait=1')) return new Response(JSON.stringify(pullAnswer))
         return new Response(JSON.stringify({ ok: true, path: 'resources/rec/r01.mov', added: true, pulled: false }))
       },
@@ -144,6 +146,30 @@ describe('素材的接口', () => {
     expect(await (await app.request(`/api/assets/${id}`)).json()).toEqual({ asset: null })
   })
 
+  it('项目内容：只列这个项目的，改名后跟着变；在库里还在就找得到，引用卡片带编号', async () => {
+    const id = await uploadOne('河岸环境声.wav')
+    const other = await createUpload('别处.mov', 'other')
+    await uploads.append(other.session.id, 0, chunks('other'))
+    const ask = async (body: object) => (await json('POST', '/api/items', body)).json()
+    const find = { action: 'find', query: '', kind: null, limit: 50 }
+    expect(await ask({ ...find, projectId: PROJECT })).toMatchObject({
+      kinds: [{ id: 'asset', total: 1, count: 1 }],
+      items: [{ kind: 'asset', id, name: '河岸环境声.wav' }],
+    })
+    await json('PATCH', `/api/assets/${id}`, { name: '桥上的风' })
+    const refs = [
+      { kind: 'asset', id },
+      { kind: 'asset', id: 'ast_01ARYZ6S41TSV4RRFFQ69G5FAV' },
+    ]
+    expect(await ask({ action: 'resolve', projectId: 'prj_other', refs })).toMatchObject({
+      items: [{ id, name: '桥上的风' }],
+    })
+    expect(await ask({ action: 'cite', projectId: PROJECT, ref: refs[0] })).toMatchObject({
+      card: { handoff: `asset-${id}` },
+    })
+    expect(await ask({ action: 'cite', projectId: PROJECT, ref: refs[1] })).toEqual({ card: null })
+  })
+
   it('没传完的按批列出来，能取消', async () => {
     const created = await createUpload('big.mov', 'big', null, 100)
     const listed = (await (await app.request('/api/upload-batches')).json()) as UploadBatchesResponse
@@ -198,7 +224,7 @@ describe('家目录', () => {
   })
 })
 
-describe('和工程打交道', () => {
+describe('和项目打交道', () => {
   it('剪辑经工作台整份登记引用；浏览器直接调不行', async () => {
     const id = await uploadOne('r01.mov')
     const refs = { refs: [{ assetId: id, path: 'resources/rec/r01.mov' }] }
@@ -213,9 +239,14 @@ describe('和工程打交道', () => {
 
   it('给别的插件素材的本机路径，浏览器拿不到', async () => {
     const id = await uploadOne('r01.mov')
+    expect((await app.request(`/api/assets/${id}/words`)).status).toBe(403)
+    expect(await (await app.request(`/api/assets/${id}/words`, { headers: FROM_EDITOR })).json()).toEqual([])
     expect((await app.request(`/api/assets/${id}/content`)).status).toBe(403)
     const content = await (await app.request(`/api/assets/${id}/content`, { headers: FROM_EDITOR })).json()
     expect(content).toMatchObject({ asset: { id }, localPath: expect.stringContaining(scratch.dir) })
+    const url = `/${ASSET_API.contentByHash(AssetContent.parse(content).asset?.hash ?? '')}`
+    expect((await app.request(url)).status).toBe(403)
+    expect(await (await app.request(url, { headers: FROM_EDITOR })).json()).toEqual(content)
   })
 
   it('按 ID 一次查几个素材的摘要，没有的是 null', async () => {
@@ -252,7 +283,7 @@ describe('和工程打交道', () => {
     expect(removedProjects).toBeGreaterThan(0)
   })
 
-  it('加到当前工程：转给这个项目的剪辑写素材清单', async () => {
+  it('加到当前项目：转给这个项目的剪辑写素材清单', async () => {
     const id = await uploadOne('r01.mov')
     const answer = await (
       await json('POST', `/api/assets/${id}/add-to-project`, { projectId: PROJECT, path: 'resources/rec/a.mov' })
@@ -270,7 +301,7 @@ describe('和工程打交道', () => {
     })
   })
 
-  it('加到当前工程时同名的已经在了：把替换还是另存的选择转给剪辑，别的值不转', async () => {
+  it('加到当前项目时同名的已经在了：把替换还是另存的选择转给剪辑，别的值不转', async () => {
     const id = await uploadOne('r01.mov')
     for (const conflict of ['replace', 'rename', 'overwrite']) {
       await json('POST', `/api/assets/${id}/add-to-project`, {
@@ -294,7 +325,23 @@ describe('和工程打交道', () => {
     ])
   })
 
-  it('加到当前工程前问剪辑这个项目的工程放素材的地方和清单里已有的路径', async () => {
+  it('移出项目：转给这个项目的剪辑，没给路径不转', async () => {
+    const id = await uploadOne('r01.mov')
+    removeAnswer = { ok: true, path: 'references/r01.mov', file: 'kept' }
+    const ask = async (body: unknown) => (await json('POST', `/api/assets/${id}/remove-from-project`, body)).json()
+    expect(await ask({ projectId: PROJECT, path: 'references/r01.mov' })).toEqual(removeAnswer)
+    expect(hostCalls.at(-1)).toEqual({
+      projectId: PROJECT,
+      pluginId: 'editor',
+      path: 'api/project-assets/remove',
+      body: { assetId: id, path: 'references/r01.mov' },
+    })
+    const asked = hostCalls.length
+    expect(await ask({ projectId: PROJECT })).toMatchObject({ ok: false })
+    expect(hostCalls).toHaveLength(asked)
+  })
+
+  it('加到当前项目前问剪辑这个项目放素材的地方和清单里已有的路径', async () => {
     expect(await (await app.request(`/api/asset-places?project=${PROJECT}`)).json()).toEqual({
       places: [{ engine: 'hyperframes', dir: 'hyperframe1', folder: 'hyperframe1/assets' }],
       current: 'hyperframe1',
@@ -306,7 +353,7 @@ describe('和工程打交道', () => {
     expect((await app.request('/api/asset-places')).status).toBe(400)
   })
 
-  it('加到当前工程时还没拉下来：接着等剪辑拉完，结果推给页面（拉下来了，或拉不下来的原因）', async () => {
+  it('加到当前项目时还没拉下来：接着等剪辑拉完，结果推给页面（拉下来了，或拉不下来的原因）', async () => {
     const id = await uploadOne('r02.mov')
     published.length = 0
     pullAnswer = { ok: true, path: 'resources/rec/r01.mov', added: false, pulled: true }

@@ -390,7 +390,7 @@ describe('Antigravity 的状态', () => {
   })
 })
 
-describe('Antigravity 的对话', () => {
+describe('Antigravity 的会话', () => {
   it('新会话带工作台说明、插件的 MCP 和只给这个会话的 skill 目录；按选的模型、强度、权限设好再发', async () => {
     const { agy, session, sessions } = openSession()
     await session.startTurn(turnRequest())
@@ -787,7 +787,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     expect(item?.type === 'tool' && JSON.parse(item.output)).toMatchObject({ you: { threadId: 'thr_recorded' } })
   })
 
-  it('派子任务：条目是 console/delegate_task，输入带 task，返回带子对话的 threadId，界面能认成子任务卡片', async () => {
+  it('派子任务：条目是 console/delegate_task，输入带 task，返回带子会话的 threadId，界面能认成子任务卡片', async () => {
     outputFile(mcpFixture.outputs.delegate_task as string)
     const args = { isolation: 'shared', task: '设计第 5–8 条' }
     const { items } = await replayCall('full-access', mcpMessages({ name: 'delegate_task', args }))

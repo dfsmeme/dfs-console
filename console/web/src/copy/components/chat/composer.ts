@@ -2,6 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const composerCopy = bilingual({
   zh: {
+    add: '添加',
+    cite: '引用当前内容',
     stopping: '正在停止…',
     stopTurnEsc: '停止本轮（Esc）',
     stoppingShort: '正在停止…',
@@ -42,6 +44,8 @@ export const composerCopy = bilingual({
     send: '发送',
   },
   en: {
+    add: 'Add',
+    cite: 'Reference current selection',
     stopping: 'Stopping…',
     stopTurnEsc: 'Stop this turn (Esc)',
     stoppingShort: 'Stopping…',
@@ -50,9 +54,9 @@ export const composerCopy = bilingual({
     recheck: 'Check again',
     disabledCantSend: (name: string | number | null | undefined) => `${name} is turned off and can't send`,
     disabled: (name: string | number | null | undefined) => `${name} is turned off`,
-    sendWill: 'Sending will',
-    skipQuestions: 'skip the questions',
-    declineStep: 'decline this step',
+    sendWill: 'Sending ',
+    skipQuestions: 'skips questions',
+    declineStep: 'declines this step',
     steerAfterApprove: 'Send as an interjection after approval',
     choose: 'Choose again',
     writtenBefore: 'This was written before the approval request. Sending declines the step',

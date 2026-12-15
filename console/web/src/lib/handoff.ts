@@ -12,6 +12,8 @@ import { handoffCopy } from '../copy/lib/handoff'
 import type { ViewCompose } from './view-bridge'
 
 export interface HandoffDraft {
+  source?: ViewCompose['source']
+  preview?: ViewCompose['preview']
   key: string
   title: string
   text: string
@@ -43,6 +45,8 @@ export function handoffDraft(compose: ViewCompose, key: string): HandoffDraft {
   const firstLine = text.split('\n')[0]?.trim() ?? ''
   const title = compose.title?.trim() || (compose.pick ? pickLabel(compose.pick) : clip(firstLine, FALLBACK_TITLE_MAX))
   return {
+    ...(compose.source ? { source: compose.source } : {}),
+    ...(compose.preview ? { preview: compose.preview } : {}),
     key,
     title,
     text,
@@ -93,7 +97,7 @@ export function removeDraftLine(text: string, draft: string) {
 }
 
 export function textAfterSend(current: string, sent: string) {
-  return current.startsWith(sent) ? current.slice(sent.length).replace(/^\s+/, '') : ''
+  return current !== sent && current.startsWith(sent) ? current.slice(sent.length).replace(/^\s+/, '') : current
 }
 
 export interface CardImages {
@@ -146,6 +150,8 @@ export interface Outgoing {
 
 function cardInput(card: HandoffDraft, images: CardImages, words: string): HandoffCardInput {
   return {
+    ...(card.source ? { source: card.source } : {}),
+    ...(card.preview ? { preview: card.preview } : {}),
     title: card.title,
     text: card.text,
     ...(card.pick ? { pick: card.pick } : {}),
@@ -171,6 +177,8 @@ export function outgoingMessage(cards: HandoffDraft[], text: string): Outgoing |
 type UserItem = Extract<ThreadItem, { type: 'user' }>
 
 export interface ShownCard {
+  source?: ViewCompose['source']
+  preview?: ViewCompose['preview']
   key: string
   title: string
   text: string
@@ -182,6 +190,8 @@ export interface ShownCard {
 export function shownCards(item: UserItem): { cards: ShownCard[]; words: string } | null {
   if (item.cards?.length) {
     const cards = item.cards.map((card, index) => ({
+      ...(card.source ? { source: card.source } : {}),
+      ...(card.preview ? { preview: card.preview } : {}),
       key: `card-${index}`,
       title: card.title,
       text: card.text,

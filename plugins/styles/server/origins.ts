@@ -11,7 +11,7 @@ import {
 import type { CurationThreadState } from '../shared/api.ts'
 import { originsCopy } from './copy/origins.ts'
 import type { HostClient } from './host-client.ts'
-import { projectRef } from './uses.ts'
+import { projectName } from './uses.ts'
 
 export const ORIGIN_TIMEOUT_MS = 5000
 export const SNAPSHOT_TIMEOUT_MS = 60_000
@@ -62,7 +62,7 @@ export class HostOrigins implements Origins {
       const res = await this.#host.get(HOST_PROJECTS_PATH, { signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) })
       if (!res.ok) return null
       const project = HostProjects.parse(await res.json()).projects.find((item) => item.id === projectId)
-      return project ? projectRef(project).name : null
+      return project ? projectName(project).name : null
     } catch {
       return null
     }

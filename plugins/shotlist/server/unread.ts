@@ -18,7 +18,13 @@ function clipped(text: string) {
   return text.length > TEXT_LIMIT ? `${text.slice(0, TEXT_LIMIT)}…` : text
 }
 
-const SHOT_UNREAD: Record<string, UnreadField> = { lines: 'lines', seconds: 'seconds', html: 'frame' }
+const SHOT_UNREAD: Record<string, UnreadField> = {
+  lines: 'lines',
+  startText: 'lines',
+  panelId: 'lines',
+  seconds: 'seconds',
+  html: 'frame',
+}
 const MOTION_UNREAD: Record<string, UnreadField> = { text: 'text', from: 'range', to: 'range', effect: 'effect' }
 const UNREAD_ORDER: readonly UnreadField[] = ['lines', 'seconds', 'frame', 'text', 'range', 'effect']
 
@@ -36,7 +42,8 @@ export function shotUnread(was: ShotContent | null, now: ShotContent, lineText: 
   const before = shotContent(was)
   const after = shotContent(now)
   const text = (field: UnreadField, content: ShotContent): string | null => {
-    if (field === 'lines') return content.lines.map(lineText).join('')
+    if (field === 'lines')
+      return [content.panelId, content.lines.map(lineText).join(''), content.startText].filter(Boolean).join(' · ')
     if (field === 'seconds') return content.seconds === null ? '' : String(content.seconds)
     return null
   }

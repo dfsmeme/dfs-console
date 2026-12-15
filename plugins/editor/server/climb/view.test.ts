@@ -90,7 +90,7 @@ describe('剪辑里的爬坡对比', () => {
     expect(climbViews.variant('video')).toBeNull()
   })
 
-  it('不是这个仓库的目录、Remotion 工程、没有会话的请求都不播', async () => {
+  it('不是这个仓库的目录、Remotion 项目、没有会话的请求都不播', async () => {
     checkoutRoot = work
     expect(await (await play(climbViewRoutes(views()))).json()).toEqual({ error: ROOT_OUTSIDE() })
     target = { engine: 'remotion', dir: 'video' }

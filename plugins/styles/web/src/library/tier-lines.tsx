@@ -13,7 +13,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react'
 import { tiersCopy } from '../copy/library/tiers'
 
-const TIER_VARIANT = { must: 'warning', prefer: 'secondary', reference: 'outline' } as const
+export const TIER_VARIANT = { must: 'warning', prefer: 'secondary', reference: 'outline' } as const
 const LIST_MARK = /^([-*+] )/
 
 type Row = StyleTierItem & { key: number }

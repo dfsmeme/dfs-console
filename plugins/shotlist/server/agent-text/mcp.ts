@@ -4,12 +4,20 @@ type Text = string | number
 
 export const mcpText = bilingual({
   zh: {
+    startText: '接着前镜末句说时，首句写同一 ID，startText 抄从句中开始的几个原字，在这句里要唯一。整句不写，null 清除',
+    panelId: '仅无口播镜头可指定分镜 ID（纯画面请指定）。默认跟前镜末条，片头跟后镜首条。null 恢复默认',
+    also: '一并调整其他镜头的句引用、起点或空拍归属，每镜写一次，整组校验、一起保存',
+    duplicate: (id: Text) => `镜头 ${id} 重复，每镜只写一次`,
+    start: '起点对不上，请重新抄句中起点',
+    ambiguous: '起点对不上，出现多次，请多写几个字',
+    panel: '空拍分镜对不上，请重选 panelId',
+    emptyPanels: '这些分镜既没口播也没镜头，用 panelId 指定空拍归属',
     serverTitle: '镜头表',
     version: '你读到的 version，对不上就不写',
     after: '接在哪个镜头后面；null 最前，不写最后',
     shotId: '镜头 ID（字母、数字、-、_）；不写自动取 s1、s2…',
     lines:
-      '对着的口播句：句 ID（get_shot_list 的 script）或原样的句子，连续、按先后，一句只落在一个镜头；没有口播写 []',
+      '对着的口播句：句 ID（get_shot_list 的 script）或原样的句子，连续、按先后，相邻镜头接用同一句要给 startText；没有口播写 []',
     seconds: '没有口播时这个镜头的秒数；有口播时不写',
     html: '关键帧 HTML，格式见 add_shots 的说明',
     motionId: '动效 ID（字母、数字、-、_）；不写自动取 m1、m2…',
@@ -23,7 +31,7 @@ export const mcpText = bilingual({
     getShots: (limit: Text) => `读几个镜头的全部内容，含关键帧 HTML 和用到的素材；一次最多 ${limit} 个。`,
     addShots: (format: string) =>
       `加镜头，按给的先后接在 after 后面。每个镜头对着连续的几句口播（可以跨分镜），没有口播的写 seconds。\n${format}`,
-    updateShot: '改一个镜头，没给的不动。',
+    updateShot: '改镜头，没给的不动。重分口播可用 also 同时改相关镜头。',
     arrange:
       '挪镜头（move：id 写镜头，after 写接在哪个镜头后面，null 最前），或删镜头、动效（remove：id 删一个；ids 一次删一组镜头和动效，整组成功或整组不写）。删了动效起或止的镜头，范围缩到还在的那一头。删掉的 ID 不再用。',
     arrangeId: '要挪或删的镜头、动效的 ID',
@@ -44,7 +52,7 @@ export const mcpText = bilingual({
     noTool: (name: Text) => `没有工具 ${name}`,
     noShot: (id: Text) => `镜头表里没有镜头 ${id}`,
     noTarget: (id: Text) => `镜头表里没有镜头或动效 ${id}，分镜表里也没有这条分镜`,
-    noShotsIn: (id: Text) => `分镜 ${id} 还没有落进镜头的句子`,
+    noShotsIn: (id: Text) => `分镜 ${id} 还没有镜头，纯画面用 panelId 指定`,
     badAction: (actions: Text) => `action 只能是 ${actions}`,
     moveMotion: '动效不用挪：改 from、to 换它挂的镜头',
     more: (ids: Text) => `还有 ${ids}，接着读`,
@@ -56,6 +64,8 @@ export const mcpText = bilingual({
     lookMissing: (items: Text) => `；缺素材：${items}`,
     missingItem: (ref: Text, missing: Text) => `${ref}：${missing}`,
     noFrame: (head: Text) => `${head}：还没有关键帧`,
+    notLoaded: (head: Text, materials: string) =>
+      `${head}。这张没加载完${materials ? `（${materials}）` : ''}，图上的空白不是画面稿的问题，别照它改；过一会儿再看这个镜头`,
     lookAgain: '照 skill『做设计』（shotlist-design）的「自查」一条条查，有一张不合格就改好再看。',
     drawnNext:
       '画了关键帧：照 skill『做设计』（shotlist-design）的「自查」用 look_at_keyframes 自查；接力要截完图才算得出，look_at_keyframes 会写看的几个镜头之间接没接上',
@@ -94,15 +104,26 @@ export const mcpText = bilingual({
     keptNone: '没有一路留着的块',
     relayHead: '接力：',
     colon: '：',
-    noSeconds: (seconds: Text) => `这几个镜头没有口播也没写秒数，按 ${seconds} 秒估：用 update_shot 写上 seconds`,
+    noSeconds: (seconds: Text) =>
+      `这几个镜头没有口播也没写秒数，按 ${seconds} 秒估：先核对动效和口播，接用口播补 lines 和起点，确实无口播才写 seconds`,
   },
   en: {
+    startText:
+      'To continue the previous shot’s last line, repeat its ID first and copy unique opening words from within it. Omit for whole lines, null to clear',
+    panelId:
+      'Silent shots only. Specify the panel ID for a visual-only panel. Defaults to the previous last panel or the next first panel at the beginning. Null resets',
+    also: 'Adjust other shots’ lines, starts or silent panel assignments atomically. Include each shot once',
+    duplicate: (id: Text) => `Include shot ${id} only once`,
+    start: 'Start no longer matches. Copy the opening words again',
+    ambiguous: 'Ambiguous start. Copy more words',
+    panel: 'Silent panel missing. Choose a new panelId',
+    emptyPanels: 'These panels have neither lines nor shots. Assign silent shots with panelId',
     serverTitle: 'Shot list',
     version: "The version you read; the write is refused if it doesn't match",
     after: 'The shot to insert after; null for first, omit for last',
     shotId: 'Shot ID (letters, digits, - and _); omit to get s1, s2…',
     lines:
-      'The voiceover lines this shot covers: line IDs (script in get_shot_list) or the exact sentences, contiguous and in order; each line goes in one shot only. [] for no voiceover',
+      'The voiceover lines this shot covers: line IDs (script in get_shot_list) or the exact sentences, contiguous and in order; use startText to continue a line across adjacent shots. [] for no voiceover',
     seconds: 'Seconds for a shot with no voiceover; omit when it has voiceover',
     html: 'Keyframe HTML, in the format described in add_shots',
     motionId: 'Motion ID (letters, digits, - and _); omit to get m1, m2…',
@@ -118,7 +139,7 @@ export const mcpText = bilingual({
       `Read everything in some shots, including keyframe HTML and materials used; up to ${limit} at a time.`,
     addShots: (format: string) =>
       `Add shots, in the order given, after "after". Each shot covers contiguous voiceover lines (it may cross panels); a shot without voiceover gets seconds.\n${format}`,
-    updateShot: 'Edit one shot; fields left out stay as they are.',
+    updateShot: 'Edit a shot. Omitted fields stay unchanged. Use also to reassign related shots together.',
     arrange:
       "Move a shot (move: id is the shot, after is the shot to follow, null for first), or delete shots and motions (remove: id deletes one; ids deletes a group of shots and motions at once, all or nothing). Deleting a motion's first or last shot shrinks it to the end still there. Deleted IDs are never used again.",
     arrangeId: 'ID of the shot or motion to move or delete',
@@ -139,7 +160,7 @@ export const mcpText = bilingual({
     noTool: (name: Text) => `No tool ${name}`,
     noShot: (id: Text) => `No shot ${id} in the shot list`,
     noTarget: (id: Text) => `No shot or motion ${id} in the shot list, and no such panel in the storyboard`,
-    noShotsIn: (id: Text) => `No lines of panel ${id} are in a shot yet`,
+    noShotsIn: (id: Text) => `No shots for panel ${id} yet. Use panelId for a silent panel`,
     badAction: (actions: Text) => `action must be one of ${actions}`,
     moveMotion: "Motions aren't moved: change from and to to change the shots they span",
     more: (ids: Text) => `${ids} left; read them next`,
@@ -151,6 +172,8 @@ export const mcpText = bilingual({
     lookMissing: (items: Text) => `; missing materials: ${items}`,
     missingItem: (ref: Text, missing: Text) => `${ref}: ${missing}`,
     noFrame: (head: Text) => `${head}: no keyframe yet`,
+    notLoaded: (head: Text, materials: string) =>
+      `${head}. This one didn't finish loading${materials ? ` (${materials})` : ''}: blank areas aren't a problem in the keyframe, so don't edit because of them; look at this shot again in a moment`,
     lookAgain:
       'Go through "Self-check" in the skill "Design shots" (shotlist-design) item by item; if any frame fails, fix it and look again.',
     drawnNext:
@@ -195,6 +218,6 @@ export const mcpText = bilingual({
     relayHead: 'Relays:',
     colon: ': ',
     noSeconds: (seconds: Text) =>
-      `These shots have no voiceover and no seconds, so ${seconds} s is assumed: set seconds with update_shot`,
+      `These shots have no voiceover and no seconds, so ${seconds} s is assumed: check motions and speech first. Assign lines and starts for speech, seconds only for genuine silence`,
   },
 })

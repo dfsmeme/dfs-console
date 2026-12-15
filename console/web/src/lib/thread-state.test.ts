@@ -176,6 +176,10 @@ describe('补发', () => {
   })
   const say = (seq: number, itemId: string, text: string) =>
     item(seq, itemId, { type: 'assistant', text, streaming: false })
+  it('回复的时间取新一次事件，补发刷新也不改成现在', () => {
+    const state = applyMessages(EMPTY_THREAD, [say(1, 'msg', 'a'), say(2, 'msg', 'ab')])
+    expect(state.entries).toMatchObject([{ kind: 'item', at: 2 }])
+  })
   const events: ThreadEvent[] = [
     turnEvent(1, 'a', { type: 'started' }),
     item(2, 'u', { type: 'user', text: '改字幕' }),

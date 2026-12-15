@@ -9,7 +9,6 @@ import {
   labelAbove,
   layerDepthText,
   POPOVER_GAP,
-  pickHandoff,
   pickTitle,
   popoverPlacement,
   type SelectedLayer,
@@ -147,19 +146,6 @@ describe('发出去的选中信息', () => {
       box: { x: 1000, y: 80, width: 120, height: 90 },
     })
     expect(pick.components).toHaveLength(32)
-  })
-
-  it('交接卡片只放选中的位置、帧和截图，要改的那句进输入框', () => {
-    const pick = buildPick(composition, 12, layer)
-    const image = { data: 'AAAA', mimeType: 'image/jpeg' as const }
-    expect(pickHandoff(layer, '  把投流两个字改小\n', pick, image)).toEqual({
-      text: '选中 · <span>「投流」',
-      title: '选中 · <span>「投流」',
-      draft: '把投流两个字改小',
-      images: [image],
-      pick,
-    })
-    expect(pickHandoff(layer, '改小', pick, null).images).toEqual([])
   })
 
   it('位置简写成文件名和行号', () => {

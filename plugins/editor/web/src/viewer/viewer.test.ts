@@ -183,7 +183,7 @@ describe('片子里哪几处用了这个文件', () => {
 })
 
 describe('打开查看文件、跳回剪辑', () => {
-  it('打开：查看文件这种窗口，窗口键是工程路径，标题是文件名，图标按种类', () => {
+  it('打开：查看文件这种窗口，窗口键是项目路径，标题是文件名，图标按种类', () => {
     expect(viewerOpenRequest('remotion/public/clips/r01.mp4', 'video', { use: 'video|x|1|2@1', at: 2.34567 })).toEqual({
       plugin: 'editor',
       window: 'viewer',

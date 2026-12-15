@@ -15,12 +15,23 @@ import {
 } from './layout-prefs'
 
 describe('工作面板的宽度', () => {
-  it('默认占对话和工作面板合起来的 60%', () => {
-    expect(PANEL_DEFAULT_SHARE).toBe(0.6)
-    expect(panelWidth(PANEL_DEFAULT_SHARE, 1200)).toBe(720)
+  it('基准宽度保留项目栏和会话的空间', () => {
+    for (const [width, space, panel] of [
+      [1440, 1140, 809],
+      [1093, 843, 591],
+      [2560, 2260, 1820],
+    ] as const) {
+      expect(workspaceSpace(width, false)).toBe(space)
+      expect(panelWidth(PANEL_DEFAULT_SHARE, space)).toBe(panel)
+    }
   })
 
-  it('对话最窄 360：工作面板拖宽到对话剩 360 为止', () => {
+  it('默认占会话和工作面板合起来的 71%', () => {
+    expect(PANEL_DEFAULT_SHARE).toBe(0.71)
+    expect(panelWidth(PANEL_DEFAULT_SHARE, 1200)).toBe(852)
+  })
+
+  it('会话最窄 252：工作面板拖宽到会话剩 252 为止', () => {
     expect(clampPanelWidth(2000, 1200)).toBe(1200 - CHAT_MIN_WIDTH)
     expect(panelWidth(0.95, 1200)).toBe(1200 - CHAT_MIN_WIDTH)
   })
@@ -30,16 +41,16 @@ describe('工作面板的宽度', () => {
     expect(panelWidth(0.1, 1200)).toBe(PANEL_MIN_WIDTH)
   })
 
-  it('两边的最窄放不下时先保对话，工作面板拿剩下的', () => {
+  it('两边的最窄放不下时先保会话，工作面板拿剩下的', () => {
     expect(clampPanelWidth(600, 712)).toBe(712 - CHAT_MIN_WIDTH)
     expect(panelWidth(PANEL_DEFAULT_SHARE, 712)).toBe(712 - CHAT_MIN_WIDTH)
-    expect(clampPanelWidth(600, 300)).toBe(0)
+    expect(clampPanelWidth(600, 300)).toBe(48)
   })
 
   it('记下的是比例：拖到的宽度换成占比，换回来是同样的宽度', () => {
     expect(shareOf(600, 1200)).toBe(0.5)
     expect(panelWidth(shareOf(600, 1200), 1200)).toBe(600)
-    expect(shareOf(2000, 1200)).toBe(0.7)
+    expect(shareOf(2000, 1200)).toBe(0.79)
     expect(shareOf(500, 0)).toBe(PANEL_DEFAULT_SHARE)
   })
 
@@ -70,17 +81,17 @@ describe('存在本机的值', () => {
 
 describe('workspaceSpace', () => {
   it('窗口宽度去掉侧栏，侧栏收起时多出来', () => {
-    expect(workspaceSpace(1440, false)).toBe(1440 - 240)
-    expect(workspaceSpace(1440, true)).toBe(1440 - 56)
+    expect(workspaceSpace(1440, false)).toBe(1440 - 300)
+    expect(workspaceSpace(1440, true)).toBe(1440 - 60)
   })
 })
 
 describe('sidebarCrowded', () => {
-  it('侧栏展开时放不下对话 360 加工作面板 640（窗口窄于 1240）就让侧栏收起', () => {
+  it('侧栏展开时放不下会话 252 加工作面板 480（窗口窄于 982）就让侧栏收起', () => {
     expect(sidebarCrowded(1440)).toBe(false)
-    expect(sidebarCrowded(1240)).toBe(false)
-    expect(sidebarCrowded(1239)).toBe(true)
-    expect(sidebarCrowded(1024)).toBe(true)
+    expect(sidebarCrowded(982)).toBe(false)
+    expect(sidebarCrowded(981)).toBe(true)
+    expect(sidebarCrowded(1093)).toBe(false)
   })
 })
 
@@ -91,7 +102,7 @@ describe('sidebarCollapsed', () => {
     expect(sidebarCollapsed(false, false, false)).toBe(false)
   })
 
-  it('会挤到对话和工作面板时一律收起，记下的是展开也一样；这时点展开只临时展开', () => {
+  it('会挤到会话和工作面板时一律收起，记下的是展开也一样；这时点展开只临时展开', () => {
     expect(sidebarCollapsed(false, true, false)).toBe(true)
     expect(sidebarCollapsed(null, true, false)).toBe(true)
     expect(sidebarCollapsed(true, true, true)).toBe(false)

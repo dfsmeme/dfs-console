@@ -2,29 +2,33 @@ import { bilingual } from '@dfs/contracts'
 
 export const conversationsCopy = bilingual({
   zh: {
+    staleRecovery: '会话状态已变化，请核对最新进度后再发送。',
+    missingAttachment: '新会话没有之前的附件。请补上需要的附件，或说明可以省略哪些，再发送。',
+    uncertainAction: '上次操作的结果不明确。请先核实，并在消息里说明已做了什么和还需做什么。',
+    missingGoal: '没有足够的任务说明，请在输入框补充目标后发送。',
     restartTurn: '工作台已重启，本轮未完成',
     restartApproval: '工作台已重启，之前等待批准或回答的请求已作废，如需继续请重新发送消息',
     shutdown: '工作台已退出',
     undoConflict: '撤销失败：本轮修改的位置之后又被修改，请先手动处理以下位置再撤销',
     turnBusy: '本轮尚未结束，请先停止或等待完成',
-    projectClosing: '此工程正在删除',
+    projectClosing: '此项目正在删除',
     steerBusy: '上一条插话尚未送达，请稍后再发送',
     imageType: '图片仅支持 JPEG、PNG、WebP',
     emptyMessage: '消息不能为空',
     emptyTitle: '标题不能为空',
-    cardNoTurn: '对话未开始，无法添加卡片',
+    cardNoTurn: '会话未开始，无法添加卡片',
     worktreeLeftover: '工作树中有未合并的提交或未提交的改动，确认后再删除',
     undoKeep: '要保留的文件不在本轮修改者不明的文件中',
     undoConfirm: '本轮之后以下位置又被修改，撤销会将其一并恢复到本轮开始前的状态，之后的修改不会保留',
     busyProject: (busyCount: string | number | null | undefined, value: string | number | null | undefined) =>
-      `有 ${busyCount} 个对话正在运行或等待批准，请先停止：${value}`,
+      `有 ${busyCount} 个会话正在运行或等待批准，请先停止：${value}`,
     providerDisabled: (provider: string | number | null | undefined) => `${provider} 已停用，请在设置中启用后再发送`,
-    threadMissing: '对话不存在',
+    threadMissing: '会话不存在',
     undoPrepareFailed: '整理本轮的改动失败，无法撤销本轮',
     unsupported: (id: string | number | null | undefined) => `不支持 ${id}`,
     worktreeGone: (cwd: string | number | null | undefined) => `工作树已不存在：${cwd}`,
     checkpointFailed: (hint: string | null) =>
-      `本轮修改了文件，但开始前没能记录工程状态，不能撤销${hint ? `；${hint}` : ''}`,
+      `本轮修改了文件，但开始前没能记录项目状态，不能撤销${hint ? `；${hint}` : ''}`,
     noTurnRecord: '未找到本轮的改动记录',
     fileNotChanged: '本轮未修改此文件',
     alreadyUndone: '本轮已撤销',
@@ -49,6 +53,11 @@ export const conversationsCopy = bilingual({
     unknownReason: '原因未知',
   },
   en: {
+    staleRecovery: 'The chat has changed. Check the latest progress before sending.',
+    missingAttachment:
+      'The new session lacks earlier attachments. Add the required ones or specify what to omit before sending.',
+    uncertainAction: 'The previous result is unclear. Verify it and describe what was done and what remains.',
+    missingGoal: 'Task details are missing. Describe the goal before sending.',
     restartTurn: 'The console restarted, so this turn did not finish',
     restartApproval:
       'The console restarted, so pending approvals and questions were dropped. Send the message again to continue',
@@ -67,7 +76,7 @@ export const conversationsCopy = bilingual({
     undoConfirm:
       'These places were changed again after this turn. Undo will restore them to before this turn, and the later changes will be lost',
     busyProject: (busyCount: string | number | null | undefined, value: string | number | null | undefined) =>
-      `${busyCount} ${busyCount === 1 ? 'thread is' : 'threads are'} running or waiting for approval. Stop ${busyCount === 1 ? 'it' : 'them'} first: ${value}`,
+      `${busyCount} ${busyCount === 1 ? 'chat is' : 'chats are'} running or waiting for approval. Stop ${busyCount === 1 ? 'it' : 'them'} first: ${value}`,
     providerDisabled: (provider: string | number | null | undefined) =>
       `${provider} is turned off. Turn it on in Settings before sending`,
     threadMissing: 'Chat not found',

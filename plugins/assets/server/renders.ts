@@ -1,18 +1,20 @@
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { AssetBrief, StoreRenderRequest, StoreRenderResponse } from '@dfs/contracts'
 import { copyOf } from '@dfs/contracts'
 import { rendersCopy } from './copy/renders.ts'
 import { storageCopy } from './copy/storage.ts'
-import { randomId } from './hash.ts'
-import { copyHashing } from './importer.ts'
 import type { Ingest } from './ingest.ts'
+import type { KnownFiles } from './known-files.ts'
 import type { Library } from './library.ts'
+import { openFile } from './open-file.ts'
 import { isMovingError, STORAGE_MOVING, type StorageGate } from './storage.ts'
+import { takeFile } from './take-file.ts'
 
 export interface RenderStoreOptions {
   gate: StorageGate
   ingest: Ingest
+  known?: KnownFiles
   library: Library
   briefOf: (id: string) => Promise<AssetBrief | null>
 }
@@ -26,7 +28,7 @@ export async function storeRender(
   projectId: string,
   request: StoreRenderRequest,
 ): Promise<StoreRenderResponse> {
-  const { gate, ingest, library } = options
+  const { gate, library } = options
   if (!path.isAbsolute(request.file)) return { ok: false, reason: 'missing', error: copyOf(rendersCopy).needAbsolute }
   let size: number
   try {
@@ -38,31 +40,15 @@ export async function storeRender(
   }
   if (gate.moving) return { ok: false, reason: 'moving', error: STORAGE_MOVING() }
   try {
-    const result = await gate.write(
-      async (root, signal) => {
-        const tempKey = `imports/${randomId('tmp')}.part`
-        const temp = path.join(root, ...tempKey.split('/'))
-        await mkdir(path.dirname(temp), { recursive: true })
-        let hash: string
-        try {
-          hash = await copyHashing(request.file, temp, signal, () => {})
-        } catch (error) {
-          await rm(temp, { force: true })
-          throw error
-        }
-        return ingest.commit(root, {
-          tempKey,
-          hash,
-          name: request.name,
-          size,
-          projectId,
-          sourcePath: request.file,
-          relativePath: null,
-          kind: 'render',
-        })
-      },
-      { abortable: true, label: copyOf(storageCopy).render },
-    )
+    const result = await takeFile(options, {
+      open: () => openFile(request.file),
+      name: request.name,
+      size,
+      projectId,
+      relativePath: null,
+      kind: 'render',
+      label: copyOf(storageCopy).render,
+    })
     library.addRender(result.record.id, {
       projectId,
       round: request.round,

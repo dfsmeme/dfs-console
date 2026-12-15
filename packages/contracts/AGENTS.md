@@ -25,12 +25,17 @@ src/engines.ts    项目的工程：从 `.dfs/project.json` 读引擎和工程�
 src/console-links.ts 工作台里能点的地址（视图链接：对话、进工程、整页，`ViewLinkTarget`），建成声明（工具返回 `_meta` 的 `dfs/created`、`createdMeta`、`createdTargetsOf`）
 src/storage.ts    存储配置（现在只有 local：目录和插件的前缀）、给插件的 {config, moving}、环境变量 DFS_PLUGIN_STORAGE 的读法
 src/host.ts       插件凭令牌调的工作台接口（/host/projects、/host/created）和返回格式、插件之间的调用的路径（hostPluginPath）和调用方请求头、工作台给插件的事件（HostEvent）
+src/collections.ts 收藏和合集：名字、出错和加入移出的格式
+src/main-style.ts  分镜给风格库的主风格和自由度：读、设，路径和格式
+src/item-uses.ts    谁在用：插件的接口格式、工作台给全局插件的接口格式
+src/file-actions.ts  文件菜单项：工作台问插件的四种请求和回应
+src/project-items.ts 项目内容：插件的接口格式、定位怎么拼和认、查找的配对和次序（findItems）
 src/assets.ts     素材插件和剪辑之间的约定：插件 ID、素材种类和中文名、素材摘要和给剪辑的摘要、登记引用、给内容、列表的格式，接口路径（ASSET_API），剪辑加素材的接口和工程能放哪（PROJECT_ASSETS_API、AssetPlacesResponse），素材清单在哪（`ASSET_MANIFEST_FILE`）、里面的路径怎样算合规（`isAssetPath`）、默认路径
 src/settings.ts   设置：键、输入（开关、数字、文字、选项）、值的校验、一项设置的声明（插件在清单里声明设置时用）
 src/local-cache.ts 本地缓存（IndexedDB `dfs-local-cache`）：记录的格式、键（去掉 `v` 的地址）、按 1 MiB 分块读写和续传、Range、淘汰的顺序、按插件和项目统计、清空、清空后的广播、持久存储
 src/view.ts       视图消息（命名照 MCP Apps）：工作台发给视图的主题通知、交接卡片和上下文发出去了的通知；视图发给工作台的 ui/message（文字、图片和选中信息 pick）、ui/compose、ui/update-model-context、ui/open-view（换到另一个插件的视图，带给它的参数）和工作台的回复
 src/storyboard.ts 分镜（分镜插件，`docs/specs/storyboard.md`）：分镜表、一条分镜、素材（带素材的一段和拿不准，时刻的写法 `mediaClock`、`segmentText`、`parseClock`，一段的问题 `segmentProblem`）、已做标记的格式和上限，ID 重复的检查（`storyboardIssues`），叠好的风格只由 `styleLayers` 算，做画面时的内容（`buildContent`、`buildStyleLayers`），画面稿里素材的地址（`parseFrameRef`、`frameRefText`），视图参数（`STORYBOARD_PANEL_PARAM`），给剪辑的已做版本（`STORYBOARD_BUILDS_PATH`）
-src/style-prompts.ts 风格提示词：格式、风格插件的接口、分镜给它的"关联着哪些风格"
+src/style-prompts.ts 风格提示词：格式、风格插件的接口
 src/error-detail.ts 出错说明的写法：第一行是原因和下一步，换行后是原始的报错（`withDetail`、`errorParts`），服务端和页面共用
 ```
 

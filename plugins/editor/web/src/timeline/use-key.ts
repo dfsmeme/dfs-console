@@ -7,7 +7,7 @@ export interface UseKeyParts {
 }
 
 export function parseUseKey(key: string): UseKeyParts | null {
-  const reference = referenceKey({ key, from: 0, to: 0 })
+  const reference = referenceKey({ key })
   const at = reference.lastIndexOf('@')
   if (at < 0) return null
   const start = Number(reference.slice(at + 1))
@@ -27,8 +27,8 @@ interface Keyed {
 export function matchUse<T extends Keyed>(items: readonly T[], key: string): T | null {
   const exact = items.find((item) => item.key === key)
   if (exact) return exact
-  const reference = referenceKey({ key, from: 0, to: 0 })
-  const same = items.filter((item) => referenceKey({ key: item.key, from: item.from, to: item.from }) === reference)
+  const reference = referenceKey({ key })
+  const same = items.filter((item) => referenceKey(item) === reference)
   if (same.length) return same.find((item) => !item.sound) ?? same[0] ?? null
   const wanted = parseUseKey(key)
   if (!wanted) return null

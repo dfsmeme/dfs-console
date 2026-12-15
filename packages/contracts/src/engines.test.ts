@@ -26,7 +26,7 @@ describe('projectEngine', () => {
     expect(projectEngine('{"id":"x"}', isDir)).toMatchObject({
       ok: false,
       kind: 'unknown-engine',
-      reason: '.dfs/project.json 里未写引擎和工程目录',
+      reason: '.dfs/project.json 里未写引擎和项目目录',
       canChoose: true,
     })
     expect(projectEngine('{"engine":"flash","engineDir":"video"}', isDir)).toMatchObject({
@@ -35,12 +35,12 @@ describe('projectEngine', () => {
     })
     expect(projectEngine('{"engine":"remotion","engineDir":"gone"}', isDir)).toMatchObject({
       kind: 'dir-missing',
-      reason: '.dfs/project.json 写的工程目录 gone/ 不在',
+      reason: '.dfs/project.json 写的项目目录 gone/ 不在',
     })
     expect(projectEngine('{"engine":"remotion","engineDir":"../x"}', isDir)).toMatchObject({ kind: 'dir-missing' })
     expect(projectEngine('{"engine":"remotion"}', isDir)).toMatchObject({
       kind: 'dir-missing',
-      reason: '.dfs/project.json 里未写工程目录',
+      reason: '.dfs/project.json 里未写项目目录',
     })
   })
 })

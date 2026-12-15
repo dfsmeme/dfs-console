@@ -25,22 +25,30 @@ server/main.ts       Node HTTP 服务：先过鉴权，按 --base 去掉前缀�
 server/plugin.ts     插件的 ID 和名字（名字在 copy/plugin.ts），鉴权的 Cookie 名和拒绝的说明用；鉴权、路径、事件流、启动、给助手的语言在 `@dfs/plugin-server`
 server/config.ts     数据、缓存目录，工作台地址，存储配置（工作台给的或单独运行时的默认）
 server/storage.ts    存储的闸门：当前目录、写存储都经它；换目录时打断能打断的写、等别的写完再回、不开始新的写
-server/db.ts         自己的库和表（assets、asset_projects、asset_refs、uploads）
+server/db.ts         自己的库和表（assets、asset_projects、asset_refs、asset_favorites、collections、collection_items、uploads、file_hashes）
 server/library.ts    素材的增删改查：按项目（传的、带进来的、用着的）、种类、名字筛，按名字（自然排序）、添加时间、大小排，项目的计数；工程的引用（整份换、按项目去掉）
 server/catalog.ts    给页面和工具的素材：加上项目名字、派生状态、能不能直接放；改名字和种类、删除（被用着不能删）；给剪辑的摘要、登记引用、内容和本机路径
 server/ingest.ts     存储里一个刚收齐的文件进素材库：内容重复就补记项目，否则改名进 files/、ffprobe、猜种类、入库
 server/uploads.ts    续传：按指纹找没传完的会话、按位置追加、收齐后算哈希收尾、放弃、清掉太久没动的
-server/importer.ts   整批导入：扫目录和跳过的规则、边拷边算哈希、等存储换完、进度
-server/renders.ts    成片：剪辑交来的本机文件边拷边算哈希进存储、种类记成片、记哪个项目第几轮（asset_renders）
+server/open-file.ts  打开要收的本机文件：工程里的路径怎么认、哪些拒绝，从打开的那个读、看拷的时候变没变
+server/take-file.ts  收一个本机文件：边拷边算哈希进存储、等存储换完、断了删掉半截，清一小时没写过的半截；导入、成片、收工程里的文件都用它
+server/known-files.ts 认出已经在库里的文件：大小、硬链接、记着的内容哈希
+server/collector.ts  收工程里的文件：后台任务、进度、停止、菜单里的状态、拒绝的原因
+server/file-actions.ts 文件窗口的"加入素材库"：菜单里的状态、提示条的字
+server/save-tool.ts  save_to_library 的说明、参数和回话
+server/importer.ts   整批导入：扫目录和跳过的规则、进度
+server/renders.ts    成片：收剪辑交来的本机文件、种类记成片、记哪个项目第几轮（asset_renders）
 server/probe.ts      ffprobe 的读法、扩展名和 MIME、媒体类别、按文件猜种类、浏览器能不能直接放原片
 server/derive.ts     派生文件：缩略图、波形、压缩版（ffmpeg 参数、两条队列、进度、按设置换文件名、失败和重试）
 server/frames.ts     看素材的画面：从压缩版（没做好用原片）取某一时刻的一帧，存着、超过上限删最早的
 server/files.ts      发文件：Range、ETag、下载的文件名、sandbox
 server/browse.ts     导入时浏览本机目录：只列子目录，数媒体文件
 server/projects.ts   从工作台的 /host/projects 取项目名字，缓存；拿到列表时去掉已经不在列表里的项目的引用
+server/items.ts      登记"这个项目"里的素材：查找的条目、现在的名字、交接卡片
+server/uses.ts       经工作台问哪些项目的分镜、镜头在用，算"未使用"也从它的答案来
 server/project-delete.ts 删除工程时：列出、删掉只给这个项目用的素材和没传完的上传，别的工程在用的留着并写明被谁用着，去掉这个项目的引用和来历；原文件删不掉的留着记录，下次接着删
-server/host-client.ts 凭插件令牌经工作台调别的插件（加到当前工程、问工程放素材的地方，都转给剪辑）
-server/mcp.ts        给助手的工具（MCP，只在由工作台启动时开）：find_assets、get_asset、look_at_asset、transcribe_asset
+server/host-client.ts 凭插件令牌经工作台调别的插件（加入项目、问工程放素材的地方，都转给剪辑）
+server/mcp.ts        给助手的工具（MCP，只在由工作台启动时开）：find_assets、get_asset、look_at_asset、transcribe_asset、save_to_library
 server/transcribe.ts 转写：按内容哈希存结果、同一个素材同时只转一次、一次转一个，每次起一个子进程跑 transcribe-worker.ts（ffmpeg 解成 16 kHz 单声道，silero VAD 切段，SenseVoice-Small 识别，经 sherpa-onnx-node）
 server/transcribe-model.ts 识别模型：第一次用时下载到 cache/assets/models/，校验大小和 sha256、解压，失败的原因和怎么重试
 server/transcript.ts 转写的句子：按标点切句、句子起止、逐字起点；子进程的消息格式
@@ -53,17 +61,17 @@ shared/bytes.ts      字节数的写法，server 和 web 共用
 shared/asset-sort.ts 列表的排序（名字、添加时间、大小，正序倒序）和它在地址里的写法，server 和 web 共用
 shared/project-text.ts 写到项目时没有名字的写法（已移除的项目、某个项目），server 和 web 共用
 web/                 Vite + React 页面，@ 指向 web/src
-  src/library/       素材库：列表（library.tsx）、搜、项目的下拉、种类的筛（filters.tsx，种类那一排放不放得下在 kind-row.ts）、挑素材（asset-picker.tsx：地址带 pick=1 时整页只画它，给别的插件嵌在弹框里用）、显示方式和排序的控件（view-options.tsx）、按种类分段（asset-groups.ts，段标题和卡片墙在 asset-sections.tsx）、列表视图（asset-table.tsx，按宽度留哪几列在 table-columns.ts）、卡片（asset-card.tsx）、详情（asset-detail.tsx）、视频和音频的播放控件（media-player.tsx，时间、按键和循环一段在 player-time.ts）、上传进度和没传完的（upload-panel.tsx）、导入目录（import-dialog.tsx，命令面板的部件在 palette.tsx，进度和结果的文字、打开时先看什么在 import-result.ts）、加到当前工程（add-to-project-card.tsx：放在哪、路径、同名时替换还是另存、整个文件夹一起加；结果、能不能点、默认路径、文件夹的几段在 add-to-project.ts）、交给助手的交接卡片（hand-off.ts）、卡片的右键菜单（asset-menu.tsx，卡片上改名先选中的那段在 name-stem.ts）
+  src/library/       素材库：列表（library.tsx，外壳用 `@dfs/ui` 的 library-frame）、左栏（asset-nav.tsx）、收藏和合集（use-organize.tsx）、一次删几个（delete-assets-dialog.tsx，分成几份在 delete-plan.ts）、搜、项目的下拉、种类的筛（filters.tsx，种类那一排放不放得下在 kind-row.ts）、挑素材（asset-picker.tsx：地址带 pick=1 时整页只画它，给别的插件嵌在弹框里用）、显示方式和排序的控件（view-options.tsx）、按种类分段（asset-groups.ts，段标题和卡片墙在 asset-sections.tsx）、列表视图（asset-table.tsx，按宽度留哪几列在 table-columns.ts）、卡片（asset-card.tsx，几列多高和方向键在 card-grid.ts，缩略图铺满还是放全在 thumb-fit.ts）、滚到选中的和焦点（use-list-focus.ts）、详情（asset-detail.tsx）、哪些分镜和镜头在用（asset-uses.tsx，分项目和收起在 use-groups.ts）、视频和音频的播放控件（media-player.tsx，时间、按键和循环一段在 player-time.ts）、上传进度和没传完的（upload-panel.tsx）、导入目录（import-dialog.tsx，命令面板的部件在 palette.tsx，进度和结果的文字、打开时先看什么在 import-result.ts）、临时选用时的项目条和标记（project-bar.tsx，本项目的清单和谁在用在 use-project-assets.ts）、加入项目时改位置（add-to-project-dialog.tsx：放在哪、路径、同名时替换还是另存、整个文件夹一起加；结果、默认路径、标记在 add-to-project.ts）、交给助手的交接卡片（hand-off.ts）、卡片的右键菜单（asset-menu.tsx，卡片上改名先选中的那段在 name-stem.ts）
   src/lib/pick-session.ts 挑素材：打开它的插件说的开关、哪次打开时开始的上传传完要交回、交回和取消的消息
   src/lib/uploads.ts 上传队列：分段大小、XHR 进度、断网重试、等存储换完、暂停和取消；每个文件带着文件夹里的路径
   src/lib/pick-files.ts 选文件夹、拖文件夹：读出每个文件在文件夹里的路径，跳过点开头的
-  src/lib/view-state.ts 地址里的范围、项目、种类、搜索和选中的素材，播一段的 from、to（只用一次）；整页打开（有页头）还是在工作面板里（`opensAsPage`）
+  src/lib/view-state.ts 地址里的范围、看哪一部分、项目、种类、搜索和选中的素材，播一段的 from、to（只用一次）；整页打开（有页头）还是在工作面板里（`opensAsPage`）
   src/lib/view-prefs.ts 每个浏览器记住的显示方式、排序、分组和收起的段（localStorage，整页和工作面板共用）
   src/lib/browse-path.ts 导入目录的输入框：路径拆分、上一级、筛子目录、Tab 补全（照工作台的写一份）
   src/lib/api.ts     接口和事件流
   src/lib/request.ts 发请求：连不上、回的不是 JSON 时照出错说明的写法给出中文的原因
   src/lib/host.ts    嵌在工作台里时收工作台发来的主题、视图布局（布局记在 <html data-layout>）和显示没显示（`useHostVisible`），发 ui/open-view 跳到工程的剪辑、ui/compose 把素材交给助手，弹框开着时告诉工作台、收工作台转来的关弹框（`useHostModal`）
-  src/components/    种类的小标、波形、按钮加提示（icon-action.tsx）、路径前面换成 ~（path-text.tsx，包一层 `@dfs/ui` 的 PathText）
+  src/components/    种类的小标、波形、路径前面换成 ~（path-text.tsx，包一层 `@dfs/ui` 的 PathText）
 vite.config.ts       root 是 web/，打包输出到 dist/
 ```
 

@@ -12,6 +12,7 @@ import {
   viewOpenOutcome,
   viewParamsOf,
   viewQuery,
+  windowAddress,
 } from './view-open'
 
 const P = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -42,7 +43,7 @@ const facts = { projectOfThread: projectOf, projectExists: (id: string) => id ==
 const linkRequest = (href: string | undefined) => viewLinkOf(href, ORIGIN, facts)?.request ?? null
 
 describe('视图请工作台打开别的视图', () => {
-  it('对话里：这个工程的插件和全局插件在当前对话的工作面板里开，带上给视图的参数', () => {
+  it('会话里：这个项目的插件和全局插件在当前会话的工作面板里开，带上给视图的参数', () => {
     expect(viewOpenOutcome({ plugin: 'assets', params: { asset: 'ast_1' } }, P, assets)).toEqual({
       ok: true,
       kind: 'panel',
@@ -60,13 +61,13 @@ describe('视图请工作台打开别的视图', () => {
     expect(viewOpenOutcome({ plugin: 'assets', project: null }, P, assets)).toMatchObject({ kind: 'panel' })
   })
 
-  it('别的工程的插件：进那个工程（最近的对话，没有就新对话），标签和参数写在地址里', () => {
+  it('别的项目的插件：进那个项目（最近的会话，没有就新会话），标签和参数写在地址里', () => {
     expect(
       viewOpenOutcome({ plugin: 'editor', project: Q, params: { file: 'resources/rec/r01.mov' } }, P, editor),
     ).toEqual({ ok: true, kind: 'navigate', path: `/p/${Q}?tab=editor&view=file%3Dresources%252Frec%252Fr01.mov` })
   })
 
-  it('整页里（没有对话）：带工程的进那个工程的对话，不带工程的全局插件开整页', () => {
+  it('整页里（没有会话）：带项目的进那个项目的会话，不带项目的全局插件开整页', () => {
     expect(viewOpenOutcome({ plugin: 'editor', project: Q, params: { file: 'a.mp4' } }, null, editor)).toEqual({
       ok: true,
       kind: 'navigate',
@@ -155,7 +156,7 @@ describe('视图请工作台打开别的视图', () => {
 })
 
 describe('共用约定拼的地址（插件的工具、给助手的说明）', () => {
-  it('对话、进工程、整页的地址都认得出，键值和参数原样拿回来', () => {
+  it('会话、进项目、整页的地址都认得出，键值和参数原样拿回来', () => {
     expect(
       linkRequest(threadViewLink('thr_1', { window: 'editor.viewer', key: 'remotion/public/配乐 一.mp3' })),
     ).toEqual({ plugin: 'editor', window: 'viewer', project: P, key: 'remotion/public/配乐 一.mp3' })
@@ -172,8 +173,8 @@ describe('共用约定拼的地址（插件的工具、给助手的说明）', (
   })
 })
 
-describe('对话里的视图链接', () => {
-  it('对话、新对话、进工程的地址带标签时换成打开视图', () => {
+describe('会话里的视图链接', () => {
+  it('会话、新会话、进项目的地址带标签时换成打开视图', () => {
     expect(linkRequest('/t/thr_1?tab=editor&view=file%3Dpublic%252Fa.mp4')).toEqual({
       plugin: 'editor',
       project: P,
@@ -240,7 +241,7 @@ describe('视图链接指向的东西工作台查得到时先查', () => {
   ]
   const globalPlugins = [status('assets', 'global', [{ ...mainWindow('assets'), icon: 'library' }])]
 
-  it('对话、工程不在列表里时说明一下，不当成能开的链接', () => {
+  it('会话、项目不在列表里时说明一下，不当成能开的链接', () => {
     expect(viewLinkOf('/t/thr_unknown?tab=editor', ORIGIN, facts)).toEqual({ request: null, problem: MISSING_THREAD() })
     expect(viewLinkOf('/p/prj_gone?tab=editor', ORIGIN, facts)?.problem).toBe(MISSING_PROJECT())
     expect(viewLinkOf('/new/prj_gone?tab=assets', ORIGIN, facts)?.problem).toBe(MISSING_PROJECT())
@@ -291,4 +292,15 @@ describe('视图链接指向的东西工作台查得到时先查', () => {
     expect(viewLinkIcon({ plugin: 'nope', project: P }, plugins)).toBeNull()
     expect(viewLinkIcon(null, plugins)).toBeNull()
   })
+})
+
+it('返回引用时主窗口只传插件 ID，子窗口只传后缀，项目沿用当前会话', () => {
+  expect(windowAddress('storyboard')).toEqual({ plugin: 'storyboard' })
+  expect(windowAddress('editor.viewer')).toEqual({ plugin: 'editor', window: 'viewer' })
+  expect(
+    viewOpenOutcome({ ...windowAddress('storyboard'), params: { panel: 'p01' } }, P, {
+      ...editor,
+      windows: [mainWindow('storyboard')],
+    }),
+  ).toMatchObject({ kind: 'panel', tab: 'storyboard', params: 'panel=p01' })
 })

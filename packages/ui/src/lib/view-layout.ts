@@ -37,8 +37,8 @@ export function applyBottomInset(
   else root.style.removeProperty(HOST_INSET_BOTTOM)
 }
 
-export function boardInsetStyle(tray: boolean) {
-  return { [BOARD_INSET_BOTTOM]: tray ? '0px' : `var(${HOST_INSET_BOTTOM}, 0px)` }
+export function boardInsetStyle() {
+  return { [BOARD_INSET_BOTTOM]: `var(${HOST_INSET_BOTTOM}, 0px)` }
 }
 
 export function insetOf(element: Element, name = BOARD_INSET_BOTTOM) {

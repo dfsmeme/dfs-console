@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const assetRoutesCopy = bilingual({
   zh: {
-    cantOpen: '工程无法打开',
+    cantOpen: '项目无法打开',
     needId: (BAD_PATH: string | number | null | undefined) => `要给素材 ID（ast_…）；${BAD_PATH}`,
   },
   en: {

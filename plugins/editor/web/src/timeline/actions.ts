@@ -105,10 +105,5 @@ export function clipTitle(context: ReferenceContext) {
 }
 
 export function clipLines(context: ReferenceContext) {
-  return [...describeReference(context), copyOf(actionsAgentText).assetHint, `- ${onlyThis(context)}`]
-}
-
-export function clipHandoff(context: ReferenceContext, request: string) {
-  const lines = [copyOf(actionsAgentText).handoffIntro, ...clipLines(context)]
-  return { title: clipTitle(context), text: lines.join('\n'), draft: request.trim() }
+  return [...describeReference(context), `- ${onlyThis(context)}`]
 }

@@ -65,7 +65,7 @@ describe('选中的东西对到时间线上的片段', () => {
     const match = matchPick(tracks, target(250, [CLIP, CLIP_SEQUENCE]), TOLERANCE)
     expect(match?.item.label).toBe('m02.mp4')
     expect([match?.item.from, match?.item.to]).toEqual([200, 300])
-    expect(match?.track).toBe('视频 1')
+    expect(match?.track).toBe('视频')
     expect(match?.occurrence).toEqual({ index: 2, total: 3 })
     expect(match?.keys).toEqual(new Set([match?.item.key]))
   })

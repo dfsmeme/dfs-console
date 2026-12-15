@@ -22,8 +22,11 @@ src/routing.ts         去掉前缀、分路径、开发模式 Vite 允许读的
 src/events.ts          进程里的事件：订阅、发布，按插件自己的事件类型
 src/event-socket.ts    事件流（/api/events）的 WebSocket：先发当前状态再推变化、心跳；升级先过鉴权，再分给事件流或 Vite 的热更新
 src/launch.ts          入口：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进插件的 delete-only.ts，平时进 main.ts
+src/file-actions.ts    文件菜单项的接口（fileActionsRoute）：查状态、开始、看进度、停止
+src/items.ts           项目内容的接口（itemsRoute）、谁在用的接口（itemUsesRoute）和"内容变了"的通知（itemsNotice）
+src/collections.ts     收藏和合集：建改删、加入移出、每个的标记，表由插件自己建，告诉它表名和哪些 ID 还在
 src/agent-language.ts  给助手的语言：请求带 `x-dfs-agent-language` 时放进 `AsyncLocalStorage`，`copyOf` 等不传语言时用它
-src/copy/              拒绝的说明，中英两份
+src/copy/              拒绝和合集出错的说明，中英两份
 ```
 
 ## 用法

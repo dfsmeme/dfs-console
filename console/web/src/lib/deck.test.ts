@@ -22,7 +22,7 @@ function visitAll(targets: [string, string | null][], start: Deck = EMPTY_DECK) 
   )
 }
 
-describe('留着的对话', () => {
+describe('留着的会话', () => {
   it('最近用过的在前，切回来时挪到最前、不新建', () => {
     const deck = visitAll([
       ['p1', 'a'],
@@ -58,7 +58,7 @@ describe('留着的对话', () => {
     expect(mountOrder(deck).map((slot) => slot.key)).toEqual(['a', 'b'])
   })
 
-  it('一个工程只有一个新对话', () => {
+  it('一个项目只有一个新会话', () => {
     const deck = visitAll([
       ['p1', 'a'],
       ['p1', null],
@@ -69,7 +69,7 @@ describe('留着的对话', () => {
     expect(slotMatches(deck.slots[0] as never, { projectId: 'p2', threadId: null })).toBe(false)
   })
 
-  it('新对话发出第一条消息后还是同一个，归属不变，之后按对话找到它', () => {
+  it('新会话发出第一条消息后还是同一个，归属不变，之后按会话找到它', () => {
     const deck = visitAll([
       ['p1', 'a'],
       ['p1', null],
@@ -82,7 +82,7 @@ describe('留着的对话', () => {
     expect(fresh.slots.map((slot) => slot.key)).toEqual(['new-second', 'new-p1', 'a'])
   })
 
-  it('留着的新对话按开的时候列出它们的工程（后开的在前，切回去不变）；挤出去的、变成对话的不算', () => {
+  it('留着的新会话按开的时候列出它们的项目（后开的在前，切回去不变）；挤出去的、变成会话的不算', () => {
     const deck = visitAll([
       ['p1', null],
       ['p2', 'a'],
@@ -106,7 +106,7 @@ describe('留着的对话', () => {
     expect(keptDrafts(settleDeck(deck, 'new-p3', 'thr_x')).map((draft) => draft.projectId)).toEqual(['p1'])
   })
 
-  it('删掉的对话、丢掉的新对话从留着的里拿掉，别的挂的次序不变；没有要拿的时原样返回', () => {
+  it('删掉的会话、丢掉的新会话从留着的里拿掉，别的挂的次序不变；没有要拿的时原样返回', () => {
     const deck = visitAll([
       ['p1', 'a'],
       ['p1', null],
@@ -118,7 +118,7 @@ describe('留着的对话', () => {
     expect(dropDeckSlots(deck, () => false)).toBe(deck)
   })
 
-  it('正在显示的新对话丢掉后换成同一个工程的空的新对话：新的归属、排在最前', () => {
+  it('正在显示的新会话丢掉后换成同一个项目的空的新会话：新的归属、排在最前', () => {
     const deck = visitAll([
       ['p1', 'a'],
       ['p1', null],

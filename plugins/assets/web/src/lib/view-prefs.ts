@@ -20,19 +20,26 @@ export interface ViewPrefs extends AssetOrder {
 
 export const VIEW_PREFS_KEY = 'dfs-assets-view'
 
-export const DEFAULT_PREFS: ViewPrefs = { display: 'list', ...DEFAULT_ORDER, group: 'kind', collapsed: [] }
+export const DEFAULT_PREFS: ViewPrefs = { display: 'cards', ...DEFAULT_ORDER, group: 'kind', collapsed: [] }
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
-export function parseViewPrefs(text: string | null): ViewPrefs {
-  let raw: Record<string, unknown> = {}
+function storedRecord(text: string | null) {
   try {
-    raw = record(text ? JSON.parse(text) : null)
+    return record(text ? JSON.parse(text) : null)
   } catch {
-    raw = {}
+    return {}
   }
+}
+
+export function withChosen(text: string | null, patch: Partial<ViewPrefs>) {
+  return JSON.stringify({ ...storedRecord(text), ...patch })
+}
+
+export function parseViewPrefs(text: string | null): ViewPrefs {
+  const raw = storedRecord(text)
   const sort = isAssetSort(raw.sort) ? raw.sort : DEFAULT_PREFS.sort
   const collapsed = Array.isArray(raw.collapsed) ? raw.collapsed : []
   return {
@@ -100,14 +107,14 @@ function subscribe(onChange: () => void) {
   }
 }
 
-function save(prefs: ViewPrefs) {
-  memory = JSON.stringify(prefs)
+function save(patch: Partial<ViewPrefs>) {
+  memory = withChosen(currentText(), patch)
   writeStored(memory)
   for (const listener of listeners) listener()
 }
 
 export function useViewPrefs() {
   const prefs = useSyncExternalStore(subscribe, snapshot)
-  const update = useCallback((patch: Partial<ViewPrefs>) => save({ ...snapshot(), ...patch }), [])
+  const update = useCallback((patch: Partial<ViewPrefs>) => save(patch), [])
   return [prefs, update] as const
 }

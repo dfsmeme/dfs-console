@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const contextText = bilingual({
   zh: {
     k76: (head: unknown, v1: unknown, shown: unknown) => `${head}${v1}，描述${shown}`,
-    k75: (v0: unknown, id: unknown, v2: unknown) => `第 ${v0} 条分镜 ${id}${v2}`,
+    k75: (v0: unknown, id: unknown, v2: unknown) => `第 ${v0} 个分镜 ${id}${v2}`,
     k74: (label: unknown, v1: unknown, shown: unknown) => `删掉了${label}${v1}，口播${shown}`,
     k73: (label: unknown, v1: unknown) => `${label}：${v1}`,
     k72: (v0: unknown, v1: unknown) => `分镜里改了 ${v0}${v1}`,
@@ -59,9 +59,9 @@ export const contextText = bilingual({
     k12: '分镜的顺序',
     k10: '调整分镜顺序',
     k9: (boardPart: unknown) => `修改${boardPart}`,
-    k8: (added: unknown) => `添加 ${added} 条分镜`,
-    k7: (changed: unknown) => `修改 ${changed} 条分镜`,
-    k6: (removed: unknown) => `删除 ${removed} 条分镜`,
+    k8: (added: unknown) => `添加 ${added} 个分镜`,
+    k7: (changed: unknown) => `修改 ${changed} 个分镜`,
+    k6: (removed: unknown) => `删除 ${removed} 个分镜`,
     k1: '，',
     k0: '修改分镜',
   },

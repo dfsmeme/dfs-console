@@ -4,7 +4,7 @@ export const climbPlanText = bilingual({
   zh: {
     k59: (v0: unknown) => `${v0} 已不在分镜里`,
     k58: (number: unknown, v1: unknown, v2: unknown, secondsText: unknown, v4: unknown) =>
-      `第 ${number} 条（${v1}）${v2}${secondsText}${v4}`,
+      `第 ${number} 个分镜（${v1}）${v2}${secondsText}${v4}`,
     k57: (v0: unknown) => `口播：${v0}`,
     k56: (v0: unknown) => `画面描述：${v0}`,
     k55: (v0: unknown) => `配图素材：${v0}`,
@@ -27,7 +27,7 @@ export const climbPlanText = bilingual({
     k39: (where: unknown) => `${where}的口播`,
     k38: (where: unknown, LINES_PER_PANEL_LIMIT: unknown) => `${where}的口播最多 ${LINES_PER_PANEL_LIMIT} 句`,
     k30: (where: unknown, materialId: unknown) =>
-      `${where}的素材 ${materialId} 不是这几条里的素材；缺的素材不写 id，只写 what`,
+      `${where}的素材 ${materialId} 不是这几个分镜里的素材；缺的素材不写 id，只写 what`,
     k29: '素材的 what',
     k28: (where: unknown) => `${where}新加的素材要写 what：要拍、要录什么`,
     k27: (where: unknown) => `${where}的名字`,
@@ -35,7 +35,7 @@ export const climbPlanText = bilingual({
     k25: (where: unknown) => `${where}的 why`,
     k24: '、',
     k23: (v0: unknown) => `${v0}（拆、并、挪可以，改字不行）`,
-    k22: '文案的每一句都落进一条分镜',
+    k22: '文案的每一句都落进一个分镜',
     k21: (label: unknown, text: unknown) => `${label}的口播「${text}」不在文案里`,
     k20: (sentence: unknown) => `文案的「${sentence}」没落进分镜`,
     k19: (VERBATIM: unknown, v1: unknown) => `${VERBATIM}【没过】\n${v1}`,
@@ -51,7 +51,7 @@ export const climbPlanText = bilingual({
     k9: '；',
     k8: '（没有）',
     k1: '范围里没有分镜',
-    k0: (width: unknown, height: unknown, length: unknown) => `画幅 ${width}×${height}；范围里 ${length} 条分镜`,
+    k0: (width: unknown, height: unknown, length: unknown) => `画幅 ${width}×${height}；范围里 ${length} 个分镜`,
   },
   en: {
     k59: (v0: unknown) => `${v0} is no longer in the storyboard`,

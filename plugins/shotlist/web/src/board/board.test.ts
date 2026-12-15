@@ -1,89 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import type { MotionView, ShotListState, ShotView } from '../../../shared/api'
-import { commentsText, commentWhere, snapshotPlans } from './comments'
+import { tierThumbWidth } from '../../../shared/api'
+import { commentWhere, reviewEntry } from './comments'
 import { issueCount, panelStarts } from './format'
 import { designText, fillItems, fillText } from './hand-off'
-import { relayCounts, relayNames, stripLayout, stripThumbWidth, tickStep } from './strip-layout'
-
-function shot(id: string, number: number, lines: string[], panels: string[], extra: Partial<ShotView> = {}): ShotView {
-  return {
-    id,
-    number,
-    version: 1,
-    by: 'agent',
-    at: 0,
-    lines,
-    seconds: lines.length ? null : 2,
-    voiceSeconds: null,
-    panels,
-    lineState: null,
-    hasHtml: true,
-    frame: 'k',
-    refs: [],
-    versions: 1,
-    motions: [],
-    blocks: null,
-    unread: null,
-    ...extra,
-  }
-}
-
-function motion(id: string, from: number, to: number | null, extra: Partial<MotionView> = {}): MotionView {
-  return {
-    id,
-    version: 1,
-    by: 'agent',
-    at: 0,
-    from: `s${from}`,
-    to: `s${to ?? from}`,
-    span: to === null ? null : { from: from - 1, to: to - 1 },
-    text: `${id} 的文字`,
-    effect: null,
-    versions: 1,
-    unread: null,
-    ...extra,
-  }
-}
-
-function board(): ShotListState {
-  return {
-    projectId: 'prj',
-    readOnlyReason: null,
-    storyboardProblem: null,
-    revision: 1,
-    stamp: 1,
-    version: 1,
-    width: 1080,
-    height: 1920,
-    panels: [
-      { id: 'p1', number: 1, name: '开场' },
-      { id: 'p2', number: 2, name: '' },
-    ],
-    script: [
-      { id: 'l1', text: '第一句。', panel: 'p1', take: null },
-      { id: 'l2', text: '第二句，', panel: 'p1', take: null },
-      { id: 'l3', text: '第三句。', panel: 'p2', take: null },
-      { id: 'l4', text: '第四句。', panel: 'p2', take: null },
-    ],
-    uncovered: ['l4'],
-    shots: [
-      shot('s1', 1, ['l1'], ['p1'], { motions: ['m1'] }),
-      shot('s2', 2, ['l2', 'l3'], ['p1', 'p2'], { motions: ['m1'] }),
-      shot('s3', 3, [], [], { hasHtml: false, lineState: { lost: ['lx'], broken: null } }),
-    ],
-    motions: [motion('m1', 1, 2), motion('m2', 3, null)],
-    seams: [
-      { after: 's1', before: 's2', motions: ['m1'], relay: { kind: 'linked', names: ['卡'] } },
-      { after: 's2', before: 's3', motions: [], relay: { kind: 'noFrame', names: [] } },
-    ],
-    relayProblem: null,
-    engine: { project: null, problem: null },
-    libraryError: null,
-    owner: { undo: null, context: null, through: 0 },
-  }
-}
+import { relayCounts, relayNames, stripLayout, tickStep } from './strip-layout'
+import { board, motion, shot } from './testing'
 
 describe('镜头表上分镜的边界', () => {
+  it('指定归属的空拍把一条隔开，两段各自标出开始', () => {
+    const state = board()
+    state.shots = [shot('s1', 1, ['l1'], ['p1']), shot('s2', 2, [], ['p2']), shot('s3', 3, ['l2'], ['p1'])]
+    expect([...panelStarts(state).keys()]).toEqual(['s1', 's2', 's3'])
+    expect(stripLayout(state).panels.map((p) => p.id)).toEqual(['p1', 'p2', 'p1'])
+  })
   it('只在镜头开头就是这条分镜时画分隔线，跨进来的那条不另画', () => {
     const starts = panelStarts(board())
     expect([...starts.entries()].map(([shotId, panel]) => [shotId, panel.id])).toEqual([['s1', 'p1']])
@@ -108,42 +37,18 @@ describe('交给助手的意见', () => {
   it('镜头和动效一起时写明是哪几个，动效带上范围和挂的效果', () => {
     const state = board()
     state.motions[0] = motion('m1', 1, 2, { effect: { id: 'e1', name: 'card-story', missing: false } })
-    expect(commentWhere(state, ['s2', 'm1'], 'zh')).toBe('第 2 个镜头和动效 m1')
-    const composed = commentsText(
-      [
-        { id: 1, targets: ['m1'], text: '这一整段走得太碎', effect: { id: 'e1', name: 'card-story' } },
-        { id: 2, targets: ['s2'], text: '字再大一点', spot: null },
-      ],
-      state,
-      ['s2'],
-    )
-    expect(composed.ok).toBe(true)
-    if (!composed.ok) return
-    expect(composed.text).toContain('动效 m1（第 1–2 个镜头）')
-    expect(composed.text).toContain('挂着效果《card-story》')
-    expect(composed.text).toContain('effect-reference')
-    expect(composed.text).toContain('图 1 是第 2 个镜头')
-  })
-
-  it('意见对着的镜头删了就不填', () => {
-    const composed = commentsText([{ id: 1, targets: ['gone'], text: 'x' }], board(), [])
-    expect(composed.ok).toBe(false)
-  })
-
-  it('截图只截有关键帧的镜头，框上标第几条意见', () => {
-    const plans = snapshotPlans(
-      [
-        { id: 1, targets: ['s3'], text: 'a' },
-        {
-          id: 2,
-          targets: ['s1'],
-          text: 'b',
-          spot: { node: 1, name: '标题', text: '', tag: '<h1>', box: { x: 1, y: 2, width: 3, height: 4 } },
-        },
-      ],
-      board(),
-    )
-    expect(plans).toEqual([{ shot: 's1', boxes: [{ x: 1, y: 2, width: 3, height: 4, label: '2' }] }])
+    expect(commentWhere(state, ['s2', 'm1'], 'zh')).toBe('S02 和动效 m1')
+    const note = reviewEntry({ targets: ['m1'], text: '慢', effect: { id: 'e1', name: 'card-story' } }, state)
+    expect(note.detail).toContain('动效 m1（第 1–2 个镜头）')
+    expect(note.detail).toContain('挂着效果《card-story》')
+    expect(note.instructions.effect).toContain('effect-reference')
+    expect(note.cluster).toBe('motion:m1')
+    expect(reviewEntry({ targets: ['gone'], text: 'x' }, state).detail).toContain('gone')
+    expect(reviewEntry({ targets: ['s3'], text: 'x' }, state).capture).toBeUndefined()
+    const spot = { node: 1, name: '标题', text: '', tag: '<h1>', box: { x: 1, y: 2, width: 3, height: 4 } }
+    const picked = reviewEntry({ targets: ['s1'], text: 'x', spot }, state)
+    expect(picked.focused).toBe(true)
+    expect(JSON.parse(picked.capture ?? '')).toEqual({ shot: 's1', frame: 'k', boxes: [{ ...spot.box, label: 's1' }] })
   })
 })
 
@@ -171,7 +76,9 @@ describe('镜头带', () => {
       [7.5, 3, false],
     ])
     expect(layout.total).toBe(10.5)
-    expect(fillItems(state)).toContain('第 3 个镜头（s3）没有口播也没写秒数，写上 seconds')
+    expect(fillItems(state)).toContain(
+      '第 3 个镜头（s3）没关联口播也没写秒数，先核对动效，接用口播就补句引用和起点，确实无口播才写 seconds',
+    )
   })
 
   it('分镜从第一句所在的镜头画到最后一句所在的镜头，跨两条的镜头两块各占一半；后面没口播的镜头空着', () => {
@@ -208,8 +115,8 @@ describe('镜头带', () => {
     ]
     expect(relayCounts(seams)).toEqual({ linked: 1, unrelayed: 1 })
     expect([...(relayNames(seams).get('s2') ?? [])]).toEqual(['卡'])
-    expect([40, 56, 57, 100, 400].map((width) => stripThumbWidth(width, 1080))).toEqual([112, 112, 224, 224, 720])
-    expect(stripThumbWidth(400, 600)).toBe(600)
+    expect([40, 56, 57, 100, 400].map((width) => tierThumbWidth(width, 1080))).toEqual([112, 112, 224, 224, 720])
+    expect(tierThumbWidth(400, 600)).toBe(600)
     expect([100, 30, 2].map(tickStep)).toEqual([1, 2, 30])
   })
 })

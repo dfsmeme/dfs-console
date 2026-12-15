@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { delegatedTask } from './child-threads'
 
 describe('派子任务的工具调用', () => {
-  it('从参数和返回里读出子任务、子对话和标题；没派出去的没有子对话', () => {
+  it('从参数和返回里读出子任务、子会话和标题；没派出去的没有子会话', () => {
     const tool = (output: string, status: 'running' | 'completed' | 'failed' = 'completed') =>
       ({
         type: 'tool',
@@ -24,11 +24,11 @@ describe('派子任务的工具调用', () => {
       delegatedTask(tool('{"taskId":"task_2","threadId":"thr_2","worktree":{"branch":"dfs/thr_2","dir":"/w/thr_2"}}')),
     ).toMatchObject({ threadId: 'thr_2', branch: 'dfs/thr_2' })
     expect(delegatedTask(tool('', 'running'))).toMatchObject({ title: '前半', threadId: null })
-    expect(delegatedTask(tool('子对话最多 3 层', 'failed'))).toMatchObject({ threadId: null })
+    expect(delegatedTask(tool('子会话最多 3 层', 'failed'))).toMatchObject({ threadId: null })
     expect(delegatedTask({ ...tool(''), name: 'console/thread_send' })).toBeNull()
   })
 
-  it('Antigravity 派的：返回是 agy 存下的原样 JSON，照样读出子对话；名字是 MCP 工具的命令条目不算', () => {
+  it('Antigravity 派的：返回是 agy 存下的原样 JSON，照样读出子会话；名字是 MCP 工具的命令条目不算', () => {
     const output = JSON.stringify(
       {
         taskId: 'task_5c434f78-9ef6-48b6-963a-c206b585596f',

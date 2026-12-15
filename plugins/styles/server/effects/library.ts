@@ -231,6 +231,7 @@ export class EffectLibrary {
   readonly blobs: Blobs
   readonly #now: () => number
   readonly #listeners = new Set<() => void>()
+  readonly #removedListeners = new Set<(id: string) => void>()
   #revision = 0
 
   constructor(options: EffectLibraryOptions) {
@@ -248,6 +249,10 @@ export class EffectLibrary {
     return () => {
       this.#listeners.delete(listener)
     }
+  }
+
+  onRemoved(listener: (id: string) => void) {
+    this.#removedListeners.add(listener)
   }
 
   #changed() {
@@ -614,7 +619,9 @@ export class EffectLibrary {
 
   remove(id: string, version: number): Done<EffectDetail> {
     if (this.#draftRow(id)) return { ok: false, error: ALREADY_REVISING() }
-    return this.#change(id, version, 'delete', (state) => state)
+    const result = this.#change(id, version, 'delete', (state) => state)
+    if (result.ok) for (const listener of this.#removedListeners) listener(id)
+    return result
   }
 
   #used(): Set<string> {

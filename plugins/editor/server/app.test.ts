@@ -65,7 +65,7 @@ describe('接口', () => {
     expect(await res.json()).toEqual(problem)
   })
 
-  it('工程打不开时不能安装依赖', async () => {
+  it('项目打不开时不能安装依赖', async () => {
     const res = await app().fetch(new Request('http://localhost/api/install', { method: 'POST' }))
     expect(res.status).toBe(404)
   })
@@ -74,7 +74,7 @@ describe('接口', () => {
     expect((await app().fetch(new Request('http://localhost/api/events'))).status).toBe(404)
   })
 
-  it('工程打不开时没有波形和缩略图', async () => {
+  it('项目打不开时没有波形和缩略图', async () => {
     expect((await app().fetch(new Request('http://localhost/api/waveform?path=a.wav'))).status).toBe(404)
   })
 

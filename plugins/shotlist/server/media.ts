@@ -15,12 +15,17 @@ export const MEDIA_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 }
 
+export const MEDIA_STATE_HEADER = 'X-Frame-Media'
+export type MediaState = 'late' | 'absent'
+
+const GONE_CODES = new Set(['ENOENT', 'ENOTDIR'])
 const GRAB_TIMEOUT_MS = 20_000
 const FIT_WEBP_QUALITY = 85
 const FIT_RUNNING = 2
 const UNFIT_TYPES = new Set(['image/svg+xml', 'image/gif'])
 
-export type FrameGrabber = (file: string, at: number, out: string) => Promise<boolean>
+export type Grabbed = 'ok' | 'bad' | 'late'
+export type FrameGrabber = (file: string, at: number, out: string) => Promise<Grabbed>
 
 export interface PictureSize {
   width: number
@@ -115,8 +120,8 @@ export const grabWithFfmpeg: FrameGrabber = (file, at, out) =>
       ],
       { windowsHide: true, stdio: 'ignore', cwd: tmpdir(), timeout: GRAB_TIMEOUT_MS },
     )
-    child.on('error', () => resolve(false))
-    child.on('close', (code) => resolve(code === 0 && existsSync(out)))
+    child.on('error', () => resolve('late'))
+    child.on('close', (code) => resolve(code === null ? 'late' : code === 0 && existsSync(out) ? 'ok' : 'bad'))
   })
 
 function xml(text: string) {
@@ -150,11 +155,16 @@ interface Picture {
   contentType: string
 }
 
+type Still = { file: string } | { state: MediaState }
+
+const stateOf = (error: unknown): MediaState =>
+  GONE_CODES.has((error as NodeJS.ErrnoException).code ?? '') ? 'absent' : 'late'
+
 export class Media {
   readonly #options: MediaOptions
   readonly #grab: FrameGrabber
   readonly #shrinker: Shrinker
-  readonly #grabs = new Map<string, Promise<string | null>>()
+  readonly #grabs = new Map<string, Promise<Still>>()
   readonly #fits = new Map<string, Promise<Picture | null>>()
   readonly #fitting: (() => void)[] = []
   readonly #fitted = new Set<string>()
@@ -166,27 +176,36 @@ export class Media {
     this.#shrinker = options.shrinker ?? shrinkWithFfmpeg
   }
 
-  missing(label: string): Response {
+  missing(label: string, state?: MediaState): Response {
     return new Response(missingPicture(label), {
-      headers: { ...MEDIA_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store' },
+      headers: {
+        ...MEDIA_HEADERS,
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'no-store',
+        ...(state ? { [MEDIA_STATE_HEADER]: state } : {}),
+      },
     })
   }
 
   async file(relative: string, at: number | null, cached: boolean, signal?: AbortSignal): Promise<Response> {
     const found = findProjectFile(this.#options.projectDir, relative)
     const type = mediaTypeOf(relative)
-    if (!found || !type) return this.missing(copyOf(mediaCopy).missing(relative))
+    if (!found || !type) return this.missing(copyOf(mediaCopy).missing(relative), 'absent')
     const real = mediaTypeOf(found.real)
-    if (real?.kind !== type.kind) return this.missing(copyOf(mediaCopy).cantOpen(relative))
+    if (real?.kind !== type.kind) return this.missing(copyOf(mediaCopy).cantOpen(relative), 'absent')
     return this.#send(found.real, type, at, cached, relative, signal)
   }
 
   async asset(id: string, at: number | null, cached: boolean, signal?: AbortSignal): Promise<Response> {
-    const content = await this.#options.library.content(id)
+    const { library } = this.#options
+    const content = await library.content(id)
     if (!content?.asset || !content.localPath)
-      return this.missing(copyOf(mediaCopy).missingAsset(content?.asset?.name ?? id))
+      return this.missing(
+        copyOf(mediaCopy).missingAsset(content?.asset?.name ?? id),
+        !content && library.available ? 'late' : 'absent',
+      )
     const type = assetType(content.asset.mimeType, content.asset.ext)
-    if (!type) return this.missing(copyOf(mediaCopy).notMedia(content.asset.name))
+    if (!type) return this.missing(copyOf(mediaCopy).notMedia(content.asset.name), 'absent')
     const { width, height } = content.asset
     const size = width && height && type.kind === 'image' ? { width, height } : null
     return this.#send(content.localPath, type, at, cached, content.asset.name, signal, size)
@@ -201,8 +220,9 @@ export class Media {
     signal?: AbortSignal,
     known: PictureSize | null = null,
   ): Promise<Response> {
-    const target = type.kind === 'video' ? await this.#still(file, at ?? 0) : file
-    if (!target) return this.missing(copyOf(mediaCopy).cantGrab(label))
+    const still: Still = type.kind === 'video' ? await this.#still(file, at ?? 0) : { file }
+    if ('state' in still) return this.missing(copyOf(mediaCopy).cantGrab(label), still.state)
+    const target = still.file
     const picture =
       type.kind === 'font' ? { file: target, contentType: type.contentType } : await this.#fit(target, type, known)
     try {
@@ -217,8 +237,8 @@ export class Media {
           'Cache-Control': cached ? 'private, max-age=3600' : 'no-store',
         },
       })
-    } catch {
-      return this.missing(copyOf(mediaCopy).missing(label))
+    } catch (error) {
+      return this.missing(copyOf(mediaCopy).missing(label), stateOf(error))
     }
   }
 
@@ -277,18 +297,18 @@ export class Media {
     await new Promise<void>((resolve) => this.#fitting.push(resolve))
   }
 
-  #still(file: string, at: number): Promise<string | null> {
+  #still(file: string, at: number): Promise<Still> {
     let print: string
     try {
       const stat = statSync(file)
       print = `${file}\n${stat.size}\n${Math.floor(stat.mtimeMs)}\n${at}`
-    } catch {
-      return Promise.resolve(null)
+    } catch (error) {
+      return Promise.resolve({ state: stateOf(error) })
     }
     const name = createHash('sha256').update(print).digest('hex').slice(0, 32)
     const dir = path.join(this.#options.cacheDir, 'stills')
     const out = path.join(dir, `${name}.jpg`)
-    if (existsSync(out)) return Promise.resolve(out)
+    if (existsSync(out)) return Promise.resolve({ file: out })
     const running = this.#grabs.get(out)
     if (running) return running
     const run = this.#grabTo(file, at, dir, out).finally(() => this.#grabs.delete(out))
@@ -296,16 +316,17 @@ export class Media {
     return run
   }
 
-  async #grabTo(file: string, at: number, dir: string, out: string) {
+  async #grabTo(file: string, at: number, dir: string, out: string): Promise<Still> {
     mkdirSync(dir, { recursive: true })
     const part = `${out.slice(0, -4)}.${process.pid}.part.jpg`
-    const done = (await this.#grab(file, at, part)) || (at > 0 && (await this.#grab(file, 0, part)))
-    if (!done) {
+    let grabbed = await this.#grab(file, at, part)
+    if (grabbed === 'bad' && at > 0) grabbed = await this.#grab(file, 0, part)
+    if (grabbed !== 'ok') {
       rmSync(part, { force: true })
-      return null
+      return { state: grabbed === 'late' ? 'late' : 'absent' }
     }
     renameSync(part, out)
-    return out
+    return { file: out }
   }
 }
 

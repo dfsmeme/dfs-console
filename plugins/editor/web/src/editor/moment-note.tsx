@@ -4,15 +4,14 @@ import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquareText } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { composeInHost } from '@/lib/host'
+import { saveEditorNote } from '@/editor/review-source'
 import { boxedShot, STILL_MAX_EDGE, type Still } from '@/pick/shot'
 import type { Moment } from '@/timeline/panels'
 import { momentNoteCopy } from '../copy/editor/moment-note'
 import type { FrameStore } from './frame-store'
 import type { HeaderAction } from './header-actions'
-import { momentHandoff, momentTitle } from './moment'
+import { momentTitle } from './moment'
 import { NoteBox } from './note-box'
-import { stageNote } from './staged-notes'
 
 export const MOMENT_STILL_DELAY_MS = 500
 
@@ -75,23 +74,17 @@ export function MomentNote({ store, composition, momentAt, still, onClose }: Mom
     }
   }, [frame, stillOf])
 
-  const send = async (request: string) => {
-    const at = momentAt(store.get())
-    const result = await stillOf(at.frame)
-    const image = result.ok ? await boxedShot(result.image, null, composition, STILL_MAX_EDGE).catch(() => null) : null
-    await composeInHost(momentHandoff(at, composition, request, image))
-  }
-
-  const stage = async (request: string) => {
+  const save = async (request: string) => {
     const at = momentAt(store.get())
     const image = stillOf(at.frame).then((result) =>
       result.ok ? boxedShot(result.image, null, composition, STILL_MAX_EDGE) : null,
     )
-    stageNote(
+    await saveEditorNote(
       {
-        composition: { id: composition.id, width: composition.width, height: composition.height, fps: composition.fps },
+        composition,
         frame: at.frame,
         where: at.where,
+        shot: at.shot,
         short: at.short,
         time: at.time,
         request,
@@ -126,8 +119,7 @@ export function MomentNote({ store, composition, momentAt, still, onClose }: Mom
       title={momentTitle(moment, composition.fps)}
       subtitle={moment.where}
       status={status}
-      onSend={send}
-      onStage={stage}
+      onSave={save}
       onClose={onClose}
     />
   )

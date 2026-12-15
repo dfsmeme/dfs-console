@@ -77,7 +77,7 @@ describe('视图给的上下文包在 view_context 里随这条消息告诉助�
     expect(user?.data).toMatchObject({ type: 'user', text: '再听一下开头', context })
   })
 
-  it('视图给的摘要记在用户消息上给对话里显示，不交给助手；没有上下文时不记摘要', async () => {
+  it('视图给的摘要记在用户消息上给会话里显示，不交给助手；没有上下文时不记摘要', async () => {
     const summary = '剪辑里直接改了：引用表 1 条、画面属性 1 处'
     const res = await createThread({ text: '再听一下开头', context, contextSummary: summary })
     const thread = (await res.json()) as { id: string }
@@ -103,8 +103,8 @@ describe('视图给的上下文包在 view_context 里随这条消息告诉助�
   })
 })
 
-describe('所有工程的对话', () => {
-  it('只列项目列表里的工程的对话，最近的在前', async () => {
+describe('所有项目的会话', () => {
+  it('只列项目列表里的项目的会话，最近的在前', async () => {
     const other = c.projects.add(makeVideoRepo(c.root, '004_other')).id
     const first = (await (await createThread({ text: '第一条' })).json()) as { id: string }
     const second = await fetch(`${c.origin}/api/projects/${other}/threads`, {

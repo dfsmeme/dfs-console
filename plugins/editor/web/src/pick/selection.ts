@@ -1,8 +1,6 @@
 import type { PickComponent, PickComposition, PickInfo, SourceLocation } from '@dfs/contracts'
-import { COMPOSE_TITLE_LIMIT, copyOf, PICK_COMPONENT_LIMIT } from '@dfs/contracts'
-import type { ComposeParams } from '@/lib/host'
+import { copyOf, PICK_COMPONENT_LIMIT } from '@dfs/contracts'
 import { clipText } from '@/lib/text'
-import { type Moment, momentLines } from '@/timeline/panels'
 import { selectionCopy } from '../copy/pick/selection'
 import type { Box } from './layers'
 import type { JsxSource } from './sources'
@@ -108,18 +106,6 @@ export function pickName(layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>) 
 
 export function pickTitle(layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>) {
   return copyOf(selectionCopy).picked(pickName(layer), '')
-}
-
-export function pickHandoff(
-  layer: Pick<SelectedLayer, 'name' | 'label' | 'text'>,
-  request: string,
-  pick: PickInfo,
-  image: { data: string; mimeType: 'image/jpeg' } | null,
-  moment: Moment | null = null,
-): ComposeParams {
-  const title = clipText(`${pickTitle(layer)}${moment?.short ? ` · ${moment.short}` : ''}`, COMPOSE_TITLE_LIMIT)
-  const text = moment ? [title, ...momentLines(moment)].join('\n') : title
-  return { text, title, draft: request.trim(), images: image ? [image] : [], pick }
 }
 
 interface Spot {

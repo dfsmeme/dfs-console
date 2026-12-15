@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectDeleteCopy = bilingual({
   zh: {
-    wrongProject: '此剪辑进程打开的不是该工程',
+    wrongProject: '此剪辑进程打开的不是该项目',
     textError: (text: string | number | null | undefined, error: string | number | null | undefined) =>
       `${text}（${error}）`,
     rendering: (rendering: string | number | null | undefined) => `剪辑正在出片（${rendering}），请先停止`,

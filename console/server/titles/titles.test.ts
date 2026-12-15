@@ -33,7 +33,7 @@ describe('最便宜的模型', () => {
     expect(lowestEffort([])).toBeNull()
   })
 
-  it('跟着对话的那家；别的先 Codex 再 Gemini', () => {
+  it('跟着会话的那家；别的先 Codex 再 Gemini', () => {
     expect(vendorOrder('codex')).toEqual(['codex'])
     expect(vendorOrder('antigravity')).toEqual(['antigravity'])
     expect(vendorOrder('claude')).toEqual(['codex', 'antigravity'])
@@ -42,7 +42,7 @@ describe('最便宜的模型', () => {
 })
 
 describe('提示词和回来的标题', () => {
-  it('按对话的语言写，写项目名让它别写，材料截到 2000 字，带卡片和第一条回复', () => {
+  it('按会话的语言写，写项目名让它别写，材料截到 2000 字，带卡片和第一条回复', () => {
     const prompt = titlePrompt({
       language: 'zh',
       project: '007_iphone_teardown',
@@ -226,14 +226,14 @@ describe('什么时候起标题', () => {
     expect(logs[0]).toContain('unauthorized')
   })
 
-  it('Codex 不能用时 Claude 的对话用 Gemini', async () => {
+  it('Codex 不能用时 Claude 的会话用 Gemini', async () => {
     statuses.codex = null
     statuses.antigravity = { ...codexStatus(), id: 'antigravity', models: [model('gemini-4-hydrogen')] }
     await create()
     expect((await next()).vendor).toBe('antigravity')
   })
 
-  it('关掉开关不起；子对话、编排者给了标题的、小对话不起', async () => {
+  it('关掉开关不起；子会话、编排者给了标题的、小会话不起', async () => {
     enabled = false
     await create()
     await titles.idle()

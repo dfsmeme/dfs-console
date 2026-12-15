@@ -22,9 +22,21 @@ export type EffectView = {
   file: string | null
   version: number | null
 }
-export type ViewState = { page: 'wall' } | { page: 'new' } | { page: 'effects' } | StyleView | EffectView
+export const LIST_SHOWS = ['styles', 'effects', 'brand', 'favorites', 'loose', 'unused'] as const
+export type ListShow = (typeof LIST_SHOWS)[number]
 
-const KEPT = [PLUGIN_PROJECT_QUERY, PLUGIN_OWNER_QUERY, 'theme']
+export interface ListState {
+  show: ListShow
+  collection: string | null
+  query: string
+  item: string | null
+}
+
+export type ListView = { page: 'list' } & ListState
+export type ViewState = ListView | { page: 'new' } | StyleView | EffectView
+
+const PICKING_PARAM = 'picking'
+const KEPT = [PLUGIN_PROJECT_QUERY, PLUGIN_OWNER_QUERY, PICKING_PARAM, 'theme']
 const STYLE_PARAM = 'style'
 const TAB_PARAM = 'tab'
 const FILE_PARAM = 'file'
@@ -34,6 +46,12 @@ const NEW_PARAM = 'new'
 const EFFECT_PARAM = 'effect'
 const LIBRARY_PARAM = 'lib'
 const EFFECTS_LIBRARY = 'effects'
+const SHOW_PARAM = 'show'
+const COLLECTION_PARAM = 'collection'
+const QUERY_PARAM = 'q'
+const ITEM_PARAM = 'item'
+const LIST_PARAMS = [LIBRARY_PARAM, SHOW_PARAM, COLLECTION_PARAM, QUERY_PARAM, ITEM_PARAM]
+const FIRST_LIST: ListState = { show: 'styles', collection: null, query: '', item: null }
 
 function tabOf(value: string | null, file: string | null): StyleTab {
   const known = STYLE_TABS.find((tab) => tab === value)
@@ -64,6 +82,17 @@ export function effectView(
   return { page: 'effect', id, tab, file, version }
 }
 
+function readList(params: URLSearchParams): ListView {
+  const show = LIST_SHOWS.find((each) => each === params.get(SHOW_PARAM))
+  return {
+    page: 'list',
+    show: show ?? (params.get(LIBRARY_PARAM) === EFFECTS_LIBRARY ? 'effects' : FIRST_LIST.show),
+    collection: params.get(COLLECTION_PARAM) || null,
+    query: params.get(QUERY_PARAM) ?? '',
+    item: params.get(ITEM_PARAM) || null,
+  }
+}
+
 export function readViewState(search: string): ViewState {
   const params = new URLSearchParams(search)
   const id = params.get(STYLE_PARAM)
@@ -76,7 +105,6 @@ export function readViewState(search: string): ViewState {
       file,
       versionOf(params.get(VERSION_PARAM)),
     )
-  if (params.get(LIBRARY_PARAM) === EFFECTS_LIBRARY) return { page: 'effects' }
   if (id)
     return styleView(
       id,
@@ -85,7 +113,7 @@ export function readViewState(search: string): ViewState {
       versionOf(params.get(VERSION_PARAM)),
       versionOf(params.get(AGAINST_PARAM)),
     )
-  return { page: params.has(NEW_PARAM) ? 'new' : 'wall' }
+  return params.has(NEW_PARAM) ? { page: 'new' } : readList(params)
 }
 
 export function writeViewState(state: ViewState, search = '') {
@@ -103,7 +131,12 @@ export function writeViewState(state: ViewState, search = '') {
     if (state.against) params.set(AGAINST_PARAM, String(state.against))
   }
   if (state.page === 'new') params.set(NEW_PARAM, '1')
-  if (state.page === 'effects') params.set(LIBRARY_PARAM, EFFECTS_LIBRARY)
+  if (state.page === 'list') {
+    if (state.collection) params.set(COLLECTION_PARAM, state.collection)
+    else if (state.show !== FIRST_LIST.show) params.set(SHOW_PARAM, state.show)
+    if (state.query.trim()) params.set(QUERY_PARAM, state.query.trim())
+    if (state.item) params.set(ITEM_PARAM, state.item)
+  }
   if (state.page === 'effect') {
     params.set(EFFECT_PARAM, state.id)
     if (state.tab !== 'description') params.set(TAB_PARAM, state.tab)
@@ -116,11 +149,43 @@ export function writeViewState(state: ViewState, search = '') {
 
 export function viewStateFromParams(params: Readonly<Record<string, string>>, current: ViewState): ViewState {
   const next = readViewState(new URLSearchParams(params).toString())
-  return next.page === 'wall' ? current : next
+  return next.page === 'list' && !LIST_PARAMS.some((key) => params[key]) ? current : next
+}
+
+export function shownParams(state: ViewState) {
+  return Object.fromEntries(new URLSearchParams(writeViewState(state)))
+}
+
+export function picksFromLibrary(search: string) {
+  const params = new URLSearchParams(search)
+  return params.get(PICKING_PARAM) === '1' && params.has(PLUGIN_OWNER_QUERY) && params.has(PLUGIN_PROJECT_QUERY)
 }
 
 export function opensAsPage(embedded: boolean, search: string) {
   return !embedded || !new URLSearchParams(search).has(PLUGIN_OWNER_QUERY)
+}
+
+let lastList: ListView | null = null
+
+export function rememberedList() {
+  return lastList
+}
+
+export function listAround(state: ViewState): ListView {
+  if (lastList) return lastList
+  if (state.page === 'style') return { page: 'list', ...FIRST_LIST, item: state.id }
+  if (state.page === 'effect') return { page: 'list', ...FIRST_LIST, show: 'effects', item: state.id }
+  return { page: 'list', ...FIRST_LIST }
+}
+
+export function backToList(options: { force?: boolean; gone?: boolean } = {}) {
+  const list = listAround(readViewState(window.location.search))
+  return navigate(options.gone ? { ...list, item: null } : list, { force: options.force ?? false })
+}
+
+export function updateList(patch: Partial<ListState>) {
+  const current = readViewState(window.location.search)
+  if (current.page === 'list') void navigate({ ...current, ...patch }, { replace: true, force: true })
 }
 
 type Guard = () => boolean
@@ -172,10 +237,16 @@ export async function navigate(next: ViewState, options: { replace?: boolean; fo
   return true
 }
 
+function readShown() {
+  const state = readViewState(window.location.search)
+  if (state.page === 'list') lastList = state
+  return state
+}
+
 export function useViewState() {
-  const [state, setState] = useState(() => readViewState(window.location.search))
+  const [state, setState] = useState(readShown)
   useEffect(() => {
-    const update = () => setState(readViewState(window.location.search))
+    const update = () => setState(readShown())
     listeners.add(update)
     window.addEventListener('popstate', update)
     return () => {

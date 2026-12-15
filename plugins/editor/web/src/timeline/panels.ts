@@ -49,6 +49,7 @@ export interface RulerSegment {
   title: string
   detail: string[]
   open: string | null
+  group?: string | null
   motion?: MotionNoteTarget
 }
 
@@ -134,22 +135,37 @@ export function codeSpansOf(observed: readonly ObservedElement[]): CodeSpan[] {
   return markers.length ? markers : outermostSequences(observed)
 }
 
+export function panelCode(number: number | null) {
+  return `P${String(number ?? 0).padStart(2, '0')}`
+}
+
+export function shotCode(number: number) {
+  return `S${String(number).padStart(2, '0')}`
+}
+
 function panelName(number: number | null, panel: StoryboardPanelBrief) {
-  return copyOf(panelsCopy).panelName(number, panel.name ? ` ${panel.name}` : '')
+  return panel.name ? `${panelCode(number)} ${panel.name}` : panelCode(number)
 }
 
 function crossedText(crossed: readonly NumberedPanel[]) {
-  return copyOf(panelsCopy).crosses(crossed.map((item) => item.number).join(listSeparator()))
+  return copyOf(panelsCopy).crosses(crossed.map((item) => panelCode(item.number)).join(listSeparator()))
+}
+
+export function shotName(shot: ShotListShotBrief, panel: StoryboardPanelBrief | null) {
+  return shot.voiceover.split('\n')[0]?.trim() || panel?.name || null
 }
 
 export function panelLabel(span: PanelSpan) {
-  if (span.shot) return String(span.shot.number)
-  if (span.panel) return copyOf(panelsCopy).panel(span.number)
+  if (span.shot) return shotCode(span.shot.number)
+  if (span.panel) return panelCode(span.number)
   return span.code
 }
 
 export function panelTitle(span: PanelSpan) {
-  if (span.shot) return copyOf(panelsCopy).shot(span.shot.number)
+  if (span.shot) {
+    const name = shotName(span.shot, span.panel)
+    return name ? `${shotCode(span.shot.number)} ${name}` : shotCode(span.shot.number)
+  }
   if (span.panel) return panelName(span.number, span.panel)
   return copyOf(panelsCopy).codeNotIn(span.code, NOT_IN_STORYBOARD())
 }
@@ -161,18 +177,12 @@ function codeNote(span: PanelSpan, id: string) {
 export function panelDetail(span: PanelSpan) {
   const lines: string[] = []
   if (span.shot) {
-    lines.push(
-      copyOf(panelsCopy).shotDetail(
-        copyOf(panelsCopy).shot(span.shot.number),
-        span.shot.id,
-        codeNote(span, span.shot.id),
-      ),
-    )
+    lines.push(copyOf(panelsCopy).shotDetail(shotCode(span.shot.number), span.shot.id, codeNote(span, span.shot.id)))
     if (span.crossed.length > 1) lines.push(crossedText(span.crossed))
     else if (span.panel) lines.push(panelName(span.number, span.panel))
     if (span.shot.voiceover) lines.push(copyOf(panelsCopy).voice(span.shot.voiceover))
   } else if (span.panel) {
-    lines.push(copyOf(panelsCopy).panelDetail(span.number, span.panel.id, codeNote(span, span.panel.id)))
+    lines.push(copyOf(panelsCopy).panelDetail(panelCode(span.number), span.panel.id, codeNote(span, span.panel.id)))
     if (span.panel.voiceover) lines.push(copyOf(panelsCopy).voice(span.panel.voiceover))
     if (span.panel.visual) lines.push(copyOf(panelsCopy).visual(span.panel.visual))
   } else lines.push(copyOf(panelsCopy).noId(span.code))
@@ -187,11 +197,12 @@ function spanSegment(layer: RulerLayer, span: PanelSpan): RulerSegment {
     from: span.from,
     to: span.to,
     label: panelLabel(span),
-    secondary: span.shot ? null : span.panel ? span.panel.name || null : NOT_IN_STORYBOARD(),
+    secondary: span.shot ? shotName(span.shot, span.panel) : span.panel ? span.panel.name || null : NOT_IN_STORYBOARD(),
     missing: span.panel === null && span.shot === null,
     title: panelTitle(span),
     detail: panelDetail(span),
     open: span.shot?.id ?? span.panel?.id ?? null,
+    group: span.panel?.id ?? null,
   }
 }
 
@@ -201,12 +212,12 @@ function bandSegment(group: BandPart[]): RulerSegment {
   const first = group[0] as BandPart
   const last = group[group.length - 1] as BandPart
   const { panel, number } = first.entry
-  const shots = [...new Set(group.flatMap((part) => (part.span.shot ? [part.span.shot.number] : [])))]
-  const detail = [copyOf(panelsCopy).panelId(number, panel.id)]
+  const shots = [...new Set(group.flatMap((part) => (part.span.shot ? [shotCode(part.span.shot.number)] : [])))]
+  const detail = [copyOf(panelsCopy).panelDetail(panelCode(number), panel.id, '')]
   if (shots.length) detail.push(copyOf(panelsCopy).shots(shots.join(listSeparator())))
   for (const part of group)
     if (part.span.shot && part.span.crossed.length > 1)
-      detail.push(`${copyOf(panelsCopy).shot(part.span.shot.number)} ${crossedText(part.span.crossed)}`)
+      detail.push(`${shotCode(part.span.shot.number)} ${crossedText(part.span.crossed)}`)
   if (panel.voiceover) detail.push(copyOf(panelsCopy).voice(panel.voiceover))
   if (panel.visual) detail.push(copyOf(panelsCopy).visual(panel.visual))
   return {
@@ -214,7 +225,7 @@ function bandSegment(group: BandPart[]): RulerSegment {
     layer: 'panel',
     from: first.from,
     to: last.to,
-    label: copyOf(panelsCopy).panel(number),
+    label: panelCode(number),
     secondary: panel.name || null,
     missing: false,
     title: panelName(number, panel),
@@ -229,7 +240,7 @@ export function rulerRows(spans: readonly PanelSpan[]): RulerRow[] {
     return [
       {
         layer: 'panel',
-        name: copyOf(panelsCopy).storyboard,
+        name: copyOf(panelsCopy).panels,
         segments: spans.map((span) => spanSegment('panel', span)),
       },
     ]
@@ -316,6 +327,7 @@ export function panelsText(spans: readonly PanelSpan[]) {
 }
 
 export interface Moment {
+  shot?: string
   frame: number
   where: string | null
   short: string | null
@@ -328,9 +340,10 @@ export function momentAt(spans: readonly PanelSpan[], frame: number, fps: number
   if (!span) return { frame, where: null, short: null, time }
   if (span.shot)
     return {
+      shot: span.shot.id,
       frame,
       where: copyOf(panelsCopy).shotWhere(
-        copyOf(panelsCopy).shot(span.shot.number),
+        shotCode(span.shot.number),
         span.shot.id,
         span.crossed.length > 1
           ? crossedText(span.crossed)
@@ -338,19 +351,15 @@ export function momentAt(spans: readonly PanelSpan[], frame: number, fps: number
             ? panelName(span.number, span.panel)
             : NOT_IN_STORYBOARD(),
       ),
-      short: copyOf(panelsCopy).shot(span.shot.number),
+      short: shotCode(span.shot.number),
       time,
     }
   if (span.panel)
     return {
       frame,
       where: copyOf(panelsCopy).panelWhere(panelName(span.number, span.panel), span.panel.id),
-      short: copyOf(panelsCopy).panel(span.number),
+      short: panelCode(span.number),
       time,
     }
   return { frame, where: copyOf(panelsCopy).codeSegment(span.code, NOT_IN_STORYBOARD()), short: span.code, time }
-}
-
-export function momentLines(moment: Moment) {
-  return [...(moment.where ? [copyOf(panelsCopy).where(moment.where)] : []), copyOf(panelsCopy).time(moment.time)]
 }

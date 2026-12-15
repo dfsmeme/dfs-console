@@ -16,7 +16,7 @@ const plugin = {
   health: 'api/health',
 }
 
-describe('删除工程时问插件', () => {
+describe('删除项目时问插件', () => {
   it('清单可以声明 projectDelete，是相对插件前缀的路径', () => {
     expect(PluginManifest.parse(plugin).projectDelete).toBeUndefined()
     expect(PluginManifest.parse({ ...plugin, projectDelete: 'api/project-delete' }).projectDelete).toBe(

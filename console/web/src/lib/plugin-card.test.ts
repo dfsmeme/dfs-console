@@ -27,7 +27,7 @@ function statusOf(scope: PluginStatus['scope'], windows: PluginWindowStatus[]): 
 }
 
 describe('插件卡片的地址', () => {
-  it('全局插件带上工程、归属和 card，窗口键拼上键值', () => {
+  it('全局插件带上项目、归属和 card，窗口键拼上键值', () => {
     const status = statusOf('global', [windowOf('styles'), windowOf('styles.style', 'style')])
     const window = cardWindow(status, { window: 'styles.style' })
     expect(cardSrc(status, window, { key: 'sty_1', params: { proposals: 'b1' } }, 'thr_1', 'prj_1')).toBe(
@@ -35,7 +35,7 @@ describe('插件卡片的地址', () => {
     )
   })
 
-  it('项目插件不带工程，窗口不在清单里时用插件的主视图', () => {
+  it('项目插件不带项目，窗口不在清单里时用插件的主视图', () => {
     const status = statusOf('project', [windowOf('styles')])
     expect(cardWindow(status, { window: 'styles.gone' })).toBeNull()
     expect(cardSrc(status, null, { key: null, params: {} }, 'thr_1', 'prj_1')).toBe(

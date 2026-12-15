@@ -46,8 +46,8 @@ function expectProjectError(run: () => unknown, status: number, message?: string
   throw new Error('应该报错')
 }
 
-describe('视频工程', () => {
-  it('有 .dfs/project.json 的目录才算视频工程，不扫目录', () => {
+describe('视频项目', () => {
+  it('有 .dfs/project.json 的目录才算视频项目，不扫目录', () => {
     expect(isVideoRepo(makeVideoRepo(root, '001_a'))).toBe(true)
     writeJson(join(root, 'loose', 'remotion', 'package.json'), { dependencies: { remotion: '4' } })
     expect(isVideoRepo(join(root, 'loose'))).toBe(false)
@@ -62,7 +62,7 @@ describe('视频工程', () => {
     expect(projectEngineOf(dir)).toBeNull()
   })
 
-  it('素材存储只避开工程本身，不避开装着工程的目录', () => {
+  it('素材存储只避开项目本身，不避开装着项目的目录', () => {
     makeVideoRepo(root, 'videos/one', 'root')
     expect(isVideoRepo(join(root, 'videos'))).toBe(false)
     expect(isVideoRepo(join(root, 'videos', 'one'))).toBe(true)
@@ -70,7 +70,7 @@ describe('视频工程', () => {
 })
 
 describe('添加', () => {
-  it('第一次加时生成项目 ID 写进工程（没有 project.json 也能加），记 realpath；再加一次是已经加过', () => {
+  it('第一次加时生成项目 ID 写进项目（没有 project.json 也能加），记 realpath；再加一次是已经加过', () => {
     const dir = join(root, 'videos', '001_a')
     writeJson(join(dir, 'remotion', 'package.json'), { dependencies: { remotion: '4' } })
     const added = projects.add(`${dir}/`)
@@ -110,7 +110,7 @@ describe('添加', () => {
     expect(projects.list()).toEqual([])
   })
 
-  it('还没有视频工程的目录也能加', () => {
+  it('还没有视频项目的目录也能加', () => {
     const dir = join(root, 'plain')
     mkdirSync(dir)
     const { id } = projects.add(dir)
@@ -125,7 +125,7 @@ describe('添加', () => {
     expect(readFileSync(join(dir, PROJECT_FILE), 'utf8')).toBe('{"id": "nope"}')
   })
 
-  it('拷过来的工程带着同一个 ID 时报重复', () => {
+  it('拷过来的项目带着同一个 ID 时报重复', () => {
     const a = makeVideoRepo(root, '001_a')
     projects.add(a)
     const b = makeVideoRepo(root, '002_copy')
@@ -133,7 +133,7 @@ describe('添加', () => {
     expectProjectError(() => projects.add(b), 409, '重复')
   })
 
-  it('挪了地方的工程从新位置加回来，改记新目录', () => {
+  it('挪了地方的项目从新位置加回来，改记新目录', () => {
     const dir = makeVideoRepo(root, '001_a')
     const { id } = projects.add(dir)
     renameSync(dir, join(root, '009_moved'))
@@ -191,7 +191,7 @@ describe('项目列表', () => {
     expect(projects.list()[0].name).toBe('001_a')
   })
 
-  it('目录里的问题写进列表：ID 对不上；视频工程没了不算', () => {
+  it('目录里的问题写进列表：ID 对不上；视频项目没了不算', () => {
     const a = makeVideoRepo(root, '001_a')
     const b = makeVideoRepo(root, '002_b')
     projects.add(a)
@@ -205,7 +205,7 @@ describe('项目列表', () => {
     })
   })
 
-  it('升级前库里已有的工程（打开过的）照样列出、能打开', () => {
+  it('升级前库里已有的项目（打开过的）照样列出、能打开', () => {
     const dir = makeVideoRepo(root, '001_old')
     const id = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
     writeJson(join(dir, PROJECT_FILE), { id })

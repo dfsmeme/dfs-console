@@ -6,7 +6,7 @@ import { openDatabase } from '../db.ts'
 import { tempDir } from '../testing.ts'
 import { ThreadStore, threadTitle, titleFrom } from './store.ts'
 
-describe('对话的标题', () => {
+describe('会话的标题', () => {
   it('取第一句，短的照原样', () => {
     expect(titleFrom('把投流改小')).toBe('把投流改小')
     expect(titleFrom('  把投流改小。顺便看看第二场  ')).toBe('把投流改小')
@@ -23,12 +23,12 @@ describe('对话的标题', () => {
     expect(titleFrom(long)).not.toContain('…')
   })
 
-  it('空的叫新对话', () => {
-    expect(titleFrom('   ')).toBe('新对话')
+  it('空的叫新会话', () => {
+    expect(titleFrom('   ')).toBe('新会话')
   })
 })
 
-describe('从交接卡片开始的对话', () => {
+describe('从交接卡片开始的会话', () => {
   it('负责人写了话就用这句话起名', () => {
     expect(threadTitle('标题字号改大一点', { title: '审片批注 · E1 列表 → 下一步… · 1 条批注' })).toBe(
       '标题字号改大一点',
@@ -43,7 +43,7 @@ describe('从交接卡片开始的对话', () => {
 })
 
 describe('旧的库', () => {
-  it('没有推理强度、快、Ultracode 的列时补上，旧对话按默认读出', () => {
+  it('没有推理强度、快、Ultracode 的列时补上，旧会话按默认读出', () => {
     const tmp = tempDir()
     const path = join(tmp.dir, 'console.db')
     const old = new DatabaseSync(path)
@@ -68,7 +68,7 @@ describe('旧的库', () => {
     tmp.remove()
   })
 
-  it('没有置顶、归档的列时补上，旧对话读出来没置顶、没归档，补上以后能存', () => {
+  it('没有置顶、归档的列时补上，旧会话读出来没置顶、没归档，补上以后能存', () => {
     const tmp = tempDir()
     const path = join(tmp.dir, 'console.db')
     const old = new DatabaseSync(path)
@@ -159,7 +159,7 @@ describe('补发', () => {
 })
 
 describe('最后一条回复', () => {
-  it('取这个对话最后一条有字的助手回复，流式的取最新一次，别的对话和空回复不算', () => {
+  it('取这个会话最后一条有字的助手回复，流式的取最新一次，别的会话和空回复不算', () => {
     const tmp = tempDir()
     const db = openDatabase(join(tmp.dir, 'console.db'))
     const store = new ThreadStore(db)

@@ -23,12 +23,14 @@ import { WIDE_QUERY } from '@/lib/layout'
 import {
   clampPanelWidth,
   panelWidth,
+  railWidth,
   sidebarCollapsed as resolveSidebarCollapsed,
   SIDEBAR_COLLAPSED_KEY,
   shareOf,
   sidebarCrowded,
   useOptionalBooleanPref,
   usePanelShare,
+  workspaceSpace,
 } from '@/lib/layout-prefs'
 import { setBaseTitle } from '@/lib/page-title'
 import { useMediaQuery, usePathname } from '@/lib/router'
@@ -37,10 +39,11 @@ import { useCopy } from '../../lib/language'
 import { AddProjectHost } from './add-project-host'
 import { WorkspaceSplitter } from './chat-panel'
 import { type Crumb, PathRow } from './content-header'
+import { LibraryLayer, useLibraryLayer } from './library-layer'
 import { NeedsYouDot } from './needs-you'
 import { type PageActionItem, PageActions } from './page-actions'
 import { SHELL_DEFAULTS, ShellContext, type ShellControls, useShell } from './shell-context'
-import { SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON, Sidebar, type SidebarActive, type SidebarConversation } from './sidebar'
+import { Sidebar, type SidebarActive, type SidebarConversation } from './sidebar'
 import { MobileUploadsButton, MobileUploadsSheet, useUploadsRefresh } from './upload-badge'
 
 type MobileView = 'chat' | 'panel'
@@ -109,9 +112,14 @@ export function ShellFrame(props: FrameProps) {
   )
   return (
     <SidebarProvider
-      open={!sidebarCollapsed}
+      open={!sidebarCollapsed && props.active?.kind !== 'page'}
       onOpenChange={(open) => changeSidebarCollapsed(!open)}
-      style={{ '--sidebar-width': SIDEBAR_WIDTH, '--sidebar-width-icon': SIDEBAR_WIDTH_ICON } as CSSProperties}
+      style={
+        {
+          '--sidebar-width': `${windowWidth - workspaceSpace(windowWidth, false)}px`,
+          '--sidebar-width-icon': `${railWidth(windowWidth)}px`,
+        } as CSSProperties
+      }
       className="h-svh min-h-0 overflow-hidden bg-background"
     >
       <ShellBody {...props} wide={wide} />
@@ -127,6 +135,10 @@ function ShellBody({ active, conversation, children, wide }: FrameProps & { wide
   const closeDrawer = useCallback(() => setOpenMobile(false), [setOpenMobile])
   const openDrawer = useCallback(() => setOpenMobile(true), [setOpenMobile])
   useCloseOnNavigate(closeDrawer)
+  const library = useLibraryLayer(conversation)
+  const { open: openLibrary, close: closeLibrary } = library
+  useCloseOnNavigate(closeLibrary)
+  const covered = library.target !== null
   const controls = useMemo<ShellControls>(
     () => ({
       ...SHELL_DEFAULTS,
@@ -141,16 +153,27 @@ function ShellBody({ active, conversation, children, wide }: FrameProps & { wide
       showPanel: () => {
         if (!wide) setMobileView('panel')
       },
+      openLibrary,
     }),
-    [wide, closeDrawer, openDrawer, mobileView],
+    [wide, closeDrawer, openDrawer, mobileView, openLibrary],
   )
 
   return (
     <ShellContext.Provider value={controls}>
-      <Sidebar active={active} conversation={conversation} />
-      <div data-main className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+      <div className="contents" inert={covered}>
+        <Sidebar active={active} conversation={conversation} />
+      </div>
+      <div data-main inert={covered} className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         {children}
       </div>
+      {library.target ? (
+        <LibraryLayer
+          key={`${library.target.projectId} ${library.target.owner}`}
+          target={library.target}
+          inConversation={active?.kind === 'conversation'}
+          onClose={closeLibrary}
+        />
+      ) : null}
       {wide ? null : <MobileUploadsSheet />}
       <AddProjectHost />
       <DeleteProjectDialog />
@@ -209,10 +232,12 @@ export function MobileBar({
 export function ContentFrame({
   crumbs,
   actions,
+  tall = false,
   children,
 }: {
   crumbs: Crumb[]
   actions?: readonly PageActionItem[]
+  tall?: boolean
   children: ReactNode
 }) {
   const { wide } = useShell()
@@ -220,7 +245,7 @@ export function ContentFrame({
   return (
     <main data-content className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       {wide ? (
-        <PathRow crumbs={crumbs} actions={actions} />
+        <PathRow crumbs={crumbs} actions={actions} tall={tall} />
       ) : (
         <MobileBar title={crumbs[0]?.label ?? ''} actions={actions} />
       )}
@@ -246,7 +271,7 @@ export function Workspace({ chat, panel }: { chat: ReactNode; panel: ReactNode }
       ref={containerRef}
       data-workspace
       data-panel-mode={wide ? mode : chatShown ? 'chat' : 'panel'}
-      className={cn('relative flex min-h-0 min-w-0 flex-1 bg-background', !wide && 'flex-col')}
+      className={cn('relative flex min-h-0 min-w-0 flex-1 bg-sidebar sm:flex-row-reverse', !wide && 'flex-col')}
     >
       <section
         aria-label={copy.thread}
@@ -262,10 +287,10 @@ export function Workspace({ chat, panel }: { chat: ReactNode; panel: ReactNode }
         aria-hidden={panelParked || undefined}
         style={wide && mode !== 'maximized' ? { width } : undefined}
         className={cn(
-          'flex min-h-0 flex-col bg-background',
-          panelParked ? 'pointer-events-none invisible absolute inset-y-0 end-0' : 'relative',
-          wide ? (mode === 'maximized' ? 'min-w-0 flex-1' : 'shrink-0 border-s') : 'flex-1',
-          !wide && panelParked && 'start-0',
+          'flex min-h-0 flex-col bg-sidebar sm:pb-3',
+          panelParked ? 'pointer-events-none invisible absolute inset-y-0 start-0' : 'relative',
+          wide ? (mode === 'maximized' ? 'min-w-0 flex-1' : 'shrink-0') : 'flex-1',
+          !wide && panelParked && 'end-0',
         )}
       >
         {split ? (

@@ -11,7 +11,7 @@ import {
   frameTracks,
 } from './timeline-message'
 
-export const NO_TRACKS: FrameTracks = { panels: [], rows: [], tracks: [] }
+export const NO_TRACKS: FrameTracks = { panels: [], tracks: [], all: [] }
 
 function useMediaTags(slug: string, dir: string) {
   const [tags, setTags] = useState<readonly MediaTag[]>([])

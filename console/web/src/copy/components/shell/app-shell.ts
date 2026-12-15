@@ -5,7 +5,7 @@ export const appShellCopy = bilingual({
     console: '工作台',
     openMenu: '打开菜单',
     menu: '菜单',
-    thread: '对话',
+    thread: '会话',
     workPanel: '工作面板',
   },
   en: {

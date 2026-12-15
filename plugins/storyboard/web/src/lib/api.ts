@@ -28,6 +28,8 @@ export const postStyle = (name: string, look: string) => post<StyleResponse>('ap
 export const fetchVersions = (id: string, signal?: AbortSignal) =>
   getJson<VersionsResponse>(`api/versions/${encodeURIComponent(id)}`, signal)
 export const fetchStyles = () => getJson<StylesResponse>('api/styles')
+export const shotThumbUrl = (id: string, query: string, tries: number) =>
+  appUrl(`api/shots/${encodeURIComponent(id)}/thumb?${query}${tries ? `&r=${tries}` : ''}`)
 export const fetchShots = (signal?: AbortSignal) => getJson<PanelShotsResponse>('api/shots', signal)
 
 export type ClimbWriteResponse = WriteResponse | { ok: false; error: string }

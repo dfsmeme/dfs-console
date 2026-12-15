@@ -160,6 +160,20 @@ describe('CompressionManager', () => {
     return outputFileFor(manager.compressedDir, rel, kind, profileKey(profileOf(kind, next)))
   }
 
+  it('旧探测记录漏判透明通道时，即使磁盘上有压缩版也只给原片', async () => {
+    const rel = 'alpha.mov'
+    const { size, mtimeMs } = statSync(source(rel))
+    const manager = make()
+    const compressed = out(manager, rel, 'video')
+    mkdirSync(path.dirname(compressed), { recursive: true })
+    writeFileSync(compressed, 'old preview')
+    const record = { size, mtimeMs, probe: { ...h264, pixelFormat: 'bgra' } }
+    writeFileSync(path.join(cacheDir, 'probe.json'), JSON.stringify({ [rel]: record }))
+    await manager.scan()
+    expect(await manager.videoVersions()).toEqual({})
+    expect(await manager.choose(rel, { remote: true, version: 0 })).toEqual({ kind: 'original', pending: false })
+  })
+
   it('视频、音频、图片、字体都做；带透明的视频、gif、svg、woff2 不做；先字体、图片、音频，最后视频', async () => {
     for (const rel of [
       'clips/a.mp4',

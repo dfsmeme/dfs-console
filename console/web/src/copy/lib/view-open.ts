@@ -8,13 +8,13 @@ export const viewOpenCopy = bilingual({
     needsParam: (name: string | number | null | undefined, key: string | number | null | undefined) =>
       `打开${name}需要参数 ${key}`,
     noPlugin: (plugin: string | number | null | undefined) => `没有名为 ${plugin} 的插件`,
-    threadPanelOnly: (plugin: string | number | null | undefined) => `${plugin} 只能在对话的工作面板中打开`,
+    threadPanelOnly: (plugin: string | number | null | undefined) => `${plugin} 只能在会话的工作面板中打开`,
     needsProject: '打开项目插件需要指定项目',
     notInPanel: (plugin: string | number | null | undefined) => `${plugin} 不能在工作面板中打开`,
-    noThread: '对话不存在：链接可能有误',
-    noProject: '工程不存在：链接可能有误，或工程已移除',
+    noThread: '会话不存在：链接可能有误',
+    noProject: '项目不存在：链接可能有误，或项目已移除',
     badLocate: '链接的定位参数格式错误（view= 后应为 键=值 的查询串）',
-    threadsNotLoaded: '尚未读取到对话列表，请稍后重试',
+    threadsNotLoaded: '尚未读取到会话列表，请稍后重试',
   },
   en: {
     pluginsNotLoaded: "This project's plugins haven't loaded yet. Try again in a moment",

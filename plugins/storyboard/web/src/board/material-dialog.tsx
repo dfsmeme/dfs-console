@@ -33,7 +33,7 @@ import { useEffect, useRef, useState } from 'react'
 import { assetMediaUrl, assetThumbnailUrl } from '@/lib/api'
 import type { PanelView } from '../../../shared/api'
 import { materialDialogCopy } from '../copy/board/material-dialog'
-import { materialName } from './format'
+import { materialName, panelCode } from './format'
 import { MediaPlayer, type PlayerHandle } from './media-player'
 import { playMaterial } from './play-material'
 import { playRequest } from './play-request'
@@ -254,7 +254,7 @@ export function MaterialDialog({
       onClose={onClose}
       width="lg"
       testId="material-dialog"
-      title={copy.title(at + 1, list.length > 1 ? ` · ${index + 1} / ${list.length}` : '')}
+      title={copy.title(panelCode(at), list.length > 1 ? ` · ${index + 1} / ${list.length}` : '')}
       actions={
         <>
           {list.length > 1 ? (

@@ -36,7 +36,7 @@ describe('爬坡的截帧', () => {
 describe('爬坡的范围和维度', () => {
   it('分镜和镜头表里的镜头都列出来，镜头写第几个', () => {
     const items = scopeItems({
-      panels: [{ id: 'p1', name: '开场', voiceover: '大家好', visual: '' }],
+      panels: [{ id: 'p1', name: '开场', voiceover: '大家好', visual: '', lines: [] }],
       shots: [{ id: 's1', number: 1, lines: ['l1'], voiceover: '大家好', panels: ['p1'], seconds: null }],
     })
     expect(items).toEqual([

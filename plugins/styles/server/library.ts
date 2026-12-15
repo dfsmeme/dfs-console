@@ -224,6 +224,7 @@ export class Library {
   readonly #proposals: ProposalStore
   readonly #now: () => number
   readonly #listeners = new Set<() => void>()
+  readonly #removedListeners = new Set<(id: string) => void>()
   #revision = 1
 
   constructor(options: LibraryOptions) {
@@ -245,6 +246,10 @@ export class Library {
 
   onChange(listener: () => void) {
     this.#listeners.add(listener)
+  }
+
+  onRemoved(listener: (id: string) => void) {
+    this.#removedListeners.add(listener)
   }
 
   changed() {
@@ -961,7 +966,7 @@ export class Library {
   }
 
   remove(id: string, version: number): StyleResult {
-    return this.#change(
+    const result = this.#change(
       id,
       version,
       () => {
@@ -971,6 +976,8 @@ export class Library {
       [],
       { by: 'owner', action: 'delete' },
     )
+    if (result.ok) for (const listener of this.#removedListeners) listener(id)
+    return result
   }
 
   headOf(id: string): Snapshot | null {

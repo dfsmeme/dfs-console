@@ -1,5 +1,6 @@
 import { copyOf, HostEvent, LANGUAGE_CHANGED_EVENT, setAmbientLanguage } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
+import { isRemoteRequest } from '@dfs/plugin-server/routing'
 import { type Context, Hono } from 'hono'
 import {
   type EditorSettings,
@@ -27,6 +28,7 @@ export type MediaResult = DerivedResult | { ok: false; status: 400; error: strin
 export type MediaInfoResult = { ok: true; info: MediaInfo } | { ok: false; status: 400 | 404; error: string }
 
 export interface MediaApi {
+  videoVersions?: () => Promise<Record<string, string>>
   waveform: (path: string, root: MediaRoot) => Promise<MediaResult>
   thumbnails: (path: string, query: ThumbnailQuery) => Promise<MediaResult>
   info: (path: string, root: MediaRoot) => Promise<MediaInfoResult>
@@ -82,6 +84,10 @@ function derivedResponse(c: Context, result: MediaResult, contentType: string, h
 
 export function mediaRoutes(mediaOf: (c: Context) => MediaApi | null) {
   return new Hono()
+    .get('/video-previews', async (c) => {
+      const remote = isRemoteRequest(c.req.header())
+      return c.json(remote ? ((await mediaOf(c)?.videoVersions?.()) ?? {}) : {}, 200, { 'Cache-Control': 'no-store' })
+    })
     .get('/waveform', async (c) => {
       const media = mediaOf(c)
       if (!media) return c.json({ error: NOT_OPENED() }, 404)

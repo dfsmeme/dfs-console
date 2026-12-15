@@ -9,6 +9,7 @@ import {
   parseIdSet,
   RECENT_MIN_ROWS,
   RECENT_MS,
+  scopeThreads,
   threadListModel,
   threadTree,
   toggleIdSet,
@@ -48,10 +49,10 @@ function thread(id: string, projectId: string, actedAt: number, extra: Partial<T
 
 const ids = (nodes: { thread: ThreadSummary }[]) => nodes.map((node) => node.thread.id)
 
-describe('子对话挂在父对话下面', () => {
+describe('子会话挂在父会话下面', () => {
   const child = (id: string, parentId: string, createdAt: number) => thread(id, 'p1', 1, { parentId, createdAt })
 
-  it('按派出的先后挂在父对话下，子对话的子对话再往下挂；父对话不在列表里的照常列', () => {
+  it('按派出的先后挂在父会话下，子会话的子会话再往下挂；父会话不在列表里的照常列', () => {
     const tree = threadTree([
       thread('a', 'p1', 9),
       child('a2', 'a', 2),
@@ -64,14 +65,14 @@ describe('子对话挂在父对话下面', () => {
     expect(descendantsOf(tree[0] as never).map((each) => each.id)).toEqual(['a1', 'a11', 'a2'])
   })
 
-  it('收着时父对话取它和子对话里最急的；展开时只算自己', () => {
+  it('收着时父会话取它和子会话里最急的；展开时只算自己', () => {
     const [node] = threadTree([thread('a', 'p1', 9), thread('b', 'p1', 1, { parentId: 'a', state: 'waiting' })])
     expect(nodeAttention(node as never, NOW)).toBe('waiting')
     expect(nodeAttention(node as never, NOW, true)).toBeNull()
   })
 })
 
-describe('平铺的对话列表', () => {
+describe('平铺的会话列表', () => {
   it('置顶的在上（最近置顶的在前），再是草稿（最近打开的在前），其余按 actedAt', () => {
     const model = threadListModel({
       threads: [
@@ -134,7 +135,7 @@ describe('平铺的对话列表', () => {
     expect(isEmptyList(threadListModel({ threads: [thread('z', 'p1', 1, { archived: true })], now: NOW }))).toBe(false)
   })
 
-  it('指针在侧栏里时按记下的 actedAt 摆，新的对话照常插进去', () => {
+  it('指针在侧栏里时按记下的 actedAt 摆，新的会话照常插进去', () => {
     const before = new Map([
       ['a', 1],
       ['b', 2],
@@ -146,7 +147,7 @@ describe('平铺的对话列表', () => {
     expect(heldActedAt(null)).toBeUndefined()
   })
 
-  it('展开的子对话按设备记，读不出就都收着', () => {
+  it('展开的子会话按设备记，读不出就都收着', () => {
     expect([...parseIdSet('["a",3]')]).toEqual(['a'])
     expect(parseIdSet('{bad').size).toBe(0)
     expect(toggleIdSet(new Set(['a']), 'a')).toBeNull()
@@ -154,14 +155,24 @@ describe('平铺的对话列表', () => {
   })
 })
 
-describe('对话列表的数据', () => {
-  it('换掉同一个对话，最近的在前', () => {
+describe('会话列表的数据', () => {
+  it('换掉同一个会话，最近的在前', () => {
     const list = [thread('a', 'p1', 3), thread('b', 'p1', 2)]
     expect(upsertThread(list, thread('b', 'p1', 5)).map((t) => t.id)).toEqual(['b', 'a'])
     expect(upsertThread(null, thread('c', 'p1', 1)).map((t) => t.id)).toEqual(['c'])
   })
 
-  it('一个工程最近的对话，归档的不算', () => {
+  it.each(['completed', 'failed'] as const)('结束事件 %s 早于发送响应，旧的 running 不能盖过空闲状态', (outcome) => {
+    const running = thread('a', 'p1', NOW, { state: 'running', lastTurn: { outcome: 'failed', endedAt: NOW - 1 } })
+    for (const endedAt of [NOW, NOW + 1]) {
+      const idle = thread('a', 'p1', endedAt, { state: 'idle', lastTurn: { outcome, endedAt } })
+      const ended = upsertThread([running], idle)
+      expect(upsertThread(ended, running)).toEqual([idle])
+      expect(upsertThread(ended, { ...idle, updatedAt: NOW + 2, state: 'running' })[0]?.state).toBe('running')
+    }
+  })
+
+  it('一个项目最近的会话，归档的不算', () => {
     const list = [thread('b', 'p2', 5), thread('x', 'p1', 4, { archived: true }), thread('a', 'p1', 3)]
     expect(latestThreadOf(list, 'p1')).toBe('a')
     expect(latestThreadOf(list, 'p3')).toBeNull()
@@ -175,4 +186,26 @@ describe('对话列表的数据', () => {
     expect(threadsActivity(null)).toBe('idle')
     expect(threadsActivity([], 'running')).toBe('running')
   })
+})
+
+it('项目会话按同一搜索词切范围，全部不混入归档或其他项目', () => {
+  const model = threadListModel({
+    threads: [
+      thread('Pin', 'a', NOW, { pinned: true }),
+      thread('Pin2', 'b', NOW, { pinned: true }),
+      thread('pin3', 'a', NOW, { archived: true }),
+      thread('other', 'a', NOW),
+    ],
+    drafts: [{ key: 'draft', snippet: 'Pin it', openedAt: NOW, projectId: 'a' }],
+    filter: 'a',
+    now: NOW,
+  })
+  const all = scopeThreads(model, 'all', ' pin ')
+  expect(all.drafts).toHaveLength(1)
+  expect(all.pinned.map((n) => n.thread.id)).toEqual(['Pin'])
+  expect(all.archived).toHaveLength(0)
+  expect(all.recent).toHaveLength(0)
+  expect(scopeThreads(model, 'pinned', 'pin').drafts).toHaveLength(0)
+  expect(scopeThreads(model, 'archivedOnly', 'PIN').archived.map((t) => t.id)).toEqual(['pin3'])
+  expect(isEmptyList(scopeThreads(model, 'archivedOnly', 'other'))).toBe(true)
 })

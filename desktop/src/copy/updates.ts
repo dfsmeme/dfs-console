@@ -3,21 +3,30 @@ import { bilingual } from '@dfs/contracts'
 export const updatesCopy = bilingual({
   zh: {
     badVersion: (a: string | number | null | undefined) => `版本号无效：${a}`,
-    notRelease: '发布地址返回的不是一个发布（没有版本号）',
+    notRelease: '没有版本号',
     cantReach: (
       what: string | number | null | undefined,
       host: string | number | null | undefined,
       error: string | number | null | undefined,
     ) => `${what}失败：无法连接 ${host}（${error}）`,
-    rateLimited: (what: string | number | null | undefined, status: string | number | null | undefined) =>
-      `${what}失败：GitHub 限制查询频率（${status}），稍后重试`,
+    failDenied: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `查新版本失败：${host} 拒绝访问（${status}）`,
+    failRateLimited: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `查新版本失败：${host} 限流（${status}）`,
+    failNotFound: (host: string | number | null | undefined) => `查新版本失败：${host} 上找不到发布（404）`,
+    failUnreachable: (host: string | number | null | undefined, error: string | number | null | undefined) =>
+      `查新版本失败：连不上 ${host}（${error}）`,
+    failStatus: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `查新版本失败：${host} 出错（${status}）`,
+    failContent: (error: string | number | null | undefined) => `查新版本失败：返回内容不对（${error}）`,
+    menuFailing: '3 天没能检查更新…',
     badStatus: (
       what: string | number | null | undefined,
       host: string | number | null | undefined,
       status: string | number | null | undefined,
     ) => `${what}失败：${host} 返回 ${status}`,
     checking: '查新版本',
-    notJson: '查新版本失败：发布地址返回的不是 JSON',
+    notJson: '不是 JSON',
     noChecksumFile: (CHECKSUM_FILE: string | number | null | undefined) =>
       `发布页没有校验和文件 ${CHECKSUM_FILE}，没有下载`,
     checksumDownload: '下载校验和',
@@ -64,21 +73,31 @@ export const updatesCopy = bilingual({
   },
   en: {
     badVersion: (a: string | number | null | undefined) => `Invalid version number: ${a}`,
-    notRelease: "The release address didn't return a release (no version number)",
+    notRelease: 'no version number',
     cantReach: (
       what: string | number | null | undefined,
       host: string | number | null | undefined,
       error: string | number | null | undefined,
     ) => `${what} failed: can't connect to ${host} (${error})`,
-    rateLimited: (what: string | number | null | undefined, status: string | number | null | undefined) =>
-      `${what} failed: GitHub rate limit hit (${status}). Try again later`,
+    failDenied: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `Update check failed: ${host} denied access (${status})`,
+    failRateLimited: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `Update check failed: ${host} rate limited (${status})`,
+    failNotFound: (host: string | number | null | undefined) =>
+      `Update check failed: no release found on ${host} (404)`,
+    failUnreachable: (host: string | number | null | undefined, error: string | number | null | undefined) =>
+      `Update check failed: can't reach ${host} (${error})`,
+    failStatus: (host: string | number | null | undefined, status: string | number | null | undefined) =>
+      `Update check failed: ${host} error (${status})`,
+    failContent: (error: string | number | null | undefined) => `Update check failed: unexpected response (${error})`,
+    menuFailing: "Couldn't check for updates for 3 days…",
     badStatus: (
       what: string | number | null | undefined,
       host: string | number | null | undefined,
       status: string | number | null | undefined,
     ) => `${what} failed: ${host} returned ${status}`,
     checking: 'Checking for updates',
-    notJson: "Update check failed: the release address didn't return JSON",
+    notJson: 'not JSON',
     noChecksumFile: (CHECKSUM_FILE: string | number | null | undefined) =>
       `The release has no checksum file ${CHECKSUM_FILE}. Not downloaded`,
     checksumDownload: 'Downloading checksums',

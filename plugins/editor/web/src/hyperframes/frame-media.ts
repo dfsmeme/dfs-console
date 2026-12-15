@@ -1,5 +1,5 @@
 import type { CacheTarget } from '@/local-cache/downloader'
-import { encodePublicPath } from '@/remotion/static-files'
+import { encodePublicPath, keepPublicVersion } from '@/remotion/static-files'
 import { decodePublicPath } from '@/timeline/media'
 import type { FrameTimeline } from './timeline-message'
 
@@ -8,7 +8,7 @@ const REPORT_LIMIT = 2000
 
 export interface FrameMediaPayload {
   files: [string, Blob][]
-  versions: Record<string, number>
+  versions: Record<string, number | string>
   original: boolean
 }
 
@@ -18,6 +18,7 @@ export interface FrameMediaUse {
 }
 
 export interface FrameMediaBridge {
+  pauseDownloads: (paused: boolean) => void
   payload: () => Promise<FrameMediaPayload>
   used: (use: FrameMediaUse) => void
 }
@@ -67,12 +68,13 @@ export function frameTargets(timeline: FrameTimeline, page: string, origin: stri
 }
 
 export class FrameVersions {
-  readonly #versions = new Map<string, number>()
+  readonly #versions = new Map<string, number | string>()
 
-  note(files: Readonly<Record<string, number>>) {
+  note(files: Readonly<Record<string, number | string>>, sourceChanged = false) {
     const changed: string[] = []
     for (const [rel, version] of Object.entries(files)) {
-      if (!isFrameRel(rel) || this.#versions.get(rel) === version) continue
+      const current = this.#versions.get(rel)
+      if (!isFrameRel(rel) || keepPublicVersion(current, version, sourceChanged)) continue
       this.#versions.set(rel, version)
       changed.push(rel)
     }

@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const hostCopy = bilingual({
   zh: {
     noResponse: '工作台无响应',
-    needHostForProject: '需在工作台中打开素材库才能跳转到工程',
-    needPanelForHandoff: '需在对话的工作面板中打开素材库才能引用到对话',
+    needHostForProject: '需在工作台中打开素材库才能跳转到项目',
+    needPanelForHandoff: '需在会话的工作面板中打开素材库才能引用到会话',
   },
   en: {
     noResponse: "The console isn't responding",

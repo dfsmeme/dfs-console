@@ -15,6 +15,7 @@ import {
   type FileChange,
   type HandoffCard,
   type HandoffCardInput,
+  type InputRecovery,
   type MessageDelivery,
   type MessageInput,
   type ModelTraits,
@@ -53,6 +54,7 @@ import {
   threadGoneMessage,
 } from '../../shared/thread-actions.ts'
 import { conversationsAgentText } from '../agent-text/threads/conversations.ts'
+import { rejectedDetail, rejectedInput } from '../agents/codex-input.ts'
 import { failureOf, RETRY_DELAYS_MS } from '../agents/failure.ts'
 import { PROVIDER_NAMES } from '../agents/registry.ts'
 import type { AgentSkills } from '../agents/skills.ts'
@@ -79,6 +81,7 @@ import type { Projects } from '../projects.ts'
 import type { WorktreeRecord, Worktrees } from '../worktrees.ts'
 import { type AgentSource, agentInstructions, type WorktreePlace, wrapViewContext } from './agent-instructions.ts'
 import { cardsPrompt, type PromptCard } from './card-prompt.ts'
+import { recoveryPrompt } from './input-recovery.ts'
 import { pickPrompt } from './pick-prompt.ts'
 import { ANSWERS_MISMATCH, answersProblem, cleanAnswer } from './questions.ts'
 import { clampTitle, type NewEvent, type SubtaskRecord, type ThreadRecord, ThreadStore, threadTitle } from './store.ts'
@@ -191,6 +194,8 @@ export class ThreadError extends Error {
   }
 }
 
+export class RecoveryBlocked extends ThreadError {}
+
 interface OutgoingCard {
   shown: HandoffCard
   prompt: PromptCard
@@ -206,6 +211,7 @@ interface OutgoingMessage {
   contextSummary: string | null
   from: ThreadSender | null
   delegated?: boolean
+  recoveryPrompt?: string
 }
 
 interface PendingSteer {
@@ -279,6 +285,8 @@ function outgoingCard(input: HandoffCardInput, images: ToolImage[], firstImage: 
   const pick = input.pick ?? null
   const omittedImages = input.omittedImages ?? 0
   const shown: HandoffCard = {
+    ...(input.source ? { source: input.source } : {}),
+    ...(input.preview ? { preview: input.preview } : {}),
     title,
     text,
     ...(pick ? { pick } : {}),
@@ -339,6 +347,7 @@ interface ActiveThread {
   resend: PendingSteer | null
   queued: OutgoingMessage[]
   quiet: boolean
+  recovering: boolean
   retry: PendingRetry | null
 }
 
@@ -397,6 +406,7 @@ export interface ConversationsOptions {
   initialEffort?: (provider: ProviderId) => string | null
   now?: () => number
   retryDelays?: readonly number[]
+  onStop?: (threadId: string) => void
 }
 
 export interface BusyThread {
@@ -440,6 +450,7 @@ export class Conversations {
   readonly #media: Pick<MediaStore, 'save' | 'path'> | null
   readonly #tools: AgentToolSource | null
   readonly #pluginTurns: PluginTurnSource | null
+  readonly #onStop: ConversationsOptions['onStop']
   readonly #windows: (() => readonly WindowKind[]) | null
   readonly #agentSources: () => readonly AgentSource[]
   readonly #skillsFor: (
@@ -473,6 +484,7 @@ export class Conversations {
     this.#media = options.media ?? null
     this.#tools = options.tools ?? null
     this.#pluginTurns = options.pluginTurns ?? null
+    this.#onStop = options.onStop
     this.#windows = options.windows ?? null
     this.#agentSources = options.agentSources ?? (() => [])
     this.#skillsFor = options.skillsFor ?? (() => null)
@@ -508,8 +520,32 @@ export class Conversations {
     return this.defaults()
   }
 
+  #recoveryTurn(thread: ThreadRecord) {
+    if (thread.provider !== 'codex' || !thread.providerSessionId) return
+    const last = this.store.lastTurn(thread.id)
+    if (last?.outcome !== 'failed') return
+    const session = last.failure?.codexInputSession
+    if (session !== undefined) {
+      if (session !== thread.providerSessionId) return
+    } else {
+      if (last.failure && !['badRequest', 'unknown'].includes(last.failure.kind)) return
+      if (!rejectedInput(last.error) && !rejectedDetail(last.failure?.detail)) return
+    }
+    if (!this.#providers.get(thread.provider)?.sharesSubscription?.()) return
+    return this.store.latestFailureId(thread.id)
+  }
+
+  #paused(thread: ThreadRecord) {
+    return (
+      thread.provider === 'codex' &&
+      (this.store.lastTurn(thread.id)?.failure?.recoveryFailed || this.#recoveryTurn(thread))
+    )
+  }
+
   summary(thread: ThreadRecord, subtask: SubtaskRecord | undefined = this.store.subtaskOf(thread.id)): ThreadSummary {
+    const recoveryTurnId = this.#recoveryTurn(thread)
     return {
+      ...(recoveryTurnId ? { recoveryTurnId } : {}),
       id: thread.id,
       projectId: thread.projectId,
       provider: thread.provider,
@@ -796,7 +832,8 @@ export class Conversations {
       outcome = { status: 'failed', error: retry.error, failure: retry.failure }
     }
     if (outcome.status === 'failed') {
-      const failure = outcome.failure ?? failureOf(outcome.error)
+      const original = outcome.failure ?? failureOf(outcome.error)
+      const failure = active.recovering ? { ...original, retryable: false, recoveryFailed: true } : original
       outcome = { ...outcome, failure }
       if (this.#retries(active, failure)) {
         this.#scheduleRetry(active, turnId, outcome.error, failure)
@@ -805,6 +842,7 @@ export class Conversations {
     }
     if (retry?.timer) clearTimeout(retry.timer)
     active.retry = null
+    active.recovering = false
     const retried = retry ? { retries: retry.attempt } : {}
     const data: TurnEvent =
       outcome.status === 'completed'
@@ -839,6 +877,10 @@ export class Conversations {
     this.#notifyWaiters(active.thread.id)
     const resend = active.resend
     active.resend = null
+    if (this.#paused(active.thread)) {
+      active.queued = []
+      return
+    }
     if (resend) this.#resend(active, resend)
     if (active.turnId) return
     const queued = active.queued.shift()
@@ -913,7 +955,13 @@ export class Conversations {
   }
 
   #wakeActive(active: ActiveThread) {
-    if (active.detached || active.turnId || !this.orchestration?.hasMail(active.thread.id)) return false
+    if (
+      active.detached ||
+      active.turnId ||
+      !this.orchestration?.hasMail(active.thread.id) ||
+      this.#paused(active.thread)
+    )
+      return false
     if (this.#closing.has(active.thread.projectId) || !this.#enabled(active.thread.provider)) return false
     const empty: OutgoingMessage = {
       text: '',
@@ -1068,6 +1116,7 @@ export class Conversations {
       resend: null,
       queued: [],
       quiet: false,
+      recovering: false,
       retry: null,
     }
     const sources = this.#agentSources()
@@ -1220,16 +1269,32 @@ export class Conversations {
   async send(
     threadId: string,
     input: string | MessageInput,
-    options: { steer?: boolean; from?: ThreadSender | null } = {},
+    options: { steer?: boolean; from?: ThreadSender | null; recovery?: InputRecovery } = {},
   ): Promise<SendResult> {
     const thread = this.get(threadId)
     this.#requireOpen(thread.projectId)
     this.#requireEnabled(thread.provider)
     const active = this.#activate(thread)
+    const recovery = options.recovery
+    const expected = this.#recoveryTurn(thread)
+    if (
+      recovery?.turnId !== expected ||
+      (recovery && (active.turnId || options.from)) ||
+      (options.from && this.#paused(thread))
+    ) {
+      throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
+    }
     this.#stopRetry(active)
-    if (active.turnId && !options.steer) throw new ThreadError(409, TURN_BUSY_MESSAGE())
+    if (active.turnId && (!options.steer || active.recovering || active.session.retryingInput))
+      throw new ThreadError(409, TURN_BUSY_MESSAGE())
     if (active.turnId && (active.steer || active.resend)) throw new ThreadError(409, STEER_BUSY_MESSAGE())
-    const message = this.#prepare(typeof input === 'string' ? { text: input } : input, options.from ?? null)
+    const body = typeof input === 'string' ? { text: input } : input
+    const message = this.#prepare(body, options.from ?? null)
+    if (recovery) {
+      const result = recoveryPrompt(this.store.threadItems(threadId), recovery, body, thread.language)
+      if (result.error) throw new RecoveryBlocked(409, result.error)
+      message.recoveryPrompt = result.prompt
+    }
     if (!options.from) this.store.act(threadId, this.#now())
     if (thread.archivedAt !== null) {
       this.store.setArchived(threadId, null)
@@ -1249,6 +1314,7 @@ export class Conversations {
     this.#requireOpen(thread.projectId)
     this.#requireEnabled(thread.provider)
     const active = this.#activate(thread)
+    if (this.#paused(thread)) throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
     const message = this.#prepare({ text }, from)
     if (!active.turnId) {
       void this.#startTurn(active, message, null).catch(() => {})
@@ -1262,6 +1328,7 @@ export class Conversations {
     const thread = active.thread
     const turnId = `turn_${randomUUID()}`
     active.turnId = turnId
+    active.recovering = Boolean(message.recoveryPrompt)
     active.starting = true
     active.stopRequested = false
     let started = () => {}
@@ -1289,7 +1356,7 @@ export class Conversations {
     const note = pending
       ? undoNote(pending.turnIds.length, pending.files, pending.plugins, pending.kept, thread.language)
       : null
-    const mail = (await this.orchestration?.mailFor(threadId)) ?? null
+    const mail = message.recoveryPrompt ? null : ((await this.orchestration?.mailFor(threadId)) ?? null)
     if (!mail && !message.text && !message.cards.length) {
       if (active.turnId === turnId) {
         active.turnId = null
@@ -1334,7 +1401,13 @@ export class Conversations {
       return
     }
     active.starting = false
-    const text = [note, mail?.text, agentText(message, thread.language)].filter(Boolean).join('\n\n')
+    if (message.recoveryPrompt) {
+      thread.providerSessionId = null
+      this.store.setProviderSession(threadId, null)
+    }
+    const text = [note, mail?.text, message.recoveryPrompt, agentText(message, thread.language)]
+      .filter(Boolean)
+      .join('\n\n')
     let preparing = () => {}
     const waiting = new Promise<void>((resolve) => {
       preparing = resolve
@@ -1344,6 +1417,7 @@ export class Conversations {
         turnId,
         text,
         images: message.agentImages,
+        ...(message.recoveryPrompt ? { freshThread: true } : {}),
         ...(steerId ? { steerId } : {}),
         model: active.thread.model,
         permissionMode: active.thread.permissionMode,
@@ -1392,14 +1466,14 @@ export class Conversations {
     if (active.steer !== steer) return
     active.steer = null
     if (active.detached) return
-    const state: SteerState = outcome === 'delivered' ? 'delivered' : 'resent'
+    const state: SteerState = outcome === 'delivered' ? 'delivered' : this.#paused(active.thread) ? 'dropped' : 'resent'
     this.#append(active.thread.id, {
       kind: 'item',
       itemId: steer.itemId,
       turnId: steer.turnId,
       data: userItem(steer.message, { steer: state }),
     })
-    if (outcome === 'delivered') return
+    if (state !== 'resent') return
     if (active.turnId) {
       active.resend = steer
       return
@@ -1408,7 +1482,7 @@ export class Conversations {
   }
 
   #resend(active: ActiveThread, steer: PendingSteer) {
-    if (active.detached) return
+    if (active.detached || this.#paused(active.thread)) return
     void this.#startTurn(active, steer.message, steer.id).catch(() => {})
   }
 
@@ -1423,6 +1497,7 @@ export class Conversations {
     if (!active) return
     active.queued = []
     if (!active.turnId) return
+    this.#onStop?.(threadId)
     if (quiet) active.quiet = true
     if (this.#stopRetry(active)) return
     if (active.starting) {

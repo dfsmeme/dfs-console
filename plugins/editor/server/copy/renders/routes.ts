@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const renderRoutesCopy = bilingual({
   zh: {
-    cantOpen: '工程无法打开，不能出片',
-    needFields: '缺少工程、合成或成片名',
-    needEngine: '缺少工程的引擎和目录',
+    cantOpen: '项目无法打开，不能出片',
+    needFields: '缺少项目、合成或成片名',
+    needEngine: '缺少项目的引擎和目录',
     listNeedConsole: '在工作台中打开剪辑后可读取合成列表',
   },
   en: {

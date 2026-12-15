@@ -126,7 +126,7 @@ describe('库的版本和迁移', () => {
     expect(backups()).toEqual([])
   })
 
-  it('0133 以前没有版本的库：先备份再迁到当前版本，旧对话还在', () => {
+  it('0133 以前没有版本的库：先备份再迁到当前版本，旧会话还在', () => {
     oldDatabase()
     const opening = prepareDataDir(tmp.dir)
     expect(opening.ok).toBe(true)

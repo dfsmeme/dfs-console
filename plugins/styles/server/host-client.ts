@@ -26,6 +26,11 @@ export class HostClient {
     return this.#fetch(`${hostUrl}${path}`, { ...init, headers })
   }
 
+  post(path: string, body: unknown, signal: AbortSignal) {
+    const headers = { 'content-type': 'application/json' }
+    return this.get(path, { method: 'POST', headers, body: JSON.stringify(body), signal })
+  }
+
   callPlugin(projectId: string | null, pluginId: string, path: string, init: RequestInit = {}) {
     return this.get(hostPluginPath(projectId, pluginId, path), init)
   }

@@ -157,12 +157,12 @@ describe('排轨', () => {
 
   it('展开全部轨道时从上到下：视频、音频、图片、文字和组件；不重叠的排在同一条，重叠时另起一条', () => {
     expect(labels(buildTracks(all, [], true))).toEqual([
-      '视频 1: m01.mp4[320-500] m03.mp4[560-700]',
-      '视频 2: m02.mp4[480-560]',
-      '音频 1: swell.wav[0-60] voice.wav[100-800]',
-      '音频 2: tap.wav[50-110] tap.wav[120-180]',
-      '图片 1: cx.jpg[0-300]',
-      '文字和组件 1: 标题[20-200]',
+      '视频: m01.mp4[320-500] m03.mp4[560-700]',
+      '视频: m02.mp4[480-560]',
+      '声音: swell.wav[0-60] voice.wav[100-800]',
+      '声音: tap.wav[50-110] tap.wav[120-180]',
+      '图片: cx.jpg[0-300]',
+      '文字和组件: 标题[20-200]',
     ])
   })
 
@@ -204,7 +204,7 @@ describe('排轨', () => {
       sound: false,
     }))
     const long = { ...items[0], key: 'c', label: 'c', to: 40 } as TimelineItem
-    expect(labels(packTracks([long, ...items]))).toEqual(['音频 1: a[0-10]', '音频 2: b[0-10]', '音频 3: c[0-40]'])
+    expect(labels(packTracks([long, ...items]))).toEqual(['声音: a[0-10]', '声音: b[0-10]', '声音: c[0-40]'])
   })
 })
 
@@ -313,6 +313,6 @@ describe('音频画到文件本身的长度为止', () => {
     const tracks = buildTracks([observed(sfx), observed(later)], panels, false, (src) =>
       src === '/static/tap.wav' ? 0.25 : null,
     )
-    expect(labels(tracks)).toEqual(['音频 1: tap.wav[69-77] hit.wav[120-140]'])
+    expect(labels(tracks)).toEqual(['声音: tap.wav[69-77] hit.wav[120-140]'])
   })
 })

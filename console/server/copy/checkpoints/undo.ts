@@ -8,7 +8,7 @@ export const undoCopy = bilingual({
     fileReappeared: '本轮删除的文件之后又出现同名文件',
     newFileChanged: '本轮新建的文件之后又被修改',
     binaryChanged: '本轮修改的文件（二进制或链接）之后又被修改',
-    outsideProject: (path: string | number | null | undefined) => `${path} 不在工程目录中，未撤销`,
+    outsideProject: (path: string | number | null | undefined) => `${path} 不在项目目录中，未撤销`,
     nowDir: (path: string | number | null | undefined) => `${path} 现在是目录，未撤销`,
   },
   en: {

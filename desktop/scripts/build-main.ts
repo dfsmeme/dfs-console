@@ -2,7 +2,9 @@ import { cpSync, mkdirSync } from 'node:fs'
 import { build } from 'esbuild'
 
 const desktopDir = new URL('../', import.meta.url).pathname
+const devShell = process.argv.includes('--dev-shell')
 const shared = {
+  define: { 'process.env.DFS_BUILD_DEV_SHELL': JSON.stringify(devShell ? '1' : '0') },
   absWorkingDir: desktopDir,
   bundle: true,
   minifySyntax: true,

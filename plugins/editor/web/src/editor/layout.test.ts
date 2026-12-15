@@ -47,7 +47,7 @@ describe('预览和时间线的高度', () => {
   const base = { stored: null, available: 787, chrome: 82, aspect: 9 / 16 }
 
   it('画面装得下时，时间线按比例拿高度，画面的上下留得少', () => {
-    expect(timelinePanelHeight({ ...base, stageWidth: 750 })).toBe(Math.round(705 * 0.42))
+    expect(timelinePanelHeight({ ...base, stageWidth: 750 })).toBe(Math.round(705 * 0.4))
   })
 
   it('画面被宽度卡住时，多出来的高度给时间线，预览的高度跟着画面比例', () => {
@@ -111,7 +111,7 @@ describe('预览和时间线的高度', () => {
   })
 
   it('竖屏的合成不会把时间线挤没', () => {
-    expect(timelinePanelHeight({ ...base, stageWidth: 750, aspect: 16 / 9 })).toBe(Math.round(705 * 0.42))
+    expect(timelinePanelHeight({ ...base, stageWidth: 750, aspect: 16 / 9 })).toBe(Math.round(705 * 0.4))
   })
 })
 
@@ -185,11 +185,11 @@ describe('打开时时间线按上一次扫完的内容排', () => {
   it('还没扫完时不按内容收：时间线先拿默认的高度，扫完只会变矮、预览只会变大，不会被挤小', () => {
     const wide = { stored: null, available: 852, chrome: 86, stageWidth: 1200, aspect: 9 / 16 }
     const before = timelinePanelHeight({ ...wide, content: null })
-    const after = timelinePanelHeight({ ...wide, content: 307 })
+    const after = timelinePanelHeight({ ...wide, content: 290 })
     expect(after).toBeLessThanOrEqual(before)
-    expect(after).toBe(307)
+    expect(after).toBe(290)
     const workbench = { stored: null, available: 852, chrome: 86, stageWidth: 636, aspect: 9 / 16 }
-    expect(timelinePanelHeight({ ...workbench, content: 307 })).toBe(
+    expect(timelinePanelHeight({ ...workbench, content: 290 })).toBe(
       timelinePanelHeight({ ...workbench, content: null }),
     )
   })

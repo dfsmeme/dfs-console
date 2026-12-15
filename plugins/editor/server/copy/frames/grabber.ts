@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const grabberCopy = bilingual({
   zh: {
     notInstalled: (value: string | number | null | undefined) =>
-      `工程还没装依赖（缺 ${value}）。先在剪辑视图里点"安装依赖"，装好再截帧`,
+      `项目还没装依赖（缺 ${value}）。先在剪辑视图里点"安装依赖"，装好再截帧`,
     exitCode: (code: string | number | null | undefined) => `退出码 ${code}`,
     signal: (signal: string | number | null | undefined) => `信号 ${signal}`,
     exited: (reason: string | number | null | undefined) => `截帧进程意外退出（${reason}）`,

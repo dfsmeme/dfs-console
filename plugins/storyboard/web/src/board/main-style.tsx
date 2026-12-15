@@ -1,5 +1,6 @@
 import { copyOf, STYLES_PLUGIN_ID, type StyleBrief } from '@dfs/contracts'
 import { BoardDialog } from '@dfs/ui/components/board-dialog'
+import { BookmarkButton } from '@dfs/ui/components/bookmark-button'
 import { FailureText } from '@dfs/ui/components/failure-detail'
 import { Hint } from '@dfs/ui/components/hint'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -12,6 +13,7 @@ import { type ReactNode, useState } from 'react'
 import { styleCoverUrl } from '@/lib/api'
 import type { StylesResponse, StyleView } from '../../../shared/api'
 import { mainStyleCopy } from '../copy/board/main-style'
+import { styleSource } from './refer'
 import { StyleMarks, styleName } from './style-list'
 import { lookSummary } from './style-text'
 
@@ -103,6 +105,7 @@ export function MainStyleCard({
         </div>
         {look ? <p className="line-clamp-2 text-muted-foreground text-xs">{look}</p> : null}
       </div>
+      <BookmarkButton source={styleSource(id)} size="icon-xs" />
       <OpenStyle id={id} name={name} />
       <Hint label={copy.remove}>
         <Button

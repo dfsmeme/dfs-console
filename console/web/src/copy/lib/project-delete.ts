@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectDeleteCopy = bilingual({
   zh: {
-    stopFirst: '请先停止正在运行或等待批准的对话',
-    typeName: '输入工程名后才能删除',
-    threads: (threads: number) => `${threads} 个对话`,
+    stopFirst: '请先停止正在运行或等待批准的会话',
+    typeName: '输入项目名后才能删除',
+    threads: (threads: number) => `${threads} 个会话`,
     worktrees: (worktreesCount: number) => `${worktreesCount} 个工作树`,
     projectDir: '项目目录',
     projectDirSize: (dirCount: string | number | null | undefined) => `项目目录 ${dirCount}`,

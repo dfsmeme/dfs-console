@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   type AssetBrief,
-  checkLines,
+  type AssetWords,
   clipTurnUndoItems,
   clipTurnUndoText,
   copyOf,
@@ -23,28 +23,28 @@ import {
   type StoryboardMaterial,
   scriptLines,
   seamsOf,
-  shotPanels,
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
   type TurnUndoReport,
   type TurnUndoRequest,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
-import { linesSeconds } from '../shared/animatic.ts'
-import type {
-  EffectsResponse,
-  EngineView,
-  MotionView,
-  OwnerState,
-  RefState,
-  ShotListState,
-  ShotView,
-  SnapshotBox,
-  UnreadView,
-  VersionView,
-  WriteResponse,
+import {
+  type EffectsResponse,
+  type EngineView,
+  type MotionView,
+  type OwnerState,
+  type RefState,
+  rowThumbWidth,
+  type ShotListState,
+  type ShotView,
+  type SnapshotBox,
+  type UnreadView,
+  type VersionView,
+  type WriteResponse,
 } from '../shared/api.ts'
 import { sameJsonValue } from '../shared/json.ts'
+import { panelSpans, shotTimeline } from '../shared/timeline.ts'
 import { contextText } from './agent-text/context.ts'
 import { assistantContext, type ContextNames, diffItems, diffSummary, rangeText } from './context-text.ts'
 import { serviceCopy } from './copy/service.ts'
@@ -54,11 +54,20 @@ import { EMPTY_FRAME_TEXT, frameDocument, frameRefs } from './frame-html.ts'
 import type { LibraryClient, StoryboardClient, StylesClient } from './host-client.ts'
 import { applyOps, type Op, type OpsContext, stamped } from './ops.ts'
 import { OwnerLog } from './owners.ts'
+import { placement } from './placement.ts'
 import { shotListProjectDelete } from './project-delete.ts'
 import { findProjectFile, readProjectEngine } from './project-files.ts'
 import { type Diff, diffLists, isEmptyDiff, listOf, mergeDiff, parseKey, recordsOf, reverse } from './records.ts'
 import { type RelaySide, relayBlocks, relaysOf } from './relay.ts'
-import { FRAME_ORIGIN, NO_BROWSER, type Snapshot, type SnapshotFormat, type SnapshotTaker } from './snapshots.ts'
+import {
+  FRAME_ORIGIN,
+  MediaNotReady,
+  NO_BROWSER,
+  type Snapshot,
+  type SnapshotFormat,
+  type SnapshotRequest,
+  type SnapshotTaker,
+} from './snapshots.ts'
 import { ADDED, isUnread, motionUnread, shotUnread } from './unread.ts'
 
 export const NO_PROJECT = (): string => copyOf(serviceCopy).noProject
@@ -92,6 +101,17 @@ export interface ServiceOptions {
   blocks: FrameBlocks
   now?: () => number
 }
+
+export interface SnapshotOptions extends Pick<SnapshotRequest, 'refuse' | 'beforeRender'> {
+  version?: number | null
+  boxes?: readonly SnapshotBox[]
+  scale?: number
+  format?: SnapshotFormat
+}
+
+export type SnapshotResult =
+  | { ok: true; snapshot: Snapshot; waiting: string[] }
+  | { ok: false; error: string; temporary: boolean }
 
 export type AgentResult =
   | { ok: true; list: ShotList; touched: string[]; removed: string[] }
@@ -134,6 +154,10 @@ export class Service {
   readonly #log = new OwnerLog()
   readonly #listeners = new Set<(stamp: number) => void>()
   readonly #briefs = new Map<string, AssetBrief | null>()
+  readonly #words = new Map<string, AssetWords>()
+  #wordsChecked = Number.NEGATIVE_INFINITY
+  #placed?: { list: ShotList; brief: StoryboardBrief | null; result: ReturnType<typeof placement> } | undefined
+
   #libraryError: string | null = null
   #effects = new Map<string, EffectBrief>()
   #effectsKnown = false
@@ -225,6 +249,38 @@ export class Service {
     this.#bump()
   }
 
+  placement() {
+    const list = this.list
+    const brief = this.#storyboard
+    if (this.#placed?.list !== list || this.#placed.brief !== brief) {
+      this.#placed = { list, brief, result: placement(list, brief, this.#words) }
+    }
+    return this.#placed.result
+  }
+
+  async #refreshWords() {
+    const starts = new Set(this.list.shots.flatMap((shot) => (shot.startText ? shot.lines.slice(0, 1) : [])))
+    const ids = new Set(
+      this.#storyboard?.panels.flatMap((panel) =>
+        panel.lines.flatMap((line) => (line.take && starts.has(line.id) ? [line.take.assetId] : [])),
+      ),
+    )
+    for (const id of this.#words.keys()) if (!ids.has(id)) this.#words.delete(id)
+    const retry = this.#now() - this.#wordsChecked > 15000
+    const needed = [...ids].filter((id) => !this.#words.has(id) || (retry && !this.#words.get(id)?.length))
+    if (!needed.length) return false
+    this.#wordsChecked = this.#now()
+    const results = await Promise.all(needed.map((id) => this.#options.library.words(id)))
+    let changed = false
+    needed.forEach((id, i) => {
+      const words = results[i] ?? []
+      if (words.length && !this.#words.get(id)?.length) changed = true
+      if (words.length || !this.#words.has(id)) this.#words.set(id, words)
+    })
+    if (changed) this.#placed = undefined
+    return changed
+  }
+
   async refreshStoryboard() {
     const answer = await this.#options.storyboard.brief()
     const problem = answer.ok ? answer.brief.problem : answer.error
@@ -240,6 +296,7 @@ export class Service {
       changed = true
       if (materialsChanged) this.#refreshAssets()
     }
+    if (await this.#refreshWords()) changed = true
     if (changed) this.#bump()
     return changed
   }
@@ -258,6 +315,7 @@ export class Service {
     for (const item of [...current.shots, ...current.motions]) used.add(item.id)
     return {
       script: scriptLines(panels),
+      panelIds: panels.map((panel) => panel.id),
       materials: new Set(panels.flatMap((panel) => panel.materials.map((material) => material.id))),
       used,
     }
@@ -267,7 +325,13 @@ export class Service {
     if (!this.#store) throw new Error(NO_PROJECT())
     const revision = (this.#doc?.revision ?? 0) + 1
     const at = this.#now()
-    const list = stamped(before, next, { revision, by, at })
+    const store = this.#store
+    const list = stamped(
+      before,
+      next,
+      { revision, by, at },
+      { shot: (id) => store.lastShotVersion(id), motion: (id) => store.lastMotionVersion(id) },
+    )
     try {
       this.#store.save(this.#doc?.revision ?? null, list, revision, at)
     } catch (error) {
@@ -454,7 +518,12 @@ export class Service {
     return list.motions.find((motion) => motion.id === id) ?? null
   }
 
-  frameHtml(shotId: string, version: number | null, base: string): string | null {
+  frameHtml(
+    shotId: string,
+    version: number | null,
+    base: string,
+    media: Map<string, string> = new Map(),
+  ): string | null {
     const shot = this.findShot(shotId)
     if (!shot) return null
     const html = version === null ? shot.html : this.#store?.shotVersion(shotId, version)?.content.html
@@ -466,20 +535,24 @@ export class Service {
         `<div style="position:absolute;inset:0;display:grid;place-items:center;color:#8b909a;font-size:${Math.round(width / 24)}px">${EMPTY_FRAME_TEXT()}</div>`,
       width,
       height,
-      urlOf: (ref) => this.#mediaUrl(ref, base),
+      urlOf: (ref) => {
+        const target = this.#mediaUrl(ref, base)
+        media.set(target.url, this.resolve(ref).label)
+        return target
+      },
     })
   }
 
-  async snapshot(
-    shotId: string,
-    options: { version?: number | null; boxes?: readonly SnapshotBox[]; scale?: number; format?: SnapshotFormat } = {},
-  ): Promise<{ ok: true; snapshot: Snapshot } | { ok: false; error: string }> {
-    if (!this.#options.snapshots.available) return { ok: false, error: NO_BROWSER() }
-    const html = this.frameHtml(shotId, options.version ?? null, `${FRAME_ORIGIN}/`)
-    if (html === null) return { ok: false, error: copyOf(serviceCopy).noShot(shotId) }
+  async snapshot(shotId: string, options: SnapshotOptions = {}): Promise<SnapshotResult> {
+    if (!this.#options.snapshots.available) return { ok: false, error: NO_BROWSER(), temporary: false }
+    const media = new Map<string, string>()
+    const html = this.frameHtml(shotId, options.version ?? null, `${FRAME_ORIGIN}/`, media)
+    if (html === null) return { ok: false, error: copyOf(serviceCopy).noShot(shotId), temporary: false }
     const { width, height } = this.board
     const marks = (options.boxes ?? []).map((box) => boxMark(box, width)).join('')
     const current = options.version == null && !marks ? this.frameKeyOf(shotId) : null
+    const names = new Map([...media].map(([url, label]) => [new URL(url).href, label]))
+    const labels = (urls: readonly string[]) => [...new Set(urls.map((url) => names.get(url) ?? url))]
     try {
       const snapshot = await this.#options.snapshots.take({
         html: html.replace('</body>', () => `${marks}</body>`),
@@ -487,16 +560,32 @@ export class Service {
         height,
         scale: options.scale ?? Math.min(1, 960 / Math.max(width, height)),
         format: options.format ?? 'jpeg',
+        media: [...names.keys()],
         ...(current ? { measure: true } : {}),
+        ...(options.refuse ? { refuse: options.refuse } : {}),
+        ...(options.beforeRender ? { beforeRender: options.beforeRender } : {}),
       })
-      if (current && snapshot.blocks && !this.#options.blocks.has(current)) {
-        this.#options.blocks.save(current, snapshot.blocks)
-        this.#bump()
-      }
-      return { ok: true, snapshot }
+      if (current) this.#learnBlocks(current, snapshot)
+      return { ok: true, snapshot, waiting: labels(snapshot.late) }
     } catch (error) {
-      return { ok: false, error: copyOf(serviceCopy).grabFailed((error as Error).message) }
+      const late = error instanceof MediaNotReady ? labels(error.late) : []
+      return {
+        ok: false,
+        error: late.length
+          ? copyOf(serviceCopy).stillLoading(late.join(listSeparator()))
+          : copyOf(serviceCopy).grabFailed((error as Error).message),
+        temporary: error instanceof MediaNotReady ? error.temporary : true,
+      }
     }
+  }
+
+  #learnBlocks(key: string, { blocks, rendered, late, absent }: Snapshot) {
+    const known = this.#options.blocks
+    if (!blocks || !rendered || late.length) return
+    if (absent.length ? known.has(key) : known.saved(key)) return
+    if (absent.length) known.keepForNow(key, blocks)
+    else known.save(key, blocks)
+    this.#bump()
   }
 
   #shotUnread(shot: Shot, seen: ReadonlyMap<string, number>): UnreadView | null {
@@ -537,30 +626,22 @@ export class Service {
     const versions = this.#store?.versionCounts() ?? new Map<string, number>()
     const seen = this.#store?.seen() ?? new Map<string, number>()
     const { brief, script } = this.storyboardView()
-    const lineOf = new Map(script.map((line) => [line.id, line]))
+
     const takes = new Map(
       (brief?.panels ?? []).flatMap((panel) => panel.lines.map((line) => [line.id, line.take ?? null] as const)),
     )
-    const check = brief ? checkLines(list.shots, script) : null
+    const { check, shots: placed } = this.placement()
     const spans = new Map(list.motions.map((motion) => [motion.id, motionSpan(list.shots, motion)]))
     const shots: ShotView[] = list.shots.map((shot, at) => ({
-      id: shot.id,
       number: at + 1,
       version: shot.version,
       by: shot.by,
       at: shot.at,
       lines: shot.lines,
       seconds: shot.seconds,
-      voiceSeconds: shot.lines.length
-        ? linesSeconds(
-            shot.lines.flatMap((id) => {
-              const line = lineOf.get(id)
-              return line ? [{ text: line.text, take: takes.get(id) ?? undefined }] : []
-            }),
-          )
-        : shot.seconds,
-      panels: shotPanels(shot, script),
-      lineState: check?.shots.get(shot.id) ?? null,
+      ...placed[at],
+      startText: shot.startText,
+      panelId: shot.panelId,
       hasHtml: shot.html !== '',
       frame: this.#frameKey(shot.html),
       refs: frameRefs(shot.html).map((ref) => this.#refState(ref)),
@@ -599,6 +680,7 @@ export class Service {
       height,
       panels: (brief?.panels ?? []).map((panel, at) => ({ id: panel.id, number: at + 1, name: panel.name })),
       script: script.map((line) => ({ ...line, take: takes.get(line.id) ?? null })),
+      emptyPanels: check?.emptyPanels ?? [],
       uncovered: check?.uncovered.map((line) => line.id) ?? [],
       shots,
       motions,
@@ -612,17 +694,27 @@ export class Service {
 
   brief(): ShotListBrief {
     const list = this.list
-    const { brief, script, problem } = this.storyboardView()
-    const lineOf = new Map(script.map((line) => [line.id, line.text]))
+    const { brief, problem } = this.storyboardView()
+    const { shots: placed } = this.placement()
+    const { shots: timed } = shotTimeline(placed.map((shot, at) => ({ ...shot, ...list.shots[at] })))
+    const { width, height } = this.board
+    const thumbWidth = rowThumbWidth(width, height)
     return {
-      shots: list.shots.map((shot, at) => ({
-        id: shot.id,
-        number: at + 1,
-        lines: shot.lines,
-        voiceover: shot.lines.map((id) => lineOf.get(id) ?? '').join('\n'),
-        panels: shotPanels(shot, script),
-        seconds: shot.seconds,
-      })),
+      shots: list.shots.map((shot, at) => {
+        const entry = timed[at]
+        return {
+          id: shot.id,
+          number: at + 1,
+          lines: shot.lines,
+          voiceover: placed[at]?.fragments.join('\n') ?? '',
+          panels: placed[at]?.panels ?? [],
+          seconds: shot.seconds,
+          ...(entry && {
+            time: { start: entry.start, end: entry.end, estimated: entry.estimated, spans: panelSpans(entry) },
+          }),
+          ...(shot.html ? { thumb: `k=${this.#frameKey(shot.html)}&w=${thumbWidth}` } : {}),
+        }
+      }),
       motions: list.motions.map(({ id, from, to, text }) => ({ id, from, to, text })),
       panels: (brief?.panels ?? []).map((panel, at) => ({ id: panel.id, number: at + 1, name: panel.name })),
       problem,
@@ -691,6 +783,7 @@ export class Service {
     const committed = this.#commit(before, result.list, 'agent')
     if (!committed.ok) return { ok: false, error: copyOf(serviceCopy).saveFailedRead(ELSEWHERE()) }
     if (turn) this.#recordTurn(turn, diff)
+    await this.#refreshWords()
     this.#bump()
     return { ok: true, list: committed.list, touched: Object.keys(diff), removed: result.removed }
   }
@@ -719,7 +812,7 @@ export class Service {
     if (!stored) return copyOf(serviceCopy).noShotVersion(id, version)
     const known = new Set(this.storyboardView().script.map((line) => line.id))
     const lines = stored.content.lines.filter((line) => known.has(line))
-    return { op: 'update_shot', id, ...base, ...stored.content, lines }
+    return { op: 'update_shot', id, ...base, startText: null, panelId: null, ...stored.content, lines }
   }
 
   async revert(owner: string, id: string, version: number, expected: number): Promise<WriteResponse> {

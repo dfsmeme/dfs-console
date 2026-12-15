@@ -60,6 +60,7 @@ export {
   AssetRefsRequest,
   AssetRefsResponse,
   AssetSummary,
+  AssetWords,
   assetFileName,
   defaultAssetPath,
   EDITOR_PLUGIN_ID,
@@ -71,6 +72,9 @@ export {
   PULL_METHODS,
   PullMethod,
   REFERENCES_DIR,
+  REMOVED_FILES,
+  RemoveProjectAssetRequest,
+  RemoveProjectAssetResponse,
   RenderOrigin,
   referenceAssetPath,
   renamedAssetPath,
@@ -80,6 +84,7 @@ export {
   UPLOAD_CHUNK_LIMIT,
   UPLOAD_OFFSET_HEADER,
   UPLOAD_SAMPLE_BYTES,
+  UPLOAD_SENDER_HEADER,
   UPLOAD_SIZE_LIMIT,
 } from './assets.ts'
 export {
@@ -115,6 +120,12 @@ export {
   hostClimbCheckoutPath,
   hostClimbMediaPath,
 } from './climb.ts'
+export {
+  type AssignCollectionsBody,
+  COLLECTION_NAME_LIMIT,
+  type CollectionName,
+  type CollectionResponse,
+} from './collections.ts'
 export {
   CARD_META_KEY,
   CARD_TITLE_LIMIT,
@@ -179,6 +190,7 @@ export {
   withProjectEngine,
 } from './engines.ts'
 export * from './error-detail.ts'
+export * from './file-actions.ts'
 export * from './file-kinds.ts'
 export {
   HOST_API_PREFIX,
@@ -204,6 +216,8 @@ export {
   PLUGIN_CALLER_HEADER,
   PROJECT_REMOVED_EVENT,
   parseHostPluginPath,
+  TURN_STOPPED_EVENT,
+  USED_ITEMS_CHANGED_EVENT,
 } from './host.ts'
 export * from './host-path.ts'
 export {
@@ -245,11 +259,14 @@ export {
   AssetId,
   idTime,
   newAssetId,
+  newCollectionId,
   newEffectId,
   newProjectId,
   newStyleId,
   ProjectId,
 } from './ids.ts'
+export * from './item-uses.ts'
+export * from './main-style.ts'
 export {
   AGENT_ENGLISH_SUFFIX,
   AGENT_GUIDE_PART_LIMIT,
@@ -268,8 +285,13 @@ export {
   agentTextLimit,
   ClimbDeclaration,
   type CommandValues,
+  FILE_ACTION_NAME_LIMIT,
+  FILE_ACTIONS_LIMIT,
+  FileAction,
+  FileActionId,
   fileExtension,
   fillCommand,
+  ItemKindId,
   isViewOwner,
   type ParsedManifest,
   PLUGIN_CACHE_DIR_ENV,
@@ -287,11 +309,13 @@ export {
   PLUGIN_TOKEN_ENV,
   PLUGIN_TOKEN_HEADER,
   PLUGIN_WINDOWS_LIMIT,
+  PluginIcon,
   PluginId,
   PluginManifest,
   PluginScope,
   type PluginSettingValues,
   PluginWindow,
+  ProjectItemKind,
   parsePluginBase,
   parsePluginManifest,
   pluginBase,
@@ -332,6 +356,7 @@ export {
   projectDeleteOnly,
 } from './project-delete.ts'
 export * from './project-file-drag.ts'
+export * from './project-items.ts'
 export {
   RENDER_NAME_PATTERN,
   RENDER_NOTE_LIMIT,
@@ -396,6 +421,11 @@ export {
   TurnUndoRequest,
 } from './turn-undo.ts'
 export {
+  BOOKMARKS_CHANGED,
+  CardPreview,
+  CITATION_AVAILABILITY,
+  CITE,
+  CitationSource,
   COMPOSE_SENT,
   COMPOSE_TEXT_LIMIT,
   COMPOSE_TITLE_LIMIT,
@@ -434,28 +464,40 @@ export {
   parseHostResponse,
   parseViewNotification,
   parseViewRequest,
+  REVIEW_CHANGED,
   type RequestId,
+  ReviewEntry,
+  ReviewMark,
+  ReviewResult,
   SafeAreaInsets,
   SourceLocation,
+  VIEW_BOOKMARK,
+  VIEW_CLOSE,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_HEIGHT_LIMIT,
   VIEW_IMAGE_BASE64_LIMIT,
   VIEW_IMAGE_LIMIT,
+  VIEW_LOCATE_PARAM,
   VIEW_MESSAGE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_OPEN_LINK,
   VIEW_PAGE_ACTIONS,
   VIEW_PARAMS,
+  VIEW_PARAMS_CHANGED,
   VIEW_PARAMS_LIMIT,
   VIEW_PARAMS_QUERY,
   VIEW_PICK_DIRECTORY,
+  VIEW_REVIEW,
   VIEW_SIZE_CHANGED,
   VIEW_TAB_TITLE_LIMIT,
   VIEW_TEXT_LIMIT,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
+  VIEW_WINDOW_BAR,
+  ViewBookmarkRequest,
+  ViewBookmarkResult,
   ViewComposeRequest,
   ViewComposeResult,
   ViewContent,
@@ -476,6 +518,7 @@ export {
   ViewPickDirectoryRequest,
   ViewPickDirectoryResult,
   ViewRequest,
+  ViewReviewRequest,
   ViewSizeChanged,
   ViewTheme,
   ViewUpdateModelContextRequest,

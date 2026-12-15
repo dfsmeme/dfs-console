@@ -147,7 +147,7 @@ describe('所在组件', () => {
     ])
   })
 
-  it('路径相对视频工程根目录，根目录外的保留原样', () => {
+  it('路径相对视频项目根目录，根目录外的保留原样', () => {
     expect(locate({ fileName: `${ROOT}/remotion/src/a.tsx`, lineNumber: 2, columnNumber: 4 })).toEqual({
       file: 'remotion/src/a.tsx',
       line: 2,

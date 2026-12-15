@@ -1,68 +1,80 @@
-import { useEffect, useSyncExternalStore } from 'react'
-import { currentDeck, keptDrafts } from './deck'
+import { copyOf } from '@dfs/contracts'
+import { useEffect, useState } from 'react'
+import { reviewCopy } from '../copy/lib/review'
+import type { KeptDraft } from './deck'
+import { reviewScope, watchReviews } from './review-store'
 import { navigate } from './router'
 import { draftPath } from './routes'
+import type { ListedDraft } from './thread-list'
 
-export interface DraftContent {
-  text: boolean
-  cards: number
-  context: boolean
-  snippet: string
+const SNIPPET_MAX = 60
+
+export function draftSnippet(text: string, cardTitle: string) {
+  const line =
+    text
+      .split('\n')
+      .find((each) => each.trim())
+      ?.trim() ?? cardTitle.trim()
+  return line.length > SNIPPET_MAX ? line.slice(0, SNIPPET_MAX) : line
 }
 
-const contents = new Map<string, DraftContent>()
-let listed: ReadonlyMap<string, DraftContent> = new Map()
-const listeners = new Set<() => void>()
-
-function setListed(owner: string, content: DraftContent | null) {
-  const before = listed.get(owner)
-  if (content === null ? before === undefined : sameContent(before, content)) return
-  const next = new Map(listed)
-  if (content === null) next.delete(owner)
-  else next.set(owner, content)
-  listed = next
-  for (const listener of listeners) listener()
-}
-
-function sameContent(a: DraftContent | undefined, b: DraftContent) {
-  return (
-    a !== undefined && a.text === b.text && a.cards === b.cards && a.context === b.context && a.snippet === b.snippet
-  )
-}
-
-export function hasDraftContent(content: DraftContent | null | undefined) {
-  return Boolean(content && (content.text || content.cards > 0 || content.context))
-}
-
-export function draftContentOf(owner: string) {
-  return contents.get(owner) ?? null
-}
-
-export function useDraftContent(owner: string, content: DraftContent, shown: boolean) {
-  const { text, cards, context, snippet } = content
-  useEffect(() => {
-    const next = { text, cards, context, snippet }
-    contents.set(owner, next)
-    if (!shown) setListed(owner, hasDraftContent(next) ? next : null)
-  }, [owner, text, cards, context, snippet, shown])
-  useEffect(
-    () => () => {
-      contents.delete(owner)
-      setListed(owner, null)
-    },
-    [owner],
-  )
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
+async function savedDraft(projectId: string, mounted?: KeptDraft): Promise<ListedDraft | null> {
+  const scope = reviewScope(projectId, null)
+  const { cards, notes, parts } = await scope.load()
+  const { text } = scope.readText()
+  if (!scope.active() || (!text.trim() && !cards.length && !notes.length && !parts.length)) return null
+  const title = cards[0]?.title ?? (notes.length ? copyOf(reviewCopy).title(notes.length) : '')
+  return {
+    projectId,
+    key: mounted?.key ?? scope.key,
+    openedAt: mounted?.openedAt ?? scope.openedAt(),
+    snippet: draftSnippet(text, title),
   }
 }
 
-export function useListedDrafts() {
-  return useSyncExternalStore(subscribe, () => listed)
+export function useListedDrafts(
+  projects: readonly { id: string }[] | undefined,
+  mounted: KeptDraft[],
+  current: string | null,
+) {
+  const [listed, setListed] = useState<ListedDraft[]>([])
+  useEffect(() => {
+    let version = 0
+    const refresh = async () => {
+      const token = ++version
+      const drafts = await Promise.all(
+        (projects ?? []).map(({ id }) =>
+          savedDraft(
+            id,
+            mounted.find((d) => d.projectId === id),
+          ).catch(() => null),
+        ),
+      )
+      if (token !== version) return
+      setListed((before) =>
+        drafts
+          .filter((draft): draft is ListedDraft => draft !== null)
+          .map((draft) => {
+            const frozen = current === draft.projectId && before.find((row) => row.key === draft.key)
+            return frozen ? { ...draft, snippet: frozen.snippet } : draft
+          })
+          .sort((a, b) => b.openedAt - a.openedAt),
+      )
+    }
+    const stop = watchReviews(refresh)
+    const storage = (event: StorageEvent) => {
+      if (event.key?.endsWith(':text') && projects?.some((p) => `${reviewScope(p.id, null).key}:text` === event.key))
+        void refresh()
+    }
+    window.addEventListener('storage', storage)
+    void refresh()
+    return () => {
+      ++version
+      stop()
+      window.removeEventListener('storage', storage)
+    }
+  }, [projects, mounted, current])
+  return listed
 }
 
 const movedText = new Map<string, string>()
@@ -77,10 +89,9 @@ export function takeDraftText(projectId: string) {
   return text
 }
 
-export function moveDraft(from: string, to: string, take: (() => string) | null) {
+export async function moveDraft(from: string, to: string, take: (() => string) | null) {
   if (from === to) return
-  const target = keptDrafts(currentDeck()).find((draft) => draft.projectId === to)
-  if (take && !hasDraftContent(target ? draftContentOf(target.key) : null)) {
+  if (take && !(await savedDraft(to).catch(() => true))) {
     const text = take()
     if (text.trim()) stashDraftText(to, text)
   }

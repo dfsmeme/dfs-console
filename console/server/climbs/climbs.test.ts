@@ -349,7 +349,7 @@ async function review(n: number, found: ClimbIssue['severity'][]) {
 let climbsId = ''
 
 describe('一次爬坡', () => {
-  it('准备：只收认得的维度、范围带名字、改的一方用父对话的助手，建成待开始', async () => {
+  it('准备：只收认得的维度、范围带名字、改的一方用父会话的助手，建成待开始', async () => {
     const { climb } = await prepared()
     climbsId = climb.id
     expect(climb.status).toBe('draft')
@@ -388,7 +388,7 @@ describe('一次爬坡', () => {
     expect(targets.captures[0]).toMatchObject({ scope: ['p4_s2'], dimensions: ['ui'] })
   })
 
-  it('改、评的对话只看到自己那份工具', async () => {
+  it('改、评的会话只看到自己那份工具', async () => {
     const { climb } = await prepared()
     climbsId = climb.id
     await climbs.start(climb.id)
@@ -416,7 +416,7 @@ describe('一次爬坡', () => {
     expect(view.rounds[1]?.changes).toBe('改好了')
   })
 
-  it('负责人停下：在跑的对话停下，写负责人停下，出总结', async () => {
+  it('负责人停下：在跑的会话停下，写负责人停下，出总结', async () => {
     const { climb } = await prepared()
     climbsId = climb.id
     await climbs.start(climb.id)
@@ -454,7 +454,7 @@ describe('一次爬坡', () => {
     expect((await climbs.view(climb.id)).stopReason).toBe('rounds')
   })
 
-  it('意见交给下一轮改的一方；挑一轮发消息给父对话，合回后能删掉工作树', async () => {
+  it('意见交给下一轮改的一方；挑一轮发消息给父会话，合回后能删掉工作树', async () => {
     const { thread, climb } = await prepared()
     climbsId = climb.id
     await climbs.start(climb.id)
@@ -481,7 +481,7 @@ describe('一次爬坡', () => {
 })
 
 describe('另存建议的爬坡', () => {
-  it('不开工作树：改和评在发起的对话的目录里，评审拿到插件给的这一轮的样子，不能挑一轮', async () => {
+  it('不开工作树：改和评在发起的会话的目录里，评审拿到插件给的这一轮的样子，不能挑一轮', async () => {
     targets.target.declaration.result = 'proposal'
     const { climb } = await prepared()
     climbsId = climb.id

@@ -16,8 +16,8 @@ function actions(groups: ReturnType<typeof threadMenuModel>) {
   return groups.map((group) => group.map((entry) => entry.action))
 }
 
-describe('对话的右键菜单', () => {
-  it('有子对话在跑时归档和删除灰掉，写明先停下哪几个', () => {
+describe('会话的右键菜单', () => {
+  it('有子会话在跑时归档和删除灰掉，写明先停下哪几个', () => {
     const summary = (id: string, parentId: string | null, state: ThreadSummary['state']) =>
       ({ id, title: id, parentId, state }) as ThreadSummary
     const threads = [
@@ -31,11 +31,11 @@ describe('对话的右键菜单', () => {
     expect(titles).toEqual(['b', 'a1'])
     const entries = threadMenuModel({ state: 'idle', pinned: false, archived: false }, titles).flat()
     expect(entries.find((entry) => entry.action === 'delete')?.disabled).toBe(busyChildrenReason(titles, 'delete'))
-    expect(busyChildrenReason(titles, 'archive')).toBe('子对话正在运行，请先停止再归档：「b」、「a1」')
+    expect(busyChildrenReason(titles, 'archive')).toBe('子会话正在运行，请先停止再归档：「b」、「a1」')
     expect(busyChildTitles(threads, 'a')).toEqual(['a1'])
   })
 
-  it('按故事的次序分组：新标签页打开；重命名、置顶；只看这个项目、开新对话、复制链接；归档、删除', () => {
+  it('按故事的次序分组：新标签页打开；重命名、置顶；只看这个项目、开新会话、复制链接；归档、删除', () => {
     expect(actions(threadMenuModel({ state: 'idle', pinned: false, archived: false }))).toEqual([
       ['open-tab'],
       ['rename', 'retitle', 'pin'],
@@ -98,7 +98,7 @@ describe('对话的右键菜单', () => {
     expect(draftMenuModel()).toEqual([[{ action: 'discard-draft', label: '放弃草稿', disabled: null }]])
   })
 
-  it('菜单挂在哪一行：对话和新对话的值互相转换，认不出的不算', () => {
+  it('菜单挂在哪一行：会话和新会话的值互相转换，认不出的不算', () => {
     expect(parseMenuTarget(menuTargetValue({ kind: 'thread', threadId: 'thr_1:x' }))).toEqual({
       kind: 'thread',
       threadId: 'thr_1:x',
@@ -110,17 +110,17 @@ describe('对话的右键菜单', () => {
     for (const bad of [null, '', 'thread:', 'other:x', 'nocolon']) expect(parseMenuTarget(bad)).toBeNull()
   })
 
-  it('复制的链接是这个对话的完整地址；删除的确认写标题和会丢什么', () => {
+  it('复制的链接是这个会话的完整地址；删除的确认写标题和会丢什么', () => {
     expect(threadLink('thr_1', 'https://box.tail.ts.net')).toBe('https://box.tail.ts.net/t/thr_1')
     expect(deleteConfirmText('换字幕颜色')).toEqual({
       title: '删除「换字幕颜色」？',
-      description: '对话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
+      description: '会话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
     })
     expect(deleteConfirmText('改片头', { branch: 'dfs/thr_1', removed: true }).description).toBe(
-      '对话的消息、撤销记录、工作树和分支 dfs/thr_1 将被删除，无法恢复；主目录中的文件不受影响',
+      '会话的消息、撤销记录、工作树和分支 dfs/thr_1 将被删除，无法恢复；主目录中的文件不受影响',
     )
     expect(deleteConfirmText('改片头', { branch: 'dfs/thr_1', removed: false }).description).toBe(
-      '对话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
+      '会话的消息和撤销记录将被删除，无法恢复；工程中的文件不受影响',
     )
   })
 

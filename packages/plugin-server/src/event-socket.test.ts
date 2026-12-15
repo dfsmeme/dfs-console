@@ -30,11 +30,22 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function start(auth: (port: number) => AuthConfig, options: { base?: string; heartbeatMs?: number } = {}) {
+async function start(
+  auth: (port: number) => AuthConfig,
+  options: { base?: string; heartbeatMs?: number; beatMs?: number } = {},
+) {
   const hub = new EventHub<ServerEvent>()
-  const sockets = new EventSockets({ events: hub, snapshot: () => SNAPSHOT, heartbeatMs: options.heartbeatMs })
+  const sockets = new EventSockets({
+    events: hub,
+    snapshot: () => SNAPSHOT,
+    heartbeatMs: options.heartbeatMs,
+    beatMs: options.beatMs,
+  })
   const hmr: IncomingMessage[] = []
-  const server: Server = createServer()
+  const server: Server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ url: req.url, token: req.headers[PLUGIN_TOKEN_HEADER] ?? null }))
+  })
   let config: AuthConfig | null = null
   server.on('upgrade', (req, socket, head) =>
     routeUpgrade(req, socket, head, {
@@ -64,6 +75,8 @@ async function start(auth: (port: number) => AuthConfig, options: { base?: strin
 interface Client {
   status: number
   messages: ServerEvent[]
+  send: (value: unknown) => void
+  beats: number
   closed: Promise<number>
   close: () => void
 }
@@ -71,9 +84,23 @@ interface Client {
 function connect(url: string, headers: Record<string, string> = {}, autoPong = true) {
   const socket = new WebSocket(url, { headers, autoPong })
   const messages: ServerEvent[] = []
-  socket.on('message', (data) => messages.push(JSON.parse(String(data)) as ServerEvent))
+  const client = (status: number): Client => ({
+    status,
+    messages,
+    send,
+    get beats() {
+      return beats
+    },
+    closed,
+    close: () => socket.terminate(),
+  })
+  let beats = 0
+  socket.on('message', (data, isBinary) => {
+    if (isBinary) beats += 1
+    else messages.push(JSON.parse(String(data)) as ServerEvent)
+  })
+  const send = (value: unknown) => socket.send(JSON.stringify(value))
   const closed = new Promise<number>((resolve) => socket.once('close', (code) => resolve(code)))
-  const client = (status: number): Client => ({ status, messages, closed, close: () => socket.terminate() })
   cleanups.push(() => socket.terminate())
   return new Promise<Client>((resolve, reject) => {
     socket.once('open', () => resolve(client(101)))
@@ -150,6 +177,32 @@ describe('事件流的 WebSocket', () => {
     expect(h.sockets.size).toBe(1)
     h.hub.publish({ type: 'source', files: [] })
     await until(() => alive.messages.length === 3)
+  })
+
+  it('心跳之外定时发一条空的二进制消息，页面靠它知道连接还活着', async () => {
+    const h = await start(hosted, { beatMs: 30 })
+    const client = await connect(h.url(`${BASE}api/events`), { [PLUGIN_TOKEN_HEADER]: 'plugin-token' })
+    await until(() => client.beats >= 2)
+    expect(client.messages).toEqual(SNAPSHOT)
+  })
+
+  it('页面经事件连接读这个插件自己地址下的数据，带着升级时的令牌；别处的路径和别的方法不读', async () => {
+    const h = await start(hosted)
+    const client = await connect(h.url(`${BASE}api/events`), { [PLUGIN_TOKEN_HEADER]: 'plugin-token' })
+    client.send({ $request: 1, path: `${BASE}api/state?x=1` })
+    client.send({ $request: 2, path: '/projects/prj_1/plugins/assets/api/assets' })
+    client.send({ $request: 3, path: `${BASE}api/%2e%2e/x` })
+    client.send({ $request: 4, method: 'DELETE', path: `${BASE}api/state` })
+    await until(() => client.messages.length === SNAPSHOT.length + 4)
+    const replies = client.messages.slice(SNAPSHOT.length) as unknown as {
+      $reply: number
+      status: number
+      body: string
+    }[]
+    const byId = new Map(replies.map((reply) => [reply.$reply, reply]))
+    expect(byId.get(1)?.status).toBe(200)
+    expect(JSON.parse(byId.get(1)?.body ?? '')).toEqual({ url: `${BASE}api/state?x=1`, token: 'plugin-token' })
+    expect([byId.get(2)?.status, byId.get(3)?.status, byId.get(4)?.status]).toEqual([400, 400, 405])
   })
 
   it('服务停下时关掉所有连接', async () => {

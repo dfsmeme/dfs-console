@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BookmarkMenuEntry } from '@dfs/ui/components/bookmark-button'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
 import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
 import { toastManager } from '@dfs/ui/components/ui/toast'
@@ -20,8 +21,9 @@ import {
 } from 'lucide-react'
 import type { ShotListState, ShotView } from '../../../shared/api'
 import { shotMenuCopy } from '../copy/board/shot-menu'
-import { shotPanels } from './format'
+import { shotPanels, shotSource } from './format'
 import { openInEditor, openPanel } from './open'
+import { panelCode, shotCode } from './shot-names'
 
 export interface ShotMenuDeps {
   state: ShotListState
@@ -33,7 +35,7 @@ export interface ShotMenuDeps {
   onSelect: (id: string, checked: boolean) => void
   onOnly: () => void
   onClear: () => void
-  onRefer: ((id: string) => void) | null
+  onRefer: ((ids: readonly string[]) => void) | null
 }
 
 function copyId(id: string) {
@@ -52,7 +54,7 @@ function SingleMenu({ shot, deps }: { shot: ShotView; deps: ShotMenuDeps }) {
   const selected = deps.selected.has(shot.id)
   return (
     <>
-      <ItemMenuTitle title={tx.shot(shot.number)} />
+      <ItemMenuTitle title={shotCode(shot.number - 1)} />
       <ContextMenuSeparator />
       <ContextMenuGroup>
         {deps.onRefer ? (
@@ -60,9 +62,10 @@ function SingleMenu({ shot, deps }: { shot: ShotView; deps: ShotMenuDeps }) {
             icon={MessageSquarePlus}
             label={tx.refer}
             action="refer"
-            onRun={() => deps.onRefer?.(shot.id)}
+            onRun={() => deps.onRefer?.([shot.id])}
           />
         ) : null}
+        <BookmarkMenuEntry source={shotSource(shot.id)} />
         <ItemMenuEntry
           icon={MessageSquareText}
           label={tx.addNote}
@@ -79,7 +82,7 @@ function SingleMenu({ shot, deps }: { shot: ShotView; deps: ShotMenuDeps }) {
           <ItemMenuEntry
             key={panel.id}
             icon={LayoutList}
-            label={tx.openPanel(panel.number)}
+            label={tx.openPanel(panelCode(panel.number - 1))}
             action="panel"
             onRun={() => openPanel(panel.id)}
           />
@@ -109,6 +112,9 @@ function GroupMenu({ deps }: { deps: ShotMenuDeps }) {
       <ItemMenuTitle title={tx.pickedCount(ids.length)} />
       <ContextMenuSeparator />
       <ContextMenuGroup>
+        {deps.onRefer ? (
+          <ItemMenuEntry icon={MessageSquarePlus} label={tx.refer} action="refer" onRun={() => deps.onRefer?.(ids)} />
+        ) : null}
         <ItemMenuEntry
           icon={MessageSquareText}
           label={tx.addNotes(ids.length)}

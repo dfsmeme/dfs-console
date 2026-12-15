@@ -136,6 +136,7 @@ function storyboardDb(seen = true) {
     'agent',
     30,
   )
+  version.run(P1, 'gone', 2, JSON.stringify({ lines: ['l1'], motion: '', transition: '', html: '' }), 'agent', 20)
   db.prepare('INSERT INTO panel_versions VALUES (?, ?, ?, ?, ?, ?)').run(
     P1,
     'p1',
@@ -238,6 +239,8 @@ describe('从分镜表搬出镜头表', () => {
     expect(store.motionVersions('m2').map((version) => version.content.to)).toEqual(['b'])
     expect(Object.fromEntries(store.seen())).toMatchObject({ a: 2, b: 4, m1: 6 })
     expect(store.seen().has('c')).toBe(false)
+    expect(store.shotVersions('gone')).toEqual([])
+    expect(store.usedIds().has('gone')).toBe(true)
     expect(store.storyboard()?.panels.map((panel) => panel.id)).toEqual(['p1', 'p2'])
 
     const row = storyboard.prepare('SELECT revision, doc FROM panel_boards WHERE project_id = ?').get(P1) as {

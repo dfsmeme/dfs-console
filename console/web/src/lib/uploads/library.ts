@@ -75,10 +75,6 @@ export interface UploadedCard {
   handoff: string
 }
 
-export function hasCardFor(cards: readonly { handoff: string | null }[], handoff: string) {
-  return cards.some((card) => card.handoff === handoff)
-}
-
 export async function libraryCard(assetId: string, projectId: string | null): Promise<UploadedCard | null> {
   const res = await fetch(libraryUrl(ASSET_API.card(assetId, projectId, textLanguage())), {
     cache: 'no-store',

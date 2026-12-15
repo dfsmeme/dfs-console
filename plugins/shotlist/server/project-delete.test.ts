@@ -10,8 +10,8 @@ const OTHER = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8SA'
 const request = (action: ProjectDeleteRequest['action'], projectId = PROJECT_ID) =>
   ({ projectId, action }) as ProjectDeleteRequest
 
-describe('删除工程时镜头表这边', () => {
-  it('列出镜头几个，删掉以后重新打开也没有（连历史和撤销记录），别的项目不动', async () => {
+describe('删除项目时镜头表这边', () => {
+  it('列出几个镜头，删掉以后重新打开也没有（连历史和撤销记录），别的项目不动', async () => {
     const db = openDatabase(`${tempDir()}/${DB_FILE}`)
     const s = await setup({ db })
     await agent(s, [structuredClone(HUB)], { threadId: 't1', turnId: 'u1' })
@@ -20,7 +20,7 @@ describe('删除工程时镜头表这边', () => {
 
     const checked = s.service.projectDelete(request('check'))
     expect(checked.blocked).toBeNull()
-    expect(checked.deletes.map((item) => item.text)).toEqual(['镜头 2 个'])
+    expect(checked.deletes.map((item) => item.text)).toEqual(['2 个镜头'])
 
     expect(s.service.projectDelete(request('apply'))).toMatchObject({ failures: [], deletes: checked.deletes })
     expect(s.service.list.shots).toEqual([])
@@ -45,7 +45,7 @@ describe('删除工程时镜头表这边', () => {
     await agent(await setup({ db }), [structuredClone(HUB)])
     const store = new Store(db, PROJECT_ID)
     const checked = shotListProjectDelete(store, PROJECT_ID, request('check'))
-    expect(checked.deletes[0]?.text).toBe('镜头 2 个')
+    expect(checked.deletes[0]?.text).toBe('2 个镜头')
     expect(shotListProjectDelete(store, PROJECT_ID, request('apply', OTHER)).blocked).toBe(OTHER_PROJECT())
     expect(shotListProjectDelete(store, PROJECT_ID, request('apply'))).toEqual({ ...checked, failures: [] })
     expect(store.load()).toBeNull()

@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { constants, type Stats } from 'node:fs'
+import { type FileHandle, open, realpath, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -113,6 +113,7 @@ export function parseRange(
 }
 
 export interface SendOptions {
+  matches?: (info: Stats) => boolean
   etagPrefix?: string
   headers?: Record<string, string>
 }
@@ -123,9 +124,27 @@ export function sendMissing(res: ServerResponse) {
 }
 
 export async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, options: SendOptions = {}) {
-  const info = await stat(file).catch(() => null)
-  if (!info?.isFile()) return sendMissing(res)
-  const etag = `"${options.etagPrefix ?? ''}${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => null)
+  if (!handle) return sendMissing(res)
+  try {
+    const info = await handle.stat()
+    if (!info.isFile() || (options.matches && !options.matches(info))) return sendMissing(res)
+    return await sendOpened(req, res, file, options, handle, info)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function sendOpened(
+  req: IncomingMessage,
+  res: ServerResponse,
+  file: string,
+  options: SendOptions,
+  handle: FileHandle,
+  info: Stats,
+) {
+  const suffix = options.etagPrefix === 'c' && contentType(file) === 'video/mp4' ? `-${info.ino}-${info.ctimeMs}` : ''
+  const etag = `"${options.etagPrefix ?? ''}${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}${suffix}"`
   const base: Record<string, string | number> = {
     'Content-Type': contentType(file),
     'Accept-Ranges': 'bytes',
@@ -164,7 +183,7 @@ export async function sendFile(req: IncomingMessage, res: ServerResponse, file: 
     return
   }
   try {
-    await pipeline(createReadStream(file, { start, end }), res)
+    await pipeline(handle.createReadStream({ start, end }), res)
   } catch {
     res.destroy()
   }

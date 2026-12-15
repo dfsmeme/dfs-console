@@ -13,7 +13,7 @@ async function started() {
 }
 
 describe('镜头按整片的口播切', () => {
-  it('镜头按整片的顺序编号，能跨分镜，写明跨了哪几条；一句只落在一个镜头里', async () => {
+  it('镜头按整片的顺序编号，能跨分镜，写明跨了哪几条；接用同一句须给起点', async () => {
     const s = await setup()
     await agent(s, [
       {
@@ -45,7 +45,7 @@ describe('镜头按整片的口播切', () => {
         op: 'add_shots',
         shots: [
           { id: 'a', lines: [], seconds: 1.5 },
-          { id: 'b', lines: ['l3', 'l2'] },
+          { id: 'b', lines: ['l2', 'l3'] },
         ],
       },
     ])
@@ -73,6 +73,24 @@ describe('镜头按整片的口播切', () => {
       { lost: ['l1'], broken: null },
       { lost: [], broken: 'order' },
     ])
+  })
+
+  it('一句带着 ID 挪到新分镜、再改字，镜头还对着它', async () => {
+    const s = await started()
+    const lines = [...shotOf(s, 's2').lines]
+    for (const text of ['多维表格', '多维表格改了字']) {
+      s.host.setStoryboard((board) => {
+        const second = board.panels[1]
+        if (!second) throw new Error('少了分镜')
+        board.panels = board.panels.filter((panel) => panel.id !== 'split')
+        second.lines = second.lines.filter((line) => line.id !== 'l3')
+        board.panels.push({ ...structuredClone(second), id: 'split', lines: [{ id: 'l3', text }] })
+      })
+      await s.service.refreshStoryboard()
+      const shot = s.service.state('').shots[1]
+      expect(shot).toMatchObject({ id: 's2', lines, lineState: null })
+      expect(shot?.panels).toContain('split')
+    }
   })
 
   it('分镜表连不上时只读、写明原因，用存着的口播照旧显示；连上了再能写', async () => {
@@ -178,7 +196,9 @@ describe('动效', () => {
     const state = s.service.state('')
     expect(state.motions.find((motion) => motion.id === 'm1')).toMatchObject({ to: 'b', span: { from: 0, to: 1 } })
     expect(state.motions.find((motion) => motion.id === 'm2')).toMatchObject({ span: null })
-    await agent(s, [{ op: 'move_shot', id: 'a', after: 'b' }])
+    const move = { op: 'move_shot', id: 'a', after: 'b' }
+    expect(await s.service.agentWrite([move])).toMatchObject({ ok: false, error: expect.stringContaining('逆序') })
+    await agent(s, [{ op: 'update_shot', id: 'a', lines: [], seconds: 1 }, move])
     expect(s.service.state('').motions.find((motion) => motion.id === 'm3')?.span).toBeNull()
   })
 
@@ -248,6 +268,27 @@ describe('未读、撤销、历史', () => {
     expect(done.undone).toBe(true)
     expect(s.service.list.shots.map((shot) => shot.id)).toEqual(['s1', 's2'])
     expect(s.service.list.motions).toEqual([])
+  })
+
+  it('撤销删掉的镜头和动效，编号、版本和已读照旧；删过的编号不再发、写进来不收', async () => {
+    const s = await started()
+    await agent(s, [{ op: 'add_motions', motions: [{ id: 'm1', from: 's1', to: 's2', text: '收尾' }] }])
+    s.service.see('', null)
+    const before = structuredClone(s.service.list)
+    await agent(
+      s,
+      [
+        { op: 'remove_motion', id: 'm1' },
+        { op: 'remove_shot', id: 's2' },
+      ],
+      TURN,
+    )
+    const reused = await s.service.agentWrite([{ op: 'add_shots', shots: [{ id: 's2', lines: [], seconds: 1 }] }])
+    expect(reused).toMatchObject({ ok: false, error: expect.stringContaining('用过') })
+    expect(s.service.turnUndo({ ...TURN, action: 'apply', confirmed: true })).toMatchObject({ undone: true })
+    expect(s.service.list.shots).toEqual(before.shots)
+    expect(s.service.list.motions).toEqual(before.motions)
+    expect(s.service.state('').shots.every((shot) => shot.unread === null)).toBe(true)
   })
 
   it('镜头和动效都有历史，能退回', async () => {

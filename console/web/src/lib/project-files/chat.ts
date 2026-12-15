@@ -1,9 +1,9 @@
-import { copyOf, MODEL_CONTEXT_SENT, MODEL_CONTEXT_TEXT_LIMIT, projectFileHandoffId } from '@dfs/contracts'
+import { copyOf, MODEL_CONTEXT_TEXT_LIMIT, projectFileHandoffId } from '@dfs/contracts'
 import { formatBytes } from '@dfs/ui/lib/byte-size'
 import type { FileCardInfo, RefsResponse } from '../../../../shared/project-files'
 import { fileChatCopy } from '../../copy/lib/project-files/chat'
 import { formatDate } from '../format'
-import { composeInView, registerViewPoster, setViewContext, type ViewCompose } from '../view-bridge'
+import { composeInView, setViewContext, type ViewCompose } from '../view-bridge'
 import { fileCards } from './api'
 
 export const FILES_CONTEXT_SOURCE = 'console.files'
@@ -45,30 +45,11 @@ export function renameHandoff(from: string, to: string, refs: RefsResponse): Vie
   return { title: tx.renameTitle(baseName(from)), text: lines.join('\n'), handoff: `rename-${from}`.slice(0, 100) }
 }
 
-const notes = new Map<string, string[]>()
-const listening = new Set<string>()
-
-function pushNotes(owner: string) {
-  const tx = copyOf(fileChatCopy)
-  const lines = notes.get(owner) ?? []
-  const text = lines.length
-    ? `${tx.noteTag} ${tx.noteIntro}\n${lines.join('\n')}`.slice(0, MODEL_CONTEXT_TEXT_LIMIT)
-    : ''
-  setViewContext(owner, FILES_CONTEXT_SOURCE, {
-    content: text ? [{ type: 'text', text }] : [],
-    ...(text ? { summary: tx.noteSummary } : {}),
-  })
-}
-
 export function noteFilesChange(owner: string, line: string) {
-  if (!listening.has(owner)) {
-    listening.add(owner)
-    registerViewPoster(owner, FILES_CONTEXT_SOURCE, (message) => {
-      if (message.method === MODEL_CONTEXT_SENT) notes.delete(owner)
-    })
-  }
-  notes.set(owner, [...(notes.get(owner) ?? []), line])
-  pushNotes(owner)
+  const tx = copyOf(fileChatCopy)
+  const append = (previous: string) => `${previous}\n${line}`.slice(0, MODEL_CONTEXT_TEXT_LIMIT)
+  const text = append(`${tx.noteTag} ${tx.noteIntro}`)
+  setViewContext(owner, FILES_CONTEXT_SOURCE, { content: [{ type: 'text', text }], summary: tx.noteSummary }, append)
 }
 
 export function fileChangeLines() {

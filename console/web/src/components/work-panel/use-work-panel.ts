@@ -140,16 +140,27 @@ export function useWorkPanel({
     if (request) setMounted((current) => deliverParams(current, request.tab, request.params))
   }, [])
 
+  const defaults = views
+    ?.filter((view) => view.key === view.plugin && view.status?.workspace?.order !== undefined)
+    .sort((a, b) => (a.status?.workspace?.order ?? 0) - (b.status?.workspace?.order ?? 0))
+    .map((view) => view.key)
+    .join(' ')
   useLayoutEffect(() => {
     if (panel || !ready || viewKeys === null) return
-    let next = initialPanel({ memory: readPanelMemory(), projectId, threadId, known })
+    let next = initialPanel({
+      memory: readPanelMemory(),
+      projectId,
+      threadId,
+      known,
+      defaults: defaults?.split(' ').filter(Boolean),
+    })
     for (const request of pending.current.splice(0)) {
       const outcome = applyPanelRequest(next.state, request, known)
       next = { state: outcome.state, mode: outcome.opened ? expandedMode(next.mode) : next.mode }
       deliver(outcome.deliver)
     }
     setPanel(next)
-  }, [panel, ready, viewKeys, projectId, threadId, known, deliver])
+  }, [panel, ready, viewKeys, projectId, threadId, known, deliver, defaults])
 
   useLayoutEffect(() => {
     if (!panel) return

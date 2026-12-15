@@ -39,18 +39,22 @@ server/script.ts       文案分句、未落入分镜的句子
 server/climb-plan.ts   爬坡：存下的一轮怎么读、分成几处建议、采纳成哪些操作、口播的检查、给评审的样子
 server/climb-service.ts、climb-store.ts  爬坡：接工作台（范围、每轮的样子和检查、改的一方不写分镜）、按处列出、采纳和不要；库里的原样、每轮、决定
 server/owners.ts、context-text.ts  按归属记的撤销和经过、告诉助手的话
+server/used-ids.ts     用过的分镜、句、素材 ID（库的 used_ids）：自动起的避开，写进来的只收原来那一个
 server/unread.ts       未读改动：助手写的、比看过的版本新的条，和看过的那一版比出改了哪几格（看过的版本记在库的 panel_seen）
 server/host-client.ts  经工作台问素材插件和风格插件、读本工程的爬坡、列项目、读镜头表的镜头落在哪几条（ShotListClient）
 server/inherit-style.ts 新项目的分镜表沿用上一个项目的主风格：挑来源项目
 server/mcp.ts、mcp-guide.ts  给助手的工具；总说明（只说工具）、点名 skill 的情况提示
-server/app.ts          给页面和别的插件的接口（镜头表读 `api/brief`，页面读 `api/shots`）
+server/app.ts          给页面和别的插件的接口（镜头表读 `api/brief`，页面读 `api/shots`，风格库读设 `api/main-style`）
+server/main-style-route.ts 给风格库从库选用读、设主风格和自由度（`api/main-style`），走 update_board
+server/item-uses.ts    所有项目里哪些分镜（配图素材、录音段）在用哪些素材，哪些项目的主风格、品牌风格在用哪些风格
+server/items.ts        登记分镜和风格：查找的条目、现在的名字、交接卡片
 server/testing.ts      测试用的：临时项目、假的素材库和风格库
 shared/api.ts          server 和 web 共用的接口类型
 shared/animatic.ts     口播的时长：有录音段的按录音段，别的按字数估（工具返回用，数和镜头表 skill『做样片』里写的对上）
 shared/climb.ts        爬坡的路径、存下的一轮和按处列出的类型
 web/                   Vite + React 页面，@ 指向 web/src
-  src/board/page.tsx   分镜页：顶栏（header.tsx）、选中的几条（浮在底部的一条 picked-bar.tsx，挡住点中、改字的那一行时把它滚上来）、按顺序排开的分镜（像编导表格的列表 panel-list.tsx，一行一条分镜，字限三行、有截断的带"展开全文"（展开、改字时高度的过渡和按住被点的那一行在 row-fold.ts），点字直接改 cell-edit.tsx、table-cells.tsx，点别处只选中，拖动框选、Shift 点连续选中 marquee.ts，表头全选、Esc 清掉选择（包里的 select-all.ts），行尾"⋯"；配图素材的一串小缩略图 material-thumb.tsx，几列几个 material-strip.ts）、右边一栏（壳和分段、宽度、分隔线在 `@dfs/ui`：side.tsx、side-share.ts、splitter.tsx）、攒着的意见（tray.tsx）
-  src/board/           右边一栏：一条分镜（panel-side.tsx）、历史和写一句（side-parts.tsx）、整份和缺素材（board-side.tsx）、文案（script-side.tsx）、爬坡建议（climb-side.tsx，列表 use-climbs.ts，交接卡片 climb-text.ts）；落在哪几个镜头（shot-ranges.ts 读 `api/shots` 并在镜头表里打开，shots-link.tsx）；表上写一句怎么改（comment-dialog.tsx）；表上的弹窗（壳是包里的 board-dialog.tsx，关联素材、历史、试听口播 item-dialogs.tsx，看素材 material-dialog.tsx、试听口播 take-dialog.tsx（一串句子 takes.ts，播放按钮 take-button.tsx）、播放 media-player.tsx、player-time.ts（进度条只铺片段时的范围；"整段"开关在这一页里记着 whole-scrub.ts），在素材窗口里打开 play-material.ts、play-request.ts）；关联素材（materials.tsx）、序号下标记的气泡（包里的 mark-tip.tsx）、未读的"已改"和详情里的"上次看过以后"（unread.tsx）；右键菜单（一条、选中的几条：panel-menu.tsx，挪到哪、一组还是一条：panel-menu-model.ts；缺素材的一项在 board-side.tsx）、自动存的文本框和挑素材在 `@dfs/ui`（auto-field.tsx、ref-picker.tsx）、风格的列表和叠好的层（style-list.tsx、style-fields.tsx）、填进对话的文字（comments.ts、design.ts 交给镜头表的『做设计』）
+  src/board/page.tsx   分镜页：窗口工具、目录与定位（header.tsx）、按口播时长分组（groups.ts、group-head.tsx）、表格和文案（panel-list.tsx、index.css）、底部操作（picked-bar.tsx）、单个与多选引用（refer.ts、ref-card.ts）、配图素材缩略图（material-thumb.tsx、material-strip.ts）。行内编辑（cell-edit.tsx、table-cells.tsx）复用 @dfs/ui 的编辑器，失败或刷新后恢复（包里的 cell-drafts.ts、draft-alerts.tsx）；框选、展开收起、详情栏与分隔线用 @dfs/ui。意见的描述和定位在 comments.ts，清单由工作台管理
+  src/board/           右边一栏：一条分镜（panel-side.tsx）、历史和写一句（side-parts.tsx）、整份和缺素材（board-side.tsx）、文案（script-side.tsx）、爬坡建议（climb-side.tsx，列表 use-climbs.ts，交接卡片 climb-text.ts）；落在哪几个镜头（shot-ranges.ts 读 `api/shots` 并在镜头表里打开，shot-links.tsx）；表上写一句怎么改（comment-dialog.tsx）；表上的弹窗（壳是包里的 board-dialog.tsx，关联素材、历史、试听口播 item-dialogs.tsx，看素材 material-dialog.tsx、试听口播 take-dialog.tsx（一串句子 takes.ts，播放按钮 take-button.tsx）、播放 media-player.tsx、player-time.ts（进度条只铺片段时的范围；"整段"开关在这一页里记着 whole-scrub.ts），在素材窗口里打开 play-material.ts、play-request.ts）；关联素材（materials.tsx）、序号下标记的气泡（包里的 mark-tip.tsx）、未读的"已改"和详情里的"上次看过以后"（unread.tsx）；右键菜单（一条、选中的几条：panel-menu.tsx，挪到哪、一组还是一条：panel-menu-model.ts；缺素材的一项在 board-side.tsx）、自动存的文本框和挑素材在 `@dfs/ui`（auto-field.tsx、ref-picker.tsx）、风格的列表和叠好的层（style-list.tsx、style-fields.tsx）、填进对话的文字（comments.ts、design.ts 交给镜头表的『做设计』）
   src/main.tsx         `setPluginPage('storyboard', …)` 告诉 `@dfs/ui` 插件 ID 和叫法（包里出错说明、返回按钮的字）；和工作台的消息往来、出错说明、空状态这些共用件在 `@dfs/ui`
 vite.config.ts         root 是 web/，打包输出到 dist/
 ```

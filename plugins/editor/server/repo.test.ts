@@ -30,7 +30,7 @@ function pkg(rel: string, body: object) {
 }
 
 describe('describeRepo', () => {
-  it('按项目的工程目录打开，缓存和数据按工程目录分', () => {
+  it('按项目的工程目录打开，缓存和数据按项目目录分', () => {
     pkg('remotion/package.json', { dependencies: { remotion: '4.0.537' } })
     write('remotion/src/index.ts')
     expect(describeRepo(root, 'remotion')).toMatchObject({
@@ -45,7 +45,7 @@ describe('describeRepo', () => {
     })
   })
 
-  it('根目录本身是一份工程', () => {
+  it('根目录本身是一份项目', () => {
     pkg('package.json', { devDependencies: { remotion: '^4' } })
     write('src/index.tsx')
     expect(describeRepo(root, '.')).toMatchObject({
@@ -105,7 +105,7 @@ describe('describeRepo', () => {
     })
   })
 
-  it('没有依赖 remotion 的 package.json 时不是 Remotion 工程', () => {
+  it('没有依赖 remotion 的 package.json 时不是 Remotion 项目', () => {
     pkg('package.json', { dependencies: { react: '19' } })
     expect(describeRepo(root, '.')).toMatchObject({ ok: false, problem: { code: 'not-remotion' } })
     rmSync(path.join(root, 'package.json'))

@@ -3,8 +3,17 @@ import type { ThreadState, ThreadSummary } from '../../../shared/api'
 import { api } from './api'
 import { subscribeConsoleEvents } from './events'
 import { dropDeletedProject } from './projects'
+import { reviewScope } from './review-store'
+
+function newerSummary(current: ThreadSummary | undefined, incoming: ThreadSummary) {
+  if (!current) return incoming
+  if (current.updatedAt !== incoming.updatedAt) return current.updatedAt > incoming.updatedAt ? current : incoming
+  return (current.lastTurn?.endedAt ?? -1) > (incoming.lastTurn?.endedAt ?? -1) ? current : incoming
+}
 
 export function upsertThread(threads: ThreadSummary[] | null, thread: ThreadSummary) {
+  const current = threads?.find((candidate) => candidate.id === thread.id)
+  if (threads && newerSummary(current, thread) === current) return threads
   const rest = (threads ?? []).filter((candidate) => candidate.id !== thread.id)
   return [thread, ...rest].sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
 }
@@ -44,9 +53,13 @@ function set(next: ThreadsSnapshot) {
 
 export function reloadThreads() {
   return api<ThreadSummary[]>('/api/threads')
-    .then((threads) =>
-      set({ ...snapshot, threads: threads.filter((thread) => !snapshot.gone.has(thread.id)), error: null }),
-    )
+    .then((threads) => {
+      const current = new Map(snapshot.threads?.map((thread) => [thread.id, thread]))
+      const fresh = threads
+        .filter((thread) => !snapshot.gone.has(thread.id))
+        .map((thread) => newerSummary(current.get(thread.id), thread))
+      set({ ...snapshot, threads: fresh, error: null })
+    })
     .catch((error: Error) => set({ ...snapshot, error: error.message }))
 }
 
@@ -78,6 +91,11 @@ export function putThread(thread: ThreadSummary) {
 
 export function forgetThread(threadId: string) {
   if (snapshot.gone.has(threadId) && !snapshot.threads?.some((thread) => thread.id === threadId)) return
+  const project = snapshot.threads?.find((thread) => thread.id === threadId)?.projectId
+  if (project)
+    void reviewScope(project, threadId)
+      .discard()
+      .catch(() => {})
   set({
     ...snapshot,
     threads: snapshot.threads?.filter((thread) => thread.id !== threadId) ?? null,
@@ -89,6 +107,10 @@ export function forgetProject(projectId: string) {
   if (snapshot.deletedProjects.has(projectId)) return
   dropDeletedProject(projectId)
   const doomed = (snapshot.threads ?? []).filter((thread) => thread.projectId === projectId).map((thread) => thread.id)
+  for (const threadId of [...doomed, null])
+    void reviewScope(projectId, threadId)
+      .discard()
+      .catch(() => {})
   set({
     ...snapshot,
     threads: snapshot.threads?.filter((thread) => thread.projectId !== projectId) ?? null,

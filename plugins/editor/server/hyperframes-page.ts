@@ -1,5 +1,6 @@
 import { FRAME_MEDIA_GUARD } from './frame-media-guard.ts'
 import { FRAME_PICK_GUARD } from './frame-pick-guard.ts'
+import { FRAME_READY_GUARD } from './frame-ready-guard.ts'
 
 export const FRAME_ASSETS = '=dfs'
 export const GUARD_FILE = `${FRAME_ASSETS}/guard.js`
@@ -104,7 +105,7 @@ ${FRAME_MEDIA_GUARD}  const fileOf = (url) => { try { return new URL(url, docume
   addEventListener('securitypolicyviolation', (event) => {
     if (/^https?:|^wss?:/.test(event.blockedURI)) post({ type: 'blocked', url: text(event.blockedURI) })
   })
-${FRAME_PICK_GUARD}  const rootLabels = () => {
+${FRAME_PICK_GUARD}${FRAME_READY_GUARD}  const rootLabels = () => {
     try {
       const id = document.querySelector('[data-composition-id]')?.getAttribute('data-composition-id')
       const labels = id ? window.__timelines?.[id]?.labels : null
@@ -120,7 +121,10 @@ ${FRAME_PICK_GUARD}  const rootLabels = () => {
   addEventListener('message', (event) => {
     if (event.source !== parent || event.data?.source !== 'dfs-host') return
     if (event.data.type === 'pick') return answerPick(event.data)
+    if (event.data.type === 'check-frame') return checkFrame(event.data)
+    if (event.data.type === 'check-preview') return checkPreview()
     if (event.data.type !== 'facts') return
+    frameRequest = null
     const facts = {}
     for (const id of event.data.ids) {
       const element = document.getElementById(id)

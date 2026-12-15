@@ -6,6 +6,8 @@ const base: ViewState = {
   project: null,
   scope: 'all',
   filterProject: null,
+  show: null,
+  collection: null,
   kind: null,
   query: '',
   asset: null,

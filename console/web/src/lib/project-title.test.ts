@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { projectHint, projectLabel, shownTitle } from '../../../shared/project-title'
 
-describe('工程的标题', () => {
+describe('项目的标题', () => {
   it('新建时填了标题：标题是主名，目录名作次要信息', () => {
     const project = { name: '001_r4test', title: '第四轮的测试片' }
     expect(shownTitle(project)).toBe('第四轮的测试片')

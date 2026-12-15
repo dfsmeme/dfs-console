@@ -9,7 +9,7 @@ import {
 } from './turn-undo.ts'
 
 describe('撤销一轮的约定', () => {
-  it('请求要带对话、轮次和动作，确认默认没有', () => {
+  it('请求要带会话、轮次和动作，确认默认没有', () => {
     expect(TurnUndoRequest.parse({ threadId: 't', turnId: 'u', action: 'check' })).toEqual({
       threadId: 't',
       turnId: 'u',

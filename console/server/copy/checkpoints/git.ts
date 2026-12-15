@@ -9,7 +9,7 @@ export const gitCopy = bilingual({
     ) => `git ${value} 失败（${value2}）：${value3}`,
     terminated: '已终止',
     noGit: '未找到 git',
-    noDirectory: (dir: string) => `工程目录不存在：${dir}`,
+    noDirectory: (dir: string) => `项目目录不存在：${dir}`,
   },
   en: {
     failed: (

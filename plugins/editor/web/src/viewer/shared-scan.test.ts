@@ -18,8 +18,8 @@ const ask = (composition: string | null, owner = 'thr_a'): ScanMessage => ({
   page: 'p1',
 })
 
-describe('同一个对话里共用一次扫描', () => {
-  it('扫完的答扫描结果；同一个对话、同一个合成（没指定合成时答自己的）才答', () => {
+describe('同一个会话里共用一次扫描', () => {
+  it('扫完的答扫描结果；同一个会话、同一个合成（没指定合成时答自己的）才答', () => {
     const offer = { owner: 'thr_a', scan, fresh: true, active: true }
     expect(answerFor(ask('Main'), offer)).toEqual({ type: 'scan', owner: 'thr_a', scan })
     expect(answerFor(ask(null), offer)).toEqual({ type: 'scan', owner: 'thr_a', scan })
@@ -29,7 +29,7 @@ describe('同一个对话里共用一次扫描', () => {
     expect(answerFor({ type: 'scan', owner: 'thr_a', scan }, offer)).toBeNull()
   })
 
-  it('代码改了正在重扫的答"在扫"，让问的等着；藏起来不扫的不答，问的自己载入工程代码', () => {
+  it('代码改了正在重扫的答"在扫"，让问的等着；藏起来不扫的不答，问的自己载入项目代码', () => {
     expect(answerFor(ask('Main'), { owner: 'thr_a', scan, fresh: false, active: true })).toEqual({
       type: 'busy',
       owner: 'thr_a',
@@ -39,7 +39,7 @@ describe('同一个对话里共用一次扫描', () => {
     expect(answerFor(ask('Main'), { owner: 'thr_a', scan, fresh: false, active: false })).toBeNull()
   })
 
-  it('问的一方：收同一个对话、同一个合成的结果；只认答给自己的"在扫"；自己扫了以后不再收', () => {
+  it('问的一方：收同一个会话、同一个合成的结果；只认答给自己的"在扫"；自己扫了以后不再收', () => {
     const asking: SharedState = { status: 'asking', scan: null }
     const message: ScanMessage = { type: 'scan', owner: 'thr_a', scan }
     expect(acceptsScan(asking, message, 'thr_a', 'Main')).toBe(true)

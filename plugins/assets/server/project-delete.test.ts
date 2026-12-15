@@ -1,6 +1,6 @@
 import { chmodSync, existsSync } from 'node:fs'
 import path from 'node:path'
-import { PROJECT_DELETE_HEADER, type ProjectDeleteRequest } from '@dfs/contracts'
+import { type HostItemUses, PROJECT_DELETE_HEADER, type ProjectDeleteRequest } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ImportJob } from '../shared/api.ts'
 import { createApp } from './app.ts'
@@ -10,6 +10,7 @@ import { assetsProjectDelete, MOVING_BLOCKED } from './project-delete.ts'
 import { ProjectNames } from './projects.ts'
 import { chunks, makeLibrary, storageFor, tempDir, writeFile } from './testing.ts'
 import { Uploads } from './uploads.ts'
+import { AssetUses } from './uses.ts'
 
 const DOOMED = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 const OTHER = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAW'
@@ -20,6 +21,10 @@ let uploads: Uploads
 let derived: DerivedFiles
 let names: ProjectNames
 let job: ImportJob | null
+let collecting: boolean
+let elsewhere: HostItemUses
+let asked: unknown[]
+let uses: AssetUses
 
 beforeEach(() => {
   scratch = tempDir()
@@ -36,6 +41,18 @@ beforeEach(() => {
     fetch: async () => new Response(JSON.stringify({ projects: [{ id: OTHER, name: '011_other', title: '另一条' }] })),
   })
   job = null
+  collecting = false
+  elsewhere = { uses: [], unanswered: [] }
+  asked = []
+  uses = new AssetUses({
+    names,
+    host: {
+      post: async (_path, body) => {
+        asked.push(body)
+        return Response.json(elsewhere)
+      },
+    },
+  })
 })
 
 afterEach(() => {
@@ -54,13 +71,22 @@ async function upload(name: string, content: string, projectId: string | null) {
 
 function run(action: ProjectDeleteRequest['action']) {
   return assetsProjectDelete(
-    { library: env.library, derived, gate: env.gate, names, uploads, importing: () => job },
+    {
+      library: env.library,
+      derived,
+      gate: env.gate,
+      names,
+      uploads,
+      importing: () => job,
+      collecting: () => collecting,
+      uses,
+    },
     { projectId: DOOMED as ProjectDeleteRequest['projectId'], action },
   )
 }
 
-describe('删除工程时素材这边', () => {
-  it('列出只给这个工程用的素材几个多大，别的工程还在用的写进留着、能看被谁用着', async () => {
+describe('删除项目时素材这边', () => {
+  it('列出只给这个项目用的素材几个多大，别的项目还在用的写进留着、能看被谁用着', async () => {
     const solo = await upload('solo.mov', 'aaaaa', DOOMED)
     const shared = await upload('shared.mov', 'bbbbbbb', DOOMED)
     const library = await upload('library.png', 'ccc', null)
@@ -82,14 +108,14 @@ describe('删除工程时素材这边', () => {
     ])
     expect(report.keeps).toEqual([
       {
-        text: '素材 2 个，其他工程仍在使用',
+        text: '素材 2 个，其他项目仍在使用',
         items: ['shared.mov · 另一条 正在使用', 'twice.mov · 另一条 也上传过'],
       },
     ])
     expect(env.library.get(solo)).toBeDefined()
   })
 
-  it('删掉只给它用的素材和文件，留着的去掉这个工程的引用和来历', async () => {
+  it('删掉只给它用的素材和文件，留着的去掉这个项目的引用和来历', async () => {
     const solo = await upload('solo.mov', 'aaaaa', DOOMED)
     const shared = await upload('shared.mov', 'bbbbbbb', DOOMED)
     const library = await upload('library.png', 'ccc', null)
@@ -132,6 +158,44 @@ describe('删除工程时素材这边', () => {
     expect(existsSync(soloFile)).toBe(false)
   })
 
+  it('别的项目的分镜在用的留着，已从列表移除的项目也算，问的时候不算要删的这个', async () => {
+    const solo = await upload('solo.mov', 'aaaaa', DOOMED)
+    const panel = await upload('panel.mov', 'bbbbbbb', DOOMED)
+    const removed = await upload('removed.mov', 'cccc', DOOMED)
+    const used = (id: string, projectId: string) => ({
+      id,
+      projectId,
+      plugin: 'storyboard',
+      kindName: '分镜',
+      item: { kind: 'panel', id: 'p1', name: '开场' },
+    })
+    elsewhere = { uses: [used(panel, OTHER), used(removed, 'prj_gone')], unanswered: [] }
+    const file = env.gate.path((env.library.get(panel) as { fileKey: string }).fileKey)
+
+    const report = await run('apply')
+    expect(asked).toEqual([{ kind: 'asset', ids: expect.arrayContaining([solo, panel, removed]), except: DOOMED }])
+    expect(report.deletes).toEqual([{ text: '素材 1 个，5 B', items: ['solo.mov · 5 B'] }])
+    expect(report.keeps).toEqual([
+      {
+        text: '素材 2 个，其他项目仍在使用',
+        items: ['panel.mov · 另一条 正在使用', 'removed.mov · 已从列表移除的项目 正在使用'],
+      },
+    ])
+    expect(env.library.get(solo)).toBeUndefined()
+    expect(env.library.get(panel)).toMatchObject({ projectId: null })
+    expect(env.library.get(removed)).toBeDefined()
+    expect(existsSync(file)).toBe(true)
+  })
+
+  it('有地方没查到时，没法确认没人用的都留着，写明哪里没查到', async () => {
+    const solo = await upload('solo.mov', 'aaaaa', DOOMED)
+    elsewhere = { uses: [], unanswered: [{ plugin: 'storyboard', name: '分镜', reason: 'failed' }] }
+    const report = await run('apply')
+    expect(report.deletes).toEqual([])
+    expect(report.keeps).toEqual([{ text: '素材 1 个，未查到是否在用：分镜', items: ['solo.mov · 5 B'] }])
+    expect(env.library.get(solo)).toBeDefined()
+  })
+
   it('没传完的上传一起删掉，不单列', async () => {
     const created = await uploads.create({ name: 'half.mov', size: 10, projectId: DOOMED } as never)
     if (!created.ok) throw new Error(created.error)
@@ -142,10 +206,13 @@ describe('删除工程时素材这边', () => {
     expect(await uploads.ofProject(DOOMED)).toEqual([])
   })
 
-  it('存储在换目录、正往这个工程导入时不删', async () => {
+  it('存储在换目录、正往这个项目导入时不删', async () => {
     await upload('solo.mov', 'aaaaa', DOOMED)
+    collecting = true
+    expect((await run('check')).blocked).toBe('正在把这个项目的文件加入素材库，需等待完成或先停止')
+    collecting = false
     job = { projectId: DOOMED, state: 'importing' } as ImportJob
-    expect((await run('apply')).blocked).toBe('正在向这个工程导入素材，需等待导入完成或先取消')
+    expect((await run('apply')).blocked).toBe('正在向这个项目导入素材，需等待导入完成或先取消')
     expect(env.library.projectDeletion(DOOMED).remove).toHaveLength(1)
     job = null
     const moving = await assetsProjectDelete(
@@ -156,6 +223,8 @@ describe('删除工程时素材这边', () => {
         names,
         uploads,
         importing: () => null,
+        collecting: () => false,
+        uses,
       },
       { projectId: DOOMED as ProjectDeleteRequest['projectId'], action: 'apply' },
     )
@@ -180,7 +249,16 @@ describe('删除工程时素材这边', () => {
       hosted: true,
       deleteProject: (request) =>
         assetsProjectDelete(
-          { library: env.library, derived, gate: env.gate, names, uploads, importing: () => null },
+          {
+            library: env.library,
+            derived,
+            gate: env.gate,
+            names,
+            uploads,
+            importing: () => null,
+            collecting: () => false,
+            uses,
+          },
           request,
         ),
     })

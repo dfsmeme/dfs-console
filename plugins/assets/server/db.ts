@@ -82,6 +82,32 @@ CREATE TABLE IF NOT EXISTS upload_batches (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS file_hashes (
+  path TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  mtime_ns TEXT NOT NULL,
+  ctime_ns TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  read_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS file_hashes_by_time ON file_hashes (read_at);
+CREATE INDEX IF NOT EXISTS assets_by_size ON assets (size);
+CREATE TABLE IF NOT EXISTS asset_favorites (
+  asset_id TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+  added_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collection_items (
+  collection_id TEXT NOT NULL REFERENCES collections (id) ON DELETE CASCADE,
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (collection_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS collection_items_by_asset ON collection_items (asset_id);
 `
 
 const ADDED_COLUMNS = [

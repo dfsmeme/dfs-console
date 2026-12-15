@@ -1,11 +1,15 @@
+import { compose } from '@dfs/ui/lib/compose'
 import { VersionChain } from '@dfs/ui/lib/versions'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PanelView, StoryboardState } from '../../../shared/api'
-import { type Comment, commentsText, contentText } from './comments'
+import { refCard } from '../../../shared/ref-card'
+import { contentText, reviewEntry } from './comments'
 import { designText } from './design'
 import { clock, linesOfText, missingIn, missingItems, neighbour, panelTitle } from './format'
 import { playRequest } from './play-request'
-import { refCard } from './ref-card'
+import { referInChat } from './refer'
+
+vi.mock('@dfs/ui/lib/compose', () => ({ CAN_REFER: true, compose: vi.fn(async () => true) }))
 
 function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
   return {
@@ -26,7 +30,7 @@ function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
 
 const panels = [panel('hub1', { name: '神经中枢' }), panel('hub2'), panel('end1')]
 
-describe('意见填进对话', () => {
+describe('意见填进会话', () => {
   it('一条或几条一起写一句，带上第几条和现在的内容，不附图、不提关键帧', () => {
     const rough = [
       panel('a', {
@@ -62,32 +66,17 @@ describe('意见填进对话', () => {
       panel('b'),
       panel('c'),
     ]
-    const comments: Comment[] = [
-      { id: 1, targets: ['a', 'c'], text: '并成一条' },
-      { id: 2, targets: ['b'], text: '删掉' },
-    ]
-    const composed = commentsText(comments, rough)
-    if (!composed.ok) throw new Error(composed.error)
-    expect(composed.title).toBe('分镜意见 · 第 1、3 条 · 2 条')
-    expect(composed.text).toContain('1. 第 1、3 条一起：\n   并成一条')
-    expect(composed.text).toContain(
-      '   第 1 条分镜（分镜 ID a）现在：口播「你看我这个文件夹里 现在有100多个产品图」；画面描述「切到访达的文件夹」；配图素材：文件夹截图、录一段打开文件夹（暂无）；备注「快」',
+    const note = reviewEntry({ targets: ['a', 'c'], text: '并成一条' }, rough)
+    expect(note.where).toBe('分镜 · P01、P03')
+    expect(note.detail).toContain(
+      '第 1 个分镜（分镜 ID a）现在：口播「你看我这个文件夹里 现在有100多个产品图」；画面描述「切到访达的文件夹」；配图素材：文件夹截图、录一段打开文件夹（暂无）；备注「快」',
     )
-    expect(composed.text).toContain('2. 第 2 条分镜（分镜 ID b）：\n   删掉\n   现在：口播「b 的口播」')
-    expect(composed.text).toContain('skill『拆分镜』（storyboard-rough）的「改分镜」')
-    expect(composed.text).not.toMatch(/look_at_keyframes|附图|镜头|粗分镜/)
-    expect(commentsText([{ id: 1, targets: ['gone'], text: 'x' }], rough)).toMatchObject({ ok: false })
-  })
-
-  it('挑了参照效果的意见写上"参照效果《名字》"和 ID，开头点名 skill『参照效果』；没挑的不提效果库', () => {
-    const effect = { id: 'eff_01KCEFFECT0000000000000000', name: 'card-story' }
-    const picked = commentsText([{ id: 1, targets: ['hub1'], text: '讲得平', effect }], panels)
-    if (!picked.ok) throw new Error(picked.error)
-    expect(picked.text).toContain(`   讲得平\n   参照效果《card-story》（效果 ID ${effect.id}）\n   现在：`)
-    expect(picked.text).toContain('skill『参照效果』（effect-reference）')
-    const plain = commentsText([{ id: 1, targets: ['hub1'], text: '讲得平' }], panels)
-    if (!plain.ok) throw new Error(plain.error)
-    expect(plain.text).not.toMatch(/效果/)
+    expect(note.instructions.panels).toContain('storyboard-rough')
+    expect(note.instructions.effect).toBeUndefined()
+    expect(reviewEntry({ targets: ['gone'], text: 'x' }, rough).detail).toContain('gone')
+    const picked = reviewEntry({ targets: ['a'], text: 'x', effect: { id: 'e1', name: '弹入' } }, rough)
+    expect(picked.detail).toContain('参照效果《弹入》（效果 ID e1）')
+    expect(picked.instructions.effect).toContain('effect-reference')
   })
 })
 
@@ -96,7 +85,7 @@ describe('做设计', () => {
     const picked = [panel('a', { visual: '真人' }), panels[1] as PanelView]
     const all = [picked[0] as PanelView, ...panels]
     const composed = designText(picked, all)
-    expect(composed).toMatchObject({ ok: true, title: '设计 · 第 1、3 条 · 2 条' })
+    expect(composed).toMatchObject({ ok: true, title: '设计 · P01、P03 · 2 个分镜' })
     const text = composed.ok ? composed.text : ''
     expect(text).toContain('画面描述：真人')
     expect(text).toContain('shotlist-design')
@@ -190,8 +179,8 @@ describe('显示', () => {
       null,
     ])
     expect([panelTitle(panels, 'hub1'), panelTitle(panels, 'hub2'), panelTitle(panels, 'x')]).toEqual([
-      '1 神经中枢',
-      '第 2 条',
+      'P01 神经中枢',
+      'P02',
       'x',
     ])
   })
@@ -243,16 +232,53 @@ describe('配图素材的一段', () => {
   })
 })
 
-describe('引用到对话的卡片', () => {
+describe('引用到会话的卡片', () => {
+  beforeEach(() => {
+    vi.mocked(compose).mockClear()
+  })
   it('分镜写第几条、ID、口播和 get_panels，交接 ID 按种类和 ID；认不出的 ID 没有卡片', () => {
     const card = refCard(panels, 'hub1')
-    expect(card).toMatchObject({ kind: 'panel', title: '分镜 · 1 神经中枢', handoff: 'panel-hub1' })
+    expect(card).toMatchObject({ kind: 'panel', title: 'P01 神经中枢', handoff: 'panel-hub1' })
     expect(card?.text.split('\n')).toEqual([
-      '分镜表里的第 1 条「神经中枢」',
+      '分镜表里的第 1 个分镜「神经中枢」',
       '- ID：hub1',
       '- 口播：hub1 的口播',
       '要看全文用 get_panels，panels 里写这个 ID',
     ])
     expect(refCard(panels, 'nope')).toBeNull()
+  })
+  it('单条保留交接标识，多条只交一张卡并返回首个引用，两者都只用卡片反馈', async () => {
+    expect(await referInChat(panels, [])).toBe(false)
+    expect(await referInChat(panels, 'missing')).toBe(false)
+    await referInChat(panels, ['hub2'])
+    await referInChat(panels, ['hub2', 'end1'])
+    const source = { window: 'storyboard', params: { panel: 'hub2' } }
+    expect(compose).toHaveBeenCalledTimes(2)
+    expect(compose).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ ok: true, text: expect.stringContaining('ID：hub2') }),
+      { handoff: 'panel-hub2', source, showToast: false },
+    )
+    expect(compose).toHaveBeenNthCalledWith(
+      2,
+      {
+        ok: true,
+        title: '2 个分镜',
+        text: '分镜 ID：hub2, end1。用 get_panels 分批读取所引用的分镜。',
+      },
+      { handoff: expect.stringMatching(/^panels-[0-9a-f]+$/), source, showToast: false },
+    )
+  })
+  it('同组分镜与勾选顺序无关，换一条得到新标识，长编号组不超过交接长度上限', async () => {
+    const ids = Array.from({ length: 80 }, (_, i) => `p${String(i).padStart(31, '0')}`)
+    const handoff = async (selection: string[]) => {
+      await referInChat(panels, selection)
+      return vi.mocked(compose).mock.lastCall?.[1]?.handoff
+    }
+    const original = await handoff(ids)
+    expect(original).toMatch(/^.{1,100}$/)
+    expect(await handoff(ids.toReversed())).toBe(original)
+    expect(await handoff([...ids.slice(0, -1), 'end1'])).not.toBe(original)
+    expect(await handoff(['hub1', 'hub2'])).not.toBe(await handoff(['hub1', 'end1']))
   })
 })

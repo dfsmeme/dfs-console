@@ -2,7 +2,7 @@ import { AssetId, ProjectId } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import { handOffAgentText } from '../../../shared/agent-text/hand-off'
 import type { AssetDetail } from '../../../shared/api'
-import { assetHandoff } from './hand-off'
+import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-off'
 
 const NOT_IN_PROJECT = () => handOffAgentText.zh.notInProject
 const TOOL_NOTE = () => handOffAgentText.zh.toolNote
@@ -33,6 +33,8 @@ function asset(extra: Partial<AssetDetail> = {}): AssetDetail {
     imported: false,
     originalPlayable: true,
     derived: { thumbnail: 'none', waveform: 'ready', preview: 'none', previewProgress: null, previewError: null },
+    favorite: false,
+    collections: [],
     info: {} as AssetDetail['info'],
     sourcePath: null,
     projects: [],
@@ -83,4 +85,22 @@ describe('把素材交给助手', () => {
     expect(image).not.toContain('时长')
     expect(image).toContain('- 怎么进的素材库：直接上传到素材库')
   })
+})
+
+it('项目里上传的、工程里用到的都算这个项目的，能加书签', () => {
+  const used = asset({ projects: [], usedBy: [{ projectId: P3 }] } as unknown as Partial<AssetDetail>)
+  expect(usedInProject(used, P3)).toBe(true)
+  expect(usedInProject(used, P5)).toBe(false)
+  expect(usedInProject(used, null)).toBe(false)
+})
+
+it('引用卡片能回到素材库里的这一个；视频、图片带缩略图，别的只给图标；地址和 ID 不进给助手的字', () => {
+  expect(assetSource(ID)).toEqual({ window: 'assets', params: { asset: ID } })
+  expect(assetPreview({ id: ID, media: 'video' })).toEqual({
+    icon: 'video',
+    thumb: `/plugins/assets/api/assets/${ID}/thumbnail?size=s`,
+  })
+  expect(assetPreview({ id: ID, media: 'image' }).icon).toBe('image')
+  expect(assetPreview({ id: ID, media: 'audio' })).toEqual({ icon: 'music' })
+  expect(assetPreview({ id: ID, media: 'other' })).toEqual({ icon: 'file' })
 })

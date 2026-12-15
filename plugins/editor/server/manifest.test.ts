@@ -12,7 +12,7 @@ describe('清单', () => {
     expect(manifest.scope).toBe('project')
   })
 
-  it('启动命令把工程目录、端口、前缀交给 server/launch.ts（平时进 main.ts，只清理时进 delete-only.ts）', () => {
+  it('启动命令把项目目录、端口、前缀交给 server/launch.ts（平时进 main.ts，只清理时进 delete-only.ts）', () => {
     const base = pluginBase('prj_01ARYZ6S41TSV4RRFFQ69G5FAV', manifest.id)
     const command = fillCommand(manifest.command, { repoDir: '/tmp/root/003 test', port: '41234', base })
     expect(command).toEqual([

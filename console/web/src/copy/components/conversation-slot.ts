@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const conversationSlotCopy = bilingual({
   zh: {
-    cantOpen: '无法打开工程',
+    cantOpen: '无法打开项目',
     backToProjects: '返回全部项目',
     workPanel: '工作面板',
     opening: '正在打开…',

@@ -21,6 +21,7 @@ import type {
   ProposalItemView,
   ProposalPanelView,
 } from '../../../shared/climb'
+import { panelCode } from '../../../shared/panel-text'
 import { climbSideCopy } from '../copy/board/climb-side'
 import type { WriteNotice } from './use-board'
 
@@ -93,7 +94,7 @@ function PanelBlock({
     <div className="flex min-w-0 flex-col gap-1.5" data-testid="climb-panel">
       <div className="flex min-w-0 items-baseline gap-1.5 text-sm">
         <span className="shrink-0 font-medium tabular-nums">
-          {panel.number === null ? copy.isNew : copy.panel(panel.number)}
+          {panel.number === null ? copy.isNew : panelCode(panel.number - 1)}
         </span>
         {editing ? (
           <Input

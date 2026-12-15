@@ -95,7 +95,7 @@ describe('PluginManifest', () => {
     expect(accepts([{ ...stage, example: '句'.repeat(STAGE_EXAMPLE_LIMIT + 1) }])).toBe(false)
   })
 
-  it('限定引擎的一段只在项目的工程是这几种引擎时用', () => {
+  it('限定引擎的一段只在项目用这几种引擎时用', () => {
     const part = { engines: ['hyperframes' as const] }
     expect(agentGuideApplies(part, 'hyperframes')).toBe(true)
     expect(agentGuideApplies(part, 'remotion')).toBe(false)

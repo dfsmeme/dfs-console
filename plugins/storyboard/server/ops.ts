@@ -20,6 +20,16 @@ import {
 } from '@dfs/contracts'
 import { sameJsonValue } from '../shared/json.ts'
 import { opsCopy } from './copy/ops.ts'
+import type { PanelVersion } from './db.ts'
+import {
+  addUsedIds,
+  emptyUsedIds,
+  sameLine,
+  sameMaterial,
+  type UsedIds,
+  type UsedKind,
+  usedInPanels,
+} from './used-ids.ts'
 
 export type Op = Record<string, unknown> & { op: string }
 
@@ -99,9 +109,36 @@ export function freshId(base: string, taken: ReadonlySet<string>, from = 1) {
 class Draft {
   board: Storyboard
   readonly removed: string[] = []
+  readonly used: UsedIds
 
-  constructor(board: Storyboard) {
+  constructor(board: Storyboard, used: UsedIds) {
     this.board = structuredClone(board)
+    this.used = used
+  }
+
+  fresh(kind: UsedKind, base: string, taken: ReadonlySet<string>) {
+    return freshId(base, new Set([...taken, ...this.used[kind].keys()]))
+  }
+
+  givenLine(line: Record<string, unknown>, present: ReadonlySet<string>) {
+    if (typeof line.id !== 'string' || !line.id) return null
+    const marks = present.has(line.id) ? undefined : this.used.line.get(line.id)
+    if (marks && !sameLine(marks, line)) throw new OpError(copyOf(opsCopy).lineIdUsed(line.id), { target: line.id })
+    return line.id
+  }
+
+  givenMaterial(material: Record<string, unknown>, present: ReadonlySet<string>) {
+    if (typeof material.id !== 'string' || !material.id) return null
+    const marks = present.has(material.id) ? undefined : this.used.material.get(material.id)
+    if (marks && !sameMaterial(marks, material))
+      throw new OpError(copyOf(opsCopy).materialIdUsed(material.id), { target: material.id })
+    return material.id
+  }
+
+  returned(text: unknown, stem: string, taken: ReadonlySet<string>) {
+    for (const [id, marks] of this.used.line)
+      if (id.startsWith(stem) && !taken.has(id) && sameLine(marks, { text })) return id
+    return null
   }
 
   panel(id: string) {
@@ -129,8 +166,12 @@ class Draft {
     const given = value.map((line) => (typeof line === 'string' ? { text: line } : record(line, copyOf(opsCopy).aLine)))
     const taken = this.ids().line
     const free = new Map(old.map((line) => [line.id, line]))
-    const ids = given.map((line) => (typeof line.id === 'string' && line.id ? line.id : null))
-    for (const lineId of ids) if (lineId) free.delete(lineId)
+    const ids = given.map((line) => this.givenLine(line, taken))
+    for (const lineId of ids)
+      if (lineId) {
+        free.delete(lineId)
+        taken.add(lineId)
+      }
     const claim = (line: PanelLine | undefined) => {
       if (!line || !free.delete(line.id)) return null
       return line.id
@@ -140,7 +181,9 @@ class Draft {
     })
     const before = new Map(old.map((line) => [line.id, line]))
     return given.map((line, at) => {
-      const lineId = ids[at] ?? claim(old[at]) ?? freshId(`${id}_`, taken)
+      const stem = `${id}_`
+      const lineId =
+        ids[at] ?? claim(old[at]) ?? this.returned(line.text, stem, taken) ?? this.fresh('line', stem, taken)
       taken.add(lineId)
       const text = line.text
       if ('take' in line) return line.take === null ? { id: lineId, text } : { id: lineId, text, take: line.take }
@@ -157,7 +200,7 @@ class Draft {
     const taken = this.ids().material
     return value.map((item) => {
       const given = record(item, copyOf(opsCopy).aMaterial)
-      const id = typeof given.id === 'string' && given.id ? given.id : freshId('m', taken)
+      const id = this.givenMaterial(given, taken) ?? this.fresh('material', 'm', taken)
       taken.add(id)
       return { ...only(given, ['what', 'ref', 'segment', 'doubt']), id }
     })
@@ -170,10 +213,15 @@ class Draft {
     return fields
   }
 
+  claimPanel(id: string, taken: ReadonlySet<string>) {
+    if (taken.has(id)) throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
+    if (this.used.panel.has(id)) throw new OpError(copyOf(opsCopy).idUsed(id), { target: id })
+  }
+
   newPanel(value: unknown, taken: Set<string>): StoryboardPanel {
     const given = record(value, copyOf(opsCopy).aPanel)
-    const id = typeof given.id === 'string' && given.id ? given.id : freshId('p', taken)
-    if (taken.has(id)) throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
+    const id = typeof given.id === 'string' && given.id ? given.id : this.fresh('panel', 'p', taken)
+    this.claimPanel(id, taken)
     taken.add(id)
     return parsed(StoryboardPanel, { ...this.fields(given, id), id }, copyOf(opsCopy).panelLabel(id), id)
   }
@@ -321,8 +369,10 @@ function replacePanels(draft: Draft, op: Op) {
     const given = record(value, copyOf(opsCopy).aPanel)
     const id = text(given as Op, 'id')
     const kept = originals.find((panel) => panel.id === id)
-    if (!kept && (taken.item.has(id) || !isStoryboardId(id)))
-      throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
+    if (!kept) {
+      if (!isStoryboardId(id)) throw new OpError(copyOf(opsCopy).idTaken(id), { target: id })
+      draft.claimPanel(id, taken.item)
+    }
     if (kept && built.has(id)) throw new OpError(copyOf(opsCopy).idRepeated(id), { target: id })
     built.add(id)
     taken.item.add(id)
@@ -330,7 +380,7 @@ function replacePanels(draft: Draft, op: Op) {
     const lines = strings(given.lines ?? [], copyOf(opsCopy).panelLines(id)).map((line) => {
       const claimed = linePool.findIndex((candidate) => candidate.text === line)
       const found = claimed >= 0 ? (linePool.splice(claimed, 1)[0] as PanelLine) : null
-      const lineId = found ? found.id : freshId(`${id}_`, taken.line)
+      const lineId = found ? found.id : draft.fresh('line', `${id}_`, taken.line)
       taken.line.add(lineId)
       return found?.take ? { id: lineId, text: line, take: found.take } : { id: lineId, text: line }
     })
@@ -343,7 +393,7 @@ function replacePanels(draft: Draft, op: Op) {
       }
       const what = typeof material.what === 'string' ? material.what.trim() : ''
       if (!what) throw new OpError(copyOf(opsCopy).newNeedWhat, { target: id })
-      const materialId = freshId('m', taken.material)
+      const materialId = draft.fresh('material', 'm', taken.material)
       taken.material.add(materialId)
       return { id: materialId, what, ref: null, segment: null, doubt: '' }
     })
@@ -365,8 +415,8 @@ function replacePanels(draft: Draft, op: Op) {
   draft.board.panels.splice(at, 0, ...panels)
 }
 
-export function applyOps(before: Storyboard, ops: readonly Op[]): OpsResult {
-  const draft = new Draft(before)
+export function applyOps(before: Storyboard, ops: readonly Op[], used: UsedIds = emptyUsedIds()): OpsResult {
+  const draft = new Draft(before, addUsedIds(used, usedInPanels(before.panels)))
   try {
     for (const op of ops) {
       const handler = Object.hasOwn(HANDLERS, op.op) ? HANDLERS[op.op] : undefined
@@ -394,7 +444,12 @@ export interface Stamp {
   at: number
 }
 
-export function stamped(before: Storyboard, after: Storyboard, stamp: Stamp): Storyboard {
+export function stamped(
+  before: Storyboard,
+  after: Storyboard,
+  stamp: Stamp,
+  lastOf: (id: string) => PanelVersion | null,
+): Storyboard {
   const fresh = { version: stamp.revision, by: stamp.by, at: stamp.at }
   const trace = <T extends { version: number; by: StoryboardAuthor; at: number }>(item: T) => ({
     version: item.version,
@@ -406,7 +461,9 @@ export function stamped(before: Storyboard, after: Storyboard, stamp: Stamp): St
     sameJsonValue(only(a as Record<string, unknown>, fields), only(b as Record<string, unknown>, fields))
   const panels = after.panels.map((panel) => {
     const was = old.get(panel.id)
-    return { ...panel, ...(was && same(was, panel, PANEL_FIELDS) ? trace(was) : fresh) }
+    if (was) return { ...panel, ...(same(was, panel, PANEL_FIELDS) ? trace(was) : fresh) }
+    const last = lastOf(panel.id)
+    return { ...panel, ...(last && same(last.content, panel, PANEL_FIELDS) ? trace(last) : fresh) }
   })
   return { ...after, panels, ...(same(before, after, BOARD_FIELDS) ? trace(before) : fresh) }
 }

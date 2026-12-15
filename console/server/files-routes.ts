@@ -58,6 +58,7 @@ export interface FilesRoutesDeps {
   seen: FileSeen
   hub: FilesHub
   conversations: Pick<Conversations, 'filesBlocked' | 'undoableTurnsTouching'>
+  changed?: (projectId: string, moved?: { from: string; to: string }) => void
 }
 
 function contentDisposition(name: string) {
@@ -65,7 +66,7 @@ function contentDisposition(name: string) {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
 }
 
-export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conversations }: FilesRoutesDeps) {
+export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conversations, changed }: FilesRoutesDeps) {
   const notFound = () => copyOf(filesRoutesCopy).notFound
   const badBody = () => copyOf(filesRoutesCopy).badPath
 
@@ -173,8 +174,12 @@ export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conve
     const project = projects.resolve(c.req.param('id'))
     const body = RenameBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: badBody() }, 400)
-    const path = await write(project.id, () => renameEntry(project.dir, body.data.path, body.data.name))
+    const { from, path } = await write(project.id, async () => ({
+      from: writablePath(project.dir, body.data.path).rel,
+      path: await renameEntry(project.dir, body.data.path, body.data.name),
+    }))
     markSeen(project.id, [path])
+    changed?.(project.id, { from, to: path })
     return c.json({ ok: true, path } satisfies RenameResponse)
   })
 
@@ -185,6 +190,7 @@ export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conve
     const { paths, permanent, threadId } = body.data
     if (permanent) {
       await write(project.id, () => deleteEntries(project.dir, paths))
+      changed?.(project.id)
       return c.json({ ok: true, batch: null } satisfies DeleteResponse)
     }
     const batch = await write(project.id, () => trashEntries(project.dir, paths, threadId ?? null))
@@ -194,6 +200,7 @@ export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conve
         crossDevice: true,
         error: copyOf(fileWritesCopy).crossDevice,
       } satisfies DeleteResponse)
+    changed?.(project.id)
     return c.json({ ok: true, batch } satisfies DeleteResponse)
   })
 
@@ -240,6 +247,7 @@ export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conve
     if (!body.success) return c.json({ error: badBody() }, 400)
     const paths = await write(project.id, () => restoreBatch(project.dir, body.data.batch))
     markSeen(project.id, paths)
+    changed?.(project.id)
     return c.json({ ok: true, paths } satisfies RestoreResponse)
   })
 

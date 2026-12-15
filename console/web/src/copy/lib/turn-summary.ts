@@ -1,11 +1,15 @@
 import { bilingual } from '@dfs/contracts'
 
+function counted(name: string) {
+  return (name === '分镜' ? '个' : '条') + name
+}
+
 export const turnSummaryCopy = bilingual({
   zh: {
-    added: (added: number, name: string) => `添加 ${added} 条${name}`,
-    changed: (changed: number, name: string) => `修改 ${changed} 条${name}`,
-    removed: (removed: number, name: string) => `删除 ${removed} 条${name}`,
-    built: (built: number, name: string) => `标记 ${built} 条${name}已制作`,
+    added: (added: number, name: string) => `添加 ${added} ${counted(name)}`,
+    changed: (changed: number, name: string) => `修改 ${changed} ${counted(name)}`,
+    removed: (removed: number, name: string) => `删除 ${removed} ${counted(name)}`,
+    built: (built: number, name: string) => `标记 ${built} ${counted(name)}已制作`,
     reordered: (name: string | number | null | undefined) => `调整${name}顺序`,
     board: (name: string | number | null | undefined) => `修改整份${name}的风格和画幅`,
     sep: '，',

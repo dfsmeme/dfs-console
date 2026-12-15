@@ -3,7 +3,8 @@ import {
   type CachedRoute,
   cachedPathOf,
   cachedRouteOf,
-  isCompressionPending,
+  isBorrowedVersion,
+  isTransientMedia,
   LOCAL_CACHE_DOWNLOAD_HEADER,
   LOCAL_CACHE_WANT,
   SERVICE_WORKER_PLUGIN_PARAM,
@@ -54,6 +55,7 @@ self.addEventListener('fetch', (event) => {
 })
 
 async function respond(event: FetchEvent, url: URL, route: CachedRoute, path: string): Promise<Response> {
+  if (route === 'static' && isBorrowedVersion(url.searchParams.get('v'))) return ownResponse(await fetch(event.request))
   const db = await openDatabase()
   if (!db) return route === 'static' ? ownResponse(await fetch(event.request)) : fetch(event.request)
   const { key, version } = localCacheKeyOf(url)
@@ -74,7 +76,7 @@ async function respond(event: FetchEvent, url: URL, route: CachedRoute, path: st
     return ownResponse(await fetch(event.request))
   }
   const response = await fetch(event.request)
-  if (response.status === 200 && !isCompressionPending(response.headers)) {
+  if (response.status === 200 && !isTransientMedia(response.headers)) {
     const owner = { key, version, plugin, project, path, now: Date.now() }
     event.waitUntil(storeDerivedResponse(db, response.clone(), owner).catch(() => null))
   }

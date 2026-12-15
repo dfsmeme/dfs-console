@@ -1,19 +1,33 @@
-import { HOST_PROJECTS_PATH, hostPluginPath, STORYBOARD_STYLE_USES_PATH } from '@dfs/contracts'
+import { HOST_ITEM_USES_PATH, HOST_PROJECTS_PATH, type HostItemUse, type UnansweredUses } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
-import { HostClient, NOT_HOSTED } from './host-client.ts'
+import { HostClient } from './host-client.ts'
 import { StyleUses } from './uses.ts'
 
 const STYLE = 'sty_01J0000000000000000000000A'
 const OTHER = 'sty_01J0000000000000000000000B'
 const project = (n: number) => `prj_01J0000000000000000000000${n}`
-const usesPath = (n: number) => hostPluginPath(project(n), 'storyboard', STORYBOARD_STYLE_USES_PATH)
+const STORYBOARD: UnansweredUses = {
+  plugin: 'storyboard',
+  name: { zh: '分镜表', en: 'Storyboard' },
+  reason: 'failed',
+}
+
+const use = (id: string, n: number, name = '主风格'): HostItemUse => ({
+  id,
+  projectId: project(n),
+  plugin: 'storyboard',
+  kindName: { zh: '风格', en: 'Style' },
+  item: { kind: 'style', id, name },
+})
 
 function usesWith(answers: Record<string, () => Response | Promise<Response>>, timeoutMs?: number) {
+  const asked: unknown[] = []
   const host = new HostClient({
     hostUrl: 'http://host',
     token: 't',
     fetch: (async (url: string, init: RequestInit) => {
       const answer = answers[url.slice('http://host'.length)]
+      if (init.body) asked.push(JSON.parse(String(init.body)))
       if (!answer) return new Response('没有', { status: 404 })
       return Promise.race([
         answer(),
@@ -21,46 +35,56 @@ function usesWith(answers: Record<string, () => Response | Promise<Response>>, t
       ])
     }) as typeof fetch,
   })
-  return new StyleUses(host, timeoutMs)
+  return { uses: new StyleUses(host, timeoutMs), asked }
 }
 
-const projects = (count: number) => () =>
+const projects = () =>
   Response.json({
-    projects: Array.from({ length: count }, (_, index) => ({
-      id: project(index + 1),
-      name: `00${index + 1}_demo`,
-      title: index === 0 ? '第一条' : null,
-    })),
+    projects: [
+      { id: project(1), name: '001_demo', title: '第一条' },
+      { id: project(2), name: '002_demo', title: null },
+    ],
   })
 
-describe('哪些项目的分镜关联着', () => {
-  it('经工作台逐个问，关联着的列出来，拿不到的写明原因', async () => {
-    const uses = usesWith({
-      [HOST_PROJECTS_PATH]: projects(5),
-      [usesPath(1)]: () => Response.json({ styles: [OTHER, STYLE] }),
-      [usesPath(2)]: () => Response.json({ styles: [OTHER] }),
-      [usesPath(3)]: () => Response.json({ error: '分镜起不来' }, { status: 503 }),
-      [usesPath(4)]: () => new Response('<html>'),
+describe('哪些项目在用', () => {
+  it('问一次工作台就答出所有风格；不在列表里的项目照样算在用，排在最后', async () => {
+    const { uses, asked } = usesWith({
+      [HOST_PROJECTS_PATH]: projects,
+      [HOST_ITEM_USES_PATH]: () =>
+        Response.json({
+          uses: [use(STYLE, 3), use(STYLE, 2, '品牌风格'), use(STYLE, 1), use(OTHER, 1, '品牌风格')],
+          unanswered: [],
+        }),
     })
-    expect(await uses.of(STYLE)).toEqual({
-      ok: true,
-      used: [{ id: project(1), name: '第一条', dir: '001_demo' }],
-      unknown: [
-        { id: project(3), name: '003_demo', dir: null, error: '分镜起不来' },
-        { id: project(4), name: '004_demo', dir: null, error: '分镜返回的格式无效' },
-        { id: project(5), name: '005_demo', dir: null, error: '返回 404' },
-      ],
+    expect(await uses.of([STYLE, OTHER])).toEqual({
+      used: {
+        [STYLE]: [
+          { id: project(2), name: '002_demo', dir: null, role: '品牌风格' },
+          { id: project(1), name: '第一条', dir: '001_demo', role: '主风格' },
+          { id: project(3), name: null, dir: null, role: '主风格' },
+        ],
+        [OTHER]: [{ id: project(1), name: '第一条', dir: '001_demo', role: '品牌风格' }],
+      },
+      unanswered: [],
+      projectNamesKnown: true,
     })
+    expect(asked).toEqual([{ kind: 'style', ids: [STYLE, OTHER] }])
   })
 
-  it('一直不回的算拿不到', async () => {
-    const uses = usesWith({ [HOST_PROJECTS_PATH]: projects(1), [usesPath(1)]: () => new Promise(() => {}) }, 20)
-    expect(await uses.of(STYLE)).toMatchObject({ ok: true, used: [], unknown: [{ error: '响应超时' }] })
+  it('有插件没查到时照样带回来，不当成没人用', async () => {
+    const { uses } = usesWith({
+      [HOST_PROJECTS_PATH]: projects,
+      [HOST_ITEM_USES_PATH]: () => Response.json({ uses: [], unanswered: [STORYBOARD] }),
+    })
+    expect(await uses.of([STYLE])).toMatchObject({ used: {}, unanswered: [STORYBOARD] })
   })
 
-  it('项目列表拿不到、单独运行时写明原因', async () => {
-    expect(await usesWith({}).of(STYLE)).toEqual({ ok: false, error: '返回 404' })
+  it('工作台不回、答得不对、单独运行时写明没查到', async () => {
+    const unreached = { used: {}, unanswered: [{ plugin: 'console', reason: 'failed' }], projectNamesKnown: false }
+    expect(await usesWith({}).uses.of([STYLE])).toMatchObject(unreached)
+    const slow = usesWith({ [HOST_ITEM_USES_PATH]: () => new Promise(() => {}) }, 20)
+    expect(await slow.uses.of([STYLE])).toMatchObject(unreached)
     const alone = new StyleUses(new HostClient({ hostUrl: null, token: null }))
-    expect(await alone.of(STYLE)).toEqual({ ok: false, error: NOT_HOSTED() })
+    expect(await alone.of([STYLE])).toMatchObject(unreached)
   })
 })

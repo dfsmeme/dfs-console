@@ -1,5 +1,6 @@
 import {
   bothOf,
+  checkLines,
   copyOf,
   frameRefText,
   type LocalizedText,
@@ -18,6 +19,7 @@ import {
 } from '@dfs/contracts'
 import { sameJsonValue } from '../shared/json.ts'
 import { opsCopy } from './copy/ops.ts'
+import type { MotionVersion, ShotVersion } from './db.ts'
 import { cleanFrameHtml, frameRefs, replaceFrameRef, setFrameImage, setFrameText } from './frame-html.ts'
 
 export type Op = Record<string, unknown> & { op: string }
@@ -39,6 +41,7 @@ export type OpsResult = OpsDone | OpsFailed
 
 export interface OpsContext {
   script: readonly ScriptLine[]
+  panelIds?: readonly string[]
   materials: ReadonlySet<string>
   used?: ReadonlySet<string>
 }
@@ -148,11 +151,17 @@ class Draft {
     const at = new Map(script.map((line, index) => [line.id, index]))
     const found = value.map((item) => {
       const given = typeof item === 'string' ? item.trim() : ''
-      const line = at.has(given) ? given : script.find((candidate) => candidate.text === given)?.id
+      const matches = at.has(given)
+        ? [given]
+        : script.filter((candidate) => candidate.text === given).map((line) => line.id)
+      if (matches.length > 1) throw new OpError(copyOf(opsCopy).useId(id), { target: id })
+      const line = matches[0]
       if (!line) throw new OpError(copyOf(opsCopy).lineMissing(id, String(item)), { target: id })
       return line
     })
-    const places = [...new Set(found)].map((line) => at.get(line) as number).sort((a, b) => a - b)
+    const places = found.map((line) => at.get(line) as number)
+    if (places.some((place, i) => i > 0 && place <= (places[i - 1] as number)))
+      throw new OpError(copyOf(opsCopy).order(id), { target: id })
     const first = places[0]
     const last = places.at(-1)
     if (first !== undefined && last !== undefined && last - first + 1 !== places.length) {
@@ -162,7 +171,7 @@ class Draft {
         .map((line) => line.id)
       throw new OpError(copyOf(opsCopy).linesGap(id, missing.join(', ')), { target: id })
     }
-    return places.map((place) => (script[place] as ScriptLine).id)
+    return found
   }
 
   shotFields(value: Record<string, unknown>, id: string, old: Shot | null) {
@@ -171,6 +180,7 @@ class Draft {
     if (fields.lines !== undefined) fields.lines = this.lines(fields.lines, id)
     const lines = (fields.lines ?? old?.lines ?? []) as string[]
     if (lines.length) fields.seconds = null
+    for (const field of ['panelId', 'startText']) if (fields[field] === null) fields[field] = undefined
     return fields
   }
 
@@ -344,6 +354,25 @@ export function applyOps(before: ShotList, ops: readonly Op[], context: OpsConte
           .map((issue) => issue.message)
           .join(semicolon()),
       )
+    const check = checkLines(draft.list.shots, context.script, context.panelIds)
+    if (check.shots.size) {
+      const prior = checkLines(before.shots, context.script, context.panelIds)
+      const old = new Map(before.shots.map((shot) => [shot.id, shot]))
+      for (const shot of draft.list.shots) {
+        const state = check.shots.get(shot.id)
+        if (!state?.broken) continue
+        const was = old.get(shot.id)
+        if (
+          prior.shots.get(shot.id)?.broken === state.broken &&
+          was &&
+          sameJsonValue(was.lines, shot.lines) &&
+          was.startText === shot.startText &&
+          was.panelId === shot.panelId
+        )
+          continue
+        throw new OpError(copyOf(opsCopy)[state.broken](shot.id), { target: shot.id })
+      }
+    }
     checkMaterialRefs(draft.list, before, context.materials)
     return { ok: true, list: parsed(ShotList, draft.list, copyOf(opsCopy).shotList), removed: draft.removed }
   } catch (error) {
@@ -358,7 +387,12 @@ export interface Stamp {
   at: number
 }
 
-export function stamped(before: ShotList, after: ShotList, stamp: Stamp): ShotList {
+export interface LastVersions {
+  shot(id: string): ShotVersion | null
+  motion(id: string): MotionVersion | null
+}
+
+export function stamped(before: ShotList, after: ShotList, stamp: Stamp, last: LastVersions): ShotList {
   const fresh = { version: stamp.revision, by: stamp.by, at: stamp.at }
   const trace = <T extends { version: number; by: StoryboardAuthor; at: number }>(item: T) => ({
     version: item.version,
@@ -371,11 +405,15 @@ export function stamped(before: ShotList, after: ShotList, stamp: Stamp): ShotLi
   const oldMotions = new Map(before.motions.map((motion) => [motion.id, motion]))
   const shots = after.shots.map((shot) => {
     const was = oldShots.get(shot.id)
-    return { ...shot, ...(was && same(was, shot, SHOT_FIELDS) ? trace(was) : fresh) }
+    if (was) return { ...shot, ...(same(was, shot, SHOT_FIELDS) ? trace(was) : fresh) }
+    const kept = last.shot(shot.id)
+    return { ...shot, ...(kept && same(kept.content, shot, SHOT_FIELDS) ? trace(kept) : fresh) }
   })
   const motions = after.motions.map((motion) => {
     const was = oldMotions.get(motion.id)
-    return { ...motion, ...(was && same(was, motion, MOTION_FIELDS) ? trace(was) : fresh) }
+    if (was) return { ...motion, ...(same(was, motion, MOTION_FIELDS) ? trace(was) : fresh) }
+    const kept = last.motion(motion.id)
+    return { ...motion, ...(kept && same(kept.content, motion, MOTION_FIELDS) ? trace(kept) : fresh) }
   })
   const order = (list: ShotList) => [list.shots.map((shot) => shot.id), list.motions.map((motion) => motion.id)]
   return { shots, motions, ...(sameJsonValue(order(before), order(after)) ? trace(before) : fresh) }

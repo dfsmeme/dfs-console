@@ -59,7 +59,7 @@ describe('render routes', () => {
       ],
     ])
     const bad = await app.request('/api/renders', { method: 'POST', body: '{}' })
-    expect(await bad.json()).toEqual({ ok: false, error: '缺少工程、合成或成片名' })
+    expect(await bad.json()).toEqual({ ok: false, error: '缺少项目、合成或成片名' })
     const wrong = await app.request('/api/renders', {
       method: 'POST',
       body: JSON.stringify({ engine: 'remotion', dir: 'r', composition: 'Main', name: 'x', settings: { fps: 7 } }),

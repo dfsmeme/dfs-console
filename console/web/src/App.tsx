@@ -12,10 +12,10 @@ import { useBuildUpdate } from '@/lib/build-update'
 import { useCreatedNotices } from '@/lib/created-open'
 import {
   type DeckTarget,
+  draftOwner,
   dropProjects,
   dropThreads,
   mountOrder,
-  newOwnerKey,
   slotMatches,
   useDeck,
   visitConversation,
@@ -37,7 +37,7 @@ import { appCopy } from './copy/App'
 import { useCopy } from './lib/language'
 
 function ownerKeyFor(target: DeckTarget) {
-  if (!target.threadId) return newOwnerKey()
+  if (!target.threadId) return draftOwner(target.projectId)
   return recallOwner(readPanelMemory(), target.projectId, target.threadId) ?? target.threadId
 }
 
@@ -144,7 +144,11 @@ export function App() {
         ? { projectId: stored.projectId, threadId: null }
         : stored
       : null
-  const conversation = current ? { projectId: current.projectId, threadId: current.threadId } : remembered
+  const conversation = noThreads
+    ? { projectId: noThreads, threadId: null }
+    : current
+      ? { projectId: current.projectId, threadId: current.threadId }
+      : remembered
   const active: SidebarActive =
     route.kind === 'projects'
       ? { kind: 'projects' }

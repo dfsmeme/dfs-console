@@ -1,10 +1,10 @@
 import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquarePlus } from 'lucide-react'
 import { NoteBox } from '@/editor/note-box'
-import { type StagedComposition, stageNote } from '@/editor/staged-notes'
-import { composeInHost } from '@/lib/host'
+import type { EditorComposition } from '@/editor/review'
+import { saveEditorNote } from '@/editor/review-source'
 import { clipNoteCopy } from '../copy/timeline/clip-note'
-import { clipHandoff, clipLines, clipPhrases, clipTitle } from './actions'
+import { clipLines, clipPhrases, clipTitle } from './actions'
 import { UNKNOWN_FILE } from './clip-menu-model'
 import { momentAt, panelsOverlapping, panelsText } from './panels'
 import { codeLocationOf, shortLocationText } from './references'
@@ -14,7 +14,7 @@ export function ClipNote({
   onClose,
   composition,
   ...source
-}: ReferenceSource & { composition: StagedComposition; onClose: () => void }) {
+}: ReferenceSource & { composition: EditorComposition; onClose: () => void }) {
   const copy = useCopy(clipNoteCopy)
 
   const { roots, context } = useReferenceContext(source)
@@ -33,16 +33,14 @@ export function ClipNote({
       subtitle={subtitle || null}
       blocked={context ? null : UNKNOWN_FILE()}
       phrases={clipPhrases()}
-      onSend={async (request) => {
-        if (context) await composeInHost(clipHandoff(context, request))
-      }}
-      onStage={async (request) => {
+      onSave={async (request) => {
         if (!context) return
         const at = momentAt(panels, item.from, fps)
-        stageNote({
+        await saveEditorNote({
           composition,
           frame: item.from,
           where: at.where,
+          shot: at.shot,
           short: at.short,
           time: at.time,
           request,

@@ -197,7 +197,7 @@ function OutputBlock({ text, label }: { text: string; label?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {label ? <span className="text-muted-foreground">{label}</span> : null}
-      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted px-2.5 py-2 font-mono text-[11px] text-muted-foreground leading-relaxed">
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs text-muted-foreground leading-relaxed">
         {text}
       </pre>
     </div>
@@ -317,7 +317,7 @@ function ExpandableRow({
 }
 
 function Code({ children }: { children: ReactNode }) {
-  return <span className="font-mono text-[0.92em] text-foreground/80">{children}</span>
+  return <span className="font-mono text-foreground/80 text-xs">{children}</span>
 }
 
 function Subject({ text }: { text: string }) {
@@ -378,7 +378,9 @@ function Notice({ tone, children }: { tone: 'info' | 'warning' | 'error'; childr
       wrapLabel
       icon={<Icon className={cn('size-4', className)} />}
       label={
-        <span className={cn('block whitespace-pre-wrap break-keep wrap-break-word', tone !== 'info' && className)}>
+        <span
+          className={cn('block whitespace-pre-wrap wrap-anywhere [word-break:normal]', tone !== 'info' && className)}
+        >
           {children}
         </span>
       }
@@ -428,7 +430,7 @@ function UndoNote({ note }: { note: string }) {
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <p className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 text-[11px] text-foreground leading-relaxed">
+        <p className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 text-xs text-foreground leading-relaxed">
           {undoNoteText(note)}
         </p>
       </CollapsiblePanel>
@@ -449,7 +451,7 @@ function MessageContext({ context, summary }: { context: string; summary: string
         </span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
-        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 font-mono text-[11px] text-foreground leading-relaxed">
+        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted p-2 font-mono text-xs text-foreground leading-relaxed">
           {context}
         </pre>
       </CollapsiblePanel>
@@ -479,7 +481,8 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
   const words = shown ? shown.words : item.text
   const steerBorder = item.steer && 'border border-foreground/20 border-dashed'
   const menu = useChatMenu({ kind: 'message', words })
-  const bubbleMenu = 'data-[menu-open=true]:bg-foreground/16'
+  const bubbleMenu =
+    'rounded-2xl rounded-ee-sm bg-foreground/5 data-[menu-open=true]:bg-foreground/10 dark:bg-foreground/10'
   const footer =
     item.steer || resent || item.note || item.context ? (
       <div className="flex w-full flex-col items-end gap-1 text-xs">
@@ -524,11 +527,13 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
           align="end"
           data-handoff-message
           {...menu}
-          className={cn('w-full max-w-[92%] gap-1 p-1', steerBorder, bubbleMenu)}
+          className={cn('w-full max-w-full gap-1 p-1', steerBorder, bubbleMenu)}
         >
           {shown.cards.map((card) => (
             <HandoffCardView
               key={card.key}
+              source={card.source}
+              preview={card.preview}
               title={card.title}
               text={card.text}
               images={lightboxImages(card.images)}
@@ -555,7 +560,11 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
         <ChatBubble
           align="end"
           {...menu}
-          className={cn('max-w-[83%] whitespace-pre-wrap break-words leading-relaxed', steerBorder, bubbleMenu)}
+          className={cn(
+            'max-w-full whitespace-pre-wrap wrap-anywhere leading-relaxed @min-[28rem]/messages:max-w-[83%] @max-[18rem]/messages:px-2.5 @max-[18rem]/messages:py-2',
+            steerBorder,
+            bubbleMenu,
+          )}
         >
           <SlashBreaks text={words} />
         </ChatBubble>
@@ -581,18 +590,34 @@ function SubtaskWake({ notes }: { notes: NonNullable<Extract<ThreadItem, { type:
 
 const renderChildApproval: ChildApprovalRenderer = (entry, responding, onRespond) =>
   entry.request.kind === 'question' ? (
-    <PendingQuestion entry={entry} responding={responding} onRespond={onRespond} />
+    <PendingQuestion independent entry={entry} responding={responding} onRespond={onRespond} />
   ) : (
     <PendingApproval entry={entry} responding={responding} onRespond={onRespond} />
   )
 
-function AssistantReply({ text }: { text: string }) {
+const replyClock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+function AssistantReply({ text, at }: { text: string; at?: number }) {
   const copy = useCopy(threadTimelineCopy)
 
   const menu = useChatMenu({ kind: 'reply', markdown: text })
   return (
-    <article aria-label={copy.agent} {...menu} className={cn('-mx-2 min-w-0 rounded-lg px-2 py-0.5', CHAT_MENU_OPEN)}>
-      <Markdown text={text} />
+    <article aria-label={copy.agent} className="min-w-0 py-0.5">
+      <div className="mb-2 flex items-center gap-2 font-semibold text-sm">
+        <span className="size-3.5 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]" />
+        DFS
+        {at !== undefined ? (
+          <time
+            dateTime={new Date(at).toISOString()}
+            title={new Date(at).toLocaleString()}
+            className="font-normal text-muted-foreground text-xs tabular-nums"
+          >
+            {replyClock.format(at)}
+          </time>
+        ) : null}
+      </div>
+      <div {...menu} className={cn('min-w-0 rounded-lg', CHAT_MENU_OPEN)}>
+        <Markdown text={text} className="wrap-anywhere" />
+      </div>
     </article>
   )
 }
@@ -603,11 +628,13 @@ function CardEntry({ item, itemId }: { item: CardItem; itemId: string }) {
 }
 
 function ItemView({
+  at,
   item,
   itemId,
   approval,
   resent,
 }: {
+  at?: number
   item: ThreadItem
   itemId: string
   approval: ApprovalTimelineEntry | undefined
@@ -622,7 +649,7 @@ function ItemView({
         return <SubtaskWake notes={item.subtasks} />
       return <UserMessage item={item} resent={resent} />
     case 'assistant':
-      return item.text ? <AssistantReply text={item.text} /> : null
+      return item.text ? <AssistantReply at={at} text={item.text} /> : null
     case 'reasoning':
       if (!item.text.trim()) return null
       return (
@@ -654,7 +681,7 @@ function ItemView({
           trailing={<ApprovalMark approval={approval} />}
           after={approvalAfter}
         >
-          <div className="rounded-lg border bg-muted px-2.5 py-2 text-[11px]">
+          <div className="rounded-lg border bg-muted px-2.5 py-2 text-xs">
             <ShellCommandBlock command={unwrapShell(item.command)} />
           </div>
           <OutputBlock text={item.output} />
@@ -839,18 +866,18 @@ function ApprovalHeading({ request, title }: { request: ApprovalEntry['request']
 
   if (request.kind !== 'file_change' || !request.changes.length)
     return (
-      <h3>
+      <h3 className="wrap-anywhere">
         {copy.waitingApproval}
         {title}
       </h3>
     )
   const heading = changedFilesHeading(request.changes.map((change) => change.path))
   return (
-    <h3 className="flex min-w-0 items-baseline" title={heading.full}>
-      <span className="shrink-0 whitespace-pre">{copy.waitingApprovalEdit} </span>
-      {heading.first ? <MiddlePath path={heading.first} className="font-mono text-[0.8125rem]" /> : null}
+    <h3 className="flex min-w-0 flex-wrap items-baseline" title={heading.full}>
+      <span className="whitespace-pre-wrap">{copy.waitingApprovalEdit} </span>
+      {heading.first ? <MiddlePath path={heading.first} className="max-w-full font-mono text-xs" /> : null}
       {heading.more ? (
-        <span className="shrink-0 whitespace-pre">{copyOf(threadTimelineCopy).moreFiles(heading.more + 1)}</span>
+        <span className="whitespace-pre-wrap">{copyOf(threadTimelineCopy).moreFiles(heading.more + 1)}</span>
       ) : null}
     </h3>
   )
@@ -953,18 +980,18 @@ function WorkingRow({
   const now = useNow(startedAt !== null || waitingSince !== null)
   const elapsed = startedAt === null ? null : formatDuration(Math.max(0, now - startedAt))
   return (
-    <div className="border-b pt-1 pb-2">
-      <div className="flex h-6 min-w-0 items-baseline gap-2 text-muted-foreground text-sm tabular-nums leading-relaxed">
+    <div className="pt-1 pb-2">
+      <div className="flex min-h-6 min-w-0 items-baseline gap-2 text-muted-foreground text-sm tabular-nums leading-relaxed">
         {waitingSince === null ? (
           <Shimmer active>{elapsed ? copy.working(elapsed) : copy.workingNow}</Shimmer>
         ) : (
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
             {waitingFor === 'answer' ? (
-              <CircleHelp aria-hidden="true" className="size-3.5 shrink-0 self-center text-info-foreground" />
+              <CircleHelp aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
             ) : (
               <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 self-center text-warning-foreground" />
             )}
-            <span className={waitingFor === 'answer' ? 'text-info-foreground' : 'text-warning-foreground'}>
+            <span className={waitingFor === 'answer' ? 'text-muted-foreground' : 'text-warning-foreground'}>
               {waitingFor === 'answer' ? copy.waitingAnswer : copy.waitingApprovalShort}
             </span>
             <span>· {waitedLabel(now - waitingSince)}</span>
@@ -983,7 +1010,7 @@ function FoldRow({
   onToggle: (turnId: string) => void
 }) {
   return (
-    <div className="border-b pt-1 pb-2">
+    <div className="py-0.5">
       <Button
         variant="ghost"
         size="xs"
@@ -1163,9 +1190,9 @@ function rowSpacing(row: TimelineRow, next: TimelineRow | undefined) {
   const group = rowGroup(row)
   const nextGroup = next ? rowGroup(next) : null
   if (group === 'divider') return 'pb-1.5'
-  if (group === 'work') return nextGroup === 'work' ? 'pb-0' : 'pb-3'
+  if (group === 'work') return !next || nextGroup === 'work' ? 'pb-0' : 'pb-3'
   if (group === 'card') return 'pb-4'
-  return nextGroup === 'work' ? 'pb-2' : 'pb-4'
+  return nextGroup === 'work' ? 'pb-2' : 'pb-6 @max-[18rem]/messages:pb-3'
 }
 
 export function ThreadTimeline({
@@ -1173,6 +1200,7 @@ export function ThreadTimeline({
   responding,
   undoableTurn,
   continueTurn,
+  recoveryTurn,
   running,
   onRespond,
   onToggleTurn,
@@ -1183,6 +1211,7 @@ export function ThreadTimeline({
   responding: ReadonlySet<string>
   undoableTurn: string | null
   continueTurn: string | null
+  recoveryTurn?: string
   running: boolean
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
@@ -1190,7 +1219,7 @@ export function ThreadTimeline({
   onStopRetry: () => void
 }) {
   return (
-    <div className="flex min-w-0 flex-col">
+    <div className="@container/messages flex min-w-0 flex-col">
       {rows.map((row, index) => (
         <div
           key={row.key}
@@ -1202,6 +1231,7 @@ export function ThreadTimeline({
             responding={responding}
             undoableTurn={undoableTurn}
             continueTurn={continueTurn}
+            recoveryTurn={recoveryTurn}
             running={running}
             onRespond={onRespond}
             onToggleTurn={onToggleTurn}
@@ -1219,6 +1249,7 @@ function RowView({
   responding,
   undoableTurn,
   continueTurn,
+  recoveryTurn,
   running,
   onRespond,
   onToggleTurn,
@@ -1229,6 +1260,7 @@ function RowView({
   responding: ReadonlySet<string>
   undoableTurn: string | null
   continueTurn: string | null
+  recoveryTurn?: string
   running: boolean
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
@@ -1242,7 +1274,15 @@ function RowView({
   const { entry } = row
   switch (entry.kind) {
     case 'item':
-      return <ItemView item={entry.item} itemId={entry.itemId} approval={row.approval} resent={row.resent === true} />
+      return (
+        <ItemView
+          at={entry.at}
+          item={entry.item}
+          itemId={entry.itemId}
+          approval={row.approval}
+          resent={row.resent === true}
+        />
+      )
     case 'approval':
       if (entry.request.kind === 'question')
         return entry.resolution ? (
@@ -1264,6 +1304,7 @@ function RowView({
         <TurnRowView
           entry={entry}
           canContinue={entry.turnId === continueTurn}
+          recover={entry.turnId === recoveryTurn}
           onContinue={onContinue}
           onStopRetry={onStopRetry}
         />
@@ -1274,11 +1315,13 @@ function RowView({
 function TurnRowView({
   entry,
   canContinue,
+  recover,
   onContinue,
   onStopRetry,
 }: {
   entry: Extract<TimelineEntry, { kind: 'turn' }>
   canContinue: boolean
+  recover: boolean
   onContinue: () => void
   onStopRetry: () => void
 }) {
@@ -1294,17 +1337,18 @@ function TurnRowView({
       ) : null
     case 'failed': {
       const action = event.failure?.action ?? null
-      const continuable = canContinue && event.failure?.kind !== 'contextWindow'
+      const continuable =
+        canContinue && !event.failure?.recoveryFailed && (recover || event.failure?.kind !== 'contextWindow')
       return (
         <Notice tone="error">
-          <ErrorText text={failureText(event.error, event.failure, event.retries)} />
+          <ErrorText text={failureText(event.error, event.failure, event.retries, recover)} />
           {event.failure ? null : <CodexErrorAction text={event.error} />}
           {action || continuable ? (
             <span className="mt-1.5 flex flex-wrap gap-2">
               {action ? <FailureActionButton action={action} /> : null}
               {continuable ? (
                 <Button size="xs" variant="outline" onClick={onContinue} data-turn-continue>
-                  {copyOf(errorTextCopy).continue}
+                  {recover ? copyOf(errorTextCopy).recover : copyOf(errorTextCopy).continue}
                 </Button>
               ) : null}
             </span>

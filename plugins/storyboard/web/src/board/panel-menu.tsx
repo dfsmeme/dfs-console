@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BookmarkMenuEntry } from '@dfs/ui/components/bookmark-button'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
 import {
   ContextMenuGroup,
@@ -49,6 +50,7 @@ import {
   moveAfterOps,
   moveTargets,
 } from './panel-menu-model'
+import { panelSource } from './refer'
 import { hasTakes, NO_TAKES } from './takes'
 import type { BoardWrite } from './use-board'
 
@@ -105,6 +107,7 @@ function SingleMenu({ panel, deps }: { panel: PanelView; deps: PanelMenuDeps }) 
             onRun={() => deps.onRefer?.(panel.id)}
           />
         ) : null}
+        <BookmarkMenuEntry source={panelSource(panel.id)} />
         <ItemMenuEntry
           icon={MessageSquareText}
           label={tx.addNote}

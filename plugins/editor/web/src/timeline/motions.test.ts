@@ -5,7 +5,6 @@ import { motionLabelMarks, motionMarks, motionRows, motionSegments } from './mot
 import type { ObservedElement } from './observed'
 import { codeSpansOf, finestSegmentAt, matchPanels, rulerRows, segmentPlayAfterSeek } from './panels'
 import { rulerMenuModel } from './ruler-menu-model'
-import { rulerCount } from './ruler-toggle'
 import { elementKey, type TimelineElement } from './sequences'
 import { isOnTrack } from './tracks'
 
@@ -18,7 +17,7 @@ const shot = (id: string, number: number): ShotListShotBrief => ({
   seconds: null,
 })
 const board: EditorBoard = {
-  panels: [{ id: 'p1', name: '', voiceover: '', visual: '' }],
+  panels: [{ id: 'p1', name: '', voiceover: '', visual: '', lines: [] }],
   shots: [shot('s1', 1), shot('s2', 2), shot('s3', 3)],
   motions: [
     { id: 'm1', from: 's1', to: 's3', text: '卡片一直留着\n最后变成底' },
@@ -85,7 +84,7 @@ describe('动效一行', () => {
       ['m3', 200, 300, true],
     ])
     expect(segments[1]?.detail).toContain('样片里没有这条动效的标记')
-    expect(segments[0]?.motion).toMatchObject({ id: 'm1', range: '挂在第 1–3 个镜头', marked: true })
+    expect(segments[0]?.motion).toMatchObject({ id: 'm1', range: '挂在 S01–S03', marked: true })
     const rows = motionRows(segments)
     expect(rows.map((row) => [row.name, row.segments.map((segment) => segment.label)])).toEqual([
       ['动效', ['m2', 'm3']],
@@ -99,7 +98,6 @@ describe('动效一行', () => {
       { code: 'intro', from: 0, to: 10, note: null },
     ])
     const rows = [...rulerRows(spans), ...motionRows(motionSegments(board, [], spans))]
-    expect(rulerCount(rows)).toBe(rulerCount(rulerRows(spans)))
     expect(finestSegmentAt(rows, 50)?.layer).toBe('shot')
     const motion = rows.at(-1)?.segments[0]
     if (!motion) throw new Error('no motion')

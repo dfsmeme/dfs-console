@@ -9,9 +9,30 @@
     "en": "Shots cut along the whole voiceover, one keyframe each, with motions covering the seams between shots"
   },
   "icon": "clapperboard",
+  "workspace": {
+    "order": 20
+  },
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "items": {
+    "path": "api/items",
+    "kinds": [
+      {
+        "id": "shot",
+        "name": {
+          "zh": "镜头",
+          "en": "Shot"
+        },
+        "icon": "film",
+        "key": "shot"
+      }
+    ],
+    "uses": {
+      "path": "api/asset-uses",
+      "kinds": ["asset"]
+    }
+  },
   "events": {
     "path": "api/host-events"
   },
@@ -48,7 +69,7 @@
         "en": "With many shots, follow the skill: cut the whole video and make one sample stretch for the user to review, then split into groups for child chats"
       },
       "example": {
-        "zh": "给第 1–3 条分镜设计镜头",
+        "zh": "给第 1–3 个分镜设计镜头",
         "en": "Design shots for panels 1–3"
       },
       "order": 20,
@@ -61,7 +82,7 @@
         "en": "Sample"
       },
       "summary": {
-        "zh": "在项目的工程里照镜头和动效把整片写成一条连续的动画",
+        "zh": "在项目里照镜头和动效把整片写成一条连续的动画",
         "en": "Build the whole video as one continuous animation in the project from the shots and motions"
       },
       "example": {

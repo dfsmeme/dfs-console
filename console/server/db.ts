@@ -199,6 +199,21 @@ export const MIGRATIONS: Migration[] = [
 )`)
     },
   },
+  {
+    version: 7,
+    name: 'Projects keep bookmarks of their files, assets, styles, panels and shots (0173)',
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS project_bookmarks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id TEXT NOT NULL,
+  source_key TEXT NOT NULL,
+  source TEXT NOT NULL,
+  item TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (project_id, source_key)
+)`)
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']

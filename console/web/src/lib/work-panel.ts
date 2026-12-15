@@ -464,16 +464,22 @@ export function initialPanel({
   projectId,
   threadId,
   known = () => true,
+  defaults = [],
 }: {
+  defaults?: string[]
   memory: PanelMemory
   projectId: string
   threadId: string | null
   known?: (key: string) => boolean
 }): OpenedPanel {
-  if (threadId === null) return { state: NEW_TAB_PANEL, mode: DEFAULT_PANEL_MODE }
-  const state = recallPanel(memory, projectId, threadId)
-  if (!state) return { state: NEW_TAB_PANEL, mode: DEFAULT_PANEL_MODE }
-  return { state: keepKnownTabs(state, known), mode: recallMode(memory, projectId, threadId) }
+  if (threadId !== null) {
+    const state = recallPanel(memory, projectId, threadId)
+    if (state) return { state: keepKnownTabs(state, known), mode: recallMode(memory, projectId, threadId) }
+  }
+  const tabs = defaults.filter(known)
+  return tabs[0]
+    ? { state: { tabs, active: tabs[0] }, mode: 'split' }
+    : { state: NEW_TAB_PANEL, mode: DEFAULT_PANEL_MODE }
 }
 
 export interface DraftPanels {

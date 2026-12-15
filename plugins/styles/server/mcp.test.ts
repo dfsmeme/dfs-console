@@ -152,7 +152,7 @@ describe('整理工具的场合', () => {
     expect(MCP_INSTRUCTIONS()).not.toContain('效果')
   })
 
-  it('普通对话固定多存成效果、列出效果、读一条效果，说明里不带效果库的条目和条数', () => {
+  it('普通会话固定多存成效果、列出效果、读一条效果，说明里不带效果库的条目和条数', () => {
     const plain = toolsFor().filter((tool) => !tool._meta?.['dfs/audience'])
     const effect = plain.filter((tool) => tool.name.includes('effect'))
     expect(effect.map((tool) => tool.name)).toEqual([SAVE_AS_EFFECT, LIST_EFFECTS, GET_EFFECT])
@@ -381,7 +381,7 @@ describe('给助手的工具', () => {
     expect(diff.result.content[1]).toMatchObject({ type: 'text', text: expect.stringContaining('+新的一行') })
   })
 
-  it('拷资料进项目：一个文件、整个目录；没有项目的对话拷不了', async () => {
+  it('拷资料进项目：一个文件、整个目录；没有项目的会话拷不了', async () => {
     const { call, style, project } = setup()
     const one = await call(COPY_MATERIAL, { id: style.id, path: 'assets/fonts/a.otf', to: 'video/fonts/' })
     expect(one.json()).toEqual({ ok: true, copied: ['video/fonts/a.otf'], unchanged: [] })
@@ -406,7 +406,7 @@ describe('给助手的工具', () => {
     })
   })
 
-  it('工具从接口上列得出、调得到，带上对话的项目，别的方法不收', async () => {
+  it('工具从接口上列得出、调得到，带上会话的项目，别的方法不收', async () => {
     const { style, project } = setup()
     const deps = {
       library: lib?.library,
@@ -453,7 +453,7 @@ describe('给助手的工具', () => {
 describe('风格提议', () => {
   const source = { kind: 'message', label: '强调色只能一处，第二个彩色一出来就廉价', link: '/t/thr_1' }
 
-  it('消息、撤销的来源不写地址时指现在这个对话', async () => {
+  it('消息、撤销的来源不写地址时指现在这个会话', async () => {
     const { call, style, library } = setup()
     const made = await call(PROPOSE_STYLE_CHANGES, {
       id: style.id,
@@ -478,7 +478,7 @@ describe('风格提议', () => {
     ])
   })
 
-  it('提一批：放一张卡片，记下哪个工程、哪个对话；拒过的、已有的、待采纳里有的不收', async () => {
+  it('提一批：放一张卡片，记下哪个项目、哪个会话；拒过的、已有的、待采纳里有的不收', async () => {
     const { call, style, library } = setup()
     library.update(style.id, { sections: { rough: '- 字幕放在下三分之一' } }, 1)
     const made = await call(PROPOSE_STYLE_CHANGES, {

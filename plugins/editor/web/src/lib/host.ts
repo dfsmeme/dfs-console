@@ -17,6 +17,7 @@ import {
   type ViewRequest,
   type ViewTheme,
 } from '@dfs/contracts'
+import '@dfs/ui/lib/host'
 import { createModalStack } from '@dfs/ui/lib/host-modal'
 import { followHostLocale } from '@dfs/ui/lib/language'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -147,14 +148,19 @@ function requestHost(request: ViewRequest, timeoutMs: number, timeoutMessage: st
 }
 
 let composeContext: string | null = null
+let effectKey: string | undefined
+export function reviewContext() {
+  return { composeContext, effectKey }
+}
 
-export function setComposeContext(text: string | null) {
+export function setComposeContext(text: string | null, key?: string) {
+  effectKey = key
   composeContext = text
 }
 
 export async function composeInHost(params: ComposeParams, timeoutMs = COMPOSE_TIMEOUT_MS) {
   if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
-  const id = `editor-${nextRequest++}`
+  const id = `editor-view-${nextRequest++}`
   const text = composeContext ? `${composeContext}\n${params.text}` : params.text
   const request: ViewComposeRequest = { method: VIEW_COMPOSE, id, params: { ...params, text } }
   const response = await requestHost(request, timeoutMs, copyOf(hostCopy).silent)
@@ -164,7 +170,7 @@ export async function composeInHost(params: ComposeParams, timeoutMs = COMPOSE_T
 
 export async function openViewInHost(params: ViewOpenRequest['params']) {
   if (!embedded) throw new Error(copyOf(hostCopy).jumpNeedConsole)
-  const id = `editor-${nextRequest++}`
+  const id = `editor-view-${nextRequest++}`
   const request: ViewOpenRequest = { method: VIEW_OPEN, id, params }
   const response = await requestHost(request, COMPOSE_TIMEOUT_MS, copyOf(hostCopy).silent)
   if (!('result' in response)) throw new Error(response.error.message)

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { clipHandoff, clipPhrases, describeReference, insertPhrase, loopsText } from './actions'
+import { clipLines, clipPhrases, clipTitle, describeReference, insertPhrase, loopsText } from './actions'
 import { matchPanels } from './panels'
 import type { ReferenceContext } from './references'
 
-const brief = (id: string, name: string) => ({ id, name, voiceover: '', visual: '' })
+const brief = (id: string, name: string) => ({ id, name, voiceover: '', visual: '', lines: [] })
 
 const tap: ReferenceContext = {
   kind: 'audio',
@@ -35,7 +35,7 @@ const header = [
   '- 文件：public 里的 intro/fx/tap.wav',
   '- 代码位置：remotion/src/intro/sound.tsx:136，外层的 <Sequence> 在 remotion/src/intro/sound.tsx:135',
   '- 在片子里：26.53 – 28.53 秒（第 796–855 帧，共 2 秒）',
-  '- 所在的分镜：第 1 条 一个人跑完（A3）',
+  '- 所在的分镜：P01 一个人跑完（A3）',
   '- 用的是文件的 0.00 – 2.00 秒',
 ]
 
@@ -67,7 +67,7 @@ describe('交给助手的话：先写清是哪一段', () => {
     expect(lines).toContain(
       '- 这一行在片子里挂了 5 次，这是第 2 次（多半在循环或公用的组件里，文件和起止可能来自传给它的数据）',
     )
-    expect(lines).toContain('- 所在的分镜：第 1 条 成片（F） 至 G（不在分镜中）（2 段）')
+    expect(lines).toContain('- 所在的分镜：P01 成片（F） 至 G（不在分镜中）（2 段）')
     expect(lines).toContain('- 用的是文件的 0.00 – 2.00 秒，循环 1.50 次')
     expect(describeReference({ ...tap, kind: 'video', fileHold: 0.8 })).toContain(
       '- 用的是文件的 0.00 – 2.00 秒（放到文件结尾），之后定格 0.80 秒（停在文件最后一帧）',
@@ -100,28 +100,20 @@ describe('交给助手的话：先写清是哪一段', () => {
   })
 })
 
-describe('交给助手的卡片：这一块是哪一块，负责人的话照原样', () => {
-  it('标题写种类、文件名和在片子里的起止，卡片全文写清这一块，负责人的话放进输入框', () => {
-    const handoff = clipHandoff({ ...tap, path: 'intro/film.mp4' }, '  提前 0.5 秒，调小一点\n换成 m03  ')
-    expect(handoff.title).toBe('音频 · film.mp4 · 26.53–28.53 秒')
-    const lines = handoff.text.split('\n')
-    expect(lines[0]).toBe('[负责人在剪辑的时间线上选中了这一块，写了要怎么改，见负责人的话]')
-    expect(lines.slice(1, 1 + header.length)).toEqual(
-      header.map((line) => line.replace('intro/fx/tap.wav', 'intro/film.mp4')),
-    )
-    expect(handoff.text).toContain('find_assets')
-    expect(lines.at(-1)).toBe('- 负责人没说别处的，只改这一处')
-    expect(handoff.draft).toBe('提前 0.5 秒，调小一点\n换成 m03')
+describe('片段意见', () => {
+  it('保留文件和时刻', () => {
+    const context = { ...tap, path: 'intro/film.mp4' }
+    expect(clipTitle(context)).toBe('音频 · film.mp4 · 26.53–28.53 秒')
+    expect(clipLines(context).join('\n')).toContain('intro/film.mp4')
   })
-
   it('同一行挂了几次、同一个文件别处也在用时，写明没说的不动', () => {
-    const handoff = clipHandoff({ ...tap, occurrence: { index: 3, total: 4 }, others: 5 }, '删掉这段')
-    expect(handoff.text.split('\n').at(-1)).toBe(
+    const handoff = clipLines({ ...tap, occurrence: { index: 3, total: 4 }, others: 5 })
+    expect(handoff.at(-1)).toBe(
       '- 负责人没说别处的，只改这一处，同一行挂上的另外 3 次不动，同一个文件在片子里的另外 5 处引用不动',
     )
   })
 
-  it('HyperFrames 工程：文件写明在哪个工程目录里，代码位置是工程里的 HTML；视频的声音写明', () => {
+  it('HyperFrames 项目：文件写明在哪个项目目录里，代码位置是工程里的 HTML；视频的声音写明', () => {
     const frame = {
       ...tap,
       kind: 'video' as const,
@@ -130,10 +122,10 @@ describe('交给助手的卡片：这一块是哪一块，负责人的话照原�
       at: { file: 'video/index.html', line: 12, column: 5 },
       outerAt: null,
     }
-    const handoff = clipHandoff(frame, '调大一点')
-    expect(handoff.title).toBe('视频声音 · tap.wav · 26.53–28.53 秒')
-    expect(handoff.text).toContain('- 文件：HyperFrames 工程 video/ 里的 intro/fx/tap.wav')
-    expect(handoff.text).toContain('- 代码位置：video/index.html:12')
+    const handoff = clipLines(frame).join('\n')
+    expect(clipTitle(frame)).toBe('视频声音 · tap.wav · 26.53–28.53 秒')
+    expect(handoff).toContain('- 文件：HyperFrames 工程 video/ 里的 intro/fx/tap.wav')
+    expect(handoff).toContain('- 代码位置：video/index.html:12')
   })
 })
 

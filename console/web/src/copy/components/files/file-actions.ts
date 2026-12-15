@@ -4,15 +4,15 @@ type Text = string | number | null | undefined
 
 export const fileActionsCopy = bilingual({
   zh: {
-    rename: '改名',
+    rename: '重命名',
     renameLabel: (name: Text) => `给「${name}」改名`,
     delete: '删除',
     deleteMany: (count: Text) => `删除 ${count} 项`,
-    refer: '引用到对话',
-    referMany: (count: Text) => `把 ${count} 项引用到对话`,
+    refer: '引用到会话',
+    referMany: (count: Text) => `把 ${count} 项引用到会话`,
     selected: (count: Text) => `已选 ${count} 项`,
     trash: '回收区',
-    busy: '这个工程有一轮正在进行，等它结束再改文件',
+    busy: '这个项目有一轮正在进行，等它结束再改文件',
     nameProblems: {
       empty: '名字不能为空',
       chars: '名字里不能有 / \\ : * ? " < > | 和控制字符',
@@ -47,7 +47,7 @@ export const fileActionsCopy = bilingual({
     restored: (count: Text) => `已恢复 ${count} 项`,
     failed: '没做成',
     handedOff: '已放进输入框，发给助手就行',
-    referred: (count: Text) => `已把 ${count} 项引用到对话`,
+    referred: (count: Text) => `已把 ${count} 项引用到会话`,
     trashEmpty: '回收区是空的',
     trashHint: '删掉的文件在这里留 30 天',
     trashLoading: '正在读取…',
@@ -55,7 +55,7 @@ export const fileActionsCopy = bilingual({
     purge: '彻底删除',
     emptyTrash: '清空回收区',
     emptyConfirm: '确定清空？不能恢复',
-    fromThread: (title: Text) => `从对话「${title}」`,
+    fromThread: (title: Text) => `从会话「${title}」`,
     items: (count: Text) => `${count} 项`,
     close: '关闭',
     quoted: (title: Text) => `「${title}」`,

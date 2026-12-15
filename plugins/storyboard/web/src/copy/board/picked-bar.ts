@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const pickedBarCopy = bilingual({
   zh: {
-    panels: (panels: string | number | null | undefined) => `${panels} 条`,
+    panels: (panels: string | number | null | undefined) => `${panels} 个分镜`,
     addNote: '添加意见',
     listen: '试听口播',
     design: '设计镜头',

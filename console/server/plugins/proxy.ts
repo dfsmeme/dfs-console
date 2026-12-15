@@ -167,14 +167,20 @@ function rawHeaderBlock(statusLine: string, rawHeaders: string[]) {
   return `${lines.join('\r\n')}\r\n\r\n`
 }
 
-export function proxyUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, target: PluginTarget) {
+export function proxyUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  target: PluginTarget,
+  setHeaders: Record<string, string> = {},
+) {
   if (head.length) socket.unshift(head)
   const upstream = request({
     host: '127.0.0.1',
     port: target.port,
     method: req.method,
     path: req.url,
-    headers: forwardRequestHeaders(req, target, true),
+    headers: forwardRequestHeaders(req, target, true, [], setHeaders),
   })
   upstream.on('upgrade', (upstreamRes, upstreamSocket, upstreamHead) => {
     upstreamSocket.on('error', () => socket.destroy())

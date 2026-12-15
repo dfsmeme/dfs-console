@@ -19,16 +19,18 @@ import { UNTIMED_SHOT_SECONDS } from '../../../shared/animatic'
 import type { MotionView, RelayBlock, SeamView, ShotListState } from '../../../shared/api'
 import { shotStripCopy } from '../copy/board/shot-strip'
 import { FrameView } from './frame-view'
+import { TargetNotes } from './review-marks'
+import { panelCode, shotCode } from './shot-names'
 import {
   blockCenter,
   clockText,
   MAX_PX_PER_SECOND,
   type MotionBand,
   relayColor,
+  relayCounts,
   relayNames,
   type StripShot,
   stripLayout,
-  stripThumbWidth,
   tickStep,
   ZOOM_STEP,
 } from './strip-layout'
@@ -48,9 +50,14 @@ const REVEAL_SETTLE_MS = 1000
 const CELL_GAP = 4
 const VOICE_ROOM = 72
 
+export interface StripView {
+  zoom: number | null
+  left: number
+}
+
 export interface StripHandle {
+  view: () => StripView
   revealShot: (id: string) => void
-  revealSeam: (after: string) => void
 }
 
 interface Rect {
@@ -112,7 +119,7 @@ function SeamMark({
   x: number
   top: number
   height: number
-  numbers: [number, number]
+  numbers: [string, string]
   motions: readonly MotionView[]
   relayShown: boolean
   active: boolean
@@ -236,6 +243,7 @@ function Band({
       {...{ [ROW_MENU_ATTR]: band.motion.from }}
     >
       {unread ? <span className="size-1.5 shrink-0 rounded-full bg-info" /> : null}
+      <TargetNotes id={band.motion.id} />
       <span className="truncate">{band.motion.text}</span>
     </button>
   )
@@ -249,6 +257,7 @@ export interface ShotStripProps {
   openedMotion: string | null
   onOpenShot: (id: string) => void
   onOpenMotion: (id: string) => void
+  start: { view: StripView | null; reveal: string | null }
   handle?: Ref<StripHandle>
 }
 
@@ -260,6 +269,7 @@ export function ShotStrip({
   openedMotion,
   onOpenShot,
   onOpenMotion,
+  start,
   handle,
 }: ShotStripProps) {
   const copy = useCopy(shotStripCopy)
@@ -272,7 +282,7 @@ export function ShotStrip({
     () => (relayShown ? relayNames(state.seams) : new Map<string, Set<string>>()),
     [state, relayShown],
   )
-  const [zoom, setZoom] = useState<number | null>(null)
+  const [zoom, setZoom] = useState<number | null>(start.view?.zoom ?? null)
   const [activeSeam, setActiveSeam] = useState<string | null>(null)
 
   const lostRow = layout.lost.length ? LOST_ROW : 0
@@ -327,19 +337,38 @@ export function ShotStrip({
   useImperativeHandle(
     handle,
     () => ({
+      view: () => ({ zoom, left: scroller.current?.scrollLeft ?? 0 }),
       revealShot: (id) => {
         const entry = layout.shots.find((candidate) => candidate.shot.id === id)
         if (entry) scrollTo(at((entry.start + entry.end) / 2))
       },
-      revealSeam: (after) => {
-        const entry = layout.shots.find((candidate) => candidate.shot.id === after)
-        if (!entry) return
-        scrollTo(at(entry.end))
-        setActiveSeam(after)
-      },
     }),
-    [layout, scrollTo, at],
+    [layout, scrollTo, at, zoom],
   )
+
+  const begun = useRef(false)
+  useLayoutEffect(() => {
+    const node = scroller.current
+    if (begun.current || !node || box.width <= 0) return
+    begun.current = true
+    if (start.view) node.scrollLeft = start.view.left
+    const entry = layout.shots.find((candidate) => candidate.shot.id === start.reveal)
+    if (!entry) return
+    const x = at((entry.start + entry.end) / 2)
+    if (x < node.scrollLeft || x > node.scrollLeft + node.clientWidth) node.scrollLeft = x - node.clientWidth / 2
+  }, [box.width, start, layout, at])
+
+  const broken = state.seams.filter((seam) => seam.relay.kind === 'unrelayed')
+  const brokenAt = useRef(-1)
+  const nextBroken = () => {
+    brokenAt.current = (brokenAt.current + 1) % broken.length
+    const seam = broken[brokenAt.current]
+    const entry = seam && layout.shots.find((candidate) => candidate.shot.id === seam.after)
+    if (!entry) return
+    scrollTo(at(entry.end))
+    setActiveSeam(entry.shot.id)
+  }
+  const relays = relayCounts(state.seams)
 
   useEffect(() => {
     const node = scroller.current
@@ -368,7 +397,6 @@ export function ShotStrip({
   const ticks = Array.from({ length: Math.floor(layout.total / step) + 1 }, (_, index) => index * step)
   const opened = openedMotion ? layout.motions.find((band) => band.motion.id === openedMotion) : undefined
   const motionOf = new Map(state.motions.map((motion) => [motion.id, motion]))
-  const lineText = new Map(state.script.map((line) => [line.id, line.text]))
 
   return (
     <div className="relative min-h-0 flex-1" data-testid="shot-strip">
@@ -390,7 +418,7 @@ export function ShotStrip({
               </span>
             ))}
             {layout.panels.map((panel, index) => (
-              <Hint key={panel.id} label={copy.panelTip(panel.number, panel.name)}>
+              <Hint key={`${panel.id}-${panel.start}`} label={copy.panelTip(panelCode(panel.number - 1), panel.name)}>
                 <span
                   className={cn(
                     'absolute flex h-6 items-center overflow-hidden whitespace-nowrap rounded-md px-2 text-xs',
@@ -413,7 +441,7 @@ export function ShotStrip({
             ))}
             {layout.panels.map((panel) => (
               <span
-                key={`line-${panel.id}`}
+                key={`line-${panel.id}-${panel.start}`}
                 className="pointer-events-none absolute border-foreground/20 border-s border-dashed"
                 style={{ left: at(panel.start), top: RULER, height: canvasHeight - RULER - PAD }}
                 data-testid="strip-panel-line"
@@ -439,7 +467,7 @@ export function ShotStrip({
                 cellWidth={entry.seconds * scale}
                 left={at(entry.start)}
                 state={state}
-                voice={entry.shot.lines.flatMap((id) => lineText.get(id) ?? []).join('')}
+                voice={entry.shot.fragments.join('')}
                 names={names.get(entry.shot.id)}
                 focused={focused === entry.shot.id}
                 picked={selected.has(entry.shot.id)}
@@ -458,7 +486,7 @@ export function ShotStrip({
                   x={at(next.start)}
                   top={frameTop}
                   height={Math.max(frames.get(seam.after)?.height ?? 0, frames.get(seam.before)?.height ?? 0)}
-                  numbers={[index + 1, index + 2]}
+                  numbers={[shotCode(index), shotCode(index + 1)]}
                   motions={seam.motions.flatMap((id) => motionOf.get(id) ?? [])}
                   relayShown={relayShown}
                   active={activeSeam === seam.after}
@@ -510,6 +538,18 @@ export function ShotStrip({
         <p className="pointer-events-none absolute start-4 bottom-3 rounded-md bg-background/90 px-2 py-1 text-muted-foreground text-xs">
           {copy.noRelay(state.relayProblem)}
         </p>
+      ) : layout.shots.length > 1 ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="absolute start-4 bottom-3 max-w-[calc(100%-9.5rem)] shadow-sm"
+          disabled={!broken.length}
+          onClick={nextBroken}
+          data-testid="relay-next"
+        >
+          <Unlink />
+          <span className="truncate">{copy.relays(relays.linked, relays.unrelayed)}</span>
+        </Button>
       ) : null}
       <div className="absolute end-4 bottom-3 flex gap-1 rounded-lg border bg-background/95 p-0.5 shadow-sm">
         <Hint label={copy.zoomOut}>
@@ -599,7 +639,7 @@ function StripCell({
         type="button"
         className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onOpen}
-        aria-label={copy.shot(shot.number)}
+        aria-label={shotCode(shot.number - 1)}
         aria-current={focused || undefined}
         data-testid="strip-shot-open"
       />
@@ -618,7 +658,6 @@ function StripCell({
               width={state.width}
               height={state.height}
               thumb
-              thumbWidth={stripThumbWidth(rect.width, state.width)}
               className="rounded-md"
             >
               {outlined.map((block) => (
@@ -653,9 +692,10 @@ function StripCell({
       >
         {unread ? <span className="size-1.5 shrink-0 rounded-full bg-info" data-testid="strip-unread" /> : null}
         <b className="font-medium text-foreground">{shot.number}</b>
+        <TargetNotes id={shot.id} />
         {cellWidth > 48 ? (
           entry.estimated ? (
-            <Hint label={copy.estimatedTip(UNTIMED_SHOT_SECONDS)}>
+            <Hint label={entry.shot.lines.length ? copy.voiceEstimate : copy.estimatedTip(UNTIMED_SHOT_SECONDS)}>
               <span className="pointer-events-auto" data-testid="strip-estimated">
                 {duration}
               </span>

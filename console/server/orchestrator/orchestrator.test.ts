@@ -80,7 +80,7 @@ function notices(threadId: string) {
 }
 
 describe('派子任务', () => {
-  it('子对话只拿到任务文字和来源，用父对话的助手、模型、权限，挂在父对话下', async () => {
+  it('子会话只拿到任务文字和来源，用父会话的助手、模型、权限，挂在父会话下', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '设计第 1-9 条', title: '前半' })
     expect(task).toMatchObject({
@@ -120,7 +120,7 @@ describe('派子任务', () => {
     expect(conversations.store.children(parent.thread.id)).toHaveLength(1)
   })
 
-  it('做完时最后的回复写回父对话并唤醒它；父对话再读不重复送', async () => {
+  it('做完时最后的回复写回父会话并唤醒它；父会话再读不重复送', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '设计第 1 条' })
     reply(parent.session, '派出去了')
@@ -143,7 +143,7 @@ describe('派子任务', () => {
     expect(parent.session.turns).toHaveLength(2)
   })
 
-  it('父对话在跑时，子任务的结果排在这一轮后面；这一轮里自己查过的不再送', async () => {
+  it('父会话在跑时，子任务的结果排在这一轮后面；这一轮里自己查过的不再送', async () => {
     const parent = await owner()
     const first = await orchestrator.delegate(parent.thread.id, { task: '一' })
     const second = await orchestrator.delegate(parent.thread.id, { task: '二' })
@@ -158,7 +158,7 @@ describe('派子任务', () => {
     expect(parent.session.turns[1]?.text).not.toContain('一好了')
   })
 
-  it('出错的子任务带上错误；子对话再开一轮做完会再写回', async () => {
+  it('出错的子任务带上错误；子会话再开一轮做完会再写回', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     reply(parent.session, '派了')
@@ -173,7 +173,7 @@ describe('派子任务', () => {
     expect(parent.session.turns[2]?.text).toContain('已完成：\n好了')
   })
 
-  it('子对话最多 3 层：第 3 层没有派子任务的工具，派了回原因', async () => {
+  it('子会话最多 3 层：第 3 层没有派子任务的工具，派了回原因', async () => {
     const parent = await owner()
     let caller = parent.thread.id
     for (let level = 1; level <= 3; level++)
@@ -186,7 +186,7 @@ describe('派子任务', () => {
     expect((await orchestrator.capabilities(caller)).you).toMatchObject({ depth: 3, canDelegate: false })
   })
 
-  it('取消子任务：子对话停下，结果不写回', async () => {
+  it('取消子任务：子会话停下，结果不写回', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     reply(parent.session, '派了')
@@ -209,10 +209,10 @@ describe('派子任务', () => {
   })
 })
 
-describe('视图交来的子对话', () => {
+describe('视图交来的子会话', () => {
   const card = { title: '整理风格「深色粒子风」', text: '风格 ID：sty_1\n照 skill『整理风格』的「导入」整理' }
 
-  it('在对话的工作面板里交：挂在这个对话下，卡片是第一条，做完写回父对话', async () => {
+  it('在会话的工作面板里交：挂在这个会话下，卡片是第一条，做完写回父会话', async () => {
     const parent = await owner()
     reply(parent.session, '好')
     const opened = await orchestrator.handOff({ parentId: parent.thread.id, projectId: null, card })
@@ -230,7 +230,7 @@ describe('视图交来的子对话', () => {
     expect(parent.session.turns[1]?.text).toContain('整理完了')
   })
 
-  it('停了或出错时不叫醒父对话：只在父对话里写明，带上页面给负责人的话', async () => {
+  it('停了或出错时不叫醒父会话：只在父会话里写明，带上页面给负责人的话', async () => {
     const parent = await owner()
     reply(parent.session, '好')
     const stoppedNote = '整理断了，还没存成一版：可以在风格页点「重新交给助手」接着整理'
@@ -248,7 +248,7 @@ describe('视图交来的子对话', () => {
     ])
   })
 
-  it('做完写回时提醒父对话这件事只在子对话里做，没做完就转告负责人', async () => {
+  it('做完写回时提醒父会话这件事只在子会话里做，没做完就转告负责人', async () => {
     const parent = await owner()
     reply(parent.session, '好')
     const stoppedNote = '整理断了，还没存成一版：可以在风格页点「重新交给助手」接着整理'
@@ -267,16 +267,16 @@ describe('视图交来的子对话', () => {
     expect(parent.session.turns[2]?.text).not.toContain('你不要自己接着做')
   })
 
-  it('整页打开时新开一个对话：用默认的助手，开在给的工程或最近打开的工程里', async () => {
+  it('整页打开时新开一个会话：用默认的助手，开在给的项目或最近打开的工程里', async () => {
     const opened = await orchestrator.handOff({ parentId: null, projectId: OTHER, card })
     expect(opened).toMatchObject({ thread: { parentId: null, projectId: OTHER }, link: `/t/${opened.thread.id}` })
     expect(sessionOf(opened.thread.id).turns[0]?.text).toContain('风格 ID：sty_1')
     const recent = await orchestrator.handOff({ parentId: null, projectId: null, card })
     expect(recent.thread.projectId).toBe(PROJECT)
-    await expect(orchestrator.handOff({ parentId: null, projectId: 'prj_nope', card })).rejects.toThrow('没有工程')
+    await expect(orchestrator.handOff({ parentId: null, projectId: 'prj_nope', card })).rejects.toThrow('没有项目')
   })
 
-  it('交来时带的场合记在对话上，它再派的子对话跟着；别的交接、自己开的对话没有', async () => {
+  it('交来时带的场合记在会话上，它再派的子会话跟着；别的交接、自己开的会话没有', async () => {
     const opened = await orchestrator.handOff({ parentId: null, projectId: OTHER, card, audience: 'curation' })
     expect(conversations.store.get(opened.thread.id)?.audience).toBe('curation')
     const curator = { thread: opened.thread, session: sessionOf(opened.thread.id) }
@@ -302,7 +302,7 @@ describe('视图交来的子对话', () => {
   })
 })
 
-describe('子对话的问题和批准', () => {
+describe('子会话的问题和批准', () => {
   const question = {
     kind: 'question' as const,
     questions: [
@@ -318,7 +318,7 @@ describe('子对话的问题和批准', () => {
     ],
   }
 
-  it('子对话问问题时唤醒父对话，父对话能代答；答的人记下来', async () => {
+  it('子会话问问题时唤醒父会话，父会话能代答；答的人记下来', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     reply(parent.session, '派了')
@@ -339,7 +339,7 @@ describe('子对话的问题和批准', () => {
     expect(resolved?.data).toMatchObject({ state: 'resolved', answeredBy: { threadId: parent.thread.id } })
   })
 
-  it('批准只能负责人点：父对话看得到，助手代点回原因', async () => {
+  it('批准只能负责人点：父会话看得到，助手代点回原因', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     void sessionOf(task.threadId).ctx.sink.approval('toolu_c', {
@@ -368,7 +368,7 @@ describe('子对话的问题和批准', () => {
 })
 
 describe('停下、删除、归档、重启', () => {
-  it('停下父对话时还在跑的子对话一起停，结果不写回', async () => {
+  it('停下父会话时还在跑的子会话一起停，结果不写回', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     const grandchild = await orchestrator.delegate(task.threadId, { task: '一点一' })
@@ -382,7 +382,7 @@ describe('停下、删除、归档、重启', () => {
     expect(orchestrator.hasMail(parent.thread.id)).toBe(false)
   })
 
-  it('有子对话在跑时父对话不能删、不能归档，写明先停下哪几个；删了父对话子对话留着变成普通对话', async () => {
+  it('有子会话在跑时父会话不能删、不能归档，写明先停下哪几个；删了父会话子会话留着变成普通会话', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一', title: '前半' })
     reply(parent.session, '派了')
@@ -400,7 +400,7 @@ describe('停下、删除、归档、重启', () => {
     expect(orphan).toMatchObject({ parentId: null, subtask: null })
   })
 
-  it('重启后子对话和父子关系都在，没做完的子任务写已中断，父对话读得到', async () => {
+  it('重启后子会话和父子关系都在，没做完的子任务写已中断，父会话读得到', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     reply(parent.session, '派了')
@@ -415,7 +415,7 @@ describe('停下、删除、归档、重启', () => {
     expect(provider.sessions.filter((session) => session.ctx.threadId === parent.thread.id)).toHaveLength(1)
   })
 
-  it('工作台没来得及退出就重启时，没做完的子任务也写已中断，不自动唤醒父对话', async () => {
+  it('工作台没来得及退出就重启时，没做完的子任务也写已中断，不自动唤醒父会话', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     reply(parent.session, '派了')
@@ -431,8 +431,8 @@ describe('停下、删除、归档、重启', () => {
   })
 })
 
-describe('别的对话', () => {
-  it('列出对话：默认当前工程，也能列所有工程，分页', async () => {
+describe('别的会话', () => {
+  it('列出会话：默认当前项目，也能列所有项目，分页', async () => {
     const parent = await owner()
     const elsewhere = await conversations.create(OTHER, {
       provider: 'claude',
@@ -454,7 +454,7 @@ describe('别的对话', () => {
     expect(() => orchestrator.list(parent.thread.id, { projectId: 'prj_none' })).toThrow('没有工程')
   })
 
-  it('读对话：消息从新往前分页，items 带全部条目，长的截断', async () => {
+  it('读会话：消息从新往前分页，items 带全部条目，长的截断', async () => {
     const parent = await owner('第一句')
     parent.session.ctx.sink.item('cmd', {
       type: 'command',
@@ -526,7 +526,7 @@ describe('别的对话', () => {
     expect(target.session.turns.at(-1)?.text).toContain('换个方向')
   })
 
-  it('等对话这一轮跑完，有超时；返回最后的回复', async () => {
+  it('等会话这一轮跑完，有超时；返回最后的回复', async () => {
     const waiter = await owner('等的人')
     const target = await owner('被等的')
     const timedOut = await orchestrator.wait(waiter.thread.id, { threadId: target.thread.id, timeoutMs: 1000 })
@@ -540,7 +540,7 @@ describe('别的对话', () => {
     })
   })
 
-  it('新开对话在别的工程里，不挂在自己下面；改名', async () => {
+  it('新开会话在别的工程里，不挂在自己下面；改名', async () => {
     const caller = await owner()
     const launched = await orchestrator.launch(caller.thread.id, { message: '看看素材', projectId: OTHER })
     expect(conversations.get(launched.threadId)).toMatchObject({ projectId: OTHER, parentId: null })
@@ -553,7 +553,7 @@ describe('别的对话', () => {
   })
 })
 
-describe('读对话时每条的文字', () => {
+describe('读会话时每条的文字', () => {
   it('负责人的消息带上撤销的说明和视图告知的事', () => {
     const text = itemText({
       type: 'user',

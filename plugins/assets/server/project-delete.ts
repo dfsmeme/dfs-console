@@ -4,6 +4,7 @@ import {
   clipProjectDeleteText,
   copyOf,
   formatList,
+  localized,
   type ProjectDeleteFailure,
   type ProjectDeleteLine,
   type ProjectDeleteReport,
@@ -12,13 +13,14 @@ import {
 } from '@dfs/contracts'
 import type { ImportJob } from '../shared/api.ts'
 import { formatBytes } from '../shared/bytes.ts'
-import { projectText } from '../shared/project-text.ts'
+import { projectText, usingProjectText } from '../shared/project-text.ts'
 import { projectDeleteCopy } from './copy/project-delete.ts'
 import type { DerivedFiles } from './derive.ts'
-import type { KeptAsset, Library } from './library.ts'
+import type { AssetRecord, KeptAsset, Library } from './library.ts'
 import type { ProjectNames } from './projects.ts'
 import { isMovingError, type StorageGate } from './storage.ts'
 import type { Uploads } from './uploads.ts'
+import type { AssetUses } from './uses.ts'
 
 export interface AssetsDeleteDeps {
   library: Pick<Library, 'projectDeletion' | 'removeForProject' | 'forgetProject'>
@@ -27,14 +29,38 @@ export interface AssetsDeleteDeps {
   names: Pick<ProjectNames, 'lookup' | 'known'>
   uploads: Pick<Uploads, 'ofProject' | 'cancel' | 'forgetProject'>
   importing: () => ImportJob | null
+  collecting: (projectId: string) => boolean
+  uses: Pick<AssetUses, 'find'>
 }
 
 export const MOVING_BLOCKED = (): string => copyOf(projectDeleteCopy).movingBlocked
 const RUNNING_IMPORT = new Set<ImportJob['state']>(['scanning', 'importing', 'waiting'])
 
-function keepReason(kept: KeptAsset, nameOf: (id: string) => string) {
-  if (kept.usedBy.length) return copyOf(projectDeleteCopy).usedBy(formatList(kept.usedBy.map(nameOf)))
-  return copyOf(projectDeleteCopy).broughtBy(formatList(kept.broughtBy.map(nameOf)))
+type NameOf = (id: string) => string
+
+function keepReason(kept: KeptAsset, userName: NameOf, broughtName: NameOf) {
+  if (kept.usedBy.length) return copyOf(projectDeleteCopy).usedBy(formatList(kept.usedBy.map(userName)))
+  return copyOf(projectDeleteCopy).broughtBy(formatList(kept.broughtBy.map(broughtName)))
+}
+
+async function withElsewhere(deps: AssetsDeleteDeps, projectId: string) {
+  const plan = deps.library.projectDeletion(projectId)
+  const found = await deps.uses.find(
+    plan.remove.map((record) => record.id),
+    projectId,
+  )
+  const users = new Map<string, Set<string>>()
+  for (const use of found.uses) users.set(use.id, (users.get(use.id) ?? new Set()).add(use.projectId))
+  const remove: AssetRecord[] = []
+  const unsure: AssetRecord[] = []
+  const keep = [...plan.keep]
+  for (const record of plan.remove) {
+    const usedBy = [...(users.get(record.id) ?? [])]
+    if (usedBy.length) keep.push({ record, usedBy, broughtBy: [] })
+    else if (found.unanswered.length) unsure.push(record)
+    else remove.push(record)
+  }
+  return { remove, keep, unsure, unanswered: found.unanswered }
 }
 
 function line(text: string, items: readonly string[]): ProjectDeleteLine {
@@ -46,18 +72,21 @@ export async function assetsProjectDelete(
   request: ProjectDeleteRequest,
 ): Promise<ProjectDeleteReport> {
   const { projectId } = request
-  const plan = deps.library.projectDeletion(projectId)
+  const plan = await withElsewhere(deps, projectId)
   const labelOf = await deps.names.lookup()
-  const nameOf = (id: string) => projectText(labelOf(id)?.name ?? null, deps.names.known)
+  const broughtName = (id: string) => projectText(labelOf(id)?.name ?? null, deps.names.known)
+  const userName = (id: string) => usingProjectText(labelOf(id)?.name ?? null, deps.names.known)
   const pending = await deps.uploads.ofProject(projectId)
   const job = deps.importing()
   const blocked = deps.gate.moving
     ? MOVING_BLOCKED()
     : job && job.projectId === projectId && RUNNING_IMPORT.has(job.state)
       ? copyOf(projectDeleteCopy).importing
-      : pending.some((upload) => upload.state === 'finishing')
-        ? copyOf(projectDeleteCopy).uploadFinishing
-        : null
+      : deps.collecting(projectId)
+        ? copyOf(projectDeleteCopy).collecting
+        : pending.some((upload) => upload.state === 'finishing')
+          ? copyOf(projectDeleteCopy).uploadFinishing
+          : null
   const bytes = plan.remove.reduce((sum, record) => sum + record.size, 0)
   const deletes: ProjectDeleteLine[] = plan.remove.length
     ? [
@@ -72,10 +101,20 @@ export async function assetsProjectDelete(
     ? [
         line(
           copyOf(projectDeleteCopy).sharedSummary(shared.length),
-          shared.map((kept) => `${kept.record.name} · ${keepReason(kept, nameOf)}`),
+          shared.map((kept) => `${kept.record.name} · ${keepReason(kept, userName, broughtName)}`),
         ),
       ]
     : []
+  if (plan.unsure.length)
+    keeps.push(
+      line(
+        copyOf(projectDeleteCopy).unsureSummary(
+          plan.unsure.length,
+          formatList(plan.unanswered.map(({ name }) => localized(name))),
+        ),
+        plan.unsure.map((record) => `${record.name} · ${formatBytes(record.size)}`),
+      ),
+    )
   const report: ProjectDeleteReport = { blocked, deletes, keeps, failures: [] }
   if (request.action === 'check' || blocked) return report
   for (const upload of pending) await deps.uploads.cancel(upload.id)

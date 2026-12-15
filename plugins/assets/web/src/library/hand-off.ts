@@ -1,6 +1,15 @@
-import { copyOf } from '@dfs/contracts'
-import { handOffCopy } from '../copy/library/hand-off'
+import { ASSETS_PLUGIN_ID, type CitationSource } from '@dfs/contracts'
+import type { AssetDetail } from '../../../shared/api'
 
-export { assetCard as assetHandoff } from '../../../shared/hand-off'
+export { assetCard as assetHandoff, assetPreview } from '../../../shared/hand-off'
 
-export const HANDED_OFF_TITLE = (): string => copyOf(handOffCopy).handedOff
+export function assetSource(id: string): CitationSource {
+  return { window: ASSETS_PLUGIN_ID, params: { asset: id } }
+}
+
+export function usedInProject(asset: Pick<AssetDetail, 'projects' | 'usedBy'>, projectId: string | null) {
+  return (
+    asset.projects.some((project) => project.id === projectId) ||
+    asset.usedBy.some((use) => use.projectId === projectId)
+  )
+}

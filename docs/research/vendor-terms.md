@@ -77,6 +77,8 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 - 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`；和官方 CLI、桌面版共用配置和会话记录，不共用登录、模型缓存、状态库和锁（状态库用 Codex 自带的 `CODEX_SQLITE_HOME` 和 `sqlite_home` 配置项指到工作台自己的目录，不改官方的 `config.toml`，0163、`decisions/0061`）；模型目录只读官方 CLI 自己存的 `models_cache.json`（没有凭据），拷一份经 Codex 的配置项 `model_catalog_json` 交给 app-server，不替官方 CLI 去拉（0149）：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
 - 第三方应用要用用户的 ChatGPT 套餐，走官方的"用 ChatGPT 登录"：开源应用用动态注册（`dynamic_agent_client`），用户在 OpenAI 页面授权共享套餐，额度上限由用户在 ChatGPT 设置里定；令牌按密码对待，访问令牌一小时、刷新令牌 30 天，经 `ACCESS_TOKEN` 交给 app-server；界面用官方的"Continue with ChatGPT"按钮，能列出、删掉几个账号的登录。工作台照这个做（`specs/console.md` 的"Codex 的登录"）
 
+- 2026-12-14 核对 [OpenAI 共享订阅错误处理](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)：遇到 `subscription_sharing_unsupported_capability` 按 `error.param` 区分，不重试原请求。仅 `input` 在负责人下一次明确操作时用新原生会话交接文字（0162），不换计费方式。
+
 ## 速度和编排：Claude 的 Fast、Ultracode，Codex 的快速档
 
 查于 2026-11-23。三项都在条款之内，能由负责人在对话里自己打开（0037）；都更花钱，新对话默认关，选框里停住时写明怎么多花（照下表）。

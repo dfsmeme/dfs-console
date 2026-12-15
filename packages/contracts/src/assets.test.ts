@@ -57,7 +57,7 @@ describe('素材', () => {
   })
 })
 
-describe('素材放进工程', () => {
+describe('素材放进项目', () => {
   it('默认放在给的目录下，按名字起文件名', () => {
     expect(defaultAssetPath({ name: 'r01.mov', ext: '.mov' }, 'hyperframe1/assets')).toBe('hyperframe1/assets/r01.mov')
     expect(defaultAssetPath({ name: '旁白 第一段.wav', ext: '.wav' }, 'remotion2/public/')).toBe(

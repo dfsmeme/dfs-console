@@ -64,7 +64,7 @@ describe('规则清理的标题', () => {
     expect(ruleTitle('  ', '新对话')).toBe('新对话')
   })
 
-  it('新对话的标题记来源是规则，改名记负责人，编排者开的给了标题记助手', async () => {
+  it('新会话的标题记来源是规则，改名记负责人，编排者开的给了标题记助手', async () => {
     const { thread } = await newThread('帮我看看 https://example.com/x')
     expect(thread).toMatchObject({ title: '看看 · example.com', titleSource: 'rule' })
     expect(conversations.rename(thread.id, '开场')).toMatchObject({ title: '开场', titleSource: 'owner' })

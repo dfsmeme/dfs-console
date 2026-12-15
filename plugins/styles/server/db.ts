@@ -6,7 +6,7 @@ export type Database = DatabaseSync
 
 export const DB_FILE = 'style-library.db'
 export const OLD_DB_FILE = 'prompts.db'
-const SCHEMA_VERSION = 4
+const SCHEMA_VERSION = 5
 
 const ADDED_COLUMNS = [
   { table: 'examples', column: 'counter', type: 'INTEGER NOT NULL DEFAULT 0' },
@@ -167,6 +167,22 @@ CREATE TABLE IF NOT EXISTS draft_files (
   kind TEXT NOT NULL,
   PRIMARY KEY (style_id, side, path)
 );
+CREATE TABLE IF NOT EXISTS item_favorites (
+  item_id TEXT PRIMARY KEY,
+  added_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS collection_items (
+  collection_id TEXT NOT NULL REFERENCES collections (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (collection_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS collection_items_by_item ON collection_items (item_id);
 CREATE INDEX IF NOT EXISTS original_sets_blob ON original_sets (blob);
 CREATE INDEX IF NOT EXISTS draft_files_blob ON draft_files (blob);
 CREATE INDEX IF NOT EXISTS drafts_cover ON drafts (cover);

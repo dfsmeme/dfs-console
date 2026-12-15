@@ -2,6 +2,7 @@ import { listSeparator } from '@dfs/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBoardCopy } from '../copy/lib/use-board'
 import { returnGate, stampGate } from './board-gates'
+import { eventsLost } from './event-socket'
 import { errorFailure, UNREACHABLE } from './failure'
 import { onHostHidden, onHostShown } from './host'
 import { useCopy } from './language'
@@ -97,7 +98,7 @@ export function useBoard<S extends { revision: number }>(source: BoardSource<S>)
 
   useEffect(() => {
     const ask = () => {
-      if (document.visibilityState === 'visible') void sourceRef.current.postRefresh().catch(() => {})
+      if (document.visibilityState === 'visible' && !eventsLost()) void sourceRef.current.postRefresh().catch(() => {})
     }
     const timer = setInterval(ask, REFRESH_MS)
     const back = () => {

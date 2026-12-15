@@ -41,13 +41,13 @@ describe('项目的工程', () => {
     expect(file.find('remotion', 'remotion')).toBeNull()
   })
 
-  it.runIf(REMOTION_ENGINE)('没有工程时写明三种原因，改了文件跟着变', () => {
+  it.runIf(REMOTION_ENGINE)('没有项目时写明三种原因，改了文件跟着变', () => {
     const changes: EnginesState[] = []
     const file = new ProjectEngineFile(root, '/b/', (state) => changes.push(state))
     expect(file.state()).toMatchObject({ project: null, problem: expect.stringContaining('没有 .dfs/project.json') })
     project({ id: 'p', engine: 'remotion', engineDir: 'gone' })
     file.refresh()
-    expect(changes.at(-1)).toMatchObject({ project: null, problem: '.dfs/project.json 写的工程目录 gone/ 不在' })
+    expect(changes.at(-1)).toMatchObject({ project: null, problem: '.dfs/project.json 写的项目目录 gone/ 不在' })
     project({ id: 'p', engine: 'flash', engineDir: 'gone' })
     file.refresh()
     expect(changes.at(-1)?.problem).toContain('不支持引擎 flash')
@@ -69,7 +69,7 @@ describe('项目的工程', () => {
   })
 })
 
-describe('指定工程目录', () => {
+describe('指定项目目录', () => {
   it('列出项目目录本身和子目录，标出像哪种引擎', () => {
     write('remotion2/package.json', REMOTION)
     write('hf/hyperframes.json')
@@ -85,11 +85,11 @@ describe('指定工程目录', () => {
     ])
   })
 
-  it.runIf(REMOTION_ENGINE)('没有工程时写一次 project.json，留着别的字段；有了以后不再改', async () => {
+  it.runIf(REMOTION_ENGINE)('没有项目时写一次 project.json，留着别的字段；有了以后不再改', async () => {
     write('remotion2/package.json', REMOTION)
     project({ id: 'p', title: '标题' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state()).toMatchObject({ canChoose: true, problem: '.dfs/project.json 里未写引擎和工程目录' })
+    expect(file.state()).toMatchObject({ canChoose: true, problem: '.dfs/project.json 里未写引擎和项目目录' })
     expect(await file.choose({ engine: 'remotion', dir: 'nope' })).toContain('没有 nope')
     expect(await file.choose({ engine: 'remotion', dir: 'remotion2' })).toBeNull()
     expect(JSON.parse(readFileSync(path.join(root, '.dfs/project.json'), 'utf8'))).toEqual({
@@ -99,7 +99,7 @@ describe('指定工程目录', () => {
       engineDir: 'remotion2',
     })
     expect(file.state().project).toMatchObject({ engine: 'remotion', dir: 'remotion2' })
-    expect(await file.choose({ engine: 'hyperframes', dir: '.' })).toContain('项目已有工程')
+    expect(await file.choose({ engine: 'hyperframes', dir: '.' })).toContain('项目已有项目目录')
   })
 
   it('写的目录不在时也能重新指定；没有项目文件时不写', async () => {
@@ -124,7 +124,7 @@ describe.runIf(!REMOTION_ENGINE)('发布版不带 Remotion', () => {
     expect(file.find('remotion', 'remotion')).toBeNull()
   })
 
-  it('指定工程目录时不能选 Remotion，HyperFrames 照常', async () => {
+  it('指定项目目录时不能选 Remotion，HyperFrames 照常', async () => {
     write('remotion2/package.json', REMOTION)
     write('hf/index.html')
     project({ id: 'p' })
@@ -136,7 +136,7 @@ describe.runIf(!REMOTION_ENGINE)('发布版不带 Remotion', () => {
 })
 
 describe('地址', () => {
-  it('工程的一段路径；入口跳到项目的工程，没有时跳到没有工程的页面', () => {
+  it('项目的一段路径；入口跳到项目的工程，没有时跳到没有项目的页面', () => {
     expect(enginePath({ engine: 'remotion', dir: '.' })).toBe('r/=2E/')
     expect(enginePath({ engine: 'hyperframes', dir: 'hf 1' })).toBe('h/hf=201/')
     expect(routeOf('/r/remotion/api/x?y=1')).toEqual({

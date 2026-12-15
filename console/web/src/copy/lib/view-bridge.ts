@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const viewBridgeCopy = bilingual({
   zh: {
-    notReady: '对话栏尚未就绪，请稍后发送',
+    notReady: '会话栏尚未就绪，请稍后发送',
     badRequest: '消息格式错误，未处理',
     openNotReady: '工作台尚未就绪，请稍后重试',
     linkRefused: '只能打开工作台里的地址',

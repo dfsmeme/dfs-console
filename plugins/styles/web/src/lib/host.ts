@@ -9,6 +9,7 @@ import {
   parseHostMessage,
   parseHostResponse,
   REF_DROPPED,
+  VIEW_CLOSE,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_MODAL_CHANGED,
@@ -16,6 +17,7 @@ import {
   VIEW_OPEN_LINK,
   VIEW_PAGE_ACTIONS,
   VIEW_PARAMS,
+  VIEW_PARAMS_CHANGED,
   VIEW_SIZE_CHANGED,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
@@ -192,6 +194,14 @@ export function reportHeight(element: HTMLElement) {
   observer.observe(element)
   post()
   return () => observer.disconnect()
+}
+
+export function closeInHost() {
+  window.parent.postMessage({ method: VIEW_CLOSE }, window.location.origin)
+}
+
+export function postViewParams(params: ViewParams) {
+  if (embedded) window.parent.postMessage({ method: VIEW_PARAMS_CHANGED, params: { params } }, window.location.origin)
 }
 
 export function useHostModal(open: boolean, onDismiss: (reason: ModalDismissReason) => void) {

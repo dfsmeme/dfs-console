@@ -10,11 +10,13 @@ import {
   parseHostMessage,
   parseHostResponse,
   REF_DROPPED,
+  VIEW_CLOSE,
   VIEW_COMPOSE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_PAGE_ACTIONS,
   VIEW_PARAMS,
+  VIEW_PARAMS_CHANGED,
   VIEW_PICK_DIRECTORY,
   VIEW_VISIBILITY,
   type ViewComposeRequest,
@@ -163,6 +165,14 @@ export function composeInHost(params: ViewComposeRequest['params']) {
 
 export function openProjectEditor(projectId: string, path: string) {
   return openInHost({ plugin: EDITOR_PLUGIN_ID, project: projectId, params: { file: path } })
+}
+
+export function postViewParams(params: ViewParams) {
+  window.parent.postMessage({ method: VIEW_PARAMS_CHANGED, params: { params } }, window.location.origin)
+}
+
+export function closeInHost() {
+  window.parent.postMessage({ method: VIEW_CLOSE }, window.location.origin)
 }
 
 export function useHostModal(open: boolean, onDismiss: (reason: ModalDismissReason) => void) {

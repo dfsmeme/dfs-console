@@ -19,10 +19,10 @@ describe('撤销以后附带的说明', () => {
     expect(undoNoteText('用户撤销了上一轮。')).toBe('用户撤销了上一轮。')
   })
 
-  it('撤销以后对话里的一条写明几个文件回去了、插件里撤了什么', () => {
+  it('撤销以后会话里的一条写明几个文件回去了、插件里撤了什么', () => {
     expect(undoneNotice(2, [])).toBe('已撤销本轮：2 个文件已恢复到本轮开始前；下一条消息将告知助手')
-    expect(undoneNotice(0, [{ name: '分镜', summary: '加了 2 条分镜' }])).toBe(
-      '已撤销本轮：加了 2 条分镜已一并撤回；下一条消息将告知助手',
+    expect(undoneNotice(0, [{ name: '分镜', summary: '加了 2 个分镜' }])).toBe(
+      '已撤销本轮：加了 2 个分镜已一并撤回；下一条消息将告知助手',
     )
     expect(undoneNotice(0, [{ name: '分镜', summary: '分镜里的 A 开场、B' }])).toBe(
       '已撤销本轮：修改分镜已一并撤回；下一条消息将告知助手',

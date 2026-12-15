@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectMenuCopy = bilingual({
   zh: {
-    onlyProject: '只看这个项目的对话',
-    newThread: '在此项目新建对话',
+    onlyProject: '只看这个项目的会话',
+    newThread: '在此项目新建会话',
     allProjects: '打开全部项目',
     menu: (project: string) => `${project} 的菜单`,
   },

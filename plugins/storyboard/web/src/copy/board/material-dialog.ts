@@ -6,8 +6,7 @@ export const materialDialogCopy = bilingual({
     colonWhat: (what: string | number | null | undefined) => `：${what}`,
     change: '更换素材',
     link: '关联素材',
-    title: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
-      `第 ${value} 条的配图素材${value2}`,
+    title: (code: string, value2: string) => `配图素材 · ${code}${value2}`,
     prevHint: '上一个素材（←）',
     prev: '上一个素材',
     nextHint: '下一个素材（→）',
@@ -26,8 +25,7 @@ export const materialDialogCopy = bilingual({
     colonWhat: (what: string | number | null | undefined) => `: ${what}`,
     change: 'Change material',
     link: 'Link material',
-    title: (value: string | number | null | undefined, value2: string | number | null | undefined) =>
-      `Image materials of panel ${value}${value2}`,
+    title: (code: string, value2: string) => `Image materials · ${code}${value2}`,
     prevHint: 'Previous material (←)',
     prev: 'Previous material',
     nextHint: 'Next material (→)',

@@ -1,7 +1,7 @@
 {
   "agent/model.md": {
-    "zh": "4878c13d4d906648",
-    "en": "277442eb9fbad511"
+    "zh": "aec935ec1f14a469",
+    "en": "aed92e65d0d75db6"
   },
   "server/agent-text/context.ts": {
     "zh": "4e7d76d868e2dc57",
@@ -12,23 +12,31 @@
     "en": "9f35a59848486d74"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "13fd002909140e65",
-    "en": "cded7baa41ffbe34"
+    "zh": "276dd5e66ff86350",
+    "en": "8cc5e8d49e29075b"
+  },
+  "shared/agent-text/shot-card.ts": {
+    "zh": "85ae8d2596b2cf6c",
+    "en": "33ab831b07c01362"
   },
   "skills/shotlist-animatic/SKILL.md": {
-    "zh": "c07e17d57507f7d9",
-    "en": "3deb0eebd14482b8"
+    "zh": "938273b7655b2699",
+    "en": "dddd4e4b0c486499"
   },
   "skills/shotlist-design/SKILL.md": {
-    "zh": "3206d7bf9d0f19d9",
-    "en": "c1110289b4d2200b"
+    "zh": "11917e5aa34871fa",
+    "en": "e5153c278f967a30"
   },
   "web/src/agent-text/board/comments.ts": {
-    "zh": "18490a184c18e8d6",
-    "en": "3d12e5151d08206b"
+    "zh": "e04e93dc27ed29af",
+    "en": "92754153e5892833"
   },
   "web/src/agent-text/board/page.ts": {
-    "zh": "e0feb1a910f5ea39",
-    "en": "c01db6da327f278f"
+    "zh": "3aa4a632c5b24d68",
+    "en": "968604c25285ee9b"
+  },
+  "web/src/agent-text/board/refer.ts": {
+    "zh": "4d647bb7fb87dcc8",
+    "en": "b7507337f0df33e0"
   }
 }

@@ -119,7 +119,7 @@ describe('浏览到的目录没有子目录时', () => {
     expect(defaultHighlight(-1, empty)).toBe(0)
   })
 
-  it('选过的、还没读出来的、在筛选的、有子目录的、本身是视频工程的、没有上一级的都不默认高亮', () => {
+  it('选过的、还没读出来的、在筛选的、有子目录的、本身是视频项目的、没有上一级的都不默认高亮', () => {
     expect(defaultHighlight(2, empty)).toBe(2)
     expect(defaultHighlight(-1, { ...empty, listed: false })).toBe(-1)
     expect(defaultHighlight(-1, { ...empty, filtered: true })).toBe(-1)

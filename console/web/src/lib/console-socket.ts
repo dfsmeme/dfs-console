@@ -7,5 +7,8 @@ export function openConsoleSocket<T>(
   options: Omit<EventSocketOptions<T>, 'healthPath' | 'goneCode'>,
   env?: EventSocketEnv,
 ): Closable {
-  return openEventSocket<T>({ ...options, healthPath: SESSION_PATH, goneCode: THREAD_GONE_CLOSE_CODE }, env)
+  return openEventSocket<T>(
+    { requests: false, ...options, healthPath: SESSION_PATH, goneCode: THREAD_GONE_CLOSE_CODE },
+    env,
+  )
 }

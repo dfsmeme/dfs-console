@@ -1,12 +1,12 @@
+import { FavoriteMark, PickMark } from '@dfs/ui/components/card-marks'
 import { Badge } from '@dfs/ui/components/ui/badge'
-import { Card } from '@dfs/ui/components/ui/card'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
-import { useCopy } from '@dfs/ui/lib/language'
+import { useCopy, useLanguage } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { FileQuestion, Image as ImageIcon, Music, TriangleAlert, Video } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react'
 import { KindBadge } from '@/components/kind-badge'
 import { Waveform } from '@/components/waveform'
 import { assetFileUrl, editAsset, fetchWaveform, smallThumbnailUrl } from '@/lib/api'
@@ -14,8 +14,11 @@ import { formatBytes, formatDate, formatDay, formatDuration, formatPercent, form
 import type { RefDragProps } from '@/lib/ref-drag'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import { assetCardCopy } from '../copy/library/asset-card'
+import type { AssetMark } from './add-to-project'
 import { stemLength } from './name-stem'
+import { ProjectMark } from './project-bar'
 import { originText, projectTitle } from './project-name'
+import { thumbFit } from './thumb-fit'
 
 function useVisible<T extends Element>() {
   const ref = useRef<T>(null)
@@ -75,6 +78,7 @@ export function AssetVisual({
     )
   }
   const svg = asset.mimeType === 'image/svg+xml'
+  const fit = svg ? 'contain' : thumbFit(asset.width, asset.height)
   if ((asset.derived.thumbnail === 'ready' || svg) && !broken) {
     return (
       <img
@@ -84,10 +88,13 @@ export function AssetVisual({
         draggable={false}
         onError={() => setBroken(true)}
         className={cn(
-          'size-full object-cover',
-          svg && (small ? 'object-contain p-1' : 'object-contain p-3'),
+          'size-full',
+          fit === 'contain' ? 'object-contain' : 'object-cover',
+          fit === 'top' && 'mx-auto w-2/5 object-top',
+          svg && (small ? 'p-1' : 'p-3'),
           className,
         )}
+        data-thumb-fit={fit}
       />
     )
   }
@@ -198,72 +205,109 @@ export function NameEditor({ asset, onDone }: { asset: AssetItem; onDone: (saved
   )
 }
 
-export function AssetCard({
+export const AssetCard = memo(function AssetCard({
   asset,
+  height,
+  imageHeight,
   selected,
+  picking,
+  picked,
   showProject,
   projectNamesKnown,
+  mark,
   renaming,
-  onSelect,
+  onActivate,
   onRenamed,
   drag,
 }: {
   asset: AssetItem
+  height: number
+  imageHeight: number
   selected: boolean
+  picking: boolean
+  picked: boolean
   showProject: boolean
   projectNamesKnown: boolean
+  mark: AssetMark | null
   renaming: boolean
-  onSelect: (id: string) => void
+  onActivate: (asset: AssetItem, event: MouseEvent) => void
   onRenamed: (saved: AssetDetail | null) => void
   drag: RefDragProps | null
 }) {
+  useLanguage()
   const duration = formatDuration(asset.duration)
   const resolution = formatResolution(asset.width, asset.height)
   const project = originText(asset, projectNamesKnown)
   const projectHover = asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project
-  return (
-    <Card
-      render={renaming ? <div /> : <button type="button" />}
-      data-asset={asset.id}
-      {...{ [ASSET_MENU_ATTR]: asset.id }}
-      {...drag}
-      aria-pressed={renaming ? undefined : selected}
-      data-renaming={renaming || undefined}
-      onClick={renaming ? undefined : () => onSelect(asset.id)}
-      className="group min-w-0 cursor-pointer data-renaming:cursor-default overflow-hidden rounded-xl text-left outline-none transition-[box-shadow,border-color] before:rounded-[calc(var(--radius-xl)-1px)] hover:border-ring/40 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary/60 aria-pressed:ring-2 aria-pressed:ring-primary/60"
-    >
-      <div className="relative aspect-video w-full overflow-hidden border-b bg-muted">
+  const marked = picking ? picked : selected
+  const body = (
+    <>
+      <span
+        className="relative block w-full overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-ring group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/60"
+        style={{ height: imageHeight }}
+      >
         <AssetVisual asset={asset} />
-        <PreviewBadge asset={asset} />
+        {picking ? <PickMark picked={picked} className="absolute top-2 left-2" /> : <PreviewBadge asset={asset} />}
         {resolution ? <Overlay className="bottom-1.5 left-1.5 font-mono">{resolution}</Overlay> : null}
         {duration ? <Overlay className="right-1.5 bottom-1.5 font-mono">{duration}</Overlay> : null}
-      </div>
-      <div className="flex min-w-0 flex-col gap-1.5 px-3 py-2.5">
+      </span>
+      <span className="flex min-w-0 flex-col gap-1 px-0.5 pt-2">
         {renaming ? (
           <NameEditor asset={asset} onDone={onRenamed} />
         ) : (
-          <span className="truncate font-medium text-sm leading-5" title={asset.name}>
-            {asset.name}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={asset.name}>
+              {asset.name}
+            </span>
+            {asset.favorite ? <FavoriteMark /> : null}
           </span>
         )}
-        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+        <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
           <KindBadge kind={asset.kind} />
           <span className="ms-auto shrink-0 tabular-nums">{formatBytes(asset.size)}</span>
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-          <span className="shrink-0 tabular-nums" title={formatDate(asset.uploadedAt)}>
-            {formatDay(asset.uploadedAt)}
+        {renaming ? null : (
+          <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
+            <span className="shrink-0 tabular-nums" title={formatDate(asset.uploadedAt)}>
+              {formatDay(asset.uploadedAt)}
+            </span>
+            {showProject ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="min-w-0 truncate" title={projectHover} data-card-project>
+                  {project}
+                </span>
+              </>
+            ) : null}
+            {mark ? <ProjectMark mark={mark} className="ms-auto" /> : null}
           </span>
-          {showProject ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="min-w-0 truncate" title={projectHover} data-card-project>
-                {project}
-              </span>
-            </>
-          ) : null}
-        </span>
-      </div>
-    </Card>
+        )}
+      </span>
+    </>
   )
-}
+  const shared = {
+    'data-asset': asset.id,
+    [ASSET_MENU_ATTR]: asset.id,
+    'data-marked': marked || undefined,
+    style: { height },
+    className: 'group block w-full min-w-0 text-left outline-none',
+  }
+  if (renaming)
+    return (
+      <div {...shared} data-renaming>
+        {body}
+      </div>
+    )
+  return (
+    <button
+      type="button"
+      {...shared}
+      {...drag}
+      aria-pressed={marked}
+      onClick={(event) => onActivate(asset, event)}
+      className={cn(shared.className, 'cursor-pointer', picking && 'select-none')}
+    >
+      {body}
+    </button>
+  )
+})

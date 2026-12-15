@@ -17,9 +17,9 @@ export function KindDot({ kind, className }: { kind: AssetKind; className?: stri
 
 export function KindBadge({ kind, className }: { kind: AssetKind; className?: string }) {
   return (
-    <Badge variant="outline" className={cn('gap-1.5 font-normal', className)} data-kind={kind}>
+    <Badge variant="outline" className={cn('min-w-0 shrink gap-1.5 font-normal', className)} data-kind={kind}>
       <KindDot kind={kind} />
-      {copyOf(ASSET_KIND_LABELS)[kind]}
+      <span className="truncate">{copyOf(ASSET_KIND_LABELS)[kind]}</span>
     </Badge>
   )
 }

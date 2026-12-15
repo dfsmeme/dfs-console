@@ -1,10 +1,256 @@
 @import "tailwindcss";
 @import "@dfs/ui/theme.css";
 @import "@dfs/ui/plugin-layout.css";
+@import "@dfs/ui/board.css";
 
 @custom-variant wide (@media (width >= 48rem));
 @custom-variant narrow (@media (width < 48rem));
 
 html {
   overflow: hidden;
+}
+
+.shot-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.shot-columns {
+  display: grid;
+  grid-template-columns: 68px var(--frame-row) minmax(0, 1fr) minmax(0, 1.15fr) 52px;
+  column-gap: 16px;
+  padding-inline: 12px;
+}
+.shot-head {
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  background: var(--background);
+}
+.shot-row {
+  scroll-margin-block: 38px 8px;
+}
+.shot-row[data-segment]:not([data-mode="grid"] *)::after {
+  content: "";
+  position: absolute;
+  inset-block: -1px;
+  inset-inline-start: var(--segment-line, 84px);
+  width: 2px;
+  background: color-mix(in srgb, var(--foreground) 38%, transparent);
+  pointer-events: none;
+}
+.shot-frame {
+  position: relative;
+}
+.shot-row[data-focused] .shot-frame [data-testid="frame"] {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+.shot-zoom {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  z-index: 10;
+  opacity: 0;
+}
+.shot-zoom:focus-visible,
+.shot-row:has(> [data-row-pick]:focus-visible) .shot-zoom {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .shot-row:hover .shot-zoom {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .shot-zoom:not(:focus-visible) {
+    pointer-events: none;
+  }
+}
+.shot-seconds {
+  text-align: end;
+}
+.shot-panel,
+.shot-gap,
+.shot-more,
+.shot-rest,
+[data-mode="compact"] .shot-effect,
+[data-mode="grid"] :is(.shot-head, .panel-start, .seam-open, .shot-motions, .shot-crosses, [data-testid="row-full"]) {
+  display: none;
+}
+
+.shot-row:not([data-full]) .shot-motions .line-clamp-3 {
+  -webkit-line-clamp: 1;
+  white-space: normal;
+}
+.shot-row:not([data-full]) [data-testid="row-motion"]:not(:has([data-testid="cell-editor"])) {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.shot-row:not([data-full]) .shot-effect {
+  max-width: 9rem;
+}
+[data-mode="list"] .shot-row {
+  padding-block: 6px;
+}
+[data-mode="list"] .shot-row:not([data-full]) [data-testid="row-motions"] {
+  gap: 4px;
+}
+[data-mode="list"]
+  .shot-row:not([data-full])
+  [data-testid="row-motion"]:nth-child(n + 5):not(:has([data-testid="cell-editor"])) {
+  display: none;
+}
+[data-mode="list"] .shot-row:not([data-full]) .shot-rest {
+  display: inline;
+}
+
+[data-mode="compact"] .shot-columns {
+  grid-template-columns: 112px var(--frame-compact) minmax(0, 1fr) minmax(0, 1fr) 52px;
+}
+[data-mode="compact"] {
+  --segment-line: 130px;
+}
+[data-mode="compact"] .shot-start,
+[data-mode="grid"] .shot-mark > * {
+  margin-inline-start: 0;
+}
+[data-mode="compact"] .shot-row {
+  padding-block: 4px;
+  align-items: center;
+}
+[data-mode="compact"] .shot-mark {
+  flex-direction: row;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  row-gap: 0;
+}
+[data-mode="compact"] .shot-row:not([data-full]) .line-clamp-3 {
+  -webkit-line-clamp: 1;
+  white-space: normal;
+}
+[data-mode="compact"]
+  .shot-row:not([data-full])
+  [data-testid="row-motion"]:not([data-lead], :has([data-testid="cell-editor"])) {
+  display: none;
+}
+[data-mode="compact"] .shot-row:not([data-full]) .shot-more {
+  display: inline;
+}
+
+[data-mode="grid"] .shot-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
+  gap: 8px;
+  padding-block: 8px 4px;
+}
+[data-mode="grid"] .shot-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "frame frame" "mark seconds" "voice voice" "panel panel";
+  align-content: start;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px;
+}
+[data-mode="grid"] .shot-row[data-segment] {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+[data-mode="grid"] .shot-row[data-focused] {
+  background: var(--accent);
+}
+[data-mode="grid"] .shot-frame {
+  grid-area: frame;
+  padding: 2px;
+}
+[data-mode="grid"] .shot-mark {
+  grid-area: mark;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 6px;
+}
+[data-mode="grid"] .shot-start {
+  display: none;
+}
+[data-mode="grid"] .shot-flags:not(:empty) {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: 14px;
+  inset-inline-start: 14px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--background);
+}
+[data-mode="grid"] .shot-mark .board-row-actions {
+  position: absolute;
+  inset-block-end: 6px;
+  inset-inline-end: 6px;
+}
+[data-mode="grid"] .shot-seconds {
+  grid-area: seconds;
+}
+[data-mode="grid"] .shot-voice {
+  grid-area: voice;
+}
+[data-mode="grid"] .shot-voice > [data-clamp] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+}
+[data-mode="grid"] .shot-panel {
+  display: block;
+  grid-area: panel;
+  padding-inline-end: 24px;
+}
+[data-mode="grid"] .shot-gap {
+  display: flex;
+}
+
+@container (width >= 1200px) {
+  .shot-columns {
+    grid-template-columns: 68px var(--frame-row) minmax(0, 5fr) minmax(0, 9fr) 52px;
+  }
+  [data-mode="compact"] .shot-columns {
+    grid-template-columns: 112px var(--frame-compact) minmax(0, 5fr) minmax(0, 9fr) 52px;
+  }
+}
+
+@container (width < 700px) {
+  .shot-columns,
+  [data-mode="compact"] .shot-columns {
+    grid-template-columns: 62px var(--frame-row) minmax(0, 1fr) 44px;
+    column-gap: 10px;
+    padding-inline: 8px;
+  }
+  [data-mode="compact"] .shot-columns {
+    grid-template-columns: 62px var(--frame-compact) minmax(0, 1fr) 44px;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) {
+    --segment-line: 73px;
+  }
+  .shot-head > :nth-child(4) {
+    display: none;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) :is(.shot-mark, .shot-frame) {
+    grid-row: 1 / span 2;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-motions {
+    grid-column: 3;
+    grid-row: 2;
+  }
+  :is([data-mode="list"], [data-mode="compact"]) .shot-seconds {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  [data-mode="list"] .shot-row {
+    grid-template-rows: auto 1fr;
+    row-gap: 6px;
+  }
+  [data-mode="compact"] .shot-row {
+    row-gap: 0;
+  }
 }

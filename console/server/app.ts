@@ -1,6 +1,8 @@
 import { homedir, hostname } from 'node:os'
 import {
   ambientLanguage,
+  CardPreview,
+  CitationSource,
   COMPOSE_TEXT_LIMIT,
   COMPOSE_TITLE_LIMIT,
   copyOf,
@@ -73,6 +75,8 @@ import { type Database, transaction } from './db.ts'
 import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
 import { FileWriteError } from './file-writes.ts'
 import { type FilesRoutesDeps, mountFilesRoutes } from './files-routes.ts'
+import type { ProjectItems } from './items/project-items.ts'
+import { mountItemsRoutes } from './items/routes.ts'
 import type { MediaStore } from './media.ts'
 import { isLoopbackHost, type NativePicker } from './native-picker.ts'
 import type { Onboarding } from './onboarding.ts'
@@ -80,6 +84,7 @@ import { type Orchestrator, OrchestratorError } from './orchestrator/orchestrato
 import { type ConsumeFailure, consumePairingCode, issuePairingCode } from './pairing-codes.ts'
 import { pairingOffer } from './pairing-links.ts'
 import { HOST_PLATFORM } from './paths.ts'
+import { mountFileActionsRoutes } from './plugins/file-actions.ts'
 import type { PluginHost } from './plugins/host.ts'
 import type { ProjectCreator } from './project-creation.ts'
 import type { ProjectDeletion } from './project-deletion.ts'
@@ -88,7 +93,7 @@ import { ProjectError, type Projects, projectEngineOf } from './projects.ts'
 import { SettingError, type Settings } from './settings.ts'
 import type { Storage } from './storage.ts'
 import { agentInstructionsView, readAgentSources } from './threads/agent-instructions.ts'
-import { type Conversations, ThreadError, UNDO_KEEP_MESSAGE } from './threads/conversations.ts'
+import { type Conversations, RecoveryBlocked, ThreadError, UNDO_KEEP_MESSAGE } from './threads/conversations.ts'
 import { panelWindows } from './threads/link-instructions.ts'
 import { removedSkills, removeSkill, restoreSkill } from './threads/removed-skills.ts'
 import { threadExamples } from './threads/thread-examples.ts'
@@ -117,7 +122,8 @@ export interface AppDeps {
   hostName?: string
   desktop?: { switchToClient: () => void } | null
   updates?: UpdatesBridge | null
-  files?: Omit<FilesRoutesDeps, 'conversations'>
+  files?: Omit<FilesRoutesDeps, 'conversations' | 'changed'>
+  items?: ProjectItems
   titles?: Pick<ThreadTitles, 'retitle'>
 }
 
@@ -151,6 +157,8 @@ const Effort = z.string().trim().min(1).max(40).nullable()
 const TraitFields = { effort: Effort.optional(), fast: z.boolean().optional(), ultracode: z.boolean().optional() }
 const UploadImage = z.object({ data: z.string().min(1).max(VIEW_IMAGE_BASE64_LIMIT), mimeType: ViewImageType })
 const HandoffCardInput = z.object({
+  source: CitationSource.optional(),
+  preview: CardPreview.optional(),
   title: z.string().trim().min(1).max(COMPOSE_TITLE_LIMIT),
   text: z.string().trim().min(1).max(COMPOSE_TEXT_LIMIT),
   pick: PickInfo.nullable().optional(),
@@ -187,7 +195,11 @@ const CreateThreadBody = z
   .refine(hasContent)
   .refine(withinImageLimit)
 const SendMessageBody = z
-  .object({ ...MessageFields, steer: z.boolean().optional() })
+  .object({
+    ...MessageFields,
+    steer: z.boolean().optional(),
+    recovery: z.object({ turnId: z.string().min(1), intent: z.enum(['continue', 'message']) }).optional(),
+  })
   .refine(hasContent)
   .refine(withinImageLimit)
 const SettingsBody = z
@@ -259,12 +271,14 @@ export function createApp({
   onboarding,
   updates = null,
   files,
+  items,
   titles,
 }: AppDeps) {
   const app = new Hono<AppEnv>().basePath('/api')
   const forgetFiles = (projectId: string) => {
     files?.seen.forget(projectId)
     files?.hub.forget(projectId)
+    items?.forgetFiles(projectId)
   }
 
   app.onError((error, c) => {
@@ -300,7 +314,14 @@ export function createApp({
   app.get('/health', (c) => c.json({ ok: true, name: 'console' }))
 
   if (climbs) mountClimbRoutes(app, climbs)
-  if (files) mountFilesRoutes(app, { ...files, conversations })
+  if (files)
+    mountFilesRoutes(app, {
+      ...files,
+      conversations,
+      changed: (projectId, moved) => items?.filesChanged(projectId, moved),
+    })
+  if (items) mountItemsRoutes(app, items)
+  mountFileActionsRoutes(app, { host, projects })
 
   app.get('/session', (c) => {
     const device = c.env.device as Device
@@ -669,10 +690,20 @@ export function createApp({
     return c.json(conversations.list(project.id))
   })
 
+  const withKnownSources = <T extends MessageFieldsBody>(body: T): T =>
+    items && body.cards
+      ? {
+          ...body,
+          cards: body.cards.map(({ source, ...card }) =>
+            source && items.locates(source) ? { ...card, source } : card,
+          ),
+        }
+      : body
+
   app.post('/projects/:id/threads', async (c) => {
     const body = CreateThreadBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).needMessage }, 400)
-    return c.json(await conversations.create(c.req.param('id'), body.data))
+    return c.json(await conversations.create(c.req.param('id'), withKnownSources(body.data)))
   })
 
   app.post('/hand-offs', async (c) => {
@@ -699,9 +730,14 @@ export function createApp({
   app.post('/threads/:id/messages', async (c) => {
     const body = SendMessageBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).emptyMessage }, 400)
-    const { steer, ...message } = body.data
-    const sent = await conversations.send(c.req.param('id'), message, { steer })
-    return c.json(sent satisfies SendMessageResponse)
+    const { steer, recovery, ...message } = body.data
+    try {
+      const sent = await conversations.send(c.req.param('id'), withKnownSources(message), { steer, recovery })
+      return c.json(sent satisfies SendMessageResponse)
+    } catch (error) {
+      if (error instanceof RecoveryBlocked) return c.json({ needsInput: error.message } satisfies SendMessageResponse)
+      throw error
+    }
   })
 
   app.post('/threads/:id/stop', async (c) => {

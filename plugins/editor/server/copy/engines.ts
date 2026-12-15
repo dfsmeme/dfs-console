@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const enginesCopy = bilingual({
   zh: {
     hasProject: (dir: string | number | null | undefined, PROJECT_FILE: string | number | null | undefined) =>
-      `项目已有工程 ${dir}，要换请改 ${PROJECT_FILE}`,
+      `项目已有项目目录 ${dir}，要换请改 ${PROJECT_FILE}`,
     problem: (value: string | number | null | undefined, problem: string | number | null | undefined) =>
       `${value}：${problem}`,
     noDir: (dir: string | number | null | undefined) => `项目目录下没有 ${dir} 这个目录`,

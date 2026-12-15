@@ -23,6 +23,7 @@ import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { itemsNotice } from '@dfs/plugin-server/items'
 import {
   isUnder,
   linkedPackageDir,
@@ -34,18 +35,21 @@ import {
 } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
-import { UPLOAD_OFFSET_HEADER } from '../shared/api.ts'
+import { UPLOAD_OFFSET_HEADER, UPLOAD_SENDER_HEADER } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
+import { Collector } from './collector.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
 import { DerivedFiles } from './derive.ts'
+import { SaveFiles } from './file-actions.ts'
 import { sendFile } from './files.ts'
 import { Frames, frameSize, frameWidth } from './frames.ts'
 import { HostClient } from './host-client.ts'
 import { Importer } from './importer.ts'
 import { Ingest } from './ingest.ts'
+import { KnownFiles } from './known-files.ts'
 import { LIST_LIMIT, Library } from './library.ts'
 import { createMcpHandler } from './mcp.ts'
 import { PLUGIN } from './plugin.ts'
@@ -55,9 +59,11 @@ import { ProjectNames } from './projects.ts'
 import { storeRender } from './renders.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { STORAGE_MOVING, StorageGate } from './storage.ts'
+import { STALE_PART_MS, sweepStaleParts } from './take-file.ts'
 import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
 import { drain, LOCAL_DEVICE, Uploads } from './uploads.ts'
+import { AssetUses } from './uses.ts'
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -108,6 +114,7 @@ const names = new ProjectNames({
   onLoaded: (known, requestedAt) => library.dropUnknownProjectRefs(known, requestedAt),
 })
 const hostClient = new HostClient({ hostUrl, token: pluginToken ?? null })
+const uses = new AssetUses({ host: hostClient, names })
 const derived = new DerivedFiles({
   cacheDir,
   storage: gate,
@@ -135,10 +142,13 @@ const transcriber = new Transcriber({
 })
 const ingest = new Ingest({ library, onAdded: (record) => derived.ensure(record) })
 const uploads = new Uploads({ db, gate, ingest, onEvent: (event) => events.publish(event) })
-const importer = new Importer({ gate, ingest, publish: (job) => events.publish({ type: 'import', job }) })
-const catalog = new Catalog({ library, derived, names, gate })
+const known = new KnownFiles({ db, library, gate })
+const collector = new Collector({ gate, ingest, known, library, dirOf: (projectId) => names.dirOf(projectId) })
+const importer = new Importer({ gate, ingest, known, publish: (job) => events.publish({ type: 'import', job }) })
+const catalog = new Catalog({ library, derived, names, gate, uses })
 
 library.onChange((revision) => events.publish({ type: 'library', revision }))
+library.onChange(itemsNotice({ hostUrl, token: pluginToken ?? null, projectId: null }))
 gate.onChange((moving) => events.publish({ type: 'storage', moving }))
 settings.onChange(() => derived.ensureAll(library.all()))
 
@@ -154,6 +164,11 @@ const eventSockets = new EventSockets({ events, snapshot })
 
 const handleApi = getRequestListener(
   createApp({
+    cachedWords: async (id) => {
+      const record = library.get(id)
+      const cached = record && (await transcriber.cached(record))
+      return cached?.sentences.flatMap((sentence) => sentence.words) ?? []
+    },
     catalog,
     library,
     derived,
@@ -172,11 +187,29 @@ const handleApi = getRequestListener(
     hosted: auth.mode === 'hosted',
     host: hostClient.available ? hostClient : undefined,
     publish: (event) => events.publish(event),
-    onProjectRemoved: () => names.invalidate(),
+    saveFiles: new SaveFiles(collector),
+    onProjectRemoved: () => {
+      names.invalidate()
+      events.publish({ type: 'library', revision: library.revision })
+    },
+    uses,
     deleteProject: (request) =>
-      assetsProjectDelete({ library, derived, gate, names, uploads, importing: () => importer.job }, request),
+      assetsProjectDelete(
+        {
+          library,
+          derived,
+          gate,
+          names,
+          uploads,
+          importing: () => importer.job,
+          collecting: (projectId) => collector.busy(projectId),
+          uses,
+        },
+        request,
+      ),
+    onTurnStopped: (threadId) => collector.turnStopped(threadId),
     storeRender: (projectId, request) =>
-      storeRender({ gate, ingest, library, briefOf: (id) => catalog.briefOf(id) }, projectId, request),
+      storeRender({ gate, ingest, known, library, briefOf: (id) => catalog.briefOf(id) }, projectId, request),
   }).fetch,
 )
 
@@ -187,10 +220,19 @@ const handleMcp =
           {
             find: (filter) =>
               catalog.list(
-                { project: filter.project, kind: filter.kind, query: filter.query, limit: LIST_LIMIT },
+                {
+                  project: filter.project,
+                  kind: filter.kind,
+                  query: filter.query,
+                  collection: filter.collection,
+                  favorite: filter.favorites,
+                  limit: LIST_LIMIT,
+                },
                 null,
               ),
+            collections: () => library.collections.list(),
             detail: (id) => catalog.detail(id),
+            uses: (id) => uses.view([id]),
             frames: async (id, times, width) => {
               const record = library.get(id)
               if (!record) return []
@@ -213,6 +255,16 @@ const handleMcp =
             transcribe: async (id, waitMs) => {
               const record = library.get(id)
               return record ? transcriber.view(record, waitMs) : null
+            },
+            save: {
+              inWorktree: async (threadId) => {
+                const thread = await hostClient.thread(threadId).catch(() => null)
+                return thread ? thread.worktree !== null : null
+              },
+              run: async (projectId, paths, threadId, waitMs) => {
+                const job = await collector.run(projectId, paths, threadId)
+                return (await collector.wait(job.id, waitMs)) ?? job
+              },
             },
             resolveProject: async (text) => {
               await names.refresh()
@@ -252,7 +304,14 @@ async function patchUpload(req: IncomingMessage, res: ServerResponse, id: string
     return sendJson(res, 200, body)
   }
   const device = req.headers[PLUGIN_DEVICE_HEADER]
-  const result = await uploads.append(id, offset, req, typeof device === 'string' && device ? device : LOCAL_DEVICE)
+  const sender = req.headers[UPLOAD_SENDER_HEADER]
+  const result = await uploads.append(
+    id,
+    offset,
+    req,
+    typeof device === 'string' && device ? device : LOCAL_DEVICE,
+    typeof sender === 'string' ? sender : null,
+  )
   const body: UploadPatchResponse = result.ok
     ? { ok: true, session: result.session, asset: result.record ? await catalog.itemOf(result.record) : null }
     : result
@@ -420,8 +479,14 @@ httpServer.listen(port, host, () => {
   console.log(copyOf(mainCopy).cacheDir(cacheDir))
   derived.ensureAll(library.all())
   if (!gate.moving) void uploads.sweep()
+  sweepParts()
   void names.refresh()
 })
+
+function sweepParts() {
+  void sweepStaleParts(gate).catch(() => {})
+}
+setInterval(sweepParts, STALE_PART_MS).unref()
 
 let stopping = false
 async function shutdown() {
@@ -430,7 +495,7 @@ async function shutdown() {
   eventSockets.close()
   transcriber.close()
   importer.cancel()
-  await Promise.allSettled([derived.close(), importer.whenIdle()])
+  await Promise.allSettled([derived.close(), collector.close(), importer.whenIdle()])
   await vite?.close().catch(() => {})
   httpServer.close()
   db.close()

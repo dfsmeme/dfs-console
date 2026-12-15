@@ -19,7 +19,7 @@ import { openWhileShown } from './while-shown'
 export type PendingApproval = Extract<ApprovalEvent, { state: 'pending' }>
 
 export type TimelineEntry =
-  | { key: string; kind: 'item'; itemId: string; turnId: string; item: ThreadItem }
+  | { key: string; kind: 'item'; at?: number; itemId: string; turnId: string; item: ThreadItem }
   | {
       key: string
       kind: 'approval'
@@ -129,6 +129,7 @@ class ThreadDraft {
       this.upsert({
         key: `item:${event.itemId}`,
         kind: 'item',
+        at: event.at,
         itemId: event.itemId,
         turnId: event.turnId,
         item: event.data,

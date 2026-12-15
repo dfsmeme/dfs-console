@@ -549,7 +549,16 @@ export class ThreadStore {
     return rows.map(toEvent).flatMap((event) => (event.kind === 'turn' ? [event] : []))
   }
 
-  setProviderSession(id: string, sessionId: string) {
+  latestFailureId(threadId: string) {
+    const row = this.#db
+      .prepare(
+        "SELECT item_id, json_extract(data, '$.body.type') AS type FROM events WHERE thread_id = ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ('started','failed','completed','interrupted') ORDER BY seq DESC LIMIT 1",
+      )
+      .get(threadId) as { item_id: string; type: string } | undefined
+    return row?.type === 'failed' ? row.item_id : undefined
+  }
+
+  setProviderSession(id: string, sessionId: string | null) {
     this.#db.prepare('UPDATE threads SET provider_session_id = ? WHERE id = ?').run(sessionId, id)
   }
 

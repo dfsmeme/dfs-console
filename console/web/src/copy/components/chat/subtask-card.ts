@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const subtaskCardCopy = bilingual({
   zh: {
     done: '已完成',
-    question: '等待回答',
+    question: '待回答',
     failed: '失败',
     interrupted: '已中断',
     cancelled: '已取消',

@@ -13,14 +13,14 @@ import {
 } from './console-links.ts'
 
 describe('工作台里能点的地址', () => {
-  it('对话里开一种窗口，按窗口键开的带键值，键值和参数都编码', () => {
+  it('会话里开一种窗口，按窗口键开的带键值，键值和参数都编码', () => {
     expect(threadViewLink('thr_1', { window: 'editor.viewer', key: 'remotion/public/a b.mp4' })).toBe(
       '/t/thr_1?tab=editor.viewer&key=remotion%2Fpublic%2Fa+b.mp4',
     )
     expect(threadViewLink('thr_1', { window: 'editor' })).toBe('/t/thr_1?tab=editor')
   })
 
-  it('插件不知道对话时用进工程的地址，定位参数放进 view', () => {
+  it('插件不知道会话时用进项目的地址，定位参数放进 view', () => {
     expect(projectViewLink('prj_1', { window: 'editor', params: { file: 'remotion/public/a.mp4' } })).toBe(
       '/p/prj_1?tab=editor&view=file%3Dremotion%252Fpublic%252Fa.mp4',
     )
@@ -29,7 +29,7 @@ describe('工作台里能点的地址', () => {
     )
   })
 
-  it('整页带工程和定位参数，都不给时就是整页', () => {
+  it('整页带项目和定位参数，都不给时就是整页', () => {
     expect(pageViewLink('assets', { params: { asset: 'ast_01' } })).toBe('/g/assets?view=asset%3Dast_01')
     expect(pageViewLink('assets', { project: 'prj_1' })).toBe('/g/assets?project=prj_1')
     expect(pageViewLink('assets')).toBe('/g/assets')

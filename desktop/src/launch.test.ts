@@ -1,5 +1,5 @@
 import { loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   busyLabel,
   dataDirOf,
@@ -47,6 +47,21 @@ describe('发布地址', () => {
     expect(updateFeedOf({ dfs: { edition: 'personal', updateFeed: 'https://example.com/latest' } }, true)).toBeNull()
     expect(updateFeedOf({ dfs: { edition: 'release' } }, true)).toBeNull()
   })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('换地址的环境变量只在开发构建、没打包时认', () => {
+    const env = { DFS_DEV_UPDATE_FEED: 'http://127.0.0.1:9013/releases/latest' }
+    const release = { dfs: { edition: 'release', updateFeed: 'https://example.com/latest' } }
+    expect(updateFeedOf({}, false, env)).toBeNull()
+    expect(updateFeedOf(release, true, env)).toBe('https://example.com/latest')
+    vi.stubEnv('DFS_BUILD_DEV_SHELL', '1')
+    expect(updateFeedOf({}, false, env)).toBe('http://127.0.0.1:9013/releases/latest')
+    expect(updateFeedOf(release, true, env)).toBe('https://example.com/latest')
+    expect(updateFeedOf({}, false, {})).toBeNull()
+  })
 })
 
 describe('data dir and port', () => {
@@ -82,8 +97,8 @@ describe('login shell PATH', () => {
 
 describe('busy state', () => {
   it('describes running and waiting conversations', () => {
-    expect(busyLabel({ running: 0, waiting: 0 })).toBe('没有对话在进行')
-    expect(busyLabel({ running: 2, waiting: 1 })).toBe('2 个对话在进行，1 个对话等待回应')
+    expect(busyLabel({ running: 0, waiting: 0 })).toBe('没有会话在进行')
+    expect(busyLabel({ running: 2, waiting: 1 })).toBe('2 个会话在进行，1 个会话等待回应')
   })
 
   it('asks before quitting only while a turn is running', () => {

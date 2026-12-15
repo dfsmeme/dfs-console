@@ -1,4 +1,4 @@
-import { copyOf, formatDateTime } from '@dfs/contracts'
+import { copyOf, formatDateTime, formatTime } from '@dfs/contracts'
 import { formatCopy } from '../copy/lib/format'
 
 const MINUTE = 60 * 1000
@@ -32,4 +32,16 @@ export function formatDate(time: number) {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function dayStart(time: number) {
+  const date = new Date(time)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+export function formatUpcoming(time: number, now = Date.now()) {
+  const days = Math.round((dayStart(time) - dayStart(now)) / DAY)
+  if (days <= 0) return formatTime(time)
+  if (days === 1) return copyOf(formatCopy).tomorrowAt(formatTime(time))
+  return formatDateTime(time, undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

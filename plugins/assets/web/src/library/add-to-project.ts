@@ -8,15 +8,20 @@ import {
   type PathTaken,
   type PullMethod,
   REFERENCES_DIR,
+  type RemoveProjectAssetResponse,
   referenceAssetPath,
 } from '@dfs/contracts'
 import { addToProjectCopy } from '../copy/library/add-to-project'
 
+type RemovedFile = Extract<RemoveProjectAssetResponse, { ok: true }>['file']
+
 export type PullState = 'pulling' | 'pulled' | { error: string }
 
-export type AddFlow =
-  | { step: 'form'; busy: boolean; error: string | null; taken: PathTaken | null }
-  | { step: 'done'; title: string; path: string; pull: PullState; method: PullMethod | null }
+export interface AddForm {
+  busy: boolean
+  error: string | null
+  taken: PathTaken | null
+}
 
 export interface PullEvent {
   path: string
@@ -25,10 +30,15 @@ export interface PullEvent {
   error: string | null
 }
 
-export type AddView = 'here' | 'form' | 'done'
+export interface Pull {
+  state: PullState
+  method: PullMethod | null
+}
 
-export const ADD_FORM: AddFlow = { step: 'form', busy: false, error: null, taken: null }
-export const ADD_BUSY: AddFlow = { step: 'form', busy: true, error: null, taken: null }
+export type AssetMark = 'added' | 'used'
+
+export const ADD_FORM: AddForm = { busy: false, error: null, taken: null }
+export const ADD_BUSY: AddForm = { busy: true, error: null, taken: null }
 
 export const BAD_PATH = (): string => copyOf(addToProjectCopy).badPath
 export const TAKEN_NOTE = (): string => copyOf(addToProjectCopy).pathTaken
@@ -42,29 +52,42 @@ export const REFERENCES_LABEL = (): string => copyOf(addToProjectCopy).reference
 
 const EXTRA_COPY: Record<PullMethod, boolean> = { reflink: false, link: false, copy: true, download: true }
 
-export function addFlowAfter(result: AddProjectAssetResponse, projectName: string | null): AddFlow {
-  if (!result.ok) {
-    if (result.taken) return { step: 'form', busy: false, error: null, taken: result.taken }
-    return { step: 'form', busy: false, error: result.error, taken: null }
-  }
-  const added = projectName ? copyOf(addToProjectCopy).addedTo(projectName) : copyOf(addToProjectCopy).addedHere
-  const listed = projectName ? copyOf(addToProjectCopy).alreadyIn(projectName) : copyOf(addToProjectCopy).alreadyHere
+export function formAfter(result: Extract<AddProjectAssetResponse, { ok: false }>): AddForm {
+  return result.taken
+    ? { busy: false, error: null, taken: result.taken }
+    : { busy: false, error: result.error, taken: null }
+}
+
+export function addedTitle(added: boolean, projectName: string | null) {
+  const copy = copyOf(addToProjectCopy)
+  if (added) return projectName ? copy.addedTo(projectName) : copy.addedHere
+  return projectName ? copy.alreadyIn(projectName) : copy.alreadyHere
+}
+
+export function removedNote(path: string, file: RemovedFile) {
+  return file === 'kept' ? copyOf(addToProjectCopy).fileKept(path) : null
+}
+
+export function pullOf(event: PullEvent): Pull {
   return {
-    step: 'done',
-    title: result.added ? added : listed,
-    path: result.path,
-    pull: result.pulled ? 'pulled' : 'pulling',
-    method: result.method ?? null,
+    state: event.pulled ? 'pulled' : { error: event.error ?? copyOf(addToProjectCopy).unknownReason },
+    method: event.method ?? null,
   }
 }
 
-export function pullAfter(flow: AddFlow, event: PullEvent): AddFlow {
-  if (flow.step !== 'done' || flow.pull !== 'pulling' || flow.path !== event.path) return flow
-  return {
-    ...flow,
-    pull: event.pulled ? 'pulled' : { error: event.error ?? copyOf(addToProjectCopy).unknownReason },
-    method: event.method ?? flow.method,
-  }
+export function assetMark(
+  id: string,
+  listed: ReadonlyMap<string, readonly string[]> | null,
+  used: ReadonlySet<string>,
+): AssetMark | null {
+  if (listed?.has(id)) return 'added'
+  return listed && used.has(id) ? 'used' : null
+}
+
+export function pathsByAsset(refs: readonly { assetId: string; path: string }[]) {
+  const paths = new Map<string, string[]>()
+  for (const ref of refs) paths.set(ref.assetId, [...(paths.get(ref.assetId) ?? []), ref.path])
+  return paths
 }
 
 export function pullNote(pull: PullState, method: PullMethod | null = null) {
@@ -75,12 +98,7 @@ export function pullNote(pull: PullState, method: PullMethod | null = null) {
 }
 
 export function takenQuestion(taken: PathTaken) {
-  return copyOf(addToProjectCopy).takenQuestion(taken.path, taken.renamed)
-}
-
-export function addView(flow: AddFlow, inProject: boolean, copying: boolean): AddView {
-  if (flow.step === 'done') return 'done'
-  return inProject && !copying ? 'here' : 'form'
+  return copyOf(addToProjectCopy).takenQuestion(taken.path)
 }
 
 export function addPathError(path: string) {
@@ -91,8 +109,8 @@ export function pathTakenNote(path: string, taken: ReadonlySet<string> | null) {
   return taken?.has(path) ? TAKEN_NOTE() : null
 }
 
-export function canAdd(flow: AddFlow, path: string, taken: ReadonlySet<string> | null) {
-  return flow.step === 'form' && !flow.busy && flow.taken === null && taken !== null && addPathError(path) === null
+export function canAdd(form: AddForm, path: string, taken: ReadonlySet<string> | null) {
+  return !form.busy && form.taken === null && taken !== null && addPathError(path) === null
 }
 
 export function chosenPlace(places: AssetPlacesResponse | null, dir: string | null): AssetPlace | null {

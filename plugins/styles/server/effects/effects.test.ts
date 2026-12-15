@@ -271,7 +271,7 @@ describe('整理效果的工具', () => {
     return { ...env, call, posted }
   }
 
-  it('存成效果：项目里的文件交进来当原件，开子对话（整理效果的场合）挂在这个对话下', async () => {
+  it('存成效果：项目里的文件交进来当原件，开子会话（整理效果的场合）挂在这个会话下', async () => {
     const { call, posted, library } = tools()
     const { result, text } = await call(SAVE_AS_EFFECT, {
       name: '标题弹入',
@@ -294,7 +294,7 @@ describe('整理效果的工具', () => {
     ])
   })
 
-  it('存成效果：项目外的相对路径不收；开不出子对话就不建', async () => {
+  it('存成效果：项目外的相对路径不收；开不出子会话就不建', async () => {
     const refused = tools()
     expect((await refused.call(SAVE_AS_EFFECT, { name: 'x', files: ['../x'], note: '' })).result.isError).toBe(true)
     const failing = tools(() => Response.json({ error: '子对话层数满了' }, { status: 409 }))

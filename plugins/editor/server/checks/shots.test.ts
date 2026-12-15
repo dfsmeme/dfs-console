@@ -16,8 +16,8 @@ const shot = (id: string, number: number, panels: string[]) => ({
 
 const panels: EditorBoard = {
   panels: [
-    { id: 'p1', name: '开场', voiceover: '', visual: '' },
-    { id: 'p2', name: '数字', voiceover: '', visual: '' },
+    { id: 'p1', name: '开场', voiceover: '', visual: '', lines: [] },
+    { id: 'p2', name: '数字', voiceover: '', visual: '', lines: [] },
   ],
   shots: [shot('s1', 1, ['p1']), shot('s2', 2, ['p1', 'p2']), shot('s3', 3, ['p2'])],
   motions: [],

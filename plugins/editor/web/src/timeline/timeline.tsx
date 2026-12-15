@@ -1,175 +1,96 @@
-import { copyOf, listSeparator } from '@dfs/contracts'
-import { Button } from '@dfs/ui/components/ui/button'
 import { ContextMenu, ContextMenuPopup } from '@dfs/ui/components/ui/context-menu'
 import { Progress, ProgressIndicator, ProgressTrack } from '@dfs/ui/components/ui/progress'
-import { Toggle } from '@dfs/ui/components/ui/toggle'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronsDownUp, Layers, Minus, Plus, Repeat } from 'lucide-react'
-import {
-  memo,
-  type SyntheticEvent,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
-import { Hint } from '@/components/hint'
+import { ChevronsDownUp, Layers, Maximize2, Minimize2, Minus, Plus, Repeat, TextSelect } from 'lucide-react'
+import { type SyntheticEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEditorSettings } from '@/lib/api'
-import { appUrl } from '@/lib/app-url'
-import { readStored, writeStored } from '@/lib/storage'
-import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import type { ProjectInfo } from '../../../shared/api'
+import { createValueStore, type ValueStore } from '@/lib/value-store'
+import type { MediaProject } from '../../../shared/api'
 import { timelineCopy } from '../copy/timeline/timeline'
 import type { FrameStore } from '../editor/frame-store'
-import { clockSpan, durationText } from '../editor/timecode'
-import { loopsText } from './actions'
 import { ClipMenuContent, type ClipMenuDeps } from './clip-menu'
 import { MENU_EDGE } from './clip-menu-model'
-import { type HeaderToggle, HeaderTools, type HeaderToolsProps, MEASURED_LEVELS, useToolsLevel } from './header-tools'
 import type { ItemsSnapshot } from './items-source'
-import { firstNewTrack, textWidth } from './labels'
+import { firstNewTrack } from './labels'
 import type { LoopRange } from './loop'
-import { type PublicMedia, publicMediaOf } from './media'
-import { ThumbnailTiles, type VisibleRange, WaveformView } from './media-views'
-import { PanelRuler, panelRulerHeight } from './panel-ruler'
-import {
-  type PanelSpan,
-  panelsOverlapping,
-  panelsText,
-  type RulerRow,
-  type RulerSegment,
-  type SegmentPlay,
-} from './panels'
-import { codeLocationOf, isSelectable, locationText, type Selected } from './references'
-import { playToggle, rulerCount } from './ruler-toggle'
-import { ScanProgress, ScanStats } from './scan-stats'
+import type { PublicMedia } from './media'
+import type { VisibleRange } from './media-views'
+import { Overview, type ViewWindow } from './overview'
+import { MotionRows, motionBlockHeight, motionRoom, PanelRuler, panelRulerHeight, RulerMenu } from './panel-ruler'
+import type { PanelSpan, RulerRow, RulerSegment, SegmentPlay } from './panels'
+import { RANGE_EDGE, RangeLayer } from './range-layer'
+import type { Selected } from './references'
+import { playToggle } from './ruler-toggle'
+import { type FrameRange, moveEdge, type RangeEdge, rangeBetween, snapFrame } from './time-range'
 import { TimeRuler } from './time-ruler'
+import { type TimelineTool, TimelineTools } from './timeline-tools'
 import { hideTip, showTip, TimelineTooltip } from './tooltip'
-import { activeItemAt, isReference, itemsInRange, type TimelineItem, type Track, type TrackKind } from './tracks'
+import { TrackRow, trackHeight } from './track-row'
+import type { Track } from './tracks'
 import { useClipMenu } from './use-clip-menu'
+import { noteMemory, readMemory } from './view-memory'
 import { rowOffsets, rowWindow, scrollWindow } from './viewport'
 import { clampZoom, fitPixelsPerFrame, fitRange, followScroll, wheelZoomFactor, zoomAround } from './zoom'
 
-const TIME_RULER_HEIGHT = 22
-const TOOLBAR_HEIGHT = 40
+const TIME_RULER_HEIGHT = 20
 const EMPTY_TEXT_HEIGHT = 40
-const SCROLLBAR_ROOM = 16
+const OVERVIEW_HEIGHT = 33
+const SCROLLBAR_ROOM = 12
 const ROW_STEP = 60
 const ROW_OVERSCAN = 120
 const THUMBNAIL_SETTLE_MS = 250
-const MIN_LABEL_WIDTH = 56
-const MAX_LABEL_WIDTH = 120
-const MAX_LISTED_NAMES = 6
+const LABEL_WIDTH = 60
+const NARROW_LABEL_WIDTH = 44
+const NARROW_VIEW = 480
+const DRAG_SLOP = 4
+const EDGE_SCROLL = 28
+const EDGE_STEP = 14
+const VIEW_SAVE_MS = 300
+const LOCAL_SECONDS = 12
 
-const TRACK_HEIGHT: Record<TrackKind, number> = {
-  sequence: 22,
-  image: 22,
-  video: 36,
-  audio: 28,
-}
-
-const KIND_BAR: Record<TrackKind, string | null> = {
-  sequence: 'before:bg-track-sequence/45',
-  video: 'before:bg-track-video/45',
-  image: 'before:bg-track-image/50',
-  audio: 'before:bg-track-audio/45',
-}
-
-const MIN_BAR_WIDTH = 16
-const SCAN_PERCENT_RESERVE = 52
-
-function clipTone(kind: TrackKind, active: boolean, width: number) {
-  const bar = width >= MIN_BAR_WIDTH ? KIND_BAR[kind] : null
-  return cn(
-    bar &&
-      "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-[3px] before:content-['']",
-    bar,
-    active ? 'border-primary/35 bg-[color-mix(in_oklab,var(--primary)_7%,var(--muted))]' : 'border-border bg-muted',
-  )
-}
-
-interface StoredView {
-  zoom: number | null
-}
-
-function storageKey(projectId: string, compositionId: string) {
-  return `dfs-editor:${projectId}:timeline:${compositionId}`
-}
-
-function readView(key: string): StoredView | null {
-  try {
-    const value = JSON.parse(readStored(key) ?? 'null') as { zoom?: unknown } | null
-    if (!value || typeof value !== 'object') return null
-    return { zoom: typeof value.zoom === 'number' && value.zoom > 0 ? value.zoom : null }
-  } catch {
-    return null
-  }
-}
-
-function trackLabelWidth(tracks: readonly Track[], rulerRows: readonly RulerRow[]) {
-  const ruler = rulerRows.reduce((max, row) => Math.max(max, textWidth(row.name) + 6), 0)
-  const widest = tracks.reduce((max, track) => Math.max(max, textWidth(track.label)), ruler)
-  return Math.min(MAX_LABEL_WIDTH, Math.max(MIN_LABEL_WIDTH, Math.ceil(widest) + 18))
-}
-
-function rangeText(from: number, to: number, fps: number) {
-  return copyOf(timelineCopy).spanDuration(clockSpan(from, to, fps), durationText((to - from) / fps))
-}
-
-function panelLine(panels: readonly PanelSpan[], from: number, to: number) {
-  const text = panelsText(panelsOverlapping(panels, from, to))
-  return text ? copyOf(timelineCopy).panel(text) : null
-}
-
-function itemDetail(item: TimelineItem, panels: readonly PanelSpan[], fps: number, roots: readonly string[]) {
-  const lines = [
-    `${rangeText(item.from, item.to, fps)}${item.loops ? copyOf(timelineCopy).loops(loopsText(item.loops)) : ''}`,
-  ]
-  const panel = panelLine(panels, item.from, item.to)
-  if (panel) lines.push(panel)
-  const location = codeLocationOf(item.at, roots)
-  if (location) lines.push(copyOf(timelineCopy).code(locationText(location)))
-  if (item.sound) lines.push(copyOf(timelineCopy).originalAudio)
-  else if (item.kind === 'video' && item.muted) lines.push(copyOf(timelineCopy).muted)
-  if (item.names.length > 1) {
-    const listed = item.names.slice(0, MAX_LISTED_NAMES).join(listSeparator())
-    lines.push(item.names.length > MAX_LISTED_NAMES ? copyOf(timelineCopy).listed(listed, item.names.length) : listed)
-  }
-  return lines.join('\n')
+export interface RevealRequest extends FrameRange {
+  nonce: number
 }
 
 export interface TimelineProps {
-  project: ProjectInfo
-  compositionId: string
+  project: MediaProject
+  memoryKey: string
   store: FrameStore
+  range: ValueStore<FrameRange | null>
+  selecting: boolean
+  onSelecting: (selecting: boolean) => void
   durationInFrames: number
+  ready?: boolean
   fps: number
   playing: boolean
   panels: PanelSpan[]
   rulerRows: RulerRow[]
   tracks: Track[]
-  scan: ItemsSnapshot
+  scan?: ItemsSnapshot | null
+  mediaOf: (src: string | null) => PublicMedia | null
   showAll: boolean
   play: SegmentPlay | null
   loopRange: LoopRange | null
   selectedKey: string | null
+  segmentKey: string | null
   pickedKeys?: ReadonlySet<string> | null
+  reveal: RevealRequest | null
+  toolsSlot: HTMLElement | null
   onSeek: (frame: number) => void
   onScrubStart: () => void
-  onScrubEnd: () => void
+  onScrubEnd: (gesture?: SyntheticEvent) => void
   onPlaySegment: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
+  onPickSegment: (segment: RulerSegment) => void
   onNoteSegment?: (segment: RulerSegment) => void
+  onLoopSelection: () => void
   onLoopRange: (range: LoopRange | null) => void
   onShowAll: (showAll: boolean) => void
   onSelect: (selected: Selected) => void
   onMenuSelect?: (selected: Selected) => void
   revealSelected?: boolean
   onContentHeight?: (height: number) => void
-  clipMenu?: ClipMenuDeps | null
+  clipMenu: ClipMenuDeps
 }
 
 interface Viewport {
@@ -180,74 +101,117 @@ interface Viewport {
   top: number
 }
 
+type Drag =
+  | { kind: 'seek'; pointer: number }
+  | { kind: 'edge'; pointer: number; edge: RangeEdge }
+  | { kind: 'range'; pointer: number; x: number; start: number; moved: boolean }
+
+function sameWindow(a: ViewWindow, b: ViewWindow) {
+  return a.full === b.full && Math.abs(a.from - b.from) < 0.01 && Math.abs(a.to - b.to) < 0.01
+}
+
+function swallowClick() {
+  const swallow = (event: Event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  window.addEventListener('click', swallow, { capture: true, once: true })
+  setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
+}
+
 export function Timeline(props: TimelineProps) {
   const copy = useCopy(timelineCopy)
-
-  const { project, compositionId, store, durationInFrames, fps, playing, panels, tracks, scan, play, loopRange } = props
-  const rulerRows = props.rulerRows
+  const { project, memoryKey, store, range, selecting, durationInFrames, fps, playing, panels, tracks, play } = props
+  const { rulerRows, loopRange, selectedKey, reveal } = props
+  const scan = props.scan ?? null
+  const loaded = props.ready ?? true
   const total = Math.max(1, durationInFrames)
-  const viewKey = storageKey(project.id, compositionId)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
-  const clipMenuDeps = props.clipMenu ?? null
-  const clipMenu = useClipMenu(scrollerRef, tracks, clipMenuDeps !== null, props.onMenuSelect ?? props.onSelect)
-  const [stored] = useState(() => readView(viewKey))
-  const [zoom, setZoom] = useState<number | null>(stored?.zoom ?? null)
+  const clipMenu = useClipMenu(scrollerRef, tracks, true, props.onMenuSelect ?? props.onSelect)
+  const [stored] = useState(() => readMemory(memoryKey))
+  const [zoom, setZoom] = useState<number | null>(stored.view?.zoom ?? null)
+  const localView = useRef(stored.view ?? stored.local)
   const pendingScroll = useRef<number | null>(null)
-  const playingRef = useRef(playing)
-  playingRef.current = playing
+  const restoredScroll = useRef(false)
+  const [view] = useState(() => createValueStore<ViewWindow>({ from: 0, to: total, full: true }, sameWindow))
 
-  const itemCount = useMemo(() => tracks.reduce((sum, track) => sum + track.items.length, 0), [tracks])
-  const offsets = useMemo(() => rowOffsets(tracks.map((track) => TRACK_HEIGHT[track.kind])), [tracks])
+  const topRows = useMemo(() => rulerRows.filter((row) => row.layer !== 'motion'), [rulerRows])
+  const motionRows = useMemo(() => rulerRows.filter((row) => row.layer === 'motion'), [rulerRows])
   const pickedKeys = props.pickedKeys ?? null
-  const labelWidth = trackLabelWidth(tracks, props.rulerRows)
-  const labelWidthRef = useRef(labelWidth)
-  labelWidthRef.current = labelWidth
-  const hasPanels = rulerRows.length > 0
-  const rulerHeight = panelRulerHeight(rulerRows)
-  const headerHeight = TIME_RULER_HEIGHT + rulerHeight
 
   const [viewport, setViewport] = useState<Viewport>({ width: 0, height: 0, left: 0, right: 0, top: 0 })
+  const labelWidth = viewport.width > 0 && viewport.width < NARROW_VIEW ? NARROW_LABEL_WIDTH : LABEL_WIDTH
+  const labelWidthRef = useRef(labelWidth)
+  labelWidthRef.current = labelWidth
+  const headerHeight = TIME_RULER_HEIGHT + panelRulerHeight(topRows)
   const viewWidth = Math.max(1, viewport.width - labelWidth)
   const fit = fitPixelsPerFrame(viewWidth, total)
   const pixelsPerFrame = zoom === null ? fit : clampZoom(zoom, fit)
-  const contentWidth = Math.ceil(total * pixelsPerFrame)
+  const contentWidth = zoom === null ? viewWidth : Math.ceil(total * pixelsPerFrame)
   const pixelsRef = useRef(pixelsPerFrame)
   pixelsRef.current = pixelsPerFrame
-  const [settledPixels, setSettledPixels] = useState(pixelsPerFrame)
+  const basis = `${total}:${viewport.width > 0}`
+  const [settled, setSettled] = useState({ basis, pixels: pixelsPerFrame })
+  const settledPixels = settled.basis === basis ? settled.pixels : pixelsPerFrame
+
+  const narrationCount = tracks.findIndex((track) => track.kind !== 'narration')
+  const leading = narrationCount < 0 ? tracks.length : narrationCount
+  const motionHeight = motionBlockHeight(motionRows, props.showAll, pixelsPerFrame)
+  const offsets = useMemo(
+    () =>
+      rowOffsets(
+        tracks.flatMap((_, index) => {
+          const height = trackHeight(tracks, index, props.showAll)
+          return index === leading ? [motionHeight, height] : [height]
+        }),
+      ),
+    [tracks, leading, motionHeight, props.showAll],
+  )
+  const rowOf = useCallback((track: number) => (track >= leading ? track + 1 : track), [leading])
 
   useEffect(() => {
-    const timer = setTimeout(() => setSettledPixels(pixelsPerFrame), THUMBNAIL_SETTLE_MS)
+    const timer = setTimeout(() => setSettled({ basis, pixels: pixelsPerFrame }), THUMBNAIL_SETTLE_MS)
     return () => clearTimeout(timer)
-  }, [pixelsPerFrame])
-
-  useEffect(() => {
-    writeStored(viewKey, JSON.stringify({ zoom } satisfies StoredView))
-  }, [viewKey, zoom])
+  }, [basis, pixelsPerFrame])
 
   const settings = useEditorSettings()
   const showThumbnails = settings?.timelineThumbnails ?? true
   const showWaveforms = settings?.timelineWaveforms ?? true
-  const staticBases = useMemo(() => [appUrl(project.staticPath), appUrl(project.originalStaticPath)], [project])
-  const mediaOf = useCallback(
-    (src: string | null) => publicMediaOf(src, staticBases, window.location.origin),
-    [staticBases],
-  )
   const roots = useMemo(() => [project.repoDir, project.remotionDir], [project.repoDir, project.remotionDir])
+
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saveView = useCallback(() => {
+    const scroller = scrollerRef.current
+    if (!scroller || scroller.clientWidth === 0 || !restoredScroll.current) return
+    const current =
+      zoomRef.current === null ? null : { zoom: zoomRef.current, left: scroller.scrollLeft / pixelsRef.current }
+    if (current) localView.current = current
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(
+      () => noteMemory(memoryKey, { view: current, local: localView.current }),
+      VIEW_SAVE_MS,
+    )
+  }, [memoryKey])
 
   const measure = useCallback(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
     const width = scroller.clientWidth
     const height = scroller.clientHeight
-    const { left, right } = scrollWindow(scroller.scrollLeft, Math.max(1, width - labelWidth))
+    const shown = Math.max(1, width - labelWidth)
+    const { left, right } = scrollWindow(scroller.scrollLeft, shown)
     const top = Math.floor(scroller.scrollTop / ROW_STEP) * ROW_STEP
+    const from = scroller.scrollLeft / pixelsRef.current
+    view.set({ from, to: Math.min(total, from + shown / pixelsRef.current), full: zoomRef.current === null })
     setViewport((prev) =>
       prev.width === width && prev.height === height && prev.left === left && prev.right === right && prev.top === top
         ? prev
         : { width, height, left, right, top },
     )
-  }, [labelWidth])
+  }, [labelWidth, total, view])
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
@@ -259,6 +223,8 @@ export function Timeline(props: TimelineProps) {
       frame = requestAnimationFrame(() => {
         frame = 0
         measure()
+        updatePlayhead.current()
+        saveView()
       })
     }
     const observer = new ResizeObserver(measure)
@@ -269,7 +235,7 @@ export function Timeline(props: TimelineProps) {
       observer.disconnect()
       scroller.removeEventListener('scroll', onScroll)
     }
-  }, [measure])
+  }, [measure, saveView])
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
@@ -279,16 +245,23 @@ export function Timeline(props: TimelineProps) {
     measure()
   })
 
-  const restoredScroll = useRef(false)
+  useEffect(() => {
+    zoomRef.current = zoom
+    measure()
+    saveView()
+  }, [zoom, measure, saveView])
+
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
-    if (restoredScroll.current || !scroller || viewport.width === 0) return
+    if (restoredScroll.current || !scroller || viewport.width === 0 || !loaded) return
     restoredScroll.current = true
-    if (zoom === null) return
-    scroller.scrollLeft = Math.max(0, store.get() * pixelsPerFrame - viewWidth * 0.25)
+    if (zoom === null || !stored.view) return
+    scroller.scrollLeft = stored.view.left * pixelsPerFrame
     measure()
-  }, [viewport.width, zoom, pixelsPerFrame, store, viewWidth, measure])
+  }, [viewport.width, zoom, pixelsPerFrame, stored, measure, loaded])
 
+  const playingRef = useRef(playing)
+  playingRef.current = playing
   const updatePlayhead = useRef(() => {})
   updatePlayhead.current = () => {
     const scroller = scrollerRef.current
@@ -296,95 +269,148 @@ export function Timeline(props: TimelineProps) {
     if (!scroller || !playhead) return
     const x = store.get() * pixelsRef.current
     playhead.style.transform = `translateX(${x}px)`
-    const view = scroller.clientWidth - labelWidthRef.current
-    playhead.style.visibility = x < scroller.scrollLeft - 1 || x > scroller.scrollLeft + view ? 'hidden' : 'visible'
-    if (!playingRef.current) return
-    const next = followScroll({ x, scrollLeft: scroller.scrollLeft, viewWidth: view })
+    const shown = scroller.clientWidth - labelWidthRef.current
+    playhead.style.visibility = x < scroller.scrollLeft - 1 || x > scroller.scrollLeft + shown ? 'hidden' : 'visible'
+    if (!playingRef.current || dragRef.current) return
+    const next = followScroll({ x, scrollLeft: scroller.scrollLeft, viewWidth: shown })
     if (next !== null) scroller.scrollLeft = next
   }
-
   useLayoutEffect(() => {
     updatePlayhead.current()
   })
-
   useEffect(() => store.subscribe(() => updatePlayhead.current()), [store])
 
   const applyView = useCallback(
     (next: { pixelsPerFrame: number; scrollLeft: number }) => {
       const nextZoom = next.pixelsPerFrame <= fit * 1.0001 ? null : next.pixelsPerFrame
       const scroller = scrollerRef.current
-      if (scroller && Math.abs(next.pixelsPerFrame - pixelsRef.current) < 1e-9) {
-        scroller.scrollLeft = next.scrollLeft
-        setZoom(nextZoom)
-        return
-      }
-      pendingScroll.current = next.scrollLeft
+      if (scroller && Math.abs(next.pixelsPerFrame - pixelsRef.current) < 1e-9) scroller.scrollLeft = next.scrollLeft
+      else pendingScroll.current = next.scrollLeft
       setZoom(nextZoom)
     },
     [fit],
   )
-
   const applyZoom = useCallback(
     (next: number, anchorX: number) => {
-      const scroller = scrollerRef.current
-      if (!scroller) return
-      applyView(
-        zoomAround({
-          pixelsPerFrame: pixelsRef.current,
-          nextPixelsPerFrame: next,
-          fit,
-          scrollLeft: scroller.scrollLeft,
-          anchorX,
-        }),
-      )
+      const scrollLeft = scrollerRef.current?.scrollLeft ?? 0
+      applyView(zoomAround({ pixelsPerFrame: pixelsRef.current, nextPixelsPerFrame: next, fit, scrollLeft, anchorX }))
     },
     [fit, applyView],
   )
-
   const zoomToRange = useCallback(
     (from: number, to: number) => applyView(fitRange(from, to, viewWidth, fit)),
     [viewWidth, fit, applyView],
   )
+  const toggleFull = () => {
+    if (zoom !== null) {
+      setZoom(null)
+      return
+    }
+    const local = localView.current
+    if (local && local.zoom > fit * 1.0001) {
+      applyView({ pixelsPerFrame: clampZoom(local.zoom, fit), scrollLeft: local.left * clampZoom(local.zoom, fit) })
+      return
+    }
+    const half = (LOCAL_SECONDS * fps) / 2
+    const middle = Math.min(Math.max(store.get(), half), Math.max(half, total - half))
+    zoomToRange(Math.max(0, middle - half), Math.min(total, middle + half))
+  }
 
-  const handlers = useRef(props)
-  handlers.current = props
+  const edges = useMemo(() => {
+    const found = new Set([0, total])
+    for (const row of rulerRows) for (const segment of row.segments) found.add(segment.from).add(segment.to)
+    for (const track of tracks)
+      if (track.kind === 'narration') for (const item of track.items) found.add(item.from).add(item.to)
+    return [...found]
+  }, [rulerRows, tracks, total])
+
+  const dragRef = useRef<Drag | null>(null)
+  const handlers = useRef({ ...props, edges, selecting })
+  handlers.current = { ...props, edges, selecting }
 
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
-    let dragging: number | null = null
+    let pointerX = 0
+    let scrolling = 0
     const frameAt = (clientX: number) => {
+      const x = clientX - scroller.getBoundingClientRect().left - labelWidthRef.current + scroller.scrollLeft
+      return Math.min(total, Math.max(0, Math.round(x / pixelsRef.current)))
+    }
+    const snapped = (clientX: number) =>
+      snapFrame(frameAt(clientX), [...handlers.current.edges, handlers.current.store.get()], pixelsRef.current)
+    const follow = () => {
+      const drag = dragRef.current
+      if (!drag) return
+      if (drag.kind === 'seek') handlers.current.onSeek(Math.min(total - 1, frameAt(pointerX)))
+      else if (drag.kind === 'range') {
+        if (!drag.moved) return
+        range.set(rangeBetween(drag.start, snapped(pointerX), total))
+      } else {
+        const current = range.get()
+        if (current) range.set(moveEdge(current, drag.edge, snapped(pointerX), total))
+      }
+    }
+    const edgeScroll = () => {
+      scrolling = 0
+      if (!dragRef.current) return
       const rect = scroller.getBoundingClientRect()
-      const x = clientX - rect.left - labelWidthRef.current + scroller.scrollLeft
-      return Math.min(total - 1, Math.max(0, Math.round(x / pixelsRef.current)))
+      const left = pointerX - rect.left - labelWidthRef.current
+      const right = rect.right - pointerX
+      const step = left < EDGE_SCROLL ? -EDGE_STEP : right < EDGE_SCROLL ? EDGE_STEP : 0
+      if (!step) return
+      const before = scroller.scrollLeft
+      scroller.scrollLeft += step
+      if (scroller.scrollLeft === before) return
+      follow()
+      scrolling = requestAnimationFrame(edgeScroll)
     }
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault()
-        const rect = scroller.getBoundingClientRect()
-        const anchorX = Math.max(0, event.clientX - rect.left - labelWidthRef.current)
-        applyZoom(pixelsRef.current * wheelZoomFactor(event.deltaY), anchorX)
-        return
-      }
-      if (event.shiftKey) {
+        const anchorX = event.clientX - scroller.getBoundingClientRect().left - labelWidthRef.current
+        applyZoom(pixelsRef.current * wheelZoomFactor(event.deltaY), Math.max(0, anchorX))
+      } else if (event.shiftKey) {
         event.preventDefault()
         scroller.scrollLeft += event.deltaY || event.deltaX
       }
     }
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return
-      const target = event.target as Element
-      if (!target.closest('[data-seek]') || target.closest('button,[data-no-seek]')) return
-      event.preventDefault()
-      dragging = event.pointerId
+    const begin = (event: PointerEvent, drag: Drag) => {
+      dragRef.current = drag
+      pointerX = event.clientX
       scroller.setPointerCapture(event.pointerId)
       hideTip()
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0 || dragRef.current) return
+      const target = event.target as Element
+      const pointer = event.pointerId
+      const edge = target.closest(`[${RANGE_EDGE}]`)?.getAttribute(RANGE_EDGE) as RangeEdge | null | undefined
+      if (edge) {
+        event.preventDefault()
+        ;(target.closest('[role="slider"]') as HTMLElement | null)?.focus()
+        begin(event, { kind: 'edge', pointer, edge })
+        return
+      }
+      const choosing = handlers.current.selecting || (event.shiftKey && event.pointerType === 'mouse')
+      if (choosing && target.closest('[data-seek]')) {
+        event.preventDefault()
+        begin(event, { kind: 'range', pointer, x: event.clientX, start: snapped(event.clientX), moved: false })
+        return
+      }
+      if (!target.closest('[data-seek]') || target.closest('button,[data-no-seek]')) return
+      event.preventDefault()
+      begin(event, { kind: 'seek', pointer })
       handlers.current.onScrubStart()
-      handlers.current.onSeek(frameAt(event.clientX))
+      follow()
     }
     const onPointerMove = (event: PointerEvent) => {
-      if (dragging === event.pointerId) {
-        handlers.current.onSeek(frameAt(event.clientX))
+      const drag = dragRef.current
+      if (drag?.pointer === event.pointerId) {
+        pointerX = event.clientX
+        if (drag.kind === 'range' && Math.abs(event.clientX - drag.x) > DRAG_SLOP) drag.moved = true
+        follow()
+        if (!scrolling) scrolling = requestAnimationFrame(edgeScroll)
         return
       }
       const tip = (event.target as Element).closest<HTMLElement>('[data-tip]')
@@ -392,10 +418,17 @@ export function Timeline(props: TimelineProps) {
       else hideTip()
     }
     const onPointerEnd = (event: PointerEvent) => {
-      if (dragging !== event.pointerId) return
-      dragging = null
+      const drag = dragRef.current
+      if (drag?.pointer !== event.pointerId) return
+      dragRef.current = null
+      cancelAnimationFrame(scrolling)
+      scrolling = 0
       if (scroller.hasPointerCapture(event.pointerId)) scroller.releasePointerCapture(event.pointerId)
-      handlers.current.onScrubEnd()
+      if (drag.kind === 'seek') handlers.current.onScrubEnd()
+      else if (drag.kind === 'range') {
+        swallowClick()
+        if (drag.moved) handlers.current.onSelecting(false)
+      }
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
     scroller.addEventListener('pointerdown', onPointerDown)
@@ -404,6 +437,7 @@ export function Timeline(props: TimelineProps) {
     scroller.addEventListener('pointercancel', onPointerEnd)
     scroller.addEventListener('pointerleave', hideTip)
     return () => {
+      cancelAnimationFrame(scrolling)
       scroller.removeEventListener('wheel', onWheel)
       scroller.removeEventListener('pointerdown', onPointerDown)
       scroller.removeEventListener('pointermove', onPointerMove)
@@ -411,107 +445,77 @@ export function Timeline(props: TimelineProps) {
       scroller.removeEventListener('pointercancel', onPointerEnd)
       scroller.removeEventListener('pointerleave', hideTip)
     }
-  }, [total, applyZoom])
+  }, [total, applyZoom, range])
 
   const visible = useMemo<VisibleRange>(
     () => ({ from: Math.max(0, viewport.left / pixelsPerFrame), to: viewport.right / pixelsPerFrame }),
     [viewport.left, viewport.right, pixelsPerFrame],
   )
 
-  const tracksHeight = offsets[offsets.length - 1] ?? 0
-  const rows = rowWindow(
-    offsets,
-    viewport.top - ROW_OVERSCAN,
-    viewport.top + ROW_STEP + Math.max(0, viewport.height - headerHeight) + ROW_OVERSCAN,
-  )
-  const scanning = scan.scanning
+  const scanning = scan?.scanning ?? false
+  const ready = loaded && (scan === null || (scan.stats !== null && !scanning))
+  const rowsHeight = tracks.length ? (offsets.at(-1) ?? 0) : motionHeight
   const contentHeight =
-    TOOLBAR_HEIGHT +
-    TIME_RULER_HEIGHT +
-    rulerHeight +
-    (tracks.length > 0 ? tracksHeight : EMPTY_TEXT_HEIGHT) +
-    SCROLLBAR_ROOM
+    headerHeight +
+    rowsHeight -
+    motionHeight +
+    motionRoom(motionRows, props.showAll) +
+    (tracks.length ? 0 : EMPTY_TEXT_HEIGHT) +
+    SCROLLBAR_ROOM +
+    OVERVIEW_HEIGHT
   const { onContentHeight } = props
-  const headerRef = useRef<HTMLDivElement>(null)
-  const keepRef = useRef<HTMLDivElement>(null)
-  const zoomRef = useRef<HTMLDivElement>(null)
-  const measuresRef = useRef<HTMLDivElement>(null)
-  const scannedOnce = scan.stats !== null
   useEffect(() => {
-    if (!scanning && scannedOnce) onContentHeight?.(contentHeight)
-  }, [scanning, scannedOnce, contentHeight, onContentHeight])
-  const emptyText = scanning ? copy.scanning : props.showAll ? copy.noSequence : copy.noMedia
-  const { selectedKey, onSelect } = props
-  const loopKey = loopRange?.key ?? null
-  const rowProps = {
-    store,
-    labelWidth,
-    contentWidth,
-    pixelsPerFrame,
-    settledPixels,
-    visible,
-    fps,
-    panels,
-    mediaOf,
-    showThumbnails,
-    showWaveforms,
-    pickedKeys,
-    selectedKey,
-    loopKey,
-    roots,
-    onSelect,
-  }
+    if (ready) onContentHeight?.(contentHeight)
+  }, [ready, contentHeight, onContentHeight])
+
+  const showRow = useCallback(
+    (track: number, smooth = false) => {
+      const scroller = scrollerRef.current
+      if (!scroller || track < 0) return
+      const top = offsets[rowOf(track)] ?? 0
+      const bottom = offsets[rowOf(track) + 1] ?? top
+      const room = scroller.clientHeight - headerHeight
+      const next =
+        top < scroller.scrollTop ? top : bottom > scroller.scrollTop + room ? Math.min(top, bottom - room) : null
+      if (next !== null) scroller.scrollTo({ top: next, behavior: smooth ? 'smooth' : 'auto' })
+    },
+    [offsets, rowOf, headerHeight],
+  )
+  const showSpan = useCallback(({ from, to }: FrameRange) => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const shown = scroller.clientWidth - labelWidthRef.current
+    const left = from * pixelsRef.current
+    const right = to * pixelsRef.current
+    const fits = right - left <= shown
+    if (
+      left >= scroller.scrollLeft &&
+      (fits ? right <= scroller.scrollLeft + shown : left <= scroller.scrollLeft + shown * 0.5)
+    )
+      return
+    scroller.scrollLeft = Math.max(0, fits ? left - Math.min(shown * 0.25, (shown - right + left) / 2) : left)
+  }, [])
 
   const revealed = useRef<{ key: string; squeezed: boolean } | null>(null)
   const squeezed = props.revealSelected ?? false
   useEffect(() => {
-    const scroller = scrollerRef.current
     const last = revealed.current
-    if (!scroller || !selectedKey || (last?.key === selectedKey && last.squeezed === squeezed)) return
-    const holds = (track: Track) => (track.items as readonly { key: string }[]).some((item) => item.key === selectedKey)
-    const track = tracks.find(holds)
-    if (!track) return
-    revealed.current = { key: selectedKey, squeezed }
-    const items: readonly { key: string; from: number; to: number }[] = track.items
-    const item = items.find((entry) => entry.key === selectedKey)
-    const index = tracks.findIndex(holds)
-    if (index >= 0) {
-      const top = offsets[index] ?? 0
-      const bottom = offsets[index + 1] ?? top
-      const viewHeight = scroller.clientHeight - headerHeight
-      if (top < scroller.scrollTop) scroller.scrollTop = top
-      else if (bottom > scroller.scrollTop + viewHeight) scroller.scrollTop = Math.min(top, bottom - viewHeight)
-    }
+    if (!selectedKey || (last?.key === selectedKey && last.squeezed === squeezed)) return
+    const index = tracks.findIndex((track) => track.items.some((item) => item.key === selectedKey))
+    const item = tracks[index]?.items.find((entry) => entry.key === selectedKey)
     if (!item) return
-    const view = scroller.clientWidth - labelWidthRef.current
-    const left = item.from * pixelsRef.current
-    const right = item.to * pixelsRef.current
-    if (right < scroller.scrollLeft || left > scroller.scrollLeft + view) {
-      scroller.scrollLeft = Math.max(0, left - view * 0.25)
-    }
-  }, [selectedKey, squeezed, tracks, offsets, headerHeight])
+    revealed.current = { key: selectedKey, squeezed }
+    showRow(index)
+    showSpan(item)
+  }, [selectedKey, squeezed, tracks, showRow, showSpan])
 
-  const toggles: HeaderToggle[] = []
-  if (!loopRange && hasPanels) {
-    const toggle = playToggle(rulerRows, play, store.get)
-    toggles.push({
-      id: 'loop-panel',
-      icon: <Repeat />,
-      label: toggle.label,
-      pressed: toggle.pressed,
-      title: toggle.title,
-      onClick: () => props.onPlaySegment(toggle.next(), true),
-    })
-  }
-  toggles.push({
-    id: 'show-all-tracks',
-    icon: <Layers />,
-    label: copy.expandAll,
-    pressed: props.showAll,
-    button: props.showAll ? { icon: <ChevronsDownUp />, label: copy.collapseOthers } : undefined,
-    title: props.showAll ? copy.collapseOthers : copy.expandAll,
-    onClick: () => toggleShowAll(),
-  })
+  useEffect(() => {
+    if (reveal && viewport.width > 0 && loaded) showSpan(reveal)
+  }, [reveal, viewport.width, loaded, showSpan])
+
+  useEffect(() => {
+    if (pickedKeys) showRow(tracks.findIndex((track) => track.items.some((item) => pickedKeys.has(item.key))))
+  }, [pickedKeys, tracks, showRow])
 
   const revealFrom = useRef<ReadonlySet<string> | null>(null)
   const toggleShowAll = () => {
@@ -521,130 +525,178 @@ export function Timeline(props: TimelineProps) {
   }
   useLayoutEffect(() => {
     const previous = revealFrom.current
-    const scroller = scrollerRef.current
-    if (!previous || !scroller || !props.showAll) return
-    revealFrom.current = null
+    if (!previous || !props.showAll) return
     const index = firstNewTrack(previous, tracks)
     if (index === null) return
-    const top = offsets[index] ?? 0
-    const bottom = offsets[index + 1] ?? top
-    if (top >= scroller.scrollTop && bottom <= scroller.scrollTop + scroller.clientHeight - headerHeight) return
-    scroller.scrollTo({ top, behavior: 'smooth' })
-  }, [tracks, offsets, props.showAll, headerHeight])
+    revealFrom.current = null
+    showRow(index, true)
+  }, [tracks, props.showAll, showRow])
 
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!scroller || !pickedKeys) return
-    const index = tracks.findIndex((track) => track.items.some((item) => pickedKeys.has(item.key)))
-    if (index < 0) return
-    const top = offsets[index] ?? 0
-    const bottom = offsets[index + 1] ?? top
-    const viewTop = scroller.scrollTop
-    const viewBottom = viewTop + scroller.clientHeight - headerHeight
-    if (top < viewTop) scroller.scrollTop = top
-    else if (bottom > viewBottom) scroller.scrollTop = Math.min(top, bottom - (scroller.clientHeight - headerHeight))
-  }, [pickedKeys, tracks, offsets, headerHeight])
-
-  const headerTools: HeaderToolsProps = {
-    loopLabel: loopRange?.label ?? null,
-    onStopLoop: () => props.onLoopRange(null),
-    toggles,
+  const { onPickSegment, onPlaySegment } = props
+  const loopTool = (): TimelineTool => {
+    if (loopRange)
+      return {
+        id: 'loop',
+        icon: <Repeat />,
+        label: copy.stopLoop(loopRange.label),
+        hint: copy.stopLoop(loopRange.label),
+        pressed: true,
+        rank: 2,
+        onClick: () => props.onLoopRange(null),
+      }
+    const toggle = playToggle(rulerRows, play, store.get)
+    return {
+      id: 'loop',
+      icon: <Repeat />,
+      label: toggle.pressed ? copy.stopLoop(toggle.label) : toggle.label,
+      hint: toggle.title,
+      pressed: toggle.pressed,
+      rank: 2,
+      onClick: () => (range.get() && !toggle.pressed ? props.onLoopSelection() : onPlaySegment(toggle.next(), true)),
+    }
   }
-  const toolsLevel = useToolsLevel(
-    { header: headerRef, keep: keepRef, zoom: zoomRef, measures: measuresRef },
-    scanning ? SCAN_PERCENT_RESERVE : 0,
+  const zoomIn = () =>
+    applyZoom(
+      pixelsPerFrame * 1.6,
+      Math.min(viewWidth, Math.max(0, store.get() * pixelsPerFrame - (scrollerRef.current?.scrollLeft ?? 0))),
+    )
+  const toolRun = useRef<Record<string, () => void>>({})
+  const toolList: TimelineTool[] = [
+    {
+      id: 'select-range',
+      icon: <TextSelect />,
+      label: copy.select,
+      hint: selecting ? copy.selecting : copy.select,
+      pressed: selecting,
+      labeled: true,
+      rank: 0,
+      onClick: () => props.onSelecting(!selecting),
+    },
+    ...(topRows.length || loopRange ? [loopTool()] : []),
+    {
+      id: 'show-all-tracks',
+      icon: props.showAll ? <ChevronsDownUp /> : <Layers />,
+      label: props.showAll ? copy.collapseOthers : copy.expandAll,
+      hint: props.showAll ? copy.collapseOthers : copy.expandAll,
+      rank: 5,
+      onClick: toggleShowAll,
+    },
+    {
+      id: 'zoom-out',
+      icon: <Minus />,
+      label: copy.zoomOut,
+      hint: copy.zoomOutHint,
+      rank: 3,
+      onClick: () => applyZoom(pixelsPerFrame / 1.6, viewWidth / 2),
+    },
+    { id: 'zoom-in', icon: <Plus />, label: copy.zoomIn, hint: copy.zoomInHint, rank: 4, onClick: zoomIn },
+    {
+      id: 'zoom-fit',
+      icon: zoom === null ? <Maximize2 /> : <Minimize2 />,
+      label: zoom === null ? copy.local : copy.fit,
+      hint: zoom === null ? copy.local : copy.fit,
+      labeled: true,
+      rank: 1,
+      onClick: toggleFull,
+    },
+  ]
+  toolRun.current = Object.fromEntries(toolList.map((tool) => [tool.id, tool.onClick]))
+  const toolsKey = toolList.map((tool) => `${tool.id}:${tool.pressed}:${tool.label}:${tool.hint}`).join('|')
+  const shownTools = useRef<{ key: string; tools: TimelineTool[] }>({ key: '', tools: [] })
+  if (shownTools.current.key !== toolsKey)
+    shownTools.current = {
+      key: toolsKey,
+      tools: toolList.map((tool) => ({ ...tool, onClick: () => toolRun.current[tool.id]?.() })),
+    }
+  const pan = useCallback((from: number) => {
+    if (scrollerRef.current) scrollerRef.current.scrollLeft = from * pixelsRef.current
+  }, [])
+
+  const shared = {
+    store,
+    play,
+    pickedKey: props.segmentKey,
+    pixelsPerFrame,
+    labelWidth,
+    contentWidth,
+    fps,
+    visible,
+    onPick: onPickSegment,
+    onZoom: zoomToRange,
+  }
+  const rowProps = {
+    store,
+    labelWidth,
+    contentWidth,
+    pixelsPerFrame,
+    settledPixels,
+    visible,
+    fps,
+    panels,
+    mediaOf: props.mediaOf,
+    showThumbnails,
+    showWaveforms,
+    pickedKeys,
+    selectedKey,
+    loopKey: loopRange?.key ?? null,
+    roots,
+    onSelect: props.onSelect,
+    onSeek: props.onSeek,
+  }
+  const rows = rowWindow(
+    offsets,
+    viewport.top - ROW_OVERSCAN,
+    viewport.top + ROW_STEP + Math.max(0, viewport.height - headerHeight) + ROW_OVERSCAN,
   )
+  const trackAt = (index: number) => {
+    const track = tracks[index]
+    const row = rowOf(index)
+    if (!track || row < rows.first || row >= rows.end) return null
+    return (
+      <div key={track.id} className="absolute inset-x-0" style={{ top: offsets[row] }}>
+        <TrackRow
+          track={track}
+          first={tracks[index - 1]?.label !== track.label}
+          height={trackHeight(tracks, index, props.showAll)}
+          {...rowProps}
+        />
+      </div>
+    )
+  }
+  const rangeProps = { range, pixelsPerFrame, fps, total, left: labelWidth }
 
   return (
-    <div className="@container flex h-full min-h-0 flex-col bg-background" data-testid="timeline">
-      <div
-        ref={headerRef}
-        className="relative flex h-10 shrink-0 items-center gap-2 overflow-hidden border-b px-4 text-xs whitespace-nowrap @md:gap-3"
-        data-tools-level={toolsLevel}
-        data-testid="timeline-header"
-      >
-        <div className="relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden @md:gap-3">
-          <div ref={keepRef} className="flex shrink-0 items-center gap-2 @max-[15rem]:hidden @md:gap-3">
-            <span className="hidden shrink-0 font-heading font-semibold text-sm @[26rem]:inline">{copy.timeline}</span>
-            {hasPanels ? <span className="text-muted-foreground tabular-nums">{rulerCount(rulerRows)}</span> : null}
-          </div>
-          {scanning ? (
-            <ScanProgress progress={scan.progress} />
-          ) : scan.stats ? (
-            <ScanStats tracks={tracks.length} items={itemCount} />
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <HeaderTools level={toolsLevel} live {...headerTools} />
-        </div>
-        <div ref={zoomRef} className="flex shrink-0 items-center gap-1">
-          <Hint label={copy.zoomOutHint}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={copy.zoomOut}
-              onClick={() => applyZoom(pixelsPerFrame / 1.6, viewWidth / 2)}
-            >
-              <Minus />
-            </Button>
-          </Hint>
-          <Hint label={copy.zoomInHint}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={copy.zoomIn}
-              onClick={() =>
-                applyZoom(
-                  pixelsPerFrame * 1.6,
-                  Math.max(0, store.get() * pixelsPerFrame - (scrollerRef.current?.scrollLeft ?? 0)),
-                )
-              }
-              data-testid="zoom-in"
-            >
-              <Plus />
-            </Button>
-          </Hint>
-          <Hint label={copy.fitHint}>
-            <Toggle
-              variant="outline"
-              size="sm"
-              className="ml-1"
-              pressed={zoom === null}
-              onPressedChange={() => setZoom(null)}
-              data-testid="zoom-fit"
-            >
-              {copy.fit}
-            </Toggle>
-          </Hint>
-        </div>
-        {scanning ? (
-          <Progress
-            value={Math.round(scan.progress * 100)}
-            className="pointer-events-none absolute inset-x-0 bottom-0 gap-0"
-            aria-label={copy.scanProgress}
-          >
-            <ProgressTrack className="h-0.5 rounded-none bg-transparent">
-              <ProgressIndicator className="bg-primary/60 duration-300" data-testid="scan-progress" />
-            </ProgressTrack>
-          </Progress>
-        ) : null}
-        <div
-          ref={measuresRef}
-          aria-hidden
-          inert
-          className="pointer-events-none invisible absolute top-0 left-0 flex h-full w-max flex-col"
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-testid="timeline">
+      <TimelineTools
+        slot={props.toolsSlot}
+        tools={shownTools.current.tools}
+        status={
+          scanning ? (
+            <span className="text-muted-foreground text-xs tabular-nums" data-testid="scan-status">
+              {Math.round((scan?.progress ?? 0) * 100)}%
+            </span>
+          ) : null
+        }
+      />
+      {scanning ? (
+        <Progress
+          value={Math.round((scan?.progress ?? 0) * 100)}
+          className="pointer-events-none absolute inset-x-0 top-0 z-40 gap-0"
+          aria-label={copy.scanProgress}
         >
-          {MEASURED_LEVELS.map((level) => (
-            <div key={level} data-measure={level} className="flex h-10 w-max shrink-0 items-center gap-1">
-              <HeaderTools level={level} live={false} {...headerTools} />
-            </div>
-          ))}
-        </div>
-      </div>
+          <ProgressTrack className="h-0.5 rounded-none bg-transparent">
+            <ProgressIndicator className="bg-primary/60 duration-300" data-testid="scan-progress" />
+          </ProgressTrack>
+        </Progress>
+      ) : null}
       <div
         ref={scrollerRef}
-        className="relative min-h-0 flex-1 overflow-auto select-none"
+        className={cn(
+          'relative min-h-0 flex-1 select-none overflow-auto',
+          selecting && 'cursor-crosshair touch-none [&_*]:cursor-crosshair!',
+        )}
         data-testid="timeline-scroll"
+        data-selecting={selecting || undefined}
       >
         <div className="relative" style={{ width: labelWidth + contentWidth, minHeight: '100%' }}>
           <div className="sticky top-0 z-20 bg-background">
@@ -662,309 +714,85 @@ export function Timeline(props: TimelineProps) {
                 width={contentWidth}
               />
             </div>
-            {hasPanels ? (
-              <PanelRuler
-                rows={rulerRows}
-                store={store}
-                play={play}
-                pixelsPerFrame={pixelsPerFrame}
-                labelWidth={labelWidth}
-                contentWidth={contentWidth}
-                viewWidth={viewWidth}
-                fps={fps}
-                visible={visible}
-                onSeek={props.onSeek}
-                onZoom={zoomToRange}
-                onPlay={props.onPlaySegment}
-                onNote={props.onNoteSegment}
-              />
-            ) : null}
+            {topRows.length ? <PanelRuler rows={topRows} {...shared} /> : null}
+            <RangeLayer {...rangeProps} handles />
           </div>
-          {tracks.length > 0 ? (
-            <div style={{ height: tracksHeight }} data-testid="timeline-tracks">
-              <div style={{ height: offsets[rows.first] ?? 0 }} />
-              {tracks.slice(rows.first, rows.end).map((track) => (
-                <TrackRow key={track.id} track={track} {...rowProps} />
-              ))}
-            </div>
-          ) : (
+          <div className="relative" style={{ height: rowsHeight }} data-testid="timeline-tracks">
+            {tracks.slice(0, leading).map((_, index) => trackAt(index))}
+            {motionRows.length ? (
+              <div className="absolute inset-x-0" style={{ top: offsets[leading] ?? 0 }}>
+                <MotionRows rows={motionRows} open={props.showAll} {...shared} />
+              </div>
+            ) : null}
+            {tracks.slice(leading).map((_, index) => trackAt(leading + index))}
+          </div>
+          {tracks.length ? null : (
             <div
-              className={cn('sticky left-0 px-3 py-3 text-xs text-muted-foreground', WRAP_AT_PUNCTUATION)}
-              style={{ width: Math.min(viewport.width, labelWidth + contentWidth) }}
+              className="sticky left-0 w-max max-w-full px-3 py-3 text-muted-foreground text-xs"
               data-testid="timeline-empty"
             >
-              {emptyText}
+              {scanning ? copy.scanning : props.showAll ? copy.noSequence : copy.noMedia}
             </div>
           )}
+          <RangeLayer {...rangeProps} handles={false} />
           <div
             ref={playheadRef}
             className="pointer-events-none absolute top-0 bottom-0 z-30 w-px bg-primary"
             style={{ left: labelWidth }}
             data-testid="timeline-playhead"
           >
-            <div className="absolute -left-[4px] top-0 h-2 w-[9px] rounded-b-sm bg-primary" />
+            <div className="absolute top-0 -left-[4px] h-2 w-[9px] rounded-b-sm bg-primary" />
           </div>
         </div>
       </div>
+      <Overview
+        store={store}
+        view={view}
+        range={range}
+        rulerRows={rulerRows}
+        tracks={tracks}
+        total={total}
+        fps={fps}
+        width={Math.max(1, viewport.width - 16)}
+        onSeek={props.onSeek}
+        onScrubStart={props.onScrubStart}
+        onScrubEnd={props.onScrubEnd}
+        onPan={pan}
+      />
       <TimelineTooltip />
-      {clipMenuDeps ? (
-        <ContextMenu
-          open={clipMenu.menu !== null}
-          onOpenChange={(open) => {
-            if (!open) clipMenu.close()
-          }}
+      <RulerMenu
+        rows={rulerRows}
+        play={play}
+        onSeek={props.onSeek}
+        onPlay={onPlaySegment}
+        onNote={props.onNoteSegment}
+      />
+      <ContextMenu
+        open={clipMenu.menu !== null}
+        onOpenChange={(open) => {
+          if (!open) clipMenu.close()
+        }}
+      >
+        <ContextMenuPopup
+          anchor={clipMenu.menu?.anchor}
+          side="bottom"
+          align="start"
+          sideOffset={2}
+          collisionPadding={MENU_EDGE}
+          finalFocus={clipMenu.focusTarget}
+          className="w-60 max-w-[calc(100vw-1rem)]"
+          data-testid="clip-menu"
         >
-          <ContextMenuPopup
-            anchor={clipMenu.menu?.anchor}
-            side="bottom"
-            align="start"
-            sideOffset={2}
-            collisionPadding={MENU_EDGE}
-            finalFocus={clipMenu.focusTarget}
-            className="w-60 max-w-[calc(100vw-1rem)]"
-            data-testid="clip-menu"
-          >
-            {clipMenu.menu ? (
-              <ClipMenuContent
-                key={`${clipMenu.menu.item.key}:${clipMenu.menu.opened}`}
-                item={clipMenu.menu.item}
-                deps={clipMenuDeps}
-                inlineReason={clipMenu.menu.openedBy !== 'mouse'}
-              />
-            ) : null}
-          </ContextMenuPopup>
-        </ContextMenu>
-      ) : null}
-    </div>
-  )
-}
-
-interface RowProps {
-  store: FrameStore
-  labelWidth: number
-  contentWidth: number
-  pixelsPerFrame: number
-  settledPixels: number
-  visible: VisibleRange
-  fps: number
-  panels: readonly PanelSpan[]
-  mediaOf: (src: string | null) => PublicMedia | null
-  showThumbnails: boolean
-  showWaveforms: boolean
-  pickedKeys: ReadonlySet<string> | null
-  selectedKey: string | null
-  loopKey: string | null
-  roots: readonly string[]
-  onSelect: (selected: Selected) => void
-}
-
-function useActiveKey(store: FrameStore, items: readonly { key: string; from: number; to: number }[]) {
-  return useSyncExternalStore(
-    store.subscribe,
-    useCallback(() => activeItemAt(items, store.get())?.key ?? null, [items, store]),
-  )
-}
-
-function RowLabel({ label, count, active, width }: { label: string; count: number; active: boolean; width: number }) {
-  const copy = useCopy(timelineCopy)
-
-  return (
-    <div
-      className={cn(
-        'sticky left-0 z-10 flex shrink-0 items-center border-r bg-background px-3 text-[11px] whitespace-nowrap text-muted-foreground',
-        active &&
-          'text-foreground before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-muted-foreground/45',
-      )}
-      style={{ width }}
-      data-tip={label}
-      data-tip-detail={copy.clips(count)}
-      data-no-seek
-    >
-      {label}
-    </div>
-  )
-}
-
-function selectOnKey(event: React.KeyboardEvent, select: () => void) {
-  if (event.key !== 'Enter' && event.key !== ' ') return
-  event.preventDefault()
-  select()
-}
-
-const TrackRow = memo(function TrackRow({
-  track,
-  store,
-  labelWidth,
-  contentWidth,
-  pixelsPerFrame,
-  settledPixels,
-  visible,
-  fps,
-  panels,
-  mediaOf,
-  showThumbnails,
-  showWaveforms,
-  pickedKeys,
-  selectedKey,
-  loopKey,
-  roots,
-  onSelect,
-}: RowProps & { track: Track }) {
-  const activeKey = useActiveKey(store, track.items)
-  const height = TRACK_HEIGHT[track.kind]
-  const shown = itemsInRange(track.items, visible.from, visible.to)
-  return (
-    <div
-      className="flex border-b border-border/60"
-      style={{ height }}
-      data-track={track.id}
-      data-kind={track.kind}
-      data-active={activeKey ? true : undefined}
-    >
-      <RowLabel label={track.label} count={track.items.length} active={activeKey !== null} width={labelWidth} />
-      <div className="relative shrink-0" style={{ width: contentWidth }} data-seek>
-        {shown.map((item) => (
-          <Clip
-            key={item.key}
-            item={item}
-            height={height}
-            stickyLeft={labelWidth}
-            active={item.key === activeKey}
-            picked={pickedKeys?.has(item.key) ?? false}
-            selected={item.key === selectedKey}
-            looped={item.key === loopKey}
-            pixelsPerFrame={pixelsPerFrame}
-            settledPixels={settledPixels}
-            visible={visible}
-            fps={fps}
-            panels={panels}
-            roots={roots}
-            mediaOf={mediaOf}
-            showThumbnails={showThumbnails}
-            showWaveforms={showWaveforms}
-            onSelect={onSelect}
-          />
-        ))}
-      </div>
-    </div>
-  )
-})
-
-const Clip = memo(function Clip({
-  item,
-  height,
-  stickyLeft,
-  active,
-  picked,
-  selected,
-  looped,
-  pixelsPerFrame,
-  settledPixels,
-  visible,
-  fps,
-  panels,
-  roots,
-  mediaOf,
-  showThumbnails,
-  showWaveforms,
-  onSelect,
-}: {
-  item: TimelineItem
-  height: number
-  stickyLeft: number
-  active: boolean
-  picked: boolean
-  selected: boolean
-  looped: boolean
-  pixelsPerFrame: number
-  settledPixels: number
-  visible: VisibleRange
-  fps: number
-  panels: readonly PanelSpan[]
-  roots: readonly string[]
-  mediaOf: (src: string | null) => PublicMedia | null
-  showThumbnails: boolean
-  showWaveforms: boolean
-  onSelect: (selected: Selected) => void
-}) {
-  const copy = useCopy(timelineCopy)
-
-  const inner = height - 2
-  const selectable = isSelectable(item)
-  const reference = isReference(item)
-  const media = useMemo(() => (reference ? mediaOf(item.src) : null), [reference, item.src, mediaOf])
-  const thumbnails = media && item.kind === 'video' && showThumbnails
-  const waveform = media && item.kind === 'audio' && showWaveforms
-  const detail = useMemo(() => itemDetail(item, panels, fps, roots), [item, panels, fps, roots])
-  const left = item.from * pixelsPerFrame
-  const width = Math.max(1, (item.to - item.from) * pixelsPerFrame - 1)
-  const select = () => {
-    hideTip()
-    onSelect({ kind: 'reference', item })
-  }
-  const interactive = selectable
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        'aria-label': copyOf(timelineCopy).itemLabel(item.kind, item.label),
-        'data-no-seek': true,
-        onClick: select,
-        onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => selectOnKey(event, select),
-      }
-    : {}
-  return (
-    <div
-      className={cn(
-        'absolute top-px overflow-clip rounded-sm border text-[11px] leading-[16px] text-foreground',
-        clipTone(item.kind, active, width),
-        selectable &&
-          'cursor-pointer outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
-        (picked || selected) && 'z-[1] ring-2 ring-primary ring-offset-1 ring-offset-background',
-      )}
-      style={{ left, width, height: inner }}
-      data-tip={item.sound ? copy.videoSound(item.label) : item.label}
-      data-tip-detail={detail}
-      data-item={item.key}
-      data-active={active || undefined}
-      data-picked={picked || undefined}
-      data-selected={selected || undefined}
-      {...interactive}
-    >
-      {thumbnails || waveform ? (
-        <div className="pointer-events-none absolute inset-y-0 left-0">
-          {thumbnails ? (
-            <ThumbnailTiles
-              item={item}
-              media={media}
-              pixelsPerFrame={pixelsPerFrame}
-              settledPixelsPerFrame={settledPixels}
-              visible={visible}
-              height={inner - 2}
+          {clipMenu.menu ? (
+            <ClipMenuContent
+              key={`${clipMenu.menu.item.key}:${clipMenu.menu.opened}`}
+              item={clipMenu.menu.item}
+              deps={props.clipMenu}
+              inlineReason={clipMenu.menu.openedBy !== 'mouse'}
             />
           ) : null}
-          {waveform ? (
-            <WaveformView
-              item={item}
-              media={media}
-              pixelsPerFrame={pixelsPerFrame}
-              visible={visible}
-              height={inner - 2}
-            />
-          ) : null}
-        </div>
-      ) : null}
-      {width > 28 ? (
-        <span
-          className={cn(
-            'sticky inline-flex max-w-full items-center gap-1 px-1 whitespace-nowrap',
-            thumbnails ? 'rounded-br-sm bg-background/80' : '',
-          )}
-          style={{ left: stickyLeft }}
-        >
-          {looped ? <Repeat className="size-3 shrink-0 text-primary" /> : null}
-          <span className="truncate">{item.label}</span>
-        </span>
-      ) : null}
+        </ContextMenuPopup>
+      </ContextMenu>
     </div>
   )
-})
+}

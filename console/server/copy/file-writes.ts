@@ -17,8 +17,8 @@ export const fileWritesCopy = bilingual({
     busy: (name: string) => `「${name}」正被别的程序占用，关掉它再试`,
     crossDevice: '回收区和这个文件不在同一块盘上，不能移进回收区',
     noBatch: '回收区里没有这一批',
-    running: '这个工程有一轮正在进行，等它结束再改文件',
-    undoing: '这个工程正在撤销，等撤销完再改文件',
+    running: '这个项目有一轮正在进行，等它结束再改文件',
+    undoing: '这个项目正在撤销，等撤销完再改文件',
     restoredName: (name: string, ext: string) => `${name} (恢复)${ext}`,
   },
   en: {

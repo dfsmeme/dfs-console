@@ -431,7 +431,7 @@ describe('核对工程里已经有的文件', () => {
 })
 
 describe('旧的清单和 .gitignore', () => {
-  it('有 remotion/src/assets.json 的旧工程，打开时把它的行搬进项目的清单，路径照旧，之后不再读旧的', async () => {
+  it('有 remotion/src/assets.json 的旧项目，打开时把它的行搬进项目的清单，路径照旧，之后不再读旧的', async () => {
     rmSync(path.join(repo, '.dfs'), { recursive: true, force: true })
     write('remotion/src/assets.json', { assets: [{ id: R01, path: 'resources/rec/r01.mov', note: '旧的' }] })
     const state = await settled()
@@ -481,7 +481,7 @@ describe('旧的清单和 .gitignore', () => {
   })
 })
 
-describe('加进工程', () => {
+describe('加进项目', () => {
   it('默认放在项目的工程里引擎读素材的地方，写进清单（保留不认识的字段），拉下来再回', async () => {
     write('.dfs/assets.json', `{\n  "note": "手写的",\n  "assets": []\n}\n`)
     expect(await store.add({ assetId: R01 as never }, { wait: true })).toEqual({
@@ -598,5 +598,43 @@ describe('加进工程', () => {
     expect(JSON.parse(read('.dfs/assets.json'))).toEqual({
       assets: [{ id: VOICE, path: 'hyperframe1/assets/voice.wav' }],
     })
+  })
+})
+
+describe('移出项目', () => {
+  const ask = (assetId: string, repoPath: string) => store.remove({ assetId: assetId as never, path: repoPath })
+
+  it('去掉清单里的这一条，没改过的文件一起删，素材库的原文件和别的条目不动', async () => {
+    await store.add({ assetId: R01 as never, path: 'references/录屏/r01.mov' }, { wait: true })
+    await store.add({ assetId: VOICE as never, path: 'references/voice.wav' }, { wait: true })
+    expect(await ask(R01, 'references/录屏/r01.mov')).toEqual({
+      ok: true,
+      path: 'references/录屏/r01.mov',
+      file: 'deleted',
+    })
+    expect(exists('references/录屏/r01.mov')).toBe(false)
+    expect(readFileSync(files.get(R01)?.file ?? '', 'utf8')).toBe('录屏'.repeat(100))
+    expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([{ id: VOICE, path: 'references/voice.wav' }])
+    expect(read('references/voice.wav')).toBe('录音'.repeat(50))
+    expect(registered.at(-1)).toEqual([{ assetId: VOICE, path: 'references/voice.wav' }])
+    expect(read('.gitignore')).not.toContain('r01.mov')
+  })
+
+  it('改过的文件留着，没有文件时只去掉清单里的', async () => {
+    await store.add({ assetId: R01 as never, path: 'references/r01.mov' }, { wait: true })
+    rmSync(path.join(repo, 'references', 'r01.mov'))
+    write('references/r01.mov', '改过的')
+    expect(await ask(R01, 'references/r01.mov')).toMatchObject({ ok: true, file: 'kept' })
+    expect(read('references/r01.mov')).toBe('改过的')
+    write('.dfs/assets.json', { assets: [{ id: GONE, path: 'references/gone.mov' }] })
+    expect(await ask(GONE, 'references/gone.mov')).toMatchObject({ ok: true, file: 'missing' })
+    expect(JSON.parse(read('.dfs/assets.json'))).toEqual({ assets: [] })
+  })
+
+  it('清单里没有、素材对不上时不动', async () => {
+    await store.add({ assetId: R01 as never, path: 'references/r01.mov' }, { wait: true })
+    expect(await ask(VOICE, 'references/r01.mov')).toMatchObject({ ok: false })
+    expect(await ask(R01, 'references/other.mov')).toMatchObject({ ok: false })
+    expect(exists('references/r01.mov')).toBe(true)
   })
 })

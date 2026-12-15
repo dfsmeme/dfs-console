@@ -190,6 +190,8 @@ export function AddProjectDialog({ open, view, onOpenChange, onViewChange, home,
         onOpenChange(next)
         if (!next) setBrowseQuery(null)
       }}
+      data-add-project-dialog={view === 'browse' ? undefined : true}
+      data-directory-picker-dialog={view === 'browse' || undefined}
     >
       {view === 'root' ? (
         <RootView

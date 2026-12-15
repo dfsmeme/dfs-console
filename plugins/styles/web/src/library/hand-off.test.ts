@@ -109,7 +109,7 @@ const draft: DraftDetail = {
 }
 
 describe('让助手整理导入的交接卡片', () => {
-  it('写明风格 ID、原件几个文件多大，点名 skill 的「导入」；给工作台一句子对话停了时转告负责人的话', () => {
+  it('写明风格 ID、原件几个文件多大，点名 skill 的「导入」；给工作台一句子会话停了时转告负责人的话', () => {
     const card = curationHandoff(draft)
     expect(card.title).toBe('整理风格 · 深色粒子风')
     expect(card.stoppedNote).toBe(CURATION_STOPPED_NOTE())

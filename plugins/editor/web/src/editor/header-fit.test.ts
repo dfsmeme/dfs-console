@@ -57,7 +57,7 @@ function rightEdges(step: HeaderStep, widths: HeaderWidths, ranks: readonly numb
 }
 
 describe('headerSteps', () => {
-  it('drops the title and the composition meta, shortens the status, then turns buttons into icons one by one, then folds them into the menu', () => {
+  it('drops the title and the composition meta, shortens the status, then turns buttons into icons one by one, then folds them into the menu one by one', () => {
     expect(names({ title: true, composition: true, status: true, actions: 3 })).toEqual([
       'full',
       'untitled',
@@ -67,7 +67,8 @@ describe('headerSteps', () => {
       'labels-2',
       'labels-1',
       'labels-0',
-      'menu',
+      'menu-2',
+      'menu-1',
       'menu-all',
     ])
   })
@@ -95,7 +96,7 @@ describe('headerSteps', () => {
       ['quiet', false],
       ['labels-1', false],
       ['labels-0', true],
-      ['menu', true],
+      ['menu-1', true],
       ['menu-all', true],
     ])
   })
@@ -107,7 +108,7 @@ describe('actionLayout', () => {
     const at = (name: string) => actionLayout(steps.find((step) => step.name === name) as HeaderStep, RANKS)
     expect(at('labels-4').map((place) => place.labeled)).toEqual([false, true, true, true, true])
     expect(at('labels-1').map((place) => place.labeled)).toEqual([false, false, false, false, true])
-    expect(at('menu').map((place) => place.inline)).toEqual([false, false, false, false, true])
+    expect(at('menu-1').map((place) => place.inline)).toEqual([false, false, false, false, true])
     expect(at('menu-all').map((place) => place.inline)).toEqual([false, false, false, false, false])
   })
 
@@ -167,7 +168,7 @@ describe('fitHeader', () => {
     expect(fitted(full - 1)).toBe('named')
     expect(fitted(447)).toBe('labels-4')
     expect(fitted(300)).toBe('labels-0')
-    expect(fitted(200)).toBe('menu')
+    expect(fitted(200)).toBe('menu-1')
     expect(fitted(100)).toBe('menu-all')
   })
 

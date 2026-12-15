@@ -8,7 +8,7 @@ export const chatMenuCopy = bilingual({
     fileMissing: '工程中未找到此文件',
     fileGone: '此文件已不存在',
     fileIsDir: '目录无法在工作面板打开',
-    pluginsPending: '尚未读取到此工程的插件',
+    pluginsPending: '尚未读取到此项目的插件',
     noWindow: '没有窗口可打开此类文件',
     undoRunning: '助手正在工作，本轮结束后才能撤销',
     undoDone: '本轮已撤销',

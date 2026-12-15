@@ -28,7 +28,7 @@ export const antigravityCopy = bilingual({
     noModel: (model: string | number | null | undefined) => `agy 不支持模型 ${model}，请换用其他模型`,
     notStopped: 'agy 未停止',
     exited: 'agy acp 意外退出',
-    threadClosed: '对话已关闭',
+    threadClosed: '会话已关闭',
     noInitialize: 'agy acp 未响应 initialize',
     authTimeout: '检查 Antigravity 登录状态超时',
     checkFailed: '检查 Antigravity 状态失败，请点“重新检查”重试',

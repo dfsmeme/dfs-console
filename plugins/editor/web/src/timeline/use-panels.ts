@@ -5,12 +5,17 @@ import { type EditorBoard, PANELS_POLL_MS, type PanelsResponse } from '../../../
 import { type MotionMark, motionRows, motionSegments } from './motions'
 import { type CodeSpan, matchPanels, type PanelSpan, type RulerRow, rulerRows } from './panels'
 
+const PATIENCE = 3
+
 let board: EditorBoard | null = null
 let text = 'null'
 let stopped = false
 let timer: ReturnType<typeof setTimeout> | null = null
 let polling = 0
 let busy = false
+let settled = false
+let attempts = 0
+let misses = 0
 const listeners = new Set<() => void>()
 
 function publish(next: EditorBoard | null) {
@@ -21,19 +26,37 @@ function publish(next: EditorBoard | null) {
   for (const listener of listeners) listener()
 }
 
+function receive(next: EditorBoard | null) {
+  const worse = board !== null && (next === null || (next.shotsProblem !== null && board.shotsProblem === null))
+  misses = worse ? misses + 1 : 0
+  if (worse && misses < PATIENCE) return
+  misses = 0
+  publish(next)
+}
+
+function settle(known: boolean) {
+  attempts += 1
+  if (settled || !(known || attempts >= PATIENCE)) return
+  settled = true
+  for (const listener of listeners) listener()
+}
+
 async function poll() {
   timer = null
   busy = true
   try {
     const res = await fetch(appUrl('api/panels'), { cache: 'no-store' })
     const body = (await res.json()) as PanelsResponse
-    if (body.ok) publish(body.board)
+    if (body.ok) receive(body.board)
+    else if (body.retry) receive(null)
     else {
       publish(null)
-      stopped = !body.retry
+      stopped = true
     }
+    settle(body.ok || !body.retry)
   } catch {
-    publish(null)
+    receive(null)
+    settle(false)
   }
   busy = false
   if (polling > 0 && !stopped && timer === null) timer = setTimeout(poll, PANELS_POLL_MS)
@@ -61,6 +84,10 @@ export function useEditorBoard() {
   const visible = useHostVisible()
   useEffect(() => (visible ? startPolling() : undefined), [visible])
   return useSyncExternalStore(subscribe, () => board)
+}
+
+export function useBoardSettled() {
+  return useSyncExternalStore(subscribe, () => settled)
 }
 
 export function usePanelSpans(code: readonly CodeSpan[]): PanelSpan[] {

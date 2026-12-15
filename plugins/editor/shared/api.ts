@@ -263,11 +263,11 @@ export type ServerEvent =
   | { type: 'install'; status: InstallStatus }
   | { type: 'typecheck'; status: TypecheckStatus }
   | { type: 'package'; hash: string }
-  | { type: 'public'; files: Record<string, number> }
+  | { type: 'public'; files: Record<string, number>; sourceChanged?: boolean }
   | { type: 'source'; files: string[] }
   | { type: 'renders'; state: RendersState }
   | { type: 'frame-compression'; dir: string; status: CompressionStatus }
-  | { type: 'frame-public'; dir: string; files: Record<string, number> }
+  | { type: 'frame-public'; dir: string; files: Record<string, number>; sourceChanged?: boolean }
 
 export type ServerEventType = ServerEvent['type']
 

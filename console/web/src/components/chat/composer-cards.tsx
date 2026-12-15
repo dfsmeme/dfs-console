@@ -1,15 +1,19 @@
 import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
+import { uploadsPanelCopy } from '@dfs/ui/copy/components/uploads'
+import { type PickedFile, pickedFromInput } from '@dfs/ui/lib/pick-files'
+import { formatUploadPercent } from '@dfs/ui/lib/upload-format'
 import { cn } from '@dfs/ui/lib/utils'
-import { TriangleAlert, Upload, X } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { FileUp, Play, TriangleAlert, Upload, X } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type HandoffDraft, imageBudget, stackNotes } from '@/lib/handoff'
+import type { UploadDraft } from '@/lib/uploads/card-state'
+import { uploadCenter } from '@/lib/uploads/center'
 import { composerCardsCopy } from '../../copy/components/chat/composer-cards'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy } from '../../lib/language'
 import { formatBytes } from '../../lib/storage'
 import { HandoffCardView } from './handoff-card'
-import type { UploadDraft } from './use-file-receiver'
 
 function cardImages(card: HandoffDraft) {
   return card.images.map((image, index) => ({
@@ -34,6 +38,8 @@ function ComposerCard({
   const images = useMemo(() => cardImages(card), [card])
   return (
     <HandoffCardView
+      source={card.source}
+      preview={card.preview}
       title={card.title}
       text={card.text}
       images={images}
@@ -42,35 +48,139 @@ function ComposerCard({
       onRemove={onRemove}
       removeTitle={copy.removeCard}
       thumbnails={stacked ? 'open' : 'always'}
-      className="bg-muted"
+      className="bg-muted/50"
       bodyClassName="max-h-[min(12rem,30vh)]"
     />
   )
 }
 
-function UploadingCard({ upload, onCancel }: { upload: UploadDraft; onCancel: () => void }) {
+function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel: PanelCopy) {
+  switch (upload.status) {
+    case 'sending':
+      return panel.uploading(percent)
+    case 'reading':
+      return panel.reading
+    case 'verifying':
+      return panel.verifying
+    case 'paused':
+      return panel.paused
+    case 'problem':
+      return upload.error ?? panel.waiting
+    case 'stopped':
+      return copy.stopped(percent)
+    default:
+      return panel.waiting
+  }
+}
+
+type FileCopy = (typeof fileReceiverCopy)['zh']
+type PanelCopy = (typeof uploadsPanelCopy)['zh']
+
+function StoppedActions({ upload }: { upload: UploadDraft }) {
+  const panel = useCopy(uploadsPanelCopy)
+  const input = useRef<HTMLInputElement>(null)
+  const [saved, setSaved] = useState(true)
+  const [note, setNote] = useState<string | null>(null)
+  const batchId = upload.batchId
+  if (!batchId) return null
+  const resume = async () => {
+    const outcome = await uploadCenter.resumeSaved(batchId)
+    if (outcome.ok && outcome.matched > 0) return setNote(null)
+    setSaved(false)
+    setNote(panel.resumeFailed)
+  }
+  const pick = async (files: PickedFile[]) => {
+    const matched = await uploadCenter.resumeWith(batchId, files).catch(() => 0)
+    setNote(matched > 0 ? null : panel.notSameFile)
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 ps-8 pe-2 pb-2" data-upload-card-actions>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = pickedFromInput([...(event.currentTarget.files ?? [])])
+          event.currentTarget.value = ''
+          if (files.length) void pick(files)
+        }}
+      />
+      {upload.resumable && saved ? (
+        <Button size="xs" onClick={() => void resume()} data-upload-card-resume>
+          <Play />
+          {panel.continueUpload}
+        </Button>
+      ) : null}
+      <Button size="xs" variant="outline" onClick={() => input.current?.click()} data-upload-card-reselect>
+        <FileUp />
+        {panel.pickFilesAgain}
+      </Button>
+      {note ? (
+        <span role="status" className="text-destructive-foreground">
+          {note}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function UploadingCard({
+  upload,
+  onCancel,
+  onResume,
+}: {
+  upload: UploadDraft
+  onCancel: () => void
+  onResume: () => void
+}) {
   const copy = useCopy(fileReceiverCopy)
+  const panel = useCopy(uploadsPanelCopy)
 
   const fraction = upload.size ? Math.min(1, upload.sent / upload.size) : 0
-  const percent = `${Math.floor(fraction * 100)}%`
+  const percent = formatUploadPercent(fraction)
+  const moving = upload.status === 'sending' || upload.status === 'reading' || upload.status === 'verifying'
+  const held = upload.status === 'paused' || upload.status === 'stopped' || upload.status === 'problem'
   return (
     <section
       aria-label={upload.name}
-      data-upload-card
+      data-upload-card={upload.status}
       className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-muted text-xs"
     >
       <div className="flex min-w-0 items-start gap-0.5 p-1">
         <div className="flex min-w-0 flex-1 items-start gap-2 px-1.5 py-1">
-          <Upload aria-hidden className="mt-[3px] size-3.5 shrink-0 animate-pulse text-muted-foreground" />
+          <Upload
+            aria-hidden
+            className={cn('mt-[3px] size-3.5 shrink-0 text-muted-foreground', moving && 'animate-pulse')}
+          />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span title={upload.name} className="truncate font-medium text-[13px] text-foreground leading-5">
+            <span title={upload.name} className="truncate font-medium text-sm text-foreground leading-5">
               {upload.name}
             </span>
-            <span className="text-muted-foreground tabular-nums">
-              {copy.uploading(percent)} · {formatBytes(upload.size)}
+            <span
+              className={cn(
+                'tabular-nums',
+                upload.status === 'problem' ? 'text-warning-foreground' : 'text-muted-foreground',
+              )}
+            >
+              {statusText(upload, percent, copy, panel)} · {formatBytes(upload.size)}
             </span>
           </span>
         </div>
+        {upload.status === 'paused' ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onResume}
+            aria-label={panel.resume}
+            title={panel.resume}
+            className="text-muted-foreground"
+            data-upload-card-continue
+          >
+            <Play />
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="icon-xs"
@@ -82,6 +192,7 @@ function UploadingCard({ upload, onCancel }: { upload: UploadDraft; onCancel: ()
           <X />
         </Button>
       </div>
+      {upload.status === 'stopped' ? <StoppedActions upload={upload} /> : null}
       <div
         role="progressbar"
         aria-valuemin={0}
@@ -89,7 +200,10 @@ function UploadingCard({ upload, onCancel }: { upload: UploadDraft; onCancel: ()
         aria-valuenow={Math.floor(fraction * 100)}
         className="absolute inset-x-0 bottom-0 h-0.5 bg-border"
       >
-        <div className="h-full bg-primary transition-[width]" style={{ width: percent }} />
+        <div
+          className={cn('h-full transition-[width]', held ? 'bg-warning' : 'bg-primary')}
+          style={{ width: percent }}
+        />
       </div>
     </section>
   )
@@ -100,11 +214,13 @@ export function ComposerCards({
   uploads = [],
   onRemove,
   onCancelUpload,
+  onResumeUpload,
 }: {
   cards: HandoffDraft[]
   uploads?: UploadDraft[]
   onRemove: (card: HandoffDraft) => void
   onCancelUpload?: (key: string) => void
+  onResumeUpload?: (key: string) => void
 }) {
   const copy = useCopy(composerCardsCopy)
 
@@ -121,7 +237,7 @@ export function ComposerCards({
   }, [count])
 
   return (
-    <div className="flex cursor-auto flex-col gap-1.5 px-3 pt-3" data-composer-cards data-composer-select>
+    <div className="flex cursor-auto flex-col gap-1.5 px-2.5 pt-2.5" data-composer-cards data-composer-select>
       {notes.map((note) => (
         <p
           key={note.text}
@@ -140,7 +256,7 @@ export function ComposerCards({
       <ul
         ref={list}
         aria-label={copy.cardsLabel(count)}
-        className={cn('flex flex-col gap-1.5', count > 1 && 'max-h-[min(14.5rem,32vh)] overflow-y-auto')}
+        className={cn('flex flex-col gap-1.5', count > 1 && 'max-h-[min(12rem,21dvh)] overflow-y-auto')}
       >
         {cards.map((card, index) => (
           <li key={card.key} className="min-w-0">
@@ -154,7 +270,11 @@ export function ComposerCards({
         ))}
         {uploads.map((upload) => (
           <li key={upload.key} className="min-w-0">
-            <UploadingCard upload={upload} onCancel={() => onCancelUpload?.(upload.key)} />
+            <UploadingCard
+              upload={upload}
+              onCancel={() => onCancelUpload?.(upload.key)}
+              onResume={() => onResumeUpload?.(upload.key)}
+            />
           </li>
         ))}
       </ul>

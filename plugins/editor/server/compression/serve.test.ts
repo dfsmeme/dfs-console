@@ -47,12 +47,19 @@ describe('/static 给哪个文件', () => {
     utimesSync(file, past, past)
   }
 
-  async function start(holdMs = 10_000) {
+  async function start(holdMs = 10_000, findPreview?: (file: string) => Promise<string | null>) {
     manager = new CompressionManager({
       publicDir,
       cacheDir: path.join(root, 'cache'),
       config,
-      probe: async () => null,
+      findPreview,
+      probe: async (file) => ({
+        codec: 'h264',
+        pixelFormat: 'yuv420p',
+        width: 640,
+        height: 360,
+        alpha: file.endsWith('alpha.mov'),
+      }),
       encode,
       holdMs,
       statusIntervalMs: 0,
@@ -73,7 +80,7 @@ describe('/static 给哪个文件', () => {
       }
       await sendPublicFile(req, res, resolved, {
         original: url.searchParams.has('orig'),
-        compression: manager,
+        compression: url.searchParams.has('no-manager') ? null : manager,
         version: requestVersion(url.search),
       })
     })
@@ -102,6 +109,64 @@ describe('/static 给哪个文件', () => {
     await manager.close()
     await new Promise((resolve) => server.close(resolve))
     rmSync(root, { recursive: true, force: true })
+  })
+
+  it('远端选定的版本跨压制完成保持一致，原片、透明视频和别的路径不能借用该地址', async () => {
+    const file = path.join(root, 'preview.mp4')
+    writeFileSync(file, 'library video')
+    source('alpha.mov', 'alpha')
+    let lookups = 0
+    await start(100, async () => {
+      lookups++
+      return file
+    })
+    const [first, second] = await Promise.all([manager.videoVersions(), manager.videoVersions()])
+    expect(first).toEqual(second)
+    expect(lookups).toBe(1)
+    expect(Object.keys(first)).toEqual(['clips/a.mov'])
+    const v = first['clips/a.mov']
+    expect(v).toMatch(/^asset-/)
+    const url = `${base}clips/a.mov?v=${v}`
+    const head = await fetch(url, { method: 'HEAD', headers: REMOTE })
+    expect(head.headers.get('content-length')).toBe('13')
+    expect(head.headers.get('cache-control')).toBe('no-store')
+    expect(head.headers.get(COMPRESSED_HEADER)).toBe('borrowed')
+    const range = (start: number, end: number) => fetch(url, { headers: { ...REMOTE, range: `bytes=${start}-${end}` } })
+    expect(await (await range(0, 6)).text()).toBe('library')
+    expect((await fetch(url, { headers: LOCAL })).status).toBe(204)
+    expect((await fetch(`${url}&no-manager`, { headers: REMOTE })).status).toBe(204)
+    expect((await fetch(`${base}alpha.mov?v=${v}`, { headers: REMOTE })).status).toBe(204)
+    expect(await (await fetch(`${base}alpha.mov`, { headers: REMOTE })).text()).toMatch(/^alpha/)
+    expect(await (await fetch(`${url}&orig`, { headers: REMOTE })).text()).toMatch(/^original video/)
+    expect(manager.status().ready).toBe(0)
+    open()
+    await manager.whenIdle()
+    const after = await range(7, 12)
+    expect(after.status).toBe(206)
+    expect(after.headers.get('etag')).toBe(head.headers.get('etag'))
+    expect(await after.text()).toBe(' video')
+    const own = (await manager.videoVersions())['clips/a.mov']
+    expect(own).toMatch(/^editor-/)
+    expect(lookups).toBe(1)
+    const ownUrl = `${base}clips/a.mov?v=${own}`
+    expect(await (await fetch(ownUrl, { headers: REMOTE })).text()).toBe('compressed video')
+    writeFileSync(file, 'changed video')
+    expect((await range(0, 6)).status).toBe(204)
+    source('clips/a.mov', 'different')
+    expect((await fetch(ownUrl, { headers: REMOTE })).status).toBe(204)
+  })
+
+  it('借不到、接口失败和文件已删都照常等待，首次就绪能播', async () => {
+    source('missing.mov', 'missing')
+    source('error.mov', 'error')
+    await start(10000, async (file) => {
+      if (file.endsWith('error.mov')) throw new Error('offline')
+      return file.endsWith('missing.mov') ? path.join(root, 'missing.mp4') : null
+    })
+    expect(await manager.videoVersions()).toEqual({})
+    const waiting = fetch(`${base}clips/a.mov`, { headers: REMOTE })
+    open()
+    expect(await (await waiting).text()).toBe('compressed video')
   })
 
   it('本机的请求没压好时先给原文件，标上 pending', async () => {

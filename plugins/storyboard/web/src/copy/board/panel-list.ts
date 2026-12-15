@@ -2,8 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const panelListCopy = bilingual({
   zh: {
+    number: '序号',
     line: (value: string | number | null | undefined) => `第 ${value} 句`,
-    notes: (notesCount: string | number | null | undefined) => `有 ${notesCount} 条暂存的意见`,
+    notes: (notesCount: string | number | null | undefined) => `有 ${notesCount} 条未发送的意见`,
     missing: (itemsCount: string | number | null | undefined) => `缺 ${itemsCount} 项素材`,
     gone: '已不存在',
     unlinked: '未关联',
@@ -19,8 +20,9 @@ export const panelListCopy = bilingual({
     heads: ['口播', '画面描述', '配图素材', '备注'],
   },
   en: {
+    number: 'No.',
     line: (value: string | number | null | undefined) => `Line ${value}`,
-    notes: (notesCount: string | number | null | undefined) => `${notesCount} saved notes`,
+    notes: (notesCount: string | number | null | undefined) => `${notesCount} unsent notes`,
     missing: (itemsCount: string | number | null | undefined) => `Missing ${itemsCount} materials`,
     gone: 'No longer exists',
     unlinked: 'Not linked',
@@ -33,6 +35,6 @@ export const panelListCopy = bilingual({
     notes2: 'Notes',
     menuOf: (title: string | number | null | undefined) => `${title} menu`,
     addPanel: 'Add panel',
-    heads: ['Voiceover', 'Visual description', 'Image materials', 'Notes'],
+    heads: ['Voiceover', 'Visual', 'Media', 'Notes'],
   },
 })

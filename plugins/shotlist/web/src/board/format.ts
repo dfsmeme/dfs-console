@@ -1,3 +1,4 @@
+import { type CitationSource, SHOTLIST_PLUGIN_ID } from '@dfs/contracts'
 import type { MotionView, PanelMark, ScriptLineView, ShotListState, ShotView } from '../../../shared/api'
 
 export interface FoundShot {
@@ -19,11 +20,14 @@ export function lineMap(state: Pick<ShotListState, 'script'>) {
   return new Map(state.script.map((line) => [line.id, line]))
 }
 
-export function shotLines(lines: ReadonlyMap<string, ScriptLineView>, shot: Pick<ShotView, 'lines'>) {
-  return shot.lines.flatMap((id) => lines.get(id) ?? [])
+export function shotLines(lines: ReadonlyMap<string, ScriptLineView>, shot: Pick<ShotView, 'lines' | 'fragments'>) {
+  return shot.lines.flatMap((id, i) => {
+    const line = lines.get(id)
+    return line ? [{ ...line, text: shot.fragments[i] ?? '' }] : []
+  })
 }
 
-export function shotVoice(lines: ReadonlyMap<string, ScriptLineView>, shot: Pick<ShotView, 'lines'>) {
+export function shotVoice(lines: ReadonlyMap<string, ScriptLineView>, shot: Pick<ShotView, 'lines' | 'fragments'>) {
   return shotLines(lines, shot)
     .map((line) => line.text)
     .join('')
@@ -34,13 +38,13 @@ export function shotPanels(state: Pick<ShotListState, 'panels'>, shot: Pick<Shot
 }
 
 export function panelStarts(state: Pick<ShotListState, 'panels' | 'shots'>) {
-  const seen = new Set<string>()
+  let previous: string | undefined
   const starts = new Map<string, PanelMark>()
   for (const shot of state.shots) {
     const first = shot.panels[0]
-    const fresh = shot.panels.filter((id) => !seen.has(id))
-    for (const id of shot.panels) seen.add(id)
-    if (!first || !fresh.includes(first)) continue
+    const continued = first === previous
+    previous = shot.panels.at(-1)
+    if (!first || continued) continue
     const panel = state.panels.find((candidate) => candidate.id === first)
     if (panel) starts.set(shot.id, panel)
   }
@@ -61,10 +65,15 @@ export function lineIssue(shot: Pick<ShotView, 'lineState'>) {
 
 export function issueCount(state: ShotListState) {
   return (
+    state.emptyPanels.length +
     state.uncovered.length +
     state.shots.filter(lineIssue).length +
     state.seams.filter((seam) => seam.motions.length === 0).length +
     state.motions.filter((motion) => motion.span === null).length +
     state.shots.filter((shot) => !shot.lines.length && shot.seconds === null).length
   )
+}
+
+export function shotSource(id: string): CitationSource {
+  return { window: SHOTLIST_PLUGIN_ID, params: { shot: id } }
 }

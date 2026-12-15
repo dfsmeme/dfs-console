@@ -34,7 +34,7 @@ describe('previewMenuModel', () => {
       previewMenuModel({ playing: false, pickBlocker: null, momentBlocker: null, openedBy: 'mouse' }).map(
         (entry) => entry.label,
       ),
-    ).toEqual(['选中此处', '添加批注', '播放', '复制当前时间'])
+    ).toEqual(['选中此处', '添加意见', '播放', '复制当前时间'])
     expect(
       previewMenuModel({ playing: true, pickBlocker: null, momentBlocker: null, openedBy: 'touch' })[2]?.label,
     ).toBe('暂停')

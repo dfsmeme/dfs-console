@@ -2,20 +2,16 @@ import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { useCopy } from '@dfs/ui/lib/language'
-import { CircleCheck, MessageSquarePlus, Plus, X } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { saveOnEnter } from '@dfs/ui/lib/review'
+import { CircleCheck, Plus, X } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Hint } from '@/components/hint'
 import { errorText } from '@/lib/failure'
 import { embedded, NOT_EMBEDDED_MESSAGE } from '@/lib/host'
 import { insertPhrase } from '@/timeline/actions'
 import { noteBoxCopy } from '../copy/editor/note-box'
 
-type SendState =
-  | { kind: 'idle' }
-  | { kind: 'sending'; staging: boolean }
-  | { kind: 'composed' }
-  | { kind: 'staged' }
-  | { kind: 'failed'; error: string }
+type SendState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'saved' } | { kind: 'failed'; error: string }
 
 function focusUnlessTouch(element: HTMLTextAreaElement | null) {
   const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
@@ -32,8 +28,7 @@ export interface NoteBoxProps {
   status?: ReactNode
   extra?: ReactNode
   phrases?: readonly string[]
-  onSend: (request: string) => Promise<void>
-  onStage: (request: string) => Promise<void>
+  onSave: (request: string) => Promise<void>
   onClose: () => void
 }
 
@@ -47,8 +42,7 @@ export function NoteBox({
   status = null,
   extra = null,
   phrases = [],
-  onSend,
-  onStage,
+  onSave,
   onClose,
 }: NoteBoxProps) {
   const copy = useCopy(noteBoxCopy)
@@ -68,27 +62,21 @@ export function NoteBox({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const stageReason = blocked ?? (!text.trim() ? copy.needNote : null)
-  const reason = !embedded ? NOT_EMBEDDED_MESSAGE() : stageReason
+  const saveReason = blocked ?? (!text.trim() ? copy.needNote : null)
+  const reason = !embedded ? NOT_EMBEDDED_MESSAGE() : saveReason
 
-  const submit = async (staging: boolean) => {
+  const submit = async () => {
     const request = text.trim()
-    if (!request || blocked || send.kind === 'sending' || (!staging && !embedded)) return
-    setSend({ kind: 'sending', staging })
+    if (!request || blocked || send.kind === 'sending' || !embedded) return
+    setSend({ kind: 'sending' })
     try {
-      await (staging ? onStage : onSend)(request)
+      await onSave(request)
       setText('')
-      setSend({ kind: staging ? 'staged' : 'composed' })
+      setSend({ kind: 'saved' })
     } catch (error) {
-      const failed = staging ? copyOf(noteBoxCopy).stageFailed : copyOf(noteBoxCopy).fillFailed
+      const failed = copyOf(noteBoxCopy).saveFailed
       setSend({ kind: 'failed', error: failed(errorText(error)) })
     }
-  }
-
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    void submit(true)
   }
 
   const insert = (phrase: string) => {
@@ -106,11 +94,11 @@ export function NoteBox({
 
   let line: ReactNode
   if (send.kind === 'failed') line = <span className="text-destructive-foreground">{send.error}</span>
-  else if (send.kind === 'composed' || send.kind === 'staged')
+  else if (send.kind === 'saved')
     line = (
       <span className="inline-flex items-center gap-1 text-success-foreground" data-testid={`${testId}-sent`}>
         <CircleCheck className="size-3.5" />
-        {send.kind === 'staged' ? copy.staged : copy.filled}
+        {copy.saved}
       </span>
     )
   else if (!embedded) line = NOT_EMBEDDED_MESSAGE()
@@ -152,7 +140,8 @@ export function NoteBox({
           setText(event.target.value)
           if (send.kind !== 'sending') setSend({ kind: 'idle' })
         }}
-        onKeyDown={onKey}
+        disabled={send.kind === 'sending'}
+        onKeyDown={(e) => saveOnEnter(e, submit)}
         placeholder={copy.note}
         aria-label={copy.note}
         rows={2}
@@ -185,29 +174,16 @@ export function NoteBox({
         <p className="min-w-0 flex-1 text-[11px] text-muted-foreground" data-testid={`${testId}-status`}>
           {line}
         </p>
-        <Hint label={stageReason}>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void submit(true)}
-            disabled={stageReason !== null || (send.kind === 'sending' && !send.staging)}
-            loading={send.kind === 'sending' && send.staging}
-            data-testid={`${testId}-stage`}
-          >
-            <Plus />
-            {copy.stage}
-          </Button>
-        </Hint>
         <Hint label={reason}>
           <Button
             size="sm"
-            onClick={() => void submit(false)}
-            disabled={reason !== null || (send.kind === 'sending' && send.staging)}
-            loading={send.kind === 'sending' && !send.staging}
+            onClick={() => void submit()}
+            disabled={reason !== null}
+            loading={send.kind === 'sending'}
             data-testid={`${testId}-send`}
           >
-            <MessageSquarePlus />
-            {copy.fill}
+            <Plus />
+            {copy.save}
           </Button>
         </Hint>
       </div>

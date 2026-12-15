@@ -32,7 +32,7 @@ When the user recorded the voiceover first and wants you to take the script from
 - Each panel only holds voiceover, visual description, image materials and notes; shots live in the shot list and are cut during design
   - Voiceover: one or more sentences taken word for word from the script, not rewritten, skipped or repeated. When starting from a recording, each sentence carries its take (see above); when changing the voiceover's words, the take stays if only punctuation or a few typos changed and is removed for bigger changes (removed in the result says so); write it again from the recording
   - Visual description: what is on screen in this part and what appears at which word, e.g. the presenter on camera, which step of the screen recording to cut to, labels for a few tools popping up
-  - Image materials: which image or which part of a screen recording goes with it; link the ones the project or the asset library has; for ones that don't exist yet, say what to shoot or record
+  - Image materials: which image or which part of a screen recording goes with it; link the ones the project or the asset library has; for images, videos and audio that are only in the project, first save them with the assets plugin's save_to_library, then link the returned asset ID; for ones that don't exist yet, say what to shoot or record
   - Notes: pacing, things to watch
 - After splitting or changing, every sentence of the script must land in some panel's voiceover (the result's and get_storyboard's unplaced lists the ones that haven't); fill in any missing ones first. Without a script, write what the user says, using the user's own words for the voiceover
 

@@ -322,6 +322,7 @@ export class PluginHost {
       icon: instance.plugin.manifest.icon ?? null,
       scope: instance.plugin.manifest.scope,
       sidebar: instance.plugin.manifest.sidebar ?? null,
+      workspace: instance.plugin.manifest.workspace,
       panel: instance.plugin.manifest.panel,
       state: instance.state,
       base,
@@ -335,6 +336,7 @@ export class PluginHost {
         newTab: window.newTab,
         files: window.files ? { extensions: window.files.extensions, dirs: window.files.dirs ?? null } : null,
       })),
+      fileActions: instance.plugin.manifest.fileActions?.actions,
       reason: instance.reason,
       logTail: instance.state === 'failed' ? instance.logs.slice(-STATUS_LOG_LINES) : [],
     }
@@ -593,9 +595,21 @@ export class PluginHost {
     }
   }
 
-  async notify(event: HostEvent) {
+  runningProjects(pluginId: string) {
+    return [...this.#instances.values()].flatMap((instance) =>
+      instance.plugin.manifest.id === pluginId && instance.state === 'running' && instance.projectId !== null
+        ? [instance.projectId]
+        : [],
+    )
+  }
+
+  async notify(event: HostEvent, wants: (pluginId: string) => boolean = () => true) {
     const instances = [...this.#instances.values()].filter(
-      (instance) => instance.plugin.manifest.events && instance.state === 'running' && instance.port !== null,
+      (instance) =>
+        instance.plugin.manifest.events &&
+        wants(instance.plugin.manifest.id) &&
+        instance.state === 'running' &&
+        instance.port !== null,
     )
     await Promise.all(
       instances.map(async (instance) => {

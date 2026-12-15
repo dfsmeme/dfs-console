@@ -1,10 +1,106 @@
 @import "tailwindcss";
 @import "@dfs/ui/theme.css";
 @import "@dfs/ui/plugin-layout.css";
+@import "@dfs/ui/board.css";
 
 @custom-variant wide (@media (width >= 48rem));
 @custom-variant narrow (@media (width < 48rem));
 
 html {
   overflow: hidden;
+}
+
+.panel-columns {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.12fr) minmax(0, 1fr) minmax(132px, 1fr) minmax(0, 0.63fr);
+  column-gap: 16px;
+  padding-inline: 12px;
+}
+.panel-media {
+  height: 74px;
+}
+.panel-note-label {
+  display: none;
+}
+.panel-notes [data-testid="cell-blank-label"] {
+  opacity: 1;
+  font-style: normal;
+  font-size: 12px;
+}
+.panel-voice [data-testid="row-name"] [data-testid="cell-blank-label"] {
+  opacity: 1;
+}
+@container (width < 700px) {
+  .panel-columns {
+    grid-template-columns: 49px minmax(0, 1fr) minmax(0, 1fr) minmax(96px, 0.61fr);
+    column-gap: 10px;
+    padding-inline: 8px;
+  }
+  .panel-row {
+    grid-template-rows: auto 1fr;
+    row-gap: 4px;
+  }
+  .panel-row > :is(div:first-of-type, .panel-voice, .panel-materials) {
+    grid-row: span 2;
+  }
+  .panel-notes {
+    grid-column: 3;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .panel-notes [data-testid="row-notes"] .line-clamp-3 {
+    -webkit-line-clamp: 2;
+  }
+  .panel-note-label {
+    display: inline;
+  }
+  .panel-head > :last-child {
+    display: none;
+  }
+  .panel-media {
+    height: 60px;
+  }
+}
+@container (width < 470px) {
+  .panel-columns {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .panel-row {
+    row-gap: 8px;
+  }
+  .panel-row > div:first-of-type {
+    grid-row: span 4;
+  }
+  .panel-visual,
+  .panel-notes,
+  .panel-materials,
+  .panel-row .panel-voice {
+    grid-column: 2;
+    grid-row: auto;
+  }
+  .panel-visual {
+    color: var(--muted-foreground);
+  }
+  .panel-head > :nth-child(n + 3) {
+    display: none;
+  }
+  .panel-media {
+    height: 86px;
+  }
+  .panel-notes {
+    font-size: 14px;
+    line-height: 22px;
+  }
+}
+[data-read] :is(.panel-head, [data-testid="row-full"], [data-testid="group-missing"]) {
+  display: none;
+}
+[data-read] .panel-voice {
+  line-height: 1.7;
+}
+[data-read] .panel-columns {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+[data-read] :is(.panel-head > :nth-child(n + 3), .panel-visual, .panel-materials, .panel-notes) {
+  display: none;
 }

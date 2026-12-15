@@ -35,9 +35,17 @@ describe('出错说明和详情', () => {
     })
   })
 
+  it('当前和旧的输入失败保留详情，恢复失败明确停下', () => {
+    const failed = failure({ kind: 'badRequest', codexInputSession: 'native-1' })
+    expect(errorParts(failureText(BODY, failed, 0, true)).message).toContain('接着做')
+    expect(errorParts(failureText(BODY, undefined, 0, true)).detail).toBe(BODY)
+    expect(failureTitle(failed)).not.toContain('接着做')
+    expect(failureTitle({ ...failed, recoveryFailed: true })).toContain('已停止')
+  })
+
   it('各类的标题', () => {
     expect(failureTitle(failure({ kind: 'contextWindow', status: 400 }))).toBe(
-      '对话超出模型的上下文，新开一个对话接着做',
+      '会话超出模型的上下文，新开一个会话接着做',
     )
     expect(failureTitle(failure({ kind: 'network' }))).toBe('与模型服务的连接断开')
     expect(failureTitle(failure({ kind: 'rateLimit', service: 'Anthropic', status: 429 }))).toBe(

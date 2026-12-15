@@ -124,8 +124,8 @@ function read(dir: string) {
   return readFileSync(join(dir, FILE), 'utf8')
 }
 
-describe('子对话在单独的工作树里', () => {
-  it('从主目录当前的提交开分支 dfs/<对话>，工作目录是工作树，说明里写明', async () => {
+describe('子会话在单独的工作树里', () => {
+  it('从主目录当前的提交开分支 dfs/<会话>，工作目录是工作树，说明里写明', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const child = c.conversations.get(task.threadId)
@@ -149,7 +149,7 @@ describe('子对话在单独的工作树里', () => {
     expect(git(repo, 'branch', '--show-current').trim()).toBe('main')
   })
 
-  it('工程不是 git 仓库时回原因、不派；共用目录的子对话的子对话跟着父对话的工作树', async () => {
+  it('项目不是 git 仓库时回原因、不派；共用目录的子会话的子会话跟着父会话的工作树', async () => {
     const plain = makeVideoRepo(c.root, '005_plain')
     const plainId = c.projects.add(plain).id
     const other = await c.conversations.create(plainId, {
@@ -169,7 +169,7 @@ describe('子对话在单独的工作树里', () => {
     expect(c.conversations.get(grand.threadId).worktree?.owner).toBe(task.threadId)
   })
 
-  it('做完时父对话收到分支和改了的文件；编排者用 git 合回主目录', async () => {
+  it('做完时父会话收到分支和改了的文件；编排者用 git 合回主目录', async () => {
     const parent = await owner()
     const head = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const tail = await orchestrator.delegate(parent.thread.id, { task: '改第 9 条', isolation: 'worktree' })
@@ -196,7 +196,7 @@ describe('子对话在单独的工作树里', () => {
     expect(read(repo)).toBe(ORIGINAL.replace('片头', '新片头').replace('<p>9</p>', '<p>第 9 条</p>'))
   })
 
-  it('子对话的撤销只管它的工作树，主目录里在跑的一轮不挡它', async () => {
+  it('子会话的撤销只管它的工作树，主目录里在跑的一轮不挡它', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const dir = c.conversations.get(task.threadId).worktree?.dir as string
@@ -209,7 +209,7 @@ describe('子对话在单独的工作树里', () => {
     expect(read(repo)).toBe(ORIGINAL.replace('<p>1</p>', '<p>一</p>'))
   })
 
-  it('删子对话：有没合并的提交或没提交的改动时先写明、要确认，确认后删掉工作树和分支', async () => {
+  it('删子会话：有没合并的提交或没提交的改动时先写明、要确认，确认后删掉工作树和分支', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const worktree = c.conversations.get(task.threadId).worktree
@@ -234,7 +234,7 @@ describe('子对话在单独的工作树里', () => {
     expect(git(repo, 'branch', '--list', 'dfs/*').trim()).toBe('')
   })
 
-  it('合回主目录后删除不用再确认；工作树还有别的对话在用时只删对话', async () => {
+  it('合回主目录后删除不用再确认；工作树还有别的会话在用时只删会话', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const worktree = c.conversations.get(task.threadId).worktree
@@ -257,7 +257,7 @@ describe('子对话在单独的工作树里', () => {
     expect(existsSync(worktree?.root as string)).toBe(false)
   })
 
-  it('工作台重启后对话接着在工作树里干活；删除工程时一起删掉它的工作树', async () => {
+  it('工作台重启后会话接着在工作树里干活；删除项目时一起删掉它的工作树', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const worktree = c.conversations.get(task.threadId).worktree

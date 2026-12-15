@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { nextCommentId, parseKept } from './kept-comments'
+import { parseKept } from './kept-comments'
 
-describe('暂存的意见记在这一页', () => {
+describe('旧托盘认领', () => {
   it('读回能用的，丢掉坏的', () => {
     const kept = [
       { id: 2, targets: ['p1'], text: '口播太长' },
@@ -12,8 +12,6 @@ describe('暂存的意见记在这一页', () => {
     const parsed = parseKept(JSON.stringify(kept))
     expect(parsed.map((comment) => comment.id)).toEqual([2, 5])
     expect(parsed[1]?.effect?.name).toBe('弹入')
-    expect(nextCommentId(parsed)).toBe(6)
-    expect(nextCommentId([])).toBe(1)
     expect(parseKept('{')).toEqual([])
     expect(parseKept(null)).toEqual([])
   })

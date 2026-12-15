@@ -9,6 +9,26 @@
     "en": "Screen recordings, voiceovers, images and more. Search, upload and see where each is used"
   },
   "icon": "images",
+  "workspace": {
+    "library": {
+      "zh": "素材库",
+      "en": "Assets"
+    },
+    "content": {
+      "name": {
+        "zh": "已用素材",
+        "en": "Used assets"
+      },
+      "params": {
+        "scope": "project"
+      },
+      "items": "asset"
+    },
+    "pick": {
+      "scope": "all",
+      "picking": "1"
+    }
+  },
   "scope": "global",
   "sidebar": "page",
   "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
@@ -17,6 +37,72 @@
   "mcp": "mcp",
   "storage": {
     "path": "api/storage"
+  },
+  "items": {
+    "path": "api/items",
+    "kinds": [
+      {
+        "id": "asset",
+        "name": {
+          "zh": "素材",
+          "en": "Asset"
+        },
+        "icon": "image",
+        "key": "asset"
+      }
+    ]
+  },
+  "fileActions": {
+    "path": "api/file-actions",
+    "actions": [
+      {
+        "id": "save",
+        "name": {
+          "zh": "加入素材库",
+          "en": "Add to asset library"
+        },
+        "icon": "images",
+        "extensions": [
+          "mp4",
+          "m4v",
+          "mov",
+          "mkv",
+          "flv",
+          "webm",
+          "avi",
+          "mts",
+          "m2ts",
+          "mpg",
+          "mpeg",
+          "3gp",
+          "mp3",
+          "wav",
+          "m4a",
+          "aac",
+          "flac",
+          "ogg",
+          "oga",
+          "opus",
+          "aif",
+          "aiff",
+          "caf",
+          "wma",
+          "amr",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "gif",
+          "avif",
+          "heic",
+          "heif",
+          "tif",
+          "tiff",
+          "bmp",
+          "svg"
+        ]
+      }
+    ]
   },
   "events": {
     "path": "api/host-events"

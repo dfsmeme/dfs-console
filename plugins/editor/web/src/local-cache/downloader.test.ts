@@ -184,6 +184,40 @@ describe('distanceToSpans', () => {
 })
 
 describe('LocalCacheDownloader', () => {
+  it('让路时只记目标，不取大小也不下载；重载中断下载后接着存', async () => {
+    const db = await freshDb()
+    const server = fakeServer({
+      'a.mp4': { bytes: bytes(2 * C, 2), etag: '"a"' },
+      'b.png': { bytes: bytes(12, 1), etag: '"b"' },
+    })
+    const fetcher = server.fetcher
+    let interrupted = false
+    server.fetcher = async (url, init) => {
+      if (!interrupted && new Headers(init?.headers).get('Range')?.startsWith(`bytes=${C}-`)) {
+        interrupted = true
+        return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)))
+      }
+      return fetcher(url, init)
+    }
+    const downloader = makeDownloader(db, server)
+    downloader.setPaused(true)
+    await downloader.prepare()
+    downloader.setLengths(() => 300)
+    downloader.setTargets([{ path: 'a.mp4', spans: [span(0, 30)], seconds: 1 }], () => 0)
+    await downloader.want('b.png')
+    expect(server.seen).toEqual([])
+    downloader.setPaused(false)
+    await vi.waitFor(() => expect(interrupted).toBe(true))
+    downloader.setPaused(true)
+    expect(downloader.getSnapshot()).toMatchObject({ downloading: null, stored: 0, total: 2 })
+    await downloader.want('b.png')
+    expect(server.seen.map((entry) => entry.method)).toEqual(['HEAD', 'GET'])
+    downloader.setPaused(false)
+    await settle(downloader, 2)
+    expect(server.seen[2]?.range).toBe(`bytes=${C}-${2 * C - 1}`)
+    downloader.dispose()
+  })
+
   it('先存离播放头最近的，一次一个，按 1 MiB 的 Range 低优先级取', async () => {
     const db = await freshDb()
     const near = bytes(2 * C + 300, 1)
@@ -289,7 +323,7 @@ describe('LocalCacheDownloader', () => {
     expect(downloader.getSnapshot()).toMatchObject({ stored: 1, total: 1 })
   })
 
-  it('只核对、只删自己那份工程的文件，同一个项目里别的工程存的不动', async () => {
+  it('只核对、只删自己那份项目的文件，同一个项目里别的项目存的不动', async () => {
     const db = await freshDb()
     await putLocalCacheFile(db, record({ key: '/static/a.mp4', id: 'a', path: 'a.mp4', etag: '"a-old"' }))
     await putLocalCacheFile(db, record({ key: '/h/hf/static/a.mp4', id: 'h', path: 'a.mp4', etag: '"other"' }))
@@ -476,6 +510,25 @@ describe('LocalCacheDownloader', () => {
     await downloader.prepare()
     expect(await getLocalCacheFile(db, '/static/old.mp4')).toBeNull()
     expect(await getLocalCacheFile(db, '/static/new.mp4')).not.toBeNull()
+  })
+
+  it('借来的短片不排队、不探大小、不进本地，重新打开选剪辑版后才存', async () => {
+    const db = await freshDb()
+    const server = fakeServer({ 'a.mp4': { bytes: bytes(2100, 4), etag: '"c-small"' } })
+    const versions = new Map([['a.mp4', 'asset-abc']])
+    const downloader = makeDownloader(db, server, { versions })
+    await downloader.prepare()
+    downloader.setTargets([{ path: 'a.mp4', spans: [], seconds: 3 }], () => 0)
+    downloader.setLengths(() => 3)
+    await downloader.want('a.mp4')
+    await settle(downloader, 0)
+    expect(downloader.getSnapshot()).toMatchObject({ total: 0, onDemand: 0 })
+    expect(server.seen).toEqual([])
+    expect(await getLocalCacheFile(db, '/static/a.mp4')).toBeNull()
+    versions.set('a.mp4', 'editor-abc')
+    await downloader.recheckPaths(['a.mp4'])
+    await settle(downloader, 1)
+    expect(await getLocalCacheFile(db, '/static/a.mp4')).toMatchObject({ version: 'editor-abc', complete: true })
   })
 
   it('压缩版还没做好时给的原文件不存，做好以后换了版本号再存', async () => {

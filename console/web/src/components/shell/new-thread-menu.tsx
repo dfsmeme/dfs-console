@@ -8,29 +8,19 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@dfs/ui/components/ui/menu'
-import { SidebarMenuButton, useSidebar } from '@dfs/ui/components/ui/sidebar'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, FolderKanban, SquarePen, TriangleAlert } from 'lucide-react'
-import type { ReactElement } from 'react'
-import { defaultProject } from '@/lib/default-project'
+import { ChevronDown, FolderKanban, TriangleAlert } from 'lucide-react'
 import { refreshProjectList, useCachedProjectList } from '@/lib/projects'
 import { navigate } from '@/lib/router'
-import { draftPath } from '@/lib/routes'
-import { useThreadFilter } from '@/lib/thread-filter'
+import { projectPath } from '@/lib/routes'
 import type { ProjectSummary } from '../../../../shared/api'
 import { projectHint, projectLabel, shownTitle } from '../../../../shared/project-title'
 import { newThreadMenuCopy } from '../../copy/components/shell/new-thread-menu'
 import { useCopy } from '../../lib/language'
 import { ProjectBadge } from './project-badge'
 import { useShell } from './shell-context'
-import type { SidebarActive } from './sidebar'
-import { isDraftListed, useSidebarThreads } from './thread-list'
 
 export const NEW_THREAD_LABEL = (): string => copyOf(newThreadMenuCopy).newThread
-
-function preventBaseUIHandler(event: object) {
-  ;(event as { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.()
-}
 
 export function ProjectChoices({
   projects,
@@ -76,96 +66,46 @@ export function ProjectChoices({
   )
 }
 
-export function NewThreadButton({ active }: { active: SidebarActive }) {
+export function ProjectSwitcher({ current }: { current: ProjectSummary | null }) {
   const copy = useCopy(newThreadMenuCopy)
   const list = useCachedProjectList()
-  const { closeDrawer, showChat } = useShell()
-  const sidebar = useSidebar()
-  const railed = sidebar.state === 'collapsed' && !sidebar.isMobile
-  const [filter] = useThreadFilter(list?.projects ?? null)
-  const { listedDrafts, currentDraft } = useSidebarThreads(active)
-  const current = active?.kind === 'conversation' ? active.projectId : null
-  const target = defaultProject(list?.projects ?? null, filter, current)
-  const highlighted = currentDraft !== null && !isDraftListed(listedDrafts, currentDraft)
-  const go = (path: string, chat: boolean) => {
+  const { closeDrawer } = useShell()
+  const go = (path: string) => {
     closeDrawer()
-    if (chat) showChat(true)
     navigate(path)
   }
-  const start = () => (target ? go(draftPath(target.id), true) : go('/', false))
-  const label = target ? copy.newThreadIn(projectLabel(target)) : NEW_THREAD_LABEL()
-  const popup = (
-    <MenuPopup align="start" side={railed ? 'right' : 'bottom'} className="w-[min(20rem,calc(100vw-2rem))]">
-      <ProjectChoices
-        projects={list?.projects ?? []}
-        loading={list === null}
-        onChoose={(project) => go(draftPath(project.id), true)}
-      />
-      <MenuSeparator />
-      <MenuItem onClick={() => go('/', false)}>
-        <FolderKanban />
-        {copy.allProjects}
-      </MenuItem>
-    </MenuPopup>
-  )
-  const onOpenChange = (open: boolean) => {
-    if (open) refreshProjectList().catch(() => {})
-  }
-
-  if (railed) {
-    return (
-      <Menu onOpenChange={onOpenChange}>
-        <MenuTrigger
-          openOnHover
-          delay={300}
-          render={<SidebarMenuButton className="data-popup-open:bg-sidebar-accent" />}
-          aria-label={label}
-          data-new-thread
-          onClick={(event) => {
-            preventBaseUIHandler(event)
-            start()
-          }}
-        >
-          <SquarePen aria-hidden="true" />
-        </MenuTrigger>
-        {popup}
-      </Menu>
-    )
-  }
-
-  const badge: ReactElement | null = target ? (
-    <ProjectBadge project={target} className="h-3.5 w-4 shrink-0 rounded-[4px] font-semibold text-[7.5px]" />
-  ) : null
   return (
-    <div className="flex min-w-0 items-center gap-0.5">
-      <SidebarMenuButton
-        isActive={highlighted}
-        className="min-w-0 flex-1 font-medium"
-        onClick={start}
-        aria-label={label}
-        title={target ? projectHint(target) : undefined}
-        data-new-thread
+    <Menu
+      onOpenChange={(open) => {
+        if (open) refreshProjectList().catch(() => {})
+      }}
+    >
+      <MenuTrigger
+        title={current ? projectHint(current) : copy.chooseProject}
+        data-project-switcher
+        className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 font-semibold text-foreground text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <SquarePen aria-hidden="true" />
-        <span className="min-w-0 truncate">{NEW_THREAD_LABEL()}</span>
-        {badge ? (
-          <span className="flex min-w-0 items-center gap-1 text-muted-foreground text-xs">
-            <span aria-hidden="true">·</span>
-            {badge}
-          </span>
-        ) : null}
-      </SidebarMenuButton>
-      <Menu onOpenChange={onOpenChange}>
-        <MenuTrigger
-          aria-label={copy.chooseProject}
-          title={copy.chooseProject}
-          data-new-thread-menu
-          className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-popup-open:bg-sidebar-accent"
-        >
-          <ChevronDown aria-hidden="true" className="size-4" />
-        </MenuTrigger>
-        {popup}
-      </Menu>
-    </div>
+        {current ? (
+          <ProjectBadge project={current} className="size-6 shrink-0 rounded-md max-[1199px]:hidden" />
+        ) : (
+          <FolderKanban className="size-4" />
+        )}
+        <span className="truncate">{current ? projectLabel(current) : copy.allProjects}</span>
+        <ChevronDown className="size-3 shrink-0" />
+      </MenuTrigger>
+      <MenuPopup align="start" className="w-[min(20rem,calc(100vw-2rem))]">
+        <ProjectChoices
+          projects={list?.projects ?? []}
+          loading={!list}
+          current={current?.id}
+          onChoose={(p) => go(projectPath(p.id))}
+        />
+        <MenuSeparator />
+        <MenuItem data-sidebar-item="projects" onClick={() => go('/')}>
+          <FolderKanban />
+          {copy.allProjects}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   )
 }

@@ -1,9 +1,12 @@
 import {
+  BOOKMARKS_CHANGED,
+  type CitationSource,
   COMPOSE_SENT,
   HOST_CONTEXT_CHANGED,
   type HostMessage,
   MODEL_CONTEXT_SENT,
   parseHostMessage,
+  VIEW_BOOKMARK,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_MESSAGE,
@@ -22,6 +25,7 @@ import {
   hostContextPoster,
   inAppLink,
   NOT_READY_MESSAGE,
+  notifyBookmarks,
   notifyComposeSent,
   notifyModelContextSent,
   OPEN_NOT_READY_MESSAGE,
@@ -52,7 +56,7 @@ afterEach(() => {
 })
 
 describe('视图发来的请求', () => {
-  it('交给对话这一栏处理，结果按 id 回给视图', async () => {
+  it('交给会话这一栏处理，结果按 id 回给视图', async () => {
     const received: unknown[] = []
     handle(async (message) => {
       received.push(message)
@@ -62,7 +66,7 @@ describe('视图发来的请求', () => {
     expect(received).toEqual([{ role: 'user', content: [{ type: 'text', text: '改小' }], pick: null }])
   })
 
-  it('交给视图所属的对话，不是别的对话', async () => {
+  it('交给视图所属的会话，不是别的会话', async () => {
     handle(async () => ({ threadId: 'thr_a', delivery: 'turn' }))
     handle(async () => ({ threadId: 'thr_b', delivery: 'turn' }), B)
     expect(await answerViewRequest(request, B)).toMatchObject({ result: { threadId: 'thr_b' } })
@@ -77,7 +81,7 @@ describe('视图发来的请求', () => {
     expect(await answerViewRequest(request, A)).toEqual({ id: 3, error: { message: '先选好模型' } })
   })
 
-  it('对话这一栏还没挂上时回"还没准备好"', async () => {
+  it('会话这一栏还没挂上时回"还没准备好"', async () => {
     expect(await answerViewRequest(request, A)).toEqual({ id: 3, error: { message: NOT_READY_MESSAGE() } })
   })
 
@@ -99,10 +103,10 @@ describe('视图发来的请求', () => {
   })
 })
 
-describe('视图请工作台开子对话交卡片', () => {
+describe('视图请工作台开子会话交卡片', () => {
   const delegate = { method: VIEW_DELEGATE, id: 'd1', params: { title: '整理风格', text: '风格 ID：sty_1' } }
 
-  it('交给视图所属的对话开子对话，回子对话的 ID 和地址；没挂上时回"还没准备好"', async () => {
+  it('交给视图所属的会话开子会话，回子会话的 ID 和地址；没挂上时回"还没准备好"', async () => {
     expect(await answerViewRequest(delegate, A)).toEqual({ id: 'd1', error: { message: OPEN_NOT_READY_MESSAGE() } })
     const received: ViewDelegate[] = []
     const result = { threadId: 'thr_c', parentId: A, title: '整理风格', link: `/t/${A}?tab=console.thread&key=thr_c` }
@@ -130,7 +134,7 @@ describe('视图请工作台开子对话交卡片', () => {
 describe('视图请工作台把一段话填进输入框', () => {
   const compose = { method: VIEW_COMPOSE, id: 'c1', params: { text: '把这段录屏换成 m02.mp4' } }
 
-  it('交给对话这一栏填进输入框，回 composed', async () => {
+  it('交给会话这一栏填进输入框，回 composed', async () => {
     const received: ViewCompose[] = []
     unregisters.push(
       registerViewHandler(A, 'compose', async (params) => {
@@ -186,7 +190,7 @@ describe('发出去以后告诉视图', () => {
     expect(second).toEqual([{ method: COMPOSE_SENT, params: { handoff: 'review-1', threadId: 'thr_1' } }])
   })
 
-  it('交接卡片发出去告诉这个对话里的每一个视图（交接 ID 是视图自己的），别的对话的不告诉', () => {
+  it('交接卡片发出去告诉这个会话里的每一个视图（交接 ID 是视图自己的），别的会话的不告诉', () => {
     const editor: HostMessage[] = []
     const assets: HostMessage[] = []
     const otherEditor: HostMessage[] = []
@@ -223,9 +227,9 @@ describe('视图更新给助手的上下文', () => {
     params: { content: [{ type: 'text', text: '[剪辑说明] 剪辑里直接改了引用表的 1 条音效（cues.json）：\n- a' }] },
   }
 
-  it('交给对话这一栏记着，带上是哪个视图交的，回空对象', async () => {
+  it('交给会话这一栏记着，带上是哪个视图交的，回空对象', async () => {
     const received: [ViewModelContext, string][] = []
-    unregisters.push(registerViewHandler(A, 'context', (context, source) => received.push([context, source])))
+    unregisters.push(registerViewHandler(A, 'context', (context, source) => void received.push([context, source])))
     expect(await answerViewRequest(update, A, 'editor')).toEqual({ id: 'm1', result: {} })
     expect(received).toEqual([[update.params, 'editor']])
     expect(contextText(received[0]?.[0] ?? null)).toBe(update.params.content[0]?.text)
@@ -233,13 +237,13 @@ describe('视图更新给助手的上下文', () => {
 
   it('不写哪个视图时记成空的来源', async () => {
     const received: ViewModelContext[] = []
-    unregisters.push(registerViewHandler(A, 'context', (context) => received.push(context)))
+    unregisters.push(registerViewHandler(A, 'context', (context) => void received.push(context)))
     expect(await answerViewRequest(update, A)).toEqual({ id: 'm1', result: {} })
     expect(received).toEqual([update.params])
     expect(contextText(received[0] ?? null)).toBe(update.params.content[0]?.text)
   })
 
-  it('对话这一栏还没挂上时回"还没准备好"', async () => {
+  it('会话这一栏还没挂上时回"还没准备好"', async () => {
     expect(await answerViewRequest(update, A)).toEqual({ id: 'm1', error: { message: NOT_READY_MESSAGE() } })
   })
 
@@ -260,7 +264,7 @@ describe('视图更新给助手的上下文', () => {
     expect(otherConversation).toEqual([])
   })
 
-  it('输入框和对话里显示第一句的要点', () => {
+  it('输入框和会话里显示第一句的要点', () => {
     expect(contextSummary(update.params.content[0]?.text ?? '')).toBe('剪辑里直接改了引用表的 1 条音效')
     expect(contextSummary('就一句')).toBe('就一句')
     expect(contextText(null)).toBe('')
@@ -314,7 +318,7 @@ describe('视图请工作台换页面', () => {
 describe('视图打开工作台里的地址', () => {
   const origin = 'http://127.0.0.1:9010'
 
-  it('对话、工程、整页插件和全部项目照原样换页', () => {
+  it('会话、项目、整页插件和全部项目照原样换页', () => {
     expect(inAppLink('/t/thr_1', origin)).toBe('/t/thr_1')
     expect(inAppLink('/p/prj_1?t=thr_1', origin)).toBe('/p/prj_1?t=thr_1')
     expect(inAppLink('/g/styles', origin)).toBe('/g/styles')
@@ -348,6 +352,22 @@ describe('hostContextPoster', () => {
     const sent: HostMessage[] = []
     return { sent, context: hostContextPoster((message) => sent.push(message)) }
   }
+
+  it('窗口栏按占用空间发给视图，尺寸不变不重发，手机撤销共用', () => {
+    const { sent, context } = poster()
+    const bar = { height: 56, left: 284, right: 72 }
+    const params = { ...hostContext('light', true), windowBar: bar }
+    context.update(params)
+    context.update({ ...params, windowBar: { ...bar } })
+    context.update({ ...params, windowBar: { ...bar, left: 250 } })
+    context.update(hostContext('light', false))
+    expect(sent.map((message) => parseHostMessage(message))).toEqual(sent)
+    expect(sent.map((message) => (message.method === HOST_CONTEXT_CHANGED ? message.params.windowBar : null))).toEqual([
+      bar,
+      { ...bar, left: 250 },
+      undefined,
+    ])
+  })
 
   it('第一次和主题、语言、布局变了时发，发的消息合乎约定', () => {
     const { sent, context } = poster()
@@ -403,6 +423,61 @@ describe('hostContextPoster', () => {
         method: HOST_CONTEXT_CHANGED,
         params: { theme: 'light', locale: 'zh-CN', layout: 'mobile', safeAreaInsets: NONE },
       },
+    ])
+  })
+})
+
+it('引用来源必须匹配发送窗口，不能借整页或另一个窗口交卡', async () => {
+  const received: ViewCompose[] = []
+  const stop = registerViewHandler('owner', 'compose', async (params) => {
+    received.push(params)
+    return { composed: true }
+  })
+  try {
+    const params = { title: 'title', text: 'body', source: { window: 'storyboard', params: { panel: 'p2' } } }
+    const request = { method: VIEW_COMPOSE, id: '5', params }
+    for (const [owner, source] of [
+      ['owner', 'other'],
+      ['', 'storyboard'],
+      ['owner', 'storyboard'],
+    ]) {
+      await answerViewRequest(request, owner, source)
+    }
+    expect(received).toEqual([params])
+  } finally {
+    stop()
+  }
+})
+
+describe('视图里的书签', () => {
+  const panel: CitationSource = { window: 'storyboard', params: { panel: 'p1' } }
+  const shot: CitationSource = { window: 'shotlist', params: { shot: 's01' } }
+  const set = { method: VIEW_BOOKMARK, id: 'bookmark-1', params: { kind: 'set', source: panel, on: true } }
+
+  it('只能加自己窗口里的，只看得到自己窗口的；没挂上时回"还没准备好"', async () => {
+    expect(await answerViewRequest(set, A, 'storyboard')).toMatchObject({ error: { message: NOT_READY_MESSAGE() } })
+    const received: unknown[] = []
+    unregisters.push(
+      registerViewHandler(A, 'bookmark', async (params) => {
+        received.push(params)
+        return [panel, shot]
+      }),
+    )
+    expect(await answerViewRequest(set, A, 'storyboard')).toEqual({ id: 'bookmark-1', result: { sources: [panel] } })
+    expect(await answerViewRequest(set, A, 'shotlist')).toMatchObject({ error: { message: BAD_REQUEST_MESSAGE() } })
+    expect(received).toEqual([set.params])
+  })
+
+  it('书签变了告诉这个会话里的每个视图各自窗口的那些', () => {
+    const posted: [string, HostMessage][] = []
+    for (const window of ['storyboard', 'shotlist', 'editor'])
+      unregisters.push(registerViewPoster(A, window, (message) => posted.push([window, message])))
+    notifyBookmarks(A, [panel, shot])
+    const changed = (sources: CitationSource[]) => ({ method: BOOKMARKS_CHANGED, params: { sources } })
+    expect(posted).toEqual([
+      ['storyboard', changed([panel])],
+      ['shotlist', changed([shot])],
+      ['editor', changed([])],
     ])
   })
 })

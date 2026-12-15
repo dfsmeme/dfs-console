@@ -54,18 +54,18 @@ describe('项目列表', () => {
   })
 })
 
-describe('插件往对话里放卡片、查对话', () => {
-  it('卡片写对话和插件自己的窗口', () => {
+describe('插件往会话里放卡片、查会话', () => {
+  it('卡片写会话和插件自己的窗口', () => {
     const body = { threadId: 'thr_1', card: { window: 'editor.climb', params: { climb: 'c1' }, title: '爬坡总结' } }
     expect(HostCard.parse(body)).toEqual(body)
     expect(HostCard.safeParse({ threadId: 'thr_1', card: { window: 'editor' } }).success).toBe(false)
   })
 
-  it('一个对话的地址', () => {
+  it('一个会话的地址', () => {
     expect(hostThreadPath('thr_1')).toBe('/host/threads/thr_1')
   })
 
-  it('查到的对话带助手是不是还在做：空闲、在做、在等负责人；带工作树，旧的工作台没给时是 null', () => {
+  it('查到的会话带助手是不是还在做：空闲、在做、在等负责人；带工作树，旧的工作台没给时是 null', () => {
     const thread = { id: 'thr_1', projectId: 'prj_1', title: '整理风格', parentId: 'thr_0', state: 'idle' }
     expect(HostThread.parse(thread)).toEqual({ ...thread, worktree: null })
     expect(HostThread.parse({ ...thread, worktree: '/w/climb-1' }).worktree).toBe('/w/climb-1')

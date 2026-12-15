@@ -5,7 +5,7 @@ export const toolTitlesCopy = bilingual({
     readStoryboard: '读分镜表',
     readPanels: '读取分镜',
     addPanels: '加分镜',
-    editPanel: '改一条分镜',
+    editPanel: '改一个分镜',
     editStoryboard: '改整份',
     arrange: '挪和删',
     linkAssets: '关联素材',
@@ -13,7 +13,7 @@ export const toolTitlesCopy = bilingual({
     revertVersion: '退回一版',
     readClimbRound: '读爬坡的一轮',
     saveClimbRound: '存爬坡的一轮',
-    panelSubject: (number: number) => `第 ${number} 条`,
+    panelSubject: (number: number) => `第 ${number} 个分镜`,
   },
   en: {
     readStoryboard: 'Read storyboard',

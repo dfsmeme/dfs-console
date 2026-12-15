@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import type { AssetDetail, AssetItem, AssetList } from '../shared/api.ts'
 import {
   type AssetTools,
-  assetLink,
   callTool,
   createMcpHandler,
   currentProjectScope,
@@ -18,6 +17,7 @@ import {
   wholeLibrary,
 } from './mcp.ts'
 import { EMPTY_INFO } from './probe.ts'
+import { assetLink, SAVE_TO_LIBRARY } from './save-tool.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -41,6 +41,8 @@ const item: AssetItem = {
   imported: false,
   originalPlayable: false,
   derived: { thumbnail: 'ready', waveform: 'none', preview: 'running', previewProgress: 0.4, previewError: null },
+  favorite: false,
+  collections: [],
 }
 
 const photo: AssetItem = {
@@ -68,8 +70,16 @@ const voice: AssetItem = {
   media: 'audio',
 }
 
+const COLLECTIONS = [
+  { id: 'col_city', name: '城市空镜' },
+  { id: 'col_logo', name: 'Logo' },
+]
+
 function listOf(assets: AssetItem[]): AssetList {
   return {
+    facets: { all: 0, favorites: 0, loose: 0, collections: {}, kinds: {}, projects: {} },
+    collections: [],
+    unanswered: [],
     assets,
     total: assets.length,
     libraryTotal: assets.length,
@@ -83,8 +93,16 @@ function tools(calls: unknown[] = [], library: AssetItem[] = [item, photo, voice
   return {
     find: async (filter): Promise<AssetList> => {
       calls.push(filter)
-      return listOf(library.filter((asset) => !filter.kind || asset.kind === filter.kind))
+      return listOf(
+        library.filter(
+          (asset) =>
+            (!filter.kind || asset.kind === filter.kind) &&
+            (!filter.favorites || asset.favorite) &&
+            (!filter.collection || asset.collections.includes(filter.collection)),
+        ),
+      )
     },
+    collections: () => COLLECTIONS,
     detail: async (id): Promise<AssetDetail | null> => {
       const found = library.find((asset) => asset.id === id)
       return found
@@ -108,9 +126,35 @@ function tools(calls: unknown[] = [], library: AssetItem[] = [item, photo, voice
       calls.push({ still: id, side })
       return { at: 0, data: 'aW1n', compressed: false }
     },
+    save: {
+      inWorktree: async () => false,
+      run: async () => {
+        throw new Error('unused')
+      },
+    },
     transcribe: async (id, waitMs) => {
       calls.push({ transcribe: id, waitMs })
       return { state: 'waiting' }
+    },
+    uses: async (id) => {
+      return {
+        uses: [
+          {
+            assetId: id,
+            projectId: A,
+            projectName: '003',
+            projectDir: null,
+            plugin: 'storyboard',
+            kind: 'panel',
+            kindName: { zh: '分镜', en: 'Panel' },
+            itemId: 'p1',
+            code: 'P01',
+            name: '开场',
+          },
+        ],
+        unanswered: [{ plugin: 'shotlist', name: { zh: '镜头', en: 'Shots' }, reason: 'failed' }],
+        projectNamesKnown: true,
+      }
     },
   }
 }
@@ -131,6 +175,7 @@ describe('给助手的工具', () => {
       [GET_ASSET, true],
       [LOOK_AT_ASSET, true],
       [TRANSCRIBE_ASSET, true],
+      [SAVE_TO_LIBRARY, false],
     ])
   })
 
@@ -289,24 +334,24 @@ describe('给助手的工具', () => {
     )
   })
 
-  it('找素材：current 是对话所在的项目，也能写项目名字', async () => {
+  it('找素材：current 是会话所在的项目，也能写项目名字', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen', project: 'current', query: 'r0' }, A)
-    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: A }])
+    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: A, favorites: false, collection: null }])
     expect(textOf(result).split('\n')[0]).toBe(`范围：${currentProjectScope()}，名字含"r0"，只看录屏`)
     const named = await callTool(tools(calls), FIND_ASSETS, { project: '003_editor_tour' }, null)
     expect(calls.at(-1)).toMatchObject({ project: A })
     expect(textOf(named)).toContain('范围：项目 003_editor_tour')
   })
 
-  it('不写 project 查整个素材库，对话在项目里也一样', async () => {
+  it('不写 project 查整个素材库，会话在项目里也一样', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen' }, A)
-    expect(calls).toEqual([{ query: null, kind: 'screen', project: null }])
+    expect(calls).toEqual([{ query: null, kind: 'screen', project: null, favorites: false, collection: null }])
     expect(textOf(result)).toContain(`范围：${wholeLibrary()}，只看录屏`)
   })
 
-  it('说明里写清楚：不写 project 查全部，问这个工程才写 current；先查不凭记忆是规矩', () => {
+  it('说明里写清楚：不写 project 查全部，问这个项目才写 current；先查不凭记忆是规矩', () => {
     const find = toolsFor().find((tool) => tool.name === FIND_ASSETS)
     expect(find?.description).toContain('project 不写（默认）查整个素材库')
     expect(find?.description).toContain('只在问"这个工程、这个项目里的"时用')
@@ -329,9 +374,11 @@ describe('给助手的工具', () => {
     const detail = JSON.parse(textOf(await callTool(tools(), GET_ASSET, { id: item.id }, null)))
     expect(detail).toMatchObject({ videoCodec: 'prores', fps: 30, importedFrom: '/x/r01.mov', preview: '还在做' })
     expect(detail.link).toBe(assetLink(item.id))
+    expect(detail.usedIn).toEqual([{ project: '003', projectId: A, kind: '分镜', code: 'P01', name: '开场', id: 'p1' }])
+    expect(detail.usesNotChecked).toEqual(['镜头'])
   })
 
-  it('能点的地址：素材在工作面板里打开素材库并选中，被用着的一处进那个工程、在剪辑里定位', () => {
+  it('能点的地址：素材在工作面板里打开素材库并选中，被用着的一处进那个项目、在剪辑里定位', () => {
     expect(assetLink('ast_01')).toBe('/g/assets?view=asset%3Dast_01')
     expect(usedInProjectLink(A, 'remotion/public/assets/r01.mov')).toBe(
       `/p/${A}?tab=editor&view=file%3Dremotion%252Fpublic%252Fassets%252Fr01.mov`,
@@ -360,6 +407,38 @@ describe('给助手的工具', () => {
       }),
     )
     expect(res.status).toBe(200)
-    expect(calls).toEqual([{ query: null, kind: null, project: A }])
+    expect(calls).toEqual([{ query: null, kind: null, project: A, favorites: false, collection: null }])
+  })
+})
+
+describe('按合集和收藏找', () => {
+  const marked = [
+    { ...item, favorite: true, collections: ['col_city', 'col_logo'] },
+    { ...photo, collections: ['col_logo'] },
+    voice,
+  ]
+  const ask = async (args: Record<string, unknown>) => {
+    const result = await callTool(tools([], marked), FIND_ASSETS, args, A)
+    return { error: result.isError === true, text: (result.content[0] as { text: string }).text }
+  }
+
+  it('合集写名字（不分大小写）或 ID，收藏和合集一起筛；每行写着收藏和所在的合集', async () => {
+    const logo = (await ask({ collection: 'logo' })).text
+    expect(logo).toContain('合集「Logo」里的')
+    expect(logo).toContain(marked[0]?.id)
+    expect(logo).toContain(marked[1]?.id)
+    expect(logo).not.toContain(voice.id)
+    expect(logo).toContain('已收藏 | 合集：城市空镜、Logo')
+    expect((await ask({ collection: 'col_logo', favorite: true })).text).not.toContain(marked[1]?.id)
+  })
+
+  it('没有这个合集时列出现有的，不当成没有素材', async () => {
+    const answer = await ask({ collection: '海边' })
+    expect(answer.error).toBe(true)
+    expect(answer.text).toContain('城市空镜、Logo')
+  })
+
+  it('工具说明里不写合集名，加了合集工具列表也不变', () => {
+    expect(JSON.stringify(toolsFor())).not.toContain('城市空镜')
   })
 })

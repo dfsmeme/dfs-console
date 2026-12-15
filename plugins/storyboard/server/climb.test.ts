@@ -6,6 +6,7 @@ import { adopt, type ClimbBase, itemsOf, parseDraft, scopePanels, voiceCheck } f
 import { ClimbProposals, NOT_IMPROVER, parseEdits } from './climb-service.ts'
 import { StoryboardTools, TOOL } from './mcp.ts'
 import { ASSET_A, cleanTempDirs, owner, panelOf, type Setup, setup } from './testing.ts'
+import { emptyUsedIds } from './used-ids.ts'
 
 const SCRIPT = '第一句。第二句。第三句。第四句。'
 const IMPROVER = 'thr_improver'
@@ -149,7 +150,7 @@ describe('一轮的结果分成几处建议', () => {
     const base = baseOf()
     const all = drafts(SPLIT, base)
     const before = panelOf(s, 'a').lines.map((line) => line.id)
-    const adoption = adopt(s.service.board, all, itemsOf(base, all), {})
+    const adoption = adopt(s.service.board, all, itemsOf(base, all), {}, emptyUsedIds())
     if (typeof adoption === 'string') throw new Error(adoption)
     owner(s, adoption.ops, '采纳')
     const order = s.service.board.panels.map((panel) => panel.id)
@@ -171,7 +172,7 @@ describe('一轮的结果分成几处建议', () => {
       ],
       base,
     )
-    const adoption = adopt(s.service.board, all, itemsOf(base, all), {})
+    const adoption = adopt(s.service.board, all, itemsOf(base, all), {}, emptyUsedIds())
     if (typeof adoption === 'string') throw new Error(adoption)
     const check = voiceCheck(SCRIPT, s.service.board, adoption.board, new Set(['a', 'b']), (id) => id)
     expect(check.altered).toEqual(['a的口播「第一句话。」不在文案里'])
@@ -189,13 +190,13 @@ describe('分镜的爬坡', () => {
 
   it('评原样：存下范围的原样，给评审的是文字和检查', async () => {
     const zero = await started()
-    expect(zero.done && zero.content).toContain('第 1 条（a）')
+    expect(zero.done && zero.content).toContain('第 1 个分镜（a）')
     expect(zero.done && zero.report).toContain('【过】')
     const empty = await climbs.capture(capture(1))
     expect(empty.done && empty.empty).toBe(true)
   })
 
-  it('改的一方不能写分镜，存一轮返回检查；别的对话照常写', async () => {
+  it('改的一方不能写分镜，存一轮返回检查；别的会话照常写', async () => {
     await started()
     const tools = new StoryboardTools(s.service, TURN, climbs)
     const refused = await tools.call(TOOL.updatePanel, { panel: 'a', version: 1, visual: '改' })
@@ -206,7 +207,7 @@ describe('分镜的爬坡', () => {
     const saved = await tools.call(TOOL.saveClimbRound, { climb: 'clm_1', round: 1, panels: SPLIT })
     expect(saved.isError).toBeUndefined()
     const body = JSON.parse((saved.content[0] as { text: string }).text)
-    expect(body.changes).toEqual(['第 1 条拆成 2 条'])
+    expect(body.changes).toEqual(['第 1 个分镜拆成 2 个分镜'])
     expect(body.checks).not.toContain('没过')
     const wrongRound = await tools.call(TOOL.saveClimbRound, { climb: 'clm_1', round: 2, panels: SPLIT })
     expect(JSON.stringify(wrongRound.content)).toContain('round 写 1')
@@ -232,8 +233,8 @@ describe('分镜的爬坡', () => {
     const view = await climbs.proposals('clm_1', null)
     expect(view.round).toBe(1)
     expect(view.items.map((item) => [item.key, item.label])).toEqual([
-      ['a', '第 1 条拆成 2 条'],
-      ['b', '第 2 条'],
+      ['a', '第 1 个分镜拆成 2 个分镜'],
+      ['b', '第 2 个分镜'],
     ])
     const [split, changed] = view.items as [ClimbProposalsView['items'][0], ClimbProposalsView['items'][0]]
     expect(split.before.map((issue) => issue.text)).toEqual(['两个主语'])
@@ -275,6 +276,21 @@ describe('分镜的爬坡', () => {
     expect((await climbs.list()).climbs[0]?.pending).toBe(1)
     await climbs.adopt('', 'clm_1', 1, null, {})
     expect(s.service.board.panels).toHaveLength(4)
+  })
+
+  it('采纳拆开时新的一条避开删过的编号，撤销采纳后再采纳也不接用', async () => {
+    owner(s, [{ op: 'add_panels', panels: [{ name: '临时', notes: '临时备注' }] }])
+    expect(panelOf(s, 'p1').notes).toBe('临时备注')
+    owner(s, [{ op: 'remove_panel', id: 'p1' }])
+    await started()
+    await climbs.save(IMPROVER, 'clm_1', 1, SPLIT)
+    host.set('stopped', [round(0, 'done', []), round(1, 'done', [])], 1)
+    expect((await climbs.adopt('', 'clm_1', 1, ['a'], {})).ok).toBe(true)
+    expect(s.service.board.panels.map((panel) => panel.id)).toEqual(['a', 'p2', 'b', 'c'])
+    expect(s.service.versions('p2')).toHaveLength(1)
+    expect(s.service.undo('').ok).toBe(true)
+    expect((await climbs.adopt('', 'clm_1', 1, ['a'], {})).ok).toBe(true)
+    expect(s.service.board.panels.map((panel) => panel.id)).toEqual(['a', 'p3', 'b', 'c'])
   })
 
   it('撤销采纳以后这几处回到待定', async () => {

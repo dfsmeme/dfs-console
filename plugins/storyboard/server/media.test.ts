@@ -208,12 +208,12 @@ it('项目的工程只读 .dfs/project.json，读不到写明原因', () => {
   writeFile(dir, 'remotion/package.json', JSON.stringify({ dependencies: { remotion: '4' } }))
   expect(readProjectEngine(dir)).toEqual({
     project: null,
-    problem: '没有工程：项目里没有 .dfs/project.json（在工作台添加这个项目时会写它）',
+    problem: '没有项目：项目里没有 .dfs/project.json（在工作台添加这个项目时会写它）',
   })
   writeFile(dir, '.dfs/project.json', '{"id":"p"}')
-  expect(readProjectEngine(dir).problem).toBe('没有工程：.dfs/project.json 里未写引擎和工程目录')
+  expect(readProjectEngine(dir).problem).toBe('没有项目：.dfs/project.json 里未写引擎和项目目录')
   writeFile(dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"video"}')
-  expect(readProjectEngine(dir).problem).toBe('没有工程：.dfs/project.json 写的工程目录 video/ 不在')
+  expect(readProjectEngine(dir).problem).toBe('没有项目：.dfs/project.json 写的项目目录 video/ 不在')
   writeFile(dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"remotion"}')
   expect(readProjectEngine(dir)).toEqual({ project: { engine: 'remotion', dir: 'remotion' }, problem: null })
 })

@@ -2,11 +2,11 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { frameThumbUrl, frameUrl } from '@/lib/api'
-import { FRAME_THUMB_SCALE, frameThumbWidth } from '../../../shared/api'
+import { tierThumbWidth } from '../../../shared/api'
 import { frameViewCopy } from '../copy/board/frame-view'
+import { watchThumb } from './watch-thumb'
 
 const NEAR_MARGIN = '800px 0px'
-const RETRY_FALLBACK_S = 3
 
 export interface FrameHandle {
   document: () => Document | null
@@ -48,33 +48,15 @@ function useThumb(source: string | null): ThumbState {
   const [image, setImage] = useState<string | null>(null)
   useEffect(() => {
     if (!source) return
-    const abort = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
     const answered = (state: ThumbState) => setAnswer({ source, state })
-    const ask = async () => {
-      try {
-        const res = await fetch(source, { signal: abort.signal })
-        if (res.status === 202) {
-          answered({ kind: 'live' })
-          const wait = Number(res.headers.get('retry-after')) || RETRY_FALLBACK_S
-          timer = setTimeout(() => void ask(), wait * 1000)
-          return
-        }
-        if (res.status !== 200) return answered({ kind: 'live' })
-        const blob = await res.blob()
-        if (abort.signal.aborted) return
+    return watchThumb(source, {
+      live: () => answered({ kind: 'live' }),
+      image: (blob) => {
         const url = URL.createObjectURL(blob)
         setImage(url)
         answered({ kind: 'image', url })
-      } catch {
-        if (!abort.signal.aborted) answered({ kind: 'live' })
-      }
-    }
-    void ask()
-    return () => {
-      abort.abort()
-      clearTimeout(timer)
-    }
+      },
+    })
   }, [source])
   useEffect(() => {
     if (!image) return
@@ -93,7 +75,6 @@ export function FrameView({
   height,
   lazy = true,
   thumb = false,
-  thumbWidth,
   className,
   handle,
   onShown,
@@ -106,7 +87,6 @@ export function FrameView({
   height: number
   lazy?: boolean
   thumb?: boolean
-  thumbWidth?: number
   className?: string
   handle?: Ref<FrameHandle>
   onShown?: () => void
@@ -120,10 +100,7 @@ export function FrameView({
   const wanted = frameUrl(shot, frame, version)
   const [shown, setShown] = useState<string | null>(null)
   const frames = useRef(new Map<string, HTMLIFrameElement>())
-  const thumbSource =
-    thumb && near && boxWidth > 0
-      ? frameThumbUrl(shot, frame, thumbWidth ?? frameThumbWidth(boxWidth * FRAME_THUMB_SCALE, width))
-      : null
+  const thumbSource = thumb && near && boxWidth > 0 ? frameThumbUrl(shot, frame, tierThumbWidth(boxWidth, width)) : null
   const still = useThumb(thumbSource)
   const [stillShown, setStillShown] = useState<string | null>(null)
   const live = !thumb || still.kind === 'live'

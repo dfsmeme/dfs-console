@@ -231,7 +231,7 @@ const NOTICED = [
   {
     name: 'GSAP',
     en: 'The styles plugin ships GSAP unmodified, with its copyright notices, for its effect previews; video projects install their own GSAP from npm. Used under the Webflow GSAP Standard License, which is not covered by or sublicensed under the MIT License of this project: free, including commercial use; do not remove its copyright notices; do not use it in no-code visual animation tools that compete with Webflow.',
-    zh: '风格插件的效果预览随程序带着 GSAP（原样带，保留它的版权声明），视频工程里的 GSAP 由工程自己从 npm 装。按 Webflow 的 GSAP 标准许可使用，不算进本项目的 MIT，也不随 MIT 再授权。',
+    zh: '风格插件的效果预览随程序带着 GSAP（原样带，保留它的版权声明），视频项目里的 GSAP 由项目自己从 npm 装。按 Webflow 的 GSAP 标准许可使用，不算进本项目的 MIT，也不随 MIT 再授权。',
     links: ['https://gsap.com/community/standard-license/'],
   },
   {

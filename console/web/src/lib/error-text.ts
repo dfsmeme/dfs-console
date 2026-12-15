@@ -13,6 +13,8 @@ export function turnErrorText(error: string) {
 }
 
 export function failureTitle(failure: AgentFailure) {
+  if (failure.recoveryFailed) return copyOf(errorTextCopy).recoveryFailed
+  if (failure.codexInputSession) return copyOf(errorTextCopy).pastInput
   if (failure.reason) return failure.reason
   const copy = copyOf(errorTextCopy)
   const title = copy.kinds[failure.kind](failure.service ?? copy.service)
@@ -23,7 +25,8 @@ export function failureTitle(failure: AgentFailure) {
 export function failureDetail(error: string, failure: AgentFailure, retries = 0) {
   const copy = copyOf(errorTextCopy)
   const lines = error.split('\n')
-  const raw = failure.reason && lines[0]?.trim() === failure.reason ? lines.slice(1).join('\n') : error
+  const raw =
+    !failure.recoveryFailed && failure.reason && lines[0]?.trim() === failure.reason ? lines.slice(1).join('\n') : error
   return [
     raw.trim(),
     failure.detail ?? '',
@@ -34,7 +37,10 @@ export function failureDetail(error: string, failure: AgentFailure, retries = 0)
     .join('\n')
 }
 
-export function failureText(error: string, failure: AgentFailure | undefined, retries = 0) {
+export function failureText(error: string, failure: AgentFailure | undefined, retries = 0, recover = false) {
+  if (recover && !failure?.recoveryFailed) {
+    return withDetail(copyOf(errorTextCopy).rejectedInput, failure ? failureDetail(error, failure, retries) : error)
+  }
   if (!failure) return turnErrorText(error)
   return withDetail(failureTitle(failure), failureDetail(error, failure, retries))
 }

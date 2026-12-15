@@ -22,13 +22,20 @@ describe('shouldUseCompactComposerFooter', () => {
 })
 
 describe('输入框下面一行放不下时怎么收', () => {
-  it('先去掉模型名字（留 provider 图标和推理强度），再只留图标，最后权限模式也只留图标；不截断名字', () => {
+  it('短模型名都放不下时先保留 provider 图标和推理强度，再只留图标，最后权限模式也只留图标', () => {
     expect(FOOTER_FITS).toEqual([
       { model: 'full', permission: 'full' },
       { model: 'effort', permission: 'full' },
       { model: 'icon', permission: 'full' },
       { model: 'icon', permission: 'icon' },
     ])
+  })
+
+  it('模型名能读时保留省略后的文字，只有几个像素时再收起', () => {
+    expect(footerOverflows(185, [106, 77], 2, { clientWidth: 76, scrollWidth: 92 })).toBe(false)
+    expect(footerOverflows(106, [27, 77], 2, { clientWidth: 0, scrollWidth: 92 })).toBe(true)
+    expect(footerOverflows(120, [41, 77], 2, { clientWidth: 11, scrollWidth: 92 })).toBe(true)
+    expect(footerOverflows(130, [51, 77], 2, { clientWidth: 21, scrollWidth: 21 })).toBe(false)
   })
 
   it('按控件的实际宽度和间距算放不放得下，差半个像素以内算放得下', () => {

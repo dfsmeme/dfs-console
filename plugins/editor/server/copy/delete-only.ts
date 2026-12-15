@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const deleteOnlyCopy = bilingual({
   zh: {
     onlyHosted: '剪辑：只清理的方式只能由工作台按项目启动',
-    onlyDelete: '只清理的方式只有删除工程的接口',
+    onlyDelete: '只清理的方式只有删除项目的接口',
     usePost: '用 POST',
     needAction: '要给 projectId 和 action（check、apply）',
     started: (projectId: string | number | null | undefined, port: string | number | null | undefined) =>

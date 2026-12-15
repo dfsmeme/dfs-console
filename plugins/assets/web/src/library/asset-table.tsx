@@ -1,24 +1,32 @@
 import { ASSET_KIND_LABELS, copyOf } from '@dfs/contracts'
+import { FavoriteMark, PickMark } from '@dfs/ui/components/card-marks'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@dfs/ui/components/ui/table'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { useCopy } from '@dfs/ui/lib/language'
+import { useCopy, useLanguage } from '@dfs/ui/lib/language'
+import { useViewSpan, visibleRows } from '@dfs/ui/lib/row-window'
+import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useRef } from 'react'
+import { memo, type ReactNode, type KeyboardEvent as RowKeyEvent, useMemo, useRef } from 'react'
 import { KindDot } from '@/components/kind-badge'
 import { formatBytes, formatDate, formatDay, formatDuration, formatResolution } from '@/lib/format'
 import type { RefDragProps } from '@/lib/ref-drag'
-import { useWidth } from '@/lib/use-width'
 import type { AssetItem } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
 import { assetTableCopy } from '../copy/library/asset-table'
+import type { AssetMark } from './add-to-project'
 import { ASSET_MENU_ATTR, AssetVisual, NameEditor } from './asset-card'
 import { shownAssets, steppedId } from './asset-groups'
-import { type AssetViewProps, SectionTitle, sectionClosed } from './asset-sections'
+import { type AssetViewProps, cursorOf, SectionTitle, sectionClosed } from './asset-sections'
+import { ProjectMark } from './project-bar'
 import { originText, projectTitle } from './project-name'
 import { columnCount, type TableColumns, tableColumns } from './table-columns'
+import { useListFocus } from './use-list-focus'
 
 const CELL = 'py-2 leading-5'
+const ROW_HEIGHT = 49
+const SECTION_HEIGHT = 37
+const HEADER_HEIGHT = 49
 
 function SortHead({
   sort,
@@ -67,55 +75,72 @@ function Muted({ children, title }: { children: ReactNode; title?: string }) {
   )
 }
 
-function AssetRow({
+const AssetRow = memo(function AssetRow({
   asset,
   columns,
   selected,
   projectNamesKnown,
+  mark,
   renaming,
-  onSelect,
+  picking,
+  picked,
+  onActivate,
   onRenamed,
   drag,
-}: Pick<AssetViewProps, 'projectNamesKnown' | 'onSelect' | 'onRenamed'> & {
+}: Pick<AssetViewProps, 'projectNamesKnown' | 'picking' | 'onActivate' | 'onRenamed'> & {
   asset: AssetItem
   columns: TableColumns
   selected: boolean
+  picked: boolean
+  mark: AssetMark | null
   renaming: boolean
   drag: RefDragProps | null
 }) {
+  useLanguage()
   const timed = asset.media === 'video' || asset.media === 'audio'
   const framed = asset.media === 'video' || asset.media === 'image'
   const project = originText(asset, projectNamesKnown)
   const projectHover = asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project
-  const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+  const onKeyDown = (event: RowKeyEvent<HTMLTableRowElement>) => {
     if (event.target !== event.currentTarget || renaming) return
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
-    onSelect(asset.id)
+    onActivate(asset, event)
   }
   return (
     <TableRow
       tabIndex={0}
-      aria-selected={selected}
+      aria-selected={picking ? picked : selected}
       data-asset={asset.id}
       {...{ [ASSET_MENU_ATTR]: asset.id }}
       {...drag}
       data-renaming={renaming || undefined}
-      onClick={renaming ? undefined : () => onSelect(asset.id)}
+      onClick={renaming ? undefined : (event) => onActivate(asset, event)}
       onKeyDown={onKeyDown}
-      className="cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 aria-selected:bg-primary/8 aria-selected:hover:bg-primary/8 data-renaming:cursor-default"
+      style={{ height: ROW_HEIGHT }}
+      className={cn(
+        'cursor-pointer outline-none focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 aria-selected:bg-primary/8 aria-selected:hover:bg-primary/8 data-renaming:cursor-default',
+        picking && 'select-none',
+      )}
     >
       <TableCell className="py-2 ps-4 pe-0">
-        <div className="h-8 w-14 overflow-hidden rounded-md border bg-muted">
-          <AssetVisual asset={asset} small />
+        <div className="flex items-center gap-3">
+          {picking ? <PickMark picked={picked} className="shrink-0" /> : null}
+          <div className="h-8 w-14 shrink-0 overflow-hidden rounded-md border bg-muted">
+            <AssetVisual asset={asset} small />
+          </div>
         </div>
       </TableCell>
       <TableCell className={CELL}>
         {renaming ? (
           <NameEditor asset={asset} onDone={onRenamed} />
         ) : (
-          <span className="block truncate font-medium" title={asset.name}>
-            {asset.name}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium" title={asset.name}>
+              {asset.name}
+            </span>
+            {asset.favorite ? <FavoriteMark /> : null}
+            {mark ? <ProjectMark mark={mark} /> : null}
           </span>
         )}
       </TableCell>
@@ -156,7 +181,7 @@ function AssetRow({
       <TableCell className="p-0" />
     </TableRow>
   )
-}
+})
 
 export function AssetTable({
   sections,
@@ -165,8 +190,13 @@ export function AssetTable({
   selected,
   showProject,
   projectNamesKnown,
+  markOf,
   renaming,
+  picking,
+  picked,
+  reveal,
   onSelect,
+  onActivate,
   onRenamed,
   dragOf,
   order,
@@ -175,24 +205,62 @@ export function AssetTable({
   const copy = useCopy(assetTableCopy)
 
   const box = useRef<HTMLDivElement>(null)
-  const columns = tableColumns(useWidth(box), showProject)
-  const onKeyDown = (event: KeyboardEvent<HTMLTableElement>) => {
+  const width = useWidth(box)
+  const columns = useMemo(() => tableColumns(width, showProject), [width, showProject])
+  const open = sections.map((section) => (sectionClosed(section, collapsed) ? [] : section.assets))
+  const blocks = sections.map((section, at) => ({
+    head: (section.kind ? SECTION_HEIGHT : 0) + (at === 0 ? HEADER_HEIGHT : 0),
+    rows: open[at]?.length ?? 0,
+    rowHeight: ROW_HEIGHT,
+    tail: 0,
+  }))
+  const ranges = visibleRows(blocks, useViewSpan(box))
+  const cursor = useRef<string | null>(null)
+  const focus = useListFocus(
+    box,
+    blocks,
+    (id) => {
+      for (const [block, assets] of open.entries()) {
+        const row = assets.findIndex((asset) => asset.id === id)
+        if (row >= 0) return { block, row }
+      }
+      return null
+    },
+    reveal,
+    (event) => onKeyDown(event),
+  )
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+    if (event.altKey || event.metaKey || event.ctrlKey || (event.shiftKey && !picking)) return
     if (isEditableField(event.target instanceof Element ? event.target : null)) return
-    const ids = shownAssets(sections, collapsed).map((asset) => asset.id)
-    const next = steppedId(ids, selected, event.key === 'ArrowDown' ? 1 : -1)
+    const assets = shownAssets(sections, collapsed)
+    const from = picking ? (cursorOf(event.target) ?? cursor.current) : selected
+    const next = steppedId(
+      assets.map((asset) => asset.id),
+      from,
+      event.key === 'ArrowDown' ? 1 : -1,
+    )
     if (!next) return
     event.preventDefault()
-    onSelect(next)
-    box.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(next)}"]`)?.focus()
+    cursor.current = next
+    const asset = assets.find((each) => each.id === next)
+    if (picking && event.shiftKey && asset) onActivate(asset, event)
+    else if (!picking) onSelect(next)
+    focus(next)
   }
+  const span = columnCount(columns)
+  const spacer = (height: number) =>
+    height > 0 ? (
+      <tr style={{ height }}>
+        <td colSpan={span} className="p-0" />
+      </tr>
+    ) : null
   return (
-    <div ref={box} className="pt-2 pb-4" data-asset-table>
-      <Table role="grid" aria-label={copy.assets} className="table-fixed" onKeyDown={onKeyDown}>
+    <div ref={box} tabIndex={-1} className="pt-2 pb-4 outline-none" data-asset-table>
+      <Table role="grid" aria-label={copy.assets} aria-multiselectable={picking} className="table-fixed">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="w-18 ps-4 pe-0">
+            <TableHead className={cn('ps-4 pe-0', picking ? 'w-26' : 'w-18')}>
               <span className="sr-only">{copy.thumbnail}</span>
             </TableHead>
             <SortHead sort="name" label={copy.name} order={order} onSort={onSort} />
@@ -209,37 +277,41 @@ export function AssetTable({
             <TableHead className="w-1.5 p-0" />
           </TableRow>
         </TableHeader>
-        {sections.map((section) => {
-          const closed = sectionClosed(section, collapsed)
+        {sections.map((section, at) => {
+          const assets = open[at] ?? []
+          const { from, to } = ranges[at] ?? { from: 0, to: 0 }
           return (
             <TableBody key={section.kind ?? 'all'} data-section={section.kind ?? undefined}>
               {section.kind ? (
                 <tr className="border-b">
-                  <td colSpan={columnCount(columns)} className="h-9 px-4 align-middle">
+                  <td colSpan={span} className="h-9 px-4 align-middle">
                     <SectionTitle
                       kind={section.kind}
                       count={section.assets.length}
-                      closed={closed}
+                      closed={sectionClosed(section, collapsed)}
                       onToggle={onToggleSection}
                     />
                   </td>
                 </tr>
               ) : null}
-              {closed
-                ? null
-                : section.assets.map((asset) => (
-                    <AssetRow
-                      key={asset.id}
-                      asset={asset}
-                      columns={columns}
-                      selected={asset.id === selected}
-                      projectNamesKnown={projectNamesKnown}
-                      renaming={asset.id === renaming}
-                      onSelect={onSelect}
-                      onRenamed={onRenamed}
-                      drag={dragOf && asset.id !== renaming ? dragOf(asset) : null}
-                    />
-                  ))}
+              {spacer(from * ROW_HEIGHT)}
+              {assets.slice(from, to).map((asset) => (
+                <AssetRow
+                  key={asset.id}
+                  asset={asset}
+                  columns={columns}
+                  selected={asset.id === selected}
+                  picking={picking}
+                  picked={picked.has(asset.id)}
+                  projectNamesKnown={projectNamesKnown}
+                  mark={markOf?.(asset.id) ?? null}
+                  renaming={asset.id === renaming}
+                  onActivate={onActivate}
+                  onRenamed={onRenamed}
+                  drag={dragOf && asset.id !== renaming ? dragOf(asset) : null}
+                />
+              ))}
+              {spacer((assets.length - to) * ROW_HEIGHT)}
             </TableBody>
           )
         })}

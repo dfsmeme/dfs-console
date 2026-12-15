@@ -7,13 +7,16 @@ import {
   SHOTLIST_SHOTS_PATH,
   setAmbientLanguage,
   TurnUndoRequest,
+  USED_ITEMS_CHANGED_EVENT,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
+import { itemsRoute } from '@dfs/plugin-server/items'
 import { Hono } from 'hono'
 import type { FilesResponse, SnapshotBox, SnapshotResponse, VersionsResponse, WriteResponse } from '../shared/api.ts'
 import { appCopy } from './copy/app.ts'
 import type { FrameThumbs } from './frame-thumbs.ts'
 import type { LibraryClient } from './host-client.ts'
+import { ShotItems } from './items.ts'
 import type { Media } from './media.ts'
 import type { Op } from './ops.ts'
 import { ownerParam } from './owners.ts'
@@ -97,10 +100,12 @@ export function createApp({ service, library, media, thumbs, base = '/' }: AppDe
     .basePath('/api')
     .use(agentLanguageMiddleware)
     .get('/health', (c) => c.json({ ok: true }, 200, NO_CACHE))
+    .post('/items', itemsRoute(new ShotItems(service)))
     .post('/host-events', async (c) => {
       const event = HostEvent.safeParse(await c.req.json().catch(() => null))
       if (!event.success) return c.json({ error: 'bad event' }, 400)
       if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
+      if (event.data.type === USED_ITEMS_CHANGED_EVENT) void service.refreshAssets().catch(() => {})
       return c.json({ ok: true })
     })
     .get(`/${SHOTLIST_SHOTS_PATH.slice('api/'.length)}`, (c) => c.json(service.brief(), 200, NO_CACHE))
@@ -170,8 +175,10 @@ export function createApp({ service, library, media, thumbs, base = '/' }: AppDe
       const body = await jsonBody(c.req.raw)
       if (typeof body.shot !== 'string') return c.json({ error: copyOf(appCopy).needShot }, 400)
       const version = Number.isInteger(body.version) && (body.version as number) > 0 ? (body.version as number) : null
-      const result = await service.snapshot(body.shot, { boxes: boxesOf(body.boxes), version })
-      const answer: SnapshotResponse = result.ok ? { ok: true, ...result.snapshot } : result
+      const result = await service.snapshot(body.shot, { boxes: boxesOf(body.boxes), version, refuse: 'late' })
+      const answer: SnapshotResponse = result.ok
+        ? { ok: true, data: result.snapshot.data, mimeType: result.snapshot.mimeType }
+        : result
       return c.json(answer, 200, NO_CACHE)
     })
     .get('/media/asset/:id', (c) =>

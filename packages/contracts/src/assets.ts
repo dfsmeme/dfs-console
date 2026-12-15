@@ -75,7 +75,11 @@ export const AssetRefsResponse = z.object({
 
 export type AssetRefsResponse = z.infer<typeof AssetRefsResponse>
 
-export const AssetContent = z.object({ asset: AssetBrief.nullable(), localPath: z.string().nullable() })
+export const AssetContent = z.object({
+  asset: AssetBrief.nullable(),
+  localPath: z.string().nullable(),
+  previewPath: z.string().optional(),
+})
 
 export type AssetContent = z.infer<typeof AssetContent>
 
@@ -132,6 +136,19 @@ export const AddProjectAssetResponse = z.union([
 
 export type AddProjectAssetResponse = z.infer<typeof AddProjectAssetResponse>
 
+export const RemoveProjectAssetRequest = z.object({ assetId: AssetId, path: z.string().refine(isReferencePath) })
+
+export type RemoveProjectAssetRequest = z.infer<typeof RemoveProjectAssetRequest>
+
+export const REMOVED_FILES = ['deleted', 'kept', 'missing'] as const
+
+export const RemoveProjectAssetResponse = z.union([
+  z.object({ ok: z.literal(true), path: z.string(), file: z.enum(REMOVED_FILES) }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+])
+
+export type RemoveProjectAssetResponse = z.infer<typeof RemoveProjectAssetResponse>
+
 export const AssetPlace = z.object({ engine: z.enum(ENGINES), dir: z.string(), folder: z.string() })
 
 export type AssetPlace = z.infer<typeof AssetPlace>
@@ -145,7 +162,11 @@ export const AssetPlacesResponse = z.object({
 
 export type AssetPlacesResponse = z.infer<typeof AssetPlacesResponse>
 
-export const PROJECT_ASSETS_API = { add: 'api/project-assets', places: 'api/project-assets/places' } as const
+export const PROJECT_ASSETS_API = {
+  add: 'api/project-assets',
+  places: 'api/project-assets/places',
+  remove: 'api/project-assets/remove',
+} as const
 
 const UNSAFE_NAME = /[\\/:*?"<>|\p{Cc}\s]+/gu
 
@@ -208,12 +229,17 @@ export function isSmallAssetSize(value: string | null | undefined) {
   return value === ASSET_SMALL_SIZE
 }
 
+export const AssetWords = z.array(z.object({ text: z.string(), start: z.number().nonnegative() }))
+export type AssetWords = z.infer<typeof AssetWords>
+
 export const ASSET_API = {
+  words: (id: string) => `${assetPath(id)}/words`,
   health: 'api/health',
   list: 'api/assets',
   briefs: 'api/assets/briefs',
   refs: 'api/refs',
   asset: assetPath,
+  contentByHash: (hash: string) => `api/assets/by-hash/${encodeURIComponent(hash)}/content`,
   content: (id: string) => `${assetPath(id)}/content`,
   file: (id: string) => `${assetPath(id)}/file`,
   preview: (id: string) => `${assetPath(id)}/preview`,
@@ -261,6 +287,7 @@ export interface UploadSession {
   assetId: string | null
   duplicate: boolean
   error: string | null
+  sender: string | null
   createdAt: number
   updatedAt: number
 }
@@ -339,6 +366,7 @@ export type UploadEvent =
   | { type: 'upload-item'; item: UploadSession }
 
 export const UPLOAD_OFFSET_HEADER = 'upload-offset'
+export const UPLOAD_SENDER_HEADER = 'x-dfs-upload-sender'
 export const UPLOAD_CHUNK_LIMIT = 64 * 1024 * 1024
 export const UPLOAD_SIZE_LIMIT = 256 * 1024 ** 3
 export const UPLOAD_SAMPLE_BYTES = 16 * 1024

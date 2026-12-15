@@ -8,6 +8,7 @@ import {
   AssetConflict,
   AssetPlacesResponse,
   AssetRefsRequest,
+  type AssetWords,
   copyOf,
   EDITOR_PLUGIN_ID,
   HostEvent,
@@ -24,21 +25,27 @@ import {
   parseLanguage,
   parsePluginStorage,
   projectDeleteOnly,
+  RemoveProjectAssetResponse,
   StoreRenderRequest,
   type StoreRenderResponse,
   setAmbientLanguage,
+  TURN_STOPPED_EVENT,
   withDetail,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { type FileActionSource, fileActionsRoute } from '@dfs/plugin-server/file-actions'
+import { itemsRoute } from '@dfs/plugin-server/items'
 import { Hono } from 'hono'
-import type {
-  AssetsSettings,
-  CreateUploadBatchBody,
-  ImportJob,
-  ServerEvent,
-  StartImportResponse,
-  UploadBatchesResponse,
-  UploadItemInput,
+import { z } from 'zod'
+import {
+  ASSET_SHOWS,
+  type AssetsSettings,
+  type CreateUploadBatchBody,
+  type ImportJob,
+  type ServerEvent,
+  type StartImportResponse,
+  type UploadBatchesResponse,
+  type UploadItemInput,
 } from '../shared/api.ts'
 import { readSortParams } from '../shared/asset-sort.ts'
 import { assetCard } from '../shared/hand-off.ts'
@@ -46,12 +53,16 @@ import { browseDirectory, expandHome } from './browse.ts'
 import { type Catalog, isAssetKind } from './catalog.ts'
 import { appCopy } from './copy/app.ts'
 import type { DerivedFiles } from './derive.ts'
+import { SAVE_FILES } from './file-actions.ts'
 import type { HostClient } from './host-client.ts'
-import type { Library } from './library.ts'
+import { AssetItems } from './items.ts'
+import { type AssetFilter, LIST_LIMIT, type Library } from './library.ts'
 import type { StorageGate } from './storage.ts'
 import { type BatchAction, type ItemAction, LOCAL_DEVICE, type Uploads } from './uploads.ts'
+import type { AssetUses } from './uses.ts'
 
 export interface AppDeps {
+  cachedWords?: (id: string) => Promise<AssetWords>
   catalog: Catalog
   library: Library
   derived: DerivedFiles
@@ -67,7 +78,10 @@ export interface AppDeps {
   hosted: boolean
   host?: Pick<HostClient, 'callPlugin'>
   publish?: (event: ServerEvent) => void
+  saveFiles?: FileActionSource
   onProjectRemoved?: () => void
+  onTurnStopped?: (threadId: string) => void
+  uses?: Pick<AssetUses, 'view' | 'inProject'>
   deleteProject?: (request: ProjectDeleteRequest) => Promise<ProjectDeleteReport>
   home?: string
   storeRender?: (projectId: string, request: StoreRenderRequest) => Promise<StoreRenderResponse>
@@ -82,6 +96,22 @@ function projectParam(value: string | undefined) {
   return value && ProjectId.safeParse(value).success ? value : null
 }
 
+const IdList = z.array(z.string().min(1).max(64)).max(LIST_LIMIT)
+const IdsBody = z.object({ ids: IdList })
+const FavoriteBody = IdsBody.extend({ favorite: z.boolean() })
+const NameBody = z.object({ name: z.string().max(1000) })
+const AssignBody = IdsBody.extend({ add: IdList, remove: IdList, create: z.string().max(1000).nullable() })
+
+function filterParams(query: Record<string, string | undefined>): AssetFilter {
+  return {
+    project: projectParam(query.project),
+    kind: isAssetKind(query.kind) ? query.kind : null,
+    query: query.q ?? null,
+    show: ASSET_SHOWS.find((show) => show === query.show) ?? null,
+    collection: query.collection || null,
+  }
+}
+
 function callerDevice(c: { req: { header: (name: string) => string | undefined } }) {
   const value = c.req.header(PLUGIN_DEVICE_HEADER)?.trim()
   return value && value.length <= 200 ? value : LOCAL_DEVICE
@@ -92,24 +122,29 @@ async function jsonBody(c: { req: { json: () => Promise<unknown> } }) {
   return body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : null
 }
 
-async function askEditor(
+async function askEditor<T>(
   host: Pick<HostClient, 'callPlugin'>,
   projectId: string,
   path: string,
   request: { assetId: string; path?: string; conflict?: AssetConflict },
-): Promise<AddProjectAssetResponse> {
+  parse: (value: unknown) => T | null,
+): Promise<T | { ok: false; error: string }> {
   try {
     const res = await host.callPlugin(projectId, EDITOR_PLUGIN_ID, path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request),
     })
-    const answer = AddProjectAssetResponse.safeParse(await res.json().catch(() => null))
-    return answer.success ? answer.data : { ok: false, error: copyOf(appCopy).editorBadResponse(res.status) }
+    return (
+      parse(await res.json().catch(() => null)) ?? { ok: false, error: copyOf(appCopy).editorBadResponse(res.status) }
+    )
   } catch (error) {
     return { ok: false, error: withDetail(copyOf(appCopy).editorUnreachable, (error as Error).message) }
   }
 }
+
+const parseAdded = (value: unknown) => AddProjectAssetResponse.safeParse(value).data ?? null
+const parseRemoved = (value: unknown) => RemoveProjectAssetResponse.safeParse(value).data ?? null
 
 export type AssetPlacesAnswer = AssetPlacesResponse & { error: string | null; sameDisk: boolean | null }
 
@@ -150,7 +185,7 @@ function conflictOf(value: unknown) {
 function followPull(deps: AppDeps, projectId: string, assetId: string, path: string) {
   const { host, publish } = deps
   if (!host || !publish) return
-  void askEditor(host, projectId, `${PROJECT_ASSETS_API.add}?wait=1`, { assetId, path }).then((answer) =>
+  void askEditor(host, projectId, `${PROJECT_ASSETS_API.add}?wait=1`, { assetId, path }, parseAdded).then((answer) =>
     publish({
       type: 'pull',
       projectId,
@@ -168,6 +203,8 @@ export function createApp(deps: AppDeps) {
     .basePath('/api')
     .use(agentLanguageMiddleware)
     .get('/health', (c) => c.json({ ok: true, name: 'assets' }))
+    .post('/items', itemsRoute(new AssetItems(deps.library, deps.catalog)))
+    .post('/file-actions', fileActionsRoute(deps.saveFiles ? { [SAVE_FILES]: deps.saveFiles } : {}))
     .get('/settings', (c) => c.json(deps.settings.current()))
     .put('/settings', async (c) => {
       const replace = deps.settings.replace
@@ -187,26 +224,68 @@ export function createApp(deps: AppDeps) {
       await deps.gate.apply(next)
       return c.json({ ok: true, moving: deps.gate.moving })
     })
-    .get('/assets', async (c) => {
-      const kind = c.req.query('kind')
-      return c.json(
+    .get('/assets', async (c) =>
+      c.json(
         await deps.catalog.list(
-          {
-            project: projectParam(c.req.query('project')),
-            kind: isAssetKind(kind) ? kind : null,
-            query: c.req.query('q') ?? null,
-            order: readSortParams(c.req.query('sort'), c.req.query('order')),
-          },
+          { ...filterParams(c.req.query()), order: readSortParams(c.req.query('sort'), c.req.query('order')) },
           projectParam(c.req.query('current')),
         ),
         200,
         NO_CACHE,
-      )
+      ),
+    )
+    .get('/unused-count', async (c) =>
+      c.json(await deps.catalog.unusedCount(filterParams(c.req.query())), 200, NO_CACHE),
+    )
+    .post('/assets/favorite', async (c) => {
+      const body = FavoriteBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      deps.library.collections.favorite(body.data.ids, body.data.favorite)
+      return c.json({ ok: true })
+    })
+    .post('/assets/existing', async (c) => {
+      const body = IdsBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return c.json({ ids: deps.library.existing(body.data.ids) }, 200, NO_CACHE)
+    })
+    .post('/assets/delete-plan', async (c) => {
+      const body = IdsBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return c.json(await deps.catalog.deletePlan(body.data.ids), 200, NO_CACHE)
+    })
+    .post('/assets/delete', async (c) => {
+      const body = IdsBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return c.json(await deps.catalog.removeMany(body.data.ids))
+    })
+    .post('/collections', async (c) => {
+      const body = NameBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needJsonObject }, 400)
+      return c.json(deps.library.collections.create(body.data.name))
+    })
+    .post('/collections/assign', async (c) => {
+      const body = AssignBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return c.json(deps.library.collections.assign(body.data))
+    })
+    .patch('/collections/:id', async (c) => {
+      const body = NameBody.safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ error: copyOf(appCopy).needJsonObject }, 400)
+      return c.json(deps.library.collections.rename(c.req.param('id'), body.data.name))
+    })
+    .delete('/collections/:id', (c) => {
+      deps.library.collections.remove(c.req.param('id'))
+      return c.json({ ok: true })
     })
     .post('/assets/briefs', async (c) => {
       const body = AssetBriefsRequest.safeParse(await c.req.json().catch(() => null))
       if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
       return c.json(await deps.catalog.briefs(body.data.ids), 200, NO_CACHE)
+    })
+    .post('/assets/uses', async (c) => {
+      const body = AssetBriefsRequest.safeParse(await c.req.json().catch(() => null))
+      if (!body.success || !deps.uses) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      return c.json(await deps.uses.view(body.data.ids), 200, NO_CACHE)
     })
     .get('/assets/:id/card', async (c) => {
       const detail = await deps.catalog.detail(c.req.param('id'))
@@ -216,6 +295,14 @@ export function createApp(deps: AppDeps) {
       return c.json(body, 200, NO_CACHE)
     })
     .get('/assets/:id', async (c) => c.json({ asset: await deps.catalog.detail(c.req.param('id')) }, 200, NO_CACHE))
+    .get('/assets/:id/words', async (c) => {
+      if (!c.req.header(PLUGIN_CALLER_HEADER)) return c.json({ error: PLUGINS_ONLY() }, 403)
+      return c.json((await deps.cachedWords?.(c.req.param('id'))) ?? [], 200, NO_CACHE)
+    })
+    .get('/assets/by-hash/:hash/content', async (c) => {
+      if (!c.req.header(PLUGIN_CALLER_HEADER)) return c.json({ error: PLUGINS_ONLY() }, 403)
+      return c.json(await deps.catalog.contentByHash(c.req.param('hash')), 200, NO_CACHE)
+    })
     .get('/assets/:id/content', async (c) => {
       if (!c.req.header(PLUGIN_CALLER_HEADER)) return c.json({ error: PLUGINS_ONLY() }, 403)
       return c.json(await deps.catalog.content(c.req.param('id')), 200, NO_CACHE)
@@ -231,9 +318,23 @@ export function createApp(deps: AppDeps) {
         ...(typeof body?.path === 'string' ? { path: body.path } : {}),
         ...(conflict ? { conflict } : {}),
       }
-      const answer = await askEditor(deps.host, projectId, PROJECT_ASSETS_API.add, request)
+      const answer = await askEditor(deps.host, projectId, PROJECT_ASSETS_API.add, request, parseAdded)
       if (answer.ok && !answer.pulled) followPull(deps, projectId, request.assetId, answer.path)
       return c.json(answer)
+    })
+    .post('/assets/:id/remove-from-project', async (c) => {
+      const body = await jsonBody(c)
+      const projectId = projectParam(typeof body?.projectId === 'string' ? body.projectId : undefined)
+      if (!projectId || typeof body?.path !== 'string')
+        return c.json({ ok: false, error: copyOf(appCopy).needProject } satisfies RemoveProjectAssetResponse)
+      if (!deps.host) return c.json({ ok: false, error: NOT_IN_HOST_ADD() })
+      const request = { assetId: c.req.param('id'), path: body.path }
+      return c.json(await askEditor(deps.host, projectId, PROJECT_ASSETS_API.remove, request, parseRemoved))
+    })
+    .get('/project-uses', async (c) => {
+      const projectId = projectParam(c.req.query('project'))
+      if (!projectId || !deps.uses) return c.json({ error: copyOf(appCopy).needProject }, 400)
+      return c.json(await deps.uses.inProject(projectId, deps.library.notReferencedBy(projectId)), 200, NO_CACHE)
     })
     .get('/asset-places', async (c) => {
       const projectId = projectParam(c.req.query('project'))
@@ -297,6 +398,7 @@ export function createApp(deps: AppDeps) {
       const event = HostEvent.safeParse(await c.req.json().catch(() => null))
       if (!event.success) return c.json({ error: copyOf(appCopy).badEvent }, 400)
       if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
+      if (event.data.type === TURN_STOPPED_EVENT) deps.onTurnStopped?.(event.data.threadId)
       if (event.data.type === PROJECT_REMOVED_EVENT) {
         deps.library.dropProjectRefs(event.data.projectId)
         deps.onProjectRemoved?.()

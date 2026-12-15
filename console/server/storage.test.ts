@@ -71,22 +71,22 @@ describe('存储目录的检查', () => {
     expect(existsSync(join(CONSOLE_REPO, 'tmp-storage'))).toBe(false)
   })
 
-  it('在视频工程里面的不收，经软链接进去的也一样', () => {
+  it('在视频项目里面的不收，经软链接进去的也一样', () => {
     const repo = makeVideoRepo(scratch.dir, '003_demo')
     expect(bareStorage().checkDir(join(repo, 'resources', 'storage'))).toEqual({
       ok: false,
-      error: '位于视频工程 ~/003_demo 内，请选择工程外的目录',
+      error: '位于视频项目 ~/003_demo 内，请选择它以外的目录',
     })
     symlinkSync(repo, join(scratch.dir, 'link'))
     expect(bareStorage().checkDir(join(scratch.dir, 'link', 'x'))).toMatchObject({ ok: false })
   })
 
-  it('在项目列表里的工程目录里面也不收（哪怕 remotion/package.json 不在了）', () => {
+  it('在项目列表里的项目目录里面也不收（哪怕 remotion/package.json 不在了）', () => {
     const projectDir = join(scratch.dir, 'old-project')
     mkdirSync(projectDir)
     expect(bareStorage({ projectDirs: [projectDir] }).checkDir(join(projectDir, 'storage'))).toMatchObject({
       ok: false,
-      error: expect.stringContaining('位于视频工程'),
+      error: expect.stringContaining('位于视频项目'),
     })
   })
 

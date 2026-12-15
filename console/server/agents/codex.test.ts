@@ -2,7 +2,7 @@ import { chmodSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, ThreadItem } from '../../shared/api.ts'
-import { tempDir, until, writeText } from '../testing.ts'
+import { addProject, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
 import {
   CODEX_INSTALL_HINT,
   CODEX_LOGIN_HINT,
@@ -21,6 +21,7 @@ import {
   codexApprovalRequest,
   codexApprovalResponse,
   codexDeclineFeedback,
+  codexFailure,
   codexMcpConfig,
   codexPlan,
   codexThreadItem,
@@ -212,7 +213,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
     await provider.shutdown()
   })
 
-  it('命令：开对话、开一轮、批准往返，最后这一轮完成', async () => {
+  it('命令：开会话、开一轮、批准往返，最后这一轮完成', async () => {
     const fixture = loadFixture('codex-turn.json')
     const { threadId, turnId } = threadAndTurn(fixture)
     const fake = fakeCodex(responder(threadId, turnId))
@@ -404,6 +405,209 @@ describe('Codex 适配器（录下来的一轮）', () => {
     await stopping
     expect(recorded.outcomes).toEqual([{ status: 'interrupted', reason: null }])
     await provider.shutdown()
+  })
+})
+
+describe('共享订阅不支持输入', () => {
+  const raw = JSON.stringify({
+    error: {
+      code: 'subscription_sharing_unsupported_capability',
+      param: 'input',
+      message: 'Remove unsupported input items',
+    },
+  })
+  const rejected = {
+    message: 'Bad Request',
+    codexErrorInfo: 'other',
+    additionalDetails: `unexpected status 400: ${raw}`,
+  }
+  async function setup(method: 'chatgpt' | 'apiKey' = 'chatgpt') {
+    let threads = 0
+    let turns = 0
+    const fake = fakeCodex((msg) => {
+      if (msg.method === 'thread/start') return { thread: { id: `native-${++threads}` } }
+      if (msg.method === 'turn/start') return { turn: { id: `turn-${++turns}` } }
+      return {}
+    })
+    const provider = new CodexProvider({
+      env: { PATH: bin.dir },
+      spawn: fake.spawn,
+      auth: {
+        credential: async () => ({ method, token: 'mock', clientId: null }),
+        state: () => ({ method, apiKey: false, accounts: [], error: null, notice: null, pending: null }),
+        summary: () => ({ usable: true, email: null, plan: null, problem: null }),
+        unauthorized: () => 'lost',
+      },
+    })
+    const c = await startTestConsole({ providers: [provider] })
+    const chats = c.conversations
+    makeVideoRepo(c.root, 'video')
+    const { id } = await chats.create(addProject(c, 'video'), {
+      provider: 'codex',
+      model: 'gpt-mini',
+      permissionMode: 'supervised',
+      text: '约定词 Aurora，先导出一次，再校验字幕',
+    })
+    const notify = (method: string, params: Fields) =>
+      fake.server.notify(method, { threadId: `native-${threads}`, turnId: `turn-${turns}`, ...params })
+    const end = (status: string, error: Fields | null = null) =>
+      notify('turn/completed', { turn: { id: `turn-${turns}`, status, error } })
+    const summary = () => chats.summary(chats.get(id))
+    const starts = () =>
+      fake.server.sent
+        .filter((msg) => msg.method === 'turn/start')
+        .map((msg) => msg.params as { threadId: string; input: { text: string }[] })
+    return {
+      id,
+      chats,
+      notify,
+      end,
+      summary,
+      starts,
+      server: fake.server,
+      close: async () => {
+        await c.close()
+        await provider.shutdown()
+      },
+    }
+  }
+
+  it.each(['continue', 'message'] as const)(
+    '%s 只换一次原生会话，旧线程和工具不重放，后续沿用新线程',
+    async (intent) => {
+      const { chats, id, notify, end, summary, starts, server, close } = await setup()
+      try {
+        notify('item/completed', {
+          item: {
+            type: 'commandExecution',
+            id: 'cmd',
+            command: 'private-command',
+            aggregatedOutput: 'private-result',
+            status: 'completed',
+            exitCode: 0,
+          },
+        })
+        notify('item/completed', { item: { type: 'reasoning', id: 'hidden', summary: ['private-thought'] } })
+        notify('item/completed', { item: { type: 'agentMessage', id: 'said', text: '已经导出，待校验字幕' } })
+        notify('error', { willRetry: true, error: rejected })
+        expect(summary().state).toBe('running')
+        expect(summary().recoveryTurnId).toBeUndefined()
+        await expect(chats.send(id, '继续', { steer: true })).rejects.toMatchObject({ status: 409 })
+        notify('error', { willRetry: false, error: rejected })
+        notify('error', { willRetry: false, error: rejected })
+        expect(summary().recoveryTurnId).toBeUndefined()
+        end('failed', null)
+        end('failed', rejected)
+        notify('error', { willRetry: false, error: rejected })
+        expect(starts()).toHaveLength(1)
+        expect(chats.store.turnOutcomes(id)).toHaveLength(1)
+        expect(summary().lastTurn?.failure).toMatchObject({ retryable: false, codexInputSession: 'native-1' })
+        expect(summary().lastTurn?.failure?.detail).toContain(raw)
+        const turnId = summary().recoveryTurnId as string
+        const send = () =>
+          chats.send(id, intent === 'message' ? '只告诉我约定词' : '接着做', {
+            steer: true,
+            recovery: { turnId, intent },
+          })
+        const result = await Promise.allSettled([send(), send()])
+        expect(result.map((r) => r.status)).toEqual(['fulfilled', 'rejected'])
+        expect(starts().map((p) => p.threadId)).toEqual(['native-1', 'native-2'])
+        const prompt = starts()[1].input[0].text
+        expect(prompt).toContain('Aurora')
+        expect(prompt).toContain('已经导出')
+        expect(prompt).toContain(intent === 'message' ? '只告诉我约定词' : '先只读核实')
+        expect(prompt).not.toMatch(/private-|subscription_sharing_|native-1/)
+        expect(server.sent.map((msg) => msg.method)).not.toContain('thread/resume')
+        expect(server.sent.map((msg) => msg.method)).not.toContain('thread/fork')
+        end('completed')
+        await expect(send()).rejects.toMatchObject({ status: 409 })
+        await chats.send(id, '下一句')
+        expect(starts()[2]).toMatchObject({ threadId: 'native-2', input: [{ text: '下一句' }] })
+        end('completed')
+        expect(chats.store.turnOutcomes(id)[0].data).toMatchObject({ type: 'failed' })
+      } finally {
+        await close()
+      }
+    },
+  )
+
+  it('旧记录的 badRequest 包装只在当前会话最后一轮生效，关闭后仍能新开', async () => {
+    const { chats, id, summary, server, starts, end, close } = await setup()
+    try {
+      end('completed')
+      const turnId = 'old'
+      chats.store.append(id, { kind: 'item', itemId: 'old-user', turnId, data: { type: 'user', text: '继续做片头' } })
+      chats.store.append(id, {
+        kind: 'turn',
+        itemId: turnId,
+        turnId,
+        data: {
+          type: 'failed',
+          error: 'Bad Request',
+          failure: codexFailure({
+            codexErrorInfo: { badRequest: { httpStatusCode: 400 } },
+            additionalDetails: JSON.stringify({ error: { message: raw } }),
+          }),
+        },
+      })
+      expect(summary().recoveryTurnId).toBe(turnId)
+      await chats.closeIdle(0)
+      await chats.send(id, '新意图', { recovery: { turnId, intent: 'message' } })
+      expect(server.sent.map((m) => m.method)).not.toContain('thread/resume')
+      expect(starts()[1].threadId).toBe('native-2')
+      end('completed')
+      expect(summary().recoveryTurnId).toBeUndefined()
+    } finally {
+      await close()
+    }
+  })
+
+  it('粘贴原文、工具回显、其他参数、当前原生会话不匹配都不恢复', async () => {
+    const { chats, id, summary, notify, end, close } = await setup()
+    try {
+      notify('item/completed', {
+        item: { type: 'commandExecution', id: 'cmd', command: 'echo', aggregatedOutput: raw, status: 'completed' },
+      })
+      end('completed')
+      await chats.send(id, raw)
+      end('failed', { message: raw.replace('"input"', '"model"'), codexErrorInfo: 'badRequest' })
+      expect(summary().recoveryTurnId).toBeUndefined()
+      await chats.send(id, '新消息')
+      end('failed', rejected)
+      expect(summary().recoveryTurnId).toBeTruthy()
+      chats.store.setProviderSession(id, 'elsewhere')
+      expect(summary().recoveryTurnId).toBeUndefined()
+    } finally {
+      await close()
+    }
+  })
+
+  it('终态先到，随后同轮补报；恢复遇到临时失败也不再重试', async () => {
+    const { chats, id, notify, end, summary, starts, close } = await setup()
+    try {
+      end('failed')
+      notify('error', { willRetry: false, error: rejected })
+      const turnId = await until(() => summary().recoveryTurnId)
+      await chats.send(id, '只核实', { recovery: { turnId, intent: 'message' } })
+      end('failed', { message: 'server error', codexErrorInfo: 'internalServerError' })
+      expect(summary().lastTurn?.failure).toMatchObject({ recoveryFailed: true, retryable: false })
+      expect(summary().state).toBe('idle')
+      expect(starts()).toHaveLength(2)
+    } finally {
+      await close()
+    }
+  })
+
+  it.each(['chatgpt', 'apiKey'] as const)('%s 成功或 API key 不能触发', async (method) => {
+    const { notify, end, summary, close } = await setup(method)
+    try {
+      notify('error', { willRetry: false, error: rejected, turnId: 'another' })
+      notify('error', { willRetry: method === 'chatgpt', error: rejected })
+      end(method === 'chatgpt' ? 'completed' : 'failed', method === 'chatgpt' ? null : rejected)
+      expect(summary().recoveryTurnId).toBeUndefined()
+    } finally {
+      await close()
+    }
   })
 })
 
@@ -1017,7 +1221,7 @@ describe('Codex 的设置', () => {
     await provider.shutdown()
   })
 
-  it('会话配置变了：下一轮在新进程上 thread/resume，对话里说明；旧进程没有进行中的一轮就停掉', async () => {
+  it('会话配置变了：下一轮在新进程上 thread/resume，会话里说明；旧进程没有进行中的一轮就停掉', async () => {
     const fake = multiCodex()
     const current = { config: configured() }
     const provider = new CodexProvider({ spawn: fake.spawn, config: () => current.config })
@@ -1067,7 +1271,7 @@ describe('Codex 的设置', () => {
     await provider.shutdown()
   })
 
-  it('推理强度：模型报了支持哪几档时，不支持的这档不传，对话里说明；支持的照传', async () => {
+  it('推理强度：模型报了支持哪几档时，不支持的这档不传，会话里说明；支持的照传', async () => {
     const fake = multiCodex()
     const provider = new CodexProvider({ spawn: fake.spawn, config: () => configured() })
     const status = await provider.status()

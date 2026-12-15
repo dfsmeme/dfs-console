@@ -42,6 +42,8 @@ export interface ConsoleServerDeps {
   hostCreated?: HostApiDeps['created']
   hostClimbs?: HostApiDeps['climbs']
   hostThreads?: HostApiDeps['threads']
+  hostItemsChanged?: HostApiDeps['itemsChanged']
+  hostItemUses?: HostApiDeps['itemUses']
   hostHandOff?: HostApiDeps['handOff']
   now?: () => number
 }
@@ -121,6 +123,8 @@ export function createConsoleServer({
   hostCreated,
   hostClimbs,
   hostThreads,
+  hostItemsChanged,
+  hostItemUses,
   hostHandOff,
   now = Date.now,
 }: ConsoleServerDeps) {
@@ -231,6 +235,8 @@ export function createConsoleServer({
           created: hostCreated,
           climbs: hostClimbs,
           threads: hostThreads,
+          itemsChanged: hostItemsChanged,
+          itemUses: hostItemUses,
           handOff: hostHandOff,
         },
         req,
@@ -265,7 +271,7 @@ export function createConsoleServer({
         route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)
       if (!route || !target) return socket.destroy()
       host.trackSocket(route.projectId, route.pluginId, socket)
-      return proxyUpgrade(req, socket, head, target)
+      return proxyUpgrade(req, socket, head, target, { [PLUGIN_DEVICE_HEADER]: session.device.id })
     }
     web.upgrade(req, socket, head)
   })

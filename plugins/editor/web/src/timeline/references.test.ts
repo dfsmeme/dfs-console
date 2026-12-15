@@ -14,6 +14,7 @@ import {
   referenceContext,
   referenceItems,
   reselect,
+  type Selected,
   shortLocationText,
 } from './references'
 import { packTracks, type TimelineItem } from './tracks'
@@ -122,6 +123,16 @@ describe('选中和热更新后重新找到', () => {
     expect(reselect(next, { kind: 'reference', item: tapB })).toEqual({ kind: 'reference', item: moved })
     expect(reselect(packTracks([swell]), { kind: 'reference', item: tapB })).toBeNull()
   })
+
+  it('还在扫描时只认同一块和同一句口播，扫完才就近找', () => {
+    const line = (id: string, from: number) =>
+      item(`vo@${from}#line:${id}`, '/static/vo.wav', from, from + 30, { line: { id, text: id } as never })
+    const before: Selected = { kind: 'reference', item: line('p05_2', 300) }
+    const partial = packTracks([line('p02_1', 120)])
+    expect(reselect(partial, before, false)).toBe(before)
+    expect(reselect(packTracks([line('p02_1', 120), line('p05_2', 360)]), before, false)?.item.line?.id).toBe('p05_2')
+    expect(reselect(partial, before)?.item.line?.id).toBe('p02_1')
+  })
 })
 
 describe('交给助手要用到的信息', () => {
@@ -130,7 +141,12 @@ describe('交给助手要用到的信息', () => {
       { code: 'A1', from: 0, to: 60, note: null },
       { code: 'A2', from: 60, to: 200, note: null },
     ],
-    { panels: [{ id: 'A1', name: '开场', voiceover: '', visual: '' }], shots: [], motions: [], shotsProblem: null },
+    {
+      panels: [{ id: 'A1', name: '开场', voiceover: '', visual: '', lines: [] }],
+      shots: [],
+      motions: [],
+      shotsProblem: null,
+    },
   )
 
   it('用了文件的哪一段：从媒体时间算，按速度换算', () => {

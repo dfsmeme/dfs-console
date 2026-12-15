@@ -1,3 +1,4 @@
+import { styleIdsUsed } from '@dfs/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
 import {
@@ -28,7 +29,7 @@ function started() {
 }
 
 describe('一份分镜', () => {
-  it('没有视频工程、没有工程清单也能写，存在库里，重新打开还在，别的项目看不到', () => {
+  it('没有视频项目、没有项目清单也能写，存在库里，重新打开还在，别的项目看不到', () => {
     const db = openDatabase(`${tempDir()}/${DB_FILE}`)
     const s = setup({ db })
     agent(s, [structuredClone(HUB)])
@@ -204,12 +205,158 @@ describe('撤销一轮', () => {
     agent(s, [{ op: 'update_panel', id: 'hub1', visual: '二' }], TURN)
     expect(ask(s, 'check').conflicts).toHaveLength(1)
   })
-  it('这一轮删掉的分镜，ID 又被用了就撤不了', () => {
+  it('这一轮删掉的分镜撤销回来；期间原句写进了别的分镜就撤不了', () => {
     const s = started()
+    const before = structuredClone(panelOf(s, 'hub1'))
     agent(s, [{ op: 'remove_panel', id: 'hub1' }], TURN)
     expect(ask(s, 'check')).toMatchObject({ items: ['分镜 hub1（本轮删除）'] })
-    owner(s, [{ op: 'add_panels', panels: [{ id: 'hub1' }] }])
-    expect(ask(s, 'apply', true)).toMatchObject({ ok: false, blocked: expect.stringContaining('hub1') })
+    const [line] = before.lines
+    owner(s, [{ op: 'add_panels', panels: [{ id: 'other', lines: [line] }] }])
+    expect(ask(s, 'apply', true)).toMatchObject({ ok: false, blocked: expect.stringContaining(line?.id ?? '') })
+    owner(s, [{ op: 'remove_panel', id: 'other' }])
+    expect(ask(s, 'apply', true)).toMatchObject({ ok: true, undone: true })
+    expect(panelOf(s, 'hub1')).toEqual(before)
+  })
+})
+
+describe('用过的编号', () => {
+  const ids = (s: ReturnType<typeof setup>) => s.service.board.panels.map((panel) => panel.id)
+  const item = (s: ReturnType<typeof setup>, id: string) => s.service.state('').panels.find((panel) => panel.id === id)
+
+  it('删过的编号不再自动起，重开也一样；新分镜的未读里没有别的分镜的内容', () => {
+    const file = `${tempDir()}/${DB_FILE}`
+    const db = openDatabase(file)
+    const s = setup({ db })
+    owner(s, [{ op: 'add_panels', panels: [{ name: '临时', lines: ['临时口播'], materials: [{ what: '临时图' }] }] }])
+    owner(s, [{ op: 'update_panel', id: 'p1', notes: '临时备注' }])
+    owner(s, [{ op: 'remove_panel', id: 'p1' }])
+    agent(s, [{ op: 'add_panels', panels: [{ name: '新的', lines: ['新口播'], materials: [{ what: '新图' }] }] }])
+    expect(panelOf(s, 'p2')).toMatchObject({ lines: [{ id: 'p2_1' }], materials: [{ id: 'm2' }] })
+    expect(item(s, 'p2')?.unread).toEqual({ added: true, known: true, changes: [] })
+    expect(s.service.versions('p2')).toHaveLength(1)
+    owner(s, [{ op: 'remove_panel', id: 'p2' }])
+    db.close()
+    const again = setup({ db: openDatabase(file) })
+    owner(again, [{ op: 'add_panels', panels: [{}] }])
+    expect(ids(again)).toEqual(['p3'])
+  })
+
+  it('写进来一个删过的分镜编号不收，整组不写', () => {
+    const s = started()
+    owner(s, [{ op: 'remove_panel', id: 'hub1' }])
+    for (const result of [
+      s.service.agentWrite([{ op: 'add_panels', panels: [{ id: 'hub1' }] }]),
+      s.service.write('', [{ op: 'add_panels', panels: [{ id: 'fine' }, { id: 'hub1' }] }], '加'),
+    ])
+      expect(result).toMatchObject({ ok: false, error: 'ID hub1 用过，换一个或不写' })
+    expect(ids(s)).toEqual(['hub2'])
+  })
+
+  it('同一组里先删后加也不接用', () => {
+    const s = started()
+    expect(
+      s.service.agentWrite([
+        { op: 'remove_panel', id: 'hub1' },
+        { op: 'add_panels', panels: [{ id: 'hub1' }] },
+      ]),
+    ).toMatchObject({ ok: false })
+  })
+
+  it('删过的句子和素材编号只收原来那一句、那一个；原句重新写进同一个分镜用回原编号', () => {
+    const s = setup()
+    agent(s, [{ op: 'add_panels', panels: [{ id: 'a', lines: ['一', '二'], materials: [{ what: '截图' }] }] }])
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['一'], materials: [] }])
+    const add = (panel: object) => s.service.agentWrite([{ op: 'add_panels', panels: [panel] }])
+    expect(add({ lines: [{ id: 'a_2', text: '别的' }] })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('a_2'),
+    })
+    expect(add({ materials: [{ id: 'm1', what: '别的' }] })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('m1'),
+    })
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['一', '三'] }])
+    expect(panelOf(s, 'a').lines[1]?.id).toBe('a_3')
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['一'] }])
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['一', '二'] }])
+    expect(panelOf(s, 'a').lines[1]?.id).toBe('a_2')
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['一'] }])
+    agent(s, [
+      {
+        op: 'add_panels',
+        panels: [{ id: 'b', lines: [{ id: 'a_2', text: '二' }], materials: [{ id: 'm1', what: '截图' }] }],
+      },
+    ])
+    expect(panelOf(s, 'b')).toMatchObject({ lines: [{ id: 'a_2' }], materials: [{ id: 'm1' }] })
+  })
+
+  it('挪到新分镜时改了字被拒；照提示先写回原句、原素材再改，编号都留着', () => {
+    const s = setup()
+    agent(s, [{ op: 'add_panels', panels: [{ id: 'a', lines: ['第一句', '第二句'], materials: [{ what: '截图' }] }] }])
+    agent(s, [{ op: 'update_panel', id: 'a', lines: ['第一句'], materials: [] }])
+    const add = (panel: object) => s.service.agentWrite([{ op: 'add_panels', panels: [{ id: 'b', ...panel }] }])
+    expect(add({ lines: [{ id: 'a_2', text: '第二句改' }] })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('先带 ID 原样写回原句，写成后再改字'),
+    })
+    expect(add({ materials: [{ id: 'm1', what: '截图改' }] })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('先带 ID 原样写回原素材，写成后再改'),
+    })
+    expect(add({ lines: [{ id: 'a_2', text: '第二句' }], materials: [{ id: 'm1', what: '截图' }] })).toMatchObject({
+      ok: true,
+    })
+    agent(s, [
+      {
+        op: 'update_panel',
+        id: 'b',
+        lines: [{ id: 'a_2', text: '第二句改' }],
+        materials: [{ id: 'm1', what: '截图改' }],
+      },
+    ])
+    expect(panelOf(s, 'b')).toMatchObject({
+      lines: [{ id: 'a_2', text: '第二句改' }],
+      materials: [{ id: 'm1', what: '截图改' }],
+    })
+    expect(s.service.brief().panels.map((panel) => panel.lines.map((line) => line.id))).toEqual([['a_1'], ['a_2']])
+  })
+
+  it('撤销删除把编号、备注、历史和已读未读还给原来的分镜', () => {
+    const s = started()
+    owner(s, [{ op: 'update_panel', id: 'hub1', notes: '我的备注' }])
+    s.service.see('', null)
+    agent(s, [{ op: 'update_panel', id: 'hub2', visual: '没看过的' }])
+    const before = structuredClone(s.service.board.panels)
+    const unread = item(s, 'hub2')?.unread
+    for (const id of ['hub1', 'hub2']) {
+      const count = s.service.versions(id).length
+      owner(s, [{ op: 'remove_panel', id }], '删')
+      agent(s, [{ op: 'add_panels', panels: [{ name: '新的' }] }], TURN)
+      expect(s.service.undo('')).toMatchObject({ ok: true })
+      expect(s.service.versions(id)).toHaveLength(count)
+    }
+    expect(s.service.turnUndo({ ...TURN, action: 'apply', confirmed: true })).toMatchObject({ undone: true })
+    expect(s.service.board.panels).toEqual(before)
+    expect(item(s, 'hub1')?.unread).toBeNull()
+    expect(item(s, 'hub2')?.unread).toEqual(unread)
+  })
+
+  it('旧库打开时从现有记录认出删过的编号，内容不变', () => {
+    const file = `${tempDir()}/${DB_FILE}`
+    const db = openDatabase(file)
+    const s = setup({ db })
+    owner(s, [{ op: 'add_panels', panels: [{ lines: ['一'], materials: [{ what: '图' }] }, { name: '留着' }] }])
+    owner(s, [{ op: 'remove_panel', id: 'p1' }])
+    const board = structuredClone(s.service.board)
+    db.exec('DROP TABLE used_ids; PRAGMA user_version = 6')
+    db.close()
+    const opened = openDatabase(file)
+    const again = setup({ db: opened })
+    expect(again.service.board).toEqual(board)
+    const used = again.service.usedIds()
+    expect([...used.panel.keys(), ...used.line.keys(), ...used.material.keys()]).toEqual(['p1', 'p2', 'p1_1', 'm1'])
+    owner(again, [{ op: 'add_panels', panels: [{ materials: [{ what: '新图' }] }] }])
+    expect(again.service.board.panels.at(-1)).toMatchObject({ id: 'p3', materials: [{ id: 'm2' }] })
   })
 })
 
@@ -250,7 +397,7 @@ describe('告诉助手', () => {
     owner(s, [{ op: 'update_panel', id: 'hub1', notes: '白底' }])
     const { context, through } = s.service.state('').owner
     expect(context?.text).toContain(
-      '第 1 条分镜 hub1「神经中枢」：口播 「这个对话框已经变成了一个神经中枢」 → 「改好了」',
+      '第 1 个分镜 hub1「神经中枢」：口播 「这个对话框已经变成了一个神经中枢」 → 「改好了」',
     )
     expect(context?.text).not.toContain('第一次改')
     expect(context?.text).toContain('「白底」')
@@ -263,7 +410,7 @@ describe('告诉助手', () => {
     const s = started()
     owner(s, [{ op: 'add_panels', panels: [{ id: 'b', name: '新的' }] }])
     const context = () => s.service.state('').owner.context
-    expect(context()?.text).toMatch(/\n- 新加了第 3 条分镜 b「新的」$/)
+    expect(context()?.text).toMatch(/\n- 新加了第 3 个分镜 b「新的」$/)
     expect(context()?.summary).toBe('分镜里改了 b')
     s.service.sent('', s.service.state('').owner.through)
     owner(s, [{ op: 'move_panel', id: 'b', after: null }])
@@ -362,7 +509,7 @@ describe('叠好的风格', () => {
   it('从高到低三层：品牌风格、整份的风格描述、主风格', async () => {
     const s = await stacked()
     expect(layers(s)).toEqual(['品牌 红标 true', '别闪', '杂志 深底 false'])
-    expect(s.service.styleUses()).toEqual({ styles: [STYLE_C, STYLE_A] })
+    expect(styleIdsUsed(s.service.board)).toEqual([STYLE_C, STYLE_A])
     expect(s.service.state('').layers).toHaveLength(3)
   })
 
@@ -372,7 +519,7 @@ describe('叠好的风格', () => {
       s.service.write('', [{ op: 'update_panel', id: 'hub1', style: { styleIds: [STYLE_B] } }], '挂'),
     ).toMatchObject({ ok: true })
     expect(panelOf(s, 'hub1')).not.toHaveProperty('style')
-    expect(s.service.styleUses()).toEqual({ styles: [STYLE_C, STYLE_A] })
+    expect(styleIdsUsed(s.service.board)).toEqual([STYLE_C, STYLE_A])
   })
   it('库里改了标记、长相，重取以后跟着变；没变不推', async () => {
     const s = await stacked()
@@ -394,7 +541,7 @@ describe('叠好的风格', () => {
     expect(owned).toMatchObject({ ok: false, error: expect.stringContaining('「新导入的」还在整理中') })
     const agent = s.service.agentWrite([{ op: 'update_board', style: { main: STYLE_D } }])
     expect(agent).toMatchObject({ ok: false, error: expect.stringContaining('整理完才能挑成主风格') })
-    expect(s.service.styleUses()).toEqual({ styles: [STYLE_C, STYLE_A] })
+    expect(styleIdsUsed(s.service.board)).toEqual([STYLE_C, STYLE_A])
   })
   it('删了的照样按 ID 读、照样成层', async () => {
     const s = await stacked()

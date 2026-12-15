@@ -348,7 +348,7 @@ export const FRAME_MEDIA_GUARD = String.raw`
     }
     if (data.versions && typeof data.versions === 'object') {
       for (const [rel, version] of Object.entries(data.versions)) {
-        if (Number.isSafeInteger(version) && version > 0) media.versions.set(rel, version)
+        if ((Number.isSafeInteger(version) && version > 0) || (typeof version === 'string' && /^(asset|editor)-[0-9a-f]{64}$/.test(version))) media.versions.set(rel, version)
       }
     }
     release()

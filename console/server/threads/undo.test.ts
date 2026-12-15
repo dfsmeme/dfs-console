@@ -138,7 +138,7 @@ async function nextTurn(threadId: string, text: string) {
 }
 
 describe('看改动、撤销', () => {
-  it('一轮结束后记下改了哪些文件，能看补丁；撤销后文件复原、对话里留一条记录', async () => {
+  it('一轮结束后记下改了哪些文件，能看补丁；撤销后文件复原、会话里留一条记录', async () => {
     const { thread, session } = await startThread()
     const turnId = await agentTurn(session, thread.id, {
       'remotion/src/C6.tsx': 'const size = 9\nconst color = "red"\n',
@@ -421,7 +421,7 @@ describe('看改动、撤销', () => {
   })
 })
 
-describe('开始前没能记录工程状态', () => {
+describe('开始前没能记录项目状态', () => {
   function breakRecording() {
     mkdirSync(join(repo, 'sub'))
     execFileSync('git', ['init', '--quiet', join(repo, 'sub')])
@@ -464,7 +464,7 @@ describe('开始前没能记录工程状态', () => {
     expect(rest).toEqual([])
     const [message, detail] = (text as string).split('\n')
     expect(message).toBe(
-      '本轮修改了文件，但开始前没能记录工程状态，不能撤销；sub/ 是没有提交的 git 仓库，提交一次或加进 .gitignore',
+      '本轮修改了文件，但开始前没能记录项目状态，不能撤销；sub/ 是没有提交的 git 仓库，提交一次或加进 .gitignore',
     )
     expect(detail).toMatch(/^git add 失败（128）：/)
     expect(detail).toContain("'sub/'")
@@ -486,7 +486,7 @@ describe('开始前没能记录工程状态', () => {
 })
 
 describe('文件窗口和轮次', () => {
-  it('工程目录有一轮在跑时改名回 409；结束后查引用写出这一轮将不能撤销', async () => {
+  it('项目目录有一轮在跑时改名回 409；结束后查引用写出这一轮将不能撤销', async () => {
     const { thread, session } = await startThread()
     const rename = () =>
       post(`/api/projects/${projectId}/files/rename`, { path: 'remotion/src/C6.tsx', name: 'C7.tsx' })

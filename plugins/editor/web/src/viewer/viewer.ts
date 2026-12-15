@@ -130,14 +130,14 @@ export type InfoState =
   | { kind: 'outside' }
   | { kind: 'failed'; error: string }
 
-export function infoKeyOf(target: { path: string; root: MediaRoot }, version: number | null) {
+export function infoKeyOf(target: { path: string; root: MediaRoot }, version: number | string | null) {
   return `${target.root}:${target.path}@${version ?? ''}`
 }
 
 export function currentInfo(
   state: { key: string; value: InfoState } | null,
   target: { path: string; root: MediaRoot },
-  version: number | null,
+  version: number | string | null,
 ): InfoState {
   if (!state) return { kind: 'loading' }
   if (state.key === infoKeyOf(target, version)) return state.value

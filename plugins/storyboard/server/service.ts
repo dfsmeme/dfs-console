@@ -17,7 +17,6 @@ import {
   type StoryboardBrief,
   type StoryboardMaterial,
   type StoryboardPanel,
-  type StoryboardStyleUses,
   type StyleBrief,
   type StyleLayer,
   segmentProblem,
@@ -59,6 +58,7 @@ import { findProjectFile, readProjectEngine } from './project-files.ts'
 import { boardOf, type Diff, diffBoards, isEmptyDiff, mergeDiff, parseKey, recordsOf, reverse } from './records.ts'
 import { unplacedSentences } from './script.ts'
 import { ADDED, isUnread, materialName, panelUnread } from './unread.ts'
+import { emptyUsedIds, type UsedIds } from './used-ids.ts'
 
 export const NO_PROJECT = (): string => copyOf(serviceCopy).noProject
 export const NOTHING_TO_UNDO = (): string => copyOf(serviceCopy).nothingToUndo
@@ -127,6 +127,13 @@ export function curatingProblem(styles: readonly StyleView[]) {
 interface ViewContext {
   versions: ReadonlyMap<string, number>
   seen: ReadonlyMap<string, number>
+}
+
+function repeatedLines(board: Storyboard) {
+  const found = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { id } of board.panels.flatMap((panel) => panel.lines)) (found.has(id) ? repeated : found).add(id)
+  return [...repeated]
 }
 
 function itemsOf(board: Storyboard): { id: string; version: number }[] {
@@ -249,7 +256,8 @@ export class Service {
     if (!this.#store) throw new Error(NO_PROJECT())
     const revision = (this.#doc?.revision ?? 0) + 1
     const at = this.#now()
-    const board = stamped(before, next, { revision, by, at })
+    const store = this.#store
+    const board = stamped(before, next, { revision, by, at }, (id) => store.latestPanelVersion(id))
     try {
       this.#store.save(this.#doc?.revision ?? null, board, revision, at)
     } catch (error) {
@@ -413,6 +421,10 @@ export class Service {
     return { ref: frameRefText({ ...ref, at: null }), label, missing }
   }
 
+  usedIds(): UsedIds {
+    return this.#store?.usedIds() ?? emptyUsedIds()
+  }
+
   findPanel(id: string, board: Storyboard = this.board) {
     return board.panels.find((panel) => panel.id === id) ?? null
   }
@@ -525,7 +537,7 @@ export class Service {
     const locked = this.readOnlyReason
     if (locked) return this.#failure(owner, locked)
     const before = this.board
-    const result = applyOps(before, ops)
+    const result = applyOps(before, ops, this.usedIds())
     if (!result.ok) return this.#failure(owner, result.error, result.conflict, result.target)
     const curating = this.#newlyCurating(before, result.board)
     if (curating) return this.#failure(owner, curating)
@@ -542,7 +554,7 @@ export class Service {
     const locked = this.readOnlyReason
     if (locked) return { ok: false, error: locked }
     const before = this.board
-    const result = applyOps(before, ops)
+    const result = applyOps(before, ops, this.usedIds())
     if (!result.ok)
       return { ok: false, error: result.conflict ? copyOf(serviceCopy).readLatest(result.error) : result.error }
     const curating = this.#newlyCurating(before, result.board)
@@ -594,6 +606,11 @@ export class Service {
       return this.#failure(owner, copyOf(serviceCopy).undoChangedAfter(items.join(listSeparator())), true)
     }
     const next = Storyboard.parse(boardOf(reversal.records, before))
+    const repeated = repeatedLines(next)
+    if (repeated.length) {
+      this.#bump()
+      return this.#failure(owner, copyOf(serviceCopy).undoChangedAfter(repeated.join(listSeparator())), true)
+    }
     const diff = diffBoards(before, next)
     if (!this.#commit(before, next, 'owner').ok)
       return this.#failure(owner, copyOf(serviceCopy).undoFailed(ELSEWHERE()), true)
@@ -629,6 +646,8 @@ export class Service {
     const reused = reversal.reused
       .map((key) => parseKey(key))
       .map((key) => ('id' in key ? key.id : copyOf(serviceCopy).boardLabel))
+    const next = Storyboard.parse(boardOf(reversal.records, before))
+    reused.push(...repeatedLines(next))
     const report: TurnUndoReport = {
       ...base,
       changed: true,
@@ -645,7 +664,6 @@ export class Service {
         ok: false,
         error: clipTurnUndoText(copyOf(serviceCopy).changedAfter(conflicts.join(listSeparator()))),
       }
-    const next = Storyboard.parse(boardOf(reversal.records, before))
     if (!this.#commit(before, next, 'agent', true).ok)
       return { ...report, ok: false, error: copyOf(serviceCopy).undoRetry(ELSEWHERE()) }
     this.#store?.saveTurn(request.turnId, { ...stored, undoneAt: this.#now() }, this.#now())
@@ -677,10 +695,6 @@ export class Service {
 
   touch() {
     this.#bump()
-  }
-
-  styleUses(): StoryboardStyleUses {
-    return { styles: styleIdsUsed(this.board) }
   }
 
   listStyles(): Promise<StylesResponse> {

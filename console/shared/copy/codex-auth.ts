@@ -10,7 +10,7 @@ export const codexAuthCopy = bilingual({
     expiredMidTurn:
       'Codex 登录在本轮中途已过期：ChatGPT 令牌一小时有效，本轮耗时超过一小时；重新发送会先续期再继续，工作台不自动重试',
     keyRejected401: 'OpenAI 不接受设置里的 API key（401）：请在设置的 Codex 分区换一个',
-    switched: '这个对话原用其他登录方式，已在 Codex 接入当前登录继续，之前内容已保留',
+    switched: '这个会话原用其他登录方式，已在 Codex 接入当前登录继续，之前内容已保留',
   },
   en: {
     signedOut: 'Codex is not signed in',

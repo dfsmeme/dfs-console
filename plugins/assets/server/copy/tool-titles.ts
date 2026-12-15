@@ -6,6 +6,7 @@ export const toolTitlesCopy = bilingual({
     findAssets: '找素材',
     viewAssetInfo: '看素材的信息',
     viewAssetFrames: '看素材的画面',
+    saveToLibrary: '加入素材库',
     andMore: (shown: string, total: number) => `${shown} 等 ${total} 个`,
   },
   en: {
@@ -13,6 +14,7 @@ export const toolTitlesCopy = bilingual({
     findAssets: 'Find assets',
     viewAssetInfo: 'View asset info',
     viewAssetFrames: 'View asset frames',
+    saveToLibrary: 'Add to asset library',
     andMore: (shown: string, total: number) => `${shown} and ${total - 2} more`,
   },
 })

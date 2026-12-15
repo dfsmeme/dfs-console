@@ -14,7 +14,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import type { ReactNode, SyntheticEvent } from 'react'
+import type { ReactNode, Ref, SyntheticEvent } from 'react'
 import { CompactSelect } from '@/components/compact-select'
 import { Hint } from '@/components/hint'
 import { ICON_SM_GHOST_AT_END, ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
@@ -34,6 +34,7 @@ export interface TransportProps {
   onRate: (rate: number) => void
   onMuted: (muted: boolean) => void
   readout: ReactNode
+  toolsRef: Ref<HTMLDivElement>
 }
 
 function IconButton({
@@ -117,8 +118,13 @@ export function Transport(props: TransportProps) {
           <ChevronLast />
         </IconButton>
       </div>
-      <div className="order-last basis-full @[27rem]/transport:order-none @[27rem]/transport:basis-auto">
+      <div className="order-last flex min-w-0 basis-full items-center gap-3 @[27rem]/transport:order-none @[27rem]/transport:flex-1 @[27rem]/transport:basis-0">
         {props.readout}
+        <div
+          ref={props.toolsRef}
+          className="flex min-w-0 flex-1 items-center justify-end gap-0.5"
+          data-testid="timeline-tools"
+        />
       </div>
       <div className="ml-auto flex items-center gap-2">
         <CompactSelect

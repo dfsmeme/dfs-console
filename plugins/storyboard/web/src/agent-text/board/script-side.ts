@@ -4,7 +4,7 @@ export const scriptSideAgentText = bilingual({
   zh: {
     splitText: '请照分镜表的文案拆成分镜，先读 skill『拆分镜』（storyboard-rough）。',
     placeText:
-      '文案里这几句还没落进哪条分镜的口播，请补进去：接进前后文对应的那条，或者在合适的位置加一条分镜（照 skill『拆分镜』（storyboard-rough））。镜头表里的镜头由镜头表那边对上。',
+      '文案里这几句还没落进哪个分镜的口播，请补进去：接进前后文对应的分镜，或者在合适的位置加一个分镜（照 skill『拆分镜』（storyboard-rough））。镜头表里的镜头由镜头表那边对上。',
   },
   en: {
     splitText:

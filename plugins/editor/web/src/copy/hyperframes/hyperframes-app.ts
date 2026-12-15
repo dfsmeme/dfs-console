@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const hyperframesAppCopy = bilingual({
   zh: {
     editor: '剪辑',
-    opening: '正在打开视频工程…',
-    openFailed: '打开视频工程失败',
+    opening: '正在打开项目…',
+    openFailed: '打开项目失败',
     title: (name: string | number | null | undefined) => `${name} · 剪辑`,
   },
   en: {

@@ -1,4 +1,10 @@
-import { type AddProjectAssetResponse, ASSET_API, type AssetConflict, type AssetPlacesResponse } from '@dfs/contracts'
+import {
+  type AddProjectAssetResponse,
+  ASSET_API,
+  type AssetConflict,
+  type AssetPlacesResponse,
+  type RemoveProjectAssetResponse,
+} from '@dfs/contracts'
 import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type {
@@ -8,11 +14,18 @@ import type {
   AssetItem,
   AssetKind,
   AssetList,
+  AssetsDeleteResponse,
+  AssetUsesResponse,
+  AssignCollectionsBody,
   BrowseResponse,
+  CollectionResponse,
+  DeletePlan,
   ImportJob,
+  ProjectUses,
   ServerEvent,
   ServerEventType,
   StartImportResponse,
+  UnusedCount,
 } from '../../../shared/api'
 import { appUrl } from './app-url'
 import { getJson, sendJson } from './request'
@@ -35,6 +48,46 @@ export function deleteAsset(id: string) {
   return sendJson<AssetDeleteResponse>('DELETE', `api/assets/${encodeURIComponent(id)}`)
 }
 
+export function fetchUnusedCount(query: string, signal?: AbortSignal) {
+  return getJson<UnusedCount>(`api/unused-count${query ? `?${query}` : ''}`, signal)
+}
+
+export function fetchExisting(ids: readonly string[]) {
+  return sendJson<{ ids: string[] }>('POST', 'api/assets/existing', { ids }).then((body) => body.ids)
+}
+
+export function favoriteAssets(ids: readonly string[], favorite: boolean) {
+  return sendJson<{ ok: true }>('POST', 'api/assets/favorite', { ids, favorite })
+}
+
+export function fetchDeletePlan(ids: readonly string[]) {
+  return sendJson<DeletePlan>('POST', 'api/assets/delete-plan', { ids })
+}
+
+export function deleteAssets(ids: readonly string[]) {
+  return sendJson<AssetsDeleteResponse>('POST', 'api/assets/delete', { ids })
+}
+
+export function createCollection(name: string) {
+  return sendJson<CollectionResponse>('POST', 'api/collections', { name })
+}
+
+export function renameCollection(id: string, name: string) {
+  return sendJson<CollectionResponse>('PATCH', `api/collections/${encodeURIComponent(id)}`, { name })
+}
+
+export function deleteCollection(id: string) {
+  return sendJson<{ ok: true }>('DELETE', `api/collections/${encodeURIComponent(id)}`)
+}
+
+export function assignCollections(body: AssignCollectionsBody) {
+  return sendJson<CollectionResponse>('POST', 'api/collections/assign', body)
+}
+
+export function fetchAssetUses(ids: readonly string[]) {
+  return sendJson<AssetUsesResponse>('POST', 'api/assets/uses', { ids })
+}
+
 export function fetchProjectRefs(projectId: string, signal?: AbortSignal) {
   return getJson<{ refs: { assetId: string; path: string }[] }>(
     `api/refs?project=${encodeURIComponent(projectId)}`,
@@ -54,6 +107,17 @@ export function addToProject(id: string, projectId: string, path: string, confli
     path,
     ...(conflict ? { conflict } : {}),
   })
+}
+
+export function removeFromProject(id: string, projectId: string, path: string) {
+  return sendJson<RemoveProjectAssetResponse>('POST', `api/assets/${encodeURIComponent(id)}/remove-from-project`, {
+    projectId,
+    path,
+  })
+}
+
+export function fetchProjectUses(projectId: string, signal?: AbortSignal) {
+  return getJson<ProjectUses>(`api/project-uses?project=${encodeURIComponent(projectId)}`, signal)
 }
 
 export function fetchFolderAssets(folder: string, signal?: AbortSignal) {

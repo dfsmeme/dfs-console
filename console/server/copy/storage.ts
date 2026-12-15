@@ -4,7 +4,7 @@ export const storageCopy = bilingual({
   zh: {
     moving: '正在更换存储目录，请等待完成后再修改',
     inConsoleRepo: (repo: string | number | null | undefined) => `位于工作台仓库内（${repo}），请选择仓库外的目录`,
-    inVideoRepo: (videoRepo: string | number | null | undefined) => `位于视频工程 ${videoRepo} 内，请选择工程外的目录`,
+    inVideoRepo: (videoRepo: string | number | null | undefined) => `位于视频项目 ${videoRepo} 内，请选择它以外的目录`,
     inCurrent: (current: string | number | null | undefined) => `位于当前存储目录 ${current} 内，请选择与其无关的目录`,
     containsCurrent: (current: string | number | null | undefined) =>
       `包含当前存储目录 ${current}，请选择与其无关的目录`,

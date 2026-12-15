@@ -1,5 +1,4 @@
 import {
-  checkLines,
   copyOf,
   createdMeta,
   ENGINE_NAMES,
@@ -9,12 +8,12 @@ import {
   motionSpan,
   openSeams,
   projectViewLink,
-  type ScriptLine,
   SHOTLIST_PLUGIN_ID,
   SHOTLIST_SHOT_PARAM,
   type Shot,
+  type ShotLineState,
   type ShotList,
-  shotPanels,
+  shotsInPanel,
   withSubject,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
@@ -26,7 +25,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import { linesSeconds, UNTIMED_SHOT_SECONDS } from '../shared/animatic.ts'
+import { UNTIMED_SHOT_SECONDS } from '../shared/animatic.ts'
 import type { SeamRelay } from '../shared/api.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { fieldChanges } from './context-text.ts'
@@ -62,6 +61,8 @@ function schemas() {
   const VERSION = { type: 'integer', description: say().version } as const
   const SHOT_FIELDS = {
     lines: { type: 'array', items: TEXT, description: say().lines },
+    startText: { type: ['string', 'null'], description: say().startText },
+    panelId: { type: ['string', 'null'], description: say().panelId },
     seconds: { type: ['number', 'null'], description: say().seconds },
     html: { type: 'string', description: say().html },
   } as const
@@ -128,10 +129,33 @@ export function toolsFor(): Tool[] {
       { shots: { type: 'array', items: shot }, after: { type: ['string', 'null'], description: say().after } },
       ['shots'],
     ),
-    tool(TOOL.updateShot, titles.editShot, say().updateShot, { shot: TEXT, version: VERSION, ...SHOT_FIELDS }, [
-      'shot',
-      'version',
-    ]),
+    tool(
+      TOOL.updateShot,
+      titles.editShot,
+      say().updateShot,
+      {
+        shot: TEXT,
+        version: VERSION,
+        ...SHOT_FIELDS,
+        also: {
+          type: 'array',
+          description: say().also,
+          items: {
+            type: 'object',
+            properties: {
+              shot: TEXT,
+              version: VERSION,
+              lines: SHOT_FIELDS.lines,
+              startText: SHOT_FIELDS.startText,
+              panelId: SHOT_FIELDS.panelId,
+            },
+            required: ['shot', 'version'],
+            additionalProperties: false,
+          },
+        },
+      },
+      ['shot', 'version'],
+    ),
     tool(
       TOOL.arrange,
       titles.arrange,
@@ -263,7 +287,26 @@ export class ShotListTools {
       case TOOL.updateShot: {
         const shot = this.#shot(str(args, 'shot'))
         const fields = only(args, Object.keys(SHOT_FIELDS))
-        return this.#write([{ op: 'update_shot', id: shot.id, version: int(args, 'version'), ...fields }])
+        if (
+          args.also !== undefined &&
+          (!Array.isArray(args.also) ||
+            args.also.some((item) => !item || typeof item !== 'object' || Array.isArray(item)))
+        )
+          throw new ToolError(say().also)
+        const others = (args.also as Args[] | undefined) ?? []
+        const seen = new Set([shot.id])
+        const ops = others.map((item) => {
+          const id = this.#shot(str(item, 'shot')).id
+          if (seen.has(id)) throw new ToolError(say().duplicate(id))
+          seen.add(id)
+          return {
+            op: 'update_shot',
+            id,
+            version: int(item, 'version'),
+            ...only(item, ['lines', 'startText', 'panelId']),
+          }
+        })
+        return this.#write([{ op: 'update_shot', id: shot.id, version: int(args, 'version'), ...fields }, ...ops])
       }
       case TOOL.arrange:
         return this.#arrange(args)
@@ -346,33 +389,12 @@ export class ShotListTools {
     return new Map((brief?.panels ?? []).map((panel, at) => [panel.id, at + 1]))
   }
 
-  #panelsText(shot: Pick<Shot, 'lines'>, script: readonly ScriptLine[], numbers: ReadonlyMap<string, number>) {
-    const found = shotPanels(shot, script).map((id) => numbers.get(id) ?? id)
+  #panelsText(panels: readonly string[], numbers: ReadonlyMap<string, number>) {
+    const found = panels.map((id) => numbers.get(id) ?? id)
     return found.length ? say().panels(found.join(say().separator)) : null
   }
 
-  #voiceover(shot: Pick<Shot, 'lines'>, script: readonly ScriptLine[]) {
-    const text = new Map(script.map((line) => [line.id, line.text]))
-    return shot.lines.map((id) => text.get(id) ?? '').join('')
-  }
-
-  #seconds(shot: Shot) {
-    if (!shot.lines.length) return shot.seconds
-    const lines = new Map(this.#lines().map((line) => [line.id, line]))
-    return linesSeconds(
-      shot.lines.flatMap((id) => {
-        const line = lines.get(id)
-        return line ? [{ text: line.text, take: line.take }] : []
-      }),
-    )
-  }
-
-  #lines() {
-    const { brief } = this.#service.storyboardView()
-    return (brief?.panels ?? []).flatMap((panel) => panel.lines)
-  }
-
-  #lineProblem(state: { lost: string[]; broken: 'gap' | 'order' | null } | undefined) {
+  #lineProblem(state: ShotLineState | undefined) {
     if (!state) return {}
     const notes = [...(state.lost.length ? [say().lost] : []), ...(state.broken ? [say()[state.broken]] : [])]
     return { lineProblem: notes.join(say().separator), ...(state.lost.length ? { lostLines: state.lost } : {}) }
@@ -419,8 +441,7 @@ export class ShotListTools {
   }
 
   #checks(list: ShotList) {
-    const { brief, script } = this.#service.storyboardView()
-    const check = brief ? checkLines(list.shots, script) : null
+    const { check } = this.#service.placement()
     const numberOf = new Map(list.shots.map((shot, at) => [shot.id, at + 1]))
     const seams = openSeams(list)
     const broken = list.motions.filter((motion) => !motionSpan(list.shots, motion))
@@ -436,6 +457,7 @@ export class ShotListTools {
             openSeamsNote: say().openSeams,
           }
         : {}),
+      ...(check?.emptyPanels.length ? { emptyPanels: check.emptyPanels, emptyPanelsNote: say().emptyPanels } : {}),
       ...(check?.uncovered.length
         ? { uncoveredLines: check.uncovered.map((line) => line.id), uncoveredNote: say().uncovered }
         : {}),
@@ -446,9 +468,9 @@ export class ShotListTools {
 
   #shotList() {
     const list = this.#service.list
-    const { brief, script, problem } = this.#service.storyboardView()
+    const { brief, problem } = this.#service.storyboardView()
     const numbers = this.#panelNumbers()
-    const check = brief ? checkLines(list.shots, script) : null
+    const { check, byId } = this.#service.placement()
     const { width, height } = this.#service.board
     return {
       version: list.version,
@@ -470,16 +492,19 @@ export class ShotListTools {
         })),
       ),
       shots: list.shots.map((shot, at) => {
-        const seconds = this.#seconds(shot)
+        const seconds = byId.get(shot.id)?.voiceSeconds ?? null
         return {
           id: shot.id,
           number: at + 1,
           version: shot.version,
           lines: shot.lines,
+          startText: shot.startText,
+          panelId: shot.panelId,
+          ...(byId.get(shot.id)?.estimated ? { estimated: true } : {}),
           ...(shot.lines.length ? {} : { seconds: shot.seconds }),
           ...(shot.lines.length && seconds !== null ? { voiceSeconds: seconds } : {}),
           ...(() => {
-            const panels = this.#panelsText(shot, script, numbers)
+            const panels = this.#panelsText(byId.get(shot.id)?.panels ?? [], numbers)
             return panels ? { panels } : {}
           })(),
           hasKeyframe: shot.html !== '',
@@ -537,7 +562,7 @@ export class ShotListTools {
 
   #targets(wanted: readonly string[]): Shot[] {
     const list = this.#service.list
-    const { script } = this.#service.storyboardView()
+    const { shots } = this.#service.placement()
     const found: Shot[] = []
     for (const id of wanted) {
       const shot = this.#service.findShot(id)
@@ -545,7 +570,8 @@ export class ShotListTools {
         found.push(shot)
         continue
       }
-      const inPanel = list.shots.filter((candidate) => shotPanels(candidate, script).includes(id))
+      const ids = new Set(shotsInPanel(shots, id).map((shot) => shot.id))
+      const inPanel = list.shots.filter((shot) => ids.has(shot.id))
       if (!inPanel.length) {
         if (this.#panelNumbers().has(id)) throw new ToolError(say().noShotsIn(id))
         throw new ToolError(say().noTarget(id))
@@ -567,10 +593,10 @@ export class ShotListTools {
   }
 
   #getShots(wanted: readonly string[]) {
+    const { brief } = this.#service.storyboardView()
     const list = this.#service.list
-    const { brief, script } = this.#service.storyboardView()
     const numbers = this.#panelNumbers()
-    const check = brief ? checkLines(list.shots, script) : null
+    const { check, byId } = this.#service.placement()
     const targets = this.#targets(wanted)
     const shown = targets.slice(0, READ_LIMIT)
     const { width, height } = this.#service.board
@@ -583,14 +609,17 @@ export class ShotListTools {
           used.set(text, { ref: text, name: this.#service.resolve(ref).label })
         }
         const missing = this.#missing(shot)
-        const panels = this.#panelsText(shot, script, numbers)
-        const seconds = this.#seconds(shot)
+        const panels = this.#panelsText(byId.get(shot.id)?.panels ?? [], numbers)
+        const seconds = byId.get(shot.id)?.voiceSeconds ?? null
         return {
           id: shot.id,
           number: (this.#service.shotNumber(shot.id) ?? 0) as number,
           version: shot.version,
           lines: shot.lines,
-          voiceover: this.#voiceover(shot, script),
+          startText: shot.startText,
+          panelId: shot.panelId,
+          ...(byId.get(shot.id)?.estimated ? { estimated: true } : {}),
+          voiceover: byId.get(shot.id)?.fragments.join('') ?? '',
           ...(shot.lines.length ? (seconds !== null ? { voiceSeconds: seconds } : {}) : { seconds: shot.seconds }),
           ...(panels ? { panels } : {}),
           ...this.#lineProblem(check?.shots.get(shot.id)),
@@ -633,7 +662,7 @@ export class ShotListTools {
     const result = await this.#service.agentWrite(ops, this.#turn)
     if (!result.ok) return errorResult(result.error)
     const { list } = result
-    const { script } = this.#service.storyboardView()
+    const { byId } = this.#service.placement()
     const numbers = this.#panelNumbers()
     const firstAdded = list.shots.find((shot) => !before.has(shot.id))
     const touched = new Set(result.touched)
@@ -645,8 +674,11 @@ export class ShotListTools {
               number: at + 1,
               version: shot.version,
               lines: shot.lines,
+              startText: shot.startText,
+              panelId: shot.panelId,
+              ...(byId.get(shot.id)?.estimated ? { estimated: true } : {}),
               ...(() => {
-                const panels = this.#panelsText(shot, script, numbers)
+                const panels = this.#panelsText(byId.get(shot.id)?.panels ?? [], numbers)
                 return panels ? { panels } : {}
               })(),
               hasKeyframe: shot.html !== '',
@@ -711,12 +743,14 @@ export class ShotListTools {
 
   async #look(wanted: readonly string[]): Promise<CallToolResult> {
     const targets = this.#targets(wanted)
-    const { script } = this.#service.storyboardView()
+    const { byId } = this.#service.placement()
     const shown = targets.slice(0, FRAMES_LIMIT)
     const content: CallToolResult['content'] = []
     for (const shot of shown) {
       const missing = this.#missing(shot)
-      const voiceover = shot.lines.length ? this.#voiceover(shot, script) : say().silent(shot.seconds ?? '')
+      const voiceover = shot.lines.length
+        ? (byId.get(shot.id)?.fragments.join('') ?? '')
+        : say().silent(shot.seconds ?? '')
       const head = say().lookHead(
         this.#service.shotNumber(shot.id) ?? '',
         shot.id,
@@ -729,7 +763,9 @@ export class ShotListTools {
       }
       const taken = await this.#service.snapshot(shot.id)
       if (!taken.ok) return errorResult(taken.error)
-      content.push({ type: 'text', text: head })
+      const { rendered } = taken.snapshot
+      const whole = rendered && !taken.waiting.length
+      content.push({ type: 'text', text: whole ? head : say().notLoaded(head, taken.waiting.join(listSeparator())) })
       content.push({ type: 'image', data: taken.snapshot.data, mimeType: taken.snapshot.mimeType })
     }
     const relay = this.#lookRelay(shown)

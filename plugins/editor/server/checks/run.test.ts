@@ -171,13 +171,13 @@ describe('检查的工具和排队', () => {
     return { manager, project: () => project as typeof project | null }
   }
 
-  it('参数：查项目的工程，没有工程时说明；checks 和阈值不对时说明，wait_seconds 最多 50', () => {
+  it('参数：查项目的工程，没有项目时说明；checks 和阈值不对时说明，wait_seconds 最多 50', () => {
     const fake = tools(new FakeSession(), { value: null })
     const parsed = parseCheckArguments({ checks: ['layout'], thresholds: { corner_min: 12 }, wait_seconds: 90 }, fake)
     if (typeof parsed === 'string') throw new Error(parsed)
     expect(parsed.wait).toBe(50)
     expect(parsed.request).toMatchObject({ engine: 'hyperframes', dir: '.', composition: null, kinds: ['layout'] })
-    expect(parseCheckArguments({}, { ...fake, project: () => null })).toContain('没有工程')
+    expect(parseCheckArguments({}, { ...fake, project: () => null })).toContain('没有项目')
     expect(parseCheckArguments({ checks: ['color'] }, fake)).toContain('checks 只能是')
     expect(parseCheckArguments({ thresholds: { corner_min: 'x' } }, fake)).toContain('要是数字')
     expect(parseCheckArguments({ shots: 'p1' }, fake)).toBe('shots 要是字符串的数组')
@@ -196,7 +196,7 @@ describe('检查的工具和排队', () => {
     expect(thresholdSchema?.properties.corner_min?.description).toContain('默认 8')
   })
 
-  it('查完前回进度；同样的参数接着等；工程没改过时直接给上次的结果，改过就重查', async () => {
+  it('查完前回进度；同样的参数接着等；项目没改过时直接给上次的结果，改过就重查', async () => {
     const session = new FakeSession()
     session.delayMs = 80
     const revision = { value: 'r1' as string | null }

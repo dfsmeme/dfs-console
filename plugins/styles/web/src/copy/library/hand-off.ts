@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const handOffCopy = bilingual({
   zh: {
-    handedOff: '已填入对话',
+    handedOff: '已填入会话',
     draft: '让助手起草',
     check: '让助手核对用法',
     style: (name: string) => `风格 · ${name}`,

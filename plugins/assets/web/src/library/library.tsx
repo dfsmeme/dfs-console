@@ -2,61 +2,108 @@ import type { AssetKind } from '@dfs/contracts'
 import { copyOf, errorParts } from '@dfs/contracts'
 import { AreaLoading } from '@dfs/ui/components/area-loading'
 import { ErrorDetail, ErrorText } from '@dfs/ui/components/error-text'
+import { LibraryFrame, useLibraryLayout } from '@dfs/ui/components/library-frame'
+import { SelectionBar, SelectionPanel } from '@dfs/ui/components/selection-panel'
 import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
-import { Sheet, SheetPopup } from '@dfs/ui/components/ui/sheet'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
+import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { copyText } from '@dfs/ui/lib/clipboard'
+import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { allPicked, type PickKeys, useMultiSelect } from '@dfs/ui/lib/multi-select'
 import type { PickedFile } from '@dfs/ui/lib/pick-files'
 import { droppedEntries, pickedFromEntries, pickedFromInput } from '@dfs/ui/lib/pick-files'
+import { overlayOpen, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { canPickHandles, droppedHandles, pickedFromHandles, pickWithHandles } from '@dfs/ui/lib/upload-handles'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
+import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
-import { FolderInput, FolderUp, HardDriveUpload, Images, RotateCw, SearchX, TriangleAlert, Upload } from 'lucide-react'
+import {
+  FolderInput,
+  FolderUp,
+  HardDriveUpload,
+  Images,
+  ListFilter,
+  RotateCw,
+  SearchX,
+  SquareCheck,
+  TriangleAlert,
+  Upload,
+  X,
+} from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { fetchAsset, fetchAssets, useImportJob, useServerEvent, useStorageMoving } from '@/lib/api'
-import { composeInHost, embedded, onViewParams, type PageActionInput, usePageActions } from '@/lib/host'
-import { useMediaQuery } from '@/lib/media-query'
+import {
+  fetchAsset,
+  fetchAssets,
+  fetchExisting,
+  fetchUnusedCount,
+  useImportJob,
+  useServerEvent,
+  useStorageMoving,
+} from '@/lib/api'
+import {
+  closeInHost,
+  composeInHost,
+  embedded,
+  onViewParams,
+  type PageActionInput,
+  postViewParams,
+  useHostVisible,
+  usePageActions,
+} from '@/lib/host'
 import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { uploadClient } from '@/lib/upload-client'
-import { useWidth } from '@/lib/use-width'
 import { isMobileLayout, watchMobileLayout } from '@/lib/view-layout'
 import { sortedBy, toggledGroup, useViewPrefs, type ViewPrefs } from '@/lib/view-prefs'
 import {
+  asksUnused,
+  asLibrary,
   listQuery,
   missingAssetLines,
   opensAsPage,
+  picksFromLibrary,
   readViewState,
   segmentOf,
+  shownParams,
   type ViewState,
   writeViewState,
 } from '@/lib/view-state'
-import type { AssetDetail, AssetItem, AssetList } from '../../../shared/api'
+import type { AssetDetail, AssetItem, AssetList, UnusedCount } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
 import { cardCopy } from '../../../shared/copy/hand-off'
+import { assetNavCopy } from '../copy/library/asset-nav'
 import { libraryCopy } from '../copy/library/library'
-import { ASSET_MENU_ATTR } from './asset-card'
+import { ASSET_MENU_ATTR, AssetVisual } from './asset-card'
 import { AssetDetailBody, AssetDetailHeader, DeleteAssetDialog } from './asset-detail'
-import { assetSections } from './asset-groups'
-import { AssetMenu } from './asset-menu'
+import { assetSections, shownAssets } from './asset-groups'
+import { AssetMenu, CollectionMenu } from './asset-menu'
+import { AssetNav, COLLECTION_MENU_ATTR, placeName } from './asset-nav'
 import { AssetCards, type AssetViewProps } from './asset-sections'
 import { AssetTable } from './asset-table'
+import { DeleteAssetsDialog } from './delete-assets-dialog'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
-import { assetHandoff, HANDED_OFF_TITLE } from './hand-off'
+import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-off'
 import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
 import { listCountText, listEmpty } from './list-count'
+import { ProjectBar } from './project-bar'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
+import { unansweredText } from './use-groups'
+import type { Reveal } from './use-list-focus'
+import { allFavorite, useOrganize } from './use-organize'
+import { type CurrentProject, useProjectAssets } from './use-project-assets'
 import { DisplaySwitch, SortMenu } from './view-options'
 
-const WIDE_QUERY = '(min-width: 900px)'
 const PAGE = opensAsPage(embedded, window.location.search)
 const HOST_PAGE = embedded && PAGE
 const IN_CONVERSATION = embedded && !PAGE
+const PICKING = IN_CONVERSATION && picksFromLibrary(window.location.search)
+const HOST_BAR = HOST_PAGE || PICKING
 
 function useViewState() {
   const [state, setState] = useState(() => readViewState(location.search))
@@ -73,9 +120,23 @@ function useViewState() {
     const cleaned = writeViewState(readViewState(location.search), location.search)
     if (cleaned !== location.search) history.replaceState(history.state, '', `${location.pathname}${cleaned}`)
   }, [])
+  useEffect(() => {
+    if (HOST_BAR) postViewParams(shownParams(PICKING ? asLibrary(state) : state))
+  }, [state])
   useEffect(
     () =>
       onViewParams((params) => {
+        if (params.scope === 'all' || params.scope === 'project') {
+          update({
+            scope: params.scope,
+            filterProject: null,
+            asset: null,
+            kind: null,
+            query: '',
+            show: null,
+            collection: null,
+          })
+        }
         if (!params.asset) return
         update({ asset: params.asset, segment: segmentOf(new Map(Object.entries(params))) })
         setLocated((count) => count + 1)
@@ -122,14 +183,47 @@ export function useAssetList(state: ViewState, order: AssetOrder) {
         : current,
     )
   })
-  const patch = useCallback((asset: AssetItem) => {
+  const patch = useCallback((items: readonly AssetItem[]) => {
+    const changed = new Map(items.map((item) => [item.id, item]))
     setList((current) =>
       current
-        ? { ...current, assets: current.assets.map((item) => (item.id === asset.id ? { ...item, ...asset } : item)) }
+        ? {
+            ...current,
+            assets: current.assets.map((item) => {
+              const next = changed.get(item.id)
+              return next ? { ...item, ...next } : item
+            }),
+          }
         : current,
     )
   }, [])
   return { list, fresh: loadedQuery === query, error, refresh: () => setRevision((value) => value + 1), patch }
+}
+
+const UNUSED_REFRESH_MS = 1000
+
+function useUnusedCount(state: ViewState) {
+  const query = listQuery({ ...state, show: null, collection: null })
+  const [found, setFound] = useState<{ query: string; count: UnusedCount } | null>(null)
+  const [revision, setRevision] = useState(0)
+  const visible = useHostVisible()
+  useEffect(() => {
+    void revision
+    if (!visible) return
+    const controller = new AbortController()
+    fetchUnusedCount(query, controller.signal)
+      .then((count) => setFound({ query, count }))
+      .catch(() => {
+        if (!controller.signal.aborted) setFound(null)
+      })
+    return () => controller.abort()
+  }, [query, revision, visible])
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useServerEvent('library', () => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => setRevision((value) => value + 1), UNUSED_REFRESH_MS)
+  })
+  return found?.query === query ? found.count : null
 }
 
 function useAssetDetail(id: string | null) {
@@ -366,6 +460,10 @@ function useFileDrop(onFiles: (files: PickedFile[]) => void) {
   return depth > 0
 }
 
+function Refreshing() {
+  return useRevealed() ? <Spinner className="size-3" data-list-refreshing /> : null
+}
+
 function useMobileLayout() {
   return useSyncExternalStore(
     (onChange) => watchMobileLayout(document.documentElement, onChange),
@@ -375,27 +473,26 @@ function useMobileLayout() {
 
 const DISPLAY_INLINE_WIDTH = 480
 const SORT_LABEL_WIDTH = 640
-const SORT_LABEL_WIDTH_MOBILE = 360
-
-function revealIn(container: HTMLElement | null, id: string, kind: AssetKind | undefined) {
-  if (!container) return
-  const target =
-    container.querySelector(`[data-asset="${CSS.escape(id)}"]`) ??
-    (kind ? container.querySelector(`[data-asset-section="${kind}"]`) : null)
-  if (!target) return
-  const viewport = target.closest('[data-slot="scroll-area-viewport"]')
-  const box = target.getBoundingClientRect()
-  const view = viewport?.getBoundingClientRect()
-  if (view && box.top >= view.top && box.bottom <= view.bottom) return
-  target.scrollIntoView({ block: 'center' })
-}
+const SORT_LABEL_WIDTH_MOBILE = 400
+const PICK_LABEL_WIDTH = 700
 
 export function Library() {
   const tx = useCopy(libraryCopy)
+  const shell = useCopy(libraryShellCopy)
+  const navCopy = useCopy(assetNavCopy)
 
   const [state, update, located] = useViewState()
   const detailKey = `${state.asset}:${located}`
-  const wide = useMediaQuery(WIDE_QUERY)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const layout = useLibraryLayout(frameRef)
+  const wide = layout.side
+  const [navOpen, setNavOpen] = useState(false)
+  const unused = useUnusedCount(state)
+  const multi = useMultiSelect<AssetItem>()
+  const [reveal, setReveal] = useState<Reveal | null>(null)
+  const [deletingPicked, setDeletingPicked] = useState<readonly string[]>([])
+  const [deletePickedOpen, setDeletePickedOpen] = useState(false)
+  const collectionMenu = useContextMenu(COLLECTION_MENU_ATTR)
   const [prefs, setPrefs] = useViewPrefs()
   const { list, fresh, error, refresh, patch } = useAssetList(state, prefs)
   const mobile = useMobileLayout()
@@ -410,12 +507,10 @@ export function Library() {
   const [importing, setImporting] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
-  const detailSheet = useRef<HTMLDivElement>(null)
   const assetMenu = useContextMenu(ASSET_MENU_ATTR)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<AssetDetail | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [revealAdd, setRevealAdd] = useState<{ id: string; at: number } | null>(null)
 
   const select = useCallback((id: string | null) => update({ asset: id }), [update])
   const changeView = useCallback(
@@ -428,14 +523,33 @@ export function Library() {
   const sortBy = (sort: AssetSort) => changeView(sortedBy(prefs, sort))
   const toggleSection = (kind: AssetKind) => setPrefs({ collapsed: toggledGroup(prefs.collapsed, kind) })
 
+  const revealed = useRef(-1)
   useLayoutEffect(() => {
     void prefs
-    if (!revealing.current || !fresh || !list) return
+    if (!fresh || !list) return
+    if (!revealing.current && revealed.current === located) return
     revealing.current = false
-    if (state.asset) revealIn(gridRef.current, state.asset, list.assets.find((item) => item.id === state.asset)?.kind)
-  }, [prefs, fresh, list, state.asset])
+    revealed.current = located
+    if (state.asset) setReveal({ id: state.asset, at: performance.now() })
+  }, [prefs, fresh, list, located, state.asset])
+
+  const placeKey = JSON.stringify([
+    state.show,
+    state.collection,
+    state.kind,
+    state.scope,
+    state.filterProject,
+    state.query,
+  ])
+  const lastPlace = useRef(placeKey)
+  useLayoutEffect(() => {
+    if (!fresh || lastPlace.current === placeKey) return
+    lastPlace.current = placeKey
+    const viewport = gridRef.current?.closest('[data-slot="scroll-area-viewport"]')
+    if (viewport) viewport.scrollTop = 0
+  }, [fresh, placeKey])
   const showProject = state.scope === 'all' || !state.project
-  const canDrag = useCanDragRefs(IN_CONVERSATION && state.project !== null)
+  const canDrag = useCanDragRefs(IN_CONVERSATION && !PICKING && state.project !== null)
   const currentProject = list?.currentProject?.id === state.project ? list.currentProject : null
   const jobRunning = isImportRunning(job)
   const unseenTone = hasUnseenImportResult(job) ? importSummary(job).tone : null
@@ -463,45 +577,127 @@ export function Library() {
   }
   const dragging = useFileDrop(addFiles)
 
-  const project = state.project
-    ? { id: state.project, name: currentProject?.name ?? null, dir: currentProject?.dir ?? null }
+  const project: CurrentProject | null = state.project
+    ? {
+        id: state.project,
+        name: currentProject?.name ?? null,
+        dir: currentProject?.dir ?? null,
+        gone: currentProject !== null && currentProject.name === null && (list?.projectNamesKnown ?? false),
+      }
     : null
+  const projectAssets = useProjectAssets(project, PICKING)
+  const reachable = project !== null && !project.gone
 
-  const empty = list ? listEmpty(list, state) : null
+  const loadedState = useRef(state)
+  if (fresh) loadedState.current = state
+  const loaded = loadedState.current
+  const empty = list ? listEmpty(list, loaded) : null
+  const onlyPlace = !loaded.kind && !loaded.query.trim() && !loaded.filterProject
+  const emptyText =
+    onlyPlace && loaded.collection
+      ? tx.emptyCollection
+      : onlyPlace && loaded.show === 'favorites'
+        ? tx.noFavorites
+        : tx.noMatch
   const areaEmpty = empty === 'library' || empty === 'project'
   const unread = list === null ? error : null
   const loading = list === null && !error
 
+  const marked = (items: readonly AssetItem[]) => {
+    patch(items)
+    multi.refresh(items)
+    const shown = items.find((item) => item.id === detail?.id)
+    if (shown && detail) setDetail({ ...detail, favorite: shown.favorite, collections: shown.collections })
+  }
+  const organize = useOrganize({
+    list,
+    onMarked: marked,
+    onCollectionGone: (id) => {
+      if (state.collection === id) update({ collection: null })
+    },
+  })
+  const collectionGone =
+    fresh && list !== null && state.collection !== null && !list.collections.some(({ id }) => id === state.collection)
+  useEffect(() => {
+    if (collectionGone) update({ collection: null })
+  }, [collectionGone, update])
+  const sections = list ? assetSections(list.assets, prefs.group) : []
+  const listed = shownAssets(sections, prefs.collapsed)
+  const { refresh: refreshPicked, drop: dropPicked } = multi
+  useEffect(() => {
+    if (list) refreshPicked(list.assets)
+  }, [list, refreshPicked])
+  const pickedIds = useRef<readonly string[]>([])
+  pickedIds.current = [...multi.picked.keys()]
+  useServerEvent('library', () => {
+    const ids = pickedIds.current
+    if (!ids.length) return
+    fetchExisting(ids)
+      .then((left) => {
+        const kept = new Set(left)
+        dropPicked(ids.filter((id) => !kept.has(id)))
+      })
+      .catch(() => {})
+  })
+  useEscapeClear(multi.active || PICKING, multi.active ? multi.exit : closeInHost)
+  const selectAll = () => multi.add(listed)
+  const selectAllLatest = useRef(selectAll)
+  selectAllLatest.current = selectAll
+  useEffect(() => {
+    if (!multi.active) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return
+      if (overlayOpen() || isEditableField(event.target instanceof Element ? event.target : null)) return
+      event.preventDefault()
+      selectAllLatest.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [multi.active])
+  const activate = (asset: AssetItem, keys: PickKeys) => {
+    if (PICKING || !multi.gesture(asset, keys, listed)) select(asset.id)
+  }
+  const deletePicked = () => {
+    setDeletingPicked([...multi.picked.keys()])
+    setDeletePickedOpen(true)
+  }
+
   const viewProps: AssetViewProps | null = list
     ? {
-        sections: assetSections(list.assets, prefs.group),
+        sections,
+        picking: multi.active,
+        picked: multi.picked,
+        reveal,
+        onActivate: activate,
         collapsed: prefs.collapsed,
         onToggleSection: toggleSection,
         selected: state.asset,
         showProject,
         projectNamesKnown: list.projectNamesKnown,
+        markOf: PICKING && projectAssets ? projectAssets.markOf : null,
         renaming,
         onSelect: select,
-        dragOf: canDrag
-          ? (asset) =>
-              refDragProps({ kind: 'asset', id: asset.id, label: copyOf(cardCopy).cardTitle(asset.name) }, () =>
-                withDetail(asset, tx.handOffFailed, handOff),
-              )
-          : null,
+        dragOf:
+          canDrag && !multi.active
+            ? (asset) =>
+                refDragProps({ kind: 'asset', id: asset.id, label: copyOf(cardCopy).cardTitle(asset.name) }, () =>
+                  withDetail(asset, tx.handOffFailed, handOff),
+                )
+            : null,
         onRenamed: (saved) => {
           setRenaming(null)
           if (!saved) return
-          patch(saved)
+          patch([saved])
           if (detail?.id === saved.id) setDetail(saved)
         },
       }
     : null
 
-  const capped = prefs.display === 'list' && Boolean(list) && !areaEmpty && unread === null && !loading
+  const unknown = asksUnused(loaded) && list ? unansweredText(list.unanswered) : null
   const grid = (
     <ScrollArea
-      className={cn('min-w-0 flex-1', capped && 'max-w-300')}
-      fill={areaEmpty || unread !== null || loading}
+      className="min-h-0 min-w-0 flex-1"
+      fill={areaEmpty || unread !== null || loading || unknown !== null}
       data-asset-grid
     >
       <div ref={gridRef} className="flex min-h-full flex-col">
@@ -539,19 +735,27 @@ export function Library() {
             onImport={() => setImporting(true)}
           />
         ) : null}
-        {list && !areaEmpty ? (
+        {unknown ? <AreaFailure title={tx.unusedUnknown} error={unknown} onRetry={refresh} /> : null}
+        {list && !areaEmpty && !unknown ? (
           <>
-            <p className="px-4 pt-3 text-muted-foreground text-xs tabular-nums" data-asset-count>
-              {listCountText(list, state)}
+            <p
+              className="flex items-center gap-1.5 px-4 pt-3 text-muted-foreground text-xs tabular-nums"
+              data-asset-count
+            >
+              {listCountText(list, loaded)}
+              {fresh || error ? null : <Refreshing />}
+              {PICKING && projectAssets?.unanswered.length ? (
+                <span data-uses-unanswered>· {unansweredText(projectAssets.unanswered)}</span>
+              ) : null}
             </p>
             {empty === 'filtered' ? (
               <p className="px-4 pt-2 pb-4 text-muted-foreground" data-empty="filtered">
-                {tx.noMatch}
+                {emptyText}
               </p>
             ) : viewProps && prefs.display === 'list' ? (
               <AssetTable {...viewProps} order={prefs} onSort={sortBy} />
             ) : viewProps ? (
-              <AssetCards {...viewProps} />
+              <AssetCards {...viewProps} opensAside={wide && state.asset !== null} />
             ) : null}
             {list.total > list.assets.length ? (
               <p className="px-4 pb-4 text-muted-foreground text-xs" data-list-limited>
@@ -566,11 +770,13 @@ export function Library() {
 
   const handOff = (asset: AssetDetail) => {
     if (!state.project) return
-    composeInHost(assetHandoff(asset, state.project))
-      .then(() => toastManager.add({ type: 'success', title: HANDED_OFF_TITLE() }))
-      .catch((caught: Error) =>
-        toastManager.add({ type: 'error', title: tx.handOffFailed, description: caught.message }),
-      )
+    composeInHost({
+      ...assetHandoff(asset, state.project),
+      source: assetSource(asset.id),
+      preview: assetPreview(asset),
+    }).catch((caught: Error) =>
+      toastManager.add({ type: 'error', title: tx.handOffFailed, description: caught.message }),
+    )
   }
   const withDetail = (asset: AssetItem, failed: string, then: (detail: AssetDetail) => void) => {
     fetchAsset(asset.id)
@@ -579,13 +785,15 @@ export function Library() {
   }
   const menuDeps = {
     assets: list?.assets ?? [],
-    canHandOff: IN_CONVERSATION && state.project !== null,
-    canAddToProject: state.project !== null,
+    canHandOff: IN_CONVERSATION && reachable,
+    bookmarkable: state.project !== null && state.scope === 'project',
+    canAddToProject: (asset: AssetItem) => reachable && projectAssets?.pathsOf(asset.id)?.length === 0,
+    organizes: !PICKING,
     onDetail: (asset: AssetItem) => select(asset.id),
     onHandOff: (asset: AssetItem) => withDetail(asset, tx.handOffFailed, handOff),
     onAddToProject: (asset: AssetItem) => {
       select(asset.id)
-      setRevealAdd({ id: asset.id, at: performance.now() })
+      projectAssets?.add(asset)
     },
     onCopyId: (asset: AssetItem) =>
       void copyText(asset.id).then((copied) =>
@@ -601,24 +809,34 @@ export function Library() {
         setDeleting(found)
         setDeleteOpen(true)
       }),
+    picked: multi.active ? multi.picked : null,
+    collection: state.collection,
+    onFavorite: organize.favorite,
+    onCollections: organize.openCollections,
+    onTakeOut: organize.takeOut,
+    onDeletePicked: deletePicked,
   }
   const detailHeader = (
     <AssetDetailHeader
       asset={detail}
       compact={!wide}
+      bookmarkable={detail !== null && usedInProject(detail, state.project)}
       onClose={() => select(null)}
-      onHandOff={IN_CONVERSATION && state.project ? handOff : null}
+      onFavorite={(asset) => organize.favorite([asset])}
     />
   )
   const detailBody = detail ? (
     <AssetDetailBody
       asset={detail}
       segment={state.asset === detail.id ? state.segment : null}
-      project={project}
-      revealAdd={revealAdd?.id === detail.id ? revealAdd.at : 0}
-      onShowFolder={(folder) => update({ query: `${folder}/`, scope: 'all', kind: null })}
+      onShowFolder={(folder) => update({ query: `${folder}/`, scope: 'all', kind: null, show: null, collection: null })}
+      organize={{
+        collections: list?.collections ?? [],
+        onCollections: PICKING ? null : (asset) => organize.openCollections([asset]),
+        onOpenCollection: (collection) => update({ collection, show: null, scope: 'all', asset: null }),
+      }}
       onChanged={setDetail}
-      onDeleted={() => select(null)}
+      onDeleted={PICKING ? null : () => select(null)}
     />
   ) : (
     <DetailState id={state.asset} missing={missing} failure={failure} onRetry={retry} onBack={() => select(null)} />
@@ -639,7 +857,7 @@ export function Library() {
           { id: 'upload-folder', label: tx.uploadFolder, icon: 'folder-up' },
           { id: 'upload', label: tx.upload, icon: 'upload', primary: true },
         ]
-  usePageActions(HOST_PAGE ? hostActions : null, (id) => {
+  usePageActions(HOST_BAR ? hostActions : null, (id) => {
     if (id === 'import') setImporting(true)
     if (id === 'upload-folder') pickFolder()
     if (id === 'upload') pickFiles()
@@ -681,6 +899,20 @@ export function Library() {
   )
 
   const search = <SearchBox value={state.query} onChange={(query) => update({ query })} />
+  const pickToggle = (
+    <Button
+      variant="outline"
+      size={barWidth >= PICK_LABEL_WIDTH ? 'sm' : 'icon-sm'}
+      aria-label={multi.active ? shell.exitSelect : shell.multiSelect}
+      title={multi.active ? shell.exitSelect : shell.multiSelect}
+      aria-pressed={multi.active}
+      onClick={multi.active ? multi.exit : multi.enter}
+      data-multi-select
+    >
+      {multi.active ? <X /> : <SquareCheck />}
+      {barWidth >= PICK_LABEL_WIDTH ? (multi.active ? shell.exitSelect : shell.multiSelect) : null}
+    </Button>
+  )
   const viewControls = (
     <div className="ms-auto flex shrink-0 items-center gap-1.5">
       {mobile || barWidth >= DISPLAY_INLINE_WIDTH ? (
@@ -692,7 +924,22 @@ export function Library() {
         withDisplay={!mobile && barWidth < DISPLAY_INLINE_WIDTH}
         onChange={changeView}
       />
+      {PICKING ? null : pickToggle}
     </div>
+  )
+  const place = placeName(list, state, navCopy)
+  const navButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      className="min-w-0 flex-1 basis-0 justify-start max-sm:max-w-none sm:max-w-44"
+      aria-label={`${shell.filters}: ${place}`}
+      onClick={() => setNavOpen(true)}
+      data-open-nav
+    >
+      <ListFilter />
+      <span className="truncate">{place}</span>
+    </Button>
   )
   const filterBar = (
     <div
@@ -708,10 +955,69 @@ export function Library() {
       ) : (
         <div className="min-w-0 max-w-72 flex-1 basis-0">{search}</div>
       )}
-      <ProjectScope list={list} state={state} onChange={update} />
-      <KindFilter kind={state.kind} onChange={(kind) => update({ kind })} />
+      {layout.nav ? null : (
+        <>
+          {navButton}
+          <ProjectScope list={list} state={state} onChange={update} />
+          <KindFilter kind={state.kind} onChange={(kind) => update({ kind })} />
+        </>
+      )}
       {mobile ? null : viewControls}
     </div>
+  )
+
+  const detailSide = (
+    <>
+      {detailHeader}
+      <ScrollArea key={detailKey} className="min-h-0 flex-1" fill={!detail} overscrollContain>
+        {detailBody}
+      </ScrollArea>
+      {detail && project && projectAssets ? (
+        <ProjectBar
+          key={detail.id}
+          asset={detail}
+          project={project}
+          assets={projectAssets}
+          onHandOff={IN_CONVERSATION ? handOff : null}
+        />
+      ) : null}
+    </>
+  )
+  const pickedItems = [...multi.picked.values()]
+  const { collection } = state
+  const selectionActions = {
+    allFavorite: allFavorite(pickedItems),
+    busy: organize.busy,
+    onFavorite: () => organize.favorite(pickedItems),
+    onAddTo: () => organize.openCollections(pickedItems),
+    onTakeOut:
+      collection && pickedItems.some((asset) => asset.collections.includes(collection))
+        ? () => organize.takeOut(pickedItems, collection)
+        : null,
+    onDelete: deletePicked,
+  }
+  const allListed = allPicked(multi.picked, listed)
+  const selectionPanel = (
+    <SelectionPanel
+      items={pickedItems}
+      nameOf={(asset) => asset.name}
+      thumb={(asset) => <AssetVisual asset={asset} small />}
+      onRemove={multi.toggle}
+      all={allListed}
+      onSelectAll={selectAll}
+      onClear={multi.clear}
+      onExit={multi.exit}
+      actions={selectionActions}
+    />
+  )
+  const selectionBar = (
+    <SelectionBar
+      count={multi.picked.size}
+      all={allListed}
+      onSelectAll={selectAll}
+      onExit={multi.exit}
+      actions={selectionActions}
+    />
   )
 
   return (
@@ -741,49 +1047,40 @@ export function Library() {
           addFiles(pickedFromInput(files))
         }}
       />
-      {HOST_PAGE ? (
+      {HOST_BAR ? (
         <h1 className="sr-only">{tx.assets}</h1>
       ) : (
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4" data-view-bar>
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4" data-view-bar>
           <Images className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <h1 className="min-w-0 flex-1 truncate font-medium text-sm leading-5">{tx.assets}</h1>
           <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
         </header>
       )}
-      {filterBar}
-      <div className="flex min-h-0 flex-1">
+      <LibraryFrame
+        frameRef={frameRef}
+        layout={layout}
+        nav={
+          <AssetNav
+            list={list}
+            state={state}
+            unused={unknown && list ? { count: 0, unanswered: list.unanswered } : unused}
+            onChange={(patch) => {
+              update(patch)
+              setNavOpen(false)
+            }}
+            onNewCollection={PICKING ? null : organize.newCollection}
+          />
+        }
+        navOpen={navOpen}
+        onNavOpenChange={setNavOpen}
+        toolbar={filterBar}
+        bar={multi.active && !wide ? selectionBar : null}
+        side={multi.active ? (wide ? selectionPanel : null) : state.asset ? detailSide : null}
+        sideLabel={multi.active ? shell.selected(multi.picked.size) : tx.assetDetails}
+        onSideClose={() => select(null)}
+      >
         {grid}
-        {wide && state.asset ? (
-          <aside className="flex w-[min(440px,45%)] shrink-0 flex-col border-s" aria-label={tx.assetDetails}>
-            {detailHeader}
-            <ScrollArea key={detailKey} className="min-h-0 flex-1" fill={!detail}>
-              {detailBody}
-            </ScrollArea>
-          </aside>
-        ) : null}
-      </div>
-      {wide ? null : (
-        <Sheet
-          open={Boolean(state.asset)}
-          onOpenChange={(open) => {
-            if (!open) select(null)
-          }}
-        >
-          <SheetPopup
-            ref={detailSheet}
-            initialFocus={detailSheet}
-            side="right"
-            showCloseButton={false}
-            className="w-full max-w-none border-s-0 outline-none"
-            aria-label={tx.assetDetails}
-          >
-            {detailHeader}
-            <ScrollArea key={detailKey} className="min-h-0 flex-1" fill={!detail} overscrollContain>
-              {detailBody}
-            </ScrollArea>
-          </SheetPopup>
-        </Sheet>
-      )}
+      </LibraryFrame>
       {dragging ? (
         <div className="pointer-events-none fixed inset-2 z-50 flex items-center justify-center rounded-2xl border-2 border-foreground/24 border-dashed bg-background/80 backdrop-blur-sm">
           <div className="flex flex-col items-center gap-3 text-center">
@@ -796,6 +1093,25 @@ export function Library() {
       ) : null}
       <ImportDialog open={importing} projectId={state.project} onOpenChange={setImporting} />
       <AssetMenu menu={assetMenu} deps={menuDeps} />
+      {PICKING ? null : (
+        <CollectionMenu
+          menu={collectionMenu}
+          nameOf={(id) => list?.collections.find((each) => each.id === id)?.name ?? null}
+          onRename={organize.rename}
+          onDelete={organize.drop}
+        />
+      )}
+      {organize.dialogs}
+      <DeleteAssetsDialog
+        ids={deletingPicked}
+        open={deletePickedOpen}
+        onOpenChange={setDeletePickedOpen}
+        onDeleted={(ids) => {
+          multi.drop(ids)
+          if (state.asset && ids.includes(state.asset)) select(null)
+          refresh()
+        }}
+      />
       {deleting ? (
         <DeleteAssetDialog
           asset={deleting}

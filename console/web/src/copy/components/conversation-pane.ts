@@ -2,21 +2,23 @@ import { bilingual } from '@dfs/contracts'
 
 export const conversationPaneCopy = bilingual({
   zh: {
+    manage: '管理当前会话',
     emptyRequest: '请填写修改要求',
     providersLoading: '正在检查助手，请稍后发送',
     pickModel: '请先在输入框中选择模型',
     composerNotReady: '输入框尚未就绪，请稍后重试',
-    threadTitle: '对话的标题',
+    threadTitle: '会话的标题',
     unavailable: (provider: string | number | null | undefined) => `${provider} 暂不可用`,
-    newThread: '新建对话',
+    newThread: '新建会话',
     disconnected: '与工作台的连接已断开',
     reconnecting: '正在重新连接…',
-    history: '对话记录',
+    history: '会话记录',
     jumpLatest: '跳到最新',
-    loading: '正在读取对话…',
+    loading: '正在读取会话…',
     working: '助手正在工作',
   },
   en: {
+    manage: 'Manage current chat',
     emptyRequest: 'Enter the requested change',
     providersLoading: 'Checking agents. Send in a moment',
     pickModel: 'Choose a model in the input first',

@@ -1,12 +1,13 @@
 import { copyOf } from '@dfs/contracts'
+import { UPLOAD_LEASE_MS } from '@dfs/contracts/uploads'
 import { toastManager } from '@dfs/ui/components/ui/toast'
-import type { UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import { canPickHandles } from '@dfs/ui/lib/upload-handles'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { desktopPathOf, planFiles, type Received } from '@/lib/file-drop'
 import { pathsText } from '@/lib/file-paths'
 import { useGlobalPlugins } from '@/lib/global-plugins'
 import { HANDOFF_LIMIT_MESSAGE, type HandoffDraft } from '@/lib/handoff'
+import { type UploadDraft, uploadDrafts } from '@/lib/uploads/card-state'
 import {
   markDelivered,
   newThreadKey,
@@ -15,16 +16,11 @@ import {
   uploadCenter,
   wasDelivered,
 } from '@/lib/uploads/center'
-import { ensureLibrary, fallbackCard, hasCardFor, libraryCard, libraryStatus } from '@/lib/uploads/library'
+import { ensureLibrary, fallbackCard, libraryCard, libraryStatus } from '@/lib/uploads/library'
 import { HANDOFF_CARD_LIMIT } from '../../../../shared/api'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 
-export interface UploadDraft {
-  key: string
-  name: string
-  size: number
-  sent: number
-}
+export type { UploadDraft }
 
 export type FileTarget = (received: Received) => void
 
@@ -34,57 +30,62 @@ function warn(title: string, description?: string) {
   toastManager.add({ title, ...(description ? { description } : {}), type: 'warning' })
 }
 
-function draftsOf(snapshot: UploadSnapshot, threadKey: string): UploadDraft[] {
-  const batches = new Set(threadBatchIds(snapshot, threadKey))
-  const drafts = new Map<string, UploadDraft>()
-  for (const local of Object.values(snapshot.local)) {
-    if (!batches.has(local.batchId) || local.phase === 'failed') continue
-    drafts.set(local.id, { key: local.id, name: local.name, size: local.size, sent: local.sent })
-  }
-  for (const item of threadItems(snapshot, threadKey)) {
-    if (item.state === 'done' || item.state === 'failed') drafts.delete(item.id)
-    else if (!drafts.has(item.id))
-      drafts.set(item.id, { key: item.id, name: item.name, size: item.size, sent: item.offset })
-  }
-  return [...drafts.values()]
-}
-
 export function useFileReceiver({
   projectId,
   thread,
+  generation,
   cardsRef,
   addCard,
   insertText,
 }: {
+  generation: string | null
   projectId: string | null
   thread: { id: string; title: string } | null
   cardsRef: { readonly current: HandoffDraft[] }
-  addCard: (card: HandoffDraft) => boolean
+  addCard: (card: HandoffDraft, id: string) => Promise<boolean>
   insertText: (text: string) => void
 }) {
   const plugins = useGlobalPlugins()
   const snapshot = useSyncExternalStore(uploadCenter.subscribe, uploadCenter.snapshot)
-  const threadKey = thread?.id ?? newThreadKey(projectId)
+  const draftKey = newThreadKey(projectId, generation)
+  const threadKey = thread?.id ?? draftKey
+  const threadKeys = useMemo(
+    () => (generation !== null && threadKey !== draftKey ? [threadKey, draftKey] : [threadKey]),
+    [threadKey, draftKey, generation],
+  )
   const [pending, setPending] = useState<UploadDraft[]>([])
   const cancelled = useRef(new Set<string>())
   const delivering = useRef(new Set<string>())
   const warned = useRef(new Set<string>())
-  const latest = useRef({ projectId, thread, plugins, addCard, insertText })
-  latest.current = { projectId, thread, plugins, addCard, insertText }
+  const latest = useRef({ projectId, thread, plugins, insertText })
+  latest.current = { projectId, thread, plugins, insertText }
 
-  const uploads = useMemo(() => [...draftsOf(snapshot, threadKey), ...pending], [snapshot, threadKey, pending])
+  const uploads = useMemo(() => [...uploadDrafts(snapshot, threadKeys), ...pending], [snapshot, threadKeys, pending])
   const uploadsRef = useRef(uploads)
   uploadsRef.current = uploads
 
-  const batchIds = threadBatchIds(snapshot, threadKey).join(' ')
+  const batchIds = threadBatchIds(snapshot, threadKeys).join(' ')
   useEffect(() => {
     for (const id of batchIds.split(' ')) {
       if (id && !uploadCenter.snapshot().items[id]) void uploadCenter.loadItems(id)
     }
   }, [batchIds])
 
+  const elsewhere = uploads
+    .filter((upload) => upload.status === 'sending' && upload.batchId && !snapshot.local[upload.key])
+    .map((upload) => `${upload.batchId}:${upload.sent}`)
+    .join(' ')
   useEffect(() => {
-    for (const item of threadItems(snapshot, threadKey)) {
+    if (!elsewhere) return
+    const timer = setTimeout(() => {
+      for (const entry of new Set(elsewhere.split(' ').map((part) => part.split(':')[0] as string)))
+        void uploadCenter.loadItems(entry)
+    }, UPLOAD_LEASE_MS + 1000)
+    return () => clearTimeout(timer)
+  }, [elsewhere])
+
+  useEffect(() => {
+    for (const item of threadItems(snapshot, threadKeys)) {
       if (item.state === 'failed' && item.error && !warned.current.has(item.id)) {
         warned.current.add(item.id)
         warn(copyOf(fileReceiverCopy).uploadFailed(item.name), item.error)
@@ -96,14 +97,18 @@ export function useFileReceiver({
       void (async () => {
         const card =
           (await libraryCard(assetId, latest.current.projectId).catch(() => null)) ?? fallbackCard(assetId, item.name)
-        if (!hasCardFor(cardsRef.current, card.handoff)) {
-          latest.current.addCard({ key: `upload-${item.id}`, ...card, images: [], pick: null, draft: '' })
+        try {
+          if (await addCard({ key: `upload-${item.id}`, ...card, images: [], pick: null, draft: '' }, item.id))
+            markDelivered(item.id)
+          else warn(HANDOFF_LIMIT_MESSAGE())
+        } catch (error) {
+          warn((error as Error).message)
+        } finally {
+          delivering.current.delete(item.id)
         }
-        markDelivered(item.id)
-        delivering.current.delete(item.id)
       })()
     }
-  }, [snapshot, threadKey, cardsRef])
+  }, [snapshot, threadKeys, addCard])
 
   const receive = useCallback<FileTarget>(
     (received) => {
@@ -116,12 +121,18 @@ export function useFileReceiver({
       if (taken.length < plan.uploads.length)
         warn(taken.length ? copyOf(fileReceiverCopy).tooMany : HANDOFF_LIMIT_MESSAGE())
       if (!taken.length) return
-      const drafts = taken.map((file) => ({
-        key: `pending-${++pendingCount}`,
-        name: file.name,
-        size: file.size,
-        sent: 0,
-      }))
+      const drafts = taken.map(
+        (file): UploadDraft => ({
+          key: `pending-${++pendingCount}`,
+          name: file.name,
+          size: file.size,
+          sent: 0,
+          status: 'waiting',
+          error: null,
+          batchId: null,
+          resumable: false,
+        }),
+      )
       const keys = new Set(drafts.map((draft) => draft.key))
       setPending((current) => [...current, ...drafts])
       const { projectId: project, thread: current } = latest.current
@@ -164,5 +175,7 @@ export function useFileReceiver({
     void uploadCenter.cancel({ item: key })
   }, [])
 
-  return { uploads, receive, cancel, willUpload: desktopPathOf() === null }
+  const resume = useCallback((key: string) => void uploadCenter.resume({ item: key }), [])
+
+  return { uploads, receive, cancel, resume, willUpload: desktopPathOf() === null }
 }

@@ -6,6 +6,8 @@ import {
   HOST_CARDS_PATH,
   HOST_CREATED_PATH,
   HOST_HAND_OFFS_PATH,
+  HOST_ITEM_USES_PATH,
+  HOST_ITEMS_CHANGED_PATH,
   HOST_PROJECTS_PATH,
   HOST_STAGES_PATH,
   HOST_THREADS_PATH,
@@ -14,6 +16,9 @@ import {
   HostCreated,
   type HostHandedOff,
   HostHandOff,
+  HostItemsChanged,
+  type HostItemUses,
+  HostItemUsesRequest,
   type HostPluginCall,
   type HostProjects,
   type HostStages,
@@ -42,6 +47,8 @@ export interface HostApiDeps {
   projects: () => { id: string; name: string; title: string | null; dir?: string }[]
   host?: Pick<PluginHost, 'plugins' | 'ensureStarted' | 'acquire'>
   created?: (projectId: string, targets: ViewLinkTarget[]) => string | null
+  itemsChanged?: (projectId: string | null, pluginId: string) => void
+  itemUses?: (request: HostItemUsesRequest) => Promise<HostItemUses>
   climbs?: { source: HostClimbSource; mediaPath: (image: { hash: string; mimeType: string }) => string | null }
   threads?: HostThreads
   handOff?: (input: HostHandOff) => Promise<HostHandedOff>
@@ -58,6 +65,8 @@ export const CARD_BODY_LIMIT = 64 * 1024
 export const THREAD_NOT_FOUND = (): string => copyOf(hostApiCopy).threadMissing
 export const OTHER_PROJECT_THREAD = (): string => copyOf(hostApiCopy).ownThreads
 export const HAND_OFF_BODY_LIMIT = 64 * 1024
+export const ITEMS_CHANGED_BODY_LIMIT = 1024
+export const ITEM_USES_BODY_LIMIT = 1024 * 1024
 export const NO_HAND_OFF = (): string => copyOf(hostApiCopy).noOrchestrator
 export const CARD_OTHER_PLUGIN = (): string => copyOf(hostApiCopy).ownWindows
 
@@ -207,6 +216,35 @@ async function handleHandOff(deps: HostApiDeps, caller: PluginCaller, req: Incom
   }
 }
 
+async function handleItemsChanged(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  const text = await readBody(req, ITEMS_CHANGED_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Notice too large' })
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    return sendJson(res, 400, { error: 'Expected JSON: {"projectId": …}' })
+  }
+  const parsed = HostItemsChanged.safeParse(json)
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid notice: ${parsed.error.issues[0]?.message ?? ''}` })
+  if (caller.projectId !== null && parsed.data.projectId !== caller.projectId)
+    return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+  deps.itemsChanged?.(parsed.data.projectId, caller.pluginId)
+  sendJson(res, 200, { ok: true })
+}
+
+async function handleItemUses(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  if (caller.projectId !== null) return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+  if (!deps.itemUses) return sendJson(res, 404, { error: 'No such endpoint' })
+  const text = await readBody(req, ITEM_USES_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Request too large' })
+  const parsed = HostItemUsesRequest.safeParse(JSON.parse(text))
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid request: ${parsed.error.issues[0]?.message ?? ''}` })
+  sendJson(res, 200, await deps.itemUses(parsed.data))
+}
+
 function handleThread(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse, id: string) {
   if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET only' })
   const found = threadFor(deps, caller, id)
@@ -267,6 +305,20 @@ export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: Serv
   }
   if (pathname === HOST_HAND_OFFS_PATH) {
     handleHandOff(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
+  if (pathname === HOST_ITEMS_CHANGED_PATH) {
+    handleItemsChanged(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
+  if (pathname === HOST_ITEM_USES_PATH) {
+    handleItemUses(deps, caller, req, res).catch((error: Error) => {
       if (!res.headersSent) sendJson(res, 400, { error: error.message })
       else res.destroy()
     })

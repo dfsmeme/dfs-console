@@ -8,6 +8,7 @@ import { Drafts } from './drafts.ts'
 import { EMPTY_RECORD } from './history.ts'
 import { Library, type NewMaterial } from './library.ts'
 import { followMaterials } from './material-examples.ts'
+import { Shelf, type ShelfOptions } from './shelf.ts'
 
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -20,7 +21,9 @@ export function tempDir(prefix = 'styles-test-') {
   return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
-export function testLibrary(dataDir?: string) {
+const NO_USES: ShelfOptions['uses'] = { of: async () => ({ used: {}, unanswered: [], projectNamesKnown: true }) }
+
+export function testLibrary(dataDir?: string, options: Partial<Pick<ShelfOptions, 'effects' | 'uses'>> = {}) {
   const temp = tempDir()
   const dir = dataDir ?? temp.dir
   const db = openDatabase(':memory:')
@@ -28,6 +31,7 @@ export function testLibrary(dataDir?: string) {
   const blobs = new Blobs(dir)
   const library = new Library({ db, blobs, now: () => now++ })
   const drafts = new Drafts({ db, library, media: { coverFrom: async () => null }, now: () => now++ })
+  const shelf = new Shelf({ db, library, drafts, effects: null, uses: NO_USES, ...options })
   return {
     ...temp,
     dir,
@@ -35,6 +39,7 @@ export function testLibrary(dataDir?: string) {
     blobs,
     library,
     drafts,
+    shelf,
     now: () => now++,
     cleanup: () => {
       db.close()

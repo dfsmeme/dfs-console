@@ -3,7 +3,7 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Tabs, TabsList, TabsTab } from '@dfs/ui/components/ui/tabs'
 import { cn } from '@dfs/ui/lib/utils'
-import { PanelRightOpen } from 'lucide-react'
+import { PanelLeftOpen } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { TabName } from '@/components/work-panel/tab-name'
 import { PANEL_KEY_STEP } from '@/lib/layout-prefs'
@@ -76,7 +76,7 @@ export function PanelOpenButton() {
       className="text-muted-foreground"
       onClick={showPanel}
     >
-      <PanelRightOpen />
+      <PanelLeftOpen />
     </Button>
   )
 }
@@ -121,7 +121,7 @@ export function WorkspaceSplitter({
   }
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     if (!start.current) return
-    onResize(start.current.width - (event.clientX - start.current.x))
+    onResize(start.current.width + (event.clientX - start.current.x))
   }
   const finish = () => {
     if (!start.current) return
@@ -130,7 +130,7 @@ export function WorkspaceSplitter({
     onResizeEnd(latest.current)
   }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    const delta = event.key === 'ArrowLeft' ? PANEL_KEY_STEP : event.key === 'ArrowRight' ? -PANEL_KEY_STEP : 0
+    const delta = event.key === 'ArrowLeft' ? -PANEL_KEY_STEP : event.key === 'ArrowRight' ? PANEL_KEY_STEP : 0
     if (!delta) return
     event.preventDefault()
     onResizeEnd(width + delta)
@@ -149,7 +149,7 @@ export function WorkspaceSplitter({
         onPointerCancel={finish}
         onLostPointerCapture={finish}
         onKeyDown={onKeyDown}
-        className="-start-[3px] absolute inset-y-0 z-20 w-[5px] cursor-col-resize touch-none outline-none transition-colors hover:bg-ring/60 focus-visible:bg-ring data-[dragging=true]:bg-ring"
+        className="-end-[3px] absolute inset-y-0 z-20 w-[5px] cursor-col-resize touch-none outline-none transition-colors hover:bg-ring/60 focus-visible:bg-ring data-[dragging=true]:bg-ring"
       />
       {dragging ? <div aria-hidden="true" className="fixed inset-0 z-30 cursor-col-resize select-none" /> : null}
     </>

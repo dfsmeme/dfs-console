@@ -2,7 +2,7 @@ import { parseProjectFileDrag, projectFileDragData } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import { fileCardCompose, renameHandoff } from './chat'
 
-describe('文件引用到对话', () => {
+describe('文件引用到会话', () => {
   it('一个文件一张卡片：标题带名字，ID 按路径，写着素材 ID', () => {
     const compose = fileCardCompose({
       path: 'public/clip.mp4',

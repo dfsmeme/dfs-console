@@ -75,8 +75,8 @@ export interface FrameRow {
 
 export interface FrameTracks {
   panels: CodeSpan[]
-  rows: FrameRow[]
   tracks: Track[]
+  all: Track[]
 }
 
 export interface FrameSources {
@@ -97,7 +97,7 @@ const ROW_LABELS: Record<RowKind, LocalizedText> = {
   element: bothOf(timelineMessageCopy, 'element'),
   audio: bothOf(timelineMessageCopy, 'sound'),
 }
-const ROW_ORDER: readonly RowKind[] = ['captions', 'video', 'audio', 'image', 'element']
+const ROW_ORDER: readonly RowKind[] = ['video', 'audio', 'captions', 'image', 'element']
 const TEXT_LIMIT = 60
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -300,6 +300,26 @@ function mediaItem(
   }
 }
 
+function plainItem({ key, label, detail, from, to }: RowItem): TimelineItem {
+  return {
+    key,
+    elements: [key],
+    kind: 'sequence',
+    label,
+    names: [label],
+    from,
+    to,
+    src: null,
+    media: null,
+    loops: null,
+    at: null,
+    outerAt: null,
+    muted: false,
+    sound: false,
+    note: detail,
+  }
+}
+
 export function frameTracks(
   timeline: FrameTimeline,
   facts: ReadonlyMap<string, ClipFacts> = new Map(),
@@ -345,8 +365,6 @@ export function frameTracks(
       detail: [
         ...(file ? [copyOf(timelineMessageCopy).file(file)] : []),
         ...(id ? [copyOf(timelineMessageCopy).id(id)] : []),
-        ...(item?.at ? [copyOf(timelineMessageCopy).code(item.at.fileName, item.at.lineNumber)] : []),
-        ...(item?.kind === 'video' && item.muted ? [copyOf(timelineMessageCopy).muted] : []),
       ],
       ...span,
       item,
@@ -380,19 +398,17 @@ export function frameTracks(
       items,
     })),
   )
-  const tracks: Track[] = rows.flatMap((row) =>
-    MEDIA_ROWS.has(row.kind)
-      ? [
-          {
-            id: row.key,
-            kind: row.kind === 'video' ? 'video' : row.kind === 'audio' ? 'audio' : 'image',
-            label: row.label,
-            items: row.items.flatMap((entry) => (entry.item ? [entry.item] : [])),
-          },
-        ]
-      : [],
-  )
-  return { panels, rows, tracks }
+  const all = rows.map((row): Track => {
+    const media = MEDIA_ROWS.has(row.kind)
+    return {
+      id: row.key,
+      kind: media ? (row.kind as 'video' | 'audio' | 'image') : 'sequence',
+      label: row.label,
+      items: row.items.map((entry) => entry.item ?? plainItem(entry)),
+      ...(media ? {} : { jumps: true }),
+    }
+  })
+  return { panels, tracks: all.filter((track) => track.kind !== 'sequence'), all }
 }
 
 export function clipIds(timeline: FrameTimeline) {

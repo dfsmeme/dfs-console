@@ -338,7 +338,7 @@ describe('续期、失效、退出', () => {
 })
 
 describe('工作台自己的 CODEX_HOME', () => {
-  it('链接 Codex 目录里的配置和对话记录，不链接登录文件，留下的 auth.json 删掉', () => {
+  it('链接 Codex 目录里的配置和会话记录，不链接登录文件，留下的 auth.json 删掉', () => {
     const shared = join(temp.dir, 'dot-codex')
     mkdirSync(join(shared, 'sessions'), { recursive: true })
     for (const name of ['auth.json', 'auth.json.lock', 'models_cache.json', 'config.toml']) {
@@ -446,7 +446,7 @@ describe('Codex 适配器接上登录', () => {
     ).rejects.toThrow('Codex 未登录')
   })
 
-  it('令牌经 ACCESS_TOKEN 交给 app-server，用工作台的 CODEX_HOME 和官方的 provider 配置；旧对话 fork 到新 provider', async () => {
+  it('令牌经 ACCESS_TOKEN 交给 app-server，用工作台的 CODEX_HOME 和官方的 provider 配置；旧会话 fork 到新 provider', async () => {
     const { provider, fake, auth, openai } = setup((message) => {
       if (message.method === 'thread/resume') return { thread: { id: 'old', modelProvider: 'openai' } }
       if (message.method === 'thread/fork') return { thread: { id: 'forked' } }
@@ -477,7 +477,7 @@ describe('Codex 适配器接上登录', () => {
     expect((turn?.params as Fields | undefined)?.threadId).toBe('forked')
   })
 
-  it('两轮之间续期：重启 app-server 再 thread/resume，不在对话里说"设置已更改"', async () => {
+  it('两轮之间续期：重启 app-server 再 thread/resume，不在会话里说"设置已更改"', async () => {
     const { provider, fake, auth, openai } = setup((message) => {
       if (message.method === 'thread/start') return { thread: { id: 'th' } }
       if (message.method === 'thread/resume') return { thread: { id: 'th', modelProvider: CODEX_CHATGPT_PROVIDER } }
@@ -528,7 +528,7 @@ describe('Codex 适配器接上登录', () => {
     expect(auth.state().accounts[0]?.signedIn).toBe(true)
   })
 
-  it('官方 CLI 的模型缓存和 codex 同版本时交给 app-server；缓存更新后下一次检查、下一轮就换，对话里不记重开', async () => {
+  it('官方 CLI 的模型缓存和 codex 同版本时交给 app-server；缓存更新后下一次检查、下一轮就换，会话里不记重开', async () => {
     const codex = join(temp.dir, 'bin', 'codex')
     mkdirSync(join(temp.dir, 'bin'))
     writeFileSync(codex, '#!/bin/sh\necho "codex-cli 0.177.1"\n', { mode: 0o755 })

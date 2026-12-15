@@ -10,6 +10,7 @@ vi.hoisted(() => {
   Object.assign(globalThis, { window: page })
 })
 
+const { MissingSide } = await import('./board-side')
 const { PanelSide } = await import('./panel-side')
 
 function panel(patch: Partial<PanelView> = {}): PanelView {
@@ -50,7 +51,7 @@ function state(panels: PanelView[], engine: StoryboardState['engine']): Storyboa
   }
 }
 
-const noEngine = { project: null, problem: '没有工程：.dfs/project.json 里没有写工程目录' }
+const noEngine = { project: null, problem: '没有项目：.dfs/project.json 里没有写项目目录' }
 const none = () => undefined
 
 function panelSide(item: PanelView, options: { disabled?: boolean; shots?: PanelShots | null } = {}) {
@@ -60,17 +61,17 @@ function panelSide(item: PanelView, options: { disabled?: boolean; shots?: Panel
       found: { panel: item, at: 2 },
       sinceSeen: item.unread,
       state: board,
-      shots: options.shots === undefined ? { ids: ['s6', 's7', 's8'], first: 6, last: 8 } : options.shots,
+      shots: options.shots === undefined ? { ids: ['s6', 's7', 's8'], numbers: [6, 7, 8] } : options.shots,
       disabled: options.disabled ?? false,
-      composing: false,
+
       write: async () => null,
       run: async () => null,
       onOpen: none,
       onAdd: none,
       onDesign: none,
       onClose: none,
-      onComment: none,
-      onSend: async () => true,
+      onComment: async () => true,
+
       onTakes: none,
     }),
   )
@@ -79,6 +80,60 @@ function panelSide(item: PanelView, options: { disabled?: boolean; shots?: Panel
 function order(html: string, marks: readonly string[]) {
   return marks.map((mark) => html.indexOf(mark))
 }
+
+describe('缺素材清单', () => {
+  const ready = panel({
+    materials: [
+      {
+        id: 'm1',
+        what: '截图',
+        ref: { kind: 'file', path: 'screen.png' },
+        state: null,
+        media: null,
+        segment: null,
+        segmentProblem: null,
+        doubt: '',
+      },
+    ],
+  })
+  const rest = ['p2', 'p3', 'p4'].map((id) => panel({ id, name: id }))
+
+  function render(panels: PanelView[], target: { panel: string | null; scope?: string[] }) {
+    return renderToStaticMarkup(
+      createElement(MissingSide, {
+        state: state(panels, noEngine),
+        ...target,
+        disabled: false,
+        write: async () => null,
+        onAll: none,
+        onClose: none,
+        onPanel: none,
+        onAdd: none,
+      }),
+    )
+  }
+
+  it('本组或本分镜补齐后，保留全片缺项数和切换入口', () => {
+    const group = render([ready, ...rest], { panel: null, scope: ['p1'] })
+    expect(group).toContain('本组缺素材 0')
+    expect(group).toContain('本组素材齐全')
+    const one = render([ready, ...rest], { panel: 'p1' })
+    expect(one).toContain('本分镜素材齐全')
+    for (const html of [group, one]) {
+      expect(html).toContain('data-testid="missing-all"')
+      expect(html).toContain('全片缺素材 3')
+      expect(html).not.toContain('全片素材齐全')
+    }
+  })
+
+  it('全片清单显示其他组的分镜，所有分镜补齐才提示全片齐全', () => {
+    const all = render([ready, ...rest], { panel: null })
+    expect(all).toContain('全片缺素材 3')
+    expect(all).toContain('4 p4')
+    expect(all).not.toContain('missing-all')
+    expect(render([ready], { panel: null })).toContain('全片素材齐全')
+  })
+})
 
 describe('一条分镜的详情', () => {
   it('名字在标题行，下面不再有名字一段', () => {
@@ -111,9 +166,9 @@ describe('一条分镜的详情', () => {
     expect(panelSide(panel())).not.toContain('since-seen')
   })
 
-  it('没有名字时标题写第几条', () => {
+  it('没有名字时标题只写编号', () => {
     const html = panelSide(panel({ name: '' }))
-    expect(html.slice(0, html.indexOf('</header>'))).toContain('第 3 条')
+    expect(html.slice(0, html.indexOf('</header>'))).toContain('>P03<')
   })
 
   it('只读时名字点不动', () => {
@@ -132,14 +187,14 @@ describe('一条分镜的详情', () => {
     ])
     expect(at.every((value) => value >= 0)).toBe(true)
     expect([...at].sort((a, b) => a - b)).toEqual(at)
-    expect(html).toContain('第 6–8 个镜头')
+    expect(html).toContain('S06–S08')
     const content = html.slice(html.indexOf('data-testid="side-content"'), html.indexOf('data-testid="side-materials"'))
     expect(order(content, ['panel-voice', 'panel-visual', 'panel-notes']).every((value) => value >= 0)).toBe(true)
     expect(html).not.toMatch(/side-shots|side-style|side-status|panel-seconds|stage-mark/)
   })
 
   it('一个镜头都没落入时写未落入镜头，镜头表读不到时不写', () => {
-    expect(panelSide(panel(), { shots: { ids: [], first: 0, last: 0 } })).toContain('未落入镜头')
+    expect(panelSide(panel(), { shots: { ids: [], numbers: [] } })).toContain('未落入镜头')
     expect(panelSide(panel(), { shots: null })).not.toMatch(/shots-link|shots-none/)
   })
 })

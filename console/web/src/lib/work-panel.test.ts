@@ -128,7 +128,7 @@ describe('地址和标签', () => {
     expect(panelRequestOf('?tab=Bad%2Fkey')).toBeNull()
   })
 
-  it('地址里的标签在这个对话里打开或切过去，参数交给视图', () => {
+  it('地址里的标签在这个会话里打开或切过去，参数交给视图', () => {
     expect(applyPanelRequest(editorOnly, { tab: 'assets', params: 'asset=ast_2' }, known)).toEqual({
       state: { tabs: ['editor', 'assets'], active: 'assets' },
       deliver: { tab: 'assets', params: 'asset=ast_2' },
@@ -253,7 +253,7 @@ describe('地址、标签记录和工作面板一致', () => {
     expect(outcome.search).toBe('?theme=dark&tab=assets')
   })
 
-  it('藏起来的对话不看地址，再显示时重新对一遍', () => {
+  it('藏起来的会话不看地址，再显示时重新对一遍', () => {
     const hidden = syncWithUrl({
       handled: 3,
       navigation: 4,
@@ -281,7 +281,7 @@ describe('地址、标签记录和工作面板一致', () => {
   })
 })
 
-describe('每个对话记自己的标签', () => {
+describe('每个会话记自己的标签', () => {
   it('记下、读回来；按设备存，读不出的部分丢掉', () => {
     const memory = rememberPanel({}, P, 'thr_1', both, 'split', 10)
     const raw = JSON.stringify(memory)
@@ -306,7 +306,7 @@ describe('每个对话记自己的标签', () => {
     expect(Object.keys(broken)).toEqual([P])
   })
 
-  it('对话打开时照它记着的标签和展开收起；没记过的、新对话收起、是新标签页', () => {
+  it('会话打开时照它记着的标签和展开收起；没记过的、新会话收起、是新标签页', () => {
     const memory = rememberPanel({}, P, 'thr_1', both, 'maximized', 1)
     const base = { memory, projectId: P }
     expect(initialPanel({ ...base, threadId: 'thr_1' })).toEqual({ state: both, mode: 'maximized' })
@@ -314,6 +314,21 @@ describe('每个对话记自己的标签', () => {
     expect(initialPanel({ ...base, threadId: null })).toEqual({ state: NEW_TAB_PANEL, mode: 'collapsed' })
     expect(initialPanel({ ...base, threadId: 'thr_1', known: (key) => key === 'editor' }).state).toEqual(editorOnly)
     expect(DEFAULT_PANEL_MODE).toBe('collapsed')
+  })
+
+  it('未记过的会话按清单打开常用窗口，已有的布局和窗口次序不变', () => {
+    const memory = rememberPanel({}, P, 'thr_1', both, 'maximized', 1)
+    const base = {
+      memory,
+      projectId: P,
+      defaults: ['unknown', 'board', 'editor'],
+      known: (tab: string) => tab !== 'unknown',
+    }
+    expect(initialPanel({ ...base, threadId: 'thr_1' })).toEqual({ state: both, mode: 'maximized' })
+    expect(initialPanel({ ...base, threadId: null })).toEqual({
+      state: { tabs: ['board', 'editor'], active: 'board' },
+      mode: 'split',
+    })
   })
 
   it('旧的记录没有展开收起时当作收起，坏的值也是', () => {
@@ -325,7 +340,7 @@ describe('每个对话记自己的标签', () => {
     expect(recallMode(raw('split'), P, 'thr_2')).toBe('collapsed')
   })
 
-  it('新对话不沿用别的对话记着的窗口', () => {
+  it('新会话不沿用别的会话记着的窗口', () => {
     const r01 = tabIdOf('editor.viewer', 'a.mp4')
     const withFile = { tabs: ['editor', r01], active: r01, labels: { [r01]: { title: 'a.mp4' } } }
     const legacy = parsePanelMemory(JSON.stringify({ [P]: { at: 1, threads: { _draft: { ...withFile, at: 1 } } } }))
@@ -334,7 +349,7 @@ describe('每个对话记自己的标签', () => {
     expect(initialPanel({ memory, projectId: P, threadId: null })).toEqual({ state: NEW_TAB_PANEL, mode: 'collapsed' })
   })
 
-  it('每个新对话各记一份，丢掉时一起清掉；变成对话时记录连同归属挪到对话下', () => {
+  it('每个新会话各记一份，丢掉时一起清掉；变成会话时记录连同归属挪到会话下', () => {
     const drafts = draftPanels()
     const r01 = tabIdOf('editor.viewer', 'a.mp4')
     drafts.remember('new-a', { state: { tabs: ['editor', r01], active: r01 }, mode: 'split' })
@@ -358,7 +373,7 @@ describe('每个对话记自己的标签', () => {
     ).toBeNull()
   })
 
-  it('对话不在列表里了就收拾掉它的记录，留着的对话不收', () => {
+  it('会话不在列表里了就收拾掉它的记录，留着的会话不收', () => {
     let memory = rememberPanel({}, P, 'thr_1', both, 'split', 1)
     memory = rememberPanel(memory, P, 'thr_gone', both, 'split', 2)
     memory = rememberPanel(memory, P, 'thr_open', both, 'split', 3)
@@ -374,7 +389,7 @@ describe('每个对话记自己的标签', () => {
     expect(Object.keys(forgetProjects(memory, new Set([P])))).toEqual([P])
   })
 
-  it('一个项目最多记 100 个对话，丢最久没用的', () => {
+  it('一个项目最多记 100 个会话，丢最久没用的', () => {
     let memory = {}
     for (let index = 0; index <= REMEMBERED_THREADS_LIMIT; index += 1)
       memory = rememberPanel(memory, P, `thr_${index}`, editorOnly, 'split', index)

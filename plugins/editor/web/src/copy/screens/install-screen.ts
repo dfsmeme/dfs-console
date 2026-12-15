@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const installScreenCopy = bilingual({
   zh: {
     editor: '剪辑',
-    notInstalled: '工程未安装依赖',
+    notInstalled: '项目未安装依赖',
     installToPreview: '安装依赖后可预览',
     missing: (value: string | number | null | undefined) => `缺少的包：${value}`,
     command: (command: string | number | null | undefined) => `命令：${command}`,
@@ -12,7 +12,7 @@ export const installScreenCopy = bilingual({
     install: '安装依赖',
     installed: '安装成功，正在打开…',
     installFailed: '安装失败，详见日志',
-    cwd: (where: string) => `运行目录：${where ? `${where}/` : '工程根目录'}`,
+    cwd: (where: string) => `运行目录：${where ? `${where}/` : '项目根目录'}`,
   },
   en: {
     editor: 'Editor',

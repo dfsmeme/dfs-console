@@ -121,12 +121,12 @@ describe('给助手的工具', () => {
     const { raw, call } = started()
     const read = await call(TOOL.getPanels, { panels: ['hub2'] })
     const panel = await raw(TOOL.updatePanel, { panel: 'hub2', version: read.panels[0].version, visual: '换' })
-    expect(panel._meta).toEqual({ 'dfs/subject': '第 2 条' })
+    expect(panel._meta).toEqual({ 'dfs/subject': '第 2 个分镜' })
     const failed = await raw(TOOL.updatePanel, { panel: 'hub2', version: 0, visual: '推' })
     expect(failed.isError).toBe(true)
     expect(failed._meta).toBeUndefined()
   })
-  it('读几条带叠好的风格、素材；读整份带工程', async () => {
+  it('读几条带叠好的风格、素材；读整份带项目', async () => {
     const { s, call } = started()
     s.host.addStyle(STYLE_A, '杂志', '深底，一个强调色')
     owner(s, [{ op: 'update_board', style: { main: STYLE_A, notes: '别闪' } }])
@@ -437,11 +437,11 @@ describe('给助手的工具', () => {
 })
 
 describe('读到项目的工程', () => {
-  it('get_storyboard 只从 .dfs/project.json 读工程，读不到写明原因', async () => {
+  it('get_storyboard 只从 .dfs/project.json 读项目，读不到写明原因', async () => {
     const { s, call } = started()
     writeFile(s.dir, 'video/hyperframes.json', '{}')
     writeFile(s.dir, 'video/index.html', '<html></html>')
-    expect((await call(TOOL.getStoryboard)).engine.problem).toContain('没有工程')
+    expect((await call(TOOL.getStoryboard)).engine.problem).toContain('没有项目')
     writeFile(s.dir, '.dfs/project.json', '{"id":"p","engine":"hyperframes","engineDir":"video"}')
     expect((await call(TOOL.getStoryboard)).engine).toEqual({
       engine: 'hyperframes',
@@ -451,7 +451,7 @@ describe('读到项目的工程', () => {
     writeFile(s.dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"remotion"}')
     expect((await call(TOOL.getStoryboard)).engine).toEqual({
       problem:
-        '没有工程：.dfs/project.json 写的工程目录 remotion/ 不在；动手写样片、成片前请负责人在剪辑里指定工程目录',
+        '没有项目：.dfs/project.json 写的项目目录 remotion/ 不在；动手写样片、成片前请负责人在剪辑里指定工程目录',
     })
   })
 })

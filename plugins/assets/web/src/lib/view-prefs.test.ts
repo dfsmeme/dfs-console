@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PREFS, parseViewPrefs, sortedBy, toggledGroup } from './view-prefs'
+import { DEFAULT_PREFS, parseViewPrefs, sortedBy, toggledGroup, withChosen } from './view-prefs'
 
 describe('每个浏览器记住的显示方式、排序和分组', () => {
-  it('没记过、记坏了时用默认：列表、按添加时间从新到旧、按种类分组', () => {
+  it('没记过、记坏了时用默认：卡片、按添加时间从新到旧、按种类分组', () => {
     expect(parseViewPrefs(null)).toEqual(DEFAULT_PREFS)
     expect(parseViewPrefs('{oops')).toEqual(DEFAULT_PREFS)
     expect(parseViewPrefs('[1]')).toEqual(DEFAULT_PREFS)
-    expect(DEFAULT_PREFS).toMatchObject({ display: 'list', sort: 'added', order: 'desc', group: 'kind' })
+    expect(DEFAULT_PREFS).toMatchObject({ display: 'cards', sort: 'added', order: 'desc', group: 'kind' })
     expect(parseViewPrefs(JSON.stringify({ display: 'cards', group: 'none' }))).toMatchObject({
       display: 'cards',
       group: 'none',
@@ -23,6 +23,19 @@ describe('每个浏览器记住的显示方式、排序和分组', () => {
     expect(parseViewPrefs(JSON.stringify({ sort: 'kind', order: 'up' }))).toMatchObject({
       sort: 'added',
       order: 'desc',
+    })
+  })
+
+  it('只存改过的那几项：没选过看法的跟着默认，选过的不变', () => {
+    const sorted = withChosen(null, { sort: 'name', order: 'asc' })
+    expect(JSON.parse(sorted)).toEqual({ sort: 'name', order: 'asc' })
+    expect(parseViewPrefs(sorted).display).toBe(DEFAULT_PREFS.display)
+    expect(parseViewPrefs(withChosen(withChosen(sorted, { display: 'list' }), { collapsed: ['audio'] }))).toEqual({
+      display: 'list',
+      sort: 'name',
+      order: 'asc',
+      group: 'kind',
+      collapsed: ['audio'],
     })
   })
 

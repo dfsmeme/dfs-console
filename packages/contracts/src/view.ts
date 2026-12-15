@@ -21,8 +21,13 @@ export const MODEL_CONTEXT_SENT = 'ui/notifications/model-context-sent'
 export const VIEW_MODAL_CHANGED = 'ui/notifications/modal-changed'
 export const MODAL_DISMISS = 'ui/notifications/modal-dismiss'
 export const VIEW_VISIBILITY = 'ui/notifications/visibility-changed'
+export const CITE = 'ui/notifications/cite'
+export const CITATION_AVAILABILITY = 'ui/notifications/citation-availability'
+export const VIEW_WINDOW_BAR = 'ui/notifications/window-bar'
 export const VIEW_PAGE_ACTIONS = 'ui/notifications/page-actions'
+export const VIEW_PARAMS_CHANGED = 'ui/notifications/view-params-changed'
 export const PAGE_ACTION = 'ui/notifications/page-action'
+export const VIEW_CLOSE = 'ui/notifications/request-teardown'
 export const PAGE_ACTION_LIMIT = 4
 export const PAGE_ACTION_LABEL_LIMIT = 20
 export const VIEW_TAB_TITLE_LIMIT = 200
@@ -61,6 +66,7 @@ export const HostContextChanged = z.object({
   params: z.object({
     theme: ViewTheme,
     layout: ViewLayout.optional(),
+    windowBar: z.object({ left: InsetLength, right: InsetLength, height: InsetLength }).optional(),
     safeAreaInsets: SafeAreaInsets.optional(),
     locale: z.string().min(1).max(35).optional(),
   }),
@@ -93,6 +99,26 @@ export const ViewParamsSent = z.object({
 })
 
 export type ViewParamsSent = z.infer<typeof ViewParamsSent>
+
+const SourceWindow = z.string().regex(/^[a-z][a-z0-9-]{0,31}(?:\.[a-z][a-z0-9-]{0,31})?$/)
+
+export const CitationSource = z.strictObject({
+  window: SourceWindow,
+  params: ViewParams.refine((params) => Object.keys(params).length > 0),
+})
+
+export type CitationSource = z.infer<typeof CitationSource>
+
+export const CardPreview = z.strictObject({
+  icon: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+  thumb: z
+    .string()
+    .max(2000)
+    .regex(/^\/(?![/\\])(?!.*(?:^|[/?#])\.\.(?:[/?#]|$))/)
+    .optional(),
+})
+
+export type CardPreview = z.infer<typeof CardPreview>
 
 export const ModelContextSent = z.object({
   method: z.literal(MODEL_CONTEXT_SENT),
@@ -128,7 +154,39 @@ export const PageActionClicked = z.object({
 
 export type PageActionClicked = z.infer<typeof PageActionClicked>
 
+export const VIEW_REVIEW = 'ui/review'
+export const REVIEW_CHANGED = 'ui/notifications/review-changed'
+
+export const ReviewMark = z.object({
+  key: z.string(),
+  plugin: z.string(),
+  targets: z.array(z.string()),
+  text: z.string(),
+  capture: z.string().optional(),
+})
+export type ReviewMark = z.infer<typeof ReviewMark>
+
+export const ReviewChanged = z.object({
+  method: z.literal(REVIEW_CHANGED),
+  params: z.object({ marks: z.array(ReviewMark) }),
+})
+
+export const VIEW_LOCATE_PARAM = 'locate'
+
+const ViewBookmarks = z.object({ sources: z.array(CitationSource) })
+
+export const VIEW_BOOKMARK = 'ui/bookmark'
+export const BOOKMARKS_CHANGED = 'ui/notifications/bookmarks-changed'
+export const BookmarksChanged = z.object({ method: z.literal(BOOKMARKS_CHANGED), params: ViewBookmarks })
+
+const Registration = z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/)
 export const HostMessage = z.discriminatedUnion('method', [
+  z.object({
+    method: z.literal(CITE),
+    params: z.object({ registration: Registration, sequence: z.number().int().positive() }),
+  }),
+  ReviewChanged,
+  BookmarksChanged,
   HostContextChanged,
   ComposeSent,
   ModelContextSent,
@@ -258,6 +316,8 @@ export const ViewComposeRequest = z.object({
       .max(VIEW_IMAGE_LIMIT)
       .optional(),
     pick: PickInfo.nullable().optional(),
+    source: CitationSource.optional(),
+    preview: CardPreview.optional(),
     handoff: z.string().min(1).max(100).optional(),
     draft: z.string().max(COMPOSE_TEXT_LIMIT).optional(),
   }),
@@ -350,7 +410,57 @@ export const ViewPickDirectoryResult = z.union([
 
 export type ViewPickDirectoryResult = z.infer<typeof ViewPickDirectoryResult>
 
+const ReviewImage = z.object({ data: z.string().min(1).max(VIEW_IMAGE_BASE64_LIMIT), mimeType: ViewImageType })
+export const ReviewEntry = ReviewMark.extend({
+  key: z.string().min(1).max(100),
+  plugin: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  text: z.string().max(COMPOSE_TEXT_LIMIT),
+  window: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/)
+    .optional(),
+  where: z.string().min(1),
+  params: ViewParams,
+  group: z.number().int(),
+  heading: z.string(),
+  order: z.number(),
+  cluster: z.string(),
+  instructions: z.record(z.string(), z.string()),
+  detail: z.string(),
+  focused: z.boolean(),
+  missing: z.string().optional(),
+  image: ReviewImage.optional(),
+})
+export type ReviewEntry = z.infer<typeof ReviewEntry>
+
+export const ViewReviewRequest = z.object({
+  method: z.literal(VIEW_REVIEW),
+  id: RequestId,
+  params: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('subscribe') }),
+    z.object({ kind: z.literal('add'), entries: z.array(ReviewEntry).min(1) }),
+    z.object({ kind: z.literal('image'), key: z.string(), image: ReviewImage }),
+  ]),
+})
+export type ViewReviewRequest = z.infer<typeof ViewReviewRequest>
+export const ReviewResult = z.object({ count: z.number(), limited: z.boolean() })
+export type ReviewResult = z.infer<typeof ReviewResult>
+
+export const ViewBookmarkRequest = z.object({
+  method: z.literal(VIEW_BOOKMARK),
+  id: RequestId,
+  params: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('subscribe') }),
+    z.object({ kind: z.literal('set'), source: CitationSource, on: z.boolean() }),
+  ]),
+})
+export type ViewBookmarkRequest = z.infer<typeof ViewBookmarkRequest>
+export const ViewBookmarkResult = ViewBookmarks
+export type ViewBookmarkResult = z.infer<typeof ViewBookmarkResult>
+
 export const ViewRequest = z.discriminatedUnion('method', [
+  ViewBookmarkRequest,
+  ViewReviewRequest,
   ViewPickDirectoryRequest,
   ViewMessageRequest,
   ViewComposeRequest,
@@ -417,8 +527,15 @@ export const ViewSizeChanged = z.object({
 export type ViewSizeChanged = z.infer<typeof ViewSizeChanged>
 
 export const ViewNotification = z.discriminatedUnion('method', [
+  z.object({
+    method: z.literal(CITATION_AVAILABILITY),
+    params: z.object({ registration: Registration, enabled: z.boolean() }),
+  }),
   ViewModalChanged,
   ViewPageActions,
+  z.object({ method: z.literal(VIEW_WINDOW_BAR), params: z.object({ enabled: z.boolean() }) }),
+  z.object({ method: z.literal(VIEW_PARAMS_CHANGED), params: z.object({ params: ViewParams }) }),
+  z.object({ method: z.literal(VIEW_CLOSE) }),
   ViewSizeChanged,
   ViewDragStarted,
   ViewDragEnded,
@@ -481,6 +598,8 @@ export function viewParamsOfQuery(query: string): ViewParams | null {
 }
 
 export const HostResponse = z.union([
+  z.object({ id: RequestId, result: ReviewResult }),
+  z.object({ id: RequestId, result: ViewBookmarkResult }),
   z.object({ id: RequestId, result: ViewMessageResult }),
   z.object({ id: RequestId, result: ViewComposeResult }),
   z.object({ id: RequestId, result: ViewOpenResult }),

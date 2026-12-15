@@ -4,7 +4,7 @@ export const hostCopy = bilingual({
   zh: {
     needConsole: '需在工作台中打开风格',
     noResponse: '工作台无响应',
-    needPanel: '需在对话的工作面板中打开风格才能交给助手',
+    needPanel: '需在会话的工作面板中打开风格才能交给助手',
     badReply: '工作台回的格式不对',
   },
   en: {

@@ -115,7 +115,7 @@ describe('Claude 消息映射（录下来的一轮）', () => {
     })
   })
 
-  it('子代理的消息不进主对话', () => {
+  it('子代理的消息不进主会话', () => {
     const nested = fixture.map((message) =>
       message.type === 'stream_event' || message.type === 'assistant'
         ? { ...message, parent_tool_use_id: 'toolu_parent' }

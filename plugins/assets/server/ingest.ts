@@ -98,7 +98,7 @@ export class Ingest {
       this.#library.insert(record)
     } catch (error) {
       const raced = this.#library.byHash(input.hash)
-      if (raced) return { record: raced, duplicate: true }
+      if (raced) return this.#duplicate(root, input, raced)
       throw error
     }
     this.#onAdded(record)

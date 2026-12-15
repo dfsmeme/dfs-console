@@ -24,7 +24,7 @@ describe('效果演示的地址', () => {
     expect(effectEntrySlug(new URLSearchParams({ effect: id, owner: 'thr_1' }))).toBe(`fx-${id}`)
   })
 
-  it('试做台目录拆成根和工程目录，各条效果、各版不重名', () => {
+  it('试做台目录拆成根和项目目录，各条效果、各版不重名', () => {
     const id = newEffectId()
     const site = siteOfBench(`fx-${id}`, {
       ok: true,

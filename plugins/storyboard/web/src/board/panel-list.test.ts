@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { PanelView } from '../../../shared/api'
 import type { Cells } from './cell-edit'
-import type { PanelShots } from './shot-ranges'
+import { groupPanels, matches, toggleGroup } from './groups'
 
 vi.hoisted(() => {
   const page = Object.assign(new EventTarget(), { location: new URL('http://localhost/') })
@@ -12,7 +12,6 @@ vi.hoisted(() => {
 })
 
 const { PanelList } = await import('./panel-list')
-const { pickAllOf } = await import('@dfs/ui/lib/select-all')
 
 function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
   return {
@@ -55,11 +54,6 @@ const panels = [
   panel('p3', { materials: [material('m99')] }),
 ]
 
-const SHOTS: Record<string, PanelShots> = {
-  p1: { ids: ['s1', 's2'], first: 1, last: 2 },
-  p2: { ids: [], first: 0, last: 0 },
-}
-
 const cells: Cells = {
   editing: null,
   disabled: false,
@@ -77,14 +71,14 @@ function table(
   return renderToStaticMarkup(
     createElement(PanelList, {
       panels,
-      all: panels,
-      shotsOf: (item: PanelView) => SHOTS[item.id] ?? null,
-      width: 1080,
-      height: 1920,
+      timeline: groupPanels(panels),
+      total: panels.length,
+      onGroup: () => undefined,
+      read: false,
       focused,
       unread: new Set(unread),
       selected: new Set(selected),
-      pickAll: pickAllOf(panels.length, selected.length, 0),
+
       marked: new Map(),
       disabled,
       cells: { ...cells, disabled },
@@ -94,7 +88,7 @@ function table(
       onDialog: () => undefined,
       onSelect: () => undefined,
       onSelection: () => undefined,
-      onPickAll: () => undefined,
+      onGroupMissing: () => undefined,
       onMissing: () => undefined,
       onAdd: () => undefined,
     }),
@@ -131,14 +125,14 @@ describe('分镜表选中只是高亮', () => {
     expect(plain).toContain('line-clamp-3')
     expect(plain).toContain('opacity-0 group-hover:opacity-100')
     expect(plain.match(/data-testid="row-materials"/g)).toHaveLength(panels.length)
-    expect(plain).toContain('+4')
+    expect(plain).toContain('+13')
   })
 })
 
 describe('未读', () => {
   const rows = (markup: string) => markup.match(/<li [^>]*data-row-item[^>]*>/g) ?? []
 
-  it('未读的行带竖条和"已改"，焦点项带描边', () => {
+  it('未读的行带竖条和"已改"，当前项单独标记', () => {
     const markup = table([], false, 'p2', ['p1', 'p3'])
     const unread = rows(markup).filter((row) => row.includes(' data-unread="'))
     expect(unread.map((row) => /data-panel="([^"]+)"/.exec(row)?.[1])).toEqual(['p1', 'p3'])
@@ -147,29 +141,49 @@ describe('未读', () => {
   })
 })
 
-describe('落在哪几个镜头', () => {
-  it('有镜头的写镜头几到几，没落入的写明，镜头表没读到时不写', () => {
-    const markup = table([])
-    expect(markup).toContain('第 1–2 个镜头')
-    expect(markup.match(/data-testid="shots-link"/g)).toHaveLength(1)
-    expect(markup.match(/data-testid="shots-none"/g)).toHaveLength(1)
+describe('分组和定位', () => {
+  it('不同组不互相清空，未知时长不造时间码，估时有标识', () => {
+    const timeline = groupPanels([panel('p1', { lines: [{ id: 'long', text: long.repeat(2) }] }), ...panels.slice(1)])
+    expect(timeline.groups).toHaveLength(2)
+    expect(timeline.groups[1]?.title).toBe('P02–P03')
+    expect(timeline.times.get('p3')?.seconds).toBeNull()
+    expect(timeline.duration).toMatch(/^≈/)
+    expect(toggleGroup(new Set(['p1', 'p3']), panels.slice(1))).toEqual(new Set(['p1']))
+    expect(toggleGroup(new Set(['p1']), panels.slice(1))).toEqual(new Set(['p1', 'p2', 'p3']))
+  })
+  it('接近一分钟时在离一分钟最近的边界分组，无口播不会另起一组', () => {
+    const timed = (id: string, end: number) =>
+      panel(id, { lines: [{ id, text: id, take: { assetId: 'audio', start: 0, end } }] })
+    const result = groupPanels([timed('first', 55), panel('silent'), timed('next', 15)])
+    expect(result.groups.map((group) => group.range)).toEqual(['00:00–00:55', '00:55–01:10'])
+    expect(result.groups[0]?.title).toBe('P01–P02')
+  })
+  it('纯画面组按编号找，录音时长按片段计算', () => {
+    const first = panel('x')
+    expect(groupPanels([first]).groups[0]?.range).toBe('')
+    const second = panel('y', { lines: [{ id: 'a', text: 'hello', take: { assetId: 'audio', start: 9, end: 22 } }] })
+    const timeline = groupPanels([first, second])
+    expect(timeline.groups[0]?.range).toBe('00:00–00:13')
+    const time = timeline.times.get('y')
+    if (!time) throw new Error()
+    for (const q of ['2', 'P02', '00:03', 'HELLO']) expect(matches(second, time, q)).toBe(true)
+    expect(matches(second, time, '00:13')).toBe(false)
   })
 })
-
 describe('表头全选框', () => {
   const head = (selected: readonly string[]) =>
     table(selected).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
 
   it('一条没选时空着，选了一部分半选，全选时勾上', () => {
     expect(head([])).toContain('aria-checked="false"')
-    expect(head([])).toContain('aria-label="全选"')
-    expect(head(['p2'])).toContain('aria-checked="mixed"')
+    expect(head([])).toContain('aria-label="选择或取消本组分镜"')
+    expect(head(['p1'])).toContain('aria-checked="mixed"')
     expect(head(['p1', 'p2', 'p3'])).toContain('aria-checked="true"')
-    expect(head(['p1', 'p2', 'p3'])).toContain('aria-label="全部取消选择"')
+    expect(head(['p1', 'p2', 'p3'])).toContain('aria-label="选择或取消本组分镜"')
   })
 
   it('只读时照常能点', () => {
-    const readOnly = table(['p2'], true).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
+    const readOnly = table(['p1'], true).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
     expect(readOnly).toContain('aria-checked="mixed"')
     expect(readOnly).not.toMatch(/ (aria-disabled|data-disabled|disabled)=/)
   })
@@ -188,14 +202,14 @@ describe('口播格里的录音段', () => {
   const markup = renderToStaticMarkup(
     createElement(PanelList, {
       panels: voiced,
-      all: voiced,
-      shotsOf: () => null,
-      width: 1080,
-      height: 1920,
+      timeline: groupPanels(voiced),
+      total: 1,
+      onGroup: () => undefined,
+      read: false,
       focused: null,
       unread: new Set<string>(),
       selected: new Set<string>(),
-      pickAll: pickAllOf(1, 0, 0),
+
       marked: new Map(),
       disabled: false,
       cells,
@@ -205,7 +219,7 @@ describe('口播格里的录音段', () => {
       onDialog: () => undefined,
       onSelect: () => undefined,
       onSelection: () => undefined,
-      onPickAll: () => undefined,
+      onGroupMissing: () => undefined,
       onMissing: () => undefined,
       onAdd: () => undefined,
     }),
@@ -225,4 +239,25 @@ describe('口播格里的录音段', () => {
     expect(plain).not.toContain('line-take')
     expect(plain).not.toContain('listen-takes')
   })
+})
+
+const { panelShots, shotsLabel } = await import('./shot-ranges')
+it('连续段合并，明确划给别条的空拍不计入范围', () => {
+  const range = panelShots(
+    [['a'], ['a', 'b'], ['b'], ['a']].map((panels, i) => ({ id: `s${i}`, panels, number: i + 1 })),
+    'a',
+  )
+  expect(
+    panelShots(
+      [
+        { id: 's0', number: 1, panels: ['a', 'b'] },
+        { id: 's1', number: 2, panels: ['b'] },
+        { id: 's2', number: 3, panels: ['c'] },
+      ],
+      new Set(['b', 'a']),
+    ).ids,
+  ).toEqual(['s0', 's1'])
+  expect(range.ids).toEqual(['s0', 's1', 's3'])
+  expect(shotsLabel(range)).toContain('S01–S02')
+  expect(shotsLabel(range)).toContain('S04')
 })

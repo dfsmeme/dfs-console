@@ -2,14 +2,14 @@ import { bilingual } from '@dfs/contracts'
 
 export const renderRunnerCopy = bilingual({
   zh: {
-    notInstalled: '工程未安装 @remotion/bundler、@remotion/renderer：请先安装工程依赖',
-    noEntry: '出片任务缺少 Remotion 工程入口',
+    notInstalled: '项目未安装 @remotion/bundler、@remotion/renderer：请先安装项目依赖',
+    noEntry: '出片任务缺少 Remotion 项目入口',
     remotionVersion: (version: string | number | null | undefined) =>
-      `Remotion ${version}（工程自己装的 @remotion/renderer）`,
-    bundling: '打包工程代码…',
-    bundleFailed: '工程代码打包失败，详见日志',
+      `Remotion ${version}（项目自己装的 @remotion/renderer）`,
+    bundling: '打包项目代码…',
+    bundleFailed: '项目代码打包失败，详见日志',
     compositionFailed: (composition: string | number | null | undefined) =>
-      `合成 ${composition} 读取失败：工程中没有此合成或代码出错，详见日志`,
+      `合成 ${composition} 读取失败：项目中没有此合成或代码出错，详见日志`,
     oddSize: (
       width: string | number | null | undefined,
       height: string | number | null | undefined,
@@ -27,7 +27,7 @@ export const renderRunnerCopy = bilingual({
     renderFailed: 'Remotion 渲染失败，详见日志',
     noHfCommand: '出片任务缺少 HyperFrames 命令',
     noCommand: (command: string | number | null | undefined) =>
-      `未找到命令 ${command}：请安装 Node.js（含 npm、npx）或在工程中安装 hyperframes`,
+      `未找到命令 ${command}：请安装 Node.js（含 npm、npx）或在项目中安装 hyperframes`,
     hfStartFailed: (message: string | number | null | undefined) => `HyperFrames 启动失败：${message}`,
     hfExit: (code: string | number | null | undefined) => `HyperFrames 异常退出（退出码 ${code}），详见日志`,
     silent: '成片没有声音，不统一响度',

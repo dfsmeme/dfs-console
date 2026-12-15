@@ -51,6 +51,7 @@ export interface AgentImage {
 }
 
 export interface TurnRequest {
+  freshThread?: boolean
   turnId: string
   text: string
   images?: AgentImage[]
@@ -70,6 +71,7 @@ export interface SteerRequest {
 export type SteerOutcome = 'delivered' | 'missed'
 
 export interface AgentSession {
+  readonly retryingInput?: boolean
   startTurn(request: TurnRequest): Promise<void>
   steer(request: SteerRequest): Promise<SteerOutcome>
   stop(): Promise<void>
@@ -97,6 +99,7 @@ export interface AgentProvider {
   status(options?: { refresh?: boolean }): Promise<ProviderStatus>
   invalidate(): void
   config(): SessionConfig
+  sharesSubscription?(): boolean
   newSessionId(): string | null
   open(context: SessionContext): AgentSession
   advise?(status: ProviderStatus): ProviderVersionAdvisory | null

@@ -12,7 +12,7 @@ describe('撤销用的一句话总结', () => {
         'panel:c': { before: panel('旧'), after: null },
         board: { before: { width: 1080 }, after: { width: 720 } },
       }),
-    ).toBe('添加 2 条分镜，删除 1 条分镜，修改画幅')
+    ).toBe('添加 2 个分镜，删除 1 个分镜，修改画幅')
   })
 
   it('整份写出改的是文案、风格还是画幅', () => {
@@ -28,7 +28,7 @@ describe('撤销用的一句话总结', () => {
         'panel:a': { before: panel('一', 0), after: panel('一', 1) },
         'panel:b': { before: panel('二', 1), after: panel('二改', 0) },
       }),
-    ).toBe('修改 1 条分镜')
+    ).toBe('修改 1 个分镜')
     expect(diffSummary({ board: { before: { order: 1 }, after: { order: 2 } } })).toBe('调整分镜顺序')
   })
 

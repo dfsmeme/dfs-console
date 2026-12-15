@@ -224,7 +224,7 @@ describe('新建要用的信息', () => {
     ).toEqual({ PATH: '/bin', GIT_AUTHOR_NAME: 'me' })
   })
 
-  it('接口给出放在哪、下一个编号；别处加进来的工程也算编号', async () => {
+  it('接口给出放在哪、下一个编号；别处加进来的项目也算编号', async () => {
     makeVideoRepo(dest, '004_d')
     c.projects.add(makeVideoRepo(scratch.dir, 'elsewhere/007_far'))
     expect(await info()).toEqual({
@@ -240,7 +240,7 @@ describe('新建要用的信息', () => {
     const result = await startTestConsole({ env: { DFS_CONSOLE_PROJECTS_DIR: join(scratch.dir, 'gone') } })
     try {
       expect(result.creator.info()).toMatchObject({
-        problem: `新建工程的目录不可用：目录不存在：${join(scratch.dir, 'gone')}，请在设置中修改`,
+        problem: `新建项目的目录不可用：目录不存在：${join(scratch.dir, 'gone')}，请在设置中修改`,
         problemInSettings: true,
       })
     } finally {
@@ -249,7 +249,7 @@ describe('新建要用的信息', () => {
   })
 })
 
-describe('建工程的命令', () => {
+describe('建项目的命令', () => {
   it.runIf(REMOTION_ENGINE)('用引擎官方的命令，版本锁定', () => {
     expect(scaffoldCommand('remotion', 'video')).toEqual(['--yes', 'create-video@4.0.537', '--yes', '--blank', 'video'])
     expect(REMOTION_PIN_COMMAND).toEqual([
@@ -335,7 +335,7 @@ function steps() {
 }
 
 describe('新建', () => {
-  it('HyperFrames：写项目文件、官方命令建工程、装 GSAP，提交一次，加进列表', async () => {
+  it('HyperFrames：写项目文件、官方命令建项目、装 GSAP，提交一次，加进列表', async () => {
     const created = await create({ number: '003', slug: 'ai_meeting', title: ' AI 开会 ', engine: 'hyperframes' })
     expect(created).toMatchObject({ ok: true, name: '003_ai_meeting' })
     const id = created.ok ? created.id : ''
@@ -447,7 +447,7 @@ describe('新建', () => {
     const created = await create({ number: '006', slug: 'odd', engine: 'remotion' })
     expect(created).toMatchObject({ ok: false, step: 'engine', retry: '006_odd' })
     expect(created.ok ? '' : created.error).toBe(
-      '设置 Remotion 工程的画幅（1080×1920）失败：video/src 里要有且只有一个带 width、height 的 <Composition>',
+      '设置 Remotion 项目的画幅（1080×1920）失败：video/src 里要有且只有一个带 width、height 的 <Composition>',
     )
   })
 
@@ -494,7 +494,7 @@ describe('新建', () => {
     try {
       expect(await create({ number: '003', slug: 'a', engine: 'hyperframes' })).toEqual({
         ok: false,
-        error: `新建工程的目录不可用：无法写入目录（没有权限）：${dest}，请在设置中修改`,
+        error: `新建项目的目录不可用：无法写入目录（没有权限）：${dest}，请在设置中修改`,
         cleanup: null,
         step: null,
         retry: null,
@@ -515,7 +515,7 @@ describe('新建失败和重试', () => {
     expect(await create({ number: '003', slug: 'no_git', engine: 'hyperframes' })).toEqual({
       ok: false,
       error: '初始化 git 仓库失败：未安装 git，请安装后重试',
-      cleanup: `留下未完成的项目目录 ${dir}（项目文件已写入，工程未完成），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
+      cleanup: `留下未完成的项目目录 ${dir}（项目文件已写入，项目未建完），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
       step: 'git',
       retry: '003_no_git',
     })
@@ -530,7 +530,7 @@ describe('新建失败和重试', () => {
     const failed = await create({ number: '003', slug: 'offline', engine: 'hyperframes' })
     expect(failed).toMatchObject({ ok: false, step: 'engine', retry: '003_offline' })
     expect(failed.ok ? '' : failed.error).toBe(
-      '用 hyperframes init 创建 HyperFrames 工程失败：无法连接 npm，请检查网络后重试\nnpm error code ENOTFOUND\nnpm error getaddrinfo ENOTFOUND registry.npmjs.org',
+      '用 hyperframes init 创建 HyperFrames 项目失败：无法连接 npm，请检查网络后重试\nnpm error code ENOTFOUND\nnpm error getaddrinfo ENOTFOUND registry.npmjs.org',
     )
     expect(c.projects.list()).toEqual([])
     mkdirSync(join(dir, 'video'))
@@ -613,7 +613,7 @@ describe('新建失败和重试', () => {
 })
 
 describe('Windows 上的 git 换行', () => {
-  it('新建的工程关掉 autocrlf，工程文件照原样存，不被换成 CRLF；Linux、mac 不改', async () => {
+  it('新建的项目关掉 autocrlf，工程文件照原样存，不被换成 CRLF；Linux、mac 不改', async () => {
     const { projectGitConfig } = await import('./project-creation.ts')
     expect(projectGitConfig('win32')).toEqual([['config', 'core.autocrlf', 'false']])
     expect(projectGitConfig('linux')).toEqual([])

@@ -1,4 +1,4 @@
-import type { EffectBrief, LineTake, StoryboardAuthor } from '@dfs/contracts'
+import type { EffectBrief, LineTake, ShotLineState, StoryboardAuthor } from '@dfs/contracts'
 
 export const STAGES = { design: 'design', animatic: 'animatic' } as const
 
@@ -22,10 +22,7 @@ export interface UnreadView {
   changes: UnreadChange[]
 }
 
-export interface LineState {
-  lost: string[]
-  broken: 'gap' | 'order' | null
-}
+export type LineState = ShotLineState
 
 export interface PanelMark {
   id: string
@@ -73,7 +70,12 @@ export interface ShotView {
   lines: string[]
   seconds: number | null
   voiceSeconds: number | null
+  startText?: string | undefined
+  panelId?: string | undefined
+  fragments: string[]
+  estimated: boolean
   panels: string[]
+  panelSeconds: number[]
   lineState: LineState | null
   hasHtml: boolean
   frame: string
@@ -142,6 +144,7 @@ export interface ShotListState {
   height: number
   panels: PanelMark[]
   script: ScriptLineView[]
+  emptyPanels: string[]
   uncovered: string[]
   shots: ShotView[]
   motions: MotionView[]
@@ -196,7 +199,7 @@ export interface SnapshotBox {
 
 export type SnapshotResponse =
   | { ok: true; data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }
-  | { ok: false; error: string }
+  | { ok: false; error: string; temporary: boolean }
 
 export const FRAME_THUMB_STEP = 8
 export const FRAME_THUMB_SCALE = 2
@@ -208,9 +211,17 @@ export function frameThumbWidth(wanted: number, canvas: number) {
 
 const ROOT_PX = 16
 
+export const THUMB_TIERS = [112, 224, 448, 720] as const
+
+export function tierThumbWidth(shown: number, canvas: number) {
+  const wanted = shown * FRAME_THUMB_SCALE
+  const tier = THUMB_TIERS.find((width) => width >= wanted) ?? (THUMB_TIERS.at(-1) as number)
+  return Math.min(tier, canvas)
+}
+
 export const FRAME_CELL_REM = {
-  row: [3.5, 7],
-  side: [2.75, 5],
+  row: [3.5, 10],
+  compact: [2, 5],
 } as const
 
 export type FrameCell = keyof typeof FRAME_CELL_REM
@@ -219,10 +230,15 @@ export function frameCellRem(cell: FrameCell, width: number, height: number) {
   return FRAME_CELL_REM[cell][width > height ? 1 : 0]
 }
 
+function cellThumbWidth(cell: FrameCell, width: number, height: number) {
+  return tierThumbWidth(frameCellRem(cell, width, height) * ROOT_PX, width)
+}
+
 export function frameCellThumbWidths(width: number, height: number) {
   const cells = Object.keys(FRAME_CELL_REM) as FrameCell[]
-  const widths = cells.map((cell) =>
-    frameThumbWidth(frameCellRem(cell, width, height) * ROOT_PX * FRAME_THUMB_SCALE, width),
-  )
-  return [...new Set(widths)]
+  return [...new Set(cells.map((cell) => cellThumbWidth(cell, width, height)))]
+}
+
+export function rowThumbWidth(width: number, height: number) {
+  return cellThumbWidth('row', width, height)
 }

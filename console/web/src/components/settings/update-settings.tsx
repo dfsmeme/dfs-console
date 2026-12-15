@@ -1,13 +1,23 @@
 import { copyOf } from '@dfs/contracts'
 import { macFirstOpenNote } from '@dfs/contracts/desktop'
 import { ErrorText } from '@dfs/ui/components/error-text'
+import { Alert, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
-import { Download, ExternalLink, RotateCw } from 'lucide-react'
+import { Download, ExternalLink, RotateCw, TriangleAlert } from 'lucide-react'
 import { formatDate, formatRelative } from '@/lib/format'
-import { updateBusy, updateHeadline, updatePercent, useUpdates } from '@/lib/updates'
+import {
+  failureLabel,
+  nextCheckOf,
+  nextCheckText,
+  updateBusy,
+  updateHeadline,
+  updatePercent,
+  useUpdates,
+} from '@/lib/updates'
 import type { UpdateState } from '../../../../shared/api'
 import { updateSettingsCopy } from '../../copy/components/settings/update-settings'
+import { updatesCopy } from '../../copy/lib/updates'
 import { useCopy } from '../../lib/language'
 import { ReleaseNotesMarkdown } from './release-notes'
 import { SettingsRow, SettingsSection } from './settings-layout'
@@ -60,7 +70,7 @@ function UpdateAction({ state, acting, install }: { state: UpdateState; acting: 
 }
 
 function describeInstall(state: UpdateState) {
-  if (state.install === 'restart') return undefined
+  if (state.install === 'restart' || !state.release) return undefined
   if (state.platform === 'mac') return copyOf(updateSettingsCopy).macNote
   return copyOf(updateSettingsCopy).debNote
 }
@@ -84,52 +94,111 @@ export function UpdateSettingsPanel() {
       </p>
     )
   }
-  const checked = state.checkedAt ? copy.lastChecked(formatRelative(state.checkedAt)) : copy.neverChecked
+  const failure = state.check.failure
+  const next = nextCheckOf(state)
+  const problem = state.error ?? error
   return (
-    <>
+    <div className="@container flex flex-col gap-6" data-update-panel>
+      {state.check.attention === 'failing' ? (
+        <Alert variant="warning" data-update-attention={state.check.attention}>
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>{copyOf(updatesCopy).failing}</AlertTitle>
+        </Alert>
+      ) : null}
       <p className="break-keep wrap-break-word text-muted-foreground text-sm leading-relaxed" data-update-summary>
         {copy.currentPrefix}
         {state.current}
-        {copy.sep}
-        {checked}
       </p>
-      <SettingsSection
-        title={copy.newVersion}
-        headerAction={
-          <Button variant="outline" size="sm" onClick={check} disabled={acting || updateBusy(state)} data-update-check>
-            {state.status === 'checking' ? <Spinner aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
-            {copy.check}
-          </Button>
-        }
-      >
-        <SettingsRow
-          title={updateHeadline(state)}
-          description={describeInstall(state)}
-          status={
-            state.status === 'downloading' ? (
-              <div
-                className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted"
-                role="progressbar"
-                aria-valuenow={updatePercent(state)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <div className="h-full bg-primary transition-[width]" style={{ width: `${updatePercent(state)}%` }} />
-              </div>
-            ) : state.error || error ? (
-              <span className="text-destructive-foreground">
-                <ErrorText text={state.error ?? error ?? ''} />
-              </span>
-            ) : null
+      <div className="grid items-start gap-6 @6xl:grid-cols-2">
+        <SettingsSection
+          title={copy.newVersion}
+          className="min-w-0"
+          headerAction={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={check}
+              disabled={acting || updateBusy(state)}
+              data-update-check
+            >
+              {state.status === 'checking' ? <Spinner aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
+              {copy.check}
+            </Button>
           }
-          control={<UpdateAction state={state} acting={acting} install={install} />}
-          data-update-status={state.status}
-        />
-        <ReleaseNotes state={state} />
-        {state.platform === 'mac' && state.release ? (
-          <SettingsRow title={copy.firstOpen} description={macFirstOpenNote()} />
-        ) : null}
-      </SettingsSection>
-    </>
+        >
+          <SettingsRow
+            title={updateHeadline(state)}
+            description={describeInstall(state)}
+            status={
+              state.status === 'downloading' ? (
+                <div
+                  className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-valuenow={updatePercent(state)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${updatePercent(state)}%` }} />
+                </div>
+              ) : problem ? (
+                <span className="text-destructive-foreground">
+                  <ErrorText text={problem} />
+                </span>
+              ) : null
+            }
+            control={<UpdateAction state={state} acting={acting} install={install} />}
+            data-update-status={state.status}
+          />
+          <ReleaseNotes state={state} />
+          {state.platform === 'mac' && state.release ? (
+            <SettingsRow title={copy.firstOpen} description={macFirstOpenNote()} />
+          ) : null}
+        </SettingsSection>
+        <SettingsSection title={copy.checks} className="min-w-0">
+          <SettingsRow
+            title={copy.lastSuccessRow}
+            control={
+              <span className="text-muted-foreground text-sm" data-update-last-success>
+                {state.check.lastSuccessAt ? formatRelative(state.check.lastSuccessAt) : copy.neverChecked}
+              </span>
+            }
+          />
+          {failure ? (
+            <SettingsRow
+              title={copy.failureRow}
+              control={
+                <span className="text-destructive-foreground text-sm" data-update-failure={failure.kind}>
+                  {failureLabel(failure)}
+                </span>
+              }
+            />
+          ) : null}
+          {next ? (
+            <SettingsRow
+              title={next.blocked ? copy.blockedRow : copy.nextCheckRow}
+              control={
+                <span className="text-muted-foreground text-sm" data-update-next={next.blocked ? 'blocked' : 'auto'}>
+                  {nextCheckText(next)}
+                </span>
+              }
+            />
+          ) : null}
+          <SettingsRow
+            title={copy.releasesRow}
+            control={
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={state.check.releasesPage} target="_blank" rel="noreferrer" />}
+                data-update-manual
+              >
+                {copy.manualDownload}
+                <ExternalLink aria-hidden="true" className="opacity-60" />
+              </Button>
+            }
+          />
+        </SettingsSection>
+      </div>
+    </div>
   )
 }

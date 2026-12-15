@@ -22,6 +22,7 @@ import type { RemotionCapture } from './checks/remotion.ts'
 import type { ClimbViews } from './climb/view.ts'
 import { CompressionManager } from './compression/manager.ts'
 import { requestVersion, sendPublicFile } from './compression/serve.ts'
+import type { FindPreview } from './compression/video-previews.ts'
 import { remotionInstanceCopy } from './copy/remotion-instance.ts'
 import { describeFailure } from './frames/bundle-problems.ts'
 import { FrameGrabber } from './frames/grabber.ts'
@@ -80,6 +81,7 @@ export interface RemotionInstance extends ProjectInstance {
 }
 
 export interface ServerContext {
+  findPreview?: FindPreview
   repoDir: string
   editorDir: string
   host: string
@@ -162,6 +164,7 @@ export async function openRemotion(
           cacheDir,
           config: compressionConfigOf(settings.current),
           probe: ffprobe,
+          findPreview: context.findPreview,
           onStatus: (status) => events.publish({ type: 'compression', status }),
           onServedChange: (files) => publishPublicChange(files),
         })
@@ -191,6 +194,7 @@ export async function openRemotion(
   const media: MediaApi | null =
     layout && cacheDir && thumbnails
       ? {
+          videoVersions: () => compression?.videoVersions() ?? Promise.resolve({}),
           waveform: async (raw, root) => {
             const found = await statMediaFile(layout, raw, root)
             return found.ok ? waveformFor(cacheDir, found.source, mediaQueue) : found
@@ -445,10 +449,14 @@ export async function openRemotion(
     return lines
   }
 
-  function publishPublicChange(files: string[]) {
+  function publishPublicChange(files: string[], sourceChanged = false) {
     void projectAssets?.refresh()
     publicVersion += 1
-    events.publish({ type: 'public', files: Object.fromEntries(files.map((file) => [file, publicVersion])) })
+    events.publish({
+      type: 'public',
+      sourceChanged,
+      files: Object.fromEntries(files.map((file) => [file, publicVersion])),
+    })
     return publicVersion
   }
 
@@ -461,7 +469,7 @@ export async function openRemotion(
         debounceMs: PUBLIC_DEBOUNCE_MS,
         onChange: (files) => {
           renders.noteSourceChange()
-          publishPublicChange(files)
+          publishPublicChange(files, true)
         },
       }),
     )

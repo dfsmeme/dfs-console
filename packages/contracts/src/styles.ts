@@ -72,9 +72,3 @@ export const StyleResponse = z.discriminatedUnion('ok', [
 ])
 
 export type StyleResponse = z.infer<typeof StyleResponse>
-
-export const STORYBOARD_STYLE_USES_PATH = 'api/style-uses'
-
-export const StoryboardStyleUses = z.object({ styles: z.array(StyleId) })
-
-export type StoryboardStyleUses = z.infer<typeof StoryboardStyleUses>

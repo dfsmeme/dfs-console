@@ -66,7 +66,7 @@ describe('助手建了东西时自动开的窗口', () => {
     expect(noteOwnerTabAction(undefined, { kind: 'new-tab' })).toBeUndefined()
   })
 
-  it('交给建东西的那个对话；它没挂着时先存着，挂上时一起交', () => {
+  it('交给建东西的那个会话；它没挂着时先存着，挂上时一起交', () => {
     const shown = vi.fn()
     const stop = registerCreatedHandler('thr_shown', shown)
     deliverCreated({ projectId: 'prj_1', threadId: 'thr_shown', turnId: 't1', targets: [storyboard] })
@@ -82,7 +82,7 @@ describe('助手建了东西时自动开的窗口', () => {
     stop()
   })
 
-  it('负责人在这一轮动过标签后，同一个对话后面建的不再交', () => {
+  it('负责人在这一轮动过标签后，同一个会话后面建的不再交', () => {
     const handler = vi.fn()
     const stop = registerCreatedHandler('thr_owner', handler)
     deliverCreated({ projectId: 'prj_1', threadId: 'thr_owner', turnId: 't1', targets: [storyboard] })

@@ -163,7 +163,7 @@ describe('详情写清原因', () => {
     }
   })
 
-  it('工程目录不在：写出目录，不说找不到 git', async () => {
+  it('项目目录不在：写出目录，不说找不到 git', async () => {
     await begin().then((recording) => checkpoints.cancel(recording.turnId))
     const missing = join(tmp.dir, 'moved-away')
     const error = await failure(begin({ workTree: missing }))
@@ -173,7 +173,7 @@ describe('详情写清原因', () => {
     expect(checkpointHint(error)).toBeNull()
   })
 
-  it('找不到 git：和工程目录不存在分开', async () => {
+  it('找不到 git：和项目目录不存在分开', async () => {
     const error = await failure(runGit(['status'], { cwd: work, env: { PATH: join(tmp.dir, 'empty-path') } }))
     expect(error).toBeInstanceOf(GitSpawnError)
     expect((error as GitSpawnError).reason).toBe('no-git')

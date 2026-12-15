@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { postRevert } from '@/lib/api'
 import type { StoryboardState, VersionView, WriteResponse } from '../../../shared/api'
 import { itemDialogsCopy } from '../copy/board/item-dialogs'
-import { findPanel, voiceOf } from './format'
+import { findPanel, panelCode, voiceOf } from './format'
 import { MaterialDialog } from './material-dialog'
 import { Materials } from './materials'
 import { useVersions } from './side-parts'
@@ -15,7 +15,7 @@ import type { BoardWrite } from './use-board'
 
 export type ItemDialog =
   | { kind: 'play'; panel: string; material: string }
-  | { kind: 'materials'; panel: string }
+  | { kind: 'materials'; panel: string; choose?: boolean }
   | { kind: 'history'; id: string }
   | { kind: 'takes'; scope: TakeScope }
 
@@ -40,7 +40,7 @@ function HistoryDialog({ id, props }: { id: string; props: ItemDialogsProps }) {
   if (!item) return null
   const close = () => props.onDialog(null)
   const old: VersionView | null = viewing === null ? null : (versions[viewing] ?? null)
-  const title = copy.panel((panel?.at ?? 0) + 1)
+  const title = panelCode(panel?.at ?? 0)
   return (
     <BoardDialog open onClose={close} title={copy.history(title)} testId="history-dialog">
       {versions.length < 2 ? <p className="text-muted-foreground text-sm">{copy.onlyOne}</p> : null}
@@ -108,8 +108,10 @@ export function ItemDialogs(props: ItemDialogsProps) {
       />
     )
   return (
-    <BoardDialog open onClose={close} title={copy.materialsOf(at + 1)} testId="materials-dialog">
+    <BoardDialog open onClose={close} title={copy.materialsOf(panelCode(at))} testId="materials-dialog">
       <Materials
+        preview
+        choose={dialog.choose ?? false}
         panel={panel}
         disabled={disabled}
         write={write}

@@ -46,7 +46,7 @@ export const effectPageCopy = bilingual({
     save: '保存',
     more: '更多',
     watchDemo: '在剪辑里看演示',
-    openInPanel: '在对话的工作面板里打开',
+    openInPanel: '在会话的工作面板里打开',
     askAdjust: '让助手调整',
     deletedReadOnly: '已删除，无法修改',
     changedElsewhere: '已在别处修改，当前改动无法保存',

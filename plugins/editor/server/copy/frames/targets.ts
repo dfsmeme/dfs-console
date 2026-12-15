@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const targetsCopy = bilingual({
   zh: {
-    noCompositions: '工程里没有登记任何合成',
+    noCompositions: '项目里没有登记任何合成',
     noComposition: (requested: string | number | null | undefined, value: string | number | null | undefined) =>
       `没有合成 ${requested}，现有的合成：${value}`,
     frame: (frame: string | number | null | undefined) => `帧 ${frame}`,

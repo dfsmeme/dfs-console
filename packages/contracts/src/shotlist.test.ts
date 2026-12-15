@@ -12,7 +12,6 @@ import {
   shotListIssues,
   shotMarkerName,
   shotOfMarker,
-  shotPanels,
 } from './shotlist.ts'
 
 const list = (shots: object[], motions: object[] = []) => ShotList.parse({ shots, motions })
@@ -26,7 +25,7 @@ describe('镜头表的格式', () => {
     expect(ShotList.safeParse({ motions: [{ id: 'm1', from: 's1', to: 's1', text: ' ' }] }).success).toBe(false)
   })
 
-  it('ID 整份唯一，一句只落在一个镜头里，对着口播的镜头不写秒数', () => {
+  it('ID 整份唯一，接用必须给起点，对着口播的镜头不写秒数', () => {
     const issues = shotListIssues(
       list(
         [
@@ -38,7 +37,7 @@ describe('镜头表的格式', () => {
     ).map((issue) => issue.message)
     expect(issues).toEqual([
       '镜头 s2 对着口播时不写秒数',
-      '句 l1 同时在镜头 s1 和 s2 里：一句只落在一个镜头里',
+      '句 l1 同时在镜头 s1 和 s2 里：只在相邻镜头接用同一句，后镜首句写唯一的句中起点 startText',
       '动效 ID s1 重复：镜头和动效的 ID 整份里要唯一',
     ])
   })
@@ -96,7 +95,7 @@ describe('镜头对着的口播', () => {
     )
     expect(check.uncovered.map((line) => line.id)).toEqual(['l4'])
     expect([...check.shots]).toEqual([])
-    expect(shotPanels({ lines: ['l2', 'l3'] }, script)).toEqual(['p1', 'p2'])
+    expect(check.panels.get('s2')).toEqual(['p1', 'p2'])
   })
 
   it('对着的句被删了、不再连续、先后颠倒都标出来', () => {

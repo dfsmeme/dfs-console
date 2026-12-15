@@ -57,7 +57,7 @@ export function headerSteps({ title, composition, status, actions }: HeaderPiece
   }
   for (let labels = actions - 1; labels >= 0; labels -= 1)
     add({ ...last(), name: `labels-${labels}`, labels, squeeze: labels === 0 && composition })
-  if (actions > 1) add({ ...last(), name: 'menu', inline: 1 })
+  for (let inline = actions - 1; inline >= 1; inline -= 1) add({ ...last(), name: `menu-${inline}`, inline })
   if (actions > 0) add({ ...last(), name: 'menu-all', inline: 0 })
   return steps
 }

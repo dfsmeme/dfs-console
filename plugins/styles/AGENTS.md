@@ -53,14 +53,16 @@ server/transfer.ts   收上传（限大小）、回文件（Range、ETag、CSP s
 server/stages.ts     经工作台取各插件声明的环节
 server/project-files.ts 把资料拷进项目
 server/migrate.ts    旧库变过来（prompts.db，或更早的 library/，由 legacy.ts 拼长相）
-server/uses.ts       经工作台问各项目的分镜关联着没有
+server/uses.ts       问工作台哪些项目在用哪几条风格
+server/project-style.ts 从库选用时经工作台读、设分镜的主风格和自由度（/api/project-style）
+server/shelf.ts      整页要的列表、收藏和合集、一次删几条（/api/library、/api/collections）
 server/host-client.ts 调工作台的 /host/
 server/app.ts        接口（/api）
 server/mcp.ts        给助手的工具
 server/effects/      效果库：表和各版（library.ts）、试做台的拷出、截帧和渲演示（bench.ts）、新建暂存交整理存下（service.ts）、接口（routes.ts）、整理效果的八个工具，普通对话固定的 save_as_effect、list_effects、get_effect（tools.ts）
 shared/              server 和 web 共用：类型和上限（api.ts）、用法的节（sections.ts）、各版的说明（versions.ts）、逐行对比（text-diff.ts）、提议改字、同一条的判断和告诉助手的话（proposals.ts）、默认名字、第一句、字节数
-web/src/library/     封面墙和卡片的右键菜单（wall.tsx）、导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、删除、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
-web/src/effects/     效果库：墙（wall.tsx）、新建（new-dialog.tsx）、一条的页面（effect-page.tsx）、历史（history.tsx）、整理的横幅（curating.tsx）、在剪辑里看演示（demo.ts）
+web/src/library/     整页（library.tsx）：左栏（library-nav.tsx）、卡片（shelf-cards.tsx，大小 shelf-grid.ts）、分段和个数（shelf.ts）、右键菜单（item-menu.tsx）、详情（item-detail.tsx，封面和示例 shots.tsx，各级要点 points.ts）、对比（compare-dialog.tsx）、收藏和合集（use-organize.tsx）、谁在用（use-uses.ts、uses-list.tsx）、从库选用时的项目风格标记、详情底部和确认框（use-project-style.ts、pick-bar.tsx）、删除（delete-items-dialog.tsx）；导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
+web/src/effects/     效果：新建（new-dialog.tsx）、一条的页面（effect-page.tsx）、历史（history.tsx）、整理的横幅（curating.tsx）、在剪辑里看演示（demo.ts）
 web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，含 ui/compose、ui/delegate、ui/open-link、ui/update-model-context、卡片报高度）；地址里的状态和离开前的确认（view-state.ts）
 ```
 
@@ -78,4 +80,4 @@ web/src/lib/         照素材插件：请求和带进度的上传、事件流�
 
 由工作台启动来看（整页在 `/g/styles`），截图方法见 `console/AGENTS.md`。视图在 iframe 里，经 DevTools 协议从 `document.querySelector('iframe').contentDocument` 找元素；输入框是 React 受控的，要用原生的 value setter 再发 `input` 事件；选封面、风格包、示例用 `DOM.setFileInputFiles` 给 `[data-cover-input]`、`[data-package-input]`、`[data-examples-input]`（导入新版本的弹框里也是 `[data-package-input]`）；导入文件夹点 `[data-source=folder]` 再填 `[data-folder-path]`。
 
-效果库：整页 `/g/styles?view=lib%3Deffects` 是墙，`view=effect%3D<ID>`（再带 `%26tab%3Dhistory` 这类）是一条；新建效果的文件给 `[data-effect-file-input]`，各栏是 `[data-effect-name]`、`[data-effect-links]`、`[data-effect-pasted]`、`[data-effect-folder]`，交出去点 `[data-confirm-new-effect]`；整理的横幅上看演示是 `[data-effect-demo]`。不交给助手只建一条暂存：`POST /plugins/styles/api/effect-drafts`（`{name, links, pasted, folder}`）
+效果库：整页 `/g/styles?view=show%3Deffects` 是全部效果，`view=effect%3D<ID>`（再带 `%26tab%3Dhistory` 这类）是一条；新建效果的文件给 `[data-effect-file-input]`，各栏是 `[data-effect-name]`、`[data-effect-links]`、`[data-effect-pasted]`、`[data-effect-folder]`，交出去点 `[data-confirm-new-effect]`；整理的横幅上看演示是 `[data-effect-demo]`。不交给助手只建一条暂存：`POST /plugins/styles/api/effect-drafts`（`{name, links, pasted, folder}`）

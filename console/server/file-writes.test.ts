@@ -66,7 +66,7 @@ describe('写路径', () => {
     expect(existsSync(join(root, 'notes/C.md'))).toBe(true)
   })
 
-  it('同一个工程的写操作排队', async () => {
+  it('同一个项目的写操作排队', async () => {
     const order: string[] = []
     const slow = queueWrite('p', async () => {
       await new Promise((resolve) => setTimeout(resolve, 30))

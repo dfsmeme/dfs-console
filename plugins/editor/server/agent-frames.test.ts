@@ -116,7 +116,7 @@ describe('助手截帧', () => {
     ])
   })
 
-  it('爬坡工作树里的对话截工作树里的那一份', async () => {
+  it('爬坡工作树里的会话截工作树里的那一份', async () => {
     const result = await new AgentFrames(deps).grab({ composition: null, seconds: [1], shots: ['1'] }, 'thr_wt')
     expect(discovered).toEqual([worktreeDir])
     expect(grabs.every((grab) => grab.root === worktreeDir)).toBe(true)
@@ -124,7 +124,7 @@ describe('助手截帧', () => {
     expect(released).toEqual([worktreeDir])
   })
 
-  it('工作树里没有工程目录、没接依赖、问不到工作目录时整次报错', async () => {
+  it('工作树里没有项目目录、没接依赖、问不到工作目录时整次报错', async () => {
     deps.worktree = async () => ({ ok: true, dir: path.join(repoDir, 'gone') })
     const gone = await new AgentFrames(deps).grab({ composition: null, seconds: [1], shots: [] }, 'thr_x')
     expect(!gone.ok && gone.error).toContain('里没有工程目录 video')
@@ -132,9 +132,9 @@ describe('助手截帧', () => {
     deps.worktree = async () => ({ ok: true, dir: worktreeDir })
     const bare = await new AgentFrames(deps).grab({ composition: null, seconds: [1], shots: [] }, 'thr_wt')
     expect(!bare.ok && bare.error).toContain('没有 node_modules')
-    deps.worktree = async () => ({ ok: false, error: '对话不存在' })
+    deps.worktree = async () => ({ ok: false, error: '会话不存在' })
     const lost = await new AgentFrames(deps).grab({ composition: null, seconds: [1], shots: [] }, 'thr_x')
-    expect(lost).toEqual({ ok: false, error: '对话不存在' })
+    expect(lost).toEqual({ ok: false, error: '会话不存在' })
   })
 
   it('镜头展开后超过上限时说明', async () => {

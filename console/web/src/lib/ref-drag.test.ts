@@ -16,7 +16,7 @@ const transfer = (value: DragRef | string) => ({
     type === DRAG_REF_TYPE ? (typeof value === 'string' ? value : JSON.stringify(value)) : '',
 })
 
-describe('从视图拖进对话的引用', () => {
+describe('从视图拖进会话的引用', () => {
   it('先认引用，再认文件，文字不管', () => {
     expect(dropKindOf(['Files', DRAG_REF_TYPE])).toBe('ref')
     expect(dropKindOf(['Files'])).toBe('files')
@@ -41,7 +41,7 @@ describe('从视图拖进对话的引用', () => {
     expect(dropRef(transfer(ref), 't1')).toBe('lost')
   })
 
-  it('token 对不上、来源页面不是这个对话的、拖动已经结束，都算没放进去', () => {
+  it('token 对不上、来源页面不是这个会话的、拖动已经结束，都算没放进去', () => {
     const post = vi.fn()
     noteRefDrag({ ref, owner: 't1', post })
     expect(dropRef(transfer({ ...ref, token: 'zzzzzzzz9' }), 't1')).toBe('lost')

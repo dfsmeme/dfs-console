@@ -111,7 +111,7 @@ async function echoGlobalLog(path: string) {
 }
 
 describe('删除前列出会删掉什么', () => {
-  it('对话数、项目目录的大小、各插件会删的和留着的', async () => {
+  it('会话数、项目目录的大小、各插件会删的和留着的', async () => {
     process.env.ECHO_DELETE_KEEP = '回声留着 1 条'
     await idleThread('第一个')
     await idleThread('第二个')
@@ -135,7 +135,7 @@ describe('删除前列出会删掉什么', () => {
     expect(c.projects.list()).toHaveLength(1)
   })
 
-  it('运行中、等批准的对话写明先停下哪几个；插件说不能删时写原因', async () => {
+  it('运行中、等批准的会话写明先停下哪几个；插件说不能删时写原因', async () => {
     const busy = await thread('还在跑')
     process.env.ECHO_DELETE_BLOCKED = '正在出片'
     const { body } = await preview()
@@ -162,20 +162,20 @@ describe('删除前列出会删掉什么', () => {
     expect(body.preview.dir).toEqual({ state: 'keep', reason: '目录中的项目 ID 不匹配' })
   })
 
-  it('不在列表里的工程写"这个工程已经删了"', async () => {
+  it('不在列表里的项目写"这个项目已经删了"', async () => {
     c.projects.remove(projectId)
     expect((await preview()).body).toEqual({ ok: false, error: projectGoneMessage() })
   })
 })
 
 describe('delete', () => {
-  it('工程名对不上不删', async () => {
+  it('项目名对不上不删', async () => {
     expect((await remove('009')).body).toEqual({ ok: false, error: CONFIRM_MISMATCH(), busy: [] })
     expect(existsSync(repo)).toBe(true)
     expect(c.projects.list()).toHaveLength(1)
   })
 
-  it('有对话在跑时不删，写明是哪几个；停下以后能删', async () => {
+  it('有会话在跑时不删，写明是哪几个；停下以后能删', async () => {
     const busy = await thread('还在跑')
     const refused = await remove()
     expect(refused.body).toMatchObject({ ok: false, busy: [{ threadId: busy.id, title: '还在跑' }] })
@@ -194,7 +194,7 @@ describe('delete', () => {
     expect(c.projects.list()).toHaveLength(1)
   })
 
-  it('删掉对话、检查点、插件的数据和项目目录，拿掉列表里的这一项，推给页面和插件', async () => {
+  it('删掉会话、检查点、插件的数据和项目目录，拿掉列表里的这一项，推给页面和插件', async () => {
     const outside = tempDir('dfs-delete-outside-')
     writeText(join(outside.dir, 'keep.txt'), '别删我')
     symlinkSync(outside.dir, join(repo, 'linked'))
@@ -290,7 +290,7 @@ describe('delete', () => {
     },
   )
 
-  it('删除时这个工程不能开新的一轮', async () => {
+  it('删除时这个项目不能开新的一轮', async () => {
     const idle = await idleThread('第一个')
     expect(await c.conversations.closeProject(projectId)).toEqual({ ok: true })
     const sent = await request<{ error: string }>('POST', `/api/threads/${idle.id}/messages`, { text: '再改改' })
@@ -338,10 +338,10 @@ describe('能不能删项目目录', () => {
     expect(check({ projectId: 'prj_01J00000000000000000000000' })).toContain('ID 不匹配')
   })
 
-  it('根目录、家目录和它的上级、放工程的目录不删', () => {
+  it('根目录、家目录和它的上级、放项目的目录不删', () => {
     expect(check({ dir: '/' })).toContain('路径无效')
     expect(check({ home: join(dir, 'inner') })).toContain('家目录')
-    expect(check({ dir: join(root.dir, 'projects') })).toContain('放工程的目录')
+    expect(check({ dir: join(root.dir, 'projects') })).toContain('放项目的目录')
     expect(check({ dir: `${dir}/` })).toContain('路径无效')
   })
 
@@ -354,11 +354,11 @@ describe('能不能删项目目录', () => {
     expect(check({ dir: join(viaLink, '010_x') })).toContain('链接')
   })
 
-  it('和工作台的目录重叠、里面还有别的工程时不删', () => {
+  it('和工作台的目录重叠、里面还有别的项目时不删', () => {
     expect(check({ guarded: [join(dir, 'data')] })).toContain('工作台自身的目录')
     expect(check({ guarded: [root.dir] })).toContain('工作台自身的目录')
     mkdirSync(join(dir, 'nested'))
-    expect(check({ otherProjects: [join(dir, 'nested')] })).toContain('其他工程')
+    expect(check({ otherProjects: [join(dir, 'nested')] })).toContain('其他项目')
     expect(check({ otherProjects: [join(root.dir, 'projects', '011_y')] })).toBeNull()
   })
 

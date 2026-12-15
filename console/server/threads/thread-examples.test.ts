@@ -7,7 +7,7 @@ import { threadExamples } from './thread-examples.ts'
 
 const stage = (id: string, order: number, more: object = {}) => ({ id, name: id, summary: id, order, ...more })
 
-describe('空对话的例句', () => {
+describe('空会话的例句', () => {
   it('按环节的先后列带例句的环节，跳过引擎用不到的，带所属插件的图标', () => {
     const examples = threadExamples(
       [
@@ -38,7 +38,7 @@ describe('空对话的例句', () => {
     expect(threadExamples([{ id: 'editor', name: '剪辑', stages: [stage('edit', 40)] }], null)).toEqual([])
   })
 
-  it('仓库里的插件：有工程时四步（出片不写），没有工程时只剩分镜的两步；不提引擎专有的说法', () => {
+  it('仓库里的插件：有项目时四步（出片不写），没有项目时只剩分镜的两步；不提引擎专有的说法', () => {
     const manifests = loadPluginManifests([join(CONSOLE_REPO, 'plugins')]).plugins.map((plugin) => plugin.manifest)
     for (const engine of ['hyperframes', 'remotion'] as const) {
       const examples = threadExamples(manifests, engine)

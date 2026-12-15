@@ -426,6 +426,7 @@ export const StoryboardPanelBrief = z.object({
   name: z.string(),
   voiceover: z.string(),
   visual: z.string(),
+  lines: z.array(PanelLine).default([]),
 })
 
 export type StoryboardPanelBrief = z.infer<typeof StoryboardPanelBrief>
@@ -441,6 +442,7 @@ export function panelBriefs(board: Pick<Storyboard, 'panels'>): StoryboardPanelB
       name: panel.name,
       voiceover: panelText(panel),
       visual: panel.visual,
+      lines: panel.lines,
     })),
   }
 }

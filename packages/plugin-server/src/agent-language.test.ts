@@ -5,7 +5,7 @@ import { agentLanguageMiddleware, requestAgentLanguage, withAgentLanguage } from
 const table = { zh: '中', en: 'en' }
 
 describe('给助手的语言', () => {
-  it('对话的请求里，copyOf 跟着对话的语言；请求外照主机的语言', () => {
+  it('会话的请求里，copyOf 跟着会话的语言；请求外照主机的语言', () => {
     expect(withAgentLanguage('en', () => copyOf(table))).toBe('en')
     expect(copyOf(table)).toBe('中')
   })

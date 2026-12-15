@@ -200,7 +200,7 @@ describe('插件之间经工作台调用', () => {
     expect((await callFrom(projectId, 'echo', '/host/plugins/nope/echo')).status).toBe(404)
   })
 
-  it('浏览器经工作台转发时带的调用方、对话和轮次的请求头丢掉', async () => {
+  it('浏览器经工作台转发时带的调用方、会话和轮次的请求头丢掉', async () => {
     await c.host.ensureStarted(null, 'echo-global')
     const res = await fetch(`${c.origin}/plugins/echo-global/echo`, {
       headers: { cookie, [PLUGIN_CALLER_HEADER]: 'editor', [TURN_THREAD_HEADER]: 'thr_x', [TURN_ID_HEADER]: 'turn_x' },
@@ -224,7 +224,7 @@ describe('插件之间经工作台调用', () => {
 })
 
 describe('全局插件给助手的工具', () => {
-  it('每个项目的对话都能用，转发时带上对话所在的项目', async () => {
+  it('每个项目的会话都能用，转发时带上会话所在的项目', async () => {
     makeVideoRepo(c.root, '004_b')
     const projectB = addProject(c, '004_b')
     const servers = c.agentTools.serversFor('thr_b', projectB)

@@ -125,10 +125,11 @@ export function ProviderModelPicker({
             size={size}
             data-chat-provider-model-picker
             aria-label={ariaLabel}
-            title={labelLevel === 'full' ? undefined : [label, effort.detail].filter(Boolean).join(' · ')}
+            title={[label, effort.detail].filter(Boolean).join(' · ')}
             data-label-level={labelLevel}
             className={cn(
-              'group/model-trigger shrink-0 justify-between whitespace-nowrap data-popup-open:bg-accent data-popup-open:text-foreground',
+              'group/model-trigger justify-between whitespace-nowrap data-popup-open:bg-accent data-popup-open:text-foreground',
+              labelLevel === 'full' ? 'shrink' : 'shrink-0',
               size === 'sm' && 'pe-2',
             )}
           />

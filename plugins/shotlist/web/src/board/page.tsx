@@ -1,25 +1,27 @@
-import { SHOTLIST_SHOT_PARAM } from '@dfs/contracts'
+import { SHOTLIST_PICK_PARAM, SHOTLIST_SHOT_PARAM, VIEW_LOCATE_PARAM } from '@dfs/contracts'
 import { AreaFailure } from '@dfs/ui/components/area-failure'
-import { BoardHeader, BoardTitle, type HeaderAction } from '@dfs/ui/components/board-header'
+import type { BoardAction } from '@dfs/ui/components/board-tools'
 import type { Cells } from '@dfs/ui/components/cell-edit'
+import { ClaimNotes } from '@dfs/ui/components/claim-notes'
 import { CommentDialog } from '@dfs/ui/components/comment-dialog'
-import { CommentTray } from '@dfs/ui/components/comment-tray'
+import { DraftAlerts } from '@dfs/ui/components/draft-alerts'
 import { EmptyArea, EmptyIntro, LoadingArea } from '@dfs/ui/components/empty-area'
 import { Notice } from '@dfs/ui/components/notice'
-import { PickedBar } from '@dfs/ui/components/picked-bar'
 import { RefPickerHost } from '@dfs/ui/components/ref-picker'
-import { SegmentedChoice } from '@dfs/ui/components/segmented-choice'
 import { SideSplitter } from '@dfs/ui/components/splitter'
 import { Button } from '@dfs/ui/components/ui/button'
 import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { useAssistantContext } from '@dfs/ui/lib/assistant-context'
+import { timeCode } from '@dfs/ui/lib/board-time'
+import { useCellDrafts } from '@dfs/ui/lib/cell-drafts'
 import { CAN_REFER, compose } from '@dfs/ui/lib/compose'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { onViewParams } from '@dfs/ui/lib/host'
-import { type CommentDraft, nextCommentId, readKept, writeKept } from '@dfs/ui/lib/kept-comments'
+import { embedded, onViewParams, useCitation } from '@dfs/ui/lib/host'
+import { legacyKey, parseKept } from '@dfs/ui/lib/kept-comments'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ROW_MENU_ATTR } from '@dfs/ui/lib/marquee'
 import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
+import { saveNotes, useLegacyNotes, useReviewMarks } from '@dfs/ui/lib/review'
 import { afterPickAll, pickAllOf, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { sideWidth, useSideShare } from '@dfs/ui/lib/side-share'
 import { readStored, writeStored } from '@dfs/ui/lib/stored'
@@ -27,38 +29,39 @@ import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { useUnread } from '@dfs/ui/lib/use-unread'
 import { cn } from '@dfs/ui/lib/utils'
 import { boardInsetStyle } from '@dfs/ui/lib/view-layout'
-import {
-  CheckCheck,
-  CircleDot,
-  Clapperboard,
-  MessageSquarePlus,
-  MessageSquareText,
-  PencilRuler,
-  Unlink,
-} from 'lucide-react'
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { postSeen, postSent, postUndo } from '@/lib/api'
+import { CheckCheck, CircleDot, Clapperboard, ListChecks, MessageSquarePlus, Undo2 } from 'lucide-react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { postSeen, postSent, postSnapshot, postUndo } from '@/lib/api'
 import type { ShotListState } from '../../../shared/api'
+import { shotTimeline } from '../../../shared/timeline'
+import { browseCopy } from '../copy/board/browse'
 import { pageCopy } from '../copy/board/page'
-import { commentPreview, commentWhere, type ShotComment } from './comments'
-import { composeComments } from './compose'
-import { findMotion, findShot, issueCount, lineIssue, lineMap } from './format'
+import { commentPreview, commentWhere, reviewEntry, type ShotComment } from './comments'
+import { findMotion, findShot, lineMap } from './format'
 import { DESIGN_ALL, designText, fillText, refCard } from './hand-off'
+import { MODES, type Mode, ShotListTitle, ShotTools } from './header'
+import { IssuesBar } from './issues-bar'
 import { MotionSide } from './motion-side'
+import { groupCard, inOrder, referInChat, referred } from './refer'
+import { ReviewMarks } from './review-marks'
+import { RhythmBar } from './rhythm-bar'
+import { ShotBar } from './shot-bar'
 import { type MotionCell, ShotList } from './shot-list'
 import { ShotMenu } from './shot-menu'
+import { ESTIMATED } from './shot-names'
 import { ShotSide } from './shot-side'
-import { ShotStrip, type StripHandle } from './shot-strip'
-import { relayCounts, untimedShots } from './strip-layout'
+import { ShotStrip, type StripHandle, type StripView } from './shot-strip'
 import { useBoard } from './use-board'
 
 const THROUGH_KEY = 'shotlistChangesThrough'
 const VIEW_KEY = 'dfs-shotlist-view'
+const CAPTURE_RETRY_MS = [5000, 15_000]
 
-type View = 'strip' | 'table'
+const MOTION_CELLS = ['text'] as const
 
-function storedView(): View {
-  return readStored(VIEW_KEY) === 'table' ? 'table' : 'strip'
+function storedMode(): Mode {
+  const stored = readStored(VIEW_KEY)
+  return MODES.find((mode) => mode === stored) ?? 'list'
 }
 
 type Opened = { kind: 'shot'; id: string } | { kind: 'motion'; id: string }
@@ -70,20 +73,32 @@ function idsOf(value: string | null | undefined) {
     .filter(Boolean)
 }
 
-function takeWanted() {
-  const url = new URL(location.href)
-  const value = url.searchParams.get(SHOTLIST_SHOT_PARAM)
-  if (value === null) return null
-  url.searchParams.delete(SHOTLIST_SHOT_PARAM)
-  history.replaceState(history.state, '', url)
-  const ids = idsOf(value)
-  return ids.length ? ids : null
+interface Wanted {
+  ids: string[]
+  how: 'open' | 'locate' | 'pick'
 }
 
-function ShotListTitle() {
-  const copy = useCopy(pageCopy)
+function wantedOf(params: Readonly<Record<string, string | undefined>>): Wanted | null {
+  const ids = idsOf(params[SHOTLIST_SHOT_PARAM])
+  if (!ids.length) return null
+  return { ids, how: params[SHOTLIST_PICK_PARAM] ? 'pick' : params[VIEW_LOCATE_PARAM] ? 'locate' : 'open' }
+}
 
-  return <BoardTitle icon={<Clapperboard />} name={copy.title} />
+const WANTED_PARAMS = [SHOTLIST_SHOT_PARAM, SHOTLIST_PICK_PARAM, VIEW_LOCATE_PARAM]
+
+function takeWanted() {
+  const url = new URL(location.href)
+  if (!WANTED_PARAMS.some((name) => url.searchParams.has(name))) return null
+  const wanted = wantedOf(Object.fromEntries(url.searchParams))
+  for (const name of WANTED_PARAMS) url.searchParams.delete(name)
+  history.replaceState(history.state, '', url)
+  return wanted
+}
+
+interface Kept {
+  top: number
+  strip: StripView | null
+  current: string | null
 }
 
 export function ShotListPage() {
@@ -94,9 +109,11 @@ export function ShotListPage() {
   if (!state)
     return (
       <main className="flex h-dvh flex-col bg-background">
-        <header className="flex h-12 shrink-0 items-center border-b px-4">
-          <ShotListTitle />
-        </header>
+        {!embedded ? (
+          <header className="flex h-12 shrink-0 items-center border-b px-4">
+            <ShotListTitle />
+          </header>
+        ) : null}
         {loadError ? (
           <AreaFailure
             title={copy.loadFailed}
@@ -120,37 +137,82 @@ type BoardProps = { state: ShotListState } & Pick<ReturnType<typeof useBoard>, '
 
 function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const copy = useCopy(pageCopy)
+  const labels = useCopy(browseCopy)
 
   const { shots } = state
+  const timeline = useMemo(() => shotTimeline(shots), [shots])
   const disabled = state.readOnlyReason !== null
   const lines = useMemo(() => lineMap(state), [state])
   const [opened, setOpened] = useState<Opened | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [only, setOnly] = useState(false)
-  const [comments, setComments] = useState<readonly ShotComment[]>(readKept)
-  const [composing, setComposing] = useState(false)
-  const [wanted, setWanted] = useState<string[] | null>(takeWanted)
+  const latestState = useRef(state)
+  latestState.current = state
+  const capture = async (recipe: string) => {
+    const { shot, boxes, frame } = JSON.parse(recipe)
+    for (const wait of [...CAPTURE_RETRY_MS, null]) {
+      if (findShot(latestState.current, shot)?.shot.frame !== frame) return
+      const result = await postSnapshot(shot, boxes)
+      if (result.ok) return { data: result.data, mimeType: result.mimeType }
+      if (!result.temporary || wait === null) return
+      await new Promise((resolve) => setTimeout(resolve, wait))
+    }
+  }
+  const marks = useReviewMarks('shotlist', capture)
+  const comments = useMemo(() => marks.map((mark, id) => ({ ...mark, id })), [marks])
+  const convert = (draft: Omit<ShotComment, 'id'>) => reviewEntry(draft, state)
+  const offer = useLegacyNotes(legacyKey(), parseKept, convert)
+  const keepComment = (draft: Omit<ShotComment, 'id'>) => saveNotes([convert(draft)])
+  const [wanted, setWanted] = useState<Wanted | null>(takeWanted)
   const [absent, setAbsent] = useState<string | null>(null)
-  const [focused, setFocused] = useState<string | null>(null)
+  const [focused, setFocused] = useState<string | null>(shots[0]?.id ?? null)
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
   const [editing, setEditing] = useState<MotionCell | null>(null)
-  const nextComment = useRef(nextCommentId(comments))
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
   const strip = useRef<StripHandle>(null)
   const shotMenu = useContextMenu(ROW_MENU_ATTR)
-  const [view, setView] = useState<View>(storedView)
-  const unrelayedAt = useRef(-1)
-  const chooseView = (next: View) => {
+  const [mode, setMode] = useState<Mode>(storedMode)
+  const [linksOpen, setLinksOpen] = useState(false)
+  const scroller = useRef<HTMLDivElement>(null)
+  const kept = useRef(new Map<Mode, Kept>())
+  const current = timeline.shots.find((entry) => entry.shot.id === focused) ?? timeline.shots[0]
+  const currentId = current?.shot.id ?? null
+  const currentRef = useRef(currentId)
+  currentRef.current = currentId
+  const strips = mode === 'strip'
+  const chooseMode = (next: Mode) => {
+    if (next === mode) return
+    kept.current.set(mode, {
+      top: scroller.current?.scrollTop ?? 0,
+      strip: strip.current?.view() ?? null,
+      current: currentId,
+    })
     writeStored(VIEW_KEY, next)
-    setView(next)
+    setMode(next)
   }
+  const stripStart = useMemo(() => {
+    const before = strips ? kept.current.get('strip') : undefined
+    return { view: before?.strip ?? null, reveal: before?.current === currentRef.current ? null : currentRef.current }
+  }, [strips])
+
+  const shownMode = useRef(mode)
+  useLayoutEffect(() => {
+    if (shownMode.current === mode) return
+    shownMode.current = mode
+    const node = scroller.current
+    if (!node || mode === 'strip') return
+    const before = kept.current.get(mode)
+    if (before) node.scrollTop = before.top
+    if (!before || before.current !== currentRef.current)
+      document.getElementById(`shot-${currentRef.current}`)?.scrollIntoView({ block: before ? 'nearest' : 'center' })
+  }, [mode])
 
   useEffect(
     () =>
       onViewParams((params) => {
-        const ids = idsOf(params[SHOTLIST_SHOT_PARAM])
-        if (ids.length) setWanted(ids)
+        const next = wantedOf(params)
+        if (next) setWanted(next)
       }),
     [],
   )
@@ -158,11 +220,11 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const reveal = useCallback(
     (id: string, block: ScrollLogicalPosition = 'nearest') => {
       requestAnimationFrame(() => {
-        if (view === 'strip') strip.current?.revealShot(id)
+        if (strips) strip.current?.revealShot(id)
         else document.getElementById(`shot-${id}`)?.scrollIntoView({ block })
       })
     },
-    [view],
+    [strips],
   )
 
   const entries = useMemo(() => [...state.shots, ...state.motions], [state.shots, state.motions])
@@ -179,38 +241,52 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   useEffect(() => {
     if (!wanted) return
     setWanted(null)
-    const found = wanted.filter((id) => findShot(state, id))
-    const missing = wanted.find((id) => !findShot(state, id))
-    setAbsent(missing ?? null)
+    const { ids, how } = wanted
+    const motion = ids[0] ? findMotion(state, ids[0]) : null
+    if (motion) {
+      setAbsent(null)
+      setOpened({ kind: 'motion', id: motion.id })
+      const first = motion.span ? state.shots[motion.span.from] : null
+      if (!first) return
+      if (!selected.has(first.id)) setOnly(false)
+      setFocused(first.id)
+      reveal(first.id, 'center')
+      return
+    }
+    const found = ids.filter((id) => findShot(state, id))
+    setAbsent(ids.find((id) => !findShot(state, id)) ?? null)
     const [first] = found
     if (!first) return
-    setOnly(false)
-    setSelected(new Set(found))
+    if (how === 'pick') setSelected(new Set(found))
+    if (how === 'pick' || !selected.has(first)) setOnly(false)
     focus(first)
-    setOpened({ kind: 'shot', id: first })
+    setOpened((now) => (how === 'open' || now?.kind === 'shot' ? { kind: 'shot', id: first } : now))
     reveal(first, 'center')
-  }, [wanted, state, reveal, focus])
+  }, [wanted, state, reveal, focus, selected])
 
-  const pickedShots = shots.filter((shot) => selected.has(shot.id))
-  const picked = [...selected].filter((id) => findShot(state, id) || findMotion(state, id))
+  const pickedShots = timeline.shots.filter((entry) => selected.has(entry.shot.id))
+  const order = inOrder(state, selected)
+  const picked = [...order.shots, ...order.motions]
   const showingPicked = only && pickedShots.length > 0
   const pickAll = pickAllOf(shots.length, pickedShots.length, 0)
   const clearPicked = () => {
     setSelected(new Set())
     setOnly(false)
-    setFocused(null)
   }
   useEscapeClear(picked.length > 0, clearPicked)
-  const shown = showingPicked ? pickedShots : shots
+  const shown = showingPicked ? pickedShots : timeline.shots
   const canDrag = useCanDragRefs(CAN_REFER)
-  const referInChat = (id: string) => {
-    const card = refCard(state, id)
-    if (card) void compose({ ok: true, title: card.title, text: card.text }, { handoff: card.handoff })
-  }
+  const refer = CAN_REFER ? (ids: readonly string[]) => void referInChat(state, ids) : null
+  const subject = picked.length ? picked : currentId ? [currentId] : []
+  const referSubject = refer && subject.length ? () => refer(subject) : null
+  useCitation(referSubject)
   const dragOf = canDrag
     ? (id: string) => {
         const card = refCard(state, id)
-        return card ? refDragProps({ kind: card.kind, id, label: card.title }, () => referInChat(id)) : null
+        if (!card) return null
+        const ids = referred(state, selected, id)
+        const label = ids.length > 1 ? (groupCard(state, ids)?.title ?? card.title) : card.title
+        return refDragProps({ kind: card.kind, id, label }, () => refer?.(ids))
       }
     : null
   const marked = useMemo(() => {
@@ -230,14 +306,30 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     [state, reveal, focus],
   )
 
+  const locate = (id: string) => {
+    if (showingPicked && !selected.has(id)) setOnly(false)
+    setFocused(id)
+    if (opened?.kind === 'shot') {
+      markRead([id])
+      setOpened({ kind: 'shot', id })
+    }
+    reveal(id, 'center')
+  }
+
   const openMotion = useCallback(
     (id: string) => {
       const motion = findMotion(state, id)
       if (!motion) return
       markRead([id])
       setOpened({ kind: 'motion', id })
-      const from = motion.span ? state.shots[motion.span.from] : undefined
-      if (from) reveal(from.id)
+      const { span } = motion
+      const from = span ? state.shots[span.from] : undefined
+      if (!from || !span) return
+      const at = currentRef.current ? (findShot(state, currentRef.current)?.at ?? -1) : -1
+      if (at < span.from || at > span.to) {
+        setFocused(from.id)
+        reveal(from.id)
+      }
     },
     [state, reveal, markRead],
   )
@@ -247,25 +339,35 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     const from = focused ? order.indexOf(focused) : -1
     const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
     if (!id) return
-    setOnly(false)
-    if (findShot(state, id)) {
-      setFocused(id)
-      reveal(id, 'center')
-    } else openMotion(id)
+    if (findShot(state, id)) locate(id)
+    else openMotion(id)
   }
 
+  const drafts = useCellDrafts<MotionCell>({
+    projectId: state.projectId,
+    fields: MOTION_CELLS,
+    target: (key) => {
+      const motion = findMotion(state, key.id)
+      return motion && { value: motion.text, version: motion.version }
+    },
+    save: (key, text, version) =>
+      write([{ op: 'update_motion', id: key.id, version, text }], copy.editMotion, { quietConflict: true }),
+    editing,
+  })
   const cells: Cells<MotionCell> = {
     editing,
     disabled,
     start: setEditing,
-    stop: (key) => setEditing((now) => (now?.id === key.id ? null : now)),
-    save: (key, text, version) =>
-      write([{ op: 'update_motion', id: key.id, version, text }], copy.editMotion, { quietConflict: true }),
+    stop: (key) => {
+      drafts.discard(key)
+      setEditing((now) => (now?.id === key.id ? null : now))
+    },
+    save: drafts.save,
   }
 
   const pick = (id: string, adding: boolean) =>
     setSelected((now) => {
-      if (!adding) return now.size === 1 && now.has(id) ? now : new Set([id])
+      if (!adding) return showingPicked || !now.size ? now : new Set()
       const next = new Set(now)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -294,70 +396,46 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [commentTarget, editing, disabled, state.owner.undo, run])
 
-  useEffect(() => writeKept(comments), [comments])
-
-  const keepComment = (comment: CommentDraft | Omit<ShotComment, 'id'>) => {
-    const id = nextComment.current++
-    setComments((now) => [...now, { ...comment, id }])
-  }
-
-  const send = async (list: readonly ShotComment[]) => {
-    setComposing(true)
-    try {
-      return await composeComments(list, state)
-    } finally {
-      setComposing(false)
-    }
-  }
-
-  const issues = issueCount(state)
-  const relays = relayCounts(state.seams)
-  const unrelayed = state.seams.filter((seam) => seam.relay.kind === 'unrelayed')
-  const nextUnrelayed = () => {
-    const seam = unrelayed[(unrelayedAt.current + 1) % unrelayed.length]
-    if (!seam) return
-    unrelayedAt.current = unrelayed.indexOf(seam)
-    strip.current?.revealSeam(seam.after)
-  }
-  const relayAction: HeaderAction[] =
-    view === 'strip' && shots.length > 1 && state.relayProblem === null
+  const actions: BoardAction[] = [
+    ...(unread.size
       ? [
           {
-            key: 'relay',
-            label: copy.relays(relays.linked, relays.unrelayed),
-            icon: <Unlink />,
-            plain: true,
-            disabled: unrelayed.length === 0,
-            onClick: nextUnrelayed,
-            testId: 'relay-next',
+            key: 'unread',
+            label: copy.unread(unread.size),
+            icon: <CircleDot />,
+            dot: true,
+            onClick: nextUnread,
+            testId: 'unread-next',
+          },
+          {
+            key: 'read-all',
+            label: copy.readAll,
+            icon: <CheckCheck />,
+            onClick: () => markRead(null),
+            testId: 'read-all',
           },
         ]
-      : []
-  const headerActions: HeaderAction[] = unread.size
-    ? [
-        {
-          key: 'unread',
-          label: copy.unread(unread.size),
-          icon: <CircleDot />,
-          onClick: nextUnread,
-          testId: 'unread-next',
-        },
-        ...relayAction,
-      ]
-    : relayAction
-  const headerMenu: HeaderAction[] = unread.size
-    ? [
-        {
-          key: 'read-all',
-          label: copy.readAll,
-          icon: <CheckCheck />,
-          onClick: () => markRead(null),
-          testId: 'read-all',
-        },
-      ]
-    : []
+      : []),
+    {
+      key: 'undo',
+      label: labels.undo,
+      icon: <Undo2 />,
+      disabled: disabled || !state.owner.undo,
+      note: state.owner.undo?.label,
+      onClick: () => void run(postUndo),
+      testId: 'undo',
+    },
+    {
+      key: 'all',
+      label: labels.selectAll,
+      icon: <ListChecks />,
+      disabled: !shots.length,
+      onClick: () => setSelected(new Set(shots.map((shot) => shot.id))),
+      testId: 'select-all',
+    },
+  ]
 
-  const stripShown = view === 'strip' && shots.length > 0
+  const stripShown = strips && shots.length > 0
   const close = () => setOpened(null)
   const foundShot = opened?.kind === 'shot' ? findShot(state, opened.id) : null
   const foundMotion = opened?.kind === 'motion' ? findMotion(state, opened.id) : null
@@ -369,7 +447,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       state={state}
       lines={lines}
       disabled={disabled}
-      composing={composing}
       write={write}
       run={run}
       sinceSeen={sinceSeen(foundShot.shot.id)}
@@ -378,7 +455,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       onDesign={() => design([foundShot.shot.id])}
       onClose={close}
       onComment={keepComment}
-      onSend={(comment) => send([{ ...comment, id: 0 }])}
     />
   ) : foundMotion ? (
     <MotionSide
@@ -386,7 +462,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       motion={foundMotion}
       state={state}
       disabled={disabled}
-      composing={composing}
       write={write}
       run={run}
       sinceSeen={sinceSeen(foundMotion.id)}
@@ -394,177 +469,156 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       onNote={() => setCommentTarget([foundMotion.id])}
       onClose={close}
       onComment={keepComment}
-      onSend={(comment) => send([{ ...comment, id: 0 }])}
     />
   ) : null
 
-  const problems = [
-    state.uncovered.length ? copy.uncovered(state.uncovered.length) : '',
-    state.shots.some(lineIssue) ? copy.lines(state.shots.filter(lineIssue).length) : '',
-    state.seams.some((seam) => seam.motions.length === 0)
-      ? copy.seams(state.seams.filter((seam) => seam.motions.length === 0).length)
-      : '',
-    state.motions.some((motion) => !motion.span)
-      ? copy.spans(state.motions.filter((motion) => !motion.span).length)
-      : '',
-    untimedShots(state).length ? copy.untimed(untimedShots(state).length) : '',
-  ].filter(Boolean)
-
-  return (
+  const content = (
     <main
-      className="@container flex h-dvh flex-col bg-background"
-      style={boardInsetStyle(comments.length > 0) as CSSProperties}
+      className="@container/board flex h-dvh flex-col bg-background"
+      style={boardInsetStyle() as CSSProperties}
       data-testid="shotlist"
     >
-      <BoardHeader
-        title={<ShotListTitle />}
-        counts={shots.length ? copy.summary(shots.length, state.motions.length) : ''}
-        view={
-          shots.length ? (
-            <SegmentedChoice<View>
-              value={view}
-              label={copy.viewLabel}
-              options={[
-                { value: 'strip', label: copy.strip, testId: 'view-strip' },
-                { value: 'table', label: copy.table, testId: 'view-table' },
-              ]}
-              onChange={chooseView}
-              testId="view-choice"
-            />
-          ) : null
+      <ShotTools
+        state={state}
+        lines={lines}
+        shots={timeline.shots}
+        counts={
+          shots.length ? copy.summary(shots.length, timeCode(timeline.total, timeline.rough ? ESTIMATED : '')) : ''
         }
-        actions={headerActions}
-        menu={headerMenu}
-        undo={state.owner.undo}
-        disabled={disabled}
-        onUndo={() => void run(postUndo)}
+        mode={mode}
+        onMode={chooseMode}
+        onLocate={locate}
+        actions={actions}
       />
       <div
         ref={row}
-        className="relative flex min-h-0 flex-1"
+        className="@container relative flex min-h-0 flex-1"
         style={{ '--side-width': sideWidth(share) } as CSSProperties}
       >
-        <div
-          className={cn('flex min-w-0 flex-1 flex-col', stripShown ? 'overflow-hidden' : 'overflow-y-auto')}
-          data-testid="shot-list"
-          data-view={stripShown ? 'strip' : 'table'}
-        >
-          <div className="flex w-full flex-col gap-2 px-4 pt-4 empty:hidden">
-            {state.readOnlyReason ? <Notice tone="warning" title={copy.readOnly(state.readOnlyReason)} /> : null}
-            {state.storyboardProblem && !state.readOnlyReason ? (
-              <Notice tone="warning" title={copy.storyboardDown} detail={state.storyboardProblem} />
-            ) : null}
-            {absent ? <Notice tone="warning" title={copy.absent(absent)} onDismiss={() => setAbsent(null)} /> : null}
-            {issues && problems.length ? (
-              <Notice tone="warning" title={copy.issues(issues)} testId="issues-notice">
-                <ul className="flex flex-col text-sm">
-                  {problems.map((problem) => (
-                    <li key={problem}>{problem}</li>
-                  ))}
-                </ul>
-                <span className="mt-1 flex flex-wrap gap-1.5">
+        <div className="@container flex min-w-0 flex-1 flex-col">
+          <DraftAlerts
+            drafts={drafts}
+            where={(key) => `${key.id} · ${labels.motionText}`}
+            disabled={disabled}
+            stop={cells.stop}
+          />
+          {current && !stripShown ? (
+            <RhythmBar
+              state={state}
+              shots={timeline.shots}
+              total={timeline.total}
+              current={current}
+              onLocate={locate}
+            />
+          ) : null}
+          <div
+            ref={scroller}
+            className={cn('flex min-h-0 flex-1 flex-col', stripShown ? 'overflow-hidden' : 'overflow-y-auto')}
+            data-testid="shot-list"
+            data-view={mode}
+          >
+            <div className="flex w-full flex-col gap-2 px-4 pt-2 pb-1 empty:hidden">
+              {state.readOnlyReason ? <Notice tone="warning" title={copy.readOnly(state.readOnlyReason)} /> : null}
+              {state.storyboardProblem && !state.readOnlyReason ? (
+                <Notice tone="warning" title={copy.storyboardDown} detail={state.storyboardProblem} />
+              ) : null}
+              {absent ? <Notice tone="warning" title={copy.absent(absent)} onDismiss={() => setAbsent(null)} /> : null}
+              <IssuesBar state={state} lines={lines} disabled={disabled} onFill={() => void compose(fillText(state))} />
+              {notice ? (
+                <Notice
+                  tone={notice.tone}
+                  title={notice.text}
+                  detail={notice.detail}
+                  onDismiss={() => setNotice(null)}
+                  testId="write-notice"
+                />
+              ) : null}
+            </div>
+            {shots.length === 0 ? (
+              <EmptyArea data-testid="no-shots">
+                <EmptyIntro icon={<Clapperboard />} title={copy.empty} description={copy.emptyHint} />
+                <EmptyContent className="flex-row flex-wrap justify-center">
                   <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={disabled}
-                    onClick={() => void compose(fillText(state))}
-                    data-testid="issues-fill"
+                    size="lg"
+                    disabled={disabled || state.script.length === 0}
+                    onClick={() => void compose(DESIGN_ALL)}
+                    data-testid="design-all"
                   >
                     <MessageSquarePlus />
-                    {copy.handFill}
+                    {copy.handDesign}
                   </Button>
-                </span>
-              </Notice>
-            ) : null}
-            {notice ? (
-              <Notice
-                tone={notice.tone}
-                title={notice.text}
-                detail={notice.detail}
-                onDismiss={() => setNotice(null)}
-                testId="write-notice"
-              />
-            ) : null}
-          </div>
-          {shots.length === 0 ? (
-            <EmptyArea data-testid="no-shots">
-              <EmptyIntro icon={<Clapperboard />} title={copy.empty} description={copy.emptyHint} />
-              <EmptyContent className="flex-row flex-wrap justify-center">
-                <Button
-                  size="lg"
-                  disabled={disabled || state.script.length === 0}
-                  onClick={() => void compose(DESIGN_ALL)}
-                  data-testid="design-all"
-                >
-                  <MessageSquarePlus />
-                  {copy.handDesign}
-                </Button>
-              </EmptyContent>
-            </EmptyArea>
-          ) : stripShown ? (
-            <ShotStrip
-              handle={strip}
-              state={state}
-              focused={focused}
-              selected={selected}
-              unread={unread}
-              openedMotion={opened?.kind === 'motion' ? opened.id : null}
-              onOpenShot={openShot}
-              onOpenMotion={openMotion}
-            />
-          ) : (
-            <div className="w-full px-4 py-4">
-              <ShotList
-                shots={shown}
+                </EmptyContent>
+              </EmptyArea>
+            ) : stripShown ? (
+              <ShotStrip
+                handle={strip}
                 state={state}
-                lines={lines}
-                focused={focused}
-                unread={unread}
+                start={stripStart}
+                focused={currentId}
                 selected={selected}
-                pickAll={pickAll}
-                marked={marked}
-                cells={cells}
-                onPick={pick}
-                onFocus={focus}
-                onMenu={(id, element, keyboard) => shotMenu.openAt(id, element, keyboard ? 'keyboard' : 'mouse')}
-                onSelect={select}
-                onSelection={setSelected}
-                onPickAll={() => {
-                  const next = afterPickAll(
-                    pickAll,
-                    shots.map((shot) => shot.id),
-                  )
-                  if (next.size) setSelected(next)
-                  else clearPicked()
-                }}
+                unread={unread}
+                openedMotion={opened?.kind === 'motion' ? opened.id : null}
+                onOpenShot={openShot}
                 onOpenMotion={openMotion}
-                dragOf={dragOf}
               />
-            </div>
-          )}
-          {picked.length && !stripShown ? (
-            <PickedBar
-              count={copy.picked(picked.length)}
+            ) : (
+              <div className="w-full px-3 pb-3">
+                <ShotList
+                  shots={shown}
+                  all={timeline.shots}
+                  mode={mode === 'strip' ? 'list' : mode}
+                  state={state}
+                  lines={lines}
+                  focused={currentId}
+                  unread={unread}
+                  selected={selected}
+                  pickAll={pickAll}
+                  cells={cells}
+                  onPick={pick}
+                  onFocus={focus}
+                  onMenu={(id, element, keyboard) => shotMenu.openAt(id, element, keyboard ? 'keyboard' : 'mouse')}
+                  onSelect={select}
+                  onSelection={setSelected}
+                  onPickAll={() => {
+                    const next = afterPickAll(
+                      pickAll,
+                      shots.map((shot) => shot.id),
+                    )
+                    if (next.size) setSelected(next)
+                    else clearPicked()
+                  }}
+                  onZoom={openShot}
+                  onOpenMotion={openMotion}
+                  dragOf={dragOf}
+                />
+              </div>
+            )}
+          </div>
+          {current ? (
+            <ShotBar
+              state={state}
+              lines={lines}
+              current={current}
+              picked={pickedShots}
+              pickedMotions={order.motions.length}
               only={showingPicked}
-              onOnly={() => setOnly((now) => !now)}
+              onOnly={pickedShots.length && !stripShown ? () => setOnly((now) => !now) : null}
               onClear={clearPicked}
-            >
-              <Button variant="outline" size="sm" onClick={() => setCommentTarget(picked)} data-testid="picked-comment">
-                <MessageSquareText />
-                {copy.note}
-              </Button>
-              {pickedShots.length ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => design(pickedShots.map((shot) => shot.id))}
-                  data-testid="picked-design"
-                >
-                  <PencilRuler />
-                  {copy.redraw}
-                </Button>
-              ) : null}
-            </PickedBar>
+              linksOpen={linksOpen}
+              onLinks={(open) => {
+                setLinksOpen(open)
+                if (open && currentId) reveal(currentId)
+              }}
+              onEdit={() => {
+                const id = order.shots[0] ?? currentId
+                if (id) openShot(id)
+              }}
+              onComment={() => setCommentTarget(subject)}
+              onDesign={
+                pickedShots.length || !picked.length ? () => design(order.shots.length ? order.shots : subject) : null
+              }
+              onRefer={referSubject}
+            />
           ) : (
             <div aria-hidden className="h-(--board-inset-bottom) shrink-0" data-testid="inset-spacer" />
           )}
@@ -572,18 +626,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
         {side ? <SideSplitter row={row} onResize={setShare} onResizeEnd={keep} /> : null}
         {side}
       </div>
-      <CommentTray
-        comments={comments}
-        where={(targets) => commentWhere(state, targets)}
-        composing={composing}
-        onRemove={(id) => setComments((now) => now.filter((comment) => comment.id !== id))}
-        onOpen={(id) => (findMotion(state, id) ? openMotion(id) : openShot(id))}
-        onSend={() =>
-          void send(comments).then((sent) => {
-            if (sent) setComments([])
-          })
-        }
-      />
+      <ClaimNotes offer={offer} />
       <ShotMenu
         menu={shotMenu}
         deps={{
@@ -596,18 +639,17 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
           onSelect: select,
           onOnly: () => setOnly(true),
           onClear: clearPicked,
-          onRefer: CAN_REFER ? referInChat : null,
+          onRefer: refer,
         }}
       />
       <CommentDialog
         target={commentTarget}
         where={(targets) => commentWhere(state, targets)}
         preview={(id) => commentPreview(state, id)}
-        composing={composing}
         onClose={() => setCommentTarget(null)}
         onKeep={keepComment}
-        onSend={(draft) => send([{ ...draft, id: 0 }])}
       />
     </main>
   )
+  return <ReviewMarks value={marked}>{content}</ReviewMarks>
 }

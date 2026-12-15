@@ -1,11 +1,15 @@
 {
   "agent/find.md": {
-    "zh": "e920a270a9fba208",
-    "en": "16c456c3d272471f"
+    "zh": "40156dab241f3b03",
+    "en": "1de9be31ea235a71"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "26b27ac17b87a9ad",
-    "en": "94ef3152dca59a1e"
+    "zh": "36d6635e684b6b81",
+    "en": "a061eff09d968ac5"
+  },
+  "server/agent-text/save.ts": {
+    "zh": "644ace40e95e3ff1",
+    "en": "75a5b5ce85548e39"
   },
   "server/agent-text/transcribe.ts": {
     "zh": "2c393e502444b227",

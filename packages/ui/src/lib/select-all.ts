@@ -35,8 +35,8 @@ export function clearsOnEscape(event: EscapeKey, overlayOpen: boolean) {
   return !isEditableField(event.target)
 }
 
-function overlayOpen() {
-  return document.querySelector(OPEN_OVERLAY) !== null
+export function overlayOpen() {
+  return document.fullscreenElement != null || document.querySelector(OPEN_OVERLAY) !== null
 }
 
 export function useEscapeClear(active: boolean, onClear: () => void) {

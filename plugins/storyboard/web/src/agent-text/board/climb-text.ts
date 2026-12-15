@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const climbAgentText = bilingual({
   zh: {
-    k4: (numbers: unknown, v1: unknown, skill: unknown) => `请给第 ${numbers} 条分镜（${v1}）爬坡，${skill}`,
+    k4: (numbers: unknown, v1: unknown, skill: unknown) => `请给第 ${numbers} 个分镜（${v1}）爬坡，${skill}`,
     k3: '先读 skill『分镜爬坡』（storyboard-climb）。',
     k2: (skill: unknown) => `请给整份分镜爬坡，${skill}`,
     k1: '、',

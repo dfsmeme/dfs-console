@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const itemActionsCopy = bilingual({
+  zh: {
+    lookEmpty: '长相为空，复制失败',
+    duplicateFailed: '复制失败',
+    duplicated: '已复制为新风格',
+    lookCopied: '已复制长相',
+    copyFailed: '复制失败',
+    clipboardDenied: '浏览器不允许写入剪贴板',
+    open: '打开',
+    details: '看详情',
+    duplicate: '复制为新风格',
+    copyLook: '复制长相',
+    lookEmptyShort: '长相为空',
+    compare: '对比风格',
+    export: '导出',
+    remove: '删除',
+    more: '更多',
+  },
+  en: {
+    lookEmpty: 'The look is empty. Nothing to copy',
+    duplicateFailed: "Couldn't duplicate",
+    duplicated: 'Duplicated as a new style',
+    lookCopied: 'Look copied',
+    copyFailed: "Couldn't copy",
+    clipboardDenied: "The browser doesn't allow writing to the clipboard",
+    open: 'Open',
+    details: 'Details',
+    duplicate: 'Duplicate as new style',
+    copyLook: 'Copy look',
+    lookEmptyShort: 'The look is empty',
+    compare: 'Compare styles',
+    export: 'Export',
+    remove: 'Delete',
+    more: 'More',
+  },
+})

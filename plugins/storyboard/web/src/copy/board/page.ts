@@ -15,7 +15,7 @@ export const pageCopy = bilingual({
     listen: '试听口播',
     climb: '爬坡',
     retro: '复盘',
-    summary: (panelsCount: string | number | null | undefined) => `${panelsCount} 条分镜`,
+    summary: (panelsCount: string | number | null | undefined) => `${panelsCount} 个分镜`,
     readOnly: (readOnlyReason: string | number | null | undefined) => `只读：${readOnlyReason}`,
     absent: (absent: string | number | null | undefined) => `分镜表中不存在 ${absent}`,
     unplaced: (unplacedCount: string | number | null | undefined) => `文案中有 ${unplacedCount} 句未落入分镜`,
@@ -27,7 +27,7 @@ export const pageCopy = bilingual({
     hand: '交给助手',
     manual: '手动添加',
     writeTitle: '写分镜 · 从头开始',
-    retroTitle: '复盘 · 这个工程',
+    retroTitle: '复盘 · 这个项目',
     moreSentences: (n: number) => `另有 ${n} 句`,
   },
   en: {

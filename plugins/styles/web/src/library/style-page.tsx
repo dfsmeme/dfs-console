@@ -25,7 +25,7 @@ import {
   saveStyle,
 } from '@/lib/api'
 import { composeInHost, embedded } from '@/lib/host'
-import { navigate, opensAsPage, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
+import { backToList, navigate, opensAsPage, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
 import { type CurationEntry, type CurationMention, EXAMPLE_BYTES_LIMIT, type StyleResult } from '../../../shared/api'
 import { sectionList } from '../../../shared/sections'
 import { stylePageCopy } from '../copy/library/style-page'
@@ -34,8 +34,9 @@ import { CoverField, fileProblem } from './cover-field'
 import { CuratingBadge, CuratingBanner, DraftPage, useCurationThread } from './curating'
 import { isCurationBroken } from './curating-state'
 import { RevertDialog, StyleCuration } from './curation'
+import { DeleteItemsDialog } from './delete-items-dialog'
 import { DetailBar } from './detail-bar'
-import { DeleteDialog, RestoreDialog } from './dialogs'
+import { RestoreDialog } from './dialogs'
 import { canSave, type Draft, draftOf, type Loaded, lookOf, nameProblem, receive, sameDraft, updateBody } from './draft'
 import { ErrorAlert } from './error-alert'
 import { ExampleRail } from './example-rail'
@@ -43,6 +44,7 @@ import { ExamplesTab } from './examples'
 import { styleFiles } from './file-source'
 import { CHECK_LABEL, checkHandoff, DRAFT_LABEL, HANDED_OFF_TITLE, usageHandoff } from './hand-off'
 import { HistoryTab } from './history'
+import { copyAsNew, copyLook } from './item-actions'
 import { MaterialsTab } from './materials'
 import { PackageDialog } from './package-dialog'
 import { ProposalsTab, useProposals } from './proposals'
@@ -50,7 +52,6 @@ import { SHOWN_COVER_NOTES, ShownCover } from './shown-cover'
 import { UsageTab } from './usage'
 import { useStages } from './use-stages'
 import { useUnsaved } from './use-unsaved'
-import { copyAsNew, copyLook } from './wall'
 
 const IN_CONVERSATION = embedded && !opensAsPage(embedded, window.location.search)
 const NOT_IN_CONVERSATION = (): string => copyOf(stylePageCopy).needPanel
@@ -584,11 +585,11 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
           </Tabs>
         </div>
       </ScrollArea>
-      <DeleteDialog
-        item={newer ?? base}
+      <DeleteItemsDialog
+        items={[{ ...(newer ?? base), type: 'style' }]}
         open={deleting}
         onOpenChange={setDeleting}
-        onDeleted={() => void navigate({ page: 'wall' }, { force: true })}
+        onDeleted={() => void backToList({ force: true, gone: true })}
       />
       <RestoreDialog
         target={restoring}

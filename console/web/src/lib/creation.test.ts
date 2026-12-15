@@ -21,7 +21,7 @@ describe('新建的步骤', () => {
       ['engine', 'failed'],
       ['commit', 'waiting'],
     ])
-    expect(rows[2]?.label).toBe('用 create-video 创建 Remotion 工程并安装依赖')
+    expect(rows[2]?.label).toBe('用 create-video 创建 Remotion 项目并安装依赖')
   })
 
   it('还没收到进度时都在等', () => {

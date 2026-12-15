@@ -444,7 +444,7 @@ describe('检查点', () => {
     expect(checkpoints.pendingNote(threadId)?.plugins).toEqual([plugin])
   })
 
-  it('不碰工程自己的 git：HEAD、index、分支、提交和 git status 都不变', async () => {
+  it('不碰项目自己的 git：HEAD、index、分支、提交和 git status 都不变', async () => {
     userGit(['init', '-q', '-b', 'main'])
     userGit(['add', '-A'])
     userGit(['commit', '-qm', '初始'])
@@ -473,7 +473,7 @@ describe('检查点', () => {
     expect(fingerprint()).toEqual(before)
   })
 
-  it('工程不是 git 仓库也能记录和撤销', async () => {
+  it('项目不是 git 仓库也能记录和撤销', async () => {
     expect(existsSync(join(work, '.git'))).toBe(false)
     const { record, changes } = await turn(() => write('remotion/src/C8.tsx', 'export const c8 = 1\n'))
     expect(changes.files.map((file) => file.path)).toEqual(['remotion/src/C8.tsx'])

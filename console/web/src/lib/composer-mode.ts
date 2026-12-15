@@ -8,8 +8,8 @@ export interface ApprovalDraft {
 
 export type ComposerMode = 'send' | 'steer' | 'decline' | 'choose' | 'held'
 
-export function initialApprovalDraft(approvalId: string | null): ApprovalDraft {
-  return { approvalId, early: false, held: false }
+export function initialApprovalDraft(approvalId: string | null, restored = false): ApprovalDraft {
+  return { approvalId, early: approvalId !== null && restored, held: false }
 }
 
 export type ApprovalOutcome = ApprovalDecision | 'expired' | null

@@ -55,7 +55,7 @@ describe('等批准时的发送', () => {
     expect(heldOutcome(held, null, false, 'accept')).toBe('ended')
   })
 
-  it('打开对话时已经在等批准的，输入框是空的，按拒绝理由处理', () => {
+  it('打开会话时已经在等批准的，输入框是空的，按拒绝理由处理', () => {
     expect(composerMode(initialApprovalDraft('a1'), true)).toBe('decline')
   })
 
@@ -66,4 +66,13 @@ describe('等批准时的发送', () => {
     expect(canSubmit('send', { ready: true, sending: false, hasText: false, hasCard: true })).toBe(true)
     expect(canSubmit('steer', { ready: false, sending: false, hasText: true, hasCard: false })).toBe(false)
   })
+})
+
+it('恢复的字先于批准或晚于批准挂载，都要求明确选择，不恢复暂存', () => {
+  for (const initial of [null, 'a1']) {
+    const restored = approvalChanged(initialApprovalDraft(initial, true), 'a1', true)
+    expect(composerMode(restored, true)).toBe('choose')
+    expect(heldOutcome(restored, null, true, 'accept')).toBeNull()
+    expect(composerMode(textChanged(restored, false), true)).toBe('decline')
+  }
 })

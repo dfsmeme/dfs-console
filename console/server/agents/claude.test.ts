@@ -366,7 +366,7 @@ describe('Claude 会话', () => {
     expect(query.closed).toBe(false)
   })
 
-  it('对话中途改权限模式和模型，立即生效；被设置禁用时降一档并在对话里说明', async () => {
+  it('会话中途改权限模式和模型，立即生效；被设置禁用时降一档并在会话里说明', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
     const session = provider(fake.runQuery).open({
@@ -730,7 +730,7 @@ describe('Claude 的设置', () => {
     expect(options.settings).toMatchObject({ showThinkingSummaries: true, autoCompactWindow: 300000 })
   })
 
-  it('会话配置没变：下一轮接着用同一个会话；变了：下一轮前关掉、用 resume 重开，对话里说明', async () => {
+  it('会话配置没变：下一轮接着用同一个会话；变了：下一轮前关掉、用 resume 重开，会话里说明', async () => {
     const fake = fakeRunQuery()
     const current = { config: configured() }
     const { session, recorded } = open(fake, current)

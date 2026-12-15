@@ -1,5 +1,7 @@
 import type { EffectBrief } from '@dfs/contracts'
 import { appUrl, ownedUrl } from './app-url'
+import { fetchThroughEvents } from './event-requests'
+import { whenEventsBack } from './event-socket'
 import { replyMessage } from './failure'
 
 export interface LibraryReadyResponse {
@@ -26,7 +28,7 @@ export async function readJson<T>(res: Response): Promise<T> {
 }
 
 export function postJson<T>(path: string, body: unknown = {}) {
-  return fetch(ownedUrl(path), {
+  return fetchThroughEvents(ownedUrl(path), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -34,11 +36,18 @@ export function postJson<T>(path: string, body: unknown = {}) {
 }
 
 export function fetchOwned<T>(path: string) {
-  return fetch(ownedUrl(path), { cache: 'no-store' }).then((res) => readJson<T>(res))
+  return whenEventsBack()
+    .then(() => fetchThroughEvents(ownedUrl(path), { cache: 'no-store' }))
+    .then((res) => readJson<T>(res))
 }
 
 export function getJson<T>(path: string, signal?: AbortSignal) {
-  return fetch(appUrl(path), { cache: 'no-store', signal }).then((res) => readJson<T>(res))
+  return whenEventsBack()
+    .then(() => {
+      signal?.throwIfAborted()
+      return fetchThroughEvents(appUrl(path), { cache: 'no-store', signal })
+    })
+    .then((res) => readJson<T>(res))
 }
 
 export const fetchLibraryReady = (signal?: AbortSignal) => getJson<LibraryReadyResponse>('api/library', signal)

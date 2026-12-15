@@ -21,7 +21,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/')).toEqual({ kind: 'projects' })
   })
 
-  it('对话和新对话', () => {
+  it('会话和新会话', () => {
     expect(parseRoute('/t/thr_1')).toEqual({ kind: 'thread', threadId: 'thr_1' })
     expect(parseRoute('/t/thr_1/')).toEqual({ kind: 'thread', threadId: 'thr_1' })
     expect(parseRoute('/new/prj%3A1')).toEqual({ kind: 'draft', projectId: 'prj:1' })
@@ -30,7 +30,7 @@ describe('parseRoute', () => {
     expect(isConversationRoute(parseRoute('/g/assets'))).toBe(false)
   })
 
-  it('进工程：带着对话就是这个对话，没带就等对话列表定', () => {
+  it('进项目：带着会话就是这个会话，没带就等会话列表定', () => {
     expect(parseRoute('/p/prj_1')).toEqual({ kind: 'project', projectId: 'prj_1', threadId: null })
     expect(parseRoute('/p/prj_1/', '?t=thr_1&tab=editor')).toEqual({
       kind: 'project',
@@ -39,7 +39,7 @@ describe('parseRoute', () => {
     })
   })
 
-  it('旧地址 /p/<项目>/<插件> 转成进工程的地址，留着对话和给视图的参数', () => {
+  it('旧地址 /p/<项目>/<插件> 转成进项目的地址，留着会话和给视图的参数', () => {
     expect(parseRoute('/p/prj_1/editor')).toEqual({ kind: 'redirect', to: '/p/prj_1?tab=editor' })
     expect(parseRoute('/p/prj_1/assets', '?t=thr_1&view=asset%3Dast_1')).toEqual({
       kind: 'redirect',
@@ -79,7 +79,7 @@ describe('地址', () => {
     expect(conversationPath('prj_1', 'thr_1')).toBe('/t/thr_1')
   })
 
-  it('标签和给视图的参数排在别的参数后面，去掉旧的对话参数', () => {
+  it('标签和给视图的参数排在别的参数后面，去掉旧的会话参数', () => {
     expect(panelSearch('?view=a%3D1&theme=dark&tab=x&t=thr_1', {})).toBe('?theme=dark&tab=x&view=a%3D1')
     expect(panelUrl('/t/thr_1', '?tab=editor', { tab: 'assets', view: 'asset=ast_1' })).toBe(
       '/t/thr_1?tab=assets&view=asset%3Dast_1',
@@ -93,7 +93,7 @@ describe('地址', () => {
     expect(panelSearch('?tab=editor', { tab: 'editor.viewer', key: 'b.mp4' })).toBe('?tab=editor.viewer&key=b.mp4')
   })
 
-  it('进工程：带的对话、最近的对话；没有对话时带着窗口才开新对话，标签和参数照带', () => {
+  it('进项目：带的会话、最近的会话；没有会话时带着窗口才开新会话，标签和参数照带', () => {
     expect(projectEntry('prj_1', 'thr_9', 'thr_1', '?t=thr_9&tab=editor')).toBe('/t/thr_9?tab=editor')
     expect(projectEntry('prj_1', null, 'thr_1', '?theme=dark&tab=assets&view=asset%3D1')).toBe(
       '/t/thr_1?theme=dark&tab=assets&view=asset%3D1',
@@ -103,7 +103,7 @@ describe('地址', () => {
     expect(projectEntry('prj_1', null, null, '?theme=dark')).toBeNull()
   })
 
-  it('整页：带工程时告诉插件，带参数时拼上', () => {
+  it('整页：带项目时告诉插件，带参数时拼上', () => {
     expect(pagePath('assets')).toBe('/g/assets')
     expect(pagePath('assets', 'prj_1')).toBe('/g/assets?project=prj_1')
     expect(pagePath('assets', null, 'asset=ast_1')).toBe('/g/assets?view=asset%3Dast_1')
@@ -128,7 +128,7 @@ describe('withSearch', () => {
 })
 
 describe('文件整页', () => {
-  it('/files 带不带工程都认', () => {
+  it('/files 带不带项目都认', () => {
     expect(parseRoute('/files', '?project=prj_1')).toEqual({ kind: 'files', projectId: 'prj_1' })
     expect(parseRoute('/files/')).toEqual({ kind: 'files', projectId: null })
     expect(filesPath('prj_1')).toBe('/files?project=prj_1')

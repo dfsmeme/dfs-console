@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const problemListCopy = bilingual({
   zh: {
-    problems: '工程出错',
+    problems: '项目出错',
     close: '关闭',
     more: (n: number) => `另有 ${n} 处`,
   },

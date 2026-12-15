@@ -6,17 +6,17 @@ export const shellCopy = bilingual({
       `删不掉删除了的连接留下的数据 ${name}：${message}`,
     windowTitle: (appName: string | number | null | undefined, name: string | number | null | undefined) =>
       `${appName}：${name}`,
-    sessionExpired: (id: string | number | null | undefined) => `连接 ${id} 的会话失效（被主机撤销或过期）`,
-    revokedOrExpired: '主机已撤销本机配对，或会话已过期',
+    sessionExpired: (id: string | number | null | undefined) => `连接 ${id} 的登录已失效（被主机撤销或过期）`,
+    revokedOrExpired: '主机已撤销本机配对，或登录已过期',
     cantReach: (id: string | number | null | undefined, error: string | number | null | undefined) =>
       `连不上 ${id}：${error}`,
     needCode: '填主机"配对新设备"里的配对码',
-    noEncryption: '本机无法加密保存会话：系统钥匙串不可用或尚未解锁',
+    noEncryption: '本机无法加密保存登录：系统钥匙串不可用或尚未解锁',
     paired: (origin: string | number | null | undefined) => `配对了 ${origin}`,
     reopenHint: '已配对，重启客户端让这个内网地址启用通知、剪贴板功能',
     needName: '名字不能是空的',
     gone: '这条连接已删除',
-    unreadable: '本机会话读取失败',
+    unreadable: '本机登录读取失败',
     removedRevoked: (name: string | number | null | undefined) => `已删除「${name}」，主机已同步撤销`,
     removedLocal: (name: string | number | null | undefined, error: string | number | null | undefined) =>
       `已删除「${name}」的本机记录；主机撤销失败（${error}），到主机"设置 › 地址和设备"手动撤销"桌面客户端"`,

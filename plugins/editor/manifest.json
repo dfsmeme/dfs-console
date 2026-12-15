@@ -5,10 +5,19 @@
     "en": "Editor"
   },
   "description": {
-    "zh": "预览视频工程，在画面和时间线上选择、截帧并交给助手修改",
+    "zh": "预览视频项目，在画面和时间线上选择、截帧并交给助手修改",
     "en": "Preview the video project, select and grab frames on the canvas and timeline, and ask the agent to edit"
   },
   "icon": "scissors",
+  "workspace": {
+    "order": 30
+  },
+  "mainWindow": {
+    "name": {
+      "zh": "时间线",
+      "en": "Timeline"
+    }
+  },
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
@@ -16,6 +25,15 @@
     "path": "api/host-events"
   },
   "view": "",
+  "places": [
+    { "key": "shot", "with": ["composition"] },
+    { "key": "panel", "with": ["composition"] },
+    { "key": "motion", "with": ["composition"] },
+    { "key": "line", "with": ["composition"] },
+    { "key": "clip", "with": ["at", "composition"] },
+    { "key": "from", "with": ["to", "composition"] },
+    { "key": "at", "with": ["composition"] }
+  ],
   "sandbox": {
     "path": "sandbox/"
   },
@@ -329,7 +347,7 @@
         "en": "Long edge of frame grabs"
       },
       "description": {
-        "zh": "用于助手截帧和选择时的截图，越大越占对话上下文",
+        "zh": "用于助手截帧和选择时的截图，越大越占会话上下文",
         "en": "For frames the agent grabs and screenshots of selections. Larger uses more of the chat context"
       },
       "group": {
@@ -426,7 +444,7 @@
         "en": "Edit in the editor"
       },
       "summary": {
-        "zh": "在预览上圈选、截帧，交给助手改工程",
+        "zh": "在预览上圈选、截帧，交给助手改项目",
         "en": "Select and grab frames on the preview, and hand them to the agent to edit the project"
       },
       "example": {

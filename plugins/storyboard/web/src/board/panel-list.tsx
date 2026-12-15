@@ -1,15 +1,11 @@
-import { copyOf } from '@dfs/contracts'
 import {
   MarqueeBox,
   NotesMark,
-  PickAllBox,
   ROW_STATES,
-  RowCell,
   RowNumber,
   rowState,
   toggled,
   useFocusOnClick,
-  useNarrow,
   useUncoverEdited,
 } from '@dfs/ui/components/board-rows'
 import { MARK_CELL_ATTR, MarkTip, shownOf, TipBody, TipLine } from '@dfs/ui/components/mark-tip'
@@ -19,20 +15,21 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { rangeOf, rowOrder, useMarquee } from '@dfs/ui/lib/marquee'
 import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { Anchor, FOLD_ROOT_ATTR, useRowFold } from '@dfs/ui/lib/row-fold'
-import type { PickAll } from '@dfs/ui/lib/select-all'
+
 import { cn } from '@dfs/ui/lib/utils'
 import { Plus, TriangleAlert } from 'lucide-react'
 import { Fragment, useRef, useState } from 'react'
 import type { PanelView } from '../../../shared/api'
+import { browseCopy } from '../copy/board/browse'
 import { panelListCopy } from '../copy/board/panel-list'
 import type { Cells } from './cell-edit'
 import type { Comment } from './comments'
 import { missingOf, titleAt, voiceOf } from './format'
+import { GroupHead } from './group-head'
+import { type PanelTime, panelCode, type Timeline, timeCode, toggleGroup } from './groups'
 import type { ItemDialog } from './item-dialogs'
 import { MaterialStrip } from './material-thumb'
 import { PANEL_MENU_ATTR } from './panel-menu-model'
-import type { PanelShots } from './shot-ranges'
-import { ShotsLink } from './shots-link'
 import { EditCell } from './table-cells'
 import { ListenButton, TakeButton } from './take-button'
 import { hasTakes } from './takes'
@@ -40,14 +37,13 @@ import { UnreadMark } from './unread'
 
 interface PanelsProps {
   panels: readonly PanelView[]
-  all: readonly PanelView[]
-  shotsOf: (panel: PanelView) => PanelShots | null
-  width: number
-  height: number
+  timeline: Timeline
+  read: boolean
+  onGroup: (number: number) => void
+  total: number
   focused: string | null
   unread: ReadonlySet<string>
   selected: ReadonlySet<string>
-  pickAll: PickAll
   marked: ReadonlyMap<string, readonly Comment[]>
   disabled: boolean
   cells: Cells
@@ -57,15 +53,11 @@ interface PanelsProps {
   onDialog: (dialog: ItemDialog) => void
   onSelect: (id: string, checked: boolean) => void
   onSelection: (next: ReadonlySet<string>) => void
-  onPickAll: () => void
+  onGroupMissing: (panels: PanelView[]) => void
   onMissing: (panel: string) => void
   onAdd: (() => void) | null
   dragOf?: ((id: string) => RefDragProps | null) | null
 }
-
-const COLUMNS =
-  '@min-[44rem]:grid @min-[44rem]:grid-cols-[4.5rem_minmax(0,5fr)_minmax(0,5fr)_minmax(12rem,4fr)_minmax(0,3fr)] @min-[44rem]:gap-x-4'
-const HEADS = (): readonly string[] => copyOf(panelListCopy).heads
 
 function VoiceLines({ lines, onPlay }: { lines: PanelView['lines']; onPlay: (line: string) => void }) {
   const copy = useCopy(panelListCopy)
@@ -128,14 +120,12 @@ function Marks({
   panel,
   notes,
   unread,
-  shots,
   onPick,
   onMissing,
 }: {
   panel: PanelView
   notes: Notes
   unread: boolean
-  shots: PanelShots | null
   onPick: (event: PickEvent) => void
   onMissing: () => void
 }) {
@@ -144,7 +134,6 @@ function Marks({
       {unread ? <UnreadMark own={panel.unread} onPick={onPick} /> : null}
       {notes?.length ? <NotesMark notes={notes} onPick={onPick} /> : null}
       <MissingMark panel={panel} onOpen={onMissing} />
-      <ShotsLink shots={shots} />
     </span>
   )
 }
@@ -155,15 +144,12 @@ function editingIn(cells: Cells, id: string) {
 
 function PanelRow({
   panel,
-  shots,
   at,
-  width,
-  height,
+  time,
   focused,
   unread,
   selected,
   full,
-  narrow,
   notes,
   cells,
   anchor,
@@ -177,15 +163,12 @@ function PanelRow({
   drag,
 }: {
   panel: PanelView
-  shots: PanelShots | null
   at: number
-  width: number
-  height: number
+  time: PanelTime
   focused: boolean
   unread: boolean
   selected: boolean
   full: boolean
-  narrow: boolean
   notes: Notes
   cells: Cells
   anchor: Anchor
@@ -203,21 +186,14 @@ function PanelRow({
   const title = titleAt(panel, at)
   const voice = voiceOf(panel)
   const taken = hasTakes([panel])
-  const fills = full && !cells.disabled
+  const labels = useCopy(browseCopy)
   const cell = { cells, onPick, version: panel.version, id: panel.id }
   const row = useRef<HTMLLIElement>(null)
   const more = useRowFold(row, `${full}|${editingIn(cells, panel.id)}`, anchor)
   useFocusOnClick(row, panel.id, onFocus)
   const name = (
-    <EditCell
-      {...cell}
-      field="name"
-      value={panel.name}
-      empty={copy.name}
-      className={cn('font-medium', narrow && 'flex-1')}
-      testId="row-name"
-    >
-      <Clamped full={full} lines={1}>
+    <EditCell {...cell} field="name" value={panel.name} empty={copy.name} className="font-semibold" testId="row-name">
+      <Clamped full={full} className="wrap-anywhere" lines={1}>
         {panel.name}
       </Clamped>
     </EditCell>
@@ -226,8 +202,7 @@ function PanelRow({
     <li
       ref={row}
       className={cn(
-        'relative flex min-w-0 flex-col gap-2 border-b p-2 pe-9 text-sm data-unread:before:w-[3px] @min-[44rem]:content-start @min-[44rem]:gap-y-1',
-        COLUMNS,
+        'panel-row board-row panel-columns relative min-w-0 rounded-xl text-sm data-unread:before:w-[3px]',
         ROW_STATES,
       )}
       id={`panel-${panel.id}`}
@@ -249,10 +224,10 @@ function PanelRow({
         data-row-pick=""
       />
       <div
-        className="flex min-w-0 flex-wrap items-center gap-2 @min-[44rem]:content-start @min-[44rem]:gap-y-1.5"
-        {...(narrow ? {} : { [MARK_CELL_ATTR]: '' })}
+        className="flex min-w-0 flex-col gap-1 text-muted-foreground text-xs tabular-nums"
+        {...{ [MARK_CELL_ATTR]: '' }}
       >
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5">
           <span className="relative z-10 flex">
             <Checkbox
               checked={selected}
@@ -261,15 +236,23 @@ function PanelRow({
               data-testid="panel-select"
             />
           </span>
-          <RowNumber drag={drag}>{at + 1}</RowNumber>
+          <RowNumber drag={drag} className="board-code rounded-md font-semibold">
+            {panelCode(at)}
+          </RowNumber>
         </span>
-        {narrow ? name : null}
-        <span className="pointer-events-none ms-auto @min-[44rem]:ms-0 @min-[44rem]:basis-full">
-          <Marks panel={panel} notes={notes} unread={unread} shots={shots} onPick={onPick} onMissing={onMissing} />
+        {time.seconds !== null ? (
+          <span className="pointer-events-none ms-5">{timeCode(time.start, time.approximate)}</span>
+        ) : null}
+        <span className="pointer-events-none">
+          <Marks panel={panel} notes={notes} unread={unread} onPick={onPick} onMissing={onMissing} />
+        </span>
+        <span className="board-row-actions flex flex-wrap">
+          <RowMenuButton label={copy.menuOf(title)} onMenu={onMenu} />
+          {more || full ? <FullTextButton full={full} onToggle={onFull} /> : null}
         </span>
       </div>
-      <RowCell label={copy.voice} folded={!voice && !fills}>
-        {narrow ? null : name}
+      <div className="panel-voice flex min-w-0 flex-col gap-1">
+        {name}
         <EditCell {...cell} field="voice" value={voice} empty={copy.voice} fill layered={taken} testId="row-voice">
           <Clamped full={full}>
             <VoiceLines
@@ -278,54 +261,52 @@ function PanelRow({
             />
           </Clamped>
         </EditCell>
-        {taken && editingIn(cells, panel.id) !== 'voice' ? (
-          <ListenButton onListen={() => onDialog({ kind: 'takes', scope: { kind: 'panels', panels: [panel.id] } })} />
-        ) : null}
-      </RowCell>
-      <RowCell label={copy.visual} folded={!panel.visual && !fills}>
+        <div className="flex flex-wrap items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          {time.seconds !== null ? (
+            <span>
+              {time.estimated ? '≈' : ''}
+              {labels.seconds(time.seconds)}
+            </span>
+          ) : null}
+          {taken && editingIn(cells, panel.id) !== 'voice' ? (
+            <ListenButton onListen={() => onDialog({ kind: 'takes', scope: { kind: 'panels', panels: [panel.id] } })} />
+          ) : null}
+        </div>
+      </div>
+      <div className="panel-visual flex min-w-0 flex-col">
         <EditCell {...cell} field="visual" value={panel.visual} empty={copy.visual} fill testId="row-visual">
           <Clamped full={full}>{panel.visual}</Clamped>
         </EditCell>
-      </RowCell>
-      <RowCell label={copy.materials} folded={panel.materials.length === 0 && !fills}>
+      </div>
+      <div className="panel-materials min-w-0">
         <MaterialStrip
           materials={panel.materials}
-          width={width}
-          height={height}
           onPlay={(material) => onDialog({ kind: 'play', panel: panel.id, material: material.id })}
           onAll={() => onDialog({ kind: 'materials', panel: panel.id })}
-          onLink={cells.disabled ? null : () => onDialog({ kind: 'materials', panel: panel.id })}
+          onLink={cells.disabled ? null : () => onDialog({ kind: 'materials', panel: panel.id, choose: true })}
         />
-      </RowCell>
-      <RowCell label={copy.notes2} folded={!panel.notes && !fills}>
-        <EditCell
-          {...cell}
-          field="notes"
-          value={panel.notes}
-          empty={copy.notes2}
-          fill
-          className="text-muted-foreground"
-          testId="row-notes"
-        >
-          <Clamped full={full}>{panel.notes}</Clamped>
+      </div>
+      <div className="panel-notes flex min-w-0 flex-col text-muted-foreground">
+        <EditCell {...cell} field="notes" value={panel.notes} empty={labels.addNote} fill testId="row-notes">
+          <Clamped full={full}>
+            {panel.notes ? <span className="panel-note-label me-2">{copy.notes2}</span> : null}
+            {panel.notes}
+          </Clamped>
         </EditCell>
-      </RowCell>
-      <RowMenuButton label={copy.menuOf(title)} onMenu={onMenu} />
-      {more || full ? <FullTextButton full={full} onToggle={onFull} /> : null}
+      </div>
     </li>
   )
 }
 
 export function PanelList({
   panels,
-  all,
-  shotsOf,
-  width,
-  height,
+  timeline,
+  read,
+  total,
+  onGroup,
   focused,
   unread,
   selected,
-  pickAll,
   marked,
   disabled,
   cells,
@@ -335,17 +316,18 @@ export function PanelList({
   onDialog,
   onSelect,
   onSelection,
-  onPickAll,
+  onGroupMissing,
   onMissing,
   onAdd,
   dragOf,
 }: PanelsProps) {
   const copy = useCopy(panelListCopy)
 
+  const showing = new Set(panels)
   const sole = selected.size === 1 ? [...selected][0] : null
   const [full, setFull] = useState<ReadonlySet<string>>(new Set())
   const [anchor] = useState(() => new Anchor())
-  const { ref, narrow } = useNarrow()
+  const ref = useRef<HTMLDivElement>(null)
   const box = useMarquee(ref, selected, onSelection)
   useUncoverEdited(box ? null : sole, cells.editing?.id ?? null)
   const pick = (id: string, event: PickEvent) => {
@@ -367,45 +349,57 @@ export function PanelList({
     setFull((now) => toggled(now, id))
   }
   return (
-    <div ref={ref} className="@container relative -mx-2" onPointerDownCapture={(event) => anchor.setFrom(event.target)}>
-      <div
-        className={cn('flex h-10 items-center border-b px-2 pe-9 text-muted-foreground text-xs', COLUMNS)}
-        data-testid="panel-heads"
-      >
-        <PickAllBox state={pickAll} narrow={narrow} onToggle={onPickAll} />
-        {HEADS().map((head) => (
-          <span key={head} className="@max-[44rem]:hidden" aria-hidden="true">
-            {head}
-          </span>
-        ))}
-      </div>
-      <ol className="flex flex-col" data-testid="panel-rows">
-        {panels.map((panel) => (
-          <PanelRow
-            key={panel.id}
-            panel={panel}
-            shots={shotsOf(panel)}
-            at={all.indexOf(panel)}
-            width={width}
-            height={height}
-            focused={panel.id === focused}
-            unread={unread.has(panel.id)}
-            selected={selected.has(panel.id)}
-            full={full.has(panel.id)}
-            narrow={narrow}
-            notes={marked.get(panel.id)}
-            cells={cells}
-            anchor={anchor}
-            onFull={() => fold(panel.id)}
-            onPick={(event) => pick(panel.id, event)}
-            onFocus={onFocus}
-            onMenu={(element, keyboard) => onMenu(panel.id, element, keyboard)}
-            onSelect={(checked) => check(panel.id, checked)}
-            onDialog={onDialog}
-            onMissing={() => onMissing(panel.id)}
-            drag={dragOf?.(panel.id) ?? null}
-          />
-        ))}
+    <div
+      ref={ref}
+      className="@container relative"
+      data-read={read || undefined}
+      onPointerDownCapture={(event) => anchor.setFrom(event.target)}
+    >
+      <ol className="flex flex-col gap-0.5" data-testid="panel-rows">
+        {timeline.groups.flatMap((group, index) => {
+          const visible = group.panels.filter((panel) => showing.has(panel))
+          if (!visible.length) return []
+          return [
+            <GroupHead
+              key={`group-${group.number}`}
+              group={group}
+              panels={visible}
+              selected={selected}
+              total={total}
+              onToggle={() => onSelection(toggleGroup(selected, visible))}
+              onMissing={() => onGroupMissing(visible)}
+              prev={index ? () => onGroup(group.number - 1) : null}
+              next={index < timeline.groups.length - 1 ? () => onGroup(group.number + 1) : null}
+            />,
+            ...visible.map((panel) => {
+              const time = timeline.times.get(panel.id)
+              if (!time) return null
+              return (
+                <PanelRow
+                  key={panel.id}
+                  panel={panel}
+                  time={time}
+                  at={time.at}
+                  focused={panel.id === focused}
+                  unread={unread.has(panel.id)}
+                  selected={selected.has(panel.id)}
+                  full={read || full.has(panel.id)}
+                  notes={marked.get(panel.id)}
+                  cells={cells}
+                  anchor={anchor}
+                  onFull={() => fold(panel.id)}
+                  onPick={(event) => pick(panel.id, event)}
+                  onFocus={onFocus}
+                  onMenu={(element, keyboard) => onMenu(panel.id, element, keyboard)}
+                  onSelect={(checked) => check(panel.id, checked)}
+                  onDialog={onDialog}
+                  onMissing={() => onMissing(panel.id)}
+                  drag={dragOf?.(panel.id) ?? null}
+                />
+              )
+            }),
+          ]
+        })}
         {onAdd ? (
           <li className="min-w-0 pt-2">
             <button

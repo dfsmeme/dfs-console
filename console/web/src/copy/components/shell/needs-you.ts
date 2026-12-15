@@ -3,6 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const needsYouCopy = bilingual({
   zh: {
     title: '等你处理',
+    empty: '暂无待处理会话',
     railLabel: (count: number) => `等你处理 ${count} 个`,
     child: '↳ ',
     rest: (count: number) => `还有 ${count} 个`,
@@ -14,6 +15,7 @@ export const needsYouCopy = bilingual({
   },
   en: {
     title: 'Needs you',
+    empty: 'Nothing needs your attention',
     railLabel: (count: number) => `Needs you: ${count}`,
     child: '↳ ',
     rest: (count: number) => `${count} more`,

@@ -103,6 +103,8 @@ describe('接口', () => {
     const s = await started()
     await agent(s, [{ op: 'add_motions', motions: [{ id: 'm1', from: 's1', to: 's2', text: '缩成对话框' }] }])
     const brief = ShotListBrief.parse(await (await get(s, `/${SHOTLIST_SHOTS_PATH}`)).json())
+    const first = brief.shots[0]?.time
+    expect(first?.end).toBeGreaterThan(0)
     expect(brief.shots).toEqual([
       {
         id: 's1',
@@ -111,6 +113,8 @@ describe('接口', () => {
         voiceover: '这个对话框已经变成了一个神经中枢',
         panels: ['hub1'],
         seconds: null,
+        time: { start: 0, end: first?.end, estimated: false, spans: [{ panel: 'hub1', start: 0, end: first?.end }] },
+        thumb: expect.stringMatching(/^k=[0-9a-f]+&w=\d+$/),
       },
       {
         id: 's2',
@@ -119,6 +123,8 @@ describe('接口', () => {
         voiceover: '一边连接飞书云文档\n多维表格',
         panels: ['hub2'],
         seconds: null,
+        time: expect.objectContaining({ start: first?.end }),
+        thumb: expect.stringMatching(/^k=/),
       },
     ])
     expect(brief.motions).toEqual([{ id: 'm1', from: 's1', to: 's2', text: '缩成对话框' }])
@@ -153,5 +159,14 @@ describe('接口', () => {
     expect(html).toContain('&#60;b&#62;1')
     s.snapshots.available = false
     expect(await (await post(s, '/api/snapshots', { shot: 's1' })).json()).toMatchObject({ ok: false })
+  })
+
+  it('素材没加载完时不给图，写明缺哪个、是暂时的', async () => {
+    const s = await started()
+    s.snapshots.late = ['http://frame.invalid/api/media/x.png']
+    const answer = await (await post(s, '/api/snapshots', { shot: 's1' })).json()
+    expect(answer).toMatchObject({ ok: false, temporary: true })
+    expect(answer).toMatchObject({ error: expect.stringContaining('还没加载完') })
+    expect(answer).not.toHaveProperty('data')
   })
 })

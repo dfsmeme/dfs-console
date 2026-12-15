@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
+import { SOCKET_MESSAGE_MAX_BYTES, SocketRequests } from '@dfs/contracts/socket-requests'
 import { WebSocket, WebSocketServer } from 'ws'
 import type { ConsoleEvent, ThreadStreamMessage } from '../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE } from '../shared/event-stream.ts'
@@ -10,6 +11,8 @@ import { ThreadError } from './threads/conversations.ts'
 import { parseSeq } from './threads/stream.ts'
 
 export const HEARTBEAT_MS = 15_000
+export const BEAT_MS = 10_000
+const BEAT = Buffer.alloc(0)
 const COMPRESS_FROM_BYTES = 8192
 
 const THREAD_EVENTS_PATH = /^\/api\/threads\/([^/]+)\/events$/
@@ -67,26 +70,30 @@ export interface EventSocketsOptions {
   files?: FilesFollower
   greeting?: () => ConsoleEvent
   heartbeatMs?: number
+  beatMs?: number
 }
 
 export class EventSockets {
   readonly #server = new WebSocketServer({
     noServer: true,
-    maxPayload: 4096,
+    maxPayload: SOCKET_MESSAGE_MAX_BYTES,
     perMessageDeflate: { threshold: COMPRESS_FROM_BYTES, serverNoContextTakeover: true, clientNoContextTakeover: true },
   })
   readonly #answered = new WeakSet<WebSocket>()
   readonly #options: EventSocketsOptions
   readonly #heartbeat: ReturnType<typeof setInterval>
+  readonly #beat: ReturnType<typeof setInterval>
 
   constructor(options: EventSocketsOptions) {
     this.#options = options
-    this.#heartbeat = setInterval(() => this.#beat(), options.heartbeatMs ?? HEARTBEAT_MS)
+    this.#heartbeat = setInterval(() => this.#ping(), options.heartbeatMs ?? HEARTBEAT_MS)
     this.#heartbeat.unref()
+    this.#beat = setInterval(() => this.#sendBeat(), options.beatMs ?? BEAT_MS)
+    this.#beat.unref()
   }
 
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, route: EventRoute) {
-    this.#server.handleUpgrade(req, socket, head, (ws) => this.#serve(ws, route))
+    this.#server.handleUpgrade(req, socket, head, (ws) => this.#serve(ws, route, req))
   }
 
   get size() {
@@ -95,12 +102,22 @@ export class EventSockets {
 
   close() {
     clearInterval(this.#heartbeat)
+    clearInterval(this.#beat)
     for (const ws of this.#server.clients) ws.close(GOING_AWAY)
     this.#server.close()
   }
 
-  #serve(ws: WebSocket, route: EventRoute) {
+  #serve(ws: WebSocket, route: EventRoute, req: IncomingMessage) {
     this.#answered.add(ws)
+    if (route.kind === 'console') {
+      const requests = new SocketRequests(req, (reply) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply))
+      })
+      ws.on('message', (data, isBinary) => {
+        if (!isBinary) requests.handle(String(data))
+      })
+      ws.once('close', () => requests.close())
+    }
     ws.on('pong', () => this.#answered.add(ws))
     ws.on('error', () => ws.terminate())
     const send = (message: ConsoleEvent | ThreadStreamMessage | FilesEvent) => {
@@ -139,7 +156,11 @@ export class EventSockets {
     return stop
   }
 
-  #beat() {
+  #sendBeat() {
+    for (const ws of this.#server.clients) if (ws.readyState === WebSocket.OPEN) ws.send(BEAT)
+  }
+
+  #ping() {
     for (const ws of this.#server.clients) {
       if (!this.#answered.has(ws)) {
         ws.terminate()

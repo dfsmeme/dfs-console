@@ -13,7 +13,7 @@ export const editorCopy = bilingual({
     exitSelect: '退出选择（Esc）',
     rootError: '根组件出错',
     retry: '重试',
-    noCompositions: '工程中没有合成',
+    noCompositions: '项目中没有合成',
     noComposition: (entry: string) => `${entry} 注册的根组件中没有 <Composition>`,
     loading: '正在读取合成…',
     preparing: (id: string | number | null | undefined) => `正在准备合成 ${id}…`,

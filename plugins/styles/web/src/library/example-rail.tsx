@@ -25,7 +25,7 @@ function useWidth() {
   return { box, width }
 }
 
-function useThumb(source: string | null): ThumbState {
+export function useThumb(source: string | null): ThumbState {
   const [answer, setAnswer] = useState<{ source: string; state: ThumbState } | null>(null)
   const [image, setImage] = useState<string | null>(null)
   useEffect(() => {

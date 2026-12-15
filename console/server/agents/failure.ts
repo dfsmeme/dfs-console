@@ -81,7 +81,7 @@ export function codesIn(raw: string): string[] {
   return codes
 }
 
-function jsonIn(raw: string): unknown {
+export function jsonIn(raw: string): unknown {
   const start = raw.indexOf('{')
   const end = raw.lastIndexOf('}')
   if (start < 0 || end <= start) return undefined

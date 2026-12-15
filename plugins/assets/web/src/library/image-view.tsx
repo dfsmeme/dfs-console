@@ -1,5 +1,6 @@
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { FullscreenButton } from '@dfs/ui/components/fullscreen-button'
+import { IconAction } from '@dfs/ui/components/icon-action'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
 import {
   blurryInFullscreen,
@@ -15,7 +16,6 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { Expand, ExternalLink, Shrink } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { IconAction } from '@/components/icon-action'
 import { useHostVisible } from '@/lib/host'
 import { imageViewCopy } from '../copy/library/image-view'
 

@@ -30,10 +30,13 @@ export interface FrameHandlers {
   onPlaying: (playing: boolean) => void
   onEnded: () => void
   onFaults: (faults: FrameFault[], fresh: boolean) => void
+  onBuffering?: (buffering: boolean) => void
   onWaiting: (waiting: boolean) => void
 }
 
 export const READY_TIMEOUT_MS = 12_000
+const SEEK_GRACE_MS = 4000
+const BUFFER_TIMEOUT_MS = 30_000
 const PICK_TIMEOUT_MS = 2000
 const LOAD_FAILED = (): string => copyOf(framePlayerCopy).loadFailed
 const NO_MEDIA: FrameMediaPayload = { files: [], versions: {}, original: false }
@@ -85,6 +88,7 @@ interface Loaded {
   element: HyperframesPlayer
   timeline: FrameTimeline | null
   faults: Map<string, FrameFault>
+  stopWaiting: () => void
   dispose: () => void
 }
 
@@ -99,6 +103,10 @@ export class FramePlayer {
   #rate = 1
   #range: FrameRange | null = null
   #pickId = 0
+  #frameRequest = 0
+  #pendingFrame: { id: number; seeking: boolean } | null = null
+  #bufferTimer: number | null = null
+  #previewTimer: number | null = null
   readonly #picks = new Map<number, (reply: FramePickReply | null) => void>()
   readonly #media: FrameMediaBridge | null
 
@@ -117,6 +125,9 @@ export class FramePlayer {
   }
 
   load(src: string) {
+    this.#stopPreviewCheck()
+    this.#media?.pauseDownloads(true)
+    this.#pendingFrame = null
     this.#next?.dispose()
     this.#next = this.#create(src)
     if (!this.#current) this.#handlers.onWaiting(true)
@@ -125,7 +136,25 @@ export class FramePlayer {
   play() {
     if (!this.#current) return
     this.#setPlaying(true)
+    if (this.#media && (this.#next || !this.#current.element.assetsReady)) {
+      if (this.#bufferTimer === null) {
+        this.#handlers.onBuffering?.(true)
+        this.#bufferTimer = window.setTimeout(() => {
+          this.pause()
+          if (this.#current) this.#fault(this.#current, { message: copyOf(framePlayerCopy).bufferTimeout })
+        }, BUFFER_TIMEOUT_MS)
+      }
+      return
+    }
+    this.#stopBuffering()
     this.#current.element.play()
+  }
+
+  #stopBuffering() {
+    if (this.#bufferTimer === null) return
+    window.clearTimeout(this.#bufferTimer)
+    this.#bufferTimer = null
+    this.#handlers.onBuffering?.(false)
   }
 
   pause() {
@@ -163,7 +192,8 @@ export class FramePlayer {
     this.#frame = frame
     const loaded = this.#current
     if (!loaded?.timeline) return
-    loaded.element.seek(frame / loaded.timeline.fps, { keepPlaying: resume })
+    loaded.element.seek(frame / loaded.timeline.fps, { keepPlaying: resume && (!this.#media || !this.#next) })
+    if (this.#next && this.#media) this.#prepareFrame(this.#next)
   }
 
   setMuted(muted: boolean) {
@@ -190,6 +220,9 @@ export class FramePlayer {
   }
 
   destroy() {
+    this.#stopBuffering()
+    this.#stopPreviewCheck()
+    this.#media?.pauseDownloads(true)
     window.removeEventListener('message', this.#onMessage)
     document.removeEventListener('securitypolicyviolation', this.#onViolation)
     this.#current?.dispose()
@@ -209,14 +242,20 @@ export class FramePlayer {
     element.playbackRate = this.#rate
     const faults = new Map<string, FrameFault>()
     const swap = () => this.#swap(loaded)
-    const timer = setTimeout(() => {
+    const timeout = () => {
       if (!loaded.timeline && faults.size === 0) this.#fault(loaded, { message: LOAD_FAILED() })
+      if (loaded.timeline && this.#media) this.#fault(loaded, { message: copyOf(framePlayerCopy).frameTimeout })
       swap()
+    }
+    let timer = setTimeout(() => {
+      if (this.#pendingFrame?.seeking && faults.size === 0) timer = setTimeout(timeout, SEEK_GRACE_MS)
+      else timeout()
     }, READY_TIMEOUT_MS)
     const loaded: Loaded = {
       element,
       timeline: null,
       faults,
+      stopWaiting: () => clearTimeout(timer),
       dispose: () => {
         clearTimeout(timer)
         element.remove()
@@ -225,18 +264,22 @@ export class FramePlayer {
     const here = (listener: () => void) => () => {
       if (this.#current === loaded) listener()
     }
-    element.addEventListener(
-      'ready',
-      () => {
+    element.addEventListener('ready', () => {
+      if (this.#media) {
+        if (this.#next === loaded) this.#prepareFrame(loaded)
+        else if (this.#current === loaded) this.#position(loaded)
+      } else {
         element.seek(this.#frame / (loaded.timeline?.fps ?? 30))
         if (element.assetsReady) swap()
-      },
-      { once: true },
-    )
-    element.addEventListener('assetsready', swap)
+      }
+    })
+    element.addEventListener('assetsready', () => {
+      if (!this.#media) swap()
+      else if (this.#current === loaded && !this.#next) this.#checkPreview()
+    })
     element.addEventListener('error', (event) => {
       this.#fault(loaded, { message: (event as CustomEvent<{ message?: string }>).detail?.message ?? LOAD_FAILED() })
-      swap()
+      if (!this.#current || !this.#media) swap()
     })
     element.addEventListener(
       'ended',
@@ -254,9 +297,52 @@ export class FramePlayer {
     return loaded
   }
 
+  #position(loaded: Loaded) {
+    if (!loaded.timeline) return
+    const time = Math.min(this.#frame, loaded.timeline.durationInFrames - 1) / loaded.timeline.fps
+    loaded.element.seek(time)
+    return time
+  }
+
+  #prepareFrame(loaded: Loaded) {
+    if (!loaded.timeline) return
+    if (!this.#current) {
+      this.#swap(loaded)
+      return
+    }
+    this.#current.element.pause()
+    this.#pendingFrame = null
+    if (!loaded.element.ready) return
+    const id = ++this.#frameRequest
+    this.#pendingFrame = { id, seeking: false }
+    const time = this.#position(loaded)
+    loaded.element.iframeElement.contentWindow?.postMessage(
+      { source: 'dfs-host', type: 'check-frame', id, time, fps: loaded.timeline.fps },
+      '*',
+    )
+  }
+
+  #stopPreviewCheck() {
+    if (this.#previewTimer !== null) window.clearTimeout(this.#previewTimer)
+    this.#previewTimer = null
+  }
+
+  #checkPreview() {
+    this.#stopPreviewCheck()
+    const element = this.#current?.element
+    if (!element || this.#next) return
+    if (element.assetsReady) {
+      if (this.#bufferTimer !== null) this.play()
+      element.iframeElement.contentWindow?.postMessage({ source: 'dfs-host', type: 'check-preview' }, '*')
+    }
+    this.#previewTimer = window.setTimeout(() => this.#checkPreview(), 1000)
+  }
+
   #swap(loaded: Loaded) {
     if (this.#next !== loaded) return
-    const resume = this.#playing
+    loaded.stopWaiting()
+    const positioned = this.#pendingFrame !== null
+    this.#pendingFrame = null
     this.#next = null
     this.#current?.dispose()
     this.#current = loaded
@@ -267,8 +353,9 @@ export class FramePlayer {
       return
     }
     this.#announce(loaded)
-    loaded.element.seek(Math.min(this.#frame, loaded.timeline.durationInFrames - 1) / loaded.timeline.fps)
-    if (resume) loaded.element.play()
+    if (!positioned) this.#position(loaded)
+    if (this.#playing) this.play()
+    if (this.#media) this.#checkPreview()
   }
 
   #announce(loaded: Loaded) {
@@ -297,6 +384,7 @@ export class FramePlayer {
   }
 
   #setPlaying(playing: boolean) {
+    if (!playing) this.#stopBuffering()
     if (this.#playing === playing) return
     this.#playing = playing
     this.#handlers.onPlaying(playing)
@@ -318,6 +406,19 @@ export class FramePlayer {
   }
 
   #onFrameMessage(loaded: Loaded, data: Record<string, unknown>) {
+    if (data.type === 'frame-ready' || data.type === 'frame-seeking') {
+      if (loaded !== this.#next || !this.#pendingFrame || data.id !== this.#pendingFrame.id) return
+      if (data.type === 'frame-ready') this.#swap(loaded)
+      else this.#pendingFrame.seeking = data.seeking === true
+      return
+    }
+    if (data.type === 'preview-ready') {
+      if (loaded === this.#current && !this.#next && loaded.element.assetsReady) {
+        this.#stopPreviewCheck()
+        this.#media?.pauseDownloads(false)
+      }
+      return
+    }
     if (data.type === 'media-hello') {
       const media = this.#media?.payload() ?? Promise.resolve(NO_MEDIA)
       void media
@@ -356,9 +457,16 @@ export class FramePlayer {
     if (data.type === 'timeline') {
       const timeline = parseTimeline(data)
       if (!timeline || sameTimeline(loaded.timeline, timeline)) return
+      const first = !loaded.timeline
       loaded.timeline = timeline
       this.#applyRange(loaded)
-      if (this.#current === loaded) this.#announce(loaded)
+      if (this.#current === loaded) {
+        this.#announce(loaded)
+        if (first && this.#media) {
+          this.#position(loaded)
+          this.#checkPreview()
+        }
+      } else if (this.#media) this.#prepareFrame(loaded)
       return
     }
     if (data.type === 'diagnostic') {
@@ -366,6 +474,7 @@ export class FramePlayer {
       if (describe) this.#fault(loaded, { message: describe(isRecord(data.details) ? data.details : {}) })
       return
     }
+    if (this.#next?.timeline && this.#media) return
     if (data.type !== 'state' || this.#current !== loaded || !this.#playing || data.isPlaying !== true) return
     if (typeof data.frame !== 'number' || !loaded.timeline) return
     this.#frame = Math.min(Math.max(0, Math.floor(data.frame)), loaded.timeline.durationInFrames - 1)

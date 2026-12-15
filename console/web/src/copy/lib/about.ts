@@ -81,7 +81,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
         id: 'gsap',
         name: 'GSAP',
         terms:
-          '风格插件的效果预览随程序带着 GSAP（原样带，保留它的版权声明），视频工程里的 GSAP 由工程自己从 npm 装。按 Webflow 的 GSAP 标准许可使用，不算进工作台的 MIT，也不随 MIT 再授权：可以免费用、可以商用；不得去掉它的版权声明；不得用在不写代码就能做动画、和 Webflow 竞争的可视化工具里。',
+          '风格插件的效果预览随程序带着 GSAP（原样带，保留它的版权声明），视频项目里的 GSAP 由项目自己从 npm 装。按 Webflow 的 GSAP 标准许可使用，不算进工作台的 MIT，也不随 MIT 再授权：可以免费用、可以商用；不得去掉它的版权声明；不得用在不写代码就能做动画、和 Webflow 竞争的可视化工具里。',
         links: [{ label: 'GSAP 标准许可', url: GSAP_URL }],
       },
       {

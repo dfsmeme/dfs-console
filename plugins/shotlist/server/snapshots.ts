@@ -5,9 +5,11 @@ import type { Readable, Writable } from 'node:stream'
 import { copyOf } from '@dfs/contracts'
 import type { FrameBlock } from '../shared/api.ts'
 import { snapshotsCopy } from './copy/snapshots.ts'
+import { MEDIA_STATE_HEADER } from './media.ts'
 
 export const FRAME_ORIGIN = 'http://frame.invalid'
 export const NO_BROWSER = (): string => copyOf(snapshotsCopy).noChrome
+const MEDIA_PREFIX = '/api/media/'
 const IDLE_MS = 60_000
 const CALL_TIMEOUT_MS = 20_000
 const BROWSERS = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome']
@@ -158,7 +160,10 @@ export interface SnapshotRequest {
   height: number
   scale: number
   format: SnapshotFormat
+  media: readonly string[]
   measure?: boolean
+  refuse?: 'late' | 'incomplete'
+  beforeRender?: () => Promise<void>
 }
 
 export type SnapshotFormat = 'jpeg' | 'png' | 'webp'
@@ -169,6 +174,20 @@ export interface Snapshot {
   data: string
   mimeType: `image/${SnapshotFormat}`
   blocks?: FrameBlock[]
+  rendered: boolean
+  late: string[]
+  absent: string[]
+}
+
+export class MediaNotReady extends Error {
+  readonly late: readonly string[]
+  readonly temporary: boolean
+
+  constructor(late: readonly string[], temporary: boolean) {
+    super(copyOf(snapshotsCopy).notReady)
+    this.late = late
+    this.temporary = temporary
+  }
 }
 
 const MEASURE = `JSON.stringify([...document.querySelectorAll('[data-name]')].map((el) => {
@@ -191,30 +210,78 @@ export interface SnapshotTaker {
 
 export type MediaFetch = (url: URL) => Promise<Response>
 
+interface Gathered {
+  files: ReadonlyMap<string, { body: Buffer; contentType: string }>
+  late: Set<string>
+  absent: string[]
+}
+
+async function pause(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms).unref())
+}
+
 export class ChromeSnapshots implements SnapshotTaker {
   readonly #executable: string | null
   readonly #cacheDir: string
   readonly #media: MediaFetch
   readonly #idleMs: number
+  readonly #waitMs: number
   #browser: Browser | null = null
   #queue: Promise<unknown> = Promise.resolve()
   #idle: ReturnType<typeof setTimeout> | null = null
 
-  constructor(options: { cacheDir: string; media: MediaFetch; executable?: string | null; idleMs?: number }) {
+  constructor(options: {
+    cacheDir: string
+    media: MediaFetch
+    executable?: string | null
+    idleMs?: number
+    waitMs?: number
+  }) {
     this.#executable = options.executable === undefined ? findBrowser() : options.executable
     this.#cacheDir = options.cacheDir
     this.#media = options.media
     this.#idleMs = options.idleMs ?? IDLE_MS
+    this.#waitMs = options.waitMs ?? CALL_TIMEOUT_MS
   }
 
   get available() {
     return this.#executable !== null
   }
 
-  take(request: SnapshotRequest): Promise<Snapshot> {
-    const run = this.#queue.then(() => this.#takeNow(request))
+  async take(request: SnapshotRequest): Promise<Snapshot> {
+    if (!this.available) throw new Error(NO_BROWSER())
+    const gathered = await this.#gather(request.media)
+    if (request.refuse && (gathered.late.size || (request.refuse === 'incomplete' && gathered.absent.length)))
+      throw new MediaNotReady([...gathered.late], gathered.late.size > 0)
+    await request.beforeRender?.()
+    const run = this.#queue.then(() => this.#takeNow(request, gathered))
     this.#queue = run.catch(() => {})
-    return run
+    const snapshot = await run
+    if (request.refuse && (!snapshot.rendered || snapshot.late.length)) throw new MediaNotReady(snapshot.late, true)
+    return snapshot
+  }
+
+  async #gather(urls: readonly string[]): Promise<Gathered> {
+    const files = new Map<string, { body: Buffer; contentType: string }>()
+    const late = new Set(urls.map((url) => new URL(url).href))
+    const absent: string[] = []
+    let open = true
+    const all = Promise.all(
+      [...late]
+        .map(async (href) => {
+          const res = await this.#media(new URL(href))
+          const body = Buffer.from(await res.arrayBuffer())
+          const state = res.headers.get(MEDIA_STATE_HEADER)
+          if (!open || !res.ok || state === 'late') return
+          files.set(href, { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream' })
+          late.delete(href)
+          if (state === 'absent') absent.push(href)
+        })
+        .map((one) => one.catch(() => {})),
+    )
+    await Promise.race([all, pause(this.#waitMs)])
+    open = false
+    return { files, late, absent }
   }
 
   #open() {
@@ -223,14 +290,14 @@ export class ChromeSnapshots implements SnapshotTaker {
     return this.#browser
   }
 
-  async #takeNow(request: SnapshotRequest): Promise<Snapshot> {
+  async #takeNow(request: SnapshotRequest, gathered: Gathered): Promise<Snapshot> {
     if (this.#idle) clearTimeout(this.#idle)
     const browser = this.#open()
     const { browserContextId } = await browser.call('Target.createBrowserContext')
     try {
       const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank', browserContextId })
       const { sessionId } = await browser.call('Target.attachToTarget', { targetId, flatten: true })
-      return await this.#render(browser, sessionId as string, request)
+      return await this.#render(browser, sessionId as string, request, gathered)
     } finally {
       await browser.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {})
       this.#idle = setTimeout(() => void this.#browser?.close(), this.#idleMs)
@@ -238,17 +305,17 @@ export class ChromeSnapshots implements SnapshotTaker {
     }
   }
 
-  async #render(browser: Browser, session: string, request: SnapshotRequest): Promise<Snapshot> {
+  async #render(browser: Browser, session: string, request: SnapshotRequest, gathered: Gathered): Promise<Snapshot> {
     const call = (method: string, params: object = {}) => browser.call(method, params, session)
     let loaded = () => {}
-    const load = new Promise<void>((resolve) => {
-      loaded = resolve
+    const load = new Promise<boolean>((resolve) => {
+      loaded = () => resolve(true)
     })
     const stop = browser.on((message) => {
       if (message.sessionId !== session) return
       if (message.method === 'Page.loadEventFired') loaded()
       if (message.method === 'Fetch.requestPaused')
-        void this.#answer(call, message.params ?? {}, request.html).catch(() => {})
+        void this.#answer(call, message.params ?? {}, request.html, gathered).catch(() => {})
     })
     try {
       await call('Page.enable')
@@ -261,7 +328,7 @@ export class ChromeSnapshots implements SnapshotTaker {
         mobile: false,
       })
       await call('Page.navigate', { url: `${FRAME_ORIGIN}/` })
-      await Promise.race([load, new Promise((resolve) => setTimeout(resolve, CALL_TIMEOUT_MS).unref())])
+      const rendered = await Promise.race([load, pause(this.#waitMs).then(() => false)])
       const { format } = request
       const mimeType = `image/${format}` as const
       const { data } = await call('Page.captureScreenshot', {
@@ -271,7 +338,14 @@ export class ChromeSnapshots implements SnapshotTaker {
         captureBeyondViewport: true,
       })
       const blocks = request.measure ? await measured(call) : undefined
-      return { data: data as string, mimeType, ...(blocks ? { blocks } : {}) }
+      return {
+        data: data as string,
+        mimeType,
+        ...(blocks ? { blocks } : {}),
+        rendered,
+        late: [...gathered.late],
+        absent: gathered.absent,
+      }
     } finally {
       stop()
     }
@@ -281,6 +355,7 @@ export class ChromeSnapshots implements SnapshotTaker {
     call: (method: string, params?: object) => Promise<unknown>,
     paused: Record<string, unknown>,
     html: string,
+    { files, late }: Gathered,
   ) {
     const requestId = paused.requestId as string
     const url = new URL((paused.request as { url: string }).url)
@@ -296,9 +371,10 @@ export class ChromeSnapshots implements SnapshotTaker {
         body: body.toString('base64'),
       })
     if (url.pathname === '/') return fulfill(Buffer.from(html, 'utf8'), 'text/html; charset=utf-8')
-    const res = await this.#media(url).catch(() => null)
-    if (!res?.ok) return call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
-    return fulfill(Buffer.from(await res.arrayBuffer()), res.headers.get('content-type') ?? 'application/octet-stream')
+    const file = files.get(url.href)
+    if (file) return fulfill(file.body, file.contentType)
+    if (url.pathname.startsWith(MEDIA_PREFIX)) late.add(url.href)
+    return call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
   }
 
   async close() {

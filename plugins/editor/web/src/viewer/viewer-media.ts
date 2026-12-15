@@ -106,7 +106,7 @@ function heldUntilFound(source: ViewerSource, info: InfoState): ViewerSource {
   return hold ? { ...source, url: null, waiting: hold, gone: info.kind === 'missing' } : source
 }
 
-function versioned(url: string, version: number | null) {
+function versioned(url: string, version: number | string | null) {
   return version === null ? url : `${url}?v=${version}`
 }
 

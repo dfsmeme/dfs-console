@@ -1,6 +1,7 @@
-import type { StyleBrief, StyleTier } from '@dfs/contracts'
+import type { CollectionName, MainStyleState, StyleBrief, StyleTier, UnansweredUses } from '@dfs/contracts'
 import { copyOf, type LocalizedText } from '@dfs/contracts'
 import { apiCopy } from './copy/api.ts'
+import type { EffectBrief, EffectDraftBrief } from './effects.ts'
 
 export const FILE_KINDS = ['markdown', 'text', 'image', 'video', 'audio', 'font', 'other'] as const
 export type FileKind = (typeof FILE_KINDS)[number]
@@ -379,17 +380,53 @@ export interface RestoreBody {
 
 export type MaterialText = { ok: true; text: string; truncated: boolean } | { ok: false; error: string }
 
-export interface ProjectRef {
+export interface UsingProject {
   id: string
-  name: string
+  name: string | null
   dir: string | null
+  role: string
 }
 
-export type UsesResponse =
-  | { ok: true; used: ProjectRef[]; unknown: (ProjectRef & { error: string })[] }
-  | { ok: false; error: string }
+export interface UsesResponse {
+  used: Record<string, UsingProject[]>
+  unanswered: UnansweredUses[]
+  projectNamesKnown: boolean
+}
+
+export interface ItemMarks {
+  favorite: boolean
+  collections: string[]
+}
+
+export interface StyleItem extends StyleBrief, ItemMarks {
+  colors: string[]
+}
+
+export interface EffectItem extends EffectBrief, ItemMarks {}
+
+export interface LibraryResponse {
+  styles: StyleItem[]
+  effects: EffectItem[]
+  styleDrafts: DraftBrief[]
+  effectDrafts: EffectDraftBrief[]
+  collections: CollectionName[]
+}
+
+export interface DeleteItem {
+  id: string
+  version: number
+}
+
+export interface DeleteItemsResponse {
+  deleted: string[]
+  kept: { id: string; name: string; error: string }[]
+}
 
 export const COVER_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 export type CoverType = (typeof COVER_TYPES)[number]
 
 export type ServerEvent = { type: 'styles'; revision: number } | { type: 'effects'; revision: number }
+
+export type ProjectStyleResponse =
+  | { ok: true; state: MainStyleState; project: Pick<UsingProject, 'name' | 'dir'> | null }
+  | { ok: false; error: string; project: Pick<UsingProject, 'name' | 'dir'> | null }

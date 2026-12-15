@@ -6,15 +6,17 @@ import {
   isSmallAssetSize,
   LANGUAGE_CHANGED_EVENT,
   panelBriefs,
+  ShotThumbQuery,
   STORYBOARD_BRIEF_PATH,
   STORYBOARD_PANELS_PATH,
-  STORYBOARD_STYLE_USES_PATH,
   StyleCreate,
   semicolon,
   setAmbientLanguage,
   TurnUndoRequest,
+  USED_ITEMS_CHANGED_EVENT,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
+import { itemsRoute } from '@dfs/plugin-server/items'
 import { Hono } from 'hono'
 import type {
   FilesResponse,
@@ -27,6 +29,8 @@ import type { ClimbProposalsResponse } from '../shared/climb.ts'
 import { ClimbFault, type ClimbProposals, parseEdits } from './climb-service.ts'
 import { appCopy } from './copy/app.ts'
 import { type LibraryClient, type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
+import { StoryboardItems } from './items.ts'
+import { mainStyleRoutes } from './main-style-route.ts'
 import type { Media } from './media.ts'
 import { type Op, styleIdsIn } from './ops.ts'
 import { ownerParam } from './owners.ts'
@@ -131,6 +135,7 @@ function climbRoutes(climbs: ClimbProposals | null) {
 }
 
 const SEEN_LIMIT = 2000
+const SHOT_VOICE_CHARS = 200
 
 export function createApp({ service, library, media, climbs = null, shotList = null }: AppDeps) {
   const reply = (body: WriteResponse) => Response.json(body, { headers: NO_CACHE })
@@ -138,10 +143,12 @@ export function createApp({ service, library, media, climbs = null, shotList = n
     .basePath('/api')
     .use(agentLanguageMiddleware)
     .get('/health', (c) => c.json({ ok: true }, 200, NO_CACHE))
+    .post('/items', itemsRoute(new StoryboardItems(service)))
     .post('/host-events', async (c) => {
       const event = HostEvent.safeParse(await c.req.json().catch(() => null))
       if (!event.success) return c.json({ error: 'bad event' }, 400)
       if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
+      if (event.data.type === USED_ITEMS_CHANGED_EVENT) void service.refreshAssets().catch(() => {})
       return c.json({ ok: true })
     })
     .get(`/${STORYBOARD_BRIEF_PATH.slice('api/'.length)}`, (c) => c.json(service.brief(), 200, NO_CACHE))
@@ -149,12 +156,27 @@ export function createApp({ service, library, media, climbs = null, shotList = n
     .get('/shots', async (c) => {
       const result = shotList ? await shotList.shots() : { ok: false as const, error: STANDALONE_SHOT_LIST() }
       const answer: PanelShotsResponse = result.ok
-        ? { ok: true, shots: result.shots.map(({ id, number, panels }) => ({ id, number, panels })) }
+        ? {
+            ok: true,
+            shots: result.shots.map(({ id, number, panels, voiceover, time, thumb }) => ({
+              id,
+              number,
+              panels,
+              voice: voiceover.slice(0, SHOT_VOICE_CHARS),
+              time: time ?? null,
+              thumb: thumb ?? null,
+            })),
+          }
         : result
       return c.json(answer, 200, NO_CACHE)
     })
-    .get(`/${STORYBOARD_STYLE_USES_PATH.slice('api/'.length)}`, (c) => c.json(service.styleUses(), 200, NO_CACHE))
+    .get('/shots/:id/thumb', async (c) => {
+      const query = ShotThumbQuery.safeParse({ id: c.req.param('id'), k: c.req.query('k'), w: c.req.query('w') })
+      if (!shotList || !query.success) return new Response(null, { status: 204 })
+      return shotList.thumb(query.data)
+    })
     .route('/', climbRoutes(climbs))
+    .route('/', mainStyleRoutes(service))
     .post(
       '/project-delete',
       projectDeleteRoute((request) => service.projectDelete(request)),

@@ -2,13 +2,17 @@ import { createReadStream, existsSync, mkdirSync, renameSync, statSync, writeFil
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { frameCellThumbWidths, frameThumbWidth } from '../shared/api.ts'
-import type { FrameTrace } from './service.ts'
+import type { FrameTrace, SnapshotOptions, SnapshotResult } from './service.ts'
 
 const KEPT = 'private, max-age=31536000, immutable'
 const FIRST_GUESS_MS = 400
 const RETRY_MIN_S = 1
 const RETRY_MAX_S = 30
 const SETTLE_MS = 1500
+const TURN_MS = 1500
+const RETRY_MS = [5_000, 15_000, 30_000, 60_000, 60_000, 120_000, 120_000, 120_000]
+const REST_MS = 600_000
+const RECHECK_MS = 60_000
 
 export interface ThumbSource {
   readonly snapshotsAvailable: boolean
@@ -20,31 +24,57 @@ export interface ThumbSource {
   subscribe(listener: () => void): () => void
   snapshot(
     shotId: string,
-    options: { scale: number; format: 'webp' },
-  ): Promise<{ ok: true; snapshot: { data: string } } | { ok: false; error: string }>
+    options: Pick<SnapshotOptions, 'scale' | 'format' | 'refuse' | 'beforeRender'>,
+  ): Promise<SnapshotResult>
 }
 
 interface Job {
   shot: string
   width: number
+  recheck?: boolean
+}
+
+interface Held {
+  kind: 'retrying' | 'resting' | 'absent'
+  job: Job
+  tries: number
+  until: number
+  timer?: ReturnType<typeof setTimeout>
+}
+
+export interface ThumbTimings {
+  settleMs?: number
+  turnMs?: number
+  retryMs?: readonly number[]
+  restMs?: number
+  recheckMs?: number
 }
 
 export class FrameThumbs {
   readonly #source: ThumbSource
   readonly #dir: string
   readonly #queue = new Map<string, Job>()
-  readonly #failed = new Set<string>()
+  readonly #running = new Set<string>()
+  readonly #held = new Map<string, Held>()
   readonly #seen = new Map<string, FrameTrace>()
-  readonly #settleMs: number
+  readonly #timings: Required<ThumbTimings>
   #busy = false
+  #rendering: Promise<unknown> = Promise.resolve()
   #averageMs = FIRST_GUESS_MS
   #settling: ReturnType<typeof setTimeout> | null = null
   #stop: (() => void) | null = null
 
-  constructor(options: { source: ThumbSource; cacheDir: string; settleMs?: number }) {
+  constructor(options: { source: ThumbSource; cacheDir: string; timings?: ThumbTimings }) {
     this.#source = options.source
     this.#dir = path.join(options.cacheDir, 'frames')
-    this.#settleMs = options.settleMs ?? SETTLE_MS
+    this.#timings = {
+      settleMs: SETTLE_MS,
+      turnMs: TURN_MS,
+      retryMs: RETRY_MS,
+      restMs: REST_MS,
+      recheckMs: RECHECK_MS,
+      ...options.timings,
+    }
   }
 
   watch() {
@@ -58,7 +88,7 @@ export class FrameThumbs {
     void this.#drain()
     this.#stop = this.#source.subscribe(() => {
       if (this.#settling) clearTimeout(this.#settling)
-      this.#settling = setTimeout(() => this.#look(), this.#settleMs)
+      this.#settling = setTimeout(() => this.#look(), this.#timings.settleMs)
       this.#settling.unref?.()
     })
   }
@@ -67,6 +97,8 @@ export class FrameThumbs {
     this.#stop?.()
     this.#stop = null
     if (this.#settling) clearTimeout(this.#settling)
+    for (const held of this.#held.values()) clearTimeout(held.timer)
+    this.#held.clear()
   }
 
   #look() {
@@ -97,10 +129,11 @@ export class FrameThumbs {
   }
 
   #enqueue(shot: string, key: string, width: number) {
-    for (const [name, job] of this.#queue)
-      if (job.shot === shot && job.width === width && !name.startsWith(`${key}-`)) this.#queue.delete(name)
+    const outdated = (name: string, job: Job) => job.shot === shot && job.width === width && !name.startsWith(`${key}-`)
+    for (const [name, job] of this.#queue) if (outdated(name, job)) this.#queue.delete(name)
+    for (const [name, { job }] of this.#held) if (outdated(name, job)) this.#release(name)
     const name = `${key}-${width}`
-    if (this.#queue.has(name) || this.#failed.has(name)) return
+    if (this.#queue.has(name) || this.#running.has(name) || this.#held.has(name)) return
     if (existsSync(this.#file(name)) && this.#source.blocksKnown(key)) return
     this.#queue.set(name, { shot, width })
   }
@@ -113,11 +146,18 @@ export class FrameThumbs {
     const name = `${key}-${width}`
     const file = this.#file(name)
     if (existsSync(file)) return this.#send(file, name, asked === key, match)
-    if (this.#failed.has(name)) return gone()
+    const held = this.#held.get(name)
+    if (held && held.kind !== 'retrying') {
+      if (Date.now() < held.until) return gone()
+      this.#release(name)
+      if (held.kind === 'absent') this.#queue.set(name, { ...held.job, recheck: true })
+    }
     this.#enqueue(shot, key, width)
     void this.#drain()
     const ahead = [...this.#queue.keys()].indexOf(name) + 1
-    const wait = Math.ceil((ahead * this.#averageMs) / 1000)
+    const rest = held?.kind === 'retrying' ? held.until - Date.now() : 0
+    const waitMs = Math.max(rest, ahead * this.#averageMs)
+    const wait = Math.ceil(waitMs / 1000)
     return Response.json(
       { pending: true },
       {
@@ -150,40 +190,106 @@ export class FrameThumbs {
     })
   }
 
+  #release(name: string) {
+    clearTimeout(this.#held.get(name)?.timer)
+    this.#held.delete(name)
+  }
+
   async #drain() {
     if (this.#busy) return
     this.#busy = true
     try {
       for (let next = this.#queue.entries().next(); !next.done; next = this.#queue.entries().next()) {
         const [name, job] = next.value
-        await this.#take(name, job)
         this.#queue.delete(name)
+        await this.#run(name, job)
       }
     } finally {
       this.#busy = false
     }
   }
 
-  async #take(name: string, job: Job) {
+  async #run(name: string, job: Job) {
+    this.#running.add(name)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const slow = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.#timings.turnMs)
+    })
+    let finish = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const beforeRender = async () => {
+      clearTimeout(timer)
+      const before = this.#rendering
+      this.#rendering = finished
+      await before
+    }
+    const taken = this.#take(name, job, beforeRender)
+      .catch(() => this.#retryLater(name, job))
+      .finally(() => {
+        clearTimeout(timer)
+        this.#running.delete(name)
+        finish()
+      })
+    await Promise.race([taken, slow])
+  }
+
+  async #take(name: string, job: Job, beforeRender: () => Promise<void>) {
     const key = this.#source.frameKeyOf(job.shot)
-    if (!key || !name.startsWith(`${key}-`)) return
-    if (existsSync(this.#file(name)) && this.#source.blocksKnown(key)) return
-    const started = Date.now()
+    if (!key || !name.startsWith(`${key}-`)) return this.#release(name)
+    if (existsSync(this.#file(name)) && this.#source.blocksKnown(key)) return this.#release(name)
+    let started = Date.now()
     const taken = await this.#source.snapshot(job.shot, {
       scale: job.width / this.#source.board.width,
       format: 'webp',
+      refuse: job.recheck ? 'incomplete' : 'late',
+      beforeRender: async () => {
+        await beforeRender()
+        started = Date.now()
+      },
     })
+    if (this.#source.frameKeyOf(job.shot) !== key) return this.#release(name)
+    if (!taken.ok) return taken.temporary ? this.#retryLater(name, job) : this.#waitForMaterial(name, job)
     this.#averageMs = (this.#averageMs + (Date.now() - started)) / 2
-    if (!taken.ok) {
-      this.#failed.add(name)
-      return
-    }
-    if (this.#source.frameKeyOf(job.shot) !== key) return
+    if (taken.snapshot.absent.length) return this.#waitForMaterial(name, job)
     const file = this.#file(name)
     mkdirSync(this.#dir, { recursive: true })
     const part = `${file.slice(0, -5)}.${process.pid}.part.webp`
     writeFileSync(part, Buffer.from(taken.snapshot.data, 'base64'))
     renameSync(part, file)
+    this.#release(name)
+    this.#wakeOtherWidths(key)
+  }
+
+  #wakeOtherWidths(key: string) {
+    for (const [name, { job }] of this.#held) {
+      if (!name.startsWith(`${key}-`) || this.#running.has(name)) continue
+      this.#release(name)
+      this.#queue.set(name, job)
+    }
+    void this.#drain()
+  }
+
+  #retryLater(name: string, job: Job) {
+    const tries = (this.#held.get(name)?.tries ?? 0) + 1
+    const wait = this.#timings.retryMs[tries - 1]
+    this.#release(name)
+    if (wait === undefined) {
+      this.#held.set(name, { kind: 'resting', job, tries, until: Date.now() + this.#timings.restMs })
+      return
+    }
+    const timer = setTimeout(() => {
+      this.#queue.set(name, job)
+      void this.#drain()
+    }, wait)
+    timer.unref?.()
+    this.#held.set(name, { kind: 'retrying', job, tries, until: Date.now() + wait, timer })
+  }
+
+  #waitForMaterial(name: string, job: Job) {
+    this.#release(name)
+    this.#held.set(name, { kind: 'absent', job, tries: 0, until: Date.now() + this.#timings.recheckMs })
   }
 }
 

@@ -8,7 +8,7 @@ export const modelPickerContentCopy = bilingual({
     signedOut: (name: string | number | null | undefined) => `${name} 未登录`,
     noModels: (name: string | number | null | undefined) => `${name} 暂无可选模型`,
     locked: (locked: string | number | null | undefined, provider: string | number | null | undefined) =>
-      `此对话使用 ${locked}，开始后无法更换 provider；使用 ${provider} 需新建对话`,
+      `此会话使用 ${locked}，开始后无法更换 provider；使用 ${provider} 需新建会话`,
     favoritesAndProviders: '收藏和 provider',
     favorites: '收藏',
     providerDisabled: (provider: string | number | null | undefined) => `${provider}：已停用`,

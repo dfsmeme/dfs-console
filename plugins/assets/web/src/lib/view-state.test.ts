@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { listQuery, missingAssetLines, opensAsPage, readViewState, segmentOf, writeViewState } from './view-state'
+import {
+  asLibrary,
+  listQuery,
+  missingAssetLines,
+  opensAsPage,
+  picksFromLibrary,
+  readViewState,
+  segmentOf,
+  shownParams,
+  writeViewState,
+} from './view-state'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 const B = 'prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'
@@ -35,7 +45,7 @@ describe('地址里的筛选', () => {
   })
 })
 
-describe('整页打开时有页头，在对话的工作面板里打开时没有', () => {
+describe('整页打开时有页头，在会话的工作面板里打开时没有', () => {
   it('工作面板里的视图地址带归属（owner），整页的不带；单独打开也当整页', () => {
     expect(opensAsPage(true, '?project=prj_1&owner=thr_1')).toBe(false)
     expect(opensAsPage(true, '?project=prj_1')).toBe(true)
@@ -77,5 +87,20 @@ describe('播一段', () => {
         ]),
       ),
     ).toBeNull()
+  })
+})
+
+describe('临时选用', () => {
+  it('地址带 picking=1 时是临时选用，筛选变了也留着', () => {
+    const search = `?project=${A}&scope=all&picking=1`
+    expect(picksFromLibrary(search)).toBe(true)
+    expect(picksFromLibrary(writeViewState({ ...readViewState(search), kind: 'screen' }, search))).toBe(true)
+    expect(picksFromLibrary(`?project=${A}`)).toBe(false)
+  })
+
+  it('去整页时当前项目写成按这个项目筛选，别的照旧', () => {
+    expect(shownParams(asLibrary(readViewState(`?project=${A}&q=r01`)))).toEqual({ in: A, q: 'r01' })
+    expect(shownParams(asLibrary(readViewState(`?project=${A}&scope=all&in=${B}`)))).toEqual({ in: B })
+    expect(shownParams(asLibrary(readViewState('?kind=screen')))).toEqual({ kind: 'screen' })
   })
 })

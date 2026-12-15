@@ -7,12 +7,17 @@ const KEY = /^[0-9a-f]{1,64}$/
 export class FrameBlocks {
   readonly #dir: string | null
   readonly #known = new Map<string, FrameBlock[]>()
+  readonly #provisional = new Map<string, FrameBlock[]>()
 
   constructor(cacheDir: string | null) {
     this.#dir = cacheDir === null ? null : path.join(cacheDir, 'frames')
   }
 
   get(key: string): FrameBlock[] | null {
+    return this.#final(key) ?? this.#provisional.get(key) ?? null
+  }
+
+  #final(key: string): FrameBlock[] | null {
     const known = this.#known.get(key)
     if (known) return known
     if (!this.#dir || !KEY.test(key)) return null
@@ -31,7 +36,16 @@ export class FrameBlocks {
     return this.get(key) !== null
   }
 
+  saved(key: string) {
+    return this.#final(key) !== null
+  }
+
+  keepForNow(key: string, blocks: FrameBlock[]) {
+    this.#provisional.set(key, blocks)
+  }
+
   save(key: string, blocks: FrameBlock[]) {
+    this.#provisional.delete(key)
     this.#known.set(key, blocks)
     if (!this.#dir || !KEY.test(key)) return
     mkdirSync(this.#dir, { recursive: true })

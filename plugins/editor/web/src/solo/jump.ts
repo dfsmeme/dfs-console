@@ -1,4 +1,5 @@
 import { copyOf, EDITOR_SHOT_PARAM, listSeparator } from '@dfs/contracts'
+import { PLACE_PARAMS } from '@/timeline/place'
 import { isSelectable, type PathOf } from '@/timeline/references'
 import type { TimelineItem, Track } from '@/timeline/tracks'
 import { matchUse } from '@/timeline/use-key'
@@ -6,7 +7,7 @@ import { jumpCopy } from '../copy/solo/jump'
 
 export const FILE_PARAM = 'file'
 export const USE_PARAM = 'use'
-export const JUMP_PARAMS: readonly string[] = [FILE_PARAM, USE_PARAM, EDITOR_SHOT_PARAM]
+export const JUMP_PARAMS: readonly string[] = [FILE_PARAM, USE_PARAM, EDITOR_SHOT_PARAM, 'review', ...PLACE_PARAMS]
 
 const CODE_FILE = /\.(tsx?|jsx?|mjs|cjs|json|css|html|md|py|sh)$/i
 const LINE_SUFFIX = /(?::\d+){1,2}$/

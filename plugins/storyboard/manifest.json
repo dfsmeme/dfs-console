@@ -5,13 +5,63 @@
     "en": "Storyboard"
   },
   "description": {
-    "zh": "文案和一条条分镜：口播、画面描述、配图素材",
+    "zh": "文案和各个分镜：口播、画面描述、配图素材",
     "en": "The script and its panels: voiceover, visual description, supporting assets"
   },
   "icon": "layout-list",
+  "workspace": {
+    "order": 10,
+    "content": {
+      "name": {
+        "zh": "项目风格",
+        "en": "Project style"
+      },
+      "icon": "palette",
+      "params": {
+        "section": "style"
+      },
+      "items": "style"
+    }
+  },
+  "mainWindow": {
+    "name": {
+      "zh": "分镜表",
+      "en": "Storyboard"
+    }
+  },
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "items": {
+    "path": "api/items",
+    "kinds": [
+      {
+        "id": "style",
+        "name": {
+          "zh": "风格",
+          "en": "Style"
+        },
+        "icon": "palette",
+        "key": "style",
+        "params": {
+          "section": "style"
+        }
+      },
+      {
+        "id": "panel",
+        "name": {
+          "zh": "分镜",
+          "en": "Panel"
+        },
+        "icon": "layout-list",
+        "key": "panel"
+      }
+    ],
+    "uses": {
+      "path": "api/item-uses",
+      "kinds": ["asset", "style"]
+    }
+  },
   "events": {
     "path": "api/host-events"
   },
@@ -97,7 +147,7 @@
         "en": "Storyboard data model"
       },
       "summary": {
-        "zh": "一条分镜有什么、叫法、风格叠层和版本冲突规则",
+        "zh": "一个分镜有什么、叫法、风格叠层和版本冲突规则",
         "en": "What a panel holds, naming, style stack and version conflict rules"
       }
     },

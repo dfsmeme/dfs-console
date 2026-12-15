@@ -2,10 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const viewerAppCopy = bilingual({
   zh: {
-    notInstalled: '工程未安装依赖，在剪辑标签中安装后可查看',
+    notInstalled: '项目未安装依赖，在剪辑标签中安装后可查看',
     noRegister: (entry: string | number | null | undefined) => `${entry} 未调用 registerRoot()`,
-    loadFailed: (message: string | number | null | undefined) => `工程代码载入失败：${message}`,
-    openFailed: '打开工程失败',
+    loadFailed: (message: string | number | null | undefined) => `项目代码载入失败：${message}`,
+    openFailed: '打开项目失败',
     openSegment: '打开位置所在段',
     maybeRenamed: '可能已删除或重命名，放回原处后自动恢复',
     viewFile: '查看文件',

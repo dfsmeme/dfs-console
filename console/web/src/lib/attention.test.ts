@@ -25,8 +25,8 @@ describe('标题前缀', () => {
   })
 })
 
-describe('对话状态的变化', () => {
-  it('第一次读到不算变化；变成等待回应、运行完回到空闲各记一次，子对话做完不算', () => {
+describe('会话状态的变化', () => {
+  it('第一次读到不算变化；变成等待回应、运行完回到空闲各记一次，子会话做完不算', () => {
     const first = [thread('a', 'running'), thread('b', 'idle'), thread('c', 'running', 'a')]
     expect(threadChanges(null, first)).toEqual({ waiting: [], finished: [] })
     const next = [thread('a', 'waiting'), thread('b', 'idle'), thread('c', 'idle', 'a'), thread('d', 'running')]
@@ -40,7 +40,7 @@ describe('对话状态的变化', () => {
 })
 
 describe('有没有人看着', () => {
-  it('有标签页在前台，或可见的标签页正显示这个对话，就算看着', () => {
+  it('有标签页在前台，或可见的标签页正显示这个会话，就算看着', () => {
     const background = { foreground: false, visible: false, threadId: 'a' }
     expect(unattended([background], 'a')).toBe(true)
     expect(unattended([background, { foreground: true, visible: true, threadId: 'b' }], 'a')).toBe(false)

@@ -2,18 +2,10 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { useCopy } from '@dfs/ui/lib/language'
+import { saveOnEnter } from '@dfs/ui/lib/review'
 import { cn } from '@dfs/ui/lib/utils'
-import {
-  ChevronDown,
-  ChevronUp,
-  CircleCheck,
-  GalleryHorizontalEnd,
-  Layers,
-  MessageSquarePlus,
-  Plus,
-  X,
-} from 'lucide-react'
-import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
+import { ChevronDown, ChevronUp, CircleCheck, GalleryHorizontalEnd, Layers, MessageSquarePlus, X } from 'lucide-react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import { Hint } from '@/components/hint'
 import { clockSpan, clockTime, durationText } from '@/editor/timecode'
 import { XS_GHOST_AT_START, XS_LABELED_GHOST_AT_END } from '@/lib/ghost-edge'
@@ -23,12 +15,7 @@ import { occurrenceText } from '@/timeline/references'
 import { pickPanelCopy } from '../copy/pick/pick-panel'
 import { layerDepthText, type SelectedLayer, shortLocation, shownName } from './selection'
 
-export type SendState =
-  | { kind: 'idle' }
-  | { kind: 'sending' }
-  | { kind: 'composed' }
-  | { kind: 'staged' }
-  | { kind: 'failed'; error: string }
+export type SendState = { kind: 'idle' } | { kind: 'sending' } | { kind: 'saved' } | { kind: 'failed'; error: string }
 
 export type StillState = { kind: 'pending' } | { kind: 'ready' } | { kind: 'failed'; error: string }
 
@@ -49,8 +36,7 @@ export interface PickPanelProps {
   onLayer: (index: number) => void
   onMove: (delta: 1 | -1) => void
   onText: (text: string) => void
-  onSend: () => void
-  onStage: () => void
+  onSave: () => void
   onClose: () => void
 }
 
@@ -123,13 +109,7 @@ export function PickPanel(props: PickPanelProps) {
   const layer = layers[index]
   if (!layer) return null
   const panel = variant === 'panel'
-  const done = send.kind === 'composed' || send.kind === 'staged'
-
-  const onTextKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    props.onStage()
-  }
+  const done = send.kind === 'saved'
 
   const header = (
     <div className={cn('flex items-start gap-2', panel && 'border-b px-4 py-3')}>
@@ -252,7 +232,7 @@ export function PickPanel(props: PickPanelProps) {
   const sent = (
     <p className="flex items-center gap-1.5 py-2 text-success-foreground" data-testid="pick-sent">
       <CircleCheck className="size-4" />
-      {send.kind === 'staged' ? copy.staged : copy.filled}
+      {copy.saved}
     </p>
   )
 
@@ -261,7 +241,8 @@ export function PickPanel(props: PickPanelProps) {
       ref={props.textRef}
       value={text}
       onChange={(event) => props.onText(event.target.value)}
-      onKeyDown={onTextKey}
+      disabled={send.kind === 'sending'}
+      onKeyDown={(event) => saveOnEnter(event, props.onSave)}
       placeholder={copy.note}
       aria-label={copy.note}
       rows={2}
@@ -273,28 +254,16 @@ export function PickPanel(props: PickPanelProps) {
 
   const buttons = (
     <div className="flex items-center justify-end gap-2">
-      <Hint label={text.trim() ? null : copy.needNote}>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={props.onStage}
-          disabled={!text.trim() || send.kind === 'sending'}
-          data-testid="pick-stage"
-        >
-          <Plus />
-          {copy.stage}
-        </Button>
-      </Hint>
       <Hint label={!embedded ? NOT_EMBEDDED_MESSAGE() : !text.trim() ? copy.needNote : null}>
         <Button
           size="sm"
-          onClick={props.onSend}
+          onClick={props.onSave}
           disabled={!embedded || !text.trim()}
           loading={send.kind === 'sending'}
           data-testid="pick-send"
         >
           <MessageSquarePlus />
-          {copy.fill}
+          {copy.save}
         </Button>
       </Hint>
     </div>

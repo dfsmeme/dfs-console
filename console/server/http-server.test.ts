@@ -336,7 +336,7 @@ describe('项目', () => {
     expect(listed[0].openedAt).toBeGreaterThan(0)
   })
 
-  it('没有视频工程的目录也能加、能打开', async () => {
+  it('没有视频项目的目录也能加、能打开', async () => {
     const { cookie } = await pair()
     const plain = join(c.root, 'plain')
     mkdirSync(plain)
@@ -354,7 +354,7 @@ describe('项目', () => {
     expect(existsSync(missing)).toBe(false)
   })
 
-  it('移除：停掉插件，不删文件；再加回来对话还在', async () => {
+  it('移除：停掉插件，不删文件；再加回来会话还在', async () => {
     const { cookie } = await pair()
     const { id } = await openProject(cookie)
     c.db
@@ -426,18 +426,20 @@ describe('插件转发', () => {
     expect(id).toBeTruthy()
   })
 
-  it('转发 WebSocket，同样去掉会话 Cookie', async () => {
+  it('转发 WebSocket，同样去掉会话 Cookie，带上这台设备（页面伪造的设备头不算）', async () => {
     const { cookie } = await pair()
     const { id } = await openProject(cookie)
+    const device = (c.db.prepare('SELECT id FROM devices').get() as { id: string }).id
     const socket = await connectWebSocket(`${c.origin}/projects/${id}/plugins/echo/ws`, {
       cookie: `a=1; ${cookie}`,
       origin: c.origin,
+      'x-dfs-device-id': 'forged',
     })
     expect(socket.status).toBe(101)
     socket.send('你好')
-    expect(await socket.next()).toBe('回声：你好｜cookie=a=1')
+    expect(await socket.next()).toBe(`回声：你好｜cookie=a=1｜device=${device}`)
     socket.send('再来')
-    expect(await socket.next()).toBe('回声：再来｜cookie=a=1')
+    expect(await socket.next()).toBe(`回声：再来｜cookie=a=1｜device=${device}`)
     socket.close()
   })
 

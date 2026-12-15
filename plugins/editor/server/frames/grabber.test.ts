@@ -165,7 +165,7 @@ describe('截帧前打包', () => {
     const frames = grabber()
     const failure: WorkerFailure = {
       kind: 'bundle',
-      message: '工程代码打包失败',
+      message: '项目代码打包失败',
       problems: [{ file: 'src/Root.tsx', line: 3, column: 1, message: 'Unexpected "<"' }],
     }
     await frames.grab({ composition: null, targets: [{ frame: 0 }] })
@@ -179,7 +179,7 @@ describe('截帧前打包', () => {
     await frames.close()
   })
 
-  it('工程没装依赖时不起进程，直接说明', async () => {
+  it('项目没装依赖时不起进程，直接说明', async () => {
     missing = ['@remotion/cli', 'remotion']
     const result = await grabber().grab({ composition: null, targets: [{ frame: 0 }] })
     expect(result).toEqual({

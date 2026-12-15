@@ -40,7 +40,7 @@ function labels<A extends string>(groups: { action: A; label: string }[][]) {
   return Object.fromEntries(groups.flat().map((entry) => [entry.action, entry.label]))
 }
 
-describe('对话里的右键菜单', () => {
+describe('会话里的右键菜单', () => {
   it('负责人发的消息：复制、填进输入框；输入框有字时写明接在后面', () => {
     expect(actions(messageMenuModel('改一下', false))).toEqual([['copy', 'fill']])
     expect(labels(messageMenuModel('改一下', false)).fill).toBe('填入输入框')

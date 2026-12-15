@@ -36,7 +36,7 @@ describe('分镜给助手的流程和目录、skill', () => {
     expect(parsed.ok).toBe(true)
     expect([...guide].length).toBeLessThan(1600)
     expect(guide).toContain('## 分镜数据模型')
-    expect(guide).toContain('第 4 条')
+    expect(guide).toContain('第 4 个分镜')
     const declared = (manifest?.stages ?? []).map((stage) => stage.skill)
     expect(declared).toEqual(['storyboard-rough'])
     for (const name of declared) expect(skills).toHaveProperty(name as string)

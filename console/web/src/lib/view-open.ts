@@ -160,8 +160,6 @@ export function viewLinkOf(href: string | undefined, origin: string, facts: View
   }
   const tab = query.get(TAB_QUERY)
   if (!tab || !isViewTab(tab)) return null
-  const plugin = windowPlugin(tab)
-  const window = tab.length > plugin.length ? tab.slice(plugin.length + WINDOW_SEPARATOR.length) : null
   const key = query.get(TAB_KEY_QUERY)
   let project: string | null | undefined
   if (resolved.kind === 'thread') project = facts.projectOfThread(resolved.threadId)
@@ -170,9 +168,15 @@ export function viewLinkOf(href: string | undefined, origin: string, facts: View
   if (project === undefined) return { request: null, problem: null }
   if (project === null) return { request: null, problem: MISSING_THREAD() }
   return {
-    request: { plugin, ...(window ? { window } : {}), project, ...withParams, ...(key ? { key } : {}) },
+    request: { ...windowAddress(tab), project, ...withParams, ...(key ? { key } : {}) },
     problem: missingProject(project, facts) ?? badParams,
   }
+}
+
+export function windowAddress(tab: string) {
+  const plugin = windowPlugin(tab)
+  const window = tab.length > plugin.length ? tab.slice(plugin.length + WINDOW_SEPARATOR.length) : null
+  return { plugin, ...(window ? { window } : {}) }
 }
 
 export function openTargetOf(

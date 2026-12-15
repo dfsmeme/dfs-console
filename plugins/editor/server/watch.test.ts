@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { batchAfterQuiet, isSourceFile, type Watching, watchSources, watchTree } from './watch.ts'
 
-describe('哪些文件算工程代码', () => {
+describe('哪些文件算项目代码', () => {
   it.each([
     'src/Root.tsx',
     'src/chapters/c3.tsx',
@@ -76,7 +76,7 @@ function nextChange(collected: string[][], timeoutMs = 3000) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 150))
 
-describe('监听工程目录', () => {
+describe('监听项目目录', () => {
   let dir: string
   let watching: Watching | null = null
 

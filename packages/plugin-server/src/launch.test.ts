@@ -7,7 +7,7 @@ afterEach(() => {
 })
 
 describe('启动', () => {
-  it('平常跑主服务，工作台要删工程时只跑删除服务', async () => {
+  it('平常跑主服务，工作台要删项目时只跑删除服务', async () => {
     const ran: string[] = []
     const main = async () => ran.push('main')
     const deleteOnly = async () => ran.push('delete-only')

@@ -54,8 +54,8 @@ function seed() {
   return { data, cache, neighbour }
 }
 
-describe('删除工程时剪辑这边', () => {
-  it('确认框里不列；删掉这个工程的几份目录，别的工程的不动', async () => {
+describe('删除项目时剪辑这边', () => {
+  it('确认框里不列；删掉这个项目的几份目录，别的项目的不动', async () => {
     const { data, cache, neighbour } = seed()
     const checked = await editorProjectDelete(source, request('check'))
     expect(checked).toEqual({ blocked: null, deletes: [], keeps: [], failures: [] })
@@ -67,7 +67,7 @@ describe('删除工程时剪辑这边', () => {
     expect(existsSync(neighbour)).toBe(true)
   })
 
-  it('正在出片时不删；别的工程的请求不理', async () => {
+  it('正在出片时不删；别的项目的请求不理', async () => {
     const { data } = seed()
     rendering = '第 3 轮'
     expect((await editorProjectDelete(source, request('apply'))).blocked).toBe('剪辑正在出片（第 3 轮），请先停止')
@@ -78,7 +78,7 @@ describe('删除工程时剪辑这边', () => {
     expect(existsSync(data)).toBe(true)
   })
 
-  it('项目目录不在了也找得到用过的工程目录', () => {
+  it('项目目录不在了也找得到用过的项目目录', () => {
     const data = source.dataDirFor(source.repoDir)
     recordEngineDirs(data, ['remotion'])
     recordEngineDirs(data, ['remotion', 'r3'])

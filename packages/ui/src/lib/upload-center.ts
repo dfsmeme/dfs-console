@@ -3,6 +3,7 @@ import {
   type CreateUploadBatchResponse,
   copyOf,
   UPLOAD_OFFSET_HEADER,
+  UPLOAD_SENDER_HEADER,
   type UploadBatchesResponse,
   type UploadBatchItemsResponse,
   type UploadBatchSummary,
@@ -60,6 +61,7 @@ export interface UploadSnapshot {
   moving: boolean
   error: string | null
   resumable: readonly string[]
+  sender: string | null
 }
 
 export type ResumeOutcome = { ok: true; matched: number } | { ok: false }
@@ -90,9 +92,24 @@ export interface UploadCenterOptions {
   live?: boolean
   desktop?: DfsUploadsApi | null
   handles?: HandleStore | null
+  sender?: string
 }
 
 class NetworkError extends Error {}
+
+const SENDER_KEY = 'dfs-upload-sender'
+
+function pageSender() {
+  try {
+    const saved = sessionStorage.getItem(SENDER_KEY)
+    if (saved) return saved
+    const fresh = crypto.randomUUID()
+    sessionStorage.setItem(SENDER_KEY, fresh)
+    return fresh
+  } catch {
+    return crypto.randomUUID()
+  }
+}
 
 type PatchOutcome = { kind: 'response'; body: UploadPatchResponse } | { kind: 'aborted' }
 
@@ -182,11 +199,13 @@ export class UploadCenter {
   readonly #handles: HandleStore | null
   #resumable = new Set<string>()
   #handlesLoaded: Promise<void> | null = null
+  readonly #sender: string
 
   constructor(options: UploadCenterOptions) {
     this.#base = options.base
     this.#ensure = options.ensure ?? (async () => {})
     const live = options.live !== false && typeof window !== 'undefined'
+    this.#sender = options.sender ?? (live ? pageSender() : crypto.randomUUID())
     this.#desktop = options.desktop !== undefined ? options.desktop : live ? desktopUploads() : null
     this.#handles = this.#desktop
       ? null
@@ -198,7 +217,7 @@ export class UploadCenter {
     this.#snapshot = this.#build()
     if (live) {
       this.#start()
-      void this.refresh()
+      if (!options.ensure) void this.refresh()
     }
   }
 
@@ -244,7 +263,9 @@ export class UploadCenter {
       event.preventDefault()
       event.returnValue = copyOf(uploadCenterCopy).leaveWhileUploading
     })
-    window.addEventListener('focus', () => void this.refresh())
+    window.addEventListener('focus', () => {
+      if (this.#loaded || this.#wantsSocket()) void this.refresh()
+    })
   }
 
   watch() {
@@ -340,6 +361,7 @@ export class UploadCenter {
       moving: this.#moving,
       error: this.#error,
       resumable: [...this.#resumable],
+      sender: this.#device ? `${this.#device}#${this.#sender}` : null,
     }
   }
 
@@ -769,6 +791,7 @@ export class UploadCenter {
       entry.xhr = xhr
       xhr.open('PATCH', this.#url(ASSET_API.upload(entry.local.id)))
       xhr.setRequestHeader(UPLOAD_OFFSET_HEADER, String(offset))
+      xhr.setRequestHeader(UPLOAD_SENDER_HEADER, this.#sender)
       xhr.responseType = 'json'
       const started = performance.now()
       xhr.upload.onprogress = (event) => {

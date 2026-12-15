@@ -25,8 +25,11 @@ import type { AnyComposition } from '@/remotion/internals'
 import { notePublicChange, setStaticBase } from '@/remotion/static-files'
 import { useRenderAction } from '@/renders/render-button'
 import { remotionTarget, renderComposition } from '@/renders/renders'
+import { type FinderView, finderActions } from '@/timeline/desk-finder'
+import { missPlace, usePlaceRequest } from '@/timeline/place-request'
 import type { ProjectInfo } from '../../../shared/api'
 import { editorCopy } from '../copy/editor/editor'
+import { focusCopy } from '../copy/timeline/focus'
 import { CompileErrorOverlay } from './compile-error-overlay'
 import { useCompileErrors } from './compile-errors'
 import { type SelectionNotice, useCompositionSelection } from './compositions'
@@ -116,12 +119,20 @@ export function Editor({
     setNotingState(next)
     if (next) setPickingState(false)
   }, [])
+  const words = useCopy(focusCopy)
+  const [finder, setFinder] = useState<FinderView | null>(null)
+  const request = usePlaceRequest()
+  useEffect(() => {
+    const wanted = request?.composition
+    if (wanted && wanted !== selected?.id && compositions.some(({ id }) => id === wanted)) select(wanted)
+    else if (wanted && selected && settled && !compositions.some(({ id }) => id === wanted)) missPlace()
+  }, [request, compositions, selected, settled, select])
   const hint = versionHint(project)
 
   useServerEvent('source', scheduleHotRecheck)
 
   useServerEvent('public', (event) => {
-    recheckLocalCacheFiles(notePublicChange(event.files))
+    recheckLocalCacheFiles(notePublicChange(event.files, event.sourceChanged))
   })
 
   const settings = useEditorSettings()
@@ -163,12 +174,12 @@ export function Editor({
     })
   if (notice)
     hints.push({ key: 'notice', text: noticeText(notice), title: noticeText(notice), testId: 'composition-notice' })
-  const actions: HeaderAction[] = []
+  const actions: HeaderAction[] = selected && resolved?.status === 'ready' ? finderActions(words, setFinder) : []
   if (compression && compression.total > 0)
     actions.push({
       kind: 'toggle',
       id: 'original',
-      rank: 4,
+      rank: 6,
       icon: <ScanEye />,
       label: original ? copy.viewingSource : copy.viewSource,
       menuLabel: copy.viewSource,
@@ -241,6 +252,8 @@ export function Editor({
         onPickingChange={setPicking}
         noting={noting}
         onNotingChange={setNoting}
+        finder={finder}
+        onFinder={setFinder}
       />
     )
   }

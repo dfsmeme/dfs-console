@@ -81,7 +81,7 @@ async function listen(
   )
 }
 
-describe('HyperFrames 工程的压缩版', () => {
+describe('HyperFrames 项目的压缩版', () => {
   it('只压工程里的素材，跳过依赖、输出和点开头的目录，压好了按目录推版本', async () => {
     write('assets/a.png')
     write('node_modules/x/b.png')
@@ -98,7 +98,12 @@ describe('HyperFrames 工程的压缩版', () => {
       files: { 'assets/a.png': version },
     })
     frame.noteChanged(['index.html'])
-    expect(events.at(-1)).toEqual({ type: 'frame-public', dir: 'hf', files: { 'index.html': version + 1 } })
+    expect(events.at(-1)).toEqual({
+      type: 'frame-public',
+      dir: 'hf',
+      sourceChanged: true,
+      files: { 'index.html': version + 1 },
+    })
   })
 
   it('外层页面取文件：带版本给压缩版，?orig 给原文件，点开头的和出目录的不给', async () => {

@@ -2,10 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const designAgentText = bilingual({
   zh: {
-    k17: (v0: unknown, id: unknown, v2: unknown) => `—— 第 ${v0} 条分镜 ${id}${v2} ——`,
+    k17: (v0: unknown, id: unknown, v2: unknown) => `—— 第 ${v0} 个分镜 ${id}${v2} ——`,
     k16: (v0: unknown) => `配图素材：${v0}`,
-    k15: '请在镜头表里给这几条分镜设计镜头，先读 skill『做设计』（shotlist-design）：',
-    k14: '只设计落在这几条里的镜头；镜头表里已有的先读再改。',
+    k15: '请在镜头表里给这几个分镜设计镜头，先读 skill『做设计』（shotlist-design）：',
+    k14: '只设计落在这几个分镜里的镜头；镜头表里已有的先读再改。',
     k13: (what: unknown) => `${what}（暂无）`,
     k9: (name: unknown) => `「${name}」`,
     k8: (voice: unknown) => `口播：${voice}`,

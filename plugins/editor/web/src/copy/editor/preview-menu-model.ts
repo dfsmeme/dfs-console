@@ -2,10 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const previewMenuCopy = bilingual({
   zh: {
-    cantNote: '此处无法批注',
+    cantNote: '此处无法添加意见',
     needPoint: '需在画面上右键或长按以确定位置',
     pickHere: '选中此处',
-    addNote: '添加批注',
+    addNote: '添加意见',
     pause: '暂停',
     play: '播放',
     copyTime: '复制当前时间',

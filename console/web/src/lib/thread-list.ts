@@ -101,8 +101,31 @@ export function threadListModel(input: ThreadListInput): ThreadListModel {
   return { pinned, drafts, recent, older, archived }
 }
 
+export type ThreadScope = 'all' | 'pinned' | 'archivedOnly'
+
+export function scopeThreads(model: ThreadListModel, scope: ThreadScope, query: string): ThreadListModel {
+  const keyword = query.trim().toLowerCase()
+  const matches = (text: string) => text.toLowerCase().includes(keyword)
+  const nodeMatches = (node: ThreadNode) =>
+    matches(node.thread.title) || descendantsOf(node).some((t) => matches(t.title))
+  const all = scope === 'all'
+  return {
+    pinned: scope !== 'archivedOnly' ? model.pinned.filter(nodeMatches) : [],
+    recent: all ? model.recent.filter(nodeMatches) : [],
+    older: all ? model.older.filter(nodeMatches) : [],
+    drafts: all ? model.drafts.filter((d) => matches(d.snippet)) : [],
+    archived: scope === 'archivedOnly' ? model.archived.filter((t) => matches(t.title)) : [],
+  }
+}
+
 export function isEmptyList(model: ThreadListModel) {
-  return !model.pinned.length && !model.drafts.length && !model.recent.length && !model.archived.length
+  return (
+    !model.pinned.length &&
+    !model.drafts.length &&
+    !model.recent.length &&
+    !model.older.length &&
+    !model.archived.length
+  )
 }
 
 export function heldActedAt(held: ReadonlyMap<string, number> | null): ((thread: ThreadSummary) => number) | undefined {

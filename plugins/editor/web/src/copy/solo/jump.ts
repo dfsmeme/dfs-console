@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const jumpCopy = bilingual({
   zh: {
     cantOpenCode: (path: string | number | null | undefined) =>
-      `剪辑无法打开代码文件 ${path}：剪辑仅定位片中的视频、音频和图片，代码请在对话中交给助手`,
+      `剪辑无法打开代码文件 ${path}：剪辑仅定位片中的视频、音频和图片，代码请在会话中交给助手`,
     andMore: (unknownCount: string | number | null | undefined) => ` 等 ${unknownCount} 个`,
     badParams: (value: string | number | null | undefined, more: string | number | null | undefined) =>
       `无法识别定位参数 ${value}${more}：剪辑仅支持 file（工程内文件路径）、use（时间线片段）和 shot（分镜镜头 ID）`,

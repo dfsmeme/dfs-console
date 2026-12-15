@@ -12,9 +12,9 @@ import { useState } from 'react'
 import { postRevert } from '@/lib/api'
 import type { PanelView, StoryboardState, UnreadView, WriteResponse } from '../../../shared/api'
 import { panelSideCopy } from '../copy/board/panel-side'
-import { type CellKey, type Cells, isEditing, saveCell } from './cell-edit'
+import { type CellKey, type Cells, saveCell } from './cell-edit'
 import type { Comment } from './comments'
-import { type FoundPanel, linesOfText, neighbour, voiceOf } from './format'
+import { type FoundPanel, linesOfText, neighbour, panelCode, voiceOf } from './format'
 import { Materials } from './materials'
 import type { PanelShots } from './shot-ranges'
 import { ShotsLink } from './shots-link'
@@ -129,10 +129,9 @@ function PanelName({ found, disabled, write }: { found: FoundPanel; disabled: bo
     stop: () => setEditing(null),
     save: (key, text, version) => saveCell(write, key, text, version),
   }
-  const named = Boolean(panel.name) || isEditing(cells, panel.id, 'name')
   return (
     <>
-      <span className="shrink-0 tabular-nums">{named ? at + 1 : copy.panel(at + 1)}</span>
+      <span className="shrink-0 tabular-nums">{panelCode(at)}</span>
       <span className="flex min-w-0 flex-1" data-testid="panel-name">
         <EditCell
           id={panel.id}
@@ -159,7 +158,7 @@ export function PanelSide({
   state,
   shots,
   disabled,
-  composing,
+
   write,
   run,
   onOpen,
@@ -167,7 +166,7 @@ export function PanelSide({
   onDesign,
   onClose,
   onComment,
-  onSend,
+
   onTakes,
   sinceSeen,
 }: {
@@ -175,15 +174,15 @@ export function PanelSide({
   state: StoryboardState
   shots: PanelShots | null
   disabled: boolean
-  composing: boolean
+
   write: BoardWrite
   run: (action: () => Promise<WriteResponse>) => Promise<WriteResponse | null>
   onOpen: (panel: string) => void
   onAdd: (after: string) => void
   onDesign: () => void
   onClose: () => void
-  onComment: (comment: Omit<Comment, 'id'>) => void
-  onSend: (comment: Omit<Comment, 'id'>) => Promise<boolean>
+  onComment: (comment: Omit<Comment, 'id'>) => Promise<boolean>
+
   onTakes: (scope: TakeScope) => void
   sinceSeen: UnreadView | null
 }) {
@@ -263,14 +262,7 @@ export function PanelSide({
           ))}
         </ul>
       ) : null}
-      <CommentBox
-        target={panel.id}
-        label={copy.thisPanel}
-        composing={composing}
-        onComment={onComment}
-        onSend={onSend}
-        onDone={() => {}}
-      />
+      <CommentBox target={panel.id} label={copy.thisPanel} onComment={onComment} onDone={() => {}} />
       <Section title={copy.content} testId="side-content">
         <VersionText versions={versions} viewing={viewing} />
         <Field

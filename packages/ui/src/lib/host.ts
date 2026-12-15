@@ -1,4 +1,6 @@
 import {
+  CITATION_AVAILABILITY,
+  CITE,
   COMPOSE_SENT,
   type ComposeSent,
   copyOf,
@@ -12,20 +14,26 @@ import {
   parseHostMessage,
   parseHostResponse,
   REF_DROPPED,
+  REVIEW_CHANGED,
+  type ReviewMark,
   VIEW_COMPOSE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_PARAMS,
+  VIEW_REVIEW,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
+  VIEW_WINDOW_BAR,
   type ViewComposeRequest,
   type ViewOpenRequest,
   type ViewParams,
   type ViewRequest,
+  type ViewReviewRequest,
   type ViewTheme,
 } from '@dfs/contracts'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
+import { citationReceiver } from './citation'
 import { createModalStack } from './host-modal'
 import { followHostLocale } from './language'
 import { pluginId, pluginNames } from './plugin-page'
@@ -44,11 +52,58 @@ export type ComposeParams = ViewComposeRequest['params']
 let hostTheme: ViewTheme | null = null
 let hostContext: HostContextChanged['params'] | null = null
 const contextListeners = new Set<(params: HostContextChanged['params']) => void>()
+const reviewListeners = new Set<(marks: ReviewMark[]) => void>()
+
+export function onReviewChanged(listener: (marks: ReviewMark[]) => void) {
+  reviewListeners.add(listener)
+  if (embedded) void reviewInHost({ kind: 'subscribe' }).catch(() => {})
+  return () => {
+    reviewListeners.delete(listener)
+  }
+}
+
+export async function reviewInHost(params: ViewReviewRequest['params']) {
+  if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
+  const response = await requestHost({ method: VIEW_REVIEW, id: nextId(), params })
+  if (!('result' in response)) throw new Error(response.error.message)
+  if (!('count' in response.result)) throw new Error(copyOf(hostCopy).silent)
+  return response.result
+}
+
 const themeListeners = new Set<() => void>()
 const sentListeners = new Set<(params: ComposeSent['params']) => void>()
 const contextSentListeners = new Set<(params: ModelContextSent['params']) => void>()
 const shownListeners = new Set<() => void>()
 const hiddenListeners = new Set<() => void>()
+let cite: ReturnType<typeof citationReceiver> | null = null
+
+export function useCitation(handler: (() => void) | null) {
+  const current = useRef(handler)
+  useLayoutEffect(() => {
+    current.current = handler
+  }, [handler])
+  const enabled = handler !== null
+  useLayoutEffect(() => {
+    if (!embedded || !enabled) return
+    const registration = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+    const notify = (enabled: boolean) =>
+      window.parent.postMessage(
+        { method: CITATION_AVAILABILITY, params: { registration, enabled } },
+        window.location.origin,
+      )
+    const receive = citationReceiver(registration, () => current.current?.())
+    cite = receive
+    const unsubscribe = onHostContext(() => notify(true))
+    return () => {
+      unsubscribe()
+      if (cite === receive) cite = null
+      notify(false)
+    }
+  }, [enabled])
+}
+
 const viewParamsListeners = new Set<(params: ViewParams) => void>()
 let unclaimedViewParams: ViewParams | null = null
 const pending = new Map<string, (response: HostResponse) => void>()
@@ -66,6 +121,14 @@ window.addEventListener('message', (event) => {
     return
   }
   const message = parseHostMessage(event.data)
+  if (message?.method === CITE) {
+    cite?.(message.params)
+    return
+  }
+  if (message?.method === REVIEW_CHANGED) {
+    for (const listener of reviewListeners) listener(message.params.marks)
+    return
+  }
   if (message?.method === REF_DROPPED) {
     refDropped(message.params.token)
     return
@@ -119,6 +182,26 @@ export function onHostContext(listener: (params: HostContextChanged['params']) =
   return () => {
     contextListeners.delete(listener)
   }
+}
+
+function subscribeWindowBar(listener: () => void) {
+  contextListeners.add(listener)
+  return () => {
+    contextListeners.delete(listener)
+  }
+}
+
+export function useWindowBar() {
+  const bar = useSyncExternalStore(subscribeWindowBar, () => hostContext?.windowBar ?? null)
+  const enabled = bar !== null
+  useEffect(() => {
+    if (!enabled) return
+    const notify = (value: boolean) =>
+      window.parent.postMessage({ method: VIEW_WINDOW_BAR, params: { enabled: value } }, window.location.origin)
+    notify(true)
+    return () => notify(false)
+  }, [enabled])
+  return bar
 }
 
 export function onViewParams(listener: (params: ViewParams) => void) {

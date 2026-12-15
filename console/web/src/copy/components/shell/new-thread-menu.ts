@@ -2,12 +2,11 @@ import { bilingual } from '@dfs/contracts'
 
 export const newThreadMenuCopy = bilingual({
   zh: {
-    newThread: '新对话',
-    chooseProject: '选择工程',
+    newThread: '新会话',
+    chooseProject: '选择项目',
     loading: '正在读取…',
-    noProjects: '暂无工程',
+    noProjects: '暂无项目',
     allProjects: '全部项目',
-    newThreadIn: (project: string) => `新对话 · ${project}`,
   },
   en: {
     newThread: 'New chat',
@@ -15,6 +14,5 @@ export const newThreadMenuCopy = bilingual({
     loading: 'Loading…',
     noProjects: 'No projects yet',
     allProjects: 'All projects',
-    newThreadIn: (project: string) => `New chat · ${project}`,
   },
 })

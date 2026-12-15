@@ -107,7 +107,7 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(motions).toMatch(/没点名时不去用效果库/)
   })
 
-  it('接力：接缝写哪一块穿过去、不写整页换场，长动效只写一路留着的；自查查同名的块和接缝串；样板和子对话定下名字', () => {
+  it('接力：接缝写哪一块穿过去、不写整页换场，长动效只写一路留着的；自查查同名的块和接缝串；样板和子会话定下名字', () => {
     const design = skills['shotlist-design'] ?? ''
     const motions = section(design, '动效')
     expect(motions).toMatch(/接缝的动效写哪一块穿过去[^\n]*data-name[^\n]*同一个 data-name/)
@@ -134,7 +134,7 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(section(skills['shotlist-animatic'] ?? '', '从哪做到哪')).toMatch(/最后一个有标记的镜头的下一个起/)
   })
 
-  it('一次交来很多条时先切整片、写长动效、做样板停下，再按连续的镜头分组派子对话，最后补交界的接缝', () => {
+  it('一次交来很多条时先切整片、写长动效、做样板停下，再按连续的镜头分组派子会话，最后补交界的接缝', () => {
     const many = section(skills['shotlist-design'] ?? '', '一次交来很多条时')
     expect(many).toContain('超过 6 条')
     expect(many).toMatch(/先把交来的整段切成镜头（只定对着哪几句，不画关键帧），写好跨几个镜头的长动效/)

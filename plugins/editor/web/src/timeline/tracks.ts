@@ -20,17 +20,27 @@ export interface TimelineItem {
   muted: boolean
   sound: boolean
   fileLength?: number
+  line?: LineMark
+  note?: string[]
+}
+
+export interface LineMark {
+  id: string
+  text: string
+  panel: string
+  number: number
 }
 
 export type MediaLength = (src: string | null) => number | null
 
-export type TrackKind = ItemKind
+export type TrackKind = ItemKind | 'narration'
 
 export interface Track {
   id: string
-  kind: ItemKind
+  kind: TrackKind
   label: string
   items: TimelineItem[]
+  jumps?: boolean
 }
 
 export interface Spanned {
@@ -43,6 +53,7 @@ export const DEFAULT_KINDS: readonly ItemKind[] = ['video', 'audio']
 export const ALL_KINDS: readonly ItemKind[] = ['video', 'audio', 'image', 'sequence']
 
 export const KIND_NAME: Record<TrackKind, LocalizedText> = {
+  narration: bothOf(tracksCopy, 'narration'),
   sequence: bothOf(tracksCopy, 'text'),
   image: bothOf(tracksCopy, 'image'),
   video: bothOf(tracksCopy, 'video'),
@@ -51,6 +62,9 @@ export const KIND_NAME: Record<TrackKind, LocalizedText> = {
 
 export const UNNAMED_SEQUENCE = 'Sequence'
 export const SOUND_SUFFIX = '#sound'
+export const SPOKEN_MARK = '#line:'
+export const REST_MARK = '#rest:'
+const PIECE = /#(?:line|rest):[^#]*$/
 const PANEL_EDGE_FRAMES = 1
 const OVERLAP_EPSILON = 1e-6
 
@@ -112,8 +126,9 @@ function soundOf(video: TimelineItem): TimelineItem {
   return { ...video, key: `${video.key}${SOUND_SUFFIX}`, kind: 'audio', sound: true }
 }
 
-export function referenceKey(item: Spanned) {
-  return item.key.endsWith(SOUND_SUFFIX) ? item.key.slice(0, -SOUND_SUFFIX.length) : item.key
+export function referenceKey(item: Pick<Spanned, 'key'>) {
+  const key = item.key.replace(PIECE, '')
+  return key.endsWith(SOUND_SUFFIX) ? key.slice(0, -SOUND_SUFFIX.length) : key
 }
 
 function mergeImages(images: readonly { parentKey: string | null; item: TimelineItem }[]): TimelineItem[] {
@@ -192,7 +207,7 @@ export function packTracks(items: readonly TimelineItem[], kinds: readonly ItemK
       tracks.push({
         id: `${kind}-${index + 1}`,
         kind,
-        label: `${localized(KIND_NAME[kind])} ${index + 1}`,
+        label: localized(KIND_NAME[kind]),
         items: lane,
       })
     })

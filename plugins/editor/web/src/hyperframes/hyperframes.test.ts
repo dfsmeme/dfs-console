@@ -68,12 +68,12 @@ describe('时间线', () => {
   })
 
   it('自己的场是分镜的段：按先后排、画到下一段开头；没有 ID 的小元素收进所属的段', () => {
-    const { panels, rows } = frameTracks(timeline, parseFacts({ caps: { track: 'captions' } }))
+    const { panels, all } = frameTracks(timeline, parseFacts({ caps: { track: 'captions' } }))
     expect(panels).toEqual([
       { code: 'a', note: '另有 40 个小元素', from: 0, to: 300 },
       { code: 'b', note: '标签：第二段', from: 300, to: 600 },
     ])
-    expect(rows.flatMap((row) => row.items)).toHaveLength(5)
+    expect(all.flatMap((track) => track.items)).toHaveLength(5)
   })
 
   it('主时间线上有 shot: 标签时按标签认镜头：一个到下一个标签、最后一个到片尾，场不再上标尺', () => {
@@ -93,14 +93,16 @@ describe('时间线', () => {
 
   it('字幕写它的字，片段和声音分行，重叠的另起一行', () => {
     const facts = parseFacts({ caps: { track: 'captions' }, c1: { text: ' 难怪  都说 ', track: 'captions' }, bad: 1 })
-    const { rows } = frameTracks(timeline, facts)
-    expect(rows.map(({ kind, items }) => [kind, items.map(({ label }) => label)])).toEqual([
-      ['captions', ['难怪 都说', 'c2']],
-      ['video', ['v1']],
-      ['video', ['v2']],
-      ['audio', ['voice']],
+    const { all } = frameTracks(timeline, facts)
+    expect(all.map(({ label, items }) => [label, items.map((item) => item.label)])).toEqual([
+      ['视频', ['v1']],
+      ['视频', ['v2']],
+      ['声音', ['voice']],
+      ['字幕', ['难怪 都说', 'c2']],
     ])
-    expect(rows[1]?.items[0]).toMatchObject({ from: 0, to: 120, parent: 'a', detail: ['文件：v 1.mp4', 'ID：v1'] })
+    expect(all[0]?.items[0]).toMatchObject({ from: 0, to: 120 })
+    expect(all[3]).toMatchObject({ kind: 'sequence', jumps: true })
+    expect(all[3]?.items[0]?.note).toEqual(['ID：c1'])
     expect(clipIds(timeline)).toContain('voice')
   })
 })
@@ -169,7 +171,7 @@ describe('时间线上的素材块', () => {
       ],
     })
     if (!timeline) throw new Error('解析不出来')
-    const { tracks, rows } = frameTracks(timeline, new Map(), [], {
+    const { tracks } = frameTracks(timeline, new Map(), [], {
       relOf: (url) => (url?.startsWith('u:') ? url.slice(2) : null),
       tags: [tag({ tag: 'video', id: 'screen', src: 'a/screen.mp4', muted: true, line: 9 }), tag({ src: 'a/bgm.mp3' })],
       lengthOf: (path) => (path === 'a/bgm.mp3' ? 8 : null),
@@ -200,12 +202,6 @@ describe('时间线上的素材块', () => {
     expect(items.find((item) => item.label === 'dyn')).toMatchObject({ src: null, at: null })
     expect(items.find((item) => item.label === 'logo')).toMatchObject({ kind: 'image', media: null })
     expect(items.some((item) => item.src === 'a/dot.png')).toBe(false)
-    expect(rows.flatMap((row) => row.items).find((entry) => entry.key === '/screen')?.detail).toEqual([
-      '文件：a/screen.mp4',
-      'ID：screen',
-      '代码：hf/index.html:9',
-      '静音',
-    ])
   })
 })
 
@@ -249,7 +245,7 @@ describe('出错', () => {
   })
 
   it('版本不一致才写两边', () => {
-    expect(versionNote({ project: ['0.10.4'], editor: '0.10.6' })).toBe('工程 0.10.4 · 剪辑 0.10.6')
+    expect(versionNote({ project: ['0.10.4'], editor: '0.10.6' })).toBe('项目 0.10.4 · 剪辑 0.10.6')
     expect(versionNote({ project: ['0.10.6'], editor: '0.10.6' })).toBeNull()
     expect(versionNote({ project: [], editor: '0.10.6' })).toBeNull()
   })

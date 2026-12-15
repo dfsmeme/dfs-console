@@ -7,6 +7,7 @@ import {
   type AssetBrief,
   AssetBriefsResponse,
   AssetContent,
+  AssetWords,
   copyOf,
   EFFECTS_API,
   EffectId,
@@ -122,6 +123,15 @@ export class LibraryClient {
       return { ok: true, error: null, assets }
     } catch (error) {
       return { ok: false, error: copyOf(hostClientCopy).assetsFailed((error as Error).message), assets: {} }
+    }
+  }
+
+  async words(id: string): Promise<AssetWords> {
+    if (!this.available) return []
+    try {
+      return AssetWords.parse(await this.#host.json(ASSET_API.words(id)))
+    } catch {
+      return []
     }
   }
 

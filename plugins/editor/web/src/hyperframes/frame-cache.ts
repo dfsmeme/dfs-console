@@ -1,4 +1,4 @@
-import { frameEvent, subscribeServerEvents } from '@/lib/api'
+import { fetchVideoVersions, frameEvent, subscribeServerEvents } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
 import {
   type LocalCacheSite,
@@ -39,10 +39,12 @@ let started: { dir: string; versions: Promise<FrameVersions> } | null = null
 
 async function start(slug: string, dir: string, projectId: string, settings: EditorSettings | null) {
   const versions = new FrameVersions()
-  const published = await frameEvent('frame-public', dir, PUBLIC_WAIT_MS)
+  const [published, videos] = await Promise.all([frameEvent('frame-public', dir, PUBLIC_WAIT_MS), fetchVideoVersions()])
   if (published) versions.note(published.files)
+  versions.note(videos)
   subscribeServerEvents((event) => {
-    if (event.type === 'frame-public' && event.dir === dir) recheckLocalCacheFiles(versions.note(event.files))
+    if (event.type === 'frame-public' && event.dir === dir)
+      recheckLocalCacheFiles(versions.note(event.files, event.sourceChanged))
   })
   await startLocalCache(frameCacheSite(slug, projectId, versions), settings)
   void readLocalCacheFiles().catch(() => null)

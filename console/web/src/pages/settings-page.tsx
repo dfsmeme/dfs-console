@@ -324,7 +324,9 @@ export function SettingsPage() {
     ) : state.kind === 'loading' ? (
       <LoadingArea title={copy.loading} className="h-full" data-settings-loading />
     ) : (
-      <SettingsPageContainer wide={state.kind === 'ready' && state.section.panel === 'about'}>
+      <SettingsPageContainer
+        wide={state.kind === 'ready' && (state.section.panel === 'about' || state.section.panel === 'updates')}
+      >
         {state.kind === 'ready' ? <Panel section={state.section} snapshot={snapshot} devices={devices} /> : null}
         {missing ? <p className="text-muted-foreground">{copy.noSection}</p> : null}
       </SettingsPageContainer>

@@ -54,7 +54,7 @@ describe('从素材库跳回工程里用它的地方', () => {
     expect(findFileUse(chineseTracks, files, decoded)?.key).toBe('cn')
   })
 
-  it('public 的位置按工程算', () => {
+  it('public 的位置按项目算', () => {
     expect(publicPathOf('public', 'public/a.mp4')).toBe('a.mp4')
     expect(publicPathOf('remotion/public', 'resources/rec/a.mov')).toBeNull()
   })
@@ -118,7 +118,7 @@ describe('剪辑收到的定位参数', () => {
   })
 
   it('指向代码文件时写剪辑里打不开它，行号不算进文件名；只给了路径（没写 file=）也认得出', () => {
-    const note = '剪辑无法打开代码文件 Main.tsx：剪辑仅定位片中的视频、音频和图片，代码请在对话中交给助手'
+    const note = '剪辑无法打开代码文件 Main.tsx：剪辑仅定位片中的视频、音频和图片，代码请在会话中交给助手'
     expect(readJumpParams({ file: 'remotion/src/Main.tsx:1' })).toEqual({ jump: null, note, consumed: ['file'] })
     expect(readJumpParams({ 'remotion/src/Main.tsx:1': '', owner: 'o' }, address)).toEqual({
       jump: null,
@@ -129,8 +129,8 @@ describe('剪辑收到的定位参数', () => {
   })
 
   it('认不出的参数写出来是哪几个、剪辑认哪几个；只有 use 时写缺 file', () => {
-    expect(readJumpParams({ line: '12' }).note).toBe(
-      '无法识别定位参数 line=12：剪辑仅支持 file（工程内文件路径）、use（时间线片段）和 shot（分镜镜头 ID）',
+    expect(readJumpParams({ row: '12' }).note).toBe(
+      '无法识别定位参数 row=12：剪辑仅支持 file（工程内文件路径）、use（时间线片段）和 shot（分镜镜头 ID）',
     )
     expect(readJumpParams({ a: '1', b: '2', d: '3', e: '4' }).note).toContain('a=1、b=2、d=3 等 4 个')
     expect(readJumpParams({ use: 'k' }).note).toBe('定位参数缺少 file：无法确定要查找的文件')

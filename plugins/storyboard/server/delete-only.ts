@@ -3,12 +3,14 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { copyOf, PLUGIN_TOKEN_ENV, parsePluginBase } from '@dfs/contracts'
 import { checkRequest, gateRequestOf } from '@dfs/plugin-server/auth'
+import { itemUsesRoute } from '@dfs/plugin-server/items'
 import { isUnder, normalizeBase, stripBase } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
 import { dataDirFrom } from './config.ts'
 import { deleteOnlyCopy } from './copy/delete-only.ts'
 import { DB_FILE, openDatabase, Store } from './db.ts'
+import { ITEM_USES_PATH, itemUses } from './item-uses.ts'
 import { PLUGIN } from './plugin.ts'
 import { projectDeleteRoute, storyboardProjectDelete } from './project-delete.ts'
 
@@ -32,6 +34,7 @@ const store = new Store(db, projectId)
 const app = new Hono()
   .basePath('/api')
   .get('/health', (c) => c.json({ ok: true }))
+  .post(ITEM_USES_PATH, itemUsesRoute(itemUses(db)))
   .post(
     '/project-delete',
     projectDeleteRoute((request) => storyboardProjectDelete(store, projectId, request)),

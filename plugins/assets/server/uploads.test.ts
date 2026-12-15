@@ -347,6 +347,23 @@ describe('上传批次', () => {
     })
   })
 
+  it('同一台设备的两个页面各占各的租约：在送的记着是谁，另一个送回 leased；租约过了不再记', async () => {
+    const created = await batch([item('a.mov', content)])
+    const id = (created.items[0] as { id: string }).id
+    await uploads.append(id, 0, chunks(content.subarray(0, 4)), 'dev-a', 'tab1')
+    expect(await uploads.session(id)).toMatchObject({ sender: 'dev-a#tab1' })
+    expect(await uploads.append(id, 4, chunks(content.subarray(4, 8)), 'dev-a', 'tab2')).toMatchObject({
+      ok: false,
+      reason: 'leased',
+    })
+    expect(await uploads.append(id, 4, chunks(content.subarray(4, 8)), 'dev-a', 'tab1')).toMatchObject({
+      ok: true,
+      session: { offset: 8, sender: 'dev-a#tab1' },
+    })
+    clock += 61_000
+    expect(await uploads.session(id)).toMatchObject({ sender: null })
+  })
+
   it('取消整批：没传完的删掉，传完的留着；一条不剩就删批次', async () => {
     const a = Buffer.from('aaaa')
     const created = await batch([item('a.mov', a), item('b.mov', content)])

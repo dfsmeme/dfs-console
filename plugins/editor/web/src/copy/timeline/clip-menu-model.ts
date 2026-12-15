@@ -9,7 +9,7 @@ export const clipMenuCopy = bilingual({
     loop: '循环此段',
     tooShort: (MIN_LOOP_FRAMES: string | number | null | undefined) =>
       `此段过短（不足 ${MIN_LOOP_FRAMES} 帧），无法循环`,
-    hand: '引用到对话',
+    hand: '添加意见',
     openInAssets: '在素材库中打开',
     copyPath: '复制路径',
     openOriginal: '在浏览器中打开原文件',
@@ -22,7 +22,7 @@ export const clipMenuCopy = bilingual({
     loop: 'Loop this clip',
     tooShort: (MIN_LOOP_FRAMES: string | number | null | undefined) =>
       `This clip is too short (under ${MIN_LOOP_FRAMES} frames) to loop`,
-    hand: 'Add to chat',
+    hand: 'Add note',
     openInAssets: 'Open in Assets',
     copyPath: 'Copy path',
     openOriginal: 'Open the original file in the browser',

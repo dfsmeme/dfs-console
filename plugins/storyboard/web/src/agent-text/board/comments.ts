@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const commentsAgentText = bilingual({
   zh: {
+    heading: '分镜',
     k36: (clipped: unknown) => `配图素材：${clipped}`,
     k33: '负责人看着分镜表提了这几条意见，请照 skill『拆分镜』（storyboard-rough）的「改分镜」改。没提到的地方不动。',
     k32: '点名了参照效果的，先照 skill『参照效果』（effect-reference）用 get_effect 读那条效果再改。',
@@ -14,13 +15,11 @@ export const commentsAgentText = bilingual({
     k22: (clipped: unknown) => `备注「${clipped}」`,
     k19: '；',
     k8: (name: unknown) => `「${name}」`,
-    k7: (v0: unknown, name: unknown, id: unknown) => `第 ${v0} 条分镜${name}（分镜 ID ${id}）`,
-    k6: (v0: unknown, head: unknown) => `${v0}. ${head}：`,
-    k5: (now: unknown) => `   现在：${now}`,
-    k4: (v0: unknown, spaced: unknown) => `${v0}. ${spaced}一起：`,
+    k7: (v0: unknown, name: unknown, id: unknown) => `第 ${v0} 个分镜${name}（分镜 ID ${id}）`,
     k3: (head: unknown, now: unknown) => `   ${head}现在：${now}`,
   },
   en: {
+    heading: 'Panels',
     k36: (clipped: unknown) => `image materials: ${clipped}`,
     k33: 'The user looked at the storyboard and left these comments; please make the changes following "Changing panels" in the skill "Split into panels" (storyboard-rough). Leave everything not mentioned alone.',
     k32: 'Where a reference effect is named, first read that effect with get_effect as in the skill "Reference an effect" (effect-reference), then make the change.',
@@ -34,9 +33,6 @@ export const commentsAgentText = bilingual({
     k19: '; ',
     k8: (name: unknown) => ` "${name}"`,
     k7: (v0: unknown, name: unknown, id: unknown) => `panel ${v0}${name} (panel ID ${id})`,
-    k6: (v0: unknown, head: unknown) => `${v0}. ${head}:`,
-    k5: (now: unknown) => `   Now: ${now}`,
-    k4: (v0: unknown, spaced: unknown) => `${v0}. ${spaced}together:`,
     k3: (head: unknown, now: unknown) => `   ${head}, now: ${now}`,
   },
 })

@@ -48,8 +48,7 @@ describe('安全区', () => {
     expect(values.size).toBe(0)
   })
 
-  it('底下有意见托盘时托盘让出这一截，表格和"已选"不再让', () => {
-    expect(boardInsetStyle(false)).toEqual({ [BOARD_INSET_BOTTOM]: `var(${HOST_INSET_BOTTOM}, 0px)` })
-    expect(boardInsetStyle(true)).toEqual({ [BOARD_INSET_BOTTOM]: '0px' })
+  it('表格和"已选"给小会话留出底边', () => {
+    expect(boardInsetStyle()).toEqual({ [BOARD_INSET_BOTTOM]: `var(${HOST_INSET_BOTTOM}, 0px)` })
   })
 })

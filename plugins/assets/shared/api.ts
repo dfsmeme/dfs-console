@@ -1,8 +1,13 @@
 import type {
   AssetKind,
   AssetSummary,
+  AssignCollectionsBody,
+  CollectionName,
+  CollectionResponse,
   UploadPatchResponse as ContractUploadPatchResponse,
+  LocalizedText,
   PullMethod,
+  UnansweredUses,
   UploadEvent,
 } from '@dfs/contracts'
 
@@ -19,8 +24,14 @@ export type {
   UploadSession,
   UploadState,
 } from '@dfs/contracts'
-export { UPLOAD_CHUNK_LIMIT, UPLOAD_OFFSET_HEADER, UPLOAD_SAMPLE_BYTES, UPLOAD_SIZE_LIMIT } from '@dfs/contracts'
-export type { AssetKind, AssetSummary }
+export {
+  UPLOAD_CHUNK_LIMIT,
+  UPLOAD_OFFSET_HEADER,
+  UPLOAD_SAMPLE_BYTES,
+  UPLOAD_SENDER_HEADER,
+  UPLOAD_SIZE_LIMIT,
+} from '@dfs/contracts'
+export type { AssetKind, AssetSummary, AssignCollectionsBody, CollectionName, CollectionResponse }
 
 export type DerivedState = 'none' | 'pending' | 'running' | 'ready' | 'failed'
 
@@ -73,6 +84,8 @@ export interface AssetItem extends AssetSummary {
   imported: boolean
   originalPlayable: boolean
   derived: DerivedStatus
+  favorite: boolean
+  collections: string[]
 }
 
 export interface AssetUse {
@@ -80,6 +93,30 @@ export interface AssetUse {
   projectName: string | null
   projectDir: string | null
   path: string
+}
+
+export interface AssetItemUse {
+  assetId: string
+  projectId: string
+  projectName: string | null
+  projectDir: string | null
+  plugin: string
+  kind: string
+  kindName: LocalizedText
+  itemId: string
+  code: string | null
+  name: string
+}
+
+export interface AssetUsesResponse {
+  uses: AssetItemUse[]
+  unanswered: UnansweredUses[]
+  projectNamesKnown: boolean
+}
+
+export interface ProjectUses {
+  ids: string[]
+  unanswered: UnansweredUses[]
 }
 
 export interface ProjectRefName {
@@ -110,7 +147,23 @@ export interface ProjectOption extends ProjectRefName {
   count: number
 }
 
+export const ASSET_SHOWS = ['favorites', 'loose', 'unused'] as const
+
+export type AssetShow = (typeof ASSET_SHOWS)[number]
+
+export interface LibraryFacets {
+  all: number
+  favorites: number
+  loose: number
+  collections: Record<string, number>
+  kinds: Record<string, number>
+  projects: Record<string, number>
+}
+
 export interface AssetList {
+  facets: LibraryFacets
+  collections: CollectionName[]
+  unanswered: UnansweredUses[]
   assets: AssetItem[]
   total: number
   libraryTotal: number
@@ -120,6 +173,24 @@ export interface AssetList {
 }
 
 export type AssetEditResponse = { ok: true; asset: AssetDetail } | { ok: false; error: string }
+
+export interface UnusedCount {
+  count: number
+  unanswered: UnansweredUses[]
+}
+
+export interface DeletePlan {
+  free: string[]
+  renders: string[]
+  used: AssetUsesResponse
+  locked: { id: string; name: string; usedBy: AssetUse[] }[]
+  names: Record<string, string>
+}
+
+export interface AssetsDeleteResponse {
+  deleted: string[]
+  kept: { id: string; name: string; error: string }[]
+}
 
 export type AssetDeleteResponse = { ok: true } | { ok: false; error: string; usedBy: AssetUse[] }
 

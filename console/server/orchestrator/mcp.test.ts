@@ -104,7 +104,7 @@ describe('工作台的编排工具', () => {
     }
   })
 
-  it('列出工具；第 3 层的子对话没有派子任务', async () => {
+  it('列出工具；第 3 层的子会话没有派子任务', async () => {
     const session = await owner()
     const listed = await rpc(consoleServer(session).headers, 'tools/list')
     expect(toolNames(listed.body)).toContain(DELEGATE_TASK)
@@ -116,7 +116,7 @@ describe('工作台的编排工具', () => {
     expect(toolNames(deep.body)).not.toContain(DELEGATE_TASK)
   })
 
-  it('调用按令牌认是哪个对话；出错的写明原因', async () => {
+  it('调用按令牌认是哪个会话；出错的写明原因', async () => {
     const session = await owner()
     const headers = consoleServer(session).headers
     const renamed = await rpc(headers, 'tools/call', { name: THREAD_RENAME, arguments: { title: '新名字' } })

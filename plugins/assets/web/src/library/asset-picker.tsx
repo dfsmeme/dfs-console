@@ -7,10 +7,12 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { toastManager } from '@dfs/ui/components/ui/toast'
-import { useCopy } from '@dfs/ui/lib/language'
+import { useCopy, useLanguage } from '@dfs/ui/lib/language'
 import type { PickedFile } from '@dfs/ui/lib/pick-files'
+import { useViewSpan, visibleRows } from '@dfs/ui/lib/row-window'
+import { useWidth } from '@dfs/ui/lib/use-width'
 import { HardDriveUpload, TriangleAlert, Upload } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { KindDot } from '@/components/kind-badge'
 import { fetchAsset, useStorageMoving } from '@/lib/api'
 import { formatDuration } from '@/lib/format'
@@ -21,6 +23,7 @@ import type { AssetItem, UploadSession } from '../../../shared/api'
 import { DEFAULT_ORDER } from '../../../shared/asset-sort'
 import { assetPickerCopy } from '../copy/library/asset-picker'
 import { AssetVisual } from './asset-card'
+import { PICK_GAP, PICK_PADDING, pickGrid } from './card-grid'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
 import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, useAssetList } from './library'
 import { listEmpty } from './list-count'
@@ -35,10 +38,11 @@ function useSessionOpen() {
   return useSyncExternalStore(sessions.subscribe, () => sessions.open)
 }
 
-function PickTile({ asset, onPick }: { asset: AssetItem; onPick: (asset: AssetItem) => void }) {
+const PickTile = memo(function PickTile({ asset, onPick }: { asset: AssetItem; onPick: (asset: AssetItem) => void }) {
+  useLanguage()
   const timed = asset.media === 'video' || asset.media === 'audio'
   return (
-    <li>
+    <li className="min-w-0">
       <button
         type="button"
         className="group flex w-full cursor-pointer flex-col gap-1.5 rounded-lg p-1 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
@@ -66,6 +70,48 @@ function PickTile({ asset, onPick }: { asset: AssetItem; onPick: (asset: AssetIt
         </span>
       </button>
     </li>
+  )
+})
+
+function PickTiles({
+  assets,
+  busy,
+  onPick,
+}: {
+  assets: readonly AssetItem[]
+  busy: boolean
+  onPick: (asset: AssetItem) => void
+}) {
+  const copy = useCopy(assetPickerCopy)
+  const box = useRef<HTMLUListElement>(null)
+  const grid = pickGrid(useWidth(box))
+  const rows = Math.ceil(assets.length / grid.columns)
+  const [{ from, to } = { from: 0, to: 0 }] = visibleRows(
+    [{ head: PICK_PADDING, rows, rowHeight: grid.rowHeight, tail: 0 }],
+    useViewSpan(box),
+  )
+  return (
+    <ul
+      ref={box}
+      className="m-0 grid shrink-0 list-none content-start"
+      style={{
+        height: rows * grid.rowHeight + PICK_PADDING * 2,
+        paddingTop: PICK_PADDING + from * grid.rowHeight,
+        paddingInline: PICK_PADDING,
+        columnGap: PICK_GAP,
+        gridAutoRows: grid.rowHeight,
+        gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`,
+      }}
+      aria-label={copy.assets}
+      aria-busy={busy || undefined}
+      data-pick-grid
+    >
+      {grid.imageHeight > 0
+        ? assets
+            .slice(from * grid.columns, to * grid.columns)
+            .map((asset) => <PickTile key={asset.id} asset={asset} onPick={onPick} />)
+        : null}
+    </ul>
   )
 }
 
@@ -248,18 +294,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
               {copy.noMatch}
             </p>
           ) : null}
-          {shown.length ? (
-            <ul
-              className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 p-3 max-sm:grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))]"
-              aria-label={copy.assets}
-              aria-busy={picking || undefined}
-              data-pick-grid
-            >
-              {shown.map((asset) => (
-                <PickTile key={asset.id} asset={asset} onPick={pick} />
-              ))}
-            </ul>
-          ) : null}
+          {shown.length ? <PickTiles assets={shown} busy={picking} onPick={pick} /> : null}
           {list && list.total > list.assets.length ? (
             <p className="px-4 pb-4 text-muted-foreground text-xs" data-list-limited>
               {copyOf(assetPickerCopy).recentOnly(list.assets.length)}

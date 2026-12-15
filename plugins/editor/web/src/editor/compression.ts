@@ -38,13 +38,13 @@ export interface CompressionView {
 
 export function compressionView(
   status: CompressionStatus,
-  options: { remote: boolean; compositionMedia: readonly string[] },
+  options: { remote: boolean; compositionMedia: readonly string[]; playable?: (file: string) => boolean },
 ): CompressionView {
   const busy = status.scanning || status.running.length > 0 || status.queued > 0
   const failed = status.failed.length
   const pending = new Set(status.pending)
   const media = options.compositionMedia
-  const waiting = options.remote ? media.filter((file) => pending.has(file)).length : 0
+  const waiting = options.remote ? media.filter((file) => pending.has(file) && !options.playable?.(file)).length : 0
   const kinds = KIND_ORDER.filter((kind) => status.kinds[kind].total > 0)
     .map((kind) => `${localized(KIND_NAMES[kind])}\u00a0${status.kinds[kind].ready}/${status.kinds[kind].total}`)
     .join(' · ')

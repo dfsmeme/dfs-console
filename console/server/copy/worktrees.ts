@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const worktreesCopy = bilingual({
   zh: {
-    notGit: '工程不是 git 仓库，不能用单独的工作树；用共用项目目录（shared）',
-    noCommits: '工程还没有提交，不能开工作树；先提交一次，或用共用项目目录（shared）',
+    notGit: '项目不是 git 仓库，不能用单独的工作树；用共用项目目录（shared）',
+    noCommits: '项目还没有提交，不能开工作树；先提交一次，或用共用项目目录（shared）',
     missing: (cwd: string | number | null | undefined) => `目录不存在：${cwd}`,
     noGit: '未安装 git',
     gitFailed: (value: string | number | null | undefined, message: string | number | null | undefined) =>

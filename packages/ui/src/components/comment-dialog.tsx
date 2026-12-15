@@ -1,9 +1,10 @@
-import { MessageSquarePlus, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { commentDialogCopy } from '../copy/components/comment-dialog'
 import { useHostModal } from '../lib/host'
 import type { CommentDraft, CommentEffect } from '../lib/kept-comments'
 import { useCopy } from '../lib/language'
+import { saveOnEnter } from '../lib/review'
 import { EffectPicker, useEffects } from './effect-picker'
 import { Button } from './ui/button'
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from './ui/dialog'
@@ -35,19 +36,15 @@ export function CommentDialog({
   prefill = '',
   where,
   preview,
-  composing,
   onClose,
   onKeep,
-  onSend,
 }: {
   target: readonly string[] | null
   prefill?: string
   where: (targets: readonly string[]) => string
   preview: (id: string) => CommentTarget | null
-  composing: boolean
   onClose: () => void
-  onKeep: (draft: CommentDraft) => void
-  onSend: (draft: CommentDraft) => Promise<boolean>
+  onKeep: (draft: CommentDraft) => Promise<boolean>
 }) {
   const copy = useCopy(commentDialogCopy)
 
@@ -69,11 +66,16 @@ export function CommentDialog({
   }
   useHostModal(open, close)
   const draft = target ? { targets: target, text: text.trim(), effect } : null
+  const [busy, setBusy] = useState(false)
   const send = () => {
+    if (busy) return
     if (!draft?.text) return
-    void onSend(draft).then((sent) => {
-      if (sent) close()
-    })
+    setBusy(true)
+    void onKeep(draft)
+      .finally(() => setBusy(false))
+      .then((sent) => {
+        if (sent) close()
+      })
   }
   return (
     <Dialog
@@ -93,6 +95,7 @@ export function CommentDialog({
             <Targets found={target.flatMap((id) => preview(id) ?? [])} />
             <Textarea
               autoFocus
+              disabled={busy}
               value={text}
               aria-label={copy.editNote}
               className="[&_textarea]:min-h-20"
@@ -103,34 +106,16 @@ export function CommentDialog({
                 const end = event.currentTarget.value.length
                 event.currentTarget.setSelectionRange(end, end)
               }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
-                  event.preventDefault()
-                  send()
-                }
-              }}
+              onKeyDown={(e) => saveOnEnter(e, send)}
               data-testid="comment-dialog-text"
             />
             <EffectPicker effects={effects} value={effect} onChange={setEffect} />
           </DialogPanel>
         ) : null}
         <DialogFooter>
-          <Button
-            variant="outline"
-            disabled={!draft?.text}
-            onClick={() => {
-              if (!draft?.text) return
-              onKeep(draft)
-              close()
-            }}
-            data-testid="comment-dialog-keep"
-          >
+          <Button disabled={busy || !draft?.text} onClick={send} data-testid="comment-dialog-keep">
             <Plus />
             {copy.save}
-          </Button>
-          <Button disabled={!draft?.text || composing} onClick={send} data-testid="comment-dialog-send">
-            <MessageSquarePlus />
-            {copy.fill}
           </Button>
         </DialogFooter>
       </DialogPopup>

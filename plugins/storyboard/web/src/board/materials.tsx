@@ -11,6 +11,7 @@ import { Link2, Play, Plus, TriangleAlert, Unlink, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import type { PanelView, RefState } from '../../../shared/api'
 import { materialsCopy } from '../copy/board/materials'
+import { Picture } from './material-thumb'
 import { playMaterial } from './play-material'
 import { playLabel, playRequest } from './play-request'
 import type { BoardWrite } from './use-board'
@@ -68,15 +69,20 @@ export function Materials({
   write,
   onPlay = playMaterial,
   wrap = fieldWrap,
+  preview = false,
+  choose = false,
 }: {
   panel: PanelView
   disabled: boolean
   write: BoardWrite
   onPlay?: (material: Material) => void
+  preview?: boolean
+  choose?: boolean
   wrap?: (add: ReactNode, body: ReactNode) => ReactNode
 }) {
   const copy = useCopy(materialsCopy)
 
+  const [picking, setPicking] = useState(choose)
   const [what, setWhat] = useState('')
   const save = (materials: unknown[], label: string, version = panel.version) =>
     write([{ op: 'update_panel', id: panel.id, version, materials }], label, { quietConflict: false })
@@ -93,6 +99,8 @@ export function Materials({
   }
   return wrap(
     <RefPicker
+      open={picking}
+      onOpenChange={setPicking}
       disabled={disabled}
       trigger={
         <Button variant="ghost" size="xs" data-testid="material-add">
@@ -109,6 +117,16 @@ export function Materials({
         {panel.materials.map((material) => (
           <li key={material.id} className="flex flex-col gap-1 rounded-lg border p-2" data-testid="material">
             <div className="flex items-center gap-1">
+              {preview ? (
+                <button
+                  type="button"
+                  className="h-10 w-16 shrink-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onPlay(material)}
+                  aria-label={playLabel(material)}
+                >
+                  <Picture material={material} />
+                </button>
+              ) : null}
               <AutoField
                 oneLine
                 size="sm"

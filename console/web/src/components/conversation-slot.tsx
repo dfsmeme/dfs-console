@@ -1,7 +1,7 @@
 import { errorParts, localized } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { cn } from '@dfs/ui/lib/utils'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ClimbPane } from '@/components/chat/climb-card'
 import { ConversationProjectContext, ViewOwnerContext } from '@/components/chat/markdown'
 import { MINI_CHAT_GAP } from '@/components/chat/mini-chat'
@@ -27,12 +27,14 @@ import { ViewBottomInsetContext } from '@/components/work-panel/view-insets'
 import { tabLabel, WorkPanel } from '@/components/work-panel/work-panel'
 import { api } from '@/lib/api'
 import { THREAD_WINDOW_ICON, THREAD_WINDOW_KEY, THREAD_WINDOW_NAME } from '@/lib/child-threads'
+import { CitationRegistryContext, CiteContext, citationRegistry } from '@/lib/citation'
 import { CLIMB_WINDOW_ICON, CLIMB_WINDOW_KEY, CLIMB_WINDOW_NAME } from '@/lib/climbs'
 import { ownerTabAction, registerCreatedHandler } from '@/lib/created-open'
 import { type DeckSlot, settleConversation } from '@/lib/deck'
 import { openGlobalPlugin, restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
 import { rememberConversation } from '@/lib/last-conversation'
 import { FILE_WINDOW_ICON, FILE_WINDOW_NAME, FILES_WINDOW_ICON, FILES_WINDOW_NAME } from '@/lib/project-files/open'
+import { useViewBookmarks } from '@/lib/project-items'
 import { markProjectPluginStarting, openProject, useProjectEntry, watchStartingPlugins } from '@/lib/project-plugins'
 import { recordProjectSeen, useCachedProjectList } from '@/lib/projects'
 import { Link, navigate } from '@/lib/router'
@@ -333,6 +335,8 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
     [projectId, owner],
   )
 
+  useViewBookmarks(owner, projectId)
+
   const miniShown = wide && mode === 'maximized' && entry.error === null
   const [miniSlot, setMiniSlot] = useState<HTMLDivElement | null>(null)
   const [bottomInset, setBottomInset] = useState(0)
@@ -343,6 +347,8 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
 
   const title = switcherTitle(projectThreads, threadId)
   const tab = panel.state ? activeTab(panel.state) : null
+  const [citations] = useState(citationRegistry)
+  const cite = useSyncExternalStore(citations.subscribe, () => citations.get(visible ? tab : null))
   const tabName = tab ? tabLabel(tab, views, panel.state) : copy.workPanel
   useDocumentTitle([label ?? copy.opening, shortTitle(title)], visible)
   const combined = threadsActivity(projectThreads?.filter((thread) => thread.id === threadId) ?? null, activity)
@@ -379,70 +385,74 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
             <ConversationProjectContext.Provider value={projectId}>
               <Workspace
                 chat={
-                  <ConversationPane
-                    projectId={projectId}
-                    projectLabel={label}
-                    projectHint={hint}
-                    threadId={threadId}
-                    owner={owner}
-                    visible={visible}
-                    threads={projectThreads}
-                    threadsError={threadsError}
-                    onSettled={settle}
-                    onActivity={setActivity}
-                    headerEnd={<PanelOpenButton />}
-                    mini={mini}
-                  />
-                }
-                panel={
-                  <ViewBottomInsetContext.Provider value={mini ? bottomInset : 0}>
-                    <WorkPanel
-                      panel={ownerPanel}
-                      views={views}
+                  <CiteContext.Provider value={cite}>
+                    <ConversationPane
                       projectId={projectId}
+                      projectLabel={label}
+                      projectHint={hint}
                       threadId={threadId}
                       owner={owner}
                       visible={visible}
-                      activity={combined}
-                      restarting={restarting}
-                      onRestart={restart}
-                      overlay={
-                        miniShown ? (
-                          <div
-                            ref={setMiniSlot}
-                            data-mini-chat-slot
-                            style={{ containerType: 'size', paddingBottom: MINI_CHAT_GAP }}
-                            className="pointer-events-none absolute inset-0 z-[2] flex justify-center px-4"
-                          />
-                        ) : null
-                      }
-                      renderClimb={(climbId) => <ClimbPane id={climbId} />}
-                      renderFiles={(delivery, shown) => (
-                        <FilesBrowser
-                          projectId={projectId}
-                          mode="panel"
-                          owner={owner}
-                          threadId={threadId}
-                          visible={shown}
-                          delivery={delivery}
-                        />
-                      )}
-                      renderTextFile={(path, shown) => (
-                        <TextFileView projectId={projectId} path={path} owner={owner} shown={shown} />
-                      )}
-                      renderThread={(child, shown) => (
-                        <ChildThreadPane
-                          projectId={projectId}
-                          projectLabel={label}
-                          threadId={child}
-                          owner={owner}
-                          shown={shown}
-                          threads={projectThreads}
-                          threadsError={threadsError}
-                        />
-                      )}
+                      threads={projectThreads}
+                      threadsError={threadsError}
+                      onSettled={settle}
+                      onActivity={setActivity}
+                      headerEnd={<PanelOpenButton />}
+                      mini={mini}
                     />
-                  </ViewBottomInsetContext.Provider>
+                  </CiteContext.Provider>
+                }
+                panel={
+                  <CitationRegistryContext.Provider value={citations}>
+                    <ViewBottomInsetContext.Provider value={mini ? bottomInset : 0}>
+                      <WorkPanel
+                        panel={ownerPanel}
+                        views={views}
+                        projectId={projectId}
+                        threadId={threadId}
+                        owner={owner}
+                        visible={visible}
+                        activity={combined}
+                        restarting={restarting}
+                        onRestart={restart}
+                        overlay={
+                          miniShown ? (
+                            <div
+                              ref={setMiniSlot}
+                              data-mini-chat-slot
+                              style={{ containerType: 'size', paddingBottom: MINI_CHAT_GAP }}
+                              className="pointer-events-none absolute inset-0 z-[2] flex justify-center px-4"
+                            />
+                          ) : null
+                        }
+                        renderClimb={(climbId) => <ClimbPane id={climbId} />}
+                        renderFiles={(delivery, shown) => (
+                          <FilesBrowser
+                            projectId={projectId}
+                            mode="panel"
+                            owner={owner}
+                            threadId={threadId}
+                            visible={shown}
+                            delivery={delivery}
+                          />
+                        )}
+                        renderTextFile={(path, shown) => (
+                          <TextFileView projectId={projectId} path={path} owner={owner} shown={shown} />
+                        )}
+                        renderThread={(child, shown) => (
+                          <ChildThreadPane
+                            projectId={projectId}
+                            projectLabel={label}
+                            threadId={child}
+                            owner={owner}
+                            shown={shown}
+                            threads={projectThreads}
+                            threadsError={threadsError}
+                          />
+                        )}
+                      />
+                    </ViewBottomInsetContext.Provider>
+                  </CitationRegistryContext.Provider>
                 }
               />
             </ConversationProjectContext.Provider>

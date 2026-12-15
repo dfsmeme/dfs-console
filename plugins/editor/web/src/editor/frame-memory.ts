@@ -5,7 +5,7 @@ export interface KeyValueStore {
 }
 
 export const OWNED_FRAMES_KEY = 'dfs-editor:owned-frames'
-export const OWNED_FRAMES_LIMIT = 40
+export const OWNED_FRAMES_LIMIT = 80
 
 export function frameKeyOf(projectId: string, compositionId: string, owner: string | null) {
   const base = `dfs-editor:${projectId}:frame:${compositionId}`
@@ -21,7 +21,7 @@ function ownedKeys(store: KeyValueStore) {
   }
 }
 
-export function rememberOwnedFrame(store: KeyValueStore, key: string) {
+export function rememberOwned(store: KeyValueStore, key: string) {
   const keys = ownedKeys(store)
   if (keys[0] === key) return
   const next = [key, ...keys.filter((entry) => entry !== key)]

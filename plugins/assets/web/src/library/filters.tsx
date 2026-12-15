@@ -170,6 +170,14 @@ export function SearchBox({ value, onChange }: { value: string; onChange: (next:
         placeholder={copy.searchByName}
         aria-label={copy.searchByName}
         onChange={(event) => setDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+          if (draft) {
+            event.preventDefault()
+            setDraft('')
+            onChange('')
+          } else event.currentTarget.blur()
+        }}
       />
       <InputGroupAddon>
         <Search aria-hidden="true" />

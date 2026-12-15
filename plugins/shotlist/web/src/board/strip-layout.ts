@@ -1,21 +1,13 @@
 import { bandGroups, bandParts } from '@dfs/ui/lib/panel-bands'
-import { UNTIMED_SHOT_SECONDS } from '../../../shared/animatic'
 import type { MotionView, RelayBlock, SeamView, ShotListState, ShotView } from '../../../shared/api'
+import { shotTimeline, type TimedShot } from '../../../shared/timeline'
 
-export const STRIP_THUMB_WIDTHS = [112, 224, 448, 720] as const
 export const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300] as const
 export const MIN_TICK_PX = 56
 export const ZOOM_STEP = 1.5
 export const MAX_PX_PER_SECOND = 600
 
-export interface StripShot {
-  shot: ShotView
-  at: number
-  seconds: number
-  estimated: boolean
-  start: number
-  end: number
-}
+export type StripShot = TimedShot<ShotView>
 
 export interface PanelBand {
   id: string
@@ -42,11 +34,6 @@ export interface StripLayout {
   motions: MotionBand[]
   lanes: number
   lost: MotionView[]
-}
-
-export function shotSeconds(shot: Pick<ShotView, 'voiceSeconds' | 'seconds' | 'lines'>) {
-  const seconds = shot.lines.length ? shot.voiceSeconds : shot.seconds
-  return seconds && seconds > 0 ? { seconds, estimated: false } : { seconds: UNTIMED_SHOT_SECONDS, estimated: true }
 }
 
 export function untimedShots(state: Pick<ShotListState, 'shots'>) {
@@ -89,17 +76,11 @@ function motionBands(motions: readonly MotionView[], shots: readonly StripShot[]
 }
 
 export function stripLayout(state: Pick<ShotListState, 'shots' | 'motions' | 'panels'>): StripLayout {
-  let clock = 0
-  const shots = state.shots.map((shot, at) => {
-    const { seconds, estimated } = shotSeconds(shot)
-    const entry = { shot, at, seconds, estimated, start: clock, end: clock + seconds }
-    clock += seconds
-    return entry
-  })
+  const { shots, total } = shotTimeline(state.shots)
   const { bands, lanes } = motionBands(state.motions, shots)
   return {
     shots,
-    total: clock,
+    total,
     panels: panelBands(state, shots),
     motions: bands,
     lanes,
@@ -114,12 +95,6 @@ export function tickStep(pxPerSecond: number) {
 export function clockText(seconds: number) {
   const whole = Math.round(seconds)
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
-}
-
-export function stripThumbWidth(shown: number, canvas: number) {
-  const wanted = shown * 2
-  const tier = STRIP_THUMB_WIDTHS.find((width) => width >= wanted) ?? (STRIP_THUMB_WIDTHS.at(-1) as number)
-  return Math.min(tier, canvas)
 }
 
 export function relayNames(seams: readonly SeamView[]) {

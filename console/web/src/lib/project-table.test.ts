@@ -8,7 +8,7 @@ describe('全部项目的表格放不下时藏哪几列', () => {
     expect(nameWidth(1200, layout)).toBeGreaterThanOrEqual(NAME_MIN_WIDTH)
   })
 
-  it('先藏目录，再藏对话，最后藏最近打开', () => {
+  it('先藏目录，再藏会话，最后藏最近打开', () => {
     expect(projectTableLayout(700, false)).toEqual({ dir: false, threads: true, opened: true })
     expect(projectTableLayout(536, false)).toEqual({ dir: false, threads: true, opened: true })
     expect(projectTableLayout(535, false)).toEqual({ dir: false, threads: false, opened: true })

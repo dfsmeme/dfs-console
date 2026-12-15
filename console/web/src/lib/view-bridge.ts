@@ -1,5 +1,7 @@
 import {
   ambientLanguage,
+  BOOKMARKS_CHANGED,
+  type CitationSource,
   COMPOSE_SENT,
   copyOf,
   HOST_CONTEXT_CHANGED,
@@ -10,15 +12,22 @@ import {
   MODEL_CONTEXT_SENT,
   NO_SAFE_AREA_INSETS,
   parseViewRequest,
+  REVIEW_CHANGED,
   type RequestId,
+  type ReviewMark,
+  type ReviewResult,
+  VIEW_BOOKMARK,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_OPEN,
   VIEW_OPEN_LINK,
   VIEW_PARAMS,
   VIEW_PICK_DIRECTORY,
+  VIEW_REVIEW,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
+  type ViewBookmarkRequest,
+  type ViewBookmarkResult,
   type ViewComposeRequest,
   type ViewComposeResult,
   type ViewDelegateRequest,
@@ -28,20 +37,27 @@ import {
   type ViewOpenRequest,
   type ViewParams,
   type ViewPickDirectoryResult,
+  type ViewReviewRequest,
   type ViewTheme,
   type ViewUserMessage,
   viewRequestId,
+  windowPlugin,
 } from '@dfs/contracts'
 import { viewBridgeCopy } from '../copy/lib/view-bridge'
 import { openDirectoryPicker } from './directory-picker'
 import { navigate } from './router'
 import { parseRoute } from './routes'
+import { tabRefOf } from './work-panel'
 
 export type ViewMessageHandler = (message: ViewUserMessage) => Promise<ViewMessageResult>
 export type ViewCompose = ViewComposeRequest['params']
 export type ViewComposeHandler = (compose: ViewCompose) => Promise<ViewComposeResult>
 export type ViewPoster = (message: HostMessage) => void
-export type ViewContextHandler = (context: ViewModelContext, source: string) => void
+export type ViewContextHandler = (
+  context: ViewModelContext,
+  source: string,
+  append?: (previous: string) => string,
+) => void | Promise<void>
 export type OpenRequest = ViewOpenRequest['params'] & { key?: string }
 export type ViewOpenHandler = (request: OpenRequest) => string | null
 export type ViewDelegate = ViewDelegateRequest['params']
@@ -53,7 +69,30 @@ export const OPEN_NOT_READY_MESSAGE = (): string => copyOf(viewBridgeCopy).openN
 export const LINK_REFUSED_MESSAGE = (): string => copyOf(viewBridgeCopy).linkRefused
 export const PAGE_OWNER = ''
 
+export function notifyReviews(owner: string, marks: ReviewMark[]) {
+  for (const [source, poster] of viewPosters.get(owner) ?? []) {
+    const tab = tabRefOf(source)
+    if (tab)
+      poster({
+        method: REVIEW_CHANGED,
+        params: { marks: marks.filter((mark) => mark.plugin === windowPlugin(tab.window)) },
+      })
+  }
+}
+
+function ownSources(source: string, bookmarked: readonly CitationSource[]) {
+  const window = tabRefOf(source)?.window
+  return bookmarked.filter((candidate) => candidate.window === window)
+}
+
+export function notifyBookmarks(owner: string, bookmarked: readonly CitationSource[]) {
+  for (const [source, poster] of viewPosters.get(owner) ?? [])
+    poster({ method: BOOKMARKS_CHANGED, params: { sources: ownSources(source, bookmarked) } })
+}
+
 interface ViewHandlers {
+  bookmark: (params: ViewBookmarkRequest['params']) => Promise<CitationSource[]>
+  review: (params: ViewReviewRequest['params']) => Promise<ReviewResult>
   message: ViewMessageHandler
   compose: ViewComposeHandler
   context: ViewContextHandler
@@ -163,6 +202,9 @@ export function hostContext(
 
 function sameContext(a: HostContext, b: HostContext) {
   return (
+    a.windowBar?.left === b.windowBar?.left &&
+    a.windowBar?.right === b.windowBar?.right &&
+    a.windowBar?.height === b.windowBar?.height &&
     a.theme === b.theme &&
     a.locale === b.locale &&
     a.layout === b.layout &&
@@ -222,7 +264,7 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
     if (request.method === VIEW_UPDATE_MODEL_CONTEXT) {
       const context = handlerOf(owner, 'context')
       if (!context) return failure(id, NOT_READY_MESSAGE())
-      context(request.params, source)
+      await context(request.params, source)
       return { id, result: {} }
     }
     if (request.method === VIEW_OPEN) {
@@ -248,7 +290,22 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
       navigate(path)
       return { id, result: { opened: true } }
     }
+    if (request.method === VIEW_REVIEW) {
+      const review = handlerOf(owner, 'review')
+      return review ? { id, result: await review(request.params) } : failure(id, NOT_READY_MESSAGE())
+    }
+    if (request.method === VIEW_BOOKMARK) {
+      const { params } = request
+      const bookmark = handlerOf(owner, 'bookmark')
+      if (!bookmark) return failure(id, NOT_READY_MESSAGE())
+      if (params.kind === 'set' && params.source.window !== tabRefOf(source)?.window)
+        return failure(id, BAD_REQUEST_MESSAGE())
+      const result: ViewBookmarkResult = { sources: ownSources(source, await bookmark(params)) }
+      return { id, result }
+    }
     if (request.method === VIEW_COMPOSE) {
+      if (request.params.source && (!owner || source !== request.params.source.window))
+        return failure(id, BAD_REQUEST_MESSAGE())
       return compose ? { id, result: await compose(request.params) } : failure(id, NOT_READY_MESSAGE())
     }
     if (request.method === VIEW_DELEGATE) {
@@ -261,15 +318,24 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
   }
 }
 
+export function composeReady(owner: string) {
+  return handlerOf(owner, 'compose') !== undefined
+}
+
 export function composeInView(owner: string, compose: ViewCompose) {
   const handler = handlerOf(owner, 'compose')
   if (!handler) return Promise.reject(new Error(NOT_READY_MESSAGE()))
   return handler(compose)
 }
 
-export function setViewContext(owner: string, source: string, context: ViewModelContext) {
+export function setViewContext(
+  owner: string,
+  source: string,
+  context: ViewModelContext,
+  append: (previous: string) => string,
+) {
   const handler = handlerOf(owner, 'context')
   if (!handler) return false
-  handler(context, source)
+  handler(context, source, append)
   return true
 }

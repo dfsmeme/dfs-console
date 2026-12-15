@@ -111,6 +111,11 @@ export function drain(stream: Readable) {
 
 function ignore() {}
 
+export function senderKey(device: string, sender: string | null) {
+  const page = sender?.trim()
+  return page && page.length <= 100 ? `${device}#${page}` : device
+}
+
 function sampleOf(text: unknown, expected: number) {
   if (typeof text !== 'string' || text.length > Math.ceil(UPLOAD_SAMPLE_BYTES / 3) * 4) return Buffer.alloc(0)
   const bytes = Buffer.from(text, 'base64')
@@ -230,6 +235,7 @@ export class Uploads {
       assetId: row.asset_id,
       duplicate: row.duplicate === 1,
       error: row.error,
+      sender: row.lease_until !== null && row.lease_until > this.#now() ? row.lease_device : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }
@@ -629,8 +635,15 @@ export class Uploads {
     this.#itemChanged(id)
   }
 
-  async append(id: string, offset: number, body: Readable, device = LOCAL_DEVICE): Promise<UploadResult> {
+  async append(
+    id: string,
+    offset: number,
+    body: Readable,
+    device = LOCAL_DEVICE,
+    sender: string | null = null,
+  ): Promise<UploadResult> {
     body.on('error', ignore)
+    const holder = senderKey(device, sender)
     const row = this.#row(id)
     if (!row) {
       await drain(body)
@@ -654,14 +667,14 @@ export class Uploads {
       return { ok: false, reason: 'paused', error: copyOf(uploadsCopy).paused, session: await this.#session(row) }
     }
     const now = this.#now()
-    if (row.lease_device && row.lease_device !== device && row.lease_until !== null && row.lease_until > now) {
+    if (row.lease_device && row.lease_device !== holder && row.lease_until !== null && row.lease_until > now) {
       await drain(body)
       return { ok: false, reason: 'leased', error: copyOf(uploadsCopy).leased, session: await this.#session(row) }
     }
     this.#db
       .prepare("UPDATE uploads SET lease_device = ?, lease_until = ?, state = 'uploading' WHERE id = ?")
-      .run(device, now + UPLOAD_LEASE_MS, id)
-    if (row.state === 'queued') this.#itemChanged(id)
+      .run(holder, now + UPLOAD_LEASE_MS, id)
+    if (row.state === 'queued' || row.lease_device !== holder) this.#itemChanged(id)
     let mismatch: number | null = null
     let before = 0
     try {
@@ -724,7 +737,7 @@ export class Uploads {
     }
     const session = await this.#session(fresh)
     this.#noteReceived(row.batch_id, session.offset - before)
-    if (row.batch_id) this.#batchChanged(row.batch_id)
+    this.#itemChanged(id)
     if (fresh.state === 'paused') {
       return { ok: false, reason: 'paused', error: copyOf(uploadsCopy).paused, session }
     }

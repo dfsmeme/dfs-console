@@ -11,16 +11,18 @@ import {
   type StoryboardPanel,
 } from '@dfs/contracts'
 import { dbCopy } from './copy/db.ts'
-import { type Diff, panelContent } from './records.ts'
+import { type Diff, panelContent, parseKey } from './records.ts'
+import { addUsedIds, emptyUsedIds, type UsedId, type UsedIds, usedInContent, usedInPanels } from './used-ids.ts'
 
 export type Database = DatabaseSync
 
 export const DB_FILE = 'storyboard.db'
 export const PANEL_VERSIONS_KEPT = 100
 export const TURNS_KEPT = 200
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 7
 const MAIN_STYLE_VERSION = 5
 const SEEN_VERSION = 6
+const USED_IDS_VERSION = 7
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS panel_boards (
@@ -84,6 +86,13 @@ CREATE TABLE IF NOT EXISTS panel_seen (
   version INTEGER NOT NULL,
   PRIMARY KEY (project_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS used_ids (
+  project_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  id TEXT NOT NULL,
+  mark TEXT NOT NULL,
+  PRIMARY KEY (project_id, kind, id, mark)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS asset_names (
   asset_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -101,6 +110,7 @@ export function openDatabase(file: string, now = Date.now()): Database {
     now,
   )
   markAllSeen(db)
+  markUsedIds(db)
   markMainStylePending(db)
   return db
 }
@@ -122,6 +132,62 @@ export function markAllSeen(db: Database) {
       if (!parsed.success) continue
       for (const panel of parsed.data.panels) see.run(row.project_id, panel.id, panel.version)
     }
+  })
+}
+
+const USE = 'INSERT OR IGNORE INTO used_ids (project_id, kind, id, mark) VALUES (?, ?, ?, ?)'
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function usedInDiff(entry: unknown): UsedId[] {
+  const diff = (entry as { diff?: Diff } | null)?.diff ?? {}
+  return Object.entries(diff).flatMap(([key, change]) => {
+    const parsed = parseKey(key)
+    if (parsed.kind !== 'panel') return []
+    return [
+      { kind: 'panel' as const, id: parsed.id, mark: '' },
+      ...usedInContent(change?.before),
+      ...usedInContent(change?.after),
+    ]
+  })
+}
+
+export function markUsedIds(db: Database) {
+  if (userVersion(db) >= USED_IDS_VERSION) return
+  transaction(db, () => {
+    const use = db.prepare(USE)
+    const collect = (sql: string, usedIn: (row: Record<string, string>) => UsedId[]) => {
+      for (const row of db.prepare(sql).iterate() as Iterable<Record<string, string>>)
+        for (const { kind, id, mark } of usedIn(row)) use.run(row.project_id as string, kind, id, mark)
+    }
+    const text = (row: Record<string, string>, field: string) => parsedJson(row[field] ?? '')
+    collect('SELECT project_id, doc FROM panel_boards', (row) =>
+      usedInPanels((text(row, 'doc') as { panels?: unknown } | null)?.panels),
+    )
+    collect('SELECT project_id, panel_id, content FROM panel_versions', (row) => [
+      { kind: 'panel', id: row.panel_id as string, mark: '' },
+      ...usedInContent(text(row, 'content')),
+    ])
+    collect('SELECT project_id, entry FROM panel_turns', (row) => usedInDiff(text(row, 'entry')))
+    collect('SELECT project_id, item_id FROM panel_seen', (row) => [
+      { kind: 'panel', id: row.item_id as string, mark: '' },
+    ])
+    collect('SELECT project_id, base FROM climb_bases', (row) =>
+      usedInPanels((text(row, 'base') as { panels?: unknown } | null)?.panels),
+    )
+    collect('SELECT project_id, mapping FROM climb_decisions', (row) =>
+      Object.values((text(row, 'mapping') ?? {}) as Record<string, string>).map((id) => ({
+        kind: 'panel',
+        id,
+        mark: '',
+      })),
+    )
   })
 }
 
@@ -203,6 +269,7 @@ const PROJECT_TABLES = [
   'climb_drafts',
   'climb_decisions',
   'panel_seen',
+  'used_ids',
 ] as const
 
 export class Store {
@@ -240,9 +307,18 @@ export class Store {
            ON CONFLICT (project_id) DO UPDATE SET revision = excluded.revision, doc = excluded.doc, updated_at = excluded.updated_at`,
         )
         .run(this.#projectId, revision, JSON.stringify(board), at)
-      for (const panel of board.panels)
-        if (panel.version === revision) this.#keep('panel', panel.id, panel, panelContent(panel))
+      const changed = board.panels.filter((panel) => panel.version === revision)
+      for (const panel of changed) this.#keep('panel', panel.id, panel, panelContent(panel))
+      const use = this.#db.prepare(USE)
+      for (const { kind, id, mark } of usedInPanels(changed)) use.run(this.#projectId, kind, id, mark)
     })
+  }
+
+  usedIds(): UsedIds {
+    const rows = this.#db
+      .prepare('SELECT kind, id, mark FROM used_ids WHERE project_id = ?')
+      .all(this.#projectId) as unknown as UsedId[]
+    return addUsedIds(emptyUsedIds(), rows)
   }
 
   inheritSince(): number {
@@ -307,6 +383,15 @@ export class Store {
 
   panelVersions(panelId: string): PanelVersion[] {
     return this.#rows('panel', panelId, null).map(panelVersionOf)
+  }
+
+  latestPanelVersion(panelId: string): PanelVersion | null {
+    const row = this.#db
+      .prepare(
+        'SELECT version, content, author, at FROM panel_versions WHERE project_id = ? AND panel_id = ? ORDER BY version DESC LIMIT 1',
+      )
+      .get(this.#projectId, panelId) as unknown as VersionRow | undefined
+    return row ? panelVersionOf(row) : null
   }
 
   panelVersion(panelId: string, version: number): PanelVersion | null {

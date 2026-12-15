@@ -12,7 +12,7 @@ import { Eye, Link2 } from 'lucide-react'
 import { useState } from 'react'
 import type { PanelView, StoryboardState } from '../../../shared/api'
 import { boardSideCopy } from '../copy/board/board-side'
-import { type MissingItem, missingIn, missingItems, panelTitle } from './format'
+import { emptyPanels, type MissingItem, missingIn, missingItems, panelCode, panelTitle } from './format'
 import { MISSING_MENU_ATTR } from './panel-menu-model'
 import { BoardStyleFields, type Styles } from './style-fields'
 import type { BoardOp, BoardWrite } from './use-board'
@@ -141,13 +141,9 @@ export function BoardSide({
   )
 }
 
-function missingTitle(state: StoryboardState, panel: string | null, count: number) {
-  if (panel === null) return copyOf(boardSideCopy).missing(count)
-  const at = state.panels.findIndex((candidate) => candidate.id === panel)
-  return copyOf(boardSideCopy).missingAt(at + 1, count)
-}
-
 export function MissingSide({
+  scope,
+  onAdd,
   state,
   panel,
   disabled,
@@ -158,6 +154,8 @@ export function MissingSide({
 }: {
   state: StoryboardState
   panel: string | null
+  scope?: readonly string[] | undefined
+  onAdd: (id: string) => void
   disabled: boolean
   write: BoardWrite
   onAll: () => void
@@ -167,24 +165,46 @@ export function MissingSide({
   const copy = useCopy(boardSideCopy)
 
   const all = missingItems(state)
-  const items = missingIn(all, panel)
+  const scoped = scope ? state.panels.filter((panel) => scope.includes(panel.id)) : state.panels
+  const items = scope ? missingItems({ panels: scoped }) : missingIn(all, panel)
+  const empty = panel === null ? emptyPanels(scoped) : []
+  const total = all.length + emptyPanels(state.panels).length
+  const count = items.length + empty.length
+  const title =
+    panel !== null
+      ? copy.missingAt(panelCode(state.panels.findIndex((item) => item.id === panel)), count)
+      : scope
+        ? copy.missingGroup(count)
+        : copy.missing(count)
+  const complete = panel !== null ? copy.panelComplete : scope ? copy.groupComplete : copy.complete
   const menu = useContextMenu(MISSING_MENU_ATTR)
   const [linking, setLinking] = useState<string | null>(null)
   return (
     <Side
       testId="missing-side"
-      title={missingTitle(state, panel, items.length)}
+      title={title}
       actions={
-        panel === null ? null : (
-          <Button variant="ghost" size="sm" onClick={onAll} data-testid="missing-all">
-            {copy.all} {all.length}
+        panel === null && !scope ? null : (
+          <Button variant="ghost" size="sm" onClick={onAll} data-testid="missing-all" aria-label={copy.missing(total)}>
+            {copy.all(total)}
           </Button>
         )
       }
       onClose={onClose}
     >
-      {items.length === 0 ? <p className="text-muted-foreground text-sm">{copy.complete}</p> : null}
+      {count === 0 ? <p className="text-muted-foreground text-sm">{complete}</p> : null}
       <ul className="flex flex-col gap-2 empty:hidden">
+        {empty.map((item) => (
+          <li key={item.id} className="flex items-center gap-2 rounded-xl border p-2">
+            <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start" onClick={() => onPanel(item.id)}>
+              <span className="truncate">{panelTitle(state.panels, item.id)}</span>
+            </Button>
+            <Button variant="outline" size="xs" disabled={disabled} onClick={() => onAdd(item.id)}>
+              <Link2 />
+              {copy.link}
+            </Button>
+          </li>
+        ))}
         {items.map((item) => (
           <li
             key={item.key}
@@ -195,7 +215,6 @@ export function MissingSide({
             <p className="text-sm wrap-anywhere">{item.what}</p>
             <div className="flex items-center gap-1">
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-muted-foreground text-xs tabular-nums">
-                {copy.panelsPrefix}
                 {item.panels.slice(0, PANELS_SHOWN).map((panel) => (
                   <button
                     key={panel.id}
@@ -204,10 +223,10 @@ export function MissingSide({
                     aria-label={copy.view(panelTitle(state.panels, panel.id))}
                     onClick={() => onPanel(panel.id)}
                   >
-                    {state.panels.indexOf(panel) + 1}
+                    {panelCode(state.panels.indexOf(panel))}
                   </button>
                 ))}
-                {item.panels.length > PANELS_SHOWN ? copy.andMore(item.panels.length) : copy.panelsSuffix}
+                {copy.panelsSuffix(item.panels.length, PANELS_SHOWN)}
               </span>
               <RefPicker
                 title={copy.linkWhat(item.what)}
@@ -292,7 +311,7 @@ function MissingMenu({
                 <ItemMenuEntry
                   key={panel.id}
                   icon={Eye}
-                  label={copy.viewPanel(panels.indexOf(panel) + 1)}
+                  label={copy.viewPanel(panelCode(panels.indexOf(panel)))}
                   action="panel"
                   onRun={() => onPanel(panel.id)}
                 />

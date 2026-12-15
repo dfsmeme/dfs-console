@@ -34,10 +34,10 @@ import {
   updateFeedOf,
 } from './launch.ts'
 import { type DesktopMode, MODE_NAMES, readMode, writeMode } from './mode.ts'
+import { UPDATE_CHECK_FILE } from './update-check.ts'
 import {
   applyAppImage,
-  CHECK_INTERVAL_MS,
-  FIRST_CHECK_DELAY_MS,
+  failureText,
   feedAllowed,
   installKindOf,
   Updater,
@@ -65,7 +65,7 @@ const layout = serverLayout({
 })
 const logDir = join(dataDir, 'logs')
 const logFile = join(logDir, 'desktop.log')
-const updateFeed = updateFeedOf(manifest, app.isPackaged)
+const updateFeed = updateFeedOf(manifest, app.isPackaged, process.env)
 
 const userDataDir = join(dataDir, 'desktop')
 app.setName(APP_NAME)
@@ -228,7 +228,7 @@ function onServerMessage(message: ConsoleToDesktop) {
     return
   }
   if (message.type === 'update-check') {
-    void updater?.check()
+    void updater?.check({ manual: true })
     return
   }
   if (message.type === 'update-install') {
@@ -365,7 +365,13 @@ function updateItems(): Electron.MenuItemConstructorOptions[] {
   const label = updater ? updateMenuLabel(updater.state) : null
   if (!updater || !label) return []
   const state = updater.state
-  return [{ label, enabled: state.status !== 'downloading', click: () => void showUpdate() }, { type: 'separator' }]
+  const click = state.release ? () => void showUpdate() : showUpdateSettings
+  return [{ label, enabled: state.status !== 'downloading', click }, { type: 'separator' }]
+}
+
+function showUpdateSettings() {
+  showWindow()
+  if (origin && window) void window.loadURL(`${origin}/settings/updates`)
 }
 
 async function showUpdate() {
@@ -465,8 +471,15 @@ function reportFailedUpdate() {
   void dialog.showMessageBox({ type: 'warning', title: APP_NAME, message })
 }
 
+let loggedFailure: number | null = null
+
 function onUpdate(state: UpdateState) {
   if (state.error) writeLog(copyOf(mainCopy).updateLog(state.error))
+  const failure = state.check.failure
+  if (failure && failure.at !== loggedFailure) {
+    loggedFailure = failure.at
+    writeLog(copyOf(mainCopy).updateLog(failureText(failure)))
+  }
   if (server?.connected) server.send({ type: 'update', state })
   updateTray()
 }
@@ -485,10 +498,11 @@ function startUpdater() {
     install: installKindOf(process.platform, process.env),
     dir: join(dataDir, 'desktop', 'updates'),
     fetch: (url, init) => fetch(url, init),
+    store: join(userDataDir, UPDATE_CHECK_FILE),
     onChange: onUpdate,
+    onStoreError: (message) => writeLog(copyOf(mainCopy).updateLog(message)),
   })
-  setTimeout(() => void updater?.check(), FIRST_CHECK_DELAY_MS)
-  setInterval(() => void updater?.check(), CHECK_INTERVAL_MS)
+  updater.start()
 }
 
 function trayMenu() {

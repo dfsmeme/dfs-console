@@ -10,7 +10,7 @@ function resolve(source: string, importer: string | undefined) {
   return hook(source, importer)
 }
 
-describe('只给工程代码换 jsx-dev-runtime', () => {
+describe('只给项目代码换 jsx-dev-runtime', () => {
   it('工程里的文件换成记位置的那一份', () => {
     expect(resolve(JSX_DEV_RUNTIME, '/work/video/remotion/src/hook.tsx')).toBe(runtime)
     expect(resolve(JSX_DEV_RUNTIME, '/work/video/remotion/src/hook.tsx?t=123')).toBe(runtime)

@@ -19,7 +19,7 @@
 ## 规矩
 
 - 主进程只管窗口、托盘、单实例、拉起和停掉服务、更新（`src/updates.ts`）；别的都放在服务里，服务不带界面也要能跑
-- 只有打包好的发布版查新版本（发布地址写在暂存的 `app/package.json`），自用版和 `npx electron .` 不查；请求只带 `Accept` 和 `User-Agent`，不带 Cookie、令牌和本机信息
+- 只有打包好的发布版查新版本（发布地址写在暂存的 `app/package.json`），自用版和 `npx electron .` 不查；请求只带 `Accept` 和 `User-Agent`，不带 Cookie、令牌和本机信息。对着本地假接口试查版：`pnpm build:dev-shell` 后 `DFS_DEV_UPDATE_FEED=http://127.0.0.1:<端口>/… npx electron .`；这个变量只有开发构建认，`pnpm build`（打包用的）编出来的产物里没有它，别给打包的程序加别的换地址的口子
 - 发布流程见 `docs/release.md`
 - Linux 的安装目录、可执行文件路径不带空格：electron-builder 按 `productName` 定 `/opt/<名字>`，Linux 用 `dfs-console`，开始菜单的名字写在 `linux.desktop.entry.Name`；程序里显示的名字照旧取暂存的 `app/package.json`。deb 的依赖、推荐写在 `scripts/builder-config.ts`，改了要在干净的 Ubuntu 上只用 `apt install ./xxx.deb` 装一遍试
 - 服务和插件整个放在 asar 外（`resources/server`）：插件在自己的目录里起进程，Vite、rolldown 这些读不了 asar

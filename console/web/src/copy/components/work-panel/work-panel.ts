@@ -17,7 +17,7 @@ export const workPanelCopy = bilingual({
     newTabBtn: '新标签页',
     waiting: '等待回应',
     working: '助手正在工作',
-    restoreShow: (value: string | number | null | undefined) => `还原，显示对话${value}`,
+    restoreShow: (value: string | number | null | undefined) => `还原，显示会话${value}`,
     maximize: '最大化工作面板',
     restore: '还原',
     maximizeShort: '最大化',

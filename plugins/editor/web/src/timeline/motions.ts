@@ -2,7 +2,7 @@ import { copyOf, motionOfMarker, type ShotListMotionBrief } from '@dfs/contracts
 import type { EditorBoard } from '../../../shared/panels'
 import { motionsCopy } from '../copy/timeline/motions'
 import type { ObservedElement } from './observed'
-import type { PanelSpan, RulerRow, RulerSegment } from './panels'
+import { type PanelSpan, type RulerRow, type RulerSegment, shotCode } from './panels'
 
 export interface MotionMark {
   id: string
@@ -61,7 +61,7 @@ function numberOf(board: EditorBoard, id: string) {
 function rangeText(board: EditorBoard, motion: ShotListMotionBrief) {
   const from = numberOf(board, motion.from)
   const to = numberOf(board, motion.to)
-  return from === null || to === null ? '' : copyOf(motionsCopy).span(from, to)
+  return from === null || to === null ? '' : copyOf(motionsCopy).span(shotCode(from), shotCode(to))
 }
 
 function headOf(text: string) {

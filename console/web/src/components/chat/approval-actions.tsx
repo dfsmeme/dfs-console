@@ -25,13 +25,13 @@ export const ApprovalActions = memo(function ApprovalActions({
     if (!blocked) onRespond(approvalId, decision)
   }
   return (
-    <div className="flex shrink-0 items-center gap-2" data-approval-actions>
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2" data-approval-actions>
       <Button loading={isResponding} disabled={blocked} onClick={() => respond('accept')}>
-        <Check />
+        <Check className="@max-[18rem]/messages:hidden" />
         {copy.approve}
       </Button>
       <Button variant="outline" disabled={blocked} onClick={() => respond('decline')}>
-        <X />
+        <X className="@max-[18rem]/messages:hidden" />
         {copy.decline}
       </Button>
     </div>

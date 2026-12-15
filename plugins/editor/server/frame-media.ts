@@ -8,6 +8,7 @@ import type { MediaApi } from './app.ts'
 import type { Encoder } from './compression/encoders.ts'
 import { CompressionManager } from './compression/manager.ts'
 import { requestVersion, sendPublicFile } from './compression/serve.ts'
+import type { FindPreview } from './compression/video-previews.ts'
 import { frameMediaCopy } from './copy/frame-media.ts'
 import { checkStaticVersions, loopbackStaticProbe } from './local-cache.ts'
 import { compressedStateOf, MediaInfoReader } from './media-info.ts'
@@ -26,6 +27,7 @@ export const FRAME_ORIGINAL_PATH = 'static-orig'
 export const FRAME_REPO_PATH = 'repo-files'
 
 export interface FrameMediaOptions {
+  findPreview?: FindPreview
   repoDir: string
   project: EngineProject
   settings: EditorSettingsStore
@@ -73,6 +75,7 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
     descends: descendsFrameDir,
     config: compressionConfigOf(settings.current),
     probe: ffprobe,
+    findPreview: options.findPreview,
     encode: options.encode,
     onStatus: (status) => publish({ type: 'frame-compression', dir, status }),
     onServedChange: (files) => announce(files),
@@ -85,9 +88,14 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
     () => version,
   )
 
-  function announce(files: readonly string[]) {
+  function announce(files: readonly string[], sourceChanged = false) {
     version += 1
-    publish({ type: 'frame-public', dir, files: Object.fromEntries(files.map((file) => [file, version])) })
+    publish({
+      type: 'frame-public',
+      dir,
+      sourceChanged,
+      files: Object.fromEntries(files.map((file) => [file, version])),
+    })
     return version
   }
 
@@ -136,6 +144,7 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
     return raw.startsWith(prefix) && raw.length > prefix.length ? fileIn(raw.slice(prefix.length)) : repoFile(raw)
   }
   const media: MediaApi = {
+    videoVersions: () => compression.videoVersions(),
     waveform: async (raw, root) => {
       const found = await located(raw, root)
       return found.ok ? waveformFor(cacheDir, found.source, mediaQueue) : found
@@ -164,7 +173,7 @@ export function openFrameMedia(options: FrameMediaOptions): FrameMedia {
       { type: 'frame-public', dir, files: compression.publishedVersions() },
     ],
     noteChanged: (files) => {
-      if (files.length) announce(files)
+      if (files.length) announce(files, true)
     },
     serve,
     check: (paths) => checkStaticVersions(paths, probe),

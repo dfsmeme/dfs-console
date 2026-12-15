@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const rendersAppCopy = bilingual({
   zh: {
     rendering: (name: string | number | null | undefined) => `正在出片：${name}`,
-    noProject: '没有工程：在剪辑里指定工程目录后再出片',
+    noProject: '没有项目：在剪辑里指定项目目录后再出片',
     noAssets: '无法连接素材库，成片仅保存在工程中',
     render: '出片',
     noRecords: '暂无出片记录',

@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { Media, shrinkWithFfmpeg } from './media.ts'
+import { type Grabbed, MEDIA_STATE_HEADER, Media, shrinkWithFfmpeg } from './media.ts'
 import { findProjectFile, listMediaFiles, readProjectEngine } from './project-files.ts'
 import type { Setup } from './testing.ts'
 import {
@@ -111,6 +111,48 @@ describe('素材库里的素材', () => {
   })
 })
 
+describe('拿不到的分清是暂时的还是真缺', () => {
+  const stateOf = async (res: Promise<Response>) => (await res).headers.get(MEDIA_STATE_HEADER)
+
+  it('素材库连不上、出错是暂时的；素材不在、文件不在是真缺；拿到的不标', async () => {
+    const s = await setup()
+    const file = path.join(tempDir('sb-lib-'), 'x.png')
+    s.host.addAsset(ASSET_A, '大衣', file)
+    const asked = () => stateOf(Promise.resolve(get(s, `/api/media/asset/${ASSET_A}`)))
+    s.host.libraryDown = true
+    expect(await asked()).toBe('late')
+    s.host.libraryDown = false
+    expect(await asked()).toBe('absent')
+    writeFileSync(file, PNG)
+    expect(await asked()).toBeNull()
+    expect(await stateOf(Promise.resolve(get(s, `/api/media/asset/${ASSET_B}`)))).toBe('absent')
+    expect(await stateOf(Promise.resolve(get(s, '/api/media/file?p=none.png')))).toBe('absent')
+  })
+
+  it('定格超时是暂时的，不拿第 0 秒顶替存下；那一秒截不了才退到第 0 秒', async () => {
+    const s = await setup()
+    writeFile(s.dir, 'a.mp4', 'x')
+    const asked: number[] = []
+    let answer: Grabbed = 'late'
+    const media = new Media({
+      projectDir: s.dir,
+      cacheDir: tempDir('sb-cache-'),
+      library: s.library,
+      grab: async (_file, at, out) => {
+        asked.push(at)
+        if (at > 0) return answer
+        writeFileSync(out, PNG)
+        return 'ok'
+      },
+    })
+    expect(await stateOf(media.file('a.mp4', 3, true))).toBe('late')
+    expect(asked).toEqual([3])
+    answer = 'bad'
+    expect(await stateOf(media.file('a.mp4', 3, true))).toBeNull()
+    expect(asked).toEqual([3, 3, 0])
+  })
+})
+
 describe('画面稿里的图不超过画幅的长边', () => {
   beforeEach(() => {
     shrinks.length = 0
@@ -160,7 +202,7 @@ describe('画面稿里的图不超过画幅的长边', () => {
       shrinker: fakeShrinker,
       grab: async (_file, _at, out) => {
         writeFileSync(out, pngOfSize(3840, 2160))
-        return true
+        return 'ok'
       },
     })
     writeFile(s.dir, 'a.mp4', 'x')
@@ -210,12 +252,12 @@ it('项目的工程只读 .dfs/project.json，读不到写明原因', () => {
   writeFile(dir, 'remotion/package.json', JSON.stringify({ dependencies: { remotion: '4' } }))
   expect(readProjectEngine(dir)).toEqual({
     project: null,
-    problem: '没有工程：项目里没有 .dfs/project.json（在工作台添加这个项目时会写它）',
+    problem: '没有项目：项目里没有 .dfs/project.json（在工作台添加这个项目时会写它）',
   })
   writeFile(dir, '.dfs/project.json', '{"id":"p"}')
-  expect(readProjectEngine(dir).problem).toBe('没有工程：.dfs/project.json 里未写引擎和工程目录')
+  expect(readProjectEngine(dir).problem).toBe('没有项目：.dfs/project.json 里未写引擎和项目目录')
   writeFile(dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"video"}')
-  expect(readProjectEngine(dir).problem).toBe('没有工程：.dfs/project.json 写的工程目录 video/ 不在')
+  expect(readProjectEngine(dir).problem).toBe('没有项目：.dfs/project.json 写的项目目录 video/ 不在')
   writeFile(dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"remotion"}')
   expect(readProjectEngine(dir)).toEqual({ project: { engine: 'remotion', dir: 'remotion' }, problem: null })
 })

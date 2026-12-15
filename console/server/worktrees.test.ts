@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => root.remove())
 
 describe('开工作树', () => {
-  it('从当前的提交开分支 dfs/<对话>，工作树放在家目录下，记下没提交的改动数', async () => {
+  it('从当前的提交开分支 dfs/<会话>，工作树放在家目录下，记下没提交的改动数', async () => {
     writeFileSync(join(repo, 'index.html'), '没提交的改动\n')
     const { record, pending } = await worktrees.create({ projectId: PROJECT, owner: 'thr_a', from: repo })
     expect(record).toMatchObject({
@@ -47,7 +47,7 @@ describe('开工作树', () => {
     expect(parseWorktree(JSON.stringify(record))).toEqual(record)
   })
 
-  it('工程在仓库的子目录里时，工作目录是工作树里对应的子目录', async () => {
+  it('项目在仓库的子目录里时，工作目录是工作树里对应的子目录', async () => {
     writeText(join(repo, 'video', 'a.txt'), 'a\n')
     commitAll(repo, '子目录')
     const { record } = await worktrees.create({ projectId: PROJECT, owner: 'thr_b', from: join(repo, 'video') })
@@ -101,7 +101,7 @@ describe('结果和删除', () => {
     expect(await worktrees.leftover(record, repo)).toBeNull()
   })
 
-  it('删掉工作树和分支；删工程时删掉它所有的工作树', async () => {
+  it('删掉工作树和分支；删项目时删掉它所有的工作树', async () => {
     const first = (await worktrees.create({ projectId: PROJECT, owner: 'thr_a', from: repo })).record
     writeText(join(first.dir, 'dirty.txt'), 'x')
     expect(await worktrees.remove(PROJECT, first, repo)).toEqual([])

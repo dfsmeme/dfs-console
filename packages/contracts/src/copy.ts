@@ -56,18 +56,18 @@ export const STYLE_FIXED_SECTION_NAMES = bilingual<Record<'overview' | 'look', s
 
 export const CONTRACTS_COPY = bilingual({
   zh: {
-    noEngine: '没有工程',
+    noEngine: '没有项目',
     rootDir: '根目录',
     engineProjectName: (dir: string, engine: string) => `${dir}（${engine}）`,
     noProjectFile: (file: string) => `项目里没有 ${file}（在工作台添加这个项目时会写它）`,
     badProjectFile: (file: string) => `${file} 不是合法的 JSON 对象，修好后再打开`,
-    noEngineOrDir: (file: string) => `${file} 里未写引擎和工程目录`,
+    noEngineOrDir: (file: string) => `${file} 里未写引擎和项目目录`,
     unknownEngine: (file: string, engine: string | null, known: string) =>
       `${file} 里${engine ? `不支持引擎 ${engine}` : '未写引擎'}（支持 ${known}）`,
-    badEngineDir: (file: string, dir: string | null) => `${file} 里${dir ? `工程目录 ${dir} 无效` : '未写工程目录'}`,
+    badEngineDir: (file: string, dir: string | null) => `${file} 里${dir ? `项目目录 ${dir} 无效` : '未写项目目录'}`,
     engineDirMissing: (file: string, dir: string | null) =>
-      `${file} 写的工程目录 ${dir === null ? '（项目目录本身）' : `${dir}/`} 不在`,
-    projectDeleteOnly: '只有工作台删除工程时能调这个接口',
+      `${file} 写的项目目录 ${dir === null ? '（项目目录本身）' : `${dir}/`} 不在`,
+    projectDeleteOnly: '只有工作台删除项目时能调这个接口',
     moreItems: (count: number) => `还有 ${count} 项`,
     deleteReasons: {
       EACCES: '没有权限',
@@ -133,6 +133,12 @@ export const CONTRACTS_COPY = bilingual({
       dimensionRepeated: '维度 ID 重复',
       sandboxPath: '写一段小写短名，以 / 结尾',
       stageRepeated: '环节 ID 重复',
+      itemKindRepeated: '项目内容的种类 ID 重复',
+      placeRepeated: '可定位的位置 key 重复',
+      fileActionRepeated: '文件菜单项的 ID 重复',
+      contentItems: (kind: string) => `项目内容的种类 ${kind} 不在 items 里`,
+      panelItems: 'panel 是 false 时没有窗口可定位，不能写 items',
+      panelPlaces: 'panel 是 false 时没有窗口可定位，不能写 places',
       turnUndo: '撤销一轮里工具的改动（turnUndo）只给提供工具（mcp）的插件',
       flowStage: '流程的开场白（flow）不挂在某一步上，不写 stage',
       climbWindow: (window: string) => `爬坡用的窗口 ${window} 不在 windows 里`,
@@ -162,7 +168,9 @@ export const CONTRACTS_COPY = bilingual({
       motion: '动效',
       idRepeated: (what: string, id: string) => `${what} ID ${id} 重复：镜头和动效的 ID 整份里要唯一`,
       lineInTwoShots: (line: string, other: string, shot: string) =>
-        `句 ${line} 同时在镜头 ${other} 和 ${shot} 里：一句只落在一个镜头里`,
+        `句 ${line} 同时在镜头 ${other} 和 ${shot} 里：只在相邻镜头接用同一句，后镜首句写唯一的句中起点 startText`,
+      panelOnVoice: (id: string) => `镜头 ${id} 有口播，去掉 panelId，按句归属`,
+      noPrevious: (id: string) => `镜头 ${id} 要紧接前镜最后一句，整句开始请去掉 startText`,
       linesAndSeconds: (shot: string) => `镜头 ${shot} 对着口播时不写秒数`,
     },
     storyboard: {
@@ -184,16 +192,16 @@ export const CONTRACTS_COPY = bilingual({
       lineLimit: (limit: number) => `一句最长 ${limit} 个字`,
       lineOneRow: '一句只写一行',
       nameLimit: (limit: number) => `名字最长 ${limit} 个字`,
-      linesLimit: (limit: number) => `一条分镜最多 ${limit} 句`,
+      linesLimit: (limit: number) => `一个分镜最多 ${limit} 句`,
       secondsPositive: '秒数要大于 0',
       secondsMax: (max: number) => `最多 ${max} 秒`,
-      materialsLimit: (limit: number) => `一条分镜最多 ${limit} 个素材`,
+      materialsLimit: (limit: number) => `一个分镜最多 ${limit} 个素材`,
       frameLimit: (limit: number) => `画面稿最长 ${limit} 个字`,
       scriptLimit: (limit: number) => `文案最长 ${limit} 个字`,
-      panelsLimit: (limit: number) => `最多 ${limit} 条分镜`,
+      panelsLimit: (limit: number) => `最多 ${limit} 个分镜`,
       panel: '分镜',
       idRepeated: (what: string, id: string) => `${what} ID ${id} 重复：整份里要唯一`,
-      materialRepeated: (panel: string, id: string) => `分镜 ${panel} 的素材 id ${id} 重复：一条分镜里要唯一`,
+      materialRepeated: (panel: string, id: string) => `分镜 ${panel} 的素材 id ${id} 重复：一个分镜里要唯一`,
       lineRepeated: (id: string) => `句 ID ${id} 重复：整份里要唯一`,
     },
   },
@@ -276,6 +284,12 @@ export const CONTRACTS_COPY = bilingual({
       dimensionRepeated: 'Dimension IDs must be unique',
       sandboxPath: 'Use one lowercase short name ending with /',
       stageRepeated: 'Stage IDs must be unique',
+      itemKindRepeated: 'Project item kind IDs must be unique',
+      placeRepeated: 'Place keys must be unique',
+      fileActionRepeated: 'File action IDs must be unique',
+      contentItems: (kind: string) => `Project item kind ${kind} is not in items`,
+      panelItems: 'When panel is false there is no window to open items in. Leave out items',
+      panelPlaces: 'When panel is false there is no window to open places in. Leave out places',
       turnUndo: 'turnUndo is only for plugins that provide tools (mcp)',
       flowStage: 'The flow intro (flow) is not tied to a stage. Leave out stage',
       climbWindow: (window: string) => `Hill-climb window ${window} is not in windows`,
@@ -306,7 +320,10 @@ export const CONTRACTS_COPY = bilingual({
       idRepeated: (what: string, id: string) =>
         `${what} ID ${id} is repeated. Shot and motion IDs must be unique in the shot list`,
       lineInTwoShots: (line: string, other: string, shot: string) =>
-        `Line ${line} is in both shot ${other} and shot ${shot}. A line belongs to one shot`,
+        `Line ${line} is in both shot ${other} and shot ${shot}. Only adjacent shots can share a line. Set a unique startText within the following shot’s first line`,
+      panelOnVoice: (id: string) => `Remove panelId from voiced shot ${id}. Its lines determine its panels`,
+      noPrevious: (id: string) =>
+        `Shot ${id} must continue the previous shot’s last line. Clear startText for a whole line`,
       linesAndSeconds: (shot: string) => `Shot ${shot} covers voiceover lines, so it takes no seconds`,
     },
     storyboard: {

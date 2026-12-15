@@ -93,7 +93,7 @@ function ExampleButton({
         variant="outline"
         data-empty-example
         onClick={() => onExample(text)}
-        className="group/example h-auto w-full justify-start gap-3 whitespace-normal px-3 py-2.5 text-left font-normal sm:h-auto"
+        className="group/example h-auto w-full justify-start gap-3 whitespace-normal px-3 py-2.5 text-left font-normal sm:h-auto [@media(max-height:740px)]:py-2"
       >
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1">
@@ -131,13 +131,16 @@ export function EmptyThread({
     <ChatEmptyState
       icon={<MessageSquare />}
       title={
-        <span className="font-semibold text-lg leading-7" title={projectHint}>
+        <span className="font-semibold text-base leading-7" title={projectHint}>
           <EmptyThreadTitle projectId={projectId} projectLabel={projectLabel} onMove={onMove} />
         </span>
       }
     >
       {examples ? (
-        <ul className="flex w-full flex-col gap-2 text-left" aria-label={copy.examples}>
+        <ul
+          className="flex w-full flex-col gap-2 text-left [@media(max-height:740px)]:gap-1.5"
+          aria-label={copy.examples}
+        >
           {examples.map((example) => (
             <ExampleButton
               key={example.stage}

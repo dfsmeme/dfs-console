@@ -16,7 +16,7 @@ export const pairingCopy = bilingual({
     hostReplied: (status: string | number | null | undefined) => `主机返回 ${status}`,
     notConsole: '这个地址上不是工作台',
     pairFailed: (status: string | number | null | undefined) => `配对失败：主机返回 ${status}`,
-    noSession: '配对失败：未返回会话',
+    noSession: '配对失败：未返回登录',
     refused: '连接被拒绝：主机工作台未运行，或未开启内网直连',
     noHost: '找不到这个地址：检查地址拼写，或这台电脑有没有连上 tailnet',
     timeout: '连接超时：主机可能已关机、睡眠，或不在同一网络',

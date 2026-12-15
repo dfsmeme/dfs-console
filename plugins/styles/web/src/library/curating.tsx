@@ -19,7 +19,7 @@ import { MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { abandonDraft, draftCoverUrl, fetchCurationThread, fetchDraft, setDraftThread } from '@/lib/api'
 import { delegateInHost, openLinkInHost, useHostModal } from '@/lib/host'
-import { navigate, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
+import { backToList, navigate, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
 import type { CurationThreadState, DraftBrief, DraftDetail } from '../../../shared/api'
 import { formatBytes } from '../../../shared/bytes'
 import { curatingCopy } from '../copy/library/curating'
@@ -287,7 +287,7 @@ export function DraftPage({ view, revision }: { view: StyleView; revision: numbe
               draft={draft}
               state={curation}
               onChanged={() => setAttempt((n) => n + 1)}
-              onAbandoned={() => void navigate({ page: 'wall' }, { force: true })}
+              onAbandoned={() => void backToList({ force: true, gone: true })}
             />
             <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-4 min-[40rem]:grid-cols-[14rem_minmax(0,1fr)]">
               <div className="flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border bg-muted">

@@ -131,7 +131,7 @@ describe('设置的接口', () => {
     })
     expect(info(snapshot, 'console.tailnet').path).toBe(false)
     expect(info(snapshot, 'console.newProjectsDir').note?.text).toContain('目录不存在')
-    expect(info(snapshot, 'console.newProjectsDir').note?.text).toContain('无法新建工程')
+    expect(info(snapshot, 'console.newProjectsDir').note?.text).toContain('无法新建项目')
     expect(info(snapshot, 'console.tailnet')).toMatchObject({
       value: false,
       source: 'env',
@@ -203,7 +203,7 @@ describe('设置的接口', () => {
 })
 
 describe('原来的根目录', () => {
-  it('存过的根目录搬成新建的工程放在哪，只搬一次', () => {
+  it('存过的根目录搬成新建的项目放在哪，只搬一次', () => {
     const data = tempDir()
     cleanups.push(data.remove)
     const db = openDataDir(data.dir)
@@ -244,7 +244,7 @@ describe('远程访问的开关', () => {
   })
 })
 
-describe('新建工程的目录的默认值', () => {
+describe('新建项目的目录的默认值', () => {
   function fresh(hadDatabase: boolean, stored?: string) {
     const data = tempDir()
     cleanups.push(data.remove)

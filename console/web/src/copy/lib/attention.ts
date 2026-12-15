@@ -5,7 +5,7 @@ export const attentionCopy = bilingual({
     waitingMany: (waiting: string | number | null | undefined) => `● 等待回应 (${waiting}) · `,
     waitingOne: '● 等待回应 · ',
     waiting: '等待回应',
-    question: '等待回答提问',
+    question: '待回答',
     runCommand: (command: string | number | null | undefined) => `等待批准：运行 ${command}`,
     editFiles: (changesCount: number) => `等待批准：修改 ${changesCount} 个文件`,
     useTool: (name: string | number | null | undefined) => `等待批准：使用 ${name}`,

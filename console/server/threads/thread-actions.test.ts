@@ -117,7 +117,7 @@ describe('置顶', () => {
     stream.close()
   })
 
-  it('运行中的对话也能置顶；请求体不对 400', async () => {
+  it('运行中的会话也能置顶；请求体不对 400', async () => {
     const created = await post<ThreadSummary>(`/api/projects/${projectId}/threads`, {
       provider: 'claude',
       model: 'haiku',
@@ -177,7 +177,7 @@ describe('archive', () => {
 })
 
 describe('delete', () => {
-  it('删掉对话、消息、检查点和影子仓库里它的引用；别的对话和工程的文件不动；推给所有页面', async () => {
+  it('删掉会话、消息、检查点和影子仓库里它的引用；别的会话和项目的文件不动；推给所有页面', async () => {
     const kept = await idleThread('留着的')
     const doomed = await idleThread('要删的')
     const before = readFileSync(join(repo, 'remotion/src/C6.tsx'), 'utf8')
@@ -204,7 +204,7 @@ describe('delete', () => {
     stream.close()
   })
 
-  it('开着这个对话的事件流当场用 4404 关掉，写明已经删了；再连也是 4404', async () => {
+  it('开着这个会话的事件流当场用 4404 关掉，写明已经删了；再连也是 4404', async () => {
     const thread = await idleThread()
     const follower = await openEventClient<ThreadStreamMessage>(`${c.origin}${threadEventsPath(thread.id)}`, { cookie })
     await until(() => follower.messages.length > 0)

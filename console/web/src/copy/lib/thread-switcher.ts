@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const threadSwitcherCopy = bilingual({
   zh: {
-    newThread: '新对话',
-    thread: '对话',
+    newThread: '新会话',
+    thread: '会话',
   },
   en: {
     newThread: 'New chat',

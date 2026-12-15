@@ -14,6 +14,7 @@ let items: Map<string, Item>
 let batches: Map<string, UploadBatchSummary>
 let patches: { id: string; offset: number; size: number; respond: () => void; fail: () => void }[]
 let count = 0
+let senders: Set<string>
 
 function summary(id: string, target: unknown): UploadBatchSummary {
   return {
@@ -60,6 +61,7 @@ function fakeFetch(url: string, init?: RequestInit) {
         assetId: null,
         duplicate: false,
         error: null,
+        sender: null,
         createdAt: count,
         updatedAt: count,
       }
@@ -93,6 +95,7 @@ class FakeXhr {
 
   setRequestHeader(name: string, value: string) {
     if (name === 'upload-offset') this.#offset = Number(value)
+    if (name === 'x-dfs-upload-sender') senders.add(value)
   }
 
   abort() {
@@ -138,6 +141,7 @@ beforeEach(() => {
   items = new Map()
   batches = new Map()
   patches = []
+  senders = new Set()
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
   vi.stubGlobal('XMLHttpRequest', FakeXhr)
 })
@@ -163,7 +167,7 @@ describe('上传引擎', () => {
     expect(center.hasLocalWork()).toBe(false)
   })
 
-  it('对话里的文件在当前一段传完后插到前面，素材库的再接着传', async () => {
+  it('会话里的文件在当前一段传完后插到前面，素材库的再接着传', async () => {
     const center = new UploadCenter({ base: '/a/', live: false })
     await center.submit([file('big.mov', 9 * MB)], { kind: 'library', projectId: null })
     await settle()
@@ -178,6 +182,15 @@ describe('上传引擎', () => {
     patches[1]?.respond()
     await settle()
     expect(patches[2]).toMatchObject({ id: big?.id, offset: 4 * MB })
+  })
+
+  it('每段带上页面标识，快照里是服务端记的"设备#页面"，好认出是不是自己在送', async () => {
+    const center = new UploadCenter({ base: '/a/', live: false, sender: 'tab1' })
+    await center.refresh()
+    expect(center.snapshot().sender).toBe('local#tab1')
+    await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    await settle()
+    expect([...senders]).toEqual(['tab1'])
   })
 
   it('别的设备暂停了：下一段收到 paused 就停，不再送这个文件', async () => {

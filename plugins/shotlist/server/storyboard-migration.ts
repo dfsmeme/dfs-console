@@ -255,11 +255,10 @@ export function planProject(
   if (silentNull) notes.push(`没有口播、get_panels 也没给秒数的镜头 ${silentNull} 个，秒数留空`)
 
   const ids = new Set(flat.map((shot) => shot.id))
-  const shotVersions = (
-    storyboard
-      .prepare('SELECT shot_id AS id, version, content, author, at FROM shot_versions WHERE project_id = ?')
-      .all(project.id) as unknown as VersionRow[]
-  )
+  const oldShotVersions = storyboard
+    .prepare('SELECT shot_id AS id, version, content, author, at FROM shot_versions WHERE project_id = ?')
+    .all(project.id) as unknown as VersionRow[]
+  const shotVersions = oldShotVersions
     .filter((version) => ids.has(version.id))
     .map((version) => {
       const old = JSON.parse(version.content) as Raw
@@ -284,6 +283,7 @@ export function planProject(
     notes.push('分镜表还没记看过的版本：镜头都记成看过')
     for (const shot of list.data.shots) shotSeen.set(shot.id, shot.version)
   }
+  for (const { id, version } of oldShotVersions) if (!ids.has(id)) shotSeen.set(id, version)
   for (const motion of list.data.motions) shotSeen.set(motion.id, motion.version)
   for (const version of panelVersions) {
     const was = seenRows?.find((seen) => seen.item_id === version.id)?.version

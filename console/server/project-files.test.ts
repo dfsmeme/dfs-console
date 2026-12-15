@@ -79,7 +79,7 @@ describe('助手回复里的文件路径', () => {
     expect(findBySuffix(repo, 'f29.txt')).toBe('a/f29.txt')
   })
 
-  it('接口要会话，按项目 ID 找工程', async () => {
+  it('接口要会话，按项目 ID 找项目', async () => {
     const c = await startTestConsole({ home: scratch.dir })
     cleanups.push(c.close)
     makeVideoRepo(c.root, 'v/002_x')

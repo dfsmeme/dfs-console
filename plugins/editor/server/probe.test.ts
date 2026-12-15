@@ -24,6 +24,8 @@ describe('ffprobe 结果', () => {
     })
     const prores = JSON.stringify({ streams: [{ codec_type: 'video', codec_name: 'prores', pix_fmt: 'yuva444p10le' }] })
     expect(parseFfprobe(vp9)?.alpha).toBe(true)
+    for (const fmt of ['argb', 'bgra', 'gbrap10le', 'ya8'])
+      expect(parseFfprobe(prores.replace('yuva444p10le', fmt))?.alpha).toBe(true)
     expect(parseFfprobe(prores)?.alpha).toBe(true)
   })
 

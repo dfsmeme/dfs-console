@@ -80,7 +80,8 @@ function Toasts({
           "fixed z-60 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
           // Vertical positioning
           "data-[position*=top]:top-(--toast-inset)",
-          "data-[position*=bottom]:bottom-(--toast-inset)",
+          // 插件底部提示避开工作台浮动的小对话和页面底部固定的操作条。
+          "data-[position*=bottom]:bottom-[calc(var(--toast-inset)+var(--host-inset-bottom,0px)+var(--toast-lift,0px))]",
           // Horizontal positioning
           "data-[position*=left]:left-(--toast-inset)",
           "data-[position*=right]:right-(--toast-inset)",

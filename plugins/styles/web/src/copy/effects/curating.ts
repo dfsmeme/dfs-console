@@ -2,18 +2,18 @@ import { bilingual } from '@dfs/contracts'
 
 export const effectCuratingCopy = bilingual({
   zh: {
-    threadDeleted: (title: string | number | null | undefined) => `对话「${title}」已删除`,
-    threadStopped: (title: string | number | null | undefined) => `对话「${title}」已停止`,
+    threadDeleted: (title: string | number | null | undefined) => `会话「${title}」已删除`,
+    threadStopped: (title: string | number | null | undefined) => `会话「${title}」已停止`,
     firstVersion: '确认后存为第 1 版',
     nextVersion: (base: string | number | null | undefined) => `存下才成新的一版，之前用的还是第 ${base} 版`,
     notHandedWhat: (what: string | number | null | undefined) => `还没交给助手：${what}`,
     interruptedWhat: (state: string | number | null | undefined) =>
       `整理中断：${state}，尚未保存；暂存的描述和代码已保留，可重新交给助手继续`,
     curatingIn: (title: string | number | null | undefined, what: string | number | null | undefined) =>
-      `助手正在对话「${title}」中整理，${what}`,
+      `助手正在会话「${title}」中整理，${what}`,
     notHanded: '还没交给助手',
     interrupted: (state: string | number | null | undefined) => `整理中断：${state}`,
-    curatingShort: (title: string | number | null | undefined) => `助手在对话「${title}」里整理`,
+    curatingShort: (title: string | number | null | undefined) => `助手在会话「${title}」里整理`,
     discardDone: '放弃失败：已经存下或已放弃',
     discardFailed: (message: string | number | null | undefined) => `放弃失败：${message}`,
     discardTitle: '放弃整理「',
@@ -24,9 +24,9 @@ export const effectCuratingCopy = bilingual({
     discard: '放弃',
     handed: (value: string | number | null | undefined) => `已交给助手：${value}`,
     handFailed: '交给助手失败',
-    openChatFailed: '打开对话失败',
+    openChatFailed: '打开会话失败',
     watchDemo: '在剪辑里看演示',
-    openChat: '打开对话',
+    openChat: '打开会话',
     handAgain: '重新交给助手',
     hand: '交给助手',
   },

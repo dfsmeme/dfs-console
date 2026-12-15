@@ -12,7 +12,7 @@ export const projectsCopy = bilingual({
     homeLine: (homeDirText: string | number | null | undefined, dir: string | number | null | undefined) =>
       `${homeDirText}：${dir}`,
     duplicateId: (dir: string | number | null | undefined, projectFile: string | number | null | undefined) =>
-      `项目 ID 与 ${dir} 重复（可能是复制的工程），删除 ${projectFile} 后再添加`,
+      `项目 ID 与 ${dir} 重复（可能是复制的项目），删除 ${projectFile} 后再添加`,
     notListed: '项目不在列表中',
     addFirst: '项目不在列表中，请先添加',
     cantOpen: (problem: string | number | null | undefined) => `无法打开项目：${problem}，如已移动请从新位置重新添加`,

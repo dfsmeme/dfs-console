@@ -34,7 +34,8 @@ export function editionOf(manifest: DesktopManifest): Edition {
   return manifest.dfs?.edition === 'release' ? 'release' : 'personal'
 }
 
-export function updateFeedOf(manifest: DesktopManifest, packaged: boolean) {
+export function updateFeedOf(manifest: DesktopManifest, packaged: boolean, env: Env = {}) {
+  if (process.env.DFS_BUILD_DEV_SHELL === '1' && !packaged) return env.DFS_DEV_UPDATE_FEED || null
   if (!packaged || editionOf(manifest) !== 'release') return null
   return manifest.dfs?.updateFeed || null
 }

@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const assetMenuCopy = bilingual({
   zh: {
-    viewDetails: '查看详情',
-    handOff: '引用到对话',
-    addToProject: '添加到当前工程',
+    viewDetails: '打开详情',
+    handOff: '引用到会话',
+    addToProject: '加入项目',
     download: '下载原文件',
     copyId: '复制素材 ID',
     rename: '重命名',
@@ -13,7 +13,7 @@ export const assetMenuCopy = bilingual({
   en: {
     viewDetails: 'View details',
     handOff: 'Add to chat',
-    addToProject: 'Add to current project',
+    addToProject: 'Add to project',
     download: 'Download original',
     copyId: 'Copy asset ID',
     rename: 'Rename',

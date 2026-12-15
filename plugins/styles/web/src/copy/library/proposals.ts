@@ -4,7 +4,7 @@ export const proposalsCopy = bilingual({
   zh: {
     handledCount: (n: number) => `处理过的 ${n} 条`,
     stale: '这一节已修改，要改的那段已不存在',
-    chat: '对话',
+    chat: '会话',
     open: '「',
     close: '」',
     edited: '（改过字）',

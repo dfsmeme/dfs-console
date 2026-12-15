@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const curatingStateCopy = bilingual({
   zh: {
-    threadDeleted: (title: string | number | null | undefined) => `对话「${title}」已删除`,
-    threadStopped: (title: string | number | null | undefined) => `对话「${title}」已停止`,
+    threadDeleted: (title: string | number | null | undefined) => `会话「${title}」已删除`,
+    threadStopped: (title: string | number | null | undefined) => `会话「${title}」已停止`,
     firstVersion: '整理完才存成第 1 版',
     nextVersion: (base: string | number | null | undefined) => `整理完存成新的一版，之前别处用的还是第 ${base} 版`,
     notHandedWhat: (what: string | number | null | undefined) => `还没交给助手：${what}`,
@@ -13,9 +13,9 @@ export const curatingStateCopy = bilingual({
       `整理中断：${state}，${kept}；暂存改动已保留，可重新交给助手继续`,
     notHanded: '还没交给助手',
     interrupted: (state: string | number | null | undefined) => `整理中断：${state}`,
-    curatingShort: (title: string | number | null | undefined) => `助手在对话「${title}」里整理`,
+    curatingShort: (title: string | number | null | undefined) => `助手在会话「${title}」里整理`,
     curatingIn: (title: string, isPackage: boolean, what: string) =>
-      `助手在对话「${title}」里整理${isPackage ? '新版本' : ''}，${what}`,
+      `助手在会话「${title}」里整理${isPackage ? '新版本' : ''}，${what}`,
   },
   en: {
     threadDeleted: (title: string | number | null | undefined) => `Chat "${title}" was deleted`,

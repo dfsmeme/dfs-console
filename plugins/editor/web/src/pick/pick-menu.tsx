@@ -13,8 +13,8 @@ export const PICK_MENU = 'pick'
 
 export function sendBlocker(send: SendState, text: string) {
   if (!embedded) return NOT_EMBEDDED_MESSAGE()
-  if (send.kind === 'sending') return copyOf(pickMenuCopy).filling
-  if (send.kind === 'composed') return copyOf(pickMenuCopy).filled
+  if (send.kind === 'sending') return copyOf(pickMenuCopy).saving
+  if (send.kind === 'saved') return copyOf(pickMenuCopy).saved
   if (!text.trim()) return copyOf(pickMenuCopy).needNote
   return null
 }
@@ -26,7 +26,7 @@ export function PickMenuContent({
   count,
   send,
   text,
-  onSend,
+  onSave,
   onMove,
   onExit,
 }: {
@@ -36,7 +36,7 @@ export function PickMenuContent({
   count: number
   send: SendState
   text: string
-  onSend: () => void
+  onSave: () => void
   onMove: (delta: 1 | -1) => void
   onExit: () => void
 }) {
@@ -53,10 +53,10 @@ export function PickMenuContent({
         <MenuRow
           id="send"
           icon={<MessageSquarePlus />}
-          label={copy.fill}
+          label={copy.save}
           disabled={sendBlocker(send, text)}
           inlineReason={inlineReason}
-          onRun={onSend}
+          onRun={onSave}
         />
         <MenuRow
           id="outer"

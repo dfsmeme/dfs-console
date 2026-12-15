@@ -3,14 +3,14 @@ import { bilingual } from '@dfs/contracts'
 export const frameWorkerCopy = bilingual({
   zh: {
     noBundler:
-      '找不到工程自己装的 @remotion/bundler、@remotion/renderer（随 @remotion/cli 一起装）。先在剪辑视图里点"安装依赖"再截帧',
+      '找不到项目自己装的 @remotion/bundler、@remotion/renderer（随 @remotion/cli 一起装）。先在剪辑视图里点"安装依赖"再截帧',
     messageAt: (
       message: string | number | null | undefined,
       file: string | number | null | undefined,
       value: string | number | null | undefined,
     ) => `${message}（${file}${value}）`,
     noBrowser: (error: string | number | null | undefined) => `打不开渲染用的浏览器：${error}`,
-    bundleFailed: '工程代码打包失败',
+    bundleFailed: '项目代码打包失败',
     listTimeout: (value: string | number | null | undefined) => `读合成列表超过 ${value} 秒`,
     listFailed: (error: string | number | null | undefined) => `读合成列表失败：${error}`,
     readTimeout: (id: string | number | null | undefined, value: string | number | null | undefined) =>

@@ -201,6 +201,25 @@ export class Store {
       .run(this.#projectId, item.id, this.#projectId, item.id, VERSIONS_KEPT)
   }
 
+  #last(kind: VersionKind, id: string) {
+    const { table, column } = VERSION_TABLES[kind]
+    return this.#db
+      .prepare(
+        `SELECT version, content, author, at FROM ${table} WHERE project_id = ? AND ${column} = ? ORDER BY version DESC LIMIT 1`,
+      )
+      .get(this.#projectId, id) as unknown as VersionRow | undefined
+  }
+
+  lastShotVersion(id: string): ShotVersion | null {
+    const row = this.#last('shot', id)
+    return row ? versionOf(row, ShotContent) : null
+  }
+
+  lastMotionVersion(id: string): MotionVersion | null {
+    const row = this.#last('motion', id)
+    return row ? versionOf(row, MotionContent) : null
+  }
+
   #rows(kind: VersionKind, id: string, version: number | null) {
     const { table, column } = VERSION_TABLES[kind]
     const which = version === null ? '' : ' AND version = ?'

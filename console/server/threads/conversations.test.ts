@@ -32,6 +32,7 @@ let hub: EventHub
 let hubEvents: ConsoleEvent[]
 let provider: FakeProvider
 let conversations: Conversations
+let stopped: string[]
 
 function make() {
   return new Conversations({
@@ -40,6 +41,7 @@ function make() {
     providers: [provider],
     media: new MediaStore(`${data.dir}/media`),
     projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+    onStop: (threadId) => stopped.push(threadId),
   })
 }
 
@@ -50,6 +52,7 @@ beforeEach(() => {
   hubEvents = []
   hub.subscribe((event) => hubEvents.push(event))
   provider = new FakeProvider()
+  stopped = []
   conversations = make()
 })
 
@@ -74,8 +77,8 @@ async function newThread(text = '把 C6 的标注改小') {
   return { thread, session: provider.sessions.at(-1) as FakeSession }
 }
 
-describe('对话', () => {
-  it('新建对话：记下用户消息和这一轮开始，助手在工程目录里工作，第一轮用我们分配的会话 ID', async () => {
+describe('会话', () => {
+  it('新建会话：记下用户消息和这一轮开始，助手在项目目录里工作，第一轮用我们分配的会话 ID', async () => {
     const { thread, session } = await newThread()
     expect(thread).toMatchObject({
       projectId: PROJECT,
@@ -102,12 +105,12 @@ describe('对话', () => {
     expect(hubEvents.at(-1)).toMatchObject({ type: 'thread', thread: { id: thread.id, state: 'running' } })
   })
 
-  it('开会话时带上告诉助手视图链接怎么写的说明，写明这个对话的地址', async () => {
+  it('开会话时带上告诉助手视图链接怎么写的说明，写明这个会话的地址', async () => {
     const { thread, session } = await newThread()
     expect(session.ctx.instructions).toContain(`当前对话是 /t/${thread.id}`)
   })
 
-  it('对话按项目分开，按最近更新排', async () => {
+  it('会话按项目分开，按最近更新排', async () => {
     const first = await newThread('第一个')
     first.session.ctx.sink.turnEnded({ status: 'completed' })
     const second = await newThread('第二个')
@@ -116,7 +119,7 @@ describe('对话', () => {
     expect(second.thread.id).not.toBe(first.thread.id)
   })
 
-  it('新对话默认用上次的选择，每个 provider 记住自己的模型', async () => {
+  it('新会话默认用上次的选择，每个 provider 记住自己的模型', async () => {
     await newThread()
     const thread = conversations.list(PROJECT)[0]
     await conversations.updateSettings(thread.id, { permissionMode: 'full-access', model: 'sonnet' })
@@ -128,7 +131,7 @@ describe('对话', () => {
     })
   })
 
-  it('推理强度、快、Ultracode 每个对话各记各的，下一轮按选的发；新对话的推理强度用上次的', async () => {
+  it('推理强度、快、Ultracode 每个会话各记各的，下一轮按选的发；新会话的推理强度用上次的', async () => {
     const created = await conversations.create(PROJECT, {
       provider: 'claude',
       model: 'opus',
@@ -238,7 +241,7 @@ describe('对话', () => {
 })
 
 describe('批准', () => {
-  it('等批准时对话标成等批准；批准后记一条已处理，助手拿到回答', async () => {
+  it('等批准时会话标成等批准；批准后记一条已处理，助手拿到回答', async () => {
     const { thread, session } = await newThread()
     const answer = session.ctx.sink.approval('toolu_1', {
       kind: 'command',
@@ -304,6 +307,9 @@ describe('批准', () => {
     await conversations.stop(thread.id)
     await expect(answer).resolves.toEqual<ApprovalAnswer>({ decision: 'cancel', feedback: null })
     expect(session.stops).toBe(1)
+    expect(stopped).toEqual([thread.id])
+    await conversations.stop(thread.id)
+    expect(stopped).toEqual([thread.id])
     expect(
       events(thread.id)
         .slice(-2)
@@ -338,7 +344,7 @@ describe('批准', () => {
 })
 
 describe('显示', () => {
-  it('工程目录里的路径显示成相对路径，命令在工程目录里跑时不再重复写目录', () => {
+  it('项目目录里的路径显示成相对路径，命令在项目目录里跑时不再重复写目录', () => {
     expect(
       displayItem(
         {
@@ -391,7 +397,7 @@ describe('工具的名字和对象', () => {
 })
 
 describe('服务重启', () => {
-  it('没处理的批准作废并在对话里说明，没结束的一轮记成失败，之后用 resume 续上', async () => {
+  it('没处理的批准作废并在会话里说明，没结束的一轮记成失败，之后用 resume 续上', async () => {
     const { thread, session } = await newThread()
     void session.ctx.sink.approval('toolu_1', { kind: 'command', command: 'rm x', cwd: null, reason: null })
     const restarted = make()
@@ -581,7 +587,7 @@ function steerItems(threadId: string) {
 }
 
 describe('带选中信息的消息', () => {
-  it('对话里记负责人写的话、选中信息和截图；给助手的是拼好的说明和图片文件', async () => {
+  it('会话里记负责人写的话、选中信息和截图；给助手的是拼好的说明和图片文件', async () => {
     const { thread, session } = await newThread()
     session.ctx.sink.turnEnded({ status: 'completed' })
     const sent = await conversations.send(thread.id, pointed())
@@ -608,7 +614,7 @@ describe('带选中信息的消息', () => {
     ).rejects.toThrow(IMAGE_TYPE_MESSAGE())
   })
 
-  it('新建对话时也能带', async () => {
+  it('新建会话时也能带', async () => {
     const thread = await conversations.create(PROJECT, {
       provider: 'claude',
       model: 'haiku',
@@ -630,7 +636,27 @@ function lastUser(threadId: string) {
 }
 
 describe('交接卡片', () => {
-  it('一张卡片：全文接在负责人写的话前面交给助手；对话里分开记，截图跟着卡片存', async () => {
+  it('引用位置随记录保留，不拼进给助手的说明', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const card = { ...CARD, source: { window: 'storyboard', params: { panel: 'p3' } } } as const
+    await conversations.send(thread.id, { text: '', cards: [card] })
+    expect(lastUser(thread.id)).toEqual({ type: 'user', text: '', cards: [card] })
+    expect(session.turns.at(-1)?.text).toBe(CARD.text)
+  })
+
+  it('缩略图随记录保留，不进给助手的字，也不算截图', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const preview = { icon: 'image', thumb: '/plugins/assets/api/assets/ast_1/thumbnail?size=small' }
+    const card = { ...CARD, source: { window: 'storyboard', params: { panel: 'p3' } }, preview } as const
+    await conversations.send(thread.id, { text: '', cards: [card] })
+    expect(lastUser(thread.id)).toEqual({ type: 'user', text: '', cards: [card] })
+    expect(session.turns.at(-1)?.text).toBe(CARD.text)
+    expect(session.turns.at(-1)?.images ?? []).toHaveLength(0)
+  })
+
+  it('一张卡片：全文接在负责人写的话前面交给助手；会话里分开记，截图跟着卡片存', async () => {
     const { thread, session } = await newThread()
     session.ctx.sink.turnEnded({ status: 'completed' })
     await conversations.send(thread.id, { text: '先改第一条', cards: [{ ...CARD, images: [IMAGE] }] })
@@ -710,7 +736,7 @@ describe('交接卡片', () => {
     )
   })
 
-  it('新建对话：负责人写了话用这句话起名，只有卡片时用第一张卡片的主体；什么都没写的不收', async () => {
+  it('新建会话：负责人写了话用这句话起名，只有卡片时用第一张卡片的主体；什么都没写的不收', async () => {
     const worded = await conversations.create(PROJECT, {
       provider: 'claude',
       model: 'haiku',
@@ -880,7 +906,7 @@ describe('插话', () => {
 })
 
 describe('停用的 provider', () => {
-  it('不能新建对话，用它开的对话不能再发、不能插话；进行中的一轮照常做完；打开后照常发', async () => {
+  it('不能新建会话，用它开的会话不能再发、不能插话；进行中的一轮照常做完；打开后照常发', async () => {
     let enabled = true
     await conversations.shutdown()
     conversations = new Conversations({
@@ -909,7 +935,7 @@ describe('停用的 provider', () => {
   })
 })
 
-describe('插件声明建了东西时找是哪个对话建的', () => {
+describe('插件声明建了东西时找是哪个会话建的', () => {
   let clock = 1_000
 
   beforeEach(async () => {
@@ -933,7 +959,7 @@ describe('插件声明建了东西时找是哪个对话建的', () => {
     status: 'completed',
   } as const
 
-  it('这个项目里正在干活的对话；几个都在干活时取最近跑过命令、改过文件的那个', async () => {
+  it('这个项目里正在干活的会话；几个都在干活时取最近跑过命令、改过文件的那个', async () => {
     expect(conversations.creatorOf(PROJECT)).toBeNull()
     const a = await newThread('甲')
     const b = await newThread('乙')
@@ -961,7 +987,7 @@ describe('插件声明建了东西时找是哪个对话建的', () => {
   })
 })
 
-describe('对话的语言', () => {
+describe('会话的语言', () => {
   let ui: 'zh' | 'en'
 
   function withLanguage() {
@@ -977,7 +1003,7 @@ describe('对话的语言', () => {
     })
   }
 
-  it('开对话时按界面语言定下，记在库里；子对话跟着上级', async () => {
+  it('开会话时按界面语言定下，记在库里；子会话跟着上级', async () => {
     ui = 'en'
     conversations = withLanguage()
     const { thread } = await newThread()
@@ -1000,7 +1026,7 @@ describe('对话的语言', () => {
     expect(conversations.store.get(child.thread.id)?.language).toBe('en')
   })
 
-  it('中途改界面语言：重开会话时开头、工具、skill 逐字节和原来一样；新对话才用新语言', async () => {
+  it('中途改界面语言：重开会话时开头、工具、skill 逐字节和原来一样；新会话才用新语言', async () => {
     ui = 'en'
     conversations = withLanguage()
     const { thread, session } = await newThread()

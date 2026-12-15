@@ -11,6 +11,7 @@ export interface ShellControls {
   panelMode: PanelMode
   showPanel: () => void
   setPanelMode: (mode: PanelMode) => void
+  openLibrary: (projectId: string) => void
 }
 
 const noop = () => {}
@@ -25,6 +26,7 @@ export const SHELL_DEFAULTS: ShellControls = {
   panelMode: 'collapsed',
   showPanel: noop,
   setPanelMode: noop,
+  openLibrary: noop,
 }
 
 export const ShellContext = createContext<ShellControls>(SHELL_DEFAULTS)

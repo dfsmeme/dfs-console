@@ -89,6 +89,8 @@ export function fieldChanges(list: ShotList, names: ContextNames, before: Fields
       const text = (ids: unknown) => shown(((ids as string[]) ?? []).map(names.lineText).join(''))
       return [say().lines(text(before.lines), text(after.lines))]
     }
+    if (field === 'startText' || field === 'panelId')
+      return [say().lines(`${field} ${shown(before[field])}`, `${field} ${shown(after[field])}`)]
     if (field === 'seconds') return [say().seconds(shown(before.seconds), shown(after.seconds))]
     if (field === 'text') return [say().text(shown(before.text), shown(after.text))]
     if (field === 'from' || field === 'to')

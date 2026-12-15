@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { momentHandoff, momentTitle } from '@/editor/moment'
-import { pickHandoff } from '@/pick/selection'
+import { momentTitle } from '@/editor/moment'
+
 import { matchPanels, momentAt } from '@/timeline/panels'
 import { elementName, elementRefs, frameLayers, parsePickReply, toCompositionBox } from './frame-pick'
 
@@ -87,8 +87,8 @@ describe('HyperFrames 点中的那一串', () => {
 describe('交给助手的卡片带第几个镜头和时间点', () => {
   const panels = matchPanels([{ code: 'ai_spread', from: 270, to: 360, note: null }], {
     panels: [
-      { id: 'p1', name: '开场', voiceover: '', visual: '' },
-      { id: 'p2', name: '查资料', voiceover: '', visual: '' },
+      { id: 'p1', name: '开场', voiceover: '', visual: '', lines: [] },
+      { id: 'p2', name: '查资料', voiceover: '', visual: '', lines: [] },
     ],
     shots: [{ id: 'ai_spread', number: 5, lines: [], voiceover: '', panels: ['p2'], seconds: null }],
     motions: [],
@@ -96,36 +96,8 @@ describe('交给助手的卡片带第几个镜头和时间点', () => {
   })
   const moment = momentAt(panels, 300, 30)
 
-  it('点中一处的卡片：标题后面写镜头，说明里写所在和时间', () => {
-    const pick = {
-      composition,
-      frame: 300,
-      target: { kind: 'element' as const, name: '<div.card>', at: null },
-      components: [],
-      text: null,
-      box: null,
-    }
-    const params = pickHandoff({ name: '<div.card>', label: null, text: 'Notion AI' }, ' 慢一点 ', pick, null, moment)
-    expect(params.title).toBe('选中 · <div.card>「Notion AI」 · 第 5 个镜头')
-    expect(params.text).toBe(
-      [
-        '选中 · <div.card>「Notion AI」 · 第 5 个镜头',
-        '所在：第 5 个镜头（镜头 ID ai_spread，第 2 条 查资料）',
-        '时间：0:10.00（第 300 帧）',
-      ].join('\n'),
-    )
-    expect(params.draft).toBe('慢一点')
-  })
-
-  it('添加批注：没点中也带时间点、镜头和截图', () => {
-    expect(momentTitle(moment, 30)).toBe('此刻 · 第 5 个镜头 · 0:10.00')
-    const image = { data: 'abc', mimeType: 'image/jpeg' as const }
-    const params = momentHandoff(moment, composition, '节奏太平', image)
-    expect(params.title).toBe('此刻 · 第 5 个镜头 · 0:10.00')
-    expect(params.text).toContain('所在：第 5 个镜头（镜头 ID ai_spread，第 2 条 查资料）')
-    expect(params.text).toContain('合成：index.html')
-    expect(params.images).toEqual([image])
-    expect(params.draft).toBe('节奏太平')
-    expect(momentHandoff(momentAt([], 0, 30), composition, 'x', null).text).toContain('截图没截出来')
+  it('定位时间和镜头 ID', () => {
+    expect(momentTitle(moment, 30)).toBe('此刻 · S05 · 0:10.00')
+    expect(moment.shot).toBe('ai_spread')
   })
 })

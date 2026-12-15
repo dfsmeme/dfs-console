@@ -11,7 +11,8 @@ export const compressionCopy = bilingual({
       total: string | number | null | undefined,
       value: string | number | null | undefined,
     ) => `已压缩 ${ready}/${total} 个${value}`,
-    remoteWaiting: (waiting: string | number | null | undefined) => `远程访问：当前合成还有 ${waiting} 个素材未压缩`,
+    remoteWaiting: (waiting: string | number | null | undefined) =>
+      `远程访问：当前合成还有 ${waiting} 个素材暂时无法播放`,
     running: (value: string | number | null | undefined) => `正在压缩：${value}`,
     failed: (value: string | number | null | undefined) => `压缩失败：\n${value}`,
     failedCount: (failed: string | number | null | undefined) => ` · ${failed} 个失败`,
@@ -36,7 +37,7 @@ export const compressionCopy = bilingual({
       value: string | number | null | undefined,
     ) => `Compressed ${ready}/${total}${value}`,
     remoteWaiting: (waiting: string | number | null | undefined) =>
-      `Remote access: ${waiting} assets in this composition aren't compressed yet`,
+      `Remote access: ${waiting} assets in this composition aren't playable yet`,
     running: (value: string | number | null | undefined) => `Compressing: ${value}`,
     failed: (value: string | number | null | undefined) => `Compression failed:\n${value}`,
     failedCount: (failed: string | number | null | undefined) => ` · ${failed} failed`,

@@ -36,7 +36,18 @@ describe('压缩的状态', () => {
       compositionMedia: ['clips/a.mp4', 'img/c.png', 'img/d.gif'],
     })
     expect(view).toMatchObject({ label: '正在准备 2/3', tone: 'warning', busy: true })
-    expect(view.title).toContain('当前合成还有 1 个素材未压缩')
+    expect(view.title).toContain('当前合成还有 1 个素材暂时无法播放')
+  })
+
+  it('借到的算能放，压制进度仍然按剪辑自己的算', () => {
+    const compositionMedia = ['clips/a.mp4', 'voice/b.wav']
+    const remote = true
+    const playable = (path: string) => path === 'clips/a.mp4'
+    expect(compressionView(status(), { remote, compositionMedia }).label).toBe('正在准备 0/2')
+    expect(compressionView(status(), { remote, compositionMedia, playable }).label).toBe('正在准备 1/2')
+    expect(compressionView(status(), { remote, compositionMedia: compositionMedia.slice(0, 1), playable }).label).toBe(
+      '压缩 2/4',
+    )
   })
 
   it('从别的机器打开、当前合成都好了：照常写压缩 n/m', () => {

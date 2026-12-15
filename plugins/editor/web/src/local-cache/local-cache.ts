@@ -61,11 +61,12 @@ export interface LocalCacheSite {
   scope: string
   prefix: string
   checkUrl: string
-  versionOf: (path: string) => number | null
+  versionOf: (path: string) => number | string | null
   serviceWorker: boolean
 }
 
 let state: LocalCacheState = { kind: 'starting' }
+let downloadsPaused = false
 let downloader: LocalCacheDownloader | null = null
 let opened: { db: IDBDatabase; owner: CacheOwner; site: LocalCacheSite } | null = null
 const touched = new Map<string, number>()
@@ -188,6 +189,7 @@ async function start(site: LocalCacheSite) {
     return setState({ kind: 'off', reason: copyOf(localCacheCopy).readFailed(describe(error)) })
   }
   downloader = instance
+  instance.setPaused(downloadsPaused)
   opened = { db, owner, site }
   instance.subscribe(() => setState({ kind: 'on', snapshot: instance.getSnapshot() }))
   setState({ kind: 'on', snapshot: instance.getSnapshot() })
@@ -225,6 +227,11 @@ export function setLocalCacheLimits(settings: EditorSettings | null) {
 export function recheckLocalCacheFiles(files: readonly string[]) {
   if (files.length === 0) return
   void downloader?.recheckPaths(files.map((file) => encodePublicPath(file.replace(/^\/+/, ''))))
+}
+
+export function pauseLocalCacheDownloads(paused: boolean) {
+  downloadsPaused = paused
+  downloader?.setPaused(paused)
 }
 
 export function wantLocalCacheFiles(paths: readonly string[]) {

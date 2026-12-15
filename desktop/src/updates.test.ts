@@ -161,7 +161,7 @@ describe('查新版本和下载', () => {
     await instance.check()
     expect(instance.state).toMatchObject({
       status: 'ready',
-      checkedAt: 1000,
+      check: { lastSuccessAt: 1000, failure: null },
       release: { version: '0.2.0', notes: '- 自动更新\n- 库迁移' },
       error: null,
     })
@@ -216,24 +216,25 @@ describe('查新版本和下载', () => {
     expect(requests.map((request) => request.url)).not.toContain(`/download/${ASSET}`)
   })
 
-  it('发布地址回 404（仓库没公开、还没有发布）：当作没有新版本', async () => {
+  it('发布地址回 404：写明找不到发布，不说已是最新', async () => {
     status = 404
     const { instance } = updater()
     await instance.check()
-    expect(instance.state).toMatchObject({ status: 'none', release: null, error: null })
+    expect(instance.state).toMatchObject({ status: 'idle', check: { failure: { kind: 'not-found', status: 404 } } })
   })
 
-  it('发布地址出错、连不上：写明原因', async () => {
+  it('发布地址出错、连不上：分开写明原因', async () => {
     status = 500
     const { instance } = updater()
     await instance.check()
-    expect(instance.state).toMatchObject({ status: 'error', error: expect.stringContaining('返回 500') })
+    expect(instance.state.check.failure).toMatchObject({ kind: 'bad-status', status: 500 })
     status = 403
-    await instance.check()
-    expect(instance.state.error).toContain('限制查询频率')
+    const denied = updater().instance
+    await denied.check()
+    expect(denied.state.check.failure).toMatchObject({ kind: 'denied', status: 403 })
     const offline = updater({ feed: 'http://127.0.0.1:1/releases/latest' }).instance
     await offline.check()
-    expect(offline.state.error).toContain('无法连接 127.0.0.1:1')
+    expect(offline.state.check.failure).toMatchObject({ kind: 'unreachable', host: '127.0.0.1:1' })
   })
 
   it('已经下好、校验过的包再查时不重下', async () => {
@@ -262,7 +263,16 @@ describe('托盘弹窗里的发布说明', () => {
       platform: 'linux',
       install: 'restart',
       status: 'ready',
-      checkedAt: 1,
+      check: {
+        lastSuccessAt: 1,
+        lastAttemptAt: 1,
+        failures: 0,
+        failure: null,
+        nextCheckAt: null,
+        blockedUntil: null,
+        attention: null,
+        releasesPage: 'https://x',
+      },
       release: { version: '0.2.0', notes: '- 一\n- 二', url: 'https://x', publishedAt: null },
       progress: null,
       error: null,

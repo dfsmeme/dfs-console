@@ -19,7 +19,7 @@ import {
   type LucideIcon,
   Maximize2,
   Minimize2,
-  PanelRightClose,
+  PanelLeftClose,
   Plus,
   SquareDashed,
   X,
@@ -47,7 +47,6 @@ import { pluginIcon } from '@/components/plugin-icon'
 import { PluginPane, ViewBar } from '@/components/plugin-pane'
 import { ACTIVITY_LABELS, type ChatActivity } from '@/components/shell/chat-panel'
 import { useShell } from '@/components/shell/shell-context'
-import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import {
   type PageWindow,
   TAB_MENU_ATTR,
@@ -91,6 +90,7 @@ import { workPanelCopy } from '../../copy/components/work-panel/work-panel'
 import { useCopy } from '../../lib/language'
 import { TabName } from './tab-name'
 import { viewOfTab, type WorkPanelApi, type WorkView } from './use-work-panel'
+import { type WindowBar, WindowBarContext } from './view-insets'
 
 export const NEW_TAB_LABEL = (): string => copyOf(workPanelCopy).newTab
 const NEW_TAB_BAR = { name: (): string => copyOf(workPanelCopy).openWindow, icon: <SquareDashed /> }
@@ -178,9 +178,11 @@ function TabChip({
         }}
         onKeyDown={onKeyDown}
         className={cn(
-          'flex h-full min-w-16 items-center gap-1.5 rounded-md ps-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-          closable && active ? 'pe-8' : 'pe-2.5',
-          active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+          'flex h-full min-w-14 justify-center items-center gap-1.5 rounded-lg ps-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+          closable && active ? 'pe-7' : 'pe-2',
+          active
+            ? 'bg-foreground font-semibold text-background'
+            : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
         )}
       >
         {icon}
@@ -204,8 +206,10 @@ function TabChip({
           tabIndex={active ? 0 : -1}
           onClick={onClose}
           className={cn(
-            'absolute end-2 grid size-5 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:visible focus-visible:ring-2 focus-visible:ring-ring',
-            !active && 'invisible group-hover/tab:visible',
+            'absolute end-1 grid size-5 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:visible focus-visible:ring-2 focus-visible:ring-ring',
+            active
+              ? 'text-background hover:text-background hover:bg-background/20'
+              : 'invisible group-hover/tab:visible',
           )}
         >
           <X className="size-3.5" aria-hidden="true" />
@@ -576,7 +580,9 @@ function TabStrip({
                     owner={owner}
                     tab={tab}
                     label={label}
-                    icon={<Icon data-tab-part className="size-4 shrink-0" aria-hidden="true" />}
+                    icon={
+                      tabRefOf(tab)?.key ? <Icon data-tab-part className="size-4 shrink-0" aria-hidden="true" /> : null
+                    }
                     active={tab === state.active}
                     closable={canCloseTab(state, tab)}
                     onSelect={() => panel.select(tab)}
@@ -613,7 +619,9 @@ function TabBar({
   panel,
   views,
   activity,
+  onSpace,
 }: {
+  onSpace: (bar: WindowBar) => void
   owner: string
   panel: WorkPanelApi
   views: readonly WorkView[] | null
@@ -621,14 +629,49 @@ function TabBar({
 }) {
   const { wide } = useShell()
   const state = panel.state
-  if (!state) return <div className="h-12 shrink-0 border-b" />
+  const row = useRef<HTMLDivElement>(null)
+  const tools = useRef<HTMLDivElement>(null)
+  const ready = !!state
+  useLayoutEffect(() => {
+    const outer = row.current,
+      gap = tools.current
+    if (!outer || !gap || !wide || !ready) {
+      onSpace(undefined)
+      return
+    }
+    const measure = () => {
+      const rect = outer.getBoundingClientRect(),
+        slot = gap.getBoundingClientRect()
+      onSpace(
+        slot.width >= 160
+          ? { left: Math.ceil(slot.left - rect.left), right: Math.ceil(rect.right - slot.right), height: rect.height }
+          : undefined,
+      )
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(outer)
+    observer.observe(gap)
+    measure()
+    return () => observer.disconnect()
+  }, [wide, onSpace, ready])
+  if (!state) return <div className="h-14 shrink-0" />
   return (
     <div
-      className={cn('flex h-12 shrink-0 items-center gap-1 border-b ps-2 pe-4', LAST_ICON_SM_GHOST_AT_END)}
+      ref={row}
+      className="pointer-events-none relative z-10 flex h-12 shrink-0 items-center gap-1 px-2 sm:h-14 sm:px-3"
       data-work-tabs
     >
-      <TabStrip owner={owner} panel={panel} state={state} views={views} />
-      {wide ? <PanelModeControls activity={activity} /> : null}
+      <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1 sm:max-w-[min(16.75rem,56%)] sm:basis-[min(16.75rem,56%)] sm:grow-0">
+        <TabStrip owner={owner} panel={panel} state={state} views={views} />
+      </div>
+      {wide ? (
+        <>
+          <div className="min-w-0 flex-1" ref={tools} />
+          <div className="pointer-events-auto flex shrink-0 items-center">
+            <PanelModeControls activity={activity} />
+          </div>
+        </>
+      ) : null}
     </div>
   )
 }
@@ -713,7 +756,7 @@ function PanelModeControls({ activity }: { activity: ChatActivity }) {
           setPanelMode('collapsed')
         }}
       >
-        <PanelRightClose />
+        <PanelLeftClose />
       </Button>
     </>
   )
@@ -906,6 +949,7 @@ export function WorkPanel({
   const { panelShown } = useShell()
   const state = panel.state
   const active = state?.active ?? null
+  const [bar, setBar] = useState<WindowBar>()
   const openKeys = new Set(state?.tabs ?? [])
   const root = useRef<HTMLDivElement>(null)
   const { menu, close } = useItemMenu(TAB_MENU_ATTR, parseTab, root)
@@ -917,8 +961,8 @@ export function WorkPanel({
           <TabMenuContent menu={shown} panel={panel} views={views} projectId={projectId} threadId={threadId} />
         )}
       </ItemMenu>
-      <TabBar owner={owner} panel={panel} views={views} activity={activity} />
-      <div className="relative min-h-0 flex-1">
+      <TabBar onSpace={setBar} owner={owner} panel={panel} views={views} activity={activity} />
+      <div className="relative min-h-0 flex-1 sm:rounded-2xl sm:shadow-xs">
         {Object.entries(panel.mounted).map(([key, delivery]) => {
           const found = viewOfTab(views, key)
           const view = found?.view
@@ -947,18 +991,20 @@ export function WorkPanel({
               ) : view?.plugin === CONSOLE_MCP_NAME && found?.key && renderThread ? (
                 renderThread(found.key, shown && visible && panelShown)
               ) : (
-                <PluginPane
-                  status={view?.status}
-                  viewUrl={view?.viewUrl}
-                  onRestart={() => view && onRestart(view)}
-                  restarting={view ? restarting.has(view.plugin) : false}
-                  query={viewQuery(view?.global ? projectId : null, params, owner)}
-                  owner={owner}
-                  source={key}
-                  delivery={params === delivery.params ? delivery : { ...delivery, params }}
-                  shown={shown && visible && panelShown}
-                  bar={{ name: localized(view?.name ?? tabLabel(key, views, state)), icon: <BarIcon /> }}
-                />
+                <WindowBarContext.Provider value={bar}>
+                  <PluginPane
+                    status={view?.status}
+                    viewUrl={view?.viewUrl}
+                    onRestart={() => view && onRestart(view)}
+                    restarting={view ? restarting.has(view.plugin) : false}
+                    query={viewQuery(view?.global ? projectId : null, params, owner)}
+                    owner={owner}
+                    source={key}
+                    delivery={params === delivery.params ? delivery : { ...delivery, params }}
+                    shown={shown && visible && panelShown}
+                    bar={{ name: localized(view?.name ?? tabLabel(key, views, state)), icon: <BarIcon /> }}
+                  />
+                </WindowBarContext.Provider>
               )}
             </div>
           )

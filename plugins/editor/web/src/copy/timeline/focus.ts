@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const focusCopy = bilingual({
+  zh: {
+    range: '选区',
+    moment: '此刻',
+    motion: '动效',
+    inShotList: '在镜头表中查看',
+    inStoryboard: '在分镜表中查看',
+    loop: '循环预览',
+    stopLoop: '停止循环',
+    clear: '清除选区',
+    referFailed: '引用失败',
+    notFound: '样片中未找到引用的位置',
+    changed: '可能已删除或改名',
+    directory: '目录',
+    find: '定位',
+    findPlaceholder: '编号、时间或口播',
+    findEmpty: '没有找到',
+  },
+  en: {
+    range: 'Selection',
+    moment: 'This moment',
+    motion: 'Motion',
+    inShotList: 'View in shot list',
+    inStoryboard: 'View in storyboard',
+    loop: 'Loop preview',
+    stopLoop: 'Stop looping',
+    clear: 'Clear selection',
+    referFailed: 'Couldn’t reference',
+    notFound: 'Referenced position not found in the sample',
+    changed: 'It may have been deleted or renamed',
+    directory: 'Contents',
+    find: 'Find',
+    findPlaceholder: 'Number, time, or voiceover',
+    findEmpty: 'No results',
+  },
+})

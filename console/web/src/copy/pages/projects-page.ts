@@ -18,7 +18,7 @@ export const projectsPageCopy = bilingual({
     name: '名称',
     folder: '目录',
     lastOpened: '最近打开',
-    threads: '对话',
+    threads: '会话',
     actions: '操作',
     allProjects: '全部项目',
     loading: '正在读取…',

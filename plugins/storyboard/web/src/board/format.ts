@@ -1,11 +1,10 @@
 import type { StoryboardAuthor } from '@dfs/contracts'
-import { ambientLanguage, bothOf, copyOf, formatDateTime, type LocalizedText } from '@dfs/contracts'
+import { ambientLanguage, bothOf, formatDateTime, type LocalizedText } from '@dfs/contracts'
 import type { PanelView, StoryboardState } from '../../../shared/api'
+import { titleAt } from '../../../shared/panel-text'
 import { formatCopy } from '../copy/board/format'
 
-export function voiceOf(panel: Pick<PanelView, 'lines'>) {
-  return panel.lines.map((line) => line.text).join('\n')
-}
+export { panelCode, titleAt, voiceOf } from '../../../shared/panel-text'
 
 export function linesOfText(text: string) {
   return text
@@ -20,10 +19,6 @@ export function fileName(path: string) {
 
 export function materialName(material: PanelView['materials'][number]) {
   return material.what || material.state?.label || material.id
-}
-
-export function titleAt(panel: Pick<PanelView, 'name'>, at: number) {
-  return panel.name ? `${at + 1} ${panel.name}` : copyOf(formatCopy).panel(at + 1)
 }
 
 export function panelTitle(panels: readonly Pick<PanelView, 'id' | 'name'>[], id: string) {
@@ -97,6 +92,10 @@ export function missingItems(state: Pick<StoryboardState, 'panels'>): MissingIte
         })
   }
   return [...items.values()]
+}
+
+export function emptyPanels(panels: readonly PanelView[]) {
+  return panels.filter((panel) => panel.materials.length === 0)
 }
 
 export function missingOf(panel: PanelView): MissingItem[] {

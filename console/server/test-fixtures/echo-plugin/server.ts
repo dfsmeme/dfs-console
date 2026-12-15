@@ -368,7 +368,10 @@ server.on('upgrade', (req: IncomingMessage, socket: Duplex) => {
       if (frame.opcode === 0x9) socket.write(encodeFrame(0xa, frame.payload))
       if (frame.opcode === 0x1) {
         const cookie = req.headers.cookie ?? ''
-        socket.write(encodeFrame(0x1, Buffer.from(`回声：${frame.payload.toString('utf8')}｜cookie=${cookie}`)))
+        const device = req.headers['x-dfs-device-id'] ?? ''
+        socket.write(
+          encodeFrame(0x1, Buffer.from(`回声：${frame.payload.toString('utf8')}｜cookie=${cookie}｜device=${device}`)),
+        )
       }
     }
   })

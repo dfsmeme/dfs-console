@@ -1,15 +1,14 @@
 import {
   ASSET_KIND_LABELS,
   ASSET_KINDS,
-  ASSETS_PLUGIN_ID,
   type AssetKind,
   copyOf,
   EDITOR_PLUGIN_ID,
-  listSeparator,
+  localized,
   mediaClock,
-  pageViewLink,
   parseClock,
   projectViewLink,
+  TURN_THREAD_HEADER,
   withSubject,
 } from '@dfs/contracts'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
@@ -21,11 +20,13 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import type { AssetDetail, AssetItem, AssetList } from '../shared/api.ts'
+import type { AssetDetail, AssetItem, AssetList, AssetUsesResponse, CollectionName } from '../shared/api.ts'
+import { usingProjectText } from '../shared/project-text.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { isAssetKind } from './catalog.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { thumbnailTime } from './derive.ts'
+import { assetLink, callSave, namesSubject, SAVE_TO_LIBRARY, type SaveTools, saveTool } from './save-tool.ts'
 import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
 
 const say = () => agentCopy(mcpText)
@@ -48,12 +49,21 @@ export const mcpInstructions = () => say().k83
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
 export interface AssetTools {
-  find(filter: { query: string | null; kind: AssetKind | null; project: string | null }): Promise<AssetList>
+  find(filter: {
+    query: string | null
+    kind: AssetKind | null
+    project: string | null
+    favorites: boolean
+    collection: string | null
+  }): Promise<AssetList>
+  collections(): CollectionName[]
   detail(id: string): Promise<AssetDetail | null>
+  uses(id: string): Promise<AssetUsesResponse>
   resolveProject(text: string): Promise<string[]>
   frames(id: string, times: readonly number[], width: number): Promise<LookedFrame[]>
   still(id: string, side: number): Promise<LookedFrame | null>
   transcribe(id: string, waitMs: number): Promise<TranscribeView | null>
+  save: SaveTools
 }
 
 export interface LookedFrame {
@@ -81,6 +91,8 @@ export function toolsFor(): Tool[] {
             type: 'string',
             description: say().k79,
           },
+          collection: { type: 'string', description: say().k99 },
+          favorite: { type: 'boolean', description: say().k100 },
           limit: { type: 'integer', minimum: 1, maximum: FIND_PAGE_MAX, description: say().k78(FIND_PAGE) },
           cursor: { type: 'string', description: say().k77 },
         },
@@ -145,6 +157,7 @@ export function toolsFor(): Tool[] {
       annotations: { title: copyOf(toolTitlesCopy).viewAssetFrames, ...READ_ONLY },
     },
     transcribeTool(),
+    saveTool(),
   ]
 }
 
@@ -169,10 +182,6 @@ export function describeItem(item: AssetItem) {
     project: item.projectId ? { id: item.projectId, name: item.projectName, dir: item.projectDir } : null,
     link: assetLink(item.id),
   }
-}
-
-export function assetLink(id: string) {
-  return pageViewLink(ASSETS_PLUGIN_ID, { params: { asset: id } })
 }
 
 export function usedInProjectLink(projectId: string, path: string) {
@@ -216,6 +225,20 @@ export function describeDetail(detail: AssetDetail) {
         }
       : {}),
     contentHash: detail.hash,
+  }
+}
+
+export function describeUses({ uses, unanswered, projectNamesKnown }: AssetUsesResponse) {
+  return {
+    usedIn: uses.map((use) => ({
+      project: usingProjectText(use.projectName, projectNamesKnown),
+      projectId: use.projectId,
+      kind: localized(use.kindName),
+      code: use.code,
+      name: use.name,
+      id: use.itemId,
+    })),
+    ...(unanswered.length ? { usesNotChecked: unanswered.map(({ name }) => localized(name)) } : {}),
   }
 }
 
@@ -367,18 +390,23 @@ async function lookMany(tools: AssetTools, fields: Record<string, unknown>, size
   )
 }
 
-function namesSubject(names: readonly string[]) {
-  if (names.length <= 2) return names.join(listSeparator())
-  return copyOf(toolTitlesCopy).andMore(names.slice(0, 2).join(listSeparator()), names.length)
+type NamesOf = (ids: readonly string[]) => string[]
+
+function collectionNames(collections: readonly CollectionName[]): NamesOf {
+  const names = new Map(collections.map(({ id, name }) => [id, name]))
+  return (ids) => ids.flatMap((id) => names.get(id) ?? [])
 }
 
-export function assetLine(item: AssetItem) {
+export function assetLine(item: AssetItem, namesOf: NamesOf) {
+  const inside = namesOf(item.collections)
   const facts = [
     item.id,
     item.name.replace(/\s+/g, ' '),
     copyOf(ASSET_KIND_LABELS)[item.kind],
     item.duration === null ? null : mediaClock(item.duration),
     item.width && item.height ? `${item.width}×${item.height}` : null,
+    item.favorite ? say().k101 : null,
+    inside.length ? say().k102(inside.join(say().k103)) : null,
   ]
   return facts.filter(Boolean).join(' | ')
 }
@@ -396,11 +424,11 @@ export function cursorOf(item: Pick<AssetItem, 'id' | 'uploadedAt'>) {
   return `${item.uploadedAt}.${item.id}`
 }
 
-function pageOf(items: readonly AssetItem[], limit: number) {
+function pageOf(items: readonly AssetItem[], limit: number, namesOf: NamesOf) {
   const page: AssetItem[] = []
   let bytes = 0
   for (const item of items.slice(0, limit)) {
-    bytes += Buffer.byteLength(assetLine(item)) + 1
+    bytes += Buffer.byteLength(assetLine(item, namesOf)) + 1
     if (page.length > 0 && bytes > FIND_PAGE_BYTES) break
     page.push(item)
   }
@@ -447,7 +475,23 @@ async function find(
       scope = say().k16(wanted)
     }
   }
-  const lists = await Promise.all(projects.map((project) => tools.find({ query, kind, project })))
+  if (fields.favorite !== undefined && typeof fields.favorite !== 'boolean') return errorResult(say().k104)
+  const favorites = fields.favorite === true
+  const collections = tools.collections()
+  let collection: CollectionName | null = null
+  if (fields.collection !== undefined) {
+    const wanted = typeof fields.collection === 'string' ? fields.collection.trim() : ''
+    const same = wanted.toLocaleLowerCase()
+    collection = collections.find(({ id, name }) => id === wanted || name.toLocaleLowerCase() === same) ?? null
+    if (!collection) {
+      const names = collections.map(({ name }) => name).join(say().k103)
+      return errorResult(names ? say().k105(wanted, names) : say().k106)
+    }
+  }
+  const lists = await Promise.all(
+    projects.map((project) => tools.find({ query, kind, project, favorites, collection: collection?.id ?? null })),
+  )
+  const namesOf = collectionNames(collections)
   const seen = new Set<string>()
   const all = lists
     .flatMap((list) => list.assets)
@@ -456,9 +500,14 @@ async function find(
   const capped = lists.some((list) => list.total > list.assets.length)
   const rest = fields.cursor === undefined ? all : afterCursor(all, fields.cursor)
   if (!rest) return errorResult(say().k15)
-  const page = pageOf(rest, limit)
+  const page = pageOf(rest, limit, namesOf)
   const first = all.length - rest.length + 1
-  const filters = [query ? say().k14(query) : '', kind ? say().k13(copyOf(ASSET_KIND_LABELS)[kind]) : '']
+  const filters = [
+    query ? say().k14(query) : '',
+    kind ? say().k13(copyOf(ASSET_KIND_LABELS)[kind]) : '',
+    collection ? say().k107(collection.name) : '',
+    favorites ? say().k108 : '',
+  ]
   const lines = [
     say().k88([scope, ...filters].filter(Boolean).join(say().k12)),
     say().k87(all.length, all.length ? say().k11(kindCounts(all)) : '', capped ? say().k10 : ''),
@@ -471,10 +520,10 @@ async function find(
       say().k86(first, first + page.length - 1, more ? say().k7(cursorOf(last)) : say().k6),
       say().k5(assetLink('ID').replace(/ID$/, '<ID>')),
       say().k4,
-      ...page.map(assetLine),
+      ...page.map((item) => assetLine(item, namesOf)),
     )
   }
-  const subject = [query, kind ? copyOf(ASSET_KIND_LABELS)[kind] : null].filter(Boolean).join(' · ')
+  const subject = [query, collection?.name, kind ? copyOf(ASSET_KIND_LABELS)[kind] : null].filter(Boolean).join(' · ')
   return withSubject<CallToolResult>({ content: [{ type: 'text', text: lines.join('\n') }] }, subject)
 }
 
@@ -487,6 +536,7 @@ export async function callTool(
   name: string,
   args: unknown,
   currentProject: string | null,
+  threadId: string | null = null,
 ): Promise<CallToolResult> {
   const fields = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   if (name === FIND_ASSETS) return find(tools, fields, currentProject)
@@ -494,10 +544,16 @@ export async function callTool(
     if (typeof fields.id !== 'string' || !fields.id.trim()) return errorResult(say().k3)
     const detail = await tools.detail(fields.id.trim())
     if (!detail) return errorResult(say().k2(fields.id))
-    return withSubject(text(describeDetail(detail)), detail.name)
+    const inside = collectionNames(tools.collections())(detail.collections)
+    const marks = { favorite: detail.favorite, collections: inside }
+    return withSubject(
+      text({ ...describeDetail(detail), ...marks, ...describeUses(await tools.uses(detail.id)) }),
+      detail.name,
+    )
   }
   if (name === LOOK_AT_ASSET) return look(tools, fields)
   if (name === TRANSCRIBE_ASSET) return callTranscribe(tools, fields)
+  if (name === SAVE_TO_LIBRARY) return callSave(tools.save, fields, currentProject, threadId)
   return errorResult(say().k1(name))
 }
 
@@ -507,13 +563,14 @@ export function createMcpHandler(tools: AssetTools, projectHeader: string, versi
   async function handle(request: Request): Promise<Response> {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
     const currentProject = request.headers.get(projectHeader)
+    const threadId = request.headers.get(TURN_THREAD_HEADER)
     const server = new Server(
       { name: 'dfs-assets', title: say().k0, version },
       { capabilities: { tools: {} }, instructions: mcpInstructions() },
     )
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolsFor() }))
     server.setRequestHandler(CallToolRequestSchema, async (call) =>
-      callTool(tools, call.params.name, call.params.arguments, currentProject),
+      callTool(tools, call.params.name, call.params.arguments, currentProject, threadId),
     )
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

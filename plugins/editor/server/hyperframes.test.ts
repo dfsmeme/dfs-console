@@ -26,7 +26,7 @@ function write(rel: string, text = '') {
 }
 
 describe('版本', () => {
-  it('从依赖和脚本里认工程写的 HyperFrames 版本', () => {
+  it('从依赖和脚本里认项目写的 HyperFrames 版本', () => {
     expect(
       pinnedVersions(
         '{"scripts":{"dev":"npx --yes hyperframes@0.10.4 preview","x":"echo @scope/hyperframes@9.9.9"},"dependencies":{"@hyperframes/player":"^0.10.5","hyperframes":"latest"}}',
@@ -39,7 +39,7 @@ describe('版本', () => {
 })
 
 describe('页面', () => {
-  it('守卫和运行时插在最前面，不改行号；连外网的提示和工程自己的运行时去掉', () => {
+  it('守卫和运行时插在最前面，不改行号；连外网的提示和项目自己的运行时去掉', () => {
     const html =
       '<!doctype html>\n<html>\n<!-- <head> -->\n<head lang="x">\n<link rel="preconnect" href="https://a.com">\n<script src="https://cdn/x/hyperframe.runtime.iife.js"></script>\n<script>1</script></head>'
     const page = preparePage(html, '/s/')
@@ -52,7 +52,7 @@ describe('页面', () => {
     expect(preparePage('<p>a</p>', '/s/').startsWith('<script src="/s/=dfs/guard.js">')).toBe(true)
   })
 
-  it('只许取这一份工程的文件，不透明来源', () => {
+  it('只许取这一份项目的文件，不透明来源', () => {
     expect(frameSource('a.ts.net', 'https', '/p/')).toBe('https://a.ts.net/p/')
     expect(frameSource('127.0.0.1:9010', undefined, '/p/')).toBe('http://127.0.0.1:9010/p/')
     expect(frameSource("x; script-src 'none'", 'http', '/p/')).toBe("'self'")
@@ -219,7 +219,7 @@ describe('发工程文件', () => {
     expect((await fetch(`${origin}/b/sandbox/${GRANT}/${pass}/~r2/index.html`)).status).toBe(404)
   })
 
-  it('只在工程目录里：出目录、符号链接、点开头的、别的工程、错的通行证都拿不到', async () => {
+  it('只在项目目录里：出目录、符号链接、点开头的、别的项目、错的通行证都拿不到', async () => {
     for (const rel of ['link.txt', '.env', '%2e%2e/outside.txt', '..%2foutside.txt', 'a', 'no.png', '=dfs/x.js'])
       expect((await get(rel)).status).toBe(404)
     expect((await fetch(`${origin}/b/sandbox/${GRANT}/${pass}/other/index.html`)).status).toBe(404)

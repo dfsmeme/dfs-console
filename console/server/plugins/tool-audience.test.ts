@@ -24,7 +24,7 @@ describe('场合', () => {
     expect(filterToolsList('oops', 'application/json', new Set())).toBe('oops')
   })
 
-  it('对话的场合：交来时记下的，加上爬坡里改的一方', () => {
+  it('会话的场合：交来时记下的，加上爬坡里改的一方', () => {
     expect([...threadAudiences(null, false)]).toEqual([])
     expect([...threadAudiences('curation', false)]).toEqual(['curation'])
     expect([...threadAudiences(null, true)]).toEqual(['climb'])

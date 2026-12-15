@@ -18,6 +18,7 @@ import { codexCopy } from '../copy/agents/codex.ts'
 import type { CodexCredential } from './codex-auth.ts'
 import { CODEX_MODELS_CACHE, type CodexCatalog, codexCatalogArgs, syncCodexCatalog } from './codex-catalog.ts'
 import { prepareCodexHome, sharedCodexHome } from './codex-home.ts'
+import { genericTurnError, inputFailure, rejectedInput } from './codex-input.ts'
 import {
   type CodexItem,
   codexApprovalRequest,
@@ -304,6 +305,8 @@ interface CodexTurn {
   aborts: Set<AbortController>
   interrupted: boolean
   explained?: string
+  retryingInput?: boolean
+  completing?: boolean
   error?: Fields
   started: Promise<void>
   resolveStarted: () => void
@@ -328,6 +331,10 @@ export class CodexSession implements AgentSession {
     this.#codexThreadId = ctx.providerSessionId
     this.#model = ctx.model
     this.#mode = ctx.permissionMode
+  }
+
+  get retryingInput() {
+    return this.#turn?.retryingInput === true
   }
 
   get busy() {
@@ -358,6 +365,17 @@ export class CodexSession implements AgentSession {
 
   async startTurn(request: TurnRequest) {
     if (this.#turn) throw new Error(copyOf(codexCopy).turnRunning)
+    if (request.freshThread) {
+      const previous = this.#codexThreadId
+      const conn = this.#conn
+      this.#leave()
+      this.#codexThreadId = null
+      this.#finished.clear()
+      if (previous && conn) {
+        conn.loaded.delete(previous)
+        conn.rpc.request('thread/unsubscribe', { threadId: previous }).catch(() => {})
+      }
+    }
     this.#model = request.model
     this.#mode = request.permissionMode
     let resolveDone = () => {}
@@ -615,6 +633,8 @@ export class CodexSession implements AgentSession {
     const turn = this.#turn
     if (!turn) return
     const turnId = turnIdOf(params)
+    if (!turnId && this.#conn?.credential?.method === 'chatgpt' && (method === 'error' || method === 'turn/completed'))
+      return
     if (turnId && this.#finished.has(turnId)) return
     if (turn.codexTurnId === undefined) {
       if (method === 'turn/started' && turnId) {
@@ -683,6 +703,8 @@ export class CodexSession implements AgentSession {
   }
 
   #apply(turn: CodexTurn, method: string, params: Fields) {
+    if (this.#turn !== turn) return
+    if (method.startsWith('item/')) turn.retryingInput = false
     switch (method) {
       case 'item/started':
       case 'item/completed': {
@@ -749,9 +771,19 @@ export class CodexSession implements AgentSession {
         this.#ctx.sink.item(`plan:${turn.id}`, codexPlan(params))
         return
       case 'error': {
-        if (params.willRetry === true) return
+        if (params.willRetry === true) {
+          if (this.#conn?.credential?.method === 'chatgpt') {
+            turn.retryingInput = rejectedInput(params.error)
+            if (rejectedInput(turn.error)) turn.error = undefined
+          }
+          return
+        }
         const error = params.error as Fields | undefined
-        if (error) turn.error = error
+        if (
+          error &&
+          !(this.#conn?.credential?.method === 'chatgpt' && genericTurnError(error) && rejectedInput(turn.error))
+        )
+          turn.error = error
         return
       }
       case 'turn/completed': {
@@ -760,16 +792,32 @@ export class CodexSession implements AgentSession {
         const interrupted = turn.interrupted || status === 'interrupted'
         if (status === 'failed' && !interrupted) {
           const error = (completed?.error as Fields | null | undefined) || turn.error
-          const explained = this.#explain(error)
-          const failed = error ? { ...completed, error } : completed
+          const subscription = this.#conn?.credential?.method === 'chatgpt'
+          const generic = genericTurnError(error)
+          if (subscription && generic && !turn.error && !turn.completing) {
+            turn.completing = true
+            setImmediate(() => this.#apply(turn, method, params))
+            return
+          }
+          const evidence = rejectedInput(error) ? error : generic && rejectedInput(turn.error) ? turn.error : undefined
+          const explained = evidence && subscription ? null : this.#explain(error)
+          const failure = codexFailure(error, explained)
           this.#finish(turn, {
             status: 'failed',
-            error: explained ?? codexTurnError(failed),
-            failure: codexFailure(error, explained),
+            error: explained ?? codexTurnError({ ...completed, error }),
+            failure: evidence
+              ? inputFailure(failure, subscription ? this.#codexThreadId : null, evidence, error)
+              : failure,
           })
           return
         }
-        if (turn.error && !interrupted) this.#errorNotice(turn, turn.error)
+        if (
+          turn.error &&
+          !interrupted &&
+          !(this.#conn?.credential?.method === 'chatgpt' && rejectedInput(turn.error))
+        ) {
+          this.#errorNotice(turn, turn.error)
+        }
         this.#finish(turn, interrupted ? { status: 'interrupted', reason: null } : { status: 'completed' })
         return
       }
@@ -1079,6 +1127,10 @@ export class CodexProvider implements AgentProvider {
   invalidate() {
     this.#status = null
     this.#generation++
+  }
+
+  sharesSubscription() {
+    return this.#auth?.state().method === 'chatgpt'
   }
 
   newSessionId() {

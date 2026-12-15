@@ -1,15 +1,28 @@
-import { copyOf, errorParts, localized, type ModalDismissReason, viewParamsOfQuery } from '@dfs/contracts'
+import {
+  CITATION_AVAILABILITY,
+  copyOf,
+  errorParts,
+  localized,
+  type ModalDismissReason,
+  parseViewNotification,
+  VIEW_CLOSE,
+  VIEW_PARAMS_CHANGED,
+  VIEW_WINDOW_BAR,
+  type ViewParams,
+  viewParamsOfQuery,
+} from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Power, Puzzle, RotateCw, TriangleAlert } from 'lucide-react'
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AreaFailure, EmptyArea, LoadingArea } from '@/components/empty-area'
 import { type PageActionItem, pageActionItems } from '@/components/shell/page-actions'
 import { useShell } from '@/components/shell/shell-context'
 import { useTheme } from '@/components/theme-provider'
 import { ViewModalShade } from '@/components/view-modal-shade'
-import { useViewBottomInset } from '@/components/work-panel/view-insets'
+import { useViewBottomInset, WindowBarContext } from '@/components/work-panel/view-insets'
+import { CitationRegistryContext } from '@/lib/citation'
 import { endRefDrag, forgetRefDrags, noteRefDrag, viewRefDrag } from '@/lib/ref-drag'
 import {
   answerViewRequest,
@@ -103,6 +116,8 @@ function PluginView({
   shown,
   onReload,
   onPageActions,
+  onViewParams,
+  onLeave,
 }: {
   title: string
   bar: ViewBarInfo | null
@@ -113,6 +128,8 @@ function PluginView({
   shown: boolean | null
   onReload: () => void
   onPageActions?: (actions: PageActionItem[]) => void
+  onViewParams?: (params: ViewParams) => void
+  onLeave?: (method: string) => void
 }) {
   const { resolvedTheme } = useTheme()
   const { wide } = useShell()
@@ -127,11 +144,15 @@ function PluginView({
     hostContextPoster((message) => frameRef.current?.contentWindow?.postMessage(message, window.location.origin)),
   )
 
+  const registry = useContext(CitationRegistryContext)
+  const citation = useRef<{ registration: string; clear: () => void } | null>(null)
+  const windowBar = useContext(WindowBarContext)
+  const [sharedBar, setSharedBar] = useState(false)
   const bottomInset = useViewBottomInset()
   const language = useLanguage()
   useEffect(
-    () => context.update(hostContext(resolvedTheme, wide, bottomInset, language)),
-    [context, resolvedTheme, wide, bottomInset, language],
+    () => context.update({ ...hostContext(resolvedTheme, wide, bottomInset, language), windowBar }),
+    [context, resolvedTheme, wide, bottomInset, language, windowBar],
   )
 
   useEffect(
@@ -175,7 +196,14 @@ function PluginView({
   pageActionsRef.current = onPageActions
   useEffect(() => () => pageActionsRef.current?.([]), [])
 
+  const viewParamsRef = useRef(onViewParams)
+  viewParamsRef.current = onViewParams
+  const leaveRef = useRef(onLeave)
+  leaveRef.current = onLeave
+
   const onLoad = () => {
+    citation.current?.clear()
+    citation.current = null
     loaded.current = true
     forgetRefDrags(owner)
     setModal(false)
@@ -191,6 +219,37 @@ function PluginView({
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current?.contentWindow
       if (!frame || event.source !== frame || event.origin !== window.location.origin) return
+      if (event.data?.method === CITATION_AVAILABILITY) {
+        const notice = parseViewNotification(event.data)
+        if (!registry || !loaded.current || notice?.method !== CITATION_AVAILABILITY) return
+        const { registration, enabled } = notice.params
+        if (enabled && citation.current?.registration !== registration) {
+          citation.current = {
+            registration,
+            clear: registry.register(source, registration, (message) =>
+              frame.postMessage(message, window.location.origin),
+            ),
+          }
+        } else if (!enabled && citation.current?.registration === registration) {
+          citation.current.clear()
+          citation.current = null
+        }
+        return
+      }
+      if (event.data?.method === VIEW_WINDOW_BAR) {
+        const notification = parseViewNotification(event.data)
+        if (notification?.method === VIEW_WINDOW_BAR) setSharedBar(notification.params.enabled)
+        return
+      }
+      if (event.data?.method === VIEW_PARAMS_CHANGED) {
+        const notification = parseViewNotification(event.data)
+        if (notification?.method === VIEW_PARAMS_CHANGED) viewParamsRef.current?.(notification.params.params)
+        return
+      }
+      if (event.data?.method === VIEW_CLOSE) {
+        if (parseViewNotification(event.data)?.method === VIEW_CLOSE) leaveRef.current?.(VIEW_CLOSE)
+        return
+      }
       const modalOpen = viewModalChange(event.data)
       if (modalOpen !== null) {
         setModal(modalOpen)
@@ -211,18 +270,26 @@ function PluginView({
         return
       }
       void answerViewRequest(event.data, owner, source).then((response) => {
-        if (response) frame.postMessage(response, window.location.origin)
+        if (!response) return
+        frame.postMessage(response, window.location.origin)
+        if (!('error' in response)) leaveRef.current?.(event.data.method)
       })
     }
     window.addEventListener('message', onMessage)
     return () => {
+      citation.current?.clear()
+      citation.current = null
       window.removeEventListener('message', onMessage)
       forgetRefDrags(owner)
     }
-  }, [owner, source])
+  }, [owner, source, registry])
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      data-shared-bar={(windowBar && sharedBar) || undefined}
+      style={windowBar && sharedBar ? { marginTop: -windowBar.height } : undefined}
+    >
       <iframe
         ref={frameRef}
         title={title}
@@ -249,6 +316,8 @@ export function PluginPane({
   shown = null,
   bar = null,
   onPageActions,
+  onViewParams,
+  onLeave,
 }: {
   status: PluginStatus | undefined
   viewUrl?: string
@@ -261,6 +330,8 @@ export function PluginPane({
   shown?: boolean | null
   bar?: ViewBarInfo | null
   onPageActions?: (actions: PageActionItem[]) => void
+  onViewParams?: (params: ViewParams) => void
+  onLeave?: (method: string) => void
 }) {
   const copy = useCopy(pluginPaneCopy)
 
@@ -295,6 +366,8 @@ export function PluginPane({
         shown={shown}
         onReload={() => setReloads((count) => count + 1)}
         onPageActions={onPageActions}
+        onViewParams={onViewParams}
+        onLeave={onLeave}
       />
     )
   }

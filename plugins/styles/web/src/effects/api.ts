@@ -8,7 +8,6 @@ import type {
   EffectDraftResult,
   EffectFile,
   EffectResult,
-  EffectsResponse,
   EffectThread,
   EffectVersionResult,
   EffectVersionsResponse,
@@ -29,8 +28,6 @@ function whichQuery(which: EffectWhich) {
   if ('draft' in which) return '?draft=1'
   return which.version ? `?v=${which.version}` : ''
 }
-
-export const fetchEffects = (signal?: AbortSignal) => getJson<EffectsResponse>('api/effects', signal)
 
 export const fetchEffect = (id: string, signal?: AbortSignal) => getJson<EffectResult>(effectPath(id), signal)
 

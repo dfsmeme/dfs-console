@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   type Closable,
   type EventSocketEnv,
+  LOST_AFTER_MS,
+  OPEN_TIMEOUT_MS,
   openEventSocket,
+  QUIET_RECONNECT_MS,
   RETRY_FIRST_MS,
   RETRY_MAX_MS,
   type SocketLike,
@@ -16,7 +19,12 @@ class FakeSocket implements SocketLike {
   onmessage: ((message: { data: unknown }) => void) | null = null
   onclose: ((event: { code: number }) => void) | null = null
   closedWith: number | null = null
+  readonly sent: string[] = []
   readonly path: string
+
+  send(data: string) {
+    this.sent.push(data)
+  }
 
   constructor(path: string) {
     this.path = path
@@ -35,6 +43,10 @@ class FakeSocket implements SocketLike {
     this.onmessage?.({ data: JSON.stringify(value) })
   }
 
+  beat() {
+    this.onmessage?.({ data: new Blob([]) })
+  }
+
   drop(code = 1006) {
     this.onclose?.({ code })
   }
@@ -43,8 +55,20 @@ class FakeSocket implements SocketLike {
 function fakeEnv() {
   const sockets: FakeSocket[] = []
   const timers: { run: () => void; ms: number; cancelled: boolean }[] = []
-  const state = { unauthorized: false, reloads: 0, probes: [] as string[] }
+  const state = { unauthorized: false as boolean | null, reloads: 0, probes: [] as string[] }
+  const clock = { at: 0, ticks: [] as (() => void)[], wakes: [] as (() => void)[] }
   const env: EventSocketEnv = {
+    clock: {
+      now: () => clock.at,
+      repeat: (run) => {
+        clock.ticks.push(run)
+        return () => clock.ticks.splice(clock.ticks.indexOf(run), 1)
+      },
+      onWake: (run) => {
+        clock.wakes.push(run)
+        return () => clock.wakes.splice(clock.wakes.indexOf(run), 1)
+      },
+    },
     connect: (path) => {
       const socket = new FakeSocket(path)
       sockets.push(socket)
@@ -71,7 +95,22 @@ function fakeEnv() {
     timer.cancelled = true
     timer.run()
   }
-  return { env, sockets, timers, state, fireTimer }
+  const pending = () => timers.filter((t) => !t.cancelled)
+  const pass = (ms: number) => {
+    for (let left = ms; left > 0; left -= 1000) {
+      clock.at += Math.min(1000, left)
+      for (const tick of [...clock.ticks]) tick()
+    }
+  }
+  const sleep = (ms: number) => {
+    clock.at += ms
+    for (const tick of [...clock.ticks]) tick()
+  }
+  const wake = () => {
+    for (const run of [...clock.wakes]) run()
+  }
+  const last = () => sockets[sockets.length - 1] as FakeSocket
+  return { env, sockets, timers, state, clock, fireTimer, pending, pass, sleep, wake, last }
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -102,7 +141,7 @@ describe('事件流的 WebSocket', () => {
     await settle()
     expect(state.probes).toEqual([OPTIONS.healthPath])
     expect(state.reloads).toBe(1)
-    expect(timers).toHaveLength(0)
+    expect(timers.filter((t) => !t.cancelled)).toHaveLength(0)
   })
 
   it('重连退避：从 0.5 秒起翻倍，最多 10 秒，连上后归零', async () => {
@@ -118,6 +157,19 @@ describe('事件流的 WebSocket', () => {
     sockets[sockets.length - 1]?.drop()
     await settle()
     expect(timers[timers.length - 1]?.ms).toBe(RETRY_FIRST_MS)
+  })
+
+  it('断开后马上排重连，不等查登录状态；查不到（连不上工作台）时最多隔 2 秒再连', async () => {
+    const { env, sockets, timers, state, fireTimer } = fakeEnv()
+    openEventSocket({ ...OPTIONS, onMessage: () => {} }, env)
+    state.unauthorized = null
+    for (let i = 0; i < 6; i++) {
+      sockets[sockets.length - 1]?.drop()
+      expect(timers.filter((t) => !t.cancelled)).toHaveLength(1)
+      await settle()
+      fireTimer()
+    }
+    expect(timers.map((t) => t.ms)).toEqual([RETRY_FIRST_MS, 1000, 2000, 2000, 2000, 2000])
   })
 
   it('自己关掉的不重连，排着的重连也取消，关后到的消息不算', async () => {
@@ -178,7 +230,7 @@ describe('事件流的 WebSocket', () => {
     sockets[1]?.drop(4404)
     await settle()
     expect(seen).toEqual(['open', 'drop', 'reopen', 'gone'])
-    expect(state.probes).toHaveLength(1)
+    expect(state.probes).toHaveLength(2)
     expect(timers.filter((t) => !t.cancelled)).toHaveLength(0)
   })
 
@@ -187,6 +239,262 @@ describe('事件流的 WebSocket', () => {
       'ws://127.0.0.1:9010/projects/p/plugins/editor/api/events',
     )
     expect(socketUrl('/api/events', 'https://box.tailnet.ts.net/')).toBe('wss://box.tailnet.ts.net/api/events')
+  })
+})
+
+describe('页面自己判断连接死了没有', () => {
+  function watch() {
+    const fake = fakeEnv()
+    const seen: string[] = []
+    const received: unknown[] = []
+    const socket = openEventSocket(
+      {
+        ...OPTIONS,
+        onMessage: (message) => received.push(message),
+        onOpen: (reconnected) => seen.push(reconnected ? 'reopen' : 'open'),
+        onDrop: () => seen.push('drop'),
+      },
+      fake.env,
+    )
+    fake.sockets[0]?.open()
+    return { ...fake, seen, received, socket }
+  }
+
+  it('收到心跳（二进制消息）就算活着，心跳不交给调用方', () => {
+    const { sockets, seen, received, pass } = watch()
+    for (let i = 0; i < 6; i++) {
+      pass(10_000)
+      sockets[0]?.beat()
+    }
+    expect(sockets).toHaveLength(1)
+    expect(seen).toEqual(['open'])
+    expect(received).toEqual([])
+  })
+
+  it('醒着时 25 秒什么都没收到：告诉调用方断了，不查登录状态，马上换一条新连接', () => {
+    const { sockets, seen, state, pass, fireTimer, timers } = watch()
+    pass(LOST_AFTER_MS)
+    expect(sockets).toHaveLength(1)
+    pass(1000)
+    expect(seen).toEqual(['open', 'drop'])
+    expect(sockets[0]?.closedWith).not.toBeNull()
+    expect(state.probes).toEqual([])
+    expect(timers[timers.length - 1]?.ms).toBe(RETRY_FIRST_MS)
+    fireTimer()
+    sockets[1]?.open()
+    expect(seen).toEqual(['open', 'drop', 'reopen'])
+  })
+
+  it('睡醒时悄悄重连：3 秒内连上就不告诉调用方断过，只说一声重新连上了', () => {
+    const { sockets, seen, sleep, pass } = watch()
+    sleep(120_000)
+    expect(sockets).toHaveLength(2)
+    expect(sockets[0]?.closedWith).not.toBeNull()
+    pass(1000)
+    sockets[1]?.open()
+    pass(QUIET_RECONNECT_MS)
+    expect(seen).toEqual(['open', 'reopen'])
+  })
+
+  it('睡醒后 3 秒还没连上才告诉调用方断了', () => {
+    const { sockets, seen, sleep, fireTimer, pending } = watch()
+    sleep(120_000)
+    expect(seen).toEqual(['open'])
+    expect(pending().map((t) => t.ms)).toEqual([QUIET_RECONNECT_MS])
+    fireTimer()
+    expect(seen).toEqual(['open', 'drop'])
+    sockets[1]?.open()
+    expect(seen).toEqual(['open', 'drop', 'reopen'])
+  })
+
+  it('睡醒后重连被立刻拒绝（网卡还没起来）也不闪"断了"，照旧等满 3 秒', async () => {
+    const { sockets, seen, sleep, pending } = watch()
+    sleep(120_000)
+    sockets[1]?.drop()
+    await settle()
+    expect(seen).toEqual(['open'])
+    expect(pending().map((t) => t.ms)).toEqual([QUIET_RECONNECT_MS, RETRY_FIRST_MS])
+  })
+
+  it('只睡了一会儿、最近还收到过消息的连接不动', () => {
+    const { sockets, seen, sleep, wake } = watch()
+    sleep(8000)
+    wake()
+    expect(sockets).toHaveLength(1)
+    expect(seen).toEqual(['open'])
+  })
+
+  it('网络恢复、回到前台时马上查：安静超过 15 秒的换新连接，等着重连的不再等', async () => {
+    const { sockets, seen, pass, wake, pending, state } = watch()
+    pass(16_000)
+    wake()
+    expect(sockets).toHaveLength(2)
+    sockets[1]?.drop()
+    await settle()
+    expect(state.probes).toEqual([OPTIONS.healthPath])
+    expect(pending().some((t) => t.ms === RETRY_FIRST_MS)).toBe(true)
+    wake()
+    expect(sockets).toHaveLength(3)
+    expect(pending().filter((t) => t.ms === RETRY_FIRST_MS)).toHaveLength(0)
+    sockets[2]?.open()
+    expect(seen).toEqual(['open', 'reopen'])
+  })
+
+  it('6 秒没连上就换一条，连不上时不越等越久', () => {
+    const { sockets, pass, fireTimer, pending } = watch()
+    pass(LOST_AFTER_MS + 1000)
+    for (let i = 0; i < 5; i++) {
+      fireTimer()
+      pass(OPEN_TIMEOUT_MS + 1000)
+      expect(pending().map((t) => t.ms)).toEqual([RETRY_FIRST_MS])
+    }
+    expect(sockets).toHaveLength(6)
+    expect(sockets.slice(0, 5).every((socket) => socket.closedWith !== null)).toBe(true)
+  })
+
+  it('误判（连接其实还活着，只是一时没消息）：只多重连一次，旧连接后来到的消息不算，不出错', () => {
+    const { sockets, seen, received, pass, fireTimer } = watch()
+    pass(LOST_AFTER_MS + 1000)
+    sockets[0]?.deliver({ type: 'late' })
+    sockets[0]?.drop()
+    fireTimer()
+    sockets[1]?.open()
+    sockets[1]?.deliver({ type: 'snapshot' })
+    for (let i = 0; i < 6; i++) {
+      pass(10_000)
+      sockets[1]?.beat()
+    }
+    expect(sockets).toHaveLength(2)
+    expect(seen).toEqual(['open', 'drop', 'reopen'])
+    expect(received).toEqual([{ type: 'snapshot' }])
+  })
+
+  it('告诉调用方断了以后，这个页面的读数据先等着，连上了再发', async () => {
+    vi.resetModules()
+    const fresh = await import('./event-socket')
+    const fake = fakeEnv()
+    const socket = fresh.openEventSocket({ ...OPTIONS, onMessage: () => {} }, fake.env)
+    fake.sockets[0]?.open()
+    expect(fresh.eventsLost()).toBe(false)
+    fake.sleep(120_000)
+    expect(fresh.eventsLost()).toBe(false)
+    fake.fireTimer()
+    expect(fresh.eventsLost()).toBe(true)
+    let back = false
+    void fresh.whenEventsBack().then(() => {
+      back = true
+    })
+    await settle()
+    expect(back).toBe(false)
+    fake.sockets[1]?.open()
+    await settle()
+    expect(back).toBe(true)
+    expect(fresh.eventsLost()).toBe(false)
+    fake.pass(LOST_AFTER_MS + 1000)
+    expect(fresh.eventsLost()).toBe(true)
+    socket.close()
+    expect(fresh.eventsLost()).toBe(false)
+  })
+
+  it('断过又连上后，经这条连接读数，直到 HTTP 那边查得通；回复按编号只套用一次，不交给调用方', async () => {
+    vi.resetModules()
+    const fresh = await import('./event-socket')
+    const requests = await import('./event-requests')
+    const fake = fakeEnv()
+    const received: unknown[] = []
+    const path = '/projects/p/plugins/storyboard/api/events'
+    fresh.openEventSocket({ path, healthPath: OPTIONS.healthPath, onMessage: (m) => received.push(m) }, fake.env)
+    fake.sockets[0]?.open()
+    expect(requests.channelFor('/projects/p/plugins/storyboard/api/storyboard')).toBeNull()
+    fake.state.unauthorized = null
+    fake.sleep(120_000)
+    fake.sockets[1]?.open()
+    const channel = requests.channelFor('/projects/p/plugins/storyboard/api/storyboard')
+    expect(channel).not.toBeNull()
+    expect(requests.channelFor('/api/projects')).toBeNull()
+    const reading = channel?.request('/projects/p/plugins/storyboard/api/storyboard?owner=o') as Promise<Response>
+    expect(JSON.parse(fake.sockets[1]?.sent[0] ?? '')).toEqual({
+      $request: 1,
+      path: '/projects/p/plugins/storyboard/api/storyboard?owner=o',
+    })
+    const reply = { $reply: 1, status: 200, type: 'application/json', body: '{"revision":3}' }
+    fake.sockets[1]?.deliver(reply)
+    fake.sockets[1]?.deliver(reply)
+    expect(await (await reading).json()).toEqual({ revision: 3 })
+    expect(received).toEqual([])
+    await settle()
+    expect(requests.channelFor('/projects/p/plugins/storyboard/api/x')).not.toBeNull()
+    fake.state.unauthorized = false
+    fake.fireTimer()
+    await settle()
+    expect(requests.channelFor('/projects/p/plugins/storyboard/api/x')).toBeNull()
+  })
+
+  it('经连接读数时连接断了或超时，调用方拿到失败（再走 HTTP）', async () => {
+    vi.resetModules()
+    const fresh = await import('./event-socket')
+    const requests = await import('./event-requests')
+    const fake = fakeEnv()
+    fresh.openEventSocket({ ...OPTIONS, onMessage: () => {} }, fake.env)
+    fake.sockets[0]?.open()
+    fake.state.unauthorized = null
+    fake.sleep(120_000)
+    fake.sockets[1]?.open()
+    const channel = requests.channelFor('/p/plugins/editor/api/state') as NonNullable<
+      ReturnType<typeof requests.channelFor>
+    >
+    const dropped = channel.request('/p/plugins/editor/api/state')
+    fake.sockets[1]?.drop()
+    await expect(dropped).rejects.toThrow('closed')
+    expect(requests.channelFor('/p/plugins/editor/api/state')).toBeNull()
+  })
+
+  it('恢复期里的写也经连接发；连接断了就报错，不再走 HTTP 重发', async () => {
+    vi.resetModules()
+    const fresh = await import('./event-socket')
+    const requests = await import('./event-requests')
+    const fake = fakeEnv()
+    const fetched: string[] = []
+    vi.stubGlobal('location', new URL('https://console.test/p/plugins/editor/'))
+    vi.stubGlobal('fetch', (input: string) => {
+      fetched.push(input)
+      return Promise.resolve(new Response('{}'))
+    })
+    try {
+      fresh.openEventSocket({ ...OPTIONS, onMessage: () => {} }, fake.env)
+      fake.sockets[0]?.open()
+      fake.state.unauthorized = null
+      fake.sleep(120_000)
+      fake.sockets[1]?.open()
+      const init = { method: 'POST', body: '{"text":"你好"}' }
+      const sent = requests.fetchThroughEvents('/p/plugins/editor/api/send', init)
+      expect(JSON.parse(fake.sockets[1]?.sent[0] ?? '')).toEqual({
+        $request: 1,
+        method: 'POST',
+        path: '/p/plugins/editor/api/send',
+        body: '{"text":"你好"}',
+      })
+      fake.sockets[1]?.deliver({ $reply: 1, status: 200, type: 'application/json', body: '{"ok":true}' })
+      expect(await (await sent).json()).toEqual({ ok: true })
+      await requests.fetchThroughEvents('/p/plugins/editor/api/send', { method: 'POST', body: 'x'.repeat(2 << 20) })
+      expect(fake.sockets[1]?.sent).toHaveLength(1)
+      const lost = requests.fetchThroughEvents('/p/plugins/editor/api/send', init)
+      fake.sockets[1]?.drop()
+      await expect(lost).rejects.toThrow(TypeError)
+      expect(fetched).toEqual(['/p/plugins/editor/api/send'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('关掉以后不再查，也不再响应唤醒', () => {
+    const { sockets, socket, clock, sleep, wake } = watch()
+    socket.close()
+    expect(clock.ticks).toHaveLength(0)
+    expect(clock.wakes).toHaveLength(0)
+    sleep(120_000)
+    wake()
+    expect(sockets).toHaveLength(1)
   })
 })
 

@@ -1,5 +1,6 @@
 import type { StyleBrief, StyleLayer } from '@dfs/contracts'
 import { copyOf } from '@dfs/contracts'
+import { BookmarkButton } from '@dfs/ui/components/bookmark-button'
 import { Hint } from '@dfs/ui/components/hint'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -11,6 +12,7 @@ import { GripVertical, Plus, TriangleAlert, X } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { StylesResponse, StyleView } from '../../../shared/api'
 import { styleListCopy } from '../copy/board/style-list'
+import { styleSource } from './refer'
 
 export type StyleOf = (id: string) => StyleView | undefined
 
@@ -148,6 +150,7 @@ export function StyleList({
             </button>
             <span className="min-w-0 flex-1 truncate text-sm">{styleName(style)}</span>
             <StyleMarks style={style} />
+            <BookmarkButton source={styleSource(id)} size="icon-xs" />
             <Hint label={copy.remove}>
               <Button
                 variant="ghost"

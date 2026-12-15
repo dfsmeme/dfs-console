@@ -120,7 +120,7 @@ describe('render tools', () => {
     })
     expect(parseRenderArguments({ name: 'x.mp4' }, state())).toMatchObject({ name: 'x', ...HF })
     expect(parseRenderArguments({ composition: '' }, state())).toBe('composition 要是合成 id（字符串）')
-    expect(parseRenderArguments({}, state({ targets: [] }))).toContain('没有工程')
+    expect(parseRenderArguments({}, state({ targets: [] }))).toContain('没有项目')
     expect(
       parseRenderArguments({ resolution: '720p', fps: 'default', quality: 'default', loudness: 'off' }, state()),
     ).toMatchObject({ settings: { resolution: 720, fps: null, quality: null, loudness: null } })

@@ -3,7 +3,7 @@ import type { ComposedText } from '@dfs/ui/lib/compose'
 import type { PanelView } from '../../../shared/api'
 import { designAgentText } from '../agent-text/board/design'
 import { handOffCopy } from '../copy/board/hand-off'
-import { materialName, voiceOf } from './format'
+import { materialName, panelCode, voiceOf } from './format'
 
 const say = () => agentCopy(designAgentText)
 
@@ -27,7 +27,7 @@ export function designText(picked: readonly PanelView[], panels: readonly PanelV
   const texts = picked.map((panel) => designPanelText(panel, panels.indexOf(panel)))
   const text = [say().k15, ...texts, say().k14].join('\n\n')
   if (text.length > COMPOSE_TEXT_LIMIT) return { ok: false, error: copyOf(handOffCopy).designTooLong }
-  const numbers = picked.map((panel) => panels.indexOf(panel) + 1).join(listSeparator())
+  const numbers = picked.map((panel) => panelCode(panels.indexOf(panel))).join(listSeparator())
   const names = numbers.length > 60 ? `${numbers.slice(0, 60)}…` : numbers
   return { ok: true, title: copyOf(handOffCopy).designTitle(names, picked.length).slice(0, COMPOSE_TITLE_LIMIT), text }
 }

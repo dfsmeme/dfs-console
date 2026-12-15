@@ -114,7 +114,7 @@ describe('爬坡的截帧和检查', () => {
     expect(stillsAt).toEqual([])
   })
 
-  it('没有工程时直接说', async () => {
+  it('没有项目时直接说', async () => {
     const result = await captures({ target: () => null }).request({
       root: '/w/r1',
       scope: [],

@@ -4,16 +4,20 @@ import {
   type AssetBrief,
   type AssetPlacesResponse,
   copyOf,
+  RemoveProjectAssetRequest,
+  type RemoveProjectAssetResponse,
 } from '@dfs/contracts'
 import { Hono } from 'hono'
 import type { ProjectAssetsState } from '../shared/api.ts'
 import { assetRoutesCopy } from './copy/asset-routes.ts'
+import { projectAssetRemoveCopy } from './copy/project-asset-remove.ts'
 import { BAD_PATH } from './project-assets.ts'
 
 export interface ProjectAssetsApi {
   state: () => ProjectAssetsState
   refresh: (options?: { force?: boolean }) => Promise<ProjectAssetsState>
   add: (request: AddProjectAssetRequest, options: { wait?: boolean }) => Promise<AddProjectAssetResponse>
+  remove: (request: RemoveProjectAssetRequest) => Promise<RemoveProjectAssetResponse>
   places: () => AssetPlacesResponse
   brief: (id: string) => Promise<{ asset: AssetBrief | null; error: string | null }>
 }
@@ -45,6 +49,18 @@ export function assetRoutes(get: () => ProjectAssetsApi | null) {
       }
       const wait = c.req.query('wait') === '1'
       return c.json(await assets.add(request.data, { wait }), 200, NO_STORE)
+    })
+    .post('/project-assets/remove', async (c) => {
+      const assets = get()
+      if (!assets) return c.json({ ok: false, error: NOT_OPENED() } satisfies RemoveProjectAssetResponse)
+      const request = RemoveProjectAssetRequest.safeParse(await c.req.json().catch(() => null))
+      if (!request.success) {
+        return c.json({
+          ok: false,
+          error: copyOf(projectAssetRemoveCopy).onlyReferences,
+        } satisfies RemoveProjectAssetResponse)
+      }
+      return c.json(await assets.remove(request.data), 200, NO_STORE)
     })
     .get('/library/:id', async (c) => {
       const assets = get()

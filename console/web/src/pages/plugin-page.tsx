@@ -1,4 +1,11 @@
-import { copyOf, localized, PLUGIN_PROJECT_QUERY, VIEW_PARAMS_QUERY } from '@dfs/contracts'
+import {
+  copyOf,
+  localized,
+  PLUGIN_PROJECT_QUERY,
+  VIEW_PARAMS_QUERY,
+  type ViewParams,
+  viewParamsQuery,
+} from '@dfs/contracts'
 import { Puzzle } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoadingArea } from '@/components/empty-area'
@@ -31,6 +38,11 @@ export function usePageDelivery() {
       rewriteUrl(withSearch(location.pathname, location.search, { [VIEW_PARAMS_QUERY]: null }) + location.hash)
   }, [navigation])
   return delivery
+}
+
+function keepViewParams(params: ViewParams) {
+  const view = viewParamsQuery(params) || null
+  rewriteUrl(withSearch(location.pathname, location.search, { [VIEW_PARAMS_QUERY]: view }) + location.hash)
 }
 
 function missingPlugin(name: string | null) {
@@ -90,13 +102,16 @@ export function PluginPage({ pluginId }: { pluginId: string }) {
         query={viewQuery(projectId, delivery.params)}
         delivery={delivery}
         onPageActions={setActions}
+        onViewParams={keepViewParams}
       />
     )
 
   const name =
-    localized(status?.name) ?? (globals === null ? copy.opening : missingPlugin(localized(plugin?.name) ?? null).title)
+    localized(status?.workspace?.page ?? status?.name) ??
+    (globals === null ? copy.opening : missingPlugin(localized(plugin?.name) ?? null).title)
   return (
     <ContentFrame
+      tall
       crumbs={projectName ? [{ label: name }, { label: projectName }] : [{ label: name }]}
       actions={status?.state === 'running' ? actions : []}
     >

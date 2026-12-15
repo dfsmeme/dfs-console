@@ -73,7 +73,7 @@ describe('流程和目录', () => {
     ])
   })
 
-  it('限定引擎的一段只在项目的工程是这种引擎时给，没有工程时不提', () => {
+  it('限定引擎的一段只在项目用这种引擎时给，没有项目目录时不提', () => {
     const board = plugin(
       'board',
       { 'a.md': '## 流程', 'b.md': '4. 做样片', 'c.md': '## 截帧：HyperFrames' },
@@ -109,7 +109,7 @@ describe('流程和目录', () => {
     expect(text.indexOf('## 拆粗分镜')).toBeLessThan(text.indexOf('## 在剪辑里改'))
   })
 
-  it('做和停对所有对话都给：没有插件的、子对话的工作树里的都有，工作树紧跟定位在读消息之前，子任务只交回结果', () => {
+  it('做和停对所有会话都给：没有插件的、子会话的工作树里的都有，工作树紧跟定位在读消息之前，子任务只交回结果', () => {
     const bare = agentInstructions({ threadId: 'thr_1', windows: [], sources: [], engine: null })
     const child = agentInstructions({
       threadId: 'thr_2',
@@ -365,7 +365,7 @@ describe('skill', () => {
     expect(existsSync(changed?.pluginDir ?? '')).toBe(true)
   })
 
-  it('英文对话拷英文那份：同样的 skill 名单和文件名，SKILL.md 换成 SKILL.en.md 的内容，两种语言各一个目录', () => {
+  it('英文会话拷英文那份：同样的 skill 名单和文件名，SKILL.md 换成 SKILL.en.md 的内容，两种语言各一个目录', () => {
     const board = plugin(
       'board',
       {
@@ -441,7 +441,7 @@ describe('设置里看到的', () => {
     ])
   })
 
-  it('对话开头的说明一个话题一行：工作台的在前，插件的照清单带来源和引擎，对话地址换成占位', () => {
+  it('会话开头的说明一个话题一行：工作台的在前，插件的照清单带来源和引擎，会话地址换成占位', () => {
     const board = plugin(
       'board',
       { 'a.md': '## 流程', 'b.md': '' },

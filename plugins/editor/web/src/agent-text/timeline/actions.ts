@@ -27,7 +27,6 @@ export const actionsAgentText = bilingual({
     otherRefs: (others: unknown) => `同一个文件在片子里的另外 ${others} 处引用不动`,
     onlyHereNotes: (value: unknown) => `负责人没说别处的，只改这一处，${value}`,
     onlyHere: '负责人没说别处的，只改这一处',
-    handoffIntro: '[负责人在剪辑的时间线上选中了这一块，写了要怎么改，见负责人的话]',
     assetHint:
       '- 要换素材时：负责人写了名字就用 find_assets 在素材库里找，一起发来素材卡片的用卡片上的素材 ID，再用 add_asset 加进工程',
   },
@@ -57,8 +56,6 @@ export const actionsAgentText = bilingual({
     otherRefs: (others: unknown) => `leave the other ${others} references to the same file in the video alone`,
     onlyHereNotes: (value: unknown) => `The user didn't mention other places, change only this one; ${value}`,
     onlyHere: "The user didn't mention other places, change only this one",
-    handoffIntro:
-      '[The user selected this block on the editor timeline and wrote how to change it; see the user’s words]',
     assetHint:
       '- To swap an asset: if the user gave a name, find it in the asset library with find_assets; if asset cards came along, use the asset IDs on the cards; then add it to the engine with add_asset',
   },

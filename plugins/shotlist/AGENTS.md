@@ -36,8 +36,11 @@ server/host-client.ts  经工作台问分镜插件（口播）、素材插件、
 server/mcp.ts、mcp-guide.ts  给助手的工具；总说明、关键帧 HTML 的格式、情况提示
 server/storyboard-migration.ts  搬数据：读分镜表旧库里的镜头、怎么动、过渡，写成镜头和动效（scripts/migrate-from-storyboard.ts 调它）
 server/app.ts          给页面和别的插件的接口、画面稿的 CSP
+server/asset-uses.ts   所有项目里哪些镜头的画面直接写了哪些素材
+server/items.ts        登记镜头：查找的条目、现在的名字、交接卡片
+shared/timeline.ts     镜头和分镜的起止，页面和给别的插件的接口共用
 shared/api.ts          server 和 web 共用的接口类型
-web/src/board/page.tsx 镜头表页：顶栏、要补全的几处（交给助手补全 hand-off.ts）、按顺序排开的镜头（shot-list.tsx：分镜的边界画成分隔行，跨条的镜头写明跨了哪几条，没盖住的接缝画成一行提示；动效从它的第一个镜头起写字、能直接改，后面的镜头写"接上"）、右边一栏（镜头 shot-side.tsx、动效 motion-side.tsx）、右键菜单 shot-menu.tsx、攒着的意见和填进对话的文字（comments.ts、compose.ts）
+web/src/board/page.tsx 镜头表页：窗口工具（header.tsx）、四种看法和各自的滚动位置、节奏条（rhythm-bar.tsx、rhythm.ts）、底栏和对应分镜（shot-bar.tsx、panel-links.ts）、引用（refer.ts）、镜头带（shot-strip.tsx、strip-layout.ts）、要补全的几处（交给助手补全 hand-off.ts）、按顺序排开的镜头（shot-list.tsx：分镜的边界画成分隔行，跨条的镜头写明跨了哪几条，没盖住的接缝画成一行提示；动效从它的第一个镜头起写字、能直接改，后面的镜头写"接上"）、右边一栏（镜头 shot-side.tsx、动效 motion-side.tsx）、右键菜单 shot-menu.tsx、意见的描述和定位（comments.ts，清单由工作台管理）
 web/src/board/         关键帧（frame-view.tsx，小格子用截图）、点选和改字（stage.tsx、hit.ts）、未读（unread.tsx）、跳到分镜表和剪辑（open.ts）、读状态和写入（use-board.ts）
 ```
 

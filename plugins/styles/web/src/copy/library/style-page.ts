@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const stylePageCopy = bilingual({
   zh: {
-    needPanel: '需在对话的工作面板中打开风格',
+    needPanel: '需在会话的工作面板中打开风格',
     exampleNotMedia: '示例需为图片、视频或音频',
     exampleTooBig: (_000_000: string | number | null | undefined) => `示例每个最大 ${_000_000} MB`,
     name: '名字',

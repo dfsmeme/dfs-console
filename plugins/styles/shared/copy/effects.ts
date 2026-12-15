@@ -25,7 +25,7 @@ export const effectsCopy = bilingual({
       `${head}：${value}`,
     fromOwner: '负责人交来',
     projectNamed: (project: string | number | null | undefined) => `项目「${project}」`,
-    threadNamed: (thread: string | number | null | undefined) => `对话「${thread}」`,
+    threadNamed: (thread: string | number | null | undefined) => `会话「${thread}」`,
     savedFrom: (where: string) => `从${where || '项目'}存来`,
     whereJoin: '的',
   },

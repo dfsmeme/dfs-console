@@ -27,7 +27,7 @@ describe('效果', () => {
     expect(EffectBench.safeParse({ ok: false, error: '没有' }).success).toBe(true)
   })
 
-  it('插件开子对话：要对话、标题和交接的话，场合可选', () => {
+  it('插件开子会话：要会话、标题和交接的话，场合可选', () => {
     expect(
       HostHandOff.safeParse({ threadId: 'thr_1', title: '整理', text: '交接', audience: 'effect-curation' }).success,
     ).toBe(true)

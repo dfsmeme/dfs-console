@@ -2,16 +2,16 @@ import { PLUGIN_CARD_QUERY } from '@dfs/contracts'
 import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
 import { useEffect } from 'react'
 import { useRevision } from '@/lib/api'
-import { onViewParams } from '@/lib/host'
-import { navigate, useViewState, viewStateFromParams } from '@/lib/view-state'
+import { embedded, onViewParams, postViewParams } from '@/lib/host'
+import { PICKING } from '@/lib/refer'
+import { navigate, opensAsPage, rememberedList, shownParams, useViewState, viewStateFromParams } from '@/lib/view-state'
 import { PROPOSAL_CARD_PARAM } from '../../shared/api'
 import { EffectPage } from './effects/effect-page'
-import { EffectsWall } from './effects/wall'
 import { LeaveDialog } from './library/dialogs'
+import { StyleLibrary } from './library/library'
 import { NewPage } from './library/new-page'
 import { ProposalCard } from './library/proposal-card'
 import { StylePage } from './library/style-page'
-import { Wall } from './library/wall'
 
 const query = new URLSearchParams(window.location.search)
 const CARD_BATCH = query.has(PLUGIN_CARD_QUERY) ? (query.get(PROPOSAL_CARD_PARAM) ?? '') : null
@@ -26,10 +26,16 @@ export function App() {
   return CARD_BATCH === null ? <Library /> : <Card batch={CARD_BATCH} />
 }
 
+const HOST_PAGE = embedded && opensAsPage(embedded, window.location.search)
+
 function Library() {
   const state = useViewState()
   const revision = useRevision()
+  const list = state.page === 'list' ? state : rememberedList()
   useEffect(blockNativeMenu, [])
+  useEffect(() => {
+    if (HOST_PAGE || PICKING) postViewParams(shownParams(state))
+  }, [state])
   useEffect(
     () =>
       onViewParams((params) => {
@@ -39,19 +45,16 @@ function Library() {
     [state],
   )
   return (
-    <>
+    <div className="relative h-svh overflow-hidden">
+      {list ? <StyleLibrary state={list} hidden={state.page !== 'list'} revision={revision} /> : null}
       {state.page === 'style' ? (
         <StylePage key={state.id} view={state} revision={revision} />
       ) : state.page === 'effect' ? (
         <EffectPage key={state.id} view={state} revision={revision} />
-      ) : state.page === 'effects' ? (
-        <EffectsWall revision={revision} />
       ) : state.page === 'new' ? (
         <NewPage />
-      ) : (
-        <Wall revision={revision} />
-      )}
+      ) : null}
       <LeaveDialog />
-    </>
+    </div>
   )
 }

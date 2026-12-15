@@ -1,5 +1,6 @@
 import { ASSET_NAME_LIMIT, type AssetId, AssetKind } from '@dfs/contracts'
-import type { MediaClass, MediaInfo } from '../shared/api.ts'
+import { Collections } from '@dfs/plugin-server/collections'
+import type { AssetShow, LibraryFacets, MediaClass, MediaInfo } from '../shared/api.ts'
 import { type AssetOrder, DEFAULT_ORDER } from '../shared/asset-sort.ts'
 import { type Database, transaction } from './db.ts'
 import { EMPTY_INFO } from './probe.ts'
@@ -30,6 +31,10 @@ export interface AssetFilter {
   project?: string | null
   kind?: AssetKind | null
   query?: string | null
+  show?: AssetShow | null
+  favorite?: boolean
+  collection?: string | null
+  among?: readonly string[] | null
   limit?: number
   order?: AssetOrder
 }
@@ -85,7 +90,7 @@ export interface ProjectDeletionPlan {
   keep: KeptAsset[]
 }
 
-export const LIST_LIMIT = 2000
+export const LIST_LIMIT = 20_000
 
 const NAME_ORDER = new Intl.Collator('zh', { numeric: true, sensitivity: 'accent' })
 
@@ -141,6 +146,38 @@ const PROJECT_SCOPE = `(project_id = :project
   OR id IN (SELECT asset_id FROM asset_projects WHERE project_id = :project)
   OR id IN (SELECT asset_id FROM asset_refs WHERE project_id = :project))`
 
+const FAVORITE = 'id IN (SELECT asset_id FROM asset_favorites)'
+const LOOSE = 'id NOT IN (SELECT asset_id FROM collection_items)'
+
+function filtered(filter: AssetFilter) {
+  const clauses: string[] = []
+  const params: Record<string, string | number> = {}
+  if (filter.project) {
+    clauses.push(PROJECT_SCOPE)
+    params.project = filter.project
+  }
+  if (filter.kind) {
+    clauses.push('kind = :kind')
+    params.kind = filter.kind
+  }
+  const query = filter.query?.trim()
+  if (query) {
+    clauses.push("(name LIKE :query ESCAPE '\\' OR folder_path LIKE :query ESCAPE '\\')")
+    params.query = likePattern(query)
+  }
+  if (filter.collection) {
+    clauses.push('id IN (SELECT asset_id FROM collection_items WHERE collection_id = :collection)')
+    params.collection = filter.collection
+  } else if (filter.show === 'favorites') clauses.push(FAVORITE)
+  else if (filter.show === 'loose') clauses.push(LOOSE)
+  if (filter.favorite) clauses.push(FAVORITE)
+  if (filter.among) {
+    clauses.push('id IN (SELECT value FROM json_each(:among))')
+    params.among = JSON.stringify(filter.among)
+  }
+  return { where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params }
+}
+
 export function cleanName(name: string) {
   const text = name.replace(/[\r\n\t]+/g, ' ').trim()
   return text.slice(0, ASSET_NAME_LIMIT)
@@ -151,10 +188,20 @@ export class Library {
   readonly #now: () => number
   #revision = 0
   readonly #listeners = new Set<(revision: number) => void>()
+  readonly collections: Collections
+  #held = 0
+  #waiting = false
 
   constructor(db: Database, now: () => number = Date.now) {
     this.#db = db
     this.#now = now
+    this.collections = new Collections({
+      db,
+      tables: { favorites: 'asset_favorites', item: 'asset_id' },
+      existing: (ids) => this.existing(ids),
+      changed: () => this.#changed(),
+      now,
+    })
   }
 
   get revision() {
@@ -166,7 +213,24 @@ export class Library {
     return () => this.#listeners.delete(listener)
   }
 
+  async together<T>(run: () => Promise<T>): Promise<T> {
+    this.#held += 1
+    try {
+      return await run()
+    } finally {
+      this.#held -= 1
+      if (this.#held === 0 && this.#waiting) {
+        this.#waiting = false
+        this.#changed()
+      }
+    }
+  }
+
   #changed() {
+    if (this.#held > 0) {
+      this.#waiting = true
+      return
+    }
     this.#revision += 1
     for (const listener of this.#listeners) listener(this.#revision)
   }
@@ -209,9 +273,21 @@ export class Library {
     return row ? toRecord(row) : undefined
   }
 
+  existing(ids: readonly string[]) {
+    const rows = this.#db
+      .prepare('SELECT id FROM assets WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as { id: string }[]
+    return rows.map((row) => row.id)
+  }
+
   byHash(hash: string) {
     const row = this.#db.prepare('SELECT * FROM assets WHERE hash = ?').get(hash) as AssetRow | undefined
     return row ? toRecord(row) : undefined
+  }
+
+  bySize(size: number) {
+    const rows = this.#db.prepare('SELECT * FROM assets WHERE size = ?').all(size) as unknown as AssetRow[]
+    return rows.map(toRecord)
   }
 
   all() {
@@ -220,22 +296,7 @@ export class Library {
   }
 
   list(filter: AssetFilter = {}) {
-    const clauses: string[] = []
-    const params: Record<string, string | number> = {}
-    if (filter.project) {
-      clauses.push(PROJECT_SCOPE)
-      params.project = filter.project
-    }
-    if (filter.kind) {
-      clauses.push('kind = :kind')
-      params.kind = filter.kind
-    }
-    const query = filter.query?.trim()
-    if (query) {
-      clauses.push("(name LIKE :query ESCAPE '\\' OR folder_path LIKE :query ESCAPE '\\')")
-      params.query = likePattern(query)
-    }
-    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    const { where, params } = filtered(filter)
     const limit = Math.max(1, Math.min(filter.limit ?? LIST_LIMIT, LIST_LIMIT))
     const { sort, order } = filter.order ?? DEFAULT_ORDER
     if (sort === 'name') return this.#listByName(where, params, order === 'asc' ? 1 : -1, limit)
@@ -265,6 +326,75 @@ export class Library {
       return row ? [toRecord(row)] : []
     })
     return { records, total: keys.length }
+  }
+
+  matching(filter: AssetFilter) {
+    const { where, params } = filtered(filter)
+    return (this.#db.prepare(`SELECT COUNT(*) AS count FROM assets ${where}`).get(params) as { count: number }).count
+  }
+
+  facets(filter: AssetFilter): LibraryFacets {
+    const counted = (rest: AssetFilter, sql: (where: string) => string) => {
+      const { where, params } = filtered(rest)
+      return this.#db.prepare(sql(where)).all(params) as { key: string; count: number }[]
+    }
+    const record = (rows: { key: string; count: number }[]) =>
+      Object.fromEntries(rows.map(({ key, count }) => [key, count]))
+    const place = { ...filter, show: null, collection: null, among: null }
+    const { where, params } = filtered(place)
+    const shows = this.#db
+      .prepare(
+        `SELECT COUNT(*) AS total, COALESCE(SUM(${FAVORITE}), 0) AS favorites, COALESCE(SUM(${LOOSE}), 0) AS loose FROM assets ${where}`,
+      )
+      .get(params) as { total: number; favorites: number; loose: number }
+    return {
+      all: shows.total,
+      favorites: shows.favorites,
+      loose: shows.loose,
+      collections: record(
+        counted(
+          place,
+          (where) =>
+            `SELECT collection_id AS key, COUNT(*) AS count FROM collection_items
+             WHERE asset_id IN (SELECT id FROM assets ${where}) GROUP BY collection_id`,
+        ),
+      ),
+      kinds: record(
+        counted(
+          { ...filter, kind: null },
+          (where) => `SELECT kind AS key, COUNT(*) AS count FROM assets ${where} GROUP BY kind`,
+        ),
+      ),
+      projects: record(
+        counted(
+          { ...filter, project: null },
+          (where) =>
+            `SELECT project_id AS key, COUNT(DISTINCT asset_id) AS count FROM (
+               SELECT id AS asset_id, project_id FROM assets WHERE project_id IS NOT NULL
+               UNION SELECT asset_id, project_id FROM asset_projects
+               UNION SELECT asset_id, project_id FROM asset_refs
+             ) WHERE asset_id IN (SELECT id FROM assets ${where}) GROUP BY project_id`,
+        ),
+      ),
+    }
+  }
+
+  maybeUnused() {
+    const rows = this.#db
+      .prepare(
+        `SELECT id FROM assets WHERE kind <> 'render'
+           AND id NOT IN (SELECT asset_id FROM asset_renders)
+           AND id NOT IN (SELECT asset_id FROM asset_refs)`,
+      )
+      .all() as { id: string }[]
+    return rows.map((row) => row.id)
+  }
+
+  notReferencedBy(projectId: string) {
+    const rows = this.#db
+      .prepare('SELECT id FROM assets WHERE id NOT IN (SELECT asset_id FROM asset_refs WHERE project_id = ?)')
+      .all(projectId) as { id: string }[]
+    return rows.map((row) => row.id)
   }
 
   count() {
@@ -463,9 +593,13 @@ export class Library {
     this.#changed()
   }
 
-  remove(id: string) {
-    const result = this.#db.prepare('DELETE FROM assets WHERE id = ?').run(id)
-    if (result.changes > 0) this.#changed()
-    return result.changes > 0
+  remove(id: string, dropFile: () => void = () => {}) {
+    const removed = transaction(this.#db, () => {
+      if (this.#db.prepare('DELETE FROM assets WHERE id = ?').run(id).changes === 0) return false
+      dropFile()
+      return true
+    })
+    if (removed) this.#changed()
+    return removed
   }
 }

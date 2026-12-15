@@ -28,11 +28,13 @@ export function ProjectMenu({
   projectId,
   label,
   hint,
+  compact = false,
   className,
 }: {
   projectId: string
   label: string
   hint?: string
+  compact?: boolean
   className?: string
 }) {
   const copy = useCopy(projectMenuCopy)
@@ -53,7 +55,7 @@ export function ProjectMenu({
           project={{ id: projectId, name: label }}
           className="h-3.5 w-4 shrink-0 rounded-[4px] text-[7.5px]"
         />
-        <span className="min-w-0 truncate">{labelBesideBadge(label)}</span>
+        {compact ? null : <span className="min-w-0 truncate">{labelBesideBadge(label)}</span>}
       </MenuTrigger>
       <MenuPopup align="start" className="w-[min(16rem,calc(100vw-2rem))]">
         <MenuItem onClick={() => showThreads(projectId)} data-project-menu-item="only-project">

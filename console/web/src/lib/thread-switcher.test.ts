@@ -30,11 +30,11 @@ function thread(id: string, state: ThreadSummary['state'], title = id): ThreadSu
   }
 }
 
-describe('对话下拉', () => {
-  it('按钮写当前对话的标题，没有对话时写新对话', () => {
+describe('会话下拉', () => {
+  it('按钮写当前会话的标题，没有会话时写新会话', () => {
     const threads = [thread('a', 'idle', '把 C6 的标注改小'), thread('b', 'idle', '换字幕颜色')]
     expect(switcherTitle(threads, 'b')).toBe('换字幕颜色')
-    expect(switcherTitle(threads, null)).toBe('新对话')
-    expect(switcherTitle(null, 'a')).toBe('对话')
+    expect(switcherTitle(threads, null)).toBe('新会话')
+    expect(switcherTitle(null, 'a')).toBe('会话')
   })
 })

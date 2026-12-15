@@ -10,6 +10,7 @@ import { useRef, useState } from 'react'
 import { TONE_TEXT, ToneBadge } from '@/components/tone'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
 import { useLocalCacheState } from '@/local-cache/local-cache'
+import { publicVersion } from '@/remotion/static-files'
 import type { CompressionStatus, ProjectAssetsState, TypecheckStatus } from '../../../shared/api'
 import { statusIndicatorCopy } from '../copy/editor/status-indicator'
 import { useCompositionMedia } from './composition-media'
@@ -98,7 +99,15 @@ export function StatusIndicator({
   if (pulled) entries.push(pulled)
   if (typecheck) entries.push(typecheckEntry(typecheck))
   if (compression && compression.total > 0) {
-    entries.push(compressionEntry(compressionView(compression, { remote, compositionMedia })))
+    entries.push(
+      compressionEntry(
+        compressionView(compression, {
+          remote,
+          compositionMedia,
+          playable: (file) => typeof publicVersion(file) === 'string',
+        }),
+      ),
+    )
   }
   const cache = localCacheEntry(localCache)
   if (cache) entries.push(cache)

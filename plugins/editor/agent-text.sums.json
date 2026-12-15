@@ -43,13 +43,9 @@
     "zh": "f0834a76c866e461",
     "en": "2c03ca510970bd16"
   },
-  "web/src/agent-text/editor/moment.ts": {
-    "zh": "202a739abfe03c2e",
-    "en": "88ee221432ec3260"
-  },
-  "web/src/agent-text/editor/staged-notes.ts": {
-    "zh": "4f991eab9ba3487d",
-    "en": "5fb97f8c1da8820c"
+  "web/src/agent-text/editor/review.ts": {
+    "zh": "d522ec3c637e9e95",
+    "en": "07e8a16a24193720"
   },
   "web/src/agent-text/hyperframes/effect-site.ts": {
     "zh": "fda40e252a2478eb",
@@ -60,11 +56,11 @@
     "en": "295915d605ebc13b"
   },
   "web/src/agent-text/timeline/actions.ts": {
-    "zh": "763e26a0467fe18a",
-    "en": "904346547b3818bd"
+    "zh": "30fdc5fa51842332",
+    "en": "4962e58a935883c8"
   },
-  "web/src/agent-text/timeline/motion-note.ts": {
-    "zh": "2935dfd77aae1d77",
-    "en": "5dbe6eafe8e7a848"
+  "web/src/agent-text/timeline/focus.ts": {
+    "zh": "73b97da9cbff6219",
+    "en": "84a8887e0966bc56"
   }
 }

@@ -1,0 +1,46 @@
+.board-row {
+  padding-block: 11px;
+  align-items: start;
+  line-height: 21px;
+}
+.board-row[data-focused] {
+  background: var(--muted);
+  box-shadow: none;
+}
+.board-code {
+  padding-inline: 4px;
+  margin-inline-start: -4px;
+  line-height: 21px;
+}
+.board-row[data-focused] .board-code {
+  background: var(--foreground);
+  color: var(--background);
+}
+.board-row:has(> [data-row-pick]:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.board-head {
+  align-items: center;
+  height: 34px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 42%, transparent);
+}
+.board-row-actions > button {
+  position: relative;
+  inset: auto;
+  width: 26px;
+  height: 24px;
+}
+@media (hover: hover) {
+  .board-row:not(:hover, :focus-within) .board-row-actions [data-testid="row-menu"] {
+    opacity: 0;
+  }
+}
+@container (width < 700px) {
+  .board-row {
+    padding-block: 10px;
+  }
+  .board-row-actions > button {
+    width: 23px;
+  }
+}

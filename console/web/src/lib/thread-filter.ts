@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import type { ProjectSummary } from '../../../shared/api'
 import { readPref, subscribePrefs, writePref } from './layout-prefs'
 
@@ -19,6 +19,5 @@ export function shownFilter(filter: string | null, projects: readonly ProjectSum
 
 export function useThreadFilter(projects: readonly ProjectSummary[] | null) {
   const raw = useSyncExternalStore(subscribePrefs, readThreadFilter)
-  const set = useCallback((projectId: string | null) => setThreadFilter(projectId), [])
-  return [shownFilter(raw, projects), set] as const
+  return shownFilter(raw, projects)
 }

@@ -6,13 +6,13 @@ export const pickOverlayCopy = bilingual({
     mode: '选择模式',
     exit: '退出',
     area: '选中区域',
-    fillFailed: (error: string) => `填入对话失败：${error || '工作台无响应'}`,
+    saveFailed: (error: string) => `记下失败：${error || '工作台无响应'}`,
   },
   en: {
     pickElement: 'Select an element in the frame',
     mode: 'Selection mode',
     exit: 'Exit',
     area: 'Selected area',
-    fillFailed: (error: string) => `Couldn't add to the chat: ${error || "the console isn't responding"}`,
+    saveFailed: (error: string) => `Couldn't save note: ${error || "the console isn't responding"}`,
   },
 })

@@ -17,6 +17,10 @@ interface FfprobeStream {
   tags?: Record<string, string>
 }
 
+export function hasAlphaPixels(pixelFormat: string) {
+  return /^(yuva|gbrap|rgba|argb|bgra|abgr|ya\d|ayuv|vuya)/.test(pixelFormat)
+}
+
 export function parseFfprobe(json: string): VideoProbe | null {
   let streams: FfprobeStream[]
   try {
@@ -33,7 +37,7 @@ export function parseFfprobe(json: string): VideoProbe | null {
     pixelFormat,
     width: video.width ?? 0,
     height: video.height ?? 0,
-    alpha: tags.alpha_mode === '1' || pixelFormat.startsWith('yuva') || pixelFormat.startsWith('rgba'),
+    alpha: tags.alpha_mode === '1' || hasAlphaPixels(pixelFormat),
   }
 }
 

@@ -9,6 +9,7 @@ import { fetchVersions, postRevert } from '@/lib/api'
 import type { MotionView, ShotListState, UnreadView, WriteResponse } from '../../../shared/api'
 import { sideCopy } from '../copy/board/side'
 import type { ShotComment } from './comments'
+import { shotCode } from './shot-names'
 import { SinceSeen } from './unread'
 import type { BoardWrite } from './use-board'
 
@@ -49,7 +50,7 @@ export function MotionSide({
   motion,
   state,
   disabled,
-  composing,
+
   write,
   run,
   sinceSeen,
@@ -57,20 +58,18 @@ export function MotionSide({
   onNote,
   onClose,
   onComment,
-  onSend,
 }: {
   motion: MotionView
   state: ShotListState
   disabled: boolean
-  composing: boolean
+
   write: BoardWrite
   run: (action: () => Promise<WriteResponse>) => Promise<WriteResponse | null>
   sinceSeen: UnreadView | null
   onOpenShot: (shot: string) => void
   onNote: () => void
   onClose: () => void
-  onComment: (comment: Draft) => void
-  onSend: (comment: Draft) => Promise<boolean>
+  onComment: (comment: Draft) => Promise<boolean>
 }) {
   const copy = useCopy(sideCopy)
 
@@ -84,7 +83,7 @@ export function MotionSide({
       className="cursor-pointer rounded-sm tabular-nums underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => onOpenShot(id)}
     >
-      {number}
+      {shotCode(number - 1)}
     </button>
   )
 
@@ -162,9 +161,7 @@ export function MotionSide({
             {copy.noteWithEffect}
           </Button>
         }
-        composing={composing}
         onComment={onComment}
-        onSend={onSend}
         onDone={() => {}}
       />
     </Side>

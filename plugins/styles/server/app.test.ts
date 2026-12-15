@@ -40,7 +40,7 @@ function setup(
     importer,
     media: { coverFrom, thumb },
     stages: { list: async () => ({ stages: [], error: null }) },
-    uses: { of: async () => ({ ok: true, used: [], unknown: [] }) },
+    shelf: lib.shelf,
     ...(threads ? { threads } : {}),
   })
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -230,7 +230,7 @@ describe('导入', () => {
     ).toEqual([])
   })
 
-  it('整理的对话还在做、停了还是删了，问工作台', async () => {
+  it('整理的会话还在做、停了还是删了，问工作台', async () => {
     const asked: string[] = []
     const states: Record<string, CurationThreadState> = { thr_1: 'working', thr_2: 'stopped' }
     const { imported, call } = setup({

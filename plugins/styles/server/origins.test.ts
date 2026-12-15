@@ -8,7 +8,7 @@ function originsAnswering(answer: () => Response | Promise<Response>) {
 const thread = (state: string) =>
   Response.json({ id: 'thr_1', projectId: 'prj_1', title: '整理风格', parentId: null, state })
 
-describe('问工作台整理的对话怎样了', () => {
+describe('问工作台整理的会话怎样了', () => {
   it('助手在做或在等负责人算还在做，空闲算停了，查不到算删了', async () => {
     expect(await originsAnswering(() => thread('running')).threadState('thr_1')).toBe('working')
     expect(await originsAnswering(() => thread('waiting')).threadState('thr_1')).toBe('working')

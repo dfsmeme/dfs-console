@@ -5,7 +5,7 @@ export const repoCopy = bilingual({
     noDir: (resolved: string | number | null | undefined) => `目录不存在：${resolved}`,
     notDir: (resolved: string | number | null | undefined) => `不是目录：${resolved}`,
     notRemotion: (remotionDir: string | number | null | undefined) =>
-      `不是 Remotion 工程：${remotionDir} 中没有依赖 remotion 的 package.json`,
+      `不是 Remotion 项目：${remotionDir} 中没有依赖 remotion 的 package.json`,
     noEntry: (remotionDir: string | number | null | undefined, value: string | number | null | undefined) =>
       `未找到入口文件：${remotionDir} 中没有 ${value}`,
     entryMissing: (entry: string | number | null | undefined) =>

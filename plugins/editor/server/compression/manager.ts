@@ -4,7 +4,7 @@ import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { type CompressionStatus, MEDIA_KINDS, type MediaKind } from '../../shared/api.ts'
 import { compressionCopy } from '../copy/compression/manager.ts'
-import type { VideoProbe } from '../probe.ts'
+import { hasAlphaPixels, type VideoProbe } from '../probe.ts'
 import { defaultEncoder, type EncodeResult, type Encoder, tail } from './encoders.ts'
 import {
   type CompressionConfig,
@@ -20,6 +20,7 @@ import {
   profileOf,
 } from './kinds.ts'
 import { type Throttled, throttle } from './throttle.ts'
+import { type FindPreview, VideoPreviews } from './video-previews.ts'
 
 export type PreviewDecision = 'compressed' | 'waiting' | 'original'
 
@@ -84,6 +85,7 @@ export interface CompressionManagerOptions {
   config: CompressionConfig
   probe: Prober
   encode?: Encoder
+  findPreview?: FindPreview
   debounceMs?: number
   holdMs?: number
   statusIntervalMs?: number
@@ -133,6 +135,10 @@ export class CompressionManager {
   private readonly legacyDir: string
   private readonly publicDir: string
   private readonly descends: (name: string) => boolean
+  readonly previews = new VideoPreviews()
+  private readonly findPreview?: FindPreview
+  private starting: Promise<void> | null = null
+  private selecting: Promise<Record<string, string>> | null = null
   private readonly probe: Prober
   private readonly encode: Encoder
   private readonly debounceMs: number
@@ -167,6 +173,7 @@ export class CompressionManager {
     this.publicDir = options.publicDir
     this.descends = options.descends ?? everyDir
     this.config = options.config
+    this.findPreview = options.findPreview
     this.probe = options.probe
     this.encode = options.encode ?? defaultEncoder
     this.debounceMs = options.debounceMs ?? RESCAN_DEBOUNCE_MS
@@ -216,6 +223,39 @@ export class CompressionManager {
         .map(([rel, failure]) => ({ path: rel, error: failure.error })),
       kinds,
     }
+  }
+
+  videoVersions() {
+    this.selecting ??= this.selectVideos().finally(() => {
+      this.selecting = null
+    })
+    return this.selecting
+  }
+
+  private async selectVideos() {
+    await this.starting
+    if (!this.scanned || this.timer) this.flushScan()
+    await this.scanning
+    const versions: Record<string, string> = {}
+    const videos = [...this.entries.values()].filter((entry) => entry.kind === 'video')
+    for (let i = 0; i < videos.length && !this.closed; i += SCAN_BATCH) {
+      await Promise.all(
+        videos.slice(i, i + SCAN_BATCH).map(async ({ rel }) => {
+          const decision = await this.decide(rel)
+          if (
+            decision.kind !== 'compressed' &&
+            (decision.kind !== 'pending' || !this.probes.get(rel)?.probe?.pixelFormat)
+          )
+            return
+          const own = decision.kind === 'compressed' ? decision.file : null
+          const version = await this.previews
+            .select(this.publicDir, rel, own, this.findPreview, this.probe)
+            .catch(() => null)
+          if (version && !this.closed && this.config.enabled) versions[rel] = version
+        }),
+      )
+    }
+    return versions
   }
 
   publishedVersions(): Record<string, number> {
@@ -277,7 +317,9 @@ export class CompressionManager {
   }
 
   start() {
-    void this.cleanUp().then(() => this.scan())
+    this.starting = this.cleanUp().then(() => {
+      if (!this.closed) return this.scan()
+    })
     try {
       this.watcher = watch(this.publicDir, { recursive: true }, (_, name) => {
         if (!name || this.watches(name.toString())) this.scheduleScan()
@@ -335,7 +377,7 @@ export class CompressionManager {
     this.queues = emptyQueues()
     for (const job of this.running.values()) job.controller.abort()
     this.wakeAll()
-    await Promise.allSettled([this.scanning, ...this.inFlight])
+    await Promise.allSettled([this.starting, this.scanning, ...this.inFlight])
   }
 
   private flushScan() {
@@ -360,6 +402,8 @@ export class CompressionManager {
     ])
     if (config !== this.config) return this.decide(rel)
     if (!source?.isFile()) return ORIGINAL
+    const known = this.probes.get(rel)
+    if (known?.probe?.alpha && known.size === source.size && known.mtimeMs === source.mtimeMs) return ORIGINAL
     if (isFresh(outMtime, source.mtimeMs)) return { kind: 'compressed', file: out }
     if (isFresh(markerMtime, source.mtimeMs)) return ORIGINAL
     const failure = this.failed.get(rel)
@@ -512,7 +556,10 @@ export class CompressionManager {
     this.probesLoaded = true
     try {
       const saved = JSON.parse(await readFile(this.probeFile, 'utf8')) as Record<string, ProbeRecord>
-      for (const [rel, record] of Object.entries(saved)) this.probes.set(rel, record)
+      for (const [rel, record] of Object.entries(saved)) {
+        if (record.probe && hasAlphaPixels(record.probe.pixelFormat)) record.probe.alpha = true
+        this.probes.set(rel, record)
+      }
     } catch {}
   }
 

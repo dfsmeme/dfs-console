@@ -2,10 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectDeleteCopy = bilingual({
   zh: {
-    wrongProject: '这个镜头表进程开的不是这个工程',
+    wrongProject: '这个镜头表进程开的不是这个项目',
     notDeleted: (error: string | number | null | undefined) => `镜头表记录删除失败（${error}）`,
     needAction: '要给 projectId 和 action（check、apply）',
-    shots: (shots: number) => `镜头 ${shots} 个`,
+    shots: (shots: number) => `${shots} 个镜头`,
   },
   en: {
     wrongProject: "This shot list process isn't serving this project",

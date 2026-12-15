@@ -21,7 +21,7 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { Clapperboard, Ellipsis, ExternalLink, Info, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { embedded, useHostModal } from '@/lib/host'
-import { type EffectTab, type EffectView, effectView, navigate, opensAsPage, type ViewState } from '@/lib/view-state'
+import { backToList, type EffectTab, type EffectView, effectView, navigate, opensAsPage } from '@/lib/view-state'
 import { AreaFailure, AreaWait } from '@/library/area'
 import { CuratingBadge } from '@/library/curating'
 import { isCurationBroken } from '@/library/curating-state'
@@ -58,7 +58,6 @@ import { EffectHistory } from './history'
 
 const IN_CONVERSATION = embedded && !opensAsPage(embedded, window.location.search)
 const NOT_EMBEDDED = (): string => copyOf(effectPageCopy).needConsole
-const EFFECTS: ViewState = { page: 'effects' }
 
 type Loaded = { effect: EffectDetail | null; draft: EffectDraftDetail | null }
 type Busy = 'save' | 'revise' | 'restore' | 'delete'
@@ -170,7 +169,7 @@ function DeleteEffectDialog({
         if (!result.ok) return setError(copy.deleteFailed(result.error))
         onOpenChange(false)
         toastManager.add({ type: 'success', title: copy.deleted, description: effect.state.name })
-        void navigate(EFFECTS, { force: true })
+        void backToList({ force: true, gone: true })
       })
       .catch((caught: Error) => setError(copy.deleteFailed(caught.message)))
       .finally(() => setBusy(false))
@@ -221,7 +220,7 @@ function useLoaded(id: string, revision: number, attempt: number) {
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex h-svh min-h-0 flex-col bg-background">
-      <DetailBar title={title} dirty={false} back={EFFECTS} />
+      <DetailBar title={title} dirty={false} />
       {children}
     </div>
   )
@@ -332,7 +331,7 @@ function NewDraft({ view, draft, onChanged }: { view: EffectView; draft: EffectD
   const which: EffectWhich = { draft: true }
   return (
     <div className="flex h-svh min-h-0 flex-col bg-background" data-effect-draft-page>
-      <DetailBar title={draft.name} dirty={false} back={EFFECTS} status={<CuratingBadge broken={broken} />} />
+      <DetailBar title={draft.name} dirty={false} status={<CuratingBadge broken={broken} />} />
       <ScrollArea className="min-h-0 flex-1">
         <div className="@container flex flex-col gap-4 p-4">
           <div className="max-w-300">
@@ -340,7 +339,7 @@ function NewDraft({ view, draft, onChanged }: { view: EffectView; draft: EffectD
               draft={draft}
               state={state}
               onChanged={onChanged}
-              onDiscarded={() => void navigate(EFFECTS, { force: true })}
+              onDiscarded={() => void backToList({ force: true, gone: true })}
             />
           </div>
           <ContentTabs
@@ -475,7 +474,6 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
       <DetailBar
         title={effect.state.name}
         dirty={dirty}
-        back={EFFECTS}
         status={revising ? <CuratingBadge broken={revising.thread !== null && isCurationBroken(thread)} /> : null}
       >
         {effect.deleted ? null : (

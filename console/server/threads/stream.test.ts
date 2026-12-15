@@ -67,7 +67,7 @@ async function pairAnother() {
   return { cookie: (res.headers.get('set-cookie') ?? '').split(';')[0], id: body.device.id }
 }
 
-describe('对话的事件流', () => {
+describe('会话的事件流', () => {
   it('连上先发一条补发，带着已有的事件和到哪个 seq 为止；再一条条接实时事件，按 seq 递增', async () => {
     const { thread } = await createThread()
     const stream = await events(thread.id)
@@ -173,13 +173,13 @@ describe('对话的事件流', () => {
     expect((await events(thread.id, 0, { cookie: phone.cookie })).status).toBe(401)
   })
 
-  it('升级的校验：没会话 401，来源不对 403，不存在的对话用 4404 关掉；普通 GET 不再有事件流', async () => {
+  it('升级的校验：没会话 401，来源不对 403，不存在的会话用 4404 关掉；普通 GET 不再有事件流', async () => {
     expect((await openEventClient(`${c.origin}${threadEventsPath('thr_x')}`)).status).toBe(401)
     expect((await openEventClient(`${c.origin}${CONSOLE_EVENTS_PATH}`)).status).toBe(401)
     expect((await events('thr_x', 0, { origin: 'http://evil.example' })).status).toBe(403)
     const missing = await events('thr_x')
     expect(missing.status).toBe(101)
-    expect(await missing.closed).toEqual({ code: THREAD_GONE_CLOSE_CODE, reason: '对话不存在' })
+    expect(await missing.closed).toEqual({ code: THREAD_GONE_CLOSE_CODE, reason: '会话不存在' })
     const { thread } = await createThread()
     expect((await fetch(`${c.origin}${threadEventsPath(thread.id)}`, { headers: { cookie } })).status).toBe(404)
     expect((await fetch(`${c.origin}${CONSOLE_EVENTS_PATH}`, { headers: { cookie } })).status).toBe(404)
@@ -200,7 +200,7 @@ describe('对话的事件流', () => {
     expect((await post('/api/approvals/apr_x', { decision: 'maybe' })).status).toBe(400)
   })
 
-  it('输入框里一选就记成新对话的默认选择；没选模型时留着上次的模型', async () => {
+  it('输入框里一选就记成新会话的默认选择；没选模型时留着上次的模型', async () => {
     const saved = await post('/api/providers/defaults', {
       provider: 'claude',
       model: 'haiku',
@@ -230,7 +230,7 @@ describe('对话的事件流', () => {
     ).toBe(400)
   })
 
-  it('列出 provider 的状态和新对话的默认选择', async () => {
+  it('列出 provider 的状态和新会话的默认选择', async () => {
     const res = await fetch(`${c.origin}/api/providers`, { headers: { cookie } })
     expect(await res.json()).toMatchObject({
       providers: [{ id: 'claude', installed: true, loggedIn: true }],
@@ -259,6 +259,66 @@ describe('心跳', () => {
       quick.hub.publish({ type: 'thread', thread: { id: 'thr_x' } as ThreadSummary })
       await until(() => alive.messages.length === 1)
       alive.close()
+    } finally {
+      await quick.close()
+    }
+  })
+})
+
+describe('页面能看到的心跳', () => {
+  it('定时给每条事件流发一条空的二进制消息，不混进事件', async () => {
+    const quick = await startTestConsole({ beatMs: 30 })
+    try {
+      const { code } = issuePairingCode(quick.db)
+      const paired = await fetch(`${quick.origin}/api/pair`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: code }),
+      })
+      const session = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+      const client = await openEventClient(`${quick.origin}${CONSOLE_EVENTS_PATH}`, { cookie: session })
+      await until(() => client.beats.length >= 2)
+      quick.hub.publish({ type: 'thread', thread: { id: 'thr_x' } as ThreadSummary })
+      await until(() => client.messages.length === 1)
+      client.close()
+    } finally {
+      await quick.close()
+    }
+  })
+})
+
+describe('经事件连接读数', () => {
+  it('和走 HTTP 一样要登录：会话有效时读得到、写得进，过期或被撤销后回 401；只读 /api/ 下的', async () => {
+    const quick = await startTestConsole()
+    try {
+      const { code } = issuePairingCode(quick.db)
+      const paired = await fetch(`${quick.origin}/api/pair`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: code }),
+      })
+      const session = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+      const client = await openEventClient<{ $reply?: number; status?: number; body?: string }>(
+        `${quick.origin}${CONSOLE_EVENTS_PATH}`,
+        { cookie: session },
+      )
+      const replyTo = (id: number) => until(() => client.messages.find((message) => message.$reply === id))
+      client.send({ $request: 1, path: '/api/projects' })
+      const ok = await replyTo(1)
+      expect(ok.status).toBe(200)
+      expect(JSON.parse(ok.body ?? '')).toMatchObject({ projects: [] })
+      client.send({ $request: 2, path: '/projects/p/plugins/x/api/state' })
+      expect((await replyTo(2)).status).toBe(400)
+      client.send({ $request: 5, method: 'POST', path: '/api/projects', body: '{}' })
+      const wrote = await replyTo(5)
+      expect([wrote.status, JSON.parse(wrote.body ?? '{}').error]).toMatchObject([400, expect.any(String)])
+      quick.db.prepare('UPDATE devices SET last_used_at = 0').run()
+      client.send({ $request: 3, path: '/api/projects' })
+      expect((await replyTo(3)).status).toBe(401)
+      quick.db.prepare('UPDATE devices SET last_used_at = ?, revoked_at = ?').run(Date.now(), Date.now())
+      client.send({ $request: 4, path: '/api/projects' })
+      expect((await replyTo(4)).status).toBe(401)
+      client.close()
     } finally {
       await quick.close()
     }
@@ -325,7 +385,7 @@ describe('事件总线', () => {
     expect(sent).toEqual([])
   })
 
-  it('对话删掉时告诉这个对话的每个跟随者，之后不再给它们发事件；别的对话不受影响', () => {
+  it('会话删掉时告诉这个会话的每个跟随者，之后不再给它们发事件；别的会话不受影响', () => {
     const bus = new ThreadEventBus()
     const gone: string[] = []
     const got: number[] = []
@@ -372,7 +432,7 @@ describe('事件总线', () => {
     expect(parseSeq('1.5')).toBe(0)
   })
 
-  it('对话事件流的地址：有 seq 时带 after', () => {
+  it('会话事件流的地址：有 seq 时带 after', () => {
     expect(threadEventsPath('thr_1')).toBe('/api/threads/thr_1/events')
     expect(threadEventsPath('thr_1', 0)).toBe('/api/threads/thr_1/events')
     expect(threadEventsPath('thr 1', 7)).toBe('/api/threads/thr%201/events?after=7')

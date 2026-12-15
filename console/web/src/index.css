@@ -17,6 +17,8 @@
 }
 
 :root {
+  --sidebar: color-mix(in oklab, var(--background), var(--color-slate-500) 8%);
+  --sidebar-accent: color-mix(in oklab, var(--sidebar), var(--foreground) 6%);
   --provider-claude: #d97757;
   --badge-1: color-mix(in oklab, var(--color-blue-600) 64%, var(--color-slate-500));
   --badge-2: color-mix(in oklab, var(--color-red-700) 66%, var(--color-stone-500));
@@ -148,4 +150,18 @@
 
 .markdown-table [data-slot="scroll-area-scrollbar"][data-orientation="horizontal"] {
   opacity: 1;
+}
+
+@media (min-width: 48rem) {
+  [data-view-slot] {
+    border-radius: 1rem;
+    background: var(--background);
+  }
+  [data-view-slot] iframe {
+    border-radius: 1rem;
+  }
+  [data-view-slot] [data-shared-bar] iframe {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
 }

@@ -14,7 +14,7 @@ export interface Comment {
 
 export type CommentDraft = Omit<Comment, 'id'>
 
-function storageKey() {
+export function legacyKey() {
   return `dfs-${pluginId()}:comments:${window.location.pathname}`
 }
 
@@ -37,23 +37,4 @@ export function parseKept(raw: string | null): Comment[] {
   } catch {
     return []
   }
-}
-
-export function readKept(): Comment[] {
-  try {
-    return parseKept(sessionStorage.getItem(storageKey()))
-  } catch {
-    return []
-  }
-}
-
-export function writeKept(comments: readonly Comment[]) {
-  try {
-    if (comments.length) sessionStorage.setItem(storageKey(), JSON.stringify(comments))
-    else sessionStorage.removeItem(storageKey())
-  } catch {}
-}
-
-export function nextCommentId(comments: readonly Comment[]) {
-  return comments.reduce((max, comment) => Math.max(max, comment.id), 0) + 1
 }

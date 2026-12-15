@@ -14,13 +14,16 @@ function failed(description: string) {
   return false
 }
 
-export async function compose(composed: ComposedText, extra: Partial<ComposeParams> = {}): Promise<boolean> {
+export async function compose(
+  composed: ComposedText,
+  { showToast = true, ...extra }: Partial<ComposeParams> & { showToast?: boolean } = {},
+): Promise<boolean> {
   if (!embedded) return failed(NOT_EMBEDDED_MESSAGE())
   if (!composed.ok) return failed(composed.error)
   try {
     const handoff = extra.handoff ?? `${pluginId()}-${Date.now()}`
     await composeInHost({ ...extra, title: composed.title, text: composed.text, handoff })
-    showComposedToast(handoff)
+    if (showToast) showComposedToast(handoff)
     return true
   } catch (error) {
     return failed(errorFailure(error, HOST_SILENT()).reason)

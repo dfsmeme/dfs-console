@@ -32,7 +32,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('打开工程的响应晚于就绪通知时保留就绪状态', async () => {
+it('打开项目的响应晚于就绪通知时保留就绪状态', async () => {
   const result = opened('early-event')
   const status = { ...result.plugins[0], state: 'running' as const }
   const stop = subscribeProjectEntries(() => {})

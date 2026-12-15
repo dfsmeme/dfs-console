@@ -1,5 +1,7 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf, listSeparator } from '@dfs/contracts'
+import { BookmarkButton } from '@dfs/ui/components/bookmark-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
+import { IconAction } from '@dfs/ui/components/icon-action'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
@@ -14,11 +16,13 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
 import { Field, FieldError, FieldLabel } from '@dfs/ui/components/ui/field'
 import { Input } from '@dfs/ui/components/ui/input'
+import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import {
@@ -26,16 +30,17 @@ import {
   ArrowUpRight,
   Download,
   FileQuestion,
-  MessageSquarePlus,
+  Folder,
+  FolderPlus,
   OctagonX,
   RotateCw,
   ScanEye,
+  Star,
   Trash2,
   TriangleAlert,
   X,
 } from 'lucide-react'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { IconAction } from '@/components/icon-action'
 import { KindDot } from '@/components/kind-badge'
 import { PathText } from '@/components/path-text'
 import { ProgressLine } from '@/components/progress-line'
@@ -44,11 +49,14 @@ import { assetFileUrl, deleteAsset, editAsset, fetchWaveform, retryDerived } fro
 import { formatBytes, formatDate, formatDuration, formatPercent, formatResolution } from '@/lib/format'
 import { embedded, openProjectEditor, useHostModal } from '@/lib/host'
 import type { PlaySegment } from '@/lib/view-state'
-import type { AssetDetail } from '../../../shared/api'
+import type { AssetDetail, AssetItem, CollectionName } from '../../../shared/api'
 import { projectText } from '../../../shared/project-text'
 import { assetDetailCopy } from '../copy/library/asset-detail'
+import { assetUsesCopy } from '../copy/library/asset-uses'
+import { organizeCopy } from '../copy/library/organize'
 import { folderSegments } from './add-to-project'
-import { AddToProject } from './add-to-project-card'
+import { UseList, UsesLoading, useAssetUses } from './asset-uses'
+import { assetSource } from './hand-off'
 import { ImageView } from './image-view'
 import { MediaPlayer } from './media-player'
 import { defaultSource, type OriginalToggleState, originalToggle, type PlaySource } from './play-source'
@@ -278,7 +286,7 @@ function KindField({ asset, onSaved }: { asset: AssetDetail; onSaved: (next: Ass
 
   const [error, setError] = useState<string | null>(null)
   return (
-    <Field invalid={error !== null} className="w-36 shrink-0">
+    <Field invalid={error !== null} className="w-fit min-w-36 shrink-0">
       <FieldLabel>{copy.kind}</FieldLabel>
       <Select
         value={asset.kind}
@@ -330,9 +338,12 @@ export function DeleteAssetDialog({
 }) {
   const copy = useCopy(assetDetailCopy)
 
+  const usesCopy = useCopy(assetUsesCopy)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const used = asset.usedBy
+  const uses = useAssetUses(asset.id, open && !used.length)
+  const elsewhere = uses && (uses.uses.length || uses.unanswered.length) ? uses : null
   useHostModal(open, (reason) => {
     if (reason !== 'escape' || busy) return
     onOpenChange(false)
@@ -378,6 +389,19 @@ export function DeleteAssetDialog({
               ))}
             </ul>
           ) : null}
+          {!used.length && !uses ? (
+            <div className="text-sm">
+              <UsesLoading />
+            </div>
+          ) : null}
+          {!used.length && elsewhere ? (
+            <div className="flex min-w-0 flex-col gap-1.5 text-left text-sm" data-delete-uses>
+              {elsewhere.uses.length ? <span className="text-muted-foreground">{usesCopy.inUse}</span> : null}
+              <ScrollArea className="max-h-[min(40vh,20rem)]" overscrollContain>
+                <UseList answer={elsewhere} />
+              </ScrollArea>
+            </div>
+          ) : null}
           {error ? (
             <Alert variant="error" className="text-left">
               <OctagonX />
@@ -392,7 +416,7 @@ export function DeleteAssetDialog({
             {used.length ? copy.close : copy.cancel}
           </AlertDialogClose>
           {used.length ? null : (
-            <Button variant="destructive" loading={busy} onClick={remove} data-confirm-delete>
+            <Button variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
               {copy.confirmDelete}
             </Button>
           )}
@@ -436,7 +460,9 @@ function UsedBy({ asset }: { asset: AssetDetail }) {
   const copy = useCopy(assetDetailCopy)
 
   const [error, setError] = useState<string | null>(null)
-  if (!asset.usedBy.length) return <span className="text-muted-foreground">{copy.none}</span>
+  const uses = useAssetUses(asset.id)
+  const elsewhere = uses && (uses.uses.length || uses.unanswered.length) ? uses : null
+  if (!asset.usedBy.length && uses && !elsewhere) return <span className="text-muted-foreground">{copy.none}</span>
   return (
     <span className="flex flex-col items-start gap-1">
       {asset.usedBy.map((use) =>
@@ -460,6 +486,8 @@ function UsedBy({ asset }: { asset: AssetDetail }) {
           </span>
         ),
       )}
+      {uses ? null : <UsesLoading />}
+      {elsewhere ? <UseList answer={elsewhere} /> : null}
       {error ? (
         <span className="text-destructive-foreground">
           <ErrorText text={error} />
@@ -589,18 +617,61 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
   )
 }
 
+export interface DetailOrganize {
+  collections: readonly CollectionName[]
+  onCollections: ((asset: AssetItem) => void) | null
+  onOpenCollection: (id: string) => void
+}
+
+function CollectionsOf({ asset, organize }: { asset: AssetDetail; organize: DetailOrganize }) {
+  const copy = useCopy(organizeCopy)
+  const shell = useCopy(libraryShellCopy)
+  const inside = organize.collections.filter(({ id }) => asset.collections.includes(id))
+  const { onCollections } = organize
+  if (!inside.length && !onCollections) return null
+  return (
+    <section className="flex flex-col gap-2" aria-label={copy.collections} data-asset-collections>
+      <h3 className="m-0 font-medium text-sm">{copy.collections}</h3>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {inside.map(({ id, name }) => (
+          <Button
+            key={id}
+            size="xs"
+            variant="secondary"
+            className="max-w-full"
+            onClick={() => organize.onOpenCollection(id)}
+            data-in-collection={id}
+          >
+            <Folder />
+            <span className="truncate">{name}</span>
+          </Button>
+        ))}
+        {onCollections ? (
+          <Button size="xs" variant="outline" onClick={() => onCollections(asset)} data-edit-collections>
+            <FolderPlus />
+            {shell.addTo}
+          </Button>
+        ) : null}
+      </div>
+    </section>
+  )
+}
+
 export function AssetDetailHeader({
   asset,
   compact,
+  bookmarkable,
   onClose,
-  onHandOff,
+  onFavorite,
 }: {
   asset: AssetDetail | null
   compact: boolean
+  bookmarkable: boolean
   onClose: () => void
-  onHandOff?: ((asset: AssetDetail) => void) | null
+  onFavorite: (asset: AssetItem) => void
 }) {
   const copy = useCopy(assetDetailCopy)
+  const shell = useCopy(libraryShellCopy)
 
   return (
     <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4" data-detail-bar>
@@ -610,13 +681,18 @@ export function AssetDetailHeader({
       <h2 className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={asset?.name}>
         {asset ? asset.name : copy.assetDetails}
       </h2>
-      {asset && onHandOff ? (
-        <Button size="sm" variant="outline" onClick={() => onHandOff(asset)} data-hand-off>
-          <MessageSquarePlus />
-          {copy.handOff}
-        </Button>
+      {asset ? (
+        <IconAction
+          label={asset.favorite ? shell.unfavorite : shell.favorite}
+          aria-pressed={asset.favorite}
+          onClick={() => onFavorite(asset)}
+          data-favorite-toggle
+        >
+          <Star className={cn(asset.favorite && 'fill-current')} />
+        </IconAction>
       ) : null}
-      {asset && compact && onHandOff ? (
+      {asset && bookmarkable ? <BookmarkButton source={assetSource(asset.id)} /> : null}
+      {asset ? (
         <IconAction
           label={copy.download}
           variant="outline"
@@ -624,11 +700,6 @@ export function AssetDetailHeader({
         >
           <Download />
         </IconAction>
-      ) : asset ? (
-        <Button size="sm" variant="outline" render={<a href={assetFileUrl(asset.id, 'file', true)} download />}>
-          <Download />
-          {copy.download}
-        </Button>
       ) : null}
     </div>
   )
@@ -639,17 +710,15 @@ export function AssetDetailBody({
   segment = null,
   onChanged,
   onDeleted,
-  project = null,
-  revealAdd = 0,
   onShowFolder = null,
+  organize,
   className,
 }: {
   asset: AssetDetail
+  organize: DetailOrganize
   segment?: PlaySegment | null
   onChanged: (next: AssetDetail) => void
-  onDeleted: () => void
-  project?: { id: string; name: string | null; dir: string | null } | null
-  revealAdd?: number
+  onDeleted: (() => void) | null
   onShowFolder?: ((folder: string) => void) | null
   className?: string
 }) {
@@ -660,18 +729,9 @@ export function AssetDetailBody({
         <NameField key={asset.id} asset={asset} onSaved={onChanged} />
         <KindField asset={asset} onSaved={onChanged} />
       </div>
-      {project ? (
-        <AddToProject
-          key={`add:${asset.id}`}
-          asset={asset}
-          projectId={project.id}
-          projectName={project.name}
-          projectDir={project.dir}
-          reveal={revealAdd}
-        />
-      ) : null}
+      <CollectionsOf asset={asset} organize={organize} />
       <AssetInfo asset={asset} onShowFolder={onShowFolder} />
-      <DeleteAsset asset={asset} onDeleted={onDeleted} />
+      {onDeleted ? <DeleteAsset asset={asset} onDeleted={onDeleted} /> : null}
     </div>
   )
 }

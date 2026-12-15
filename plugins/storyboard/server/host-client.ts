@@ -22,6 +22,7 @@ import {
   SHOTLIST_PLUGIN_ID,
   SHOTLIST_SHOTS_PATH,
   ShotListBrief,
+  type ShotThumbQuery,
   STYLES_API,
   STYLES_PLUGIN_ID,
   type StyleBrief,
@@ -29,6 +30,7 @@ import {
   StyleId,
   StyleList,
   StyleResponse,
+  shotThumbPath,
 } from '@dfs/contracts'
 import type { EffectsResponse, LibraryReadyResponse, StylesResponse } from '../shared/api.ts'
 import { hostClientCopy } from './copy/host-client.ts'
@@ -376,5 +378,10 @@ export class ShotListClient {
     } catch (error) {
       return { ok: false, error: copyOf(hostClientCopy).shotListFailed((error as Error).message) }
     }
+  }
+
+  thumb(query: ShotThumbQuery): Promise<Response> {
+    if (this.#projectId === null) return Promise.resolve(new Response(null, { status: 204 }))
+    return imageThrough(this.#host, shotThumbPath(query))
   }
 }

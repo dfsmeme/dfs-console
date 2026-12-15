@@ -5,7 +5,7 @@ export const projectCreationCopy = bilingual({
     noGit: '未安装 git，请安装后重试',
     gitFailed: (value: string | number | null | undefined, message: string | number | null | undefined) =>
       `git ${value}：${message}`,
-    badDir: (problem: string | number | null | undefined) => `新建工程的目录不可用：${problem}，请在设置中修改`,
+    badDir: (problem: string | number | null | undefined) => `新建项目的目录不可用：${problem}，请在设置中修改`,
     titleLimit: (titleLimit: string | number | null | undefined) => `标题只能有一行，最多 ${titleLimit} 个字`,
     exists: (shown: string | number | null | undefined) => `${shown} 已存在，请更换编号或短名`,
     mkdirFailed: (shown: string | number | null | undefined) => `创建目录 ${shown} 失败`,
@@ -20,7 +20,7 @@ export const projectCreationCopy = bilingual({
     leftoverDir: (shown: string | number | null | undefined, dir: string | number | null | undefined) =>
       `留下未完成的项目目录 ${shown}，无法使用，排除问题后删除再新建：rm -rf "${dir}"`,
     leftoverRetry: (shown: string | number | null | undefined, dir: string | number | null | undefined) =>
-      `留下未完成的项目目录 ${shown}（项目文件已写入，工程未完成），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
+      `留下未完成的项目目录 ${shown}（项目文件已写入，项目未建完），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
     gitInitFailed: (init: string | number | null | undefined) => `初始化 git 仓库失败：${init}`,
     commitFailed: (gitProblem: string | number | null | undefined) => `提交失败：${gitProblem}`,
     listFailed: '项目已新建，但加入项目列表失败',

@@ -6,6 +6,7 @@ import { ChatStatusBar } from '@dfs/ui/components/ui/chat/chat-states'
 import { ChatTypingIndicator } from '@dfs/ui/components/ui/chat/chat-typing-indicator'
 import { useChatScroll } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { Input } from '@dfs/ui/components/ui/input'
+import { useSidebar } from '@dfs/ui/components/ui/sidebar'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { cn } from '@dfs/ui/lib/utils'
@@ -17,6 +18,7 @@ import { Composer, type ComposerChoice, type ComposeTarget, initialChoice } from
 import { EmptyThread } from '@/components/chat/empty-thread'
 import { FileDropOverlay, useDropZone } from '@/components/chat/file-drop-zone'
 import { MiniChat } from '@/components/chat/mini-chat'
+import { QuestionScope } from '@/components/chat/question-card'
 import { ThreadTimeline } from '@/components/chat/thread-timeline'
 import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
 import type { FileTarget } from '@/components/chat/use-file-receiver'
@@ -25,8 +27,10 @@ import { LoadingArea } from '@/components/empty-area'
 import { ProjectMenu } from '@/components/shell/project-menu'
 import { useShell } from '@/components/shell/shell-context'
 import { ThreadStatus } from '@/components/shell/thread-list'
+import { CurrentThreadMenu } from '@/components/shell/thread-menu'
 import { api } from '@/lib/api'
-import { moveDraft, takeDraftText, useDraftContent } from '@/lib/draft-content'
+import { SourceOpenedContext } from '@/lib/citation'
+import { moveDraft, takeDraftText } from '@/lib/draft-content'
 import { desktopPathOf, type Received } from '@/lib/file-drop'
 import { LAST_ICON_SM_GHOST_AT_END } from '@/lib/ghost-edge'
 import type { Outgoing } from '@/lib/handoff'
@@ -37,6 +41,7 @@ import { refreshProviders, reloadProviders, useProviders as useProviderStore } f
 import { dropRef } from '@/lib/ref-drag'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
+import { renameThread } from '@/lib/thread-actions'
 import { useThreadSeen } from '@/lib/thread-seen'
 import {
   approvalOutcomes,
@@ -50,6 +55,7 @@ import { switcherTitle } from '@/lib/thread-switcher'
 import { beginRename, shortTitle } from '@/lib/thread-title'
 import { patchThread, putThread } from '@/lib/threads'
 import { buildTimelineRows, groupWorkRows } from '@/lib/timeline-rows'
+import { useReviews } from '@/lib/use-reviews'
 import { notifyComposeSent, registerViewHandler } from '@/lib/view-bridge'
 import { useViewContext } from '@/lib/view-context'
 import { delegateFromView } from '@/lib/view-delegate'
@@ -126,7 +132,17 @@ function useExpandedTurns(threadId: string | null) {
   return { turns, toggle }
 }
 
-function ThreadTitle({ title, draft, onRename }: { title: string; draft: boolean; onRename: (title: string) => void }) {
+function ThreadTitle({
+  title,
+  draft,
+  onRename,
+  button,
+}: {
+  button: React.RefObject<HTMLButtonElement | null>
+  title: string
+  draft: boolean
+  onRename: (title: string) => void
+}) {
   const copy = useCopy(conversationPaneCopy)
 
   const [editing, setEditing] = useState<string | null>(null)
@@ -164,13 +180,14 @@ function ThreadTitle({ title, draft, onRename }: { title: string; draft: boolean
   return (
     <h2 className="flex min-w-0">
       <button
+        ref={button}
         type="button"
         title={title}
         onClick={() => {
           settled.current = false
           setEditing(title)
         }}
-        className="-mx-1.5 min-w-0 cursor-text truncate rounded-md px-1.5 py-0.5 text-start font-medium text-foreground text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="-mx-1.5 min-w-0 cursor-text truncate rounded-md px-1.5 py-0.5 text-start font-semibold text-foreground text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {shortTitle(title)}
       </button>
@@ -209,16 +226,20 @@ export function ConversationPane({
 }) {
   const copy = useCopy(conversationPaneCopy)
 
+  const reviews = useReviews(owner, projectId, threadId)
   const upsert = putThread
   const patch = patchThread
   const [draftChoice, setDraftChoice] = useState<ComposerChoice | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [responding, setResponding] = useState<ReadonlySet<string>>(new Set())
   const { providers, refreshing, refresh, reload: reloadProviders } = useProviders()
-  const { showChat, chatShown, setPanelMode } = useShell()
+  const { state: sidebarState } = useSidebar()
+  const titleButton = useRef<HTMLButtonElement>(null)
+  const { wide, showChat, chatShown, setPanelMode } = useShell()
   const miniActive = mini !== null
   const composerHost = useComposerHost(miniActive)
   const [miniOpen, setMiniOpen] = useState(false)
+  const hideMiniHistory = useCallback(() => setMiniOpen(false), [])
   const reveal = useRef<string | null>(null)
   const composeTarget = useRef<ComposeTarget | null>(null)
   const takeText = useRef<(() => string) | null>(null)
@@ -250,9 +271,7 @@ export function ConversationPane({
   )
   const drop = useDropZone({ onFiles: dropFiles, onRef: dropRefHere, onProjectFiles: dropProjectFiles })
   const root = useRef<HTMLDivElement>(null)
-  const viewContext = useViewContext(owner)
-  const [composerContent, setComposerContent] = useState({ text: false, cards: 0, snippet: '' })
-  useDraftContent(owner, { ...composerContent, context: viewContext.shown !== null }, visible)
+  const viewContext = useViewContext(owner, reviews)
   const shownThread = threadId ? (threads?.find((thread) => thread.id === threadId) ?? null) : null
   useThreadSeen(shownThread, visible && chatShown && !miniActive)
   useEffect(() => {
@@ -336,21 +355,34 @@ export function ConversationPane({
       .catch((e: Error) => setError(e.message))
   }
 
-  const send = async ({ message, handoffs }: Outgoing) => {
+  const recovering = useRef(false)
+  const send = async ({ message, handoffs }: Outgoing, intent: 'continue' | 'message' = 'message') => {
+    const turnId = current?.recoveryTurnId
+    if (turnId && recovering.current) return false
+    if (turnId) recovering.current = true
     setError(null)
     stickNow()
-    const taken = viewContext.take()
+    const taken = turnId && intent === 'continue' ? null : viewContext.take()
     const withContext = taken ? { ...message, context: taken.text, contextSummary: taken.summary } : message
     try {
       if (current) {
-        const body: SendMessageBody = { ...withContext, steer: true }
+        const body: SendMessageBody = {
+          ...withContext,
+          steer: true,
+          ...(turnId ? { recovery: { turnId, intent } } : {}),
+        }
         const sent = await api<SendMessageResponse>(`/api/threads/${encodeURIComponent(current.id)}/messages`, {
           method: 'POST',
           body,
         })
+        if ('needsInput' in sent) {
+          setError(sent.needsInput)
+          if (intent === 'continue') reviews.input.setText((text) => text || message.text)
+          return false
+        }
         upsert(sent.thread)
         for (const handoff of handoffs) notifyComposeSent(owner, handoff, sent.thread.id)
-        if (taken) viewContext.sent(taken, sent.thread.id)
+        if (taken) await viewContext.sent(taken, sent.thread.id)
         return true
       }
       if (!draftChoice) return false
@@ -360,23 +392,25 @@ export function ConversationPane({
         body,
       })
       reloadProviders()
+      await reviews.settle(thread.id)
       onSettled(thread)
       for (const handoff of handoffs) notifyComposeSent(owner, handoff, thread.id)
-      if (taken) viewContext.sent(taken, thread.id)
+      if (taken) await viewContext.sent(taken, thread.id)
       return true
     } catch (e) {
       setError((e as Error).message)
       return false
+    } finally {
+      if (turnId) recovering.current = false
     }
   }
 
   const rename = (title: string) => {
     if (!current) return
     setError(null)
-    patch(current.id, { title })
-    api<ThreadSummary>(`/api/threads/${encodeURIComponent(current.id)}/title`, { method: 'POST', body: { title } })
-      .then(upsert)
-      .catch((e: Error) => setError(e.message))
+    void renameThread(current.id, title).then((result) => {
+      if (!result.ok) setError(result.error)
+    })
   }
 
   const stop = async () => {
@@ -420,23 +454,27 @@ export function ConversationPane({
   useEffect(() => onActivity?.(activity), [activity, onActivity])
 
   const latest = useRef({
+    visible,
     threadId,
     draftChoice,
     providers,
     stickNow,
     reloadProviders,
     showChat,
+    reviews,
     viewContext,
     onSettled,
     miniActive,
   })
   latest.current = {
+    visible,
     threadId,
     draftChoice,
     providers,
     stickNow,
     reloadProviders,
     showChat,
+    reviews,
     viewContext,
     onSettled,
     miniActive,
@@ -459,8 +497,9 @@ export function ConversationPane({
             method: 'POST',
             body,
           })
+          if ('needsInput' in sent) throw new Error(sent.needsInput)
           putThread(sent.thread)
-          if (taken) latest.current.viewContext.sent(taken, sent.thread.id)
+          if (taken) await latest.current.viewContext.sent(taken, sent.thread.id)
           return { threadId: sent.thread.id, delivery: sent.delivery }
         }
         if (!choice || !known) throw new Error(PROVIDERS_LOADING_MESSAGE())
@@ -475,8 +514,9 @@ export function ConversationPane({
           body,
         })
         latest.current.reloadProviders()
+        await latest.current.reviews.settle(thread.id)
         latest.current.onSettled(thread)
-        if (taken) latest.current.viewContext.sent(taken, thread.id)
+        if (taken) await latest.current.viewContext.sent(taken, thread.id)
         return { threadId: thread.id, delivery: 'turn' }
       }),
     [projectId, owner],
@@ -489,6 +529,7 @@ export function ConversationPane({
         const { result, thread } = await delegateFromView({ parentId, projectId }, params)
         if (!parentId) {
           latest.current.reloadProviders()
+          await latest.current.reviews.settle(thread.id)
           latest.current.onSettled(thread)
         }
         return result
@@ -501,8 +542,8 @@ export function ConversationPane({
       registerViewHandler(owner, 'compose', async (params) => {
         const target = composeTarget.current
         if (!target) throw new Error(COMPOSER_NOT_READY_MESSAGE())
-        if (!latest.current.miniActive) latest.current.showChat(true)
-        target(params)
+        if (latest.current.visible && !latest.current.miniActive) latest.current.showChat(true)
+        await target(params)
         return { composed: true }
       }),
     [owner],
@@ -512,6 +553,7 @@ export function ConversationPane({
   const worktree = threadId ? (threads?.find((thread) => thread.id === threadId)?.worktree ?? null) : null
   const composer = (
     <Composer
+      reviews={reviews}
       thread={current}
       choice={choice}
       providers={providers?.providers ?? null}
@@ -527,7 +569,6 @@ export function ConversationPane({
       refreshing={refreshing}
       composeTarget={composeTarget}
       viewContext={viewContext.shown}
-      onContent={setComposerContent}
       takeText={takeText}
       mini={miniActive}
       projectId={projectId}
@@ -570,128 +611,155 @@ export function ConversationPane({
   ) : null
   const status = activity === 'idle' ? null : activity
   const composerAccess = {
-    hasText: composerContent.text,
+    hasText: Boolean(reviews.input.text.trim()),
     fill: (text: string) => {
       const target = composeTarget.current
       if (target) target({ text })
       else setError(COMPOSER_NOT_READY_MESSAGE())
     },
   }
-  const contentClassName = 'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-4 pb-2'
+  const contentClassName =
+    'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-2 pb-2 @min-[19rem]/conversation:px-5 @max-[18rem]/conversation:pt-1'
 
   return (
-    <div ref={root} className="relative flex min-h-0 flex-1 flex-col" {...drop.handlers}>
+    <div
+      ref={root}
+      className="@container/conversation relative flex min-h-0 min-w-0 flex-1 flex-col"
+      {...drop.handlers}
+    >
       {drop.active && !miniActive ? <FileDropOverlay kind={drop.active} upload={desktopPathOf() === null} /> : null}
-      <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
-        <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-4', LAST_ICON_SM_GHOST_AT_END)}>
-          <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
-            {newThread && projectLabel ? (
-              <>
-                <ProjectMenu
-                  projectId={projectId}
-                  label={projectLabel}
-                  hint={projectHint}
-                  className="-ms-1 max-w-[40%] max-sm:hidden"
-                />
-                <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
-              </>
+      <QuestionScope pending={pending}>
+        <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
+          <header
+            className={cn(
+              'flex h-12 shrink-0 items-center gap-1 border-b px-4 sm:h-14 sm:border-0 @min-[19rem]/conversation:px-5',
+              LAST_ICON_SM_GHOST_AT_END,
+            )}
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
+              {newThread && projectLabel && sidebarState === 'collapsed' ? (
+                <>
+                  <ProjectMenu
+                    projectId={projectId}
+                    label={projectLabel}
+                    hint={projectHint}
+                    compact
+                    className="-ms-1 max-sm:hidden"
+                  />
+                  <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
+                </>
+              ) : null}
+              <ThreadStatus kind={status} />
+              <ThreadTitle
+                button={titleButton}
+                key={threadId ?? 'draft'}
+                title={switcherTitle(threads, threadId)}
+                draft={draft}
+                onRename={rename}
+              />
+              {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
+            </div>
+            {current ? (
+              <CurrentThreadMenu
+                thread={current}
+                threads={threads}
+                onRename={() => titleButton.current?.click()}
+                onNew={newThread && wide && sidebarState !== 'collapsed' ? startDraft : undefined}
+              />
             ) : null}
-            <ThreadStatus kind={status} />
-            <ThreadTitle
-              key={threadId ?? 'draft'}
-              title={switcherTitle(threads, threadId)}
-              draft={draft}
-              onRename={rename}
+            {newThread && (!wide || sidebarState === 'collapsed' || !current) ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={startDraft}
+                disabled={draft}
+                title={copy.newThread}
+                aria-label={copy.newThread}
+                className="text-muted-foreground"
+              >
+                <SquarePen />
+              </Button>
+            ) : null}
+            {headerEnd}
+          </header>
+          {!draft && loaded && !connected ? (
+            <ChatStatusBar
+              title={copy.disconnected}
+              description={copy.reconnecting}
+              action={<Spinner className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
             />
-            {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
-          </div>
-          {newThread ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={startDraft}
-              disabled={draft}
-              title={copy.newThread}
-              aria-label={copy.newThread}
-              className="text-muted-foreground"
-            >
-              <SquarePen />
-            </Button>
           ) : null}
-          {headerEnd}
-        </header>
-        {!draft && loaded && !connected ? (
-          <ChatStatusBar
-            title={copy.disconnected}
-            description={copy.reconnecting}
-            action={<Spinner className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-          />
-        ) : null}
-        <ChatConversation
-          scroll={scroll}
-          label={copy.history}
-          jumpLabel={copy.jumpLatest}
-          live="off"
-          data-chat-log
-          contentClassName={cn(
-            contentClassName,
-            draft ? 'flex min-h-full flex-col justify-center px-0' : !loaded && 'flex h-full flex-col',
-          )}
-        >
-          {draft ? (
-            <EmptyThread
-              projectId={projectId}
-              projectLabel={projectLabel}
-              projectHint={projectHint}
-              onMove={(target) => moveDraft(projectId, target, takeText.current)}
-              onExample={(text) => composeTarget.current?.({ text })}
-            />
-          ) : !loaded ? (
-            <LoadingArea title={copy.loading} data-thread-loading />
-          ) : (
-            <>
-              <ThreadTimeline
-                rows={rows}
-                responding={responding}
-                undoableTurn={running ? null : undoableTurn(view)}
-                continueTurn={running ? null : continuableTurn(view)}
-                running={running}
-                onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
-                onToggleTurn={expanded.toggle}
-                onContinue={() => void send({ message: { text: continueText() }, handoffs: [] })}
-                onStopRetry={() => void stop()}
+          <ChatConversation
+            scroll={scroll}
+            label={copy.history}
+            jumpLabel={copy.jumpLatest}
+            live="off"
+            data-chat-log
+            contentClassName={cn(
+              contentClassName,
+              draft
+                ? 'flex min-h-full flex-col justify-center px-0 [@media(max-height:740px)]:[&_[data-slot=empty]]:py-2'
+                : !loaded && 'flex h-full flex-col',
+            )}
+          >
+            {draft ? (
+              <EmptyThread
+                projectId={projectId}
+                projectLabel={projectLabel}
+                projectHint={projectHint}
+                onMove={(target) => moveDraft(projectId, target, takeText.current)}
+                onExample={(text) => composeTarget.current?.({ text })}
               />
-              <ChatTypingIndicator
-                visible={running && pending.length === 0 && !retryWaiting(view)}
-                label={copy.working}
-                data-chat-working
-                className="px-1 pt-1 pb-3"
-              />
-            </>
-          )}
-        </ChatConversation>
-        {errorLine}
-        <div ref={composerHost.chatSlot} className="contents" data-chat-composer />
-        {createPortal(composer, composerHost.host)}
-        {mini
-          ? createPortal(
-              <MiniChat
-                activity={activity}
-                lead={lead}
-                rows={shortRows}
-                running={running}
-                open={miniOpen}
-                onOpenChange={setMiniOpen}
-                composerSlot={composerHost.setMiniSlot}
-                responding={responding}
-                onRespond={respondFromList}
-                onFullView={fullView}
-                onInset={mini.onInset}
-              />,
-              mini.slot,
-            )
-          : null}
-      </ChatMenuScope>
+            ) : !loaded ? (
+              <LoadingArea title={copy.loading} data-thread-loading />
+            ) : (
+              <>
+                <ThreadTimeline
+                  rows={rows}
+                  responding={responding}
+                  undoableTurn={running ? null : undoableTurn(view)}
+                  continueTurn={running ? null : continuableTurn(view)}
+                  recoveryTurn={current?.recoveryTurnId}
+                  running={running}
+                  onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
+                  onToggleTurn={expanded.toggle}
+                  onContinue={() => void send({ message: { text: continueText() }, handoffs: [] }, 'continue')}
+                  onStopRetry={() => void stop()}
+                />
+                <ChatTypingIndicator
+                  visible={running && pending.length === 0 && !retryWaiting(view)}
+                  label={copy.working}
+                  data-chat-working
+                  className="px-1 pt-1 pb-3"
+                />
+              </>
+            )}
+          </ChatConversation>
+          {errorLine}
+          <div ref={composerHost.chatSlot} className="contents" data-chat-composer />
+          <SourceOpenedContext.Provider value={hideMiniHistory}>
+            {createPortal(composer, composerHost.host)}
+            {mini
+              ? createPortal(
+                  <MiniChat
+                    activity={activity}
+                    lead={lead}
+                    rows={shortRows}
+                    running={running}
+                    open={miniOpen}
+                    onOpenChange={setMiniOpen}
+                    composerSlot={composerHost.setMiniSlot}
+                    responding={responding}
+                    onRespond={respondFromList}
+                    onFullView={fullView}
+                    onInset={mini.onInset}
+                  />,
+                  mini.slot,
+                )
+              : null}
+          </SourceOpenedContext.Provider>
+        </ChatMenuScope>
+      </QuestionScope>
     </div>
   )
 }

@@ -1,0 +1,83 @@
+import { type RowBlock, rowTop, scrollToShow, spanIn, viewportOf } from '@dfs/ui/lib/row-window'
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
+
+export interface RowPlace {
+  block: number
+  row: number
+}
+
+export interface Reveal {
+  id: string
+  at: number
+}
+
+export function useListFocus(
+  box: RefObject<HTMLElement | null>,
+  blocks: readonly RowBlock[],
+  placeOf: (id: string) => RowPlace | null,
+  reveal: Reveal | null,
+  onKeyDown: (event: KeyboardEvent) => void,
+) {
+  const latest = useRef({ blocks, placeOf, onKeyDown })
+  latest.current = { blocks, placeOf, onKeyDown }
+  const wanted = useRef<string | null>(null)
+  const inside = useRef(false)
+
+  const show = useRef((id: string, centered: boolean) => {
+    const node = box.current
+    const viewport = viewportOf(node)
+    const place = latest.current.placeOf(id)
+    const block = place ? latest.current.blocks[place.block] : undefined
+    if (!node || !viewport || !place || !block) return
+    const span = spanIn(node, viewport)
+    const row = { top: rowTop(latest.current.blocks, place), height: block.rowHeight }
+    const target = scrollToShow(span, row, centered)
+    if (target !== null) viewport.scrollTop += target - span.top
+  }).current
+
+  const rowOf = (id: string) => box.current?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(id)}"]`) ?? null
+
+  useEffect(() => {
+    const node = box.current
+    if (!node) return
+    const enter = () => {
+      inside.current = true
+    }
+    const leave = (event: FocusEvent) => {
+      const left = event.target instanceof Node && event.target.isConnected
+      if (left && !(event.relatedTarget instanceof Node && node.contains(event.relatedTarget))) inside.current = false
+    }
+    const keys = (event: KeyboardEvent) => latest.current.onKeyDown(event)
+    node.addEventListener('keydown', keys)
+    node.addEventListener('focusin', enter)
+    node.addEventListener('focusout', leave)
+    return () => {
+      node.removeEventListener('keydown', keys)
+      node.removeEventListener('focusin', enter)
+      node.removeEventListener('focusout', leave)
+    }
+  }, [box])
+
+  useLayoutEffect(() => {
+    if (wanted.current) {
+      const row = rowOf(wanted.current)
+      if (row) {
+        wanted.current = null
+        row.focus({ preventScroll: true })
+        return
+      }
+    }
+    if (inside.current && document.activeElement === document.body) box.current?.focus({ preventScroll: true })
+  })
+
+  useLayoutEffect(() => {
+    if (reveal) show(reveal.id, true)
+  }, [reveal, show])
+
+  return (id: string) => {
+    show(id, false)
+    const row = rowOf(id)
+    if (row) row.focus({ preventScroll: true })
+    else wanted.current = id
+  }
+}

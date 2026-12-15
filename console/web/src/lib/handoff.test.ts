@@ -189,13 +189,13 @@ describe('按发送时发出去的消息', () => {
   })
 
   it('发出去以后，发送期间又填进来的话留着', () => {
-    expect(textAfterSend('改小', '改小')).toBe('')
+    expect(textAfterSend('改小', '改小')).toBe('改小')
     expect(textAfterSend('改小\n换成 m02', '改小')).toBe('换成 m02')
-    expect(textAfterSend('别的', '改小')).toBe('')
+    expect(textAfterSend('别的', '改小')).toBe('别的')
   })
 })
 
-describe('对话里显示成卡片的消息', () => {
+describe('会话里显示成卡片的消息', () => {
   it('几张卡片各带自己的截图和选中信息', () => {
     const shot = { hash: 'h', mimeType: 'image/png', caption: null }
     expect(
@@ -234,4 +234,28 @@ describe('对话里显示成卡片的消息', () => {
     })
     expect(shownCards({ type: 'user', text: '把投流改小' })).toBeNull()
   })
+})
+
+it('引用来源从草稿到已发卡保留，老卡的交接标识和正文不能当位置', () => {
+  const source = { window: 'storyboard', params: { panel: 'p3' } } as const
+  const compose = { title: 'test', text: 'panel=p4', handoff: 'panel-p4' }
+  const draft = handoffDraft({ ...compose, source }, 'first')
+  const legacy = handoffDraft(compose, 'old')
+  const sent = outgoingMessage([draft, legacy], '')
+  expect(sent?.message.cards?.[0]?.source).toEqual(source)
+  expect(sent?.message.cards?.[1]?.source).toBeUndefined()
+  const shown = shownCards({ type: 'user', text: '', cards: [{ ...compose, source }, compose] })
+  expect(shown?.cards.map((card) => card.source)).toEqual([source, undefined])
+})
+
+it('缩略图从草稿到已发卡保留，不算截图；旧卡没有就不带', () => {
+  const preview = { icon: 'palette', thumb: '/plugins/styles/api/styles/sty_1/shown-cover?v=2' }
+  const compose = { title: '风格 · 暗夜', text: '风格库里的风格「暗夜」', handoff: 'style-sty_1' }
+  const draft = handoffDraft({ ...compose, preview }, 'first')
+  const sent = outgoingMessage([draft, handoffDraft(compose, 'old')], '')
+  expect(sent?.message.cards?.[0]?.preview).toEqual(preview)
+  expect(sent?.message.cards?.[0]?.images).toBeUndefined()
+  expect(sent?.message.cards?.[1]?.preview).toBeUndefined()
+  const shown = shownCards({ type: 'user', text: '', cards: [{ ...compose, preview }, compose] })
+  expect(shown?.cards.map((card) => card.preview)).toEqual([preview, undefined])
 })

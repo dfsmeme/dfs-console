@@ -114,7 +114,7 @@ describe('素材库的查询', () => {
     expect(await catalog.edit('ast_nope', { name: 'x' })).toEqual({ ok: false, error: '素材不存在' })
   })
 
-  it('删素材连文件一起删；被工程用着的不能删，写明是哪个工程', async () => {
+  it('删素材连文件一起删；被项目用着的不能删，写明是哪个项目', async () => {
     const item = record('r01.mov')
     env.library.insert(item)
     writeFile(env.gate.path(item.fileKey), 'x')
@@ -123,7 +123,7 @@ describe('素材库的查询', () => {
       .run(item.id, B, 'remotion/public/rec/r01.mov')
     expect(await catalog.remove(item.id)).toEqual({
       ok: false,
-      error: '004_claude 仍在使用这个素材，需先从工程中移除',
+      error: '004_claude 仍在使用这个素材，需先从项目中移除',
       usedBy: [{ projectId: B, projectName: '004_claude', projectDir: null, path: 'remotion/public/rec/r01.mov' }],
     })
     expect((await catalog.detail(item.id))?.usedBy).toHaveLength(1)
@@ -155,7 +155,7 @@ describe('素材库的查询', () => {
     ])
     expect(await catalog.remove(item.id)).toMatchObject({
       ok: false,
-      error: '已移除的项目 仍在使用这个素材，需先从工程中移除',
+      error: '已移除的项目 仍在使用这个素材，需先从项目中移除',
     })
 
     const alone = new Catalog({
@@ -172,7 +172,7 @@ describe('素材库的查询', () => {
     expect((await alone.detail(item.id))?.projectNamesKnown).toBe(false)
     expect(await alone.remove(item.id)).toMatchObject({
       ok: false,
-      error: '某个项目 仍在使用这个素材，需先从工程中移除',
+      error: '某个项目 仍在使用这个素材，需先从项目中移除',
     })
   })
 
@@ -240,7 +240,7 @@ describe('素材库的排序', () => {
   })
 })
 
-describe('工程的引用', () => {
+describe('项目的引用', () => {
   it('整份重新登记：旧的去掉、新的记上，素材库里没有的写明', async () => {
     const r01 = record('r01.mov')
     const voice = record('voice.wav', { kind: 'audio', media: 'audio', info: EMPTY_INFO })
@@ -306,6 +306,11 @@ describe('工程的引用', () => {
       asset: expect.objectContaining({ id: r01.id, hash: r01.hash, size: 10, originalPlayable: true }),
       localPath: env.gate.path(r01.fileKey),
     })
+    expect(await catalog.contentByHash(r01.hash)).toEqual(await catalog.content(r01.id))
+    const previewPath = path.join(scratch.dir, 'cache', 'previews', `${r01.hash}-v1920-4000.mp4`)
+    writeFile(previewPath, 'ready')
+    expect(await catalog.contentByHash(r01.hash)).toMatchObject({ previewPath, asset: { id: r01.id } })
+    expect(await catalog.contentByHash('0'.repeat(64))).toEqual({ asset: null, localPath: null })
     expect(await catalog.content('ast_01ARYZ6S41TSV4RRFFQ69G5FAZ')).toEqual({ asset: null, localPath: null })
   })
 })

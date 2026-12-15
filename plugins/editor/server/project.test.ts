@@ -6,7 +6,7 @@ import { cacheDirFor, dataDirFor, projectId, viteCacheDirFor } from './project.t
 describe('缓存目录和数据目录', () => {
   const repo = '/work/901_demo'
 
-  it('由工作台给时按工程目录的哈希分开', () => {
+  it('由工作台给时按项目目录的哈希分开', () => {
     const env = { [PLUGIN_CACHE_DIR_ENV]: '/home/x/cache/editor', [PLUGIN_DATA_DIR_ENV]: '/home/x/data/editor' }
     expect(cacheDirFor(repo, env)).toBe(path.join('/home/x/cache/editor', projectId(repo)))
     expect(dataDirFor(repo, env)).toBe(path.join('/home/x/data/editor', projectId(repo)))
@@ -18,7 +18,7 @@ describe('缓存目录和数据目录', () => {
     expect(dataDirFor(repo, env)).toBe(path.join('/tmp/home/data/editor', projectId(repo)))
   })
 
-  it('Vite 的依赖预构建按工程放在各自的缓存目录里：几个工程的剪辑各跑一个 Vite，共用一份会互相覆盖，第一次打开就重新预构建、报 504', () => {
+  it('Vite 的依赖预构建按项目放在各自的缓存目录里：几个项目的剪辑各跑一个 Vite，共用一份会互相覆盖，第一次打开就重新预构建、报 504', () => {
     const env = { [PLUGIN_CACHE_DIR_ENV]: '/home/x/cache/editor' }
     const other = '/work/901_test'
     expect(viteCacheDirFor(cacheDirFor(repo, env))).toBe(path.join('/home/x/cache/editor', projectId(repo), 'vite'))

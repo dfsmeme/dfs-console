@@ -47,6 +47,7 @@ import { CLIMB_CAPTURE_PATH, CLIMB_SCOPE_PATH, climbCapture, climbScope } from '
 import { engineStills } from './climb/stills.ts'
 import { RemotionVariants } from './climb/variants.ts'
 import { ClimbViews } from './climb/view.ts'
+import { libraryPreview } from './compression/video-previews.ts'
 import { mainCopy } from './copy/main.ts'
 import { EffectSites, effectEntrySlug } from './effect-sites.ts'
 import { effectRoutes } from './effects.ts'
@@ -183,6 +184,7 @@ const assetsApi: ProjectAssetsApi = {
   state: () => projectAssets.state(),
   refresh: (options) => projectAssets.refresh(options),
   add: (request, options) => projectAssets.add(request, options),
+  remove: (request) => projectAssets.remove(request),
   places: () =>
     assetPlaces(
       repoDir,
@@ -238,6 +240,7 @@ const context: ServerContext = {
   renders: { manager: renderManager, api: rendersApi },
   panels: storyboardPanels(hostClient, projectIdReader(repoDir)),
   assets: assetsApi,
+  findPreview: hostClient ? libraryPreview(hostClient, repoDir, projectAssets.hashes) : undefined,
   climbs: climbViews,
   log: (line) => console.log(line),
 }

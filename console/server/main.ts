@@ -8,6 +8,7 @@ import {
   LANGUAGE_CHANGED_EVENT,
   localized,
   setAmbientLanguage,
+  TURN_STOPPED_EVENT,
 } from '@dfs/contracts'
 import { DATABASE_EXIT_CODE, describeDataDirLock } from '@dfs/contracts/desktop'
 import { CONSOLE_SETTINGS, providerSettingKey } from '../shared/api.ts'
@@ -44,6 +45,10 @@ import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { migrateLegacyHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
+import { Bookmarks } from './items/bookmarks.ts'
+import { ItemUses } from './items/item-uses.ts'
+import { PluginItems } from './items/plugin-items.ts'
+import { ProjectItems } from './items/project-items.ts'
 import { ConsoleListener, directOrigins } from './listener.ts'
 import { loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
@@ -227,6 +232,7 @@ const conversations = new Conversations({
   agentSources: () => readAgentSources(host.plugins, removedSkills(db)),
   skillsFor: (sources, language, inUse) => materializeSkills(skillsDir, sources, language, inUse),
   engineOf: projectEngineOf,
+  onStop: (threadId) => void host.notify({ type: TURN_STOPPED_EVENT, threadId }).catch(() => {}),
 })
 pluginTurns.languageOf = (threadId) => conversations.store.get(threadId)?.language ?? 'zh'
 agentTools.turnOf = (threadId) => conversations.currentTurn(threadId)
@@ -313,6 +319,16 @@ const eventSockets = new EventSockets({
   threads: conversations,
   greeting: () => ({ type: 'build', build: web.build() }),
 })
+const projectItems = new ProjectItems({
+  bookmarks: new Bookmarks(db),
+  projects,
+  plugins: new PluginItems(host),
+  publish: (event) => hub.publish(event),
+})
+hub.subscribe((event) => {
+  if (event.type === 'project-deleted') projectItems.forget(event.projectId)
+})
+const itemUses = new ItemUses({ db, host, projects })
 const deletion = new ProjectDeletion({
   projects,
   conversations,
@@ -333,6 +349,7 @@ const server = createConsoleServer({
   db,
   app: createApp({
     files: { projects, seen: fileSeen, hub: filesHub },
+    items: projectItems,
     titles,
     db,
     projects,
@@ -372,6 +389,11 @@ const server = createConsoleServer({
   hostClimbs: { source: climbs, mediaPath: (image) => media.path(image) },
   hostCreated,
   hostThreads,
+  hostItemsChanged: (projectId, pluginId) => {
+    projectItems.itemsChanged(projectId)
+    void itemUses.changed(pluginId)
+  },
+  hostItemUses: (request) => itemUses.of(request),
   hostHandOff: async ({ threadId, title, text, stoppedNote, audience }) => {
     const opened = await orchestrator.handOff({
       parentId: threadId,

@@ -69,12 +69,35 @@ export interface UpdateRelease {
   publishedAt: string | null
 }
 
+export type UpdateFailureKind = 'denied' | 'rate-limited' | 'not-found' | 'unreachable' | 'bad-status' | 'bad-content'
+
+export interface UpdateFailure {
+  kind: UpdateFailureKind
+  at: number
+  status: number | null
+  host: string
+  reason: string | null
+}
+
+export type UpdateAttention = 'failing' | 'permission' | 'migration'
+
+export interface UpdateCheckState {
+  lastSuccessAt: number | null
+  lastAttemptAt: number | null
+  failures: number
+  failure: UpdateFailure | null
+  nextCheckAt: number | null
+  blockedUntil: number | null
+  attention: UpdateAttention | null
+  releasesPage: string
+}
+
 export interface UpdateState {
   current: string
   platform: 'linux' | 'mac' | 'windows'
   install: 'restart' | 'download'
   status: UpdateStatus
-  checkedAt: number | null
+  check: UpdateCheckState
   release: UpdateRelease | null
   progress: { received: number; total: number } | null
   error: string | null

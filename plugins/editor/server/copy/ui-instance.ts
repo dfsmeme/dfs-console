@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const uiInstanceCopy = bilingual({
   zh: {
-    needSession: '只有工作台转发的、带着会话的请求能取隔离框的地址',
-    noProject: '工程不存在',
+    needSession: '只有工作台转发的、带着登录的请求能取隔离框的地址',
+    noProject: '项目不存在',
     badFormat: '格式不对',
     badPaths: 'paths 要是工程里的路径列表',
   },

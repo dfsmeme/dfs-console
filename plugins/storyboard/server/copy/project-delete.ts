@@ -2,10 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectDeleteCopy = bilingual({
   zh: {
-    wrongProject: '这个分镜进程开的不是这个工程',
+    wrongProject: '这个分镜进程开的不是这个项目',
     notDeleted: (error: string | number | null | undefined) => `分镜记录删除失败（${error}）`,
     needAction: '要给 projectId 和 action（check、apply）',
-    panels: (panels: number) => `分镜 ${panels} 条`,
+    panels: (panels: number) => `${panels} 个分镜`,
   },
   en: {
     wrongProject: "This storyboard process isn't serving this project",

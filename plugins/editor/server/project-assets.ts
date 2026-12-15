@@ -16,6 +16,8 @@ import {
   isAssetPath,
   isReferencePath,
   type PathTaken,
+  type RemoveProjectAssetRequest,
+  type RemoveProjectAssetResponse,
   renamedAssetPath,
 } from '@dfs/contracts'
 import type {
@@ -31,6 +33,7 @@ import { writeAtomically } from './atomic-write.ts'
 import { projectAssetsCopy } from './copy/project-assets.ts'
 import { syncAssetGitignore } from './gitignore.ts'
 import { type HostClient, STANDALONE_LIBRARY } from './host-client.ts'
+import { removeProjectAsset } from './project-asset-remove.ts'
 import { pathPresent, pullAssetFile, removeStaleTemps, repoFilePath } from './pull.ts'
 
 export interface ProjectRef {
@@ -66,7 +69,7 @@ const RETRY_MS = 15_000
 const PROGRESS_MS = 250
 const WATCH_MS = 2000
 
-type ManifestRead =
+export type ManifestRead =
   | { kind: 'broken'; reason: string; file: string }
   | {
       kind: 'ok'
@@ -194,14 +197,20 @@ export function mismatchReason(repoPath: string, asset: AssetBrief) {
 }
 
 interface HashRecord {
+  ctimeMs: number
   size: number
   mtimeMs: number
   ino: number
   sha256: string
 }
 
-function sameFile(record: Pick<HashRecord, 'size' | 'mtimeMs' | 'ino'>, info: Stats) {
-  return record.size === info.size && record.mtimeMs === info.mtimeMs && record.ino === info.ino
+function sameFile(record: Pick<HashRecord, 'size' | 'mtimeMs' | 'ino' | 'ctimeMs'>, info: Stats) {
+  return (
+    record.ctimeMs === info.ctimeMs &&
+    record.size === info.size &&
+    record.mtimeMs === info.mtimeMs &&
+    record.ino === info.ino
+  )
 }
 
 async function sha256Of(file: string) {
@@ -213,6 +222,7 @@ async function sha256Of(file: string) {
 export class FileHashes {
   readonly #file: string | null
   readonly #records = new Map<string, HashRecord>()
+  readonly #pending = new Map<string, Promise<string>>()
   #loaded: Promise<void> | null = null
   #changed = false
   hashed = 0
@@ -244,6 +254,15 @@ export class FileHashes {
     await this.#ready()
     const known = this.#records.get(key)
     if (known && sameFile(known, info)) return known.sha256
+    const id = JSON.stringify([file, info.ino, info.size, info.mtimeMs, info.ctimeMs])
+    const pending = this.#pending.get(id)
+    if (pending) return pending
+    const task = this.#hash(key, file, info).finally(() => this.#pending.delete(id))
+    this.#pending.set(id, task)
+    return task
+  }
+
+  async #hash(key: string, file: string, info: Stats) {
     const sha256 = await sha256Of(file)
     this.hashed += 1
     const after = await stat(file).catch(() => null)
@@ -252,7 +271,7 @@ export class FileHashes {
   }
 
   remember(key: string, info: Stats, sha256: string) {
-    this.#records.set(key, { size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, sha256 })
+    this.#records.set(key, { ctimeMs: info.ctimeMs, size: info.size, mtimeMs: info.mtimeMs, ino: info.ino, sha256 })
     this.#changed = true
   }
 
@@ -747,6 +766,28 @@ export class ProjectAssets {
     await mkdir(path.dirname(file), { recursive: true })
     await writeAtomically(file, `${JSON.stringify(next, null, 2)}\n`)
     return { ok: true, repoPath: wanted, added: true, replaced }
+  }
+
+  async remove(request: RemoveProjectAssetRequest): Promise<RemoveProjectAssetResponse> {
+    const { repoDir } = this.#options
+    const run = this.#writes.then(() =>
+      removeProjectAsset(
+        {
+          repoDir,
+          read: () => readAssetManifest(repoDir),
+          busy: (repoPath) => ['queued', 'pulling'].includes(this.#pulls.get(repoPath)?.state ?? ''),
+          unchanged: async (repoPath, id) => {
+            const asset = this.#briefs.get(id) ?? (await this.brief(id)).asset
+            return asset ? this.#holds(repoPath, repoFilePath(repoDir, repoPath), asset) : false
+          },
+        },
+        request,
+      ),
+    )
+    this.#writes = run.catch(() => {})
+    const answer = await run
+    await this.refresh({ force: true })
+    return answer
   }
 
   async brief(id: string): Promise<{ asset: AssetBrief | null; error: string | null }> {

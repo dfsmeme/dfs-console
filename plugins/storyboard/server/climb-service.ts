@@ -204,7 +204,7 @@ export class ClimbProposals {
   #evaluate(base: ClimbBase, drafts: readonly DraftPanel[], board: Storyboard) {
     const items = itemsOf(base, drafts)
     const ready = items.filter((item) => !missingOriginals(item, board).length)
-    const adoption = adopt(board, drafts, ready, {})
+    const adoption = adopt(board, drafts, ready, {}, this.#service.usedIds())
     const after = typeof adoption === 'string' ? board : adoption.board
     const reverse = new Map<string, string>()
     if (typeof adoption !== 'string') for (const [key, real] of Object.entries(adoption.mapping)) reverse.set(real, key)
@@ -442,7 +442,7 @@ export class ClimbProposals {
         ? copyOf(climbServiceCopy).adopted(climbRoundName(other.round))
         : copyOf(climbServiceCopy).originalGone(gone.join(listSeparator()))
     }
-    const adoption = adopt(state.board, state.drafts, [item], state.mapping)
+    const adoption = adopt(state.board, state.drafts, [item], state.mapping, this.#service.usedIds())
     if (typeof adoption === 'string') return adoption
     const number = this.#number(adoption.board)
     const touched = new Set(adoption.placed[item.key] ?? [])
@@ -460,7 +460,7 @@ export class ClimbProposals {
     const after = issues.find((round) => round.n === state.round)?.issues ?? []
     const decided = new Set(state.decisions.filter((each) => each.round === state.round).map((each) => each.item))
     const ready = state.items.filter((item) => !decided.has(item.key) && !missingOriginals(item, state.board).length)
-    const all = adopt(state.board, state.drafts, ready, state.mapping)
+    const all = adopt(state.board, state.drafts, ready, state.mapping, this.#service.usedIds())
     const result = typeof all === 'string' ? null : all
     const realOf = (key: string) => result?.mapping[key] ?? state.mapping[key] ?? key
     const number = this.#number(result?.board ?? state.board)
@@ -600,7 +600,7 @@ export class ClimbProposals {
     )
     if (!wanted.length) throw new ClimbFault(copyOf(climbServiceCopy).nothingToAdopt)
     const drafts = editedDrafts(state.drafts, edits)
-    const adoption = adopt(state.board, drafts, wanted, state.mapping)
+    const adoption = adopt(state.board, drafts, wanted, state.mapping, this.#service.usedIds())
     if (typeof adoption === 'string') throw new ClimbFault(copyOf(climbServiceCopy).adoptFailed(adoption))
     const number = this.#number(adoption.board)
     const touched = new Set(Object.values(adoption.placed).flat())

@@ -41,7 +41,7 @@ const rowIds = (state: ReturnType<typeof stepNeeds>, threads: ThreadSummary[]) =
   needsRows(state, threads).map((row) => `${row.thread.id}${row.fading ? '~' : ''}`)
 
 describe('等你处理收哪些', () => {
-  it('等你含子对话；出错和做完未看只收顶层；在跑、负责人停的、归档的不收', () => {
+  it('等你含子会话；出错和做完未看只收顶层；在跑、负责人停的、归档的不收', () => {
     expect(needsKind(thread('a', waiting(1)), NOW)).toBe('waiting')
     expect(needsKind(thread('b', { ...waiting(1), parentId: 'a' }), NOW)).toBe('waiting')
     expect(needsKind(thread('c', failed(1)), NOW)).toBe('failed')
@@ -94,7 +94,7 @@ describe('等你处理的次序', () => {
     expect(rowIds(state, threads)).toEqual(['w', 'a'])
   })
 
-  it('删掉的对话移出', () => {
+  it('删掉的会话移出', () => {
     const threads = [thread('a', done(10))]
     const state = stepNeeds(EMPTY_NEEDS, threads, NOW, 'a')
     expect(rowIds(stepNeeds(state, [], NOW, 'a'), [])).toEqual([])

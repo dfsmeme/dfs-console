@@ -39,7 +39,7 @@ describe('新变化的判定', () => {
   })
 })
 
-describe('Linux 上监听工程目录', () => {
+describe('Linux 上监听项目目录', () => {
   it('一个目录一个监听，不监听 node_modules 和 .git', () => {
     const watched: string[] = []
     const open = ((path: string, options: object, listener: () => void) => {

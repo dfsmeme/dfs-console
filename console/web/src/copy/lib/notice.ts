@@ -21,7 +21,7 @@ export const NOTICE_COPY: Record<Language, NoticeCopy> = {
     title: '使用须知',
     intro: '开始之前，请读一下这几条。',
     points: {
-      models: '工作台不提供模型：对话用的是你自己的账号和 API key，费用由各家直接向你收，工作台不经手。',
+      models: '工作台不提供模型：会话用的是你自己的账号和 API key，费用由各家直接向你收，工作台不经手。',
       terms: '用哪一家，就遵守哪一家的使用条款。',
       personal: '工作台和配对的设备只给你自己用，不和别人共用账号和额度。',
       privacy: '工作台什么都不收集：没有遥测，没有崩溃上报。',

@@ -19,7 +19,7 @@ function writePackage(dir: string, manifest: Record<string, unknown>, license?: 
 }
 
 describe('第三方列表', () => {
-  it('从各工程的依赖往下找：跳过开发用的、自己的包，发布版去掉 Remotion', () => {
+  it('从各项目的依赖往下找：跳过开发用的、自己的包，发布版去掉 Remotion', () => {
     const modules = join(root.dir, 'node_modules')
     const project = join(root.dir, 'console')
     writePackage(project, {

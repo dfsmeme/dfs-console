@@ -32,7 +32,7 @@ const projects = [
 ]
 
 describe('素材默认放在哪', () => {
-  it('Remotion 放 public 目录（按 setPublicDir），HyperFrames 放工程目录下的 assets/', () => {
+  it('Remotion 放 public 目录（按 setPublicDir），HyperFrames 放项目目录下的 assets/', () => {
     expect(projects.map((project) => assetPlaceOf(repo, project).folder)).toEqual([
       'hyperframe1/assets',
       'remotion2/public',
@@ -46,7 +46,7 @@ describe('素材默认放在哪', () => {
     expect(assetTargetOf(assetPlaceOf(repo, projects[3] as never)).root).toBe('')
   })
 
-  it('只放进项目的工程；没有工程时没有能放的地方', () => {
+  it('只放进项目目录；没有项目目录时没有能放的地方', () => {
     expect(assetPlaces(repo, projects[1] ?? null, ['a.mov'])).toEqual({
       places: [{ engine: 'remotion', dir: 'remotion2', folder: 'remotion2/public' }],
       current: 'remotion2',
@@ -56,7 +56,7 @@ describe('素材默认放在哪', () => {
     expect(assetPlaces(repo, null, [])).toMatchObject({ places: [], current: null })
   })
 
-  it('每份 Remotion 工程按自己的 public 算清单里的路径', () => {
+  it('每份 Remotion 项目按自己的 public 算清单里的路径', () => {
     const entry = {
       index: 0,
       id: 'ast_01JBQ7Z8J3X6V2M4N5P6Q7R8S9',

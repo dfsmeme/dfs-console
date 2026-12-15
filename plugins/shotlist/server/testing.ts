@@ -5,12 +5,12 @@ import type { AssetBrief, AssetKind, EffectBrief, StoryboardBrief } from '@dfs/c
 import { createApp } from './app.ts'
 import { type Database, openDatabase } from './db.ts'
 import { FrameBlocks } from './frame-blocks.ts'
-import { FrameThumbs } from './frame-thumbs.ts'
+import { FrameThumbs, type ThumbTimings } from './frame-thumbs.ts'
 import { LibraryClient, StoryboardClient, StylesClient } from './host-client.ts'
 import { type FrameGrabber, Media, type Shrinker } from './media.ts'
 import type { Op } from './ops.ts'
 import { Service } from './service.ts'
-import type { Snapshot, SnapshotRequest, SnapshotTaker } from './snapshots.ts'
+import { MediaNotReady, type Snapshot, type SnapshotRequest, type SnapshotTaker } from './snapshots.ts'
 
 export const PROJECT_ID = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
 export const ASSET_A = 'ast_01ARYZ6S41TSV4RRFFQ69G5FAA'
@@ -170,7 +170,16 @@ export const fakeShrinker: Shrinker = {
 export class FakeSnapshots implements SnapshotTaker {
   available = true
   readonly requests: SnapshotRequest[] = []
+  asked = 0
+  late: string[] = []
+  absent: string[] = []
+  gather: (request: SnapshotRequest) => Promise<void> = async () => {}
   async take(request: SnapshotRequest): Promise<Snapshot> {
+    this.asked += 1
+    await this.gather(request)
+    if (request.refuse && this.late.length) throw new MediaNotReady(this.late, true)
+    if (request.refuse === 'incomplete' && this.absent.length) throw new MediaNotReady([], false)
+    await request.beforeRender?.()
     this.requests.push(request)
     const blocks = request.measure
       ? [...request.html.matchAll(/data-name="([^"]+)"/g)].map((match) => ({
@@ -182,21 +191,37 @@ export class FakeSnapshots implements SnapshotTaker {
           height: 200,
         }))
       : undefined
-    return { data: PNG.toString('base64'), mimeType: `image/${request.format}`, ...(blocks ? { blocks } : {}) }
+    return {
+      data: PNG.toString('base64'),
+      mimeType: `image/${request.format}`,
+      ...(blocks ? { blocks } : {}),
+      rendered: true,
+      late: [...this.late],
+      absent: [...this.absent],
+    }
   }
   async close() {}
 }
 
-export async function setup(options: { projectId?: string | null; db?: Database; host?: FakeHost; dir?: string } = {}) {
+export async function setup(
+  options: {
+    projectId?: string | null
+    db?: Database
+    host?: FakeHost
+    dir?: string
+    cacheDir?: string
+    timings?: ThumbTimings
+  } = {},
+) {
   const dir = options.dir ?? tempDir()
-  const cacheDir = tempDir('sl-cache-')
+  const cacheDir = options.cacheDir ?? tempDir('sl-cache-')
   const db = options.db ?? openDatabase(':memory:')
   const host = options.host ?? new FakeHost()
   const snapshots = new FakeSnapshots()
   let clock = 1000
   const grab: FrameGrabber = async (_file, _at, out) => {
     writeFileSync(out, PNG)
-    return true
+    return 'ok'
   }
   const library = new LibraryClient({ ...host.options(), now: () => clock })
   let service: Service | null = null
@@ -220,7 +245,11 @@ export async function setup(options: { projectId?: string | null; db?: Database;
     blocks: new FrameBlocks(cacheDir),
     now: () => ++clock,
   })
-  const thumbs = new FrameThumbs({ source: service, cacheDir, settleMs: 5 })
+  const thumbs = new FrameThumbs({
+    source: service,
+    cacheDir,
+    timings: { settleMs: 5, retryMs: [], ...options.timings },
+  })
   const app = createApp({ service, library, media, thumbs })
   await service.refreshStoryboard()
   return { dir, db, host, snapshots, library, media, thumbs, service, app, cacheDir }

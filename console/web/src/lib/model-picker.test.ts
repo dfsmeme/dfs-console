@@ -137,7 +137,7 @@ describe('推理强度、快、Ultracode', () => {
     expect(effortChoices(option('plain'))).toEqual([])
   })
 
-  it('新对话：推理强度用上次的（"model" 表示选的是默认），快和 Ultracode 关', () => {
+  it('新会话：推理强度用上次的（"model" 表示选的是默认），快和 Ultracode 关', () => {
     expect(initialEffort('low', 'high')).toBe('low')
     expect(initialEffort(undefined, 'high')).toBe('high')
     expect(initialEffort('model', 'high')).toBeNull()
@@ -199,7 +199,7 @@ describe('模型选框的列表', () => {
     expect(pickerEntries(providers, settings({}, false), { provider: 'codex', model: 'x' }).claude).toEqual([])
   })
 
-  it('收藏那一列按 provider 的顺序列两家收藏的；对话开始后只列这家的', () => {
+  it('收藏那一列按 provider 的顺序列两家收藏的；会话开始后只列这家的', () => {
     const entries = pickerEntries(
       providers,
       settings({ claude: { favorites: ['opus'] }, codex: { favorites: ['gpt-6-sol'] } }),
@@ -213,7 +213,7 @@ describe('模型选框的列表', () => {
     expect(tabModels(entries, 'codex', 'claude')).toEqual([])
   })
 
-  it('搜索跨两家，按名字和 ID；对话开始后只搜这家的', () => {
+  it('搜索跨两家，按名字和 ID；会话开始后只搜这家的', () => {
     const entries = pickerEntries(providers, settings(), { provider: 'claude', model: 'opus' })
     expect(keys(searchModels(entries, 'gpt sol', null))).toEqual([pickerKey('codex', 'gpt-6-sol')])
     expect(keys(searchModels(entries, '5.5', null))).toEqual([
@@ -223,7 +223,7 @@ describe('模型选框的列表', () => {
     expect(searchModels(entries, 'gpt', 'claude')).toEqual([])
   })
 
-  it('打开时：有收藏就在收藏那一列，没有就在当前的 provider；对话开始后停在这家', () => {
+  it('打开时：有收藏就在收藏那一列，没有就在当前的 provider；会话开始后停在这家', () => {
     const plain = pickerEntries(providers, settings(), { provider: 'codex', model: 'gpt-6-luna' })
     expect(initialTab(plain, 'codex', null)).toBe('codex')
     const favorite = pickerEntries(providers, settings({ claude: { favorites: ['opus'] } }), {
@@ -286,7 +286,7 @@ describe('搜索框里按回车', () => {
 })
 
 describe('pickerLayout', () => {
-  it('对话栏放得下 552px 时照 T3：右边一列 192px', () => {
+  it('会话栏放得下 552px 时照 T3：右边一列 192px', () => {
     expect(pickerLayout(900)).toEqual({ stacked: false, width: 552, effortWidth: EFFORT_COLUMN_FULL_PX })
     expect(pickerLayout(null)).toEqual({ stacked: false, width: 552, effortWidth: EFFORT_COLUMN_FULL_PX })
   })

@@ -19,7 +19,7 @@ export const directoryPickerCopy = bilingual({
     noMatch: '没有匹配的文件夹',
     firstThousand: '只列出前 1000 个',
     pathHint: (hint: Value) => `输入路径，${hint}`,
-    videoRepo: '视频工程',
+    videoRepo: '视频项目',
     checking: '正在检查…',
     newFolder: '新建文件夹',
     folderName: '文件夹名',

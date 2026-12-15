@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const climbViewCopy = bilingual({
   zh: {
     needConsole: '在工作台中打开剪辑后可看爬坡',
-    remotionStills: 'Remotion 工程只能对比截帧',
-    needSession: '只有工作台转发的、带着会话的请求能播放',
+    remotionStills: 'Remotion 项目只能对比截帧',
+    needSession: '只有工作台转发的、带着登录的请求能播放',
     consoleBad: (status: string | number | null | undefined) => `工作台响应异常（状态 ${status}）`,
     noImage: '没有这张图',
     noRound: '没有这一轮',

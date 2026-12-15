@@ -73,3 +73,7 @@ export function newStyleId(time = Date.now()) {
 export function newEffectId(time = Date.now()) {
   return `eff_${ulid(time)}`
 }
+
+export function newCollectionId(time = Date.now()) {
+  return `col_${ulid(time)}`
+}

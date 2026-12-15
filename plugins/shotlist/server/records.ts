@@ -36,7 +36,9 @@ export function isOrderField(field: string) {
 }
 
 export function shotContent(shot: ShotContent): ShotContent {
-  return Object.fromEntries(SHOT_FIELDS.map((field) => [field, shot[field]])) as ShotContent
+  return Object.fromEntries(
+    SHOT_FIELDS.filter((field) => shot[field] !== undefined).map((field) => [field, shot[field]]),
+  ) as ShotContent
 }
 
 export function motionContent(motion: MotionContent): MotionContent {

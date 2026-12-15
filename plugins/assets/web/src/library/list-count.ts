@@ -4,7 +4,13 @@ import type { AssetList } from '../../../shared/api'
 import { listCountCopy } from '../copy/library/list-count'
 
 export function isFiltered(state: ViewState) {
-  return Boolean(state.kind || state.query.trim() || (state.scope === 'all' && state.filterProject))
+  return Boolean(
+    state.kind ||
+      state.show ||
+      state.collection ||
+      state.query.trim() ||
+      (state.scope === 'all' && state.filterProject),
+  )
 }
 
 export function listCountText(list: Pick<AssetList, 'total' | 'libraryTotal' | 'projects'>, state: ViewState) {

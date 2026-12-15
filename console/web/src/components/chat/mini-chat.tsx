@@ -12,6 +12,7 @@ import { foldLabel } from '@/lib/timeline-rows'
 import type { ThreadState } from '../../../../shared/api'
 import { miniChatCopy } from '../../copy/components/chat/mini-chat'
 import { useCopy } from '../../lib/language'
+import { CardThumb, ReturnToSource } from './handoff-card'
 import { Markdown } from './markdown'
 import { PendingQuestion, type RespondHandler } from './question-card'
 import { PendingApproval } from './thread-timeline'
@@ -45,8 +46,13 @@ function MiniRowView({
               title={card.title}
               className="flex max-w-[85%] items-center gap-1.5 rounded-lg border bg-card px-2 py-1 text-muted-foreground"
             >
-              <SquareStack aria-hidden className="size-3.5 shrink-0" />
+              {card.preview ? (
+                <CardThumb preview={card.preview} className="size-5 rounded-sm [&_svg]:size-3.5" />
+              ) : (
+                <SquareStack aria-hidden className="size-3.5 shrink-0" />
+              )}
               <span className="min-w-0 truncate">{card.title}</span>
+              {card.source ? <ReturnToSource source={card.source} /> : null}
             </span>
           ))}
           {row.text.trim() ? (

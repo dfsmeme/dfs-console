@@ -1,5 +1,6 @@
 import { copyOf as agentCopy, copyOf, listSeparator } from '@dfs/contracts'
 import type { PanelView } from '../../../shared/api'
+import { panelCode } from '../../../shared/panel-text'
 import { climbAgentText } from '../agent-text/board/climb-text'
 import { handOffCopy } from '../copy/board/hand-off'
 
@@ -18,7 +19,7 @@ export function climbText(panels: readonly Pick<PanelView, 'id'>[], scope: reado
   return {
     ok: true as const,
     title: copyOf(handOffCopy).climbTitle(
-      scope.map((id) => panels.findIndex((panel) => panel.id === id) + 1).join(listSeparator()),
+      scope.map((id) => panelCode(panels.findIndex((panel) => panel.id === id))).join(listSeparator()),
     ),
     text: say().k4(numbers, scope.join(say().k0), skill),
   }

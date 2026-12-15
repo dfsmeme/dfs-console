@@ -9,6 +9,7 @@ import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { itemsNotice, itemUsesRoute } from '@dfs/plugin-server/items'
 import {
   isUnder,
   linkedPackageDir,
@@ -20,6 +21,7 @@ import {
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
 import { createApp } from './app.ts'
+import { ASSET_USES_PATH, assetUses } from './asset-uses.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, projectIdFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
@@ -84,8 +86,10 @@ const service = new Service({
 })
 const thumbs = new FrameThumbs({ source: service, cacheDir })
 const app = createApp({ service, library, media, thumbs, base })
+app.post(ASSET_USES_PATH, itemUsesRoute(assetUses(db)))
 const events = new EventHub<ServerEvent>()
 service.subscribe((stamp) => events.publish({ type: 'changed', stamp }))
+service.subscribe(itemsNotice({ ...hostOptions, projectId }))
 
 function snapshot(): ServerEvent[] {
   return [{ type: 'changed', stamp: service.stamp }]

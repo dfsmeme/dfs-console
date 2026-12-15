@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const editionCopy = bilingual({
   zh: {
     remotionProject:
-      '这个项目的工程是 Remotion，当前版本工作台不带 Remotion，剪辑无法打开；新建 HyperFrames 项目，或用带 Remotion 的自用版打开',
-    hyperframesOnly: '这个版本的工作台不带 Remotion，只能指定 HyperFrames 工程',
+      '这个项目用的是 Remotion，当前版本工作台不带 Remotion，剪辑无法打开；新建 HyperFrames 项目，或用带 Remotion 的自用版打开',
+    hyperframesOnly: '这个版本的工作台不带 Remotion，只能指定 HyperFrames 项目',
   },
   en: {
     remotionProject:

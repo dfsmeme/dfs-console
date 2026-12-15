@@ -101,7 +101,7 @@ function followThread(env: EventSocketEnv) {
 }
 
 describe('事件流的 WebSocket', () => {
-  it('断线时告诉调用方（界面据此显示"正在重新连接"），自己关的和对话不存在的不算', async () => {
+  it('断线时告诉调用方（界面据此显示"正在重新连接"），自己关的和会话不存在的不算', async () => {
     const { env, sockets, fireTimer } = fakeEnv()
     const drops: number[] = []
     const opens: boolean[] = []
@@ -157,10 +157,10 @@ describe('事件流的 WebSocket', () => {
     await settle()
     expect(state.sessionChecks).toEqual([SESSION_PATH])
     expect(state.reloads).toBe(1)
-    expect(timers).toHaveLength(0)
+    expect(timers.filter((t) => !t.cancelled)).toHaveLength(0)
   })
 
-  it('对话不存在（4404，含开着时被删了）时告诉调用方，不查会话也不重连', async () => {
+  it('会话不存在（4404，含开着时被删了）时告诉调用方，不查会话也不重连', async () => {
     const { env, sockets, timers, state } = fakeEnv()
     const gone: string[] = []
     openEventSocket<ThreadEvent>(

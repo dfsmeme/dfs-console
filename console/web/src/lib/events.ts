@@ -16,6 +16,7 @@ function connect(reopened: boolean) {
   return openConsoleSocket<ConsoleEvent>({
     path: () => CONSOLE_EVENTS_PATH,
     reopened,
+    requests: true,
     onMessage: (event) => {
       for (const subscriber of subscribers) subscriber.onEvent(event)
     },

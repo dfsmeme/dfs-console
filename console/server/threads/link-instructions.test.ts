@@ -38,7 +38,7 @@ describe('告诉助手视图链接怎么写', () => {
     ])
   })
 
-  it('写明这个对话的地址、tab/key/view 的写法、每种窗口和一个能直接点的例子；长扩展名列表缩略', () => {
+  it('写明这个会话的地址、tab/key/view 的写法、每种窗口和一个能直接点的例子；长扩展名列表缩略', () => {
     const text = viewLinkInstructions('thr_1', panelWindows([editor, assets]))
     expect(text).toContain('当前对话是 /t/thr_1')
     expect(text).toContain('?tab=<窗口>')
@@ -69,7 +69,7 @@ describe('告诉助手视图链接怎么写', () => {
     expect(short).not.toContain('png')
   })
 
-  it('没有插件时照样写对话的地址，不写例子', () => {
+  it('没有插件时照样写会话的地址，不写例子', () => {
     const text = viewLinkInstructions('thr_2', [])
     expect(text).toContain('当前对话是 /t/thr_2')
     expect(text).not.toContain('例：')

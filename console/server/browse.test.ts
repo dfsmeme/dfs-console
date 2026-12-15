@@ -26,7 +26,7 @@ function entries(result: BrowseResponse) {
 }
 
 describe('浏览目录', () => {
-  it('只列子目录（含指向目录的链接和隐藏目录），按名字排，标出视频工程', () => {
+  it('只列子目录（含指向目录的链接和隐藏目录），按名字排，标出视频项目', () => {
     makeVideoRepo(home, 'dfs/002_b')
     makeVideoRepo(home, 'dfs/001_a')
     mkdirSync(join(home, 'dfs', '.cache'))
@@ -46,7 +46,7 @@ describe('浏览目录', () => {
     if (result.ok) expect(result.entries[1].path).toBe(join(home, 'dfs', '001_a'))
   })
 
-  it('列视频工程自己时标出它是视频工程', () => {
+  it('列视频项目自己时标出它是视频项目', () => {
     makeVideoRepo(home, 'dfs/003_c')
     expect(browseDirectory('~/dfs/003_c/', home)).toMatchObject({ ok: true, video: true })
   })
@@ -162,11 +162,11 @@ describe('选目录的弹框', () => {
     }
   })
 
-  it('添加工程：视频工程写明，包含家目录的不能选，不存在的不能选', () => {
+  it('添加项目：视频项目写明，包含家目录的不能选，不存在的不能选', () => {
     makeVideoRepo(home, 'dfs/003_x')
     expect(checkDirectory(join(home, 'dfs', '003_x'), 'project', { home })).toMatchObject({
       usable: true,
-      notes: [{ tone: 'ok', text: '是视频工程' }],
+      notes: [{ tone: 'ok', text: '是视频项目' }],
     })
     expect(checkDirectory(join(home, 'dfs'), 'project', { home })).toMatchObject({ usable: true })
     expect(checkDirectory(join(home, 'missing'), 'project', { home })).toMatchObject({ usable: false })

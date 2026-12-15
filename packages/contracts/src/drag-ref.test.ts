@@ -22,7 +22,7 @@ function transfer() {
   }
 }
 
-describe('拖进对话的引用', () => {
+describe('拖进会话的引用', () => {
   it('拖动只带引用这一种数据，不带文字和链接；通知里是同一个引用', () => {
     const event = transfer()
     const started = startRefDrag(event, { plugin: 'assets', kind: 'asset', id: 'ast1', label: '素材 · 录音' })

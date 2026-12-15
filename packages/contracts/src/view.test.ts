@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CardPreview,
   COMPOSE_SENT,
   COMPOSE_TEXT_LIMIT,
   HOST_CONTEXT_CHANGED,
@@ -17,6 +18,7 @@ import {
   parseHostResponse,
   parseViewNotification,
   parseViewRequest,
+  VIEW_CLOSE,
   VIEW_COMPOSE,
   VIEW_DELEGATE,
   VIEW_MESSAGE,
@@ -187,7 +189,7 @@ describe('视图发给工作台的消息', () => {
 })
 
 describe('工作台回视图的结果', () => {
-  it('成功时带对话和送达方式', () => {
+  it('成功时带会话和送达方式', () => {
     expect(parseHostResponse({ id: 7, result: { threadId: 't1', delivery: 'steer' } })).toEqual({
       id: 7,
       result: { threadId: 't1', delivery: 'steer' },
@@ -226,8 +228,8 @@ describe('视图请工作台把一段话填进输入框', () => {
   })
 })
 
-describe('视图请工作台开子对话交卡片', () => {
-  it('带标题和内容；回子对话的 ID、父对话和地址', () => {
+describe('视图请工作台开子会话交卡片', () => {
+  it('带标题和内容；回子会话的 ID、父会话和地址', () => {
     const request = { method: VIEW_DELEGATE, id: 'd1', params: { title: '整理风格', text: '风格 ID：sty_1' } }
     expect(parseViewRequest(request)).toEqual(request)
     expect(VIEW_DELEGATE).toBe('ui/delegate')
@@ -235,7 +237,7 @@ describe('视图请工作台开子对话交卡片', () => {
     expect(parseHostResponse({ id: 'd1', result })).toEqual({ id: 'd1', result })
   })
 
-  it('可以带一句子对话没做完就停了时给负责人看的话', () => {
+  it('可以带一句子会话没做完就停了时给负责人看的话', () => {
     const params = { title: '整理风格', text: '风格 ID：sty_1', stoppedNote: '在风格页点「重新交给助手」接着整理' }
     expect(parseViewRequest({ method: VIEW_DELEGATE, id: 'd2', params })).toMatchObject({ params })
     const long = { ...params, stoppedNote: 'x'.repeat(501) }
@@ -395,6 +397,13 @@ describe('视图让工作台换页面', () => {
   })
 })
 
+describe('视图请工作台关掉盖着的那一层', () => {
+  it('照 MCP Apps 的命名，不带参数', () => {
+    expect(VIEW_CLOSE).toBe('ui/notifications/request-teardown')
+    expect(parseViewNotification({ method: VIEW_CLOSE })).toEqual({ method: VIEW_CLOSE })
+  })
+})
+
 describe('工作台把打开视图带的参数送给已经开着的视图', () => {
   it('参数和打开视图时的一样：最多 8 个，名字字母开头', () => {
     const message: HostMessage = { method: VIEW_PARAMS, params: { params: { file: 'resources/rec/r01.mov' } } }
@@ -512,5 +521,40 @@ describe('ui/pick-directory', () => {
     expect(parseViewRequest({ method: 'ui/pick-directory', id: 1, params: { purpose: 'delete' } })).toBeNull()
     expect(parseHostResponse({ id: 1, result: { path: 'D:\\素材' } })).toEqual({ id: 1, result: { path: 'D:\\素材' } })
     expect(parseHostResponse({ id: 1, result: { cancelled: true } })).toEqual({ id: 1, result: { cancelled: true } })
+  })
+})
+
+it('卡片来源只收窗口和定位参数，不收网址、项目和额外字段', () => {
+  const compose = (source: unknown) =>
+    parseViewRequest({ method: VIEW_COMPOSE, id: 1, params: { title: 'test', text: 'test', source } })
+  const valid = { window: 'storyboard', params: { panel: 'a_1' } }
+  expect(compose(valid)?.params).toMatchObject({ source: valid })
+  for (const bad of [
+    { ...valid, window: 'https://example.org' },
+    { ...valid, window: '../x' },
+    { ...valid, project: 'prj_x' },
+    { ...valid, url: 'https://example.org' },
+    { ...valid, params: {} },
+    { ...valid, params: { panel: 1 } },
+  ])
+    expect(compose(bad)).toBeNull()
+})
+
+describe('卡片缩略图', () => {
+  it('只收图标名和工作台同源的绝对路径', () => {
+    expect(
+      CardPreview.safeParse({ icon: 'image', thumb: '/plugins/assets/api/assets/a/thumbnail?size=small' }).success,
+    ).toBe(true)
+    expect(CardPreview.safeParse({ icon: 'palette' }).success).toBe(true)
+    for (const thumb of [
+      'https://example.com/a.png',
+      '//example.com/a.png',
+      '/plugins/../secrets',
+      'plugins/a',
+      '/\\evil',
+    ])
+      expect(CardPreview.safeParse({ icon: 'image', thumb }).success).toBe(false)
+    expect(CardPreview.safeParse({ icon: 'Bad Icon' }).success).toBe(false)
+    expect(CardPreview.safeParse({ icon: 'image', extra: 1 }).success).toBe(false)
   })
 })

@@ -2,8 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const appCopy = bilingual({
   zh: {
-    cantOpenInstall: '工程无法打开，不能安装依赖',
-    cantOpen: '工程无法打开',
+    cantOpenInstall: '项目无法打开，不能安装依赖',
+    cantOpen: '项目无法打开',
     stillsNeedConsole: '在工作台中打开剪辑后可截图',
     defaultSettings: '单独运行时使用默认设置',
     needPath: '缺 path 或 repo',

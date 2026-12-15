@@ -3,13 +3,14 @@ import { Hint } from '@dfs/ui/components/hint'
 import { useCopy } from '@dfs/ui/lib/language'
 import { fileThumbnailUrl } from '@dfs/ui/lib/plugin-api'
 import { cn } from '@dfs/ui/lib/utils'
-import { AudioLines, FileQuestion, Film, Plus, TriangleAlert } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { AudioLines, ChevronDown, FileQuestion, Film, Plus, TriangleAlert } from 'lucide-react'
+import { useState } from 'react'
 import { assetFrameUrl, assetThumbnailUrl } from '@/lib/api'
 import type { PanelView } from '../../../shared/api'
+import { browseCopy } from '../copy/board/browse'
 import { materialThumbCopy } from '../copy/board/material-thumb'
 import { materialName } from './format'
-import { STRIP_MIN_REM, stripColumns, stripLayout } from './material-strip'
+import { stripLayout } from './material-strip'
 import { playRequest } from './play-request'
 
 type Material = PanelView['materials'][number]
@@ -24,7 +25,7 @@ function thumbnailOf(material: Material) {
 
 const BOX = 'flex size-full items-center justify-center overflow-hidden rounded-sm'
 
-function Picture({ material }: { material: Material }) {
+export function Picture({ material }: { material: Material }) {
   const [broken, setBroken] = useState<string | null>(null)
   const url = thumbnailOf(material)
   if (!material.ref)
@@ -42,7 +43,7 @@ function Picture({ material }: { material: Material }) {
   if (material.media?.kind === 'audio')
     return (
       <span className={cn(BOX, 'bg-muted text-muted-foreground')}>
-        <AudioLines className="size-3.5" aria-hidden="true" />
+        <AudioLines className="size-1/2" aria-hidden="true" />
       </span>
     )
   if (!url || broken === url)
@@ -71,11 +72,10 @@ function hintOf(material: Material) {
 }
 
 const TILE =
-  'relative z-10 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background'
+  'relative z-10 min-h-0 min-w-0 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background'
 
-function MaterialThumb({ material, ratio, onOpen }: { material: Material; ratio: string; onOpen: () => void }) {
+function MaterialThumb({ material, onOpen }: { material: Material; onOpen: () => void }) {
   const copy = useCopy(materialThumbCopy)
-
   const playable = playRequest(material) !== null
   const label = playable ? (material.segment ? copy.playSegment : copy.view) : material.ref ? copy.view : copy.link
   const flagged = Boolean(material.ref && !material.state?.missing && (material.doubt || material.segmentProblem))
@@ -84,7 +84,6 @@ function MaterialThumb({ material, ratio, onOpen }: { material: Material; ratio:
       <button
         type="button"
         className={TILE}
-        style={{ aspectRatio: ratio }}
         aria-label={copy.labelMaterial(label, materialName(material))}
         onClick={onOpen}
         data-testid="row-material"
@@ -106,82 +105,87 @@ function MaterialThumb({ material, ratio, onOpen }: { material: Material; ratio:
 
 export function MaterialStrip({
   materials,
-  width,
-  height,
   onPlay,
   onAll,
   onLink,
 }: {
   materials: readonly Material[]
-  width: number
-  height: number
   onPlay: (material: Material) => void
   onAll: () => void
   onLink: (() => void) | null
 }) {
   const copy = useCopy(materialThumbCopy)
-
-  const box = useRef<HTMLSpanElement>(null)
-  const [stripRem, setStripRem] = useState(STRIP_MIN_REM)
-  const hidden = materials.length === 0 && !onLink
-  useLayoutEffect(() => {
-    if (hidden) return
-    const element = box.current
-    if (!element) return
-    const measure = () => {
-      const rem = Number.parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16
-      setStripRem(element.getBoundingClientRect().width / rem)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [hidden])
-  const columns = stripColumns(width, height, stripRem)
-  const { shown, rest } = stripLayout(materials.length, columns, onLink !== null)
-  const ratio = `${width} / ${height}`
-  if (hidden) return null
+  const labels = useCopy(browseCopy)
+  const { shown, rest } = stripLayout(materials.length)
+  if (!shown)
+    return onLink ? (
+      <button
+        type="button"
+        className={cn(
+          TILE,
+          'flex h-16 w-full items-center justify-center gap-1 border border-dashed bg-muted/30 text-muted-foreground text-xs hover:bg-muted',
+        )}
+        data-testid="row-materials"
+        onClick={onLink}
+      >
+        <Plus className="size-4" />
+        {labels.addMaterial}
+      </button>
+    ) : null
   return (
-    <span
-      ref={box}
-      className="grid w-full gap-1"
-      style={{ minWidth: `${STRIP_MIN_REM}rem`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-      data-testid="row-materials-strip"
-    >
-      {materials.slice(0, shown).map((material) => (
-        <MaterialThumb key={material.id} material={material} ratio={ratio} onOpen={() => onPlay(material)} />
-      ))}
-      {rest ? (
+    <div className="w-full" data-testid="row-materials-strip">
+      <div
+        className={cn(
+          'panel-media grid grid-cols-1 grid-rows-1 gap-[3px] overflow-hidden rounded-lg',
+          shown > 1 && 'grid-cols-2',
+          shown > 2 && 'grid-rows-2',
+          shown === 3 && 'grid-cols-[1.45fr_1fr] [&>:first-child]:row-span-2',
+        )}
+      >
+        {materials.slice(0, shown).map((item, i) =>
+          rest && i === 3 ? (
+            <button
+              key={item.id}
+              type="button"
+              className={TILE}
+              aria-label={copy.all(materials.length)}
+              onClick={onAll}
+              data-testid="row-materials-more"
+            >
+              <Picture material={item} />
+              <span className="absolute inset-0 flex items-center justify-center bg-foreground/70 font-semibold text-background text-sm dark:bg-background/70 dark:text-foreground">
+                +{rest}
+              </span>
+            </button>
+          ) : (
+            <MaterialThumb key={item.id} material={item} onOpen={() => onPlay(item)} />
+          ),
+        )}
+      </div>
+      <div className="mt-0.5 flex items-center justify-between text-muted-foreground text-xs">
         <button
           type="button"
-          className={cn(
-            TILE,
-            'flex items-center justify-center bg-muted font-medium text-muted-foreground text-xs tabular-nums hover:text-foreground',
-          )}
-          style={{ aspectRatio: ratio }}
+          className={cn(TILE, 'flex h-5 items-center gap-0.5 hover:text-foreground')}
           aria-label={copy.all(materials.length)}
           onClick={onAll}
-          data-testid="row-materials-more"
+          data-testid="row-materials-count"
         >
-          +{rest}
+          {labels.items(materials.length)}
+          <ChevronDown className="size-3" />
         </button>
-      ) : null}
-      {onLink ? (
-        <button
-          type="button"
-          className={cn(
-            TILE,
-            'flex items-center justify-center border border-dashed text-muted-foreground hover:bg-background/60 hover:text-foreground',
-          )}
-          style={{ aspectRatio: ratio }}
-          aria-label={copy.link}
-          title={copy.link}
-          onClick={onLink}
-          data-testid="row-materials"
-        >
-          <Plus className="size-3.5" aria-hidden="true" />
-        </button>
-      ) : null}
-    </span>
+        {onLink ? (
+          <button
+            type="button"
+            className={cn(TILE, 'flex h-5 w-6 items-center justify-center hover:bg-accent')}
+            aria-label={copy.link}
+            title={copy.link}
+            data-testid="row-materials"
+            onClick={onLink}
+          >
+            <Plus className="size-4" />
+          </button>
+        ) : null}
+      </div>
+    </div>
   )
 }

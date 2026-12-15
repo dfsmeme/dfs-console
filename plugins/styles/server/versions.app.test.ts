@@ -37,7 +37,7 @@ function setup() {
         error: null,
       }),
     },
-    uses: { of: async () => ({ ok: true, used: [], unknown: [] }) },
+    shelf: lib.shelf,
   })
   const call = async (method: string, path: string, body?: unknown) =>
     (await app.request(`/${path}`, {

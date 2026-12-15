@@ -1,4 +1,14 @@
-import { ASSET_KIND_LABELS, type AssetCard, copyOf, listSeparator, refHandoffId } from '@dfs/contracts'
+import {
+  ASSET_API,
+  ASSET_KIND_LABELS,
+  ASSETS_PLUGIN_ID,
+  type AssetCard,
+  type CardPreview,
+  copyOf,
+  listSeparator,
+  pluginBase,
+  refHandoffId,
+} from '@dfs/contracts'
 import { handOffAgentText } from './agent-text/hand-off.ts'
 import type { AssetDetail } from './api.ts'
 import { formatBytes } from './bytes.ts'
@@ -22,6 +32,20 @@ export type CardSource = Pick<
   | 'usedBy'
   | 'projectNamesKnown'
 >
+
+const MEDIA_ICONS: Partial<Record<AssetDetail['media'], string>> = { video: 'video', audio: 'music', image: 'image' }
+
+export function assetIcon(media: AssetDetail['media']) {
+  return MEDIA_ICONS[media] ?? 'file'
+}
+
+export function assetPreview(asset: Pick<AssetDetail, 'id' | 'media'>): CardPreview {
+  const visual = asset.media === 'video' || asset.media === 'image'
+  return {
+    icon: assetIcon(asset.media),
+    ...(visual ? { thumb: `${pluginBase(null, ASSETS_PLUGIN_ID)}${ASSET_API.thumbnail(asset.id, true)}` } : {}),
+  }
+}
 
 export function assetCard(asset: CardSource, projectId: string | null): AssetCard {
   const say = copyOf(handOffAgentText)

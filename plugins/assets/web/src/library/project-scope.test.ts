@@ -15,6 +15,8 @@ const base: ViewState = {
   project: null,
   scope: 'all',
   filterProject: null,
+  show: null,
+  collection: null,
   kind: null,
   query: '',
   asset: null,
@@ -31,8 +33,8 @@ const list = {
   projectNamesKnown: true,
 }
 
-describe('按项目筛：有没有当前工程都是同一个下拉', () => {
-  it('有当前工程时第一项是"这个项目"、默认选它，下面不再重复列它；没素材的项目不列', () => {
+describe('按项目筛：有没有当前项目都是同一个下拉', () => {
+  it('有当前项目时第一项是"这个项目"、默认选它，下面不再重复列它；没素材的项目不列', () => {
     const state = { ...base, project: A, scope: 'project' as const }
     const options = projectScopeOptions(list, state)
     expect(options.head).toEqual([
@@ -50,7 +52,7 @@ describe('按项目筛：有没有当前工程都是同一个下拉', () => {
     expect(projectScopeValue(state)).toBe(THIS_PROJECT)
   })
 
-  it('没有当前工程时没有"这个项目"，默认"所有项目"', () => {
+  it('没有当前项目时没有"这个项目"，默认"所有项目"', () => {
     const options = projectScopeOptions({ ...list, currentProject: null }, base)
     expect(options.head.map((option) => option.value)).toEqual([ALL_PROJECTS])
     expect(options.others.map((option) => option.label)).toEqual(['评审八 临时片', '004'])

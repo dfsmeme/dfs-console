@@ -10,7 +10,7 @@ export const newProjectCopy = bilingual({
     stepFiles: '创建目录并写入项目文件',
     stepGit: '初始化 git 仓库',
     stepHyperFrames: (hyperframes: string | number | null | undefined) =>
-      `用 hyperframes init 创建 ${hyperframes} 工程`,
+      `用 hyperframes init 创建 ${hyperframes} 项目`,
     stepGsap: '安装 GSAP',
     stepCommit: '提交并加入项目列表',
   },

@@ -69,7 +69,7 @@ describe('分镜的格式', () => {
     })
     expect(storyboardIssues(board).map((issue) => issue.message)).toEqual([
       '分镜 ID a 重复：整份里要唯一',
-      '分镜 a 的素材 id m2 重复：一条分镜里要唯一',
+      '分镜 a 的素材 id m2 重复：一个分镜里要唯一',
       '句 ID l1 重复：整份里要唯一',
     ])
   })
@@ -82,7 +82,7 @@ describe('给剪辑和镜头表的分镜', () => {
         id: 'hook',
         name: '开场',
         lines: [
-          { id: 'l1', text: '第一句' },
+          { id: 'l1', text: '第一句', take: { assetId: ASSET, start: 1, end: 2.5 } },
           { id: 'l2', text: '第二句' },
         ],
         visual: '桌面',
@@ -92,11 +92,20 @@ describe('给剪辑和镜头表的分镜', () => {
     ],
   })
 
-  it('按顺序给 ID、名字、口播和画面描述，口播一句一行', () => {
+  it('按顺序给 ID、名字、口播、画面描述，和带录音段的每一句', () => {
     expect(panelBriefs(board)).toEqual({
       panels: [
-        { id: 'hook', name: '开场', voiceover: '第一句\n第二句', visual: '桌面' },
-        { id: 'end', name: '', voiceover: '', visual: '' },
+        {
+          id: 'hook',
+          name: '开场',
+          voiceover: '第一句\n第二句',
+          visual: '桌面',
+          lines: [
+            { id: 'l1', text: '第一句', take: { assetId: ASSET, start: 1, end: 2.5 } },
+            { id: 'l2', text: '第二句' },
+          ],
+        },
+        { id: 'end', name: '', voiceover: '', visual: '', lines: [] },
       ],
     })
   })

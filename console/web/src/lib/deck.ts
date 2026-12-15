@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { reviewScope } from './review-store'
 
 export const DECK_LIMIT = 5
 
@@ -93,6 +94,19 @@ export function newOwnerKey() {
   return `new-${[...bytes].map((byte) => byte.toString(36).padStart(2, '0')).join('')}`
 }
 
+export function draftOwner(projectId: string) {
+  const scope = reviewScope(projectId, null)
+  const key = `${scope.key}:owner`
+  const fresh = newOwnerKey()
+  try {
+    const saved = localStorage.getItem(key)
+    scope.markOpened()
+    if (saved && /^new-[a-z0-9]{16}$/.test(saved)) return saved
+    localStorage.setItem(key, fresh)
+  } catch {}
+  return fresh
+}
+
 let deck = EMPTY_DECK
 const listeners = new Set<() => void>()
 
@@ -145,7 +159,8 @@ export function dropProjects(projects: ReadonlySet<string>) {
 }
 
 export function renewDraft(key: string) {
-  replaceDeck(renewDraftSlot(deck, key, newOwnerKey))
+  const slot = deck.slots.find((s) => s.key === key)
+  if (slot) replaceDeck(renewDraftSlot(deck, key, () => draftOwner(slot.projectId)))
 }
 
 export function useDeck() {

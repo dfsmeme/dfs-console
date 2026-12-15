@@ -20,7 +20,7 @@ function toolPlugin(mcp = 'echo'): LoadedPlugin {
 }
 
 describe('工具令牌', () => {
-  it('每个对话一个，绑定项目，同一个对话再要还是同一个', () => {
+  it('每个会话一个，绑定项目，同一个会话再要还是同一个', () => {
     const tokens = new ToolTokens()
     const a = tokens.issue('thr_a', 'prj_1')
     expect(tokens.issue('thr_a', 'prj_1')).toBe(a)
@@ -85,7 +85,7 @@ describe('助手经工作台用插件的工具', () => {
     })
   }
 
-  it('给对话列出声明了 mcp 的插件，服务名用插件 ID，地址在工作台本机', () => {
+  it('给会话列出声明了 mcp 的插件，服务名用插件 ID，地址在工作台本机', () => {
     const [server] = c.agentTools.serversFor('thr_a', projectA)
     expect(server?.name).toBe('echo')
     expect(server?.url).toBe(`${c.origin}/agent/mcp/echo`)
@@ -113,7 +113,7 @@ describe('助手经工作台用插件的工具', () => {
     expect(c.host.status(projectB, 'echo')?.state).toBe('stopped')
   })
 
-  it('带上令牌绑定的对话和它正在做的那一轮（插件按它们记下这一轮的改动），助手自己带的不算', async () => {
+  it('带上令牌绑定的会话和它正在做的那一轮（插件按它们记下这一轮的改动），助手自己带的不算', async () => {
     const [server] = c.agentTools.serversFor('thr_a', projectA)
     c.agentTools.turnOf = (threadId) => (threadId === 'thr_a' ? 'turn_7' : null)
     const forged = { 'x-dfs-thread-id': 'thr_x', 'x-dfs-turn-id': 'turn_x' }
@@ -130,7 +130,7 @@ describe('助手经工作台用插件的工具', () => {
     expect(idle.headers['x-dfs-turn-id']).toBeUndefined()
   })
 
-  it('带上对话开始时定下的语言，插件照它写给助手的文字；助手自己带的不算', async () => {
+  it('带上会话开始时定下的语言，插件照它写给助手的文字；助手自己带的不算', async () => {
     const [en] = c.agentTools.serversFor('thr_en', projectA, 'en')
     const forged = { 'x-dfs-agent-language': 'zh' }
     const echoed = (await (await call('echo', { ...(en?.headers ?? {}), ...forged })).json()) as {
@@ -231,7 +231,7 @@ describe('工具返回里声明建了东西', () => {
     return events
   }
 
-  it('推给页面：哪个项目、哪个对话、哪一轮、开哪些窗口；返回原样交给助手', async () => {
+  it('推给页面：哪个项目、哪个会话、哪一轮、开哪些窗口；返回原样交给助手', async () => {
     const events = createdEvents()
     c.agentTools.turnOf = () => 'turn_7'
     const res = await reply({ content: [{ type: 'text', text: 'ok' }], _meta: created })
@@ -334,7 +334,7 @@ describe('插件经 /host/created 声明不是工具建的东西', () => {
     return { status: res.status, body: (await res.json()) as Record<string, unknown> }
   }
 
-  it('交给这个项目里正在干活的对话，推给页面', async () => {
+  it('交给这个项目里正在干活的会话，推给页面', async () => {
     const events: ConsoleEvent[] = []
     c.hub.subscribe((event) => events.push(event))
     const creatorOf = vi.spyOn(c.conversations, 'creatorOf').mockReturnValue({ threadId: 'thr_a', turnId: 'turn_3' })
@@ -346,7 +346,7 @@ describe('插件经 /host/created 声明不是工具建的东西', () => {
     ])
   })
 
-  it('没有在干活的对话时不推', async () => {
+  it('没有在干活的会话时不推', async () => {
     const events: ConsoleEvent[] = []
     c.hub.subscribe((event) => events.push(event))
     vi.spyOn(c.conversations, 'creatorOf').mockReturnValue(null)
@@ -443,7 +443,7 @@ describe('插件卡片', () => {
     return { status: res.status, body: (await res.json()) as Record<string, unknown> }
   }
 
-  it('/host/cards 放进对话最近的一轮；对话不在、别的项目的、别的插件的窗口不收', async () => {
+  it('/host/cards 放进会话最近的一轮；会话不在、别的项目的、别的插件的窗口不收', async () => {
     const record = thread()
     const added = await callHost('/host/cards', { method: 'POST', body: { threadId: record.id, card } })
     expect(added.status).toBe(200)
@@ -456,7 +456,7 @@ describe('插件卡片', () => {
     expect((await callHost('/host/cards', { method: 'POST', body: { threadId: record.id } })).status).toBe(400)
   })
 
-  it('/host/hand-offs 在这个对话下开子对话，带上场合；别的项目的对话不收，开不了写原因', async () => {
+  it('/host/hand-offs 在这个会话下开子会话，带上场合；别的项目的会话不收，开不了写原因', async () => {
     const record = thread()
     const body = { threadId: record.id, title: '整理效果 · 卡片', text: '交接', audience: 'effect-curation' }
     const opened = await callHost('/host/hand-offs', { method: 'POST', body })
@@ -472,7 +472,7 @@ describe('插件卡片', () => {
     expect(full).toEqual({ status: 409, body: { error: '子对话层数满了' } })
   })
 
-  it('还没开始的对话放不了卡片', async () => {
+  it('还没开始的会话放不了卡片', async () => {
     const record = c.conversations.store.create({
       projectId,
       provider: 'codex',
@@ -485,7 +485,7 @@ describe('插件卡片', () => {
     expect((await callHost('/host/cards', { method: 'POST', body: { threadId: record.id, card } })).status).toBe(409)
   })
 
-  it('/host/threads/<ID> 给标题、项目、父对话、助手是不是还在做和工作树；只给自己项目的', async () => {
+  it('/host/threads/<ID> 给标题、项目、父会话、助手是不是还在做和工作树；只给自己项目的', async () => {
     const record = thread(projectId, '复盘')
     expect(await callHost(`/host/threads/${record.id}`, { method: 'GET' })).toEqual({
       status: 200,
@@ -537,7 +537,7 @@ describe('工具的中文名', () => {
   })
 })
 
-describe('工具列表按对话的场合过滤', () => {
+describe('工具列表按会话的场合过滤', () => {
   let c: TestConsole
   let projectId: string
   const tools = [
@@ -568,7 +568,7 @@ describe('工具列表按对话的场合过滤', () => {
     return (JSON.parse(text) as { result: { tools: { name: string }[] } }).result.tools.map((tool) => tool.name)
   }
 
-  it('没标场合的每个对话都列，标了的只给那个场合的对话', async () => {
+  it('没标场合的每个会话都列，标了的只给那个场合的会话', async () => {
     c.agentTools.audiencesOf = (threadId) =>
       new Set(threadId === 'thr_climb' ? ['climb'] : threadId === 'thr_cur' ? ['curation'] : [])
     expect(await listed('thr_plain')).toEqual(['plain'])

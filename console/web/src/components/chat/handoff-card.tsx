@@ -1,15 +1,20 @@
-import type { SourceLocation } from '@dfs/contracts'
-import { copyOf } from '@dfs/contracts'
+import { type CardPreview, CitationSource, copyOf, type SourceLocation } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, ClipboardList, SquareMousePointer, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { ArrowUpRight, ChevronDown, ClipboardList, SquareMousePointer, X } from 'lucide-react'
+import { useContext, useId, useState } from 'react'
+import { pluginIcon } from '@/components/plugin-icon'
+import { SourceOpenedContext } from '@/lib/citation'
 import { pickLabel } from '@/lib/handoff'
+import { openViewRequest } from '@/lib/view-bridge'
+import { windowAddress } from '@/lib/view-open'
 import type { PickInfo } from '../../../../shared/api'
 import { timecode } from '../../../../shared/timecode'
 import { handoffCardCopy } from '../../copy/components/chat/handoff-card'
 import { useCopy } from '../../lib/language'
 import { CHAT_MENU_ROW, useChatMenu } from './chat-menu'
+import { ViewOwnerContext } from './markdown'
 import { fileName, pickComponents } from './pick-card'
 import { ImageLightbox, type LightboxImage } from './tool-images'
 
@@ -70,7 +75,67 @@ function PickDetails({ pick, last }: { pick: PickInfo; last: boolean }) {
   )
 }
 
+export function CardThumb({ preview, className }: { preview: CardPreview; className?: string }) {
+  const [broken, setBroken] = useState<string | null>(null)
+  const Icon = pluginIcon(preview.icon)
+  const thumb = preview.thumb && broken !== preview.thumb ? preview.thumb : null
+  return (
+    <span
+      data-card-thumb
+      className={cn(
+        'grid shrink-0 place-items-center overflow-hidden rounded-md bg-muted text-muted-foreground',
+        className,
+      )}
+    >
+      {thumb ? (
+        <img
+          src={thumb}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          className="size-full object-cover"
+          onError={() => setBroken(thumb)}
+        />
+      ) : (
+        <Icon aria-hidden className="size-4" />
+      )}
+    </span>
+  )
+}
+
+export function ReturnToSource({ source }: { source: CitationSource }) {
+  const copy = useCopy(handoffCardCopy)
+  const owner = useContext(ViewOwnerContext)
+  const onOpened = useContext(SourceOpenedContext)
+  const target = source && CitationSource.safeParse(source).data
+  const returnLabel = target ? copy.source : undefined
+
+  if (!target || !owner) return null
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      data-open-source
+      title={returnLabel}
+      aria-label={returnLabel}
+      onClick={() => {
+        const error = openViewRequest(owner, {
+          ...windowAddress(target.window),
+          params: target.params,
+        })
+        if (error) toastManager.add({ title: error, type: 'error' })
+        else onOpened?.()
+      }}
+    >
+      <ArrowUpRight />
+    </Button>
+  )
+}
+
 export function HandoffCardView({
+  source,
+  preview,
   title,
   text,
   images,
@@ -83,6 +148,8 @@ export function HandoffCardView({
   className,
   bodyClassName = 'max-h-80',
 }: {
+  source?: CitationSource
+  preview?: CardPreview
   title: string
   text: string
   images: LightboxImage[]
@@ -118,12 +185,12 @@ export function HandoffCardView({
       data-handoff-card
       {...menu}
       className={cn(
-        'min-w-0 rounded-xl border border-border bg-card text-card-foreground text-xs',
+        'min-w-0 rounded-xl border border-border/60 bg-card shadow-xs text-card-foreground text-xs',
         CHAT_MENU_ROW,
         className,
       )}
     >
-      <div className="flex min-w-0 items-start gap-0.5 p-1">
+      <div className="flex min-w-0 items-start gap-0.5 p-1.5">
         <button
           type="button"
           aria-expanded={open}
@@ -131,13 +198,17 @@ export function HandoffCardView({
           onClick={() => setOpen((value) => !value)}
           className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-start outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Icon aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" />
+          {preview ? (
+            <CardThumb preview={preview} className="h-8 w-14" />
+          ) : !source ? (
+            <Icon aria-hidden className="mt-[3px] size-3.5 shrink-0 text-muted-foreground" />
+          ) : null}
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span
               title={title}
               className={cn(
-                'font-medium text-[13px] text-foreground leading-5',
-                wrapTitle ? 'line-clamp-2 break-words' : 'truncate',
+                'font-medium text-sm text-foreground leading-5',
+                open ? 'wrap-anywhere' : wrapTitle ? 'line-clamp-2 wrap-anywhere' : 'truncate',
               )}
             >
               {title}
@@ -152,6 +223,7 @@ export function HandoffCardView({
             )}
           />
         </button>
+        {source ? <ReturnToSource source={source} /> : null}
         {onRemove ? (
           <Button
             variant="ghost"

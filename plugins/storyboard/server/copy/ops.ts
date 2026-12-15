@@ -17,8 +17,13 @@ export const opsCopy = bilingual({
     textChanged: (id: string | number | null | undefined, value: string | number | null | undefined) =>
       `分镜 ${id} 的「${value}」已改字，原录音段已移除`,
     aMaterial: '一个素材',
-    aPanel: '一条分镜',
+    aPanel: '一个分镜',
     idTaken: (id: string | number | null | undefined) => `ID ${id} 已存在`,
+    idUsed: (id: string | number | null | undefined) => `ID ${id} 用过，换一个或不写`,
+    lineIdUsed: (id: string | number | null | undefined) =>
+      `句 ID ${id} 用过，只收原句。要保住这个 ID：先带 ID 原样写回原句，写成后再改字；新的一句不写 ID`,
+    materialIdUsed: (id: string | number | null | undefined) =>
+      `素材 ID ${id} 用过，只收原素材。要保住这个 ID：先带 ID 原样写回原素材，写成后再改；新的素材不写 ID`,
     panelLabel: (id: string | number | null | undefined) => `分镜 ${id}`,
     panelWord: '分镜',
     afterMissing: (what: string | number | null | undefined, after: string | number | null | undefined) =>
@@ -38,7 +43,7 @@ export const opsCopy = bilingual({
     afterPanel: (after: string | number | null | undefined) => `要接在后面的分镜 ${after} 不在`,
     idRepeated: (id: string | number | null | undefined) => `ID ${id} 重复`,
     panelLines: (id: string | number | null | undefined) => `分镜 ${id} 的口播`,
-    materialNotHere: (id: string | number | null | undefined) => `素材 ${id} 不在这几条分镜里`,
+    materialNotHere: (id: string | number | null | undefined) => `素材 ${id} 不在这几个分镜里`,
     newNeedWhat: '新加的素材要写拍什么、录什么',
     noOp: (op: string | number | null | undefined) => `没有操作 ${op}`,
     storyboard: '分镜',
@@ -61,6 +66,11 @@ export const opsCopy = bilingual({
     aMaterial: 'A material',
     aPanel: 'A panel',
     idTaken: (id: string | number | null | undefined) => `ID ${id} already exists`,
+    idUsed: (id: string | number | null | undefined) => `ID ${id} was used before; pick another or leave it out`,
+    lineIdUsed: (id: string | number | null | undefined) =>
+      `Sentence ID ${id} was used before and only takes its original sentence. To keep this ID, first write the original sentence back unchanged with the ID, then edit the text in a second write; for a new sentence, leave the ID out`,
+    materialIdUsed: (id: string | number | null | undefined) =>
+      `Material ID ${id} was used before and only takes its original material. To keep this ID, first write the original material back unchanged with the ID, then edit it in a second write; for a new material, leave the ID out`,
     panelLabel: (id: string | number | null | undefined) => `Panel ${id}`,
     panelWord: 'panel',
     afterMissing: (what: string | number | null | undefined, after: string | number | null | undefined) =>

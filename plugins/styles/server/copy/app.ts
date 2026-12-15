@@ -14,7 +14,7 @@ export const appCopy = bilingual({
     curatingName: (name: string | number | null | undefined, CURATING: string | number | null | undefined) =>
       `「${name}」${CURATING}`,
     needName: '要给 name',
-    badStyleId: '风格 ID 无效',
+    badRequest: '请求的内容不对',
     noVersion: '没有这一版',
     needTo: '要给 to（退回到哪一版）',
     needPath: '要给 path（文件夹的路径）',
@@ -41,7 +41,7 @@ export const appCopy = bilingual({
     curatingName: (name: string | number | null | undefined, CURATING: string | number | null | undefined) =>
       `“${name}” ${CURATING}`,
     needName: 'Send name',
-    badStyleId: 'Invalid style ID',
+    badRequest: 'The request is malformed',
     noVersion: 'No such version',
     needTo: 'Send to (the version to go back to)',
     needPath: 'Send path (the folder path)',

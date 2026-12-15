@@ -44,7 +44,7 @@ describe('running HyperFrames', () => {
     expect(hyperframesCommand(path.join(dir, 'p'), env)).toEqual({
       ok: true,
       command: [path.join(dir, 'bin', 'npx'), '--yes', 'hyperframes@0.10.4'],
-      label: 'npx hyperframes@0.10.4（工程写的版本）',
+      label: 'npx hyperframes@0.10.4（项目写的版本）',
       downloads: true,
     })
     expect(hyperframesCommand(path.join(dir, 'p'), { PATH: '' })).toMatchObject({

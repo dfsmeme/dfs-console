@@ -29,6 +29,10 @@ import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { createConsoleServer } from './http-server.ts'
+import { Bookmarks } from './items/bookmarks.ts'
+import { ItemUses } from './items/item-uses.ts'
+import { PluginItems } from './items/plugin-items.ts'
+import { ProjectItems } from './items/project-items.ts'
 import { MediaStore } from './media.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { AgentTools } from './plugins/agent-tools.ts'
@@ -160,6 +164,7 @@ export async function startTestConsole(
     checkpoints?: boolean
     pluginTurns?: PluginTurnSource
     heartbeatMs?: number
+    beatMs?: number
     greeting?: () => ConsoleEvent
     env?: Env
     home?: string
@@ -276,7 +281,18 @@ export async function startTestConsole(
     threads: conversations,
     greeting: options.greeting,
     heartbeatMs: options.heartbeatMs,
+    beatMs: options.beatMs,
   })
+  const projectItems = new ProjectItems({
+    bookmarks: new Bookmarks(db),
+    projects,
+    plugins: new PluginItems(host),
+    publish: (event) => hub.publish(event),
+  })
+  hub.subscribe((event) => {
+    if (event.type === 'project-deleted') projectItems.forget(event.projectId)
+  })
+  const itemUses = new ItemUses({ db, host, projects })
   const deletion = new ProjectDeletion({
     projects,
     conversations,
@@ -294,6 +310,7 @@ export async function startTestConsole(
       db,
       app: createApp({
         files: { projects, seen: fileSeen, hub: filesHub },
+        items: projectItems,
         db,
         projects,
         host,
@@ -322,6 +339,11 @@ export async function startTestConsole(
       hostProjects: () => projects.list(),
       hostCreated,
       hostThreads,
+      hostItemsChanged: (projectId, pluginId) => {
+        projectItems.itemsChanged(projectId)
+        void itemUses.changed(pluginId)
+      },
+      hostItemUses: (request) => itemUses.of(request),
       hostHandOff: options.hostHandOff,
       pages: renderGatePages(),
       web: {
@@ -488,6 +510,8 @@ export function connectWebSocket(url: string, headers: Record<string, string> = 
 export interface EventClient<T> {
   status: number
   messages: T[]
+  beats: number[]
+  send: (value: unknown) => void
   closed: Promise<{ code: number; reason: string }>
   close: () => void
 }
@@ -499,11 +523,22 @@ export function openEventClient<T>(
 ): Promise<EventClient<T>> {
   const socket = new WebSocket(url.replace(/^http/, 'ws'), { headers, autoPong: options.autoPong ?? true })
   const messages: T[] = []
-  socket.on('message', (data) => messages.push(JSON.parse(String(data)) as T))
+  const beats: number[] = []
+  socket.on('message', (data, isBinary) => {
+    if (isBinary) beats.push(Date.now())
+    else messages.push(JSON.parse(String(data)) as T)
+  })
   const closed = new Promise<{ code: number; reason: string }>((resolve) =>
     socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() })),
   )
-  const client = (status: number): EventClient<T> => ({ status, messages, closed, close: () => socket.terminate() })
+  const client = (status: number): EventClient<T> => ({
+    status,
+    messages,
+    beats,
+    send: (value) => socket.send(JSON.stringify(value)),
+    closed,
+    close: () => socket.terminate(),
+  })
   return new Promise((resolve, reject) => {
     socket.once('open', () => resolve(client(101)))
     socket.once('unexpected-response', (req, res) => {

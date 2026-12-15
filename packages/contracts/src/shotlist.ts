@@ -6,6 +6,7 @@ import { LINES_PER_PANEL_LIMIT, type PanelLine, STORYBOARD_TEXT_LIMIT, Storyboar
 
 export const SHOTLIST_PLUGIN_ID = 'shotlist'
 export const SHOTLIST_SHOT_PARAM = 'shot'
+export const SHOTLIST_PICK_PARAM = 'pick'
 export const EDITOR_SHOT_PARAM = 'shot'
 export const SHOT_MARKER_PREFIX = 'shot:'
 export const MOTION_MARKER_PREFIX = 'motion:'
@@ -24,6 +25,8 @@ const MotionText = z
   .max(STORYBOARD_TEXT_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.textLimit(STORYBOARD_TEXT_LIMIT) })
 
 export const ShotContent = z.object({
+  startText: z.string().trim().min(1).max(STORYBOARD_TEXT_LIMIT).optional(),
+  panelId: StoryboardId.optional(),
   lines: z
     .array(StoryboardId)
     .max(SHOT_LINES_LIMIT, { error: () => copyOf(CONTRACTS_COPY).shotlist.shotLinesLimit(SHOT_LINES_LIMIT) })
@@ -42,7 +45,13 @@ export const ShotContent = z.object({
 
 export type ShotContent = z.infer<typeof ShotContent>
 
-export const SHOT_FIELDS = ['lines', 'seconds', 'html'] as const satisfies readonly (keyof ShotContent)[]
+export const SHOT_FIELDS = [
+  'lines',
+  'startText',
+  'panelId',
+  'seconds',
+  'html',
+] as const satisfies readonly (keyof ShotContent)[]
 
 export const Shot = ShotContent.extend({ id: StoryboardId, ...Trace })
 
@@ -90,14 +99,21 @@ export function shotListIssues(list: Pick<ShotList, 'shots' | 'motions'>): ShotL
     ids.add(id)
   }
   const covered = new Map<string, string>()
+  let previous: Shot | undefined
   for (const shot of list.shots) {
     claim(shot.id, copy.shot)
     if (shot.lines.length && shot.seconds !== null) issues.push({ message: copy.linesAndSeconds(shot.id) })
-    for (const line of shot.lines) {
+    if (shot.panelId && shot.lines.length) issues.push({ message: copy.panelOnVoice(shot.id) })
+    const first = shot.lines[0]
+    const joins = first && previous?.lines.at(-1) === first
+    if (shot.startText && !joins) issues.push({ message: copy.noPrevious(shot.id) })
+    for (const [index, line] of shot.lines.entries()) {
       const other = covered.get(line)
-      if (other !== undefined && other !== shot.id) issues.push({ message: copy.lineInTwoShots(line, other, shot.id) })
+      if (other !== undefined && !(index === 0 && joins && shot.startText))
+        issues.push({ message: copy.lineInTwoShots(line, other, shot.id) })
       covered.set(line, shot.id)
     }
+    previous = shot
   }
   for (const motion of list.motions) claim(motion.id, copy.motion)
   return issues
@@ -149,42 +165,102 @@ export interface ScriptLine {
 
 export interface ShotLineState {
   lost: string[]
-  broken: 'gap' | 'order' | null
+  broken: 'gap' | 'order' | 'start' | 'ambiguous' | 'panel' | null
 }
 
 export interface LineCheck {
   uncovered: ScriptLine[]
   shots: Map<string, ShotLineState>
+  panels: Map<string, string[]>
+  starts: Map<string, number>
+  emptyPanels: string[]
 }
 
 export function scriptLines(panels: readonly { id: string; lines: readonly Pick<PanelLine, 'id' | 'text'>[] }[]) {
   return panels.flatMap((panel) => panel.lines.map((line) => ({ id: line.id, text: line.text, panel: panel.id })))
 }
 
-export function checkLines(shots: readonly Pick<Shot, 'id' | 'lines'>[], script: readonly ScriptLine[]): LineCheck {
+type Placement = Pick<Shot, 'id' | 'lines' | 'startText' | 'panelId'>
+
+export function checkLines(
+  shots: readonly Placement[],
+  script: readonly ScriptLine[],
+  panelIds: readonly string[] = [...new Set(script.map((line) => line.panel))],
+): LineCheck {
   const at = new Map(script.map((line, index) => [line.id, index]))
+  const byId = new Map(script.map((line) => [line.id, line]))
   const covered = new Set(shots.flatMap((shot) => shot.lines))
-  const result: LineCheck = { uncovered: script.filter((line) => !covered.has(line.id)), shots: new Map() }
+  const result: LineCheck = {
+    uncovered: script.filter((line) => !covered.has(line.id)),
+    shots: new Map(),
+    panels: new Map(),
+    starts: new Map(),
+    emptyPanels: [],
+  }
+  const known = new Set(panelIds)
+  const leading: string[] = []
+  let lastPanel: string | undefined
   let last = -1
-  for (const shot of shots) {
+  for (const [index, shot] of shots.entries()) {
     const places = shot.lines.flatMap((line) => (at.has(line) ? [at.get(line) as number] : []))
     const lost = shot.lines.filter((line) => !at.has(line))
-    const sorted = places.every((place, index) => index === 0 || place > (places[index - 1] as number))
-    const gap = sorted && places.some((place, index) => index > 0 && place !== (places[index - 1] as number) + 1)
+    const sorted = places.every((place, i) => i === 0 || place > (places[i - 1] as number))
+    const gap = sorted && places.some((place, i) => i > 0 && place !== (places[i - 1] as number) + 1)
     const before = places.length > 0 && (places[0] as number) < last
-    const broken = !sorted || before ? 'order' : gap ? 'gap' : null
+    let broken: ShotLineState['broken'] = !sorted || before ? 'order' : gap ? 'gap' : null
     if (places.length) last = Math.max(last, ...places)
+    const previous = shots[index - 1]
+    if (shot.startText) {
+      const first = shot.lines[0]
+      const text = first && byId.get(first)?.text
+      const pos = text ? text.indexOf(shot.startText) : -1
+      const start = previous && previous.lines.length === 1 ? (result.starts.get(previous.id) ?? 0) : 0
+      if (text && pos >= 0 && text.lastIndexOf(shot.startText) !== pos) broken = 'ambiguous'
+      else if (
+        !text ||
+        !previous ||
+        previous.lines.at(-1) !== first ||
+        pos <= start ||
+        !/[\p{L}\p{N}]/u.test(text.slice(start, pos)) ||
+        !/^[\p{L}\p{N}]/u.test(shot.startText)
+      )
+        broken = 'start'
+      else result.starts.set(shot.id, pos)
+    }
+    let panels = [...new Set(shot.lines.flatMap((id) => byId.get(id)?.panel ?? []))]
+    if (!shot.lines.length) {
+      if (shot.panelId) {
+        if (known.has(shot.panelId)) panels = [shot.panelId]
+        else broken = 'panel'
+      } else if (lastPanel) panels = [lastPanel]
+      else leading.push(shot.id)
+    }
+    result.panels.set(shot.id, panels)
+    if (panels.length) {
+      for (const id of leading) result.panels.set(id, panels.slice(0, 1))
+      leading.length = 0
+      lastPanel = panels.at(-1)
+    }
     if (lost.length || broken) result.shots.set(shot.id, { lost, broken })
   }
+  const assigned = new Set([...result.panels.values()].flat())
+  const spoken = new Set(script.map((line) => line.panel))
+  result.emptyPanels = panelIds.filter((id) => !spoken.has(id) && !assigned.has(id))
   return result
 }
 
-export function shotPanels(shot: Pick<Shot, 'lines'>, script: readonly ScriptLine[]) {
-  const panelOf = new Map(script.map((line) => [line.id, line.panel]))
-  return [...new Set(shot.lines.flatMap((line) => panelOf.get(line) ?? []))]
+export function shotsInPanel<T extends { panels: readonly string[] }>(shots: readonly T[], panel: string) {
+  return shots.filter((shot) => shot.panels.includes(panel))
 }
 
 export const SHOTLIST_SHOTS_PATH = 'api/shots'
+export const ShotThumbQuery = z.object({
+  id: StoryboardId,
+  k: z.string().regex(/^[0-9a-f]{1,64}$/),
+  w: z.coerce.number().int().min(1).max(2000),
+})
+export type ShotThumbQuery = z.infer<typeof ShotThumbQuery>
+export const shotThumbPath = ({ id, k, w }: ShotThumbQuery) => `api/frames/${id}/thumb?k=${k}&w=${w}`
 
 export const SHOTLIST_SNAPSHOTS_PATH = 'api/snapshots'
 
@@ -206,6 +282,15 @@ export const ShotListSnapshotResponse = z.discriminatedUnion('ok', [
 
 export type ShotListSnapshotResponse = z.infer<typeof ShotListSnapshotResponse>
 
+export const ShotTime = z.object({
+  start: z.number(),
+  end: z.number(),
+  estimated: z.boolean(),
+  spans: z.array(z.object({ panel: z.string(), start: z.number(), end: z.number() })),
+})
+
+export type ShotTime = z.infer<typeof ShotTime>
+
 export const ShotListShotBrief = z.object({
   id: z.string(),
   number: z.int().positive(),
@@ -213,6 +298,8 @@ export const ShotListShotBrief = z.object({
   voiceover: z.string(),
   panels: z.array(z.string()),
   seconds: z.number().nullable(),
+  time: ShotTime.optional(),
+  thumb: z.string().optional(),
 })
 
 export type ShotListShotBrief = z.infer<typeof ShotListShotBrief>

@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectMenuCopy = bilingual({
   zh: {
-    deleteProject: '删除工程',
-    newThread: '在此工程新建对话',
-    onlyProject: '只看这个项目的对话',
+    deleteProject: '删除项目',
+    newThread: '在此项目新建会话',
+    onlyProject: '只看这个项目的会话',
     copyPath: '复制项目路径',
     open: '打开',
     openTab: '在浏览器新标签页打开',

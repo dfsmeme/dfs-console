@@ -51,7 +51,7 @@ describe('按参数对上调用', () => {
     for (const item of items) expect(subjects.find('thr_a', item.name, item.input)).toBe('r01.mov')
   })
 
-  it('参数不一样、对话不一样的不补', () => {
+  it('参数不一样、会话不一样的不补', () => {
     const other = tool(claudeToolItem('mcp__assets__look_at_asset', { ...ARGS, size: 'large' }))
     expect(subjects.find('thr_a', other.name, other.input)).toBeNull()
     expect(subjects.find('thr_b', 'assets/look_at_asset', JSON.stringify(ARGS))).toBeNull()

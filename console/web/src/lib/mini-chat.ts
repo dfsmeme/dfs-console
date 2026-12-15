@@ -1,4 +1,4 @@
-import { copyOf } from '@dfs/contracts'
+import { type CardPreview, type CitationSource, copyOf } from '@dfs/contracts'
 import type { ThreadItem } from '../../../shared/api'
 import { firstSentence } from '../../../shared/first-sentence'
 import { miniChatCopy } from '../copy/lib/mini-chat'
@@ -10,6 +10,8 @@ import { isWorkItem } from './work-log'
 export type MiniApproval = Extract<TimelineEntry, { kind: 'approval' }>
 
 export interface MiniCard {
+  source?: CitationSource
+  preview?: CardPreview
   key: string
   title: string
 }
@@ -31,7 +33,12 @@ export interface MiniLine {
 function userRow(key: string, item: Extract<ThreadItem, { type: 'user' }>): MiniRow | null {
   const shown = shownCards(item)
   const cards: MiniCard[] = shown
-    ? shown.cards.map((card) => ({ key: card.key, title: card.title }))
+    ? shown.cards.map((card) => ({
+        key: card.key,
+        title: card.title,
+        ...(card.source ? { source: card.source } : {}),
+        ...(card.preview ? { preview: card.preview } : {}),
+      }))
     : item.pick
       ? [{ key: 'pick', title: pickLabel(item.pick) }]
       : item.subtasks?.length && !item.text

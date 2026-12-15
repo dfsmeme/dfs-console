@@ -1,18 +1,20 @@
 import {
   copyOf,
+  HOST_ITEM_USES_PATH,
   HOST_PROJECTS_PATH,
+  HostItemUses,
   type HostProject,
   HostProjects,
-  STORYBOARD_PLUGIN_ID,
-  STORYBOARD_STYLE_USES_PATH,
-  StoryboardStyleUses,
+  type UnansweredUses,
 } from '@dfs/contracts'
-import type { ProjectRef, UsesResponse } from '../shared/api.ts'
+import type { UsesResponse, UsingProject } from '../shared/api.ts'
 import { usesCopy } from './copy/uses.ts'
 import type { HostClient } from './host-client.ts'
 
 export const USES_TIMEOUT_MS = 30_000
-const AT_ONCE = 4
+const STYLE_KIND = 'style'
+
+type ProjectName = Pick<UsingProject, 'name' | 'dir'>
 
 function plain(text: string) {
   return text
@@ -21,70 +23,58 @@ function plain(text: string) {
     .toLowerCase()
 }
 
-export function projectRef(project: HostProject): ProjectRef {
+export function projectName(project: HostProject): ProjectName {
   const title = project.title?.replace(/\s+/g, ' ').trim()
-  if (!title || plain(title) === plain(project.name)) return { id: project.id, name: project.name, dir: null }
-  return { id: project.id, name: title, dir: project.name }
-}
-
-function failure(error: Error) {
-  if (error.name === 'TimeoutError') return copyOf(usesCopy).timeout
-  return error.message
-}
-
-async function refusal(res: Response) {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-  return new Error(typeof body?.error === 'string' && body.error ? body.error : copyOf(usesCopy).status(res.status))
+  if (!title || plain(title) === plain(project.name)) return { name: project.name, dir: null }
+  return { name: title, dir: project.name }
 }
 
 export class StyleUses {
-  readonly #host: Pick<HostClient, 'get' | 'callPlugin'>
+  readonly #host: Pick<HostClient, 'get' | 'post'>
   readonly #timeoutMs: number
 
-  constructor(host: Pick<HostClient, 'get' | 'callPlugin'>, timeoutMs = USES_TIMEOUT_MS) {
+  constructor(host: Pick<HostClient, 'get' | 'post'>, timeoutMs = USES_TIMEOUT_MS) {
     this.#host = host
     this.#timeoutMs = timeoutMs
   }
 
-  async #projects() {
-    const res = await this.#host.get(HOST_PROJECTS_PATH, { signal: AbortSignal.timeout(this.#timeoutMs) })
-    if (!res.ok) throw await refusal(res)
-    return HostProjects.parse(await res.json()).projects
-  }
-
-  async #stylesOf(project: HostProject) {
-    const res = await this.#host.callPlugin(project.id, STORYBOARD_PLUGIN_ID, STORYBOARD_STYLE_USES_PATH, {
-      signal: AbortSignal.timeout(this.#timeoutMs),
-    })
-    if (!res.ok) throw await refusal(res)
-    const parsed = StoryboardStyleUses.safeParse(await res.json().catch(() => null))
-    if (!parsed.success) throw new Error(copyOf(usesCopy).badResponse)
-    return parsed.data.styles
-  }
-
-  async of(id: string): Promise<UsesResponse> {
-    let projects: HostProject[]
+  async #ask(ids: readonly string[]): Promise<HostItemUses> {
+    const unreachable: UnansweredUses = { plugin: 'console', name: copyOf(usesCopy).console, reason: 'failed' }
     try {
-      projects = await this.#projects()
-    } catch (error) {
-      return { ok: false, error: failure(error as Error) }
+      const request = { kind: STYLE_KIND, ids }
+      const res = await this.#host.post(HOST_ITEM_USES_PATH, request, AbortSignal.timeout(this.#timeoutMs))
+      if (!res.ok) throw new Error(`status ${res.status}`)
+      return HostItemUses.parse(await res.json())
+    } catch {
+      return { uses: [], unanswered: [unreachable] }
     }
-    const answers: { project: ProjectRef; used: boolean; error: string | null }[] = []
-    const queue = projects.entries()
-    const worker = async () => {
-      for (const [index, project] of queue) {
-        const ref = projectRef(project)
-        answers[index] = await this.#stylesOf(project).then(
-          (styles) => ({ project: ref, used: styles.includes(id), error: null }),
-          (error: Error) => ({ project: ref, used: false, error: failure(error) }),
-        )
-      }
+  }
+
+  async #names(): Promise<Map<string, ProjectName> | null> {
+    try {
+      const res = await this.#host.get(HOST_PROJECTS_PATH, { signal: AbortSignal.timeout(this.#timeoutMs) })
+      if (!res.ok) return null
+      const { projects } = HostProjects.parse(await res.json())
+      return new Map(projects.map((project) => [project.id as string, projectName(project)]))
+    } catch {
+      return null
     }
-    await Promise.all(Array.from({ length: AT_ONCE }, worker))
-    return {
-      ok: true,
-      used: answers.filter((answer) => answer.used).map((answer) => answer.project),
-      unknown: answers.flatMap((answer) => (answer.error === null ? [] : [{ ...answer.project, error: answer.error }])),
+  }
+
+  async of(ids: readonly string[]): Promise<UsesResponse> {
+    if (!ids.length) return { used: {}, unanswered: [], projectNamesKnown: true }
+    const [{ uses, unanswered }, names] = await Promise.all([this.#ask(ids), this.#names()])
+    const used: Record<string, UsingProject[]> = {}
+    for (const { id, projectId, item } of uses) {
+      const { name, dir } = names?.get(projectId) ?? { name: null, dir: null }
+      const projects = used[id] ?? []
+      if (projects.some((project) => project.id === projectId)) continue
+      used[id] = [...projects, { id: projectId, name, dir, role: item.name }]
     }
+    for (const projects of Object.values(used))
+      projects.sort(
+        (a, b) => Number(a.name === null) - Number(b.name === null) || (a.name ?? '').localeCompare(b.name ?? '', 'zh'),
+      )
+    return { used, unanswered, projectNamesKnown: names !== null }
   }
 }

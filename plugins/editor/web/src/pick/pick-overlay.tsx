@@ -19,9 +19,9 @@ import { createPortal } from 'react-dom'
 import { menuTarget, PageMenu, type PageMenuTrigger, usePageMenu } from '@/components/page-menu'
 import type { FrameStore } from '@/editor/frame-store'
 import { frameTimeText } from '@/editor/preview-menu-model'
-import { stageNote } from '@/editor/staged-notes'
+import { saveEditorNote } from '@/editor/review-source'
 import { errorText } from '@/lib/failure'
-import { composeInHost, embedded } from '@/lib/host'
+import { embedded } from '@/lib/host'
 import type { Moment } from '@/timeline/panels'
 import type { PickMatch } from '@/timeline/pick-match'
 import { pickOverlayCopy } from '../copy/pick/pick-overlay'
@@ -37,8 +37,7 @@ import {
   labelAbove,
   type PickTarget,
   POPOVER_WIDTH,
-  pickHandoff,
-  pickName,
+  pickTitle,
   popoverPlacement,
   type SelectedLayer,
   shortLocation,
@@ -433,48 +432,33 @@ export function PickOverlay({
     if (!layer || !request || send.kind === 'sending' || !embedded) return
     setSend({ kind: 'sending' })
     try {
-      const image = await shotOf(selection, layer)
-      await composeInHost(
-        pickHandoff(layer, request, pickOf(selection, layer), image, moment?.(selection.frame) ?? null),
+      const at = moment?.(selection.frame) ?? null
+      await saveEditorNote(
+        {
+          composition,
+          shot: at?.shot,
+          frame: selection.frame,
+          where: at?.where ?? null,
+          short: at?.short ?? null,
+          time: at?.time ?? frameTimeText(selection.frame, composition.fps),
+          request,
+          source: {
+            kind: 'pick',
+            name: pickTitle(layer),
+            pick: pickOf(selection, layer),
+            at: layer.at ? `${layer.at.file}:${layer.at.line}:${layer.at.column}` : null,
+            box: layer.box,
+          },
+          image: null,
+        },
+        shotOf(selection, layer),
       )
-      setSend({ kind: 'composed' })
+      setSend({ kind: 'saved' })
       setText('')
       exitLater(selection)
     } catch (error) {
-      setSend({ kind: 'failed', error: copyOf(pickOverlayCopy).fillFailed(errorText(error)) })
+      setSend({ kind: 'failed', error: copyOf(pickOverlayCopy).saveFailed(errorText(error)) })
     }
-  }
-
-  const stage = () => {
-    if (!selection) return
-    const layer = selection.layers[selection.index]
-    const request = text.trim()
-    if (!layer || !request || send.kind === 'sending') return
-    const at = moment?.(selection.frame) ?? null
-    const image = selection.still.then((shot) =>
-      shot.ok ? boxedShot(shot.image, null, composition, STILL_MAX_EDGE) : null,
-    )
-    stageNote(
-      {
-        composition: { id: composition.id, width: composition.width, height: composition.height, fps: composition.fps },
-        frame: selection.frame,
-        where: at?.where ?? null,
-        short: at?.short ?? null,
-        time: at?.time ?? frameTimeText(selection.frame, composition.fps),
-        request,
-        source: {
-          kind: 'pick',
-          name: pickName(layer),
-          at: layer.at ? `${layer.at.file}:${layer.at.line}:${layer.at.column}` : null,
-          box: layer.box,
-        },
-        image: null,
-      },
-      image,
-    )
-    setSend({ kind: 'staged' })
-    setText('')
-    exitLater(selection)
   }
 
   const onText = (value: string) => {
@@ -532,8 +516,7 @@ export function PickOverlay({
         onLayer={(index) => setSelection({ ...selection, index })}
         onMove={moveLayer}
         onText={onText}
-        onSend={() => void submit()}
-        onStage={stage}
+        onSave={() => void submit()}
         onClose={onExit}
       />
     ) : null
@@ -620,7 +603,7 @@ export function PickOverlay({
               count={selection.layers.length}
               send={send}
               text={text}
-              onSend={() => void submit()}
+              onSave={() => void submit()}
               onMove={moveLayer}
               onExit={onExit}
             />

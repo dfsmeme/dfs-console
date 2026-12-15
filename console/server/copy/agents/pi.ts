@@ -22,7 +22,7 @@ export const piCopy = bilingual({
     turnRunning: '上一轮尚未结束',
     turnFailed: 'Pi 本轮出错',
     startFailed: 'Pi 启动失败',
-    threadClosed: '对话已关闭',
+    threadClosed: '会话已关闭',
     noModel: (model: string | number | null | undefined) =>
       `Pi 中没有可用的模型 ${model}：请换用其他模型，或在终端中运行 pi 检查登录`,
     blockedModel: (provider: string | number | null | undefined) =>

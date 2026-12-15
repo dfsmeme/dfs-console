@@ -556,6 +556,7 @@ export function DirectoryPickerHost() {
         if (!next) closeDirectoryPicker(null)
       }}
       wide
+      data-directory-picker-dialog
     >
       {request ? (
         <DirectoryPickerPanel

@@ -10,16 +10,16 @@ export const renderManagerCopy = bilingual({
       `${BUSY}（当前：${running}）`,
     hfSizeFailed: (HYPERFRAMES_ENTRY: string | number | null | undefined) =>
       `${HYPERFRAMES_ENTRY} 根合成的宽高（data-width、data-height）读取失败，无法修改分辨率：请使用原样`,
-    noProject: (value: string | number | null | undefined) => `${value}：在剪辑里指定工程目录后再出片`,
+    noProject: (value: string | number | null | undefined) => `${value}：在剪辑里指定项目目录后再出片`,
     wrongProject: (
       dir: string | number | null | undefined,
       engine: string | number | null | undefined,
       dir2: string | number | null | undefined,
       engine2: string | number | null | undefined,
-    ) => `项目的工程是 ${dir}（${engine}），不是 ${dir2}（${engine2}）`,
+    ) => `项目目录是 ${dir}（${engine}），不是 ${dir2}（${engine2}）`,
     pickComposition: '请选择合成',
     exists: (out: string | number | null | undefined) => `${out} 已存在，请更换成片名`,
-    project: '工程',
+    project: '项目',
     temp: '临时文件',
     lowDisk: (where: string | number | null | undefined, free: string | number | null | undefined) =>
       `${where}所在磁盘仅剩 ${free}，请先清理空间`,
@@ -42,7 +42,7 @@ export const renderManagerCopy = bilingual({
     gone: (out: string | number | null | undefined) => `工程中的 ${out} 已不存在`,
     cantConnect: (message: string | number | null | undefined) => `无法连接素材库：${message}`,
     sizeUnsupported: (width: number, height: number, wanted: string, offered: string) =>
-      `此工程尺寸（${width}×${height}）不支持 ${wanted}${offered ? `：可选原样、${offered}` : '：仅支持原样'}`,
+      `此项目尺寸（${width}×${height}）不支持 ${wanted}${offered ? `：可选原样、${offered}` : '：仅支持原样'}`,
   },
   en: {
     busy: 'A render is running. Start after it finishes or stops',

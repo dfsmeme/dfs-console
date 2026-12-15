@@ -1,3 +1,4 @@
+import { BookmarkButton } from '@dfs/ui/components/bookmark-button'
 import { Hint } from '@dfs/ui/components/hint'
 import { pickedText } from '@dfs/ui/components/ref-picker'
 import { Field, Section, Side } from '@dfs/ui/components/side'
@@ -11,9 +12,10 @@ import { fetchVersions, postRevert } from '@/lib/api'
 import type { ScriptLineView, ShotListState, UnreadView, WriteResponse } from '../../../shared/api'
 import { sideCopy } from '../copy/board/side'
 import type { PickedSpot, ShotComment } from './comments'
-import { type FoundShot, shotLines, shotMotions, shotPanels } from './format'
+import { type FoundShot, shotLines, shotMotions, shotPanels, shotSource } from './format'
 import { FrameView } from './frame-view'
 import { openInEditor, openPanel } from './open'
+import { panelCode, shotCode } from './shot-names'
 import { Stage } from './stage'
 import { SinceSeen } from './unread'
 import type { BoardWrite } from './use-board'
@@ -33,7 +35,7 @@ function LineProblems({ found }: { found: FoundShot }) {
   if (!state) return null
   const lines = [
     state.lost.length ? copy.lost(state.lost.length) : '',
-    state.broken === 'gap' ? copy.gap : state.broken === 'order' ? copy.order : '',
+    state.broken === 'panel' ? copy.missingPanel : state.broken ? copy[state.broken] : '',
   ].filter(Boolean)
   if (!lines.length) return null
   return (
@@ -53,7 +55,7 @@ export function ShotSide({
   state,
   lines,
   disabled,
-  composing,
+
   write,
   run,
   sinceSeen,
@@ -62,13 +64,12 @@ export function ShotSide({
   onDesign,
   onClose,
   onComment,
-  onSend,
 }: {
   found: FoundShot
   state: ShotListState
   lines: ReadonlyMap<string, ScriptLineView>
   disabled: boolean
-  composing: boolean
+
   write: BoardWrite
   run: (action: () => Promise<WriteResponse>) => Promise<WriteResponse | null>
   sinceSeen: UnreadView | null
@@ -76,8 +77,7 @@ export function ShotSide({
   onOpenMotion: (motion: string) => void
   onDesign: () => void
   onClose: () => void
-  onComment: (comment: Draft) => void
-  onSend: (comment: Draft) => Promise<boolean>
+  onComment: (comment: Draft) => Promise<boolean>
 }) {
   const copy = useCopy(sideCopy)
 
@@ -98,10 +98,11 @@ export function ShotSide({
   return (
     <Side
       testId="shot-side"
-      title={copy.shot(shot.number)}
+      title={shotCode(shot.number - 1)}
       onClose={onClose}
       actions={
         <>
+          <BookmarkButton source={shotSource(shot.id)} />
           <Hint label={copy.prev}>
             <Button
               variant="ghost"
@@ -134,7 +135,7 @@ export function ShotSide({
             <MenuPopup align="end" className="w-52">
               {panels.map((panel) => (
                 <MenuItem key={panel.id} onClick={() => openPanel(panel.id)}>
-                  {copy.openPanel(panel.number)}
+                  {copy.openPanel(panelCode(panel.number - 1))}
                 </MenuItem>
               ))}
               <MenuItem onClick={() => openInEditor(shot.id)} data-testid="shot-watch">
@@ -241,9 +242,7 @@ export function ShotSide({
             </Button>
           ) : null
         }
-        composing={composing}
         onComment={(comment) => onComment(withSpot(comment))}
-        onSend={(comment) => onSend(withSpot(comment))}
         onDone={() => setSpot(null)}
       />
       <Section title={copy.content} testId="side-content">
@@ -273,7 +272,7 @@ export function ShotSide({
                     className="cursor-pointer rounded-sm text-start underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={() => openPanel(panel.id)}
                   >
-                    {copy.panel(panel.number, panel.name)}
+                    {copy.panel(panelCode(panel.number - 1), panel.name)}
                   </button>
                 </li>
               ))}
@@ -293,7 +292,7 @@ export function ShotSide({
                   >
                     <span className="shrink-0 font-medium">{motion.id}</span>
                     <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-                      {motion.span ? copy.span(motion.span.from + 1, motion.span.to + 1) : ''}
+                      {motion.span ? copy.span(shotCode(motion.span.from), shotCode(motion.span.to)) : ''}
                     </span>
                   </button>
                   <span className="line-clamp-2 text-muted-foreground">{motion.text}</span>

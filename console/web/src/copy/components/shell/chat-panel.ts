@@ -4,11 +4,11 @@ export const chatPanelCopy = bilingual({
   zh: {
     running: '，助手正在工作',
     waiting: '，等待回应',
-    toggle: (contentLabel: string | number | null | undefined) => `切换对话和${contentLabel}`,
-    threadTab: (activity: string | number | null | undefined) => `对话${activity}`,
-    thread: '对话',
+    toggle: (contentLabel: string | number | null | undefined) => `切换会话和${contentLabel}`,
+    threadTab: (activity: string | number | null | undefined) => `会话${activity}`,
+    thread: '会话',
     openPanel: '打开工作面板',
-    resize: '对话和工作面板的宽度',
+    resize: '会话和工作面板的宽度',
   },
   en: {
     running: ', agent is working',

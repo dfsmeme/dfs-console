@@ -8,7 +8,7 @@ import { Label } from '@dfs/ui/components/ui/label'
 import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { cn } from '@dfs/ui/lib/utils'
 import { Check, CircleHelp, CircleSlash, MessageSquareText } from 'lucide-react'
-import { useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import {
   answeredCount,
   answerSummary,
@@ -41,7 +41,7 @@ function OptionText({ label, description }: { label: string; description: string
 
   const { text, recommended } = optionLabel(label)
   return (
-    <span className="flex min-w-0 flex-col gap-0.5">
+    <span className="flex min-w-0 flex-col gap-0.5 [word-break:normal] wrap-anywhere">
       <span className="flex min-w-0 flex-wrap items-center gap-1.5 font-medium text-foreground text-sm leading-5">
         {text}
         {recommended ? <Badge variant="info">{copy.recommended}</Badge> : null}
@@ -52,7 +52,7 @@ function OptionText({ label, description }: { label: string; description: string
 }
 
 const OPTION_ROW =
-  'flex min-w-0 font-normal cursor-pointer items-start gap-2.5 rounded-lg border bg-background px-2.5 py-2 transition-colors hover:bg-accent/50 has-data-checked:border-info/48 has-data-checked:bg-info/4 has-disabled:cursor-not-allowed has-disabled:opacity-64'
+  'flex min-w-0 font-normal cursor-pointer items-start gap-2.5 rounded-lg border bg-card px-2.5 py-1.5 wrap-anywhere transition-colors hover:bg-accent/50 has-data-checked:border-foreground/50 has-data-checked:bg-foreground/5 has-disabled:cursor-not-allowed has-disabled:opacity-64'
 
 function OtherInput({
   value,
@@ -177,7 +177,7 @@ function QuestionPane({
   const [focused, setFocused] = useState<string | null>(null)
   const preview = shownPreview(question, draft, focused)
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-question={question.header}>
+    <div className="flex min-w-0 flex-col gap-1.5" data-question={question.header}>
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="select-text break-words font-medium text-foreground text-sm leading-5">{question.question}</p>
         <p className="text-muted-foreground text-xs">{question.multiSelect ? copy.multi : copy.single}</p>
@@ -196,7 +196,7 @@ function QuestionPane({
               {copy.preview}
               {optionLabel(preview.label).text}
             </span>
-            <pre className="max-h-72 min-h-24 min-w-0 select-text overflow-auto whitespace-pre rounded-lg border bg-muted px-2.5 py-2 font-mono text-[11px] text-foreground leading-relaxed">
+            <pre className="max-h-36 min-w-0 select-text overflow-auto whitespace-pre rounded-lg border bg-muted px-2.5 py-2 font-mono text-xs text-foreground leading-relaxed">
               {preview.text}
             </pre>
           </div>
@@ -238,10 +238,13 @@ function QuestionTabs({
             variant={index === current ? 'outline' : 'ghost'}
             role="tab"
             aria-selected={index === current}
-            className={cn('rounded-full', index === current ? 'border-info/48' : 'text-muted-foreground')}
+            className={cn(
+              'h-auto max-w-full whitespace-normal rounded-full py-1 wrap-anywhere',
+              index === current ? 'border-foreground/40' : 'text-muted-foreground',
+            )}
             onClick={() => onSelect(index)}
           >
-            {done ? <Check className="text-info" /> : null}
+            {done ? <Check className="text-foreground" /> : null}
             {question.header || copy.questionN(index + 1)}
           </Button>
         )
@@ -250,11 +253,31 @@ function QuestionTabs({
   )
 }
 
+interface AnswerSheet {
+  drafts: QuestionDraft[]
+  current: number
+}
+const QuestionContext = createContext<{
+  sheets: Map<string, AnswerSheet>
+  save: (id: string, sheet: AnswerSheet) => void
+} | null>(null)
+export function QuestionScope({ pending, children }: { pending: TimelineEntry[]; children: ReactNode }) {
+  const [sheets, setSheets] = useState(() => new Map<string, AnswerSheet>())
+  useEffect(() => {
+    const keep = new Set(pending.map((entry) => entry.key))
+    if ([...sheets.keys()].some((id) => !keep.has(id))) setSheets(new Map([...sheets].filter(([id]) => keep.has(id))))
+  }, [pending, sheets])
+  const save = (id: string, sheet: AnswerSheet) => setSheets((before) => new Map(before).set(id, sheet))
+  return <QuestionContext.Provider value={{ sheets, save }}>{children}</QuestionContext.Provider>
+}
+
 export function PendingQuestion({
+  independent = false,
   entry,
   responding,
   onRespond,
 }: {
+  independent?: boolean
   entry: ApprovalEntry
   responding: boolean
   onRespond: RespondHandler
@@ -262,27 +285,30 @@ export function PendingQuestion({
   const copy = useCopy(questionCardCopy)
 
   const questions = questionsOf(entry)
-  const [drafts, setDrafts] = useState(() => emptyDrafts(questions))
-  const [current, setCurrent] = useState(0)
+  const shared = useContext(QuestionContext)
+  const scope = independent ? null : shared
+  const [local, setLocal] = useState(() => ({ drafts: emptyDrafts(questions), current: 0 }))
+  const { drafts, current } = scope?.sheets.get(entry.key) ?? local
+  const save = (sheet: AnswerSheet) => (scope ? scope.save(entry.key, sheet) : setLocal(sheet))
+  const setCurrent = (current: number) => save({ current, drafts })
   const question = questions[current]
   const draft = drafts[current]
   const answered = answeredCount(drafts)
   const ready = answered === questions.length && questions.length > 0
   const setDraft = (next: QuestionDraft) =>
-    setDrafts((list) => list.map((value, index) => (index === current ? next : value)))
+    save({ current, drafts: drafts.map((value, index) => (index === current ? next : value)) })
   return (
     <Alert
-      variant="info"
+      variant="default"
       role="region"
       aria-label={copy.agentQuestions}
       data-pending-approval
       data-pending-question
       data-approval-id={entry.approvalId}
-      className="@container relative my-1.5 overflow-hidden py-2.5 ps-4 pe-3 text-xs"
+      className="@container relative my-1.5 min-w-0 overflow-hidden rounded-xl border-border/60 bg-card p-3 text-xs shadow-xs [@media(max-height:740px)]:p-2.5"
     >
-      <span aria-hidden="true" className="absolute inset-y-0 start-0 w-[3px] bg-info" />
-      <CircleHelp />
       <AlertTitle className="flex min-w-0 flex-wrap items-baseline gap-x-2 font-medium text-foreground text-sm leading-5">
+        <CircleHelp className="size-4 self-center" />
         <h3>{copy.waiting}</h3>
         {questions.length > 1 ? (
           <span className="font-normal text-muted-foreground text-xs">
@@ -290,7 +316,7 @@ export function PendingQuestion({
           </span>
         ) : null}
       </AlertTitle>
-      <AlertDescription className="mt-2 min-w-0 gap-3 text-xs">
+      <AlertDescription className="mt-1 min-w-0 gap-1.5 text-xs wrap-anywhere [word-break:normal]">
         {questions.length > 1 ? (
           <QuestionTabs questions={questions} drafts={drafts} current={current} onSelect={setCurrent} />
         ) : null}
@@ -351,7 +377,7 @@ export function ResolvedQuestion({ entry }: { entry: ApprovalEntry }) {
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         {label()}
       </p>
-      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+      <dl className="grid min-w-0 grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-x-3 wrap-anywhere gap-y-1">
         {questions.map((question, index) => {
           const answer = answers[index]
           return (

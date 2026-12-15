@@ -22,10 +22,10 @@ export const claudeCopy = bilingual({
     turnRunning: '上一轮尚未结束',
     authModeTimeout: '检查 Claude 登录方式超时',
     modeDowngraded: (requested: string | number | null | undefined, actual: string | number | null | undefined) =>
-      `Claude 的设置不允许"${requested}"，这个对话按"${actual}"运行`,
+      `Claude 的设置不允许"${requested}"，这个会话按"${actual}"运行`,
     exited: 'Claude Code 意外退出',
     traitsFailed: (message: string | number | null | undefined) => `推理强度、速度、Ultracode 修改失败：${message}`,
-    threadClosed: '对话已关闭',
+    threadClosed: '会话已关闭',
     noVersion: 'claude 运行失败：claude --version 无输出，请在终端中运行 claude 查看错误',
     authTimeout: '检查 Claude 登录状态超时',
     checkFailed: '检查 Claude 登录状态失败，请点“重新检查”重试',

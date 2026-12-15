@@ -131,6 +131,8 @@ const MANIFEST_TEXT: string[][] = [
   ['name'],
   ['description'],
   ['mainWindow', 'name'],
+  ['workspace', 'library'],
+  ['workspace', 'page'],
   ['windows', '*', 'name'],
   ['climb', 'name'],
   ['climb', 'dimensions', '*', 'name'],

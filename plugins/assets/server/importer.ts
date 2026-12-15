@@ -1,17 +1,17 @@
-import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream, type Dirent, type Stats } from 'node:fs'
-import { lstat, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import type { Dirent, Stats } from 'node:fs'
+import { lstat, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { copyOf, hostPlatform, isInsideHostPath, ProjectId } from '@dfs/contracts'
 import type { ImportEstimate, ImportJob, ImportSkip, StartImportResponse } from '../shared/api.ts'
 import { importerCopy } from './copy/importer.ts'
 import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
 import type { Ingest } from './ingest.ts'
-import { extensionOf, ffprobe, IMAGE_EXTENSIONS, isMediaExtension, type Prober } from './probe.ts'
-import { isMovingError, type StorageGate } from './storage.ts'
+import type { KnownFiles } from './known-files.ts'
+import { openFile } from './open-file.ts'
+import { extensionOf, ffprobe, isMediaExtension, type Prober } from './probe.ts'
+import type { StorageGate } from './storage.ts'
+import { readableMedia, takeFileWhenWritable } from './take-file.ts'
 import { describeWriteError } from './uploads.ts'
 
 export const IMPORT_SCAN_LIMIT = 20_000
@@ -131,26 +131,10 @@ export function isLargeImport(estimate: ImportEstimate, limits = LARGE_IMPORT) {
   return estimate.more || estimate.files > limits.files || estimate.bytes > limits.bytes
 }
 
-export async function copyHashing(src: string, dest: string, signal: AbortSignal, onBytes: (count: number) => void) {
-  const hash = createHash('sha256')
-  await pipeline(
-    createReadStream(src),
-    new Transform({
-      transform(chunk: Buffer, _encoding, done) {
-        hash.update(chunk)
-        onBytes(chunk.length)
-        done(null, chunk)
-      },
-    }),
-    createWriteStream(dest, { flags: 'w' }),
-    { signal },
-  )
-  return hash.digest('hex')
-}
-
 export interface ImporterOptions {
   gate: StorageGate
   ingest: Ingest
+  known?: KnownFiles
   probe?: Prober
   now?: () => number
   publish?: (job: ImportJob) => void
@@ -276,82 +260,53 @@ export class Importer {
   }
 
   async #importOne(job: ImportJob, candidate: ImportCandidate, signal: AbortSignal) {
-    const { gate, ingest } = this.#options
-    const ext = extensionOf(candidate.file)
-    if (!IMAGE_EXTENSIONS.includes(ext)) {
-      const info = await this.#probe(candidate.file)
-      if (!info) {
-        job.skipped.push({ path: candidate.rel, kind: 'problem', reason: copyOf(importerCopy).probeFailed })
-        return
-      }
+    if (!(await readableMedia(candidate.file, this.#probe))) {
+      job.skipped.push({ path: candidate.rel, kind: 'problem', reason: copyOf(importerCopy).probeFailed })
+      return
     }
     const start = job.bytesDone
-    for (;;) {
-      if (signal.aborted) return
-      if (gate.moving) {
-        job.state = 'waiting'
-        this.#publishNow()
-        await gate.whenWritable(signal).catch(() => {})
-        if (signal.aborted) return
-        job.state = 'importing'
-        this.#publishNow()
-      }
-      job.bytesDone = start
-      try {
-        const result = await gate.write(
-          async (root, writeSignal) => {
-            const tempKey = `imports/${randomId('tmp')}.part`
-            const temp = path.join(root, ...tempKey.split('/'))
-            await mkdir(path.dirname(temp), { recursive: true })
-            const both = AbortSignal.any([writeSignal, signal])
-            let hash: string
-            try {
-              hash = await copyHashing(candidate.file, temp, both, (count) => {
-                job.bytesDone += count
-                this.#publishSoon()
-              })
-            } catch (error) {
-              await rm(temp, { force: true })
-              throw error
-            }
-            if (signal.aborted) {
-              await rm(temp, { force: true })
-              return null
-            }
-            return ingest.commit(root, {
-              tempKey,
-              hash,
-              name: path.basename(candidate.file),
-              size: candidate.size,
-              projectId: job.projectId,
-              sourcePath: candidate.file,
-              relativePath: pathFromImportedDir(job.dir, candidate.rel),
-            })
+    try {
+      const result = await takeFileWhenWritable(
+        this.#options,
+        {
+          open: () => openFile(candidate.file),
+          name: path.basename(candidate.file),
+          size: candidate.size,
+          projectId: job.projectId,
+          relativePath: pathFromImportedDir(job.dir, candidate.rel),
+          label: copyOf(storageCopy).import,
+          onBytes: (count) => {
+            job.bytesDone += count
+            this.#publishSoon()
           },
-          { abortable: true, label: copyOf(storageCopy).import },
-        )
-        if (!result) return
-        if (result.duplicate) {
-          if (job.projectId) job.linked.push({ id: result.record.id, name: result.record.name, path: candidate.rel })
-          job.skipped.push({
-            path: candidate.rel,
-            kind: 'duplicate',
-            reason: copyOf(importerCopy).duplicate(result.record.name),
-          })
-        } else job.imported.push({ id: result.record.id, name: result.record.name })
-        return
-      } catch (error) {
-        if (signal.aborted) return
-        if (isMovingError(error)) continue
-        const code = (error as NodeJS.ErrnoException).code
-        if (code === 'ENOSPC') throw error
+        },
+        {
+          signal,
+          onWaiting: (waiting) => {
+            job.state = waiting ? 'waiting' : 'importing'
+            this.#publishNow()
+          },
+          onAttempt: () => {
+            job.bytesDone = start
+          },
+        },
+      )
+      if (result.duplicate) {
+        if (job.projectId) job.linked.push({ id: result.record.id, name: result.record.name, path: candidate.rel })
         job.skipped.push({
           path: candidate.rel,
-          kind: 'problem',
-          reason: copyOf(importerCopy).readFailed(errorText(error)),
+          kind: 'duplicate',
+          reason: copyOf(importerCopy).duplicate(result.record.name),
         })
-        return
-      }
+      } else job.imported.push({ id: result.record.id, name: result.record.name })
+    } catch (error) {
+      if (signal.aborted) return
+      if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error
+      job.skipped.push({
+        path: candidate.rel,
+        kind: 'problem',
+        reason: copyOf(importerCopy).readFailed(errorText(error)),
+      })
     }
   }
 

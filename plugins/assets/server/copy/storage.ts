@@ -7,6 +7,7 @@ export const storageCopy = bilingual({
     upload: '上传',
     import: '导入',
     render: '成片存入素材库',
+    collect: '加入素材库',
     remove: '删除素材',
   },
   en: {
@@ -15,6 +16,7 @@ export const storageCopy = bilingual({
     upload: 'Upload',
     import: 'Import',
     render: 'Saving a render to the library',
+    collect: 'Adding to the asset library',
     remove: 'Deleting assets',
   },
 })

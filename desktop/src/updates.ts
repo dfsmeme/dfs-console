@@ -13,17 +13,29 @@ import {
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { colon, copyOf, parens } from '@dfs/contracts'
-import type { UpdateRelease, UpdateState } from '@dfs/contracts/desktop'
+import type { UpdateFailure, UpdateFailureKind, UpdateRelease, UpdateState } from '@dfs/contracts/desktop'
 import { powerShellArgs, windowsPowerShell } from '@dfs/contracts/process'
 import { updatesCopy } from './copy/updates.ts'
+import {
+  afterSuccessAt,
+  attentionOf,
+  backoffMs,
+  blocked,
+  type CheckRecord,
+  EMPTY_RECORD,
+  FIRST_CHECK_DELAY_MS,
+  rateLimitOf,
+  rateLimitUntil,
+  readRecord,
+  releasesPageOf,
+  reusable,
+  startupCheckAt,
+  writeRecord,
+} from './update-check.ts'
 
 export const CHECKSUM_FILE = 'SHA256SUMS.txt'
 
 export const DEFAULT_UPDATE_FEED = 'https://api.github.com/repos/dfsmeme/dfs-console/releases/latest'
-
-export const FIRST_CHECK_DELAY_MS = 10_000
-
-export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 const REQUEST_TIMEOUT_MS = 30_000
 
@@ -49,6 +61,42 @@ export interface FeedRelease extends UpdateRelease {
 export type Fetch = (url: string, init: { headers: Record<string, string>; signal: AbortSignal }) => Promise<Response>
 
 export class UpdateError extends Error {}
+
+export class CheckFailure extends UpdateError {
+  readonly kind: UpdateFailureKind
+  readonly status: number | null
+  readonly host: string
+  readonly reason: string | null
+  readonly waitUntil: number | null
+
+  constructor(
+    kind: UpdateFailureKind,
+    details: { status?: number | null; host: string; reason?: string | null; waitUntil?: number | null },
+  ) {
+    super(
+      failureText({ kind, at: 0, status: details.status ?? null, host: details.host, reason: details.reason ?? null }),
+    )
+    this.kind = kind
+    this.status = details.status ?? null
+    this.host = details.host
+    this.reason = details.reason ?? null
+    this.waitUntil = details.waitUntil ?? null
+  }
+
+  failure(at: number): UpdateFailure {
+    return { kind: this.kind, at, status: this.status, host: this.host, reason: this.reason }
+  }
+}
+
+export function failureText(failure: UpdateFailure) {
+  const copy = copyOf(updatesCopy)
+  if (failure.kind === 'denied') return copy.failDenied(failure.host, failure.status)
+  if (failure.kind === 'rate-limited') return copy.failRateLimited(failure.host, failure.status)
+  if (failure.kind === 'not-found') return copy.failNotFound(failure.host)
+  if (failure.kind === 'unreachable') return copy.failUnreachable(failure.host, failure.reason)
+  if (failure.kind === 'bad-status') return copy.failStatus(failure.host, failure.status)
+  return copy.failContent(failure.reason)
+}
 
 export function feedAllowed(feed: string) {
   let url: URL
@@ -151,31 +199,45 @@ function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function request(fetchImpl: Fetch, url: string, what: string): Promise<Response>
-async function request(fetchImpl: Fetch, url: string, what: string, allow404: true): Promise<Response | null>
-async function request(fetchImpl: Fetch, url: string, what: string, allow404 = false) {
+async function request(fetchImpl: Fetch, url: string, what: string) {
   let res: Response
   try {
     res = await fetchImpl(url, { headers: REQUEST_HEADERS, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   } catch (error) {
     throw new UpdateError(copyOf(updatesCopy).cantReach(what, new URL(url).host, reason(error)))
   }
-  if (allow404 && res.status === 404) return null
-  if (res.status === 403 || res.status === 429) throw new UpdateError(copyOf(updatesCopy).rateLimited(what, res.status))
   if (!res.ok) throw new UpdateError(copyOf(updatesCopy).badStatus(what, new URL(url).host, res.status))
   return res
 }
 
-export async function fetchLatest(fetchImpl: Fetch, feed: string): Promise<FeedRelease | null> {
-  const res = await request(fetchImpl, feed, copyOf(updatesCopy).checking, true)
-  if (!res) return null
+export async function fetchLatest(fetchImpl: Fetch, feed: string, now: () => number = Date.now) {
+  const host = new URL(feed).host
+  let res: Response
+  try {
+    res = await fetchImpl(feed, { headers: REQUEST_HEADERS, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  } catch (error) {
+    throw new CheckFailure('unreachable', { host, reason: reason(error) })
+  }
+  if (!res.ok) {
+    let body = ''
+    if (res.status === 403 || res.status === 429) body = await res.text().catch(() => '')
+    const limit = rateLimitOf(res.status, res.headers, body, now())
+    if (limit.limited) throw new CheckFailure('rate-limited', { host, status: res.status, waitUntil: limit.until })
+    if (res.status === 403) throw new CheckFailure('denied', { host, status: 403 })
+    if (res.status === 404) throw new CheckFailure('not-found', { host, status: 404 })
+    throw new CheckFailure('bad-status', { host, status: res.status })
+  }
   let body: unknown
   try {
     body = await res.json()
   } catch {
-    throw new UpdateError(copyOf(updatesCopy).notJson)
+    throw new CheckFailure('bad-content', { host, reason: copyOf(updatesCopy).notJson })
   }
-  return parseFeed(body)
+  try {
+    return parseFeed(body)
+  } catch (error) {
+    throw new CheckFailure('bad-content', { host, reason: error instanceof Error ? error.message : String(error) })
+  }
 }
 
 export async function expectedChecksum(fetchImpl: Fetch, release: FeedRelease, asset: ReleaseAsset) {
@@ -351,26 +413,42 @@ export interface UpdaterOptions {
   install: 'restart' | 'download'
   dir: string
   fetch: Fetch
+  store?: string | null
   now?: () => number
+  random?: () => number
   freeBytes?: (dir: string) => number
   onChange: (state: UpdateState) => void
+  onStoreError?: (message: string) => void
 }
+
+const MAX_TIMER_MS = 2 ** 31 - 1
 
 export class Updater {
   readonly #options: UpdaterOptions
+  readonly #now: () => number
+  readonly #random: () => number
+  #record: CheckRecord
   #state: UpdateState
   #downloaded: string | null = null
   #running: Promise<void> | null = null
+  #timer: ReturnType<typeof setTimeout> | null = null
+  #started = false
 
   constructor(options: UpdaterOptions) {
     this.#options = options
+    this.#now = options.now ?? Date.now
+    this.#random = options.random ?? Math.random
+    this.#record = options.store ? readRecord(options.store, this.#now()) : { ...EMPTY_RECORD }
+    const known = this.#record.release
+    const newer = known && parseVersion(known.version) ? compareVersions(known.version, options.current) > 0 : false
+    if (!newer) this.#record.release = null
     this.#state = {
       current: options.current,
       platform: options.platform,
       install: options.install,
-      status: 'idle',
-      checkedAt: null,
-      release: null,
+      status: newer ? 'available' : this.#record.lastSuccessAt ? 'none' : 'idle',
+      check: this.#checkState(),
+      release: newer && known ? releaseInfo(known) : null,
       progress: null,
       error: null,
     }
@@ -384,46 +462,146 @@ export class Updater {
     return this.#state.status === 'ready' ? this.#downloaded : null
   }
 
+  start() {
+    if (this.#started) return
+    this.#started = true
+    this.#record.nextCheckAt = startupCheckAt(this.#record, this.#now(), this.#random)
+    this.#set({ check: this.#checkState() })
+    const known = this.#record.release
+    if (known && this.#options.install === 'restart') {
+      this.#running = new Promise<void>((resolveWait) => setTimeout(resolveWait, FIRST_CHECK_DELAY_MS))
+        .then(() => this.#fetchPackage(known))
+        .finally(() => {
+          this.#running = null
+        })
+    }
+    this.#arm()
+  }
+
+  stop() {
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = null
+    this.#started = false
+  }
+
+  #checkState(): UpdateState['check'] {
+    const now = this.#now()
+    const record = this.#record
+    return {
+      lastSuccessAt: record.lastSuccessAt,
+      lastAttemptAt: record.lastAttemptAt,
+      failures: record.failures,
+      failure: record.failure,
+      nextCheckAt: record.nextCheckAt,
+      blockedUntil: blocked(record, now) ? record.blockedUntil : null,
+      attention: attentionOf(record, now),
+      releasesPage: releasesPageOf(this.#options.feed),
+    }
+  }
+
   #set(patch: Partial<UpdateState>) {
     this.#state = { ...this.#state, ...patch }
     this.#options.onChange(this.#state)
   }
 
-  check() {
+  #save() {
+    if (!this.#options.store) return
+    const error = writeRecord(this.#options.store, this.#record)
+    if (error) this.#options.onStoreError?.(error)
+  }
+
+  #arm() {
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = null
+    if (!this.#started) return
+    const due = Math.max(this.#record.nextCheckAt ?? 0, this.#record.blockedUntil ?? 0)
+    const delay = Math.min(Math.max(0, due - this.#now()), MAX_TIMER_MS)
+    this.#timer = setTimeout(() => {
+      this.#timer = null
+      void this.check()
+    }, delay)
+    this.#timer.unref?.()
+  }
+
+  check(options: { manual?: boolean } = {}) {
     if (this.#running) return this.#running
-    if (this.#state.status === 'ready') return Promise.resolve()
+    const now = this.#now()
+    const record = this.#record
+    if (blocked(record, now)) {
+      this.#set({ check: this.#checkState() })
+      if (!options.manual) this.#arm()
+      return Promise.resolve()
+    }
+    if (options.manual) {
+      if (reusable(record, now)) {
+        this.#set({ check: this.#checkState() })
+        return Promise.resolve()
+      }
+    } else if (record.nextCheckAt !== null && now < record.nextCheckAt) {
+      this.#arm()
+      return Promise.resolve()
+    }
+    if (this.#state.status === 'ready') {
+      record.nextCheckAt = afterSuccessAt(now, this.#random)
+      this.#save()
+      this.#set({ check: this.#checkState() })
+      this.#arm()
+      return Promise.resolve()
+    }
     this.#running = this.#check().finally(() => {
       this.#running = null
+      this.#arm()
     })
     return this.#running
   }
 
   async #check() {
-    const now = this.#options.now ?? Date.now
-    this.#set({ status: 'checking', error: null, progress: null })
-    let release: FeedRelease | null
+    const record = this.#record
+    const before = this.#state.status
+    const started = this.#now()
+    record.lastAttemptAt = started
+    record.firstCheckAt ??= started
+    this.#save()
+    this.#set({ status: 'checking', check: this.#checkState() })
+    let release: FeedRelease
     try {
-      release = await fetchLatest(this.#options.fetch, this.#options.feed)
+      release = await fetchLatest(this.#options.fetch, this.#options.feed, this.#now)
     } catch (error) {
-      this.#set({ status: 'error', checkedAt: now(), error: reason(error) })
+      const now = this.#now()
+      const failure =
+        error instanceof CheckFailure
+          ? error
+          : new CheckFailure('unreachable', { host: new URL(this.#options.feed).host, reason: reason(error) })
+      record.failures += 1
+      record.failure = failure.failure(now)
+      record.nextCheckAt = now + backoffMs(record.failures, this.#random)
+      if (failure.kind === 'rate-limited') {
+        record.blockedUntil = rateLimitUntil(failure.waitUntil, now)
+        record.nextCheckAt = Math.max(record.nextCheckAt, record.blockedUntil)
+      }
+      this.#save()
+      this.#set({ status: before === 'checking' ? 'idle' : before, check: this.#checkState() })
       return
     }
-    if (!release) {
-      this.#set({ status: 'none', checkedAt: now(), release: null })
-      return
-    }
-    const info: UpdateRelease = {
-      version: release.version,
-      notes: release.notes,
-      url: release.url,
-      publishedAt: release.publishedAt,
-    }
-    if (compareVersions(release.version, this.#options.current) <= 0) {
+    const now = this.#now()
+    record.lastSuccessAt = now
+    record.failures = 0
+    record.failure = null
+    record.blockedUntil = null
+    record.nextCheckAt = afterSuccessAt(now, this.#random)
+    const newer = compareVersions(release.version, this.#options.current) > 0
+    record.release = newer ? release : null
+    this.#save()
+    if (!newer) {
       if (this.#options.platform === 'windows') clearDownloads(this.#options.dir)
-      this.#set({ status: 'none', checkedAt: now(), release: null })
+      this.#set({ status: 'none', release: null, error: null, check: this.#checkState() })
       return
     }
-    this.#set({ status: 'available', checkedAt: now(), release: info })
+    this.#set({ status: 'available', release: releaseInfo(release), error: null, check: this.#checkState() })
+    await this.#fetchPackage(release)
+  }
+
+  async #fetchPackage(release: FeedRelease) {
     if (this.#options.install !== 'restart') return
     const windows = this.#options.platform === 'windows'
     const asset = windows
@@ -461,6 +639,10 @@ export class Updater {
   }
 }
 
+function releaseInfo(release: FeedRelease): UpdateRelease {
+  return { version: release.version, notes: release.notes, url: release.url, publishedAt: release.publishedAt }
+}
+
 export function updateMenuLabel(state: UpdateState) {
   const version = state.release ? `v${state.release.version}` : ''
   if (state.status === 'downloading') {
@@ -470,6 +652,7 @@ export function updateMenuLabel(state: UpdateState) {
   if (state.status === 'ready') return copyOf(updatesCopy).menuRestart(version)
   if (state.status === 'available' && state.install === 'download') return copyOf(updatesCopy).menuDownload(version)
   if (state.status === 'error' && state.release) return copyOf(updatesCopy).menuRetry(version)
+  if (state.check.attention === 'failing') return copyOf(updatesCopy).menuFailing
   return null
 }
 

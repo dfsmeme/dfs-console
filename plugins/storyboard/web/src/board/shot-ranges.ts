@@ -1,5 +1,13 @@
-import { copyOf, SHOTLIST_PLUGIN_ID, SHOTLIST_SHOT_PARAM } from '@dfs/contracts'
+import {
+  copyOf,
+  listSeparator,
+  SHOTLIST_PICK_PARAM,
+  SHOTLIST_PLUGIN_ID,
+  SHOTLIST_SHOT_PARAM,
+  VIEW_LOCATE_PARAM,
+} from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
+import { itemCode } from '@dfs/ui/lib/board-time'
 import { embedded, onHostShown, openViewInHost } from '@dfs/ui/lib/host'
 import { useEffect, useState } from 'react'
 import { fetchShots } from '@/lib/api'
@@ -10,33 +18,54 @@ const POLL_MS = 15_000
 
 export interface PanelShots {
   ids: string[]
-  first: number
-  last: number
+  numbers: number[]
 }
 
-export function panelShots(shots: readonly ShotRange[], panel: string): PanelShots {
-  const mine = shots.filter((shot) => shot.panels.includes(panel))
+type Placed = Pick<ShotRange, 'id' | 'number' | 'panels'>
+
+export function panelShots(shots: readonly Placed[], panel: string | ReadonlySet<string>): PanelShots {
+  const ids = typeof panel === 'string' ? new Set([panel]) : panel
+  const mine = shots.filter((shot) => shot.panels.some((id) => ids.has(id)))
   return {
     ids: mine.map((shot) => shot.id),
-    first: mine[0]?.number ?? 0,
-    last: mine.at(-1)?.number ?? 0,
+    numbers: mine.map((shot) => shot.number),
   }
 }
 
 export function shotsLabel(shots: PanelShots) {
   const copy = copyOf(shotRangesCopy)
   if (shots.ids.length === 0) return copy.none
-  return shots.first === shots.last ? copy.one(shots.first) : copy.range(shots.first, shots.last)
+  const ranges: { first: number; last: number }[] = []
+  for (const n of shots.numbers) {
+    const prior = ranges.at(-1)
+    if (prior && prior.last + 1 === n) prior.last = n
+    else ranges.push({ first: n, last: n })
+  }
+  return ranges
+    .map(({ first, last }) =>
+      first === last
+        ? copy.one(itemCode('S', first - 1))
+        : copy.range(itemCode('S', first - 1), itemCode('S', last - 1)),
+    )
+    .join(listSeparator())
 }
 
-export function openShots(ids: readonly string[]) {
+const OPEN_PARAMS = {
+  open: {},
+  locate: { [VIEW_LOCATE_PARAM]: '1' },
+  pick: { [SHOTLIST_PICK_PARAM]: '1' },
+}
+
+export function openShots(ids: readonly string[], how: keyof typeof OPEN_PARAMS = 'open') {
   if (!embedded) {
     toastManager.add({ type: 'error', title: copyOf(shotRangesCopy).needConsole })
     return
   }
-  openViewInHost({ plugin: SHOTLIST_PLUGIN_ID, params: { [SHOTLIST_SHOT_PARAM]: ids.join(',') } }).catch(
-    (error: Error) =>
-      toastManager.add({ type: 'error', title: copyOf(shotRangesCopy).openFailed, description: error.message }),
+  openViewInHost({
+    plugin: SHOTLIST_PLUGIN_ID,
+    params: { [SHOTLIST_SHOT_PARAM]: ids.join(','), ...OPEN_PARAMS[how] },
+  }).catch((error: Error) =>
+    toastManager.add({ type: 'error', title: copyOf(shotRangesCopy).openFailed, description: error.message }),
   )
 }
 

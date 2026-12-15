@@ -2,23 +2,17 @@ import { bilingual } from '@dfs/contracts'
 
 export const handOffCopy = bilingual({
   zh: {
-    rows: (numbers: string) => `第 ${numbers} 条`,
-    commentsGone: '意见中的分镜或镜头已删除，请先删除这条意见',
-    commentsTooLong: '暂存的意见过长，请分批填入',
-    commentsTitle: (first: string, count: number) => `分镜意见 · ${first} · ${count} 条`,
+    rows: (codes: string) => codes,
     designTooLong: '所选分镜内容过长，请分批交给助手',
-    designTitle: (names: string, count: number) => `设计 · 第 ${names} 条 · ${count} 条`,
+    designTitle: (codes: string, count: number) => `设计 · ${codes} · ${count} 个分镜`,
     climbWhole: '爬坡 · 整份分镜',
-    climbTitle: (numbers: string) => `爬坡 · 第 ${numbers} 条`,
+    climbTitle: (codes: string) => `爬坡 · ${codes}`,
   },
   en: {
-    rows: (numbers: string) => `Panel ${numbers}`,
-    commentsGone: 'A panel or shot in the notes was deleted. Delete that note first',
-    commentsTooLong: 'The saved notes are too long. Send them in batches',
-    commentsTitle: (first: string, count: number) => `Storyboard notes · ${first} · ${count}`,
+    rows: (codes: string) => codes,
     designTooLong: 'The selected panels are too long. Send them to the agent in batches',
-    designTitle: (names: string, count: number) => `Design · panel ${names} · ${count}`,
+    designTitle: (codes: string, count: number) => `Design · ${codes} · ${count} panels`,
     climbWhole: 'Climb · whole storyboard',
-    climbTitle: (numbers: string) => `Climb · panel ${numbers}`,
+    climbTitle: (codes: string) => `Climb · ${codes}`,
   },
 })

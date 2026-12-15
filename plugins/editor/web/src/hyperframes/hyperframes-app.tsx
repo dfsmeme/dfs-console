@@ -1,4 +1,4 @@
-import { copyOf, noEngineName } from '@dfs/contracts'
+import { copyOf, effectDemoKey, noEngineName } from '@dfs/contracts'
 import { useCopy } from '@dfs/ui/lib/language'
 import { Scissors } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
@@ -8,14 +8,7 @@ import { AreaFailure } from '@/components/area-failure'
 import { PageShell } from '@/components/page-shell'
 import { ChooseEngine } from '@/engines/choose-engine'
 import { entryUrl, uiRouteOf } from '@/engines/engines'
-import {
-  enterFrameEvents,
-  fetchHyperframes,
-  fetchSettings,
-  frameEvent,
-  useEnginesState,
-  useServerEvent,
-} from '@/lib/api'
+import { enterFrameEvents, fetchHyperframes, fetchSettings, useEnginesState, useServerEvent } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
 import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { setComposeContext } from '@/lib/host'
@@ -85,12 +78,11 @@ async function load(slug: string): Promise<Boot> {
     const { project } = response
     enterFrameEvents(slug, project.dir)
     if (project.effect) {
-      setComposeContext(effectComposeContext(project.effect))
+      setComposeContext(effectComposeContext(project.effect), effectDemoKey(project.effect.id, project.effect.draft))
       return { kind: 'ready', project, versions: NO_FRAME_VERSIONS, original: true }
     }
     const versions = await startFrameMedia(slug, project.dir, project.id, settings)
-    const published = await frameEvent('frame-public', project.dir, 0)
-    if (published) notePublicChange(published.files)
+    notePublicChange(versions.all())
     return { kind: 'ready', project, versions, original: settings.previewSource === 'original' }
   } catch (error) {
     return { kind: 'failure', title: UNREACHABLE_TITLE(), message: UNREACHABLE_TEXT(), detail: failureOf(error).detail }

@@ -1,4 +1,5 @@
 import { Button } from '@dfs/ui/components/ui/button'
+import { useWindowBar } from '@dfs/ui/lib/host'
 import { FolderKanban, Moon } from 'lucide-react'
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -162,6 +163,7 @@ export function EditorHeader({
   actions: readonly HeaderAction[]
 }) {
   const { header, fit } = useHeaderFit(actions)
+  const bar = useWindowBar()
   const { step } = fit
   const layout = actionLayout(
     step,
@@ -173,6 +175,7 @@ export function EditorHeader({
     <header
       ref={header}
       className="relative flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b bg-background px-4"
+      style={bar ? { height: bar.height, paddingInlineStart: bar.left, paddingInlineEnd: bar.right } : undefined}
       data-testid="editor-header"
       data-fit-step={step.name}
     >

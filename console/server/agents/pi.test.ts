@@ -866,7 +866,7 @@ function sessionFile(cwd: string) {
 }
 
 describe('Pi 的续上', () => {
-  it('会话文件记的目录就是工程目录时用 --session 续上', async () => {
+  it('会话文件记的目录就是项目目录时用 --session 续上', async () => {
     const work = tempDir('dfs-pi-work-')
     try {
       const file = sessionFile(work.dir)
@@ -879,7 +879,7 @@ describe('Pi 的续上', () => {
     }
   })
 
-  it('工程挪了位置时用 --fork 在新目录接着这段对话', async () => {
+  it('项目挪了位置时用 --fork 在新目录接着这段会话', async () => {
     const work = tempDir('dfs-pi-work-')
     try {
       const file = sessionFile('/old/place/video')
@@ -1093,7 +1093,7 @@ describe('Pi 录下来的轮次（真 pi 1.8.0 接本机的脚本模型录的）
     expect(outcomes).toEqual([{ status: 'completed' }])
   })
 
-  it('重启后接着聊：带 --session 开进程，只发新的一句，pi 自己带着前面的对话', async () => {
+  it('重启后接着聊：带 --session 开进程，只发新的一句，pi 自己带着前面的会话', async () => {
     const work = tempDir('dfs-pi-work-')
     try {
       const file = sessionFile(work.dir)

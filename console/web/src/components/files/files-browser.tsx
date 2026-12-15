@@ -1,4 +1,4 @@
-import { FILE_KINDS, fileKindOf, PROJECT_FILE_DRAG_TYPE, projectFileDragData } from '@dfs/contracts'
+import { FILE_KINDS, fileKindOf, PROJECT_FILE_DRAG_TYPE, projectFileDragData, sourceKey } from '@dfs/contracts'
 import { FileKindIcon } from '@dfs/ui/components/file-kind-icon'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Input } from '@dfs/ui/components/ui/input'
@@ -18,6 +18,7 @@ import { toastManager } from '@dfs/ui/components/ui/toast'
 import { formatBytes } from '@dfs/ui/lib/byte-size'
 import { cn } from '@dfs/ui/lib/utils'
 import {
+  Bookmark,
   ChevronRight,
   CircleDot,
   Copy,
@@ -46,9 +47,12 @@ import {
   MENU_ROW_CLASS,
   useItemMenu,
 } from '@/components/item-menu'
+import { BookmarkToggle } from '@/components/items/bookmark-toggle'
+import { pluginIcon } from '@/components/plugin-icon'
 import { useShell } from '@/components/shell/shell-context'
-import { menuEntry } from '@/lib/context-menu'
+import { type MenuGroups, menuEntry } from '@/lib/context-menu'
 import { formatDate, formatRelative } from '@/lib/format'
+import { runFileAction, usePluginFileActions } from '@/lib/plugin-file-actions'
 import { downloadUrl, fetchList, markAllSeen, rawUrl, searchFiles } from '@/lib/project-files/api'
 import { useFilesLive } from '@/lib/project-files/live'
 import { openProjectFile, projectFileOpenRequest } from '@/lib/project-files/open'
@@ -65,6 +69,7 @@ import {
   treeRows,
   writeExpanded,
 } from '@/lib/project-files/tree'
+import { fileSource, setBookmarkWithToast, useBookmarked } from '@/lib/project-items'
 import { useProjectEntry } from '@/lib/project-plugins'
 import { useThreads } from '@/lib/threads'
 import type { ViewDelivery } from '@/lib/work-panel'
@@ -73,6 +78,7 @@ import { FILES_DIR_PARAM, FILES_PATH_PARAM, SCAN_LIMIT } from '../../../../share
 import { rawFileType } from '../../../../shared/raw-files'
 import { fileActionsCopy } from '../../copy/components/files/file-actions'
 import { filesBrowserCopy } from '../../copy/components/files/files-browser'
+import { itemsCopy } from '../../copy/components/items/items'
 import { useFileActions } from './file-actions'
 
 type FilesBrowserCopy = (typeof filesBrowserCopy)['zh']
@@ -85,7 +91,16 @@ const POLLING_RELIST_MS = 30_000
 const PREVIEW_MIN_WIDTH = 720
 
 type Mode = 'page' | 'panel'
-type FileAction = 'open' | 'copy-path' | 'download' | 'open-raw' | 'mark-seen' | 'rename' | 'delete' | 'refer'
+type FileAction =
+  | 'open'
+  | 'copy-path'
+  | 'download'
+  | 'open-raw'
+  | 'mark-seen'
+  | 'rename'
+  | 'delete'
+  | 'refer'
+  | 'bookmark'
 
 export interface PickMods {
   toggle: boolean
@@ -457,6 +472,7 @@ export function FilesBrowser({
             menu={shown}
             entry={entriesByPath.get(shown.target) ?? null}
             targets={targetsOf(shown.target)}
+            entriesByPath={entriesByPath}
             projectId={projectId}
             inPanel={mode === 'panel'}
             busy={actions.busy}
@@ -1033,8 +1049,11 @@ function Preview({
   onOpen: (entry: FileEntry) => void
 }) {
   const tx = useCopy(filesBrowserCopy)
+  const bookmarked = useBookmarked(projectId)
   if (!entry) return <p className="px-4 py-6 text-center text-muted-foreground text-sm">{tx.pickHint}</p>
   const mark = entryMark(entry, writing)
+  const source = fileSource(entry.path)
+  const marked = bookmarked.has(sourceKey(source))
   const isFile = entry.kind !== 'dir' && !entry.outside
   const browsable = isFile && rawFileType(entry.path) !== null
   return (
@@ -1046,6 +1065,15 @@ function Preview({
         />
         <h3 className="min-w-0 flex-1 break-all font-medium text-sm">{entry.name}</h3>
         <MarkText mark={mark} />
+        {entry.outside ? null : (
+          <span className="-me-1.5 -mt-1.5 shrink-0">
+            <BookmarkToggle
+              on={marked}
+              name={entry.name}
+              onToggle={() => void setBookmarkWithToast(projectId, source, !marked)}
+            />
+          </span>
+        )}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">{tx.kind}</dt>
@@ -1105,12 +1133,14 @@ const FILE_MENU_ICONS: Record<FileAction, LucideIcon> = {
   rename: Pencil,
   delete: Trash2,
   refer: MessageSquarePlus,
+  bookmark: Bookmark,
 }
 
 function FileMenuContent({
   menu,
   entry,
   targets,
+  entriesByPath,
   projectId,
   inPanel,
   busy,
@@ -1123,6 +1153,7 @@ function FileMenuContent({
   menu: ItemMenuState<string>
   entry: FileEntry | null
   targets: string[]
+  entriesByPath: ReadonlyMap<string, FileEntry>
   projectId: string
   inPanel: boolean
   busy: string | null
@@ -1134,7 +1165,25 @@ function FileMenuContent({
 }) {
   const tx = useCopy(filesBrowserCopy)
   const ax = useCopy(fileActionsCopy)
+  const ix = useCopy(itemsCopy)
+  const bookmarked = useBookmarked(projectId)
+  const pluginActions = usePluginFileActions(
+    projectId,
+    targets.flatMap((path) => entriesByPath.get(path) ?? []),
+    targets,
+  )
   if (!entry) return null
+  const fromPlugins = pluginActions.length
+    ? [pluginActions.map(({ target, label, disabled }) => menuEntry<string>(target.key, label, disabled))]
+    : []
+  const icons: Record<string, LucideIcon> = { ...FILE_MENU_ICONS }
+  for (const { target } of pluginActions) icons[target.key] = pluginIcon(target.icon)
+  const runPluginAction = (action: string) => {
+    const picked = pluginActions.find(({ target }) => target.key === action)
+    if (picked) void runFileAction(projectId, picked.target, targets, picked.job)
+  }
+  const source = fileSource(entry.path)
+  const marked = bookmarked.has(sourceKey(source))
   const writable = !entry.outside && entry.kind !== 'link'
   const changes = writable
     ? [
@@ -1150,26 +1199,29 @@ function FileMenuContent({
       <>
         <ItemMenuTitle title={ax.selected(targets.length)} full={targets.join('\n')} />
         <ItemMenuGroups
-          groups={[changes]}
+          groups={[...fromPlugins, ...(changes.length ? [changes] : [])]}
           openedBy={menu.openedBy}
-          icons={FILE_MENU_ICONS}
+          icons={icons}
           hrefOf={() => null}
           onRun={(action) => {
             if (action === 'delete') onDelete(targets)
             else if (action === 'refer') onRefer(targets)
+            else runPluginAction(action)
           }}
         />
       </>
     )
   const isFile = entry.kind !== 'dir' && !entry.outside
-  const groups = [
+  const groups: MenuGroups<string> = [
     [menuEntry<FileAction>('open', tx.open, entry.outside ? tx.outside : null)],
     [
       menuEntry<FileAction>('copy-path', tx.copyPath),
       ...(isFile ? [menuEntry<FileAction>('download', tx.download)] : []),
       ...(isFile && rawFileType(entry.path) ? [menuEntry<FileAction>('open-raw', tx.openRaw)] : []),
     ],
+    ...(entry.outside ? [] : [[menuEntry<FileAction>('bookmark', marked ? ix.unbookmark : ix.bookmark)]]),
     ...(entry.kind === 'dir' ? [[menuEntry<FileAction>('mark-seen', tx.markAllSeen)]] : []),
+    ...fromPlugins,
     ...(changes.length ? [changes] : []),
   ]
   return (
@@ -1178,7 +1230,7 @@ function FileMenuContent({
       <ItemMenuGroups
         groups={groups}
         openedBy={menu.openedBy}
-        icons={FILE_MENU_ICONS}
+        icons={icons}
         hrefOf={(action) =>
           action === 'download'
             ? downloadUrl(projectId, entry.path)
@@ -1193,6 +1245,8 @@ function FileMenuContent({
           else if (action === 'rename') onRename(entry.path)
           else if (action === 'delete') onDelete([entry.path])
           else if (action === 'refer') onRefer([entry.path])
+          else if (action === 'bookmark') void setBookmarkWithToast(projectId, source, !marked)
+          else runPluginAction(action)
         }}
       />
     </>

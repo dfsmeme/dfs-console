@@ -6,7 +6,6 @@ import {
   listSeparator,
   STYLE_COVER_BYTES_LIMIT,
   STYLE_TIERS,
-  StyleId,
   setAmbientLanguage,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
@@ -37,7 +36,6 @@ import {
   type StyleResult,
   type StylesResponse,
   TEXT_VIEW_BYTES_LIMIT,
-  type UsesResponse,
 } from '../shared/api.ts'
 import { sectionList } from '../shared/sections.ts'
 import { readHead } from './blobs.ts'
@@ -58,6 +56,8 @@ import {
   sectionsProblem,
 } from './library.ts'
 import type { Thumb } from './media.ts'
+import { type ProjectStyle, projectStyleRoutes } from './project-style.ts'
+import { type Shelf, shelfRoutes } from './shelf.ts'
 import { swatchOf } from './shown-cover.ts'
 import { FILE_HEADERS, fileResponse, receiveFile, TooBig } from './transfer.ts'
 
@@ -66,7 +66,8 @@ export interface AppDeps {
   drafts: Drafts
   importer: Importer
   stages: { list: () => Promise<StagesResponse> }
-  uses: { of: (id: string) => Promise<UsesResponse> }
+  shelf: Shelf
+  projectStyle?: ProjectStyle
   threads?: { threadState: (threadId: string) => Promise<CurationThreadState | null> }
   effects?: EffectService | null
   media: {
@@ -132,7 +133,17 @@ function draftThreadOf(body: Record<string, unknown> | null): DraftThread | null
   return id && title && link ? { id, title, link } : null
 }
 
-export function createApp({ library, drafts, importer, stages, uses, threads, media, effects }: AppDeps) {
+export function createApp({
+  library,
+  drafts,
+  importer,
+  stages,
+  shelf,
+  projectStyle,
+  threads,
+  media,
+  effects,
+}: AppDeps) {
   const app = new Hono().basePath('/api')
   app.use(agentLanguageMiddleware)
   const blobs = library.blobs
@@ -245,12 +256,6 @@ export function createApp({ library, drafts, importer, stages, uses, threads, me
   })
 
   app.post('/styles/:id/copy', (c) => c.json(library.copy(c.req.param('id')), 200, NO_CACHE))
-
-  app.get('/styles/:id/uses', async (c) => {
-    const id = StyleId.safeParse(c.req.param('id'))
-    const body: UsesResponse = id.success ? await uses.of(id.data) : { ok: false, error: copyOf(appCopy).badStyleId }
-    return c.json(body, 200, NO_CACHE)
-  })
 
   app.get('/styles/:id/cover', (c) => coverResponse(library.cover(c.req.param('id')), c.req.header('if-none-match')))
 
@@ -662,6 +667,8 @@ export function createApp({ library, drafts, importer, stages, uses, threads, me
     })
   })
 
+  app.route('/', shelfRoutes(shelf))
+  if (projectStyle) app.route('/', projectStyleRoutes(projectStyle))
   if (effects) app.route('/', effectRoutes({ effects, ...(threads ? { threads } : {}) }))
 
   return app

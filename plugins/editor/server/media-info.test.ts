@@ -99,7 +99,7 @@ describe('压缩版做好没有', () => {
     expect(compressedStateOf(null, 'clips/a.mp4', 'original')).toBe('off')
   })
 
-  it('刚拉进工程、压缩还没扫到的文件算还没做好，不说成"不做压缩版"', () => {
+  it('刚拉进项目、压缩还没扫到的文件算还没做好，不说成"不做压缩版"', () => {
     expect(compressedStateOf(status(), 'assets/实拍_4K_桌面空镜.mp4', 'waiting')).toBe('pending')
   })
 })

@@ -1,12 +1,13 @@
 {
   "name": "@dfs/desktop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "lint": "biome check . && node ../scripts/check-comments.ts . && node ../scripts/check-copy.ts .",
     "typecheck": "tsc -b",
     "build": "tsc -b && node scripts/build-main.ts",
+    "build:dev-shell": "tsc -b && node scripts/build-main.ts --dev-shell",
     "test": "vitest run",
     "stage": "node scripts/stage.ts",
     "package": "node scripts/package.ts"

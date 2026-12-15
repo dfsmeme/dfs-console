@@ -179,10 +179,16 @@ describe('firstSentence', () => {
 })
 
 describe('miniAnchor', () => {
-  it('从看着的那条往前找对话栏里有的一条', () => {
+  it('从看着的那条往前找会话栏里有的一条', () => {
     const rows = miniRows([user('u1', 'a'), command('c1'), reply('m1', 'b'), reply('m2', 'c')])
     expect(miniAnchor(rows, 2, (key) => key === 'u1' || key === 'm2')).toBe('u1')
     expect(miniAnchor(rows, 3, (key) => key === 'm2')).toBe('m2')
     expect(miniAnchor(rows, 3, () => false)).toBeNull()
   })
+})
+
+it('小会话里的引用标题带同一返回位置，不带卡片正文', () => {
+  const source = { window: 'storyboard', params: { panel: 'p01' } } as const
+  const rows = miniRows([item('u', { type: 'user', text: '', cards: [{ title: 'Panel', text: 'body', source }] })])
+  expect(rows[0]?.kind === 'user' && rows[0].cards).toEqual([{ key: 'card-0', title: 'Panel', source }])
 })

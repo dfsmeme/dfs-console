@@ -42,8 +42,8 @@ const fakeReflink = async (from: string, to: string) => {
   copyFileSync(from, to)
 }
 
-describe('把素材拉进工程', () => {
-  it('同盘不能 reflink 时整份拷，边拷边核对哈希，文件是工程自己的一份', async () => {
+describe('把素材拉进项目', () => {
+  it('同盘不能 reflink 时整份拷，边拷边核对哈希，文件是项目自己的一份', async () => {
     const progress: number[] = []
     const result = await pullAssetFile({
       repoDir: repo,

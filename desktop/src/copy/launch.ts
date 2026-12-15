@@ -4,10 +4,10 @@ export const launchCopy = bilingual({
   zh: {
     personal: '自用版',
     release: '发布版',
-    idle: '没有对话在进行',
-    running: (running: string | number | null | undefined) => `${running} 个对话在进行`,
-    waiting: (waiting: string | number | null | undefined) => `${waiting} 个对话等待回应`,
-    quitBusy: (running: string | number | null | undefined) => `有 ${running} 个对话正在进行，退出将中断它们`,
+    idle: '没有会话在进行',
+    running: (running: string | number | null | undefined) => `${running} 个会话在进行`,
+    waiting: (waiting: string | number | null | undefined) => `${waiting} 个会话等待回应`,
+    quitBusy: (running: string | number | null | undefined) => `有 ${running} 个会话正在进行，退出将中断它们`,
     bySignal: (signal: string | number | null | undefined) => `被信号 ${signal} 终止`,
     crashed: (how: string | number | null | undefined, logFile: string | number | null | undefined) =>
       `工作台服务${how}。日志在 ${logFile}`,

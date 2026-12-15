@@ -2,15 +2,15 @@ import { bilingual } from '@dfs/contracts'
 
 export const threadActionsCopy = bilingual({
   zh: {
-    threadGone: '对话已删除',
-    projectGone: '工程已删除',
+    threadGone: '会话已删除',
+    projectGone: '项目已删除',
     actions: { archive: '归档', delete: '删除' },
     running: (action: string) => `助手正在运行，请先停止再${action}`,
     waiting: (action: string) => `助手正在等待批准或回答，请先停止再${action}`,
-    children: (action: string, titles: string) => `子对话正在运行，请先停止再${action}：${titles}`,
+    children: (action: string, titles: string) => `子会话正在运行，请先停止再${action}：${titles}`,
     childTitle: (title: string) => `「${title}」`,
     childSeparator: '、',
-    undoing: '工程正在撤销，请稍后再删除',
+    undoing: '项目正在撤销，请稍后再删除',
   },
   en: {
     threadGone: 'Chat deleted',

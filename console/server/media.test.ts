@@ -55,7 +55,7 @@ describe('图片存到数据目录', () => {
   })
 })
 
-describe('对话里的工具图片', () => {
+describe('会话里的工具图片', () => {
   let c: TestConsole
   let provider: FakeProvider
 
@@ -120,7 +120,7 @@ describe('对话里的工具图片', () => {
     expect(missing.status).toBe(404)
   })
 
-  it('开一轮时把项目里有工具的插件配给助手，带这个对话的工具令牌；会话闲置关掉再开还是同一个（Codex 的对话还带着旧配置）', async () => {
+  it('开一轮时把项目里有工具的插件配给助手，带这个会话的工具令牌；会话闲置关掉再开还是同一个（Codex 的会话还带着旧配置）', async () => {
     makeVideoRepo(c.root, '003_test')
     const projectId = addProject(c, '003_test')
     await c.conversations.create(projectId, {

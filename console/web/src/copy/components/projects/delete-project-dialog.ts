@@ -18,7 +18,7 @@ export const deleteProjectDialogCopy = bilingual({
     retrying: '正在重试…',
     retry: '重试',
     deletePrefix: '删除「',
-    thisProject: '此工程',
+    thisProject: '此项目',
     deleteSuffix: '」？',
     permanent: '将彻底删除，无法恢复',
     checkingDots: '正在检查删除范围…',

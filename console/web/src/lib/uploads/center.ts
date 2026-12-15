@@ -65,21 +65,21 @@ if (typeof window !== 'undefined') {
   })
 }
 
-export function newThreadKey(projectId: string | null) {
-  return `new:${projectId ?? ''}`
+export function newThreadKey(projectId: string | null, generation: string | null) {
+  return `new:${projectId ?? ''}${generation ? `:${generation}` : ''}`
 }
 
-export function threadBatchIds(snapshot: UploadSnapshot, threadKey: string) {
+export function threadBatchIds(snapshot: UploadSnapshot, threadKeys: readonly string[]) {
   return snapshot.batches
     .filter((batch) => {
       const target = batchTarget(batch)
-      return target?.kind === 'thread' && target.threadKey === threadKey && batch.deviceId === snapshot.device
+      return target?.kind === 'thread' && threadKeys.includes(target.threadKey) && batch.deviceId === snapshot.device
     })
     .map((batch) => batch.id)
 }
 
-export function threadItems(snapshot: UploadSnapshot, threadKey: string): UploadSession[] {
-  return threadBatchIds(snapshot, threadKey).flatMap((id) => snapshot.items[id] ?? [])
+export function threadItems(snapshot: UploadSnapshot, threadKeys: readonly string[]): UploadSession[] {
+  return threadBatchIds(snapshot, threadKeys).flatMap((id) => snapshot.items[id] ?? [])
 }
 
 const DELIVERED_KEY = 'dfs-upload-delivered'

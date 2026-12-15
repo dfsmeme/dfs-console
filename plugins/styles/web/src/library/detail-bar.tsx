@@ -3,20 +3,18 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ArrowLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { navigate, type ViewState } from '@/lib/view-state'
+import { backToList } from '@/lib/view-state'
 import { detailBarCopy } from '../copy/library/detail-bar'
 
 export function DetailBar({
   title,
   dirty,
   status,
-  back = { page: 'wall' },
   children,
 }: {
   title: string
   dirty: boolean
   status?: ReactNode
-  back?: ViewState
   children?: ReactNode
 }) {
   const copy = useCopy(detailBarCopy)
@@ -28,7 +26,7 @@ export function DetailBar({
         variant="ghost"
         className="-ms-1.5"
         aria-label={copy.back}
-        onClick={() => void navigate(back)}
+        onClick={() => void backToList()}
         data-back
       >
         <ArrowLeft />

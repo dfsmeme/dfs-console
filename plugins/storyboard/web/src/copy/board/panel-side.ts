@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const panelSideCopy = bilingual({
   zh: {
-    actions: '本条操作',
+    actions: '本分镜操作',
     design: '设计镜头',
     insertAfter: '在后面插入',
     upPanel: '上移分镜',
@@ -13,11 +13,10 @@ export const panelSideCopy = bilingual({
     confirmDelete: '确认删除',
     remove: '删除',
     line: (value: string | number | null | undefined) => `第 ${value} 句`,
-    panel: (value: string | number | null | undefined) => `第 ${value} 条`,
     name: '名字',
-    prev: '上一条',
-    next: '下一条',
-    thisPanel: '本条',
+    prev: '上一个分镜',
+    next: '下一个分镜',
+    thisPanel: '本分镜',
     content: '内容',
     voice: '口播',
     editVoice: '修改口播',
@@ -39,7 +38,6 @@ export const panelSideCopy = bilingual({
     confirmDelete: 'Confirm delete',
     remove: 'Delete',
     line: (value: string | number | null | undefined) => `Line ${value}`,
-    panel: (value: string | number | null | undefined) => `Panel ${value}`,
     name: 'Name',
     prev: 'Previous panel',
     next: 'Next panel',

@@ -1,10 +1,14 @@
 import type {
+  CardPreview,
+  CitationSource,
   Engine,
+  FileAction,
   HostPlatform,
   Language,
   LocalizedText,
   MessageDelivery,
   PickInfo,
+  PluginManifest,
   SettingApplies,
   SettingInput,
   SettingValue,
@@ -259,11 +263,13 @@ export interface PluginStatus {
   icon: string | null
   scope: PluginScope
   sidebar: SidebarEntry | null
+  workspace?: PluginManifest['workspace']
   panel: boolean
   state: PluginState
   base: string
   viewUrl: string
   windows: PluginWindowStatus[]
+  fileActions?: FileAction[]
   reason: string | null
   logTail: string[]
 }
@@ -370,6 +376,8 @@ export type ConsoleEvent =
   | { type: 'thread'; thread: ThreadSummary }
   | { type: 'thread-deleted'; threadId: string; projectId: string }
   | { type: 'project-deleted'; projectId: string }
+  | { type: 'bookmarks'; projectId: string }
+  | { type: 'items'; projectId: string | null }
   | { type: 'settings'; settings: SettingInfo[] }
   | { type: 'providers'; providers: ProviderStatus[] }
   | { type: 'climb'; climbId: string; projectId: string; threadId: string }
@@ -651,6 +659,7 @@ export interface LastTurn {
 }
 
 export interface ThreadSummary extends ModelTraits {
+  recoveryTurnId?: string
   id: string
   projectId: string
   provider: ProviderId
@@ -781,6 +790,8 @@ export type FailureKind =
 export type FailureAction = 'settings' | 'usage'
 
 export interface AgentFailure {
+  codexInputSession?: string | null
+  recoveryFailed?: boolean
   kind: FailureKind
   retryable: boolean
   service: string | null
@@ -940,6 +951,8 @@ export interface LegacyHandoffCard {
 }
 
 export interface HandoffCard {
+  source?: CitationSource
+  preview?: CardPreview
   title: string
   text: string
   pick?: PickInfo
@@ -950,6 +963,8 @@ export interface HandoffCard {
 export type HandOffResponse = { ok: true; thread: ThreadSummary; link: string } | { ok: false; error: string }
 
 export interface HandoffCardInput {
+  source?: CitationSource
+  preview?: CardPreview
   title: string
   text: string
   pick?: PickInfo | null
@@ -971,14 +986,17 @@ export interface CreateThreadBody extends ThreadSettings, MessageInput {
   provider: ProviderId
 }
 
+export interface InputRecovery {
+  turnId: string
+  intent: 'continue' | 'message'
+}
+
 export interface SendMessageBody extends MessageInput {
+  recovery?: InputRecovery
   steer?: boolean
 }
 
-export interface SendMessageResponse {
-  thread: ThreadSummary
-  delivery: MessageDelivery
-}
+export type SendMessageResponse = { thread: ThreadSummary; delivery: MessageDelivery } | { needsInput: string }
 
 export interface PinThreadBody {
   pinned: boolean

@@ -4,6 +4,7 @@ import type {
   EffectBrief,
   InheritedStyle,
   PanelLine,
+  ShotTime,
   ShownCover,
   StoryboardAuthor,
   StoryboardMaterial,
@@ -150,6 +151,9 @@ export interface ShotRange {
   id: string
   number: number
   panels: string[]
+  voice: string
+  time: ShotTime | null
+  thumb: string | null
 }
 
 export type PanelShotsResponse = { ok: true; shots: ShotRange[] } | { ok: false; error: string }

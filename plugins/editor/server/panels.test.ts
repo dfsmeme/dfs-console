@@ -4,7 +4,7 @@ import { HostClient } from './host-client.ts'
 import { NO_PROJECT_ID, panelRoutes, STANDALONE_PANELS, storyboardPanels } from './panels.ts'
 
 const PROJECT = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
-const PANEL = { id: 'hook', name: '开场', voiceover: '第一句', visual: '桌面' }
+const PANEL = { id: 'hook', name: '开场', voiceover: '第一句', visual: '桌面', lines: [] }
 const SHOT = { id: 'shot1', number: 1, lines: ['l1'], voiceover: '第一句', panels: ['hook'], seconds: null }
 const MOTION = { id: 'm1', from: 'shot1', to: 'shot1', text: '推近' }
 const SHOT_LIST = { shots: [SHOT], motions: [MOTION], panels: [{ id: 'hook', number: 1, name: '开场' }], problem: null }
