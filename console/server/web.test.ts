@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { connectWebSocket, tempDir, writeText } from './testing.ts'
-import { buildIdOf, builtWeb, type ConsoleWeb, hasBuiltWeb } from './web.ts'
+import { buildIdOf, builtWeb, type ConsoleWeb, hasBuiltWeb, withBuildMeta } from './web.ts'
 
 const INDEX = '<!doctype html><html><head><title>工作台</title></head><body></body></html>'
 
@@ -43,6 +43,13 @@ describe('打包好的工作台界面', () => {
     expect(html).toContain(`<meta name="dfs-build" content="${buildIdOf(INDEX)}">`)
     expect(html).not.toContain('@vite/client')
     expect(web.build()).toBe(buildIdOf(INDEX))
+  })
+
+  it('入口页带上各插件的接口版本', () => {
+    expect(withBuildMeta('<html><head></head></html>', 'b1', 'assets=1;editor=2')).toBe(
+      '<html><head><meta name="dfs-build" content="b1"><meta name="dfs-plugin-api" content="assets=1;editor=2"></head></html>',
+    )
+    expect(withBuildMeta('<head>', 'b1')).toBe('<head><meta name="dfs-build" content="b1">')
   })
 
   it('页面地址都回入口页，带哈希的资源长期缓存', async () => {

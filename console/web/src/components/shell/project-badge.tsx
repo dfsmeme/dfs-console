@@ -1,6 +1,7 @@
 import { Avatar, AvatarFallback } from '@dfs/ui/components/ui/avatar'
 import { cn } from '@dfs/ui/lib/utils'
 import { FolderKanban } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import { type BadgeLook, type BadgeOf, projectBadgeLook, projectBadges } from '@/lib/project-badge'
 import { useCachedProjectList } from '@/lib/projects'
 
@@ -29,7 +30,15 @@ function listLooks(projects: readonly BadgeOf[] | undefined) {
   return looks
 }
 
-export function ProjectBadge({ project, className }: { project: BadgeProject | null; className?: string }) {
+export function ProjectBadge({
+  project,
+  className,
+  soft = false,
+}: {
+  project: BadgeProject | null
+  className?: string
+  soft?: boolean
+}) {
   const list = useCachedProjectList()
   const look = project ? projectBadgeLook(project, listLooks(list?.projects)) : null
   const label = look?.label ?? null
@@ -41,7 +50,10 @@ export function ProjectBadge({ project, className }: { project: BadgeProject | n
       className={cn('size-8 rounded-lg font-semibold text-xs', className)}
     >
       <AvatarFallback
-        className={cn(tone ? cn('text-white', BADGE_TONES[tone]) : 'border bg-background text-foreground')}
+        className={cn(
+          tone ? (soft ? 'badge-soft' : cn('text-white', BADGE_TONES[tone])) : 'border bg-background text-foreground',
+        )}
+        style={tone && soft ? ({ '--badge-tone': `var(--badge-${tone})` } as CSSProperties) : undefined}
       >
         {label ? (
           <span className={cn(label.length > 2 && 'tracking-[-0.04em]')}>{label}</span>

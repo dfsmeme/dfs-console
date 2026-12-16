@@ -19,22 +19,29 @@ import {
   answerViewRequest,
   appendComposerText,
   BAD_REQUEST_MESSAGE,
+  CITE_WAIT_MS,
   contextSummary,
   contextText,
   hostContext,
   hostContextPoster,
   inAppLink,
+  joinWorkspace,
+  leaveWorkspace,
   NOT_READY_MESSAGE,
+  noteCite,
   notifyBookmarks,
   notifyComposeSent,
   notifyModelContextSent,
+  notifyReviews,
   OPEN_NOT_READY_MESSAGE,
   registerViewHandler,
   registerViewPoster,
+  showInWorkspace,
   type ViewCompose,
   type ViewDelegate,
   type ViewMessageHandler,
   viewContextSummary,
+  workspaceOwner,
 } from './view-bridge'
 
 const request = {
@@ -479,5 +486,101 @@ describe('视图里的书签', () => {
       ['shotlist', changed([shot])],
       ['editor', changed([])],
     ])
+  })
+})
+
+describe('一个项目的工作面板交给这个项目正显示的会话', () => {
+  const W = workspaceOwner('prj_1')
+  const compose = (id: string) => ({ method: VIEW_COMPOSE, id, params: { text: '引用' } })
+  const composers = (seen: string[]) => {
+    for (const owner of [A, B])
+      unregisters.push(
+        registerViewHandler(owner, 'compose', async () => {
+          seen.push(owner)
+          return { composed: true }
+        }),
+      )
+    unregisters.push(joinWorkspace(A, W), joinWorkspace(B, W), () => leaveWorkspace(W))
+  }
+
+  it('归属是项目的，合法的视图归属，不同项目不同', () => {
+    expect(W).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(workspaceOwner('prj_2')).not.toBe(W)
+  })
+
+  it('视图交来的东西给正显示的会话，换会话以后给新的', async () => {
+    const seen: string[] = []
+    composers(seen)
+    showInWorkspace(W, A)
+    await answerViewRequest(compose('1'), W, 'storyboard')
+    showInWorkspace(W, B)
+    await answerViewRequest(compose('2'), W, 'storyboard')
+    expect(seen).toEqual([A, B])
+  })
+
+  it('从输入框发起的引用回到发起的会话，切走后迟到的结果不进别的会话', async () => {
+    const seen: string[] = []
+    composers(seen)
+    showInWorkspace(W, A)
+    noteCite(A, 'storyboard')
+    showInWorkspace(W, B)
+    await answerViewRequest(compose('1'), W, 'storyboard')
+    await answerViewRequest(compose('2'), W, 'storyboard')
+    expect(seen).toEqual([A, B])
+  })
+
+  it('过期的引用请求、别的窗口交来的不算', async () => {
+    const seen: string[] = []
+    composers(seen)
+    showInWorkspace(W, B)
+    noteCite(A, 'storyboard', Date.now() - CITE_WAIT_MS - 1)
+    await answerViewRequest(compose('1'), W, 'storyboard')
+    noteCite(A, 'storyboard')
+    await answerViewRequest(compose('2'), W, 'shotlist')
+    expect(seen).toEqual([B, B])
+  })
+
+  it('会话里点的链接由项目的工作面板打开', async () => {
+    const opened: string[] = []
+    unregisters.push(
+      registerViewHandler(W, 'open', (params) => {
+        opened.push(params.plugin)
+        return null
+      }),
+      joinWorkspace(A, W),
+    )
+    expect(await answerViewRequest({ method: VIEW_OPEN, id: 'o', params: { plugin: 'assets' } }, A)).toEqual({
+      id: 'o',
+      result: { opened: true },
+    })
+    expect(opened).toEqual(['assets'])
+  })
+
+  it('意见标记只发正显示的会话的；换过来时重新发', async () => {
+    const posted: HostMessage[] = []
+    const subscribed: string[] = []
+    unregisters.push(
+      registerViewPoster(W, 'editor', (message) => posted.push(message)),
+      joinWorkspace(A, W),
+      joinWorkspace(B, W),
+      () => leaveWorkspace(W),
+    )
+    for (const owner of [A, B])
+      unregisters.push(
+        registerViewHandler(owner, 'review', async (params) => {
+          if (params.kind === 'subscribe') subscribed.push(owner)
+          return { count: 0, limited: false }
+        }),
+      )
+    showInWorkspace(W, A)
+    notifyReviews(B, [])
+    expect(posted).toEqual([])
+    notifyReviews(A, [])
+    expect(posted).toHaveLength(1)
+    showInWorkspace(W, B)
+    showInWorkspace(W, B)
+    expect(subscribed).toEqual([A, B])
+    notifyComposeSent(B, 'h', 'thr_b')
+    expect(posted).toHaveLength(2)
   })
 })

@@ -2,8 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const attentionCopy = bilingual({
   zh: {
-    waitingMany: (waiting: string | number | null | undefined) => `● 等待回应 (${waiting}) · `,
-    waitingOne: '● 等待回应 · ',
     waiting: '等待回应',
     question: '待回答',
     runCommand: (command: string | number | null | undefined) => `等待批准：运行 ${command}`,
@@ -13,8 +11,6 @@ export const attentionCopy = bilingual({
     turnDone: '这一轮已完成',
   },
   en: {
-    waitingMany: (waiting: string | number | null | undefined) => `● Waiting (${waiting}) · `,
-    waitingOne: '● Waiting · ',
     waiting: 'Waiting for reply',
     question: 'Waiting for an answer',
     runCommand: (command: string | number | null | undefined) => `Waiting for approval: run ${command}`,

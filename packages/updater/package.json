@@ -1,0 +1,24 @@
+{
+  "name": "@dfs/updater",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "dev": "vitest",
+    "lint": "biome check . && node ../../scripts/check-comments.ts . && node ../../scripts/check-copy.ts .",
+    "typecheck": "tsc -b",
+    "build": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dfs/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

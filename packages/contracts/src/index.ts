@@ -529,3 +529,4 @@ export {
   viewParamsQuery,
   viewRequestId,
 } from './view.ts'
+export { PLUGIN_WORK_KINDS, PluginWork, PluginWorkKind, parsePluginWork } from './work.ts'

@@ -1,18 +1,21 @@
 import { copyOf } from '@dfs/contracts'
 import { useEffect, useState } from 'react'
-import type { LastReply, PendingApprovalView, ThreadSummary } from '../../../shared/api'
+import type { ApprovalRequest, LastReply, PendingApprovalView, ThreadSummary } from '../../../shared/api'
+import { firstSentence } from '../../../shared/first-sentence'
 import { needsYouCopy } from '../copy/lib/needs-you'
 import { api } from './api'
-import { NOTICE_LIMIT, waitingLead } from './attention'
+import { clip, finishedLead, shownCommand } from './attention'
 import { failureText } from './error-text'
 import type { NeedsKind } from './needs-you'
 
-const cache = new Map<string, string>()
+export type InboxState = 'question' | 'approval' | 'waiting' | 'failed' | 'unseen'
 
-function clip(text: string) {
-  const line = text.replace(/\s+/g, ' ').trim()
-  return line.length > NOTICE_LIMIT ? `${line.slice(0, NOTICE_LIMIT - 1)}…` : line
+export interface InboxNote {
+  state: InboxState
+  text: string
 }
+
+const cache = new Map<string, InboxNote>()
 
 export function failedReason(thread: Pick<ThreadSummary, 'lastTurn'>) {
   const last = thread.lastTurn
@@ -20,8 +23,27 @@ export function failedReason(thread: Pick<ThreadSummary, 'lastTurn'>) {
   return text.split('\n')[0] ?? text
 }
 
-export function finishedReason(lead: string | null) {
-  return lead ? copyOf(needsYouCopy).doneWith(clip(lead)) : copyOf(needsYouCopy).done
+export function waitingNote(request: ApprovalRequest | null): InboxNote {
+  const tx = copyOf(needsYouCopy)
+  if (!request) return { state: 'waiting', text: '' }
+  switch (request.kind) {
+    case 'question': {
+      const first = request.questions[0]
+      return { state: 'question', text: clip(first ? firstSentence(first.question) || first.header : '') }
+    }
+    case 'command':
+      return { state: 'approval', text: clip(tx.runCommand(shownCommand(request.command))) }
+    case 'file_change':
+      return { state: 'approval', text: tx.editFiles(request.changes.length) }
+    case 'tool':
+      return { state: 'approval', text: clip(tx.toolUse(request.name)) }
+    case 'permissions':
+      return { state: 'approval', text: clip(request.permissions) }
+  }
+}
+
+export function finishedNote(lead: string | null): InboxNote {
+  return { state: 'unseen', text: finishedLead(lead) }
 }
 
 function reasonKey(thread: ThreadSummary, kind: NeedsKind) {
@@ -30,31 +52,31 @@ function reasonKey(thread: ThreadSummary, kind: NeedsKind) {
   return null
 }
 
-async function fetchReason(threadId: string, kind: NeedsKind) {
+async function fetchNote(threadId: string, kind: NeedsKind) {
   const id = encodeURIComponent(threadId)
   if (kind === 'waiting') {
     const pending = await api<PendingApprovalView[]>(`/api/threads/${id}/approvals`).catch(() => [])
-    return waitingLead(pending[0]?.request ?? null)
+    return waitingNote(pending[0]?.request ?? null)
   }
   const reply = await api<LastReply>(`/api/threads/${id}/last-reply`).catch(() => null)
-  return finishedReason(reply?.lead ?? null)
+  return finishedNote(reply?.lead ?? null)
 }
 
-export function useNeedsReason(thread: ThreadSummary, kind: NeedsKind) {
+export function useInboxNote(thread: ThreadSummary, kind: NeedsKind): InboxNote | null {
   const key = reasonKey(thread, kind)
-  const [loaded, setLoaded] = useState<{ key: string; text: string } | null>(null)
+  const [loaded, setLoaded] = useState<{ key: string; note: InboxNote } | null>(null)
   useEffect(() => {
     if (!key || cache.has(key)) return
     let live = true
-    void fetchReason(thread.id, kind).then((text) => {
-      cache.set(key, text)
-      if (live) setLoaded({ key, text })
+    void fetchNote(thread.id, kind).then((note) => {
+      cache.set(key, note)
+      if (live) setLoaded({ key, note })
     })
     return () => {
       live = false
     }
   }, [key, thread.id, kind])
-  if (kind === 'failed') return failedReason(thread)
-  if (!key) return ''
-  return cache.get(key) ?? (loaded?.key === key ? loaded.text : '')
+  if (kind === 'failed') return { state: 'failed', text: failedReason(thread) }
+  if (!key) return null
+  return cache.get(key) ?? (loaded?.key === key ? loaded.note : null)
 }

@@ -430,3 +430,5 @@ export type ServerEvent = { type: 'styles'; revision: number } | { type: 'effect
 export type ProjectStyleResponse =
   | { ok: true; state: MainStyleState; project: Pick<UsingProject, 'name' | 'dir'> | null }
   | { ok: false; error: string; project: Pick<UsingProject, 'name' | 'dir'> | null }
+
+export const PLUGIN_API_VERSION = 1

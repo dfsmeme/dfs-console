@@ -117,6 +117,23 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const OPTIONS = { path: '/p/plugins/editor/api/events', healthPath: '/p/plugins/editor/api/health' }
 
 describe('事件流的 WebSocket', () => {
+  it('收到的消息能经同一条连接回话；连接换了就不再回到旧的上', async () => {
+    const { env, sockets, fireTimer } = fakeEnv()
+    const replies: ((answer: unknown) => void)[] = []
+    openEventSocket({ ...OPTIONS, requests: false, onMessage: (_message, reply) => replies.push(reply) }, env)
+    sockets[0]?.open()
+    sockets[0]?.deliver({ type: 'unsaved-query', id: 1 })
+    replies[0]?.({ type: 'unsaved', id: 1, unsaved: false })
+    expect(sockets[0]?.sent).toEqual(['{"type":"unsaved","id":1,"unsaved":false}'])
+    sockets[0]?.drop()
+    await settle()
+    fireTimer()
+    sockets[1]?.open()
+    replies[0]?.({ type: 'unsaved', id: 1, unsaved: true })
+    expect(sockets[0]?.sent).toHaveLength(1)
+    expect(sockets[1]?.sent).toEqual([])
+  })
+
   it('断线后重连，收到服务端重发的当前状态', async () => {
     const { env, sockets, fireTimer } = fakeEnv()
     const received: unknown[] = []
@@ -468,12 +485,14 @@ describe('页面自己判断连接死了没有', () => {
       fake.sockets[1]?.open()
       const init = { method: 'POST', body: '{"text":"你好"}' }
       const sent = requests.fetchThroughEvents('/p/plugins/editor/api/send', init)
-      expect(JSON.parse(fake.sockets[1]?.sent[0] ?? '')).toEqual({
+      const message = JSON.parse(fake.sockets[1]?.sent[0] ?? '')
+      expect(message).toMatchObject({
         $request: 1,
         method: 'POST',
         path: '/p/plugins/editor/api/send',
         body: '{"text":"你好"}',
       })
+      expect(Object.keys(message.headers)).toEqual(['x-dfs-write-id'])
       fake.sockets[1]?.deliver({ $reply: 1, status: 200, type: 'application/json', body: '{"ok":true}' })
       expect(await (await sent).json()).toEqual({ ok: true })
       await requests.fetchThroughEvents('/p/plugins/editor/api/send', { method: 'POST', body: 'x'.repeat(2 << 20) })

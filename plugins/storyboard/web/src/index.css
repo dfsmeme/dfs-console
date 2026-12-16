@@ -92,6 +92,49 @@ html {
     line-height: 22px;
   }
 }
+.panel-table {
+  --row-stripe: color-mix(in srgb, var(--foreground) 3.5%, transparent);
+  --row-hover: color-mix(in srgb, var(--foreground) 6.5%, transparent);
+  --row-selected: color-mix(in srgb, var(--primary) 8.5%, transparent);
+  --row-current: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --row-rule: color-mix(in srgb, var(--foreground) 15%, transparent);
+  --row-rule-inset: 12px;
+}
+.dark .panel-table {
+  --row-stripe: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --row-hover: color-mix(in srgb, var(--foreground) 8.5%, transparent);
+  --row-selected: color-mix(in srgb, var(--primary) 10%, transparent);
+  --row-current: color-mix(in srgb, var(--foreground) 12.5%, transparent);
+  --row-rule: color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+.panel-table:not([data-read]) .panel-row[data-stripe] {
+  background: var(--row-stripe);
+}
+@media (hover: hover) {
+  .panel-table:not([data-read]) .panel-row:hover {
+    background: var(--row-hover);
+  }
+}
+.panel-table:not([data-read]) .panel-row[data-selected] {
+  background: var(--row-selected);
+}
+.panel-table:not([data-read]) .panel-row[data-focused] {
+  background: var(--row-current);
+}
+.panel-table:not([data-read]) .panel-row + .panel-row::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--row-rule-inset);
+  top: -1.5px;
+  height: 1px;
+  background: var(--row-rule);
+  pointer-events: none;
+}
+@container (width < 700px) {
+  .panel-table .panel-row {
+    --row-rule-inset: 8px;
+  }
+}
 [data-read] :is(.panel-head, [data-testid="row-full"], [data-testid="group-missing"]) {
   display: none;
 }

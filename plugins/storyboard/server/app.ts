@@ -17,6 +17,7 @@ import {
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { itemsRoute } from '@dfs/plugin-server/items'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import type {
   FilesResponse,
@@ -49,6 +50,7 @@ export interface AppDeps {
   climbs?: ClimbProposals | null
   shotList?: ShotListClient | null
   base?: string
+  work?: WorkTracker
 }
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
@@ -137,11 +139,20 @@ function climbRoutes(climbs: ClimbProposals | null) {
 const SEEN_LIMIT = 2000
 const SHOT_VOICE_CHARS = 200
 
-export function createApp({ service, library, media, climbs = null, shotList = null }: AppDeps) {
+export function createApp({
+  service,
+  library,
+  media,
+  climbs = null,
+  shotList = null,
+  work = new WorkTracker(),
+}: AppDeps) {
   const reply = (body: WriteResponse) => Response.json(body, { headers: NO_CACHE })
   return new Hono()
     .basePath('/api')
     .use(agentLanguageMiddleware)
+    .use(work.writes('/api/work'))
+    .get('/work', work.route())
     .get('/health', (c) => c.json({ ok: true }, 200, NO_CACHE))
     .post('/items', itemsRoute(new StoryboardItems(service)))
     .post('/host-events', async (c) => {

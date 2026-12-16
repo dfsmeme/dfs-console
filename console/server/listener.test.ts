@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { createServer as createNetServer, type Socket } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { directAccessOf } from './http-server.ts'
-import { ConsoleListener, directOrigins, LAN_HOST, LOCAL_HOST } from './listener.ts'
+import { ConsoleListener, directOrigins, isHostRequest, LAN_HOST, LOCAL_HOST } from './listener.ts'
 
 function freePort() {
   return new Promise<number>((resolvePort) => {
@@ -115,5 +115,19 @@ describe('从内网直连来的请求', () => {
     expect(directAccessOf(request('192.168.1.9', 'Mozilla/5.0 Electron/45.4.1 DFSConsoleClient/0.1.0'))).toBe('client')
     expect(directAccessOf(request('192.168.1.9', 'Mozilla/5.0 Chrome/142'))).toBe('browser')
     expect(directAccessOf(request('100.100.1.1'))).toBe('browser')
+  })
+})
+
+describe('请求是不是主机本机发的', () => {
+  const req = (remoteAddress: string, headers: Record<string, string>) => ({ socket: { remoteAddress }, headers })
+  it('本机地址、本机的 Host、没有转发头才算；经 tailscale serve 转来的不算', () => {
+    expect(isHostRequest(req('127.0.0.1', { host: '127.0.0.1:9010' }))).toBe(true)
+    expect(isHostRequest(req('::1', { host: 'localhost:9010' }))).toBe(true)
+    expect(isHostRequest(req('100.64.0.2', { host: '127.0.0.1:9010' }))).toBe(false)
+    expect(isHostRequest(req('127.0.0.1', { host: 'tim01.example.ts.net', 'x-forwarded-for': '100.64.0.2' }))).toBe(
+      false,
+    )
+    expect(isHostRequest(req('127.0.0.1', { host: '127.0.0.1:9010', 'x-forwarded-for': '100.64.0.2' }))).toBe(false)
+    expect(isHostRequest(req('127.0.0.1', { host: 'tim01.example.ts.net' }))).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
 {
   "id": "editor",
+  "apiVersion": 1,
   "name": {
     "zh": "剪辑",
     "en": "Editor"
@@ -21,6 +22,7 @@
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "work": "api/work",
   "events": {
     "path": "api/host-events"
   },

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -18,8 +19,10 @@ import {
   stripBase,
   viteAllowList,
 } from '@dfs/plugin-server/routing'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
+import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { Blobs } from './blobs.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom } from './config.ts'
@@ -41,6 +44,8 @@ import { ProjectStyle } from './project-style.ts'
 import { Shelf } from './shelf.ts'
 import { Stages } from './stages.ts'
 import { StyleUses } from './uses.ts'
+
+const writes = new WriteGuard({ name: 'styles', api: PLUGIN_API_VERSION })
 
 const listenHost = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -108,6 +113,8 @@ const effects = new EffectService({
   media: new Media({ cacheDir: path.join(cacheDir, EFFECTS_DIR), blobs: effectBlobs }),
   cacheDir,
 })
+const work = new WorkTracker()
+work.add(() => (effects.trying ? ['trial'] : []))
 
 const shelf = new Shelf({ db, library, drafts, effects: effectLibrary, uses })
 
@@ -131,6 +138,7 @@ const handleApi = getRequestListener(
     projectStyle: new ProjectStyle(host),
     media,
     effects,
+    work,
     ...(auth.mode === 'hosted' ? { threads: origins } : {}),
   }).fetch,
 )
@@ -193,7 +201,7 @@ httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
   if (inner === null) return vite ? vite.middlewares(req, res) : sendText(res, 404, 'not found')
   if (isUnder(inner, 'api')) {
     req.url = inner
-    handleApi(req, res)
+    writes.handle(req, res, () => handleApi(req, res))
     return
   }
   if (isUnder(inner, MCP_PATH)) {

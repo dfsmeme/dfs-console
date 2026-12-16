@@ -2,9 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { Duplex } from 'node:stream'
 import { acceptLanguageOf, copyOf, type Language, PLUGIN_DEVICE_HEADER, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
 import { isClientUserAgent } from '@dfs/contracts/desktop'
+import { maintenanceText, sendMaintenance, WriteGuard } from '@dfs/contracts/write-guard'
 import { getRequestListener } from '@hono/node-server'
 import type { Hono } from 'hono'
 import type { ConsoleAddress } from '../shared/api.ts'
+import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import type { AppEnv } from './app.ts'
 import { compressResponses } from './compression.ts'
 import type { Connections } from './connections.ts'
@@ -14,7 +16,8 @@ import type { Database } from './db.ts'
 import { type Device, findDeviceBySession, TOUCH_INTERVAL_MS, touchDevice } from './devices.ts'
 import { type EventSockets, eventRouteOf } from './event-sockets.ts'
 import { type GatePages, lockedPage } from './gate-page.ts'
-import { isLoopbackRequest } from './listener.ts'
+import { type IdleCheck, isWriteMethod } from './idle.ts'
+import { isHostRequest, isLoopbackRequest } from './listener.ts'
 import { isOriginAllowed, needsOriginCheck } from './origin.ts'
 import { type AgentTools, isAgentPath } from './plugins/agent-tools.ts'
 import type { PluginHost } from './plugins/host.ts'
@@ -45,7 +48,10 @@ export interface ConsoleServerDeps {
   hostItemsChanged?: HostApiDeps['itemsChanged']
   hostItemUses?: HostApiDeps['itemUses']
   hostHandOff?: HostApiDeps['handOff']
+  activity?: Pick<IdleCheck, 'beginWrite'> | null
+  maintenance?: { readonly locked: boolean } | null
   now?: () => number
+  writes?: WriteGuard
 }
 
 function pathnameOf(req: IncomingMessage) {
@@ -59,6 +65,8 @@ function pathnameOf(req: IncomingMessage) {
 function pathOf(url: string | undefined) {
   return (url ?? '').split('?', 1)[0]
 }
+
+const ACTIVITY_PATH = '/api/activity'
 
 function isApi(pathname: string) {
   return pathname === '/api' || pathname.startsWith('/api/')
@@ -86,10 +94,12 @@ function send(res: ServerResponse, status: number, type: string, body: string) {
   res.end(body)
 }
 
-function rejectUpgrade(socket: Duplex, status: 401 | 403, reason: string) {
+const UPGRADE_STATUS = { 401: 'Unauthorized', 403: 'Forbidden', 503: 'Service Unavailable' } as const
+
+function rejectUpgrade(socket: Duplex, status: keyof typeof UPGRADE_STATUS, reason: string) {
   const body = Buffer.from(reason)
   socket.end(
-    `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : 'Forbidden'}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\n\r\n${reason}`,
+    `HTTP/1.1 ${status} ${UPGRADE_STATUS[status]}\r\nConnection: close\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\n\r\n${reason}`,
   )
 }
 
@@ -126,13 +136,16 @@ export function createConsoleServer({
   hostItemsChanged,
   hostItemUses,
   hostHandOff,
+  activity = null,
+  maintenance = null,
   now = Date.now,
+  writes = new WriteGuard({ name: 'console', api: CONSOLE_API_VERSION }),
 }: ConsoleServerDeps) {
   const server = createServer()
   const devices = new WeakMap<object, Device>()
   const grants = new SandboxGrants(db, now)
   const handleApi = getRequestListener((request, env) =>
-    app.fetch(request, { device: devices.get(env.incoming) ?? null }),
+    app.fetch(request, { device: devices.get(env.incoming) ?? null, onHost: isHostRequest(env.incoming) }),
   )
 
   const authenticate = (req: IncomingMessage) => {
@@ -248,7 +261,13 @@ export function createConsoleServer({
     if (!session) return unauthorized(req, res, pathname)
     refresh(req, res, session.device, session.token)
     devices.set(req, session.device)
-    if (isApi(pathname)) return handleApi(req, res)
+    if (maintenance?.locked && isWriteMethod(req.method) && pathname !== ACTIVITY_PATH) {
+      req.resume()
+      return sendMaintenance(res)
+    }
+    if (activity && isWriteMethod(req.method)) res.once('close', activity.beginWrite())
+    if (pathname === ACTIVITY_PATH) return handleApi(req, res)
+    if (isApi(pathname)) return writes.handle(req, res, () => handleApi(req, res))
     if (isPluginPath(pathname)) return proxyToPlugin(req, res, pathname, session.device.id)
     web.handle(req, res)
   })
@@ -266,6 +285,7 @@ export function createConsoleServer({
     if (eventRoute) return eventSockets.upgrade(req, socket, head, eventRoute)
     const pathname = pathnameOf(req)
     if (isPluginPath(pathname)) {
+      if (maintenance?.locked) return rejectUpgrade(socket, 503, maintenanceText())
       const route = parsePluginPath(pathname)
       const target =
         route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)

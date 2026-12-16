@@ -11,6 +11,7 @@ import {
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { itemsRoute } from '@dfs/plugin-server/items'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import type { FilesResponse, SnapshotBox, SnapshotResponse, VersionsResponse, WriteResponse } from '../shared/api.ts'
 import { appCopy } from './copy/app.ts'
@@ -35,6 +36,7 @@ export interface AppDeps {
   media: Media
   thumbs: FrameThumbs
   base?: string
+  work?: WorkTracker
 }
 
 async function jsonBody(request: Request): Promise<Record<string, unknown>> {
@@ -94,11 +96,13 @@ function boxesOf(value: unknown): SnapshotBox[] {
 
 const SEEN_LIMIT = 2000
 
-export function createApp({ service, library, media, thumbs, base = '/' }: AppDeps) {
+export function createApp({ service, library, media, thumbs, base = '/', work = new WorkTracker() }: AppDeps) {
   const reply = (body: WriteResponse) => Response.json(body, { headers: NO_CACHE })
   return new Hono()
     .basePath('/api')
     .use(agentLanguageMiddleware)
+    .use(work.writes('/api/work'))
+    .get('/work', work.route())
     .get('/health', (c) => c.json({ ok: true }, 200, NO_CACHE))
     .post('/items', itemsRoute(new ShotItems(service)))
     .post('/host-events', async (c) => {

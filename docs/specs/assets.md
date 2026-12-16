@@ -40,7 +40,7 @@
 |---|---|
 | `POST upload-batches` | `{target, projectId, folder, backend, items:[{name, size, type, lastModified, folderPath, head, tail}]}`，一次最多 500 条。每条按指纹找没传完的会话：有就并进这一批（收到的字节留着），没有就建 `queued`。回 `{batch, items:[{id, state, offset, assetId, duplicate}]}`，顺序同请求 |
 | `POST upload-batches/:id/items` | 往批次里追加条目（同上），文件夹大时分几次登记 |
-| `GET upload-batches` | 没完的批次和 24 小时内完成、没清除的；每批带计数（总数、已传、内容已有、失败、等待、暂停）、字节（总的、已收的）、服务端测的速度、设备 ID |
+| `GET upload-batches` | 没完的批次、带过期条目的和 24 小时内完成、没清除的；每批带计数（总数、已传、内容已有、失败、等待、暂停、过期）、字节（总的、已收的）、服务端测的速度、设备 ID |
 | `GET upload-batches/:id/items?cursor=&limit=` | 分页的条目，按 `ordinal` |
 | `POST upload-batches/:id/pause` `resume` `cancel` `retry` | 整批暂停、继续、取消（没传完的删掉 `.part` 和会话，传完的留着；一条不剩就删批次）、重试失败的 |
 | `POST upload-batches/clear` | 清除已完成的批次（只删记录，素材不动） |
@@ -56,7 +56,7 @@
 - **进度以服务端为准**：事件流推 `uploads-changed`（`{batchId}` 加这一批的计数、字节、速度，每批每秒最多一次；批次建、删、改状态时也推）和 `upload-item`（`{id, batchId, state, offset, error, assetId, duplicate}`，条目状态变了推，传完的带素材）。速度是最近 20 秒追加的字节除以时间
 - **传文件夹**（0073）：每个文件带文件夹里的路径 `folderPath`，从所选文件夹自己的名字算起（如 `录屏/01_导入.mp4`），点开头的文件和文件夹跳过；段之间用 `/`，至少两段，最后一段是文件名，不能有空段、`.`、`..`、`\` 和控制字符，最长 1024 字，不对就不收。浏览器按 `webkitRelativePath` 或 `webkitGetAsEntry` 一层层读（`packages/ui` 的 `pick-files`），桌面客户端由主进程遍历，规则相同。它算进指纹（同名文件在不同文件夹里各传各的）；收尾时记进素材的 `folder_path`，猜种类时当作所在目录；内容已有时，已有的素材没记过路径就补上。上传本身只进素材库，不往哪个工程里放
 - 指纹：名字、大小、`lastModified`、项目、`folderPath`、头尾各至多 16 KB 的样本；别的项目里传的、样本不一样的同名文件各传各的。桌面客户端的 `lastModified` 取 `Math.trunc(mtimeMs)`，和浏览器的 File 一样，浏览器开了头的换到客户端也接得上
-- 7 天没动的会话（含没开始的 `queued`）启动时清掉；批次里一条不剩就删批次。没有批次的旧会话迁移时并成一批"早先的上传"
+- 7 天没动的会话（含没开始的 `queued`）启动时和之后每小时清掉：在批次里没传完的删掉 `.part`、记成过期（`expired_at`，状态 `failed`、`expired: true`，计数单列 `expired`，不算失败、不能重试、不被认领），批次照常列出，"清除已完成"或取消时删掉，再过 7 天自己删；传完的、过期的、不在批次里的直接删。批次里一条不剩就删批次。没有批次的旧会话迁移时并成一批"早先的上传"
 - 经工作台转发时请求体边收边转（`specs/console.md` 的"插件宿主"），几 GB 也不经内存
 
 ## 媒体信息和种类

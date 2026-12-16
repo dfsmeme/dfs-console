@@ -12,7 +12,7 @@ export const mcpText = bilingual({
     k35: (engineProjectName: unknown) =>
       `项目的工程（做样片和成片的那份，读自 .dfs/project.json）是 ${engineProjectName}。`,
     k34: (noEngineName: unknown, problem: unknown) =>
-      `${noEngineName}：${problem}。动手写样片、成片前请负责人在剪辑里指定工程目录，不自己建、不自己挑。`,
+      `${noEngineName}：${problem}。动手写样片、成片前请负责人在时间线里指定项目目录，不自己建、不自己挑。`,
     k33: (maxImageSide: unknown) =>
       `把项目的工程（Remotion 或 HyperFrames）某几刻的画面渲染成图片返回（JPEG，长边 ${maxImageSide} 像素），用来自己检查画面：文字有没有被挡住、有没有出画、改动生效没有。`,
     k32: '渲染的是磁盘上现在的代码，改完文件直接调用，不用等预览刷新；在爬坡工作树里的对话截的是工作树里的那一份。',
@@ -61,7 +61,7 @@ export const mcpText = bilingual({
     k35: (engineProjectName: unknown) =>
       `The project's engine project (the one the sample and the final video are built in, read from .dfs/project.json) is ${engineProjectName}.`,
     k34: (noEngineName: unknown, problem: unknown) =>
-      `${noEngineName}: ${problem}. Before writing the sample or the final video, ask the user to set the engine project folder in the editor; do not create or pick one yourself.`,
+      `${noEngineName}: ${problem}. Before writing the sample or the final video, ask the user to choose the project folder in the timeline; do not create or pick one yourself.`,
     k33: (maxImageSide: unknown) =>
       `Renders the project's engine project (Remotion or HyperFrames) at a few moments and returns the images (JPEG, long side ${maxImageSide} px), so you can check the frames yourself: whether text is covered, whether anything is out of frame, whether your change took effect.`,
     k32: " It renders the code on disk now, so call it right after editing files without waiting for the preview to refresh; chats in a hill climb worktree grab that worktree's copy.",

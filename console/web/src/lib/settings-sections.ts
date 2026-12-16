@@ -5,8 +5,12 @@ import {
   type ProviderStatus,
   type SettingInfo,
   type SettingsSnapshot,
+  UPDATES_SECTION,
 } from '../../../shared/api'
 import { RELEASE_BUILD } from '../../../shared/edition'
+
+export { UPDATES_SECTION }
+
 import { settingsSectionsCopy } from '../copy/lib/settings-sections'
 
 export type SettingsPanelKind =
@@ -49,7 +53,6 @@ function groupId(heading: string) {
 
 export const PROVIDERS_SECTION = 'providers'
 export const AGENT_INSTRUCTIONS_SECTION = 'agent-instructions'
-export const UPDATES_SECTION = 'updates'
 
 const PROVIDER_TITLES: Record<ProviderId, string> = {
   claude: 'Claude',
@@ -62,7 +65,7 @@ export function providerSectionId(provider: ProviderId) {
   return `${PROVIDERS_SECTION}/${provider}`
 }
 
-const builtIn = (): SettingsSectionEntry[] => [
+const builtIn = (updates: boolean): SettingsSectionEntry[] => [
   {
     id: 'general',
     title: copyOf(settingsSectionsCopy).general,
@@ -77,7 +80,7 @@ const builtIn = (): SettingsSectionEntry[] => [
     panel: 'onboarding',
     problem: null,
   },
-  ...(RELEASE_BUILD
+  ...(updates
     ? [
         {
           id: UPDATES_SECTION,
@@ -146,7 +149,8 @@ export function settingsSections(snapshot: SettingsSnapshot | null): SettingsSec
         icon: section.icon ?? null,
       }),
     )
-  return [...builtIn(), ...declared]
+  const updates = RELEASE_BUILD || Boolean(snapshot?.sections.some((section) => section.id === UPDATES_SECTION))
+  return [...builtIn(updates), ...declared]
 }
 
 export interface PendingSettingsGroup {

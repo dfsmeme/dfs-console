@@ -38,6 +38,16 @@
   --badge-6: color-mix(in oklab, var(--color-yellow-800) 70%, var(--color-stone-600));
 }
 
+.badge-soft {
+  color: color-mix(in oklab, var(--badge-tone), var(--foreground) 18%);
+  background: color-mix(in oklab, var(--badge-tone) 12%, var(--popover));
+}
+
+.dark .badge-soft {
+  color: color-mix(in oklab, var(--badge-tone), white 66%);
+  background: color-mix(in oklab, var(--badge-tone) 32%, var(--popover));
+}
+
 @utility shimmer-text {
   background-image: linear-gradient(
     90deg,
@@ -163,5 +173,8 @@
   [data-view-slot] [data-shared-bar] iframe {
     border-start-start-radius: 0;
     border-start-end-radius: 0;
+  }
+  [data-view-slot] iframe:fullscreen {
+    border-radius: 0;
   }
 }

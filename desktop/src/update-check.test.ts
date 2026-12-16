@@ -1,8 +1,8 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UpdateState } from '@dfs/contracts/desktop'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   attentionOf,
   BACKOFF_MS,
@@ -12,28 +12,48 @@ import {
   parseRecord,
   rateLimitOf,
   readRecord,
-  releasesPageOf,
   startupCheckAt,
-} from './update-check.ts'
-import { type Fetch, fetchLatest, Updater, type UpdaterOptions, updateMenuLabel } from './updates.ts'
+} from '@dfs/updater/check-record'
+import type { Fetch } from '@dfs/updater/download'
+import { publicKeyOf, trustedKey } from '@dfs/updater/envelope'
+import type { Updater } from '@dfs/updater/updater'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildManifest, latestPageOf, signManifest, type UpdateManifest } from './update-manifest.ts'
+import { type DesktopUpdaterOptions, desktopUpdater, fetchManifest, updateMenuLabel } from './updates.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const T0 = Date.UTC(2026, 11, 15, 8, 0, 0)
-const FEED = 'https://api.github.com/repos/dfsmeme/dfs-console/releases/latest'
+const FEED = 'https://github.com/dfsmeme/dfs-console/releases/latest/download/update-v1.json'
+const { privateKey } = generateKeyPairSync('ed25519')
+const KEYS = [trustedKey(publicKeyOf(privateKey))]
 
 type Reply = () => Response | Promise<Response>
 
-const RELEASE = {
-  tag_name: 'v0.5.0',
-  html_url: 'https://github.com/dfsmeme/dfs-console/releases/tag/v0.5.0',
-  body: '改了什么',
-  published_at: '2026-12-14T00:00:00Z',
-  assets: [],
+function manifestOf(patch: Partial<UpdateManifest> = {}): UpdateManifest {
+  const version = patch.version ?? '0.5.0'
+  return {
+    ...buildManifest({
+      feed: FEED,
+      version,
+      sequence: 1,
+      issuedAt: new Date(T0 - HOUR),
+      notes: '改了什么',
+      publishedAt: '2026-12-14T00:00:00.000Z',
+      migrationNote: null,
+      files: [{ name: `dfs-console-${version}-release-x64.dmg`, size: 10, sha256: '0'.repeat(64) }],
+    }),
+    ...patch,
+  }
 }
 
-function ok(body: unknown = RELEASE): Reply {
-  return () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+function signed(payload: unknown): Reply {
+  const text = signManifest(payload as UpdateManifest, [privateKey])
+  return () => new Response(text, { status: 200, headers: { 'content-type': 'application/octet-stream' } })
+}
+
+function ok(patch: Partial<UpdateManifest> = {}): Reply {
+  return signed(manifestOf(patch))
 }
 
 function status(code: number, headers: Record<string, string> = {}, body = ''): Reply {
@@ -55,14 +75,16 @@ const fakeFetch: Fetch = async () => {
   return reply()
 }
 
-function make(patch: Partial<UpdaterOptions> = {}) {
+function make(patch: Partial<DesktopUpdaterOptions> = {}) {
   const states: UpdateState[] = []
-  const updater = new Updater({
+  const updater = desktopUpdater({
     current: '0.4.0',
     feed: FEED,
     platform: 'mac',
     arch: 'x64',
     install: 'download',
+    kind: 'dmg',
+    keys: KEYS,
     dir: join(dir, 'updates'),
     fetch: fakeFetch,
     store,
@@ -97,7 +119,7 @@ describe('分清失败的种类', () => {
   async function failureOf(r: Reply) {
     reply = r
     try {
-      await fetchLatest(fakeFetch, FEED)
+      await fetchManifest({ fetch: fakeFetch, feed: FEED, keys: KEYS, current: '0.4.0', seen: null })
     } catch (error) {
       return error as {
         kind: string
@@ -154,8 +176,12 @@ describe('分清失败的种类', () => {
       kind: 'bad-content',
       reason: '不是 JSON',
     })
-    expect(await failureOf(ok({ message: 'hi' }))).toMatchObject({ kind: 'bad-content', reason: '没有版本号' })
-    expect(await failureOf(ok({ tag_name: 'latest' }))).toMatchObject({ kind: 'bad-content' })
+    expect(await failureOf(signed({ message: 'hi' }))).toMatchObject({ kind: 'bad-content', reason: 'schema 不对' })
+    expect(await failureOf(ok({ version: 'latest' }))).toMatchObject({ kind: 'bad-content', reason: 'version 不对' })
+    expect(await failureOf(() => new Response('{"message":"Not Found"}'))).toMatchObject({
+      kind: 'bad-content',
+      reason: '不是版本清单',
+    })
   })
 
   it('限流的等待时间：没给、给了过去的时间都当没给', () => {
@@ -318,7 +344,7 @@ describe('失败以后', () => {
     const { updater } = make()
     await updater.check({ manual: true })
     expect(updater.state).toMatchObject({ status: 'available', release: { version: '0.5.0', notes: '改了什么' } })
-    for (const r of [status(403), status(429), status(404), offline, status(502), ok({})]) {
+    for (const r of [status(403), status(429), status(404), offline, status(502), () => new Response('{}')]) {
       reply = r
       await advance(5 * MINUTE)
       const blockedUntil = updater.state.check.blockedUntil
@@ -332,7 +358,7 @@ describe('失败以后', () => {
   })
 
   it('已是最新后失败：状态不是已是最新，是失败', async () => {
-    reply = ok({ ...RELEASE, tag_name: 'v0.4.0' })
+    reply = ok({ version: '0.4.0' })
     const { updater } = make()
     await updater.check({ manual: true })
     expect(updater.state.status).toBe('none')
@@ -421,8 +447,8 @@ describe('Windows 走同一套', () => {
 })
 
 it('手动下载打开发布页，不调接口', () => {
-  expect(releasesPageOf(FEED)).toBe('https://github.com/dfsmeme/dfs-console/releases/latest')
-  expect(releasesPageOf('http://127.0.0.1:9013/repos/x/y/releases/latest')).toBe(
-    'http://127.0.0.1:9013/releases/latest',
+  expect(latestPageOf(FEED)).toBe('https://github.com/dfsmeme/dfs-console/releases/latest')
+  expect(latestPageOf('http://127.0.0.1:9013/x/y/releases/latest/download/update-v1.json')).toBe(
+    'http://127.0.0.1:9013/x/y/releases/latest',
   )
 })

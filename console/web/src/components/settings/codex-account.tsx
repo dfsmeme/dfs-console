@@ -1,6 +1,7 @@
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
+import { Input } from '@dfs/ui/components/ui/input'
 import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { cn } from '@dfs/ui/lib/utils'
@@ -265,12 +266,71 @@ function MethodRow({ method, action }: { method: CodexAuthMethod | null; action:
   )
 }
 
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
+
+export function onHostBrowser(hostname: string) {
+  return LOOPBACK.has(hostname)
+}
+
+function PasteRow() {
+  const copy = useCopy(codexAccountCopy)
+  const action = useAction()
+  const [text, setText] = useState('')
+  const submit = () => {
+    const url = text.trim()
+    if (!url) return
+    void action.run('paste', async () => {
+      const result = await act(`${LOGIN_PATH}/paste`, { url })
+      setText('')
+      return result
+    })
+  }
+  return (
+    <SettingsRow
+      data-codex-paste
+      title={copy.pasteTitle}
+      description={copy.pasteHint}
+      status={
+        action.error ? (
+          <Message tone="error">
+            <ErrorText text={action.error} />
+          </Message>
+        ) : null
+      }
+      control={
+        <form
+          className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-80"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit()
+          }}
+        >
+          <Input
+            className="min-w-0 flex-1 font-mono text-xs sm:text-xs"
+            value={text}
+            onChange={(event) => setText(event.currentTarget.value)}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="http://127.0.0.1:…/auth/callback?…"
+            aria-label={copy.pasteLabel}
+            disabled={action.busy === 'paste'}
+          />
+          <Button type="submit" size="sm" loading={action.busy === 'paste'} disabled={!text.trim()}>
+            {copy.pasteDone}
+          </Button>
+        </form>
+      }
+    />
+  )
+}
+
 export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined }) {
   const copy = useCopy(codexAccountCopy)
 
   const action = useAction()
   if (!auth) return null
   const pending = auth.pending
+  const remote = !onHostBrowser(window.location.hostname)
   const hasPlanAccount = auth.accounts.some((account) => account.signedIn && account.planUsage)
   return (
     <SettingsSection title={copy.signIn} data-codex-auth>
@@ -287,7 +347,7 @@ export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined
           <>
             {pending ? (
               <Message tone="muted">
-                {copy.authOpened}{' '}
+                {remote ? copy.authRemote : copy.authOpened}{' '}
                 <a
                   href={pending.url}
                   target="_blank"
@@ -329,6 +389,7 @@ export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined
           )
         }
       />
+      {pending && remote ? <PasteRow /> : null}
       {auth.accounts.map((account) => (
         <AccountRow key={account.clientId} account={account} action={action} />
       ))}

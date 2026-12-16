@@ -1,4 +1,5 @@
 import { ambientLanguage, copyOf, formatDateTime, setAmbientLanguage } from '@dfs/contracts'
+import type { UpdateMode, UpdateState } from '@dfs/contracts/desktop'
 import type { AddInput, ClientState, ConnectionItem, DesktopClientApi } from '../client/ui-state.ts'
 import { appCopy } from '../copy/ui/app.ts'
 import { ICONS, type IconName } from './icons.ts'
@@ -48,6 +49,7 @@ const ui = {
   confirmDeleteId: null as string | null,
   removing: null as string | null,
   rowError: null as { id: string; text: string } | null,
+  updateActing: false,
 }
 
 const linkInput = h('input', {
@@ -391,13 +393,199 @@ function listView() {
         h('div', { class: 'panel-body' }, list),
       ),
       h(
-        'section',
-        { class: 'panel side', 'aria-label': copyOf(appCopy).addConsole },
-        h('div', { class: 'panel-head' }, icon('plus'), copyOf(appCopy).addConsole),
-        h('div', { class: 'panel-body padded' }, addForm()),
+        'div',
+        { class: 'side stack' },
+        h(
+          'section',
+          { class: 'panel', 'aria-label': copyOf(appCopy).addConsole },
+          h('div', { class: 'panel-head' }, icon('plus'), copyOf(appCopy).addConsole),
+          h('div', { class: 'panel-body padded' }, addForm()),
+        ),
+        updatePanel(),
       ),
     ),
   )
+}
+
+function updateStatus(update: UpdateState) {
+  const copy = copyOf(appCopy)
+  const version = update.release ? `v${update.release.version}` : ''
+  if (update.status === 'checking') return copy.updChecking
+  if (update.status === 'downloading') {
+    const total = update.progress?.total ?? 0
+    const percent = total ? Math.floor(((update.progress?.received ?? 0) / total) * 100) : 0
+    return copy.updDownloading(version, percent)
+  }
+  if (update.status === 'ready') {
+    if (update.confirm) return copy.updConfirm(version)
+    return update.onQuit ? copy.updOnQuit(version) : copy.updReady(version)
+  }
+  if (update.status === 'available') return copy.updAvailable(version)
+  if (update.status === 'error') return update.error ?? copy.updAvailable(version)
+  if (update.status === 'none') return copy.updLatest
+  return copy.updNotChecked
+}
+
+function outcomeText(update: UpdateState) {
+  const outcome = update.outcome
+  if (!outcome) return null
+  const copy = copyOf(appCopy)
+  if (outcome.kind === 'installed') return { warn: false, text: copy.updInstalled(outcome.from, outcome.to) }
+  if (outcome.kind === 'rolled-back')
+    return { warn: true, text: copy.updRolledBack(outcome.to, outcome.from, outcome.reason ?? '') }
+  if (outcome.kind === 'not-installed')
+    return { warn: true, text: copy.updNotInstalled(outcome.to, outcome.reason ?? '') }
+  return { warn: true, text: copy.updKeptNew(outcome.to) }
+}
+
+function updateAct(run: () => Promise<void>) {
+  setUi({ updateActing: true })
+  void run().finally(() => setUi({ updateActing: false }))
+}
+
+function updateButtons(update: UpdateState) {
+  const copy = copyOf(appCopy)
+  const buttons: HTMLElement[] = []
+  const busy = ui.updateActing || update.status === 'checking' || update.status === 'downloading'
+  if (update.status === 'ready' && update.install === 'restart')
+    buttons.push(
+      h(
+        'button',
+        {
+          class: 'button small primary',
+          disabled: ui.updateActing,
+          'data-local-install': true,
+          onClick: () => updateAct(() => api.updateInstall()),
+        },
+        icon('refresh_cw'),
+        update.confirm ? copy.updConfirmInstall : copy.updRestart,
+      ),
+    )
+  else if (update.status === 'error' && update.retry)
+    buttons.push(
+      h(
+        'button',
+        { class: 'button small primary', disabled: busy, onClick: () => updateAct(() => api.updateCheck()) },
+        copy.updRetry,
+      ),
+    )
+  else if (update.status === 'available' && update.install === 'restart' && update.mode === 'check')
+    buttons.push(
+      h(
+        'button',
+        {
+          class: 'button small primary',
+          disabled: busy,
+          'data-local-download': true,
+          onClick: () => updateAct(() => api.updateCheck()),
+        },
+        copy.updDownload,
+      ),
+    )
+  else if (update.release && update.install === 'download')
+    buttons.push(
+      h(
+        'button',
+        { class: 'button small primary', onClick: () => void api.openExternal(update.release?.url ?? '') },
+        copy.updGoDownload,
+      ),
+    )
+  buttons.push(
+    h(
+      'button',
+      {
+        class: 'button small',
+        disabled: busy,
+        'data-local-check': true,
+        onClick: () => updateAct(() => api.updateCheck()),
+      },
+      update.status === 'checking' ? icon('loader_circle', 'spin') : icon('refresh_cw'),
+      copy.updCheck,
+    ),
+  )
+  return buttons
+}
+
+function modeChoices(update: UpdateState) {
+  if (update.mode === null) return null
+  const copy = copyOf(appCopy)
+  const option = (mode: UpdateMode, label: string) =>
+    h(
+      'label',
+      { class: 'mode' },
+      h('input', {
+        type: 'radio',
+        name: 'local-update-mode',
+        value: mode,
+        checked: update.mode === mode,
+        'data-local-mode': mode,
+        onChange: () => void api.updateMode(mode),
+      }),
+      label,
+    )
+  return h(
+    'fieldset',
+    { class: 'modes' },
+    h('legend', {}, copy.updModeTitle),
+    option('auto', copy.updModeAuto),
+    option('download', copy.updModeDownload),
+    option('check', copy.updModeCheck),
+  )
+}
+
+function updatePanel() {
+  const update = state?.update
+  if (!update) return null
+  const copy = copyOf(appCopy)
+  const outcome = outcomeText(update)
+  const confirm = update.confirm
+  return h(
+    'section',
+    { class: 'panel', 'aria-label': copy.updTitle, 'data-local-updates': true },
+    h('div', { class: 'panel-head' }, icon('laptop'), copy.updTitle),
+    h(
+      'div',
+      { class: 'panel-body padded update' },
+      outcome
+        ? h(
+            'div',
+            { class: `alert ${outcome.warn ? 'warning' : 'info'}`, 'data-local-outcome': update.outcome?.kind ?? '' },
+            icon(outcome.warn ? 'triangle_alert' : 'info'),
+            outcome.text,
+          )
+        : null,
+      confirm
+        ? h(
+            'div',
+            { class: 'alert warning', 'data-local-confirm': true },
+            icon('triangle_alert'),
+            h('div', { class: 'lines' }, ...confirmTexts(update).map((line) => h('p', {}, line))),
+          )
+        : null,
+      h('p', { class: 'update-version' }, copy.updVersion(update.current)),
+      h('p', { class: 'update-status', 'data-local-status': update.status }, updateStatus(update)),
+      modeChoices(update),
+      h('div', { class: 'update-actions' }, ...updateButtons(update)),
+    ),
+  )
+}
+
+function confirmTexts(update: UpdateState) {
+  const confirm = update.confirm
+  if (!confirm) return []
+  const copy = copyOf(appCopy)
+  const reason = {
+    irreversible: copy.updWhyIrreversible,
+    manual: copy.updWhyManual,
+    permission: copy.updWhyPermission,
+    folder: copy.updWhyFolder,
+  }
+  return [
+    ...confirm.reasons.map((item) => reason[item]),
+    ...confirm.notes,
+    confirm.backups ? copy.updBackups(confirm.backups) : null,
+    confirm.recovery ? copy.updRecovery(confirm.recovery) : null,
+  ].filter((line): line is string => Boolean(line))
 }
 
 function others(currentId: string) {

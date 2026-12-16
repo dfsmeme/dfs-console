@@ -597,6 +597,12 @@ export class Conversations {
     return { running, waiting }
   }
 
+  queuedCount() {
+    let queued = 0
+    for (const active of this.#active.values()) queued += active.queued.length
+    return queued
+  }
+
   #subtasksByThread() {
     return new Map(this.store.allSubtasks().map((record) => [record.threadId, record]))
   }

@@ -29,7 +29,7 @@ import { DetailBar } from '@/library/detail-bar'
 import { RestoreDialog } from '@/library/dialogs'
 import { ErrorAlert } from '@/library/error-alert'
 import { MaterialsTab } from '@/library/materials'
-import { useUnsaved } from '@/library/use-unsaved'
+import { keptKey, keptOf, useUnsaved } from '@/library/use-unsaved'
 import {
   EFFECT_DESCRIPTION_LIMIT,
   EFFECT_NAME_LIMIT,
@@ -378,13 +378,17 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
   const copy = useCopy(effectPageCopy)
 
   const { id } = effect
-  const [text, setText] = useState<{ base: number; value: Text }>({ base: effect.version, value: textOf(effect) })
+  const kept = keptKey('effect', id)
+  const [text, setText] = useState<{ base: number; value: Text }>(() => {
+    const restored = keptOf<{ base: number; value: Text }>(kept)
+    return restored?.base === effect.version ? restored : { base: effect.version, value: textOf(effect) }
+  })
   const [busy, setBusy] = useState<Busy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [restoring, setRestoring] = useState<number | null>(null)
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
-  const typed = useRef(false)
+  const typed = useRef(text.value.name !== effect.state.name || text.value.description !== effect.state.description)
   const thread = useEffectThread(effect.revising)
   const revising = effect.revising && !effect.deleted ? effect.revising : null
 
@@ -397,7 +401,7 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
       setText({ base: effect.version, value: textOf(effect) })
     }
   }, [effect, dirty])
-  useUnsaved(dirty && !effect.deleted)
+  useUnsaved(dirty && !effect.deleted, { key: kept, value: text })
 
   const change = (value: Text) => {
     typed.current = true

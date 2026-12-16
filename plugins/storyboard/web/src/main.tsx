@@ -7,10 +7,13 @@ import { App } from './App'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
 import { useHostTheme } from '@dfs/ui/lib/host'
+import { installPageVersion } from '@dfs/ui/lib/page-version'
 import { setPluginPage } from '@dfs/ui/lib/plugin-page'
+import { PLUGIN_API_VERSION } from '../../shared/api'
 import { pageNames } from './copy/page'
 
 setPluginPage('storyboard', pageNames)
+installPageVersion({ storyboard: PLUGIN_API_VERSION })
 installFileDropGuard()
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root')

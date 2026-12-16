@@ -97,6 +97,10 @@ export class EffectService {
     rmSync(path.join(options.cacheDir, 'effects', 'runs'), { recursive: true, force: true })
   }
 
+  get trying() {
+    return this.#bench.busy
+  }
+
   get blobs(): Blobs {
     return this.library.blobs
   }

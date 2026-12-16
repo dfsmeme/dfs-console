@@ -16,6 +16,7 @@ export const gatePageCopy = bilingual({
     headlessTitle: '无界面时',
     headlessDesc:
       '启动时终端会打印链接和二维码；新链接在 <code>console</code> 目录<span class="keep">执行 <code>pnpm pair</code></span>',
+    residentHeadlessDesc: '在运行工作台的主机上<span class="keep">执行 <code>dfs-console pair</code></span>',
     howToOpen: '打开工作台',
     clientTitle: '使用桌面客户端',
     clientDesc: '安装桌面程序，首次打开选<span class="keep">"连接到已有的工作台"</span>，填这个地址和配对码',
@@ -37,6 +38,16 @@ export const gatePageCopy = bilingual({
     pairedHeading: '这台设备已配对',
     unused: '这个配对链接未使用，可用于其他设备',
     back: '返回工作台',
+    recoveryTitle: '工作台停在恢复模式',
+    recoveryDesc: (to: string, from: string) => `换到 ${to} 后没过核验，有库被改过，没有换回 ${from}。数据都还在。`,
+    recoveryWhy: '没过核验',
+    recoveryDatabases: '变了的库',
+    recoveryBackup: '换版前的备份',
+    recoveryLogs: '日志',
+    recoveryHow: '手动恢复',
+    recoveryStop: '停服务',
+    recoveryRestore: '把上面的库挪走留着，从备份目录拷回同名文件',
+    recoveryLeave: '核对库的版本，回到旧版本',
   },
   en: {
     htmlLang: 'en',
@@ -53,6 +64,8 @@ export const gatePageCopy = bilingual({
     headlessTitle: 'Headless',
     headlessDesc:
       'Printed in the terminal at startup; for a new link, run <code>pnpm pair</code> <span class="keep">in <code>console</code></span>',
+    residentHeadlessDesc:
+      'On the host running the console, <span class="keep">run <code>dfs-console pair</code></span>',
     howToOpen: 'Open the console',
     clientTitle: 'Use the desktop client',
     clientDesc:
@@ -77,5 +90,16 @@ export const gatePageCopy = bilingual({
     pairedHeading: 'This device is paired',
     unused: 'This pairing link wasn’t used and can pair another device',
     back: 'Back to console',
+    recoveryTitle: 'The console stopped in recovery mode',
+    recoveryDesc: (to: string, from: string) =>
+      `${to} failed its checks after a database was changed, so it did not switch back to ${from}. All data is still there.`,
+    recoveryWhy: 'Failed check',
+    recoveryDatabases: 'Changed databases',
+    recoveryBackup: 'Backup from before the update',
+    recoveryLogs: 'Logs',
+    recoveryHow: 'Recover by hand',
+    recoveryStop: 'Stop the service',
+    recoveryRestore: 'Move the databases above aside and copy the same files back from the backup folder',
+    recoveryLeave: 'Check the database versions and go back to the old version',
   },
 })

@@ -27,6 +27,7 @@ export const workPanelCopy = bilingual({
     opened: '已打开',
     link: '链接',
     opening: '正在打开…',
+    listFailed: '窗口列表暂时无法读取',
   },
   en: {
     newTab: 'New tab',
@@ -54,5 +55,6 @@ export const workPanelCopy = bilingual({
     opened: 'Open',
     link: 'link',
     opening: 'Opening…',
+    listFailed: "Couldn't load the window list",
   },
 })

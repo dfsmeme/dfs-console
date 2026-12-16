@@ -80,34 +80,58 @@ export function useFullscreenKey(fullscreen: Fullscreen, enabled = true) {
   }, [on])
 }
 
-export function useStageClick(single: () => void, fullscreen: Fullscreen) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const latest = useRef(single)
-  latest.current = single
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current)
-    },
-    [],
-  )
-  return (event: { detail: number }) => {
-    if (!fullscreen.supported) {
-      latest.current()
-      return
-    }
-    if (timer.current) {
-      clearTimeout(timer.current)
-      timer.current = null
-    }
-    if (event.detail >= 2) {
-      fullscreen.toggle()
-      return
-    }
-    timer.current = setTimeout(() => {
-      timer.current = null
-      latest.current()
-    }, DOUBLE_CLICK_MS)
+export interface StageClicker<E> {
+  click: (event: E & { detail: number }) => void
+  cancel: () => void
+}
+
+export function stageClicker<E>(
+  single: (event: E) => void,
+  toggle: () => void,
+  double: () => boolean,
+  wait = DOUBLE_CLICK_MS,
+): StageClicker<E> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const cancel = () => {
+    if (timer) clearTimeout(timer)
+    timer = null
   }
+  return {
+    cancel,
+    click: (event) => {
+      if (!double()) {
+        single(event)
+        return
+      }
+      cancel()
+      if (event.detail >= 2) {
+        toggle()
+        return
+      }
+      timer = setTimeout(() => {
+        timer = null
+        single(event)
+      }, wait)
+    },
+  }
+}
+
+export function useStageClick<E extends { detail: number }>(
+  single: (event: E) => void,
+  fullscreen: Fullscreen,
+  double = true,
+) {
+  const latest = useRef({ single, fullscreen, double })
+  latest.current = { single, fullscreen, double }
+  const [clicker] = useState(() =>
+    stageClicker<E>(
+      (event) => latest.current.single(event),
+      () => latest.current.fullscreen.toggle(),
+      () => latest.current.fullscreen.supported && latest.current.double,
+    ),
+  )
+  useEffect(() => clicker.cancel, [clicker])
+  return clicker.click
 }
 
 export function useIdle(fullscreen: Fullscreen): boolean {

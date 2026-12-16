@@ -31,6 +31,11 @@ describe('settingsSections', () => {
     ])
   })
 
+  it('常驻服务声明了更新分区时自用版也画更新', () => {
+    const sections = settingsSections({ sections: [{ id: 'updates', title: 'Updates', problem: null }], settings: [] })
+    expect(sections.filter((section) => section.id === 'updates').map((section) => section.panel)).toEqual(['updates'])
+  })
+
   it('服务端多出来的分区按声明画，排在插件组里', () => {
     const sections = settingsSections({
       sections: [

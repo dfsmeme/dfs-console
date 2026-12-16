@@ -8,6 +8,7 @@ export const chatPanelCopy = bilingual({
     threadTab: (activity: string | number | null | undefined) => `会话${activity}`,
     thread: '会话',
     openPanel: '打开工作面板',
+    restorePanel: '恢复工作面板',
     resize: '会话和工作面板的宽度',
   },
   en: {
@@ -17,6 +18,7 @@ export const chatPanelCopy = bilingual({
     threadTab: (activity: string | number | null | undefined) => `Chat${activity}`,
     thread: 'Chat',
     openPanel: 'Open work panel',
+    restorePanel: 'Restore work panel',
     resize: 'Width of chat and work panel',
   },
 })

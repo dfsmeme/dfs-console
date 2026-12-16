@@ -1,5 +1,6 @@
 {
   "id": "assets",
+  "apiVersion": 1,
   "name": {
     "zh": "素材",
     "en": "Assets"
@@ -33,6 +34,7 @@
   "sidebar": "page",
   "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "work": "api/work",
   "view": "",
   "mcp": "mcp",
   "storage": {

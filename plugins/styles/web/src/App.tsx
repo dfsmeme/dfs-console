@@ -4,14 +4,23 @@ import { useEffect } from 'react'
 import { useRevision } from '@/lib/api'
 import { embedded, onViewParams, postViewParams } from '@/lib/host'
 import { PICKING } from '@/lib/refer'
-import { navigate, opensAsPage, rememberedList, shownParams, useViewState, viewStateFromParams } from '@/lib/view-state'
+import {
+  navigate,
+  opensAsPage,
+  readViewState,
+  rememberedList,
+  shownParams,
+  useViewState,
+  viewStateFromParams,
+} from '@/lib/view-state'
 import { PROPOSAL_CARD_PARAM } from '../../shared/api'
 import { EffectPage } from './effects/effect-page'
 import { LeaveDialog } from './library/dialogs'
 import { StyleLibrary } from './library/library'
-import { NewPage } from './library/new-page'
+import { NEW_KEPT, NewPage } from './library/new-page'
 import { ProposalCard } from './library/proposal-card'
 import { StylePage } from './library/style-page'
+import { keptOf } from './library/use-unsaved'
 
 const query = new URLSearchParams(window.location.search)
 const CARD_BATCH = query.has(PLUGIN_CARD_QUERY) ? (query.get(PROPOSAL_CARD_PARAM) ?? '') : null
@@ -33,6 +42,9 @@ function Library() {
   const revision = useRevision()
   const list = state.page === 'list' ? state : rememberedList()
   useEffect(blockNativeMenu, [])
+  useEffect(() => {
+    if (keptOf(NEW_KEPT) && readViewState(window.location.search).page === 'list') void navigate({ page: 'new' })
+  }, [])
   useEffect(() => {
     if (HOST_PAGE || PICKING) postViewParams(shownParams(state))
   }, [state])

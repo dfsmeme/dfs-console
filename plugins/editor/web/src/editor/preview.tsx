@@ -2,6 +2,7 @@ import { PLUGIN_OWNER_QUERY } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Player, type PlayerRef } from '@remotion/player'
 import { SquareMousePointer } from 'lucide-react'
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -9,6 +10,7 @@ import { ErrorBoundary } from '@/components/error-boundary'
 import { menuTarget } from '@/components/page-menu'
 import { COMPOSITION_PARAM } from '@/editor/compositions'
 import { frameKeyOf, rememberOwned } from '@/editor/frame-memory'
+import { useEditorSettings } from '@/lib/api'
 import { appUrl, viewOwner } from '@/lib/app-url'
 import { readStored, storageKeys, writeStored } from '@/lib/storage'
 import { useLocalCacheTargets } from '@/local-cache/local-cache'
@@ -61,6 +63,13 @@ import { LocatedError } from './located-error'
 import { MediaProblems, useMediaProblems } from './media-problems'
 import { MomentNote } from './moment-note'
 import { type Gesture, playFromGesture, togglePlayback } from './playback'
+import {
+  FullscreenBar,
+  fullscreenBoxClass,
+  playerFrameClass,
+  previewBlurry,
+  usePreviewFullscreen,
+} from './preview-fullscreen'
 import { PREVIEW_MENU, PreviewMenu } from './preview-menu'
 import { ReviewSource } from './review-source'
 import { FrameReadout } from './scrubber'
@@ -77,6 +86,7 @@ interface PreviewProps {
   composition: AnyComposition
   config: ResolvedConfig
   original: boolean
+  onOriginal?: () => void
   side: SideViewState
   picking?: boolean
   onPickingChange?: (picking: boolean) => void
@@ -127,6 +137,7 @@ export function Preview({
   composition,
   config,
   original,
+  onOriginal,
   side,
   picking = false,
   onPickingChange,
@@ -286,7 +297,7 @@ export function Preview({
     [contentKey],
   )
 
-  const boxRef = useRef<HTMLDivElement>(null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
   const box = useElementSize(boxRef)
   const fitted = fitContain(box.width, box.height, width, height)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -573,6 +584,15 @@ export function Preview({
     if (!player || frameErrorRef.current) return
     togglePlayback(player, gesture)
   }, [])
+  const { fullscreen, idle, stageClick } = usePreviewFullscreen(toggle, picking)
+  const settings = useEditorSettings()
+  const attachBox = useCallback(
+    (element: HTMLDivElement | null) => {
+      boxRef.current = element
+      fullscreen.ref(element)
+    },
+    [fullscreen.ref],
+  )
 
   const changeRate = useCallback((direction: 1 | -1) => {
     setRate((current) => {
@@ -705,11 +725,17 @@ export function Preview({
 
   const stage = (
     <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted">
-      <div ref={boxRef} className="absolute flex items-center justify-center" style={{ inset: padding }}>
+      <div
+        ref={attachBox}
+        className={cn('absolute flex items-center justify-center', fullscreenBoxClass(fullscreen.active, idle))}
+        style={{ inset: fullscreen.active ? 0 : padding }}
+        data-fullscreen={fullscreen.active || undefined}
+        data-testid="preview-box"
+      >
         {fitted.width > 0 ? (
           <div
             ref={playerFrameRef}
-            className="relative overflow-hidden rounded-xs bg-black shadow-xs/5 ring-1 ring-border"
+            className={playerFrameClass(fullscreen.active)}
             style={{ width: fitted.width, height: fitted.height }}
             data-testid="player-frame"
             {...menuTarget(PREVIEW_MENU)}
@@ -733,7 +759,7 @@ export function Preview({
                   fps={fps}
                   style={{ width: '100%', height: '100%' }}
                   controls={false}
-                  clickToPlay
+                  clickToPlay={false}
                   doubleClickToFullscreen={false}
                   spaceKeyToPlayOrPause={false}
                   moveToBeginningWhenEnded
@@ -750,6 +776,14 @@ export function Preview({
                 />
               </TimelineSequenceObserverContext.Provider>
             </ErrorBoundary>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={playing ? copy.pause : copy.play}
+              className="absolute inset-0 cursor-default outline-none"
+              onClick={stageClick}
+              data-testid="stage-toggle"
+            />
             {frameError ? (
               <div
                 className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-neutral-950"
@@ -767,6 +801,44 @@ export function Preview({
               </div>
             ) : null}
           </div>
+        ) : null}
+        {fullscreen.active ? (
+          <FullscreenBar
+            idle={idle}
+            fullscreen={fullscreen}
+            playing={playing}
+            rate={rate}
+            muted={muted}
+            store={store}
+            total={durationInFrames}
+            fps={fps}
+            rulerRows={rulerRows}
+            tracks={tracks}
+            readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
+            original={
+              onOriginal
+                ? {
+                    original,
+                    onToggle: onOriginal,
+                    blurry: previewBlurry({
+                      active: fullscreen.active,
+                      original,
+                      compositionWidth: width,
+                      compressedWidth: settings?.videoWidth ?? null,
+                      pictureWidth: fitted.width,
+                      pixelRatio: window.devicePixelRatio,
+                    }),
+                  }
+                : null
+            }
+            onToggle={toggle}
+            onStep={(frames) => seek(store.get() + frames)}
+            onSeek={seek}
+            onScrubStart={onScrubStart}
+            onScrubEnd={onScrubEnd}
+            onRate={setRate}
+            onMuted={setMuted}
+          />
         ) : null}
       </div>
       <MediaProblems problems={mediaProblems.problems} onDismiss={mediaProblems.dismiss} />
@@ -786,7 +858,7 @@ export function Preview({
         pickAt={pickAt}
       />
       <PreviewMenu
-        enabled={!picking}
+        enabled={!picking && !fullscreen.active}
         playing={playing}
         fps={fps}
         frame={store.get}
@@ -846,6 +918,7 @@ export function Preview({
         onMuted={setMuted}
         readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
         toolsRef={setToolsSlot}
+        fullscreen={fullscreen}
       />
     </div>
   )

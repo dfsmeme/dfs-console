@@ -119,6 +119,7 @@ const ADDED_COLUMNS = [
   { table: 'uploads', column: 'lease_device', type: 'TEXT' },
   { table: 'uploads', column: 'lease_until', type: 'INTEGER' },
   { table: 'uploads', column: 'sha256', type: 'TEXT' },
+  { table: 'uploads', column: 'expired_at', type: 'INTEGER' },
 ] as const
 
 function addMissingColumns(db: Database) {

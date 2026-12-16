@@ -64,19 +64,12 @@ export function ChatToggle({ activity, contentLabel }: { activity: ChatActivity;
 export function PanelOpenButton() {
   const copy = useCopy(chatPanelCopy)
 
-  const { wide, panelMode, showPanel } = useShell()
+  const { wide, panelMode, panelRestore, showPanel } = useShell()
   if (!wide || panelMode !== 'collapsed') return null
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={copy.openPanel}
-      title={copy.openPanel}
-      data-panel-open
-      className="text-muted-foreground"
-      onClick={showPanel}
-    >
+    <Button variant="outline" size="sm" data-panel-open={panelRestore} className="me-0! shrink-0" onClick={showPanel}>
       <PanelLeftOpen />
+      {panelRestore === 'restore' ? copy.restorePanel : copy.openPanel}
     </Button>
   )
 }

@@ -177,6 +177,12 @@ export class Transcriber {
     }
   }
 
+  get busy(): 'model' | 'transcribe' | null {
+    const active = [...this.#jobs.values()].filter((job) => job.stage !== 'done' && job.stage !== 'failed')
+    if (active.some((job) => job.stage === 'model') || this.#options.models.progress) return 'model'
+    return active.length ? 'transcribe' : null
+  }
+
   close() {
     this.#stop.abort()
   }

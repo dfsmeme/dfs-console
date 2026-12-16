@@ -116,7 +116,14 @@ export function useFileReceiver({
       if (plan.paths.length) latest.current.insertText(pathsText(plan.paths))
       if (plan.folders) warn(copyOf(fileReceiverCopy).folders)
       if (!plan.uploads.length) return
-      const room = HANDOFF_CARD_LIMIT - cardsRef.current.length - uploadsRef.current.length
+      const replaced = uploadsRef.current.filter(
+        (upload) =>
+          (upload.status === 'stopped' || upload.status === 'expired') &&
+          !upload.resumable &&
+          upload.batchId !== null &&
+          plan.uploads.some((file) => file.name === upload.name && file.size === upload.size),
+      )
+      const room = HANDOFF_CARD_LIMIT - cardsRef.current.length - uploadsRef.current.length + replaced.length
       const taken = plan.uploads.slice(0, Math.max(0, room))
       if (taken.length < plan.uploads.length)
         warn(taken.length ? copyOf(fileReceiverCopy).tooMany : HANDOFF_LIMIT_MESSAGE())
@@ -152,6 +159,8 @@ export function useFileReceiver({
             const key = drafts[index]?.key
             if (id && key && cancelled.current.has(key)) void uploadCenter.cancel({ item: id })
           })
+          for (const upload of replaced)
+            if (!result.itemIds.includes(upload.key)) void uploadCenter.cancel({ item: upload.key })
         } catch (error) {
           warn(
             copyOf(fileReceiverCopy).uploadFailed(taken.map((file) => file.name).join(', ')),

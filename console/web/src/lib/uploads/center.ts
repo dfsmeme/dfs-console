@@ -6,11 +6,13 @@ import {
   type UploadReply,
   type UploadResultMessage,
 } from '@dfs/contracts/uploads'
+import { registerUnsaved } from '@dfs/ui/lib/page-version'
 import { batchTarget, UploadCenter, type UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import { useSyncExternalStore } from 'react'
 import { ensureLibraryRunning, libraryUrl } from './library'
 
 export const uploadCenter = new UploadCenter({ base: libraryUrl(''), ensure: ensureLibraryRunning })
+registerUnsaved(() => uploadCenter.hasLocalWork())
 
 let panelOpen = false
 const panelListeners = new Set<() => void>()

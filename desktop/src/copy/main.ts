@@ -27,14 +27,16 @@ export const mainCopy = bilingual({
     updateBusyDetail: '等它们完成后更新，或现在重启',
     restartUpdate: '重启并更新',
     updateStopping: (version: string | number | null | undefined) => `更新到 ${version}：停掉工作台服务`,
+    maintenanceDeferred: (nights: number, reason: string) => `凌晨维护已顺延 ${nights} 晚：${reason}`,
     updateFailed: (message: string | number | null | undefined) => `更新失败：${message}`,
     noUpdate: '没有更新',
     updateSwapped: (target: string | number | null | undefined) => `换好新版本：${target}，重启`,
+    updateSwappedOnQuit: (target: string | number | null | undefined) => `换好新版本：${target}，下次打开就是新版`,
+    recoveryUrl: 'https://github.com/dfsmeme/dfs-console#退回旧版本',
     updateInstalling: (installer: string | number | null | undefined) => `退出并静默安装：${installer}`,
-    updateNotInstalled: (code: string | number | null | undefined) =>
-      `新版本没装上（安装包退出码 ${code}），这是原来的版本，照常能用。可以稍后在托盘里再试，或去发布页下载安装包`,
     updateLog: (error: string | number | null | undefined) => `更新：${error}`,
     badFeed: (updateFeed: string | number | null | undefined) => `发布地址不能用：${updateFeed}`,
+    noUpdateKeys: '没有可信的更新公钥，不查新版本',
     openConsole: '打开工作台',
     editionPort: (edition: string | number | null | undefined, port: string | number | null | undefined) =>
       `${edition} · 端口 ${port}`,
@@ -47,6 +49,37 @@ export const mainCopy = bilingual({
     firstOpen: '第一次打开，选这台电脑的角色',
     clientOpen: '桌面程序以客户端打开',
     modeChanged: (mode: string) => `这台电脑改为${mode}`,
+    verifyTimeout: '2 分钟内没有起来',
+    backupFailed: '留不了旧程序',
+    installerCode: (code: string | number | null | undefined) => `安装包退出码 ${code}`,
+    verifyFailedLog: (
+      version: string | number | null | undefined,
+      reason: string | number | null | undefined,
+      data: string | number | null | undefined,
+    ) => `v${version} 启动核验没过：${reason}；${data}`,
+    dataNewer: (names: string | number | null | undefined) => `数据已经是新版的格式：${names}`,
+    dataMissing: (names: string | number | null | undefined) => `装之前有的库不见了：${names}`,
+    dataUnreadable: (names: string | number | null | undefined) => `库读不出版本：${names}`,
+    dataSame: '库没变',
+    reasonSeparator: '；',
+    reasons: (first: string | number | null | undefined, second: string | number | null | undefined) =>
+      `${first}；${second}`,
+    updatingTo: (version: string | number | null | undefined) => `正在更新到 v${version}…`,
+    outcomeInstalled: (from: string | number | null | undefined, to: string | number | null | undefined) =>
+      `已从 v${from} 更新到 v${to}`,
+    outcomeRolledBack: (
+      to: string | number | null | undefined,
+      from: string | number | null | undefined,
+      reason: string | number | null | undefined,
+    ) => `v${to} 没装上，已回到 v${from}：${reason}`,
+    outcomeNotInstalled: (to: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `v${to} 没装上：${reason}`,
+    outcomeKeptNew: (to: string | number | null | undefined) => `v${to} 启动失败，没有换回旧程序`,
+    backupsAt: (dir: string | number | null | undefined) => `库的备份：${dir}`,
+    logAt: (file: string | number | null | undefined) => `日志：${file}`,
+    serverExited: (code: string | number | null | undefined) => `服务退出了（${code}）`,
+    databaseFailed: (message: string | number | null | undefined) => `库打不开：${message}`,
+    healthFailed: (status: string | number | null | undefined) => `健康检查没过（${status}）`,
   },
   en: {
     shellPathFailed: (message: string | number | null | undefined) =>
@@ -79,14 +112,18 @@ export const mainCopy = bilingual({
     restartUpdate: 'Restart and update',
     updateStopping: (version: string | number | null | undefined) =>
       `Updating to ${version}: stopping the console server`,
+    maintenanceDeferred: (nights: number, reason: string) =>
+      `Overnight maintenance put off ${nights === 1 ? '1 night' : `${nights} nights`}: ${reason}`,
     updateFailed: (message: string | number | null | undefined) => `Update failed: ${message}`,
     noUpdate: 'No update',
     updateSwapped: (target: string | number | null | undefined) => `New version installed: ${target}, restarting`,
+    updateSwappedOnQuit: (target: string | number | null | undefined) =>
+      `New version installed: ${target}, it opens next time`,
+    recoveryUrl: 'https://github.com/dfsmeme/dfs-console#going-back-to-an-older-version',
     updateInstalling: (installer: string | number | null | undefined) => `Quitting to install silently: ${installer}`,
-    updateNotInstalled: (code: string | number | null | undefined) =>
-      `The new version wasn't installed (installer exit code ${code}). This is the previous version and works as before. Try again later from the tray, or download the installer from the release page`,
     updateLog: (error: string | number | null | undefined) => `Update: ${error}`,
     badFeed: (updateFeed: string | number | null | undefined) => `Unusable release address: ${updateFeed}`,
+    noUpdateKeys: 'No trusted update public key. Not checking for updates',
     openConsole: 'Open console',
     editionPort: (edition: string | number | null | undefined, port: string | number | null | undefined) =>
       `${edition} · port ${port}`,
@@ -99,5 +136,37 @@ export const mainCopy = bilingual({
     firstOpen: "First launch, choosing this computer's role",
     clientOpen: 'Desktop app opened as client',
     modeChanged: (mode: string) => `This computer is now the ${mode.toLowerCase()}`,
+    verifyTimeout: "didn't start within 2 minutes",
+    backupFailed: "couldn't keep the previous version",
+    installerCode: (code: string | number | null | undefined) => `installer exit code ${code}`,
+    verifyFailedLog: (
+      version: string | number | null | undefined,
+      reason: string | number | null | undefined,
+      data: string | number | null | undefined,
+    ) => `v${version} failed its startup check: ${reason}; ${data}`,
+    dataNewer: (names: string | number | null | undefined) => `data is already in the new format: ${names}`,
+    dataMissing: (names: string | number | null | undefined) => `databases that existed before are gone: ${names}`,
+    dataUnreadable: (names: string | number | null | undefined) => `can't read the database version: ${names}`,
+    dataSame: 'databases unchanged',
+    reasonSeparator: '; ',
+    reasons: (first: string | number | null | undefined, second: string | number | null | undefined) =>
+      `${first}; ${second}`,
+    updatingTo: (version: string | number | null | undefined) => `Updating to v${version}…`,
+    outcomeInstalled: (from: string | number | null | undefined, to: string | number | null | undefined) =>
+      `Updated from v${from} to v${to}`,
+    outcomeRolledBack: (
+      to: string | number | null | undefined,
+      from: string | number | null | undefined,
+      reason: string | number | null | undefined,
+    ) => `v${to} didn't work, back on v${from}: ${reason}`,
+    outcomeNotInstalled: (to: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `v${to} wasn't installed: ${reason}`,
+    outcomeKeptNew: (to: string | number | null | undefined) =>
+      `v${to} failed to start; the previous version wasn't restored`,
+    backupsAt: (dir: string | number | null | undefined) => `Database backups: ${dir}`,
+    logAt: (file: string | number | null | undefined) => `Log: ${file}`,
+    serverExited: (code: string | number | null | undefined) => `the service exited (${code})`,
+    databaseFailed: (message: string | number | null | undefined) => `database didn't open: ${message}`,
+    healthFailed: (status: string | number | null | undefined) => `health check failed (${status})`,
   },
 })

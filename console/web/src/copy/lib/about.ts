@@ -52,7 +52,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
       '助手和模型的请求：claude、codex、agy、pi 用你自己的账号和 key 直接连各家',
       'Codex 用 ChatGPT 登录：在 OpenAI 的授权页（auth.openai.com）授权，工作台向 auth.openai.com 换令牌、续期、退出时撤销；Codex 拿令牌连 api.openai.com',
       RELEASE_BUILD
-        ? '查新版本：Claude（downloads.claude.ai）、Codex（releases.openai.com）、npm 上的包（registry.npmjs.org）；桌面程序查自己的新版本（api.github.com 上 dfsmeme/dfs-console 的发布页），自动更新时从 github.com 下载安装包'
+        ? '查新版本：Claude（downloads.claude.ai）、Codex（releases.openai.com）、npm 上的包（registry.npmjs.org）；桌面程序从 github.com 上 dfsmeme/dfs-console 的发布页读签名的版本清单查自己的新版本，自动更新时也从那里下载安装包'
         : '查新版本：Claude（downloads.claude.ai）、Codex（releases.openai.com）、npm 上的包（registry.npmjs.org）',
       REMOTION_ENGINE
         ? '下载引擎：新建和出片时用 npx、npm 从 npm（registry.npmjs.org）下载 HyperFrames、Remotion 和 GSAP；渲染用的 Chrome Headless Shell 由引擎自己下载（HyperFrames 从 Google 的 storage.googleapis.com，Remotion 从 remotion.media）'
@@ -119,7 +119,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
       'Agent and model requests: claude, codex, agy and pi connect to each provider directly with your own accounts and keys',
       'Codex sign-in with ChatGPT: you authorize on the OpenAI page (auth.openai.com); the console exchanges, renews and, on sign-out, revokes tokens with auth.openai.com, and Codex uses the token with api.openai.com',
       RELEASE_BUILD
-        ? 'Checking for new versions: Claude (downloads.claude.ai), Codex (releases.openai.com), packages on npm (registry.npmjs.org); the desktop app checks its own releases (dfsmeme/dfs-console on api.github.com) and downloads updates from github.com'
+        ? 'Checking for new versions: Claude (downloads.claude.ai), Codex (releases.openai.com), packages on npm (registry.npmjs.org); the desktop app reads a signed update manifest from the dfsmeme/dfs-console releases on github.com and downloads updates from there'
         : 'Checking for new versions: Claude (downloads.claude.ai), Codex (releases.openai.com), packages on npm (registry.npmjs.org)',
       REMOTION_ENGINE
         ? 'Downloading engines: creating projects and rendering use npx and npm to download HyperFrames, Remotion and GSAP from npm (registry.npmjs.org); each engine downloads the Chrome Headless Shell it renders with (HyperFrames from Google at storage.googleapis.com, Remotion from remotion.media)'

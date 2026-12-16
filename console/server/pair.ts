@@ -4,7 +4,9 @@ import { copyOf, envLanguage, setAmbientLanguage } from '@dfs/contracts'
 import { CONSOLE_SETTINGS } from '../shared/api.ts'
 import { loadConfig } from './config.ts'
 import { consoleLanguage, defineConsoleSettings, settleProjectsDirDefault } from './console-settings.ts'
+import { callControl, controlSocketPath } from './control-socket.ts'
 import { pairCopy } from './copy/pair.ts'
+import { processAlive, readDataDirLock } from './data-dir-lock.ts'
 import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
 import { migrateLegacyHome } from './home.ts'
 import { directOrigins } from './listener.ts'
@@ -16,6 +18,18 @@ import { readTailnet } from './tailnet.ts'
 
 const config = loadConfig()
 setAmbientLanguage(envLanguage(process.env))
+if (process.platform !== 'win32') {
+  const running = await callControl<{ text: string }>(controlSocketPath(config.dataDir), '/pair')
+  if (running.ok) {
+    console.log(running.value.text)
+    process.exit(0)
+  }
+  const holder = readDataDirLock(config.dataDir)
+  if (running.reason === 'failed' || (holder && processAlive(holder.pid))) {
+    console.error(copyOf(pairCopy).noControl(running.message))
+    process.exit(1)
+  }
+}
 for (const moved of migrateLegacyHome(config)) console.log(copyOf(pairCopy).moved(moved))
 const hadDatabase = existsSync(join(config.dataDir, CONSOLE_DB_FILE))
 const opening = prepareDataDir(config.dataDir)

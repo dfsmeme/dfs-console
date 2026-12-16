@@ -8,7 +8,10 @@ import { blockBrowserMenus } from './lib/context-menu'
 import { useHostTheme } from './lib/host'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
+import { installPageVersion } from '@dfs/ui/lib/page-version'
+import { PLUGIN_API_VERSION } from '../../shared/api'
 
+installPageVersion({ editor: PLUGIN_API_VERSION })
 installFileDropGuard()
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root')

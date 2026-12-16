@@ -116,8 +116,8 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(section(design, '自查')).toMatch(
       /至少有一个同名的块[^\n]*unrelayedSeams[^\n]*look_at_keyframes[^\n]*keptThrough[^\n]*长动效的文字里没有镜头 ID、没有一处处接缝/,
     )
-    const many = section(design, '一次交来很多条时')
-    expect(many).toMatch(/写这一段每处接缝的动效和镜头里的动效/)
+    const many = section(design, '镜头多时')
+    expect(many).toMatch(/写每处接缝的动效和镜头里的动效/)
     expect(many).toMatch(/写组里每处接缝的动效（长动效里面的接缝也写）和镜头里的动效[^\n]*不动长动效/)
     expect(many).toMatch(/组内的接缝照「动效」写哪一块穿过去[^\n]*组首、组尾照长动效和样板定下的名字/)
     expect(design).toMatch(/块按画面里的东西命名[^\n]*不带序号和位置/)
@@ -134,15 +134,20 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(section(skills['shotlist-animatic'] ?? '', '从哪做到哪')).toMatch(/最后一个有标记的镜头的下一个起/)
   })
 
-  it('一次交来很多条时先切整片、写长动效、做样板停下，再按连续的镜头分组派子会话，最后补交界的接缝', () => {
-    const many = section(skills['shotlist-design'] ?? '', '一次交来很多条时')
-    expect(many).toContain('超过 6 条')
-    expect(many).toMatch(/先把交来的整段切成镜头（只定对着哪几句，不画关键帧），写好跨几个镜头的长动效/)
-    expect(many).toMatch(/就停下交代[^\n]*负责人说接着做才往下/)
+  it('静态样板只在整片方案里画关键帧、不写镜头里和接缝的动效；镜头多时先定样子、按连续的镜头分组派子会话、不停下等看，最后补交界的接缝', () => {
+    const sample = section(skills['shotlist-design'] ?? '', '静态样板')
+    expect(sample).toMatch(/只在整片方案里、超过 6 个分镜时做/)
+    expect(sample).toMatch(/先把整片切成镜头（只定对着哪几句），写好跨几个镜头的长动效/)
+    expect(sample).toMatch(/连续镜头（约 3–5 个[^\n]*画关键帧/)
+    expect(sample).toContain('这一步不写镜头里和接缝处的动效')
+    const many = section(skills['shotlist-design'] ?? '', '镜头多时')
+    expect(many).toMatch(/超过 6 个分镜时这样做，中间不停下等看/)
+    expect(many).toMatch(/有静态样板的，先给样板补完每处接缝的动效和镜头里的动效/)
+    expect(many).not.toMatch(/停下交代|负责人说接着做/)
     expect(many).toMatch(/按连续的镜头（不按分镜）约 10 个一组[^\n]*delegate_task[^\n]*isolation 用 shared/)
     expect(many).toMatch(/补上组和组交界的接缝的动效/)
     const step = (manifest?.stages ?? []).find((stage) => stage.id === STAGES.design)
-    expect(localized(step?.guide, 'zh')).toContain('分组派子对话')
+    expect(localized(step?.guide, 'zh')).toBe('镜头多时照 skill 分组派子对话并行做')
   })
 
   it('工具说明里不写规矩：自查、排版、怎么动只在 skill 里', () => {

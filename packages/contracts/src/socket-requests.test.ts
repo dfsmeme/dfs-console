@@ -100,12 +100,14 @@ describe('经事件连接读数', () => {
       method: 'GET',
       path: '/api/x',
       body: null,
+      headers: {},
     })
     expect(socketRequestOf('{"$request":2,"method":"POST","path":"/api/x","body":"{}"}')).toEqual({
       id: 2,
       method: 'POST',
       path: '/api/x',
       body: '{}',
+      headers: {},
     })
     expect(socketRequestOf('{"$request":4,"method":"POST","path":"/api/x"}')).toEqual({ id: 4, status: 400 })
     expect(socketRequestOf('{"$request":5,"path":"/api/x","body":"{}"}')).toEqual({ id: 5, status: 400 })
@@ -147,6 +149,26 @@ describe('经事件连接读数', () => {
       [3, 405],
     ])
     expect(h.seen).toHaveLength(0)
+  })
+
+  it('页面版本和写请求 ID 两个头跟着消息带进去，盖过升级时的同名头', async () => {
+    const h = await harness(() => ({ body: { ok: true } }))
+    const upgrade = await h.upgrade('/api/events', { 'x-dfs-page-api': 'console=9', 'x-dfs-write-id': 'old-one-123' })
+    const { replies, requests } = collect(upgrade)
+    requests.handle(
+      JSON.stringify({
+        $request: 1,
+        method: 'POST',
+        path: '/api/send',
+        body: '{}',
+        headers: { 'x-dfs-page-api': 'console=2', 'x-dfs-write-id': 'w-12345678', cookie: 'b=2' },
+      }),
+    )
+    await until(() => replies.length === 1)
+    const served = h.seen[0] as IncomingMessage
+    expect(served.headers['x-dfs-page-api']).toBe('console=2')
+    expect(served.headers['x-dfs-write-id']).toBe('w-12345678')
+    expect(served.headers.cookie).toBeUndefined()
   })
 
   it('POST 带着正文交给服务，正文是 JSON', async () => {

@@ -20,6 +20,7 @@ tmp/
 **/*.webm
 # 只给负责人自己的：真实项目名的清单
 scripts/public/private-words.txt
+desktop/server-keys.json
 
 [media]
 # 能公开的图片：程序图标、占位图。别的图片、视频、音频一律当作截图或真实内容，扫到就停

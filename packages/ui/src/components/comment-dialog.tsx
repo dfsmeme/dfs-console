@@ -4,6 +4,7 @@ import { commentDialogCopy } from '../copy/components/comment-dialog'
 import { useHostModal } from '../lib/host'
 import type { CommentDraft, CommentEffect } from '../lib/kept-comments'
 import { useCopy } from '../lib/language'
+import { registerUnsaved } from '../lib/page-version'
 import { saveOnEnter } from '../lib/review'
 import { EffectPicker, useEffects } from './effect-picker'
 import { Button } from './ui/button'
@@ -65,6 +66,8 @@ export function CommentDialog({
     onClose()
   }
   useHostModal(open, close)
+  const typed = open && text.trim() !== prefill.trim()
+  useEffect(() => (typed ? registerUnsaved(() => true) : undefined), [typed])
   const draft = target ? { targets: target, text: text.trim(), effect } : null
   const [busy, setBusy] = useState(false)
   const send = () => {

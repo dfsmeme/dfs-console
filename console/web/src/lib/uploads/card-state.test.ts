@@ -19,6 +19,7 @@ function item(patch: Partial<UploadSession> = {}): UploadSession {
     folderPath: null,
     assetId: null,
     duplicate: false,
+    expired: false,
     error: null,
     sender: null,
     createdAt: 1,
@@ -58,6 +59,7 @@ function snapshot(patch: Partial<UploadSnapshot>): UploadSnapshot {
     moving: false,
     error: null,
     resumable: [],
+    unmatched: {},
     sender: ME,
     ...patch,
   }
@@ -113,5 +115,11 @@ describe('输入框上方文件卡片的状态', () => {
       },
     ])
     expect(uploadDrafts(snapshot({ items: { b1: [item()] } }), ['t2'])).toEqual([])
+  })
+
+  it('过了 7 天被清掉的：留一张已过期的卡片，不算传了一半', () => {
+    const expired = item({ state: 'failed', expired: true, offset: 0 })
+    expect(statusOf(expired, undefined, ME)).toEqual({ status: 'expired', sent: 0, error: null })
+    expect(uploadDrafts(snapshot({ items: { b1: [expired] } }), ['t1'])).toMatchObject([{ status: 'expired' }])
   })
 })

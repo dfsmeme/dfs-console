@@ -27,6 +27,11 @@ export const codexAccountCopy = bilingual({
     authOpened: '已在浏览器打开 OpenAI 授权页，完成后自动返回；要在工作台所在电脑完成授权',
     reopen: '重新打开授权页',
     cancelSignIn: '取消登录',
+    authRemote: '授权后浏览器会跳到一个打不开的 127.0.0.1 地址，把它整段粘到下面',
+    pasteTitle: '粘回地址',
+    pasteHint: '只认这次登录，10 分钟内有效',
+    pasteLabel: '授权后跳到的地址',
+    pasteDone: '完成登录',
   },
   en: {
     signedOut: 'Signed out',
@@ -54,5 +59,11 @@ export const codexAccountCopy = bilingual({
     authOpened: 'OpenAI authorization opened in the browser and returns here when done. Authorize on the console host',
     reopen: 'Open the authorization page again',
     cancelSignIn: 'Cancel sign-in',
+    authRemote:
+      "After you authorize, the browser lands on a 127.0.0.1 address that won't open. Paste the whole address below",
+    pasteTitle: 'Paste the address',
+    pasteHint: 'Works once, for this sign-in only, within 10 minutes',
+    pasteLabel: 'Address after authorizing',
+    pasteDone: 'Finish sign-in',
   },
 })

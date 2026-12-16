@@ -10,7 +10,9 @@ import type {
   PluginStatus,
   ProjectList,
 } from '../shared/api.ts'
+import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import { SESSION_COOKIE } from './cookies.ts'
+import { IdleCheck } from './idle.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { PROJECT_FILE } from './projects.ts'
 import {
@@ -154,6 +156,21 @@ describe('配对', () => {
       })
     expect(await (await send()).json()).toMatchObject({ ok: true })
     expect(await (await send()).json()).toEqual({ ok: false, error: '配对链接或配对码已使用' })
+  })
+
+  it('旧页面的写请求回 409 不执行；同一个写请求 ID 重发只执行一次', async () => {
+    const { cookie } = await pair()
+    const codes = () => (c.db.prepare('SELECT COUNT(*) AS n FROM pairing_codes').get() as { n: number }).n
+    const before = codes()
+    const stale = await post('/api/devices/pair', cookie, undefined, { 'x-dfs-page-api': 'console=0' })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ code: 'stale-page' })
+    expect(codes()).toBe(before)
+    const once = { 'x-dfs-page-api': `console=${CONSOLE_API_VERSION}`, 'x-dfs-write-id': 'w-pair-0001' }
+    const first = await (await post('/api/devices/pair', cookie, undefined, once)).json()
+    const again = await (await post('/api/devices/pair', cookie, undefined, once)).json()
+    expect(again).toEqual(first)
+    expect(codes()).toBe(before + 1)
   })
 
   it('已配对的设备生成配对新设备用的链接和配对码（本机的不出二维码），码能给别的设备用', async () => {
@@ -500,11 +517,17 @@ describe('插件转发', () => {
 
   it('事件流一连上就告诉页面现在的界面版本', async () => {
     await c.close()
-    c = await startTestConsole({ greeting: () => ({ type: 'build', build: 'b1' }) })
+    const greeting = {
+      type: 'build',
+      build: 'b1',
+      release: '0.5.0+x',
+      api: { console: 1, plugins: { echo: 1 } },
+    } as const
+    c = await startTestConsole({ greeting: () => greeting })
     const { cookie } = await pair()
     const events = await openEventClient<ConsoleEvent>(`${c.origin}/api/events`, { cookie })
     await until(() => events.messages.length > 0)
-    expect(events.messages[0]).toEqual({ type: 'build', build: 'b1' })
+    expect(events.messages[0]).toEqual(greeting)
     events.close()
   })
 
@@ -519,6 +542,78 @@ describe('插件转发', () => {
     await until(() => states().includes('running'))
     expect(states()).toContain('starting')
     events.close()
+  })
+})
+
+describe('凌晨维护看的"有人在用"', () => {
+  async function withIdle() {
+    await c.close()
+    const idle = new IdleCheck({
+      conversations: () => ({ running: 0, waiting: 0, queued: 0 }),
+      plugins: async () => ({ kinds: [], unanswered: 0 }),
+    })
+    c = await startTestConsole({ plugins: [echoPlugin()], activity: idle })
+    return idle
+  }
+
+  it('走事件 WebSocket 的写请求在进程里回放，照样算有人在用；读请求不算', async () => {
+    const idle = await withIdle()
+    const { cookie } = await pair()
+    const events = await openEventClient<{ $reply?: number; status?: number }>(`${c.origin}/api/events`, { cookie })
+    const reply = (id: number) => events.messages.find((message) => message.$reply === id)
+    events.send({ $request: 1, method: 'GET', path: '/api/projects' })
+    await until(() => reply(1) !== undefined)
+    expect(reply(1)?.status).toBe(200)
+    expect(idle.lastActivity).toBeNull()
+    events.send({
+      $request: 2,
+      method: 'POST',
+      path: '/api/notice',
+      body: JSON.stringify({ version: 1 }),
+      headers: { 'x-dfs-page-api': `console=${CONSOLE_API_VERSION}`, 'x-dfs-write-id': 'w-notice-0001' },
+    })
+    await until(() => reply(2) !== undefined)
+    expect(reply(2)?.status).toBe(200)
+    expect(idle.lastActivity).not.toBeNull()
+    expect(await idle.reasons()).toEqual(['activity'])
+    events.close()
+  })
+
+  it('页面的活动上报不受换版守卫：不带版本、带着旧版本都回 204，照样算有人在用', async () => {
+    const idle = await withIdle()
+    const { cookie } = await pair()
+    expect((await post('/api/activity', cookie)).status).toBe(204)
+    expect(await idle.reasons()).toEqual(['activity'])
+    const stale = await post('/api/activity', cookie, undefined, { 'x-dfs-page-api': 'console=0' })
+    expect(stale.status).toBe(204)
+  })
+})
+
+describe('换版时的维护锁', () => {
+  it('锁着时写请求回 503 和 maintenance，读请求、活动上报照常；放开后能写', async () => {
+    await c.close()
+    const maintenance = { locked: false }
+    c = await startTestConsole({ plugins: [echoPlugin()], maintenance })
+    const { cookie } = await pair()
+    maintenance.locked = true
+    const blocked = await post('/api/projects', cookie, { name: 'x' })
+    expect(blocked.status).toBe(503)
+    expect(await blocked.json()).toMatchObject({ code: 'maintenance' })
+    expect((await get('/api/projects', cookie)).status).toBe(200)
+    expect((await post('/api/activity', cookie)).status).toBe(204)
+    const events = await openEventClient<{ $reply?: number; status?: number }>(`${c.origin}/api/events`, { cookie })
+    events.send({
+      $request: 1,
+      method: 'POST',
+      path: '/api/notice',
+      body: JSON.stringify({ version: 1 }),
+      headers: { 'x-dfs-page-api': `console=${CONSOLE_API_VERSION}`, 'x-dfs-write-id': 'w-maint-0001' },
+    })
+    await until(() => events.messages.some((message) => message.$reply === 1))
+    expect(events.messages.find((message) => message.$reply === 1)?.status).toBe(503)
+    events.close()
+    maintenance.locked = false
+    expect((await post('/api/notice', cookie, { version: 1 })).status).toBe(200)
   })
 })
 
@@ -559,5 +654,50 @@ describe('压缩', () => {
     const ranged = await send('text/javascript', { range: 'bytes=0-' })
     expect(ranged.headers.get('content-encoding')).toBeNull()
     expect(await ranged.text()).toBe(script)
+  })
+})
+
+describe('问开着的页面有没有没保存的', () => {
+  async function page(cookie: string) {
+    const client = await openEventClient<ConsoleEvent>(`${c.origin}/api/events`, { cookie })
+    const query = async () => {
+      const found = await until(() =>
+        client.messages.find((m): m is Extract<ConsoleEvent, { type: 'unsaved-query' }> => m.type === 'unsaved-query'),
+      )
+      client.messages.splice(client.messages.indexOf(found), 1)
+      return found
+    }
+    return { client, query }
+  }
+
+  it('没有开着的页面算没有；都回没有才算没有，有一个有或者不回话的算有，断开的不算', async () => {
+    const { cookie } = await pair()
+    expect(await c.eventSockets.askUnsaved(200)).toBe(false)
+    const a = await page(cookie)
+    const b = await page(cookie)
+    const answer = async (p: Awaited<ReturnType<typeof page>>, unsaved: boolean) => {
+      const q = await p.query()
+      p.client.send({ type: 'unsaved', id: q.id, unsaved })
+    }
+
+    let asked = c.eventSockets.askUnsaved(2000)
+    await Promise.all([answer(a, false), answer(b, false)])
+    expect(await asked).toBe(false)
+
+    asked = c.eventSockets.askUnsaved(2000)
+    await Promise.all([answer(a, false), answer(b, true)])
+    expect(await asked).toBe(true)
+
+    asked = c.eventSockets.askUnsaved(300)
+    await answer(a, false)
+    expect(await asked).toBe(true)
+    await b.query()
+
+    asked = c.eventSockets.askUnsaved(2000)
+    await answer(a, false)
+    b.client.close()
+    await b.client.closed
+    expect(await asked).toBe(false)
+    a.client.close()
   })
 })

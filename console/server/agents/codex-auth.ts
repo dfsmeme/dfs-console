@@ -18,6 +18,7 @@ const CALLBACK_PATH = '/auth/callback'
 const AUTH_SECRET = 'codex.chatgpt'
 const API_KEY_SECRET = 'codex.apiKey'
 const FLOW_TIMEOUT_MS = 10 * 60_000
+const PASTE_MAX = 8000
 const HTTP_TIMEOUT_MS = 20_000
 export const CODEX_RENEW_MARGIN_MS = 20 * 60_000
 const UNUSABLE_REFRESH = new Set([
@@ -91,6 +92,7 @@ interface Flow {
   registered: Account | null
   startedAt: number
   done: boolean
+  outcome: 'pending' | 'redeemed' | 'expired' | 'over'
 }
 
 interface TokenResponse {
@@ -114,6 +116,7 @@ export interface CodexAuthOptions {
   authorizeUrl?: string
   tokenUrl?: string
   issuer?: string
+  flowTimeoutMs?: number
 }
 
 function base64url(buffer: Buffer) {
@@ -151,6 +154,21 @@ function callbackPage(ok: boolean, message: string) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${ok ? copyOf(codexAuthCopy).done : copyOf(codexAuthCopy).notDone}</title><style>${PAGE_STYLE}</style></head><body><h1>${ok ? copyOf(codexAuthCopy).done : copyOf(codexAuthCopy).notDone}</h1><p>${escaped}</p></body></html>`
 }
 
+export function pastedCallbackOf(text: string, redirectUri: string | null) {
+  const trimmed = text.trim()
+  if (!trimmed || trimmed.length > PASTE_MAX) return null
+  let url: URL
+  try {
+    url = new URL(/^[a-z][\w+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' || url.pathname !== CALLBACK_PATH) return null
+  if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return null
+  if (redirectUri && url.port !== new URL(redirectUri).port) return null
+  return url
+}
+
 export class CodexAuth {
   readonly #secrets: SecretStore
   readonly #onChange: () => void
@@ -160,6 +178,7 @@ export class CodexAuth {
   readonly #authorizeUrl: string
   readonly #tokenUrl: string
   readonly #issuer: string
+  readonly #flowTimeoutMs: number
   #flow: Flow | null = null
   #error: string | null = null
   #notice: string | null = null
@@ -176,6 +195,7 @@ export class CodexAuth {
     this.#authorizeUrl = options.authorizeUrl ?? CODEX_AUTHORIZE_URL
     this.#tokenUrl = options.tokenUrl ?? CODEX_TOKEN_URL
     this.#issuer = options.issuer ?? CODEX_ISSUER
+    this.#flowTimeoutMs = options.flowTimeoutMs ?? FLOW_TIMEOUT_MS
   }
 
   #read(): Stored {
@@ -258,6 +278,7 @@ export class CodexAuth {
 
   async start(options: { clientId?: string } = {}): Promise<{ flowId: string }> {
     this.cancel()
+    if (this.#flow) this.#shut(this.#flow)
     const stored = this.#read()
     const registered = options.clientId
       ? (stored.accounts.find((account) => account.clientId === options.clientId) ?? null)
@@ -270,7 +291,7 @@ export class CodexAuth {
     const flow: Flow = {
       id: randomUUID(),
       server: createServer(),
-      timer: setTimeout(() => this.#fail(flow, copyOf(codexAuthCopy).authTimeout), FLOW_TIMEOUT_MS),
+      timer: setTimeout(() => this.#expire(flow), this.#flowTimeoutMs),
       authUrl: '',
       state,
       nonce,
@@ -279,6 +300,7 @@ export class CodexAuth {
       registered,
       startedAt: this.#now(),
       done: false,
+      outcome: 'pending',
     }
     flow.timer.unref?.()
     flow.server.on('request', (request, response) => void this.#callback(flow, request, response))
@@ -289,6 +311,7 @@ export class CodexAuth {
       clearTimeout(flow.timer)
       throw new Error(copyOf(codexAuthCopy).noPort(error.message))
     })
+    flow.server.unref()
     const address = flow.server.address()
     const port = address && typeof address === 'object' ? address.port : 0
     flow.redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`
@@ -329,9 +352,20 @@ export class CodexAuth {
 
   #close(flow: Flow) {
     flow.done = true
+    if (flow.outcome === 'pending') flow.outcome = 'over'
+    this.#shut(flow)
+  }
+
+  #shut(flow: Flow) {
     clearTimeout(flow.timer)
     flow.server.closeAllConnections?.()
     flow.server.close()
+  }
+
+  #expire(flow: Flow) {
+    if (flow.done) return
+    flow.outcome = 'expired'
+    this.#fail(flow, copyOf(codexAuthCopy).authTimeout)
   }
 
   #fail(flow: Flow, message: string) {
@@ -358,25 +392,58 @@ export class CodexAuth {
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
     }
     if (flow.done) {
-      response.writeHead(410, headers).end(callbackPage(false, copyOf(codexAuthCopy).loginOver))
+      const redeemed = flow.outcome === 'redeemed' && url.searchParams.get('state') === flow.state
+      response
+        .writeHead(410, headers)
+        .end(
+          redeemed
+            ? callbackPage(true, copyOf(codexAuthCopy).alreadyDone)
+            : callbackPage(false, copyOf(codexAuthCopy).loginOver),
+        )
       return
     }
     if (url.searchParams.get('state') !== flow.state) {
       response.writeHead(400, headers).end(callbackPage(false, copyOf(codexAuthCopy).wrongCallback))
       return
     }
-    flow.done = true
-    clearTimeout(flow.timer)
     let page: string
     try {
-      await this.#complete(flow, url)
+      await this.#redeem(flow, url)
       page = callbackPage(true, copyOf(codexAuthCopy).closePage)
     } catch (error) {
-      const message = (error as Error).message
-      this.#failed(flow, message)
-      page = callbackPage(false, message)
+      page = callbackPage(false, (error as Error).message)
     }
     response.writeHead(200, { ...headers, connection: 'close' }).end(page, () => this.#close(flow))
+  }
+
+  async #redeem(flow: Flow, url: URL) {
+    flow.done = true
+    flow.outcome = 'redeemed'
+    clearTimeout(flow.timer)
+    try {
+      await this.#complete(flow, url)
+    } catch (error) {
+      flow.outcome = 'over'
+      this.#failed(flow, (error as Error).message)
+      throw error
+    }
+  }
+
+  async paste(text: string) {
+    const flow = this.#flow
+    const url = pastedCallbackOf(text, flow?.redirectUri ?? null)
+    if (!url) throw new Error(copyOf(codexAuthCopy).pasteNotCallback)
+    const state = url.searchParams.get('state')
+    if (!flow || state !== flow.state) {
+      throw new Error(flow && !flow.done ? copyOf(codexAuthCopy).pasteWrongState : copyOf(codexAuthCopy).pasteNoLogin)
+    }
+    if (flow.outcome === 'redeemed') throw new Error(copyOf(codexAuthCopy).alreadyDone)
+    if (flow.outcome === 'expired') throw new Error(copyOf(codexAuthCopy).pasteExpired)
+    if (flow.done) throw new Error(copyOf(codexAuthCopy).loginOver)
+    await this.#redeem(flow, url).catch(() => {})
+    const left = flow.startedAt + this.#flowTimeoutMs - this.#now()
+    flow.timer = setTimeout(() => this.#shut(flow), Math.max(0, left))
+    flow.timer.unref?.()
   }
 
   async #complete(flow: Flow, url: URL) {

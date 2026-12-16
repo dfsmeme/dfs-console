@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -20,6 +21,7 @@ import {
 } from '@dfs/plugin-server/routing'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
+import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { ASSET_USES_PATH, assetUses } from './asset-uses.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, projectIdFrom } from './config.ts'
@@ -33,6 +35,8 @@ import { Media } from './media.ts'
 import { PLUGIN } from './plugin.ts'
 import { Service } from './service.ts'
 import { ChromeSnapshots } from './snapshots.ts'
+
+const writes = new WriteGuard({ name: 'shotlist', api: PLUGIN_API_VERSION })
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -143,7 +147,7 @@ httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
   if (inner === null) return vite ? vite.middlewares(req, res) : sendText(res, 404, 'not found')
   if (isUnder(inner, 'api')) {
     req.url = inner
-    handleApi(req, res)
+    writes.handle(req, res, () => handleApi(req, res))
     return
   }
   if (isUnder(inner, MCP_PATH)) {

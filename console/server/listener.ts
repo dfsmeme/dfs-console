@@ -37,6 +37,16 @@ export function isLoopbackRequest(socket: Pick<Socket, 'remoteAddress'>) {
   return directAddressKind(socket.remoteAddress) === 'loopback'
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
+const FORWARDED_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'tailscale-user-login']
+
+export function isHostRequest(req: { socket: Pick<Socket, 'remoteAddress'>; headers: NodeJS.Dict<string | string[]> }) {
+  if (!isLoopbackRequest(req.socket)) return false
+  if (FORWARDED_HEADERS.some((name) => req.headers[name] !== undefined)) return false
+  const host = typeof req.headers.host === 'string' ? req.headers.host.toLowerCase() : ''
+  return LOOPBACK_HOSTS.has(host.replace(/:\d+$/, ''))
+}
+
 function listenOn(server: Server, port: number, host: string) {
   return new Promise<void>((resolveListen, rejectListen) => {
     const onError = (error: Error) => {

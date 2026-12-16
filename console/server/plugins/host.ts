@@ -16,10 +16,13 @@ import {
   PLUGIN_STORAGE_ENV,
   PLUGIN_TOKEN_ENV,
   PLUGIN_TOKEN_HEADER,
+  PLUGIN_WORK_KINDS,
   type PluginSettingValues,
   type PluginStorage,
   PluginStorageTask,
+  type PluginWorkKind,
   PROJECT_DELETE_ONLY_ENV,
+  parsePluginWork,
   pluginBase,
   resolvePluginSettings,
   windowKinds,
@@ -585,6 +588,34 @@ export class PluginHost {
       }),
     )
     return results.filter((entry): entry is PluginStorageTasks => entry !== null)
+  }
+
+  async work(timeoutMs = 5_000): Promise<{ kinds: PluginWorkKind[]; unanswered: number }> {
+    const running = [...this.#instances.values()].filter(
+      (instance) => instance.plugin.manifest.work && instance.state === 'running' && instance.port !== null,
+    )
+    const answers = await Promise.all(
+      running.map(async (instance) => {
+        const { manifest } = instance.plugin
+        const url = `http://127.0.0.1:${instance.port}${pluginBase(instance.projectId, manifest.id)}${manifest.work}`
+        try {
+          const res = await fetch(url, {
+            headers: { [PLUGIN_TOKEN_HEADER]: instance.token },
+            signal: AbortSignal.timeout(timeoutMs),
+          })
+          return res.ok ? parsePluginWork(await res.json()) : null
+        } catch {
+          return null
+        }
+      }),
+    )
+    const kinds = new Set<PluginWorkKind>()
+    let unanswered = 0
+    for (const answer of answers) {
+      if (!answer) unanswered++
+      else for (const kind of answer.kinds) kinds.add(kind)
+    }
+    return { kinds: PLUGIN_WORK_KINDS.filter((kind) => kinds.has(kind)), unanswered }
   }
 
   restartStorageUsers() {

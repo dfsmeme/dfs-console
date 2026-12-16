@@ -1,4 +1,5 @@
 import type { Language } from '@dfs/contracts'
+import type { UpdateMode, UpdateState } from '@dfs/contracts/desktop'
 import type { DesktopMode } from '../mode.ts'
 import type { Connection } from './connections.ts'
 import type { OriginKind } from './pairing.ts'
@@ -25,6 +26,7 @@ export interface ClientState {
   version: string
   language: Language
   notice: string | null
+  update: UpdateState | null
 }
 
 export type AddInput = { link: string } | { address: string; code: string }
@@ -42,6 +44,10 @@ export interface DesktopClientApi {
   retry: () => Promise<void>
   showList: () => Promise<void>
   switchToHost: () => Promise<void>
+  updateCheck: () => Promise<void>
+  updateMode: (mode: UpdateMode) => Promise<void>
+  updateInstall: () => Promise<void>
+  openExternal: (url: string) => Promise<void>
 }
 
 export const CLIENT_CHANNELS = {
@@ -55,4 +61,8 @@ export const CLIENT_CHANNELS = {
   retry: 'client:retry',
   showList: 'client:show-list',
   switchToHost: 'client:switch-to-host',
+  updateCheck: 'client:update-check',
+  updateMode: 'client:update-mode',
+  updateInstall: 'client:update-install',
+  openExternal: 'client:open-external',
 } as const

@@ -1,8 +1,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, sep } from 'node:path'
+import { keyIdOf } from '@dfs/updater/envelope'
+import { parseVersion } from '@dfs/updater/version'
 import type { Edition } from '../src/launch.ts'
-import { DEFAULT_UPDATE_FEED, feedAllowed, parseVersion } from '../src/updates.ts'
+import { releaseBaseOf } from '../src/update-manifest.ts'
+import { DEFAULT_UPDATE_FEED, feedAllowed } from '../src/updates.ts'
 
 export const APP_ID = 'com.dfs.console'
 
@@ -44,13 +47,25 @@ export function stagedDependencies(manifest: PackageManifest, edition: Edition):
 export function stageAppManifest(
   desktop: PackageManifest,
   edition: Edition,
-  options: { version?: string; updateFeed?: string } = {},
+  options: { version?: string; updateFeed?: string; updateKeys?: string[] } = {},
 ) {
   const version = options.version ?? desktop.version
   if (!version || !parseVersion(version)) throw new Error(`版本号看不懂：${version}（要写成 0.2.0 这样）`)
   const updateFeed = edition === 'release' ? (options.updateFeed ?? DEFAULT_UPDATE_FEED) : undefined
   if (updateFeed && !feedAllowed(updateFeed))
     throw new Error(`发布地址要用 https（本机测试可以用 http://127.0.0.1）：${updateFeed}`)
+  if (updateFeed && !releaseBaseOf(updateFeed))
+    throw new Error(`发布地址要以 /latest/download/update-v1.json 结尾：${updateFeed}`)
+  const updateKeys = edition === 'release' ? (options.updateKeys ?? []) : []
+  if (edition === 'release' && !updateKeys.length)
+    throw new Error('发布版要有更新公钥：desktop/update-keys.json 里还没有正式公钥（测试用 --update-key）')
+  for (const key of updateKeys) {
+    try {
+      keyIdOf(key)
+    } catch {
+      throw new Error(`更新公钥不对（要 base64 的 32 字节 Ed25519 公钥）：${key}`)
+    }
+  }
   return {
     name: 'dfs-console',
     productName: PRODUCT_NAME,
@@ -60,7 +75,7 @@ export function stageAppManifest(
     author: PRODUCT_NAME,
     desktopName: 'dfs-console.desktop',
     main: 'shell/main.cjs',
-    dfs: updateFeed ? { edition, updateFeed } : { edition },
+    dfs: updateFeed ? { edition, updateFeed, updateKeys } : { edition },
   }
 }
 

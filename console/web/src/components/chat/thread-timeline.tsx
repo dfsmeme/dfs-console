@@ -45,6 +45,7 @@ import {
 import { Fragment, type ReactNode, useEffect, useState } from 'react'
 import { failureDetail, failureText } from '@/lib/error-text'
 import { shownCards } from '@/lib/handoff'
+import { isLongMessage } from '@/lib/long-message'
 import { changedFilesHeading } from '@/lib/path-parts'
 import { Link } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
@@ -85,6 +86,7 @@ import { CodexErrorAction, FailureActionButton } from './codex-error-action'
 import { DiffBlock } from './diff-block'
 import { DiffStatLabel } from './diff-stat-label'
 import { HandoffCardView } from './handoff-card'
+import { CopyRawButton, LongUserMessage, MessageTime, REVEAL_ON_HOVER } from './long-message'
 import { Markdown } from './markdown'
 import { MiddlePath } from './middle-path'
 import { PickCard } from './pick-card'
@@ -473,7 +475,15 @@ function SlashBreaks({ text }: { text: string }) {
   })
 }
 
-function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user' }>; resent: boolean }) {
+function UserMessage({
+  item,
+  resent,
+  at,
+}: {
+  item: Extract<ThreadItem, { type: 'user' }>
+  resent: boolean
+  at: number | undefined
+}) {
   const copy = useCopy(threadTimelineCopy)
 
   const images = item.images ?? []
@@ -506,7 +516,7 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
       bubble={false}
       aria-label={sender ? copy.messageFrom(sender) : item.steer ? copy.ownerSteer : copy.ownerMessage}
       footer={footer}
-      className="[&_[data-slot=chat-message-footer]]:w-full [&_[data-slot=chat-message-footer]]:text-xs"
+      className="group/message [&_[data-slot=chat-message-footer]]:w-full [&_[data-slot=chat-message-footer]]:text-xs"
     >
       {item.from ? (
         <Link
@@ -556,7 +566,9 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
           <ToolImages images={images} />
         </div>
       ) : null}
-      {!shown && words ? (
+      {!shown && words && isLongMessage(words) ? (
+        <LongUserMessage text={words} at={at} {...menu} className={cn(steerBorder, bubbleMenu)} />
+      ) : !shown && words ? (
         <ChatBubble
           align="end"
           {...menu}
@@ -568,6 +580,12 @@ function UserMessage({ item, resent }: { item: Extract<ThreadItem, { type: 'user
         >
           <SlashBreaks text={words} />
         </ChatBubble>
+      ) : null}
+      {!shown && words && !isLongMessage(words) ? (
+        <div className={cn('flex items-center gap-1 pe-1', REVEAL_ON_HOVER)} data-message-meta>
+          <MessageTime at={at} />
+          <CopyRawButton text={words} />
+        </div>
       ) : null}
     </ChatMessage>
   )
@@ -595,25 +613,16 @@ const renderChildApproval: ChildApprovalRenderer = (entry, responding, onRespond
     <PendingApproval entry={entry} responding={responding} onRespond={onRespond} />
   )
 
-const replyClock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 function AssistantReply({ text, at }: { text: string; at?: number }) {
   const copy = useCopy(threadTimelineCopy)
 
   const menu = useChatMenu({ kind: 'reply', markdown: text })
   return (
-    <article aria-label={copy.agent} className="min-w-0 py-0.5">
+    <article aria-label={copy.agent} className="group/message min-w-0 py-0.5">
       <div className="mb-2 flex items-center gap-2 font-semibold text-sm">
         <span className="size-3.5 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]" />
-        DFS
-        {at !== undefined ? (
-          <time
-            dateTime={new Date(at).toISOString()}
-            title={new Date(at).toLocaleString()}
-            className="font-normal text-muted-foreground text-xs tabular-nums"
-          >
-            {replyClock.format(at)}
-          </time>
-        ) : null}
+        <MessageTime at={at} />
+        <CopyRawButton text={text} className={cn('-my-1 ms-auto', REVEAL_ON_HOVER)} />
       </div>
       <div {...menu} className={cn('min-w-0 rounded-lg', CHAT_MENU_OPEN)}>
         <Markdown text={text} className="wrap-anywhere" />
@@ -647,7 +656,7 @@ function ItemView({
     case 'user':
       if (item.subtasks?.length && !item.text && !item.cards?.length && !item.pick && !item.images?.length)
         return <SubtaskWake notes={item.subtasks} />
-      return <UserMessage item={item} resent={resent} />
+      return <UserMessage item={item} resent={resent} at={at} />
     case 'assistant':
       return item.text ? <AssistantReply at={at} text={item.text} /> : null
     case 'reasoning':

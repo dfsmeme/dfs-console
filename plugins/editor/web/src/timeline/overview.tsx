@@ -87,6 +87,7 @@ export const Overview = memo(function Overview({
   onScrubStart,
   onScrubEnd,
   onPan,
+  className,
 }: {
   store: FrameStore
   view: ValueStore<ViewWindow>
@@ -100,6 +101,7 @@ export const Overview = memo(function Overview({
   onScrubStart: () => void
   onScrubEnd: (gesture?: SyntheticEvent) => void
   onPan: (from: number) => void
+  className?: string
 }) {
   const copy = useCopy(overviewCopy)
   const trackRef = useRef<HTMLDivElement>(null)
@@ -151,7 +153,7 @@ export const Overview = memo(function Overview({
   }
 
   return (
-    <div className="shrink-0 border-t bg-background px-2 py-1" data-testid="overview-row">
+    <div className={cn('shrink-0 border-t bg-background px-2 py-1', className)} data-testid="overview-row">
       <div
         ref={trackRef}
         role="slider"

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   acceptLanguageOf,
@@ -10,8 +10,16 @@ import {
   setAmbientLanguage,
   TURN_STOPPED_EVENT,
 } from '@dfs/contracts'
-import { DATABASE_EXIT_CODE, describeDataDirLock } from '@dfs/contracts/desktop'
-import { CONSOLE_SETTINGS, providerSettingKey } from '../shared/api.ts'
+import {
+  DATABASE_EXIT_CODE,
+  describeDataDirLock,
+  isMaintenanceBlock,
+  LOCKED_EXIT_CODE,
+  SERVICE_ENV,
+} from '@dfs/contracts/desktop'
+import { formatPageApi } from '@dfs/contracts/page-version'
+import { CONSOLE_SETTINGS, providerSettingKey, UPDATES_SECTION } from '../shared/api.ts'
+import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import { RELEASE_BUILD } from '../shared/edition.ts'
 import { AntigravityProvider } from './agents/antigravity.ts'
 import { ClaudeProvider } from './agents/claude.ts'
@@ -34,7 +42,9 @@ import {
   wireConsoleSettings,
   wireLanDirect,
 } from './console-settings.ts'
+import { type ControlAction, ControlSocket } from './control-socket.ts'
 import { mainCopy } from './copy/main.ts'
+import { serverUpdateCopy } from './copy/server-update.ts'
 import { titlesCopy } from './copy/titles.ts'
 import { acquireDataDirLock, launchCommand } from './data-dir-lock.ts'
 import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
@@ -45,6 +55,7 @@ import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { migrateLegacyHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
+import { IdleCheck, rendersOutside } from './idle.ts'
 import { Bookmarks } from './items/bookmarks.ts'
 import { ItemUses } from './items/item-uses.ts'
 import { PluginItems } from './items/plugin-items.ts'
@@ -74,7 +85,18 @@ import { FilesHub } from './project-watch.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
 import { addressForHost, reachability } from './reachability.ts'
+import { releaseOf } from './release.ts'
 import { SecretStore } from './secrets.ts'
+import { AutoUpdate } from './server-update/auto-update.ts'
+import { healthReport } from './server-update/health.ts'
+import { packageLayout } from './server-update/layout.ts'
+import { MaintenanceLock } from './server-update/maintenance.ts'
+import { recoveryInfo, recoveryLanguage, serveRecovery } from './server-update/recovery.ts'
+import { ServerUpdates } from './server-update/server-updates.ts'
+import { readSwitch } from './server-update/switch-record.ts'
+import { watchOrphanSwitch } from './server-update/watch.ts'
+import { systemdRun } from './service/systemd.ts'
+import { mirrorOutputToLog } from './service-log.ts'
 import { Settings } from './settings.ts'
 import { Storage } from './storage.ts'
 import { refuseTailscale, Tailnet } from './tailnet.ts'
@@ -92,6 +114,8 @@ import { Worktrees } from './worktrees.ts'
 const config = loadConfig()
 const desktopPort = takeDesktopFlag(process.env) ? processPort() : null
 const nodeRuntime = takeNodeRuntime(process.env)
+const resident = !desktopPort && process.env[SERVICE_ENV] === '1'
+if (resident) mirrorOutputToLog(config.dataDir)
 const lock = acquireDataDirLock(config.dataDir, {
   port: config.port,
   kind: desktopPort ? 'desktop' : 'service',
@@ -102,10 +126,29 @@ if (!lock.ok) {
   const message = describeDataDirLock(lock.holder, config.dataDir)
   console.error(message)
   desktopPort?.send({ type: 'locked', message })
-  setTimeout(() => process.exit(3), 200)
+  setTimeout(() => process.exit(LOCKED_EXIT_CODE), 200)
   await new Promise(() => {})
 }
 setAmbientLanguage(envLanguage(process.env))
+const serverLayout =
+  resident && !RELEASE_BUILD ? packageLayout(resolve(fileURLToPath(new URL('../../../', import.meta.url)))) : null
+const openSwitch = serverLayout ? readSwitch(serverLayout.switchFile) : null
+if (serverLayout && openSwitch?.step === 'recovery') {
+  const info = recoveryInfo(openSwitch, serverLayout)
+  console.error(copyOf(serverUpdateCopy).recoveryHint(`http://127.0.0.1:${config.port}/`))
+  const page = await serveRecovery({ port: config.port, info, language: recoveryLanguage }).catch((error: Error) => {
+    console.error(error.message)
+    return null
+  })
+  const leave = () => {
+    page?.close()
+    if (lock.ok) lock.release()
+    process.exit(0)
+  }
+  process.on('SIGTERM', leave)
+  process.on('SIGINT', leave)
+  await new Promise(() => {})
+}
 for (const moved of migrateLegacyHome(config)) console.log(copyOf(mainCopy).moved(moved))
 const hadDatabase = existsSync(join(config.dataDir, CONSOLE_DB_FILE))
 const opening = prepareDataDir(config.dataDir)
@@ -307,17 +350,24 @@ const distDir = fileURLToPath(new URL(RELEASE_BUILD ? './web/' : '../dist/', imp
 const builtWebReady = (RELEASE_BUILD || !config.dev) && hasBuiltWeb(distDir)
 if (RELEASE_BUILD && !builtWebReady) throw new Error(copyOf(mainCopy).noRelease(distDir))
 if (!config.dev && !builtWebReady) console.warn(MISSING_BUILD_WARNING())
+const release = releaseOf()
+const buildApi = {
+  console: CONSOLE_API_VERSION,
+  plugins: Object.fromEntries(manifests.plugins.map((plugin) => [plugin.manifest.id, plugin.manifest.apiVersion])),
+}
 const web = builtWebReady
-  ? builtWeb(distDir)
+  ? builtWeb(distDir, formatPageApi(buildApi.plugins))
   : await viteWeb(fileURLToPath(new URL('../vite.config.ts', import.meta.url)))
-
 const fileSeen = new FileSeen(db)
 const filesHub = new FilesHub({ resolve: (id) => projects.resolve(id), seen: fileSeen })
 const eventSockets = new EventSockets({
   files: filesHub,
   hub,
   threads: conversations,
-  greeting: () => ({ type: 'build', build: web.build() }),
+  greeting: () => [
+    { type: 'build', build: web.build(), release, api: buildApi },
+    ...(maintenance.view ? [{ type: 'maintenance' as const, maintenance: maintenance.view }] : []),
+  ],
 })
 const projectItems = new ProjectItems({
   bookmarks: new Bookmarks(db),
@@ -344,6 +394,47 @@ const deletion = new ProjectDeletion({
 const nativeTool = desktopPort ? pickerTool() : null
 const nativePicker = nativeTool ? new NativePicker(nativeTool) : null
 const desktop = desktopPort ? new DesktopChannel(desktopPort, { issueCode: () => issuePairingCode(db).code }) : null
+const idle =
+  desktop || resident
+    ? new IdleCheck({
+        conversations: () => ({ ...conversations.busyCounts(), queued: conversations.queuedCount() }),
+        plugins: () => host.work(),
+        climbs: () => climbs.store.withStatus('running').length > 0,
+        storage: () => storage.moving,
+        renders: () => rendersOutside(join(config.pluginDataDir, 'editor')),
+        unsaved: () => eventSockets.askUnsaved(),
+      })
+    : null
+if (desktop && idle) desktop.answerIdleWith(() => idle.reasons())
+const maintenance = new MaintenanceLock({
+  writing: () => idle?.writing ?? 0,
+  publish: (view) => hub.publish({ type: 'maintenance', maintenance: view }),
+})
+if (serverLayout && openSwitch?.step === 'switched' && openSwitch.to === serverLayout.release)
+  maintenance.begin('verify', openSwitch.to)
+const updateLog = (line: string) => console.log(line)
+const serverUpdates = serverLayout ? new ServerUpdates(serverLayout, updateLog) : null
+if (serverUpdates) settings.defineSection({ id: UPDATES_SECTION, title: 'Updates', problem: null })
+const orphanWatch = serverLayout ? watchOrphanSwitch({ layout: serverLayout, log: updateLog }) : null
+const updater = serverUpdates?.updater ?? null
+const autoUpdate =
+  serverLayout && serverUpdates && updater && idle
+    ? new AutoUpdate({
+        layout: serverLayout,
+        ready: () => {
+          const state = updater.state
+          if (state.status !== 'ready' || !state.release || !updater.downloaded) return null
+          return { version: state.release.version, confirm: state.confirm !== null }
+        },
+        verify: async () => (await updater.verifyDownloaded()) !== null,
+        idle: () => idle.reasons(),
+        lock: maintenance,
+        run: systemdRun,
+        log: updateLog,
+        onChange: () => {},
+      })
+    : null
+if (serverUpdates) serverUpdates.auto = autoUpdate
 
 const server = createConsoleServer({
   db,
@@ -371,13 +462,13 @@ const server = createConsoleServer({
       probe: probeCommand(),
       tailscale: () => tailscaleExecutable(),
       providers: (refresh) => registry.list({ refresh }),
-      ...(desktopPort ? { refreshPath: loginPathRefresher(process.env) } : {}),
+      ...(desktopPort || resident ? { refreshPath: loginPathRefresher(process.env) } : {}),
       projectsDir: () => {
         const dir = newProjectsDir()
         return { path: dir, problem: newProjectsDirProblem(dir) }
       },
     }),
-    updates: RELEASE_BUILD ? desktop : null,
+    updates: RELEASE_BUILD ? desktop : serverUpdates,
     reachability: currentReachability,
     desktop: desktopPort ? { switchToClient: () => desktopPort.send({ type: 'switch-to-client' }) } : null,
   }),
@@ -404,7 +495,9 @@ const server = createConsoleServer({
     })
     return { threadId: opened.thread.id, title: opened.thread.title, link: opened.link }
   },
-  pages: renderGatePages(),
+  activity: idle,
+  maintenance,
+  pages: renderGatePages(undefined, { resident }),
   currentAddress: (host) => addressForHost(currentReachability().addresses, host),
   pageLanguage: (acceptLanguage) =>
     settings.info(CONSOLE_SETTINGS.language).source === 'default'
@@ -434,9 +527,55 @@ async function announce() {
   if (lanState.kind === 'problem') console.warn(lanState.message)
   if (settings.get(CONSOLE_SETTINGS.tailnet)) await tailnet.apply(true)
   if (desktopPort) return
+  if (resident) {
+    console.log(formatPairingLinks(currentReachability(), null, copyOf(mainCopy).residentPairHint))
+    return
+  }
   const { code } = issuePairingCode(db)
   console.log(formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHint))
 }
+
+const control = new ControlSocket({
+  dataDir: config.dataDir,
+  handlers: {
+    pair: () => {
+      const { code } = issuePairingCode(db)
+      return { text: formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHeader) }
+    },
+    actions: (): Record<string, ControlAction> =>
+      serverUpdates
+        ? {
+            'update-prepare': () => serverUpdates.prepare(),
+            'maintenance-begin': async (body) => {
+              const to = (body as { to?: unknown } | null)?.to
+              maintenance.begin('update', typeof to === 'string' ? to : null)
+              const drained = await maintenance.drain()
+              return { reasons: (await idle?.reasons()) ?? [], drained }
+            },
+            'maintenance-check': async () => ({ reasons: (await idle?.reasons()) ?? [] }),
+            'maintenance-end': (body) => {
+              maintenance.end()
+              serverUpdates.refreshOutcome()
+              const block = (body as { block?: unknown } | null)?.block
+              if (isMaintenanceBlock(block)) autoUpdate?.abandon(block)
+              else autoUpdate?.refresh()
+              return { ok: true }
+            },
+            'auto-update-reload': () => {
+              autoUpdate?.reload()
+              return { ok: true, maintenance: autoUpdate?.maintenance.state() ?? null }
+            },
+            health: () =>
+              healthReport({
+                release: serverUpdates.layout.release,
+                host,
+                firstProject: () => projects.list()[0]?.id ?? null,
+                dataDir: config.dataDir,
+              }),
+          }
+        : {},
+  },
+})
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (server.listening) console.error(error)
@@ -465,6 +604,9 @@ consoleListener.start(settings.get(CONSOLE_SETTINGS.lanDirect) === true).then(
     desktop?.language(consoleLanguage(settings))
     desktop?.ready(localOrigin)
     announce().catch((error) => console.error(copyOf(mainCopy).pairNotPrinted, error))
+    control.start().catch((error) => console.error(copyOf(mainCopy).controlFailed, error))
+    serverUpdates?.start()
+    autoUpdate?.start()
   },
   (error: NodeJS.ErrnoException) => {
     console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portInUse(config.port) : error)
@@ -476,6 +618,10 @@ let shuttingDown = false
 async function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
+  orphanWatch?.stop()
+  serverUpdates?.stop()
+  autoUpdate?.stop()
+  control.close()
   eventSockets.close()
   filesHub.close()
   codexAuth.shutdown()

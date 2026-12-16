@@ -5,6 +5,7 @@ import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import type { PluginWorkKind } from '@dfs/contracts'
 import {
   ASSET_SIZE_QUERY,
   copyOf,
@@ -19,7 +20,9 @@ import {
   type SettingDeclaration,
   setAmbientLanguage,
 } from '@dfs/contracts'
+import { MAINTENANCE_UPLOAD_MS } from '@dfs/contracts/desktop'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
+import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -33,9 +36,10 @@ import {
   stripBase,
   viteAllowList,
 } from '@dfs/plugin-server/routing'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
-import { UPLOAD_OFFSET_HEADER, UPLOAD_SENDER_HEADER } from '../shared/api.ts'
+import { PLUGIN_API_VERSION, UPLOAD_OFFSET_HEADER, UPLOAD_SENDER_HEADER } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { Collector } from './collector.ts'
@@ -64,6 +68,8 @@ import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
 import { drain, LOCAL_DEVICE, Uploads } from './uploads.ts'
 import { AssetUses } from './uses.ts'
+
+const writes = new WriteGuard({ name: 'assets', api: PLUGIN_API_VERSION })
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
@@ -142,6 +148,15 @@ const transcriber = new Transcriber({
 })
 const ingest = new Ingest({ library, onAdded: (record) => derived.ensure(record) })
 const uploads = new Uploads({ db, gate, ingest, onEvent: (event) => events.publish(event) })
+const work = new WorkTracker()
+work.add(() => {
+  const kinds: PluginWorkKind[] = []
+  if (uploads.receivedWithin(MAINTENANCE_UPLOAD_MS)) kinds.push('upload')
+  const transcribing = transcriber.busy
+  if (transcribing) kinds.push(transcribing)
+  if (importer.running || gate.tasks.length) kinds.push('write')
+  return kinds
+})
 const known = new KnownFiles({ db, library, gate })
 const collector = new Collector({ gate, ingest, known, library, dirOf: (projectId) => names.dirOf(projectId) })
 const importer = new Importer({ gate, ingest, known, publish: (job) => events.publish({ type: 'import', job }) })
@@ -174,6 +189,7 @@ const handleApi = getRequestListener(
     derived,
     uploads,
     gate,
+    work,
     imports: {
       start: (dir, projectId, options) => importer.start(dir, projectId, options),
       current: () => importer.job,
@@ -441,7 +457,7 @@ httpServer.on('request', (req, res) => {
   }
   if (isUnder(inner, 'api')) {
     req.url = inner
-    handleApi(req, res)
+    writes.handle(req, res, () => handleApi(req, res))
     return
   }
   if (isUnder(inner, MCP_PATH)) {
@@ -486,6 +502,9 @@ httpServer.listen(port, host, () => {
 function sweepParts() {
   void sweepStaleParts(gate).catch(() => {})
 }
+setInterval(() => {
+  if (!gate.moving) void uploads.sweep().catch(() => {})
+}, STALE_PART_MS).unref()
 setInterval(sweepParts, STALE_PART_MS).unref()
 
 let stopping = false

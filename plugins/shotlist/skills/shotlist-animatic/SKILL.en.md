@@ -8,7 +8,7 @@ metadata:
 
 # Build the sample
 
-The whole video is written as one continuous animation in the project's engine, and from then on this engine is changed step by step into the finished video. The project's engine is read from .dfs/project.json; when engine in get_shot_list says there's no engine, first ask the user to choose the engine folder in the editor.
+The whole video is written as one continuous animation in the project's engine, and from then on this engine is changed step by step into the finished video. The project's engine is read from .dfs/project.json; when engine in get_shot_list says there's no engine, first ask the user to choose the project folder in the timeline.
 
 ## Style
 

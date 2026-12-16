@@ -6,13 +6,16 @@ import { App } from './App'
 import { ThemeProvider } from './components/theme-provider'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
+import { installPageVersion } from '@dfs/ui/lib/page-version'
 import { blockNativeMenu } from '@dfs/ui/lib/use-context-menu'
-import { buildUpdateToasts } from './lib/build-update'
+import { CONSOLE_API_VERSION } from '../../shared/build'
+import { buildUpdateToasts, pagePluginsOf } from './lib/build-update'
 import { followLanguageSetting, startLanguage, useLanguage } from './lib/language'
 import { useSetting } from './lib/settings'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
+installPageVersion({ console: CONSOLE_API_VERSION, ...pagePluginsOf(document) })
 blockNativeMenu()
 installFileDropGuard()
 startLanguage()

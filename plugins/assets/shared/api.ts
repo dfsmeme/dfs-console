@@ -276,3 +276,5 @@ export type ServerEvent =
 export type ServerEventType = ServerEvent['type']
 
 export const WAVEFORM_PEAKS = 800
+
+export const PLUGIN_API_VERSION = 1

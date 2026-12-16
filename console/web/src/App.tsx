@@ -1,13 +1,14 @@
 import { PLUGIN_PROJECT_QUERY } from '@dfs/contracts'
 import { FileQuestion, FolderX, MessageSquareOff, MessageSquareX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
-import { ConversationSlot } from '@/components/conversation-slot'
+import { ProjectSlot } from '@/components/conversation-slot'
 import { LoadingArea } from '@/components/empty-area'
 import { MissingPage } from '@/components/missing-page'
 import { NoThreadsPage } from '@/components/no-threads-page'
 import { ContentFrame, ShellFrame } from '@/components/shell/app-shell'
 import type { SidebarActive } from '@/components/shell/sidebar'
-import { forgetRemovedProjects, forgetRemovedThreads, readPanelMemory } from '@/components/work-panel/use-work-panel'
+import { forgetRemovedProjects } from '@/components/work-panel/use-work-panel'
+import { useActivityPing } from '@/lib/activity'
 import { useBuildUpdate } from '@/lib/build-update'
 import { useCreatedNotices } from '@/lib/created-open'
 import {
@@ -15,7 +16,7 @@ import {
   draftOwner,
   dropProjects,
   dropThreads,
-  mountOrder,
+  projectGroups,
   slotMatches,
   useDeck,
   visitConversation,
@@ -27,7 +28,6 @@ import { refreshProjectList, useCachedProjectList, useProjectPresence } from '@/
 import { navigate, usePathname, useSearch } from '@/lib/router'
 import { parseRoute, projectEntry, TAB_QUERY } from '@/lib/routes'
 import { latestThreadOf, useThreads } from '@/lib/threads'
-import { recallOwner } from '@/lib/work-panel'
 import { FilesPage } from '@/pages/files-page'
 import { PluginPage } from '@/pages/plugin-page'
 import { ProjectsPage } from '@/pages/projects-page'
@@ -37,8 +37,7 @@ import { appCopy } from './copy/App'
 import { useCopy } from './lib/language'
 
 function ownerKeyFor(target: DeckTarget) {
-  if (!target.threadId) return draftOwner(target.projectId)
-  return recallOwner(readPanelMemory(), target.projectId, target.threadId) ?? target.threadId
+  return target.threadId ?? draftOwner(target.projectId)
 }
 
 function Opening() {
@@ -68,6 +67,7 @@ export function App() {
   const draftPresence = useProjectPresence(route.kind === 'draft' ? route.projectId : noThreads)
   useCreatedNotices()
   useBuildUpdate()
+  useActivityPing()
   useOutsideAttention(threads)
 
   useEffect(() => {
@@ -125,13 +125,7 @@ export function App() {
   }, [targetProject, targetThread])
 
   const current = target ? (deck.slots.find((slot) => slotMatches(slot, target)) ?? null) : null
-  const alive = useMemo(
-    () => new Set(deck.slots.flatMap((slot) => (slot.threadId ? [slot.threadId] : []))),
-    [deck.slots],
-  )
-  useEffect(() => {
-    if (threads) forgetRemovedThreads(new Set(threads.map((thread) => thread.id)), alive)
-  }, [threads, alive])
+  const groups = useMemo(() => projectGroups(deck), [deck])
 
   const front = deck.slots[0] ?? null
   const stored = front ? { projectId: front.projectId, threadId: front.threadId } : lastConversation()
@@ -199,8 +193,14 @@ export function App() {
 
   return (
     <ShellFrame active={active} conversation={conversation}>
-      {mountOrder(deck).map((slot) => (
-        <ConversationSlot key={slot.key} slot={slot} visible={slot === current} />
+      {groups.map((group) => (
+        <ProjectSlot
+          key={group.projectId}
+          projectId={group.projectId}
+          slots={group.slots}
+          shownKey={current?.projectId === group.projectId ? current.key : group.recent}
+          visible={current?.projectId === group.projectId}
+        />
       ))}
       {content}
     </ShellFrame>

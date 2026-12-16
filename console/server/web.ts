@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
-import { BUILD_META } from '../shared/build.ts'
+import { BUILD_META, PLUGIN_API_META } from '../shared/build.ts'
 import { webCopy } from './copy/web.ts'
 import type { WebHandler } from './http-server.ts'
 
@@ -42,8 +42,9 @@ export function buildIdOf(html: string) {
   return createHash('sha256').update(html).digest('hex').slice(0, 16)
 }
 
-export function withBuildMeta(html: string, build: string) {
-  return html.replace('<head>', () => `<head><meta name="${BUILD_META}" content="${build}">`)
+export function withBuildMeta(html: string, build: string, pluginApi = '') {
+  const api = pluginApi ? `<meta name="${PLUGIN_API_META}" content="${pluginApi}">` : ''
+  return html.replace('<head>', () => `<head><meta name="${BUILD_META}" content="${build}">${api}`)
 }
 
 function typeOf(file: string) {
@@ -85,7 +86,7 @@ function sendText(res: ServerResponse, status: number, body: string) {
   res.end(body)
 }
 
-export function builtWeb(distDir: string): ConsoleWeb {
+export function builtWeb(distDir: string, pluginApi = ''): ConsoleWeb {
   let index: { mtimeMs: number; html: string; build: string } | null = null
 
   const readIndex = () => {
@@ -93,7 +94,7 @@ export function builtWeb(distDir: string): ConsoleWeb {
     if (index?.mtimeMs !== mtimeMs) {
       const raw = readFileSync(join(distDir, INDEX), 'utf8')
       const build = buildIdOf(raw)
-      index = { mtimeMs, build, html: withBuildMeta(raw, build) }
+      index = { mtimeMs, build, html: withBuildMeta(raw, build, pluginApi) }
     }
     return index
   }

@@ -120,4 +120,10 @@ describe('两种语言的页', () => {
     expect(pages.en.locked).not.toMatch(/[一-鿿]/)
     expect(pages.zh.locked).toContain('<html lang="zh-CN">')
   })
+
+  it('常驻服务的"需要配对"页写 dfs-console pair，不写 pnpm pair', () => {
+    const { locked } = renderGatePages(undefined, { resident: true }).zh
+    expect(locked).toContain('dfs-console pair')
+    expect(locked).not.toContain('pnpm pair')
+  })
 })

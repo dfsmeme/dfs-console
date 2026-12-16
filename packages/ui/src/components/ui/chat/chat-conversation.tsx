@@ -18,6 +18,8 @@ export type ChatConversationProps = ComponentProps<"div"> & {
   inactive?: boolean;
   /** "off" when the caller announces arrivals itself, e.g. so paged-in history isn't read out. */
   live?: "polite" | "off";
+  /** dfs: false drops the edge fades, for columns whose background isn't the popover's. */
+  fade?: boolean;
 };
 
 export function ChatConversation({
@@ -29,6 +31,7 @@ export function ChatConversation({
   overlay,
   inactive = false,
   live,
+  fade = true,
   className,
   ...props
 }: ChatConversationProps): ReactElement {
@@ -40,7 +43,11 @@ export function ChatConversation({
     >
       <ScrollAreaPrimitive.Root
         inert={inactive}
-        className="size-full min-h-0 touch-auto before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:z-10 before:h-6 before:bg-linear-to-b before:from-popover before:to-transparent before:opacity-0 before:content-[''] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-10 after:h-6 after:bg-linear-to-t after:from-popover after:to-transparent after:opacity-0 after:content-[''] data-overflow-y-end:after:opacity-100 data-overflow-y-start:before:opacity-100"
+        className={cn(
+          "size-full min-h-0 touch-auto",
+          fade &&
+            "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:z-10 before:h-6 before:bg-linear-to-b before:from-popover before:to-transparent before:opacity-0 before:content-[''] after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:z-10 after:h-6 after:bg-linear-to-t after:from-popover after:to-transparent after:opacity-0 after:content-[''] data-overflow-y-end:after:opacity-100 data-overflow-y-start:before:opacity-100",
+        )}
       >
         <ScrollAreaPrimitive.Viewport
           ref={scroll.viewportRef}
@@ -65,8 +72,13 @@ export function ChatConversation({
         <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
       </ScrollAreaPrimitive.Root>
       {scroll.showJump && !inactive && (
-        // dfs: the jump button sits on a fade in the column's own background so it never covers the last line of text.
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center bg-linear-to-t from-background from-45% to-transparent pt-8 pb-3">
+        // dfs: with fade, the jump button sits on a fade in the column's own background; without, it floats alone.
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center pb-3",
+            fade && "bg-linear-to-t from-background from-45% to-transparent pt-8",
+          )}
+        >
           <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>
             {jumpLabel}
           </ChatJumpToLatestButton>

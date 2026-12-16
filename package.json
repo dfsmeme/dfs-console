@@ -14,7 +14,9 @@
     "test": "pnpm -r --if-present test && pnpm test:scripts",
     "test:scripts": "node --test scripts/public/*.test.ts",
     "notices": "node console/scripts/third-party.ts --notices THIRD_PARTY_NOTICES.md",
-    "export:public": "node scripts/public/export.ts"
+    "export:public": "node scripts/public/export.ts",
+    "stage:server": "pnpm --filter @dfs/desktop stage:server",
+    "publish:server": "pnpm --filter @dfs/desktop publish:server"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",

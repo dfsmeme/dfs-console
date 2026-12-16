@@ -1,5 +1,6 @@
 {
   "id": "styles",
+  "apiVersion": 1,
   "name": {
     "zh": "风格",
     "en": "Styles"
@@ -26,6 +27,7 @@
   "sidebar": "page",
   "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "work": "api/work",
   "events": {
     "path": "api/host-events"
   },

@@ -1,3 +1,4 @@
+import { keepUnsaved } from '@dfs/ui/lib/page-version'
 import { useEffect, useRef } from 'react'
 import type { ConsoleEvent } from '../../../shared/api'
 import { CONSOLE_EVENTS_PATH } from '../../../shared/event-stream'
@@ -17,7 +18,11 @@ function connect(reopened: boolean) {
     path: () => CONSOLE_EVENTS_PATH,
     reopened,
     requests: true,
-    onMessage: (event) => {
+    onMessage: (event, reply) => {
+      if (event.type === 'unsaved-query') {
+        void keepUnsaved().then((unsaved) => reply({ type: 'unsaved', id: event.id, unsaved }))
+        return
+      }
       for (const subscriber of subscribers) subscriber.onEvent(event)
     },
     onOpen: (reconnected) => {

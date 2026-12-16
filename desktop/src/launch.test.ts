@@ -11,6 +11,7 @@ import {
   serverEnv,
   serverLayout,
   updateFeedOf,
+  updateKeysOf,
 } from './launch.ts'
 
 describe('serverLayout', () => {
@@ -61,6 +62,17 @@ describe('发布地址', () => {
     expect(updateFeedOf({}, false, env)).toBe('http://127.0.0.1:9013/releases/latest')
     expect(updateFeedOf(release, true, env)).toBe('https://example.com/latest')
     expect(updateFeedOf({}, false, {})).toBeNull()
+  })
+
+  it('公钥：打包的发布版用打包时写进去的；换成测试公钥的变量只在开发构建、没打包时认', () => {
+    const release = { dfs: { edition: 'release', updateKeys: ['packaged'] } }
+    const env = { DFS_DEV_UPDATE_KEY: 'test-a,test-b' }
+    expect(updateKeysOf(release, true, env)).toEqual(['packaged'])
+    expect(updateKeysOf(release, false, env)).toEqual([])
+    expect(updateKeysOf({ dfs: { edition: 'personal', updateKeys: ['x'] } }, true)).toEqual([])
+    vi.stubEnv('DFS_BUILD_DEV_SHELL', '1')
+    expect(updateKeysOf({}, false, env)).toEqual(['test-a', 'test-b'])
+    expect(updateKeysOf(release, true, env)).toEqual(['packaged'])
   })
 })
 

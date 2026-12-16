@@ -32,30 +32,35 @@ const externalPackages: Plugin = {
   },
 }
 
-const bundled = await build({
-  absWorkingDir: consoleDir,
-  entryPoints: ['server/main.ts'],
-  outfile,
-  write: false,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  target: 'node24',
-  minifySyntax: true,
-  legalComments: 'none',
-  define: releaseDefine(release),
-  plugins: [externalPackages],
-  logLevel: 'warning',
-})
-const folded = await transform(bundled.outputFiles[0].text, {
-  format: 'esm',
-  platform: 'node',
-  target: 'node24',
-  minifySyntax: true,
-  legalComments: 'none',
-})
-mkdirSync(dirname(outfile), { recursive: true })
-writeFileSync(outfile, folded.code)
+async function bundle(entry: string, out: string) {
+  const bundled = await build({
+    absWorkingDir: consoleDir,
+    entryPoints: [entry],
+    outfile: out,
+    write: false,
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    minifySyntax: true,
+    legalComments: 'none',
+    define: releaseDefine(release),
+    plugins: [externalPackages],
+    logLevel: 'warning',
+  })
+  const folded = await transform(bundled.outputFiles[0].text, {
+    format: 'esm',
+    platform: 'node',
+    target: 'node24',
+    minifySyntax: true,
+    legalComments: 'none',
+  })
+  mkdirSync(dirname(out), { recursive: true })
+  writeFileSync(out, folded.code)
+}
+
+await bundle('server/main.ts', outfile)
+if (!release) await bundle('server/service/cli.ts', join(dirname(outfile), 'service.js'))
 
 if (release) {
   const files = [

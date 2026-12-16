@@ -4,6 +4,11 @@ import { failureLabel, nextCheckOf, nextCheckText, updateBusy, updateHeadline, u
 
 const BASE: UpdateState = {
   current: '0.1.0',
+  mode: 'download',
+  confirm: null,
+  outcome: null,
+  onQuit: false,
+  maintenance: null,
   platform: 'linux',
   install: 'restart',
   status: 'idle',
@@ -20,9 +25,10 @@ const BASE: UpdateState = {
   release: null,
   progress: null,
   error: null,
+  retry: false,
 }
 
-const RELEASE = { version: '0.2.0', notes: '', url: 'https://example.com', publishedAt: null }
+const RELEASE = { version: '0.2.0', notes: '', url: 'https://example.com', publishedAt: null, migration: null }
 
 describe('设置页的更新', () => {
   it('按状态写明版本号', () => {
@@ -30,8 +36,25 @@ describe('设置页的更新', () => {
     expect(updateHeadline({ ...BASE, status: 'none' })).toBe('已是最新版本')
     expect(updateHeadline({ ...BASE, status: 'available', release: RELEASE })).toBe('有新版本 v0.2.0')
     expect(updateHeadline({ ...BASE, status: 'ready', release: RELEASE })).toBe('新版本 v0.2.0 已下载，重启后更新')
+    expect(updateHeadline({ ...BASE, mode: 'auto', onQuit: true, status: 'ready', release: RELEASE })).toBe(
+      '新版本 v0.2.0 已下载，退出时安装',
+    )
+    expect(updateHeadline({ ...BASE, mode: 'auto', status: 'ready', release: RELEASE })).toBe(
+      '新版本 v0.2.0 已下载，重启后更新',
+    )
+    expect(updateHeadline({ ...BASE, channel: '/c', status: 'ready', release: RELEASE })).toBe('新版本 v0.2.0 已下载')
+    expect(updateHeadline({ ...BASE, channel: '/c', failedBefore: true, status: 'ready', release: RELEASE })).toBe(
+      'v0.2.0 在这台主机上没换上，等下一版',
+    )
+    expect(updateHeadline({ ...BASE, failedBefore: true, status: 'available', release: RELEASE })).toBe(
+      'v0.2.0 在这台主机上没换上，等下一版',
+    )
+    const confirm = { reasons: ['irreversible' as const], notes: [], backups: '/b', recovery: '' }
+    expect(updateHeadline({ ...BASE, mode: 'auto', confirm, status: 'ready', release: RELEASE })).toBe(
+      '新版本 v0.2.0 已下载，要你确认后再装',
+    )
     expect(updateHeadline({ ...BASE, status: 'error' })).toBe('检查更新失败')
-    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('新版本 v0.2.0 下载失败')
+    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('有新版本 v0.2.0，没能自动下载')
   })
 
   it('查失败了不写已是最新；有新版本时照旧写版本号', () => {
@@ -42,6 +65,9 @@ describe('设置页的更新', () => {
     expect(failureLabel(failure)).toBe('找不到发布（404）')
     expect(failureLabel({ ...failure, kind: 'denied', status: 403 })).toBe('拒绝访问（403）')
     expect(failureLabel({ ...failure, kind: 'rate-limited', status: 429 })).toBe('被限流（429）')
+    expect(failureLabel({ ...failure, kind: 'bad-signature', status: null })).toBe('签名不对')
+    expect(failureLabel({ ...failure, kind: 'expired', status: null })).toBe('清单过期（或本机时间不对）')
+    expect(failureLabel({ ...failure, kind: 'rollback', status: null })).toBe('版本回退')
   })
 
   it('限流时写到几点再查，不在今天的写明天或日期', () => {

@@ -1,5 +1,12 @@
 import type { Language } from '@dfs/contracts'
-import { type ConsoleToDesktop, DESKTOP_ENV, isDesktopMessage, type UpdateState } from '@dfs/contracts/desktop'
+import {
+  type ConsoleToDesktop,
+  DESKTOP_ENV,
+  type IdleReason,
+  isDesktopMessage,
+  type UpdateMode,
+  type UpdateState,
+} from '@dfs/contracts/desktop'
 
 type Env = Record<string, string | undefined>
 
@@ -46,6 +53,7 @@ export class DesktopChannel {
   readonly #port: DesktopPort
   #lastBusy = ''
   #update: UpdateState | null = null
+  #idle: (() => Promise<IdleReason[]>) | null = null
 
   constructor(port: DesktopPort, options: { issueCode: () => string }) {
     this.#port = port
@@ -53,7 +61,26 @@ export class DesktopChannel {
       if (!isDesktopMessage(message)) return
       if (message.type === 'pair') port.send({ type: 'pair', code: options.issueCode() })
       if (message.type === 'update') this.#update = message.state
+      if (message.type === 'idle-query') void this.#answerIdle(message.id)
     })
+  }
+
+  answerIdleWith(idle: () => Promise<IdleReason[]>) {
+    this.#idle = idle
+  }
+
+  async #answerIdle(id: number) {
+    let reasons: IdleReason[]
+    try {
+      reasons = this.#idle ? await this.#idle() : ['no-answer']
+    } catch {
+      reasons = ['no-answer']
+    }
+    this.#port.send({ type: 'idle', id, reasons })
+  }
+
+  setMaintenance(patch: { enabled?: boolean; startHour?: number }) {
+    this.#port.send({ type: 'update-maintenance', ...patch })
   }
 
   get update() {
@@ -66,6 +93,10 @@ export class DesktopChannel {
 
   installUpdate() {
     this.#port.send({ type: 'update-install' })
+  }
+
+  setUpdateMode(mode: UpdateMode) {
+    this.#port.send({ type: 'update-mode', mode })
   }
 
   language(language: Language) {

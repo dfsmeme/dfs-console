@@ -1,7 +1,7 @@
 {
   "name": "@dfs/desktop",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "lint": "biome check . && node ../scripts/check-comments.ts . && node ../scripts/check-copy.ts .",
@@ -10,7 +10,10 @@
     "build:dev-shell": "tsc -b && node scripts/build-main.ts --dev-shell",
     "test": "vitest run",
     "stage": "node scripts/stage.ts",
-    "package": "node scripts/package.ts"
+    "stage:server": "node scripts/stage-server.ts",
+    "package": "node scripts/package.ts",
+    "release-manifest": "node scripts/release-manifest.ts",
+    "publish:server": "node scripts/publish-server.ts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
@@ -22,6 +25,7 @@
   },
   "main": "build/shell/main.cjs",
   "dependencies": {
-    "@dfs/contracts": "workspace:*"
+    "@dfs/contracts": "workspace:*",
+    "@dfs/updater": "workspace:*"
   }
 }

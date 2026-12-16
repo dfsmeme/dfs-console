@@ -242,3 +242,5 @@ export function frameCellThumbWidths(width: number, height: number) {
 export function rowThumbWidth(width: number, height: number) {
   return cellThumbWidth('row', width, height)
 }
+
+export const PLUGIN_API_VERSION = 1

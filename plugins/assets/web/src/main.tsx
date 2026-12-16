@@ -6,8 +6,11 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
+import { installPageVersion } from '@dfs/ui/lib/page-version'
+import { PLUGIN_API_VERSION } from '../../shared/api'
 import { useHostTheme } from './lib/host'
 
+installPageVersion({ assets: PLUGIN_API_VERSION })
 installFileDropGuard()
 const root = document.getElementById('root')
 if (!root) throw new Error('Missing #root')

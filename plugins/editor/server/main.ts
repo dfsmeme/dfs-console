@@ -23,11 +23,14 @@ import {
   type SettingDeclaration,
   setAmbientLanguage,
 } from '@dfs/contracts'
+import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, checkUpgrade, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { UNAUTHORIZED } from '@dfs/plugin-server/event-socket'
 import { isUnder, normalizeBase, splitUrl, stripBase } from '@dfs/plugin-server/routing'
+import { isWriteMethod, WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
+import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
 import { PROJECT_ENGINE_PATH } from '../shared/engines.ts'
 import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
@@ -56,6 +59,7 @@ import { enginePath, ProjectEngineFile } from './engines.ts'
 import { IDLE_CLOSE_MS } from './frames/grabber.ts'
 import { HostClient } from './host-client.ts'
 import { serveSandbox } from './hyperframes.ts'
+import { installsRunning } from './install.ts'
 import { createMcpHandler } from './mcp.ts'
 import { storyboardPanels } from './panels.ts'
 import { PLUGIN } from './plugin.ts'
@@ -72,10 +76,13 @@ import { SANDBOX_PATH, SandboxPasses } from './sandbox.ts'
 import { EditorSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { openUi, type UiInstance } from './ui-instance.ts'
 
+const writes = new WriteGuard({ name: 'editor', api: PLUGIN_API_VERSION })
+
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
 const CLOSE_DELAY_MS = 1000
 const MCP_PATH = 'mcp'
+const WORK_PATH = '/api/work'
 const NO_TOOLS = (): string => copyOf(mainCopy).toolsHosted
 const NOT_OPENED = (): string => copyOf(mainCopy).notRemotion
 const LOCAL_ONLY = (): string => copyOf(mainCopy).settingsInConsole
@@ -131,6 +138,11 @@ const renderManager = new RenderManager({
   keepAlive: hostClient ? selfKeepAlive(hostClient, projectIdReader(repoDir)) : undefined,
   log: (message) => console.warn(message),
 })
+const work = new WorkTracker()
+work.add(() => [
+  ...(renderManager.rendering ? (['render'] as const) : []),
+  ...(installsRunning() ? (['engine'] as const) : []),
+])
 
 const NO_COMPOSITIONS = (): string => copyOf(mainCopy).listNeedConsole
 
@@ -512,6 +524,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: string) {
   const { pathname } = splitUrl(inner)
   if (pathname === '/api/health') return sendJson(res, 200, { ok: true, name: 'editor' })
+  if (pathname === WORK_PATH) return sendJson(res, 200, { kinds: work.kinds() })
   if (pathname === '/api/engines') return sendJson(res, 200, engine.state())
   if (pathname === `/${PROJECT_ENGINE_PATH}`) {
     if (req.method === 'GET') {
@@ -592,7 +605,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, inner: string) 
     engine.refresh()
     return redirect(res, entryLocation(inner, route.page, base as string, engine.project))
   }
-  if (isUnder(inner, 'api')) return handleRootApi(req, res, inner)
+  if (isUnder(inner, 'api')) return writes.handle(req, res, () => handleRootApi(req, res, inner))
   if (isUnder(inner, MCP_PATH)) {
     if (!handleMcp) return sendText(res, 404, NO_TOOLS())
     req.url = inner
@@ -626,6 +639,8 @@ const httpServer = createServer((req, res) => {
   }
   const decision = checkRequest(gateRequestOf(req), auth)
   if (decision.kind === 'deny') return sendText(res, decision.status, decision.message)
+  if (inner !== null && isWriteMethod(req.method) && splitUrl(inner).pathname !== WORK_PATH)
+    res.once('close', work.begin('write'))
   if (decision.kind === 'redirect') {
     res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie, 'Cache-Control': 'no-store' })
     res.end()

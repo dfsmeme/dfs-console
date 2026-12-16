@@ -9,6 +9,7 @@ export interface CodexAuthRoutesDeps {
   auth: Pick<
     CodexAuth,
     | 'start'
+    | 'paste'
     | 'authorizationUrl'
     | 'cancel'
     | 'logout'
@@ -22,6 +23,7 @@ export interface CodexAuthRoutesDeps {
 }
 
 const StartBody = z.object({ clientId: z.string().min(1).max(200).optional() })
+const PasteBody = z.object({ url: z.string().min(1).max(8000) })
 const ApiKeyBody = z.object({ apiKey: z.string().min(1).max(1000) })
 const MethodBody = z.object({ method: z.enum(['chatgpt', 'apiKey']) })
 
@@ -45,6 +47,17 @@ export function codexAuthRoutes<E extends Env>(app: Hono<E>, { auth, disconnect 
     } catch (error) {
       return c.json(failed(error))
     }
+  })
+
+  app.post('/providers/codex/login/paste', async (c) => {
+    const parsed = PasteBody.safeParse(await body(c))
+    if (!parsed.success) return c.json(failed(new Error(copyOf(codexAuthRoutesCopy).needCallback)))
+    try {
+      await auth.paste(parsed.data.url)
+    } catch (error) {
+      return c.json(failed(error))
+    }
+    return c.json({ ok: true } satisfies CodexAuthActionResponse)
   })
 
   app.post('/providers/codex/login/cancel', (c) => {

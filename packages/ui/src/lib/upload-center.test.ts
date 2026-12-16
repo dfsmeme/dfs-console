@@ -25,7 +25,7 @@ function summary(id: string, target: unknown): UploadBatchSummary {
     projectId: null,
     folder: null,
     state: 'active',
-    counts: { total: 0, done: 0, failed: 0, queued: 0, paused: 0, duplicate: 0 },
+    counts: { total: 0, done: 0, failed: 0, queued: 0, paused: 0, duplicate: 0, expired: 0 },
     bytes: { total: 0, received: 0 },
     speed: 0,
     leased: false,
@@ -60,6 +60,7 @@ function fakeFetch(url: string, init?: RequestInit) {
         folderPath: null,
         assetId: null,
         duplicate: false,
+        expired: false,
         error: null,
         sender: null,
         createdAt: count,
@@ -334,6 +335,26 @@ describe('刷新后按存下的句柄接着传', () => {
     })
     expect(await second.resumeSaved(batchId)).toEqual({ ok: true, matched: 1 })
     expect(claims).toHaveLength(1)
+  })
+
+  it('重选时对不上的单独列出、不送；移除后不再列', async () => {
+    const first = new UploadCenter({ base: '/a/', live: false })
+    const { batchId, itemIds } = await first.submit([file('a.mov', 10), file('b.mov', 20)], {
+      kind: 'library',
+      projectId: null,
+    })
+    const fresh = new UploadCenter({ base: '/a/', live: false })
+    await fresh.refresh()
+    vi.mocked(fetch).mockImplementation((url, init) => {
+      if (String(url).endsWith('/claim')) return reply({ matches: [items.get(itemIds[0] as string), null] })
+      return fakeFetch(String(url), init)
+    })
+    const changed = file('b.mov', 21)
+    expect(await fresh.resumeWith(batchId, [file('a.mov', 10), changed])).toBe(1)
+    expect(fresh.snapshot().unmatched).toEqual({ [batchId]: [itemIds[1]] })
+    expect(patches.every((patch) => patch.id !== itemIds[1])).toBe(true)
+    await fresh.cancel({ item: itemIds[1] as string })
+    expect(fresh.snapshot().unmatched).toEqual({})
   })
 
   it('不给读：回 ok: false，退回重新选择', async () => {

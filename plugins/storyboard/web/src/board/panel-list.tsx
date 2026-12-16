@@ -149,6 +149,7 @@ function PanelRow({
   focused,
   unread,
   selected,
+  stripe,
   full,
   notes,
   cells,
@@ -168,6 +169,7 @@ function PanelRow({
   focused: boolean
   unread: boolean
   selected: boolean
+  stripe: boolean
   full: boolean
   notes: Notes
   cells: Cells
@@ -210,6 +212,7 @@ function PanelRow({
       data-testid="panel-card"
       data-panel={panel.id}
       data-row-item=""
+      data-stripe={stripe || undefined}
       {...rowState(selected, focused, unread)}
       {...{ [PANEL_MENU_ATTR]: panel.id }}
     >
@@ -351,7 +354,7 @@ export function PanelList({
   return (
     <div
       ref={ref}
-      className="@container relative"
+      className="panel-table @container relative"
       data-read={read || undefined}
       onPointerDownCapture={(event) => anchor.setFrom(event.target)}
     >
@@ -371,7 +374,7 @@ export function PanelList({
               prev={index ? () => onGroup(group.number - 1) : null}
               next={index < timeline.groups.length - 1 ? () => onGroup(group.number + 1) : null}
             />,
-            ...visible.map((panel) => {
+            ...visible.map((panel, order) => {
               const time = timeline.times.get(panel.id)
               if (!time) return null
               return (
@@ -383,6 +386,7 @@ export function PanelList({
                   focused={panel.id === focused}
                   unread={unread.has(panel.id)}
                   selected={selected.has(panel.id)}
+                  stripe={order % 2 === 1}
                   full={read || full.has(panel.id)}
                   notes={marked.get(panel.id)}
                   cells={cells}

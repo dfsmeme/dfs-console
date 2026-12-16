@@ -682,3 +682,67 @@ code,
   color: var(--muted-foreground);
   font-size: 12.5px;
 }
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.update p {
+  margin: 0 0 8px;
+}
+
+.update .lines p {
+  margin: 0 0 4px;
+}
+
+.update .lines p:last-child {
+  margin-bottom: 0;
+}
+
+.update-version {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.update-status {
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.modes {
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modes legend {
+  font-weight: 500;
+  font-size: 13px;
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.mode {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mode input {
+  accent-color: var(--primary);
+  margin: 0;
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

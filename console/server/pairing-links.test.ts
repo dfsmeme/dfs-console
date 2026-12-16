@@ -47,4 +47,11 @@ describe('配对新设备的链接', () => {
     expect(text).toContain('本机: http://127.0.0.1:9010/pair#token=ABCDEFGHJKLM')
     expect(text.indexOf('访问地址')).toBeLessThan(text.indexOf('配对链接：'))
   })
+
+  it('常驻服务启动时只打印地址列表和提示，没有一次性码', () => {
+    const text = formatPairingLinks(everything, null, '要配对时运行 dfs-console pair。')
+    expect(text).toContain('访问地址')
+    expect(text).toContain('dfs-console pair')
+    expect(text).not.toContain('token=')
+  })
 })

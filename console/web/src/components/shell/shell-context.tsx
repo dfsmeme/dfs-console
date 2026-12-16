@@ -9,6 +9,7 @@ export interface ShellControls {
   showChat: (shown: boolean) => void
   panelShown: boolean
   panelMode: PanelMode
+  panelRestore: 'restore' | 'open'
   showPanel: () => void
   setPanelMode: (mode: PanelMode) => void
   openLibrary: (projectId: string) => void
@@ -24,6 +25,7 @@ export const SHELL_DEFAULTS: ShellControls = {
   showChat: noop,
   panelShown: false,
   panelMode: 'collapsed',
+  panelRestore: 'open',
   showPanel: noop,
   setPanelMode: noop,
   openLibrary: noop,

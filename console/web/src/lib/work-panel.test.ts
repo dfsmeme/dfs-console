@@ -2,31 +2,30 @@ import { describe, expect, it } from 'vitest'
 import type { PanelMode } from './layout-prefs'
 import {
   activeTab,
+  addTab,
   applyPanelRequest,
   canCloseTab,
   closeTab,
   DEFAULT_PANEL_MODE,
   deliverParams,
-  draftPanels,
   fitHead,
   forgetProjects,
-  forgetThreads,
   initialPanel,
   keepKnownTabs,
+  migrateLegacyMemory,
   movedPath,
   NEW_TAB,
   NEW_TAB_PANEL,
+  type OpenedPanel,
   openNewTab,
   openTab,
   type PanelState,
   panelRequestOf,
-  parsePanelMemory,
-  REMEMBERED_THREADS_LIMIT,
-  recallMode,
-  recallOwner,
-  recallPanel,
-  rememberPanel,
+  parseWorkspaceMemory,
+  REMEMBERED_PROJECTS_LIMIT,
+  rememberWorkspace,
   renameKeyedTabs,
+  restoreLabel,
   samePanel,
   selectTab,
   syncWithUrl,
@@ -44,6 +43,16 @@ const P = 'prj_1'
 const editorOnly: PanelState = { tabs: ['editor'], active: 'editor' }
 const both: PanelState = { tabs: ['editor', 'assets'], active: 'assets' }
 const known = (key: string) => key === 'editor' || key === 'assets'
+const split = (state: PanelState): OpenedPanel => ({ state, mode: 'split', focus: false })
+const tabsOf = (memory: ReturnType<typeof parseWorkspaceMemory>, projectId = P) => {
+  const remembered = memory[projectId]
+  if (!remembered) return null
+  return {
+    tabs: remembered.tabs,
+    active: remembered.active,
+    ...(remembered.labels ? { labels: remembered.labels } : {}),
+  }
+}
 
 describe('同一种窗口只开一个', () => {
   it('没开的接在最后、切过去', () => {
@@ -177,11 +186,7 @@ describe('定位参数只送一次', () => {
     })
     expect(outcome.deliver).toEqual({ tab: 'assets', params: 'asset=ast_1' })
     expect(outcome.search).toBe('?tab=assets')
-    const remembered = recallPanel(
-      parsePanelMemory(JSON.stringify(rememberPanel({}, P, 'thr_1', outcome.state, 'split', 1))),
-      P,
-      'thr_1',
-    )
+    const remembered = tabsOf(parseWorkspaceMemory(JSON.stringify(rememberWorkspace({}, P, split(outcome.state), 1))))
     expect(remembered).toEqual({ tabs: ['editor', 'assets'], active: 'assets' })
     const reloaded = syncWithUrl({
       handled: null,
@@ -211,7 +216,7 @@ describe('定位参数只送一次', () => {
         },
       },
     })
-    expect(recallPanel(parsePanelMemory(raw), P, 'thr_1')).toEqual({ tabs: ['editor', 'assets'], active: 'editor' })
+    expect(tabsOf(migrateLegacyMemory(raw))).toEqual({ tabs: ['editor', 'assets'], active: 'editor' })
   })
 })
 
@@ -281,120 +286,137 @@ describe('地址、标签记录和工作面板一致', () => {
   })
 })
 
-describe('每个会话记自己的标签', () => {
+describe('一个项目一份工作面板', () => {
   it('记下、读回来；按设备存，读不出的部分丢掉', () => {
-    const memory = rememberPanel({}, P, 'thr_1', both, 'split', 10)
+    const memory = rememberWorkspace({}, P, { state: both, mode: 'maximized', focus: false }, 10)
     const raw = JSON.stringify(memory)
-    expect(recallPanel(parsePanelMemory(raw), P, 'thr_1')).toEqual(both)
-    expect(recallPanel(parsePanelMemory(raw), P, 'thr_2')).toBeNull()
-    expect(parsePanelMemory('{bad')).toEqual({})
-    expect(parsePanelMemory(null)).toEqual({})
-    const broken = parsePanelMemory(
+    expect(tabsOf(parseWorkspaceMemory(raw))).toEqual(both)
+    expect(parseWorkspaceMemory(raw)[P]?.mode).toBe('maximized')
+    expect(tabsOf(parseWorkspaceMemory(raw), 'prj_2')).toBeNull()
+    expect(parseWorkspaceMemory('{bad')).toEqual({})
+    expect(parseWorkspaceMemory(null)).toEqual({})
+    const broken = parseWorkspaceMemory(
       JSON.stringify({
-        [P]: {
-          at: 1,
-          threads: {
-            thr_1: { tabs: ['editor', { key: 'Bad Key', params: '' }, 3], active: 'gone', at: 1 },
-            thr_2: 'nope',
-          },
-        },
-        other: 7,
+        [P]: { tabs: ['editor', { key: 'Bad Key', params: '' }, 3], active: 'gone', at: 1, mode: 'wide' },
+        prj_2: 'nope',
+        prj_3: { tabs: 'x', active: 'editor' },
       }),
     )
-    expect(recallPanel(broken, P, 'thr_1')).toEqual(editorOnly)
-    expect(recallPanel(broken, P, 'thr_2')).toBeNull()
+    expect(tabsOf(broken)).toEqual(editorOnly)
+    expect(broken[P]?.mode).toBe('collapsed')
     expect(Object.keys(broken)).toEqual([P])
   })
 
-  it('会话打开时照它记着的标签和展开收起；没记过的、新会话收起、是新标签页', () => {
-    const memory = rememberPanel({}, P, 'thr_1', both, 'maximized', 1)
-    const base = { memory, projectId: P }
-    expect(initialPanel({ ...base, threadId: 'thr_1' })).toEqual({ state: both, mode: 'maximized' })
-    expect(initialPanel({ ...base, threadId: 'thr_9' })).toEqual({ state: NEW_TAB_PANEL, mode: 'collapsed' })
-    expect(initialPanel({ ...base, threadId: null })).toEqual({ state: NEW_TAB_PANEL, mode: 'collapsed' })
-    expect(initialPanel({ ...base, threadId: 'thr_1', known: (key) => key === 'editor' }).state).toEqual(editorOnly)
+  it('同一项目里换会话、新建会话都回到这一份，不看是哪条会话', () => {
+    const memory = rememberWorkspace({}, P, { state: both, mode: 'split', focus: false }, 1)
+    expect(initialPanel({ memory, projectId: P, known })).toEqual({ state: both, mode: 'split', focus: false })
+    expect(initialPanel({ memory, projectId: P, known: (key) => key === 'editor' }).state).toEqual({
+      tabs: ['editor'],
+      active: 'editor',
+    })
+  })
+
+  it('跨项目各记各的，互不覆盖', () => {
+    let memory = rememberWorkspace({}, P, split(both), 1)
+    memory = rememberWorkspace(memory, 'prj_2', split(editorOnly), 2)
+    expect(tabsOf(memory)).toEqual(both)
+    expect(tabsOf(memory, 'prj_2')).toEqual(editorOnly)
+  })
+
+  it('主动收起记成专注，刷新仍收起；没有窗口时从会话开始、按钮是打开', () => {
+    const focused = rememberWorkspace({}, P, { state: both, mode: 'collapsed', focus: true }, 1)
+    const reread = parseWorkspaceMemory(JSON.stringify(focused))
+    expect(initialPanel({ memory: reread, projectId: P, known })).toEqual({
+      state: both,
+      mode: 'collapsed',
+      focus: true,
+    })
+    expect(restoreLabel(both)).toBe('restore')
+    expect(restoreLabel(NEW_TAB_PANEL)).toBe('open')
+    expect(restoreLabel(null)).toBe('open')
+    expect(initialPanel({ memory: {}, projectId: P, known })).toEqual({
+      state: NEW_TAB_PANEL,
+      mode: 'collapsed',
+      focus: false,
+    })
     expect(DEFAULT_PANEL_MODE).toBe('collapsed')
   })
 
-  it('未记过的会话按清单打开常用窗口，已有的布局和窗口次序不变', () => {
-    const memory = rememberPanel({}, P, 'thr_1', both, 'maximized', 1)
+  it('没记过的项目按清单打开常用窗口，不看分镜有没有内容', () => {
     const base = {
-      memory,
+      memory: {},
       projectId: P,
       defaults: ['unknown', 'board', 'editor'],
       known: (tab: string) => tab !== 'unknown',
     }
-    expect(initialPanel({ ...base, threadId: 'thr_1' })).toEqual({ state: both, mode: 'maximized' })
-    expect(initialPanel({ ...base, threadId: null })).toEqual({
+    expect(initialPanel(base)).toEqual({
       state: { tabs: ['board', 'editor'], active: 'board' },
       mode: 'split',
+      focus: false,
     })
   })
 
-  it('旧的记录没有展开收起时当作收起，坏的值也是', () => {
-    const raw = (mode: unknown) =>
-      parsePanelMemory(JSON.stringify({ [P]: { at: 1, threads: { thr_1: { ...both, at: 1, mode } } } }))
-    expect(recallMode(raw(undefined), P, 'thr_1')).toBe('collapsed')
-    expect(recallMode(raw('wide'), P, 'thr_1')).toBe('collapsed')
-    expect(recallMode(raw('split'), P, 'thr_1')).toBe('split')
-    expect(recallMode(raw('split'), P, 'thr_2')).toBe('collapsed')
-  })
-
-  it('新会话不沿用别的会话记着的窗口', () => {
-    const r01 = tabIdOf('editor.viewer', 'a.mp4')
-    const withFile = { tabs: ['editor', r01], active: r01, labels: { [r01]: { title: 'a.mp4' } } }
-    const legacy = parsePanelMemory(JSON.stringify({ [P]: { at: 1, threads: { _draft: { ...withFile, at: 1 } } } }))
-    expect(recallPanel(legacy, P, '_draft')).toBeNull()
-    const memory = rememberPanel({}, P, 'thr_1', withFile, 'split', 1)
-    expect(initialPanel({ memory, projectId: P, threadId: null })).toEqual({ state: NEW_TAB_PANEL, mode: 'collapsed' })
-  })
-
-  it('每个新会话各记一份，丢掉时一起清掉；变成会话时记录连同归属挪到会话下', () => {
-    const drafts = draftPanels()
-    const r01 = tabIdOf('editor.viewer', 'a.mp4')
-    drafts.remember('new-a', { state: { tabs: ['editor', r01], active: r01 }, mode: 'split' })
-    drafts.remember('new-b', { state: editorOnly, mode: 'collapsed' })
-    expect(drafts.recall('new-a')?.state.tabs).toEqual(['editor', r01])
-    expect(drafts.recall('new-b')).toEqual({ state: editorOnly, mode: 'collapsed' })
-    drafts.forget('new-a')
-    expect(drafts.recall('new-a')).toBeNull()
-    expect(drafts.recall('new-b')?.state).toEqual(editorOnly)
-    const settled = rememberPanel({}, P, 'thr_7', both, 'split', 2, 'new-b')
-    expect(recallOwner(settled, P, 'thr_7')).toBe('new-b')
-    expect(recallPanel(settled, P, 'thr_7')).toEqual(both)
-    expect(recallMode(parsePanelMemory(JSON.stringify(settled)), P, 'thr_7')).toBe('split')
-    expect(recallOwner(parsePanelMemory(JSON.stringify(settled)), P, 'thr_7')).toBe('new-b')
-    expect(
-      recallOwner(
-        parsePanelMemory(JSON.stringify({ [P]: { at: 1, threads: { a: { ...both, owner: 'a/b' } } } })),
-        P,
-        'a',
-      ),
-    ).toBeNull()
-  })
-
-  it('会话不在列表里了就收拾掉它的记录，留着的会话不收', () => {
-    let memory = rememberPanel({}, P, 'thr_1', both, 'split', 1)
-    memory = rememberPanel(memory, P, 'thr_gone', both, 'split', 2)
-    memory = rememberPanel(memory, P, 'thr_open', both, 'split', 3)
-    memory = rememberPanel(memory, 'prj_2', 'thr_x', both, 'split', 5)
-    const cleaned = forgetThreads(memory, new Set(['thr_1', 'thr_x']), new Set(['thr_open']))
-    expect(Object.keys(cleaned[P]?.threads ?? {}).sort()).toEqual(['thr_1', 'thr_open'].sort())
-    expect(Object.keys(cleaned.prj_2?.threads ?? {})).toEqual(['thr_x'])
-    expect(forgetThreads(cleaned, new Set(['thr_1', 'thr_x']), new Set(['thr_open']))).toBe(cleaned)
+  it('记着的窗口都不在了：照常用窗口重开', () => {
+    const memory = rememberWorkspace({}, P, split(both), 1)
+    expect(initialPanel({ memory, projectId: P, defaults: ['board'], known: (tab) => tab === 'board' })).toEqual({
+      state: { tabs: ['board'], active: 'board' },
+      mode: 'split',
+      focus: false,
+    })
   })
 
   it('项目从列表里移除了就丢掉它的记录', () => {
-    const memory = rememberPanel(rememberPanel({}, P, 'thr_1', both, 'split', 1), 'prj_2', 'thr_2', both, 'split', 2)
+    const memory = rememberWorkspace(rememberWorkspace({}, P, split(both), 1), 'prj_2', split(both), 2)
     expect(Object.keys(forgetProjects(memory, new Set([P])))).toEqual([P])
   })
 
-  it('一个项目最多记 100 个会话，丢最久没用的', () => {
+  it('最多记 30 个项目，丢最久没用的', () => {
     let memory = {}
-    for (let index = 0; index <= REMEMBERED_THREADS_LIMIT; index += 1)
-      memory = rememberPanel(memory, P, `thr_${index}`, editorOnly, 'split', index)
-    expect(recallPanel(memory, P, 'thr_0')).toBeNull()
-    expect(recallPanel(memory, P, `thr_${REMEMBERED_THREADS_LIMIT}`)).toEqual(editorOnly)
+    for (let index = 0; index <= REMEMBERED_PROJECTS_LIMIT; index += 1)
+      memory = rememberWorkspace(memory, `prj_${index}`, split(editorOnly), index)
+    expect(tabsOf(memory, 'prj_0')).toBeNull()
+    expect(tabsOf(memory, `prj_${REMEMBERED_PROJECTS_LIMIT}`)).toEqual(editorOnly)
+  })
+
+  it('加一个标签不切当前的；只有新标签页时直接换成它', () => {
+    expect(addTab(editorOnly, 'assets')).toEqual({ tabs: ['editor', 'assets'], active: 'editor' })
+    expect(addTab(both, 'editor')).toBe(both)
+    expect(addTab(NEW_TAB_PANEL, 'editor')).toEqual(editorOnly)
+    expect(addTab(editorOnly, NEW_TAB)).toBe(editorOnly)
+  })
+})
+
+describe('旧版按会话记的工作面板', () => {
+  const legacy = (threads: Record<string, unknown>) => JSON.stringify({ [P]: { at: 5, threads } })
+
+  it('取最后用过的那个会话的一份，不合并别的会话的标签', () => {
+    const r01 = tabIdOf('editor.viewer', 'a.mp4')
+    const memory = migrateLegacyMemory(
+      legacy({
+        thr_old: { tabs: ['editor', r01], active: r01, at: 1, mode: 'split' },
+        thr_new: { ...both, at: 9, mode: 'maximized' },
+      }),
+    )
+    expect(tabsOf(memory)).toEqual(both)
+    expect(memory[P]?.mode).toBe('maximized')
+    expect(memory[P]?.at).toBe(9)
+  })
+
+  it('旧记录里的收起和缺少展开收起的，有窗口时当作展开，不当作主动收起', () => {
+    for (const mode of ['collapsed', undefined, 'wide']) {
+      const memory = migrateLegacyMemory(legacy({ thr_1: { ...both, at: 1, mode } }))
+      expect(memory[P]?.mode).toBe('split')
+      expect(memory[P]?.focus).toBeUndefined()
+      expect(initialPanel({ memory, projectId: P, known }).mode).toBe('split')
+    }
+  })
+
+  it('最后那个会话只有新标签页、旧的共用草稿、读不出的：当作没有记录', () => {
+    expect(migrateLegacyMemory(legacy({ thr_1: { ...NEW_TAB_PANEL, at: 1, mode: 'collapsed' } }))).toEqual({})
+    expect(migrateLegacyMemory(legacy({ _draft: { ...both, at: 1 } }))).toEqual({})
+    expect(migrateLegacyMemory('{bad')).toEqual({})
+    expect(migrateLegacyMemory(null)).toEqual({})
+    expect(migrateLegacyMemory(JSON.stringify({ [P]: 'nope', prj_2: { threads: 3 } }))).toEqual({})
   })
 })
 
@@ -458,11 +480,11 @@ describe('按窗口键各开一个的窗口', () => {
 
   it('标签记录存窗口键和标题，读回来照旧；记录里坏的标题丢掉', () => {
     const state = openTab(editorOnly, r01, label)
-    const memory = rememberPanel({}, P, 'thr_1', state, 'split', 1)
-    const parsed = parsePanelMemory(JSON.stringify(memory))
-    expect(recallPanel(parsed, P, 'thr_1')).toEqual(state)
-    const raw = { [P]: { at: 1, threads: { thr_1: { ...state, labels: { [r01]: { title: '', icon: 'Bad' } } } } } }
-    expect(recallPanel(parsePanelMemory(JSON.stringify(raw)), P, 'thr_1')).toEqual({ tabs: state.tabs, active: r01 })
+    const memory = rememberWorkspace({}, P, split(state), 1)
+    const parsed = parseWorkspaceMemory(JSON.stringify(memory))
+    expect(tabsOf(parsed)).toEqual(state)
+    const raw = { [P]: { ...state, at: 1, mode: 'split', labels: { [r01]: { title: '', icon: 'Bad' } } } }
+    expect(tabsOf(parseWorkspaceMemory(JSON.stringify(raw)))).toEqual({ tabs: state.tabs, active: r01 })
   })
 
   it('工作台不认识的窗口连同标题去掉', () => {

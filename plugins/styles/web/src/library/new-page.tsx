@@ -17,7 +17,7 @@ import { CoverField, fileProblem } from './cover-field'
 import { DetailBar } from './detail-bar'
 import { nameProblem, sectionProblem } from './draft'
 import { ErrorAlert } from './error-alert'
-import { useUnsaved } from './use-unsaved'
+import { keptKey, keptOf, useUnsaved } from './use-unsaved'
 
 const LOOK = FIXED_SECTIONS.find((section) => section.id === 'look')
 
@@ -36,17 +36,21 @@ function useObjectUrl(file: File | null) {
   return url
 }
 
+export const NEW_KEPT = keptKey('new')
+
 export function NewPage() {
   const copy = useCopy(newPageCopy)
 
-  const [draft, setDraft] = useState<NewStyleBody>({ name: '', look: '', brand: false })
+  const [draft, setDraft] = useState<NewStyleBody>(
+    () => keptOf<NewStyleBody>(NEW_KEPT) ?? { name: '', look: '', brand: false },
+  )
   const [file, setFile] = useState<File | null>(null)
   const [coverError, setCoverError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const url = useObjectUrl(file)
   const dirty = Boolean(draft.name.trim() || draft.look.trim() || draft.brand || file)
-  useUnsaved(dirty)
+  useUnsaved(dirty, { key: NEW_KEPT, value: draft })
 
   const coverFailure = async (id: string, version: number) => {
     if (!file) return null

@@ -45,6 +45,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { CHAT_COLUMN } from '@/lib/chat-column'
 import { CiteContext } from '@/lib/citation'
 import {
   type ApprovalDraft,
@@ -693,7 +694,10 @@ export function Composer({
   }
 
   return (
-    <div className={cn('min-h-0 shrink-0', !mini && 'px-3.5 pb-3 sm:pb-2.5')} data-composer-mini={mini || undefined}>
+    <div
+      className={cn('min-h-0 shrink-0', !mini && [CHAT_COLUMN, 'pb-3 sm:pb-2.5'])}
+      data-composer-mini={mini || undefined}
+    >
       {status && disabled ? (
         <ProviderDisabled status={status} inThread={thread !== null} />
       ) : status?.preparing ? (

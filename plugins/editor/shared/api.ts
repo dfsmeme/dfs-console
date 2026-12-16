@@ -298,3 +298,5 @@ export const PEAKS_PER_SECOND = 100
 export const THUMBNAIL_TILE_WIDTH = 128
 export const THUMBNAIL_TILE_HEIGHT = 72
 export const MAX_THUMBNAIL_TILES = 32
+
+export const PLUGIN_API_VERSION = 1

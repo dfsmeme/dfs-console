@@ -4,7 +4,7 @@
 
 ## 工程
 
-一个仓库，根目录是 pnpm workspace，依赖一次装好。工作台和每个插件都是独立工程：自己的依赖、脚本和 AGENTS.md，自己启动、自己部署，互不引用代码，只共用 `packages/` 里的包：`contracts` 的约定、`ui` 的界面件、`plugin-server` 的插件服务端通用件（0059）。包直接导出 TypeScript 源码，各工程构建时把用到的部分打进自己的产物。Biome 配置和注释检查脚本在根目录，各工程共用。
+一个仓库，根目录是 pnpm workspace，依赖一次装好。工作台和每个插件都是独立工程：自己的依赖、脚本和 AGENTS.md，自己启动、自己部署，互不引用代码，只共用 `packages/` 里的包：`contracts` 的约定、`ui` 的界面件、`plugin-server` 的插件服务端通用件（0059）、`updater` 的查版和换版通用件（0194）。包直接导出 TypeScript 源码，各工程构建时把用到的部分打进自己的产物。Biome 配置和注释检查脚本在根目录，各工程共用。
 
 ```
 dfs-console/
@@ -21,6 +21,7 @@ dfs-console/
 ├─ packages/contracts/   共用的约定：ID、事件、清单、视图消息的格式，各插件接口的描述；由 schema 生成，别的语言也能用；上传的分段、重试、优先级（`uploads.ts`）工作台、插件、桌面客户端共用一份
 ├─ packages/ui/         页面共用的界面件：coss 组件、主题、右键菜单、语言、事件流等通用小件
 ├─ packages/plugin-server/ 插件服务端共用的：鉴权、路径、事件流、启动、给助手的语言
+├─ packages/updater/    桌面程序和常驻服务共用的更新件：签名清单、查版记录、续传下载、库的快照和兼容判断（0194）
 ├─ scripts/              仓库级的检查、各工程测试共用的临时目录收尾（test-tmpdir.ts）；public/ 是公开仓库的导出、扫描和排除规则（0134）
 ├─ docs/
 └─ references/           参照的源码，不进 git：t3code/、planner_v1/
@@ -72,10 +73,11 @@ dfs-console/
 - **谁在用由用的插件现答**：插件在清单的 `items.uses` 里声明用了别的插件的哪种东西，工作台问遍它们再合成一个答案；被用的插件（如素材）不写别的插件的规则，也不另存登记；没查到的要说没查到（`specs/console.md` 的"谁在用"）
 - **工作台给插件的事件**：清单声明了 `events` 的插件收工作台推的事（项目移除、换语言、用着的东西变了），没在运行的插件下次启动时自己对一遍项目列表
 - **删除工程时问插件**：清单声明了 `projectDelete` 的插件由工作台直接调（浏览器和别的插件调不到），先列出会删的和留着的，再删掉自己存的这个项目的数据；删自己的数据不依赖项目目录：项目目录打不开时，工作台以只清理的方式起跟着项目的插件（环境变量 `DFS_PLUGIN_DELETE_ONLY`），插件只按项目 ID 回答；项目目录由工作台删（`specs/console.md` 的"删除"）
+- **问插件手上的活**：清单声明了 `work` 的插件由工作台直接调（`GET`，带插件令牌），回 `{kinds}`；只问在跑的实例，没在跑的没有活。插件用 `@dfs/plugin-server/work` 的 `WorkTracker` 记：长活（出片、试跑、转写、下载）开始和结束时报，写请求在处理时自动算"在写"。凌晨维护（0185）用它判断主机空不空（`specs/console.md` 的"凌晨维护"）
 
 ## 界面
 
-工作台从左到右是常驻窄栏、当前项目的内容和会话、工作面板、当前会话（`decisions/0065`）。每个会话有自己的窗口，按标签切换。插件通过清单里的 `workspace` 声明常用窗口顺序、库名称和项目内容入口。最近用过的 5 个对话连同它们的窗口一直挂着，切对话、去别的页面再回来不重新载入；视图地址带着它所属的对话（归属），交给对话的东西交给所属的那个。插件在侧栏里有没有一项、点了整页打开还是进工作面板、能不能当工作面板的窗口、全部项目的列表里加不加一列、新建的项目先开哪种窗口，由清单声明，工作台照着摆。插件里面怎么分（合成、分镜）由插件自己的界面管，工作台不替插件画导航（`decisions/0032`、`specs/console.md` 的"布局和导航"）。
+工作台从左到右是常驻窄栏、当前项目的内容和会话、工作面板、当前会话（`decisions/0065`）。工作面板跟着项目，同一项目的会话共用，窗口按标签切换。插件通过清单里的 `workspace` 声明常用窗口顺序、库名称和项目内容入口。最近用过的 5 个对话和它们项目的窗口一直挂着，切对话、去别的页面再回来不重新载入；视图地址带着项目的归属，交给对话的东西交给这个项目正显示的对话。插件在侧栏里有没有一项、点了整页打开还是进工作面板、能不能当工作面板的窗口、全部项目的列表里加不加一列、新建的项目先开哪种窗口，由清单声明，工作台照着摆。插件里面怎么分（合成、分镜）由插件自己的界面管，工作台不替插件画导航（`decisions/0032`、`specs/console.md` 的"布局和导航"）。
 
 ## 助手
 
@@ -99,8 +101,9 @@ dfs-console/
 |---|---|
 | 本机工作站 | 工作台：桌面程序拉起的服务，或不带界面的常驻服务（开发、没有桌面的机器；负责人这台照旧用 systemd 跑自用版），只监听 127.0.0.1（打开内网直连时监听所有网卡，0129），默认端口 9010；同一个数据目录只能有一个（数据目录锁）；所有插件：工作台按清单启动，只监听本机，端口由系统分配（剪辑插件单独运行时默认端口 9011）。本工程在本机端口登记 `~/.config/ports.toml` 里占 9010–9019，worktree 里另起工作台用 9012–9019 |
 | 工作台的两种构建 | 自用版：`pnpm dev` 跑源码、`pnpm build` 打界面，`pnpm build:personal` 再把服务打成 `console/dist-personal/server.js`，负责人本机用，Claude 能用订阅、有 Remotion；发布版：`pnpm build:release` 打到 `console/dist-release/`（服务一个 `server.js`、界面 `web/`），打包变量关掉 Claude 订阅和 Remotion（`decisions/0057`）；剪辑的 `build:release` 把界面里的 Remotion 换成空壳、构建后查有没有漏。两种构建都在界面的打包目录里生成第三方许可列表 `third-party.json`（从各工程的依赖往下找，设置的"关于"读它，0130） |
-| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts、ui 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍；各个 `node_modules` 里删掉运行用不上的源码映射、类型声明、TypeScript 源码、Markdown 文档和测试目录，许可证类文件留着，删完查各包 `package.json` 的入口文件都还在，0150）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包），Windows 出 NSIS 安装包（x64，装在用户自己的 `%LOCALAPPDATA%\Programs\dfs-console`，不要管理员，桌面和开始菜单里叫 DFS Console；不签名；在 Linux 上交叉打：`stage --platform windows` 装 win32 的原生包、不跑依赖的安装脚本，`package` 在 electron-builder 的 wine 镜像 `electronuserland/builder:wine` 里跑，改 exe 的图标和版本信息要 wine）。`stage --version` 换版本号，发布版的 `--update-feed` 换发布地址。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败（`node_modules` 里和仓库自己装的同一个包、同一个版本、同一个相对路径的文件逐字节相同的，是从 npm 原样拷来的，跳过并列出来：GitHub 各台 runner 的家目录是同一个，别人在 runner 上编的预编译二进制里也写着它；打包后 mac 的本机签名会改写二进制，所以打包后的检查看暂存目录里对应的那份） |
-| 发布（0133） | GitHub Releases（公开仓库 `dfsmeme/dfs-console`）：打 tag 后 CI（`.github/workflows/release.yml`）打 Linux、macOS、Windows 的发布版（Windows 也在 Linux 机器上打）、算 `SHA256SUMS.txt`、建草稿，负责人写发布说明后发布，流程见 `release.md`。发布版的桌面程序查 `releases/latest`：AppImage 和 Windows 的安装包自己下载、核对校验和、点了重启才换，mac 和 deb 只提醒去下载；自用版不查（`specs/console.md` 的"桌面程序"）。公开仓库（0134）不是私有仓库的镜像：`pnpm export:public` 把私有 main 按排除规则拷出来、扫过，在公开仓库的本机目录里提交一个新提交，负责人看过自己推 |
+| 桌面程序（0128） | `desktop/`：`pnpm stage --edition personal`（或 `release`） 按版本构建工作台和插件，拷进 `desktop/build/stage-<版本>/`：`app/`（只有外壳 `shell/`：主进程 `main.cjs`、客户端页面的 preload 和本地页面 `ui/`，加图标，进 asar）、`server/`（工作台、插件、contracts、ui 照仓库的目录摆，插件的服务端用 esbuild 编成 `dist-server/`，清单的命令从 `tsx server/x.ts` 换成 `node dist-server/x.js`；`pnpm install --prod` 平铺装依赖，不带 tsx、shadcn 和 Agent SDK 自带的 Claude 程序，发布版再去掉 Remotion 的包并查一遍；各个 `node_modules` 里删掉运行用不上的源码映射、类型声明、TypeScript 源码、Markdown 文档和测试目录，许可证类文件留着，删完查各包 `package.json` 的入口文件都还在，0150）。`pnpm package` 用 electron-builder 打包，`server/` 整个放在 `resources/server`、不进 asar：插件按清单在自己的目录里起进程，Vite、rolldown、esbuild、sharp 的原生二进制要从真实的文件读。同一个安装包第一次打开时选当主机还是客户端（0129）。Linux 出 AppImage 和 deb（装在 `/opt/dfs-console`，目录不带空格，Chromium 退到 setuid 沙箱时才起得来；开始菜单里叫 DFS Console；deb 在 electron-builder 默认依赖上加 `libasound2t64 | libasound2` 和 `libatomic1`，推荐 `fonts-noto-cjk`），macOS 出 dmg（Apple 芯片和 Intel 各一个，不用开发者账号签名、不公证，只做本机签名 ad-hoc，要在 mac 上打；Info.plist 带本地网络权限的说明；`stage --platform mac --arch arm64`（或 `x64`） 装对应平台的原生包），Windows 出 NSIS 安装包（x64，装在用户自己的 `%LOCALAPPDATA%\Programs\dfs-console`，不要管理员，桌面和开始菜单里叫 DFS Console；不签名；在 Linux 上交叉打：`stage --platform windows` 装 win32 的原生包、不跑依赖的安装脚本，`package` 在 electron-builder 的 wine 镜像 `electronuserland/builder:wine` 里跑，改 exe 的图标和版本信息要 wine）。`stage --version` 换版本号，发布版的 `--update-feed`、`--update-key` 换清单直链和公钥（测试用），没有正式公钥时发布版暂存失败。暂存时按 `server/node_modules` 里真正装进去的包重写 `third-party.json`，加上 Electron，发布版里有 Remotion 就失败；删掉 pnpm 留下的写着本机路径的文件，暂存目录和打好的程序目录里出现构建机的家目录、仓库目录也失败（`node_modules` 里和仓库自己装的同一个包、同一个版本、同一个相对路径的文件逐字节相同的，是从 npm 原样拷来的，跳过并列出来：GitHub 各台 runner 的家目录是同一个，别人在 runner 上编的预编译二进制里也写着它；打包后 mac 的本机签名会改写二进制，所以打包后的检查看暂存目录里对应的那份） |
+| 常驻服务包（0191） | 自用版的不带界面部署（`decisions/0066`）：`pnpm stage:server` 打 `desktop/build/dfs-console-server-<版本>+<构建>-linux-x64.tar.zst`，里面 `app/`（和桌面程序 `server/` 同一套暂存）、`node/`（官方 Node 24 的 `bin/node` 和许可证）、`bin/dfs-console`（管理命令，跑 `console/dist-personal/service.js`）、`version.json`、`server-keys.json`（自用通道的公钥）。`dfs-console install` 装到 `~/.local/share/dfs-console-server/versions/<版本>+<构建>/`（只读），`current`、`previous` 是指向它的链接，`install.json` 记单元名、数据目录、端口；写用户级单元 `dfs-console-server.service`（`DFS_CONSOLE_SERVICE=1`，PATH 取装的时候登录 shell 的）。`dfs-console pair` 经数据目录 `run/console.sock` 问正在跑的工作台要配对码。新版经本机的自用通道（`~/.local/share/dfs-console-channel/`，`pnpm publish:server` 签好放进去）换上：`dfs-console update`、设置里"立即更新"，或打开自动安装后在维护时段里闲着时自己换（0195），换法见 `specs/console.md` 的"常驻主机换版"、`release.md` 的"自用通道"。装法、过渡见 `desktop/AGENTS.md` |
+| 发布（0133） | GitHub Releases（公开仓库 `dfsmeme/dfs-console`）：打 tag 后 CI（`.github/workflows/release.yml`）打 Linux、macOS、Windows 的发布版（Windows 也在 Linux 机器上打）、算 `SHA256SUMS.txt`、建草稿，负责人写发布说明，在持有私钥的电脑上签版本清单（离线 Ed25519，0183）、回读验证后发布，流程见 `release.md`。发布版的桌面程序读 `releases/latest/download/update-v1.json`、验签：AppImage 和 Windows 的安装包自己从固定 tag 的地址下载、核对清单里的大小和 sha256、点了重启才换，mac 和 deb 只提醒去下载；自用版的桌面程序不查，常驻服务查自用通道（`specs/console.md` 的"桌面程序"）。公开仓库（0134）不是私有仓库的镜像：`pnpm export:public` 把私有 main 按排除规则拷出来、扫过，在公开仓库的本机目录里提交一个新提交，负责人看过自己推 |
 | 兼容 S3 的存储（以后，可选） | 只放插件的文件，不放库；现在文件在本机的存储目录 |
 
 ## 远程访问

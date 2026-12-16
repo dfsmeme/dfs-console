@@ -1,30 +1,30 @@
 import type { LocalizedText } from '@dfs/contracts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { PANEL_TABS_KEY, type PanelMode, readPref, writePref } from '@/lib/layout-prefs'
+import { LEGACY_PANEL_TABS_KEY, type PanelMode, readPref, WORKSPACES_KEY, writePref } from '@/lib/layout-prefs'
 import { onFileRenamed } from '@/lib/project-files/renames'
 import { rewriteUrl, useNavigations } from '@/lib/router'
 import {
+  addTab,
   applyPanelRequest,
   closeOtherTabs,
   closeTab,
   closeTabsRight,
   DEFAULT_PANEL_MODE,
   deliverParams,
-  draftPanels,
   expandedMode,
   forgetProjects,
-  forgetThreads,
   initialPanel,
   isViewTab,
   type MountedViews,
+  migrateLegacyMemory,
   movedPath,
+  NEW_TAB_PANEL,
   type OpenedPanel,
   openNewTab,
-  type PanelMemory,
   type PanelRequest,
   type PanelState,
-  parsePanelMemory,
-  rememberPanel,
+  parseWorkspaceMemory,
+  rememberWorkspace,
   renameKeyedTabs,
   samePanel,
   selectTab,
@@ -33,6 +33,7 @@ import {
   tabIdOf,
   tabRefOf,
   tabSearch,
+  type WorkspaceMemory,
 } from '@/lib/work-panel'
 import type { PluginStatus } from '../../../../shared/api'
 import { FILE_WINDOW } from '../../../../shared/project-files'
@@ -59,10 +60,13 @@ export function viewOfTab(views: readonly WorkView[] | null, tab: string) {
 
 export interface WorkPanelApi {
   state: PanelState | null
+  remembered: PanelState | null
   mode: PanelMode
+  focus: boolean
   setMode: (mode: PanelMode) => void
   mounted: MountedViews
   open: (key: string, params: string | null, label?: TabLabel | null) => void
+  add: (key: string, params: string | null, label?: TabLabel | null) => void
   openNew: () => void
   select: (key: string) => void
   close: (key: string) => void
@@ -70,32 +74,28 @@ export interface WorkPanelApi {
   closeRight: (key: string) => void
 }
 
-export function readPanelMemory(): PanelMemory {
-  return parsePanelMemory(readPref(PANEL_TABS_KEY))
+export function readWorkspaceMemory(): WorkspaceMemory {
+  const raw = readPref(WORKSPACES_KEY)
+  if (raw !== null) return parseWorkspaceMemory(raw)
+  const migrated = migrateLegacyMemory(readPref(LEGACY_PANEL_TABS_KEY))
+  writePref(WORKSPACES_KEY, JSON.stringify(migrated))
+  return migrated
 }
 
-function writeMemory(next: PanelMemory, previous: PanelMemory) {
-  if (next !== previous) writePref(PANEL_TABS_KEY, JSON.stringify(next))
+function rememberedPanel(projectId: string): OpenedPanel | null {
+  const remembered = readWorkspaceMemory()[projectId]
+  if (!remembered) return null
+  const { tabs, active, labels, mode, focus } = remembered
+  return { state: { tabs, active, ...(labels ? { labels } : {}) }, mode, focus: Boolean(focus) }
+}
+
+function writeMemory(next: WorkspaceMemory, previous: WorkspaceMemory) {
+  if (next !== previous) writePref(WORKSPACES_KEY, JSON.stringify(next))
 }
 
 export function forgetRemovedProjects(projectIds: ReadonlySet<string>) {
-  const memory = readPanelMemory()
+  const memory = readWorkspaceMemory()
   writeMemory(forgetProjects(memory, projectIds), memory)
-}
-
-export function forgetRemovedThreads(threadIds: ReadonlySet<string>, keep: ReadonlySet<string>) {
-  const memory = readPanelMemory()
-  writeMemory(forgetThreads(memory, threadIds, keep), memory)
-}
-
-const drafts = draftPanels()
-
-export function settleDraftMemory(projectId: string, owner: string, threadId: string) {
-  const panel = drafts.recall(owner)
-  if (!panel) return
-  const memory = readPanelMemory()
-  writeMemory(rememberPanel(memory, projectId, threadId, panel.state, panel.mode, Date.now(), owner), memory)
-  drafts.forget(owner)
 }
 
 function writeUrl(panel: OpenedPanel) {
@@ -104,24 +104,23 @@ function writeUrl(panel: OpenedPanel) {
 
 export function useWorkPanel({
   projectId,
-  threadId,
-  owner,
   ready,
   visible,
   views,
 }: {
   projectId: string
-  threadId: string | null
-  owner: string
   ready: boolean
   visible: boolean
   views: readonly WorkView[] | null
 }): WorkPanelApi {
   const navigation = useNavigations()
   const [panel, setPanel] = useState<OpenedPanel | null>(null)
+  const [early, setEarly] = useState(() => rememberedPanel(projectId))
+  const earlyChosen = useRef(false)
   const [mounted, setMounted] = useState<MountedViews>({})
   const handled = useRef<number | null>(null)
-  const pending = useRef<PanelRequest[]>([])
+  const pending = useRef<{ request: PanelRequest; add: boolean }[]>([])
+  const untouched = useRef<OpenedPanel | null>(null)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
   const panelRef = useRef(panel)
@@ -147,20 +146,25 @@ export function useWorkPanel({
     .join(' ')
   useLayoutEffect(() => {
     if (panel || !ready || viewKeys === null) return
-    let next = initialPanel({
-      memory: readPanelMemory(),
-      projectId,
-      threadId,
-      known,
-      defaults: defaults?.split(' ').filter(Boolean),
-    })
-    for (const request of pending.current.splice(0)) {
+    const memory = readWorkspaceMemory()
+    let next = initialPanel({ memory, projectId, known, defaults: defaults?.split(' ').filter(Boolean) })
+    if (!memory[projectId]) untouched.current = next
+    if (earlyChosen.current && early) next = { ...next, mode: early.mode, focus: early.focus }
+    for (const { request, add } of pending.current.splice(0)) {
+      if (add) {
+        if (!known(request.tab)) continue
+        if (!next.state.tabs.includes(request.tab)) deliver(request)
+        next = { ...next, state: addTab(next.state, request.tab, request.label ?? null) }
+        continue
+      }
       const outcome = applyPanelRequest(next.state, request, known)
-      next = { state: outcome.state, mode: outcome.opened ? expandedMode(next.mode) : next.mode }
+      next = outcome.opened
+        ? { state: outcome.state, mode: expandedMode(next.mode), focus: false }
+        : { ...next, state: outcome.state }
       deliver(outcome.deliver)
     }
     setPanel(next)
-  }, [panel, ready, viewKeys, projectId, threadId, known, deliver, defaults])
+  }, [panel, ready, viewKeys, projectId, known, deliver, defaults, early])
 
   useLayoutEffect(() => {
     if (!panel) return
@@ -176,24 +180,19 @@ export function useWorkPanel({
     handled.current = outcome.handled
     deliver(outcome.deliver)
     if (outcome.state !== panel.state || outcome.mode !== panel.mode)
-      setPanel({ state: outcome.state, mode: outcome.mode })
+      setPanel({ state: outcome.state, mode: outcome.mode, focus: outcome.mode === 'collapsed' && panel.focus })
     else if (outcome.search !== null) writeUrl(panel)
   }, [visible, panel, navigation, known, deliver])
 
   useEffect(() => {
     if (!panel) return
-    if (threadId === null) drafts.remember(owner, panel)
-    else {
-      const memory = readPanelMemory()
-      writeMemory(rememberPanel(memory, projectId, threadId, panel.state, panel.mode, Date.now(), owner), memory)
+    if (panel !== untouched.current) {
+      untouched.current = null
+      const memory = readWorkspaceMemory()
+      writeMemory(rememberWorkspace(memory, projectId, panel, Date.now()), memory)
     }
     if (visibleRef.current) writeUrl(panel)
-  }, [panel, projectId, threadId, owner])
-
-  useEffect(() => {
-    if (threadId !== null) return
-    return () => drafts.forget(owner)
-  }, [threadId, owner])
+  }, [panel, projectId])
 
   const shownTab = panel && panel.mode !== 'collapsed' && isViewTab(panel.state.active) ? panel.state.active : null
   useEffect(() => {
@@ -206,7 +205,8 @@ export function useWorkPanel({
       if (!current) return current
       const next = update(current.state)
       const mode = expand ? expandedMode(current.mode) : current.mode
-      return samePanel(next, current.state) && mode === current.mode ? current : { state: next, mode }
+      if (samePanel(next, current.state) && mode === current.mode) return current
+      return { state: next, mode, focus: mode === 'collapsed' && current.focus }
     })
   }, [])
 
@@ -214,7 +214,7 @@ export function useWorkPanel({
     (key: string, params: string | null, label: TabLabel | null = null) => {
       const request = { tab: key, params: params || null, label }
       if (!panelRef.current) {
-        pending.current.push(request)
+        pending.current.push({ request, add: false })
         return
       }
       if (isViewTab(key) && !known(key)) return
@@ -223,10 +223,29 @@ export function useWorkPanel({
     },
     [change, deliver, known],
   )
-  const setMode = useCallback(
-    (mode: PanelMode) => setPanel((current) => (!current || current.mode === mode ? current : { ...current, mode })),
-    [],
+  const add = useCallback(
+    (key: string, params: string | null, label: TabLabel | null = null) => {
+      const request = { tab: key, params: params || null, label }
+      if (!panelRef.current) {
+        pending.current.push({ request, add: true })
+        return
+      }
+      if (!isViewTab(key) || !known(key)) return
+      if (!panelRef.current.state.tabs.includes(key)) deliver(request)
+      change((current) => addTab(current, key, label))
+    },
+    [change, deliver, known],
   )
+  const setMode = useCallback((mode: PanelMode) => {
+    if (!panelRef.current) {
+      earlyChosen.current = true
+      setEarly((current) => ({ state: current?.state ?? NEW_TAB_PANEL, mode, focus: mode === 'collapsed' }))
+      return
+    }
+    setPanel((current) =>
+      !current || current.mode === mode ? current : { ...current, mode, focus: mode === 'collapsed' },
+    )
+  }, [])
   useEffect(
     () =>
       onFileRenamed((rename) => {
@@ -268,10 +287,13 @@ export function useWorkPanel({
 
   return {
     state: panel?.state ?? null,
-    mode: panel?.mode ?? DEFAULT_PANEL_MODE,
+    remembered: panel?.state ?? early?.state ?? null,
+    mode: panel?.mode ?? early?.mode ?? DEFAULT_PANEL_MODE,
+    focus: panel?.focus ?? early?.focus ?? false,
     setMode,
     mounted,
     open,
+    add,
     openNew,
     select,
     close,

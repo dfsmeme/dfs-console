@@ -21,7 +21,7 @@ type Env = Record<string, string | undefined>
 
 export interface DesktopManifest {
   version?: string
-  dfs?: { edition?: string; updateFeed?: string }
+  dfs?: { edition?: string; updateFeed?: string; updateKeys?: string[] }
 }
 
 export interface ServerLayout {
@@ -38,6 +38,13 @@ export function updateFeedOf(manifest: DesktopManifest, packaged: boolean, env: 
   if (process.env.DFS_BUILD_DEV_SHELL === '1' && !packaged) return env.DFS_DEV_UPDATE_FEED || null
   if (!packaged || editionOf(manifest) !== 'release') return null
   return manifest.dfs?.updateFeed || null
+}
+
+export function updateKeysOf(manifest: DesktopManifest, packaged: boolean, env: Env = {}) {
+  if (process.env.DFS_BUILD_DEV_SHELL === '1' && !packaged)
+    return (env.DFS_DEV_UPDATE_KEY ?? '').split(',').filter(Boolean)
+  if (!packaged || editionOf(manifest) !== 'release') return []
+  return (manifest.dfs?.updateKeys ?? []).filter((key) => typeof key === 'string' && key)
 }
 
 export function serverEntry(edition: Edition) {

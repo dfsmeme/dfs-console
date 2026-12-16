@@ -3,12 +3,14 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import type { Language } from '@dfs/contracts'
 import CircleCheck from 'lucide-react/icons/circle-check'
+import DatabaseBackup from 'lucide-react/icons/database-backup'
 import KeyRound from 'lucide-react/icons/key-round'
 import LoaderCircle from 'lucide-react/icons/loader-circle'
 import LockKeyhole from 'lucide-react/icons/lock-keyhole'
 import Monitor from 'lucide-react/icons/monitor'
 import Network from 'lucide-react/icons/network'
 import QrCode from 'lucide-react/icons/qr-code'
+import RotateCcw from 'lucide-react/icons/rotate-ccw'
 import Terminal from 'lucide-react/icons/terminal'
 import TriangleAlert from 'lucide-react/icons/triangle-alert'
 import { createElement } from 'react'
@@ -378,6 +380,68 @@ ${pairing}`,
   }
 }
 
-export function renderGatePages(theme = loadTheme()): GatePages {
-  return { zh: renderSet(theme, gatePageCopy.zh), en: renderSet(theme, gatePageCopy.en) }
+export function renderGatePages(theme = loadTheme(), options: { resident?: boolean } = {}): GatePages {
+  const pick = (copy: GateCopy): GateCopy =>
+    options.resident ? { ...copy, headlessDesc: copy.residentHeadlessDesc } : copy
+  return { zh: renderSet(theme, pick(gatePageCopy.zh)), en: renderSet(theme, pick(gatePageCopy.en)) }
+}
+
+export interface RecoveryInfo {
+  from: string
+  to: string
+  reason: string | null
+  databases: string[]
+  backup: string | null
+  logs: string[]
+  unit: string
+}
+
+const RECOVERY_STYLE = `
+main.wide, main.wide > div:not(.media) { width: min(100%, 600px); }
+.facts { margin: 0; padding: 0; }
+.facts > div { padding: 10px 12px; }
+.facts > div + div { border-top: 1px solid var(--border); }
+.facts dt { color: var(--muted-foreground); font-size: 12px; line-height: 16px; }
+.facts dd { margin: 2px 0 0; }
+.facts dd + dd { margin-top: 4px; }
+.path { white-space: normal; word-break: break-all; }
+.steps code { display: inline-block; margin-top: 4px; }
+`
+
+export function recoveryPage(language: Language, info: RecoveryInfo, theme = loadTheme()) {
+  const copy = gatePageCopy[language]
+  const path = (text: string) => `<code class="path">${escapeHtml(text)}</code>`
+  const fact = (title: string, values: string[]) =>
+    values.length ? `<div><dt>${title}</dt>${values.map((value) => `<dd>${value}</dd>`).join('')}</div>` : ''
+  const step = (icon: GateIcon, title: string, command: string | null) => `
+    <li>
+      <span class="step-icon">${svg(icon)}</span>
+      <div class="grow">
+        <div class="step-title">${title}</div>
+        ${command ? `<code class="path">${escapeHtml(command)}</code>` : ''}
+      </div>
+    </li>`
+  const body = `
+${media(TriangleAlert, 'destructive')}
+<h1>${copy.recoveryTitle}</h1>
+<p class="desc">${escapeHtml(copy.recoveryDesc(info.to, info.from))}</p>
+<section class="card" data-recovery>
+  <dl class="facts">
+    ${fact(copy.recoveryWhy, info.reason ? [escapeHtml(info.reason)] : [])}
+    ${fact(copy.recoveryDatabases, info.databases.map(path))}
+    ${fact(copy.recoveryBackup, info.backup ? [path(info.backup)] : [])}
+    ${fact(copy.recoveryLogs, info.logs.map(path))}
+  </dl>
+</section>
+<section class="card" aria-label="${copy.recoveryHow}">
+  <ol class="steps">
+    ${step(Terminal, copy.recoveryStop, `systemctl --user stop ${info.unit}`)}
+    ${step(DatabaseBackup, copy.recoveryRestore, null)}
+    ${step(RotateCcw, copy.recoveryLeave, 'dfs-console update --leave-recovery')}
+  </ol>
+</section>`
+  return page({ script: theme.script, css: `${theme.css}${RECOVERY_STYLE}` }, copy, copy.recoveryTitle, body).replace(
+    '<main>',
+    '<main class="wide">',
+  )
 }

@@ -89,6 +89,26 @@ export function mountOrder(deck: Deck) {
   return [...deck.slots].sort((a, b) => a.order - b.order)
 }
 
+export interface ProjectGroup {
+  projectId: string
+  slots: DeckSlot[]
+  recent: string
+}
+
+export function projectGroups(deck: Deck): ProjectGroup[] {
+  const groups = new Map<string, ProjectGroup>()
+  for (const slot of mountOrder(deck)) {
+    const group = groups.get(slot.projectId)
+    if (group) group.slots.push(slot)
+    else groups.set(slot.projectId, { projectId: slot.projectId, slots: [slot], recent: slot.key })
+  }
+  for (const slot of [...deck.slots].reverse()) {
+    const group = groups.get(slot.projectId)
+    if (group) group.recent = slot.key
+  }
+  return [...groups.values()]
+}
+
 export function newOwnerKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(8))
   return `new-${[...bytes].map((byte) => byte.toString(36).padStart(2, '0')).join('')}`

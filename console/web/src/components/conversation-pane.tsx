@@ -17,6 +17,7 @@ import { ChatMenuScope } from '@/components/chat/chat-menu'
 import { Composer, type ComposerChoice, type ComposeTarget, initialChoice } from '@/components/chat/composer'
 import { EmptyThread } from '@/components/chat/empty-thread'
 import { FileDropOverlay, useDropZone } from '@/components/chat/file-drop-zone'
+import { TimelineScrollContext } from '@/components/chat/long-message'
 import { MiniChat } from '@/components/chat/mini-chat'
 import { QuestionScope } from '@/components/chat/question-card'
 import { ThreadTimeline } from '@/components/chat/thread-timeline'
@@ -29,6 +30,7 @@ import { useShell } from '@/components/shell/shell-context'
 import { ThreadStatus } from '@/components/shell/thread-list'
 import { CurrentThreadMenu } from '@/components/shell/thread-menu'
 import { api } from '@/lib/api'
+import { CHAT_COLUMN } from '@/lib/chat-column'
 import { SourceOpenedContext } from '@/lib/citation'
 import { moveDraft, takeDraftText } from '@/lib/draft-content'
 import { desktopPathOf, type Received } from '@/lib/file-drop'
@@ -602,10 +604,7 @@ export function ConversationPane({
     void respond(approvalId, decision, '', answers)
   const shownError = error ?? threadsError
   const errorLine = shownError ? (
-    <p
-      role="alert"
-      className="mx-auto w-full max-w-(--chat-content-max-width) shrink-0 px-4 pb-2 text-destructive-foreground text-xs"
-    >
+    <p role="alert" className={cn(CHAT_COLUMN, 'shrink-0 pb-2 text-destructive-foreground text-xs')}>
       <ErrorText text={shownError} />
     </p>
   ) : null
@@ -618,8 +617,7 @@ export function ConversationPane({
       else setError(COMPOSER_NOT_READY_MESSAGE())
     },
   }
-  const contentClassName =
-    'mx-auto w-full max-w-(--chat-content-max-width) px-4 pt-2 pb-2 @min-[19rem]/conversation:px-5 @max-[18rem]/conversation:pt-1'
+  const contentClassName = cn(CHAT_COLUMN, 'pt-2 pb-2 @max-[18rem]/conversation:pt-1')
 
   return (
     <div
@@ -630,57 +628,57 @@ export function ConversationPane({
       {drop.active && !miniActive ? <FileDropOverlay kind={drop.active} upload={desktopPathOf() === null} /> : null}
       <QuestionScope pending={pending}>
         <ChatMenuScope root={root} projectId={projectId} owner={owner} composer={composerAccess}>
-          <header
-            className={cn(
-              'flex h-12 shrink-0 items-center gap-1 border-b px-4 sm:h-14 sm:border-0 @min-[19rem]/conversation:px-5',
-              LAST_ICON_SM_GHOST_AT_END,
-            )}
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
-              {newThread && projectLabel && sidebarState === 'collapsed' ? (
-                <>
-                  <ProjectMenu
-                    projectId={projectId}
-                    label={projectLabel}
-                    hint={projectHint}
-                    compact
-                    className="-ms-1 max-sm:hidden"
-                  />
-                  <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
-                </>
+          <header className="shrink-0 border-b sm:border-0">
+            <div className={cn(CHAT_COLUMN, 'flex h-12 items-center gap-1 sm:h-14', LAST_ICON_SM_GHOST_AT_END)}>
+              <div className="flex min-w-0 flex-1 items-center gap-2" data-chat-title>
+                {newThread && projectLabel && sidebarState === 'collapsed' ? (
+                  <>
+                    <ProjectMenu
+                      projectId={projectId}
+                      label={projectLabel}
+                      hint={projectHint}
+                      compact
+                      className="-ms-1 max-sm:hidden"
+                    />
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden"
+                    />
+                  </>
+                ) : null}
+                <ThreadStatus kind={status} />
+                <ThreadTitle
+                  button={titleButton}
+                  key={threadId ?? 'draft'}
+                  title={switcherTitle(threads, threadId)}
+                  draft={draft}
+                  onRename={rename}
+                />
+                {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
+              </div>
+              {current ? (
+                <CurrentThreadMenu
+                  thread={current}
+                  threads={threads}
+                  onRename={() => titleButton.current?.click()}
+                  onNew={newThread && wide && sidebarState !== 'collapsed' ? startDraft : undefined}
+                />
               ) : null}
-              <ThreadStatus kind={status} />
-              <ThreadTitle
-                button={titleButton}
-                key={threadId ?? 'draft'}
-                title={switcherTitle(threads, threadId)}
-                draft={draft}
-                onRename={rename}
-              />
-              {worktree ? <WorktreeBranch worktree={worktree} className="max-w-[50%] shrink" /> : null}
+              {newThread && (!wide || sidebarState === 'collapsed' || !current) ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={startDraft}
+                  disabled={draft}
+                  title={copy.newThread}
+                  aria-label={copy.newThread}
+                  className="text-muted-foreground"
+                >
+                  <SquarePen />
+                </Button>
+              ) : null}
+              {headerEnd}
             </div>
-            {current ? (
-              <CurrentThreadMenu
-                thread={current}
-                threads={threads}
-                onRename={() => titleButton.current?.click()}
-                onNew={newThread && wide && sidebarState !== 'collapsed' ? startDraft : undefined}
-              />
-            ) : null}
-            {newThread && (!wide || sidebarState === 'collapsed' || !current) ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={startDraft}
-                disabled={draft}
-                title={copy.newThread}
-                aria-label={copy.newThread}
-                className="text-muted-foreground"
-              >
-                <SquarePen />
-              </Button>
-            ) : null}
-            {headerEnd}
           </header>
           {!draft && loaded && !connected ? (
             <ChatStatusBar
@@ -694,6 +692,7 @@ export function ConversationPane({
             label={copy.history}
             jumpLabel={copy.jumpLatest}
             live="off"
+            fade={false}
             data-chat-log
             contentClassName={cn(
               contentClassName,
@@ -714,18 +713,20 @@ export function ConversationPane({
               <LoadingArea title={copy.loading} data-thread-loading />
             ) : (
               <>
-                <ThreadTimeline
-                  rows={rows}
-                  responding={responding}
-                  undoableTurn={running ? null : undoableTurn(view)}
-                  continueTurn={running ? null : continuableTurn(view)}
-                  recoveryTurn={current?.recoveryTurnId}
-                  running={running}
-                  onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
-                  onToggleTurn={expanded.toggle}
-                  onContinue={() => void send({ message: { text: continueText() }, handoffs: [] }, 'continue')}
-                  onStopRetry={() => void stop()}
-                />
+                <TimelineScrollContext.Provider value={scroll}>
+                  <ThreadTimeline
+                    rows={rows}
+                    responding={responding}
+                    undoableTurn={running ? null : undoableTurn(view)}
+                    continueTurn={running ? null : continuableTurn(view)}
+                    recoveryTurn={current?.recoveryTurnId}
+                    running={running}
+                    onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
+                    onToggleTurn={expanded.toggle}
+                    onContinue={() => void send({ message: { text: continueText() }, handoffs: [] }, 'continue')}
+                    onStopRetry={() => void stop()}
+                  />
+                </TimelineScrollContext.Provider>
                 <ChatTypingIndicator
                   visible={running && pending.length === 0 && !retryWaiting(view)}
                   label={copy.working}

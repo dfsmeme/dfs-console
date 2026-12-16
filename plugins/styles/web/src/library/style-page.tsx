@@ -51,7 +51,7 @@ import { ProposalsTab, useProposals } from './proposals'
 import { SHOWN_COVER_NOTES, ShownCover } from './shown-cover'
 import { UsageTab } from './usage'
 import { useStages } from './use-stages'
-import { useUnsaved } from './use-unsaved'
+import { keptKey, keptOf, useUnsaved } from './use-unsaved'
 
 const IN_CONVERSATION = embedded && !opensAsPage(embedded, window.location.search)
 const NOT_IN_CONVERSATION = (): string => copyOf(stylePageCopy).needPanel
@@ -121,6 +121,15 @@ function Header({
   )
 }
 
+interface KeptStyle {
+  version: number
+  draft: Loaded['draft']
+}
+
+function withKept(current: Loaded | null, next: Loaded, kept: KeptStyle | null): Loaded {
+  return !current && kept?.version === next.base.version ? { ...next, draft: kept.draft } : next
+}
+
 export function StylePage({ view, revision }: { view: StyleView; revision: number }) {
   const tx = useCopy(stylePageCopy)
 
@@ -145,30 +154,34 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
   const stages = useStages()
   const proposals = useProposals({ style: id }, revision)
   const working = useRef(false)
+  const kept = keptKey('style', id)
+  const keptStyle = useRef<KeptStyle | null>(null)
 
   useEffect(() => {
     void revision
     void attempt
+    keptStyle.current ??= keptOf<KeptStyle>(kept)
     const controller = new AbortController()
     fetchStyle(id, controller.signal)
       .then((result) => {
         setFailure(null)
         setMissing(!result.ok && result.reason !== 'curating')
         setCurating(!result.ok && result.reason === 'curating')
-        if (result.ok && !working.current) setLoaded((current) => receive(current, result.style))
+        if (result.ok && !working.current)
+          setLoaded((current) => withKept(current, receive(current, result.style), keptStyle.current))
       })
       .catch((caught: Error) => {
         if (caught.name !== 'AbortError') setFailure(caught.message)
       })
     return () => controller.abort()
-  }, [id, revision, attempt])
+  }, [id, kept, revision, attempt])
 
   const stamp = loaded?.base.version ?? 0
   const originals = useMemo(() => styleFiles(id, 'originals', stamp), [id, stamp])
   const materials = useMemo(() => styleFiles(id, 'materials', stamp), [id, stamp])
   const deleted = loaded?.base.deleted || loaded?.newer?.deleted || false
   const dirty = Boolean(loaded && !deleted && !sameDraft(loaded.draft, draftOf(loaded.base)))
-  useUnsaved(dirty)
+  useUnsaved(dirty, loaded ? { key: kept, value: { version: loaded.base.version, draft: loaded.draft } } : undefined)
   const packageDraft = loaded && !deleted ? loaded.base.draft : null
   const curation = useCurationThread({ id, thread: packageDraft?.thread ?? null })
   const curationBroken = packageDraft?.thread ? isCurationBroken(curation) : false

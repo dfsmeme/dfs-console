@@ -1,4 +1,3 @@
-import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { SidebarProvider, useSidebar } from '@dfs/ui/components/ui/sidebar'
 import { cn } from '@dfs/ui/lib/utils'
@@ -32,7 +31,6 @@ import {
   usePanelShare,
   workspaceSpace,
 } from '@/lib/layout-prefs'
-import { setBaseTitle } from '@/lib/page-title'
 import { useMediaQuery, usePathname } from '@/lib/router'
 import { appShellCopy } from '../../copy/components/shell/app-shell'
 import { useCopy } from '../../lib/language'
@@ -70,17 +68,6 @@ function useElementWidth(ref: RefObject<HTMLElement | null>) {
     return () => observer.disconnect()
   }, [ref])
   return width
-}
-
-export function documentTitle(labels: readonly string[]) {
-  return [...labels].reverse().concat(copyOf(appShellCopy).console).join(' · ')
-}
-
-export function useDocumentTitle(labels: readonly string[], shown = true) {
-  const title = documentTitle(labels)
-  useEffect(() => {
-    if (shown) setBaseTitle(title)
-  }, [title, shown])
 }
 
 function useCloseOnNavigate(close: () => void) {
@@ -241,7 +228,6 @@ export function ContentFrame({
   children: ReactNode
 }) {
   const { wide } = useShell()
-  useDocumentTitle(crumbs.map((crumb) => crumb.label))
   return (
     <main data-content className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       {wide ? (

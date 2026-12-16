@@ -41,9 +41,10 @@ export function pairingOffer({ addresses }: Reachability, code: string, expiresA
   }
 }
 
-export function formatPairingLinks(found: Reachability, code: string, header: string) {
+export function formatPairingLinks(found: Reachability, code: string | null, header: string) {
   const links = usableAddresses(found.addresses)
   const blocks = [formatReachability(found), '', header]
+  if (code === null) return blocks.join('\n')
   links.forEach((entry, index) => {
     const url = pairingUrl(entry.url, code)
     const label = addressLabel(entry.kind)

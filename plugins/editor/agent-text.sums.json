@@ -12,20 +12,20 @@
     "en": "9c59cb116e9ca58f"
   },
   "server/agent-text/checks.ts": {
-    "zh": "ae86d82907290b92",
-    "en": "030450158b37bdc9"
+    "zh": "6544bfee38f155b6",
+    "en": "5924a38130b16e95"
   },
   "server/agent-text/frames.ts": {
-    "zh": "ca3b817aae0be761",
-    "en": "87c7690066c853b6"
+    "zh": "534c884a60a9eb13",
+    "en": "f2530c870839d4ce"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "326d900374981292",
-    "en": "0521b3a42bed784c"
+    "zh": "190a4e77efe1c80d",
+    "en": "346b16e59755b7a7"
   },
   "server/agent-text/renders.ts": {
-    "zh": "d7be14afcc2000f0",
-    "en": "f70d8dfc80dd91c8"
+    "zh": "a21aee707797e59d",
+    "en": "4d1d5ac09c3e2854"
   },
   "server/agent-text/stills.ts": {
     "zh": "31ec4f827a5ecbae",

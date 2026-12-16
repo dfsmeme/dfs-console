@@ -1,5 +1,6 @@
 {
   "id": "shotlist",
+  "apiVersion": 1,
   "name": {
     "zh": "镜头表",
     "en": "Shot list"
@@ -15,6 +16,7 @@
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "work": "api/work",
   "items": {
     "path": "api/items",
     "kinds": [
@@ -65,8 +67,8 @@
         "en": "Cut shots along the voiceover, draw keyframes, write motions covering every seam"
       },
       "guide": {
-        "zh": "镜头多时照 skill 先切好整片、做一段样板请负责人看，再分组派子对话并行做",
-        "en": "With many shots, follow the skill: cut the whole video and make one sample stretch for the user to review, then split into groups for child chats"
+        "zh": "镜头多时照 skill 分组派子对话并行做",
+        "en": "With many shots, follow the skill and split into groups for child chats working in parallel"
       },
       "example": {
         "zh": "给第 1–3 个分镜设计镜头",

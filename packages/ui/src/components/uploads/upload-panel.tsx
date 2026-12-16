@@ -92,7 +92,7 @@ function itemText(item: UploadSession, local: LocalItem | undefined, copy: Panel
     case 'done':
       return item.duplicate ? copy.duplicate : copy.done
     case 'failed':
-      return copy.failed(item.error ?? copy.unknownReason)
+      return item.expired ? copy.expired : copy.failed(item.error ?? copy.unknownReason)
     default:
       return copy.waiting
   }
@@ -113,7 +113,7 @@ function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalIt
         </span>
         {done ? null : (
           <div className="flex shrink-0 items-center">
-            {failed && local?.fixes.includes('reselect') ? (
+            {item.expired ? null : failed && local?.fixes.includes('reselect') ? (
               <Act
                 label={copy.reselectFile}
                 onClick={() => void center.reselect(item.id).then((result) => setMismatch(result === 'mismatch'))}
@@ -137,7 +137,7 @@ function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalIt
                 <Pause />
               </Act>
             )}
-            <Act label={copy.cancel} onClick={() => void center.cancel({ item: item.id })}>
+            <Act label={item.expired ? copy.remove : copy.cancel} onClick={() => void center.cancel({ item: item.id })}>
               <X />
             </Act>
           </div>
@@ -185,12 +185,11 @@ function Reselect({
   const [note, setNote] = useState<string | null>(null)
   const [saved, setSaved] = useState(resumable)
   const pick = async (files: PickedFile[]) => {
-    const matched = await center.resumeWith(batch.id, files)
-    setNote(copy.matched(matched, Math.max(0, unfinishedOf(batch) - matched)))
+    setNote(copy.matched(await center.resumeWith(batch.id, files)))
   }
   const resume = async () => {
     const outcome = await center.resumeSaved(batch.id)
-    if (outcome.ok) setNote(copy.matched(outcome.matched, Math.max(0, unfinishedOf(batch) - outcome.matched)))
+    if (outcome.ok) setNote(copy.matched(outcome.matched))
     else {
       setSaved(false)
       setNote(copy.resumeFailed)
@@ -251,6 +250,10 @@ function BatchBlock({
   const needsFiles = unfinished > 0 && (!batch.leased || mine) && locals.length === 0
   const folder = Boolean(items?.some((item) => item.folderPath))
   const device = mine ? null : (labels.deviceName(batch.deviceId) ?? copy.otherDevice)
+  const here = mine ? labels.deviceName(batch.deviceId) : null
+  const unmatched = (snapshot.unmatched[batch.id] ?? [])
+    .map((id) => items?.find((item) => item.id === id))
+    .filter((item): item is UploadSession => Boolean(item))
   useEffect(() => {
     if (needsFiles && !items) void center.loadItems(batch.id)
   }, [needsFiles, items, center, batch.id])
@@ -259,7 +262,7 @@ function BatchBlock({
     else void center.loadItems(batch.id)
     setOpen(!open)
   }
-  const done = batch.state === 'done' && batch.counts.failed === 0
+  const done = batch.state === 'done' && batch.counts.failed === 0 && batch.counts.expired === 0
   return (
     <section className="flex flex-col gap-1.5 border-b py-3 last:border-b-0" data-upload-batch={batch.state}>
       <div className="flex min-w-0 items-center gap-1">
@@ -308,13 +311,24 @@ function BatchBlock({
       )}
       <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums">
         <span>{copy.count(batch.counts.done, batch.counts.total)}</span>
+        {unfinished > 0 ? (
+          <span>
+            {formatUploadBytes(batch.bytes.received)} / {formatUploadBytes(batch.bytes.total)}
+          </span>
+        ) : null}
         {batch.counts.failed ? (
           <span className="text-destructive-foreground">{copy.failedCount(batch.counts.failed)}</span>
         ) : null}
         {batch.counts.duplicate ? <span>{copy.duplicateCount(batch.counts.duplicate)}</span> : null}
         {batch.state === 'paused' ? <span>{copy.pausedNote}</span> : null}
         {device ? <span>{copy.onDevice(device)}</span> : null}
+        {here && needsFiles ? <span>{copy.fromHere(here)}</span> : null}
       </p>
+      {batch.counts.expired ? (
+        <p className="text-destructive-foreground text-xs" data-upload-expired>
+          {copy.expiredCount(batch.counts.expired)}
+        </p>
+      ) : null}
       {sending ? (
         <p className="truncate text-muted-foreground text-xs">
           {copy.sending(sending.name, formatUploadPercent(sending.size ? sending.sent / sending.size : 0))}
@@ -353,6 +367,23 @@ function BatchBlock({
             label={mine ? (folder ? copy.pickFolderAgain : copy.pickFilesAgain) : copy.pickHere}
             resumable={resumable}
           />
+        </div>
+      ) : null}
+      {unmatched.length ? (
+        <div className="flex flex-col gap-0.5 text-xs" data-upload-unmatched>
+          <p className="text-destructive-foreground">{copy.unmatchedTitle(unmatched.length)}</p>
+          <ul className="flex max-h-40 flex-col overflow-y-auto">
+            {unmatched.map((item) => (
+              <li key={item.id} className="flex min-h-6 min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate" title={item.folderPath ?? item.name}>
+                  {item.folderPath ?? item.name}
+                </span>
+                <Act label={copy.remove} onClick={() => void center.cancel({ item: item.id })}>
+                  <X />
+                </Act>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
       {open && items ? (

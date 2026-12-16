@@ -55,7 +55,7 @@ export const instructionsAgentText = bilingual({
       intro: '给能点开的链接时，用以 `/` 开头的相对地址写 Markdown 链接（不写主机和端口）：',
       toolLinks: '- 工具返回的 link 是现成地址：提到分镜、镜头、素材、风格、文件时原样当链接地址',
       files: (example: string) =>
-        `- 工程文件也可以直接写相对工程根的路径（如 [index.html](${example})）：能预览的在工作面板打开，其余显示文件名、点了复制路径`,
+        `- 工程文件也可以直接写相对工程根的路径（如 [index.html](${example})）：媒体开查看文件，文本开只读标签，目录开文件窗口；找不到的、工程外的点了复制路径`,
       thread: (conversation: string) =>
         `- 当前对话是 ${conversation}。加 ?tab=<窗口> 打开或切到窗口，按 key 开的加 &key=<键值>，定位参数加 &view=<查询串>（如 asset=ast_…）；键值和参数都做 URL 编码（/ 写成 %2F）`,
       windows: '- 本工程可开窗口：',
@@ -167,7 +167,7 @@ export const instructionsAgentText = bilingual({
       toolLinks:
         '- Tool results include a ready-made link: use it as is when mentioning panels, shots, assets, styles or files',
       files: (example: string) =>
-        `- Project files can also use paths relative to the project root (e.g. [index.html](${example})): previewable files open in the work panel, others show the file name and copy the path`,
+        `- Project files can also use paths relative to the project root (e.g. [index.html](${example})): media opens in the media viewer, text in a read-only tab, folders in the files window; only missing files and files outside the project copy the path`,
       thread: (conversation: string) =>
         `- This chat is ${conversation}. Add ?tab=<window> to open or switch tabs, &key=<value> for keyed windows, and &view=<query> (e.g. asset=ast_…) for view params; URL-encode keys and params (/ becomes %2F)`,
       windows: '- Project windows:',

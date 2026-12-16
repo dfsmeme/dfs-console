@@ -1,5 +1,7 @@
+import { FullscreenButton } from '@dfs/ui/components/fullscreen-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
+import type { Fullscreen } from '@dfs/ui/lib/fullscreen'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import {
@@ -35,6 +37,7 @@ export interface TransportProps {
   onMuted: (muted: boolean) => void
   readout: ReactNode
   toolsRef: Ref<HTMLDivElement>
+  fullscreen?: Fullscreen
 }
 
 function IconButton({
@@ -65,6 +68,7 @@ export function Transport(props: TransportProps) {
   const copy = useCopy(transportCopy)
 
   const { playing, rate, muted } = props
+  const fullscreen = props.fullscreen?.supported ? props.fullscreen : null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 @[37.5rem]/transport:gap-x-4">
       <div className={cn('flex items-center gap-0.5', ICON_SM_GHOST_AT_START)}>
@@ -139,7 +143,7 @@ export function Transport(props: TransportProps) {
         <Hint label={muted ? copy.unmute : copy.mute}>
           <Toggle
             size="sm"
-            className={ICON_SM_GHOST_AT_END}
+            className={fullscreen ? undefined : ICON_SM_GHOST_AT_END}
             aria-label={muted ? copy.unmute : copy.mute}
             pressed={muted}
             onPressedChange={props.onMuted}
@@ -148,6 +152,11 @@ export function Transport(props: TransportProps) {
             {muted ? <VolumeX /> : <Volume2 />}
           </Toggle>
         </Hint>
+        {fullscreen ? (
+          <span className={cn('inline-flex', ICON_SM_GHOST_AT_END)}>
+            <FullscreenButton fullscreen={fullscreen} />
+          </span>
+        ) : null}
       </div>
     </div>
   )

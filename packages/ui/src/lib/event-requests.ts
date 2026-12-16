@@ -1,3 +1,5 @@
+import { carriedHeaders, isGuardedWrite, stampHeaders, watchStale } from './page-version'
+
 export const SOCKET_REQUEST_WAIT_MS = 10_000
 export const SOCKET_MESSAGE_MAX_BYTES = 1024 * 1024 - 1024
 
@@ -82,12 +84,13 @@ export class RequestChannel {
     return true
   }
 
-  request(path: string, body: string | null = null): Promise<Response> {
+  request(path: string, body: string | null = null, headers: Record<string, string> = {}): Promise<Response> {
     const socket = this.#socket
     if (!socket?.send) return Promise.reject(new Error('closed'))
     const id = this.#next++
+    const carried = Object.keys(headers).length ? { headers } : {}
     const message = JSON.stringify(
-      body === null ? { $request: id, path } : { $request: id, method: 'POST', path, body },
+      body === null ? { $request: id, path, ...carried } : { $request: id, method: 'POST', path, body, ...carried },
     )
     return new Promise<Response>((resolve, reject) => {
       const cancel = this.#schedule(() => {
@@ -119,22 +122,29 @@ export function channelFor(pathname: string) {
   return null
 }
 
-export function fetchThroughEvents(input: string, init?: RequestInit): Promise<Response> {
-  const method = (init?.method ?? 'GET').toUpperCase()
+export function fetchThroughEvents(input: string, given?: RequestInit): Promise<Response> {
+  const method = (given?.method ?? 'GET').toUpperCase()
+  if (typeof location === 'undefined') return fetch(input, given)
+  const url = new URL(input, location.href)
+  const guarded = isGuardedWrite(method, url, location.origin)
+  const init = guarded ? { ...given, headers: stampHeaders(given?.headers) } : given
+  const direct = () => (guarded ? fetch(input, init).then(watchStale) : fetch(input, init))
   const body = init?.body ?? null
   const writes = method === 'POST' && typeof body === 'string'
-  if (!(method === 'GET' && body === null) && !writes) return fetch(input, init)
-  if (typeof location === 'undefined') return fetch(input, init)
-  const url = new URL(input, location.href)
-  if (url.origin !== location.origin) return fetch(input, init)
+  if (!(method === 'GET' && body === null) && !writes) return direct()
+  if (url.origin !== location.origin) return direct()
   const channel = channelFor(url.pathname)
-  if (!channel || (writes && channel.tooLarge(url.pathname + url.search, body))) return fetch(input, init)
+  if (!channel || (writes && channel.tooLarge(url.pathname + url.search, body))) return direct()
   const signal = init?.signal
   signal?.throwIfAborted()
-  const sent = channel.request(url.pathname + url.search, writes ? body : null)
+  const sent = channel.request(
+    url.pathname + url.search,
+    writes ? body : null,
+    guarded ? carriedHeaders(init?.headers as Headers) : {},
+  )
   const viaSocket = writes
-    ? sent.catch((error: Error) => Promise.reject(new TypeError(`${error.message} (event socket)`)))
-    : sent.catch(() => fetch(input, init))
+    ? sent.then(watchStale, (error: Error) => Promise.reject(new TypeError(`${error.message} (event socket)`)))
+    : sent.catch(() => direct())
   if (!signal) return viaSocket
   return new Promise<Response>((resolve, reject) => {
     const aborted = () => reject(signal.reason)

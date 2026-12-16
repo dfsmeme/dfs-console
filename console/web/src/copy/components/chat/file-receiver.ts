@@ -19,6 +19,7 @@ export const fileReceiverCopy = bilingual({
     cancelUploadOf: (name: string | number | null | undefined) => `取消上传 ${name}`,
     waitUpload: '等文件传完再发',
     stopped: (percent: string | number | null | undefined) => `没传完 ${percent}`,
+    stoppedNoSource: '没传完，要重新粘贴或选择',
   },
   en: {
     addFile: 'Add files',
@@ -38,5 +39,6 @@ export const fileReceiverCopy = bilingual({
     cancelUploadOf: (name: string | number | null | undefined) => `Cancel uploading ${name}`,
     waitUpload: 'Send after the upload finishes',
     stopped: (percent: string | number | null | undefined) => `Not finished ${percent}`,
+    stoppedNoSource: 'Not finished. Paste or choose it again',
   },
 })

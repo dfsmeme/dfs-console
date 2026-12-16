@@ -86,6 +86,24 @@ export const CONTRACTS_COPY = bilingual({
       startedAt: (at: string) => `启动时间：${at}`,
       fix: '同一数据目录只能有一个工作台：先停止另一个，或用 DFS_CONSOLE_HOME 换目录',
     },
+    maintenanceBlocks: {
+      turn: '有对话在跑',
+      climb: '有爬坡在跑',
+      upload: '有上传在传',
+      render: '有出片在跑',
+      trial: '有效果在试跑',
+      transcribe: '有转写在跑',
+      engine: '在下载引擎',
+      model: '在下载模型',
+      storage: '在搬素材存储',
+      write: '在写文件或库',
+      unsaved: '有页面没保存，或没回话',
+      activity: '30 分钟内有人在用',
+      plugin: '有插件没回话',
+      'no-answer': '工作台没回话',
+      package: '新版本的安装包核对不过',
+      'rolled-back': '新版本启动失败，已换回',
+    },
     macFirstOpen:
       '首次打开时，macOS 会提示无法验证开发者（未用 Apple 开发者账号签名）：点"完成"，打开"系统设置 → 隐私与安全性"，找到"DFS Console"点"仍要打开"，输入密码确认',
     missingPluginBuild: (plugin: string) =>
@@ -237,6 +255,24 @@ export const CONTRACTS_COPY = bilingual({
       startedAt: (at: string) => `Started: ${at}`,
       fix: 'Only one console can use a data folder. Stop the other one, or set DFS_CONSOLE_HOME to another data folder',
     },
+    maintenanceBlocks: {
+      turn: 'A conversation is running',
+      climb: 'A climb is running',
+      upload: 'An upload is in progress',
+      render: 'A render is running',
+      trial: 'An effect trial is running',
+      transcribe: 'A transcription is running',
+      engine: 'An engine is downloading',
+      model: 'A model is downloading',
+      storage: 'Asset storage is moving',
+      write: 'Files or a database are being written',
+      unsaved: "A page has unsaved edits or didn't answer",
+      activity: 'Someone used it in the last 30 minutes',
+      plugin: "A plugin didn't answer",
+      'no-answer': "The console didn't answer",
+      package: "The new version's package failed verification",
+      'rolled-back': 'The new version failed to start and was rolled back',
+    },
     macFirstOpen:
       'On first open, macOS cannot verify the developer (not signed with an Apple developer account). Click "Done", open "System Settings → Privacy & Security", find "DFS Console" near the bottom, click "Open Anyway" and enter the password',
     missingPluginBuild: (plugin: string) =>
@@ -358,5 +394,20 @@ export const CONTRACTS_COPY = bilingual({
         `Asset id ${id} in panel ${panel} is repeated. It must be unique in the panel`,
       lineRepeated: (id: string) => `Line ID ${id} is repeated. It must be unique in the storyboard`,
     },
+  },
+})
+
+export const PAGE_VERSION_COPY = bilingual({
+  zh: {
+    stalePage: '主机已更新，这个页面是旧版本，没有执行。刷新后再试，刚才填的内容还在',
+    writeDone: '这个请求已经执行过了，刷新看结果',
+    maintenance: '主机正在更新，这次没有保存。等页面连回来再试，填的内容还在',
+  },
+  en: {
+    stalePage:
+      'The host was updated and this page is an old version, so nothing was done. Refresh and try again; what you entered is kept',
+    writeDone: 'This request already ran. Refresh to see the result',
+    maintenance:
+      "The host is updating, so this wasn't saved. Try again once the page reconnects; what you entered is kept",
   },
 })

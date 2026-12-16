@@ -25,6 +25,12 @@ export interface InstallerOptions {
   onSuccess?: () => void
 }
 
+let runningInstalls = 0
+
+export function installsRunning() {
+  return runningInstalls > 0
+}
+
 export class Installer {
   private state: InstallStatus['state'] = 'idle'
   private log = ''
@@ -49,6 +55,7 @@ export class Installer {
     if (this.state === 'running') return false
     const [bin, args] = installCommand(this.options.manager)
     this.state = 'running'
+    runningInstalls++
     this.exitCode = null
     this.log = copyOf(installCopy).command(this.command, this.options.cwd)
     this.emitNow()
@@ -63,6 +70,7 @@ export class Installer {
     const finish = (code: number | null, error?: Error) => {
       if (finished) return
       finished = true
+      runningInstalls--
       if (error) append(`\n${error.message}\n`)
       this.exitCode = code
       this.state = code === 0 ? 'succeeded' : 'failed'

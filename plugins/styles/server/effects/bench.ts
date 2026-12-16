@@ -207,14 +207,22 @@ export class BenchRunner {
   readonly #run: Runner
   #queue: Promise<unknown> = Promise.resolve()
   #next = 0
+  #pending = 0
 
   constructor(options: BenchOptions) {
     this.#options = options
     this.#run = options.run ?? runHyperframes
   }
 
+  get busy() {
+    return this.#pending > 0
+  }
+
   #serial<T>(task: () => Promise<T>): Promise<T> {
-    const result = this.#queue.then(task)
+    this.#pending++
+    const result = this.#queue.then(task).finally(() => {
+      this.#pending--
+    })
     this.#queue = result.catch(() => null)
     return result
   }

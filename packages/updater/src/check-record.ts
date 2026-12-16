@@ -1,11 +1,22 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { UpdateAttention, UpdateFailure, UpdateFailureKind } from '@dfs/contracts/desktop'
+import type { SeenManifest } from './envelope.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 
 export const UPDATE_CHECK_FILE = 'update-check.json'
+
+export interface ReleasePackage {
+  platform: string
+  arch: string
+  kind: string
+  name: string
+  url: string
+  size: number
+  sha256: string
+}
 
 export const FIRST_CHECK_DELAY_MS = 10_000
 export const CHECK_INTERVAL_MS = 24 * HOUR
@@ -20,18 +31,16 @@ export const LONGEST_SCHEDULE_MS = CHECK_INTERVAL_MS * (1 + BACKOFF_JITTER)
 export const FAILING_AFTER_MS = 72 * HOUR
 export const FAILING_MIN_FAILURES = 3
 
-export interface StoredAsset {
-  name: string
-  url: string
-  size: number
-}
-
 export interface StoredRelease {
   version: string
   notes: string
   url: string
   publishedAt: string | null
-  assets: StoredAsset[]
+  migration: string | null
+  irreversible?: boolean
+  manual?: boolean
+  permission?: string | null
+  package: ReleasePackage | null
 }
 
 export interface CheckRecord {
@@ -42,6 +51,7 @@ export interface CheckRecord {
   blockedUntil: number | null
   failures: number
   failure: UpdateFailure | null
+  seen: SeenManifest | null
   release: StoredRelease | null
 }
 
@@ -53,6 +63,7 @@ export const EMPTY_RECORD: CheckRecord = {
   blockedUntil: null,
   failures: 0,
   failure: null,
+  seen: null,
   release: null,
 }
 
@@ -63,6 +74,9 @@ const FAILURE_KINDS = new Set<UpdateFailureKind>([
   'unreachable',
   'bad-status',
   'bad-content',
+  'bad-signature',
+  'expired',
+  'rollback',
 ])
 
 function time(value: unknown) {
@@ -87,22 +101,37 @@ function failureOf(value: unknown): UpdateFailure | null {
   }
 }
 
+function packageOf(value: unknown): ReleasePackage | null {
+  const item = value as Record<string, unknown> | null
+  if (!item || typeof item !== 'object') return null
+  const { platform, arch, kind, name, url, size, sha256 } = item
+  if (![platform, arch, kind, name, url, sha256].every((field) => typeof field === 'string' && field)) return null
+  if (typeof size !== 'number' || !(size > 0) || !/^[0-9a-f]{64}$/.test(sha256 as string)) return null
+  return { platform, arch, kind, name, url, size, sha256 } as ReleasePackage
+}
+
 function releaseOf(value: unknown): StoredRelease | null {
   const item = value as Record<string, unknown> | null
-  if (!item || typeof item !== 'object' || !str(item.version)) return null
-  const assets = Array.isArray(item.assets) ? item.assets : []
+  if (!item || typeof item !== 'object' || !str(item.version) || !('package' in item)) return null
   return {
     version: str(item.version),
     notes: str(item.notes),
     url: str(item.url),
     publishedAt: typeof item.publishedAt === 'string' ? item.publishedAt : null,
-    assets: assets.flatMap((asset) => {
-      const a = asset as Record<string, unknown> | null
-      const name = str(a?.name)
-      const url = str(a?.url)
-      return name && url ? [{ name, url, size: typeof a?.size === 'number' ? a.size : 0 }] : []
-    }),
+    migration: typeof item.migration === 'string' && item.migration ? item.migration : null,
+    irreversible: item.irreversible === true,
+    manual: item.manual === true,
+    permission: typeof item.permission === 'string' && item.permission ? item.permission : null,
+    package: packageOf(item.package),
   }
+}
+
+function seenOf(value: unknown): SeenManifest | null {
+  const item = value as Record<string, unknown> | null
+  if (!item || typeof item !== 'object') return null
+  const { sequence, digest } = item
+  if (!Number.isSafeInteger(sequence) || (sequence as number) < 1 || typeof digest !== 'string') return null
+  return { sequence: sequence as number, digest }
 }
 
 export function clampRecord(record: CheckRecord, now: number): CheckRecord {
@@ -133,6 +162,7 @@ export function parseRecord(text: string, now: number): CheckRecord {
       blockedUntil: time(raw.blockedUntil),
       failures,
       failure: failureOf(raw.failure),
+      seen: seenOf(raw.seen),
       release: releaseOf(raw.release),
     },
     now,
@@ -183,8 +213,8 @@ export function rateLimitUntil(waitUntil: number | null, now: number) {
 
 export function attentionOf(record: CheckRecord, now: number): UpdateAttention | null {
   const since = record.lastSuccessAt ?? record.firstCheckAt
-  if (since === null || record.failures < FAILING_MIN_FAILURES) return null
-  return now - since >= FAILING_AFTER_MS ? 'failing' : null
+  if (since !== null && record.failures >= FAILING_MIN_FAILURES && now - since >= FAILING_AFTER_MS) return 'failing'
+  return record.release?.migration ? 'migration' : null
 }
 
 export function reusable(record: CheckRecord, now: number) {
@@ -195,16 +225,6 @@ export function reusable(record: CheckRecord, now: number) {
 
 export function blocked(record: CheckRecord, now: number) {
   return record.blockedUntil !== null && now < record.blockedUntil
-}
-
-export function releasesPageOf(feed: string) {
-  const github = /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/releases\/latest$/.exec(feed)
-  if (github) return `https://github.com/${github[1]}/${github[2]}/releases/latest`
-  try {
-    return new URL('/releases/latest', feed).toString()
-  } catch {
-    return feed
-  }
 }
 
 function headerTime(value: string | null) {

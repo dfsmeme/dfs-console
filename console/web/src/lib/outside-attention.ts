@@ -1,6 +1,5 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import type { LastReply, PendingApprovalView, ThreadState, ThreadSummary } from '../../../shared/api'
-import { threadAttention } from '../../../shared/thread-attention'
 import { api } from './api'
 import {
   finishedLead,
@@ -9,13 +8,10 @@ import {
   type ThreadChanges,
   threadChanges,
   threadStates,
-  titlePrefix,
   unattended,
   waitingLead,
 } from './attention'
-import { useAttentionNow } from './attention-clock'
 import { notifyActive, notifyWorker, startNotifyWorker } from './notify'
-import { setTitlePrefix } from './page-title'
 import { navigate } from './router'
 import { parseRoute, threadPath } from './routes'
 import { shortTitle } from './thread-title'
@@ -39,22 +35,6 @@ function shownThread() {
 
 function presence(): TabPresence {
   return { foreground: isForeground(), visible: document.visibilityState === 'visible', threadId: shownThread() }
-}
-
-function subscribeForeground(onChange: () => void) {
-  const later = () => window.setTimeout(onChange, 0)
-  document.addEventListener('visibilitychange', onChange)
-  window.addEventListener('focus', onChange)
-  window.addEventListener('blur', later)
-  return () => {
-    document.removeEventListener('visibilitychange', onChange)
-    window.removeEventListener('focus', onChange)
-    window.removeEventListener('blur', later)
-  }
-}
-
-function useForeground() {
-  return useSyncExternalStore(subscribeForeground, isForeground)
 }
 
 let sender = false
@@ -129,7 +109,6 @@ function onWorkerMessage(event: MessageEvent<{ type?: string; threadId?: unknown
 }
 
 export function useOutsideAttention(threads: ThreadSummary[] | null) {
-  const foreground = useForeground()
   const previous = useRef<Map<string, ThreadState> | null>(null)
 
   useEffect(() => {
@@ -148,12 +127,4 @@ export function useOutsideAttention(threads: ThreadSummary[] | null) {
     previous.current = threadStates(threads)
     if (changes.waiting.length || changes.finished.length) void notifyChanges(changes)
   }, [threads])
-  const now = useAttentionNow(threads)
-
-  const kinds = (threads ?? []).map((thread) => threadAttention(thread, now))
-  const waiting = kinds.filter((kind) => kind === 'waiting').length
-  const unseen = kinds.includes('unseen')
-  useEffect(() => {
-    setTitlePrefix(foreground ? '' : titlePrefix(waiting, unseen))
-  }, [foreground, waiting, unseen])
 }

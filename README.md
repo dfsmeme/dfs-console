@@ -16,9 +16,19 @@
 
 **macOS 第一次打开**：程序没有用 Apple 开发者账号签名和公证，第一次打开时 macOS 会说无法验证开发者。点"完成"，打开"系统设置 → 隐私与安全性"，往下找到 DFS Console 被阻止的那一条，点"仍要打开"，再确认一次、输入密码。以后打开不用再点；mac 版不自动更新，有新版本时工作台会提醒去下载，装新版后再点一次"仍要打开"。
 
-**Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时加 `--appimage-extract-and-run`；deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己下载，点"重启并更新"才换；deb 提醒去下载。
+**Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时加 `--appimage-extract-and-run`；deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己在后台下载；deb 提醒去下载。
+
+**更新**：AppImage 和 Windows 安装包默认"自动下载并安装"：关窗口到托盘不装，从托盘或菜单退出时静默装上，下次打开就是新版（Windows 关机前没退出的，下次打开时先装）。设置里可以改成"自动下载，手动安装"或"仅检查更新"；客户端在连接列表页的"本机更新"里改，那是这台电脑的，主机页面里的"更新"是主机的。迁移数据不可逆、要手动迁移或要额外权限的版本不自动装，等你确认。
 
 升级后第一次打开会先把数据目录（`~/.dfs-console`）里的库备份到 `backups/` 再迁移，迁移失败会退回备份。
+
+### 退回旧版本
+
+装新版时旧程序留着，新版打开、核验正常后才删掉；新版起不来、库还没迁移的，自动换回旧版本并写明原因。库已经迁移成新版的格式时不换回，也不动库：
+
+1. 先别再打开新版本；`~/.dfs-console/logs/desktop.log` 里有原因
+2. 想回到旧版本：从发布页下载旧版本的安装包装上，把 `~/.dfs-console/backups/` 里迁移前的那份 `console-v<旧>-to-v<新>-<时间>.db` 拷成 `~/.dfs-console/console.db`（先把现在的 `console.db` 连同 `-wal`、`-shm` 挪到别处留着）。备份之后在新版本里写的东西会没有
+3. 拿不准就在 issue 里贴日志问
 
 ### 需要的账号和命令行
 
@@ -72,9 +82,19 @@ Download a release build from [GitHub Releases](https://github.com/dfsmeme/dfs-c
 
 **First launch on macOS**: the app is not signed with an Apple developer account or notarized, so macOS says it cannot verify the developer. Click Done, open System Settings → Privacy & Security, scroll to the entry saying DFS Console was blocked, click Open Anyway, confirm and enter your password. Later launches need nothing; the mac app does not update itself, the console tells you when a new version is out, and you click Open Anyway once more after installing it.
 
-**Linux**: `chmod +x` the AppImage before opening it, and add `--appimage-extract-and-run` if libfuse2 is missing; install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions itself and switches only when you click Restart and update; the deb tells you to download.
+**Linux**: `chmod +x` the AppImage before opening it, and add `--appimage-extract-and-run` if libfuse2 is missing; install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions in the background; the deb tells you to download.
+
+**Updates**: the AppImage and the Windows installer default to "Download and install automatically": closing the window to the tray doesn't install, quitting from the tray or menu installs silently, and the next launch is the new version (on Windows, if you shut down without quitting, it installs on the next launch). Settings can switch to "Download automatically, install manually" or "Only check for updates"; a client changes this under "Updates for this computer" on the connection list, while "Update" inside the host's pages belongs to the host. Versions whose data migration can't be undone, needs manual steps or needs extra permissions wait for your OK.
 
 The first launch after an upgrade backs up the database in the data directory (`~/.dfs-console`) to `backups/` before migrating it, and restores the backup if the migration fails.
+
+### Going back to an older version
+
+The old program is kept while a new version installs and deleted only after the new version opens and passes its checks. If the new version fails to start before the database is migrated, it switches back on its own and says why. Once the database is in the new format it doesn't switch back and leaves the database alone:
+
+1. Don't open the new version again; `~/.dfs-console/logs/desktop.log` has the reason
+2. To go back: install the older version from the releases page, then copy the pre-migration backup `console-v<old>-to-v<new>-<time>.db` from `~/.dfs-console/backups/` to `~/.dfs-console/console.db` (move the current `console.db` and its `-wal`, `-shm` aside first). Anything written in the new version after the backup is lost
+3. When unsure, open an issue with the log
 
 ### Accounts and command-line tools
 

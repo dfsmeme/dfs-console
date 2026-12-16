@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises'
 import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ambientLanguage, copyOf, localized } from '@dfs/contracts'
-import { CLIENT_USER_AGENT_MARK } from '@dfs/contracts/desktop'
+import { CLIENT_USER_AGENT_MARK, UPDATE_MODES, type UpdateMode, type UpdateState } from '@dfs/contracts/desktop'
 import {
   app,
   BaseWindow,
@@ -111,6 +111,16 @@ export interface ClientShellOptions {
   chooseHost: () => void
   setMode: (mode: DesktopMode) => void
   relaunch: () => void
+  updates?: ClientUpdates
+}
+
+export interface ClientUpdates {
+  state: () => UpdateState | null
+  label: () => string | null
+  check: () => void
+  setMode: (mode: UpdateMode) => void
+  install: () => Promise<void>
+  sessionEnd: () => void
 }
 
 function openExternal(url: string) {
@@ -248,7 +258,20 @@ export class ClientShell {
       version: this.#options.version,
       language: ambientLanguage(),
       notice: this.#notice,
+      update: this.#options.updates?.state() ?? null,
     }
+  }
+
+  #uiReady: (() => void)[] = []
+  #uiLoaded = false
+
+  onUiReady(listener: () => void) {
+    if (this.#uiLoaded) listener()
+    else this.#uiReady.push(listener)
+  }
+
+  updatesChanged() {
+    this.#push()
   }
 
   #push() {
@@ -300,6 +323,8 @@ export class ClientShell {
     ui.webContents.once('did-finish-load', () => {
       window.show()
       this.#push()
+      this.#uiLoaded = true
+      for (const listener of this.#uiReady.splice(0)) listener()
     })
     void ui.webContents.loadFile(join(this.#options.shellDir, 'ui', 'index.html'))
     window.on('resize', () => this.#layout())
@@ -308,6 +333,7 @@ export class ClientShell {
       event.preventDefault()
       window.hide()
     })
+    window.on('session-end', () => this.#options.updates?.sessionEnd())
     window.on('closed', () => {
       this.#window = null
       this.#ui = null
@@ -734,6 +760,14 @@ export class ClientShell {
     handle(CLIENT_CHANNELS.retry, () => this.retry())
     handle(CLIENT_CHANNELS.showList, () => this.showList())
     handle(CLIENT_CHANNELS.switchToHost, () => this.switchToHost())
+    handle(CLIENT_CHANNELS.updateCheck, () => this.#options.updates?.check())
+    handle(CLIENT_CHANNELS.updateMode, (mode: unknown) => {
+      if (UPDATE_MODES.includes(mode as UpdateMode)) this.#options.updates?.setMode(mode as UpdateMode)
+    })
+    handle(CLIENT_CHANNELS.updateInstall, () => this.#options.updates?.install())
+    handle(CLIENT_CHANNELS.openExternal, (url: unknown) => {
+      if (typeof url === 'string') openExternal(url)
+    })
   }
 
   #unregisterIpc() {
@@ -762,6 +796,9 @@ export class ClientShell {
         ...this.#connectionItems(),
         ...(this.#store.list().length ? [{ type: 'separator' as const }] : []),
         { label: copyOf(shellCopy).connections, accelerator: 'CmdOrCtrl+Shift+L', click: () => this.showList() },
+        ...(this.#options.updates?.state()
+          ? [{ label: copyOf(shellCopy).localUpdates, click: () => this.#showUpdates() }]
+          : []),
         { label: copyOf(shellCopy).reconnect, click: () => void this.retry() },
         ...(process.platform === 'darwin'
           ? []
@@ -795,12 +832,24 @@ export class ClientShell {
         { label: copyOf(shellCopy).openWindow, click: () => this.show() },
         { type: 'separator' },
         ...(this.#uploads?.trayItems() ?? []),
+        ...this.#updateTrayItems(),
         ...this.#connectionItems().map((item) => ({ ...item, accelerator: undefined })),
         { label: copyOf(shellCopy).connections, click: () => this.showList() },
         { type: 'separator' },
         { label: copyOf(shellCopy).quit, click: () => app.quit() },
       ]),
     )
+  }
+
+  #showUpdates() {
+    this.show()
+    this.showList()
+  }
+
+  #updateTrayItems(): MenuItemConstructorOptions[] {
+    const label = this.#options.updates?.label()
+    if (!label) return []
+    return [{ label: copyOf(shellCopy).localUpdate(label), click: () => this.#showUpdates() }, { type: 'separator' }]
   }
 
   #createTray() {

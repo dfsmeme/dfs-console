@@ -180,6 +180,10 @@ export class RenderManager {
     return path.join(this.#options.repoDir, dir)
   }
 
+  get rendering() {
+    return this.#active !== null
+  }
+
   logPath(id: string) {
     const known = this.#active?.id === id || this.#records.some((record) => record.id === id)
     return known ? this.#file('logs', id) : null

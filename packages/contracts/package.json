@@ -10,7 +10,9 @@
     "./desktop": "./src/desktop.ts",
     "./process": "./src/process.ts",
     "./uploads": "./src/uploads.ts",
-    "./socket-requests": "./src/socket-requests.ts"
+    "./socket-requests": "./src/socket-requests.ts",
+    "./page-version": "./src/page-version.ts",
+    "./write-guard": "./src/write-guard.ts"
   },
   "scripts": {
     "dev": "vitest",

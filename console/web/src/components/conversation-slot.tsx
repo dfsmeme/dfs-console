@@ -1,7 +1,16 @@
 import { errorParts, localized } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { cn } from '@dfs/ui/lib/utils'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { ClimbPane } from '@/components/chat/climb-card'
 import { ConversationProjectContext, ViewOwnerContext } from '@/components/chat/markdown'
 import { MINI_CHAT_GAP } from '@/components/chat/mini-chat'
@@ -10,19 +19,13 @@ import { type ConversationActivity, ConversationPane, type MiniChatHost } from '
 import { AreaFailure, EmptyArea } from '@/components/empty-area'
 import { FilesBrowser } from '@/components/files/files-browser'
 import { TextFileView } from '@/components/files/text-file-view'
-import { MobileBar, useDocumentTitle, Workspace } from '@/components/shell/app-shell'
+import { MobileBar, Workspace } from '@/components/shell/app-shell'
 import { ChatToggle, PanelOpenButton } from '@/components/shell/chat-panel'
 import { ProjectBadge } from '@/components/shell/project-badge'
 import { ProjectMenu } from '@/components/shell/project-menu'
 import { ShellContext, type ShellControls, useShell } from '@/components/shell/shell-context'
 import { useViewOpen } from '@/components/use-view-open'
-import {
-  settleDraftMemory,
-  useWorkPanel,
-  viewOfTab,
-  type WorkPanelApi,
-  type WorkView,
-} from '@/components/work-panel/use-work-panel'
+import { useWorkPanel, viewOfTab, type WorkPanelApi, type WorkView } from '@/components/work-panel/use-work-panel'
 import { ViewBottomInsetContext } from '@/components/work-panel/view-insets'
 import { tabLabel, WorkPanel } from '@/components/work-panel/work-panel'
 import { api } from '@/lib/api'
@@ -31,7 +34,13 @@ import { CitationRegistryContext, CiteContext, citationRegistry } from '@/lib/ci
 import { CLIMB_WINDOW_ICON, CLIMB_WINDOW_KEY, CLIMB_WINDOW_NAME } from '@/lib/climbs'
 import { ownerTabAction, registerCreatedHandler } from '@/lib/created-open'
 import { type DeckSlot, settleConversation } from '@/lib/deck'
-import { openGlobalPlugin, restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
+import {
+  openGlobalPlugin,
+  restartGlobalPlugin,
+  retryGlobalPlugins,
+  useGlobalPlugins,
+  useGlobalPluginsError,
+} from '@/lib/global-plugins'
 import { rememberConversation } from '@/lib/last-conversation'
 import { FILE_WINDOW_ICON, FILE_WINDOW_NAME, FILES_WINDOW_ICON, FILES_WINDOW_NAME } from '@/lib/project-files/open'
 import { useViewBookmarks } from '@/lib/project-items'
@@ -39,15 +48,15 @@ import { markProjectPluginStarting, openProject, useProjectEntry, watchStartingP
 import { recordProjectSeen, useCachedProjectList } from '@/lib/projects'
 import { Link, navigate } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
-import { switcherTitle } from '@/lib/thread-switcher'
-import { shortTitle } from '@/lib/thread-title'
 import { putThread, threadsActivity, useThreads } from '@/lib/threads'
+import { joinWorkspace, leaveWorkspace, noteCite, showInWorkspace, workspaceOwner } from '@/lib/view-bridge'
 import {
   activeTab,
   closeOtherTabs,
   closeTabsRight,
   expandedMode,
   type PanelState,
+  restoreLabel,
   type TabLabel,
 } from '@/lib/work-panel'
 import { CONSOLE_MCP_NAME, type PluginStatus, THREAD_WINDOW, type ThreadSummary } from '../../../shared/api'
@@ -192,19 +201,143 @@ function ProjectError({ message }: { message: string }) {
   )
 }
 
-export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: boolean }) {
+interface ConversationColumnProps {
+  slot: DeckSlot
+  shown: boolean
+  workspace: string
+  panel: WorkPanelApi
+  projectLabel: string | null
+  projectHint?: string
+  threads: ThreadSummary[] | null
+  threadsError: string | null
+  mini: MiniChatHost | null
+  cite: (() => void) | null
+  headerEnd: ReactNode
+  onActivity: (owner: string, activity: ConversationActivity) => void
+}
+
+function ConversationColumn({
+  slot,
+  shown,
+  workspace,
+  panel,
+  projectLabel: label,
+  projectHint: hint,
+  threads,
+  threadsError,
+  mini,
+  cite,
+  headerEnd,
+  onActivity,
+}: ConversationColumnProps) {
+  const { projectId, threadId, key: owner } = slot
+  const shownRef = useRef(shown)
+  shownRef.current = shown
+  useLayoutEffect(() => joinWorkspace(owner, workspace), [owner, workspace])
+  useEffect(() => {
+    if (shown) rememberConversation({ projectId, threadId })
+  }, [shown, projectId, threadId])
+
+  const { open, add, select } = panel
+  const focus = panel.focus
+  const focusRef = useRef(focus)
+  focusRef.current = focus
+  useEffect(() => {
+    if (threadId === null) return
+    return registerCreatedHandler(threadId, (requests) => {
+      for (const request of requests) {
+        if (shownRef.current && !focusRef.current) open(request.tab, request.params, request.label)
+        else {
+          add(request.tab, request.params, request.label)
+          if (shownRef.current) select(request.tab)
+        }
+      }
+    })
+  }, [threadId, open, add, select])
+
+  const settle = useCallback(
+    (thread: ThreadSummary) => {
+      putThread(thread)
+      settleConversation(owner, thread.id)
+      if (!shownRef.current) return
+      rememberConversation({ projectId, threadId: thread.id })
+      navigate(threadPath(thread.id) + location.search, { replace: true })
+    },
+    [projectId, owner],
+  )
+  const reportActivity = useCallback(
+    (activity: ConversationActivity) => onActivity(owner, activity),
+    [onActivity, owner],
+  )
+
+  return (
+    <div
+      data-conversation={owner}
+      data-thread={threadId ?? 'new'}
+      data-visible={shown}
+      inert={!shown}
+      aria-hidden={shown ? undefined : true}
+      className={cn('absolute inset-0 flex min-h-0 flex-col', !shown && 'pointer-events-none invisible')}
+    >
+      <ViewOwnerContext.Provider value={owner}>
+        <CiteContext.Provider value={cite}>
+          <ConversationPane
+            projectId={projectId}
+            projectLabel={label}
+            projectHint={hint}
+            threadId={threadId}
+            owner={owner}
+            visible={shown}
+            threads={threads}
+            threadsError={threadsError}
+            onSettled={settle}
+            onActivity={reportActivity}
+            headerEnd={headerEnd}
+            mini={mini}
+          />
+        </CiteContext.Provider>
+      </ViewOwnerContext.Provider>
+    </div>
+  )
+}
+
+export function ProjectSlot({
+  projectId,
+  slots,
+  shownKey,
+  visible,
+}: {
+  projectId: string
+  slots: readonly DeckSlot[]
+  shownKey: string
+  visible: boolean
+}) {
   const copy = useCopy(conversationSlotCopy)
 
-  const { projectId, threadId, key: owner } = slot
+  const workspace = workspaceOwner(projectId)
+  const shownSlot = slots.find((slot) => slot.key === shownKey) ?? slots[0] ?? null
+  const shownOwner = shownSlot?.key ?? null
+  const threadId = shownSlot?.threadId ?? null
   const outer = useShell()
   const { wide } = outer
   const entry = useProjectEntry(projectId)
   const globals = useGlobalPlugins()
+  const globalsError = useGlobalPluginsError()
   const { threads, error: threadsError } = useThreads()
   const list = useCachedProjectList()
-  const [activity, setActivity] = useState<ConversationActivity>('idle')
+  const [activities, setActivities] = useState<Readonly<Record<string, ConversationActivity>>>({})
+  const onActivity = useCallback(
+    (owner: string, activity: ConversationActivity) =>
+      setActivities((current) => (current[owner] === activity ? current : { ...current, [owner]: activity })),
+    [],
+  )
   const visibleRef = useRef(visible)
   visibleRef.current = visible
+
+  useLayoutEffect(() => {
+    if (shownOwner) showInWorkspace(workspace, shownOwner)
+  }, [workspace, shownOwner])
+  useEffect(() => () => leaveWorkspace(workspace), [workspace])
 
   const starting = entry.plugins?.some((plugin) => plugin.state === 'starting')
   useEffect(() => {
@@ -218,9 +351,6 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
       void recordProjectSeen(projectId)
     }
   }, [visible, projectId])
-  useEffect(() => {
-    if (visible) rememberConversation({ projectId, threadId })
-  }, [visible, projectId, threadId])
 
   const projectThreads = useMemo(
     () => threads?.filter((thread) => thread.projectId === projectId) ?? null,
@@ -236,15 +366,13 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
     const listed = workViews(entry.plugins, globals)
     return listed ? [filesWorkView(), ...listed, threadWorkView(titleOf), climbWorkView(), fileWorkView()] : null
   }, [entry.plugins, globals, titleOf])
-  const panel = useWorkPanel({
-    projectId,
-    threadId,
-    owner,
-    ready: entry.error === null,
-    visible,
-    views,
-  })
+  const panel = useWorkPanel({ projectId, ready: entry.error === null, visible, views })
   const { restarting, restart } = useRestart(projectId)
+  const listError = views === null ? globalsError : null
+  const retryList = useCallback(() => {
+    retryGlobalPlugins()
+    void openProject(projectId)
+  }, [projectId])
 
   const mountedGlobals = [
     ...new Set(Object.keys(panel.mounted).flatMap((key) => viewOfTab(views, key)?.view.plugin ?? [])),
@@ -256,12 +384,6 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
   }, [mountedGlobals])
 
   const { open, mode, setMode } = panel
-  useEffect(() => {
-    if (threadId === null) return
-    return registerCreatedHandler(threadId, (requests) => {
-      for (const request of requests) open(request.tab, request.params, request.label)
-    })
-  }, [threadId, open])
   const active = panel.state?.active ?? null
   const ownerPanel = useMemo<WorkPanelApi>(
     () => ({
@@ -304,13 +426,15 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
       },
       panelShown: wide ? mode !== 'collapsed' : outer.panelShown,
       panelMode: mode,
+      panelRestore: restoreLabel(panel.remembered),
       showPanel: () => {
+        if (listError) retryList()
         setMode(expandedMode(mode))
         outer.showPanel()
       },
       setPanelMode: setMode,
     }),
-    [outer, wide, mode, setMode],
+    [outer, wide, mode, setMode, panel.remembered, listError, retryList],
   )
   const { showPanel } = shell
   const openInPanel = useCallback(
@@ -321,21 +445,8 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
     },
     [open, showPanel, active, threadId],
   )
-  useViewOpen(owner, projectId, entry.plugins, globals, openInPanel)
-
-  const settle = useCallback(
-    (thread: ThreadSummary) => {
-      putThread(thread)
-      settleDraftMemory(projectId, owner, thread.id)
-      settleConversation(owner, thread.id)
-      if (!visibleRef.current) return
-      rememberConversation({ projectId, threadId: thread.id })
-      navigate(threadPath(thread.id) + location.search, { replace: true })
-    },
-    [projectId, owner],
-  )
-
-  useViewBookmarks(owner, projectId)
+  useViewOpen(workspace, projectId, entry.plugins, globals, openInPanel)
+  useViewBookmarks(workspace, projectId)
 
   const miniShown = wide && mode === 'maximized' && entry.error === null
   const [miniSlot, setMiniSlot] = useState<HTMLDivElement | null>(null)
@@ -345,19 +456,27 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
     [miniShown, miniSlot],
   )
 
-  const title = switcherTitle(projectThreads, threadId)
   const tab = panel.state ? activeTab(panel.state) : null
   const [citations] = useState(citationRegistry)
-  const cite = useSyncExternalStore(citations.subscribe, () => citations.get(visible ? tab : null))
+  const registered = useSyncExternalStore(citations.subscribe, () => citations.get(visible ? tab : null))
+  const cite = useMemo(
+    () =>
+      registered && shownOwner && tab
+        ? () => {
+            noteCite(shownOwner, tab)
+            registered()
+          }
+        : null,
+    [registered, shownOwner, tab],
+  )
   const tabName = tab ? tabLabel(tab, views, panel.state) : copy.workPanel
-  useDocumentTitle([label ?? copy.opening, shortTitle(title)], visible)
+  const activity = shownOwner ? (activities[shownOwner] ?? 'idle') : 'idle'
   const combined = threadsActivity(projectThreads?.filter((thread) => thread.id === threadId) ?? null, activity)
   const project = projectName === null ? null : { id: projectId, name: projectName }
 
   return (
     <div
-      data-conversation={owner}
-      data-thread={threadId ?? 'new'}
+      data-project-slot={projectId}
       data-visible={visible}
       inert={!visible}
       aria-hidden={visible ? undefined : true}
@@ -381,28 +500,31 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
         {entry.error ? (
           <ProjectError message={entry.error} />
         ) : (
-          <ViewOwnerContext.Provider value={owner}>
-            <ConversationProjectContext.Provider value={projectId}>
-              <Workspace
-                chat={
-                  <CiteContext.Provider value={cite}>
-                    <ConversationPane
-                      projectId={projectId}
+          <ConversationProjectContext.Provider value={projectId}>
+            <Workspace
+              chat={
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                  {slots.map((slot) => (
+                    <ConversationColumn
+                      key={slot.key}
+                      slot={slot}
+                      shown={visible && slot.key === shownOwner}
+                      workspace={workspace}
+                      panel={panel}
                       projectLabel={label}
                       projectHint={hint}
-                      threadId={threadId}
-                      owner={owner}
-                      visible={visible}
                       threads={projectThreads}
                       threadsError={threadsError}
-                      onSettled={settle}
-                      onActivity={setActivity}
+                      mini={slot.key === shownOwner ? mini : null}
+                      cite={slot.key === shownOwner ? cite : null}
                       headerEnd={<PanelOpenButton />}
-                      mini={mini}
+                      onActivity={onActivity}
                     />
-                  </CiteContext.Provider>
-                }
-                panel={
+                  ))}
+                </div>
+              }
+              panel={
+                <ViewOwnerContext.Provider value={workspace}>
                   <CitationRegistryContext.Provider value={citations}>
                     <ViewBottomInsetContext.Provider value={mini ? bottomInset : 0}>
                       <WorkPanel
@@ -410,11 +532,13 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
                         views={views}
                         projectId={projectId}
                         threadId={threadId}
-                        owner={owner}
+                        owner={workspace}
                         visible={visible}
                         activity={combined}
                         restarting={restarting}
                         onRestart={restart}
+                        listError={listError}
+                        onRetryList={retryList}
                         overlay={
                           miniShown ? (
                             <div
@@ -430,21 +554,21 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
                           <FilesBrowser
                             projectId={projectId}
                             mode="panel"
-                            owner={owner}
+                            owner={workspace}
                             threadId={threadId}
                             visible={shown}
                             delivery={delivery}
                           />
                         )}
                         renderTextFile={(path, shown) => (
-                          <TextFileView projectId={projectId} path={path} owner={owner} shown={shown} />
+                          <TextFileView projectId={projectId} path={path} owner={workspace} shown={shown} />
                         )}
                         renderThread={(child, shown) => (
                           <ChildThreadPane
                             projectId={projectId}
                             projectLabel={label}
                             threadId={child}
-                            owner={owner}
+                            owner={workspace}
                             shown={shown}
                             threads={projectThreads}
                             threadsError={threadsError}
@@ -453,10 +577,10 @@ export function ConversationSlot({ slot, visible }: { slot: DeckSlot; visible: b
                       />
                     </ViewBottomInsetContext.Provider>
                   </CitationRegistryContext.Provider>
-                }
-              />
-            </ConversationProjectContext.Provider>
-          </ViewOwnerContext.Provider>
+                </ViewOwnerContext.Provider>
+              }
+            />
+          </ConversationProjectContext.Provider>
         )}
       </ShellContext.Provider>
     </div>

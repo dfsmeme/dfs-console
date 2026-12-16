@@ -6,12 +6,17 @@ import { copyOf, localized, setAmbientLanguage } from '@dfs/contracts'
 import {
   type ConsoleToDesktop,
   DATABASE_EXIT_CODE,
+  type IdleReason,
   isConsoleMessage,
   loginShellArgs,
+  MAINTENANCE_NOTICE_NIGHTS,
   macFirstOpenNote,
+  maintenanceBlockText,
   parseLoginPath,
   type UpdateState,
 } from '@dfs/contracts/desktop'
+import { failureText } from '@dfs/updater/errors'
+import { MAINTENANCE_FILE, Maintenance } from '@dfs/updater/maintenance'
 import { app, BrowserWindow, dialog, Menu, nativeImage, session, shell, Tray } from 'electron'
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
 import { mainCopy } from './copy/main.ts'
@@ -32,27 +37,19 @@ import {
   serverEnv,
   serverLayout,
   updateFeedOf,
+  updateKeysOf,
 } from './launch.ts'
 import { type DesktopMode, MODE_NAMES, readMode, writeMode } from './mode.ts'
-import { UPDATE_CHECK_FILE } from './update-check.ts'
-import {
-  applyAppImage,
-  failureText,
-  feedAllowed,
-  installKindOf,
-  Updater,
-  updateDialog,
-  updateFailedCode,
-  updateMenuLabel,
-  updatePlatformOf,
-  windowsInstallCommand,
-} from './updates.ts'
+import { outcomeDetail, outcomeLine, UpdateRunner } from './update-runner.ts'
+import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
+import { updateDialog, updateMenuLabel } from './updates.ts'
 
 const APP_NAME = 'DFS Console'
 const APP_ID = 'com.dfs.console'
 const windows = process.platform === 'win32'
 const SHELL_TIMEOUT_MS = 5000
 const STOP_TIMEOUT_MS = 15000
+const HEALTH_RETRY_MS = 1000
 
 const dataDir = dataDirOf(process.env, homedir())
 const port = portOf(process.env)
@@ -66,6 +63,7 @@ const layout = serverLayout({
 const logDir = join(dataDir, 'logs')
 const logFile = join(logDir, 'desktop.log')
 const updateFeed = updateFeedOf(manifest, app.isPackaged, process.env)
+const updateKeys = updateKeysOf(manifest, app.isPackaged, process.env)
 
 const userDataDir = join(dataDir, 'desktop')
 app.setName(APP_NAME)
@@ -95,7 +93,17 @@ let busy: Busy = { running: 0, waiting: 0 }
 let quitting = false
 let stopped = false
 let problem: string | null = null
-let updater: Updater | null = null
+let runner: UpdateRunner | null = null
+let clientShell: ClientShell | null = null
+const updaterOf = () => runner?.updater ?? null
+let maintenance: Maintenance | null = null
+let idleQueries = 0
+const idleWaiters = new Map<number, (reasons: IdleReason[]) => void>()
+const IDLE_ANSWER_MS = 15_000
+
+function publishedState(state: UpdateState): UpdateState {
+  return { ...state, maintenance: maintenance?.state() ?? null }
+}
 
 function iconPath(name: string) {
   return join(app.getAppPath(), 'resources', name)
@@ -143,6 +151,7 @@ function createWindow() {
     event.preventDefault()
     window?.hide()
   })
+  window.on('session-end', () => runner?.markSessionEnd())
   window.on('closed', () => {
     window = null
   })
@@ -198,6 +207,7 @@ function onServerMessage(message: ConsoleToDesktop) {
     origin = message.origin
     writeLog(copyOf(mainCopy).serverReady(origin))
     void openConsole()
+    if (runner?.verifying) void checkHealth(origin)
     return
   }
   if (message.type === 'pair') {
@@ -221,18 +231,40 @@ function onServerMessage(message: ConsoleToDesktop) {
   }
   if (message.type === 'database') {
     writeLog(message.message)
-    stopped = true
-    problem = copyOf(mainCopy).notOpened(message.message)
-    showMessage(problem)
-    showWindow()
+    if (runner?.verifying) {
+      const verifier = runner
+      stopped = true
+      void verifier.failed(copyOf(mainCopy).databaseFailed(message.message), stopServer).then((left) => {
+        if (left) return
+        announceOutcome()
+        showDatabaseProblem(message.message)
+      })
+      return
+    }
+    showDatabaseProblem(message.message)
     return
   }
   if (message.type === 'update-check') {
-    void updater?.check({ manual: true })
+    void updaterOf()?.check({ manual: true })
     return
   }
   if (message.type === 'update-install') {
     void installUpdate()
+    return
+  }
+  if (message.type === 'update-mode') {
+    runner?.setMode(message.mode)
+    return
+  }
+  if (message.type === 'update-maintenance') {
+    const patch: { enabled?: boolean; startHour?: number } = {}
+    if (message.enabled !== undefined) patch.enabled = message.enabled
+    if (message.startHour !== undefined) patch.startHour = message.startHour
+    maintenance?.set(patch)
+    return
+  }
+  if (message.type === 'idle') {
+    idleWaiters.get(message.id)?.(message.reasons)
     return
   }
   if (message.type === 'locked') {
@@ -241,6 +273,43 @@ function onServerMessage(message: ConsoleToDesktop) {
     dialog.showErrorBox(copyOf(mainCopy).dataDirBusy, message.message)
     quitNow()
   }
+}
+
+function showDatabaseProblem(text: string) {
+  stopped = true
+  problem = copyOf(mainCopy).notOpened(text)
+  showMessage(problem)
+  showWindow()
+}
+
+async function checkHealth(at: string) {
+  let status: number | string = 0
+  while (runner?.verifying && origin === at) {
+    try {
+      const res = await session.defaultSession.fetch(`${at}/api/health`)
+      status = res.status
+      if (res.ok) {
+        runner.verified()
+        return
+      }
+    } catch (error) {
+      status = (error as Error).message
+    }
+    if (status !== 401) break
+    await new Promise((resolveWait) => setTimeout(resolveWait, HEALTH_RETRY_MS))
+  }
+  if (origin === at) await failVerification(copyOf(mainCopy).healthFailed(status))
+}
+
+async function failVerification(reason: string) {
+  const verifier = runner
+  if (!verifier?.verifying) return false
+  const left = await verifier.failed(reason, async () => {
+    stopped = true
+    await stopServer()
+  })
+  if (!left) announceOutcome()
+  return left
 }
 
 async function startServer() {
@@ -258,11 +327,18 @@ async function startServer() {
   child.on('message', (message) => {
     if (isConsoleMessage(message)) onServerMessage(message)
   })
-  if (updater) child.send({ type: 'update', state: updater.state })
+  const current = updaterOf()
+  if (current) child.send({ type: 'update', state: publishedState(current.state) })
   child.on('exit', (code, signal) => {
     server = null
     writeLog(copyOf(mainCopy).serverExit(code, signal))
     if (quitting || stopped) return
+    if (runner?.verifying) {
+      void failVerification(copyOf(mainCopy).serverExited(signal ?? code)).then((left) => {
+        if (!left) void onCrash(code, signal)
+      })
+      return
+    }
     if (code === LOCKED_EXIT_CODE || code === DATABASE_EXIT_CODE) return
     void onCrash(code, signal)
   })
@@ -302,10 +378,21 @@ function quitNow() {
   if (quitting) return
   quitting = true
   updateTray()
-  void stopServer().then(() => {
-    writeLog(copyOf(mainCopy).shellExit)
-    app.exit(0)
-  })
+  void stopServer()
+    .then(() => installOnQuit())
+    .then(() => {
+      writeLog(copyOf(mainCopy).shellExit)
+      app.exit(0)
+    })
+}
+
+async function installOnQuit() {
+  if (!runner || runner.verifying) return
+  try {
+    await runner.installOnQuit()
+  } catch (error) {
+    writeLog(copyOf(mainCopy).updateFailed(error instanceof Error ? error.message : String(error)))
+  }
 }
 
 function relaunch() {
@@ -362,11 +449,19 @@ async function confirmQuit() {
 }
 
 function updateItems(): Electron.MenuItemConstructorOptions[] {
+  const updater = updaterOf()
   const label = updater ? updateMenuLabel(updater.state) : null
   if (!updater || !label) return []
   const state = updater.state
   const click = state.release ? () => void showUpdate() : showUpdateSettings
   return [{ label, enabled: state.status !== 'downloading', click }, { type: 'separator' }]
+}
+
+function maintenanceItems(): Electron.MenuItemConstructorOptions[] {
+  const state = maintenance?.active ? maintenance.state() : null
+  if (!state || state.deferredNights < MAINTENANCE_NOTICE_NIGHTS || !state.lastBlock) return []
+  const label = copyOf(mainCopy).maintenanceDeferred(state.deferredNights, maintenanceBlockText(state.lastBlock))
+  return [{ label, click: showUpdateSettings }, { type: 'separator' }]
 }
 
 function showUpdateSettings() {
@@ -375,7 +470,7 @@ function showUpdateSettings() {
 }
 
 async function showUpdate() {
-  const state = updater?.state
+  const state = updaterOf()?.state
   const dialogInfo = state ? updateDialog(state, macFirstOpenNote()) : null
   if (!state || !dialogInfo) return
   const { response } = await dialog.showMessageBox({
@@ -389,13 +484,13 @@ async function showUpdate() {
   })
   if (response !== 0) return
   if (dialogInfo.action === 'install') await installUpdate()
+  else if (dialogInfo.action === 'retry') void updaterOf()?.check({ manual: true })
   else if (state.release?.url) void shell.openExternal(state.release.url)
 }
 
 async function installUpdate() {
-  const downloaded = updater?.downloaded
-  const appImage = process.env.APPIMAGE
-  if (!updater || !downloaded || (!appImage && !windows) || quitting) return
+  const current = runner
+  if (!current?.canInstall() || quitting) return
   if (busy.running) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
@@ -410,33 +505,20 @@ async function installUpdate() {
   }
   quitting = true
   updateTray()
-  writeLog(copyOf(mainCopy).updateStopping(updater.state.release?.version))
+  writeLog(copyOf(mainCopy).updateStopping(current.updater?.state.release?.version))
   await stopServer()
-  if (windows) {
-    installOnWindows(downloaded)
-    return
-  }
-  if (!appImage) return
-  let target: string
+  let installed = false
+  let failure: string | null = null
   try {
-    target = applyAppImage({ appImage, current: updater.state.current, downloaded })
+    installed = await current.install(true)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    writeLog(copyOf(mainCopy).updateFailed(message))
-    quitting = false
-    updateTray()
-    dialog.showErrorBox(copyOf(mainCopy).noUpdate, message)
-    showMessage(copyOf(mainCopy).starting)
-    await startServer()
+    failure = error instanceof Error ? error.message : String(error)
+  }
+  if (installed) {
+    app.exit(0)
     return
   }
-  writeLog(copyOf(mainCopy).updateSwapped(target))
-  app.releaseSingleInstanceLock()
-  spawn(target, process.argv.slice(1), { windowsHide: true, detached: true, stdio: 'ignore', env: process.env }).unref()
-  app.exit(0)
-}
-
-async function updateNotApplied(message: string) {
+  const message = failure ?? current.updater?.state.error ?? copyOf(mainCopy).noUpdate
   writeLog(copyOf(mainCopy).updateFailed(message))
   quitting = false
   updateTray()
@@ -445,30 +527,15 @@ async function updateNotApplied(message: string) {
   await startServer()
 }
 
-function installOnWindows(installer: string) {
-  const command = windowsInstallCommand({ installer, app: process.execPath, env: process.env })
-  writeLog(copyOf(mainCopy).updateInstalling(installer))
-  let child: ChildProcess
-  try {
-    child = spawn(command.file, command.args, { detached: true, stdio: 'ignore', windowsHide: true })
-  } catch (error) {
-    void updateNotApplied(error instanceof Error ? error.message : String(error))
-    return
-  }
-  child.once('error', (error) => void updateNotApplied(error.message))
-  child.once('spawn', () => {
-    child.unref()
-    app.releaseSingleInstanceLock()
-    app.exit(0)
+function announceOutcome() {
+  const outcome = runner?.takeAnnouncement()
+  if (!outcome) return
+  void dialog.showMessageBox({
+    type: outcome.kind === 'installed' ? 'info' : 'warning',
+    title: APP_NAME,
+    message: outcomeLine(outcome),
+    detail: outcomeDetail(outcome),
   })
-}
-
-function reportFailedUpdate() {
-  const code = updateFailedCode(process.argv)
-  if (code === null) return
-  const message = copyOf(mainCopy).updateNotInstalled(code)
-  writeLog(message)
-  void dialog.showMessageBox({ type: 'warning', title: APP_NAME, message })
 }
 
 let loggedFailure: number | null = null
@@ -480,29 +547,97 @@ function onUpdate(state: UpdateState) {
     loggedFailure = failure.at
     writeLog(copyOf(mainCopy).updateLog(failureText(failure)))
   }
-  if (server?.connected) server.send({ type: 'update', state })
+  if (server?.connected) server.send({ type: 'update', state: publishedState(state) })
   updateTray()
+  clientShell?.updatesChanged()
 }
 
-function startUpdater() {
-  if (!updateFeed) return
-  if (!feedAllowed(updateFeed)) {
-    writeLog(copyOf(mainCopy).badFeed(updateFeed))
-    return
+function askIdle(): Promise<IdleReason[]> {
+  const child = server
+  if (!child?.connected || !origin) return Promise.resolve(['no-answer'])
+  const id = ++idleQueries
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(['no-answer']), IDLE_ANSWER_MS)
+    const finish = (reasons: IdleReason[]) => {
+      clearTimeout(timer)
+      idleWaiters.delete(id)
+      resolve(reasons)
+    }
+    idleWaiters.set(id, finish)
+    child.send({ type: 'idle-query', id })
+  })
+}
+
+async function maintenanceInstall() {
+  const current = runner
+  if (!current?.canInstall() || quitting) return false
+  quitting = true
+  updateTray()
+  writeLog(copyOf(mainCopy).updateStopping(current.updater?.state.release?.version))
+  await stopServer()
+  let installed = false
+  try {
+    installed = await current.install(true)
+  } catch (error) {
+    writeLog(copyOf(mainCopy).updateFailed(error instanceof Error ? error.message : String(error)))
   }
-  updater = new Updater({
+  if (installed) {
+    app.exit(0)
+    return true
+  }
+  quitting = false
+  updateTray()
+  await startServer()
+  return false
+}
+
+function startMaintenance(current: UpdateRunner) {
+  maintenance?.stop()
+  maintenance = null
+  const updater = current.updater
+  if (current.role !== 'host' || !updater || updater.state.mode === null) return
+  maintenance = new Maintenance({
+    settingsFile: join(userDataDir, UPDATE_SETTINGS_FILE),
+    recordFile: join(userDataDir, MAINTENANCE_FILE),
     current: app.getVersion(),
-    feed: updateFeed,
-    platform: updatePlatformOf(process.platform),
-    arch: process.arch,
-    install: installKindOf(process.platform, process.env),
-    dir: join(dataDir, 'desktop', 'updates'),
-    fetch: (url, init) => fetch(url, init),
-    store: join(userDataDir, UPDATE_CHECK_FILE),
-    onChange: onUpdate,
+    available: () => updater.state.mode === 'auto',
+    pending: () => {
+      const version = updater.state.release?.version
+      return updater.installsOnQuit() && version && !current.verifying ? { version } : null
+    },
+    idle: askIdle,
+    verify: async () => (await updater.verifyDownloaded()) !== null,
+    install: maintenanceInstall,
+    onChange: () => onUpdate(updater.state),
+    onLog: writeLog,
     onStoreError: (message) => writeLog(copyOf(mainCopy).updateLog(message)),
   })
-  updater.start()
+  maintenance.outcome(updater.state.outcome, false)
+  maintenance.start()
+}
+
+function startUpdater(role: 'host' | 'client') {
+  runner?.updater?.stop()
+  maintenance?.stop()
+  maintenance = null
+  runner = new UpdateRunner({
+    role,
+    dataDir,
+    userDataDir,
+    feed: updateFeed,
+    keys: updateKeys,
+    logFile,
+    log: writeLog,
+    onChange: onUpdate,
+    onOutcome: (outcome) => maintenance?.outcome(outcome),
+    onTimeout: (reason) => void failVerification(reason),
+  })
+  return runner
+}
+
+async function installedAtLaunch(current: UpdateRunner) {
+  if (!current.launchInstallPending()) return false
+  return current.launchInstall()
 }
 
 function trayMenu() {
@@ -510,6 +645,7 @@ function trayMenu() {
     { label: copyOf(mainCopy).openConsole, click: showWindow },
     { type: 'separator' },
     ...updateItems(),
+    ...maintenanceItems(),
     { label: busyLabel(busy), enabled: false },
     { label: copyOf(mainCopy).editionPort(localized(EDITION_NAMES[layout.edition]), port), enabled: false },
     { type: 'separator' },
@@ -523,6 +659,7 @@ function trayMenu() {
 
 function updateTray() {
   if (!tray) return
+  const updater = updaterOf()
   const update = updater ? updateMenuLabel(updater.state) : null
   tray.setToolTip(copyOf(mainCopy).tooltip(APP_NAME, busyLabel(busy), update ? `\n${update.replace(/…$/, '')}` : ''))
   tray.setContextMenu(trayMenu())
@@ -551,12 +688,35 @@ function startHost() {
     loadLanguage()
     openLog()
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
-    startUpdater()
+    const current = runner?.role === 'host' ? runner : startUpdater('host')
+    if (await installedAtLaunch(current)) {
+      app.exit(0)
+      return
+    }
+    current.updater?.start()
+    startMaintenance(current)
     createTray()
     createWindow()
-    reportFailedUpdate()
+    announceOutcome()
     await startServer()
   })
+}
+
+async function installClientNow() {
+  const current = runner
+  if (!current?.canInstall()) return
+  let failure: string | null = null
+  try {
+    if (await current.install(true)) {
+      app.exit(0)
+      return
+    }
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error)
+  }
+  const message = failure ?? current.updater?.state.error ?? copyOf(mainCopy).noUpdate
+  writeLog(copyOf(mainCopy).updateFailed(message))
+  dialog.showErrorBox(copyOf(mainCopy).noUpdate, message)
 }
 
 function startClient(choose: boolean) {
@@ -571,10 +731,23 @@ function startClient(choose: boolean) {
     log: writeLog,
     setMode,
     relaunch,
+    updates: {
+      state: () => updaterOf()?.state ?? null,
+      label: () => {
+        const updater = updaterOf()
+        return updater ? updateMenuLabel(updater.state) : null
+      },
+      check: () => void updaterOf()?.check({ manual: true }),
+      setMode: (next) => runner?.setMode(next),
+      install: installClientNow,
+      sessionEnd: () => runner?.markSessionEnd(),
+    },
     chooseHost: () => {
       app.off('second-instance', onSecondInstance)
       app.off('activate', showClient)
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, quitClient)
+      app.off('will-quit', onWillQuit)
+      clientShell = null
       startHost()
     },
   })
@@ -584,14 +757,41 @@ function startClient(choose: boolean) {
     if (isQuitRequest(argv)) quitClient()
     else showClient()
   }
+  let leaving = false
+  const onWillQuit = (event: Electron.Event) => {
+    if (leaving) return
+    leaving = true
+    event.preventDefault()
+    const current = runner
+    void (current ? current.installOnQuit() : Promise.resolve(false))
+      .catch((error: unknown) => {
+        writeLog(copyOf(mainCopy).updateFailed(error instanceof Error ? error.message : String(error)))
+      })
+      .finally(() => {
+        writeLog(copyOf(mainCopy).shellExit)
+        app.exit(0)
+      })
+  }
+  clientShell = client
   app.on('second-instance', onSecondInstance)
   app.on('activate', showClient)
+  app.on('will-quit', onWillQuit)
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, quitClient)
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     loadLanguage()
     openLog()
     writeLog(choose ? copyOf(mainCopy).firstOpen : copyOf(mainCopy).clientOpen)
+    const current = startUpdater('client')
+    if (await installedAtLaunch(current)) {
+      app.exit(0)
+      return
+    }
+    current.updater?.start()
     client.start(choose)
+    client.onUiReady(() => {
+      current.verified()
+      announceOutcome()
+    })
   })
 }
 

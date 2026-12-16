@@ -104,7 +104,7 @@ beforeEach(() => {
 
 afterEach(() => temp.remove())
 
-function makeAuth(openai = fakeOpenAI()) {
+function makeAuth(openai = fakeOpenAI(), flowTimeoutMs?: number) {
   const changes: number[] = []
   const auth = new CodexAuth({
     secrets,
@@ -115,6 +115,7 @@ function makeAuth(openai = fakeOpenAI()) {
     tokenUrl: `${ISSUER}/token`,
     issuer: ISSUER,
     onChange: () => changes.push(1),
+    flowTimeoutMs,
   })
   return { auth, openai, changes }
 }
@@ -241,6 +242,113 @@ describe('用 ChatGPT 登录', () => {
     expect((await fetch(callback)).status).toBe(400)
     expect(auth.state().pending?.flowId).toBe(flowId)
     auth.cancel()
+  })
+})
+
+async function callbackFor(auth: CodexAuth, openai: ReturnType<typeof fakeOpenAI>) {
+  const { flowId } = await auth.start()
+  const url = new URL(auth.authorizationUrl(flowId) ?? '')
+  openai.state.nonce = url.searchParams.get('nonce') ?? ''
+  const callback = new URL(url.searchParams.get('redirect_uri') ?? '')
+  callback.searchParams.set('code', 'pasted-code')
+  callback.searchParams.set('scope', openai.state.scope)
+  callback.searchParams.set('state', url.searchParams.get('state') ?? '')
+  callback.searchParams.set('client_id', 'oaiapp_friend')
+  return { flowId, callback }
+}
+
+const exchanged = (openai: ReturnType<typeof fakeOpenAI>) =>
+  openai.calls.filter((call) => call.body?.get('grant_type') === 'authorization_code').length
+
+describe('从别的设备粘回回调地址（0196）', () => {
+  it('粘回这次登录的地址就完成登录；再粘一次、本机回调再到都写这次登录已完成', async () => {
+    const { auth, openai } = makeAuth()
+    const { callback } = await callbackFor(auth, openai)
+    await auth.paste(`  ${callback.href}\n`)
+    expect(auth.state()).toMatchObject({
+      pending: null,
+      error: null,
+      accounts: [{ email: 'friend@example.com', plan: 'plus', signedIn: true }],
+    })
+    expect(exchanged(openai)).toBe(1)
+    await expect(auth.paste(callback.href)).rejects.toThrow('这次登录已完成')
+    expect(exchanged(openai)).toBe(1)
+  })
+
+  it('不带 http:// 的也认', async () => {
+    const { auth, openai } = makeAuth()
+    const { callback } = await callbackFor(auth, openai)
+    await auth.paste(callback.href.replace('http://', ''))
+    expect(auth.state().accounts[0]?.signedIn).toBe(true)
+  })
+
+  it('本机浏览器先回调：粘回的写这次登录已完成，不再换令牌', async () => {
+    const { auth, openai } = makeAuth()
+    const { callback } = await callbackFor(auth, openai)
+    const page = await (await fetch(callback)).text()
+    expect(page).toContain('登录完成')
+    await expect(auth.paste(callback.href)).rejects.toThrow('这次登录已完成')
+    expect(exchanged(openai)).toBe(1)
+  })
+
+  it('同时到的以先到的为准', async () => {
+    const { auth, openai } = makeAuth()
+    const { callback } = await callbackFor(auth, openai)
+    const [pasted, local] = await Promise.allSettled([auth.paste(callback.href), fetch(callback).then((r) => r.text())])
+    expect(pasted.status).toBe('fulfilled')
+    expect(local.status === 'fulfilled' ? local.value : '').toContain('这次登录已完成')
+    expect(exchanged(openai)).toBe(1)
+  })
+
+  it('state 不对：写明不属于这次登录，登录还在进行', async () => {
+    const { auth, openai } = makeAuth()
+    const { flowId, callback } = await callbackFor(auth, openai)
+    callback.searchParams.set('state', 'someone-elses')
+    await expect(auth.paste(callback.href)).rejects.toThrow('不属于这次登录')
+    expect(auth.state().pending?.flowId).toBe(flowId)
+    expect(exchanged(openai)).toBe(0)
+    auth.cancel()
+    await expect(auth.paste(callback.href)).rejects.toThrow('没有正在进行的登录')
+  })
+
+  it('不是 127.0.0.1 的回调地址：写明要粘哪一段，不换令牌', async () => {
+    const { auth, openai } = makeAuth()
+    const { callback } = await callbackFor(auth, openai)
+    const other = new URL(callback.href)
+    other.port = String(Number(callback.port) === 65535 ? 1 : Number(callback.port) + 1)
+    const wrong = [
+      callback.href.replace('127.0.0.1', 'example.com'),
+      callback.href.replace('http://', 'https://'),
+      callback.href.replace('/auth/callback', '/auth/other'),
+      other.href,
+      'pasted-code',
+      '',
+    ]
+    for (const text of wrong) await expect(auth.paste(text)).rejects.toThrow('不是这次登录的回调地址')
+    expect(exchanged(openai)).toBe(0)
+    expect(auth.state().pending).not.toBeNull()
+    auth.cancel()
+  })
+
+  it('过了 10 分钟：写明已过期，不换令牌', async () => {
+    const { auth, openai } = makeAuth(fakeOpenAI(), 30)
+    const { callback } = await callbackFor(auth, openai)
+    await until(() => auth.state().pending === null)
+    await expect(auth.paste(callback.href)).rejects.toThrow('已过期')
+    expect(exchanged(openai)).toBe(0)
+  })
+
+  it('换令牌失败：错误写在状态里，授权码不进错误和状态', async () => {
+    const { auth, openai } = makeAuth(fakeOpenAI({ subject: 'x' }))
+    const { callback } = await callbackFor(auth, openai)
+    openai.state.nonce = 'not-the-nonce'
+    await auth.paste(callback.href)
+    const state = JSON.stringify(auth.state())
+    expect(auth.state().error).toBeTruthy()
+    expect(state).not.toContain('pasted-code')
+    expect(state).not.toContain(callback.searchParams.get('state') ?? 'x')
+    await expect(auth.paste(callback.href)).rejects.toThrow('这次登录已经结束')
+    expect(exchanged(openai)).toBe(1)
   })
 })
 

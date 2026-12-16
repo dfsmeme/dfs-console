@@ -39,20 +39,14 @@ export function unattended(tabs: readonly TabPresence[], threadId: string) {
   return !tabs.some((tab) => tab.foreground || (tab.visible && tab.threadId === threadId))
 }
 
-export function titlePrefix(waiting: number, done: boolean) {
-  const wait =
-    waiting > 1 ? copyOf(attentionCopy).waitingMany(waiting) : waiting === 1 ? copyOf(attentionCopy).waitingOne : ''
-  return wait + (done ? '✓ ' : '')
-}
-
-function clip(text: string) {
+export function clip(text: string) {
   const line = text.replace(/\s+/g, ' ').trim()
   return line.length > NOTICE_LIMIT ? `${line.slice(0, NOTICE_LIMIT - 1)}…` : line
 }
 
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z)?sh -l?c (['"])([\s\S]*)\1$/
 
-function shownCommand(command: string) {
+export function shownCommand(command: string) {
   return SHELL_WRAPPER.exec(command.trim())?.[2] ?? command
 }
 

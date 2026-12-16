@@ -1,6 +1,7 @@
 import { EDITOR_EFFECT_KEY, PLUGIN_OWNER_QUERY } from '@dfs/contracts'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { ScanEye, SquareMousePointer, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { climbAction } from '@/climb/climb-action'
@@ -12,6 +13,13 @@ import { frameKeyOf, rememberOwned } from '@/editor/frame-memory'
 import { createFrameStore } from '@/editor/frame-store'
 import type { HeaderAction } from '@/editor/header-actions'
 import { MomentNote, momentAction } from '@/editor/moment-note'
+import {
+  FullscreenBar,
+  fullscreenBoxClass,
+  playerFrameClass,
+  previewBlurry,
+  usePreviewFullscreen,
+} from '@/editor/preview-fullscreen'
 import { PREVIEW_MENU, PreviewMenu } from '@/editor/preview-menu'
 import { ReviewSource } from '@/editor/review-source'
 import { FrameReadout } from '@/editor/scrubber'
@@ -423,6 +431,7 @@ export function HyperframesEditor({
     if (player.isPlaying()) player.pause()
     else player.play()
   }, [])
+  const { fullscreen, idle, stageClick } = usePreviewFullscreen(toggle, picking)
   const changeRate = useCallback((direction: 1 | -1) => {
     setRate((current) => PLAYBACK_RATES[PLAYBACK_RATES.indexOf(current) + direction] ?? current)
   }, [])
@@ -562,7 +571,14 @@ export function HyperframesEditor({
     }),
     [mediaProject, loopRange, loopRangeOn, playFrom, assistant],
   )
-  const boxRef = useRef<HTMLDivElement>(null)
+  const boxRef = useRef<HTMLDivElement | null>(null)
+  const attachBox = useCallback(
+    (element: HTMLDivElement | null) => {
+      boxRef.current = element
+      fullscreen.ref(element)
+    },
+    [fullscreen.ref],
+  )
   const transportRef = useRef<HTMLDivElement>(null)
   const rootSize = useElementSize(rootRef)
   const boxSize = useElementSize(boxRef)
@@ -743,10 +759,16 @@ export function HyperframesEditor({
         layout={layout}
         stage={
           <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted">
-            <div ref={boxRef} className="absolute flex items-center justify-center" style={{ inset: layout.padding }}>
+            <div
+              ref={attachBox}
+              className={cn('absolute flex items-center justify-center', fullscreenBoxClass(fullscreen.active, idle))}
+              style={{ inset: fullscreen.active ? 0 : layout.padding }}
+              data-fullscreen={fullscreen.active || undefined}
+              data-testid="preview-box"
+            >
               <div
                 ref={frameRef}
-                className="relative overflow-hidden rounded-xs bg-black shadow-xs/5 ring-1 ring-border"
+                className={playerFrameClass(fullscreen.active)}
                 style={{ width: fitted.width, height: fitted.height }}
                 data-testid="player-frame"
                 {...menuTarget(PREVIEW_MENU)}
@@ -756,7 +778,7 @@ export function HyperframesEditor({
                   tabIndex={-1}
                   aria-label={playing ? copy.pause : copy.play}
                   className="absolute inset-0 z-[2] cursor-default outline-none"
-                  onClick={toggle}
+                  onClick={stageClick}
                   data-testid="stage-toggle"
                 />
                 <div ref={attach} className="absolute -inset-px" data-testid="frame-host" />
@@ -778,6 +800,44 @@ export function HyperframesEditor({
                   </div>
                 ) : null}
               </div>
+              {fullscreen.active ? (
+                <FullscreenBar
+                  idle={idle}
+                  fullscreen={fullscreen}
+                  playing={playing}
+                  rate={rate}
+                  muted={muted}
+                  store={store}
+                  total={durationInFrames}
+                  fps={fps}
+                  rulerRows={rulerRows}
+                  tracks={lanes}
+                  readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
+                  original={
+                    compression && compression.total > 0
+                      ? {
+                          original: media.original,
+                          onToggle: media.toggleOriginal,
+                          blurry: previewBlurry({
+                            active: fullscreen.active,
+                            original: media.original,
+                            compositionWidth: width,
+                            compressedWidth: settings?.videoWidth ?? null,
+                            pictureWidth: fitted.width,
+                            pixelRatio: window.devicePixelRatio,
+                          }),
+                        }
+                      : null
+                  }
+                  onToggle={toggle}
+                  onStep={(frames) => seek(store.get() + frames)}
+                  onSeek={seek}
+                  onScrubStart={onScrubStart}
+                  onScrubEnd={onScrubEnd}
+                  onRate={setRate}
+                  onMuted={changeMuted}
+                />
+              ) : null}
             </div>
             {dismissed ? null : <ProblemList problems={problems} onDismiss={() => setDismissed(true)} />}
             <PickOverlay
@@ -795,7 +855,7 @@ export function HyperframesEditor({
               refreshKey={reloads}
             />
             <PreviewMenu
-              enabled={!picking}
+              enabled={!picking && !fullscreen.active}
               playing={playing}
               fps={fps}
               frame={store.get}
@@ -857,6 +917,7 @@ export function HyperframesEditor({
               onMuted={changeMuted}
               readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
               toolsRef={setToolsSlot}
+              fullscreen={fullscreen}
             />
           </div>
         }

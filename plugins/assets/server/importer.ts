@@ -162,6 +162,10 @@ export class Importer {
     this.#now = options.now ?? Date.now
   }
 
+  get running() {
+    return this.#running !== null
+  }
+
   get job() {
     return this.#job ? structuredClone(this.#job) : null
   }

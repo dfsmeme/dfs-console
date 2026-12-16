@@ -14,6 +14,10 @@ const api: DesktopClientApi = {
   retry: () => ipcRenderer.invoke(CLIENT_CHANNELS.retry),
   showList: () => ipcRenderer.invoke(CLIENT_CHANNELS.showList),
   switchToHost: () => ipcRenderer.invoke(CLIENT_CHANNELS.switchToHost),
+  updateCheck: () => ipcRenderer.invoke(CLIENT_CHANNELS.updateCheck),
+  updateMode: (mode) => ipcRenderer.invoke(CLIENT_CHANNELS.updateMode, mode),
+  updateInstall: () => ipcRenderer.invoke(CLIENT_CHANNELS.updateInstall),
+  openExternal: (url) => ipcRenderer.invoke(CLIENT_CHANNELS.openExternal, url),
 }
 
 contextBridge.exposeInMainWorld('dfsClient', api)

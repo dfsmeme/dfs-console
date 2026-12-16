@@ -1,5 +1,6 @@
 {
   "id": "storyboard",
+  "apiVersion": 1,
   "name": {
     "zh": "分镜",
     "en": "Storyboard"
@@ -32,6 +33,7 @@
   "scope": "project",
   "command": ["tsx", "server/launch.ts", "--repo", "{repoDir}", "--port", "{port}", "--base", "{base}"],
   "health": "api/health",
+  "work": "api/work",
   "items": {
     "path": "api/items",
     "kinds": [

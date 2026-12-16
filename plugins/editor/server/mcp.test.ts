@@ -399,7 +399,7 @@ describe('项目的工程写进给助手的说明', () => {
 
   it('没有项目时写原因，请负责人在剪辑里指定项目目录', () => {
     expect(projectEngineText(null, '.dfs/project.json 里没写引擎和项目目录')).toBe(
-      '没有项目：.dfs/project.json 里没写引擎和项目目录。动手写样片、成片前请负责人在剪辑里指定工程目录，不自己建、不自己挑。',
+      '没有项目：.dfs/project.json 里没写引擎和项目目录。动手写样片、成片前请负责人在时间线里指定项目目录，不自己建、不自己挑。',
     )
     expect(projectEngineText(null, null)).toBe('')
   })

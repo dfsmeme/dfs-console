@@ -44,6 +44,8 @@ export const shellCopy = bilingual({
     leaveBody: '页面上可能有还没保存或没传完的内容。',
     leave: '离开',
     stay: '留下',
+    localUpdates: '本机更新…',
+    localUpdate: (label: string | number | null | undefined) => `本机：${label}`,
   },
   en: {
     cleanupFailed: (name: string | number | null | undefined, message: string | number | null | undefined) =>
@@ -94,5 +96,7 @@ export const shellCopy = bilingual({
     leaveBody: 'The page may have unsaved changes or unfinished uploads.',
     leave: 'Leave',
     stay: 'Stay',
+    localUpdates: 'Updates for this computer…',
+    localUpdate: (label: string | number | null | undefined) => `This computer: ${label}`,
   },
 })

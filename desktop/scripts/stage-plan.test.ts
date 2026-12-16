@@ -52,9 +52,11 @@ describe('stagedDependencies', () => {
   })
 })
 
+const KEY = Buffer.alloc(32, 7).toString('base64')
+
 describe('stageAppManifest', () => {
   it('records the edition for the shell', () => {
-    expect(stageAppManifest({ version: '0.1.0' }, 'release')).toMatchObject({
+    expect(stageAppManifest({ version: '0.1.0' }, 'release', { updateKeys: [KEY] })).toMatchObject({
       main: 'shell/main.cjs',
       version: '0.1.0',
       dfs: { edition: 'release' },
@@ -62,17 +64,30 @@ describe('stageAppManifest', () => {
   })
 
   it('只有发布版带发布地址，版本号能在打包时换', () => {
-    expect(stageAppManifest({ version: '0.1.0' }, 'release').dfs).toEqual({
+    expect(stageAppManifest({ version: '0.1.0' }, 'release', { updateKeys: [KEY] }).dfs).toEqual({
       edition: 'release',
-      updateFeed: 'https://api.github.com/repos/dfsmeme/dfs-console/releases/latest',
+      updateFeed: 'https://github.com/dfsmeme/dfs-console/releases/latest/download/update-v1.json',
+      updateKeys: [KEY],
     })
     expect(stageAppManifest({ version: '0.1.0' }, 'personal').dfs).toEqual({ edition: 'personal' })
     expect(
       stageAppManifest({ version: '0.1.0' }, 'release', {
         version: '0.2.0',
-        updateFeed: 'http://127.0.0.1:9013/releases/latest',
+        updateFeed: 'http://127.0.0.1:9013/o/r/releases/latest/download/update-v1.json',
+        updateKeys: [KEY],
       }),
-    ).toMatchObject({ version: '0.2.0', dfs: { updateFeed: 'http://127.0.0.1:9013/releases/latest' } })
+    ).toMatchObject({
+      version: '0.2.0',
+      dfs: { updateFeed: 'http://127.0.0.1:9013/o/r/releases/latest/download/update-v1.json' },
+    })
+    expect(() => stageAppManifest({ version: '0.1.0' }, 'release')).toThrow('发布版要有更新公钥')
+    expect(() => stageAppManifest({ version: '0.1.0' }, 'release', { updateKeys: ['short'] })).toThrow('更新公钥不对')
+    expect(() =>
+      stageAppManifest({ version: '0.1.0' }, 'release', {
+        updateFeed: 'https://api.github.com/repos/dfsmeme/dfs-console/releases/latest',
+        updateKeys: [KEY],
+      }),
+    ).toThrow('update-v1.json')
     expect(() => stageAppManifest({ version: '0.1.0' }, 'release', { updateFeed: 'http://example.com/x' })).toThrow(
       '发布地址要用 https',
     )

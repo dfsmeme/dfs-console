@@ -43,7 +43,7 @@ export interface EventSocketEnv {
 export interface EventSocketOptions<T> {
   path: string | (() => string)
   healthPath: string
-  onMessage: (message: T) => void
+  onMessage: (message: T, reply: (answer: unknown) => void) => void
   onOpen?: (reconnected: boolean) => void
   onDrop?: () => void
   goneCode?: number
@@ -220,7 +220,9 @@ export function openEventSocket<T>(options: EventSocketOptions<T>, env: EventSoc
       if (typeof message.data !== 'string') return
       const value = JSON.parse(message.data) as unknown
       if (channel?.receive(value)) return
-      options.onMessage(value as T)
+      options.onMessage(value as T, (answer) => {
+        if (socket === current && opened) current.send?.(JSON.stringify(answer))
+      })
     }
     current.onclose = (event) => {
       if (socket !== current) return

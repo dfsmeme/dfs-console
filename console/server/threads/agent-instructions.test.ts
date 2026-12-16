@@ -280,11 +280,14 @@ describe('流程和目录', () => {
       '量化检查',
     ])
     expect(text).toContain('3. 做样片：')
+    expect(text).toMatch(
+      /^整片交给你做（一路做到样片、给每个分镜做镜头、整片重做）时，先只交一次整片方案再停：[^\n]*超过 6 个分镜再画连续 3–5 个镜头的关键帧当静态样板[^\n]*叙事怎么推进[^\n]*画面怎么做、大约多长，附分镜表、镜头表和样板的链接[^\n]*只做其中一段、一处时不交方案/m,
+    )
     expect(text).toContain('先读 skill『分镜爬坡』（storyboard-climb）')
     expect(text).toContain('先读 skill『样片爬坡』（video-climb）')
     expect(text).not.toContain('从第一个未制作的镜头按顺序往后做')
     expect(text).toMatch(
-      /^2\. 设计镜头：[^\n]*镜头多时照 skill 先切好整片、做一段样板请负责人看，再分组派子对话并行做。先读 skill『做设计』（shotlist-design）$/m,
+      /^2\. 设计镜头：[^\n]*镜头多时照 skill 分组派子对话并行做。先读 skill『做设计』（shotlist-design）$/m,
     )
     expect(guideText(readAgentSources(plugins), null)).not.toMatch(/\d\. 做样片/)
   })

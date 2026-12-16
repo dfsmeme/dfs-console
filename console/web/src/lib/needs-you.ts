@@ -107,3 +107,7 @@ export function needsSummary(threads: readonly ThreadSummary[] | null, now: numb
 export function liveRows(rows: readonly NeedsRow[]) {
   return rows.filter((row) => !row.fading)
 }
+
+export function unseenToMark(rows: readonly NeedsRow[]) {
+  return rows.flatMap((row) => (row.kind === 'unseen' && !row.fading ? [row.thread.id] : []))
+}

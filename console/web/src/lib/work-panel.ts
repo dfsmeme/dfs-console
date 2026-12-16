@@ -1,4 +1,4 @@
-import { isViewOwner, VIEW_PARAMS_QUERY, VIEW_TAB_TITLE_LIMIT } from '@dfs/contracts'
+import { VIEW_PARAMS_QUERY, VIEW_TAB_TITLE_LIMIT } from '@dfs/contracts'
 import { mediaFileIcon } from './file-links'
 import { PANEL_MODES, type PanelMode } from './layout-prefs'
 import { panelSearch, TAB_KEY_QUERY, TAB_QUERY } from './routes'
@@ -315,11 +315,13 @@ export function syncWithUrl({
   }
 }
 
-export interface RememberedPanel extends PanelState {
+export interface RememberedWorkspace extends PanelState {
   at: number
-  owner?: string
-  mode?: PanelMode
+  mode: PanelMode
+  focus?: true
 }
+
+export type WorkspaceMemory = Record<string, RememberedWorkspace>
 
 function parseLabel(value: unknown): TabLabel | null {
   if (!isRecord(value)) return null
@@ -341,13 +343,6 @@ function parseLabels(value: unknown, tabs: readonly string[]): TabLabels | null 
   return entries.length ? Object.fromEntries(entries) : null
 }
 
-export interface RememberedProject {
-  at: number
-  threads: Record<string, RememberedPanel>
-}
-
-export type PanelMemory = Record<string, RememberedProject>
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
@@ -358,17 +353,48 @@ function parseTab(value: unknown) {
   return isTabId(key) ? key : null
 }
 
-function parseRemembered(value: unknown): RememberedPanel | null {
-  if (!isRecord(value) || !Array.isArray(value.tabs) || typeof value.active !== 'string') return null
-  const tabs = value.tabs.map(parseTab).filter((tab): tab is string => tab !== null)
-  const at = typeof value.at === 'number' && Number.isFinite(value.at) ? value.at : 0
-  const owner = isViewOwner(value.owner) ? { owner: value.owner } : {}
-  const mode = value.mode === undefined ? {} : { mode: parsePanelMode(value.mode) }
-  const labels = parseLabels(value.labels, tabs)
-  return { ...keepKnownTabs(settle(tabs, value.active, labels ?? undefined), () => true), at, ...owner, ...mode }
+function finiteAt(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-export function parsePanelMemory(raw: string | null): PanelMemory {
+function parseTabs(value: Record<string, unknown>): PanelState | null {
+  if (!Array.isArray(value.tabs) || typeof value.active !== 'string') return null
+  const tabs = value.tabs.map(parseTab).filter((tab): tab is string => tab !== null)
+  const labels = parseLabels(value.labels, tabs)
+  return keepKnownTabs(settle(tabs, value.active, labels ?? undefined), () => true)
+}
+
+function hasViewTab(state: PanelState) {
+  return state.tabs.some(isViewTab)
+}
+
+function parseWorkspace(value: unknown): RememberedWorkspace | null {
+  if (!isRecord(value)) return null
+  const state = parseTabs(value)
+  if (!state) return null
+  const mode = parsePanelMode(value.mode)
+  return {
+    ...state,
+    at: finiteAt(value.at),
+    mode,
+    ...(value.focus === true && mode === 'collapsed' ? { focus: true } : {}),
+  }
+}
+
+function legacyWorkspace(project: unknown): RememberedWorkspace | null {
+  if (!isRecord(project) || !isRecord(project.threads)) return null
+  let newest: { at: number; value: Record<string, unknown> } | null = null
+  for (const [threadKey, value] of Object.entries(project.threads)) {
+    if (threadKey === LEGACY_DRAFT || !isRecord(value)) continue
+    const at = finiteAt(value.at)
+    if (!newest || at > newest.at) newest = { at, value }
+  }
+  const state = newest ? parseTabs(newest.value) : null
+  if (!newest || !state || !hasViewTab(state)) return null
+  return { ...state, at: newest.at, mode: newest.value.mode === 'maximized' ? 'maximized' : 'split' }
+}
+
+export function migrateLegacyMemory(raw: string | null): WorkspaceMemory {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw ?? 'null')
@@ -376,17 +402,26 @@ export function parsePanelMemory(raw: string | null): PanelMemory {
     return {}
   }
   if (!isRecord(parsed)) return {}
-  const memory: PanelMemory = {}
+  const memory: WorkspaceMemory = {}
   for (const [projectId, project] of Object.entries(parsed)) {
-    if (!isRecord(project) || !isRecord(project.threads)) continue
-    const threads: Record<string, RememberedPanel> = {}
-    for (const [threadKey, remembered] of Object.entries(project.threads)) {
-      if (threadKey === LEGACY_DRAFT) continue
-      const panel = parseRemembered(remembered)
-      if (panel) threads[threadKey] = panel
-    }
-    const at = typeof project.at === 'number' && Number.isFinite(project.at) ? project.at : 0
-    memory[projectId] = { at, threads }
+    const workspace = legacyWorkspace(project)
+    if (workspace) memory[projectId] = workspace
+  }
+  return newestFirst(Object.entries(memory), REMEMBERED_PROJECTS_LIMIT)
+}
+
+export function parseWorkspaceMemory(raw: string | null): WorkspaceMemory {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw ?? 'null')
+  } catch {
+    return {}
+  }
+  if (!isRecord(parsed)) return {}
+  const memory: WorkspaceMemory = {}
+  for (const [projectId, value] of Object.entries(parsed)) {
+    const workspace = parseWorkspace(value)
+    if (workspace) memory[projectId] = workspace
   }
   return memory
 }
@@ -395,110 +430,70 @@ function newestFirst<T extends { at: number }>(entries: [string, T][], limit: nu
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, limit))
 }
 
-export function recallPanel(memory: PanelMemory, projectId: string, threadKey: string): PanelState | null {
-  const remembered = memory[projectId]?.threads[threadKey]
-  if (!remembered) return null
-  return {
-    tabs: remembered.tabs,
-    active: remembered.active,
-    ...(remembered.labels ? { labels: remembered.labels } : {}),
-  }
+export interface OpenedPanel {
+  state: PanelState
+  mode: PanelMode
+  focus: boolean
 }
 
-export function recallMode(memory: PanelMemory, projectId: string, threadId: string): PanelMode {
-  return memory[projectId]?.threads[threadId]?.mode ?? DEFAULT_PANEL_MODE
-}
-
-export function recallOwner(memory: PanelMemory, projectId: string, threadKey: string) {
-  return memory[projectId]?.threads[threadKey]?.owner ?? null
-}
-
-export function rememberPanel(
-  memory: PanelMemory,
+export function rememberWorkspace(
+  memory: WorkspaceMemory,
   projectId: string,
-  threadKey: string,
-  state: PanelState,
-  mode: PanelMode,
+  panel: OpenedPanel,
   now: number,
-  owner: string | null = null,
-): PanelMemory {
-  const project = memory[projectId]
-  const kept = owner ?? project?.threads[threadKey]?.owner
-  const entry: RememberedPanel = {
+): WorkspaceMemory {
+  const { state, mode } = panel
+  const entry: RememberedWorkspace = {
     tabs: state.tabs,
     active: state.active,
     ...(state.labels ? { labels: state.labels } : {}),
     at: now,
-    ...(kept ? { owner: kept } : {}),
     mode,
+    ...(panel.focus && mode === 'collapsed' ? { focus: true } : {}),
   }
-  const threads = newestFirst(Object.entries({ ...project?.threads, [threadKey]: entry }), REMEMBERED_THREADS_LIMIT)
-  return newestFirst(Object.entries({ ...memory, [projectId]: { at: now, threads } }), REMEMBERED_PROJECTS_LIMIT)
+  return newestFirst(Object.entries({ ...memory, [projectId]: entry }), REMEMBERED_PROJECTS_LIMIT)
 }
 
-export function forgetThreads(memory: PanelMemory, known: ReadonlySet<string>, keep: ReadonlySet<string>): PanelMemory {
-  let changed = false
-  const next: PanelMemory = {}
-  for (const [projectId, project] of Object.entries(memory)) {
-    const entries = Object.entries(project.threads)
-    const kept = entries.filter(([key]) => keep.has(key) || known.has(key))
-    changed ||= kept.length !== entries.length
-    next[projectId] = kept.length === entries.length ? project : { ...project, threads: Object.fromEntries(kept) }
-  }
-  return changed ? next : memory
-}
-
-export function forgetProjects(memory: PanelMemory, known: ReadonlySet<string>): PanelMemory {
+export function forgetProjects(memory: WorkspaceMemory, known: ReadonlySet<string>): WorkspaceMemory {
   const entries = Object.entries(memory)
   const kept = entries.filter(([projectId]) => known.has(projectId))
   return kept.length === entries.length ? memory : Object.fromEntries(kept)
 }
 
-export interface OpenedPanel {
-  state: PanelState
-  mode: PanelMode
-}
-
 export function initialPanel({
   memory,
   projectId,
-  threadId,
   known = () => true,
   defaults = [],
 }: {
   defaults?: string[]
-  memory: PanelMemory
+  memory: WorkspaceMemory
   projectId: string
-  threadId: string | null
   known?: (key: string) => boolean
 }): OpenedPanel {
-  if (threadId !== null) {
-    const state = recallPanel(memory, projectId, threadId)
-    if (state) return { state: keepKnownTabs(state, known), mode: recallMode(memory, projectId, threadId) }
+  const remembered = memory[projectId]
+  if (remembered) {
+    const state = keepKnownTabs(
+      { tabs: remembered.tabs, active: remembered.active, ...(remembered.labels ? { labels: remembered.labels } : {}) },
+      known,
+    )
+    if (remembered.focus || hasViewTab(state) || remembered.mode === 'collapsed')
+      return { state, mode: remembered.mode, focus: Boolean(remembered.focus) }
   }
   const tabs = defaults.filter(known)
   return tabs[0]
-    ? { state: { tabs, active: tabs[0] }, mode: 'split' }
-    : { state: NEW_TAB_PANEL, mode: DEFAULT_PANEL_MODE }
+    ? { state: { tabs, active: tabs[0] }, mode: 'split', focus: false }
+    : { state: NEW_TAB_PANEL, mode: DEFAULT_PANEL_MODE, focus: false }
 }
 
-export interface DraftPanels {
-  remember: (owner: string, panel: OpenedPanel) => void
-  recall: (owner: string) => OpenedPanel | null
-  forget: (owner: string) => void
+export function restoreLabel(state: PanelState | null) {
+  return state !== null && hasViewTab(state) ? 'restore' : 'open'
 }
 
-export function draftPanels(): DraftPanels {
-  const panels = new Map<string, OpenedPanel>()
-  return {
-    remember: (owner, panel) => {
-      panels.set(owner, panel)
-    },
-    recall: (owner) => panels.get(owner) ?? null,
-    forget: (owner) => {
-      panels.delete(owner)
-    },
-  }
+export function addTab(state: PanelState, key: string, label: TabLabel | null = null): PanelState {
+  if (!isViewTab(key) || state.tabs.includes(key)) return withLabel(state, key, label)
+  if (state.active === NEW_TAB && !hasViewTab(state)) return openTab(state, key, label)
+  return withLabel({ ...state, tabs: [...state.tabs, key] }, key, label)
 }
 
 export function movedPath(path: string, from: string, to: string) {

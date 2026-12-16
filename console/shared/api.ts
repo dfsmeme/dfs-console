@@ -15,6 +15,7 @@ import type {
   ViewLinkTarget,
 } from '@dfs/contracts'
 import type { UpdateState } from '@dfs/contracts/desktop'
+import type { BuildInfo } from './build.ts'
 
 export type { MessageDelivery, PickInfo, SettingApplies, SettingInput, SettingValue, UpdateState }
 
@@ -381,7 +382,15 @@ export type ConsoleEvent =
   | { type: 'settings'; settings: SettingInfo[] }
   | { type: 'providers'; providers: ProviderStatus[] }
   | { type: 'climb'; climbId: string; projectId: string; threadId: string }
-  | { type: 'build'; build: string | null }
+  | ({ type: 'build' } & BuildInfo)
+  | { type: 'maintenance'; maintenance: MaintenanceView | null }
+  | { type: 'unsaved-query'; id: number }
+
+export interface MaintenanceView {
+  reason: 'update' | 'verify'
+  to: string | null
+  since: number
+}
 
 export const CONSOLE_SETTINGS = {
   newProjectsDir: 'console.newProjectsDir',
@@ -423,6 +432,8 @@ export interface SettingInfo {
   note: SettingNote | null
   pendingRestarts: number
 }
+
+export const UPDATES_SECTION = 'updates'
 
 export interface SettingsSectionInfo {
   id: string
@@ -1086,4 +1097,6 @@ export interface ApprovalResponseBody {
 
 export interface UpdatesResponse {
   state: UpdateState | null
+  onHost?: boolean
+  problem?: string
 }

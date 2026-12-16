@@ -1,29 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadState, ThreadSummary } from '../../../shared/api'
-import {
-  finishedLead,
-  NOTICE_LIMIT,
-  threadChanges,
-  threadStates,
-  titlePrefix,
-  unattended,
-  waitingLead,
-} from './attention'
+import { finishedLead, NOTICE_LIMIT, threadChanges, threadStates, unattended, waitingLead } from './attention'
 import { notifySupport } from './notify'
 
 function thread(id: string, state: ThreadState, parentId: string | null = null) {
   return { id, state, parentId, title: id } as ThreadSummary
 }
-
-describe('标题前缀', () => {
-  it('一条在等写"● 等待回应 ·"，几条写个数，做完了加 ✓', () => {
-    expect(titlePrefix(0, false)).toBe('')
-    expect(titlePrefix(1, false)).toBe('● 等待回应 · ')
-    expect(titlePrefix(2, false)).toBe('● 等待回应 (2) · ')
-    expect(titlePrefix(0, true)).toBe('✓ ')
-    expect(titlePrefix(1, true)).toBe('● 等待回应 · ✓ ')
-  })
-})
 
 describe('会话状态的变化', () => {
   it('第一次读到不算变化；变成等待回应、运行完回到空闲各记一次，子会话做完不算', () => {

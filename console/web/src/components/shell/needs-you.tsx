@@ -1,16 +1,16 @@
 import { copyOf } from '@dfs/contracts'
-import { StatusMark } from '@dfs/ui/components/status-mark'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
-import { SidebarGroup, SidebarGroupContent } from '@dfs/ui/components/ui/sidebar'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronRight, Ellipsis, Inbox, MailCheck, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronDown, CircleAlert, Ellipsis, Inbox, MailCheck, X } from 'lucide-react'
+import { type KeyboardEvent, useMemo, useState } from 'react'
+import { MENU_ROW_CLASS } from '@/components/item-menu'
 import { useAttentionNow } from '@/lib/attention-clock'
+import { WIDE_QUERY } from '@/lib/layout'
 import { NEEDS_YOU_COLLAPSED_KEY, useBooleanPref } from '@/lib/layout-prefs'
-import { useNeedsReason } from '@/lib/needs-reason'
+import { type InboxNote, type InboxState, useInboxNote } from '@/lib/needs-reason'
 import {
   EMPTY_NEEDS,
   liveRows,
@@ -21,8 +21,9 @@ import {
   needsSummary,
   needsUrgent,
   stepNeeds,
+  unseenToMark,
 } from '@/lib/needs-you'
-import { Link } from '@/lib/router'
+import { Link, useMediaQuery } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
 import { dismissAttention } from '@/lib/thread-actions'
 import { MENU_ATTR, menuTargetValue } from '@/lib/thread-menu'
@@ -31,8 +32,9 @@ import { useThreads } from '@/lib/threads'
 import type { ProjectSummary, ThreadSummary } from '../../../../shared/api'
 import { needsYouCopy } from '../../copy/components/shell/needs-you'
 import { useCopy } from '../../lib/language'
+import { ProjectBadge } from './project-badge'
 import { useShell } from './shell-context'
-import { LIST_ROW, MoreButton, SmallBadge, statusLabel } from './thread-list'
+import { MoreButton } from './thread-list'
 
 export const NEEDS_TONE: Record<NeedsKind, string> = {
   waiting: 'bg-warning text-black',
@@ -67,23 +69,36 @@ function CountBadge({ count, kind, className }: { count: number; kind: NeedsKind
   )
 }
 
-function ReasonLine({ row }: { row: NeedsRow }) {
-  const reason = useNeedsReason(row.thread, row.kind)
-  return <span className="min-w-0 truncate text-muted-foreground text-xs leading-4">{reason || ' '}</span>
+const STATE_TONE: Record<InboxState, string> = {
+  question: 'text-warning-foreground',
+  approval: 'text-warning-foreground',
+  waiting: 'text-warning-foreground',
+  failed: 'text-destructive-foreground',
+  unseen: 'text-muted-foreground',
 }
 
-function RowBody({ row, project }: { row: NeedsRow; project: ProjectSummary | null }) {
-  const tx = useCopy(needsYouCopy)
+function stateWord(row: NeedsRow, note: InboxNote | null) {
+  const tx = copyOf(needsYouCopy)
+  if (row.fading) return row.kind === 'unseen' ? tx.seen : tx.handled
+  if (row.kind === 'failed') return tx.failed
+  if (row.kind === 'unseen') return tx.unseen
+  return note ? tx[note.state] : ''
+}
+
+function RowState({ row, note }: { row: NeedsRow; note: InboxNote | null }) {
+  const word = stateWord(row, note)
+  const state: InboxState = row.kind === 'waiting' ? (note?.state ?? 'waiting') : row.kind
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex min-w-0 items-center gap-1.5 text-sm leading-5">
-        <SmallBadge project={project} />
-        <span className="min-w-0 truncate">
-          {row.thread.parentId ? <span className="text-muted-foreground">{tx.child}</span> : null}
-          {row.thread.title}
-        </span>
-      </span>
-      <ReasonLine row={row} />
+    <span
+      data-needs-you-state={row.fading ? 'fading' : state}
+      className={cn(
+        'flex shrink-0 items-center gap-1 font-medium text-xs leading-[18px]',
+        row.fading ? 'text-muted-foreground' : STATE_TONE[state],
+        'pointer-fine:group-hover/row:invisible pointer-fine:group-has-data-[menu-open=true]/row:invisible',
+      )}
+    >
+      {row.kind === 'failed' && !row.fading ? <CircleAlert aria-hidden="true" className="size-3.5" /> : null}
+      {word}
     </span>
   )
 }
@@ -94,6 +109,9 @@ function dismiss(threadId: string) {
       toastManager.add({ title: copyOf(needsYouCopy).dismissFailed, description: result.error, type: 'error' })
   })
 }
+
+const ROW_ACTION =
+  'grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-accent hover:text-foreground'
 
 function NeedsYouRow({
   row,
@@ -108,11 +126,14 @@ function NeedsYouRow({
 }) {
   const tx = useCopy(needsYouCopy)
   const { showChat, closeDrawer } = useShell()
+  const note = useInboxNote(row.thread, row.kind)
   const target = menuTargetValue({ kind: 'thread', threadId: row.thread.id })
   const canDismiss = row.kind === 'failed' && !row.fading
+  const text = note?.text ?? ''
+  const word = stateWord(row, note)
   return (
     <li
-      className={cn('group/row relative min-w-0 transition-opacity', row.fading && 'opacity-45')}
+      className={cn('group/row relative min-w-0 transition-opacity', row.fading && 'opacity-50')}
       data-needs-you-row={row.thread.id}
       data-needs-you-kind={row.kind}
       data-needs-you-fading={row.fading ? 'true' : undefined}
@@ -124,50 +145,76 @@ function NeedsYouRow({
           showChat(true)
           closeDrawer()
         }}
-        className={LIST_ROW}
-        title={row.thread.title}
-        data-active={current ? 'true' : undefined}
+        data-inbox-item
+        className={cn(
+          MENU_ROW_CLASS,
+          'block w-full min-w-0 rounded-md px-2.5 pt-2 pb-2.5 text-start text-foreground outline-hidden transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[menu-open=true]:bg-accent',
+        )}
+        title={text ? `${row.thread.title}\n${text}` : row.thread.title}
+        aria-label={tx.rowLabel([row.thread.title, word, text])}
         aria-current={current ? 'page' : undefined}
         {...{ [MENU_ATTR]: target }}
       >
-        <RowBody row={row} project={project} />
-        <span className="mt-auto mb-[5px] grid size-4 shrink-0 place-items-center pointer-fine:group-hover/row:invisible">
-          <StatusMark kind={row.kind} label={statusLabel(row.kind)} />
+        <span className="flex min-w-0 items-center gap-2">
+          <ProjectBadge
+            project={project}
+            soft
+            className="h-[18px] w-[30px] shrink-0 rounded-[5px] font-semibold text-xs leading-[18px] [&_svg]:size-3"
+          />
+          <span className="min-w-0 flex-1 truncate font-semibold text-sm leading-5">
+            {row.thread.parentId ? <span className="font-normal text-muted-foreground">{tx.child}</span> : null}
+            {row.thread.title}
+          </span>
+          <RowState row={row} note={note} />
         </span>
+        {text ? (
+          <span
+            data-needs-you-text
+            className="ms-[38px] mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-[18px] wrap-anywhere"
+          >
+            {text}
+          </span>
+        ) : null}
       </Link>
-      {canDismiss ? (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={tx.dismiss}
-          title={tx.dismiss}
-          data-needs-you-dismiss={row.thread.id}
-          onClick={() => dismiss(row.thread.id)}
-          className="absolute end-8 bottom-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-colors pointer-coarse:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100"
-        >
-          <X aria-hidden="true" className="size-4" />
-        </button>
-      ) : null}
-      <MoreButton target={target} label={tx.rowMore} />
+      <div className="pointer-events-none absolute end-1.5 top-1.5 flex gap-px opacity-0 pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-data-[menu-open=true]/row:opacity-100">
+        {canDismiss ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={tx.dismiss}
+            title={tx.dismiss}
+            data-needs-you-dismiss={row.thread.id}
+            onClick={() => dismiss(row.thread.id)}
+            className={ROW_ACTION}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </button>
+        ) : null}
+        <MoreButton
+          target={target}
+          label={tx.rowMore}
+          className={cn('static opacity-100 hover:bg-accent hover:text-foreground')}
+        />
+      </div>
     </li>
   )
 }
 
 function markAllSeen(rows: readonly NeedsRow[]) {
-  for (const row of rows) if (row.kind === 'unseen' && !row.fading) void markSeen(row.thread.id)
+  for (const id of unseenToMark(rows)) void markSeen(id)
 }
 
 function HeaderMenu({ rows }: { rows: readonly NeedsRow[] }) {
   const tx = useCopy(needsYouCopy)
-  const unseen = rows.some((row) => row.kind === 'unseen' && !row.fading)
+  const unseen = unseenToMark(rows).length > 0
   return (
     <Menu>
       <MenuTrigger
         aria-label={tx.more}
         data-needs-you-more
-        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-popup-open:bg-sidebar-accent"
+        className="-me-1.5 grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted-foreground outline-hidden ring-ring transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 data-popup-open:bg-accent"
       >
-        <Ellipsis aria-hidden="true" className="size-3.5" />
+        <Ellipsis aria-hidden="true" className="size-4" />
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem disabled={!unseen} onClick={() => markAllSeen(rows)} data-needs-you-all-seen>
@@ -177,6 +224,26 @@ function HeaderMenu({ rows }: { rows: readonly NeedsRow[] }) {
       </MenuPopup>
     </Menu>
   )
+}
+
+function moveFocus(event: KeyboardEvent<HTMLElement>) {
+  const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End']
+  if (!keys.includes(event.key)) return
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-inbox-item]')]
+  if (!items.length) return
+  event.preventDefault()
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : event.key === 'ArrowDown'
+          ? (at + 1) % items.length
+          : at < 0
+            ? items.length - 1
+            : (at - 1 + items.length) % items.length
+  items[next]?.focus()
 }
 
 function NeedsYouSection({
@@ -193,64 +260,74 @@ function NeedsYouSection({
   const tx = useCopy(needsYouCopy)
   const [collapsed, setCollapsed] = useBooleanPref(NEEDS_YOU_COLLAPSED_KEY, false)
   const [all, setAll] = useState(shownAll)
-  if (!rows.length) return <p className="p-4 text-muted-foreground text-sm">{tx.empty}</p>
-  const live = liveRows(rows)
-  const urgent = needsUrgent(live.map((row) => row.kind))
   const shown = all ? rows : rows.slice(0, NEEDS_SHOWN)
   const hidden = rows.length - shown.length
+  const open = !collapsed && rows.length > 0
   return (
-    <SidebarGroup aria-labelledby="needs-you-label" className="py-1" data-needs-you>
-      <div className="flex h-8 min-w-0 items-center gap-1 ps-2 pe-0.5">
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          aria-controls="needs-you-list"
-          data-needs-you-toggle
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md text-start outline-hidden ring-sidebar-ring focus-visible:ring-2"
-        >
-          <h2 id="needs-you-label" className="shrink-0 font-medium text-sidebar-foreground/70 text-xs">
+    <section aria-labelledby="needs-you-label" className="flex min-h-0 flex-col" data-needs-you>
+      <div className={cn('mx-4 flex h-11 shrink-0 items-center gap-1', open && 'border-b')}>
+        {rows.length ? (
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            aria-controls="needs-you-list"
+            data-needs-you-toggle
+            data-inbox-item
+            onClick={() => setCollapsed(!collapsed)}
+            className="-ms-1 flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md px-1 text-start outline-hidden ring-ring focus-visible:ring-2"
+          >
+            <h2 id="needs-you-label" className="truncate font-semibold text-base leading-[22px]">
+              {tx.title}
+            </h2>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', collapsed && '-rotate-90')}
+            />
+          </button>
+        ) : (
+          <h2 id="needs-you-label" className="flex-1 truncate font-semibold text-base leading-[22px]">
             {tx.title}
           </h2>
-          <CountBadge count={live.length} kind={urgent} />
-          <ChevronRight
-            aria-hidden="true"
-            className={cn('size-3 shrink-0 text-muted-foreground transition-transform', !collapsed && 'rotate-90')}
-          />
-        </button>
-        <HeaderMenu rows={rows} />
+        )}
+        {rows.length ? <HeaderMenu rows={rows} /> : null}
       </div>
-      {collapsed ? null : (
-        <SidebarGroupContent>
-          <ul id="needs-you-list" className="flex flex-col gap-0.5" data-needs-you-list>
-            {shown.map((row) => (
-              <NeedsYouRow
-                onSelect={onSelect}
-                key={row.thread.id}
-                row={row}
-                project={projects.get(row.thread.projectId) ?? null}
-                current={row.thread.id === currentThread}
-              />
-            ))}
-            {hidden > 0 ? (
-              <li className="min-w-0">
-                <button
-                  type="button"
-                  data-needs-you-rest={String(hidden)}
-                  onClick={() => {
-                    shownAll = true
-                    setAll(true)
-                  }}
-                  className="flex h-8 w-full min-w-0 cursor-pointer items-center rounded-lg px-2 text-start text-muted-foreground text-xs outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2"
-                >
-                  {tx.rest(hidden)}
-                </button>
-              </li>
-            ) : null}
-          </ul>
-        </SidebarGroupContent>
-      )}
-    </SidebarGroup>
+      {!rows.length ? (
+        <p className="px-4 pt-1 pb-4 text-muted-foreground text-sm">{tx.empty}</p>
+      ) : open ? (
+        <ul
+          id="needs-you-list"
+          className="flex min-h-0 flex-col overflow-y-auto overscroll-contain p-1.5"
+          data-needs-you-list
+        >
+          {shown.map((row) => (
+            <NeedsYouRow
+              onSelect={onSelect}
+              key={row.thread.id}
+              row={row}
+              project={projects.get(row.thread.projectId) ?? null}
+              current={row.thread.id === currentThread}
+            />
+          ))}
+          {hidden > 0 ? (
+            <li className="min-w-0">
+              <button
+                type="button"
+                data-needs-you-rest={String(hidden)}
+                data-inbox-item
+                onClick={() => {
+                  shownAll = true
+                  setAll(true)
+                }}
+                className="flex h-8 w-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-md text-muted-foreground text-xs outline-hidden ring-ring transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2"
+              >
+                {tx.rest(hidden)}
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+              </button>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+    </section>
   )
 }
 
@@ -267,6 +344,7 @@ export function RailNeedsYou({
   const live = liveRows(rows)
   const urgent = needsUrgent(live.map((row) => row.kind))
   const [open, setOpen] = useState(false)
+  const wide = useMediaQuery(WIDE_QUERY)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -284,8 +362,15 @@ export function RailNeedsYou({
         <Inbox />
         <CountBadge count={live.length} kind={urgent} className="absolute -top-0.5 -end-0.5" />
       </PopoverTrigger>
-      <PopoverPopup align="end" side="right" className="w-[min(21rem,calc(100vw-2rem))]">
-        <div className="max-h-[70svh] overflow-y-auto">
+      <PopoverPopup
+        align={wide ? 'end' : 'start'}
+        side={wide ? 'right' : 'top'}
+        collisionPadding={8}
+        layerClassName="h-auto!"
+        onKeyDown={moveFocus}
+        className="w-[min(21rem,calc(100vw-1rem))] [&>[data-slot=popover-viewport]]:p-0"
+      >
+        <div className="flex max-h-[min(36rem,calc(100svh-2rem))] flex-col">
           <NeedsYouSection
             onSelect={() => setOpen(false)}
             rows={rows}

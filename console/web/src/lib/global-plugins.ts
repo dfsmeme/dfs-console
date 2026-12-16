@@ -4,6 +4,7 @@ import { api } from './api'
 import { subscribeConsoleEvents } from './events'
 
 let plugins: PluginStatus[] | null = null
+let error: string | null = null
 let stopEvents: (() => void) | null = null
 const listeners = new Set<() => void>()
 
@@ -20,9 +21,21 @@ function refresh() {
   api<PluginStatus[]>('/api/plugins')
     .then((next) => {
       plugins = next
+      error = null
       emit()
     })
-    .catch(() => {})
+    .catch((problem: Error) => {
+      if (plugins) return
+      error = problem.message || 'failed'
+      emit()
+    })
+}
+
+export function retryGlobalPlugins() {
+  if (!listeners.size) return
+  error = null
+  emit()
+  refresh()
 }
 
 function subscribe(listener: () => void) {
@@ -50,6 +63,10 @@ function subscribe(listener: () => void) {
 
 export function useGlobalPlugins() {
   return useSyncExternalStore(subscribe, () => plugins)
+}
+
+export function useGlobalPluginsError() {
+  return useSyncExternalStore(subscribe, () => error)
 }
 
 function put(status: PluginStatus) {

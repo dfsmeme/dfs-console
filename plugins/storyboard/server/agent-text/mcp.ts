@@ -29,7 +29,7 @@ export const mcpText = bilingual({
     k76: '画面描述',
     k75: '素材：原来的写 id（可以在这几条之间挪）；还缺的不写 id，what 写要拍、要录什么',
     k73: '为什么这样改，给负责人看，一两句',
-    k72: '读整份：画幅、文案（script）和文案里还没落进口播的句子（unplaced）、主风格（mainStyle；沿用自上个项目、负责人还没确认时带 inherited）和整份的风格、按顺序每个分镜的口播、画面描述、素材、备注、还缺的素材，和项目的工程（engine：用哪种引擎、在哪个目录，读自 .dfs/project.json；读不到时 engine 的 problem 写着原因，请负责人在剪辑里指定工程目录）。',
+    k72: '读整份：画幅、文案（script）和文案里还没落进口播的句子（unplaced）、主风格（mainStyle；沿用自上个项目、负责人还没确认时带 inherited）和整份的风格、按顺序每个分镜的口播、画面描述、素材、备注、还缺的素材，和项目的工程（engine：用哪种引擎、在哪个目录，读自 .dfs/project.json；读不到时 engine 的 problem 写着原因，请负责人在时间线里指定项目目录）。',
     k71: (READ_LIMIT: unknown) =>
       `读几个分镜的全部（一次最多 ${READ_LIMIT} 个）：主风格（mainStyle）、口播（带句 ID 和录音段 take）、画面描述、素材、备注和叠好的风格。`,
     k70: '分镜 ID',
@@ -72,7 +72,7 @@ export const mcpText = bilingual({
     k20: '主风格',
     k19: '取不到，不知道是不是品牌',
     k18: (problem: unknown) => `长相取不到：${problem}`,
-    k17: (problem: unknown) => `${problem}；动手写样片、成片前请负责人在剪辑里指定工程目录`,
+    k17: (problem: unknown) => `${problem}；动手写样片、成片前请负责人在时间线里指定项目目录`,
     k16: (frameRefText: unknown, missing: unknown) => `${frameRefText}（${missing}）`,
     k15: '和现在的一样，没有改动',
     k9: (id: unknown) => `没有 ${id} 的历史`,
@@ -111,7 +111,7 @@ export const mcpText = bilingual({
     k76: 'Visual description',
     k75: 'Materials: existing ones by id (can move between these panels); missing ones without id, what says what to shoot or record',
     k73: "Why it's changed this way, for the user, one or two sentences",
-    k72: "Read the whole storyboard: size, script and the script sentences not yet in any voiceover (unplaced), the main style (mainStyle; carries inherited when carried over from the previous project and not yet confirmed by the user) and the whole storyboard's styles, and in order each panel's voiceover, visual description, materials, notes and missing materials, and the project's engine (engine: which engine and folder, read from .dfs/project.json; when it can't be read, engine's problem says why, and the user should choose the engine folder in the editor).",
+    k72: "Read the whole storyboard: size, script and the script sentences not yet in any voiceover (unplaced), the main style (mainStyle; carries inherited when carried over from the previous project and not yet confirmed by the user) and the whole storyboard's styles, and in order each panel's voiceover, visual description, materials, notes and missing materials, and the project's engine (engine: which engine and folder, read from .dfs/project.json; when it can't be read, engine's problem says why, and the user should choose the project folder in the timeline).",
     k71: (READ_LIMIT: unknown) =>
       `Read everything of a few panels (at most ${READ_LIMIT} per call): mainStyle, voiceover (with sentence IDs and takes), visual description, materials, notes and stacked styles.`,
     k70: 'Panel IDs',
@@ -155,7 +155,7 @@ export const mcpText = bilingual({
     k19: "unavailable, unknown whether it's a brand",
     k18: (problem: unknown) => `Look unavailable: ${problem}`,
     k17: (problem: unknown) =>
-      `${problem}; before building the sample or the video, ask the user to choose the engine folder in the editor`,
+      `${problem}; before building the sample or the video, ask the user to choose the project folder in the timeline`,
     k16: (frameRefText: unknown, missing: unknown) => `${frameRefText} (${missing})`,
     k15: 'Same as now, no changes',
     k9: (id: unknown) => `No history for ${id}`,

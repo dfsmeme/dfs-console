@@ -33,7 +33,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { EmptyArea, LoadingArea } from '@/components/empty-area'
+import { EmptyArea, FailureArea, LoadingArea } from '@/components/empty-area'
 import {
   copyWithToast,
   ItemMenu,
@@ -927,6 +927,8 @@ export function WorkPanel({
   renderClimb,
   renderFiles,
   renderTextFile,
+  listError = null,
+  onRetryList,
   overlay = null,
 }: {
   panel: WorkPanelApi
@@ -942,6 +944,8 @@ export function WorkPanel({
   renderClimb?: (climbId: string) => ReactNode
   renderFiles?: (delivery: ViewDelivery, shown: boolean) => ReactNode
   renderTextFile?: (path: string, shown: boolean) => ReactNode
+  listError?: string | null
+  onRetryList?: () => void
   overlay?: ReactNode
 }) {
   const tx = useCopy(workPanelCopy)
@@ -1011,7 +1015,11 @@ export function WorkPanel({
         })}
         {state === null ? (
           <div className="absolute inset-0 z-[1] flex flex-col bg-background">
-            <LoadingArea title={tx.opening} />
+            {listError && onRetryList ? (
+              <FailureArea data-window-list-error title={tx.listFailed} error={listError} onRetry={onRetryList} />
+            ) : (
+              <LoadingArea title={tx.opening} />
+            )}
           </div>
         ) : active === NEW_TAB ? (
           <div

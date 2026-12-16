@@ -7,6 +7,7 @@ import {
   keptDrafts,
   mountOrder,
   newOwnerKey,
+  projectGroups,
   renewDraftSlot,
   settleDeck,
   slotMatches,
@@ -138,5 +139,22 @@ describe('留着的会话', () => {
   it('新的归属只用字母、数字和连字符', () => {
     expect(newOwnerKey()).toMatch(/^new-[a-z0-9]{16}$/)
     expect(newOwnerKey()).not.toBe(newOwnerKey())
+  })
+})
+
+describe('按项目挂工作面板', () => {
+  it('同一项目的会话归到一组，组按先挂的排；每组记着最近显示的会话', () => {
+    const deck = visitAll([
+      ['p1', 'a'],
+      ['p2', 'c'],
+      ['p1', 'b'],
+      ['p1', null],
+      ['p2', 'c'],
+    ])
+    const groups = projectGroups(deck)
+    expect(groups.map((group) => group.projectId)).toEqual(['p1', 'p2'])
+    expect(groups[0]?.slots.map((slot) => slot.key)).toEqual(['a', 'b', 'new-p1'])
+    expect(groups[0]?.recent).toBe('new-p1')
+    expect(groups[1]?.recent).toBe('c')
   })
 })

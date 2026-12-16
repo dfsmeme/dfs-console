@@ -58,6 +58,7 @@ interface UploadRow {
   lease_device: string | null
   lease_until: number | null
   sha256: string | null
+  expired_at: number | null
 }
 
 interface BatchRow {
@@ -177,6 +178,7 @@ export class Uploads {
   readonly #finishing = new Map<string, Promise<UploadResult>>()
   readonly #received = new Map<string, { at: number; bytes: number }[]>()
   readonly #pendingBatches = new Map<string, ReturnType<typeof setTimeout> | null>()
+  #lastChunkAt: number | null = null
 
   constructor(options: UploadsOptions) {
     this.#db = options.db
@@ -234,6 +236,7 @@ export class Uploads {
       folderPath: row.folder_path,
       assetId: row.asset_id,
       duplicate: row.duplicate === 1,
+      expired: row.expired_at !== null,
       error: row.error,
       sender: row.lease_until !== null && row.lease_until > this.#now() ? row.lease_device : null,
       createdAt: row.created_at,
@@ -410,7 +413,12 @@ export class Uploads {
     return Math.round((bytes / span) * 1000)
   }
 
+  receivedWithin(ms: number) {
+    return this.#lastChunkAt !== null && this.#now() - this.#lastChunkAt < ms
+  }
+
   #noteReceived(batchId: string | null, bytes: number) {
+    if (bytes > 0) this.#lastChunkAt = this.#now()
     if (!batchId || bytes <= 0) return
     const samples = this.#received.get(batchId) ?? []
     samples.push({ at: this.#now(), bytes })
@@ -421,7 +429,7 @@ export class Uploads {
     const batch = this.#batchRow(batchId)
     if (!batch) return null
     const rows = this.#db.prepare('SELECT * FROM uploads WHERE batch_id = ?').all(batchId) as unknown as UploadRow[]
-    const counts = { total: rows.length, done: 0, duplicate: 0, failed: 0, queued: 0, paused: 0 }
+    const counts = { total: rows.length, done: 0, duplicate: 0, failed: 0, queued: 0, paused: 0, expired: 0 }
     let total = 0
     let received = 0
     let leased = false
@@ -433,6 +441,10 @@ export class Uploads {
         counts.done += 1
         if (row.duplicate === 1) counts.duplicate += 1
         received += row.size
+        continue
+      }
+      if (row.expired_at !== null) {
+        counts.expired += 1
         continue
       }
       if (row.state === 'failed') counts.failed += 1
@@ -468,7 +480,8 @@ export class Uploads {
     for (const { id } of rows) {
       const summary = await this.summary(id)
       if (!summary) continue
-      if (summary.state === 'done' && summary.counts.failed === 0 && summary.updatedAt < cutoff) continue
+      const settled = summary.counts.failed === 0 && summary.counts.expired === 0
+      if (summary.state === 'done' && settled && summary.updatedAt < cutoff) continue
       out.push(summary)
     }
     return out
@@ -492,7 +505,9 @@ export class Uploads {
       const row =
         checked.error === null
           ? (this.#db
-              .prepare(`SELECT * FROM uploads WHERE batch_id = ? AND fingerprint = ? AND state != 'done' LIMIT 1`)
+              .prepare(
+                `SELECT * FROM uploads WHERE batch_id = ? AND fingerprint = ? AND state != 'done' AND expired_at IS NULL LIMIT 1`,
+              )
               .get(batchId, checked.fingerprint) as UploadRow | undefined)
           : undefined
       matches.push(row ? await this.#session(row) : null)
@@ -523,7 +538,9 @@ export class Uploads {
       }[]
       for (const { id } of ids) await this.#resume(id)
     } else if (action === 'retry') {
-      const ids = this.#db.prepare("SELECT id FROM uploads WHERE batch_id = ? AND state = 'failed'").all(batchId) as {
+      const ids = this.#db
+        .prepare("SELECT id FROM uploads WHERE batch_id = ? AND state = 'failed' AND expired_at IS NULL")
+        .all(batchId) as {
         id: string
       }[]
       for (const { id } of ids) await this.itemAction(id, 'retry')
@@ -566,7 +583,7 @@ export class Uploads {
     if (action === 'pause' && (row.state === 'queued' || row.state === 'uploading')) this.#setPaused(id, true)
     if (action === 'resume') await this.#resume(id)
     const again = action === 'retry' ? row.state === 'failed' : action === 'restart' && row.state !== 'done'
-    if (again && row.state !== 'finishing' && !row.fingerprint.startsWith('bad:')) {
+    if (again && row.state !== 'finishing' && row.expired_at === null && !row.fingerprint.startsWith('bad:')) {
       await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
       this.#db
         .prepare("UPDATE uploads SET state = 'queued', error = NULL, sha256 = NULL, updated_at = ? WHERE id = ?")
@@ -596,7 +613,7 @@ export class Uploads {
     const batches = this.#db.prepare('SELECT id FROM upload_batches').all() as { id: string }[]
     for (const { id } of batches) {
       const open = this.#db
-        .prepare("SELECT COUNT(*) AS n FROM uploads WHERE batch_id = ? AND state != 'done'")
+        .prepare("SELECT COUNT(*) AS n FROM uploads WHERE batch_id = ? AND state != 'done' AND expired_at IS NULL")
         .get(id) as { n: number }
       if (open.n > 0) continue
       this.#db.prepare('DELETE FROM uploads WHERE batch_id = ?').run(id)
@@ -837,13 +854,29 @@ export class Uploads {
   }
 
   async sweep(maxAgeMs = UPLOAD_MAX_AGE_MS) {
-    const cutoff = this.#now() - maxAgeMs
+    const now = this.#now()
     const rows = this.#db
       .prepare("SELECT * FROM uploads WHERE updated_at < ? AND state != 'finishing'")
-      .all(cutoff) as unknown as UploadRow[]
-    for (const row of rows) await this.cancel(row.id)
+      .all(now - maxAgeMs) as unknown as UploadRow[]
+    for (const row of rows) {
+      if (row.state === 'done' || row.expired_at !== null || !row.batch_id) await this.cancel(row.id)
+      else await this.#expire(row, now)
+    }
     this.#dropEmptyBatches()
     return rows.length
+  }
+
+  async #expire(row: UploadRow, now: number) {
+    await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
+    this.#db
+      .prepare(
+        `UPDATE uploads SET state = 'failed', error = NULL, sha256 = NULL, expired_at = ?, lease_device = NULL,
+         lease_until = NULL, updated_at = ? WHERE id = ?`,
+      )
+      .run(now, now, row.id)
+    if (row.batch_id) this.#touchBatch(row.batch_id)
+    this.#itemChanged(row.id)
+    if (row.batch_id) this.#batchChanged(row.batch_id, true)
   }
 }
 

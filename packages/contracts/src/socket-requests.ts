@@ -1,6 +1,7 @@
 import { type IncomingMessage, request, type Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { duplexPair } from 'node:stream'
+import { PAGE_API_HEADER, WRITE_ID_HEADER } from './page-version.ts'
 
 export const SOCKET_REQUEST_MAX_PENDING = 8
 export const SOCKET_MESSAGE_MAX_BYTES = 1024 * 1024
@@ -9,6 +10,7 @@ export const SOCKET_REQUEST_TIMEOUT_MS = 30_000
 export const SOCKET_REQUEST_TOO_LARGE = 413
 
 const METHODS = new Set(['GET', 'POST'])
+const CARRIED_HEADERS = [PAGE_API_HEADER, WRITE_ID_HEADER] as const
 
 const DROPPED_HEADERS = new Set([
   'connection',
@@ -29,6 +31,7 @@ export interface SocketRequest {
   method: 'GET' | 'POST'
   path: string
   body: string | null
+  headers: Record<string, string>
 }
 
 export interface SocketReply {
@@ -49,12 +52,28 @@ export function socketRequestOf(data: string): SocketRequest | { id: number; sta
     return null
   }
   if (!value || typeof value !== 'object') return null
-  const { $request, method = 'GET', path, body = null } = value as Record<string, unknown>
+  const { $request, method = 'GET', path, body = null, headers } = value as Record<string, unknown>
   if (typeof $request !== 'number' || !Number.isSafeInteger($request)) return null
   if (typeof method !== 'string' || !METHODS.has(method)) return { id: $request, status: SOCKET_REQUEST_METHOD }
   if (typeof path !== 'string') return { id: $request, status: SOCKET_REQUEST_BAD }
   if (method === 'GET' ? body !== null : typeof body !== 'string') return { id: $request, status: SOCKET_REQUEST_BAD }
-  return { id: $request, method: method as SocketRequest['method'], path, body: body as string | null }
+  return {
+    id: $request,
+    method: method as SocketRequest['method'],
+    path,
+    body: body as string | null,
+    headers: carriedHeaders(headers),
+  }
+}
+
+function carriedHeaders(value: unknown) {
+  const out: Record<string, string> = {}
+  if (!value || typeof value !== 'object') return out
+  for (const name of CARRIED_HEADERS) {
+    const header = (value as Record<string, unknown>)[name]
+    if (typeof header === 'string' && header.length <= 100) out[name] = header
+  }
+  return out
 }
 
 export function requestPrefixOf(upgradePath: string | undefined) {
@@ -72,10 +91,12 @@ export function pathAllowed(path: string, prefix: string) {
   return pathname.startsWith(prefix)
 }
 
-function headersOf(upgrade: IncomingMessage, body: string | null) {
+function headersOf(upgrade: IncomingMessage, body: string | null, carried: Record<string, string> = {}) {
   const headers: Record<string, string | string[]> = {}
   for (const [name, value] of Object.entries(upgrade.headers))
-    if (value !== undefined && !DROPPED_HEADERS.has(name)) headers[name] = value
+    if (value !== undefined && !DROPPED_HEADERS.has(name) && !CARRIED_HEADERS.includes(name as never))
+      headers[name] = value
+  Object.assign(headers, carried)
   headers.accept = 'application/json'
   headers['accept-encoding'] = 'identity'
   if (body !== null) {
@@ -110,7 +131,12 @@ export function requestInProcess(server: Server, upgrade: IncomingMessage, req: 
     }
     const timer = setTimeout(() => finish({ status: 504, type: null, body: '' }), SOCKET_REQUEST_TIMEOUT_MS)
     const outgoing = request(
-      { createConnection: () => client, method: req.method, path: req.path, headers: headersOf(upgrade, req.body) },
+      {
+        createConnection: () => client,
+        method: req.method,
+        path: req.path,
+        headers: headersOf(upgrade, req.body, req.headers),
+      },
       (res) => {
         const chunks: Buffer[] = []
         let size = 0

@@ -35,6 +35,7 @@ import {
 import { agentLanguageMiddleware, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { type FileActionSource, fileActionsRoute } from '@dfs/plugin-server/file-actions'
 import { itemsRoute } from '@dfs/plugin-server/items'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -76,6 +77,7 @@ export interface AppDeps {
   }
   settings: { current: () => AssetsSettings; replace?: (raw: unknown) => AssetsSettings }
   hosted: boolean
+  work?: WorkTracker
   host?: Pick<HostClient, 'callPlugin'>
   publish?: (event: ServerEvent) => void
   saveFiles?: FileActionSource
@@ -199,9 +201,12 @@ function followPull(deps: AppDeps, projectId: string, assetId: string, path: str
 }
 
 export function createApp(deps: AppDeps) {
+  const work = deps.work ?? new WorkTracker()
   return new Hono()
     .basePath('/api')
     .use(agentLanguageMiddleware)
+    .use(work.writes('/api/work'))
+    .get('/work', work.route())
     .get('/health', (c) => c.json({ ok: true, name: 'assets' }))
     .post('/items', itemsRoute(new AssetItems(deps.library, deps.catalog)))
     .post('/file-actions', fileActionsRoute(deps.saveFiles ? { [SAVE_FILES]: deps.saveFiles } : {}))

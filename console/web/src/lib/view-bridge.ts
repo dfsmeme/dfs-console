@@ -70,7 +70,7 @@ export const LINK_REFUSED_MESSAGE = (): string => copyOf(viewBridgeCopy).linkRef
 export const PAGE_OWNER = ''
 
 export function notifyReviews(owner: string, marks: ReviewMark[]) {
-  for (const [source, poster] of viewPosters.get(owner) ?? []) {
+  for (const [source, poster] of postersOf(owner, true) ?? []) {
     const tab = tabRefOf(source)
     if (tab)
       poster({
@@ -86,7 +86,7 @@ function ownSources(source: string, bookmarked: readonly CitationSource[]) {
 }
 
 export function notifyBookmarks(owner: string, bookmarked: readonly CitationSource[]) {
-  for (const [source, poster] of viewPosters.get(owner) ?? [])
+  for (const [source, poster] of postersOf(owner) ?? [])
     poster({ method: BOOKMARKS_CHANGED, params: { sources: ownSources(source, bookmarked) } })
 }
 
@@ -102,9 +102,67 @@ interface ViewHandlers {
 
 const handlers = new Map<string, Partial<ViewHandlers>>()
 const viewPosters = new Map<string, Map<string, ViewPoster>>()
+const workspaceOfConversation = new Map<string, string>()
+const shownConversation = new Map<string, string>()
+const pendingCites = new Map<string, { source: string; owner: string; until: number }>()
+export const CITE_WAIT_MS = 30_000
+
+export function workspaceOwner(projectId: string) {
+  return `ws-${projectId.replace(/[^A-Za-z0-9_-]/g, '_')}`.slice(0, 64)
+}
+
+export function joinWorkspace(conversation: string, workspace: string) {
+  workspaceOfConversation.set(conversation, workspace)
+  return () => {
+    if (workspaceOfConversation.get(conversation) === workspace) workspaceOfConversation.delete(conversation)
+  }
+}
+
+export function showInWorkspace(workspace: string, conversation: string) {
+  if (shownConversation.get(workspace) === conversation) return
+  shownConversation.set(workspace, conversation)
+  void handlers
+    .get(conversation)
+    ?.review?.({ kind: 'subscribe' })
+    .catch(() => {})
+}
+
+export function leaveWorkspace(workspace: string) {
+  shownConversation.delete(workspace)
+  pendingCites.delete(workspace)
+}
+
+export function shownIn(workspace: string) {
+  return shownConversation.get(workspace) ?? null
+}
+
+export function noteCite(conversation: string, source: string, now = Date.now()) {
+  const workspace = workspaceOfConversation.get(conversation)
+  if (workspace) pendingCites.set(workspace, { source, owner: conversation, until: now + CITE_WAIT_MS })
+}
+
+function citeTarget(owner: string, source: string, now = Date.now()) {
+  const pending = pendingCites.get(owner)
+  if (!pending || pending.source !== source) return owner
+  pendingCites.delete(owner)
+  return pending.until >= now ? pending.owner : owner
+}
 
 function handlerOf<K extends keyof ViewHandlers>(owner: string, kind: K): ViewHandlers[K] | undefined {
-  return handlers.get(owner)?.[kind]
+  const own = handlers.get(owner)?.[kind]
+  if (own) return own
+  const shown = shownConversation.get(owner)
+  if (shown !== undefined) return handlers.get(shown)?.[kind]
+  const workspace = workspaceOfConversation.get(owner)
+  return workspace === undefined ? undefined : handlers.get(workspace)?.[kind]
+}
+
+function postersOf(owner: string, onlyShown = false) {
+  const own = viewPosters.get(owner)
+  if (own) return own
+  const workspace = workspaceOfConversation.get(owner)
+  if (workspace === undefined || (onlyShown && shownConversation.get(workspace) !== owner)) return undefined
+  return viewPosters.get(workspace)
 }
 
 export function registerViewHandler<K extends keyof ViewHandlers>(owner: string, kind: K, handler: ViewHandlers[K]) {
@@ -130,7 +188,7 @@ export function notifyModelContextSent(
   threadId: string,
   structuredContent: Record<string, unknown> | undefined,
 ) {
-  viewPosters.get(owner)?.get(source)?.({
+  postersOf(owner)?.get(source)?.({
     method: MODEL_CONTEXT_SENT,
     params: { threadId, ...(structuredContent ? { structuredContent } : {}) },
   })
@@ -228,8 +286,7 @@ export function hostContextPoster(post: ViewPoster) {
 }
 
 export function notifyComposeSent(owner: string, handoff: string, threadId: string) {
-  for (const poster of viewPosters.get(owner)?.values() ?? [])
-    poster({ method: COMPOSE_SENT, params: { handoff, threadId } })
+  for (const poster of postersOf(owner)?.values() ?? []) poster({ method: COMPOSE_SENT, params: { handoff, threadId } })
 }
 
 export function appendComposerText(current: string, text: string) {
@@ -258,7 +315,7 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
   if (id === null) return null
   const request = parseViewRequest(data)
   if (!request) return failure(id, BAD_REQUEST_MESSAGE())
-  const compose = handlerOf(owner, 'compose')
+  const compose = handlerOf(request.method === VIEW_COMPOSE ? citeTarget(owner, source) : owner, 'compose')
   const message = handlerOf(owner, 'message')
   try {
     if (request.method === VIEW_UPDATE_MODEL_CONTEXT) {

@@ -11,6 +11,8 @@ export const previewCopy = bilingual({
     frameErrorPick: '此帧出错，无法选择',
     cantPick: '此处无法选择',
     frameErrorShort: '此帧出错',
+    play: '播放',
+    pause: '暂停',
   },
   en: {
     autoReload: 'Reloads automatically after saving the code',
@@ -22,5 +24,7 @@ export const previewCopy = bilingual({
     frameErrorPick: "This frame has an error and can't be selected",
     cantPick: "Can't select here",
     frameErrorShort: 'Frame error',
+    play: 'Play',
+    pause: 'Pause',
   },
 })

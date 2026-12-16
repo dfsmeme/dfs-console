@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { CellKey, CellReply, CellTarget } from '../components/cell-edit'
 import { ownerOfSearch } from './app-url'
+import { registerUnsaved } from './page-version'
 import { pluginId } from './plugin-page'
 
 export interface CellDraft<K extends CellKey> {
@@ -62,14 +63,27 @@ export function useCellDrafts<K extends CellKey>(cells: DraftCells<K>) {
     if (!editing) return
     const input = document.querySelector<HTMLTextAreaElement>('[data-testid="cell-editor"]')
     const target = cells.target(editing)
-    if (!input || !target || input.value === target.value || drafts.current.some((d) => sameCell(d.key, editing)))
+    if (
+      !input ||
+      !target ||
+      input.value === target.value ||
+      drafts.current.some((d) => sameCell(d.key, editing) && d.text === input.value)
+    )
       return
     replace(editing, { key: editing, text: input.value, version: target.version })
+  })
+  const keep = useEffectEvent(() => {
+    stash()
+    return drafts.current.length > 0
   })
   useEffect(() => {
     const onHide = () => stash()
     window.addEventListener('pagehide', onHide)
-    return () => window.removeEventListener('pagehide', onHide)
+    const unregister = registerUnsaved(() => keep())
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      unregister()
+    }
   }, [])
 
   function discard(key: K) {

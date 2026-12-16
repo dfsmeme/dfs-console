@@ -29,6 +29,7 @@ import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { createConsoleServer } from './http-server.ts'
+import type { IdleCheck } from './idle.ts'
 import { Bookmarks } from './items/bookmarks.ts'
 import { ItemUses } from './items/item-uses.ts'
 import { PluginItems } from './items/plugin-items.ts'
@@ -165,13 +166,15 @@ export async function startTestConsole(
     pluginTurns?: PluginTurnSource
     heartbeatMs?: number
     beatMs?: number
-    greeting?: () => ConsoleEvent
+    greeting?: () => ConsoleEvent | readonly ConsoleEvent[] | null
     env?: Env
     home?: string
     tailscale?: TailscaleRunner
     creatorEnv?: Env
     storage?: Partial<StorageOptions>
     hostHandOff?: HostApiDeps['handOff']
+    activity?: Pick<IdleCheck, 'beginWrite'>
+    maintenance?: { readonly locked: boolean }
   } = {},
 ): Promise<TestConsole> {
   const data = tempDir('dfs-console-data-')
@@ -336,6 +339,8 @@ export async function startTestConsole(
       connections,
       eventSockets,
       agentTools,
+      activity: options.activity ?? null,
+      maintenance: options.maintenance ?? null,
       hostProjects: () => projects.list(),
       hostCreated,
       hostThreads,

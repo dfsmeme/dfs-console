@@ -4,6 +4,14 @@ export const DATA_DIR_LOCK_FILE = 'console.lock'
 
 export const DESKTOP_ENV = 'DFS_CONSOLE_DESKTOP'
 
+export const SERVICE_ENV = 'DFS_CONSOLE_SERVICE'
+
+export const CONTROL_SOCKET_DIR = 'run'
+
+export const CONTROL_SOCKET_FILE = 'console.sock'
+
+export const LOCKED_EXIT_CODE = 3
+
 const LOGIN_PATH_MARK = '__DFS_LOGIN_PATH__'
 
 export function loginShellArgs() {
@@ -67,9 +75,19 @@ export interface UpdateRelease {
   notes: string
   url: string
   publishedAt: string | null
+  migration: string | null
 }
 
-export type UpdateFailureKind = 'denied' | 'rate-limited' | 'not-found' | 'unreachable' | 'bad-status' | 'bad-content'
+export type UpdateFailureKind =
+  | 'denied'
+  | 'rate-limited'
+  | 'not-found'
+  | 'unreachable'
+  | 'bad-status'
+  | 'bad-content'
+  | 'bad-signature'
+  | 'expired'
+  | 'rollback'
 
 export interface UpdateFailure {
   kind: UpdateFailureKind
@@ -92,8 +110,34 @@ export interface UpdateCheckState {
   releasesPage: string
 }
 
+export type UpdateMode = 'auto' | 'download' | 'check'
+
+export const UPDATE_MODES: readonly UpdateMode[] = ['auto', 'download', 'check']
+
+export type UpdateConfirmReason = 'irreversible' | 'manual' | 'permission' | 'folder'
+
+export interface UpdateConfirm {
+  reasons: UpdateConfirmReason[]
+  notes: string[]
+  backups: string
+  recovery: string
+}
+
+export interface UpdateOutcome {
+  kind: 'installed' | 'rolled-back' | 'not-installed' | 'kept-new'
+  from: string
+  to: string
+  at: number
+  reason: string | null
+  backups: string | null
+  log: string | null
+}
+
 export interface UpdateState {
   current: string
+  mode: UpdateMode | null
+  confirm: UpdateConfirm | null
+  outcome: UpdateOutcome | null
   platform: 'linux' | 'mac' | 'windows'
   install: 'restart' | 'download'
   status: UpdateStatus
@@ -101,13 +145,82 @@ export interface UpdateState {
   release: UpdateRelease | null
   progress: { received: number; total: number } | null
   error: string | null
+  retry: boolean
+  onQuit: boolean
+  maintenance: MaintenanceState | null
+  channel?: string
+  confirmOnHost?: boolean
+  failedBefore?: boolean
+}
+
+export const MAINTENANCE_HOURS = 2
+export const MAINTENANCE_DEFAULT_HOUR = 3
+export const MAINTENANCE_TICK_MS = 10 * 60 * 1000
+export const MAINTENANCE_QUIET_MS = 30 * 60 * 1000
+export const MAINTENANCE_UPLOAD_MS = 10 * 60 * 1000
+export const MAINTENANCE_NOTICE_NIGHTS = 3
+
+export const IDLE_REASONS = [
+  'turn',
+  'climb',
+  'upload',
+  'render',
+  'trial',
+  'transcribe',
+  'engine',
+  'model',
+  'storage',
+  'write',
+  'unsaved',
+  'activity',
+  'plugin',
+  'no-answer',
+] as const
+
+export type IdleReason = (typeof IDLE_REASONS)[number]
+
+export type MaintenanceBlock = IdleReason | 'package' | 'rolled-back'
+
+export interface MaintenanceRun {
+  at: number
+  from: string
+  to: string
+}
+
+export interface MaintenanceState {
+  enabled: boolean
+  startHour: number
+  hours: number
+  timeZone: string
+  available: boolean
+  deferredNights: number
+  lastBlock: MaintenanceBlock | null
+  lastBlockAt: number | null
+  last: MaintenanceRun | null
+}
+
+export function maintenanceBlockText(block: MaintenanceBlock, language: Language = ambientLanguage()) {
+  return CONTRACTS_COPY[language].maintenanceBlocks[block]
+}
+
+const MAINTENANCE_BLOCKS = new Set<string>([...IDLE_REASONS, 'package', 'rolled-back'])
+
+export function isMaintenanceBlock(value: unknown): value is MaintenanceBlock {
+  return typeof value === 'string' && MAINTENANCE_BLOCKS.has(value)
+}
+
+export function isMaintenanceHour(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 23
 }
 
 export function macFirstOpenNote(language: Language = ambientLanguage()) {
   return CONTRACTS_COPY[language].macFirstOpen
 }
 
-export type DesktopToConsole = { type: 'pair' } | { type: 'update'; state: UpdateState }
+export type DesktopToConsole =
+  | { type: 'pair' }
+  | { type: 'update'; state: UpdateState }
+  | { type: 'idle-query'; id: number }
 
 export type ConsoleToDesktop =
   | { type: 'ready'; origin: string }
@@ -117,10 +230,13 @@ export type ConsoleToDesktop =
   | { type: 'database'; message: string }
   | { type: 'update-check' }
   | { type: 'update-install' }
+  | { type: 'update-mode'; mode: UpdateMode }
+  | { type: 'update-maintenance'; enabled?: boolean; startHour?: number }
+  | { type: 'idle'; id: number; reasons: IdleReason[] }
   | { type: 'switch-to-client' }
   | { type: 'language'; language: Language }
 
-const DESKTOP_MESSAGES = new Set(['pair', 'update'])
+const DESKTOP_MESSAGES = new Set(['pair', 'update', 'idle-query'])
 
 const CONSOLE_MESSAGES = new Set([
   'ready',
@@ -130,6 +246,9 @@ const CONSOLE_MESSAGES = new Set([
   'database',
   'update-check',
   'update-install',
+  'update-mode',
+  'update-maintenance',
+  'idle',
   'switch-to-client',
   'language',
 ])

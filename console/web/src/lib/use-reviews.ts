@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { registerUnsaved } from '@dfs/ui/lib/page-version'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { reviewCopy } from '../copy/lib/review'
 import { renewDraft } from './deck'
@@ -85,6 +86,8 @@ export function useReviews(owner: string, project: string, thread: string | null
   const list = state?.scope === scope ? state.list : null
   const notes = useMemo(() => sortedNotes(list?.notes ?? []), [list])
   const cards = list?.cards ?? []
+  const drafted = Boolean(input.text.trim() || notes.length || cards.length || list?.parts.length)
+  useEffect(() => (drafted ? registerUnsaved(() => true) : undefined), [drafted])
   return {
     scope,
     failed,

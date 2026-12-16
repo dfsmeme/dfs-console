@@ -8,11 +8,12 @@
 |---|---|
 | `docs/` | 需求、用户故事、架构、术语、决策、功能设计 |
 | `console/` | 工作台（核心）：对话、配对、插件的启动和转发 |
-| `desktop/` | 桌面程序：Electron 外壳（窗口、托盘、只开一个、拉起工作台的服务；或当客户端连别的电脑上的工作台）和打包成安装包的脚本 |
+| `desktop/` | 桌面程序：Electron 外壳（窗口、托盘、只开一个、拉起工作台的服务；或当客户端连别的电脑上的工作台）和打包成安装包的脚本，含自用版常驻服务包（`stage:server`）和自用通道的发包（`publish:server`） |
 | `plugins/` | 各插件，每个是独立工程；现在有剪辑 `editor`（跟着项目）、素材 `assets`（全局）、分镜表 `storyboard`（跟着项目，管文案、分镜和整份的风格）、镜头表 `shotlist`（跟着项目，管镜头、关键帧和动效）和风格 `styles`（全局，风格库） |
 | `packages/contracts/` | 工作台和插件共用的约定：ID、事件、清单、接口描述 |
 | `packages/ui/` | 工作台和插件页面共用的界面件：coss 组件、主题、右键菜单、语言等通用小件 |
 | `packages/plugin-server/` | 插件服务端共用的：鉴权、路径、事件流、启动、给助手的语言 |
+| `packages/updater/` | 桌面程序和常驻服务共用的更新件：签名清单、查版记录、续传下载、库的快照和兼容判断 |
 | `scripts/` | 仓库级的检查脚本和各工程 vitest 共用的 `test-tmpdir.ts`；`public/` 是公开仓库的导出、发布前扫描和排除规则（`docs/release.md`） |
 | `references/` | 参照的源码：T3 Code、旧的 planner、Sentry 的前端（只取界面相关的目录）；不进 git，只读，不在里面安装和运行 |
 

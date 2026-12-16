@@ -266,7 +266,7 @@ export const checksText = bilingual({
     k245: (CHECK_WAIT_DEFAULT_SECONDS: unknown, CHECK_WAIT_LIMIT_SECONDS: unknown) =>
       `最多等多少秒（默认 ${CHECK_WAIT_DEFAULT_SECONDS}，最多 ${CHECK_WAIT_LIMIT_SECONDS}）`,
     k244: (name: unknown) => `${name} 要是字符串的数组`,
-    k243: (noEngineName: unknown) => `${noEngineName}：请负责人在剪辑里指定工程目录`,
+    k243: (noEngineName: unknown) => `${noEngineName}：请负责人在时间线里指定项目目录`,
     k242: 'composition 要是合成 id',
     k241: '、',
     k240: 'wait_seconds 要是不小于 0 的数字',
@@ -565,7 +565,7 @@ export const checksText = bilingual({
     k245: (CHECK_WAIT_DEFAULT_SECONDS: unknown, CHECK_WAIT_LIMIT_SECONDS: unknown) =>
       `How many seconds to wait at most (default ${CHECK_WAIT_DEFAULT_SECONDS}, at most ${CHECK_WAIT_LIMIT_SECONDS})`,
     k244: (name: unknown) => `${name} must be an array of strings`,
-    k243: (noEngineName: unknown) => `${noEngineName}: ask the user to choose the engine folder in the editor`,
+    k243: (noEngineName: unknown) => `${noEngineName}: ask the user to choose the project folder in the timeline`,
     k242: 'composition must be a composition id',
     k241: ', ',
     k240: 'wait_seconds must be a number not less than 0',

@@ -127,7 +127,7 @@ export interface AppDeps {
   titles?: Pick<ThreadTitles, 'retitle'>
 }
 
-export type AppEnv = { Bindings: { device: Device | null } }
+export type AppEnv = { Bindings: { device: Device | null; onHost?: boolean } }
 
 function pairFailure(reason: ConsumeFailure) {
   const copy = copyOf(appCopy)
@@ -327,6 +327,8 @@ export function createApp({
     const device = c.env.device as Device
     return c.json({ device: { id: device.id, name: device.name }, host: { name: hostName } } satisfies SessionInfo)
   })
+
+  app.post('/activity', (c) => c.body(null, 204))
 
   app.get('/desktop', (c) => c.json({ desktop: desktop !== null } satisfies DesktopInfo))
 

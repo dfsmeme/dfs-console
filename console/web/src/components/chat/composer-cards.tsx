@@ -67,7 +67,9 @@ function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel:
     case 'problem':
       return upload.error ?? panel.waiting
     case 'stopped':
-      return copy.stopped(percent)
+      return upload.resumable ? copy.stopped(percent) : copy.stoppedNoSource
+    case 'expired':
+      return panel.expired
     default:
       return panel.waiting
   }
@@ -141,7 +143,12 @@ function UploadingCard({
   const fraction = upload.size ? Math.min(1, upload.sent / upload.size) : 0
   const percent = formatUploadPercent(fraction)
   const moving = upload.status === 'sending' || upload.status === 'reading' || upload.status === 'verifying'
-  const held = upload.status === 'paused' || upload.status === 'stopped' || upload.status === 'problem'
+  const lost = upload.status === 'expired' || (upload.status === 'stopped' && !upload.resumable)
+  const held =
+    upload.status === 'paused' ||
+    upload.status === 'stopped' ||
+    upload.status === 'problem' ||
+    upload.status === 'expired'
   return (
     <section
       aria-label={upload.name}
@@ -161,10 +168,15 @@ function UploadingCard({
             <span
               className={cn(
                 'tabular-nums',
-                upload.status === 'problem' ? 'text-warning-foreground' : 'text-muted-foreground',
+                upload.status === 'problem'
+                  ? 'text-warning-foreground'
+                  : upload.status === 'expired'
+                    ? 'text-destructive-foreground'
+                    : 'text-muted-foreground',
               )}
             >
-              {statusText(upload, percent, copy, panel)} · {formatBytes(upload.size)}
+              {statusText(upload, percent, copy, panel)}
+              {lost ? null : ` · ${formatBytes(upload.size)}`}
             </span>
           </span>
         </div>
@@ -185,8 +197,8 @@ function UploadingCard({
           variant="ghost"
           size="icon-xs"
           onClick={onCancel}
-          aria-label={copy.cancelUploadOf(upload.name)}
-          title={copy.cancelUpload}
+          aria-label={upload.status === 'expired' ? `${panel.remove} ${upload.name}` : copy.cancelUploadOf(upload.name)}
+          title={upload.status === 'expired' ? panel.remove : copy.cancelUpload}
           className="text-muted-foreground"
         >
           <X />

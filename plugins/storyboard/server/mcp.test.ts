@@ -451,7 +451,7 @@ describe('读到项目的工程', () => {
     writeFile(s.dir, '.dfs/project.json', '{"id":"p","engine":"remotion","engineDir":"remotion"}')
     expect((await call(TOOL.getStoryboard)).engine).toEqual({
       problem:
-        '没有项目：.dfs/project.json 写的项目目录 remotion/ 不在；动手写样片、成片前请负责人在剪辑里指定工程目录',
+        '没有项目：.dfs/project.json 写的项目目录 remotion/ 不在；动手写样片、成片前请负责人在时间线里指定项目目录',
     })
   })
 })

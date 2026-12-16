@@ -247,6 +247,7 @@ export function Editor({
         composition={selected}
         config={resolved.config}
         original={original}
+        onOriginal={compression && compression.total > 0 ? toggleOriginal : undefined}
         side={side}
         picking={picking}
         onPickingChange={setPicking}

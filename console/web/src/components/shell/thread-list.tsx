@@ -47,7 +47,6 @@ import { threadListCopy } from '../../copy/components/shell/thread-list'
 import { useCopy } from '../../lib/language'
 import { RailNeedsYou, useNeedsRows } from './needs-you'
 import { NEW_THREAD_LABEL } from './new-thread-menu'
-import { ProjectBadge } from './project-badge'
 import { useShowProjectThreads } from './project-menu'
 import { useShell } from './shell-context'
 import type { SidebarActive } from './sidebar'
@@ -67,15 +66,6 @@ export function statusLabel(kind: StatusKind) {
 export function ThreadStatus({ kind, className }: { kind: StatusKind | null; className?: string }) {
   if (!kind) return null
   return <StatusMark kind={kind} label={statusLabel(kind)} className={className} />
-}
-
-export function SmallBadge({ project, className }: { project: ProjectSummary | null; className?: string }) {
-  return (
-    <ProjectBadge
-      project={project}
-      className={cn('h-3.5 w-4 shrink-0 rounded-[4px] font-semibold text-[7.5px] [&_svg]:size-2.5', className)}
-    />
-  )
 }
 
 function NavNote({ children }: { children: ReactNode }) {
@@ -162,7 +152,7 @@ function openMenuFrom(button: HTMLElement) {
   )
 }
 
-export function MoreButton({ target, label }: { target: string; label: string }) {
+export function MoreButton({ target, label, className }: { target: string; label: string; className?: string }) {
   return (
     <button
       type="button"
@@ -171,7 +161,10 @@ export function MoreButton({ target, label }: { target: string; label: string })
       {...{ [MENU_ATTR]: target }}
       data-thread-more
       onClick={(event) => openMenuFrom(event.currentTarget)}
-      className="absolute end-1 bottom-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-colors pointer-coarse:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100"
+      className={cn(
+        'absolute end-1 bottom-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-colors pointer-coarse:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100',
+        className,
+      )}
     >
       <Ellipsis aria-hidden="true" className="size-4" />
     </button>

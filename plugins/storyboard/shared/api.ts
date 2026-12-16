@@ -157,3 +157,5 @@ export interface ShotRange {
 }
 
 export type PanelShotsResponse = { ok: true; shots: ShotRange[] } | { ok: false; error: string }
+
+export const PLUGIN_API_VERSION = 1

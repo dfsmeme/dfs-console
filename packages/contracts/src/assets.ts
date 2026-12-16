@@ -286,6 +286,7 @@ export interface UploadSession {
   folderPath: string | null
   assetId: string | null
   duplicate: boolean
+  expired: boolean
   error: string | null
   sender: string | null
   createdAt: number
@@ -319,6 +320,7 @@ export interface UploadBatchCounts {
   failed: number
   queued: number
   paused: number
+  expired: number
 }
 
 export interface UploadBatchSummary {

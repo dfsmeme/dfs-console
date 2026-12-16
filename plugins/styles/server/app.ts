@@ -9,6 +9,7 @@ import {
   setAmbientLanguage,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import {
   type AdoptBody,
@@ -74,6 +75,7 @@ export interface AppDeps {
     coverFrom: (hash: string, kind: 'image' | 'video') => Promise<Buffer | null>
     thumb: (hash: string, kind: 'image' | 'video', wanted: number) => Thumb
   }
+  work?: WorkTracker
 }
 
 const NO_CACHE = { 'Cache-Control': 'no-store' }
@@ -143,9 +145,12 @@ export function createApp({
   threads,
   media,
   effects,
+  work = new WorkTracker(),
 }: AppDeps) {
   const app = new Hono().basePath('/api')
   app.use(agentLanguageMiddleware)
+  app.use(work.writes('/api/work'))
+  app.get('/work', work.route())
   const blobs = library.blobs
 
   const missing = (id: string): StyleResult => ({ ok: false, reason: 'missing', error: copyOf(appCopy).noStyle(id) })

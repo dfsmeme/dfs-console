@@ -2,7 +2,15 @@ import type { UploadSession } from '@dfs/contracts'
 import type { LocalItem, UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import { threadBatchIds, threadItems } from './center'
 
-export type UploadStatus = 'sending' | 'reading' | 'verifying' | 'waiting' | 'problem' | 'paused' | 'stopped'
+export type UploadStatus =
+  | 'sending'
+  | 'reading'
+  | 'verifying'
+  | 'waiting'
+  | 'problem'
+  | 'paused'
+  | 'stopped'
+  | 'expired'
 
 export interface UploadDraft {
   key: string
@@ -21,6 +29,7 @@ export function statusOf(
   me: string | null,
 ): Pick<UploadDraft, 'status' | 'sent' | 'error'> {
   const offset = item?.offset ?? 0
+  if (item?.expired) return { status: 'expired', sent: 0, error: null }
   if (local?.phase === 'sending')
     return { status: local.sent >= local.size ? 'verifying' : 'sending', sent: local.sent, error: null }
   if (local?.phase === 'reading') return { status: 'reading', sent: local.sent, error: null }
@@ -48,7 +57,7 @@ export function uploadDrafts(snapshot: UploadSnapshot, threadKeys: readonly stri
     })
   }
   for (const item of items.values()) {
-    if (item.state === 'done' || item.state === 'failed') drafts.delete(item.id)
+    if (item.state === 'done' || (item.state === 'failed' && !item.expired)) drafts.delete(item.id)
     else if (!drafts.has(item.id))
       drafts.set(item.id, {
         key: item.id,

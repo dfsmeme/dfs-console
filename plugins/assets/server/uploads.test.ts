@@ -221,8 +221,13 @@ describe('续传', () => {
       session: null,
     })
     const stale = await start('old.mov')
+    await uploads.append(stale.id, 0, chunks(content.subarray(0, 3)))
     clock += 8 * 24 * 60 * 60 * 1000
     expect(await uploads.sweep()).toBe(1)
+    expect(await uploads.session(stale.id)).toMatchObject({ state: 'failed', expired: true, offset: 0 })
+    expect(existsSync(env.gate.path(`uploads/${stale.id}.part`))).toBe(false)
+    clock += 8 * 24 * 60 * 60 * 1000
+    await uploads.sweep()
     expect(await uploads.session(stale.id)).toBeNull()
   })
 
@@ -398,6 +403,14 @@ describe('上传批次', () => {
     expect((await uploads.batches()).map((entry) => entry.id)).toEqual([waiting.batch.id])
     clock += 7 * 24 * 60 * 60 * 1000
     await uploads.sweep()
+    const expired = await uploads.summary(waiting.batch.id)
+    expect(expired).toMatchObject({ state: 'done', counts: { expired: 1, failed: 0 }, bytes: { received: 0 } })
+    clock += 25 * 60 * 60 * 1000
+    expect((await uploads.batches()).map((entry) => entry.id)).toEqual([waiting.batch.id])
+    const [gone] = (await uploads.items(waiting.batch.id, 0, 10)).items
+    expect(await uploads.itemAction(gone?.id ?? '', 'retry')).toMatchObject({ state: 'failed', expired: true })
+    expect(await uploads.claim(waiting.batch.id, [item('w.mov', content)], 'dev-b')).toEqual({ matches: [null] })
+    await uploads.clearFinished()
     expect(await uploads.summary(waiting.batch.id)).toBeNull()
   })
 

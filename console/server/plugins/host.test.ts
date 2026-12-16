@@ -367,3 +367,36 @@ describe('PluginHost', () => {
     expect(await plugins.sweepIdle()).toBe(0)
   })
 })
+
+describe('问在跑的插件手上有没有活', () => {
+  const script = (answer: string) =>
+    `const port = process.argv[2]; require('node:http').createServer((req, res) => {
+      if (req.url.endsWith('/work')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(${JSON.stringify(answer)}); return }
+      res.end('ok')
+    }).listen(Number(port), '127.0.0.1')`
+  const withWork = (id: string, answer: string, work: string | undefined = 'work'): LoadedPlugin => {
+    const manifest = PluginManifest.parse({
+      id,
+      name: id,
+      scope: 'project',
+      command: [process.execPath, '-e', script(answer), '{repoDir}', '{port}', '{base}'],
+      health: 'health',
+      ...(work ? { work } : {}),
+    })
+    return { manifest, dir: repo.dir }
+  }
+
+  it('合起各插件报的活；回答不对的算没回话；没声明的和没在跑的不问', async () => {
+    const pluginHost = makeHost([
+      withWork('render-plugin', JSON.stringify({ kinds: ['render', 'write'] })),
+      withWork('upload-plugin', JSON.stringify({ kinds: ['upload'] })),
+      withWork('broken-plugin', '{"kinds":["sleeping"]}'),
+      withWork('quiet-plugin', JSON.stringify({ kinds: ['render'] }), undefined),
+      withWork('stopped-plugin', JSON.stringify({ kinds: ['model'] })),
+    ])
+    for (const id of ['render-plugin', 'upload-plugin', 'broken-plugin', 'quiet-plugin']) {
+      await pluginHost.ensureStarted(PROJECT_A, id)
+    }
+    expect(await pluginHost.work()).toEqual({ kinds: ['upload', 'render', 'write'], unanswered: 1 })
+  })
+})

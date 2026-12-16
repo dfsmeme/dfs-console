@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadSummary } from '../../../shared/api'
-import { EMPTY_NEEDS, needsKind, needsRows, needsSummary, stepNeeds } from './needs-you'
+import { EMPTY_NEEDS, needsKind, needsRows, needsSummary, stepNeeds, unseenToMark } from './needs-you'
 
 const NOW = 1_000_000_000_000
 
@@ -40,7 +40,7 @@ const waiting = (at: number) => ({ state: 'waiting' as const, updatedAt: at })
 const rowIds = (state: ReturnType<typeof stepNeeds>, threads: ThreadSummary[]) =>
   needsRows(state, threads).map((row) => `${row.thread.id}${row.fading ? '~' : ''}`)
 
-describe('等你处理收哪些', () => {
+describe('收件箱收哪些', () => {
   it('等你含子会话；出错和做完未看只收顶层；在跑、负责人停的、归档的不收', () => {
     expect(needsKind(thread('a', waiting(1)), NOW)).toBe('waiting')
     expect(needsKind(thread('b', { ...waiting(1), parentId: 'a' }), NOW)).toBe('waiting')
@@ -62,7 +62,7 @@ describe('等你处理收哪些', () => {
   })
 })
 
-describe('等你处理的次序', () => {
+describe('收件箱的次序', () => {
   it('按种类排；刚读到时每种里按结束时间排，新来的接在这一种末尾，已有的不挪', () => {
     let threads = [thread('u2', done(20)), thread('f1', failed(30)), thread('u1', done(10)), thread('w1', waiting(40))]
     let state = stepNeeds(EMPTY_NEEDS, threads, NOW, null)
@@ -98,5 +98,41 @@ describe('等你处理的次序', () => {
     const threads = [thread('a', done(10))]
     const state = stepNeeds(EMPTY_NEEDS, threads, NOW, 'a')
     expect(rowIds(stepNeeds(state, [], NOW, 'a'), [])).toEqual([])
+  })
+})
+
+describe('收件箱的入口数和全部已看', () => {
+  const threads = [
+    thread('q', waiting(40)),
+    thread('sub', { ...waiting(41), parentId: 'q' }),
+    thread('f', failed(30)),
+    thread('u1', done(10)),
+    thread('u2', done(20)),
+  ]
+
+  it('负责人自己停的不算出错，也不进收件箱', () => {
+    const stopped = thread('s', { lastTurn: { outcome: 'stopped', endedAt: 1, error: 'interrupted' } })
+    expect(needsKind(stopped, NOW)).toBeNull()
+    expect(needsSummary([stopped], NOW)).toEqual({ count: 0, urgent: null })
+  })
+
+  it('入口数只算没变淡的；等你回复排最前', () => {
+    let state = stepNeeds(EMPTY_NEEDS, threads, NOW, null)
+    expect(rowIds(state, threads)).toEqual(['q', 'sub', 'f', 'u1', 'u2'])
+    const seen = threads.map((each) => (each.id === 'u1' ? { ...each, seenAt: NOW } : each))
+    state = stepNeeds(state, seen, NOW, 'u1')
+    const rows = needsRows(state, seen)
+    expect(rows.filter((row) => !row.fading)).toHaveLength(4)
+    expect(needsSummary(seen, NOW)).toEqual({ count: 4, urgent: 'waiting' })
+  })
+
+  it('全部已看只清没变淡的未读，等你回复和出错一个不动', () => {
+    let state = stepNeeds(EMPTY_NEEDS, threads, NOW, null)
+    expect(unseenToMark(needsRows(state, threads))).toEqual(['u1', 'u2'])
+    const seen = threads.map((each) => (each.id === 'u1' ? { ...each, seenAt: NOW } : each))
+    state = stepNeeds(state, seen, NOW, 'u1')
+    expect(unseenToMark(needsRows(state, seen))).toEqual(['u2'])
+    const onlyWaiting = [thread('q', waiting(40)), thread('f', failed(30))]
+    expect(unseenToMark(needsRows(stepNeeds(EMPTY_NEEDS, onlyWaiting, NOW, null), onlyWaiting))).toEqual([])
   })
 })

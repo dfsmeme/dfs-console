@@ -19,7 +19,8 @@ describe('关于', () => {
         expect(text).toContain(host)
       }
       expect(text.includes('remotion.media')).toBe(REMOTION_ENGINE)
-      expect(text.includes('api.github.com')).toBe(RELEASE_BUILD)
+      expect(text.includes('dfsmeme/dfs-console')).toBe(RELEASE_BUILD)
+      expect(text).not.toContain('api.github.com')
     }
   })
 

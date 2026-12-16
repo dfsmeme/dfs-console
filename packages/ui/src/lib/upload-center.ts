@@ -61,6 +61,7 @@ export interface UploadSnapshot {
   moving: boolean
   error: string | null
   resumable: readonly string[]
+  unmatched: Readonly<Record<string, readonly string[]>>
   sender: string | null
 }
 
@@ -171,6 +172,10 @@ export function batchTarget(batch: Pick<UploadBatchSummary, 'target'>): UploadTa
   return target && typeof target === 'object' && 'kind' in target ? target : null
 }
 
+function isWaiting(item: UploadSession) {
+  return item.state === 'queued' || item.state === 'uploading' || item.state === 'paused'
+}
+
 export function unfinishedOf(batch: UploadBatchSummary) {
   return batch.counts.queued + batch.counts.paused
 }
@@ -198,6 +203,7 @@ export class UploadCenter {
   #desktopReady: Promise<void> | null = null
   readonly #handles: HandleStore | null
   #resumable = new Set<string>()
+  #unmatched = new Map<string, Set<string>>()
   #handlesLoaded: Promise<void> | null = null
   readonly #sender: string
 
@@ -361,8 +367,21 @@ export class UploadCenter {
       moving: this.#moving,
       error: this.#error,
       resumable: [...this.#resumable],
+      unmatched: this.#unmatchedNow(),
       sender: this.#device ? `${this.#device}#${this.#sender}` : null,
     }
+  }
+
+  #unmatchedNow() {
+    const out: Record<string, string[]> = {}
+    for (const [batchId, ids] of this.#unmatched) {
+      const left = (this.#items[batchId] ?? [])
+        .filter((item) => ids.has(item.id) && isWaiting(item) && !this.#entries.has(item.id))
+        .map((item) => item.id)
+      if (left.length) out[batchId] = left
+      else if (this.#items[batchId]) this.#unmatched.delete(batchId)
+    }
+    return out
   }
 
   #emit() {
@@ -594,6 +613,11 @@ export class UploadCenter {
         this.#hold(session, picked.file, priority)
       })
     }
+    const items = this.#items[batchId] ?? (await this.#batchItems(batchId).catch(() => []))
+    this.#items[batchId] = items
+    const missing = items.filter((item) => isWaiting(item) && !this.#entries.has(item.id)).map((item) => item.id)
+    if (missing.length) this.#unmatched.set(batchId, new Set(missing))
+    else this.#unmatched.delete(batchId)
     this.#emit()
     this.#pump()
     return matched
@@ -695,6 +719,11 @@ export class UploadCenter {
   async cancel(ref: BatchRef) {
     for (const entry of [...this.#entries.values()]) {
       if ('batch' in ref ? entry.local.batchId === ref.batch : entry.local.id === ref.item) this.#drop(entry)
+    }
+    if ('item' in ref) {
+      for (const [batchId, list] of Object.entries(this.#items))
+        if (list.some((item) => item.id === ref.item))
+          this.#items[batchId] = list.filter((item) => item.id !== ref.item)
     }
     this.#emit()
     await this.#send('cancel', ref)
