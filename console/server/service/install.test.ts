@@ -119,7 +119,7 @@ describe('装服务包', () => {
   })
 
   it('单元的 PATH 只留存在的绝对目录，去掉 /tmp 下临时挂载的', () => {
-    const root = scratch()
-    expect(existingDirs(`${root}:relative:/tmp/.mount_x:/definitely/missing:/usr/bin`)).toBe(`${root}:/usr/bin`)
+    const kept = process.cwd()
+    expect(existingDirs(`${kept}:relative:/tmp/.mount_x:/definitely/missing:/usr/bin`)).toBe(`${kept}:/usr/bin`)
   })
 })
