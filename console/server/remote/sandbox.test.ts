@@ -14,7 +14,7 @@ import {
 } from './codex-selfcheck.ts'
 import { MockModel } from './mock-model.ts'
 import { checkSandbox, probeIsolated, probeSandbox, sandboxLaunch, sandboxStamp } from './sandbox.ts'
-import { linuxLaunch, macLaunch, threadFilter } from './sandbox-platform.ts'
+import { BWRAP, linuxLaunch, macLaunch, threadFilter } from './sandbox-platform.ts'
 
 const bwrapOk = process.platform === 'linux' && spawnSync('bwrap', ['--version']).status === 0
 const codexPath = defaultSessionConfig('codex', process.env).executable
@@ -211,9 +211,9 @@ describe('远程会话的沙箱（0206）', () => {
       writeText(join(vendor, triple, 'codex'), 'native')
       writeText(join(data.dir, 'prefix', 'lib', 'node_modules', 'codex', 'vendor', triple, 'bin', 'codex'), 'native')
       expect(() => sandboxLaunch(places, ['--version'], {}, 'linux')).toThrow('找不到 Codex 程序')
-      expect(checkSandbox(places, process.platform, (() => ({ status: 0 })) as never)).toEqual({
+      expect(checkSandbox(places, 'linux', (() => ({ status: 0 })) as never)).toEqual({
         ok: false,
-        reason: '找不到 Codex 程序',
+        reason: existsSync(BWRAP) ? '找不到 Codex 程序' : expect.stringContaining('bubblewrap'),
       })
       expect(existsSync(join(data.dir, 'launcher-ran'))).toBe(false)
     })
