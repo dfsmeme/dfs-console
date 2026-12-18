@@ -117,7 +117,7 @@ export async function assetsProjectDelete(
     )
   const report: ProjectDeleteReport = { blocked, deletes, keeps, failures: [] }
   if (request.action === 'check' || blocked) return report
-  for (const upload of pending) await deps.uploads.cancel(upload.id)
+  for (const upload of pending) await deps.uploads.cancel(upload.id, upload.batchId)
   const failures: ProjectDeleteFailure[] = []
   const left: string[] = []
   for (const record of plan.remove) {

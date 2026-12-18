@@ -455,3 +455,46 @@ describe('读到项目的工程', () => {
     })
   })
 })
+
+describe('用上素材时加进项目（0204）', () => {
+  it('录音段、配图素材新用上的先加进项目才写；再用不再问；加不上时这次不写、回原因', async () => {
+    const asked: string[][] = []
+    let fail: string | null = null
+    const s = setup({
+      adopt: async (ids) => {
+        asked.push([...ids])
+        return fail ? { ok: false, error: fail } : { ok: true }
+      },
+    })
+    agent(s, [structuredClone(HUB)])
+    const tools = new StoryboardTools(s.service, TURN)
+    const take = { assetId: ASSET_B, start: 1, end: 2 }
+    const update = (lines: unknown[]) =>
+      tools.call(TOOL.updatePanel, { panel: 'hub2', version: panelOf(s, 'hub2').version, lines })
+    expect((await update([{ text: '一边连接飞书云文档', take }, '多维表格'])).isError).toBeFalsy()
+    expect(asked).toEqual([[ASSET_B]])
+    expect((await update([{ text: '一边连接飞书云文档', take: { ...take, end: 3 } }, '多维表格'])).isError).toBeFalsy()
+    expect(asked).toEqual([[ASSET_B]])
+    await tools.call(TOOL.updatePanel, {
+      panel: 'hub1',
+      version: panelOf(s, 'hub1').version,
+      materials: [{ id: 'r2', what: '商品表' }],
+    })
+    expect(asked).toHaveLength(1)
+    fail = '哈希对不上'
+    const refused = await tools.call(TOOL.linkMaterial, { material: 'r2', ref: `asset:${ASSET_A}` })
+    expect(refused.isError).toBe(true)
+    expect((refused.content[0] as { text: string }).text).toBe('哈希对不上')
+    expect(panelOf(s, 'hub1').materials[0]?.ref ?? null).toBeNull()
+    const res = await s.app.fetch(
+      new Request('http://127.0.0.1:4730/api/storyboard/ops', {
+        method: 'POST',
+        body: JSON.stringify({
+          ops: [{ op: 'link_material', id: 'r2', ref: { kind: 'asset', assetId: ASSET_A } }],
+        }),
+      }),
+    )
+    expect(await res.json()).toMatchObject({ ok: false, error: '哈希对不上' })
+    expect(asked.at(-1)).toEqual([ASSET_A])
+  })
+})

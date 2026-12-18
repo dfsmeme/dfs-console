@@ -1,3 +1,4 @@
+import { parseRemoteRef } from '@dfs/contracts'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type {
   AddProjectResponse,
@@ -9,10 +10,10 @@ import type {
   NewProjectInfo,
   ProjectDeletePreviewResponse,
   ProjectList,
+  RemoteProjectRef,
   RetryCreationBody,
 } from '../../../shared/api'
 import { api } from './api'
-import { useConsoleEvents } from './events'
 
 const REFRESH_MS = 10_000
 
@@ -20,7 +21,27 @@ let cachedList: ProjectList | null = null
 let listError: string | null = null
 const listListeners = new Set<() => void>()
 
+type RemoteSendGrant = { generation: number }
+export type SendGrant = 'local' | RemoteSendGrant
+let onlineGrants = new Map<string, RemoteSendGrant>()
+
 function notifyList() {
+  const next = new Map<string, RemoteSendGrant>()
+  if (cachedList && listError === null) {
+    for (const { id, remote } of cachedList.projects) {
+      if (
+        remote?.status !== 'online' ||
+        !remote.scopes.includes('read') ||
+        remote.generation === undefined ||
+        !Number.isSafeInteger(remote.generation) ||
+        remote.generation < 1
+      )
+        continue
+      const previous = onlineGrants.get(id)
+      next.set(id, previous?.generation === remote.generation ? previous : { generation: remote.generation })
+    }
+  }
+  onlineGrants = next
   for (const listener of listListeners) listener()
 }
 
@@ -89,6 +110,45 @@ export function useCachedProjectList() {
   return useSyncExternalStore(subscribeList, projectListSnapshot)
 }
 
+export function projectSendGrant(projectId: string, threadId: string | null): SendGrant | null {
+  if (threadId?.startsWith('thr_delegated_')) return null
+  const ref = parseRemoteRef(projectId)
+  if (!ref) return 'local'
+  if (!ref.machine.startsWith('peer_')) return null
+  const grant = onlineGrants.get(projectId)
+  if (!grant || !threadId) return grant ?? null
+  const remote = cachedList?.projects.find((project) => project.id === projectId)?.remote
+  return remote?.closedThreads?.includes(threadId) ? null : grant
+}
+
+export function remoteSessionProblem(
+  remote: Pick<RemoteProjectRef, 'generation' | 'status' | 'scopes'>,
+  grant: SendGrant | null,
+) {
+  if (remote.status !== 'online') return remote.status
+  if (!remote.scopes.includes('read')) return 'noRead'
+  if (!grant || grant === 'local' || grant.generation !== remote.generation) return 'unavailable'
+  return null
+}
+
+export function projectDraftGrant(projectId: string | null) {
+  if (!projectId) return null
+  const project = cachedList?.projects.find((item) => item.id === projectId)
+  if (!project || project.problem) return null
+  const grant = projectSendGrant(projectId, null)
+  return project.remote && remoteSessionProblem(project.remote, grant) ? null : grant
+}
+
+export function useDraftAccess(projectId: string | null) {
+  const read = () => projectDraftGrant(projectId)
+  const grant = useSyncExternalStore(subscribeList, read, read)
+  return { grant, current: () => grant !== null && grant === read() }
+}
+
+export function useProjectSendGrant(projectId: string, threadId: string | null) {
+  return useSyncExternalStore(subscribeList, () => projectSendGrant(projectId, threadId))
+}
+
 export function useProjectListError() {
   return useSyncExternalStore(subscribeList, () => listError)
 }
@@ -144,7 +204,6 @@ export function useProjectList() {
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [refresh])
-  useConsoleEvents(() => {}, refresh)
   return { list, error, refresh }
 }
 

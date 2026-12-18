@@ -44,6 +44,7 @@ function ProjectSwitch({
       </MenuTrigger>
       <MenuPopup align="center" className="w-[min(20rem,calc(100vw-2rem))]">
         <ProjectChoices
+          purpose="draft"
           projects={list?.projects ?? []}
           loading={list === null}
           current={projectId}

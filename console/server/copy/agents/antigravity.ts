@@ -14,7 +14,7 @@ export const antigravityCopy = bilingual({
       agyUpdateCommand: string | number | null | undefined,
     ) => `agy ${version} 版本过旧，需要 ${agyMinVersion} 以上：在终端中执行 ${agyUpdateCommand} 升级，再点"重新检查"`,
     noEffort: (model: string | number | null | undefined, effort: string | number | null | undefined) =>
-      `模型 ${model} 不支持推理强度 ${effort}，本轮使用模型默认值`,
+      `无法确认 ${model} 使用推理强度 ${effort}，请重新选择后发送`,
     selfUpdate: 'agy 自带的更新',
     closed: 'agy acp 已关闭',
     turnRunning: '上一轮尚未结束',
@@ -22,15 +22,16 @@ export const antigravityCopy = bilingual({
     noSessionNew: 'agy 未响应 session/new',
     oneShotTimeout: '起标题超时',
     noSessionId: 'agy 未返回会话 ID',
+    sessionConflict: 'agy 返回了冲突的会话 ID，请重试',
     noSessionResume: 'agy 未响应 session/resume',
     noConfigOption: (configId: string | number | null | undefined) =>
       `agy 未响应 session/set_config_option（${configId}）`,
-    noModel: (model: string | number | null | undefined) => `agy 不支持模型 ${model}，请换用其他模型`,
+    conflictingConfig: 'agy 报告的模型或推理强度不一致，请重新选择后发送',
+    noModel: (model: string | number | null | undefined) => `无法确认 agy 使用模型 ${model}，请重新选择后发送`,
     notStopped: 'agy 未停止',
     exited: 'agy acp 意外退出',
     threadClosed: '会话已关闭',
     noInitialize: 'agy acp 未响应 initialize',
-    authTimeout: '检查 Antigravity 登录状态超时',
     checkFailed: '检查 Antigravity 状态失败，请点“重新检查”重试',
   },
   en: {
@@ -47,7 +48,7 @@ export const antigravityCopy = bilingual({
     ) =>
       `agy ${version} is too old, ${agyMinVersion} or later is needed. Run ${agyUpdateCommand} in a terminal to update, then click "Check again"`,
     noEffort: (model: string | number | null | undefined, effort: string | number | null | undefined) =>
-      `Model ${model} doesn't support reasoning effort ${effort}. This turn uses the model default`,
+      `Could not verify reasoning effort ${effort} for ${model}. Choose an effort before sending again.`,
     selfUpdate: 'agy built-in update',
     closed: 'agy acp closed',
     turnRunning: "The previous turn hasn't finished",
@@ -55,15 +56,17 @@ export const antigravityCopy = bilingual({
     noSessionNew: "agy didn't respond to session/new",
     oneShotTimeout: 'Title generation timed out',
     noSessionId: "agy didn't return a session ID",
+    sessionConflict: 'agy returned a conflicting session ID. Please try again.',
     noSessionResume: "agy didn't respond to session/resume",
     noConfigOption: (configId: string | number | null | undefined) =>
       `agy didn't respond to session/set_config_option (${configId})`,
-    noModel: (model: string | number | null | undefined) => `agy doesn't support model ${model}. Choose another model`,
+    conflictingConfig: 'agy reported conflicting model or effort settings. Check your selection before sending again.',
+    noModel: (model: string | number | null | undefined) =>
+      `Could not verify agy model ${model}. Choose a model before sending again.`,
     notStopped: "agy didn't stop",
     exited: 'agy acp exited unexpectedly',
     threadClosed: 'Chat closed',
     noInitialize: "agy acp didn't respond to initialize",
-    authTimeout: 'Checking the Antigravity sign-in timed out',
     checkFailed: 'Checking Antigravity failed. Click "Check again" to retry',
   },
 })

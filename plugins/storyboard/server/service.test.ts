@@ -1,6 +1,7 @@
-import { styleIdsUsed } from '@dfs/contracts'
+import { styleIdsUsed, TURN_ID_HEADER, TURN_THREAD_HEADER } from '@dfs/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
+import { agentTurnOf } from './service.ts'
 import {
   ASSET_A,
   agent,
@@ -172,6 +173,22 @@ describe('一条分镜的历史', () => {
 describe('撤销一轮', () => {
   const ask = (s: ReturnType<typeof setup>, action: 'check' | 'apply', confirmed = false) =>
     s.service.turnUndo({ ...TURN, action, confirmed })
+
+  it('别的工作台的远程会话按它的线程记这一轮，和本机同名轮次分开，能撤', () => {
+    const remote = agentTurnOf(
+      new Headers({ [TURN_THREAD_HEADER]: 'remote:peer_x:thr_y', [TURN_ID_HEADER]: TURN.turnId }),
+    )
+    expect(remote).toEqual({ threadId: 'remote:peer_x:thr_y', turnId: TURN.turnId })
+    if (!remote) return
+    const s = started()
+    agent(s, [{ op: 'update_panel', id: 'hub1', visual: '远程改的' }], remote)
+    expect(s.service.turnUndo({ ...TURN, action: 'check', confirmed: false })).toMatchObject({ changed: false })
+    expect(s.service.turnUndo({ ...remote, action: 'apply', confirmed: false })).toMatchObject({
+      ok: true,
+      undone: true,
+    })
+    expect(panelOf(s, 'hub1').visual).toBe('深底点阵')
+  })
 
   it('这一轮加的、改的一起撤，没改过的不算', () => {
     const s = started()

@@ -21,6 +21,8 @@ export type SettingsPanelKind =
   | 'devices'
   | 'agent-instructions'
   | 'updates'
+  | 'local-service'
+  | 'remote'
   | 'declared'
   | 'about'
 
@@ -52,6 +54,7 @@ function groupId(heading: string) {
 }
 
 export const PROVIDERS_SECTION = 'providers'
+export const LOCAL_SERVICE_SECTION = 'local-service'
 export const AGENT_INSTRUCTIONS_SECTION = 'agent-instructions'
 
 const PROVIDER_TITLES: Record<ProviderId, string> = {
@@ -65,7 +68,7 @@ export function providerSectionId(provider: ProviderId) {
   return `${PROVIDERS_SECTION}/${provider}`
 }
 
-const builtIn = (updates: boolean): SettingsSectionEntry[] => [
+const builtIn = (updates: boolean, localService: boolean): SettingsSectionEntry[] => [
   {
     id: 'general',
     title: copyOf(settingsSectionsCopy).general,
@@ -91,6 +94,17 @@ const builtIn = (updates: boolean): SettingsSectionEntry[] => [
         },
       ]
     : []),
+  ...(localService
+    ? [
+        {
+          id: LOCAL_SERVICE_SECTION,
+          title: copyOf(settingsSectionsCopy).localService,
+          group: CONSOLE_GROUP(),
+          panel: 'local-service' as const,
+          problem: null,
+        },
+      ]
+    : []),
   {
     id: 'storage',
     title: copyOf(settingsSectionsCopy).storage,
@@ -105,6 +119,7 @@ const builtIn = (updates: boolean): SettingsSectionEntry[] => [
     panel: 'devices',
     problem: null,
   },
+  { id: 'remote', title: copyOf(settingsSectionsCopy).remote, group: CONSOLE_GROUP(), panel: 'remote', problem: null },
   { id: 'about', title: copyOf(settingsSectionsCopy).about, group: CONSOLE_GROUP(), panel: 'about', problem: null },
   ...PROVIDER_IDS.map(
     (provider): SettingsSectionEntry => ({
@@ -134,6 +149,7 @@ const SERVER_BUILT_IN = new Set([
   UPDATES_SECTION,
   PROVIDERS_SECTION,
   AGENT_INSTRUCTIONS_SECTION,
+  LOCAL_SERVICE_SECTION,
 ])
 
 export function settingsSections(snapshot: SettingsSnapshot | null): SettingsSectionEntry[] {
@@ -150,7 +166,7 @@ export function settingsSections(snapshot: SettingsSnapshot | null): SettingsSec
       }),
     )
   const updates = RELEASE_BUILD || Boolean(snapshot?.sections.some((section) => section.id === UPDATES_SECTION))
-  return [...builtIn(updates), ...declared]
+  return [...builtIn(updates, snapshot?.canManageLocalService === true), ...declared]
 }
 
 export interface PendingSettingsGroup {
@@ -203,6 +219,7 @@ export function settingsSectionState({
     (entry.panel === 'devices' ||
       entry.panel === 'agent-instructions' ||
       entry.panel === 'updates' ||
+      entry.panel === 'local-service' ||
       entry.panel === 'about' ||
       snapshot)
   )

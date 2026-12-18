@@ -45,11 +45,20 @@ function headerKey(headers: Record<string, string>, name: string) {
   return Object.keys(headers).find((key) => key.toLowerCase() === name.toLowerCase()) ?? name
 }
 
+export function isServiceManagement(url: string) {
+  try {
+    return /^\/api\/local-service(?:\/|$)/.test(decodeURIComponent(new URL(url).pathname))
+  } catch {
+    return false
+  }
+}
+
 export function clientRequestHeaders(
   headers: Record<string, string>,
   options: { token: string | undefined; version: string },
 ): Record<string, string> {
   const result = { ...headers }
+  result[headerKey(result, 'Forwarded')] = 'for=unknown'
   const agent = headerKey(result, 'User-Agent')
   const mark = `${CLIENT_USER_AGENT_MARK}/${options.version}`
   if (!(result[agent] ?? '').includes(`${CLIENT_USER_AGENT_MARK}/`)) {

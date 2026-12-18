@@ -1,11 +1,37 @@
-import { describe, expect, it } from 'vitest'
-import { cardsInMcpResponse, createdInMcpResponse } from './created.ts'
+import { IncomingMessage } from 'node:http'
+import { Socket } from 'node:net'
+import { describe, expect, it, vi } from 'vitest'
+import { cardsInMcpResponse, createdInMcpResponse, watchToolMeta } from './created.ts'
 
 const meta = { 'dfs/created': [{ window: 'storyboard', params: { panel: 'p1' } }] }
 
 function response(result: unknown, id = 1) {
   return { jsonrpc: '2.0', id, result }
 }
+
+it('只有唯一成功且编号相符的工具返回能结束写入区间，无需卡片', async () => {
+  const complete = vi.fn(async () => {})
+  const success = response({ content: [] })
+  const receive = async (body: unknown) => {
+    const reply = new IncomingMessage(new Socket())
+    reply.statusCode = 200
+    reply.headers['content-type'] = 'application/json'
+    const output = watchToolMeta(reply, vi.fn(), { id: 1, complete })
+    const text = JSON.stringify(body)
+    reply.push(Buffer.from(text))
+    reply.push(null)
+    expect(Buffer.concat((await output?.toArray()) ?? []).toString()).toBe(text)
+    reply.destroy()
+  }
+  await receive(response({ content: [] }, 2))
+  await receive(response({ isError: true, content: [] }))
+  await receive({ jsonrpc: '2.0', id: 1, error: { code: -1 } })
+  await receive([success, success])
+  await receive(response({}))
+  expect(complete).not.toHaveBeenCalled()
+  await receive(success)
+  expect(complete).toHaveBeenCalledTimes(1)
+})
 
 describe('工具返回里的建成声明', () => {
   it('JSON 的返回：取 result._meta 里的 dfs/created', () => {

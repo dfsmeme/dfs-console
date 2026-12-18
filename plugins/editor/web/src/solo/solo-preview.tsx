@@ -215,7 +215,6 @@ function TimeSolo({
         </Hint>
         <Hint label={ranges.length ? null : copy.unknownRange}>
           <Toggle
-            variant="outline"
             size="sm"
             className="ms-1"
             pressed={looping}
@@ -232,7 +231,7 @@ function TimeSolo({
           {duration !== null ? ` / ${clockSeconds(duration)}` : ''}
         </span>
       </div>
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
+      <p className="text-xs leading-relaxed text-muted-foreground">
         {ranges.length ? copy.rangesText(rangesLabel, rangesText(ranges, fps)) : copy.rangesUnknown(rangesLabel)}
       </p>
       {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}

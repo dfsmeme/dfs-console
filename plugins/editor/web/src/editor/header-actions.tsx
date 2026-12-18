@@ -1,8 +1,10 @@
 import { listSeparator } from '@dfs/contracts'
+import { BOARD_TOOL } from '@dfs/ui/components/board-tools'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
 import { useCopy } from '@dfs/ui/lib/language'
+import { cn } from '@dfs/ui/lib/utils'
 import { Ellipsis } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Hint } from '@/components/hint'
@@ -26,7 +28,7 @@ export type HeaderAction = ActionBase &
     | { kind: 'button'; onClick: () => void; active?: boolean }
   )
 
-const LABELED = 'px-2'
+const PRESSED = 'data-pressed:bg-muted dark:data-pressed:bg-muted'
 
 export function ActionButton({
   action,
@@ -55,9 +57,8 @@ export function ActionButton({
   const element =
     action.kind === 'toggle' ? (
       <Toggle
-        variant="outline"
         size="sm"
-        className={labeled ? LABELED : 'px-0'}
+        className={cn(labeled ? BOARD_TOOL : 'px-0', PRESSED)}
         pressed={action.pressed}
         onPressedChange={live ? action.onPressedChange : undefined}
         {...shared}
@@ -66,9 +67,9 @@ export function ActionButton({
       </Toggle>
     ) : (
       <Button
-        variant="outline"
+        variant="ghost"
         size={labeled ? 'sm' : 'icon-sm'}
-        className={labeled ? LABELED : undefined}
+        className={labeled ? BOARD_TOOL : undefined}
         onClick={live ? action.onClick : undefined}
         data-active={action.active ? '' : undefined}
         {...shared}
@@ -81,7 +82,7 @@ export function ActionButton({
 
 export function MoreButtonCopy() {
   return (
-    <Button variant="outline" size="icon-sm" tabIndex={-1} data-fit="more">
+    <Button variant="ghost" size="icon-sm" tabIndex={-1} data-fit="more">
       <Ellipsis />
     </Button>
   )
@@ -95,7 +96,7 @@ export function MoreMenu({ actions }: { actions: readonly HeaderAction[] }) {
     <Menu>
       <Hint label={copy.more(names)}>
         <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={copy.more(names)} data-testid="header-more" />}
+          render={<Button variant="ghost" size="icon-sm" aria-label={copy.more(names)} data-testid="header-more" />}
         >
           <Ellipsis />
         </MenuTrigger>

@@ -27,6 +27,7 @@ import { Detail } from '@/components/page-shell'
 import { PathText, TextWithPath } from '@/components/path-text'
 import { SectionBody, SectionFrame, SectionHeader } from '@/components/section-frame'
 import { type Tone, ToneBadge } from '@/components/tone'
+import { appUrl } from '@/lib/app-url'
 import { embedded, openViewInHost, useHostVisible } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
 import { useArmed } from '@/lib/use-armed'
@@ -277,20 +278,33 @@ function DoneRecord({
   latest,
   changed,
   now,
+  remote,
 }: {
   record: RenderRecord
   latest: boolean
   changed: boolean | null
   now: number
+  remote: string | null
 }) {
   const copy = useCopy(renderViewsCopy)
 
   const visible = useHostVisible()
-  const source = renderSourceOf(record)
+  const source = remote ? null : renderSourceOf(record)
   const media = record.media
   return (
     <div className="flex flex-col gap-3">
-      {source ? (
+      {remote ? (
+        <figure className="flex flex-col gap-1.5" data-testid="remote-render-thumbnail">
+          <img
+            src={appUrl(`api/renders/${encodeURIComponent(record.id)}/thumbnail`)}
+            alt={record.name}
+            className="max-h-90 w-fit max-w-full rounded-md border bg-muted object-contain"
+          />
+          <figcaption className={cn('text-muted-foreground text-xs', WRAP_AT_PUNCTUATION)}>
+            {copy.watchThere(remote)}
+          </figcaption>
+        </figure>
+      ) : source ? (
         <ViewerPlayer
           key={source.url}
           kind="video"
@@ -363,7 +377,7 @@ function DoneRecord({
           <TextWithPath text={record.outExists ? record.out : copy.goneOut(record.out)} path={record.out} />
         </InfoRow>
       </dl>
-      <StoreRow record={record} />
+      {remote ? null : <StoreRow record={record} />}
       {source ? (
         <div>
           <Button variant="outline" size="sm" render={<a href={source.download} download={`${record.name}.mp4`} />}>
@@ -464,12 +478,14 @@ export function RecordView({
   changed,
   now,
   onRetry,
+  remote = null,
 }: {
   record: RenderRecord
   latest: boolean
   changed: boolean | null
   now: number
   onRetry: () => void
+  remote?: string | null
 }) {
   const copy = useCopy(renderViewsCopy)
 
@@ -485,7 +501,7 @@ export function RecordView({
       </SectionHeader>
       <SectionBody>
         {record.result === 'done' ? (
-          <DoneRecord record={record} latest={latest} changed={changed} now={now} />
+          <DoneRecord record={record} latest={latest} changed={changed} now={now} remote={remote} />
         ) : record.result === 'failed' ? (
           <FailedRecord record={record} onRetry={onRetry} />
         ) : (

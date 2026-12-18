@@ -112,3 +112,21 @@ export const HostThread = z.object({
 })
 
 export type HostThread = z.infer<typeof HostThread>
+
+export const HOST_TRANSFERS_PATH = '/host/transfers'
+
+export const HostTransfer = z.object({
+  threadId: z.string().min(1).max(100),
+  id: z.string().min(1).max(100).optional(),
+  name: z.string().min(1).max(500),
+  total: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative(),
+  state: z.enum(['running', 'done', 'failed', 'stopped']),
+  error: z.string().max(2000).nullable().default(null),
+})
+
+export type HostTransfer = z.infer<typeof HostTransfer>
+
+export const HostTransferReply = z.object({ id: z.string(), stop: z.boolean() })
+
+export type HostTransferReply = z.infer<typeof HostTransferReply>

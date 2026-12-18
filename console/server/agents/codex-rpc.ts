@@ -51,11 +51,22 @@ export class JsonLineRpc {
     this.#envelope = options.jsonrpc ? { jsonrpc: '2.0' } : {}
   }
 
-  request<T>(method: string, params?: unknown): Promise<T> {
+  request<T>(method: string, params?: unknown, onResult?: (value: T) => void): Promise<T> {
     if (this.#closed) return Promise.reject(this.#closed)
     const id = this.#nextId++
     return new Promise<T>((resolve, reject) => {
-      this.#pending.set(String(id), { method, resolve: resolve as (value: unknown) => void, reject })
+      this.#pending.set(String(id), {
+        method,
+        resolve(value) {
+          try {
+            onResult?.(value as T)
+            resolve(value as T)
+          } catch (error) {
+            reject(error)
+          }
+        },
+        reject,
+      })
       this.#send({ id, method, ...(params === undefined ? {} : { params }) })
     })
   }
@@ -120,6 +131,7 @@ export interface CodexProcess {
   rpc: JsonLineRpc
   exited: Promise<string>
   kill: () => void
+  forceKill?: () => void
   tail?: (lines?: number) => string
   onOutput?: (listener: (chunk: string) => void) => () => void
   end?: () => void
@@ -147,8 +159,9 @@ export function spawnAppServer(
   env: Record<string, string | undefined>,
   handlers: RpcHandlers,
   args: string[] = ['app-server'],
+  cwd?: string,
 ): CodexProcess {
-  return spawnJsonRpc(executable, env, handlers, args, { name: 'codex app-server' })
+  return spawnJsonRpc(executable, env, handlers, args, { name: 'codex app-server', cwd })
 }
 
 export function spawnJsonRpc(
@@ -156,11 +169,12 @@ export function spawnJsonRpc(
   env: Record<string, string | undefined>,
   handlers: RpcHandlers,
   args: string[],
-  options: { name: string; jsonrpc?: boolean },
+  options: { name: string; jsonrpc?: boolean; cwd?: string },
 ): CodexProcess {
   const child = spawnCommand(executable, args, {
     env,
     stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: options.cwd,
   }) as ChildProcessWithoutNullStreams
   const stderr: string[] = []
   const listeners = new Set<(chunk: string) => void>()
@@ -192,6 +206,7 @@ export function spawnJsonRpc(
     rpc,
     exited,
     kill: () => (isWindows() && killChildTree(child, 'SIGTERM')) || child.kill('SIGTERM'),
+    forceKill: () => child.kill('SIGKILL'),
     tail: (lines) => stderrTail(stderr, lines),
     onOutput: (listener) => {
       listeners.add(listener)

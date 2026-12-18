@@ -9,7 +9,7 @@ export function cardItemOf(plugin: string, card: PluginCard): Omit<CardItem, 'ty
 }
 
 export function wireCards(
-  conversations: Pick<Conversations, 'addCard' | 'store' | 'state'>,
+  conversations: Pick<Conversations, 'addCard' | 'store' | 'state' | 'threadAccess'>,
   agentTools: Pick<AgentTools, 'onCard'>,
 ): HostThreads {
   agentTools.onCard = ({ threadId, turnId, plugin, card }) => {
@@ -20,7 +20,7 @@ export function wireCards(
   return {
     get: (threadId) => {
       const thread = conversations.store.get(threadId)
-      if (!thread) return null
+      if (!thread || conversations.threadAccess(thread) !== 'current') return null
       return {
         id: thread.id,
         projectId: thread.projectId,

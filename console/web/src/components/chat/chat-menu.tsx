@@ -1,4 +1,4 @@
-import { copyOf } from '@dfs/contracts'
+import { type CitationSource, copyOf } from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import {
   ChevronsDownUp,
@@ -65,7 +65,7 @@ import {
 } from '../item-menu'
 
 export type ChatMenuTarget =
-  | { kind: 'message'; words: string }
+  | { kind: 'message'; words: string; cards?: RefillCard[] }
   | { kind: 'reply'; markdown: string }
   | { kind: 'file-link'; link: FileLink }
   | { kind: 'view-link'; href: string; label: string; problem: string | null }
@@ -124,9 +124,15 @@ function toggleIcons(open: boolean): Record<ChatMenuAction, LucideIcon> {
   return open ? { ...ICONS, toggle: ChevronsDownUp, diff: ChevronsDownUp } : ICONS
 }
 
+export interface RefillCard {
+  title: string
+  text: string
+  source?: CitationSource
+}
+
 export interface ComposerAccess {
   hasText: boolean
-  fill: (text: string) => void
+  fill: (text: string, cards?: readonly RefillCard[]) => void
 }
 
 function useFreshLocated(projectId: string, path: string) {
@@ -283,9 +289,9 @@ function ChatMenuContent({
       return (
         <>
           <ItemMenuTitle title={tx.sentMessage} full={target.words} />
-          {groups(messageMenuModel(target.words, composer.hasText), (action) => {
+          {groups(messageMenuModel(target.words, composer.hasText, target.cards?.length ?? 0), (action) => {
             if (action === 'copy') copyWithToast(target.words, tx.message)
-            else if (action === 'fill') composer.fill(target.words)
+            else if (action === 'fill') composer.fill(target.words, target.cards)
           })}
         </>
       )

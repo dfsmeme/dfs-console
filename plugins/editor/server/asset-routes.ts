@@ -6,6 +6,7 @@ import {
   copyOf,
   RemoveProjectAssetRequest,
   type RemoveProjectAssetResponse,
+  TURN_THREAD_HEADER,
 } from '@dfs/contracts'
 import { Hono } from 'hono'
 import type { ProjectAssetsState } from '../shared/api.ts'
@@ -16,7 +17,10 @@ import { BAD_PATH } from './project-assets.ts'
 export interface ProjectAssetsApi {
   state: () => ProjectAssetsState
   refresh: (options?: { force?: boolean }) => Promise<ProjectAssetsState>
-  add: (request: AddProjectAssetRequest, options: { wait?: boolean }) => Promise<AddProjectAssetResponse>
+  add: (
+    request: AddProjectAssetRequest,
+    options: { wait?: boolean; threadId?: string | null },
+  ) => Promise<AddProjectAssetResponse>
   remove: (request: RemoveProjectAssetRequest) => Promise<RemoveProjectAssetResponse>
   places: () => AssetPlacesResponse
   brief: (id: string) => Promise<{ asset: AssetBrief | null; error: string | null }>
@@ -48,7 +52,8 @@ export function assetRoutes(get: () => ProjectAssetsApi | null) {
         } satisfies AddProjectAssetResponse)
       }
       const wait = c.req.query('wait') === '1'
-      return c.json(await assets.add(request.data, { wait }), 200, NO_STORE)
+      const threadId = c.req.header(TURN_THREAD_HEADER) ?? null
+      return c.json(await assets.add(request.data, { wait, threadId }), 200, NO_STORE)
     })
     .post('/project-assets/remove', async (c) => {
       const assets = get()

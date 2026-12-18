@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const SERVICE_LOG_FILE = 'console.log'
@@ -27,5 +27,28 @@ export function mirrorOutputToLog(dataDir: string) {
       } catch {}
       return write(chunk, ...rest)
     }) as typeof stream.write
+  }
+}
+
+function failureFile(dataDir: string, id: string) {
+  return join(dataDir, 'logs', `opening-${id}.txt`)
+}
+
+export function reportOpeningFailure(dataDir: string, message: string) {
+  const id = process.env.DFS_DESKTOP_START_ID
+  if (!id || !/^[0-9a-f]{32}$/.test(id)) return
+  try {
+    writeFileSync(failureFile(dataDir, id), message, { mode: 0o600, flag: 'wx' })
+  } catch {}
+}
+
+export function takeOpeningFailure(dataDir: string, id: string) {
+  const file = failureFile(dataDir, id)
+  try {
+    const message = readFileSync(file, 'utf8')
+    rmSync(file, { force: true })
+    return message
+  } catch {
+    return null
   }
 }

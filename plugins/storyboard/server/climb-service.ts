@@ -612,6 +612,8 @@ export class ClimbProposals {
     if (found.length) throw new ClimbFault(copyOf(climbServiceCopy).notAdopted(found.join(semicolon())))
     const store = this.#storeOrFail()
     const adopted = wanted.map((item) => item.key)
+    const used = await this.#service.adopt(adoption.ops)
+    if (!used.ok) return this.#service.refuse(owner, used.error)
     const written: WriteResponse = this.#service.write(owner, adoption.ops, ADOPTED_LABEL(), () =>
       store.undecide(climbId, round, adopted),
     )

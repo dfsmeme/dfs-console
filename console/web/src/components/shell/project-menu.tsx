@@ -4,6 +4,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { Filter, FolderKanban, SquarePen } from 'lucide-react'
 import { useCallback } from 'react'
 import { labelBesideBadge } from '@/lib/project-badge'
+import { useDraftAccess } from '@/lib/projects'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
 import { setThreadFilter } from '@/lib/thread-filter'
@@ -38,6 +39,7 @@ export function ProjectMenu({
   className?: string
 }) {
   const copy = useCopy(projectMenuCopy)
+  const access = useDraftAccess(projectId)
   const showThreads = useShowProjectThreads()
   const { showChat } = useShell()
   return (
@@ -63,7 +65,9 @@ export function ProjectMenu({
           {copy.onlyProject}
         </MenuItem>
         <MenuItem
+          disabled={!access.grant}
           onClick={() => {
+            if (!access.current()) return
             showChat(true)
             navigate(draftPath(projectId))
           }}

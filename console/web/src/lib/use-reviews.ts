@@ -1,18 +1,22 @@
 import { copyOf } from '@dfs/contracts'
 import { registerUnsaved } from '@dfs/ui/lib/page-version'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { fileReceiverCopy } from '../copy/components/chat/file-receiver'
 import { reviewCopy } from '../copy/lib/review'
 import { renewDraft } from './deck'
 import type { HandoffDraft } from './handoff'
+import type { SendGrant } from './projects'
 import { sortedNotes } from './review'
 import { emptyList, type Note, type ReviewList, reviewScope, watchReviews } from './review-store'
+import { threadSelection } from './uploads/thread-selection'
 import { useComposerText } from './use-composer-text'
 import { notifyReviews, registerViewHandler } from './view-bridge'
 
-export function useReviews(owner: string, project: string, thread: string | null) {
-  const scope = useMemo(() => reviewScope(project, thread), [project, thread])
+export function useReviews(owner: string, project: string, thread: string | null, grant: SendGrant | null) {
+  const scope = useMemo(() => reviewScope(project, thread, grant), [project, thread, grant])
   const [state, setState] = useState<{ scope: typeof scope; list: ReviewList }>()
   const [error, setError] = useState('')
+  const unsavedRemoval = useSyncExternalStore(threadSelection.subscribe, () => threadSelection.unsaved(project))
   const failed = useCallback(() => setError(copyOf(reviewCopy).error), [])
   const input = useComposerText(scope, failed)
   const addCard = useCallback(
@@ -38,6 +42,7 @@ export function useReviews(owner: string, project: string, thread: string | null
           renewDraft(owner)
           return
         }
+        if (list.uncertain) setError(copyOf(fileReceiverCopy).selectionUnavailable)
         setState({ scope, list })
         notifyReviews(
           owner,
@@ -56,6 +61,10 @@ export function useReviews(owner: string, project: string, thread: string | null
         }
       }
     }
+    const stopRemoval = threadSelection.onRemoval((failedProject) => {
+      if (failedProject === project) setError(copyOf(fileReceiverCopy).selectionUnavailable)
+      void reload()
+    })
     const stop = watchReviews(reload, scope.key)
     const unregister = registerViewHandler(owner, 'review', async (params) => {
       if (params.kind === 'subscribe') {
@@ -80,13 +89,14 @@ export function useReviews(owner: string, project: string, thread: string | null
     return () => {
       disposed = true
       stop()
+      stopRemoval()
       unregister()
     }
-  }, [owner, scope, failed, thread])
+  }, [owner, scope, failed, thread, project])
   const list = state?.scope === scope ? state.list : null
   const notes = useMemo(() => sortedNotes(list?.notes ?? []), [list])
   const cards = list?.cards ?? []
-  const drafted = Boolean(input.text.trim() || notes.length || cards.length || list?.parts.length)
+  const drafted = Boolean(unsavedRemoval || input.text.trim() || notes.length || cards.length || list?.parts.length)
   useEffect(() => (drafted ? registerUnsaved(() => true) : undefined), [drafted])
   return {
     scope,
@@ -94,13 +104,15 @@ export function useReviews(owner: string, project: string, thread: string | null
     input,
     cards,
     addCard,
+    uploads: list?.uploads ?? [],
     parts: list?.parts ?? [],
-    removeCard: (key: string) =>
-      scope.update((before) => ({ ...before, cards: before.cards.filter((c) => c.key !== key) })).catch(failed),
+    removeCard: (key: string) => scope.removeCard(key).catch(failed),
     notes,
     owner,
     ready: Boolean(list),
-    error: error || (list?.limited ? copyOf(reviewCopy).limited : ''),
+    error: unsavedRemoval
+      ? copyOf(fileReceiverCopy).removalUnsaved
+      : error || (list?.limited ? copyOf(reviewCopy).limited : ''),
     settle: (id: string) => scope.settle(id).catch(failed),
     edit: async (target: Note, text: string | null) => {
       setError('')
@@ -127,14 +139,24 @@ export function useReviews(owner: string, project: string, thread: string | null
       setError('')
       let started = false
       try {
-        const sent = await scope.send(notes, cards, async () => {
-          started = true
-          if (!(await work())) return false
-          input.delivered()
-          if (notes.length || cards.length) await scope.delivered(notes, cards).catch(failed)
-          return true
-        })
-        if (!started) setError(copyOf(reviewCopy).changed)
+        const sent = await scope.send(
+          notes,
+          cards,
+          async () => {
+            started = true
+            if (!(await work())) return false
+            input.delivered()
+            if (notes.length || cards.length) await scope.delivered(notes, cards).catch(failed)
+            return true
+          },
+          list?.uploads,
+        )
+        if (!started)
+          setError(
+            cards.some((card) => card.upload && threadSelection.status(project, card.upload) === 'unknown')
+              ? copyOf(fileReceiverCopy).selectionUnavailable
+              : copyOf(reviewCopy).changed,
+          )
         return sent
       } catch {
         failed()

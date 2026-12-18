@@ -3,18 +3,23 @@ import {
   AGENT_LANGUAGE_HEADER,
   ambientLanguage,
   copyOf,
+  decodeToolWrites,
   type Language,
   PLUGIN_PROJECT_HEADER,
   PLUGIN_TOKEN_HEADER,
   type PluginCard,
   pluginBase,
+  TOOL_WRITES_HEADER,
+  type ToolFileWrite,
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
+  toolListedFor,
   windowPlugin,
 } from '@dfs/contracts'
 import { CONSOLE_MCP_NAME, type CreatedNotice, type ThreadItem } from '../../shared/api.ts'
 import { agentToolsCopy } from '../copy/plugins/agent-tools.ts'
 import { randomToken, sha256 } from '../hash.ts'
+import { parseRemoteProjectId, REMOTE_MCP_NAME } from '../remote/bridge.ts'
 import { watchToolMeta } from './created.ts'
 import { isGlobal, type PluginHost, type PluginTarget } from './host.ts'
 import { proxyHttp } from './proxy.ts'
@@ -100,8 +105,19 @@ export interface CardNotice {
   card: PluginCard
 }
 
+export interface RemoteTools {
+  handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    threadId: string,
+    projectId: string,
+    language: Language,
+  ): Promise<void>
+}
+
 export interface ConsoleTools {
   titles: ReadonlyMap<string, string>
+  toolNames(threadId: string): ReadonlySet<string>
   handle(req: IncomingMessage, res: ServerResponse, threadId: string, language: Language): Promise<void>
 }
 
@@ -122,6 +138,25 @@ async function listTools(target: PluginTarget, path: string, projectId: string) 
   })
   if (!response.ok) throw new Error(`tools/list ${response.status}`)
   return response.json()
+}
+
+export type ToolList =
+  | { ok: true; tools: ReadonlySet<string>; writers?: ReadonlySet<string> }
+  | { ok: false; error: string }
+
+function listedTools(body: unknown, audiences: ReadonlySet<string>): ToolList | null {
+  const response = body as { error?: unknown; result?: { tools?: unknown } } | null
+  const entries = response?.result?.tools
+  if (response?.error || !Array.isArray(entries)) return null
+  const tools = new Set<string>()
+  const writers = new Set<string>()
+  for (const tool of entries) {
+    if (typeof tool?.name !== 'string' || !toolListedFor(tool, audiences)) continue
+    if (tools.has(tool.name)) return null
+    tools.add(tool.name)
+    if (tool.annotations?.readOnlyHint === false) writers.add(tool.name)
+  }
+  return { ok: true, tools, writers }
 }
 
 export function toolTitles(body: unknown) {
@@ -154,11 +189,19 @@ export class AgentTools {
   readonly #titles = new Map<string, Map<string, string>>()
   readonly #loading = new Set<string>()
   readonly #subjects = new ToolSubjects()
+  readonly #broken = new Set<string>()
   turnOf: TurnOf | null
   audiencesOf: AudiencesOf | null
   onCreated: ((notice: CreatedNotice) => void) | null
   onCard: ((notice: CardNotice) => void) | null
+  onToolCall?: (
+    threadId: string,
+    turnId: string,
+    name: string,
+    args: unknown,
+  ) => Promise<((files: readonly ToolFileWrite[]) => Promise<void>) | null>
   console: ConsoleTools | null = null
+  remote: RemoteTools | null = null
 
   constructor(options: AgentToolsOptions) {
     const origin = options.origin
@@ -193,7 +236,7 @@ export class AgentTools {
   }
 
   toolSubject(threadId: string, name: string, input: string) {
-    return this.#subjects.find(threadId, name, input)
+    return this.#subjects.find(threadId, name, input, this.turnOf?.(threadId))
   }
 
   passive(item: ThreadItem) {
@@ -210,6 +253,63 @@ export class AgentTools {
       })
       .catch(() => {})
       .finally(() => this.#loading.delete(pluginId))
+  }
+
+  listFailed(threadId: string, server: string) {
+    return this.#broken.has(JSON.stringify([threadId, server]))
+  }
+
+  #noteListing(threadId: string, server: string, ok: boolean) {
+    const key = JSON.stringify([threadId, server])
+    if (ok) this.#broken.delete(key)
+    else this.#broken.add(key)
+  }
+
+  async toolsFor(
+    threadId: string,
+    projectId: string,
+    servers: readonly string[],
+    start: ReadonlySet<string> = new Set(servers),
+  ) {
+    const lists = new Map<string, ToolList>()
+    const say = copyOf(agentToolsCopy)
+    await Promise.all(
+      [...new Set(servers)].map(async (server) => {
+        if (server === CONSOLE_MCP_NAME && this.console) {
+          lists.set(server, { ok: true, tools: this.console.toolNames(threadId) })
+          return
+        }
+        const plugin = this.#toolPlugins().find((candidate) => candidate.manifest.id === server)
+        if (!plugin?.manifest.mcp) {
+          lists.set(server, { ok: false, error: say.noTools })
+          return
+        }
+        const instanceProject = isGlobal(plugin) ? null : projectId
+        if (!start.has(server) && !this.#host.acquire(instanceProject, server)) return
+        try {
+          const status = await this.#host.ensureStarted(instanceProject, server)
+          const target = status?.state === 'running' ? this.#host.acquire(instanceProject, server) : undefined
+          if (!target) {
+            lists.set(server, { ok: false, error: say.notRunning(status?.reason ? say.reason(status.reason) : '') })
+            return
+          }
+          const body = await this.#fetchTools(
+            target,
+            `${pluginBase(instanceProject, server)}${plugin.manifest.mcp}`,
+            projectId,
+          )
+          const current = this.#host.acquire(instanceProject, server)
+          const list =
+            current?.token === target.token
+              ? listedTools(body, this.audiencesOf?.(threadId) ?? new Set<string>())
+              : null
+          lists.set(server, list ?? { ok: false, error: say.noTools })
+        } catch (error) {
+          lists.set(server, { ok: false, error: say.startFailed((error as Error).message) })
+        }
+      }),
+    )
+    return lists
   }
 
   #toolPlugins() {
@@ -230,61 +330,100 @@ export class AgentTools {
     }))
   }
 
+  remoteServersFor(threadId: string, projectId: string, language: Language = 'zh'): AgentMcpServer[] {
+    if (!this.remote) return []
+    const token = this.tokens.issue(threadId, projectId, language)
+    return [
+      {
+        name: REMOTE_MCP_NAME,
+        url: `${this.#origin()}${AGENT_MCP_PREFIX}${REMOTE_MCP_NAME}`,
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ]
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, pathname: string) {
     const grant = this.tokens.resolve(bearerToken(req.headers.authorization))
     if (!grant) return sendJson(res, 401, { error: TOOL_TOKEN_REJECTED() })
     const pluginId = parseAgentMcpPath(pathname)
+    if (parseRemoteProjectId(grant.projectId)) {
+      if (pluginId !== REMOTE_MCP_NAME || !this.remote)
+        return sendJson(res, 404, { error: copyOf(agentToolsCopy).noTools })
+      return this.remote.handle(req, res, grant.threadId, grant.projectId, grant.language)
+    }
     if (pluginId === CONSOLE_MCP_NAME && this.console)
       return this.console.handle(req, res, grant.threadId, grant.language)
     const plugin = this.#toolPlugins().find((candidate) => candidate.manifest.id === pluginId)
     if (!pluginId || !plugin?.manifest.mcp) return sendJson(res, 404, { error: copyOf(agentToolsCopy).noTools })
+    const turnId = this.turnOf?.(grant.threadId) ?? null
     const instanceProject = isGlobal(plugin) ? null : grant.projectId
     let status: Awaited<ReturnType<PluginHost['ensureStarted']>>
     try {
       status = await this.#host.ensureStarted(instanceProject, pluginId)
     } catch (error) {
+      this.#noteListing(grant.threadId, pluginId, false)
       return sendJson(res, 503, { error: copyOf(agentToolsCopy).startFailed((error as Error).message) })
     }
     const target = status?.state === 'running' ? this.#host.acquire(instanceProject, pluginId) : undefined
     if (!target) {
+      this.#noteListing(grant.threadId, pluginId, false)
       return sendJson(res, 503, {
         error: copyOf(agentToolsCopy).notRunning(status?.reason ? copyOf(agentToolsCopy).reason(status.reason) : ''),
       })
     }
     const query = (req.url ?? '').includes('?') ? (req.url ?? '').slice((req.url ?? '').indexOf('?')) : ''
-    const turnId = this.turnOf?.(grant.threadId) ?? null
     const path = `${pluginBase(instanceProject, pluginId)}${plugin.manifest.mcp}`
     this.#loadTitles(pluginId, target, path, grant.projectId)
     const body = req.method === 'POST' ? await readBody(req) : undefined
     if (body === null) return sendJson(res, 413, { error: copyOf(agentToolsCopy).tooLarge })
     const listing = body !== undefined && isToolsList(body)
     const audiences = listing ? (this.audiencesOf?.(grant.threadId) ?? new Set<string>()) : null
+    if (listing) this.#noteListing(grant.threadId, pluginId, false)
+    const calls = toolCallsIn(body)
+    const call = calls.length === 1 && body?.toString('utf8').trimStart().startsWith('{') ? calls[0] : null
+    const complete =
+      turnId && call && this.onToolCall
+        ? await this.onToolCall(grant.threadId, turnId, `${pluginId}/${call.name}`, call.args)
+        : null
+    const receiptId = complete ? randomToken(16) : null
     proxyHttp(req, res, target, {
       path: `${path}${query}`,
-      dropHeaders: audiences ? ['authorization', 'accept-encoding'] : ['authorization'],
+      dropHeaders: audiences || receiptId ? ['authorization', 'accept-encoding'] : ['authorization'],
       ...(body ? { body } : {}),
-      ...(audiences ? { rewrite: (text: string, type: string) => filterToolsList(text, type, audiences) } : {}),
+      ...(audiences
+        ? {
+            rewrite: (text: string, type: string) => {
+              this.#noteListing(grant.threadId, pluginId, true)
+              return filterToolsList(text, type, audiences)
+            },
+          }
+        : {}),
       setHeaders: {
         [PLUGIN_PROJECT_HEADER]: grant.projectId,
         [AGENT_LANGUAGE_HEADER]: grant.language,
         [TURN_THREAD_HEADER]: grant.threadId,
+        ...(receiptId ? { [TOOL_WRITES_HEADER]: receiptId } : {}),
         ...(turnId ? { [TURN_ID_HEADER]: turnId } : {}),
       },
       onResponse: (response) => {
-        const calls = toolCallsIn(body)
         if (!turnId && !calls.length) return
-        watchToolMeta(response, ({ targets, cards, subjects }) => {
-          const { projectId, threadId } = grant
-          for (const { id, subject } of subjects) {
-            const call = calls.find((candidate) => candidate.id === id)
-            if (call) this.#subjects.remember(threadId, `${pluginId}/${call.name}`, call.args, subject)
-          }
-          if (!turnId) return
-          if (targets.length) this.onCreated?.({ projectId, threadId, turnId, targets })
-          for (const card of cards)
-            if (windowPlugin(card.window) === pluginId)
-              this.onCard?.({ projectId, threadId, turnId, plugin: pluginId, card })
-        })
+        const files = receiptId && decodeToolWrites(receiptId, response.headers[TOOL_WRITES_HEADER])
+        return watchToolMeta(
+          response,
+          ({ targets, cards, subjects }) => {
+            const { projectId, threadId } = grant
+            for (const { id, subject } of subjects) {
+              const call = calls.find((candidate) => candidate.id === id)
+              if (call) this.#subjects.remember(threadId, `${pluginId}/${call.name}`, call.args, subject, turnId)
+            }
+            if (!turnId) return
+            if (targets.length) this.onCreated?.({ projectId, threadId, turnId, targets })
+            for (const card of cards)
+              if (windowPlugin(card.window) === pluginId)
+                this.onCard?.({ projectId, threadId, turnId, plugin: pluginId, card })
+          },
+          call && complete && files ? { id: call.id, complete: () => complete(files) } : undefined,
+        )
       },
     })
   }

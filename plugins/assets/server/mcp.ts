@@ -1,4 +1,5 @@
 import {
+  ASSET_FILE_TOOL,
   ASSET_KIND_LABELS,
   ASSET_KINDS,
   type AssetKind,
@@ -7,7 +8,9 @@ import {
   localized,
   mediaClock,
   parseClock,
+  parseRemoteRef,
   projectViewLink,
+  remoteMachineLabel,
   TURN_THREAD_HEADER,
   withSubject,
 } from '@dfs/contracts'
@@ -22,10 +25,14 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AssetDetail, AssetItem, AssetList, AssetUsesResponse, CollectionName } from '../shared/api.ts'
 import { usingProjectText } from '../shared/project-text.ts'
+import { assetFileText } from './agent-text/asset-file.ts'
 import { mcpText } from './agent-text/mcp.ts'
+import { remoteText } from './agent-text/remote.ts'
+import { type AssetFileSource, assetFileTool, callAssetFile } from './asset-file.ts'
 import { isAssetKind } from './catalog.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { thumbnailTime } from './derive.ts'
+import type { RemoteAssets } from './remote-assets.ts'
 import { assetLink, callSave, namesSubject, SAVE_TO_LIBRARY, type SaveTools, saveTool } from './save-tool.ts'
 import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
 
@@ -63,7 +70,10 @@ export interface AssetTools {
   frames(id: string, times: readonly number[], width: number): Promise<LookedFrame[]>
   still(id: string, side: number): Promise<LookedFrame | null>
   transcribe(id: string, waitMs: number): Promise<TranscribeView | null>
+  unreadable?(id: string): Promise<string | null>
+  files?: AssetFileSource
   save: SaveTools
+  remote?: Pick<RemoteAssets, 'list' | 'get' | 'tool'>
 }
 
 export interface LookedFrame {
@@ -95,6 +105,7 @@ export function toolsFor(): Tool[] {
           favorite: { type: 'boolean', description: say().k100 },
           limit: { type: 'integer', minimum: 1, maximum: FIND_PAGE_MAX, description: say().k78(FIND_PAGE) },
           cursor: { type: 'string', description: say().k77 },
+          machine: { type: 'string', description: agentCopy(remoteText).machineParam },
         },
         additionalProperties: false,
       },
@@ -157,6 +168,7 @@ export function toolsFor(): Tool[] {
       annotations: { title: copyOf(toolTitlesCopy).viewAssetFrames, ...READ_ONLY },
     },
     transcribeTool(),
+    assetFileTool(),
     saveTool(),
   ]
 }
@@ -306,6 +318,8 @@ async function look(tools: AssetTools, fields: Record<string, unknown>): Promise
   const plan = lookPlan(fields, detail.duration, size.limit)
   if (!plan.ok) return errorResult(plan.error)
   const shots = await tools.frames(detail.id, plan.times, size.width)
+  const missing = shots.every((shot) => !shot.data) ? await unreadableResult(tools, detail) : null
+  if (missing) return missing
   const compressed = shots.some((shot) => shot.compressed)
   const head = [
     [detail.name, measureText(detail)].filter(Boolean).join(say().k47),
@@ -322,8 +336,15 @@ async function look(tools: AssetTools, fields: Record<string, unknown>): Promise
   return withSubject<CallToolResult>({ content }, detail.name)
 }
 
+async function unreadableResult(tools: AssetTools, detail: AssetDetail) {
+  const reason = await tools.unreadable?.(detail.id)
+  return reason ? errorResult(agentCopy(assetFileText).unreadable(detail.name, reason)) : null
+}
+
 async function lookStill(tools: AssetTools, detail: AssetDetail, size: LookSize): Promise<CallToolResult> {
   const shot = await tools.still(detail.id, size.width)
+  const missing = shot?.data ? null : await unreadableResult(tools, detail)
+  if (missing) return missing
   const head = [detail.name, copyOf(ASSET_KIND_LABELS)[detail.kind], shapeText(detail.width, detail.height)]
     .filter(Boolean)
     .join(say().k38)
@@ -447,7 +468,64 @@ function afterCursor(items: readonly AssetItem[], cursor: string) {
   return items.filter((item) => item.uploadedAt < at || (item.uploadedAt === at && item.id < id))
 }
 
+async function remoteLines(tools: AssetTools, fields: Record<string, unknown>, machine: string | null) {
+  if (!tools.remote) return { lines: [] as string[], found: false }
+  const query = typeof fields.query === 'string' && fields.query.trim() ? fields.query.trim() : null
+  const kind = isAssetKind(fields.kind) ? fields.kind : null
+  const { machines } = await tools.remote.list({ machine: null, query, kind })
+  const wanted = machine?.toLocaleLowerCase() ?? null
+  const named = (entry: (typeof machines)[number]) =>
+    [entry.name, remoteMachineLabel(entry, machines), entry.fingerprint ?? ''].map((name) => name.toLocaleLowerCase())
+  const chosen = machines.filter(
+    (entry) => wanted === null || named(entry).includes(wanted) || entry.machine === machine,
+  )
+  const remote = agentCopy(remoteText)
+  const lines = chosen.flatMap((entry) => [
+    '',
+    entry.online
+      ? remote.remoteSection(remoteMachineLabel(entry, machines), entry.total)
+      : remote.remoteOffline(remoteMachineLabel(entry, machines), entry.assets.length),
+    ...entry.assets.map((asset) =>
+      [
+        asset.ref,
+        asset.name.replace(/\s+/g, ' '),
+        copyOf(ASSET_KIND_LABELS)[asset.kind],
+        asset.duration === null ? null : mediaClock(asset.duration),
+        asset.width && asset.height ? `${asset.width}×${asset.height}` : null,
+      ]
+        .filter(Boolean)
+        .join(' | '),
+    ),
+  ])
+  return { lines, found: chosen.length > 0 }
+}
+
 async function find(
+  tools: AssetTools,
+  fields: Record<string, unknown>,
+  currentProject: string | null,
+): Promise<CallToolResult> {
+  const machine = typeof fields.machine === 'string' && fields.machine.trim() ? fields.machine.trim() : null
+  if (machine && machine !== 'this') {
+    const remote = await remoteLines(tools, fields, machine)
+    if (!remote.found) return errorResult(agentCopy(remoteText).noSuchMachine(machine))
+    return { content: [{ type: 'text', text: remote.lines.join('\n').trim() }] }
+  }
+  const local = await findLocal(tools, fields, currentProject)
+  if (machine === 'this' || local.isError || fields.cursor !== undefined) return local
+  const remote = await remoteLines(tools, fields, null)
+  if (!remote.lines.length) return local
+  const first = local.content[0]
+  return {
+    ...local,
+    content: [
+      first?.type === 'text' ? { ...first, text: [first.text, ...remote.lines].join('\n') } : first,
+      ...local.content.slice(1),
+    ].filter(Boolean) as CallToolResult['content'],
+  }
+}
+
+async function findLocal(
   tools: AssetTools,
   fields: Record<string, unknown>,
   currentProject: string | null,
@@ -531,6 +609,41 @@ function text(value: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
 }
 
+function remoteCall(tools: AssetTools, name: string, fields: Record<string, unknown>): Promise<CallToolResult> | null {
+  const idField = name === GET_ASSET ? fields.id : fields.asset_id
+  const ids = [
+    ...(typeof idField === 'string' ? [idField.trim()] : []),
+    ...(name === LOOK_AT_ASSET && Array.isArray(fields.asset_ids)
+      ? fields.asset_ids.filter((id): id is string => typeof id === 'string')
+      : []),
+  ]
+  const refs = ids.map((id) => parseRemoteRef(id))
+  if (!refs.some(Boolean)) return null
+  const remote = agentCopy(remoteText)
+  const first = refs.find(Boolean) as { machine: string; id: string }
+  if (refs.some((ref) => !ref || ref.machine !== first.machine) || ids.length > 1)
+    return Promise.resolve(errorResult(remote.oneMachine))
+  const ref = ids[0]
+  if (!tools.remote) return Promise.resolve(errorResult(remote.noMachine))
+  if (name === GET_ASSET)
+    return tools.remote
+      .get(ref)
+      .then((answer) =>
+        'error' in answer
+          ? errorResult(answer.error as string)
+          : text({ note: remote.doneOn(answer.name), ...(answer.result as { asset?: object }).asset, id: ref }),
+      )
+  if (name === LOOK_AT_ASSET || name === TRANSCRIBE_ASSET) {
+    const { asset_id: _id, asset_ids: _ids, ...rest } = fields
+    return tools.remote.tool(ref, name, rest)
+  }
+  if (name === ASSET_FILE_TOOL)
+    return tools.remote
+      .get(ref)
+      .then((answer) => errorResult(remote.originElsewhere('error' in answer ? first.machine : answer.name)))
+  return null
+}
+
 export async function callTool(
   tools: AssetTools,
   name: string,
@@ -540,6 +653,8 @@ export async function callTool(
 ): Promise<CallToolResult> {
   const fields = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
   if (name === FIND_ASSETS) return find(tools, fields, currentProject)
+  const remote = remoteCall(tools, name, fields)
+  if (remote) return remote
   if (name === GET_ASSET) {
     if (typeof fields.id !== 'string' || !fields.id.trim()) return errorResult(say().k3)
     const detail = await tools.detail(fields.id.trim())
@@ -554,6 +669,7 @@ export async function callTool(
   if (name === LOOK_AT_ASSET) return look(tools, fields)
   if (name === TRANSCRIBE_ASSET) return callTranscribe(tools, fields)
   if (name === SAVE_TO_LIBRARY) return callSave(tools.save, fields, currentProject, threadId)
+  if (name === ASSET_FILE_TOOL && tools.files) return callAssetFile(tools.files, fields, threadId)
   return errorResult(say().k1(name))
 }
 

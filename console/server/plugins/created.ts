@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http'
+import { Readable } from 'node:stream'
 import { cardOf, createdTargetsOf, type PluginCard, subjectOf, type ViewLinkTarget } from '@dfs/contracts'
 import type { ConsoleEvent } from '../../shared/api.ts'
 import type { AgentTools } from './agent-tools.ts'
@@ -85,10 +86,50 @@ export interface ToolResultMeta {
   subjects: ResultSubject[]
 }
 
-export function watchToolMeta(response: IncomingMessage, found: (meta: ToolResultMeta) => void) {
+interface TrackedCall {
+  id: string | number
+  complete: () => Promise<void>
+}
+
+function successful(messages: unknown[], id: string | number) {
+  const replies = messages.filter((m) => (m as { id?: unknown } | null)?.id === id)
+  const reply = replies[0] as { error?: unknown; result?: { isError?: unknown; content?: unknown } } | undefined
+  return replies.length === 1 && !reply?.error && !reply?.result?.isError && Array.isArray(reply?.result?.content)
+}
+
+async function* trackedBody(response: IncomingMessage, call: TrackedCall, inspect: (messages: unknown[]) => void) {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of response) {
+    size += chunk.length
+    if (size <= CREATED_BODY_LIMIT) chunks.push(chunk)
+    else {
+      yield* chunks
+      chunks.length = 0
+      yield chunk
+    }
+  }
+  if (size > CREATED_BODY_LIMIT) return
+  const messages = parsed(Buffer.concat(chunks).toString('utf8'))
+  if (successful(messages, call.id)) await call.complete()
+  inspect(messages)
+  yield* chunks
+}
+
+export function watchToolMeta(response: IncomingMessage, found: (meta: ToolResultMeta) => void, tracked?: TrackedCall) {
   if ((response.statusCode ?? 0) >= 400) return
-  const contentType = String(response.headers['content-type'] ?? '')
-  if (!/json|event-stream/i.test(contentType)) return
+  const contentType = String(response.headers['content-type'] ?? '').toLowerCase()
+  if (!/json|event-stream/.test(contentType)) return
+  const inspect = (messages: unknown[]) => {
+    const results = messages.flatMap(metaOfMessage)
+    const metas = results.map((entry) => entry.meta)
+    const targets = metas.flatMap(createdTargetsOf)
+    const cards = cardsOf(metas)
+    const subjects = subjectsOf(results)
+    if (targets.length || cards.length || subjects.length) found({ targets, cards, subjects })
+  }
+  if (tracked && response.statusCode === 200 && contentType.includes('json'))
+    return Readable.from(trackedBody(response, tracked, inspect), { objectMode: false })
   const chunks: Buffer[] = []
   let size = 0
   response.on('data', (chunk: Buffer) => {
@@ -97,12 +138,7 @@ export function watchToolMeta(response: IncomingMessage, found: (meta: ToolResul
   })
   response.on('end', () => {
     if (size > CREATED_BODY_LIMIT) return
-    const results = resultMetas(Buffer.concat(chunks).toString('utf8'), contentType)
-    const metas = results.map((entry) => entry.meta)
-    const targets = metas.flatMap(createdTargetsOf)
-    const cards = cardsOf(metas)
-    const subjects = subjectsOf(results)
-    if (targets.length || cards.length || subjects.length) found({ targets, cards, subjects })
+    inspect(messagesOf(Buffer.concat(chunks).toString('utf8'), contentType).flatMap(parsed))
   })
 }
 

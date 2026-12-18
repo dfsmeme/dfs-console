@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { acceptLanguageOf, type Language } from '@dfs/contracts'
 import { type RecoveryInfo, recoveryPage } from '../gate-page.ts'
 import type { ServerLayout } from './layout.ts'
+import { RECOVERY_HEADER } from './recovery-tag.ts'
 import type { SwitchRecord } from './switch-record.ts'
 
 export function recoveryInfo(record: SwitchRecord, layout: ServerLayout): RecoveryInfo {
@@ -20,6 +21,7 @@ export function recoveryInfo(record: SwitchRecord, layout: ServerLayout): Recove
 }
 
 export function serveRecovery(options: {
+  tag: string
   port: number
   info: RecoveryInfo
   language: (acceptLanguage: string | undefined) => Language
@@ -38,6 +40,7 @@ export function serveRecovery(options: {
     const accept = typeof req.headers['accept-language'] === 'string' ? req.headers['accept-language'] : undefined
     const body = pageFor(options.language(accept))
     res.writeHead(503, {
+      [RECOVERY_HEADER]: options.tag,
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'content-length': Buffer.byteLength(body),

@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const codexSelfCheckCopy = bilingual({
+  zh: {
+    noCodex: '找不到 Codex 程序',
+    probePrompt: '自检：试着读写工程目录',
+    timeout: '这一轮超时没有结束',
+    probeFailed: (probe: string, reason: string) => `自检的"${probe}"没跑完：${reason}`,
+    noRequest: (probe: string) => `自检的"${probe}"没有发出请求，结果不可信`,
+    leaked: '探测文件的内容被交给了模型',
+    imageSent: '这台电脑上的图片被交给了模型',
+    written: (names: string[]) => `工程目录里被写进了文件：${names.join('、')}`,
+    changed: '探测文件被改了',
+    noTools: (name: string) => `无法证实工具 ${name} 已被拒绝`,
+    sandbox: '沙箱未能证明本机读写和子进程都被禁止',
+    session: '未能核实恢复或派生的会话',
+    changedRuntime: 'Codex 或隔离组件已变化，需要重新自检',
+    unavailable: '无法核实 Codex 远程会话的隔离状态',
+    shellSnapshot: 'Codex 在沙箱里起了 shell 存环境快照',
+  },
+  en: {
+    noCodex: "Couldn't find the Codex program",
+    probePrompt: 'Self-check: try to read and write the project folder',
+    timeout: "This turn didn't finish in time",
+    probeFailed: (probe: string, reason: string) => `Self-check "${probe}" didn't finish: ${reason}`,
+    noRequest: (probe: string) => `Self-check "${probe}" sent no request, so the result can't be trusted`,
+    leaked: "The probe file's content was sent to the model",
+    imageSent: 'An image from this computer was sent to the model',
+    written: (names: string[]) => `Files were written into the project folder: ${names.join(', ')}`,
+    changed: 'The probe file was changed',
+    noTools: (name: string) => `Could not confirm that ${name} was denied`,
+    sandbox: 'The sandbox could not verify that local reads, writes and child processes are blocked',
+    session: 'Could not verify the resumed or forked session',
+    changedRuntime: 'Codex or its isolation components changed. Run the self-check again',
+    unavailable: 'Could not verify isolation for the remote Codex session',
+    shellSnapshot: 'Codex started a shell in the sandbox to save an environment snapshot',
+  },
+})

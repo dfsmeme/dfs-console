@@ -323,6 +323,7 @@ export function ProviderSettingsPanel({
       ? (['binaryPath', 'homePath', 'autoCompactWindow', 'updateChannel', 'launchArgs'] as const)
       : (['binaryPath', 'homePath', 'launchArgs'] as const)
   )
+    .filter((name) => !status?.codexTestLogin || name === 'binaryPath')
     .map((name) => settingOf(snapshot, id, name))
     .filter((setting): setting is SettingInfo => Boolean(setting))
   const environment = settingOf(snapshot, id, 'environment')

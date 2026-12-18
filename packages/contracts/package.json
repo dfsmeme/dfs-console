@@ -7,6 +7,8 @@
     ".": "./src/index.ts",
     "./plugin-page": "./src/plugin-page.ts",
     "./local-cache": "./src/local-cache.ts",
+    "./local-console": "./src/local-console.ts",
+    "./local-control": "./src/local-control.ts",
     "./desktop": "./src/desktop.ts",
     "./process": "./src/process.ts",
     "./uploads": "./src/uploads.ts",

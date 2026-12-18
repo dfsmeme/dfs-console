@@ -1,7 +1,11 @@
 import type { UploadBatchSummary, UploadSession } from '@dfs/contracts'
+import { UploadTarget } from '@dfs/contracts/uploads'
 import type { LocalItem, UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import { describe, expect, it } from 'vitest'
-import { statusOf, uploadDrafts } from './card-state'
+import { draftThreadKey, newAgentDraft } from '../agent-draft'
+import { deliveredHeldItem, statusOf, uploadDrafts, uploadToCancel } from './card-state'
+import { draftSnapshot, threadItems, threadSnapshot } from './center'
+import { ThreadSelection, threadChoices } from './thread-selection'
 
 const ME = 'dev#tab1'
 
@@ -51,6 +55,7 @@ function snapshot(patch: Partial<UploadSnapshot>): UploadSnapshot {
     target: { kind: 'thread', projectId: 'p1', threadKey: 't1', title: null },
   } as UploadBatchSummary
   return {
+    held: [],
     loaded: true,
     device: 'dev',
     batches: [batch],
@@ -94,13 +99,14 @@ describe('输入框上方文件卡片的状态', () => {
     expect(statusOf(item(), local({ sent: 100 }), ME).status).toBe('verifying')
   })
 
-  it('只列这个会话的、没传完的；记着浏览器能不能直接拿回原来的文件', () => {
+  it('只列这个会话还没交付的，记着浏览器能不能直接拿回原来的文件', () => {
     const drafts = uploadDrafts(
       snapshot({
         items: { b1: [item(), item({ id: 'u2', state: 'done' }), item({ id: 'u3', state: 'failed' })] },
         resumable: ['b1'],
       }),
       ['t1'],
+      () => 'finished',
     )
     expect(drafts).toEqual([
       {
@@ -122,4 +128,279 @@ describe('输入框上方文件卡片的状态', () => {
     expect(statusOf(expired, undefined, ME)).toEqual({ status: 'expired', sent: 0, error: null })
     expect(uploadDrafts(snapshot({ items: { b1: [expired] } }), ['t1'])).toMatchObject([{ status: 'expired' }])
   })
+})
+
+it('files kept while the project machine is unreachable show on the thread they were dropped in', () => {
+  const held = {
+    id: 'held-1',
+    target: { kind: 'thread' as const, projectId: 'remote~m~p', threadKey: 't1', title: null },
+  }
+  const drafts = uploadDrafts(
+    snapshot({
+      held: [held],
+      local: {
+        'held-1-0': local({
+          id: 'held-1-0',
+          batchId: 'held-1',
+          phase: 'retrying',
+          error: '连不上 剪辑电脑，文件还没传',
+        }),
+      },
+    }),
+    ['t1'],
+  )
+  expect(drafts.map((draft) => [draft.key, draft.status, draft.error])).toEqual([
+    ['held-1-0', 'problem', '连不上 剪辑电脑，文件还没传'],
+  ])
+  expect(
+    uploadDrafts(snapshot({ held: [held], local: { 'held-1-0': local({ id: 'held-1-0', batchId: 'held-1' }) } }), [
+      't2',
+    ]),
+  ).toEqual([])
+})
+
+describe('普通和委托会话等素材卡片就绪才发消息', () => {
+  it('已完成的上传仍需取卡，交付或移除后才解锁', () => {
+    const done = item({ state: 'done', assetId: 'asset' })
+    const data = snapshot({ items: { b1: [done] } })
+    expect(
+      uploadDrafts(
+        data,
+        ['t1'],
+        () => 'pending',
+        () => false,
+      ),
+    ).toEqual([])
+    expect(uploadDrafts(data, ['t1'])).toMatchObject([{ key: done.id, batchId: 'b1', attachment: 'waiting' }])
+    expect(uploadDrafts(data, ['t1'], () => 'finished')).toEqual([])
+    expect(uploadDrafts(data, ['other'], () => 'pending')).toEqual([])
+    expect(uploadDrafts(data, ['t1'], () => 'failed')).toMatchObject([{ attachment: 'failed' }])
+  })
+  it('旧批迟到的完成明细不能盖掉换批后同编号的正在传输行', () => {
+    const data = snapshot({})
+    const current = { ...data.batches[0], id: 'b2' }
+    const old = item({ state: 'done', assetId: 'old' })
+    const mixed = {
+      ...data,
+      batches: [current, ...data.batches],
+      items: { b1: [old] },
+      local: { u1: local({ batchId: 'b2' }) },
+    }
+    const selected = (batch: string | null, id: string) => batch === 'b2' && id === 'u1'
+    expect(uploadDrafts(mixed, ['t1'], () => 'pending', selected)).toMatchObject([
+      { key: 'u1', batchId: 'b2', status: 'sending' },
+    ])
+  })
+
+  it('明细暂缺时保留桌面明确报告的失败，完成明细优先', () => {
+    const data = snapshot({ local: { u1: local({ phase: 'failed', error: '文件已变更' }) } })
+    expect(uploadDrafts(data, ['t1'])).toMatchObject([{ key: 'u1', batchId: 'b1', attachment: 'failed' }])
+    const done = item({ state: 'done', assetId: 'asset' })
+    expect(uploadDrafts({ ...data, items: { b1: [done] } }, ['t1'], () => 'pending')).toMatchObject([
+      { attachment: 'waiting' },
+    ])
+  })
+
+  it('缺少素材引用或上传失败时保留可移除的失败项', () => {
+    for (const state of ['done', 'failed'] as const) {
+      const data = snapshot({ items: { b1: [item({ state })] } })
+      expect(uploadDrafts(data, ['t1'], () => 'pending')).toMatchObject([{ attachment: 'failed' }])
+    }
+  })
+})
+
+describe('委托附件只归属提交它的那份草稿', () => {
+  const stamp = 'a'.repeat(64)
+
+  it('草稿切回或复核沿用原批次，授权变化、建成会话或同会话下一轮都不沿用', () => {
+    const first = newAgentDraft()
+    const key = draftThreadKey(first, stamp)
+    expect(UploadTarget.safeParse({ kind: 'thread', threadKey: key, projectId: 'p1', title: null }).success).toBe(true)
+    expect(draftThreadKey({ ...first, text: 'new' }, stamp)).toBe(key)
+    expect(draftThreadKey(first, null)).toBe('')
+    expect(draftThreadKey(first, 'b'.repeat(64))).not.toBe(key)
+    const second = newAgentDraft(first.session)
+    const third = newAgentDraft(first.session)
+    expect(new Set([key, draftThreadKey(second, stamp), draftThreadKey(third, stamp)]).size).toBe(3)
+  })
+
+  it('移除后已发纯文字，旧上传无论仍在等取消还是先完成，都不占用下一轮或参与取卡', () => {
+    const first = newAgentDraft()
+    const oldKey = draftThreadKey(first, stamp)
+    const next = newAgentDraft(first.session)
+    const newKey = draftThreadKey(next, stamp)
+    const batch = (id: string, threadKey: string) =>
+      ({
+        id,
+        deviceId: 'dev',
+        target: { kind: 'thread', projectId: 'p1', threadKey, title: null },
+      }) as UploadBatchSummary
+    const batches = [batch('old', oldKey), batch('new', newKey)]
+    const fresh = item({ batchId: 'new', id: 'new-file', state: 'done', assetId: 'new-asset' })
+    for (const state of ['uploading', 'done'] as const) {
+      const old = item({ batchId: 'old', id: 'removed', state, assetId: state === 'done' ? 'old-asset' : null })
+      const stale = snapshot({
+        batches,
+        items: { old: [old] },
+        local: { removed: local({ batchId: 'old', id: 'removed' }) },
+      })
+      expect(uploadDrafts(stale, [newKey], () => 'pending')).toEqual([])
+      expect(threadItems(stale, [newKey])).toEqual([])
+      const mixed = { ...stale, items: { ...stale.items, new: [fresh] } }
+      expect(uploadDrafts(mixed, [newKey], () => 'pending')).toMatchObject([{ key: fresh.id }])
+      expect(threadItems(mixed, [newKey])).toEqual([fresh])
+    }
+  })
+})
+
+it('普通远程与委托草稿只从当前设备和同项目同代批次取卡，缺设备或授权时不采信快照', () => {
+  const target = { kind: 'thread', projectId: 'p1', threadKey: 't1', title: null, grantGeneration: 2 }
+  const batch = { id: 'b1', deviceId: 'dev', target } as UploadBatchSummary
+  const data = snapshot({ batches: [batch], items: { b1: [item()] } })
+  const current = 'remote~peer~p1'
+  expect(threadItems(draftSnapshot(data, current, 2), ['t1'])).toHaveLength(1)
+  expect(threadItems(draftSnapshot(data, current, 1), ['t1'])).toEqual([])
+  expect(threadItems(draftSnapshot(data, current), ['t1'])).toEqual([])
+  expect(threadItems(draftSnapshot(data, 'remote~peer~other', 2), ['t1'])).toEqual([])
+  for (const device of [null, 'other', ''])
+    expect(threadItems(draftSnapshot({ ...data, device }, current, 2), ['t1'])).toEqual([])
+  expect(threadItems(draftSnapshot(data, current, 2), ['old'])).toEqual([])
+  expect(threadItems(draftSnapshot(snapshot({ items: data.items }), 'p1'), ['t1'])).toHaveLength(1)
+})
+
+it('远程新对话只认本代的批次和明细，不收旧批名下的行和缺少授权的临时批', () => {
+  const projectId = 'remote~peer_one~p1'
+  const threadKey = `new:${projectId}`
+  const target = { kind: 'thread' as const, projectId, threadKey, title: null }
+  const batch = (id: string, grantGeneration?: number) =>
+    ({ id, deviceId: 'dev', target: { ...target, grantGeneration } }) as UploadBatchSummary
+  const fresh = item({ batchId: 'fresh', id: 'new', state: 'done', assetId: 'chosen' })
+  const old = item({ batchId: 'old', id: 'old', state: 'done', assetId: 'stale' })
+  const data = snapshot({
+    batches: [batch('old', 1), batch('fresh', 2), batch('unknown')],
+    held: [
+      { id: 'held-old', target: { ...target, grantGeneration: 1 } },
+      { id: 'held-unknown', target },
+    ],
+    items: { fresh: [fresh, old], old: [old], unknown: [item({ batchId: 'unknown' })] },
+    local: { old: local({ batchId: 'old' }), held: local({ batchId: 'held-old' }) },
+  })
+  const current = threadSnapshot(data, projectId, 2)
+  expect(threadItems(current, [threadKey])).toEqual([fresh])
+  expect(uploadDrafts(current, [threadKey])).toMatchObject([{ key: 'new', attachment: 'waiting' }])
+  expect(current.held).toEqual([])
+  expect(threadSnapshot(data, 'p1')).toBe(data)
+  expect(threadItems(threadSnapshot(data, 'remote~peer_two~p1', 2), [threadKey])).toEqual([])
+})
+
+it('其他页先读到完成条目时，缺标识的新批次不能当作旧批取卡', () => {
+  const target = { kind: 'thread-selection', projectId: 'p1', threadKey: 't1', title: null }
+  const batch = { id: 'b1', deviceId: 'dev', target } as UploadBatchSummary
+  const done = item({ state: 'done', assetId: 'asset' })
+  const data = snapshot({ batches: [batch], items: { b1: [done] } })
+  expect(threadItems(data, ['t1'])).toEqual([])
+  expect(uploadDrafts(data, ['t1'])).toEqual([])
+  const legacy = { ...batch, target: { ...target, kind: 'thread' } }
+  expect(threadItems({ ...data, batches: [legacy] }, ['t1'])).toEqual([done])
+})
+
+it.each(['thread', 'thread-selection'])(
+  '%s 回执前按目标与明细序号认领，缺项不移位，其他会话与已换批的明细不参与',
+  (kind) => {
+    const selectionIds = ['a'.repeat(32), 'b'.repeat(32)]
+    const target = UploadTarget.parse({ kind: 'thread', projectId: 'p1', threadKey: 't1', title: null, selectionIds })
+    const batch = { id: 'b1', deviceId: 'dev', target: { ...target, kind } } as UploadBatchSummary
+    const data = snapshot({
+      batches: [batch],
+      items: { b1: [item({ ordinal: 1 }), item({ batchId: 'moved' })] },
+    })
+    const choices = threadChoices(data, ['t1'])
+    expect(choices).toEqual(new Map([['b1:u1', selectionIds[1]]]))
+    expect(threadChoices(data, ['t2']).size).toBe(0)
+    const files = new ThreadSelection()
+    files.remove('p1', null, selectionIds[1])
+    expect(files.includes('p1', ['t1'], 'b1', 'u1', choices.get('b1:u1'))).toBe(false)
+    expect(files.includes('p1', ['t1'], 'b1', 'u2', selectionIds[0])).toBe(true)
+    expect(files.includes('p1', ['t1'], 'b2', 'u1', 'new')).toBe(true)
+    expect(files.includes('p1', ['t1'], 'legacy', 'u1')).toBe(true)
+  },
+)
+
+it('暂存重试被拒后按原选择移除一件，另一件仍在，正式批的同名附件不取消', () => {
+  const selectionIds = ['a'.repeat(32), 'b'.repeat(32)]
+  const target = { kind: 'thread' as const, projectId: 'p1', threadKey: 't1', title: null, selectionIds }
+  const batchId = 'held-1'
+  const failed = (id: string, selectionId: string) =>
+    local({ id, batchId, phase: 'failed', error: 'bad-args', selectionId })
+  const data = snapshot({
+    held: [{ id: batchId, target }],
+    local: { a: failed('a', selectionIds[0]), b: failed('b', selectionIds[1]) },
+    items: { b1: [item({ state: 'done', assetId: 'asset' })] },
+  })
+  const choices = threadChoices(data, ['t1'])
+  expect(choices).toEqual(
+    new Map([
+      ['held-1:a', selectionIds[0]],
+      ['held-1:b', selectionIds[1]],
+    ]),
+  )
+  expect(threadChoices(data, ['t2']).size).toBe(0)
+  const files = new ThreadSelection()
+  const drafts = () =>
+    uploadDrafts(data, ['t1'], undefined, (batch, id) =>
+      files.includes('p1', ['t1'], batch, id, choices.get(`${batch}:${id}`)),
+    )
+  const [first, second, done] = drafts()
+  expect(first.attachment).toBe('failed')
+  const choice = choices.get('held-1:a')
+  expect(uploadToCancel(data, first)).toBeNull()
+  expect(uploadToCancel(data, first, selectionIds[1])).toBeNull()
+  expect(uploadToCancel(data, first, choice)).toEqual({ batchId, itemId: 'a' })
+  expect(uploadToCancel(data, done, choice)).toBeNull()
+  expect(uploadToCancel({ ...data, held: [] }, first, choice)).toBeNull()
+  expect(uploadToCancel({ ...data, local: { a: { ...data.local.a, batchId: 'b1' } } }, first, choice)).toBeNull()
+  files.remove('p1', null, selectionIds[0])
+  expect(drafts()).toEqual([second, done])
+})
+
+it('正式批交卡只清理本设备同代、同会话、同选择的暂存行，不按同名或上传编号认领', () => {
+  const project = 'remote~peer_one~p1'
+  const original = 'a'.repeat(32)
+  const kept = 'b'.repeat(32)
+  const target = {
+    kind: 'thread' as const,
+    projectId: project,
+    threadKey: 't1',
+    title: null,
+    grantGeneration: 3,
+    selectionIds: [original, kept],
+  }
+  const batchId = 'held-1'
+  const data = snapshot({
+    batches: [
+      {
+        id: 'b1',
+        deviceId: 'dev',
+        target: { ...target, projectId: 'p1', kind: 'thread-selection' },
+      } as UploadBatchSummary,
+    ],
+    items: { b1: [item({ state: 'done', assetId: 'asset', ordinal: 1 })] },
+    held: [{ id: batchId, target }],
+    local: {
+      a: local({ batchId, id: 'a', phase: 'failed', selectionId: original }),
+      b: local({ batchId, id: 'b', phase: 'failed', selectionId: kept }),
+    },
+  })
+  const upload = { batchId: 'b1', id: 'u1', selectionId: kept }
+  const find = (patch: Partial<UploadSnapshot> = {}) =>
+    deliveredHeldItem(threadSnapshot({ ...data, ...patch }, project, 3), upload)
+  expect(find()).toEqual({ batchId, itemId: 'b' })
+  expect(find({ device: 'other' })).toBeNull()
+  expect(find({ items: { b1: [item({ state: 'done', assetId: 'asset', ordinal: 0 })] } })).toBeNull()
+  expect(find({ items: { b1: [item({ ordinal: 1 })] } })).toBeNull()
+  expect(find({ local: { a: data.local.a } })).toBeNull()
+  for (const patch of [{ threadKey: 'other' }, { grantGeneration: 4 }, { projectId: 'remote~other~p1' }])
+    expect(find({ held: [{ id: batchId, target: { ...target, ...patch } }] })).toBeNull()
+  expect(deliveredHeldItem(data, { ...upload, selectionId: undefined })).toBeNull()
+  expect(deliveredHeldItem(data, { ...upload, batchId: 'earlier' })).toBeNull()
 })

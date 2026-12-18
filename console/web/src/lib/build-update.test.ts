@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CONSOLE_API_VERSION } from '../../../shared/build'
 import { isCompatible, isNewBuild, mayReloadFor, pageBuildOf, pagePluginsOf, RELOADED_FOR_KEY } from './build-update'
 
 function docWith(content: string | null, plugins: string | null = null) {
@@ -49,6 +50,21 @@ describe('build update', () => {
     expect(isCompatible(page, { console: 2, plugins: { assets: 1, editor: 1 } })).toBe(false)
     expect(isCompatible(page, { console: 1, plugins: { assets: 2, editor: 1 } })).toBe(false)
     expect(isCompatible(page, { console: 1, plugins: { assets: 1 } })).toBe(false)
+  })
+
+  it('requires a refresh in both directions when stops change from thread to turn targets', () => {
+    const legacy = { console: 1, plugins: { assets: 1 } }
+    const current = { console: CONSOLE_API_VERSION, plugins: legacy.plugins }
+    expect(isCompatible(legacy, current)).toBe(false)
+    expect(isCompatible(current, legacy)).toBe(false)
+  })
+
+  it('普通会话改用逐件标识后，第二版页面和新工作台互不兼容', () => {
+    const old = { console: 2, plugins: { assets: 2 } }
+    const current = { console: CONSOLE_API_VERSION, plugins: old.plugins }
+    expect(CONSOLE_API_VERSION).toBeGreaterThan(2)
+    expect(isCompatible(old, current)).toBe(false)
+    expect(isCompatible(current, old)).toBe(false)
   })
 
   it('reloads by itself only once for the same served version', () => {

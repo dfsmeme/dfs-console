@@ -31,13 +31,21 @@
     "zh": "cbd91a8260e5eccc",
     "en": "52e9f4d27df356ba"
   },
+  "server/agent-text/remote/bridge.ts": {
+    "zh": "a6ac19d67ad0241c",
+    "en": "1c1603dc52e9bbc4"
+  },
+  "server/agent-text/threads/asset-cards.ts": {
+    "zh": "1d5798018eea3f96",
+    "en": "c868c8348a273f06"
+  },
   "server/agent-text/threads/conversations.ts": {
     "zh": "8487487b928e2743",
     "en": "d0cb0483c5d4b1ee"
   },
   "server/agent-text/threads/instructions.ts": {
-    "zh": "5d517db5e1ab48a8",
-    "en": "03f507f07c75d653"
+    "zh": "acd40486cba5c1b6",
+    "en": "ad09119db6c04495"
   },
   "server/agent-text/titles/titles.ts": {
     "zh": "2f4e42220a86d75f",
@@ -48,7 +56,7 @@
     "en": "0f7372cc61ce2e60"
   },
   "web/src/agent-text/lib/uploads-library.ts": {
-    "zh": "19868f1cbf5899ec",
-    "en": "51060e9f0329d519"
+    "zh": "2b8632a19acd1073",
+    "en": "528cf3fcb481ca30"
   }
 }

@@ -1,7 +1,7 @@
-import { refHandoffId } from '@dfs/contracts'
+import { assetSource, refHandoffId } from '@dfs/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addHandoff } from '../handoff'
-import { fallbackCard, libraryCard, libraryUrl } from './library'
+import { fallbackCard, libraryCard, libraryUrl, remoteLibraryCard } from './library'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -15,7 +15,7 @@ describe('上传完的交接卡片', () => {
     const card = { title: '素材 · 录屏 01.mp4', text: '素材库里的素材「录屏 01.mp4」', handoff: 'asset-ast1' }
     const fetchMock = vi.fn(async (_url: string) => Response.json({ card }))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await libraryCard('ast1', 'prj1')).toEqual(card)
+    expect(await libraryCard('ast1', 'prj1')).toEqual({ source: assetSource('ast1'), ...card })
     expect(fetchMock.mock.calls[0]?.[0]).toBe(libraryUrl('api/assets/ast1/card?project=prj1&lang=zh'))
   })
 
@@ -28,8 +28,24 @@ describe('上传完的交接卡片', () => {
     const uploaded = fallbackCard('ast1', '录屏 01.mp4')
     expect(uploaded.text).toContain('ast1')
     expect(uploaded.handoff).toBe(refHandoffId('asset', 'ast1'))
+    expect(uploaded.source).toEqual(assetSource('ast1'))
+    expect(uploaded.text).toContain('`assets/transcribe_asset`')
     const draft = { key: 'k1', ...uploaded, images: [], pick: null, draft: '' }
     const fromLibrary = { ...draft, key: 'k2', text: '素材库里的素材' }
     expect(addHandoff([draft], fromLibrary)).toEqual([fromLibrary])
   })
+})
+
+it('普通远程取卡携带批次原代次，被拒或无法核实时不能拿旧编号拼卡', async () => {
+  const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ refused: true }))
+  vi.stubGlobal('fetch', request)
+  const card = () => remoteLibraryCard('remote~peer_one~p', 'ast_a', 'a.wav', 'A', 3)
+  expect(await card()).toBeNull()
+  expect(request.mock.calls[0]?.[1].headers).toEqual({ 'x-dfs-upload-grant': '3' })
+  request.mockResolvedValueOnce(Response.json({ card: null }))
+  expect(await card()).toBeNull()
+  request.mockRejectedValueOnce(new Error('offline'))
+  expect(await card()).toBeNull()
+  request.mockResolvedValueOnce(Response.json({ card: { text: 'Asset ID: ast_a', title: 'A', handoff: 'asset-A' } }))
+  expect((await card())?.text).toContain('Asset ID: remote~peer_one~ast_a')
 })

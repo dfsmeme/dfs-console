@@ -1,14 +1,14 @@
 import { localized } from '@dfs/contracts'
+import { DESKTOP_BRIDGE, type DesktopBridge } from '@dfs/contracts/desktop'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Switch } from '@dfs/ui/components/ui/switch'
 import { cn } from '@dfs/ui/lib/utils'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTheme } from '@/components/theme-provider'
-import { api } from '@/lib/api'
 import { disableNotify, enableNotify, NOTIFY_DENIED, NOTIFY_DISMISSED, useNotifyState } from '@/lib/notify'
 import { DEFAULT_THEME, isTheme, THEME_OPTIONS } from '@/lib/theme'
-import type { DesktopInfo, SettingsSnapshot } from '../../../../shared/api'
+import type { SettingsSnapshot } from '../../../../shared/api'
 import { CONSOLE_SETTINGS } from '../../../../shared/api'
 import { generalSettingsCopy } from '../../copy/components/settings/general-settings'
 import { useCopy } from '../../lib/language'
@@ -128,52 +128,6 @@ function NotifyRow() {
   )
 }
 
-function DesktopRoleRow() {
-  const copy = useCopy(generalSettingsCopy)
-
-  const [desktop, setDesktop] = useState(false)
-  const [state, setState] = useState<{ kind: 'idle' | 'asked' } | { kind: 'failed'; error: string }>({ kind: 'idle' })
-  useEffect(() => {
-    let live = true
-    api<DesktopInfo>('/api/desktop')
-      .then((info) => {
-        if (live) setDesktop(info.desktop)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [])
-  if (!desktop) return null
-  const ask = () => {
-    api('/api/desktop/switch-to-client', { method: 'POST' })
-      .then(() => setState({ kind: 'asked' }))
-      .catch((error: Error) => setState({ kind: 'failed', error: error.message }))
-  }
-  return (
-    <SettingsSection title={copy.thisComputer}>
-      <SettingsRow
-        data-setting="desktop-role"
-        title={copy.role}
-        status={
-          state.kind === 'asked' ? (
-            <p>{copy.confirmShown}</p>
-          ) : state.kind === 'failed' ? (
-            <p role="alert" className="text-destructive-foreground">
-              {state.error}
-            </p>
-          ) : null
-        }
-        control={
-          <Button variant="outline" size="sm" onClick={ask} data-desktop-switch-client>
-            {copy.toClient}
-          </Button>
-        }
-      />
-    </SettingsSection>
-  )
-}
-
 export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot }) {
   const copy = useCopy(generalSettingsCopy)
 
@@ -181,12 +135,29 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
   const newProjectsDir = find(CONSOLE_SETTINGS.newProjectsDir)
   const language = find(CONSOLE_SETTINGS.language)
   const autoTitles = find(CONSOLE_SETTINGS.autoTitles)
+  const machineName = find(CONSOLE_SETTINGS.machineName)
+  const openConnections = (globalThis as { [DESKTOP_BRIDGE]?: DesktopBridge })[DESKTOP_BRIDGE]?.openConnections
   return (
     <>
       <SettingsSection title={copy.appearance}>
         {language ? <SettingFieldRow setting={language} /> : null}
         <ThemeRow />
       </SettingsSection>
+      {machineName || openConnections ? (
+        <SettingsSection title={copy.thisComputer}>
+          {machineName ? <SettingFieldRow setting={machineName} /> : null}
+          {openConnections ? (
+            <SettingsRow
+              title={copy.paired}
+              control={
+                <Button variant="outline" size="sm" onClick={() => void openConnections()}>
+                  {copy.connections}
+                </Button>
+              }
+            />
+          ) : null}
+        </SettingsSection>
+      ) : null}
       <SettingsSection title={copy.notifications}>
         <NotifyRow />
       </SettingsSection>
@@ -199,7 +170,6 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
           <SettingFieldRow setting={newProjectsDir} />
         </SettingsSection>
       ) : null}
-      <DesktopRoleRow />
     </>
   )
 }

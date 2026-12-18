@@ -169,12 +169,13 @@ function textOf(result: Awaited<ReturnType<typeof callTool>>) {
 }
 
 describe('给助手的工具', () => {
-  it('四个只读工具', () => {
+  it('五个只读工具', () => {
     expect(toolsFor().map((tool) => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
       [FIND_ASSETS, true],
       [GET_ASSET, true],
       [LOOK_AT_ASSET, true],
       [TRANSCRIBE_ASSET, true],
+      ['get_asset_file', true],
       [SAVE_TO_LIBRARY, false],
     ])
   })
@@ -215,6 +216,17 @@ describe('给助手的工具', () => {
     expect((await callTool(tools(), LOOK_AT_ASSET, { asset_id: 'ast_x' }, null)).isError).toBe(true)
     expect((await callTool(tools(), LOOK_AT_ASSET, { asset_id: item.id, size: 'huge' }, null)).isError).toBe(true)
     expect(textOf(await callTool(tools(), LOOK_AT_ASSET, { asset_id: voice.id }, null))).toContain('没有能看的画面')
+  })
+
+  it('一张都没取到、原件又读不到时，说清是读不到原件', async () => {
+    const lost = {
+      ...tools(),
+      frames: async (_id: string, times: number[]) => times.map((at) => ({ at, data: null, compressed: false })),
+      unreadable: async () => 'ENOENT',
+    }
+    const result = await callTool(lost, LOOK_AT_ASSET, { asset_id: item.id, times: [1] }, null)
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toMatch(/^读不到「r01\.mov」的原件（ENOENT）/)
   })
 
   it('看图片：一张按长边缩的小图，前一行写名字、宽×高、横竖', async () => {

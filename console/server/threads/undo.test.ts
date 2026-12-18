@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type TurnUndoReport, TurnUndoReport as TurnUndoReportSchema } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ThreadSummary, TurnChanges, TurnPatch, UndoResponse } from '../../shared/api.ts'
+import {
+  DEFAULT_MODEL_TRAITS,
+  type ThreadSummary,
+  type TurnChanges,
+  type TurnPatch,
+  type UndoResponse,
+} from '../../shared/api.ts'
+import { Checkpoints } from '../checkpoints/checkpoints.ts'
 import { issuePairingCode } from '../pairing-codes.ts'
 import type { PluginTurnReport, PluginTurnSource } from '../plugins/turn-undo.ts'
 import {
@@ -138,6 +145,30 @@ async function nextTurn(threadId: string, text: string) {
 }
 
 describe('看改动、撤销', () => {
+  it('Antigravity 未收尾的轮次恢复后缺少写入证据，默认撤销保留普通文件', async () => {
+    const { id: threadId } = c.conversations.store.create({
+      projectId,
+      provider: 'antigravity',
+      model: 'gemini-4-carbon',
+      traits: DEFAULT_MODEL_TRAITS,
+      permissionMode: 'supervised',
+      title: 'test',
+      providerSessionId: null,
+    })
+    const turnId = 'turn_interrupted'
+    c.conversations.store.append(threadId, { kind: 'turn', itemId: turnId, turnId, data: { type: 'started' } })
+    const previous = new Checkpoints({ db: c.db, dir: join(c.dataDir, 'checkpoints') })
+    await previous.begin({ projectId, threadId, turnId, workTree: repo })
+    writeText(join(repo, 'added.txt'), 'mine')
+    previous.cancel(turnId)
+    c.conversations.recover()
+    await until(() => events(threadId).some((event) => event.kind === 'turn' && event.data.type === 'changes'))
+    const response = await post(`/api/turns/${turnId}/undo`)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ ok: true, paths: [], kept: ['added.txt'] })
+    expect(read('added.txt')).toBe('mine')
+  })
+
   it('一轮结束后记下改了哪些文件，能看补丁；撤销后文件复原、会话里留一条记录', async () => {
     const { thread, session } = await startThread()
     const turnId = await agentTurn(session, thread.id, {

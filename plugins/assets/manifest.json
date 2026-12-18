@@ -1,6 +1,6 @@
 {
   "id": "assets",
-  "apiVersion": 1,
+  "apiVersion": 3,
   "name": {
     "zh": "素材",
     "en": "Assets"
@@ -37,6 +37,7 @@
   "work": "api/work",
   "view": "",
   "mcp": "mcp",
+  "remoteRead": "api/remote-read",
   "storage": {
     "path": "api/storage"
   },

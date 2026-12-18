@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { existsSync, constants as fsConstants } from 'node:fs'
+import { access, readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import path from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -16,6 +16,7 @@ import {
   PLUGIN_SETTINGS_ENV,
   PLUGIN_STORAGE_ENV,
   PLUGIN_TOKEN_ENV,
+  peerScopeOf,
   readPluginSettings,
   type SettingDeclaration,
   setAmbientLanguage,
@@ -55,18 +56,20 @@ import { Importer } from './importer.ts'
 import { Ingest } from './ingest.ts'
 import { KnownFiles } from './known-files.ts'
 import { LIST_LIMIT, Library } from './library.ts'
-import { createMcpHandler } from './mcp.ts'
+import { type AssetTools, createMcpHandler } from './mcp.ts'
 import { PLUGIN } from './plugin.ts'
 import { mimeOf } from './probe.ts'
 import { assetsProjectDelete } from './project-delete.ts'
 import { ProjectNames } from './projects.ts'
+import { answerRemoteRead, RemoteAssets } from './remote-assets.ts'
+import { RemotePreviews } from './remote-preview.ts'
 import { storeRender } from './renders.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { STORAGE_MOVING, StorageGate } from './storage.ts'
 import { STALE_PART_MS, sweepStaleParts } from './take-file.ts'
 import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
-import { drain, LOCAL_DEVICE, Uploads } from './uploads.ts'
+import { drain, LOCAL_DEVICE, UPLOAD_GONE, Uploads } from './uploads.ts'
 import { AssetUses } from './uses.ts'
 
 const writes = new WriteGuard({ name: 'assets', api: PLUGIN_API_VERSION })
@@ -76,6 +79,7 @@ const USAGE = (): string => copyOf(mainCopy).usage
 const MCP_PATH = 'mcp'
 const UPLOAD_ROUTE = /^\/api\/uploads\/([^/]+)$/
 const FILE_ROUTE = /^\/api\/assets\/([^/]+)\/(file|preview|thumbnail|frame)$/
+const REMOTE_PREVIEW_ROUTE = /^\/api\/remote-assets\/([^/]+)\/([^/]+)\/preview-file$/
 
 const { values } = parseArgs({
   options: { port: { type: 'string' }, base: { type: 'string' }, storage: { type: 'string' } },
@@ -151,7 +155,7 @@ const uploads = new Uploads({ db, gate, ingest, onEvent: (event) => events.publi
 const work = new WorkTracker()
 work.add(() => {
   const kinds: PluginWorkKind[] = []
-  if (uploads.receivedWithin(MAINTENANCE_UPLOAD_MS)) kinds.push('upload')
+  if (uploads.hasUploadWork(MAINTENANCE_UPLOAD_MS)) kinds.push('upload')
   const transcribing = transcriber.busy
   if (transcribing) kinds.push(transcribing)
   if (importer.running || gate.tasks.length) kinds.push('write')
@@ -224,73 +228,107 @@ const handleApi = getRequestListener(
         request,
       ),
     onTurnStopped: (threadId) => collector.turnStopped(threadId),
+    remote: {
+      answer: (body) =>
+        answerRemoteRead(
+          {
+            library,
+            tools: assetTools,
+            preview: (record, machine, offset) => remotePreviews.chunk(record, machine, offset),
+            thumbnail: async (record) => {
+              const small = await derived.smallThumbnail(record)
+              if (small) return small
+              const full = derived.thumbnailFile(record)
+              return existsSync(full) ? full : null
+            },
+          },
+          body,
+        ),
+      list: (filter) => remoteAssets.list(filter),
+      thumb: (machine, id) => remoteAssets.thumb(machine, id),
+      preview: (machine, id, duration) => remoteAssets.preview(machine, id, duration),
+    },
     storeRender: (projectId, request) =>
       storeRender({ gate, ingest, known, library, briefOf: (id) => catalog.briefOf(id) }, projectId, request),
   }).fetch,
 )
 
+const remoteAssets = new RemoteAssets(hostClient, cacheDir)
+const remotePreviews = new RemotePreviews({ cacheDir, source: (record) => gate.path(record.fileKey) })
+
+const assetTools: AssetTools = {
+  find: (filter) =>
+    catalog.list(
+      {
+        project: filter.project,
+        kind: filter.kind,
+        query: filter.query,
+        collection: filter.collection,
+        favorite: filter.favorites,
+        limit: LIST_LIMIT,
+      },
+      null,
+    ),
+  collections: () => library.collections.list(),
+  detail: (id) => catalog.detail(id),
+  uses: (id) => uses.view([id]),
+  frames: async (id, times, width) => {
+    const record = library.get(id)
+    if (!record) return []
+    return Promise.all(
+      times.map(async (at) => {
+        const frame = await frames.frame(record, at, width)
+        if (!frame) return { at, data: null, compressed: false }
+        const data = await readFile(frame.file).catch(() => null)
+        return { at: frame.at, data: data ? data.toString('base64') : null, compressed: frame.compressed }
+      }),
+    )
+  },
+  still: async (id, side) => {
+    const record = library.get(id)
+    const still = record ? await frames.still(record, side) : null
+    if (!still) return null
+    const data = await readFile(still.file).catch(() => null)
+    return data ? { at: 0, data: data.toString('base64'), compressed: still.compressed } : null
+  },
+  transcribe: async (id, waitMs) => {
+    const record = library.get(id)
+    return record ? transcriber.view(record, waitMs) : null
+  },
+  files: {
+    cacheDir,
+    record: (id) => {
+      const record = library.get(id)
+      return record ? { id: record.id, name: record.name, source: gate.path(record.fileKey) } : null
+    },
+  },
+  unreadable: async (id) => {
+    const record = library.get(id)
+    if (!record) return null
+    return access(gate.path(record.fileKey), fsConstants.R_OK).then(
+      () => null,
+      (error: NodeJS.ErrnoException) => error.code ?? error.message,
+    )
+  },
+  save: {
+    inWorktree: async (threadId) => {
+      const thread = await hostClient.thread(threadId).catch(() => null)
+      return thread ? thread.worktree !== null : null
+    },
+    run: async (projectId, paths, threadId, waitMs) => {
+      const job = await collector.run(projectId, paths, threadId)
+      return (await collector.wait(job.id, waitMs)) ?? job
+    },
+  },
+  resolveProject: async (text) => {
+    await names.refresh()
+    return names.findByName(text)
+  },
+  remote: hostClient.available ? remoteAssets : undefined,
+}
+
 const handleMcp =
-  auth.mode === 'hosted'
-    ? getRequestListener(
-        createMcpHandler(
-          {
-            find: (filter) =>
-              catalog.list(
-                {
-                  project: filter.project,
-                  kind: filter.kind,
-                  query: filter.query,
-                  collection: filter.collection,
-                  favorite: filter.favorites,
-                  limit: LIST_LIMIT,
-                },
-                null,
-              ),
-            collections: () => library.collections.list(),
-            detail: (id) => catalog.detail(id),
-            uses: (id) => uses.view([id]),
-            frames: async (id, times, width) => {
-              const record = library.get(id)
-              if (!record) return []
-              return Promise.all(
-                times.map(async (at) => {
-                  const frame = await frames.frame(record, at, width)
-                  if (!frame) return { at, data: null, compressed: false }
-                  const data = await readFile(frame.file).catch(() => null)
-                  return { at: frame.at, data: data ? data.toString('base64') : null, compressed: frame.compressed }
-                }),
-              )
-            },
-            still: async (id, side) => {
-              const record = library.get(id)
-              const still = record ? await frames.still(record, side) : null
-              if (!still) return null
-              const data = await readFile(still.file).catch(() => null)
-              return data ? { at: 0, data: data.toString('base64'), compressed: still.compressed } : null
-            },
-            transcribe: async (id, waitMs) => {
-              const record = library.get(id)
-              return record ? transcriber.view(record, waitMs) : null
-            },
-            save: {
-              inWorktree: async (threadId) => {
-                const thread = await hostClient.thread(threadId).catch(() => null)
-                return thread ? thread.worktree !== null : null
-              },
-              run: async (projectId, paths, threadId, waitMs) => {
-                const job = await collector.run(projectId, paths, threadId)
-                return (await collector.wait(job.id, waitMs)) ?? job
-              },
-            },
-            resolveProject: async (text) => {
-              await names.refresh()
-              return names.findByName(text)
-            },
-          },
-          PLUGIN_PROJECT_HEADER,
-        ),
-      )
-    : null
+  auth.mode === 'hosted' ? getRequestListener(createMcpHandler(assetTools, PLUGIN_PROJECT_HEADER)) : null
 
 function sendJson(res: ServerResponse, status: number, body: unknown) {
   const text = JSON.stringify(body)
@@ -320,6 +358,12 @@ async function patchUpload(req: IncomingMessage, res: ServerResponse, id: string
     return sendJson(res, 200, body)
   }
   const device = req.headers[PLUGIN_DEVICE_HEADER]
+  const scope = peerScopeOf(typeof device === 'string' ? device : null)
+  if (scope && !uploads.ownsItem(scope, id)) {
+    await drain(req)
+    const body: UploadPatchResponse = { ok: false, reason: 'gone', error: UPLOAD_GONE(), session: null }
+    return sendJson(res, 200, body)
+  }
   const sender = req.headers[UPLOAD_SENDER_HEADER]
   const result = await uploads.append(
     id,
@@ -453,6 +497,15 @@ httpServer.on('request', (req, res) => {
   const file = FILE_ROUTE.exec(pathname)
   if (file?.[1] && file[2]) {
     serveAssetFile(req, res, file[1], file[2], query).catch((error: Error) => fail(res, error))
+    return
+  }
+  const remotePreview = req.method === 'GET' ? REMOTE_PREVIEW_ROUTE.exec(pathname) : null
+  if (remotePreview?.[1] && remotePreview[2]) {
+    const found = remoteAssets.previewFile(decodeURIComponent(remotePreview[1]), decodeURIComponent(remotePreview[2]))
+    if (!found) return sendText(res, 404, copyOf(mainCopy).noSuchAsset)
+    sendFile(req, res, found, { mimeType: 'video/mp4', etag: `r-${path.basename(found)}`, immutable: false }).catch(
+      (error: Error) => fail(res, error),
+    )
     return
   }
   if (isUnder(inner, 'api')) {

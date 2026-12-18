@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { until } from '../testing.ts'
-import { CodexRpcError, JsonLineRpc, METHOD_NOT_FOUND } from './codex-rpc.ts'
+import { CodexRpcError, JsonLineRpc, METHOD_NOT_FOUND, spawnJsonRpc } from './codex-rpc.ts'
 
 function harness(request: (method: string, params: unknown) => Promise<unknown> = async () => ({})) {
   const lines: string[] = []
@@ -14,6 +14,25 @@ function harness(request: (method: string, params: unknown) => Promise<unknown> 
 }
 
 describe('Codex 的 stdio 协议', () => {
+  it.runIf(process.platform === 'linux')('常规终止仍然发 TERM，只有显式强停才杀掉拒退的子进程', async () => {
+    const child = spawnJsonRpc(
+      process.execPath,
+      {},
+      { notification() {}, request: async () => ({}) },
+      ['-e', "process.on('SIGTERM', () => console.error('term')); console.error('ready'); process.stdin.resume()"],
+      { name: 'mock' },
+    )
+    try {
+      await until(() => child.tail?.().includes('ready'))
+      child.kill()
+      await until(() => child.tail?.().includes('term'))
+    } finally {
+      child.forceKill?.()
+      await child.exited
+    }
+    await expect(child.rpc.request('test', {})).rejects.toThrow('SIGKILL')
+  })
+
   it('每行一个 JSON 对象，没有 jsonrpc 字段，按 id 配对回复', async () => {
     const { rpc, lines, sent } = harness()
     const first = rpc.request<{ ok: number }>('model/list', { cursor: null })
@@ -27,6 +46,32 @@ describe('Codex 的 stdio 协议', () => {
     rpc.receive(JSON.stringify({ id: 1, result: { ok: 1 } }))
     await expect(first).resolves.toEqual({ ok: 1 })
     await expect(second).resolves.toEqual({ account: null })
+  })
+
+  it('选择同步接收结果时与通知同序，只处理本次请求的成功回复，接收失败只拒绝该请求', async () => {
+    const order: string[] = []
+    const rpc = new JsonLineRpc(() => {}, { notification: (method) => order.push(method), request: async () => ({}) })
+    const first = rpc.request<string>('first', {}, (value) => order.push(value))
+    const second = rpc.request('second', {}, () => {
+      throw new Error('bad result')
+    })
+    const third = rpc.request('third', {}, () => order.push('unexpected'))
+    const normal = rpc.request('normal')
+    for (const message of [
+      { method: 'before' },
+      { id: 1, result: 'first' },
+      { id: 2, result: {} },
+      { id: 1, result: 'duplicate' },
+      { id: 3, error: { code: -32000, message: 'error' } },
+      { method: 'after' },
+      { id: 4, result: 'normal' },
+    ])
+      rpc.receive(JSON.stringify(message))
+    expect(order).toEqual(['before', 'first', 'after'])
+    await expect(first).resolves.toBe('first')
+    await expect(second).rejects.toThrow('bad result')
+    await expect(third).rejects.toBeInstanceOf(CodexRpcError)
+    await expect(normal).resolves.toBe('normal')
   })
 
   it('错误回复变成异常；坏行忽略', async () => {

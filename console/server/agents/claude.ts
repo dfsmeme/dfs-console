@@ -126,6 +126,14 @@ const CLAUDE_OWNED_FLAGS = new Set([
   'add-dir',
 ])
 
+export function withReadDirs(
+  options: Pick<Options, 'extraArgs' | 'additionalDirectories'>,
+  readDirs: readonly string[],
+): Pick<Options, 'extraArgs' | 'additionalDirectories'> {
+  if (!readDirs.length) return options
+  return { ...options, additionalDirectories: [...(options.additionalDirectories ?? []), ...readDirs] }
+}
+
 export function claudeLaunchOptions(
   launchArgs: readonly string[],
 ): Pick<Options, 'extraArgs' | 'additionalDirectories'> {
@@ -520,7 +528,7 @@ class ClaudeSession implements AgentSession {
         ...(this.#ctx.instructions ? { append: this.#ctx.instructions } : {}),
       },
       ...(this.#ctx.skills ? { plugins: [{ type: 'local' as const, path: this.#ctx.skills.pluginDir }] } : {}),
-      ...claudeLaunchOptions(config.launchArgs),
+      ...withReadDirs(claudeLaunchOptions(config.launchArgs), this.#ctx.readDirs ?? []),
       ...claudeMcpOptions(this.#ctx.mcpServers),
       canUseTool: (toolName, input, options) => this.#canUseTool(toolName, input, options),
       env: { ...config.env, CLAUDE_AGENT_SDK_CLIENT_APP: `${CLIENT_NAME}/${CLIENT_VERSION}` },

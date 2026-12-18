@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const rendersAppCopy = bilingual({
   zh: {
+    remoteNote: (machine: string) => `在 ${machine} 上出片，成片留在那台`,
     rendering: (name: string | number | null | undefined) => `正在出片：${name}`,
     noProject: '没有项目：在剪辑里指定项目目录后再出片',
     noAssets: '无法连接素材库，成片仅保存在工程中',
@@ -12,6 +13,7 @@ export const rendersAppCopy = bilingual({
     loading: '正在读取出片记录…',
   },
   en: {
+    remoteNote: (machine: string) => `Renders run on ${machine}, and the videos stay there`,
     rendering: (name: string | number | null | undefined) => `Rendering: ${name}`,
     noProject: 'No project: set the project directory in Editor before rendering',
     noAssets: "Can't connect to the asset library. The video is saved only in the project",

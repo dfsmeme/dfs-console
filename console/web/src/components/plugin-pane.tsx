@@ -118,6 +118,7 @@ function PluginView({
   onPageActions,
   onViewParams,
   onLeave,
+  onSharedBar,
 }: {
   title: string
   bar: ViewBarInfo | null
@@ -130,6 +131,7 @@ function PluginView({
   onPageActions?: (actions: PageActionItem[]) => void
   onViewParams?: (params: ViewParams) => void
   onLeave?: (method: string) => void
+  onSharedBar?: (shared: boolean) => void
 }) {
   const { resolvedTheme } = useTheme()
   const { wide } = useShell()
@@ -148,6 +150,12 @@ function PluginView({
   const citation = useRef<{ registration: string; clear: () => void } | null>(null)
   const windowBar = useContext(WindowBarContext)
   const [sharedBar, setSharedBar] = useState(false)
+  const sharedBarRef = useRef(onSharedBar)
+  sharedBarRef.current = onSharedBar
+  useEffect(() => {
+    sharedBarRef.current?.(sharedBar)
+    return () => sharedBarRef.current?.(false)
+  }, [sharedBar])
   const bottomInset = useViewBottomInset()
   const language = useLanguage()
   useEffect(
@@ -318,6 +326,7 @@ export function PluginPane({
   onPageActions,
   onViewParams,
   onLeave,
+  onSharedBar,
 }: {
   status: PluginStatus | undefined
   viewUrl?: string
@@ -332,6 +341,7 @@ export function PluginPane({
   onPageActions?: (actions: PageActionItem[]) => void
   onViewParams?: (params: ViewParams) => void
   onLeave?: (method: string) => void
+  onSharedBar?: (shared: boolean) => void
 }) {
   const copy = useCopy(pluginPaneCopy)
 
@@ -368,6 +378,7 @@ export function PluginPane({
         onPageActions={onPageActions}
         onViewParams={onViewParams}
         onLeave={onLeave}
+        onSharedBar={onSharedBar}
       />
     )
   }

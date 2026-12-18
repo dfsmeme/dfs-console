@@ -2,17 +2,23 @@ import { loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   busyLabel,
-  dataDirOf,
   editionOf,
   isQuitRequest,
   mergePath,
-  portOf,
+  ownedInstance,
   quitWarning,
   serverEnv,
   serverLayout,
+  takeShellLock,
   updateFeedOf,
   updateKeysOf,
 } from './launch.ts'
+
+it('并发启动只认本窗口发起的那次启动，接入已有服务不取得停止权', () => {
+  expect(ownedInstance('window', { launchId: 'cli', instanceId: 'A' })).toBeNull()
+  expect(ownedInstance('window', { instanceId: 'A' })).toBeNull()
+  expect(ownedInstance('window', { launchId: 'window', instanceId: 'B' })).toBe('B')
+})
 
 describe('serverLayout', () => {
   it('finds the server next to the app when packaged', () => {
@@ -76,19 +82,6 @@ describe('发布地址', () => {
   })
 })
 
-describe('data dir and port', () => {
-  it('uses the same data dir as the console', () => {
-    expect(dataDirOf({}, '/home/a')).toBe('/home/a/.dfs-console')
-    expect(dataDirOf({ DFS_CONSOLE_HOME: '/data/dfs' }, '/home/a')).toBe('/data/dfs')
-  })
-
-  it('defaults to port 9010 and ignores bad values', () => {
-    expect(portOf({})).toBe(9010)
-    expect(portOf({ PORT: '9013' })).toBe(9013)
-    expect(portOf({ PORT: 'abc' })).toBe(9010)
-  })
-})
-
 describe('login shell PATH', () => {
   it('reads PATH between markers, ignoring profile noise', () => {
     expect(loginShellArgs()[0]).toBe('-ilc')
@@ -116,6 +109,11 @@ describe('busy state', () => {
   it('asks before quitting only while a turn is running', () => {
     expect(quitWarning({ running: 0, waiting: 3 })).toBeNull()
     expect(quitWarning({ running: 1, waiting: 0 })).toContain('退出将中断')
+    expect(quitWarning({ running: 0, waiting: 0 }, 2)).toBe('还有 2 个文件没传完，下次打开会接着传')
+    expect(quitWarning({ running: 1, waiting: 0 }, 2)?.split('\n')).toEqual([
+      '有 1 个会话正在进行，退出将中断它们',
+      '还有 2 个文件没传完，下次打开会接着传',
+    ])
   })
 })
 
@@ -125,5 +123,39 @@ describe('dfs-console --quit', () => {
     expect(isQuitRequest(['/opt/dfs-console/dfs-console', '--no-sandbox', '--quit'])).toBe(true)
     expect(isQuitRequest(['/opt/dfs-console/dfs-console'])).toBe(false)
     expect(isQuitRequest(['/opt/dfs-console/dfs-console', '--quiet'])).toBe(false)
+  })
+
+  it('自己拿到外壳锁的 --quit 放开锁再退出，没拿到的只通知已有外壳、不碰它的锁', () => {
+    const lockOf = (granted: boolean) => {
+      const calls: string[] = []
+      return {
+        calls,
+        requestSingleInstanceLock: () => {
+          calls.push('request')
+          return granted
+        },
+        releaseSingleInstanceLock: () => {
+          calls.push('release')
+        },
+      }
+    }
+    const quit = ['/opt/dfs-console/dfs-console', '--quit']
+    const open = ['/opt/dfs-console/dfs-console']
+
+    const first = lockOf(true)
+    expect(takeShellLock(first, quit)).toBe(false)
+    expect(first.calls).toEqual(['request', 'release'])
+
+    const notified = lockOf(false)
+    expect(takeShellLock(notified, quit)).toBe(false)
+    expect(notified.calls).toEqual(['request'])
+
+    const host = lockOf(true)
+    expect(takeShellLock(host, open)).toBe(true)
+    expect(host.calls).toEqual(['request'])
+
+    const second = lockOf(false)
+    expect(takeShellLock(second, open)).toBe(false)
+    expect(second.calls).toEqual(['request'])
   })
 })

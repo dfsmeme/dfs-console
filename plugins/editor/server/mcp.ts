@@ -8,11 +8,15 @@ import {
   createdMeta,
   EDITOR_PLUGIN_ID,
   type EngineProject,
+  encodeToolWrites,
   engineProjectName,
   listSeparator,
   noEngineName,
   PLUGIN_PROJECT_HEADER,
   projectViewLink,
+  REMOTE_MACHINE_HEADER,
+  TOOL_WRITES_HEADER,
+  type ToolFileWrite,
   TURN_THREAD_HEADER,
   windowId,
   withSubject,
@@ -48,7 +52,11 @@ export interface GrabTools {
 }
 
 export interface AssetTools {
-  add(request: AddProjectAssetRequest): Promise<AddProjectAssetResponse>
+  add(
+    request: AddProjectAssetRequest,
+    threadId: string | null,
+    writes?: ToolFileWrite[],
+  ): Promise<AddProjectAssetResponse>
   places(): readonly AssetPlace[]
 }
 
@@ -221,6 +229,7 @@ export function parseAddAssetArguments(args: unknown): AddProjectAssetRequest | 
   if (path !== undefined && typeof path !== 'string') return say().k13
   return {
     assetId: id as AddProjectAssetRequest['assetId'],
+    adopt: 'engine',
     ...(path ? { path } : {}),
   }
 }
@@ -252,6 +261,7 @@ export function describeAddedAsset(
       response.path,
       response.pulled ? say().k7 : say().k6,
     ),
+    ...(response.also?.length ? [say().k43(response.also.join(', '))] : []),
     usageOf(response.path, places),
     ...(link ? [say().k5(link)] : []),
   ].join('\n')
@@ -261,11 +271,13 @@ export async function callAssetTool(
   assets: AssetTools,
   args: unknown,
   projectId: string | null,
+  threadId: string | null = null,
+  writes?: ToolFileWrite[],
 ): Promise<CallToolResult> {
   const request = parseAddAssetArguments(args)
   if (typeof request === 'string') return errorResult(request)
   const places = assets.places()
-  const response = await assets.add(request)
+  const response = await assets.add(request, threadId, writes)
   const text = describeAddedAsset(request, response, places, projectId)
   if (!response.ok) return errorResult(text)
   const created = response.added
@@ -286,7 +298,23 @@ export interface EngineTools {
   checks?: CheckTools
 }
 
-async function buildServer(engines: EngineTools, version: string, projectId: string | null, threadId: string | null) {
+function machineFrom(value: string | null) {
+  if (!value) return null
+  try {
+    return decodeURIComponent(value).slice(0, 80) || null
+  } catch {
+    return null
+  }
+}
+
+async function buildServer(
+  engines: EngineTools,
+  version: string,
+  projectId: string | null,
+  threadId: string | null,
+  machine: string | null,
+  writes?: ToolFileWrite[],
+) {
   const { renders, assets, checks, frames } = engines
   const server = new Server(
     { name: 'dfs-editor', title: say().k4, version },
@@ -308,11 +336,13 @@ async function buildServer(engines: EngineTools, version: string, projectId: str
   }))
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (renders && RENDER_TOOL_NAMES.includes(request.params.name))
-      return callRenderTool(renders, request.params.name, request.params.arguments, projectId)
+      return callRenderTool(renders, request.params.name, request.params.arguments, projectId, threadId, machine)
     if (request.params.name === CHECK_VIDEO)
       return checks ? callCheckTool(checks, request.params.arguments) : errorResult(say().k3)
     if (request.params.name === ADD_ASSET)
-      return assets ? callAssetTool(assets, request.params.arguments, projectId) : errorResult(say().k2)
+      return assets
+        ? callAssetTool(assets, request.params.arguments, projectId, threadId, writes)
+        : errorResult(say().k2)
     if (request.params.name === GRAB_FRAMES)
       return frames ? callGrabTool(frames, request.params.arguments, threadId) : errorResult(say().k1)
     return errorResult(say().k0(request.params.name))
@@ -326,11 +356,15 @@ export function createMcpHandler(engines: EngineTools, version = '0.0.0') {
       return new Response(null, { status: 405, headers: { Allow: 'POST' } })
     }
     return withAgentLanguage(requestAgentLanguage(request.headers), async () => {
+      const id = request.headers.get(TOOL_WRITES_HEADER)
+      const writes: ToolFileWrite[] = []
       const server = await buildServer(
         engines,
         version,
         request.headers.get(PLUGIN_PROJECT_HEADER),
         request.headers.get(TURN_THREAD_HEADER),
+        machineFrom(request.headers.get(REMOTE_MACHINE_HEADER)),
+        id ? writes : undefined,
       )
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -338,7 +372,10 @@ export function createMcpHandler(engines: EngineTools, version = '0.0.0') {
       })
       await server.connect(transport)
       try {
-        return await transport.handleRequest(request)
+        const response = await transport.handleRequest(request)
+        const receipt = id && encodeToolWrites(id, writes)
+        if (receipt) response.headers.set(TOOL_WRITES_HEADER, receipt)
+        return response
       } finally {
         await transport.close().catch(() => {})
         await server.close().catch(() => {})

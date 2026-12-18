@@ -46,6 +46,7 @@ describe('会话里的右键菜单', () => {
     expect(labels(messageMenuModel('改一下', false)).fill).toBe('填入输入框')
     expect(labels(messageMenuModel('改一下', true)).fill).toBe('追加到输入框')
     expect(reasons(messageMenuModel('  ', false))).toEqual({ copy: NO_WORDS(), fill: NO_WORDS() })
+    expect(reasons(messageMenuModel('  ', false, 1))).toEqual({ copy: NO_WORDS(), fill: null })
   })
 
   it('助手的回复：复制、复制为 Markdown', () => {

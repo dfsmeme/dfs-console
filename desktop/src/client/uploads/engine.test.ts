@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UploadSession } from '@dfs/contracts'
@@ -55,6 +55,11 @@ function fakeServer(options: { known?: Set<string>; paused?: boolean } = {}) {
           return session
         })
         return json({ ok: true, batch: { id: 'batch-1' }, items: created })
+      }
+      const cancel = /^upload-batches\/([^/]+)\/items\/([^/]+)$/.exec(rest)
+      if (method === 'DELETE' && cancel) {
+        const id = cancel[2] as string
+        return json({ ok: true, cancelled: items.get(id)?.session.batchId === cancel[1] && items.delete(id) })
       }
       const batchAction = /^upload-batches\/[^/]+\/(pause|resume)$/.exec(rest)?.[1]
       if (batchAction) {
@@ -137,6 +142,175 @@ async function until(check: () => boolean, ms = 3000) {
 }
 
 describe('桌面上传队列', () => {
+  it.each([true, false])('桌面发送的目标保留选择，回执标识完整 %s 时按核对结果决定是否入队', async (complete) => {
+    const dir = tempDir()
+    const file = join(dir, 'a.wav')
+    writeFileSync(file, 'hello')
+    const server = fakeServer({ paused: true })
+    const send = server.http.request
+    const selection = {
+      kind: 'thread-selection' as const,
+      threadKey: 't',
+      projectId: null,
+      title: null,
+      selectionIds: ['a'.repeat(32)],
+    }
+    server.http.request = async (path, init) => {
+      const reply = await send(path, init)
+      if (!path.endsWith('/upload-batches')) return reply
+      expect(JSON.parse(String(init?.body)).target).toEqual(selection)
+      const body = await reply.json()
+      body.items[0].ordinal = 0
+      body.batch.target = complete ? selection : { ...selection, selectionIds: undefined }
+      return Response.json(body)
+    }
+    const { engine, store } = makeEngine(server, dir)
+    try {
+      const result = await engine.add([input(file, 5)], selection, [])
+      if (complete) expect(result).toMatchObject({ ok: true, itemIds: ['item-1'] })
+      else expect(result).toMatchObject({ ok: false, error: expect.stringContaining('重新选择') })
+      expect(store.load('conn-1')).toHaveLength(complete ? 1 : 0)
+      expect(server.calls.some((call) => call.startsWith('PATCH'))).toBe(false)
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it('单件取消只移除原批次的队列项，缺少批次不请求删除', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'a.bin')
+    writeFileSync(file, 'hello')
+    const server = fakeServer({ paused: true })
+    const { engine, store } = makeEngine(server, dir)
+    await engine.add([input(file, 5)], target, [])
+    expect(await engine.act('cancel', { item: 'item-1' })).toBe('unsupported')
+    expect(await engine.act('cancel', { batchId: 'old', itemId: 'item-1' })).toBe('not-in-batch')
+    expect(store.load('conn-1')).toHaveLength(1)
+    expect(await engine.act('cancel', { batchId: 'batch-1', itemId: 'item-1' })).toBe('cancelled')
+    expect(store.load('conn-1')).toHaveLength(0)
+    expect(server.calls.filter((call) => call.startsWith('DELETE'))).toEqual([
+      'DELETE /plugins/assets/api/upload-batches/old/items/item-1',
+      'DELETE /plugins/assets/api/upload-batches/batch-1/items/item-1',
+    ])
+    engine.stop()
+  })
+
+  it('排队时按原批次取消，恢复发送后只上传保留的文件', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'a.bin')
+    writeFileSync(file, 'hello')
+    const server = fakeServer()
+    const { engine, store } = makeEngine(server, dir)
+    engine.stop()
+    try {
+      const second = join(dir, 'b.bin')
+      writeFileSync(second, 'world')
+      await engine.add([input(file, 5), input(second, 5)], target, [])
+      expect(await engine.act('cancel', { item: 'item-2' })).toBe('unsupported')
+      expect(store.load('conn-1')).toHaveLength(2)
+      expect(await engine.act('cancel', { batchId: 'batch-1', itemId: 'item-2' })).toBe('cancelled')
+      expect(store.load('conn-1')).toMatchObject([{ itemId: 'item-1' }])
+      engine.start()
+      await until(() => !engine.sending && !engine.pending)
+      expect(server.calls.filter((call) => call.startsWith('PATCH'))).toEqual([
+        'PATCH /plugins/assets/api/uploads/item-1',
+      ])
+      expect(server.items.get('item-1')?.bytes.toString()).toBe('hello')
+      expect(server.items.has('item-2')).toBe(false)
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it.each(['offline', 'no-receipt', 'refused'])('未收到取消确认时区分仅清本机和两端都没取消 %s', async (mode) => {
+    const dir = tempDir()
+    const file = join(dir, 'a.bin')
+    writeFileSync(file, 'hello')
+    const server = fakeServer({ paused: true })
+    const { engine, store } = makeEngine(server, dir)
+    try {
+      await engine.add([input(file, 5)], target, [])
+      if (mode === 'offline') server.setDown(true)
+      else
+        server.http.request = async () =>
+          Response.json(mode === 'refused' ? { ok: false, cancelled: true } : { ok: true })
+      const ref = { batchId: 'batch-1', itemId: 'item-1' }
+      expect(await engine.act('cancel', ref)).toBe('local-only')
+      expect(store.load('conn-1')).toEqual([])
+      expect(server.items.has(ref.itemId)).toBe(true)
+      expect(await engine.act('cancel', ref)).toBe('failed')
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it.each([
+    { paused: true, path: false, batch: false },
+    { paused: true, path: true, batch: true },
+    { paused: false, path: true, batch: false },
+    { paused: false, path: false, batch: true },
+  ])('同编号换批后取消原批再重建，沿用新来源和已收字节 %o', async ({ paused, path, batch }) => {
+    const dir = tempDir()
+    const server = fakeServer({ paused })
+    const { engine, store } = makeEngine(server, dir)
+    const offset = 4 * 1024 * 1024
+    const data = Buffer.alloc(offset + 13, 7)
+    mkdirSync(store.spoolDir, { recursive: true })
+    const source = (name: string) => {
+      const file = path ? join(dir, name) : store.spoolPath(name)
+      writeFileSync(file, data)
+      return { ...input('same.bin', data.length), path: path ? file : null, spool: path ? null : name }
+    }
+    const send = server.http.request
+    const offsets: number[] = []
+    let registered = false
+    let oldRequest: AbortSignal | null = null
+    server.http.request = async (url, init) => {
+      if (url.endsWith('/upload-batches') && registered) {
+        const item = server.items.get('item-1') as FakeItem
+        item.bytes = data.subarray(0, offset)
+        item.session = { ...item.session, offset, state: 'uploading', batchId: 'batch-2' }
+        return Response.json({ ok: true, batch: { id: 'batch-2' }, items: [item.session] })
+      }
+      if (init?.method === 'PATCH') {
+        if (!registered) {
+          oldRequest = init.signal as AbortSignal
+          return new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+          })
+        }
+        offsets.push(Number(new Headers(init.headers).get('upload-offset')))
+      }
+      return send(url, init)
+    }
+    try {
+      await engine.add([source('first')], target, [])
+      if (!paused) await until(() => oldRequest !== null)
+      registered = true
+      await engine.add([source('second')], target, [])
+      engine.stop()
+      await until(() => !engine.sending)
+      if (path) rmSync(join(dir, 'first'))
+      expect(engine.state()).toMatchObject([{ batchId: 'batch-2', id: 'item-1' }])
+      await engine.act('cancel', batch ? { batch: 'batch-1' } : { batchId: 'batch-1', itemId: 'item-1' })
+      expect(store.load('conn-1')).toMatchObject([{ batchId: 'batch-2', state: 'queued' }])
+      expect(readdirSync(store.spoolDir)).toEqual(path ? [] : ['second'])
+      const restarted = makeEngine(server, dir).engine
+      try {
+        restarted.start()
+        await until(() => !restarted.sending && !restarted.pending)
+        expect(server.items.get('item-1')?.bytes.equals(data)).toBe(true)
+        expect(offsets).toEqual([offset])
+        expect(store.load('conn-1')).toEqual([])
+        expect(readdirSync(store.spoolDir)).toEqual([])
+      } finally {
+        restarted.stop()
+      }
+    } finally {
+      engine.stop()
+    }
+  })
+
   it('本机文件整个传上去，传完从队列里去掉、队列文件删掉', async () => {
     const dir = tempDir()
     const file = join(dir, 'a.bin')
@@ -238,5 +412,59 @@ describe('桌面上传队列', () => {
     await until(() => second.engine.state().length === 0)
     expect(([...server.items.values()][0] as FakeItem).bytes.toString()).toBe('resume me')
     second.engine.stop()
+  })
+
+  it('多项积压时离线重开，恢复网络后整批自动继续，预先算过的哈希也要核对', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'offline.wav')
+    writeFileSync(file, 'same')
+    const hash = createHash('sha256').update('same').digest('hex')
+    const server = fakeServer({ known: new Set([hash]) })
+    const first = makeEngine(server, dir)
+    first.engine.stop()
+    await first.engine.add([input(file, 4), input(file, 4), input(file, 4)], target, [])
+    const entries = first.store.load('conn-1')
+    first.store.save(
+      'conn-1',
+      entries.map((e, i) => (i === 1 ? { ...e, sha256: hash } : e)),
+    )
+    server.setDown(true)
+    const { engine } = makeEngine(server, dir)
+    try {
+      engine.start()
+      await until(() => engine.state().some((e) => e.problem === 'offline'))
+      expect(engine.pending).toBe(3)
+      server.setDown(false)
+      await until(() => engine.pending === 0)
+      expect(server.calls.some((call) => call.startsWith('PATCH'))).toBe(false)
+      for (const item of server.items.values()) expect(item.sha256).toBe(hash)
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it('接收端重启后素材插件还没运行，后台重新打开插件，完成同一条上传', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'resume.wav')
+    writeFileSync(file, 'recording')
+    const server = fakeServer()
+    const first = makeEngine(server, dir)
+    first.engine.stop()
+    await first.engine.add([input(file, 9)], target, [])
+    const send = server.http.request
+    let opened = false
+    server.http.request = async (path, init) => {
+      if (path === '/api/plugins/assets/open') opened = true
+      return opened ? send(path, init) : new Response(null, { status: 503 })
+    }
+    const { engine } = makeEngine(server, dir)
+    try {
+      engine.start()
+      await until(() => engine.pending === 0)
+      expect([...server.items.values()].map((item) => item.bytes.toString())).toEqual(['recording'])
+      expect(server.calls.filter((s) => s.startsWith('PATCH'))).toHaveLength(1)
+    } finally {
+      engine.stop()
+    }
   })
 })

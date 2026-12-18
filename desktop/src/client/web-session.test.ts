@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   clientRequestHeaders,
   isSecureOriginCandidate,
+  isServiceManagement,
   matchesOrigin,
   stalePartitionDirs,
   withoutSessionCookies,
@@ -40,18 +41,32 @@ describe('客户端窗口里的会话', () => {
 })
 
 describe('发往工作台的请求头', () => {
+  it('旧连接分区拦下本机管理，事件和普通请求带旧工作台认识的转发头', () => {
+    for (const path of ['local-service', 'local-service/stop', 'local-service%2Fcancel?x=1']) {
+      expect(isServiceManagement(`http://127.0.0.1/api/${path}`)).toBe(true)
+    }
+    expect(isServiceManagement('ws://127.0.0.1/api/events')).toBe(false)
+    expect(isServiceManagement('http://127.0.0.1/api/settings')).toBe(false)
+    expect(clientRequestHeaders({ forwarded: '' }, { version: '1', token: undefined }).forwarded).toBe('for=unknown')
+  })
+
   it('带上会话；UA 缺客户端标记时补上（隔离框、Worker 发的请求也一样）', () => {
     expect(
       clientRequestHeaders(
         { 'User-Agent': 'Mozilla/5.0 Chrome/142', Cookie: 'a=1' },
         { token: 'tok', version: '0.1.0' },
       ),
-    ).toEqual({ 'User-Agent': 'Mozilla/5.0 Chrome/142 DFSConsoleClient/0.1.0', Cookie: 'a=1; dfs_session=tok' })
+    ).toEqual({
+      Forwarded: 'for=unknown',
+      'User-Agent': 'Mozilla/5.0 Chrome/142 DFSConsoleClient/0.1.0',
+      Cookie: 'a=1; dfs_session=tok',
+    })
     expect(
       clientRequestHeaders({ 'user-agent': 'X DFSConsoleClient/0.1.0' }, { token: undefined, version: '0.1.0' }),
-    ).toEqual({ 'user-agent': 'X DFSConsoleClient/0.1.0' })
+    ).toEqual({ Forwarded: 'for=unknown', 'user-agent': 'X DFSConsoleClient/0.1.0' })
     expect(clientRequestHeaders({}, { token: undefined, version: '0.2.0' })).toEqual({
       'User-Agent': 'DFSConsoleClient/0.2.0',
+      Forwarded: 'for=unknown',
     })
   })
 })

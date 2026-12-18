@@ -103,7 +103,8 @@ export function addressForHost(addresses: ConsoleAddress[], host: string | undef
     addresses.find((entry) => {
       const known = entry.url ? parseHost(entry.url) : null
       if (!known) return false
-      if (entry.kind === 'local') return LOOPBACK_NAMES.has(wanted.hostname) && wanted.port === known.port
+      if (entry.kind === 'local' && LOOPBACK_NAMES.has(known.hostname))
+        return LOOPBACK_NAMES.has(wanted.hostname) && wanted.port === known.port
       return known.host === wanted.host
     }) ?? null
   )

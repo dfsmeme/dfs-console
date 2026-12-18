@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { SERVICE_ENV } from '@dfs/contracts/desktop'
+import { RELEASE_BUILD } from '../../shared/edition.ts'
 
 export const DEFAULT_UNIT = 'dfs-console-server'
 
@@ -11,12 +12,24 @@ export const RESTART_BURST = 5
 export const RESTART_INTERVAL_SEC = 300
 
 export const INSTALL_FILE = 'install.json'
+export const SERVICE_PREFIX_ENV = 'DFS_CONSOLE_SERVICE_PREFIX'
+export const SERVICE_STATE_ENV = 'DFS_CONSOLE_SERVICE_STATE'
 
-export const SERVER_ENTRY = 'app/console/dist-personal/server.js'
+export const SERVER_ENTRY = `app/console/${RELEASE_BUILD ? 'dist-release' : 'dist-personal'}/server.js`
+
+const WINDOWS_SERVICE_ENTRY = 'app/console/dist-release/service.js'
 
 export const NODE_ENTRY = 'node/bin/node'
 
+export const WINDOWS_NODE_ENTRY = 'node/node.exe'
+
 export const COMMAND_ENTRY = 'bin/dfs-console'
+
+export function commandIn(versionDir: string, platform: string = process.platform) {
+  return platform === 'win32'
+    ? [join(versionDir, WINDOWS_NODE_ENTRY), join(versionDir, WINDOWS_SERVICE_ENTRY)]
+    : [join(versionDir, COMMAND_ENTRY)]
+}
 
 type Env = Record<string, string | undefined>
 
@@ -45,6 +58,50 @@ export interface InstallOptions {
 
 const UNIT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/
 
+export interface RecordedInstall {
+  unit: string
+  unitDir: string
+  stateDir: string
+  dataDir: string
+  port: number
+  linkDir: string | null
+  channel?: string
+}
+
+export function withRecorded(options: InstallOptions, record: RecordedInstall | null): InstallOptions {
+  if (!record) return options
+  const link =
+    options.link !== undefined || options.noLink
+      ? { ...(options.link !== undefined ? { link: options.link } : {}), noLink: options.noLink === true }
+      : record.linkDir
+        ? { link: record.linkDir, noLink: false }
+        : { noLink: true }
+  return {
+    ...options,
+    state: options.state ?? record.stateDir,
+    unit: options.unit ?? (record.unit || DEFAULT_UNIT),
+    unitDir: options.unitDir ?? record.unitDir,
+    data: options.data ?? record.dataDir,
+    port: options.port ?? String(record.port),
+    ...((options.channel ?? record.channel) ? { channel: options.channel ?? record.channel } : {}),
+    ...link,
+  }
+}
+
+export function missingForNewPrefix(options: InstallOptions, env: Env = process.env, home = homedir()) {
+  if (!options.prefix) return []
+  const fallback = installPlan({}, env, home).prefix
+  if (resolve(options.prefix) === fallback) return []
+  const missing: string[] = []
+  if (!options.unit) missing.push('--unit')
+  if (!options.data) missing.push('--data')
+  if (!options.state) missing.push('--state')
+  if (!options.port) missing.push('--port')
+  if (!options.link && !options.noLink) missing.push('--link | --no-link')
+  if (!options.channel) missing.push('--channel')
+  return missing
+}
+
 export function installPlan(options: InstallOptions, env: Env = process.env, home = homedir()): InstallPlan {
   const dataHome = env.XDG_DATA_HOME || join(home, '.local', 'share')
   const stateHome = env.XDG_STATE_HOME || join(home, '.local', 'state')
@@ -71,7 +128,11 @@ function quoted(value: string, exec = false) {
   return `"${exec ? escaped.replace(/\$/g, '$$$$') : escaped}"`
 }
 
-export function unitFile(plan: InstallPlan, path: string) {
+export function unitFile(
+  plan: Pick<InstallPlan, 'prefix' | 'dataDir' | 'port'> & { stateDir?: string },
+  path: string,
+  entry = SERVER_ENTRY,
+) {
   const current = join(plan.prefix, 'current')
   return [
     '[Unit]',
@@ -87,9 +148,15 @@ export function unitFile(plan: InstallPlan, path: string) {
     `Environment=${quoted(`DFS_CONSOLE_HOME=${plan.dataDir}`)}`,
     `Environment=${quoted(`PORT=${plan.port}`)}`,
     `Environment=${quoted(`${SERVICE_ENV}=1`)}`,
+    ...(plan.stateDir !== undefined
+      ? [
+          `Environment=${quoted(`${SERVICE_PREFIX_ENV}=${plan.prefix}`)}`,
+          `Environment=${quoted(`${SERVICE_STATE_ENV}=${plan.stateDir}`)}`,
+        ]
+      : []),
     `Environment=${quoted(`PATH=${path}`)}`,
     `ExecStartPre=-${quoted(join(current, COMMAND_ENTRY), true)} update --boot --prefix ${quoted(plan.prefix, true)}`,
-    `ExecStart=${quoted(join(current, NODE_ENTRY), true)} ${quoted(join(current, SERVER_ENTRY), true)}`,
+    `ExecStart=${quoted(join(current, NODE_ENTRY), true)} ${quoted(join(current, entry), true)}`,
     'Restart=on-failure',
     'RestartSec=5',
     'RestartPreventExitStatus=3 4',

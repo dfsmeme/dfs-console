@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from 'node:fs'
-import { basename, join, relative } from 'node:path'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { copyOf } from '@dfs/contracts'
 import type { IdleReason, UpdateOutcome } from '@dfs/contracts/desktop'
 import type { StoredRelease } from '@dfs/updater/check-record'
@@ -10,17 +10,36 @@ import { verifyFile } from '@dfs/updater/download'
 import { VerifyError } from '@dfs/updater/errors'
 import type { ControlReply } from '../control-socket.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
-import { processAlive, readDataDirLock } from '../data-dir-lock.ts'
-import { makeReadOnly, makeWritable, pointLink, readPackageVersion, versionDirName } from '../service/install.ts'
+import {
+  acquireDataDirLock,
+  blockedStart,
+  lockState,
+  processAlive,
+  readDataDirLock,
+  uncertainLockMessage,
+} from '../data-dir-lock.ts'
+import { makeReadOnly, makeWritable } from '../service/install.ts'
+import { extractPackage } from '../service/package-archive.ts'
+import { type PointerName, pointerStyle, readPointer, writePointer } from '../service/pointer.ts'
 import { type Systemctl, unitState } from '../service/systemd.ts'
 import type { HealthReport } from './health.ts'
 import type { ServerLayout } from './layout.ts'
-import { readSwitch, type SwitchRecord, type SwitchStep, writeSwitch } from './switch-record.ts'
+import { recoveryTag } from './recovery-tag.ts'
+import {
+  completeStep,
+  RESUME_PROTOCOL,
+  readSwitch,
+  type SwitchRecord,
+  type SwitchStep,
+  writeSwitch,
+} from './switch-record.ts'
+import { cannotResume, packageIssue, recoveryPosition } from './switch-target.ts'
+import type { ResumeDispatch } from './watch.ts'
 
 export const VERIFY_TIMEOUT_MS = 2 * 60_000
 const POLL_MS = 2000
 const STOP_TIMEOUT_MS = 90_000
-const BLOCKING_REASONS: readonly IdleReason[] = [
+export const BLOCKING_REASONS: readonly IdleReason[] = [
   'turn',
   'climb',
   'storage',
@@ -42,10 +61,12 @@ export interface PrepareReply {
 
 export interface SwitchDeps {
   layout: ServerLayout
+  ownsLock?: () => boolean
   log: (line: string) => void
   systemctl: Systemctl
+  serviceId: () => Promise<string | null>
   control: <T>(path: string, body?: unknown, timeoutMs?: number) => Promise<ControlReply<T>>
-  pageStatus: (url: string) => Promise<number>
+  pageStatus: (url: string) => Promise<{ status: number; recovery?: string | null }>
   prepareHere: () => Promise<PrepareReply>
   blockingText: (reasons: IdleReason[]) => string
   stopAfter?: string | null
@@ -55,41 +76,56 @@ export interface SwitchDeps {
 
 export class SwitchError extends Error {}
 
+class StartRefused extends SwitchError {}
+
+export class HandoffError extends SwitchError {}
+
 export class BusyError extends SwitchError {}
+
+export class ConfirmNeeded extends SwitchError {}
 
 function now(deps: SwitchDeps) {
   return (deps.now ?? Date.now)()
 }
 
-function linkName(link: string) {
-  try {
-    return lstatSync(link).isSymbolicLink() ? basename(readlinkSync(link)) : null
-  } catch {
-    return null
-  }
+export function currentName(layout: Pick<ServerLayout, 'prefix' | 'platform'>) {
+  return readPointer(layout.prefix, 'current', pointerStyle(layout.platform))
 }
 
-export function currentName(layout: Pick<ServerLayout, 'prefix'>) {
-  return linkName(join(layout.prefix, 'current'))
+function previousName(layout: Pick<ServerLayout, 'prefix' | 'platform'>) {
+  return readPointer(layout.prefix, 'previous', pointerStyle(layout.platform))
 }
 
 function versionsDir(layout: Pick<ServerLayout, 'prefix'>) {
   return join(layout.prefix, 'versions')
 }
 
-function pointAt(layout: ServerLayout, link: 'current' | 'previous', name: string | null) {
-  const path = join(layout.prefix, link)
-  if (!name) {
-    rmSync(path, { force: true })
-    return
-  }
-  pointLink(path, relative(layout.prefix, join(versionsDir(layout), name)))
+function pointAt(layout: ServerLayout, link: PointerName, name: string | null) {
+  writePointer(layout.prefix, link, name, pointerStyle(layout.platform))
+}
+
+function checkedRecord(layout: ServerLayout, expected?: SwitchRecord | null) {
+  const current = readSwitch(layout.switchFile)
+  if (cannotResume(layout, current)) throw new HandoffError(copyOf(serverUpdateCopy).handoff(layout.switchFile))
+  if (expected !== undefined && !isDeepStrictEqual(current, expected))
+    throw new SwitchError(copyOf(serverUpdateCopy).unclaimed)
+  return current
 }
 
 function save(deps: SwitchDeps, record: SwitchRecord, step: SwitchStep, patch: Partial<SwitchRecord> = {}) {
-  Object.assign(record, patch, { step, updatedAt: now(deps) })
-  writeSwitch(deps.layout.switchFile, record)
+  if (step !== 'prepared') checkedRecord(deps.layout, record)
+  const next = { ...record, ...patch, step, updatedAt: now(deps) }
+  if (step !== 'done' && !completeStep(next))
+    throw new HandoffError(copyOf(serverUpdateCopy).handoff(deps.layout.switchFile))
+  writeSwitch(deps.layout.switchFile, next)
+  Object.assign(record, next)
   if (deps.stopAfter === step) process.kill(process.pid, 'SIGKILL')
+}
+
+function repairReason(deps: SwitchDeps, record: SwitchRecord) {
+  if ((record.step !== 'rolling-back' && record.step !== 'recovery') || record.reason?.trim()) return
+  const reason = copyOf(serverUpdateCopy).noStartDetail
+  save(deps, record, record.step, { reason, outcome: record.outcome && { ...record.outcome, reason } })
 }
 
 export function verdictText(verdict: DataVerdict) {
@@ -114,12 +150,18 @@ function finish(deps: SwitchDeps, record: SwitchRecord, outcome: UpdateOutcome |
   save(deps, record, 'done', { outcome })
 }
 
-function extract(deps: SwitchDeps, file: string, release: string) {
+function checkPackage(layout: ServerLayout, dir: string, release: string) {
+  const issue = packageIssue(dir, release, layout)
+  if (issue) throw new SwitchError(copyOf(serverUpdateCopy).badPackage(issue))
+}
+
+async function extract(deps: SwitchDeps, file: string, release: string) {
   const versions = versionsDir(deps.layout)
   const target = join(versions, release)
-  if (existsSync(target)) {
-    const version = readPackageVersion(target)
-    if (versionDirName(version) !== release) throw new SwitchError(copyOf(serverUpdateCopy).badPackage(target))
+  if (!lstatSync(versions).isDirectory()) throw new SwitchError(copyOf(serverUpdateCopy).badPackage(versions))
+  checkPackage(deps.layout, join(versions, deps.layout.release), deps.layout.release)
+  if (lstatSync(target, { throwIfNoEntry: false })) {
+    checkPackage(deps.layout, target, release)
     return release
   }
   const staging = join(versions, `.${release}.${process.pid}.unpack`)
@@ -130,13 +172,11 @@ function extract(deps: SwitchDeps, file: string, release: string) {
   mkdirSync(staging, { recursive: true })
   deps.log(copyOf(serverUpdateCopy).extracting(target))
   try {
-    execFileSync('tar', ['--zstd', '-xf', file, '-C', staging], { stdio: 'ignore' })
+    await extractPackage(file, staging)
     const inner = readdirSync(staging)
     if (inner.length !== 1 || !inner[0]) throw new SwitchError(copyOf(serverUpdateCopy).badPackage(inner.join(', ')))
     const root = join(staging, inner[0])
-    const version = readPackageVersion(root)
-    if (versionDirName(version) !== release)
-      throw new SwitchError(copyOf(serverUpdateCopy).badPackage(`${versionDirName(version)} ≠ ${release}`))
+    checkPackage(deps.layout, root, release)
     makeReadOnly(root)
     chmodSync(root, 0o755)
     renameSync(root, target)
@@ -172,13 +212,42 @@ async function waitStopped(deps: SwitchDeps) {
 }
 
 async function stopService(deps: SwitchDeps) {
-  await deps.systemctl(['stop', `${deps.layout.unit}.service`])
+  const state = await unitState(deps.systemctl, deps.layout.unit)
+  if (state !== 'inactive' && state !== 'failed') {
+    if (!(await deps.serviceId())) throw new SwitchError(copyOf(serverUpdateCopy).notUp)
+    const stopped = await deps.systemctl(['stop', `${deps.layout.unit}.service`])
+    if (!stopped.ok) throw new SwitchError(stopped.out)
+  }
   await waitStopped(deps)
+  checkRestart(deps)
 }
 
-async function startService(deps: SwitchDeps) {
-  await deps.systemctl(['reset-failed', `${deps.layout.unit}.service`])
-  await deps.systemctl(['start', '--no-block', `${deps.layout.unit}.service`])
+function checkRestart(deps: SwitchDeps) {
+  const { dataDir, port } = deps.layout
+  const remaining = lockState(dataDir)
+  if (remaining !== 'free') {
+    if (remaining === 'interrupted') {
+      const lock = acquireDataDirLock(dataDir, {
+        kind: 'service',
+        port,
+        command: process.argv.join(' '),
+        cwd: process.cwd(),
+      })
+      if (lock.ok) lock.release()
+    }
+    if (lockState(dataDir) !== 'free') throw new SwitchError(uncertainLockMessage(dataDir))
+  }
+}
+
+async function startService(deps: SwitchDeps, beforeStart?: () => void) {
+  checkRestart(deps)
+  const reset = await deps.systemctl(['reset-failed', `${deps.layout.unit}.service`])
+  if (reset.unconfirmed) throw new SwitchError(copyOf(serverUpdateCopy).startUnknown)
+  beforeStart?.()
+  const result = await deps.systemctl(['start', '--no-block', `${deps.layout.unit}.service`])
+  if (result.unconfirmed) throw new SwitchError(copyOf(serverUpdateCopy).startUnknown)
+  if (result.ok === false) throw new StartRefused(result.out?.trim() || copyOf(serverUpdateCopy).noStartDetail)
+  if (result.ok !== true) throw new SwitchError(copyOf(serverUpdateCopy).startUnknown)
 }
 
 function pageUrl(layout: ServerLayout) {
@@ -199,21 +268,46 @@ export function healthProblem(report: HealthReport, want: string) {
   return null
 }
 
-async function verify(deps: SwitchDeps, record: SwitchRecord): Promise<string | null> {
+async function verify(
+  deps: SwitchDeps,
+  record: SwitchRecord,
+  target = record.to,
+  recovery = false,
+): Promise<string | null> {
   const copy = copyOf(serverUpdateCopy)
   const deadline = now(deps) + (deps.verifyTimeoutMs ?? VERIFY_TIMEOUT_MS)
   let last = copy.notUp
   while (now(deps) < deadline) {
     const state = await unitState(deps.systemctl, deps.layout.unit)
     if (state === 'failed') return copy.unitFailed
+    const serviceId = state === 'active' ? await deps.serviceId() : null
+    if (!serviceId) {
+      await new Promise((done) => setTimeout(done, POLL_MS))
+      continue
+    }
+    const confirm = async () => {
+      if ((await unitState(deps.systemctl, deps.layout.unit)) !== 'active' || (await deps.serviceId()) !== serviceId)
+        throw new SwitchError(copy.notUp)
+      return null
+    }
+    if (recovery) {
+      const page = await deps.pageStatus(new URL('/', pageUrl(deps.layout)).href).catch(() => null)
+      if (page?.status === 503 && page.recovery === recoveryTag(record.id, serviceId)) return confirm()
+      last = copy.pageFailed(page?.status ?? 0)
+      await new Promise((done) => setTimeout(done, POLL_MS))
+      continue
+    }
     const health = await deps.control<HealthReport>('health', undefined, 90_000)
     if (health.ok) {
-      const problem = healthProblem(health.value, record.to)
+      const problem = healthProblem(health.value, target)
       if (problem?.final) return problem.text
       if (problem) last = problem.text
       else {
-        const status = await deps.pageStatus(pageUrl(deps.layout)).catch(() => 0)
-        if (status === 200) return null
+        const status = await deps
+          .pageStatus(pageUrl(deps.layout))
+          .then((page) => page.status)
+          .catch(() => 0)
+        if (status === 200) return confirm()
         last = copy.pageFailed(status)
       }
     }
@@ -222,16 +316,28 @@ async function verify(deps: SwitchDeps, record: SwitchRecord): Promise<string | 
   return copy.timedOut(last)
 }
 
-function removeVersion(deps: SwitchDeps, name: string, failed = false) {
+function removeVersion(deps: Pick<SwitchDeps, 'layout' | 'log'>, name: string, failed = false) {
   const dir = join(versionsDir(deps.layout), name)
   if (!existsSync(dir)) return
-  makeWritable(dir)
-  rmSync(dir, { recursive: true, force: true })
+  try {
+    makeWritable(dir)
+    rmSync(dir, { recursive: true, force: true })
+  } catch (error) {
+    deps.log(copyOf(serverUpdateCopy).removeLater(dir, (error as Error).message))
+    return
+  }
   deps.log(failed ? copyOf(serverUpdateCopy).removedNew(dir) : copyOf(serverUpdateCopy).removedOld(dir))
 }
 
-export function pruneVersions(deps: SwitchDeps) {
-  const keep = new Set([currentName(deps.layout), linkName(join(deps.layout.prefix, 'previous'))])
+export function pruneVersions(deps: Pick<SwitchDeps, 'layout' | 'log'>) {
+  const record = readSwitch(deps.layout.switchFile)
+  if (cannotResume(deps.layout, record)) return
+  const keep = new Set([currentName(deps.layout), previousName(deps.layout)])
+  if (record && record.step !== 'done') {
+    keep.add(record.fromDir)
+    keep.add(record.toDir)
+    keep.add(record.previousDir)
+  }
   let names: string[] = []
   try {
     names = readdirSync(versionsDir(deps.layout))
@@ -258,17 +364,26 @@ function outcomeOf(
   }
 }
 
+function finishVerified(deps: SwitchDeps, record: SwitchRecord) {
+  finish(deps, record, outcomeOf(record, 'installed', deps, null))
+  deps.log(copyOf(serverUpdateCopy).verified(record.to))
+  pruneVersions(deps)
+  try {
+    rmSync(deps.layout.downloads, { recursive: true, force: true })
+  } catch (error) {
+    deps.log(copyOf(serverUpdateCopy).removeLater(deps.layout.downloads, (error as Error).message))
+  }
+}
+
 async function afterVerify(deps: SwitchDeps, record: SwitchRecord, problem: string | null) {
   const copy = copyOf(serverUpdateCopy)
   if (problem === null) {
-    save(deps, record, 'verified')
-    deps.log(copy.verified(record.to))
-    pruneVersions(deps)
-    rmSync(deps.layout.downloads, { recursive: true, force: true })
-    finish(deps, record, outcomeOf(record, 'installed', deps, null))
+    if (record.step !== 'verified') save(deps, record, 'verified')
+    finishVerified(deps, record)
     await deps.control('maintenance-end', undefined, 10_000)
     return record.outcome
   }
+  checkedRecord(deps.layout, record)
   deps.log(copy.verifyFailed(problem))
   await stopService(deps)
   const verdict = dataCompatible(record.databases ?? {}, databaseVersions(deps.layout.dataDir))
@@ -278,52 +393,107 @@ async function afterVerify(deps: SwitchDeps, record: SwitchRecord, problem: stri
   }
   save(deps, record, 'recovery', { reason: problem, verdict, outcome: outcomeOf(record, 'kept-new', deps, problem) })
   pointAt(deps.layout, 'current', record.fromDir)
-  await startService(deps)
+  await restoreService(deps, record, true)
   deps.log(copy.recovery(verdictText(verdict)))
   deps.log(copy.recoveryHint(`http://127.0.0.1:${deps.layout.port}/`))
   return record.outcome
 }
 
+function checkRecovery(deps: SwitchDeps, record: SwitchRecord, position: 'candidate' | 'original') {
+  checkedRecord(deps.layout, record)
+  if (
+    (deps.ownsLock ? !deps.ownsLock() : position === 'candidate') ||
+    recoveryPosition(deps.layout, record) !== position
+  )
+    throw new HandoffError(copyOf(serverUpdateCopy).handoff(deps.layout.switchFile))
+}
+
+function restoreRecoveryPointer(deps: SwitchDeps, record: SwitchRecord) {
+  checkRecovery(deps, record, 'candidate')
+  const blocked = blockedStart(deps.layout.dataDir)
+  if (blocked) throw new SwitchError(blocked)
+  pointAt(deps.layout, 'current', record.fromDir)
+  checkRecovery(deps, record, 'original')
+}
+
+async function prepareRecovery(deps: SwitchDeps, record: SwitchRecord) {
+  if (currentName(deps.layout) !== record.fromDir) {
+    checkRecovery(deps, record, 'candidate')
+    const state = await unitState(deps.systemctl, deps.layout.unit)
+    if (state !== 'inactive' && state !== 'failed') throw new SwitchError(copyOf(serverUpdateCopy).startUnknown)
+    restoreRecoveryPointer(deps, record)
+  } else checkRecovery(deps, record, 'original')
+  repairReason(deps, record)
+}
+
+async function restoreService(deps: SwitchDeps, record: SwitchRecord, recovery = false) {
+  try {
+    const state = await unitState(deps.systemctl, deps.layout.unit)
+    const guard = recovery ? () => checkRecovery(deps, record, 'original') : undefined
+    guard?.()
+    if (state === 'inactive' || state === 'failed') await startService(deps, guard)
+    const problem = await verify(deps, record, record.from, recovery)
+    guard?.()
+    if (problem) throw new SwitchError(problem)
+  } catch (error) {
+    if (error instanceof HandoffError) throw error
+    const log = join(deps.layout.dataDir, 'logs', 'console.log')
+    throw new SwitchError(
+      copyOf(serverUpdateCopy).restoreFailed((error as Error).message, log, record.backup ?? deps.layout.logFile),
+    )
+  }
+}
+
 async function rollBack(deps: SwitchDeps, record: SwitchRecord) {
   pointAt(deps.layout, 'current', record.fromDir)
   pointAt(deps.layout, 'previous', record.previousDir)
-  if (record.toDir !== record.fromDir && record.toDir !== record.previousDir) removeVersion(deps, record.toDir, true)
+  await restoreService(deps, record)
   finish(deps, record, outcomeOf(record, 'rolled-back', deps, record.reason))
-  await startService(deps)
+  if (record.toDir !== record.fromDir && record.toDir !== record.previousDir) removeVersion(deps, record.toDir, true)
+  await deps.control('maintenance-end', undefined, 10_000)
   deps.log(copyOf(serverUpdateCopy).rolledBack(record.from))
   return record.outcome
 }
 
 export async function resume(deps: SwitchDeps, record: SwitchRecord) {
+  checkedRecord(deps.layout, record)
   const copy = copyOf(serverUpdateCopy)
+  if (record.step === 'recovery') await prepareRecovery(deps, record)
+  else repairReason(deps, record)
   deps.log(copy.resumed(record.step))
   if (record.step === 'switched') {
-    if ((await unitState(deps.systemctl, deps.layout.unit)) !== 'active') await startService(deps)
-    return afterVerify(deps, record, await verify(deps, record))
+    return startCandidate(deps, record)
   }
   if (record.step === 'verified') return afterVerify(deps, record, null)
   if (record.step === 'rolling-back') {
-    await stopService(deps)
+    if (currentName(deps.layout) !== record.fromDir) await stopService(deps)
     return rollBack(deps, record)
   }
-  if (record.step === 'recovery' || record.step === 'done') return record.outcome
+  if (record.step === 'recovery') {
+    await restoreService(deps, record, true)
+    return record.outcome
+  }
+  if (record.step === 'done') return record.outcome
   const reason = copy.interrupted(record.step)
   pointAt(deps.layout, 'current', record.fromDir)
   pointAt(deps.layout, 'previous', record.previousDir)
+  await restoreService(deps, record)
   finish(deps, record, outcomeOf(record, 'not-installed', deps, reason))
   await deps.control('maintenance-end', undefined, 10_000)
-  if ((await unitState(deps.systemctl, deps.layout.unit)) !== 'active') await startService(deps)
   deps.log(reason)
   return record.outcome
 }
 
-export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; auto?: boolean }) {
+export async function runSwitch(
+  deps: SwitchDeps,
+  options: { confirm: boolean; auto?: boolean; prepared?: () => Promise<PrepareReply> },
+) {
   const copy = copyOf(serverUpdateCopy)
   const { layout } = deps
-  const open = readSwitch(layout.switchFile)
+  const open = checkedRecord(layout)
   if (open?.step === 'recovery') throw new SwitchError(copy.inRecovery)
   if (open && open.step !== 'done') return resume(deps, open)
-  const prepared = await prepare(deps)
+  const prepared = options.prepared ? await options.prepared() : await prepare(deps)
   const release = prepared.release
   const from = layout.release
   if (!release) {
@@ -339,7 +509,7 @@ export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; a
     release.permission ?? null,
   ].filter((line): line is string => Boolean(line))
   if (reasons.length && (options.auto || !options.confirm))
-    throw new SwitchError(copy.needsConfirm([...new Set(reasons)].join('\n')))
+    throw new ConfirmNeeded(copy.needsConfirm([...new Set(reasons)].join('\n')))
   if (!release.package) throw new SwitchError(copy.notReady(release.version))
   try {
     await verifyFile(prepared.file, release.package)
@@ -350,19 +520,21 @@ export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; a
   }
   const fromDir = currentName(layout)
   if (!fromDir) throw new SwitchError(copy.badPackage(join(layout.prefix, 'current')))
-  const toDir = extract(deps, prepared.file, release.version)
+  if (fromDir !== from) throw new SwitchError(copy.wrongRelease(fromDir, from))
+  const toDir = await extract(deps, prepared.file, release.version)
   if (toDir === fromDir) {
     deps.log(copy.already(release.version))
     return null
   }
   const record: SwitchRecord = {
     id: randomBytes(6).toString('hex'),
+    resumeProtocol: RESUME_PROTOCOL,
     step: 'prepared',
     from,
     to: release.version,
     fromDir,
     toDir,
-    previousDir: linkName(join(layout.prefix, 'previous')),
+    previousDir: previousName(layout),
     startedAt: now(deps),
     updatedAt: now(deps),
     switchedAt: null,
@@ -372,20 +544,26 @@ export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; a
     verdict: null,
     outcome: null,
   }
+  checkedRecord(layout, open)
   save(deps, record, 'prepared')
   const begun = await deps.control<{ reasons: IdleReason[]; drained: boolean }>(
     'maintenance-begin',
     { to: record.to },
     90_000,
   )
+  const cancel = () => {
+    if (!open) return finish(deps, record, null)
+    checkedRecord(layout, record)
+    writeSwitch(layout.switchFile, open)
+  }
   if (!begun.ok && begun.reason === 'failed') {
-    finish(deps, record, null)
+    cancel()
     throw new SwitchError(begun.message)
   }
-  const earlier = open?.outcome ?? null
   const giveUp = async (busy: IdleReason[]) => {
+    checkedRecord(layout, record)
     await deps.control('maintenance-end', options.auto ? { block: busy[0] ?? 'write' } : undefined, 10_000)
-    finish(deps, record, earlier)
+    cancel()
     return new BusyError(busy.length ? copy.hostBusy(deps.blockingText(busy)) : copy.drainTimeout)
   }
   if (begun.ok) {
@@ -408,6 +586,7 @@ export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; a
     const late = await deps.control<{ reasons: IdleReason[] }>('maintenance-check', undefined, 30_000)
     const busy = late.ok ? late.value.reasons : ['no-answer' as const]
     if (busy.length) {
+      checkedRecord(layout, record)
       rmSync(snapshot.dir, { recursive: true, force: true })
       throw await giveUp(busy)
     }
@@ -419,63 +598,69 @@ export async function runSwitch(deps: SwitchDeps, options: { confirm: boolean; a
   pointAt(layout, 'current', toDir)
   save(deps, record, 'switched', { switchedAt: now(deps) })
   deps.log(copy.stepSwitched(record.to))
-  await startService(deps)
+  return startCandidate(deps, record)
+}
+
+async function startCandidate(deps: SwitchDeps, record: SwitchRecord) {
+  checkedRecord(deps.layout, record)
+  const state = await unitState(deps.systemctl, deps.layout.unit)
+  if (state === 'inactive' || state === 'failed') {
+    try {
+      await startService(deps)
+    } catch (error) {
+      if (error instanceof StartRefused) return afterVerify(deps, record, error.message)
+      if (error instanceof SwitchError) throw error
+      throw new SwitchError(copyOf(serverUpdateCopy).startUnknown)
+    }
+  }
   return afterVerify(deps, record, await verify(deps, record))
 }
 
 export async function leaveRecovery(deps: SwitchDeps) {
   const copy = copyOf(serverUpdateCopy)
-  const record = readSwitch(deps.layout.switchFile)
+  const record = checkedRecord(deps.layout)
   if (record?.step !== 'recovery') throw new SwitchError(copy.noRecovery)
+  await prepareRecovery(deps, record)
   await stopService(deps)
+  checkRecovery(deps, record, 'original')
   const verdict = dataCompatible(record.databases ?? {}, databaseVersions(deps.layout.dataDir))
   if (!verdict.compatible) {
-    await startService(deps)
+    await restoreService(deps, record, true)
     throw new SwitchError(copy.stillIncompatible(verdictText(verdict)))
   }
-  pointAt(deps.layout, 'current', record.fromDir)
-  pointAt(deps.layout, 'previous', record.previousDir)
-  if (record.toDir !== record.fromDir && record.toDir !== record.previousDir) removeVersion(deps, record.toDir, true)
-  finish(deps, record, outcomeOf(record, 'rolled-back', deps, record.reason))
-  await startService(deps)
+  save(deps, record, 'rolling-back', { verdict, outcome: null })
+  await rollBack(deps, record)
   deps.log(copy.leftRecovery(record.from))
   return record.outcome
 }
 
 export async function bootResume(
-  deps: Pick<SwitchDeps, 'layout' | 'log' | 'now' | 'stopAfter'>,
+  deps: Pick<SwitchDeps, 'layout' | 'log' | 'now' | 'stopAfter' | 'ownsLock'>,
   record: SwitchRecord,
-  spawnResumer: (record: SwitchRecord) => Promise<void>,
+  spawnResumer: (record: SwitchRecord) => Promise<ResumeDispatch>,
 ) {
   const copy = copyOf(serverUpdateCopy)
   const full = deps as SwitchDeps
+  checkedRecord(deps.layout, record)
   if (record.step === 'done') return
   if (record.step === 'recovery') {
-    pointAt(deps.layout, 'current', record.fromDir)
+    if (currentName(deps.layout) !== record.fromDir) restoreRecoveryPointer(full, record)
+    else checkRecovery(full, record, 'original')
+    repairReason(full, record)
     return
   }
+  repairReason(full, record)
   if (record.step === 'switched') {
-    await spawnResumer(record)
-    deps.log(copy.resumeStarted(record.to))
+    const status = await spawnResumer(record)
+    if (status === 'started') deps.log(copy.resumeStarted(record.to))
+    else if (status === 'accepted') deps.log(copy.resumeSubmitted(record.to))
     return
   }
   if (record.step === 'verified') {
-    deps.log(copy.verified(record.to))
-    pruneVersions(full)
-    finish(full, record, outcomeOf(record, 'installed', full, null))
+    finishVerified(full, record)
     return
   }
-  if (record.step === 'rolling-back') {
-    pointAt(deps.layout, 'current', record.fromDir)
-    pointAt(deps.layout, 'previous', record.previousDir)
-    if (record.toDir !== record.fromDir && record.toDir !== record.previousDir) removeVersion(full, record.toDir, true)
-    deps.log(copy.rolledBack(record.from))
-    finish(full, record, outcomeOf(record, 'rolled-back', full, record.reason))
-    return
-  }
-  const reason = copy.interrupted(record.step)
   pointAt(deps.layout, 'current', record.fromDir)
   pointAt(deps.layout, 'previous', record.previousDir)
-  deps.log(reason)
-  finish(full, record, outcomeOf(record, 'not-installed', full, reason))
+  await spawnResumer(record)
 }

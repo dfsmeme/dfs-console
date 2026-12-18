@@ -1,10 +1,15 @@
 import type { ReviewEntry } from '@dfs/contracts'
 import { reviewId } from '@dfs/ui/lib/review-entry'
 import { addHandoff, type HandoffDraft } from './handoff'
+import { projectSendGrant, refreshProjectList, type SendGrant } from './projects'
+import { openReviewDatabase } from './review-db'
+import { threadSelection } from './uploads/thread-selection'
 import type { ContextPart } from './view-context'
 
 export type Note = ReviewEntry & { revision: number }
+export type PendingUpload = { selectionId: string; grantGeneration: number; name: string; size: number }
 export type ReviewList = {
+  uploads: PendingUpload[]
   notes: Note[]
   limited: boolean
   cards: HandoffDraft[]
@@ -13,7 +18,14 @@ export type ReviewList = {
 }
 type Change = (notes: Note[]) => Note[]
 const prefix = 'dfs:review:'
-export const emptyList = (): ReviewList => ({ notes: [], cards: [], parts: [], sentContexts: {}, limited: false })
+export const emptyList = (): ReviewList => ({
+  uploads: [],
+  notes: [],
+  cards: [],
+  parts: [],
+  sentContexts: {},
+  limited: false,
+})
 
 export function reviewKey(host: string, project: string, thread: string | null) {
   return prefix + JSON.stringify([host, project, thread])
@@ -28,17 +40,6 @@ export function withoutImages(notes: Note[]) {
   return notes.map(({ image, ...note }) => note)
 }
 
-let database: Promise<IDBDatabase> | undefined
-function open() {
-  database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('dfs-review', 1)
-    request.onupgradeneeded = () => request.result.createObjectStore('lists')
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  return database
-}
-
 async function read(key: string): Promise<ReviewList> {
   return { ...emptyList(), ...(await stored(key)) }
 }
@@ -46,7 +47,7 @@ async function read(key: string): Promise<ReviewList> {
 async function stored<T = ReviewList>(key: string): Promise<T | undefined> {
   const backup = localStorage.getItem(key)
   if (backup) return JSON.parse(backup)
-  const db = await open().catch(() => null)
+  const db = await openReviewDatabase().catch(() => null)
   if (!db) return undefined
   return new Promise((resolve, reject) => {
     const request = db.transaction('lists').objectStore('lists').get(key)
@@ -56,12 +57,18 @@ async function stored<T = ReviewList>(key: string): Promise<T | undefined> {
 }
 
 async function put(key: string, data: ReviewList, receipt?: string) {
-  const db = await open()
+  const db = await openReviewDatabase()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('lists', 'readwrite')
     const store = tx.objectStore('lists')
     try {
-      if (data.notes.length || data.cards.length || data.parts.length || Object.keys(data.sentContexts).length)
+      if (
+        data.uploads.length ||
+        data.notes.length ||
+        data.cards.length ||
+        data.parts.length ||
+        Object.keys(data.sentContexts).length
+      )
         store.put(data, key)
       else store.delete(key)
       if (receipt) store.add(true, receipt)
@@ -118,7 +125,7 @@ function changed(key: string) {
 }
 
 async function lease<T>(name: string, work: () => Promise<T>, unavailable?: () => T) {
-  const db = await open().catch(() => null)
+  const db = await openReviewDatabase().catch(() => null)
   if (!db) return work()
   const owner = reviewId()
   const key = `lease:${name}`
@@ -157,7 +164,37 @@ export interface TextVersion {
 }
 const blank: TextVersion = { text: '', revision: '' }
 
-export function reviewScope(project: string, thread: string | null) {
+export function reviewScope(
+  project: string,
+  thread: string | null,
+  grant: SendGrant | null = projectSendGrant(project, thread),
+) {
+  const current = () => grant !== null && grant === projectSendGrant(project, thread)
+  const belongs = (card: HandoffDraft) =>
+    grant === 'local' || (grant !== null && card.grantGeneration === grant.generation)
+  const retained = (card: HandoffDraft) => !card.upload || threadSelection.status(project, card.upload) !== 'removed'
+  const uncertain = (card: HandoffDraft) => !!card.upload && threadSelection.status(project, card.upload) === 'unknown'
+  const selected = (card: HandoffDraft) => !card.upload || threadSelection.status(project, card.upload) === 'selected'
+  const prune = (before: ReviewList) => {
+    if (!grant || !current()) return before
+    const cards = before.cards.filter(
+      (card) =>
+        retained(card) &&
+        (grant === 'local' ||
+          (card.grantGeneration !== undefined &&
+            Number.isSafeInteger(card.grantGeneration) &&
+            card.grantGeneration >= grant.generation)),
+    )
+    const uploads = before.uploads.filter(
+      (item) =>
+        grant !== 'local' &&
+        item.grantGeneration >= grant.generation &&
+        threadSelection.selectionStatus(project, item.selectionId) !== 'removed',
+    )
+    return cards.length === before.cards.length && uploads.length === before.uploads.length
+      ? before
+      : { ...before, cards, uploads }
+  }
   const route = reviewKey(location.origin, project, thread)
   const draftKey = reviewKey(location.origin, project, null)
   const resolve = () => localStorage.getItem(`${route}:list`) ?? route
@@ -179,14 +216,28 @@ export function reviewScope(project: string, thread: string | null) {
     else localStorage.removeItem(textKey)
     if (notify) changed(key)
   }
-  const update = (apply: (data: ReviewList) => ReviewList | null, receipt?: string) =>
+  const update = (apply: (data: ReviewList) => ReviewList | null, receipt?: string, incoming?: HandoffDraft) =>
     lock(async () => {
       if (!active()) return emptyList()
-      if (receipt && (await stored<boolean>(receipt))) return read(key)
+      const alreadyAdded = receipt && (await stored<boolean>(receipt))
       const before = await read(key)
+      if (incoming?.upload || before.uploads.length || before.cards.some((card) => card.upload))
+        await threadSelection.sync()
+      if (alreadyAdded) return before
       const next = apply(before)
       if (!next || (next === before && !receipt)) return before
-      const result = await persist(key, next, receipt)
+      const selection = incoming?.upload?.selectionId
+      const result = await persist(
+        key,
+        selection ? { ...next, uploads: next.uploads.filter((item) => item.selectionId !== selection) } : next,
+        receipt,
+      )
+      for (const card of before.cards)
+        if (
+          card.upload?.selectionId &&
+          !result.cards.some((entry) => entry.upload?.selectionId === card.upload?.selectionId)
+        )
+          threadSelection.release(project, card.upload.selectionId)
       changed(key)
       return result
     })
@@ -199,7 +250,23 @@ export function reviewScope(project: string, thread: string | null) {
     readText,
     saveText,
     update,
-    load: () => lock(() => (active() ? read(key) : Promise.resolve(emptyList()))),
+    rememberUploads: (uploads: PendingUpload[]) =>
+      update((before) => ({ ...before, uploads: [...before.uploads, ...uploads] })),
+    load: async () => {
+      const list = await update(prune)
+      const cards = current() ? list.cards.filter((card) => belongs(card) && retained(card)) : []
+      const uploads =
+        current() && grant && grant !== 'local'
+          ? list.uploads.filter(
+              (item) =>
+                item.grantGeneration === grant.generation &&
+                threadSelection.selectionStatus(project, item.selectionId) === 'selected',
+            )
+          : []
+      return { ...list, uploads, cards: cards.filter((card) => !uncertain(card)), uncertain: cards.some(uncertain) }
+    },
+    removeCard: (key: string) =>
+      update((before) => ({ ...before, cards: before.cards.filter((card) => card.key !== key || !belongs(card)) })),
     change: (apply: Change) =>
       update((before) => {
         const notes = apply(before.notes)
@@ -209,8 +276,17 @@ export function reviewScope(project: string, thread: string | null) {
       let accepted = true
       await update(
         (before) => {
-          if (uploadId && before.cards.some((c) => c.handoff === card.handoff || c.key === card.key)) return before
-          const cards = addHandoff(before.cards, card)
+          if (!grant || !current()) return null
+          const list = prune(before)
+          if (!selected(card) || (card.grantGeneration !== undefined && !belongs(card)) || !list.cards.every(belongs)) {
+            accepted = false
+            return null
+          }
+          if (uploadId && list.cards.some((c) => c.handoff === card.handoff || c.key === card.key)) return list
+          const cards = addHandoff(
+            list.cards,
+            grant === 'local' ? card : { ...card, grantGeneration: grant.generation },
+          )
           if (!cards) {
             accepted = false
             return null
@@ -218,14 +294,15 @@ export function reviewScope(project: string, thread: string | null) {
           return { ...before, cards }
         },
         uploadId ? `upload:${uploadId}` : undefined,
+        card,
       )
-      return accepted && active()
+      return accepted && active() && current() && selected(card)
     },
     delivered: (notes: Note[], cards: HandoffDraft[]) =>
       update((before) => ({
         ...before,
         notes: remaining(before.notes, notes),
-        cards: before.cards.filter((card) => !cards.some((sent) => sent.key === card.key)),
+        cards: before.cards.filter((card) => !belongs(card) || !cards.some((sent) => sent.key === card.key)),
       })),
     discard: async () => {
       if (!active()) return
@@ -235,7 +312,11 @@ export function reviewScope(project: string, thread: string | null) {
       localStorage.setItem(`${route}:list`, route + reviewId())
       changed(key)
       return lock(async () => {
+        const { cards, uploads } = await read(key)
         await persist(key, emptyList())
+        for (const item of uploads) threadSelection.release(project, item.selectionId)
+        for (const card of cards)
+          if (card.upload?.selectionId) threadSelection.release(project, card.upload.selectionId)
       })
     },
     settle: (id: string) =>
@@ -254,17 +335,36 @@ export function reviewScope(project: string, thread: string | null) {
         localStorage.removeItem(`${key}:owner`)
         changed(key)
       }),
-    send: (batch: Note[], cards: HandoffDraft[], work: () => Promise<boolean>) => {
+    send: (batch: Note[], cards: HandoffDraft[], work: () => Promise<boolean>, seen: PendingUpload[] = []) => {
       const name = `${key}:send`
       const verify = async () => {
-        if (!active()) return false
+        if (!active() || !current() || !cards.every(belongs)) return false
+        if (grant !== 'local' && cards.length) await refreshProjectList()
         const saved = await read(key)
         if (
+          threadSelection.unsaved(project) ||
+          saved.uploads.length ||
+          cards.some((card) => card.upload) ||
+          saved.cards.some((card) => card.upload)
+        )
+          await threadSelection.sync()
+        if (
+          !cards.every(selected) ||
+          (grant !== 'local' &&
+            saved.uploads.some(
+              (item) =>
+                item.grantGeneration === grant?.generation &&
+                !seen.some((known) => known.selectionId === item.selectionId) &&
+                threadSelection.selectionStatus(project, item.selectionId) === 'selected',
+            )) ||
+          saved.cards.some(
+            (card) => card.upload && belongs(card) && selected(card) && !cards.some((c) => c.key === card.key),
+          ) ||
           batch.some((sent) => !saved.notes.some((note) => note.key === sent.key && note.revision === sent.revision)) ||
-          cards.some((sent) => !saved.cards.some((c) => c.key === sent.key))
+          cards.some((sent) => !saved.cards.some((c) => belongs(c) && selected(c) && c.key === sent.key))
         )
           return false
-        return active() && work()
+        return active() && current() && work()
       }
       return navigator.locks
         ? navigator.locks.request(name, { ifAvailable: true }, (lock) => (lock ? verify() : false))

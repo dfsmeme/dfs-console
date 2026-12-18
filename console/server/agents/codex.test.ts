@@ -1,13 +1,27 @@
-import { chmodSync, readFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, ThreadItem } from '../../shared/api.ts'
+import { openDataDir } from '../db.ts'
+import { EventHub } from '../events.ts'
+import { grantedTestProject } from '../test-fixtures/remote-project.ts'
 import { addProject, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
+import { Conversations } from '../threads/conversations.ts'
 import {
   CODEX_INSTALL_HINT,
   CODEX_LOGIN_HINT,
   CODEX_REOPEN_NOTICE,
   CODEX_STANDARD_TIER,
+  type CodexAuthSource,
   CodexProvider,
   codexAccount,
   codexEffortNotice,
@@ -28,6 +42,7 @@ import {
   codexToolImages,
 } from './codex-mapping.ts'
 import { type CodexProcess, JsonLineRpc, type RpcHandlers } from './codex-rpc.ts'
+import { CodexTestLogin } from './codex-test-login.ts'
 import { codexDeveloperInstructions, codexSandboxNote } from './modes.ts'
 import { skillIndexText } from './skills.ts'
 
@@ -53,6 +68,7 @@ class RpcFailure {
 
 interface FakeServer {
   sent: Fields[]
+  exit?: (detail: string) => void
   notify: (method: string, params: unknown) => void
   request: (id: number, method: string, params: unknown) => Promise<Fields>
   spawns: number
@@ -85,7 +101,10 @@ function fakeCodex(respond: (message: Fields) => unknown) {
       const reply = await until(() => server.sent.find((message) => message.id === id && !message.method))
       return reply
     }
-    return { rpc, exited: new Promise(() => {}), kill: () => {} }
+    const exited = new Promise<string>((resolve) => {
+      server.exit = resolve
+    })
+    return { rpc, exited, kill: () => rpc.close(new Error('process killed')) }
   }
   return { server, spawn }
 }
@@ -679,6 +698,391 @@ describe('Codex 一轮出错', () => {
   })
 })
 
+describe('源码测试登录', () => {
+  const marker = 'synthetic-private-error'
+  const account = { account: { type: 'chatgpt' } }
+  const place = () => ({ key: 't', home: join(bin.dir, 'remote'), workDir: join(bin.dir, 'work') })
+
+  function fixture(respond: (message: Fields) => unknown) {
+    const user = join(bin.dir, 'owner')
+    const home = join(user, '.cache', 'dfs-test', 'codex-home')
+    const data = join(bin.dir, 'data')
+    mkdirSync(home, { recursive: true, mode: 0o700 })
+    const file = join(home, 'auth.json')
+    writeFileSync(file, '{}', { mode: 0o600 })
+    const fake = fakeCodex(respond)
+    function create(dir: string) {
+      mkdirSync(dir)
+      return new CodexProvider({
+        env: { PATH: bin.dir },
+        spawn: fake.spawn,
+        testLogin: new CodexTestLogin(home, dir, user),
+        codexHome: join(dir, 'codex-home'),
+      })
+    }
+    return { user, home, data, file, provider: create(data), create, server: fake.server }
+  }
+
+  it('只用独立、归属当前用户、权限 700 的绝对路径，拒绝家目录、工作台、个人登录和链接', () => {
+    const { user, home, data, file } = fixture(() => account)
+    const personal = join(user, '.dfs-console')
+    mkdirSync(personal, { recursive: true, mode: 0o700 })
+    const alias = join(bin.dir, 'alias')
+    symlinkSync(home, alias)
+    const login = (dir: string, consoleDir = data) => new CodexTestLogin(dir, consoleDir, user)
+    expect(login(home).problem()).toBeNull()
+    vi.stubEnv('HOME', user)
+    try {
+      expect(new CodexTestLogin(home, data).problem()).toContain('系统账户')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    const custom = join(user, 'custom')
+    mkdirSync(custom, { mode: 0o700 })
+    writeFileSync(join(custom, 'auth.json'), '{}', { mode: 0o600 })
+    for (const dir of [
+      '',
+      '  ',
+      '.',
+      '../..',
+      bin.dir,
+      user,
+      custom,
+      join(user, '.codex'),
+      join(user, '.codex', 'test'),
+      personal,
+      join(personal, 'codex-home'),
+      data,
+      join(data, 'codex-home'),
+      alias,
+    ]) {
+      expect(login(dir).problem()).toContain('系统账户')
+    }
+    expect(login(home, personal).problem()).toContain('系统账户')
+    expect(login(home, bin.dir).problem()).toContain('系统账户')
+    expect(login(home, home).problem()).toContain('系统账户')
+    const real = join(bin.dir, 'real')
+    renameSync(home, real)
+    symlinkSync(real, home)
+    expect(login(home).problem()).toContain('系统账户')
+    rmSync(home)
+    renameSync(real, home)
+    symlinkSync(home, join(user, '.codex'))
+    expect(login(home).problem()).toContain('系统账户')
+    rmSync(join(user, '.codex'))
+    symlinkSync(file, join(home, 'auth.lock'))
+    expect(login(home).problem()).toContain('不可用')
+    rmSync(join(home, 'auth.lock'))
+    renameSync(file, join(home, 'other'))
+    symlinkSync(join(home, 'other'), file)
+    expect(login(home).problem()).toContain('不可用')
+  })
+
+  it('缺目录、缺登录、文件只读或目录权限不合规，本地和远程都不启动', async () => {
+    const { home, file, provider, server } = fixture(() => account)
+    async function blocked() {
+      await expect(provider.connectForTurn()).rejects.toThrow('测试登录')
+      await expect(provider.connectRemote(place())).rejects.toThrow('测试登录模式下不开远程会话')
+      expect((await provider.status()).loggedIn).toBe(false)
+    }
+    chmodSync(home, 0o500)
+    await blocked()
+    chmodSync(home, 0o000)
+    await blocked()
+    chmodSync(home, 0o700)
+    chmodSync(file, 0o400)
+    await blocked()
+    chmodSync(file, 0o000)
+    await blocked()
+    rmSync(file)
+    await blocked()
+    rmSync(home, { recursive: true })
+    await blocked()
+    expect(server.spawns).toBe(0)
+  })
+
+  it('账号为空只重读一次，失败时不发用户消息', async () => {
+    const { provider, server } = fixture(() => ({ account: null, requiresOpenaiAuth: false }))
+    await expect(chat(provider).send('turn', 'private prompt')).rejects.toThrow('测试登录不可用')
+    expect(server.spawns).toBe(2)
+    expect(server.sent.filter((msg) => msg.method === 'account/read')).toHaveLength(2)
+    expect(server.sent.some((msg) => msg.method === 'turn/start')).toBe(false)
+    await provider.shutdown()
+  })
+
+  it('另一进程刚续期时，两个本地副本的旧连接各自重启一次重读，之后复用', async () => {
+    let release = () => {}
+    const renewed = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let checks = 0
+    const { provider, server, home, file, create } = fixture(async (msg) => {
+      if (msg.method !== 'account/read') return {}
+      const old = ++checks <= 2
+      if (old) await renewed
+      return old ? new RpcFailure(marker) : account
+    })
+    const other = create(join(bin.dir, 'other'))
+    const pair = Promise.all([provider.connectForTurn(), other.connectForTurn()])
+    await until(() => checks === 2)
+    writeFileSync(join(home, 'next'), '{}', { mode: 0o600 })
+    renameSync(join(home, 'next'), file)
+    release()
+    await pair
+    expect(server.spawns).toBe(4)
+    expect(checks).toBe(4)
+    await Promise.all([provider.connectForTurn(), other.connectForTurn()])
+    expect(server.spawns).toBe(4)
+    await Promise.all([provider.shutdown(), other.shutdown()])
+  })
+
+  it('本地第二轮旧进程读账号失败，换进程恢复会话，两轮分别只发一次', async () => {
+    let reads = 0
+    let starts = 0
+    const { provider, server } = fixture((msg) => {
+      if (msg.method === 'account/read') return ++reads === 2 ? new RpcFailure(marker) : account
+      if (msg.method === 'turn/start') return { turn: { id: String(++starts) } }
+      return responder('th', 't')(msg)
+    })
+    const { send, outcomes } = chat(provider)
+    for (const id of ['1', '2']) {
+      await send(id, id)
+      server.notify('turn/completed', { threadId: 'th', turn: { id, status: 'completed' } })
+    }
+    expect(outcomes.map((o) => o.status)).toEqual(['completed', 'completed'])
+    expect(server.spawns).toBe(2)
+    expect(reads).toBe(3)
+    expect(server.sent.filter((msg) => msg.method === 'thread/resume')).toMatchObject([{ params: { threadId: 'th' } }])
+    expect(server.sent.filter((msg) => msg.method === 'turn/start')).toMatchObject(
+      ['1', '2'].map((value) => ({ params: { input: [{ text: value }] } })),
+    )
+    await provider.shutdown()
+  })
+
+  it('拒绝 API key 账号，RPC 的认证错误不重放轮次，新进程退出不带出 stderr', async () => {
+    let allowed = false
+    let starts = 0
+    const { provider, server } = fixture((msg) => {
+      if (msg.method === 'account/read') return allowed ? account : { account: { type: 'apiKey' } }
+      if (msg.method === 'turn/start' && ++starts === 1) return new RpcFailure(`401 ${marker}`)
+      return responder('th', 'turn')(msg)
+    })
+    await expect(provider.connectForTurn()).rejects.toThrow('测试登录不可用')
+    allowed = true
+    const { send, outcomes } = chat(provider)
+    await expect(send('one')).rejects.toThrow('Codex 测试登录不可用')
+    expect(starts).toBe(1)
+    const before = server.spawns
+    await send('two')
+    expect(server.spawns).toBe(before + 1)
+    server.exit?.(`stderr: ${marker}`)
+    await until(() => outcomes.length > 0)
+    expect(outcomes[0].status).toBe('failed')
+    expect(JSON.stringify(outcomes)).not.toContain(marker)
+    await provider.shutdown()
+  })
+
+  const shot = {
+    model: 'gpt-mini',
+    effort: 'low',
+    prompt: '起标题',
+    schema: { type: 'object' },
+    timeoutMs: 2000,
+  }
+
+  function chat(provider: CodexProvider) {
+    const { sink, outcomes } = recordingSink()
+    const session = provider.open({
+      threadId: 't',
+      cwd: bin.dir,
+      providerSessionId: null,
+      resume: false,
+      model: 'gpt-mini',
+      permissionMode: 'supervised',
+      mcpServers: [],
+      sink,
+    })
+    const send = (turnId = 'one', text = 'hello') =>
+      session.startTurn({ turnId, text, model: 'gpt-mini', permissionMode: 'supervised' })
+    return { session, outcomes, send }
+  }
+
+  it.each(['重试成功', '重试时退出', '用户打断'])('收到 401 后仍保留原有语义：%s', async (scenario) => {
+    const { provider, server } = fixture((msg) =>
+      msg.method === 'account/read' ? account : responder('chat', 'turn')(msg),
+    )
+    const { send, session, outcomes } = chat(provider)
+    await send()
+    server.notify('error', {
+      threadId: 'chat',
+      turnId: 'turn',
+      willRetry: scenario !== '用户打断',
+      error: { message: marker, codexErrorInfo: 'unauthorized' },
+    })
+    if (scenario === '重试成功') {
+      server.notify('turn/completed', { threadId: 'chat', turn: { id: 'turn', status: 'completed' } })
+      expect(outcomes).toEqual([{ status: 'completed' }])
+      await provider.connectForTurn()
+      expect(server.spawns).toBe(1)
+    } else {
+      const stopping = scenario === '用户打断' ? session.stop() : null
+      server.exit?.(marker)
+      await stopping
+      await until(() => outcomes.length === 1)
+      if (scenario === '用户打断') expect(outcomes[0].status).toBe('interrupted')
+      else expect(outcomes[0]).toMatchObject({ status: 'failed', failure: { kind: 'exited', retryable: true } })
+    }
+    expect(JSON.stringify(outcomes)).not.toContain(marker)
+    await provider.shutdown()
+  })
+
+  it('标题最终 401 后没收到结束通知，超时换进程，等并发的对话结束再清理旧连接', async () => {
+    const { provider, server } = fixture((msg) => {
+      if (msg.method === 'account/read') return account
+      if (msg.method === 'thread/start' && (msg.params as Fields).ephemeral) return { thread: { id: 'title' } }
+      return responder('chat', 'turn')(msg)
+    })
+    const { send, outcomes } = chat(provider)
+    await send()
+    const original = provider.connections[0]
+    const notify = server.notify
+    const failed = expect(provider.oneShot({ ...shot, cwd: bin.dir, timeoutMs: 150 })).rejects.toThrow('测试登录不可用')
+    await until(() => server.sent.filter((msg) => msg.method === 'turn/start').length === 2)
+    notify('error', {
+      threadId: 'title',
+      turnId: 'turn',
+      willRetry: false,
+      error: { message: marker, codexErrorInfo: 'unauthorized' },
+    })
+    await failed
+    expect(server.spawns).toBe(1)
+    const next = await provider.connectForTurn()
+    expect(next).not.toBe(original)
+    expect(server.spawns).toBe(2)
+    expect(server.sent.filter((msg) => msg.method === 'account/read')).toHaveLength(3)
+    expect(provider.connections).toContain(original)
+    expect(outcomes).toEqual([])
+    notify('turn/completed', { threadId: 'chat', turn: { id: 'turn', status: 'completed' } })
+    expect(outcomes).toEqual([{ status: 'completed' }])
+    expect(provider.connections).toEqual([next])
+    await expect(original.rpc.request('thread/read')).rejects.toThrow('process killed')
+    expect(server.sent.filter((msg) => msg.method === 'turn/start')).toHaveLength(2)
+    await provider.shutdown()
+  })
+
+  it.each([false, true])('自动标题的 401 让下次连接重读账号，不重放标题请求，前置错误=%s', async (early) => {
+    const { provider, server } = fixture((msg) =>
+      msg.method === 'account/read' ? account : responder('title', 'turn')(msg),
+    )
+    const result = provider.oneShot({ ...shot, cwd: bin.dir })
+    const failed = expect(result).rejects.toThrow('Codex 测试登录不可用')
+    await until(() => server.sent.some((msg) => msg.method === 'turn/start'))
+    const error = { message: marker, codexErrorInfo: 'unauthorized' }
+    if (early) server.notify('error', { threadId: 'title', turnId: 'turn', willRetry: false, error })
+    server.notify('turn/completed', {
+      threadId: 'title',
+      turn: { id: 'turn', status: 'failed', error: early ? { message: 'failed' } : error },
+    })
+    await failed
+    expect(server.spawns).toBe(1)
+    await provider.connectForTurn()
+    expect(server.spawns).toBe(2)
+    expect(server.sent.filter((msg) => msg.method === 'account/read')).toHaveLength(2)
+    expect(server.sent.filter((msg) => msg.method === 'turn/start')).toHaveLength(1)
+    await provider.shutdown()
+  })
+
+  it.each([401, 502, null, '进程退出'])(
+    '401 优先于结束错误 %s，不发继续，事件和数据库没有敏感原文',
+    async (statusCode) => {
+      let fail = true
+      const { provider, server } = fixture((msg) => {
+        if (msg.method === 'account/read') return fail ? new RpcFailure(marker) : account
+        if (msg.method === 'thread/start') return { thread: { id: 'th' } }
+        if (msg.method === 'turn/start') return { turn: { id: 'turn' } }
+        if (msg.method === 'model/list') return { data: [] }
+        return {}
+      })
+      const status = await provider.status()
+      expect(status.problem).toBe('Codex 测试登录不可用')
+      expect(JSON.stringify(status)).not.toContain(marker)
+      fail = false
+      const c = await startTestConsole({ providers: [provider] })
+      try {
+        makeVideoRepo(c.root, 'video')
+        const { id } = await c.conversations.create(addProject(c, 'video'), {
+          provider: 'codex',
+          model: 'gpt-mini',
+          permissionMode: 'supervised',
+          text: 'hello',
+        })
+        await until(() => server.sent.some((msg) => msg.method === 'turn/start'))
+        const error = {
+          message: `Bearer ${marker}`,
+          additionalDetails: marker,
+          codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401, details: marker } },
+        }
+        const tool = (id: string, response: Fields) =>
+          server.notify('item/completed', {
+            threadId: 'th',
+            turnId: 'turn',
+            item: { type: 'mcpToolCall', id, server: 'demo', tool: id, arguments: {}, ...response },
+          })
+        tool('failed', {
+          status: 'failed',
+          error: { message: `Bearer ${marker} sk-test-private eyJhbGciOiJub25lIn0.eyJhIjoiYiJ9.fake` },
+        })
+        tool('structured', {
+          status: 'completed',
+          result: { isError: true, content: [{ type: 'text', text: `Bearer ${marker}` }] },
+        })
+        tool('ok', { status: 'completed', result: { content: [{ type: 'text', text: 'normal tool output' }] } })
+        server.notify('error', { threadId: 'th', turnId: 'turn', willRetry: false, error })
+        if (statusCode === '进程退出') server.exit?.(marker)
+        else {
+          const final = {
+            message: 'failed',
+            codexErrorInfo: statusCode ? { httpConnectionFailed: { httpStatusCode: statusCode } } : null,
+          }
+          server.notify('error', { threadId: 'th', turnId: 'turn', willRetry: false, error: final })
+          server.notify('turn/completed', { threadId: 'th', turn: { id: 'turn', status: 'failed', error: final } })
+        }
+        const ended = await until(() => c.conversations.summary(c.conversations.get(id)).lastTurn)
+        expect(ended).toMatchObject({
+          outcome: 'failed',
+          error: 'Codex 测试登录不可用',
+          failure: { kind: 'auth', status: 401, retryable: false },
+        })
+        expect(JSON.stringify(ended)).not.toContain(marker)
+        const tools = c.conversations.store
+          .threadItems(id)
+          .map(({ item }) => item)
+          .filter((item) => item.type === 'tool')
+        expect(tools).toMatchObject([
+          { name: 'demo/failed', status: 'failed' },
+          { name: 'demo/structured', status: 'failed' },
+          { name: 'demo/ok', status: 'completed', output: 'normal tool output' },
+        ])
+        const events = JSON.stringify(c.db.prepare('SELECT data FROM events').all())
+        expect(events).not.toContain('retrying')
+        for (const safe of ['demo/failed', 'demo/structured', 'Codex 测试会话失败', 'normal tool output'])
+          expect(events).toContain(safe)
+        for (const unsafe of [marker, 'sk-test-private', 'eyJhbGciOiJub25lIn0']) expect(events).not.toContain(unsafe)
+        expect(server.sent.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+        const before = server.spawns
+        const reads = server.sent.filter((m) => m.method === 'account/read').length
+        await provider.connectForTurn()
+        expect(server.spawns).toBe(before + 1)
+        expect(server.sent.filter((m) => m.method === 'account/read')).toHaveLength(reads + 1)
+        expect(server.sent.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+      } finally {
+        await c.close()
+        await provider.shutdown()
+      }
+    },
+  )
+})
+
 describe('Codex 状态', () => {
   it('没装：写明怎么装，装好后在设置里登录', async () => {
     const status = await new CodexProvider({ env: { PATH: '/nonexistent' } }).status()
@@ -1063,6 +1467,67 @@ describe('Codex 插话', () => {
     })
     return { fake, provider, session, recorded, threadId, turnId }
   }
+
+  it.each(['turn/start', 'turn/steer'])('等待就绪期间失去授权，真正发出 %s 前复核', async (method) => {
+    const target = method === 'turn/start' ? 'thread/start' : 'turn/start'
+    let release = () => {}
+    let allowed = true
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const base = responder('thread', 'turn')
+    const fake = fakeCodex((msg) => (msg.method === target ? gate.then(() => base(msg)) : base(msg)))
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
+    const session = provider.open({
+      threadId: 'thr',
+      cwd: '/work/video',
+      providerSessionId: null,
+      resume: false,
+      model: 'gpt-6-luna',
+      permissionMode: 'full-access',
+      mcpServers: [],
+      sink: recordingSink().sink,
+    })
+    const beforeSend = () => {
+      if (!allowed) throw new Error('已封存')
+    }
+    try {
+      const starting = session.startTurn({
+        turnId: 'turn',
+        text: '开始',
+        model: 'gpt-6-luna',
+        permissionMode: 'full-access',
+        beforeSend,
+      })
+      await until(() => fake.server.sent.some((msg) => msg.method === target))
+      const steering =
+        method === 'turn/steer' ? session.steer({ steerId: 'steer', text: '插话', images: [], beforeSend }) : null
+      allowed = false
+      release()
+      if (steering) {
+        await starting
+        await expect(steering).resolves.toBe('missed')
+      } else await expect(starting).rejects.toThrow('已封存')
+      expect(fake.server.sent.some((msg) => msg.method === method)).toBe(false)
+    } finally {
+      release()
+      await provider.shutdown()
+    }
+  })
+
+  it.each(['同一轮', '其他轮', '无轮次'])('插话回执只确认对应轮次的卡片（%s）', async (reply) => {
+    const { provider, session, turnId } = setup(() =>
+      reply === '无轮次' ? {} : { turnId: reply === '同一轮' ? turnId : 'other' },
+    )
+    const onAccepted = vi.fn()
+    try {
+      await session.startTurn({ turnId: 'turn_1', text: '改字幕', model: 'gpt-6-luna', permissionMode: 'full-access' })
+      await session.steer({ steerId: 'steer_1', text: '插话', images: [], onAccepted })
+      expect(onAccepted).toHaveBeenCalledTimes(reply === '同一轮' ? 1 : 0)
+    } finally {
+      await provider.shutdown()
+    }
+  })
 
   it('turn/steer 带上这一轮的 ID 和插话 ID，成功即送到', async () => {
     const { fake, provider, session, threadId, turnId } = setup(() => ({ turnId }))
@@ -1578,5 +2043,655 @@ describe('起标题的临时会话', () => {
     await expect(provider.oneShot({ ...shot, timeoutMs: 50 })).rejects.toThrow()
     await until(() => fake.server.sent.find((message) => message.method === 'turn/interrupt'))
     await provider.shutdown()
+  })
+})
+
+describe('远程项目的会话（0206）', () => {
+  function remoteProvider(
+    environments: unknown,
+    overrides: Partial<CodexAuthSource> = {},
+    startReply?: unknown,
+    fork = false,
+  ) {
+    let turns = 0
+    const fake = fakeCodex((message) => {
+      if (message.method === 'thread/start') return { thread: { id: 'thr_codex', environments: [] } }
+      if (message.method === 'thread/resume')
+        return { thread: { id: 'thr_codex', modelProvider: fork ? 'other' : undefined } }
+      if (message.method === 'thread/fork') return { thread: { id: 'thr_forked' } }
+      if (message.method === 'thread/settings/update') return {}
+      if (message.method === 'thread/read')
+        return typeof environments === 'function'
+          ? environments()
+          : { thread: { id: (message.params as Fields).threadId, cwd: join(bin.dir, 'work'), environments } }
+      if (message.method === 'turn/start')
+        return ++turns === 1 ? (startReply ?? { turn: { id: 'turn_codex' } }) : { turn: { id: `turn_${turns}` } }
+      return {}
+    })
+    const launches: { command: string; args: string[]; env: Record<string, string | undefined> }[] = []
+    const provider = new CodexProvider({
+      env: {
+        PATH: bin.dir,
+        HOME: '/home/owner',
+        CODEX_HOME: '/home/owner/.codex',
+        OPENAI_API_KEY: 'ambient-key',
+        ACCESS_TOKEN: 'ambient-token',
+      },
+      spawn: fake.spawn,
+      auth: {
+        credential: async () => ({ method: 'chatgpt', token: 'isolated', clientId: null }),
+        state: () => ({ method: 'chatgpt', apiKey: false, accounts: [], error: null, notice: null, pending: null }),
+        summary: () => ({ usable: true, email: null, plan: null, problem: null }),
+        unauthorized: () => 'lost',
+        ...overrides,
+      },
+      remoteSpawn: (place, args, env) => {
+        const launch = { command: 'bwrap', args: ['--', place.executable, ...args], env }
+        launches.push(launch)
+        return launch
+      },
+    })
+    return { fake, provider, launches }
+  }
+
+  function open(
+    provider: CodexProvider,
+    sink: AgentSink,
+    resume: string | null = null,
+    isolation = () => 'verified',
+    url = 'http://127.0.0.1:1/agent/mcp/remote',
+  ) {
+    return provider.open({
+      threadId: 'thr',
+      cwd: join(bin.dir, 'work'),
+      providerSessionId: resume,
+      resume: Boolean(resume),
+      model: 'gpt-6-luna',
+      permissionMode: 'full-access',
+      mcpServers: [{ name: 'remote', url, headers: {} }],
+      remote: { key: 'thr', isolation, home: join(bin.dir, 'home'), workDir: join(bin.dir, 'work') },
+      sink,
+    })
+  }
+
+  const turn = { turnId: 'turn_1', text: '读镜头', model: 'gpt-6-luna', permissionMode: 'full-access' as const }
+
+  function remoteChats(provider: CodexProvider) {
+    const db = openDataDir(join(bin.dir, 'data'))
+    const project = grantedTestProject(db)
+    const conversations = new Conversations({
+      db,
+      hub: new EventHub(),
+      providers: [provider],
+      projects: { resolve: vi.fn() },
+      retryDelays: [1, 1],
+      remote: {
+        owns: (id) => id === project,
+        resolve: (id) => ({ id, name: '项目', dir: bin.dir }),
+        place: (key) => ({
+          key,
+          home: join(bin.dir, 'home'),
+          workDir: join(bin.dir, 'work'),
+          isolation: () => 'verified',
+        }),
+        ready: async () => null,
+        blocked: () => null,
+        servers: () => [],
+        instructions: () => '',
+        regranted: () => '',
+        scopes: () => null,
+        forget: vi.fn(),
+        turnChanges: async () => ({ files: [], plugins: [], undone: false }),
+        turnPatch: vi.fn(),
+        undo: vi.fn(),
+      },
+    })
+    return { db, project, conversations }
+  }
+
+  it.each(['回执晚到', '重复停止', '中断超时', '旧回执晚于新轮'])(
+    '通知先到时只中断一次，停止后仍可续聊（%s）',
+    async (scenario) => {
+      let reply = () => {}
+      const pending = new Promise<void>((resolve) => {
+        reply = resolve
+      })
+      const { fake, provider } = remoteProvider(
+        [],
+        {},
+        pending.then(() => ({ turn: { id: 'first' } })),
+      )
+      const { db, project, conversations } = remoteChats(provider)
+      const requests = (method: string) => fake.server.sent.filter((message) => message.method === method)
+      const asset = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+      const cards = [{ title: '素材', text: asset, source: { window: 'assets', params: { asset } } }]
+      const notify = (id: string, status?: string) => {
+        fake.server.notify(status ? 'turn/completed' : 'turn/started', { threadId: 'thr_codex', turn: { id, status } })
+      }
+      try {
+        const { id } = await conversations.create(project, {
+          provider: 'codex',
+          model: turn.model,
+          permissionMode: 'supervised',
+          text: '开始',
+          cards,
+        })
+        await until(() => requests('turn/start').length === 1)
+        notify('first')
+        if (scenario === '中断超时') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const settled = vi.fn()
+        const stops = [conversations.stop(id).then(settled)]
+        expect(requests('turn/interrupt')).toHaveLength(1)
+        if (scenario === '重复停止') stops.push(conversations.stop(id).then(settled))
+        if (scenario !== '旧回执晚于新轮') reply()
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        expect(settled).not.toHaveBeenCalled()
+        expect(conversations.currentTurn(id)).not.toBeNull()
+        if (scenario === '中断超时') {
+          await vi.advanceTimersByTimeAsync(10_001)
+          vi.useRealTimers()
+        } else notify('first', 'interrupted')
+        await Promise.all(stops)
+        expect(conversations.state(id)).toBe('idle')
+        expect(conversations.store.lastTurn(id)?.outcome).toBe('stopped')
+        expect(conversations.hasDeliveredAsset(id, asset)).toBe(false)
+        await conversations.send(id, { text: '继续' })
+        expect(requests('turn/start')).toHaveLength(2)
+        if (scenario === '旧回执晚于新轮') reply()
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        expect(conversations.hasDeliveredAsset(id, asset)).toBe(false)
+        expect(conversations.currentTurn(id)).not.toBeNull()
+        notify('turn_2', 'completed')
+        expect(conversations.state(id)).toBe('idle')
+        expect(conversations.store.lastTurn(id)?.outcome).toBe('completed')
+        expect(requests('turn/interrupt').map((message) => message.params)).toEqual([
+          { threadId: 'thr_codex', turnId: 'first' },
+        ])
+      } finally {
+        vi.useRealTimers()
+        reply()
+        await conversations.shutdown()
+        db.close()
+      }
+    },
+  )
+
+  it.each([true, false])('自动续发读回缺少执行环境（主动停止 %s）', async (stopped) => {
+    let release = () => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let reads = 0
+    const { fake, provider } = remoteProvider(async () => {
+      const thread = { id: 'thr_codex', cwd: process.platform === 'win32' ? '/work' : join(bin.dir, 'work') }
+      if (++reads !== 2) return { thread: { ...thread, environments: [] } }
+      await pending
+      return { thread }
+    })
+    const { db, project, conversations } = remoteChats(provider)
+    const asset = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+    try {
+      const { id } = await conversations.create(project, {
+        provider: 'codex',
+        model: turn.model,
+        permissionMode: 'supervised',
+        text: '开始',
+        cards: [{ title: '素材', text: asset, source: { window: 'assets', params: { asset } } }],
+      })
+      await until(() => conversations.hasDeliveredAsset(id, asset))
+      const delivered = conversations.store.threadItems(id).filter(({ item }) => item.type === 'user')
+      expect(delivered).toHaveLength(1)
+      const error = { message: 'overloaded', codexErrorInfo: 'serverOverloaded' }
+      fake.server.notify('turn/completed', {
+        threadId: 'thr_codex',
+        turn: { id: 'turn_codex', status: 'failed', error },
+      })
+      await until(() => reads === 2)
+      if (stopped) await conversations.stop(id)
+      release()
+      await until(() => conversations.state(id) === 'idle')
+      expect(conversations.currentTurn(id)).toBeNull()
+      expect(reads).toBe(2)
+      const methods = fake.server.sent
+        .map(({ method }) => method)
+        .filter((method) => String(method).startsWith('turn/'))
+      expect(methods).toEqual(['turn/start'])
+      const items = conversations.store.threadItems(id)
+      expect(items.filter(({ item }) => item.type === 'user')).toEqual(delivered)
+      const reason = '本机执行环境没能关掉'
+      const last = conversations.store.lastTurn(id)
+      if (stopped) {
+        expect(last).toMatchObject({ outcome: 'failed', error: 'overloaded', failure: { kind: 'server' } })
+      } else {
+        expect(last).toMatchObject({ outcome: 'failed', error: expect.stringContaining(reason) })
+      }
+      const warnings = items.filter(({ item }) => item.type === 'notice' && item.text.includes(reason))
+      expect(warnings).toHaveLength(stopped ? 1 : 0)
+      if (stopped) expect(warnings[0].turnId).toBe(delivered[0].turnId)
+      await conversations.send(id, { text: '继续' })
+      expect(reads).toBe(3)
+      fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id: 'turn_2', status: 'completed' } })
+      expect(conversations.store.lastTurn(id)?.outcome).toBe('completed')
+    } finally {
+      release()
+      await conversations.shutdown()
+      db.close()
+    }
+  })
+
+  it.each(['普通轮', '补发轮', '自动续发', '插话', '插话已收中断', '等待补发', '首轮带待发插话'])(
+    '远程会话主动停止后不再发送，仍可手动续聊（%s）',
+    async (scenario) => {
+      const first = scenario === '普通轮' || scenario === '首轮带待发插话'
+      const resending = scenario === '补发轮' || scenario === '等待补发'
+      const running = scenario === '插话' || scenario === '插话已收中断' || scenario === '等待补发'
+      const pauseAt = first ? 1 : resending ? 3 : 2
+      let release = () => {}
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let reads = 0
+      const { fake, provider } = remoteProvider(async () => {
+        const n = ++reads
+        if (n === pauseAt) await gate
+        const thread = { id: 'thr_codex', cwd: process.platform === 'win32' ? '/work' : join(bin.dir, 'work') }
+        return { thread: resending && n === 2 ? thread : { ...thread, environments: [] } }
+      })
+      const { db, project, conversations } = remoteChats(provider)
+      const count = (method: string) => fake.server.sent.filter((message) => message.method === method).length
+      const finish = (status: string) => {
+        const id = count('turn/start') === 1 ? 'turn_codex' : `turn_${count('turn/start')}`
+        const error = status === 'failed' ? { message: 'overloaded', codexErrorInfo: 'serverOverloaded' } : null
+        fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id, status, error } })
+      }
+      const asset = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+      const cards = [{ title: '素材', text: asset, source: { window: 'assets', params: { asset } } }]
+      try {
+        const { id } = await conversations.create(project, {
+          provider: 'codex',
+          model: turn.model,
+          permissionMode: 'supervised',
+          text: '开始',
+          cards: first ? cards : [],
+        })
+        const steer = () =>
+          conversations.store
+            .threadItems(id)
+            .flatMap(({ item }) => (item.type === 'user' && item.steer ? [item.steer] : []))
+        const starts = first ? 0 : 1
+        await until(() => (first ? reads === 1 : count('turn/start') === 1))
+        if (scenario === '自动续发') finish('failed')
+        else if (scenario !== '普通轮') {
+          await conversations.send(id, { text: '插话', cards }, { steer: true })
+          if (resending) {
+            await until(() => steer().includes('resent'))
+            if (scenario === '补发轮') finish('completed')
+          }
+        }
+        if (scenario !== '等待补发') await until(() => reads === pauseAt)
+        expect(count('turn/start')).toBe(starts)
+        expect(count('turn/steer')).toBe(0)
+        const stopped = conversations.stop(id)
+        if (running) {
+          await until(() => count('turn/interrupt') === 1)
+          if (scenario !== '插话') finish('interrupted')
+        }
+        if (scenario !== '插话') await stopped
+        release()
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        if (scenario === '插话') finish('interrupted')
+        await stopped
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        expect({
+          starts: count('turn/start') - starts,
+          steers: count('turn/steer'),
+          interrupts: count('turn/interrupt'),
+          busy: conversations.currentTurn(id) !== null,
+          attached: conversations.hasDeliveredAsset(id, asset),
+          steer: steer(),
+        }).toEqual({
+          starts: 0,
+          steers: 0,
+          interrupts: running ? 1 : 0,
+          busy: false,
+          attached: false,
+          steer: scenario === '补发轮' ? ['resent'] : running || scenario === '首轮带待发插话' ? ['dropped'] : [],
+        })
+        expect(conversations.state(id)).toBe('idle')
+        const last = conversations.store.lastTurn(id)
+        if (scenario === '自动续发') expect(last).toMatchObject({ outcome: 'failed', error: 'overloaded' })
+        else expect(last?.outcome).toBe('stopped')
+        await conversations.send(id, { text: '继续', cards })
+        expect(count('turn/start')).toBe(starts + 1)
+        expect(conversations.hasDeliveredAsset(id, asset)).toBe(true)
+        finish('completed')
+        expect(conversations.state(id)).toBe('idle')
+      } finally {
+        release()
+        await conversations.shutdown()
+        db.close()
+      }
+    },
+  )
+
+  it('没有工作台认证源时不回退到进程环境或原生登录', async () => {
+    const provider = new CodexProvider({ env: { PATH: bin.dir, OPENAI_API_KEY: 'ambient' } })
+    expect(provider.remoteLoginProblem()).toContain('工作台里的 Codex 登录')
+    await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('工作台里的 Codex 登录')
+    expect(provider.connections).toHaveLength(0)
+    await provider.shutdown()
+  })
+
+  it.runIf(process.platform === 'linux')('恢复时会话目录被换成共用目录的链接，既不写状态库也不挂载', async () => {
+    const shared = join(bin.dir, 'shared')
+    mkdirSync(shared)
+    symlinkSync(shared, join(bin.dir, 'home'), 'dir')
+    const { provider, launches } = remoteProvider([])
+    await expect(open(provider, recordingSink().sink, 'thr_codex').startTurn(turn)).rejects.toThrow('符号链接')
+    expect(readdirSync(shared)).toEqual([])
+    expect(launches).toEqual([])
+    await provider.shutdown()
+  })
+
+  it.each(['取登录', '握手', '执行', '换账号'])('%s 时登录变化，旧进程不能继续，已发送的轮次不重发', async (stage) => {
+    const { fake, provider, launches } = remoteProvider([])
+    const { sink, outcomes } = recordingSink()
+    const session = open(provider, sink)
+    const started = session.startTurn({
+      ...turn,
+      onPreparing: () => {
+        if (stage === '握手') queueMicrotask(() => provider.disconnect())
+      },
+    })
+    const submitted = stage === '执行' || stage === '换账号'
+    if (submitted) await started
+    if (stage !== '握手') provider.disconnect(stage === '换账号' ? 'remote' : 'all')
+    if (!submitted) await expect(started).rejects.toThrow('登录已变')
+    expect(launches).toHaveLength(stage === '取登录' ? 0 : 1)
+    expect(fake.server.sent.filter((msg) => msg.method === 'turn/start')).toHaveLength(submitted ? 1 : 0)
+    expect(outcomes).toMatchObject([{ status: 'failed', failure: { kind: 'auth', retryable: false } }])
+    expect(provider.connections).toHaveLength(0)
+    await provider.shutdown()
+  })
+
+  it.each(['确认', '取消', '冲突', '拒绝'])('远程发轮的卡片只在有效回执时确认（%s）', async (result) => {
+    let reply: (value: unknown) => void = () => {}
+    const gate = new Promise<unknown>((resolve) => {
+      reply = resolve
+    })
+    const { fake, provider } = remoteProvider([], {}, gate)
+    const session = open(provider, recordingSink().sink)
+    const onAccepted = vi.fn()
+    try {
+      const pending = session.startTurn({ ...turn, onAccepted })
+      await until(() => fake.server.sent.some((message) => message.method === 'turn/start'))
+      expect(onAccepted).not.toHaveBeenCalled()
+      if (result === '取消') await session.stop()
+      if (result === '冲突') fake.server.notify('turn/started', { threadId: 'thr_codex', turn: { id: 'other' } })
+      reply(result === '拒绝' ? new RpcFailure('invalid input') : { turn: { id: 'turn_codex' } })
+      if (result === '拒绝') await expect(pending).rejects.toThrow('invalid input')
+      else await pending
+      expect(onAccepted).toHaveBeenCalledTimes(result === '确认' ? 1 : 0)
+      if (result === '取消') {
+        expect(fake.server.sent.filter((message) => message.method === 'turn/interrupt')).toMatchObject([
+          { params: { threadId: 'thr_codex', turnId: 'turn_codex' } },
+        ])
+        fake.server.notify('turn/completed', {
+          threadId: 'thr_codex',
+          turn: { id: 'turn_codex', status: 'interrupted' },
+        })
+      }
+    } finally {
+      await provider.shutdown()
+    }
+  })
+
+  it('远程请求出错时，错误正文里的行号 401 不能使工作台登录失效', async () => {
+    const unauthorized = vi.fn(() => 'lost' as const)
+    const { provider } = remoteProvider([], { unauthorized }, new RpcFailure('invalid input at line 401'))
+    await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('invalid input at line 401')
+    expect(unauthorized).not.toHaveBeenCalled()
+    await provider.shutdown()
+  })
+
+  it.each(['进程退出', '通用报错', 'RPC 拒绝'])('远程认证失败（%s）保留不可重试的原因，丢弃原文', async (stage) => {
+    const unauthorized = vi.fn(() => 'lost' as const)
+    const { fake, provider } = remoteProvider(
+      [],
+      {
+        unauthorized,
+        summary: () => ({ usable: false, email: null, plan: null, problem: 'Codex 登录已失效' }),
+      },
+      stage === 'RPC 拒绝' ? new RpcFailure('401 private detail') : undefined,
+    )
+    const { sink, outcomes } = recordingSink()
+    await open(provider, sink).startTurn(turn)
+    if (stage !== 'RPC 拒绝') {
+      fake.server.notify('error', {
+        threadId: 'thr_codex',
+        turnId: 'turn_codex',
+        willRetry: false,
+        error: { message: 'private detail', codexErrorInfo: 'unauthorized' },
+      })
+      if (stage === '进程退出') fake.server.exit?.('private detail')
+      else
+        fake.server.notify('turn/completed', {
+          threadId: 'thr_codex',
+          turn: {
+            id: 'turn_codex',
+            status: 'failed',
+            error: { message: 'server', codexErrorInfo: 'serverOverloaded' },
+          },
+        })
+    }
+    await until(() => outcomes.length === 1)
+    expect(outcomes).toMatchObject([
+      { status: 'failed', error: 'Codex 登录已失效', failure: { kind: 'auth', retryable: false, status: 401 } },
+    ])
+    expect(JSON.stringify(outcomes)).not.toContain('private detail')
+    expect(unauthorized).toHaveBeenCalledOnce()
+    await provider.shutdown()
+  })
+
+  it('普通模式远程登录轮换时先登记新会话再清旧进程，恢复原线程只发新一轮', async () => {
+    let token = 'first'
+    const { fake, provider, launches } = remoteProvider([], {
+      credential: async () => ({ method: 'chatgpt', token, clientId: null }),
+    })
+    const { sink, outcomes } = recordingSink()
+    const session = open(provider, sink)
+    const complete = (id: string) =>
+      fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id, status: 'completed' } })
+    await session.startTurn(turn)
+    complete('turn_codex')
+    const old = provider.connections[0]
+    token = 'second'
+    await session.startTurn({ ...turn, turnId: 'turn_2', text: '再读一次' })
+    complete('turn_2')
+    expect(launches.map((launch) => launch.env.ACCESS_TOKEN)).toEqual(['first', 'second'])
+    expect(launches.every((launch) => !launch.env.OPENAI_API_KEY)).toBe(true)
+    expect(provider.connections).toHaveLength(1)
+    expect(provider.connections[0]).not.toBe(old)
+    await expect(old.rpc.request('thread/read')).rejects.toThrow('process killed')
+    expect(fake.server.sent.filter((msg) => msg.method === 'thread/resume')).toMatchObject([
+      { params: { threadId: 'thr_codex' } },
+    ])
+    expect(fake.server.sent.filter((msg) => msg.method === 'turn/start')).toMatchObject([
+      { params: { input: [{ text: '读镜头' }] } },
+      { params: { input: [{ text: '再读一次' }] } },
+    ])
+    expect(outcomes.map((outcome) => outcome.status)).toEqual(['completed', 'completed'])
+    await provider.shutdown()
+  })
+
+  it('每一轮都关掉本机环境并读回核对；沙箱里只带自己的数据目录，图片按内容交', async () => {
+    const { fake, provider, launches } = remoteProvider([])
+    const recorded = recordingSink()
+    const session = open(provider, recorded.sink)
+    await session.startTurn({ ...turn, images: [{ mimeType: 'image/png', data: 'AAAA', path: '/home/owner/a.png' }] })
+    const methods = fake.server.sent.map((message) => message.method).filter(Boolean)
+    expect(methods.indexOf('thread/settings/update')).toBeLessThan(methods.indexOf('turn/start'))
+    expect(methods.indexOf('thread/read')).toBeLessThan(methods.indexOf('turn/start'))
+    const start = fake.server.sent.find((message) => message.method === 'thread/start')?.params as Fields
+    const turnStart = fake.server.sent.find((message) => message.method === 'turn/start')?.params as Fields
+    expect(start.environments).toEqual([])
+    expect(turnStart.environments).toEqual([])
+    expect(turnStart.cwd).toBe(join(bin.dir, 'work'))
+    expect(JSON.stringify(turnStart.input)).not.toContain('/home/owner/a.png')
+    expect(JSON.stringify(turnStart.input)).toContain('data:image/png;base64,AAAA')
+    expect(launches[0].command).toBe('bwrap')
+    expect(launches[0].env.CODEX_HOME).toBe(join(bin.dir, 'home'))
+    expect(launches[0].args.join(' ')).toContain('features.goals=false')
+    expect(launches[0].args.join(' ')).toContain('features.shell_snapshot=false')
+    expect(fake.server.sent.some((message) => message.method === 'skills/extraRoots/set')).toBe(false)
+  })
+
+  it.each(['turn/start', 'turn/steer'])('远程 %s 在读回隔离结果后才同步复核授权', async (method) => {
+    let reads = 0
+    let allowed = true
+    const { fake, provider } = remoteProvider(async () => {
+      await Promise.resolve()
+      if (++reads === (method === 'turn/start' ? 1 : 2)) allowed = false
+      return { thread: { id: 'thr_codex', cwd: join(bin.dir, 'work'), environments: [] } }
+    })
+    const session = open(provider, recordingSink().sink)
+    const beforeSend = vi.fn(() => {
+      if (!allowed) throw new Error('已撤权')
+    })
+    if (method === 'turn/start') await expect(session.startTurn({ ...turn, beforeSend })).rejects.toThrow('已撤权')
+    else {
+      await session.startTurn(turn)
+      await expect(session.steer({ steerId: 'steer', text: '插话', images: [], beforeSend })).resolves.toBe('missed')
+    }
+    expect(beforeSend).toHaveBeenCalledOnce()
+    expect(fake.server.sent.some((message) => message.method === method)).toBe(false)
+    await provider.shutdown()
+  })
+
+  it('远程自检未过时不启动远程进程，同一个驱动的本机会话仍能开始', async () => {
+    const { fake, provider, launches } = remoteProvider([])
+    const remote = open(provider, recordingSink().sink, null, () => {
+      throw new Error('隔离自检失败')
+    })
+    await expect(remote.startTurn(turn)).rejects.toThrow('隔离自检失败')
+    expect(launches).toEqual([])
+    expect(fake.server.spawns).toBe(0)
+    const local = provider.open({
+      threadId: 'thr_local',
+      cwd: bin.dir,
+      providerSessionId: null,
+      resume: false,
+      model: turn.model,
+      permissionMode: 'supervised',
+      mcpServers: [],
+      sink: recordingSink().sink,
+    })
+    await local.startTurn(turn)
+    const starts = fake.server.sent.filter((msg) => msg.method === 'turn/start')
+    expect(starts).toHaveLength(1)
+    expect((starts[0].params as Fields).cwd).toBe(bin.dir)
+    expect(launches).toEqual([])
+    await provider.shutdown()
+  })
+
+  it('远程读回期间隔离变更，取消本轮，不进入发送', async () => {
+    let key = 'passed'
+    const { fake, provider } = remoteProvider(() => {
+      key = 'new'
+      return { thread: { id: 'thr_codex', cwd: join(bin.dir, 'work'), environments: [] } }
+    })
+    const session = open(provider, recordingSink().sink, null, () => key)
+    await expect(session.startTurn(turn)).rejects.toThrow('隔离组件已变更')
+    expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
+    await provider.shutdown()
+  })
+
+  it.each([new RpcFailure('unknown method'), { thread: { id: 'thr_codex', cwd: '/project', environments: [] } }, {}])(
+    '远程读回失败、工作目录不符或响应缺失写明原因',
+    async (reply) => {
+      const { fake, provider } = remoteProvider(() => reply)
+      await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('读不到 Codex 会话的执行环境')
+      expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
+      await provider.shutdown()
+    },
+  )
+
+  it('恢复后派生时父子会话都关环境并读回，接受独立回环地址上的同一桥接', async () => {
+    const { fake, provider } = remoteProvider([], {}, undefined, true)
+    await open(
+      provider,
+      recordingSink().sink,
+      'thr_codex',
+      undefined,
+      'http://127.13.5.2:2089/agent/mcp/remote',
+    ).startTurn(turn)
+    const methods = fake.server.sent.filter((msg) =>
+      ['thread/resume', 'thread/fork', 'thread/read', 'turn/start'].includes(String(msg.method)),
+    )
+    expect(methods.map((msg) => msg.method)).toEqual([
+      'thread/resume',
+      'thread/read',
+      'thread/fork',
+      'thread/read',
+      'turn/start',
+    ])
+    for (const msg of methods.filter((m) => m.method !== 'thread/read'))
+      expect((msg.params as Fields).environments).toEqual([])
+    expect((methods[3].params as Fields).threadId).toBe('thr_forked')
+    await provider.shutdown()
+  })
+
+  it('拒绝项目以外的 MCP 工具入口', async () => {
+    const { fake, provider } = remoteProvider([])
+    const session = open(provider, recordingSink().sink, null, undefined, 'http://127.0.0.1:1/agent/mcp/editor')
+    await expect(session.startTurn(turn)).rejects.toThrow('只能连接本机的远程项目桥接')
+    expect(fake.server.sent.some((message) => message.method === 'thread/start')).toBe(false)
+    await provider.shutdown()
+  })
+
+  it('读回的环境不是空列表就不发这一轮，写明原因', async () => {
+    const { fake, provider } = remoteProvider([{ environmentId: 'local' }])
+    const recorded = recordingSink()
+    const session = open(provider, recorded.sink)
+    await expect(session.startTurn(turn)).rejects.toThrow('本机执行环境没能关掉')
+    expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
+  })
+
+  it('读不到环境字段（升级后改了名）也不发', async () => {
+    const { fake, provider } = remoteProvider(undefined)
+    const session = open(provider, recordingSink().sink)
+    await expect(session.startTurn(turn)).rejects.toThrow()
+    expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
+  })
+
+  it('恢复会话后同样先关环境再发', async () => {
+    const { fake, provider } = remoteProvider([])
+    const session = open(provider, recordingSink().sink, 'thr_codex')
+    await session.startTurn(turn)
+    const methods = fake.server.sent.map((message) => message.method).filter(Boolean)
+    expect(methods).toContain('thread/resume')
+    expect(methods.indexOf('thread/settings/update')).toBeGreaterThan(methods.indexOf('thread/resume'))
+    expect(methods.indexOf('thread/read')).toBeLessThan(methods.indexOf('turn/start'))
+  })
+
+  it('本机工具的请求一律拒绝，不问负责人；用了本机工具就停下这一轮', async () => {
+    const { fake, provider } = remoteProvider([])
+    const recorded = recordingSink()
+    const session = open(provider, recorded.sink)
+    await session.startTurn(turn)
+    const reply = await fake.server.request(900, 'item/commandExecution/requestApproval', {
+      threadId: 'thr_codex',
+      turnId: 'turn_codex',
+      itemId: 'exec-1',
+      command: 'cat /etc/passwd',
+    })
+    expect(JSON.stringify(reply)).toContain('decline')
+    expect(recorded.approvals).toEqual([])
+    fake.server.notify('item/completed', {
+      threadId: 'thr_codex',
+      turnId: 'turn_codex',
+      item: { id: 'exec-1', type: 'commandExecution', status: 'completed', command: 'cat x' },
+    })
+    expect([...recorded.items.values()].some((item) => item.type === 'notice' && item.tone === 'error')).toBe(true)
   })
 })

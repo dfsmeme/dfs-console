@@ -18,7 +18,9 @@ import {
   type PathTaken,
   type RemoveProjectAssetRequest,
   type RemoveProjectAssetResponse,
+  referenceAssetPath,
   renamedAssetPath,
+  type ToolFileWrite,
 } from '@dfs/contracts'
 import type {
   LibraryConnection,
@@ -31,6 +33,7 @@ import type {
 import { ASSET_MANIFEST_PATH, LEGACY_ASSET_MANIFEST_PATH } from '../shared/asset-manifest.ts'
 import { writeAtomically } from './atomic-write.ts'
 import { projectAssetsCopy } from './copy/project-assets.ts'
+import { pullCopy } from './copy/pull.ts'
 import { syncAssetGitignore } from './gitignore.ts'
 import { type HostClient, STANDALONE_LIBRARY } from './host-client.ts'
 import { removeProjectAsset } from './project-asset-remove.ts'
@@ -107,7 +110,23 @@ export interface ProjectAssetsOptions {
   log?: (message: string) => void
   reflink?: (from: string, to: string) => Promise<void>
   retryMs?: number
+  report?: TransferReporter | null
+  reportMs?: number
 }
+
+export interface TransferReport {
+  threadId: string
+  id?: string | undefined
+  name: string
+  total: number
+  bytes: number
+  state: 'running' | 'done' | 'failed' | 'stopped'
+  error: string | null
+}
+
+export type TransferReporter = (report: TransferReport) => Promise<{ id: string; stop: boolean } | null>
+
+const REPORT_MS = 1000
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -308,6 +327,7 @@ export class ProjectAssets {
   readonly #controller = new AbortController()
   readonly #briefs = new Map<string, AssetBrief | null>()
   readonly #pulls = new Map<string, PullInfo>()
+  readonly #stops = new Map<string, AbortController>()
   readonly #methods = new Map<string, PullMethod>()
   readonly #waiters = new Set<() => void>()
   readonly #swept = new Set<string>()
@@ -363,24 +383,25 @@ export class ProjectAssets {
     this.#watchTimer.unref?.()
   }
 
-  refresh(options: { force?: boolean } = {}): Promise<ProjectAssetsState> {
+  refresh(options: { force?: boolean; writes?: ToolFileWrite[] } = {}): Promise<ProjectAssetsState> {
     if (options.force) this.#force = true
     if (this.#running) {
       this.#again = true
       return this.#running
     }
-    this.#running = this.#loop().finally(() => {
+    this.#running = this.#loop(options.writes).finally(() => {
       this.#running = null
     })
     return this.#running
   }
 
-  async #loop() {
+  async #loop(writes?: ToolFileWrite[]) {
     do {
       this.#again = false
       const force = this.#force
       this.#force = false
-      await this.#refreshOnce(force)
+      await this.#refreshOnce(force, writes)
+      writes = undefined
     } while (this.#again)
     return this.#state
   }
@@ -424,18 +445,18 @@ export class ProjectAssets {
       this.#options.log?.(copyOf(projectAssetsCopy).legacyMoved(LEGACY_ASSET_MANIFEST_PATH, moved, ASSET_MANIFEST_PATH))
   }
 
-  async #syncIgnore(paths: string[]) {
+  async #syncIgnore(paths: string[], writes?: ToolFileWrite[]) {
     const key = JSON.stringify(paths)
     if (key === this.#ignored) return
     try {
-      await syncAssetGitignore(this.#options.repoDir, paths)
+      await syncAssetGitignore(this.#options.repoDir, paths, writes)
       this.#ignored = key
     } catch (error) {
       this.#options.log?.(copyOf(projectAssetsCopy).gitignoreFailed((error as Error).message))
     }
   }
 
-  async #refreshOnce(force: boolean) {
+  async #refreshOnce(force: boolean, writes?: ToolFileWrite[]) {
     await this.#migrate()
     this.#manifestStamp = await this.#stamp()
     const read = await readAssetManifest(this.#options.repoDir)
@@ -453,7 +474,10 @@ export class ProjectAssets {
       return
     }
     if (force) this.#ignored = null
-    await this.#syncIgnore(firstByPath(read.entries).map((entry) => entry.path))
+    await this.#syncIgnore(
+      firstByPath(read.entries).map((entry) => entry.path),
+      writes,
+    )
     await this.#register(manifestRefs(read.entries), force)
     const targets = firstByPath(read.entries)
     const unswept = targets
@@ -563,10 +587,6 @@ export class ProjectAssets {
     const info: PullInfo = { state: 'pulling', bytes: 0, total: entry.asset?.size ?? null, error: null }
     this.#pulls.set(entry.path, info)
     this.#patchEntry(entry.path, { state: 'pulling', bytes: 0, error: null })
-    const fail = (error: string) => {
-      this.#pulls.set(entry.path, { ...info, state: 'failed', error })
-      this.#options.log?.(copyOf(projectAssetsCopy).pullFailed(entry.id, entry.path, error))
-    }
     let content: AssetContent
     try {
       content = await library.content(entry.id)
@@ -585,7 +605,27 @@ export class ProjectAssets {
     const asset = content.asset
     this.#briefs.set(entry.id, asset)
     info.total = asset.size
-    const signal = this.#controller.signal
+    const own = new AbortController()
+    this.#stops.set(entry.path, own)
+    try {
+      await this.#pullWith(library, entry, info, asset, content, AbortSignal.any([this.#controller.signal, own.signal]))
+    } finally {
+      if (this.#stops.get(entry.path) === own) this.#stops.delete(entry.path)
+    }
+  }
+
+  async #pullWith(
+    library: LibraryApi,
+    entry: ProjectAssetEntry,
+    info: PullInfo,
+    asset: AssetBrief,
+    content: AssetContent,
+    signal: AbortSignal,
+  ) {
+    const fail = (error: string) => {
+      this.#pulls.set(entry.path, { ...info, state: 'failed', error })
+      this.#options.log?.(copyOf(projectAssetsCopy).pullFailed(entry.id, entry.path, error))
+    }
     const result = await pullAssetFile({
       repoDir: this.#options.repoDir,
       repoPath: entry.path,
@@ -659,7 +699,61 @@ export class ProjectAssets {
     })
   }
 
-  async add(request: AddProjectAssetRequest, options: { wait?: boolean } = {}): Promise<AddProjectAssetResponse> {
+  stopPull(repoPath: string) {
+    this.#stops.get(repoPath)?.abort()
+  }
+
+  #pullBytes(repoPath: string) {
+    const info = this.#pulls.get(repoPath)
+    return info?.state === 'pulling' ? info.bytes : 0
+  }
+
+  #watchPull(repoPath: string, asset: AssetBrief, threadId: string) {
+    const report = this.#options.report
+    if (!report) return { end: async (_state: TransferReport['state'], _error: string | null) => {} }
+    let id: string | undefined
+    let ended = false
+    let sending: Promise<unknown> = Promise.resolve()
+    const send = (state: TransferReport['state'], error: string | null) => {
+      sending = sending
+        .then(() =>
+          report({
+            threadId,
+            id,
+            name: asset.name,
+            total: asset.size,
+            bytes: state === 'done' ? asset.size : this.#pullBytes(repoPath),
+            state,
+            error,
+          }),
+        )
+        .then((answer) => {
+          if (!answer) return
+          id = answer.id
+          if (answer.stop && !ended) this.stopPull(repoPath)
+        })
+        .catch(() => {})
+      return sending
+    }
+    const every = this.#options.reportMs ?? REPORT_MS
+    const timer = setInterval(() => {
+      if (!ended) void send('running', null)
+    }, every)
+    timer.unref?.()
+    return {
+      end: async (state: TransferReport['state'], error: string | null) => {
+        ended = true
+        clearInterval(timer)
+        await sending
+        if (id) await send(state, error)
+      },
+    }
+  }
+
+  async add(
+    request: AddProjectAssetRequest,
+    options: { wait?: boolean; threadId?: string | null; writes?: ToolFileWrite[] } = {},
+  ): Promise<AddProjectAssetResponse> {
     const library = this.#options.library
     if (!library) return { ok: false, error: this.#options.standaloneReason ?? STANDALONE_LIBRARY() }
     let content: AssetContent
@@ -672,38 +766,81 @@ export class ProjectAssets {
     if (!asset) return { ok: false, error: NOT_IN_LIBRARY() }
     const target = this.#options.target?.() ?? { root: '', folder: '' }
     const run = this.#writes.then(() =>
-      this.#append(asset, request, target).catch((error: Error): { ok: false; error: string; taken?: PathTaken } => ({
-        ok: false,
-        error: copyOf(projectAssetsCopy).writeFailed(error.message),
-      })),
+      this.#append(asset, request, target, options.writes).catch(
+        (error: Error): { ok: false; error: string; taken?: PathTaken } => ({
+          ok: false,
+          error: copyOf(projectAssetsCopy).writeFailed(error.message),
+        }),
+      ),
     )
     this.#writes = run.catch(() => {})
     const written = await run
     if (!written.ok) return { ok: false, error: written.error, ...(written.taken ? { taken: written.taken } : {}) }
     const { repoPath, added } = written
+    const also = written.also.length ? { also: written.also } : {}
     if (written.replaced) {
       this.#pulls.delete(repoPath)
       this.#methods.delete(repoPath)
     }
-    await this.refresh({ force: true })
+    await this.refresh({ force: true, writes: added ? options.writes : undefined })
     const method = () => this.#methods.get(repoPath) ?? null
     if (!options.wait) {
       const entry = this.#state.entries.find((candidate) => candidate.path === repoPath)
       if (entry?.state === 'mismatch') return { ok: false, error: entry.error ?? mismatchReason(repoPath, asset) }
-      return { ok: true, path: repoPath, added, pulled: entry?.state === 'present', method: method() }
+      return { ok: true, path: repoPath, added, pulled: entry?.state === 'present', method: method(), ...also }
     }
-    const entry = await this.waitFor(repoPath)
-    if (entry?.state === 'present') return { ok: true, path: repoPath, added, pulled: true, method: method() }
+    const watch = options.threadId ? this.#watchPull(repoPath, asset, options.threadId) : null
+    const waited = await this.waitFor(repoPath)
+    const entry = waited && waited.id !== asset.id ? null : waited
+    if (watch) {
+      const stopped = entry?.state === 'failed' && entry.error === copyOf(pullCopy).stopped
+      await watch.end(
+        entry?.state === 'present' ? 'done' : stopped ? 'stopped' : 'failed',
+        entry?.state === 'present' || stopped ? null : (entry?.error ?? null),
+      )
+    }
+    if (entry?.state === 'present') return { ok: true, path: repoPath, added, pulled: true, method: method(), ...also }
+    const gone = ['failed', 'unknown', 'mismatch', 'waiting'].includes(entry?.state ?? '')
+    const retract = added && !written.replaced && gone
+    if (retract) await this.#retract(repoPath, asset.id)
     if (entry?.state === 'mismatch') return { ok: false, error: entry.error ?? mismatchReason(repoPath, asset) }
     const reason =
       entry?.state === 'failed'
         ? (entry.error ?? copyOf(projectAssetsCopy).unknown)
         : entry?.state === 'unknown'
           ? NOT_IN_LIBRARY()
-          : entry
-            ? copyOf(projectAssetsCopy).pulling
-            : copyOf(projectAssetsCopy).noLine
-    return { ok: false, error: copyOf(projectAssetsCopy).written(repoPath, reason) }
+          : entry?.state === 'waiting'
+            ? copyOf(projectAssetsCopy).libraryLost
+            : waited && !entry
+              ? copyOf(projectAssetsCopy).swapped
+              : entry
+                ? copyOf(projectAssetsCopy).pulling
+                : copyOf(projectAssetsCopy).noLine
+    return {
+      ok: false,
+      error: retract
+        ? copyOf(projectAssetsCopy).notAdded(repoPath, reason)
+        : copyOf(projectAssetsCopy).written(repoPath, reason),
+    }
+  }
+
+  async #retract(repoPath: string, assetId: string) {
+    const { repoDir } = this.#options
+    const run = this.#writes.then(async () => {
+      const read = await readAssetManifest(repoDir)
+      if (read.kind !== 'ok' || !read.raw || !Array.isArray(read.raw.assets)) return
+      const rows = read.raw.assets.filter((row) => !(isRecord(row) && row.path === repoPath && row.id === assetId))
+      if (rows.length === read.raw.assets.length) return
+      await writeAtomically(
+        repoFilePath(repoDir, read.file),
+        `${JSON.stringify({ ...read.raw, assets: rows }, null, 2)}\n`,
+      )
+    })
+    this.#writes = run.catch(() => {})
+    await run.catch(() => {})
+    this.#pulls.delete(repoPath)
+    this.#methods.delete(repoPath)
+    await this.refresh({ force: true })
   }
 
   async #occupied(entries: readonly ParsedEntry[], repoPath: string) {
@@ -712,11 +849,17 @@ export class ProjectAssets {
     return (await pathPresent(repoFilePath(this.#options.repoDir, repoPath))) ? '' : null
   }
 
-  async #freeRename(entries: readonly ParsedEntry[], repoPath: string, assetId: string) {
+  async #freeRename(entries: readonly ParsedEntry[], repoPath: string, asset: AssetBrief, same = false) {
     for (let n = 2; ; n++) {
       const candidate = renamedAssetPath(repoPath, n)
       const holder = await this.#occupied(entries, candidate)
-      if (holder === null || holder === assetId) return candidate
+      if (holder === null || holder === asset.id) return candidate
+      if (
+        same &&
+        holder === '' &&
+        (await this.#holds(candidate, repoFilePath(this.#options.repoDir, candidate), asset))
+      )
+        return candidate
     }
   }
 
@@ -724,8 +867,10 @@ export class ProjectAssets {
     asset: AssetBrief,
     request: AddProjectAssetRequest,
     target: AssetTarget,
+    writes?: ToolFileWrite[],
   ): Promise<
-    { ok: true; repoPath: string; added: boolean; replaced: boolean } | { ok: false; error: string; taken?: PathTaken }
+    | { ok: true; repoPath: string; added: boolean; replaced: boolean; also: string[] }
+    | { ok: false; error: string; taken?: PathTaken }
   > {
     const fail = (error: string, taken?: PathTaken) => ({ ok: false as const, error, ...(taken ? { taken } : {}) })
     await migrateLegacyManifest(this.#options.repoDir)
@@ -734,25 +879,37 @@ export class ProjectAssets {
     const raw = read.raw ?? { assets: [] }
     let rows = Array.isArray(raw.assets) ? raw.assets : []
     const taken = new Set(read.entries.map((entry) => entry.path))
-    const existing = read.entries.find((entry) => entry.id === asset.id && isInsideDir(entry.path, target.root))
-    let wanted = request.path ?? (existing ? existing.path : defaultAssetPath(asset, target.folder, taken))
+    const mine = read.entries.filter((entry) => entry.id === asset.id)
+    const kept = (repoPath: string) => ({ ok: true as const, repoPath, added: false, replaced: false, also: [] })
+    const broken = (repoPath: string) =>
+      this.#state.entries.some((entry) => entry.path === repoPath && entry.state === 'mismatch')
+    const usable = request.adopt ? mine.filter((entry) => !broken(entry.path)) : mine
+    if (request.adopt === 'reference' && !request.path && usable[0]) return kept(usable[0].path)
+    const existing = usable.find((entry) => isInsideDir(entry.path, target.root))
+    let wanted =
+      request.path ??
+      (existing
+        ? existing.path
+        : request.adopt === 'reference'
+          ? referenceAssetPath(asset)
+          : defaultAssetPath(asset, target.folder, taken))
     if (!isAssetPath(wanted)) return fail(copyOf(projectAssetsCopy).badWanted(BAD_PATH(), wanted))
+    const conflict = request.conflict ?? (request.adopt ? 'rename' : undefined)
+    const same = (repoPath: string) => this.#holds(repoPath, repoFilePath(this.#options.repoDir, repoPath), asset)
     const holder = await this.#occupied(read.entries, wanted)
-    if (holder === asset.id) return { ok: true, repoPath: wanted, added: false, replaced: false }
+    if (holder === asset.id) return kept(wanted)
     let replaced = false
-    if (holder !== null) {
+    if (holder !== null && !(request.adopt && holder === '' && (await same(wanted)))) {
       const file = repoFilePath(this.#options.repoDir, wanted)
-      if (!request.conflict) {
+      if (!conflict) {
         const reason = holder
           ? copyOf(projectAssetsCopy).taken(wanted, holder)
           : copyOf(projectAssetsCopy).exists(wanted)
-        return fail(reason, { path: wanted, renamed: await this.#freeRename(read.entries, wanted, asset.id) })
+        return fail(reason, { path: wanted, renamed: await this.#freeRename(read.entries, wanted, asset) })
       }
-      if (request.conflict === 'rename') {
-        wanted = await this.#freeRename(read.entries, wanted, asset.id)
-        if ((await this.#occupied(read.entries, wanted)) === asset.id) {
-          return { ok: true, repoPath: wanted, added: false, replaced: false }
-        }
+      if (conflict === 'rename') {
+        wanted = await this.#freeRename(read.entries, wanted, asset, Boolean(request.adopt))
+        if ((await this.#occupied(read.entries, wanted)) === asset.id) return kept(wanted)
       } else {
         const info = await stat(file).catch(() => null)
         if (info?.isDirectory()) return fail(copyOf(projectAssetsCopy).isFolder(wanted))
@@ -764,8 +921,11 @@ export class ProjectAssets {
     const next = { ...raw, assets: [...rows, { id: asset.id, path: wanted }] }
     const file = repoFilePath(this.#options.repoDir, read.file)
     await mkdir(path.dirname(file), { recursive: true })
-    await writeAtomically(file, `${JSON.stringify(next, null, 2)}\n`)
-    return { ok: true, repoPath: wanted, added: true, replaced }
+    await writeAtomically(file, `${JSON.stringify(next, null, 2)}\n`, writes && { path: read.file, files: writes })
+    const also = usable
+      .map((entry) => entry.path)
+      .filter((repoPath) => repoPath !== wanted && !isInsideDir(repoPath, target.root))
+    return { ok: true, repoPath: wanted, added: true, replaced, also }
   }
 
   async remove(request: RemoveProjectAssetRequest): Promise<RemoveProjectAssetResponse> {

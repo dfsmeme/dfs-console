@@ -9,6 +9,7 @@ import {
   DEFAULT_PANEL_MODE,
   deliverParams,
   fitHead,
+  fitName,
   forgetProjects,
   initialPanel,
   keepKnownTabs,
@@ -22,6 +23,7 @@ import {
   type PanelState,
   panelRequestOf,
   parseWorkspaceMemory,
+  pinTabs,
   REMEMBERED_PROJECTS_LIMIT,
   rememberWorkspace,
   renameKeyedTabs,
@@ -102,6 +104,29 @@ describe('关标签', () => {
   it('没有这个标签时不变', () => {
     expect(closeTab(both, 'nope')).toBe(both)
     expect(selectTab(both, 'nope')).toBe(both)
+  })
+})
+
+describe('主窗口排在最前', () => {
+  const pinned = ['storyboard', 'shotlist', 'editor']
+
+  it('开着的主窗口按清单的次序排到最前，其余保持原来的先后', () => {
+    const state: PanelState = { tabs: ['assets', 'editor', 'files|a.html', 'storyboard'], active: 'files|a.html' }
+    expect(pinTabs(state, pinned)).toEqual({
+      tabs: ['storyboard', 'editor', 'assets', 'files|a.html'],
+      active: 'files|a.html',
+    })
+  })
+
+  it('已经排好时原样返回', () => {
+    const state: PanelState = { tabs: ['storyboard', 'editor', NEW_TAB], active: NEW_TAB }
+    expect(pinTabs(state, pinned)).toBe(state)
+  })
+
+  it('新开的接在最后再归位，关当前的主窗口切到右边那个', () => {
+    const state = pinTabs(openTab({ tabs: ['assets', 'editor'], active: 'assets' }, 'storyboard'), pinned)
+    expect(state.tabs).toEqual(['storyboard', 'editor', 'assets'])
+    expect(closeTab(state, 'storyboard').active).toBe('editor')
   })
 })
 
@@ -545,6 +570,22 @@ describe('fitHead', () => {
   it('放不下就留最多的字再加省略号，不超过给的宽度', () => {
     expect(fitHead('竖屏实拍_带', 40, measure)).toBe('竖屏实…')
     expect(fitHead('竖屏实拍_带', 5, measure)).toBe('…')
+  })
+})
+
+describe('fitName', () => {
+  const measure = (text: string) => text.length * 10
+
+  it('放得下时整个名字', () => {
+    expect(fitName('index', '.html', 100, measure)).toEqual({ head: 'index', tail: '.html' })
+  })
+
+  it('窄一些时中间省略，留住结尾和扩展名', () => {
+    expect(fitName('录屏-2026-12', '34.mp4', 100, measure)).toEqual({ head: '录屏-…', tail: '34.mp4' })
+  })
+
+  it('连结尾都放不下时从头截断，末尾一个省略号', () => {
+    expect(fitName('录屏-2026-12', '34.mp4', 40, measure)).toEqual({ head: '录屏-…', tail: '' })
   })
 })
 

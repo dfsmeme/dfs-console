@@ -47,6 +47,7 @@ describe('镜头停住的那一刻', () => {
 
 let repoDir: string
 let worktreeDir: string
+let asked: string[]
 let deps: AgentFramesDeps
 let grabs: { root: string | null; request: GrabRequest }[]
 let discovered: (string | null)[]
@@ -56,6 +57,7 @@ const remotion: EngineProject = { engine: 'remotion', dir: 'video' }
 beforeEach(() => {
   repoDir = mkdtempSync(path.join(tmpdir(), 'editor-grab-'))
   worktreeDir = path.join(repoDir, 'wt')
+  asked = []
   mkdirSync(path.join(worktreeDir, 'video', 'node_modules'), { recursive: true })
   grabs = []
   discovered = []
@@ -63,7 +65,10 @@ beforeEach(() => {
   deps = {
     repoDir,
     project: () => remotion,
-    worktree: async (threadId) => ({ ok: true, dir: threadId === 'thr_wt' ? worktreeDir : null }),
+    worktree: async (threadId) => {
+      asked.push(threadId)
+      return { ok: true, dir: threadId === 'thr_wt' ? worktreeDir : null }
+    },
     remotion: async (root) => ({
       grab: async (request) => {
         grabs.push({ root, request })
@@ -103,6 +108,16 @@ describe('助手截帧', () => {
       [2, null, 60],
     ])
     expect(result.ok && result.worktree).toBe(null)
+  })
+
+  it('别的工作台的会话远程截帧时不问这台工作台要工作目录，截的是项目本身', async () => {
+    const result = await new AgentFrames(deps).grab(
+      { composition: null, seconds: [1], shots: [] },
+      'remote:peer_x:thr_y',
+    )
+    expect(asked).toEqual([])
+    expect(result.ok && result.worktree).toBe(null)
+    expect(grabs.every((grab) => grab.root === null)).toBe(true)
   })
 
   it('给了镜头时找镜头，秒也写上在哪个镜头；某一张出错不影响别的', async () => {

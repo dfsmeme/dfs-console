@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const renderManagerCopy = bilingual({
   zh: {
+    notYours: '正在出的这一片不是从这台远程工作台的会话出的，这里不能停；请在项目所在的那台电脑本机停',
     busy: '正在出片，完成或停止后可开始',
     noJob: '当前没有出片任务',
     recordsUnreadable: (file: string | number | null | undefined, aside: string | number | null | undefined) =>
@@ -45,6 +46,8 @@ export const renderManagerCopy = bilingual({
       `此项目尺寸（${width}×${height}）不支持 ${wanted}${offered ? `：可选原样、${offered}` : '：仅支持原样'}`,
   },
   en: {
+    notYours:
+      "The render in progress wasn't started from a session on this remote console, so it can't be stopped from here; stop it on the computer that holds the project",
     busy: 'A render is running. Start after it finishes or stops',
     noJob: 'No render job right now',
     recordsUnreadable: (file: string | number | null | undefined, aside: string | number | null | undefined) =>

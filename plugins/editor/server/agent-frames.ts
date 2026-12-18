@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
-import type { EngineProject } from '@dfs/contracts'
+import { type EngineProject, isRemoteThread } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { framesText } from './agent-text/frames.ts'
 import { groupAt, pickScope, type ShotGroup } from './checks/shots.ts'
@@ -91,7 +91,7 @@ export class AgentFrames {
     const project = this.#deps.project()
     if (!project) return { ok: false, error: say().k5 }
     let root: string | null = null
-    if (threadId) {
+    if (threadId && !isRemoteThread(threadId)) {
       const place = await this.#deps.worktree(threadId)
       if (!place.ok) return place
       root = place.dir

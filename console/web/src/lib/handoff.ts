@@ -1,4 +1,4 @@
-import { copyOf, VIEW_IMAGE_LIMIT } from '@dfs/contracts'
+import { ASSETS_PLUGIN_ID, assetIdsIn, copyOf, VIEW_IMAGE_LIMIT } from '@dfs/contracts'
 import {
   HANDOFF_CARD_LIMIT,
   type HandoffCardInput,
@@ -9,9 +9,12 @@ import {
   type UploadImage,
 } from '../../../shared/api'
 import { handoffCopy } from '../copy/lib/handoff'
+import type { UploadChoice } from './uploads/thread-selection'
 import type { ViewCompose } from './view-bridge'
 
 export interface HandoffDraft {
+  grantGeneration?: number
+  upload?: UploadChoice
   source?: ViewCompose['source']
   preview?: ViewCompose['preview']
   key: string
@@ -206,4 +209,12 @@ export function shownCards(item: UserItem): { cards: ShownCard[]; words: string 
   if (!item.text.startsWith(LEGACY_REVIEW_PREFIX)) return null
   const title = item.text.split('\n')[0]?.trim() ?? ''
   return { cards: [{ title, text: item.text, ...legacy }], words: '' }
+}
+
+export function refillCards(cards: readonly ShownCard[]) {
+  return cards.flatMap((card) =>
+    card.source?.window === ASSETS_PLUGIN_ID || (!card.source && assetIdsIn(card.text).length)
+      ? [{ title: card.title, text: card.text, ...(card.source ? { source: card.source } : {}) }]
+      : [],
+  )
 }

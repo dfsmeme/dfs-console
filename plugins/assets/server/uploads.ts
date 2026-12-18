@@ -3,9 +3,9 @@ import { mkdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { PassThrough, type Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { copyOf, ProjectId } from '@dfs/contracts'
+import { copyOf, ProjectId, peerMachineOf, peerScopeOf, UPLOAD_SELECTION_COPY, type UploadOrigin } from '@dfs/contracts'
 import {
-  parseUploadTarget,
+  parseUploadBatchTarget,
   UPLOAD_BATCH_LIMIT,
   UPLOAD_DONE_KEEP_MS,
   UPLOAD_LEASE_MS,
@@ -59,6 +59,7 @@ interface UploadRow {
   lease_until: number | null
   sha256: string | null
   expired_at: number | null
+  origin: string | null
 }
 
 interface BatchRow {
@@ -133,6 +134,17 @@ export function cleanFolderPath(value: unknown, name: string) {
     (segment) => segment !== '' && segment !== '.' && segment !== '..' && !/[\\\p{Cc}]/u.test(segment),
   )
   return plain ? value : null
+}
+
+const ORIGIN_ID = /^ast_[0-9A-HJKMNP-TV-Z]{26}$/
+
+export function originOf(value: unknown, scope: string | null): UploadOrigin | null {
+  if (!scope || !value || typeof value !== 'object') return null
+  const origin = value as Record<string, unknown>
+  const machine = peerMachineOf(scope)
+  if (origin.machine !== machine || typeof origin.assetId !== 'string' || !ORIGIN_ID.test(origin.assetId)) return null
+  const name = typeof origin.name === 'string' ? origin.name.slice(0, 100) : ''
+  return { machine, name, assetId: origin.assetId }
 }
 
 function uploadFingerprint(body: UploadItemInput, name: string, projectId: string | null, folderPath: string | null) {
@@ -286,16 +298,26 @@ export class Uploads {
     return { error: null, name, folderPath, fingerprint: uploadFingerprint(body, name, projectId, folderPath) }
   }
 
-  #insertItem(batchId: string, ordinal: number, body: UploadItemInput, projectId: string | null) {
+  #insertItem(
+    batchId: string,
+    ordinal: number,
+    body: UploadItemInput,
+    projectId: string | null,
+    scope: string | null,
+    assigned?: Set<string>,
+  ) {
     const checked = this.#validate(body, projectId)
+    const origin = originOf(body.origin, scope)
     const now = this.#now()
     const lastModified = Number.isFinite(body.lastModified) ? Math.trunc(body.lastModified as number) : null
     if (checked.error === null) {
-      const existing = this.#db
+      const candidates = this.#db
         .prepare(
-          `SELECT * FROM uploads WHERE fingerprint = ? AND state IN ${UNFINISHED} ORDER BY updated_at DESC LIMIT 1`,
+          `SELECT u.id, u.state, b.device_id FROM uploads u JOIN upload_batches b ON b.id = u.batch_id
+           WHERE u.fingerprint = ? AND u.state IN ${UNFINISHED} ORDER BY u.updated_at DESC`,
         )
-        .get(checked.fingerprint) as UploadRow | undefined
+        .all(checked.fingerprint) as { id: string; state: string; device_id: string }[]
+      const existing = candidates.find((row) => !assigned?.has(row.id) && peerScopeOf(row.device_id) === scope)
       if (existing) {
         const state = existing.state === 'paused' ? 'uploading' : existing.state
         this.#db
@@ -308,8 +330,8 @@ export class Uploads {
     this.#db
       .prepare(
         `INSERT INTO uploads (id, fingerprint, name, size, mime_type, project_id, folder_path, part_key, state, error,
-           batch_id, ordinal, last_modified, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           batch_id, ordinal, last_modified, created_at, updated_at, origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -327,18 +349,29 @@ export class Uploads {
         lastModified,
         now,
         now,
+        origin ? JSON.stringify(origin) : null,
       )
     return id
   }
 
-  #addItems(batchId: string, projectId: string | null, items: readonly UploadItemInput[]) {
+  #addItems(
+    batchId: string,
+    projectId: string | null,
+    items: readonly UploadItemInput[],
+    scope: string | null,
+    distinct = false,
+  ) {
     const { last } = this.#db
       .prepare('SELECT COALESCE(MAX(ordinal), -1) AS last FROM uploads WHERE batch_id = ?')
       .get(batchId) as { last: number }
-    const ids = transaction(this.#db, () =>
-      items.map((item, index) => this.#insertItem(batchId, last + 1 + index, item, projectId)),
+    const assigned = distinct ? new Set<string>() : undefined
+    return transaction(this.#db, () =>
+      items.map((item, index) => {
+        const id = this.#insertItem(batchId, last + 1 + index, item, projectId, scope, assigned)
+        assigned?.add(id)
+        return id
+      }),
     )
-    return ids
   }
 
   #checkItems(items: unknown): string | null {
@@ -350,7 +383,8 @@ export class Uploads {
   async createBatch(body: CreateUploadBatchBody, device = LOCAL_DEVICE): Promise<CreateUploadBatchResponse> {
     const problem = this.#checkItems(body.items)
     if (problem) return { ok: false, error: problem }
-    const target = parseUploadTarget(body.target)
+    const target = parseUploadBatchTarget(body.target, body.items.length)
+    if (target === 'old-page') return { ok: false, error: copyOf(UPLOAD_SELECTION_COPY).oldPage }
     if (!target) return { ok: false, error: copyOf(uploadsCopy).badTarget }
     const projectId = body.projectId && ProjectId.safeParse(body.projectId).success ? body.projectId : null
     const id = randomId('ubt')
@@ -363,18 +397,22 @@ export class Uploads {
          VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
       )
       .run(id, device, backend, JSON.stringify(target), projectId, folder, now, now)
-    const ids = this.#addItems(id, projectId, body.items)
-    const batch = (await this.summary(id)) as UploadBatchSummary
+    const ids = this.#addItems(id, projectId, body.items, peerScopeOf(device), target.kind === 'thread-selection')
+    const [batch, page] = await Promise.all([
+      this.summary(id),
+      target.kind === 'thread-selection' ? this.items(id, 0, ids.length) : null,
+    ])
     this.#batchChanged(id, true)
-    return { ok: true, batch, items: await this.#sessions(ids) }
+    return { ok: true, batch: batch as UploadBatchSummary, items: page?.items ?? (await this.#sessions(ids)) }
   }
 
   async addToBatch(batchId: string, items: UploadItemInput[]): Promise<CreateUploadBatchResponse> {
     const batch = this.#batchRow(batchId)
     if (!batch) return { ok: false, error: copyOf(uploadsCopy).noBatch }
+    if (JSON.parse(batch.target).kind === 'thread-selection') return { ok: false, error: copyOf(uploadsCopy).badTarget }
     const problem = this.#checkItems(items)
     if (problem) return { ok: false, error: problem }
-    const ids = this.#addItems(batchId, batch.project_id, items)
+    const ids = this.#addItems(batchId, batch.project_id, items, peerScopeOf(batch.device_id))
     this.#touchBatch(batchId)
     this.#batchChanged(batchId, true)
     return { ok: true, batch: (await this.summary(batchId)) as UploadBatchSummary, items: await this.#sessions(ids) }
@@ -413,8 +451,15 @@ export class Uploads {
     return Math.round((bytes / span) * 1000)
   }
 
-  receivedWithin(ms: number) {
-    return this.#lastChunkAt !== null && this.#now() - this.#lastChunkAt < ms
+  hasUploadWork(ms: number) {
+    if (this.#lastChunkAt !== null && this.#now() - this.#lastChunkAt < ms) return true
+    return Boolean(
+      this.#db
+        .prepare(
+          "SELECT 1 FROM uploads WHERE state IN ('queued', 'uploading', 'finishing') AND expired_at IS NULL LIMIT 1",
+        )
+        .get(),
+    )
   }
 
   #noteReceived(batchId: string | null, bytes: number) {
@@ -471,10 +516,12 @@ export class Uploads {
     }
   }
 
-  async batches(): Promise<UploadBatchSummary[]> {
-    const rows = this.#db.prepare('SELECT id FROM upload_batches ORDER BY created_at').all() as unknown as {
-      id: string
-    }[]
+  async batches(scope: string | null = null): Promise<UploadBatchSummary[]> {
+    const rows = (scope
+      ? this.#db
+          .prepare('SELECT id FROM upload_batches WHERE substr(device_id, 1, ?) = ? ORDER BY created_at')
+          .all(scope.length, scope)
+      : this.#db.prepare('SELECT id FROM upload_batches ORDER BY created_at').all()) as unknown as { id: string }[]
     const cutoff = this.#now() - UPLOAD_DONE_KEEP_MS
     const out: UploadBatchSummary[] = []
     for (const { id } of rows) {
@@ -499,17 +546,22 @@ export class Uploads {
   async claim(batchId: string, items: UploadItemInput[], device = LOCAL_DEVICE): Promise<UploadClaimResponse> {
     const batch = this.#batchRow(batchId)
     if (!batch || !Array.isArray(items)) return { matches: [] }
+    const scope = peerScopeOf(device)
+    if (scope && peerScopeOf(batch.device_id) !== scope) return { matches: [] }
     const matches: (UploadSession | null)[] = []
+    const next = JSON.parse(batch.target).kind === 'thread-selection' ? new Map<string, number>() : null
     for (const item of items.slice(0, UPLOAD_BATCH_LIMIT)) {
       const checked = this.#validate(item, batch.project_id)
       const row =
         checked.error === null
           ? (this.#db
               .prepare(
-                `SELECT * FROM uploads WHERE batch_id = ? AND fingerprint = ? AND state != 'done' AND expired_at IS NULL LIMIT 1`,
+                `SELECT * FROM uploads WHERE batch_id = ? AND fingerprint = ? AND state != 'done' AND expired_at IS NULL
+                 AND ordinal >= ? ORDER BY ordinal LIMIT 1`,
               )
-              .get(batchId, checked.fingerprint) as UploadRow | undefined)
+              .get(batchId, checked.fingerprint, next?.get(checked.fingerprint) ?? 0) as UploadRow | undefined)
           : undefined
+      if (row) next?.set(row.fingerprint, row.ordinal + 1)
       matches.push(row ? await this.#session(row) : null)
     }
     if (matches.some(Boolean)) {
@@ -548,7 +600,11 @@ export class Uploads {
       const ids = this.#db.prepare("SELECT id FROM uploads WHERE batch_id = ? AND state != 'done'").all(batchId) as {
         id: string
       }[]
-      for (const { id } of ids) await this.cancel(id)
+      const scope = peerScopeOf(batch.device_id)
+      for (const { id } of ids) {
+        if (scope && !this.ownsBatch(scope, batchId)) return false
+        if (this.#row(id)?.state !== 'done') await this.cancel(id, batchId)
+      }
       this.#dropIfEmpty(batchId)
     }
     this.#batchChanged(batchId, true)
@@ -629,6 +685,47 @@ export class Uploads {
     return true
   }
 
+  #noteOrigin(id: string, assetId: string) {
+    const row = this.#row(id)
+    if (!row?.origin) return
+    try {
+      const origin = JSON.parse(row.origin) as UploadOrigin
+      this.#db
+        .prepare(
+          `INSERT OR IGNORE INTO asset_origins (asset_id, machine, machine_name, origin_id, added_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(assetId, origin.machine, origin.name, origin.assetId, this.#now())
+    } catch {}
+  }
+
+  originsOf(assetId: string): UploadOrigin[] {
+    const rows = this.#db
+      .prepare('SELECT machine, machine_name, origin_id FROM asset_origins WHERE asset_id = ? ORDER BY added_at')
+      .all(assetId) as { machine: string; machine_name: string; origin_id: string }[]
+    return rows.map((row) => ({ machine: row.machine, name: row.machine_name, assetId: row.origin_id }))
+  }
+
+  ownsBatch(scope: string, batchId: string) {
+    const batch = this.#batchRow(batchId)
+    return batch?.device_id.startsWith(scope) === true
+  }
+
+  ownsItem(scope: string, id: string) {
+    const row = this.#row(id)
+    return row?.batch_id ? this.ownsBatch(scope, row.batch_id) : false
+  }
+
+  ownsAsset(scope: string, assetId: string) {
+    const row = this.#db
+      .prepare(
+        `SELECT 1 FROM uploads u JOIN upload_batches b ON b.id = u.batch_id
+         WHERE u.asset_id = ? AND substr(b.device_id, 1, ?) = ? LIMIT 1`,
+      )
+      .get(assetId, scope.length, scope)
+    return row !== undefined
+  }
+
   #setState(
     id: string,
     state: UploadState,
@@ -649,6 +746,7 @@ export class Uploads {
     if (state === 'done' || state === 'failed') {
       this.#db.prepare('UPDATE uploads SET lease_device = NULL, lease_until = NULL WHERE id = ?').run(id)
     }
+    if (state === 'done' && extra.assetId) this.#noteOrigin(id, extra.assetId)
     this.#itemChanged(id)
   }
 
@@ -820,17 +918,19 @@ export class Uploads {
     return this.session(id)
   }
 
-  async cancel(id: string) {
-    const row = this.#row(id)
-    if (!row) return
+  async cancel(id: string, batchId: string | null) {
+    const row = this.#db.prepare('DELETE FROM uploads WHERE id = ? AND batch_id IS ? RETURNING *').get(id, batchId) as
+      | UploadRow
+      | undefined
+    if (!row) return false
     if (row.state !== 'done' && row.state !== 'finishing') {
       await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
     }
-    this.#db.prepare('DELETE FROM uploads WHERE id = ?').run(id)
-    if (row.batch_id) {
-      if (!this.#dropIfEmpty(row.batch_id)) this.#touchBatch(row.batch_id)
-      this.#batchChanged(row.batch_id, true)
+    if (batchId) {
+      if (!this.#dropIfEmpty(batchId)) this.#touchBatch(batchId)
+      this.#batchChanged(batchId, true)
     }
+    return true
   }
 
   async ofProject(projectId: string) {
@@ -859,7 +959,7 @@ export class Uploads {
       .prepare("SELECT * FROM uploads WHERE updated_at < ? AND state != 'finishing'")
       .all(now - maxAgeMs) as unknown as UploadRow[]
     for (const row of rows) {
-      if (row.state === 'done' || row.expired_at !== null || !row.batch_id) await this.cancel(row.id)
+      if (row.state === 'done' || row.expired_at !== null || !row.batch_id) await this.cancel(row.id, row.batch_id)
       else await this.#expire(row, now)
     }
     this.#dropEmptyBatches()
@@ -867,13 +967,14 @@ export class Uploads {
   }
 
   async #expire(row: UploadRow, now: number) {
-    await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
-    this.#db
+    const expired = this.#db
       .prepare(
         `UPDATE uploads SET state = 'failed', error = NULL, sha256 = NULL, expired_at = ?, lease_device = NULL,
-         lease_until = NULL, updated_at = ? WHERE id = ?`,
+         lease_until = NULL, updated_at = ? WHERE id = ? AND batch_id = ? AND updated_at = ? AND state = ?`,
       )
-      .run(now, now, row.id)
+      .run(now, now, row.id, row.batch_id, row.updated_at, row.state)
+    if (!expired.changes) return
+    await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
     if (row.batch_id) this.#touchBatch(row.batch_id)
     this.#itemChanged(row.id)
     if (row.batch_id) this.#batchChanged(row.batch_id, true)

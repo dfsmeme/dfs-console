@@ -1,3 +1,4 @@
+import { copyOf } from '@dfs/contracts'
 import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
 import { cn } from '@dfs/ui/lib/utils'
 import { useRef, useState } from 'react'
@@ -14,6 +15,7 @@ import { useProviderPreferences } from '@/lib/providers'
 import { useMediaQuery } from '@/lib/router'
 import { saveSetting } from '@/lib/settings'
 import {
+  AGY_DEFAULT_MODEL,
   type ModelTraits,
   PROVIDER_IDS,
   type ProviderId,
@@ -34,6 +36,7 @@ export function modelLabel(
   model: string,
   custom: readonly { id: string; name: string }[] = [],
 ) {
+  if (provider === 'antigravity' && model === AGY_DEFAULT_MODEL) return copyOf(providerModelPickerCopy).agyDefault
   const status = providers?.find((candidate) => candidate.id === provider)
   return (
     status?.models.find((candidate) => candidate.id === model)?.name ??
@@ -80,11 +83,14 @@ export function ProviderModelPicker({
   const label = modelLabel(providers, provider, model, preferences[provider].custom) || PROVIDER_NAMES[provider]
   const capabilities = modelCapabilities(providers, provider, model)
   const traits: ModelTraits = { effort: choice.effort, fast: choice.fast, ultracode: choice.ultracode }
-  const effort = describeComposerEffort(capabilities, traits)
+  const checkEffort =
+    provider === 'antigravity' &&
+    (!capabilities?.efforts.length || Boolean(traits.effort && !capabilities.efforts.includes(traits.effort)))
+  const effort = describeComposerEffort(capabilities, traits, checkEffort)
   const settings = Object.fromEntries(
     PROVIDER_IDS.map((id) => [id, { enabled: preferences[id].enabled, preferences: preferences[id] }]),
   ) as Record<ProviderId, { enabled: boolean; preferences: (typeof preferences)[ProviderId] }>
-  const entries = pickerEntries(providers, settings, { provider, model })
+  const entries = pickerEntries(providers, settings, { provider, model }, lockedProvider === null)
   const states = Object.fromEntries(
     PROVIDER_IDS.map((id) => {
       const status = providers?.find((candidate) => candidate.id === id)
@@ -190,6 +196,7 @@ export function ProviderModelPicker({
             >
               <ComposerEffortColumn
                 modelLabel={label}
+                checkEffort={checkEffort}
                 capabilities={capabilities}
                 traits={traits}
                 onEffortChange={(next) => onChoice({ effort: next })}

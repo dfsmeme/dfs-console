@@ -1,5 +1,7 @@
+import { TURN_ID_HEADER, TURN_THREAD_HEADER } from '@dfs/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
+import { agentTurnOf } from './service.ts'
 import { ASSET_A, agent, cleanTempDirs, EFFECT_A, HUB, owner, PROJECT_ID, setup, shotOf, tempDir } from './testing.ts'
 
 afterEach(cleanTempDirs)
@@ -249,6 +251,19 @@ describe('未读、撤销、历史', () => {
     expect(s.service.list.motions).toEqual([])
   })
 
+  it('别的工作台的远程会话按它的线程记这一轮，和本机同名轮次分开，能撤', async () => {
+    const remote = agentTurnOf(
+      new Headers({ [TURN_THREAD_HEADER]: 'remote:peer_x:thr_y', [TURN_ID_HEADER]: TURN.turnId }),
+    )
+    expect(remote).toEqual({ threadId: 'remote:peer_x:thr_y', turnId: TURN.turnId })
+    if (!remote) return
+    const s = await started()
+    await agent(s, [{ op: 'add_shots', after: 's2', shots: [{ id: 's3', lines: [], seconds: 2 }] }], remote)
+    expect(s.service.turnUndo({ ...TURN, action: 'check', confirmed: false })).toMatchObject({ changed: false })
+    expect(s.service.turnUndo({ ...remote, action: 'apply', confirmed: false })).toMatchObject({ undone: true })
+    expect(s.service.list.shots.map((shot) => shot.id)).toEqual(['s1', 's2'])
+  })
+
   it('撤销一轮把这一轮助手改的镜头和动效一起撤，之后改过的要确认', async () => {
     const s = await started()
     await agent(
@@ -317,5 +332,55 @@ describe('给别的插件的镜头表', () => {
     ])
     expect(brief.problem).toBeNull()
     expect(s.service.projectId).toBe(PROJECT_ID)
+  })
+})
+
+describe('画面用上素材时加进项目（0204）', () => {
+  it('新用上的素材先加进项目、拉好才写；再用同一个不再问；加不上时这次不写', async () => {
+    const asked: string[][] = []
+    let fail: string | null = null
+    const s = await setup({
+      adopt: async (ids) => {
+        asked.push([...ids])
+        return fail ? { ok: false, error: fail } : { ok: true }
+      },
+    })
+    s.host.addAsset(ASSET_A, '飞书.png')
+    await agent(s, [{ op: 'add_shots', shots: [{ id: 'a', lines: ['l1'], html: `<img src="asset:${ASSET_A}">` }] }])
+    expect(asked).toEqual([[ASSET_A]])
+    await agent(s, [{ op: 'update_shot', id: 'a', html: `<p>新</p><img src="asset:${ASSET_A}">` }])
+    expect(asked).toEqual([[ASSET_A]])
+    await agent(s, [{ op: 'update_shot', id: 'a', html: '<p>空</p>' }])
+    fail = '哈希对不上'
+    const refused = await s.service.agentWrite([{ op: 'update_shot', id: 'a', html: `<img src="asset:${ASSET_A}">` }])
+    expect(refused).toEqual({ ok: false, error: '哈希对不上' })
+    expect(shotOf(s, 'a').html).toBe('<p>空</p>')
+    const owned = await s.service.write(
+      '',
+      [{ op: 'update_shot', id: 'a', html: `<img src="asset:${ASSET_A}">` }],
+      '改',
+    )
+    expect(owned).toMatchObject({ ok: false, error: '哈希对不上' })
+  })
+  it('等着加进项目时别人写了一次，那一次不被盖掉', async () => {
+    let release: () => void = () => {}
+    const s = await setup({ adopt: () => new Promise((done) => (release = () => done({ ok: true }))) })
+    s.host.addAsset(ASSET_A, '飞书.png')
+    await owner(s, [
+      {
+        op: 'add_shots',
+        shots: [
+          { id: 'a', lines: ['l1'] },
+          { id: 'b', lines: ['l2'] },
+        ],
+      },
+    ])
+    const slow = s.service.agentWrite([{ op: 'update_shot', id: 'a', html: `<img src="asset:${ASSET_A}">` }])
+    await new Promise((done) => setTimeout(done, 10))
+    await owner(s, [{ op: 'update_shot', id: 'b', html: '<p>负责人改的</p>' }])
+    release()
+    expect(await slow).toMatchObject({ ok: true })
+    expect(shotOf(s, 'b').html).toBe('<p>负责人改的</p>')
+    expect(shotOf(s, 'a').html).toBe(`<img src="asset:${ASSET_A}">`)
   })
 })

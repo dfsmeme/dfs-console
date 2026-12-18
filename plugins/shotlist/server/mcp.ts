@@ -16,6 +16,7 @@ import {
   shotsInPanel,
   withSubject,
 } from '@dfs/contracts'
+import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -658,6 +659,8 @@ export class ShotListTools {
   }
 
   async #write(ops: Op[]): Promise<CallToolResult> {
+    const adopted = await this.#service.adopt(ops, this.#turn?.threadId ?? null)
+    if (!adopted.ok) return errorResult(adopted.error)
     const before = new Set(this.#service.list.shots.map((shot) => shot.id))
     const result = await this.#service.agentWrite(ops, this.#turn)
     if (!result.ok) return errorResult(result.error)
@@ -836,7 +839,9 @@ export class ShotListTools {
 
 export function createMcpHandler(service: Service, version = '0.0.0') {
   return (request: Request): Promise<Response> =>
-    withAgentLanguage(requestAgentLanguage(request.headers), () => handle(request))
+    withAgentLanguage(requestAgentLanguage(request.headers), () =>
+      withRemoteAdoption(request.headers, () => handle(request)),
+    )
   async function handle(request: Request): Promise<Response> {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
     const tools = new ShotListTools(service, agentTurnOf(request.headers))

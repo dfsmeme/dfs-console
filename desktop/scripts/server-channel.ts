@@ -34,6 +34,8 @@ import {
   verifyServerManifest,
 } from '@dfs/updater/server-manifest'
 
+import type { ServerEdition } from './server-package-plan.ts'
+
 export const PACKAGE_KEYS_FILE = 'server-keys.json'
 
 const PACKAGE_NAME = /^(dfs-console-server-[0-9A-Za-z.+-]+)-linux-x64\.tar\.zst$/
@@ -48,7 +50,7 @@ export interface PackageInfo {
   keys: string[]
 }
 
-async function sha256Of(file: string) {
+export async function sha256Of(file: string) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
   return hash.digest('hex')
@@ -61,7 +63,7 @@ function fromArchive(file: string, root: string, entry: string) {
   })
 }
 
-export async function readPackage(file: string): Promise<PackageInfo> {
+export async function readPackage(file: string, edition: ServerEdition = 'personal'): Promise<PackageInfo> {
   const name = basename(file)
   const match = PACKAGE_NAME.exec(name)
   if (!match?.[1])
@@ -75,8 +77,13 @@ export async function readPackage(file: string): Promise<PackageInfo> {
   }
   if (typeof info.version !== 'string' || typeof info.build !== 'string')
     throw new Error(`服务包的 version.json 不对：${file}`)
-  if (info.platform !== 'linux' || info.arch !== 'x64' || info.edition !== 'personal')
-    throw new Error(`只发 Linux x64 的自用版服务包：${file}`)
+  if (info.platform !== 'linux' || info.arch !== 'x64') throw new Error(`只认 Linux x64 的服务包：${file}`)
+  if (info.edition !== edition)
+    throw new Error(
+      edition === 'release'
+        ? `试用包只收发布版的服务包（stage:server --edition release），这个是 ${String(info.edition)}：${file}`
+        : `自用通道只发自用版的服务包，这个是 ${String(info.edition)}：${file}`,
+    )
   if (`dfs-console-server-${releaseOf(info.version, info.build)}` !== root)
     throw new Error(`文件名和包里的版本对不上：${name}`)
   let keys: string[] = []
@@ -205,7 +212,14 @@ export async function publishServer(options: {
     ...(options.irreversible ? { irreversible: true } : {}),
     ...(options.manualMigration ? { manualMigration: true } : {}),
     permissionNote: options.permissionNote ?? null,
-    package: { platform: 'linux', arch: 'x64', name: info.name, size: info.size, sha256: info.sha256 },
+    package: {
+      platform: 'linux',
+      arch: 'x64',
+      edition: 'personal',
+      name: info.name,
+      size: info.size,
+      sha256: info.sha256,
+    },
   })
   await placeManifest({ channel, manifest, privateKeys: options.privateKeys, trusted: keys, now: options.now, log })
   const previous = existing?.manifest.packages.map((item) => item.name) ?? []
@@ -257,6 +271,6 @@ export function describeKey(publicKey: string) {
   return { publicKey, fingerprint: fingerprintOf(publicKey) }
 }
 
-function signerKeys(privateKeys: KeyObject[]) {
+export function signerKeys(privateKeys: KeyObject[]) {
   return privateKeys.map((key) => trustedKey(publicKeyOf(key)))
 }

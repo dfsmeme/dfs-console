@@ -30,7 +30,6 @@ import {
   type CreateProjectResponse,
   type DeleteProjectResponse,
   type DeleteThreadResponse,
-  type DesktopInfo,
   type DeviceSummary,
   type DirectoryCheckResponse,
   HANDOFF_CARD_LIMIT,
@@ -60,6 +59,7 @@ import {
   type UpdateProviderResponse,
 } from '../shared/api.ts'
 import { firstSentence } from '../shared/first-sentence.ts'
+import { threadGoneMessage } from '../shared/thread-actions.ts'
 import type { ProviderRegistry } from './agents/registry.ts'
 import { browseDirectory, browsePlaces, checkDirectory, expandedStart, makeDirectory } from './browse.ts'
 import type { Climbs } from './climbs/climbs.ts'
@@ -70,14 +70,17 @@ import { claimLanguage } from './console-settings.ts'
 import { forwardedProto, sessionCookie } from './cookies.ts'
 import { appCopy } from './copy/app.ts'
 import { browseCopy } from './copy/browse.ts'
+import { conversationsCopy } from './copy/threads/conversations.ts'
 import { titlesCopy } from './copy/titles.ts'
 import { type Database, transaction } from './db.ts'
+import { developmentVersion } from './dev-version.ts'
 import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
 import { FileWriteError } from './file-writes.ts'
 import { type FilesRoutesDeps, mountFilesRoutes } from './files-routes.ts'
 import type { ProjectItems } from './items/project-items.ts'
 import { mountItemsRoutes } from './items/routes.ts'
-import type { MediaStore } from './media.ts'
+import { type LocalService, mountLocalServiceRoutes } from './local-service.ts'
+import { isMediaHash, type MediaStore } from './media.ts'
 import { isLoopbackHost, type NativePicker } from './native-picker.ts'
 import type { Onboarding } from './onboarding.ts'
 import { type Orchestrator, OrchestratorError } from './orchestrator/orchestrator.ts'
@@ -90,14 +93,20 @@ import type { ProjectCreator } from './project-creation.ts'
 import type { ProjectDeletion } from './project-deletion.ts'
 import { locateProjectFile } from './project-files.ts'
 import { ProjectError, type Projects, projectEngineOf } from './projects.ts'
+import { mountAssetsRelayRoutes } from './remote/assets-route.ts'
+import { mountRemoteRoutes, type RemoteService } from './remote/service.ts'
+import { delegatedProject, delegatedSession, delegatedTurn } from './remote/task-protocol.ts'
+import type { RemoteThreads } from './remote/threads.ts'
 import { SettingError, type Settings } from './settings.ts'
 import type { Storage } from './storage.ts'
 import { agentInstructionsView, readAgentSources } from './threads/agent-instructions.ts'
 import { type Conversations, RecoveryBlocked, ThreadError, UNDO_KEEP_MESSAGE } from './threads/conversations.ts'
+import { isAssetSource } from './threads/fresh-cards.ts'
 import { panelWindows } from './threads/link-instructions.ts'
 import { removedSkills, removeSkill, restoreSkill } from './threads/removed-skills.ts'
 import { threadExamples } from './threads/thread-examples.ts'
 import type { ThreadTitles } from './titles/thread-titles.ts'
+import type { Transfers } from './transfers.ts'
 import { mountUpdateRoutes, type UpdatesBridge } from './updates.ts'
 
 export interface AppDeps {
@@ -119,12 +128,14 @@ export interface AppDeps {
   codexAuth?: CodexAuthRoutesDeps
   reachability?: () => Reachability
   onboarding?: Pick<Onboarding, 'report' | 'markSeen'>
-  hostName?: string
-  desktop?: { switchToClient: () => void } | null
   updates?: UpdatesBridge | null
+  localService?: LocalService | null
   files?: Omit<FilesRoutesDeps, 'conversations' | 'changed'>
   items?: ProjectItems
   titles?: Pick<ThreadTitles, 'retitle'>
+  remote?: RemoteService | null
+  remoteThreads?: Pick<RemoteThreads, 'summaries' | 'owns'> | null
+  transfers?: Pick<Transfers, 'list' | 'stop'> | null
 }
 
 export type AppEnv = { Bindings: { device: Device | null; onHost?: boolean } }
@@ -191,6 +202,7 @@ const CreateThreadBody = z
     permissionMode: z.enum(PERMISSION_MODES),
     ...TraitFields,
     ...MessageFields,
+    remember: z.boolean().optional(),
   })
   .refine(hasContent)
   .refine(withinImageLimit)
@@ -203,12 +215,22 @@ const SendMessageBody = z
   .refine(hasContent)
   .refine(withinImageLimit)
 const SettingsBody = z
-  .object({ model: ModelId.optional(), permissionMode: z.enum(PERMISSION_MODES).optional(), ...TraitFields })
-  .refine((body) => Object.values(body).some((value) => value !== undefined))
+  .object({
+    model: ModelId.optional(),
+    permissionMode: z.enum(PERMISSION_MODES).optional(),
+    ...TraitFields,
+    remember: z.boolean().optional(),
+  })
+  .refine(({ remember: _remember, ...settings }) => Object.values(settings).some((value) => value !== undefined))
 const TitleBody = z.object({ title: z.string().max(500) })
 const PinBody = z.object({ pinned: z.boolean() })
 const SeenBody = z.object({ unseen: z.boolean().optional() })
 const ArchiveBody = z.object({ archived: z.boolean() })
+const StopThreadBody = z.strictObject({
+  turnId: z.string().regex(/^turn_[^\s]+$/),
+  seq: z.int().positive(),
+  waiting: z.boolean(),
+})
 const DeleteThreadBody = z.object({ confirmed: z.boolean().optional() })
 const DefaultsBody = z.object({
   provider: z.enum(PROVIDER_IDS),
@@ -266,13 +288,15 @@ export function createApp({
   orchestrator,
   codexAuth,
   reachability,
-  hostName = hostname(),
-  desktop = null,
   onboarding,
   updates = null,
+  localService = null,
   files,
   items,
   titles,
+  remote = null,
+  remoteThreads = null,
+  transfers = null,
 }: AppDeps) {
   const app = new Hono<AppEnv>().basePath('/api')
   const forgetFiles = (projectId: string) => {
@@ -311,6 +335,21 @@ export function createApp({
     await next()
   })
 
+  const unavailable = () => new ThreadError(404, threadGoneMessage())
+  app.use('/threads/:id/*', async (c, next) => {
+    if (delegatedSession(c.req.param('id'))) throw unavailable()
+    await next()
+  })
+  app.use('/projects/:id/*', async (c, next) => {
+    if (delegatedProject(c.req.param('id'))) throw unavailable()
+    await next()
+  })
+  app.use('/turns/:id/*', async (c, next) => {
+    const id = c.req.param('id')
+    if (id.startsWith(delegatedTurn('')) || delegatedSession(conversations.store.threadOfTurn(id))) throw unavailable()
+    await next()
+  })
+
   app.get('/health', (c) => c.json({ ok: true, name: 'console' }))
 
   if (climbs) mountClimbRoutes(app, climbs)
@@ -325,18 +364,12 @@ export function createApp({
 
   app.get('/session', (c) => {
     const device = c.env.device as Device
-    return c.json({ device: { id: device.id, name: device.name }, host: { name: hostName } } satisfies SessionInfo)
+    const version = developmentVersion()
+    const host = version ? { name: settings.get<string>(CONSOLE_SETTINGS.machineName), version } : { name: hostname() }
+    return c.json({ device: { id: device.id, name: device.name }, host } satisfies SessionInfo)
   })
 
   app.post('/activity', (c) => c.body(null, 204))
-
-  app.get('/desktop', (c) => c.json({ desktop: desktop !== null } satisfies DesktopInfo))
-
-  app.post('/desktop/switch-to-client', (c) => {
-    if (!desktop) return c.json({ error: copyOf(appCopy).notDesktop }, 404)
-    desktop.switchToClient()
-    return c.json({ ok: true })
-  })
 
   app.get('/devices', (c) => {
     const current = (c.env.device as Device).id
@@ -374,6 +407,9 @@ export function createApp({
   })
 
   mountUpdateRoutes(app, updates)
+  mountLocalServiceRoutes(app, localService)
+  mountRemoteRoutes(app, remote)
+  mountAssetsRelayRoutes(app, remote?.grantee ?? null)
 
   app.get('/reachability', (c) => {
     if (!reachability) return c.json({ error: copyOf(appCopy).noPairingLinks }, 404)
@@ -393,7 +429,9 @@ export function createApp({
     return c.json({ ok: true })
   })
 
-  app.get('/settings', (c) => c.json(settings.snapshot()))
+  app.get('/settings', (c) =>
+    c.json({ ...settings.snapshot(), canManageLocalService: c.env?.onHost === true && localService !== null }),
+  )
 
   const instructionsView = (language: string | undefined) =>
     agentInstructionsView(
@@ -473,9 +511,12 @@ export function createApp({
     return c.json((await storage.removeOld(body.data.dir)) satisfies StorageOldResponse)
   })
 
+  const remoteSummaries = () => remoteThreads?.summaries(remote?.grantee.projects() ?? []) ?? []
+  const isRemoteProject = (id: string) => remoteThreads?.owns(id) === true
+
   app.get('/projects', (c) =>
     c.json({
-      projects: projects.list(),
+      projects: [...projects.list(), ...remoteSummaries()],
       home,
       newProjectsDir: settings.get<string>(CONSOLE_SETTINGS.newProjectsDir),
     } satisfies ProjectList),
@@ -494,6 +535,7 @@ export function createApp({
   app.post('/projects/:id/remove', async (c) => {
     const id = c.req.param('id')
     projects.remove(id)
+    remote?.grantor.projectsChanged()
     forgetFiles(id)
     await host.stopProject(id, copyOf(appCopy).projectRemoved)
     await host.notify({ type: PROJECT_REMOVED_EVENT, projectId: id as ProjectId })
@@ -518,7 +560,10 @@ export function createApp({
       return c.json({ ok: false, error: copyOf(appCopy).noDeletion, busy: [] } satisfies DeleteProjectResponse)
     try {
       const result = await deletion.delete(c.req.param('id'), body.data.confirm)
-      if (result.ok) forgetFiles(c.req.param('id'))
+      if (result.ok) {
+        remote?.grantor.projectsChanged()
+        forgetFiles(c.req.param('id'))
+      }
       return c.json(result satisfies DeleteProjectResponse)
     } catch (error) {
       return c.json({ ok: false, error: userError(error), busy: [] } satisfies DeleteProjectResponse)
@@ -605,6 +650,13 @@ export function createApp({
   })
 
   app.post('/projects/:id/open', (c) => {
+    if (isRemoteProject(c.req.param('id'))) {
+      const project = conversations.project(c.req.param('id'))
+      return c.json({
+        project: { id: project.id, name: project.name, dir: '' },
+        plugins: [],
+      } satisfies OpenProjectResponse)
+    }
     const project = projects.open(c.req.param('id'))
     for (const plugin of host.projectPlugins) void host.ensureStarted(project.id, plugin.manifest.id)
     const response: OpenProjectResponse = {
@@ -615,6 +667,7 @@ export function createApp({
   })
 
   app.post('/projects/:id/seen', (c) => {
+    if (isRemoteProject(c.req.param('id'))) return c.json({ ok: true })
     projects.open(c.req.param('id'))
     return c.json({ ok: true })
   })
@@ -627,11 +680,13 @@ export function createApp({
   })
 
   app.get('/projects/:id/plugins', (c) => {
+    if (isRemoteProject(c.req.param('id'))) return c.json([])
     const project = projects.resolve(c.req.param('id'))
     return c.json(host.list(project.id))
   })
 
   app.get('/projects/:id/examples', (c) => {
+    if (isRemoteProject(c.req.param('id'))) return c.json([])
     const project = projects.resolve(c.req.param('id'))
     return c.json(
       threadExamples(
@@ -685,11 +740,43 @@ export function createApp({
     return c.json((await registry.update(id as (typeof PROVIDER_IDS)[number])) satisfies UpdateProviderResponse)
   })
 
-  app.get('/threads', (c) => c.json(conversations.listAll(new Set(projects.list().map((project) => project.id)))))
+  app.get('/threads', (c) =>
+    c.json(
+      conversations.listAll(new Set([...projects.list(), ...remoteSummaries()].map((project) => project.id)), true),
+    ),
+  )
 
-  app.get('/projects/:id/threads', (c) => {
-    const project = projects.resolve(c.req.param('id'))
-    return c.json(conversations.list(project.id))
+  app.get('/projects/:id/threads', (c) => c.json(conversations.listForBrowser(c.req.param('id'))))
+
+  app.get('/threads/:id/last-reply', (c) => {
+    const thread = conversations.get(c.req.param('id'))
+    conversations.checkAccess(thread)
+    const reply = conversations.store.lastReply(thread.id)
+    return c.json({ lead: reply === null ? null : firstSentence(reply) || null } satisfies LastReply)
+  })
+
+  app.post('/threads/:id/stop', async (c) => {
+    const id = c.req.param('id')
+    conversations.checkAccess(conversations.get(id))
+    if ((await c.req.arrayBuffer()).byteLength === 0) {
+      const current = conversations.get(id)
+      if (conversations.checkAccess(current) === 'history' && !conversations.summary(current).stopTarget)
+        return c.json({ error: copyOf(conversationsCopy).localHistory }, 409)
+      await conversations.stop(id)
+    } else {
+      const body = StopThreadBody.safeParse(await readBody(c))
+      if (!body.success) return c.json({ error: copyOf(appCopy).badStopTarget }, 400)
+      await conversations.stop(id, body.data)
+    }
+    const thread = conversations.get(id)
+    conversations.checkAccess(thread)
+    return c.json(conversations.summary(thread))
+  })
+
+  app.use('/threads/:id/*', async (c, next) => {
+    const thread = conversations.store.get(c.req.param('id'))
+    if (thread) conversations.checkAccess(thread, true)
+    await next()
   })
 
   const withKnownSources = <T extends MessageFieldsBody>(body: T): T =>
@@ -697,7 +784,7 @@ export function createApp({
       ? {
           ...body,
           cards: body.cards.map(({ source, ...card }) =>
-            source && items.locates(source) ? { ...card, source } : card,
+            source && (isAssetSource(source) || items.locates(source)) ? { ...card, source } : card,
           ),
         }
       : body
@@ -713,6 +800,7 @@ export function createApp({
     const body = HandOffBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ ok: false, error: copyOf(appCopy).handOffEmpty } satisfies HandOffResponse, 400)
     const { parentId, projectId, title, text, stoppedNote, audience } = body.data
+    if (delegatedSession(parentId) || delegatedProject(projectId)) throw unavailable()
     try {
       const opened = await orchestrator.handOff({
         parentId,
@@ -742,9 +830,15 @@ export function createApp({
     }
   })
 
-  app.post('/threads/:id/stop', async (c) => {
-    await conversations.stop(c.req.param('id'))
-    return c.json(conversations.summary(conversations.get(c.req.param('id'))))
+  app.get('/threads/:id/transfers', (c) => c.json(transfers?.list(c.req.param('id')) ?? []))
+
+  app.post('/transfers/:id/stop', (c) => {
+    const allowed = (threadId: string) => {
+      if (delegatedSession(threadId)) return false
+      const thread = conversations.store.get(threadId)
+      return !!thread && conversations.threadAccess(thread) === 'current'
+    }
+    return c.json({ ok: transfers?.stop(c.req.param('id'), allowed) ?? false })
   })
 
   app.post('/threads/:id/settings', async (c) => {
@@ -802,15 +896,12 @@ export function createApp({
     return c.json(conversations.pendingApprovals(thread.id))
   })
 
-  app.get('/threads/:id/last-reply', (c) => {
-    const thread = conversations.get(c.req.param('id'))
-    const reply = conversations.store.lastReply(thread.id)
-    return c.json({ lead: reply === null ? null : firstSentence(reply) || null } satisfies LastReply)
-  })
-
   app.post('/approvals/:id', async (c) => {
     const body = ApprovalBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).badDecision }, 400)
+    const threadId = conversations.approvalThread(c.req.param('id'))
+    if (delegatedSession(threadId)) throw unavailable()
+    if (threadId) conversations.checkAccess(conversations.get(threadId), true)
     conversations.respond(c.req.param('id'), {
       decision: body.data.decision,
       feedback: body.data.feedback?.trim() || null,
@@ -821,7 +912,7 @@ export function createApp({
 
   app.get('/turns/:id/diff', async (c) => {
     const path = c.req.query('path')
-    if (path === undefined) return c.json(conversations.turnChanges(c.req.param('id')))
+    if (path === undefined) return c.json(await conversations.turnChanges(c.req.param('id')))
     return c.json(await conversations.turnPatch(c.req.param('id'), path))
   })
 
@@ -835,7 +926,11 @@ export function createApp({
   })
 
   app.get('/media/:hash', (c) => {
-    const found = media?.read(c.req.param('hash'))
+    const hash = c.req.param('hash')
+    if (!isMediaHash(hash)) return c.json({ error: copyOf(appCopy).noImage }, 404)
+    const sources = conversations.store.imageReferences(hash)
+    const visible = !sources.length || sources.some((thread) => conversations.threadAccess(thread) !== 'hidden')
+    const found = visible ? media?.read(hash) : undefined
     if (!found) return c.json({ error: copyOf(appCopy).noImage }, 404)
     return c.body(new Uint8Array(found.bytes), 200, {
       'content-type': found.mimeType,

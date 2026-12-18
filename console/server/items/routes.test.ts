@@ -118,3 +118,16 @@ it('卡片的引用来源和书签认同一份登记，认不出的不留', asyn
     .flatMap((event) => (event.kind === 'item' && event.data.type === 'user' ? (event.data.cards ?? []) : []))
   expect(sent.map((card) => card.source)).toEqual([source, undefined])
 })
+
+it('远程项目没有本机的条目和书签', async () => {
+  const remote = 'remote~peer_x~prj_y'
+  expect(await (await call('items?q=', 'GET', undefined, remote)).json()).toEqual({
+    kinds: [],
+    items: [],
+    starting: [],
+    failed: [],
+  })
+  expect(await (await call('bookmarks', 'GET', undefined, remote)).json()).toEqual({ bookmarks: [] })
+  expect((await call('bookmarks', 'PUT', { source, on: true }, remote)).status).toBe(400)
+  expect((await call('items/cite', 'POST', { source }, remote)).status).toBe(400)
+})

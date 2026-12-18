@@ -9,7 +9,7 @@
 | 命令 | 作用 |
 |---|---|
 | `pnpm dev` | 启动服务，默认 `http://127.0.0.1:9010`；只监听本机。终端打印配对链接和二维码。改 `server/` 自动重启；界面默认读 `dist/`，改 `web/` 后要 `pnpm build`，开发模式（`DFS_CONSOLE_DEV=1`）下才热更新 |
-| `pnpm pair` | 往库里写一条新配对码，打印链接；服务不用重启。环境变量要和服务的一致 |
+| `pnpm pair` | 优先向正在运行的工作台申请配对码，离线时持锁写库。环境变量要和服务的一致。不要从旧检出运行此命令，控制通道不通时旧版可能绕开锁写入活动库 |
 | `pnpm lint` | Biome 检查加注释检查 |
 | `pnpm typecheck` | 检查 server 和 web 的类型 |
 | `pnpm build` | 类型检查后用 Vite 打包 web 到 `dist/`，平常打开的界面就是它（自用版） |
@@ -21,9 +21,11 @@
 
 ## 自用版和发布版
 
+两版服务都把 `resume-monitor.js` 放在 `service.js` 旁边。Linux、macOS 和 Windows 的换版启动钩子和服务内观察器用它登记接续命令、复核归属并记录异常退出。单独复制构建产物复测时也要一起带上。
+
 打包变量 `__DFS_RELEASE__`（`decisions/0057`、`shared/edition.ts`）构建时写死：`pnpm dev`、`pnpm build`、`pnpm test` 是自用版（没定义时也按自用版）；`pnpm build:release` 和测试的 `--mode release` 是发布版，关掉 Claude 的订阅登录（`docs/specs/console.md` 的"Claude"）和 Remotion（新建只有 HyperFrames）。
 
-- 代码里只用 `shared/edition.ts` 的 `RELEASE_BUILD`、`CLAUDE_SUBSCRIPTION`、`REMOTION_ENGINE` 判断，不另读环境变量；判断写成 `if (CLAUDE_SUBSCRIPTION) { … }`、`CLAUDE_SUBSCRIPTION && …`、`CLAUDE_SUBSCRIPTION ? … : …` 这几种，发布版打包时整段去掉（打完再过一遍 esbuild 的语法压缩，跨文件的常量才折得掉）
+- 代码里只用 `shared/edition.ts` 的 `SOURCE_BUILD`、`RELEASE_BUILD`、`CLAUDE_SUBSCRIPTION`、`REMOTION_ENGINE` 判断，不另读环境变量；判断写成 `if (CLAUDE_SUBSCRIPTION) { … }`、`CLAUDE_SUBSCRIPTION && …`、`CLAUDE_SUBSCRIPTION ? … : …` 这几种，发布版打包时整段去掉（打完再过一遍 esbuild 的语法压缩，跨文件的常量才折得掉）
 - 发布版的服务在 `dist-release/server.js`，和 `server/` 同一层深度，`import.meta.url` 往上找仓库、`web/` 源文件的路径照旧；界面读 `dist-release/web/`，不退回 Vite
 - 测试里只在一种构建成立的用 `it.runIf(CLAUDE_SUBSCRIPTION)` / `describe.runIf(…)` 标出来
 
@@ -40,16 +42,83 @@
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `PORT` | `9010` | 监听端口 |
-| `DFS_CONSOLE_HOME` | `~/.dfs-console` | 工作台的家目录：`console.db`、`media/`、`checkpoints/`、子对话的工作树 `worktrees/<项目>/<对话>`、插件的缓存 `cache/<插件>/`、插件的数据 `data/<插件>/`（`decisions/0030`）、检查 agy 登录和模型的探测会话用的空目录 `antigravity-probe/`、给 pi 挂的扩展和说明、查模型用的空目录 `pi/`、存储目录的默认位置 `storage/`（设置页"存储"能换，存在库里，没有环境变量） |
+| `DFS_CONSOLE_HOME` | `~/.dfs-console` | 工作台的家目录：`console.db`、`media/`、`checkpoints/`、子对话的工作树 `worktrees/<项目>/<对话>`、插件的缓存 `cache/<插件>/`、插件的数据 `data/<插件>/`（`decisions/0030`）、给 pi 挂的扩展和说明、查模型用的空目录 `pi/`、存储目录的默认位置 `storage/`（设置页"存储"能换，存在库里，没有环境变量） |
 | `DFS_CONSOLE_PROJECTS_DIR` | `~/Documents/DFS Console`（0128 以前装的照旧 `~/Projects/dfs`） | 新建的工程放在哪（设置） |
 | `DFS_CONSOLE_DEV` | 关 | 开发模式：设为 `1` 时工作台的界面用内嵌的 Vite、插件也启动页面开发服务器，改界面热更新；默认读工作台的 `dist/` 和各插件的构建产物，改了界面要先 `pnpm build`。旧名 `DFS_CONSOLE_PLUGIN_DEV=1` 等同 |
 | `DFS_CONSOLE_PLUGINS` | 仓库的 `plugins/` | 插件清单：冒号分隔的目录（找 `*/manifest.json`）或清单文件 |
 | `DFS_CONSOLE_TAILSCALE` | 开 | 远程访问（设置）；`off` 时一律不碰 tailscale，设置页也开不了 |
 | `DFS_CONSOLE_CODEX_EFFORT` | 模型自己的 | Codex 新对话的初始推理强度（如 `low`），只在没选过时用；之后以输入框的模型选框为准，每个对话各记各的。不是设置 |
+| `DFS_CONSOLE_TEST_CODEX_HOME` | 关 | 源码运行的测试副本共用的 Codex 测试登录目录，见下文。服务包、桌面安装包一律忽略并警告一次 |
 
-对话里的助手驱动本机装的 `claude`、`codex`、`agy` 和 `pi`（默认从 `PATH` 找，设置页的 Provider 分区能改可执行文件、配置目录（agy、pi 没有）、启动参数和环境变量），登录由负责人自己在终端完成（Claude 也能在设置页的"登录"里改用自己填的 API key 或云厂商，发布版只能这样；Codex 不用终端的登录，在设置页的"登录"里用 ChatGPT 登录或填 API key，令牌存在数据目录的 `secrets/`，两种构建一样；测试只用临时数据目录，登录、授权、填 key 由负责人自己做），工作台不读写它们自己存的凭据和钥匙串；子进程的环境去掉 `CLAUDECODE` 这类外层会话的变量和 `DFS_*`、`PORT`，再盖上设置里的环境变量。测试配置目录时只指到空的临时目录；测"立即更新"只用临时目录里的假 `claude`/`codex`，把可执行文件指过去，不在测试里更新本机装的。真实的轮次要花钱：试用时选最便宜的模型（Claude 选 Haiku，Codex 选说明里写着 affordable 的那个（界面的模型列表不显示说明，看 `GET /api/providers`），`DFS_CONSOLE_CODEX_EFFORT=low` 或在选框里选低；Antigravity 选 Gemini 里推理强度低的，Pi 选负责人登录的厂商里便宜的小模型），不开快和 Ultracode，提示词只动临时工程里的文件。
+对话里的助手驱动本机装的 `claude`、`codex`、`agy` 和 `pi`（默认从 `PATH` 找，设置页的 Provider 分区能改可执行文件、配置目录（agy、pi 没有）、启动参数和环境变量），登录由负责人自己在终端完成（Claude 也能在设置页的"登录"里改用自己填的 API key 或云厂商，发布版只能这样；Codex 不用终端的登录，在设置页的"登录"里用 ChatGPT 登录或填 API key，令牌存在数据目录的 `secrets/`，两种构建一样），工作台不读写它们自己存的凭据和钥匙串；子进程的环境去掉 `CLAUDECODE` 这类外层会话的变量和 `DFS_*`、`PORT`，再盖上设置里的环境变量。测试配置目录时只指到空的临时目录；测"立即更新"只用临时目录里的假 `claude`/`codex`，把可执行文件指过去，不在测试里更新本机装的。
 
-手动试用和测试一律用临时目录，不碰真实数据：`DFS_CONSOLE_TAILSCALE=off`（`tailscale serve` 会持久改动 tailnet），`DFS_CONSOLE_HOME` 指到临时目录（给了它就不会去挪旧目录），添加的工程用从 `~/Projects/dfs` 拷来的副本（添加会写 `.dfs/project.json`）；试新建时 `DFS_CONSOLE_PROJECTS_DIR` 指到临时的空目录（新建会跑 `npx` 的官方命令、要联网，自动化测试用 PATH 里的假 `npx`、`npm`）；新建的项目在它自己的目录里 `git init`，用负责人的 git 配置。没有真插件时用测试插件：`DFS_CONSOLE_PLUGINS=$PWD/server/test-fixtures/echo-plugin`。
+## 实测与数据隔离
+
+- **按任务选环境**。在授权和现有权限内可以打开真实项目或会话，先核对实例、项目路径、会话和允许的操作。查看不包括代发消息、改数据或改登录。试写、迁移、破坏性用例优先用隔离副本。添加工程会写 `.dfs/project.json`，新建会联网跑官方命令并在项目目录 `git init`。试新建把 `DFS_CONSOLE_PROJECTS_DIR` 指到临时空目录，自动化用 PATH 里的假 `npx`、`npm`。没有真插件时可用 `DFS_CONSOLE_PLUGINS=$PWD/server/test-fixtures/echo-plugin`。
+- **选助手**。DFS 内部真实助手实测只用 Codex 或 Antigravity（`agy`），禁用 Claude。按场景和成本选模型、推理强度。这只约束实测，不改变产品支持、适配器测试或开发工作者的选择。用已有授权，需登录、填 key 或授权时由账号持有人操作，不读、打印或复制凭据。
+- **选连接方式**。本地可用正常登录，源码隔离副本另可选下文的共用 Codex 测试登录。远程项目会话目前只支持 Linux 助手端的 Codex，走工作台登录、项目授权、bubblewrap 隔离和自检（[0215](../docs/stories/0215-remote-test-session.md)）。连两台工作台与把页面发布到网络是两件事。普通副本设 `DFS_CONSOLE_TAILSCALE=off`，已有授权的远程入口按需使用，勿改正式转发（`tailscale serve` 会持久改配置）。
+
+### 需要工作台数据副本时
+
+1. 副本的 `DFS_CONSOLE_HOME` 用独立临时目录，端口避开正在用的服务。优先用空库。确需旧数据时用一致快照，只带必要数据，排除 `secrets/`、`codex-home/`、`codex-state/`、`pi/`、`remote/`、原配对和授权、所有登录凭据及配置中的敏感值。核对工程、存储、插件和工作树的实际路径，不能经链接或库中旧路径写回原件。不能安全分离时用空库重新添加工程副本。
+2. 先确认副本服务未启动，核对 `DFS_CONSOLE_HOME` 和 `console.db` 的真实路径与文件身份，排除软硬链接和正式库。**仅在这份导入副本**执行 `UPDATE threads SET provider_session_id = NULL;`，用 `SELECT count(*) FROM threads WHERE provider_session_id IS NOT NULL;` 确认结果为 0 再启动。副本只新建测试会话，恢复测试也只恢复本次新建的会话。
+3. 收尾只清本次资源。清理 agy 记录前，逐个对照本次新会话对应的 `provider_session_id`（不要用工作台会话 ID 代替），排除正式库引用、真实在用和其他任务的 ID。仅对确认属于本次且已结束的记录用 `agy conversations clean --yes <ID>`。无法确认就保留，不按时间或目录批删。
+
+## Linux 三台联调（0212）
+
+在仓库根目录 `pnpm install` 后执行。首次指定一个可信的视频工程，带 `.dfs/project.json`。换轮名可并行，换工作区也各自独立。
+
+```bash
+pnpm isolated up demo --project "/path/to/video-project"
+pnpm isolated status demo
+pnpm isolated pair demo b
+pnpm isolated stop demo b
+pnpm isolated restart demo b
+pnpm isolated stop demo
+pnpm isolated up demo
+pnpm isolated clear demo
+```
+
+- `up` 在后台启动缺的实例，打印 a、b、c 的名字、服务和界面版本、本机地址、一次性配对链接。在同一个浏览器打开三个链接，配过后直接用本机地址。链接只用一次，10 分钟过期，`pair` 可重发。配对链接要保密。两机互连在设置的“电脑与远程项目”生成连接码，另一台填发码方的本机地址和码，双方各核对一次对方的指纹，再分别展开“项目和助手授权”。
+- 界面和插件用 Vite 热更新。改服务用 `restart`，可指定一台。`pnpm -s isolated status demo --json` 列出路径、地址、运行状态，以及运行中实例的指纹和版本。启动失败查看对应的 `server.log`，修好用 `up` 继续。端口被占时先等它空出来。
+- 每台在私有临时目录里有自己的 `home/`、`data/` 和 `projects/`。只复制工程代码、常见媒体、工程和素材清单等，不带软链接、原 Git 历史、依赖目录、工作台库或登录。测试引擎需要的依赖另在副本准备。助手初始关闭，按需在实例内启用并单独登录，不继承下文的共用测试登录。联调只隔离工作目录和登录环境，不提供操作系统沙箱。
+- `stop` 保留临时数据和地址，系统清理 `/tmp` 后不保证保留。`clear` 停止并删除指定轮的三份数据和工程副本，不能撤销。
+
+### 三台联测项目授权和助手调用权（0205、0217）
+
+三份同名同 ID 的副本各放一个不同的标记。A、B、C 两两在本机添加并核对指纹，先确认没有远程项目，再从 A、B 各给 C 一份授权，反向独立。按指纹搜索，打开两行各自的会话，分别读到对应标记。只授 A 的副本可改时，写入只能落到 A 的副本。收回再授，核对原会话只能读历史，新会话和另一份授权可用。用项目机本机的操作记录和 CSV 对照发起电脑、助手电脑、会话、目标、时间和结果。
+
+三端分开时用 A 发起、B 运行助手、C 执行。B 在“项目和助手授权”下单独允许 A 调用本机 Codex，C 分别给 A 和 B 项目权限。A 在“全部项目”选 C 的工程和 B 的助手。分别核对三端分开、任意两端重合和全部同机。C 分别收回 A 和 B 的改权限、改到期时间、移除再加回，B 收回再授调用权，核对等待中的写入和重连查询。受理后退出 A，核对 B 能继续、C 只写一次，重启 A 后从原会话查看。
+
+在 `console/` 跑 `pnpm exec vitest run server/remote/remote.test.ts server/remote/project-access.test.ts server/remote/delegation.test.ts`。前两组包含注入的任务来源，后一组用真实的双向验签、任务登记和权限核验，模拟模型与隔离检查。自动用例不能代替隔离副本、实际驱动或跨机联测。
+
+## 本地会话的 Codex 测试登录
+
+以下是可选的本地模式。已有专用登录时，在 `console/` 用空工作台启动，示例端口换成项目段内空闲的测试端口。只检查专用目录和登录文件的存在与权限，缺失时可由持有人在自己的终端用 `CODEX_HOME="$HOME/.cache/dfs-test/codex-home" codex login --device-auth` 准备。
+
+```bash
+scratch="$(mktemp -d)"
+PORT=9013 DFS_CONSOLE_HOME="$scratch/console" DFS_CONSOLE_PROJECTS_DIR="$scratch/projects" \
+  DFS_CONSOLE_TAILSCALE=off DFS_CONSOLE_TEST_CODEX_HOME="$HOME/.cache/dfs-test/codex-home" pnpm dev
+```
+
+开关只看服务是否从源码运行，不需要 `DFS_CONSOLE_DEV=1`。自用版和发布版打包时都定义了 `__DFS_RELEASE__`，只有没定义时 `SOURCE_BUILD` 才成立。工作台必须用隔离目录。测试登录目录只认系统账户真实家目录下的 `.cache/dfs-test/codex-home`，改 `HOME` 不会改这个位置。必须传规范的绝对路径，不能经过软链接，也不能与 `~/.codex`、`~/.dfs-console`、工作台数据目录重叠。目录和 `auth.json` 都归当前用户，权限分别为 0700、0600。校验失败会停用测试登录，不回退到个人登录。
+
+本地副本共用登录目录里的本地会话记录，只放测试用的内容，别放个人配置、工具或其他文件。**启用 `DFS_CONSOLE_TEST_CODEX_HOME` 时不能开远程会话**，新建、续聊和自检都会被拦住。Codex 续期需要整个目录可写，交给远程沙箱会暴露本地记录和配置。两个 Codex 进程同时续期可能让测试登录失效。工作台只在发消息前重启一次失败的连接以重读登录，不重发已提交的消息。仍提示测试登录不可用时，由持有人处理该登录，不切到个人账号。测完停掉进程、删临时副本，保留测试登录目录。
+
+## 远程会话的隔离验证（0206）
+
+Linux 用非特权 bubblewrap，macOS 用系统的 sandbox-exec，Windows 要在默认 WSL 2 发行版另备 bubblewrap 和 `/usr/local/bin/codex` 官方独立程序，镜像网络应能连接工作台的回环地址。准备过程和目录限制见 `docs/specs/remote.md`。在下文的独立环境中，设 `DFS_TEST_REMOTE_SANDBOX=1`，从 `console/` 运行 `pnpm exec vitest run --maxWorkers 1 server/remote/sandbox.test.ts server/remote/remote-session.test.ts`，可在三种系统上强制运行真实程序接本机假模型的隔离和桥接测试。此开关只供测试，不会让工作台跳过检查。测试不需要登录，不要带共用测试登录。单元测试中的平台参数只能验证启动配置与拒绝逻辑，不能代替相应系统实测。
+
+## Linux 远程项目联调（0215）
+
+验证 [0215](../docs/stories/0215-remote-test-session.md) 用两份独立工作台，可直接选 [0212](../docs/stories/0212-isolated-consoles.md) 的两台（各有独立的 127/8 地址，禁用 Tailscale 和内网直连）。只在助手端用工作台登录，正常支持 ChatGPT 或 API key。普通回归在 `console/` 运行 `pnpm exec vitest run server/agents/codex-auth.test.ts server/agents/codex.test.ts server/remote`。Linux 上装好官方 Codex 和 bubblewrap，确认真程序接本机假模型的用例没有跳过，测试不需要账号。
+
+1. **先隔离**。两台各用自己的空 `HOME`、`DFS_CONSOLE_HOME`、`DFS_CONSOLE_PROJECTS_DIR` 和临时目录，清掉继承的 `CODEX_HOME`、`CODEX_SQLITE_HOME`、`DFS_CONSOLE_TEST_CODEX_HOME`、厂商登录及配置变量，关掉 Tailscale 和自动起标题。若手动搭在同一主机名的不同端口，用独立浏览器配置隔离 Cookie。新建这套隔离环境时两台都应显示 Codex 未登录。只带代码和视频工程副本，不带 `remote/`、原配对或项目授权。重开自己的联调环境时保留它的目录和新会话。
+2. **备好工程**。两边放同名副本，在镜头表和视频时间线里核对第三镜的 ID 都是 `m3`，两边放不同的标记，记下版本号。项目端备齐本机出片工具，HyperFrames 要和工程锁定的版本一致。先确认出片快照能加载脚本和素材，直接引用 `node_modules` 下的 GSAP 返回 404 时，在测试副本里改用随工程带的静态文件。Linux 上 Chrome 报 `Socket path too long` 时用短数据路径和引擎配套的 chrome-headless-shell。两边核对指纹，项目端只给这份工程读、改、检查、出片权限。
+3. **验证登录**。验登录和撤销时从未登录的测试实例开始，确认开不了远程会话，再由持有人在助手端「设置 → Codex」授权，例如 Continue with ChatGPT。不要索取授权地址、回调、设备码或登录文件。缺授权时标明真实模型未验，其余能做的检查继续。
+4. **验证结果**。助手端选远程项目，新建 Codex 会话。先读 `m3` 的标记和版本，只改一次关键帧，再读回，检查这一镜并出一片。进度只问 `render_status`。在项目端核对操作记录、镜头版本、出片记录和成片，在助手端核对同名副本未动。关闭后恢复会话、换开发版本重启后分别只读回，确认没有再改或再出。项目端收回授权后旧会话不能再发，新会话开不了。
+5. **撤销和清理**。在助手端退出这次 Codex 登录，核实撤销结果，再停进程、清这次副本。不要动本地共用测试登录。按自动回归、真实模型、同机多实例、跨机实测分别报告，缺条件的标未验，不能用模拟模型或机器名代替真机证据。
 
 ## 目录
 
@@ -62,7 +131,7 @@ server/event-sockets.ts 事件流的 WebSocket：/api/events 和对话的事件�
 server/app.ts          Hono 应用，接口都挂在 /api 下
 server/pair.ts         pnpm pair
 server/data-dir-lock.ts 数据目录锁：写锁、认出谁占着、退出时删
-server/desktop.ts      桌面程序拉起时和外壳的 IPC（就绪、配对码、对话数、被占、库打不开、更新的状态和操作）
+server/desktop.ts      通过本机管理通道接入桌面窗口，传就绪、会话数、语言、空闲检查和更新消息。服务端口和登录自启见 service/desktop-instance.ts、service/desktop-login.ts
 server/updates.ts      /api/updates：把桌面程序报的更新状态给页面，检查、重启更新转给桌面程序（只有发布版）
 server/db-migrations.ts 库的版本和迁移：读版本、降级不开、迁移前备份、一步一个事务、失败退回备份
 server/node-runtime.ts 清单命令是 node 的插件用哪个程序跑（桌面程序里是它自己的 Electron）
@@ -95,7 +164,7 @@ server/worktrees.ts    子对话的 git 工作树：开（分支 dfs/<对话>）
 server/climbs/         爬坡（`docs/specs/console.md` 的"爬坡"）：循环、停下、接着跑、挑一轮、收尾、取出一轮（climbs.ts），停的条件、推荐和交给改、评两方的话（judge.ts），工具（mcp.ts），库（store.ts），读插件的声明、调插件的范围和截帧（targets.ts），页面的接口（routes.ts），给插件的 /host/climbs（host-routes.ts）
 server/titles/         工作台自己起对话的标题（`docs/specs/console.md` 的"起标题"）：挑哪家、最便宜的模型（cheapest.ts），提示词和读回的标题（prompt.ts，提示词的中英两份在 agent-text/titles/），超时、同一个对话只起一个、日志（titler.ts），新建时起、第一轮结束后再起、重新起标题、不盖负责人的（thread-titles.ts）；临时会话是 `agents/codex.ts` 和 `agents/antigravity.ts` 的 `oneShot`
 server/checkpoints/    检查点：影子仓库（shadow-repo.ts）、一轮里谁改的（recorder.ts）、撤销的三方合并和写回（undo.ts）
-server/agents/         适配器：交给助手的 skill 和认不了时的索引（skills.ts）、Claude（Agent SDK；模型的默认推理强度表在 claude-models.ts）、Codex（app-server 的 stdio 客户端，codex-rpc.ts 也是 agy 的 JSON-RPC 客户端）、Antigravity（`agy acp` 的 ACP 适配器 antigravity.ts，消息和批准的映射 antigravity-mapping.ts）、Pi（`pi --mode rpc` 的适配器 pi.ts，JSONL 通道 pi-rpc.ts，映射 pi-mapping.ts，挂给 pi 的扩展 pi-extension.ts）、权限模式表、消息映射；会话配置（session-config.ts）、启动参数拆词（cli-args.ts）、状态和启用（registry.ts）、安装方式和最新版本（maintenance.ts）、立即更新（updates.ts）
+server/agents/         适配器：交给助手的 skill 和认不了时的索引（skills.ts）、Claude（Agent SDK；模型的默认推理强度表在 claude-models.ts）、Codex（app-server 的 stdio 客户端，codex-rpc.ts 也是 agy 的 JSON-RPC 客户端）、Antigravity（`agy acp` 的 ACP 适配器 antigravity.ts，消息和批准的映射 antigravity-mapping.ts，连接和缓存身份 antigravity-runtime.ts）、Pi（`pi --mode rpc` 的适配器 pi.ts，JSONL 通道 pi-rpc.ts，映射 pi-mapping.ts，挂给 pi 的扩展 pi-extension.ts）、权限模式表、消息映射；会话配置（session-config.ts）、启动参数拆词（cli-args.ts）、状态和启用（registry.ts）、安装方式和最新版本（maintenance.ts）、立即更新（updates.ts）
 server/testing.ts      测试用的工具：临时目录、假工程、测试仓库的 git 命令、测试用的工作台
 server/test-fixtures/  测试插件 echo-plugin（声明了一项马上生效、一项重启后生效的设置；也记下收到的存储配置和工作台的事件、能调 `/host/projects` 和别的插件；删除工程时回会删的、留着的，按环境变量回不能删、没删掉的，记下是不是以只清理的方式起的；地址带 `card` 时是一张测试用的插件卡片：报高度、能加一行、能请工作台换页，`call-host` 能代调 `/host/` 的任意接口）和它的全局版 echo-global（声明了存储，同一个 server.ts）、录下来的 tailscale 输出、录下来的助手消息（agents/，路径换成 /work/video；Pi 的是真 pi 接一个本机的脚本模型录的，`message_update` 去掉了每块都带的整条消息，系统提示和历史不留）
 shared/api.ts          接口的类型，server 和 web 共用
@@ -131,7 +200,7 @@ web/                   Vite + React 页面，@ 指向 web/src
   src/components/items/ 项目栏的项目书签（bookmarks-section.tsx）、查找和添加的面板（items-dialog.tsx）、书签按钮（bookmark-toggle.tsx）；取数和存在 lib/project-items.ts，打开和引用在 lib/item-open.ts
   src/components/settings/ 设置页：给助手的说明（agent-instructions-settings.tsx：skill、对话开头的说明一行一项，skill 能删除、恢复，点开弹窗看全文；限定引擎的标签、弹窗里去掉和名字重复的标题在 lib/agent-instructions.ts）、面板和行（settings-layout.tsx，面板是 coss 的 CardFrame）、按声明画输入的一行（setting-field.tsx）、插件的分区和"重启插件"（declared-settings.tsx）、各分区的面板（存储是 storage-settings.tsx：目录、浏览、搬的进度）；每个 provider 一个分区（provider-settings.tsx 和它的环境变量、模型、强调色、打码，Claude 的登录方式是 claude-auth-settings.tsx）；插件分区下面这个浏览器的本地缓存（local-cache-panel.tsx，只用 @dfs/contracts/local-cache）
   src/components/chat/ 对话这一栏（爬坡的卡片是 climb-card.tsx，设置是 climb-setup.tsx，取数和说法在 lib/climbs.ts）：排布照 T3 Code，部件用 coss 的 Chat UI（ui/chat/）和组件；时间线和工作记录、批准、问题卡片和它的记录（question-card.tsx）、输入框（coss 的 Composer）、模型选框（provider-model-picker.tsx 是按钮和弹出层，model-picker-content.tsx 是左边一列和模型列表，composer-model-effort.tsx 是推理强度和底下一条，composer-permissions.tsx 是权限模式）、工具图片和大图（tool-images.tsx）、选中信息的卡片（pick-card.tsx）、交接卡片（handoff-card.tsx，输入框上方和对话里共用；输入框上方叠着的几张是 composer-cards.tsx）、插件卡片（plugin-card.tsx：视图的 iframe、跟着视图报的高度、插件没在运行时的一行）、长消息的收起展开和复制原文（long-message.tsx）、助手回复里指向本机文件的链接（file-link.tsx）和视图链接（view-link.tsx）、对话里的右键菜单（chat-menu.tsx：每个对话栏一份，元素登记自己是什么，右键时按 ID 取）、工作面板最大化时浮在视图上的小对话（mini-chat.tsx：展开条、紧凑的消息列表，输入框是对话栏挪过来的那一个）；搬自 T3 Code 的文件见 THIRD_PARTY_NOTICES.md
-  src/lib/             换手机布局的宽度（layout.ts 的 `WIDE_QUERY`，和 `index.css` 里 coss 的 `sm` 断点同是 768）、地址的解析、对话页的查询参数、进工程和整页的地址（routes.ts）、留着的对话（deck.ts：最近 5 个、按归属挂、新对话变成对话）、所有工程的对话列表和这个页面见过的已删对话、已删工程（threads.ts）、平铺的对话列表：置顶、草稿、按负责人动作时间的次序，更早的、已归档、子对话挂父对话（thread-list.ts），项目筛选按设备记（thread-filter.ts），默认项目（default-project.ts），指针在侧栏里时先按原次序摆（held-order.ts），看过和标为未看（thread-seen.ts），状态到点重算（attention-clock.ts）、收件箱收哪些、先后和变淡（needs-you.ts），每行的状态字和摘要（needs-reason.ts）、右键菜单的项和复制完的提示（context-menu.ts）、对话右键菜单的项和灰掉的原因（thread-menu.ts）、全部项目一行的菜单（project-menu.ts）、删除工程的弹框开哪个工程、能不能点删除、这个标签页删过哪些（project-delete.ts）、侧栏插件项的菜单（plugin-menu.ts）、工作面板标签的菜单和窗口的链接（tab-menu.ts）、对话里的消息、链接、改动卡片、交接卡片、工作记录的菜单和复制的内容（chat-menu.ts）、改名置顶归档删除的请求（thread-actions.ts）、留着的对话里有没有写了一半的东西（draft-content.ts）、工程的插件状态（project-plugins.ts，对话和侧栏共用）、这个标签页最近显示的对话（last-conversation.ts）、页外提醒：哪些变化要提醒、有没有标签页看着、通知的一句话（attention.ts），前台后台、几个标签页里谁发、发通知、点通知换对话（outside-attention.ts），通知开关按设备记、能不能用、要权限、注册 service worker（notify.ts）、全局插件的状态（global-plugins.ts，侧栏和页面共用）、存储目录的状态和换目录（storage.ts）、布局按设备记的值：侧栏收起、展开的子对话、工作面板的比例和最大化收起、每个对话的标签记录的 key（layout-prefs.ts）、工作面板的标签规则、标签 ID（窗口和窗口键）、标题和图标、每个对话的记录、地址和标签的互相转换（work-panel.ts）、标签栏放不下时先收窄再横着滚、停在整个的标签上、把当前标签滚进来（tab-strip.ts）、已配对的设备（devices.ts）、访问地址（reachability.ts，跟着 reachability 事件更新）、配对和地址的名字、二维码（pairing.ts）、项目的图标（project-badge.ts）、项目列表、添加弹框的状态（projects.ts）、全部项目的表格放不下时藏哪几列（project-table.ts）、浏览目录的路径和筛选（browse-path.ts）、主题存在本机（theme.ts）、provider 的状态（providers.ts，跟着 providers 事件更新）、模型选框的宽度和几列怎么分、列表、快捷键和换模型时推理强度等怎么跟着变（model-picker.ts）、对话栏的标题、消息和输入框共用的一列（chat-column.ts）、负责人的长消息算不算长和收起时切在哪（long-message.ts）、时间线的事件归并（thread-state.ts）和折叠（timeline-rows.ts）、对话栏顶上的标题（thread-switcher.ts）、事件流的连接和重连（console-socket.ts：`@dfs/ui/lib/event-socket` 加上查 `/api/session` 和对话不存在的 4404）、视图发来的消息（发消息、填输入框、给助手的上下文、打开视图、换到工作台里的地址）按归属转给视图所属的对话、发出后告诉这个对话的视图（view-bridge.ts），插件卡片的地址和高度（plugin-card.ts），给助手的上下文按对话、按交它的视图记着、随这个对话的下一条消息带上（view-context.ts），视图请求打开别的视图时开哪种窗口、在工作面板里开还是换页面、对话里的视图链接、视图 iframe 的地址带的工程和归属（view-open.ts，每个对话和整页按归属接请求的是 components/use-view-open.ts），交接卡片和发出去的消息（handoff.ts）、助手回复里指向本机文件的链接怎么认、在哪种窗口里开（file-links.ts，换成的工程路径按页面记在 located-files.ts）、等批准时输入框是拒绝还是插话（composer-mode.ts）、问题卡片的草稿和交上去的回答（question-draft.ts）、空对话的例句按项目取一次记着（thread-examples.ts）、小对话的消息列表怎么排、展开条写的头一句、"在完整对话里看"停在哪一条（mini-chat.ts）、助手建了东西时按对话、按一轮自动开哪些窗口，负责人动过标签后这一轮不再开（created-open.ts）、本地缓存面板的行和大小（local-cache.ts）、新建的几步和各步的状态（creation.ts）
+  src/lib/             换手机布局的宽度（layout.ts 的 `WIDE_QUERY`，和 `index.css` 里 coss 的 `sm` 断点同是 768）、地址的解析、对话页的查询参数、进工程和整页的地址（routes.ts）、留着的对话（deck.ts：最近 5 个、按归属挂、新对话变成对话）、所有工程的对话列表和这个页面见过的已删对话、已删工程（threads.ts）、平铺的对话列表：置顶、草稿、按负责人动作时间的次序，更早的、已归档、子对话挂父对话（thread-list.ts），项目筛选按设备记（thread-filter.ts），默认项目（default-project.ts），指针在侧栏里时先按原次序摆（held-order.ts），看过和标为未看（thread-seen.ts），状态到点重算（attention-clock.ts）、收件箱收哪些、先后和变淡（needs-you.ts），每行的状态字和摘要（needs-reason.ts）、右键菜单的项和复制完的提示（context-menu.ts）、对话右键菜单的项和灰掉的原因（thread-menu.ts）、全部项目一行的菜单（project-menu.ts）、删除工程的弹框开哪个工程、能不能点删除、这个标签页删过哪些（project-delete.ts）、侧栏插件项的菜单（plugin-menu.ts）、工作面板标签的菜单和窗口的链接（tab-menu.ts）、对话里的消息、链接、改动卡片、交接卡片、工作记录的菜单和复制的内容（chat-menu.ts）、改名置顶归档删除的请求（thread-actions.ts）、留着的对话里有没有写了一半的东西（draft-content.ts）、工程的插件状态（project-plugins.ts，对话和侧栏共用）、这个标签页最近显示的对话（last-conversation.ts）、页外提醒：哪些变化要提醒、有没有标签页看着、通知的一句话（attention.ts），前台后台、几个标签页里谁发、发通知、点通知换对话（outside-attention.ts），通知开关按设备记、能不能用、要权限、注册 service worker（notify.ts）、全局插件的状态（global-plugins.ts，侧栏和页面共用）、存储目录的状态和换目录（storage.ts）、布局按设备记的值：侧栏收起、展开的子对话、工作面板的比例和最大化收起、每个对话的标签记录的 key（layout-prefs.ts）、工作面板的标签规则、标签 ID（窗口和窗口键）、标题和图标、每个对话的记录、地址和标签的互相转换（work-panel.ts）、标签栏里其余标签放得下哪几个、固定组改不改图标、放工具的视图给标签多宽、滚轮换算（tab-strip.ts）、已配对的设备（devices.ts）、访问地址（reachability.ts，跟着 reachability 事件更新）、配对和地址的名字、二维码（pairing.ts）、项目的图标（project-badge.ts）、项目列表、添加弹框的状态（projects.ts）、全部项目的表格放不下时藏哪几列（project-table.ts）、浏览目录的路径和筛选（browse-path.ts）、主题存在本机（theme.ts）、provider 的状态（providers.ts，跟着 providers 事件更新）、模型选框的宽度和几列怎么分、列表、快捷键和换模型时推理强度等怎么跟着变（model-picker.ts）、对话栏的标题、消息和输入框共用的一列（chat-column.ts）、负责人的长消息算不算长和收起时切在哪（long-message.ts）、时间线的事件归并（thread-state.ts）和折叠（timeline-rows.ts）、对话栏顶上的标题（thread-switcher.ts）、事件流的连接和重连（console-socket.ts：`@dfs/ui/lib/event-socket` 加上查 `/api/session` 和对话不存在的 4404）、视图发来的消息（发消息、填输入框、给助手的上下文、打开视图、换到工作台里的地址）按归属转给视图所属的对话、发出后告诉这个对话的视图（view-bridge.ts），插件卡片的地址和高度（plugin-card.ts），给助手的上下文按对话、按交它的视图记着、随这个对话的下一条消息带上（view-context.ts），视图请求打开别的视图时开哪种窗口、在工作面板里开还是换页面、对话里的视图链接、视图 iframe 的地址带的工程和归属（view-open.ts，每个对话和整页按归属接请求的是 components/use-view-open.ts），交接卡片和发出去的消息（handoff.ts）、助手回复里指向本机文件的链接怎么认、在哪种窗口里开（file-links.ts，换成的工程路径按页面记在 located-files.ts）、等批准时输入框是拒绝还是插话（composer-mode.ts）、问题卡片的草稿和交上去的回答（question-draft.ts）、空对话的例句按项目取一次记着（thread-examples.ts）、小对话的消息列表怎么排、展开条写的头一句、"在完整对话里看"停在哪一条（mini-chat.ts）、助手建了东西时按对话、按一轮自动开哪些窗口，负责人动过标签后这一轮不再开（created-open.ts）、本地缓存面板的行和大小（local-cache.ts）、新建的几步和各步的状态（creation.ts）
 vite.config.ts         root 是 web/，打包输出到 dist/（`--mode release` 时到 dist-release/web/），按模式定义打包变量
 vitest.config.ts       收 server/**/*.test.ts 和 web/src/**/*.test.ts，按模式定义打包变量
 scripts/               打包变量的名字和取值（edition.ts）、打发布版的服务并查有没有漏掉的订阅代码和 Remotion 的须知（bundle-server.ts）、生成第三方许可列表（third-party.ts：构建时由 vite.config.ts 调，桌面打包时按装进包的依赖重写）
@@ -154,21 +223,22 @@ scripts/               打包变量的名字和取值（edition.ts）、打发�
 - 浏览器对同一主机最多 6 个 HTTP/1.1 连接（整个浏览器共用，别的标签页、前进后退缓存里的旧页面也算，剪辑视图的素材也从这里走），WebSocket 不占：推给页面的事件一律走 WebSocket（`lib/event-socket.ts`），不开 SSE、长轮询这类常驻的 HTTP 请求；`/api/events` 全页共用一个（`lib/events.ts`），对话的事件流只给正在显示的对话开一个（留着的别的对话关掉，再显示时续上）；常驻连接都经 `lib/while-shown.ts` 在 `pagehide` 时关、从缓存回来时重开
 - ResizeObserver 的回调里不同步改它（或页面上别的 ResizeObserver，含 coss、base-ui 的）量着的元素的尺寸，否则浏览器报 "ResizeObserver loop completed with undelivered notifications"：要跟着尺寸改布局的，在回调里推到 `requestAnimationFrame`，内容变了要马上改的放进 `useLayoutEffect`（标签栏是 `work-panel.tsx` 的 `useTabStrip`）；回调里设 React 状态不算
 - 子组件的 `useLayoutEffect` 里不读父元素传下来的 ref：React 先跑子组件的 layout effect、后挂父元素的 ref，父子一起新挂上时（如宽屏换到手机，顶栏整条换掉）读到的是 null，依赖又是稳定的 ref，之后不会再跑。要量所在的容器时从自己的元素往上找（`page-actions.tsx` 的 `useCompact` 用按钮那一格的 `parentElement`）
-- 工具的单元测试用录下来的消息做夹具，不在测试里跑真的 `claude`、`codex`、`agy`、`pi`
+- 工具的单元测试用脱敏的消息夹具，真实程序联调另按[实测与数据隔离](#实测与数据隔离)执行
 - 插件的工具（MCP）一律经 `/agent/mcp/<插件>` 由工作台转发：给助手的地址和请求头只在 `plugins/agent-tools.ts` 里拼，助手拿到的只有工具令牌
 
 ## 截图检查
 
-先 `pnpm build`（或带 `DFS_CONSOLE_DEV=1`），用上面的临时目录启动 `pnpm dev`，再用无头 Chrome 截图并输出控制台日志。URL 加 `theme=dark` 切暗色；它只改这个标签页（sessionStorage），不改设置，同一个标签页里接着截亮色要显式加 `theme=light`。没配对时所有页面都是"需要配对"页（状态 401，Chrome 会把这个 401 记成一条控制台错误）：
+需要截图时先 `pnpm build`（或带 `DFS_CONSOLE_DEV=1`），用上面的临时目录和空闲端口启动 `pnpm dev`，再用无头 Chrome 截图并输出控制台日志。URL 加 `theme=dark` 切暗色；它只改这个标签页（sessionStorage），不改设置，同一个标签页里接着截亮色要显式加 `theme=light`。没配对时所有页面都是"需要配对"页（状态 401，Chrome 会把这个 401 记成一条控制台错误）：
 
 ```bash
-profile="$(mktemp -d)"
+scratch="$(mktemp -d)" || exit 1
+profile="$scratch/profile"
 google-chrome --headless=new --window-size=1440,900 --virtual-time-budget=4000 \
   --user-data-dir="$profile" --enable-logging=stderr --v=0 \
-  --screenshot=/tmp/console-dark.png "http://127.0.0.1:9010/?theme=dark" 2>&1 | grep CONSOLE
+  --screenshot="$scratch/console-dark.png" "http://127.0.0.1:<测试端口>/?theme=dark" 2>&1 | grep CONSOLE
 rm -rf "$profile"
 ```
 
-每个配置目录约 200MB，不删会占满 `/tmp`，用完一定删。
+示例替换成测试实例的实际地址和端口。每个配置目录约 200MB，检查后清理本次截图和临时目录。
 
-要看配对后的页面，用 `--remote-debugging-port` 启动无头 Chrome，通过 DevTools 协议操作：先打开 `pnpm pair` 打印的链接（`/pair?theme=dark#token=…`，同一个配置目录里只要配对一次），等跳到 `/`，再去要截的页面、等待、截图；结束时按 PID 关掉 Chrome 再删配置目录。后台跑 `pnpm dev` 时用 `setsid pnpm dev &` 让它自成进程组，用 `ss -ltnp` 按端口找到监听的进程、`ps -o pgid=` 拿到进程组号，用 `kill -- -<进程组号>` 停掉整组；插件各自成组，由工作台退出时停掉，事后用 `ps` 确认没有剩下。不要用 `pkill -f`，它会匹配到执行它的 shell 自己，后面的删除就不跑了。
+要看配对后的页面，用 `--remote-debugging-port` 启动无头 Chrome，通过 DevTools 协议操作：在和测试服务相同的 `DFS_CONSOLE_HOME`、`PORT` 和网络设置下运行 `pnpm pair`（0212 用 `pnpm isolated pair <轮名> <实例>`），打开它打印的链接（`/pair?theme=dark#token=…`，同一个配置目录里只要配对一次），等跳到 `/`，再去要截的页面、等待、截图；结束时按 PID 关掉 Chrome 再删配置目录。后台跑 `pnpm dev` 时用 `setsid pnpm dev &` 让它自成进程组，用 `ss -ltnp` 按端口找到监听的进程、`ps -o pgid=` 拿到进程组号，用 `kill -- -<进程组号>` 停掉整组；插件各自成组，由工作台退出时停掉，事后用 `ps` 确认没有剩下。不要用 `pkill -f`，它会匹配到执行它的 shell 自己，后面的删除就不跑了。

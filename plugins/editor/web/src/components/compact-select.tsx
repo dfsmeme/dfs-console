@@ -2,6 +2,9 @@ import { Select, SelectItem, SelectPopup, SelectTrigger } from '@dfs/ui/componen
 import { cn } from '@dfs/ui/lib/utils'
 import type { ReactNode } from 'react'
 
+const GHOST =
+  'border-transparent bg-transparent shadow-none before:hidden hover:bg-accent dark:bg-transparent dark:hover:bg-accent'
+
 export function CompactSelect<T extends string>({
   label,
   value,
@@ -10,6 +13,7 @@ export function CompactSelect<T extends string>({
   title,
   className,
   labelClassName,
+  ghost = false,
   testId,
 }: {
   label: string
@@ -19,6 +23,7 @@ export function CompactSelect<T extends string>({
   title?: string
   className?: string
   labelClassName?: string
+  ghost?: boolean
   testId?: string
 }) {
   const current = options.find((option) => option.value === value)
@@ -32,7 +37,7 @@ export function CompactSelect<T extends string>({
     >
       <SelectTrigger
         size="sm"
-        className={cn('w-auto min-w-0 shrink-0 gap-1.5', className)}
+        className={cn('w-auto min-w-0 shrink-0 gap-1.5', ghost && GHOST, className)}
         title={title}
         aria-label={label}
         data-testid={testId}

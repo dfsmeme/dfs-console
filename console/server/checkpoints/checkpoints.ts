@@ -1,18 +1,12 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { copyOf, projectDeleteErrorReason } from '@dfs/contracts'
-import type {
-  PluginRef,
-  PluginTurnChange,
-  PluginTurnUndone,
-  TurnChanges,
-  TurnFile,
-  UndoConflict,
-} from '../../shared/api.ts'
+import { copyOf, projectDeleteErrorReason, type ToolFileWrite } from '@dfs/contracts'
+import type { PluginTurnChange, PluginTurnUndone, TurnChanges, TurnFile, UndoConflict } from '../../shared/api.ts'
 import { checkpointsCopy } from '../copy/checkpoints/checkpoints.ts'
 import type { Database } from '../db.ts'
-import { type PluginOf, type Recording, TurnRecorder } from './recorder.ts'
+import { type PluginOf, type PluginWriter, type Recording, TurnRecorder } from './recorder.ts'
 import { dropRefs, GitQueue, ShadowRepo, worktreeIndex } from './shadow-repo.ts'
 import { applyUndo, planUndo, type Segment } from './undo.ts'
 
@@ -167,13 +161,31 @@ function repoPaths(named: readonly string[], workTree: string) {
   return paths
 }
 
+async function verifiedPaths(repo: ShadowRepo, start: string, end: string, writes: readonly ToolFileWrite[]) {
+  const before = await repo.listing(start)
+  const after = await repo.listing(end)
+  const digest = async (oid: string) =>
+    createHash('sha256')
+      .update(await repo.readBlob(oid))
+      .digest('hex')
+  const verified = new Set<string>()
+  for (const file of writes) {
+    const previous = before.get(file.path)
+    const current = after.get(file.path)
+    if (current?.mode !== '100644' || (previous && previous.mode !== current.mode)) continue
+    if ((previous ? await digest(previous.oid) : null) !== file.before) continue
+    if ((await digest(current.oid)) === file.after) verified.add(file.path)
+  }
+  return verified
+}
+
 async function pluginWriters(
   repo: ShadowRepo,
   commits: readonly string[],
   kinds: Recording['kinds'],
   plugins: Recording['plugins'],
 ) {
-  const byPlugin = new Map<string, PluginRef>()
+  const byPlugin = new Map<string, PluginWriter>()
   const byOthers = new Set<string>()
   for (let index = 0; index < kinds.length; index++) {
     const start = commits[index] as string
@@ -181,9 +193,13 @@ async function pluginWriters(
     if (kinds[index] !== 'agent' || start === end) continue
     const paths = await repo.changedPaths(start, end)
     const plugin = plugins[index] ?? null
+    const verified = plugin?.writes
+      ? await verifiedPaths(repo, start, end, plugin.writes).catch(() => new Set<string>())
+      : null
     for (const path of paths) {
-      if (plugin && !byPlugin.has(path)) byPlugin.set(path, plugin)
-      if (!plugin) byOthers.add(path)
+      const known = byPlugin.get(path)
+      if (!plugin || (verified && !verified.has(path)) || (known && known.id !== plugin.id)) byOthers.add(path)
+      else byPlugin.set(path, plugin)
     }
   }
   for (const path of byOthers) byPlugin.delete(path)
@@ -357,11 +373,15 @@ export class Checkpoints {
     return this.#complete(active.repo, active.record, points, kinds, repoPaths(named, active.repo.workTree), plugins)
   }
 
-  async finishUnrecorded(record: CheckpointRecord, workTree: string): Promise<FinishedChanges> {
+  async finishUnrecorded(
+    record: CheckpointRecord,
+    workTree: string,
+    options: { keepUnverified?: boolean } = {},
+  ): Promise<FinishedChanges> {
     const repo = this.repo(record.projectId, workTree, record.worktree)
     const before = await repo.exclusive(() => repo.treeOf(record.before))
     const after = await repo.exclusive(() => repo.snapshot())
-    return this.#complete(repo, record, [before, after], ['agent'], null)
+    return this.#complete(repo, record, [before, after], ['agent'], options.keepUnverified ? new Set() : null)
   }
 
   unfinished() {
@@ -410,8 +430,9 @@ export class Checkpoints {
           (file) => agentPaths.has(file.path) || (file.previousPath !== null && agentPaths.has(file.previousPath)),
         )
         .map((file) => {
-          const plugin = writers.get(file.path) ?? (file.previousPath ? writers.get(file.previousPath) : undefined)
-          return plugin ? { ...file, plugin } : file
+          const writer = writers.get(file.path) ?? (file.previousPath ? writers.get(file.previousPath) : undefined)
+          if (!writer || (writer.writes && (file.previousPath || ownerPaths.has(file.path)))) return file
+          return { ...file, plugin: { id: writer.id, name: writer.name } }
         })
       const ownerEdits = [...ownerPaths].filter((path) => !agentPaths.has(path)).sort()
       const uncertain = named

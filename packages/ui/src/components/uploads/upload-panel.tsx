@@ -10,6 +10,7 @@ import {
   type UploadCenter,
   type UploadSnapshot,
   unfinishedOf,
+  uploadPhase,
 } from '../../lib/upload-center'
 import {
   formatUploadBytes,
@@ -17,6 +18,7 @@ import {
   formatUploadSpeed,
   remainingSeconds,
   remainingText,
+  type UploadBatchView,
   uploadTotals,
 } from '../../lib/upload-format'
 import { cn } from '../../lib/utils'
@@ -25,7 +27,7 @@ import { Progress, ProgressIndicator, ProgressTrack } from '../ui/progress'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '../ui/tooltip'
 
 export function useUploadSnapshot(center: UploadCenter) {
-  return useSyncExternalStore(center.subscribe, center.snapshot)
+  return useSyncExternalStore(center.subscribe, center.snapshot, center.snapshot)
 }
 
 function Bar({ value, tone = 'primary', label }: { value: number; tone?: 'primary' | 'warning'; label: string }) {
@@ -75,16 +77,20 @@ function batchName(batch: UploadBatchSummary, copy: PanelCopy) {
   return batchTarget(batch) ? copy.filesTitle(batch.counts.total) : copy.legacy
 }
 
-function itemText(item: UploadSession, local: LocalItem | undefined, copy: PanelCopy) {
-  if (local) {
-    if (local.phase === 'reading') return copy.reading
-    if (local.phase === 'sending') {
-      return local.sent >= local.size ? copy.verifying : copy.uploading(formatUploadPercent(local.sent / local.size))
-    }
-    if (local.phase === 'retrying' || local.phase === 'waiting') return local.error ?? copy.waiting
-    if (local.phase === 'failed') return copy.failed(local.error ?? copy.unknownReason)
-  }
-  switch (item.state) {
+function itemText(
+  phase: ReturnType<typeof uploadPhase>,
+  item: UploadSession,
+  local: LocalItem | undefined,
+  copy: PanelCopy,
+) {
+  switch (phase) {
+    case 'reading':
+      return copy.reading
+    case 'sending':
+      return copy.uploading(formatUploadPercent(local ? local.sent / local.size : 0))
+    case 'waiting':
+    case 'retrying':
+      return local?.error ?? copy.waiting
     case 'paused':
       return copy.paused
     case 'finishing':
@@ -92,18 +98,29 @@ function itemText(item: UploadSession, local: LocalItem | undefined, copy: Panel
     case 'done':
       return item.duplicate ? copy.duplicate : copy.done
     case 'failed':
-      return item.expired ? copy.expired : copy.failed(item.error ?? copy.unknownReason)
+      return item.expired ? copy.expired : copy.failed(local?.error ?? item.error ?? copy.unknownReason)
     default:
       return copy.waiting
   }
 }
 
-function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalItem; center: UploadCenter }) {
+function ItemRow({
+  batch,
+  item,
+  local,
+  center,
+}: {
+  batch: UploadBatchSummary
+  item: UploadSession
+  local?: LocalItem
+  center: UploadCenter
+}) {
   const copy = useCopy(uploadsPanelCopy)
   const [mismatch, setMismatch] = useState(false)
-  const sent = local?.sent ?? item.offset
-  const failed = item.state === 'failed' || local?.phase === 'failed'
-  const done = item.state === 'done'
+  const phase = uploadPhase(batch, item, local)
+  const sent = phase === 'finishing' ? item.size : (local?.sent ?? item.offset)
+  const failed = phase === 'failed'
+  const done = phase === 'done'
   return (
     <li className="flex flex-col gap-1 py-1.5" data-upload-item={item.state}>
       <div className="flex min-h-6 min-w-0 items-center gap-2">
@@ -128,7 +145,7 @@ function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalIt
               <Act label={copy.retry} onClick={() => void center.retry({ item: item.id })}>
                 <RotateCw />
               </Act>
-            ) : item.state === 'paused' ? (
+            ) : phase === 'paused' ? (
               <Act label={copy.resume} onClick={() => void center.resume({ item: item.id })}>
                 <Play />
               </Act>
@@ -137,15 +154,16 @@ function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalIt
                 <Pause />
               </Act>
             )}
-            <Act label={item.expired ? copy.remove : copy.cancel} onClick={() => void center.cancel({ item: item.id })}>
+            <Act
+              label={item.expired ? copy.remove : copy.cancel}
+              onClick={() => item.batchId && void center.cancel({ batchId: item.batchId, itemId: item.id })}
+            >
               <X />
             </Act>
           </div>
         )}
       </div>
-      {local?.phase === 'sending' ? (
-        <Bar value={item.size ? sent / item.size : 0} label={copy.progressOf(item.name)} />
-      ) : null}
+      {phase === 'sending' ? <Bar value={item.size ? sent / item.size : 0} label={copy.progressOf(item.name)} /> : null}
       <p
         className={cn(
           'flex flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums',
@@ -153,15 +171,15 @@ function ItemRow({ item, local, center }: { item: UploadSession; local?: LocalIt
           failed && 'text-destructive-foreground',
         )}
       >
-        <span>{itemText(item, local, copy)}</span>
+        <span>{itemText(phase, item, local, copy)}</span>
         {!done && sent > 0 ? (
           <span>
             {formatUploadBytes(sent)} / {formatUploadBytes(item.size)}
           </span>
         ) : null}
-        {local?.phase === 'sending' && local.speed ? <span>{formatUploadSpeed(local.speed)}</span> : null}
+        {phase === 'sending' && local?.speed && batch.speed > 0 ? <span>{formatUploadSpeed(local.speed)}</span> : null}
       </p>
-      {local?.pageOnly ? <p className="text-muted-foreground text-xs">{copy.pageOnly}</p> : null}
+      {!done && local?.pageOnly ? <p className="text-muted-foreground text-xs">{copy.pageOnly}</p> : null}
       {mismatch ? <p className="text-destructive-foreground text-xs">{copy.notSameFile}</p> : null}
     </li>
   )
@@ -230,7 +248,7 @@ function BatchBlock({
   center,
   labels,
 }: {
-  batch: UploadBatchSummary
+  batch: UploadBatchView
   snapshot: UploadSnapshot
   center: UploadCenter
   labels: UploadPanelLabels
@@ -240,14 +258,19 @@ function BatchBlock({
   const [open, setOpen] = useState(false)
   const items = snapshot.items[batch.id]
   const locals = Object.values(snapshot.local).filter((local) => local.batchId === batch.id)
-  const sending = locals.find((local) => local.phase === 'sending')
-  const stalled = sending ? null : locals.find((local) => local.phase === 'retrying' || local.phase === 'waiting')
+  const sending = batch.sendingId ? snapshot.local[batch.sendingId] : undefined
+  const stalled =
+    sending || batch.verifying || batch.state !== 'active' || batch.awaitingSummary
+      ? null
+      : locals.find((local) => local.phase === 'retrying' || local.phase === 'waiting')
   const unfinished = unfinishedOf(batch)
+  const paused = batch.state === 'paused' || (batch.counts.paused > 0 && !batch.counts.queued)
   const mine = batch.deviceId === snapshot.device
-  const pageOnly = locals.some((local) => local.pageOnly)
+  const pageOnly = unfinished > 0 && !batch.awaitingSummary && locals.some((local) => local.pageOnly)
   const problem = locals.find((local) => local.phase === 'failed' && local.fixes.length > 0)
   const resumable = mine && snapshot.resumable.includes(batch.id)
-  const needsFiles = unfinished > 0 && (!batch.leased || mine) && locals.length === 0
+  const needsFiles =
+    unfinished > 0 && (!batch.leased || mine) && locals.length === 0 && !batch.awaitingSummary && !batch.handingOff
   const folder = Boolean(items?.some((item) => item.folderPath))
   const device = mine ? null : (labels.deviceName(batch.deviceId) ?? copy.otherDevice)
   const here = mine ? labels.deviceName(batch.deviceId) : null
@@ -305,7 +328,7 @@ function BatchBlock({
       {done ? null : (
         <Bar
           value={batch.bytes.total ? batch.bytes.received / batch.bytes.total : 0}
-          tone={batch.state === 'paused' ? 'warning' : 'primary'}
+          tone={paused ? 'warning' : 'primary'}
           label={copy.progressOf(batchName(batch, copy))}
         />
       )}
@@ -320,7 +343,7 @@ function BatchBlock({
           <span className="text-destructive-foreground">{copy.failedCount(batch.counts.failed)}</span>
         ) : null}
         {batch.counts.duplicate ? <span>{copy.duplicateCount(batch.counts.duplicate)}</span> : null}
-        {batch.state === 'paused' ? <span>{copy.pausedNote}</span> : null}
+        {paused ? <span>{copy.pausedNote}</span> : null}
         {device ? <span>{copy.onDevice(device)}</span> : null}
         {here && needsFiles ? <span>{copy.fromHere(here)}</span> : null}
       </p>
@@ -334,8 +357,14 @@ function BatchBlock({
           {copy.sending(sending.name, formatUploadPercent(sending.size ? sending.sent / sending.size : 0))}
         </p>
       ) : null}
+      {batch.verifying ? (
+        <p className="flex gap-2 text-muted-foreground text-xs">
+          <span className="shrink-0">{copy.verifying}</span>
+          <span className="truncate">{batch.verifying}</span>
+        </p>
+      ) : null}
       {stalled ? (
-        <p className="truncate text-warning-foreground text-xs">
+        <p className="text-warning-foreground text-xs [overflow-wrap:anywhere]">
           {copy.itemProblem(stalled.name, stalled.error ?? copy.waiting)}
         </p>
       ) : null}
@@ -378,7 +407,10 @@ function BatchBlock({
                 <span className="min-w-0 flex-1 truncate" title={item.folderPath ?? item.name}>
                   {item.folderPath ?? item.name}
                 </span>
-                <Act label={copy.remove} onClick={() => void center.cancel({ item: item.id })}>
+                <Act
+                  label={copy.remove}
+                  onClick={() => item.batchId && void center.cancel({ batchId: item.batchId, itemId: item.id })}
+                >
                   <X />
                 </Act>
               </li>
@@ -389,7 +421,13 @@ function BatchBlock({
       {open && items ? (
         <ul className="flex max-h-72 flex-col overflow-y-auto" data-upload-items>
           {items.map((item) => (
-            <ItemRow key={item.id} item={item} local={snapshot.local[item.id]} center={center} />
+            <ItemRow
+              key={item.id}
+              batch={batch}
+              item={item}
+              local={snapshot.local[item.id]?.batchId === batch.id ? snapshot.local[item.id] : undefined}
+              center={center}
+            />
           ))}
         </ul>
       ) : null}
@@ -464,22 +502,27 @@ export function UploadPanel({ center, labels }: { center: UploadCenter; labels: 
   const anyDone = snapshot.batches.some((batch) => batch.state === 'done')
   return (
     <div className="flex min-h-0 flex-col" data-upload-panel>
-      <div className="flex items-center gap-2 border-b px-4 py-2.5">
-        <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-sm">{copy.title}</h2>
-          {snapshot.batches.length ? <UploadSummaryLine snapshot={snapshot} /> : null}
+      <div className="border-b px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="me-auto font-semibold text-sm">{copy.title}</h2>
+          {totals.active ? (
+            <Button size="xs" variant="ghost" onClick={() => void center.pauseAll()}>
+              {copy.pauseAll}
+            </Button>
+          ) : null}
+          {anyDone ? (
+            <Button size="xs" variant="ghost" onClick={() => void center.clearFinished()}>
+              {copy.clearDone}
+            </Button>
+          ) : null}
         </div>
-        {totals.active ? (
-          <Button size="xs" variant="ghost" onClick={() => void center.pauseAll()}>
-            {copy.pauseAll}
-          </Button>
-        ) : null}
-        {anyDone ? (
-          <Button size="xs" variant="ghost" onClick={() => void center.clearFinished()}>
-            {copy.clearDone}
-          </Button>
-        ) : null}
+        {snapshot.batches.length ? <UploadSummaryLine snapshot={snapshot} /> : null}
       </div>
+      {snapshot.cancelWarning ? (
+        <p role="alert" className="border-b px-4 py-2 text-destructive-foreground text-sm">
+          {snapshot.cancelWarning}
+        </p>
+      ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {snapshot.batches.length ? (
           [...snapshot.batches]

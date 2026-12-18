@@ -69,6 +69,7 @@ export function busyChildTitles(threads: readonly ThreadSummary[] | null, thread
 
 export interface ThreadMenuFacts {
   filtered?: boolean
+  canStart?: boolean
   canUnseen?: boolean
   canDismiss?: boolean
 }
@@ -90,7 +91,11 @@ export function threadMenuModel(
           entry(thread.pinned ? 'unpin' : 'pin'),
           ...(facts.canUnseen ? [entry('mark-unseen')] : []),
         ],
-    [...(facts.filtered ? [] : [entry('only-project')]), entry('new-thread'), entry('copy-link')],
+    [
+      ...(facts.filtered ? [] : [entry('only-project')]),
+      ...(facts.canStart === false ? [] : [entry('new-thread')]),
+      entry('copy-link'),
+    ],
     [
       ...(facts.canDismiss ? [entry('dismiss')] : []),
       thread.archived ? entry('unarchive') : entry('archive', blocked('archive')),

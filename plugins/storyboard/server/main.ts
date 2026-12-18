@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
+import { assetAdopter } from '@dfs/plugin-server/adopt'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -78,6 +79,7 @@ const service = new Service({
   db,
   library,
   styles: new StylesClient(hostOptions),
+  adopt: assetAdopter({ ...hostOptions, projectId }),
 })
 if (service.waitsForInheritedStyle) service.inheritStyle(await new ProjectsClient(hostOptions).list())
 const climbs = new ClimbProposals({ service, db, host: new ClimbHostClient(hostOptions) })

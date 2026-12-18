@@ -156,7 +156,7 @@ describe('最后一轮和看过', () => {
     clock = 2_000
     session.ctx.sink.turnEnded({ status: 'completed' })
     const fresh = new ThreadStore(db)
-    expect(fresh.lastTurn(thread.id)).toEqual({ outcome: 'completed', endedAt: 2_000 })
+    expect(fresh.lastTurn(thread.id)).toEqual({ seq: 3, outcome: 'completed', endedAt: 2_000 })
   })
 })
 

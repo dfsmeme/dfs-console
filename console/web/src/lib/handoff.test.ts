@@ -10,6 +10,7 @@ import {
   imageBudget,
   isHandoffCompose,
   outgoingMessage,
+  refillCards,
   removeDraftLine,
   shownCards,
   stackNotes,
@@ -258,4 +259,21 @@ it('缩略图从草稿到已发卡保留，不算截图；旧卡没有就不带'
   expect(sent?.message.cards?.[1]?.preview).toBeUndefined()
   const shown = shownCards({ type: 'user', text: '', cards: [{ ...compose, preview }, compose] })
   expect(shown?.cards.map((card) => card.preview)).toEqual([preview, undefined])
+})
+
+describe('填回输入框时带上素材卡片（0203）', () => {
+  const base = { key: 'card-0', pick: null, images: [], omittedImages: 0 }
+  it('有素材来源的、正文里有素材 ID 的旧卡片带回去，别的卡片不带', () => {
+    const id = 'ast_01JD0000000000000000000001'
+    expect(
+      refillCards([
+        { ...base, title: '新', text: '正文', source: { window: 'assets', params: { asset: id } } },
+        { ...base, title: '旧', text: `- 素材 ID：${id}` },
+        { ...base, title: '分镜', text: '第 3 个分镜', source: { window: 'storyboard', params: { panel: 'p3' } } },
+      ]),
+    ).toEqual([
+      { title: '新', text: '正文', source: { window: 'assets', params: { asset: id } } },
+      { title: '旧', text: `- 素材 ID：${id}` },
+    ])
+  })
 })

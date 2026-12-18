@@ -1,4 +1,6 @@
 import type { UploadSession } from '@dfs/contracts'
+import { copyOf, parseRemoteRef, REMOTE_REF_PREFIX, UPLOAD_GRANT_HEADER } from '@dfs/contracts'
+import { formatPageApi, PAGE_API_HEADER } from '@dfs/contracts/page-version'
 import {
   isOpenUploads,
   parseViewUpload,
@@ -6,13 +8,126 @@ import {
   type UploadReply,
   type UploadResultMessage,
 } from '@dfs/contracts/uploads'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { registerUnsaved } from '@dfs/ui/lib/page-version'
 import { batchTarget, UploadCenter, type UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import { useSyncExternalStore } from 'react'
+import type { RemoteUploadRoute } from '../../../../shared/api'
+import { CONSOLE_API_VERSION } from '../../../../shared/build'
+import { libraryUploadCopy } from '../../copy/lib/uploads/library'
 import { ensureLibraryRunning, libraryUrl } from './library'
 
-export const uploadCenter = new UploadCenter({ base: libraryUrl(''), ensure: ensureLibraryRunning })
+export const uploadCenter = new UploadCenter({
+  base: libraryUrl(''),
+  ensure: ensureLibraryRunning,
+  onCancelWarning: (title) => {
+    if (!panelOpen) toastManager.add({ title, type: 'warning' })
+  },
+})
 registerUnsaved(() => uploadCenter.hasLocalWork())
+
+const PROBE_MS = 2500
+const ROUTE_FRESH_MS = 10 * 60 * 1000
+
+export function isRemoteProject(projectId: string | null): projectId is string {
+  return projectId?.startsWith(REMOTE_REF_PREFIX) === true
+}
+
+async function reachable(base: string, fingerprint: string) {
+  try {
+    const res = await fetch(`${base}api/health`, { cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) })
+    const body = (await res.json()) as { fingerprint?: unknown }
+    return res.ok && body.fingerprint === fingerprint
+  } catch {
+    return false
+  }
+}
+
+export interface RemoteCenter {
+  center: UploadCenter
+  machine: () => string
+}
+
+function remoteCenter(projectId: string): RemoteCenter {
+  const id = encodeURIComponent(projectId)
+  const relay = `/api/remote/projects/${id}/assets/`
+  let machine = ''
+  let direct: string | null = null
+  let directGeneration: number | undefined
+  let routed: Promise<void> | null = null
+  let routedAt = 0
+  const route = async () => {
+    const res = await fetch(`/api/remote/projects/${id}/upload-route`, {
+      headers: { [PAGE_API_HEADER]: formatPageApi({ console: CONSOLE_API_VERSION }) },
+      cache: 'no-store',
+      credentials: 'same-origin',
+    })
+    if (!res.ok) throw new Error(`${res.status}`)
+    const found = (await res.json()) as RemoteUploadRoute
+    machine = found.machine
+    direct = null
+    for (const base of found.direct?.bases ?? [])
+      if (found.direct && (await reachable(base, found.direct.fingerprint))) {
+        direct = base
+        directGeneration = found.generation
+        break
+      }
+  }
+  const center = new UploadCenter({
+    base: (generation) => (generation !== undefined && generation !== directGeneration ? relay : (direct ?? relay)),
+    remote: {
+      projectId,
+      async check(generation) {
+        const response = await fetch(`${relay}api/health`, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: { [UPLOAD_GRANT_HEADER]: String(generation) },
+        })
+        const status = (await response.json().catch(() => null)) as { ok?: boolean; unreachable?: boolean } | null
+        if (!status || status.unreachable || response.status >= 500) return 'offline'
+        return response.ok && status.ok === true ? 'current' : 'changed'
+      },
+    },
+    events: false,
+    hashFirst: true,
+    holdOffline: true,
+    desktop: null,
+    offlineText: () => copyOf(libraryUploadCopy).remoteOffline(machine || '?'),
+    onNetworkError: () => {
+      if (direct) {
+        direct = null
+        routedAt = 0
+      }
+    },
+    ensure: async () => {
+      if (!routed || Date.now() - routedAt > ROUTE_FRESH_MS) {
+        routedAt = Date.now()
+        routed = route().catch((error: Error) => {
+          routed = null
+          throw error
+        })
+      }
+      await routed
+    },
+  })
+  registerUnsaved(() => center.hasLocalWork())
+  return { center, machine: () => machine }
+}
+
+const remoteCenters = new Map<string, RemoteCenter>()
+
+export function remoteCenterOf(projectId: string) {
+  let found = remoteCenters.get(projectId)
+  if (!found) {
+    found = remoteCenter(projectId)
+    remoteCenters.set(projectId, found)
+  }
+  return found
+}
+
+export function centerFor(projectId: string | null) {
+  return isRemoteProject(projectId) ? remoteCenterOf(projectId).center : uploadCenter
+}
 
 let panelOpen = false
 const panelListeners = new Set<() => void>()
@@ -71,13 +186,47 @@ export function newThreadKey(projectId: string | null, generation: string | null
   return `new:${projectId ?? ''}${generation ? `:${generation}` : ''}`
 }
 
+export function draftSnapshot(snapshot: UploadSnapshot, project: string | null, generation?: number) {
+  const remote = isRemoteProject(project)
+  const matches = (target: ReturnType<typeof batchTarget>) => {
+    if (target?.kind !== 'thread') return false
+    if (!remote) return target.projectId === project
+    return (
+      Number.isSafeInteger(generation) &&
+      (generation ?? 0) > 0 &&
+      target.grantGeneration === generation &&
+      !!target.projectId &&
+      (target.projectId === project || target.projectId === parseRemoteRef(project)?.id)
+    )
+  }
+  const batches = snapshot.batches.filter(
+    (batch) => snapshot.device && batch.deviceId === snapshot.device && matches(batchTarget(batch)),
+  )
+  return { ...snapshot, batches, held: snapshot.held.filter(({ target }) => matches(target)) }
+}
+
+export function threadSnapshot(snapshot: UploadSnapshot, project: string | null, generation?: number) {
+  if (!isRemoteProject(project)) return snapshot
+  const draft = draftSnapshot(snapshot, project, generation)
+  const items = Object.fromEntries(
+    draft.batches.map(({ id }) => [id, (snapshot.items[id] ?? []).filter((item) => item.batchId === id)]),
+  )
+  return { ...draft, items }
+}
+
 export function threadBatchIds(snapshot: UploadSnapshot, threadKeys: readonly string[]) {
-  return snapshot.batches
-    .filter((batch) => {
-      const target = batchTarget(batch)
-      return target?.kind === 'thread' && threadKeys.includes(target.threadKey) && batch.deviceId === snapshot.device
-    })
+  const held = snapshot.held
+    .filter(({ target }) => target.kind === 'thread' && threadKeys.includes(target.threadKey))
     .map((batch) => batch.id)
+  return [
+    ...held,
+    ...snapshot.batches
+      .filter((batch) => {
+        const target = batchTarget(batch)
+        return target?.kind === 'thread' && threadKeys.includes(target.threadKey) && batch.deviceId === snapshot.device
+      })
+      .map((batch) => batch.id),
+  ]
 }
 
 export function threadItems(snapshot: UploadSnapshot, threadKeys: readonly string[]): UploadSession[] {

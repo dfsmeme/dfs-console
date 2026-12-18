@@ -367,6 +367,8 @@ export const PluginManifest = z
     windows: PluginWindows.default([]),
     mcp: RelativeUrlPath.optional(),
     turnUndo: RelativeUrlPath.optional(),
+    remoteRead: RelativeUrlPath.optional(),
+    remoteRenders: RelativeUrlPath.optional(),
     projectDelete: RelativeUrlPath.optional(),
     work: RelativeUrlPath.optional(),
     storage: StorageUse.optional(),

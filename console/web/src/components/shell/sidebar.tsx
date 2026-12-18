@@ -53,7 +53,7 @@ import {
 } from '@/lib/plugin-menu'
 import { kindTotals, shownBookmarks, useProjectItems } from '@/lib/project-items'
 import { knowProjectPlugins, useProjectEntry } from '@/lib/project-plugins'
-import { useCachedProjectList } from '@/lib/projects'
+import { useCachedProjectList, useDraftAccess } from '@/lib/projects'
 import { Link, navigate } from '@/lib/router'
 import { conversationPath, filesPath, pagePath, panelUrl, projectPath } from '@/lib/routes'
 import { useSettings } from '@/lib/settings'
@@ -318,7 +318,9 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
     conversation?.projectId ?? filter,
   )
   const projectId = project?.id ?? null
-  const target = projectId && conversation?.projectId === projectId ? conversation : null
+  const access = useDraftAccess(projectId)
+  const target =
+    projectId && conversation?.projectId === projectId && (conversation.threadId || access.grant) ? conversation : null
   const home = target ? conversationPath(target.projectId, target.threadId) : projectId ? projectPath(projectId) : '/'
   const { plugins } = useProjectEntry(projectId)
   useEffect(() => {
@@ -332,7 +334,8 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
     (plugin) => plugin.panel && plugin.workspace?.content,
   )
   const picks = projectId ? pickLibraries(globals).length > 0 : false
-  const items = useProjectItems(projectId)
+  const remoteProject = Boolean(project?.remote)
+  const items = useProjectItems(remoteProject ? null : projectId)
   const bookmarks = useMemo(() => shownBookmarks(items), [items])
   const [finding, setFinding] = useState<ItemsDialogMode | null>(null)
   const openItem = () => {
@@ -365,7 +368,13 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
         to={home}
         data-sidebar-item="workspace"
         title={tx.console}
-        onClick={closeDrawer}
+        onClick={(event) => {
+          if (target?.threadId === null && !access.current()) {
+            event.preventDefault()
+            return
+          }
+          closeDrawer()
+        }}
         aria-current={active?.kind === 'conversation' ? 'page' : undefined}
         className={railLink}
       >
@@ -485,7 +494,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
               }}
               onPointerLeave={() => setPointerInside(false)}
             >
-              <div>
+              <div hidden={remoteProject}>
                 <div className="flex h-9 items-center justify-between gap-1 px-4 text-muted-foreground text-xs">
                   <span className="me-auto truncate">{tx.content}</span>
                   {pickFromLibrary ? (
@@ -548,7 +557,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                   ))}
                 </NavGroup>
               </div>
-              {projectId ? (
+              {projectId && !remoteProject ? (
                 <BookmarksSection
                   projectId={projectId}
                   bookmarks={bookmarks}

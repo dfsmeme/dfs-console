@@ -229,8 +229,12 @@ describe('把素材加进项目（add_asset）', () => {
   })
 
   it('参数：素材 ID、路径', () => {
-    expect(parseAddAssetArguments({ asset_id: ID })).toEqual({ assetId: ID })
-    expect(parseAddAssetArguments({ asset_id: ID, path: 'a/b.mov' })).toEqual({ assetId: ID, path: 'a/b.mov' })
+    expect(parseAddAssetArguments({ asset_id: ID })).toEqual({ assetId: ID, adopt: 'engine' })
+    expect(parseAddAssetArguments({ asset_id: ID, path: 'a/b.mov' })).toEqual({
+      assetId: ID,
+      adopt: 'engine',
+      path: 'a/b.mov',
+    })
     expect(parseAddAssetArguments({ asset_id: 'x' })).toBe('asset_id 要是素材 ID（ast_ 开头）')
   })
 
@@ -263,7 +267,7 @@ describe('把素材加进项目（add_asset）', () => {
     expect(texts(third.content)[0]).toContain('文件还在拉')
     expect(texts(third.content)[0]).toContain('引擎不直接读')
     expect((await callAssetTool(assets, { asset_id: ID }, null)).isError).toBe(true)
-    expect(calls).toEqual([{ assetId: ID }, { assetId: ID }, { assetId: ID }, { assetId: ID }])
+    expect(calls).toEqual(Array(4).fill({ assetId: ID, adopt: 'engine' }))
     expect(describeAddedAsset({ assetId: ID as never }, { ok: false, error: 'x' })).toBe('x')
   })
 

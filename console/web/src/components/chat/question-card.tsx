@@ -9,6 +9,7 @@ import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { cn } from '@dfs/ui/lib/utils'
 import { Check, CircleHelp, CircleSlash, MessageSquareText } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { ChatAccessContext } from '@/lib/chat-access'
 import {
   answeredCount,
   answerSummary,
@@ -285,6 +286,7 @@ export function PendingQuestion({
   const copy = useCopy(questionCardCopy)
 
   const questions = questionsOf(entry)
+  const { paused } = useContext(ChatAccessContext)
   const shared = useContext(QuestionContext)
   const scope = independent ? null : shared
   const [local, setLocal] = useState(() => ({ drafts: emptyDrafts(questions), current: 0 }))
@@ -339,7 +341,7 @@ export function PendingQuestion({
           <Button
             size="sm"
             loading={responding}
-            disabled={!ready || responding}
+            disabled={paused || !ready || responding}
             title={ready ? undefined : copy.answerAll}
             onClick={() => onRespond(entry.approvalId, 'accept', draftAnswers(drafts))}
           >

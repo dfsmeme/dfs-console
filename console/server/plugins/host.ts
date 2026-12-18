@@ -1,5 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { timingSafeEqual } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { Duplex } from 'node:stream'
 import {
@@ -12,6 +14,7 @@ import {
   PLUGIN_CACHE_DIR_ENV,
   PLUGIN_DATA_DIR_ENV,
   PLUGIN_HOST_URL_ENV,
+  PLUGIN_REMOTE_RENDERS_ENV,
   PLUGIN_SETTINGS_ENV,
   PLUGIN_STORAGE_ENV,
   PLUGIN_TOKEN_ENV,
@@ -24,6 +27,7 @@ import {
   PROJECT_DELETE_ONLY_ENV,
   parsePluginWork,
   pluginBase,
+  REMOTE_REF_PREFIX,
   resolvePluginSettings,
   windowKinds,
   withDetail,
@@ -71,6 +75,7 @@ export interface PluginHostOptions {
   stopGraceMs?: number
   now?: () => number
   nodeRuntime?: NodeRuntime
+  remoteRenders?: (projectId: string) => string | null
 }
 
 export interface StorageDeliveryFailure {
@@ -172,6 +177,12 @@ export function pluginEnv(
   return withPath(env, [join(plugin.dir, 'node_modules', '.bin'), pathOf(parent)].filter(Boolean).join(delimiter))
 }
 
+function remoteRendersDir(cacheDir: string | undefined, projectId: string) {
+  const dir = join(cacheDir ?? tmpdir(), 'remote-renders', sha256(projectId).slice(0, 24))
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
 function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
   killChildTree(child, signal)
 }
@@ -206,8 +217,10 @@ export class PluginHost {
   readonly #plugins: Map<string, LoadedPlugin>
   readonly #instances = new Map<string, Instance>()
   readonly #listeners = new Set<(status: PluginStatus) => void>()
-  readonly #options: Required<Omit<PluginHostOptions, 'plugins' | 'cacheDir' | 'dataDir' | 'hostUrl'>> &
-    Pick<PluginHostOptions, 'cacheDir' | 'dataDir' | 'hostUrl'>
+  readonly #options: Required<
+    Omit<PluginHostOptions, 'plugins' | 'cacheDir' | 'dataDir' | 'hostUrl' | 'remoteRenders'>
+  > &
+    Pick<PluginHostOptions, 'cacheDir' | 'dataDir' | 'hostUrl' | 'remoteRenders'>
   #sweeper: NodeJS.Timeout | null = null
 
   constructor(options: PluginHostOptions) {
@@ -217,6 +230,7 @@ export class PluginHost {
       cacheDir: options.cacheDir,
       dataDir: options.dataDir,
       hostUrl: options.hostUrl,
+      remoteRenders: options.remoteRenders,
       settingValues: options.settingValues ?? defaultSettingValues,
       storage: options.storage ?? noStorage,
       storageProblem: options.storageProblem ?? (() => null),
@@ -262,10 +276,17 @@ export class PluginHost {
     return `${projectId ?? '*'}/${pluginId}`
   }
 
+  #remoteMachine(projectId: string | null, plugin: LoadedPlugin) {
+    if (!projectId?.startsWith(REMOTE_REF_PREFIX)) return undefined
+    if (!plugin.manifest.remoteRenders) return null
+    return this.#options.remoteRenders?.(projectId) ?? null
+  }
+
   #instance(projectId: string | null, pluginId: string) {
     const plugin = this.#plugins.get(pluginId)
     if (!plugin) return undefined
     if (isGlobal(plugin) !== (projectId === null)) return undefined
+    if (this.#remoteMachine(projectId, plugin) === null) return undefined
     const key = this.#key(projectId, pluginId)
     let instance = this.#instances.get(key)
     if (!instance) {
@@ -365,9 +386,21 @@ export class PluginHost {
     })
   }
 
+  async stopRemoteRenders() {
+    await Promise.all(
+      [...this.#instances.values()]
+        .filter((instance) => isActive(instance) && this.#remoteMachine(instance.projectId, instance.plugin) === null)
+        .map((instance) => this.#stop(instance, copyOf(pluginHostCopy).remoteRendersOff)),
+    )
+  }
+
   routable(projectId: string | null, pluginId: string) {
     const plugin = this.#plugins.get(pluginId)
-    return plugin !== undefined && isGlobal(plugin) === (projectId === null)
+    return (
+      plugin !== undefined &&
+      isGlobal(plugin) === (projectId === null) &&
+      this.#remoteMachine(projectId, plugin) !== null
+    )
   }
 
   listGlobal() {
@@ -438,8 +471,15 @@ export class PluginHost {
     instance.deliveredStorage = JSON.stringify(storage)
     this.#set(instance, 'starting', null)
     let repoDir: string | undefined
+    const remoteMachine = this.#remoteMachine(instance.projectId, instance.plugin)
+    if (remoteMachine === null) {
+      this.#set(instance, 'failed', copyOf(pluginHostCopy).remoteRendersOff)
+      return
+    }
     try {
       if (instance.deleteOnlyDir !== null) repoDir = instance.deleteOnlyDir
+      else if (remoteMachine !== undefined)
+        repoDir = remoteRendersDir(this.#options.cacheDir, instance.projectId as string)
       else if (instance.projectId !== null) repoDir = this.#options.resolveRepoDir(instance.projectId)
     } catch (error) {
       this.#set(instance, 'failed', (error as Error).message)
@@ -468,6 +508,7 @@ export class PluginHost {
             instance.deleteOnlyDir !== null,
           ),
           [LANGUAGE_ENV]: ambientLanguage(),
+          ...(remoteMachine ? { [PLUGIN_REMOTE_RENDERS_ENV]: remoteMachine } : {}),
           ...runtime.env,
         },
         group: true,

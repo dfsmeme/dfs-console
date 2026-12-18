@@ -2,16 +2,15 @@ import { randomUUID } from 'node:crypto'
 import { createWriteStream, readFileSync, type WriteStream, writeFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, UPLOAD_SELECTION_COPY } from '@dfs/contracts'
 import {
-  DESKTOP_UPLOAD_CHANNELS,
   type DesktopUploadAction,
   type DesktopUploadReply,
   type DesktopUploadState,
-  parseUploadTarget,
+  parseUploadBatchTarget,
+  uploadChannels,
 } from '@dfs/contracts/uploads'
 import {
-  app,
   type BaseWindow,
   dialog,
   type IpcMainInvokeEvent,
@@ -38,6 +37,8 @@ export interface UploadHubOptions {
   show: () => void
   log: (line: string) => void
   onChange: () => void
+  local?: boolean
+  queueDir?: string
 }
 
 interface Spooling {
@@ -55,13 +56,13 @@ export class UploadHub {
   readonly #spooling = new Map<string, Spooling>()
   #blocker: number | null = null
   #picking = false
-  #quitConfirmed = false
+  #warningAboutCancel = false
   #pushTimer: ReturnType<typeof setTimeout> | null = null
   #keepAwake = true
 
   constructor(options: UploadHubOptions) {
     this.#options = options
-    this.#store = new QueueStore(join(options.userDataDir, 'uploads'))
+    this.#store = new QueueStore(options.queueDir ?? join(options.userDataDir, 'uploads'))
     this.#keepAwake = this.#readSettings().keepAwake !== false
   }
 
@@ -102,28 +103,6 @@ export class UploadHub {
     }
     this.#store.dropOrphanSpools(new Set([...this.#engines.values()].flatMap((engine) => engine.spools())))
     powerMonitor.on('resume', () => this.wake())
-    app.on('before-quit', (event) => {
-      if (this.#quitConfirmed || !this.pending) return
-      event.preventDefault()
-      if (this.#confirmQuit()) {
-        this.#quitConfirmed = true
-        app.quit()
-      }
-    })
-  }
-
-  #confirmQuit() {
-    const copy = copyOf(desktopUploadsCopy)
-    const options = {
-      type: 'question' as const,
-      buttons: [copy.quit, copy.stay],
-      defaultId: 1,
-      cancelId: 1,
-      message: copy.quitTitle,
-      detail: copy.quitBody,
-    }
-    const window = this.#options.window()
-    return (window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options)) === 0
   }
 
   get pending() {
@@ -137,8 +116,9 @@ export class UploadHub {
     return engine !== undefined && Date.now() - engine.lastResponseAt < RESPONSE_GRACE_MS
   }
 
-  wake() {
-    for (const engine of this.#engines.values()) engine.wake()
+  wake(id?: string) {
+    if (id !== undefined) this.#engines.get(id)?.wake()
+    else for (const engine of this.#engines.values()) engine.wake()
   }
 
   forget(id: string) {
@@ -189,13 +169,13 @@ export class UploadHub {
   }
 
   stateOf(id: string): DesktopUploadState {
-    return { items: this.#engines.get(id)?.state() ?? [] }
+    return { items: this.#engines.get(id)?.state() ?? [], canCancelBatchItem: true, canUploadSelections: true }
   }
 
   #push() {
     const remote = this.#options.remote()
     if (!remote || remote.contents.isDestroyed()) return
-    remote.contents.send(DESKTOP_UPLOAD_CHANNELS.changed, this.stateOf(remote.id))
+    remote.contents.send(uploadChannels(this.#options.local === true).changed, this.stateOf(remote.id))
   }
 
   trayItems(): MenuItemConstructorOptions[] {
@@ -211,7 +191,7 @@ export class UploadHub {
     if (!pending && !failed) return []
     const open = () => {
       this.#options.show()
-      this.#options.remote()?.contents.send(DESKTOP_UPLOAD_CHANNELS.openPanel)
+      this.#options.remote()?.contents.send(uploadChannels(this.#options.local === true).openPanel)
     }
     return [
       ...(pending ? [{ label: copy.trayUploading(total - pending, total), click: open }] : []),
@@ -237,7 +217,7 @@ export class UploadHub {
   }
 
   #register() {
-    const C = DESKTOP_UPLOAD_CHANNELS
+    const C = uploadChannels(this.#options.local === true)
     const handle = (channel: string, run: (id: string, ...args: unknown[]) => unknown) => {
       ipcMain.handle(channel, (event, ...args) => run(this.#sender(event), ...args))
     }
@@ -251,13 +231,10 @@ export class UploadHub {
     handle(C.reselect, (id, itemId) => this.#reselect(id, itemId))
   }
 
-  unregister() {
-    for (const channel of Object.values(DESKTOP_UPLOAD_CHANNELS)) ipcMain.removeHandler(channel)
-  }
-
   async #add(id: string, rawEntries: unknown, rawTarget: unknown): Promise<DesktopUploadReply> {
-    const target = parseUploadTarget(rawTarget)
     const entries = parseAddEntries(rawEntries)
+    const target = parseUploadBatchTarget(rawTarget, entries?.length ?? 0)
+    if (target === 'old-page') return { ok: false, error: copyOf(UPLOAD_SELECTION_COPY).oldPage }
     if (!target || !entries) return { ok: false, error: copyOf(desktopUploadsCopy).filesOnly }
     for (const entry of entries) {
       const spooling = entry.spool ? this.#spooling.get(entry.spool) : undefined
@@ -327,8 +304,20 @@ export class UploadHub {
   async #act(id: string, action: unknown, rawRef: unknown) {
     const ref = parseRef(rawRef)
     const actions: DesktopUploadAction[] = ['pause', 'resume', 'cancel', 'retry', 'restart']
+    if (action === 'cancel' && (!ref || 'item' in ref)) {
+      const window = this.#options.window()
+      if (window && !this.#warningAboutCancel) {
+        this.#warningAboutCancel = true
+        try {
+          await dialog.showMessageBox(window, { type: 'warning', message: copyOf(desktopUploadsCopy).oldCancel })
+        } finally {
+          this.#warningAboutCancel = false
+        }
+      }
+      return 'unsupported'
+    }
     if (!ref || !actions.includes(action as DesktopUploadAction)) return
-    await this.#engine(id).act(action as DesktopUploadAction, ref)
+    return this.#engine(id).act(action as DesktopUploadAction, ref)
   }
 
   async #reselect(id: string, itemId: unknown) {

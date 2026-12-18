@@ -92,6 +92,7 @@ export class ProviderRegistry {
         checkedAt: known?.checkedAt ?? this.#now(),
         advisory: null,
         enabled: false,
+        ...(provider.codexTestLogin ? { codexTestLogin: true } : {}),
         problem: disabledProblem(provider.id),
         update,
       }

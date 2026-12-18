@@ -2,7 +2,7 @@ import type { Server } from 'node:http'
 import type { Socket } from 'node:net'
 import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os'
 import { copyOf } from '@dfs/contracts'
-import { directAddressKind } from '@dfs/contracts/desktop'
+import { directAddressKind, isClientUserAgent } from '@dfs/contracts/desktop'
 import { listenerCopy } from './copy/listener.ts'
 
 export const LOCAL_HOST = '127.0.0.1'
@@ -40,11 +40,17 @@ export function isLoopbackRequest(socket: Pick<Socket, 'remoteAddress'>) {
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 const FORWARDED_HEADERS = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'tailscale-user-login']
 
-export function isHostRequest(req: { socket: Pick<Socket, 'remoteAddress'>; headers: NodeJS.Dict<string | string[]> }) {
+export function isHostRequest(req: {
+  socket: Pick<Socket, 'remoteAddress' | 'localAddress'>
+  headers: NodeJS.Dict<string | string[]>
+}) {
   if (!isLoopbackRequest(req.socket)) return false
+  const agent = req.headers['user-agent']
+  if (isClientUserAgent(Array.isArray(agent) ? agent.join(' ') : agent)) return false
   if (FORWARDED_HEADERS.some((name) => req.headers[name] !== undefined)) return false
   const host = typeof req.headers.host === 'string' ? req.headers.host.toLowerCase() : ''
-  return LOOPBACK_HOSTS.has(host.replace(/:\d+$/, ''))
+  const name = host.replace(/:\d+$/, '')
+  return LOOPBACK_HOSTS.has(name) || (name === req.socket.localAddress && directAddressKind(name) === 'loopback')
 }
 
 function listenOn(server: Server, port: number, host: string) {
@@ -67,18 +73,22 @@ export interface ConsoleListenerOptions {
   server: Server
   port: number
   interfaces?: Interfaces
+  localHost?: string
 }
 
 export class ConsoleListener {
   readonly #server: Server
   readonly #port: number
   readonly #interfaces: Interfaces
-  #host = LOCAL_HOST
+  readonly #localHost: string
+  #host: string
   #state: LanState = { kind: 'off' }
   #queue: Promise<void> = Promise.resolve()
   readonly #listeners = new Set<() => void>()
 
-  constructor({ server, port, interfaces = networkInterfaces }: ConsoleListenerOptions) {
+  constructor({ server, port, interfaces = networkInterfaces, localHost = LOCAL_HOST }: ConsoleListenerOptions) {
+    this.#localHost = localHost
+    this.#host = localHost
     this.#server = server
     this.#port = port
     this.#interfaces = interfaces
@@ -106,7 +116,7 @@ export class ConsoleListener {
 
   async start(lan: boolean) {
     if (!lan) {
-      await listenOn(this.#server, this.#port, LOCAL_HOST)
+      await listenOn(this.#server, this.#port, this.#localHost)
       return
     }
     try {
@@ -115,7 +125,7 @@ export class ConsoleListener {
       this.#set({ kind: 'on' })
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') throw error
-      await listenOn(this.#server, this.#port, LOCAL_HOST)
+      await listenOn(this.#server, this.#port, this.#localHost)
       this.#set({ kind: 'problem', message: this.#failure(error as Error) })
     }
   }
@@ -126,7 +136,7 @@ export class ConsoleListener {
   }
 
   async #switch(lan: boolean) {
-    const target = lan ? LAN_HOST : LOCAL_HOST
+    const target = lan ? LAN_HOST : this.#localHost
     if (target === this.#host) {
       if (lan) this.#set({ kind: 'on' })
       return
@@ -137,10 +147,10 @@ export class ConsoleListener {
       this.#host = target
       this.#set(lan ? { kind: 'on' } : { kind: 'off' })
     } catch (error) {
-      await listenOn(this.#server, this.#port, LOCAL_HOST).catch((again: Error) => {
-        console.error(copyOf(listenerCopy).relistenFailed(LOCAL_HOST, this.#port, again.message))
+      await listenOn(this.#server, this.#port, this.#localHost).catch((again: Error) => {
+        console.error(copyOf(listenerCopy).relistenFailed(this.#localHost, this.#port, again.message))
       })
-      this.#host = LOCAL_HOST
+      this.#host = this.#localHost
       this.#set(lan ? { kind: 'problem', message: this.#failure(error as Error) } : { kind: 'off' })
     }
   }

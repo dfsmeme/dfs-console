@@ -13,10 +13,6 @@ export const EDITION_NAMES: Record<Edition, LocalizedText> = {
   release: bothOf(launchCopy, 'release'),
 }
 
-export const DEFAULT_PORT = 9010
-
-export const LOCKED_EXIT_CODE = 3
-
 type Env = Record<string, string | undefined>
 
 export interface DesktopManifest {
@@ -62,15 +58,6 @@ export function serverLayout(options: {
   return { edition, serverDir, entry: join(serverDir, serverEntry(edition)) }
 }
 
-export function dataDirOf(env: Env, home: string) {
-  return env.DFS_CONSOLE_HOME ? resolve(env.DFS_CONSOLE_HOME) : join(home, '.dfs-console')
-}
-
-export function portOf(env: Env) {
-  const port = Number(env.PORT ?? DEFAULT_PORT)
-  return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT
-}
-
 export function mergePath(...paths: (string | null | undefined)[]) {
   const seen = new Set<string>()
   for (const path of paths) {
@@ -83,6 +70,22 @@ export const QUIT_FLAG = '--quit'
 
 export function isQuitRequest(argv: readonly string[]) {
   return argv.includes(QUIT_FLAG)
+}
+
+export interface ShellLock {
+  requestSingleInstanceLock(): boolean
+  releaseSingleInstanceLock(): void
+}
+
+export function takeShellLock(lock: ShellLock, argv: readonly string[]) {
+  if (!lock.requestSingleInstanceLock()) return false
+  if (!isQuitRequest(argv)) return true
+  lock.releaseSingleInstanceLock()
+  return false
+}
+
+export function ownedInstance(launchId: string, workspace: { launchId?: string; instanceId?: string }) {
+  return launchId === workspace.launchId ? (workspace.instanceId ?? null) : null
 }
 
 export function serverEnv(env: Env, path: string): Env {
@@ -102,12 +105,10 @@ export function busyLabel(busy: Busy) {
   return parts.join(comma())
 }
 
-export function quitWarning(busy: Busy) {
-  if (!busy.running) return null
-  return copyOf(launchCopy).quitBusy(busy.running)
-}
-
-export function crashMessage(code: number | null, signal: string | null, logFile: string) {
-  const how = signal ? copyOf(launchCopy).bySignal(signal) : copyOf(launchCopy).exited(code)
-  return copyOf(launchCopy).crashed(how, logFile)
+export function quitWarning(busy: Busy, uploads = 0) {
+  const lines = [
+    busy.running ? copyOf(launchCopy).quitBusy(busy.running) : null,
+    uploads ? copyOf(launchCopy).quitUploads(uploads) : null,
+  ].filter(Boolean)
+  return lines.length ? lines.join('\n') : null
 }

@@ -5,7 +5,7 @@ import type { AssetDetail } from '../../../shared/api'
 import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-off'
 
 const NOT_IN_PROJECT = () => handOffAgentText.zh.notInProject
-const TOOL_NOTE = () => handOffAgentText.zh.toolNote
+const SAY = () => handOffAgentText.zh
 
 const ID = AssetId.parse('ast_01JD0000000000000000000000')
 const P4 = ProjectId.parse('prj_01JD0000000000000000000004')
@@ -46,7 +46,7 @@ function asset(extra: Partial<AssetDetail> = {}): AssetDetail {
 }
 
 describe('把素材交给助手', () => {
-  it('卡片写名字、ID、种类、时长、大小、在哪个项目传的，写明按 ID 用两个工具', () => {
+  it('卡片写名字、ID、种类、时长、大小、在哪个项目传的，录音按插件和工具名写怎么读', () => {
     const card = assetHandoff(asset(), P4)
     expect(card.title).toBe('素材 · 录音 (0042).wav')
     expect(card.handoff).toBe(`asset-${ID}`)
@@ -58,8 +58,32 @@ describe('把素材交给助手', () => {
       '- 大小：130 MB',
       '- 在哪个项目传的：004 口播',
       `- ${NOT_IN_PROJECT()}`,
-      TOOL_NOTE(),
+      SAY().readSpeech,
+      SAY().readFile,
+      SAY().readDetail,
+      SAY().readUse,
+      SAY().readById,
     ])
+    expect(card.text).toContain('`assets/transcribe_asset`')
+    expect(card.text).not.toContain('look_at_asset')
+  })
+
+  it('有声音的视频能转写也能看画面，没声音的视频、图片只看画面', () => {
+    const voiced = assetHandoff(
+      asset({ media: 'video', kind: 'screen', info: { audioCodec: 'aac' } as AssetDetail['info'] }),
+      P4,
+    ).text
+    expect(voiced).toContain(SAY().readSpeech)
+    expect(voiced).toContain(SAY().readLook)
+    const silent = assetHandoff(
+      asset({ media: 'video', kind: 'screen', info: { audioCodec: null } as AssetDetail['info'] }),
+      P4,
+    ).text
+    expect(silent).not.toContain(SAY().readSpeech)
+    expect(silent).toContain(SAY().readLook)
+    const image = assetHandoff(asset({ media: 'image', kind: 'image' }), P4).text
+    expect(image).not.toContain(SAY().readSpeech)
+    expect(image).toContain(SAY().readLook)
   })
 
   it('在这个项目的清单里时写出每一处路径，别的项目用着的不算', () => {

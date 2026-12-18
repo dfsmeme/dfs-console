@@ -107,6 +107,14 @@ export function fitHead(head: string, width: number, measure: (text: string) => 
   return chars.slice(0, low).join('') + ELLIPSIS
 }
 
+export function fitName(head: string, tail: string, width: number, measure: (text: string) => number) {
+  const room = width - measure(tail)
+  if (measure(head) <= room + 0.5) return { head, tail }
+  const lead = [...head][0]
+  if (lead !== undefined && room >= measure(lead + ELLIPSIS)) return { head: fitHead(head, room, measure), tail }
+  return { head: fitHead(head + tail, width, measure), tail: '' }
+}
+
 export function tabDetail(tab: string, label: string) {
   const key = tabRefOf(tab)?.key
   return key && key !== label ? key : null
@@ -521,4 +529,10 @@ export function renameKeyedTabs(state: PanelState, window: string, from: string,
     }
   }
   return settle(tabs, renamed.get(state.active) ?? state.active, Object.keys(labels).length ? labels : undefined)
+}
+
+export function pinTabs(state: PanelState, pinned: readonly string[]): PanelState {
+  const front = pinned.filter((tab) => state.tabs.includes(tab))
+  const tabs = [...front, ...state.tabs.filter((tab) => !front.includes(tab))]
+  return tabs.every((tab, index) => tab === state.tabs[index]) ? state : { ...state, tabs }
 }

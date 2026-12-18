@@ -6,6 +6,7 @@ import {
   AssetRefsRequest,
   AssetSummary,
   assetFileName,
+  assetIdsIn,
   defaultAssetPath,
   isAssetPath,
   isReferencePath,
@@ -105,4 +106,10 @@ describe('素材放进项目', () => {
     expect(AddProjectAssetRequest.safeParse({ assetId }).success).toBe(true)
     expect(AddProjectAssetRequest.safeParse({ assetId, path: '../x.mov' }).success).toBe(false)
   })
+})
+
+it('assetIdsIn skips IDs that belong to another machine', () => {
+  const local = 'ast_01JABCDEFGHJKMNPQRSTVWXYZ0'
+  const other = 'ast_01JZZZZZZZZZZZZZZZZZZZZZZ1'
+  expect(assetIdsIn(`素材 ID：${local}，另一台的：remote~peer_x~${other}`)).toEqual([local])
 })

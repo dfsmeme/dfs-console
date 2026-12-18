@@ -98,7 +98,13 @@ async function onStale() {
 let maintenanceToast: { reason: MaintenanceView['reason']; toastId: string } | null = null
 
 export function maintenanceTitle(reason: MaintenanceView['reason']) {
-  return reason === 'verify' ? copyOf(buildUpdateCopy).verifying : copyOf(buildUpdateCopy).maintenance
+  if (reason === 'verify') return copyOf(buildUpdateCopy).verifying
+  if (reason === 'stop') return copyOf(buildUpdateCopy).stopping
+  return copyOf(buildUpdateCopy).maintenance
+}
+
+export function closeMaintenanceToast() {
+  showMaintenance(null)
 }
 
 function showMaintenance(view: MaintenanceView | null) {
@@ -150,6 +156,9 @@ export function useBuildUpdate() {
       void onStale()
       return
     }
-    if (event.build !== null && isNewBuild(pageBuildOf(document), event.build)) showNewer(event.build)
+    if (event.build !== null && isNewBuild(pageBuildOf(document), event.build)) {
+      if (import.meta.env.MODE === 'dfs-development') void onStale()
+      else showNewer(event.build)
+    }
   })
 }

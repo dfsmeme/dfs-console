@@ -189,8 +189,7 @@ code,
 }
 
 .button:focus-visible,
-.input:focus-visible,
-.link-button:focus-visible {
+.input:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
@@ -234,18 +233,6 @@ code,
 .button:disabled {
   opacity: 0.6;
   cursor: default;
-}
-
-.link-button {
-  border: none;
-  background: none;
-  padding: 0;
-  color: var(--foreground);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--ring);
-  cursor: pointer;
-  font-size: inherit;
 }
 
 .input {
@@ -335,6 +322,31 @@ code,
   background: color-mix(in srgb, var(--muted) 70%, transparent);
 }
 
+.row:has(.host-version) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.row:has(.host-version) :is(.address, .host-version, .status) {
+  grid-column: 1;
+}
+
+.host-version,
+.footer.dev {
+  overflow-wrap: anywhere;
+}
+
+.host-version {
+  font: 12.5px var(--font-mono);
+}
+
+[data-sync="running"] {
+  color: var(--success-foreground);
+}
+
+[data-sync="failed"] {
+  color: var(--destructive-foreground);
+}
+
 @media (max-width: 1280px) {
   .row {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -392,6 +404,11 @@ code,
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+}
+
+.row:has(.host-version) .actions {
+  grid-column: 2;
+  grid-row: 1 / span 4;
 }
 
 .rename {
@@ -605,82 +622,6 @@ code,
   .spin {
     animation: none;
   }
-}
-
-.choose {
-  width: 100%;
-  max-width: 1080px;
-}
-
-.choose-head {
-  text-align: center;
-  margin-bottom: 28px;
-}
-
-.choose-head h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.choices {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-@media (max-width: 760px) {
-  .choices {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: var(--shadow);
-}
-
-.choice h2 {
-  margin: 4px 0 0;
-  font-size: 16px;
-}
-
-.choice p {
-  margin: 0 0 6px;
-  color: var(--muted-foreground);
-}
-
-.choice .button {
-  align-self: flex-start;
-  margin-top: auto;
-}
-
-.choice-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--muted);
-  border: 1px solid var(--border);
-}
-
-.choice-icon > svg {
-  width: 20px;
-  height: 20px;
-}
-
-.choose-foot {
-  margin-top: 20px;
-  text-align: center;
-  color: var(--muted-foreground);
-  font-size: 12.5px;
 }
 
 .stack {

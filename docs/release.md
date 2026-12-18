@@ -1,25 +1,40 @@
 # 发布流程
 
-发布版（`decisions/0057`）放在公开仓库 `dfsmeme/dfs-console` 的 GitHub Releases。公开仓库是一份新的干净历史，代码从私有仓库导出过去（见"公开仓库"）。负责人的自用版不走这里：从源码打服务包，经本机的自用通道换上（见"自用通道"）。
+[合入 main](../AGENTS.md#验证与合并) 只更新源码。发版把签好的产物交到指定通道，部署才把目标主机换到该构建。分别按授权执行，发到已开启自动安装的通道也可能触发后续部署。
+
+| 用途 | 清单与签名格式 | 从哪里取、信哪把钥匙 |
+|---|---|---|
+| [公开桌面版](#公开桌面版) | `update-v1.json` · `dfs-console-update-v1` | 公开仓库 GitHub Releases 的 latest 直链，桌面公钥，只有桌面安装包 |
+| [自用常驻服务](#自用通道) | `server-v1.json` · `dfs-console-server-v1` | 主机本地目录，自用公钥，限自用服务包 |
+| [试用](#试用包) | `trial-v1.json` · `dfs-console-trial-v1` | 离线 `.dfs-trial` 文件，桌面公钥，限发布版服务包 |
+
+格式参与签名，三种清单互不通用。以下 `pnpm release-manifest`、`pnpm stage` 和假发布站命令在 `desktop/` 运行。其余 pnpm 命令从仓库根运行，服务包脚本由根目录转到 `desktop/`，路径参数用绝对路径。主机命令 `dfs-console` 指目标安装的 `<程序目录>/current/bin/dfs-console`（Linux），先核对命令指向和 `<程序目录>/install.json`。
+
+## 发布前
+
+- 对准已验证的 main 提交、构建版本、目标平台和通道。打包前查 `git status`，打包后核对提交号和产物。服务包输出放仓库外的新目录，`--out` 不改变内部暂存目录 `desktop/build/stage-server/`，同一工作区串行打包。
+- 对照上一版检查工作台和插件的库迁移、额外权限、可否回退。涉及迁移时在[隔离副本](../console/AGENTS.md#需要工作台数据副本时)验证备份、迁移、重新打开和失败恢复。上线前先为工作台和插件的库做一致备份，核对备份可恢复、可用空间充足。工作台及插件的库快照不含视频工程和外部存储，受影响内容另行备份。
+- 签名时按风险加 `--migration "<迁移风险说明>"`。不可逆再加 `--irreversible`，需手动迁移再加 `--manual-migration`，两者都要求有迁移说明。额外权限用 `--permission "<权限说明>"`。仅写迁移说明会提示风险。不可逆、手动迁移或额外权限会阻止自动安装，要求显式确认。适用于 `release-manifest sign`、`publish:server` 和 `publish:server trial`。
 
 ## 版本号
 
-- `vX.Y.Z`，tag 和 `desktop/package.json` 的 `version` 一致；CI 打包时用 tag 的版本（`pnpm stage --version`）
+- `vX.Y.Z`，tag 和 `desktop/package.json` 的 `version` 一致；CI 打包时传 `--version vX.Y.Z`，脚本去掉前缀 `v`
 - 只发正式版：草稿、预发布不在 `releases/latest` 里，装好的程序查不到
 
-## 步骤
+## 公开桌面版
 
-1. 私有仓库的 main 上 `pnpm lint`、`typecheck`、`build`、`test` 都过；改了库的结构的，用上一版的真实库试一次迁移（备份、迁移、再打开）
-2. 改 `desktop/package.json` 的 `version`，`pnpm notices` 重新生成第三方声明，一起提交到私有仓库的 main
-3. `pnpm export:public --out <公开仓库的本机目录>`：扫描过了才在公开仓库里提交；负责人看过这个提交，推送公开仓库的 main，再在公开仓库打 tag `vX.Y.Z`、推 tag。只打轻量 tag（`git tag vX.Y.Z`）：带注释的 tag 会记下打 tag 的人的邮箱
-4. CI（`.github/workflows/release.yml`）：Linux x64 跑全部检查；Linux x64、macOS arm64、macOS x64、Windows x64 各打发布版（`stage --edition release` 和 `package`；Windows 在 Linux 机器上交叉打，`package` 在 `electronuserland/builder:wine` 镜像里跑），mac 查本机签名（`codesign` 显示 `Signature=adhoc`）；汇总后算 `SHA256SUMS.txt`，建草稿 Release，传齐安装包和 `SHA256SUMS.txt`，正文用 `.github/release-notes.md`。CI 不碰签名私钥
+1. 改 `desktop/package.json` 的 `version`，在根目录 `pnpm notices` 重新生成第三方声明，一起提交到私有仓库的 main
+2. 在待发布提交上核对 `pnpm lint`、`pnpm typecheck`、`pnpm build`、`pnpm test` 和[发布前检查](#发布前)结果
+3. 按[公开仓库](#公开仓库)的检查和审阅要求运行 `pnpm export:public --out <公开仓库的本机目录>`，核对导出提交后按授权推送公开仓库的 main，再在公开仓库打 tag `vX.Y.Z`、推 tag。只打轻量 tag（`git tag vX.Y.Z`）：带注释的 tag 会记下打 tag 的人的邮箱
+4. CI（`.github/workflows/release.yml`）：Linux x64 跑 lint、类型检查和测试；Linux x64、macOS arm64、macOS x64、Windows x64 各打发布版（`stage --edition release` 和 `package`；Windows 在 Linux 机器上交叉打，`package` 在 `electronuserland/builder:wine` 镜像里跑），mac 查本机签名（`codesign` 显示 `Signature=adhoc`）；汇总后算 `SHA256SUMS.txt`，建草稿 Release，传齐安装包和 `SHA256SUMS.txt`，正文用 `.github/release-notes.md`。CI 不碰签名私钥
 5. 负责人在草稿里写"改了什么"（托盘和设置页"更新"显示的就是这一段，签进清单后就定了；签完再改正文要重签）
 6. 在持有私钥的那台电脑上（`desktop/` 目录，`DFS_UPDATE_SIGNING_KEY` 指着私钥文件）：
-   - `pnpm release-manifest sign --tag vX.Y.Z`（迁移数据有风险的加 `--migration "<一句说明>"`；迁移不可逆再加 `--irreversible`、要手动迁移加 `--manual-migration`，换新版要额外权限的加 `--permission "<一句说明>"`：这三种装好的程序不自动装，等用户确认）：下载草稿里的每个安装包，自己算大小和 sha256，和发布页写的大小、`SHA256SUMS.txt` 逐个对（多一行、少一行、对不上都停）；正文里没有签名公钥指纹的加一行；序号接着公开清单的加一；签好 `update-v1.json` 传到草稿，再下载回来用 `desktop/update-keys.json` 的公钥验签、逐个核对安装包
+   - 按[发布页清单](#发布页上要有的)核对平台是否齐全。运行 `pnpm release-manifest sign --tag vX.Y.Z`（按风险带上面的参数）。下载草稿中识别出的安装包，逐个核对大小、sha256 和 `SHA256SUMS.txt`，补齐正文中的公钥指纹。序号默认接着公开清单加一。上传签好的 `update-v1.json` 后，用 `desktop/update-keys.json` 回读验签，对照本地核算的包名、大小和哈希
    - 下载 AppImage、一个 dmg 和 Windows 的 exe 能打开的打开试一次（没有 Windows 机器时请有的人试）
    - `pnpm release-manifest publish --tag vX.Y.Z`：再回读验一次（清单、发布页的大小、`SHA256SUMS.txt` 三边对上）才发布
-   - `pnpm release-manifest smoke --tag vX.Y.Z`：读公开直链，验签、版本对，每个安装包的固定地址能下、大小对
-   任何一步不过就停、不发布，查清楚再从头签（序号照样往上加）
+   - `pnpm release-manifest smoke --tag vX.Y.Z` 检查公开直链、签名、版本和各包固定地址的可达性与大小，不重新下载整包计算哈希
+
+发布前失败就停在草稿，查明原因、修正后重新签验。草稿重签默认仍以公开序号为基准。发布或续签后烟测失败时先核实发布页和直链实际内容，暂停分发，排除缓存或网络问题后复测。已发布的坏包用新版本修正。桌面自动安装失败看 `<数据目录>/logs/desktop.log`，新版核验通过才清理 `.previous`。主机数据不兼容时保留现场，按[退回旧版本](../README.md#退回旧版本)处理，另核对插件库。
 
 ## 发布页上要有的
 
@@ -40,7 +55,7 @@
 
 - 离线的 Ed25519 密钥。私钥放在持有它的那台电脑上、仓库外、只有本人能读的文件里（`chmod 600`，签名命令见到别人能读就不签），另有备份；不进仓库、安装包、CI 和日志。签名、续签命令从 `--key` 或 `DFS_UPDATE_SIGNING_KEY` 读路径，私钥用口令加密的，口令放 `DFS_UPDATE_SIGNING_PASSPHRASE`
 - 生成：`pnpm release-manifest keygen --out <私钥文件>`（有口令时先设 `DFS_UPDATE_SIGNING_PASSPHRASE`）：私钥只写进文件、不覆盖已有的，屏幕上只打印公钥和指纹。公钥加进 `desktop/update-keys.json`（`{"keys":[{"publicKey":"…","fingerprint":"…"}]}`），指纹写进下面的"指纹"
-- 发布版暂存时 `update-keys.json` 里没有公钥就失败；`pnpm stage --update-key <公钥文件>` 换成测试公钥，只给测试用
+- 发布版暂存时 `update-keys.json` 里没有公钥就失败；`pnpm stage --edition release --update-key <公钥文件>` 换成测试公钥，只给测试用
 - 测试一律用临时测试密钥，放临时目录，用完删掉
 
 ## 指纹
@@ -51,25 +66,29 @@
 
 ## 续签
 
-清单签发后 60 天过期。过期后装好的程序写"清单过期"，不下新包（之前验过的照旧能装）。
+三种清单有效期均为 60 天。公开桌面和自用通道的 `status` 只读验签，显示版本、序号和到期时间，不用私钥。退出码 0 正常，1 剩余不足 14 天或已过期，2 读取或验签失败。查版拒绝过期清单，先核对时钟。上次验过的结果和已核对的包仍可能可用。
 
-- 查：`pnpm release-manifest status`：只读公开直链、验签，打印还剩几天；不到 14 天退出码 1，读不到、验不过退出码 2。不碰私钥，谁都能跑
-- 续签：不到 14 天还没发新版时，在持有私钥的那台电脑上 `pnpm release-manifest renew --tag v<最新版>`：同一个版本、序号加一、新的签发时间和有效期，换掉发布页上的 `update-v1.json`，回读验签，再跑一遍烟测。只续签最新版；换文件的几秒里直链可能 404，装好的程序当一次普通失败
+| 目标 | 检查 | 没有新版且临近到期时，在签名机续签 |
+|---|---|---|
+| 公开桌面版 | `pnpm release-manifest status` | `pnpm release-manifest renew --tag vX.Y.Z`，只续已发布的最新版，替换清单、回读并自动烟测。替换期间直链可能短暂 404 |
+| 自用通道 | `pnpm publish:server status` | `pnpm publish:server renew`，同包续签，回读验签并核对包后替换清单。自定义通道两条命令都带 `--channel <目录>` |
 
-## 换钥
+续签保持版本和包不变，序号递增，更新签发和过期时间。再用对应的 `status` 核对，验签失败先查公钥、通道和文件来源。试用包没有独立的 `status` 或 `renew`，过期重新签发并交付。
+
+## 桌面版换钥
 
 - 换新钥：先发一版程序，`update-keys.json` 里新旧两把公钥都有；这期间的清单用两把私钥都签（`--key` 给两次，`signatures` 里两项）；大多数人升上来以后，去掉旧公钥再发一版，旧私钥销毁
 - 私钥丢了或泄露：没法让装好的程序自己换钥。发一版带新公钥的程序（用还能用的旧钥签，泄露的就只能请用户手动下载），在发布页、README 写明，旧公钥从 `update-keys.json` 删掉
 
 ## 测试发版脚本
 
-在本机假发布站上跑，不碰公开仓库的 Release：`node scripts/serve-fake-release.ts --root <目录> --port <端口>` 起假站（目录里 `download/<tag>/` 放文件，`<tag>.json` 写 `{"draft":true,"body":"…"}`；`faults.json` 让某类地址回指定的状态码），发版命令加 `--site <目录> --feed http://127.0.0.1:<端口>/<o>/<r>/releases/latest/download/update-v1.json --public-key <测试公钥文件> --key <测试私钥文件>`。
+在 `desktop/` 用临时密钥和本机假发布站，不碰公开仓库的 Release。`node scripts/serve-fake-release.ts --root <目录> --port <端口>` 起假站（目录里 `download/<tag>/` 放文件，`<tag>.json` 写 `{"draft":true,"body":"…"}`；`faults.json` 让某类地址回指定的状态码），发版命令加 `--site <目录> --feed http://127.0.0.1:<端口>/<o>/<r>/releases/latest/download/update-v1.json --public-key <测试公钥文件> --key <测试私钥文件>`。
 
 ## 公开仓库
 
 私有仓库留着全部历史（里面有私人邮箱、本机路径、真实项目的内容），公开仓库不是它的镜像，每次同步是一个新提交（0134）。
 
-- `pnpm export:public --out <目录>`：把私有仓库 main 的树（只取提交了的，工作区的改动不带）拷到临时目录，去掉 `scripts/public/rules.txt` 的 `[exclude]`，跑发布前扫描，再比对 `THIRD_PARTY_NOTICES.md` 和现在的依赖；都过了才把目录换成这份树、提交一个新提交，第一次就是根提交。不推送
+- 先核对目标确为干净的公开仓库 main，备好需保留的未跟踪或忽略文件，导出会替换 `.git` 以外的内容。`pnpm export:public --out <目录>` 把私有仓库 main 的树（只取提交了的，工作区的改动不带）拷到临时目录，去掉 `scripts/public/rules.txt` 的 `[exclude]`，跑发布前扫描，再比对 `THIRD_PARTY_NOTICES.md` 和现在的依赖；都过了才把目录换成这份树、提交一个新提交，第一次就是根提交。不推送
 - 只扫不提交：`pnpm export:public --dry-run`；单扫一个目录：`node scripts/public/scan.ts <目录>`
 - 提交作者写 `tim`，邮箱是负责人 GitHub 账号的 noreply 地址（`gh api user` 只取 id 和 login，拼成 `<id>+<login>@users.noreply.github.com`）；提交信息只写私有仓库的提交号。公开仓库的本机目录里用 `git config --local` 设好同样的 `user.name` 和 noreply 的 `user.email`，在那里手动提交或打 tag 也不会用到本机的私人邮箱；目录没了就用 `gh repo clone` 拉回来，别让导出从根提交重来
 - 扫描查：负责人用过的邮箱（从私有仓库的 git 配置和提交记录里取，按哈希比，不写出明文）、`/home/<名字>`、`/Users/<名字>` 这类用户目录（`[placeholders]` 里的假名字除外）、真实项目的名字（`scripts/public/private-words.txt`，只在私有仓库）、图片视频音频（`[media]` 里的除外）、密钥形状的长串、`.env`。扫到写明文件、行、哪一类，不打印命中的值，什么都不改就停
@@ -79,19 +98,46 @@
 
 ## 自用通道
 
-负责人的常驻主机（`decisions/0066`）从本机的一个目录收新版，不走 GitHub（`decisions/0057` 的"负责人这台"）。
+[自用常驻主机](decisions/0066-resident-server-package.md) 从本机目录收新版。下面按 Linux x64 说明。通道放在仓库和数据目录外，含 `server-v1.json` 和 `packages/`（本次和上一份包）。发包命令默认用 `~/.local/share/dfs-console-channel/`，核对安装记录的 `channel`，不同则给发包、查询和续签命令都传 `--channel "<通道目录>"`。主机查版从安装记录取路径。
 
-- 位置：`~/.local/share/dfs-console-channel/`，在仓库外、不在 `~/.dfs-console` 里；里面是签好的 `server-v1.json` 和 `packages/` 下的服务包（只留最新的和上一个）。装服务包时 `--channel` 能换目录，记在 `install.json`
-- 清单：格式 `dfs-console-server-v1`，和发布版的 `update-v1.json` 互不认（签名里带着格式名）；序号、60 天有效期、只增不减的版本（版本号加构建时间）和发布版一样。发布版的清单里没有服务包
-- 密钥：另一把 Ed25519，和发布版那把分开。私钥 `~/.config/dfs-console-release/server-signing.key`（目录 0700、文件 0600，见到别人能读就不签），不打印、不进仓库、包、日志和截图，备份负责人自己做；公钥写进 `desktop/server-keys.json`（不进公开仓库），打服务包时放进包里。主机只认包里这把公钥；包里没有公钥就不查
-- 生成：`pnpm publish:server keygen --out ~/.config/dfs-console-release/server-signing.key`：只打印公钥和指纹，把公钥加进 `desktop/server-keys.json` 再打包
-- 发：在 main 上 `pnpm stage:server`，再 `pnpm publish:server --package <服务包> --notes "<改了什么>"`（说明以 `-` 开头时写成 `--notes="- …"`）（迁移有风险的加 `--migration`，不可逆再加 `--irreversible`、要手动迁移加 `--manual-migration`，要额外权限的加 `--permission`：这几种主机不自动换，要在主机上 `dfs-console update --confirm`）。它先核对包里的版本、公钥和通道里的版本（不收更旧的、不收带 `.dirty` 的），拷包、核对大小和 sha256，签清单、回读验签、再核对一遍包，才换掉通道里的清单
-- 查：`pnpm publish:server status`（验签，打印版本和还剩几天，不到 14 天退出码 1）；主机上 `dfs-console update --check` 只读，说清认没认得通道、有没有新版
-- 续签：不到 14 天还没发新版时 `pnpm publish:server renew`：同一个包、序号加一
-- 换：主机每天查一次，查到就下载、核对；换要人点：主机上 `dfs-console update`，或已配对的设备在设置的"更新"里点"立即更新"；主机上 `dfs-console update --auto on` 打开自动安装后，维护时段里所有设备都闲着时自己换（要确认的版本不自动换）。换法见 `specs/console.md` 的"常驻主机换版"
-- 测试一律用临时目录当通道、临时密钥（`stage:server --server-key <测试公钥文件>`、`publish:server --channel <目录> --key <测试私钥>`）
+- 首次建通道用独立的 Ed25519 密钥。持有人在专用目录执行 `pnpm publish:server keygen --out <私钥文件>`，目录 0700、文件 0600。私钥默认 `~/.config/dfs-console-release/server-signing.key`，也能用 `--key` 或 `DFS_SERVER_SIGNING_KEY` 指定。单独备份，不打印或放进仓库、包、日志和截图。公钥加进私库的 `desktop/server-keys.json` 后打包。首次安装、包里没有公钥或丢失自用私钥时，按[服务包安装](../desktop/AGENTS.md#常驻服务包)装带可信公钥的包，核验后从同一包建立通道，此时 `dfs-console update --check` 应显示已是最新。旧密钥丢失时另建通道，保留旧通道供核对。
+- 测试用[隔离安装](../desktop/AGENTS.md#隔离安装服务包)和临时密钥，`stage:server` 加 `--server-key <测试公钥文件>`，`publish:server` 和续签显式传临时 `--channel`、`--key`，`status` 传临时 `--channel` 和 `--public-key <测试公钥文件>`（单行 base64）。
+
+### 发包与上线
+
+1. 完成[发布前检查](#发布前)。确认命令指向目标主机，先用 `dfs-console status` 核对当前构建、数据目录、端口、单元和自动安装设置。若开了自动安装，先核实维护时段和已有待装版本，避免在使用中部署。在仓库根按顺序执行以下命令，自定义通道和迁移参数按上文补齐。
+
+   ```bash
+   pnpm stage:server --out "<仓库外的新目录>"
+   pnpm publish:server --package "<刚生成的服务包绝对路径>" --notes="<改了什么>"
+   pnpm publish:server status
+   ```
+
+   默认打自用版，取 `dfs-console-server-<版本>+<构建>-linux-x64.tar.zst`。用 `--notes="…"` 可保留以 `-` 开头的说明，迁移和权限参数加在发包命令上。脚本核对包名、类别、版本、签名公钥和已有清单，默认拒绝 `.dirty` 和更旧的构建。拷包、核对大小和 sha256，签名、回读验签并复核包后才替换清单。核对输出中的构建、序号和有效期，失败先查原因，勿跳过校验或继续部署。[续签](#续签)不换包。
+
+2. 在主机运行 `dfs-console update --check`，确认认得通道且目标构建正确。它直接读取清单，参考 `<状态目录>/update-check.json` 的已见序号和摘要做防回放检查，不下载、不刷新服务缓存。`dfs-console update` 通过管理通道向服务取包，服务未运行时自行查、下。设置页和换版都可能复用查版结果，距上次请求不足 5 分钟可能仍显示旧结果，失败还可能保留上次有效包。未下载好时等复用期或冷却结束，再从设置页检查。已有待装包（`ready`，未标为失败版本）时，更新器会沿用它，过了 5 分钟也不一定读新清单。待装版本与目标不符就暂停部署，核实该包能否先装，勿删查版记录或反复重启。
+3. 查各设备的会话、排队和待批准任务、出片和上传，核实没有未保存编辑、在途写入或其他忙碌任务，确认可短暂断开。忙或无法确认就推迟。空闲后执行 `dfs-console update`。提示未下好时等下载校验完成再试。需确认的版本先落实备份、迁移和权限安排，再在主机用 `dfs-console update --confirm`。维护锁、空闲复查、库快照与换版核验见[常驻主机换版](specs/console.md#常驻主机换版0194)。
+4. **核验结果**。再跑 `dfs-console status`，核对版本加构建号、上次换版结果和当前运行状态，检查 `systemctl --user status <单元名>`、`journalctl --user -u <单元名>`、`<状态目录>/update.log` 和 `<数据目录>/logs/console.log`。用不带登录信息的请求检查 `http://127.0.0.1:<端口>/pair` 回 200、同地址 `/api/projects` 回 401。若已配置转发，核对原入口、目标端口、访问控制和设备重连。核对工作台及插件库能打开、迁移版本符合预期、原项目和会话可读。命令退出或单元活跃本身不能证明换版成功。
+
+自动安装默认关。主机用 `dfs-console update --auto on [--hour <开始整点>]` 开、`dfs-console update --auto off` 关。维护时段内按[自动安装的空闲条件](specs/console.md#常驻主机的自动安装0195)判断，忙则顺延。原因见服务日志和 `<状态目录>/maintenance.json`。
+
+### 服务包失败与恢复
+
+- 先查 `dfs-console status`、`<状态目录>/update.log` 和 `<状态目录>/update-switch.json`。换版中断会按事务记录续判，勿并发换版、删锁或改指向。换前的在线快照在 `<数据目录>/backups/update-<时间>-<编号>/`，`snapshot.json` 记库名和版本。核验成功后 `current` 指新版，`previous` 保留上一构建。它只保留程序，不能据此判断库能否降级。
+- 新版核验失败时，更新器停新版，比对旧服务停下时和当前各库的 `PRAGMA user_version`。原有库都在、两次版本可读且未升高，新增库可读且版本为 0，才自动换回旧程序并恢复原 `previous`。不会拿备份覆盖现库。成功上线后若另需撤回，优先用修正后的新构建，手动退回前须停写、备份并验证旧程序与所有现库兼容，不能直接改链重启。
+- 不兼容时 `current` 也会指回旧版，但只在本机 `http://127.0.0.1:<端口>/` 返回恢复页（503），不开库。按页上列的库、备份和日志定位问题。先停目标服务，保全现库及对应的 `-wal`、`-shm`、事务记录和日志。核对快照与受影响库，确认可能丢失快照后的写入且获准恢复后，才按一致的备份恢复所需库，勿混用遗留日志文件。备份不全、原版本不可读或无法确认兼容时保留现场，先解决数据问题。
+- 只有事务在 `recovery` 且库已处理好时才运行 `dfs-console update --leave-recovery`。它停服务重查同一兼容条件，仍不兼容就重启恢复页并报错。兼容才恢复原指向、完成回退、启动旧服务。按上面的上线核验复查旧版和数据。
+
+## 试用包
+
+[0200](stories/0200-trial-package-update.md) 的发布版服务包走离线文件。经授权后用桌面签名私钥（`--key` 或 `DFS_UPDATE_SIGNING_KEY`，口令同桌面版），测试时显式传临时密钥。
+
+1. `pnpm stage:server --edition release --out "<仓库外的新目录>"` 打包，内置 `desktop/update-keys.json` 的公钥，缺公钥就失败。测试改用 `--server-key <测试公钥文件>`。
+2. `pnpm publish:server trial --package "<发布版服务包绝对路径>" --out "<仓库外已有目录>"`，按需带 `--notes="…"` 和风险参数。输出 `dfs-console-<版本>+<构建>.dfs-trial`，也可指定以 `.dfs-trial` 结尾的新文件，不覆盖。签名公钥必须在包里。签好后回读 tar 内的 `trial-v1.json`（`channel: "trial"`，序号取签发时间的秒数）和 `packages/`，验签并核对大小及 sha256。
+3. **平台限制**。参数解析允许多个 `--package`，但 [readPackage](../desktop/scripts/server-channel.ts) 只接收 Linux x64，且[清单核验](../packages/updater/src/server-manifest.ts)拒绝重复平台与架构。目前用一份 Linux x64 包。Windows 的双击入口和 macOS 的命令入口均需对应平台的签名包，当前签发脚本无法产出。
+4. 在匹配的发布版服务上先核对备份和空闲，再用 `dfs-console update --from "<试用包>"`，需要时同命令加 `--confirm`。核验签名、平台、类别、序号和版本后仅安装更新的构建，已见记录在 `<状态目录>/trial-check.json`。核验和[失败恢复](#服务包失败与恢复)同上，不查自用通道。
 
 ## 不做
 
 - Apple 开发者账号的签名和公证、mac 自动更新（`decisions/0057`）；Windows 的代码签名、Windows 机器上的 CI
-- 增量更新、更新渠道
+- 增量更新、公开桌面版的多条更新渠道

@@ -22,6 +22,7 @@ describe('settingsSections', () => {
       ...UPDATES,
       'storage',
       'devices',
+      'remote',
       'about',
       'providers/claude',
       'providers/codex',
@@ -34,6 +35,51 @@ describe('settingsSections', () => {
   it('常驻服务声明了更新分区时自用版也画更新', () => {
     const sections = settingsSections({ sections: [{ id: 'updates', title: 'Updates', problem: null }], settings: [] })
     expect(sections.filter((section) => section.id === 'updates').map((section) => section.panel)).toEqual(['updates'])
+  })
+
+  it('本机服务只在当前请求能管理时才有，排在更新后面', () => {
+    expect(settingsSections(null).some((section) => section.id === 'local-service')).toBe(false)
+    const ids = settingsSections({
+      sections: [{ id: 'updates', title: 'Updates', problem: null }],
+      settings: [],
+      canManageLocalService: true,
+    }).map((section) => section.id)
+    expect(ids.slice(0, 5)).toEqual(['general', 'onboarding', 'updates', 'local-service', 'storage'])
+  })
+
+  it('本机服务还在问时直接打开它的地址写载入中，问完没有才说没有这个分区', () => {
+    const snapshot = { sections: [], settings: [] }
+    const base = { snapshot, settingsError: null, storageReady: true, storageError: null }
+    expect(
+      settingsSectionState({
+        ...base,
+        section: 'local-service',
+        sections: settingsSections(snapshot),
+        snapshot: null,
+      }).kind,
+    ).toBe('loading')
+    expect(
+      settingsSectionState({
+        ...base,
+        section: 'local-service',
+        snapshot: null,
+        settingsError: 'offline',
+        sections: settingsSections(null),
+      }).kind,
+    ).toBe('failed')
+    expect(
+      settingsSections({ ...snapshot, canManageLocalService: false }).some((entry) => entry.id === 'local-service'),
+    ).toBe(false)
+    expect(settingsSectionState({ ...base, section: 'local-service', sections: settingsSections(snapshot) }).kind).toBe(
+      'missing',
+    )
+    expect(
+      settingsSectionState({
+        ...base,
+        section: 'local-service',
+        sections: settingsSections({ ...snapshot, canManageLocalService: true }),
+      }).kind,
+    ).toBe('ready')
   })
 
   it('服务端多出来的分区按声明画，排在插件组里', () => {
@@ -51,6 +97,7 @@ describe('settingsSections', () => {
       ...UPDATES.map((id) => [id, 'updates', '工作台']),
       ['storage', 'storage', '工作台'],
       ['devices', 'devices', '工作台'],
+      ['remote', 'remote', '工作台'],
       ['about', 'about', '工作台'],
       ['providers/claude', 'provider', '助手'],
       ['providers/codex', 'provider', '助手'],
@@ -62,7 +109,7 @@ describe('settingsSections', () => {
     expect(sections.at(-1)?.problem).toBe('设置的声明读不出来')
     expect(sections.at(-1)?.icon).toBe('clapperboard')
     expect(groupSettingsSections(sections).map((group) => [group.id, group.heading, group.sections.length])).toEqual([
-      ['console', '工作台', 5 + UPDATES.length],
+      ['console', '工作台', 6 + UPDATES.length],
       ['providers', '助手', 5],
       ['plugins', '插件', 1],
     ])

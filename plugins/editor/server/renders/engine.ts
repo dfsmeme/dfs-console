@@ -1,5 +1,6 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { copyOf, ENGINE_NAMES, type EngineProject, engineDirLabel, HYPERFRAMES_ENTRY } from '@dfs/contracts'
 import { findExecutable } from '@dfs/contracts/process'
@@ -14,6 +15,22 @@ const EXACT = /^[\^~]?(\d+\.\d+\.\d+[\w.+-]*)$/
 export type HyperframesCommand =
   | { ok: true; command: string[]; label: string; downloads: boolean }
   | { ok: false; message: string }
+
+export type InstalledHyperframes =
+  | { ok: true; bin: string; packageDir: string; version: string | null; label: string }
+  | { ok: false; message: string }
+
+export interface RemoteToolchain {
+  ok: true
+  command: string[]
+  label: string
+  env: Record<string, string>
+  notes: string
+}
+
+export type BrowserFinder = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform, pinned: string | null) => string | null
+
+export type RemoteToolchainResult = RemoteToolchain | { ok: false; message: string }
 
 export type RemotionReady = { ok: true; layout: RepoLayout; version: string } | { ok: false; message: string }
 
@@ -86,6 +103,214 @@ export function hyperframesCommand(engineDir: string, env: NodeJS.ProcessEnv = p
     ok: false,
     message: copyOf(renderEngineCopy).noHf,
   }
+}
+
+function packageVersion(dir: string) {
+  const version = readJson(path.join(dir, 'package.json'))?.version
+  return typeof version === 'string' ? version : null
+}
+
+function packageBin(dir: string) {
+  const bin = readJson(path.join(dir, 'package.json'))?.bin
+  const file = typeof bin === 'string' ? bin : (bin as Record<string, unknown> | undefined)?.hyperframes
+  return typeof file === 'string' && existsSync(path.join(dir, file)) ? path.join(dir, file) : null
+}
+
+function homeOf(env: NodeJS.ProcessEnv) {
+  return env.HOME || env.USERPROFILE || homedir()
+}
+
+function npxCacheDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
+  if (env.npm_config_cache) return path.join(env.npm_config_cache, '_npx')
+  if (platform === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'npm-cache', '_npx')
+  return path.join(homeOf(env), '.npm', '_npx')
+}
+
+function listDir(dir: string) {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+function cachedHyperframes(version: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
+  const root = npxCacheDir(env, platform)
+  for (const entry of listDir(root)) {
+    const dir = path.join(root, entry, 'node_modules', 'hyperframes')
+    if (packageVersion(dir) !== version) continue
+    const bin = packageBin(dir)
+    if (bin) return { dir, bin }
+  }
+  return null
+}
+
+function globalPackage(executable: string) {
+  const starts = [path.join(path.dirname(executable), 'node_modules', 'hyperframes')]
+  try {
+    let dir = path.dirname(realpathSync(executable))
+    for (let depth = 0; depth < 6; depth++) {
+      starts.push(dir)
+      dir = path.dirname(dir)
+    }
+  } catch {}
+  for (const dir of starts) {
+    if (readJson(path.join(dir, 'package.json'))?.name === 'hyperframes') return dir
+  }
+  return null
+}
+
+export function installedHyperframes(
+  engineDir: string,
+  machine: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): InstalledHyperframes {
+  const say = copyOf(renderEngineCopy)
+  const localDir = path.join(engineDir, 'node_modules', 'hyperframes')
+  if (existsSync(path.join(engineDir, 'node_modules', '.bin', 'hyperframes'))) {
+    const bin = packageBin(localDir)
+    const version = packageVersion(localDir)
+    if (bin) return { ok: true, bin, packageDir: localDir, version, label: say.projectHf(version ? ` ${version}` : '') }
+  }
+  const pinned = declaredCliVersion(readJson(path.join(engineDir, 'package.json')))
+  if (pinned) {
+    const cached = cachedHyperframes(pinned, env, platform)
+    if (cached)
+      return { ok: true, bin: cached.bin, packageDir: cached.dir, version: pinned, label: say.cachedHf(pinned) }
+  }
+  const global = findOnPath('hyperframes', env)
+  const globalDir = global ? globalPackage(global) : null
+  const globalBin = globalDir ? packageBin(globalDir) : null
+  if (global && globalDir && globalBin) {
+    const version = packageVersion(globalDir)
+    if (!pinned || version === pinned)
+      return { ok: true, bin: globalBin, packageDir: globalDir, version, label: say.globalHf(global) }
+    return { ok: false, message: say.remoteHfVersion(machine, pinned, version ?? '?') }
+  }
+  return { ok: false, message: say.remoteNoHf(machine, pinned ?? '') }
+}
+
+export function pinnedChromeOf(packageDir: string) {
+  const dist = path.join(packageDir, 'dist')
+  for (const name of listDir(dist)) {
+    if (!name.endsWith('.js')) continue
+    let text: string
+    try {
+      text = readFileSync(path.join(dist, name), 'utf8')
+    } catch {
+      continue
+    }
+    const found = /\bCHROME_VERSION\s*=\s*"(\d+(?:\.\d+){1,3})"/.exec(text)
+    if (found?.[1]) return found[1]
+  }
+  return null
+}
+
+function configuredTool(env: NodeJS.ProcessEnv, name: string, variable: string) {
+  const value = env[variable]
+  if (value) return existsSync(value) ? value : null
+  return findOnPath(name, env)
+}
+
+export function remoteToolchain(
+  engineDir: string,
+  machine: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  findBrowser: BrowserFinder = findRenderBrowser,
+): RemoteToolchainResult {
+  const say = copyOf(renderEngineCopy)
+  const installed = installedHyperframes(engineDir, machine, env, platform)
+  if (!installed.ok) return installed
+  const node = findOnPath('node', env)
+  if (!node) return { ok: false, message: say.remoteNoNode(machine) }
+  const chrome = pinnedChromeOf(installed.packageDir)
+  const browser = findBrowser(env, platform, chrome)
+  if (!browser) return { ok: false, message: say.remoteNoBrowser(machine, chrome ?? '') }
+  const ffmpeg = configuredTool(env, 'ffmpeg', 'HYPERFRAMES_FFMPEG_PATH')
+  const ffprobe = configuredTool(env, 'ffprobe', 'HYPERFRAMES_FFPROBE_PATH')
+  if (!ffmpeg || !ffprobe) return { ok: false, message: say.remoteNoFfmpeg(machine) }
+  return {
+    ok: true,
+    command: [node, installed.bin],
+    label: installed.label,
+    env: {
+      HYPERFRAMES_BROWSER_PATH: browser,
+      HYPERFRAMES_FFMPEG_PATH: ffmpeg,
+      HYPERFRAMES_FFPROBE_PATH: ffprobe,
+      HYPERFRAMES_NO_UPDATE_CHECK: '1',
+      HYPERFRAMES_NO_TELEMETRY: '1',
+      DO_NOT_TRACK: '1',
+      npm_config_offline: 'true',
+    },
+    notes: say.remoteNotes({
+      hyperframes: installed.version ?? '?',
+      hyperframesPath: installed.bin,
+      node,
+      chrome: chrome ?? '',
+      chromePath: browser,
+      ffmpeg,
+    }),
+  }
+}
+
+const BROWSER_ENV = ['HYPERFRAMES_BROWSER_PATH', 'PRODUCER_HEADLESS_SHELL_PATH']
+
+function systemChromes(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
+  if (platform === 'darwin') return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+  if (platform === 'win32')
+    return [
+      path.win32.join(
+        env.ProgramW6432 ?? env.PROGRAMFILES ?? 'C:\\Program Files',
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe',
+      ),
+      path.win32.join(
+        env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)',
+        'Google',
+        'Chrome',
+        'Application',
+        'chrome.exe',
+      ),
+      ...(env.LOCALAPPDATA ? [path.win32.join(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')] : []),
+    ]
+  if (platform !== 'linux') return []
+  return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+}
+
+export function findRenderBrowser(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  pinned: string | null = null,
+): string | null {
+  for (const name of BROWSER_ENV) {
+    const value = env[name]
+    if (value && existsSync(value)) return value
+  }
+  const home = homeOf(env)
+  const shell = platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell'
+  const caches = [
+    path.join(
+      env.HYPERFRAMES_CACHE_DIR ? path.resolve(env.HYPERFRAMES_CACHE_DIR) : path.join(home, '.cache', 'hyperframes'),
+      'chrome',
+      'chrome-headless-shell',
+    ),
+    path.join(home, '.cache', 'puppeteer', 'chrome-headless-shell'),
+  ]
+  for (const cache of caches)
+    for (const version of listDir(cache)
+      .filter((name) => !pinned || name === pinned || name.endsWith(`-${pinned}`))
+      .sort(compareVersions)
+      .reverse())
+      for (const build of listDir(path.join(cache, version))) {
+        const file = path.join(cache, version, build, shell)
+        if (existsSync(file)) return file
+      }
+  for (const file of systemChromes(env, platform)) if (existsSync(file)) return file
+  return findOnPath('google-chrome', env) ?? findOnPath('chromium', env)
 }
 
 export function remotionReady(repoDir: string, project: EngineProject): RemotionReady {

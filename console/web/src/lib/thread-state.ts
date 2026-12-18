@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ApprovalDecision,
   ApprovalEvent,
@@ -7,13 +7,16 @@ import type {
   QuestionAnswer,
   ThreadEvent,
   ThreadItem,
+  ThreadStopTarget,
   ThreadStreamMessage,
+  ThreadSummary,
   TurnEvent,
   TurnFile,
 } from '../../../shared/api'
 import { threadEventsPath } from '../../../shared/event-stream'
 import { openConsoleSocket } from './console-socket'
-import { forgetThread } from './threads'
+import { historyStopTarget, observedTurn, rememberTurn, summaryTurnSeq } from './thread-stops'
+import { forgetThread, listedThread } from './threads'
 import { openWhileShown } from './while-shown'
 
 export type PendingApproval = Extract<ApprovalEvent, { state: 'pending' }>
@@ -32,7 +35,7 @@ export type TimelineEntry =
         answers?: QuestionAnswer[]
       } | null
     }
-  | { key: string; kind: 'turn'; turnId: string; at: number; event: TurnRow }
+  | { key: string; kind: 'turn'; turnId: string; seq: number; at: number; event: TurnRow }
   | {
       key: string
       kind: 'changes'
@@ -46,12 +49,15 @@ export type TimelineEntry =
     }
   | { key: string; kind: 'undone'; turnId: string; paths: string[]; kept: string[]; plugins: PluginTurnUndone[] }
 
+export type TurnEntry = Extract<TimelineEntry, { kind: 'turn' }>
+
 export type TurnRow = Extract<TurnEvent, { type: 'interrupted' | 'failed' | 'retrying' | 'completed' }>
 
 export interface ThreadState {
   entries: TimelineEntry[]
   index: Record<string, number>
   runningTurn: string | null
+  turnSeq: number
   lastSeq: number
   turns: string[]
   undone: Record<string, string[]>
@@ -68,6 +74,7 @@ export const EMPTY_THREAD: ThreadState = {
   entries: [],
   index: {},
   runningTurn: null,
+  turnSeq: 0,
   lastSeq: 0,
   turns: [],
   undone: {},
@@ -162,6 +169,7 @@ class ThreadDraft {
     const turn = event.data
     if (turn.type === 'started') {
       this.state.runningTurn = event.turnId
+      this.state.turnSeq = event.seq
       this.#own('turns').push(event.turnId)
       this.#own('turnTimes')[event.turnId] = { startedAt: event.at, endedAt: null, outcome: 'running' }
       return
@@ -197,36 +205,42 @@ class ThreadDraft {
       return
     }
     const key = `turn:${event.turnId}`
+    const entry: TurnEntry = { key, kind: 'turn', turnId: event.turnId, seq: event.seq, at: event.at, event: turn }
     if (turn.type === 'retrying') {
-      this.last({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
+      if (this.state.runningTurn === event.turnId) this.state.turnSeq = event.seq
+      this.last(entry)
       return
     }
-    if (this.state.runningTurn === event.turnId) this.state.runningTurn = null
+    if (!this.state.runningTurn || this.state.runningTurn === event.turnId) {
+      this.state.runningTurn = null
+      this.state.turnSeq = event.seq
+    }
     const started = this.state.turnTimes[event.turnId]
     this.#own('turnTimes')[event.turnId] = {
       startedAt: started?.startedAt ?? event.at,
       endedAt: event.at,
       outcome: turn.type,
     }
-    if (turn.type !== 'completed') this.last({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
-    else if (turn.retries) this.upsert({ key, kind: 'turn', turnId: event.turnId, at: event.at, event: turn })
+    if (turn.type !== 'completed') this.last(entry)
+    else if (turn.retries) this.upsert(entry)
   }
 }
 
-export function applyMessages(state: ThreadState, messages: ThreadStreamMessage[]): ThreadState {
-  const draft = new ThreadDraft(state)
+export function applyMessages(state: ThreadState, messages: ThreadStreamMessage[], through = Infinity): ThreadState {
+  const base = state.lastSeq > through ? EMPTY_THREAD : state
+  const draft = new ThreadDraft(base)
   for (const message of messages) {
     if (message.kind === 'backlog') {
       const seen = draft.state.lastSeq
-      for (const event of message.events) if (event.seq > seen) draft.apply(event)
-      draft.state.lastSeq = Math.max(seen, message.seq)
+      for (const event of message.events) if (event.seq > seen && event.seq <= through) draft.apply(event)
+      draft.state.lastSeq = Math.max(seen, Math.min(through, message.seq))
       continue
     }
-    if (message.seq <= draft.state.lastSeq) continue
+    if (message.seq <= draft.state.lastSeq || message.seq > through) continue
     draft.apply(message)
     draft.state.lastSeq = message.seq
   }
-  return draft.state.lastSeq === state.lastSeq ? state : draft.state
+  return draft.state.lastSeq === base.lastSeq ? base : draft.state
 }
 
 export function applyEvent(state: ThreadState, event: ThreadEvent): ThreadState {
@@ -247,11 +261,35 @@ export function undoableTurn(state: ThreadState) {
   return null
 }
 
-export function retryWaiting(state: ThreadState) {
-  if (!state.runningTurn) return false
-  const position = state.index[`turn:${state.runningTurn}`]
-  const entry = position === undefined ? undefined : state.entries[position]
-  return entry?.kind === 'turn' && entry.event.type === 'retrying' && entry.event.waiting
+function runningTurnEntry(state: ThreadState) {
+  if (!state.runningTurn) return null
+  const entry = state.entries[state.index[`turn:${state.runningTurn}`]]
+  return entry?.kind === 'turn' ? entry : null
+}
+
+export function waitingRetry(state: ThreadState) {
+  const retry = runningTurnEntry(state)
+  return retry?.event.type === 'retrying' && retry.event.waiting ? retry : undefined
+}
+
+function runningTarget(state: ThreadState) {
+  if (state.runningTurn) return { turnId: state.runningTurn, seq: state.turnSeq, waiting: Boolean(waitingRetry(state)) }
+}
+
+export function observeThreadTurn(threadId: string, state: ThreadState) {
+  const summary = listedThread(threadId)
+  if (summary) rememberTurn(summary, state.turnSeq, runningTarget(state))
+}
+
+export function stopTarget(
+  state: ThreadState,
+  summary: Pick<ThreadSummary, 'id' | 'projectId' | 'state' | 'historyThrough' | 'lastTurn' | 'stopTarget'>,
+): ThreadStopTarget | undefined {
+  if (summary.historyThrough !== undefined) return historyStopTarget(summary)
+  const observed = observedTurn(summary)
+  if (summaryTurnSeq(summary) >= Math.max(state.turnSeq, observed?.seq ?? 0)) return summary.stopTarget
+  if (observed && observed.seq > state.turnSeq) return observed.target
+  return runningTarget(state)
 }
 
 export function continuableTurn(state: ThreadState) {
@@ -272,60 +310,73 @@ export function pendingApprovals(state: ThreadState) {
   return state.entries.filter((entry) => entry.kind === 'approval' && !entry.resolution)
 }
 
-export function useThreadEvents(threadId: string | null, live = true) {
-  const [state, setState] = useState<{
-    threadId: string | null
-    thread: ThreadState
-    loaded: boolean
-    connected: boolean
-  }>({ threadId, thread: EMPTY_THREAD, loaded: false, connected: false })
-  const lastSeq = useRef<{ threadId: string | null; seq: number }>({ threadId, seq: 0 })
+export function useThreadEvents(threadId: string | null, live = true, through = Infinity) {
+  const initial = useMemo(
+    () => ({ threadId, through, thread: EMPTY_THREAD, loaded: false, connected: false }),
+    [threadId, through],
+  )
+  const [state, setState] = useState(initial)
+  const stream = useRef({ initial, seq: 0, thread: EMPTY_THREAD, queued: [] as ThreadStreamMessage[] })
 
   useEffect(() => {
-    if (lastSeq.current.threadId === threadId) return
-    lastSeq.current = { threadId, seq: 0 }
-    setState({ threadId, thread: EMPTY_THREAD, loaded: false, connected: false })
-  }, [threadId])
+    if (stream.current.initial === initial) return
+    stream.current = { initial, seq: 0, thread: EMPTY_THREAD, queued: [] }
+    setState(initial)
+  }, [initial])
 
   useEffect(() => {
     if (!threadId || !live) return
-    let queued: ThreadStreamMessage[] = []
+    const received = stream.current
     let frame = 0
     const drain = () => {
       frame = 0
-      const messages = queued
-      queued = []
+      const messages = received.queued
+      received.queued = []
+      const thread = applyMessages(received.thread, messages, through)
+      if (through === Infinity && thread.turnSeq !== received.thread.turnSeq) observeThreadTurn(threadId, thread)
+      received.thread = thread
       setState((current) => {
-        if (current.threadId !== threadId) return current
+        if (current.threadId !== threadId || current.through !== through) return current
         const caughtUp = current.loaded || messages.some((message) => message.kind === 'backlog')
-        return { ...current, thread: applyMessages(current.thread, messages), loaded: caughtUp }
+        return { ...current, thread, loaded: caughtUp }
       })
     }
     const connect = () =>
       openConsoleSocket<ThreadStreamMessage>({
-        path: () => threadEventsPath(threadId, lastSeq.current.threadId === threadId ? lastSeq.current.seq : 0),
+        path: () => threadEventsPath(threadId, received.seq),
         onMessage: (message) => {
-          if (lastSeq.current.threadId === threadId) lastSeq.current.seq = Math.max(lastSeq.current.seq, message.seq)
-          queued.push(message)
+          if (stream.current.initial !== initial || (message.kind !== 'backlog' && message.seq > through)) return
+          received.seq = Math.max(received.seq, Math.min(through, message.seq))
+          received.queued.push(message)
           frame ||= requestAnimationFrame(drain)
         },
         onOpen: () => {
-          setState((current) => (current.threadId === threadId ? { ...current, connected: true } : current))
+          setState((current) =>
+            current.threadId === threadId && current.through === through ? { ...current, connected: true } : current,
+          )
         },
         onDrop: () => {
-          setState((current) => (current.threadId === threadId ? { ...current, connected: false } : current))
+          setState((current) =>
+            current.threadId === threadId && current.through === through ? { ...current, connected: false } : current,
+          )
         },
-        onGone: () => forgetThread(threadId),
+        onGone: () => {
+          if (stream.current.initial === initial) forgetThread(threadId)
+        },
       })
     const stop = openWhileShown(connect)
     return () => {
       stop()
       if (frame) cancelAnimationFrame(frame)
-      if (queued.length) drain()
+      if (received.queued.length) drain()
     }
-  }, [threadId, live])
+  }, [threadId, live, initial, through])
 
-  const shown =
-    state.threadId === threadId ? state : { threadId, thread: EMPTY_THREAD, loaded: false, connected: false }
-  return live ? shown : { ...shown, connected: true }
+  const shown = state.threadId === threadId && state.through === through ? state : initial
+  const latestThread = () => {
+    const received = stream.current
+    if (received.initial !== initial) return null
+    return applyMessages(received.thread, received.queued, through)
+  }
+  return { ...shown, connected: !live || shown.connected, latestThread }
 }

@@ -22,6 +22,8 @@ import type {
   DeletePlan,
   ImportJob,
   ProjectUses,
+  RemoteAssetsResponse,
+  RemotePreviewStatus,
   ServerEvent,
   ServerEventType,
   StartImportResponse,
@@ -240,4 +242,28 @@ function subscribeHome(listener: () => void) {
 
 export function useHome() {
   return useSyncExternalStore(subscribeHome, () => home)
+}
+
+export function fetchRemoteAssets(query: { q: string; kind: AssetKind | null }, signal?: AbortSignal) {
+  const params = new URLSearchParams()
+  if (query.q.trim()) params.set('q', query.q.trim())
+  if (query.kind) params.set('kind', query.kind)
+  const text = params.toString()
+  return getJson<RemoteAssetsResponse>(`api/remote-assets${text ? `?${text}` : ''}`, signal)
+}
+
+export function remoteThumbUrl(machine: string, id: string) {
+  return appUrl(`api/remote-assets/${encodeURIComponent(machine)}/${encodeURIComponent(id)}/thumb`)
+}
+
+export function requestRemotePreview(machine: string, id: string, duration: number | null) {
+  return sendJson<RemotePreviewStatus>(
+    'POST',
+    `api/remote-assets/${encodeURIComponent(machine)}/${encodeURIComponent(id)}/preview`,
+    { duration },
+  )
+}
+
+export function remotePreviewUrl(machine: string, id: string) {
+  return appUrl(`api/remote-assets/${encodeURIComponent(machine)}/${encodeURIComponent(id)}/preview-file`)
 }

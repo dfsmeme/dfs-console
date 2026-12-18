@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import type { ToolFileWrite } from '@dfs/contracts'
 import { writeAtomically } from './atomic-write.ts'
 
 export const GITIGNORE_FILE = '.gitignore'
@@ -40,7 +41,7 @@ export function withAssetBlock(text: string | null, paths: readonly string[]): s
   return result === text ? null : result
 }
 
-export async function syncAssetGitignore(repoDir: string, paths: readonly string[]) {
+export async function syncAssetGitignore(repoDir: string, paths: readonly string[], files?: ToolFileWrite[]) {
   const file = path.join(repoDir, GITIGNORE_FILE)
   const text = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null
@@ -48,6 +49,6 @@ export async function syncAssetGitignore(repoDir: string, paths: readonly string
   })
   const next = withAssetBlock(text, paths)
   if (next === null) return false
-  await writeAtomically(file, next)
+  await writeAtomically(file, next, files && { path: GITIGNORE_FILE, files })
   return true
 }

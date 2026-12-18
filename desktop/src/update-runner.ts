@@ -33,7 +33,6 @@ import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
 import { desktopUpdater, feedAllowed, installKindOf, packageKindOf, updatePlatformOf } from './updates.ts'
 
 export interface RunnerOptions {
-  role: 'host' | 'client'
   dataDir: string
   userDataDir: string
   feed: string | null
@@ -69,10 +68,6 @@ export class UpdateRunner {
     this.#file = readInstallFile(this.#installFile)
     this.#startup()
     this.#createUpdater()
-  }
-
-  get role() {
-    return this.#options.role
   }
 
   get verifying() {
@@ -182,10 +177,7 @@ export class UpdateRunner {
     this.#verifying = null
     if (this.#verifyTimer) clearTimeout(this.#verifyTimer)
     this.#verifyTimer = null
-    const verdict = () =>
-      this.#options.role === 'client'
-        ? CLIENT_VERDICT
-        : dataCompatible(record.databases, databaseVersions(this.#options.dataDir))
+    const verdict = () => dataCompatible(record.databases, databaseVersions(this.#options.dataDir))
     let data = verdict()
     if (data.compatible) {
       await stop?.()
@@ -307,7 +299,7 @@ export class UpdateRunner {
       app: appPath,
       target,
       previous,
-      databases: this.#options.role === 'host' ? databaseVersions(this.#options.dataDir) : {},
+      databases: databaseVersions(this.#options.dataDir),
     }
   }
 
@@ -361,7 +353,7 @@ export class UpdateRunner {
       return true
     }
     if (!appImage) return false
-    const databases = this.#options.role === 'host' ? databaseVersions(this.#options.dataDir) : {}
+    const databases = databaseVersions(this.#options.dataDir)
     const { target, previous } = swapAppImage({ appImage, current: app.getVersion(), downloaded: file })
     this.#file.record = {
       from: app.getVersion(),
@@ -430,8 +422,6 @@ function unwritable(dir: string) {
     return dir
   }
 }
-
-const CLIENT_VERDICT: DataVerdict = { compatible: true, newer: [], missing: [], unreadable: [] }
 
 export function dataNote(data: DataVerdict) {
   const copy = copyOf(mainCopy)

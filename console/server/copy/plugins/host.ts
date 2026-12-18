@@ -9,6 +9,7 @@ export const pluginHostCopy = bilingual({
     exitCode: (code: string | number | null | undefined) => `进程已退出，退出码 ${code}`,
     exitSignal: (signal: string | number | null | undefined) => `进程被信号 ${signal} 结束`,
     notProjectPlugin: '不是跟着项目的插件',
+    remoteRendersOff: '这个远程项目现在不能出片：要连着、授权里有出片、版本对得上',
     notStarted: '未启动',
     noCommand: (command: string | number | null | undefined) => `找不到启动命令：${command}`,
     stopped: '插件已停止',
@@ -31,6 +32,8 @@ export const pluginHostCopy = bilingual({
     exitCode: (code: string | number | null | undefined) => `Process exited with code ${code}`,
     exitSignal: (signal: string | number | null | undefined) => `Process ended by signal ${signal}`,
     notProjectPlugin: 'Not a project plugin',
+    remoteRendersOff:
+      'This remote project cannot render now: it must be connected, granted render, and on a matching version',
     notStarted: 'Not started',
     noCommand: (command: string | number | null | undefined) => `Command not found: ${command}`,
     stopped: 'Plugin stopped',

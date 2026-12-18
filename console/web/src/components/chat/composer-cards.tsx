@@ -2,13 +2,14 @@ import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { uploadsPanelCopy } from '@dfs/ui/copy/components/uploads'
 import { type PickedFile, pickedFromInput } from '@dfs/ui/lib/pick-files'
+import type { UploadCenter } from '@dfs/ui/lib/upload-center'
 import { formatUploadPercent } from '@dfs/ui/lib/upload-format'
 import { cn } from '@dfs/ui/lib/utils'
-import { FileUp, Play, TriangleAlert, Upload, X } from 'lucide-react'
+import { FileUp, Play, RotateCw, TriangleAlert, Upload, X } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type HandoffDraft, imageBudget, stackNotes } from '@/lib/handoff'
 import type { UploadDraft } from '@/lib/uploads/card-state'
-import { uploadCenter } from '@/lib/uploads/center'
+import { uploadCenter as localCenter } from '@/lib/uploads/center'
 import { composerCardsCopy } from '../../copy/components/chat/composer-cards'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy } from '../../lib/language'
@@ -55,6 +56,8 @@ function ComposerCard({
 }
 
 function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel: PanelCopy) {
+  if (upload.attachment)
+    return upload.attachment === 'failed' ? (upload.error ?? copy.attachmentFailed) : copy.attaching
   switch (upload.status) {
     case 'sending':
       return panel.uploading(percent)
@@ -78,7 +81,7 @@ function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel:
 type FileCopy = (typeof fileReceiverCopy)['zh']
 type PanelCopy = (typeof uploadsPanelCopy)['zh']
 
-function StoppedActions({ upload }: { upload: UploadDraft }) {
+function StoppedActions({ upload, center }: { upload: UploadDraft; center: UploadCenter }) {
   const panel = useCopy(uploadsPanelCopy)
   const input = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState(true)
@@ -86,13 +89,13 @@ function StoppedActions({ upload }: { upload: UploadDraft }) {
   const batchId = upload.batchId
   if (!batchId) return null
   const resume = async () => {
-    const outcome = await uploadCenter.resumeSaved(batchId)
+    const outcome = await center.resumeSaved(batchId)
     if (outcome.ok && outcome.matched > 0) return setNote(null)
     setSaved(false)
     setNote(panel.resumeFailed)
   }
   const pick = async (files: PickedFile[]) => {
-    const matched = await uploadCenter.resumeWith(batchId, files).catch(() => 0)
+    const matched = await center.resumeWith(batchId, files).catch(() => 0)
     setNote(matched > 0 ? null : panel.notSameFile)
   }
   return (
@@ -130,12 +133,16 @@ function StoppedActions({ upload }: { upload: UploadDraft }) {
 
 function UploadingCard({
   upload,
+  center,
   onCancel,
   onResume,
+  onRetry,
 }: {
   upload: UploadDraft
+  center: UploadCenter
   onCancel: () => void
   onResume: () => void
+  onRetry: () => void
 }) {
   const copy = useCopy(fileReceiverCopy)
   const panel = useCopy(uploadsPanelCopy)
@@ -143,6 +150,7 @@ function UploadingCard({
   const fraction = upload.size ? Math.min(1, upload.sent / upload.size) : 0
   const percent = formatUploadPercent(fraction)
   const moving = upload.status === 'sending' || upload.status === 'reading' || upload.status === 'verifying'
+  const removeOnly = !!upload.attachment || upload.status === 'expired'
   const lost = upload.status === 'expired' || (upload.status === 'stopped' && !upload.resumable)
   const held =
     upload.status === 'paused' ||
@@ -153,6 +161,7 @@ function UploadingCard({
     <section
       aria-label={upload.name}
       data-upload-card={upload.status}
+      data-attachment={upload.attachment}
       className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-muted text-xs"
     >
       <div className="flex min-w-0 items-start gap-0.5 p-1">
@@ -193,18 +202,31 @@ function UploadingCard({
             <Play />
           </Button>
         ) : null}
+        {upload.status === 'problem' ? (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={onRetry}
+            aria-label={panel.retry}
+            title={panel.retry}
+            className="text-muted-foreground"
+            data-upload-card-retry
+          >
+            <RotateCw />
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
           size="icon-xs"
           onClick={onCancel}
-          aria-label={upload.status === 'expired' ? `${panel.remove} ${upload.name}` : copy.cancelUploadOf(upload.name)}
-          title={upload.status === 'expired' ? panel.remove : copy.cancelUpload}
+          aria-label={removeOnly ? `${panel.remove} ${upload.name}` : copy.cancelUploadOf(upload.name)}
+          title={removeOnly ? panel.remove : copy.cancelUpload}
           className="text-muted-foreground"
         >
           <X />
         </Button>
       </div>
-      {upload.status === 'stopped' ? <StoppedActions upload={upload} /> : null}
+      {upload.status === 'stopped' ? <StoppedActions upload={upload} center={center} /> : null}
       <div
         role="progressbar"
         aria-valuemin={0}
@@ -227,12 +249,16 @@ export function ComposerCards({
   onRemove,
   onCancelUpload,
   onResumeUpload,
+  onRetryUpload,
+  center = localCenter,
 }: {
   cards: HandoffDraft[]
   uploads?: UploadDraft[]
   onRemove: (card: HandoffDraft) => void
   onCancelUpload?: (key: string) => void
   onResumeUpload?: (key: string) => void
+  onRetryUpload?: (key: string) => void
+  center?: UploadCenter
 }) {
   const copy = useCopy(composerCardsCopy)
 
@@ -281,11 +307,13 @@ export function ComposerCards({
           </li>
         ))}
         {uploads.map((upload) => (
-          <li key={upload.key} className="min-w-0">
+          <li key={`${upload.batchId}:${upload.key}`} className="min-w-0">
             <UploadingCard
               upload={upload}
+              center={center}
               onCancel={() => onCancelUpload?.(upload.key)}
               onResume={() => onResumeUpload?.(upload.key)}
+              onRetry={() => onRetryUpload?.(upload.key)}
             />
           </li>
         ))}

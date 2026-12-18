@@ -613,6 +613,22 @@ describe('检查点', () => {
     expect(changes.uncertain).toEqual(['requirements.md'])
   })
 
+  it('不同插件先后写同一文件时默认保留', async () => {
+    const recording = await begin()
+    for (const id of ['one', 'two']) {
+      const item = { type: 'tool' as const, name: `${id}/edit`, input: '{}', output: '' }
+      recording.recorder.item(id, { ...item, status: 'running' })
+      const complete = await recording.recorder.trackToolCall(item.name, {}, { id, name: id })
+      const digest = () => createHash('sha256').update(read('requirements.md')).digest('hex')
+      const before = digest()
+      write('requirements.md', id)
+      await complete?.([{ path: 'requirements.md', before, after: digest() }])
+      recording.recorder.item(id, { ...item, status: 'completed' })
+      await recording.recorder.settle()
+    }
+    expect((await checkpoints.finish(recording)).uncertain).toEqual(['requirements.md'])
+  })
+
   it('冲突的位置按现在的文件算行号，摘录去掉共同的缩进；被删掉的几行也指出位置', () => {
     const current = ['a', '  b', '    c', '    d', 'e', ''].join('\n')
     const merged = [

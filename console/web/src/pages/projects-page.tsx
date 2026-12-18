@@ -3,6 +3,7 @@ import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
 import { ContextMenuItem } from '@dfs/ui/components/ui/context-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
+import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@dfs/ui/components/ui/table'
@@ -31,6 +32,9 @@ import {
   ItemMenuTitle,
   useItemMenu,
 } from '@/components/item-menu'
+import { AgentWorkspace } from '@/components/projects/agent-workspace'
+import { LocalHistoryList } from '@/components/projects/local-history-list'
+import { RemoteProjects } from '@/components/projects/remote-projects'
 import { ContentFrame } from '@/components/shell/app-shell'
 import { ContentPage } from '@/components/shell/content-header'
 import type { PageActionItem } from '@/components/shell/page-actions'
@@ -456,16 +460,18 @@ function ProjectsTable({ list, onRemoved }: { list: ProjectList; onRemoved: () =
           </TableHeader>
         ) : null}
         <TableBody>
-          {list.projects.map((project) => (
-            <ProjectRow
-              key={project.id}
-              project={project}
-              home={list.home}
-              layout={layout}
-              threads={counts.get(project.id)}
-              onRemoved={onRemoved}
-            />
-          ))}
+          {list.projects
+            .filter((project) => !project.remote)
+            .map((project) => (
+              <ProjectRow
+                key={project.id}
+                project={project}
+                home={list.home}
+                layout={layout}
+                threads={counts.get(project.id)}
+                onRemoved={onRemoved}
+              />
+            ))}
         </TableBody>
       </Table>
     </div>
@@ -476,7 +482,22 @@ export function ProjectsPage() {
   const tx = useCopy(projectsPageCopy)
 
   const { list, error, refresh } = useProjectList()
-  const empty = list !== null && list.projects.length === 0
+  const [query, setQuery] = useState('')
+  const term = query.trim().toLowerCase()
+  const filtered = list && {
+    ...list,
+    projects: list.projects.filter((project) =>
+      [project.name, project.title, project.id, project.dir, project.remote?.fingerprint].some((value) =>
+        value?.toLowerCase().includes(term),
+      ),
+    ),
+  }
+  const { history } = useThreads()
+  const search = history.length ? tx.searchHistory : tx.search
+  const matches = history.filter((thread) =>
+    [thread.title, thread.projectId].some((text) => text.toLowerCase().includes(term)),
+  )
+  const empty = list !== null && !list.projects.length && !history.length
   const showActions = list === null ? error !== null : !empty
   useEffect(() => {
     if (list) forgetRemovedProjects(new Set(list.projects.map((known) => known.id)))
@@ -491,6 +512,20 @@ export function ProjectsPage() {
   return (
     <ContentFrame crumbs={[{ label: tx.allProjects }]} actions={showActions ? projectActions() : []}>
       <ContentPage title={tx.allProjects}>
+        {list && !empty ? (
+          <div className="mb-4 px-4">
+            <Input
+              type="search"
+              className="max-w-sm"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder={search}
+              aria-label={search}
+              data-project-search
+            />
+          </div>
+        ) : null}
+        {list && list.projects.length > 0 ? <AgentWorkspace projects={list.projects} /> : null}
         {list === null ? (
           <div className="flex h-full min-h-0 flex-col">
             {error === null ? (
@@ -503,11 +538,19 @@ export function ProjectsPage() {
           <div className="flex h-full min-h-0 flex-col">
             {errorLine}
             <EmptyProjects />
+            <RemoteProjects />
           </div>
         ) : (
           <>
             {errorLine}
-            <ProjectsTable list={list} onRemoved={refresh} />
+            {filtered?.projects.some((project) => !project.remote) ? (
+              <ProjectsTable list={filtered} onRemoved={refresh} />
+            ) : null}
+            {filtered && !filtered.projects.length && !matches.length ? (
+              <p className="px-4 text-muted-foreground text-sm">{tx.noMatch}</p>
+            ) : null}
+            <RemoteProjects term={term} />
+            <LocalHistoryList sessions={matches} />
           </>
         )}
       </ContentPage>

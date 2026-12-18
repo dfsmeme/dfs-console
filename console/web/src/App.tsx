@@ -1,4 +1,4 @@
-import { PLUGIN_PROJECT_QUERY } from '@dfs/contracts'
+import { PLUGIN_PROJECT_QUERY, parseRemoteRef } from '@dfs/contracts'
 import { FileQuestion, FolderX, MessageSquareOff, MessageSquareX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { ProjectSlot } from '@/components/conversation-slot'
@@ -29,6 +29,7 @@ import { navigate, usePathname, useSearch } from '@/lib/router'
 import { parseRoute, projectEntry, TAB_QUERY } from '@/lib/routes'
 import { latestThreadOf, useThreads } from '@/lib/threads'
 import { FilesPage } from '@/pages/files-page'
+import { LocalHistoryPage } from '@/pages/local-history-page'
 import { PluginPage } from '@/pages/plugin-page'
 import { ProjectsPage } from '@/pages/projects-page'
 import { SettingsPage } from '@/pages/settings-page'
@@ -56,12 +57,21 @@ export function App() {
   const pathname = usePathname()
   const search = useSearch()
   const route = parseRoute(pathname, search)
-  const { threads, gone, deletedProjects, projectGone } = useThreads()
+  const { threads, history, gone, deletedProjects, projectGone } = useThreads()
   const deck = useDeck()
   const list = useCachedProjectList()
+  const liveProject = (id: string) => !parseRemoteRef(id) || list?.projects.some((project) => project.id === id)
+  const historical = route.kind === 'thread' ? history.find((item) => item.id === route.threadId) : null
   const entry =
-    route.kind === 'project' && (route.threadId || threads)
-      ? projectEntry(route.projectId, route.threadId, latestThreadOf(threads, route.projectId), search)
+    route.kind === 'project' && (route.threadId || (threads && (list || !parseRemoteRef(route.projectId))))
+      ? projectEntry(
+          route.projectId,
+          route.threadId,
+          latestThreadOf(threads, route.projectId) ??
+            history.find((item) => item.projectId === route.projectId)?.id ??
+            null,
+          search,
+        )
       : null
   const noThreads = route.kind === 'project' && threads !== null && entry === null ? route.projectId : null
   const draftPresence = useProjectPresence(route.kind === 'draft' ? route.projectId : noThreads)
@@ -106,8 +116,8 @@ export function App() {
 
   const goneThread = route.kind === 'thread' && gone.has(route.threadId)
   const threadProject =
-    route.kind === 'thread' && !goneThread
-      ? (deck.slots.find((slot) => slot.threadId === route.threadId)?.projectId ??
+    route.kind === 'thread' && !goneThread && !historical
+      ? (deck.slots.find((slot) => slot.threadId === route.threadId && liveProject(slot.projectId))?.projectId ??
         threads?.find((thread) => thread.id === route.threadId)?.projectId ??
         null)
       : null
@@ -187,21 +197,24 @@ export function App() {
     content = <MissingPage title={copy.noProject} description={copy.noProjectDesc} icon={<FolderX />} />
   else if (goneThread)
     content = <MissingPage title={threadGoneMessage()} description={copy.threadDeleted} icon={<MessageSquareX />} />
-  else if (route.kind === 'thread' && threads && !threadProject)
+  else if (historical) content = <LocalHistoryPage key={historical.id} session={historical} />
+  else if (route.kind === 'thread' && threads && list && !threadProject)
     content = <MissingPage title={copy.noThread} description={copy.noThreadDesc} icon={<MessageSquareOff />} />
   else if (!current) content = <Opening />
 
   return (
     <ShellFrame active={active} conversation={conversation}>
-      {groups.map((group) => (
-        <ProjectSlot
-          key={group.projectId}
-          projectId={group.projectId}
-          slots={group.slots}
-          shownKey={current?.projectId === group.projectId ? current.key : group.recent}
-          visible={current?.projectId === group.projectId}
-        />
-      ))}
+      {groups
+        .filter((group) => liveProject(group.projectId))
+        .map((group) => (
+          <ProjectSlot
+            key={group.projectId}
+            projectId={group.projectId}
+            slots={group.slots}
+            shownKey={current?.projectId === group.projectId ? current.key : group.recent}
+            visible={current?.projectId === group.projectId}
+          />
+        ))}
       {content}
     </ShellFrame>
   )

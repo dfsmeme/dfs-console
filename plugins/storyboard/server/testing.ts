@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { type AssetBrief, type AssetKind, STYLE_LOOK, type StyleBrief } from '@dfs/contracts'
+import type { AdoptAssets } from '@dfs/plugin-server/adopt'
 import { createApp } from './app.ts'
 import { type Database, openDatabase } from './db.ts'
 import { LibraryClient, StylesClient } from './host-client.ts'
@@ -199,7 +200,9 @@ export const fakeShrinker: Shrinker = {
   },
 }
 
-export function setup(options: { projectId?: string | null; db?: Database; host?: FakeHost; dir?: string } = {}) {
+export function setup(
+  options: { projectId?: string | null; db?: Database; host?: FakeHost; dir?: string; adopt?: AdoptAssets } = {},
+) {
   const dir = options.dir ?? tempDir()
   const cacheDir = tempDir('sb-cache-')
   const db = options.db ?? openDatabase(':memory:')
@@ -225,6 +228,7 @@ export function setup(options: { projectId?: string | null; db?: Database; host?
     db,
     library,
     styles: new StylesClient(host.options()),
+    ...(options.adopt ? { adopt: options.adopt } : {}),
     now: () => ++clock,
   })
   const app = createApp({ service, library, media })

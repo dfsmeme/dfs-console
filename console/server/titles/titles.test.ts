@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ModelOption, ProviderStatus } from '../../shared/api.ts'
+import { AGY_DEFAULT_MODEL, type ModelOption, type ProviderStatus } from '../../shared/api.ts'
 import { type Database, openDataDir } from '../db.ts'
 import { EventHub } from '../events.ts'
 import { FakeProvider, type FakeSession, tempDir } from '../testing.ts'
@@ -108,6 +108,7 @@ describe('什么时候起标题', () => {
   let db: Database
   let data: ReturnType<typeof tempDir>
   let provider: FakeProvider
+  let agy: FakeProvider
   let conversations: Conversations
   let titles: ThreadTitles
   let enabled: boolean
@@ -119,10 +120,12 @@ describe('什么时候起标题', () => {
     data = tempDir()
     db = openDataDir(data.dir)
     provider = new FakeProvider()
+    agy = new FakeProvider()
+    Object.assign(agy, { id: 'antigravity', newSessionId: () => null })
     conversations = new Conversations({
       db,
       hub: new EventHub(),
-      providers: [provider],
+      providers: [provider, agy],
       projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
     })
     enabled = true
@@ -171,6 +174,44 @@ describe('什么时候起标题', () => {
     if (!item) throw new Error('no title request')
     return item
   }
+
+  it.each(['completed', 'interrupted'] as const)(
+    'Antigravity 先用规则标题，仅首轮成功后使用实际会话给的清单 %s',
+    async (status) => {
+      const thread = await conversations.create(PROJECT, {
+        provider: 'antigravity',
+        model: AGY_DEFAULT_MODEL,
+        permissionMode: 'supervised',
+        text: '首条消息',
+      })
+      const session = agy.sessions[0] as FakeSession
+      session.ctx.sink.providerSession('business')
+      session.ctx.sink.providerModel?.('different', 'gemini-4-carbon')
+      expect(conversations.store.get(thread.id)).toMatchObject({
+        model: AGY_DEFAULT_MODEL,
+        providerSessionId: 'business',
+      })
+      session.ctx.sink.providerModel?.('business', 'gemini-4-neon')
+      expect(conversations.store.get(thread.id)).toMatchObject({
+        model: 'gemini-4-neon',
+        providerSessionId: 'business',
+        titleSource: 'rule',
+      })
+      statuses.antigravity = codexStatus({ id: 'antigravity', models: [model('gemini-4-hydrogen')] })
+      expect(pending).toEqual([])
+      expect(logs).toEqual([])
+      session.ctx.sink.turnEnded(status === 'completed' ? { status } : { status, reason: null })
+      if (status === 'completed') {
+        const request = await next()
+        expect(request.vendor).toBe('antigravity')
+        expect(request.prompt).toContain('首条消息')
+        request.resolve(answer('开场动效设计'))
+      }
+      await titles.idle()
+      expect(pending).toEqual([])
+      expect(conversations.store.get(thread.id)?.titleSource).toBe(status === 'completed' ? 'auto' : 'rule')
+    },
+  )
 
   it('先是规则的标题、发消息不等它，回来以后换成模型起的、记自动', async () => {
     const { thread } = await create()

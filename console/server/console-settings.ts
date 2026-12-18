@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import type { SettingCheck } from '@dfs/contracts'
 import { bothOf, copyOf, envLanguage, type Language, parseLanguage } from '@dfs/contracts'
@@ -40,12 +40,18 @@ function unusableNote(problem: string | null): SettingNote | null {
 export interface ConsoleSettingsOptions {
   home?: string
   existingInstall?: boolean
+  isolated?: boolean
   autoTitleModel?: () => string | null
 }
 
 export function defineConsoleSettings(
   settings: Settings,
-  { home = homedir(), existingInstall = false, autoTitleModel = () => null }: ConsoleSettingsOptions = {},
+  {
+    home = homedir(),
+    existingInstall = false,
+    isolated = false,
+    autoTitleModel = () => null,
+  }: ConsoleSettingsOptions = {},
 ) {
   const parseDir = (raw: string) => absolutePath(raw, home) ?? raw
   settings.defineSection({ id: GENERAL_SECTION, title: bothOf(consoleSettingsCopy, 'general'), problem: null })
@@ -77,6 +83,7 @@ export function defineConsoleSettings(
       description: bothOf(consoleSettingsCopy, 'lanDirectDescription'),
       input: { type: 'boolean' },
       defaultValue: false,
+      env: isolated ? { name: 'DFS_CONSOLE_ISOLATED_HOST', parse: () => false } : undefined,
     },
     {
       key: CONSOLE_SETTINGS.language,
@@ -101,6 +108,19 @@ export function defineConsoleSettings(
       note: (value) => {
         const model = value === true ? autoTitleModel() : null
         return model ? { tone: 'info', text: copyOf(consoleSettingsCopy).autoTitlesModel(model), link: null } : null
+      },
+    },
+    {
+      key: CONSOLE_SETTINGS.machineName,
+      section: GENERAL_SECTION,
+      label: bothOf(consoleSettingsCopy, 'machineName'),
+      description: bothOf(consoleSettingsCopy, 'machineNameDescription'),
+      input: { type: 'string', maxLength: 60, placeholder: hostname() },
+      defaultValue: hostname(),
+      env: { name: 'DFS_CONSOLE_MACHINE_NAME', parse: (raw) => raw.trim() || hostname() },
+      check: (value) => {
+        const name = String(value).trim()
+        return name ? { ok: true, value: name } : { ok: false, error: copyOf(consoleSettingsCopy).machineNameEmpty }
       },
     },
   )

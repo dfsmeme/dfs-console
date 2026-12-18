@@ -17,6 +17,7 @@ export interface PluginWorkAnswer {
 export interface IdleSources {
   conversations: () => { running: number; waiting: number; queued: number }
   plugins: () => Promise<PluginWorkAnswer>
+  transfers?: () => boolean
   climbs?: () => boolean
   storage?: () => boolean
   renders?: () => Promise<boolean>
@@ -64,16 +65,21 @@ export class IdleCheck {
 
   async reasons(): Promise<IdleReason[]> {
     const found = new Set<IdleReason>()
-    const threads = this.#sources.conversations()
-    if (threads.running || threads.waiting || threads.queued) found.add('turn')
-    if (this.#writes > 0) found.add('write')
-    if (this.#sources.climbs?.()) found.add('climb')
-    if (this.#sources.storage?.()) found.add('storage')
+    const sample = () => {
+      const threads = this.#sources.conversations()
+      if (this.#sources.transfers?.()) found.add('upload')
+      if (threads.running || threads.waiting || threads.queued) found.add('turn')
+      if (this.#writes > 0) found.add('write')
+      if (this.#sources.climbs?.()) found.add('climb')
+      if (this.#sources.storage?.()) found.add('storage')
+    }
+    sample()
     const [plugins, rendering, unsaved] = await Promise.all([
       this.#sources.plugins(),
       this.#sources.renders?.().catch(() => true) ?? false,
       this.#sources.unsaved?.().catch(() => true) ?? false,
     ])
+    sample()
     if (rendering) found.add('render')
     if (unsaved) found.add('unsaved')
     for (const kind of plugins.kinds) found.add(kind)

@@ -1,11 +1,13 @@
 import {
   copyOf,
   EDITOR_PLUGIN_ID,
+  isRemoteThread,
   noEngineName,
   projectViewLink,
   RENDER_BY_LABELS,
   RENDER_NOTE_LIMIT,
   type RenderBy,
+  remotePeerPrefix,
   windowId,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
@@ -44,8 +46,13 @@ const say = () => agentCopy(rendersText)
 
 export interface RenderTools {
   state(): Promise<RendersState>
-  start(request: StartRenderRequest, by: RenderBy): Promise<StartRenderResponse>
-  cancel(): Promise<{ ok: true } | { ok: false; error: string }>
+  start(
+    request: StartRenderRequest,
+    by: RenderBy,
+    options?: { remote?: boolean; thread?: string | null; machine?: string | null },
+  ): Promise<StartRenderResponse>
+  thumbnail?(id: string): Promise<Buffer | null>
+  cancel(options?: { threadPrefix?: string }): Promise<{ ok: true } | { ok: false; error: string }>
   waitForChange(ms: number): Promise<void>
   now?: () => number
 }
@@ -211,7 +218,12 @@ export function parseRenderArguments(args: unknown, state: RendersState): StartR
   }
 }
 
-function describeRecord(record: RenderRecord, projectId: string | null): string[] {
+function linkLine(link: string | null, remote: boolean, local: (link: string) => string) {
+  if (!link) return null
+  return remote ? say().remoteLink(link) : local(link)
+}
+
+function describeRecord(record: RenderRecord, projectId: string | null, remote: boolean): string[] {
   const link = rendersLink(projectId, record.round)
   if (record.result === 'done') {
     const store =
@@ -225,7 +237,7 @@ function describeRecord(record: RenderRecord, projectId: string | null): string[
       say().k48(record.out, record.outExists ? '' : say().k25, record.media ? say().k24(mediaText(record.media)) : ''),
       record.engine && record.settings ? say().k23(settingsText(record.engine, record.settings)) : null,
       store,
-      link ? say().k22(link) : null,
+      linkLine(link, remote, say().k22),
     ].filter((line): line is string => line !== null)
   }
   if (record.result === 'canceled') {
@@ -241,7 +253,7 @@ function describeRecord(record: RenderRecord, projectId: string | null): string[
   ]
 }
 
-export function describeState(state: RendersState, projectId: string | null, now: number): string[] {
+export function describeState(state: RendersState, projectId: string | null, now: number, remote = false): string[] {
   const job = state.active
   const lines: string[] = []
   if (job) {
@@ -255,11 +267,11 @@ export function describeState(state: RendersState, projectId: string | null, now
     const eta = etaText(job.etaMs)
     lines.push(say().k47(durationText(elapsed), eta ? say().k14(eta) : say().k13))
     if (job.logTail.length) lines.push('', say().k12, ...job.logTail.slice(-5))
-    const link = rendersLink(projectId)
-    if (link) lines.push(say().k11(link))
+    const line = linkLine(rendersLink(projectId), remote, say().k11)
+    if (line) lines.push(line)
   } else {
     const latest = state.records[0]
-    lines.push(...(latest ? describeRecord(latest, projectId) : [say().k10]))
+    lines.push(...(latest ? describeRecord(latest, projectId, remote) : [say().k10]))
   }
   const history = state.records.slice(job ? 0 : 1, HISTORY_LINES + 1)
   if (history.length) lines.push('', say().k9, ...history.map((record) => `- ${recordLine(record)}`))
@@ -267,27 +279,44 @@ export function describeState(state: RendersState, projectId: string | null, now
   return lines
 }
 
+async function withThumbnail(result: CallToolResult, tools: RenderTools, state: RendersState) {
+  const latest = state.active ? null : state.records[0]
+  if (latest?.result !== 'done' || !latest.outExists || !tools.thumbnail) return result
+  const image = await tools.thumbnail(latest.id).catch(() => null)
+  if (!image) return result
+  return {
+    ...result,
+    content: [...result.content, { type: 'image' as const, data: image.toString('base64'), mimeType: 'image/jpeg' }],
+  }
+}
+
 export async function callRenderTool(
   tools: RenderTools,
   name: string,
   args: unknown,
   projectId: string | null,
+  threadId: string | null = null,
+  machine: string | null = null,
 ): Promise<CallToolResult> {
   const now = tools.now ?? Date.now
+  const remote = isRemoteThread(threadId)
   if (name === RENDER) {
     const state = await tools.state()
     const request = parseRenderArguments(args, state)
     if (typeof request === 'string') return text([request], true)
-    const started = await tools.start(request, 'agent')
+    const started = await tools.start(
+      request,
+      'agent',
+      remote ? { remote: true, thread: threadId, machine } : undefined,
+    )
     if (!started.ok) return text([say().k7(started.error)], true)
     const job = started.job
-    const link = rendersLink(projectId)
     return text([
       say().k6(job.round, job.name, whereText(job), job.out),
       say().k5(settingsText(job.engine, job.settings)),
       say().k4,
-      say().k3,
-      ...(link ? [say().k2(link)] : []),
+      remote ? say().remoteSnapshot : say().k3,
+      linkLine(rendersLink(projectId), remote, say().k2),
     ])
   }
   if (name === RENDER_STATUS) {
@@ -304,10 +333,11 @@ export async function callRenderTool(
       state = next
       if (finished) break
     }
-    return text(describeState(state, projectId, now()))
+    const result = text(describeState(state, projectId, now(), remote))
+    return remote ? withThumbnail(result, tools, state) : result
   }
   if (name === CANCEL_RENDER) {
-    const result = await tools.cancel()
+    const result = await tools.cancel(remote ? { threadPrefix: remotePeerPrefix(threadId as string) } : undefined)
     if (!result.ok) return text([result.error], true)
     return text([say().k1])
   }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { copyOf, type Engine, isInsideHostPath, newProjectId, ProjectId, projectEngine } from '@dfs/contracts'
@@ -132,16 +132,40 @@ export function containsHome(dir: string, home: string) {
 }
 
 export interface ProjectsOptions {
+  isolatedRoot?: string
   home?: string
 }
 
 export class Projects {
   readonly #db: Database
   readonly #home: string
+  readonly #isolatedRoot?: string
 
-  constructor(db: Database, { home = homedir() }: ProjectsOptions = {}) {
+  constructor(db: Database, { home = homedir(), isolatedRoot }: ProjectsOptions = {}) {
     this.#db = db
+    this.#isolatedRoot = isolatedRoot
+    if (isolatedRoot) for (const dir of this.dirs()) this.checkIsolated(dir)
     this.#home = home
+  }
+
+  checkIsolated(dir: string) {
+    const root = this.#isolatedRoot
+    if (!root) return
+    const reject = () => {
+      throw new ProjectError(400, copyOf(projectsCopy).isolated(root))
+    }
+    if (root === dir || !isInside(dir, root) || realpathSync(root) !== root) reject()
+    const entry = lstatSync(dir, { throwIfNoEntry: false })
+    if (!entry) return
+    if (!entry.isDirectory() || realpathSync(dir) !== dir) reject()
+    for (const name of ['.dfs', '.git']) {
+      const meta = lstatSync(join(dir, name), { throwIfNoEntry: false })
+      if (meta && !meta.isDirectory()) reject()
+    }
+    for (const name of [PROJECT_FILE, '.dfs/assets.json']) {
+      const file = lstatSync(join(dir, name), { throwIfNoEntry: false })
+      if (file && (!file.isFile() || file.nlink !== 1)) reject()
+    }
   }
 
   #row(id: string) {
@@ -152,6 +176,7 @@ export class Projects {
 
   list(): ProjectSummary[] {
     const rows = this.#db.prepare('SELECT id, dir, name, opened_at FROM projects').all() as unknown as ProjectRow[]
+    if (this.#isolatedRoot) for (const row of rows) this.checkIsolated(row.dir)
     return rows
       .map((row) => ({
         id: row.id,
@@ -200,6 +225,7 @@ export class Projects {
 
   add(input: string): { id: ProjectId; name: string; existed: boolean } {
     const dir = this.#realDir(input)
+    this.checkIsolated(dir)
     if (containsHome(dir, this.#home))
       throw new ProjectError(400, copyOf(projectsCopy).homeLine(HOME_DIR_TEXT(), this.#shown(dir)))
     const idFile = readIdFile(dir)
@@ -208,6 +234,7 @@ export class Projects {
     const row = this.#row(id)
     const name = basename(dir)
     if (row?.dir === dir) return { id, name: row.name, existed: true }
+    if (row) this.checkIsolated(row.dir)
     if (row && projectProblem(id, row.dir, this.#home) === null) {
       throw new ProjectError(409, copyOf(projectsCopy).duplicateId(row.dir, PROJECT_FILE))
     }
@@ -228,6 +255,7 @@ export class Projects {
     const parsed = ProjectId.safeParse(id)
     const row = parsed.success ? this.#row(parsed.data) : undefined
     if (!parsed.success || !row) throw new ProjectError(404, copyOf(projectsCopy).addFirst)
+    this.checkIsolated(row.dir)
     const problem = projectProblem(row.id, row.dir, this.#home)
     if (problem) throw new ProjectError(404, copyOf(projectsCopy).cantOpen(problem))
     return { id: parsed.data, name: row.name, dir: row.dir }

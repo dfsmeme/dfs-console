@@ -1,5 +1,5 @@
 import type { LocalizedText } from '@dfs/contracts'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LEGACY_PANEL_TABS_KEY, type PanelMode, readPref, WORKSPACES_KEY, writePref } from '@/lib/layout-prefs'
 import { onFileRenamed } from '@/lib/project-files/renames'
 import { rewriteUrl, useNavigations } from '@/lib/router'
@@ -24,6 +24,7 @@ import {
   type PanelRequest,
   type PanelState,
   parseWorkspaceMemory,
+  pinTabs,
   rememberWorkspace,
   renameKeyedTabs,
   samePanel,
@@ -60,6 +61,7 @@ export function viewOfTab(views: readonly WorkView[] | null, tab: string) {
 
 export interface WorkPanelApi {
   state: PanelState | null
+  pinned: readonly string[]
   remembered: PanelState | null
   mode: PanelMode
   focus: boolean
@@ -144,6 +146,7 @@ export function useWorkPanel({
     .sort((a, b) => (a.status?.workspace?.order ?? 0) - (b.status?.workspace?.order ?? 0))
     .map((view) => view.key)
     .join(' ')
+  const pinned = useMemo(() => defaults?.split(' ').filter(Boolean) ?? [], [defaults])
   useLayoutEffect(() => {
     if (panel || !ready || viewKeys === null) return
     const memory = readWorkspaceMemory()
@@ -165,6 +168,12 @@ export function useWorkPanel({
     }
     setPanel(next)
   }, [panel, ready, viewKeys, projectId, known, deliver, defaults, early])
+
+  useLayoutEffect(() => {
+    if (!panel) return
+    const state = pinTabs(panel.state, pinned)
+    if (state !== panel.state) setPanel({ ...panel, state })
+  }, [panel, pinned])
 
   useLayoutEffect(() => {
     if (!panel) return
@@ -287,6 +296,7 @@ export function useWorkPanel({
 
   return {
     state: panel?.state ?? null,
+    pinned,
     remembered: panel?.state ?? early?.state ?? null,
     mode: panel?.mode ?? early?.mode ?? DEFAULT_PANEL_MODE,
     focus: panel?.focus ?? early?.focus ?? false,

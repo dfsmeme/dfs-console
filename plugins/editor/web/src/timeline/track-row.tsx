@@ -211,7 +211,7 @@ const Clip = memo(function Clip({
   return (
     <div
       className={cn(
-        'absolute top-px overflow-clip rounded-sm border text-[11px] leading-[16px] text-foreground',
+        'absolute top-px overflow-clip rounded-sm border text-xs leading-[16px] text-foreground',
         width >= MIN_BAR_WIDTH &&
           "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-[3px] before:content-['']",
         width >= MIN_BAR_WIDTH && KIND_BAR[kind],

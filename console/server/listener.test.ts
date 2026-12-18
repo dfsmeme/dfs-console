@@ -120,6 +120,14 @@ describe('从内网直连来的请求', () => {
 
 describe('请求是不是主机本机发的', () => {
   const req = (remoteAddress: string, headers: Record<string, string>) => ({ socket: { remoteAddress }, headers })
+  it('独立回环地址只认实际监听地址，仍须本机直连', () => {
+    const headers = { host: '127.2.3.4:40000' }
+    const socket = { remoteAddress: '127.0.0.1', localAddress: '127.2.3.4' }
+    expect(isHostRequest({ socket, headers })).toBe(true)
+    expect(isHostRequest({ socket, headers: { ...headers, 'x-forwarded-for': '127.0.0.1' } })).toBe(false)
+    expect(isHostRequest({ socket: { ...socket, localAddress: '127.0.0.1' }, headers })).toBe(false)
+    expect(isHostRequest({ socket: { ...socket, remoteAddress: '192.168.0.4' }, headers })).toBe(false)
+  })
   it('本机地址、本机的 Host、没有转发头才算；经 tailscale serve 转来的不算', () => {
     expect(isHostRequest(req('127.0.0.1', { host: '127.0.0.1:9010' }))).toBe(true)
     expect(isHostRequest(req('::1', { host: 'localhost:9010' }))).toBe(true)

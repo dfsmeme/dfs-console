@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, type FSWatcher, mkdirSync, realpathSync, statSync, watch } from 'node:fs'
+import { isIPv4 } from 'node:net'
 import { dirname, join } from 'node:path'
 import { copyOf, withDetail } from '@dfs/contracts'
 import {
@@ -12,9 +13,22 @@ import {
   type ProviderStatus,
   type ThreadItem,
 } from '../../shared/api.ts'
-import { codexApiKeyRejected, codexForkedNotice, codexTurnExpired, codexUsageLimit } from '../../shared/codex-auth.ts'
+import {
+  codexApiKeyRejected,
+  codexErrorLink,
+  codexForkedNotice,
+  codexTurnExpired,
+  codexUsageLimit,
+} from '../../shared/codex-auth.ts'
 import { fitTraits, type ModelCapabilities, sortEfforts } from '../../shared/model-traits.ts'
 import { codexCopy } from '../copy/agents/codex.ts'
+import {
+  assertSandboxSession,
+  prepareSandboxDirectory,
+  remoteCatalogArgs,
+  type SandboxLaunch,
+  sandboxLaunch,
+} from '../remote/sandbox.ts'
 import type { CodexCredential } from './codex-auth.ts'
 import { CODEX_MODELS_CACHE, type CodexCatalog, codexCatalogArgs, syncCodexCatalog } from './codex-catalog.ts'
 import { prepareCodexHome, sharedCodexHome } from './codex-home.ts'
@@ -42,8 +56,9 @@ import {
   type RpcHandlers,
   spawnAppServer,
 } from './codex-rpc.ts'
+import type { CodexTestLogin } from './codex-test-login.ts'
 import { CLIENT_NAME, CLIENT_TITLE, CLIENT_VERSION, readVersion, withTimeout } from './env.ts'
-import { failureOf } from './failure.ts'
+import { failureOf, statusIn } from './failure.ts'
 import { CODEX_TURN_POLICIES, codexDeveloperInstructions } from './modes.ts'
 import { type CodexConfig, defaultSessionConfig } from './session-config.ts'
 import { skillIndexText } from './skills.ts'
@@ -54,6 +69,7 @@ import {
   type AgentSession,
   type ApprovalAnswer,
   clipOutput,
+  type RemoteCodexPlace,
   type SessionContext,
   type SteerOutcome,
   type SteerRequest,
@@ -65,7 +81,7 @@ import {
 
 type Env = Record<string, string | undefined>
 type Fields = Record<string, unknown>
-type Spawn = (executable: string, env: Env, handlers: RpcHandlers, args: string[]) => CodexProcess
+type Spawn = (executable: string, env: Env, handlers: RpcHandlers, args: string[], cwd?: string) => CodexProcess
 
 const STATUS_TTL_MS = 60_000
 const CATALOG_SETTLE_MS = 300
@@ -189,6 +205,8 @@ export interface CodexConnection {
   skillsRefused?: boolean
   holds?: number
   listeners?: Map<string, (method: string, params: Fields) => void>
+  remote?: boolean
+  checkIsolation?: () => void
 }
 
 export interface CodexOneShot {
@@ -247,23 +265,69 @@ export function codexStateArgs(stateDir: string | undefined) {
   return stateDir ? ['-c', `sqlite_home=${JSON.stringify(stateDir)}`] : []
 }
 
+const CODEX_PROVIDERS = [
+  [CODEX_CHATGPT_PROVIDER, 'ChatGPT plan', 'ACCESS_TOKEN'],
+  [CODEX_API_KEY_PROVIDER, 'OpenAI API key', 'OPENAI_API_KEY'],
+] as const
+
 export function codexProviderArgs(method: 'chatgpt' | 'apiKey') {
-  const [id, name, envKey] =
-    method === 'chatgpt'
-      ? [CODEX_CHATGPT_PROVIDER, 'ChatGPT plan', 'ACCESS_TOKEN']
-      : [CODEX_API_KEY_PROVIDER, 'OpenAI API key', 'OPENAI_API_KEY']
   return [
-    `model_provider="${id}"`,
-    `model_providers.${id}.name="${name}"`,
-    `model_providers.${id}.base_url="https://api.openai.com/v1"`,
-    `model_providers.${id}.env_key="${envKey}"`,
-    `model_providers.${id}.wire_api="responses"`,
-    `model_providers.${id}.requires_openai_auth=false`,
-    `model_providers.${id}.supports_websockets=false`,
+    `model_provider="${method === 'chatgpt' ? CODEX_CHATGPT_PROVIDER : CODEX_API_KEY_PROVIDER}"`,
+    ...CODEX_PROVIDERS.flatMap(([id, name, envKey]) => [
+      `model_providers.${id}.name="${name}"`,
+      `model_providers.${id}.base_url="https://api.openai.com/v1"`,
+      `model_providers.${id}.env_key="${envKey}"`,
+      `model_providers.${id}.wire_api="responses"`,
+      `model_providers.${id}.requires_openai_auth=false`,
+      `model_providers.${id}.supports_websockets=false`,
+    ]),
   ].flatMap((value) => ['-c', value])
 }
 
 const CREDENTIAL_VARIABLES = ['ACCESS_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME']
+
+const TEST_AUTH_ERROR = /\b401\b|unauthorized|refresh_token_(reused|invalidated|expired)|invalid_grant/i
+
+function rpcAuthError(error: unknown) {
+  if (!(error instanceof CodexRpcError)) return false
+  if (error.code === 401) return true
+  const status = httpStatusOf(error.data) ?? statusIn(error.message)
+  return status === 401 || (status === null && /^unauthorized\b/i.test(error.message))
+}
+
+function testLoginFailure(error: Fields): Fields {
+  const kind = codexErrorKind(error)
+  const status = httpStatusOf(error.codexErrorInfo)
+  if (kind === 'unauthorized' || TEST_AUTH_ERROR.test(`${text(error.message)} ${text(error.additionalDetails)}`))
+    return {
+      message: copyOf(codexCopy).testUnavailable,
+      codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+    }
+  if (kind === 'usageLimit') return { message: codexUsageLimit(), codexErrorInfo: 'usageLimitExceeded' }
+  return {
+    message: copyOf(codexCopy).testFailed,
+    codexErrorInfo:
+      status && Number.isInteger(status) && status >= 400 && status < 600
+        ? { httpConnectionFailed: { httpStatusCode: status } }
+        : null,
+  }
+}
+
+function finalAuthFailure(method: string, params: Fields) {
+  let error: Fields | undefined
+  if (method === 'error' && params.willRetry !== true) error = params.error as Fields | undefined
+  else if (method === 'turn/completed') error = (params.turn as Fields | undefined)?.error as Fields | undefined
+  else return false
+  return codexErrorKind(error) === 'unauthorized'
+}
+
+function readAccount(rpc: JsonLineRpc) {
+  return withTimeout(
+    rpc.request<{ account: { type?: string } | null; requiresOpenaiAuth: boolean }>('account/read', {}),
+    REQUEST_TIMEOUT_MS,
+    copyOf(codexCopy).authTimeout,
+  )
+}
 
 export function codexLoggedIn(response: { account?: unknown; requiresOpenaiAuth?: boolean }) {
   return Boolean(response.account) || response.requiresOpenaiAuth === false
@@ -283,6 +347,65 @@ export function codexUserInput(textValue: string, images: readonly AgentImage[] 
     ),
   ]
 }
+
+export const CODEX_REMOTE_CONFIG: readonly string[] = [
+  'features.goals=false',
+  'features.apps=false',
+  'features.plugins=false',
+  'features.hooks=false',
+  'features.computer_use=false',
+  'features.browser_use=false',
+  'features.image_generation=false',
+  'features.shell_tool=false',
+  'features.view_image=false',
+  'features.multi_agent=false',
+  'features.multi_agent_v2=false',
+  'features.code_mode=false',
+  'features.code_mode_host=false',
+  'features.unified_exec=false',
+  'features.skip_host_skill_discovery=true',
+  'features.memories=false',
+  'features.remote_plugin=false',
+  'features.skill_mcp_dependency_install=false',
+  'features.daemon_auto_start=false',
+  'features.api_key_model_discovery=false',
+  'check_for_update_on_startup=false',
+  'analytics.enabled=false',
+  'feedback.enabled=false',
+  'mcp_servers={}',
+  'plugins={}',
+  'features.shell_snapshot=false',
+  'web_search="disabled"',
+]
+
+const REMOTE_FORBIDDEN_ITEMS = new Set([
+  'commandExecution',
+  'fileChange',
+  'imageView',
+  'collabAgentToolCall',
+  'webSearch',
+  'imageGeneration',
+])
+
+export const CODEX_NO_ENVIRONMENTS: readonly [] = []
+
+export function codexRemoteInput(textValue: string, images: readonly AgentImage[] = []) {
+  return codexUserInput(
+    textValue,
+    images.map((image) => ({ ...image, path: null })),
+  )
+}
+
+export function environmentsCleared(thread: Fields | undefined) {
+  const environments = thread?.environments
+  return Array.isArray(environments) && environments.length === 0
+}
+
+export type RemoteSpawn = (
+  place: RemoteCodexPlace & { executable: string },
+  codexArgs: string[],
+  env: Record<string, string | undefined>,
+) => SandboxLaunch
 
 function turnIdOf(params: Fields) {
   return text(params.turnId) || text((params.turn as Fields | undefined)?.id) || undefined
@@ -304,10 +427,12 @@ interface CodexTurn {
   earlyOutput: Map<string, string>
   aborts: Set<AbortController>
   interrupted: boolean
+  interrupting?: Promise<void>
   explained?: string
   retryingInput?: boolean
   completing?: boolean
   error?: Fields
+  authFailed?: boolean
   started: Promise<void>
   resolveStarted: () => void
   done: Promise<void>
@@ -324,6 +449,47 @@ export class CodexSession implements AgentSession {
   #turn: CodexTurn | null = null
   #conn: CodexConnection | null = null
   readonly #finished = new Set<string>()
+
+  get remote() {
+    return this.#ctx.remote ?? null
+  }
+
+  get #cwd() {
+    if (!this.#ctx.remote) return this.#ctx.cwd
+    return process.platform === 'win32' ? '/work' : this.#ctx.remote.workDir
+  }
+
+  #input(textValue: string, images: readonly AgentImage[] = []) {
+    return this.#ctx.remote ? codexRemoteInput(textValue, images) : codexUserInput(textValue, images)
+  }
+
+  async #clearEnvironments(conn: CodexConnection, threadId: string) {
+    const rpc = conn.rpc
+    await withTimeout(
+      rpc.request('thread/settings/update', { threadId, environments: CODEX_NO_ENVIRONMENTS }),
+      REQUEST_TIMEOUT_MS,
+      copyOf(codexCopy).remoteEnvironmentUnknown,
+    ).catch(() => {
+      throw new Error(copyOf(codexCopy).remoteEnvironmentUnknown)
+    })
+    await this.#verifyRemote(conn, threadId)
+  }
+
+  async #verifyRemote(conn: CodexConnection, threadId: string) {
+    const rpc = conn.rpc
+    const read = await withTimeout(
+      rpc.request<{ thread?: Fields }>('thread/read', { threadId, includeTurns: false }),
+      REQUEST_TIMEOUT_MS,
+      copyOf(codexCopy).remoteEnvironmentUnknown,
+    ).catch(() => {
+      throw new Error(copyOf(codexCopy).remoteEnvironmentUnknown)
+    })
+    if (read?.thread?.id !== threadId || read.thread.cwd !== this.#cwd)
+      throw new Error(copyOf(codexCopy).remoteEnvironmentUnknown)
+    if (this.remote) assertSandboxSession(this.remote)
+    conn.checkIsolation?.()
+    if (!environmentsCleared(read?.thread)) throw new Error(copyOf(codexCopy).remoteEnvironmentOpen)
+  }
 
   constructor(provider: CodexProvider, ctx: SessionContext) {
     this.#provider = provider
@@ -406,7 +572,7 @@ export class CodexSession implements AgentSession {
     this.#turn = turn
     try {
       let preparing = false
-      const conn = await this.#provider.connectForTurn(() => {
+      const onPreparing = () => {
         preparing = true
         request.onPreparing?.()
         this.#ctx.sink.item(`notice:${request.turnId}:preparing`, {
@@ -414,7 +580,14 @@ export class CodexSession implements AgentSession {
           tone: 'info',
           text: copyOf(codexCopy).preparingTurn,
         })
-      })
+      }
+      const conn = this.#ctx.remote
+        ? await this.#provider.connectRemote(this.#ctx.remote, onPreparing)
+        : await this.#provider.connectForTurn(onPreparing)
+      if (this.#turn !== turn) {
+        this.#provider.sweep()
+        return
+      }
       if (preparing) {
         this.#ctx.sink.item(`notice:${request.turnId}:preparing`, {
           type: 'notice',
@@ -425,7 +598,6 @@ export class CodexSession implements AgentSession {
       const previous = this.#conn
       if (previous && previous !== conn) {
         this.#leave()
-        this.#provider.sweep()
         if ((previous.settings ?? previous.fingerprint) !== (conn.settings ?? conn.fingerprint)) {
           this.#ctx.sink.item(`notice:${request.turnId}:reopen`, {
             type: 'notice',
@@ -436,8 +608,11 @@ export class CodexSession implements AgentSession {
       }
       this.#conn = conn
       conn.sessions.add(this)
+      if (previous && previous !== conn) this.#provider.sweep()
       const rpc = conn.rpc
       const threadId = await this.#ensureThread(conn)
+      if (this.remote) await this.#clearEnvironments(conn, threadId)
+      if (this.#turn !== turn) return
       const model = this.#provider.model(this.#model)
       const requested = request.traits ?? DEFAULT_MODEL_TRAITS
       const traits = model ? fitTraits(model, requested) : requested
@@ -449,13 +624,19 @@ export class CodexSession implements AgentSession {
         })
       }
       const fastTier = model?.fastTier ?? null
+      if (this.remote && turn.interrupted) {
+        this.#finish(turn, { status: 'interrupted', reason: null })
+        return
+      }
+      request.beforeSend?.()
       const response = await withTimeout(
         rpc.request<{ turn: { id: string } }>('turn/start', {
           threadId,
-          input: codexUserInput(request.text, request.images),
-          cwd: this.#ctx.cwd,
+          input: this.#input(request.text, request.images),
+          cwd: this.#cwd,
+          ...(this.remote ? { environments: CODEX_NO_ENVIRONMENTS } : {}),
           model: this.#model,
-          ...CODEX_TURN_POLICIES[this.#mode],
+          ...CODEX_TURN_POLICIES[this.remote ? 'supervised' : this.#mode],
           ...(traits.effort ? { effort: traits.effort } : {}),
           ...(fastTier ? { serviceTierForTurn: traits.fast ? fastTier : CODEX_STANDARD_TIER } : {}),
         }),
@@ -463,12 +644,23 @@ export class CodexSession implements AgentSession {
         copyOf(codexCopy).noTurnStart,
       )
       if (this.#turn !== turn) return
-      this.#adopt(turn, response.turn.id)
+      const acceptedId = response.turn.id
+      this.#adopt(turn, acceptedId)
+      if (
+        this.#turn === turn &&
+        !turn.interrupted &&
+        typeof acceptedId === 'string' &&
+        acceptedId &&
+        turn.codexTurnId === acceptedId
+      )
+        request.onAccepted?.()
       if (turn.interrupted) void this.#interrupt(turn)
     } catch (error) {
+      if (this.#ctx.remote && rpcAuthError(error)) turn.authFailed = true
+      if (this.#finishAuthFailure(turn)) return
       if (this.#turn === turn) this.#turn = null
       turn.resolveStarted()
-      throw error
+      throw this.#provider.safeError(error, this.#conn)
     }
   }
 
@@ -481,16 +673,23 @@ export class CodexSession implements AgentSession {
     if (this.#turn !== turn || !threadId || !expectedTurnId) return 'missed'
     try {
       const rpc = this.#rpc()
-      await withTimeout(
-        rpc.request('turn/steer', {
+      if (this.remote) {
+        if (!this.#conn) return 'missed'
+        await this.#verifyRemote(this.#conn, threadId)
+        if (this.#turn !== turn || turn.interrupted) return 'missed'
+      }
+      request.beforeSend?.()
+      const response = await withTimeout(
+        rpc.request<{ turnId: string }>('turn/steer', {
           threadId,
           expectedTurnId,
-          input: codexUserInput(request.text, request.images),
+          input: this.#input(request.text, request.images),
           clientUserMessageId: request.steerId,
         }),
         REQUEST_TIMEOUT_MS,
         copyOf(codexCopy).noTurnSteer,
       )
+      if (this.#turn === turn && !turn.interrupted && response?.turnId === expectedTurnId) request.onAccepted?.()
       return 'delivered'
     } catch {
       return 'missed'
@@ -498,6 +697,7 @@ export class CodexSession implements AgentSession {
   }
 
   async #shareSkills(conn: CodexConnection) {
+    if (this.#ctx.remote) return
     const skills = this.#ctx.skills
     const root = skills?.skillsRoot ?? null
     this.#skillIndex = ''
@@ -519,10 +719,11 @@ export class CodexSession implements AgentSession {
   async #ensureThread(conn: CodexConnection) {
     const rpc = conn.rpc
     if (!this.#codexThreadId || !conn.loaded.has(this.#codexThreadId)) await this.#shareSkills(conn)
+    conn.checkIsolation?.()
     if (!this.#codexThreadId) {
       const started = await withTimeout(
         rpc.request<{ thread: { id: string } }>('thread/start', {
-          cwd: this.#ctx.cwd,
+          cwd: this.#cwd,
           model: this.#model,
           ...this.#threadConfig(),
         }),
@@ -542,16 +743,20 @@ export class CodexSession implements AgentSession {
       const resumed = await withTimeout(
         rpc.request<{ thread?: Fields; modelProvider?: string }>('thread/resume', {
           threadId: id,
-          cwd: this.#ctx.cwd,
+          cwd: this.#cwd,
           model: this.#model,
           ...this.#threadConfig(),
         }),
         REQUEST_TIMEOUT_MS,
         copyOf(codexCopy).noThreadResume,
       )
-      conn.loaded.add(id)
+      if (this.remote && resumed?.thread?.id !== id) throw new Error(copyOf(codexCopy).remoteEnvironmentUnknown)
       const recorded = text(resumed?.thread?.modelProvider) || text(resumed?.modelProvider)
-      if (conn.modelProvider && recorded && recorded !== conn.modelProvider) return this.#fork(conn, id)
+      if (conn.modelProvider && recorded && recorded !== conn.modelProvider) {
+        if (this.remote) await this.#clearEnvironments(conn, id)
+        return this.#fork(conn, id)
+      }
+      conn.loaded.add(id)
     }
     conn.threads.set(id, this)
     return id
@@ -562,7 +767,7 @@ export class CodexSession implements AgentSession {
       conn.rpc.request<{ thread: { id: string } }>('thread/fork', {
         threadId: id,
         modelProvider: conn.modelProvider,
-        cwd: this.#ctx.cwd,
+        cwd: this.#cwd,
         model: this.#model,
         ...this.#threadConfig(),
       }),
@@ -570,6 +775,7 @@ export class CodexSession implements AgentSession {
       copyOf(codexCopy).noThreadFork,
     )
     const next = forked.thread.id
+    if (this.remote && (!next || next === id)) throw new Error(copyOf(codexCopy).remoteEnvironmentUnknown)
     conn.threads.delete(id)
     conn.loaded.delete(id)
     conn.rpc.request('thread/unsubscribe', { threadId: id }).catch(() => {})
@@ -585,6 +791,31 @@ export class CodexSession implements AgentSession {
   }
 
   #threadConfig() {
+    if (this.remote) {
+      const servers = this.#ctx.mcpServers
+      if (
+        servers.length > 1 ||
+        servers.some(({ name, url }) => {
+          const target = URL.parse(url)
+          return (
+            name !== 'remote' ||
+            !target ||
+            !isIPv4(target.hostname) ||
+            !target.hostname.startsWith('127.') ||
+            !target.port ||
+            url !== `http://${target.host}/agent/mcp/remote`
+          )
+        })
+      )
+        throw new Error(copyOf(codexCopy).remoteBridge)
+      return {
+        environments: CODEX_NO_ENVIRONMENTS,
+        developerInstructions: this.#ctx.instructions,
+        config: codexMcpConfig(servers),
+        sandbox: 'read-only',
+        approvalPolicy: 'never',
+      }
+    }
     return {
       developerInstructions: codexDeveloperInstructions(
         [this.#ctx.instructions, this.#skillIndex].filter(Boolean).join('\n\n') || undefined,
@@ -661,6 +892,7 @@ export class CodexSession implements AgentSession {
   }
 
   async #approve(turn: CodexTurn, method: string, params: Fields) {
+    if (this.#ctx.remote) return codexApprovalResponse(method, params, { decision: 'decline', feedback: null })
     const itemId = text(params.itemId) || null
     const request = codexApprovalRequest(method, params, itemId ? turn.items.get(itemId) : undefined)
     if (!request)
@@ -692,6 +924,17 @@ export class CodexSession implements AgentSession {
     return codexApprovalResponse(method, params, answer)
   }
 
+  #breach(turn: CodexTurn, kind: string) {
+    this.#ctx.sink.item(`notice:${turn.id}:breach`, {
+      type: 'notice',
+      tone: 'error',
+      text: copyOf(codexCopy).remoteBreach(kind),
+    })
+    turn.interrupted = true
+    void this.#interrupt(turn)
+    this.#provider.retireRemote(this.#ctx.remote?.key ?? '')
+  }
+
   #emitText(turn: CodexTurn, itemId: string, kind: 'assistant' | 'reasoning', value: string, streaming: boolean) {
     turn.texts.set(itemId, value)
     if (streaming) turn.openTexts.add(itemId)
@@ -704,6 +947,7 @@ export class CodexSession implements AgentSession {
 
   #apply(turn: CodexTurn, method: string, params: Fields) {
     if (this.#turn !== turn) return
+    if (this.#ctx.remote || this.#provider.codexTestLogin) turn.authFailed ||= finalAuthFailure(method, params)
     if (method.startsWith('item/')) turn.retryingInput = false
     switch (method) {
       case 'item/started':
@@ -711,6 +955,15 @@ export class CodexSession implements AgentSession {
         const raw = params.item as CodexItem | undefined
         if (!raw?.id) return
         const phase = method === 'item/started' ? 'started' : 'completed'
+        if (
+          this.#ctx.remote &&
+          phase === 'completed' &&
+          REMOTE_FORBIDDEN_ITEMS.has(raw.type) &&
+          raw.status !== 'failed'
+        ) {
+          this.#breach(turn, raw.type)
+          return
+        }
         if (raw.type === 'agentMessage') {
           const value = text(raw.text) || turn.texts.get(raw.id) || ''
           this.#emitText(turn, raw.id, 'assistant', value, phase === 'started')
@@ -790,6 +1043,7 @@ export class CodexSession implements AgentSession {
         const completed = params.turn as Fields | undefined
         const status = text(completed?.status)
         const interrupted = turn.interrupted || status === 'interrupted'
+        if (this.#finishAuthFailure(turn, interrupted)) return
         if (status === 'failed' && !interrupted) {
           const error = (completed?.error as Fields | null | undefined) || turn.error
           const subscription = this.#conn?.credential?.method === 'chatgpt'
@@ -838,6 +1092,28 @@ export class CodexSession implements AgentSession {
     })
   }
 
+  #finishAuthFailure(turn: CodexTurn, interrupted = turn.interrupted) {
+    if (this.#turn !== turn || !turn.authFailed) return false
+    const error = this.#provider.unauthorizedText(this.#conn, '')
+    this.#finish(
+      turn,
+      interrupted
+        ? { status: 'interrupted', reason: null }
+        : {
+            status: 'failed',
+            error,
+            failure: failureOf(error, {
+              kind: 'auth',
+              service: 'OpenAI',
+              status: 401,
+              reason: error,
+              action: codexErrorLink(error),
+            }),
+          },
+    )
+    return true
+  }
+
   #finish(turn: CodexTurn, outcome: TurnOutcome) {
     if (this.#turn !== turn) return
     this.#turn = null
@@ -865,20 +1141,21 @@ export class CodexSession implements AgentSession {
     this.#provider.sweep()
   }
 
-  async #interrupt(turn: CodexTurn) {
+  #interrupt(turn: CodexTurn) {
     const threadId = this.#codexThreadId
-    if (!threadId || !turn.codexTurnId) return
+    if (this.#turn !== turn || !threadId || !turn.codexTurnId) return
+    turn.interrupting ??= this.#interruptTurn(turn, threadId, turn.codexTurnId)
+    return turn.interrupting
+  }
+
+  async #interruptTurn(turn: CodexTurn, threadId: string, turnId: string) {
     const runningCommands = new Set(
       [...turn.items].filter(([, item]) => item.type === 'command' && item.status === 'running').map(([id]) => id),
     )
     const processes = new Set(turn.processes.values())
     try {
       const rpc = this.#rpc()
-      await withTimeout(
-        rpc.request('turn/interrupt', { threadId, turnId: turn.codexTurnId }),
-        INTERRUPT_TIMEOUT_MS,
-        'interrupt timeout',
-      )
+      await withTimeout(rpc.request('turn/interrupt', { threadId, turnId }), INTERRUPT_TIMEOUT_MS, 'interrupt timeout')
       const listed = await withTimeout(
         rpc.request<{ data?: { itemId: string; processId: string }[] }>('thread/backgroundTerminals/list', {
           threadId,
@@ -901,7 +1178,7 @@ export class CodexSession implements AgentSession {
       )
       await withTimeout(turn.done, INTERRUPT_TIMEOUT_MS, 'turn did not end')
     } catch {
-      this.#finish(turn, { status: 'interrupted', reason: null })
+      if (!this.#finishAuthFailure(turn)) this.#finish(turn, { status: 'interrupted', reason: null })
     }
   }
 
@@ -915,7 +1192,7 @@ export class CodexSession implements AgentSession {
 
   connectionLost(detail: string) {
     const turn = this.#turn
-    if (!turn) return
+    if (!turn || this.#finishAuthFailure(turn)) return
     this.#finish(
       turn,
       turn.interrupted
@@ -926,6 +1203,16 @@ export class CodexSession implements AgentSession {
             failure: failureOf(detail, { kind: 'exited', service: 'OpenAI' }),
           },
     )
+  }
+
+  remoteLoginChanged() {
+    if (!this.#ctx.remote || !this.#turn) return
+    const error = copyOf(codexCopy).remoteLoginChanged
+    this.#finish(this.#turn, {
+      status: 'failed',
+      error,
+      failure: failureOf(error, { kind: 'auth', service: 'OpenAI', reason: error }),
+    })
   }
 
   async setPermissionMode(mode: PermissionMode) {
@@ -942,7 +1229,8 @@ export class CodexSession implements AgentSession {
     if (turn) {
       turn.interrupted = true
       const turnId = turn.codexTurnId
-      if (threadId && turnId) this.#conn?.rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
+      if (threadId && turnId && !turn.interrupting)
+        this.#conn?.rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
       this.#finish(turn, { status: 'interrupted', reason: copyOf(codexCopy).threadClosed })
     }
     this.#leave()
@@ -970,8 +1258,13 @@ export class CodexProvider implements AgentProvider {
   readonly #models = new Map<string, ModelCapabilities & { fastTier: string | null }>()
   #current: string | null = null
   readonly #auth: CodexAuthSource | null
+  #loginGeneration = 0
   readonly #failedProbes = new WeakSet<ProviderStatus>()
   readonly #codexHome: string | null
+  readonly #testLogin: CodexTestLogin | undefined
+  get codexTestLogin() {
+    return Boolean(this.#testLogin)
+  }
   readonly #versions = new Map<string, { stamp: string; version: string | null }>()
   #catalogWatch: { dir: string; watcher: FSWatcher } | null = null
   #catalogHash: string | null = null
@@ -986,17 +1279,136 @@ export class CodexProvider implements AgentProvider {
       config?: () => CodexConfig
       auth?: CodexAuthSource
       codexHome?: string
+      testLogin?: CodexTestLogin
       onChange?: () => void
       startupTiming?: Partial<StartupTiming>
+      remoteSpawn?: RemoteSpawn
+      remoteArgs?: readonly string[]
+      remoteModelProvider?: string
     } = {},
   ) {
     const env = options.env ?? process.env
     this.#spawn = options.spawn ?? spawnAppServer
-    this.#config = options.config ?? (() => defaultSessionConfig('codex', env))
-    this.#auth = options.auth ?? null
+    const config = options.config ?? (() => defaultSessionConfig('codex', env))
+    const testLogin = options.testLogin
+    this.#testLogin = testLogin
+    this.#config = testLogin ? () => testLogin.config(config()) : config
+    this.#auth = testLogin ? null : (options.auth ?? null)
     this.#codexHome = options.codexHome ?? null
     this.#onChange = options.onChange ?? (() => {})
     this.#timing = options.startupTiming
+    this.#remoteSpawn =
+      options.remoteSpawn ?? ((place, args, env) => sandboxLaunch(place, [...args, ...remoteCatalogArgs(place)], env))
+    this.#remoteArgs = options.remoteArgs ?? []
+    this.#remoteModelProvider = options.remoteModelProvider ?? null
+  }
+
+  readonly #remoteSpawn: RemoteSpawn
+  readonly #remoteArgs: readonly string[]
+  readonly #remoteModelProvider: string | null
+
+  async #checkedConnection(open: () => Promise<CodexConnection>): Promise<CodexConnection> {
+    if (!this.#testLogin) return open()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      this.#testLogin.check()
+      const conn = await open().catch(() => null)
+      if (!conn) break
+      conn.holds = (conn.holds ?? 0) + 1
+      const account = await readAccount(conn.rpc).catch(() => null)
+      conn.holds--
+      if (account?.account?.type === 'chatgpt') return conn
+      this.#discardLogin(conn)
+    }
+    throw new Error(copyOf(codexCopy).testUnavailable)
+  }
+
+  #discardLogin(conn: CodexConnection) {
+    if (this.#connections.get(conn.fingerprint) !== conn) return
+    this.invalidate()
+    this.#connections.delete(conn.fingerprint)
+    conn.fingerprint += `:stale:${this.#generation}`
+    this.#connections.set(conn.fingerprint, conn)
+    this.sweep()
+  }
+
+  remoteLoginProblem() {
+    if (this.#testLogin) return copyOf(codexCopy).testLocalOnly
+    const login = this.#auth?.summary()
+    return login?.usable ? null : (login?.problem ?? copyOf(codexCopy).remoteSignedOut)
+  }
+
+  async connectRemote(place: RemoteCodexPlace, onPreparing?: () => void): Promise<CodexConnection> {
+    if (this.#testLogin) throw new Error(copyOf(codexCopy).testLocalOnly)
+    const generation = this.#loginGeneration
+    const config = this.#config()
+    this.#failedStart = null
+    const executable = config.executable
+    if (!executable) throw new Error(codexInstallHint(config))
+    const credential = this.#auth ? await this.#auth.credential() : null
+    if (generation !== this.#loginGeneration) throw new Error(copyOf(codexCopy).remoteLoginChanged)
+    if (!credential && (this.#auth || !this.#remoteModelProvider)) throw new Error(copyOf(codexCopy).remoteSignedOut)
+    const stateDir = join(place.home, CODEX_STATE_DIR)
+    prepareSandboxDirectory(stateDir)
+    prepareSandboxDirectory(place.workDir)
+    assertSandboxSession(place)
+    const env: Env = {}
+    if (credential)
+      for (const [name, value] of Object.entries(config.env))
+        if (!CREDENTIAL_VARIABLES.includes(name)) env[name] = value
+    env.CODEX_HOME = place.home
+    env.CODEX_SQLITE_HOME = stateDir
+    const method = credential?.method ?? null
+    if (credential) env[credential.method === 'chatgpt' ? 'ACCESS_TOKEN' : 'OPENAI_API_KEY'] = credential.token
+    const args = [
+      ...(method ? codexProviderArgs(method) : []),
+      ...codexStateArgs(process.platform === 'win32' ? '/data/codex-state' : stateDir),
+      ...CODEX_REMOTE_CONFIG.flatMap((value) => ['-c', value]),
+      ...this.#remoteArgs,
+    ]
+    const isolation = place.isolation?.(executable)
+    if (credential && !isolation) throw new Error(copyOf(codexCopy).remoteRuntimeChanged)
+    const checkIsolation = () => {
+      if (this.#config().executable !== executable || place.isolation?.(executable) !== isolation)
+        throw new Error(copyOf(codexCopy).remoteRuntimeChanged)
+    }
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify(['remote', place.key, executable, isolation, credential?.token ?? null, args]))
+      .digest('hex')
+    const existing = this.#connections.get(fingerprint)
+    if (existing) return existing
+    const launch = this.#remoteSpawn({ ...place, executable }, ['app-server', ...args], env)
+    checkIsolation()
+    onPreparing?.()
+    const conn = await this.#start(
+      {
+        ...config,
+        executable,
+        env: launch.env,
+        launchArgs: args,
+        fingerprint,
+        modelProvider:
+          method === 'chatgpt'
+            ? CODEX_CHATGPT_PROVIDER
+            : method === 'apiKey'
+              ? CODEX_API_KEY_PROVIDER
+              : this.#remoteModelProvider,
+        launch,
+      },
+      { settings: fingerprint, credential },
+    )
+    conn.remote = true
+    conn.checkIsolation = checkIsolation
+    if (generation !== this.#loginGeneration) {
+      this.#retire(conn)
+      throw new Error(copyOf(codexCopy).remoteLoginChanged)
+    }
+    return conn
+  }
+
+  retireRemote(key: string) {
+    for (const conn of [...this.#connections.values()]) {
+      if (conn.remote && [...conn.sessions].some((session) => session.remote?.key === key)) this.#retire(conn)
+    }
   }
 
   stateDir() {
@@ -1008,15 +1420,25 @@ export class CodexProvider implements AgentProvider {
     credential: CodexCredential | null,
     catalog: CodexCatalog | null = null,
   ): CodexConfig & { modelProvider: string | null } {
-    if (!this.#auth) return { ...config, modelProvider: null }
+    if (!this.#auth && !this.#testLogin) return { ...config, modelProvider: null }
     const env: Env = { ...config.env }
     for (const name of CREDENTIAL_VARIABLES) delete env[name]
-    const stateDir = this.stateDir()
-    if (this.#codexHome && stateDir) {
+    if (this.#codexHome && !this.#testLogin)
       env.CODEX_HOME = prepareCodexHome(this.#codexHome, sharedCodexHome(config.configDir, config.env))
+    const stateDir = this.stateDir()
+    if (stateDir) {
       mkdirSync(stateDir, { recursive: true, mode: 0o700 })
       chmodSync(stateDir, 0o700)
       env.CODEX_SQLITE_HOME = stateDir
+    }
+    if (this.#testLogin) {
+      env.CODEX_HOME = this.#testLogin.home
+      return {
+        ...config,
+        env,
+        launchArgs: [...codexStateArgs(env.CODEX_SQLITE_HOME), ...config.launchArgs],
+        modelProvider: null,
+      }
     }
     const method = credential?.method ?? 'chatgpt'
     if (credential) env[method === 'chatgpt' ? 'ACCESS_TOKEN' : 'OPENAI_API_KEY'] = credential.token
@@ -1096,7 +1518,7 @@ export class CodexProvider implements AgentProvider {
   async connectForTurn(onPreparing?: () => void): Promise<CodexConnection> {
     const config = this.#config()
     this.#failedStart = null
-    if (!this.#auth) return this.connect(config, {}, onPreparing)
+    if (!this.#auth) return this.#checkedConnection(() => this.connect(this.runtime(config, null), {}, onPreparing))
     const credential = await this.#auth.credential()
     const catalog = await this.catalog(config)
     return this.connect(
@@ -1106,7 +1528,23 @@ export class CodexProvider implements AgentProvider {
     )
   }
 
+  safeError(error: unknown, conn: CodexConnection | null) {
+    if (!this.#testLogin) return error
+    const copy = copyOf(codexCopy)
+    if (rpcAuthError(error) || (error instanceof CodexRpcError && TEST_AUTH_ERROR.test(error.message)))
+      return new Error(this.unauthorizedText(conn, ''))
+    return new Error(
+      error instanceof Error && [copy.testLocation, copy.testUnavailable, copy.testLocalOnly].includes(error.message)
+        ? error.message
+        : copy.testFailed,
+    )
+  }
+
   unauthorizedText(conn: CodexConnection | null, original: string) {
+    if (this.#testLogin) {
+      if (conn) this.#discardLogin(conn)
+      return copyOf(codexCopy).testUnavailable
+    }
     const credential = conn?.credential
     if (!this.#auth || !credential) return withDetail(copyOf(codexCopy).unauthorized, original)
     const verdict = this.#auth.unauthorized(credential)
@@ -1115,9 +1553,11 @@ export class CodexProvider implements AgentProvider {
     return withDetail(this.#auth.summary().problem ?? codexApiKeyRejected(), original)
   }
 
-  disconnect() {
-    this.#current = null
-    for (const conn of [...this.#connections.values()]) this.#retire(conn)
+  disconnect(scope: 'all' | 'remote' = 'all') {
+    this.#loginGeneration++
+    for (const session of this.#allSessions) session.remoteLoginChanged()
+    if (scope === 'all') this.#current = null
+    for (const conn of [...this.#connections.values()]) if (scope === 'all' || conn.remote) this.#retire(conn)
   }
 
   config() {
@@ -1215,6 +1655,10 @@ export class CodexProvider implements AgentProvider {
 
   sweep() {
     for (const conn of [...this.#connections.values()]) {
+      if (conn.remote) {
+        if (!conn.sessions.size && !(conn.holds ?? 0)) this.#retire(conn)
+        continue
+      }
       if (conn.fingerprint === this.#current) continue
       if ((conn.holds ?? 0) > 0) continue
       if ([...conn.sessions].some((session) => session.busy)) continue
@@ -1230,7 +1674,7 @@ export class CodexProvider implements AgentProvider {
   }
 
   async #start(
-    config: CodexConfig & { modelProvider?: string | null },
+    config: CodexConfig & { modelProvider?: string | null; launch?: SandboxLaunch },
     extra: { settings?: string; credential?: CodexCredential | null; catalog?: string | null },
   ): Promise<CodexConnection> {
     const executable = config.executable
@@ -1248,7 +1692,10 @@ export class CodexProvider implements AgentProvider {
     try {
       started = (
         await handshake({
-          spawn: () => this.#spawn(executable, config.env, handlers, ['app-server', ...config.launchArgs]),
+          spawn: () =>
+            config.launch
+              ? this.#spawn(config.launch.command, config.launch.env, handlers, config.launch.args, config.launch.cwd)
+              : this.#spawn(executable, config.env, handlers, ['app-server', ...config.launchArgs]),
           request: (process) =>
             process.rpc.request('initialize', {
               clientInfo: { name: CLIENT_NAME, title: CLIENT_TITLE, version: CLIENT_VERSION },
@@ -1288,7 +1735,7 @@ export class CodexProvider implements AgentProvider {
     void started.exited.then((detail) => {
       if (this.#connections.get(ready.fingerprint) === ready) this.#connections.delete(ready.fingerprint)
       for (const session of [...ready.sessions]) {
-        session.connectionLost(detail)
+        session.connectionLost(this.#testLogin ? '' : detail)
         session.detach(ready)
       }
     })
@@ -1298,6 +1745,20 @@ export class CodexProvider implements AgentProvider {
   #onNotification(conn: CodexConnection, method: string, params: Fields) {
     const threadId = text(params?.threadId)
     if (!threadId) return
+    if (this.#testLogin) {
+      if (method === 'error' && params.error) params = { ...params, error: testLoginFailure(params.error as Fields) }
+      const turn = params.turn as Fields | undefined
+      if (method === 'turn/completed' && turn?.error)
+        params = { ...params, turn: { ...turn, error: testLoginFailure(turn.error as Fields) } }
+      const item = params.item as CodexItem | undefined
+      if (
+        item?.type === 'mcpToolCall' &&
+        (item.error || item.status === 'failed' || (item.result as Fields | undefined)?.isError)
+      ) {
+        const error = testLoginFailure((item.error ?? {}) as Fields)
+        params = { ...params, item: { ...item, status: 'failed', error, result: null } }
+      }
+    }
     const listener = conn.listeners?.get(threadId)
     if (listener) {
       listener(method, params)
@@ -1326,6 +1787,7 @@ export class CodexProvider implements AgentProvider {
     conn.holds = (conn.holds ?? 0) + 1
     let threadId: string | null = null
     let turnId: string | null = null
+    let authFailure = false
     try {
       const started = await withTimeout(
         conn.rpc.request<{ thread: { id: string } }>('thread/start', {
@@ -1347,6 +1809,7 @@ export class CodexProvider implements AgentProvider {
         const listeners = conn.listeners ?? new Map<string, (method: string, params: Fields) => void>()
         conn.listeners = listeners
         listeners.set(id, (method, params) => {
+          if (this.#testLogin) authFailure ||= finalAuthFailure(method, params)
           if (method === 'item/agentMessage/delta') {
             const itemId = text(params.itemId)
             texts.set(itemId, (texts.get(itemId) ?? '') + text(params.delta))
@@ -1356,7 +1819,7 @@ export class CodexProvider implements AgentProvider {
           } else if (method === 'turn/completed') {
             const turn = params.turn as Fields | undefined
             const status = text(turn?.status)
-            if (status === 'completed') resolve(last)
+            if (status === 'completed' && !authFailure) resolve(last)
             else reject(new Error(codexTurnError(turn) || status || 'failed'))
           }
         })
@@ -1376,7 +1839,8 @@ export class CodexProvider implements AgentProvider {
       return await withTimeout(finished, request.timeoutMs, copyOf(codexCopy).oneShotTimeout)
     } catch (error) {
       if (threadId && turnId) conn.rpc.request('turn/interrupt', { threadId, turnId }).catch(() => {})
-      throw error
+      if (authFailure) throw new Error(this.unauthorizedText(conn, ''))
+      throw this.safeError(error, conn)
     } finally {
       if (threadId) {
         conn.listeners?.delete(threadId)
@@ -1394,6 +1858,16 @@ export class CodexProvider implements AgentProvider {
   }
 
   async status(options: { refresh?: boolean } = {}) {
+    const problem = this.#testLogin?.problem()
+    if (problem) {
+      const config = this.#config()
+      return this.#withAuth({
+        ...this.#base(config),
+        installed: Boolean(config.executable),
+        executable: config.executable,
+        problem,
+      })
+    }
     if (options.refresh) this.#failedStart = null
     if (this.#preparing > 0) return this.#withAuth(this.#preparingStatus())
     const cached = this.#status
@@ -1451,7 +1925,7 @@ export class CodexProvider implements AgentProvider {
       account: null,
       models: [],
       defaultModel: null,
-      problem: codexInstallHint(config),
+      problem: this.#testLogin ? copyOf(codexCopy).testUnavailable : codexInstallHint(config),
       checkedAt: Date.now(),
       advisory: null,
       update: null,
@@ -1459,6 +1933,7 @@ export class CodexProvider implements AgentProvider {
   }
 
   #withAuth(value: ProviderStatus): ProviderStatus {
+    if (this.#testLogin) return { ...value, codexTestLogin: true, account: null }
     if (!this.#auth) return value
     const codexAuth = this.#auth.state()
     if (!value.installed || this.#failedProbes.has(value)) {
@@ -1495,19 +1970,23 @@ export class CodexProvider implements AgentProvider {
       if (reuse) reuse.holds = (reuse.holds ?? 0) + 1
       held =
         reuse ??
-        (await this.connect(
-          this.runtime(config, null, catalog),
-          { settings: config.fingerprint, catalog: hash },
-          undefined,
-          true,
-        ))
+        (this.#testLogin
+          ? await this.connectForTurn()
+          : await this.connect(
+              this.runtime(config, null, catalog),
+              { settings: config.fingerprint, catalog: hash },
+              undefined,
+              true,
+            ))
+      if (this.#testLogin) held.holds = (held.holds ?? 0) + 1
       const rpc = held.rpc
-      const account = await withTimeout(
-        rpc.request<{ account: unknown; requiresOpenaiAuth: boolean }>('account/read', {}),
-        REQUEST_TIMEOUT_MS,
-        copyOf(codexCopy).authTimeout,
-      )
-      const loggedIn = codexLoggedIn(account)
+      let loggedIn = true
+      let account: ProviderAccount | null = null
+      if (!this.#testLogin) {
+        const response = await readAccount(rpc)
+        loggedIn = codexLoggedIn(response)
+        if (loggedIn) account = codexAccount(response)
+      }
       const models: ModelOption[] = []
       let defaultModel: string | null = null
       let cursor: string | null = null
@@ -1533,7 +2012,7 @@ export class CodexProvider implements AgentProvider {
         executable,
         version,
         loggedIn,
-        account: loggedIn ? codexAccount(account) : null,
+        account,
         models,
         defaultModel: defaultModel ?? models[0]?.id ?? null,
         problem: loggedIn ? null : codexLoginHint(config),
@@ -1546,8 +2025,9 @@ export class CodexProvider implements AgentProvider {
         installed: true,
         executable,
         version,
-        problem:
-          error instanceof StartupError
+        problem: this.#testLogin
+          ? copyOf(codexCopy).testUnavailable
+          : error instanceof StartupError
             ? (error as Error).message
             : withDetail(copyOf(codexCopy).checkFailed, (error as Error).message),
       }
@@ -1564,8 +2044,7 @@ export class CodexProvider implements AgentProvider {
   async shutdown() {
     await Promise.all([...this.#allSessions].map((session) => session.close().catch(() => {})))
     this.#allSessions.clear()
-    this.#current = null
-    for (const conn of [...this.#connections.values()]) this.#retire(conn)
+    this.disconnect()
     this.#catalogWatch?.watcher.close()
     this.#catalogWatch = null
   }

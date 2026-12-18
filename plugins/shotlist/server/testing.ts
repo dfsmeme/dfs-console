@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { AssetBrief, AssetKind, EffectBrief, StoryboardBrief } from '@dfs/contracts'
+import type { AdoptAssets } from '@dfs/plugin-server/adopt'
 import { createApp } from './app.ts'
 import { type Database, openDatabase } from './db.ts'
 import { FrameBlocks } from './frame-blocks.ts'
@@ -211,6 +212,7 @@ export async function setup(
     dir?: string
     cacheDir?: string
     timings?: ThumbTimings
+    adopt?: AdoptAssets
   } = {},
 ) {
   const dir = options.dir ?? tempDir()
@@ -243,6 +245,7 @@ export async function setup(
     storyboard: new StoryboardClient(host.options(), projectId),
     snapshots,
     blocks: new FrameBlocks(cacheDir),
+    ...(options.adopt ? { adopt: options.adopt } : {}),
     now: () => ++clock,
   })
   const thumbs = new FrameThumbs({

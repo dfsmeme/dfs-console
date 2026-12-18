@@ -1,4 +1,15 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { ProjectId } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -47,6 +58,59 @@ function expectProjectError(run: () => unknown, status: number, message?: string
 }
 
 describe('视频项目', () => {
+  it('联调实例在写项目标识之前拒绝外部目录，只打开独立目录里的副本', () => {
+    const copies = join(realpathSync(root), 'copies')
+    const original = join(root, 'original')
+    const copy = join(copies, 'one')
+    mkdirSync(original)
+    mkdirSync(copy, { recursive: true })
+    const isolated = new Projects(db, { isolatedRoot: copies })
+    expectProjectError(() => isolated.add(original), 400)
+    expectProjectError(() => isolated.add(copies), 400)
+    expect(isVideoRepo(original)).toBe(false)
+    const { id } = isolated.add(copy)
+    expect(isolated.open(id).dir).toBe(copy)
+    const linked = join(original, 'linked.json')
+    linkSync(join(copy, PROJECT_FILE), linked)
+    expectProjectError(() => isolated.open(id), 400)
+    rmSync(linked)
+    renameSync(copy, join(copies, 'away'))
+    symlinkSync(original, copy, 'junction')
+    expectProjectError(() => isolated.open(id), 400)
+    expectProjectError(() => isolated.add(copy), 400)
+    expect(isVideoRepo(original)).toBe(false)
+  })
+
+  it('手动添加和重开联调副本时拒绝外部元数据，不在链接目标写入项目标识', () => {
+    const isolatedRoot = join(realpathSync(root), 'copies')
+    const copy = join(isolatedRoot, '项目副本')
+    const outside = join(root, 'outside')
+    const marker = join(outside, 'marker')
+    mkdirSync(copy, { recursive: true })
+    mkdirSync(outside)
+    writeFileSync(marker, 'unchanged')
+    const isolated = new Projects(db, { isolatedRoot })
+    for (const dir of ['.dfs', '.git']) {
+      const link = join(copy, dir)
+      symlinkSync(outside, link, 'junction')
+      expectProjectError(() => isolated.add(copy), 400)
+      unlinkSync(link)
+    }
+    mkdirSync(join(copy, '.dfs'))
+    const assets = join(copy, '.dfs/assets.json')
+    linkSync(marker, assets)
+    expectProjectError(() => isolated.add(copy), 400)
+    expect(isVideoRepo(copy)).toBe(false)
+    unlinkSync(assets)
+    const { id } = isolated.add(copy)
+    linkSync(marker, assets)
+    expectProjectError(() => isolated.open(id), 400)
+    expectProjectError(() => isolated.list(), 400)
+    expectProjectError(() => new Projects(db, { isolatedRoot }), 400)
+    expect(readdirSync(outside)).toEqual(['marker'])
+    expect(readFileSync(marker, 'utf8')).toBe('unchanged')
+  })
+
   it('有 .dfs/project.json 的目录才算视频项目，不扫目录', () => {
     expect(isVideoRepo(makeVideoRepo(root, '001_a'))).toBe(true)
     writeJson(join(root, 'loose', 'remotion', 'package.json'), { dependencies: { remotion: '4' } })

@@ -28,6 +28,7 @@ import {
   type TurnUndoReport,
   type TurnUndoRequest,
 } from '@dfs/contracts'
+import { type AdoptAssets, type AdoptResult, newAssetIds } from '@dfs/plugin-server/adopt'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import {
   type EffectsResponse,
@@ -99,6 +100,7 @@ export interface ServiceOptions {
   storyboard: StoryboardClient
   snapshots: SnapshotTaker
   blocks: FrameBlocks
+  adopt?: AdoptAssets
   now?: () => number
 }
 
@@ -353,6 +355,18 @@ export class Service {
       if (found) return found
     }
     return null
+  }
+
+  async adopt(ops: readonly Op[], threadId: string | null = null): Promise<AdoptResult> {
+    const adopt = this.#options.adopt
+    if (!adopt) return { ok: true }
+    const before = this.list
+    const result = applyOps(before, ops, this.#context())
+    if (!result.ok) return { ok: true }
+    const direct = (list: ShotList) =>
+      list.shots.flatMap((shot) => frameRefs(shot.html).flatMap((ref) => (ref.kind === 'asset' ? [ref.assetId] : [])))
+    const ids = newAssetIds(direct(before), direct(result.list))
+    return ids.length ? adopt(ids, threadId) : { ok: true }
   }
 
   assetIds(): string[] {
@@ -758,6 +772,8 @@ export class Service {
     await this.refreshStoryboard()
     const blocked = this.writeBlocked
     if (blocked) return this.#failure(owner, blocked)
+    const adopted = await this.adopt(ops)
+    if (!adopted.ok) return this.#failure(owner, adopted.error)
     const before = this.list
     const result = applyOps(before, ops, this.#context())
     if (!result.ok) return this.#failure(owner, result.error, result.conflict, result.target)
@@ -774,6 +790,8 @@ export class Service {
     await this.refreshStoryboard()
     const blocked = this.writeBlocked
     if (blocked) return { ok: false, error: blocked }
+    const adopted = await this.adopt(ops, turn?.threadId ?? null)
+    if (!adopted.ok) return adopted
     const before = this.list
     const result = applyOps(before, ops, this.#context())
     if (!result.ok)

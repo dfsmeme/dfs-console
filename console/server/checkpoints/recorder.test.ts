@@ -112,7 +112,7 @@ describe('一轮里谁改的', () => {
 })
 
 describe('插件工具写的改动', () => {
-  const tool = (status: ItemStatus): ThreadItem => ({
+  const tool = (status: ItemStatus): Extract<ThreadItem, { type: 'tool' }> => ({
     type: 'tool',
     name: 'editor/add_asset',
     input: '',
@@ -127,6 +127,68 @@ describe('插件工具写的改动', () => {
     status,
   })
   const pluginOf = (item: ThreadItem) => (item.type === 'tool' && item.name.startsWith('editor/') ? EDITOR : null)
+  const writes = [{ path: 'file.txt', before: null, after: 'a'.repeat(64) }]
+
+  it('分片迟到时只补认转发到成功返回之间的改动', async () => {
+    const recorder = make()
+    recorder.item('t', command('running'))
+    tree = 'manual'
+    const complete = await recorder.trackToolCall('editor/add_asset', { id: 1 }, EDITOR)
+    tree = 'plugin'
+    await complete?.(writes)
+    tree = 'manual-again'
+    recorder.item('t', { ...tool('completed'), input: '{"id":1}' })
+    expect(await recorder.finish()).toMatchObject({
+      points: ['T0', 'manual', 'plugin', 'manual-again', 'manual-again'],
+      plugins: [null, { ...EDITOR, writes }, null, null],
+    })
+  })
+
+  it.each([
+    '换工具',
+    '换参数',
+    '重叠',
+    '不同会话重叠',
+    '重复转发',
+    '没有成功返回',
+    '调用失败',
+    '后续冲突',
+    '审批中',
+    '快照失败',
+    '只读',
+    '查清单失败',
+  ])('%s 时不给分片补认插件', async (reason) => {
+    const recorder = make()
+    recorder.item('t', command('running'))
+    if (reason === '审批中') recorder.hold('t', true)
+    failing = reason === '快照失败'
+    const complete = await recorder.trackToolCall(
+      reason === '换工具' ? 'editor/other' : 'editor/add_asset',
+      reason === '换参数' ? { id: 1 } : {},
+      EDITOR,
+      async () => {
+        if (reason === '查清单失败') throw new Error('offline')
+        return reason !== '只读'
+      },
+    )
+    failing = false
+    tree = 'changed'
+    if (reason === '重叠') recorder.item('other', command('running'))
+    if (reason === '不同会话重叠') recorder.overlap()
+    if (reason === '重复转发') await recorder.trackToolCall('editor/add_asset', {}, EDITOR)
+    if (reason !== '没有成功返回') await complete?.(writes)
+    recorder.item('t', tool(reason === '调用失败' ? 'failed' : 'completed'))
+    if (reason === '后续冲突') recorder.toolConflict('t')
+    expect((await recorder.finish()).plugins.every((plugin) => plugin === null)).toBe(true)
+  })
+
+  it('后来认出是工作台自己的调用就不再算写文件', () => {
+    const recorder = make()
+    recorder.item('t', command('running'))
+    recorder.item('t', tool('running'), true)
+    expect(recorder.busy).toBe(false)
+    recorder.cancel()
+  })
 
   it('那一段只有插件的工具在跑：记下是哪个插件', async () => {
     const recorder = make(pluginOf)

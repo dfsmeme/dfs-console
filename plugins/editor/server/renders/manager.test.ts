@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -298,6 +299,86 @@ describe('RenderManager', () => {
     await until(() => manager.state().records[0]?.store.state === 'stored')
     expect(existsSync(path.join(hyperframesDir, 'out', 'demo_r1.mp4'))).toBe(true)
     expect(stored[0]).toMatchObject({ composition: 'hf/index.html' })
+  })
+
+  it('远程会话出片：只用本机已装的 hyperframes 和 Chrome，不替它下载；先做只读快照再出，出完快照删掉', async () => {
+    project = HYPERFRAMES
+    const cache = path.join(root, 'npm-cache')
+    const remoteEnv = (browser: string | null) => ({
+      env: {
+        ...process.env,
+        FAKE_MODE: 'ok',
+        PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
+        npm_config_cache: cache,
+      },
+      findBrowser: () => browser,
+    })
+    write(path.join(hyperframesDir, 'node_modules', 'left-pad', 'index.js'), '')
+    write(path.join(hyperframesDir, 'out', 'old.mp4'), 'old')
+    write(path.join(hyperframesDir, '.git', 'HEAD'), 'ref')
+    write(path.join(hyperframesDir, 'assets', 'logo.svg'), '<svg/>')
+    const settings: RenderSettings = { resolution: null, fps: null, quality: null, loudness: null }
+    const remote = { remote: true, thread: 'remote:peer_a:thr_1', machine: '剪辑电脑' }
+    const none = makeManager('ok', remoteEnv('/opt/chrome')).manager
+    expect(await none.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toEqual({
+      ok: false,
+      error:
+        '远程出片不联网，剪辑电脑 上没有现成的 hyperframes@0.10.4：在 剪辑电脑 本机先出一次片，或装好 hyperframes 0.10.4',
+    })
+    expect(spawned).toEqual([])
+    expect(none.state().active).toBeNull()
+    const bin = path.join(cache, '_npx', 'abc', 'node_modules', 'hyperframes', 'bin', 'hyperframes.mjs')
+    write(bin, '')
+    write(
+      path.join(cache, '_npx', 'abc', 'node_modules', 'hyperframes', 'package.json'),
+      JSON.stringify({ name: 'hyperframes', version: '0.10.4', bin: { hyperframes: 'bin/hyperframes.mjs' } }),
+    )
+    const noChrome = makeManager('ok', remoteEnv(null)).manager
+    expect(await noChrome.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('剪辑电脑 上没有 hyperframes 要的 Chrome'),
+    })
+    mkdirSync(path.join(root, 'node-only'), { recursive: true })
+    symlinkSync(process.execPath, path.join(root, 'node-only', 'node'))
+    const noFfmpeg = makeManager('ok', {
+      ...remoteEnv('/opt/chrome'),
+      env: { PATH: `${path.join(root, 'bin')}:${path.join(root, 'node-only')}`, npm_config_cache: cache },
+    }).manager
+    expect(await noFfmpeg.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('剪辑电脑 上没找到 FFmpeg'),
+    })
+    project = REMOTION
+    expect(await noChrome.start(request('demo_r1'), 'agent', remote)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('只支持 HyperFrames'),
+    })
+    project = HYPERFRAMES
+    const { manager } = makeManager('slow', remoteEnv('/opt/chrome'))
+    const started = await manager.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)
+    expect(started).toMatchObject({ ok: true })
+    const job = lastJob()
+    const snapshot = job.engineDir
+    expect(snapshot.startsWith(path.join(cacheDir, 'renders'))).toBe(true)
+    expect(job.hyperframes?.command[1]).toBe(bin)
+    expect(job.notes.join('\n')).toContain(bin)
+    expect(job.notes.join('\n')).toContain('/opt/chrome')
+    expect(job.hyperframes?.args.slice(0, 2)).toEqual(['render', snapshot])
+    expect(readdirSync(snapshot).sort()).toEqual([
+      'assets',
+      'hyperframes.json',
+      'index.html',
+      'node_modules',
+      'package.json',
+    ])
+    expect(() => writeFileSync(path.join(snapshot, 'index.html'), 'x')).toThrow()
+    write(path.join(hyperframesDir, 'index.html'), '<div>后来改的</div>')
+    expect(readFileSync(path.join(snapshot, 'index.html'), 'utf8')).toContain('data-width')
+    expect(existsSync(path.join(snapshot, 'node_modules', 'left-pad', 'index.js'))).toBe(true)
+    expect(await manager.cancel({ threadPrefix: 'remote:peer_b:' })).toMatchObject({ ok: false })
+    expect(await manager.cancel({ threadPrefix: 'remote:peer_a:' })).toEqual({ ok: true })
+    expect(existsSync(snapshot)).toBe(false)
+    expect(existsSync(path.join(hyperframesDir, 'node_modules', 'left-pad', 'index.js'))).toBe(true)
   })
 
   it('refuses a resolution HyperFrames cannot render and an engine project that is not there', async () => {

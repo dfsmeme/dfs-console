@@ -3,15 +3,12 @@ import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
-import { ScrollAreaPrimitive } from '@dfs/ui/components/ui/scroll-area'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { cn } from '@dfs/ui/lib/utils'
 import {
   AppWindow,
   ArrowRightToLine,
   CheckIcon,
-  ChevronLeft,
-  ChevronRight,
   Ellipsis,
   ExternalLink,
   Link2,
@@ -29,6 +26,8 @@ import {
   Fragment,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
+  useCallback,
   useLayoutEffect,
   useRef,
   useState,
@@ -56,18 +55,16 @@ import {
   windowPath,
 } from '@/lib/tab-menu'
 import {
-  fitTabCap,
-  overflows,
-  revealDelta,
-  TAB_EDGE_SOLID,
-  TAB_OVERFLOW_TOLERANCE,
-  TAB_PAGE_SHARE,
-  TAB_SETTLE_MS,
-  type TabBox,
-  type TabEdges,
-  tabEdgeMask,
-  tabEdges,
-  tabWindow,
+  MENU_COUNT_EXTRA,
+  type MenuWidths,
+  planWithMenu,
+  type StripSizes,
+  sharedBudget,
+  stepTab,
+  TAB_NAME_MAX,
+  TAB_WHEEL_IDLE_MS,
+  TAB_WHEEL_STEP,
+  VIEW_TOOLS_MIN,
   wheelToScroll,
 } from '@/lib/tab-strip'
 import { viewQuery } from '@/lib/view-open'
@@ -133,6 +130,7 @@ function TabChip({
   tab,
   label,
   icon,
+  pinned = false,
   active,
   closable,
   onSelect,
@@ -143,6 +141,7 @@ function TabChip({
   tab: string
   label: string
   icon: ReactNode
+  pinned?: boolean
   active: boolean
   closable: boolean
   onSelect: () => void
@@ -183,6 +182,7 @@ function TabChip({
           active
             ? 'bg-foreground font-semibold text-background'
             : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+          pinned && !active && 'group-data-compact/pinned:min-w-0 group-data-compact/pinned:px-2',
         )}
       >
         {icon}
@@ -191,8 +191,9 @@ function TabChip({
           data-tab-part
           data-tab-name
           className={cn(
-            'min-w-0 max-w-[min(11rem,var(--tab-cap,11rem))]',
+            'min-w-0 max-w-[var(--tab-cap,11rem)]',
             closable && !active && 'group-hover/tab:[mask-image:linear-gradient(to_left,transparent_16px,#000_30px)]',
+            pinned && !active && 'group-data-compact/pinned:hidden',
           )}
         />
       </button>
@@ -210,6 +211,7 @@ function TabChip({
             active
               ? 'text-background hover:text-background hover:bg-background/20'
               : 'invisible group-hover/tab:visible',
+            pinned && !active && 'group-data-compact/pinned:hidden',
           )}
         >
           <X className="size-3.5" aria-hidden="true" />
@@ -238,195 +240,167 @@ function tabEntries(state: PanelState, views: readonly WorkView[] | null): TabEn
   })
 }
 
-function sameEdges(a: TabEdges, b: TabEdges) {
-  return a.start === b.start && a.end === b.end
-}
-
 const TAB_CAP = '--tab-cap'
 
-function tabElements(viewport: HTMLElement) {
-  return [...viewport.querySelectorAll<HTMLElement>('[data-work-tab]')]
+function widthOf(element: Element | null | undefined) {
+  return element?.getBoundingClientRect().width ?? 0
 }
 
-function tabBoxes(viewport: HTMLElement): TabBox[] {
-  const origin = viewport.getBoundingClientRect().left - viewport.scrollLeft
-  return tabElements(viewport).map((tab) => {
-    const rect = tab.getBoundingClientRect()
-    const parts = [...tab.querySelectorAll('[data-tab-part]')].map((part) => part.getBoundingClientRect())
-    const start = parts.length ? Math.min(...parts.map((part) => part.left)) : rect.left
-    const end = parts.length ? Math.max(...parts.map((part) => part.right)) : rect.right
-    return { left: rect.left - origin, right: rect.right - origin, start: start - origin, end: end - origin }
-  })
+function gapOf(element: HTMLElement | null) {
+  return element ? Number.parseFloat(getComputedStyle(element).columnGap) || 0 : 0
 }
 
-function availableWidth(room: HTMLElement, newTab: HTMLElement | null) {
-  const gap = Number.parseFloat(getComputedStyle(room).columnGap) || 0
-  return room.clientWidth - (newTab?.offsetWidth ?? 0) - gap
+function chipsOf(list: HTMLElement | null) {
+  return list ? [...list.querySelectorAll<HTMLElement>('[data-work-tab]')] : []
 }
 
-function onScreen(viewport: HTMLElement, tab: TabBox) {
-  const left = viewport.scrollLeft
-  const right = left + viewport.clientWidth
-  const startArrow = left > TAB_OVERFLOW_TOLERANCE
-  const endArrow = viewport.scrollWidth - right > TAB_OVERFLOW_TOLERANCE
-  return tab.start >= left + (startArrow ? TAB_EDGE_SOLID : 0) && tab.end <= right - (endArrow ? TAB_EDGE_SOLID : 0)
-}
-
-interface StripParts {
-  room: HTMLElement
-  strip: HTMLElement
-  viewport: HTMLElement
-  newTab: HTMLElement | null
-}
-
-function placeTabs(parts: StripParts, active: string, reveal: boolean, behavior: ScrollBehavior) {
-  const { room, strip, viewport, newTab } = parts
-  const tabs = tabBoxes(viewport)
-  const index = tabElements(viewport).findIndex((tab) => tab.dataset.workTab === active)
-  const current = tabs[index]
-  const keep = current && (reveal || onScreen(viewport, current)) ? index : null
-  const found = tabWindow(tabs, availableWidth(room, newTab), viewport.scrollLeft, keep)
-  if (!found) {
-    strip.style.removeProperty('max-width')
-    const element = tabElements(viewport)[index]
-    if (!reveal || !element) return
-    const delta = revealDelta(viewport.getBoundingClientRect(), element.getBoundingClientRect())
-    if (delta) viewport.scrollLeft += delta
-    return
-  }
-  strip.style.setProperty('max-width', `${found.width}px`)
-  if (Math.abs(found.scroll - viewport.scrollLeft) >= 1) viewport.scrollTo({ left: found.scroll, behavior })
-}
-
-function useTabStrip(active: string, layout: string) {
-  const roomRef = useRef<HTMLDivElement>(null)
-  const stripRef = useRef<HTMLDivElement>(null)
+function useTabLayout({
+  active,
+  layout,
+  shares,
+  wide,
+  onSpace,
+  onStep,
+  others,
+  pinned,
+}: {
+  others: boolean
+  pinned: boolean
+  active: string
+  layout: string
+  shares: boolean
+  wide: boolean
+  onSpace: (bar: WindowBar) => void
+  onStep: (direction: number) => void
+}) {
+  const rowRef = useRef<HTMLDivElement>(null)
+  const areaRef = useRef<HTMLDivElement>(null)
+  const pinnedRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const newTabRef = useRef<HTMLButtonElement>(null)
-  const [overflow, setOverflow] = useState(false)
-  const [edges, setEdges] = useState<TabEdges>({ start: false, end: false })
-  const activeRef = useRef(active)
-  activeRef.current = active
-
-  const parts = (): StripParts | null => {
-    const room = roomRef.current
-    const strip = stripRef.current
-    const viewport = viewportRef.current
-    return room && strip && viewport ? { room, strip, viewport, newTab: newTabRef.current } : null
-  }
-  const partsRef = useRef(parts)
-  partsRef.current = parts
+  const menuRef = useRef<HTMLButtonElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
+  const [hidden, setHidden] = useState(0)
+  const start = useRef(0)
+  const live = useRef({ active, shares, wide, onSpace, onStep, hidden })
+  live.current = { active, shares, wide, onSpace, onStep, hidden }
+  const menuWidths = useRef<Partial<MenuWidths>>({})
   const fitRef = useRef<(() => void) | null>(null)
 
   useLayoutEffect(() => {
-    const found = partsRef.current()
-    const list = listRef.current
-    if (!found || !list) return
-    const { room, strip, viewport } = found
-    let settleTimer: ReturnType<typeof setTimeout> | undefined
-    const fitTabs = () => {
-      list.style.removeProperty(TAB_CAP)
-      strip.style.removeProperty('max-width')
-      const widths = tabElements(viewport).map((tab) => ({
-        width: tab.getBoundingClientRect().width,
-        name: tab.querySelector('[data-tab-name]')?.getBoundingClientRect().width ?? 0,
-      }))
-      const cap = fitTabCap(widths, availableWidth(room, newTabRef.current))
-      if (cap !== null) list.style.setProperty(TAB_CAP, `${cap}px`)
+    const row = rowRef.current
+    const area = areaRef.current
+    if (!row || !area) return
+    const layOut = () => {
+      const pinned = pinnedRef.current
+      const viewport = viewportRef.current
+      const list = listRef.current
+      const chips = chipsOf(list)
+      pinned?.removeAttribute('data-compact')
+      for (const chip of chips) chip.style.removeProperty(TAB_CAP)
+      viewport?.style.removeProperty('width')
+      const pinnedFull = widthOf(pinned)
+      pinned?.setAttribute('data-compact', '')
+      const pinnedCompact = widthOf(pinned)
+      pinned?.removeAttribute('data-compact')
+      const boxes = chips.map((chip) => {
+        const rect = chip.getBoundingClientRect()
+        return { width: rect.width, name: widthOf(chip.querySelector('[data-tab-name]')) }
+      })
+      const index = chips.findIndex((chip) => chip.dataset.workTab === live.current.active)
+      const gap = gapOf(area)
+      const sizes: StripSizes = {
+        gap,
+        buttons: widthOf(newTabRef.current) + gap,
+        pinnedFull,
+        pinnedCompact,
+        others: boxes,
+        otherGap: gapOf(list),
+        active: index < 0 ? null : index,
+      }
+      const style = getComputedStyle(row)
+      const padStart = Number.parseFloat(style.paddingLeft) || 0
+      const padEnd = Number.parseFloat(style.paddingRight) || 0
+      const rowGap = gapOf(row)
+      const controls = widthOf(controlsRef.current)
+      const { wide, shares, onSpace } = live.current
+      const available = row.clientWidth - padStart - padEnd - (wide ? controls + 2 * rowGap : 0)
+      const menuNow = widthOf(menuRef.current)
+      menuWidths.current[live.current.hidden ? 'counted' : 'plain'] = menuNow
+      const menu = {
+        plain: menuWidths.current.plain ?? menuNow - MENU_COUNT_EXTRA,
+        counted: menuWidths.current.counted ?? menuNow + MENU_COUNT_EXTRA,
+      }
+      const shared = planWithMenu(sizes, menu, (next) => sharedBudget(available, next), start.current)
+      const plan = wide && shares ? shared : planWithMenu(sizes, menu, () => available, start.current)
+      start.current = plan.first
+      if (plan.compact) pinned?.setAttribute('data-compact', '')
+      chips.forEach((chip, index) => {
+        const cap = index === sizes.active ? plan.activeCap : plan.cap
+        if (cap !== null) chip.style.setProperty(TAB_CAP, `${cap}px`)
+      })
+      if (viewport) {
+        viewport.style.width = `${plan.view}px`
+        const first = chips[plan.first]
+        viewport.scrollLeft = first && list ? first.getBoundingClientRect().left - list.getBoundingClientRect().left : 0
+      }
+      setHidden(plan.hidden)
+      const slot = available - shared.width
+      onSpace(
+        wide && slot >= VIEW_TOOLS_MIN
+          ? {
+              left: Math.ceil(padStart + shared.width + rowGap),
+              right: Math.ceil(padEnd + controls + rowGap),
+              height: row.getBoundingClientRect().height,
+            }
+          : undefined,
+      )
     }
-    const updateEdges = () => {
-      const next = tabEdges(viewport.scrollLeft, viewport.scrollWidth, viewport.clientWidth)
-      setEdges((current) => (sameEdges(current, next) ? current : next))
-      const mask = tabEdgeMask(next) ?? ''
-      viewport.style.setProperty('mask-image', mask)
-      viewport.style.setProperty('-webkit-mask-image', mask)
-    }
-    const settle = () => {
-      const current = partsRef.current()
-      if (current && overflows(viewport.scrollWidth, viewport.clientWidth))
-        placeTabs(current, activeRef.current, false, 'smooth')
-    }
-    const onScroll = () => {
-      updateEdges()
-      clearTimeout(settleTimer)
-      settleTimer = setTimeout(settle, TAB_SETTLE_MS)
-    }
-    const update = () => {
-      fitTabs()
-      const spills = overflows(viewport.scrollWidth, viewport.clientWidth)
-      setOverflow(spills)
-      const current = partsRef.current()
-      if (spills && current) placeTabs(current, activeRef.current, true, 'instant')
-      updateEdges()
-    }
+    let wheel = 0
+    let wheelAt = 0
     const onWheel = (event: WheelEvent) => {
-      const delta = wheelToScroll(event, viewport.clientWidth)
+      const delta = wheelToScroll(event, area.clientWidth)
       if (!delta) return
-      const before = viewport.scrollLeft
-      viewport.scrollLeft += delta
-      if (viewport.scrollLeft !== before) event.preventDefault()
+      event.preventDefault()
+      if (event.timeStamp - wheelAt > TAB_WHEEL_IDLE_MS) wheel = 0
+      wheelAt = event.timeStamp
+      wheel += delta
+      if (Math.abs(wheel) < TAB_WHEEL_STEP) return
+      live.current.onStep(Math.sign(wheel))
+      wheel = 0
     }
-    let frame = 0
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(update)
-    })
-    observer.observe(room)
-    observer.observe(list)
-    viewport.addEventListener('wheel', onWheel, { passive: false })
-    viewport.addEventListener('scroll', onScroll, { passive: true })
-    fitRef.current = update
-    update()
+    area.addEventListener('wheel', onWheel, { passive: false })
+    fitRef.current = layOut
+    layOut()
     return () => {
       fitRef.current = null
-      clearTimeout(settleTimer)
-      cancelAnimationFrame(frame)
-      observer.disconnect()
-      viewport.removeEventListener('wheel', onWheel)
-      viewport.removeEventListener('scroll', onScroll)
+      area.removeEventListener('wheel', onWheel)
     }
   }, [])
 
+  const watched = `${wide}\n${others}\n${pinned}`
   useLayoutEffect(() => {
-    if (layout) fitRef.current?.()
-  }, [layout])
+    if (!watched) return
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => fitRef.current?.())
+    })
+    for (const element of [rowRef.current, pinnedRef.current, listRef.current, controlsRef.current])
+      if (element) observer.observe(element)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [watched])
 
+  const refit = [layout, shares, wide, hidden].join('\n')
   useLayoutEffect(() => {
-    const found = partsRef.current()
-    if (!found || !overflow) return
-    placeTabs(found, active, true, 'instant')
-  }, [active, overflow])
+    if (refit) fitRef.current?.()
+  }, [refit])
 
-  const page = (direction: -1 | 1) => {
-    const viewport = viewportRef.current
-    if (!viewport) return
-    viewport.scrollBy({ left: direction * viewport.clientWidth * TAB_PAGE_SHARE, behavior: 'smooth' })
-  }
-
-  return { roomRef, stripRef, viewportRef, listRef, newTabRef, overflow, edges, page }
-}
-
-function TabEdgeButton({ side, onClick }: { side: 'start' | 'end'; onClick: () => void }) {
-  const tx = useCopy(workPanelCopy)
-
-  const Icon = side === 'start' ? ChevronLeft : ChevronRight
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-label={side === 'start' ? tx.scrollLeftTabs : tx.scrollRightTabs}
-      title={side === 'start' ? tx.scrollLeft : tx.scrollRight}
-      data-tab-edge={side}
-      onClick={onClick}
-      className={cn(
-        'absolute inset-y-2 z-1 flex w-6 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground',
-        side === 'start' ? 'start-0.75' : 'end-0',
-      )}
-    >
-      <Icon className="size-3.5" aria-hidden="true" />
-    </button>
-  )
+  return { rowRef, areaRef, pinnedRef, viewportRef, listRef, newTabRef, menuRef, controlsRef, hidden }
 }
 
 function PathText({ path, className }: { path: string; className?: string }) {
@@ -453,11 +427,15 @@ function PathText({ path, className }: { path: string; className?: string }) {
 }
 
 function TabListMenu({
+  triggerRef,
   entries,
+  hidden,
   active,
   onSelect,
 }: {
+  triggerRef: Ref<HTMLButtonElement>
   entries: TabEntry[]
+  hidden: number
   active: string
   onSelect: (tab: string) => void
 }) {
@@ -468,16 +446,22 @@ function TabListMenu({
       <MenuTrigger
         render={
           <Button
+            ref={triggerRef}
             variant="ghost"
-            size="icon-sm"
-            aria-label={tx.allTabs}
+            size={hidden ? 'sm' : 'icon-sm'}
+            aria-label={hidden ? tx.allTabsHidden(hidden) : tx.allTabs}
             title={tx.allTabs}
             data-work-tab-list
-            className="shrink-0 text-muted-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+            data-hidden-tabs={hidden || undefined}
+            className={cn(
+              'shrink-0 text-muted-foreground data-popup-open:bg-accent data-popup-open:text-foreground',
+              hidden && 'gap-1 px-1.5 tabular-nums',
+            )}
           />
         }
       >
         <Ellipsis />
+        {hidden ? <span aria-hidden="true">{hidden}</span> : null}
       </MenuTrigger>
       <MenuPopup align="end" className="w-[min(22rem,calc(100vw-2rem))]">
         <MenuGroup>
@@ -511,32 +495,52 @@ function TabListMenu({
   )
 }
 
-function TabStrip({
+function TabRow({
   owner,
   panel,
   state,
   views,
+  activity,
+  shares,
+  onSpace,
 }: {
   owner: string
   panel: WorkPanelApi
   state: PanelState
   views: readonly WorkView[] | null
+  activity: ChatActivity
+  shares: boolean
+  onSpace: (bar: WindowBar) => void
 }) {
   const tx = useCopy(workPanelCopy)
-
-  const entries = tabEntries(state, views)
+  const { wide } = useShell()
+  const all = tabEntries(state, views)
+  const pinnedEntries = all.filter(({ tab }) => panel.pinned.includes(tab))
+  const otherEntries = all.filter(({ tab }) => !panel.pinned.includes(tab))
+  const entries = [...pinnedEntries, ...otherEntries]
   const layout = [state.active, ...entries.map(({ tab, label }) => `${tab}\n${label}`)].join('\n\n')
-  const { roomRef, stripRef, viewportRef, listRef, newTabRef, overflow, edges, page } = useTabStrip(
-    state.active,
+  const index = entries.findIndex(({ tab }) => tab === state.active)
+  const onStep = (direction: number) => {
+    const tab = entries[stepTab(index, direction, entries.length)]?.tab
+    if (tab && tab !== state.active) panel.select(tab)
+  }
+  const strip = useTabLayout({
+    active: state.active,
     layout,
-  )
+    shares,
+    wide,
+    onSpace,
+    onStep,
+    others: otherEntries.length > 0,
+    pinned: pinnedEntries.length > 0,
+  })
 
   const focusTab = (key: string) => {
     panel.select(key)
     requestAnimationFrame(() => document.getElementById(tabId(owner, key))?.focus({ preventScroll: true }))
   }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const last = state.tabs.length - 1
+    const last = entries.length - 1
     const target =
       event.key === 'ArrowRight'
         ? index === last
@@ -551,53 +555,59 @@ function TabStrip({
             : event.key === 'End'
               ? last
               : null
-    const tab = target === null ? undefined : state.tabs[target]
+    const tab = target === null ? undefined : entries[target]?.tab
     if (!tab) return
     event.preventDefault()
     focusTab(tab)
   }
+  const chip = ({ tab, label, Icon }: TabEntry, index: number, pinned: boolean) => (
+    <TabChip
+      key={tab}
+      owner={owner}
+      tab={tab}
+      label={label}
+      pinned={pinned}
+      icon={
+        pinned || tabRefOf(tab)?.key ? (
+          <Icon
+            data-tab-part
+            className={cn('size-4 shrink-0', pinned && 'hidden group-data-compact/pinned:block')}
+            aria-hidden="true"
+          />
+        ) : null
+      }
+      active={tab === state.active}
+      closable={canCloseTab(state, tab)}
+      onSelect={() => panel.select(tab)}
+      onClose={() => panel.close(tab)}
+      onKeyDown={(event) => onKeyDown(event, index)}
+    />
+  )
 
   return (
-    <>
-      <div ref={roomRef} className="flex min-w-0 flex-1 items-center gap-1">
-        <ScrollAreaPrimitive.Root
-          ref={stripRef}
-          className="relative min-w-0 flex-initial"
-          data-work-tab-strip
-          data-overflow={overflow || undefined}
-        >
-          <ScrollAreaPrimitive.Viewport ref={viewportRef} className="overscroll-x-contain outline-none">
-            <ScrollAreaPrimitive.Content>
-              <div
-                ref={listRef}
-                role="tablist"
-                aria-label={tx.panelTabs}
-                className="flex w-max items-center gap-0.5 py-2"
-              >
-                {entries.map(({ tab, label, Icon }, index) => (
-                  <TabChip
-                    key={tab}
-                    owner={owner}
-                    tab={tab}
-                    label={label}
-                    icon={
-                      tabRefOf(tab)?.key ? <Icon data-tab-part className="size-4 shrink-0" aria-hidden="true" /> : null
-                    }
-                    active={tab === state.active}
-                    closable={canCloseTab(state, tab)}
-                    onSelect={() => panel.select(tab)}
-                    onClose={() => panel.close(tab)}
-                    onKeyDown={(event) => onKeyDown(event, index)}
-                  />
-                ))}
+    <div
+      ref={strip.rowRef}
+      className="pointer-events-none relative z-10 flex h-12 shrink-0 items-center gap-1 px-2 sm:h-14 sm:px-3"
+      style={{ [TAB_CAP]: `${TAB_NAME_MAX}px` } as CSSProperties}
+      data-work-tabs
+    >
+      <div ref={strip.areaRef} className="pointer-events-auto flex shrink-0 items-center gap-1" data-work-tab-area>
+        <div role="tablist" aria-label={tx.panelTabs} className="flex items-center gap-1">
+          {pinnedEntries.length ? (
+            <div ref={strip.pinnedRef} className="group/pinned flex shrink-0 items-center gap-0.5" data-work-tab-pinned>
+              {pinnedEntries.map((entry, index) => chip(entry, index, true))}
+            </div>
+          ) : null}
+          {otherEntries.length ? (
+            <div ref={strip.viewportRef} className="shrink-0 overflow-hidden" data-work-tab-strip>
+              <div ref={strip.listRef} className="flex w-max items-center gap-0.5 py-2">
+                {otherEntries.map((entry, index) => chip(entry, pinnedEntries.length + index, false))}
               </div>
-            </ScrollAreaPrimitive.Content>
-          </ScrollAreaPrimitive.Viewport>
-          {edges.start ? <TabEdgeButton side="start" onClick={() => page(-1)} /> : null}
-          {edges.end ? <TabEdgeButton side="end" onClick={() => page(1)} /> : null}
-        </ScrollAreaPrimitive.Root>
+            </div>
+          ) : null}
+        </div>
         <Button
-          ref={newTabRef}
+          ref={strip.newTabRef}
           variant="ghost"
           size="icon-sm"
           aria-label={tx.newTabBtn}
@@ -608,9 +618,23 @@ function TabStrip({
         >
           <Plus />
         </Button>
+        <TabListMenu
+          triggerRef={strip.menuRef}
+          entries={entries}
+          hidden={strip.hidden}
+          active={state.active}
+          onSelect={panel.select}
+        />
       </div>
-      <TabListMenu entries={entries} active={state.active} onSelect={panel.select} />
-    </>
+      {wide ? (
+        <>
+          <div className="min-w-0 flex-1" />
+          <div ref={strip.controlsRef} className="pointer-events-auto flex shrink-0 items-center">
+            <PanelModeControls activity={activity} />
+          </div>
+        </>
+      ) : null}
+    </div>
   )
 }
 
@@ -619,6 +643,7 @@ function TabBar({
   panel,
   views,
   activity,
+  shares,
   onSpace,
 }: {
   onSpace: (bar: WindowBar) => void
@@ -626,53 +651,24 @@ function TabBar({
   panel: WorkPanelApi
   views: readonly WorkView[] | null
   activity: ChatActivity
+  shares: boolean
 }) {
-  const { wide } = useShell()
   const state = panel.state
-  const row = useRef<HTMLDivElement>(null)
-  const tools = useRef<HTMLDivElement>(null)
   const ready = !!state
   useLayoutEffect(() => {
-    const outer = row.current,
-      gap = tools.current
-    if (!outer || !gap || !wide || !ready) {
-      onSpace(undefined)
-      return
-    }
-    const measure = () => {
-      const rect = outer.getBoundingClientRect(),
-        slot = gap.getBoundingClientRect()
-      onSpace(
-        slot.width >= 160
-          ? { left: Math.ceil(slot.left - rect.left), right: Math.ceil(rect.right - slot.right), height: rect.height }
-          : undefined,
-      )
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(outer)
-    observer.observe(gap)
-    measure()
-    return () => observer.disconnect()
-  }, [wide, onSpace, ready])
+    if (!ready) onSpace(undefined)
+  }, [ready, onSpace])
   if (!state) return <div className="h-14 shrink-0" />
   return (
-    <div
-      ref={row}
-      className="pointer-events-none relative z-10 flex h-12 shrink-0 items-center gap-1 px-2 sm:h-14 sm:px-3"
-      data-work-tabs
-    >
-      <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-1 sm:max-w-[min(16.75rem,56%)] sm:basis-[min(16.75rem,56%)] sm:grow-0">
-        <TabStrip owner={owner} panel={panel} state={state} views={views} />
-      </div>
-      {wide ? (
-        <>
-          <div className="min-w-0 flex-1" ref={tools} />
-          <div className="pointer-events-auto flex shrink-0 items-center">
-            <PanelModeControls activity={activity} />
-          </div>
-        </>
-      ) : null}
-    </div>
+    <TabRow
+      owner={owner}
+      panel={panel}
+      state={state}
+      views={views}
+      activity={activity}
+      shares={shares}
+      onSpace={onSpace}
+    />
   )
 }
 
@@ -954,6 +950,18 @@ export function WorkPanel({
   const state = panel.state
   const active = state?.active ?? null
   const [bar, setBar] = useState<WindowBar>()
+  const [sharing, setSharing] = useState<ReadonlySet<string>>(() => new Set())
+  const onSharedBar = useCallback(
+    (key: string, shared: boolean) =>
+      setSharing((current) => {
+        if (current.has(key) === shared) return current
+        const next = new Set(current)
+        if (shared) next.add(key)
+        else next.delete(key)
+        return next
+      }),
+    [],
+  )
   const openKeys = new Set(state?.tabs ?? [])
   const root = useRef<HTMLDivElement>(null)
   const { menu, close } = useItemMenu(TAB_MENU_ATTR, parseTab, root)
@@ -965,7 +973,14 @@ export function WorkPanel({
           <TabMenuContent menu={shown} panel={panel} views={views} projectId={projectId} threadId={threadId} />
         )}
       </ItemMenu>
-      <TabBar onSpace={setBar} owner={owner} panel={panel} views={views} activity={activity} />
+      <TabBar
+        onSpace={setBar}
+        owner={owner}
+        panel={panel}
+        views={views}
+        activity={activity}
+        shares={active !== null && sharing.has(active)}
+      />
       <div className="relative min-h-0 flex-1 sm:rounded-2xl sm:shadow-xs">
         {Object.entries(panel.mounted).map(([key, delivery]) => {
           const found = viewOfTab(views, key)
@@ -1006,6 +1021,7 @@ export function WorkPanel({
                     source={key}
                     delivery={params === delivery.params ? delivery : { ...delivery, params }}
                     shown={shown && visible && panelShown}
+                    onSharedBar={(shared) => onSharedBar(key, shared)}
                     bar={{ name: localized(view?.name ?? tabLabel(key, views, state)), icon: <BarIcon /> }}
                   />
                 </WindowBarContext.Provider>

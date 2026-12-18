@@ -66,7 +66,8 @@ export const mcpText = bilingual({
     k51: '、',
     k50: '要给 asset_id 或 asset_ids',
     k49: (asset_id: unknown) => `素材库里没有 ${asset_id}`,
-    k48: (name: unknown, v1: unknown) => `${name} 是${v1}，没有能看的画面；看信息用 get_asset`,
+    k48: (name: unknown, v1: unknown) =>
+      `${name} 是${v1}，没有能看的画面；要听里面说了什么用 transcribe_asset，要原件自己分析用 get_asset_file，看信息用 get_asset`,
     k47: '，',
     k46: '用的压缩版',
     k45: '压缩版还没做好，用的原片',
@@ -182,7 +183,7 @@ export const mcpText = bilingual({
     k50: 'Give asset_id or asset_ids',
     k49: (asset_id: unknown) => `No ${asset_id} in the asset library`,
     k48: (name: unknown, v1: unknown) =>
-      `${name} is ${v1}, there is no picture to look at; use get_asset for its details`,
+      `${name} is ${v1}, there is no picture to look at; use transcribe_asset to hear what is said, get_asset_file to analyse the original yourself, or get_asset for its details`,
     k47: ', ',
     k46: 'using the compressed copy',
     k45: "the compressed copy isn't ready yet, using the original",

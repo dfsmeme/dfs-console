@@ -81,11 +81,12 @@ export class ConnectionStore {
     }
   }
 
-  #write() {
+  #write(data = this.#data) {
     mkdirSync(dirname(this.#file), { recursive: true })
     const temp = `${this.#file}.tmp`
-    writeFileSync(temp, `${JSON.stringify(this.#data, null, 2)}\n`, { mode: 0o600 })
+    writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
     renameSync(temp, this.#file)
+    this.#data = data
   }
 
   #find(id: string) {
@@ -109,11 +110,15 @@ export class ConnectionStore {
   async session(id: string): Promise<string | null> {
     const item = this.#find(id)
     if (!item) return null
+    const { deviceId } = item
     try {
       const { result, shouldReEncrypt } = await this.#cipher.decrypt(Buffer.from(item.session, 'base64'))
-      if (shouldReEncrypt) {
-        item.session = (await this.#cipher.encrypt(result)).toString('base64')
-        this.#write()
+      if (!result) return null
+      const session = shouldReEncrypt ? (await this.#cipher.encrypt(result)).toString('base64') : null
+      if (this.#find(id)?.deviceId !== deviceId) return null
+      if (session !== null) {
+        const connections = this.#data.connections.map((entry) => (entry.id === id ? { ...entry, session } : entry))
+        this.#write({ ...this.#data, connections })
       }
       return result
     } catch {

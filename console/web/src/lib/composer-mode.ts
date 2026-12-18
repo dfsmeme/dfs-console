@@ -1,15 +1,16 @@
 import type { ApprovalDecision } from '../../../shared/api'
+import type { SendGrant } from './projects'
 
 export interface ApprovalDraft {
   approvalId: string | null
   early: boolean
-  held: boolean
+  held: SendGrant | null
 }
 
 export type ComposerMode = 'send' | 'steer' | 'decline' | 'choose' | 'held'
 
 export function initialApprovalDraft(approvalId: string | null, restored = false): ApprovalDraft {
-  return { approvalId, early: approvalId !== null && restored, held: false }
+  return { approvalId, early: approvalId !== null && restored, held: null }
 }
 
 export type ApprovalOutcome = ApprovalDecision | 'expired' | null
@@ -28,6 +29,10 @@ export function heldOutcome(
   return running ? 'send' : 'ended'
 }
 
+export function draftForGrant(draft: ApprovalDraft, grant: SendGrant | null): ApprovalDraft {
+  return draft.held && draft.held !== grant ? { ...draft, held: null } : draft
+}
+
 export function approvalChanged(
   draft: ApprovalDraft,
   approvalId: string | null,
@@ -37,11 +42,11 @@ export function approvalChanged(
   if (approvalId === draft.approvalId) return draft
   if (heldOutcome(draft, approvalId, true, outcome) === 'wait') return { ...draft, approvalId }
   if (approvalId === null) return initialApprovalDraft(null)
-  return { approvalId, early: hasText, held: false }
+  return { approvalId, early: hasText, held: null }
 }
 
 export function textChanged(draft: ApprovalDraft, hasText: boolean): ApprovalDraft {
-  return hasText || (!draft.early && !draft.held) ? draft : { ...draft, early: false, held: false }
+  return hasText || (!draft.early && !draft.held) ? draft : { ...draft, early: false, held: null }
 }
 
 export type ApprovalKind = 'approval' | 'question'

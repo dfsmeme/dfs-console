@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -44,7 +45,9 @@ function scratch() {
 function fakePackage(root: string, build: string) {
   const dir = join(root, `pkg-${build}`)
   mkdirSync(join(dir, 'bin'), { recursive: true })
-  writeFileSync(join(dir, 'bin', 'dfs-console'), '#!/bin/sh\n', { mode: 0o755 })
+  const command = join(dir, 'bin', 'dfs-console')
+  writeFileSync(command, '#!/bin/sh\n')
+  chmodSync(command, 0o755)
   writeFileSync(join(dir, 'version.json'), JSON.stringify({ version: '0.5.0', build, edition: 'personal' }))
   return dir
 }

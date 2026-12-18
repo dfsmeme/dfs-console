@@ -5,6 +5,7 @@ import { SESSION_COOKIE } from '../cookies.ts'
 import { addProject, echoPlugin, makeVideoRepo, startTestConsole, type TestConsole, until } from '../testing.ts'
 import {
   AGENT_MCP_PREFIX,
+  AgentTools,
   bearerToken,
   isAgentPath,
   parseAgentMcpPath,
@@ -116,18 +117,20 @@ describe('助手经工作台用插件的工具', () => {
   it('带上令牌绑定的会话和它正在做的那一轮（插件按它们记下这一轮的改动），助手自己带的不算', async () => {
     const [server] = c.agentTools.serversFor('thr_a', projectA)
     c.agentTools.turnOf = (threadId) => (threadId === 'thr_a' ? 'turn_7' : null)
-    const forged = { 'x-dfs-thread-id': 'thr_x', 'x-dfs-turn-id': 'turn_x' }
+    const forged = { 'x-dfs-thread-id': 'thr_x', 'x-dfs-turn-id': 'turn_x', 'x-dfs-tool-writes': 'x'.repeat(22) }
     const echoed = (await (await call('echo', { ...(server?.headers ?? {}), ...forged })).json()) as {
       headers: Record<string, string>
     }
     expect(echoed.headers['x-dfs-thread-id']).toBe('thr_a')
     expect(echoed.headers['x-dfs-turn-id']).toBe('turn_7')
+    expect(echoed.headers['x-dfs-tool-writes']).toBeUndefined()
     c.agentTools.turnOf = () => null
     const idle = (await (await call('echo', { ...(server?.headers ?? {}), ...forged })).json()) as {
       headers: Record<string, string>
     }
     expect(idle.headers['x-dfs-thread-id']).toBe('thr_a')
     expect(idle.headers['x-dfs-turn-id']).toBeUndefined()
+    expect(idle.headers['x-dfs-tool-writes']).toBeUndefined()
   })
 
   it('带上会话开始时定下的语言，插件照它写给助手的文字；助手自己带的不算', async () => {
@@ -293,6 +296,8 @@ describe('工具返回里声明建了东西', () => {
     expect(c.agentTools.toolSubject('thr_b', 'echo/add', '{"asset_id":"ast_1","size":2}')).toBeNull()
     expect(c.agentTools.toolSubject('thr_a', 'echo/other', '{"asset_id":"ast_1","size":2}')).toBeNull()
     expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_1","size":2,…')).toBeNull()
+    c.agentTools.turnOf = () => 'turn_8'
+    expect(c.agentTools.toolSubject('thr_a', 'echo/add', '{"asset_id":"ast_1","size":2}')).toBeNull()
   })
 
   it('不在一轮里、出错的结果、没声明的都不推', async () => {
@@ -579,5 +584,101 @@ describe('工具列表按会话的场合过滤', () => {
   it('别的请求原样转发', async () => {
     c.agentTools.audiencesOf = () => new Set()
     expect(await listed('thr_plain', 'tools/call')).toEqual(['plain', 'climb_only', 'curation_only'])
+  })
+})
+
+describe('发送素材卡片前查会话拿得到的工具（0203）', () => {
+  function tools(state: 'running' | 'failed' | 'throw') {
+    const host = {
+      plugins: [{ manifest: { id: 'assets', mcp: 'mcp', scope: 'global' } }],
+      ensureStarted: async () => {
+        if (state === 'throw') throw new Error('端口被占')
+        return { state, reason: state === 'failed' ? '起不来' : null }
+      },
+      acquire: () => (state === 'running' ? { port: 1, token: 't' } : undefined),
+    }
+    return new AgentTools({
+      origin: 'http://127.0.0.1:9',
+      host: host as never,
+      fetchTools: async () => ({
+        result: {
+          tools: [
+            { name: 'get_asset', annotations: { readOnlyHint: true } },
+            { name: 'save_climb_round', annotations: { readOnlyHint: false }, _meta: { 'dfs/audience': 'climb' } },
+          ],
+        },
+      }),
+    })
+  }
+
+  it('按会话的场合列出工具名，没装的插件写明', async () => {
+    const lists = await tools('running').toolsFor('thr_a', 'prj_a', ['assets', 'editor'])
+    expect(lists.get('assets')).toEqual({ ok: true, tools: new Set(['get_asset']), writers: new Set() })
+    expect(lists.get('editor')).toMatchObject({ ok: false })
+    const climb = tools('running')
+    climb.audiencesOf = () => new Set(['climb'])
+    const allowed = await climb.toolsFor('thr_a', 'prj_a', ['assets'])
+    expect(allowed.get('assets')).toMatchObject({ ok: true, writers: new Set(['save_climb_round']) })
+  })
+
+  it('插件起不来时写原因', async () => {
+    expect((await tools('failed').toolsFor('thr_a', 'prj_a', ['assets'])).get('assets')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('起不来'),
+    })
+    expect((await tools('throw').toolsFor('thr_a', 'prj_a', ['assets'])).get('assets')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('端口被占'),
+    })
+  })
+
+  it('不在要拉起的里面、又没在跑的插件不去拉起，也不写', async () => {
+    const lists = await tools('failed').toolsFor('thr_a', 'prj_a', ['assets'], new Set())
+    expect(lists.has('assets')).toBe(false)
+  })
+
+  it('插件对列工具回了错，也记下这个会话缺了它的工具', async () => {
+    const c = await startTestConsole({ plugins: [toolPlugin('no-such-path')] })
+    try {
+      makeVideoRepo(c.root, '003_a')
+      const projectId = addProject(c, '003_a')
+      const [server] = c.agentTools.serversFor('thr_a', projectId)
+      const res = await fetch(`${c.origin}${AGENT_MCP_PREFIX}echo`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(server?.headers ?? {}) },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      })
+      await res.body?.cancel()
+      expect(res.status).toBeGreaterThanOrEqual(400)
+      expect(c.agentTools.listFailed('thr_a', 'echo')).toBe(true)
+    } finally {
+      await c.close()
+    }
+  })
+
+  it('助手连插件工具时插件起不来，记下这个会话缺了它的工具；再列成功就消掉', async () => {
+    const c = await startTestConsole({ plugins: [toolPlugin('reply')] })
+    try {
+      makeVideoRepo(c.root, '003_a')
+      const projectId = addProject(c, '003_a')
+      const [server] = c.agentTools.serversFor('thr_a', projectId)
+      const list = () =>
+        fetch(`${c.origin}${AGENT_MCP_PREFIX}echo`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(server?.headers ?? {}) },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', result: { tools: [] } }),
+        })
+      const ensure = c.host.ensureStarted.bind(c.host)
+      c.host.ensureStarted = async () => {
+        throw new Error('坏了')
+      }
+      expect((await list()).status).toBe(503)
+      expect(c.agentTools.listFailed('thr_a', 'echo')).toBe(true)
+      c.host.ensureStarted = ensure
+      expect((await list()).status).toBe(200)
+      expect(c.agentTools.listFailed('thr_a', 'echo')).toBe(false)
+    } finally {
+      await c.close()
+    }
   })
 })

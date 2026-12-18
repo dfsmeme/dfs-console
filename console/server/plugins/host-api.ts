@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   collectStages,
   copyOf,
+  EDITOR_PLUGIN_ID,
   HOST_API_PREFIX,
   HOST_CARDS_PATH,
   HOST_CREATED_PATH,
@@ -9,8 +10,11 @@ import {
   HOST_ITEM_USES_PATH,
   HOST_ITEMS_CHANGED_PATH,
   HOST_PROJECTS_PATH,
+  HOST_REMOTE_READ_PATH,
+  HOST_REMOTE_RENDERS_PATH,
   HOST_STAGES_PATH,
   HOST_THREADS_PATH,
+  HOST_TRANSFERS_PATH,
   HostCard,
   type HostCardAdded,
   HostCreated,
@@ -23,13 +27,27 @@ import {
   type HostProjects,
   type HostStages,
   type HostThread,
+  HostTransfer,
+  type HostTransferReply,
+  isRemoteThread,
   localized,
   PLUGIN_CALLER_HEADER,
   PLUGIN_PROJECT_HEADER,
   PLUGIN_TOKEN_HEADER,
   type PluginCard,
+  PROJECT_ASSETS_API,
   parseHostPluginPath,
   pluginBase,
+  REMOTE_ADOPTION_HEADER,
+  REMOTE_READ_BODY_LIMIT,
+  REMOTE_REF_PREFIX,
+  REMOTE_RENDERS_BODY_LIMIT,
+  RemoteAssetAdoption,
+  type RemoteReadReply,
+  RemoteReadRequest,
+  type RemoteRendersReply,
+  RemoteRendersRequest,
+  TURN_THREAD_HEADER,
   type ViewLinkTarget,
   windowPlugin,
 } from '@dfs/contracts'
@@ -52,6 +70,10 @@ export interface HostApiDeps {
   climbs?: { source: HostClimbSource; mediaPath: (image: { hash: string; mimeType: string }) => string | null }
   threads?: HostThreads
   handOff?: (input: HostHandOff) => Promise<HostHandedOff>
+  remoteAdoption?: (caller: PluginCaller, key: string, thread: string, ids: string[]) => Promise<() => void>
+  remoteRead?: (pluginId: string, input: RemoteReadRequest) => Promise<RemoteReadReply>
+  remoteRenders?: (projectId: string, input: RemoteRendersRequest) => Promise<RemoteRendersReply>
+  transfers?: (owner: string, report: HostTransfer) => HostTransferReply | null
 }
 
 export interface HostThreads {
@@ -95,6 +117,7 @@ function searchOf(url: string | undefined) {
 
 async function forwardPluginCall(
   host: NonNullable<HostApiDeps['host']>,
+  remoteAdoption: HostApiDeps['remoteAdoption'],
   caller: PluginCaller,
   call: HostPluginCall,
   req: IncomingMessage,
@@ -119,6 +142,22 @@ async function forwardPluginCall(
   } catch (error) {
     return sendJson(res, 503, { error: copyOf(hostApiCopy).startFailed(localized(name), (error as Error).message) })
   }
+  let body: Buffer | undefined
+  const key = headerValue(req.headers[REMOTE_ADOPTION_HEADER])
+  const thread = headerValue(req.headers[TURN_THREAD_HEADER])
+  if (call.pluginId === EDITOR_PLUGIN_ID && call.path === PROJECT_ASSETS_API.add && (key || isRemoteThread(thread))) {
+    try {
+      if (!remoteAdoption || !key || !thread || !isRemoteThread(thread) || req.method !== 'POST')
+        return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+      const text = await readBody(req, REMOTE_READ_BODY_LIMIT)
+      const { assetId, adopt, remaining } = RemoteAssetAdoption.parse(JSON.parse(text ?? 'null'))
+      const recheck = await remoteAdoption(caller, key, thread, [assetId, ...remaining])
+      recheck()
+      body = Buffer.from(JSON.stringify({ assetId, adopt }))
+    } catch {
+      return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+    }
+  }
   const target = status?.state === 'running' ? host.acquire(call.projectId, call.pluginId) : undefined
   if (!target)
     return sendJson(res, 503, {
@@ -130,7 +169,12 @@ async function forwardPluginCall(
   const project = caller.projectId ?? call.projectId
   proxyHttp(req, res, target, {
     path: `${pluginBase(call.projectId, call.pluginId)}${call.path}${searchOf(req.url)}`,
-    setHeaders: { [PLUGIN_CALLER_HEADER]: caller.pluginId, ...(project ? { [PLUGIN_PROJECT_HEADER]: project } : {}) },
+    body,
+    setHeaders: {
+      [PLUGIN_CALLER_HEADER]: caller.pluginId,
+      ...(project ? { [PLUGIN_PROJECT_HEADER]: project } : {}),
+      ...(body ? { 'content-length': String(body.length) } : {}),
+    },
   })
 }
 
@@ -171,6 +215,22 @@ function threadFor(deps: HostApiDeps, caller: PluginCaller, threadId: string) {
   if (caller.projectId !== null && thread.projectId !== caller.projectId)
     return { status: 403 as const, error: OTHER_PROJECT_THREAD() }
   return { thread }
+}
+
+export const TRANSFER_BODY_LIMIT = 8 * 1024
+
+async function handleTransfer(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  if (!deps.transfers) return sendJson(res, 404, { error: 'No such endpoint' })
+  const text = await readBody(req, TRANSFER_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Report too large' })
+  const parsed = HostTransfer.safeParse(JSON.parse(text))
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid report: ${parsed.error.issues[0]?.message ?? ''}` })
+  const found = threadFor(deps, caller, parsed.data.threadId)
+  if (!('thread' in found)) return sendJson(res, found.status, { error: found.error })
+  const reply = deps.transfers(`${caller.pluginId}\u0000${caller.projectId ?? ''}`, parsed.data)
+  if (!reply) return sendJson(res, 404, { error: 'No such transfer' })
+  sendJson(res, 200, reply)
 }
 
 async function handleCards(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
@@ -245,6 +305,27 @@ async function handleItemUses(deps: HostApiDeps, caller: PluginCaller, req: Inco
   sendJson(res, 200, await deps.itemUses(parsed.data))
 }
 
+async function handleRemoteRead(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  if (!deps.remoteRead) return sendJson(res, 404, { error: 'No such endpoint' })
+  const text = await readBody(req, REMOTE_READ_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Request too large' })
+  const parsed = RemoteReadRequest.safeParse(JSON.parse(text))
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid request: ${parsed.error.issues[0]?.message ?? ''}` })
+  sendJson(res, 200, await deps.remoteRead(caller.pluginId, parsed.data))
+}
+
+async function handleRemoteRenders(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  if (!deps.remoteRenders || caller.pluginId !== 'editor' || !caller.projectId?.startsWith(REMOTE_REF_PREFIX))
+    return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+  const text = await readBody(req, REMOTE_RENDERS_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Request too large' })
+  const parsed = RemoteRendersRequest.safeParse(JSON.parse(text))
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid request: ${parsed.error.issues[0]?.message ?? ''}` })
+  sendJson(res, 200, await deps.remoteRenders(caller.projectId, parsed.data))
+}
+
 function handleThread(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse, id: string) {
   if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET only' })
   const found = threadFor(deps, caller, id)
@@ -267,6 +348,14 @@ function threadIdOf(pathname: string) {
 export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: ServerResponse, pathname: string) {
   const caller = deps.callerOf(headerValue(req.headers[PLUGIN_TOKEN_HEADER]))
   if (!caller) return sendJson(res, 401, { error: HOST_TOKEN_REJECTED() })
+  if (pathname === HOST_REMOTE_RENDERS_PATH || caller.projectId?.startsWith(REMOTE_REF_PREFIX)) {
+    if (pathname !== HOST_REMOTE_RENDERS_PATH) return sendJson(res, 403, { error: OTHER_PROJECT_REJECTED() })
+    handleRemoteRenders(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
   if (pathname === HOST_PROJECTS_PATH) {
     if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET only' })
     const body: HostProjects = {
@@ -303,6 +392,13 @@ export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: Serv
     })
     return
   }
+  if (pathname === HOST_TRANSFERS_PATH) {
+    handleTransfer(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
   if (pathname === HOST_HAND_OFFS_PATH) {
     handleHandOff(deps, caller, req, res).catch((error: Error) => {
       if (!res.headersSent) sendJson(res, 400, { error: error.message })
@@ -324,13 +420,20 @@ export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: Serv
     })
     return
   }
+  if (pathname === HOST_REMOTE_READ_PATH) {
+    handleRemoteRead(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
   const threadId = threadIdOf(pathname)
   if (threadId !== null) return handleThread(deps, caller, req, res, threadId)
   if (deps.climbs && isHostClimbPath(pathname))
     return handleHostClimbs(deps.climbs.source, caller, req, res, pathname, deps.climbs.mediaPath)
   const call = deps.host ? parseHostPluginPath(pathname) : null
   if (call && deps.host) {
-    forwardPluginCall(deps.host, caller, call, req, res).catch((error: Error) => {
+    forwardPluginCall(deps.host, deps.remoteAdoption, caller, call, req, res).catch((error: Error) => {
       if (!res.headersSent) sendJson(res, 502, { error: error.message })
       else res.destroy()
     })

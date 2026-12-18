@@ -14,7 +14,8 @@ import type {
   SettingValue,
   ViewLinkTarget,
 } from '@dfs/contracts'
-import type { UpdateState } from '@dfs/contracts/desktop'
+import { REMOTE_REF_PREFIX, remoteRef } from '@dfs/contracts'
+import type { IdleReason, UpdateState } from '@dfs/contracts/desktop'
 import type { BuildInfo } from './build.ts'
 
 export type { MessageDelivery, PickInfo, SettingApplies, SettingInput, SettingValue, UpdateState }
@@ -26,6 +27,22 @@ export interface ProjectSummary {
   dir: string
   openedAt: number | null
   problem: string | null
+  remote?: RemoteProjectRef
+}
+
+export const REMOTE_PROJECT_PREFIX = REMOTE_REF_PREFIX
+
+export function remoteProjectId(peerId: string, projectId: string) {
+  return remoteRef(peerId, projectId)
+}
+
+export interface RemoteProjectRef {
+  generation?: number
+  closedThreads?: string[]
+  fingerprint?: string
+  machine: string
+  status: RemoteProjectStatus
+  scopes: RemoteScope[]
 }
 
 export interface ProjectList {
@@ -50,11 +67,7 @@ export interface ThreadExample {
 
 export interface SessionInfo {
   device: { id: string; name: string }
-  host: { name: string }
-}
-
-export interface DesktopInfo {
-  desktop: boolean
+  host: { name: string; version?: string }
 }
 
 export type PairResponse = { ok: true; device: { id: string; name: string } } | { ok: false; error: string }
@@ -385,11 +398,44 @@ export type ConsoleEvent =
   | ({ type: 'build' } & BuildInfo)
   | { type: 'maintenance'; maintenance: MaintenanceView | null }
   | { type: 'unsaved-query'; id: number }
+  | { type: 'remote' }
+  | { type: 'transfers'; threadId: string; transfers: AssetTransferView[] }
+
+export interface AssetTransferView {
+  id: string
+  threadId: string
+  name: string
+  kind: 'machine' | 'project'
+  to: string
+  bytes: number
+  total: number
+  state: 'running' | 'done' | 'failed' | 'stopped'
+  error: string | null
+  at: number
+}
 
 export interface MaintenanceView {
-  reason: 'update' | 'verify'
+  reason: 'update' | 'verify' | 'stop'
   to: string | null
   since: number
+}
+
+export const LOCAL_SERVICE_PATH = '/api/local-service'
+
+export interface LocalServiceView {
+  version: string
+  platform: 'linux' | 'win32' | 'darwin'
+  autostart: boolean | null
+  problem: string | null
+  busy: IdleReason[]
+  waiting: IdleReason[] | null
+}
+
+export type LocalServiceStopMode = 'check' | 'wait' | 'now'
+
+export interface LocalServiceStopResponse {
+  stopped: boolean
+  reasons: IdleReason[]
 }
 
 export const CONSOLE_SETTINGS = {
@@ -398,6 +444,7 @@ export const CONSOLE_SETTINGS = {
   lanDirect: 'console.lanDirect',
   language: 'console.language',
   autoTitles: 'console.autoTitles',
+  machineName: 'console.machineName',
 } as const
 
 export const THEMES = ['light', 'dark', 'system'] as const
@@ -474,6 +521,7 @@ export interface AgentInstructionsView {
 }
 
 export interface SettingsSnapshot {
+  canManageLocalService?: boolean
   sections: SettingsSectionInfo[]
   settings: SettingInfo[]
 }
@@ -575,6 +623,16 @@ export interface ProviderUpdateState {
   finishedAt: number | null
 }
 
+export const AGY_DEFAULT_MODEL = 'agy:default'
+
+export function canSendToProvider(status: ProviderStatus | undefined) {
+  return Boolean(
+    status?.enabled !== false &&
+      status?.installed &&
+      (status.loggedIn || (status.id === 'antigravity' && status.loggedIn === null && !status.problem)),
+  )
+}
+
 export interface ProviderStatus {
   id: ProviderId
   name: string
@@ -582,7 +640,7 @@ export interface ProviderStatus {
   installed: boolean
   executable: string | null
   version: string | null
-  loggedIn: boolean
+  loggedIn: boolean | null
   account: ProviderAccount | null
   models: ModelOption[]
   defaultModel: string | null
@@ -593,6 +651,7 @@ export interface ProviderStatus {
   advisory: ProviderVersionAdvisory | null
   update: ProviderUpdateState | null
   codexAuth?: CodexAuthState
+  codexTestLogin?: boolean
 }
 
 export type CodexAuthMethod = 'chatgpt' | 'apiKey'
@@ -663,14 +722,23 @@ export type TitleSource = (typeof TITLE_SOURCES)[number]
 export type TurnEnding = 'completed' | 'failed' | 'stopped'
 
 export interface LastTurn {
+  seq?: number
   outcome: TurnEnding
   endedAt: number
   error?: string
   failure?: AgentFailure
 }
 
+export interface ThreadStopTarget {
+  turnId: string
+  seq: number
+  waiting: boolean
+}
+
 export interface ThreadSummary extends ModelTraits {
+  stopTarget?: ThreadStopTarget
   recoveryTurnId?: string
+  historyThrough?: number
   id: string
   projectId: string
   provider: ProviderId
@@ -734,6 +802,8 @@ export type ThreadItem =
       note?: string
       card?: LegacyHandoffCard
       cards?: HandoffCard[]
+      cardsDelivered?: true
+      toldScopes?: string
       pick?: PickInfo
       images?: ToolImage[]
       steer?: SteerState
@@ -995,6 +1065,11 @@ export interface MessageInput {
 
 export interface CreateThreadBody extends ThreadSettings, MessageInput {
   provider: ProviderId
+  remember?: boolean
+}
+
+export interface UpdateThreadSettingsBody extends Partial<ThreadSettings> {
+  remember?: boolean
 }
 
 export interface InputRecovery {
@@ -1099,4 +1174,136 @@ export interface UpdatesResponse {
   state: UpdateState | null
   onHost?: boolean
   problem?: string
+}
+
+export const REMOTE_SCOPES = ['read', 'edit', 'check', 'render'] as const
+export type RemoteScope = (typeof REMOTE_SCOPES)[number]
+export const REMOTE_GRANT_DEFAULT_DAYS = 30
+
+export interface RemoteIdentityView {
+  name: string
+  fingerprint: string
+}
+
+export interface RemotePeerView {
+  id: string
+  name: string
+  fingerprint: string
+  confirmed: boolean
+  adding?: boolean
+  online: boolean
+  lastSeenAt: number | null
+  address: string | null
+  problem: string | null
+}
+
+export interface RemoteGrantView {
+  firstGeneration: number
+  peerId: string
+  projectId: string
+  scopes: RemoteScope[]
+  expiresAt: number
+  generation: number
+  revokedAt: number | null
+}
+
+export type RemoteProjectStatus = 'online' | 'offline' | 'revoked' | 'expired' | 'unconfirmed'
+
+export interface RemoteProjectView {
+  generation: number
+  fingerprint: string
+  peerId: string
+  peerName: string
+  projectId: string
+  name: string
+  title: string | null
+  engine: string | null
+  scopes: RemoteScope[]
+  expiresAt: number
+  status: RemoteProjectStatus
+  limited: string | null
+}
+
+export interface RemoteUploadRoute {
+  generation: number
+  machine: string
+  direct: { bases: string[]; fingerprint: string } | null
+}
+
+export interface RemoteGrantorView {
+  agentPeers?: string[]
+  peers: RemotePeerView[]
+  grants: RemoteGrantView[]
+  projects: { id: string; name: string; title: string | null }[]
+}
+
+export interface RemoteView {
+  agentSyncPending?: string[]
+  agents?: { peerId: string; grant: string }[]
+  pendingRemovals?: string[]
+  identity: RemoteIdentityView
+  grantors: RemotePeerView[]
+  projects: RemoteProjectView[]
+  grantor: RemoteGrantorView | null
+}
+
+export interface RemoteInviteResponse {
+  code: string
+  expiresAt: number
+  identity: RemoteIdentityView
+}
+
+export interface RemoteConnectResponse {
+  ok: boolean
+  peer?: RemotePeerView
+  error?: string
+}
+
+export interface RemoteAuditEntry {
+  initiatorId: string | null
+  initiatorName: string | null
+  id: number
+  peerId: string
+  peerName: string
+  generation: number | null
+  at: number
+  session: string | null
+  kind: string
+  projectId: string | null
+  target: string | null
+  ok: boolean
+  detail: string | null
+}
+
+export interface AgentSelection {
+  project: string
+  agent: string
+  grant: string
+  session?: string
+}
+
+export interface AgentSessionView {
+  id: string
+  title: string
+  state: ThreadState
+  updatedAt: number
+  lineage: string
+}
+
+export interface AgentEntry {
+  seq: number
+  kind: 'user' | 'assistant' | 'tool' | 'notice' | 'changes'
+  text: string
+  image?: string
+}
+
+export interface AgentHistory {
+  sessions: AgentSessionView[]
+  entries: AgentEntry[]
+}
+
+export interface AgentChoice extends AgentHistory {
+  stamp: string | null
+  scopes: RemoteScope[]
+  problem: string | null
 }

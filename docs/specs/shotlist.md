@@ -115,6 +115,7 @@
 页面和工具走同一组操作（`server/ops.ts`），整组成功或整组不写：`add_shots`（接在 `after` 后面）、`update_shot`、`remove_shot`、`move_shot`、`set_text`、`set_image`、`replace_ref`、`add_motions`、`update_motion`、`remove_motion`。镜头的 `lines` 写句 ID，也收唯一匹配的整句原文。重新分配时 `update_shot.also` 接受其他镜头的 shot、version 和可选 lines、startText、panelId，整组验证后一次保存。起点与指定归属传 null 清除，省略保留。`arrange` 的 `ids` 一次删一组镜头和动效，是一次写入，撤销一轮一起回来。
 
 - 带 `version` 的对旧值，不一样就回冲突；撤销、撤销一轮、告诉助手、退回照分镜插件的做法（`server/records.ts` 把整张表拆成表、每个镜头、每条动效的记录比差别）。告诉助手写"第 6 个镜头（镜头 ID …）""动效 m3"
+- 用上素材（0204）：关键帧里出现了写入前整张表里没有的 `asset:<素材 ID>`，照分镜插件的"用上素材"先加进项目、拉好再按当时的整张表写，加不上整组不写；`material:` 指的分镜素材由分镜插件管，不再问。撤销不再问
 - 一个镜头变了就多一版（句、起点、指定归属、秒数、关键帧），一条动效变了就多一版（范围、文字、效果）
 
 ## 给助手的工具

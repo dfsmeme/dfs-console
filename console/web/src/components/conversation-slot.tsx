@@ -65,6 +65,7 @@ import { FILE_WINDOW, FILE_WINDOW_KEY, FILES_WINDOW } from '../../../shared/proj
 import { projectHint, projectLabel } from '../../../shared/project-title'
 import { conversationSlotCopy } from '../copy/components/conversation-slot'
 import { useCopy } from '../lib/language'
+import { RemoteSessionBar } from './projects/remote-session-bar'
 
 export function workViews(
   plugins: readonly PluginStatus[] | null,
@@ -362,10 +363,12 @@ export function ProjectSlot({
   const label = named ? projectLabel(named) : null
   const hint = named ? projectHint(named) : undefined
   const titleOf = useCallback((id: string) => threads?.find((thread) => thread.id === id)?.title ?? null, [threads])
+  const remote = summary?.remote ?? null
   const views = useMemo(() => {
+    if (remote) return entry.plugins ? [threadWorkView(titleOf)] : null
     const listed = workViews(entry.plugins, globals)
     return listed ? [filesWorkView(), ...listed, threadWorkView(titleOf), climbWorkView(), fileWorkView()] : null
-  }, [entry.plugins, globals, titleOf])
+  }, [entry.plugins, globals, titleOf, remote])
   const panel = useWorkPanel({ projectId, ready: entry.error === null, visible, views })
   const { restarting, restart } = useRestart(projectId)
   const listError = views === null ? globalsError : null
@@ -497,6 +500,9 @@ export function ProjectSlot({
             end={entry.error ? null : <ChatToggle activity={combined} contentLabel={localized(tabName)} />}
           />
         )}
+        {remote && !entry.error ? (
+          <RemoteSessionBar projectId={projectId} remote={remote} threadId={threadId} threads={projectThreads} />
+        ) : null}
         {entry.error ? (
           <ProjectError message={entry.error} />
         ) : (

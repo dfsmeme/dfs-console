@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const composerModelEffortCopy = bilingual({
   zh: {
+    checkEffort: '发送消息时确认推理强度',
     fastClaude:
       'Fast 模式：输出最快约 2.5 倍，单价更高；订阅全扣用量额度（须先在账号开启），API key 按 Fast 计费；中途开启整段上下文按未缓存 Fast 价重计',
     fastCodex: '快速档：输出更快，消耗更高；ChatGPT 套餐按 2～2.5 倍扣额度，API key 约为标准 2 倍价',
@@ -16,6 +17,7 @@ export const composerModelEffortCopy = bilingual({
     standard: '标准',
   },
   en: {
+    checkEffort: 'Reasoning effort will be checked when you send a message',
     fastClaude:
       'Fast mode: up to 2.5× faster at higher cost. Subscriptions bill to usage credits (enable in account first); API keys use Fast pricing. Enabling mid-chat rebills context uncached',
     fastCodex: 'Fast: faster output at higher cost. Uses 2–2.5× limits on ChatGPT plans, about 2× price on API keys',

@@ -3,6 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const conversationPaneCopy = bilingual({
   zh: {
     manage: '管理当前会话',
+    remoteHistory: '原来的项目授权已结束。可以查看会话记录，不能再发送消息。',
     emptyRequest: '请填写修改要求',
     providersLoading: '正在检查助手，请稍后发送',
     pickModel: '请先在输入框中选择模型',
@@ -19,6 +20,7 @@ export const conversationPaneCopy = bilingual({
   },
   en: {
     manage: 'Manage current chat',
+    remoteHistory: 'The original project grant ended. You can still read this chat, but cannot send more messages.',
     emptyRequest: 'Enter the requested change',
     providersLoading: 'Checking agents. Send in a moment',
     pickModel: 'Choose a model in the input first',

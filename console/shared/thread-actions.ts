@@ -1,6 +1,11 @@
 import { copyOf } from '@dfs/contracts'
-import type { ThreadState } from './api.ts'
+import type { ThreadState, ThreadStopTarget } from './api.ts'
 import { threadActionsCopy } from './copy/thread-actions.ts'
+
+export function sameStopTarget(current: ThreadStopTarget | undefined, target: ThreadStopTarget) {
+  if (!current || !target) return false
+  return current.turnId === target.turnId && current.seq === target.seq && current.waiting === target.waiting
+}
 
 export function threadGoneMessage() {
   return copyOf(threadActionsCopy).threadGone

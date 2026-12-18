@@ -34,6 +34,7 @@ import { Bookmarks } from './items/bookmarks.ts'
 import { ItemUses } from './items/item-uses.ts'
 import { PluginItems } from './items/plugin-items.ts'
 import { ProjectItems } from './items/project-items.ts'
+import type { LocalService } from './local-service.ts'
 import { MediaStore } from './media.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { AgentTools } from './plugins/agent-tools.ts'
@@ -174,7 +175,8 @@ export async function startTestConsole(
     storage?: Partial<StorageOptions>
     hostHandOff?: HostApiDeps['handOff']
     activity?: Pick<IdleCheck, 'beginWrite'>
-    maintenance?: { readonly locked: boolean }
+    maintenance?: { readonly locked: boolean; readonly view?: { readonly reason: string } | null }
+    localService?: LocalService | null
   } = {},
 ): Promise<TestConsole> {
   const data = tempDir('dfs-console-data-')
@@ -270,6 +272,7 @@ export async function startTestConsole(
     initialEffort: (provider) => providerConfigs.initialEffort(provider),
   })
   agentTools.turnOf = (threadId) => conversations.currentTurn(threadId)
+  agentTools.onToolCall = (...args) => conversations.trackToolCall(...args)
   const hostThreads = wireCards(conversations, agentTools)
   const hostCreated = wireCreatedNotices({
     publish: (event) => hub.publish(event),
@@ -326,6 +329,7 @@ export async function startTestConsole(
         registry,
         storage,
         deletion,
+        localService: options.localService ?? null,
         reachability: () =>
           reachability({
             local: 'http://127.0.0.1:9010',

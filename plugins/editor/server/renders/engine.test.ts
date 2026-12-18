@@ -1,10 +1,17 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseRenderSettings, resolutionChoices } from '../../shared/render-settings.ts'
 import { ENGINE_DEFAULTS } from '../../shared/renders.ts'
-import { declaredCliVersion, hyperframesCommand, hyperframesRoot } from './engine.ts'
+import {
+  declaredCliVersion,
+  findRenderBrowser,
+  hyperframesCommand,
+  hyperframesRoot,
+  installedHyperframes,
+  remoteToolchain,
+} from './engine.ts'
 import { hyperframesUpdate, loudnessPasses, parseLoudnorm, remotionEncoding } from './engine-args.ts'
 
 let dir: string
@@ -58,6 +65,124 @@ describe('running HyperFrames', () => {
       command: [path.join(dir, 'p', 'node_modules', '.bin', 'hyperframes')],
       downloads: false,
     })
+  })
+
+  it('远程出片只认已经装好的、版本和本机出片一样的那份：工程里的、npx 用过的同一版本、全局里版本一样的；没有就拒绝，不下载', () => {
+    write('bin/npx', '#!/bin/sh\n', 0o755)
+    write('p/package.json', JSON.stringify({ scripts: { render: 'npx --yes hyperframes@0.10.6 render' } }))
+    const env = { PATH: path.join(dir, 'bin'), npm_config_cache: path.join(dir, 'cache'), HOME: path.join(dir, 'home') }
+    expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', env, 'linux')).toEqual({
+      ok: false,
+      message:
+        '远程出片不联网，剪辑电脑 上没有现成的 hyperframes@0.10.6：在 剪辑电脑 本机先出一次片，或装好 hyperframes 0.10.6',
+    })
+    write(
+      'g/lib/node_modules/hyperframes/package.json',
+      JSON.stringify({ name: 'hyperframes', version: '0.10.4', bin: 'cli.mjs' }),
+    )
+    write('g/lib/node_modules/hyperframes/cli.mjs', '', 0o755)
+    mkdirSync(path.join(dir, 'gbin'))
+    symlinkSync(path.join(dir, 'g/lib/node_modules/hyperframes/cli.mjs'), path.join(dir, 'gbin', 'hyperframes'))
+    const withGlobal = { ...env, PATH: `${path.join(dir, 'gbin')}:${path.join(dir, 'bin')}` }
+    expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', withGlobal, 'linux')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('剪辑电脑 上装的是 0.10.4'),
+    })
+    write('cache/_npx/x1/node_modules/hyperframes/package.json', JSON.stringify({ version: '0.10.4', bin: 'a.mjs' }))
+    write('cache/_npx/x1/node_modules/hyperframes/a.mjs', '')
+    write(
+      'cache/_npx/x2/node_modules/hyperframes/package.json',
+      JSON.stringify({ version: '0.10.6', bin: { hyperframes: 'b.mjs' } }),
+    )
+    write('cache/_npx/x2/node_modules/hyperframes/b.mjs', '')
+    expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', withGlobal, 'linux')).toMatchObject({
+      ok: true,
+      bin: path.join(dir, 'cache/_npx/x2/node_modules/hyperframes/b.mjs'),
+      version: '0.10.6',
+    })
+    write('p/node_modules/.bin/hyperframes', '', 0o755)
+    write('p/node_modules/hyperframes/package.json', JSON.stringify({ version: '0.10.7', bin: 'local.mjs' }))
+    write('p/node_modules/hyperframes/local.mjs', '')
+    expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', withGlobal, 'linux')).toMatchObject({
+      ok: true,
+      bin: path.join(dir, 'p/node_modules/hyperframes/local.mjs'),
+      version: '0.10.7',
+    })
+  })
+
+  it('远程出片的工具链：Node、hyperframes 锁定的那版 Chrome、FFmpeg 都用本机现成的，路径写进出片记录，环境里关掉更新检查和上报', () => {
+    write('p/package.json', JSON.stringify({ scripts: { render: 'npx --yes hyperframes@0.10.6 render' } }))
+    write('cache/_npx/x2/node_modules/hyperframes/package.json', JSON.stringify({ version: '0.10.6', bin: 'b.mjs' }))
+    write('cache/_npx/x2/node_modules/hyperframes/b.mjs', '')
+    write('cache/_npx/x2/node_modules/hyperframes/dist/chunk-a.js', 'var CHROME_VERSION = "158.0.8127.88";')
+    const env = {
+      PATH: path.join(dir, 'tools'),
+      npm_config_cache: path.join(dir, 'cache'),
+      HOME: path.join(dir, 'home'),
+    }
+    const browsers: (string | null)[] = []
+    const find = (_env: NodeJS.ProcessEnv, _platform: NodeJS.Platform, pinned: string | null) => {
+      browsers.push(pinned)
+      return pinned ? path.join(dir, 'chrome') : null
+    }
+    expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', find)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('剪辑电脑 的 PATH 里没有 Node.js'),
+    })
+    write('tools/node', '', 0o755)
+    expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', () => null)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(
+        '没有 hyperframes 要的 Chrome 158.0.8127.88：在 剪辑电脑 本机先出一次片，或装好 Chrome',
+      ),
+    })
+    expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', find)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('剪辑电脑 上没找到 FFmpeg'),
+    })
+    write('tools/ffmpeg', '', 0o755)
+    write('tools/ffprobe', '', 0o755)
+    const ready = remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', find)
+    expect(ready).toMatchObject({
+      ok: true,
+      command: [path.join(dir, 'tools/node'), path.join(dir, 'cache/_npx/x2/node_modules/hyperframes/b.mjs')],
+      env: {
+        HYPERFRAMES_BROWSER_PATH: path.join(dir, 'chrome'),
+        HYPERFRAMES_FFMPEG_PATH: path.join(dir, 'tools/ffmpeg'),
+        HYPERFRAMES_FFPROBE_PATH: path.join(dir, 'tools/ffprobe'),
+        HYPERFRAMES_NO_UPDATE_CHECK: '1',
+        HYPERFRAMES_NO_TELEMETRY: '1',
+        npm_config_offline: 'true',
+      },
+    })
+    expect(browsers.at(-1)).toBe('158.0.8127.88')
+    const notes = (ready as { notes: string }).notes
+    for (const part of [
+      '0.10.6',
+      'b.mjs',
+      path.join(dir, 'tools/node'),
+      '158.0.8127.88',
+      path.join(dir, 'chrome'),
+      path.join(dir, 'tools/ffmpeg'),
+    ])
+      expect(notes).toContain(part)
+  })
+
+  it('远程出片找本机的 Chrome：环境变量、HyperFrames 缓存里锁定的那版、系统的，都没有就回空', () => {
+    const env = { PATH: path.join(dir, 'nothing'), HOME: path.join(dir, 'home') }
+    expect(findRenderBrowser(env, 'freebsd' as NodeJS.Platform)).toBeNull()
+    const shell = (version: string) =>
+      `home/.cache/hyperframes/chrome/chrome-headless-shell/linux-${version}/chrome-headless-shell-linux64/chrome-headless-shell`
+    write(shell('1.0'), '', 0o755)
+    expect(findRenderBrowser(env, 'linux')).toBe(path.join(dir, shell('1.0')))
+    expect(findRenderBrowser(env, 'freebsd' as NodeJS.Platform, '2.0')).toBeNull()
+    write(shell('2.0'), '', 0o755)
+    write(shell('3.0'), '', 0o755)
+    expect(findRenderBrowser(env, 'linux', '2.0')).toBe(path.join(dir, shell('2.0')))
+    write('chrome', '', 0o755)
+    expect(findRenderBrowser({ ...env, HYPERFRAMES_BROWSER_PATH: path.join(dir, 'chrome') }, 'linux', '2.0')).toBe(
+      path.join(dir, 'chrome'),
+    )
   })
 
   it('reads the root composition’s size and frame rate from index.html', () => {

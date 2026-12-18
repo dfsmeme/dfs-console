@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, relative, sep } from 'node:path'
-import { type Edition, serverEntry } from '../src/launch.ts'
+import type { Edition } from '../src/launch.ts'
 import { bundlePlugin, commandEntry, compiledCommand } from './bundle-plugin.ts'
+import { missingServiceEntries } from './server-package-plan.ts'
 import {
   buildMachinePaths,
   consoleRuntimeFile,
@@ -63,7 +64,7 @@ export function buildConsoleAndPlugins(repoDir: string, edition: Edition) {
   }
 }
 
-export async function stageServerDir(options: {
+interface StageOptions {
   repoDir: string
   serverDir: string
   edition: Edition
@@ -71,7 +72,9 @@ export async function stageServerDir(options: {
   arch: string
   version: string
   electronVersion: string | null
-}) {
+}
+
+export async function stageServerDir(options: StageOptions) {
   const { repoDir, serverDir, edition } = options
   const release = edition === 'release'
   const define = { __DFS_RELEASE__: JSON.stringify(release) }
@@ -79,7 +82,8 @@ export async function stageServerDir(options: {
   mkdirSync(serverDir, { recursive: true })
 
   copyProject(join(repoDir, 'console'), join(serverDir, 'console'), consoleRuntimeFile(edition))
-  if (!existsSync(join(serverDir, serverEntry(edition)))) throw new Error(`没有 ${serverEntry(edition)}，先构建工作台`)
+  const missing = missingServiceEntries(serverDir, edition)
+  if (missing.length) throw new Error(`工作台缺少有效的入口文件 ${missing.join('、')}，请重新构建`)
   for (const name of ['contracts', 'ui', 'plugin-server', 'updater']) {
     copyProject(join(repoDir, 'packages', name), join(serverDir, 'packages', name), () => true)
   }
@@ -99,6 +103,13 @@ export async function stageServerDir(options: {
     }
   }
 
+  stageRuntimeDependencies(options)
+}
+
+export function stageRuntimeDependencies(options: StageOptions & { development?: boolean }) {
+  const { repoDir, serverDir, edition } = options
+  const release = edition === 'release'
+  const pluginIds = pluginIdsOf(repoDir)
   for (const dir of [
     'console',
     ...pluginIds.map((id) => `plugins/${id}`),
@@ -108,12 +119,14 @@ export async function stageServerDir(options: {
     'packages/updater',
   ]) {
     const file = join(serverDir, dir, 'package.json')
-    writeJson(file, stagedDependencies(readJson(file), edition))
+    mkdirSync(join(serverDir, dir), { recursive: true })
+    writeJson(file, stagedDependencies(readJson(join(repoDir, dir, 'package.json')), edition))
   }
 
   const rootManifest = readJson<Record<string, unknown>>(join(repoDir, 'package.json'))
   writeJson(join(serverDir, 'package.json'), {
     name: rootManifest.name,
+    version: options.version,
     private: true,
     type: 'module',
     packageManager: rootManifest.packageManager,
@@ -121,7 +134,9 @@ export async function stageServerDir(options: {
   })
   writeFileSync(join(serverDir, 'pnpm-workspace.yaml'), 'packages:\n  - console\n  - plugins/*\n  - packages/*\n')
   cpSync(join(repoDir, 'pnpm-lock.yaml'), join(serverDir, 'pnpm-lock.yaml'))
-  run(repoDir, 'pnpm', installArgs(options.platform), serverDir)
+  const args = installArgs(options.platform)
+  if (options.development) args.push('--config.package-import-method=copy', '--ignore-scripts')
+  run(repoDir, 'pnpm', args, serverDir)
   rmSync(join(serverDir, 'pnpm-lock.yaml'), { force: true })
   for (const path of pnpmLeftovers(join(serverDir, 'node_modules'))) rmSync(path, { recursive: true, force: true })
   for (const name of unusedPackages(join(serverDir, 'node_modules'))) {
@@ -135,6 +150,7 @@ export async function stageServerDir(options: {
   if (brokenEntries.length)
     throw new Error(`删掉了包的入口文件：\n${brokenEntries.map((file) => relative(serverDir, file)).join('\n')}`)
 
+  mkdirSync(join(serverDir, thirdPartyListOf(edition), '..'), { recursive: true })
   run(
     repoDir,
     'node',

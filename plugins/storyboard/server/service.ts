@@ -29,6 +29,7 @@ import {
   type TurnUndoReport,
   type TurnUndoRequest,
 } from '@dfs/contracts'
+import { type AdoptAssets, type AdoptResult, newAssetIds } from '@dfs/plugin-server/adopt'
 import type {
   EffectsResponse,
   EngineView,
@@ -85,7 +86,15 @@ export interface ServiceOptions {
   db: Database
   library: LibraryClient
   styles: StylesClient
+  adopt?: AdoptAssets
   now?: () => number
+}
+
+function adoptedAssets(board: Storyboard) {
+  return board.panels.flatMap((panel) => [
+    ...panel.materials.flatMap((material) => (material.ref?.kind === 'asset' ? [material.ref.assetId] : [])),
+    ...panel.lines.flatMap((line) => (line.take ? [line.take.assetId] : [])),
+  ])
 }
 
 export type AgentResult =
@@ -521,6 +530,20 @@ export class Service {
 
   #failure(owner: string, error: string, conflict = false, target: string | null = null): WriteResponse {
     return { ok: false, conflict, error, target, state: this.state(owner) }
+  }
+
+  refuse(owner: string, error: string): WriteResponse {
+    return this.#failure(owner, error)
+  }
+
+  async adopt(ops: readonly Op[], threadId: string | null = null): Promise<AdoptResult> {
+    const adopt = this.#options.adopt
+    if (!adopt || this.readOnlyReason) return { ok: true }
+    const before = this.board
+    const result = applyOps(before, ops, this.usedIds())
+    if (!result.ok || this.#newlyCurating(before, result.board)) return { ok: true }
+    const ids = newAssetIds(adoptedAssets(before), adoptedAssets(result.board))
+    return ids.length ? adopt(ids, threadId) : { ok: true }
   }
 
   #newlyCurating(before: Storyboard, after: Storyboard) {

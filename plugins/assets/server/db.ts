@@ -108,6 +108,15 @@ CREATE TABLE IF NOT EXISTS collection_items (
   PRIMARY KEY (collection_id, asset_id)
 );
 CREATE INDEX IF NOT EXISTS collection_items_by_asset ON collection_items (asset_id);
+CREATE TABLE IF NOT EXISTS asset_origins (
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+  machine TEXT NOT NULL,
+  machine_name TEXT NOT NULL,
+  origin_id TEXT NOT NULL,
+  added_at INTEGER NOT NULL,
+  PRIMARY KEY (asset_id, machine, origin_id)
+);
+CREATE INDEX IF NOT EXISTS asset_origins_by_origin ON asset_origins (machine, origin_id);
 `
 
 const ADDED_COLUMNS = [
@@ -120,6 +129,7 @@ const ADDED_COLUMNS = [
   { table: 'uploads', column: 'lease_until', type: 'INTEGER' },
   { table: 'uploads', column: 'sha256', type: 'TEXT' },
   { table: 'uploads', column: 'expired_at', type: 'INTEGER' },
+  { table: 'uploads', column: 'origin', type: 'TEXT' },
 ] as const
 
 function addMissingColumns(db: Database) {

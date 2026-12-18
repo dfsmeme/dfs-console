@@ -3,6 +3,7 @@ import {
   approvalChanged,
   canSubmit,
   composerMode,
+  draftForGrant,
   heldOutcome,
   initialApprovalDraft,
   textChanged,
@@ -29,7 +30,7 @@ describe('等批准时的发送', () => {
   })
 
   it('选了留着：批准以后、这一轮还在做时作为插话发出；接着又来一条批准就接着等', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: true }
+    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
     expect(composerMode(held, true)).toBe('held')
     expect(heldOutcome(held, 'a1', true, null)).toBeNull()
     expect(heldOutcome(held, null, true, 'accept')).toBe('send')
@@ -41,7 +42,7 @@ describe('等批准时的发送', () => {
   })
 
   it('选了留着，那一步却被拒绝、取消或作废：不发，字留在输入框里', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: true }
+    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
     for (const outcome of ['decline', 'cancel', 'expired', null] as const) {
       expect(heldOutcome(held, null, true, outcome)).toBe('declined')
     }
@@ -50,8 +51,21 @@ describe('等批准时的发送', () => {
     expect(composerMode(again, true)).toBe('choose')
   })
 
+  it('清单失效或重授只取消暂存，不把草稿当作拒绝理由，恢复也不补发', () => {
+    const grant = { generation: 1 }
+    const draft = { ...initialApprovalDraft('a1', true), held: grant }
+    expect(heldOutcome(draftForGrant(draft, grant), null, true, 'accept')).toBe('send')
+    for (const interrupted of [null, { generation: 1 }, { generation: 2 }]) {
+      const released = draftForGrant(draft, interrupted)
+      expect(composerMode(released, true)).toBe('choose')
+      expect(heldOutcome(released, null, true, 'accept')).toBeNull()
+      expect(heldOutcome(draftForGrant(released, grant), null, true, 'accept')).toBeNull()
+      expect(composerMode(approvalChanged(released, null, true, 'accept'), true)).toBe('steer')
+    }
+  })
+
   it('批准了但这一轮已经结束，也不发', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: true }
+    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
     expect(heldOutcome(held, null, false, 'accept')).toBe('ended')
   })
 

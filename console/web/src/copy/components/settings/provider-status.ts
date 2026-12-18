@@ -2,6 +2,8 @@ import { bilingual } from '@dfs/contracts'
 
 export const providerStatusCopy = bilingual({
   zh: {
+    unverified: '发送消息时确认登录状态和模型',
+    testLogin: '测试登录（仅本地）',
     checking: '正在检查…',
     disabled: '已停用',
     notInstalled: '未安装',
@@ -12,6 +14,8 @@ export const providerStatusCopy = bilingual({
     signedIn: '已登录',
   },
   en: {
+    unverified: 'Sign-in and models will be checked when you send a message',
+    testLogin: 'Test sign-in (local only)',
     checking: 'Checking…',
     disabled: 'Turned off',
     notInstalled: 'Not installed',

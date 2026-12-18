@@ -287,7 +287,8 @@ export class Orchestrator implements OrchestrationHooks {
 
   #thread(threadId: string) {
     const thread = this.#store.get(threadId)
-    if (!thread) throw new OrchestratorError(ot(ambientLanguage()).t29(threadId))
+    if (!thread || this.#conversations.threadAccess(thread) !== 'current')
+      throw new OrchestratorError(ot(ambientLanguage()).t29(threadId))
     return thread
   }
 
@@ -607,7 +608,7 @@ export class Orchestrator implements OrchestrationHooks {
       providers: statuses.map((status) => ({
         provider: status.id,
         name: status.name,
-        available: status.enabled && status.installed && status.loggedIn,
+        available: status.enabled && status.installed && status.loggedIn === true,
         problem: status.problem,
         defaultModel: status.defaultModel,
         models: [

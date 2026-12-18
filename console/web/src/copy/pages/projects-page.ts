@@ -2,6 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectsPageCopy = bilingual({
   zh: {
+    search: '搜索项目或电脑',
+    searchHistory: '搜索项目、电脑或会话',
+    noMatch: '没有匹配的项目',
     actionsOf: (project: string | number | null | undefined) => `${project} 的操作`,
     more: '更多',
     removing: '正在移除…',
@@ -25,6 +28,9 @@ export const projectsPageCopy = bilingual({
     loadFailed: '项目列表读取失败',
   },
   en: {
+    search: 'Search projects or computers',
+    searchHistory: 'Search projects, computers or chats',
+    noMatch: 'No matching projects',
     actionsOf: (project: string | number | null | undefined) => `Actions for ${project}`,
     more: 'More',
     removing: 'Removing…',

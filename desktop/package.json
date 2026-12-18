@@ -1,13 +1,16 @@
 {
   "name": "@dfs/desktop",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "lint": "biome check . && node ../scripts/check-comments.ts . && node ../scripts/check-copy.ts .",
     "typecheck": "tsc -b",
     "build": "tsc -b && node scripts/build-main.ts",
     "build:dev-shell": "tsc -b && node scripts/build-main.ts --dev-shell",
+    "build:dev-client": "pnpm build && node scripts/build-dev-client.ts",
+    "watch:dev-client": "node scripts/watch-dev-client.ts",
+    "build:dev-instance": "esbuild scripts/dev-instance.ts --platform=node --target=node24 --bundle --format=cjs --outfile=build/development/dfs-development.cjs",
     "test": "vitest run",
     "stage": "node scripts/stage.ts",
     "stage:server": "node scripts/stage-server.ts",
@@ -20,6 +23,7 @@
     "electron": "45.4.1",
     "electron-builder": "26.16.1",
     "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
     "typescript": "~7.0.2",
     "vitest": "^5.1.0"
   },

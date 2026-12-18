@@ -28,12 +28,12 @@ export const EMPTY_NEEDS: NeedsState = { entries: [], next: 0 }
 
 type NeedsInput = Pick<
   ThreadSummary,
-  'state' | 'parentId' | 'lastTurn' | 'seenAt' | 'attentionDismissedAt' | 'archived'
+  'state' | 'parentId' | 'lastTurn' | 'seenAt' | 'attentionDismissedAt' | 'archived' | 'historyThrough'
 >
 
 export function needsKind(thread: NeedsInput, now: number): NeedsKind | null {
   if (thread.archived) return null
-  if (thread.state === 'waiting') return 'waiting'
+  if (thread.state === 'waiting') return thread.historyThrough === undefined ? 'waiting' : null
   if (thread.parentId !== null) return null
   if (isFailed(thread)) return 'failed'
   return isUnseen(thread, now) ? 'unseen' : null
@@ -54,7 +54,7 @@ export function stepNeeds(
   const placed = new Set<string>()
   for (const entry of previous.entries) {
     const thread = byId.get(entry.id)
-    if (!thread) continue
+    if (!thread || (entry.kind === 'waiting' && thread.historyThrough !== undefined)) continue
     const kind = needsKind(thread, now)
     if (kind === entry.kind) {
       kept.push(entry.fading ? { ...entry, fading: false } : entry)

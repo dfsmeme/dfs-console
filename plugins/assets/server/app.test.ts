@@ -1,6 +1,6 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import { ASSET_API, type AssetCard, type AssetCardResponse, AssetContent } from '@dfs/contracts'
+import { ASSET_API, type AssetCard, type AssetCardResponse, AssetContent, PLUGIN_DEVICE_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AssetList,
@@ -112,6 +112,52 @@ async function createUpload(name: string, text: string, projectId: string | null
   if (!created.ok) throw new Error(created.error)
   return { batchId: created.batch.id, session: created.items[0] as UploadSession }
 }
+
+it('单件取消同时核对原批次和条目范围，旧路径和越权请求不能删除', async () => {
+  const device = `peer:host1~${PROJECT}~1:browser`
+  const create = async (source: string) => {
+    const result = await uploads.createBatch(
+      {
+        target: { kind: 'library', projectId: PROJECT },
+        projectId: PROJECT,
+        folder: null,
+        backend: 'browser',
+        items: [{ name: 'a.wav', size: 8 }],
+      },
+      source,
+    )
+    if (!result.ok) throw new Error(result.error)
+    return { batch: result.batch.id, id: result.items[0]?.id as string }
+  }
+  const first = await create(device)
+  const next = await create(device)
+  expect(next.id).toBe(first.id)
+  const remove = (batch: string, id: string, source = device) =>
+    json('DELETE', `/api/upload-batches/${batch}/items/${id}`, undefined, { [PLUGIN_DEVICE_HEADER]: source })
+  for (const source of [
+    device.replace('host1', 'host2'),
+    device.replace(PROJECT, 'prj_other'),
+    device.replace('~1:', '~2:'),
+  ]) {
+    const other = await create(source)
+    expect((await remove(next.batch, next.id, source)).status).toBe(404)
+    expect((await remove(other.batch, next.id)).status).toBe(404)
+    expect((await remove(next.batch, other.id)).status).toBe(404)
+    expect(await uploads.session(other.id)).not.toBeNull()
+  }
+  expect((await json('DELETE', `/api/uploads/${first.id}`)).status).toBe(404)
+  expect(
+    (
+      await json('DELETE', `/api/uploads/${first.id}?batch=${next.batch}`, undefined, {
+        [PLUGIN_DEVICE_HEADER]: device,
+      })
+    ).status,
+  ).toBe(404)
+  expect(await (await remove(first.batch, first.id)).json()).toEqual({ ok: true, cancelled: false })
+  expect(await uploads.session(next.id)).toMatchObject({ batchId: next.batch })
+  expect(await (await remove(next.batch, next.id)).json()).toEqual({ ok: true, cancelled: true })
+  expect(await uploads.session(next.id)).toBeNull()
+})
 
 async function uploadOne(name: string) {
   const created = await createUpload(name, 'hello', PROJECT)

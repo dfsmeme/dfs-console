@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { BUILD_META, PLUGIN_API_META } from '../shared/build.ts'
 import { webCopy } from './copy/web.ts'
+import { watchDevelopmentUi } from './dev-version.ts'
 import type { WebHandler } from './http-server.ts'
 
 export interface ConsoleWeb extends WebHandler {
@@ -164,14 +165,16 @@ export function builtWeb(distDir: string, pluginApi = ''): ConsoleWeb {
   }
 }
 
-export async function viteWeb(configFile: string): Promise<ConsoleWeb> {
+export async function viteWeb(configFile: string, isolated?: { repo: string; cache: string }): Promise<ConsoleWeb> {
   const { createServer: createViteServer } = await import('vite')
   const hmrGate = createServer()
   const vite = await createViteServer({
     configFile,
+    cacheDir: isolated?.cache,
     appType: 'spa',
     server: { middlewareMode: true, ws: { server: hmrGate }, allowedHosts: true },
   })
+  if (isolated) watchDevelopmentUi(vite.watcher, isolated.repo)
   return {
     handle: (req, res) => vite.middlewares(req, res),
     upgrade: (req, socket, head) => hmrGate.emit('upgrade', req, socket, head),

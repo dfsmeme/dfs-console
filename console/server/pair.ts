@@ -1,14 +1,11 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
 import { copyOf, envLanguage, setAmbientLanguage } from '@dfs/contracts'
 import { CONSOLE_SETTINGS } from '../shared/api.ts'
 import { loadConfig } from './config.ts'
 import { consoleLanguage, defineConsoleSettings, settleProjectsDirDefault } from './console-settings.ts'
-import { callControl, controlSocketPath } from './control-socket.ts'
+import { callControl, controlTarget } from './control-socket.ts'
 import { pairCopy } from './copy/pair.ts'
-import { processAlive, readDataDirLock } from './data-dir-lock.ts'
-import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
-import { migrateLegacyHome } from './home.ts'
+import { processAlive, readDataDirLock, takeDataLock } from './data-dir-lock.ts'
+import { openLockedHome } from './home.ts'
 import { directOrigins } from './listener.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { formatPairingLinks } from './pairing-links.ts'
@@ -18,40 +15,58 @@ import { readTailnet } from './tailnet.ts'
 
 const config = loadConfig()
 setAmbientLanguage(envLanguage(process.env))
-if (process.platform !== 'win32') {
-  const running = await callControl<{ text: string }>(controlSocketPath(config.dataDir), '/pair')
+const target = controlTarget(config.dataDir)
+async function delegate() {
+  const running = await callControl<{ text: string }>(target, '/pair')
   if (running.ok) {
     console.log(running.value.text)
-    process.exit(0)
+    return true
   }
-  const holder = readDataDirLock(config.dataDir)
-  if (running.reason === 'failed' || (holder && processAlive(holder.pid))) {
-    console.error(copyOf(pairCopy).noControl(running.message))
-    process.exit(1)
-  }
+  if (running.reason === 'failed') throw new Error(copyOf(pairCopy).noControl(running.message))
+  return false
 }
-for (const moved of migrateLegacyHome(config)) console.log(copyOf(pairCopy).moved(moved))
-const hadDatabase = existsSync(join(config.dataDir, CONSOLE_DB_FILE))
-const opening = prepareDataDir(config.dataDir)
-if (!opening.ok) {
-  console.error(opening.message)
-  process.exit(1)
-}
-const db = opening.db
-const existingInstall = settleProjectsDirDefault(db, hadDatabase)
-const settings = new Settings({ db })
-defineConsoleSettings(settings, { existingInstall })
-setAmbientLanguage(consoleLanguage(settings))
-const tailnetEnabled = config.tailscaleAllowed && settings.get(CONSOLE_SETTINGS.tailnet) === true
-const lanDirect = settings.get(CONSOLE_SETTINGS.lanDirect) === true
-const { code } = issuePairingCode(db)
-db.close()
 
-const found = reachability({
-  local: `http://${config.host}:${config.port}`,
-  tailnet: await readTailnet(tailnetEnabled, config.port),
-  tailscaleAllowed: config.tailscaleAllowed,
-  lan: lanDirect ? { kind: 'on' } : { kind: 'off' },
-  direct: directOrigins(config.port),
-})
-console.log(formatPairingLinks(found, code, copyOf(pairCopy).header))
+async function pair() {
+  if (await delegate()) return
+  const holder = readDataDirLock(config.dataDir)
+  if (holder && processAlive(holder.pid)) throw new Error(copyOf(pairCopy).noControl(target.path))
+  const lock = takeDataLock(config.dataDir, config.port, 'service')
+  try {
+    if (await delegate()) return
+    const { hadDatabase, opening } = openLockedHome(config, lock, (moved) => console.log(copyOf(pairCopy).moved(moved)))
+    if (!opening.ok) throw new Error(opening.message)
+    const db = opening.db
+    try {
+      const existingInstall = settleProjectsDirDefault(db, hadDatabase)
+      const settings = new Settings({ db })
+      defineConsoleSettings(settings, { existingInstall })
+      setAmbientLanguage(consoleLanguage(settings))
+      const tailnetEnabled = config.tailscaleAllowed && settings.get(CONSOLE_SETTINGS.tailnet) === true
+      const lanDirect = settings.get(CONSOLE_SETTINGS.lanDirect) === true
+      const { code } = issuePairingCode(db)
+      return { tailnetEnabled, lanDirect, code }
+    } finally {
+      db.close()
+    }
+  } finally {
+    lock.release()
+  }
+}
+
+try {
+  const offline = await pair()
+  if (offline) {
+    const { tailnetEnabled, lanDirect, code } = offline
+    const found = reachability({
+      local: `http://${config.host}:${config.port}`,
+      tailnet: await readTailnet(tailnetEnabled, config.port),
+      tailscaleAllowed: config.tailscaleAllowed,
+      lan: lanDirect ? { kind: 'on' } : { kind: 'off' },
+      direct: directOrigins(config.port),
+    })
+    console.log(formatPairingLinks(found, code, copyOf(pairCopy).header))
+  }
+} catch (error) {
+  console.error((error as Error).message)
+  process.exitCode = 1
+}

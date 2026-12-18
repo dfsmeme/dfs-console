@@ -1,11 +1,27 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { codexApiKeyRejected, codexErrorLink, codexTurnExpired } from '../../shared/codex-auth.ts'
 import { SecretStore } from '../secrets.ts'
 import { tempDir, until } from '../testing.ts'
-import { CODEX_CHATGPT_PROVIDER, CodexProvider, codexErrorKind, codexProviderArgs, codexStateArgs } from './codex.ts'
+import {
+  CODEX_API_KEY_PROVIDER,
+  CODEX_CHATGPT_PROVIDER,
+  CodexProvider,
+  codexErrorKind,
+  codexProviderArgs,
+  codexStateArgs,
+} from './codex.ts'
 import {
   CODEX_LOGIN_LOST,
   CODEX_PLAN_SCOPE,
@@ -16,6 +32,8 @@ import {
 } from './codex-auth.ts'
 import { prepareCodexHome } from './codex-home.ts'
 import { type CodexProcess, JsonLineRpc, type RpcHandlers } from './codex-rpc.ts'
+import { CodexTestLogin } from './codex-test-login.ts'
+import { ProviderRegistry } from './registry.ts'
 import { buildSessionConfig } from './session-config.ts'
 import type { AgentSink, TurnOutcome } from './types.ts'
 
@@ -104,17 +122,17 @@ beforeEach(() => {
 
 afterEach(() => temp.remove())
 
-function makeAuth(openai = fakeOpenAI(), flowTimeoutMs?: number) {
-  const changes: number[] = []
+function makeAuth(openai = fakeOpenAI(), flowTimeoutMs?: number, store = secrets) {
+  const changes: ('signedIn' | undefined)[] = []
   const auth = new CodexAuth({
-    secrets,
+    secrets: store,
     fetch: openai.fetch,
     now: () => now,
     discoveryUrl: `${ISSUER}/.well-known/openid-configuration`,
     authorizeUrl: `${ISSUER}/authorize`,
     tokenUrl: `${ISSUER}/token`,
     issuer: ISSUER,
-    onChange: () => changes.push(1),
+    onChange: (event) => changes.push(event),
     flowTimeoutMs,
   })
   return { auth, openai, changes }
@@ -353,6 +371,33 @@ describe('从别的设备粘回回调地址（0196）', () => {
 })
 
 describe('续期、失效、退出', () => {
+  it('两份工作台有独立的授权和主机标识，重开副本后单独退出不会动另一份', async () => {
+    const other = makeAuth()
+    const original = await signIn(other.auth, other.openai)
+    const dir = join(temp.dir, 'assistant', 'secrets')
+    const isolated = makeAuth(fakeOpenAI(), undefined, new SecretStore(dir))
+    const provider = new CodexProvider({ auth: isolated.auth })
+    expect(provider.remoteLoginProblem()).toContain('Codex 未登录')
+    const login = await signIn(isolated.auth, isolated.openai)
+    expect(login.url.searchParams.get('ext_agent_host_id')).not.toBe(original.url.searchParams.get('ext_agent_host_id'))
+    expect(isolated.changes).toEqual([undefined, 'signedIn'])
+    expect(provider.remoteLoginProblem()).toBeNull()
+    isolated.auth.shutdown()
+    const reopened = makeAuth(isolated.openai, undefined, new SecretStore(dir))
+    expect(reopened.auth.summary().usable).toBe(true)
+    const { flowId } = await reopened.auth.start()
+    const reopenedUrl = new URL(reopened.auth.authorizationUrl(flowId) ?? '')
+    expect(reopenedUrl.searchParams.get('ext_agent_host_id')).toBe(login.url.searchParams.get('ext_agent_host_id'))
+    reopened.auth.cancel()
+    expect(reopened.changes).not.toContain('signedIn')
+    expect(await reopened.auth.logout()).toBeNull()
+    expect(provider.remoteLoginProblem()).toContain('Codex 未登录')
+    expect(other.auth.summary().usable).toBe(true)
+    expect(other.openai.calls.filter(({ url }) => url.endsWith('/revoke'))).toHaveLength(0)
+    expect(isolated.openai.calls.filter(({ url }) => url.endsWith('/revoke'))).toHaveLength(1)
+    await provider.shutdown()
+  })
+
   it('离到期不到 20 分钟时先续期，换下令牌一起存', async () => {
     const { auth, openai } = makeAuth()
     await signIn(auth, openai)
@@ -554,6 +599,97 @@ describe('Codex 适配器接上登录', () => {
     ).rejects.toThrow('Codex 未登录')
   })
 
+  it('普通登录即使状态目录建不成，也先清理过期的凭据', () => {
+    const { provider } = setup(() => ({}))
+    const home = join(temp.dir, 'codex-home')
+    mkdirSync(home)
+    writeFileSync(join(home, 'auth.json'), '{}')
+    writeFileSync(join(temp.dir, 'codex-state'), '')
+    expect(() => provider.runtime(provider.config(), null)).toThrow()
+    expect(existsSync(join(home, 'auth.json'))).toBe(false)
+  })
+
+  it('普通登录的账号响应整体为空时，工作台登录摘要不能盖掉探测失败', async () => {
+    const { provider, auth, openai } = setup((msg) => {
+      if (msg.method === 'account/read') return null
+      if (msg.method === 'model/list') return { data: [] }
+      return {}
+    })
+    await signIn(auth, openai)
+    const status = await provider.status()
+    expect(status.loggedIn).toBe(false)
+    expect(status.problem).toContain('检查')
+    await provider.shutdown()
+  })
+
+  it('两个测试副本共用可写登录目录，状态库各自独立，不接管登录和锁，也不开远程会话', async () => {
+    const home = join(temp.dir, '.cache', 'dfs-test', 'codex-home')
+    mkdirSync(home, { recursive: true, mode: 0o700 })
+    writeFileSync(join(home, 'auth.json'), '{}', { mode: 0o600 })
+    writeFileSync(join(home, 'auth.lock'), '')
+    const before = statSync(join(home, 'auth.lock')).ino
+    const fake = fakeSpawn((message) => {
+      if (message.method === 'account/read') return { account: { type: 'chatgpt', email: 'test@example.com' } }
+      if (message.method === 'model/list') return { data: [] }
+      return {}
+    })
+    const config = buildSessionConfig({
+      provider: 'codex',
+      command: '/bin/sh',
+      configDir: join(temp.dir, 'other'),
+      launchArgs: ['--startup-sign-out'],
+      variables: [],
+      generation: 0,
+      base: {
+        ACCESS_TOKEN: 'ambient',
+        CODEX_ACCESS_TOKEN: 'ambient',
+        OPENAI_API_KEY: 'ambient',
+        CODEX_API_KEY: 'ambient',
+        CODEX_REFRESH_TOKEN_URL_OVERRIDE: 'ambient',
+      },
+    })
+    const [a, b] = ['a', 'b'].map((name) => {
+      const data = join(temp.dir, name)
+      mkdirSync(data)
+      return new CodexProvider({
+        config: () => config,
+        spawn: fake.spawn,
+        testLogin: new CodexTestLogin(home, data, temp.dir),
+        codexHome: join(data, 'codex-home'),
+      })
+    })
+    const [first, second] = await Promise.all([a.status(), b.status()])
+    for (const status of [first, second]) {
+      expect(status).toMatchObject({ loggedIn: true, problem: null, codexTestLogin: true, account: null })
+      expect(status.codexAuth).toBeUndefined()
+    }
+    writeFileSync(join(home, 'replacement'), '{}', { mode: 0o600 })
+    renameSync(join(home, 'replacement'), join(home, 'auth.json'))
+    await Promise.all([a.connectForTurn(), b.connectForTurn()])
+    const remote = join(temp.dir, 'remote')
+    await expect(a.connectRemote({ key: 'remote', home: remote, workDir: join(temp.dir, 'work') })).rejects.toThrow(
+      '测试登录模式下不开远程会话',
+    )
+    expect(existsSync(remote)).toBe(false)
+    expect(fake.spawned).toHaveLength(2)
+    expect(new Set(fake.spawned.map((s) => s.env.CODEX_SQLITE_HOME))).toEqual(
+      new Set([join(temp.dir, 'a', 'codex-state'), join(temp.dir, 'b', 'codex-state')]),
+    )
+    for (const { env, args } of fake.spawned) {
+      expect(env.CODEX_HOME).toBe(home)
+      expect(Object.values(env)).not.toContain('ambient')
+      expect(args).not.toContain('--startup-sign-out')
+      expect(args.join(' ')).not.toContain('model_providers.')
+      expect(args).toContain('cli_auth_credentials_store="file"')
+    }
+    await Promise.all([a.shutdown(), b.shutdown()])
+    expect(statSync(join(home, 'auth.lock')).ino).toBe(before)
+    expect(readdirSync(home).sort()).toEqual(['auth.json', 'auth.lock'])
+    expect(existsSync(secrets.dir)).toBe(false)
+    const registry = new ProviderRegistry({ providers: [a], enabled: () => false })
+    expect((await registry.list())[0]).toMatchObject({ enabled: false, codexTestLogin: true })
+  })
+
   it('令牌经 ACCESS_TOKEN 交给 app-server，用工作台的 CODEX_HOME 和官方的 provider 配置；旧会话 fork 到新 provider', async () => {
     const { provider, fake, auth, openai } = setup((message) => {
       if (message.method === 'thread/resume') return { thread: { id: 'old', modelProvider: 'openai' } }
@@ -578,6 +714,8 @@ describe('Codex 适配器接上登录', () => {
     expect(first?.env.CODEX_SQLITE_HOME).toBe(stateDir)
     expect(first?.args).toEqual(['app-server', ...codexProviderArgs('chatgpt'), ...codexStateArgs(stateDir), '--x'])
     expect(first?.args).toContain(`model_providers.${CODEX_CHATGPT_PROVIDER}.env_key="ACCESS_TOKEN"`)
+    expect(first?.args).toContain(`model_provider="${CODEX_CHATGPT_PROVIDER}"`)
+    expect(first?.args).toContain(`model_providers.${CODEX_API_KEY_PROVIDER}.env_key="OPENAI_API_KEY"`)
     const fork = first?.sent.find((message) => message.method === 'thread/fork')
     expect(fork?.params).toMatchObject({ threadId: 'old', modelProvider: CODEX_CHATGPT_PROVIDER })
     expect(recorded.sessions).toEqual(['forked'])

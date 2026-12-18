@@ -1,5 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { copyOf, ENGINES, type Engine } from '@dfs/contracts'
+import {
+  copyOf,
+  ENGINES,
+  type Engine,
+  isRemoteThread,
+  REMOTE_MACHINE_HEADER,
+  remotePeerPrefix,
+  TURN_THREAD_HEADER,
+} from '@dfs/contracts'
 import { splitUrl } from '@dfs/plugin-server/routing'
 import { Hono } from 'hono'
 import { parseRenderSettings } from '../../shared/render-settings.ts'
@@ -16,7 +24,8 @@ import { sendFile, sendMissing } from '../static.ts'
 import type { RenderManager } from './manager.ts'
 
 export interface RendersApi {
-  manager: Pick<RenderManager, 'load' | 'state' | 'start' | 'cancel' | 'storeRecord' | 'logText' | 'outPath'>
+  manager: Pick<RenderManager, 'load' | 'state' | 'start' | 'cancel' | 'storeRecord' | 'logText' | 'outPath'> &
+    Partial<Pick<RenderManager, 'thumbnail'>>
   compositions?: (engine: Engine, dir: string) => Promise<RenderCompositionsResponse>
 }
 
@@ -35,6 +44,16 @@ export function parseStartRequest(body: unknown, base: RenderSettings): StartRen
   return { engine: engine as Engine, dir, composition, name: name.trim(), note: note ?? '', settings: parsed }
 }
 
+function remoteCaller(header: (name: string) => string | undefined) {
+  const thread = header(TURN_THREAD_HEADER) ?? null
+  if (!isRemoteThread(thread)) return null
+  let machine: string | null = null
+  try {
+    machine = decodeURIComponent(header(REMOTE_MACHINE_HEADER) ?? '').slice(0, 80) || null
+  } catch {}
+  return { thread: thread as string, machine }
+}
+
 export function renderRoutes(api: () => RendersApi | null) {
   return new Hono()
     .get('/', async (c) => {
@@ -49,12 +68,19 @@ export function renderRoutes(api: () => RendersApi | null) {
       await renders.manager.load()
       const request = parseStartRequest(await c.req.json().catch(() => null), renders.manager.state().settings)
       if (typeof request === 'string') return c.json({ ok: false, error: request } satisfies StartRenderResponse)
-      return c.json(await renders.manager.start(request, 'owner'), 200, NO_STORE)
+      const remote = remoteCaller((name) => c.req.header(name))
+      const options = remote ? { remote: true, thread: remote.thread, machine: remote.machine } : undefined
+      return c.json(await renders.manager.start(request, 'owner', options), 200, NO_STORE)
     })
     .post('/cancel', async (c) => {
       const renders = api()
       if (!renders) return c.json({ ok: false, error: NOT_OPENED() } satisfies RenderActionResponse)
-      return c.json(await renders.manager.cancel(), 200, NO_STORE)
+      const remote = remoteCaller((name) => c.req.header(name))
+      return c.json(
+        await renders.manager.cancel(remote ? { threadPrefix: remotePeerPrefix(remote.thread) } : undefined),
+        200,
+        NO_STORE,
+      )
     })
     .get('/compositions', async (c) => {
       const list = api()?.compositions
@@ -86,6 +112,14 @@ export function renderRoutes(api: () => RendersApi | null) {
       const text = await renders.manager.logText(c.req.param('id'))
       if (text === null) return c.body(null, 204, NO_STORE)
       return c.text(text, 200, NO_STORE)
+    })
+    .get('/:id/thumbnail', async (c) => {
+      const renders = api()
+      if (!renders?.manager.thumbnail) return c.body(null, 404, NO_STORE)
+      await renders.manager.load()
+      const image = await renders.manager.thumbnail(c.req.param('id'))
+      if (!image) return c.body(null, 404, NO_STORE)
+      return c.body(new Uint8Array(image), 200, { ...NO_STORE, 'Content-Type': 'image/jpeg' })
     })
 }
 

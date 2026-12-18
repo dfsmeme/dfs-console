@@ -190,7 +190,12 @@ export async function pairWith(http: Http, origin: string, code: string): Promis
   return { ok: true, session, deviceId, hostName: probe.kind === 'ok' ? probe.hostName : null }
 }
 
-export type Probe = { kind: 'ok'; hostName: string | null } | { kind: 'revoked' } | { kind: 'offline'; error: string }
+export interface HostInfo {
+  hostName: string | null
+  version: string | null
+}
+
+export type Probe = ({ kind: 'ok' } & HostInfo) | { kind: 'revoked' } | { kind: 'offline'; error: string }
 
 export async function probeSession(http: Http, origin: string, session: string): Promise<Probe> {
   let res: Response
@@ -201,8 +206,19 @@ export async function probeSession(http: Http, origin: string, session: string):
   }
   if (res.status === 401) return { kind: 'revoked' }
   if (!res.ok) return { kind: 'offline', error: await readError(res) }
-  const body = (await res.json().catch(() => null)) as { host?: { name?: unknown } } | null
-  return { kind: 'ok', hostName: typeof body?.host?.name === 'string' ? body.host.name : null }
+  const body = (await res.json().catch(() => null)) as { host?: { name?: unknown; version?: unknown } } | null
+  const { name, version } = body?.host ?? {}
+  return {
+    kind: 'ok',
+    hostName:
+      typeof name === 'string'
+        ? name
+            .replace(/[\p{C}]/gu, '')
+            .trim()
+            .slice(0, 80) || null
+        : null,
+    version: typeof version === 'string' && /^[\w.+@-]{1,160}$/.test(version) ? version : null,
+  }
 }
 
 export type RevokeResult = { kind: 'revoked' } | { kind: 'unreachable'; error: string }

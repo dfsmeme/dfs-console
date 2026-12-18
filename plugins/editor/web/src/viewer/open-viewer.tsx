@@ -33,7 +33,7 @@ export function OpenViewerButton({ request }: { request: ViewOpenRequest['params
     <>
       <Hint label={embedded ? null : NOT_EMBEDDED_VIEWER()}>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
           disabled={!embedded}
           onClick={() => {
@@ -46,7 +46,7 @@ export function OpenViewerButton({ request }: { request: ViewOpenRequest['params
           {copy.viewInPanel}
         </Button>
       </Hint>
-      {error ? <p className="basis-full text-xs text-destructive-foreground">{error}</p> : null}
+      {error ? <p className="basis-full ps-2.5 text-xs text-destructive-foreground">{error}</p> : null}
     </>
   )
 }

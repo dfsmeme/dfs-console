@@ -11,22 +11,20 @@ import {
   ipcMain,
   Menu,
   type MenuItemConstructorOptions,
-  nativeImage,
   type Session,
   safeStorage,
   session,
   shell,
-  Tray,
   WebContentsView,
 } from 'electron'
 import { shellCopy } from '../copy/client/shell.ts'
 import { opensExternally } from '../external.ts'
-import type { DesktopMode } from '../mode.ts'
 import { ConnectionStore } from './connections.ts'
 import { KeyringCheck } from './keyring.ts'
 import {
   checkOrigin,
   defaultName,
+  type HostInfo,
   type Http,
   ORIGIN_KIND_NAMES,
   originKind,
@@ -34,6 +32,7 @@ import {
   parseAddress,
   parsePairingLink,
   probeSession,
+  type RevokeResult,
   revokeSelf,
 } from './pairing.ts'
 import {
@@ -41,6 +40,7 @@ import {
   CLIENT_CHANNELS,
   type ClientState,
   type ClientView,
+  type DevelopmentState,
   type KeyringState,
   type Result,
 } from './ui-state.ts'
@@ -48,6 +48,7 @@ import { UploadHub } from './uploads/hub.ts'
 import {
   clientRequestHeaders,
   isSecureOriginCandidate,
+  isServiceManagement,
   matchesOrigin,
   PARTITION_PREFIX,
   stalePartitionDirs,
@@ -108,15 +109,19 @@ export interface ClientShellOptions {
   store: ConnectionStore
   secureOrigins: readonly string[]
   log: (line: string) => void
-  chooseHost: () => void
-  setMode: (mode: DesktopMode) => void
   relaunch: () => void
+  uploadsChanged: () => void
   updates?: ClientUpdates
+  development?: {
+    state: () => DevelopmentState
+    menu: () => MenuItemConstructorOptions
+    title: (host: HostInfo | undefined, alias: string | null) => string
+    ready: () => void
+  }
 }
 
 export interface ClientUpdates {
   state: () => UpdateState | null
-  label: () => string | null
   check: () => void
   setMode: (mode: UpdateMode) => void
   install: () => Promise<void>
@@ -133,6 +138,8 @@ export class ClientShell {
   readonly #configured = new Set<string>()
   #window: BaseWindow | null = null
   #ui: WebContentsView | null = null
+  #preview: WebContentsView | null = null
+  readonly #hosts = new Map<string, HostInfo>()
   #remote: { id: string; view: WebContentsView } | null = null
   #remoteLoaded = false
   #remoteDead = false
@@ -140,7 +147,6 @@ export class ClientShell {
   #onStay: (() => void) | null = null
   #view: ClientView = { kind: 'list' }
   #notice: string | null = null
-  #tray: Tray | null = null
   #heartbeat: NodeJS.Timeout | null = null
   #retry: NodeJS.Timeout | null = null
   #offlineStreak = 0
@@ -155,71 +161,65 @@ export class ClientShell {
     platform: process.platform,
   })
   readonly #tokens = new Map<string, string>()
-  #uploads: UploadHub | null = null
+  readonly #removing = new Set<string>()
+  readonly #uploads: UploadHub
   #trayLabels = ''
 
   constructor(options: ClientShellOptions) {
     this.#options = options
     this.#store = options.store
-  }
-
-  #userAgent(base: Session) {
-    return `${base.getUserAgent()} ${CLIENT_USER_AGENT_MARK}/${this.#options.version}`
-  }
-
-  start(choose: boolean) {
     removeStalePartitions(
       this.#store.list().map((connection) => connection.id),
       this.#options.log,
     )
     this.#http.userAgent = this.#userAgent(session.defaultSession)
     this.#registerIpc()
-    this.#createWindow()
-    if (choose) {
-      this.#setView({ kind: 'choose' })
-      return
-    }
-    this.#begin()
+    this.#uploads = this.#createUploads()
+    this.#uploads.start()
   }
 
-  #begin() {
-    this.#keyringReady = this.#keyring.state(KEYRING_TIMEOUT_MS).then((state) => {
-      this.#keyringState = state
-      this.#push()
-    })
-    this.#createTray()
-    this.#startUploads()
-    this.#updateMenus()
-    const id = this.#store.lastOpenedId
-    if (id) void this.open(id)
-    else this.#setView({ kind: 'list' })
+  #userAgent(base: Session) {
+    return `${base.getUserAgent()} ${CLIENT_USER_AGENT_MARK}/${this.#options.version}`
   }
 
   show() {
-    if (!this.#window || this.#window.isDestroyed()) this.#createWindow()
+    if (!this.#window || this.#window.isDestroyed()) return this.#createWindow()
     const window = this.#window
-    if (!window) return
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()
   }
 
-  #startUploads() {
-    if (this.#uploads) return
+  #activeConnection(id: string) {
+    return this.#quitting || this.#removing.has(id) ? null : this.#store.get(id)
+  }
+
+  #createUploads() {
     const hub = new UploadHub({
       userDataDir: this.#options.userDataDir,
       originOf: (id) => this.#store.get(id)?.origin ?? null,
       http: (id) => ({
         request: async (path, init = {}) => {
-          const connection = this.#store.get(id)
+          const connection = this.#activeConnection(id)
           if (!connection) throw new Error(copyOf(shellCopy).gone)
           const token = this.#tokens.get(id) ?? (await this.#store.session(id))
-          if (token) this.#tokens.set(id, token)
+          if (!token) throw new Error(copyOf(shellCopy).unreadable)
+          if (this.#activeConnection(id)?.deviceId !== connection.deviceId) throw new Error(copyOf(shellCopy).gone)
+          this.#tokens.set(id, token)
           const headers = clientRequestHeaders(
             { 'User-Agent': this.#http.userAgent, ...(init.headers as Record<string, string> | undefined) },
-            { token: token ?? undefined, version: this.#options.version },
+            { token, version: this.#options.version },
           )
-          return this.#http.fetch(`${connection.origin}${path}`, { ...init, headers, redirect: 'manual' })
+          const response = await this.#http.fetch(`${connection.origin}${path}`, {
+            ...init,
+            headers,
+            redirect: 'manual',
+          })
+          if (response.status === 401 && this.#tokens.get(id) === token) {
+            const probe = await probeSession(this.#http, connection.origin, token)
+            if (probe.kind === 'revoked' && this.#tokens.get(id) === token) this.#revoked(id)
+          }
+          return response
         },
       }),
       remote: () => (this.#remote ? { id: this.#remote.id, contents: this.#remote.view.webContents } : null),
@@ -230,20 +230,18 @@ export class ClientShell {
         const labels = JSON.stringify(hub.trayItems().map((item) => item.label ?? ''))
         if (labels === this.#trayLabels) return
         this.#trayLabels = labels
+        this.#options.uploadsChanged()
         this.#updateMenus()
       },
     })
-    this.#uploads = hub
-    hub.start()
+    return hub
   }
 
   quit() {
-    this.#uploads?.stop()
+    this.#uploads.stop()
     this.#quitting = true
     this.#stopTimers()
     this.#window?.destroy()
-    this.#tray?.destroy()
-    this.#tray = null
   }
 
   #state(): ClientState {
@@ -251,7 +249,12 @@ export class ClientShell {
       view: this.#view,
       connections: this.#store.list().map((connection) => {
         const kind = originKind(connection.origin)
-        return { ...connection, kind, kindName: localized(ORIGIN_KIND_NAMES[kind]) }
+        return {
+          ...connection,
+          kind,
+          kindName: localized(ORIGIN_KIND_NAMES[kind]),
+          host: this.#hosts.get(connection.id),
+        }
       }),
       currentId: this.#remote?.id ?? null,
       keyring: this.#keyringState,
@@ -259,19 +262,47 @@ export class ClientShell {
       language: ambientLanguage(),
       notice: this.#notice,
       update: this.#options.updates?.state() ?? null,
+      development: this.#options.development?.state(),
     }
   }
 
-  #uiReady: (() => void)[] = []
-  #uiLoaded = false
+  get pending() {
+    return this.#uploads.pending
+  }
 
-  onUiReady(listener: () => void) {
-    if (this.#uiLoaded) listener()
-    else this.#uiReady.push(listener)
+  trayItems() {
+    return this.#uploads.trayItems()
   }
 
   updatesChanged() {
+    this.#updateTitle()
     this.#push()
+  }
+
+  previewUi(view: WebContentsView) {
+    if (!this.#options.development || !this.#window || !this.#ui || this.#preview) {
+      view.webContents.close()
+      throw new Error('Unavailable')
+    }
+    this.#preview = view
+    const current = this.#ui
+    const discard = () => {
+      if (this.#preview !== view) return
+      this.#preview = null
+      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close()
+    }
+    const commit = () => {
+      if (!this.#window || this.#preview !== view || !view.webContents || view.webContents.isDestroyed())
+        throw new Error('Unavailable')
+      this.#window.contentView.addChildView(view, 0)
+      this.#preview = null
+      this.#ui = view
+      this.#window.contentView.removeChildView(current)
+      current.webContents?.close()
+      this.#layout()
+      this.#setView(this.#view)
+    }
+    return { current, commit, discard }
   }
 
   #push() {
@@ -294,6 +325,10 @@ export class ClientShell {
   }
 
   #createWindow() {
+    this.#keyringReady ??= this.#keyring.state(KEYRING_TIMEOUT_MS).then((state) => {
+      this.#keyringState = state
+      this.#push()
+    })
     const window = new BaseWindow({
       width: 1280,
       height: 860,
@@ -323,13 +358,12 @@ export class ClientShell {
     ui.webContents.once('did-finish-load', () => {
       window.show()
       this.#push()
-      this.#uiLoaded = true
-      for (const listener of this.#uiReady.splice(0)) listener()
+      this.#options.development?.ready()
     })
     void ui.webContents.loadFile(join(this.#options.shellDir, 'ui', 'index.html'))
     window.on('resize', () => this.#layout())
     window.on('close', (event) => {
-      if (this.#quitting || process.platform !== 'darwin') return
+      if (this.#quitting) return
       event.preventDefault()
       window.hide()
     })
@@ -339,9 +373,9 @@ export class ClientShell {
       this.#ui = null
       this.#remote = null
       this.#stopTimers()
-      if (!this.#quitting && process.platform !== 'darwin') app.quit()
     })
     this.#layout()
+    this.#updateTitle()
   }
 
   #layout() {
@@ -354,15 +388,15 @@ export class ClientShell {
 
   #updateTitle() {
     const name = this.#currentName()
-    const pageTitle = this.#remote && this.#remoteLoaded ? this.#remote.view.webContents.getTitle() : ''
+    const host = 'id' in this.#view ? this.#hosts.get(this.#view.id) : undefined
+    const pageTitle = this.#remote && this.#remoteLoaded ? this.#remote.view.webContents?.getTitle() : ''
     const title = name ? `${pageTitle || this.#options.appName} — ${name}` : this.#options.appName
-    this.#window?.setTitle(title)
-    this.#tray?.setToolTip(name ? copyOf(shellCopy).windowTitle(this.#options.appName, name) : this.#options.appName)
+    this.#window?.setTitle(this.#options.development?.title(host, name) ?? title)
   }
 
   #currentName() {
     const view = this.#view
-    if (view.kind === 'list' || view.kind === 'choose') return null
+    if (view.kind === 'list') return null
     return this.#store.get(view.id)?.name ?? null
   }
 
@@ -372,6 +406,9 @@ export class ClientShell {
     if (this.#configured.has(partition)) return ses
     this.#configured.add(partition)
     ses.setUserAgent(this.#userAgent(ses))
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: isServiceManagement(details.url) })
+    })
     ses.webRequest.onBeforeSendHeaders((details, callback) => {
       if (!matchesOrigin(details.url, origin)) return callback({ requestHeaders: details.requestHeaders })
       const token = this.#tokens.get(id)
@@ -400,7 +437,8 @@ export class ClientShell {
     this.#remoteDead = false
     if (!remote) return
     this.#window?.contentView.removeChildView(remote.view)
-    if (!remote.view.webContents.isDestroyed()) remote.view.webContents.close()
+    const contents = remote.view.webContents
+    if (contents && !contents.isDestroyed()) contents.close()
   }
 
   #remoteAlive(id: string) {
@@ -508,12 +546,11 @@ export class ClientShell {
   }
 
   async open(id: string) {
-    const connection = this.#store.get(id)
+    const connection = this.#activeConnection(id)
     if (!connection) return
     if (this.#remote && this.#remote.id !== id && !(await this.#leaveRemote())) return
     this.#stopTimers()
     this.#notice = null
-    this.#store.opened(id)
     if (this.#remoteAlive(id)) {
       if (this.#view.kind === 'offline' && this.#view.id === id) {
         const ready = await this.#check(id, false)
@@ -532,23 +569,43 @@ export class ClientShell {
   }
 
   async #check(id: string, fromPage: boolean) {
-    const connection = this.#store.get(id)
-    const token = this.#tokens.get(id) ?? (await this.#store.session(id))
+    const connection = this.#activeConnection(id)
     if (!connection) return false
-    if (token) this.#tokens.set(id, token)
+    const view = this.#view
+    const token = this.#tokens.get(id) ?? (await this.#store.session(id))
+    if (this.#view !== view || this.#activeConnection(id)?.deviceId !== connection.deviceId) return false
     if (!token) {
+      const error = copyOf(shellCopy).unreadable
+      try {
+        this.#store.failed(id, error)
+      } catch {}
+      this.#setView({ kind: 'offline', id, error, retryAt: null })
+      return false
+    }
+    if (!fromPage) this.#store.opened(id)
+    this.#tokens.set(id, token)
+    const probe = await probeSession(this.#http, connection.origin, token)
+    if (this.#tokens.get(id) !== token || this.#activeConnection(id)?.deviceId !== connection.deviceId) return false
+    if (probe.kind === 'revoked') {
       this.#revoked(id)
       return false
     }
-    const probe = await probeSession(this.#http, connection.origin, token)
+    if (this.#view !== view) return false
     if (probe.kind === 'ok') {
+      if (this.#options.development) {
+        const last = this.#hosts.get(id)
+        if (last?.version !== probe.version || last.hostName !== probe.hostName) {
+          this.#hosts.set(id, { hostName: probe.hostName, version: probe.version })
+          this.updatesChanged()
+        }
+      }
       this.#offlineStreak = 0
       if (this.#unreachable === id) {
         this.#unreachable = null
         this.#options.log(copyOf(shellCopy).reconnected(connection.origin))
         void session.fromPartition(partitionOf(id)).closeAllConnections()
-        this.#uploads?.wake()
       }
+      if (connection.lastError !== null) this.#uploads.wake(id)
       const at = Date.now()
       if (at - this.#lastConnectedWrite > CONNECTED_WRITE_MS || connection.lastError) {
         this.#lastConnectedWrite = at
@@ -557,11 +614,7 @@ export class ClientShell {
       }
       return true
     }
-    if (probe.kind === 'revoked') {
-      this.#revoked(id)
-      return false
-    }
-    if (fromPage && this.#uploads?.respondedRecently(id)) return true
+    if (fromPage && this.#uploads.respondedRecently(id)) return true
     this.#offlineStreak += 1
     if (!fromPage || this.#offlineStreak >= OFFLINE_AFTER || !this.#remoteLoaded) this.#offline(id, probe.error)
     return false
@@ -569,10 +622,15 @@ export class ClientShell {
 
   #revoked(id: string) {
     this.#options.log(copyOf(shellCopy).sessionExpired(this.#store.get(id)?.origin ?? id))
-    this.#uploads?.forget(id)
-    this.#stopTimers()
-    this.#closeRemote()
+    this.#tokens.delete(id)
+    this.#uploads.forget(id)
     this.#store.failed(id, copyOf(shellCopy).revokedOrExpired)
+    if (this.#remote?.id === id) this.#closeRemote()
+    if (this.#view.kind === 'list' || this.#view.id !== id) {
+      this.#push()
+      return
+    }
+    this.#stopTimers()
     this.#setView({ kind: 'revoked', id })
   }
 
@@ -665,19 +723,26 @@ export class ClientShell {
   }
 
   async remove(id: string): Promise<Result> {
-    const connection = this.#store.get(id)
+    const connection = this.#activeConnection(id)
     if (!connection) return { ok: false, error: copyOf(shellCopy).gone }
     if (this.#remote?.id === id) {
       this.#stopTimers()
       this.#closeRemote()
     }
-    const token = this.#tokens.get(id) ?? (await this.#store.session(id))
-    this.#tokens.delete(id)
-    const revoke = token
-      ? await revokeSelf(this.#http, connection.origin, token, connection.deviceId)
-      : { kind: 'unreachable' as const, error: copyOf(shellCopy).unreadable }
-    this.#store.remove(id)
-    this.#uploads?.forget(id)
+    let revoke: RevokeResult
+    this.#removing.add(id)
+    try {
+      const token = this.#tokens.get(id) ?? (await this.#store.session(id))
+      this.#tokens.delete(id)
+      revoke = token
+        ? await revokeSelf(this.#http, connection.origin, token, connection.deviceId)
+        : { kind: 'unreachable', error: copyOf(shellCopy).unreadable }
+      this.#store.remove(id)
+      this.#hosts.delete(id)
+    } finally {
+      this.#removing.delete(id)
+    }
+    this.#uploads.forget(id)
     const ses = session.fromPartition(partitionOf(id))
     await ses.clearStorageData().catch(() => {})
     await ses.clearCache().catch(() => {})
@@ -686,7 +751,8 @@ export class ClientShell {
         ? copyOf(shellCopy).removedRevoked(connection.name)
         : copyOf(shellCopy).removedLocal(connection.name, revoke.error)
     this.#options.log(copyOf(shellCopy).removedLog(connection.origin, revoke.kind === 'revoked'))
-    this.#setView({ kind: 'list' })
+    if (this.#view.kind !== 'list' && this.#view.id !== id) this.#push()
+    else this.#setView({ kind: 'list' })
     return { ok: true }
   }
 
@@ -695,51 +761,22 @@ export class ClientShell {
     if (view.kind === 'offline' || view.kind === 'revoked' || view.kind === 'open') await this.open(view.id)
   }
 
-  async switchToHost() {
-    const options = {
-      type: 'question' as const,
-      title: this.#options.appName,
-      message: copyOf(shellCopy).toHostTitle,
-      detail: copyOf(shellCopy).toHostBody,
-      buttons: [copyOf(shellCopy).toHost, copyOf(shellCopy).cancel],
-      defaultId: 0,
-      cancelId: 1,
-    }
-    const { response } = this.#window
-      ? await dialog.showMessageBox(this.#window, options)
-      : await dialog.showMessageBox(options)
-    if (response !== 0) return
-    this.#options.setMode('host')
-    this.#options.relaunch()
-  }
-
-  choose(mode: DesktopMode) {
-    this.#options.setMode(mode)
-    if (mode === 'host') {
-      this.quit()
-      this.#unregisterIpc()
-      this.#uploads?.unregister()
-      this.#options.chooseHost()
-      return
-    }
-    this.#begin()
-  }
-
-  #fromUi(event: IpcMainInvokeEvent) {
-    return this.#ui !== null && event.sender === this.#ui.webContents
+  #fromUi(event: IpcMainInvokeEvent, channel: string) {
+    if (event.senderFrame !== event.sender.mainFrame) return false
+    return (
+      event.sender === this.#ui?.webContents ||
+      (channel === CLIENT_CHANNELS.state && event.sender === this.#preview?.webContents)
+    )
   }
 
   #registerIpc() {
     const handle = <A extends unknown[]>(channel: string, run: (...args: A) => unknown) => {
       ipcMain.handle(channel, (event, ...args) => {
-        if (!this.#fromUi(event)) throw new Error(copyOf(shellCopy).ownPagesOnly)
+        if (!this.#fromUi(event, channel)) throw new Error(copyOf(shellCopy).ownPagesOnly)
         return run(...(args as A))
       })
     }
     handle(CLIENT_CHANNELS.state, () => this.#state())
-    handle(CLIENT_CHANNELS.choose, (mode: unknown) => {
-      if (mode === 'host' || mode === 'client') this.choose(mode)
-    })
     handle(CLIENT_CHANNELS.add, (input: unknown) => {
       const value = input as Record<string, unknown> | null
       if (typeof value?.link === 'string') return this.add({ link: value.link })
@@ -759,7 +796,6 @@ export class ClientShell {
     )
     handle(CLIENT_CHANNELS.retry, () => this.retry())
     handle(CLIENT_CHANNELS.showList, () => this.showList())
-    handle(CLIENT_CHANNELS.switchToHost, () => this.switchToHost())
     handle(CLIENT_CHANNELS.updateCheck, () => this.#options.updates?.check())
     handle(CLIENT_CHANNELS.updateMode, (mode: unknown) => {
       if (UPDATE_MODES.includes(mode as UpdateMode)) this.#options.updates?.setMode(mode as UpdateMode)
@@ -768,10 +804,6 @@ export class ClientShell {
     handle(CLIENT_CHANNELS.openExternal, (url: unknown) => {
       if (typeof url === 'string') openExternal(url)
     })
-  }
-
-  #unregisterIpc() {
-    for (const channel of Object.values(CLIENT_CHANNELS)) ipcMain.removeHandler(channel)
   }
 
   #connectionItems(): MenuItemConstructorOptions[] {
@@ -789,7 +821,7 @@ export class ClientShell {
   }
 
   #updateMenus() {
-    if (this.#view.kind === 'choose') return
+    if (!this.#window) return
     const connections: MenuItemConstructorOptions = {
       label: copyOf(shellCopy).connection,
       submenu: [
@@ -800,9 +832,7 @@ export class ClientShell {
           ? [{ label: copyOf(shellCopy).localUpdates, click: () => this.#showUpdates() }]
           : []),
         { label: copyOf(shellCopy).reconnect, click: () => void this.retry() },
-        ...(process.platform === 'darwin'
-          ? []
-          : [{ type: 'separator' as const }, { role: 'quit' as const, label: copyOf(shellCopy).quit }]),
+        ...this.#uploads.trayItems(),
       ],
     }
     const view: MenuItemConstructorOptions = {
@@ -819,43 +849,22 @@ export class ClientShell {
         { role: 'zoomOut', label: copyOf(shellCopy).zoomOut },
         { type: 'separator' },
         { role: 'togglefullscreen', label: copyOf(shellCopy).fullScreen },
-        ...(this.#uploads ? [{ type: 'separator' as const }, this.#uploads.keepAwakeItem()] : []),
+        { type: 'separator' },
+        this.#uploads.keepAwakeItem(),
       ],
     }
     const template: MenuItemConstructorOptions[] =
       process.platform === 'darwin'
         ? [{ role: 'appMenu' }, { role: 'editMenu' }, connections, view, { role: 'windowMenu' }]
         : [connections, view]
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-    this.#tray?.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: copyOf(shellCopy).openWindow, click: () => this.show() },
-        { type: 'separator' },
-        ...(this.#uploads?.trayItems() ?? []),
-        ...this.#updateTrayItems(),
-        ...this.#connectionItems().map((item) => ({ ...item, accelerator: undefined })),
-        { label: copyOf(shellCopy).connections, click: () => this.showList() },
-        { type: 'separator' },
-        { label: copyOf(shellCopy).quit, click: () => app.quit() },
-      ]),
-    )
+    if (this.#options.development) template.push(this.#options.development.menu())
+    const menu = Menu.buildFromTemplate(template)
+    if (process.platform === 'darwin') Menu.setApplicationMenu(menu)
+    else this.#window.setMenu(menu)
   }
 
   #showUpdates() {
     this.show()
     this.showList()
-  }
-
-  #updateTrayItems(): MenuItemConstructorOptions[] {
-    const label = this.#options.updates?.label()
-    if (!label) return []
-    return [{ label: copyOf(shellCopy).localUpdate(label), click: () => this.#showUpdates() }, { type: 'separator' }]
-  }
-
-  #createTray() {
-    if (this.#tray) return
-    this.#tray = new Tray(nativeImage.createFromPath(join(this.#options.appPath, 'resources', 'tray.png')))
-    this.#tray.on('click', () => this.show())
-    this.#updateTitle()
   }
 }

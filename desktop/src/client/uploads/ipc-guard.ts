@@ -60,6 +60,20 @@ export function parseAddEntries(value: unknown): AddEntry[] | null {
 
 export function parseRef(value: unknown): DesktopUploadRef | null {
   const ref = value as Record<string, unknown> | null
+  if (ref && typeof ref === 'object' && ('batchId' in ref || 'itemId' in ref)) {
+    const { batchId, itemId } = ref
+    if (
+      'item' in ref ||
+      'batch' in ref ||
+      typeof batchId !== 'string' ||
+      !batchId ||
+      typeof itemId !== 'string' ||
+      !itemId
+    )
+      return null
+    return { batchId, itemId }
+  }
+  if (ref && typeof ref === 'object' && 'batch' in ref && 'item' in ref) return null
   if (typeof ref?.batch === 'string' && ref.batch) return { batch: ref.batch }
   if (typeof ref?.item === 'string' && ref.item) return { item: ref.item }
   return null

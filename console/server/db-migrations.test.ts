@@ -12,6 +12,7 @@ import {
   SCHEMA_VERSION,
 } from './db.ts'
 import { pruneBackups } from './db-migrations.ts'
+import { RemoteStore } from './remote/store.ts'
 import { tempDir } from './testing.ts'
 
 let tmp: ReturnType<typeof tempDir>
@@ -249,4 +250,172 @@ describe('第 3 版：0131 之前用着的库保持中文界面', () => {
     expect(languageOf(opening.db)).toBe(null)
     opening.db.close()
   })
+})
+
+describe('第 10 版：逐台互认', () => {
+  it('只撤销原未核对方向的预存授权，反向确认不能让它生效', () => {
+    const old = openDatabase(
+      file,
+      MIGRATIONS.filter((step) => step.version <= 9),
+    )
+    old.exec(`INSERT INTO remote_peers (id,role,name,public_key,created_at,confirmed_at) VALUES
+      ('a','grantee','A','key-a',1,NULL),('ra','grantor','A','key-a',1,10),
+      ('b','grantee','B','key-b',1,20),('rb','grantor','B','key-b',1,NULL),
+      ('c','grantee','C','key-c',1,NULL),('d','grantee','D','key-d',1,NULL);
+      INSERT INTO remote_grants VALUES
+      ('a','["prj_a"]','["read"]',4102444800000,4,NULL,1,2),
+      ('b','["prj_b"]','["read"]',4102444800000,5,NULL,1,2),
+      ('c','["prj_c"]','["read"]',4102444800000,6,123,1,2),
+      ('d','["prj_d"]','["read"]',4102444800000,7,NULL,1,2);
+      INSERT INTO remote_audit (peer_id,peer_name,generation,at,kind,ok) VALUES ('a','A',4,1,'files.read',0)`)
+    old.close()
+    const start = Date.now()
+    const db = openDatabase(
+      file,
+      MIGRATIONS.filter((step) => step.version <= 10),
+    )
+    try {
+      expect(db.prepare("SELECT id,confirmed_at FROM remote_peers WHERE public_key='key-a' ORDER BY id").all()).toEqual(
+        [
+          { id: 'a', confirmed_at: 10 },
+          { id: 'ra', confirmed_at: 10 },
+        ],
+      )
+      const grants = db
+        .prepare('SELECT peer_id,generation,revoked_at,updated_at FROM remote_grants ORDER BY peer_id')
+        .all()
+      expect(grants).toEqual([
+        { peer_id: 'a', generation: 4, revoked_at: expect.any(Number), updated_at: 2 },
+        { peer_id: 'b', generation: 5, revoked_at: null, updated_at: 2 },
+        { peer_id: 'c', generation: 6, revoked_at: 123, updated_at: 2 },
+        { peer_id: 'd', generation: 7, revoked_at: expect.any(Number), updated_at: 2 },
+      ])
+      expect(grants[0].revoked_at).toBeGreaterThanOrEqual(start)
+      expect(db.prepare('SELECT peer_id,generation,ok FROM remote_audit').all()).toEqual([
+        { peer_id: 'a', generation: 4, ok: 0 },
+      ])
+    } finally {
+      db.close()
+    }
+  })
+
+  it('保留两种角色的原 ID 和有效授权，单向补齐，普通配对不建立关系', () => {
+    const db = openDatabase(
+      file,
+      MIGRATIONS.filter((step) => step.version <= 9),
+    )
+    db.exec(`INSERT INTO devices (id, session_hash, name, user_agent, paired_at, last_used_at) VALUES ('old', 'h', 'phone', 'ua', 1, 1);
+      INSERT INTO remote_peers (id,role,name,public_key,created_at,confirmed_at) VALUES
+      ('a','grantee','same','key-a',1,2),('b','grantor','same','key-b',1,NULL),
+      ('c','grantor','same','key-c',1,2),('d','grantee','same','key-c',1,2);
+      INSERT INTO remote_grants VALUES('a','["prj_a"]','["read"]',123,4,NULL,1,1);
+      INSERT INTO remote_invites VALUES('hash',0,9,NULL)`)
+    db.close()
+    const result = prepareDataDir(tmp.dir)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    try {
+      const upgraded = result.db
+      expect(upgraded.prepare('SELECT * FROM remote_peers').all()).toHaveLength(6)
+      expect(upgraded.prepare('SELECT id FROM remote_peers WHERE public_key = ? ORDER BY id').all('key-c')).toEqual([
+        { id: 'c' },
+        { id: 'd' },
+      ])
+      expect(upgraded.prepare('SELECT epoch,confirmed_at FROM remote_peers WHERE public_key = ?').all('key-b')).toEqual(
+        Array(2).fill({ epoch: 'legacy', confirmed_at: null }),
+      )
+      expect(upgraded.prepare('SELECT generation FROM remote_grants WHERE peer_id = ?').get('a')).toEqual({
+        generation: 4,
+      })
+      expect(upgraded.prepare('SELECT * FROM remote_invites').all()).toEqual([])
+      expect(upgraded.prepare('SELECT id FROM devices').all()).toEqual([{ id: 'old' }])
+    } finally {
+      result.db.close()
+    }
+  })
+})
+
+describe('第 11 版：逐项目授权', () => {
+  it('拆分旧授权，不改变范围、代次和已收回状态，旧操作的发起端和助手端同机', () => {
+    const db = openDatabase(
+      file,
+      MIGRATIONS.filter((step) => step.version <= 10),
+    )
+    db.exec(`INSERT INTO remote_peers (id,role,name,public_key,created_at,confirmed_at) VALUES
+      ('a','grantee','same','key-a',1,2),('b','grantee','same','key-b',1,2);
+      INSERT INTO remote_grants VALUES('a','["p","q","q"]','["read"]',123,4,NULL,1,1),
+      ('b','["p"]','["read","edit"]',456,2,78,1,1);
+      INSERT INTO remote_audit (peer_id,peer_name,at,kind,ok) VALUES('a','same',1,'files.read',1),('b','same',2,'files.read',0)`)
+    db.close()
+    const result = prepareDataDir(tmp.dir)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    try {
+      expect(
+        result.db
+          .prepare('SELECT peer_id, project_id, generation, revoked_at FROM remote_grants ORDER BY peer_id,project_id')
+          .all(),
+      ).toEqual([
+        { peer_id: 'a', project_id: 'p', generation: 4, revoked_at: null },
+        { peer_id: 'a', project_id: 'q', generation: 4, revoked_at: null },
+        { peer_id: 'b', project_id: 'p', generation: 2, revoked_at: 78 },
+      ])
+      const store = new RemoteStore(result.db)
+      const old = store.grant('b', 'p')
+      expect(old).toMatchObject({ generation: 2, revokedAt: 78 })
+      expect(store.setGrant('b', { projectIds: ['p'], scopes: ['read', 'edit'], expiresAt: 456 }, 100)).toMatchObject({
+        generation: 3,
+        firstGeneration: 3,
+        revokedAt: null,
+      })
+      expect(store.grant('a', 'p')).toMatchObject({ generation: 4, revokedAt: null })
+      expect(
+        result.db.prepare('SELECT peer_id, initiator_id, initiator_name, ok FROM remote_audit ORDER BY at').all(),
+      ).toEqual([
+        { peer_id: 'a', initiator_id: 'a', initiator_name: 'same', ok: 1 },
+        { peer_id: 'b', initiator_id: 'b', initiator_name: 'same', ok: 0 },
+      ])
+    } finally {
+      result.db.close()
+    }
+  })
+})
+
+it('第 12 版不给已配对设备或已确认的互连关系默认授予助手调用权', () => {
+  const db = openDatabase(
+    file,
+    MIGRATIONS.filter((step) => step.version <= 11),
+  )
+  db.exec(`INSERT INTO remote_peers (id,role,name,public_key,created_at,confirmed_at) VALUES
+    ('a','grantee','old','key',1,2),('b','grantor','old','key',1,2)`)
+  db.close()
+  const result = prepareDataDir(tmp.dir)
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  try {
+    expect(result.db.prepare('SELECT * FROM remote_agent_grants').all()).toEqual([])
+    expect(result.db.prepare('SELECT * FROM remote_project_tasks').all()).toEqual([])
+    expect(result.db.prepare('SELECT * FROM remote_agent_tasks').all()).toEqual([])
+    expect(result.db.prepare('SELECT * FROM remote_peers').all()).toHaveLength(2)
+  } finally {
+    result.db.close()
+  }
+})
+
+it('第 13 版不给没有送达记录的旧委托会话推定可见历史', () => {
+  const db = openDatabase(
+    file,
+    MIGRATIONS.filter((step) => step.version <= 12),
+  )
+  db.exec("INSERT INTO remote_agent_tasks VALUES ('task','session','owner','host')")
+  db.close()
+  const result = prepareDataDir(tmp.dir)
+  expect(result.ok).toBe(true)
+  if (!result.ok) return
+  try {
+    expect(result.db.prepare('SELECT * FROM remote_agent_history').all()).toEqual([])
+    expect(result.db.prepare('SELECT * FROM remote_agent_tasks').all()).toHaveLength(1)
+  } finally {
+    result.db.close()
+  }
 })

@@ -121,6 +121,7 @@ describe('设置的接口', () => {
       'console.lanDirect',
       'console.language',
       'console.autoTitles',
+      'console.machineName',
     ])
     expect(info(snapshot, 'console.autoTitles')).toMatchObject({ value: true, source: 'default', note: null })
     expect(info(snapshot, 'console.lanDirect')).toMatchObject({ value: false, source: 'default', note: null })

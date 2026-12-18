@@ -14,7 +14,7 @@ import {
   threadTree,
   toggleIdSet,
 } from './thread-list'
-import { latestThreadOf, threadsActivity, upsertThread } from './threads'
+import { latestThreadOf, splitHistory, threadsActivity, upsertThread } from './threads'
 
 const NOW = 1_000_000_000_000
 
@@ -46,6 +46,39 @@ function thread(id: string, projectId: string, actedAt: number, extra: Partial<T
     ...extra,
   }
 }
+
+it('历史单列，只按原关系和项目匹配，等待项目清单且不把委托会话当普通历史', () => {
+  const local = thread('local', 'prj_x', 1)
+  const other = thread('other', 'remote~peer_new~prj_x', 2)
+  const saved = thread('saved', 'remote~peer_old~prj_x', 3, { archived: true, pinned: true, historyThrough: 4 })
+  const delegated = thread('thr_delegated_example', saved.projectId, 4)
+  const all = [saved, other, local, delegated, thread('virtual', 'remote~thr_delegated_example~prj_x', 5)]
+  const stale = { ...saved, historyThrough: undefined }
+  expect(splitHistory([stale], [])).toEqual({ threads: [], history: [] })
+  expect(
+    splitHistory([stale], [{ id: saved.projectId, remote: { machine: 't', status: 'expired', scopes: ['read'] } }]),
+  ).toEqual({ threads: [], history: [] })
+  expect(splitHistory(all, undefined)).toEqual({ threads: [local], history: [] })
+  expect(splitHistory(all, [{ id: local.projectId }, { id: other.projectId }])).toEqual({
+    threads: [other, local],
+    history: [saved],
+  })
+  expect(splitHistory(all, [{ id: saved.projectId }, { id: other.projectId }])).toEqual({
+    threads: [saved, other, local],
+    history: [],
+  })
+})
+
+it('只读会话有可停止的工作，列表不再提示等审批，原来的摘要不变', () => {
+  const saved = thread('saved', 'remote~peer_old~prj_x', 3, { state: 'waiting', historyThrough: 5 })
+  const live = thread('live', saved.projectId, 4, { state: 'waiting' })
+  const { threads } = splitHistory([saved, live], [{ id: saved.projectId }])
+  expect(threads?.[0]?.state).toBe('running')
+  expect(saved.state).toBe('waiting')
+  expect(threadsActivity(threads?.slice(0, 1) ?? null)).toBe('running')
+  expect(threadsActivity(threads)).toBe('waiting')
+  expect(threads?.[1]).toBe(live)
+})
 
 const ids = (nodes: { thread: ThreadSummary }[]) => nodes.map((node) => node.thread.id)
 

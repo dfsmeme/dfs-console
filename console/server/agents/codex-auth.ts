@@ -109,7 +109,7 @@ type Fetch = typeof fetch
 
 export interface CodexAuthOptions {
   secrets: SecretStore
-  onChange?: () => void
+  onChange?: (event?: 'signedIn') => void
   fetch?: Fetch
   now?: () => number
   discoveryUrl?: string
@@ -171,7 +171,7 @@ export function pastedCallbackOf(text: string, redirectUri: string | null) {
 
 export class CodexAuth {
   readonly #secrets: SecretStore
-  readonly #onChange: () => void
+  readonly #onChange: NonNullable<CodexAuthOptions['onChange']>
   readonly #fetch: Fetch
   readonly #now: () => number
   readonly #discoveryUrl: string
@@ -225,10 +225,6 @@ export class CodexAuth {
     const run = this.#lock.then(task, task)
     this.#lock = run.catch(() => {})
     return run
-  }
-
-  #changed() {
-    this.#onChange()
   }
 
   state(): CodexAuthState {
@@ -334,7 +330,7 @@ export class CodexAuth {
     flow.authUrl = `${this.#authorizeUrl}?${params.toString()}`
     this.#flow = flow
     this.#error = null
-    this.#changed()
+    this.#onChange()
     return { flowId: flow.id }
   }
 
@@ -347,7 +343,7 @@ export class CodexAuth {
     const flow = this.#flow
     if (!flow || flow.done) return
     this.#close(flow)
-    this.#changed()
+    this.#onChange()
   }
 
   #close(flow: Flow) {
@@ -376,7 +372,7 @@ export class CodexAuth {
 
   #failed(flow: Flow, message: string) {
     if (this.#flow === flow) this.#error = message
-    this.#changed()
+    this.#onChange()
   }
 
   async #callback(flow: Flow, request: IncomingMessage, response: ServerResponse) {
@@ -507,10 +503,10 @@ export class CodexAuth {
     this.#notice = null
     if (!scopes.includes(CODEX_PLAN_SCOPE)) {
       this.#error = copyOf(codexAuthCopy).noPlanLater
-      this.#changed()
+      this.#onChange()
       throw new Error(this.#error)
     }
-    this.#changed()
+    this.#onChange('signedIn')
   }
 
   async #request(url: string, body: URLSearchParams) {
@@ -710,7 +706,7 @@ export class CodexAuth {
     account.earliestRefreshAt = null
     this.#write(stored)
     this.#notice = message
-    this.#changed()
+    this.#onChange()
   }
 
   unauthorized(credential: CodexCredential): 'expired' | 'lost' | 'apiKey' {
@@ -733,7 +729,7 @@ export class CodexAuth {
       this.#write(stored)
       this.#notice = null
       this.#error = null
-      this.#changed()
+      this.#onChange()
       return warning
     })
   }
@@ -747,7 +743,7 @@ export class CodexAuth {
       stored.accounts = stored.accounts.filter((entry) => entry.clientId !== clientId)
       if (stored.activeClientId === clientId) stored.activeClientId = null
       this.#write(stored)
-      this.#changed()
+      this.#onChange()
       return warning
     })
   }
@@ -790,7 +786,7 @@ export class CodexAuth {
     const stored = this.#read()
     stored.method = 'apiKey'
     this.#write(stored)
-    this.#changed()
+    this.#onChange()
   }
 
   clearApiKey() {
@@ -798,7 +794,7 @@ export class CodexAuth {
     const stored = this.#read()
     if (stored.method === 'apiKey') stored.method = stored.activeClientId ? 'chatgpt' : null
     this.#write(stored)
-    this.#changed()
+    this.#onChange()
   }
 
   setMethod(method: CodexAuthMethod) {
@@ -806,12 +802,12 @@ export class CodexAuth {
     if (method === 'apiKey' && !this.#secrets.has(API_KEY_SECRET)) throw new Error(copyOf(codexAuthCopy).noKey)
     stored.method = method
     this.#write(stored)
-    this.#changed()
+    this.#onChange()
   }
 
   dismissError() {
     this.#error = null
-    this.#changed()
+    this.#onChange()
   }
 
   shutdown() {

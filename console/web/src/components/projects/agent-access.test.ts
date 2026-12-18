@@ -1,0 +1,190 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { type ProjectSummary, type RemoteView, remoteProjectId } from '../../../../shared/api'
+import {
+  alignInspection,
+  authorizedStamp,
+  currentInspection,
+  type Inspection,
+  localAgentGrant,
+  projectGrant,
+} from './agent-access'
+
+const choice = { agent: 'agent', grant: 'call', project: remoteProjectId('host', 'demo') }
+const local = { id: 'demo', name: 'Demo', dir: '', title: null, openedAt: null, problem: null }
+const peer = {
+  id: choice.agent,
+  name: 'Same',
+  fingerprint: 'B',
+  confirmed: true,
+  online: true,
+  lastSeenAt: null,
+  address: null,
+  problem: null,
+}
+
+function setup() {
+  const project: ProjectSummary = {
+    ...local,
+    id: choice.project,
+    remote: { machine: 'Same', fingerprint: 'C', status: 'online', scopes: ['read', 'edit'] },
+  }
+  const view: RemoteView = {
+    identity: { name: 'Same', fingerprint: 'A' },
+    grantors: [peer],
+    agents: [{ peerId: choice.agent, grant: choice.grant }],
+    grantor: {
+      peers: [{ ...peer, id: 'onHost' }],
+      grants: [
+        {
+          peerId: 'onHost',
+          projectId: local.id,
+          generation: 3,
+          firstGeneration: 1,
+          scopes: ['read'],
+          expiresAt: 5000,
+          revokedAt: null,
+        },
+      ],
+      projects: [],
+    },
+    projects: [
+      {
+        peerId: 'host',
+        peerName: 'Same',
+        fingerprint: 'C',
+        projectId: local.id,
+        name: local.name,
+        title: null,
+        engine: null,
+        generation: 1,
+        status: 'online',
+        scopes: ['read', 'edit'],
+        expiresAt: 5000,
+        limited: null,
+      },
+    ],
+  }
+  const current = () => projectGrant(view, choice, project)
+  const request: Inspection = { choice, grant: current() }
+  return { view, project, current, request, row: view.projects[0] }
+}
+
+describe('委托目标的可发状态', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(1000)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('相同清单继续有效，快速重授未见撤权清单也必须重查', () => {
+    const { current, request, row } = setup()
+    expect(alignInspection(request, choice, current())).toBe(request)
+    expect(authorizedStamp(request, request, 'old')).toBe('old')
+    row.generation++
+    const stale = alignInspection(request, choice, current())
+    expect(stale.stale).toBe(true)
+    expect(authorizedStamp(stale, request, 'old')).toBeNull()
+    const explicit = alignInspection(stale, { ...choice }, current())
+    expect(authorizedStamp(explicit, request, 'old')).toBeNull()
+    expect(authorizedStamp(explicit, explicit, null)).toBeNull()
+    expect(authorizedStamp(explicit, explicit, 'new')).toBe('new')
+  })
+  it.each(['revoked', 'offline', 'expired', 'unconfirmed'] as const)(
+    '失效后相同清单重新出现也不复活旧检查 %s',
+    (status) => {
+      const { current, request, row } = setup()
+      row.status = status
+      expect(current()).toBeNull()
+      const stale = alignInspection(request, choice, current())
+      row.status = 'online'
+      expect(alignInspection(stale, choice, current())).toBe(stale)
+      expect(authorizedStamp(stale, stale, 'old')).toBeNull()
+    },
+  )
+  it('相同代次的上次答复迟到不能替代点击刷新后的结果，动作前仍检查到期', () => {
+    const { request } = setup()
+    const refresh = { ...request }
+    expect(authorizedStamp(refresh, request, 'old')).toBeNull()
+    expect(authorizedStamp(refresh, refresh, 'new')).toBe('new')
+    vi.mocked(Date.now).mockReturnValue(5000)
+    expect(authorizedStamp(refresh, refresh, 'new')).toBeNull()
+  })
+  it('两份清单代次不一致、同名不同机和权限不明均不可用', () => {
+    const { project, row, current } = setup()
+    Object.assign(project.remote ?? {}, { generation: 2 })
+    expect(current()).toBeNull()
+    row.generation = 2
+    expect(current()?.edit).toBe(true)
+    row.fingerprint = 'other'
+    expect(current()).toBeNull()
+    row.fingerprint = 'C'
+    row.scopes = ['read']
+    expect(current()?.edit).toBe(false)
+    row.scopes = []
+    expect(current()).toBeNull()
+  })
+  it('本机工程只认实际授予对应助手端的权限', () => {
+    const { view } = setup()
+    const get = () => projectGrant(view, { ...choice, project: local.id }, local)
+    expect(get()).toEqual({ generation: 3, expiresAt: 5000, edit: false })
+    const host = view.grantor
+    if (!host) throw Error()
+    host.peers[0].fingerprint = 'other'
+    expect(get()).toBeNull()
+    host.peers[0].fingerprint = peer.fingerprint
+    host.grants[0].revokedAt = 1000
+    expect(get()).toBeNull()
+  })
+})
+
+describe('本机助手打开远程项目', () => {
+  const here = { ...choice, agent: 'local', grant: '' }
+
+  function selected() {
+    const { view, project, row } = setup()
+    view.grantors.push({ ...peer, id: row.peerId, fingerprint: row.fingerprint })
+    const grant = () => localAgentGrant(view, here, project)
+    const request = { choice: here, grant: grant() }
+    expect(currentInspection(request, request)).toBe(true)
+    return { view, project, row, request, grant }
+  }
+
+  beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(1000))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('读权失效后即时撤下入口，重授不沿用前一次或在途的成功结果', () => {
+    const { request, row, grant } = selected()
+    expect(alignInspection(request, here, grant())).toBe(request)
+    row.scopes = ['edit']
+    expect(grant()).toBeNull()
+    const stale = alignInspection(request, here, grant())
+    row.scopes = ['read', 'edit']
+    row.generation++
+    expect(currentInspection(alignInspection(stale, here, grant()), request)).toBe(false)
+    expect(currentInspection(alignInspection(request, here, grant()), request)).toBe(false)
+    const checked = { choice: here, grant: grant() }
+    expect(currentInspection(checked, request)).toBe(false)
+    expect(currentInspection(checked, checked)).toBe(true)
+    vi.mocked(Date.now).mockReturnValue(row.expiresAt)
+    expect(currentInspection(checked, checked)).toBe(false)
+  })
+
+  it('同名项目只认完整标识、已确认的在线电脑和一致的指纹', () => {
+    const { view, project, row, request, grant } = selected()
+    expect(localAgentGrant(view, { ...here, project: remoteProjectId('other', local.id) }, project)).toBeNull()
+    const host = view.grantors[1]
+    host.online = false
+    expect(grant()).toBeNull()
+    host.online = true
+    host.confirmed = false
+    expect(grant()).toBeNull()
+    host.confirmed = true
+    host.fingerprint = 'new'
+    expect(grant()).toBeNull()
+    row.fingerprint = host.fingerprint
+    Object.assign(project.remote ?? {}, { fingerprint: host.fingerprint })
+    expect(grant()).not.toBeNull()
+    expect(alignInspection(request, here, grant()).stale).toBe(true)
+    Object.assign(project.remote ?? {}, { scopes: ['edit'] })
+    expect(grant()).toBeNull()
+  })
+})

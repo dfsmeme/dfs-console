@@ -1,36 +1,45 @@
-import { join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import type { UpdateMode, UpdateOutcome, UpdateState } from '@dfs/contracts/desktop'
+import { EMPTY_RECORD, readRecord, writeRecord } from '@dfs/updater/check-record'
 import { failureText } from '@dfs/updater/errors'
 import { fileFetch } from '@dfs/updater/file-fetch'
-import { serverSource } from '@dfs/updater/server-manifest'
+import { DEFAULT_SERVER_EDITION, serverSource } from '@dfs/updater/server-manifest'
 import { Updater } from '@dfs/updater/updater'
 import { serverUpdateCopy } from '../copy/server-update.ts'
-import { systemdRun } from '../service/systemd.ts'
+import { detachedRun } from '../service/detached-run.ts'
 import type { UpdatesBridge } from '../updates.ts'
 import type { AutoUpdate } from './auto-update.ts'
-import { packageKeys, type ServerLayout } from './layout.ts'
+import { packageKeys, type ServerLayout, updateCommand } from './layout.ts'
 import { readSwitch } from './switch-record.ts'
+import { cannotResume } from './switch-target.ts'
 import type { PrepareReply } from './switcher.ts'
-
-export const SERVER_PLATFORM = 'linux'
-export const SERVER_ARCH = 'x64'
 
 export function createServerUpdater(
   layout: ServerLayout,
-  options: { onChange?: (state: UpdateState) => void; onLog?: (line: string) => void } = {},
+  options: { onChange?: (state: UpdateState) => void; onLog?: (line: string) => void; trialDir?: string } = {},
 ) {
   const keys = packageKeys(layout.packageRoot)
   if (!keys.length) return null
+  if (!options.trialDir && layout.edition !== DEFAULT_SERVER_EDITION) return null
+  if (options.trialDir) freshTrialRecord(layout.trialCheckFile)
   return new Updater({
     current: layout.release,
-    source: serverSource({ channel: layout.channel, keys, platform: SERVER_PLATFORM, arch: SERVER_ARCH }),
-    platform: SERVER_PLATFORM,
+    source: serverSource({
+      channel: options.trialDir ?? layout.channel,
+      trial: Boolean(options.trialDir),
+      keys,
+      platform: layout.platform,
+      arch: layout.arch,
+      edition: layout.edition,
+    }),
+    platform: layout.platform === 'win32' ? 'windows' : layout.platform === 'darwin' ? 'mac' : 'linux',
     install: 'restart',
     mode: null,
     dir: layout.downloads,
     fetch: fileFetch,
-    store: layout.checkFile,
+    store: options.trialDir ? layout.trialCheckFile : layout.checkFile,
     backups: join(layout.dataDir, 'backups'),
     recovery: '',
     outcome: switchOutcome(layout),
@@ -47,6 +56,12 @@ export function switchOutcome(layout: ServerLayout) {
 
 export function failedRelease(outcome: UpdateOutcome | null) {
   return outcome && (outcome.kind === 'rolled-back' || outcome.kind === 'kept-new') ? outcome.to : null
+}
+
+function freshTrialRecord(file: string) {
+  const { seen } = readRecord(file, Date.now())
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  writeRecord(file, { ...EMPTY_RECORD, seen })
 }
 
 export async function prepareWith(updater: Updater | null): Promise<PrepareReply> {
@@ -73,7 +88,7 @@ export class ServerUpdates implements UpdatesBridge {
     this.layout = layout
     this.#log = log
     this.updater = createServerUpdater(layout, { onLog: log })
-    if (!this.updater) log(copyOf(serverUpdateCopy).noKeys)
+    if (!this.updater) log(this.problem ?? '')
   }
 
   start() {
@@ -91,7 +106,10 @@ export class ServerUpdates implements UpdatesBridge {
   }
 
   get problem() {
-    return this.updater ? null : copyOf(serverUpdateCopy).noKeys
+    if (this.updater) return null
+    return this.layout.edition === DEFAULT_SERVER_EDITION
+      ? copyOf(serverUpdateCopy).noKeys
+      : copyOf(serverUpdateCopy).trialOnly
   }
 
   get update(): UpdateState | null {
@@ -112,14 +130,18 @@ export class ServerUpdates implements UpdatesBridge {
   }
 
   installUpdate() {
+    const { switchFile } = this.layout
+    if (cannotResume(this.layout, readSwitch(switchFile))) throw new Error(copyOf(serverUpdateCopy).handoff(switchFile))
     const state = this.update
     if (state?.confirm) throw new Error(copyOf(serverUpdateCopy).confirmOnHost)
     if (state?.failedBefore) throw new Error(copyOf(serverUpdateCopy).failedBefore)
-    const command = join(this.layout.prefix, 'current', 'bin', 'dfs-console')
+    const command = updateCommand(this.layout)
     const unit = `${this.layout.unit}-update-${Date.now().toString(36)}`
-    void systemdRun(unit, [command, 'update', '--prefix', this.layout.prefix]).then((result) => {
-      if (!result.ok) this.#log(result.out)
-    })
+    void detachedRun(this.layout.platform)(unit, [...command, 'update', '--prefix', this.layout.prefix]).then(
+      (result) => {
+        if (!result.ok) this.#log(result.out)
+      },
+    )
   }
 
   prepare() {

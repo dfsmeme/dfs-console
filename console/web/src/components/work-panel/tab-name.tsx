@@ -1,6 +1,6 @@
 import { cn } from '@dfs/ui/lib/utils'
 import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react'
-import { fitHead, tabNameParts } from '@/lib/work-panel'
+import { fitName, tabNameParts } from '@/lib/work-panel'
 
 let canvas: HTMLCanvasElement | null = null
 
@@ -20,7 +20,7 @@ function MiddleEllipsis({
   ...props
 }: ComponentProps<'span'> & { label: string; head: string; tail: string }) {
   const box = useRef<HTMLSpanElement>(null)
-  const [shown, setShown] = useState(head)
+  const [shown, setShown] = useState({ head, tail })
   useLayoutEffect(() => {
     const element = box.current
     if (!element) return
@@ -28,7 +28,7 @@ function MiddleEllipsis({
     const refit = () => {
       if (!live) return
       const measure = measurer(element)
-      setShown(fitHead(head, element.clientWidth - measure(tail), measure))
+      setShown(fitName(head, tail, element.clientWidth, measure))
     }
     refit()
     const observer = new ResizeObserver(refit)
@@ -49,8 +49,8 @@ function MiddleEllipsis({
         {tail}
       </span>
       <span aria-hidden="true" className="absolute inset-y-0 start-0 whitespace-nowrap">
-        {shown}
-        {tail}
+        {shown.head}
+        {shown.tail}
       </span>
     </span>
   )

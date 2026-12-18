@@ -41,13 +41,14 @@ describe('数据目录的锁', () => {
 
 describe('桌面程序和工作台之间的消息', () => {
   it('只认定义过的消息', () => {
-    expect(isDesktopMessage({ type: 'pair' })).toBe(true)
+    expect(isDesktopMessage({ type: 'idle-query', id: 1 })).toBe(true)
+    expect(isDesktopMessage({ type: 'pair' })).toBe(false)
     expect(isDesktopMessage({ type: 'quit' })).toBe(false)
     expect(isConsoleMessage({ type: 'busy', running: 1, waiting: 0 })).toBe(true)
     expect(isConsoleMessage(null)).toBe(false)
     expect(isDesktopMessage({ type: 'update', state: {} })).toBe(true)
     expect(isConsoleMessage({ type: 'update-install' })).toBe(true)
-    expect(isConsoleMessage({ type: 'database', message: '库比程序新' })).toBe(true)
+    expect(isConsoleMessage({ type: 'database', message: '库比程序新' })).toBe(false)
     expect(isConsoleMessage({ type: 'update' })).toBe(false)
   })
 })

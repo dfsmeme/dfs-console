@@ -111,6 +111,24 @@ describe('自用通道的清单', () => {
     await expect(read()).rejects.toThrow(/linux\/arm64/)
   })
 
+  it('包写着别的类别：拒绝并写明；没写类别的旧清单按自用版算', async () => {
+    const release = manifest()
+    release.packages = release.packages.map((item) => ({ ...item, edition: 'release' }))
+    publish(signServerManifest(release, [personal]))
+    await expect(read()).rejects.toThrow(/release/)
+    const marked = manifest()
+    marked.packages = marked.packages.map((item) => ({ ...item, edition: 'personal' }))
+    publish(signServerManifest(marked, [personal]))
+    expect((await read()).version).toBe('0.5.1+20261216T010000Z.0123456789ab')
+  })
+
+  it('加了类别字段的清单，旧版的解析照样认（多出来的字段不看）', () => {
+    const marked = manifest()
+    marked.packages = marked.packages.map((item) => ({ ...item, edition: 'personal' }))
+    const verified = verifyServerManifest(signServerManifest(marked, [personal]), KEYS)
+    expect(verified.manifest.packages[0]?.edition).toBe('personal')
+  })
+
   it('通道里没有清单：找不到', async () => {
     await expect(read()).rejects.toMatchObject({ kind: 'not-found' })
   })

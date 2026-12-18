@@ -155,6 +155,7 @@ export interface OnboardingOptions {
   projectsDir: () => { path: string; problem: string | null }
   now?: () => number
   platform?: NodeJS.Platform
+  tailscaleAllowed: boolean
   tailscale?: () => string
 }
 
@@ -183,7 +184,7 @@ export class Onboarding {
   }
 
   async report(): Promise<OnboardingReport> {
-    const { probe } = this.#options
+    const { probe, tailscaleAllowed } = this.#options
     const platform = this.#options.platform ?? process.platform
     const pathChanged = (await this.#options.refreshPath?.()) ?? false
     const [git, node, npm, npx, ffmpeg, tailscale, providers] = await Promise.all([
@@ -192,7 +193,7 @@ export class Onboarding {
       probe('npm', ['--version']),
       probe('npx', ['--version']),
       probe('ffmpeg', ['-version']),
-      probe(this.#options.tailscale?.() ?? 'tailscale', ['version']),
+      tailscaleAllowed ? probe(this.#options.tailscale?.() ?? 'tailscale', ['version']) : null,
       this.#providers(pathChanged),
     ])
     const npmItemValue = npmItem(npx === null ? null : npm, node !== null)
@@ -203,7 +204,7 @@ export class Onboarding {
         npmItemValue,
         ffmpegItem(ffmpeg, platform),
         assistantItem(providers, platform),
-        tailscaleItem(tailscale, platform),
+        ...(tailscaleAllowed ? [tailscaleItem(tailscale, platform)] : []),
       ],
       projectsDir: this.#options.projectsDir(),
       checkedAt: (this.#options.now ?? Date.now)(),

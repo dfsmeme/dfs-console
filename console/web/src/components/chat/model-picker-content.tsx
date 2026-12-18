@@ -25,7 +25,7 @@ import {
   tabModels,
   tabSwitch,
 } from '@/lib/model-picker'
-import type { ProviderId, ProviderStatus } from '../../../../shared/api'
+import { AGY_DEFAULT_MODEL, type ProviderId, type ProviderStatus } from '../../../../shared/api'
 import { modelPickerContentCopy } from '../../copy/components/chat/model-picker-content'
 import { useCopy } from '../../lib/language'
 import { PROVIDER_NAMES, ProviderIcon } from './provider-icons'
@@ -42,7 +42,7 @@ function providerEmptyLabel(provider: ProviderId, state: PickerProviderState) {
   if (!state.usable) return copyOf(modelPickerContentCopy).disabled(name)
   if (!state.status) return copyOf(modelPickerContentCopy).checking(name)
   if (!state.status.installed) return copyOf(modelPickerContentCopy).notInstalled(name)
-  if (!state.status.loggedIn) return copyOf(modelPickerContentCopy).signedOut(name)
+  if (state.status.loggedIn === false) return copyOf(modelPickerContentCopy).signedOut(name)
   return copyOf(modelPickerContentCopy).noModels(name)
 }
 
@@ -198,6 +198,7 @@ function ModelRow({
 }) {
   const copy = useCopy(modelPickerContentCopy)
 
+  const usesDefault = model.provider === 'antigravity' && model.id === AGY_DEFAULT_MODEL
   const favoriteLabel = model.favorite ? copy.unfavoriteName(model.name) : copy.favoriteName(model.name)
   return (
     <ComboboxItem
@@ -211,7 +212,7 @@ function ModelRow({
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div
           className="min-w-0 font-normal text-sm leading-snug [overflow-wrap:anywhere]"
-          title={model.id === model.name ? undefined : model.id}
+          title={usesDefault || model.id === model.name ? undefined : model.id}
           data-model-name
         >
           {model.name.split(NAME_SEPARATOR).map((part, index) => (
@@ -228,35 +229,37 @@ function ModelRow({
         {selected ? <CheckIcon className="size-3.5 shrink-0" aria-label={copy.selected} /> : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onToggleFavorite(model)
-                }}
-                onKeyDown={(event) => event.stopPropagation()}
-                onPointerDown={(event) => event.stopPropagation()}
-                aria-label={favoriteLabel}
-                data-favorite-toggle
+        {!usesDefault && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onToggleFavorite(model)
+                  }}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  aria-label={favoriteLabel}
+                  data-favorite-toggle
+                />
+              }
+            >
+              <StarIcon
+                className={cn(
+                  'size-3.5 sm:size-3',
+                  model.favorite && 'fill-current text-warning',
+                  (!model.favorite || starOnHover) &&
+                    'opacity-0 in-focus-visible:opacity-100 group-hover:opacity-100 group-data-highlighted:opacity-100 pointer-coarse:opacity-100',
+                )}
               />
-            }
-          >
-            <StarIcon
-              className={cn(
-                'size-3.5 sm:size-3',
-                model.favorite && 'fill-current text-warning',
-                (!model.favorite || starOnHover) &&
-                  'opacity-0 in-focus-visible:opacity-100 group-hover:opacity-100 group-data-highlighted:opacity-100 pointer-coarse:opacity-100',
-              )}
-            />
-          </TooltipTrigger>
-          <TooltipPopup side="top">{model.favorite ? copy.unfavorite : copy.favorite}</TooltipPopup>
-        </Tooltip>
+            </TooltipTrigger>
+            <TooltipPopup side="top">{model.favorite ? copy.unfavorite : copy.favorite}</TooltipPopup>
+          </Tooltip>
+        )}
         {jump ? <Kbd>{jump}</Kbd> : null}
       </div>
     </ComboboxItem>

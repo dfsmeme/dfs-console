@@ -35,17 +35,29 @@ import {
   type StartRenderRequest,
   type StartRenderResponse,
 } from '../../shared/renders.ts'
+import { renderEngineCopy } from '../copy/renders/engine.ts'
 import { renderManagerCopy } from '../copy/renders/manager.ts'
-import { hyperframesCommand, hyperframesRoot, remotionReady, targetInfo, targetLabel } from './engine.ts'
+import {
+  type BrowserFinder,
+  findRenderBrowser,
+  hyperframesCommand,
+  hyperframesRoot,
+  type RemoteToolchain,
+  remoteToolchain,
+  remotionReady,
+  targetInfo,
+  targetLabel,
+} from './engine.ts'
 import { hyperframesArgs } from './engine-args.ts'
 import { etaOf, percentOf } from './eta.ts'
 import { exitReason, LOST } from './failures.ts'
 import { closeStage, emptyProgress, type RunnerJob, type RunnerProgress, readProgressText } from './job.ts'
 import { LogTail } from './log-tail.ts'
-import { freeBytes, probeRender } from './media.ts'
+import { freeBytes, lastFrameThumbnail, probeRender } from './media.ts'
 import { checkName, defaultNameOf, nextRoundOf, outDirOf, outFileOf, partFileOf, roundsInOutDir } from './names.ts'
 import { isAlive, killTree, type RenderSpawn, type SpawnedRender, spawnRender } from './process.ts'
 import { readRevision, sameAsRecorded, UNKNOWN_REVISION } from './revision.ts'
+import { makeSnapshot, removeWork } from './snapshot.ts'
 
 export interface RenderLibrary {
   store(request: StoreRenderRequest): Promise<StoreRenderResponse>
@@ -74,11 +86,19 @@ export interface RenderManagerOptions {
   target?: (project: EngineProject) => RenderTargetInfo
   hyperframesSize?: (engineDir: string) => RenderComposition | null
   freeBytes?: (dir: string) => Promise<number | null>
+  findBrowser?: BrowserFinder
+  thumbnail?: (file: string) => Promise<Buffer | null>
   env?: NodeJS.ProcessEnv
   pollMs?: number
   keepAliveMs?: number
   sourceDebounceMs?: number
   log?: (message: string) => void
+}
+
+export interface StartOptions {
+  remote?: boolean
+  thread?: string | null
+  machine?: string | null
 }
 
 interface ActiveFile {
@@ -99,6 +119,7 @@ interface ActiveFile {
   pid: number | null
   startTicks: string | null
   canceling: boolean
+  thread?: string | null
 }
 
 interface RecordsFile {
@@ -194,6 +215,11 @@ export class RenderManager {
     if (!record) return null
     const file = path.resolve(this.#options.repoDir, record.out)
     return file.startsWith(`${this.#options.repoDir}${path.sep}`) ? file : null
+  }
+
+  async thumbnail(id: string) {
+    const file = this.outPath(id)
+    return file ? (this.#options.thumbnail ?? lastFrameThumbnail)(file) : null
   }
 
   load() {
@@ -302,9 +328,7 @@ export class RenderManager {
     const keep = this.#active?.id
     const work = await readdir(this.#workRoot).catch(() => [] as string[])
     await Promise.all(
-      work
-        .filter((entry) => entry !== keep)
-        .map((entry) => rm(path.join(this.#workRoot, entry), { recursive: true, force: true })),
+      work.filter((entry) => entry !== keep).map((entry) => removeWork(path.join(this.#workRoot, entry))),
     )
     const logs = (await readdir(path.join(this.#dir, 'logs')).catch(() => [] as string[])).sort()
     const kept = new Set(this.#records.slice(-LOGS_KEPT).map((record) => `${record.id}.log`))
@@ -446,14 +470,14 @@ export class RenderManager {
     })
   }
 
-  async start(request: StartRenderRequest, by: RenderBy): Promise<StartRenderResponse> {
+  async start(request: StartRenderRequest, by: RenderBy, options: StartOptions = {}): Promise<StartRenderResponse> {
     await this.load()
     while (this.#finishing) await this.#finishing
     const running = this.#active?.name ?? this.#starting
     if (running !== null) return { ok: false, error: copyOf(renderManagerCopy).busyNow(BUSY(), running) }
     this.#starting = request.name
     try {
-      return await this.#start(request, by)
+      return await this.#start(request, by, options.remote === true, options.thread ?? null, options.machine ?? null)
     } finally {
       this.#starting = null
     }
@@ -475,9 +499,16 @@ export class RenderManager {
     )
   }
 
-  async #start(request: StartRenderRequest, by: RenderBy): Promise<StartRenderResponse> {
+  async #start(
+    request: StartRenderRequest,
+    by: RenderBy,
+    remote: boolean,
+    thread: string | null,
+    machine: string | null,
+  ): Promise<StartRenderResponse> {
     const project = this.#options.engine()
     if (!project) return { ok: false, error: copyOf(renderManagerCopy).noProject(noEngineName()) }
+    if (remote && project.engine !== 'hyperframes') return { ok: false, error: copyOf(renderEngineCopy).remoteRemotion }
     if (project.engine !== request.engine || project.dir !== request.dir)
       return {
         ok: false,
@@ -490,8 +521,22 @@ export class RenderManager {
       }
     this.refreshTargets()
     const info = this.#targets.find((entry) => entry.engine === project.engine && entry.dir === project.dir)
-    if (info?.problem) return { ok: false, error: info.problem }
+    if (info?.problem && !remote) return { ok: false, error: info.problem }
     const engineDir = this.#engineDir(project.dir)
+    const env = this.#options.env ?? process.env
+    let remoteCommand: RemoteToolchain | null = null
+    if (remote) {
+      const named = machine || copyOf(renderEngineCopy).thisComputer
+      const toolchain = remoteToolchain(
+        engineDir,
+        named,
+        env,
+        process.platform,
+        this.#options.findBrowser ?? findRenderBrowser,
+      )
+      if (!toolchain.ok) return { ok: false, error: toolchain.message }
+      remoteCommand = toolchain
+    }
     const settings = applicableSettings(project.engine, request.settings)
     let composition = HYPERFRAMES_ENTRY
     let hyperframes: RunnerJob['hyperframes'] = null
@@ -532,12 +577,24 @@ export class RenderManager {
     const workDir = path.join(this.#workRoot, id)
     const part = partFileOf(out)
     const engineOutput = settings.loudness === null ? part : path.join(workDir, 'engine.mp4')
+    const sourceDir = remote ? path.join(workDir, 'snapshot') : engineDir
     if (project.engine === 'hyperframes') {
-      const command = hyperframesCommand(engineDir, this.#options.env)
+      const command = remoteCommand
+        ? { ok: true as const, command: remoteCommand.command }
+        : hyperframesCommand(engineDir, env)
       if (!command.ok) return { ok: false, error: command.message }
       hyperframes = {
         command: command.command,
-        args: hyperframesArgs(engineDir, engineOutput, settings, (preset as { preset: string | null }).preset),
+        args: hyperframesArgs(sourceDir, engineOutput, settings, (preset as { preset: string | null }).preset),
+      }
+    }
+    if (remote) {
+      try {
+        await mkdir(workDir, { recursive: true })
+        await makeSnapshot(engineDir, sourceDir)
+      } catch (error) {
+        await removeWork(workDir).catch(() => {})
+        return { ok: false, error: copyOf(renderEngineCopy).snapshotFailed((error as Error).message) }
       }
     }
     this.#active = {
@@ -558,13 +615,14 @@ export class RenderManager {
       pid: null,
       startTicks: null,
       canceling: false,
+      thread: remote ? thread : null,
     }
     this.#progress = emptyProgress()
     this.#log.reset()
     this.#settings = { ...request.settings }
     const job: RunnerJob = {
       engine: project.engine,
-      engineDir,
+      engineDir: sourceDir,
       composition,
       settings,
       out,
@@ -577,8 +635,12 @@ export class RenderManager {
       notes: [
         copyOf(renderManagerCopy).renderLine(targetLabel(project), composition, this.#relative(out)),
         copyOf(renderManagerCopy).settingsLine(settingsText(project.engine, settings)),
-        ...(info?.runner ? [copyOf(renderManagerCopy).using(info.runner)] : []),
-        ...(info?.network ? [info.network] : []),
+        ...(remoteCommand
+          ? [copyOf(renderManagerCopy).using(remoteCommand.label), remoteCommand.notes]
+          : [
+              ...(info?.runner ? [copyOf(renderManagerCopy).using(info.runner)] : []),
+              ...(info?.network ? [info.network] : []),
+            ]),
       ],
     }
     try {
@@ -588,16 +650,20 @@ export class RenderManager {
       await this.#writeJson(this.#file('jobs', id), job)
       await this.#writeJson(path.join(this.#dir, 'settings.json'), this.#settings)
       await this.#saveActive()
-      const env = { ...(this.#options.env ?? process.env), TMPDIR: path.join(workDir, 'tmp') }
+      const runEnv = {
+        ...env,
+        TMPDIR: path.join(workDir, 'tmp'),
+        ...(remoteCommand?.env ?? {}),
+      }
       const spawned = await (this.#options.spawn ?? spawnRender)({
-        cwd: engineDir,
+        cwd: sourceDir,
         command: [
           ...(this.#options.runner ?? [process.execPath, '--disable-warning=ExperimentalWarning', RUNNER_FILE]),
           this.#file('jobs', id),
         ],
         exitFile: this.#file('exit', id),
         logFile: this.#file('logs', id),
-        env,
+        env: runEnv,
       })
       this.#active.pid = spawned.pid
       this.#active.startTicks = spawned.startTicks
@@ -606,7 +672,7 @@ export class RenderManager {
       const failed = this.#active
       this.#active = null
       await this.#saveActive().catch(() => {})
-      await rm(workDir, { recursive: true, force: true })
+      await removeWork(workDir)
       this.#publish(true)
       return { ok: false, error: copyOf(renderManagerCopy).startFailed((error as Error).message, failed.name) }
     }
@@ -686,10 +752,12 @@ export class RenderManager {
     this.#publish()
   }
 
-  async cancel(): Promise<{ ok: true } | { ok: false; error: string }> {
+  async cancel(options: { threadPrefix?: string } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
     await this.load()
     const active = this.#active
     if (!active) return { ok: false, error: NOT_RENDERING() }
+    if (options.threadPrefix !== undefined && !active.thread?.startsWith(options.threadPrefix))
+      return { ok: false, error: copyOf(renderManagerCopy).notYours }
     if (active.canceling) return { ok: true }
     active.canceling = true
     await this.#saveActive()
@@ -737,7 +805,7 @@ export class RenderManager {
       const done = !canceled && code === 0 && existsSync(active.out)
       const failure = done || canceled ? null : await this.#failureOf(code)
       const stages = closeStage(this.#progress, now)
-      await rm(active.workDir, { recursive: true, force: true })
+      await removeWork(active.workDir)
       await rm(active.part, { force: true })
       if (!done) await rm(active.out, { force: true })
       const media = done ? await (this.#options.probe ?? probeRender)(active.out) : null

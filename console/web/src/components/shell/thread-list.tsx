@@ -19,7 +19,7 @@ import { useListedDrafts } from '@/lib/draft-content'
 import { formatListTime } from '@/lib/format'
 import { useHeldOrder } from '@/lib/held-order'
 import { readPref, SIDEBAR_CHILDREN_OPEN_KEY, subscribePrefs, writePref } from '@/lib/layout-prefs'
-import { refreshProjectList, useCachedProjectList, useProjectListError } from '@/lib/projects'
+import { refreshProjectList, useCachedProjectList, useDraftAccess, useProjectListError } from '@/lib/projects'
 import { Link, navigate } from '@/lib/router'
 import { draftPath, projectPath, threadPath } from '@/lib/routes'
 import { renameThread } from '@/lib/thread-actions'
@@ -40,8 +40,9 @@ import {
 import { MENU_ATTR, menuTargetValue, type ThreadMenuTarget } from '@/lib/thread-menu'
 import { beginRename } from '@/lib/thread-title'
 import { reloadThreads, useThreads } from '@/lib/threads'
-import { type ProjectSummary, THREAD_TITLE_MAX, type ThreadSummary } from '../../../../shared/api'
+import { AGY_DEFAULT_MODEL, type ProjectSummary, THREAD_TITLE_MAX, type ThreadSummary } from '../../../../shared/api'
 import { projectHint, projectLabel } from '../../../../shared/project-title'
+import { providerModelPickerCopy } from '../../copy/components/chat/provider-model-picker'
 import { sidebarCopy } from '../../copy/components/shell/sidebar'
 import { threadListCopy } from '../../copy/components/shell/thread-list'
 import { useCopy } from '../../lib/language'
@@ -202,7 +203,12 @@ function ThreadRow({
   const hint = [
     thread.title,
     project ? projectHint(project) : null,
-    tx.hintModel(PROVIDER_NAMES[thread.provider], thread.model),
+    tx.hintModel(
+      PROVIDER_NAMES[thread.provider],
+      thread.provider === 'antigravity' && thread.model === AGY_DEFAULT_MODEL
+        ? copyOf(providerModelPickerCopy).agyDefault
+        : thread.model,
+    ),
     status ? statusLabel(status) : null,
   ].filter(Boolean)
   return (
@@ -543,7 +549,9 @@ export function ThreadsSection({
   const visible = model ? scopeThreads(model, scope, query) : null
   const { pinned, recent, older, drafts, archived } = visible ?? {}
   const listEmpty = loaded && visible && isEmptyList(visible)
+  const access = useDraftAccess(filter)
   const start = () => {
+    if (filter && !access.current()) return
     setScope('all')
     setQuery('')
     closeDrawer()
@@ -595,6 +603,7 @@ export function ThreadsSection({
             aria-label={NEW_THREAD_LABEL()}
             title={NEW_THREAD_LABEL()}
             data-new-thread
+            disabled={filter !== null && !access.grant}
             onClick={start}
           >
             <Plus />

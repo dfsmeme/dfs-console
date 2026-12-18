@@ -20,6 +20,8 @@ export interface BoardAction {
   testId: string
 }
 
+export const BOARD_TOOL = 'gap-1 px-1.5 text-xs sm:text-xs'
+
 export function BoardTitle({ icon, name }: { icon: ReactNode; name: string }) {
   return (
     <span className="flex shrink-0 items-center gap-2 font-medium text-sm [&_svg]:size-4 [&_svg]:text-muted-foreground">
@@ -234,7 +236,7 @@ export function BoardTools<M extends string>({
       <Button
         size="sm"
         variant="ghost"
-        className="gap-1 px-1.5 text-xs sm:text-xs"
+        className={BOARD_TOOL}
         disabled={empty}
         onClick={() => setDialog('directory')}
         aria-label={directory.label}
@@ -248,7 +250,7 @@ export function BoardTools<M extends string>({
       <span className={cn('me-1 truncate text-muted-foreground text-xs tabular-nums', fit.counts)}>{counts}</span>
       <Button
         size="sm"
-        className="gap-1 px-1.5 text-xs sm:text-xs"
+        className={BOARD_TOOL}
         variant="ghost"
         disabled={empty}
         onClick={() => setDialog('find')}

@@ -204,14 +204,21 @@ export function createApp({
         return c.json({ error: copyOf(appCopy).needOps }, 400)
       await service.learnStyles(styleIdsIn(body.ops as Op[]))
       const label = typeof body.label === 'string' ? body.label.slice(0, 200) : copyOf(appCopy).edit
-      return reply(service.write(ownerParam(c.req.query('owner')), body.ops as Op[], label))
+      const owner = ownerParam(c.req.query('owner'))
+      const adopted = await service.adopt(body.ops as Op[])
+      if (!adopted.ok) return reply(service.refuse(owner, adopted.error))
+      return reply(service.write(owner, body.ops as Op[], label))
     })
     .post('/storyboard/undo', (c) => reply(service.undo(ownerParam(c.req.query('owner')))))
     .post('/storyboard/revert', async (c) => {
       const { id, version, expected } = await jsonBody(c.req.raw)
       if (typeof id !== 'string' || typeof version !== 'number' || typeof expected !== 'number')
         return c.json({ error: copyOf(appCopy).needVersion }, 400)
-      return reply(service.revert(ownerParam(c.req.query('owner')), id, version, expected))
+      const owner = ownerParam(c.req.query('owner'))
+      const op = service.revertOp(id, version, expected)
+      const adopted = typeof op === 'string' ? { ok: true as const } : await service.adopt([op])
+      if (!adopted.ok) return reply(service.refuse(owner, adopted.error))
+      return reply(service.revert(owner, id, version, expected))
     })
     .post('/storyboard/seen', async (c) => {
       const { ids, all } = await jsonBody(c.req.raw)

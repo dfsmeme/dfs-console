@@ -55,6 +55,22 @@ describe('收件箱收哪些', () => {
     expect(needsKind(thread('k', done(NOW - 500)), NOW)).toBeNull()
   })
 
+  it('已作废的审批从收件箱直接移除，当前会话也不保留旧摘要，其他会话仍可回应', () => {
+    const active = thread('active', waiting(1))
+    const other = thread('other', waiting(2))
+    const warm = stepNeeds(EMPTY_NEEDS, [active, other], NOW, active.id)
+    for (const state of ['waiting', 'running', 'idle'] as const) {
+      const expired = { ...active, state, historyThrough: 0 }
+      const threads = [expired, other]
+      expect(needsKind(expired, NOW)).toBeNull()
+      expect(needsSummary(threads, NOW)).toEqual({ count: 1, urgent: 'waiting' })
+      for (const previous of [warm, EMPTY_NEEDS]) {
+        const next = stepNeeds(previous, threads, NOW, active.id)
+        expect(rowIds(next, threads)).toEqual(['other'])
+      }
+    }
+  })
+
   it('个数和最急的那种', () => {
     expect(needsSummary([thread('a', done(1)), thread('b', failed(1))], NOW)).toEqual({ count: 2, urgent: 'failed' })
     expect(needsSummary([thread('a', done(1))], NOW)).toEqual({ count: 1, urgent: 'unseen' })

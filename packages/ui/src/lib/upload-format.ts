@@ -22,6 +22,14 @@ export function remainingText(seconds: number) {
   return copy.remaining(copy.hours(Math.floor(minutes / 60), minutes % 60))
 }
 
+export interface UploadBatchView extends UploadBatchSummary {
+  sampleMs?: number
+  sendingId?: string
+  verifying?: string
+  awaitingSummary?: boolean
+  handingOff?: boolean
+}
+
 export interface UploadTotals {
   done: number
   total: number
@@ -29,11 +37,13 @@ export interface UploadTotals {
   received: number
   bytes: number
   speed: number
+  remainingBytes: number
+  sampled: boolean
   active: boolean
   paused: boolean
 }
 
-export function uploadTotals(batches: readonly UploadBatchSummary[]): UploadTotals {
+export function uploadTotals(batches: readonly UploadBatchView[]): UploadTotals {
   const totals: UploadTotals = {
     done: 0,
     total: 0,
@@ -41,6 +51,8 @@ export function uploadTotals(batches: readonly UploadBatchSummary[]): UploadTota
     received: 0,
     bytes: 0,
     speed: 0,
+    remainingBytes: 0,
+    sampled: true,
     active: false,
     paused: false,
   }
@@ -50,14 +62,20 @@ export function uploadTotals(batches: readonly UploadBatchSummary[]): UploadTota
     totals.failed += batch.counts.failed
     totals.received += batch.bytes.received
     totals.bytes += batch.bytes.total
-    totals.speed += batch.speed
-    if (batch.counts.queued > 0) totals.active = true
+    if (batch.state === 'active' && batch.counts.queued > 0) {
+      totals.active = true
+      if (batch.speed > 0 && batch.bytes.total > batch.bytes.received) {
+        totals.speed += batch.speed
+        totals.remainingBytes += batch.bytes.total - batch.bytes.received
+        if ((batch.sampleMs ?? 0) < REMAINING_AFTER_MS) totals.sampled = false
+      }
+    }
     if (batch.counts.paused > 0) totals.paused = true
   }
   return totals
 }
 
-export function remainingSeconds(totals: Pick<UploadTotals, 'bytes' | 'received' | 'speed'>) {
-  if (totals.speed <= 0) return null
-  return (totals.bytes - totals.received) / totals.speed
+export function remainingSeconds(totals: UploadTotals) {
+  if (totals.speed <= 0 || !totals.sampled) return null
+  return totals.remainingBytes / totals.speed
 }

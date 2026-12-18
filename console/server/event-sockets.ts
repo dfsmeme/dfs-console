@@ -7,6 +7,7 @@ import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, unsavedAnswerOf } from '..
 import { FILES_EVENTS_PATH, type FilesEvent } from '../shared/project-files.ts'
 import type { EventHub } from './events.ts'
 import { ProjectError } from './projects.ts'
+import { delegatedProject, delegatedSession } from './remote/task-protocol.ts'
 import { ThreadError } from './threads/conversations.ts'
 import { parseSeq } from './threads/stream.ts'
 
@@ -184,7 +185,17 @@ export class EventSockets {
     ws.once('close', stop)
   }
 
-  #greet(send: (message: ConsoleEvent) => void) {
+  #greet(deliver: (message: ConsoleEvent) => void) {
+    const send = (message: ConsoleEvent) => {
+      if (
+        message.type === 'thread' &&
+        (delegatedSession(message.thread.id) || delegatedProject(message.thread.projectId))
+      )
+        return
+      if ('threadId' in message && delegatedSession(message.threadId)) return
+      if ('projectId' in message && delegatedProject(message.projectId)) return
+      deliver(message)
+    }
     const stop = this.#options.hub.subscribe(send)
     const greeting = this.#options.greeting?.() ?? []
     for (const event of Array.isArray(greeting) ? greeting : [greeting]) send(event)

@@ -1,4 +1,5 @@
 import { bilingual } from '@dfs/contracts'
+import type { TurnRetry } from '../../../../shared/api'
 
 type Value = string | number | null | undefined
 
@@ -36,6 +37,8 @@ export const errorTextCopy = bilingual({
     retrying: (attempt: Value, max: Value) => `出错了，正在重试（${attempt}/${max}）`,
     retryIn: (seconds: Value, attempt: Value, max: Value) => `出错了，${seconds} 秒后重试（${attempt}/${max}）`,
     recovered: (count: Value) => `出错后自动重试 ${count} 次`,
+    retryHistory: ({ waiting, attempt, max }: TurnRetry) =>
+      `出错后${waiting ? '安排' : '开始'}了重试（${attempt}/${max}），结果未知`,
     stopRetry: '停止重试',
     continue: '继续',
     recover: '接着做',
@@ -65,6 +68,8 @@ export const errorTextCopy = bilingual({
     retrying: (attempt: Value, max: Value) => `Error. Retrying (${attempt}/${max})`,
     retryIn: (seconds: Value, attempt: Value, max: Value) => `Error. Retrying in ${seconds}s (${attempt}/${max})`,
     recovered: (count: Value) => `Recovered after ${count} automatic retries`,
+    retryHistory: ({ waiting, attempt, max }: TurnRetry) =>
+      `Retry ${waiting ? 'scheduled' : 'started'} after an error (${attempt}/${max}). Outcome unknown.`,
     stopRetry: 'Stop retrying',
     continue: 'Continue',
     recover: 'Resume work',

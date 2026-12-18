@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderStatus } from '../shared/api.ts'
+import { loadConfig } from './config.ts'
 import { openDataDir } from './db.ts'
-import { nodeTooOld, Onboarding, type ProbeCommand, versionOf } from './onboarding.ts'
+import { nodeTooOld, Onboarding, type OnboardingOptions, type ProbeCommand, versionOf } from './onboarding.ts'
 import { tempDir } from './testing.ts'
 
 const FOUND: Record<string, string> = {
@@ -36,12 +37,13 @@ function provider(name: string, installed: boolean, version: string | null = nul
 function onboarding(
   probe: ProbeCommand,
   providers: ProviderStatus[] = [provider('Codex', true, '0.130.0')],
-  extra: { platform?: NodeJS.Platform; tailscale?: () => string } = {},
+  extra: Partial<Pick<OnboardingOptions, 'platform' | 'tailscale' | 'tailscaleAllowed'>> = {},
 ) {
   const db = openDataDir(scratchDir())
   return new Onboarding({
     db,
     probe,
+    tailscaleAllowed: loadConfig({}).tailscaleAllowed,
     providers: async () => providers,
     projectsDir: () => ({ path: '/home/me/Documents/DFS Console', problem: null }),
     now: () => 42,
@@ -104,6 +106,24 @@ describe('上手检查', () => {
     expect(win.items.find((item) => item.id === 'node')?.missing).toContain('winget upgrade OpenJS.NodeJS.LTS')
   })
 
+  it('环境禁用 Tailscale 时，首次上手和重新检查都不找、不运行也不提示安装', async () => {
+    const probe = vi.fn(fakeProbe())
+    const tailscale = vi.fn(() => 'tailscale')
+    const check = onboarding(probe, undefined, {
+      tailscaleAllowed: loadConfig({ DFS_CONSOLE_TAILSCALE: 'off' }).tailscaleAllowed,
+      tailscale,
+    })
+    for (const seen of [false, true]) {
+      if (seen) check.markSeen()
+      const report = await check.report()
+      expect(report.seen).toBe(seen)
+      expect(tailscale).not.toHaveBeenCalled()
+      expect(probe.mock.calls.map(([command]) => command)).toEqual(['git', 'node', 'npm', 'npx', 'ffmpeg'])
+      expect(report.items.map((item) => item.id)).toEqual(['git', 'node', 'npm', 'ffmpeg', 'assistant'])
+      probe.mockClear()
+    }
+  })
+
   it('Tailscale 用找到的那个程序查（Windows 上不在 PATH 时认默认安装位置）', async () => {
     const asked: string[] = []
     const probe: ProbeCommand = async (command) => {
@@ -138,6 +158,7 @@ describe('上手检查', () => {
     const check = new Onboarding({
       db: openDataDir(scratchDir()),
       probe,
+      tailscaleAllowed: true,
       providers: async (refresh) => {
         refreshes.push(refresh)
         return [provider('Codex', true, '0.130.0')]
@@ -160,6 +181,7 @@ describe('上手检查', () => {
     const check = new Onboarding({
       db: openDataDir(scratchDir()),
       probe: fakeProbe(),
+      tailscaleAllowed: true,
       providers: async (refresh) => {
         refreshes.push(refresh)
         return [provider('Codex', refresh && installed, '0.177.1')]

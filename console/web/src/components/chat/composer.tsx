@@ -55,6 +55,7 @@ import {
   type ComposerMode,
   canSubmit,
   composerMode,
+  draftForGrant,
   type HeldOutcome,
   heldOutcome,
   initialApprovalDraft,
@@ -73,13 +74,22 @@ import {
   removeDraftLine,
 } from '@/lib/handoff'
 import { modelCapabilities, type PickerChoice, traitsForNewChoice } from '@/lib/model-picker'
+import type { SendGrant } from '@/lib/projects'
 import { planNotes } from '@/lib/review'
 import { navigate } from '@/lib/router'
 import { providerSectionId, settingsPath } from '@/lib/settings-sections'
+import { useTransfers } from '@/lib/transfers'
 import type { Reviews } from '@/lib/use-reviews'
 import { appendComposerText, type ViewCompose } from '@/lib/view-bridge'
 import type { ShownContext } from '@/lib/view-context'
-import type { ApprovalDecision, ComposerDefaults, ProviderStatus, ThreadSummary } from '../../../../shared/api'
+import {
+  AGY_DEFAULT_MODEL,
+  type ApprovalDecision,
+  type ComposerDefaults,
+  canSendToProvider,
+  type ProviderStatus,
+  type ThreadSummary,
+} from '../../../../shared/api'
 import { composerCopy } from '../../copy/components/chat/composer'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
 import { useCopy, useLanguage } from '../../lib/language'
@@ -88,6 +98,7 @@ import { FOOTER_FITS, footerOverflows, nextFooterFit, shouldUseCompactComposerFo
 import { ComposerPermissionModeControl } from './composer-permissions'
 import { modelLabel, ProviderModelPicker } from './provider-model-picker'
 import { ReviewList } from './review-list'
+import { TransferList } from './transfer-list'
 import { type FileTarget, useFileReceiver } from './use-file-receiver'
 
 export type ComposeTarget = (compose: ViewCompose) => Promise<void>
@@ -142,6 +153,13 @@ export function initialChoice(defaults: ComposerDefaults, providers: ProviderSta
       : defaults.provider
   const status = providers.find((candidate) => candidate.id === provider)
   const remembered = defaults.models[provider]
+  if (provider === 'antigravity')
+    return {
+      provider,
+      model: remembered ?? status?.defaultModel ?? AGY_DEFAULT_MODEL,
+      permissionMode: defaults.permissionMode,
+      ...traitsForNewChoice(undefined, defaults.efforts?.[provider]),
+    }
   const model =
     remembered && (!status?.models.length || status.models.some((candidate) => candidate.id === remembered))
       ? remembered
@@ -201,7 +219,7 @@ function useFooterFit(content: string) {
   return { ref, fit: FOOTER_FITS[index] ?? FOOTER_FITS[0] }
 }
 
-function StopButton({ onStop }: { onStop: () => Promise<void> }) {
+export function StopButton({ onStop, showShortcut = false }: { onStop: () => Promise<void>; showShortcut?: boolean }) {
   const copy = useCopy(composerCopy)
 
   const [stopping, setStopping] = useState(false)
@@ -211,7 +229,7 @@ function StopButton({ onStop }: { onStop: () => Promise<void> }) {
       size="icon-sm"
       className="rounded-full before:rounded-full"
       loading={stopping}
-      title={stopping ? copy.stopping : copy.stopTurnEsc}
+      title={stopping ? copy.stopping : showShortcut ? copy.stopTurnEsc : copy.stopTurn}
       aria-label={stopping ? copy.stoppingShort : copy.stopTurn}
       onClick={() => {
         setStopping(true)
@@ -235,7 +253,10 @@ function ComposerAlert({
   variant?: 'warning' | 'info'
 }) {
   return (
-    <Alert variant={variant} className="mx-auto mb-2 w-full max-w-(--chat-content-max-width) px-3 py-2 text-xs">
+    <Alert
+      variant={variant}
+      className="@container/alert mx-auto mb-2 w-full max-w-(--chat-content-max-width) px-3 py-2 text-xs"
+    >
       {icon}
       <AlertDescription className="text-foreground leading-relaxed">{children}</AlertDescription>
       <AlertAction>{action}</AlertAction>
@@ -456,6 +477,7 @@ function ComposerNotice({ text }: { text: string }) {
 }
 
 export function Composer({
+  visible,
   reviews,
   thread,
   choice,
@@ -464,9 +486,11 @@ export function Composer({
   approvalId,
   approvalKind = null,
   approvalOutcomes,
+  sendGrant,
   onChoice,
   onSend,
   onDecline,
+  stopKey,
   onStop,
   onRefreshProviders,
   refreshing,
@@ -478,6 +502,7 @@ export function Composer({
   dropActive = false,
   takeText,
 }: {
+  visible: boolean
   reviews: Reviews
   thread: ThreadSummary | null
   choice: ComposerChoice | null
@@ -485,10 +510,12 @@ export function Composer({
   running: boolean
   approvalId: string | null
   approvalKind?: ApprovalKind | null
+  sendGrant: SendGrant | null
   approvalOutcomes: Readonly<Record<string, ApprovalDecision | 'expired'>>
   onChoice: (choice: Partial<ComposerChoice>) => void
   onSend: (outgoing: Outgoing) => Promise<boolean>
   onDecline: (text: string) => Promise<boolean>
+  stopKey: string
   onStop: () => Promise<void>
   onRefreshProviders: () => void
   refreshing: boolean
@@ -543,13 +570,17 @@ export function Composer({
     [textareaRef, setText],
   )
   const files = useFileReceiver({
+    visible,
+    reviews,
     projectId,
     thread,
     generation: reviews.scope.generation,
+    sendGrant,
     cardsRef,
     addCard,
     insertText: insertPaths,
   })
+  const transfers = useTransfers(thread?.id ?? null)
   const picker = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => {
     const at = caret.current
@@ -578,16 +609,19 @@ export function Composer({
   const { ref: formRef, compact } = useFooterWidth()
   const status = providers?.find((provider) => provider.id === choice?.provider)
   const disabled = status?.enabled === false
-  const ready = Boolean(!disabled && status?.installed && status.loggedIn && choice?.model)
+  const ready = Boolean(!disabled && canSendToProvider(status) && choice?.model)
   const hasText = text.trim().length > 0
   const plan = useMemo(() => planNotes(reviews.notes, cards), [reviews.notes, cards])
   const pendingCards = reviews.notes.length ? [...cards, plan.card] : cards
   const outcomeOf = (id: string | null): ApprovalOutcome => (id ? (approvalOutcomes[id] ?? null) : null)
-  const live = approvalChanged(draft, approvalId, hasText, outcomeOf(draft.approvalId))
+  const paused = sendGrant === null
+  const eligible = draftForGrant(draft, sendGrant)
+  const live = approvalChanged(eligible, approvalId, hasText, outcomeOf(draft.approvalId))
   const mode = composerMode(live, running, approvalKind)
   const question = approvalKind === 'question' && mode === 'decline'
   const waitingFiles = files.uploads.length > 0
   const sendable =
+    !paused &&
     reviews.ready &&
     (mode === 'decline' || !plan.error) &&
     canSubmit(mode, { ready, sending, hasText, hasCard: pendingCards.length > 0 || waitingFiles })
@@ -597,7 +631,7 @@ export function Composer({
 
   const sendingRef = useRef(false)
   const deliver = async (outgoing: Outgoing) => {
-    if (sendingRef.current || plan.error || !reviews.ready) return false
+    if (paused || !ready || sendingRef.current || waitingFiles || plan.error || !reviews.ready) return false
     sendingRef.current = true
     setSending(true)
     return reviews
@@ -609,6 +643,7 @@ export function Composer({
   }
 
   const decline = async () => {
+    if (paused) return
     setSending(true)
     const declined = await onDecline(text.trim()).finally(() => setSending(false))
     if (declined) reviews.input.delivered()
@@ -618,9 +653,9 @@ export function Composer({
   latest.current = { text, cards: pendingCards, deliver }
 
   useEffect(() => {
-    if (draft.approvalId === approvalId) return
+    if (draft === live) return
     const outcome = draft.approvalId ? (approvalOutcomes[draft.approvalId] ?? null) : null
-    const held = heldOutcome(draft, approvalId, running, outcome)
+    const held = heldOutcome(eligible, approvalId, running, outcome)
     if (held === 'send') {
       const { text: heldText, cards: heldCards, deliver: send } = latest.current
       const outgoing = outgoingMessage(heldCards, heldText)
@@ -632,8 +667,8 @@ export function Composer({
     } else if (held === 'declined' || held === 'ended') {
       showNotice(localized(HELD_NOTICES[held]))
     }
-    setDraft(approvalChanged(draft, approvalId, hasText, outcome))
-  }, [draft, approvalId, running, hasText, approvalOutcomes, showNotice])
+    setDraft(live)
+  }, [draft, eligible, live, approvalId, running, approvalOutcomes, showNotice])
 
   const changeText = (value: string) => {
     setText(value)
@@ -660,7 +695,7 @@ export function Composer({
   }
 
   const stop = () => {
-    setDraft((current) => ({ ...current, held: false }))
+    setDraft((current) => ({ ...current, held: null }))
     return onStop()
   }
 
@@ -682,15 +717,21 @@ export function Composer({
       : 'loading',
   )
   const compactInput =
-    question || approvalMode || pendingCards.length > 0 || !!viewContext || files.uploads.length > 0 || !!reviews.error
+    paused ||
+    question ||
+    approvalMode ||
+    pendingCards.length > 0 ||
+    !!viewContext ||
+    files.uploads.length > 0 ||
+    !!reviews.error
   const sendTitle = mode === 'steer' ? copy.steerEnter : copy.sendEnter
   const hasSubmit = question || mode === 'decline' || mode === 'send' || mode === 'steer'
-  const submitShown = hasSubmit && !(running && !hasText && pendingCards.length === 0)
+  const submitShown = hasSubmit && !(running && (paused || (!hasText && pendingCards.length === 0)))
   const stopShown = running && !submitShown
   const stopOnEscape = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Escape' || !running || event.defaultPrevented || event.nativeEvent.isComposing) return
     event.preventDefault()
-    void stop()
+    if (!event.repeat) void stop()
   }
 
   return (
@@ -732,7 +773,11 @@ export function Composer({
             mini && !compactInput && 'hidden',
           )}
         >
-          {question ? (
+          {paused ? (
+            <ModeBanner tone="muted">
+              <p className="text-muted-foreground">{copy.remotePaused}</p>
+            </ModeBanner>
+          ) : question ? (
             <QuestionBanner />
           ) : approvalMode ? (
             <ApprovalBanner
@@ -742,10 +787,10 @@ export function Composer({
               onHold={() =>
                 setDraft((current) => ({
                   ...approvalChanged(current, approvalId, true, outcomeOf(current.approvalId)),
-                  held: true,
+                  held: sendGrant,
                 }))
               }
-              onRelease={() => setDraft((current) => ({ ...current, held: false }))}
+              onRelease={() => setDraft((current) => ({ ...current, held: null }))}
             />
           ) : null}
           <ReviewList reviews={reviews} plan={plan} />
@@ -756,13 +801,16 @@ export function Composer({
               onRemove={removeCard}
               onCancelUpload={files.cancel}
               onResumeUpload={files.resume}
+              onRetryUpload={files.retry}
+              center={files.center}
             />
           ) : null}
+          {transfers.length ? <TransferList transfers={transfers} /> : null}
           {viewContext ? <ViewContextLine context={viewContext} /> : null}
         </div>
         <ComposerInput
           aria-label={thread ? copy.inputLabelOf(thread.title) : copy.inputLabel}
-          placeholder={placeholderFor(mode, cards, thread !== null, question)}
+          placeholder={paused ? copy.phContinue : placeholderFor(mode, cards, thread !== null, question)}
           onKeyDown={stopOnEscape}
           onPaste={pasteFiles}
           className="px-3.5 leading-[1.5]"
@@ -865,7 +913,7 @@ export function Composer({
               )}
             </div>
             <div className={cn('ms-auto flex shrink-0 items-center', compact ? 'gap-1.5' : 'gap-2')}>
-              {stopShown ? <StopButton onStop={stop} /> : null}
+              {stopShown ? <StopButton key={stopKey} onStop={stop} showShortcut /> : null}
               {!submitShown ? null : question ? (
                 <ComposerSubmit
                   title={copy.skipAndSend}

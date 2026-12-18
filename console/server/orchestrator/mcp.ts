@@ -419,6 +419,10 @@ export class ConsoleMcp {
     return this.#climbs ? climbToolsFor(this.#climbs, threadId, tools, language) : tools
   }
 
+  toolNames(threadId: string) {
+    return new Set(this.#tools(threadId, 'zh').map((tool) => tool.name))
+  }
+
   async handle(req: IncomingMessage, res: ServerResponse, threadId: string, language: Language = 'zh') {
     if (req.method !== 'POST') {
       res.writeHead(405, { Allow: 'POST' }).end()

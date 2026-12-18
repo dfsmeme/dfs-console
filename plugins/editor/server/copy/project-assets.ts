@@ -38,6 +38,10 @@ export const projectAssetsCopy = bilingual({
     noLine: '素材清单中未找到此行',
     written: (repoPath: string | number | null | undefined, reason: string | number | null | undefined) =>
       `已写入素材清单（${repoPath}），文件未拉取：${reason}`,
+    libraryLost: '拉的时候素材库连不上了',
+    swapped: '这个路径在拉的时候换成了别的素材',
+    notAdded: (repoPath: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `${repoPath} 没拉下来，没加进素材清单：${reason}`,
     badWanted: (BAD_PATH: string | number | null | undefined, wanted: string | number | null | undefined) =>
       `${BAD_PATH}：${wanted}`,
     taken: (wanted: string | number | null | undefined, holder: string | number | null | undefined) =>
@@ -84,6 +88,10 @@ export const projectAssetsCopy = bilingual({
     noLine: "This line isn't in the asset manifest",
     written: (repoPath: string | number | null | undefined, reason: string | number | null | undefined) =>
       `Written to the asset manifest (${repoPath}), file not pulled: ${reason}`,
+    libraryLost: 'The asset library went away while pulling',
+    swapped: 'This path was switched to another asset while pulling',
+    notAdded: (repoPath: string | number | null | undefined, reason: string | number | null | undefined) =>
+      `${repoPath} wasn’t pulled, so it wasn’t added to the asset manifest: ${reason}`,
     badWanted: (BAD_PATH: string | number | null | undefined, wanted: string | number | null | undefined) =>
       `${BAD_PATH}: ${wanted}`,
     taken: (wanted: string | number | null | undefined, holder: string | number | null | undefined) =>

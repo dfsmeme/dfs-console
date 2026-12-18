@@ -2,6 +2,18 @@ import { bilingual } from '@dfs/contracts'
 
 export const codexCopy = bilingual({
   zh: {
+    testLocation: '测试登录需要独立工作台和系统账户下的 ~/.cache/dfs-test/codex-home（权限 700）',
+    testLocalOnly: '测试登录模式下不开远程会话',
+    testFailed: 'Codex 测试会话失败',
+    testUnavailable: 'Codex 测试登录不可用',
+    remoteRuntimeChanged: 'Codex 或隔离组件已变更，请重新检查后再发送',
+    remoteBridge: '远程会话只能连接本机的远程项目桥接服务',
+    remoteEnvironmentUnknown: '读不到 Codex 会话的执行环境，为了不碰这台电脑上的文件，这一轮没有发出',
+    remoteEnvironmentOpen: 'Codex 会话的本机执行环境没能关掉，为了不碰这台电脑上的文件，这一轮没有发出',
+    remoteSignedOut: '远程项目的会话要用工作台里的 Codex 登录：先在设置 → Codex 里登录',
+    remoteLoginChanged: '这台工作台的 Codex 登录已变，这一轮已停止。请先核对远程项目的操作记录，再发新消息',
+    remoteBreach: (kind: string) =>
+      `Codex 在远程项目的会话里用了本机工具（${kind}），已经停下这一轮并关掉这个会话的 Codex 进程`,
     notInstalled: '本机未安装 codex：在终端中安装 Codex（npm install -g @openai/codex），装好后在设置里登录',
     signedOut: 'Codex 未登录：在终端中执行 codex login，登录后点"重新检查"',
     settingsChanged: 'Codex 的设置已更改，从本轮起按新设置重新开启会话',
@@ -40,6 +52,23 @@ export const codexCopy = bilingual({
     },
   },
   en: {
+    testLocation:
+      'Test sign-in requires an isolated console and ~/.cache/dfs-test/codex-home under the system account (mode 700)',
+    testLocalOnly: 'Remote chats are disabled in test sign-in mode',
+    testFailed: 'Codex test session failed',
+    testUnavailable: 'Codex test sign-in unavailable',
+    remoteRuntimeChanged: 'Codex or its isolation components changed. Check again before sending',
+    remoteBridge: 'Remote sessions can only connect to the local remote project bridge',
+    remoteEnvironmentUnknown:
+      "Couldn't read the Codex session's execution environment, so this turn wasn't sent to keep this computer's files untouched",
+    remoteEnvironmentOpen:
+      "The Codex session's local execution environment couldn't be turned off, so this turn wasn't sent to keep this computer's files untouched",
+    remoteSignedOut:
+      'Remote project sessions use the Codex sign-in in the console: sign in under Settings → Codex first',
+    remoteLoginChanged:
+      'The Codex sign-in on this console changed. This turn stopped. Check the remote project’s activity log before sending another message.',
+    remoteBreach: (kind: string) =>
+      `Codex used a local tool (${kind}) in a remote project session. This turn was stopped and the session's Codex process closed`,
     notInstalled:
       'codex is not installed. Install Codex in a terminal (npm install -g @openai/codex), then sign in from Settings',
     signedOut: 'Codex is not signed in. Run codex login in a terminal, then click "Check again"',

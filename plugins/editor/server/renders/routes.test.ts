@@ -11,11 +11,14 @@ function appWith(manager: Partial<RendersApi['manager']>) {
       manager: {
         load: async () => {},
         state: () => ({ settings: { resolution: null, fps: null, quality: 'high', loudness: null } }) as never,
-        start: async (request, by) => {
-          calls.push([request, by])
+        start: async (request, by, options) => {
+          calls.push(options ? [request, by, options] : [request, by])
           return { ok: false, error: 'test' }
         },
-        cancel: async () => ({ ok: true }),
+        cancel: async (options) => {
+          calls.push(['cancel', options ?? null])
+          return { ok: true }
+        },
         storeRecord: async (id) => {
           calls.push(['store', id])
           return { ok: true }
@@ -78,5 +81,27 @@ describe('render routes', () => {
   it('needs the editor in the console to list compositions', async () => {
     const { app } = appWith({})
     expect(await (await app.request('/api/renders/compositions')).json()).toMatchObject({ ok: false, compositions: [] })
+  })
+
+  it('treats calls from a remote host as remote renders: snapshot and offline toolchain, cancel only its own', async () => {
+    const { app, calls } = appWith({})
+    const headers = {
+      'x-dfs-thread-id': 'remote:peer_1:page',
+      'x-dfs-remote-machine': encodeURIComponent('剪辑电脑'),
+    }
+    await app.request('/api/renders', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ engine: 'hyperframes', dir: 'hf', composition: 'index.html', name: 'x' }),
+    })
+    expect(calls.at(-1)).toMatchObject([
+      { name: 'x' },
+      'owner',
+      { remote: true, thread: 'remote:peer_1:page', machine: '剪辑电脑' },
+    ])
+    await app.request('/api/renders/cancel', { method: 'POST', headers })
+    expect(calls.at(-1)).toEqual(['cancel', { threadPrefix: 'remote:peer_1:' }])
+    await app.request('/api/renders/cancel', { method: 'POST' })
+    expect(calls.at(-1)).toEqual(['cancel', null])
   })
 })

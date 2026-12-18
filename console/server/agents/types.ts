@@ -38,9 +38,11 @@ export interface ToolImageData {
 
 export interface AgentSink {
   item(itemId: string, item: ThreadItem, streaming?: boolean): void
+  toolConflict?(itemId: string): void
   image(image: ToolImageData): ToolImage | null
   approval(itemId: string | null, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalAnswer>
   providerSession(sessionId: string): void
+  providerModel?(sessionId: string, model: string): void
   turnEnded(outcome: TurnOutcome): void
 }
 
@@ -51,6 +53,8 @@ export interface AgentImage {
 }
 
 export interface TurnRequest {
+  beforeSend?: () => void
+  onAccepted?: () => void
   freshThread?: boolean
   turnId: string
   text: string
@@ -63,6 +67,8 @@ export interface TurnRequest {
 }
 
 export interface SteerRequest {
+  beforeSend?: () => void
+  onAccepted?: () => void
   steerId: string
   text: string
   images: AgentImage[]
@@ -80,6 +86,13 @@ export interface AgentSession {
   close(): Promise<void>
 }
 
+export interface RemoteCodexPlace {
+  key: string
+  home: string
+  workDir: string
+  isolation?: (executable: string) => string
+}
+
 export interface SessionContext {
   threadId: string
   cwd: string
@@ -88,20 +101,25 @@ export interface SessionContext {
   model: string
   permissionMode: PermissionMode
   mcpServers: AgentMcpServer[]
+  mcpToolAllowed?(server: string, tool: string): Promise<boolean>
   instructions?: string
   language?: Language
   skills?: AgentSkills | null
+  readDirs?: readonly string[]
+  remote?: RemoteCodexPlace
   sink: AgentSink
 }
 
 export interface AgentProvider {
   readonly id: ProviderId
+  readonly codexTestLogin?: boolean
   status(options?: { refresh?: boolean }): Promise<ProviderStatus>
   invalidate(): void
   config(): SessionConfig
   sharesSubscription?(): boolean
   newSessionId(): string | null
   open(context: SessionContext): AgentSession
+  toolName?(server: string, tool: string): string
   advise?(status: ProviderStatus): ProviderVersionAdvisory | null
   updatePlan?(status: ProviderStatus): UpdatePlan | null
   shutdown(): Promise<void>
@@ -185,4 +203,8 @@ export function storeImages(sink: Pick<AgentSink, 'image'>, images: ToolImageDat
     if (saved && !stored.has(imageKey(saved))) stored.set(imageKey(saved), saved)
   }
   return [...stored.values()]
+}
+
+export function mcpToolName(provider: Pick<AgentProvider, 'toolName'>, server: string, tool: string) {
+  return provider.toolName?.(server, tool) ?? `mcp__${server.replace(/[^A-Za-z0-9_]/g, '_')}__${tool}`
 }

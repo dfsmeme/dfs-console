@@ -52,8 +52,11 @@ import {
 import type { TimelineItem, Track } from './tracks'
 import { useReferenceContext } from './use-reference-context'
 
+const BUTTON_ROW = '-ms-2.5 flex flex-wrap gap-1.5'
+const TOGGLE_PADDING = 'px-[calc(--spacing(2.5)-1px)]'
+
 const COMPRESSED_TEXT: Record<CompressedState, { text: LocalizedText; tone: Tone }> = {
-  ready: { text: bothOf(selectionPanelCopy, 'compressed'), tone: 'success' },
+  ready: { text: bothOf(selectionPanelCopy, 'compressed'), tone: 'muted' },
   pending: { text: bothOf(selectionPanelCopy, 'pending'), tone: 'warning' },
   failed: { text: bothOf(selectionPanelCopy, 'failed'), tone: 'danger' },
   original: { text: bothOf(selectionPanelCopy, 'original'), tone: 'muted' },
@@ -129,7 +132,7 @@ function FileSection({ path, kind }: { path: string; kind: 'video' | 'audio' | '
   return (
     <Section title={copy.file} testId="reference-file">
       <Row label={copy.path}>
-        <span className="font-mono text-[11px]">{path}</span>
+        <span className="font-mono text-xs">{path}</span>
       </Row>
       {loaded?.error ? (
         <Row label={copy.info}>
@@ -274,8 +277,8 @@ function LoopButton({
   return (
     <Hint label={loopable ? null : copy.tooShort(label, MIN_LOOP_FRAMES)}>
       <Toggle
-        variant="outline"
         size="sm"
+        className={TOGGLE_PADDING}
         pressed={looping}
         disabled={!loopable}
         onPressedChange={() => onLoopRange(looping ? null : range)}
@@ -299,7 +302,7 @@ function SoloButton({ onOpen, label = copyOf(selectionPanelCopy).solo }: { onOpe
   useCopy(selectionPanelCopy)
 
   return (
-    <Button variant="outline" size="sm" onClick={onOpen} data-testid="solo-open">
+    <Button variant="ghost" size="sm" onClick={onOpen} data-testid="solo-open">
       <Eye />
       {label}
     </Button>
@@ -311,7 +314,7 @@ function OriginalButton({ project, path }: { project: MediaProject; path: string
 
   return (
     <Button
-      variant="outline"
+      variant="ghost"
       size="sm"
       render={
         <a
@@ -332,7 +335,7 @@ function OriginalButton({ project, path }: { project: MediaProject; path: string
 function BlockedButton({ icon, label }: { icon: ReactNode; label: string }) {
   return (
     <Hint label={UNKNOWN_FILE()}>
-      <Button variant="outline" size="sm" disabled>
+      <Button variant="ghost" size="sm" disabled>
         {icon}
         {label}
       </Button>
@@ -346,7 +349,7 @@ function LocationRow({ location, children }: { location: SourceLocation | null; 
   return (
     <Row label={copy.codeAt} testId="reference-location">
       {location ? (
-        <span className="font-mono text-[11px]" title={locationText(location)}>
+        <span className="font-mono text-xs" title={locationText(location)}>
           {shortLocationText(location)}
         </span>
       ) : (
@@ -397,7 +400,7 @@ function OthersSection({
                   <span className="tabular-nums">{clockSpan(other.from, other.to, fps)}</span>
                   {where ? <span className="text-muted-foreground">{where}</span> : null}
                   {location ? (
-                    <span className="font-mono text-[11px] text-muted-foreground" title={locationText(location)}>
+                    <span className="font-mono text-xs text-muted-foreground" title={locationText(location)}>
                       {shortLocationText(location)}
                     </span>
                   ) : null}
@@ -441,7 +444,7 @@ function ImageDetail(props: SelectionPanelProps & { item: TimelineItem }) {
     <>
       <header className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
-          <ToneBadge tone="info">{copy.image}</ToneBadge>
+          <ToneBadge tone="muted">{copy.image}</ToneBadge>
           <Stepper {...props} />
         </div>
         <h2 className="break-all text-sm font-medium" data-testid="reference-name">
@@ -449,7 +452,7 @@ function ImageDetail(props: SelectionPanelProps & { item: TimelineItem }) {
         </h2>
       </header>
       {media ? <SoloPreview title={item.label} media={media} ranges={[]} rangesLabel="" fps={fps} /> : null}
-      <div className="flex flex-wrap gap-1.5">
+      <div className={BUTTON_ROW}>
         {path ? (
           <OpenViewerButton request={viewerRequestFor(project, item, path)} />
         ) : (
@@ -469,7 +472,7 @@ function ImageDetail(props: SelectionPanelProps & { item: TimelineItem }) {
         {panelLabelText ? <Row label={copy.panelOf}>{panelLabelText}</Row> : null}
         <LocationRow location={location} />
       </Section>
-      <div className="flex flex-wrap gap-1.5">
+      <div className={BUTTON_ROW}>
         <LoopButton range={range} loopRange={loopRange} onLoopRange={onLoopRange} label={copy.thisClip} />
         {path ? (
           <OriginalButton project={project} path={path} />
@@ -494,11 +497,11 @@ function AssistantButton({
   const copy = useCopy(selectionPanelCopy)
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className={BUTTON_ROW}>
       <Hint label={blocked ?? (open ? copy.closeHand : null)}>
         <Toggle
-          variant="outline"
           size="sm"
+          className={TOGGLE_PADDING}
           pressed={open && blocked === null}
           disabled={blocked !== null}
           onPressedChange={onChange}
@@ -532,7 +535,7 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
     <>
       <header className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
-          <ToneBadge tone="info">{kindLabel(item)}</ToneBadge>
+          <ToneBadge tone="muted">{kindLabel(item)}</ToneBadge>
           <Stepper {...props} />
         </div>
         <h2 className="break-all text-sm font-medium" data-testid="reference-name">
@@ -551,12 +554,12 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
           onClose={() => setSolo(false)}
         />
       ) : path ? (
-        <div className="flex flex-wrap gap-1.5">
+        <div className={BUTTON_ROW}>
           <SoloButton onOpen={openSolo} />
           <OpenViewerButton request={viewerRequestFor(project, item, path)} />
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
+        <div className={BUTTON_ROW}>
           <BlockedButton icon={<Eye />} label={copy.solo} />
           <BlockedButton icon={<FileSearch />} label={copy.viewInPanel} />
         </div>
@@ -584,7 +587,7 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
           {context?.outerAt ? (
             <span className="block text-muted-foreground">
               {copy.outer}{' '}
-              <span className="font-mono text-[11px]" title={locationText(context.outerAt)}>
+              <span className="font-mono text-xs" title={locationText(context.outerAt)}>
                 {shortLocationText(context.outerAt)}
               </span>
             </span>
@@ -596,7 +599,7 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
           ) : null}
         </LocationRow>
       </Section>
-      <div className="flex flex-wrap gap-1.5">
+      <div className={BUTTON_ROW}>
         <LoopButton range={range} loopRange={loopRange} onLoopRange={onLoopRange} label={copy.thisClip} />
         {path ? (
           <OriginalButton project={project} path={path} />

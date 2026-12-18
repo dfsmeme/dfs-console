@@ -13,9 +13,10 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { AssetBrief, AssetRefsResponse } from '@dfs/contracts'
+import { type AssetBrief, type AssetRefsResponse, decodeToolWrites, TOOL_WRITES_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ProjectAssetsState } from '../shared/api.ts'
+import { createMcpHandler } from './mcp.ts'
 import {
   type AssetTarget,
   type LibraryApi,
@@ -24,6 +25,7 @@ import {
   NOT_IN_LIBRARY,
   ProjectAssets,
   type ProjectRef,
+  type TransferReport,
 } from './project-assets.ts'
 
 const R01 = 'ast_01JBQ7Z8J3X6V2M4N5P6Q7R8S9'
@@ -482,6 +484,48 @@ describe('旧的清单和 .gitignore', () => {
 })
 
 describe('加进项目', () => {
+  it('通过 MCP 添加素材，只为本次实际改写的清单和忽略文件回传前后摘要', async () => {
+    const handler = createMcpHandler({
+      assets: {
+        places: () => [],
+        add: (request, threadId, writes) => store.add(request, { wait: true, threadId, writes }),
+      },
+    })
+    const id = 'a'.repeat(22)
+    const call = async (asset: string, track: boolean) => {
+      const response = await handler(
+        new Request('http://localhost/mcp', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            ...(track ? { [TOOL_WRITES_HEADER]: id } : {}),
+          },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'add_asset', arguments: { asset_id: asset } },
+          }),
+        }),
+      )
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ id: 1, result: { content: expect.any(Array) } })
+      return response.headers.get(TOOL_WRITES_HEADER)
+    }
+    const digest = (file: string) => createHash('sha256').update(read(file)).digest('hex')
+    const manifest = '.dfs/assets.json'
+    const before = digest(manifest)
+    const header = await call(R01, true)
+    expect(decodeToolWrites(id, header)).toEqual([
+      { path: manifest, before, after: digest(manifest) },
+      { path: '.gitignore', before: null, after: digest('.gitignore') },
+    ])
+    expect(await call(R01, true)).toBeNull()
+    expect(await call(VOICE, false)).toBeNull()
+    expect(read(manifest)).toContain(VOICE)
+  })
+
   it('默认放在项目的工程里引擎读素材的地方，写进清单（保留不认识的字段），拉下来再回', async () => {
     write('.dfs/assets.json', `{\n  "note": "手写的",\n  "assets": []\n}\n`)
     expect(await store.add({ assetId: R01 as never }, { wait: true })).toEqual({
@@ -598,6 +642,110 @@ describe('加进项目', () => {
     expect(JSON.parse(read('.dfs/assets.json'))).toEqual({
       assets: [{ id: VOICE, path: 'hyperframe1/assets/voice.wav' }],
     })
+  })
+})
+
+describe('用上时加进项目（0204）', () => {
+  const adopt = (assetId: string, how: 'reference' | 'engine' = 'reference') =>
+    store.add({ assetId: assetId as never, adopt: how }, { wait: true })
+
+  it('分镜、镜头用上的放进 references/，再用不多加；清单里已有的（放在哪都行）直接用', async () => {
+    expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice.wav', added: true, pulled: true })
+    expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice.wav', added: false })
+    await store.add({ assetId: R01 as never }, { wait: true })
+    expect(await adopt(R01)).toMatchObject({ ok: true, path: 'hyperframe1/assets/r01_录屏.mov', added: false })
+    expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([
+      { id: VOICE, path: 'references/voice.wav' },
+      { id: R01, path: 'hyperframe1/assets/r01_录屏.mov' },
+    ])
+  })
+
+  it('同名的是别的文件时另存成「名字 (2)」，不问不替换；同名的就是这个素材时直接用，不再拷', async () => {
+    write('references/voice.wav', '手放的')
+    expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice (2).wav', added: true })
+    expect(read('references/voice.wav')).toBe('手放的')
+    write('references/r01 录屏.mov', '录屏'.repeat(100))
+    const before = statSync(path.join(repo, 'references', 'r01 录屏.mov')).ino
+    expect(await adopt(R01)).toMatchObject({ ok: true, path: 'references/r01 录屏.mov', added: true, pulled: true })
+    expect(statSync(path.join(repo, 'references', 'r01 录屏.mov')).ino).toBe(before)
+  })
+
+  it('剪辑用上时只有 references/ 那份就在工程里另放一份，并回原来那份在哪', async () => {
+    await adopt(VOICE)
+    expect(await adopt(VOICE, 'engine')).toMatchObject({
+      ok: true,
+      path: 'hyperframe1/assets/voice.wav',
+      added: true,
+      also: ['references/voice.wav'],
+    })
+    expect(await adopt(VOICE, 'engine')).toMatchObject({ added: false })
+  })
+
+  it('清单里已有的那份被本地改过（对不上）时不拿它当已加入，另放一份', async () => {
+    write('.dfs/assets.json', { assets: [{ id: VOICE, path: 'hyperframe1/assets/voice.wav' }] })
+    write('hyperframe1/assets/voice.wav', '本地改过')
+    await settled()
+    expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice.wav', added: true, pulled: true })
+    expect(read('hyperframe1/assets/voice.wav')).toBe('本地改过')
+  })
+
+  it('拉不下来、核对不上时撤掉刚加的那一行，回原因', async () => {
+    const entry = files.get(VOICE)
+    if (entry) writeFileSync(entry.file, '被换掉的内容')
+    const answer = await adopt(VOICE)
+    expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('没加进素材清单') })
+    expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([])
+    expect(exists('references/voice.wav')).toBe(false)
+  })
+})
+
+describe('会话等着的拉取显示进度、能停（0210）', () => {
+  it('报给工作台：开始、进度，停了就撤掉刚加的那一行；没带会话的不报', async () => {
+    const reports: TransferReport[] = []
+    let stop = false
+    const slow: LibraryApi = {
+      ...library,
+      content: async (id) => ({ asset: files.get(id)?.brief ?? null, localPath: null }),
+      open: async (id, signal) => {
+        const bytes = readFileSync(files.get(id)?.file ?? '')
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes.subarray(0, 10))
+            signal.addEventListener('abort', () => controller.error(signal.reason))
+          },
+        })
+        return new Response(body)
+      },
+    }
+    const watched = new ProjectAssets({
+      repoDir: repo,
+      library: slow,
+      target,
+      retryMs: 60_000,
+      reportMs: 20,
+      report: async (report) => {
+        reports.push(report)
+        if (report.state === 'running' && report.bytes > 0) stop = true
+        return { id: 'trf_1', stop }
+      },
+    })
+    try {
+      const answer = await watched.add(
+        { assetId: VOICE as never, adopt: 'reference' },
+        { wait: true, threadId: 'thr_1' },
+      )
+      expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('没加进素材清单') })
+      expect(reports[0]).toMatchObject({ threadId: 'thr_1', name: 'voice.wav', state: 'running' })
+      expect(reports.some((report) => report.bytes === 10)).toBe(true)
+      expect(reports.at(-1)).toMatchObject({ id: 'trf_1', state: 'stopped' })
+      expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([])
+      expect(exists('references/voice.wav')).toBe(false)
+      const count = reports.length
+      await store.add({ assetId: R01 as never, adopt: 'reference' }, { wait: true })
+      expect(reports).toHaveLength(count)
+    } finally {
+      await watched.close()
+    }
   })
 })
 

@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { uploadChannels } from '@dfs/contracts/uploads'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildEntries, type EntryDeps } from '../upload-entries.ts'
 import { checkSender, parseAddEntries, parseRef } from './ipc-guard.ts'
@@ -12,6 +13,10 @@ afterEach(() => {
 })
 
 describe('上传的 IPC 只认主机页面的主框架', () => {
+  it('本机窗口和已配对工作台的上传调用、状态推送互不占用', () => {
+    const names = [true, false].flatMap((local) => Object.values(uploadChannels(local)))
+    expect(new Set(names).size).toBe(names.length)
+  })
   const mainFrame = { origin: 'http://host:9017' }
   const contents = { mainFrame }
   const remote = { id: 'conn-1', contents }
@@ -37,6 +42,12 @@ describe('上传的 IPC 只认主机页面的主框架', () => {
     expect(parseAddEntries('nope')).toBeNull()
     expect(parseRef({ batch: 'b' })).toEqual({ batch: 'b' })
     expect(parseRef({ batch: '' })).toBeNull()
+    expect(parseRef({ item: 'u', batch: 'b' })).toBeNull()
+    const item = { batchId: 'b', itemId: 'u' }
+    expect(parseRef(item)).toEqual(item)
+    expect(parseRef({ ...item, batchId: '' })).toBeNull()
+    expect(parseRef({ ...item, batch: 'b' })).toBeNull()
+    expect(parseRef({ item: 'u', batchId: 'b' })).toBeNull()
   })
 })
 

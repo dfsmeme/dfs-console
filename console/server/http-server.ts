@@ -1,12 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { acceptLanguageOf, copyOf, type Language, PLUGIN_DEVICE_HEADER, SANDBOX_GRANT_HEADER } from '@dfs/contracts'
+import {
+  acceptLanguageOf,
+  copyOf,
+  type Language,
+  PLUGIN_DEVICE_HEADER,
+  REMOTE_REF_PREFIX,
+  SANDBOX_GRANT_HEADER,
+} from '@dfs/contracts'
 import { isClientUserAgent } from '@dfs/contracts/desktop'
 import { maintenanceText, sendMaintenance, WriteGuard } from '@dfs/contracts/write-guard'
 import { getRequestListener } from '@hono/node-server'
 import type { Hono } from 'hono'
-import type { ConsoleAddress } from '../shared/api.ts'
+import { type ConsoleAddress, LOCAL_SERVICE_PATH } from '../shared/api.ts'
 import { CONSOLE_API_VERSION } from '../shared/build.ts'
+import { threadGoneMessage } from '../shared/thread-actions.ts'
 import type { AppEnv } from './app.ts'
 import { compressResponses } from './compression.ts'
 import type { Connections } from './connections.ts'
@@ -23,6 +31,9 @@ import { type AgentTools, isAgentPath } from './plugins/agent-tools.ts'
 import type { PluginHost } from './plugins/host.ts'
 import { type HostApiDeps, handleHostApi, isHostApiPath } from './plugins/host-api.ts'
 import { isPluginPath, parsePluginPath, proxyHttp, proxyUpgrade } from './plugins/proxy.ts'
+import { isDirectPath } from './remote/assets-relay.ts'
+import { handleRemotePeerHttp, isRemotePeerPath, type RemoteService, upgradeRemotePeer } from './remote/service.ts'
+import { delegatedProject, delegatedSession } from './remote/task-protocol.ts'
 import { SandboxGrants } from './sandbox-grants.ts'
 
 export interface WebHandler {
@@ -47,11 +58,15 @@ export interface ConsoleServerDeps {
   hostThreads?: HostApiDeps['threads']
   hostItemsChanged?: HostApiDeps['itemsChanged']
   hostItemUses?: HostApiDeps['itemUses']
+  hostRemoteRead?: HostApiDeps['remoteRead']
+  hostRemoteRenders?: HostApiDeps['remoteRenders']
+  hostTransfers?: HostApiDeps['transfers']
   hostHandOff?: HostApiDeps['handOff']
   activity?: Pick<IdleCheck, 'beginWrite'> | null
-  maintenance?: { readonly locked: boolean } | null
+  maintenance?: { readonly locked: boolean; readonly view?: { readonly reason: string } | null } | null
   now?: () => number
   writes?: WriteGuard
+  remote?: RemoteService | null
 }
 
 function pathnameOf(req: IncomingMessage) {
@@ -67,6 +82,20 @@ function pathOf(url: string | undefined) {
 }
 
 const ACTIVITY_PATH = '/api/activity'
+
+function continuesUpload(method: string | undefined, path: string) {
+  if (method === 'PATCH') return /^\/plugins\/assets\/api\/uploads\/[^/]+$/.test(path)
+  if (method === 'DELETE') return /^\/plugins\/assets\/api\/upload-batches\/[^/]+\/items\/[^/]+$/.test(path)
+  return (
+    method === 'POST' &&
+    (/^\/plugins\/assets\/api\/uploads\/[^/]+\/(precheck|pause)$/.test(path) ||
+      /^\/plugins\/assets\/api\/upload-batches\/[^/]+\/(pause|cancel)$/.test(path))
+  )
+}
+
+function isLocalServicePath(pathname: string) {
+  return pathname === LOCAL_SERVICE_PATH || pathname.startsWith(`${LOCAL_SERVICE_PATH}/`)
+}
 
 function isApi(pathname: string) {
   return pathname === '/api' || pathname.startsWith('/api/')
@@ -135,11 +164,15 @@ export function createConsoleServer({
   hostThreads,
   hostItemsChanged,
   hostItemUses,
+  hostRemoteRead,
+  hostRemoteRenders,
+  hostTransfers,
   hostHandOff,
   activity = null,
   maintenance = null,
   now = Date.now,
   writes = new WriteGuard({ name: 'console', api: CONSOLE_API_VERSION }),
+  remote = null,
 }: ConsoleServerDeps) {
   const server = createServer()
   const devices = new WeakMap<object, Device>()
@@ -184,6 +217,15 @@ export function createConsoleServer({
       }
       return proxyHttp(req, res, target, { setHeaders })
     }
+    if (route?.projectId?.startsWith(REMOTE_REF_PREFIX)) {
+      if (!host.routable(route.projectId, route.pluginId)) return send(res, 404, 'text/plain', PLUGIN_NOT_RUNNING())
+      void host.ensureStarted(route.projectId, route.pluginId).then((status) => {
+        if (status?.state === 'running' && host.acquire(route.projectId, route.pluginId))
+          return proxyToPlugin(req, res, pathname, deviceId)
+        send(res, 503, 'text/plain', status?.reason ?? PLUGIN_NOT_RUNNING())
+      })
+      return
+    }
     if (opensPage(req)) return web.handle(req, res)
     send(res, 503, 'text/plain', PLUGIN_NOT_RUNNING())
   }
@@ -211,6 +253,12 @@ export function createConsoleServer({
 
   server.on('request', (req: IncomingMessage, res: ServerResponse) => {
     const pathname = pathnameOf(req)
+    if (remote && isRemotePeerPath(pathname)) return handleRemotePeerHttp(remote, req, res)
+    if (remote && isDirectPath(pathname)) {
+      const url = req.url ?? ''
+      void remote.grantor.direct(req, res, pathname, url.includes('?') ? url.slice(url.indexOf('?') + 1) : '')
+      return
+    }
     const access = directAccessOf(req)
     if (access !== 'local' && (isAgentPath(pathname) || isHostApiPath(pathname))) {
       return send(res, 403, 'text/plain', LOCAL_ONLY())
@@ -251,6 +299,10 @@ export function createConsoleServer({
           itemsChanged: hostItemsChanged,
           itemUses: hostItemUses,
           handOff: hostHandOff,
+          remoteAdoption: remote?.grantor.remoteAdoption,
+          remoteRead: hostRemoteRead,
+          remoteRenders: hostRemoteRenders,
+          transfers: hostTransfers,
         },
         req,
         res,
@@ -261,11 +313,23 @@ export function createConsoleServer({
     if (!session) return unauthorized(req, res, pathname)
     refresh(req, res, session.device, session.token)
     devices.set(req, session.device)
-    if (maintenance?.locked && isWriteMethod(req.method) && pathname !== ACTIVITY_PATH) {
+    if (
+      maintenance?.locked &&
+      isWriteMethod(req.method) &&
+      pathname !== ACTIVITY_PATH &&
+      !isLocalServicePath(pathname) &&
+      !(maintenance.view?.reason === 'stop' && continuesUpload(req.method, pathname))
+    ) {
       req.resume()
-      return sendMaintenance(res)
+      return sendMaintenance(res, maintenance.view?.reason === 'stop')
     }
-    if (activity && isWriteMethod(req.method)) res.once('close', activity.beginWrite())
+    if (
+      activity &&
+      isWriteMethod(req.method) &&
+      pathname !== `${LOCAL_SERVICE_PATH}/stop` &&
+      pathname !== `${LOCAL_SERVICE_PATH}/cancel`
+    )
+      res.once('close', activity.beginWrite())
     if (pathname === ACTIVITY_PATH) return handleApi(req, res)
     if (isApi(pathname)) return writes.handle(req, res, () => handleApi(req, res))
     if (isPluginPath(pathname)) return proxyToPlugin(req, res, pathname, session.device.id)
@@ -274,6 +338,7 @@ export function createConsoleServer({
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy())
+    if (remote && isRemotePeerPath(pathnameOf(req))) return upgradeRemotePeer(remote, req, socket, head)
     if (directAccessOf(req) === 'browser') return rejectUpgrade(socket, 403, CLIENT_ONLY())
     if (needsOriginCheck(req.method, true) && !isOriginAllowed(req.headers)) {
       return rejectUpgrade(socket, 403, FORBIDDEN_ORIGIN())
@@ -282,10 +347,15 @@ export function createConsoleServer({
     if (!session) return rejectUpgrade(socket, 401, PAIRING_NEEDED())
     connections.track(session.device.id, socket)
     const eventRoute = eventRouteOf(req.url)
+    if (
+      (eventRoute?.kind === 'thread' && delegatedSession(eventRoute.threadId)) ||
+      (eventRoute?.kind === 'files' && delegatedProject(eventRoute.projectId))
+    )
+      return rejectUpgrade(socket, 403, threadGoneMessage())
     if (eventRoute) return eventSockets.upgrade(req, socket, head, eventRoute)
     const pathname = pathnameOf(req)
     if (isPluginPath(pathname)) {
-      if (maintenance?.locked) return rejectUpgrade(socket, 503, maintenanceText())
+      if (maintenance?.locked) return rejectUpgrade(socket, 503, maintenanceText(maintenance.view?.reason === 'stop'))
       const route = parsePluginPath(pathname)
       const target =
         route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)

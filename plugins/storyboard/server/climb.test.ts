@@ -196,6 +196,19 @@ describe('分镜的爬坡', () => {
     expect(empty.done && empty.empty).toBe(true)
   })
 
+  it('别的工作台的远程会话在爬坡进行时照常写分镜，但不能替改的一方存一轮', async () => {
+    await started()
+    const remote = new StoryboardTools(s.service, { threadId: 'remote:peer_x:thr_y', turnId: 't' }, climbs)
+    const changed = await remote.call(TOOL.updatePanel, {
+      panel: 'a',
+      version: panelOf(s, 'a').version,
+      visual: '远程改',
+    })
+    expect(changed.isError).toBeUndefined()
+    const saved = await remote.call(TOOL.saveClimbRound, { climb: 'clm_1', round: 1, panels: SPLIT })
+    expect(saved.isError).toBe(true)
+  })
+
   it('改的一方不能写分镜，存一轮返回检查；别的会话照常写', async () => {
     await started()
     const tools = new StoryboardTools(s.service, TURN, climbs)

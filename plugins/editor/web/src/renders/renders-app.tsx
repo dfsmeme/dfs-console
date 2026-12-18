@@ -81,7 +81,18 @@ function Renders({ state }: { state: RendersState }) {
     })
   }, [])
   const start = () => setDialog({ open: true, initial: null })
-  const notices = !state.library ? (
+  const notices = state.remote ? (
+    <p
+      className={cn(
+        'text-xs',
+        state.remote.problem ? 'text-warning-foreground' : 'text-muted-foreground',
+        WRAP_AT_PUNCTUATION,
+      )}
+      data-testid="renders-remote-note"
+    >
+      {state.remote.problem ?? copy.remoteNote(state.remote.machine)}
+    </p>
+  ) : !state.library ? (
     <p className={cn('text-muted-foreground text-xs', WRAP_AT_PUNCTUATION)}>{copy.noAssets}</p>
   ) : null
   const nothing = !state.active && state.records.length === 0
@@ -130,6 +141,7 @@ function Renders({ state }: { state: RendersState }) {
                   changed={state.lastDone?.changed ?? null}
                   now={now}
                   onRetry={() => retry(record)}
+                  remote={state.remote?.machine ?? null}
                 />
               ) : state.active ? null : (
                 <p

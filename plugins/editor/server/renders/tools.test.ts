@@ -152,6 +152,56 @@ describe('render tools', () => {
     expect(text).toContain('Error: MainAudio 出错了')
   })
 
+  it('远程会话：出片带上"远程"，结果写明成片留在那台电脑、地址要在那台打开，出完回一张最后一帧的缩略图', async () => {
+    const calls: unknown[] = []
+    const thread = 'remote:peer_1:thr_1'
+    const tools: RenderTools = {
+      ...fakeTools({ value: state() }),
+      start: async (request, by, options) => {
+        calls.push([by, options])
+        return { ok: true, job: { ...job, name: request.name, by } }
+      },
+      thumbnail: async (id) => (id === 'rnd_9' ? Buffer.from('jpeg') : null),
+    }
+    const started = textOf(await callRenderTool(tools, RENDER, {}, PROJECT, thread))
+    expect(calls).toEqual([['agent', { remote: true, thread, machine: null }]])
+    expect(started).toContain('只读快照')
+    expect(started).toContain(`要在那台电脑本机（或连着它的设备）上打开：${rendersLink(PROJECT)}`)
+    const done: RenderRecord = {
+      ...failed,
+      id: 'rnd_9',
+      result: 'done',
+      outExists: true,
+      failure: null,
+      store: {
+        state: 'stored',
+        assetId: 'ast_01ARYZ6S41TSV4RRFFQ69G5FAV' as RenderRecord['store']['assetId'],
+        error: null,
+        at: 1,
+      },
+    }
+    const status = await callRenderTool(
+      { ...tools, state: async () => state({ records: [done] }) },
+      RENDER_STATUS,
+      {},
+      PROJECT,
+      thread,
+    )
+    expect(textOf(status)).toContain('不传回来')
+    expect(status.content.at(-1)).toEqual({
+      type: 'image',
+      data: Buffer.from('jpeg').toString('base64'),
+      mimeType: 'image/jpeg',
+    })
+    const local = await callRenderTool(
+      { ...tools, state: async () => state({ records: [done] }) },
+      RENDER_STATUS,
+      {},
+      PROJECT,
+    )
+    expect(local.content.some((part) => part.type === 'image')).toBe(false)
+  })
+
   it('cancels', async () => {
     const result = await callRenderTool(fakeTools({ value: state({ active: job }) }), CANCEL_RENDER, {}, PROJECT)
     expect(result.isError).toBe(false)

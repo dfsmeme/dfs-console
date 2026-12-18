@@ -1,54 +1,14 @@
-export const TAB_EDGE_SOLID = 24
-export const TAB_EDGE_FADE = 20
-export const TAB_EDGE_MARGIN = TAB_EDGE_SOLID + TAB_EDGE_FADE
-export const TAB_REVEAL_MARGIN = TAB_EDGE_MARGIN
-export const TAB_OVERFLOW_TOLERANCE = 1
-export const TAB_PAGE_SHARE = 0.75
+export const TAB_TOLERANCE = 1
 export const TAB_NAME_MAX = 176
-export const TAB_NAME_FLOOR = 120
-export const TAB_GAP = 2
-
-export interface Span {
-  left: number
-  right: number
-}
-
-export function revealDelta(view: Span, item: Span, margin = TAB_REVEAL_MARGIN) {
-  const room = view.right - view.left
-  if (item.right - item.left >= room) return item.left - view.left
-  const pad = Math.max(0, Math.min(margin, (room - (item.right - item.left)) / 2))
-  if (item.left - pad < view.left) return item.left - pad - view.left
-  if (item.right + pad > view.right) return item.right + pad - view.right
-  return 0
-}
-
-export function overflows(scrollWidth: number, clientWidth: number) {
-  return scrollWidth - clientWidth > TAB_OVERFLOW_TOLERANCE
-}
-
-export interface TabWidth {
-  width: number
-  name: number
-}
-
-export function fitTabCap(tabs: readonly TabWidth[], room: number, floor = TAB_NAME_FLOOR, gap = TAB_GAP) {
-  const names = tabs.map((tab) => tab.name)
-  const fixed = tabs.reduce((sum, tab) => sum + tab.width - tab.name, 0) + gap * Math.max(0, tabs.length - 1)
-  const space = room - fixed
-  const total = names.reduce((sum, name) => sum + name, 0)
-  if (total <= space + TAB_OVERFLOW_TOLERANCE) return null
-  const sorted = [...names].sort((a, b) => a - b)
-  let rest = space
-  for (const [index, name] of sorted.entries()) {
-    const level = rest / (sorted.length - index)
-    if (name >= level) {
-      const cap = Math.max(floor, Math.floor(level))
-      return cap < (sorted[sorted.length - 1] ?? 0) ? cap : null
-    }
-    rest -= name
-  }
-  return null
-}
+export const TAB_NAME_SHORT = 40
+export const TAB_NAME_KEEP = 96
+export const SHARED_TABS_MIN = 268
+export const SHARED_TABS_SHARE = 0.56
+export const VIEW_TOOLS_ROOM = 520
+export const VIEW_TOOLS_MIN = 160
+export const TAB_WHEEL_STEP = 40
+export const TAB_WHEEL_IDLE_MS = 250
+export const MENU_COUNT_EXTRA = 16
 
 export const WHEEL_LINE = 1
 export const WHEEL_PAGE = 2
@@ -58,86 +18,180 @@ export function wheelToScroll(
   event: { deltaX: number; deltaY: number; deltaMode: number; ctrlKey: boolean },
   pageWidth: number,
 ) {
-  if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return 0
-  if (event.deltaMode === WHEEL_LINE) return event.deltaY * LINE_PX
-  if (event.deltaMode === WHEEL_PAGE) return event.deltaY * pageWidth
-  return event.deltaY
+  if (event.ctrlKey) return 0
+  const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+  if (event.deltaMode === WHEEL_LINE) return delta * LINE_PX
+  if (event.deltaMode === WHEEL_PAGE) return delta * pageWidth
+  return delta
 }
 
-export interface TabEdges {
-  start: boolean
-  end: boolean
-}
-
-export function tabEdges(scrollLeft: number, scrollWidth: number, clientWidth: number): TabEdges {
-  return {
-    start: scrollLeft > TAB_OVERFLOW_TOLERANCE,
-    end: scrollWidth - clientWidth - scrollLeft > TAB_OVERFLOW_TOLERANCE,
-  }
-}
-
-export function tabEdgeMask(edges: TabEdges) {
-  if (!edges.start && !edges.end) return undefined
-  const start = edges.start ? `transparent 0, transparent ${TAB_EDGE_SOLID}px, #000 ${TAB_EDGE_MARGIN}px` : '#000 0'
-  const end = edges.end
-    ? `#000 calc(100% - ${TAB_EDGE_MARGIN}px), transparent calc(100% - ${TAB_EDGE_SOLID}px), transparent 100%`
-    : '#000 100%'
-  return `linear-gradient(to right, ${start}, ${end})`
-}
-
-export const TAB_SETTLE_MS = 150
-
-export interface TabBox extends Span {
-  start: number
-  end: number
-}
-
-export interface TabWindow {
-  scroll: number
+export interface TabWidth {
   width: number
+  name: number
 }
 
-function clear(before: TabBox, after: TabBox) {
-  return after.start - before.end >= TAB_EDGE_FADE - TAB_OVERFLOW_TOLERANCE
+export interface StripSizes {
+  gap: number
+  buttons: number
+  pinnedFull: number
+  pinnedCompact: number
+  others: readonly TabWidth[]
+  otherGap: number
+  active: number | null
 }
 
-function windowFrom(tabs: readonly TabBox[], first: number, scroll: number, available: number) {
-  const last = tabs.length - 1
-  const end = tabs[last]?.right ?? 0
-  if (end - scroll <= available + TAB_OVERFLOW_TOLERANCE) return { width: end - scroll, through: last }
-  for (let through = last - 1; through >= first; through--) {
-    const tab = tabs[through]
-    const next = tabs[through + 1]
-    if (!tab || !next || !clear(tab, next)) continue
-    const width = tab.end - scroll + TAB_EDGE_MARGIN
-    if (width <= available + TAB_OVERFLOW_TOLERANCE) return { width, through }
+export interface StripPlan {
+  compact: boolean
+  first: number
+  last: number
+  cap: number | null
+  activeCap: number | null
+  view: number
+  width: number
+  hidden: number
+}
+
+function clampTab(tab: TabWidth): TabWidth {
+  const name = Math.min(tab.name, TAB_NAME_MAX)
+  return { width: tab.width - tab.name + name, name }
+}
+
+function clampSizes(sizes: StripSizes): StripSizes {
+  return { ...sizes, others: sizes.others.map(clampTab) }
+}
+
+function fixedWidth(sizes: StripSizes) {
+  return sizes.buttons + (sizes.pinnedFull > 0 ? sizes.gap : 0) + (sizes.others.length ? sizes.gap : 0)
+}
+
+function activeWidth(sizes: StripSizes, keep: boolean) {
+  if (sizes.active === null) return 0
+  const raw = sizes.others[sizes.active]
+  if (!raw) return 0
+  const tab = clampTab(raw)
+  return keep ? tab.width - tab.name + Math.min(tab.name, TAB_NAME_KEEP) : tab.width
+}
+
+export type Essential = 'full' | 'keep' | 'compact'
+
+export function essentialWidth(sizes: StripSizes, essential: Essential) {
+  const pinned = essential === 'compact' ? sizes.pinnedCompact : sizes.pinnedFull
+  return fixedWidth(sizes) + pinned + activeWidth(sizes, essential !== 'full')
+}
+
+export function sharedBudget(available: number, sizes: StripSizes) {
+  const base = Math.max(Math.min(SHARED_TABS_MIN, available * SHARED_TABS_SHARE), available - VIEW_TOOLS_ROOM)
+  const limit = available - VIEW_TOOLS_MIN
+  const full = Math.max(base, essentialWidth(sizes, 'full'))
+  if (full <= limit) return full
+  if (essentialWidth(sizes, 'keep') <= limit) return Math.max(base, limit)
+  return Math.min(available, Math.max(base, essentialWidth(sizes, 'compact')))
+}
+
+function span(widths: readonly number[], gap: number, first: number, last: number) {
+  let total = 0
+  for (let index = first; index <= last; index++) total += widths[index] ?? 0
+  return total + gap * Math.max(0, last - first)
+}
+
+export function otherRange(
+  widths: readonly number[],
+  gap: number,
+  room: number,
+  active: number | null,
+  start: number,
+): { first: number; last: number } {
+  const count = widths.length
+  if (!count) return { first: 0, last: -1 }
+  const fits = (first: number, last: number) => span(widths, gap, first, last) <= room + TAB_TOLERANCE
+  if (active !== null && !fits(active, active)) return { first: active, last: active }
+  let first = Math.min(Math.max(0, start), count - 1)
+  if (active !== null && active < first) first = active
+  let last = first - 1
+  while (last + 1 < count && fits(first, last + 1)) last++
+  if (active !== null && active > last) {
+    last = active
+    while (!fits(first, last)) first++
   }
-  return null
+  if (last === count - 1) while (first > 0 && fits(first - 1, last)) first--
+  return { first, last }
 }
 
-export function tabWindow(
-  tabs: readonly TabBox[],
-  available: number,
-  scroll: number,
-  keep: number | null,
-): TabWindow | null {
-  const end = tabs[tabs.length - 1]?.right ?? 0
-  if (end <= available + TAB_OVERFLOW_TOLERANCE) return null
-  const candidates: (TabWindow & { first: number })[] = []
-  tabs.forEach((tab, first) => {
-    const previous = tabs[first - 1]
-    const at = first === 0 ? 0 : tab.start - TAB_EDGE_MARGIN
-    if (first > 0 && (at <= TAB_OVERFLOW_TOLERANCE || !previous || !clear(previous, tab))) return
-    const found = windowFrom(tabs, first, at, available)
-    if (!found || (keep !== null && (keep < first || keep > found.through))) return
-    candidates.push({ scroll: at, width: found.width, first })
-  })
-  const best = candidates.sort(
-    (a, b) => Math.abs(a.scroll - scroll) - Math.abs(b.scroll - scroll) || b.width - a.width,
-  )[0]
-  if (best) return { scroll: best.scroll, width: best.width }
-  const kept = keep === null ? undefined : tabs[keep]
-  if (!kept) return null
-  const at = keep === 0 ? 0 : Math.max(0, kept.start - TAB_EDGE_MARGIN)
-  return { scroll: at, width: Math.min(available, end - at) }
+export function cappedWidths(tabs: readonly TabWidth[], active: number | null, cap: number | null) {
+  return tabs.map((tab, index) =>
+    cap === null || index === active ? tab.width : tab.width - tab.name + Math.min(tab.name, cap),
+  )
+}
+
+export function sharedCap(tabs: readonly TabWidth[], gap: number, room: number, active: number | null) {
+  const over = span(cappedWidths(tabs, active, null), gap, 0, tabs.length - 1) - room
+  if (over <= TAB_TOLERANCE) return null
+  const names = tabs
+    .filter((_, index) => index !== active)
+    .map((tab) => tab.name)
+    .sort((a, b) => b - a)
+  let sum = 0
+  for (let index = 0; index < names.length; index++) {
+    sum += names[index] ?? 0
+    const cap = (sum - over) / (index + 1)
+    if (cap >= (names[index + 1] ?? Number.NEGATIVE_INFINITY)) return Math.floor(cap)
+  }
+  return Number.NEGATIVE_INFINITY
+}
+
+export function planStrip(raw: StripSizes, budget: number, start: number): StripPlan {
+  const sizes = clampSizes(raw)
+  const fixed = fixedWidth(sizes)
+  const current = sizes.active === null ? undefined : sizes.others[sizes.active]
+  const keep = activeWidth(sizes, true)
+  const compact = sizes.pinnedFull > 0 && fixed + sizes.pinnedFull + keep > budget + TAB_TOLERANCE
+  const pinned = compact ? sizes.pinnedCompact : sizes.pinnedFull
+  const free = Math.max(0, budget - fixed - pinned)
+  const room = compact && current ? Math.min(free, keep) : free
+  const count = sizes.others.length
+  const fitted = sharedCap(sizes.others, sizes.otherGap, room, sizes.active)
+  const shrinks = fitted === null || fitted >= TAB_NAME_SHORT
+  const cap = shrinks ? fitted : TAB_NAME_SHORT
+  const widths = cappedWidths(sizes.others, sizes.active, cap)
+  const { first, last } = shrinks
+    ? { first: 0, last: count - 1 }
+    : otherRange(widths, sizes.otherGap, room, sizes.active, start)
+  let view = last < first ? 0 : span(widths, sizes.otherGap, first, last)
+  let activeCap: number | null = null
+  if (current && view > room + TAB_TOLERANCE) {
+    activeCap = Math.max(TAB_NAME_SHORT, Math.floor(current.name - (current.width - room)))
+    view = current.width - current.name + activeCap
+  }
+  return {
+    compact,
+    first,
+    last,
+    cap,
+    activeCap,
+    view,
+    width: fixed + pinned + view,
+    hidden: count - Math.max(0, last - first + 1),
+  }
+}
+
+export function stepTab(index: number, delta: number, count: number) {
+  return Math.min(Math.max(0, index + Math.sign(delta)), Math.max(0, count - 1))
+}
+
+export interface MenuWidths {
+  plain: number
+  counted: number
+}
+
+export function planWithMenu(
+  sizes: StripSizes,
+  menu: MenuWidths,
+  budgetOf: (sizes: StripSizes) => number,
+  start: number,
+): StripPlan {
+  const plain = { ...sizes, buttons: sizes.buttons + menu.plain }
+  const plan = planStrip(plain, budgetOf(plain), start)
+  if (!plan.hidden) return plan
+  const counted = { ...sizes, buttons: sizes.buttons + menu.counted }
+  return planStrip(counted, budgetOf(counted), start)
 }

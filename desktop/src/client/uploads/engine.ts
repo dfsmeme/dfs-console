@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
 import {
   ASSET_API,
   type CreateUploadBatchResponse,
@@ -11,17 +12,19 @@ import {
 import {
   backoffMs,
   type DesktopUploadAction,
+  type DesktopUploadCancelResult,
   type DesktopUploadItem,
   type DesktopUploadPhase,
   type DesktopUploadProblem,
   type DesktopUploadRef,
   type DesktopUploadReply,
+  matchesUploadSelection,
   nextChunkSize,
   UPLOAD_BATCH_LIMIT,
   UPLOAD_FIRST_CHUNK,
   UPLOAD_LEASE_MS,
   UPLOAD_MOVING_RETRY_MS,
-  type UploadTarget,
+  type UploadBatchTarget,
   uploadPriority,
 } from '@dfs/contracts/uploads'
 import { desktopUploadsCopy } from '../../copy/client/uploads.ts'
@@ -76,6 +79,7 @@ function folderOf(inputs: readonly { folderPath: string | null }[]) {
 }
 
 function sameRef(entry: QueueEntry, ref: DesktopUploadRef) {
+  if ('itemId' in ref) return entry.batchId === ref.batchId && entry.itemId === ref.itemId
   return 'batch' in ref ? entry.batchId === ref.batch : entry.itemId === ref.item
 }
 
@@ -86,9 +90,10 @@ export class UploadEngine {
   readonly #live = new Map<string, Live>()
   #active: QueueEntry | null = null
   #abort: AbortController | null = null
-  #timer: ReturnType<typeof setTimeout> | null = null
+  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>()
   #pausedTimer: ReturnType<typeof setInterval> | null = null
   #hashing: Promise<void> | null = null
+  #registering = Promise.resolve()
   #attempts = 0
   #chunk = UPLOAD_FIRST_CHUNK
   #lastProgress = 0
@@ -126,15 +131,18 @@ export class UploadEngine {
   stop() {
     this.#stopped = true
     this.#abort?.abort()
-    if (this.#timer) clearTimeout(this.#timer)
+    this.#clearTimers()
     if (this.#pausedTimer) clearInterval(this.#pausedTimer)
-    this.#timer = null
     this.#pausedTimer = null
   }
 
+  #clearTimers() {
+    for (const timer of this.#timers.values()) clearTimeout(timer)
+    this.#timers.clear()
+  }
+
   wake() {
-    if (this.#timer) clearTimeout(this.#timer)
-    this.#timer = null
+    this.#clearTimers()
     for (const [id, live] of this.#live) {
       if (live.phase === 'retrying' || live.phase === 'waiting') this.#live.set(id, { ...live, phase: 'pending' })
     }
@@ -181,22 +189,49 @@ export class UploadEngine {
       throw new NetworkError((error as Error).message)
     }
     this.lastResponseAt = this.#now()
+    if (res.status === 503 && !this.#stopped) await this.#ensureAssets()
     if (!res.ok) throw new NetworkError(copyOf(desktopUploadsCopy).serverStatus(res.status))
     return (await res.json()) as T
   }
 
-  #json<T>(path: string, method: string, body?: unknown) {
+  #json<T>(path: string, method: string, body?: unknown, signal?: AbortSignal) {
     return this.#request<T>(path, {
       method,
+      signal,
       ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     })
   }
 
   async #ensureAssets() {
-    await this.#options.http.request('/api/plugins/assets/open', { method: 'POST' }).catch(() => null)
+    const http = this.#options.http
+    const open = await http.request('/api/plugins/assets/open', { method: 'POST' }).catch(() => null)
+    if (!open?.ok) return
+    const plugin = (await open.json()) as { state: string }
+    if (plugin.state !== 'starting') return
+    const deadline = Date.now() + 15000
+    while (!this.#stopped && Date.now() < deadline) {
+      await sleep(250)
+      const response = await http.request('/api/plugins')
+      if (!response.ok) return
+      const statuses = (await response.json()) as { pluginId: string; state: string }[]
+      if (statuses.find((entry) => entry.pluginId === 'assets')?.state !== 'starting') return
+    }
   }
 
-  async add(inputs: UploadInput[], target: UploadTarget, pageIndexes: number[]): Promise<DesktopUploadReply> {
+  add(inputs: UploadInput[], target: UploadBatchTarget, pageIndexes: number[]) {
+    const registration = this.#registering.then(() => this.#register(inputs, target, pageIndexes))
+    this.#registering = registration.then(
+      () => {},
+      () => {},
+    )
+    return registration
+  }
+
+  async #register(
+    inputs: UploadInput[],
+    target: UploadBatchTarget,
+    pageIndexes: number[],
+  ): Promise<DesktopUploadReply> {
     const items = await Promise.all(
       inputs.map(async (input, index) => {
         const source = input.path ?? (input.spool ? this.#options.store.spoolPath(input.spool) : null)
@@ -222,6 +257,8 @@ export class UploadEngine {
       items: body.slice(0, UPLOAD_BATCH_LIMIT),
     })
     if (!created.ok) return { ok: false, error: created.error }
+    if (target.kind === 'thread-selection' && !matchesUploadSelection(target, created))
+      return { ok: false, error: copyOf(desktopUploadsCopy).selectionMismatch }
     const batchId = created.batch.id
     const sessions: UploadSession[] = [...created.items]
     for (let start = UPLOAD_BATCH_LIMIT; start < body.length; start += UPLOAD_BATCH_LIMIT) {
@@ -233,17 +270,20 @@ export class UploadEngine {
     }
     const page = new Set(pageIndexes)
     const priority = uploadPriority(target)
+    const retired = new Set(inputs.flatMap((input) => (input.spool ? [input.spool] : [])))
     sessions.forEach((session, index) => {
       const item = items[index]
-      if (!item || page.has(index) || session.state === 'done' || session.state === 'failed') {
-        if (item?.input.spool) this.#options.store.dropSpool(item.input.spool)
-        return
+      if (!item || session.batchId !== batchId) return
+      const previous = this.#entries.find((entry) => entry.itemId === session.id)
+      if (previous) {
+        this.#detach(previous)
+        if (previous.spool) retired.add(previous.spool)
       }
+      if (session.state === 'done' || session.state === 'failed') return
       if (!item.identity || !item.source) {
         page.add(index)
         return
       }
-      if (this.#entries.some((entry) => entry.itemId === session.id)) return
       this.#entries.push({
         itemId: session.id,
         batchId,
@@ -263,6 +303,8 @@ export class UploadEngine {
       })
     })
     this.#save()
+    for (const spool of this.spools()) retired.delete(spool)
+    for (const spool of retired) this.#options.store.dropSpool(spool)
     this.#pump()
     return { ok: true, batchId, itemIds: sessions.map((session) => session.id), pageIndexes: [...page] }
   }
@@ -271,10 +313,16 @@ export class UploadEngine {
     return entry.path ?? (entry.spool ? this.#options.store.spoolPath(entry.spool) : null)
   }
 
-  #drop(entry: QueueEntry) {
+  #detach(entry: QueueEntry) {
     if (this.#active === entry) this.#abort?.abort()
+    clearTimeout(this.#timers.get(entry.itemId))
+    this.#timers.delete(entry.itemId)
     this.#entries = this.#entries.filter((candidate) => candidate !== entry)
     this.#live.delete(entry.itemId)
+  }
+
+  #drop(entry: QueueEntry) {
+    this.#detach(entry)
     if (entry.spool) this.#options.store.dropSpool(entry.spool)
   }
 
@@ -286,14 +334,30 @@ export class UploadEngine {
     this.#live.delete(entry.itemId)
   }
 
-  async act(action: DesktopUploadAction, ref: DesktopUploadRef) {
+  async act(action: DesktopUploadAction, ref: DesktopUploadRef): Promise<DesktopUploadCancelResult | undefined> {
     const targets = this.#entries.filter((entry) => sameRef(entry, ref))
-    const batch = 'batch' in ref
     if (action === 'cancel') {
-      for (const entry of targets) this.#drop(entry)
-      if (batch) await this.#json(ASSET_API.uploadBatch(ref.batch, 'cancel'), 'POST').catch(() => {})
-      else await this.#request(ASSET_API.upload(ref.item), { method: 'DELETE' }).catch(() => {})
-    } else if (action === 'pause') {
+      if ('item' in ref) return 'unsupported'
+      if (targets.length) {
+        for (const entry of targets) this.#drop(entry)
+        this.#attempts = 0
+        this.#save()
+        this.#pump()
+      }
+      if ('batch' in ref) {
+        await this.#json(ASSET_API.uploadBatch(ref.batch, 'cancel'), 'POST').catch(() => {})
+        return
+      }
+      const reply = await this.#request<{ ok: boolean; cancelled: boolean }>(
+        ASSET_API.uploadBatchItem(ref.batchId, ref.itemId),
+        { method: 'DELETE' },
+      ).catch(() => null)
+      if (reply?.ok === true && typeof reply.cancelled === 'boolean')
+        return reply.cancelled ? 'cancelled' : 'not-in-batch'
+      return targets.length ? 'local-only' : 'failed'
+    }
+    if ('itemId' in ref) return
+    if (action === 'pause') {
       for (const entry of targets) if (entry.state === 'queued') entry.state = 'paused'
       if (this.#active && targets.includes(this.#active)) this.#abort?.abort()
       await this.#post(ref, 'pause')
@@ -360,7 +424,7 @@ export class UploadEngine {
     return 'matched' as const
   }
 
-  async #post(ref: DesktopUploadRef, action: 'pause' | 'resume' | 'retry') {
+  async #post(ref: Exclude<DesktopUploadRef, { itemId: string }>, action: 'pause' | 'resume' | 'retry') {
     const path = 'batch' in ref ? ASSET_API.uploadBatch(ref.batch, action) : ASSET_API.uploadAction(ref.item, action)
     await this.#json(path, 'POST').catch(() => {})
   }
@@ -386,16 +450,18 @@ export class UploadEngine {
   }
 
   async #refreshPaused() {
+    const paused = new Set(this.#entries.filter((entry) => entry.state === 'paused'))
     const body = await this.#json<UploadBatchesResponse>(ASSET_API.uploadBatches, 'GET').catch(() => null)
     if (!body) return
     const batches = new Map(body.batches.map((batch) => [batch.id, batch]))
     let changed = false
-    for (const entry of [...this.#entries]) {
+    for (const entry of this.#entries) {
+      if (!paused.has(entry) || entry.state !== 'paused') continue
       const batch = batches.get(entry.batchId)
       if (!batch) {
         this.#drop(entry)
         changed = true
-      } else if (entry.state === 'paused' && batch.counts.paused === 0) {
+      } else if (batch.counts.paused === 0) {
         entry.state = 'queued'
         changed = true
       }
@@ -418,6 +484,8 @@ export class UploadEngine {
 
   #pump() {
     if (this.#stopped || this.#active) return
+    if (this.#entries.some((entry) => entry.state === 'queued' && this.#live.get(entry.itemId)?.phase === 'retrying'))
+      return
     const next = this.#next()
     if (!next) return
     this.#active = next
@@ -431,13 +499,17 @@ export class UploadEngine {
   }
 
   #later(entry: QueueEntry, phase: 'retrying' | 'waiting', ms: number, problem: DesktopUploadProblem) {
+    if (this.#stopped) return
     this.#setLive(entry, { phase, problem, speed: null })
-    if (this.#timer) clearTimeout(this.#timer)
-    this.#timer = setTimeout(() => {
-      this.#timer = null
-      this.#setLive(entry, { phase: 'pending', problem: null })
-      this.#pump()
-    }, ms)
+    clearTimeout(this.#timers.get(entry.itemId))
+    this.#timers.set(
+      entry.itemId,
+      setTimeout(() => {
+        this.#timers.delete(entry.itemId)
+        this.#setLive(entry, { phase: 'pending', problem: null })
+        this.#pump()
+      }, ms),
+    )
   }
 
   #prehash(after: QueueEntry) {
@@ -464,21 +536,21 @@ export class UploadEngine {
       this.#setLive(entry, { phase: 'reading', problem: null })
       this.#options.onChange()
       const problem = await checkFile(source, entry.identity, entry.sample)
+      if (signal.aborted) return
       if (problem === 'busy') return this.#later(entry, 'waiting', BUSY_RETRY_MS, 'busy')
       if (problem) return this.#fail(entry, problem)
       if (!entry.sha256) {
         if (this.#hashing) await this.#hashing
         if (!entry.sha256) entry.sha256 = await hashFile(source, signal)
-        const checked = await this.#json<{ session: UploadSession | null }>(
-          ASSET_API.uploadAction(entry.itemId, 'precheck'),
-          'POST',
-          { sha256: entry.sha256 },
-        )
-        if (!checked.session) return this.#drop(entry)
-        if (checked.session.state === 'done') return this.#drop(entry)
       }
-      const current = await this.#json<{ session: UploadSession | null }>(ASSET_API.upload(entry.itemId), 'GET')
-      const session = current.session
+      if (signal.aborted) return
+      const { session } = await this.#json<{ session: UploadSession | null }>(
+        ASSET_API.uploadAction(entry.itemId, 'precheck'),
+        'POST',
+        { sha256: entry.sha256 },
+        signal,
+      )
+      if (signal.aborted) return
       if (!session || session.state === 'done') return this.#drop(entry)
       if (session.state === 'paused') {
         entry.state = 'paused'
@@ -491,11 +563,13 @@ export class UploadEngine {
       for (;;) {
         if (signal.aborted) return
         const again = await checkFile(source, entry.identity, null)
+        if (signal.aborted) return
         if (again === 'busy') return this.#later(entry, 'waiting', BUSY_RETRY_MS, 'busy')
         if (again) return this.#fail(entry, again)
         const length = Math.min(this.#chunk, entry.size - offset)
         const started = this.#now()
         const body = await this.#patch(entry, source, offset, length, signal)
+        if (signal.aborted) return
         this.#attempts = 0
         if (body.ok) {
           this.#chunk = nextChunkSize(length, this.#now() - started)
@@ -561,7 +635,7 @@ export class UploadEngine {
         sent += bytesRead
         controller.enqueue(piece.subarray(0, bytesRead))
         const now = this.#now()
-        if (now - this.#lastProgress >= PROGRESS_MS || sent >= length) {
+        if (!signal.aborted && (now - this.#lastProgress >= PROGRESS_MS || sent >= length)) {
           this.#lastProgress = now
           const seconds = (now - started) / 1000
           this.#setLive(entry, { sent: offset + sent, speed: seconds > 0.5 ? sent / seconds : null })

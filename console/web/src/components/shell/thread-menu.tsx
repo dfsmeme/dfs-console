@@ -41,6 +41,7 @@ import {
 } from '@/components/item-menu'
 import { api } from '@/lib/api'
 import { dropConversation, type KeptDraft, renewDraft } from '@/lib/deck'
+import { useDraftAccess } from '@/lib/projects'
 import { reviewScope } from '@/lib/review-store'
 import { navigate } from '@/lib/router'
 import { draftPath, threadPath } from '@/lib/routes'
@@ -212,16 +213,18 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
   const thread = target.kind === 'thread' ? (deps.threads?.find((item) => item.id === target.threadId) ?? null) : null
   const draft =
     target.kind === 'draft' ? (deps.drafts.find((item) => item.projectId === target.projectId) ?? null) : null
-  if (!thread && !draft) return null
+  const projectId = thread?.projectId ?? draft?.projectId ?? null
+  const access = useDraftAccess(projectId)
+  if (!projectId) return null
   const groups = thread
     ? threadMenuModel(thread, busyChildTitles(deps.threads, thread.id), {
         filtered: deps.filter === thread.projectId,
+        canStart: !!access.grant,
         canUnseen: canMarkUnseen(thread),
         canDismiss: thread.parentId === null && isFailed(thread),
       })
     : draftMenuModel()
   const title = thread ? shortTitle(thread.title) : DRAFT_LABEL()
-  const projectId = thread?.projectId ?? draft?.projectId ?? ''
 
   const run = (action: ThreadMenuAction) => {
     switch (action) {
@@ -256,6 +259,7 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
         deps.onFilter(projectId)
         return
       case 'new-thread':
+        if (!access.current()) return
         closeDrawer()
         showChat(true)
         navigate(draftPath(projectId))

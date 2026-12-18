@@ -1,10 +1,13 @@
+import { isIPv4 } from 'node:net'
 import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SOURCE_BUILD } from '../shared/edition.ts'
 import type { LegacyDirs } from './home.ts'
 
 export interface ConsoleConfig {
-  host: '127.0.0.1'
+  host: string
+  isolated: boolean
   port: number
   home: string
   dataDir: string
@@ -46,14 +49,42 @@ function pluginManifestsFrom(env: Env) {
 export const DEV_ENV = 'DFS_CONSOLE_DEV'
 const LEGACY_PLUGIN_DEV_ENV = 'DFS_CONSOLE_PLUGIN_DEV'
 
+export function testCodexHomeFrom(env: Env) {
+  const path = env.DFS_CONSOLE_TEST_CODEX_HOME
+  if (path === undefined) return undefined
+  if (SOURCE_BUILD) return path
+  console.warn('DFS_CONSOLE_TEST_CODEX_HOME is ignored in packaged builds')
+  return undefined
+}
+
 export function devModeFrom(env: Env) {
   return env[DEV_ENV] === '1' || env[LEGACY_PLUGIN_DEV_ENV] === '1'
 }
 
 export function loadConfig(env: Env = process.env): ConsoleConfig {
   const home = homeFrom(env)
+  const host = SOURCE_BUILD && process.platform === 'linux' ? env.DFS_CONSOLE_ISOLATED_HOST : undefined
+  if (
+    host !== undefined &&
+    (env.DFS_CONSOLE_DEV !== '1' ||
+      !isIPv4(host) ||
+      !host.startsWith('127.') ||
+      host === '127.0.0.1' ||
+      !home.startsWith(`/tmp/dfs-isolated-${process.getuid?.()}/`) ||
+      !home.endsWith('/data') ||
+      env.HOME !== join(home, '..', 'home') ||
+      env.DFS_CONSOLE_PROJECTS_DIR !== join(home, '..', 'projects') ||
+      env.DFS_CONSOLE_TEST_CODEX_HOME !== undefined ||
+      !Number.isInteger(Number(env.PORT)) ||
+      Number(env.PORT) < 1024 ||
+      Number(env.PORT) > 65535 ||
+      env.DFS_CONSOLE_TAILSCALE !== 'off')
+  ) {
+    throw new Error('Invalid isolated console configuration')
+  }
   return {
-    host: '127.0.0.1',
+    host: host ?? '127.0.0.1',
+    isolated: host !== undefined,
     port: Number(env.PORT ?? 9010),
     home,
     dataDir: home,

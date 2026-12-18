@@ -28,7 +28,7 @@ export const TimeRuler = memo(function TimeRuler({
     marks.push(
       <div
         key={index}
-        className="absolute top-0 h-full border-l pl-1 font-mono text-[10px] leading-[20px] text-muted-foreground"
+        className="absolute top-0 h-full border-l pl-1 text-xs leading-[20px] text-muted-foreground tabular-nums"
         style={{ left: frame * pixelsPerFrame }}
       >
         {label}

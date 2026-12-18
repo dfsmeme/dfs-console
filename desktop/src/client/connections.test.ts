@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -104,6 +104,21 @@ describe('连接列表', () => {
     })
     expect(await rotating.session(a.id)).toBe('s1')
     expect(encrypted).toBe(1)
+  })
+
+  it('更新密文写入失败后，记录错误也不会覆盖原登录', async () => {
+    const file = storeFile()
+    const store = new ConnectionStore(file, cipher)
+    const { id } = await store.add({ name: 'A', origin: 'https://desk.invalid', deviceId: 'd1', session: 's1' })
+    const rotating = new ConnectionStore(file, {
+      encrypt: async () => Buffer.from('replacement'),
+      decrypt: async (data) => ({ ...(await cipher.decrypt(data)), shouldReEncrypt: true }),
+    })
+    mkdirSync(`${file}.tmp`)
+    expect(await rotating.session(id)).toBeNull()
+    rmSync(`${file}.tmp`, { recursive: true })
+    rotating.failed(id, '读取失败')
+    expect(await new ConnectionStore(file, cipher).session(id)).toBe('s1')
   })
 
   it('文件坏了当空列表', () => {

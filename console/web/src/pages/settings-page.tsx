@@ -14,6 +14,7 @@ import {
   HardDrive,
   Info,
   ListChecks,
+  MonitorSmartphone,
   RotateCw,
   ScrollText,
   Settings2,
@@ -28,8 +29,10 @@ import { AgentInstructionsPanel } from '@/components/settings/agent-instructions
 import { DeclaredSettingsPanel } from '@/components/settings/declared-settings'
 import { DevicesSettingsPanel } from '@/components/settings/devices-settings'
 import { GeneralSettingsPanel } from '@/components/settings/general-settings'
+import { LocalServiceSettingsPanel, LocalServiceStoppedScreen } from '@/components/settings/local-service-settings'
 import { OnboardingSettingsPanel } from '@/components/settings/onboarding-settings'
 import { ProviderNavLeading, ProviderSettingsPanel } from '@/components/settings/provider-settings'
+import { RemoteSettingsPanel } from '@/components/settings/remote-settings'
 import { SettingsPageContainer } from '@/components/settings/settings-layout'
 import { StorageSettingsPanel } from '@/components/settings/storage-settings'
 import { UpdateSettingsPanel } from '@/components/settings/update-settings'
@@ -38,6 +41,7 @@ import { ContentPage, type Crumb } from '@/components/shell/content-header'
 import { type DeviceList, useDevices } from '@/lib/devices'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
+import { type LocalServiceState, useLocalService } from '@/lib/local-service'
 import { providerPreferences, useProviders } from '@/lib/providers'
 import { Link, navigate, useMediaQuery, usePathname } from '@/lib/router'
 import { reloadSettings, useSettings } from '@/lib/settings'
@@ -66,6 +70,7 @@ const SECTION_ICONS = {
   onboarding: ListChecks,
   storage: HardDrive,
   devices: Smartphone,
+  remote: MonitorSmartphone,
   about: Info,
   'agent-instructions': ScrollText,
   updates: Sparkles,
@@ -258,11 +263,15 @@ function Panel({
   section,
   snapshot,
   devices,
+  localService,
 }: {
   section: SettingsSectionEntry
   snapshot: SettingsSnapshot | null
   devices: DeviceList
+  localService: LocalServiceState
 }) {
+  if (section.panel === 'local-service') return <LocalServiceSettingsPanel service={localService} />
+  if (section.panel === 'remote') return <RemoteSettingsPanel />
   if (section.panel === 'devices') return <DevicesSettingsPanel list={devices} snapshot={snapshot} />
   if (section.panel === 'storage') return <StorageSettingsPanel />
   if (section.panel === 'onboarding') return <OnboardingSettingsPanel />
@@ -300,6 +309,10 @@ export function SettingsPage() {
     storageReady: Boolean(storage.status),
     storageError: storage.error,
   })
+  const localService = useLocalService(
+    snapshot?.canManageLocalService === true,
+    state.kind === 'ready' && state.section.panel === 'local-service',
+  )
 
   useLayoutEffect(() => {
     if (section === PROVIDERS_SECTION) navigate(settingsPath(providerSectionId(PROVIDER_IDS[0])), { replace: true })
@@ -325,9 +338,16 @@ export function SettingsPage() {
       <LoadingArea title={copy.loading} className="h-full" data-settings-loading />
     ) : (
       <SettingsPageContainer
-        wide={state.kind === 'ready' && (state.section.panel === 'about' || state.section.panel === 'updates')}
+        wide={
+          state.kind === 'ready' &&
+          (state.section.panel === 'about' ||
+            state.section.panel === 'updates' ||
+            state.section.panel === 'local-service')
+        }
       >
-        {state.kind === 'ready' ? <Panel section={state.section} snapshot={snapshot} devices={devices} /> : null}
+        {state.kind === 'ready' ? (
+          <Panel section={state.section} snapshot={snapshot} devices={devices} localService={localService} />
+        ) : null}
         {missing ? <p className="text-muted-foreground">{copy.noSection}</p> : null}
       </SettingsPageContainer>
     )
@@ -375,6 +395,12 @@ export function SettingsPage() {
           {content}
         </ContentPage>
       )}
+      {localService.stopped && localService.view ? (
+        <LocalServiceStoppedScreen
+          platform={localService.view.platform}
+          interrupted={localService.stopped.interrupted}
+        />
+      ) : null}
     </ContentFrame>
   )
 }

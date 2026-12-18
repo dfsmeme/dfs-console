@@ -1,3 +1,4 @@
+import type { Duplex } from 'node:stream'
 import type { Language } from '@dfs/contracts'
 import {
   type ConsoleToDesktop,
@@ -7,16 +8,9 @@ import {
   type UpdateMode,
   type UpdateState,
 } from '@dfs/contracts/desktop'
+import { windowStream } from '@dfs/contracts/local-control'
 
 type Env = Record<string, string | undefined>
-
-export interface DesktopPort {
-  send(message: ConsoleToDesktop): void
-  onMessage(listener: (message: unknown) => void): void
-  onDisconnect(listener: () => void): void
-}
-
-type IpcProcess = Pick<NodeJS.Process, 'send' | 'connected' | 'on' | 'once'>
 
 export interface BusyCounts {
   running: number
@@ -29,23 +23,38 @@ export function takeDesktopFlag(env: Env) {
   return desktop
 }
 
-export function processPort(proc: IpcProcess = process): DesktopPort | null {
-  const send = proc.send?.bind(proc)
-  if (!send) return null
-  return {
-    send: (message) => {
-      if (proc.connected) send(message)
-    },
-    onMessage: (listener) => {
-      proc.on('message', listener)
-    },
-    onDisconnect: (listener) => {
-      if (!proc.connected) {
-        queueMicrotask(listener)
-        return
-      }
-      proc.once('disconnect', listener)
-    },
+export interface DesktopPort {
+  send(message: ConsoleToDesktop): void
+  onMessage(listener: (message: unknown) => void): void
+  onDisconnect(listener: () => void): void
+}
+
+export class WindowPort implements DesktopPort {
+  #stream: ReturnType<typeof windowStream> | null = null
+  #receive: (message: unknown) => void = () => {}
+  #disconnect: () => void = () => {}
+
+  attach(stream: Duplex) {
+    this.#stream?.close()
+    const port = windowStream(stream, this.#receive, () => {
+      if (this.#stream !== port) return
+      this.#stream = null
+      this.#disconnect()
+    })
+    this.#stream = port
+  }
+
+  send(message: ConsoleToDesktop) {
+    this.#stream?.send(message)
+  }
+  onMessage(listener: (message: unknown) => void) {
+    this.#receive = listener
+  }
+  onDisconnect(listener: () => void) {
+    this.#disconnect = listener
+  }
+  close() {
+    this.#stream?.close()
   }
 }
 
@@ -55,11 +64,13 @@ export class DesktopChannel {
   #update: UpdateState | null = null
   #idle: (() => Promise<IdleReason[]>) | null = null
 
-  constructor(port: DesktopPort, options: { issueCode: () => string }) {
+  constructor(port: DesktopPort) {
     this.#port = port
+    port.onDisconnect(() => {
+      this.#update = null
+    })
     port.onMessage((message) => {
       if (!isDesktopMessage(message)) return
-      if (message.type === 'pair') port.send({ type: 'pair', code: options.issueCode() })
       if (message.type === 'update') this.#update = message.state
       if (message.type === 'idle-query') void this.#answerIdle(message.id)
     })
@@ -104,11 +115,8 @@ export class DesktopChannel {
   }
 
   ready(origin: string) {
+    this.#lastBusy = ''
     this.#port.send({ type: 'ready', origin })
-  }
-
-  locked(message: string) {
-    this.#port.send({ type: 'locked', message })
   }
 
   busy(counts: BusyCounts) {

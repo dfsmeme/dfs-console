@@ -230,6 +230,72 @@ describe('会话的事件流', () => {
     ).toBe(400)
   })
 
+  it('接口、脚本建会话、改设置不带 remember 时不改新会话的默认；输入框带 remember 才记', async () => {
+    const defaults = async () =>
+      ((await (await fetch(`${c.origin}/api/providers`, { headers: { cookie } })).json()) as { defaults: unknown })
+        .defaults
+    await post('/api/providers/defaults', {
+      provider: 'claude',
+      model: 'opus',
+      permissionMode: 'auto',
+      effort: 'xhigh',
+    })
+    const chosen = await defaults()
+    const projectId = c.projects.add(makeVideoRepo(c.root, '006_test')).id
+    const created = await post(`/api/projects/${projectId}/threads`, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'supervised',
+      effort: 'low',
+      text: '迁移用',
+    })
+    expect(created.status).toBe(200)
+    const thread = (await created.json()) as ThreadSummary
+    expect(thread).toMatchObject({ model: 'haiku', permissionMode: 'supervised', effort: 'low' })
+    const notRemembered = await post(`/api/projects/${projectId}/threads`, {
+      provider: 'claude',
+      model: 'sonnet',
+      permissionMode: 'full-access',
+      effort: null,
+      remember: false,
+      text: '另一个',
+    })
+    expect(notRemembered.status).toBe(200)
+    expect(await defaults()).toEqual(chosen)
+
+    const changed = await post(`/api/threads/${thread.id}/settings`, {
+      model: 'sonnet',
+      permissionMode: 'full-access',
+      effort: 'high',
+    })
+    expect(await changed.json()).toMatchObject({ model: 'sonnet', permissionMode: 'full-access', effort: 'high' })
+    expect(await defaults()).toEqual(chosen)
+    expect((await post(`/api/threads/${thread.id}/settings`, { remember: true })).status).toBe(400)
+    expect(await defaults()).toEqual(chosen)
+
+    await post(`/api/threads/${thread.id}/settings`, { permissionMode: 'supervised', effort: 'medium', remember: true })
+    expect(await defaults()).toEqual({
+      provider: 'claude',
+      permissionMode: 'supervised',
+      models: { claude: 'sonnet' },
+      efforts: { claude: 'medium' },
+    })
+    await post(`/api/projects/${projectId}/threads`, {
+      provider: 'claude',
+      model: 'haiku',
+      permissionMode: 'auto',
+      effort: 'low',
+      remember: true,
+      text: '输入框建的',
+    })
+    expect(await defaults()).toEqual({
+      provider: 'claude',
+      permissionMode: 'auto',
+      models: { claude: 'haiku' },
+      efforts: { claude: 'low' },
+    })
+  })
+
   it('列出 provider 的状态和新会话的默认选择', async () => {
     const res = await fetch(`${c.origin}/api/providers`, { headers: { cookie } })
     expect(await res.json()).toMatchObject({

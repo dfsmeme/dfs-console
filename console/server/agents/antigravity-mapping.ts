@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { copyOf } from '@dfs/contracts'
 import type {
   AgentFailure,
@@ -58,6 +59,11 @@ export function agyVersionTooOld(version: string | null) {
 const EFFORT_SUFFIX = new RegExp(`^(.+)-(${EFFORT_ORDER.join('|')})$`)
 const EFFORT_NAME = /^(.+?)\s*\([^)]*\)$/
 
+export function agyVariant(id: string) {
+  const match = EFFORT_SUFFIX.exec(id)
+  return { family: match?.[1] ?? id, effort: match?.[2] ?? null }
+}
+
 export function agyModels(output: string): ModelOption[] {
   const families = new Map<string, ModelOption>()
   for (const line of output.split('\n')) {
@@ -65,9 +71,7 @@ export function agyModels(output: string): ModelOption[] {
     const id = rawId?.trim() ?? ''
     if (!id || /\s/.test(id) || !rest.length) continue
     const name = rest.join('\t').trim() || id
-    const match = EFFORT_SUFFIX.exec(id)
-    const family = match?.[1] ?? id
-    const effort = match?.[2] ?? null
+    const { family, effort } = agyVariant(id)
     const known = families.get(family)
     const option: ModelOption = known ?? {
       id: family,
@@ -107,11 +111,23 @@ export function agyToolStatus(value: unknown): ItemStatus {
   return 'running'
 }
 
+const AGY_SERVER_SUFFIX = /_[0-9a-f]{6,16}$/
+const AGY_TOOL_SUFFIX = /^[0-9a-f]{6,16}_/
+
+export function agyServerName(name: string, servers: readonly string[]) {
+  if (servers.includes(name)) return name
+  const base = name.replace(AGY_SERVER_SUFFIX, '')
+  return servers.includes(base) ? base : name
+}
+
 export function agyMcpTool(name: string, servers: readonly string[]) {
   const server = [...servers]
     .sort((a, b) => b.length - a.length)
     .find((candidate) => name.startsWith(`mcp_${candidate}_`))
-  return server ? { server, tool: name.slice(`mcp_${server}_`.length) } : null
+  if (!server) return null
+  const rest = name.slice(`mcp_${server}_`.length)
+  const suffix = rest.match(AGY_TOOL_SUFFIX)?.[0]
+  return { server, tool: suffix && rest.length > suffix.length ? rest.slice(suffix.length) : rest }
 }
 
 function toolArgs(update: Fields) {
@@ -138,7 +154,67 @@ export function agyMcpCall(update: Fields, servers: readonly string[]): AgyMcpCa
   const server = text(raw.ServerName)
   const tool = text(raw.ToolName) || (title.startsWith(MCP_TITLE) ? title.slice(MCP_TITLE.length).trim() : '')
   if (!server || !tool || (name !== AGY_MCP_CALL && !title.startsWith(MCP_TITLE))) return null
-  return { server, tool, args: fields(raw.Arguments) }
+  return { server: agyServerName(server, servers), tool, args: fields(raw.Arguments) }
+}
+
+export interface AgyToolUpdate {
+  data: Fields
+  conflict: boolean
+}
+
+function disagree(a: Fields, b: Fields) {
+  return Object.keys(b).some((key) => Object.hasOwn(a, key) && !isDeepStrictEqual(a[key], b[key]))
+}
+
+export function mergeAgyTool(previous: AgyToolUpdate | undefined, update: Fields): AgyToolUpdate {
+  const before = previous?.data ?? {}
+  const data = { ...before, ...update }
+  const name = text(data.name)
+  const title = text(data.title)
+  const changedName = Boolean(before.name && update.name && before.name !== update.name)
+  if (previous?.conflict || changedName) return { data: update, conflict: true }
+  if (name && name !== AGY_MCP_CALL && !name.startsWith('mcp_') && !title.startsWith(MCP_TITLE)) {
+    return { data, conflict: false }
+  }
+  let input: Fields = {}
+  let args: Fields = {}
+  for (const source of [before.rawInput, before.args, update.args, update.rawInput]) {
+    if (source == null) continue
+    if (fields(source) !== source) return { data: update, conflict: true }
+    const { Arguments: nested, toolSummary, ...rest } = fields(source)
+    if (nested !== undefined && fields(nested) !== nested) return { data: update, conflict: true }
+    if (disagree(input, rest) || disagree(args, fields(nested))) return { data: update, conflict: true }
+    input = { ...input, ...rest }
+    if (toolSummary !== undefined) input.toolSummary = toolSummary
+    if (nested !== undefined) {
+      args = { ...args, ...fields(nested) }
+      input.Arguments = args
+    }
+  }
+  const titled = title.startsWith(MCP_TITLE) ? title.slice(MCP_TITLE.length).trim() : ''
+  const previousTitle = text(before.title)
+  const conflict = Boolean(
+    (titled && input.ToolName && titled !== input.ToolName) ||
+      (titled && previousTitle.startsWith(MCP_TITLE) && previousTitle.slice(MCP_TITLE.length).trim() !== titled) ||
+      (name && name !== AGY_MCP_CALL && (input.ServerName || input.ToolName)) ||
+      (name && input.CommandLine !== undefined) ||
+      (name.startsWith('mcp_') && title.startsWith('Run mcp_') && title !== `Run ${name}`),
+  )
+  return { data: { ...data, rawInput: input }, conflict }
+}
+
+export function agyRegisteredTool(update: Fields, servers: readonly string[]) {
+  const call = agyMcpCall(update, servers)
+  if (!call?.tool || !servers.includes(call.server)) return null
+  const name = text(update.name)
+  if (name === `mcp_${call.server}_${call.tool}`) {
+    if (servers.some((other) => other !== call.server && name.startsWith(`mcp_${other}_`))) return null
+    const title = text(update.title)
+    if (title.startsWith(MCP_TITLE) && title.slice(MCP_TITLE.length).trim() !== call.tool) return null
+    return call
+  }
+  const input = toolArgs(update)
+  return update.name === AGY_MCP_CALL && input.ServerName === call.server && input.ToolName === call.tool ? call : null
 }
 
 export type AgyReadOutput = (path: string) => string | null
@@ -298,11 +374,6 @@ export function agyToolItem(
     output: status === 'running' ? '' : toolOutput(update, readOutput),
     status,
   }
-}
-
-export function agyOwnsToolCall(toolCall: Fields, servers: readonly string[]) {
-  const mcp = agyMcpCall(toolCall, servers)
-  return mcp !== null && servers.includes(mcp.server)
 }
 
 export function agyIsQuestionPermission(params: Fields) {
@@ -501,10 +572,14 @@ export function agyConfigOptions(response: unknown) {
 }
 
 export function agyConfigValues(options: readonly Fields[], id: string) {
-  const option = options.find((candidate) => candidate.id === id || candidate.category === id)
-  const values = Array.isArray(option?.options) ? (option.options as Fields[]) : []
+  const matches = options.filter((candidate) => candidate.id === id || candidate.category === id)
+  const currents = new Set(matches.map((entry) => text(entry.currentValue) || null))
+  const [current = null] = currents
+  const conflicting = currents.size > 1
+  const values = Array.isArray(matches[0]?.options) ? (matches[0].options as Fields[]) : []
   return {
-    current: text(option?.currentValue) || null,
+    current: conflicting ? null : current,
+    conflicting,
     values: values.flatMap((entry) =>
       Array.isArray(entry.options)
         ? (entry.options as Fields[]).map((inner) => text(inner.value))

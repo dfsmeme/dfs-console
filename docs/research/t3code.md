@@ -9,6 +9,8 @@
 
 ## 远程连接
 
+2026-12-17 核对至 `10279db9a`。T3 Connect 的一小时会话由中继重新签发，转直连配对时把配对码绑到会话密钥。机器间的连接和 Codex 的登录仍各自管理，工作台联调不经中继。
+
 | 方式 | 怎么到达 | 谁能进 |
 |---|---|---|
 | 局域网、Tailscale | 直连地址；Tailscale 用 `tailscale serve` 提供 HTTPS | 一次性配对链接（可扫二维码），换成这台设备的会话 |
@@ -19,7 +21,13 @@
 - 后台服务监听所有 IPv4，但只接受回环、内网、tailnet 地址来的连接
 - T3 Connect 要运营托管服务（账号、中继、隧道、DNS，Cloudflare 按隧道计费），免费额度是每个账号 3 台机器
 
+### 桌面开发界面
+
+查于 2026-12-17，提交 `10279db9a`（`docs/internals/04_environment-auth.md`）。只有本机原生选择器能指定开发来源。Vite 的签名密钥放在可访问的目录外，桌面端固定来源和公钥，重连时验证同一把钥匙。页面能请求恢复内置界面，不能另选来源。工作台的开发客户端（0214）也把选来源留给本机，验证复用联调分发，不给远端工作台开发控制接口。
+
 ## 接入 agent
+
+2026-12-18 核对至 `24fd6198`。Codex 更新前关闭闲置助手进程，避免 Windows 锁住程序文件。已替换的实例不再更新当前状态。登录、配对和远程接法未变。
 
 | agent | 接法 | 登录 |
 |---|---|---|
@@ -37,6 +45,7 @@
 
 查于 2026-12-05：T3 Code 2fe9f9329（`apps/server/src/provider/Antigravity*.ts`、`antigravity*.ts`、`acp/`），Orca 12a0020de4f（`src/main/acp/acp-dialects/antigravity-dialect.ts`，源码在 `references/orca/`，同样只读）。
 
+- 2026-12-17 核对 [T3 Code 6a3ccbdd 的 AntigravityDriver](https://github.com/pingdotgg/t3code/blob/6a3ccbdd30c182fde297903dc183eff2f97605f2/apps/server/src/provider/Drivers/AntigravityDriver.ts)。被动健康检查不开 ACP 会话，只缓存检查版本和 ACP 帮助。主动刷新模型时 `refreshModels` 启动一次性的运行时，`publishCatalog` 读取会话配置并切换模型查推理强度。被动检查无法替代工作台对登录和清单的探测
 - 两家都启动官方的 `agy acp`，走 ACP（stdio 上的 JSON-RPC 2.0）：`session/new`、`session/prompt`、`session/update` 的流式更新、`session/request_permission` 的批准、`elicitation/create` 的问题表单、`session/cancel`；两家都设 `AGY_CLI_DISABLE_AUTO_UPDATE=true`
 - T3 Code：每个实例一个私有的 `GEMINI_HOME`（`acp --gemini-dir <私有目录> --app-data-dir antigravity-acp`），在里面放凭据、把真的 `~/.gemini` 里的 skill、规则、MCP 配置链接过去；在 T3 里登录：调 `authenticate`，设 `AGY_ACP_FORCE_FILE_STORAGE=1` 和假的 `SSH_CONNECTION` 让 agy 把令牌存成文件而不进钥匙串，把 Google 的登录回调转给 agy；另有 API key 方式（`GEMINI_API_KEY`）。版本要 1.5.1 以上，用量显示要 1.5.22 以上
 - Orca：版本低于 1.5.15 提示过旧；为了切换账号、显示用量，读写 agy 存在系统钥匙串里的凭据。工具调用 ID 以 `interaction_` 开头的批准请求是 agy 的提问，全部放行时也不自动答；agy 自己重试时插的"Model produced invalid output"一行不显示

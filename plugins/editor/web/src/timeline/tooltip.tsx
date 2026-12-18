@@ -64,7 +64,7 @@ export function TimelineTooltip() {
         {tip ? (
           <div className="py-1">
             <p className="font-medium break-words">{tip.title}</p>
-            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground whitespace-pre-line tabular-nums">
+            <p className="mt-0.5 font-mono text-xs text-muted-foreground whitespace-pre-line tabular-nums">
               {tip.detail}
             </p>
           </div>

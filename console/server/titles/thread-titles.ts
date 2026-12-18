@@ -1,13 +1,13 @@
 import type { ThreadChangeResponse, TitleSource } from '../../shared/api.ts'
 import type { TurnOutcome } from '../agents/types.ts'
-import type { Conversations } from '../threads/conversations.ts'
+import { type Conversations, ThreadError } from '../threads/conversations.ts'
 import type { ThreadRecord } from '../threads/store.ts'
 import type { TitleMaterial } from './prompt.ts'
 import type { Titler } from './titler.ts'
 
 type TitleConversations = Pick<
   Conversations,
-  'store' | 'rename' | 'summary' | 'get' | 'turnObservers' | 'createObservers'
+  'store' | 'rename' | 'summary' | 'get' | 'threadAccess' | 'turnObservers' | 'createObservers'
 >
 
 export interface ThreadTitlesOptions {
@@ -25,14 +25,21 @@ export function wantsAutoTitle(thread: Pick<ThreadRecord, 'parentId' | 'titleSou
 
 export class ThreadTitles {
   readonly #options: ThreadTitlesOptions
+  readonly #afterFirstTurn = new Set<string>()
   readonly #refine = new Set<string>()
   readonly #pending = new Set<Promise<unknown>>()
 
   constructor(options: ThreadTitlesOptions) {
     this.#options = options
     options.conversations.createObservers.add((thread, opening) => {
-      if (!this.#options.titler.enabled || !wantsAutoTitle(thread)) return
-      this.#track(this.#first(thread, opening))
+      if (
+        !this.#options.titler.enabled ||
+        !wantsAutoTitle(thread) ||
+        options.conversations.threadAccess(thread) !== 'current'
+      )
+        return
+      if (thread.provider === 'antigravity') this.#afterFirstTurn.add(thread.id)
+      else this.#track(this.#first(thread, opening))
     })
     options.conversations.turnObservers.add((thread, _turnId, outcome) => this.#turnEnded(thread, outcome))
   }
@@ -58,11 +65,20 @@ export class ThreadTitles {
     return material
   }
 
-  #apply(threadId: string, title: string, sources: ReadonlySet<TitleSource>) {
+  #apply(threadId: string, title: string, sources?: ReadonlySet<TitleSource>) {
     const current = this.#options.conversations.store.get(threadId)
-    if (!current || !sources.has(current.titleSource)) return false
-    this.#options.conversations.rename(threadId, title, 'auto')
-    return true
+    if (
+      !current ||
+      (sources && !sources.has(current.titleSource)) ||
+      this.#options.conversations.threadAccess(current) !== 'current'
+    )
+      return
+    try {
+      return this.#options.conversations.rename(threadId, title, 'auto')
+    } catch (error) {
+      if (error instanceof ThreadError && (error.status === 409 || error.status === 404)) return
+      throw error
+    }
   }
 
   async #first(thread: ThreadRecord, opening: { text: string; cards: string[] }) {
@@ -75,6 +91,12 @@ export class ThreadTitles {
   }
 
   #turnEnded(thread: ThreadRecord, outcome: TurnOutcome) {
+    if (this.#afterFirstTurn.delete(thread.id)) {
+      if (outcome.status !== 'completed' || !this.#options.titler.enabled || !wantsAutoTitle(thread)) return
+      const opening = this.#options.conversations.store.firstMessage(thread.id)
+      if (opening) this.#track(this.#first(thread, opening))
+      return
+    }
     if (!this.#refine.has(thread.id)) return
     if (outcome.status !== 'completed') return
     this.#refine.delete(thread.id)
@@ -85,8 +107,14 @@ export class ThreadTitles {
   async #refineNow(threadId: string) {
     this.#refine.delete(threadId)
     const thread = this.#options.conversations.store.get(threadId)
+    if (
+      !thread ||
+      !REPLACEABLE.has(thread.titleSource) ||
+      this.#options.conversations.threadAccess(thread) !== 'current'
+    )
+      return
     const message = this.#options.conversations.store.firstMessage(threadId)
-    if (!thread || !message || !REPLACEABLE.has(thread.titleSource)) return
+    if (!message) return
     const reply = this.#options.conversations.store.firstReply(threadId)
     const result = await this.#options.titler.generate(thread, this.#material(thread, message, reply))
     if (result) this.#apply(threadId, result.title, REPLACEABLE)
@@ -95,13 +123,14 @@ export class ThreadTitles {
   async retitle(threadId: string): Promise<ThreadChangeResponse> {
     const conversations = this.#options.conversations
     const thread = conversations.store.get(threadId)
-    if (!thread) return { ok: false, error: this.#options.failedText() }
+    if (!thread || conversations.threadAccess(thread) !== 'current')
+      return { ok: false, error: this.#options.failedText() }
     const message = conversations.store.firstMessage(threadId)
     if (!message) return { ok: false, error: this.#options.failedText() }
     this.#refine.delete(threadId)
     const reply = conversations.store.firstReply(threadId)
     const result = await this.#track(this.#options.titler.generate(thread, this.#material(thread, message, reply)))
-    if (!result || !conversations.store.get(threadId)) return { ok: false, error: this.#options.failedText() }
-    return { ok: true, thread: conversations.rename(threadId, result.title, 'auto') }
+    const renamed = result && this.#apply(threadId, result.title)
+    return renamed ? { ok: true, thread: renamed } : { ok: false, error: this.#options.failedText() }
   }
 }

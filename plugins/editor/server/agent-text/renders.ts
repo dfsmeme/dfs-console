@@ -61,6 +61,10 @@ export const rendersText = bilingual({
     k2: (link: unknown) => `能点的地址（在工作台里看进度）：${link}`,
     k1: '停下了：出片的进程已结束，临时文件和没出完的成片删掉了，出片记录里记着"停下了"。',
     k0: (name: unknown) => `没有工具 ${name}`,
+    remoteSnapshot:
+      '用的是这一刻工程的只读快照：现在再改代码，这一片里没有，下一次出片才有。成片留在项目所在的那台电脑上，不传回来。',
+    remoteLink: (link: unknown) =>
+      `成片和进度在项目所在的那台电脑上，不传回来；这是那台电脑工作台里的地址，要在那台电脑本机（或连着它的设备）上打开：${link}`,
   },
   en: {
     k50: (v0: unknown) => `resolution must be one of ${v0}`,
@@ -125,5 +129,9 @@ export const rendersText = bilingual({
     k2: (link: unknown) => `Link (watch progress in the console): ${link}`,
     k1: 'Stopped: the render process has ended, temp files and the unfinished video were deleted, and the render history records "stopped".',
     k0: (name: unknown) => `No tool ${name}`,
+    remoteSnapshot:
+      "It uses a read-only snapshot of the engine as it is right now: code you change now won't be in this render, only in the next one. The video stays on the computer that holds the project and is not sent back.",
+    remoteLink: (link: unknown) =>
+      `The video and progress live on the computer that holds the project and are not sent back. This address belongs to that computer's console; open it there (or on a device connected to it): ${link}`,
   },
 })

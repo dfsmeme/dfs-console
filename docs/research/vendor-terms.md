@@ -8,6 +8,8 @@
 
 设置页（0015）在条款之内：账号的邮箱和套餐只取官方程序自己报的（Agent SDK 的 `init.account`、Codex "用 ChatGPT 登录"给的 ID 令牌、agy 的 `session/new` 回复；Pi 没有账号，只用 `pi auth check` 报的登录方式）；负责人自己填的 API key 按敏感值单独存在本机；查新版本只请求官方公开的发布地址和 npm，不带账号和本机信息；更新只执行官方程序自己的更新命令或装它的包管理器。不做多实例、在工作台里登录、读令牌查用量。
 
+2026-12-18 核对 [Codex app-server 认证](https://developers.openai.com/codex/app-server/#auth-endpoints) 和[开源应用的主机标识](https://developers.openai.com/siwc/token-sharing-open-source)。0206 沿用助手工作台自己的登录和主机标识，只有该工作台驱动官方程序。操作端和项目端不接收登录。隔离自检在本机接假模型，不携带工作台登录。
+
 ## 工作台自己调模型起标题
 
 查于 2026-12-13（`decisions/0064`，故事 0171）。这是工作台第一次不为负责人的对话、而是为自己的界面调模型，两条路都在条款之内：
@@ -72,6 +74,8 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 ## OpenAI：Codex
 
+- 2026-12-17 复核[开源应用的授权和主机身份](https://developers.openai.com/siwc/token-sharing-open-source)。每份独立运行的联调工作台沿用自己的 `ext_agent_host_id`，重启或换代码时保持不变。只在运行助手的副本上走独立的工作台授权，不从别的环境移入注册信息或登录。
+- 2026-12-17 复核[官方认证说明](https://learn.chatgpt.com/docs/auth)及 [app-server 认证](https://learn.chatgpt.com/docs/app-server#auth-endpoints)。本地或开源应用可继续用 app-server 管理的登录，商业或托管服务不能用。仅源码运行的本机测试副本可让负责人用 `codex login --device-auth` 单独登录自己的测试目录，仍由官方程序保管和续期。工作台不读取或转发这份凭据，服务包和桌面安装包不启用。
 - 本机用官方 Codex（命令行、IDE、桌面应用），`codex login` 登录自己的 ChatGPT 套餐：官方支持；工作台不用这个登录（0127）
 - 程序化的流程（如 CI）官方建议用 API key；`~/.codex/auth.json` 按密码对待，不共享
 - 工作台在本机启动官方的 `codex app-server`（stdio），用工作台自己的"用 ChatGPT 登录"或 API key（见下一条），`CODEX_HOME` 是工作台自己的目录，不读、不写、也用不到 `~/.codex/auth.json`；和官方 CLI、桌面版共用配置和会话记录，不共用登录、模型缓存、状态库和锁（状态库用 Codex 自带的 `CODEX_SQLITE_HOME` 和 `sqlite_home` 配置项指到工作台自己的目录，不改官方的 `config.toml`，0163、`decisions/0061`）；模型目录只读官方 CLI 自己存的 `models_cache.json`（没有凭据），拷一份经 Codex 的配置项 `model_catalog_json` 交给 app-server，不替官方 CLI 去拉（0149）：这是 Codex 的 VS Code 插件用的同一个接口，官方说明它就是给产品做深度集成用的（认证、对话记录、批准、流式事件）。`clientInfo.name` 要写我们自己的客户端名，OpenAI 的合规日志靠它区分。部分方法要显式打开实验能力（`experimentalApi`），接口可能变，跟着 T3 Code 走。不设改写客户端身份的内部变量（T3 Code 用了 `CODEX_INTERNAL_ORIGINATOR_OVERRIDE`，我们不照搬）
@@ -96,6 +100,11 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 查于 2026-12-05，看的是官方的条款页（https://antigravity.google/terms ）和 FAQ（https://antigravity.google/docs/faq ）。
 
+- 2026-12-17 核对 0149。条款和 FAQ 仍允许经支持的接口驱动原版程序。对照 [CLI 命令](https://antigravity.google/docs/cli/reference/)、[ACP](https://antigravity.google/docs/cli/acp/) 和 1.5.32 离线帮助，`login --status` 查登录，`models` 列模型，未确认它们能等价提供 ACP 的套餐、默认模型和推理强度。工作台只用 `--version` 检查安装，等实际对话的 ACP 回复补齐信息，不开探测会话。[官方会话管理](https://antigravity.google/docs/cli/conversations/) 的 `conversations clean` 同时接受完整 ID 和唯一前缀。帮助和协议夹具不能证明某一版本的实际清理结果
+- 2026-12-18 离线复核上述资料和 `console/server/test-fixtures/agents/antigravity-turn.json`。夹具的 `initialize` 声明能力，实际套餐、默认模型和配置选项来自 `session/new`。未见免建且等价的官方接口，也未见能将一次新建与原存储、记录版本绑定的条件删除约定。单独执行 `clean` 即使传完整 ID，仍可能命中另一份记录。`--dry-run`、程序路径和用户目录核对都不能给出这种保证。工作台不自动删除共享记录，不读取厂商历史或迁移登录材料
+- [Google 的 ACP 说明](https://antigravity.google/docs/ide/extensions/acp/) 把未登录映射到 `-32000`。[ACP v1 错误码](https://agentclientprotocol.com/protocol/v1/schema#errorcode) 和 [会话创建](https://agentclientprotocol.com/protocol/v1/session-setup) 把认证列为执行前提。仅对 `session/new` 自己的明确认证拒绝，工作台按操作未执行处理。不能从其他错误或后续登录成功倒推之前未创建
+- [可用模型](https://antigravity.google/docs/models/) 和 [命令行示例](https://antigravity.google/docs/cli/headless/) 中的 `agy models` 列账号可用的标识和名称，部分标识含强度后缀。未见最低版本、稳定分隔符、默认选中项和套餐的保证。标识相同，当前选择也可以不同
+- 按 [CLI 发行记录](https://antigravity.google/docs/changelog/?tab=cli) 和 [命令参考](https://antigravity.google/docs/cli/reference/)，1.5.28 加入 `agy login`，当前 `--status` 的退出码 0 和 1 分别表示已登录、未登录。[用量查询](https://antigravity.google/docs/cli/commands/usage/) 从 1.5.22 支持 `agy usage --json`，按模型组给额度、余量和重置时间，不适用于 Gemini API key。两者都未覆盖工作台的最低版本 1.5.15，也没承诺能取齐 ACP 的目录和套餐。ACP 的 `auth/status` 需要声明 `auth.status` 能力，1.5.25 夹具没有；`--process-per-session` 隔离进程，未承诺隔离存储或退出即丢弃
 - 2026-12-13 重查：允许的一句扩成"wrapping it with a third-party user interface (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode, or configuring it through supported customization and extension mechanisms"，禁止的三件事没变
 - 条款 2026-12 初改过：之前写的是不许用第三方工具接 Antigravity（Wayback 2026-11-26 的版本），现在的写法是禁止三件事：(a) 把 Antigravity 发的额度或凭据（如 OAuth 令牌）直接拿到官方运行时之外的第三方软件里用；(b) 改动、绕过 Antigravity 的运行时，或者把它当成给外部代理循环、推理后端用的裸模型代理；(c) 把个人额度共享、合用、转售给多人。同一条明说允许："running the unmodified Antigravity harness through its supported interfaces—such as wrapping it with a third-party user interface (e.g., via agent client protocol)…or configuring it through supported customization and extension mechanisms (such as custom agents, MCP servers, skills, rules, hooks, plugins, or supported prompt extensions)—is permitted"。违反的后果是停用 Antigravity 的使用权、可以申诉，不影响整个 Google 账号。FAQ 的"能不能用第三方软件"一问写的一样
 - 结论：工作台在条款之内。它只启动本机装的官方原版 `agy`，走它官方的 ACP 接口（`agy acp`，https://antigravity.google/docs/cli/acp ），对话、工具、批准都由 agy 自己的运行时做，工作台只是界面；插件的工具是 ACP 的 `mcpServers`，给助手的说明是 ACP 的 `_meta.antigravity.systemPrompt.append`，skill 经会话的 `additionalDirectories`，都是它支持的扩展方式。工作台不调 `authenticate`、不读写 agy 的凭据文件和系统钥匙串、不碰它的令牌，登录由负责人自己在终端里运行 `agy` 完成；只给负责人一个人在本机用

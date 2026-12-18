@@ -1,7 +1,14 @@
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, expect, it, vi } from 'vitest'
 import { handoffDraft, outgoingMessage } from './handoff'
+import { refreshProjectList } from './projects'
 import { planNotes, sortedNotes } from './review'
 import { type Note, remaining, reviewKey, reviewScope } from './review-store'
+import { newChoiceId } from './uploads/choice-store'
+import { ThreadSelection, threadSelection } from './uploads/thread-selection'
+
+const api = vi.hoisted(() => vi.fn())
+vi.mock('./api', () => ({ api }))
 
 const image = { data: 'YQ==', mimeType: 'image/jpeg' as const }
 function note(key: string, extra: Partial<Note> = {}): Note {
@@ -159,4 +166,231 @@ it('发送中替换同一引用、改意见、加卡片，成功只清发出版�
   await a.discard()
   await b.add(ref)
   expect((await reviewScope('p', 't').load()).cards).toEqual([])
+})
+
+const remote = 'remote~peer_one~p'
+const other = 'remote~peer_two~p'
+const selected = handoffDraft({ title: 'A', text: 'Asset ID: remote~peer_one~ast_A', handoff: 'asset-A' }, 'upload-a')
+
+function projects(generation: number, status = 'online', closedThreads: string[] = []) {
+  return {
+    projects: [remote, other].map((id) => ({
+      id,
+      remote: {
+        status: id === remote ? status : 'online',
+        generation: id === remote ? generation : 1,
+        scopes: ['read'],
+        closedThreads,
+      },
+    })),
+  }
+}
+
+async function refresh(generation: number, status?: string, closedThreads?: string[]) {
+  api.mockResolvedValue(projects(generation, status, closedThreads))
+  await refreshProjectList()
+}
+
+it.each([null, 'open'])('远程草稿 %s 换代只保留文字，拒收迟到卡片和发送旧快照', async (thread) => {
+  browser()
+  await refresh(1)
+  const first = reviewScope(remote, thread)
+  const text = { text: '原有文字', revision: 'v' }
+  first.saveText(text)
+  await first.add(selected)
+  const old = (await first.load()).cards
+  expect(old).toMatchObject([{ grantGeneration: 1 }])
+  const send = vi.fn(async () => true)
+  api.mockResolvedValue(projects(2))
+  expect(await first.send([], old, send)).toBe(false)
+  const next = reviewScope(remote, thread)
+  expect(next.readText()).toEqual(text)
+  expect((await next.load()).cards).toEqual([])
+  expect(await first.add(selected)).toBe(false)
+  expect(await next.add(old[0])).toBe(false)
+  expect(await next.add(selected)).toBe(true)
+  await first.removeCard(selected.key)
+  await first.delivered([], old)
+  expect(await next.send([], old, send)).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  const cards = (await next.load()).cards
+  expect(cards).toMatchObject([{ grantGeneration: 2 }])
+  expect(outgoingMessage(cards, text.text)?.message).toEqual({
+    text: text.text,
+    cards: [{ text: selected.text, title: selected.title }],
+  })
+  expect(await next.send([], cards, send)).toBe(true)
+  await next.delivered([], cards)
+  expect(await next.send([], cards, send)).toBe(false)
+  expect(send).toHaveBeenCalledTimes(1)
+})
+
+it('临时离线不删除同代合法卡，重连后旧发送回调失效，已封存会话不可再发', async () => {
+  browser()
+  await refresh(1)
+  const first = reviewScope(remote, 't')
+  await first.add(selected)
+  const { cards } = await first.load()
+  await refresh(1, 'offline')
+  expect((await reviewScope(remote, 't').load()).cards).toEqual([])
+  await refresh(1)
+  const restored = reviewScope(remote, 't')
+  expect((await restored.load()).cards).toEqual(cards)
+  const send = vi.fn(async () => true)
+  expect(await first.send([], cards, send)).toBe(false)
+  await refresh(2, 'online', ['t'])
+  expect(await restored.send([], cards, send)).toBe(false)
+  expect(await reviewScope(remote, 't').send([], [], send)).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('旧远程缓存无代次不领用，旧页不能清理新代卡，同名同 ID 的其他关系及本机不受影响', async () => {
+  const store = browser()
+  await refresh(2)
+  for (const project of ['p', remote, other]) {
+    const scope = reviewScope(project, null)
+    store.set(scope.key, JSON.stringify({ cards: [selected], notes: [note('keep')] }))
+  }
+  const fresh = reviewScope(remote, null)
+  expect(await fresh.load()).toMatchObject({ cards: [], notes: [{ key: 'keep' }] })
+  expect(JSON.parse(store.get(fresh.key) ?? '{}').cards).toEqual([])
+  await fresh.add(selected)
+  await reviewScope(other, null).add({ ...selected, text: 'other' })
+  await refresh(1)
+  const lagging = reviewScope(remote, null)
+  expect((await lagging.load()).cards).toEqual([])
+  expect(await lagging.add(selected)).toBe(false)
+  await refresh(2)
+  expect((await reviewScope(remote, null).load()).cards).toMatchObject([{ grantGeneration: 2 }])
+  expect((await reviewScope(other, null).load()).cards).toMatchObject([{ text: 'other' }])
+  expect((await reviewScope('p', null).load()).cards).toEqual([selected])
+})
+
+it('另一页已保存选择对应的卡，移除后旧发送回调也失效，保留旧卡及重选的卡', async () => {
+  browser()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  const first = reviewScope('p', 't')
+  const second = reviewScope('p', 't')
+  const original = handoffDraft({ title: 'original', text: 'old', handoff: 'old' }, 'original')
+  const card = { ...selected, upload: { batchId: 'batch', id: 'same', selectionId: 'waiting' } }
+  await first.add(original)
+  await second.add(card)
+  const { cards } = await first.load()
+  expect(cards).toHaveLength(2)
+  const send = vi.fn(async () => true)
+  expect(await second.send([], [original], send)).toBe(false)
+  threadSelection.remove('p', null, 'waiting')
+  expect(await second.send([], cards, send)).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  expect((await second.load()).cards).toEqual([original])
+  expect(await second.add(card)).toBe(false)
+  const again = { ...card, upload: { ...card.upload, batchId: 'fresh', selectionId: 'new' } }
+  expect(await first.add(again)).toBe(true)
+  expect((await second.load()).cards).toEqual([original, again])
+  expect(outgoingMessage([again], '')?.message.cards).toEqual([{ title: card.title, text: card.text }])
+})
+
+it('发送前重新读取移除选择，不等广播，不把旧快照交给助手，不改文字', async () => {
+  browser()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  const scope = reviewScope('p', 'stale')
+  scope.saveText({ text: '我的草稿', revision: 'revision' })
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+    throw new Error()
+  })
+  const other = new ThreadSelection()
+  const selectionId = newChoiceId('p')
+  const card = { ...selected, upload: { batchId: 'b', id: 'late', selectionId } }
+  expect(await other.reserve('p', [selectionId])).toBe(true)
+  expect(await scope.add(card, 'late')).toBe(true)
+  const { cards } = await scope.load()
+  expect(cards).toEqual([card])
+  other.remove('p', null, selectionId)
+  await other.sync()
+  const send = vi.fn(async () => true)
+  expect(await scope.send([], cards, send)).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  expect((await scope.load()).cards).toEqual([])
+  expect(await scope.add(card, 'late')).toBe(false)
+  expect(scope.readText().text).toBe('我的草稿')
+  expect(await scope.send([], [], send)).toBe(true)
+  expect(send).toHaveBeenCalledOnce()
+  write.mockRestore()
+})
+
+it('纯文字只按手动提交发送，撤销写不进时保留提醒，恢复后下次提交前补存', async () => {
+  browser()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  const scope = reviewScope('p', 'plain')
+  const selectionId = newChoiceId('p')
+  await threadSelection.reserve('p', [selectionId])
+  const blocked = () => {
+    throw new Error()
+  }
+  const remove = vi.spyOn(localStorage, 'removeItem').mockImplementation(blocked)
+  const save = vi.spyOn(localStorage, 'setItem').mockImplementation(blocked)
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(blocked)
+  try {
+    threadSelection.remove('p', null, selectionId)
+    await threadSelection.sync()
+    const work = vi.fn(async () => true)
+    await scope.load()
+    expect(work).not.toHaveBeenCalled()
+    expect(await scope.send([], [], work)).toBe(true)
+    expect(threadSelection.unsaved('p')).toBe(true)
+    remove.mockRestore()
+    expect(
+      await scope.send([], [], async () => {
+        expect(threadSelection.unsaved('p')).toBe(false)
+        return work()
+      }),
+    ).toBe(true)
+    expect(work).toHaveBeenCalledTimes(2)
+    const other = new ThreadSelection()
+    await other.sync()
+    expect(other.status('p', { batchId: 'batch', id: 'file', selectionId })).toBe('removed')
+  } finally {
+    remove.mockRestore()
+    save.mockRestore()
+    put.mockRestore()
+  }
+})
+
+it('普通远程草稿只恢复同代未交的选择，移除、确认写卡、发送或放弃后不再拉批', async () => {
+  browser()
+  vi.stubGlobal('indexedDB', new IDBFactory())
+  await refresh(3)
+  const scope = reviewScope(remote, 'recover')
+  const [a, b, c] = [newChoiceId(remote), newChoiceId(remote), newChoiceId(remote)]
+  await threadSelection.reserve(remote, [a, b, c])
+  const uploads = [a, b, c].map((selectionId) => ({ selectionId, grantGeneration: 3, name: 'same', size: 1 }))
+  await scope.rememberUploads(uploads)
+  threadSelection.release(remote, a)
+  const pending = async (source = reviewScope(remote, 'recover')) => (await source.load()).uploads
+  expect(await pending()).toEqual(uploads.slice(1))
+  const send = vi.fn(async () => true)
+  expect(await scope.send([], [], send)).toBe(false)
+  expect(send).not.toHaveBeenCalled()
+  expect(await pending(reviewScope(other, 'recover'))).toEqual([])
+  expect(await pending(reviewScope(remote, 'other'))).toEqual([])
+  await refresh(3, 'offline')
+  expect(await pending()).toEqual([])
+  await refresh(3)
+  const current = reviewScope(remote, 'recover')
+  expect(await pending(current)).toEqual(uploads.slice(1))
+  const card = { ...selected, upload: { batchId: 'b', id: 'recovered', selectionId: b } }
+  const write = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    throw new Error()
+  })
+  await expect(current.add(card, 'recovered')).rejects.toBeDefined()
+  write.mockRestore()
+  expect(await pending()).toEqual(uploads.slice(1))
+  expect(await current.add(card, 'recovered')).toBe(true)
+  expect(await pending()).toEqual(uploads.slice(2))
+  await current.delivered([], [card])
+  expect(await pending()).toEqual(uploads.slice(2))
+  await refresh(4)
+  expect(await pending()).toEqual([])
+  await current.discard()
+  expect(await pending()).toEqual([])
 })

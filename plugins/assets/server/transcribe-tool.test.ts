@@ -133,6 +133,25 @@ describe('转写录音的工具', () => {
     expect(textOf(await callTranscribe(tools(view), { asset_id: 'ast_x' }))).toBe('素材库里没有 ast_x')
     expect(textOf(await callTranscribe(tools(view), { asset_id: 'ast_voice', from: 0 }))).toMatch(/^from/)
     const failed = await callTranscribe(tools(view), { asset_id: 'ast_voice' })
-    expect(failed).toEqual({ content: [{ type: 'text', text: '下载识别模型没成功' }], isError: true })
+    expect(failed.isError).toBe(true)
+    expect(textOf(failed)).toMatch(/^下载识别模型没成功。用同样的参数再调一次会重新试/)
+  })
+
+  it('转写失败、原件又读不到时，说清是读不到原件', async () => {
+    const calls: unknown[] = []
+    const view: TranscribeView = { state: 'failed', error: '转写失败：ffmpeg 读不了' }
+    const result = await callTranscribe(
+      { ...tools(view, calls), unreadable: async () => 'ENOENT' },
+      { asset_id: 'ast_voice' },
+    )
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toMatch(/^读不到「.+」的原件（ENOENT）/)
+    expect(textOf(result)).toContain('原件真的没了才需要重新上传')
+  })
+
+  it('已经转好的，原件没了也照样给', async () => {
+    const view: TranscribeView = { state: 'done', transcript: transcript(2), cached: true }
+    const result = await callTranscribe({ ...tools(view), unreadable: async () => 'ENOENT' }, { asset_id: 'ast_voice' })
+    expect(result.isError).toBeFalsy()
   })
 })

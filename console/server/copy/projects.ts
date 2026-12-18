@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectsCopy = bilingual({
   zh: {
+    isolated: (root: string) => `联调实例只能打开此目录下的工程副本：${root}`,
     badFile: (projectFile: string | number | null | undefined) => `${projectFile} 格式无效，请修复或删除`,
     missing: (shown: string | number | null | undefined) => `目录不存在：${shown}`,
     idMismatch: (shown: string | number | null | undefined) => `目录中的项目 ID 不匹配：${shown}`,
@@ -19,6 +20,7 @@ export const projectsCopy = bilingual({
     unknownReason: '原因未知',
   },
   en: {
+    isolated: (root: string) => `This development instance can only open project copies under ${root}`,
     badFile: (projectFile: string | number | null | undefined) => `${projectFile} is invalid. Fix or delete it`,
     missing: (shown: string | number | null | undefined) => `Folder not found: ${shown}`,
     idMismatch: (shown: string | number | null | undefined) => `The project ID in the folder doesn't match: ${shown}`,

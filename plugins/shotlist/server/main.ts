@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
+import { assetAdopter } from '@dfs/plugin-server/adopt'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -87,6 +88,7 @@ const service = new Service({
   storyboard: new StoryboardClient(hostOptions, projectId),
   snapshots,
   blocks: new FrameBlocks(cacheDir),
+  adopt: assetAdopter({ ...hostOptions, projectId }),
 })
 const thumbs = new FrameThumbs({ source: service, cacheDir })
 const app = createApp({ service, library, media, thumbs, base })

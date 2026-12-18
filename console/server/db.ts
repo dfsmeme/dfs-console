@@ -214,6 +214,219 @@ export const MIGRATIONS: Migration[] = [
 )`)
     },
   },
+  {
+    version: 8,
+    name: 'Remote grants between two consoles: peers, invites, grants, audit, granted projects (0205)',
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS remote_peers (
+  id TEXT PRIMARY KEY,
+  role TEXT NOT NULL CHECK (role IN ('grantor', 'grantee')),
+  name TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  address TEXT,
+  confirmed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER,
+  UNIQUE (role, public_key)
+);
+CREATE TABLE IF NOT EXISTS remote_invites (
+  code_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS remote_grants (
+  peer_id TEXT PRIMARY KEY REFERENCES remote_peers(id) ON DELETE CASCADE,
+  project_ids TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS remote_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  peer_id TEXT NOT NULL,
+  peer_name TEXT NOT NULL,
+  generation INTEGER,
+  at INTEGER NOT NULL,
+  session TEXT,
+  kind TEXT NOT NULL,
+  project_id TEXT,
+  target TEXT,
+  ok INTEGER NOT NULL,
+  detail TEXT
+);
+CREATE INDEX IF NOT EXISTS remote_audit_peer ON remote_audit (peer_id, id);
+CREATE TABLE IF NOT EXISTS remote_projects (
+  peer_id TEXT NOT NULL REFERENCES remote_peers(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  title TEXT,
+  engine TEXT,
+  scopes TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  revoked_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (peer_id, project_id)
+)`)
+    },
+  },
+  {
+    version: 9,
+    name: 'Remote writes: operation ids, each write of a turn and undone turns (0207)',
+    up: (db) => {
+      db.exec(`CREATE TABLE IF NOT EXISTS remote_ops (
+  peer_id TEXT NOT NULL,
+  op_id TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('running', 'done')),
+  ok INTEGER NOT NULL,
+  result TEXT,
+  code TEXT,
+  error TEXT,
+  check_info TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (peer_id, op_id)
+);
+CREATE TABLE IF NOT EXISTS remote_turn_writes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  peer_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  session TEXT NOT NULL,
+  turn TEXT NOT NULL,
+  path TEXT NOT NULL,
+  before_hash TEXT,
+  after_hash TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS remote_turn_writes_turn ON remote_turn_writes (peer_id, project_id, session, turn, id);
+CREATE TABLE IF NOT EXISTS remote_turn_undone (
+  peer_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  session TEXT NOT NULL,
+  turn TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (peer_id, project_id, session, turn)
+)`)
+    },
+  },
+  {
+    version: 10,
+    name: 'Bidirectional peer relationships and pending removals (0129)',
+    up: (db) => {
+      db.prepare(
+        `UPDATE remote_grants SET revoked_at = ?
+         WHERE revoked_at IS NULL AND peer_id IN (
+           SELECT id FROM remote_peers WHERE role = 'grantee' AND confirmed_at IS NULL
+         )`,
+      ).run(Date.now())
+      db.exec(`ALTER TABLE remote_peers ADD COLUMN epoch TEXT NOT NULL DEFAULT 'legacy';
+DELETE FROM remote_invites;
+INSERT INTO remote_peers (id, role, name, public_key, confirmed_at, created_at, last_seen_at)
+SELECT 'peer_' || lower(hex(randomblob(12))), CASE role WHEN 'grantee' THEN 'grantor' ELSE 'grantee' END,
+       name, public_key, confirmed_at, created_at, last_seen_at
+FROM remote_peers GROUP BY public_key HAVING count(*) = 1;
+UPDATE remote_peers AS p SET confirmed_at = (
+  SELECT max(confirmed_at) FROM remote_peers WHERE public_key = p.public_key
+) WHERE confirmed_at IS NULL;
+CREATE TABLE remote_removals (
+  public_key TEXT NOT NULL,
+  epoch TEXT NOT NULL,
+  address TEXT,
+  PRIMARY KEY (public_key, epoch)
+)`)
+    },
+  },
+  {
+    version: 11,
+    name: 'Per-project grants, operation ownership and initiating consoles (0205)',
+    up: (db) => {
+      db.exec(`ALTER TABLE remote_grants RENAME TO remote_grants_legacy;
+CREATE TABLE remote_grants (
+  peer_id TEXT NOT NULL REFERENCES remote_peers(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  generation INTEGER NOT NULL,
+  revoked_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (peer_id, project_id)
+);
+INSERT OR IGNORE INTO remote_grants
+SELECT g.peer_id, j.value, g.scopes, g.expires_at, g.generation, g.revoked_at, g.created_at, g.updated_at
+FROM remote_grants_legacy g, json_each(CASE WHEN json_valid(g.project_ids) THEN g.project_ids ELSE '[]' END) j
+WHERE j.type = 'text' AND typeof(j.key) = 'integer';
+DROP TABLE remote_grants_legacy;
+ALTER TABLE remote_grants ADD COLUMN first_generation INTEGER NOT NULL DEFAULT 1;
+CREATE TABLE remote_closed_threads (
+  thread_id TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE
+);
+ALTER TABLE remote_ops ADD COLUMN owner TEXT;
+ALTER TABLE remote_audit ADD COLUMN initiator_id TEXT;
+ALTER TABLE remote_audit ADD COLUMN initiator_name TEXT;
+UPDATE remote_audit SET initiator_id = peer_id, initiator_name = peer_name;`)
+    },
+  },
+  {
+    version: 12,
+    name: 'Per-peer agent grants, delegated sessions and project task bindings (0217)',
+    up: (db) => {
+      db.exec(`CREATE TABLE remote_agent_grants (
+  peer_id TEXT NOT NULL REFERENCES remote_peers(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL,
+  epoch TEXT NOT NULL,
+  grant_id TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (peer_id, provider)
+);
+CREATE TABLE remote_agent_tasks (
+  id TEXT PRIMARY KEY,
+  session TEXT NOT NULL,
+  binding TEXT NOT NULL,
+  host TEXT NOT NULL
+);
+CREATE INDEX remote_agent_sessions ON remote_agent_tasks(session);
+CREATE TABLE remote_project_tasks (
+  id TEXT PRIMARY KEY,
+  session TEXT NOT NULL,
+  binding TEXT NOT NULL,
+  task TEXT NOT NULL,
+  claimed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX remote_project_sessions ON remote_project_tasks(session);`)
+    },
+  },
+  {
+    version: 13,
+    name: 'Acknowledged delegated history on the agent (0217)',
+    up: (db) => {
+      db.exec(`CREATE TABLE remote_agent_history (
+  session TEXT PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL REFERENCES remote_agent_tasks(id),
+  title TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  entries TEXT NOT NULL
+);`)
+    },
+  },
+  {
+    version: 14,
+    name: 'Delegated history preparations and project decisions (0217)',
+    up: (db) => {
+      db.exec(`CREATE TABLE remote_agent_receipts (
+  digest TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES remote_agent_tasks(id) ON DELETE CASCADE
+);
+CREATE TABLE remote_project_receipts (
+  task_id TEXT PRIMARY KEY REFERENCES remote_project_tasks(id) ON DELETE CASCADE,
+  digest TEXT NOT NULL,
+  sequence INTEGER NOT NULL
+);`)
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']

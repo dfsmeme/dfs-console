@@ -1,6 +1,6 @@
 export const BUILD_META = 'dfs-build'
 export const PLUGIN_API_META = 'dfs-plugin-api'
-export const CONSOLE_API_VERSION = 1
+export const CONSOLE_API_VERSION = 3
 
 export interface BuildApi {
   console: number

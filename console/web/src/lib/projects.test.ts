@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectList } from '../../../shared/api'
 import { api } from './api'
-import { projectListSnapshot, projectPresence, recordProjectSeen, refreshProjectList } from './projects'
+import {
+  projectDraftGrant,
+  projectListSnapshot,
+  projectPresence,
+  projectSendGrant,
+  recordProjectSeen,
+  refreshProjectList,
+} from './projects'
 
 vi.mock('./api', () => ({ api: vi.fn() }))
+
+afterEach(() => {
+  vi.mocked(api).mockReset()
+})
 
 const ID = 'prj_01M7S3V22D1TKTMM4EH8YBJR4A'
 
@@ -31,6 +42,99 @@ describe('projectPresence', () => {
   })
 })
 
+describe('直连会话的发送条件', () => {
+  const project = 'remote~peer_first~p'
+  const other = 'remote~peer_second~p'
+  const current = () => projectSendGrant(project, 't')
+  type Remote = NonNullable<ProjectList['projects'][number]['remote']>
+  async function refresh(change: Partial<Remote> = {}) {
+    const list = listOf(project, other)
+    for (const item of list.projects) {
+      item.name = '同名工程'
+      item.remote = {
+        machine: '同名电脑',
+        status: 'online',
+        generation: 1,
+        scopes: ['read'],
+        ...(item.id === project ? change : {}),
+      }
+    }
+    vi.mocked(api).mockResolvedValueOnce(list)
+    await refreshProjectList()
+  }
+
+  it('连续有效才保留暂存，同名关系、本机和委托各走各的入口', async () => {
+    await refresh()
+    const grant = current()
+    const unaffected = projectSendGrant(other, 't2')
+    expect(grant).toBeTruthy()
+    expect(unaffected).toBeTruthy()
+    expect(unaffected).not.toBe(grant)
+    await refresh({ closedThreads: ['closed'] })
+    expect(current()).toBe(grant)
+    expect(projectSendGrant(project, 'closed')).toBeNull()
+    expect(projectDraftGrant(project)).toBe(grant)
+    expect(projectSendGrant(project, 'thr_delegated_t')).toBeNull()
+    expect(projectSendGrant('remote~thr_delegated_t~p', 't')).toBeNull()
+    await refresh({ status: 'offline' })
+    expect(current()).toBeNull()
+    expect(projectSendGrant(project, null)).toBeNull()
+    expect(projectSendGrant(other, 't2')).toBe(unaffected)
+    expect(projectSendGrant(ID, 'local')).toBe('local')
+    await refresh()
+    expect(current()).toBeTruthy()
+    expect(current()).not.toBe(grant)
+    const recovered = current()
+    await refresh({ generation: 2 })
+    expect(current()).toBeTruthy()
+    expect(current()).not.toBe(recovered)
+  })
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])('不使用无效代次 %s 认领远程卡片', async (generation) => {
+    await refresh({ generation })
+    expect(current()).toBeNull()
+  })
+
+  it('可新开要求项目仍在清单内且正常，远程授权变化只影响对应电脑', async () => {
+    const list = listOf(ID, project, other)
+    const remote = { machine: '同名电脑', status: 'online', generation: 1, scopes: ['read'] } satisfies Remote
+    list.projects[1].remote = { ...remote, scopes: ['edit'] }
+    list.projects[2].remote = remote
+    vi.mocked(api).mockResolvedValueOnce(list)
+    await refreshProjectList()
+    expect(projectDraftGrant(ID)).toBe('local')
+    expect(projectDraftGrant(project)).toBeNull()
+    expect(projectDraftGrant(other)).toBeTruthy()
+    const broken = listOf(ID)
+    broken.projects[0].problem = '目录不存在'
+    vi.mocked(api).mockResolvedValueOnce(broken)
+    await refreshProjectList()
+    expect(projectDraftGrant(ID)).toBeNull()
+    expect(projectDraftGrant(other)).toBeNull()
+  })
+
+  it('清单缺失、不可读、未核对、撤权、到期或查询失败时暂停，恢复后不沿用旧的发送许可', async () => {
+    for (const status of ['unconfirmed', 'revoked', 'expired'] as const) {
+      await refresh({ status })
+      expect(current()).toBeNull()
+    }
+    await refresh({ scopes: [] })
+    expect(current()).toBeNull()
+    await refresh({ generation: undefined })
+    expect(current()).toBeNull()
+    await refresh()
+    const before = current()
+    vi.mocked(api).mockRejectedValueOnce(new Error('offline'))
+    await expect(refreshProjectList()).rejects.toThrow('offline')
+    expect(current()).toBeNull()
+    await refresh()
+    expect(current()).not.toBe(before)
+    vi.mocked(api).mockResolvedValueOnce(listOf(other))
+    await refreshProjectList()
+    expect(current()).toBeNull()
+  })
+})
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (error: Error) => void
@@ -47,10 +151,6 @@ function openedList(openedAt: number): ProjectList {
 }
 
 describe('离开项目后回到全部项目', () => {
-  afterEach(() => {
-    vi.mocked(api).mockReset()
-  })
-
   it('等"最近打开"记下了才取列表', async () => {
     const seen = deferred<{ ok: true }>()
     const calls: string[] = []

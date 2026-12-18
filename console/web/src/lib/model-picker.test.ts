@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { ModelOption, ProviderId, ProviderStatus } from '../../../shared/api'
+import {
+  AGY_DEFAULT_MODEL,
+  canSendToProvider,
+  type ModelOption,
+  type ProviderId,
+  type ProviderStatus,
+} from '../../../shared/api'
 import {
   effortChoices,
   effortLabel,
@@ -9,6 +15,7 @@ import {
   sortEfforts,
 } from '../../../shared/model-traits'
 import { EMPTY_MODEL_PREFERENCES } from '../../../shared/provider-models'
+import { providerStatusKey, providerSummary } from '../components/settings/provider-status'
 import {
   adjacentTab,
   EFFORT_COLUMN_FULL_PX,
@@ -94,6 +101,41 @@ function settings(
 }
 
 const keys = (models: { key: string }[]) => models.map((model) => model.key)
+
+describe('Antigravity 还没有会话回报时', () => {
+  it('登录状态未知，默认发送入口不冒充已上报的模型', () => {
+    const agy = status('antigravity', [], { loggedIn: null })
+    const current = { provider: 'codex' as const, model: LUNA.id }
+    expect(canSendToProvider(agy)).toBe(true)
+    expect(providerStatusKey(agy)).toBe('neutral')
+    expect(providerSummary(agy).headline).toContain('发送')
+    expect(pickerEntries([agy], settings(), current).antigravity).toMatchObject([
+      { id: AGY_DEFAULT_MODEL, reported: false, favorite: false },
+    ])
+    expect(agy.models).toEqual([])
+    expect(pickerEntries([agy], settings(), { provider: 'antigravity', model: 'saved' }, false).antigravity).toEqual([])
+    for (const state of [{ loggedIn: false }, { installed: false }, { enabled: false }, { problem: 'old' }]) {
+      const blocked = { ...agy, ...state }
+      expect(canSendToProvider(blocked)).toBe(false)
+      expect(pickerEntries([blocked], settings(), current).antigravity).toEqual([])
+    }
+  })
+  it('改模型时保留待核实的指定强度，主动选用 agy 默认时才清空', () => {
+    const choice = {
+      provider: 'antigravity' as const,
+      model: 'saved',
+      effort: 'high',
+      fast: false,
+      ultracode: false,
+      permissionMode: 'supervised' as const,
+    }
+    expect(nextChoice(choice, { model: 'new' }, null)).toMatchObject({ model: 'new', effort: 'high' })
+    expect(nextChoice(choice, { model: AGY_DEFAULT_MODEL }, null)).toMatchObject({
+      model: AGY_DEFAULT_MODEL,
+      effort: null,
+    })
+  })
+})
 
 describe('推理强度、快、Ultracode', () => {
   it('档按从低到高排，名字是中文', () => {

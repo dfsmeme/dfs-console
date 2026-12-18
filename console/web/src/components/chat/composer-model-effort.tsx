@@ -35,7 +35,12 @@ export function FastBolt() {
 export function describeComposerEffort(
   capabilities: ModelCapabilities | undefined,
   traits: ModelTraits,
+  checkEffort = false,
 ): { suffix: ReactNode; detail: string | null } {
+  if (checkEffort && traits.effort) {
+    const word = effortLabel(traits.effort)
+    return { suffix: <span className="max-w-24 truncate text-muted-foreground">{word}</span>, detail: word }
+  }
   if (!capabilities) return { suffix: null, detail: null }
   const fitted = fitTraits(capabilities, traits)
   const effort = capabilities.efforts.length ? selectedEffort(capabilities, fitted.effort) : null
@@ -70,11 +75,13 @@ const DEFAULT_EFFORT_VALUE = '__default__'
 
 export function ComposerEffortColumn({
   modelLabel,
+  checkEffort,
   capabilities,
   traits,
   onEffortChange,
 }: {
   modelLabel: string
+  checkEffort: boolean
   capabilities: ModelCapabilities | undefined
   traits: ModelTraits
   onEffortChange: (effort: string | null) => void
@@ -82,7 +89,9 @@ export function ComposerEffortColumn({
   const copy = useCopy(composerModelEffortCopy)
 
   const choices = capabilities ? effortChoices(capabilities) : []
-  const current = capabilities ? selectedEffort(capabilities, traits.effort) : null
+  const current = checkEffort ? traits.effort : capabilities ? selectedEffort(capabilities, traits.effort) : null
+  if (checkEffort && traits.effort && !choices.some((choice) => choice.value === null))
+    choices.unshift({ value: null, label: copy.default, isDefault: true })
   return (
     <>
       <div className="shrink-0 px-3 pt-2.5">
@@ -97,6 +106,7 @@ export function ComposerEffortColumn({
         >
           {modelLabel}
         </p>
+        {checkEffort && <p className="px-1 text-muted-foreground text-xs">{copy.checkEffort}</p>}
         {choices.length ? (
           <RadioGroupPrimitive
             aria-label={copy.effort}
@@ -125,7 +135,7 @@ export function ComposerEffortColumn({
               )
             })}
           </RadioGroupPrimitive>
-        ) : (
+        ) : checkEffort ? null : (
           <div className="flex min-h-8 items-center px-2 text-muted-foreground text-sm">{NO_EFFORT_MESSAGE()}</div>
         )}
       </div>

@@ -2,27 +2,25 @@ import { bilingual } from '@dfs/contracts'
 
 export const mainCopy = bilingual({
   zh: {
+    missingData: (path: string) => `找不到上次选择的数据目录 ${path}。请重新连接磁盘后打开，或选择其他位置。`,
+    chooseData: '选择本机工作台的数据目录',
+    disconnected: '本机工作台连接已断开。再次打开桌面程序可启动工作台。',
+    serviceStopped: '本机服务已停止',
+    reopen: {
+      linux: '再次打开桌面程序，或在终端运行 dfs-console start。',
+      win32: '从开始菜单打开 DFS Console 或 DFS Console 服务。',
+      darwin: '双击“DFS Console”再次打开。',
+    },
+    interrupted: '打断了：',
+
     shellPathFailed: (message: string | number | null | undefined) => `读登录 shell 的 PATH 失败：${message}`,
     starting: '工作台正在启动…',
     serverReady: (origin: string | number | null | undefined) => `工作台服务就绪：${origin}`,
     notOpened: (message: string | number | null | undefined) => `工作台启动失败：${message}\n\n托盘里可查更新、退出`,
-    dataDirBusy: '数据目录正在被使用',
-    serverStart: (
-      edition: string | number | null | undefined,
-      entry: string | number | null | undefined,
-      port: string | number | null | undefined,
-      dataDir: string | number | null | undefined,
-    ) => `启动工作台服务（${edition}）：${entry}，端口 ${port}，数据目录 ${dataDir}`,
-    serverExit: (code: string | number | null | undefined, signal: string | number | null | undefined) =>
-      `工作台服务退出：code=${code} signal=${signal}`,
-    restart: '重新启动',
     quit: '退出',
     shellExit: '桌面程序退出',
-    toClientTitle: '改为客户端，连接别的电脑上的工作台？',
-    toClientBody: '程序会重新打开，本机工作台服务停止、不再接受配对设备；项目、会话和设置都会保留，改回主机仍可用',
-    toClient: '改为客户端',
     cancel: '取消',
-    quitBody: '关闭窗口不会打断会话；退出会停止工作台服务',
+    quitBody: '关闭窗口可让任务继续。退出会停止由此窗口启动的工作台。',
     updateBusy: (running: string | number | null | undefined) => `有 ${running} 个会话正在进行，重启更新将中断它们`,
     updateBusyDetail: '等它们完成后更新，或现在重启',
     restartUpdate: '重启并更新',
@@ -38,6 +36,8 @@ export const mainCopy = bilingual({
     badFeed: (updateFeed: string | number | null | undefined) => `发布地址不能用：${updateFeed}`,
     noUpdateKeys: '没有可信的更新公钥，不查新版本',
     openConsole: '打开工作台',
+    connections: '已配对的工作台…',
+    pairedUpload: (label: string) => `已配对的工作台 · ${label}`,
     editionPort: (edition: string | number | null | undefined, port: string | number | null | undefined) =>
       `${edition} · 端口 ${port}`,
     quitting: '正在退出…',
@@ -46,9 +46,6 @@ export const mainCopy = bilingual({
       busy: string | number | null | undefined,
       value: string | number | null | undefined,
     ) => `${APP_NAME}：${busy}${value}`,
-    firstOpen: '第一次打开，选这台电脑的角色',
-    clientOpen: '桌面程序以客户端打开',
-    modeChanged: (mode: string) => `这台电脑改为${mode}`,
     verifyTimeout: '2 分钟内没有起来',
     backupFailed: '留不了旧程序',
     installerCode: (code: string | number | null | undefined) => `安装包退出码 ${code}`,
@@ -82,30 +79,28 @@ export const mainCopy = bilingual({
     healthFailed: (status: string | number | null | undefined) => `健康检查没过（${status}）`,
   },
   en: {
+    missingData: (path: string) =>
+      `The selected data folder ${path} is unavailable. Reconnect the drive and reopen, or choose another folder.`,
+    chooseData: 'Choose a data folder for the local console',
+    disconnected: 'The local console disconnected. Open the desktop app again to start it.',
+    serviceStopped: 'The local service has stopped',
+    reopen: {
+      linux: 'Open the desktop app again or run dfs-console start in a terminal.',
+      win32: 'Open DFS Console or DFS Console Server from the Start menu.',
+      darwin: 'Double-click "DFS Console" to open it again.',
+    },
+    interrupted: 'Interrupted:',
+
     shellPathFailed: (message: string | number | null | undefined) =>
       `Couldn't read the login shell's PATH: ${message}`,
     starting: 'Console is starting…',
     serverReady: (origin: string | number | null | undefined) => `Console server ready: ${origin}`,
     notOpened: (message: string | number | null | undefined) =>
       `The console didn't open: ${message}\n\nUse the tray to check for updates or quit`,
-    dataDirBusy: 'The data folder is in use',
-    serverStart: (
-      edition: string | number | null | undefined,
-      entry: string | number | null | undefined,
-      port: string | number | null | undefined,
-      dataDir: string | number | null | undefined,
-    ) => `Starting console server (${edition}): ${entry}, port ${port}, data folder ${dataDir}`,
-    serverExit: (code: string | number | null | undefined, signal: string | number | null | undefined) =>
-      `Console server exited: code=${code} signal=${signal}`,
-    restart: 'Restart',
     quit: 'Quit',
     shellExit: 'Desktop app exited',
-    toClientTitle: 'Switch to client and connect to a console on another computer?',
-    toClientBody:
-      'The app will reopen. The console server on this computer stops and paired devices can no longer connect. Projects, chats and settings stay here when switching back to host',
-    toClient: 'Switch to client',
     cancel: 'Cancel',
-    quitBody: "Closing the window doesn't interrupt chats. Quitting stops the console server",
+    quitBody: 'Close the window to keep tasks running. Quitting stops the console started by this window.',
     updateBusy: (running: string | number | null | undefined) =>
       `${running === 1 ? '1 chat is' : `${running} chats are`} running. Restarting to update will interrupt them`,
     updateBusyDetail: 'Wait for them to finish, or restart now',
@@ -125,6 +120,8 @@ export const mainCopy = bilingual({
     badFeed: (updateFeed: string | number | null | undefined) => `Unusable release address: ${updateFeed}`,
     noUpdateKeys: 'No trusted update public key. Not checking for updates',
     openConsole: 'Open console',
+    connections: 'Paired consoles…',
+    pairedUpload: (label: string) => `Paired consoles · ${label}`,
     editionPort: (edition: string | number | null | undefined, port: string | number | null | undefined) =>
       `${edition} · port ${port}`,
     quitting: 'Quitting…',
@@ -133,9 +130,6 @@ export const mainCopy = bilingual({
       busy: string | number | null | undefined,
       value: string | number | null | undefined,
     ) => `${APP_NAME}: ${busy}${value}`,
-    firstOpen: "First launch, choosing this computer's role",
-    clientOpen: 'Desktop app opened as client',
-    modeChanged: (mode: string) => `This computer is now the ${mode.toLowerCase()}`,
     verifyTimeout: "didn't start within 2 minutes",
     backupFailed: "couldn't keep the previous version",
     installerCode: (code: string | number | null | undefined) => `installer exit code ${code}`,

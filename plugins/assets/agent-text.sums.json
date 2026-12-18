@@ -1,22 +1,30 @@
 {
   "agent/find.md": {
-    "zh": "40156dab241f3b03",
-    "en": "1de9be31ea235a71"
+    "zh": "6555706bbed4652b",
+    "en": "d73b2479ad5ad1d0"
+  },
+  "server/agent-text/asset-file.ts": {
+    "zh": "ed329f8105374e1b",
+    "en": "a76fa6f07eb5dc35"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "36d6635e684b6b81",
-    "en": "a061eff09d968ac5"
+    "zh": "f66cac3883cf994f",
+    "en": "2001112e875e20ac"
+  },
+  "server/agent-text/remote.ts": {
+    "zh": "e5cca54097e467a5",
+    "en": "8e7198c194d591a6"
   },
   "server/agent-text/save.ts": {
     "zh": "644ace40e95e3ff1",
     "en": "75a5b5ce85548e39"
   },
   "server/agent-text/transcribe.ts": {
-    "zh": "2c393e502444b227",
-    "en": "e9af0c65f09e0020"
+    "zh": "df23f7ef1af07c2d",
+    "en": "de17a7f41fff1ee4"
   },
   "shared/agent-text/hand-off.ts": {
-    "zh": "2c68b42840977359",
-    "en": "22279510fe1682e4"
+    "zh": "a6cc0f0a647fd925",
+    "en": "c6a29f2347e5dde9"
   }
 }

@@ -1,6 +1,7 @@
 import { type CardPreview, type CitationSource, copyOf } from '@dfs/contracts'
 import type { ThreadItem } from '../../../shared/api'
 import { firstSentence } from '../../../shared/first-sentence'
+import { errorTextCopy } from '../copy/lib/error-text'
 import { miniChatCopy } from '../copy/lib/mini-chat'
 import { pickLabel, shownCards } from './handoff'
 import type { ThreadState, TimelineEntry } from './thread-state'
@@ -67,7 +68,7 @@ function itemRow(entry: Extract<TimelineEntry, { kind: 'item' }>): MiniRow | nul
   }
 }
 
-function entryRow(entry: TimelineEntry): MiniRow | null {
+function entryRow(entry: TimelineEntry, idleHistory: boolean): MiniRow | null {
   switch (entry.kind) {
     case 'item':
       return itemRow(entry)
@@ -82,7 +83,12 @@ function entryRow(entry: TimelineEntry): MiniRow | null {
     case 'turn':
       if (entry.event.type === 'completed') return null
       if (entry.event.type === 'retrying')
-        return { kind: 'note', key: entry.key, tone: 'info', text: copyOf(miniChatCopy).retrying }
+        return {
+          kind: 'note',
+          key: entry.key,
+          tone: 'info',
+          text: idleHistory ? copyOf(errorTextCopy).retryHistory(entry.event) : copyOf(miniChatCopy).retrying,
+        }
       return entry.event.type === 'interrupted'
         ? { kind: 'note', key: entry.key, tone: 'info', text: copyOf(miniChatCopy).stopped }
         : { kind: 'note', key: entry.key, tone: 'error', text: copyOf(miniChatCopy).failed }
@@ -98,7 +104,7 @@ function countsAsTool(entry: TimelineEntry) {
   return entry.kind === 'item' && isWorkItem(entry.item) && entry.item.type !== 'reasoning'
 }
 
-function flatRows(entries: readonly TimelineEntry[]): MiniRow[] {
+function flatRows(entries: readonly TimelineEntry[], idleHistory: boolean): MiniRow[] {
   const rows: MiniRow[] = []
   let tools: Extract<MiniRow, { kind: 'tools' }> | null = null
   for (const entry of entries) {
@@ -111,7 +117,7 @@ function flatRows(entries: readonly TimelineEntry[]): MiniRow[] {
       }
       continue
     }
-    const row = entryRow(entry)
+    const row = entryRow(entry, idleHistory)
     if (!row) continue
     tools = null
     rows.push(row)
@@ -119,7 +125,10 @@ function flatRows(entries: readonly TimelineEntry[]): MiniRow[] {
   return rows
 }
 
-export function miniRows(state: Pick<ThreadState, 'entries' | 'runningTurn' | 'turnTimes'>): MiniRow[] {
+export function miniRows(
+  state: Pick<ThreadState, 'entries' | 'runningTurn' | 'turnTimes'>,
+  idleHistory = false,
+): MiniRow[] {
   const turns = groupByTurn(state.entries)
   const folded = new Map<string, Set<TimelineEntry>>()
   for (const [turnId, turnEntries] of turns) {
@@ -146,12 +155,12 @@ export function miniRows(state: Pick<ThreadState, 'entries' | 'runningTurn' | 't
     if (set && entry.kind === 'turn' && entry.event.type === 'interrupted') continue
     shown.push(entry)
   }
-  for (const fold of folds.values()) fold.row.rows = flatRows(fold.entries)
+  for (const fold of folds.values()) fold.row.rows = flatRows(fold.entries, idleHistory)
 
   const rows: MiniRow[] = []
   let run: TimelineEntry[] = []
   const flush = () => {
-    rows.push(...flatRows(run))
+    rows.push(...flatRows(run, idleHistory))
     run = []
   }
   for (const part of shown) {

@@ -173,7 +173,7 @@ export const Overview = memo(function Overview({
           <div
             key={cell.key}
             className={cn(
-              'pointer-events-none absolute inset-y-0 flex items-center overflow-hidden px-1 text-[10px] text-muted-foreground tabular-nums',
+              'pointer-events-none absolute inset-y-0 flex items-center overflow-hidden px-1 text-xs text-muted-foreground tabular-nums',
               index % 2 ? 'bg-foreground/10' : 'bg-foreground/5',
             )}
             style={{ left: `${(cell.from / total) * 100}%`, width: `${((cell.to - cell.from) / total) * 100}%` }}

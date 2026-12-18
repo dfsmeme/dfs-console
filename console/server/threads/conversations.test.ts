@@ -119,10 +119,23 @@ describe('会话', () => {
     expect(second.thread.id).not.toBe(first.thread.id)
   })
 
-  it('新会话默认用上次的选择，每个 provider 记住自己的模型', async () => {
+  it('新会话默认用上次在输入框里的选择，每个 provider 记住自己的模型', async () => {
     await newThread()
     const thread = conversations.list(PROJECT)[0]
-    await conversations.updateSettings(thread.id, { permissionMode: 'full-access', model: 'sonnet' })
+    expect(conversations.defaults()).toEqual({
+      provider: 'claude',
+      permissionMode: 'supervised',
+      models: {},
+      efforts: {},
+    })
+    await conversations.updateSettings(thread.id, { permissionMode: 'auto', model: 'opus', effort: 'low' })
+    expect(conversations.defaults()).toEqual({
+      provider: 'claude',
+      permissionMode: 'supervised',
+      models: {},
+      efforts: {},
+    })
+    await conversations.updateSettings(thread.id, { permissionMode: 'full-access', model: 'sonnet', remember: true })
     expect(conversations.defaults()).toEqual({
       provider: 'claude',
       permissionMode: 'full-access',
@@ -140,6 +153,7 @@ describe('会话', () => {
       fast: true,
       ultracode: true,
       text: '一',
+      remember: true,
     })
     const first = provider.sessions.at(-1) as FakeSession
     expect(created).toMatchObject({ effort: 'xhigh', fast: true, ultracode: true })
@@ -150,16 +164,16 @@ describe('会话', () => {
     expect(other.thread).toMatchObject({ effort: null, fast: false, ultracode: false })
 
     first.ctx.sink.turnEnded({ status: 'completed' })
-    const updated = await conversations.updateSettings(created.id, { effort: 'low', fast: false })
+    const updated = await conversations.updateSettings(created.id, { effort: 'low', fast: false, remember: true })
     expect(updated).toMatchObject({ effort: 'low', fast: false, ultracode: true })
     expect(conversations.defaults().efforts).toEqual({ claude: 'low' })
     await conversations.send(created.id, { text: '二' })
     expect(first.turns[1].traits).toEqual({ effort: 'low', fast: false, ultracode: true })
 
-    await conversations.updateSettings(created.id, { effort: null })
+    await conversations.updateSettings(created.id, { effort: null, remember: true })
     expect(conversations.get(created.id)).toMatchObject({ effort: null })
     expect(conversations.defaults().efforts).toEqual({ claude: 'model' })
-    await conversations.updateSettings(created.id, { ultracode: false })
+    await conversations.updateSettings(created.id, { ultracode: false, remember: true })
     expect(conversations.defaults().efforts).toEqual({ claude: 'model' })
   })
 

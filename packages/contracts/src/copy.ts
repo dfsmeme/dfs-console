@@ -397,11 +397,22 @@ export const CONTRACTS_COPY = bilingual({
   },
 })
 
+export const UPLOAD_SELECTION_COPY = bilingual({
+  zh: {
+    oldPage: '无法核对这次会话附件选择。请更新发起电脑的工作台和桌面程序，保存后刷新，再重新选择文件。',
+  },
+  en: {
+    oldPage:
+      'Could not verify the attachments. Update the workbench and desktop app on the sending computer, save and refresh, then choose the files again.',
+  },
+})
+
 export const PAGE_VERSION_COPY = bilingual({
   zh: {
     stalePage: '主机已更新，这个页面是旧版本，没有执行。刷新后再试，刚才填的内容还在',
     writeDone: '这个请求已经执行过了，刷新看结果',
     maintenance: '主机正在更新，这次没有保存。等页面连回来再试，填的内容还在',
+    stopping: '主机要停了，这次没有保存。主机再起来后重试，填的内容还在',
   },
   en: {
     stalePage:
@@ -409,5 +420,6 @@ export const PAGE_VERSION_COPY = bilingual({
     writeDone: 'This request already ran. Refresh to see the result',
     maintenance:
       "The host is updating, so this wasn't saved. Try again once the page reconnects; what you entered is kept",
+    stopping: "The host is about to stop, so this wasn't saved. Try again once it is back; what you entered is kept",
   },
 })

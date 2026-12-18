@@ -1,5 +1,5 @@
 import { type IncomingMessage, type OutgoingHttpHeaders, request, type ServerResponse } from 'node:http'
-import type { Duplex } from 'node:stream'
+import type { Duplex, Readable } from 'node:stream'
 import {
   copyOf,
   PLUGIN_CALLER_HEADER,
@@ -7,7 +7,9 @@ import {
   PLUGIN_PROJECT_HEADER,
   PLUGIN_TOKEN_HEADER,
   PROJECT_DELETE_HEADER,
+  REMOTE_ADOPTION_HEADER,
   SANDBOX_GRANT_HEADER,
+  TOOL_WRITES_HEADER,
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
@@ -35,9 +37,11 @@ const CONSOLE_ONLY_HEADERS = [
   PLUGIN_DEVICE_HEADER,
   PLUGIN_CALLER_HEADER,
   SANDBOX_GRANT_HEADER,
+  TOOL_WRITES_HEADER,
   TURN_THREAD_HEADER,
   TURN_ID_HEADER,
   PROJECT_DELETE_HEADER,
+  REMOTE_ADOPTION_HEADER,
 ]
 
 export function parsePluginPath(pathname: string): { projectId: string | null; pluginId: string } | undefined {
@@ -65,7 +69,7 @@ export interface ProxyOptions {
   path?: string
   dropHeaders?: readonly string[]
   setHeaders?: Record<string, string>
-  onResponse?: (response: IncomingMessage) => void
+  onResponse?: (response: IncomingMessage) => Readable | undefined
   body?: Buffer
   rewrite?: (body: string, contentType: string) => string
 }
@@ -97,7 +101,7 @@ export function forwardRequestHeaders(
 function responseHeaders(res: IncomingMessage) {
   const headers: OutgoingHttpHeaders = {}
   for (const [name, value] of Object.entries(res.headers)) {
-    if (value === undefined || HOP_BY_HOP.includes(name)) continue
+    if (value === undefined || HOP_BY_HOP.includes(name) || name === TOOL_WRITES_HEADER) continue
     if (name === 'set-cookie') {
       const kept = (value as string[]).filter((cookie) => !isSessionCookie(cookie))
       if (kept.length) headers[name] = kept
@@ -120,8 +124,9 @@ export function proxyHttp(req: IncomingMessage, res: ServerResponse, target: Plu
     const rewrite = options.rewrite
     if (rewrite && (upstreamRes.statusCode ?? 0) < 400) return rewritten(upstreamRes, res, rewrite)
     res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.statusMessage, responseHeaders(upstreamRes))
-    options.onResponse?.(upstreamRes)
-    upstreamRes.pipe(res)
+    const output = options.onResponse?.(upstreamRes) ?? upstreamRes
+    output.on('error', () => res.destroy())
+    output.pipe(res)
   })
   upstream.on('error', () => {
     if (!res.headersSent) {

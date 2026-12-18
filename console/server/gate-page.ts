@@ -435,7 +435,7 @@ ${media(TriangleAlert, 'destructive')}
 </section>
 <section class="card" aria-label="${copy.recoveryHow}">
   <ol class="steps">
-    ${step(Terminal, copy.recoveryStop, `systemctl --user stop ${info.unit}`)}
+    ${step(Terminal, copy.recoveryStop, process.platform === 'win32' ? 'dfs-console stop --force' : `systemctl --user stop ${info.unit}`)}
     ${step(DatabaseBackup, copy.recoveryRestore, null)}
     ${step(RotateCcw, copy.recoveryLeave, 'dfs-console update --leave-recovery')}
   </ol>

@@ -2,10 +2,15 @@ import {
   ASSET_API,
   ASSETS_PLUGIN_ID,
   AssetCardResponse,
+  assetSource,
+  type CitationSource,
   copyOf,
+  parseRemoteRef,
   pluginBase,
   refHandoffId,
+  remoteRef,
   textLanguage,
+  UPLOAD_GRANT_HEADER,
 } from '@dfs/contracts'
 import type { PluginStatus } from '../../../../shared/api'
 import { libraryUploadAgentText } from '../../agent-text/lib/uploads-library'
@@ -70,6 +75,7 @@ export async function ensureLibrary(status: PluginStatus | null) {
 }
 
 export interface UploadedCard {
+  source?: CitationSource
   title: string
   text: string
   handoff: string
@@ -82,14 +88,47 @@ export async function libraryCard(assetId: string, projectId: string | null): Pr
   })
   if (!res.ok) return null
   const parsed = AssetCardResponse.safeParse(await res.json())
-  return parsed.success ? parsed.data.card : null
+  return parsed.success && parsed.data.card ? { source: assetSource(assetId), ...parsed.data.card } : null
 }
 
 export function fallbackCard(assetId: string, name: string): UploadedCard {
   const agent = copyOf(libraryUploadAgentText)
   return {
+    source: assetSource(assetId),
     title: copyOf(libraryUploadCopy).cardTitle(name),
     text: [agent.intro(name), agent.idLine(assetId), agent.toolNote].join('\n'),
     handoff: refHandoffId('asset', assetId),
+  }
+}
+
+export async function remoteLibraryCard(
+  projectId: string,
+  assetId: string,
+  name: string,
+  machine: string,
+  generation?: number,
+): Promise<UploadedCard | null> {
+  const peer = parseRemoteRef(projectId)?.machine ?? ''
+  const ref = remoteRef(peer, assetId)
+  const copy = copyOf(libraryUploadCopy)
+  const agent = copyOf(libraryUploadAgentText)
+  let text: string | null = null
+  try {
+    const res = await fetch(
+      `/api/remote/projects/${encodeURIComponent(projectId)}/assets/${ASSET_API.card(assetId, null, textLanguage())}`,
+      {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: generation === undefined ? undefined : { [UPLOAD_GRANT_HEADER]: String(generation) },
+      },
+    )
+    const parsed = res.ok ? AssetCardResponse.safeParse(await res.json()) : null
+    if (parsed?.success && parsed.data.card) text = parsed.data.card.text.split(assetId).join(ref)
+  } catch {}
+  if (generation !== undefined && !text) return null
+  return {
+    title: copy.remoteCardTitle(name, machine),
+    text: [copy.remoteCardNote(machine), text ?? [agent.intro(name), agent.idLine(ref)].join('\n')].join('\n'),
+    handoff: refHandoffId('asset', ref),
   }
 }

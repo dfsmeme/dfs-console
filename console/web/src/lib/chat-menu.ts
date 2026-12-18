@@ -44,12 +44,16 @@ export const UNDO_RUNNING = (): string => copyOf(chatMenuCopy).undoRunning
 export const UNDO_DONE = (): string => copyOf(chatMenuCopy).undoDone
 export const UNDO_NOT_LATEST = (): string => copyOf(chatMenuCopy).undoNotLatest
 
-export function messageMenuModel(words: string, composerHasText: boolean): Entry[][] {
+export function messageMenuModel(words: string, composerHasText: boolean, cards = 0): Entry[][] {
   const empty = words.trim() ? null : NO_WORDS()
   return [
     [
       entry('copy', copyOf(chatMenuCopy).copy, empty),
-      entry('fill', composerHasText ? copyOf(chatMenuCopy).append : copyOf(chatMenuCopy).fill, empty),
+      entry(
+        'fill',
+        composerHasText ? copyOf(chatMenuCopy).append : copyOf(chatMenuCopy).fill,
+        cards > 0 ? null : empty,
+      ),
     ],
   ]
 }

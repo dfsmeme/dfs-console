@@ -277,4 +277,44 @@ export type ServerEventType = ServerEvent['type']
 
 export const WAVEFORM_PEAKS = 800
 
-export const PLUGIN_API_VERSION = 1
+export const PLUGIN_API_VERSION = 3
+
+export interface RemoteAssetItem {
+  ref: string
+  machine: string
+  machineName: string
+  id: string
+  name: string
+  kind: AssetKind
+  mimeType: string
+  size: number
+  duration: number | null
+  width: number | null
+  height: number | null
+  uploadedAt: number
+  hash: string
+  ext: string
+  thumbnail: boolean
+}
+
+export interface RemoteMachineAssets {
+  machine: string
+  name: string
+  fingerprint?: string | null
+  sameName?: boolean
+  online: boolean
+  stale: boolean
+  seenAt: number | null
+  error: string | null
+  assets: RemoteAssetItem[]
+  total: number
+}
+
+export interface RemoteAssetsResponse {
+  machines: RemoteMachineAssets[]
+}
+
+export type RemotePreviewStatus =
+  | { state: 'ready'; media: 'video' | 'audio'; seconds: number | null; cut: boolean }
+  | { state: 'making' }
+  | { state: 'failed'; reason: string; code?: 'not-shared' }

@@ -8,6 +8,7 @@ import {
   type PermissionMode,
   PROVIDER_IDS,
   type ProviderId,
+  remoteProjectId,
   SUBTASK_ISOLATIONS,
   SUBTASK_STATUSES,
   type SubtaskIsolation,
@@ -22,6 +23,9 @@ import { MODEL_DEFAULT_EFFORT } from '../../shared/model-traits.ts'
 import { clampTitle, ruleTitle } from '../../shared/thread-title-rule.ts'
 import { storeCopy } from '../copy/threads/store.ts'
 import { type Database, transaction } from '../db.ts'
+import { forgetLocalHistory } from '../remote/local-history.ts'
+import { RemoteStore } from '../remote/store.ts'
+import { delegatedSession } from '../remote/task-protocol.ts'
 import { parseWorktree, type WorktreeRecord } from '../worktrees.ts'
 
 export interface ThreadRecord extends ModelTraits {
@@ -202,10 +206,11 @@ export function titleFrom(text: string) {
 function lastTurnOf(event: ThreadEvent): LastTurn | null {
   if (event.kind !== 'turn') return null
   const data = event.data
-  if (data.type === 'completed') return { outcome: 'completed', endedAt: event.at }
-  if (data.type === 'interrupted') return { outcome: 'stopped', endedAt: event.at }
+  if (data.type === 'completed') return { seq: event.seq, outcome: 'completed', endedAt: event.at }
+  if (data.type === 'interrupted') return { seq: event.seq, outcome: 'stopped', endedAt: event.at }
   if (data.type === 'failed')
     return {
+      seq: event.seq,
       outcome: 'failed',
       endedAt: event.at,
       error: data.error,
@@ -231,10 +236,12 @@ export function threadTitle(text: string, card?: { title: string } | null) {
 
 export class ThreadStore {
   readonly #db: Database
+  readonly #remote: RemoteStore
   readonly #lastTurns = new Map<string, LastTurn | null>()
 
-  constructor(db: Database) {
+  constructor(db: Database, remote = new RemoteStore(db)) {
     this.#db = db
+    this.#remote = remote
   }
 
   create(input: {
@@ -337,7 +344,9 @@ export class ThreadStore {
   }
 
   rename(id: string, title: string, source: TitleSource) {
+    if (this.#remote.closedThread(id)) return false
     this.#db.prepare('UPDATE threads SET title = ?, title_source = ? WHERE id = ?').run(title, source, id)
+    return true
   }
 
   act(id: string, now = Date.now()) {
@@ -363,16 +372,16 @@ export class ThreadStore {
       .run(id, at)
   }
 
-  lastTurn(threadId: string): LastTurn | null {
-    const cached = this.#lastTurns.get(threadId)
+  lastTurn(threadId: string, through?: number): LastTurn | null {
+    const cached = through === undefined ? this.#lastTurns.get(threadId) : undefined
     if (cached !== undefined) return cached
     const row = this.#db
       .prepare(
-        `SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1`,
+        `SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND seq <= ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1`,
       )
-      .get(threadId) as EventRow | undefined
+      .get(threadId, through ?? Number.MAX_SAFE_INTEGER) as EventRow | undefined
     const last = row ? lastTurnOf(toEvent(row)) : null
-    this.#lastTurns.set(threadId, last)
+    if (through === undefined) this.#lastTurns.set(threadId, last)
     return last
   }
 
@@ -407,6 +416,7 @@ export class ThreadStore {
       this.#db.prepare('DELETE FROM events WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM checkpoints WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM thread_seen WHERE thread_id = ?').run(id)
+      forgetLocalHistory(this.#db, id)
       this.#db.prepare('DELETE FROM threads WHERE id = ?').run(id)
       this.#lastTurns.delete(id)
       return orphans
@@ -530,11 +540,12 @@ export class ThreadStore {
   }
 
   lastReply(threadId: string) {
+    const through = this.#remote.readThrough(threadId)
     const row = this.#db
       .prepare(
-        "SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'item' AND json_extract(data, '$.body.type') = 'assistant' AND trim(json_extract(data, '$.body.text')) <> '' ORDER BY seq DESC LIMIT 1",
+        "SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND seq <= ? AND kind = 'item' AND json_extract(data, '$.body.type') = 'assistant' AND trim(json_extract(data, '$.body.text')) <> '' ORDER BY seq DESC LIMIT 1",
       )
-      .get(threadId) as EventRow | undefined
+      .get(threadId, through) as EventRow | undefined
     if (!row) return null
     const event = toEvent(row)
     return event.kind === 'item' && event.data.type === 'assistant' ? event.data.text.trim() : null
@@ -562,11 +573,17 @@ export class ThreadStore {
     this.#db.prepare('UPDATE threads SET provider_session_id = ? WHERE id = ?').run(sessionId, id)
   }
 
+  hasProviderSession(provider: ProviderId, sessionId: string) {
+    const query = 'SELECT 1 FROM threads WHERE provider = ? AND provider_session_id = ? COLLATE NOCASE LIMIT 1'
+    return this.#db.prepare(query).get(provider, sessionId) !== undefined
+  }
+
   touch(id: string, now = Date.now()) {
     this.#db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(now, id)
   }
 
   append(threadId: string, event: NewEvent, now = Date.now()): ThreadEvent {
+    this.#remote.expireThread(threadId)
     const data = JSON.stringify({ turnId: event.turnId, body: event.data })
     const result = this.#db
       .prepare('INSERT INTO events (thread_id, kind, item_id, data, at) VALUES (?, ?, ?, ?, ?)')
@@ -575,6 +592,18 @@ export class ThreadStore {
     const ended = lastTurnOf(appended)
     if (ended) this.#lastTurns.set(threadId, ended)
     return appended
+  }
+
+  imageReferences(hash: string) {
+    return this.#db
+      .prepare(`SELECT t.id, t.project_id AS projectId, min(e.seq) AS seq FROM events e JOIN threads t ON t.id=e.thread_id
+        WHERE e.kind='item' AND instr(e.data,?)>0 AND (
+          EXISTS (SELECT 1 FROM json_each(e.data,'$.body.images') image
+            WHERE image.type='object' AND json_extract(image.value,'$.hash')=?)
+          OR EXISTS (SELECT 1 FROM json_each(e.data,'$.body.cards') card, json_each(card.value,'$.images') image
+            WHERE image.type='object' AND json_extract(image.value,'$.hash')=?)
+        ) GROUP BY t.id`)
+      .all(hash, hash, hash) as unknown as { id: string; projectId: string; seq: number }[]
   }
 
   eventsAfter(threadId: string, seq: number) {
@@ -586,19 +615,38 @@ export class ThreadStore {
     return rows.map(toEvent)
   }
 
+  acknowledgedEvents(threadId: string, seqs: number[]) {
+    const rows = this.#db
+      .prepare(
+        `SELECT seq, thread_id, kind, item_id, data, at FROM json_each(?) AS ids
+       JOIN events ON events.seq = ids.value WHERE thread_id = ? ORDER BY ids.key`,
+      )
+      .all(JSON.stringify(seqs), threadId) as unknown as EventRow[]
+    return rows.map(toEvent)
+  }
+
   backlog(threadId: string, seq: number) {
+    return this.#backlog(threadId, seq, this.#remote.readThrough(threadId))
+  }
+
+  delegatedBacklog(session: string, projectId: string) {
+    if (!delegatedSession(session) || this.get(session)?.projectId !== remoteProjectId(session, projectId)) return []
+    return this.#backlog(session, 0, Number.MAX_SAFE_INTEGER)
+  }
+
+  #backlog(threadId: string, seq: number, through: number) {
     const rows = this.#db
       .prepare(
         `WITH items AS (
           SELECT MIN(seq) AS position, MAX(seq) AS latest FROM events
-          WHERE thread_id = ? AND seq > ? AND kind = 'item' GROUP BY item_id
+          WHERE thread_id = ? AND seq > ? AND seq <= ? AND kind = 'item' GROUP BY item_id
         )
         SELECT events.seq, thread_id, kind, item_id, data, at, items.position FROM items JOIN events ON events.seq = items.latest
         UNION ALL
-        SELECT seq, thread_id, kind, item_id, data, at, seq AS position FROM events WHERE thread_id = ? AND seq > ? AND kind <> 'item'
+        SELECT seq, thread_id, kind, item_id, data, at, seq AS position FROM events WHERE thread_id = ? AND seq > ? AND seq <= ? AND kind <> 'item'
         ORDER BY position`,
       )
-      .all(threadId, seq, threadId, seq) as unknown as EventRow[]
+      .all(threadId, seq, through, threadId, seq, through) as unknown as EventRow[]
     return rows.map(toEvent)
   }
 
@@ -627,6 +675,24 @@ export class ThreadStore {
       )
       .all(threadId) as unknown as { item_id: string }[]
     return rows.map((row) => row.item_id)
+  }
+
+  threadOfTurn(turnId: string) {
+    const row = this.#db
+      .prepare(
+        "SELECT thread_id FROM events WHERE kind = 'turn' AND item_id = ? AND json_extract(data, '$.body.type') = 'started' LIMIT 1",
+      )
+      .get(turnId) as { thread_id: string } | undefined
+    return row?.thread_id ?? null
+  }
+
+  toldScopes(threadId: string) {
+    const row = this.#db
+      .prepare(
+        "SELECT json_extract(data, '$.body.toldScopes') AS scopes FROM events WHERE thread_id = ? AND kind = 'item' AND json_extract(data, '$.body.type') = 'user' AND json_extract(data, '$.body.toldScopes') IS NOT NULL ORDER BY seq DESC LIMIT 1",
+      )
+      .get(threadId) as { scopes: unknown } | undefined
+    return typeof row?.scopes === 'string' ? row.scopes : null
   }
 
   hasTurns(threadId: string) {

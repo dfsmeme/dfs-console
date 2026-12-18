@@ -55,11 +55,12 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.end(text)
 }
 
-export const maintenanceText = (): string => copyOf(PAGE_VERSION_COPY).maintenance
+export const maintenanceText = (stopping = false): string =>
+  stopping ? copyOf(PAGE_VERSION_COPY).stopping : copyOf(PAGE_VERSION_COPY).maintenance
 
-export function sendMaintenance(res: ServerResponse) {
+export function sendMaintenance(res: ServerResponse, stopping = false) {
   sendJson(res, MAINTENANCE_STATUS, {
-    error: maintenanceText(),
+    error: maintenanceText(stopping),
     code: MAINTENANCE_CODE,
   } satisfies MaintenanceBody)
 }

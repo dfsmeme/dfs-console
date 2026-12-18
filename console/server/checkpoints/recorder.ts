@@ -1,15 +1,35 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { ToolFileWrite } from '@dfs/contracts'
 import type { PluginRef, ThreadItem } from '../../shared/api.ts'
 
 export type IntervalKind = 'agent' | 'owner'
+export type PluginWriter = PluginRef & { writes?: readonly ToolFileWrite[] }
 
 export interface Recording {
   points: string[]
   kinds: IntervalKind[]
-  plugins: (PluginRef | null)[]
+  plugins: (PluginWriter | null)[]
   named: string[]
 }
 
 export type PluginOf = (item: ThreadItem) => PluginRef | null
+
+interface ForwardedCall {
+  plugin: PluginRef
+  name: string
+  args: unknown
+  interval: { index: number; writes: readonly ToolFileWrite[] } | null
+  matched: boolean
+}
+
+function matches(call: ForwardedCall, item: ThreadItem) {
+  if (item.type !== 'tool' || item.status !== 'completed' || item.name !== call.name) return false
+  try {
+    return isDeepStrictEqual(JSON.parse(item.input || '{}'), call.args ?? {})
+  } catch {
+    return false
+  }
+}
 
 export interface RecorderOptions {
   before: string
@@ -41,9 +61,11 @@ export class TurnRecorder {
   readonly #now: () => number
   readonly #points: string[]
   readonly #kinds: IntervalKind[] = []
-  readonly #plugins: (PluginRef | null)[] = []
+  readonly #plugins: Recording['plugins'] = []
   readonly #pluginOf: PluginOf
   readonly #writers = new Map<string, PluginRef | null>()
+  readonly #forwarded = new Map<string, ForwardedCall>()
+  readonly #conflicts = new Set<string>()
   #periodWriters: (PluginRef | null)[] = []
   readonly #running = new Set<string>()
   readonly #held = new Set<string>()
@@ -70,14 +92,54 @@ export class TurnRecorder {
     return this.#busy
   }
 
-  item(itemId: string, item: ThreadItem) {
-    if (this.#finished || !isWriterItem(item)) return
-    if (item.type === 'file_change') this.#named.set(itemId, namedPaths(item))
+  item(itemId: string, item: ThreadItem, passive = false) {
+    if (this.#finished) return
+    const call = this.#forwarded.get(itemId)
+    if (call) call.matched = matches(call, item)
+    const writer = !passive && isWriterItem(item)
+    if (!writer && !this.#running.has(itemId)) return
+    if (item.type === 'file_change' && !this.#conflicts.has(itemId)) this.#named.set(itemId, namedPaths(item))
     if (!this.#writers.has(itemId)) this.#writers.set(itemId, this.#pluginOf(item))
-    if ('status' in item && item.status === 'running') this.#running.add(itemId)
+    if (writer && 'status' in item && item.status === 'running') this.#running.add(itemId)
     else this.#running.delete(itemId)
     this.#update()
     if (this.#busy) this.#noteWriters()
+  }
+
+  toolConflict(itemId: string) {
+    this.#conflicts.add(itemId)
+    this.#named.delete(itemId)
+  }
+
+  overlap() {
+    for (const id of this.#running) if (this.#forwarded.has(id)) this.toolConflict(id)
+  }
+
+  async trackToolCall(name: string, args: unknown, plugin: PluginRef, canWrite?: () => Promise<boolean>) {
+    const running = [...this.#running].filter((id) => !this.#held.has(id))
+    const id = running[0]
+    if (this.#finished || !id || running.length !== 1 || this.#conflicts.has(id)) return null
+    if (this.#forwarded.has(id)) {
+      this.toolConflict(id)
+      return null
+    }
+    const period = this.#period
+    const call: ForwardedCall = { plugin, name, args, interval: null, matched: false }
+    this.#forwarded.set(id, call)
+    if (canWrite && !(await canWrite().catch(() => false))) return null
+    if (this.#finished || this.#period !== period || this.#conflicts.has(id)) return null
+    const before = await this.#snapshot().catch(() => null)
+    if (!before || this.#finished || this.#period !== period || this.#conflicts.has(id)) return null
+    this.#push(before, 'agent')
+    return async (writes: readonly ToolFileWrite[]) => {
+      if (!writes.length || this.#finished || this.#period !== period || this.#conflicts.has(id)) return
+      await this.#track(
+        this.#snapshot().then((tree) => {
+          call.interval = { index: this.#plugins.length, writes }
+          this.#push(tree, 'agent')
+        }),
+      )
+    }
   }
 
   hold(itemId: string, held: boolean) {
@@ -89,11 +151,14 @@ export class TurnRecorder {
   }
 
   #noteWriters() {
+    let count = 0
     for (const itemId of this.#running) {
       if (this.#held.has(itemId)) continue
+      count++
       const writer = this.#writers.get(itemId) ?? null
       if (!this.#periodWriters.some((known) => known?.id === writer?.id)) this.#periodWriters.push(writer)
     }
+    if (count > 1) this.overlap()
   }
 
   #periodPlugin() {
@@ -143,6 +208,7 @@ export class TurnRecorder {
       })
       .finally(() => this.#pending.delete(tracked))
     this.#pending.add(tracked)
+    return tracked
   }
 
   #clearTimer() {
@@ -180,6 +246,10 @@ export class TurnRecorder {
     const after = await this.#snapshot()
     const named = [...new Set([...this.#named.values()].flat())]
     if (this.#degraded) return { points: [this.#points[0], after], kinds: ['agent'], plugins: [null], named }
+    for (const [id, call] of this.#forwarded) {
+      if (call.interval && call.matched && !this.#conflicts.has(id))
+        this.#plugins[call.interval.index] = { ...call.plugin, writes: call.interval.writes }
+    }
     this.#push(after, lastKind, lastPlugin)
     return { points: [...this.#points], kinds: [...this.#kinds], plugins: [...this.#plugins], named }
   }

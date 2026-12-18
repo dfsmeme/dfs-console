@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { UploadItemInput } from '@dfs/contracts'
+import { UPLOAD_BATCH_LIMIT } from '@dfs/contracts/uploads'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { chunks, makeLibrary, tempDir } from './testing.ts'
 import { UPLOAD_GONE, Uploads } from './uploads.ts'
@@ -39,6 +40,19 @@ async function start(name = 'r01.mov', size = content.length, lastModified = 42,
 }
 
 describe('续传', () => {
+  it('已接收的排队和续传条目超过维护窗口仍在等，收完后才按最近收片时间算', async () => {
+    const ms = 600_000
+    const session = await start()
+    expect(uploads.hasUploadWork(ms)).toBe(true)
+    await uploads.append(session.id, 0, chunks(content.subarray(0, 8)))
+    clock += ms + 1
+    expect(uploads.hasUploadWork(ms)).toBe(true)
+    await uploads.append(session.id, 8, chunks(content.subarray(8)))
+    expect(uploads.hasUploadWork(ms)).toBe(true)
+    clock += ms + 1
+    expect(uploads.hasUploadWork(ms)).toBe(false)
+  })
+
   it('分几段传完：按内容哈希存进存储，记下素材', async () => {
     const session = await start()
     expect(session).toMatchObject({ offset: 0, state: 'queued', projectId: PROJECT })
@@ -212,7 +226,7 @@ describe('续传', () => {
     await uploads.append(session.id, 0, chunks(content.subarray(0, 3)))
     const part = env.gate.path(`uploads/${session.id}.part`)
     expect(existsSync(part)).toBe(true)
-    await uploads.cancel(session.id)
+    await uploads.cancel(session.id, session.batchId)
     expect(existsSync(part)).toBe(false)
     expect(await uploads.append(session.id, 3, chunks('x'))).toEqual({
       ok: false,
@@ -256,6 +270,149 @@ describe('上传批次', () => {
     return created
   }
 
+  it('普通会话建批必须有逐件选择，拒绝前不能把旧上传和已收分片换批', async () => {
+    const file = item('same.wav', content)
+    const old = await batch([file])
+    const id = old.items[0]?.id as string
+    await uploads.append(id, 0, chunks(content.subarray(0, 8)), 'dev-a')
+    const legacy = { kind: 'thread', projectId: PROJECT, threadKey: 't', title: null }
+    env.db.prepare('UPDATE upload_batches SET target = ? WHERE id = ?').run(JSON.stringify(legacy), old.batch.id)
+    const body = { projectId: PROJECT, folder: null, backend: 'browser' as const, items: [file] }
+    const selected = { ...legacy, kind: 'thread-selection' }
+    await expect(uploads.createBatch({ ...body, target: legacy })).resolves.toMatchObject({
+      ok: false,
+      error: expect.stringContaining('刷新'),
+    })
+    for (const selectionIds of [undefined, [], ['a'.repeat(32), 'b'.repeat(32)]])
+      expect((await uploads.createBatch({ ...body, target: { ...selected, selectionIds } })).ok).toBe(false)
+    expect(await uploads.batches(null)).toMatchObject([{ id: old.batch.id, target: legacy }])
+    expect(await uploads.claim(old.batch.id, [file], 'dev-a')).toMatchObject({ matches: [{ id, offset: 8 }] })
+    expect(await uploads.append(id, 8, chunks(content.subarray(8)), 'dev-a')).toMatchObject({
+      ok: true,
+      record: { hash: sha(content) },
+    })
+  })
+
+  it('同指纹的两次选择分占两个序号，换批留住原偏移，单件取消不影响旁件', async () => {
+    const file = item('same.wav', content)
+    const old = await batch([file])
+    const id = old.items[0]?.id as string
+    await uploads.append(id, 0, chunks(content.subarray(0, 8)), 'dev-a')
+    const selected = {
+      kind: 'thread-selection',
+      projectId: PROJECT,
+      threadKey: 't',
+      title: null,
+      selectionIds: ['a'.repeat(32), 'b'.repeat(32)],
+    }
+    const next = await uploads.createBatch(
+      { target: selected, projectId: PROJECT, folder: null, backend: 'browser', items: [file, file] },
+      'dev-a',
+    )
+    if (!next.ok) throw new Error(next.error)
+    expect(next.items).toMatchObject([
+      { id, ordinal: 0, offset: 8 },
+      { ordinal: 1, offset: 0 },
+    ])
+    const second = next.items[1]?.id as string
+    expect(second).not.toBe(id)
+    expect(await uploads.claim(next.batch.id, [file, file], 'dev-a')).toMatchObject({
+      matches: [
+        { id, offset: 8 },
+        { id: second, offset: 0 },
+      ],
+    })
+    expect((await uploads.addToBatch(next.batch.id, [file])).ok).toBe(false)
+    await uploads.cancel(second, next.batch.id)
+    expect(await uploads.summary(next.batch.id)).toMatchObject({ target: selected })
+    expect((await uploads.items(next.batch.id, 0, 10)).items).toMatchObject([{ id, ordinal: 0, offset: 8 }])
+    expect(await uploads.append(id, 8, chunks(content.subarray(8)), 'dev-a')).toMatchObject({
+      ok: true,
+      record: { hash: sha(content) },
+    })
+  })
+
+  it('库上传仍限制单次登记件数，委托和素材库批次可以分次追加', async () => {
+    const files = Array.from({ length: UPLOAD_BATCH_LIMIT + 1 }, (_, i) => item(String(i), content))
+    const body = { projectId: PROJECT, backend: 'browser' as const, folder: null }
+    expect((await uploads.createBatch({ ...body, target, items: files })).ok).toBe(false)
+    const delegated = {
+      kind: 'thread',
+      projectId: PROJECT,
+      threadKey: 'thr_delegated_session:stamp:draft',
+      title: null,
+    }
+    for (const destination of [target, delegated]) {
+      const created = await uploads.createBatch({ ...body, target: destination, items: files.slice(0, 1) })
+      if (!created.ok) throw new Error(created.error)
+      expect((await uploads.addToBatch(created.batch.id, files)).ok).toBe(false)
+      expect(await uploads.addToBatch(created.batch.id, files.slice(1, 2))).toMatchObject({
+        ok: true,
+        items: [{ ordinal: 1 }],
+      })
+    }
+  })
+
+  it('同一编号已续传到新批次，原批次的取消不能删掉分片或会话', async () => {
+    const file = item('same.mov', content)
+    const first = await batch([file])
+    const id = first.items[0]?.id as string
+    const part = env.gate.path(`uploads/${id}.part`)
+    await uploads.append(id, 0, chunks(content.subarray(0, 8)), 'dev-a')
+    const next = await batch([file])
+    expect(next.items[0]).toMatchObject({ id, offset: 8 })
+    await uploads.precheck(id, sha(content))
+    await uploads.cancel(id, first.batch.id)
+    expect(sha(readFileSync(part))).toBe(sha(content.subarray(0, 8)))
+    expect(await uploads.session(id)).toMatchObject({ batchId: next.batch.id, offset: 8 })
+    const done = await uploads.append(id, 8, chunks(content.subarray(8)), 'dev-a')
+    expect(done).toMatchObject({ ok: true, record: { hash: sha(content) } })
+  })
+
+  it('清理分片期间再选同一文件，已取消的会话不能再被认领', async () => {
+    const first = await start()
+    await uploads.append(first.id, 0, chunks(content.subarray(0, 8)))
+    const cancelling = uploads.cancel(first.id, first.batchId)
+    const next = await start()
+    await cancelling
+    expect(next.id).not.toBe(first.id)
+    expect(await uploads.session(next.id)).toMatchObject({ batchId: next.batchId, offset: 0 })
+    expect(existsSync(env.gate.path(`uploads/${first.id}.part`))).toBe(false)
+  })
+
+  it('整批取消等待前一件清理时，后续条目已移到新批次就保留', async () => {
+    const files = [item('a.mov', content), item('b.mov', content)]
+    const first = await batch(files)
+    for (const { id } of first.items) await uploads.append(id, 0, chunks(content.subarray(0, 8)), 'dev-a')
+    const cancelling = uploads.batchAction(first.batch.id, 'cancel')
+    const next = await batch(files)
+    await cancelling
+    const reused = next.items.filter((entry) => first.items.some((old) => old.id === entry.id))
+    expect(reused).toHaveLength(1)
+    for (const entry of next.items) {
+      expect(await uploads.session(entry.id)).toMatchObject({ batchId: next.batch.id, offset: entry.offset })
+      if (entry.offset) expect(readFileSync(env.gate.path(`uploads/${entry.id}.part`))).toEqual(content.subarray(0, 8))
+    }
+    expect(await uploads.summary(first.batch.id)).toBeNull()
+  })
+
+  it('过期清理等待上一件时新批已接手续传，保留新批的条目和分片', async () => {
+    const files = [item('one.mov', content), item('two.mov', content)]
+    const first = await batch(files)
+    for (const { id } of first.items) await uploads.append(id, 0, chunks(content.subarray(0, 8)), 'dev-a')
+    clock += 8 * 24 * 60 * 60 * 1000
+    const sweeping = uploads.sweep()
+    const next = await batch(files)
+    await sweeping
+    const kept = next.items.filter((entry) => entry.offset > 0)
+    expect(kept).toHaveLength(1)
+    expect(await uploads.session(kept[0]?.id as string)).toMatchObject({
+      batchId: next.batch.id,
+      offset: 8,
+      expired: false,
+    })
+  })
+
   it('预报哈希：素材库已有相同内容就直接记成已有，不收字节；没有的收尾时核对哈希', async () => {
     const first = await batch([item('a.mov', content)])
     const firstId = (first.items[0] as { id: string }).id
@@ -271,6 +428,66 @@ describe('上传批次', () => {
     expect(await uploads.precheck(freshId, sha(content.subarray(1)))).toMatchObject({ state: 'queued' })
     const result = await uploads.append(freshId, 0, chunks(other), 'dev-a')
     expect(result).toMatchObject({ ok: false, reason: 'failed' })
+  })
+
+  it('同一文件只在相同对端、项目和连续授权内续传，重启和改走中转仍认原归属', async () => {
+    const original = `peer:host1~${PROJECT}~1:`
+    const renewed = `peer:host1~${PROJECT}~2:`
+    const file = item('same.mov', content)
+    const old = await batch([file], `${original}phone`)
+    const id = old.items[0]?.id
+    if (!id) throw new Error('missing upload')
+    expect(await uploads.append(id, 0, chunks(content.subarray(0, 8)), `${original}phone`)).toMatchObject({
+      ok: true,
+      session: { offset: 8 },
+    })
+    uploads = new Uploads({ db: env.db, gate: env.gate, ingest: env.ingest, now: () => clock })
+    expect(await uploads.claim(old.batch.id, [file], `${renewed}phone`)).toEqual({ matches: [] })
+    const fresh = await batch([file], `${renewed}phone`)
+    const other = await batch([file], `peer:host2~${PROJECT}~1:phone`)
+    const local = await batch([file])
+    expect(new Set([id, fresh.items[0]?.id, other.items[0]?.id, local.items[0]?.id]).size).toBe(4)
+    expect(fresh.items[0]?.offset).toBe(0)
+    expect(uploads.ownsItem(renewed, id)).toBe(false)
+    expect(uploads.ownsBatch(renewed, old.batch.id)).toBe(false)
+    const same = await batch([file], `${original}browser`)
+    expect(same.items[0]).toMatchObject({ id, offset: 8 })
+    expect(uploads.ownsItem(original, id)).toBe(true)
+    expect((await uploads.batches(renewed)).map((b) => b.id)).toEqual([fresh.batch.id])
+  })
+
+  it('别的机器传来的（0210）：只看得到自己经这个项目传的批次；来源只认带机器的设备记下，同样内容再传一次直接用已有那份', async () => {
+    const PEER = `peer:host1~${PROJECT}:`
+    const LOCAL_ID = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+    const origin = { machine: 'forged', name: '主机', assetId: LOCAL_ID }
+    const local = await batch([{ ...item('mine.mov', Buffer.from('local body')), origin }])
+    const sent = await batch(
+      [{ ...item('a.mp3', content), origin: { ...origin, machine: 'host1' } }],
+      `${PEER}transfer`,
+    )
+    const sentId = (sent.items[0] as { id: string }).id
+    expect((await uploads.batches(PEER)).map((entry) => entry.id)).toEqual([sent.batch.id])
+    expect(uploads.ownsBatch(PEER, local.batch.id)).toBe(false)
+    expect(uploads.ownsItem(PEER, sentId)).toBe(true)
+    expect(uploads.ownsItem('peer:host9:', sentId)).toBe(false)
+    expect(uploads.ownsItem('peer:host1~prj_01BRYZ6S41TSV4RRFFQ69G5FAV:', sentId)).toBe(false)
+    expect(await uploads.precheck(sentId, sha(content))).toMatchObject({ state: 'queued' })
+    const done = await uploads.append(sentId, 0, chunks(content), `${PEER}transfer`)
+    const assetId = done.session?.assetId ?? ''
+    expect(uploads.originsOf(assetId)).toEqual([{ machine: 'host1', name: '主机', assetId: LOCAL_ID }])
+    expect(uploads.ownsAsset(PEER, assetId)).toBe(true)
+    const localId = (local.items[0] as { id: string }).id
+    const finished = await uploads.append(localId, 0, chunks(Buffer.from('local body')), 'dev-a')
+    const localAsset = finished.session?.assetId ?? ''
+    expect(localAsset).not.toBe('')
+    expect(uploads.originsOf(localAsset)).toEqual([])
+    expect(uploads.ownsAsset(PEER, localAsset)).toBe(false)
+    const again = await batch(
+      [{ ...item('again.mp3', content), origin: { ...origin, machine: 'host1' } }],
+      `${PEER}tab`,
+    )
+    const againId = (again.items[0] as { id: string }).id
+    expect(await uploads.precheck(againId, sha(content))).toMatchObject({ state: 'done', duplicate: true, assetId })
   })
 
   it('从头重传：清掉收到的字节；文件变了大小时照新的大小收', async () => {

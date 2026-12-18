@@ -121,7 +121,7 @@ function useChildApprovals(child: ThreadSummary | undefined) {
       live = false
     }
   }, [waiting])
-  return pending
+  return waiting ? pending : []
 }
 
 function approvalEntry(view: PendingApprovalView): ApprovalEntry {

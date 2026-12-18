@@ -29,10 +29,10 @@ export const PANEL_RULER_HEIGHT = 24
 export const PANEL_RULER_MENU = 'panel-ruler'
 
 const CODE_WIDTH = 30
-const MOTION_LANE = 20
-const MOTION_LANES_ROOM = 42
+const MOTION_LANE = 22
+const MOTION_LANES_ROOM = 48
 const MOTION_LANE_MIN = 6
-const MOTION_TEXT_LANE = 14
+const MOTION_TEXT_LANE = 16
 const MOTION_NARROW = 14
 const MOTION_COUNT_WIDTH = 44
 
@@ -194,7 +194,7 @@ function SegmentBlock({
         'absolute flex cursor-pointer items-center overflow-clip rounded-sm border text-left leading-none whitespace-nowrap text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:z-[2] focus-visible:ring-2 focus-visible:ring-ring',
         squeezed ? 'inset-y-px' : 'inset-y-0.5',
         parts.compact ? 'justify-center px-px' : 'px-1',
-        squeezed || parts.compact ? 'text-[10px]' : 'text-[11px]',
+        'text-xs',
         motion && missing
           ? 'border-dashed border-border bg-transparent'
           : missing
@@ -276,7 +276,7 @@ function Lane({
 export function RulerLabel({ label, width, count }: { label: string; width: number; count?: string }) {
   return (
     <div
-      className="sticky left-0 z-10 flex shrink-0 items-center border-r bg-background px-2 text-[11px] text-muted-foreground"
+      className="sticky left-0 z-10 flex shrink-0 items-center border-r bg-background px-2 text-xs text-muted-foreground"
       style={{ width }}
       data-tip={label}
       data-tip-detail={count ?? ''}

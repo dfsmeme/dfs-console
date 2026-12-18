@@ -148,10 +148,23 @@ describe('和主机说话', () => {
 
   it('探一下会话：好的、被撤销的、连不上的', async () => {
     const ok = fakeHttp({ 'GET /api/session': () => new Response(JSON.stringify({ host: { name: 'desk' } })) })
-    expect(await probeSession(ok.http, 'http://x:1', 's')).toEqual({ kind: 'ok', hostName: 'desk' })
+    expect(await probeSession(ok.http, 'http://x:1', 's')).toEqual({ kind: 'ok', hostName: 'desk', version: null })
     const revoked = fakeHttp({ 'GET /api/session': () => new Response('{}', { status: 401 }) })
     expect(await probeSession(revoked.http, 'http://x:1', 's')).toEqual({ kind: 'revoked' })
     expect(await probeSession(fakeHttp({}).http, 'http://x:1', 's')).toMatchObject({ kind: 'offline' })
+  })
+
+  it('用心跳里的主机名和版本，不把主机给的路径、控制符当版本', async () => {
+    const host = { name: 'Desk\nA', version: '0.6.0+abc-12' }
+    const ok = fakeHttp({ 'GET /api/session': () => Response.json({ host }) })
+    expect(await probeSession(ok.http, 'http://x:1', 's')).toEqual({
+      kind: 'ok',
+      hostName: 'DeskA',
+      version: host.version,
+    })
+    for (host.version of ['/tmp/client', 'a\r\nb', 'a'.repeat(161)]) {
+      expect(await probeSession(ok.http, 'http://x:1', 's')).toMatchObject({ version: null })
+    }
   })
 
   it('删掉时请主机撤销自己；主机连不上就写原因', async () => {

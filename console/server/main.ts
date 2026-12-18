@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -10,13 +9,8 @@ import {
   setAmbientLanguage,
   TURN_STOPPED_EVENT,
 } from '@dfs/contracts'
-import {
-  DATABASE_EXIT_CODE,
-  describeDataDirLock,
-  isMaintenanceBlock,
-  LOCKED_EXIT_CODE,
-  SERVICE_ENV,
-} from '@dfs/contracts/desktop'
+import { DATABASE_EXIT_CODE, isMaintenanceBlock, SERVICE_ENV } from '@dfs/contracts/desktop'
+import { desktopExecutable } from '@dfs/contracts/local-console'
 import { formatPageApi } from '@dfs/contracts/page-version'
 import { CONSOLE_SETTINGS, providerSettingKey, UPDATES_SECTION } from '../shared/api.ts'
 import { CONSOLE_API_VERSION } from '../shared/build.ts'
@@ -25,13 +19,14 @@ import { AntigravityProvider } from './agents/antigravity.ts'
 import { ClaudeProvider } from './agents/claude.ts'
 import { CodexProvider } from './agents/codex.ts'
 import { CodexAuth } from './agents/codex-auth.ts'
+import { CodexTestLogin } from './agents/codex-test-login.ts'
 import { PiProvider } from './agents/pi.ts'
 import { ProviderRegistry } from './agents/registry.ts'
 import { createApp } from './app.ts'
 import { Checkpoints } from './checkpoints/checkpoints.ts'
 import { Climbs } from './climbs/climbs.ts'
 import { PluginClimbTargets } from './climbs/targets.ts'
-import { loadConfig } from './config.ts'
+import { loadConfig, testCodexHomeFrom } from './config.ts'
 import { Connections } from './connections.ts'
 import {
   consoleLanguage,
@@ -46,14 +41,15 @@ import { type ControlAction, ControlSocket } from './control-socket.ts'
 import { mainCopy } from './copy/main.ts'
 import { serverUpdateCopy } from './copy/server-update.ts'
 import { titlesCopy } from './copy/titles.ts'
-import { acquireDataDirLock, launchCommand } from './data-dir-lock.ts'
-import { CONSOLE_DB_FILE, prepareDataDir } from './db.ts'
-import { DesktopChannel, processPort, takeDesktopFlag } from './desktop.ts'
+import { DataLockError, takeDataLock } from './data-dir-lock.ts'
+import { DesktopChannel, takeDesktopFlag, WindowPort } from './desktop.ts'
+import { developmentHost } from './dev-instance.ts'
+import { developmentVersion } from './dev-version.ts'
 import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
-import { migrateLegacyHome } from './home.ts'
+import { openLockedHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
 import { IdleCheck, rendersOutside } from './idle.ts'
 import { Bookmarks } from './items/bookmarks.ts'
@@ -61,6 +57,7 @@ import { ItemUses } from './items/item-uses.ts'
 import { PluginItems } from './items/plugin-items.ts'
 import { ProjectItems } from './items/project-items.ts'
 import { ConsoleListener, directOrigins } from './listener.ts'
+import { controlStop, LocalService, packageRelease } from './local-service.ts'
 import { loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
 import { NativePicker, pickerTool } from './native-picker.ts'
@@ -84,82 +81,156 @@ import { ProjectDeletion } from './project-deletion.ts'
 import { FilesHub } from './project-watch.ts'
 import { Projects, projectEngineOf } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
-import { addressForHost, reachability } from './reachability.ts'
+import { addressForHost, formatReachability, reachability } from './reachability.ts'
 import { releaseOf } from './release.ts'
+import { AssetShipper } from './remote/asset-transfer.ts'
+import { DirectTickets, directUploadOrigins, hostAssetsRelay } from './remote/assets-relay.ts'
+import { RemoteBridge } from './remote/bridge.ts'
+import { Delegation } from './remote/delegation.ts'
+import { RemoteGrantee } from './remote/grantee.ts'
+import { RemoteGrantor } from './remote/grantor.ts'
+import { loadIdentity } from './remote/identity.ts'
+import { hostLocalAssets } from './remote/local-assets.ts'
+import { MachinesRead } from './remote/machines-read.ts'
+import { tailnetCheck } from './remote/peer-address.ts'
+import { hostRemoteRead, hostRendersPage, hostRpc, pluginReader } from './remote/plugin-reader.ts'
+import { RemoteRendersPage } from './remote/renders-page.ts'
+import type { RemoteService } from './remote/service.ts'
+import { RemoteStore } from './remote/store.ts'
+import { RemoteThreads } from './remote/threads.ts'
+import { RemoteWrites } from './remote/writes.ts'
 import { SecretStore } from './secrets.ts'
 import { AutoUpdate } from './server-update/auto-update.ts'
 import { healthReport } from './server-update/health.ts'
-import { packageLayout } from './server-update/layout.ts'
 import { MaintenanceLock } from './server-update/maintenance.ts'
 import { recoveryInfo, recoveryLanguage, serveRecovery } from './server-update/recovery.ts'
+import { recoveryTag } from './server-update/recovery-tag.ts'
 import { ServerUpdates } from './server-update/server-updates.ts'
-import { readSwitch } from './server-update/switch-record.ts'
+import { serviceStartup } from './server-update/startup.ts'
 import { watchOrphanSwitch } from './server-update/watch.ts'
-import { systemdRun } from './service/systemd.ts'
-import { mirrorOutputToLog } from './service-log.ts'
+import { desktopLoginItem } from './service/desktop-login.ts'
+import { detachedRun } from './service/detached-run.ts'
+import { managedLogin } from './service/managed-login.ts'
+import { serviceManager } from './service/platform.ts'
+import { workspacePeers } from './service/workspace-peers.ts'
+import { mirrorOutputToLog, reportOpeningFailure } from './service-log.ts'
 import { Settings } from './settings.ts'
 import { Storage } from './storage.ts'
 import { refuseTailscale, Tailnet } from './tailnet.ts'
 import { spawnTailscale, tailscaleExecutable } from './tailscale.ts'
 import { clearSkills, materializeSkills, readAgentSources } from './threads/agent-instructions.ts'
+import { AssetCards } from './threads/asset-cards.ts'
 import { Conversations } from './threads/conversations.ts'
 import { panelWindows } from './threads/link-instructions.ts'
 import { removedSkills } from './threads/removed-skills.ts'
+import { ThreadFiles } from './threads/thread-files.ts'
 import { TITLE_SCHEMA } from './titles/prompt.ts'
 import { ThreadTitles } from './titles/thread-titles.ts'
 import { Titler } from './titles/titler.ts'
+import { reportedTransfers, Transfers } from './transfers.ts'
 import { builtWeb, hasBuiltWeb, MISSING_BUILD_WARNING, viteWeb } from './web.ts'
 import { Worktrees } from './worktrees.ts'
 
+declare const __DFS_DEVELOPMENT__: boolean | undefined
+const development = typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ === true
+if (development && (!process.send || !developmentVersion() || !process.env.DFS_CONSOLE_HOME || !process.env.PORT))
+  throw new Error('DFS_CONSOLE_DEV_VERSION')
 const config = loadConfig()
-const desktopPort = takeDesktopFlag(process.env) ? processPort() : null
+const desktopPort = takeDesktopFlag(process.env) ? new WindowPort() : null
 const nodeRuntime = takeNodeRuntime(process.env)
 const resident = !desktopPort && process.env[SERVICE_ENV] === '1'
-if (resident) mirrorOutputToLog(config.dataDir)
-const lock = acquireDataDirLock(config.dataDir, {
-  port: config.port,
-  kind: desktopPort ? 'desktop' : 'service',
-  command: launchCommand(process.env, process.argv),
-  cwd: process.cwd(),
-})
-if (!lock.ok) {
-  const message = describeDataDirLock(lock.holder, config.dataDir)
-  console.error(message)
-  desktopPort?.send({ type: 'locked', message })
-  setTimeout(() => process.exit(LOCKED_EXIT_CODE), 200)
-  await new Promise(() => {})
-}
+if (resident || desktopPort) mirrorOutputToLog(config.dataDir)
 setAmbientLanguage(envLanguage(process.env))
-const serverLayout =
-  resident && !RELEASE_BUILD ? packageLayout(resolve(fileURLToPath(new URL('../../../', import.meta.url)))) : null
-const openSwitch = serverLayout ? readSwitch(serverLayout.switchFile) : null
+async function openingFailure(error: unknown): Promise<never> {
+  const code = error instanceof DataLockError ? error.exitCode : DATABASE_EXIT_CODE
+  const message = (error as Error).message
+  if (desktopPort && code === DATABASE_EXIT_CODE) reportOpeningFailure(config.dataDir, message)
+  console.error(message)
+  await new Promise((done) => setTimeout(done, 200))
+  process.exit(code)
+}
+const lock = await Promise.resolve()
+  .then(() => takeDataLock(config.dataDir, config.port, desktopPort ? 'desktop' : 'service'))
+  .catch(openingFailure)
+process.once('exit', lock.release)
+const packageRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)))
+const { layout: serverLayout, record: openSwitch } = await Promise.resolve()
+  .then(() =>
+    serviceStartup(packageRoot, resident, config, {
+      entry: process.argv[1],
+      module: fileURLToPath(import.meta.url),
+      env: process.env,
+    }),
+  )
+  .catch(openingFailure)
+function supervisedActions(leave: () => void): Record<string, ControlAction> {
+  return {
+    'service-owner': () => ({
+      pid: process.pid,
+      parentPid: process.ppid,
+      prefix: serverLayout?.prefix,
+      instanceId: lock.instanceId,
+    }),
+    'supervised-shutdown': (body) => {
+      const request = body as { pid?: unknown; instanceId?: unknown; parentPid?: unknown } | null
+      if (
+        desktopPort ||
+        !serverLayout ||
+        request?.pid !== process.pid ||
+        request.instanceId !== lock.instanceId ||
+        request.parentPid !== process.ppid
+      )
+        throw new Error('PID')
+      setTimeout(() => leave(), 50)
+      return { ok: true, pid: process.pid }
+    },
+  }
+}
 if (serverLayout && openSwitch?.step === 'recovery') {
   const info = recoveryInfo(openSwitch, serverLayout)
-  console.error(copyOf(serverUpdateCopy).recoveryHint(`http://127.0.0.1:${config.port}/`))
-  const page = await serveRecovery({ port: config.port, info, language: recoveryLanguage }).catch((error: Error) => {
+  const page = await serveRecovery({
+    port: config.port,
+    info,
+    language: recoveryLanguage,
+    tag: recoveryTag(openSwitch.id, lock.instanceId),
+  }).catch((error: Error) => {
     console.error(error.message)
-    return null
+    process.exit(DATABASE_EXIT_CODE)
   })
   const leave = () => {
-    page?.close()
-    if (lock.ok) lock.release()
+    recoveryControl.close()
+    page.close()
+    lock.release()
     process.exit(0)
   }
+  const recoveryControl = new ControlSocket({
+    dataDir: config.dataDir,
+    handlers: {
+      pair: () => {
+        throw new Error(copyOf(serverUpdateCopy).inRecovery)
+      },
+      actions: () => supervisedActions(leave),
+    },
+  })
+  await recoveryControl.start()
+  console.error(copyOf(serverUpdateCopy).recoveryHint(`http://127.0.0.1:${config.port}/`))
   process.on('SIGTERM', leave)
   process.on('SIGINT', leave)
   await new Promise(() => {})
 }
-for (const moved of migrateLegacyHome(config)) console.log(copyOf(mainCopy).moved(moved))
-const hadDatabase = existsSync(join(config.dataDir, CONSOLE_DB_FILE))
-const opening = prepareDataDir(config.dataDir)
+const { hadDatabase, opening } = await Promise.resolve()
+  .then(() => openLockedHome(config, lock, (moved) => console.log(copyOf(mainCopy).moved(moved))))
+  .catch(openingFailure)
 if (!opening.ok) {
   console.error(opening.message)
-  desktopPort?.send({ type: 'database', message: opening.message })
-  if (lock.ok) lock.release()
+  if (desktopPort) reportOpeningFailure(config.dataDir, opening.message)
+  lock.release()
   setTimeout(() => process.exit(DATABASE_EXIT_CODE), 200)
   await new Promise(() => {})
   throw new Error(opening.message)
 }
+const launchId = desktopPort ? process.env.DFS_DESKTOP_START_ID : undefined
+delete process.env.DFS_DESKTOP_START_ID
 const db = opening.db
 if (opening.migrated) {
   const { from, to, backup, steps } = opening.migrated
@@ -176,26 +247,44 @@ const tailnet = new Tailnet({
 })
 let listener: ConsoleListener | null = null
 let titler: Titler | null = null
-defineConsoleSettings(settings, { existingInstall, autoTitleModel: () => titler?.describe() ?? null })
+defineConsoleSettings(settings, {
+  isolated: config.isolated,
+  existingInstall,
+  autoTitleModel: () => titler?.describe() ?? null,
+})
 setAmbientLanguage(consoleLanguage(settings))
 const preparedProjectsDir = prepareDefaultProjectsDir(settings)
 if (preparedProjectsDir) console.log(copyOf(mainCopy).projectsDir(preparedProjectsDir))
 const newProjectsDir = () => settings.get<string>(CONSOLE_SETTINGS.newProjectsDir)
-const projects = new Projects(db)
+const projects = new Projects(db, { isolatedRoot: config.isolated || development ? newProjectsDir() : undefined })
 const creator = new ProjectCreator({ db, projects, newProjectsDir, publish: (event) => hub.publish(event) })
 const secrets = new SecretStore(join(config.dataDir, 'secrets'))
 defineProviderSettings(settings, { secrets })
 const providerConfigs = new ProviderConfigs({ settings, secrets })
-const codexAuth = new CodexAuth({ secrets, onChange: () => void registry.refresh().catch(() => {}) })
+const testHome = testCodexHomeFrom(process.env)
+const testLogin = testHome === undefined ? undefined : new CodexTestLogin(testHome, config.dataDir)
+const testProblem = testLogin?.problem()
+if (testProblem) console.warn(testProblem)
+const codexAuth = testLogin
+  ? undefined
+  : new CodexAuth({
+      secrets,
+      onChange: (event) => {
+        if (event === 'signedIn') codexProvider.disconnect('remote')
+        void registry.refresh().catch(() => {})
+      },
+    })
 const codexProvider = new CodexProvider({
   config: () => providerConfigs.codex(),
   auth: codexAuth,
+  testLogin,
   codexHome: join(config.dataDir, 'codex-home'),
   onChange: () => void registry.refresh().catch(() => {}),
 })
 const antigravityProvider = new AntigravityProvider({
   config: () => providerConfigs.session('antigravity'),
-  probeDir: join(config.dataDir, 'antigravity-probe'),
+  onChange: () => void registry.refresh().catch(() => {}),
+  referenced: (id): boolean => conversations.store.hasProviderSession('antigravity', id),
 })
 const providers = [
   new ClaudeProvider({ config: () => providerConfigs.claude() }),
@@ -224,6 +313,7 @@ const currentReachability = () =>
     lan: listener?.state ?? { kind: 'off' },
     direct: listener?.directOrigins() ?? directOrigins(config.port),
   })
+let remoteRendersPage: RemoteRendersPage | null = null
 const host = new PluginHost({
   plugins: manifests.plugins,
   resolveRepoDir: (id) => projects.resolve(id).dir,
@@ -234,10 +324,12 @@ const host = new PluginHost({
   storage: (plugin) => storage.pluginStorage(plugin),
   storageProblem: () => storage.unreadable(),
   nodeRuntime,
+  remoteRenders: (id) => remoteRendersPage?.machineOf(id) ?? null,
 })
 const storage = new Storage({
   db,
   home: config.home,
+  fixedStorage: development,
   consoleRepo: config.repoDir,
   plugins: () => host.plugins,
   projectDirs: () => projects.list().map((project) => project.dir),
@@ -270,6 +362,17 @@ const conversations = new Conversations({
   worktrees,
   media,
   tools: agentTools,
+  threadFiles: new ThreadFiles(config.cacheDir),
+  cards: new AssetCards({
+    host,
+    projectDir: (projectId) => {
+      try {
+        return projects.resolve(projectId).dir
+      } catch {
+        return null
+      }
+    },
+  }),
   pluginTurns,
   windows: () => panelWindows(host.plugins.map((plugin) => plugin.manifest)),
   agentSources: () => readAgentSources(host.plugins, removedSkills(db)),
@@ -279,6 +382,7 @@ const conversations = new Conversations({
 })
 pluginTurns.languageOf = (threadId) => conversations.store.get(threadId)?.language ?? 'zh'
 agentTools.turnOf = (threadId) => conversations.currentTurn(threadId)
+agentTools.onToolCall = (...args) => conversations.trackToolCall(...args)
 const orchestrator = new Orchestrator({
   conversations,
   projects,
@@ -357,7 +461,10 @@ const buildApi = {
 }
 const web = builtWebReady
   ? builtWeb(distDir, formatPageApi(buildApi.plugins))
-  : await viteWeb(fileURLToPath(new URL('../vite.config.ts', import.meta.url)))
+  : await viteWeb(
+      fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+      config.isolated ? { repo: config.repoDir, cache: join(config.cacheDir, 'vite') } : undefined,
+    )
 const fileSeen = new FileSeen(db)
 const filesHub = new FilesHub({ resolve: (id) => projects.resolve(id), seen: fileSeen })
 const eventSockets = new EventSockets({
@@ -393,12 +500,14 @@ const deletion = new ProjectDeletion({
 
 const nativeTool = desktopPort ? pickerTool() : null
 const nativePicker = nativeTool ? new NativePicker(nativeTool) : null
-const desktop = desktopPort ? new DesktopChannel(desktopPort, { issueCode: () => issuePairingCode(db).code }) : null
+const desktop = desktopPort ? new DesktopChannel(desktopPort) : null
+const transfers = new Transfers((threadId, list) => hub.publish({ type: 'transfers', threadId, transfers: list }))
 const idle =
-  desktop || resident
+  desktop || resident || development
     ? new IdleCheck({
         conversations: () => ({ ...conversations.busyCounts(), queued: conversations.queuedCount() }),
         plugins: () => host.work(),
+        transfers: () => transfers.running() > 0,
         climbs: () => climbs.store.withStatus('running').length > 0,
         storage: () => storage.moving,
         renders: () => rendersOutside(join(config.pluginDataDir, 'editor')),
@@ -412,6 +521,8 @@ const maintenance = new MaintenanceLock({
 })
 if (serverLayout && openSwitch?.step === 'switched' && openSwitch.to === serverLayout.release)
   maintenance.begin('verify', openSwitch.to)
+if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && process.env.DFS_CONSOLE_DEV_VERIFY === '1')
+  maintenance.begin('verify', developmentVersion() ?? null)
 const updateLog = (line: string) => console.log(line)
 const serverUpdates = serverLayout ? new ServerUpdates(serverLayout, updateLog) : null
 if (serverUpdates) settings.defineSection({ id: UPDATES_SECTION, title: 'Updates', problem: null })
@@ -429,12 +540,119 @@ const autoUpdate =
         verify: async () => (await updater.verifyDownloaded()) !== null,
         idle: () => idle.reasons(),
         lock: maintenance,
-        run: systemdRun,
+        run: detachedRun(serverLayout.platform),
         log: updateLog,
         onChange: () => {},
       })
     : null
 if (serverUpdates) serverUpdates.auto = autoUpdate
+const consoleVersion = () =>
+  serverLayout?.release || (desktop && process.env.DFS_DESKTOP_VERSION) || packageRelease(packageRoot) || 'dev'
+const localService = resident || desktop ? localServiceOf() : null
+
+function localServiceOf() {
+  const platform = process.platform
+  const loginItem = desktop
+    ? desktopLoginItem(config.dataDir, config.port)
+    : serverLayout
+      ? managedLogin(
+          {
+            prefix: serverLayout.prefix,
+            unit: serverLayout.unit,
+            dataDir: config.dataDir,
+            port: config.port,
+            manager: serviceManager(serverLayout.prefix, serverLayout),
+          },
+          process.pid,
+        )
+      : platform === 'linux'
+        ? managedLogin(null)
+        : null
+  if (!loginItem || (platform !== 'linux' && platform !== 'win32' && platform !== 'darwin')) return null
+  return new LocalService({
+    version: consoleVersion(),
+    platform,
+    loginItem,
+    idle: async () => (await idle?.reasons()) ?? [],
+    lock: maintenance,
+    shutdown: () => setTimeout(() => void shutdown(), 50),
+    log: (line) => console.log(line),
+  })
+}
+
+const remoteStore = new RemoteStore(db)
+const remoteIdentity = loadIdentity(secrets)
+const machineName = () => settings.get<string>(CONSOLE_SETTINGS.machineName)
+const publishRemote = () => {
+  remote.delegation?.changed()
+  hub.publish({ type: 'remote' })
+  void host.stopRemoteRenders()
+}
+
+const remoteGrantee = new RemoteGrantee({
+  store: remoteStore,
+  identity: remoteIdentity,
+  name: machineName,
+  publish: publishRemote,
+  version: consoleVersion,
+  tailnet: tailnetCheck(config.tailscaleAllowed ? spawnTailscale() : refuseTailscale()),
+})
+const remote: RemoteService = {
+  store: remoteStore,
+  identity: remoteIdentity,
+  name: machineName,
+  grantor: new RemoteGrantor({
+    grantee: remoteGrantee,
+    store: remoteStore,
+    identity: remoteIdentity,
+    name: machineName,
+    projects,
+    plugins: pluginReader(hostRpc(host)),
+    remoteRead: hostRemoteRead(host),
+    rendersPage: hostRendersPage(host),
+    assetsRelay: hostAssetsRelay(host),
+    tickets: new DirectTickets(),
+    directOrigins: () => directUploadOrigins(currentReachability().addresses),
+    writes: new RemoteWrites({
+      db,
+      dir: join(config.dataDir, 'remote', 'writes'),
+      name: machineName,
+      pluginTurns,
+      localWriter: (projectId) => conversations.runningIn(projectId),
+      activity: () => idle?.beginWrite() ?? (() => {}),
+    }),
+    publish: publishRemote,
+    version: consoleVersion,
+  }),
+  grantee: remoteGrantee,
+}
+
+const remoteBridge = new RemoteBridge(remote.grantee)
+const localAssets = hostLocalAssets(host)
+remoteBridge.assets = {
+  attached: (threadId, id) => conversations.hasDeliveredAsset(threadId, id),
+  local: localAssets,
+  shipper: new AssetShipper({ grantee: remote.grantee, local: localAssets, transfers }),
+  here: machineName,
+}
+remoteRendersPage = new RemoteRendersPage(remote.grantee)
+const machinesRead = new MachinesRead(remote.grantee)
+agentTools.remote = remoteBridge
+remoteBridge.turnOf = (threadId) => conversations.currentTurn(threadId)
+const remoteThreads = new RemoteThreads({
+  dir: join(config.dataDir, 'remote'),
+  codex: codexProvider,
+  bridge: remoteBridge,
+  servers: (threadId, projectId, language) => agentTools.remoteServersFor(threadId, projectId, language),
+})
+conversations.attachRemote(remoteThreads)
+remote.delegation = new Delegation(db, remote, projects, remoteBridge, {
+  threads: remoteThreads,
+  conversations,
+  media,
+  enabled: () => providerConfigs.enabled('codex'),
+  model: async () => (await codexProvider.status()).defaultModel,
+})
 
 const server = createConsoleServer({
   db,
@@ -456,11 +674,12 @@ const server = createConsoleServer({
     deletion,
     climbs,
     orchestrator,
-    codexAuth: { auth: codexAuth, disconnect: () => codexProvider.disconnect() },
+    codexAuth: codexAuth ? { auth: codexAuth, disconnect: () => codexProvider.disconnect() } : undefined,
     onboarding: new Onboarding({
       db,
       probe: probeCommand(),
-      tailscale: () => tailscaleExecutable(),
+      tailscaleAllowed: config.tailscaleAllowed,
+      tailscale: tailscaleExecutable,
       providers: (refresh) => registry.list({ refresh }),
       ...(desktopPort || resident ? { refreshPath: loginPathRefresher(process.env) } : {}),
       projectsDir: () => {
@@ -468,9 +687,12 @@ const server = createConsoleServer({
         return { path: dir, problem: newProjectsDirProblem(dir) }
       },
     }),
-    updates: RELEASE_BUILD ? desktop : serverUpdates,
+    updates: RELEASE_BUILD && !resident ? desktop : serverUpdates,
+    localService,
+    remote,
+    remoteThreads,
+    transfers,
     reachability: currentReachability,
-    desktop: desktopPort ? { switchToClient: () => desktopPort.send({ type: 'switch-to-client' }) } : null,
   }),
   host,
   connections,
@@ -485,6 +707,10 @@ const server = createConsoleServer({
     void itemUses.changed(pluginId)
   },
   hostItemUses: (request) => itemUses.of(request),
+  hostRemoteRead: (pluginId, input) => machinesRead.read(pluginId, input),
+  hostTransfers: reportedTransfers(transfers),
+  hostRemoteRenders: (projectId, input) =>
+    remoteRendersPage ? remoteRendersPage.call(projectId, input) : Promise.reject(new Error(projectId)),
   hostHandOff: async ({ threadId, title, text, stoppedNote, audience }) => {
     const opened = await orchestrator.handOff({
       parentId: threadId,
@@ -504,8 +730,9 @@ const server = createConsoleServer({
       ? acceptLanguageOf(acceptLanguage)
       : consoleLanguage(settings),
   web,
+  remote,
 })
-const consoleListener = new ConsoleListener({ server, port: config.port })
+const consoleListener = new ConsoleListener({ server, port: config.port, localHost: config.host })
 listener = consoleListener
 wireLanDirect(settings, consoleListener)
 const publishReachability = () => hub.publish({ type: 'reachability', reachability: currentReachability() })
@@ -526,7 +753,7 @@ async function announce() {
   const lanState = consoleListener.state
   if (lanState.kind === 'problem') console.warn(lanState.message)
   if (settings.get(CONSOLE_SETTINGS.tailnet)) await tailnet.apply(true)
-  if (desktopPort) return
+  if (desktopPort || config.isolated) return
   if (resident) {
     console.log(formatPairingLinks(currentReachability(), null, copyOf(mainCopy).residentPairHint))
     return
@@ -538,23 +765,52 @@ async function announce() {
 const control = new ControlSocket({
   dataDir: config.dataDir,
   handlers: {
+    ...(desktop && desktopPort
+      ? {
+          window: (stream: import('node:stream').Duplex) => {
+            desktopPort.attach(stream)
+            desktop.language(consoleLanguage(settings))
+            desktop.ready(localOrigin)
+            desktop.busy(conversations.busyCounts())
+          },
+        }
+      : {}),
     pair: () => {
       const { code } = issuePairingCode(db)
-      return { text: formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHeader) }
+      return { text: formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHeader), code }
     },
-    actions: (): Record<string, ControlAction> =>
-      serverUpdates
+    actions: (): Record<string, ControlAction> => ({
+      ...(resident || desktop ? residentActions() : {}),
+      ...(config.isolated
+        ? {
+            isolated: () => ({
+              pid: process.pid,
+              origin: localOrigin,
+              data: config.dataDir,
+              name: machineName(),
+              version: developmentVersion(),
+              fingerprint: remoteIdentity.fingerprint,
+            }),
+            'isolated-stop': (body: unknown) => {
+              if (body !== config.dataDir) throw new Error('Wrong isolated console')
+              setTimeout(() => void shutdown(), 50)
+              return { pid: process.pid }
+            },
+          }
+        : {}),
+      ...(serverUpdates
         ? {
             'update-prepare': () => serverUpdates.prepare(),
             'maintenance-begin': async (body) => {
               const to = (body as { to?: unknown } | null)?.to
+              if (maintenance.view?.reason === 'stop') throw new Error('stop')
               maintenance.begin('update', typeof to === 'string' ? to : null)
               const drained = await maintenance.drain()
               return { reasons: (await idle?.reasons()) ?? [], drained }
             },
             'maintenance-check': async () => ({ reasons: (await idle?.reasons()) ?? [] }),
             'maintenance-end': (body) => {
-              maintenance.end()
+              if (maintenance.view?.reason !== 'stop') maintenance.end()
               serverUpdates.refreshOutcome()
               const block = (body as { block?: unknown } | null)?.block
               if (isMaintenanceBlock(block)) autoUpdate?.abandon(block)
@@ -573,9 +829,36 @@ const control = new ControlSocket({
                 dataDir: config.dataDir,
               }),
           }
-        : {},
+        : {}),
+    }),
   },
 })
+
+function residentActions(): Record<string, ControlAction> {
+  return {
+    workspace: () => ({
+      instanceId: lock.instanceId,
+      launchId,
+      parentPid: process.ppid,
+      pid: process.pid,
+      port: config.port,
+      version: consoleVersion(),
+      executable: desktop ? desktopExecutable() : null,
+      prefix: serverLayout?.prefix ?? null,
+      name: machineName(),
+      fingerprint: remoteIdentity.fingerprint,
+      projects: projects.list().map((p) => p.name),
+      peers: workspacePeers(remoteStore),
+    }),
+    addresses: () => ({ text: formatReachability(currentReachability()) }),
+    idle: async () => ({ reasons: (await idle?.reasons()) ?? [] }),
+    'instance-stop': (body, signal) => {
+      if (!localService) throw new Error('local-service')
+      return controlStop(localService, lock.instanceId, body, signal)
+    },
+    ...supervisedActions(() => void shutdown()),
+  }
+}
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (server.listening) console.error(error)
@@ -601,12 +884,21 @@ if (desktop) {
 
 consoleListener.start(settings.get(CONSOLE_SETTINGS.lanDirect) === true).then(
   () => {
-    desktop?.language(consoleLanguage(settings))
-    desktop?.ready(localOrigin)
     announce().catch((error) => console.error(copyOf(mainCopy).pairNotPrinted, error))
     control.start().catch((error) => console.error(copyOf(mainCopy).controlFailed, error))
     serverUpdates?.start()
     autoUpdate?.start()
+    remote.grantor.start()
+    if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && idle)
+      developmentHost({
+        idle,
+        maintenance,
+        web,
+        shutdown,
+        root: resolve(config.repoDir, '../..'),
+        pluginApi: formatPageApi(buildApi.plugins),
+        publish: () => hub.publish({ type: 'build', build: web.build(), release, api: buildApi }),
+      })
   },
   (error: NodeJS.ErrnoException) => {
     console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portInUse(config.port) : error)
@@ -619,24 +911,26 @@ async function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
   orphanWatch?.stop()
+  localService?.close()
+  remote.grantor.close()
+  remote.grantee.close()
   serverUpdates?.stop()
   autoUpdate?.stop()
+  desktopPort?.close()
   control.close()
   eventSockets.close()
   filesHub.close()
-  codexAuth.shutdown()
+  codexAuth?.shutdown()
   server.closeAllConnections()
   server.close()
   await Promise.allSettled([host.stopAll(), conversations.shutdown()])
   await web.close()
   db.close()
-  if (lock.ok) lock.release()
+  lock.release()
   process.exit(0)
 }
 
-desktopPort?.onDisconnect(() => {
-  console.error(copyOf(mainCopy).desktopGone)
-  void shutdown()
+process.on('SIGINT', () => {
+  if (!development) void shutdown()
 })
-process.on('SIGINT', () => void shutdown())
 process.on('SIGTERM', () => void shutdown())

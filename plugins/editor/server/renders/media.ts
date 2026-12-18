@@ -83,6 +83,37 @@ export async function probeRender(file: string): Promise<RenderMedia | null> {
   }
 }
 
+const THUMBNAIL_HEIGHT = 360
+
+export function lastFrameThumbnail(file: string) {
+  return new Promise<Buffer | null>((resolve) => {
+    execFile(
+      'ffmpeg',
+      [
+        '-v',
+        'error',
+        '-sseof',
+        '-0.5',
+        '-i',
+        file,
+        '-frames:v',
+        '1',
+        '-vf',
+        `scale=-2:${THUMBNAIL_HEIGHT}`,
+        '-f',
+        'image2pipe',
+        '-c:v',
+        'mjpeg',
+        '-q:v',
+        '5',
+        'pipe:1',
+      ],
+      { windowsHide: true, timeout: PROBE_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024, encoding: 'buffer' },
+      (error, stdout) => resolve(error || !stdout.length ? null : stdout),
+    )
+  })
+}
+
 export async function freeBytes(dir: string) {
   const info = await statfs(dir).catch(() => null)
   return info ? info.bavail * info.bsize : null

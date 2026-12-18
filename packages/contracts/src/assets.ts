@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { ENGINES } from './engines.ts'
 import type { Language } from './i18n.ts'
-import { AssetId, ProjectId } from './ids.ts'
+import { ASSET_ID_PATTERN, AssetId, ProjectId } from './ids.ts'
 import { RENDER_NOTE_LIMIT } from './render.ts'
 
 export const ASSET_MANIFEST_FILE = '.dfs/assets.json'
@@ -19,6 +19,22 @@ export function isAssetPath(value: string) {
 }
 
 export const ASSETS_PLUGIN_ID = 'assets'
+export const ASSET_ITEM_KEY = 'asset'
+export const ASSET_FILE_TOOL = 'get_asset_file'
+export const ASSET_THREAD_FILES_DIR = 'threads'
+const THREAD_DIR_ID = /^thr_[A-Za-z0-9-]{1,80}$/
+
+export function assetThreadFilesDir(assetsCacheDir: string, threadId: string, join: (...parts: string[]) => string) {
+  return THREAD_DIR_ID.test(threadId) ? join(assetsCacheDir, ASSET_THREAD_FILES_DIR, threadId) : null
+}
+
+export function assetSource(id: string) {
+  return { window: ASSETS_PLUGIN_ID, params: { [ASSET_ITEM_KEY]: id } }
+}
+
+export function assetIdsIn(text: string) {
+  return [...new Set(text.match(new RegExp(`(?<!~)${ASSET_ID_PATTERN}`, 'g')) ?? [])]
+}
 
 export const EDITOR_PLUGIN_ID = 'editor'
 
@@ -111,13 +127,28 @@ export const PullMethod = z.enum(PULL_METHODS)
 
 export type PullMethod = z.infer<typeof PullMethod>
 
+export const ASSET_ADOPTIONS = ['reference', 'engine'] as const
+
+export const AssetAdoption = z.enum(ASSET_ADOPTIONS)
+
+export type AssetAdoption = z.infer<typeof AssetAdoption>
+
 export const AddProjectAssetRequest = z.object({
   assetId: AssetId,
   path: z.string().refine(isAssetPath).optional(),
   conflict: AssetConflict.optional(),
+  adopt: AssetAdoption.optional(),
 })
 
 export type AddProjectAssetRequest = z.infer<typeof AddProjectAssetRequest>
+
+export const RemoteAssetAdoption = z
+  .object({
+    assetId: AssetId,
+    adopt: z.literal('reference'),
+    remaining: z.array(AssetId).default([]),
+  })
+  .strict()
 
 export const PathTaken = z.object({ path: z.string(), renamed: z.string() })
 
@@ -130,6 +161,7 @@ export const AddProjectAssetResponse = z.union([
     added: z.boolean(),
     pulled: z.boolean(),
     method: PullMethod.nullable().optional(),
+    also: z.array(z.string()).optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string(), taken: PathTaken.optional() }),
 ])
@@ -251,6 +283,8 @@ export const ASSET_API = {
   upload: (id: string) => `api/uploads/${encodeURIComponent(id)}`,
   uploadAction: (id: string, action: 'pause' | 'resume' | 'retry' | 'restart' | 'precheck') =>
     `api/uploads/${encodeURIComponent(id)}/${action}`,
+  uploadBatchItem: (batchId: string, itemId: string) =>
+    `api/upload-batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`,
   uploadBatches: 'api/upload-batches',
   uploadBatchesClear: 'api/upload-batches/clear',
   uploadBatch: (id: string, action: 'items' | 'pause' | 'resume' | 'cancel' | 'retry' | 'claim') =>
@@ -301,6 +335,31 @@ export interface UploadItemInput {
   folderPath?: string | null
   head?: string
   tail?: string
+  origin?: UploadOrigin | null
+}
+
+export interface UploadOrigin {
+  machine: string
+  name: string
+  assetId: string
+}
+
+export const PEER_DEVICE_PREFIX = 'peer:'
+
+export function peerDevice(peerId: string, device: string) {
+  return `${PEER_DEVICE_PREFIX}${peerId}:${device}`
+}
+
+export const PEER_PROJECT_MARK = '~'
+
+export function peerMachineOf(scope: string) {
+  return scope.slice(PEER_DEVICE_PREFIX.length, -1).split(PEER_PROJECT_MARK)[0] ?? ''
+}
+
+export function peerScopeOf(device: string | null | undefined) {
+  if (!device?.startsWith(PEER_DEVICE_PREFIX)) return null
+  const end = device.indexOf(':', PEER_DEVICE_PREFIX.length)
+  return end > PEER_DEVICE_PREFIX.length ? device.slice(0, end + 1) : null
 }
 
 export interface CreateUploadBatchBody {
@@ -367,6 +426,7 @@ export type UploadEvent =
   | { type: 'uploads-changed'; batchId: string; batch: UploadBatchSummary | null }
   | { type: 'upload-item'; item: UploadSession }
 
+export const UPLOAD_GRANT_HEADER = 'x-dfs-upload-grant'
 export const UPLOAD_OFFSET_HEADER = 'upload-offset'
 export const UPLOAD_SENDER_HEADER = 'x-dfs-upload-sender'
 export const UPLOAD_CHUNK_LIMIT = 64 * 1024 * 1024

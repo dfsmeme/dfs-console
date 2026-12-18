@@ -32,6 +32,7 @@ export const SESSION_COOKIE = 'dfs_session'
 export const DATABASE_EXIT_CODE = 4
 
 export interface DataDirLock {
+  instanceId?: string
   pid: number
   port: number
   startedAt: number
@@ -45,6 +46,7 @@ export function parseDataDirLock(text: string): DataDirLock | null {
     const value = JSON.parse(text) as Partial<DataDirLock>
     if (typeof value.pid !== 'number' || !Number.isInteger(value.pid) || value.pid <= 0) return null
     return {
+      ...(typeof value.instanceId === 'string' ? { instanceId: value.instanceId } : {}),
       pid: value.pid,
       port: typeof value.port === 'number' ? value.port : 0,
       startedAt: typeof value.startedAt === 'number' ? value.startedAt : 0,
@@ -217,39 +219,28 @@ export function macFirstOpenNote(language: Language = ambientLanguage()) {
   return CONTRACTS_COPY[language].macFirstOpen
 }
 
-export type DesktopToConsole =
-  | { type: 'pair' }
-  | { type: 'update'; state: UpdateState }
-  | { type: 'idle-query'; id: number }
+export type DesktopToConsole = { type: 'update'; state: UpdateState } | { type: 'idle-query'; id: number }
 
 export type ConsoleToDesktop =
   | { type: 'ready'; origin: string }
-  | { type: 'pair'; code: string }
   | { type: 'busy'; running: number; waiting: number }
-  | { type: 'locked'; message: string }
-  | { type: 'database'; message: string }
   | { type: 'update-check' }
   | { type: 'update-install' }
   | { type: 'update-mode'; mode: UpdateMode }
   | { type: 'update-maintenance'; enabled?: boolean; startHour?: number }
   | { type: 'idle'; id: number; reasons: IdleReason[] }
-  | { type: 'switch-to-client' }
   | { type: 'language'; language: Language }
 
-const DESKTOP_MESSAGES = new Set(['pair', 'update', 'idle-query'])
+const DESKTOP_MESSAGES = new Set(['update', 'idle-query'])
 
 const CONSOLE_MESSAGES = new Set([
   'ready',
-  'pair',
   'busy',
-  'locked',
-  'database',
   'update-check',
   'update-install',
   'update-mode',
   'update-maintenance',
   'idle',
-  'switch-to-client',
   'language',
 ])
 
@@ -324,6 +315,9 @@ export function directAddressKind(address: string | undefined): DirectAddressKin
 
 export const DESKTOP_BRIDGE = 'dfsDesktop'
 
+export const OPEN_CONNECTIONS = 'desktop:open-connections'
+
 export interface DesktopBridge {
+  openConnections?(): Promise<void>
   pathForFile(file: File): string
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { UPLOAD_SAMPLE_BYTES } from './assets.ts'
+import { type CreateUploadBatchResponse, UPLOAD_SAMPLE_BYTES } from './assets.ts'
+import { parseRemoteRef } from './remote-read.ts'
 
 export const UPLOAD_MIN_CHUNK = 1024 * 1024
 export const UPLOAD_MAX_CHUNK = 32 * 1024 * 1024
@@ -24,31 +25,94 @@ export function backoffMs(attempt: number) {
   return Math.min(UPLOAD_MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, attempt - 1))
 }
 
+export const DELEGATED_THREAD_PREFIX = 'thr_delegated_'
+
 const ProjectRef = z.string().min(1).max(200).nullable()
+
+const SelectionIds = z
+  .array(z.string().regex(/^[0-9a-f]{32}$/))
+  .min(1)
+  .max(UPLOAD_BATCH_LIMIT)
+  .refine((ids) => new Set(ids).size === ids.length)
+const ThreadTarget = z.object({
+  kind: z.literal('thread'),
+  grantGeneration: z.number().int().positive().optional(),
+  projectId: ProjectRef,
+  threadKey: z.string().min(1).max(200),
+  selectionIds: SelectionIds.optional(),
+  title: z.string().max(200).nullable(),
+})
 
 export const UploadTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('library'), projectId: ProjectRef }),
   z.object({ kind: z.literal('pick'), projectId: ProjectRef, requestId: z.string().min(1).max(100) }),
-  z.object({
-    kind: z.literal('thread'),
-    projectId: ProjectRef,
-    threadKey: z.string().min(1).max(200),
-    title: z.string().max(200).nullable(),
-  }),
+  ThreadTarget,
 ])
 
 export type UploadTarget = z.infer<typeof UploadTarget>
+
+const BatchTarget = z.discriminatedUnion('kind', [
+  ...UploadTarget.options,
+  ThreadTarget.extend({ kind: z.literal('thread-selection'), selectionIds: SelectionIds }).refine(
+    (target) => !target.threadKey.startsWith(DELEGATED_THREAD_PREFIX),
+  ),
+])
+
+export type UploadBatchTarget = z.infer<typeof BatchTarget>
+
+export function uploadBatchTarget(target: UploadTarget): UploadBatchTarget {
+  if (target.kind !== 'thread' || !target.selectionIds) return target
+  return { ...target, kind: 'thread-selection', selectionIds: target.selectionIds }
+}
+
+export function parseUploadBatchTarget(value: unknown, count: number): UploadBatchTarget | 'old-page' | null {
+  const result = BatchTarget.safeParse(value)
+  if (!result.success) return null
+  const target = result.data
+  if (target.kind === 'thread') {
+    if (!target.threadKey.startsWith(DELEGATED_THREAD_PREFIX)) return 'old-page'
+    if (target.selectionIds) return null
+  }
+  if (target.kind === 'thread-selection' && target.selectionIds.length !== count) return null
+  return target
+}
+
+export function matchesUploadSelection(
+  target: Extract<UploadBatchTarget, { kind: 'thread-selection' }>,
+  created: Extract<CreateUploadBatchResponse, { ok: true }>,
+) {
+  const { batch, items } = created
+  if (!batch?.id || !Array.isArray(items) || items.some((item) => !item?.id)) return false
+  const saved = parseUploadBatchTarget(batch.target, items.length)
+  return (
+    saved !== null &&
+    saved !== 'old-page' &&
+    saved.kind === 'thread-selection' &&
+    (target.projectId === saved.projectId ||
+      (target.projectId !== null && parseRemoteRef(target.projectId)?.id === saved.projectId)) &&
+    saved.threadKey === target.threadKey &&
+    saved.grantGeneration === target.grantGeneration &&
+    items.length === target.selectionIds.length &&
+    new Set(items.map((item) => item.id)).size === items.length &&
+    items.every(
+      (item, index) =>
+        item.batchId === batch.id && item.ordinal === index && saved.selectionIds[index] === target.selectionIds[index],
+    )
+  )
+}
 
 export const UploadBackend = z.enum(['browser', 'desktop'])
 
 export type UploadBackend = z.infer<typeof UploadBackend>
 
 export function parseUploadTarget(value: unknown): UploadTarget | null {
-  const parsed = UploadTarget.safeParse(value)
-  return parsed.success ? parsed.data : null
+  const parsed = BatchTarget.safeParse(value)
+  if (!parsed.success) return null
+  const target = parsed.data
+  return target.kind === 'thread-selection' ? { ...target, kind: 'thread' } : target
 }
 
-export function uploadPriority(target: UploadTarget | null) {
+export function uploadPriority(target: UploadBatchTarget | null) {
   return target && target.kind !== 'library' ? 0 : 1
 }
 
@@ -179,20 +243,26 @@ export interface DesktopUploadItem {
 }
 
 export interface DesktopUploadState {
+  canUploadSelections?: boolean
+  canCancelBatchItem?: boolean
   items: DesktopUploadItem[]
 }
 
+export type DesktopUploadCancelResult = 'cancelled' | 'not-in-batch' | 'local-only' | 'failed' | 'unsupported'
+
 export type DesktopUploadAction = 'pause' | 'resume' | 'cancel' | 'retry' | 'restart'
 
-export type DesktopUploadRef = { batch: string } | { item: string }
+export type UploadCancelRef = { batch: string } | { batchId: string; itemId: string }
+
+export type DesktopUploadRef = UploadCancelRef | { item: string }
 
 export type DesktopUploadReply =
   | { ok: true; batchId: string; itemIds: (string | null)[]; pageIndexes: number[] }
   | { ok: false; error: string }
 
 export interface DfsUploadsApi {
-  add(files: File[], folderPaths: (string | null)[], target: UploadTarget): Promise<DesktopUploadReply>
-  act(action: DesktopUploadAction, ref: DesktopUploadRef): Promise<void>
+  add(files: File[], folderPaths: (string | null)[], target: UploadBatchTarget): Promise<DesktopUploadReply>
+  act(action: DesktopUploadAction, ref: DesktopUploadRef): Promise<DesktopUploadCancelResult | undefined>
   clearFinished(): Promise<void>
   state(): Promise<DesktopUploadState>
   onState(listener: (state: DesktopUploadState) => void): () => void
@@ -203,4 +273,12 @@ export interface DfsUploadsApi {
 export function desktopUploads(): DfsUploadsApi | null {
   const api = (globalThis as Record<string, unknown>)[DESKTOP_UPLOADS_KEY]
   return api && typeof api === 'object' ? (api as DfsUploadsApi) : null
+}
+
+export function uploadChannels(local: boolean) {
+  const channels: Record<keyof typeof DESKTOP_UPLOAD_CHANNELS, string> = { ...DESKTOP_UPLOAD_CHANNELS }
+  if (local) {
+    for (const key of Object.keys(channels) as (keyof typeof channels)[]) channels[key] = `local:${channels[key]}`
+  }
+  return channels
 }

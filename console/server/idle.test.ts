@@ -19,6 +19,20 @@ function check(options: {
 }
 
 describe('主机空不空', () => {
+  it('问插件期间开始的对话、跨电脑传输和写入也拦停', async () => {
+    let running = 0
+    const idle = new IdleCheck({
+      conversations: () => ({ running, waiting: 0, queued: 0 }),
+      transfers: () => running > 0,
+      plugins: async () => {
+        running++
+        idle.beginWrite()
+        return { kinds: [], unanswered: 0 }
+      },
+    })
+    expect(await idle.reasons()).toEqual(['turn', 'upload', 'write', 'activity'])
+  })
+
   it('刚起来、什么都没有时是空的', async () => {
     expect(await check({}).idle.reasons()).toEqual([])
   })

@@ -44,6 +44,11 @@ describe('会话的右键菜单', () => {
     ])
   })
 
+  it('不可新开时仍能看项目会话、复制旧会话链接', () => {
+    const groups = threadMenuModel({ state: 'idle', pinned: false, archived: false }, [], { canStart: false })
+    expect(actions(groups)[2]).toEqual(['only-project', 'copy-link'])
+  })
+
   it('做完已看的多一项标为未看；已经在筛选这个项目时没有只看这个项目', () => {
     const facts = { filtered: true, canUnseen: true }
     expect(actions(threadMenuModel({ state: 'idle', pinned: false, archived: false }, [], facts))).toEqual([

@@ -2,10 +2,10 @@ import { join } from 'node:path'
 import type { IdleReason, MaintenanceBlock } from '@dfs/contracts/desktop'
 import { MAINTENANCE_FILE, Maintenance, readMaintenance, writeMaintenance } from '@dfs/updater/maintenance'
 import type { SystemctlResult } from '../service/systemd.ts'
-import type { ServerLayout } from './layout.ts'
+import { type ServerLayout, updateCommand } from './layout.ts'
 import type { MaintenanceLock } from './maintenance.ts'
 import { failedRelease, switchOutcome } from './server-updates.ts'
-import { readSwitch } from './switch-record.ts'
+import { isOpen, needsHandoff, readSwitch } from './switch-record.ts'
 
 export const AUTO_SETTINGS_FILE = 'auto-update.json'
 export const LOCK_SETTLE_MS = 5_000
@@ -76,8 +76,9 @@ export class AutoUpdate {
     const ready = this.#deps.ready()
     if (!ready || ready.confirm || this.#deps.lock.locked) return null
     if (ready.version === failedRelease(switchOutcome(this.#deps.layout))) return null
-    const open = readSwitch(this.#deps.layout.switchFile)
-    if (open && open.step !== 'done') return null
+    const { switchFile } = this.#deps.layout
+    const open = readSwitch(switchFile)
+    if (isOpen(open) || needsHandoff(switchFile, open)) return null
     return { version: ready.version }
   }
 
@@ -95,9 +96,9 @@ export class AutoUpdate {
     const busy = await this.#deps.idle()
     if (busy[0]) return release(busy[0])
     if (!(await this.#deps.verify())) return release('package')
-    const command = join(layout.prefix, 'current', 'bin', 'dfs-console')
+    const command = updateCommand(layout)
     const unit = `${layout.unit}-auto-${(this.#deps.now ?? Date.now)().toString(36)}`
-    const started = await this.#deps.run(unit, [command, 'update', '--scheduled', '--prefix', layout.prefix])
+    const started = await this.#deps.run(unit, [...command, 'update', '--scheduled', '--prefix', layout.prefix])
     if (!started.ok) {
       this.#deps.log(started.out)
       return release(false)
@@ -105,7 +106,7 @@ export class AutoUpdate {
     const since = (this.#deps.now ?? Date.now)()
     const watch = setTimeout(() => {
       const open = readSwitch(layout.switchFile)
-      if (open && open.step !== 'done') return
+      if (isOpen(open) || needsHandoff(layout.switchFile, open)) return
       if (!lock.locked || (lock.view?.since ?? 0) > since) return
       lock.end()
       this.abandon('package')

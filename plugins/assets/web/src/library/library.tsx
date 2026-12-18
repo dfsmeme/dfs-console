@@ -73,7 +73,7 @@ import {
   type ViewState,
   writeViewState,
 } from '@/lib/view-state'
-import type { AssetDetail, AssetItem, AssetList, UnusedCount } from '../../../shared/api'
+import type { AssetDetail, AssetItem, AssetList, RemoteAssetItem, UnusedCount } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
 import { cardCopy } from '../../../shared/copy/hand-off'
 import { assetNavCopy } from '../copy/library/asset-nav'
@@ -92,6 +92,16 @@ import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
 import { listCountText, listEmpty } from './list-count'
 import { ProjectBar } from './project-bar'
+import {
+  ALL_MACHINES,
+  assetWho,
+  MachineFilter,
+  RemoteAssetGroups,
+  RemoteAssetSide,
+  THIS_MACHINE,
+  useRemoteAssets,
+} from './remote-assets'
+import { remoteOpenGone, reopenRemote } from './remote-open'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { unansweredText } from './use-groups'
 import type { Reveal } from './use-list-focus'
@@ -495,6 +505,11 @@ export function Library() {
   const collectionMenu = useContextMenu(COLLECTION_MENU_ATTR)
   const [prefs, setPrefs] = useViewPrefs()
   const { list, fresh, error, refresh, patch } = useAssetList(state, prefs)
+  const remoteListed = useRemoteAssets(PICKING ? '' : state.query, state.kind)
+  const remoteMachines = remoteListed.machines
+  const [machine, setMachine] = useState(ALL_MACHINES)
+  const peerOnly = !PICKING && machine !== ALL_MACHINES && machine !== THIS_MACHINE
+  const remoteShown = PICKING ? [] : remoteMachines
   const mobile = useMobileLayout()
   const filterBarRef = useRef<HTMLDivElement>(null)
   const barWidth = useWidth(filterBarRef)
@@ -513,6 +528,30 @@ export function Library() {
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   const select = useCallback((id: string | null) => update({ asset: id }), [update])
+  const [remotePicked, setRemotePicked] = useState<RemoteAssetItem | null>(null)
+  const remoteOpen = remotePicked
+    ? (remoteShown.flatMap((entry) => entry.assets).find((asset) => asset.ref === remotePicked.ref) ?? remotePicked)
+    : null
+  const remoteOnline = remoteOpen
+    ? (remoteShown.find((entry) => entry.machine === remoteOpen.machine)?.online ?? false)
+    : false
+  useEffect(() => {
+    if (state.asset) setRemotePicked(null)
+  }, [state.asset])
+  useEffect(() => {
+    if (remotePicked && remoteOpenGone(remotePicked, { ...remoteListed, machines: remoteShown })) setRemotePicked(null)
+  }, [remoteListed, remoteShown, remotePicked])
+  useEffect(() => {
+    if (peerOnly && !remoteShown.some((entry) => entry.machine === machine)) setMachine(ALL_MACHINES)
+  }, [peerOnly, remoteShown, machine])
+  const openRemote = useCallback(
+    (asset: RemoteAssetItem) => {
+      select(null)
+      reopenRemote(asset.ref)
+      setRemotePicked(asset)
+    },
+    [select],
+  )
   const changeView = useCallback(
     (patch: Partial<ViewPrefs>) => {
       revealing.current = true
@@ -694,13 +733,30 @@ export function Library() {
     : null
 
   const unknown = asksUnused(loaded) && list ? unansweredText(list.unanswered) : null
-  const grid = (
+  const remoteGroups = (
+    <RemoteAssetGroups
+      machines={remoteShown}
+      only={peerOnly ? machine : null}
+      canHandOff={IN_CONVERSATION}
+      selected={remoteOpen?.ref ?? null}
+      onOpen={openRemote}
+    />
+  )
+  const grid = peerOnly ? (
+    <ScrollArea className="min-h-0 min-w-0 flex-1" data-asset-grid>
+      <div ref={gridRef} className="flex min-h-full flex-col">
+        <MachineFilter machines={remoteShown} value={machine} onChange={setMachine} />
+        {remoteGroups}
+      </div>
+    </ScrollArea>
+  ) : (
     <ScrollArea
       className="min-h-0 min-w-0 flex-1"
-      fill={areaEmpty || unread !== null || loading || unknown !== null}
+      fill={(areaEmpty || unread !== null || loading || unknown !== null) && !remoteShown.length}
       data-asset-grid
     >
       <div ref={gridRef} className="flex min-h-full flex-col">
+        <MachineFilter machines={remoteShown} value={machine} onChange={setMachine} />
         {moving || (error && !unread) || hasUploads ? (
           <div className="flex flex-col gap-3 px-4 pt-4">
             {moving ? (
@@ -764,6 +820,7 @@ export function Library() {
             ) : null}
           </>
         ) : null}
+        {machine === THIS_MACHINE ? null : remoteGroups}
       </div>
     </ScrollArea>
   )
@@ -983,6 +1040,17 @@ export function Library() {
       ) : null}
     </>
   )
+  const remoteSide = remoteOpen ? (
+    <RemoteAssetSide
+      key={remoteOpen.ref}
+      asset={remoteOpen}
+      who={assetWho(remoteOpen, remoteShown)}
+      online={remoteOnline}
+      compact={!wide}
+      canHandOff={IN_CONVERSATION}
+      onClose={() => setRemotePicked(null)}
+    />
+  ) : null
   const pickedItems = [...multi.picked.values()]
   const { collection } = state
   const selectionActions = {
@@ -1075,9 +1143,9 @@ export function Library() {
         onNavOpenChange={setNavOpen}
         toolbar={filterBar}
         bar={multi.active && !wide ? selectionBar : null}
-        side={multi.active ? (wide ? selectionPanel : null) : state.asset ? detailSide : null}
+        side={multi.active ? (wide ? selectionPanel : null) : remoteOpen ? remoteSide : state.asset ? detailSide : null}
         sideLabel={multi.active ? shell.selected(multi.picked.size) : tx.assetDetails}
-        onSideClose={() => select(null)}
+        onSideClose={() => (remoteOpen ? setRemotePicked(null) : select(null))}
       >
         {grid}
       </LibraryFrame>

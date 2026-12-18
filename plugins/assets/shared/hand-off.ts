@@ -31,7 +31,7 @@ export type CardSource = Pick<
   | 'imported'
   | 'usedBy'
   | 'projectNamesKnown'
->
+> & { info?: Pick<AssetDetail['info'], 'audioCodec'> }
 
 const MEDIA_ICONS: Partial<Record<AssetDetail['media'], string>> = { video: 'video', audio: 'music', image: 'image' }
 
@@ -45,6 +45,23 @@ export function assetPreview(asset: Pick<AssetDetail, 'id' | 'media'>): CardPrev
     icon: assetIcon(asset.media),
     ...(visual ? { thumb: `${pluginBase(null, ASSETS_PLUGIN_ID)}${ASSET_API.thumbnail(asset.id, true)}` } : {}),
   }
+}
+
+export function hasSound(asset: Pick<CardSource, 'media' | 'info'>) {
+  return asset.media === 'audio' || (asset.media === 'video' && Boolean(asset.info?.audioCodec))
+}
+
+export function readLines(asset: Pick<CardSource, 'media' | 'info'>) {
+  const say = copyOf(handOffAgentText)
+  const visual = asset.media === 'video' || asset.media === 'image'
+  return [
+    ...(hasSound(asset) ? [say.readSpeech] : []),
+    ...(visual ? [say.readLook] : []),
+    say.readFile,
+    say.readDetail,
+    say.readUse,
+    say.readById,
+  ]
 }
 
 export function assetCard(asset: CardSource, projectId: string | null): AssetCard {
@@ -64,7 +81,7 @@ export function assetCard(asset: CardSource, projectId: string | null): AssetCar
     say.sizeLine(formatBytes(asset.size)),
     asset.projectId ? say.originProject(origin) : say.originOther(origin),
     paths.length ? say.pathsLine(paths.join(listSeparator())) : `- ${say.notInProject}`,
-    say.toolNote,
+    ...readLines(asset),
   ]
   return {
     title: copyOf(cardCopy).cardTitle(asset.name),

@@ -25,6 +25,7 @@ export type TranscribeView =
 
 export interface TranscribeTools {
   detail(id: string): Promise<AssetDetail | null>
+  unreadable?(id: string): Promise<string | null>
   transcribe(id: string, waitMs: number): Promise<TranscribeView | null>
 }
 
@@ -148,7 +149,10 @@ export async function callTranscribe(tools: TranscribeTools, fields: Record<stri
   )
   const view = await tools.transcribe(id, seconds * 1000)
   if (!view) return errorResult(say().k0(id))
-  if (view.state === 'failed') return errorResult(view.error)
+  if (view.state === 'failed') {
+    const unreadable = await tools.unreadable?.(id)
+    return errorResult(unreadable ? say().k44(detail.name, unreadable) : say().k45(view.error))
+  }
   if (view.state !== 'done') return textResult(progressText(view, detail))
   return textResult(
     doneText(detail, view.transcript, view.cached, (fields.from as number | undefined) ?? 1, fields.words === true),

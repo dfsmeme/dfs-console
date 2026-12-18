@@ -128,7 +128,7 @@ export function BoardBar({
                 <span
                   className={cn(
                     'shrink-0 text-muted-foreground text-xs tabular-nums',
-                    compact ? '@max-[760px]:text-[11px] @max-[760px]:leading-3' : '@max-[760px]:hidden',
+                    compact ? '@max-[760px]:leading-4' : '@max-[760px]:hidden',
                   )}
                 >
                   {current.range}

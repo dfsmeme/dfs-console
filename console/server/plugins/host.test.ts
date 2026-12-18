@@ -368,6 +368,56 @@ describe('PluginHost', () => {
   })
 })
 
+describe('远程项目的出片入口（0208）', () => {
+  const REMOTE = 'remote~peer_1~prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
+  const script =
+    "require('node:http').createServer((q, s) => s.end(process.env.DFS_PLUGIN_REMOTE_RENDERS + '|' + process.argv[1])).listen(Number(process.argv[2]), '127.0.0.1')"
+
+  function renderPlugin(id: string, remoteRenders: boolean): LoadedPlugin {
+    const manifest = PluginManifest.parse({
+      id,
+      name: id,
+      scope: 'project',
+      command: [process.execPath, '-e', script, '{repoDir}', '{port}', '{base}'],
+      health: 'health',
+      ...(remoteRenders ? { remoteRenders: 'renders' } : {}),
+    })
+    return { manifest, dir: repo.dir }
+  }
+
+  it('只给声明了出片入口的插件、而且授权里有出片时起，带机器名，不碰本机项目目录；授权没了就停', async () => {
+    let machine: string | null = '剪辑电脑'
+    const cache = tempDir()
+    try {
+      const plugins = makeHost([renderPlugin('editor', true), renderPlugin('shotlist', false)], {
+        cacheDir: cache.dir,
+        resolveRepoDir: () => {
+          throw new Error('不该读本机项目')
+        },
+        remoteRenders: () => machine,
+      })
+      expect(plugins.routable(REMOTE, 'shotlist')).toBe(false)
+      expect(await plugins.ensureStarted(REMOTE, 'shotlist')).toBeUndefined()
+      expect(plugins.routable(REMOTE, 'editor')).toBe(true)
+      expect(await plugins.ensureStarted(REMOTE, 'editor')).toMatchObject({ state: 'running' })
+      const target = plugins.acquire(REMOTE, 'editor')
+      const text = await (await fetch(`http://127.0.0.1:${target?.port}/x`)).text()
+      const [flag, dir] = text.split('|')
+      expect(flag).toBe('剪辑电脑')
+      expect(dir?.startsWith(cache.dir)).toBe(true)
+      expect(plugins.callerOf(target?.token)).toEqual({ pluginId: 'editor', projectId: REMOTE })
+      machine = null
+      expect(plugins.routable(REMOTE, 'editor')).toBe(false)
+      await plugins.stopRemoteRenders()
+      expect(plugins.acquire(REMOTE, 'editor')).toBeUndefined()
+      expect(await plugins.ensureStarted(REMOTE, 'editor')).toBeUndefined()
+    } finally {
+      await host?.stopAll()
+      cache.remove()
+    }
+  })
+})
+
 describe('问在跑的插件手上有没有活', () => {
   const script = (answer: string) =>
     `const port = process.argv[2]; require('node:http').createServer((req, res) => {

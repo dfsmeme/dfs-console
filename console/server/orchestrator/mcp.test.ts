@@ -108,12 +108,14 @@ describe('工作台的编排工具', () => {
     const session = await owner()
     const listed = await rpc(consoleServer(session).headers, 'tools/list')
     expect(toolNames(listed.body)).toContain(DELEGATE_TASK)
+    expect(await session.ctx.mcpToolAllowed?.('console', DELEGATE_TASK)).toBe(true)
     let caller = session.ctx.threadId
     for (let level = 1; level <= 3; level++)
       caller = (await orchestrator.delegate(caller, { task: `${level}` })).threadId
     const deepest = provider.sessions.find((each) => each.ctx.threadId === caller) as FakeSession
     const deep = await rpc(consoleServer(deepest).headers, 'tools/list')
     expect(toolNames(deep.body)).not.toContain(DELEGATE_TASK)
+    expect(await deepest.ctx.mcpToolAllowed?.('console', DELEGATE_TASK)).toBe(false)
   })
 
   it('调用按令牌认是哪个会话；出错的写明原因', async () => {

@@ -31,11 +31,12 @@ afterEach(() => {
   scratch.remove()
 })
 
-function bareStorage(options: { projectDirs?: string[] } = {}) {
+function bareStorage(options: { projectDirs?: string[]; fixedStorage?: boolean } = {}) {
   const db = openDatabase(':memory:')
   return new Storage({
     db,
     home: join(scratch.dir, 'home'),
+    fixedStorage: options.fixedStorage,
     userHome: scratch.dir,
     consoleRepo: CONSOLE_REPO,
     plugins: () => [echoGlobalPlugin()],
@@ -45,6 +46,15 @@ function bareStorage(options: { projectDirs?: string[] } = {}) {
 }
 
 describe('存储目录的检查', () => {
+  it('联调实例只用自己的存储目录，不创建或迁移到指定的其他目录', async () => {
+    const storage = bareStorage({ fixedStorage: true })
+    const other = join(scratch.dir, 'outside')
+    expect(await storage.change(other)).toMatchObject({ ok: false })
+    expect(storage.checkDir(other).ok).toBe(false)
+    expect(storage.dir()).toBe(storage.defaultDir)
+    expect(existsSync(other)).toBe(false)
+  })
+
   it('默认在家目录的 storage/，启动时建好', () => {
     const storage = bareStorage()
     expect(storage.dir()).toBe(join(scratch.dir, 'home', 'storage'))

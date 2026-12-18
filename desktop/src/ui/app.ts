@@ -297,6 +297,16 @@ function rowFor(connection: ConnectionItem, compact: boolean) {
       h('span', { class: 'badge' }, connection.kindName),
       h('code', { title: connection.origin }, connection.origin),
     ),
+    state?.development && connection.host
+      ? h(
+          'div',
+          { class: 'host-version' },
+          connection.host.hostName && connection.name !== connection.host.hostName
+            ? `${connection.host.hostName} · `
+            : '',
+          connection.host.version ?? copyOf(appCopy).unknownVersion,
+        )
+      : null,
     compact ? null : status,
     h('div', { class: 'actions' }, ...actions),
   )
@@ -336,7 +346,8 @@ function topbar() {
     'header',
     { class: 'topbar' },
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('laptop')), 'DFS Console'),
-    h('span', { class: 'badge' }, copyOf(appCopy).client),
+    h('span', { class: 'badge' }, state?.development ? copyOf(appCopy).devClient : copyOf(appCopy).client),
+    state?.development ? h('code', {}, `v${state.version}`) : null,
     h('div', { class: 'spacer' }),
     state && state.view.kind !== 'list'
       ? h(
@@ -350,14 +361,20 @@ function topbar() {
 }
 
 function footer() {
+  const dev = state?.development
+  if (dev) {
+    const copy = copyOf(appCopy)
+    return h(
+      'footer',
+      { class: 'footer dev' },
+      h('span', { class: 'mono' }, dev.version ? copy.pageVersion(dev.version) : copy.builtIn),
+      h('span', { class: 'spacer' }),
+      h('span', { role: 'status', 'data-sync': dev.status }, copy[dev.status]),
+    )
+  }
   return h(
     'footer',
     { class: 'footer' },
-    h(
-      'button',
-      { class: 'link-button', 'data-switch-host': true, onClick: () => void api.switchToHost() },
-      copyOf(appCopy).runHere,
-    ),
     h('span', { class: 'spacer' }),
     h('span', {}, copyOf(appCopy).version(state?.version ?? '')),
   )
@@ -670,39 +687,6 @@ function revokedView(id: string) {
   )
 }
 
-function chooseView() {
-  const choice = (mode: 'host' | 'client', iconName: IconName, title: string, text: string, label: string) =>
-    h(
-      'section',
-      { class: 'choice', 'data-choice': mode },
-      h('span', { class: 'choice-icon' }, icon(iconName)),
-      h('h2', {}, title),
-      h('p', {}, text),
-      h(
-        'button',
-        { class: `button${mode === 'client' ? '' : ' primary'}`, onClick: () => void api.choose(mode) },
-        label,
-        icon('arrow_right'),
-      ),
-    )
-  return h(
-    'main',
-    { class: 'content center' },
-    h(
-      'div',
-      { class: 'choose' },
-      h('div', { class: 'choose-head' }, h('h1', {}, copyOf(appCopy).chooseTitle)),
-      h(
-        'div',
-        { class: 'choices' },
-        choice('host', 'server', copyOf(appCopy).hostTitle, copyOf(appCopy).hostBody, copyOf(appCopy).beHost),
-        choice('client', 'laptop', copyOf(appCopy).clientTitle, copyOf(appCopy).clientBody, copyOf(appCopy).beClient),
-      ),
-      h('p', { class: 'choose-foot' }, copyOf(appCopy).changeLater),
-    ),
-  )
-}
-
 let ticker: number | null = null
 
 function render() {
@@ -714,18 +698,17 @@ function render() {
   const view = state.view
   const focused = document.activeElement
   const body =
-    view.kind === 'choose'
-      ? chooseView()
-      : view.kind === 'open'
-        ? openView(view.id)
-        : view.kind === 'offline'
-          ? offlineView(view.id, view.error, view.retryAt)
-          : view.kind === 'revoked'
-            ? revokedView(view.id)
-            : listView()
-  root.replaceChildren(...(view.kind === 'choose' ? [body] : [topbar(), body, footer()]))
+    view.kind === 'open'
+      ? openView(view.id)
+      : view.kind === 'offline'
+        ? offlineView(view.id, view.error, view.retryAt)
+        : view.kind === 'revoked'
+          ? revokedView(view.id)
+          : listView()
+  root.replaceChildren(topbar(), body, footer())
   root.setAttribute('aria-busy', 'false')
   root.dataset.view = view.kind
+  markEditing()
   if (focused instanceof HTMLInputElement && focused.isConnected) focused.focus()
   if (view.kind === 'offline' && ticker === null) ticker = window.setInterval(render, 1000)
   if (view.kind !== 'offline' && ticker !== null) {
@@ -733,6 +716,24 @@ function render() {
     ticker = null
   }
 }
+
+function markEditing() {
+  if (!state?.development) return
+  root.toggleAttribute(
+    'data-editing',
+    Boolean(
+      ui.adding ||
+        ui.removing ||
+        ui.renamingId ||
+        ui.confirmDeleteId ||
+        linkInput.value ||
+        codeInput.value ||
+        addressInput.value,
+    ),
+  )
+}
+
+root.addEventListener('input', markEditing)
 
 api.onState((next) => {
   state = next

@@ -44,6 +44,9 @@ export const transcribeText = bilingual({
     k2: (id: unknown) => `素材库里没有 ${id}`,
     k1: (name: unknown, v1: unknown) => `${name} 是${v1}，没有声音，转写不了`,
     k0: (id: unknown) => `素材库里没有 ${id}`,
+    k45: (error: unknown) => `${error}。用同样的参数再调一次会重新试；还不行就把这句原话告诉负责人`,
+    k44: (name: unknown, reason: unknown) =>
+      `读不到「${name}」的原件（${reason}）：素材库里的文件不在或打不开。请负责人在素材库里看看这个素材；原件真的没了才需要重新上传`,
     k42: '阿里 FunAudioLLM 的 SenseVoice-Small（int8，2024-07-17），经 sherpa-onnx 在 CPU 上跑',
     k41: (v0: unknown) => `解压模型没成功：要用本机的 tar 和 bzip2，${v0}。装好 bzip2 后再调用一次会重新下载`,
     k40: (formatBytes: unknown, dir: unknown, formatBytes2: unknown) =>
@@ -98,6 +101,10 @@ export const transcribeText = bilingual({
     k2: (id: unknown) => `No ${id} in the asset library`,
     k1: (name: unknown, v1: unknown) => `${name} is ${v1} and has no sound, so it can't be transcribed`,
     k0: (id: unknown) => `No ${id} in the asset library`,
+    k45: (error: unknown) =>
+      `${error}. Calling again with the same arguments tries again; if it still fails, tell the user this message as is`,
+    k44: (name: unknown, reason: unknown) =>
+      `Can't read the original of "${name}" (${reason}): the file in the asset library is missing or won't open. Ask the user to check this asset in the asset library; it only needs re-uploading if the original is really gone`,
     k42: 'Alibaba FunAudioLLM SenseVoice-Small (int8, 2024-07-17), run on the CPU through sherpa-onnx',
     k41: (v0: unknown) =>
       `Unpacking the model failed: it needs this machine's tar and bzip2, ${v0}. After installing bzip2, call again and it downloads again`,

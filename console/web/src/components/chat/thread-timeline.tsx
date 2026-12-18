@@ -42,14 +42,15 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { Fragment, type ReactNode, useEffect, useState } from 'react'
+import { Fragment, type ReactNode, useContext, useEffect, useState } from 'react'
+import { ChatAccessContext } from '@/lib/chat-access'
 import { failureDetail, failureText } from '@/lib/error-text'
-import { shownCards } from '@/lib/handoff'
+import { refillCards, shownCards } from '@/lib/handoff'
 import { isLongMessage } from '@/lib/long-message'
 import { changedFilesHeading } from '@/lib/path-parts'
 import { Link } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
-import type { TimelineEntry, TurnRow } from '@/lib/thread-state'
+import type { TimelineEntry, TurnEntry, TurnRow } from '@/lib/thread-state'
 import {
   type ApprovalTimelineEntry,
   foldLabel,
@@ -395,11 +396,16 @@ export const STEER_RESENT_TEXT = (): string => copyOf(threadTimelineCopy).steerL
 function SteerMark({ steer }: { steer: NonNullable<Extract<ThreadItem, { type: 'user' }>['steer']> }) {
   const copy = useCopy(threadTimelineCopy)
 
+  const { idleHistory } = useContext(ChatAccessContext)
   if (steer === 'pending') {
     return (
       <p className="flex items-center gap-1 pe-1 text-muted-foreground text-xs" data-testid="steer-mark">
-        <Spinner className="size-3" aria-hidden="true" />
-        {copy.steerSending}
+        {idleHistory ? (
+          <CircleHelp className="size-3" aria-hidden="true" />
+        ) : (
+          <Spinner className="size-3" aria-hidden="true" />
+        )}
+        {idleHistory ? copy.steerUnconfirmed : copy.steerSending}
       </p>
     )
   }
@@ -407,7 +413,7 @@ function SteerMark({ steer }: { steer: NonNullable<Extract<ThreadItem, { type: '
     return (
       <p className="flex items-center gap-1 pe-1 text-warning-foreground text-xs" data-testid="steer-mark">
         <TriangleAlert className="size-3" />
-        {copy.steerRestarted}
+        {copy.steerDropped}
       </p>
     )
   }
@@ -490,7 +496,7 @@ function UserMessage({
   const shown = shownCards(item)
   const words = shown ? shown.words : item.text
   const steerBorder = item.steer && 'border border-foreground/20 border-dashed'
-  const menu = useChatMenu({ kind: 'message', words })
+  const menu = useChatMenu({ kind: 'message', words, cards: refillCards(shown?.cards ?? []) })
   const bubbleMenu =
     'rounded-2xl rounded-ee-sm bg-foreground/5 data-[menu-open=true]:bg-foreground/10 dark:bg-foreground/10'
   const footer =
@@ -906,9 +912,15 @@ export function PendingApproval({
   const { request } = entry
   const title = approvalTitle(request)
   const detail = approvalDetail(request)
+  const { paused } = useContext(ChatAccessContext)
   const actions = (
     <>
-      <ApprovalActions approvalId={entry.approvalId} isResponding={responding} onRespond={onRespond} />
+      <ApprovalActions
+        disabled={paused}
+        approvalId={entry.approvalId}
+        isResponding={responding}
+        onRespond={onRespond}
+      />
       {responding ? <span>{copy.processing}</span> : null}
     </>
   )
@@ -1225,7 +1237,7 @@ export function ThreadTimeline({
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
   onContinue: () => void
-  onStopRetry: () => void
+  onStopRetry: (entry: TurnEntry) => void
 }) {
   return (
     <div className="@container/messages flex min-w-0 flex-col">
@@ -1274,7 +1286,7 @@ function RowView({
   onRespond: RespondHandler
   onToggleTurn: (turnId: string) => void
   onContinue: () => void
-  onStopRetry: () => void
+  onStopRetry: (entry: TurnEntry) => void
 }) {
   if (row.kind === 'working')
     return <WorkingRow startedAt={row.startedAt} waitingSince={row.waitingSince} waitingFor={row.waitingFor} />
@@ -1328,18 +1340,18 @@ function TurnRowView({
   onContinue,
   onStopRetry,
 }: {
-  entry: Extract<TimelineEntry, { kind: 'turn' }>
+  entry: TurnEntry
   canContinue: boolean
   recover: boolean
   onContinue: () => void
-  onStopRetry: () => void
+  onStopRetry: (entry: TurnEntry) => void
 }) {
   const { event } = entry
   switch (event.type) {
     case 'interrupted':
       return <Notice tone="info">{stoppedLabel([event.reason])}</Notice>
     case 'retrying':
-      return <RetryingRow event={event} at={entry.at} onStopRetry={onStopRetry} />
+      return <RetryingRow key={entry.seq} event={event} at={entry.at} onStopRetry={() => onStopRetry(entry)} />
     case 'completed':
       return event.failure ? (
         <RecoveredRow error={event.error ?? ''} failure={event.failure} retries={event.retries ?? 0} />
@@ -1378,21 +1390,28 @@ function RetryingRow({
   onStopRetry: () => void
 }) {
   const copy = useCopy(errorTextCopy)
-  const now = useNow(event.waiting)
+  const { idleHistory } = useContext(ChatAccessContext)
+  const waiting = event.waiting && !idleHistory
+  const now = useNow(waiting)
+  const Icon = idleHistory ? Info : Spinner
   const seconds = Math.max(0, Math.ceil((at + event.delayMs - now) / 1000))
   return (
     <WorkLogRow
       wrapLabel
-      data-turn-retrying
-      icon={<Spinner className="size-3.5 text-muted-foreground" aria-hidden="true" />}
+      data-turn-retrying={!idleHistory || undefined}
+      icon={<Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />}
       label={
         <span className="block text-muted-foreground">
-          {event.waiting ? copy.retryIn(seconds, event.attempt, event.max) : copy.retrying(event.attempt, event.max)}
+          {idleHistory
+            ? copy.retryHistory(event)
+            : waiting
+              ? copy.retryIn(seconds, event.attempt, event.max)
+              : copy.retrying(event.attempt, event.max)}
           <ErrorDetail detail={failureDetail(event.error, event.failure, event.attempt - 1)} />
         </span>
       }
       trailing={
-        event.waiting ? (
+        waiting ? (
           <Button size="xs" variant="ghost" onClick={onStopRetry} data-turn-stop-retry>
             {copy.stopRetry}
           </Button>

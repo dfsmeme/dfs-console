@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { installPlan, mergePaths, unitFile } from './unit.ts'
+import { installPlan, mergePaths, missingForNewPrefix, SERVER_ENTRY, unitFile, withRecorded } from './unit.ts'
 
 describe('常驻服务的安装计划', () => {
   it('默认装在 XDG 的目录，单元名、端口、数据目录照默认', () => {
@@ -45,9 +45,7 @@ describe('单元文件', () => {
   const text = unitFile(plan, '/usr/bin:/bin')
 
   it('经 current 起，开机启动，崩了有限次重起，占着数据目录、库打不开时不重试', () => {
-    expect(text).toContain(
-      'ExecStart="/opt/p 1/current/node/bin/node" "/opt/p 1/current/app/console/dist-personal/server.js"',
-    )
+    expect(text).toContain(`ExecStart="/opt/p 1/current/node/bin/node" "/opt/p 1/current/${SERVER_ENTRY}"`)
     expect(text).toContain('WorkingDirectory=/opt/p 1/current/app')
     expect(text).toContain('WantedBy=default.target')
     expect(text).toContain('Restart=on-failure')
@@ -75,5 +73,68 @@ describe('单元文件', () => {
 describe('PATH 合并', () => {
   it('按先后去重，丢掉空的', () => {
     expect(mergePaths('/a:/b', null, '/b:/c::', undefined)).toBe('/a:/b:/c')
+  })
+})
+
+describe('装过的程序目录', () => {
+  const record = {
+    unit: 'dfs-iso-a',
+    unitDir: '/home/a/.config/systemd/user',
+    stateDir: '/t/state',
+    dataDir: '/t/data',
+    port: 9017,
+    linkDir: '/t/bin',
+    channel: '/t/channel',
+  }
+
+  it('只给 --prefix 时照装过的记录来，不落到默认的单元、数据目录、端口和命令链接', () => {
+    const plan = installPlan(withRecorded({ prefix: '/t/prog' }, record), {}, '/home/a')
+    expect(plan).toEqual({
+      prefix: '/t/prog',
+      stateDir: '/t/state',
+      unit: 'dfs-iso-a',
+      unitDir: '/home/a/.config/systemd/user',
+      linkDir: '/t/bin',
+      dataDir: '/t/data',
+      port: 9017,
+      channel: '/t/channel',
+    })
+  })
+
+  it('明写的选项照用；记录里没有命令链接就不建', () => {
+    const plan = installPlan(withRecorded({ prefix: '/t/prog', port: '9018' }, { ...record, linkDir: null }), {}, '/h')
+    expect(plan.port).toBe(9018)
+    expect(plan.linkDir).toBeNull()
+    expect(plan.unit).toBe('dfs-iso-a')
+    expect(installPlan(withRecorded({ prefix: '/t/prog', noLink: true }, record), {}, '/h').linkDir).toBeNull()
+  })
+
+  it('没装过时照默认', () => {
+    expect(withRecorded({ prefix: '/t/prog' }, null)).toEqual({ prefix: '/t/prog' })
+  })
+})
+
+describe('新的程序目录', () => {
+  it('给了别的 --prefix、那里没装过时，单元、数据、状态、端口、链接、通道都要明写', () => {
+    expect(missingForNewPrefix({ prefix: '/t/prog' }, {}, '/home/a')).toEqual([
+      '--unit',
+      '--data',
+      '--state',
+      '--port',
+      '--link | --no-link',
+      '--channel',
+    ])
+    expect(
+      missingForNewPrefix(
+        { prefix: '/t/prog', unit: 'u', data: '/t/d', state: '/t/s', port: '9017', noLink: true, channel: '/t/c' },
+        {},
+        '/home/a',
+      ),
+    ).toEqual([])
+  })
+
+  it('不写 --prefix 或写的就是默认目录时照默认装', () => {
+    expect(missingForNewPrefix({}, {}, '/home/a')).toEqual([])
+    expect(missingForNewPrefix({ prefix: '/home/a/.local/share/dfs-console-server' }, {}, '/home/a')).toEqual([])
   })
 })

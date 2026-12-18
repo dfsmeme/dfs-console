@@ -34,10 +34,11 @@ const READY: UpdateState = {
 function channel() {
   const sent: ConsoleToDesktop[] = []
   let listener: (message: unknown) => void = () => {}
-  const desktop = new DesktopChannel(
-    { send: (message) => sent.push(message), onMessage: (next) => (listener = next), onDisconnect: () => {} },
-    { issueCode: () => 'code' },
-  )
+  const desktop = new DesktopChannel({
+    send: (message) => sent.push(message),
+    onMessage: (next) => (listener = next),
+    onDisconnect: () => {},
+  })
   return { desktop, sent, receive: (message: unknown) => listener(message) }
 }
 

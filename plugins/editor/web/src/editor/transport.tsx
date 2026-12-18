@@ -135,6 +135,7 @@ export function Transport(props: TransportProps) {
           label={copy.speed}
           title={copy.speedHint}
           labelClassName="hidden @[37.5rem]/transport:inline"
+          ghost
           value={String(rate)}
           options={PLAYBACK_RATES.map((value) => ({ value: String(value), label: `${value}×` }))}
           onChange={(value) => props.onRate(Number(value))}

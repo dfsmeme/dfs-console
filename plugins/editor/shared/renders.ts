@@ -169,6 +169,7 @@ export interface RendersState {
   settings: RenderSettings
   library: boolean
   lastDone: { engine: Engine | null; dir: string | null; changed: boolean | null } | null
+  remote?: { machine: string; problem: string | null }
 }
 
 export interface StartRenderRequest extends RenderTarget {

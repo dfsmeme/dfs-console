@@ -1,58 +1,63 @@
-import { type ChildProcess, execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync, readFileSync, type WriteStream } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { copyOf, localized, setAmbientLanguage } from '@dfs/contracts'
+import { ambientLanguage, copyOf, LOCALES, localized, setAmbientLanguage } from '@dfs/contracts'
 import {
   type ConsoleToDesktop,
-  DATABASE_EXIT_CODE,
   type IdleReason,
   isConsoleMessage,
   loginShellArgs,
   MAINTENANCE_NOTICE_NIGHTS,
   macFirstOpenNote,
   maintenanceBlockText,
+  OPEN_CONNECTIONS,
   parseLoginPath,
   type UpdateState,
 } from '@dfs/contracts/desktop'
+import { localChoices, localLock } from '@dfs/contracts/local-console'
+import { callControl, connectWindow, controlTarget, type LocalWorkspace } from '@dfs/contracts/local-control'
 import { failureText } from '@dfs/updater/errors'
 import { MAINTENANCE_FILE, Maintenance } from '@dfs/updater/maintenance'
-import { app, BrowserWindow, dialog, Menu, nativeImage, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron'
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
+import type { UploadHub } from './client/uploads/hub.ts'
+import { matchesOrigin } from './client/web-session.ts'
 import { mainCopy } from './copy/main.ts'
 import { opensExternally } from './external.ts'
+import { hostUploads } from './host-uploads.ts'
 import { readLanguage, writeLanguage } from './language.ts'
 import {
   type Busy,
   busyLabel,
-  crashMessage,
   type DesktopManifest,
-  dataDirOf,
   EDITION_NAMES,
   isQuitRequest,
-  LOCKED_EXIT_CODE,
   mergePath,
-  portOf,
+  ownedInstance,
   quitWarning,
   serverEnv,
   serverLayout,
+  takeShellLock,
   updateFeedOf,
   updateKeysOf,
 } from './launch.ts'
-import { type DesktopMode, MODE_NAMES, readMode, writeMode } from './mode.ts'
+import { disconnectText, watchServiceStop } from './service-stop.ts'
 import { outcomeDetail, outcomeLine, UpdateRunner } from './update-runner.ts'
 import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
 import { updateDialog, updateMenuLabel } from './updates.ts'
+import { workspaceVerifier } from './workspace.ts'
 
 const APP_NAME = 'DFS Console'
 const APP_ID = 'com.dfs.console'
 const windows = process.platform === 'win32'
 const SHELL_TIMEOUT_MS = 5000
-const STOP_TIMEOUT_MS = 15000
 const HEALTH_RETRY_MS = 1000
 
-const dataDir = dataDirOf(process.env, homedir())
-const port = portOf(process.env)
+const selection = localChoices()
+const dataDir = selection.selected?.dataDir ?? join(homedir(), '.config', 'dfs-console', 'chooser')
+let port = selection.selected?.port ?? 0
 const manifest = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as DesktopManifest
 const layout = serverLayout({
   packaged: app.isPackaged,
@@ -69,7 +74,6 @@ const userDataDir = join(dataDir, 'desktop')
 app.setName(APP_NAME)
 app.setPath('userData', userDataDir)
 if (windows) app.setAppUserModelId(APP_ID)
-const mode = readMode(userDataDir, dataDir)
 const connections = connectionStore(userDataDir)
 const secureOrigins = secureOriginsOf(connections)
 if (secureOrigins.length)
@@ -86,8 +90,9 @@ function writeLog(line: string) {
 }
 
 let window: BrowserWindow | null = null
+let takeServiceStop: ReturnType<typeof watchServiceStop> | undefined
 let tray: Tray | null = null
-let server: ChildProcess | null = null
+let server: Awaited<ReturnType<typeof connectWindow>> | null = null
 let origin: string | null = null
 let busy: Busy = { running: 0, waiting: 0 }
 let quitting = false
@@ -95,6 +100,8 @@ let stopped = false
 let problem: string | null = null
 let runner: UpdateRunner | null = null
 let clientShell: ClientShell | null = null
+let uploads: UploadHub | null = null
+let uploadLabels = ''
 const updaterOf = () => runner?.updater ?? null
 let maintenance: Maintenance | null = null
 let idleQueries = 0
@@ -145,6 +152,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: { contextIsolation: true, sandbox: true, preload: join(__dirname, 'host-preload.cjs') },
   })
+  takeServiceStop = watchServiceStop(window.webContents, () => origin)
   window.once('ready-to-show', () => window?.show())
   window.on('close', (event) => {
     if (quitting) return
@@ -153,15 +161,26 @@ function createWindow() {
   })
   window.on('session-end', () => runner?.markSessionEnd())
   window.on('closed', () => {
+    takeServiceStop = undefined
     window = null
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (origin && url.startsWith(origin)) return { action: 'allow' }
+    if (origin && matchesOrigin(url, origin))
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          webPreferences: {
+            contextIsolation: true,
+            sandbox: true,
+            preload: join(__dirname, 'host-path-preload.cjs'),
+          },
+        },
+      }
     if (opensExternally(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event, url) => {
-    if (origin && url.startsWith(origin)) return
+    if (origin && matchesOrigin(url, origin)) return
     event.preventDefault()
     if (opensExternally(url)) void shell.openExternal(url)
   })
@@ -174,7 +193,7 @@ function escapeHtml(text: string) {
 }
 
 function messagePage(text: string) {
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${APP_NAME}</title>
+  return `<!doctype html><html lang="${LOCALES[ambientLanguage()]}"><meta charset="utf-8"><title>${APP_NAME}</title>
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.7 system-ui,sans-serif;background:Canvas;color:CanvasText}p{max-width:42rem;padding:0 24px;white-space:pre-wrap}</style>
 <body><p>${escapeHtml(text)}</p></body></html>`
 }
@@ -199,19 +218,22 @@ async function openConsole() {
     await window.loadURL(`${origin}/`)
     return
   }
-  server?.send?.({ type: 'pair' })
+  const response = await callControl<{ code: string }>(control, '/pair')
+  if (!response.ok || !response.value.code) {
+    showMessage(copyOf(mainCopy).disconnected)
+    return
+  }
+  await window.loadURL(`${origin}/pair#token=${response.value.code}`)
 }
 
 function onServerMessage(message: ConsoleToDesktop) {
   if (message.type === 'ready') {
+    takeServiceStop?.()
     origin = message.origin
     writeLog(copyOf(mainCopy).serverReady(origin))
+    startUploads()
     void openConsole()
     if (runner?.verifying) void checkHealth(origin)
-    return
-  }
-  if (message.type === 'pair') {
-    void window?.loadURL(`${origin}/pair#token=${message.code}`)
     return
   }
   if (message.type === 'language') {
@@ -223,25 +245,6 @@ function onServerMessage(message: ConsoleToDesktop) {
   if (message.type === 'busy') {
     busy = { running: message.running, waiting: message.waiting }
     updateTray()
-    return
-  }
-  if (message.type === 'switch-to-client') {
-    void switchToClient()
-    return
-  }
-  if (message.type === 'database') {
-    writeLog(message.message)
-    if (runner?.verifying) {
-      const verifier = runner
-      stopped = true
-      void verifier.failed(copyOf(mainCopy).databaseFailed(message.message), stopServer).then((left) => {
-        if (left) return
-        announceOutcome()
-        showDatabaseProblem(message.message)
-      })
-      return
-    }
-    showDatabaseProblem(message.message)
     return
   }
   if (message.type === 'update-check') {
@@ -266,12 +269,6 @@ function onServerMessage(message: ConsoleToDesktop) {
   if (message.type === 'idle') {
     idleWaiters.get(message.id)?.(message.reasons)
     return
-  }
-  if (message.type === 'locked') {
-    writeLog(message.message)
-    stopped = true
-    dialog.showErrorBox(copyOf(mainCopy).dataDirBusy, message.message)
-    quitNow()
   }
 }
 
@@ -312,75 +309,146 @@ async function failVerification(reason: string) {
   return left
 }
 
-async function startServer() {
+const control = controlTarget(dataDir)
+let owned: string | null = null
+let connectedId: string | undefined
+let connectedPid: number | null = null
+let starting: Promise<void> | null = null
+
+async function runCommand(action: string, extra: string[] = [], options: Record<string, string> = {}) {
   const path = mergePath(await loginPath(), process.env.PATH)
-  const child = spawn(process.execPath, [layout.entry], {
-    windowsHide: true,
-    cwd: layout.serverDir,
-    env: serverEnv({ ...process.env, PORT: String(port) }, path),
-    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-  })
-  server = child
-  writeLog(copyOf(mainCopy).serverStart(localized(EDITION_NAMES[layout.edition]), layout.entry, port, dataDir))
-  child.stdout?.on('data', (chunk: Buffer) => log?.write(chunk))
-  child.stderr?.on('data', (chunk: Buffer) => log?.write(chunk))
-  child.on('message', (message) => {
-    if (isConsoleMessage(message)) onServerMessage(message)
-  })
-  const current = updaterOf()
-  if (current) child.send({ type: 'update', state: publishedState(current.state) })
-  child.on('exit', (code, signal) => {
-    server = null
-    writeLog(copyOf(mainCopy).serverExit(code, signal))
-    if (quitting || stopped) return
-    if (runner?.verifying) {
-      void failVerification(copyOf(mainCopy).serverExited(signal ?? code)).then((left) => {
-        if (!left) void onCrash(code, signal)
-      })
-      return
-    }
-    if (code === LOCKED_EXIT_CODE || code === DATABASE_EXIT_CODE) return
-    void onCrash(code, signal)
+  const env = serverEnv({ ...process.env, DFS_CONSOLE_HOME: dataDir, PORT: port ? String(port) : undefined }, path)
+  Object.assign(env, options)
+  return new Promise<void>((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [join(layout.entry, '..', 'service.js'), 'desktop', action, ...extra],
+      { windowsHide: true, cwd: layout.serverDir, env, timeout: 125000 },
+      (error, stdout, stderr) => {
+        if (error) reject(new Error(stderr.trim() || stdout.trim() || error.message))
+        else resolve()
+      },
+    )
   })
 }
 
-async function onCrash(code: number | null, signal: string | null) {
-  origin = null
-  const { response } = await dialog.showMessageBox({
-    type: 'error',
-    title: APP_NAME,
-    message: crashMessage(code, signal, logFile),
-    buttons: [copyOf(mainCopy).restart, copyOf(mainCopy).quit],
-    defaultId: 0,
-    cancelId: 1,
-  })
-  if (response === 0) {
-    showMessage(copyOf(mainCopy).starting)
-    await startServer()
-  } else quitNow()
-}
-
-function stopServer(): Promise<void> {
-  const child = server
-  if (!child || child.exitCode !== null) return Promise.resolve()
-  return new Promise((resolveStop) => {
-    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_TIMEOUT_MS)
-    child.once('exit', () => {
-      clearTimeout(timer)
-      resolveStop()
+async function startServer() {
+  if (starting) return starting
+  starting = attach()
+    .catch(async (error: Error) => {
+      writeLog(error.message)
+      if (!(await failVerification(error.message))) showDatabaseProblem(error.message)
     })
-    if (windows && child.connected) child.disconnect()
-    else child.kill('SIGTERM')
-  })
+    .finally(() => {
+      starting = null
+    })
+  return starting
 }
 
-function quitNow() {
+async function attach() {
+  stopped = false
+  problem = null
+  const launchId = randomBytes(16).toString('hex')
+  await runCommand('start', [], { DFS_DESKTOP_LAUNCH: launchId })
+  const holder = localLock(dataDir)
+  if (!holder) throw new Error(copyOf(mainCopy).disconnected)
+  const info = await verifiedWorkspace(holder)
+  if (!info) throw new Error(copyOf(mainCopy).disconnected)
+  owned = selection.selected?.prefix ? null : ownedInstance(launchId, info)
+  await connectTo(holder)
+}
+
+function disconnected() {
+  const interrupted = takeServiceStop?.() ?? null
+  server = null
+  owned = null
+  connectedPid = null
+  connectedId = undefined
+  busy = { running: 0, waiting: 0 }
+  updateTray()
+  origin = null
+  if (!quitting && !stopped) {
+    stopped = true
+    showMessage(disconnectText(interrupted))
+    if (runner?.verifying) void failVerification(copyOf(mainCopy).disconnected)
+  }
+}
+
+type LocalHolder = NonNullable<ReturnType<typeof localLock>>
+
+const verifiedWorkspace = workspaceVerifier(selection.selected, {
+  workspace: () => callControl<LocalWorkspace>(control, '/workspace', { timeoutMs: 3000 }),
+  verifyLegacy: (signature) => runCommand('status', [], { DFS_DESKTOP_VERIFY: signature }),
+})
+
+async function observeService() {
+  if (quitting || starting || problem) return
+  const holder = localLock(dataDir)
+  if (connectedPid && (connectedPid !== holder?.pid || connectedId !== holder?.instanceId)) {
+    server?.close()
+    disconnected()
+  }
+  if (!stopped || !holder) return
+  if (!(await verifiedWorkspace(holder))) return
+  if (!stopped || quitting || starting || localLock(dataDir)?.pid !== holder.pid) return
+  starting = connectTo(holder)
+    .catch(() => disconnected())
+    .finally(() => {
+      starting = null
+    })
+  await starting
+}
+
+async function connectTo(holder: LocalHolder) {
+  stopped = false
+  connectedPid = holder.pid
+  connectedId = holder.instanceId
+  port = holder.port
+  if (selection.selected?.prefix) {
+    onServerMessage({ type: 'ready', origin: `http://127.0.0.1:${port}` })
+    return
+  }
+  const connection = await connectWindow(
+    control,
+    (message) => {
+      if (isConsoleMessage(message)) onServerMessage(message)
+    },
+    () => {
+      if (server !== connection) return
+      disconnected()
+    },
+  )
+  server = connection
+  const current = updaterOf()
+  if (current) connection.send({ type: 'update', state: publishedState(current.state) })
+}
+
+async function stopServer(force = false) {
+  if (selection.selected?.prefix) return
+  if (!connectedId) {
+    if (localLock(dataDir)) throw new Error(copyOf(mainCopy).disconnected)
+    return
+  }
+  await runCommand('stop', force ? ['--force'] : [], { DFS_DESKTOP_TARGET: connectedId })
+  server?.close()
+  server = null
+  origin = null
+}
+
+function quitNow(force = false) {
   if (quitting) return
   quitting = true
+  clientShell?.quit()
+  uploads?.stop()
   updateTray()
-  void stopServer()
-    .then(() => installOnQuit())
-    .then(() => {
+  void (async () => {
+    await starting
+    if ((owned && connectedId === owned && localLock(dataDir)?.instanceId === owned) || updaterOf()?.installsOnQuit())
+      await stopServer(force)
+    await installOnQuit()
+  })()
+    .catch((error: Error) => writeLog(error.message))
+    .finally(() => {
       writeLog(copyOf(mainCopy).shellExit)
       app.exit(0)
     })
@@ -405,34 +473,14 @@ function loadLanguage() {
   setAmbientLanguage(readLanguage(userDataDir, [...app.getPreferredSystemLanguages(), app.getLocale()]))
 }
 
-function setMode(next: DesktopMode) {
-  writeMode(userDataDir, next)
-  writeLog(copyOf(mainCopy).modeChanged(localized(MODE_NAMES[next])))
-}
-
-async function switchToClient() {
-  const warning = quitWarning(busy)
-  const options = {
-    type: 'question' as const,
-    title: APP_NAME,
-    message: copyOf(mainCopy).toClientTitle,
-    detail: [warning, copyOf(mainCopy).toClientBody].filter(Boolean).join('\n'),
-    buttons: [copyOf(mainCopy).toClient, copyOf(mainCopy).cancel],
-    defaultId: 1,
-    cancelId: 1,
-  }
-  showWindow()
-  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
-  if (response !== 0 || quitting) return
-  setMode('client')
-  quitting = true
-  updateTray()
-  await stopServer()
-  relaunch()
-}
-
 async function confirmQuit() {
-  const warning = quitWarning(busy)
+  const work = owned ? await askServerIdle() : []
+  const warning = [
+    quitWarning(owned ? busy : { running: 0, waiting: 0 }, (uploads?.pending ?? 0) + (clientShell?.pending ?? 0)),
+    ...work.filter((r) => r !== 'turn' || !busy.running).map((r) => maintenanceBlockText(r)),
+  ]
+    .filter(Boolean)
+    .join('\n')
   if (warning) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
@@ -445,7 +493,7 @@ async function confirmQuit() {
     })
     if (response !== 0) return
   }
-  quitNow()
+  quitNow(Boolean(warning && owned))
 }
 
 function updateItems(): Electron.MenuItemConstructorOptions[] {
@@ -506,7 +554,15 @@ async function installUpdate() {
   quitting = true
   updateTray()
   writeLog(copyOf(mainCopy).updateStopping(current.updater?.state.release?.version))
-  await stopServer()
+  try {
+    await stopServer()
+  } catch (error) {
+    writeLog((error as Error).message)
+    quitting = false
+    updateTray()
+    if (window?.isVisible()) dialog.showErrorBox(APP_NAME, (error as Error).message)
+    return
+  }
   let installed = false
   let failure: string | null = null
   try {
@@ -547,14 +603,19 @@ function onUpdate(state: UpdateState) {
     loggedFailure = failure.at
     writeLog(copyOf(mainCopy).updateLog(failureText(failure)))
   }
-  if (server?.connected) server.send({ type: 'update', state: publishedState(state) })
+  server?.send({ type: 'update', state: publishedState(state) })
   updateTray()
   clientShell?.updatesChanged()
 }
 
-function askIdle(): Promise<IdleReason[]> {
+async function askIdle(): Promise<IdleReason[]> {
+  const reasons = await askServerIdle()
+  return (uploads?.pending || clientShell?.pending) && !reasons.includes('upload') ? [...reasons, 'upload'] : reasons
+}
+
+function askServerIdle(): Promise<IdleReason[]> {
   const child = server
-  if (!child?.connected || !origin) return Promise.resolve(['no-answer'])
+  if (!child || !origin) return Promise.resolve(['no-answer'])
   const id = ++idleQueries
   return new Promise((resolve) => {
     const timer = setTimeout(() => finish(['no-answer']), IDLE_ANSWER_MS)
@@ -574,7 +635,15 @@ async function maintenanceInstall() {
   quitting = true
   updateTray()
   writeLog(copyOf(mainCopy).updateStopping(current.updater?.state.release?.version))
-  await stopServer()
+  try {
+    await stopServer()
+  } catch (error) {
+    writeLog((error as Error).message)
+    quitting = false
+    updateTray()
+    if (window?.isVisible()) dialog.showErrorBox(APP_NAME, (error as Error).message)
+    return false
+  }
   let installed = false
   try {
     installed = await current.install(true)
@@ -595,7 +664,7 @@ function startMaintenance(current: UpdateRunner) {
   maintenance?.stop()
   maintenance = null
   const updater = current.updater
-  if (current.role !== 'host' || !updater || updater.state.mode === null) return
+  if (!updater || updater.state.mode === null) return
   maintenance = new Maintenance({
     settingsFile: join(userDataDir, UPDATE_SETTINGS_FILE),
     recordFile: join(userDataDir, MAINTENANCE_FILE),
@@ -616,12 +685,11 @@ function startMaintenance(current: UpdateRunner) {
   maintenance.start()
 }
 
-function startUpdater(role: 'host' | 'client') {
+function startUpdater() {
   runner?.updater?.stop()
   maintenance?.stop()
   maintenance = null
   runner = new UpdateRunner({
-    role,
     dataDir,
     userDataDir,
     feed: updateFeed,
@@ -640,15 +708,42 @@ async function installedAtLaunch(current: UpdateRunner) {
   return current.launchInstall()
 }
 
+function startUploads() {
+  if (uploads) {
+    uploads.wake()
+    return
+  }
+  uploads = hostUploads({
+    userDataDir,
+    origin: () => origin,
+    window: () => window,
+    show: showWindow,
+    log: writeLog,
+    onChange: () => {
+      const labels = JSON.stringify(uploads?.trayItems().map((item) => item.label ?? '') ?? [])
+      if (labels === uploadLabels) return
+      uploadLabels = labels
+      updateTray()
+    },
+  })
+  uploads.start()
+}
+
 function trayMenu() {
   return Menu.buildFromTemplate([
-    { label: copyOf(mainCopy).openConsole, click: showWindow },
+    { label: copyOf(mainCopy).openConsole, click: reopenWindow },
+    { label: copyOf(mainCopy).connections, click: openConnections },
     { type: 'separator' },
+    ...(uploads?.trayItems() ?? []),
+    ...(clientShell
+      ?.trayItems()
+      .map((item) => (item.label ? { ...item, label: copyOf(mainCopy).pairedUpload(item.label) } : item)) ?? []),
     ...updateItems(),
     ...maintenanceItems(),
     { label: busyLabel(busy), enabled: false },
     { label: copyOf(mainCopy).editionPort(localized(EDITION_NAMES[layout.edition]), port), enabled: false },
     { type: 'separator' },
+    ...(uploads ? [uploads.keepAwakeItem(), { type: 'separator' as const }] : []),
     {
       label: quitting ? copyOf(mainCopy).quitting : copyOf(mainCopy).quit,
       enabled: !quitting,
@@ -668,137 +763,116 @@ function updateTray() {
 function createTray() {
   const image = nativeImage.createFromPath(iconPath('tray.png'))
   tray = new Tray(image)
-  tray.on('click', showWindow)
+  tray.on('click', reopenWindow)
   updateTray()
+}
+
+function reopenWindow() {
+  showWindow()
+  if (stopped || (selection.selected?.prefix && localLock(dataDir)?.pid !== connectedPid)) void startServer()
 }
 
 function startHost() {
   app.on('second-instance', (_event, argv) => {
     if (isQuitRequest(argv)) quitNow()
-    else showWindow()
+    else reopenWindow()
   })
-  app.on('activate', showWindow)
+  app.on('activate', reopenWindow)
   app.on('before-quit', (event) => {
     if (quitting) return
     event.preventDefault()
     void confirmQuit()
   })
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, quitNow)
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => quitNow())
   void app.whenReady().then(async () => {
     loadLanguage()
     openLog()
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
-    const current = runner?.role === 'host' ? runner : startUpdater('host')
+    const current = startUpdater()
     if (await installedAtLaunch(current)) {
       app.exit(0)
       return
     }
     current.updater?.start()
     startMaintenance(current)
+    startConnections()
     createTray()
     createWindow()
     announceOutcome()
+    setInterval(() => void observeService(), 1500).unref()
     await startServer()
   })
 }
 
-async function installClientNow() {
-  const current = runner
-  if (!current?.canInstall()) return
-  let failure: string | null = null
-  try {
-    if (await current.install(true)) {
-      app.exit(0)
-      return
-    }
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error)
-  }
-  const message = failure ?? current.updater?.state.error ?? copyOf(mainCopy).noUpdate
-  writeLog(copyOf(mainCopy).updateFailed(message))
-  dialog.showErrorBox(copyOf(mainCopy).noUpdate, message)
+function openConnections() {
+  clientShell?.showList()
 }
 
-function startClient(choose: boolean) {
-  const client = new ClientShell({
+function startConnections() {
+  clientShell = new ClientShell({
     appName: APP_NAME,
     version: app.getVersion(),
     appPath: app.getAppPath(),
     shellDir: __dirname,
     userDataDir,
     store: connections,
+    uploadsChanged: updateTray,
     secureOrigins,
     log: writeLog,
-    setMode,
     relaunch,
     updates: {
       state: () => updaterOf()?.state ?? null,
-      label: () => {
-        const updater = updaterOf()
-        return updater ? updateMenuLabel(updater.state) : null
-      },
       check: () => void updaterOf()?.check({ manual: true }),
       setMode: (next) => runner?.setMode(next),
-      install: installClientNow,
+      install: installUpdate,
       sessionEnd: () => runner?.markSessionEnd(),
     },
-    chooseHost: () => {
-      app.off('second-instance', onSecondInstance)
-      app.off('activate', showClient)
-      for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, quitClient)
-      app.off('will-quit', onWillQuit)
-      clientShell = null
-      startHost()
-    },
-  })
-  const showClient = () => client.show()
-  const quitClient = () => app.quit()
-  const onSecondInstance = (_event: Electron.Event, argv: string[]) => {
-    if (isQuitRequest(argv)) quitClient()
-    else showClient()
-  }
-  let leaving = false
-  const onWillQuit = (event: Electron.Event) => {
-    if (leaving) return
-    leaving = true
-    event.preventDefault()
-    const current = runner
-    void (current ? current.installOnQuit() : Promise.resolve(false))
-      .catch((error: unknown) => {
-        writeLog(copyOf(mainCopy).updateFailed(error instanceof Error ? error.message : String(error)))
-      })
-      .finally(() => {
-        writeLog(copyOf(mainCopy).shellExit)
-        app.exit(0)
-      })
-  }
-  clientShell = client
-  app.on('second-instance', onSecondInstance)
-  app.on('activate', showClient)
-  app.on('will-quit', onWillQuit)
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, quitClient)
-  void app.whenReady().then(async () => {
-    loadLanguage()
-    openLog()
-    writeLog(choose ? copyOf(mainCopy).firstOpen : copyOf(mainCopy).clientOpen)
-    const current = startUpdater('client')
-    if (await installedAtLaunch(current)) {
-      app.exit(0)
-      return
-    }
-    current.updater?.start()
-    client.start(choose)
-    client.onUiReady(() => {
-      current.verified()
-      announceOutcome()
-    })
   })
 }
 
-if (!app.requestSingleInstanceLock() || isQuitRequest(process.argv)) {
+ipcMain.handle(OPEN_CONNECTIONS, (event) => {
+  const local = window?.webContents
+  if (
+    !local ||
+    event.sender !== local ||
+    event.senderFrame !== local.mainFrame ||
+    !origin ||
+    event.senderFrame.origin !== origin
+  )
+    throw new Error('Invalid desktop sender')
+  openConnections()
+})
+
+if (process.argv.includes('--dfs-login')) {
+  void runCommand(
+    'start',
+    process.argv.filter((arg) => arg.startsWith('--data=') || arg.startsWith('--port=')),
+  ).then(
+    () => app.exit(0),
+    () => app.exit(1),
+  )
+} else if (!selection.selected && !isQuitRequest(process.argv)) {
+  void app.whenReady().then(async () => {
+    loadLanguage()
+    const result = await dialog.showMessageBox({
+      type: 'question',
+      title: APP_NAME,
+      message: selection.unavailable
+        ? copyOf(mainCopy).missingData(selection.unavailable)
+        : copyOf(mainCopy).chooseData,
+      buttons: [...selection.choices.map((c) => c.dataDir), copyOf(mainCopy).cancel],
+      cancelId: selection.choices.length,
+      noLink: true,
+    })
+    const choice = selection.choices[result.response]
+    if (choice) {
+      selection.remember(choice)
+      relaunch()
+    } else app.exit(0)
+  })
+} else if (!takeShellLock(app, process.argv)) {
   app.exit(0)
 } else {
   app.on('window-all-closed', () => {})
-  if (mode === 'host') startHost()
-  else startClient(mode === null)
+  startHost()
 }

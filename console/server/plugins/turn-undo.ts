@@ -24,7 +24,13 @@ export interface PluginTurnReport {
 export interface PluginTurnSource {
   describe(projectId: string, threadId: string, turnId: string): Promise<PluginTurnReport[]>
   check(projectId: string, threadId: string, turnId: string, plugins: readonly string[]): Promise<PluginTurnReport[]>
-  apply(projectId: string, threadId: string, turnId: string, plugins: readonly string[]): Promise<PluginTurnReport[]>
+  apply(
+    projectId: string,
+    threadId: string,
+    turnId: string,
+    plugins: readonly string[],
+    recheck?: () => void,
+  ): Promise<PluginTurnReport[]>
 }
 
 type UndoHost = Pick<PluginHost, 'plugins' | 'ensureStarted' | 'acquire'>
@@ -48,6 +54,7 @@ export class PluginTurnUndo implements PluginTurnSource {
     plugin: UndoHost['plugins'][number],
     request: TurnUndoRequest,
     start: boolean,
+    recheck?: () => void,
   ): Promise<PluginTurnReport | null> {
     const { manifest } = plugin
     const instance = isGlobal(plugin) ? null : projectId
@@ -57,6 +64,7 @@ export class PluginTurnUndo implements PluginTurnSource {
       if (status?.state !== 'running')
         return { ...base, report: null, error: copyOf(turnUndoCopy).notRunning(localized(manifest.name)) }
     }
+    recheck?.()
     const target = this.#host.acquire(instance, manifest.id)
     if (!target)
       return start ? { ...base, report: null, error: copyOf(turnUndoCopy).notRunning(localized(manifest.name)) } : null
@@ -115,11 +123,11 @@ export class PluginTurnUndo implements PluginTurnSource {
     return this.#each(projectId, { threadId, turnId, action: 'check', confirmed: false }, plugins)
   }
 
-  async apply(projectId: string, threadId: string, turnId: string, plugins: readonly string[]) {
+  async apply(projectId: string, threadId: string, turnId: string, plugins: readonly string[], recheck?: () => void) {
     const chosen = this.#plugins().filter((plugin) => plugins.includes(plugin.manifest.id))
     const answers = await Promise.all(
       chosen.map((plugin) =>
-        this.#ask(projectId, plugin, { threadId, turnId, action: 'apply', confirmed: true }, true),
+        this.#ask(projectId, plugin, { threadId, turnId, action: 'apply', confirmed: true }, true, recheck),
       ),
     )
     return answers.filter((answer): answer is PluginTurnReport => answer !== null)

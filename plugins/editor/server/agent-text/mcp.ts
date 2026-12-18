@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const mcpText = bilingual({
   zh: {
+    k43: (paths: unknown) => `素材清单里原来已有 ${paths} 那份，引擎不直接读那里，这次在工程里另放了一份。`,
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}，放在项目的 ${path}${v2}。`,
     k41: '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
     k39: (folder: unknown) => `：${folder}/`,
@@ -51,6 +52,8 @@ export const mcpText = bilingual({
     k0: (name: unknown) => `没有工具 ${name}`,
   },
   en: {
+    k43: (paths: unknown) =>
+      `The asset manifest already had it at ${paths}, which the engine doesn't read, so another copy was put in the engine project.`,
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}, at ${path} in the project${v2}.`,
     k41: "Editor plugin: tools for the project's engine project (Remotion or HyperFrames); what each tool does is in its description.",
     k39: (folder: unknown) => `: ${folder}/`,

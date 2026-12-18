@@ -2,6 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const conversationsCopy = bilingual({
   zh: {
+    remoteCodexOnly: '远程项目暂时只支持 Codex',
+    remoteNoSubtasks: '远程项目的会话不能派子对话、开工作树',
+    staleStop: '这一轮或重试状态已变化，请查看最新进度后再停止。',
     staleRecovery: '会话状态已变化，请核对最新进度后再发送。',
     missingAttachment: '新会话没有之前的附件。请补上需要的附件，或说明可以省略哪些，再发送。',
     uncertainAction: '上次操作的结果不明确。请先核实，并在消息里说明已做了什么和还需做什么。',
@@ -24,6 +27,7 @@ export const conversationsCopy = bilingual({
       `有 ${busyCount} 个会话正在运行或等待批准，请先停止：${value}`,
     providerDisabled: (provider: string | number | null | undefined) => `${provider} 已停用，请在设置中启用后再发送`,
     threadMissing: '会话不存在',
+    localHistory: '只能查看保存在这台电脑上的会话历史',
     undoPrepareFailed: '整理本轮的改动失败，无法撤销本轮',
     unsupported: (id: string | number | null | undefined) => `不支持 ${id}`,
     worktreeGone: (cwd: string | number | null | undefined) => `工作树已不存在：${cwd}`,
@@ -53,6 +57,9 @@ export const conversationsCopy = bilingual({
     unknownReason: '原因未知',
   },
   en: {
+    remoteCodexOnly: 'Remote projects only support Codex for now',
+    remoteNoSubtasks: "Remote project sessions can't start subtasks or worktrees",
+    staleStop: 'The turn or retry state has changed. Check the latest progress before stopping.',
     staleRecovery: 'The chat has changed. Check the latest progress before sending.',
     missingAttachment:
       'The new session lacks earlier attachments. Add the required ones or specify what to omit before sending.',
@@ -80,6 +87,7 @@ export const conversationsCopy = bilingual({
     providerDisabled: (provider: string | number | null | undefined) =>
       `${provider} is turned off. Turn it on in Settings before sending`,
     threadMissing: 'Chat not found',
+    localHistory: 'Only the history saved on this computer is available to read.',
     undoPrepareFailed: "Failed to collect this turn's changes, so it can't be undone",
     unsupported: (id: string | number | null | undefined) => `${id} is not supported`,
     worktreeGone: (cwd: string | number | null | undefined) => `The worktree no longer exists: ${cwd}`,

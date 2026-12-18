@@ -24,7 +24,9 @@ import {
   ProjectId,
   parseLanguage,
   parsePluginStorage,
+  peerScopeOf,
   projectDeleteOnly,
+  RemotePluginRead,
   RemoveProjectAssetResponse,
   StoreRenderRequest,
   type StoreRenderResponse,
@@ -40,9 +42,12 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import {
   ASSET_SHOWS,
+  type AssetKind,
   type AssetsSettings,
   type CreateUploadBatchBody,
   type ImportJob,
+  type RemoteAssetsResponse,
+  type RemotePreviewStatus,
   type ServerEvent,
   type StartImportResponse,
   type UploadBatchesResponse,
@@ -62,7 +67,15 @@ import type { StorageGate } from './storage.ts'
 import { type BatchAction, type ItemAction, LOCAL_DEVICE, type Uploads } from './uploads.ts'
 import type { AssetUses } from './uses.ts'
 
+export interface RemoteAssetRoutes {
+  answer(body: RemotePluginRead): Promise<unknown>
+  list(filter: { machine: string | null; query: string | null; kind: AssetKind | null }): Promise<RemoteAssetsResponse>
+  thumb(machine: string, id: string): Promise<{ data: Buffer; type: string } | null>
+  preview(machine: string, id: string, duration: number | null): Promise<RemotePreviewStatus>
+}
+
 export interface AppDeps {
+  remote?: RemoteAssetRoutes
   cachedWords?: (id: string) => Promise<AssetWords>
   catalog: Catalog
   library: Library
@@ -208,6 +221,38 @@ export function createApp(deps: AppDeps) {
     .use(work.writes('/api/work'))
     .get('/work', work.route())
     .get('/health', (c) => c.json({ ok: true, name: 'assets' }))
+    .post('/remote-read', async (c) => {
+      const body = RemotePluginRead.safeParse(await c.req.json().catch(() => null))
+      if (!deps.remote || !body.success) return c.json({ error: copyOf(appCopy).needJsonObject }, 400)
+      return c.json(await deps.remote.answer(body.data), 200, NO_CACHE)
+    })
+    .get('/remote-assets', async (c) => {
+      if (!deps.remote) return c.json({ machines: [] } satisfies RemoteAssetsResponse, 200, NO_CACHE)
+      const kind = c.req.query('kind')
+      return c.json(
+        await deps.remote.list({
+          machine: c.req.query('machine') || null,
+          query: c.req.query('q')?.trim() || null,
+          kind: isAssetKind(kind) ? kind : null,
+        }),
+        200,
+        NO_CACHE,
+      )
+    })
+    .get('/remote-assets/:machine/:id/thumb', async (c) => {
+      const thumb = await deps.remote?.thumb(c.req.param('machine'), c.req.param('id'))
+      if (!thumb) return c.body(null, 204, NO_CACHE)
+      return c.body(new Uint8Array(thumb.data), 200, {
+        'content-type': thumb.type,
+        'cache-control': 'private, max-age=3600',
+      })
+    })
+    .post('/remote-assets/:machine/:id/preview', async (c) => {
+      if (!deps.remote) return c.body(null, 404)
+      const body = await jsonBody(c)
+      const duration = typeof body?.duration === 'number' && Number.isFinite(body.duration) ? body.duration : null
+      return c.json(await deps.remote.preview(c.req.param('machine'), c.req.param('id'), duration), 200, NO_CACHE)
+    })
     .post('/items', itemsRoute(new AssetItems(deps.library, deps.catalog)))
     .post('/file-actions', fileActionsRoute(deps.saveFiles ? { [SAVE_FILES]: deps.saveFiles } : {}))
     .get('/settings', (c) => c.json(deps.settings.current()))
@@ -293,6 +338,9 @@ export function createApp(deps: AppDeps) {
       return c.json(await deps.uses.view(body.data.ids), 200, NO_CACHE)
     })
     .get('/assets/:id/card', async (c) => {
+      const scope = peerScopeOf(callerDevice(c))
+      if (scope && !deps.uploads.ownsAsset(scope, c.req.param('id')))
+        return c.json({ card: null } satisfies AssetCardResponse, 200, NO_CACHE)
       const detail = await deps.catalog.detail(c.req.param('id'))
       const language = parseLanguage(c.req.query('lang'))
       const build = () => (detail ? assetCard(detail, projectParam(c.req.query('project'))) : null)
@@ -428,7 +476,8 @@ export function createApp(deps: AppDeps) {
       return c.json({ peaks }, 200, NO_CACHE)
     })
     .get('/upload-batches', async (c) => {
-      const body: UploadBatchesResponse = { device: callerDevice(c), batches: await deps.uploads.batches() }
+      const device = callerDevice(c)
+      const body: UploadBatchesResponse = { device, batches: await deps.uploads.batches(peerScopeOf(device)) }
       return c.json(body, 200, NO_CACHE)
     })
     .post('/upload-batches', async (c) => {
@@ -437,8 +486,27 @@ export function createApp(deps: AppDeps) {
       return c.json(await deps.uploads.createBatch(body as unknown as CreateUploadBatchBody, callerDevice(c)))
     })
     .post('/upload-batches/clear', async (c) => {
+      if (peerScopeOf(callerDevice(c))) return c.json({ error: copyOf(appCopy).noSuchUpload }, 404)
       await deps.uploads.clearFinished()
       return c.json({ ok: true })
+    })
+    .use('/upload-batches/:id/*', async (c, next) => {
+      const scope = peerScopeOf(callerDevice(c))
+      if (scope && !deps.uploads.ownsBatch(scope, c.req.param('id') ?? ''))
+        return c.json({ error: copyOf(appCopy).noSuchUpload }, 404)
+      await next()
+    })
+    .use('/uploads/:id/*', async (c, next) => {
+      const scope = peerScopeOf(callerDevice(c))
+      if (scope && !deps.uploads.ownsItem(scope, c.req.param('id') ?? ''))
+        return c.json({ error: copyOf(appCopy).noSuchUpload }, 404)
+      await next()
+    })
+    .use('/uploads/:id', async (c, next) => {
+      const scope = peerScopeOf(callerDevice(c))
+      if (scope && !deps.uploads.ownsItem(scope, c.req.param('id') ?? ''))
+        return c.json({ error: copyOf(appCopy).noSuchUpload }, 404)
+      await next()
     })
     .get('/upload-batches/:id/items', async (c) => {
       const cursor = Math.max(0, Number(c.req.query('cursor') ?? 0) || 0)
@@ -473,9 +541,12 @@ export function createApp(deps: AppDeps) {
       const body = await jsonBody(c)
       return c.json({ session: await deps.uploads.precheck(c.req.param('id'), body?.sha256) })
     })
-    .delete('/uploads/:id', async (c) => {
-      await deps.uploads.cancel(c.req.param('id'))
-      return c.json({ ok: true })
+    .delete('/upload-batches/:id/items/:item', async (c) => {
+      const scope = peerScopeOf(callerDevice(c))
+      const item = c.req.param('item')
+      if (scope && !deps.uploads.ownsItem(scope, item)) return c.json({ error: copyOf(appCopy).noSuchUpload }, 404)
+      const cancelled = await deps.uploads.cancel(item, c.req.param('id'))
+      return c.json({ ok: true, cancelled })
     })
     .get('/home', (c) => c.json({ home: deps.home ?? homedir() }))
     .get('/browse', (c) => c.json(browseDirectory(c.req.query('path') ?? '~', deps.home), 200, NO_CACHE))

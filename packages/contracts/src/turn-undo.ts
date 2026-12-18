@@ -4,11 +4,72 @@ import { copyOf } from './i18n.ts'
 
 export const TURN_THREAD_HEADER = 'x-dfs-thread-id'
 export const TURN_ID_HEADER = 'x-dfs-turn-id'
+export const REMOTE_THREAD_PREFIX = 'remote:'
+export const REMOTE_ADOPTION_HEADER = 'x-dfs-remote-adoption'
+export const REMOTE_MACHINE_HEADER = 'x-dfs-remote-machine'
+
+export function isRemoteThread(thread: string | null | undefined) {
+  return typeof thread === 'string' && thread.startsWith(REMOTE_THREAD_PREFIX)
+}
+
+export function remotePeerPrefix(thread: string) {
+  const end = thread.indexOf(':', REMOTE_THREAD_PREFIX.length)
+  return end < 0 ? thread : thread.slice(0, end + 1)
+}
 
 export const TURN_UNDO_ITEMS_LIMIT = 50
 export const TURN_UNDO_FILES_LIMIT = 20
 export const TURN_UNDO_TEXT_LIMIT = 300
 export const TURN_UNDO_ITEM_LIMIT = 80
+
+export const TOOL_WRITES_HEADER = 'x-dfs-tool-writes'
+const WRITES_HEADER_LIMIT = 8192
+const Digest = z.string().regex(/^[a-f0-9]{64}$/)
+const ToolFileWrite = z
+  .object({
+    path: z
+      .string()
+      .min(1)
+      .max(500)
+      .refine(
+        (path) =>
+          !/[\\:]/.test(path) &&
+          !path.includes('\0') &&
+          path.split('/').every((part) => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git'),
+      ),
+    before: Digest.nullable(),
+    after: Digest,
+  })
+  .strict()
+export type ToolFileWrite = z.infer<typeof ToolFileWrite>
+
+const WriteReceipt = z
+  .object({
+    id: z.string().regex(/^[a-zA-Z0-9_-]{22}$/),
+    files: z
+      .array(ToolFileWrite)
+      .min(1)
+      .max(TURN_UNDO_FILES_LIMIT)
+      .refine((files) => new Set(files.map(({ path }) => path)).size === files.length),
+  })
+  .strict()
+
+export function encodeToolWrites(id: string, files: readonly ToolFileWrite[]) {
+  const parsed = WriteReceipt.safeParse({ id, files })
+  if (!parsed.success) return null
+  const header = encodeURIComponent(JSON.stringify(parsed.data))
+  return header.length <= WRITES_HEADER_LIMIT ? header : null
+}
+
+export function decodeToolWrites(id: string, header: unknown) {
+  if (typeof header !== 'string' || header.length > WRITES_HEADER_LIMIT) return null
+  try {
+    const receipt = WriteReceipt.safeParse(JSON.parse(decodeURIComponent(header)))
+    return receipt.success && receipt.data.id === id ? receipt.data.files : null
+  } catch {
+    return null
+  }
+}
 
 const TurnKey = z.string().min(1).max(200)
 

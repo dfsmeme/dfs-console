@@ -4,7 +4,7 @@ import { firstNewTrack, rulerLabelParts, textWidth } from './labels'
 describe('textWidth', () => {
   it('中文字比字母宽', () => {
     expect(textWidth('场')).toBeGreaterThan(textWidth('C'))
-    expect(textWidth('C11')).toBeCloseTo(19.5)
+    expect(textWidth('C11')).toBeCloseTo(24)
   })
 })
 
@@ -13,16 +13,17 @@ describe('rulerLabelParts', () => {
     expect(rulerLabelParts(12, 'A', '', false)).toEqual({ id: false, name: false, loop: false, compact: true })
   })
 
-  it('18px 左右的窄条用小一号的字写 ID', () => {
-    expect(rulerLabelParts(18, 'C1', '开场', false)).toEqual({ id: true, name: false, loop: false, compact: true })
-    expect(rulerLabelParts(16, 'E5', null, false).id).toBe(true)
-    expect(rulerLabelParts(22, 'C12', null, false).id).toBe(true)
+  it('窄于 32px 的条居中写 ID，字不变小', () => {
+    expect(rulerLabelParts(20, 'C1', '开场', false)).toEqual({ id: true, name: false, loop: false, compact: true })
+    expect(rulerLabelParts(19, 'E5', null, false).id).toBe(true)
+    expect(rulerLabelParts(18, 'E5', null, false).id).toBe(false)
+    expect(rulerLabelParts(27, 'C12', null, false).id).toBe(true)
   })
 
   it('放不下整个 ID 时不写半截', () => {
-    expect(rulerLabelParts(19, 'C11', '开场', false).id).toBe(false)
-    expect(rulerLabelParts(21, 'C11', '开场', false).id).toBe(true)
-    expect(rulerLabelParts(30, 'C11', '开场', false)).toEqual({ id: true, name: false, loop: false, compact: false })
+    expect(rulerLabelParts(26, 'C11', '开场', false).id).toBe(false)
+    expect(rulerLabelParts(27, 'C11', '开场', false).id).toBe(true)
+    expect(rulerLabelParts(32, 'C11', '开场', false)).toEqual({ id: true, name: false, loop: false, compact: false })
   })
 
   it('ID 之外还要留够 40px 才写名字', () => {
@@ -46,7 +47,7 @@ describe('rulerLabelParts', () => {
 
   it('循环的条先保证循环标记', () => {
     expect(rulerLabelParts(20, 'C1', '', true)).toEqual({ id: false, name: false, loop: true, compact: true })
-    expect(rulerLabelParts(28, 'C11', '', true)).toEqual({ id: false, name: false, loop: true, compact: false })
+    expect(rulerLabelParts(32, 'C11', '', true)).toEqual({ id: false, name: false, loop: true, compact: false })
     expect(rulerLabelParts(48, 'C11', '', true)).toEqual({ id: true, name: false, loop: true, compact: false })
   })
 })

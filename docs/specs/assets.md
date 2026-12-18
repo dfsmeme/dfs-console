@@ -29,22 +29,27 @@
 
 ## 上传（续传，0029、0073、0165、0166）
 
+向工作台报告在跑的上传时，除了最近十分钟收到的块，还要看库里正在排队、传送、收尾的未过期条目。断线期间也不能仅凭十分钟没收到块判定收齐。暂停、失败、过期和已完成的条目本身不再拦停。
+
 发送由工作台的上传管理器做（`specs/console.md` 的"上传"），素材插件只管批次、会话和收字节。请求、回应、状态和常量在 contracts 的 `assets.ts`，分段和重试的规则在 contracts 的 `uploads.ts`。
 
-- **批次**：表 `upload_batches`（ID `ubt_…`、发起的设备 `device_id`、送字节的一端 `backend`（`browser`、`desktop`）、目的地 `target`（JSON，只存不解读，工作台自己用）、项目、整批是一个文件夹时它的名字 `folder`（只存名字，显示的字由页面按语言拼）、`state`（`active`、`paused`、`done`）、时间）。`uploads` 表的每条是一个上传会话，加 `batch_id`、批次里的顺序 `ordinal`、`last_modified`、租约 `lease_device`、`lease_until` 和预报的 `sha256`
+- **批次**：表 `upload_batches`（ID `ubt_…`、发起的设备 `device_id`、送字节的一端 `backend`（`browser`、`desktop`）、目的地 `target`（JSON，登记时核对类型和选择，工作台据此恢复）、项目、整批是一个文件夹时它的名字 `folder`（只存名字，显示的字由页面按语言拼）、`state`（`active`、`paused`、`done`）、时间）。`uploads` 表的每条是一个上传会话，加 `batch_id`、批次里的顺序 `ordinal`、`last_modified`、租约 `lease_device`、`lease_until` 和预报的 `sha256`
 - **会话的状态**：`queued`（登记了、还没收过字节）、`uploading`、`paused`、`finishing`（收尾算哈希）、`done`、`failed`。`.part` 在第一次 PATCH 时才建
+- 普通会话新建批次用 `target.kind = 'thread-selection'`。`selectionIds` 按提交顺序每件一个互不重复的 32 位小写十六进制标识。件数或格式不符时在建批、复用分片前拒绝。整组随目标保存，按 `ordinal` 对应，取消单件不重排。同一批里指纹相同的两件也各有上传编号。页面和桌面端核对回执里的目标、标识、批号、条目个数和序号后才开始送文件
+- 委托草稿仍用 `thread` 和 `thr_delegated_` 开头的会话键。旧普通批次仍可按原批号和上传编号恢复，不凭文件名推断当时的选择
 - 设备 ID 由工作台转发时加在请求头 `x-dfs-device-id`（客户端自己带的丢掉）；单独运行时没有，当作 `local`
 - 接口（`api/` 下）：
 
 | 接口 | 做什么 |
 |---|---|
 | `POST upload-batches` | `{target, projectId, folder, backend, items:[{name, size, type, lastModified, folderPath, head, tail}]}`，一次最多 500 条。每条按指纹找没传完的会话：有就并进这一批（收到的字节留着），没有就建 `queued`。回 `{batch, items:[{id, state, offset, assetId, duplicate}]}`，顺序同请求 |
-| `POST upload-batches/:id/items` | 往批次里追加条目（同上），文件夹大时分几次登记 |
+| `POST upload-batches/:id/items` | 每次最多追加 500 条，文件夹大时分几次登记。新建的普通会话批次已逐件对应选择，不能追加 |
 | `GET upload-batches` | 没完的批次、带过期条目的和 24 小时内完成、没清除的；每批带计数（总数、已传、内容已有、失败、等待、暂停、过期）、字节（总的、已收的）、服务端测的速度、设备 ID |
 | `GET upload-batches/:id/items?cursor=&limit=` | 分页的条目，按 `ordinal` |
 | `POST upload-batches/:id/pause` `resume` `cancel` `retry` | 整批暂停、继续、取消（没传完的删掉 `.part` 和会话，传完的留着；一条不剩就删批次）、重试失败的 |
 | `POST upload-batches/clear` | 清除已完成的批次（只删记录，素材不动） |
-| `POST uploads/:id/pause` `resume` `retry`，`DELETE uploads/:id` | 单个文件的暂停、继续、重试（失败的回 `queued`，从头传时删掉 `.part`）、取消 |
+| `POST uploads/:id/pause` `resume` `retry` | 单个文件的暂停、继续、重试（失败的回 `queued`，从头传时删掉 `.part`） |
+| `DELETE upload-batches/:id/items/:item` | 取消原批次的一件。回 `{ok: true, cancelled}`，同一授权内已移到别批的回 `cancelled: false`，远程批次或条目不在调用方范围内回 404 |
 | `POST uploads/:id/restart` | 从头传：删掉 `.part`、回 `queued`；本机文件变了时带 `{size, lastModified, head, tail}`，照新的大小和指纹收 |
 | `POST uploads/:id/precheck` | `{sha256}`：素材库已有这份内容就照收尾时内容重复的路走（删 `.part`、补记项目和 `folderPath`、`done` 加 `duplicate`），回会话；没有就记下 `sha256`，收尾时核对，对不上判失败"传上去的内容和本机文件对不上" |
 | `PATCH uploads/:id` | 见下 |
@@ -55,9 +60,13 @@
 - 回的都是 200，成败在正文里（`ok`、`reason`：`offset`、`moving`、`gone`、`paused`、`leased`、`failed`），不让浏览器记控制台错误
 - **进度以服务端为准**：事件流推 `uploads-changed`（`{batchId}` 加这一批的计数、字节、速度，每批每秒最多一次；批次建、删、改状态时也推）和 `upload-item`（`{id, batchId, state, offset, error, assetId, duplicate}`，条目状态变了推，传完的带素材）。速度是最近 20 秒追加的字节除以时间
 - **传文件夹**（0073）：每个文件带文件夹里的路径 `folderPath`，从所选文件夹自己的名字算起（如 `录屏/01_导入.mp4`），点开头的文件和文件夹跳过；段之间用 `/`，至少两段，最后一段是文件名，不能有空段、`.`、`..`、`\` 和控制字符，最长 1024 字，不对就不收。浏览器按 `webkitRelativePath` 或 `webkitGetAsEntry` 一层层读（`packages/ui` 的 `pick-files`），桌面客户端由主进程遍历，规则相同。它算进指纹（同名文件在不同文件夹里各传各的）；收尾时记进素材的 `folder_path`，猜种类时当作所在目录；内容已有时，已有的素材没记过路径就补上。上传本身只进素材库，不往哪个工程里放
+- 单件取消按原批次 ID 和上传 ID 在同一条 SQL 里删除会话，只清理这次删到的会话的分片。整批取消逐件核对，跳过已完成或迁出的条目。这样续传先登记就保留已收的字节，取消先执行就用新编号重加，不受旧分片清理和回包先后影响
+- 桌面单件取消传 `{batchId, itemId}`，队列也按两者匹配。旧版只有 `{item}` 的取消和新版的双编号取消不能互换。旧 HTTP 路径 `DELETE uploads/:id` 停用，混用版本时不回退，须更新相应的页面、桌面程序、工作台和素材插件才能按件取消
+- 远程上传只在同一对端、项目和授权代次内按指纹续传。换设备或直传改走中转仍能续传，授权换代须重新建批次，不能接着传本机或旧授权的片段
 - 指纹：名字、大小、`lastModified`、项目、`folderPath`、头尾各至多 16 KB 的样本；别的项目里传的、样本不一样的同名文件各传各的。桌面客户端的 `lastModified` 取 `Math.trunc(mtimeMs)`，和浏览器的 File 一样，浏览器开了头的换到客户端也接得上
 - 7 天没动的会话（含没开始的 `queued`）启动时和之后每小时清掉：在批次里没传完的删掉 `.part`、记成过期（`expired_at`，状态 `failed`、`expired: true`，计数单列 `expired`，不算失败、不能重试、不被认领），批次照常列出，"清除已完成"或取消时删掉，再过 7 天自己删；传完的、过期的、不在批次里的直接删。批次里一条不剩就删批次。没有批次的旧会话迁移时并成一批"早先的上传"
 - 经工作台转发时请求体边收边转（`specs/console.md` 的"插件宿主"），几 GB 也不经内存
+- **别的机器传来的**（0210，`specs/remote.md` 的"素材跟着项目"）：工作台把对端的请求记成设备 `peer:<对端 ID>~<项目 ID>~<授权代次>:<设备>`（contracts 的 `peerDevice`）。这样的设备只列、只动自己前缀下的批次和条目（别的回 404"没有这一批上传"，PATCH 回 `gone`），不能清除别人的批次，`GET assets/:id/card` 只给它传进来的素材（别的回 `{card: null}`）。条目可带来源 `origin`（`{machine, name, assetId}`），只有这样的设备报的才收、机器以前缀里的为准；条目收完（含预报哈希时内容已有）时记进表 `asset_origins`（素材、来源机器、机器名、那台的素材 ID）
 
 ## 媒体信息和种类
 
@@ -171,7 +180,7 @@
   - 没有菜单、对话框、全屏、盖满的详情开着时按 Esc 发 `ui/notifications/request-teardown` 请工作台关掉；搜索框里先清掉字
 - **素材卡片的右键菜单**（0061，卡片和列表的行上的 `data-asset-menu`，`library/asset-menu.tsx`）：第一行是名字｜打开详情、引用到会话（同下面的条件）、加入项目（有当前项目、还没加入时才有：打开详情，一步加进 `references/`）｜收藏、加入合集、移出合集（正在看一个合集时）｜下载原文件、复制素材 ID、重命名｜删除（同详情里的删除，先读详情再弹同一个确认框）。重命名在卡片上（列表视图里是名字那一格）原地换成输入框，先选中扩展名前面的部分，回车或离开输入框存、Esc 放弃，存不了弹提示"重命名失败"、留在输入框里
 - **书签**（0173）：范围是"这个项目"时卡片的右键菜单里有，详情的顶栏在素材属于当前项目时有；整页没有。清单的 `items` 登记"这个项目"里的素材，`server/items.ts` 给条目和卡片
-- **引用到会话**（0054、0147）：只在会话的工作面板里开着时有（地址带 `?owner=`，整页、单独运行时没有），在详情的顶栏和右键菜单里；主指针不是触屏（不是 `pointer: coarse`）时素材卡片和列表的行也能拖到会话栏，松手后照点了它做（拖放见 `specs/console.md` 的"拖进会话的引用"）。点了发 `ui/compose`（`specs/console.md` 的"视图发来的消息"），交接 ID 是 contracts 的 `refHandoffId('asset', ID)`（`asset-<ID>`）：同一个素材交两次，工作台在原处换掉那张卡片。标题"素材 · <名字>"，全文（`shared/hand-off.ts`，服务端的 `GET api/assets/<ID>/card?project=&lang=` 用同一份，0143 上传完的卡片从这里取）一行一项：名字、素材 ID、种类、时长（视频、音频）、分辨率（视频、图片）、大小、在哪个项目传的（不是在项目里传的写怎么进的素材库）、这个会话的项目的素材清单里放在哪（被哪些工程用着里这个项目的几处路径，没有写"还没加到这个项目"），最后一行写明要详情用 `get_asset`、要放进工程用 `add_asset`，都按素材 ID 来。不带截图；带返回原处（`source` 是 `{window: "assets", params: {asset: ID}}`）和缩略图（`preview`：图标按媒体种类，视频、图片带 `/plugins/assets/api/assets/<ID>/thumbnail?size=s`，`shared/hand-off.ts` 的 `assetPreview`）。交成了不弹提示，卡片出现在输入框上方就是成了（0180）；工作台回错（卡片满了）时弹错误提示写它回的原因
+- **引用到会话**（0054、0147）：只在会话的工作面板里开着时有（地址带 `?owner=`，整页、单独运行时没有），在详情的顶栏和右键菜单里；主指针不是触屏（不是 `pointer: coarse`）时素材卡片和列表的行也能拖到会话栏，松手后照点了它做（拖放见 `specs/console.md` 的"拖进会话的引用"）。点了发 `ui/compose`（`specs/console.md` 的"视图发来的消息"），交接 ID 是 contracts 的 `refHandoffId('asset', ID)`（`asset-<ID>`）：同一个素材交两次，工作台在原处换掉那张卡片。标题"素材 · <名字>"，全文（`shared/hand-off.ts`，服务端的 `GET api/assets/<ID>/card?project=&lang=` 用同一份，0143 上传完的卡片从这里取）一行一项：名字、素材 ID、种类、时长（视频、音频）、分辨率（视频、图片）、大小、在哪个项目传的（不是在项目里传的写怎么进的素材库）、这个会话的项目的素材清单里放在哪（被哪些工程用着里这个项目的几处路径，没有写"还没加到这个项目"），后面几行按媒体写怎么读（0203）：有声音的写 `assets/transcribe_asset`，视频、图片写 `assets/look_at_asset`，都写 `assets/get_asset` 和 `editor/add_asset`，最后一句按素材 ID 来、读不到时照工具结果说、不要本机路径和重新上传。工具一律写成 `插件/工具`，工作台发送时换成这个助手看到的名字，会话没有的那一行去掉（`specs/console.md` 的"发出前核实素材卡片"）。不带截图；带返回原处（`source` 是 `{window: "assets", params: {asset: ID}}`）和缩略图（`preview`：图标按媒体种类，视频、图片带 `/plugins/assets/api/assets/<ID>/thumbnail?size=s`，`shared/hand-off.ts` 的 `assetPreview`）。交成了不弹提示，卡片出现在输入框上方就是成了（0180）；工作台回错（卡片满了）时弹错误提示写它回的原因
 
 ## 挑素材（0104）
 
@@ -194,6 +203,7 @@
 | `get_asset` | 按 ID 看一个素材的详细信息：编码、帧率、项目、导入自哪、压缩版、被哪些工程用着；素材和被用着的每一处都带 `link` |
 | `look_at_asset` | 看图片和视频的画面：一个视频几个时刻，或一次几个素材各一张，见"看素材的画面" |
 | `transcribe_asset` | 把录音、带声音的视频在本机转成文字：每句起止，要时给逐字起点，见"转写" |
+| `get_asset_file` | 取原件（0203）：按素材 ID 把原件放进 `<缓存>/assets/threads/<会话 ID>/<素材 ID>/<原名>`（同盘能克隆就克隆，不能就整份拷贝，不用硬链接，理由同剪辑的 `add_asset`；先写 `.<随机>.part` 再改名，一律只读；文件名按字节截到 200、留扩展名，Windows 的保留名加 `_`），回本机路径。会话 ID 来自工作台转发时加的头，没有、不像会话 ID 的拒绝；原件读不到时写明读不到原件。`transcribe_asset` 转写失败、`look_at_asset` 一张都没取到时也先看原件读不读得到，读不到就照读不到原件写。不写素材清单、不记引用。工作台把这个目录作为会话唯一多出的可读目录交给助手，会话删掉、归档满 7 天时清掉（`server/threads/thread-files.ts`） |
 | `save_to_library` | 把当前项目里的文件收进素材库（`paths`，最多 50 个），回素材 ID，见"收工程里的文件"。一次最多等 50 秒（`wait_seconds`，默认 45），没收完回进度，同样的参数再调接着等同一个任务。会话在工作树里时拒绝：经 `GET /host/threads/:id` 查，查不到也不收。什么时候收写在工具说明里：负责人说要进素材库，或者文件要关联到分镜 |
 
 找素材的清单（0097）：回一段文字，不回 JSON。
@@ -204,6 +214,8 @@
 - 每次在 Node 里取出整个范围（`library.list` 的上限 20000，超出时总数后写明只列得出这些、用 `kind`、`query` 缩小），几个项目 ID 对上同一个名字时合并去重，再按上传时间、ID 从新到旧排，切出这一页
 
 每个素材的 `link` 是工作台里能点的地址 `/g/assets?view=asset%3D<ID>`（在会话里点了在工作面板里打开素材库并选中它），被用着的一处是 `/p/<项目>?tab=editor&view=file%3D<路径>`（进那个工程、在剪辑里定位，同"跳回工程"）；总说明里写回复里提到素材时原样写成 Markdown 链接（`specs/console.md` 的"给助手的说明"）。
+
+- 别的机器的素材（0209）：获授权的机器上的素材在 `find_assets` 里单列一节、ID 带机器，看画面、转写在原机做，原件不过来，见 `specs/remote.md` 的"别的机器的素材"
 
 ## 看素材的画面（0064）
 
@@ -250,6 +262,7 @@
 - 素材库变了（删除、改名）工作台告诉在跑的分镜表、镜头表，它们重查素材在不在，缺素材数跟着变
 - **素材清单**：项目目录的 `.dfs/assets.json`，记用了哪些素材、放在项目的哪个路径（相对项目目录，放在哪都行）；格式和规则见 `specs/editor.md` 的"素材清单"。登记引用的路径同样用 contracts 的 `isAssetPath` 校验
 - **加入项目**：`POST api/assets/:id/add-to-project`（`{projectId, path, conflict?}`，`conflict` 只认 `replace`、`rename`），页面调；素材插件经工作台转给这个项目的剪辑 `POST api/project-assets`（`/host/projects/<项目>/plugins/editor/…`），剪辑写素材清单、登记、拉文件，回 `{ok, path, added, pulled, method}` 或 `{ok: false, error, taken?}`，原样回给页面。回来时还没拉下来（`pulled: false`）就由素材插件接着用同一个素材和路径再问剪辑一次、带 `?wait=1` 等拉完（同一行已经在清单里，不再写），结果经事件流的 `pull` 推给页面；页面不为它挂着请求
+- **用上**（0204）：分镜、镜头表写进素材 ID、剪辑的 `add_asset` 时由它们直接问剪辑加进工程（`specs/editor.md` 的"加进工程"），不经素材插件；`get_asset`、`look_at_asset`、`transcribe_asset`、`get_asset_file`、`find_assets` 不写清单，所以"已加入"只在用上或手动加入以后出现
 - **移出项目**：`POST api/assets/:id/remove-from-project`（`{projectId, path}`），转给这个项目的剪辑 `POST api/project-assets/remove`，原样回 `{ok, path, file}`（`file` 是 `deleted`、`kept`、`missing`）或 `{ok: false, error}`
 - `GET api/refs?project=`：一个项目的引用（算默认路径时避开已经用了的，标"已加入"）
 - `GET api/project-uses?project=`：`{ids, unanswered}`，不在这个项目的素材清单里、它的分镜或镜头在用的素材（标"使用中"），和"谁在用"同一份答案；`unanswered` 是没查到的插件
@@ -294,7 +307,7 @@
 | `POST api/assets/:id/retry` | 派生文件失败后重做 |
 | `GET api/assets/:id/file`、`/preview`、`/thumbnail`、`/waveform` | 原文件、压缩版、缩略图、波形 |
 | `GET api/assets/:id/frame?t=&w=` | 某一时刻的一帧（见"看素材的画面"） |
-| `GET/POST api/uploads`、`GET/PATCH/DELETE api/uploads/:id` | 没传完的、开始或接着传、状态、追加、放弃 |
+| `GET/POST api/upload-batches`、`GET/PATCH api/uploads/:id`、`DELETE api/upload-batches/:id/items/:item` | 批次、开始或接着传、状态、追加、放弃（见“上传”） |
 | `GET api/browse`、`POST api/imports`、`GET api/imports/current`、`POST api/imports/current/cancel`、`POST api/imports/current/seen` | 导入；看过这次导入的结果（`{id}`，还在跑的、不是这一次的不记） |
 | `GET/PUT api/storage`、`GET/PUT api/settings` | 存储配置、设置 |
 | `POST api/assets/uses` | 几个素材各被哪些项目的哪些分镜、镜头用着 |

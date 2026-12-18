@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { basename, join } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -21,6 +21,9 @@ let pauseStarted = 0
 const eventLog: unknown[] = []
 const deleteLog: unknown[] = []
 const openHits: string[] = []
+const changes = new Map<string, string>()
+const paused = new Map<string, () => void>()
+const waiting = new Map<string, () => void>()
 const hostUrl = process.env.DFS_PLUGIN_HOST_URL ?? ''
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
@@ -120,6 +123,68 @@ const server = createServer((req, res) => {
   if (!authorized(req)) return send(res, 401, 'text/plain', 'token required')
   const path = new URL(req.url ?? '/', 'http://localhost').pathname
   if (path === `${base}health`) return send(res, 200, 'application/json', JSON.stringify({ ok: true }))
+  if (path === `${base}write` || path === `${base}undo-write`) {
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => chunks.push(chunk))
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      const json = (value: unknown) => send(res, 200, 'application/json', JSON.stringify(value))
+      if (path === `${base}undo-write`) {
+        const changed = changes.get(body.turnId) === body.threadId
+        if (changed && body.action === 'apply') changes.delete(body.turnId)
+        return json({ ok: true, changed, undone: changed && body.action === 'apply' })
+      }
+      const title = req.headers['x-dfs-agent-language'] === 'en' ? 'Write' : '写入'
+      if (body.method === 'tools/list')
+        return json({
+          jsonrpc: '2.0',
+          id: body.id,
+          result: { tools: [{ name: 'write', title, annotations: { readOnlyHint: false } }] },
+        })
+      const key = String(body.params.arguments.id)
+      if (body.method === 'test/wait') {
+        if (paused.has(key)) return json({ ok: true })
+        waiting.set(key, () => json({ ok: true }))
+        return
+      }
+      if (body.method === 'test/release') {
+        paused.get(key)?.()
+        paused.delete(key)
+        return json({ ok: true })
+      }
+      changes.set(String(req.headers['x-dfs-turn-id']), String(req.headers['x-dfs-thread-id']))
+      const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+      const write = (path: string, text: string) => {
+        const file = join(repo, path)
+        const before = existsSync(file) ? digest(readFileSync(file)) : null
+        writeFileSync(file, text)
+        return { path, before, after: digest(text) }
+      }
+      const scenario = new URL(req.url ?? '/', 'http://localhost').searchParams.get('pause')
+      const save = () => {
+        const prefix =
+          scenario === 'before' || scenario === 'prewrite' ? readFileSync(join(repo, 'sample.txt'), 'utf8') : ''
+        const files = scenario === 'dataOnly' ? [] : [write('sample.txt', prefix + key)]
+        if (scenario === 'multiple') files.push(write('more.txt', 'another write'))
+        const id = req.headers['x-dfs-tool-writes']
+        if (id && files.length && scenario !== 'missing') {
+          const receipt = { id: scenario === 'stale' ? 'x'.repeat(22) : id, files }
+          res.setHeader('x-dfs-tool-writes', encodeURIComponent(JSON.stringify(receipt)))
+        }
+      }
+      const meta = { 'dfs/subject': key, 'dfs/card': { window: 'echo', title, key } }
+      if (scenario !== 'prewrite') save()
+      const reply = () => {
+        if (scenario === 'prewrite') save()
+        json({ jsonrpc: '2.0', id: body.id, result: { content: [], _meta: meta } })
+      }
+      if (scenario === null) return reply()
+      paused.set(key, reply)
+      waiting.get(key)?.()
+      waiting.delete(key)
+    })
+    return
+  }
   if (path === `${base}turn-undo` && req.method === 'POST') {
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -149,7 +214,7 @@ const server = createServer((req, res) => {
     }
     return send(res, 200, 'application/json', JSON.stringify({ method: req.method, headers: req.headers }))
   }
-  if (path === `${base}echo`) {
+  if (path === `${base}echo` || path.startsWith(`${base}api/uploads/`)) {
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
     req.on('end', () => {

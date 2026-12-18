@@ -7,9 +7,10 @@ import {
   continuableTurn,
   EMPTY_THREAD,
   pendingApprovals,
-  retryWaiting,
+  stopTarget,
   type ThreadState,
   undoableTurn,
+  waitingRetry,
 } from './thread-state'
 
 const FILE: TurnFile = {
@@ -202,6 +203,17 @@ describe('补发', () => {
   ]
   const compacted = [0, 1, 7, 6, 5, 8, 9].map((i) => events[i])
 
+  it('转为只读时重放原版本，丢弃越界缓存、迟到帧和旧游标', () => {
+    const stale = applyMessages(EMPTY_THREAD, events)
+    const allowed = events.slice(0, 5)
+    const expected = applyMessages(EMPTY_THREAD, allowed)
+    expect.soft(applyMessages(stale, [], 5)).toEqual(EMPTY_THREAD)
+    const corrected = applyMessages(stale, [{ kind: 'backlog', seq: 5, events: allowed }], 5)
+    expect.soft(corrected).toEqual(expected)
+    expect.soft(applyMessages(corrected, events.slice(5), 5)).toEqual(expected)
+    expect.soft(applyMessages(corrected, [{ kind: 'backlog', seq: 10, events: compacted }], 5)).toEqual(expected)
+  })
+
   it('压过的补发一次套上，和一条条套的结果一样', () => {
     const oneByOne = events.reduce(applyEvent, EMPTY_THREAD)
     const backlog = applyMessages(EMPTY_THREAD, [{ kind: 'backlog', seq: 10, events: compacted }])
@@ -269,6 +281,58 @@ describe('出错和自动重试只占一行', () => {
   })
   const keys = (state: ThreadState) => state.entries.map((entry) => entry.key)
 
+  const waiting = applyMessages(EMPTY_THREAD, [
+    turnEvent(1, 'a', { type: 'started' }),
+    turnEvent(2, 'a', retry(1, true)),
+  ])
+  const active = {
+    id: 't1',
+    projectId: 'p',
+    state: 'running',
+    stopTarget: { turnId: 'a', seq: 2, waiting: true },
+    lastTurn: null,
+  } as const
+  const idle = { id: 't1', projectId: 'p', state: 'idle', lastTurn: { seq: 3, outcome: 'failed', endedAt: 3 } } as const
+
+  it('停止目标只跟随轮次开始、等待和恢复，不随普通正文变化，缩界回放不沿用旧目标', () => {
+    const resumed = applyEvent(waiting, turnEvent(3, 'a', retry(1, false)))
+    const next = applyEvent(resumed, turnEvent(4, 'a', retry(2, true)))
+    const ended = applyEvent(next, turnEvent(5, 'a', { type: 'completed' }))
+    const started = applyEvent(ended, turnEvent(6, 'b', { type: 'started' }))
+    expect([waiting, resumed, next, ended, started].map((state) => state.turnSeq)).toEqual([2, 3, 4, 5, 6])
+    expect(applyEvent(waiting, item(3, 'x')).turnSeq).toBe(2)
+    expect(applyMessages(next, [turnEvent(1, 'a', { type: 'started' })], 1).turnSeq).toBe(1)
+  })
+
+  it('正文或摘要先换轮，按事件序号取目标，同毫秒同结果的两次结束也能区分', () => {
+    const ended = applyEvent(waiting, turnEvent(3, 'a', { type: 'failed', error: '503', failure }))
+    const running = applyEvent(ended, { ...turnEvent(4, 'b', { type: 'started' }), at: 3 })
+    const b = { turnId: 'b', seq: 4, waiting: false }
+    expect(stopTarget(EMPTY_THREAD, active)).toEqual(active.stopTarget)
+    expect(stopTarget(waiting, idle)).toBeUndefined()
+    expect(stopTarget(ended, active)).toBeUndefined()
+    expect(stopTarget(waiting, { ...active, stopTarget: b })).toEqual(b)
+    expect(stopTarget(running, active)).toEqual(b)
+    expect(stopTarget(running, idle)).toEqual(b)
+    expect(stopTarget(running, { ...idle, lastTurn: { ...idle.lastTurn, seq: 5 } })).toBeUndefined()
+  })
+
+  it('只读时只用可见的活动，不能按历史里的开始或等待推断仍可停止', () => {
+    expect(stopTarget(waiting, { ...active, historyThrough: 2 })).toEqual(active.stopTarget)
+    expect(stopTarget(waiting, { ...active, historyThrough: 1 })).toBeUndefined()
+    expect(stopTarget(waiting, { ...active, historyThrough: 2, stopTarget: undefined })).toBeUndefined()
+    expect(stopTarget(waiting, { ...idle, historyThrough: 2 })).toBeUndefined()
+    expect(stopTarget(EMPTY_THREAD, { ...active, stopTarget: undefined })).toBeUndefined()
+  })
+
+  it('等待、恢复和下一次等待各有独立目标，普通正文不改变目标', () => {
+    const resumed = applyEvent(waiting, turnEvent(3, 'a', retry(1, false)))
+    const next = applyEvent(resumed, turnEvent(4, 'a', retry(2, true)))
+    expect(stopTarget(applyEvent(waiting, item(3, 'x')), active)).toEqual(active.stopTarget)
+    expect(stopTarget(resumed, active)).toEqual({ turnId: 'a', seq: 3, waiting: false })
+    expect(stopTarget(next, active)).toEqual({ turnId: 'a', seq: 4, waiting: true })
+  })
+
   it('等着重试的一行排到最后，这一轮还在跑；接着做成了留在原处，收成一条 completed', () => {
     let state = applyMessages(EMPTY_THREAD, [
       turnEvent(1, 'a', { type: 'started' }),
@@ -278,12 +342,12 @@ describe('出错和自动重试只占一行', () => {
       item(5, 'y'),
     ])
     expect(state.runningTurn).toBe('a')
-    expect(retryWaiting(state)).toBe(false)
+    expect(waitingRetry(state)).toBeUndefined()
     expect(keys(state)).toEqual(['item:x', 'turn:a', 'item:y'])
     state = applyEvent(state, turnEvent(6, 'a', retry(2, true)))
     expect(keys(state)).toEqual(['item:x', 'item:y', 'turn:a'])
     expect(state.index['turn:a']).toBe(2)
-    expect(retryWaiting(state)).toBe(true)
+    expect(waitingRetry(state)?.seq).toBe(6)
     state = applyEvent(state, item(7, 'z'))
     state = applyEvent(state, turnEvent(8, 'a', { type: 'completed', retries: 2, error: '503', failure }))
     expect(keys(state)).toEqual(['item:x', 'item:y', 'turn:a', 'item:z'])

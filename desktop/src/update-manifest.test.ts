@@ -8,6 +8,7 @@ import {
   publicKeyOf,
   trustedKey,
 } from '@dfs/updater/envelope'
+import { buildTrialManifest, signTrialManifest, verifyTrialManifest } from '@dfs/updater/server-manifest'
 import { describe, expect, it } from 'vitest'
 import {
   buildManifest,
@@ -134,6 +135,24 @@ describe('验签', () => {
     const onlyNew = signManifest(manifest(), [next])
     const nextKey = trustedKey(publicKeyOf(next))
     expect(verifyManifest(onlyNew, [...KEYS, nextKey]).keyId).toBe(nextKey.id)
+  })
+
+  it('试用包的清单（0200）同一把钥匙签的也不认；服务包也不认这份公开清单', () => {
+    const trial = signTrialManifest(
+      buildTrialManifest({
+        version: '0.6.1',
+        build: '20261217T000000Z.0123456789ab',
+        issuedAt: new Date(NOW),
+        notes: '',
+        migrationNote: null,
+        packages: [{ platform: 'linux', arch: 'x64', edition: 'release', name: 'p.tar.zst', size: 1, sha256: SHA }],
+      }),
+      [privateKey],
+    )
+    expect(() => verifyManifest(trial, KEYS)).toThrow()
+    const relabeled = { ...JSON.parse(trial), format: 'dfs-console-update-v1' }
+    expect(() => verifyManifest(JSON.stringify(relabeled), KEYS)).toThrow()
+    expect(() => verifyTrialManifest(signManifest(manifest(), [privateKey]), KEYS)).toThrow()
   })
 
   it('不是 JSON、不是清单：内容不对', () => {

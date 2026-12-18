@@ -1,11 +1,7 @@
-import { ASSETS_PLUGIN_ID, type CitationSource } from '@dfs/contracts'
 import type { AssetDetail } from '../../../shared/api'
 
+export { assetSource } from '@dfs/contracts'
 export { assetCard as assetHandoff, assetPreview } from '../../../shared/hand-off'
-
-export function assetSource(id: string): CitationSource {
-  return { window: ASSETS_PLUGIN_ID, params: { asset: id } }
-}
 
 export function usedInProject(asset: Pick<AssetDetail, 'projects' | 'usedBy'>, projectId: string | null) {
   return (

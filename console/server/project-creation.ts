@@ -223,11 +223,13 @@ export class ProjectCreator {
     }
   }
 
-  #parent() {
+  #target(name: string) {
     const parent = this.#newProjectsDir()
     const problem = this.#problem(parent)
     if (problem) throw new ProjectError(400, problem)
-    return parent
+    const dir = join(parent, name)
+    this.#projects.checkIsolated(dir)
+    return dir
   }
 
   async create(body: CreateProjectBody): Promise<CreateProjectResponse> {
@@ -242,7 +244,7 @@ export class ProjectCreator {
     if (!ENGINES.includes(body.engine)) throw new ProjectError(400, ENGINE_RULE())
     if (!newProjectEngine(body.engine)) throw new ProjectError(400, NO_REMOTION())
     const name = `${number}_${slug}`
-    const dir = join(this.#parent(), name)
+    const dir = this.#target(name)
     const creation: Creation = { dir, name, title, engine: body.engine, shown: tildePath(dir, this.#projects.home) }
     const taken = copyOf(projectCreationCopy).exists(creation.shown)
     if (existsSync(dir) || this.#running.has(name)) throw new ProjectError(409, taken)
@@ -276,7 +278,7 @@ export class ProjectCreator {
 
   async retry(name: string): Promise<CreateProjectResponse> {
     if (!NAME_PATTERN.test(name)) throw new ProjectError(400, copyOf(projectCreationCopy).badRetryDir)
-    const dir = join(this.#parent(), name)
+    const dir = this.#target(name)
     const shown = tildePath(dir, this.#projects.home)
     if (this.#running.has(name)) throw new ProjectError(409, copyOf(projectCreationCopy).creating(shown))
     if (this.#projects.dirs().includes(dir))

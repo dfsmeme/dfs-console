@@ -18,6 +18,17 @@
 
 **Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时加 `--appimage-extract-and-run`；deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己在后台下载；deb 提醒去下载。
 
+**本机工作台和命令行**
+
+桌面程序直接打开本机项目。设置里的“基础”或托盘可打开已配对的工作台。关窗口会保留正在跑的任务。发现多份数据时先选目录，也可用 `start --data <目录>` 指定。已有服务包管理这个目录时，窗口使用原服务。
+
+同一安装带有 `dfs-console`。Linux 的 deb 直接运行 `dfs-console`，AppImage 用下载的文件路径代替命令名。macOS 用 `"/Applications/dfs-console.app/Contents/Resources/bin/dfs-console"`，Windows 用安装目录里的 `bin\dfs-console.cmd`。以下命令都可接在程序路径后面。
+
+- `status` 查看版本、目录、端口和运行中的工作台身份。`open` 启动并在浏览器打开。
+- `start` 启动，`stop` 停止，`restart` 重启。有任务时可用 `stop --wait` 等待完成，`stop --force` 会中断任务。
+- `--quit` 只退出桌面程序（窗口和托盘）。桌面程序自己启动的服务空闲时一起停止，有任务时保留；用 `start` 启动的服务照常运行（退出时要装更新的除外），服务包管理的服务不受影响。要完全停止服务用 `stop`。
+- `install` 开启登录自启并启动，`uninstall` 只关闭自启。无桌面 Linux 仍可独立部署服务包。
+
 **更新**：AppImage 和 Windows 安装包默认"自动下载并安装"：关窗口到托盘不装，从托盘或菜单退出时静默装上，下次打开就是新版（Windows 关机前没退出的，下次打开时先装）。设置里可以改成"自动下载，手动安装"或"仅检查更新"；客户端在连接列表页的"本机更新"里改，那是这台电脑的，主机页面里的"更新"是主机的。迁移数据不可逆、要手动迁移或要额外权限的版本不自动装，等你确认。
 
 升级后第一次打开会先把数据目录（`~/.dfs-console`）里的库备份到 `backups/` 再迁移，迁移失败会退回备份。
@@ -83,6 +94,17 @@ Download a release build from [GitHub Releases](https://github.com/dfsmeme/dfs-c
 **First launch on macOS**: the app is not signed with an Apple developer account or notarized, so macOS says it cannot verify the developer. Click Done, open System Settings → Privacy & Security, scroll to the entry saying DFS Console was blocked, click Open Anyway, confirm and enter your password. Later launches need nothing; the mac app does not update itself, the console tells you when a new version is out, and you click Open Anyway once more after installing it.
 
 **Linux**: `chmod +x` the AppImage before opening it, and add `--appimage-extract-and-run` if libfuse2 is missing; install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions in the background; the deb tells you to download.
+
+**Local console and command line**
+
+The app opens your local projects. Open paired consoles from General settings or the tray. Closing the window keeps tasks running. If the app finds several data folders, choose one or use `start --data <folder>`. The app reuses an existing server installation managing that folder.
+
+The same installation includes `dfs-console`. On Linux, use `dfs-console` with a deb or use the path of the downloaded AppImage. On macOS, use `"/Applications/dfs-console.app/Contents/Resources/bin/dfs-console"`. On Windows, use `bin\dfs-console.cmd` in the installation folder. Append any of these commands to that path.
+
+- `status` shows the version, folder, port and identity of the running console. `open` starts it and opens a browser.
+- Use `start`, `stop` or `restart` to control the service. Use `stop --wait` to let tasks finish. `stop --force` interrupts them.
+- `--quit` quits only the desktop app (window and tray). A service the app started itself stops with it when idle and keeps running while tasks are active. A service started with `start` keeps running unless an update installs on quit, and a service managed by the server package is not affected. Use `stop` to stop the service completely.
+- `install` enables startup at login and starts the service. `uninstall` disables startup and leaves the current process running. Headless Linux installations can still use the standalone server package.
 
 **Updates**: the AppImage and the Windows installer default to "Download and install automatically": closing the window to the tray doesn't install, quitting from the tray or menu installs silently, and the next launch is the new version (on Windows, if you shut down without quitting, it installs on the next launch). Settings can switch to "Download automatically, install manually" or "Only check for updates"; a client changes this under "Updates for this computer" on the connection list, while "Update" inside the host's pages belongs to the host. Versions whose data migration can't be undone, needs manual steps or needs extra permissions wait for your OK.
 

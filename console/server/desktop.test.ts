@@ -1,41 +1,43 @@
-import { EventEmitter } from 'node:events'
+import { connectWindow, controlTarget } from '@dfs/contracts/local-control'
 import { describe, expect, it } from 'vitest'
-import { processPort } from './desktop.ts'
+import { ControlSocket } from './control-socket.ts'
+import { DesktopChannel, WindowPort } from './desktop.ts'
+import { tempDir } from './testing.ts'
 
-function fakeProcess(connected: boolean) {
-  const proc = new EventEmitter() as EventEmitter & { connected: boolean; send?: (message: unknown) => boolean }
-  proc.connected = connected
-  proc.send = () => true
-  return proc as unknown as NodeJS.Process
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
 }
 
-describe('和桌面程序的 IPC', () => {
-  it('不是桌面程序拉起的（没有 IPC）时没有通道', () => {
-    const proc = fakeProcess(false)
-    proc.send = undefined
-    expect(processPort(proc)).toBeNull()
-  })
-
-  it('桌面程序断开时通知一次', () => {
-    const proc = fakeProcess(true)
-    const port = processPort(proc)
-    let calls = 0
-    port?.onDisconnect(() => {
-      calls += 1
+describe('外壳接入运行中的工作台', () => {
+  it('通过本机通道交换消息，退出窗口后仍然可以再接入', async () => {
+    const temp = tempDir()
+    const port = new WindowPort()
+    const channel = new DesktopChannel(port)
+    channel.answerIdleWith(async () => ['upload'])
+    const control = new ControlSocket({
+      dataDir: temp.dir,
+      handlers: { pair: () => ({ text: 'test' }), window: (stream) => port.attach(stream) },
     })
-    expect(calls).toBe(0)
-    ;(proc as unknown as EventEmitter).emit('disconnect')
-    ;(proc as unknown as EventEmitter).emit('disconnect')
-    expect(calls).toBe(1)
-  })
-
-  it('挂上时已经断了也通知', async () => {
-    const port = processPort(fakeProcess(false))
-    let calls = 0
-    port?.onDisconnect(() => {
-      calls += 1
-    })
-    await Promise.resolve()
-    expect(calls).toBe(1)
+    try {
+      await control.start()
+      for (let i = 0; i < 2; i++) {
+        const message = deferred<unknown>()
+        const ended = deferred<void>()
+        const socket = await connectWindow(controlTarget(temp.dir), message.resolve, ended.resolve)
+        socket.send({ type: 'idle-query', id: i })
+        expect(await message.promise).toEqual({ type: 'idle', id: i, reasons: ['upload'] })
+        socket.close()
+        await ended.promise
+      }
+      expect(channel.update).toBeNull()
+    } finally {
+      port.close()
+      control.close()
+      temp.remove()
+    }
   })
 })

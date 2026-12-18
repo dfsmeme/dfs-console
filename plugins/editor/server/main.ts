@@ -70,7 +70,7 @@ import type { RemotionInstance, ServerContext } from './remotion-instance.ts'
 import { hyperframesRoot } from './renders/engine.ts'
 import { hostRenderLibrary, projectIdReader, renderCompositions, selfKeepAlive } from './renders/host.ts'
 import { RenderManager } from './renders/manager.ts'
-import type { RendersApi } from './renders/routes.ts'
+import { type RendersApi, renderRoutes } from './renders/routes.ts'
 import type { RenderTools } from './renders/tools.ts'
 import { SANDBOX_PATH, SandboxPasses } from './sandbox.ts'
 import { EditorSettingsStore, loadSettingDeclarations } from './settings.ts'
@@ -169,8 +169,9 @@ const renderTools: RenderTools = {
     await renderManager.load()
     return renderManager.state()
   },
-  start: (request, by) => renderManager.start(request, by),
-  cancel: () => renderManager.cancel(),
+  start: (request, by, options) => renderManager.start(request, by, options),
+  thumbnail: (id) => renderManager.thumbnail(id),
+  cancel: (options) => renderManager.cancel(options),
   waitForChange: (ms) => renderManager.waitForChange(ms),
 }
 
@@ -190,6 +191,7 @@ const projectAssets = new ProjectAssets({
   },
   onChange: (state) => publishAll({ type: 'assets', state }),
   log: (message) => console.warn(message),
+  report: hostClient ? (report) => hostClient.reportTransfer(report) : null,
 })
 
 const assetsApi: ProjectAssetsApi = {
@@ -211,6 +213,13 @@ const handleAssetsApi = getRequestListener(
   new Hono().basePath('/api').route(
     '/',
     assetRoutes(() => assetsApi),
+  ).fetch,
+)
+
+const handleRendersApi = getRequestListener(
+  new Hono().basePath('/api').route(
+    '/renders',
+    renderRoutes(() => rendersApi),
   ).fetch,
 )
 
@@ -479,7 +488,7 @@ const handleMcp =
           renders: renderTools,
           checks: checkTools,
           assets: {
-            add: (request) => projectAssets.add(request, { wait: true }),
+            add: (request, threadId, writes) => projectAssets.add(request, { wait: true, threadId, writes }),
             places: () => (engine.project ? [assetPlaceOf(repoDir, engine.project)] : []),
           },
         }),
@@ -557,6 +566,10 @@ async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: s
     if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
     const reply = await climbCapture(climbCaptures, await readJson(req), repoDir)
     return sendJson(res, reply.status, reply.body)
+  }
+  if (isUnder(inner, 'api/renders')) {
+    req.url = inner
+    return handleRendersApi(req, res)
   }
   if (isUnder(inner, 'api/effects')) {
     req.url = inner

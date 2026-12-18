@@ -1,7 +1,9 @@
 import {
   copyOf,
   HOST_CREATED_PATH,
+  HOST_TRANSFERS_PATH,
   HostThread,
+  HostTransferReply,
   hostPluginPath,
   hostThreadPath,
   PLUGIN_TOKEN_HEADER,
@@ -49,6 +51,21 @@ export class HostClient {
       body: JSON.stringify({ targets }),
     })
     if (!res.ok) throw new Error(copyOf(hostClientCopy).consoleBad(res.status))
+  }
+
+  async reportTransfer(report: unknown): Promise<HostTransferReply | null> {
+    const res = await this.host(HOST_TRANSFERS_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(THREAD_TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      await res.body?.cancel()
+      return null
+    }
+    const parsed = HostTransferReply.safeParse(await res.json().catch(() => null))
+    return parsed.success ? parsed.data : null
   }
 
   async thread(threadId: string): Promise<HostThread> {

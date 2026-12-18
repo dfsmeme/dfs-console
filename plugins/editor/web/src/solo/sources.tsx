@@ -95,13 +95,13 @@ function OpenInLibrary({ id }: { id: string }) {
   const copy = useCopy(sourcesCopy)
 
   const [error, setError] = useState<string | null>(null)
-  if (!embedded) return <p className="text-[11px] text-muted-foreground">{copy.jumpNeedConsole}</p>
+  if (!embedded) return <p className="text-xs text-muted-foreground">{copy.jumpNeedConsole}</p>
   return (
     <div className="flex flex-col gap-1">
       <Button
-        variant="outline"
+        variant="ghost"
         size="sm"
-        className="self-start"
+        className="-ms-2.5 self-start"
         onClick={() => {
           setError(null)
           openViewInHost({ plugin: ASSETS_PLUGIN_ID, params: { asset: id } }).catch((caught: Error) =>
@@ -129,7 +129,7 @@ function assetLines(asset: AssetBrief | null, entry: ProjectAssetEntry) {
         </Line>
       ) : null}
       <Line label={copyOf(sourcesCopy).assetId}>
-        <span className="font-mono text-[11px]">{entry.id}</span>
+        <span className="font-mono text-xs">{entry.id}</span>
       </Line>
     </>
   )
@@ -147,14 +147,14 @@ export function AssetLocate({ repoPath, title = copyOf(sourcesCopy).source }: { 
           <dl className="flex flex-col" data-testid="asset-locate-asset">
             {assetLines(entry.asset, entry)}
             <Line label={copy.location}>
-              <span className="break-all font-mono text-[11px]">{repoPath}</span>
+              <span className="break-all font-mono text-xs">{repoPath}</span>
             </Line>
           </dl>
           <OpenInLibrary id={entry.id} />
         </>
       ) : (
         <p className="text-xs text-muted-foreground" data-testid="asset-locate-file">
-          {copy.projectFile} <span className="break-all font-mono text-[11px] text-foreground">{repoPath}</span>
+          {copy.projectFile} <span className="break-all font-mono text-xs text-foreground">{repoPath}</span>
           {copy.notInLibraryTail}
         </p>
       )}

@@ -1,10 +1,11 @@
 import { copyOf } from '@dfs/contracts'
 import { useEffect, useState } from 'react'
 import { reviewCopy } from '../copy/lib/review'
-import type { KeptDraft } from './deck'
-import { reviewScope, watchReviews } from './review-store'
-import { navigate } from './router'
-import { draftPath } from './routes'
+import { currentDeck, type KeptDraft } from './deck'
+import { projectDraftGrant } from './projects'
+import { type ReviewScope, reviewScope, watchReviews } from './review-store'
+import { navigate, navigationCount } from './router'
+import { draftPath, parseRoute } from './routes'
 import type { ListedDraft } from './thread-list'
 
 const SNIPPET_MAX = 60
@@ -18,8 +19,7 @@ export function draftSnippet(text: string, cardTitle: string) {
   return line.length > SNIPPET_MAX ? line.slice(0, SNIPPET_MAX) : line
 }
 
-async function savedDraft(projectId: string, mounted?: KeptDraft): Promise<ListedDraft | null> {
-  const scope = reviewScope(projectId, null)
+async function savedDraft(projectId: string, scope: ReviewScope, mounted?: KeptDraft): Promise<ListedDraft | null> {
   const { cards, notes, parts } = await scope.load()
   const { text } = scope.readText()
   if (!scope.active() || (!text.trim() && !cards.length && !notes.length && !parts.length)) return null
@@ -46,6 +46,7 @@ export function useListedDrafts(
         (projects ?? []).map(({ id }) =>
           savedDraft(
             id,
+            reviewScope(id, null),
             mounted.find((d) => d.projectId === id),
           ).catch(() => null),
         ),
@@ -79,21 +80,38 @@ export function useListedDrafts(
 
 const movedText = new Map<string, string>()
 
-export function stashDraftText(projectId: string, text: string) {
-  movedText.set(projectId, text)
-}
-
 export function takeDraftText(projectId: string) {
   const text = movedText.get(projectId) ?? null
   movedText.delete(projectId)
   return text
 }
 
+let lastChoice = 0
+
 export async function moveDraft(from: string, to: string, take: (() => string) | null) {
-  if (from === to) return
-  if (take && !(await savedDraft(to).catch(() => true))) {
+  const choice = ++lastChoice
+  const page = navigationCount()
+  const slot = currentDeck().slots[0]
+  if (from === to || slot?.projectId !== from || slot.threadId !== null) return
+  const fromGrant = projectDraftGrant(from)
+  const toGrant = projectDraftGrant(to)
+  if (!fromGrant || !toGrant) return
+
+  const source = reviewScope(from, null)
+  const target = reviewScope(to, null)
+  const moveText = take && !(await savedDraft(to, target).catch(() => true))
+  if (choice !== lastChoice || page !== navigationCount()) return
+  const route = parseRoute(location.pathname)
+  if (route.kind !== 'draft' || route.projectId !== from || slot !== currentDeck().slots[0]) return
+  if (fromGrant !== projectDraftGrant(from) || toGrant !== projectDraftGrant(to)) return
+  try {
+    if (!source.active() || !target.active()) return
+  } catch {
+    return
+  }
+  if (moveText) {
     const text = take()
-    if (text.trim()) stashDraftText(to, text)
+    if (text.trim()) movedText.set(to, text)
   }
   navigate(draftPath(to), { replace: true })
 }

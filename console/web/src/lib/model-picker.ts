@@ -1,6 +1,16 @@
-import type { ModelTraits, PermissionMode, ProviderId, ProviderStatus, ProvidersResponse } from '../../../shared/api'
+import { copyOf } from '@dfs/contracts'
+import {
+  AGY_DEFAULT_MODEL,
+  canSendToProvider,
+  type ModelTraits,
+  type PermissionMode,
+  type ProviderId,
+  type ProviderStatus,
+  type ProvidersResponse,
+} from '../../../shared/api'
 import { fitTraits, initialEffort, type ModelCapabilities } from '../../../shared/model-traits'
 import { type DisplayModel, filterModels, type ModelPreferences, pickerModels } from '../../../shared/provider-models'
+import { providerModelPickerCopy } from '../copy/components/chat/provider-model-picker'
 
 export const PICKER_PROVIDERS: readonly ProviderId[] = ['codex', 'claude', 'antigravity', 'pi']
 
@@ -76,6 +86,7 @@ export function pickerEntries(
   providers: readonly ProviderStatus[] | null,
   settings: Record<ProviderId, PickerProvider>,
   current: { provider: ProviderId; model: string },
+  newThread = true,
 ): Record<ProviderId, PickerModel[]> {
   const entries = {} as Record<ProviderId, PickerModel[]>
   for (const provider of PICKER_PROVIDERS) {
@@ -91,6 +102,24 @@ export function pickerEntries(
       key: pickerKey(provider, model.id),
       capabilities: status?.models.find((option) => option.id === model.id),
     }))
+    if (
+      provider === 'antigravity' &&
+      canSendToProvider(status) &&
+      ((newThread && !status?.defaultModel) || selected === AGY_DEFAULT_MODEL)
+    ) {
+      entries[provider].unshift({
+        provider,
+        key: pickerKey(provider, AGY_DEFAULT_MODEL),
+        id: AGY_DEFAULT_MODEL,
+        name: copyOf(providerModelPickerCopy).agyDefault,
+        description: null,
+        custom: false,
+        favorite: false,
+        hidden: false,
+        reported: false,
+        capabilities: undefined,
+      })
+    }
   }
   return entries
 }
@@ -194,7 +223,15 @@ export function nextChoice(
   const next = { ...base, ...partial }
   if (partial.provider && partial.provider !== base.provider && partial.model === undefined) {
     const status = providers?.providers.find((provider) => provider.id === partial.provider)
-    next.model = providers?.defaults.models[partial.provider] ?? status?.defaultModel ?? ''
+    next.model =
+      providers?.defaults.models[partial.provider] ??
+      status?.defaultModel ??
+      (partial.provider === 'antigravity' ? AGY_DEFAULT_MODEL : '')
+  }
+  if (next.provider === 'antigravity' && (next.provider !== base.provider || next.model !== base.model)) {
+    const remembered = next.provider === base.provider ? base.effort : providers?.defaults.efforts?.antigravity
+    const effort = next.model === AGY_DEFAULT_MODEL ? null : initialEffort(remembered, null)
+    return { ...next, effort: partial.effort === undefined ? effort : partial.effort, fast: false, ultracode: false }
   }
   const capabilities = modelCapabilities(providers?.providers ?? null, next.provider, next.model)
   if (next.provider !== base.provider) {

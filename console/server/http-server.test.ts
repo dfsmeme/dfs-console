@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { PluginId } from '@dfs/contracts'
+import { maintenanceText } from '@dfs/contracts/write-guard'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AddProjectResponse,
   ConsoleEvent,
@@ -12,11 +15,14 @@ import type {
 } from '../shared/api.ts'
 import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import { SESSION_COOKIE } from './cookies.ts'
+import * as development from './dev-version.ts'
 import { IdleCheck } from './idle.ts'
+import type { LocalService } from './local-service.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { PROJECT_FILE } from './projects.ts'
 import {
   connectWebSocket,
+  echoGlobalPlugin,
   echoPlugin,
   makeVideoRepo,
   openEventClient,
@@ -158,6 +164,17 @@ describe('配对', () => {
     expect(await (await send()).json()).toEqual({ ok: false, error: '配对链接或配对码已使用' })
   })
 
+  it('按会话停止的旧页面在进入停止路由前收到换版提示', async () => {
+    const { cookie } = await pair()
+    const path = '/api/threads/missing/stop'
+    const stale = await post(path, cookie, undefined, { 'x-dfs-page-api': 'console=1;assets=1' })
+    expect(stale.status).toBe(409)
+    expect(await stale.json()).toMatchObject({ code: 'stale-page' })
+    const current = { 'x-dfs-page-api': `console=${CONSOLE_API_VERSION};assets=99` }
+    expect((await post(path, cookie, undefined, current)).status).toBe(404)
+    expect((await post(path, cookie)).status).toBe(404)
+  })
+
   it('旧页面的写请求回 409 不执行；同一个写请求 ID 重发只执行一次', async () => {
     const { cookie } = await pair()
     const codes = () => (c.db.prepare('SELECT COUNT(*) AS n FROM pairing_codes').get() as { n: number }).n
@@ -192,12 +209,32 @@ describe('配对', () => {
     expect(await other.json()).toMatchObject({ ok: true })
   })
 
-  it('会话带上主机的名字（客户端拿它当默认名）；不是桌面程序拉起的不能切成客户端', async () => {
+  it('会话带上主机的名字（客户端拿它当默认名）；不再提供切换角色的接口', async () => {
     const { cookie } = await pair()
     const session = (await (await get('/api/session', cookie)).json()) as { host: { name: string } }
-    expect(session.host.name).toBeTruthy()
-    expect(await (await get('/api/desktop', cookie)).json()).toEqual({ desktop: false })
+    expect(session.host).toEqual({ name: hostname() })
+    expect((await get('/api/desktop', cookie)).status).toBe(404)
     expect((await post('/api/desktop/switch-to-client', cookie)).status).toBe(404)
+  })
+
+  it('配对后每次查会话都能核对联调实例和当前版本，无联调版本时用系统名', async () => {
+    await c.close()
+    c = await startTestConsole({ env: { DFS_CONSOLE_MACHINE_NAME: '演示机' } })
+    const readVersion = vi.spyOn(development, 'developmentVersion')
+    try {
+      expect((await get('/api/session')).status).toBe(401)
+      expect(readVersion).not.toHaveBeenCalled()
+      const { cookie } = await pair()
+      const read = async () => (await get('/api/session', cookie)).json()
+      for (const version of ['0.6.0+dev.17', 'a34f7f.ui-a1e3']) {
+        readVersion.mockReturnValueOnce(version)
+        await expect(read()).resolves.toMatchObject({ host: { name: '演示机', version } })
+      }
+      readVersion.mockReturnValueOnce(undefined)
+      expect(((await read()) as { host: unknown }).host).toEqual({ name: hostname() })
+    } finally {
+      readVersion.mockRestore()
+    }
   })
 
   it('没配对的请求拿不到配对链接', async () => {
@@ -615,6 +652,96 @@ describe('换版时的维护锁', () => {
     maintenance.locked = false
     expect((await post('/api/notice', cookie, { version: 1 })).status).toBe(200)
   })
+
+  it('要停服务时（stop --wait）写请求也回 503，说的是要停了', async () => {
+    await c.close()
+    const maintenance = { locked: true, view: { reason: 'stop' } }
+    c = await startTestConsole({ plugins: [echoPlugin()], maintenance })
+    const { cookie } = await pair()
+    const blocked = await post('/api/projects', cookie, { name: 'x' })
+    expect(blocked.status).toBe(503)
+    expect(await blocked.json()).toMatchObject({ code: 'maintenance', error: maintenanceText(true) })
+    expect(maintenanceText(true)).not.toBe(maintenanceText())
+  })
+
+  it('等停止时已有分片和查重照常，新批次和追加不行，换版仍拦全部写入', async () => {
+    await c.close()
+    const maintenance = { locked: false, view: { reason: 'stop' } }
+    const plugin = echoGlobalPlugin()
+    c = await startTestConsole({
+      plugins: [{ ...plugin, manifest: { ...plugin.manifest, id: PluginId.parse('assets') } }],
+      maintenance,
+    })
+    const { cookie } = await pair()
+    await c.host.ensureStarted(null, 'assets')
+    const path = '/plugins/assets/api/uploads/file'
+    const send = (body: string) => fetch(c.origin + path, { method: 'PATCH', headers: { cookie }, body })
+    const first = await send('first')
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ method: 'PATCH', body: 'first' })
+    maintenance.locked = true
+    const last = await send('last')
+    expect(last.status).toBe(200)
+    expect(await last.json()).toMatchObject({ method: 'PATCH', body: 'last' })
+    expect((await post('/plugins/assets/api/uploads/file/precheck', cookie, {})).status).toBe(200)
+    expect((await post('/plugins/assets/api/upload-batches', cookie, {})).status).toBe(503)
+    expect((await post('/plugins/assets/api/upload-batches/b/items', cookie, {})).status).toBe(503)
+    maintenance.view.reason = 'update'
+    expect((await send('blocked')).status).toBe(503)
+  })
+
+  it('旧连接的事件请求即使从回环发来也没有本机管理能力', async () => {
+    await c.close()
+    const cancel = vi.fn(() => true)
+    c = await startTestConsole({ localService: { cancel } as unknown as LocalService })
+    const { cookie } = await pair()
+    const events = await openEventClient<{ $reply?: number; status?: number }>(`${c.origin}/api/events`, {
+      cookie,
+      forwarded: 'for=unknown',
+    })
+    events.send({
+      $request: 1,
+      method: 'POST',
+      path: '/api/local-service/cancel',
+      body: '{}',
+      headers: { 'x-dfs-page-api': `console=${CONSOLE_API_VERSION}`, 'x-dfs-write-id': 'w-remote-0001' },
+    })
+    await until(() => events.messages.some((message) => message.$reply === 1))
+    expect(events.messages.find((message) => message.$reply === 1)?.status).toBe(403)
+    expect(cancel).not.toHaveBeenCalled()
+    events.close()
+  })
+
+  it('本机服务：本机打开的页面能管，经转发的请求被拒；要停时仍能取消', async () => {
+    await c.close()
+    const maintenance = { locked: true, view: { reason: 'stop' } }
+    const cancel = vi.fn(() => true)
+    const localService = {
+      view: async () => ({ version: '1', platform: 'linux', autostart: false, problem: null, waiting: ['turn'] }),
+      cancel,
+    } as unknown as LocalService
+    c = await startTestConsole({ plugins: [echoPlugin()], maintenance, localService })
+    const { cookie } = await pair()
+    const capability = async (headers?: Record<string, string>) => (await get('/api/settings', cookie, headers)).json()
+    expect(await capability()).toMatchObject({ canManageLocalService: true })
+    const local = await get('/api/local-service', cookie)
+    expect(local.status).toBe(200)
+    expect(await local.json()).toMatchObject({ waiting: ['turn'] })
+    const forwarded: Record<string, string>[] = [
+      { 'x-forwarded-for': '100.64.0.2' },
+      { 'tailscale-user-login': 'someone@example.com' },
+      { forwarded: 'for=100.64.0.2' },
+      { 'user-agent': 'Electron DFSConsoleClient/0.6.0' },
+    ]
+    for (const headers of forwarded) {
+      expect(await capability(headers)).toMatchObject({ canManageLocalService: false })
+      expect((await get('/api/local-service', cookie, headers)).status).toBe(403)
+    }
+    expect(await capability()).toMatchObject({ canManageLocalService: true })
+    expect((await post('/api/local-service/cancel', cookie, {})).status).toBe(200)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect((await post('/api/projects', cookie, { name: 'x' })).status).toBe(503)
+  })
 })
 
 describe('压缩', () => {
@@ -626,7 +753,7 @@ describe('压缩', () => {
     const { id } = await openProject(cookie)
     const settings = await get('/api/settings', cookie, accept)
     expect(settings.headers.get('content-encoding')).toBe('br')
-    expect(await settings.json()).toBeTruthy()
+    expect(await settings.json()).toMatchObject({ canManageLocalService: false })
     const echoed = await fetch(`${c.origin}/projects/${id}/plugins/echo/reply?type=text/javascript`, {
       method: 'POST',
       headers: { cookie, origin: c.origin, 'content-type': 'text/plain', ...accept },
@@ -700,4 +827,75 @@ describe('问开着的页面有没有没保存的', () => {
     expect(await asked).toBe(false)
     a.client.close()
   })
+})
+
+it('通用设备配对只列出、推送、订阅和控制普通会话', async () => {
+  const { cookie } = await pair()
+  const forwarded = { 'x-forwarded-for': '192.0.2.1' }
+  const project = c.projects.add(makeVideoRepo(c.root, 'demo')).id
+  const delegated = 'thr_delegated_00000000-0000-4000-8000-000000000001'
+  const ordinary = 'thr_local'
+  const image = c.media.save({ data: 'AQID', mimeType: 'image/png', caption: null })
+  if (!image) throw Error()
+  for (const id of [ordinary, delegated]) {
+    c.db
+      .prepare(
+        "INSERT INTO threads (id,project_id,provider,model,permission_mode,title,created_at,updated_at) VALUES(?,?,'codex','mock','supervised',?,1,1)",
+      )
+      .run(id, project, id)
+    c.conversations.store.append(id, {
+      kind: 'item',
+      itemId: 'reply',
+      turnId: 'turn',
+      data: { type: 'assistant', text: id, streaming: false },
+    })
+  }
+  c.conversations.store.append(delegated, {
+    kind: 'item',
+    itemId: 'frame',
+    turnId: 'turn',
+    data: { type: 'tool', name: 'frame', status: 'completed', input: '', output: '', images: [image] },
+  })
+  const headers = { cookie, ...forwarded }
+  const page = await openEventClient<ConsoleEvent>(`${c.origin}/api/events`, headers)
+  try {
+    for (const id of [delegated, ordinary]) {
+      c.hub.publish({ type: 'thread', thread: c.conversations.summary(c.conversations.get(id)) })
+      c.hub.publish({ type: 'transfers', threadId: id, transfers: [] })
+    }
+    await until(() => page.messages.some((e) => e.type === 'transfers' && e.threadId === ordinary))
+    expect(JSON.stringify(page.messages)).not.toContain(delegated)
+    expect(page.messages.some((e) => e.type === 'thread' && e.thread.id === ordinary)).toBe(true)
+    for (const path of ['/api/threads', `/api/projects/${project}/threads`]) {
+      const result = await get(path, cookie, forwarded)
+      expect(result.status).toBe(200)
+      expect(((await result.json()) as { id: string }[]).map((item) => item.id)).toEqual([ordinary])
+    }
+    expect((await openEventClient(`${c.origin}/api/threads/${delegated}/events`, headers)).status).toBe(403)
+    const normal = await openEventClient(`${c.origin}/api/threads/${ordinary}/events`, headers)
+    expect(normal.status).toBe(101)
+    normal.close()
+    expect((await get(`/api/threads/${ordinary}/last-reply`, cookie, forwarded)).status).toBe(200)
+    for (const path of [
+      `/api/threads/${delegated}/last-reply`,
+      `/api/threads/${delegated}/approvals`,
+      `/api/threads/${delegated}/transfers`,
+      `/api/media/${image.hash}`,
+    ]) {
+      expect((await get(path, cookie, forwarded)).status).toBe(404)
+    }
+    const stop = vi.spyOn(c.conversations, 'stop')
+    const respond = vi.spyOn(c.conversations, 'respond')
+    const diff = vi.spyOn(c.conversations, 'turnChanges')
+    vi.spyOn(c.conversations, 'approvalThread').mockReturnValue(delegated)
+    vi.spyOn(c.conversations.store, 'threadOfTurn').mockReturnValue(delegated)
+    expect((await get('/api/turns/turn/diff', cookie, forwarded)).status).toBe(404)
+    expect((await post('/api/approvals/id', cookie, { decision: 'decline' }, forwarded)).status).toBe(404)
+    expect((await post(`/api/threads/${delegated}/stop`, cookie, {}, forwarded)).status).toBe(404)
+    expect(stop).not.toHaveBeenCalled()
+    expect(respond).not.toHaveBeenCalled()
+    expect(diff).not.toHaveBeenCalled()
+  } finally {
+    page.close()
+  }
 })

@@ -1,12 +1,14 @@
-import { chmodSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { ambientLanguage, setAmbientLanguage, TOOL_WRITES_HEADER } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
-import { tempDir, until, writeText } from '../testing.ts'
+import { issuePairingCode } from '../pairing-codes.ts'
+import type { AgentMcpServer } from '../plugins/agent-tools.ts'
+import { PluginTurnUndo } from '../plugins/turn-undo.ts'
+import { echoPlugin, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
 import {
-  AGY_CATALOG_TTL_MS,
   AGY_ENV,
-  AGY_FORGET_ARGS,
   AGY_INSTALL_HINT,
   AGY_LAUNCH_ARGS,
   AGY_LOGIN_HINT,
@@ -21,8 +23,10 @@ import {
   agyFormResponse,
   agyInteractionQuestion,
   agyInteractionResponse,
+  agyMcpTool,
   agyModels,
-  agyOwnsToolCall,
+  agyRegisteredTool,
+  agyServerName,
   agyToolItem,
   agyVersionTooOld,
 } from './antigravity-mapping.ts'
@@ -110,17 +114,21 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-function responder(prompts: { resolve: (value: Fields) => void }[] = []) {
+function responder(prompts: { resolve: (value: Fields) => void }[] = [], opening = recorded('session/new')) {
+  const configOptions = structuredClone(recorded('session/new').configOptions as Fields[])
   return (message: Fields) => {
     switch (message.method) {
       case 'initialize':
         return recorded('initialize')
       case 'session/new':
-        return recorded('session/new')
       case 'session/resume':
-        return recorded('session/new')
-      case 'session/set_config_option':
-        return recorded('session/set_config_option')
+        return opening
+      case 'session/set_config_option': {
+        const params = message.params as Fields
+        const option = configOptions.find((entry) => entry.id === params.configId)
+        if (option) option.currentValue = params.value
+        return { configOptions }
+      }
       case 'session/prompt': {
         const wait = deferred<Fields>()
         prompts.push(wait)
@@ -168,7 +176,7 @@ function agyConfig(version = '1.5.25'): SessionConfig {
     configDir: null,
     launchArgs: [],
     variables: [],
-    base: { PATH: bin.dir },
+    base: { PATH: bin.dir, HOME: data.dir, USERPROFILE: data.dir },
     generation: 0,
   })
 }
@@ -211,17 +219,20 @@ afterEach(() => {
 
 function openSession(
   options: {
+    opening?: Fields
     mode?: PermissionMode
     providerSessionId?: string | null
     answer?: (request: ApprovalRequest) => ApprovalAnswer
     prompts?: { resolve: (value: Fields) => void }[]
     console?: boolean
+    allowed?: (server: string, tool: string) => Promise<boolean>
+    readDirs?: string[]
   } = {},
 ) {
   const prompts = options.prompts ?? []
-  const { agy, spawn } = fakeAgy(responder(prompts))
+  const { agy, spawn } = fakeAgy(responder(prompts, options.opening))
   const config = agyConfig()
-  const provider = new AntigravityProvider({ spawn, config: () => config, probeDir: join(data.dir, 'probe') })
+  const provider = new AntigravityProvider({ spawn, config: () => config })
   const recording = recordingSink(options.answer)
   const session = provider.open({
     threadId: 'thr',
@@ -230,6 +241,9 @@ function openSession(
     resume: Boolean(options.providerSessionId),
     model: 'gemini-4-carbon',
     permissionMode: options.mode ?? 'supervised',
+    mcpToolAllowed:
+      options.allowed ??
+      (async (server, tool) => ['console/orchestrator_capabilities', 'storyboard/shout'].includes(`${server}/${tool}`)),
     mcpServers: [
       { name: 'storyboard', url: 'http://127.0.0.1:9010/agent/mcp/storyboard', headers: { Authorization: 'Bearer t' } },
       ...(options.console
@@ -238,6 +252,7 @@ function openSession(
     ],
     instructions: '工作台说明',
     skills: skills(),
+    ...(options.readDirs ? { readDirs: options.readDirs } : {}),
     sink: recording.sink,
   })
   return { agy, provider, session, prompts, ...recording }
@@ -250,6 +265,15 @@ const turnRequest = (mode: PermissionMode = 'supervised') => ({
   permissionMode: mode,
   traits: { effort: 'low', fast: false, ultracode: false },
 })
+
+function duplicateConfig(id: string, reverse = false): Fields[] {
+  const options = recorded('session/new').configOptions as Fields[]
+  const duplicate = {
+    ...options.find((option) => option.id === id),
+    currentValue: id === 'model' ? 'gemini-4-carbon' : 'low',
+  }
+  return reverse ? [duplicate, ...options] : [...options, duplicate]
+}
 
 describe('Antigravity 的模型和版本', () => {
   it('agy 列的模型按家族归并，后缀是推理强度', () => {
@@ -268,6 +292,28 @@ describe('Antigravity 的模型和版本', () => {
     expect(catalog.models[0]?.id).toBe('gemini-4-neon')
     expect(catalog.models.find((model) => model.id === 'gemini-4-carbon')?.efforts).toEqual(['low', 'medium', 'high'])
     expect(catalog.defaultModel).toBe('gemini-4-neon')
+    expect(catalog.models[0]?.defaultEffort).toBe('high')
+    const optionsOnly = agyCatalogModels({ configOptions: recorded('session/new').configOptions })
+    expect(optionsOnly.models[0]?.efforts).toContain('high')
+    expect(optionsOnly.models[1]?.efforts).toEqual([])
+    expect(agyCatalogModels(recorded('session/new'), true).models[0]?.defaultEffort).toBeNull()
+    const conflict = {
+      ...recorded('session/new'),
+      models: { ...(recorded('session/new').models as Fields), currentModelId: 'gemini-4-carbon-low' },
+    }
+    expect(agyCatalogModels(conflict).defaultModel).toBeNull()
+  })
+
+  it.each(['model', 'thought_level'])('同一配置里 %s 的当前值互斥，不按排列顺序或型号后缀猜默认', (id) => {
+    for (const reverse of [true, false]) {
+      const configOptions = duplicateConfig(id, reverse)
+      for (const models of [undefined, recorded('session/new').models]) {
+        const catalog = agyCatalogModels({ models, configOptions })
+        expect(catalog.models).toHaveLength(8)
+        expect(catalog.defaultModel).toBe(id === 'model' ? null : 'gemini-4-neon')
+        expect(catalog.models[0]?.defaultEffort).toBeNull()
+      }
+    }
   })
 
   it('低于两家参考实现要求的版本时写明要升级', () => {
@@ -295,74 +341,48 @@ describe('Antigravity 的状态', () => {
       return { rpc, exited, kill: () => {}, tail: () => 'panic: no config', onOutput: () => () => {}, end: () => {} }
     }
     const config = agyConfig()
-    const provider = new AntigravityProvider({ spawn, config: () => config, probeDir: join(data.dir, 'probe') })
-    const error = await provider.connect(config).catch((e) => e)
+    const provider = new AntigravityProvider({ spawn, config: () => config })
+    const error = await provider.acquire().catch((e) => e)
     expect(error.message).toBe('agy acp 未响应 initialize\npanic: no config')
     expect(error.failure).toMatchObject({ kind: 'startup', retryable: false })
   })
 
-  it('启动官方的 agy acp，关掉自动更新，不调 authenticate；模型和套餐取自 agy', async () => {
-    const { agy, spawn } = fakeAgy(responder())
-    const config = agyConfig()
-    const provider = new AntigravityProvider({ spawn, config: () => config, probeDir: join(data.dir, 'probe') })
-    const status = await provider.status()
+  it('首次检查和重查只读版本，实际会话才报告登录、套餐和默认项', async () => {
+    const { agy, provider, session } = openSession()
+    const pending = {
+      installed: true,
+      version: '1.5.25',
+      loggedIn: null,
+      account: null,
+      defaultModel: null,
+      models: [],
+      problem: null,
+    }
+    expect(await provider.status()).toMatchObject(pending)
+    expect(await provider.status({ refresh: true })).toMatchObject(pending)
+    expect(agy.spawns).toBe(0)
+    await session.startTurn(turnRequest())
     expect(agy.args[0]).toEqual(AGY_LAUNCH_ARGS)
     expect(agy.env[0]).toMatchObject(AGY_ENV)
     expect(agy.sent.map((message) => message.method)).not.toContain('authenticate')
     expect(agy.sent.every((message) => message.jsonrpc === '2.0')).toBe(true)
-    expect(status).toMatchObject({
-      installed: true,
-      version: '1.5.25',
+    expect(await provider.status()).toMatchObject({
       loggedIn: true,
       account: { email: null, plan: 'Google AI Pro' },
       defaultModel: 'gemini-4-neon',
-      problem: null,
     })
-    expect(agy.sent.find((message) => message.method === 'session/new')?.params).toEqual({
-      cwd: join(data.dir, 'probe'),
-      mcpServers: [],
-    })
-    expect(agy.sent.some((message) => message.method === 'session/close')).toBe(true)
-    await provider.status({ refresh: false })
+    expect(await provider.status({ refresh: true })).toMatchObject(pending)
     expect(agy.sent.filter((message) => message.method === 'session/new')).toHaveLength(1)
+    expect(agy.sent.some((message) => message.method === 'session/close')).toBe(false)
   })
 
-  it('模型清单最多缓存一天；agy 换了版本马上重探；重探都用新起的 agy 进程', async () => {
-    const { agy, spawn } = fakeAgy(responder())
-    let config = agyConfig()
-    let now = 1_000_000
-    const provider = new AntigravityProvider({
-      spawn,
-      config: () => config,
-      probeDir: join(data.dir, 'probe'),
-      now: () => now,
-    })
-    const probes = () => agy.sent.filter((message) => message.method === 'session/new').length
+  it('恢复会话的当前模型不是全局默认项，缺了当前项也不猜第一项', async () => {
+    const { provider, session } = openSession({ providerSessionId: SESSION_ID })
     await provider.status()
-    expect([probes(), agy.spawns]).toEqual([1, 1])
-    now += 2 * 60_000
-    await provider.status()
-    expect([probes(), agy.spawns]).toEqual([1, 1])
-    now += AGY_CATALOG_TTL_MS
-    await provider.status()
-    expect([probes(), agy.spawns]).toEqual([2, 2])
-    config = agyConfig('1.5.30')
-    now += 2 * 60_000
-    expect(await provider.status()).toMatchObject({ version: '1.5.30', loggedIn: true })
-    expect([probes(), agy.spawns]).toEqual([3, 3])
-    await provider.status({ refresh: true })
-    expect([probes(), agy.spawns]).toEqual([4, 4])
-  })
-
-  it('没登录时写明在终端里运行 agy 登录', async () => {
-    const { agy, spawn } = fakeAgy((message) =>
-      message.method === 'session/new' ? new RpcFailure(-32000, 'Authentication required') : responder()(message),
-    )
-    const config = agyConfig()
-    const provider = new AntigravityProvider({ spawn, config: () => config, probeDir: join(data.dir, 'probe') })
-    const status = await provider.status()
-    expect(status).toMatchObject({ installed: true, loggedIn: false, problem: AGY_LOGIN_HINT() })
-    expect(agy.sent.map((message) => message.method)).not.toContain('authenticate')
+    await session.startTurn(turnRequest())
+    expect(await provider.status()).toMatchObject({ loggedIn: true, defaultModel: null })
+    const models = recorded('session/new').models as Fields
+    expect(agyCatalogModels({ models: { availableModels: models.availableModels } }).defaultModel).toBeNull()
   })
 
   it('版本太旧时不起 agy acp，写明升级', async () => {
@@ -391,6 +411,42 @@ describe('Antigravity 的状态', () => {
 })
 
 describe('Antigravity 的会话', () => {
+  it('同号冲突不发，收到两条有效更新后只发人工重试的新消息', async () => {
+    const opening = { ...recorded('session/new'), configOptions: duplicateConfig('model', true) }
+    const { agy, session, sessions } = openSession({ opening })
+    await expect(session.startTurn(turnRequest())).rejects.toThrow('不一致')
+    expect(sessions).toEqual([SESSION_ID])
+    expect(agy.sent.some((message) => message.method === 'session/set_config_option')).toBe(false)
+    const update = (configOptions: Fields[]) =>
+      agy.notify('session/update', {
+        sessionId: SESSION_ID,
+        update: { sessionUpdate: 'config_option_update', configOptions },
+      })
+    const options = recorded('session/new').configOptions as Fields[]
+    update(options)
+    update(
+      options.map((entry) => {
+        if (entry.id === 'model') return { ...entry, currentValue: 'gemini-4-carbon' }
+        if (entry.id === 'thought_level') return { ...entry, currentValue: 'low' }
+        return entry
+      }),
+    )
+    await session.startTurn({ ...turnRequest(), turnId: 'turn-2', text: '第二条' })
+    expect(agy.sent.filter((message) => message.method === 'session/new')).toHaveLength(1)
+    expect(agy.sent.some((message) => message.method === 'session/set_config_option')).toBe(false)
+    expect(agy.sent.filter((message) => message.method === 'session/prompt').map((message) => message.params)).toEqual([
+      { sessionId: SESSION_ID, prompt: [{ type: 'text', text: '第二条' }] },
+    ])
+  })
+
+  it('取原件的只读目录接在 skill 目录后面；工具名是 mcp_<插件>_<工具>（0203）', async () => {
+    const { agy, session, provider } = openSession({ readDirs: ['/cache/assets/threads/thr'] })
+    await session.startTurn(turnRequest())
+    const created = agy.sent.find((message) => message.method === 'session/new')?.params as Fields
+    expect(created.additionalDirectories).toEqual([join(data.dir, 'agent-skills', 'abc'), '/cache/assets/threads/thr'])
+    expect(provider.toolName('assets', 'transcribe_asset')).toBe('mcp_assets_transcribe_asset')
+  })
+
   it('新会话带工作台说明、插件的 MCP 和只给这个会话的 skill 目录；按选的模型、强度、权限设好再发', async () => {
     const { agy, session, sessions } = openSession()
     await session.startTurn(turnRequest())
@@ -532,6 +588,42 @@ describe('Antigravity 的会话', () => {
     ])
   })
 
+  it.each(['changed', 'duplicate'])(
+    '配置失效后不追加拒绝说明或插话，原提示可结束，插话改发不重设失效的配置 %s',
+    async (kind) => {
+      const { agy, session, prompts, outcomes, items } = openSession({
+        answer: () => ({ decision: 'decline', feedback: '别跑命令' }),
+      })
+      await session.startTurn(turnRequest())
+      const sets = () => agy.sent.filter((message) => message.method === 'session/set_config_option').length
+      const before = sets()
+      const configOptions =
+        kind === 'changed'
+          ? recorded('session/new').configOptions
+          : duplicateConfig('model', true).map((entry) =>
+              entry.id === 'thought_level' ? { ...entry, currentValue: 'low' } : entry,
+            )
+      const reason = kind === 'changed' ? 'gemini-4-carbon' : '不一致'
+      agy.notify('session/update', {
+        sessionId: SESSION_ID,
+        update: { sessionUpdate: 'config_option_update', configOptions },
+      })
+      const reply = await agy.request('x1', 'session/request_permission', {
+        ...(fixture.find((entry) => entry.request === 'session/request_permission')?.params as Fields),
+        sessionId: SESSION_ID,
+      })
+      expect(reply.result).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+      await until(() => [...items.values()].some((item) => item.type === 'notice' && item.text.includes(reason)))
+      expect(await session.steer({ steerId: 's1', text: '补充', images: [] })).toBe('missed')
+      prompts[0]?.resolve({ stopReason: 'end_turn' })
+      await until(() => outcomes.length)
+      await expect(session.startTurn({ ...turnRequest(), turnId: 'turn-2', steerId: 's1' })).rejects.toThrow(reason)
+      expect(prompts).toHaveLength(1)
+      expect(sets()).toBe(before)
+      expect(outcomes).toEqual([{ status: 'completed' }])
+    },
+  )
+
   it('插话再发一条 prompt；先前那条结束不算这一轮结束，之后的回复是新的一段', async () => {
     const { agy, session, outcomes, prompts, items } = openSession()
     await session.startTurn(turnRequest())
@@ -631,7 +723,7 @@ describe('Antigravity 的会话', () => {
       },
     })
     expect(images).toEqual([{ mimeType: 'image/png', data: png.toString('base64'), caption: null }])
-    expect(items.get('call_img')).toMatchObject({ type: 'tool', output: 'HI', images: [{ hash: 'h1' }] })
+    expect(items.get('turn-1:tool:call_img')).toMatchObject({ type: 'tool', output: 'HI', images: [{ hash: 'h1' }] })
   })
 
   it('思考和回复分段：中间隔着工具调用就是新的一段', async () => {
@@ -661,7 +753,7 @@ describe('Antigravity 的会话', () => {
     expect([...items.entries()].map(([id, item]) => [id, item.type, 'text' in item ? item.text : ''])).toEqual([
       ['turn-1:reasoning:1', 'reasoning', '想一想'],
       ['turn-1:assistant:2', 'assistant', '先读文件'],
-      ['c1', 'file_read', ''],
+      ['turn-1:tool:c1', 'file_read', ''],
       ['turn-1:assistant:3', 'assistant', '读完了'],
     ])
   })
@@ -741,7 +833,7 @@ describe('Antigravity 的问题卡片', () => {
 })
 
 describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute', () => {
-  const CALL_ID = 'call_16034104854393820196'
+  const CALL_ID = 'turn-1:tool:call_16034104854393820196'
   const servers = ['storyboard', 'console']
 
   function mcpMessages(tool?: { name: string; args: Fields; server?: string }) {
@@ -765,11 +857,14 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     const opened = openSession({ mode, console: true })
     await opened.session.startTurn(turnRequest(mode))
     const replies: Fields[] = []
-    for (const entry of messages) {
-      if (entry.notification) opened.agy.notify(entry.notification, entry.params)
-      if (entry.request) replies.push(await opened.agy.request('m1', entry.request, entry.params))
+    const play = async (batch: Recorded[]) => {
+      for (const entry of batch) {
+        if (entry.notification) opened.agy.notify(entry.notification, entry.params)
+        if (entry.request) replies.push(await opened.agy.request('m1', entry.request, entry.params))
+      }
     }
-    return { ...opened, replies }
+    await play(messages)
+    return { ...opened, replies, play }
   }
 
   it('录下来的一次调用：记成 console/<工具> 的工具条目，返回从 agy 卸到这个会话目录的文件里读；自己的工具不问', async () => {
@@ -786,6 +881,433 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     })
     expect(item?.type === 'tool' && JSON.parse(item.output)).toMatchObject({ you: { threadId: 'thr_recorded' } })
   })
+
+  it('服务名带了后缀时仍显示原工具，未经核实的别名要问', async () => {
+    outputFile(mcpFixture.outputs['steps/2/output.txt'] as string)
+    const { items, approvals } = await replayCall(
+      'supervised',
+      mcpMessages({ name: 'orchestrator_capabilities', args: {}, server: 'console_ee31265d' }),
+    )
+    expect(approvals).toMatchObject([{ request: { kind: 'tool' } }])
+    expect(items.get(CALL_ID)).toMatchObject({ type: 'tool', name: 'console/orchestrator_capabilities' })
+  })
+
+  it('直接报成 mcp_<服务>_<后缀>_<工具> 的也拆得开', () => {
+    expect(agyMcpTool('mcp_assets_ee31265d_get_asset', ['assets'])).toEqual({ server: 'assets', tool: 'get_asset' })
+    expect(agyMcpTool('mcp_assets_get_asset', ['assets'])).toEqual({ server: 'assets', tool: 'get_asset' })
+    expect(agyServerName('assets_ee31265d', ['assets'])).toBe('assets')
+    expect(agyServerName('github', ['assets'])).toBe('github')
+  })
+
+  const call = (server = 'storyboard', tool = 'update_panel') => ({
+    toolCallId: 'same',
+    name: 'call_mcp_tool',
+    kind: 'execute',
+    rawInput: { ServerName: server, ToolName: tool, Arguments: { id: 'p1' } },
+  })
+
+  const options = [
+    { kind: 'allow_once', optionId: 'allow' },
+    { kind: 'reject_once', optionId: 'deny' },
+  ]
+
+  const modes = ['supervised', 'auto-accept-edits', 'auto', 'full-access'] as const
+  it.each(modes)('%s 只给本会话明列的工具免询问，全部放行除外', async (mode) => {
+    const opened = openSession({
+      mode,
+      answer: () => ({ decision: 'decline', feedback: null }),
+      allowed: async (server, tool) => server === 'storyboard' && tool === 'update_panel',
+    })
+    await opened.session.startTurn(turnRequest(mode))
+    const selected = opened.agy.sent
+      .filter((message) => message.method === 'session/set_config_option')
+      .map((message) => message.params as Fields)
+      .find((params) => params.configId === 'mode')
+    expect(selected?.value ?? 'default').toBe(
+      {
+        supervised: 'default',
+        'auto-accept-edits': 'accept-edits',
+        auto: 'auto',
+        'full-access': 'accept-edits',
+      }[mode],
+    )
+    const yes = [call(), { name: 'mcp_storyboard_update_panel' }]
+    const ask = [
+      call('storyboard', 'unlisted'),
+      call('storyboard_a1b2c3d4'),
+      call('storyboard_alias'),
+      call('foreign'),
+      { name: 'mcp_storyboard_alias_update_panel' },
+      { name: 'mcp_storyboard_01234567_update_panel' },
+      { ...call(), name: 'run_command', title: 'MCP Tool update_panel' },
+      { ...call(), title: 'MCP Tool update_panel', rawInput: { ServerName: 'storyboard' } },
+      { ...call(), title: 'MCP Tool other' },
+      { ...call(), args: { ServerName: 'other' } },
+    ]
+    for (const [index, tool] of [...yes, ...ask].entries()) {
+      const result = await opened.agy.request(`check-${index}`, 'session/request_permission', {
+        sessionId: SESSION_ID,
+        toolCall: { ...tool, toolCallId: String(index) },
+        options,
+      })
+      expect(result.result).toMatchObject({
+        outcome: { optionId: mode === 'full-access' || index < yes.length ? 'allow' : 'deny' },
+      })
+    }
+    expect(opened.approvals).toHaveLength(mode === 'full-access' ? 0 : ask.length)
+    const question = await opened.agy.request('question', 'session/request_permission', {
+      sessionId: SESSION_ID,
+      toolCall: { toolCallId: 'interaction_1', title: '继续吗？' },
+      options: options.map((option) => ({ ...option, name: option.optionId })),
+    })
+    expect(opened.approvals.at(-1)?.request.kind).toBe('question')
+    expect(question.result).toEqual({ outcome: { outcome: 'cancelled' } })
+  })
+
+  it('分片保留服务名、工具和实参，同一编号有冲突时不能免询问', async () => {
+    const { session, agy, items, approvals } = openSession({ allowed: async () => true })
+    await session.startTurn(turnRequest())
+    const send = (update: Fields) =>
+      agy.notify('session/update', {
+        sessionId: SESSION_ID,
+        update: { sessionUpdate: 'tool_call_update', toolCallId: 'same', ...update },
+      })
+    send({ sessionUpdate: 'tool_call', name: 'call_mcp_tool', kind: 'execute', rawInput: { ServerName: 'storyboard' } })
+    send({ args: { ToolName: 'update_panel' } })
+    send({ rawInput: { Arguments: { id: 'p1' } } })
+    expect(items.get('turn-1:tool:same')).toMatchObject({
+      type: 'tool',
+      name: 'storyboard/update_panel',
+      input: JSON.stringify({ id: 'p1' }, null, 2),
+    })
+    await agy.request('pending', 'session/request_permission', {
+      sessionId: SESSION_ID,
+      toolCall: call('storyboard', 'other'),
+      options,
+    })
+    await agy.request('again', 'session/request_permission', { sessionId: SESSION_ID, toolCall: call(), options })
+    expect(approvals).toHaveLength(2)
+  })
+
+  it('下一轮复用调用编号时，上一轮的工具、实参和批准不带过来', async () => {
+    const { session, agy, prompts, outcomes, items, approvals } = openSession({ allowed: async () => true })
+    const notify = (part: Fields) =>
+      agy.notify('session/update', {
+        sessionId: SESSION_ID,
+        update: { sessionUpdate: 'tool_call', toolCallId: 'same', ...part },
+      })
+    await session.startTurn(turnRequest())
+    notify({ ...call(), status: 'completed' })
+    prompts[0]?.resolve({ stopReason: 'end_turn' })
+    await until(() => outcomes.length)
+    await session.startTurn({ ...turnRequest(), turnId: 'turn-2' })
+    const partial = {
+      toolCallId: 'same',
+      name: 'call_mcp_tool',
+      kind: 'execute',
+      rawInput: { ToolName: 'update_panel' },
+    }
+    notify(partial)
+    await agy.request('partial', 'session/request_permission', { sessionId: SESSION_ID, toolCall: partial, options })
+    expect(items.get('turn-1:tool:same')).toMatchObject({ type: 'tool', name: 'storyboard/update_panel' })
+    expect(items.get('turn-2:tool:same')).toMatchObject({ type: 'command' })
+    expect(approvals).toMatchObject([{ itemId: 'turn-2:tool:same' }])
+  })
+
+  it('清单失败回到询问，恢复后重新核对，上一轮迟到的结果不能放行', async () => {
+    const pending = deferred<boolean>()
+    let checks = 0
+    const { session, agy, prompts, approvals, outcomes } = openSession({
+      allowed: async () => {
+        if (++checks === 1) throw new Error('offline')
+        return checks === 2 ? true : pending.promise
+      },
+      answer: () => ({ decision: 'decline', feedback: null }),
+    })
+    const request = (id: string) =>
+      agy.request(id, 'session/request_permission', {
+        sessionId: SESSION_ID,
+        toolCall: { ...call(), toolCallId: id },
+        options,
+      })
+    await session.startTurn(turnRequest())
+    expect((await request('offline')).result).toMatchObject({ outcome: { optionId: 'deny' } })
+    expect((await request('recovered')).result).toMatchObject({ outcome: { optionId: 'allow' } })
+    const late = request('late')
+    await until(() => checks === 3)
+    prompts[0]?.resolve({ stopReason: 'end_turn' })
+    await until(() => outcomes.length)
+    await session.startTurn({ ...turnRequest(), turnId: 'turn-2' })
+    pending.resolve(true)
+    expect((await late).result).toEqual({ outcome: { outcome: 'cancelled' } })
+    expect(approvals).toHaveLength(1)
+  })
+
+  const cases = modes.flatMap(
+    (mode) =>
+      [
+        { mode, language: 'zh', legacy: false, runs: ['plain'], permit: true, shared: false },
+        { mode, language: 'zh', legacy: false, runs: ['suffix'], permit: true, shared: false },
+        { mode, language: 'zh', legacy: false, runs: ['plain', 'suffix'], permit: true, shared: false },
+        { mode, language: 'en', legacy: true, runs: ['plain', 'suffix'], permit: true, shared: false },
+        { mode, language: 'en', legacy: false, runs: ['plain', 'suffix'], permit: false, shared: false },
+        { mode, language: 'zh', legacy: true, runs: ['plain', 'suffix'], permit: false, shared: false },
+        { mode, language: 'zh', legacy: false, runs: ['plain', 'suffix'], permit: false, shared: true },
+      ] as const,
+  )
+  const manual = [
+    'during',
+    'early',
+    'one',
+    'dataOnly',
+    'multiple',
+    'before',
+    'prewrite',
+    'same',
+    'after',
+    'missing',
+    'stale',
+    'dual',
+    'switchZh',
+    'switchEn',
+  ] as const
+  it.each([
+    ...cases.map((entry) => ({ ...entry, scenario: 'normal' as const })),
+    ...manual.map((scenario) => ({
+      scenario,
+      mode: 'supervised' as const,
+      language: scenario === 'dual' || scenario === 'switchEn' ? ('en' as const) : ('zh' as const),
+      legacy: scenario === 'dual',
+      runs: scenario === 'dual' ? ['plain', 'suffix'] : ['plain'],
+      permit: false,
+      shared: false,
+    })),
+  ])(
+    '$scenario $mode $language 旧格式=$legacy 共用目录=$shared $runs 只撤各自插件写的文件',
+    async ({ mode, language, legacy, runs, permit, shared, scenario }) => {
+      const singleEdit = scenario === 'one' || scenario === 'dataOnly'
+      const prompts: { resolve: (value: Fields) => void }[] = []
+      const respond = responder(prompts)
+      let count = 0
+      const { agy, spawn } = fakeAgy((message) =>
+        message.method === 'session/new'
+          ? { ...recorded('session/new'), sessionId: `session-${++count}` }
+          : respond(message),
+      )
+      const config = agyConfig()
+      const provider = new AntigravityProvider({ spawn, config: () => config })
+      const plugin = echoPlugin()
+      plugin.manifest.mcp = 'write'
+      plugin.manifest.turnUndo = 'undo-write'
+      const c = await startTestConsole({ providers: [provider], plugins: [plugin], checkpoints: true })
+      c.agentTools.console = {
+        titles: new Map(),
+        toolNames: () => new Set(['delegate_task']),
+        handle: async () => {
+          throw new Error('unexpected')
+        },
+      }
+      const saved = ambientLanguage()
+      try {
+        setAmbientLanguage(language)
+        const { code } = issuePairingCode(c.db)
+        const pair = await fetch(`${c.origin}/api/pair`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token: code }),
+        })
+        const cookie = (pair.headers.get('set-cookie') ?? '').split(';')[0]
+        const project = (key: string) => {
+          const repo = makeVideoRepo(c.root, key)
+          writeText(join(repo, 'sample.txt'), 'before')
+          writeText(join(repo, 'mid.txt'), 'base')
+          return { repo, projectId: c.projects.add(repo).id }
+        }
+        const common = shared ? project('shared') : null
+        const open = async (key: string) => {
+          const { repo, projectId } = common ?? project(key)
+          const thread = await c.conversations.create(projectId, {
+            provider: 'antigravity',
+            model: 'gemini-4-carbon',
+            permissionMode: mode,
+            text: 'test',
+          })
+          const sessionId = c.conversations.get(thread.id).providerSessionId
+          const turnId = c.conversations.currentTurn(thread.id) as string
+          const server = c.agentTools
+            .serversFor(thread.id, projectId, language)
+            .find((s) => s.name === 'echo') as AgentMcpServer
+          const post = async (method: string) => {
+            const pause = scenario !== 'normal' && method === 'tools/call'
+            const response = await fetch(server.url + (pause ? `?pause=${scenario}` : ''), {
+              method: 'POST',
+              headers: { ...server.headers, 'content-type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method,
+                params: { name: 'write', arguments: { id: key } },
+              }),
+            })
+            expect(response.status).toBe(200)
+            expect(response.headers.has(TOOL_WRITES_HEADER)).toBe(false)
+            await response.json()
+          }
+          await post('tools/list')
+          const update = (part: Fields) =>
+            agy.notify('session/update', {
+              sessionId,
+              update: { sessionUpdate: 'tool_call_update', ...part },
+            })
+          const events = () => c.conversations.store.eventsAfter(thread.id, 0)
+          const suffix = key === 'suffix' ? '_a1b2c3d4' : ''
+          const args = { id: key }
+          const data = legacy
+            ? { name: `mcp_echo${suffix}_write`, rawInput: args }
+            : { name: 'call_mcp_tool', rawInput: { ServerName: `echo${suffix}`, ToolName: 'write', Arguments: args } }
+          const request = () =>
+            agy.request(key, 'session/request_permission', {
+              sessionId,
+              toolCall: { toolCallId: 'write', ...data },
+              options,
+            })
+          return { key, suffix, data, repo, turnId, post, update, events, request, threadId: thread.id, projectId }
+        }
+        const entries = []
+        for (const key of runs) entries.push(await open(key))
+        expect(agy.spawns).toBe(1)
+        const display = scenario === 'switchZh' ? 'en' : scenario === 'switchEn' ? 'zh' : language
+        const title = (locale: string) => (locale === 'zh' ? '写入' : 'Write')
+        if (display !== language) {
+          await until(() => c.agentTools.toolTitle('echo/write') === title(language))
+          setAmbientLanguage(display)
+          c.agentTools.forgetTitles()
+          await entries[0].post('tools/list')
+          await until(() => c.agentTools.toolTitle('echo/write') === title(display))
+        }
+        for (const entry of entries) {
+          entry.update({
+            sessionUpdate: 'tool_call',
+            toolCallId: 'write',
+            kind: 'execute',
+            status: 'in_progress',
+            ...(scenario === 'early' ? entry.data : {}),
+          })
+        }
+        const pending = permit ? entries.map((entry) => entry.request()) : []
+        for (const [index, entry] of entries.entries()) {
+          if (permit && entry.suffix && mode !== 'full-access') {
+            const approval = await until(() => entry.events().find((event) => event.kind === 'approval'))
+            expect(approval.data).toMatchObject({ itemId: `${entry.turnId}:tool:write` })
+            c.conversations.respond(approval.itemId, { decision: 'accept', feedback: null })
+          }
+          if (permit) expect((await pending[index]).result).toMatchObject({ outcome: { optionId: 'allow' } })
+          if (!permit || !entry.suffix || mode === 'full-access')
+            expect(entry.events().some((e) => e.kind === 'approval')).toBe(false)
+          if (!singleEdit) writeText(join(entry.repo, 'owner.txt'), 'mine')
+          if (scenario === 'before') writeText(join(entry.repo, 'sample.txt'), 'mine-before')
+        }
+        for (const entry of entries.toReversed()) {
+          const writing = entry.post('tools/call')
+          if (scenario !== 'normal') {
+            await entry.post('test/wait')
+            writeText(join(entry.repo, 'mid.txt'), 'mine-inside')
+            if (!singleEdit) writeText(join(entry.repo, 'added.txt'), 'mine-new')
+            if (scenario === 'prewrite') writeText(join(entry.repo, 'sample.txt'), 'mine-before')
+            if (scenario === 'same') writeText(join(entry.repo, 'sample.txt'), 'mine-inside')
+            await entry.post('test/release')
+          }
+          await writing
+          if (!singleEdit) writeText(join(entry.repo, 'later.txt'), 'also mine')
+          if (scenario === 'after') writeText(join(entry.repo, 'sample.txt'), 'mine-after')
+        }
+        for (const entry of entries) {
+          entry.update({ toolCallId: 'write', status: 'completed', ...(permit ? {} : entry.data) })
+          entry.update({
+            toolCallId: 'child',
+            name: `mcp_console${entry.suffix}_delegate_task`,
+            rawInput: { task: entry.key },
+            status: 'completed',
+            rawOutput: JSON.stringify({ threadId: `thr_${entry.key}` }),
+          })
+        }
+        for (const prompt of prompts) prompt.resolve({ stopReason: 'end_turn' })
+        const keepSample = shared || ['same', 'after', 'before', 'prewrite', 'missing', 'stale'].includes(scenario)
+        const paths =
+          keepSample || scenario === 'dataOnly'
+            ? []
+            : scenario === 'multiple'
+              ? ['more.txt', 'sample.txt']
+              : ['sample.txt']
+        const kept = singleEdit ? ['mid.txt'] : ['later.txt', 'owner.txt']
+        if (scenario !== 'normal' && !singleEdit) kept.push('mid.txt', 'added.txt')
+        if (keepSample) kept.push('sample.txt')
+        kept.sort()
+        for (const entry of entries)
+          await until(() => entry.events().some((e) => e.kind === 'turn' && e.data.type === 'changes'))
+        for (const entry of entries) {
+          const changed = entry.events().find((e) => e.kind === 'turn' && e.data.type === 'changes')
+          expect(entry.events().findLast((e) => e.itemId === `${entry.turnId}:tool:write`)?.data).toMatchObject({
+            type: 'tool',
+            name: 'echo/write',
+            subject: entry.key,
+            title: title(display),
+          })
+          expect(
+            entry
+              .events()
+              .filter((e) => e.kind === 'item' && e.data.type === 'card')
+              .map((e) => e.data),
+          ).toMatchObject([{ plugin: 'echo', key: entry.key, title: title(language) }])
+          expect(entry.events().findLast((e) => e.itemId === `${entry.turnId}:tool:child`)?.data).toMatchObject({
+            name: 'console/delegate_task',
+            output: JSON.stringify({ threadId: `thr_${entry.key}` }),
+          })
+          expect(changed?.data).toMatchObject({ uncertain: kept, plugins: [{ plugin: 'echo' }] })
+          if (changed?.kind !== 'turn' || changed.data.type !== 'changes') throw new Error('缺少改动卡片')
+          expect(changed.data.files.filter((file) => file.plugin).map((file) => [file.path, file.plugin?.id])).toEqual(
+            paths.map((path) => [path, 'echo']),
+          )
+          let sample = shared ? 'plain' : entry.key
+          if (scenario === 'dataOnly') sample = 'before'
+          if (scenario === 'before' || scenario === 'prewrite') sample = `mine-before${entry.key}`
+          if (scenario === 'same') sample = 'mine-inside'
+          if (scenario === 'after') sample = 'mine-after'
+          expect(readFileSync(join(entry.repo, 'sample.txt'), 'utf8')).toBe(sample)
+          if (scenario === 'multiple') expect(readFileSync(join(entry.repo, 'more.txt'), 'utf8')).toBe('another write')
+          const pluginChanged = async () =>
+            (await new PluginTurnUndo(c.host).describe(entry.projectId, entry.threadId, entry.turnId))[0].report
+              ?.changed
+          expect(await pluginChanged()).toBe(true)
+          const undo = await fetch(`${c.origin}/api/turns/${entry.turnId}/undo`, {
+            method: 'POST',
+            headers: { cookie, 'content-type': 'application/json' },
+          })
+          expect(undo.status).toBe(200)
+          expect(await undo.json()).toMatchObject({
+            ok: true,
+            kept,
+            paths,
+            plugins: [{ plugin: 'echo' }],
+          })
+          expect(readFileSync(join(entry.repo, 'sample.txt'), 'utf8')).toBe(keepSample ? sample : 'before')
+          expect(existsSync(join(entry.repo, 'more.txt'))).toBe(false)
+          if (!singleEdit) {
+            expect(readFileSync(join(entry.repo, 'owner.txt'), 'utf8')).toBe('mine')
+            expect(readFileSync(join(entry.repo, 'later.txt'), 'utf8')).toBe('also mine')
+          }
+          if (scenario !== 'normal') {
+            expect(readFileSync(join(entry.repo, 'mid.txt'), 'utf8')).toBe('mine-inside')
+            if (!singleEdit) expect(readFileSync(join(entry.repo, 'added.txt'), 'utf8')).toBe('mine-new')
+          }
+          expect(await pluginChanged()).toBe(false)
+        }
+      } finally {
+        setAmbientLanguage(saved)
+        await c.close()
+      }
+    },
+  )
 
   it('派子任务：条目是 console/delegate_task，输入带 task，返回带子会话的 threadId，界面能认成子任务卡片', async () => {
     outputFile(mcpFixture.outputs.delegate_task as string)
@@ -829,8 +1351,8 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     ) as Recorded[]
     const running = await replayCall('full-access', messages.slice(0, 1))
     expect(running.items.get(CALL_ID)).toMatchObject({ type: 'tool', output: '', status: 'running' })
-    const done = await replayCall('full-access', messages)
-    const item = done.items.get(CALL_ID)
+    await running.play(messages.slice(1))
+    const item = running.items.get(CALL_ID)
     expect(item?.type === 'tool' && item.output).not.toContain('别人的')
   })
 
@@ -844,7 +1366,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
       rawOutput: { output: 'a.txt', exit_code: 0 },
     }
     expect(agyToolItem(command, servers)).toMatchObject({ type: 'command', command: 'ls -la', exitCode: 0 })
-    expect(agyOwnsToolCall(command, servers)).toBe(false)
+    expect(agyRegisteredTool(command, servers)).toBeNull()
     const foreign = {
       name: 'call_mcp_tool',
       kind: 'execute',
@@ -857,13 +1379,15 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
       name: 'github/search',
       input: '{\n  "q": "x"\n}',
     })
-    expect(agyOwnsToolCall(foreign, servers)).toBe(false)
+    expect(agyRegisteredTool(foreign, servers)).toBeNull()
   })
 
   it('旧版的名字 mcp_<插件>_<工具> 不看 kind；没给 ToolName 时从标题取工具名', () => {
     const named = { name: 'mcp_console_delegate_task', kind: 'execute', status: 'running', rawInput: { task: '粗剪' } }
     expect(agyToolItem(named, servers)).toMatchObject({ type: 'tool', name: 'console/delegate_task' })
-    expect(agyOwnsToolCall(named, servers)).toBe(true)
+    expect(agyRegisteredTool(named, servers)).toMatchObject({ server: 'console', tool: 'delegate_task' })
+    expect(agyRegisteredTool(named, [...servers, 'console_delegate'])).toBeNull()
+    expect(agyRegisteredTool({ ...named, title: 'MCP Tool something_else' }, servers)).toBeNull()
     const titled = {
       name: 'call_mcp_tool',
       kind: 'execute',
@@ -872,23 +1396,18 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
       rawInput: { Arguments: { task: '粗剪' }, ServerName: 'console' },
     }
     expect(agyToolItem(titled, servers)).toMatchObject({ type: 'tool', name: 'console/delegate_task' })
-    expect(agyOwnsToolCall(titled, servers)).toBe(true)
+    expect(agyRegisteredTool(titled, servers)).toBeNull()
   })
 })
 
 describe('Antigravity 的一次性会话（起标题）', () => {
-  it('走同一个带 --disable-telemetry 的 agy acp：不挂 MCP，换模型和推理强度，只收回复的文字，用完关掉并从 agy 的会话记录里删掉', async () => {
+  it('走同一个带 --disable-telemetry 的 agy acp：不挂 MCP，换模型和推理强度，只收回复的文字，用完只在原连接关闭', async () => {
     const prompts: { resolve: (value: Fields) => void }[] = []
     const { agy, spawn } = fakeAgy(responder(prompts))
     const config = agyConfig()
-    const forgotten: { executable: string | null; id: string }[] = []
     const provider = new AntigravityProvider({
       spawn,
       config: () => config,
-      probeDir: join(data.dir, 'probe'),
-      forget: async (used, id) => {
-        forgotten.push({ executable: used.executable, id })
-      },
     })
     const reply = provider.oneShot({
       model: 'gemini-4-hydrogen',
@@ -926,15 +1445,13 @@ describe('Antigravity 的一次性会话（起标题）', () => {
     expect(await reply).toBe('{"title":"开场","needsRefinement":false}')
     await until(() => agy.sent.find((message) => message.method === 'session/close'))
     expect(provider.connections[0]?.holds).toBe(0)
-    await until(() => forgotten.length === 1 || undefined)
-    expect(forgotten).toEqual([{ executable: config.executable, id: SESSION_ID }])
-    expect(AGY_FORGET_ARGS(SESSION_ID)).toEqual(['conversations', 'clean', '--yes', SESSION_ID])
+    await provider.shutdown()
   })
 
   it('模型不在 agy 的清单里就报错，不发提示词', async () => {
     const { agy, spawn } = fakeAgy(responder())
     const config = agyConfig()
-    const provider = new AntigravityProvider({ spawn, config: () => config, forget: async () => {} })
+    const provider = new AntigravityProvider({ spawn, config: () => config })
     const error = await provider
       .oneShot({ model: 'nope', effort: null, prompt: 'p', cwd: data.dir, timeoutMs: 5000 })
       .catch((e: Error) => e)

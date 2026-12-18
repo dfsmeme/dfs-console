@@ -19,6 +19,7 @@ import {
   claudeReleaseAuthHint,
   claudeTraitFlags,
   claudeTraitOptions,
+  withReadDirs,
 } from './claude.ts'
 import { canonicalClaudeModel, claudeModelOption } from './claude-models.ts'
 import { buildSessionConfig, type ClaudeAuth, type ClaudeConfig, defaultSessionConfig } from './session-config.ts'
@@ -886,6 +887,13 @@ describe('Claude 的设置', () => {
       ]),
     ).toEqual({ extraArgs: { chrome: null, verbose: null, 'max-turns': '3' }, additionalDirectories: ['/a', '/b'] })
     expect(claudeLaunchOptions([])).toEqual({})
+  })
+
+  it('会话取原件的只读目录接在 --add-dir 后面（0203）', () => {
+    expect(withReadDirs(claudeLaunchOptions(['--add-dir', '/a']), ['/files'])).toEqual({
+      additionalDirectories: ['/a', '/files'],
+    })
+    expect(withReadDirs({}, [])).toEqual({})
   })
 
   it('账号：邮箱和套餐（只在自用版）、API key、第三方；用 API key 时不写订阅的邮箱和套餐', () => {

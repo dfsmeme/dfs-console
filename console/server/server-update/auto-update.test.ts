@@ -28,6 +28,9 @@ function layout(): ServerLayout {
   return {
     packageRoot: join(root, 'prog', 'versions', 'A'),
     release: 'A',
+    edition: 'personal',
+    platform: 'linux',
+    arch: 'x64',
     prefix: join(root, 'prog'),
     stateDir,
     dataDir: join(root, 'data'),
@@ -38,6 +41,7 @@ function layout(): ServerLayout {
     lockFile: join(stateDir, 'update.lock'),
     logFile: join(stateDir, 'update.log'),
     checkFile: join(stateDir, 'update-check.json'),
+    trialCheckFile: join(stateDir, 'trial-check.json'),
     downloads: join(stateDir, 'updates'),
   }
 }
@@ -127,7 +131,7 @@ describe('常驻主机的自动安装', () => {
     expect(views).toEqual([{ reason: 'update', to: 'B', since: at(17, 3) }])
     expect(idleCalls).toEqual([false, false, true])
     expect(runs).toEqual([
-      [join(root, 'prog', 'current', 'bin', 'dfs-console'), 'update', '--scheduled', '--prefix', join(root, 'prog')],
+      [join(layout().packageRoot, 'bin', 'dfs-console'), 'update', '--scheduled', '--prefix', join(root, 'prog')],
     ])
     expect(lock.locked).toBe(true)
     auto.stop()

@@ -1,8 +1,16 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CONTROL_SOCKET_DIR, CONTROL_SOCKET_FILE } from '@dfs/contracts/desktop'
+import { connectWindow } from '@dfs/contracts/local-control'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ControlSocket, callControl, controlSocketPath } from './control-socket.ts'
+import {
+  CONTROL_TOKEN_FILE,
+  ControlSocket,
+  callControl,
+  controlSocketPath,
+  controlTarget,
+  controlTokenFile,
+} from './control-socket.ts'
 import { tempDir } from './testing.ts'
 
 const temps: ReturnType<typeof tempDir>[] = []
@@ -89,16 +97,72 @@ describe('本机管理通道', () => {
     expect(await callControl(second.path, '/pair')).toMatchObject({ ok: false, reason: 'absent' })
   })
 
-  it('Windows 上不开通道、不报错，也不建目录', async () => {
+  it('Windows：命名管道按数据目录定名（不分大小写），令牌放在 run/ 下', () => {
+    const target = controlTarget('C:\\Users\\张三\\.dfs-console', {}, 'win32')
+    expect(target.path).toMatch(/^\\\\\.\\pipe\\dfs-console-[0-9a-f]{16}$/)
+    expect(controlTarget('c:\\users\\张三\\.DFS-CONSOLE', {}, 'win32').path).toBe(target.path)
+    expect(target.tokenFile).toBe(join('C:\\Users\\张三\\.dfs-console', CONTROL_SOCKET_DIR, CONTROL_TOKEN_FILE))
+    expect(controlTarget('/home/a/.dfs-console', {}, 'linux').tokenFile).toBeNull()
+  })
+
+  it('Windows：令牌不对、没带的不答，带对了才答；关了令牌文件也拿掉', async () => {
     const dir = scratchDir()
+    let paired = 0
+    let connected = 0
     const socket = new ControlSocket({
       dataDir: dir,
       env: {},
       platform: 'win32',
-      handlers: { pair: () => ({ text: 'x' }) },
+      path: join(dir, 'pipe.sock'),
+      handlers: {
+        pair: () => ({ text: `code-${++paired}` }),
+        window: (stream) => {
+          connected++
+          stream.end()
+        },
+      },
     })
-    expect(await socket.start()).toBe(false)
-    expect(existsSync(join(dir, CONTROL_SOCKET_DIR))).toBe(false)
+    sockets.push(socket)
+    expect(await socket.start()).toBe(true)
+    const tokenFile = controlTokenFile(dir)
+    const token = readFileSync(tokenFile, 'utf8')
+    expect(token).toMatch(/^[0-9a-f]{64}$/)
+    expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+    const target = { path: socket.path, tokenFile }
+    expect(await callControl(socket.path, '/pair')).toMatchObject({ ok: false, reason: 'failed', message: 'forbidden' })
+    const wrong = join(dir, 'wrong-token')
+    writeFileSync(wrong, 'f'.repeat(64))
+    expect(await callControl({ path: socket.path, tokenFile: wrong }, '/pair')).toMatchObject({ ok: false })
+    await expect(
+      connectWindow(
+        { ...target, tokenFile: wrong },
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow()
+    await expect(
+      connectWindow(
+        { ...target, tokenFile: null },
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow()
+    expect(connected).toBe(0)
+    const windowPort = await connectWindow(
+      target,
+      () => {},
+      () => {},
+    )
+    expect(connected).toBe(1)
+    windowPort.close()
+    expect(await callControl({ path: socket.path, tokenFile: join(dir, 'none') }, '/pair')).toMatchObject({
+      ok: false,
+      reason: 'absent',
+    })
+    expect(paired).toBe(0)
+    expect(await callControl(target, '/pair')).toEqual({ ok: true, value: { text: 'code-1' } })
     socket.close()
+    expect(existsSync(tokenFile)).toBe(false)
+    expect(await callControl(target, '/pair')).toMatchObject({ ok: false, reason: 'absent' })
   })
 })
