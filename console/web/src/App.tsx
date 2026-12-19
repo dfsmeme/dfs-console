@@ -21,6 +21,7 @@ import {
   useDeck,
   visitConversation,
 } from '@/lib/deck'
+import { dropKeptPages, leavePages, useKeptPages, visitPage } from '@/lib/kept-pages'
 import { lastConversation } from '@/lib/last-conversation'
 import { useOutsideAttention } from '@/lib/outside-attention'
 import { wasDeletedHere } from '@/lib/project-delete'
@@ -28,6 +29,7 @@ import { refreshProjectList, useCachedProjectList, useProjectPresence } from '@/
 import { navigate, usePathname, useSearch } from '@/lib/router'
 import { parseRoute, projectEntry, TAB_QUERY } from '@/lib/routes'
 import { latestThreadOf, useThreads } from '@/lib/threads'
+import { viewParamsOf } from '@/lib/view-open'
 import { FilesPage } from '@/pages/files-page'
 import { LocalHistoryPage } from '@/pages/local-history-page'
 import { PluginPage } from '@/pages/plugin-page'
@@ -134,6 +136,20 @@ export function App() {
     if (targetProject) visitConversation({ projectId: targetProject, threadId: targetThread }, ownerKeyFor)
   }, [targetProject, targetThread])
 
+  const pages = useKeptPages()
+  const pagePlugin = route.kind === 'page' ? route.pluginId : null
+  const pageProject = new URLSearchParams(search).get(PLUGIN_PROJECT_QUERY)
+  useLayoutEffect(() => {
+    if (pagePlugin) visitPage({ pluginId: pagePlugin, projectId: pageProject }, viewParamsOf(location.search))
+    else leavePages()
+  }, [pagePlugin, pageProject])
+
+  useEffect(() => {
+    if (!list || !pages.length) return
+    const known = new Set(list.projects.map((project) => project.id))
+    dropKeptPages((page) => page.hiddenAt !== null && page.projectId !== null && !known.has(page.projectId))
+  }, [list, pages])
+
   const current = target ? (deck.slots.find((slot) => slotMatches(slot, target)) ?? null) : null
   const groups = useMemo(() => projectGroups(deck), [deck])
 
@@ -174,13 +190,7 @@ export function App() {
   let content: React.ReactNode = null
   if (route.kind === 'projects') content = <ProjectsPage />
   else if (route.kind === 'settings') content = <SettingsPage />
-  else if (route.kind === 'page')
-    content = (
-      <PluginPage
-        key={`${route.pluginId} ${new URLSearchParams(search).get(PLUGIN_PROJECT_QUERY) ?? ''}`}
-        pluginId={route.pluginId}
-      />
-    )
+  else if (route.kind === 'page') content = null
   else if (route.kind === 'files') content = <FilesPage projectId={route.projectId} />
   else if (route.kind === 'notFound')
     content = <MissingPage title={copy.notFound} description={copy.notFoundDesc} icon={<FileQuestion />} />
@@ -213,6 +223,15 @@ export function App() {
             slots={group.slots}
             shownKey={current?.projectId === group.projectId ? current.key : group.recent}
             visible={current?.projectId === group.projectId}
+          />
+        ))}
+      {[...pages]
+        .sort((a, b) => a.key - b.key)
+        .map((page) => (
+          <PluginPage
+            key={page.key}
+            page={page}
+            shown={page.hiddenAt === null && page.pluginId === pagePlugin && page.projectId === pageProject}
           />
         ))}
       {content}

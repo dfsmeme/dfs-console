@@ -41,6 +41,7 @@ import {
 import { BookmarksSection } from '@/components/items/bookmarks-section'
 import { ItemsDialog, type ItemsDialogMode } from '@/components/items/items-dialog'
 import { pluginIcon } from '@/components/plugin-icon'
+import { SettingsSidebar } from '@/components/settings/settings-nav'
 import { defaultProject } from '@/lib/default-project'
 import { useGlobalPlugins } from '@/lib/global-plugins'
 import { quoteItem, sourcePath } from '@/lib/item-open'
@@ -353,6 +354,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
   const [pointerInside, setPointerInside] = useState(false)
   const collapsed = !isMobile && state === 'collapsed'
   const inPage = active?.kind === 'page'
+  const inSettings = !isMobile && active?.kind === 'settings'
   const panelPath = (plugin: PluginStatus, params?: Record<string, string>) =>
     panelUrl(home, '', { tab: plugin.pluginId, view: viewParamsQuery(params) })
   const pickFromLibrary =
@@ -472,103 +474,106 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
               </Link>
             </div>
           </nav>
-          <div data-project-sidebar className={cn('flex min-h-0 min-w-0 flex-1 flex-col', collapsed && 'hidden')}>
-            <SidebarHeader className="h-14 shrink-0 flex-row items-center gap-0 px-2 py-0">
-              <ProjectSwitcher current={project} />
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground"
-                aria-label={isMobile ? tx.closeMenu : tx.collapseSidebar}
-                title={isMobile ? tx.close : tx.collapseSidebar}
-                data-sidebar-toggle
-                onClick={() => (isMobile ? setOpenMobile(false) : toggleSidebar())}
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', collapsed && 'hidden')}>
+            {inSettings ? <SettingsSidebar /> : null}
+            <div data-project-sidebar className={cn('flex min-h-0 flex-1 flex-col', inSettings && 'hidden')}>
+              <SidebarHeader className="h-14 shrink-0 flex-row items-center gap-0 px-2 py-0">
+                <ProjectSwitcher current={project} />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground"
+                  aria-label={isMobile ? tx.closeMenu : tx.collapseSidebar}
+                  title={isMobile ? tx.close : tx.collapseSidebar}
+                  data-sidebar-toggle
+                  onClick={() => (isMobile ? setOpenMobile(false) : toggleSidebar())}
+                >
+                  {isMobile ? <X /> : <PanelLeftClose />}
+                </Button>
+              </SidebarHeader>
+              <SidebarContent
+                className="gap-5 pb-2"
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') setPointerInside(true)
+                }}
+                onPointerLeave={() => setPointerInside(false)}
               >
-                {isMobile ? <X /> : <PanelLeftClose />}
-              </Button>
-            </SidebarHeader>
-            <SidebarContent
-              className="gap-5 pb-2"
-              onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') setPointerInside(true)
-              }}
-              onPointerLeave={() => setPointerInside(false)}
-            >
-              <div hidden={remoteProject}>
-                <div className="flex h-9 items-center justify-between gap-1 px-4 text-muted-foreground text-xs">
-                  <span className="me-auto truncate">{tx.content}</span>
-                  {pickFromLibrary ? (
-                    <button
-                      type="button"
-                      onClick={pickFromLibrary}
-                      className="flex cursor-pointer outline-none shrink-0 items-center gap-0.5 rounded-md py-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      data-project-pick
-                    >
-                      <Plus className="size-3.5" />
-                      {tx.pick}
-                    </button>
-                  ) : null}
-                  {projectId ? (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="-me-2 shrink-0"
-                      aria-label={ix.find}
-                      title={ix.find}
-                      onClick={() => setFinding('find')}
-                      data-items-find
-                    >
-                      <Search />
-                    </Button>
-                  ) : null}
-                </div>
-                <NavGroup label={tx.content}>
-                  <FilesItem
-                    active={active}
-                    conversation={target}
-                    value={projectId && kindTotals(items.kinds, itemKindId(FILES_WINDOW, 'file'))}
-                  />
-                  {content.map((plugin) => {
-                    const item = plugin.workspace?.content
-                    return item ? (
+                <div hidden={remoteProject}>
+                  <div className="flex h-9 items-center justify-between gap-1 px-4 text-muted-foreground text-xs">
+                    <span className="me-auto truncate">{tx.content}</span>
+                    {pickFromLibrary ? (
+                      <button
+                        type="button"
+                        onClick={pickFromLibrary}
+                        className="flex cursor-pointer outline-none shrink-0 items-center gap-0.5 rounded-md py-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        data-project-pick
+                      >
+                        <Plus className="size-3.5" />
+                        {tx.pick}
+                      </button>
+                    ) : null}
+                    {projectId ? (
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="-me-2 shrink-0"
+                        aria-label={ix.find}
+                        title={ix.find}
+                        onClick={() => setFinding('find')}
+                        data-items-find
+                      >
+                        <Search />
+                      </Button>
+                    ) : null}
+                  </div>
+                  <NavGroup label={tx.content}>
+                    <FilesItem
+                      active={active}
+                      conversation={target}
+                      value={projectId && kindTotals(items.kinds, itemKindId(FILES_WINDOW, 'file'))}
+                    />
+                    {content.map((plugin) => {
+                      const item = plugin.workspace?.content
+                      return item ? (
+                        <NavLink
+                          key={plugin.pluginId}
+                          label={localized(item.name)}
+                          icon={pluginIcon(item.icon ?? plugin.icon)}
+                          to={panelPath(plugin, item.params)}
+                          current={false}
+                          value={item.items ? kindTotals(items.kinds, itemKindId(plugin.pluginId, item.items)) : null}
+                          data-project-content={plugin.pluginId}
+                          onSelect={showPanel}
+                        />
+                      ) : null
+                    })}
+                    {links.map((plugin) => (
                       <NavLink
                         key={plugin.pluginId}
-                        label={localized(item.name)}
-                        icon={pluginIcon(item.icon ?? plugin.icon)}
-                        to={panelPath(plugin, item.params)}
-                        current={false}
-                        value={item.items ? kindTotals(items.kinds, itemKindId(plugin.pluginId, item.items)) : null}
-                        data-project-content={plugin.pluginId}
-                        onSelect={showPanel}
+                        label={localized(plugin.name)}
+                        icon={pluginIcon(plugin.icon)}
+                        to={pluginLink(plugin, target) ?? panelPath(plugin)}
+                        current={active?.kind === 'conversation' && active.tab === plugin.pluginId}
+                        onSelect={plugin.sidebar === 'panel' ? showPanel : undefined}
+                        data-sidebar-item={`plugin:${plugin.pluginId}`}
+                        {...{ [PLUGIN_MENU_ATTR]: plugin.pluginId }}
                       />
-                    ) : null
-                  })}
-                  {links.map((plugin) => (
-                    <NavLink
-                      key={plugin.pluginId}
-                      label={localized(plugin.name)}
-                      icon={pluginIcon(plugin.icon)}
-                      to={pluginLink(plugin, target) ?? panelPath(plugin)}
-                      current={active?.kind === 'conversation' && active.tab === plugin.pluginId}
-                      onSelect={plugin.sidebar === 'panel' ? showPanel : undefined}
-                      data-sidebar-item={`plugin:${plugin.pluginId}`}
-                      {...{ [PLUGIN_MENU_ATTR]: plugin.pluginId }}
-                    />
-                  ))}
-                </NavGroup>
-              </div>
-              {projectId && !remoteProject ? (
-                <BookmarksSection
-                  projectId={projectId}
-                  bookmarks={bookmarks}
-                  pathOf={(bookmark) => sourcePath(home, bookmark.source)}
-                  onOpen={openItem}
-                  onQuote={quote}
-                  onAdd={() => setFinding('add')}
-                />
-              ) : null}
-              <ThreadsSection data={threadData} pointerInside={pointerInside} projectId={projectId} />
-            </SidebarContent>
+                    ))}
+                  </NavGroup>
+                </div>
+                {projectId && !remoteProject ? (
+                  <BookmarksSection
+                    projectId={projectId}
+                    bookmarks={bookmarks}
+                    pathOf={(bookmark) => sourcePath(home, bookmark.source)}
+                    onOpen={openItem}
+                    onQuote={quote}
+                    onAdd={() => setFinding('add')}
+                  />
+                ) : null}
+                <ThreadsSection data={threadData} pointerInside={pointerInside} projectId={projectId} />
+              </SidebarContent>
+            </div>
             {collapsed ? null : <SidebarUploads />}
           </div>
         </div>

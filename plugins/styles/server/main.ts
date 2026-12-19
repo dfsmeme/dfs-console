@@ -8,17 +8,11 @@ import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
 import { itemsNotice } from '@dfs/plugin-server/items'
-import {
-  isUnder,
-  linkedPackageDir,
-  normalizeBase,
-  storeRootOf,
-  stripBase,
-  viteAllowList,
-} from '@dfs/plugin-server/routing'
+import { isUnder, normalizeBase, stripBase } from '@dfs/plugin-server/routing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
@@ -163,30 +157,18 @@ function sendText(res: ServerResponse, status: number, text: string) {
 }
 
 const httpServer = createServer()
-const hmrGate = createServer()
-const dev = pluginDevEnabled(auth.mode, process.env)
-const vite = dev
-  ? await (await import('vite')).createServer({
-      configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+const devPages = pluginDevEnabled(auth.mode, process.env)
+  ? serveDevPages({
+      tools: () => import('vite'),
+      pluginDir,
+      plugin: 'styles',
       base,
-      appType: 'spa',
-      cacheDir: viteCacheDir,
-      server: {
-        middlewareMode: true,
-        hmr: { overlay: false },
-        ws: { server: hmrGate },
-        fs: {
-          allow: viteAllowList([
-            pluginDir,
-            storeRootOf(pluginDir),
-            linkedPackageDir(pluginDir, '@dfs/contracts'),
-            linkedPackageDir(pluginDir, '@dfs/ui'),
-            viteCacheDir,
-          ]),
-        },
-      },
+      cacheDir,
+      viteCacheDir,
+      bundled: auth.mode === 'hosted',
     })
   : null
+await devPages?.ready()
 const page = getRequestListener(builtPluginPage(base, 'styles', (file) => readFile(path.join(pluginDir, 'dist', file))))
 
 httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
@@ -198,7 +180,7 @@ httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
     return
   }
   const inner = stripBase(req.url ?? '/', base)
-  if (inner === null) return vite ? vite.middlewares(req, res) : sendText(res, 404, 'not found')
+  if (inner === null) return devPages ? devPages.handle(req, res) : sendText(res, 404, 'not found')
   if (isUnder(inner, 'api')) {
     req.url = inner
     writes.handle(req, res, () => handleApi(req, res))
@@ -210,7 +192,7 @@ httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
     handleMcp(req, res)
     return
   }
-  if (vite) vite.middlewares(req, res)
+  if (devPages) devPages.handle(req, res)
   else page(req, res)
 })
 
@@ -220,7 +202,7 @@ httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
     base,
     events: eventSockets,
     hmr: (hmrReq, hmrSocket, hmrHead) => {
-      if (vite) hmrGate.emit('upgrade', hmrReq, hmrSocket, hmrHead)
+      if (devPages) devPages.upgrade(hmrReq, hmrSocket, hmrHead)
       else hmrSocket.destroy()
     },
   }),
@@ -243,7 +225,7 @@ async function shutdown() {
   if (stopping) return
   stopping = true
   eventSockets.close()
-  await vite?.close().catch(() => {})
+  await devPages?.close()
   httpServer.close()
   db.close()
   process.exit(0)

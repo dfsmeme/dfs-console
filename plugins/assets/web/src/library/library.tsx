@@ -101,7 +101,7 @@ import {
   THIS_MACHINE,
   useRemoteAssets,
 } from './remote-assets'
-import { remoteOpenGone, reopenRemote } from './remote-open'
+import { NO_REMOTE, remoteOpenGone, reopenRemote, shownMachines, shownRemote } from './remote-open'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { unansweredText } from './use-groups'
 import type { Reveal } from './use-list-focus'
@@ -162,8 +162,10 @@ export function useAssetList(state: ViewState, order: AssetOrder) {
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
+  const visible = useHostVisible()
   useEffect(() => {
     void revision
+    if (!visible) return
     const controller = new AbortController()
     fetchAssets(query, controller.signal)
       .then((next) => {
@@ -175,7 +177,7 @@ export function useAssetList(state: ViewState, order: AssetOrder) {
         if (!controller.signal.aborted) setError(caught.message)
       })
     return () => controller.abort()
-  }, [query, revision])
+  }, [query, revision, visible])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useServerEvent('library', () => {
     if (timer.current) clearTimeout(timer.current)
@@ -241,12 +243,14 @@ function useAssetDetail(id: string | null) {
   const [missing, setMissing] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
+  const visible = useHostVisible()
   useEffect(() => {
     void revision
     if (!id) {
       setDetail(null)
       return
     }
+    if (!visible) return
     const controller = new AbortController()
     setMissing(false)
     setFailure(null)
@@ -261,7 +265,7 @@ function useAssetDetail(id: string | null) {
         setFailure(caught.message)
       })
     return () => controller.abort()
-  }, [id, revision])
+  }, [id, revision, visible])
   useServerEvent('library', () => setRevision((value) => value + 1))
   useServerEvent('derived', (event) => {
     if (event.id === id) setDetail((current) => (current ? { ...current, derived: event.derived } : current))
@@ -506,10 +510,9 @@ export function Library() {
   const [prefs, setPrefs] = useViewPrefs()
   const { list, fresh, error, refresh, patch } = useAssetList(state, prefs)
   const remoteListed = useRemoteAssets(PICKING ? '' : state.query, state.kind)
-  const remoteMachines = remoteListed.machines
   const [machine, setMachine] = useState(ALL_MACHINES)
   const peerOnly = !PICKING && machine !== ALL_MACHINES && machine !== THIS_MACHINE
-  const remoteShown = PICKING ? [] : remoteMachines
+  const remoteShown = PICKING ? NO_REMOTE.machines : shownMachines(remoteListed)
   const mobile = useMobileLayout()
   const filterBarRef = useRef<HTMLDivElement>(null)
   const barWidth = useWidth(filterBarRef)
@@ -529,9 +532,7 @@ export function Library() {
 
   const select = useCallback((id: string | null) => update({ asset: id }), [update])
   const [remotePicked, setRemotePicked] = useState<RemoteAssetItem | null>(null)
-  const remoteOpen = remotePicked
-    ? (remoteShown.flatMap((entry) => entry.assets).find((asset) => asset.ref === remotePicked.ref) ?? remotePicked)
-    : null
+  const remoteOpen = shownRemote(remotePicked, remoteListed)
   const remoteOnline = remoteOpen
     ? (remoteShown.find((entry) => entry.machine === remoteOpen.machine)?.online ?? false)
     : false
@@ -539,11 +540,12 @@ export function Library() {
     if (state.asset) setRemotePicked(null)
   }, [state.asset])
   useEffect(() => {
-    if (remotePicked && remoteOpenGone(remotePicked, { ...remoteListed, machines: remoteShown })) setRemotePicked(null)
-  }, [remoteListed, remoteShown, remotePicked])
+    if (remotePicked && remoteOpenGone(remotePicked, remoteListed)) setRemotePicked(null)
+  }, [remoteListed, remotePicked])
   useEffect(() => {
-    if (peerOnly && !remoteShown.some((entry) => entry.machine === machine)) setMachine(ALL_MACHINES)
-  }, [peerOnly, remoteShown, machine])
+    if (peerOnly && remoteListed.confirmed && !remoteShown.some((entry) => entry.machine === machine))
+      setMachine(ALL_MACHINES)
+  }, [peerOnly, remoteListed, remoteShown, machine])
   const openRemote = useCallback(
     (asset: RemoteAssetItem) => {
       select(null)
@@ -746,7 +748,13 @@ export function Library() {
     <ScrollArea className="min-h-0 min-w-0 flex-1" data-asset-grid>
       <div ref={gridRef} className="flex min-h-full flex-col">
         <MachineFilter machines={remoteShown} value={machine} onChange={setMachine} />
-        {remoteGroups}
+        {remoteListed.confirmed ? (
+          remoteGroups
+        ) : (
+          <AreaCenter>
+            <AreaLoading title={tx.loading} className={AREA_EMPTY} />
+          </AreaCenter>
+        )}
       </div>
     </ScrollArea>
   ) : (

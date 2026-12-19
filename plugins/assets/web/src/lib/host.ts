@@ -106,6 +106,10 @@ function subscribeVisibility(listener: () => void) {
   }
 }
 
+export function useShownInHost() {
+  return useSyncExternalStore(subscribeVisibility, () => hostVisible)
+}
+
 export function useHostVisible() {
   return useSyncExternalStore(subscribeVisibility, () => hostVisible && document.visibilityState !== 'hidden')
 }

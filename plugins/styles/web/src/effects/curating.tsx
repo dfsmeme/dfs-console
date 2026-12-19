@@ -14,7 +14,7 @@ import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
 import { Clapperboard, MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { delegateInHost, openLinkInHost, useHostModal } from '@/lib/host'
+import { delegateInHost, isHostVisible, openLinkInHost, useHostModal } from '@/lib/host'
 import { isCurationBroken, THREAD_POLL_MS } from '@/library/curating-state'
 import { ErrorAlert } from '@/library/error-alert'
 import type { CurationThreadState } from '../../../shared/api'
@@ -33,7 +33,7 @@ export function useEffectThread(draft: Pick<EffectDraftBrief, 'id' | 'thread'> |
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () => {
-      if (document.hidden) {
+      if (!isHostVisible()) {
         timer = setTimeout(check, THREAD_POLL_MS)
         return
       }

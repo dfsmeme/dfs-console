@@ -8,7 +8,7 @@ import {
   type StyleTier,
 } from '@dfs/contracts'
 import { openEventSocket } from '@dfs/ui/lib/event-socket'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   CompareResponse,
   CurationResponse,
@@ -37,6 +37,7 @@ import type {
   UsesResponse,
 } from '../../../shared/api'
 import { appUrl } from './app-url'
+import { useHostVisible, useShownInHost } from './host'
 import { getJson, sendFile, sendJson, uploadFile } from './request'
 
 const item = STYLES_API.item
@@ -226,14 +227,23 @@ export const shownCoverUrl = (style: Pick<StyleBrief, 'id' | 'version'>) =>
   `${appUrl(STYLES_API.shownCover(style.id))}?v=${style.version}`
 
 export function useRevision() {
-  const [revision, setRevision] = useState(0)
+  const [latest, setLatest] = useState(0)
+  const visible = useHostVisible()
+  const [shown, setShown] = useState(latest)
+  if (visible && shown !== latest) setShown(latest)
+  const inHost = useShownInHost()
+  const wasInHost = useRef(inHost)
+  useEffect(() => {
+    if (inHost && !wasInHost.current) setLatest((current) => current + 1)
+    wasInHost.current = inHost
+  }, [inHost])
   useEffect(() => {
     const socket = openEventSocket<ServerEvent>({
       path: appUrl('api/events'),
       healthPath: appUrl('api/health'),
-      onMessage: () => setRevision((current) => current + 1),
+      onMessage: () => setLatest((current) => current + 1),
     })
     return () => socket.close()
   }, [])
-  return revision
+  return shown
 }

@@ -20,6 +20,8 @@
 src/auth.ts            鉴权，唯一的入口：单独运行时令牌换 Cookie（名字 `dfs-<插件>-<端口>`）、写请求查 Origin；由工作台启动时只认插件令牌；WebSocket 升级同样；`AuthConfig` 带插件的 ID 和名字（拒绝的说明以名字开头）
 src/routing.ts         去掉前缀、分路径、开发模式 Vite 允许读的目录、从别的机器来的请求（`isRemoteRequest`，只看 `X-Forwarded-Host`）
 src/events.ts          进程里的事件：订阅、发布，按插件自己的事件类型
+src/dev-pages.ts       开发模式的插件页面：新打开的用打好的包，源码变了通知开着的页面刷新，其余交给 Vite
+src/dev-bundle.ts      这份包什么时候能用、重新打、按源码签名存下来
 src/event-socket.ts    事件流（/api/events）的 WebSocket：先发当前状态再推变化、心跳；升级先过鉴权，再分给事件流或 Vite 的热更新
 src/launch.ts          入口：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进插件的 delete-only.ts，平时进 main.ts
 src/file-actions.ts    文件菜单项的接口（fileActionsRoute）：查状态、开始、看进度、停止

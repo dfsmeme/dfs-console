@@ -77,6 +77,7 @@ function onHostMessage(event: MessageEvent) {
   if (message?.method === VIEW_VISIBILITY) {
     if (hostVisible === message.params.visible) return
     hostVisible = message.params.visible
+    if (!hostVisible) for (const media of document.querySelectorAll<HTMLMediaElement>('video, audio')) media.pause()
     for (const listener of visibilityListeners) listener()
     return
   }
@@ -111,8 +112,14 @@ function subscribeVisibility(listener: () => void) {
   }
 }
 
+export const isHostVisible = () => hostVisible && document.visibilityState !== 'hidden'
+
+export function useShownInHost() {
+  return useSyncExternalStore(subscribeVisibility, () => hostVisible)
+}
+
 export function useHostVisible() {
-  return useSyncExternalStore(subscribeVisibility, () => hostVisible && document.visibilityState !== 'hidden')
+  return useSyncExternalStore(subscribeVisibility, isHostVisible)
 }
 
 export function onViewParams(listener: (params: ViewParams) => void) {

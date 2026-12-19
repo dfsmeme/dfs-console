@@ -97,10 +97,13 @@ export function ShellFrame(props: FrameProps) {
     (next: boolean) => (crowded ? setPeeking(!next) : setSidebarCollapsed(next)),
     [crowded, setSidebarCollapsed],
   )
+  const inSettings = props.active?.kind === 'settings'
   return (
     <SidebarProvider
-      open={!sidebarCollapsed && props.active?.kind !== 'page'}
-      onOpenChange={(open) => changeSidebarCollapsed(!open)}
+      open={inSettings || (!sidebarCollapsed && props.active?.kind !== 'page')}
+      onOpenChange={(open) => {
+        if (!inSettings) changeSidebarCollapsed(!open)
+      }}
       style={
         {
           '--sidebar-width': `${windowWidth - workspaceSpace(windowWidth, false)}px`,
@@ -220,16 +223,26 @@ export function ContentFrame({
   crumbs,
   actions,
   tall = false,
+  shown = true,
   children,
 }: {
   crumbs: Crumb[]
   actions?: readonly PageActionItem[]
   tall?: boolean
+  shown?: boolean
   children: ReactNode
 }) {
   const { wide } = useShell()
   return (
-    <main data-content className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <main
+      data-content={shown ? '' : 'kept'}
+      inert={!shown}
+      aria-hidden={!shown || undefined}
+      className={cn(
+        'absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background',
+        !shown && 'pointer-events-none invisible',
+      )}
+    >
       {wide ? (
         <PathRow crumbs={crumbs} actions={actions} tall={tall} />
       ) : (

@@ -9,13 +9,24 @@ import {
   type ItemsEntry,
   itemPreview,
   itemsToRefresh,
+  type KindsAt,
   kindTotals,
   setBookmark,
   shownBookmarks,
   shownKinds,
+  takeKinds,
+  watchProjectItems,
 } from './project-items'
 
 vi.mock('./api', () => ({ api: vi.fn() }))
+
+let publish: (event: ConsoleEvent) => void = () => {}
+vi.mock('./events', () => ({
+  subscribeConsoleEvents: ({ onEvent }: { onEvent: typeof publish }) => {
+    publish = onEvent
+    return () => {}
+  },
+}))
 
 afterEach(() => {
   vi.mocked(api).mockReset()
@@ -63,6 +74,9 @@ it('项目内容右侧写数量，插件给了字就写字，没有这一类时�
   expect(shownKinds(kinds, 'shot')).toHaveLength(3)
 })
 
+const plugin = (pluginId: string, state: string, projectId: string | null) =>
+  ({ type: 'plugin', status: { pluginId, state, projectId } }) as ConsoleEvent
+
 it('只在本项目的内容会变时重新取', () => {
   const thread = (state: string, projectId = 'prj_a') =>
     ({ type: 'thread', thread: { id: 'thr_1', projectId, state } }) as ConsoleEvent
@@ -74,6 +88,56 @@ it('只在本项目的内容会变时重新取', () => {
   expect(ask(thread('idle'), ['thr_1'])).toBe('all')
   expect(ask(thread('idle'))).toBeNull()
   expect(ask(thread('idle', 'prj_b'), ['thr_1'])).toBeNull()
+  expect(ask(plugin('assets', 'running', null))).toEqual({ window: 'assets' })
+  expect(ask(plugin('storyboard', 'running', 'prj_b'))).toBeNull()
+  expect(ask(plugin('assets', 'starting', null))).toBeNull()
+})
+
+it('插件起来时只问它自己的内容，不叫起别的插件', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { addEventListener: () => {}, removeEventListener: () => {} })
+  try {
+    vi.mocked(api).mockImplementation((async (url: string) =>
+      url.includes('/bookmarks')
+        ? { bookmarks: [bookmark('a.md')] }
+        : { kinds: [], items: [], starting: [], failed: [] }) as never)
+    const stop = watchProjectItems('prj_wake')
+    const asked = async () => {
+      await vi.advanceTimersByTimeAsync(300)
+      return vi
+        .mocked(api)
+        .mock.calls.splice(0)
+        .map(([url]) => url)
+    }
+    expect(await asked()).toEqual(['/api/projects/prj_wake/bookmarks', '/api/projects/prj_wake/items?q=&limit=0'])
+    publish(plugin('assets', 'running', null))
+    publish(plugin('styles', 'running', null))
+    expect(await asked()).toEqual([
+      '/api/projects/prj_wake/items?q=&limit=0&window=assets',
+      '/api/projects/prj_wake/items?q=&limit=0&window=styles',
+    ])
+    publish({ type: 'items', projectId: null })
+    expect(await asked()).toHaveLength(2)
+    stop()
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('单问一个插件的结果只换它那几种，先发的答复晚到也不盖掉', () => {
+  const times: KindsAt = { all: 0, windows: new Map() }
+  const totals = (kinds: readonly ProjectItemKindInfo[]) => Object.fromEntries(kinds.map((one) => [one.id, one.total]))
+  let kinds = takeKinds(null, times, 2, 'assets', [kind('assets', 5)])
+  expect(totals(kinds)).toEqual({ assets: 5 })
+  kinds = takeKinds(kinds, times, 1, null, [kind('assets', 1), kind('storyboard', 3)])
+  expect(totals(kinds)).toEqual({ assets: 5, storyboard: 3 })
+  kinds = takeKinds(kinds, times, 3, 'assets', [kind('assets', 6)])
+  expect(totals(kinds)).toEqual({ assets: 6, storyboard: 3 })
+  kinds = takeKinds(kinds, times, 4, null, [kind('storyboard', 4)])
+  expect(totals(kinds)).toEqual({ storyboard: 4 })
+  kinds = takeKinds(kinds, times, 3, 'storyboard', [kind('storyboard', 9)])
+  expect(totals(kinds)).toEqual({ storyboard: 4 })
 })
 
 it('连点时一次存一个，只存最后想要的，都等到结果', async () => {

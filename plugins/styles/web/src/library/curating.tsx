@@ -18,7 +18,7 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { abandonDraft, draftCoverUrl, fetchCurationThread, fetchDraft, setDraftThread } from '@/lib/api'
-import { delegateInHost, openLinkInHost, useHostModal } from '@/lib/host'
+import { delegateInHost, isHostVisible, openLinkInHost, useHostModal } from '@/lib/host'
 import { backToList, navigate, type StyleTab, type StyleView, styleView } from '@/lib/view-state'
 import type { CurationThreadState, DraftBrief, DraftDetail } from '../../../shared/api'
 import { formatBytes } from '../../../shared/bytes'
@@ -46,7 +46,7 @@ export function useCurationThread(draft: Pick<DraftBrief, 'id' | 'thread'>) {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () => {
-      if (document.hidden) {
+      if (!isHostVisible()) {
         timer = setTimeout(check, THREAD_POLL_MS)
         return
       }

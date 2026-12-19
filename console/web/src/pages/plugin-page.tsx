@@ -1,11 +1,4 @@
-import {
-  copyOf,
-  localized,
-  PLUGIN_PROJECT_QUERY,
-  VIEW_PARAMS_QUERY,
-  type ViewParams,
-  viewParamsQuery,
-} from '@dfs/contracts'
+import { copyOf, localized, VIEW_PARAMS_QUERY, viewParamsQuery } from '@dfs/contracts'
 import { Puzzle } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LoadingArea } from '@/components/empty-area'
@@ -14,11 +7,13 @@ import { PluginPane } from '@/components/plugin-pane'
 import { ContentFrame } from '@/components/shell/app-shell'
 import type { PageActionItem } from '@/components/shell/page-actions'
 import { useViewOpen } from '@/components/use-view-open'
-import { openGlobalPlugin, restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
+import { restartGlobalPlugin, useGlobalPlugins } from '@/lib/global-plugins'
+import { dropKeptPages, type KeptPage, notePageBroken, notePageParams } from '@/lib/kept-pages'
+import { usePageOpening } from '@/lib/page-opening'
 import { useCachedProjectList } from '@/lib/projects'
 import { rewriteUrl, useNavigations } from '@/lib/router'
 import { withSearch } from '@/lib/routes'
-import { PAGE_OWNER, registerViewHandler } from '@/lib/view-bridge'
+import { registerViewHandler } from '@/lib/view-bridge'
 import { delegateFromView } from '@/lib/view-delegate'
 import { viewParamsOf, viewQuery } from '@/lib/view-open'
 import type { ViewDelivery } from '@/lib/work-panel'
@@ -26,23 +21,32 @@ import { projectLabel } from '../../../shared/project-title'
 import { pluginPageCopy } from '../copy/pages/plugin-page'
 import { useCopy } from '../lib/language'
 
-export function usePageDelivery() {
-  const navigation = useNavigations()
-  const handled = useRef(navigation)
-  const [delivery, setDelivery] = useState<ViewDelivery>(() => ({ params: viewParamsOf(location.search), nonce: 0 }))
-  useLayoutEffect(() => {
-    const params = viewParamsOf(location.search)
-    if (handled.current !== navigation && params) setDelivery((current) => ({ params, nonce: current.nonce + 1 }))
-    handled.current = navigation
-    if (new URLSearchParams(location.search).has(VIEW_PARAMS_QUERY))
-      rewriteUrl(withSearch(location.pathname, location.search, { [VIEW_PARAMS_QUERY]: null }) + location.hash)
-  }, [navigation])
-  return delivery
+function writeViewParams(view: string) {
+  rewriteUrl(withSearch(location.pathname, location.search, { [VIEW_PARAMS_QUERY]: view || null }) + location.hash)
 }
 
-function keepViewParams(params: ViewParams) {
-  const view = viewParamsQuery(params) || null
-  rewriteUrl(withSearch(location.pathname, location.search, { [VIEW_PARAMS_QUERY]: view }) + location.hash)
+export function usePageDelivery(shown = true, kept = '') {
+  const navigation = useNavigations()
+  const handled = useRef(navigation)
+  const wasShown = useRef(shown)
+  const keptRef = useRef(kept)
+  keptRef.current = kept
+  const [delivery, setDelivery] = useState<ViewDelivery>(() => ({ params: viewParamsOf(location.search), nonce: 0 }))
+  useLayoutEffect(() => {
+    const returned = shown && !wasShown.current
+    wasShown.current = shown
+    const opened = handled.current !== navigation
+    handled.current = navigation
+    if (!shown) return
+    if (returned) {
+      writeViewParams(keptRef.current)
+      return
+    }
+    const params = viewParamsOf(location.search)
+    if (opened && params) setDelivery((current) => ({ params, nonce: current.nonce + 1 }))
+    if (new URLSearchParams(location.search).has(VIEW_PARAMS_QUERY)) writeViewParams('')
+  }, [navigation, shown])
+  return delivery
 }
 
 function missingPlugin(name: string | null) {
@@ -54,7 +58,9 @@ function missingPlugin(name: string | null) {
       }
 }
 
-export function PluginPage({ pluginId }: { pluginId: string }) {
+export function PluginPage({ page, shown }: { page: KeptPage; shown: boolean }) {
+  const { key: pageKey, pluginId, projectId, params: keptParams } = page
+  const owner = `page-${pluginId}`
   const copy = useCopy(pluginPageCopy)
 
   const globals = useGlobalPlugins()
@@ -63,25 +69,25 @@ export function PluginPage({ pluginId }: { pluginId: string }) {
   const [actions, setActions] = useState<PageActionItem[]>([])
   const plugin = globals?.find((candidate) => candidate.pluginId === pluginId)
   const status = plugin?.sidebar === 'page' ? plugin : undefined
-  const known = Boolean(status)
-  const [projectId] = useState(() => new URLSearchParams(location.search).get(PLUGIN_PROJECT_QUERY))
-  const delivery = usePageDelivery()
+  const delivery = usePageDelivery(shown, keptParams)
   const project = list?.projects.find((candidate) => candidate.id === projectId)
   const projectName = project ? projectLabel(project) : null
-  useViewOpen(PAGE_OWNER, null, null, globals)
-
-  useEffect(
-    () =>
-      registerViewHandler(PAGE_OWNER, 'delegate', async (params) => {
-        const { result } = await delegateFromView({ parentId: null, projectId }, params)
-        return result
-      }),
-    [projectId],
-  )
+  useViewOpen(shown ? owner : null, null, null, globals)
 
   useEffect(() => {
-    if (known) void openGlobalPlugin(pluginId).catch(() => {})
-  }, [known, pluginId])
+    if (!shown) return
+    return registerViewHandler(owner, 'delegate', async (params) => {
+      const { result } = await delegateFromView({ parentId: null, projectId }, params)
+      return result
+    })
+  }, [owner, projectId, shown])
+
+  const running = status?.state === 'running'
+  useEffect(() => {
+    if (!shown && !running) dropKeptPages((candidate) => candidate.key === pageKey)
+  }, [shown, running, pageKey])
+
+  const opening = usePageOpening(pluginId, status?.state ?? null, shown)
 
   const restart = () => {
     setRestarting(true)
@@ -96,13 +102,20 @@ export function PluginPage({ pluginId }: { pluginId: string }) {
   else
     content = (
       <PluginPane
-        status={status}
+        status={opening ? { ...status, state: 'starting' } : status}
         onRestart={restart}
         restarting={restarting}
         query={viewQuery(projectId, delivery.params)}
+        owner={owner}
         delivery={delivery}
+        shown={shown}
+        onBroken={(broken) => notePageBroken(pageKey, broken)}
         onPageActions={setActions}
-        onViewParams={keepViewParams}
+        onViewParams={(params) => {
+          const view = viewParamsQuery(params)
+          notePageParams(pageKey, view)
+          if (shown) writeViewParams(view)
+        }}
       />
     )
 
@@ -113,7 +126,8 @@ export function PluginPage({ pluginId }: { pluginId: string }) {
     <ContentFrame
       tall
       crumbs={projectName ? [{ label: name }, { label: projectName }] : [{ label: name }]}
-      actions={status?.state === 'running' ? actions : []}
+      actions={running ? actions : []}
+      shown={shown}
     >
       {content}
     </ContentFrame>

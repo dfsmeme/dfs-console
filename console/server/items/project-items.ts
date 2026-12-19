@@ -112,8 +112,9 @@ export class ProjectItems {
 
   async find(
     projectId: string,
-    request: { query: string; kind: string | null; limit: number },
+    request: { query: string; kind: string | null; limit: number; window?: string | null },
   ): Promise<ProjectItemsResponse> {
+    const asks = (window: string) => !request.window || request.window === window
     const project = this.#options.projects.resolve(projectId)
     const kinds: ProjectItemKindInfo[] = []
     const lists: { rank: number; item: ProjectItemInfo }[][] = []
@@ -145,10 +146,13 @@ export class ProjectItems {
         },
       }
     }
-    const files = take(FILES_WINDOW, [FILE_KIND], null)
-    files.add(this.#files.find(projectId, project.dir, files.request))
+    if (asks(FILES_WINDOW)) {
+      const files = take(FILES_WINDOW, [FILE_KIND], null)
+      files.add(this.#files.find(projectId, project.dir, files.request))
+    }
+    const plugins = this.#options.plugins.plugins().filter((plugin) => asks(plugin.manifest.id))
     const asked = await Promise.all(
-      this.#options.plugins.plugins().map(async (plugin) => {
+      plugins.map(async (plugin) => {
         const part = take(plugin.manifest.id, plugin.manifest.items?.kinds ?? [], plugin)
         return {
           plugin,

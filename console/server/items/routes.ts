@@ -27,6 +27,7 @@ export function mountItemsRoutes(app: Hono<AppEnv>, items: ProjectItems) {
     const found = await items.find(c.req.param('id'), {
       query: (c.req.query('q') ?? '').trim().slice(0, ITEM_QUERY_LIMIT),
       kind: c.req.query('kind') || null,
+      window: c.req.query('window') || null,
       limit: Number.isInteger(limit) ? Math.min(Math.max(limit, 0), ITEMS_PAGE) : ITEMS_PAGE,
     })
     return c.json(found satisfies ProjectItemsResponse)

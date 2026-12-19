@@ -9,20 +9,21 @@ import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { ArrowLeft, FileQuestion, Monitor, Music, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { KindBadge } from '@/components/kind-badge'
 import { fetchRemoteAssets, remotePreviewUrl, remoteThumbUrl, requestRemotePreview } from '@/lib/api'
 import { formatBytes, formatDate, formatDuration, formatResolution } from '@/lib/format'
-import { composeInHost } from '@/lib/host'
+import { composeInHost, useHostVisible, useShownInHost } from '@/lib/host'
 import type { AssetKind, RemoteAssetItem, RemoteMachineAssets, RemotePreviewStatus } from '../../../shared/api'
 import { remoteAssetsCopy } from '../copy/library/remote-assets'
 import { MediaPlayer } from './media-player'
-import { notePreview, type RemoteListed, refusedPreview } from './remote-open'
+import { NO_REMOTE, notePreview, type RemoteListed, refusedPreview } from './remote-open'
 
 export const ALL_MACHINES = 'all'
 export const THIS_MACHINE = 'this'
 
 const REFRESH_MS = 60_000
+const SEARCH_WAIT_MS = 250
 
 export interface RemoteWho {
   machine: string
@@ -66,25 +67,39 @@ function MachineName({ who, className }: { who: RemoteWho; className?: string })
 }
 
 export function useRemoteAssets(query: string, kind: AssetKind | null): RemoteListed {
-  const [listed, setListed] = useState<RemoteListed>({ machines: [], query: '', kind: null })
+  const [listed, setListed] = useState(NO_REMOTE)
   const [tick, setTick] = useState(0)
+  const visible = useHostVisible()
+  const shown = useShownInHost()
+  const asked = useRef(false)
   useEffect(() => {
+    if (shown) return
+    asked.current = false
+    setListed((current) => ({ ...current, confirmed: false }))
+  }, [shown])
+  useEffect(() => {
+    if (!visible) return
     const timer = setInterval(() => setTick((value) => value + 1), REFRESH_MS)
     return () => clearInterval(timer)
-  }, [])
+  }, [visible])
   useEffect(() => {
     void tick
+    if (!visible) return
     const controller = new AbortController()
-    const wait = setTimeout(() => {
-      fetchRemoteAssets({ q: query, kind }, controller.signal)
-        .then((reply) => setListed({ machines: reply.machines, query, kind }))
-        .catch(() => {})
-    }, 250)
+    const wait = setTimeout(
+      () => {
+        asked.current = true
+        fetchRemoteAssets({ q: query, kind }, controller.signal)
+          .then((reply) => setListed({ machines: reply.machines, query, kind, confirmed: true }))
+          .catch(() => {})
+      },
+      asked.current ? SEARCH_WAIT_MS : 0,
+    )
     return () => {
       clearTimeout(wait)
       controller.abort()
     }
-  }, [query, kind, tick])
+  }, [query, kind, tick, visible])
   return listed
 }
 

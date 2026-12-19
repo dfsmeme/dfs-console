@@ -137,6 +137,15 @@ afterEach(async () => {
   scratch.remove()
 })
 
+it('只问一个窗口时不碰别的插件', async () => {
+  const ask = (window: string) => items.find('one', { query: '', kind: null, limit: 50, window })
+  expect((await ask('console.files')).kinds.map((kind) => kind.window)).toEqual(['console.files'])
+  expect((await ask('styles')).kinds).toEqual([])
+  expect(seen).toEqual([])
+  expect(new Set((await ask('board')).kinds.map((kind) => kind.window))).toEqual(new Set(['board']))
+  expect(seen).toHaveLength(1)
+})
+
 const find = (query = '', kind: string | null = null, limit = 50) => items.find('one', { query, kind, limit })
 
 describe('项目内容的查找', () => {

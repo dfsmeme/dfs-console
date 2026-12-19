@@ -1,4 +1,11 @@
-import { ASSETS_PLUGIN_ID, type CitationSource, copyOf, STORYBOARD_PLUGIN_ID, sourceKey } from '@dfs/contracts'
+import {
+  ASSETS_PLUGIN_ID,
+  type CitationSource,
+  copyOf,
+  STORYBOARD_PLUGIN_ID,
+  sourceKey,
+  windowPlugin,
+} from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { ConsoleEvent } from '../../../shared/api'
@@ -63,11 +70,13 @@ export function shownKinds(kinds: readonly ProjectItemKindInfo[], selected: stri
   return kinds.filter((kind) => kind.total > 0 || kind.id === selected)
 }
 
+export type ItemsRefresh = 'bookmarks' | 'all' | { window: string }
+
 export function itemsToRefresh(
   event: ConsoleEvent,
   projectId: string,
   running: ReadonlySet<string>,
-): 'bookmarks' | 'all' | null {
+): ItemsRefresh | null {
   switch (event.type) {
     case 'bookmarks':
       return event.projectId === projectId ? 'bookmarks' : null
@@ -76,7 +85,7 @@ export function itemsToRefresh(
     case 'plugin':
       return event.status.state === 'running' &&
         (event.status.projectId === null || event.status.projectId === projectId)
-        ? 'all'
+        ? { window: event.status.pluginId }
         : null
     case 'thread':
       return event.thread.projectId === projectId && event.thread.state === 'idle' && running.has(event.thread.id)
@@ -89,9 +98,40 @@ export function itemsToRefresh(
 
 const path = (projectId: string, rest: string) => `/api/projects/${encodeURIComponent(projectId)}/${rest}`
 
-export function findProjectItems(projectId: string, query: string, kind: string | null, limit = ITEMS_PAGE) {
-  const params = new URLSearchParams({ q: query, limit: String(limit), ...(kind ? { kind } : {}) })
+export function findProjectItems(
+  projectId: string,
+  query: string,
+  kind: string | null,
+  limit = ITEMS_PAGE,
+  window: string | null = null,
+) {
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(limit),
+    ...(kind ? { kind } : {}),
+    ...(window ? { window } : {}),
+  })
   return api<ProjectItemsResponse>(path(projectId, `items?${params}`))
+}
+
+export interface KindsAt {
+  all: number
+  windows: Map<string, number>
+}
+
+export function takeKinds(
+  known: readonly ProjectItemKindInfo[] | null,
+  times: KindsAt,
+  at: number,
+  window: string | null,
+  kinds: readonly ProjectItemKindInfo[],
+) {
+  const newer = (id: string) => at >= Math.max(times.all, times.windows.get(id) ?? 0)
+  const taken = (id: string) => (window === null || window === id) && newer(id)
+  const next = [...(known ?? []).filter((kind) => !taken(kind.window)), ...kinds.filter((kind) => taken(kind.window))]
+  if (window === null) times.all = Math.max(times.all, at)
+  else times.windows.set(window, Math.max(times.windows.get(window) ?? 0, at))
+  return next
 }
 
 interface Project {
@@ -99,9 +139,11 @@ interface Project {
   users: number
   asked: number
   bookmarksAt: number
-  kindsAt: number
+  kindsAt: KindsAt
   timer: ReturnType<typeof setTimeout> | null
+  wantsBookmarks: boolean
   wantsKinds: boolean
+  windows: Set<string>
   saving: boolean
   waiting: Map<string, ((error: string | null) => void)[]>
 }
@@ -119,9 +161,11 @@ function projectOf(projectId: string) {
     users: 0,
     asked: 0,
     bookmarksAt: 0,
-    kindsAt: 0,
+    kindsAt: { all: 0, windows: new Map() },
     timer: null,
+    wantsBookmarks: false,
     wantsKinds: false,
+    windows: new Set(),
     saving: false,
     waiting: new Map(),
   }
@@ -140,27 +184,32 @@ function takeBookmarks(project: Project, at: number, bookmarks: readonly Bookmar
   put(project, { bookmarks })
 }
 
-function refresh(projectId: string, what: 'bookmarks' | 'all') {
+function hasBookmarkIn({ entry }: Project, window: string) {
+  return entry.bookmarks?.some(({ source }) => windowPlugin(source.window) === window) ?? true
+}
+
+function refresh(projectId: string, what: ItemsRefresh) {
   const project = projectOf(projectId)
   if (what === 'all') project.wantsKinds = true
+  if (typeof what === 'string') project.wantsBookmarks = true
+  else {
+    project.windows.add(what.window)
+    project.wantsBookmarks ||= hasBookmarkIn(project, what.window)
+  }
   project.timer ??= setTimeout(() => {
-    project.timer = null
-    const kinds = project.wantsKinds
-    project.wantsKinds = false
+    const { wantsBookmarks, wantsKinds, windows } = project
+    Object.assign(project, { timer: null, wantsBookmarks: false, wantsKinds: false, windows: new Set() })
     const at = ++project.asked
-    api<BookmarksResponse>(path(projectId, 'bookmarks')).then(
-      (res) => takeBookmarks(project, at, res.bookmarks),
-      () => {},
-    )
-    if (!kinds) return
-    findProjectItems(projectId, '', null, 0).then(
-      (res) => {
-        if (at < project.kindsAt) return
-        project.kindsAt = at
-        put(project, { kinds: res.kinds })
-      },
-      () => {},
-    )
+    if (wantsBookmarks)
+      api<BookmarksResponse>(path(projectId, 'bookmarks')).then(
+        (res) => takeBookmarks(project, at, res.bookmarks),
+        () => {},
+      )
+    for (const window of wantsKinds ? [null] : windows)
+      findProjectItems(projectId, '', null, 0, window).then(
+        (res) => put(project, { kinds: takeKinds(project.entry.kinds, project.kindsAt, at, window, res.kinds) }),
+        () => {},
+      )
   }, REFRESH_MS)
 }
 

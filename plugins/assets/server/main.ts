@@ -25,18 +25,11 @@ import { MAINTENANCE_UPLOAD_MS } from '@dfs/contracts/desktop'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
 import { itemsNotice } from '@dfs/plugin-server/items'
-import {
-  isUnder,
-  linkedPackageDir,
-  normalizeBase,
-  splitUrl,
-  storeRootOf,
-  stripBase,
-  viteAllowList,
-} from '@dfs/plugin-server/routing'
+import { isUnder, normalizeBase, splitUrl, stripBase } from '@dfs/plugin-server/routing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
@@ -449,28 +442,17 @@ async function serveAssetFile(req: IncomingMessage, res: ServerResponse, id: str
 }
 
 const httpServer = createServer()
-const hmrGate = createServer()
-const dev = pluginDevEnabled(auth.mode, process.env)
-const vite = dev
-  ? await (await import('vite')).createServer({
-      configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+const devPages = pluginDevEnabled(auth.mode, process.env)
+  ? serveDevPages({
+      tools: () => import('vite'),
+      pluginDir,
+      plugin: 'assets',
       base,
-      appType: 'spa',
-      server: {
-        middlewareMode: true,
-        hmr: { overlay: false },
-        ws: { server: hmrGate },
-        fs: {
-          allow: viteAllowList([
-            pluginDir,
-            storeRootOf(pluginDir),
-            linkedPackageDir(pluginDir, '@dfs/contracts'),
-            linkedPackageDir(pluginDir, '@dfs/ui'),
-          ]),
-        },
-      },
+      cacheDir,
+      bundled: auth.mode === 'hosted',
     })
   : null
+await devPages?.ready()
 const page = getRequestListener(builtPluginPage(base, 'assets', (file) => readFile(path.join(pluginDir, 'dist', file))))
 
 function fail(res: ServerResponse, error: Error) {
@@ -487,7 +469,7 @@ httpServer.on('request', (req, res) => {
     return
   }
   const inner = stripBase(req.url ?? '/', base)
-  if (inner === null) return vite ? vite.middlewares(req, res) : sendText(res, 404, 'not found')
+  if (inner === null) return devPages ? devPages.handle(req, res) : sendText(res, 404, 'not found')
   const { pathname, query } = splitUrl(inner)
   const upload = UPLOAD_ROUTE.exec(pathname)
   if (upload?.[1] && req.method === 'PATCH') {
@@ -519,7 +501,7 @@ httpServer.on('request', (req, res) => {
     handleMcp(req, res)
     return
   }
-  if (vite) vite.middlewares(req, res)
+  if (devPages) devPages.handle(req, res)
   else page(req, res)
 })
 
@@ -529,7 +511,7 @@ httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
     base,
     events: eventSockets,
     hmr: (hmrReq, hmrSocket, hmrHead) => {
-      if (vite) hmrGate.emit('upgrade', hmrReq, hmrSocket, hmrHead)
+      if (devPages) devPages.upgrade(hmrReq, hmrSocket, hmrHead)
       else hmrSocket.destroy()
     },
   }),
@@ -568,7 +550,7 @@ async function shutdown() {
   transcriber.close()
   importer.cancel()
   await Promise.allSettled([derived.close(), collector.close(), importer.whenIdle()])
-  await vite?.close().catch(() => {})
+  await devPages?.close()
   httpServer.close()
   db.close()
   process.exit(0)

@@ -21,9 +21,13 @@ export function EmptyArea({ className, children, ...props }: ComponentProps<'div
   )
 }
 
-export function LoadingArea({ title, ...props }: ComponentProps<'div'> & { title: string }) {
-  const revealed = useRevealed()
-  if (!revealed) return <EmptyArea data-loading-area="waiting" aria-busy="true" {...props} />
+export function LoadingArea({
+  title,
+  revealed,
+  ...props
+}: ComponentProps<'div'> & { title: string; revealed?: boolean }) {
+  const waited = useRevealed()
+  if (!(revealed ?? waited)) return <EmptyArea data-loading-area="waiting" aria-busy="true" {...props} />
   return (
     <EmptyArea data-loading-area="shown" aria-busy="true" {...props}>
       <Empty role="status">

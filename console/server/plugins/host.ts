@@ -238,7 +238,7 @@ export class PluginHost {
       storageTimeoutMs: options.storageTimeoutMs ?? STORAGE_PUSH_TIMEOUT_MS,
       idleMs: options.idleMs ?? IDLE_STOP_MS,
       startTimeoutMs: options.startTimeoutMs ?? 60_000,
-      healthIntervalMs: options.healthIntervalMs ?? 250,
+      healthIntervalMs: options.healthIntervalMs ?? 100,
       stopGraceMs: options.stopGraceMs ?? 3000,
       now: options.now ?? Date.now,
       nodeRuntime: options.nodeRuntime ?? { command: process.execPath, env: {} },

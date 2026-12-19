@@ -14,8 +14,19 @@ import {
 import { Button } from '@dfs/ui/components/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import { Power, Puzzle, RotateCw, TriangleAlert } from 'lucide-react'
-import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { AreaFailure, EmptyArea, LoadingArea } from '@/components/empty-area'
 import { type PageActionItem, pageActionItems } from '@/components/shell/page-actions'
 import { useShell } from '@/components/shell/shell-context'
@@ -35,39 +46,56 @@ import {
 } from '@/lib/view-bridge'
 import { modalDismissMessage, viewModalChange } from '@/lib/view-modal'
 import { pageActionMessage, viewPageActions } from '@/lib/view-page-actions'
+import { VIEW_LOAD_TIMEOUT_MS, VIEW_LOADING, type ViewLook, watchViewLoad } from '@/lib/view-ready'
 import type { ViewDelivery } from '@/lib/work-panel'
 import type { PluginStatus } from '../../../shared/api'
 import { pluginPaneCopy } from '../copy/components/plugin-pane'
 import { useCopy, useLanguage } from '../lib/language'
 
-const VIEW_LOAD_TIMEOUT_MS = 15_000
-const VIEW_CHECK_INTERVAL_MS = 1_000
 const SILENT_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'LINK'])
 
-function viewShowsContent(frame: HTMLIFrameElement | null) {
+function showsContent(body: HTMLElement) {
+  if (body.querySelector('img, svg, canvas, video, iframe')) return true
+  return [...body.children].some((child) => !SILENT_TAGS.has(child.tagName) && child.textContent?.trim())
+}
+
+function lookAtView(frame: HTMLIFrameElement | null): ViewLook {
   try {
-    const body = frame?.contentDocument?.body
-    if (!body) return false
-    if (body.querySelector('img, svg, canvas, video, iframe')) return true
-    return [...body.children].some((child) => !SILENT_TAGS.has(child.tagName) && child.textContent?.trim())
+    const page = frame?.contentDocument
+    if (!page) return frame ? 'blank' : 'pending'
+    if (page.body && showsContent(page.body)) return page.contentType === 'text/html' ? 'content' : 'refused'
+    return page.readyState === 'complete' && page.URL !== 'about:blank' ? 'blank' : 'pending'
   } catch {
-    return false
+    return 'blank'
   }
 }
 
-function useStalledView(frameRef: RefObject<HTMLIFrameElement | null>) {
-  const [stalled, setStalled] = useState(false)
+const browserTimers = {
+  now: () => performance.now(),
+  schedule: (run: () => void, ms: number) => {
+    const timer = setTimeout(run, ms)
+    return () => clearTimeout(timer)
+  },
+}
+
+function useViewLoad(frameRef: RefObject<HTMLIFrameElement | null>) {
+  const [report, setReport] = useState(VIEW_LOADING)
+  const [documents, setDocuments] = useState(0)
   useEffect(() => {
-    const startedAt = Date.now()
-    const timer = setInterval(() => {
-      if (viewShowsContent(frameRef.current)) {
-        setStalled(false)
-        clearInterval(timer)
-      } else if (Date.now() - startedAt >= VIEW_LOAD_TIMEOUT_MS) setStalled(true)
-    }, VIEW_CHECK_INTERVAL_MS)
-    return () => clearInterval(timer)
+    void documents
+    return watchViewLoad({ ...browserTimers, look: () => lookAtView(frameRef.current) }, setReport)
+  }, [frameRef, documents])
+  const watchReload = useCallback(() => {
+    frameRef.current?.contentWindow?.addEventListener(
+      'pagehide',
+      () => {
+        setReport(VIEW_LOADING)
+        setDocuments((count) => count + 1)
+      },
+      { once: true },
+    )
   }, [frameRef])
-  return stalled
+  return { ...report, watchReload }
 }
 
 export interface ViewBarInfo {
@@ -106,6 +134,17 @@ function StalledView({ title, bar, onReload }: { title: string; bar: ViewBarInfo
   )
 }
 
+function LoadingView({ title, bar, starting }: { title: string; bar: ViewBarInfo | null; starting: boolean }) {
+  const revealed = useRevealed()
+  if (!starting && !revealed) return null
+  return (
+    <div className="absolute inset-0 flex flex-col bg-background" data-plugin-loading>
+      <ViewBar bar={bar} />
+      <LoadingArea title={title} revealed={revealed} />
+    </div>
+  )
+}
+
 function PluginView({
   title,
   bar,
@@ -114,6 +153,8 @@ function PluginView({
   source,
   delivery,
   shown,
+  onLoading,
+  onBroken,
   onReload,
   onPageActions,
   onViewParams,
@@ -127,6 +168,8 @@ function PluginView({
   source: string
   delivery: ViewDelivery | null
   shown: boolean | null
+  onLoading: (loading: boolean) => void
+  onBroken?: (broken: boolean) => void
   onReload: () => void
   onPageActions?: (actions: PageActionItem[]) => void
   onViewParams?: (params: ViewParams) => void
@@ -136,7 +179,20 @@ function PluginView({
   const { resolvedTheme } = useTheme()
   const { wide } = useShell()
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const stalled = useStalledView(frameRef)
+  const { load, broken, watchReload } = useViewLoad(frameRef)
+  const painted = useRef(false)
+  if (load === 'ready') painted.current = true
+  const loadingRef = useRef(onLoading)
+  loadingRef.current = onLoading
+  useLayoutEffect(() => loadingRef.current(load === 'loading'), [load])
+  useLayoutEffect(() => () => loadingRef.current(true), [])
+  const brokenRef = useRef(onBroken)
+  brokenRef.current = onBroken
+  useLayoutEffect(() => {
+    if (!broken) return
+    brokenRef.current?.(true)
+    return () => brokenRef.current?.(false)
+  }, [broken])
   const [initialSrc] = useState(src)
   const [mountedNonce] = useState(() => delivery?.nonce ?? 0)
   const loaded = useRef(false)
@@ -213,6 +269,7 @@ function PluginView({
     citation.current?.clear()
     citation.current = null
     loaded.current = true
+    watchReload()
     forgetRefDrags(owner)
     setModal(false)
     pageActionsRef.current?.([])
@@ -304,9 +361,9 @@ function PluginView({
         src={initialSrc}
         allow="fullscreen"
         onLoad={onLoad}
-        className="min-h-0 w-full flex-1 border-0 bg-transparent"
+        className={cn('min-h-0 w-full flex-1 border-0 bg-transparent', !painted.current && 'opacity-0')}
       />
-      {stalled ? <StalledView title={title} bar={bar} onReload={onReload} /> : null}
+      {load === 'stalled' ? <StalledView title={title} bar={bar} onReload={onReload} /> : null}
       {modal ? <ViewModalShade frameRef={frameRef} onDismiss={dismissModal} /> : null}
     </div>
   )
@@ -323,6 +380,7 @@ export function PluginPane({
   delivery = null,
   shown = null,
   bar = null,
+  onBroken,
   onPageActions,
   onViewParams,
   onLeave,
@@ -338,6 +396,7 @@ export function PluginPane({
   delivery?: ViewDelivery | null
   shown?: boolean | null
   bar?: ViewBarInfo | null
+  onBroken?: (broken: boolean) => void
   onPageActions?: (actions: PageActionItem[]) => void
   onViewParams?: (params: ViewParams) => void
   onLeave?: (method: string) => void
@@ -346,6 +405,7 @@ export function PluginPane({
   const copy = useCopy(pluginPaneCopy)
 
   const [reloads, setReloads] = useState(0)
+  const [loading, setLoading] = useState(true)
   if (!status) {
     return (
       <>
@@ -363,31 +423,38 @@ export function PluginPane({
       </>
     )
   }
-  if (status.state === 'running') {
+  if (status.state === 'running' || status.state === 'starting') {
+    const starting = status.state === 'starting'
+    const name = localized(status.name)
     return (
-      <PluginView
-        key={`${viewUrl ?? status.viewUrl}#${reloads}`}
-        title={localized(status.name)}
-        bar={bar}
-        src={(viewUrl ?? status.viewUrl) + query}
-        owner={owner}
-        source={source ?? status.pluginId}
-        delivery={delivery}
-        shown={shown}
-        onReload={() => setReloads((count) => count + 1)}
-        onPageActions={onPageActions}
-        onViewParams={onViewParams}
-        onLeave={onLeave}
-        onSharedBar={onSharedBar}
-      />
-    )
-  }
-  if (status.state === 'starting') {
-    return (
-      <>
-        <ViewBar bar={bar} />
-        <LoadingArea title={copy.startingName(localized(status.name))} />
-      </>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {starting ? null : (
+          <PluginView
+            key={`${viewUrl ?? status.viewUrl}#${reloads}`}
+            title={localized(status.name)}
+            bar={bar}
+            src={(viewUrl ?? status.viewUrl) + query}
+            owner={owner}
+            source={source ?? status.pluginId}
+            delivery={delivery}
+            shown={shown}
+            onLoading={setLoading}
+            onBroken={onBroken}
+            onReload={() => setReloads((count) => count + 1)}
+            onPageActions={onPageActions}
+            onViewParams={onViewParams}
+            onLeave={onLeave}
+            onSharedBar={onSharedBar}
+          />
+        )}
+        {starting || loading ? (
+          <LoadingView
+            title={starting ? copy.startingName(name) : copy.openingName(name)}
+            bar={bar}
+            starting={starting}
+          />
+        ) : null}
+      </div>
     )
   }
   const failed = status.state === 'failed'
