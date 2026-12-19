@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -372,8 +373,16 @@ function registrationCleared(lay: ServerLayout) {
   }
 }
 
+function detachedLeft() {
+  const all = execFileSync('/bin/ps', ['-A', '-ww', '-o', 'args='], { encoding: 'utf8', maxBuffer: 1 << 26 })
+  return all.split('\n').filter((line) => line.includes(root))
+}
+
 describe.skipIf(process.platform === 'win32')('自动续跑', () => {
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await vi.waitFor(() => expect(detachedLeft()).toEqual([]), { timeout: 8000 })
+  })
   it.each(['linux', 'darwin'] as const)('%s 启动命令未取锁时不并发，早退后观察器只接续一次', async (platform) => {
     const lay = { ...layout(), platform }
     const command = waitingCommand(lay, 37)
