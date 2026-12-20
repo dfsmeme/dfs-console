@@ -204,6 +204,7 @@ export interface CodexConnection {
   modelProvider?: string | null
   catalog?: string | null
   process: CodexProcess
+  retiring?: boolean
   rpc: JsonLineRpc
   loaded: Set<string>
   threads: Map<string, CodexSession>
@@ -437,6 +438,7 @@ interface CodexTurn {
   earlyOutput: Map<string, string>
   aborts: Set<AbortController>
   interrupted: boolean
+  waitingForWriter?: boolean
   interrupting?: Promise<void>
   explained?: string
   retryingInput?: boolean
@@ -462,6 +464,7 @@ export class CodexSession implements AgentSession {
     pending?: Deferred<string | null>
   } | null = null
   #conn: CodexConnection | null = null
+  #localWriter?: { id: string; conn: CodexConnection }
   readonly #finished = new Set<string>()
 
   get remote() {
@@ -538,7 +541,16 @@ export class CodexSession implements AgentSession {
     this.#prediction = null
     this.#conn = null
     conn.sessions.delete(this)
-    if (this.#codexThreadId && conn.threads.get(this.#codexThreadId) === this) conn.threads.delete(this.#codexThreadId)
+    const id = this.#codexThreadId
+    if (id && conn.threads.get(id) === this) {
+      if (this.#ctx.codexLocalOnly && !this.remote && conn.modelProvider === 'openai' && conn.loaded.has(id)) {
+        this.#localWriter = { id, conn }
+        void conn.process.exited.then(() => {
+          if (this.#localWriter?.conn === conn) this.#localWriter = undefined
+        })
+      }
+      conn.threads.delete(id)
+    }
   }
 
   detach(conn: CodexConnection) {
@@ -617,6 +629,21 @@ export class CodexSession implements AgentSession {
       this.#conn = conn
       conn.sessions.add(this)
       if (previous && previous !== conn) this.#provider.sweep()
+      const writer = this.#localWriter
+      if (writer && writer.id === this.#codexThreadId && writer.conn.retiring) {
+        if (!turn.interrupted) {
+          turn.waitingForWriter = true
+          await withTimeout(
+            Promise.race([writer.conn.process.exited, turn.done.promise]),
+            REQUEST_TIMEOUT_MS,
+            copyOf(codexCopy).localHistory,
+          )
+          turn.waitingForWriter = false
+        }
+        if (this.#turn !== turn) return
+        if (turn.interrupted) return this.#finish(turn, { status: 'interrupted', reason: null })
+        if (this.#conn !== conn) throw new Error(copyOf(codexCopy).closed)
+      }
       const rpc = conn.rpc
       const threadId = await this.#ensureThread(conn)
       if (this.remote) await this.#clearEnvironments(conn, threadId)
@@ -1330,7 +1357,8 @@ export class CodexSession implements AgentSession {
     if (!turn) return
     turn.interrupted = true
     for (const abort of turn.aborts) abort.abort()
-    if (turn.codexTurnId) await this.#interrupt(turn)
+    if (turn.waitingForWriter) this.#finish(turn, { status: 'interrupted', reason: null })
+    else if (turn.codexTurnId) await this.#interrupt(turn)
   }
 
   connectionLost(detail: string) {
@@ -1884,6 +1912,7 @@ export class CodexProvider implements AgentProvider {
   #retire(conn: CodexConnection) {
     if (this.#connections.get(conn.fingerprint) !== conn) return
     this.#connections.delete(conn.fingerprint)
+    conn.retiring = true
     for (const session of [...conn.sessions]) session.detach(conn)
     conn.process.kill()
   }

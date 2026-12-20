@@ -215,6 +215,7 @@ describe.skipIf(!runnable)('换登录方式后接着用 Codex 会话（0206，�
       return await one.send(method, text)
     } finally {
       await one.close()
+      await Promise.all(exits)
     }
   }
 

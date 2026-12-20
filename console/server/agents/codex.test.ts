@@ -828,6 +828,87 @@ describe('本机 Codex 登录（0127）', () => {
     }
   })
 
+  it.each(['续接', '停止', '换号', '其他写者', '超时'])(
+    '本机换轮只等自己持有原记录的进程退出：%s',
+    async (scenario) => {
+      const { db, managed, config } = setup()
+      managed.select(true)
+      let email = 'user@example.invalid'
+      let locked = scenario === '其他写者'
+      const thread = { id: threadId, modelProvider: 'openai' }
+      const base = responder(threadId, 'turn')
+      const { server, spawn } = fakeCodex((message) => {
+        if (message.method === 'account/read') return { account: { type: 'chatgpt', email } }
+        if (message.method === 'thread/read') return { thread }
+        if (message.method === 'thread/resume' && locked) return new RpcFailure('already has an active writer')
+        if (message.method === 'thread/start' || message.method === 'thread/resume')
+          return { thread, modelProvider: 'openai' }
+        return base(message)
+      })
+      const retiring = deferred()
+      const provider = new CodexProvider({
+        managed,
+        config: () => config,
+        spawn: (executable, env, handlers) => {
+          const process = spawn(executable, env, handlers)
+          return {
+            ...process,
+            kill: () => {
+              retiring.resolve()
+              process.kill()
+            },
+          }
+        },
+      })
+      const { sink, sessions, outcomes } = recordingSink()
+      const session = provider.open({ ...codexContext(sink), codexLocalOnly: true })
+      const beforeSend = vi.fn()
+      const send = (turnId: string) =>
+        session.startTurn({ turnId, model: 'gpt-6-luna', text: turnId, permissionMode: 'supervised', beforeSend })
+      const calls = (name: string) => server.sent.filter((message) => message.method === name)
+      try {
+        await send('first')
+        const exit = server.exit
+        server.notify('turn/completed', { threadId, turn: { id: 'turn', status: 'completed' } })
+        if (scenario === '超时') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        const next = send('second')
+        await retiring.promise
+        expect(calls('thread/resume')).toHaveLength(0)
+        if (scenario === '停止') {
+          await session.stop()
+          await next
+          expect(outcomes.map((o) => o.status)).toEqual(['completed', 'interrupted'])
+          expect(calls('thread/resume')).toHaveLength(0)
+        } else if (scenario === '超时') {
+          const rejected = expect(next).rejects.toThrow(/原 Codex 会话/)
+          await vi.advanceTimersByTimeAsync(20_001)
+          await rejected
+          expect(calls('thread/resume')).toHaveLength(0)
+        } else {
+          if (scenario === '换号') email = 'other@example.invalid'
+          exit?.('')
+          if (scenario === '续接') await next
+          else await expect(next).rejects.toThrow(scenario === '换号' ? /本机/ : /原 Codex 会话/)
+          expect(calls('thread/resume')).toMatchObject([{ params: { threadId } }])
+        }
+        expect(beforeSend).toHaveBeenCalledTimes(scenario === '续接' ? 2 : 1)
+        expect(calls('turn/start')).toHaveLength(scenario === '续接' ? 2 : 1)
+        if (scenario === '其他写者') {
+          locked = false
+          await send('third')
+          expect(calls('thread/resume')).toHaveLength(2)
+          expect(calls('turn/start')).toHaveLength(2)
+          expect(JSON.stringify(calls('turn/start')[1].params)).toContain('third')
+        }
+        expect(sessions).toEqual([threadId])
+      } finally {
+        vi.useRealTimers()
+        await provider.shutdown()
+        db.close()
+      }
+    },
+  )
+
   it('只接续 ID 匹配的私有记录，不覆盖已存在的文件或导入其他会话', async () => {
     const { db, data, managed, config } = setup()
     const day = join('sessions', '2026', '12', '21')

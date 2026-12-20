@@ -12,7 +12,7 @@
     "lint:scripts": "biome check scripts/public scripts/test-tmpdir.ts && node scripts/check-comments.ts scripts/public",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
-    "test": "pnpm -r --if-present test && pnpm test:scripts",
+    "test": "pnpm -r --workspace-concurrency=1 --if-present test && pnpm test:scripts",
     "test:scripts": "node --test scripts/public/*.test.ts",
     "notices": "node console/scripts/third-party.ts --notices THIRD_PARTY_NOTICES.md",
     "export:public": "node scripts/public/export.ts",

@@ -1088,7 +1088,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     'switchZh',
     'switchEn',
   ] as const
-  it.each([
+  it.for([
     ...cases.map((entry) => ({ ...entry, scenario: 'normal' as const })),
     ...withoutPermissionRequest.map((entry) => ({
       ...entry,
@@ -1108,7 +1108,9 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
     })),
   ])(
     '$scenario $mode $language 旧格式=$legacy 共用目录=$shared 请求批准=$permit $runs 只撤各自插件写的文件',
-    async ({ mode, language, legacy, runs, permit, shared, scenario }) => {
+    async ({ mode, language, legacy, runs, permit, shared, scenario }, { onTestFinished, signal }) => {
+      const saved = ambientLanguage()
+      onTestFinished(() => setAmbientLanguage(saved))
       const singleEdit = scenario === 'one' || scenario === 'dataOnly'
       const prompts: { resolve: (value: Fields) => void }[] = []
       const respond = responder(prompts)
@@ -1131,8 +1133,8 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
           throw new Error('unexpected')
         },
       }
-      const saved = ambientLanguage()
       try {
+        signal.throwIfAborted()
         setAmbientLanguage(language)
         const cookie = await pairCookie(c)
         const project = (key: string) => {
@@ -1200,6 +1202,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
         const title = (locale: string) => (locale === 'zh' ? '写入' : 'Write')
         if (display !== language) {
           await until(() => c.agentTools.toolTitle('echo/write') === title(language))
+          signal.throwIfAborted()
           setAmbientLanguage(display)
           c.agentTools.forgetTitles()
           await entries[0].post('tools/list')
@@ -1323,7 +1326,6 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
           expect(await pluginChanged()).toBe(false)
         }
       } finally {
-        setAmbientLanguage(saved)
         await c.close()
       }
     },
