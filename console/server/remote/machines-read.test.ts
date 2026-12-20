@@ -69,7 +69,7 @@ describe('按机器读：同名的机器带指纹分开', () => {
       online: false,
       ok: false,
       sameName: true,
-      error: `连不上 syn-remote · ${B.fingerprint}`,
+      error: `无法连接 syn-remote · ${B.fingerprint}`,
     })
     expect(reply.machines[1]).toMatchObject({ machine: 'peer_C', online: true, ok: true, sameName: true })
     expect(calls).toEqual(['peer_C'])

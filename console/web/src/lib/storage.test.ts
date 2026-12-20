@@ -26,9 +26,9 @@ describe('存储目录的搬动', () => {
   })
 
   it('状态的写法', () => {
-    expect(moveLabel(move)).toBe('正在拷到新目录')
-    expect(moveLabel({ ...move, state: 'done', mode: 'rename' })).toBe('搬完了')
-    expect(moveLabel({ ...move, state: 'failed' })).toBe('没搬成')
+    expect(moveLabel(move)).toBe('正在复制到新目录…')
+    expect(moveLabel({ ...move, state: 'done', mode: 'rename' })).toBe('迁移完成')
+    expect(moveLabel({ ...move, state: 'failed' })).toBe('迁移失败')
     expect(moveRunning({ ...move, state: 'waiting' })).toBe(true)
     expect(moveRunning(move)).toBe(true)
     expect(moveRunning({ ...move, state: 'failed' })).toBe(false)

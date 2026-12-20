@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deviceScan, scanGroups } from './scan'
+import { deviceScan, scanGroups } from './asset-scan'
 import { sourceSelections, storagePreference } from './source-selection'
 
 describe('当前设备预扫', () => {

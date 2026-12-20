@@ -96,7 +96,7 @@ describe('风格库设项目风格（0178）', () => {
     const gone = s.host.styles.get(STYLE_B)
     if (gone) gone.deleted = true
     const brand = await set(s, { main: STYLE_C, freedom: 'balanced', version: (await read(s)).version })
-    expect(brand).toMatchObject({ ok: false, conflict: false, error: '品牌风格不能当主风格' })
+    expect(brand).toMatchObject({ ok: false, conflict: false, error: '品牌风格不能设为主风格' })
     const deleted = await set(s, { main: STYLE_B, freedom: 'balanced', version: (await read(s)).version })
     expect(deleted).toMatchObject({ ok: false, conflict: false, error: '这条风格已删除' })
     expect(s.service.board.style.main).toBeNull()

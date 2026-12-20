@@ -10,7 +10,7 @@ export const threadActionsCopy = bilingual({
     children: (action: string, titles: string) => `子会话正在运行，请先停止再${action}：${titles}`,
     childTitle: (title: string) => `「${title}」`,
     childSeparator: '、',
-    undoing: '项目正在撤销，请稍后再删除',
+    undoing: '项目正在撤销更改，撤销完成后可删除',
   },
   en: {
     threadGone: 'Chat deleted',
@@ -21,6 +21,6 @@ export const threadActionsCopy = bilingual({
     children: (action: string, titles: string) => `Child chats are running. Stop them first to ${action}: ${titles}`,
     childTitle: (title: string) => `"${title}"`,
     childSeparator: ', ',
-    undoing: 'The project is being undone. Try deleting again later',
+    undoing: 'Undo in progress. Wait for it to finish before deleting the project',
   },
 })

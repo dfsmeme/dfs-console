@@ -25,7 +25,7 @@ export const renderViewsCopy = bilingual({
     gone: (out: string | number | null | undefined) => `工程中的 ${out} 已不存在`,
     storeAgain: '重新存入',
     noPreview: '成片无压缩版',
-    watchThere: (machine: string) => `最后一帧的缩略图。成片在 ${machine}，到 ${machine} 本机看`,
+    watchThere: (machine: string) => `最后一帧缩略图。成片保存在 ${machine}，需在该机器上查看`,
     cantPlay: (out: string | number | null | undefined) => `无法播放：工程和素材库中均没有 ${out}`,
     stale: '出片后项目已修改，成片不含最新改动',
     outName: '成片名',
@@ -85,7 +85,7 @@ export const renderViewsCopy = bilingual({
     gone: (out: string | number | null | undefined) => `${out} no longer exists in the project`,
     storeAgain: 'Save again',
     noPreview: 'The video has no compressed version',
-    watchThere: (machine: string) => `Last frame. The video is on ${machine}; watch it there`,
+    watchThere: (machine: string) => `Last frame thumbnail. View the full video on ${machine}`,
     cantPlay: (out: string | number | null | undefined) =>
       `Can't play: ${out} isn't in the project or the asset library`,
     stale: "The project changed after rendering. The video doesn't include the latest changes",

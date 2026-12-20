@@ -706,7 +706,7 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
     const open = vi.spyOn(provider, 'open')
     await grantor.revoke(grantor.view().peers[0].id)
     await until(() => grantee.projects()[0]?.status === 'revoked')
-    await expect(conversations.send(created.id, { text: '再改一下' })).rejects.toThrow('剪辑电脑 已收回这个项目的授权')
+    await expect(conversations.send(created.id, { text: '再改一下' })).rejects.toThrow('剪辑电脑 已收回项目授权')
     await expect(
       conversations.create(remoteId, {
         provider: 'codex',
@@ -837,11 +837,11 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
         const name = version ? 'Codex 0.178.0' : 'Codex'
         setAmbientLanguage('zh')
         expect(await remoteThreads.ready('codex')).toBe(
-          `${name} 没通过远程会话的自检，远程项目的会话先停用（本机会话照常）：probe failed`,
+          `${name} 未通过远程会话自检，已停用远程项目会话（本机会话不受影响）：probe failed`,
         )
         setAmbientLanguage('en')
         expect(await remoteThreads.ready('codex')).toBe(
-          `${name} failed the remote session self-check, so remote project sessions are off (local sessions work as usual): probe failed`,
+          `${name} failed the remote chat self-check. Remote project chats are disabled. Local chats are unaffected: probe failed`,
         )
       }
     } finally {
@@ -905,9 +905,10 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
     await remoteThreads.selfCheck(true)
     await expect(conversations.send(created.id, { text: '再读一次' })).rejects.toThrow('多了会读本机文件的工具')
     const turns = conversations.store.turnIds(created.id).length
-    conversations.queue(created.id, '编排投的信', { kind: 'owner' } as never)
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    expect(conversations.state(created.id)).toBe('idle')
+    const check = vi.spyOn(remoteThreads, 'selfCheck')
+    expect(conversations.queue(created.id, '编排投的信', { threadId: 'thr_owner', title: '负责人' })).toBe('turn')
+    await until(() => conversations.state(created.id) === 'idle')
+    expect(check).toHaveBeenCalled()
     expect(conversations.store.turnIds(created.id)).toHaveLength(turns)
     selfCheckOk = true
     remotePlatform = process.platform === 'darwin' ? 'aix' : 'darwin'

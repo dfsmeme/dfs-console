@@ -7,12 +7,31 @@ import type {
   RemoteScope,
   RemoteView,
 } from '../../../shared/api'
-import { api } from './api'
+import { ApiError, api } from './api'
 import { subscribeConsoleEvents } from './events'
 
-export function useRemote() {
+export function transientRemoteError(reason: unknown) {
+  return reason instanceof ApiError && (reason.status === 0 || reason.status >= 500)
+}
+
+export function checkWhenVisible(check: () => void, delay: number) {
+  const cancel = () => {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', run)
+  }
+  const run = () => {
+    if (document.hidden) return
+    cancel()
+    check()
+  }
+  const timer = setTimeout(run, delay)
+  document.addEventListener('visibilitychange', run)
+  return cancel
+}
+
+export function useRemote({ retry = false } = {}) {
   const [view, setView] = useState<RemoteView | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   const [recovering, setRecovering] = useState(false)
   const latest = useRef(0)
   const reload = useCallback(() => {
@@ -25,7 +44,7 @@ export function useRemote() {
         setError(null)
       })
       .catch((e: Error) => {
-        if (request === latest.current) setError(e.message)
+        if (request === latest.current) setError(e)
       })
   }, [])
   useEffect(() => {
@@ -44,7 +63,14 @@ export function useRemote() {
       },
     })
   }, [reload])
-  return { view, error, reload, recovering }
+  useEffect(() => {
+    if (!retry || !transientRemoteError(error)) return
+    const failed = latest.current
+    return checkWhenVisible(() => {
+      if (failed === latest.current) reload()
+    }, 2500)
+  }, [retry, error, reload])
+  return { view, error: error?.message ?? null, reload, recovering }
 }
 
 export const createInvite = () => api<RemoteInviteResponse>('/api/remote/invites', { method: 'POST' })

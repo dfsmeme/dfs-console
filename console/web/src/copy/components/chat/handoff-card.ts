@@ -12,9 +12,9 @@ export const handoffCardCopy = bilingual({
     framePrefix: '第',
     frameSuffix: '帧 ·',
     components: '组件',
-    removeCard: '删除卡片',
+    removeCard: '移除卡片',
     cardLabel: (title: string | number | null | undefined) => `交接卡片：${title}`,
-    removeCardOf: (title: string | number | null | undefined) => `删除卡片：${title}`,
+    removeCardOf: (title: string | number | null | undefined) => `移除卡片：${title}`,
     viewLarge: (label: string | number | null | undefined) => `查看大图：${label}`,
   },
   en: {

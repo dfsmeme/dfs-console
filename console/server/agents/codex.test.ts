@@ -250,63 +250,69 @@ describe('Codex 适配器（录下来的一轮）', () => {
     await provider.shutdown()
   })
 
-  it('预测只接本轮成功的更新，跳过或失败不采样，方法不存在才在同一连接降级', async () => {
+  it('原轮只采样一次，换轮和登录变化时取消，旧进程明确不支持后不再尝试', async () => {
     let source = 'first'
+    const late = deferred<Fields>()
     const fake = fakeCodex((message) => {
-      if (message.method === 'thread/prediction/request' && source === 'old')
-        return new RpcFailure('not implemented', -32601)
-      if (message.method === 'thread/prediction/request' && source === 'failed') return new RpcFailure('unavailable')
-      if (message.method === 'thread/sample')
-        return source === 'old' ? { sourceTurnId: source, text: '拆分镜' } : new RpcFailure('missing', -32601)
-      return responder('native', source)(message)
+      if (message.method !== 'thread/sample') return responder('native', source)(message)
+      if (source === 'pending' || source === 'switch') return late.promise
+      if (source === 'failed') return new RpcFailure('unavailable')
+      if (source === 'missing') return new RpcFailure('not implemented', -32601)
+      return { sourceTurnId: source === 'stale' ? 'first' : source, text: source === 'empty' ? null : '拆分镜' }
     })
     const auth = new CodexAuth({ secrets: new SecretStore(join(bin.dir, 'secrets')) })
     auth.setApiKey('fixture')
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn, auth })
-    const session = provider.open(codexContext(recordingSink().sink))
+    const predictionInvalidated = vi.fn()
+    const session = provider.open(codexContext({ ...recordingSink().sink, predictionInvalidated }))
+    const samples = () => fake.server.sent.filter((m) => m.method === 'thread/sample')
     const run = async (id: string) => {
       source = id
       await session.startTurn({ turnId: id, text: '整理口播', model: 'gpt-6-luna', permissionMode: 'supervised' })
       fake.server.notify('turn/completed', { threadId: 'native', turn: { id, status: 'completed' } })
-      const result = session.predict?.(id, () => true)
-      if (id === 'first' || id === 'empty') {
-        for (const sourceTurnId of ['stale', id])
-          fake.server.notify('thread/prediction/updated', {
-            threadId: 'native',
-            sourceTurnId,
-            result: { type: 'completed', text: sourceTurnId === 'empty' ? null : sourceTurnId },
-          })
-      }
-      return result
+      return session.predict?.(id, () => true)
     }
-    expect(await run('first')).toBe('first')
-    expect(session.predictionCurrent?.('first')).toBe(true)
+    expect(await run('first')).toBe('拆分镜')
+    expect(samples()[0].params).toMatchObject({
+      threadId: 'native',
+      expectedTurnId: 'first',
+      disableMcp: true,
+      interruptOnCancel: true,
+      effort: 'low',
+      threadSource: 'composer_predictions',
+      turnTrigger: 'composer_predictions',
+      responsesapiClientMetadata: { generation_trigger: 'composer_prediction' },
+      prompt: expect.stringContaining('NO_PREDICTION'),
+    })
     auth.setApiKey('changed')
     expect(session.predictionCurrent?.('first')).toBe(false)
     expect(await session.predict?.('first', () => true)).toBeNull()
     auth.setApiKey('fixture')
-    const late = run('pending')
-    await until(() =>
-      fake.server.sent.some(
-        (message) =>
-          message.method === 'thread/prediction/request' && (message.params as Fields).sourceTurnId === 'pending',
-      ),
-    )
+    const pending = run('pending')
+    await until(() => samples().length === 2)
     expect(await run('empty')).toBeNull()
-    expect(await late).toBeNull()
-    expect(await run('failed')).toBeNull()
-    expect(await run('old')).toBe('拆分镜')
-    expect(await run('missing')).toBeNull()
-    expect(await run('skip')).toBeNull()
-    provider.disconnect()
-    expect(await session.predict?.('skip', () => true)).toBeNull()
+    expect(await pending).toBeNull()
+    const switching = run('switch')
+    await until(() => samples().length === 4)
+    provider.disconnect('remote')
+    expect(await switching).toBeNull()
+    expect(predictionInvalidated).toHaveBeenLastCalledWith('switch')
+    expect(fake.server.sent.filter((m) => m.method === 'thread/sample/cancel').map((m) => m.params)).toEqual([
+      { requestId: samples()[1].id },
+      { requestId: samples()[3].id },
+    ])
+    late.resolve({ sourceTurnId: 'switch', text: '旧账号的建议' })
+    for (const id of ['failed', 'stale', 'missing', 'skip']) expect(await run(id)).toBeNull()
+    expect(samples().map((m) => (m.params as Fields).expectedTurnId)).toEqual([
+      'first',
+      'pending',
+      'empty',
+      'switch',
+      'failed',
+      'stale',
+      'missing',
+    ])
     expect(fake.server.spawns).toBe(1)
-    expect(fake.server.sent.filter((m) => m.method === 'thread/prediction/request')).toHaveLength(5)
-    expect(fake.server.sent.filter((m) => m.method === 'thread/sample').map((m) => m.params)).toEqual(
-      ['old', 'missing'].map((expectedTurnId) =>
-        expect.objectContaining({ threadId: 'native', expectedTurnId, disableMcp: true }),
-      ),
-    )
     await provider.shutdown()
   })
 
@@ -2130,7 +2136,7 @@ describe('Codex 启动等回填（0163）', () => {
     expect(changes).toBeGreaterThan(0)
     release()
     await turn
-    expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ text: 'Codex 准备好了' })
+    expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ text: 'Codex 已就绪' })
     expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(true)
     expect(recorded.outcomes).toEqual([])
     expect(fake.server.spawns).toBe(1)
@@ -2217,24 +2223,24 @@ describe('Codex 启动等回填（0163）', () => {
       .startTurn({ turnId: 'turn_1', text: 'hi', model: 'gpt-6-luna', permissionMode: 'full-access' })
       .catch((e) => e)
     expect(error.failure).toMatchObject({ kind: 'startup', retryable: false })
-    expect(error.failure.reason).toContain('另一个 Codex 进程在整理本机会话记录')
+    expect(error.failure.reason).toContain('另一个 Codex 进程正在整理本机会话记录')
     expect(error.message).toContain('timed out waiting for state db backfill')
     expect(recorded.items.get('notice:turn_1:preparing')).toMatchObject({ text: 'Codex 准备中' })
     const status = await provider.status()
-    expect(status.problem).toContain('另一个 Codex 进程在整理本机会话记录')
+    expect(status.problem).toContain('另一个 Codex 进程正在整理本机会话记录')
     await provider.shutdown()
   })
 
   it('按 stderr 认出常见原因', () => {
-    expect(codexStartupFailure('exited', 'Error: database is locked').failure.reason).toContain('占着')
+    expect(codexStartupFailure('exited', 'Error: database is locked').failure.reason).toContain('占用')
     expect(
       codexStartupFailure('exited', 'Codex detected a damaged local database, moved it into a backup folder').failure
         .reason,
     ).toContain('损坏')
-    expect(codexStartupFailure('quiet', 'WARNING: x').failure.reason).toContain('60 秒没有动静')
+    expect(codexStartupFailure('quiet', 'WARNING: x').failure.reason).toContain('60 秒无响应')
     expect(codexStartupFailure('tooLong', '').failure.reason).toContain('10 分钟')
     expect(codexStartupFailure('exited', 'boom').error).toBe(
-      'Codex 启动时退出了：点“重新检查”重试，还不行看详情里的报错\nboom',
+      'Codex 在启动时退出。选择“重新检查”重试，若仍无法启动，查看错误详情\nboom',
     )
   })
 })
@@ -2560,7 +2566,7 @@ describe('远程项目的会话（0206）', () => {
       expect(methods).toEqual(['turn/start'])
       const items = conversations.store.threadItems(id)
       expect(items.filter(({ item }) => item.type === 'user')).toEqual(delivered)
-      const reason = '本机执行环境没能关掉'
+      const reason = '无法关闭 Codex 会话的本机执行环境'
       const last = conversations.store.lastTurn(id)
       if (stopped) {
         expect(last).toMatchObject({ outcome: 'failed', error: 'overloaded', failure: { kind: 'server' } })
@@ -2678,8 +2684,8 @@ describe('远程项目的会话（0206）', () => {
 
   it('没有工作台认证源时不回退到进程环境或原生登录', async () => {
     const provider = new CodexProvider({ env: { PATH: bin.dir, OPENAI_API_KEY: 'ambient' } })
-    expect(provider.remoteLoginProblem()).toContain('工作台里的 Codex 登录')
-    await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('工作台里的 Codex 登录')
+    expect(provider.remoteLoginProblem()).toContain('工作台的 Codex 登录')
+    await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('工作台的 Codex 登录')
     expect(provider.connections).toHaveLength(0)
     await provider.shutdown()
   })
@@ -2912,7 +2918,9 @@ describe('远程项目的会话（0206）', () => {
     '远程读回失败、工作目录不符或响应缺失写明原因',
     async (reply) => {
       const { fake, provider } = remoteProvider(() => reply)
-      await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow('读不到 Codex 会话的执行环境')
+      await expect(open(provider, recordingSink().sink).startTurn(turn)).rejects.toThrow(
+        '无法读取 Codex 会话的执行环境',
+      )
       expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
       await provider.shutdown()
     },
@@ -2955,7 +2963,7 @@ describe('远程项目的会话（0206）', () => {
     const { fake, provider } = remoteProvider([{ environmentId: 'local' }])
     const recorded = recordingSink()
     const session = open(provider, recorded.sink)
-    await expect(session.startTurn(turn)).rejects.toThrow('本机执行环境没能关掉')
+    await expect(session.startTurn(turn)).rejects.toThrow('无法关闭 Codex 会话的本机执行环境')
     expect(fake.server.sent.some((message) => message.method === 'turn/start')).toBe(false)
   })
 

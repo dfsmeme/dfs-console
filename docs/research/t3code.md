@@ -89,4 +89,4 @@ agent 写的网页（HTML 文件、对话里的可视化、MCP App）放在 `san
 
 ## 下一句建议（0227）
 
-2026-12-21 对照只读参考 7e868f302 的 CodexAdapterV2 和 ClaudeAdapterV2。前者按原会话和 expectedTurnId 调 thread/sample，后者在 result 后继续接 prompt_suggestion。工作台优先试官方预测接口，两家都要主动开启。ACP 草案中的 prompt_suggestions_update 不能证明本机 agy 会发；现有起标题用的 session/prompt 也不能保证关掉内置工具。Pi 另起无工具进程仍需新的模型请求。两家先用本地提取。
+2026-12-21 对照只读参考 7e868f302 的 CodexAdapterV2 和 ClaudeAdapterV2。前者按原会话和 expectedTurnId 调 thread/sample，后者在 result 后继续接 prompt_suggestion。对照 Orca f0319834 的 Codex 输入框建议，工作台同样按需在原会话采样，换轮时按请求编号取消，明确不支持时在该连接上停用。Codex 和 Claude 的建议都要主动开启。ACP 草案中的 prompt_suggestions_update 不能证明本机 agy 会发；现有起标题用的 session/prompt 也不能保证关掉内置工具。Pi 另起无工具进程仍需新的模型请求。两家先用本地提取。

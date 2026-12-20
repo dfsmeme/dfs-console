@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const fileActionsCopy = bilingual({
   zh: {
     badRequest: '请求格式不正确',
-    unknown: '没有这个菜单项',
-    notReady: (name: string) => `“${name}”没有回应，稍后再试`,
+    unknown: '菜单项不存在',
+    notReady: (name: string) => `“${name}”未响应，稍后重试`,
   },
   en: {
     badRequest: 'Invalid request',

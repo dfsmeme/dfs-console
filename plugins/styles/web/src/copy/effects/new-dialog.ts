@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const newEffectCopy = bilingual({
   zh: {
-    tooBig: (_000_000: string | number | null | undefined) => `原件加起来最大 ${_000_000} MB`,
+    tooBig: (_000_000: string | number | null | undefined) => `原件总大小不能超过 ${_000_000} MB`,
     tooManyLinks: (EFFECT_LINKS_LIMIT: string | number | null | undefined) => `链接最多 ${EFFECT_LINKS_LIMIT} 条`,
-    badLink: '链接要以 http:// 或 https:// 开头，一行一条',
+    badLink: '链接需以 http:// 或 https:// 开头，一行一条',
     tooLong: (EFFECT_PASTED_LIMIT: string | number | null | undefined) => `粘贴文字最多 ${EFFECT_PASTED_LIMIT} 字`,
     needOne: '至少提供一项：链接、文字、文件或文件夹',
     fileError: (name: string | number | null | undefined, error: string | number | null | undefined) =>
@@ -17,12 +17,12 @@ export const newEffectCopy = bilingual({
     name: '名字',
     links: '链接',
     linksPlaceholder: 'https://…（一行一条）',
-    pasted: '贴的文字',
+    pasted: '粘贴的文字',
     pastedPlaceholder: '提示词、代码片段或说明',
     files: '文件',
-    removeFile: (name: string | number | null | undefined) => `去掉 ${name}`,
+    removeFile: (name: string | number | null | undefined) => `移除 ${name}`,
     addFiles: '添加文件',
-    filesHint: '录屏、GIF、HTML、JS、CSS、截图，或打成 zip',
+    filesHint: '录屏、GIF、HTML、JS、CSS、截图，或 zip 压缩包',
     folder: '文件夹',
     folderPlaceholder: '~/效果/卡片翻页',
     open: '打开',

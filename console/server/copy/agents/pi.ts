@@ -5,9 +5,9 @@ export const piCopy = bilingual({
     notInstalled: '本机未安装 pi：按 Pi 的说明安装（https://pi.dev），再在终端中运行 pi，用 /login 登录',
     noModels: 'Pi 没有可用的模型：在终端中运行 pi，用 /login 登录，登录后点"重新检查"',
     settingsChanged: 'Pi 的设置已更改，从本轮起按新设置重新开启会话',
-    sessionMissing: '找不到 Pi 的会话文件，从本轮起开新的会话',
+    sessionMissing: '未找到 Pi 会话文件，从本轮起启动新会话',
     badCommand: (command: string | number | null | undefined) =>
-      `找不到设置里的可执行文件 ${command}或无法执行：请在设置中改为本机安装的 pi`,
+      `设置中的可执行文件 ${command} 不存在或无法执行，需改为本机安装的 pi`,
     tooOld: (
       version: string | number | null | undefined,
       piMinVersion: string | number | null | undefined,
@@ -32,7 +32,7 @@ export const piCopy = bilingual({
       `${extensionPath}：${value}`,
     notStopped: 'pi 未停止',
     listSeparator: '、',
-    checkFailed: '检查 Pi 状态失败，请点“重新检查”重试',
+    checkFailed: '检查 Pi 状态失败，选择“重新检查”重试',
   },
   en: {
     notInstalled:

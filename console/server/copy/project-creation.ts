@@ -13,7 +13,7 @@ export const projectCreationCopy = bilingual({
     noLeftovers: '未留下文件，排除问题后可重新新建',
     writeFailed: '写入项目文件失败',
     badRetryDir: '要重试的项目目录名无效',
-    creating: (shown: string | number | null | undefined) => `${shown} 正在新建`,
+    creating: (shown: string | number | null | undefined) => `${shown} 正在新建，请稍后重试以确认结果`,
     alreadyListed: (shown: string | number | null | undefined) => `${shown} 已新建并在项目列表中`,
     notRetryable: (shown: string | number | null | undefined) => `${shown} 不是未完成的新建项目，无法重试，请检查目录`,
     committed: (shown: string | number | null | undefined) => `${shown} 已提交，无需重试，请在"添加项目"中添加`,
@@ -40,7 +40,8 @@ export const projectCreationCopy = bilingual({
     noLeftovers: 'No files were left. Fix the problem and create it again',
     writeFailed: 'Failed to write the project file',
     badRetryDir: 'Invalid project folder name to retry',
-    creating: (shown: string | number | null | undefined) => `${shown} is being created`,
+    creating: (shown: string | number | null | undefined) =>
+      `${shown} is being created. Retry later to check the result`,
     alreadyListed: (shown: string | number | null | undefined) => `${shown} is already created and in the project list`,
     notRetryable: (shown: string | number | null | undefined) =>
       `${shown} is not an unfinished new project, so it can't be retried. Check the folder`,

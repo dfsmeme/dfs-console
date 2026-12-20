@@ -29,7 +29,7 @@ export const statusCopy = bilingual({
     browserCache: (bytes: string | number | null | undefined, maxBytes: string | number | null | undefined) =>
       `本浏览器已缓存 ${bytes}，上限 ${maxBytes}`,
     caching: (downloading: string | number | null | undefined) => `正在缓存：${downloading}`,
-    onDemand: (count: number) => `${count} 个长素材只用了一小段，按需读取，不存本地`,
+    onDemand: (count: number) => `${count} 个长素材仅使用短片段，按需读取，不在本机缓存`,
     notPersistent: '浏览器未授予持久存储，空间不足时可能被清除',
     local: (stored: string | number | null | undefined, total: string | number | null | undefined) =>
       `本地 ${stored}/${total}`,
@@ -103,7 +103,7 @@ export const statusCopy = bilingual({
       `This browser has cached ${bytes}, limit ${maxBytes}`,
     caching: (downloading: string | number | null | undefined) => `Caching: ${downloading}`,
     onDemand: (count: number) =>
-      `${count} long ${count === 1 ? 'asset uses' : 'assets use'} only a short part, read on demand, not stored locally`,
+      `Short excerpts from ${count} long ${count === 1 ? 'asset' : 'assets'} are loaded on demand without local caching`,
     notPersistent: "The browser didn't grant persistent storage. The cache may be cleared when space runs low",
     local: (stored: string | number | null | undefined, total: string | number | null | undefined) =>
       `Local ${stored}/${total}`,

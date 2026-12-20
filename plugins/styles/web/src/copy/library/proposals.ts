@@ -7,7 +7,7 @@ export const proposalsCopy = bilingual({
     chat: '会话',
     open: '「',
     close: '」',
-    edited: '（改过字）',
+    edited: '（已修改文字）',
     dotOpen: '·「',
     reason: '说明',
     editedText: '改成的字',

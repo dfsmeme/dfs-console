@@ -168,8 +168,8 @@ describe('分清失败的种类', () => {
       kind: 'bad-content',
       reason: '不是 JSON',
     })
-    expect(await failureOf(signed({ message: 'hi' }))).toMatchObject({ kind: 'bad-content', reason: 'schema 不对' })
-    expect(await failureOf(ok({ version: 'latest' }))).toMatchObject({ kind: 'bad-content', reason: 'version 不对' })
+    expect(await failureOf(signed({ message: 'hi' }))).toMatchObject({ kind: 'bad-content', reason: 'schema 无效' })
+    expect(await failureOf(ok({ version: 'latest' }))).toMatchObject({ kind: 'bad-content', reason: 'version 无效' })
     expect(await failureOf(() => new Response('{"message":"Not Found"}'))).toMatchObject({
       kind: 'bad-content',
       reason: '不是版本清单',
@@ -384,7 +384,7 @@ describe('主动提醒', () => {
     await advance(13 * HOUR)
     await updater.check({ manual: true })
     expect(updater.state.check).toMatchObject({ failures: 4, attention: 'failing' })
-    expect(updateMenuLabel({ ...updater.state, release: null, status: 'idle' })).toBe('3 天没能检查更新…')
+    expect(updateMenuLabel({ ...updater.state, release: null, status: 'idle' })).toBe('连续 3 天未能检查更新…')
     reply = ok()
     await advance(5 * MINUTE)
     await updater.check({ manual: true })

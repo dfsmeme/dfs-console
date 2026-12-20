@@ -1,0 +1,38 @@
+import { bilingual } from '@dfs/contracts'
+
+export const projectAssetsCopy = bilingual({
+  zh: {
+    drop: '拖入素材文件夹',
+    create: '松开以新建项目',
+    library: '从素材库选择',
+    search: '搜索文件夹或素材',
+    more: '显示更多',
+    none: '没有匹配项',
+    remove: '移除',
+    clear: '移除拖入的素材',
+    following: '跟踪补拍',
+    linking: '正在关联素材',
+    failed: '项目已创建，素材关联未完成。重试或稍后在素材库中添加',
+    changed: '无法确认所选范围，在素材库中核对后重试',
+    reading: '正在读取文件夹…',
+    done: '收起',
+    started: '已提交添加任务，可在素材库查看进度',
+  },
+  en: {
+    drop: 'Drop media folders here',
+    create: 'Drop to create a project',
+    library: 'Choose from library',
+    search: 'Search folders or assets',
+    more: 'Show more',
+    none: 'No matches',
+    remove: 'Remove',
+    clear: 'Remove dropped files',
+    following: 'Track new files',
+    linking: 'Linking assets',
+    failed: 'Project created. Linking incomplete. Retry or add assets later in the library',
+    changed: "Couldn't verify the selection. Check the asset library and try again",
+    reading: 'Reading folders…',
+    done: 'Collapse',
+    started: 'Import submitted. Check progress in the asset library',
+  },
+})

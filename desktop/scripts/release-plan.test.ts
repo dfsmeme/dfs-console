@@ -154,7 +154,7 @@ describe('发版：签清单、回读、发布、烟测', () => {
     writeFileSync(file, JSON.stringify({ ...envelope, payload: Buffer.from(payload).toString('base64') }))
     expect(() =>
       publishRelease({ store: localStore(root), tag: 'v0.6.0', feed: FEED, trusted: TRUSTED, now: NOW.getTime(), log }),
-    ).toThrow('签名验不过')
+    ).toThrow('签名验证未通过')
     const meta = JSON.parse(readFileSync(join(root, 'v0.6.0.json'), 'utf8')) as { draft: boolean }
     expect(meta.draft).toBe(true)
   })

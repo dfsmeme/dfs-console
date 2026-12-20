@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const startDialogCopy = bilingual({
   zh: {
-    noProject: '没有项目：在剪辑里指定项目目录后再出片',
+    noProject: '未指定项目，需在剪辑中指定项目目录后再出片',
     failed: (text: string | number | null | undefined) => `出片失败：${text}`,
     original: '原样',
     shortSide: (value: string | number | null | undefined) => `短边 ${value}`,

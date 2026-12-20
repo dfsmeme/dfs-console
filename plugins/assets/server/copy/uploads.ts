@@ -17,8 +17,8 @@ export const uploadsCopy = bilingual({
     noItems: '没有要上传的文件',
     tooManyItems: (limit: number) => `一次最多登记 ${limit} 个文件`,
     noBatch: '这一批上传不存在，可能已取消',
-    badTarget: '上传的去处无效',
-    hashMismatch: '传上去的内容和本机文件对不上',
+    badTarget: '上传目标无效',
+    hashMismatch: '上传内容与本机文件不一致',
   },
   en: {
     uploadGone: "The upload record doesn't exist and may have been abandoned. Choose the file again to upload",

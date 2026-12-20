@@ -27,10 +27,10 @@ describe('整理记录的写法', () => {
   })
 
   it('恢复原样按加、去、改说清楚会怎样', () => {
-    expect(revertSummary(entry('edit', 'run.ps1', 'run.ps1'))).toBe('「run.ps1」换回原件')
-    expect(revertSummary(entry('edit', 'docs/01.md', '01.md'))).toBe('去掉「docs/01.md」，放回原件「01.md」')
-    expect(revertSummary(entry('remove', null, '合订版.md'))).toBe('把原件「合订版.md」放回资料')
-    expect(revertSummary(entry('add', 'LINUX.md', null))).toBe('从资料里去掉「LINUX.md」')
+    expect(revertSummary(entry('edit', 'run.ps1', 'run.ps1'))).toBe('将「run.ps1」恢复为原件')
+    expect(revertSummary(entry('edit', 'docs/01.md', '01.md'))).toBe('移除「docs/01.md」，恢复原件「01.md」')
+    expect(revertSummary(entry('remove', null, '合订版.md'))).toBe('将原件「合订版.md」恢复到资料中')
+    expect(revertSummary(entry('add', 'LINUX.md', null))).toBe('从资料中移除「LINUX.md」')
   })
 
   it('负责人上次恢复过、新原件里又变了的写出几处请负责人看，单独成组；恢复过没再改的列出来', () => {
@@ -48,7 +48,7 @@ describe('整理记录的写法', () => {
           { path: 'LINUX.md', blob: null },
         ],
       }),
-    ).toBe('负责人恢复过原样的：00_索引.md、LINUX.md；导入新版本时原件没变就不再改')
+    ).toBe('负责人已恢复原样：00_索引.md、LINUX.md。导入新版本时，原件未变的文件保持原样')
     expect(heldSummary({ restored: [] })).toBeNull()
   })
 
@@ -64,7 +64,7 @@ describe('整理记录的写法', () => {
         dropped: [{ kind: 'edit', path: 'd.ps1', original: 'd.ps1', reason: '路径', why: '新原件没有了' }],
         restored: [],
       }),
-    ).toBe('照第 2 版的整理重做：沿用 2 处，新加 1 处，不再需要 1 处')
+    ).toBe('按第 2 版重新整理：沿用 2 处，新增 1 处，不再需要 1 处')
   })
 })
 

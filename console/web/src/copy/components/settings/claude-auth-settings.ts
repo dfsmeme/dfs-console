@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const claudeAuthSettingsCopy = bilingual({
   zh: {
     optional: (label: string | number | null | undefined) => `${label}（可空）`,
-    savedReplace: '已保存，填新的值替换',
+    savedReplace: '已保存，输入新值替换',
     deleteSaved: (label: string | number | null | undefined) => `删除保存的${label}`,
     signIn: '登录',
   },

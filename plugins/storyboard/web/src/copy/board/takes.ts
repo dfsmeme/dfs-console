@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const takesCopy = bilingual({
   zh: {
-    noTakes: '还没有录音段',
+    noTakes: '暂无录音段',
     stopName: (code: string, line: number) => `${code} · 第 ${line} 句`,
     lineTake: (value: string | number | null | undefined, take: string | number | null | undefined) =>
       `第 ${value} 句的录音段 ${take}：`,
@@ -11,7 +11,7 @@ export const takesCopy = bilingual({
     listenBoard: '试听口播 · 整份',
     listenPanels: (codes: string) => `试听口播 · ${codes}`,
     panelLine: (code: string | null, line: number) => `${code === null ? '' : `${code} `}第 ${line} 句`,
-    skipped: (names: string) => `${names}还没有录音段，跳过`,
+    skipped: (names: string) => `${names}无录音段，已跳过`,
   },
   en: {
     noTakes: 'No take yet',
@@ -23,6 +23,6 @@ export const takesCopy = bilingual({
     listenBoard: 'Play voiceover · whole storyboard',
     listenPanels: (codes: string) => `Play voiceover · ${codes}`,
     panelLine: (code: string | null, line: number) => `${code === null ? '' : `${code} `}line ${line}`,
-    skipped: (names: string) => `${names}: no take yet, skipped`,
+    skipped: (names: string) => `Skipped ${names}: no take available`,
   },
 })

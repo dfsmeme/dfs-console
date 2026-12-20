@@ -11,7 +11,7 @@ export const browseCopy = bilingual({
     strip: '镜头带',
     undo: '撤销',
     selectAll: '全选镜头',
-    noPanel: '没落进分镜',
+    noPanel: '未关联分镜',
     directoryItem: (name: string, n: number) => (name ? `${name} · ${n} 个` : `${n} 个镜头`),
     edit: '编辑镜头',
     panels: '对应分镜',
@@ -19,7 +19,7 @@ export const browseCopy = bilingual({
     selectedItems: (n: number) => `已选 ${n} 项`,
     linkedTo: (what: string) => `${what} 对应的分镜`,
     count: (n: number) => `${n} 个`,
-    locate: (code: string) => `在分镜表里定位 ${code}`,
+    locate: (code: string) => `在分镜表中定位 ${code}`,
     motionText: '动效文字',
   },
   en: {

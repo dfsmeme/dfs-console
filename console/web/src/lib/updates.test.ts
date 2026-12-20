@@ -44,17 +44,17 @@ describe('设置页的更新', () => {
     )
     expect(updateHeadline({ ...BASE, channel: '/c', status: 'ready', release: RELEASE })).toBe('新版本 v0.2.0 已下载')
     expect(updateHeadline({ ...BASE, channel: '/c', failedBefore: true, status: 'ready', release: RELEASE })).toBe(
-      'v0.2.0 在这台主机上没换上，等下一版',
+      '此主机安装 v0.2.0 失败，请等待下一版本',
     )
     expect(updateHeadline({ ...BASE, failedBefore: true, status: 'available', release: RELEASE })).toBe(
-      'v0.2.0 在这台主机上没换上，等下一版',
+      '此主机安装 v0.2.0 失败，请等待下一版本',
     )
     const confirm = { reasons: ['irreversible' as const], notes: [], backups: '/b', recovery: '' }
     expect(updateHeadline({ ...BASE, mode: 'auto', confirm, status: 'ready', release: RELEASE })).toBe(
-      '新版本 v0.2.0 已下载，要你确认后再装',
+      '新版本 v0.2.0 已下载，安装前需确认',
     )
     expect(updateHeadline({ ...BASE, status: 'error' })).toBe('检查更新失败')
-    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('有新版本 v0.2.0，没能自动下载')
+    expect(updateHeadline({ ...BASE, status: 'error', release: RELEASE })).toBe('新版本 v0.2.0 自动下载失败')
   })
 
   it('查失败了不写已是最新；有新版本时照旧写版本号', () => {
@@ -62,11 +62,11 @@ describe('设置页的更新', () => {
     const failed = { ...BASE, status: 'none' as const, check: { ...BASE.check, failure } }
     expect(updateHeadline(failed)).toBe('检查更新失败')
     expect(updateHeadline({ ...failed, status: 'available', release: RELEASE })).toBe('有新版本 v0.2.0')
-    expect(failureLabel(failure)).toBe('找不到发布（404）')
+    expect(failureLabel(failure)).toBe('未找到发布版本（404）')
     expect(failureLabel({ ...failure, kind: 'denied', status: 403 })).toBe('拒绝访问（403）')
     expect(failureLabel({ ...failure, kind: 'rate-limited', status: 429 })).toBe('被限流（429）')
-    expect(failureLabel({ ...failure, kind: 'bad-signature', status: null })).toBe('签名不对')
-    expect(failureLabel({ ...failure, kind: 'expired', status: null })).toBe('清单过期（或本机时间不对）')
+    expect(failureLabel({ ...failure, kind: 'bad-signature', status: null })).toBe('签名验证失败')
+    expect(failureLabel({ ...failure, kind: 'expired', status: null })).toBe('清单已过期或本机时间有误')
     expect(failureLabel({ ...failure, kind: 'rollback', status: null })).toBe('版本回退')
   })
 
@@ -78,9 +78,9 @@ describe('设置页的更新', () => {
       const next = nextCheckOf(state, now)
       return next ? nextCheckText(next, now) : null
     }
-    expect(text(blocked(at(15, 14)))).toBe('14:05 后再查')
-    expect(text(blocked(at(16, 9)))).toBe('明天 09:05 后再查')
-    expect(text(blocked(at(17, 9)))).toBe('12/17 09:05 后再查')
+    expect(text(blocked(at(15, 14)))).toBe('14:05 后重试')
+    expect(text(blocked(at(16, 9)))).toBe('明天 09:05 后重试')
+    expect(text(blocked(at(17, 9)))).toBe('12/17 09:05 后重试')
     expect(nextCheckOf(blocked(at(15, 9)), now)).toEqual({ blocked: false, at: at(15, 9) })
     expect(text({ ...BASE, check: { ...BASE.check, nextCheckAt: at(16, 9) } })).toBe('明天 09:05')
     expect(text(BASE)).toBeNull()

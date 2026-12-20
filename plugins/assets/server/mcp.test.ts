@@ -21,7 +21,7 @@ import {
 } from './mcp.ts'
 import { EMPTY_INFO } from './probe.ts'
 import { assetLink, SAVE_TO_LIBRARY } from './save-tool.ts'
-import { videoRecord } from './testing.ts'
+import { makeLibrary, videoRecord } from './testing.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -81,24 +81,30 @@ const COLLECTIONS = [
 
 function tools(calls: unknown[] = [], library: AssetItem[] = [item, photo, voice]): AssetTools {
   return {
-    find: (filter, cursor, limit) => {
-      calls.push(filter)
-      const db = openDatabase(':memory:')
-      try {
-        const store = new Library(db)
-        for (const { id, name } of COLLECTIONS)
-          db.prepare('INSERT INTO collections (id, name, created_at) VALUES (?, ?, 0)').run(id, name)
-        for (const asset of library) {
-          store.insert(videoRecord(asset.name, A, { ...asset, hash: sha256Text(asset.id) }))
-          if (asset.favorite) store.collections.favorite([asset.id], true)
-          if (asset.collections.length)
-            store.collections.assign({ ids: [asset.id], add: asset.collections, remove: [], create: null })
+    search: {
+      sourceLevel: () => [],
+      missingDurations: () => [],
+      findPage: (filter, cursor, limit) => {
+        calls.push(filter)
+        const db = openDatabase(':memory:')
+        try {
+          const store = new Library(db)
+          for (const { id, name } of COLLECTIONS)
+            db.prepare('INSERT INTO collections (id, name, created_at) VALUES (?, ?, 0)').run(id, name)
+          for (const asset of library) {
+            store.insert(videoRecord(asset.name, A, { ...asset, hash: sha256Text(asset.id) }))
+            if (asset.favorite) store.collections.favorite([asset.id], true)
+            if (asset.collections.length)
+              store.collections.assign({ ids: [asset.id], add: asset.collections, remove: [], create: null })
+          }
+          return store.findPage(filter, cursor, limit)
+        } finally {
+          db.close()
         }
-        return store.findPage(filter, cursor, limit)
-      } finally {
-        db.close()
-      }
+      },
     },
+    matchingTranscripts: async () => [],
+    inspectDuration: async () => false,
     collections: () => COLLECTIONS,
     detail: async (id): Promise<AssetDetail | null> => {
       const found = library.find((asset) => asset.id === id)
@@ -300,6 +306,89 @@ describe('给助手的工具', () => {
     expect(found._meta).toEqual({ 'dfs/subject': '片头 · 图片' })
   })
 
+  it('分层只列当前项目，筛选翻页不拉远端清单或触发分析', async () => {
+    const { db, library } = makeLibrary('unused')
+    try {
+      const source = { source: 'src_test', root: '/private' }
+      for (const [i, folder] of ['A', 'B', 'A', 'hidden'].entries()) {
+        const row = videoRecord(folder === 'B' ? '备用' : 'take.mov', folder === 'hidden' ? 'another' : A, {
+          duration: i + 1,
+          uploadedAt: 1,
+        })
+        library.insert(row, { ...source, path: `Review/${folder}/take.mov` })
+        if (folder === 'B') library.rememberLocation(row.id, { ...source, path: 'Review/B/dup.mov' })
+      }
+      const linked = videoRecord('also.mov', 'other')
+      library.insert(linked, { source: 'src_other', root: '/private', path: 'Private/alias.mov' })
+      library.rememberLocation(linked.id, { source: 'src_linked', root: '/disk', path: 'Shared/OK/also.mov' })
+      library.linkProject(linked.id, A, true, true)
+      db.prepare("INSERT INTO linked_sources(id,root,identity,scope) VALUES('src_linked','/disk','key','{}')").run()
+      db.prepare("INSERT INTO source_projects VALUES('src_linked','OK',?)").run(A)
+      const api = tools()
+      api.search = library
+      api.remote = {
+        ...({} as NonNullable<AssetTools['remote']>),
+        list: async () => {
+          throw new Error('remote')
+        },
+      }
+      const ask = async (fields: object) =>
+        textOf(await callTool(api, FIND_ASSETS, { project: 'current', ...fields }, A))
+      const root = await ask({ browse: true })
+      expect(root).toContain('src_test | "Review" | 3')
+      expect(root).not.toMatch(/private|ast_|take.mov/i)
+      expect(root).toContain('src_linked | "Shared" | 1')
+      expect(await ask({ query: 'alias' })).toContain('共 0')
+      expect(await ask({ source: 'src_other' })).toContain('共 0')
+      const folder = { source: 'src_test', folder: 'Review' }
+      const page = await ask({ ...folder, browse: true, limit: 1 })
+      expect(page).toContain('"Review/A" | 2')
+      expect(page).toContain('folders-1')
+      const next = await ask({ ...folder, browse: true, cursor: 'folders-1' })
+      expect(next).toContain('"Review/B" | 1')
+      expect(next).not.toContain('hidden')
+      const filter = { ...folder, kind: 'screen', query: 'take', minSeconds: 2, maxSeconds: 3, limit: 1 }
+      const first = await ask(filter)
+      expect(first).toContain('共 2')
+      const cursor = /cursor: "([^"]+)"/.exec(first)?.[1]
+      const second = await ask({ ...filter, cursor })
+      expect(second).toContain('第 2–2 个')
+      expect(first).toContain('Review/A/take.mov')
+      expect(second).toContain('备用 | "Review/B/take.mov"')
+      const sub = { ...folder, folder: 'Review/B' }
+      expect(await ask({ ...sub, query: 'TAKE.mov' })).toContain('Review/B/take.mov')
+      expect(await ask({ ...sub, query: '备用' })).toContain('Review/B/dup.mov')
+      expect(await ask(sub)).toContain('Review/B/dup.mov')
+      expect(await ask({ ...folder, transcript: 'new' })).toContain('共 0')
+      const extra = videoRecord('short.mov', A, { duration: null, preservation: 'external' })
+      library.insert(extra)
+      const pending = videoRecord('long.mov', A, { duration: null, preservation: 'external' })
+      library.insert(pending)
+      const probed: string[] = []
+      api.inspectDuration = async (id) => {
+        probed.push(id)
+        db.prepare('UPDATE assets SET duration=? WHERE id=?').run(id === pending.id ? 30 : 2, id)
+        return true
+      }
+      const durations = { limit: 1, maxSeconds: 3, query: 'mov' }
+      const skip = await ask(durations)
+      expect(skip).toContain('还有素材未查时长')
+      expect(probed).toEqual([pending.id])
+      expect(await ask({ ...durations, cursor: /cursor: "([^"]+)"/.exec(skip)?.[1] })).toContain('short.mov')
+      await ask(durations)
+      expect(probed).toEqual([pending.id, extra.id])
+      for (const fields of [
+        { ...folder, machine: 'elsewhere' },
+        { folder: 'Review' },
+        { minSeconds: -1 },
+        { minSeconds: 2, maxSeconds: 1 },
+      ])
+        expect((await callTool(api, FIND_ASSETS, fields, A)).isError).toBe(true)
+    } finally {
+      db.close()
+    }
+  })
+
   it('找素材：名字长时一页少放几个，清单不超过约 8 KB，照样翻到底', async () => {
     const library = Array.from({ length: 121 }, (_, at) => ({
       ...photo,
@@ -346,17 +435,17 @@ describe('给助手的工具', () => {
   it('找素材：current 是会话所在的项目，也能写项目名字', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen', project: 'current', query: 'r0' }, A)
-    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: A, favorite: false, collection: null }])
-    expect(textOf(result).split('\n')[0]).toBe(`范围：${currentProjectScope()}，名字含"r0"，只看录屏`)
+    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: [A], favorite: false, collection: null }])
+    expect(textOf(result).split('\n')[0]).toBe(`范围：${currentProjectScope()}，名字或路径含"r0"，只看录屏`)
     const named = await callTool(tools(calls), FIND_ASSETS, { project: '003_editor_tour' }, null)
-    expect(calls.at(-1)).toMatchObject({ project: A })
+    expect(calls.at(-1)).toMatchObject({ project: [A] })
     expect(textOf(named)).toContain('范围：项目 003_editor_tour')
   })
 
   it('不写 project 查整个素材库，会话在项目里也一样', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen' }, A)
-    expect(calls).toEqual([{ query: null, kind: 'screen', project: null, favorite: false, collection: null }])
+    expect(calls).toEqual([{ query: null, kind: 'screen', project: undefined, favorite: false, collection: null }])
     expect(textOf(result)).toContain(`范围：${wholeLibrary()}，只看录屏`)
   })
 
@@ -416,7 +505,7 @@ describe('给助手的工具', () => {
       }),
     )
     expect(res.status).toBe(200)
-    expect(calls).toEqual([{ query: null, kind: null, project: A, favorite: false, collection: null }])
+    expect(calls).toEqual([{ query: null, kind: null, project: [A], favorite: false, collection: null }])
   })
 })
 

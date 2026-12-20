@@ -103,3 +103,9 @@ export function authorizedStamp(
 ) {
   return currentInspection(request, result) ? (stamp ?? null) : null
 }
+
+export function inspectionDelay(view: AgentChoice) {
+  if (!view.stamp || view.problem) return 0
+  if (view.sessions.some((item) => item.state === 'running' || item.question?.ready === false)) return 2500
+  return view.sessions.some((item) => item.state === 'waiting') ? 10_000 : 0
+}

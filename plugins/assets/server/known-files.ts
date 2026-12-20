@@ -1,12 +1,17 @@
-import { stat } from 'node:fs/promises'
+import { lstat } from 'node:fs/promises'
 import { type Database, transaction } from './db.ts'
 import type { AssetRecord, Library } from './library.ts'
-import type { FileIdentity } from './open-file.ts'
+import { type FileIdentity, identity } from './open-file.ts'
 import type { StorageGate } from './storage.ts'
+import { canCacheHash } from './take-file.ts'
 
 export const KNOWN_FILES_LIMIT = 20_000
 
 type Recognised = { state: 'stored'; record: AssetRecord } | { state: 'new' } | { state: 'unread' }
+
+function changeStamp(info: FileIdentity) {
+  return `${identity(info)}:${info.ctimeNs}`
+}
 
 export class KnownFiles {
   readonly #db: Database
@@ -23,13 +28,14 @@ export class KnownFiles {
     this.#gate = options.gate
   }
 
-  remember(file: string, { size, mtimeNs, ctimeNs }: FileIdentity, hash: string) {
+  remember(file: string, info: FileIdentity, hash: string, readAt: number) {
+    if (!canCacheHash(info, readAt)) return
     transaction(this.#db, () => {
       this.#db
         .prepare(
           'INSERT OR REPLACE INTO file_hashes (path, size, mtime_ns, ctime_ns, hash, read_at) VALUES (?, ?, ?, ?, ?, ?)',
         )
-        .run(file, size, String(mtimeNs), String(ctimeNs), hash, Date.now())
+        .run(file, info.size, String(info.mtimeNs), changeStamp(info), hash, readAt)
       this.#db
         .prepare(
           'DELETE FROM file_hashes WHERE path IN (SELECT path FROM file_hashes ORDER BY read_at DESC LIMIT -1 OFFSET ?)',
@@ -38,10 +44,10 @@ export class KnownFiles {
     })
   }
 
-  hashOf(file: string, { size, mtimeNs, ctimeNs }: FileIdentity) {
+  hashOf(file: string, info: FileIdentity) {
     const row = this.#db
       .prepare('SELECT hash FROM file_hashes WHERE path = ? AND size = ? AND mtime_ns = ? AND ctime_ns = ?')
-      .get(file, size, String(mtimeNs), String(ctimeNs)) as { hash: string } | undefined
+      .get(file, info.size, String(info.mtimeNs), changeStamp(info)) as { hash: string } | undefined
     return row?.hash ?? null
   }
 
@@ -55,8 +61,10 @@ export class KnownFiles {
     }
     if (this.#gate.moving) return { state: 'unread' }
     for (const record of sameSize) {
-      const stored = await stat(this.#gate.path(record.fileKey), { bigint: true }).catch(() => null)
-      if (stored && stored.dev === identity.dev && stored.ino === identity.ino) return { state: 'stored', record }
+      if (record.preservation === 'external') continue
+      const stored = await lstat(this.#gate.path(record.fileKey), { bigint: true }).catch(() => null)
+      if (stored && stored.dev === identity.dev && stored.ino === identity.ino && (stored.mode & 0o222n) === 0n)
+        return { state: 'stored', record }
     }
     return { state: 'unread' }
   }

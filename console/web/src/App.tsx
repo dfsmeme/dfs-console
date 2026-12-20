@@ -5,6 +5,7 @@ import { ProjectSlot } from '@/components/conversation-slot'
 import { LoadingArea } from '@/components/empty-area'
 import { MissingPage } from '@/components/missing-page'
 import { NoThreadsPage } from '@/components/no-threads-page'
+import { AgentInboxProvider } from '@/components/projects/agent-workspace'
 import { ContentFrame, ShellFrame } from '@/components/shell/app-shell'
 import type { SidebarActive } from '@/components/shell/sidebar'
 import { forgetRemovedProjects } from '@/components/work-panel/use-work-panel'
@@ -213,28 +214,30 @@ export function App() {
   else if (!current) content = <Opening />
 
   return (
-    <ShellFrame active={active} conversation={conversation}>
-      {groups
-        .filter((group) => liveProject(group.projectId))
-        .map((group) => (
-          <ProjectSlot
-            key={group.projectId}
-            projectId={group.projectId}
-            slots={group.slots}
-            shownKey={current?.projectId === group.projectId ? current.key : group.recent}
-            visible={current?.projectId === group.projectId}
-          />
-        ))}
-      {[...pages]
-        .sort((a, b) => a.key - b.key)
-        .map((page) => (
-          <PluginPage
-            key={page.key}
-            page={page}
-            shown={page.hiddenAt === null && page.pluginId === pagePlugin && page.projectId === pageProject}
-          />
-        ))}
-      {content}
-    </ShellFrame>
+    <AgentInboxProvider projectsPage={route.kind === 'projects'}>
+      <ShellFrame active={active} conversation={conversation}>
+        {groups
+          .filter((group) => liveProject(group.projectId))
+          .map((group) => (
+            <ProjectSlot
+              key={group.projectId}
+              projectId={group.projectId}
+              slots={group.slots}
+              shownKey={current?.projectId === group.projectId ? current.key : group.recent}
+              visible={current?.projectId === group.projectId}
+            />
+          ))}
+        {[...pages]
+          .sort((a, b) => a.key - b.key)
+          .map((page) => (
+            <PluginPage
+              key={page.key}
+              page={page}
+              shown={page.hiddenAt === null && page.pluginId === pagePlugin && page.projectId === pageProject}
+            />
+          ))}
+        {content}
+      </ShellFrame>
+    </AgentInboxProvider>
   )
 }

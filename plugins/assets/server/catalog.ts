@@ -292,14 +292,14 @@ export class Catalog {
     return true
   }
 
-  async detail(id: string): Promise<AssetDetail | null> {
+  async detail(id: string, derive = true): Promise<AssetDetail | null> {
     const { sources, library, derived } = this.#options
     let record = library.get(id)
     if (!record) return null
     const available = await this.#available(record)
     if (available && sources && record.preservation) {
       record = await sources.originals.inspect(record)
-      if (sources.originals.path(record)) derived.ensure(record)
+      if (derive && sources.originals.path(record)) derived.ensure(record)
     }
     const labelOf = await this.#options.names.lookup()
     return {

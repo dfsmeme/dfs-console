@@ -275,7 +275,7 @@ describe('父会话只续办一组', () => {
     expect(parent().lastTurn?.outcome).toBe('stopped')
     expect(session.turns).toHaveLength(1)
     expect(conversations.store.subtaskOf(threadId)).toMatchObject({ result: '第一版', deliveredAt: null })
-    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('还没写回')
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('尚未写回')
     expect(orchestrator.hasMail(thread.id)).toBe(true)
     await conversations.send(thread.id, '继续核对')
     expect(session.turns[1].text).toContain('第一版')
@@ -447,7 +447,7 @@ describe('父会话只续办一组', () => {
     expect(userItems(thread.id).at(-1)?.subtasks?.[0]).not.toHaveProperty('resultSeq')
     expect(orchestrator.hasMail(thread.id)).toBe(!submitted)
     await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow(
-      submitted ? '送达不明' : '还没写回',
+      submitted ? '送达不明' : '尚未写回',
     )
     start.mockRestore()
     await conversations.send(thread.id, '下一轮')
@@ -864,7 +864,7 @@ describe('父会话只续办一组', () => {
     const status = vi.spyOn(provider, 'status')
     const wake = vi.spyOn(conversations, 'wake')
     const check = () => orchestrator.checkSubtask(thread.id, target)
-    expect(check).toThrow('还没写回')
+    expect(check).toThrow('尚未写回')
     expect(conversations.store.subtaskOf(task.threadId)?.deliveredAt).toBeNull()
     expect(status).not.toHaveBeenCalled()
     expect(wake).not.toHaveBeenCalled()
@@ -883,7 +883,7 @@ describe('父会话只续办一组', () => {
     const child = sessionOf(task.threadId)
     reply(child, 'v2')
     const body = request(task.threadId)
-    await expect(orchestrator.continueSubtask(thread.id, body)).rejects.toThrow('还没写回')
+    await expect(orchestrator.continueSubtask(thread.id, body)).rejects.toThrow('尚未写回')
     await orchestrator.status(thread.id, task.taskId)
     const target = continuationTarget(conversations.summary(conversations.get(task.threadId)))
     expect(() => orchestrator.checkSubtask(other.thread.id, target)).toThrow()
@@ -1008,7 +1008,7 @@ describe('视图交来的子会话', () => {
     const status = await provider.status()
     provider.status = async () => ({ ...status, loggedIn: false, problem: '没有登录' })
     await expect(orchestrator.handOff({ parentId: parent.thread.id, projectId: null, card })).rejects.toThrow(
-      '没有配好能用的助手',
+      '暂无可用助手',
     )
     await expect(orchestrator.handOff({ parentId: null, projectId: PROJECT, card })).rejects.toThrow('没有登录')
     expect(conversations.store.children(parent.thread.id)).toHaveLength(0)

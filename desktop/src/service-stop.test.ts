@@ -65,9 +65,9 @@ describe('本机面板的停止回执', () => {
 describe('桌面断开提示', () => {
   it('没有成功回执时只提示连接断开', () => {
     setAmbientLanguage('zh')
-    expect(disconnectText(null)).toBe('本机工作台连接已断开。再次打开桌面程序可启动工作台。')
+    expect(disconnectText(null)).toBe('本机工作台连接已断开。重新打开桌面程序可启动工作台')
     setAmbientLanguage('en')
-    expect(disconnectText(null)).toBe('The local console disconnected. Open the desktop app again to start it.')
+    expect(disconnectText(null)).toBe('The local console disconnected. Open the desktop app again to start it')
   })
 
   it('按平台说明怎么重新打开，保留马上停打断的活', () => {
@@ -75,7 +75,7 @@ describe('桌面断开提示', () => {
     expect(disconnectText([], 'linux')).toMatch(/本机服务已停止\n再次打开桌面程序.*dfs-console start/)
     expect(disconnectText([], 'win32')).toContain('开始菜单')
     expect(disconnectText([], 'darwin')).toContain('双击')
-    expect(disconnectText(['turn', 'upload'])).toContain('打断了：\n有对话在跑\n有上传在传')
+    expect(disconnectText(['turn', 'upload'])).toContain('已中断：\n会话进行中\n文件上传中')
     setAmbientLanguage('en')
     expect(disconnectText([], 'linux')).toMatch(
       /The local service has stopped\nOpen the desktop app.*dfs-console start/,
@@ -83,7 +83,7 @@ describe('桌面断开提示', () => {
     expect(disconnectText([], 'win32')).toContain('Start menu')
     expect(disconnectText([], 'darwin')).toContain('Double-click')
     expect(disconnectText(['turn', 'upload'])).toContain(
-      'Interrupted:\nA conversation is running\nAn upload is in progress',
+      'Interrupted:\nA chat is in progress\nAn upload is in progress',
     )
   })
 })

@@ -7,7 +7,7 @@ export const antigravityCopy = bilingual({
     signedOut: 'Antigravity 未登录：在终端中运行 agy 登录，登录后点"重新检查"',
     settingsChanged: 'Antigravity 的设置已更改，从本轮起按新设置重新开启会话',
     badCommand: (command: string | number | null | undefined) =>
-      `找不到设置里的可执行文件 ${command}或无法执行：请在设置中改为本机安装的 agy`,
+      `设置中的可执行文件 ${command} 不存在或无法执行，需改为本机安装的 agy`,
     tooOld: (
       version: string | number | null | undefined,
       agyMinVersion: string | number | null | undefined,
@@ -32,7 +32,7 @@ export const antigravityCopy = bilingual({
     exited: 'agy acp 意外退出',
     threadClosed: '会话已关闭',
     noInitialize: 'agy acp 未响应 initialize',
-    checkFailed: '检查 Antigravity 状态失败，请点“重新检查”重试',
+    checkFailed: '检查 Antigravity 状态失败，选择“重新检查”重试',
   },
   en: {
     notInstalled:

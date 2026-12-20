@@ -5,16 +5,16 @@ export const effectCuratingCopy = bilingual({
     threadDeleted: (title: string | number | null | undefined) => `会话「${title}」已删除`,
     threadStopped: (title: string | number | null | undefined) => `会话「${title}」已停止`,
     firstVersion: '确认后存为第 1 版',
-    nextVersion: (base: string | number | null | undefined) => `存下才成新的一版，之前用的还是第 ${base} 版`,
-    notHandedWhat: (what: string | number | null | undefined) => `还没交给助手：${what}`,
+    nextVersion: (base: string | number | null | undefined) => `保存后生成新版本，在此之前仍使用第 ${base} 版`,
+    notHandedWhat: (what: string | number | null | undefined) => `尚未交给助手：${what}`,
     interruptedWhat: (state: string | number | null | undefined) =>
       `整理中断：${state}，尚未保存；暂存的描述和代码已保留，可重新交给助手继续`,
     curatingIn: (title: string | number | null | undefined, what: string | number | null | undefined) =>
       `助手正在会话「${title}」中整理，${what}`,
-    notHanded: '还没交给助手',
+    notHanded: '尚未交给助手',
     interrupted: (state: string | number | null | undefined) => `整理中断：${state}`,
-    curatingShort: (title: string | number | null | undefined) => `助手在会话「${title}」里整理`,
-    discardDone: '放弃失败：已经存下或已放弃',
+    curatingShort: (title: string | number | null | undefined) => `助手正在会话「${title}」中整理`,
+    discardDone: '放弃失败：已保存或已放弃',
     discardFailed: (message: string | number | null | undefined) => `放弃失败：${message}`,
     discardTitle: '放弃整理「',
     discardTitleEnd: '」？',
@@ -36,12 +36,12 @@ export const effectCuratingCopy = bilingual({
     firstVersion: 'Saved as version 1 once confirmed',
     nextVersion: (base: string | number | null | undefined) =>
       `Saving makes a new version. Version ${base} is still in use until then`,
-    notHandedWhat: (what: string | number | null | undefined) => `Not sent to agent yet: ${what}`,
+    notHandedWhat: (what: string | number | null | undefined) => `Not yet sent to agent: ${what}`,
     interruptedWhat: (state: string | number | null | undefined) =>
       `Curation interrupted: ${state}. Nothing saved yet. Draft description and code are kept; ask the agent to continue curating`,
     curatingIn: (title: string | number | null | undefined, what: string | number | null | undefined) =>
       `The agent is curating in chat "${title}". ${what}`,
-    notHanded: 'Not sent to agent yet',
+    notHanded: 'Not yet sent to agent',
     interrupted: (state: string | number | null | undefined) => `Curation interrupted: ${state}`,
     curatingShort: (title: string | number | null | undefined) => `The agent is curating in chat "${title}"`,
     discardDone: "Couldn't discard: already saved or discarded",

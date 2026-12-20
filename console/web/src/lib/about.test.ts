@@ -13,6 +13,7 @@ describe('关于', () => {
         'downloads.claude.ai',
         'releases.openai.com',
         'auth.openai.com',
+        'api.openai.com',
         'registry.npmjs.org',
         'storage.googleapis.com',
         'github.com/k2-fsa/sherpa-onnx',

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type CodexProcess, JsonLineRpc, stderrTail } from './codex-rpc.ts'
 import { folderStamp, handshake, StartupError } from './startup.ts'
 
@@ -75,6 +75,14 @@ function fake(script: Script) {
 const initialize = (process: CodexProcess) => process.rpc.request('initialize', {})
 
 describe('起子进程并握手', () => {
+  beforeEach(() => {
+    vi.useFakeTimers().setTimerTickMode('nextTimerAsync')
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('很快回应：不算准备中', async () => {
     const { process } = fake({ initializeAfterMs: 5 })
     let preparing = 0

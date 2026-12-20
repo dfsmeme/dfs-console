@@ -1,27 +1,26 @@
+import { AssetScan, useAssetScan } from '@dfs/ui/components/asset-scan'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Checkbox } from '@dfs/ui/components/ui/checkbox'
 import { CommandFooter } from '@dfs/ui/components/ui/command'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
+import { assetIntakeCopy } from '@dfs/ui/copy/components/asset-intake'
+import type { DeviceSelection } from '@dfs/ui/lib/asset-scan'
 import { useCopy } from '@dfs/ui/lib/language'
 import { FilePlus, Folder, FolderInput, Monitor, Plus } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PathText } from '@/components/path-text'
 import { associateAssets, browse, fetchDestinations, sourceAction, startImport } from '@/lib/api'
 import { formatBytes } from '@/lib/format'
 import { createProjectInHost, embedded, pickDirectoryInHost } from '@/lib/host'
 import { uploadClient } from '@/lib/upload-client'
 import type { BrowseResponse, ProjectRefName, RemoteMachineAssets } from '../../../shared/api'
-import { scanCopy } from '../../../shared/copy/scan'
 import { addCopy } from '../copy/library/add'
 import { importDialogCopy } from '../copy/library/import-dialog'
 import { sourcesCopy } from '../copy/library/sources'
 import { PaletteHeader, PalettePanel } from './palette'
 import { remoteWho } from './remote-assets'
-import { type DeviceSelection, scanGroups } from './scan'
-import { desktopPaths, sourceSelections, storagePreference } from './source-selection'
 export interface AddOptions {
   follow?: { source: string; folder: string }
   projectId: string | null
@@ -47,7 +46,7 @@ export function AddAssets({
   const { projectId, device, ids, machines, onRemote, onPick, onClose } = options
   const copy = useCopy(addCopy)
   const dialog = useCopy(importDialogCopy)
-  const scan = useCopy(scanCopy)
+  const intake = useCopy(assetIntakeCopy)
   const [dir, setDir] = useState<string | null>(retryDir ?? null)
   const [typed, setTyped] = useState('')
   const [result, setResult] = useState<BrowseResponse | null>(null)
@@ -55,7 +54,6 @@ export function AddAssets({
   const [destinations, setDestinations] = useState<ProjectRefName[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [excluded, setExcluded] = useState(new Set<number>())
   useEffect(() => {
     if (!embedded || (!dir && !device && !ids)) return
     const controller = new AbortController()
@@ -67,8 +65,6 @@ export function AddAssets({
     return () => controller.abort()
   }, [dir, device, ids])
   const words = useCopy(sourcesCopy)
-  const paths = useMemo(() => (device ? desktopPaths(device) : null), [device])
-  const [choices, setChoices] = useState<Partial<Record<'folder' | 'loose', boolean>>>({})
   const current = destinations.find((p) => p.id === target)
   useEffect(() => {
     if (!dir) return
@@ -83,30 +79,8 @@ export function AddAssets({
     return () => controller.abort()
   }, [dir])
   const folder = result?.ok ? result : null
-  const files = useMemo(
-    () =>
-      device
-        ? device.files.map(({ file, folderPath }) => ({ rel: folderPath ?? file.name, size: file.size }))
-        : (folder?.files ?? []),
-    [device, folder],
-  )
-  const { folders, selected, bytes } = useMemo(() => scanGroups(files, excluded), [files, excluded])
-  const modes = useMemo(
-    () =>
-      (['folder', 'loose'] as const).flatMap((type) => {
-        const directory = type === 'folder'
-        const indices = selected.filter((i) => (!device || !!device.files[i].folderPath) === directory)
-        if (!indices.length) return []
-        const available = !device || indices.every((i) => paths?.[i])
-        const external = available && (choices[type] ?? storagePreference(directory))
-        return [
-          { type, directory, indices, available, external, size: indices.reduce((sum, i) => sum + files[i].size, 0) },
-        ]
-      }),
-    [choices, device, files, paths, selected],
-  )
-  const external = modes.some((mode) => mode.external)
-  const skipped = device?.skipped ?? folder?.skipped ?? []
+  const scan = useAssetScan(device, folder)
+  const { files, selected, bytes, external, setExcluded } = scan
   const count = ids?.length ?? selected.length
   const run = async (action: () => Promise<void>) => {
     setError('')
@@ -129,7 +103,7 @@ export function AddAssets({
         onClose()
         return
       }
-      const managed = modes.flatMap((m) => (m.external ? [] : m.indices))
+      const { managed, selections } = scan.plan()
       if (managed.length) {
         if (device)
           await uploadClient.submit(
@@ -146,18 +120,9 @@ export function AddAssets({
         }
       }
       if (external) {
-        const selectedForLink = new Set(modes.flatMap((m) => (m.external ? m.indices : [])))
-        const locations = files.map(({ rel }, i) =>
-          folder ? { root: folder.dir, rel, loose: false } : (paths?.[i] ?? { root: '', rel, loose: true }),
-        )
-        await sourceAction({
-          action: 'link',
-          projectId: target,
-          selections: sourceSelections(locations, selectedForLink),
-        })
+        await sourceAction({ action: 'link', projectId: target, selections })
       }
-      for (const mode of modes)
-        if (mode.available && choices[mode.type] !== undefined) storagePreference(mode.directory, mode.external)
+      scan.remember()
       if (external || folder) onStarted()
       else onClose()
     })
@@ -241,101 +206,10 @@ export function AddAssets({
               </div>
             ) : null}
             {result && !result.ok ? <p role="alert">{result.error}</p> : null}
-            {folder?.more ? <p role="alert">{scan.limit}</p> : null}
-            {folder || device ? (
-              <div className="flex flex-col gap-1">
-                {files.length === 1 ? <PathText path={files[0].rel} /> : null}
-                {!files.length ? <p>{copy.empty}</p> : null}
-                {folders.map(([path, group]) => (
-                  <label
-                    htmlFor={`pick-${path}`}
-                    key={path}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-muted"
-                    style={{ paddingInlineStart: 8 + Math.min(path.split('/').length - 1, 6) * 16 }}
-                  >
-                    <Checkbox
-                      id={`pick-${path}`}
-                      checked={group.selected === group.indices.length}
-                      indeterminate={group.selected > 0 && group.selected < group.indices.length}
-                      onCheckedChange={(checked) =>
-                        setExcluded((prev) => {
-                          const next = new Set(prev)
-                          for (const index of group.indices)
-                            if (checked) next.delete(index)
-                            else next.add(index)
-                          return next
-                        })
-                      }
-                      aria-label={path || copy.loose}
-                    />
-                    {path ? <Folder className="size-4 shrink-0 text-muted-foreground" /> : null}
-                    <span className="min-w-0 flex-1 truncate" title={path}>
-                      {path.split('/').at(-1) || copy.loose}
-                    </span>
-                    <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-                      {group.indices.length} · {formatBytes(group.bytes)}
-                    </span>
-                  </label>
-                ))}
-                {skipped.length ? (
-                  <details className="text-muted-foreground text-xs">
-                    <summary className="cursor-pointer py-2">
-                      {copy.skipped} · {skipped.length}
-                    </summary>
-                    {skipped.map((item) => (
-                      <div className="break-all py-0.5" key={`${item.reason}:${item.path}`}>
-                        {item.path} · {item.reason}
-                      </div>
-                    ))}
-                  </details>
-                ) : null}
-              </div>
-            ) : null}
+            {folder || device ? <AssetScan scan={scan} showRoot={(root) => <PathText path={root} />} /> : null}
             {ids || folder || device ? (
-              <div className="flex flex-col gap-2 border-t pt-3">
-                {ids ? (
-                  options.follow ? (
-                    <p className="text-muted-foreground text-xs">{words.follow}</p>
-                  ) : null
-                ) : (
-                  modes.map(({ type, external, available, size, indices }) => (
-                    <div key={type} className="flex flex-col gap-1">
-                      {paths && available
-                        ? [...new Set(indices.map((i) => paths[i]?.root))].map(
-                            (root) =>
-                              root && (
-                                <div key={root} className="break-all text-muted-foreground text-xs">
-                                  <PathText path={root} />
-                                </div>
-                              ),
-                          )
-                        : null}
-                      {available ? (
-                        <div className="flex flex-wrap items-center gap-2" data-storage-mode>
-                          <span className="me-auto text-muted-foreground text-xs">
-                            {modes.length > 1 ? copy[type] : words.storage}
-                          </span>
-                          {[true, false].map((mode) => (
-                            <Button
-                              key={String(mode)}
-                              size="sm"
-                              variant={external === mode ? 'default' : 'outline'}
-                              aria-pressed={external === mode}
-                              onClick={() => setChoices((prev) => ({ ...prev, [type]: mode }))}
-                            >
-                              {mode ? words.external : words.managed}
-                            </Button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-muted-foreground text-xs">{words.limited}</p>
-                      )}
-                      <p className="text-muted-foreground text-xs">
-                        {external ? words.read : words.copy(formatBytes(size))}
-                      </p>
-                    </div>
-                  ))
-                )}
+              <div className="flex flex-col gap-2">
+                {ids && options.follow ? <p className="text-muted-foreground text-xs">{words.follow}</p> : null}
                 {embedded ? (
                   <div className="flex items-center gap-2">
                     <Select value={target ?? ''} onValueChange={(v) => setTarget(v || null)}>
@@ -372,7 +246,7 @@ export function AddAssets({
                     </Button>
                   </div>
                 ) : null}
-                {target || ids ? <p className="text-muted-foreground text-xs">{copy.available}</p> : null}
+                {target || ids ? <p className="text-muted-foreground text-xs">{intake.available}</p> : null}
               </div>
             ) : null}
           </>
@@ -386,7 +260,7 @@ export function AddAssets({
       {!choosing ? (
         <CommandFooter className="flex-wrap gap-2">
           <span className="me-auto text-muted-foreground text-xs tabular-nums" data-scan-count>
-            {copy.count(count)}
+            {intake.count(count)}
             {ids ? null : ` · ${formatBytes(bytes)}`}
           </span>
           <Button
@@ -403,12 +277,12 @@ export function AddAssets({
             {device || ids ? copy.cancel : copy.back}
           </Button>
           <Button
-            disabled={!count || folder?.more || (!!ids && !target)}
+            disabled={!count || scan.more || (!!ids && !target)}
             loading={busy}
             onClick={submit}
             data-start-import
           >
-            {ids ? copy.project : external ? copy.add : words.managed}
+            {ids ? copy.project : external ? copy.add : intake.managed}
           </Button>
         </CommandFooter>
       ) : null}

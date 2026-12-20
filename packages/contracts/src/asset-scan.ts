@@ -1,3 +1,7 @@
+export { assetScanCopy } from './copy/asset-scan.ts'
+
+export const IMPORT_SCAN_LIMIT = 20_000
+
 export const VIDEO_EXTENSIONS = [
   '.mp4',
   '.m4v',
@@ -53,4 +57,27 @@ export function ignoredEntry(name: string, directory: boolean) {
   if (/^(~|thumbs\.db$|desktop\.ini$)|(?:~|\.(?:part|partial|crdownload|tmp|temp|download))$/i.test(name))
     return 'temporary'
   return null
+}
+
+export interface SourceScope {
+  trees: string[]
+  files: string[]
+  top: boolean
+}
+export interface SourceSelection {
+  root: string
+  selected: string[]
+  scope: SourceScope
+}
+export type ImportSkipKind = 'ignored' | 'not-media' | 'duplicate' | 'problem' | 'review'
+
+export interface ImportSkip {
+  path: string
+  kind: ImportSkipKind
+  reason: string
+}
+
+export interface ScanFile {
+  rel: string
+  size: number
 }

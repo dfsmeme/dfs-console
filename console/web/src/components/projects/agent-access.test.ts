@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type ProjectSummary, type RemoteView, remoteProjectId } from '../../../../shared/api'
+import { type AgentSessionView, type ProjectSummary, type RemoteView, remoteProjectId } from '../../../../shared/api'
 import {
   alignInspection,
   authorizedStamp,
   currentInspection,
   type Inspection,
+  inspectionDelay,
   localAgentGrant,
   projectGrant,
 } from './agent-access'
+import { waitingSessions } from './agent-questions'
 
 const choice = { agent: 'agent', grant: 'call', project: remoteProjectId('host', 'demo') }
 const local = { id: 'demo', name: 'Demo', dir: '', title: null, openedAt: null, problem: null }
@@ -74,6 +76,41 @@ describe('委托目标的可发状态', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000)
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('空闲不续查，只有待答时慢查，提问仍在收尾或另有任务运行时跟进进度', () => {
+    const item: AgentSessionView = { id: 'a', state: 'waiting', title: 'Ask', updatedAt: 1, lineage: 'host' }
+    const view = { stamp: 'ok', problem: null, entries: [], scopes: [], sessions: [item] }
+    expect(inspectionDelay(view)).toBe(10_000)
+    expect(inspectionDelay({ ...view, stamp: null })).toBe(0)
+    expect(inspectionDelay({ ...view, problem: 'denied' })).toBe(0)
+    expect(inspectionDelay({ ...view, sessions: [item, { ...item, id: 'b', state: 'running' }] })).toBe(2500)
+    item.question = { task: 'ask', seq: 1, ready: false }
+    expect(inspectionDelay(view)).toBe(2500)
+    item.question.ready = true
+    expect(inspectionDelay(view)).toBe(10_000)
+    expect(inspectionDelay({ ...view, sessions: [{ ...item, state: 'idle', question: undefined }] })).toBe(0)
+  })
+
+  it('只列这次核对仍待答的委托，同名分开，已处理或失权的旧状态不计入', () => {
+    const { request } = setup()
+    const waiting: AgentSessionView = { id: 'a', state: 'waiting', updatedAt: 1, title: 'Same', lineage: 'host' }
+    const view = {
+      stamp: 'ok',
+      problem: null,
+      entries: [],
+      scopes: [],
+      sessions: [waiting, { ...waiting, id: 'b' }, waiting],
+    }
+    const result = { request, view }
+    expect(waitingSessions(request, result, '').map((item) => item.id)).toEqual(['a', 'b'])
+    view.sessions[2] = { ...waiting, state: 'idle' }
+    expect(waitingSessions(request, result, '').map((item) => item.id)).toEqual(['b'])
+    expect(waitingSessions({ ...request }, result, '')).toEqual([])
+    expect(waitingSessions(request, result, 'offline')).toEqual([])
+    expect(waitingSessions(request, { request, view: { ...view, stamp: null } }, '')).toEqual([])
+    vi.mocked(Date.now).mockReturnValue(5000)
+    expect(waitingSessions(request, result, '')).toEqual([])
+  })
 
   it('相同清单继续有效，快速重授未见撤权清单也必须重查', () => {
     const { current, request, row } = setup()

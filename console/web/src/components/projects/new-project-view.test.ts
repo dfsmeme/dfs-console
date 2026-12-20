@@ -50,6 +50,7 @@ it('新建表单只输入短名和可选标题，保留引擎选择', () => {
   const html = renderToStaticMarkup(
     createElement(NewProjectView, {
       home: '/home/me',
+      busy: { current: false },
       onBack: vi.fn(),
       onClose: vi.fn(),
       onCreated: vi.fn(),

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
   cpSync,
@@ -25,6 +26,7 @@ import {
 import type { RunnerJob } from './job.ts'
 import { BUSY, RenderManager, type RenderManagerOptions, RUNNER_FILE } from './manager.ts'
 import { isAlive, spawnRender } from './process.ts'
+import { readRevision } from './revision.ts'
 
 const FAKE_RUNNER = `
 import { readFileSync, writeFileSync, renameSync, mkdirSync, linkSync, rmSync } from 'node:fs'
@@ -328,7 +330,7 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     expect(await none.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toEqual({
       ok: false,
       error:
-        '远程出片不联网，剪辑电脑 上没有现成的 hyperframes@0.10.4：在 剪辑电脑 本机先出一次片，或装好 hyperframes 0.10.4',
+        '远程出片不联网，剪辑电脑 上缺少 hyperframes@0.10.4：先在 剪辑电脑 上本地出片一次，或安装 hyperframes 0.10.4',
     })
     expect(spawned).toEqual([])
     expect(none.state().active).toBeNull()
@@ -341,7 +343,7 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     const noChrome = makeManager('ok', remoteEnv(null)).manager
     expect(await noChrome.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toMatchObject({
       ok: false,
-      error: expect.stringContaining('剪辑电脑 上没有 hyperframes 要的 Chrome'),
+      error: expect.stringContaining('剪辑电脑 上缺少 hyperframes 所需的 Chrome'),
     })
     mkdirSync(path.join(root, 'node-only'), { recursive: true })
     symlinkSync(process.execPath, path.join(root, 'node-only', 'node'))
@@ -351,7 +353,7 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     }).manager
     expect(await noFfmpeg.start(request('demo_r1', { ...HYPERFRAMES, settings }), 'agent', remote)).toMatchObject({
       ok: false,
-      error: expect.stringContaining('剪辑电脑 上没找到 FFmpeg'),
+      error: expect.stringContaining('剪辑电脑 上未找到 FFmpeg'),
     })
     project = REMOTION
     expect(await noChrome.start(request('demo_r1'), 'agent', remote)).toMatchObject({
@@ -879,26 +881,48 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     expect(manager.state().lastDone).toBeNull()
   })
 
-  it('tells whether the engine project changed after the last output', async () => {
-    let fingerprint = 'v4:f1'
-    const asked: string[] = []
-    const { manager } = makeManager('ok', {
-      revision: async (project) => {
-        asked.push(project.dir)
-        return { commit: 'c1', dirty: true, fingerprint }
-      },
-    })
+  it('counts changes in the rendered project but not its own unignored output', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: repoDir })
+    const { manager } = makeManager('ok', { revision: undefined })
     project = HYPERFRAMES
     await manager.start(request('demo_r1', HYPERFRAMES), 'owner')
     await until(() => manager.state().records[0]?.store.state === 'stored')
     expect(manager.state().lastDone).toEqual({ engine: 'hyperframes', dir: 'hf', changed: false })
-    fingerprint = 'v4:f2'
+    write(path.join(remotionDir, 'src', 'index.ts'), 'other project')
+    expect(await manager.revisionOf(project)).toEqual(manager.state().records[0]?.revision)
+    const source = path.join(hyperframesDir, 'index.html')
+    const original = readFileSync(source, 'utf8')
+    write(source, 'edited')
     manager.noteSourceChange()
     await until(() => manager.state().lastDone?.changed === true)
-    expect(new Set(asked)).toEqual(new Set(['hf']))
+    write(source, original)
+    manager.noteSourceChange()
+    await until(() => manager.state().lastDone?.changed === false)
+    write(path.join(hyperframesDir, 'out', 'demo_r1.mp4'), 'replacement')
+    manager.noteSourceChange()
+    await until(() => manager.state().lastDone?.changed === true)
     project = REMOTION
     manager.noteEnginesChange()
     expect(manager.state().lastDone).toBeNull()
     expect(manager.state().records[0]?.dir).toBe('hf')
+  })
+
+  it('compares a v4 render with earlier outputs still in its fingerprint', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: repoDir })
+    const { manager } = makeManager('ok', {
+      revision: () => readRevision(repoDir, remotionDir, undefined, { legacy: true, files: new Set() }),
+    })
+    for (const name of ['first', 'second']) {
+      expect(await manager.start(request(name), 'owner')).toMatchObject({ ok: true })
+      await until(() => !manager.rendering)
+    }
+    manager.close()
+    const reopened = makeManager('ok', { revision: undefined }).manager
+    await reopened.load()
+    expect(reopened.state().records[0]).toMatchObject({ name: 'second', result: 'done' })
+    expect(reopened.state().lastDone?.changed).toBe(false)
+    write(path.join(remotionDir, 'public', 'out', 'second.mp4'), 'input')
+    reopened.noteSourceChange()
+    await until(() => reopened.state().lastDone?.changed === true)
   })
 })

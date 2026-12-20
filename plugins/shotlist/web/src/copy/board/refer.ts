@@ -4,11 +4,11 @@ export const referCopy = bilingual({
   zh: {
     shots: (n: number) => `${n} 个镜头`,
     motions: (n: number) => `${n} 条动效`,
-    tooLong: '选得太多，一张卡放不下，少选几个再引用',
+    tooLong: '所选内容超出单张卡片的容量，减少选择后重试',
   },
   en: {
     shots: (n: number) => (n === 1 ? '1 shot' : `${n} shots`),
     motions: (n: number) => (n === 1 ? '1 motion' : `${n} motions`),
-    tooLong: 'Too many to fit in one card. Select fewer',
+    tooLong: 'Too much content for one card. Select fewer items and retry',
   },
 })

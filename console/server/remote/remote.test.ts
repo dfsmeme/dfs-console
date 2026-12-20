@@ -1057,7 +1057,7 @@ describe('逐台互连（0129）', () => {
       previous.grantee.close()
       host.service = replacement.service
       editRig.service.grantor.confirm(granteeId)
-      await until(() => editRig.service.grantor.view().peers[0]?.problem?.includes('身份核对不上'))
+      await until(() => editRig.service.grantor.view().peers[0]?.problem?.includes('无法验证对方身份'))
       const fresh = await editRig.service.grantor.connect(address, replacement.service.grantee.invite().code)
       expect(fresh.id).not.toBe(granteeId)
       expect(fresh.confirmedAt).toBeNull()
@@ -1138,7 +1138,7 @@ describe('配对和授权（0205）', () => {
     const peer = await editRig.service.grantor.connect(address, invite.code)
     editRig.service.grantor.confirm(peer.id)
     const problem = await until(() => editRig.service.grantor.view().peers[0].problem)
-    expect(problem).toContain('等对方核对指纹')
+    expect(problem).toContain('等待对方核对指纹')
     expect(host.service.grantee.online(host.service.grantee.peers()[0].id)).toBe(false)
   })
 
@@ -1170,10 +1170,10 @@ describe('配对和授权（0205）', () => {
       tailnetCheck(runner({ code: 1, stdout: '', stderr: 'peer not found' }))('100.64.0.7'),
     ).resolves.toContain('peer not found')
     await expect(tailnetCheck(runner(new Error('spawn tailscale ENOENT')))('100.64.0.7')).resolves.toContain(
-      '确认不了 100.64.0.7 是 Tailscale 里的电脑',
+      '无法确认 100.64.0.7 属于 Tailscale 网络',
     )
     asked.length = 0
-    await expect(known('192.168.1.2')).resolves.toContain('确认不了')
+    await expect(known('192.168.1.2')).resolves.toContain('无法确认')
     expect(asked).toEqual([])
     expect(needsTailnetCheck(new URL('http://127.0.0.1:9010'))).toBe(false)
     expect(needsTailnetCheck(new URL('https://box.example.com'))).toBe(false)
@@ -1187,8 +1187,8 @@ describe('配对和授权（0205）', () => {
   it('连接码只能用一次，过期、不认识的各自写明', async () => {
     const invite = host.service.grantee.invite()
     await editRig.service.grantor.connect(address, invite.code)
-    await expect(editRig.service.grantor.connect(address, invite.code)).rejects.toThrow('已经用过')
-    await expect(editRig.service.grantor.connect(address, 'ZZZZ-ZZZZ-ZZZZ')).rejects.toThrow('没有这个连接码')
+    await expect(editRig.service.grantor.connect(address, invite.code)).rejects.toThrow('连接码已使用')
+    await expect(editRig.service.grantor.connect(address, 'ZZZZ-ZZZZ-ZZZZ')).rejects.toThrow('连接码不存在')
     const late = host.service.grantee.invite()
     clock += 11 * 60_000
     await expect(editRig.service.grantor.connect(address, late.code)).rejects.toThrow('过期')
@@ -1290,7 +1290,7 @@ describe('配对和授权（0205）', () => {
     await until(() => host.service.grantee.projects()[0])
     await expect(
       host.service.grantee.call(grantorId, projectId, 'files.read', { path: 'index.html' }, '对话 1'),
-    ).rejects.toThrow('没有授权"读"')
+    ).rejects.toThrow('未获“读”权限')
     host.db
       .prepare(
         "INSERT INTO remote_projects (peer_id, project_id, name, scopes, expires_at, generation, updated_at) VALUES (?, 'prj_other', 'x', '[]', ?, 1, 0)",
@@ -1316,7 +1316,7 @@ describe('配对和授权（0205）', () => {
     const { grantorId } = await granted(['read'])
     editRig.service.grantor.close()
     await until(() => host.service.grantee.projects()[0]?.status === 'offline')
-    await expect(host.service.grantee.call(grantorId, projectId, 'files.list', {})).rejects.toThrow('连不上 剪辑电脑')
+    await expect(host.service.grantee.call(grantorId, projectId, 'files.list', {})).rejects.toThrow('无法连接 剪辑电脑')
   })
 })
 
@@ -1551,7 +1551,7 @@ describe('主机上的远程出片页（0208）', () => {
     await expect(start).resolves.toMatchObject({
       ok: false,
       code: 'offline',
-      error: expect.stringContaining('连不上 剪辑电脑'),
+      error: expect.stringContaining('无法连接 剪辑电脑'),
     })
     await expect(cancel).resolves.toMatchObject({
       ok: false,
@@ -1898,7 +1898,7 @@ describe('改剪辑电脑的工程（0207 的写）', () => {
     const first = await read('src/a.js')
     await expect(
       once('files.patch', { path: 'src/a.js', edits: [{ old_text: '1', new_text: '2' }], expect: first.sha256 }),
-    ).rejects.toThrow('本机的会话「调整开场」正在改这个项目')
+    ).rejects.toThrow('本机的会话「调整开场」正在修改项目')
     expect(disk('src/a.js')).toBe('const card = 1\n')
     editRig.busy = null
     await once('files.patch', {
@@ -1924,7 +1924,7 @@ describe('改剪辑电脑的工程（0207 的写）', () => {
       () => editRig.writes.holder(projectId) === null && editRig.writes.lookup(granteeId, 'op-queued-01') !== null,
     )
     editRig.service.grantor.close()
-    await expect(queued).rejects.toThrow('连不上 剪辑电脑')
+    await expect(queued).rejects.toThrow('无法连接 剪辑电脑')
     await until(() => editRig.writes.lookup(granteeId, 'op-queued-01')?.state === 'not-started')
     editRig.busy = null
     await new Promise((resolve) => setTimeout(resolve, 600))
@@ -1989,7 +1989,7 @@ describe('改剪辑电脑的工程（0207 的写）', () => {
     expect(disk('index.html')).toContain('负责人后来改的')
     await expect(
       host.service.grantee.call(grantorId, projectId, 'turn.undo', { turn: 'turn_1' }, 'thr_1'),
-    ).resolves.toMatchObject({ ok: false, error: expect.stringContaining('已经撤销') })
+    ).resolves.toMatchObject({ ok: false, error: expect.stringContaining('本轮已撤销') })
   })
 
   it('一轮中间剪辑电脑本机插进来的改动，撤销这一轮时留着', async () => {
@@ -2754,7 +2754,7 @@ describe('版本对不上（0211）', () => {
         { path: 'x.md', content: 'x', expect: ABSENT, turn: 't1', opId: 'op_version_0001' },
         'thr_1',
       ),
-    ).rejects.toMatchObject({ code: 'version', message: expect.stringContaining('升到 0.9.0') })
+    ).rejects.toMatchObject({ code: 'version', message: expect.stringContaining('升级到 0.9.0') })
     const tools = (await host.service.grantee.call(
       grantorId,
       projectId,
@@ -2816,7 +2816,7 @@ describe('按机器读全局插件（0209）', () => {
     expect((await machines.read('assets', { machine: grantorId, request: {} })).machines[0]).toMatchObject({
       online: false,
       ok: false,
-      error: '连不上 剪辑电脑',
+      error: '无法连接 剪辑电脑',
     })
     editRig.service.grantor.start()
     editRig.service.grantor.setGrant(granteeId, {

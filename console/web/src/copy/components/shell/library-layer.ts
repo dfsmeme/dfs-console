@@ -5,7 +5,7 @@ export const libraryLayerCopy = bilingual({
     organize: '整页整理',
     close: '关闭',
     opening: '正在打开…',
-    openFailed: '没打开从库选用',
+    openFailed: '打开“从库选用”失败',
     libraries: '库',
   },
   en: {

@@ -19,6 +19,7 @@ import {
   PROJECT_ASSETS_API,
   PROJECT_DELETE_HEADER,
   PROJECT_REMOVED_EVENT,
+  type ProjectAssetOptions,
   type ProjectDeleteReport,
   ProjectDeleteRequest,
   ProjectId,
@@ -305,6 +306,31 @@ export function createApp(deps: AppDeps) {
       await deps.gate.apply(next)
       return c.json({ ok: true, moving: deps.gate.moving })
     })
+    .get('/project-options', (c) => {
+      if (peerScopeOf(callerDevice(c))) return c.json({ error: NOT_IN_HOST_ADD() }, 403)
+      const query = c.req.query('q')?.trim() ?? ''
+      const offset = Number(c.req.query('offset') ?? 0)
+      if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: copyOf(appCopy).needIds }, 400)
+      const limit = 40
+      const folders = deps.library.folders().filter(({ path }) => path.toLowerCase().includes(query.toLowerCase()))
+      const choices: ProjectAssetOptions['choices'] = folders
+        .slice(offset, offset + limit)
+        .map(({ source, root, path, count }) => ({
+          source,
+          root,
+          folder: path,
+          count,
+          follow: !!deps.sources?.get(source),
+        }))
+      let more = folders.length > offset + limit
+      if (choices.length < limit || !more) {
+        const start = Math.max(0, offset - folders.length)
+        const { assets, total } = deps.library.findPage({ query }, null, limit - choices.length, start)
+        choices.push(...assets.map(({ id, name, folderPath }) => ({ id, name, folderPath })))
+        more = start + assets.length < total
+      }
+      return c.json({ choices, more }, 200, NO_CACHE)
+    })
     .get('/assets', async (c) =>
       c.json(
         await deps.catalog.list(
@@ -359,11 +385,34 @@ export function createApp(deps: AppDeps) {
       return c.json({ ok: !!record })
     })
     .post('/assets/associate', async (c) => {
+      if (peerScopeOf(callerDevice(c))) return c.json({ ok: false }, 403)
+      const input = await c.req.json().catch(() => null)
+      if (input?.directory) {
+        const body = z
+          .object({
+            projectId: ProjectId,
+            directory: z.object({
+              source: z.string().min(1),
+              folder: z.string().min(1),
+              count: z.number().int().positive(),
+              follow: z.boolean(),
+            }),
+          })
+          .safeParse(input)
+        if (!body.success) return c.json({ ok: false })
+        const {
+          projectId,
+          directory: { source, folder, count, follow },
+        } = body.data
+        const ids = [...deps.library.folderPaths(folder, source).keys()]
+        if (ids.length !== count || follow !== !!deps.sources?.get(source)) return c.json({ ok: false })
+        return c.json({ ok: await deps.catalog.associate(ids, projectId, follow ? { id: source, folder } : undefined) })
+      }
       const body = IdsBody.extend({
         projectId: ProjectId,
         source: z.string().optional(),
         folder: z.string().optional(),
-      }).safeParse(await c.req.json().catch(() => null))
+      }).safeParse(input)
       if (!body.success) return c.json({ ok: false })
       const { ids, projectId, source, folder } = body.data
       const ok = await deps.catalog.associate(ids, projectId, source && folder ? { id: source, folder } : undefined)

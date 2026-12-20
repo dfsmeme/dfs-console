@@ -248,9 +248,7 @@ export async function startTestConsole(
   definePluginSettings(settings, host)
   wireConsoleSettings({ settings, tailnet })
   wirePluginSettings(settings, host)
-  const checkpoints = options.checkpoints
-    ? new Checkpoints({ db, dir: join(data.dir, 'checkpoints'), idleIntervalMs: 40, marginMs: 20 })
-    : undefined
+  const checkpoints = options.checkpoints ? new Checkpoints({ db, dir: join(data.dir, 'checkpoints') }) : undefined
   const agentTools = new AgentTools({ origin: () => origin, host })
   const media = new MediaStore(join(data.dir, 'media'))
   const worktrees = new Worktrees({ dir: join(data.dir, 'worktrees') })

@@ -489,7 +489,7 @@ describe('开始前没能记录项目状态', () => {
     expect(rest).toEqual([])
     const [message, detail] = (text as string).split('\n')
     expect(message).toBe(
-      '本轮修改了文件，但开始前没能记录项目状态，不能撤销；sub/ 是没有提交的 git 仓库，提交一次或加进 .gitignore',
+      '本轮有文件改动，但未能记录本轮开始前的项目状态，无法撤销；sub/ 是没有提交的 git 仓库，提交一次或加进 .gitignore',
     )
     expect(detail).toMatch(/^git add 失败（128）：/)
     expect(detail).toContain("'sub/'")

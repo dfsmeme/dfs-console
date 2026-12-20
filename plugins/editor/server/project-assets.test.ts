@@ -752,7 +752,7 @@ describe('用上时加进项目（0204）', () => {
     const entry = files.get(VOICE)
     if (entry) writeFileSync(entry.file, '被换掉的内容')
     const answer = await adopt(VOICE)
-    expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('没加进素材清单') })
+    expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('未加入素材清单') })
     expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([])
     expect(exists('references/voice.wav')).toBe(false)
   })
@@ -793,7 +793,7 @@ describe('会话等着的拉取显示进度、能停（0210）', () => {
         { assetId: VOICE as never, adopt: 'reference' },
         { wait: true, threadId: 'thr_1' },
       )
-      expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('没加进素材清单') })
+      expect(answer).toMatchObject({ ok: false, error: expect.stringContaining('未加入素材清单') })
       expect(reports[0]).toMatchObject({ threadId: 'thr_1', name: 'voice.wav', state: 'running' })
       expect(reports.some((report) => report.bytes === 10)).toBe(true)
       expect(reports.at(-1)).toMatchObject({ id: 'trf_1', state: 'stopped' })

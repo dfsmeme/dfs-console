@@ -4,7 +4,7 @@ export const rendersAppCopy = bilingual({
   zh: {
     remoteNote: (machine: string) => `在 ${machine} 上出片，成片留在那台`,
     rendering: (name: string | number | null | undefined) => `正在出片：${name}`,
-    noProject: '没有项目：在剪辑里指定项目目录后再出片',
+    noProject: '未指定项目，需在剪辑中指定项目目录后再出片',
     noAssets: '无法连接素材库，成片仅保存在工程中',
     render: '出片',
     noRecords: '暂无出片记录',

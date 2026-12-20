@@ -162,8 +162,8 @@ function addForm() {
     h(
       'div',
       { class: 'tabs', role: 'tablist' },
-      tab('link', copyOf(appCopy).pasteLink),
-      tab('code', copyOf(appCopy).enterCode),
+      tab('link', copyOf(appCopy).pairLink),
+      tab('code', copyOf(appCopy).addressAndCode),
     ),
     ...fields,
     ui.addError ? h('p', { class: 'form-error', role: 'alert', 'data-add-error': true }, ui.addError) : null,

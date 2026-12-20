@@ -1,54 +1,63 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
+import { nextPrediction, PREDICTION_WINDOW_MS, type PredictionTurn } from '@/lib/composer-mode'
+import { subscribeConsoleEvents } from '@/lib/events'
 import { useSetting } from '@/lib/settings'
 import { CONSOLE_SETTINGS } from '../../../../shared/api'
 
-export interface PredictionTurn {
-  id: string
-  completed: boolean
-}
-
-export function usePrediction(threadId: string | undefined, turn: PredictionTurn | null, available: boolean) {
+export function usePrediction(turn: PredictionTurn | null, available: boolean) {
   const enabled = useSetting(CONSOLE_SETTINGS.composerPredictions)?.value === true
   const [text, setText] = useState<string | null>(null)
-  const active = useRef<{ id: string; requested: boolean } | null>(null)
+  const active = useRef<PredictionTurn | null>(null)
   const dismiss = useCallback(() => {
+    if (!active.current) return
     active.current = null
     setText(null)
   }, [])
-  const id = turn?.id
-  const completed = turn?.completed
+  const { threadId, id, endedAt, visible } = turn ?? {}
 
   useLayoutEffect(() => {
-    document.addEventListener('visibilitychange', dismiss)
-    window.addEventListener('pagehide', dismiss)
-    return () => {
-      document.removeEventListener('visibilitychange', dismiss)
-      window.removeEventListener('pagehide', dismiss)
-      active.current = null
+    if (!enabled || !available || !threadId || !id || endedAt === undefined) return dismiss()
+    if (!active.current && endedAt !== null) return
+    const hide = () => {
+      if (active.current?.endedAt != null) dismiss()
     }
-  }, [dismiss])
-
-  useLayoutEffect(() => {
-    if (!enabled || !available || !threadId || !id || document.hidden) return dismiss()
-    if (!completed) {
-      active.current = { id, requested: false }
+    const update = () => {
+      const next = nextPrediction(
+        active.current,
+        { threadId, id, endedAt, visible: !!visible && !document.hidden },
+        Date.now(),
+      )
+      if (active.current === next) return
+      active.current = next
       setText(null)
-      return
+      if (!next || endedAt === null) return
+      void api<{ text: string | null }>(`/api/threads/${encodeURIComponent(threadId)}/prediction`, {
+        method: 'POST',
+        body: { turnId: id },
+      }).then(
+        (result) => {
+          if (active.current === next && !document.hidden && Date.now() - endedAt < PREDICTION_WINDOW_MS)
+            setText(result.text)
+        },
+        () => {},
+      )
     }
-    const pending = active.current
-    if (pending?.id !== id) return dismiss()
-    if (pending.requested) return
-    pending.requested = true
-    void api<{ text: string | null }>(`/api/threads/${encodeURIComponent(threadId)}/prediction`, {
-      method: 'POST',
-      body: { turnId: id },
-    }).then(
-      (result) => {
-        if (active.current === pending && !document.hidden) setText(result.text)
+    const unsubscribe = subscribeConsoleEvents({
+      onEvent: (event) => {
+        if (event.type === 'prediction-cleared' && event.threadId === threadId && event.turnId === id) dismiss()
       },
-      () => {},
-    )
-  }, [enabled, available, threadId, id, completed, dismiss])
+      onDrop: dismiss,
+    })
+    update()
+    document.addEventListener('visibilitychange', update)
+    window.addEventListener('pagehide', hide)
+    return () => {
+      unsubscribe()
+      document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('pagehide', hide)
+      hide()
+    }
+  }, [enabled, available, threadId, id, endedAt, visible, dismiss])
   return { text, dismiss }
 }

@@ -135,10 +135,10 @@ describe('busy state', () => {
   it('asks before quitting only while a turn is running', () => {
     expect(quitWarning({ running: 0, waiting: 3 })).toBeNull()
     expect(quitWarning({ running: 1, waiting: 0 })).toContain('退出将中断')
-    expect(quitWarning({ running: 0, waiting: 0 }, 2)).toBe('还有 2 个文件没传完，下次打开会接着传')
+    expect(quitWarning({ running: 0, waiting: 0 }, 2)).toBe('2 个文件尚未上传完成，下次打开时将继续上传')
     expect(quitWarning({ running: 1, waiting: 0 }, 2)?.split('\n')).toEqual([
       '有 1 个会话正在进行，退出将中断它们',
-      '还有 2 个文件没传完，下次打开会接着传',
+      '2 个文件尚未上传完成，下次打开时将继续上传',
     ])
   })
 })

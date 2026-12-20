@@ -112,7 +112,7 @@ describe('写入', () => {
     const { settings, published } = make()
     expect(statusOf(() => settings.set('plugins.editor.proxyWidth', 100))).toEqual({
       status: 400,
-      message: '要在 320px 到 3840px 之间',
+      message: '数值需在 320px 到 3840px 之间',
     })
     expect(statusOf(() => settings.set('plugins.editor.proxyWidth', '1920'))?.status).toBe(400)
     expect(statusOf(() => settings.set('console.name', 'xyz'))).toEqual({ status: 400, message: '不能以 x 开头' })

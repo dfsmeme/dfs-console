@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const usesCopy = bilingual({
   zh: {
     library: '风格库',
-    loading: '正在查哪些项目在用',
-    unanswered: (names: string) => `未查到：${names}`,
+    loading: '正在检查项目使用情况…',
+    unanswered: (names: string) => `未能核实使用情况：${names}`,
     missing: (name: string) => `${name}（未安装）`,
     removed: '已移除的项目',
     unknown: '未知项目',
@@ -13,8 +13,8 @@ export const usesCopy = bilingual({
   },
   en: {
     library: 'Style library',
-    loading: 'Checking which projects use it',
-    unanswered: (names: string) => `Not checked: ${names}`,
+    loading: 'Checking project usage…',
+    unanswered: (names: string) => `Couldn’t verify usage: ${names}`,
     missing: (name: string) => `${name} (not installed)`,
     removed: 'Removed project',
     unknown: 'Unknown project',

@@ -178,7 +178,7 @@ describe('加入项目', () => {
       listed: 1,
       failed: [{ name: '04.mp4', error: '剪辑没在运行' }],
     })
-    expect(batchSummary(outcome)).toBe('已加入 1 个，2 个已在素材清单中，已跳过，1 个没加上')
+    expect(batchSummary(outcome)).toBe('已加入 1 个，2 个已在素材清单中，已跳过，1 个加入失败')
     expect(folderNote('录屏', 4, 1)).toBeNull()
     expect(folderNote('录屏', 4, 0)).toBeNull()
     expect(folderNote('录屏', 4, 4)).toBe('文件夹「录屏」的 4 个已全部在素材清单中')

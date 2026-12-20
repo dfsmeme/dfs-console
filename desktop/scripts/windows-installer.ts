@@ -32,7 +32,7 @@ const STRINGS: Record<string, { zh: string; en: string }> = {
   AppName: SHORTCUT_NAMES,
   ShortcutName: SHORTCUT_NAMES,
   TrialFileType: { zh: 'DFS Console 试用包', en: 'DFS Console trial package' },
-  Configuring: { zh: '正在设置 DFS Console 服务……', en: 'Setting up DFS Console Server...' },
+  Configuring: { zh: '正在设置 DFS Console 服务…', en: 'Setting up DFS Console Server…' },
   UpdateCheckFailed: {
     zh: '上次换版尚未结束，或无法确认换版记录。安装已停止，请联系提供安装包的人。',
     en: 'An update is unfinished or its record could not be verified. Setup stopped. Contact the person who provided the installer.',
@@ -42,25 +42,25 @@ const STRINGS: Record<string, { zh: string; en: string }> = {
     en: 'Found an older version folder with the dfs-console-server- prefix. Setup stopped without changing your installation or data. Contact the person who provided the installer.',
   },
   SetupFailed: {
-    zh: 'DFS Console 服务安装未完成。',
-    en: 'DFS Console Server setup did not finish.',
+    zh: 'DFS Console 服务安装未完成',
+    en: 'DFS Console Server setup did not finish',
   },
-  Stopping: { zh: '正在停止 DFS Console 服务……', en: 'Stopping DFS Console Server...' },
+  Stopping: { zh: '正在停止 DFS Console 服务…', en: 'Stopping DFS Console Server…' },
   TeardownFailed: {
-    zh: '停不下 DFS Console 服务，卸载没有进行。',
-    en: 'Could not stop DFS Console Server. Nothing was uninstalled.',
+    zh: '无法停止 DFS Console 服务，未执行卸载',
+    en: 'Could not stop DFS Console Server. Nothing was uninstalled',
   },
   PathTooLong: {
-    zh: '用户 PATH 太长，没有改动。要在终端里用 dfs-console，请手动把这个目录加进 PATH：',
-    en: 'The user PATH is too long and was left unchanged. To use dfs-console in a terminal, add this folder to PATH yourself:',
+    zh: '用户 PATH 过长，未修改。如需在终端使用 dfs-console，手动将以下目录添加到 PATH：',
+    en: 'The user PATH is too long and was left unchanged. To use dfs-console in a terminal, manually add this folder to PATH:',
   },
   PathLeft: {
-    zh: '用户 PATH 太长，没有改动。请手动从 PATH 里去掉：',
-    en: 'The user PATH is too long and was left unchanged. Remove this folder from PATH yourself:',
+    zh: '用户 PATH 过长，未修改。需手动从 PATH 移除以下目录：',
+    en: 'The user PATH is too long and was left unchanged. Manually remove this folder from PATH:',
   },
   DataKept: {
-    zh: '数据目录（%USERPROFILE%\\.dfs-console）没有删除。',
-    en: 'The data folder (%USERPROFILE%\\.dfs-console) was kept.',
+    zh: '已保留数据目录（%USERPROFILE%\\.dfs-console）',
+    en: 'Data folder retained (%USERPROFILE%\\.dfs-console)',
   },
 }
 

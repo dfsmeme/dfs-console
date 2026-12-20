@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileKeyFor } from './hash.ts'
 import type { AssetRecord } from './library.ts'
 import { fingerprint, type OpenFile, openStoredFile } from './open-file.ts'
-import { hashing, SETTLE_MS } from './take-file.ts'
+import { canCacheHash, hashing } from './take-file.ts'
 
 export async function unchanged(source: OpenFile) {
   const stamp = fingerprint(source.opened)
@@ -21,7 +21,7 @@ export class VerifiedFiles {
     if (source.opened.size !== BigInt(record.size)) return false
     const stamp = fingerprint(source.opened)
     const known = this.#checks.get(record.hash)
-    const settled = Number(source.opened.ctimeNs / 1_000_000n) + SETTLE_MS < Date.now()
+    const settled = canCacheHash(source.opened, Date.now())
     const valid =
       known?.stamp === stamp ? known.valid : (await hashing(source.stream(), signal, () => {})) === record.hash
     if (!(await unchanged(source))) return false

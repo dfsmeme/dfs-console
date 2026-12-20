@@ -265,7 +265,19 @@ export function isSmallAssetSize(value: string | null | undefined) {
 export const AssetWords = z.array(z.object({ text: z.string(), start: z.number().nonnegative() }))
 export type AssetWords = z.infer<typeof AssetWords>
 
+export type ProjectAssetChoice =
+  | { source: string; folder: string; count: number; root: string; follow: boolean }
+  | { id: string; name: string; folderPath: string | null }
+
+export interface ProjectAssetOptions {
+  choices: ProjectAssetChoice[]
+  more: boolean
+}
+
 export const ASSET_API = {
+  projectOptions: 'api/project-options',
+  associate: 'api/assets/associate',
+  sources: 'api/sources',
   words: (id: string) => `${assetPath(id)}/words`,
   health: 'api/health',
   list: 'api/assets',

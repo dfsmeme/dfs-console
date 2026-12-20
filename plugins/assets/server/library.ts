@@ -52,6 +52,17 @@ export interface AssetFilter {
   order?: AssetOrder
 }
 
+export interface SearchFilter extends Omit<AssetFilter, 'project'> {
+  project?: string | readonly string[] | null
+  minSeconds?: number
+  maxSeconds?: number
+}
+
+export interface AssetCursor {
+  uploadedAt: number
+  id: string
+}
+
 export interface AssetUseRow {
   projectId: string
   path: string
@@ -170,20 +181,43 @@ function projectScope(remote: boolean, multiple = false) {
 const FAVORITE = 'id IN (SELECT asset_id FROM asset_favorites)'
 const LOOSE = 'id NOT IN (SELECT asset_id FROM collection_items)'
 const IN_FOLDER = 'source = :source AND substr(path, 1, length(:prefix)) = :prefix'
+const PATH_MATCH = "path LIKE :query ESCAPE '\\'"
 
-type QueryFilter = Omit<AssetFilter, 'project'> & { project?: string | readonly string[] | null }
-type FindRow = Pick<AssetRecord, 'id' | 'name' | 'kind' | 'duration' | 'width' | 'height' | 'uploadedAt'>
+type FindRow = Pick<AssetRecord, 'id' | 'name' | 'kind' | 'duration' | 'width' | 'height' | 'uploadedAt' | 'folderPath'>
 export type FoundAsset = FindRow & ItemMarks
 
-function filtered(filter: QueryFilter) {
+function locationScope(filter: SearchFilter) {
+  const conditions = []
+  if (filter.source) conditions.push(IN_FOLDER)
+  if (Array.isArray(filter.project))
+    conditions.push(`(NOT EXISTS (
+    SELECT 1 FROM asset_projects p WHERE p.asset_id=asset_locations.asset_id AND p.from_source=1
+      AND p.project_id IN (SELECT value FROM json_each(:project))
+  ) OR EXISTS (
+    SELECT 1 FROM source_projects p WHERE p.source=asset_locations.source
+      AND p.project_id IN (SELECT value FROM json_each(:project))
+      AND (p.folder='' OR substr(path,instr(path,'/')+1,length(p.folder)+1)=p.folder||'/')
+  ))`)
+  return conditions.length ? ` AND ${conditions.join(' AND ')}` : ''
+}
+
+function filtered(filter: SearchFilter) {
   const clauses: string[] = []
   const params: Record<string, string | number> = {}
+  if (filter.minSeconds !== undefined) {
+    clauses.push('duration >= :min')
+    params.min = filter.minSeconds
+  }
+  if (filter.maxSeconds !== undefined) {
+    clauses.push('duration <= :max')
+    params.max = filter.maxSeconds
+  }
   if (filter.project) {
     clauses.push(projectScope(!!filter.remote, typeof filter.project !== 'string'))
     params.project = typeof filter.project === 'string' ? filter.project : JSON.stringify(filter.project)
   }
   if (filter.source) {
-    clauses.push(`id IN (SELECT asset_id FROM asset_locations WHERE ${IN_FOLDER})`)
+    clauses.push(`id IN (SELECT asset_id FROM asset_locations WHERE 1${locationScope(filter)})`)
     params.source = filter.source
     params.prefix = filter.folder ? `${filter.folder}/` : ''
   }
@@ -194,7 +228,7 @@ function filtered(filter: QueryFilter) {
   const query = filter.query?.trim()
   if (query) {
     const name = "name LIKE :query ESCAPE '\\'"
-    const path = `path LIKE :query ESCAPE '\\'${filter.source ? ` AND ${IN_FOLDER}` : ''}`
+    const path = `${PATH_MATCH}${locationScope(filter)}`
     clauses.push(filter.remote ? name : `(${name} OR id IN (SELECT asset_id FROM asset_locations WHERE ${path}))`)
     params.query = likePattern(query)
   }
@@ -387,6 +421,42 @@ export class Library {
     return rows.map(toRecord)
   }
 
+  cachedCandidates(filter: SearchFilter, hashes: string[]) {
+    const { where, params } = filtered(filter)
+    return this.#db
+      .prepare(`SELECT id,hash FROM assets ${where} ${where ? 'AND' : 'WHERE'}
+      hash IN (SELECT value FROM json_each(:hashes))`)
+      .all({ ...params, hashes: JSON.stringify(hashes) }) as { id: string; hash: string }[]
+  }
+
+  sourceLevel(filter: SearchFilter, limit: number, offset: number) {
+    const { where, params } = filtered(filter)
+    const rows = this.#db
+      .prepare(`WITH paths AS (
+      SELECT source, asset_id, substr(path, length(:base)+1) AS rest FROM asset_locations
+      WHERE asset_id IN (SELECT id FROM assets ${where})${locationScope(filter)}
+    ), children AS (
+      SELECT source, asset_id, CASE WHEN instr(rest, '/') > 0
+        THEN :base || substr(rest,1,instr(rest,'/')-1) END AS folder FROM paths
+    )
+    SELECT source,folder,COUNT(DISTINCT asset_id) AS count FROM children GROUP BY source, folder
+    ORDER BY folder, source LIMIT :limit OFFSET :offset`)
+      .all({ ...params, base: filter.folder ? `${filter.folder}/` : '', limit, offset })
+    return rows as { source: string; folder: string | null; count: number }[]
+  }
+
+  missingDurations(filter: SearchFilter, cursor: AssetCursor | null, limit: number) {
+    const { where, params } = filtered({ ...filter, minSeconds: undefined, maxSeconds: undefined })
+    return this.#db
+      .prepare(`SELECT id,uploaded_at AS uploadedAt FROM assets ${where} ${where ? 'AND' : 'WHERE'}
+      duration IS NULL AND media IN ('audio','video') AND preservation <> 'managed'
+      ${cursor ? 'AND (uploaded_at,id) < (:at,:last)' : ''} ORDER BY uploaded_at DESC,id DESC LIMIT :limit`)
+      .all({ ...params, ...(cursor ? { at: cursor.uploadedAt, last: cursor.id } : {}), limit }) as {
+      id: string
+      uploadedAt: number
+    }[]
+  }
+
   list(filter: AssetFilter = {}) {
     const { where, params } = filtered(filter)
     const limit = Math.max(1, Math.min(filter.limit ?? LIST_LIMIT, LIST_LIMIT))
@@ -403,11 +473,7 @@ export class Library {
     return { records: rows.map(toRecord), total }
   }
 
-  findPage(
-    filter: Pick<QueryFilter, 'project' | 'query' | 'kind' | 'favorite' | 'collection'>,
-    cursor: { uploadedAt: number; id: string } | null,
-    limit: number,
-  ) {
+  findPage(filter: SearchFilter, cursor: AssetCursor | null, limit: number, offset = 0) {
     const { where, params } = filtered(filter)
     const after = cursor ? '(uploaded_at, id) < (:uploadedAt, :id)' : '1'
     const bindings = { ...params, ...cursor }
@@ -424,11 +490,14 @@ export class Library {
       total += group.count
       remaining += group.remaining
     }
+    const path =
+      params.query && !filter.remote ? `coalesce(min(path) FILTER (WHERE ${PATH_MATCH}), min(path))` : 'min(path)'
     const rows = this.#db
-      .prepare(`SELECT id, name, kind, duration, width, height, uploaded_at AS uploadedAt
+      .prepare(`SELECT id, name, kind, duration, width, height, uploaded_at AS uploadedAt,
+        (SELECT ${path} FROM asset_locations WHERE asset_id=assets.id${locationScope(filter)}) AS folderPath
         FROM assets ${where} ${where ? 'AND' : 'WHERE'} ${after}
-        ORDER BY uploaded_at DESC, id DESC LIMIT :limit`)
-      .all({ ...bindings, limit }) as FindRow[]
+        ORDER BY uploaded_at DESC, id DESC LIMIT :limit OFFSET :offset`)
+      .all({ ...bindings, limit, offset }) as FindRow[]
     const marks = this.collections.marks(rows.map((row) => row.id))
     const assets: FoundAsset[] = rows.map((row) => ({ ...row, kind: kindOf(row.kind), ...marks(row.id) }))
     return { assets, counts, total, remaining }

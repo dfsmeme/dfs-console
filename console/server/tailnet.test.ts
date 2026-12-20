@@ -160,7 +160,7 @@ describe('关掉远程访问', () => {
     await tailnet.apply(false)
     expect(tailnet.state).toMatchObject({
       kind: 'problem',
-      message: expect.stringMatching(/远程访问已关闭.*还没确认撤掉.*tailscale serve --https=443 off/),
+      message: expect.stringMatching(/远程访问已关闭.*尚未确认 443 端口转发已撤销.*tailscale serve --https=443 off/),
     })
   })
 
@@ -293,13 +293,13 @@ describe('开着时自己复查', () => {
     const { fake, tailnet } = await started({ serve: 'serve-ours' })
     fake.state.serve = 'null'
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS + SETTLE_MS)
-    expect(message(tailnet)).toContain('还没有发布到 tailnet')
+    expect(message(tailnet)).toContain('尚未发布到 tailnet')
     fake.state.serve = fixture('serve-other')
     await vi.advanceTimersByTimeAsync(FIRST_CHECK_MS + SETTLE_MS)
     expect(message(tailnet)).toContain('http://127.0.0.1:3000')
     fake.state.serve = 'null'
     await vi.advanceTimersByTimeAsync(SLOWEST_CHECK_MS)
-    expect(message(tailnet)).toContain('还没有发布到 tailnet')
+    expect(message(tailnet)).toContain('尚未发布到 tailnet')
     expect(fake.calls).not.toContain(SERVE)
   })
 
@@ -394,7 +394,7 @@ describe('断开时关掉远程访问', () => {
   it('写明还没撤掉，恢复后自动撤掉，撤完不再查', async () => {
     const { fake, marks, tailnet } = await offWhileDown(stopped)
     expect(message(tailnet)).toContain('远程访问已关闭')
-    expect(message(tailnet)).toContain('恢复后会自动撤掉')
+    expect(message(tailnet)).toContain('恢复后将自动撤销转发')
     fake.state.status = fixture('status-running')
     await reconnect()
     expect(fake.state.serve).toBe('null')
@@ -410,7 +410,7 @@ describe('断开时关掉远程访问', () => {
     const restarted = new Tailnet({ run: fake.run, localPort: 9010, marks: memoryMarks(marks.read()) })
     void restarted.apply(false)
     await settle()
-    expect(message(restarted)).toContain('恢复后会自动撤掉')
+    expect(message(restarted)).toContain('恢复后将自动撤销转发')
     fake.state.status = fixture('status-running')
     await reconnect()
     expect(fake.state.serve).toBe('null')
@@ -464,7 +464,7 @@ describe('断开时关掉远程访问', () => {
     const { fake, tailnet } = await offWhileDown((state) => {
       state.serve = 'oops'
     })
-    expect(message(tailnet)).toContain('读不出转发配置')
+    expect(message(tailnet)).toContain('无法读取转发配置')
     await reconnect()
     expect(fake.calls).not.toContain(UNSERVE)
     fake.state.serve = fixture('serve-ours')
@@ -498,7 +498,7 @@ describe('断开时关掉远程访问', () => {
     const { fake, tailnet } = await offWhileDown((state) => {
       state.missing = true
     })
-    expect(message(tailnet)).toContain('找不到 tailscale 命令')
+    expect(message(tailnet)).toContain('未找到 tailscale 命令')
     fake.state.missing = false
     await reconnect()
     expect(fake.state.serve).toBe('null')

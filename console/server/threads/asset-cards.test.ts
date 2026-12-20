@@ -71,12 +71,12 @@ describe('向素材插件重新取素材卡片（0203）', () => {
     card = null
     expect(await cards().fresh(PROJECT, assetSource(ID), 'zh')).toEqual({
       ok: false,
-      error: '素材库里已经没有这个素材',
+      error: '素材库中已无此素材',
       gone: true,
     })
     expect(await cards(false).fresh(PROJECT, assetSource(ID), 'zh')).toEqual({
       ok: false,
-      error: '素材插件没有起来：端口被占',
+      error: '素材插件未启动：端口被占',
       gone: false,
     })
   })

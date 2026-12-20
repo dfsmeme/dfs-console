@@ -78,7 +78,7 @@ export class FakeHost {
       return Response.json({
         ok: false,
         curating: true,
-        error: `「${curating}」还在整理中：整理完才能挑成主风格、另挂`,
+        error: `「${curating}」整理中，完成后可设为主风格或单独关联`,
       })
     return Response.json(style ? { ok: true, style } : { ok: false, error: '风格库里没有这一条' })
   }

@@ -17,7 +17,7 @@ export const composerModelEffortCopy = bilingual({
     standard: '标准',
   },
   en: {
-    checkEffort: 'Reasoning effort will be checked when you send a message',
+    checkEffort: 'Reasoning effort is checked when sending a message',
     fastClaude:
       'Fast mode: up to 2.5× faster at higher cost. Subscriptions bill to usage credits (enable in account first); API keys use Fast pricing. Enabling mid-chat rebills context uncached',
     fastCodex: 'Fast: faster output at higher cost. Uses 2–2.5× limits on ChatGPT plans, about 2× price on API keys',

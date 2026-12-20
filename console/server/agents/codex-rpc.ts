@@ -71,6 +71,19 @@ export class JsonLineRpc {
     })
   }
 
+  sampleThread(params: Record<string, unknown>) {
+    const requestId = this.#nextId
+    const result = this.request<{ sourceTurnId: string; text: string | null } | null>('thread/sample', params)
+    const cancel = () => {
+      const pending = this.#pending.get(String(requestId))
+      if (!pending) return
+      this.#pending.delete(String(requestId))
+      pending.resolve(null)
+      void this.request('thread/sample/cancel', { requestId }).catch(() => {})
+    }
+    return { result, cancel }
+  }
+
   notify(method: string, params?: unknown) {
     if (this.#closed) return
     this.#send({ method, ...(params === undefined ? {} : { params }) })

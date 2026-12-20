@@ -23,6 +23,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
 import type { AssetDetail, AssetItem, AssetUsesResponse, CollectionName } from '../shared/api.ts'
 import { usingProjectText } from '../shared/project-text.ts'
 import { assetFileText } from './agent-text/asset-file.ts'
@@ -32,7 +33,7 @@ import { type AssetFileSource, assetFileTool, callAssetFile } from './asset-file
 import { isAssetKind } from './catalog.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { thumbnailTime } from './derive.ts'
-import type { FoundAsset, Library } from './library.ts'
+import type { FoundAsset, Library, SearchFilter } from './library.ts'
 import type { RemoteAssets } from './remote-assets.ts'
 import { assetLink, callSave, namesSubject, SAVE_TO_LIBRARY, type SaveTools, saveTool } from './save-tool.ts'
 import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
@@ -57,7 +58,9 @@ export const mcpInstructions = () => say().k83
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
 export interface AssetTools {
-  find: Library['findPage']
+  search: Pick<Library, 'findPage' | 'sourceLevel' | 'missingDurations'>
+  inspectDuration(id: string): Promise<boolean>
+  matchingTranscripts(filter: SearchFilter, phrase: string): Promise<string[]>
   collections(): CollectionName[]
   detail(id: string): Promise<AssetDetail | null>
   uses(id: string): Promise<AssetUsesResponse>
@@ -87,6 +90,12 @@ export function toolsFor(): Tool[] {
         type: 'object',
         properties: {
           query: { type: 'string', description: say().k81 },
+          browse: { type: 'boolean', description: say().browse },
+          source: { type: 'string', description: say().source },
+          folder: { type: 'string', description: say().folder },
+          minSeconds: { type: 'number', minimum: 0, description: say().minSeconds },
+          maxSeconds: { type: 'number', minimum: 0, description: say().maxSeconds },
+          transcript: { type: 'string', description: say().transcript },
           kind: {
             type: 'string',
             enum: [...ASSET_KINDS],
@@ -201,6 +210,8 @@ function previewText(detail: AssetDetail) {
       return say().k66
     case 'none':
       return detail.originalPlayable ? say().k65 : say().k64
+    case 'pending':
+      return detail.preservation ? say().pendingPreview : say().k62
     case 'failed':
       return say().k98(detail.derived.previewError ?? say().k63)
     default:
@@ -418,6 +429,7 @@ function assetLine(item: FoundAsset, namesOf: NamesOf) {
   const facts = [
     item.id,
     item.name.replace(/\s+/g, ' '),
+    item.folderPath && item.folderPath !== item.name ? JSON.stringify(item.folderPath) : null,
     copyOf(ASSET_KIND_LABELS)[item.kind],
     item.duration === null ? null : mediaClock(item.duration),
     item.width && item.height ? `${item.width}×${item.height}` : null,
@@ -434,7 +446,7 @@ function kindCounts(counts: Map<AssetKind, number>) {
     .join(say().k21)
 }
 
-function cursorOf(item: Pick<AssetItem, 'id' | 'uploadedAt'>) {
+function cursorOf(item: { id: string; uploadedAt: number }) {
   return `${item.uploadedAt}.${item.id}`
 }
 
@@ -448,6 +460,40 @@ function pageOf(items: readonly FoundAsset[], namesOf: NamesOf) {
     page.push(line)
   }
   return page
+}
+
+const localOptions = z.object({
+  source: z.string().min(1).optional(),
+  folder: z.string().min(1).optional(),
+  browse: z.boolean().optional(),
+  minSeconds: z.number().nonnegative().optional(),
+  maxSeconds: z.number().nonnegative().optional(),
+  transcript: z.string().trim().min(1).optional(),
+})
+
+function directories(
+  tools: AssetTools,
+  filter: SearchFilter,
+  scope: string,
+  limit: number,
+  cursor: unknown,
+): CallToolResult {
+  if (cursor !== undefined && (typeof cursor !== 'string' || !/^folders-\d{1,10}$/.test(cursor)))
+    return errorResult(say().k15)
+  const offset = cursor ? Number(String(cursor).slice(8)) : 0
+  const rows = tools.search.sourceLevel(filter, limit + 1, offset)
+  const lines = [scope, say().directoryHeader]
+  let bytes = 0
+  let shown = 0
+  for (const row of rows) {
+    const line = [row.source, row.folder ? JSON.stringify(row.folder) : say().direct, row.count].join(' | ')
+    bytes += Buffer.byteLength(line) + 1
+    if (shown === limit || (shown > 0 && bytes > FIND_PAGE_BYTES)) break
+    lines.push(line)
+    shown++
+  }
+  lines.push(!shown ? say().k8 : shown < rows.length ? say().k7(`folders-${offset + shown}`) : say().k6)
+  return { content: [{ type: 'text', text: lines.join('\n') }] }
 }
 
 function parseCursor(cursor: string) {
@@ -495,11 +541,10 @@ async function find(
 ): Promise<CallToolResult> {
   const machine = typeof fields.machine === 'string' && fields.machine.trim() ? fields.machine.trim() : null
   const localOnly =
-    (typeof fields.project === 'string' && !!fields.project.trim()) ||
     fields.favorite === true ||
-    fields.collection !== undefined
+    ['project', 'collection', ...Object.keys(localOptions.shape)].some((k) => fields[k] !== undefined)
   if (machine && machine !== 'this') {
-    if (localOnly) return errorResult(agentCopy(remoteText).localFilters)
+    if (localOnly) return errorResult(say().localOnly)
     const remote = await remoteLines(tools, fields, machine)
     if (!remote.found) return errorResult(agentCopy(remoteText).noSuchMachine(machine))
     return { content: [{ type: 'text', text: remote.lines.join('\n').trim() }] }
@@ -532,9 +577,20 @@ async function findLocal(
   const limit = Number.isInteger(fields.limit)
     ? Math.min(FIND_PAGE_MAX, Math.max(1, fields.limit as number))
     : FIND_PAGE
-  const cursor = typeof fields.cursor === 'string' ? parseCursor(fields.cursor) : null
-  if (fields.cursor !== undefined && !cursor) return errorResult(say().k15)
-  let projects: string[] | null = null
+  const parsed = localOptions.safeParse(fields)
+  if (
+    !parsed.success ||
+    (fields.project !== undefined && (typeof fields.project !== 'string' || !fields.project.trim()))
+  )
+    return errorResult(say().badOptions)
+  const { browse, source, folder, minSeconds, maxSeconds, transcript } = parsed.data
+  if (
+    (browse && (minSeconds !== undefined || maxSeconds !== undefined)) ||
+    (folder && !source) ||
+    (minSeconds !== undefined && maxSeconds !== undefined && minSeconds > maxSeconds)
+  )
+    return errorResult(say().badOptions)
+  let projects: string[] | undefined
   let scope = wholeLibrary()
   if (typeof fields.project === 'string' && fields.project.trim()) {
     const wanted = fields.project.trim()
@@ -561,38 +617,76 @@ async function findLocal(
       return errorResult(names ? say().k105(wanted, names) : say().k106)
     }
   }
-  const { assets, counts, total, remaining } = tools.find(
-    {
-      query,
-      kind,
-      project: projects?.length === 1 ? projects[0] : projects,
-      favorite: favorites,
-      collection: collection?.id ?? null,
-    },
-    cursor,
-    limit,
-  )
-  const namesOf = collectionNames(collections)
-  const page = pageOf(assets, namesOf)
-  const first = total - remaining + 1
+  const filter: SearchFilter = {
+    query,
+    kind,
+    project: projects,
+    favorite: favorites,
+    collection: collection?.id ?? null,
+    source,
+    folder,
+    minSeconds,
+    maxSeconds,
+  }
+  if (transcript)
+    filter.among = await tools.matchingTranscripts(
+      { ...filter, minSeconds: undefined, maxSeconds: undefined },
+      transcript,
+    )
   const filters = [
     query ? say().k14(query) : '',
     kind ? say().k13(copyOf(ASSET_KIND_LABELS)[kind]) : '',
     collection ? say().k107(collection.name) : '',
     favorites ? say().k108 : '',
   ]
-  const lines = [
-    say().k88([scope, ...filters].filter(Boolean).join(say().k12)),
-    say().k87(total, total ? say().k11(kindCounts(counts)) : ''),
-  ]
-  if (page.length === 0) lines.push(total ? say().k9 : say().k8)
+  const title = say().k88(
+    [
+      scope,
+      ...filters,
+      source,
+      folder,
+      minSeconds === undefined ? '' : `≥ ${minSeconds} s`,
+      maxSeconds === undefined ? '' : `≤ ${maxSeconds} s`,
+      transcript ? say().transcriptContains(transcript) : '',
+    ]
+      .filter(Boolean)
+      .join(say().k12),
+  )
+  if (browse) return directories(tools, filter, title, limit, fields.cursor)
+  const cursor = typeof fields.cursor === 'string' ? parseCursor(fields.cursor) : null
+  if (fields.cursor !== undefined && !cursor) return errorResult(say().k15)
+  const batch = Math.min(12, limit)
+  const missing =
+    minSeconds === undefined && maxSeconds === undefined ? [] : tools.search.missingDurations(filter, cursor, batch + 1)
+  let unknown = 0
+  for (const item of missing.slice(0, batch)) if (!(await tools.inspectDuration(item.id))) unknown++
+  const boundary = missing.length > batch ? missing[batch - 1] : null
+  const { assets, counts, total, remaining } = tools.search.findPage(filter, cursor, limit)
+  const first = total - remaining + 1
+  const namesOf = collectionNames(collections)
+  const inRange = boundary
+    ? assets.filter(
+        (a) => a.uploadedAt > boundary.uploadedAt || (a.uploadedAt === boundary.uploadedAt && a.id >= boundary.id),
+      )
+    : assets
+  const page = pageOf(inRange, namesOf)
+  const lines = [title, say().k87(total, total ? say().k11(kindCounts(counts)) : '')]
+  if (kind && missing.length) lines.push(say().checkedKind)
+  if (unknown) lines.push(say().unknown(unknown))
+  if (boundary) lines.push(say().partial)
+  if (page.length === 0) lines.push(boundary ? say().k7(cursorOf(boundary)) : total ? say().k9 : say().k8)
   else {
-    const last = assets[page.length - 1]
-    const more = remaining > page.length
+    const last = inRange[page.length - 1]
     lines.push(
-      say().k86(first, first + page.length - 1, more ? say().k7(cursorOf(last)) : say().k6),
+      say().k86(
+        first,
+        first + page.length - 1,
+        remaining > page.length || boundary ? say().k7(cursorOf(last)) : say().k6,
+      ),
       say().k5(assetLink('ID').replace(/ID$/, '<ID>')),
-      say().k4,
+      inRange.slice(0, page.length).some((item) => item.folderPath && item.folderPath !== item.name)
+        ? say().pathHeader
+        : say().k4,
       ...page,
     )
   }

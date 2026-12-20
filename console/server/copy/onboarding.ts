@@ -7,26 +7,26 @@ export const onboardingCopy = bilingual({
     tailscaleSite: 'Tailscale 官网',
     noGit: '未找到 git：从官网下载安装（macOS 也可在终端运行 xcode-select --install），安装后重新检查',
     oldNode: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
-      `已找到 node ${version}，HyperFrames 需要 ${minimum} 以上：从官网安装新版 LTS，或在登录 shell 的 PATH 里把新版排在前面，安装后重新检查`,
+      `已找到 node ${version}，HyperFrames 需要 ${minimum} 以上：从官网安装新版 LTS，或在登录 shell 的 PATH 中将新版路径移至旧版之前，安装后重新检查`,
     noNode: '未找到 node：从官网下载 LTS 版安装（自带 npm 和 npx），安装后重新检查',
     npm: 'npm 和 npx',
     nodeNoNpm: '已找到 node，未找到 npm：npm 随 Node.js 一同安装，从官网重装 Node.js 即可',
     noNpm: '未找到 npm：npm 随 Node.js 一同安装，安装 Node.js 即可',
-    agents: '助手的命令行',
-    chooseAgent: '还没有开启的助手。可以按需添加或启用，也可以稍后在设置中选择。',
+    agents: '助手命令行',
+    chooseAgent: '尚未启用助手。可添加或启用助手，也可稍后在设置中选择',
     separator: '、',
-    noAgents: '未找到已启用的助手程序。请在本机桌面安装，再按助手设置完成登录。',
-    noTailscale: '未找到 tailscale：要在其他设备使用时从官网安装并登录，再在"基础"里打开远程访问',
+    noAgents: '未找到已启用的助手程序。在本机桌面安装后，按助手设置中的说明登录',
+    noTailscale: '未找到 tailscale。如需从其他设备访问，从官网安装并登录后，在“基础”中开启远程访问',
     ffmpegSite: 'ffmpeg 官网',
     noFfmpeg: (install: string | number | null | undefined) =>
-      `未找到 ffmpeg（出片、转写、抽帧要用）：在终端运行 ${install}，或从官网下载，安装后重新检查`,
+      `未找到 ffmpeg（出片、转写和抽帧所需）：在终端运行 ${install}，或从官网下载，安装后重新检查`,
     noGitWindows: '未找到 git：在终端运行 winget install --id Git.Git -e，或从官网下载安装，安装后重新检查',
     noNodeWindows:
       '未找到 node：在终端运行 winget install OpenJS.NodeJS.LTS，或从官网下载 LTS 版（自带 npm 和 npx），安装后重新检查',
     oldNodeWindows: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
-      `已找到 node ${version}，HyperFrames 需要 ${minimum} 以上：在终端运行 winget upgrade OpenJS.NodeJS.LTS，或从官网装新版 LTS，安装后重新检查`,
+      `已找到 node ${version}，HyperFrames 需要 ${minimum} 以上：在终端运行 winget upgrade OpenJS.NodeJS.LTS，或从官网安装新版 LTS，安装后重新检查`,
     noTailscaleWindows:
-      '未找到 tailscale：要在其他设备使用时在终端运行 winget install tailscale.tailscale，或从官网安装并登录，再在"基础"里打开远程访问',
+      '未找到 tailscale。如需从其他设备访问，在终端运行 winget install tailscale.tailscale 或从官网安装。登录后在“基础”中开启远程访问',
   },
   en: {
     gitSite: 'git website',
@@ -41,10 +41,10 @@ export const onboardingCopy = bilingual({
     nodeNoNpm: "node was found but npm wasn't. npm comes with Node.js, so reinstall Node.js from the website",
     noNpm: 'npm not found. It comes with Node.js, so install Node.js to get it',
     agents: 'Agent command line',
-    chooseAgent: 'No agents are enabled. Add or enable one now, or choose later in Settings.',
+    chooseAgent: 'No agents are enabled. Add or enable one now, or choose later in Settings',
     separator: ', ',
     noAgents:
-      'No enabled agent was found. Install one on the host desktop, then follow its sign-in instructions in Settings.',
+      'No enabled agent was found. Install one on the host desktop, then follow its sign-in instructions in Settings',
     noTailscale:
       'tailscale not found. To use other devices, install it from the website and sign in, then turn on remote access in "General"',
     ffmpegSite: 'ffmpeg website',

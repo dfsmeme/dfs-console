@@ -25,6 +25,7 @@ import {
   currentRender,
   ENGINE_DEFAULTS,
   RENDER_LOG_TAIL,
+  RENDER_OUT_DIR,
   type RenderFailureInfo,
   type RenderJob,
   type RenderMedia,
@@ -45,7 +46,7 @@ import { LogTail } from './log-tail.ts'
 import { freeBytes, lastFrameThumbnail, probeRender } from './media.ts'
 import { checkName, defaultNameOf, nextRoundOf, outDirOf, outFileOf, roundsInOutDir } from './names.ts'
 import { isAlive, killTree, type RenderSpawn, type SpawnedRender, spawnRender } from './process.ts'
-import { readRevision, sameAsRecorded, UNKNOWN_REVISION } from './revision.ts'
+import { LEGACY_FINGERPRINT_MARK, readRevision, sameAsRecorded, UNKNOWN_REVISION } from './revision.ts'
 import { makeSnapshot, removeWork } from './snapshot.ts'
 
 export interface RenderLibrary {
@@ -595,7 +596,7 @@ export class RenderManager {
         return { ok: false, error: copyOf(renderManagerCopy).lowDisk(where, formatBytes(free)) }
     }
     this.#fileRounds = await this.#roundsOnDisk()
-    const revision = await this.revisionOf(project, prepared.publicDir)
+    const revision = await this.revisionOf(project, { publicDir: prepared.publicDir })
     const now = this.#now()
     const id = newJobId(now)
     const workDir = path.join(this.#workRoot, id)
@@ -706,20 +707,37 @@ export class RenderManager {
     return { ok: true, job: this.#job() as RenderJob }
   }
 
-  async revisionOf(project: Pick<EngineProject, 'engine' | 'dir'>, publicDir?: string): Promise<RenderRevision> {
+  #revisionOutputs(project: EngineProject, recorded?: StoredRecord) {
+    if (!this.#current()) return
+    const v4Record = recorded?.revision.fingerprint?.startsWith(LEGACY_FINGERPRINT_MARK) ? recorded : null
+    const files = new Set<string>()
+    for (const record of v4Record ? [v4Record] : this.#doneRecords()) {
+      if (!currentRender(record, project)) continue
+      const output = this.#output(record)
+      if (output) files.add(this.#relative(output.file))
+    }
+    const active = this.#active
+    if (active && currentRender(active, project) && active.part === renderPart(active.out, active.id))
+      files.add(this.#relative(active.part))
+    return { files, legacy: v4Record !== null }
+  }
+
+  async revisionOf(
+    project: EngineProject,
+    { publicDir, recorded }: { publicDir?: string; recorded?: StoredRecord } = {},
+  ): Promise<RenderRevision> {
     if (this.#options.revision) return this.#options.revision(project).catch(() => UNKNOWN_REVISION)
     const engineDir = this.#engineDir(project.dir)
-    if (project.engine === 'remotion') {
-      if (!publicDir) {
-        const ready = remotionReady(this.#options.repoDir, project)
-        publicDir = ready.ok ? ready.layout.publicDir : path.join(engineDir, 'public')
-      }
-      return readRevision(this.#options.repoDir, engineDir, { dir: publicDir, skip: [] }).catch(() => UNKNOWN_REVISION)
+    if (project.engine === 'remotion' && !publicDir) {
+      const ready = remotionReady(this.#options.repoDir, project)
+      publicDir = ready.ok ? ready.layout.publicDir : path.join(engineDir, 'public')
     }
-    return readRevision(this.#options.repoDir, engineDir, {
-      dir: engineDir,
-      skip: ['node_modules', 'out', 'renders'],
-    }).catch(() => UNKNOWN_REVISION)
+    const ignored = publicDir
+      ? { dir: publicDir, skip: [] }
+      : { dir: engineDir, skip: ['node_modules', RENDER_OUT_DIR, 'renders'] }
+    return readRevision(this.#options.repoDir, engineDir, ignored, this.#revisionOutputs(project, recorded)).catch(
+      () => UNKNOWN_REVISION,
+    )
   }
 
   #owns(active: ActiveFile) {
@@ -974,7 +992,7 @@ export class RenderManager {
       this.#changed = null
       return
     }
-    const current = await this.revisionOf({ engine: lastDone.engine, dir: lastDone.dir })
+    const current = await this.revisionOf({ engine: lastDone.engine, dir: lastDone.dir }, { recorded: lastDone })
     if (!currentRender(lastDone, this.#targets[0])) return
     this.#changed = (() => {
       const same = sameAsRecorded(lastDone.revision, current)

@@ -28,6 +28,7 @@ import type {
   CreationStep,
   NewProjectInfo,
 } from '../shared/api.ts'
+import { newProjectCopy } from '../shared/copy/new-project.ts'
 import { tildePath } from '../shared/home-path.ts'
 import {
   ENGINE_RULE,
@@ -42,7 +43,7 @@ import { agentEnvironment } from './agents/env.ts'
 import { newProjectsDirProblem } from './console-settings.ts'
 import { projectCreationCopy } from './copy/project-creation.ts'
 import type { Database } from './db.ts'
-import { PROJECT_FILE, ProjectError, type Projects } from './projects.ts'
+import { PROJECT_FILE, ProjectError, type Projects, readIdFile } from './projects.ts'
 
 type Env = Record<string, string | undefined>
 
@@ -192,7 +193,7 @@ export class ProjectCreator {
   readonly #env: Env
   readonly #run: CommandRunner
   readonly #publish: (event: ConsoleEvent) => void
-  readonly #running = new Set<string>()
+  readonly #running = new Map<string, Creation>()
 
   constructor({ db, projects, newProjectsDir, env = process.env, run = runCommand, publish }: ProjectCreatorOptions) {
     this.#db = db
@@ -278,25 +279,32 @@ export class ProjectCreator {
     return this.#build(creation)
   }
 
-  async retry(name: string, expectedParent?: string): Promise<CreateProjectResponse> {
+  async retry(name: string, expectedParent?: string, id?: ProjectId, recover = false): Promise<CreateProjectResponse> {
     if (!SLUG_PATTERN.test(name)) throw new ProjectError(400, copyOf(projectCreationCopy).badRetryDir)
     const dir = this.#target(name, expectedParent)
     const shown = tildePath(dir, this.#projects.home)
-    if (this.#running.has(name)) throw new ProjectError(409, copyOf(projectCreationCopy).creating(shown))
-    if (this.#projects.dirs().includes(dir))
-      throw new ProjectError(409, copyOf(projectCreationCopy).alreadyListed(shown))
-    const creation = unfinishedProject(dir, name, shown)
+    const running = this.#running.get(name)
+    const file = readIdFile(dir)
     const refused = new ProjectError(409, copyOf(projectCreationCopy).notRetryable(shown))
-    if (!creation) throw refused
-    if (!newProjectEngine(creation.engine)) throw new ProjectError(409, NO_REMOTION())
-    if (await this.#committed(dir)) throw new ProjectError(409, copyOf(projectCreationCopy).committed(shown))
-    if (this.#projects.dirs().includes(dir) || unfinishedProject(dir, name, shown)?.id !== creation.id) throw refused
-    try {
-      unlinkSync(join(dir, RETRY_FILE))
-    } catch {
-      throw refused
+    if (file.kind !== 'ok') throw refused
+    if (!id || file.id !== id || (running && (running.id !== id || running.dir !== dir)))
+      throw new ProjectError(409, copyOf(newProjectCopy).unverified)
+    if (running)
+      return { ...failed(copyOf(projectCreationCopy).creating(shown), null, null, name), retryId: id, running: true }
+    if (this.#projects.dirs().includes(dir)) {
+      if (
+        recover &&
+        !existsSync(join(dir, RETRY_FILE)) &&
+        (await this.#committed(dir)) &&
+        this.#projects.resolve(id).dir === dir
+      )
+        return { ok: true, id, name }
+      throw new ProjectError(409, copyOf(projectCreationCopy).alreadyListed(shown))
     }
-    return this.#build(creation)
+    const creation = unfinishedProject(dir, name, shown)
+    if (!creation || id !== creation.id) throw refused
+    if (!newProjectEngine(creation.engine)) throw new ProjectError(409, NO_REMOTION())
+    return this.#build(creation, true)
   }
 
   async #committed(dir: string) {
@@ -316,12 +324,23 @@ export class ProjectCreator {
     this.#publish({ type: 'creation', creation: { name: creation.name, engine: creation.engine, step, line } })
   }
 
-  async #build(creation: Creation): Promise<CreateProjectResponse> {
-    this.#running.add(creation.name)
+  async #build(creation: Creation, retry = false): Promise<CreateProjectResponse> {
+    const { dir, name, shown, id } = creation
+    this.#running.set(name, creation)
     try {
+      if (retry) {
+        if (await this.#committed(dir)) throw new ProjectError(409, copyOf(projectCreationCopy).committed(shown))
+        const refused = new ProjectError(409, copyOf(projectCreationCopy).notRetryable(shown))
+        if (this.#projects.dirs().includes(dir) || unfinishedProject(dir, name, shown)?.id !== id) throw refused
+        try {
+          unlinkSync(join(dir, RETRY_FILE))
+        } catch {
+          throw refused
+        }
+      }
       return await this.#steps(creation)
     } finally {
-      this.#running.delete(creation.name)
+      this.#running.delete(name)
     }
   }
 
@@ -334,7 +353,7 @@ export class ProjectCreator {
       } catch {
         return failed(error, this.#leftover(creation), step, null)
       }
-      return failed(error, this.#retryable(creation), step, name)
+      return { ...failed(error, this.#retryable(creation), step, name), retryId: creation.id }
     }
     this.#progress(creation, 'git')
     const init = await runGit(['init', '-q', '-b', 'main'], dir, env)

@@ -72,12 +72,18 @@ export class Ingest {
     return existing
   }
 
-  async adopt(root: string, input: Incoming, size: number, signal: AbortSignal, options?: { current: () => boolean }) {
+  async adopt(
+    root: string,
+    input: Incoming,
+    size: number,
+    signal: AbortSignal,
+    options?: { current: () => boolean | Promise<boolean> },
+  ) {
     const existing = this.#library.byHash(input.hash)
     if (!existing || existing.preservation === 'external' || existing.size !== size) return null
     if ((await this.#library.files.stored(root, existing, signal).catch(() => null)) !== 'ready') return null
-    if (signal.aborted || options?.current() === false) return null
-    if (!this.#library.get(existing.id)) return null
+    if (options && !(await options.current())) return null
+    if (signal.aborted || !this.#library.get(existing.id)) return null
     return this.#use(existing, input)
   }
 

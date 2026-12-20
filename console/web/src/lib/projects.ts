@@ -1,4 +1,5 @@
 import { parseRemoteRef } from '@dfs/contracts'
+import type { DeviceSelection } from '@dfs/ui/lib/asset-scan'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type {
   AddProjectResponse,
@@ -212,6 +213,7 @@ export type AddProjectView = 'root' | 'browse' | 'new'
 export interface AddProjectDialogState {
   open: boolean
   view: AddProjectView
+  dropped?: Promise<DeviceSelection>
   returnCreated?: (id: string | null) => void
 }
 
@@ -222,7 +224,9 @@ export function setAddProjectDialog(next: Partial<AddProjectDialogState>) {
   if (next.open === false) {
     dialogState.returnCreated?.(null)
     dialogState.returnCreated = undefined
+    dialogState.dropped = undefined
   }
+  if (next.view && next.view !== 'new') dialogState.dropped = undefined
   dialogState = { ...dialogState, ...next }
   for (const listener of dialogListeners) listener()
 }

@@ -161,7 +161,7 @@ describe('一条分镜的详情', () => {
       }),
     )
     const since = /<section[^>]*data-testid="since-seen"[^>]*>(.*?)<\/section>/.exec(html)?.[1] ?? ''
-    expect(since).toContain('上次看过以后')
+    expect(since).toContain('自上次查看以来')
     expect(since).toContain('旧的口播')
     expect(since).toContain('新的口播')
     expect(since).toContain('已修改')

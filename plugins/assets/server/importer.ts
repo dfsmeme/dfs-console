@@ -1,10 +1,16 @@
 import type { Stats } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import { copyOf, hostPlatform, isInsideHostPath, ProjectId } from '@dfs/contracts'
+import {
+  copyOf,
+  hostPlatform,
+  IMPORT_SCAN_LIMIT,
+  ignoredEntry,
+  isInsideHostPath,
+  ProjectId,
+  assetScanCopy as scanCopy,
+} from '@dfs/contracts'
 import type { ImportEstimate, ImportJob, ImportSkip, StartImportResponse } from '../shared/api.ts'
-import { scanCopy } from '../shared/copy/scan.ts'
-import { ignoredEntry } from '../shared/media.ts'
 import { importerCopy } from './copy/importer.ts'
 import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
@@ -16,7 +22,6 @@ import type { StorageGate } from './storage.ts'
 import { takeFileWhenWritable } from './take-file.ts'
 import { describeWriteError } from './uploads.ts'
 
-export const IMPORT_SCAN_LIMIT = 20_000
 export const ESTIMATE_ENTRY_LIMIT = 20_000
 export const LARGE_IMPORT = { files: 200, bytes: 50 * 1024 ** 3 }
 const PUBLISH_INTERVAL_MS = 250

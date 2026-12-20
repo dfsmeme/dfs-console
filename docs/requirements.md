@@ -40,7 +40,7 @@
 | 一 | 统一添加 [0029](stories/0029-asset-library.md)、来源树与筛选 [0175](stories/0175-organize-asset-library.md)、批量关联 [0223](stories/0223-link-library-assets.md) | 已实现，沿用 [0073](stories/0073-upload-into-references.md)、[0165](stories/0165-uploads-in-workbench.md)、[0204](stories/0204-add-to-project-on-use.md)、[0209](stories/0209-assets-across-machines.md)、[0210](stories/0210-assets-follow-project.md) |
 | 二 | 原位置只读与增量更新 [0224](stories/0224-watch-asset-source.md)、转托管与清理 [0225](stories/0225-archive-asset-source.md) | 已实现 |
 | 三 | 跨机选用和按项目准备离线使用 [0226](stories/0226-offline-project-assets.md) | 已实现 |
-| 四 | 从目录建项目 [0019](stories/0019-create-project.md)、助手分层选材 [0097](stories/0097-agent-sees-all-assets.md) | 新增验收已确认，待实现 |
+| 四 | 从目录建项目 [0019](stories/0019-create-project.md)、助手分层选材 [0097](stories/0097-agent-sees-all-assets.md) | 已实现 |
 
 ## 步骤 11 的验收顺序
 

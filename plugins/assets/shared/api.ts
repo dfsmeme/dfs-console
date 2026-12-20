@@ -5,8 +5,11 @@ import type {
   CollectionName,
   CollectionResponse,
   UploadPatchResponse as ContractUploadPatchResponse,
+  ImportSkip,
   LocalizedText,
   PullMethod,
+  ScanFile,
+  SourceSelection,
   UnansweredUses,
   UploadEvent,
 } from '@dfs/contracts'
@@ -14,6 +17,10 @@ import type {
 export type {
   CreateUploadBatchBody,
   CreateUploadBatchResponse,
+  ImportSkip,
+  ImportSkipKind,
+  SourceScope,
+  SourceSelection,
   UploadBatchesResponse,
   UploadBatchItemsResponse,
   UploadBatchSummary,
@@ -137,16 +144,6 @@ export interface RenderOriginView {
 
 export type Preservation = 'managed' | 'external' | 'protected' | 'archived'
 export type LocationState = 'online' | 'missing' | 'changed' | 'offline' | 'archived' | 'previous' | 'unreadable'
-export interface SourceScope {
-  trees: string[]
-  files: string[]
-  top: boolean
-}
-export interface SourceSelection {
-  root: string
-  selected: string[]
-  scope: SourceScope
-}
 export interface LinkedSource {
   id: string
   root: string
@@ -257,14 +254,6 @@ export type AssetDeleteResponse = { ok: true } | { ok: false; error: string; use
 
 export type UploadPatchResponse = ContractUploadPatchResponse<AssetItem>
 
-export type ImportSkipKind = 'ignored' | 'not-media' | 'duplicate' | 'problem' | 'review'
-
-export interface ImportSkip {
-  path: string
-  kind: ImportSkipKind
-  reason: string
-}
-
 export type ImportState = 'scanning' | 'importing' | 'waiting' | 'done' | 'failed' | 'cancelled'
 
 export interface ImportJob {
@@ -297,10 +286,6 @@ export interface ImportEstimate {
 
 export type StartImportResponse = { ok: true; job: ImportJob } | { ok: false; error: string; large?: ImportEstimate }
 
-export interface ScanFile {
-  rel: string
-  size: number
-}
 export type BrowseResponse =
   | { ok: true; dir: string; files: ScanFile[]; skipped: ImportSkip[]; more: boolean }
   | { ok: false; error: string }

@@ -74,7 +74,7 @@ it('同名电脑和同 ID 项目分别显示本机和原项目机，只列两份
   expect(text).not.toContain('4444')
   expect(text).toContain('读 · 改 · 检查 · 出片')
   expect(useProjectSendGrant).toHaveBeenCalledWith(projectId, 'old')
-  expect(render({}, { scopes: ['read', 'check'] })).toContain('读 · 检查已连上')
+  expect(render({}, { scopes: ['read', 'check'] })).toContain('读 · 检查已连接')
   expect(render({ remote: { ...remote, scopes: ['read'] } })).toContain('只读')
 })
 
@@ -88,7 +88,7 @@ it('只提示当前连接应升级的一端，断线和恢复不沿用写协议�
   expect(render({}, {}, upgrade)).not.toMatch(/只读|升级/)
   const limited = render({}, { limited: 'upgrade' })
   expect(limited).toContain('只读upgrade')
-  expect(limited).not.toMatch(/已连上|改|检查|出片/)
+  expect(limited).not.toMatch(/已连接|改|检查|出片/)
   const plugins = render(
     {},
     {
@@ -98,15 +98,15 @@ it('只提示当前连接应升级的一端，断线和恢复不沿用写协议�
       ],
     },
   )
-  expect(plugins).toContain('读 · 改已连上')
+  expect(plugins).toContain('读 · 改已连接')
   expect(plugins).toContain('剪辑接口不兼容（本机 2，项目端 1），请升级项目端')
   expect(plugins).toContain('镜头表接口不兼容（本机 1，项目端 2），请升级本机')
   expect(plugins).not.toMatch(/只读|出片|检查/)
 })
 
 it.each(['offline', 'unconfirmed', 'expired', 'revoked'] as const)('%s 的清单先后到达时都不列操作', (status) => {
-  expect(render({ remote: { ...remote, status } })).not.toMatch(/读|改|检查|出片|已连上/)
-  expect(render({}, { status })).not.toMatch(/读|改|检查|出片|已连上/)
+  expect(render({ remote: { ...remote, status } })).not.toMatch(/读|改|检查|出片|已连接/)
+  expect(render({}, { status })).not.toMatch(/读|改|检查|出片|已连接/)
 })
 
 it('缺读权、过期、身份或代次不符和会话不可用时不借用缓存', () => {
@@ -118,28 +118,28 @@ it('缺读权、过期、身份或代次不符和会话不可用时不借用缓�
     { peerId: 'peer_new' },
     { generation: 3 },
   ] satisfies Partial<RemoteProjectView>[]) {
-    expect(render({}, change)).not.toMatch(/改|检查|出片|已连上/)
+    expect(render({}, change)).not.toMatch(/改|检查|出片|已连接/)
   }
-  expect(render({ threads: [] })).not.toContain('已连上')
+  expect(render({ threads: [] })).not.toContain('已连接')
   vi.mocked(useProjectSendGrant).mockReturnValue(null)
-  expect(render()).not.toContain('已连上')
+  expect(render()).not.toContain('已连接')
 })
 
 it('清单未到不误报操作不可用，更新失败不再列上次的操作', () => {
   const bar = () => renderToStaticMarkup(createElement(RemoteSessionBar, props))
   vi.mocked(useRemote).mockReturnValue({ view: null, error: null, reload: vi.fn(), recovering: false })
-  expect(bar()).not.toMatch(/操作不可用|已连上|读 · 改/)
+  expect(bar()).not.toMatch(/操作不可用|已连接|读 · 改/)
   const view = { identity, projects: [row], grantors: [], grantor: null }
   vi.mocked(useRemote).mockReturnValue({ view, error: 'offline', reload: vi.fn(), recovering: false })
   expect(bar()).toContain('操作不可用')
-  expect(bar()).not.toMatch(/已连上|读 · 改/)
+  expect(bar()).not.toMatch(/已连接|读 · 改/)
 })
 
 it('重新授权后已封存的会话不列新权限，同一项目的新草稿能列', () => {
   const closed = { ...remote, closedThreads: ['old'] }
   for (const text of [render({ remote: closed }), render({ threads: [{ id: 'old', historyThrough: 0 }] })]) {
     expect(text).toContain('仅看历史')
-    expect(text).not.toMatch(/读|改|检查|出片|已连上/)
+    expect(text).not.toMatch(/读|改|检查|出片|已连接/)
   }
   expect(render({ remote: closed, threadId: null })).toContain('读 · 改 · 检查 · 出片')
 })

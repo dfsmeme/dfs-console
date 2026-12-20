@@ -39,29 +39,29 @@ describe('文件窗口里的“加入素材库”', () => {
     const running: CollectState = { path: 'r', state: 'running', job: 'col_2' }
     const empty = { enabled: false, label: null, reason: null, job: null }
     expect(await stateOf([no, { path: 'a', state: 'ready' }, running])).toEqual({ ...empty, enabled: true })
-    expect(await stateOf([running, no])).toEqual({ ...empty, enabled: true, label: '正在加入素材库', job: 'col_2' })
+    expect(await stateOf([running, no])).toEqual({ ...empty, enabled: true, label: '正在加入素材库…', job: 'col_2' })
     expect(await stateOf([{ path: 'a', state: 'stored' }, no])).toEqual({ ...empty, label: '已在素材库' })
-    expect(await stateOf([no, { ...no, path: 'm' }])).toEqual({ ...empty, reason: '是链接，或在链接目录里' })
+    expect(await stateOf([no, { ...no, path: 'm' }])).toEqual({ ...empty, reason: '文件或上级目录为符号链接' })
   })
 
   it('结果写收了几个、没收哪几个和为什么', () => {
     expect(jobOf(view([added('a')]))).toMatchObject({ tone: 'success', title: '已加入素材库', lines: [] })
     expect(jobOf(view([stored('a')]))).toMatchObject({ tone: 'success', title: '已在素材库' })
-    expect(jobOf(view([added('a'), added('b'), stored('c')])).title).toBe('已加入素材库 2 个，1 个原已在库')
+    expect(jobOf(view([added('a'), added('b'), stored('c')])).title).toBe('已加入素材库 2 个，1 个已在库中')
     expect(jobOf(view([added('a'), stored('c'), refused('x/l.png')]))).toMatchObject({
       tone: 'warning',
-      title: '2 个已在素材库，1 个没加入',
-      lines: ['l.png：是链接，或在链接目录里'],
+      title: '2 个已在素材库，1 个未加入',
+      lines: ['l.png：文件或上级目录为符号链接'],
     })
-    expect(jobOf(view([refused('l.png')]))).toMatchObject({ tone: 'error', lines: ['是链接，或在链接目录里'] })
+    expect(jobOf(view([refused('l.png')]))).toMatchObject({ tone: 'error', lines: ['文件或上级目录为符号链接'] })
     expect(jobOf(view(Array.from({ length: 30 }, (_, at) => refused(`${at}.png`)))).lines).toHaveLength(10)
     expect(jobOf(view([added('a'), { path: 'b', state: 'stopped' }], { stopped: true })).title).toBe(
-      '已停止，加入了 1 个',
+      '已停止，已加入 1 个',
     )
     const running = view([added('a'), { path: 'b', state: 'running' }], { ended: false, bytesDone: 1024 })
     expect(jobOf(running)).toMatchObject({
       ended: false,
-      title: '正在加入素材库',
+      title: '正在加入素材库…',
       lines: ['第 2 / 2 个 · 1.0 KB / 2.0 KB'],
     })
   })

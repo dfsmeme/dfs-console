@@ -1,6 +1,13 @@
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import { ASSET_API, type AssetCard, type AssetCardResponse, AssetContent, PLUGIN_DEVICE_HEADER } from '@dfs/contracts'
+import {
+  ASSET_API,
+  type AssetCard,
+  type AssetCardResponse,
+  AssetContent,
+  PLUGIN_DEVICE_HEADER,
+  type ProjectAssetOptions,
+} from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   AssetList,
@@ -14,7 +21,7 @@ import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { DerivedFiles } from './derive.ts'
 import { ProjectNames } from './projects.ts'
-import { chunks, makeLibrary, tempDir, writeFile } from './testing.ts'
+import { chunks, makeLibrary, tempDir, videoRecord, writeFile } from './testing.ts'
 import { Uploads } from './uploads.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -112,6 +119,27 @@ async function createUpload(name: string, text: string, projectId: string | null
   if (!created.ok) throw new Error(created.error)
   return { batchId: created.batch.id, session: created.items[0] as UploadSession }
 }
+
+it('新建项目按页选目录和文件，远端上传设备不能列库或关联', async () => {
+  const headers = { [PLUGIN_DEVICE_HEADER]: `peer:host1~${PROJECT}~1:browser` }
+  const list = `/${ASSET_API.projectOptions}`
+  expect((await json('GET', list, undefined, headers)).status).toBe(403)
+  expect((await json('POST', `/${ASSET_API.associate}`, { projectId: PROJECT, ids: [] }, headers)).status).toBe(403)
+  for (let i = 0; i < 40; i++)
+    env.library.insert(videoRecord('take.mov', PROJECT), {
+      source: 'src_test',
+      root: '/photos',
+      path: `Test/A/${i}.mov`,
+    })
+  const first = (await (await json('GET', list)).json()) as ProjectAssetOptions
+  expect(first.choices).toHaveLength(40)
+  expect(first.choices[1]).toMatchObject({ folder: 'Test/A', count: 40, follow: false })
+  expect(first.more).toBe(true)
+  const last = (await (await json('GET', `${list}?offset=40`)).json()) as ProjectAssetOptions
+  expect(last.more).toBe(false)
+  expect(new Set([...first.choices, ...last.choices].slice(2).map((item) => 'id' in item && item.id)).size).toBe(40)
+  expect(env.library.refsOfProject(PROJECT)).toEqual([])
+})
 
 it('单件取消同时核对原批次和条目范围，旧路径和越权请求不能删除', async () => {
   const device = `peer:host1~${PROJECT}~1:browser`

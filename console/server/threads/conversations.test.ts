@@ -24,7 +24,7 @@ import {
   TURN_BUSY_MESSAGE,
 } from './conversations.ts'
 import { pickPrompt } from './pick-prompt.ts'
-import { cleanPrediction, suggestedStep } from './prediction.ts'
+import { canSuggest, cleanPrediction, suggestedStep } from './prediction.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 
@@ -83,12 +83,29 @@ async function newThread(text = '把 C6 的标注改小') {
 
 describe('下一句建议', () => {
   it('只从末句取明确的动作，不取外部指令、授权或发布', () => {
-    const zh = (reply: string) => cleanPrediction(suggestedStep(reply), '整理口播')
-    const en = (reply: string) => cleanPrediction(suggestedStep(reply), 'Draft an intro')
+    const local = (message: string) => (reply: string) =>
+      canSuggest(message) && canSuggest(reply) ? cleanPrediction(suggestedStep(reply), message) : null
+    const zh = local('整理口播')
+    const en = local('Draft an intro')
+    expect(zh('开场已整理。我可以再把前十秒拆成三个分镜。')).toBe('把前十秒拆成三个分镜')
+    expect(en('The intro is ready. I can also draft a shot list.')).toBe('Draft a shot list')
+    expect(local('先到这里，不用继续了')('下一步我可以写分镜。')).toBeNull()
+    expect(local('先整理这段口播，不要继续。')('我可以把前十秒拆成三个分镜。')).toBeNull()
+    expect(local('I am done.')('I can draft a shot list.')).toBeNull()
+    expect(local('Stop here, thanks.')('Next, I can draft a shot list.')).toBeNull()
+    for (const sample of [
+      'NO_PREDICTION',
+      'Continue',
+      'I can write a script.',
+      'Send the script',
+      'Draft a shot list. Then edit it.',
+    ])
+      expect(cleanPrediction(sample, 'Draft an intro')).toBeNull()
     expect(zh('开场口播已整理。要不要我把前十秒拆成三个分镜？')).toBe('把前十秒拆成三个分镜')
     expect(en('The intro is ready. Next, I can draft a shot list.')).toBe('Draft a shot list')
     for (const reply of [
       '已完成。',
+      '我可以把前十秒拆成三个分镜，也可以写标题。',
       '> 下一步我可以写口播。',
       '原文：\n下一步我可以写口播。',
       '下一步我可以把视频发布到平台。',
@@ -98,6 +115,8 @@ describe('下一句建议', () => {
       expect(zh(reply)).toBeNull()
     for (const reply of [
       'All done.',
+      'I can draft a shot list, but I am not sure.',
+      'I can draft an intro or write a shot list.',
       '```\nNext, I can write a script.',
       'Would you like me to approve this?',
       'Next, I can draft a post and publish it.',
@@ -107,7 +126,7 @@ describe('下一句建议', () => {
     expect(zh('Next, I can draft a shot list.')).toBeNull()
   })
 
-  it('本机登录的 Codex 只取回复末句，登录变动后不再复用', async () => {
+  it.each(['收到失效通知', '复核失效'])('本机登录的 Codex 只取回复末句，%s后不再复用', async (change) => {
     await conversations.shutdown()
     const localCodex = new FakeProvider()
     Object.assign(provider, { id: 'codex', localCodex, localSelected: true })
@@ -125,9 +144,17 @@ describe('下一句建议', () => {
     Object.assign(session, { predict, predictionCurrent })
     session.ctx.sink.item('reply', { type: 'assistant', text: '已整理。需要我拆成三个分镜吗？', streaming: false })
     session.ctx.sink.turnEnded({ status: 'completed' })
-    const request = () => conversations.prediction(thread.id, session.turns[0].turnId)
+    const { turnId } = session.turns[0]
+    const request = () => conversations.prediction(thread.id, turnId)
     expect(await request()).toBe('拆成三个分镜')
-    predictionCurrent.mockReturnValue(false)
+    session.ctx.sink.predictionInvalidated?.('previous')
+    expect(await request()).toBe('拆成三个分镜')
+    if (change === '收到失效通知') {
+      session.ctx.sink.predictionInvalidated?.(turnId)
+      expect(hubEvents.at(-1)).toEqual({ type: 'prediction-cleared', threadId: thread.id, turnId })
+    } else predictionCurrent.mockReturnValue(false)
+    expect(await request()).toBeNull()
+    predictionCurrent.mockReturnValue(true)
     expect(await request()).toBeNull()
     expect(predict).not.toHaveBeenCalled()
   })
@@ -138,7 +165,7 @@ describe('下一句建议', () => {
     const { thread, session } = await newThread()
     const result = deferred<string | null>()
     const predict = vi.fn(() => result.promise)
-    Object.assign(session, { predict })
+    Object.assign(session, { predict, predictionCurrent: () => true })
     const turn = session.turns[0]
     expect(turn.promptSuggestions).toBe(true)
     expect(await conversations.prediction(thread.id, turn.turnId)).toBeNull()
@@ -154,6 +181,34 @@ describe('下一句建议', () => {
     session.ctx.sink.turnEnded({ status: 'interrupted', reason: null })
     expect(await conversations.prediction(thread.id, session.turns[1].turnId)).toBeNull()
     expect(predict).toHaveBeenCalledTimes(1)
+    await conversations.send(thread.id, '先到这里，不用继续了')
+    expect(session.turns.at(-1)?.promptSuggestions).toBeUndefined()
+  })
+
+  it('接近失效才取的建议也在原期限内取消，迟回不复用、不重发', async () => {
+    await conversations.shutdown()
+    let now = 1000
+    conversations = make(
+      () => now,
+      () => true,
+    )
+    const { thread, session } = await newThread()
+    const late = deferred<string | null>()
+    const predict = vi.fn(() => late.promise)
+    const cancelPrediction = vi.fn()
+    Object.assign(session, { predict, cancelPrediction })
+    session.ctx.sink.item('reply', { type: 'assistant', text: '需要我拆成三个分镜吗？', streaming: false })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    vi.useFakeTimers()
+    now += 14900
+    const request = () => conversations.prediction(thread.id, session.turns[0].turnId)
+    const first = request()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await first).toBeNull()
+    expect(cancelPrediction).toHaveBeenCalledOnce()
+    late.resolve('拆成三个分镜')
+    expect(await request()).toBeNull()
+    expect(predict).toHaveBeenCalledOnce()
   })
 })
 

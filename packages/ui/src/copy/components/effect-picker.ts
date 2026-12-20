@@ -5,7 +5,7 @@ export const effectPickerCopy = bilingual({
     reference: '参照效果',
     named: (name: string | number | null | undefined) => `《${name}》`,
     loading: '正在读取…',
-    empty: '效果库里还没有效果',
+    empty: '效果库暂无效果',
     none: '不参照',
     noReference: '不参照效果',
     cantConnect: '无法连接效果库',

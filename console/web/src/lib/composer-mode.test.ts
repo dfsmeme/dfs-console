@@ -6,6 +6,7 @@ import {
   draftForGrant,
   heldOutcome,
   initialApprovalDraft,
+  nextPrediction,
 } from './composer-mode'
 import { EMPTY_THREAD } from './thread-state'
 
@@ -68,4 +69,19 @@ it('恢复的字先于批准或晚于批准挂载，都要求明确选择，不�
     expect(heldOutcome(restored, null, EMPTY_THREAD, null)).toBeNull()
     expect(composerMode(approvalChanged(restored, 'a1', false), true)).toBe('decline')
   }
+})
+
+it('只为看过的原轮短时等到输入框可见，已请求、忽略、过期或换轮都不补取', () => {
+  const running = { threadId: 't', id: 'a', endedAt: null, visible: true }
+  const completed = { ...running, endedAt: 1000 }
+  const watched = nextPrediction(null, running, 500)
+  const away = nextPrediction(watched, { ...completed, visible: false }, 1100)
+  expect(away).toBe(watched)
+  const requested = nextPrediction(away, completed, 1200)
+  expect(requested).toBe(completed)
+  expect(nextPrediction(requested, { ...completed }, 1300)).toBe(requested)
+  expect(nextPrediction(requested, { ...completed, visible: false }, 1400)).toBeNull()
+  expect(nextPrediction(null, completed, 1500)).toBeNull()
+  expect(nextPrediction(away, { ...completed, id: 'b' }, 1500)).toBeNull()
+  expect(nextPrediction(away, completed, 16000)).toBeNull()
 })

@@ -8,13 +8,17 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { randomId } from './hash.ts'
 import type { Ingest, IngestInput, IngestResult } from './ingest.ts'
 import type { KnownFiles } from './known-files.ts'
-import { FileProblem, type OpenFile, sameContent } from './open-file.ts'
+import { type FileIdentity, FileProblem, fingerprint, type OpenFile, pathMatches } from './open-file.ts'
 import { extensionOf, IMAGE_EXTENSIONS, type Prober } from './probe.ts'
 import { isMovingError, type StorageGate } from './storage.ts'
 
 export const PARTS_DIR = 'imports'
 export const STALE_PART_MS = 60 * 60 * 1000
 export const SETTLE_MS = 1000
+
+export function canCacheHash(info: FileIdentity, readAt: number) {
+  return Number(info.ctimeNs / 1_000_000n) + SETTLE_MS < readAt
+}
 
 type OnBytes = (count: number) => void
 
@@ -42,7 +46,7 @@ export async function readableMedia(file: string, probe: Prober) {
 export async function settled(opened: OpenFile, signal: AbortSignal) {
   const fresh = Number(opened.opened.mtimeNs / 1_000_000n) + SETTLE_MS - Date.now()
   if (fresh > 0) await sleep(Math.min(fresh, SETTLE_MS), undefined, { signal })
-  return sameContent(opened.opened, await opened.now())
+  return fingerprint(opened.opened) === fingerprint(await opened.now()) && pathMatches(opened.file, opened.opened)
 }
 
 export interface TakeFileDeps {
@@ -71,10 +75,13 @@ export function takeFile({ gate, ingest, known }: TakeFileDeps, request: TakeFil
       let hash: string
       try {
         await mkdir(path.dirname(temp), { recursive: true })
+        const readAt = Date.now()
         hash = await hashing(source.stream(), stop, onBytes, temp)
-        if (mustSettle && !(await settled(source, stop))) throw new FileProblem('changing')
-        const after = await source.now()
-        if (sameContent(source.opened, after)) known?.remember(source.file, after, hash)
+        const unchanged = mustSettle
+          ? await settled(source, stop)
+          : fingerprint(source.opened) === fingerprint(await source.now())
+        if (mustSettle && !unchanged) throw new FileProblem('changing')
+        if (unchanged) known?.remember(source.file, source.opened, hash, readAt)
         await validate?.(temp)
         stop.throwIfAborted()
       } catch (error) {

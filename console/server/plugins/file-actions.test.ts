@@ -78,6 +78,6 @@ describe('转发文件菜单项', () => {
     expect((await post('cut', call)).body.error).toContain('cut')
     expect(started).toEqual([PROJECT])
     reply = { job: { id: 1 } }
-    expect((await post('shelf', call)).body).toMatchObject({ job: null, error: '“shelf”没有回应，稍后再试' })
+    expect((await post('shelf', call)).body).toMatchObject({ job: null, error: '“shelf”未响应，稍后重试' })
   })
 })

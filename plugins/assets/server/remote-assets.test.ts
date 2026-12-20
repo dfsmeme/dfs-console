@@ -34,9 +34,9 @@ const toolCalls: unknown[] = []
 
 function originTools(): AssetTools {
   return {
-    find: () => {
-      throw new Error('unused')
-    },
+    search: { findPage: emptyPage, sourceLevel: () => [], missingDurations: () => [] },
+    matchingTranscripts: async () => [],
+    inspectDuration: async () => false,
     collections: () => [],
     detail: async (id) => {
       const found = env.library.get(id)
@@ -245,11 +245,17 @@ describe('在这台看别的机器的素材（0209）', () => {
     }))
     const local = {
       ...originTools(),
-      find: emptyPage,
       collections: () => [{ id: 'col_city', name: '城市' }],
       remote: new RemoteAssets(host, path.join(scratch.dir, 'cache')),
     }
-    for (const filter of [{ project: 'current' }, { favorite: true }, { collection: '城市' }]) {
+    for (const filter of [
+      { project: 'current' },
+      { favorite: true },
+      { collection: '城市' },
+      { browse: true },
+      { minSeconds: 5 },
+      { transcript: '词' },
+    ]) {
       const result = await callTool(local, FIND_ASSETS, { query: '开箱', ...filter }, A)
       expect((result.content[0] as { text: string }).text).toMatch(/没有找到$/)
       expect((await callTool(local, FIND_ASSETS, { machine: '剪辑电脑', ...filter }, A)).isError).toBe(true)
@@ -271,7 +277,7 @@ describe('在这台看别的机器的素材（0209）', () => {
       return { machines: [{ machine: 'peer_2', name: '剪辑电脑', online: true, ok: true, result, error: null }] }
     })
     const remote = new RemoteAssets(host, path.join(scratch.dir, 'cache'))
-    const local = { ...originTools(), find: emptyPage, remote }
+    const local = { ...originTools(), remote }
     const ref = `remote~peer_2~${granted.id}`
     const found = await callTool(local, FIND_ASSETS, { query: '开箱' }, null)
     const text = (found.content[0] as { text: string }).text
@@ -345,7 +351,7 @@ describe('两台同名的机器（0129）', () => {
     expect((await remote.thumb('peer_B', granted.id))?.data.toString()).toBe('B')
     expect((await remote.thumb('peer_C', granted.id))?.data.toString()).toBe('C')
 
-    const local = { ...originTools(), find: emptyPage, remote }
+    const local = { ...originTools(), remote }
     const found = (await callTool(local, FIND_ASSETS, {}, null)).content[0] as { text: string }
     expect(found.text).toContain(`syn-remote · ${FP_B} 上的素材`)
     expect(found.text).toContain(`syn-remote · ${FP_C} 上的素材`)
@@ -423,8 +429,8 @@ describe('两台同名的机器（0129）', () => {
     const notShared = '没有把这个素材授权给这台电脑（只看得到授权了"读"的项目里的素材）'
     expect(await reasons('peer_C')).toEqual([
       `syn-remote · ${FP_C} ${notShared}`,
-      `syn-remote · ${FP_C} 上没有 ffmpeg，转不出预览`,
-      `syn-remote · ${FP_C} 上转不出预览：moov atom not found`,
+      `syn-remote · ${FP_C} 上缺少 ffmpeg，无法生成预览`,
+      `syn-remote · ${FP_C} 上生成预览失败：moov atom not found`,
       'old origin text',
       'old preview text',
       `syn-remote · ${FP_C} ${notShared}`,
@@ -981,7 +987,7 @@ describe('别的机器上的素材的预览（0209）', { timeout: 60_000 }, () 
     })
     expect(await previews.ensure(broken, '剪辑电脑')).toEqual({
       state: 'failed',
-      reason: '剪辑电脑 上没有 ffmpeg，转不出预览',
+      reason: '剪辑电脑 上缺少 ffmpeg，无法生成预览',
       code: 'no-ffmpeg',
     })
     const picture = record('图.png', A, { mimeType: 'image/png', media: 'image', ext: '.png' })

@@ -221,9 +221,9 @@ describe('查新版本和下载', () => {
     expect(instance.state).toMatchObject({ status: 'available', release: { url: `${origin}${BASE}/tag/v0.2.0` } })
     expect(requests).toHaveLength(1)
     const dialog = updateDialog(instance.state, macFirstOpenNote())
-    expect(dialog).toMatchObject({ buttons: ['去下载', '以后再说'], action: 'open' })
+    expect(dialog).toMatchObject({ buttons: ['前往下载', '稍后'], action: 'open' })
     expect(dialog?.detail).toContain('仍要打开')
-    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：去下载…')
+    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：前往下载…')
   })
 
   it('篡改过的安装包：哈希对不上，不装、删掉；界面一句短话，细节进日志；重新下载不再请求清单', async () => {
@@ -231,12 +231,12 @@ describe('查新版本和下载', () => {
     const logs: string[] = []
     const { instance } = updater({ onLog: (line) => logs.push(line) })
     await instance.check()
-    expect(instance.state).toMatchObject({ status: 'error', error: '下载的安装包校验不对，没有装', retry: true })
+    expect(instance.state).toMatchObject({ status: 'error', error: '安装包校验未通过，未安装', retry: true })
     expect(logs.join('\n')).toContain(`下载的 ${ASSET} 和版本清单的 sha256 对不上`)
     expect(instance.downloaded).toBeNull()
     expect(readdirSync(join(dir, 'updates'))).toEqual([])
     expect(updateDialog(instance.state, macFirstOpenNote())).toMatchObject({
-      buttons: ['重新下载', '以后再说'],
+      buttons: ['重新下载', '稍后'],
       action: 'retry',
     })
     served.set(`${BASE}/download/v0.2.0/${ASSET}`, NEW_BYTES)
@@ -267,13 +267,13 @@ describe('查新版本和下载', () => {
     const logs: string[] = []
     const { instance } = updater({ onLog: (line) => logs.push(line) })
     await instance.check()
-    expect(instance.state).toMatchObject({ error: '下载的安装包校验不对，没有装', retry: true })
+    expect(instance.state).toMatchObject({ error: '安装包校验未通过，未安装', retry: true })
     expect(logs.join('\n')).toContain('比清单写的')
     expect(readdirSync(join(dir, 'updates'))).toEqual([])
     served.set(`${BASE}/download/v0.2.0/${ASSET}`, NEW_BYTES.subarray(1))
     const short = updater({ dir: join(dir, 'u2'), onLog: (line) => logs.push(line) }).instance
     await short.check()
-    expect(short.state.error).toBe('下载的安装包校验不对，没有装')
+    expect(short.state.error).toBe('安装包校验未通过，未安装')
     expect(logs.join('\n')).toContain('大小不对')
   })
 
@@ -281,7 +281,7 @@ describe('查新版本和下载', () => {
     const { instance } = updater({ arch: 'arm64' })
     await instance.check()
     expect(instance.state).toMatchObject({ status: 'error', release: { version: '0.2.0' }, retry: false })
-    expect(instance.state.error).toContain('没有这台电脑的 v0.2.0 安装包')
+    expect(instance.state.error).toContain('缺少适用于本机的 v0.2.0 安装包')
     expect(requests).toHaveLength(1)
     expect(updateDialog(instance.state, macFirstOpenNote())?.action).toBe('open')
   })
@@ -289,7 +289,7 @@ describe('查新版本和下载', () => {
   it('空间不够：写明要多少、剩多少，不下载', async () => {
     const { instance } = updater({ freeBytes: () => 1024 })
     await instance.check()
-    expect(instance.state.error).toMatch(/空间不够：新版本要 1 MB，.* 所在的盘只剩 1 MB/)
+    expect(instance.state.error).toMatch(/磁盘空间不足：新版本需要 1 MB，.* 所在磁盘剩余 1 MB/)
     expect(requests.map((request) => request.url)).not.toContain(`${BASE}/download/v0.2.0/${ASSET}`)
   })
 
@@ -426,8 +426,8 @@ describe('迁移提醒', () => {
       release: { migration: '库要重建索引，先备份' },
       check: { attention: 'migration' },
     })
-    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：退出时安装（要迁移数据）…')
-    expect(updateDialog(instance.state, macFirstOpenNote())?.detail).toContain('要迁移数据：库要重建索引，先备份')
+    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：退出时安装（需迁移数据）…')
+    expect(updateDialog(instance.state, macFirstOpenNote())?.detail).toContain('需迁移数据：库要重建索引，先备份')
   })
 })
 
@@ -460,14 +460,14 @@ describe('Windows 的更新', () => {
     const { instance } = updater({ platform: 'win32' })
     await instance.check()
     expect(instance.state.status).toBe('error')
-    expect(instance.state).toMatchObject({ error: '下载的安装包校验不对，没有装', retry: true })
+    expect(instance.state).toMatchObject({ error: '安装包校验未通过，未安装', retry: true })
     expect(readdirSync(join(dir, 'updates'))).toEqual([])
   })
 
   it('清单里没有这个架构的 Windows 安装包：写明，不下载', async () => {
     const { instance } = updater({ platform: 'win32', arch: 'ia32' })
     await instance.check()
-    expect(instance.state.error).toContain('没有这台电脑的 v0.2.0 安装包')
+    expect(instance.state.error).toContain('缺少适用于本机的 v0.2.0 安装包')
     expect(requests).toHaveLength(1)
   })
 
@@ -599,12 +599,12 @@ describe('要确认的版本', () => {
       recovery: 'https://example.com/recover',
     })
     expect(instance.installsOnQuit()).toBe(false)
-    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0 要你确认…')
+    expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0 待确认安装…')
     const dialog = updateDialog(instance.state, macFirstOpenNote())
     expect(dialog?.buttons[0]).toBe('确认并安装')
-    expect(dialog?.detail).toContain('迁移数据后不能退回旧版本')
-    expect(dialog?.detail).toContain('库的备份：/data/backups')
-    expect(dialog?.detail).toContain('怎么退回：https://example.com/recover')
+    expect(dialog?.detail).toContain('迁移数据后无法回退到旧版本')
+    expect(dialog?.detail).toContain('数据库备份：/data/backups')
+    expect(dialog?.detail).toContain('回退方法：https://example.com/recover')
   })
 
   it('手动迁移也要确认；只写了说明的普通迁移照旧自动装', async () => {
@@ -627,7 +627,7 @@ describe('要确认的版本', () => {
       attention: 'permission',
     })
     expect(instance.state.confirm?.reasons).toEqual(['folder'])
-    expect(instance.state.confirm?.notes).toEqual(['程序所在的 /opt/apps 写不进去'])
+    expect(instance.state.confirm?.notes).toEqual(['程序目录：/opt/apps'])
     expect(instance.state.check.attention).toBe('permission')
     expect(instance.installsOnQuit()).toBe(false)
   })
@@ -698,7 +698,7 @@ describe('断点续传', () => {
     bytes[10] = bytes[10] === 0x41 ? 0x42 : 0x41
     writeFileSync(part, bytes)
     await instance.check({ manual: true })
-    expect(instance.state).toMatchObject({ status: 'error', error: '下载的安装包校验不对，没有装' })
+    expect(instance.state).toMatchObject({ status: 'error', error: '安装包校验未通过，未安装' })
     expect(readdirSync(join(dir, 'updates'))).toEqual([])
   })
 

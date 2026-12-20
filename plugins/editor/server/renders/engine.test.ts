@@ -74,7 +74,7 @@ describe('running HyperFrames', () => {
     expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', env, 'linux')).toEqual({
       ok: false,
       message:
-        '远程出片不联网，剪辑电脑 上没有现成的 hyperframes@0.10.6：在 剪辑电脑 本机先出一次片，或装好 hyperframes 0.10.6',
+        '远程出片不联网，剪辑电脑 上缺少 hyperframes@0.10.6：先在 剪辑电脑 上本地出片一次，或安装 hyperframes 0.10.6',
     })
     write(
       'g/lib/node_modules/hyperframes/package.json',
@@ -86,7 +86,7 @@ describe('running HyperFrames', () => {
     const withGlobal = { ...env, PATH: `${path.join(dir, 'gbin')}:${path.join(dir, 'bin')}` }
     expect(installedHyperframes(path.join(dir, 'p'), '剪辑电脑', withGlobal, 'linux')).toMatchObject({
       ok: false,
-      message: expect.stringContaining('剪辑电脑 上装的是 0.10.4'),
+      message: expect.stringContaining('剪辑电脑 上已安装 0.10.4'),
     })
     write('cache/_npx/x1/node_modules/hyperframes/package.json', JSON.stringify({ version: '0.10.4', bin: 'a.mjs' }))
     write('cache/_npx/x1/node_modules/hyperframes/a.mjs', '')
@@ -127,18 +127,18 @@ describe('running HyperFrames', () => {
     }
     expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', find)).toMatchObject({
       ok: false,
-      message: expect.stringContaining('剪辑电脑 的 PATH 里没有 Node.js'),
+      message: expect.stringContaining('剪辑电脑 的 PATH 中未找到 Node.js'),
     })
     write('tools/node', '', 0o755)
     expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', () => null)).toMatchObject({
       ok: false,
       message: expect.stringContaining(
-        '没有 hyperframes 要的 Chrome 158.0.8127.88：在 剪辑电脑 本机先出一次片，或装好 Chrome',
+        '缺少 hyperframes 所需的 Chrome 158.0.8127.88：先在 剪辑电脑 上本地出片一次，或安装 Chrome',
       ),
     })
     expect(remoteToolchain(path.join(dir, 'p'), '剪辑电脑', env, 'linux', find)).toMatchObject({
       ok: false,
-      message: expect.stringContaining('剪辑电脑 上没找到 FFmpeg'),
+      message: expect.stringContaining('剪辑电脑 上未找到 FFmpeg'),
     })
     write('tools/ffmpeg', '', 0o755)
     write('tools/ffprobe', '', 0o755)

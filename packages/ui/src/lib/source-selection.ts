@@ -1,7 +1,6 @@
+import { MEDIA_EXTENSIONS, type SourceSelection } from '@dfs/contracts'
 import { DESKTOP_BRIDGE, type DesktopBridge } from '@dfs/contracts/desktop'
-import type { SourceSelection } from '../../../shared/api'
-import { MEDIA_EXTENSIONS } from '../../../shared/media'
-import type { DeviceSelection } from './scan'
+import type { DeviceSelection } from './asset-scan'
 
 export function desktopPaths(device: DeviceSelection) {
   try {

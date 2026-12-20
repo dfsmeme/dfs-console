@@ -19,7 +19,7 @@ export const addToProjectCopy = bilingual({
     takenQuestion: (path: string) => `工程中已有 ${path}`,
     addedCount: (addedCount: string | number | null | undefined) => `已加入 ${addedCount} 个`,
     skippedCount: (skipped: string | number | null | undefined) => `${skipped} 个已在素材清单中，已跳过`,
-    failedCount: (failedCount: string | number | null | undefined) => `${failedCount} 个没加上`,
+    failedCount: (failedCount: string | number | null | undefined) => `${failedCount} 个加入失败`,
     sep: '，',
     folderAllThere: (folder: string | number | null | undefined, members: string | number | null | undefined) =>
       `文件夹「${folder}」的 ${members} 个已全部在素材清单中`,

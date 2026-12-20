@@ -34,6 +34,7 @@ import {
 } from '@/components/item-menu'
 import { AgentWorkspace } from '@/components/projects/agent-workspace'
 import { LocalHistoryList } from '@/components/projects/local-history-list'
+import { ProjectDrop } from '@/components/projects/project-assets'
 import { RemoteProjects } from '@/components/projects/remote-projects'
 import { ContentFrame } from '@/components/shell/app-shell'
 import { ContentPage } from '@/components/shell/content-header'
@@ -49,7 +50,7 @@ import { WIDE_QUERY } from '@/lib/layout'
 import { openDeleteProject } from '@/lib/project-delete'
 import { PROJECT_MENU_ATTR, type ProjectMenuAction, projectMenuModel } from '@/lib/project-menu'
 import { DIR_SHARE, type ProjectTableLayout, projectTableLayout, showsHeader } from '@/lib/project-table'
-import { openAddProject, removeProject, useProjectList } from '@/lib/projects'
+import { openAddProject, removeProject, setAddProjectDialog, useProjectList } from '@/lib/projects'
 import { useRemote } from '@/lib/remote'
 import { Link, navigate, useMediaQuery } from '@/lib/router'
 import { draftPath, projectPath } from '@/lib/routes'
@@ -514,47 +515,49 @@ export function ProjectsPage() {
   return (
     <ContentFrame crumbs={[{ label: tx.allProjects }]} actions={showActions ? projectActions() : []}>
       <ContentPage title={tx.allProjects}>
-        {list && !empty ? (
-          <div className="mb-4 px-4">
-            <Input
-              type="search"
-              className="max-w-sm"
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder={search}
-              aria-label={search}
-              data-project-search
-            />
-          </div>
-        ) : null}
-        {list && list.projects.length > 0 ? <AgentWorkspace projects={list.projects} remote={remote} /> : null}
-        {list === null ? (
-          <div className="flex h-full min-h-0 flex-col">
-            {error === null ? (
-              <LoadingArea title={tx.loading} data-projects-loading />
-            ) : (
-              <FailureArea title={tx.loadFailed} error={error} onRetry={refresh} />
-            )}
-          </div>
-        ) : empty ? (
-          <div className="flex h-full min-h-0 flex-col">
-            {errorLine}
-            <EmptyProjects />
-            <RemoteProjects remote={remote} />
-          </div>
-        ) : (
-          <>
-            {errorLine}
-            {filtered?.projects.some((project) => !project.remote) ? (
-              <ProjectsTable list={filtered} onRemoved={refresh} />
-            ) : null}
-            {filtered && !filtered.projects.length && !matches.length ? (
-              <p className="px-4 text-muted-foreground text-sm">{tx.noMatch}</p>
-            ) : null}
-            <RemoteProjects remote={remote} term={term} />
-            <LocalHistoryList sessions={matches} />
-          </>
-        )}
+        <ProjectDrop page onDrop={(dropped) => setAddProjectDialog({ open: true, view: 'new', dropped })}>
+          {list && !empty ? (
+            <div className="mb-4 px-4">
+              <Input
+                type="search"
+                className="max-w-sm"
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                placeholder={search}
+                aria-label={search}
+                data-project-search
+              />
+            </div>
+          ) : null}
+          {list && list.projects.length > 0 ? <AgentWorkspace projects={list.projects} remote={remote} /> : null}
+          {list === null ? (
+            <div className="flex h-full min-h-0 flex-col">
+              {error === null ? (
+                <LoadingArea title={tx.loading} data-projects-loading />
+              ) : (
+                <FailureArea title={tx.loadFailed} error={error} onRetry={refresh} />
+              )}
+            </div>
+          ) : empty ? (
+            <div className="flex h-full min-h-0 flex-col">
+              {errorLine}
+              <EmptyProjects />
+              <RemoteProjects remote={remote} />
+            </div>
+          ) : (
+            <>
+              {errorLine}
+              {filtered?.projects.some((project) => !project.remote) ? (
+                <ProjectsTable list={filtered} onRemoved={refresh} />
+              ) : null}
+              {filtered && !filtered.projects.length && !matches.length ? (
+                <p className="px-4 text-muted-foreground text-sm">{tx.noMatch}</p>
+              ) : null}
+              <RemoteProjects remote={remote} term={term} />
+              <LocalHistoryList sessions={matches} />
+            </>
+          )}
+        </ProjectDrop>
       </ContentPage>
     </ContentFrame>
   )

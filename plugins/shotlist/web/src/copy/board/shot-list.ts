@@ -2,9 +2,9 @@ import { bilingual } from '@dfs/contracts'
 
 export const shotListCopy = bilingual({
   zh: {
-    start: '句中起点对不上，请重新选开头几个字',
-    ambiguous: '句中起点对不上，重复出现，请多写几个字',
-    missingPanel: '分镜对不上，请重新选空拍归属',
+    start: '句中起点不匹配，需重新选择起始文字',
+    ambiguous: '起始文字重复，需补充文字以确定起点',
+    missingPanel: '分镜不匹配，需重新选择空拍所属的分镜',
     heads: ['关键帧', '口播', '动效', '时长'],
     number: '镜号',
     pickAll: '全选',
@@ -17,17 +17,17 @@ export const shotListCopy = bilingual({
     pick: (title: string | number | null | undefined) => `选中${title}`,
     menuOf: (title: string | number | null | undefined) => `${title}的菜单`,
     crosses: (list: string | number | null | undefined) => `跨 ${list}`,
-    lost: (count: string | number | null | undefined) => `对着的 ${count} 句口播已删除`,
-    gap: '对着的口播不再连续',
-    order: '对着的口播先后颠倒',
-    lineIssue: '口播对不上',
+    lost: (count: string | number | null | undefined) => `关联的 ${count} 句口播已删除`,
+    gap: '关联的口播不再连续',
+    order: '关联的口播顺序颠倒',
+    lineIssue: '口播不匹配',
     seam: (from: string | number | null | undefined, to: string | number | null | undefined) =>
       `${from}、${to} 之间没有接缝动效`,
     motionText: '动效文字',
     span: (from: string | number | null | undefined, to: string | number | null | undefined) =>
       from === to ? `${from}` : `${from}–${to}`,
-    spanLost: '范围对不上',
-    goesOn: (to: string | number | null | undefined) => `接上，到 ${to}`,
+    spanLost: '范围不匹配',
+    goesOn: (to: string | number | null | undefined) => `延续至 ${to}`,
     openMotion: (id: string | number | null | undefined) => `打开动效 ${id}`,
     effect: (name: string | number | null | undefined) => `参照《${name}》`,
   },
@@ -47,7 +47,8 @@ export const shotListCopy = bilingual({
     pick: (title: string | number | null | undefined) => `Select ${title}`,
     menuOf: (title: string | number | null | undefined) => `${title} menu`,
     crosses: (list: string | number | null | undefined) => `Spans ${list}`,
-    lost: (count: string | number | null | undefined) => `${count} of its lines were deleted`,
+    lost: (count: string | number | null | undefined) =>
+      `${count} linked ${count === 1 ? 'line was' : 'lines were'} deleted`,
     gap: 'Its lines are no longer consecutive',
     order: 'Its lines are out of order',
     lineIssue: "Lines don't match",

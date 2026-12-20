@@ -117,7 +117,7 @@ it.each([true, false])('只读历史保留重试记录，空闲后不再显示�
     },
   }
   const idle = timeline(entry, true)
-  const label = waiting ? '出错后安排了重试（2/5），结果未知' : '出错后开始了重试（2/5），结果未知'
+  const label = waiting ? '出错后已安排重试（2/5），结果未知' : '出错后已开始重试（2/5），结果未知'
   expect(idle).toContain(label)
   expect(idle).toContain('data-error-detail-toggle')
   expect(idle).not.toMatch(/秒后重试|正在重试|animate-spin|data-turn-retrying|data-turn-stop-retry/)

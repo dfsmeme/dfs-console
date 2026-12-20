@@ -4,7 +4,7 @@ export const importDialogCopy = bilingual({
   zh: {
     reading: '正在读取目录…',
     placeholder: '输入目录的完整路径',
-    next: '选这个',
+    next: '选择目录',
     folderPath: '目录的路径',
     progress: '导入进度',
     background: '后台运行',
@@ -15,7 +15,7 @@ export const importDialogCopy = bilingual({
   en: {
     reading: 'Reading folder…',
     placeholder: 'Type the full folder path',
-    next: 'Choose',
+    next: 'Choose folder',
     folderPath: 'Folder path',
     progress: 'Import progress',
     background: 'Run in background',

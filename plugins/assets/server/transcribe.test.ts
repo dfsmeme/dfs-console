@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AssetRecord } from './library.ts'
-import { tempDir } from './testing.ts'
+import { makeLibrary, tempDir, videoRecord } from './testing.ts'
 import { type RunTranscription, Transcriber } from './transcribe.ts'
 import { MODEL_TAG, ModelStore, SENSE_VOICE, SILERO_VAD } from './transcribe-model.ts'
 
@@ -93,6 +93,17 @@ describe('转写', () => {
     ])
     expect(existsSync(path.join(dir, 'transcripts', `${'a'.repeat(64)}-${MODEL_TAG}.json`))).toBe(true)
     expect(await transcriber.view(asset, 0)).toMatchObject({ state: 'done', cached: true })
+    const { library, db } = makeLibrary(dir)
+    try {
+      const a = videoRecord('a.wav', 'A', { hash: asset.hash })
+      library.insert(a)
+      library.insert(videoRecord('b.wav', 'A'))
+      expect(await transcriber.matching(library, { project: ['A'] }, '你好')).toEqual([a.id])
+      expect(await transcriber.matching(library, { project: ['B'] }, '你好')).toEqual([])
+      expect(await transcriber.matching(library, {}, 'missing')).toEqual([])
+    } finally {
+      db.close()
+    }
     expect(runs).toHaveLength(1)
   })
 

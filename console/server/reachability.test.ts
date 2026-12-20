@@ -29,10 +29,10 @@ describe('访问地址', () => {
     const found = reachability({ ...base, tailnet: { kind: 'off' }, lan: { kind: 'off' } })
     const [, tailnet, direct, lan] = found.addresses
     expect(tailnet).toMatchObject({ url: null, state: 'off' })
-    expect(tailnet?.problem).toContain('打开')
+    expect(tailnet?.problem).toContain('开启')
     expect(direct).toMatchObject({ url: 'http://100.80.1.2:9010', state: 'off' })
     expect(lan).toMatchObject({ url: 'http://192.168.1.5:9010', state: 'off' })
-    expect(lan?.problem).toContain('内网直连关着')
+    expect(lan?.problem).toContain('内网直连已关闭')
     expect(found.tailnet).toBeNull()
 
     const busy = reachability({ ...base, tailnet: { kind: 'busy', enabling: true }, lan: { kind: 'off' } })
@@ -65,7 +65,7 @@ describe('访问地址', () => {
     })
     expect(found.addresses.map((entry) => entry.kind)).toEqual(['local', 'tailnet', 'lan'])
     expect(found.addresses[2]).toMatchObject({ url: null, state: 'problem' })
-    expect(found.addresses[2]?.problem).toContain('没有内网地址')
+    expect(found.addresses[2]?.problem).toContain('暂无内网地址')
   })
 
   it('按请求的主机名找到当前地址', () => {
@@ -111,8 +111,8 @@ describe('访问地址', () => {
     const found = problems()
     expect(found.tailnet).toBe('HTTPS 端口已被其他程序占用')
     expect(problems({ lan: { kind: 'on' } })['tailnet-direct']).toBeNull()
-    expect(problems({ tailnet: { kind: 'off' } }).tailnet).toBe('远程访问关着：打开后可用')
-    expect(found['tailnet-direct']).toContain('打开后可用这个地址互连')
+    expect(problems({ tailnet: { kind: 'off' } }).tailnet).toBe('远程访问已关闭，开启后可用')
+    expect(found['tailnet-direct']).toContain('开启后可使用此地址互连')
     expect(found.lan).not.toContain('内网直连')
     expect(problems({ lan: { kind: 'problem', message: '端口被占' } })['tailnet-direct']).toBe('内网直连未能开启')
   })

@@ -38,11 +38,11 @@ describe('试听口播的一串', () => {
     expect(playableAfter(stops, 1, 1)).toBe(3)
     expect(playableAfter(stops, 3, 1)).toBeNull()
     expect(playableAfter(stops, 3, -1)).toBe(1)
-    expect(missingTakesText(stops)).toBe('P02 第 1 句、P03 第 2 句还没有录音段，跳过')
+    expect(missingTakesText(stops)).toBe('P02 第 1 句、P03 第 2 句无录音段，已跳过')
   })
 
   it('一条里的只写第几句；一句的只有它自己', () => {
-    expect(missingTakesText(takeStops(panels, { kind: 'panels', panels: ['p3'] }))).toBe('第 2 句还没有录音段，跳过')
+    expect(missingTakesText(takeStops(panels, { kind: 'panels', panels: ['p3'] }))).toBe('第 2 句无录音段，已跳过')
     const one = takeStops(panels, { kind: 'line', panel: 'p1', line: 'b' })
     expect(one).toHaveLength(1)
     expect(takesTitle(panels, { kind: 'line', panel: 'p1', line: 'b' }, one)).toBe('P01 · 第 2 句的录音段')

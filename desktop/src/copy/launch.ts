@@ -8,7 +8,7 @@ export const launchCopy = bilingual({
     running: (running: string | number | null | undefined) => `${running} 个会话在进行`,
     waiting: (waiting: string | number | null | undefined) => `${waiting} 个会话等待回应`,
     quitBusy: (running: string | number | null | undefined) => `有 ${running} 个会话正在进行，退出将中断它们`,
-    quitUploads: (count: string | number | null | undefined) => `还有 ${count} 个文件没传完，下次打开会接着传`,
+    quitUploads: (count: string | number | null | undefined) => `${count} 个文件尚未上传完成，下次打开时将继续上传`,
   },
   en: {
     personal: 'Personal',
@@ -18,8 +18,8 @@ export const launchCopy = bilingual({
     waiting: (waiting: string | number | null | undefined) => `${waiting} waiting for reply`,
     quitUploads: (count: string | number | null | undefined) =>
       count === 1
-        ? '1 file hasn’t finished uploading. It continues next time you open the app'
-        : `${count} files haven’t finished uploading. They continue next time you open the app`,
+        ? '1 upload is incomplete. It will resume when the app reopens'
+        : `${count} uploads are incomplete. They will resume when the app reopens`,
     quitBusy: (running: string | number | null | undefined) =>
       `${running === 1 ? '1 chat is' : `${running} chats are`} running. Quitting will interrupt them`,
   },

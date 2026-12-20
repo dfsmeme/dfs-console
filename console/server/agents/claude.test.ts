@@ -225,7 +225,10 @@ describe('Claude 会话', () => {
   it('首轮跳过建议，迟到的旧流建议不串轮，同一条流只接本会话的一条', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
-    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
+    const agent = provider(fake.runQuery)
+    const invalidated: string[] = []
+    recorded.sink.predictionInvalidated = (id) => invalidated.push(id)
+    const session = agent.open(claudeContext(recorded.sink))
     const turn = {
       text: '改口播',
       model: 'haiku',
@@ -266,6 +269,13 @@ describe('Claude 会话', () => {
     offer(second, '第三轮迟到')
     offer(fourth, '补充镜头')
     expect(await session.predict?.('fourth', () => true)).toBe('补充镜头')
+    const config = agent.config()
+    agent.config = () => ({ ...config, fingerprint: 'changed' })
+    expect(await session.predict?.('fourth', () => true)).toBeNull()
+    agent.invalidate()
+    agent.config = () => config
+    expect(await session.predict?.('fourth', () => true)).toBeNull()
+    expect(invalidated.at(-1)).toBe('fourth')
     await session.close()
   })
 
@@ -971,11 +981,11 @@ describe('Claude 的设置', () => {
     expect(claudeLoginHint({ configDir: null, auth })).toContain('设置 › Provider › Claude')
     expect(claudeLoginHint({ configDir: null, auth })).not.toContain('claude auth login')
     expect(claudeInstallHint({ command: 'claude', auth })).not.toContain('claude auth login')
-    expect(claudeAuthProblem({ mode: 'bedrock', missing: ['区域'] })).toContain('还没填区域')
+    expect(claudeAuthProblem({ mode: 'bedrock', missing: ['区域'] })).toContain('所需的配置：区域')
     expect(claudeAuthProblem({ mode: 'bedrock', missing: [] })).toBeNull()
     expect(claudeAuthProblem({ mode: 'apiKey', missing: ['API key'] })).toBe(
       CLAUDE_SUBSCRIPTION
-        ? '登录方式是API key，还没填API key：在设置 › Provider › Claude 填好再用'
+        ? '在设置 › Provider › Claude 中补充 API key 登录所需的配置：API key'
         : claudeReleaseAuthHint(),
     )
     expect(claudeAuthMismatch({ mode: 'bedrock', missing: [] }, { apiKeySource: 'ANTHROPIC_API_KEY' })).toContain(

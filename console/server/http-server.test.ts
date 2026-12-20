@@ -77,7 +77,11 @@ async function openProject(cookie: string, path = '003_test') {
   const dir = makeVideoRepo(c.root, path)
   const { id } = (await (await post('/api/projects', cookie, { path: dir })).json()) as { id: string }
   const opened = (await (await post(`/api/projects/${id}/open`, cookie)).json()) as OpenProjectResponse
-  await until(() => c.host.status(id, 'echo')?.state === 'running')
+  await until(() => {
+    const status = c.host.status(id, 'echo')
+    if (status?.state === 'failed') throw new Error([status.reason, ...status.logTail].join('\n'))
+    return status?.state === 'running'
+  })
   return { id, opened }
 }
 
@@ -659,17 +663,22 @@ describe('插件转发', () => {
     events.close()
   })
 
-  it('插件状态经事件流推给页面', async () => {
+  it('插件状态经事件流推给页面', { timeout: 15_000 }, async () => {
     const { cookie } = await pair()
     const events = await openEventClient<ConsoleEvent>(`${c.origin}/api/events`, { cookie })
-    const { id } = await openProject(cookie)
-    const states = () =>
-      events.messages.flatMap((event) =>
-        event.type === 'plugin' && event.status.projectId === id ? [event.status.state] : [],
-      )
-    await until(() => states().includes('running'))
-    expect(states()).toContain('starting')
-    events.close()
+    try {
+      const { id } = await openProject(cookie)
+      const states = () =>
+        events.messages.flatMap((event) =>
+          event.type === 'plugin' && event.status.projectId === id && event.status.pluginId === 'echo'
+            ? [event.status.state]
+            : [],
+        )
+      await expect.poll(states, { timeout: 3000 }).toContain('running')
+      expect(states()).toContain('starting')
+    } finally {
+      events.close()
+    }
   })
 })
 

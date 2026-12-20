@@ -1,11 +1,10 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { AssetKind } from '@dfs/contracts'
+import { IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '@dfs/contracts'
 import type { MediaClass, MediaInfo } from '../shared/api.ts'
 
-import { IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared/media.ts'
-
-export { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared/media.ts'
+export { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '@dfs/contracts'
 
 const MIME: Record<string, string> = {
   '.mp4': 'video/mp4',

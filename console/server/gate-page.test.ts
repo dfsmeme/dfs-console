@@ -5,7 +5,7 @@ describe('只给桌面客户端用的页', () => {
   it('写明内网直连只给客户端、浏览器用 Tailscale 的地址', () => {
     const { clientOnly } = renderGatePages().zh
     expect(clientOnly).toContain('这个地址只给桌面客户端用')
-    expect(clientOnly).toContain('连接到已有的工作台')
+    expect(clientOnly).toContain('已配对的工作台')
     expect(clientOnly).toContain('Tailscale')
   })
 })

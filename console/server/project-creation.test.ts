@@ -187,7 +187,7 @@ async function info() {
   return (await (await fetch(`${c.origin}/api/projects/new`, { headers: { cookie } })).json()) as NewProjectInfo
 }
 
-async function create(body: Record<string, string>, path = '/api/projects/new') {
+async function create(body: Record<string, string | boolean>, path = '/api/projects/new') {
   const res = await fetch(`${c.origin}${path}`, {
     method: 'POST',
     headers: { cookie, 'content-type': 'application/json' },
@@ -500,7 +500,7 @@ describe('新建', () => {
     c.projects.remove(id)
     writeText(join(dir, PROJECT_FILE), JSON.stringify({ id, engine: 'hyperframes', engineDir: 'video' }))
     writeText(join(dir, 'video/keep'), 'original')
-    expect(await create({ name: 'demo' }, '/api/projects/new/retry')).toMatchObject({ ok: false, retry: null })
+    expect(await create({ name: 'demo', id }, '/api/projects/new/retry')).toMatchObject({ ok: false, retry: null })
     expect(readFileSync(join(dir, 'video/keep'), 'utf8')).toBe('original')
     expect(c.projects.list()).toEqual([])
   })
@@ -550,6 +550,7 @@ describe('新建失败和重试', () => {
       cleanup: `留下未完成的项目目录 ${dir}（项目文件已写入，项目未建完），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
       step: 'git',
       retry: 'no_git',
+      retryId: expect.any(String),
     })
     expect(existsSync(join(dir, PROJECT_FILE))).toBe(true)
     expect(c.projects.list()).toEqual([])
@@ -570,21 +571,31 @@ describe('新建失败和重试', () => {
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`)
     const original = readFileSync(join(dir, PROJECT_FILE), 'utf8')
-    writeText(
-      join(dir, PROJECT_FILE),
-      JSON.stringify({ ...JSON.parse(original), id: 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV' }),
-    )
-    expect(await create({ name: 'offline' }, '/api/projects/new/retry')).toMatchObject({ ok: false, retry: null })
+    const retry = { name: 'offline', dir: dest, id: JSON.parse(original).id }
+    expect(failed).toMatchObject({ retryId: retry.id })
+    const endpoint = '/api/projects/new/retry'
+    const wrong = { ...retry, id: 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV', recover: true }
+    for (const recover of [false, true])
+      expect(await create({ name: retry.name, dir: dest, recover }, endpoint)).toMatchObject({ ok: false, retry: null })
+    expect(await create(wrong, endpoint)).toMatchObject({ ok: false, retry: null })
+    writeText(join(dir, PROJECT_FILE), JSON.stringify({ ...JSON.parse(original), id: wrong.id }))
+    expect(await create(wrong, endpoint)).toMatchObject({ ok: false, retry: null })
     expect(readFileSync(join(dir, 'video/half.txt'), 'utf8')).toBe('x')
     writeText(join(dir, PROJECT_FILE), original)
-    const retried = await create({ name: 'offline' }, '/api/projects/new/retry')
-    expect(retried).toMatchObject({ ok: true, name: 'offline' })
+    const [retried, running] = await Promise.all([
+      c.creator.retry(retry.name, dest, retry.id),
+      c.creator.retry(retry.name, dest, retry.id, true),
+    ])
+    expect(running).toMatchObject({ ok: false, running: true, retry: retry.name, retryId: retry.id })
+    expect(retried).toEqual({ ok: true, name: 'offline', id: retry.id })
+    expect(await create({ ...retry, recover: true }, endpoint)).toEqual(retried)
+    expect(await create(wrong, endpoint)).toMatchObject({ ok: false, retry: null })
     expect(existsSync(join(dir, 'video/half.txt'))).toBe(false)
     expect(readdirSync(join(dir, '.dfs'))).toEqual(['project.json'])
     expect(existsSync(join(dir, 'video/node_modules/gsap/dist/gsap.min.js'))).toBe(true)
     expect(git(dir, 'log', '--format=%s')).toBe('chore: 新建项目 (offline)\n')
     expect(c.projects.list().map((p) => p.dir)).toEqual([dir])
-    expect(await create({ name: 'offline' }, '/api/projects/new/retry')).toMatchObject({
+    expect(await create(retry, endpoint)).toMatchObject({
       ok: false,
       error: `${dir} 已新建并在项目列表中`,
     })
@@ -593,7 +604,8 @@ describe('新建失败和重试', () => {
   it.runIf(REMOTION_ENGINE)('Remotion 换不成剪辑用的版本时写明，能重试', async () => {
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_PIN_FAIL: '1' })
-    expect(await create({ slug: 'no_pin', engine: 'remotion' })).toMatchObject({
+    const failed = await create({ slug: 'no_pin', engine: 'remotion' })
+    expect(failed).toMatchObject({
       ok: false,
       step: 'engine',
       retry: 'no_pin',
@@ -602,7 +614,8 @@ describe('新建失败和重试', () => {
     })
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_PIN_NOOP: '1' })
-    expect(await create({ name: 'no_pin' }, '/api/projects/new/retry')).toMatchObject({
+    if (failed.ok || !failed.retryId) throw new Error('Missing retry ID')
+    expect(await create({ name: 'no_pin', id: failed.retryId }, '/api/projects/new/retry')).toMatchObject({
       ok: false,
       step: 'engine',
       error:

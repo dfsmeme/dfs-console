@@ -68,3 +68,20 @@ export function canSubmit(
   if (mode === 'send' || mode === 'steer') return state.ready && (state.hasText || state.hasCard)
   return false
 }
+
+export interface PredictionTurn {
+  threadId: string
+  id: string
+  endedAt: number | null
+  visible: boolean
+}
+
+export const PREDICTION_WINDOW_MS = 15_000
+
+export function nextPrediction(previous: PredictionTurn | null, turn: PredictionTurn, now: number) {
+  const same = previous?.threadId === turn.threadId && previous.id === turn.id
+  if (!turn.visible) return same && previous.endedAt === null ? previous : null
+  if (turn.endedAt === null) return turn
+  if (!same || now - turn.endedAt >= PREDICTION_WINDOW_MS) return null
+  return previous.endedAt === null ? turn : previous
+}

@@ -245,4 +245,8 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 ## 下一句建议（0227）
 
-2026-12-21 核对 [Codex 官方用法](https://learn.chatgpt.com/docs/features/composer-predictions)、[可用范围和费用](https://help.openai.com/en/articles/20001601-composer-predictions-in-codex)、[app-server](https://developers.openai.com/codex/app-server/) 和本机 0.179.0 的实验协议。桌面产品的资格和计费不能推及第三方客户端。该版本回环测试的预测请求返回方法未实现；同会话只采样会多一次模型请求，可能继承工具描述，但工具调用结果不执行。沿用原版程序、同一登录和权限，需主动开启，不绕过资格或额度错误。Claude 沿用现有登录限制，[官方 Agent SDK](https://platform.claude.com/docs/en/agent-sdk/typescript) 0.3.318 的类型说明建议会复用缓存，不能保证免费。Antigravity、Pi 只处理已显示的回复，无新接入。
+2026-12-21 核对 [Codex 官方用法](https://learn.chatgpt.com/docs/features/composer-predictions)、[可用范围和费用](https://help.openai.com/en/articles/20001601-composer-predictions-in-codex)、[app-server](https://developers.openai.com/codex/app-server/) 和本机 0.179.0 的实验协议。桌面产品的资格和计费不能推及第三方客户端。该版本回环测试的 `thread/prediction/request` 返回方法未实现。同会话采样会多一次模型请求，可能继承工具描述，但工具调用结果不执行。沿用原版程序、同一登录和权限，需主动开启，不绕过资格或额度错误。Claude 沿用现有登录限制，[官方 Agent SDK](https://platform.claude.com/docs/en/agent-sdk/typescript) 0.3.318 的类型说明建议会复用缓存，不能保证免费。Antigravity、Pi 只处理已显示的回复，无新接入。
+
+同日用 0.179.0、隔离目录和合成登录复核[采样协议](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server-protocol/src/protocol/v2/thread_sample.rs)。`thread/sample` 可限定原轮、按请求编号取消，但不能按次关闭官方程序的传输重试或认证恢复。两种工作台登录各发一次预测 RPC，回环成功时各有一次模型请求。持续 401 时各观察到 6 次 HTTP 尝试，只有创建事件就断流时各一次。两种失败均无续期、无成功。次数不是协议保证，合成回环不能推断真实计费。工作台不自行重发，不改正常对话的重试策略。
+
+本机登录替换或删除后，旧进程的 `account/read` 和 `accountSession/list` 都可能仍报原身份。采样返回 401 时还观察到官方程序自行尝试续期。[新进程启动的工作区检查](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/src/request_processors/account_processor/workspace_routing.rs)也可能触发认证恢复。不能据此安全开放本机额外调用，继续只做本地提取。

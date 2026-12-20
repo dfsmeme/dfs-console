@@ -15,7 +15,7 @@ export const threadMenuCopy = bilingual({
     onlyProject: '只看这个项目的会话',
     markUnseen: '标为未看',
     retitle: '重新起标题',
-    dismiss: '知道了',
+    dismiss: '忽略提醒',
     draft: '草稿',
     deleteTitle: (title: string | number | null | undefined) => `删除「${title}」？`,
     deleteWorktree: (branch: string | number | null | undefined) =>
@@ -41,7 +41,7 @@ export const threadMenuCopy = bilingual({
     onlyProject: "Show only this project's chats",
     markUnseen: 'Mark as unread',
     retitle: 'Write a new title',
-    dismiss: 'Got it',
+    dismiss: 'Dismiss alert',
     draft: 'Draft',
     deleteTitle: (title: string | number | null | undefined) => `Delete "${title}"?`,
     deleteWorktree: (branch: string | number | null | undefined) =>

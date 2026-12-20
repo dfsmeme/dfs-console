@@ -5,16 +5,16 @@ export const claudeCopy = bilingual({
     settingsChanged: 'Claude 的设置已更改，从本轮起按新设置重新开启会话',
     releaseNeedsKey: 'Claude 需要 API key 或云厂商。请在设置 › Provider › Claude 选择登录方式并填写配置',
     badCommand: (command: string | number | null | undefined) =>
-      `找不到设置里的可执行文件 ${command}或无法执行：请在设置中改为本机安装的 claude`,
+      `设置中的可执行文件 ${command} 不存在或无法执行，需改为本机安装的 claude`,
     notInstalled: (claudeInstallCommand: string | number | null | undefined) =>
       `本机未安装 claude：在终端中安装 Claude Code（${claudeInstallCommand}）`,
     authUnusable: (mode: string | number | null | undefined) =>
-      `Claude 无法使用设置里的${mode}：在设置 › Provider › Claude 检查并修改，再点"重新检查"`,
+      `Claude 无法使用设置中的${mode}。在设置 › Provider › Claude 中检查并修改后选择“重新检查”`,
     authMissing: (mode: string | number | null | undefined, value: string | number | null | undefined) =>
-      `登录方式是${mode}，还没填${value}：在设置 › Provider › Claude 填好再用`,
+      `在设置 › Provider › Claude 中补充 ${mode} 登录所需的配置：${value}`,
     apiKey: (apiKeySource: string | number | null | undefined) => `API key（${apiKeySource}）`,
     noApiKey: '没有 API key',
-    noAccountInfo: '没有报登录信息',
+    noAccountInfo: '未返回登录信息',
     authMismatch: (mode: string | number | null | undefined, reported: string | number | null | undefined) =>
       `Claude 未使用设置里的${mode}（claude 报告：${reported}）：检查 ~/.claude/settings.json 的 env、apiKeyHelper 是否覆盖`,
     gateway: '企业网关',
@@ -28,7 +28,7 @@ export const claudeCopy = bilingual({
     threadClosed: '会话已关闭',
     noVersion: 'claude 运行失败：claude --version 无输出，请在终端中运行 claude 查看错误',
     authTimeout: '检查 Claude 登录状态超时',
-    checkFailed: '检查 Claude 登录状态失败，请点“重新检查”重试',
+    checkFailed: '检查 Claude 登录状态失败，选择“重新检查”重试',
     listSeparator: '、',
   },
   en: {
@@ -42,7 +42,7 @@ export const claudeCopy = bilingual({
     authUnusable: (mode: string | number | null | undefined) =>
       `Claude can't use the ${mode} from Settings. Check the values under Settings › Provider › Claude, then click "Check again"`,
     authMissing: (mode: string | number | null | undefined, value: string | number | null | undefined) =>
-      `The sign-in method is ${mode}, but ${value} is not filled in. Fill it in under Settings › Provider › Claude first`,
+      `${mode} requires ${value}. Enter it under Settings › Provider › Claude`,
     apiKey: (apiKeySource: string | number | null | undefined) => `API key (${apiKeySource})`,
     noApiKey: 'No API key',
     noAccountInfo: 'No sign-in info reported',

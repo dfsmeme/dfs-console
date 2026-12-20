@@ -8,7 +8,7 @@ export const rhythmCopy = bilingual({
     sameLine: '接用同一句',
     linked: (names: string) => `接力：${names}`,
     unrelayed: '断开',
-    open: '没盖住',
+    open: '未覆盖',
     count: (n: number) => `${n} 个镜头`,
     average: (seconds: number, mark: string) => `平均 ${mark}${seconds} 秒`,
     seconds: (seconds: number, mark: string) => `${mark}${seconds} 秒`,

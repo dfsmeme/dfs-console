@@ -72,7 +72,7 @@ export const CONTRACTS_COPY = bilingual({
     deleteReasons: {
       EACCES: '没有权限',
       EPERM: '没有权限',
-      EBUSY: '有程序开着里面的文件',
+      EBUSY: '目录中的文件正被占用',
       EROFS: '磁盘为只读',
     } as Record<string, string>,
     unknownReason: '原因未知',
@@ -87,22 +87,22 @@ export const CONTRACTS_COPY = bilingual({
       fix: '同一数据目录只能有一个工作台：先停止另一个，或用 DFS_CONSOLE_HOME 换目录',
     },
     maintenanceBlocks: {
-      turn: '有对话在跑',
-      climb: '有爬坡在跑',
-      upload: '有上传在传',
-      render: '有出片在跑',
-      trial: '有效果在试跑',
-      transcribe: '有转写在跑',
-      engine: '在下载引擎',
-      model: '在下载模型',
-      storage: '在搬素材存储',
-      write: '在写文件或库',
-      unsaved: '有页面没保存，或没回话',
-      activity: '30 分钟内有人在用',
-      plugin: '有插件没回话',
-      'no-answer': '工作台没回话',
-      package: '新版本的安装包核对不过',
-      'rolled-back': '新版本启动失败，已换回',
+      turn: '会话进行中',
+      climb: '爬坡进行中',
+      upload: '文件上传中',
+      render: '出片进行中',
+      trial: '效果试跑中',
+      transcribe: '转写进行中',
+      engine: '引擎下载中',
+      model: '模型下载中',
+      storage: '素材存储迁移中',
+      write: '文件或数据库写入中',
+      unsaved: '有页面存在未保存的更改或未响应',
+      activity: '过去 30 分钟内有使用记录',
+      plugin: '有插件未响应',
+      'no-answer': '工作台未响应',
+      package: '新版本安装包校验未通过',
+      'rolled-back': '新版本启动失败，已恢复旧版本',
     },
     macFirstOpen:
       '首次打开时，macOS 会提示无法验证开发者（未用 Apple 开发者账号签名）：点"完成"，打开"系统设置 → 隐私与安全性"，找到"DFS Console"点"仍要打开"，输入密码确认',
@@ -121,15 +121,15 @@ export const CONTRACTS_COPY = bilingual({
     settings: {
       minOverMax: 'min 不能大于 max',
       optionRepeated: '选项的值不能重复',
-      pickOnOff: '要选开或关',
-      number: '要填一个数',
-      between: (min: string, max: string) => `要在 ${min} 到 ${max} 之间`,
-      multiple: (step: string) => `要是 ${step} 的整数倍`,
-      text: '要填文字',
+      pickOnOff: '需选择开或关',
+      number: '需输入数字',
+      between: (min: string, max: string) => `数值需在 ${min} 到 ${max} 之间`,
+      multiple: (step: string) => `数值需为 ${step} 的整数倍`,
+      text: '需输入文字',
       empty: '不能为空',
       tooLong: (max: number) => `最多 ${max} 个字符`,
       onlyOptions: (options: string) => `只能选 ${options}`,
-      badDefault: (error: string) => `默认值不合格：${error}`,
+      badDefault: (error: string) => `默认值无效：${error}`,
     },
     manifest: {
       relativeUrl: '要写成相对插件前缀的路径，不能以 / 开头，不能带协议',
@@ -171,7 +171,7 @@ export const CONTRACTS_COPY = bilingual({
     styleId: '风格 ID 要写成 sty_ 加 26 位',
     styleNameEmpty: '名字不能为空',
     renderNameMp4: '成片名不带 .mp4',
-    absolutePath: '要是绝对路径',
+    absolutePath: '需填写绝对路径',
     hostPath: {
       posix: { hint: '以 / 或 ~ 开头', notAbsolute: '需填写绝对路径（以 / 或 ~ 开头）' },
       win32: { hint: '如 D:\\素材 或 ~\\Videos', notAbsolute: '需填写完整路径（如 D:\\素材 或 ~\\Videos）' },
@@ -241,7 +241,7 @@ export const CONTRACTS_COPY = bilingual({
     deleteReasons: {
       EACCES: 'Permission denied',
       EPERM: 'Permission denied',
-      EBUSY: 'A program has files in it open',
+      EBUSY: 'Files in this folder are in use',
       EROFS: 'The disk is read-only',
     } as Record<string, string>,
     unknownReason: 'Unknown reason',
@@ -256,7 +256,7 @@ export const CONTRACTS_COPY = bilingual({
       fix: 'Only one console can use a data folder. Stop the other one, or set DFS_CONSOLE_HOME to another data folder',
     },
     maintenanceBlocks: {
-      turn: 'A conversation is running',
+      turn: 'A chat is in progress',
       climb: 'A climb is running',
       upload: 'An upload is in progress',
       render: 'A render is running',
@@ -266,10 +266,10 @@ export const CONTRACTS_COPY = bilingual({
       model: 'A model is downloading',
       storage: 'Asset storage is moving',
       write: 'Files or a database are being written',
-      unsaved: "A page has unsaved edits or didn't answer",
+      unsaved: 'A page has unsaved changes or did not respond',
       activity: 'Someone used it in the last 30 minutes',
-      plugin: "A plugin didn't answer",
-      'no-answer': "The console didn't answer",
+      plugin: 'A plugin did not respond',
+      'no-answer': 'The console did not respond',
       package: "The new version's package failed verification",
       'rolled-back': 'The new version failed to start and was rolled back',
     },
@@ -399,28 +399,27 @@ export const CONTRACTS_COPY = bilingual({
 
 export const UPLOAD_SELECTION_COPY = bilingual({
   zh: {
-    oldPage: '无法核对这次会话附件选择。请更新发起电脑的工作台和桌面程序，保存后刷新，再重新选择文件。',
+    oldPage: '无法核对所选会话附件。更新发起电脑的工作台和桌面程序，保存后刷新页面并重新选择文件',
   },
   en: {
     oldPage:
-      'Could not verify the attachments. Update the workbench and desktop app on the sending computer, save and refresh, then choose the files again.',
+      'Could not verify the chat attachments. Update the console and desktop app on the sending computer, save changes, then refresh and select the files again',
   },
 })
 
 export const PAGE_VERSION_COPY = bilingual({
   zh: {
-    stalePage: '主机已更新，这个页面是旧版本，没有执行。刷新后再试，刚才填的内容还在',
-    writeDone: '这个请求已经执行过了，刷新看结果',
-    maintenance: '主机正在更新，这次没有保存。等页面连回来再试，填的内容还在',
-    stopping: '主机要停了，这次没有保存。主机再起来后重试，填的内容还在',
+    stalePage: '主机已更新，页面版本过旧。操作未执行，已保留输入内容。刷新后重试',
+    writeDone: '请求已执行，刷新后查看结果',
+    maintenance: '主机正在更新，更改未保存。已保留输入内容，页面重新连接后重试',
+    stopping: '主机即将停止，更改未保存。已保留输入内容，主机重新启动后重试',
   },
   en: {
     stalePage:
-      'The host was updated and this page is an old version, so nothing was done. Refresh and try again; what you entered is kept',
-    writeDone: 'This request already ran. Refresh to see the result',
-    maintenance:
-      "The host is updating, so this wasn't saved. Try again once the page reconnects; what you entered is kept",
-    stopping: "The host is about to stop, so this wasn't saved. Try again once it is back; what you entered is kept",
+      'The host was updated. This page is out of date, so the request did not run. Input retained. Refresh and retry',
+    writeDone: 'Request already processed. Refresh to see the result',
+    maintenance: 'The host is updating. Changes were not saved. Input retained. Retry when the page reconnects',
+    stopping: 'The host is stopping. Changes were not saved. Input retained. Retry when the host restarts',
   },
 })
 

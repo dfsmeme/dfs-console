@@ -4,7 +4,7 @@ export const organizeCopy = bilingual({
   zh: {
     saved: '合集已保存',
     takenOut: (count: number, name: string) => `${count} 个已移出「${name}」`,
-    itemsStay: '里面的素材还在素材库',
+    itemsStay: '合集中的素材仍保留在素材库中',
     rename: '重命名',
     delete: '删除合集',
     collections: '所在合集',

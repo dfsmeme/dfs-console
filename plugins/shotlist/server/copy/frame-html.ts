@@ -20,9 +20,9 @@ export const frameHtmlCopy = bilingual({
     quoted: (text: string | number | null | undefined) => `「${text}」`,
     image: (ref: string | number | null | undefined) => `图 ${ref}`,
     andMore: (changesCount: string | number | null | undefined) => ` 等 ${changesCount} 处`,
-    nodeGone: '画面稿里没有这一处，刚改过',
+    nodeGone: '画面稿已更改，未找到对应内容',
     caption: '字幕',
-    noFrame: '还没有画面稿',
+    noFrame: '暂无画面稿',
   },
   en: {
     counted: (what: string | number | null | undefined, count: string | number | null | undefined) =>
@@ -43,7 +43,7 @@ export const frameHtmlCopy = bilingual({
     quoted: (text: string | number | null | undefined) => `"${text}"`,
     image: (ref: string | number | null | undefined) => `Image ${ref}`,
     andMore: (changesCount: string | number | null | undefined) => ` and ${changesCount} more`,
-    nodeGone: "That spot isn't in the frame. It was just changed",
+    nodeGone: 'The frame changed. The selected content was not found',
     caption: 'Caption',
     noFrame: 'No frame yet',
   },

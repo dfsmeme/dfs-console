@@ -30,8 +30,8 @@ describe('出错说明和详情', () => {
       5,
     )
     expect(errorParts(text)).toEqual({
-      message: 'OpenAI 拒绝了这次请求（400）',
-      detail: `${BODY}\ncodexErrorInfo: "badRequest"\n归类：badRequest（可重试）\n自动重试了 5 次`,
+      message: 'OpenAI 拒绝本次请求（400）',
+      detail: `${BODY}\ncodexErrorInfo: "badRequest"\n归类：badRequest（可重试）\n已自动重试 5 次`,
     })
   })
 
@@ -45,7 +45,7 @@ describe('出错说明和详情', () => {
 
   it('各类的标题', () => {
     expect(failureTitle(failure({ kind: 'contextWindow', status: 400 }))).toBe(
-      '会话超出模型的上下文，新开一个会话接着做',
+      '会话已超出模型的上下文上限，请新建会话继续',
     )
     expect(failureTitle(failure({ kind: 'network' }))).toBe('与模型服务的连接断开')
     expect(failureTitle(failure({ kind: 'rateLimit', service: 'Anthropic', status: 429 }))).toBe(

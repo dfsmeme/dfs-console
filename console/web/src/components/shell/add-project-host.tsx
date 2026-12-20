@@ -13,6 +13,7 @@ export function AddProjectHost() {
   return (
     <AddProjectDialog
       open={dialog.open}
+      dropped={dialog.dropped}
       view={dialog.view}
       returnCreated={dialog.returnCreated}
       home={list?.home ?? null}

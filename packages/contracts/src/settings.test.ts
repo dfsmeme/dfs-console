@@ -25,8 +25,8 @@ describe('checkSettingValue', () => {
   it('数字要在范围里、对齐步长', () => {
     const input = SettingInput.parse({ type: 'number', min: 320, max: 3840, step: 10, unit: 'px' })
     expect(checkSettingValue(input, 1280)).toEqual({ ok: true, value: 1280 })
-    expect(checkSettingValue(input, 100)).toEqual({ ok: false, error: '要在 320px 到 3840px 之间' })
-    expect(checkSettingValue(input, 1285)).toEqual({ ok: false, error: '要是 10px 的整数倍' })
+    expect(checkSettingValue(input, 100)).toEqual({ ok: false, error: '数值需在 320px 到 3840px 之间' })
+    expect(checkSettingValue(input, 1285)).toEqual({ ok: false, error: '数值需为 10px 的整数倍' })
     expect(checkSettingValue(input, Number.NaN).ok).toBe(false)
     expect(checkSettingValue(input, '1280').ok).toBe(false)
   })
@@ -111,6 +111,6 @@ describe('SettingDeclaration', () => {
       default: 100,
     })
     expect(result.success).toBe(false)
-    expect(result.error?.issues[0]?.message).toContain('默认值不合格')
+    expect(result.error?.issues[0]?.message).toContain('默认值无效')
   })
 })

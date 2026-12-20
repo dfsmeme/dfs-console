@@ -5,11 +5,11 @@ export const databaseCopy = bilingual({
     invalid: (file: string) => `无法确认数据库的结构或完整性，请保留现场并检查文件和权限（${file}）`,
     missing: (file: string) => `找不到原有数据库，请核对数据目录（${file}）`,
     newer: (file: string, actual: number, target: number) =>
-      `${file} 是第 ${actual} 版，当前程序只支持到第 ${target} 版。请装回新版`,
-    space: (dir: string) => `磁盘空间不足，腾出空间后再试（${dir}）`,
+      `${file} 是第 ${actual} 版，当前程序只支持到第 ${target} 版。需重新安装新版`,
+    space: (dir: string) => `磁盘空间不足，释放空间后重试（${dir}）`,
     recovery: (dir: string) =>
       `请停止工作台，保留现库、日志和备份（${dir}）。核对数据目录、权限和空间，用兼容的新版重试。恢复前先在副本上核对，勿覆盖现库。`,
-    occupied: '工作台数据目录正在使用或无法确认锁，请等服务退出后重试',
+    occupied: '工作台数据目录正在使用或无法确认锁，等待服务退出后重试',
   },
   en: {
     invalid: (file: string) =>

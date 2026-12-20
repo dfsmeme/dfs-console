@@ -46,6 +46,6 @@ describe('确认框里的使用位置', () => {
         { plugin: 'storyboard', name: { zh: '分镜', en: 'Storyboard' }, reason: 'missing' },
         { plugin: 'shotlist', name: { zh: '镜头表', en: 'Shot list' }, reason: 'failed' },
       ]),
-    ).toBe('未查到：分镜（未安装）、镜头表')
+    ).toBe('未能核实使用情况：分镜（未安装）、镜头表')
   })
 })

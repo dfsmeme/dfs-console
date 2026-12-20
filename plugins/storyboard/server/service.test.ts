@@ -541,9 +541,9 @@ describe('叠好的风格', () => {
     await s.service.learnStyles([STYLE_D])
     expect(s.service.style(STYLE_D)).toMatchObject({ curating: true, problem: expect.stringContaining('整理中') })
     const owned = s.service.write('', [{ op: 'update_board', style: { styleIds: [STYLE_C, STYLE_D] } }], '挂风格')
-    expect(owned).toMatchObject({ ok: false, error: expect.stringContaining('「新导入的」还在整理中') })
+    expect(owned).toMatchObject({ ok: false, error: expect.stringContaining('「新导入的」整理中') })
     const agent = s.service.agentWrite([{ op: 'update_board', style: { main: STYLE_D } }])
-    expect(agent).toMatchObject({ ok: false, error: expect.stringContaining('整理完才能挑成主风格') })
+    expect(agent).toMatchObject({ ok: false, error: expect.stringContaining('完成后可设为主风格') })
     expect(styleIdsUsed(s.service.board)).toEqual([STYLE_C, STYLE_A])
   })
   it('删了的照样按 ID 读、照样成层', async () => {

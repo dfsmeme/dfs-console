@@ -2,18 +2,17 @@ import { bilingual } from '@dfs/contracts'
 
 export const adoptCopy = bilingual({
   zh: {
-    notShared: '无法核实这次新增素材的授权，这次没有写',
-    failed: (id: string, reason: string) => `素材 ${id} 没能加进这个项目，这次没有写：${reason}`,
-    unreachable: (reason: string) => `连不上剪辑：${reason}`,
-    badAnswer: '剪辑回的内容看不懂',
-    stillPulling: '素材还在拉，等一会儿再写一次',
+    notShared: '无法核实新增素材的授权，本次未写入',
+    failed: (id: string, reason: string) => `素材 ${id} 加入项目失败，本次未写入：${reason}`,
+    unreachable: (reason: string) => `无法连接剪辑：${reason}`,
+    badAnswer: '剪辑返回的格式有误',
+    stillPulling: '等待拉取素材超时，稍后重试',
   },
   en: {
-    notShared: 'Access to the new assets could not be verified. Nothing was written.',
-    failed: (id: string, reason: string) =>
-      `Asset ${id} couldn’t be added to this project, so nothing was written: ${reason}`,
-    unreachable: (reason: string) => `Couldn’t reach the editor: ${reason}`,
-    badAnswer: 'The editor’s answer couldn’t be read',
-    stillPulling: 'The asset is still being pulled. Write it again in a moment',
+    notShared: 'Access to the new assets could not be verified. Nothing was written',
+    failed: (id: string, reason: string) => `Couldn’t add asset ${id} to the project. Nothing was written: ${reason}`,
+    unreachable: (reason: string) => `Can’t connect to Editor: ${reason}`,
+    badAnswer: 'Invalid response from Editor',
+    stillPulling: 'Timed out waiting for the asset. Try again later',
   },
 })

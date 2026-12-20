@@ -60,6 +60,18 @@ describe('readRevision', () => {
     expect(committed.fingerprint).toBe(dirty.fingerprint)
   })
 
+  it('excludes only the verified output from untracked and staged changes at the project root', async () => {
+    const outputs = { files: new Set(['out/demo.mp4']), legacy: false }
+    const read = () => readRevision(repo, repo, undefined, outputs)
+    const clean = await read()
+    write('out/demo.mp4', 'video')
+    expect(await read()).toEqual(clean)
+    git('add', 'out/demo.mp4')
+    expect(await read()).toEqual(clean)
+    write('out/title.ts', 'source')
+    expect((await read()).fingerprint).not.toBe(clean.fingerprint)
+  })
+
   it('counts deleted files', async () => {
     const clean = await readRevision(repo, scope())
     unlinkSync(path.join(repo, 'remotion/src/Main.tsx'))
@@ -78,7 +90,7 @@ describe('readRevision', () => {
     const read = () => readRevision(repo, scope(), { dir: pub, skip: [] })
     const clean = await read()
     expect(clean.dirty).toBe(false)
-    expect(clean.fingerprint).toMatch(/^v4:/)
+    expect(clean.fingerprint).toMatch(/^v5:/)
     write('remotion/public/clips/.c03.mp4.dfs-pull-0a1b2c3d.part', 'half')
     write('remotion/public/clips/c02.mp4.part', 'half')
     expect((await read()).fingerprint).toBe(clean.fingerprint)
@@ -111,9 +123,10 @@ describe('readRevision', () => {
 
   it('compares only fingerprints counted the same way', () => {
     const recorded = (fingerprint: string | null) => ({ commit: null, dirty: false, fingerprint })
-    const now = recorded('v4:aa')
-    expect(sameAsRecorded(recorded('v4:aa'), now)).toBe(true)
-    expect(sameAsRecorded(recorded('v4:bb'), now)).toBe(false)
+    const now = recorded('v5:aa')
+    expect(sameAsRecorded(recorded('v5:aa'), now)).toBe(true)
+    expect(sameAsRecorded(recorded('v5:bb'), now)).toBe(false)
+    expect(sameAsRecorded(recorded('v4:aa'), now)).toBeNull()
     expect(sameAsRecorded(recorded('v3:aa'), now)).toBeNull()
     expect(sameAsRecorded(recorded('aa'), now)).toBeNull()
     expect(sameAsRecorded(recorded(null), now)).toBeNull()

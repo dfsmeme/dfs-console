@@ -440,8 +440,7 @@ class ClaudeSession implements AgentSession {
       (this.#suggestions !== suggestions || (this.#suggestions && !this.#suggestion?.received))
     )
       this.#detachQuery()
-    this.#suggestion?.result.resolve(null)
-    this.#suggestion = null
+    this.#clearSuggestion()
     const turn: ActiveTurn = {
       expectSuggestion: suggestions && !adopted,
       id: request.turnId,
@@ -510,8 +509,7 @@ class ClaudeSession implements AgentSession {
   }
 
   #detachQuery() {
-    this.#suggestion?.result.resolve(null)
-    this.#suggestion = null
+    this.#clearSuggestion()
     const opened = this.#query
     this.#query = null
     this.#queuedSteer = null
@@ -603,8 +601,33 @@ class ClaudeSession implements AgentSession {
     if (this.#query === opened) this.#queryEnded(failure)
   }
 
+  invalidatePrediction() {
+    if (this.#turn) this.#turn.expectSuggestion = false
+    this.#clearSuggestion()
+  }
+
+  #clearSuggestion() {
+    const pending = this.#suggestion
+    if (!pending) return
+    this.#suggestion = null
+    pending.result.resolve(null)
+    this.#ctx.sink.predictionInvalidated?.(pending.turnId)
+  }
+
+  predictionCurrent(turnId: string) {
+    if (this.#suggestion?.turnId !== turnId || !this.#query) return false
+    try {
+      return this.#openedFingerprint === this.#provider.config().fingerprint
+    } catch {
+      return false
+    }
+  }
+
   async predict(turnId: string) {
-    return this.#suggestion?.turnId === turnId ? this.#suggestion.result.promise : null
+    const pending = this.#suggestion
+    if (!pending || !this.predictionCurrent(turnId)) return null
+    const text = await pending.result.promise
+    return this.predictionCurrent(turnId) ? text : null
   }
 
   #handle(message: SDKMessage) {
@@ -675,6 +698,7 @@ class ClaudeSession implements AgentSession {
   }
 
   #queryEnded(failure: unknown) {
+    this.#clearSuggestion()
     this.#query = null
     this.#queuedSteer = null
     this.#prompts?.close()
@@ -830,6 +854,7 @@ export class ClaudeProvider implements AgentProvider {
   invalidate() {
     this.#status = null
     this.#generation++
+    for (const session of this.#sessions) session.invalidatePrediction()
   }
 
   newSessionId() {

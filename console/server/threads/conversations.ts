@@ -112,7 +112,7 @@ import { cardsPrompt, type PromptCard } from './card-prompt.ts'
 import { isAssetSource, rewriteToolRefs, sourcesOf, toolRefs } from './fresh-cards.ts'
 import { type RecheckedAssets, recoveryPrompt, recoveryUser } from './input-recovery.ts'
 import { pickPrompt } from './pick-prompt.ts'
-import { cleanPrediction, suggestedStep } from './prediction.ts'
+import { canSuggest, cleanPrediction, suggestedStep } from './prediction.ts'
 import { ANSWERS_MISMATCH, answersProblem, cleanAnswer } from './questions.ts'
 import {
   clampTitle,
@@ -604,13 +604,13 @@ export class Conversations {
       if (event.type === 'remote') this.#detachRemoved()
       if (event.type === 'settings') {
         if (event.settings.some((s) => s.key === CONSOLE_SETTINGS.composerPredictions && s.value !== true))
-          for (const active of this.#active.values()) active.prediction = undefined
+          for (const active of this.#active.values()) this.#discardPrediction(active)
         for (const id of PROVIDER_IDS) {
           if (event.settings.some((s) => s.key === providerSettingKey(id, 'enabled') && s.value !== true)) {
             this.#disabledAt.set(id, (this.#disabledAt.get(id) ?? 0) + 1)
             for (const active of this.#active.values()) {
               if (active.thread.provider !== id) continue
-              active.prediction = undefined
+              this.#discardPrediction(active)
               this.#dropPending(active)
               this.#stopRetry(active)
             }
@@ -639,7 +639,14 @@ export class Conversations {
     this.#retryDelays = options.retryDelays ?? RETRY_DELAYS_MS
   }
 
+  #discardPrediction(active: ActiveThread) {
+    if (!active.prediction) return
+    active.prediction = undefined
+    active.session.cancelPrediction?.()
+  }
+
   #detach(active: ActiveThread) {
+    this.#discardPrediction(active)
     this.#active.delete(active.thread.id)
     active.detached = true
     active.pending.clear()
@@ -1091,7 +1098,7 @@ export class Conversations {
   }
 
   #approval(active: ActiveThread, itemId: string | null, request: ApprovalRequest, signal?: AbortSignal) {
-    active.prediction = undefined
+    this.#discardPrediction(active)
     if (active.detached || signal?.aborted || this.#remoteStore.closedThread(active.thread.id))
       return Promise.resolve<ApprovalAnswer>({ decision: 'cancel', feedback: null })
     this.#flush(active)
@@ -1222,7 +1229,7 @@ export class Conversations {
               ...(outcome.failure ? { failure: outcome.failure } : {}),
               ...retried,
             }
-    if (outcome.status !== 'completed' || active.stopRequested || active.quiet || retry) active.prediction = undefined
+    if (outcome.status !== 'completed' || active.stopRequested || active.quiet || retry) this.#discardPrediction(active)
     this.#append(active.thread.id, { kind: 'turn', itemId: turnId, turnId, data })
     active.lastTurnId = turnId
     active.stopTarget = undefined
@@ -1504,6 +1511,12 @@ export class Conversations {
         this.store.updateSettings(thread.id, thread)
         this.#publish(thread.id)
       },
+      predictionInvalidated: (turnId) => {
+        if (active.prediction?.turnId !== turnId) return
+        const { result } = active.prediction
+        active.prediction = undefined
+        if (result) this.#hub.publish({ type: 'prediction-cleared', threadId: active.thread.id, turnId })
+      },
       turnEnded: (outcome, requestId) => {
         const current = active.retry ? active.retry.requestId : active.turnId
         if (active.retry?.phase === 'waiting' || active.starting || (requestId && current !== requestId)) return
@@ -1516,12 +1529,13 @@ export class Conversations {
     const active = this.#active.get(threadId)
     const offer = active?.prediction
     if (!active || !offer || offer.turnId !== turnId) return null
+    const remaining = () => 15000 - (this.#now() - active.idleSince)
     const current = () =>
       active.prediction === offer &&
       !active.detached &&
       !active.turnId &&
       active.lastTurnId === turnId &&
-      this.#now() - active.idleSince < 15000 &&
+      remaining() > 0 &&
       !active.approvals.size &&
       !active.queued.length &&
       !active.steer &&
@@ -1533,7 +1547,7 @@ export class Conversations {
     if (!current()) return null
     const generate = async () => {
       const reply = this.store.turnReply(threadId, turnId)
-      if (!reply) return null
+      if (!reply || !canSuggest(reply)) return null
       const { provider, codexLocal } = active.thread
       const result =
         provider === 'antigravity' || provider === 'pi' || (provider === 'codex' && codexLocal)
@@ -1541,13 +1555,19 @@ export class Conversations {
           : await active.session.predict?.(turnId, current)
       return cleanPrediction(result ?? null, offer.message)
     }
-    offer.result ??= withTimeout(generate(), 8000, 'prediction').catch(() => {
-      if (active.prediction === offer) active.prediction = undefined
+    offer.result ??= withTimeout(generate(), Math.min(8000, remaining()), 'prediction').catch(() => {
+      if (active.prediction === offer) this.#discardPrediction(active)
       return null
     })
     const text = await offer.result
     if (!text || !current()) return null
-    if (active.thread.provider === 'codex' && !active.session.predictionCurrent?.(turnId)) return null
+    if (
+      (active.thread.provider === 'codex' || active.thread.provider === 'claude') &&
+      !active.session.predictionCurrent?.(turnId)
+    ) {
+      this.#discardPrediction(active)
+      return null
+    }
     return text
   }
 
@@ -2210,7 +2230,7 @@ export class Conversations {
     if (thread.id.startsWith(delegatedPrefix) && !delegated) throw unverifiedTask()
     const beforeSend = this.#beforeSend(thread)
     const turnId = delegated?.turn ?? `turn_${randomUUID()}`
-    active.prediction = undefined
+    this.#discardPrediction(active)
     active.turnId = turnId
     active.recovering = Boolean(message.recoveryPrompt)
     active.starting = message.continuation ? 'continuation' : true
@@ -2379,7 +2399,8 @@ export class Conversations {
         !message.cards.length &&
         !message.pick &&
         !message.context &&
-        !message.agentImages.length
+        !message.agentImages.length &&
+        canSuggest(message.text)
       )
         active.prediction = { turnId, message: message.text }
       return active.session.startTurn({
@@ -2484,7 +2505,7 @@ export class Conversations {
   }
 
   #steer(active: ActiveThread, message: OutgoingMessage) {
-    active.prediction = undefined
+    this.#discardPrediction(active)
     const id = `steer_${randomUUID()}`
     const steer: PendingSteer = { state: 'pending', id, itemId: `user:${id}`, turnId: active.turnId as string, message }
     active.steer = steer

@@ -11,7 +11,7 @@ import type { AssetRecord } from './library.ts'
 import { originalPlayable } from './probe.ts'
 
 const ERROR_TAIL = 1500
-const THUMB_WIDTH = 480
+export const THUMB_WIDTH = 480
 const IMAGE_PREVIEW_SIDE = 2048
 const AUDIO_PREVIEW_KBPS = 128
 const WAVEFORM_RATE = 8000

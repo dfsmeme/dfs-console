@@ -38,7 +38,7 @@ describe('配对新设备的链接', () => {
       1,
     )
     expect(offer.links.map((link) => link.kind)).toEqual(['local'])
-    expect(offer.tailnetProblem).toContain('远程访问关着')
+    expect(offer.tailnetProblem).toContain('远程访问已关闭')
   })
 
   it('终端先打印地址列表，再打印能用地址的配对链接，默认的带二维码', () => {

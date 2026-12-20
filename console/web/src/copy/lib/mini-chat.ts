@@ -8,7 +8,7 @@ export const miniChatCopy = bilingual({
     undone: '已撤销上一轮的改动',
     stopped: '已停止',
     failed: '本轮出错',
-    retrying: '出错了，正在重试',
+    retrying: '本轮出错，正在重试…',
   },
   en: {
     subtask: (title: string | number | null | undefined) => `Subtask "${title}"`,
@@ -17,6 +17,6 @@ export const miniChatCopy = bilingual({
     undone: "Undid the previous turn's changes",
     stopped: 'Stopped',
     failed: 'This turn failed',
-    retrying: 'Error. Retrying',
+    retrying: 'Error. Retrying…',
   },
 })

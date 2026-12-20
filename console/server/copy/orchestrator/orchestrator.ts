@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const orchestratorCopy = bilingual({
   zh: {
     staleSubtask: '子任务状态或权限已变化，请核对原对话',
-    awaitResult: '上次检查时结果还没写回，点“继续此任务”重新检查',
+    awaitResult: '上次检查时结果尚未写回，选择“继续此任务”重新检查',
     uncertainResult: '上一轮结果送达不明，请让父会话查收原任务',
     agentUnavailable: '助手不可用，请检查设置',
     handOffDepth: (
@@ -12,10 +12,10 @@ export const orchestratorCopy = bilingual({
     ) => `子会话最多 ${maxSubtaskDepth} 层，这个会话已在第 ${maxSubtaskDepth2} 层，无法新开子会话：整页打开再试`,
     problemPart: (problem: string | number | null | undefined) => `：${problem}`,
     unusable: ' 不可用',
-    noAgent: (value: string | number | null | undefined) => `没有配好能用的助手${value}：先在设置里装好、登录一个`,
-    handOffEmpty: '交接卡片要有标题和内容',
+    noAgent: (value: string | number | null | undefined) => `暂无可用助手${value}。需先在设置中安装并登录助手`,
+    handOffEmpty: '交接卡片需包含标题和内容',
     noProject: (given: string | number | null | undefined) => `没有项目 ${given}`,
-    needProject: '要先有一个项目：会话开在项目里',
+    needProject: '需先添加项目才能创建会话',
     reasons: (value: string | number | null | undefined) => `（${value}）`,
     reasonSeparator: '；',
   },

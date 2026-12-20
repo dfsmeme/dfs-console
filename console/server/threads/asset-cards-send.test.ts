@@ -171,7 +171,7 @@ describe('发出的素材卡片按现状交给助手（0203）', () => {
     const error = await newThread([card('旧')]).catch((caught: ThreadError) => caught)
     expect(error).toBeInstanceOf(ThreadError)
     expect((error as ThreadError).status).toBe(409)
-    expect((error as Error).message).toContain('素材插件的工具用不了')
+    expect((error as Error).message).toContain('素材插件工具不可用')
     expect((error as Error).message).toContain('端口被占')
   })
 
@@ -279,7 +279,7 @@ describe('发出的素材卡片按现状交给助手（0203）', () => {
       .send(thread.id, { text: '听', cards: [card('旧')] }, { steer: true })
       .catch((caught: Error) => caught)
     expect(error).toBeInstanceOf(CardsBlocked)
-    expect((error as Error).message).toContain('等这一轮结束')
+    expect((error as Error).message).toContain('本轮结束后可发送')
     expect(session.closed).toBe(false)
     expect(session.steers).toHaveLength(0)
   })

@@ -5,10 +5,10 @@ export const viewBridgeCopy = bilingual({
     notReady: '会话栏尚未就绪，请稍后发送',
     badRequest: '消息格式错误，未处理',
     openNotReady: '工作台尚未就绪，请稍后重试',
-    linkRefused: '只能打开工作台里的地址',
+    linkRefused: '只能打开工作台内的地址',
     sendFailed: '发送失败',
     pickTitle: '选择文件夹',
-    pickConfirm: '选这个',
+    pickConfirm: '选择',
   },
   en: {
     notReady: "The chat isn't ready yet. Send again in a moment",

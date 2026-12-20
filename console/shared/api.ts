@@ -140,6 +140,8 @@ export interface CreateProjectBody {
 export interface RetryCreationBody {
   dir?: string
   name: string
+  id: string
+  recover?: boolean
 }
 
 export type CreationStep = 'files' | 'git' | 'engine' | 'gsap' | 'commit'
@@ -153,7 +155,15 @@ export interface CreationProgress {
 
 export type CreateProjectResponse =
   | { ok: true; id: string; name: string }
-  | { ok: false; error: string; cleanup: string | null; retry: string | null; step: CreationStep | null }
+  | {
+      ok: false
+      error: string
+      cleanup: string | null
+      retry: string | null
+      retryId?: string
+      running?: true
+      step: CreationStep | null
+    }
 
 export type OnboardingItemId = 'git' | 'node' | 'npm' | 'ffmpeg' | 'assistant' | 'tailscale'
 
@@ -391,6 +401,7 @@ export type ConsoleEvent =
   | { type: 'reachability'; reachability: Reachability }
   | { type: 'creation'; creation: CreationProgress }
   | { type: 'thread'; thread: ThreadSummary }
+  | { type: 'prediction-cleared'; threadId: string; turnId: string }
   | { type: 'thread-deleted'; threadId: string; projectId: string }
   | { type: 'project-deleted'; projectId: string }
   | { type: 'bookmarks'; projectId: string }

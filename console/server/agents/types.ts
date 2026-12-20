@@ -43,6 +43,7 @@ export interface AgentSink {
   approval(itemId: string | null, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalAnswer>
   providerSession(sessionId: string): void
   providerModel?(sessionId: string, model: string): void
+  predictionInvalidated?(turnId: string): void
   turnEnded(outcome: TurnOutcome, requestId?: string): void
 }
 
@@ -93,6 +94,7 @@ export interface SteerRequest {
 export type SteerOutcome = 'delivered' | 'missed' | 'unknown'
 
 export interface AgentSession {
+  cancelPrediction?(): void
   predictionCurrent?(turnId: string): boolean
   predict?(turnId: string, current: () => boolean): Promise<string | null>
   readonly retryingInput?: boolean

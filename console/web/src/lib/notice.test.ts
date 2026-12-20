@@ -1,4 +1,4 @@
-import { LANGUAGES, languageOf } from '@dfs/contracts'
+import { LANGUAGES } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import { REMOTION_ENGINE } from '../../../shared/edition'
 import { NOTICE_COPY, NOTICE_VERSION, needsNotice, noticePoints } from './notice'
@@ -21,13 +21,5 @@ describe('使用须知', () => {
           : ['models', 'terms', 'personal', 'privacy'],
       )
     }
-  })
-
-  it('跟着系统语言：中文用中文，其余用英文', () => {
-    expect(languageOf(['zh-CN', 'en'])).toBe('zh')
-    expect(languageOf(['zh-TW'])).toBe('zh')
-    expect(languageOf(['en-US', 'zh-CN'])).toBe('en')
-    expect(languageOf(['ja'])).toBe('en')
-    expect(languageOf([])).toBe('en')
   })
 })

@@ -134,8 +134,8 @@ describe('选目录的弹框', () => {
     const result = checkDirectory(join(home, 'new', 'storage'), 'storage', { home })
     expect(result).toMatchObject({ ok: true, exists: false, usable: true })
     const texts = result.ok ? result.notes.map((note) => note.text) : []
-    expect(texts[0]).toBe('还没有这个目录，会新建')
-    expect(texts.at(-1)).toMatch(/^所在的盘还剩 /)
+    expect(texts[0]).toBe('目录不存在，将自动创建')
+    expect(texts.at(-1)).toMatch(/^磁盘剩余空间：/)
     const blocked = checkDirectory(home, 'storage', { home, storageProblem: () => '包含当前存储目录' })
     expect(blocked).toMatchObject({ ok: true, usable: false })
   })
@@ -148,7 +148,7 @@ describe('选目录的弹框', () => {
       expect(checkDirectory(locked, 'projects', { home })).toMatchObject({
         ok: true,
         usable: false,
-        notes: expect.arrayContaining([{ tone: 'error', text: '写不进去（没有权限）' }]),
+        notes: expect.arrayContaining([{ tone: 'error', text: '无法写入（权限不足）' }]),
       })
     } finally {
       chmodSync(locked, 0o755)
@@ -159,7 +159,7 @@ describe('选目录的弹框', () => {
     makeVideoRepo(home, 'dfs/003_x')
     expect(checkDirectory(join(home, 'dfs', '003_x'), 'project', { home })).toMatchObject({
       usable: true,
-      notes: [{ tone: 'ok', text: '是视频项目' }],
+      notes: [{ tone: 'ok', text: '视频项目' }],
     })
     expect(checkDirectory(join(home, 'dfs'), 'project', { home })).toMatchObject({ usable: true })
     expect(checkDirectory(join(home, 'missing'), 'project', { home })).toMatchObject({ usable: false })

@@ -24,7 +24,7 @@ export const stylePageCopy = bilingual({
     restoreFailed: '恢复失败',
     restored: '已恢复原样',
     savedAs: (value: string | number | null | undefined) => `存为第 ${value} 版`,
-    curatingNew: '新版本还在整理中',
+    curatingNew: '新版本整理中',
     revertFailed: '退回失败',
     revertedTo: (version: string | number | null | undefined) => `已退回到第 ${version} 版`,
     deletedReadOnly: '已删除，无法修改',

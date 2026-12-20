@@ -58,7 +58,8 @@ export function fingerprintOf(files: ReadonlyMap<string, string>) {
   return hash.digest('hex').slice(0, 32)
 }
 
-export const FINGERPRINT_MARK = 'v4:'
+export const LEGACY_FINGERPRINT_MARK = 'v4:'
+const FINGERPRINT_MARK = 'v5:'
 
 export function sameAsRecorded(recorded: RenderRevision, current: RenderRevision) {
   const before = recorded.fingerprint
@@ -126,7 +127,12 @@ async function ignoredFiles(repoDir: string, scope: IgnoredScope) {
   return new Map(signed.filter((entry) => entry !== null))
 }
 
-export async function readRevision(repoDir: string, scopeDir: string, ignored?: IgnoredScope): Promise<RenderRevision> {
+export async function readRevision(
+  repoDir: string,
+  scopeDir: string,
+  ignored?: IgnoredScope,
+  outputs?: { files: ReadonlySet<string>; legacy: boolean },
+): Promise<RenderRevision> {
   const scope = path.relative(repoDir, scopeDir).split(path.sep).join('/') || '.'
   const commit = (await git(repoDir, ['rev-parse', '--verify', '--quiet', 'HEAD']))?.trim() || null
   const [staged, status, untracked, ignoredMap] = await Promise.all([
@@ -141,11 +147,17 @@ export async function readRevision(repoDir: string, scopeDir: string, ignored?: 
   const files = parseStaged(staged)
   const changed = parseStatusPaths(status)
   for (const file of untracked.split('\0')) if (file) changed.add(file)
+  for (const file of outputs?.files ?? []) {
+    files.delete(file)
+    changed.delete(file)
+    ignoredMap.delete(file)
+  }
   for (const file of changed) {
     const content = await readFile(path.join(repoDir, file)).catch(() => null)
     if (content) files.set(file, gitBlobId(content))
     else files.delete(file)
   }
   for (const [file, signature] of ignoredMap) files.set(file, signature)
-  return { commit, dirty: changed.size > 0, fingerprint: `${FINGERPRINT_MARK}${fingerprintOf(files)}` }
+  const mark = outputs?.legacy ? LEGACY_FINGERPRINT_MARK : FINGERPRINT_MARK
+  return { commit, dirty: changed.size > 0, fingerprint: `${mark}${fingerprintOf(files)}` }
 }

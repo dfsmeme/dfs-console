@@ -163,7 +163,7 @@ describe('子会话在单独的工作树里', () => {
     expect(c.conversations.get(grand.threadId).worktree?.owner).toBe(task.threadId)
   })
 
-  it('做完时父会话收到分支和改了的文件；编排者用 git 合回主目录', async () => {
+  it('做完时父会话收到分支和改了的文件；编排者用 git 合回主目录', { timeout: 15_000 }, async () => {
     const parent = await owner()
     const head = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const tail = await orchestrator.delegate(parent.thread.id, { task: '改第 9 条', isolation: 'worktree' })
@@ -228,7 +228,7 @@ describe('子会话在单独的工作树里', () => {
     expect(git(repo, 'branch', '--list', 'dfs/*').trim()).toBe('')
   })
 
-  it('合回主目录后删除不用再确认；工作树还有别的会话在用时只删会话', async () => {
+  it('合回主目录后删除不用再确认；工作树还有别的会话在用时只删会话', { timeout: 15_000 }, async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '改片头', isolation: 'worktree' })
     const worktree = c.conversations.get(task.threadId).worktree

@@ -6,7 +6,7 @@ export const compareCopy = bilingual({
     left: '左边的风格',
     right: '右边的风格',
     open: '打开',
-    notWritten: '没写',
+    notWritten: '未填写',
     loadFailed: '读取失败',
   },
   en: {

@@ -347,7 +347,7 @@ describe('换存储目录', () => {
       .run('console.storageDir', JSON.stringify('D:\\DFS\\storage'))
     const status = c.storage.status()
     expect(status.dir).toBeNull()
-    expect(status.unreadable).toBe('存的存储目录读不出来：D:\\DFS\\storage（不是这台电脑上的完整路径）')
+    expect(status.unreadable).toBe('无法读取已保存的存储目录：D:\\DFS\\storage（不是这台电脑上的完整路径）')
     expect(c.storage.pluginStorage(echoGlobalPlugin())).toBeNull()
     await c.host.ensureStarted(null, 'echo-global').catch(() => {})
     expect(c.host.status(null, 'echo-global')).toMatchObject({ state: 'failed' })

@@ -13,7 +13,7 @@ import {
   MODEL_CONTEXT_TEXT_LIMIT,
   PickInfo,
   PROJECT_REMOVED_EVENT,
-  type ProjectId,
+  ProjectId,
   parseLanguage,
   ToolAudience,
   VIEW_IMAGE_BASE64_LIMIT,
@@ -166,7 +166,12 @@ const CreateProjectBody = z.strictObject({
   title: z.string().max(400).optional(),
   engine: z.enum(ENGINES),
 })
-const RetryCreationBody = z.object({ dir: z.string().optional(), name: z.string().max(200) })
+const RetryCreationBody = z.object({
+  dir: z.string().optional(),
+  name: z.string().max(200),
+  id: ProjectId.optional(),
+  recover: z.boolean().optional(),
+})
 const ModelId = z.string().trim().min(1).max(200)
 const Effort = z.string().trim().min(1).max(40).nullable()
 const TraitFields = { effort: Effort.optional(), fast: z.boolean().optional(), ultracode: z.boolean().optional() }
@@ -683,7 +688,8 @@ export function createApp({
     const body = RetryCreationBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).noProjectDir }, 400)
     try {
-      return c.json((await creator.retry(body.data.name, body.data.dir)) satisfies CreateProjectResponse)
+      const { name, dir, id, recover } = body.data
+      return c.json((await creator.retry(name, dir, id, recover)) satisfies CreateProjectResponse)
     } catch (error) {
       return c.json(creationFailed(error))
     }

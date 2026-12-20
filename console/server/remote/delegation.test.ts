@@ -7,7 +7,7 @@ import { Hono } from 'hono'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REMOTE_PLUGIN_VERSIONS, type RemoteScope, remoteProjectId } from '../../shared/api.ts'
 import type { AppEnv } from '../app.ts'
-import { type Database, openDataDir, transaction } from '../db.ts'
+import { type Database, openDatabase, transaction } from '../db.ts'
 import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
 import { MediaStore } from '../media.ts'
@@ -87,7 +87,7 @@ async function machine(label: string, projectId?: string) {
   const temp = tempDir('delegation-')
   const running: Running = {}
   cleanup.push(() => shutdown(label, temp, running))
-  const db = openDataDir(join(temp.dir, 'data'))
+  const db = openDatabase(':memory:')
   running.db = db
   const projects = new Projects(db, { home: temp.dir })
   const root = makeVideoRepo(temp.dir, 'demo', 'root')
@@ -431,13 +431,14 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     }
     await a.tasks.submit(input)
     expect(sessions).toHaveLength(1)
-    expect(await names()).toContain('write_file')
+    const tools = await names()
+    expect(tools).toContain('write_file')
+    expect(tools).not.toContain('delegate_task')
     const { instructions, skills } = sessions[0].ctx
     expect(instructions).toContain('No child chats or worktrees')
     expect(instructions).toContain('only project asset IDs explicitly provided in this turn')
     expect(instructions).not.toMatch(/delegate_task|apply_patch|Skill index/)
     expect(skills).toBeNull()
-    expect(await names()).not.toContain('delegate_task')
     await finish()
     await grant(c, a, ['read'])
     expect(await submit('operator-read.txt')).toEqual({

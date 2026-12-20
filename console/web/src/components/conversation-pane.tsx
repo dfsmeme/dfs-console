@@ -686,9 +686,7 @@ export function ConversationPane({
 
   const lastTurn = view.turns.at(-1)
   const predictionTurn =
-    visible &&
-    (chatShown || miniActive) &&
-    connected &&
+    connection !== 'disconnected' &&
     loaded &&
     sendGrant === 'local' &&
     current &&
@@ -700,7 +698,12 @@ export function ConversationPane({
     lastTurn &&
     !view.undone[lastTurn] &&
     (view.runningTurn === lastTurn || view.turnTimes[lastTurn]?.outcome === 'completed')
-      ? { id: lastTurn, completed: !view.runningTurn }
+      ? {
+          threadId: current.id,
+          id: lastTurn,
+          endedAt: view.turnTimes[lastTurn].endedAt,
+          visible: visible && (chatShown || miniActive) && connected && (!running || view.runningTurn === lastTurn),
+        }
       : null
   const draft = !threadId
   const worktree = current?.worktree
@@ -737,7 +740,7 @@ export function ConversationPane({
       mini={miniActive}
       projectId={projectId}
       fileTarget={fileTarget}
-      dropActive={miniActive && drop.active !== null}
+      dropActive={drop.active !== null}
     />
   )
   const shortRows = useMemo(

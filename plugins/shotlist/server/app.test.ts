@@ -128,7 +128,7 @@ describe('接口', () => {
     s.snapshots.late = ['http://frame.invalid/api/media/x.png']
     const answer = await (await post(s, '/api/snapshots', { shot: 's1' })).json()
     expect(answer).toMatchObject({ ok: false, temporary: true })
-    expect(answer).toMatchObject({ error: expect.stringContaining('还没加载完') })
+    expect(answer).toMatchObject({ error: expect.stringContaining('尚未加载完成') })
     expect(answer).not.toHaveProperty('data')
   })
 })

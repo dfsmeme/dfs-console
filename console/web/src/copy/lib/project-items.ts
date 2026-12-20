@@ -2,17 +2,17 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectItemsCopy = bilingual({
   zh: {
-    failed: '书签没存上',
-    gone: '它已经不存在了',
+    failed: '书签保存失败',
+    gone: '项目内容已不存在',
     quoted: '已引用到会话',
-    quoteFailed: '没引用上',
-    noConversation: '会话没打开，稍后再试',
+    quoteFailed: '引用失败',
+    noConversation: '会话尚未打开，请稍后重试',
   },
   en: {
     failed: "Couldn't save the bookmark",
-    gone: 'It no longer exists',
+    gone: 'Item no longer exists',
     quoted: 'Added to chat',
-    quoteFailed: "Couldn't quote it",
-    noConversation: "The chat didn't open. Try again later",
+    quoteFailed: 'Couldn’t add to chat',
+    noConversation: 'Chat not open. Try again later',
   },
 })

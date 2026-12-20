@@ -109,7 +109,7 @@ describe('节奏条', () => {
     )
     expect(html.match(/tabindex="0"/g)).toHaveLength(1)
     expect(html).toContain('P02 第 3/3 个')
-    expect(html).toContain('没盖住')
+    expect(html).toContain('未覆盖')
     expect(html).toContain('01:00–01:10 · 1 个镜头 · 平均 ≈1.5 秒')
     expect(html).not.toContain('rhythm-same')
   })

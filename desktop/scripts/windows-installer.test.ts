@@ -146,8 +146,8 @@ describe('Windows 安装程序', () => {
 
   it('中英文通用失败提示都不承诺旧版可用', () => {
     const text = script()
-    expect(text).toMatch(/^LangString SetupFailed \$\{LANG_SIMPCHINESE\} "DFS Console 服务安装未完成。"$/m)
-    expect(text).toMatch(/^LangString SetupFailed \$\{LANG_ENGLISH\} "DFS Console Server setup did not finish\."$/m)
+    expect(text).toMatch(/^LangString SetupFailed \$\{LANG_SIMPCHINESE\} "DFS Console 服务安装未完成"$/m)
+    expect(text).toMatch(/^LangString SetupFailed \$\{LANG_ENGLISH\} "DFS Console Server setup did not finish"$/m)
   })
 
   it('装完隐藏地跑当前包的 setup，失败就显示输出并中止，不建快捷方式', () => {

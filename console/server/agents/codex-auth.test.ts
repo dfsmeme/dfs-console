@@ -223,7 +223,7 @@ describe('用 ChatGPT 登录', () => {
     expect(url.searchParams.get('id_token_hint')).toBeTruthy()
     expect(url.searchParams.get('login_hint')).toBe('friend@example.com')
     expect(url.searchParams.get('ext_agent_host_id')).toBe(hostId)
-    expect(page).toContain('另一个 ChatGPT 账号')
+    expect(page).toContain('ChatGPT 账号不同')
     expect((await auth.credential()).token).toBe('access-1')
   })
 
@@ -322,11 +322,11 @@ describe('从别的设备粘回回调地址（0196）', () => {
     const { auth, openai } = makeAuth()
     const { flowId, callback } = await callbackFor(auth, openai)
     callback.searchParams.set('state', 'someone-elses')
-    await expect(auth.paste(callback.href)).rejects.toThrow('不属于这次登录')
+    await expect(auth.paste(callback.href)).rejects.toThrow('与本次登录不匹配')
     expect(auth.state().pending?.flowId).toBe(flowId)
     expect(exchanged(openai)).toBe(0)
     auth.cancel()
-    await expect(auth.paste(callback.href)).rejects.toThrow('没有正在进行的登录')
+    await expect(auth.paste(callback.href)).rejects.toThrow('当前无登录请求')
   })
 
   it('不是 127.0.0.1 的回调地址：写明要粘哪一段，不换令牌', async () => {
@@ -342,7 +342,7 @@ describe('从别的设备粘回回调地址（0196）', () => {
       'pasted-code',
       '',
     ]
-    for (const text of wrong) await expect(auth.paste(text)).rejects.toThrow('不是这次登录的回调地址')
+    for (const text of wrong) await expect(auth.paste(text)).rejects.toThrow('登录回调地址无效')
     expect(exchanged(openai)).toBe(0)
     expect(auth.state().pending).not.toBeNull()
     auth.cancel()

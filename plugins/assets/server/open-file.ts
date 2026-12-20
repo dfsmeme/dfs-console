@@ -58,6 +58,11 @@ export function fingerprint(info: FileIdentity) {
   return [identity(info), info.size, info.mtimeNs, info.ctimeNs].join(':')
 }
 
+export async function pathMatches(file: string, expected: FileIdentity) {
+  const info = await lstat(file, { bigint: true }).catch(() => null)
+  return !!info && fingerprint(info) === fingerprint(expected)
+}
+
 export function sameContent(a: FileIdentity, b: FileIdentity) {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs
 }
@@ -140,9 +145,9 @@ export async function inspectProjectFile(root: string, rel: string): Promise<Fou
 
 const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
 
-export async function openProjectFile(root: string, rel: string): Promise<OpenFile> {
+export async function openProjectFile(root: string, rel: string, expected?: FileIdentity): Promise<OpenFile> {
   const { full } = await inspectProjectFile(root, rel)
-  return openChecked(root, rel, full)
+  return openChecked(root, rel, full, expected)
 }
 
 export async function openStoredFile(root: string, rel: string): Promise<OpenFile> {
@@ -151,12 +156,13 @@ export async function openStoredFile(root: string, rel: string): Promise<OpenFil
   return openChecked(root, rel, full)
 }
 
-async function openChecked(root: string, rel: string, full: string): Promise<OpenFile> {
+async function openChecked(root: string, rel: string, full: string, expected?: FileIdentity): Promise<OpenFile> {
   const handle = await open(full, READ_FLAGS).catch((error: unknown) => {
     throw problemOf(error)
   })
   try {
     const opened = await handle.stat({ bigint: true })
+    if (expected && fingerprint(opened) !== fingerprint(expected)) throw new FileProblem('changing')
     const { info: after } = await walkedStat(root, rel.split('/'))
     if (!opened.isFile() || opened.dev !== after.dev || opened.ino !== after.ino) throw new FileProblem('changing')
     if (!isInsideHostPath(await realpath(full), root, hostPlatform())) throw new FileProblem('link')

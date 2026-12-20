@@ -14,6 +14,20 @@ export {
   parseAssetPickSession,
   readAssetPick,
 } from './asset-pick.ts'
+export {
+  AUDIO_EXTENSIONS,
+  assetScanCopy,
+  IMAGE_EXTENSIONS,
+  IMPORT_SCAN_LIMIT,
+  type ImportSkip,
+  type ImportSkipKind,
+  ignoredEntry,
+  MEDIA_EXTENSIONS,
+  type ScanFile,
+  type SourceScope,
+  type SourceSelection,
+  VIDEO_EXTENSIONS,
+} from './asset-scan.ts'
 export type {
   CreateUploadBatchBody,
   CreateUploadBatchResponse,
@@ -78,6 +92,8 @@ export {
   PEER_DEVICE_PREFIX,
   PEER_PROJECT_MARK,
   PROJECT_ASSETS_API,
+  type ProjectAssetChoice,
+  type ProjectAssetOptions,
   PULL_METHODS,
   PullMethod,
   peerDevice,

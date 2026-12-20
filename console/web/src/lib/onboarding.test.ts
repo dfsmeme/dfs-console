@@ -10,7 +10,7 @@ describe('上手检查的说法', () => {
   it('只数必需的', () => {
     const items = [item('git', false), item('node', true), item('tailscale', false, true)]
     expect(missingRequired(items).map((entry) => entry.id)).toEqual(['git'])
-    expect(onboardingSummary(items)).toBe('还缺 1 项：git')
+    expect(onboardingSummary(items)).toBe('缺少 1 项：git')
   })
 
   it('必需的都有了', () => {

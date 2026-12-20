@@ -46,13 +46,13 @@ describe('填进来的地址和链接', () => {
     expect(await checkOrigin('http://192.168.1.5:9010', lookup)).toBeNull()
     expect(await checkOrigin('http://100.80.1.2:9010', lookup)).toBeNull()
     expect(await checkOrigin('http://nas.lan:9010', lookup)).toBeNull()
-    expect(await checkOrigin('http://example.com:9010', lookup)).toContain('明文 HTTP 只能连内网')
-    expect(await checkOrigin('http://8.8.8.8:9010', lookup)).toContain('明文 HTTP 只能连内网')
+    expect(await checkOrigin('http://example.com:9010', lookup)).toContain('明文 HTTP 仅限内网')
+    expect(await checkOrigin('http://8.8.8.8:9010', lookup)).toContain('明文 HTTP 仅限内网')
     expect(
       await checkOrigin('http://gone.lan:9010', async () => {
         throw new Error('ENOTFOUND')
       }),
-    ).toContain('找不到 gone.lan')
+    ).toContain('无法解析 gone.lan')
   })
 
   it('连接的种类和默认名字', () => {
@@ -72,10 +72,10 @@ describe('连不上的原因', () => {
   const failure = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } })
   it.each([
     ['ECONNREFUSED', '连接被拒绝'],
-    ['ENOTFOUND', '找不到这个地址'],
+    ['ENOTFOUND', '无法解析地址'],
     ['UND_ERR_CONNECT_TIMEOUT', '连接超时'],
-    ['EHOSTUNREACH', '网络不通'],
-    ['ECONNRESET', '连接中断，连不上主机'],
+    ['EHOSTUNREACH', '网络不可达'],
+    ['ECONNRESET', '与主机的连接已中断'],
     ['CERT_HAS_EXPIRED', '证书无效'],
   ])('%s', (code, text) => {
     expect(describeNetworkError(failure(code))).toContain(text)

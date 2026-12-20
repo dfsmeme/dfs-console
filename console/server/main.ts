@@ -287,6 +287,7 @@ const codexAuth = testLogin
       secrets,
       onChange: (event) => {
         if (event === 'signedIn') codexProvider.disconnect('remote')
+        else codexProvider.cancelPredictions()
         void registry.refresh().catch(() => {})
       },
     })

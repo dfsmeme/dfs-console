@@ -1,5 +1,5 @@
-import { bilingual } from '@dfs/contracts'
-export const scanCopy = bilingual({
+import { bilingual } from '../i18n.ts'
+export const assetScanCopy = bilingual({
   zh: {
     hidden: '隐藏项',
     cache: '缓存或临时目录',
@@ -14,6 +14,6 @@ export const scanCopy = bilingual({
     temporary: 'System or temporary file',
     unreadable: 'Cannot read',
     unsupported: 'Unsupported media format',
-    limit: 'Folder too large. Select smaller subfolders.',
+    limit: 'Folder too large. Select smaller subfolders',
   },
 })

@@ -29,14 +29,14 @@ export const storageCopy = bilingual({
     cleanupFailed: (target: string | number | null | undefined, error: string | number | null | undefined) =>
       `清理 ${target} 失败：${error}`,
     unreadable: (value: string | number | null | undefined, reason: string | number | null | undefined) =>
-      `存的存储目录读不出来：${value}（${reason}）`,
+      `无法读取已保存的存储目录：${value}（${reason}）`,
     notDir: '不是目录',
     notFullPath: '不是这台电脑上的完整路径',
-    noReply: '没有回应',
+    noReply: '未响应',
     task: (plugin: string | number | null | undefined, label: string | number | null | undefined) =>
       `${plugin}：${label}`,
-    noOld: '没有这份旧文件的记录',
-    oldIsCurrent: '这个目录现在就是存储目录，没有删',
+    noOld: '未找到旧文件记录',
+    oldIsCurrent: '该目录正用作存储目录，未删除',
   },
   en: {
     fixedStorage: 'A development instance can only use its own storage folder.',

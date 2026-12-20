@@ -60,6 +60,7 @@ import {
   type HeldOutcome,
   heldOutcome,
   initialApprovalDraft,
+  type PredictionTurn,
 } from '@/lib/composer-mode'
 import { splitTransfer } from '@/lib/file-drop'
 import { insertText } from '@/lib/file-paths'
@@ -102,7 +103,7 @@ import { modelLabel, ProviderModelPicker } from './provider-model-picker'
 import { ReviewList } from './review-list'
 import { TransferList } from './transfer-list'
 import { type FileTarget, useFileReceiver } from './use-file-receiver'
-import { type PredictionTurn, usePrediction } from './use-prediction'
+import { usePrediction } from './use-prediction'
 
 export type ComposeTarget = (compose: ViewCompose) => Promise<void>
 
@@ -728,24 +729,17 @@ export function Composer({
     files.uploads.length > 0 ||
     !!reviews.error
   const prediction = usePrediction(
-    thread?.id,
     predictionTurn,
-    ready &&
-      reviews.ready &&
-      !sending &&
-      !text &&
-      !compactInput &&
-      !approvalId &&
-      !draft.held &&
-      !dropActive &&
-      !transfers.length,
+    ready && reviews.ready && !sending && !text && !compactInput && !draft.held && !dropActive && !transfers.length,
   )
-  const suggestion = !running && mode === 'send' ? prediction.text : null
+  const suggestion = mode === 'send' ? prediction.text : null
   const acceptPrediction = () => {
-    if (!suggestion || textareaRef.current?.value || sendingRef.current) return
+    const input = textareaRef.current
+    if (!suggestion || !input || input.disabled || input.readOnly || input.value || sendingRef.current) return false
     prediction.dismiss()
     caret.current = suggestion.length
     setText(suggestion)
+    return true
   }
   const sendTitle = mode === 'steer' ? copy.steerEnter : copy.sendEnter
   const hasSubmit = question || mode === 'decline' || mode === 'send' || mode === 'steer'
@@ -754,9 +748,8 @@ export function Composer({
   const inputKey = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     if (suggestion && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat) {
-      if (event.key === 'Tab') {
+      if ((event.key === 'Tab' || event.key === 'ArrowRight') && acceptPrediction()) {
         event.preventDefault()
-        acceptPrediction()
         return
       }
       if (event.key === 'Escape') {
@@ -812,7 +805,7 @@ export function Composer({
             ? 'max-w-none shadow-lg/8 [--composer-min-rows:1] md:[--composer-min-rows:1] md:[--composer-max-rows:6]'
             : 'max-w-(--chat-content-max-width) shadow-sm [--composer-padding:0.625rem] [--composer-max-height:24dvh]',
           compactInput ? '[--composer-min-rows:1]' : !mini && '[@media(min-height:760px)]:[--composer-min-rows:4]',
-          dropActive && 'ring-2 ring-primary/40',
+          mini && dropActive && 'ring-2 ring-primary/40',
         )}
       >
         <div
@@ -868,7 +861,10 @@ export function Composer({
             onKeyDown={inputKey}
             onCompositionStart={prediction.dismiss}
             onBeforeInput={prediction.dismiss}
-            onPaste={pasteFiles}
+            onPaste={(event) => {
+              prediction.dismiss()
+              pasteFiles(event)
+            }}
             className="px-3.5 leading-[1.5]"
             render={<textarea ref={textareaRef} />}
           />
@@ -879,20 +875,33 @@ export function Composer({
               data-prediction
               variant="ghost"
               aria-label={copy.prediction(suggestion)}
+              title={copy.acceptPrediction}
+              aria-keyshortcuts="Tab ArrowRight"
+              dir="auto"
               onMouseDown={(event) => event.preventDefault()}
               onClick={acceptPrediction}
               className={cn(
-                'col-start-1 row-start-1 h-auto max-w-full min-w-0 items-start justify-self-start self-start whitespace-normal rounded-md border-0 px-1 py-1 text-start font-normal text-foreground/70 leading-[1.5] hover:bg-transparent hover:text-foreground sm:h-auto',
+                'col-start-1 row-start-1 block h-auto max-h-[24dvh] max-w-full min-w-0 select-none justify-self-start self-start overflow-y-auto overscroll-contain whitespace-normal rounded-md border-0 px-1 py-1 text-start font-normal text-foreground/70 leading-[1.5] hover:bg-muted/60 hover:text-foreground sm:h-auto motion-safe:animate-in motion-safe:fade-in motion-safe:duration-100 pointer-coarse:after:inset-0',
                 !mini && 'mx-2.5 mt-[calc(var(--composer-padding)-1px)] max-w-[calc(100%-1.25rem)]',
               )}
             >
-              <span className="wrap-anywhere">{suggestion}</span>
-              <Kbd className="mt-0.5 shrink-0 text-foreground/75">Tab</Kbd>
+              <span className="wrap-anywhere">
+                {suggestion}&nbsp;
+                <Kbd className="inline border border-foreground/15 bg-muted py-px align-middle text-foreground/75 leading-none">
+                  Tab
+                </Kbd>
+                <span className="rounded-md bg-foreground/8 px-1.5 py-0.5 align-middle font-medium text-foreground/85 text-xs pointer-fine:hidden">
+                  {copy.acceptPrediction}
+                </span>
+              </span>
             </Button>
           ) : null}
         </div>
         <ComposerActions>
-          <ComposerActionGroup align="end" className="min-w-0 flex-1 flex-nowrap gap-1">
+          <ComposerActionGroup
+            align="end"
+            className={cn('min-w-0 flex-1 flex-nowrap gap-1', mini && suggestion && 'self-end')}
+          >
             {cite ? (
               <>
                 <Menu>

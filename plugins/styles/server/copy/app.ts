@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const appCopy = bilingual({
   zh: {
     needVersion: '要给 version（照着哪一版改的）',
-    curating: '还在整理中：整理完才能挑成主风格、另挂',
+    curating: '整理中，完成后可设为主风格或单独关联',
     packageTooLarge: (_000_000: string | number | null | undefined) => `压缩包最大 ${_000_000} MB`,
     exampleTooLarge: (_000_000: string | number | null | undefined) => `示例每个最大 ${_000_000} MB`,
     exampleKind: '示例需为图片、视频或音频',
@@ -30,7 +30,7 @@ export const appCopy = bilingual({
   },
   en: {
     needVersion: 'Send version (the version the change is based on)',
-    curating: 'Still being curated. It can be picked as main style or attached after curation is done',
+    curating: 'Curation in progress. Once complete, the style can be set as the main style or linked separately',
     packageTooLarge: (_000_000: string | number | null | undefined) => `Packages can be up to ${_000_000} MB`,
     exampleTooLarge: (_000_000: string | number | null | undefined) => `Each example can be up to ${_000_000} MB`,
     exampleKind: 'Examples must be images, videos or audio',

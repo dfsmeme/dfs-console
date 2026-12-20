@@ -1,4 +1,5 @@
 import { copyOf, type HostPlatform, isBrowseQuery } from '@dfs/contracts'
+import type { DeviceSelection } from '@dfs/ui/lib/asset-scan'
 import { FolderOpen, FolderPlus, Search } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { DirectoryPickerPanel } from '@/components/directory-picker'
@@ -23,6 +24,7 @@ import {
 } from './palette'
 
 interface DialogProps {
+  dropped?: Promise<DeviceSelection>
   open: boolean
   returnCreated?: (id: string | null) => void
   view: AddProjectView
@@ -172,6 +174,7 @@ function BrowseView({
 
 export function AddProjectDialog({
   open,
+  dropped,
   view,
   returnCreated,
   onOpenChange,
@@ -181,6 +184,7 @@ export function AddProjectDialog({
 }: DialogProps) {
   const copy = useCopy(addProjectCopy)
 
+  const busy = useRef(false)
   const [browseQuery, setBrowseQuery] = useState<string | null>(null)
   const platform = platformOfHome(home)
   const startPath = newProjectsDir ?? '~'
@@ -196,6 +200,7 @@ export function AddProjectDialog({
       wide={view === 'browse'}
       title={copy.addProject}
       onOpenChange={(next) => {
+        if (busy.current) return
         onOpenChange(next)
         if (!next) setBrowseQuery(null)
       }}
@@ -225,6 +230,9 @@ export function AddProjectDialog({
       ) : (
         <NewProjectView
           home={home}
+          dropped={dropped}
+          busy={busy}
+          withAssets={!returnCreated}
           onBack={() => (returnCreated ? onOpenChange(false) : onViewChange('root'))}
           onClose={() => onOpenChange(false)}
           onCreated={(id) => {

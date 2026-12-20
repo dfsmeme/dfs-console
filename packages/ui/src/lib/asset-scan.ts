@@ -1,13 +1,23 @@
-import { copyOf } from '@dfs/contracts'
-import type { PickedFile, PickScan } from '@dfs/ui/lib/pick-files'
-import type { ImportSkip, ScanFile } from '../../../shared/api'
-import { scanCopy } from '../../../shared/copy/scan'
-import { ignoredEntry, MEDIA_EXTENSIONS } from '../../../shared/media'
+import { assetScanCopy, copyOf, type ImportSkip, ignoredEntry, MEDIA_EXTENSIONS, type ScanFile } from '@dfs/contracts'
+import { droppedEntries, type PickedFile, type PickScan, pickedFromEntries, pickedFromInput } from './pick-files'
+import { droppedHandles, pickedFromHandles } from './upload-handles'
+
+export async function droppedAssets(transfer: DataTransfer | null): Promise<DeviceSelection> {
+  const handles = droppedHandles(transfer)
+  const entries = droppedEntries(transfer)
+  const files = [...(transfer?.files ?? [])]
+  const { scan, skipped } = deviceScan()
+  const fallback = () => (entries ? pickedFromEntries(entries, scan) : pickedFromInput(files, scan))
+  const picked = handles
+    ? await handles.then((roots) => pickedFromHandles(roots, scan)).catch(fallback)
+    : await fallback()
+  return { files: picked, skipped }
+}
 
 export type DeviceSelection = { files: PickedFile[]; skipped: ImportSkip[] }
 export function deviceScan() {
   const skipped: ImportSkip[] = []
-  const copy = copyOf(scanCopy)
+  const copy = copyOf(assetScanCopy)
   const scan: PickScan = {
     skip: (path, directory) => {
       const parts = path.split('/')

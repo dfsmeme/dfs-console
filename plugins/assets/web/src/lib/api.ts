@@ -154,7 +154,7 @@ export function fetchDestinations(signal?: AbortSignal) {
 }
 
 export function sourceAction(request: SourceAction) {
-  return sendJson<SourceResponse>('POST', 'api/sources', request).then((reply) => {
+  return sendJson<SourceResponse>('POST', ASSET_API.sources, request).then((reply) => {
     if (!reply.ok) throw new Error(reply.error)
     return reply
   })
@@ -163,7 +163,7 @@ export function requestVisual(id: string) {
   return sendJson('POST', `api/assets/${encodeURIComponent(id)}/visual`, {})
 }
 export function associateAssets(ids: string[], projectId: string, follow?: { source: string; folder: string }) {
-  return sendJson<{ ok: boolean }>('POST', 'api/assets/associate', { ids, projectId, ...follow })
+  return sendJson<{ ok: boolean }>('POST', ASSET_API.associate, { ids, projectId, ...follow })
 }
 
 export function startImport(dir: string, projectId: string | null, selected: string[]) {

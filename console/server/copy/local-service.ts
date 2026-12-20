@@ -2,13 +2,13 @@ import { bilingual } from '@dfs/contracts'
 
 export const localServiceCopy = bilingual({
   zh: {
-    hostOnly: '本机服务只能在这台电脑上打开的页面里管',
-    notService: '这个工作台不是服务包装的',
-    badMode: '停止方式不对',
-    badAutostart: '登录后自启的设置不对',
+    hostOnly: '只能在本机打开的页面中管理本机服务',
+    notService: '工作台未通过服务包安装',
+    badMode: '停止方式无效',
+    badAutostart: '登录后自启设置无效',
     unavailable: '已有停止或换版操作，请稍后再试',
-    updating: '正在换版，换完再停',
-    autostartFailed: (reason: string) => `改不了登录后自启：${reason}`,
+    updating: '正在更新，更新完成后可停止服务',
+    autostartFailed: (reason: string) => `无法更改登录后自启设置：${reason}`,
     autostartLog: (on: boolean): string => (on ? '本机服务：打开了登录后自启' : '本机服务：关上了登录后自启'),
     waitLog: (reasons: string) => `本机服务：等在跑的做完再停（${reasons}）`,
     cancelLog: '本机服务：取消了停止',
@@ -19,7 +19,7 @@ export const localServiceCopy = bilingual({
     hostOnly: 'The local service can only be managed from a page opened on this computer',
     notService: "This console wasn't installed from the server package",
     badMode: 'Unknown stop mode',
-    badAutostart: 'Bad start-at-login setting',
+    badAutostart: 'Invalid start-at-login setting',
     unavailable: 'A stop or update is already in progress. Try again later.',
     updating: 'An update is being installed. Stop after it finishes',
     autostartFailed: (reason: string) => `Couldn't change start at login: ${reason}`,

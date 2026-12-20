@@ -1,11 +1,11 @@
 import { fork } from 'node:child_process'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, opendir, readFile, rename, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { transcribeCopy } from './copy/transcribe.ts'
 import { Queue } from './derive.ts'
-import type { AssetRecord } from './library.ts'
+import type { AssetRecord, Library, SearchFilter } from './library.ts'
 import { MODEL_TAG, ModelError, type ModelStore } from './transcribe-model.ts'
 import type { TranscribeView } from './transcribe-tool.ts'
 import {
@@ -117,6 +117,34 @@ export class Transcriber {
     } catch {
       return null
     }
+  }
+
+  async matching(library: Library, filter: SearchFilter, phrase: string) {
+    const dir = await opendir(path.join(this.#options.cacheDir, 'transcripts')).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+        return null
+      },
+    )
+    const ids: string[] = []
+    if (!dir) return ids
+    const needle = phrase.toLowerCase()
+    const suffix = `-${MODEL_TAG}.json`
+    const hashes: string[] = []
+    const check = async () => {
+      for (const row of library.cachedCandidates(filter, hashes)) {
+        const cached = await this.cached(row)
+        if (cached?.sentences?.some((s) => s.text.toLowerCase().includes(needle))) ids.push(row.id)
+      }
+      hashes.length = 0
+    }
+    for await (const entry of dir) {
+      if (!entry.isFile() || !entry.name.endsWith(suffix)) continue
+      hashes.push(entry.name.slice(0, -suffix.length))
+      if (hashes.length === 500) await check()
+    }
+    if (hashes.length) await check()
+    return ids
   }
 
   async submit(record: AssetRecord): Promise<TranscribeJob> {

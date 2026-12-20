@@ -41,7 +41,7 @@ import { Collector } from './collector.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
-import { DerivedFiles } from './derive.ts'
+import { DerivedFiles, THUMB_WIDTH, thumbnailTime } from './derive.ts'
 import { SaveFiles } from './file-actions.ts'
 import { sendFile } from './files.ts'
 import { Frames, frameSize, frameWidth } from './frames.ts'
@@ -276,15 +276,24 @@ const handleApi = getRequestListener(
 const remotePreviews = new RemotePreviews({ cacheDir, source: (record) => originals.require(record) })
 
 const assetTools: AssetTools = {
-  find: (filter, cursor, limit) => library.findPage(filter, cursor, limit),
+  search: library,
+  inspectDuration: async (id) => {
+    const record = library.get(id)
+    return !!record && (await originals.inspect(record)).duration !== null
+  },
+  matchingTranscripts: (filter, phrase) => transcriber.matching(library, filter, phrase),
   collections: () => library.collections.list(),
-  detail: (id) => catalog.detail(id),
+  detail: (id) => catalog.detail(id, false),
   uses: (id) => uses.view([id]),
   frames: async (id, times, width) => {
     const record = library.get(id)
     if (!record) return []
     return Promise.all(
       times.map(async (at) => {
+        if (width === THUMB_WIDTH && at === thumbnailTime(record.duration)) {
+          const cached = await readFile(derived.thumbnailFile(record)).catch(() => null)
+          if (cached) return { at, data: cached.toString('base64'), compressed: false }
+        }
         const frame = await frames.frame(record, at, width)
         if (!frame) return { at, data: null, compressed: false }
         const data = await readFile(frame.file).catch(() => null)

@@ -1,4 +1,4 @@
-import { copyOf, ENGINE_NAMES, type Engine, withTrailingSeparator } from '@dfs/contracts'
+import { copyOf, ENGINE_NAMES, type Engine, ProjectId, withTrailingSeparator } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -8,18 +8,23 @@ import { Input } from '@dfs/ui/components/ui/input'
 import { Label } from '@dfs/ui/components/ui/label'
 import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
+import type { DeviceSelection } from '@dfs/ui/lib/asset-scan'
 import { Check, Circle, CircleX, TriangleAlert } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { ApiError, BAD_RESPONSE } from '@/lib/api'
 import { creationRows, type StepRow } from '@/lib/creation'
 import { useConsoleEvents } from '@/lib/events'
 import { createProject, newProjectInfo, retryCreation } from '@/lib/projects'
 import { Link } from '@/lib/router'
-import type { CreateProjectResponse, CreationStep, NewProjectInfo } from '../../../../shared/api'
+import type { CreateProjectResponse, CreationStep, NewProjectInfo, RetryCreationBody } from '../../../../shared/api'
+import { newProjectCopy } from '../../../../shared/copy/new-project'
 import { platformOfHome, tildePath } from '../../../../shared/home-path'
-import { NEW_PROJECT_ENGINES, slugProblem, suggestSlug } from '../../../../shared/new-project'
+import { NEW_PROJECT_ENGINES, slugProblem, suggestSlug, TITLE_LIMIT } from '../../../../shared/new-project'
 import { newProjectViewCopy } from '../../copy/components/projects/new-project-view'
+import { projectAssetsCopy } from '../../copy/components/projects/project-assets'
 import { useCopy } from '../../lib/language'
 import { PaletteHeader, PalettePanel } from './palette'
+import { ProjectDrop, useProjectAssets } from './project-assets'
 
 const soleEngine = NEW_PROJECT_ENGINES.length === 1 ? (NEW_PROJECT_ENGINES[0] ?? null) : null
 
@@ -34,7 +39,7 @@ function formDescription(dir: string | null, name: string | null, infoError: str
 interface Failure {
   text: string
   cleanup: string | null
-  retry: string | null
+  retry: RetryCreationBody | null
 }
 
 interface Progress {
@@ -119,11 +124,17 @@ export function ProjectsDirProblem({
 
 export function NewProjectView({
   home,
+  dropped,
+  busy,
+  withAssets = true,
   onBack,
   onClose,
   onCreated,
 }: {
   home: string | null
+  dropped?: Promise<DeviceSelection>
+  busy: { current: boolean }
+  withAssets?: boolean
   onBack: () => void
   onClose: () => void
   onCreated: (projectId: string) => void
@@ -134,6 +145,12 @@ export function NewProjectView({
   const [infoError, setInfoError] = useState<string | null>(null)
   const [slug, setSlug] = useState('')
   const [title, setTitle] = useState('')
+  const assetsCopy = useCopy(projectAssetsCopy)
+  const assets = useProjectAssets(home, dropped, (folder) => {
+    setSlug((current) => current || suggestSlug(folder) || folder)
+    setTitle((current) => current || folder.slice(0, TITLE_LIMIT))
+  })
+  const [created, setCreated] = useState<string | null>(null)
   const [engine, setEngine] = useState<Engine | null>(soleEngine)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<Failure | null>(null)
@@ -165,40 +182,76 @@ export function NewProjectView({
   const problem = info?.problem ?? null
   const slugError = slugProblem(slug)
   const slugSuggestion = slugError ? suggestSlug(slug) : null
-  const locked = submitting || Boolean(error?.retry)
-  const canSubmit = Boolean(info && !problem && name && engine && !slugError && !locked)
+  const locked = submitting || Boolean(error?.retry) || !!created
+  const canSubmit = Boolean(info && !problem && name && engine && !slugError && !locked && !assets.blocked)
 
+  const working = (value: boolean) => {
+    busy.current = value
+    setSubmitting(value)
+  }
+  const link = async (id: string) => {
+    setCreated(id)
+    working(true)
+    setError(null)
+    try {
+      await assets.submit(id)
+      working(false)
+      onCreated(id)
+    } catch (e) {
+      setError({ text: assetsCopy.failed, cleanup: (e as Error).message, retry: null })
+      working(false)
+    }
+  }
   const settle = (request: Promise<CreateProjectResponse>) => {
-    setSubmitting(true)
+    working(true)
     setError(null)
     request
       .then((response) => {
-        if (response.ok) {
-          onCreated(response.id)
+        if (!response) throw new ApiError(0, BAD_RESPONSE())
+        const id = response.ok ? response.id : response.retryId
+        const folder = response.ok ? response.name : response.retry
+        if (
+          (response.ok || folder) &&
+          (folder !== name || !ProjectId.safeParse(id).success || (error?.retry && error.retry.id !== id))
+        ) {
+          setError({ text: copyOf(newProjectCopy).unverified, cleanup: null, retry: null })
+          setProgress(null)
+          working(false)
           return
         }
-        setError({ text: response.error, cleanup: response.cleanup, retry: response.retry })
+        if (response.ok) {
+          void link(response.id)
+          return
+        }
+        const retry = response.retry && id ? { dir: info?.dir, name, id, recover: response.running } : null
+        setError({ text: response.error, cleanup: response.cleanup, retry })
         if (response.step) setProgress((current) => (current ? { ...current, step: response.step, line: null } : null))
         else setProgress(null)
-        setSubmitting(false)
+        working(false)
       })
       .catch((e: Error) => {
-        setError({ text: e.message, cleanup: null, retry: null })
-        setSubmitting(false)
+        const rejected = e instanceof ApiError && e.status > 0
+        const retry = !rejected && error?.retry ? { ...error.retry, recover: true } : null
+        setError({ text: e.message, cleanup: null, retry })
+        working(false)
       })
   }
 
   const submit = () => {
-    if (!canSubmit || !engine) return
+    if (busy.current || !canSubmit || !engine) return
     setProgress({ name, engine, step: null, line: null })
     settle(createProject({ dir: info?.dir, slug: name, title: title.trim() || undefined, engine }))
   }
 
   const retry = () => {
-    const name = error?.retry
-    if (!name || submitting) return
+    if (busy.current) return
+    if (created) {
+      void link(created)
+      return
+    }
+    if (!error?.retry) return
     setProgress((current) => (current ? { ...current, step: null, line: null } : current))
-    settle(retryCreation({ dir: info?.dir, name }))
+    settle(retryCreation(error.retry))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -210,11 +263,11 @@ export function NewProjectView({
   }
 
   return (
-    <>
+    <ProjectDrop onDrop={withAssets && !locked && !assets.reading ? assets.read : undefined}>
       <PaletteHeader
         title={copy.newProject}
         description={formDescription(dir, slugError ? null : name || copy.slug, infoError)}
-        onBack={onBack}
+        onBack={locked ? undefined : onBack}
       />
       <PalettePanel panelClassName="mt-2" className="flex flex-col gap-5 p-4">
         {problem ? (
@@ -272,7 +325,7 @@ export function NewProjectView({
             id="new-project-title"
             value={title}
             disabled={locked}
-            maxLength={100}
+            maxLength={TITLE_LIMIT}
             onChange={(event) => {
               setTitle(event.currentTarget.value)
               setError(null)
@@ -305,7 +358,10 @@ export function NewProjectView({
           </RadioGroup>
           <FieldDescription>{copy.changeEngine}</FieldDescription>
         </Field>
-        {progress && (submitting || error?.retry) ? <CreationSteps progress={progress} failed={!submitting} /> : null}
+        {withAssets && !created ? <div inert={locked}>{assets.content}</div> : null}
+        {!created && progress && (submitting || error?.retry) ? (
+          <CreationSteps progress={progress} failed={!submitting} />
+        ) : null}
         {error ? (
           <Alert ref={errorRef} variant="error" data-new-project-error>
             <CircleX />
@@ -317,10 +373,14 @@ export function NewProjectView({
         ) : null}
       </PalettePanel>
       <CommandFooter className="justify-end">
-        <Button variant="outline" disabled={submitting} onClick={onClose}>
-          {error?.retry ? copy.close : copy.cancel}
+        <Button variant="outline" disabled={submitting} onClick={created ? () => onCreated(created) : onClose}>
+          {created || error?.retry ? copy.close : copy.cancel}
         </Button>
-        {error?.retry ? (
+        {created ? (
+          <Button disabled={submitting} loading={submitting} onClick={retry} data-retry-assets>
+            {submitting ? assetsCopy.linking : copy.retry}
+          </Button>
+        ) : error?.retry ? (
           <Button onClick={retry} data-new-project-retry>
             {copy.retry}
           </Button>
@@ -330,6 +390,6 @@ export function NewProjectView({
           </Button>
         )}
       </CommandFooter>
-    </>
+    </ProjectDrop>
   )
 }

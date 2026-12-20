@@ -201,6 +201,7 @@ export function MobileBar({
       <Button
         variant="ghost"
         size="icon-sm"
+        data-mobile-menu-trigger
         aria-label={copy.openMenu}
         title={copy.menu}
         onClick={openDrawer}

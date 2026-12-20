@@ -1,11 +1,16 @@
 import { type FSWatcher, realpathSync, watch } from 'node:fs'
 import { lstat, realpath } from 'node:fs/promises'
 import path from 'node:path'
-import { copyOf, hostPlatform, isInsideHostPath, newAssetId } from '@dfs/contracts'
+import {
+  copyOf,
+  hostPlatform,
+  ignoredEntry,
+  isInsideHostPath,
+  newAssetId,
+  assetScanCopy as scanCopy,
+} from '@dfs/contracts'
 import type { ImportJob, LocationState, SourceScope, SourceSelection } from '../shared/api.ts'
-import { scanCopy } from '../shared/copy/scan.ts'
 import { sourceCopy } from '../shared/copy/sources.ts'
-import { ignoredEntry } from '../shared/media.ts'
 import { importerCopy } from './copy/importer.ts'
 import { transaction } from './db.ts'
 import { fileKeyFor, randomId } from './hash.ts'

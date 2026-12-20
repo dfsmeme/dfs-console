@@ -5,8 +5,9 @@ import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/pop
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronDown, CircleAlert, Ellipsis, Inbox, MailCheck, X } from 'lucide-react'
-import { type KeyboardEvent, useMemo, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useContext, useMemo, useState } from 'react'
 import { MENU_ROW_CLASS } from '@/components/item-menu'
+import { type AgentQuestion, AgentQuestions } from '@/components/projects/agent-questions'
 import { useAttentionNow } from '@/lib/attention-clock'
 import { WIDE_QUERY } from '@/lib/layout'
 import { NEEDS_YOU_COLLAPSED_KEY, useBooleanPref } from '@/lib/layout-prefs'
@@ -110,8 +111,45 @@ function dismiss(threadId: string) {
   })
 }
 
+const INBOX_ROW =
+  'block w-full min-w-0 rounded-md px-2.5 pt-2 pb-2.5 text-start text-foreground outline-hidden transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring'
+
 const ROW_ACTION =
   'grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-hidden transition-colors hover:bg-accent hover:text-foreground'
+
+function RowContent({
+  project,
+  title,
+  text,
+  children,
+}: {
+  project: ProjectSummary | null
+  title: ReactNode
+  text: string
+  children: ReactNode
+}) {
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-2">
+        <ProjectBadge
+          project={project}
+          soft
+          className="h-[18px] w-[30px] shrink-0 rounded-[5px] font-semibold text-xs leading-[18px] [&_svg]:size-3"
+        />
+        <span className="min-w-0 flex-1 truncate font-semibold text-sm leading-5">{title}</span>
+        {children}
+      </span>
+      {text ? (
+        <span
+          data-needs-you-text
+          className="ms-[38px] mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-[18px] wrap-anywhere"
+        >
+          {text}
+        </span>
+      ) : null}
+    </>
+  )
+}
 
 function NeedsYouRow({
   row,
@@ -146,35 +184,24 @@ function NeedsYouRow({
           closeDrawer()
         }}
         data-inbox-item
-        className={cn(
-          MENU_ROW_CLASS,
-          'block w-full min-w-0 rounded-md px-2.5 pt-2 pb-2.5 text-start text-foreground outline-hidden transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[menu-open=true]:bg-accent',
-        )}
+        className={cn(MENU_ROW_CLASS, INBOX_ROW, 'data-[menu-open=true]:bg-accent')}
         title={text ? `${row.thread.title}\n${text}` : row.thread.title}
         aria-label={tx.rowLabel([row.thread.title, word, text])}
         aria-current={current ? 'page' : undefined}
         {...{ [MENU_ATTR]: target }}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <ProjectBadge
-            project={project}
-            soft
-            className="h-[18px] w-[30px] shrink-0 rounded-[5px] font-semibold text-xs leading-[18px] [&_svg]:size-3"
-          />
-          <span className="min-w-0 flex-1 truncate font-semibold text-sm leading-5">
-            {row.thread.parentId ? <span className="font-normal text-muted-foreground">{tx.child}</span> : null}
-            {row.thread.title}
-          </span>
+        <RowContent
+          project={project}
+          title={
+            <>
+              {row.thread.parentId ? <span className="font-normal text-muted-foreground">{tx.child}</span> : null}
+              {row.thread.title}
+            </>
+          }
+          text={text}
+        >
           <RowState row={row} note={note} />
-        </span>
-        {text ? (
-          <span
-            data-needs-you-text
-            className="ms-[38px] mt-0.5 line-clamp-2 text-muted-foreground text-xs leading-[18px] wrap-anywhere"
-          >
-            {text}
-          </span>
-        ) : null}
+        </RowContent>
       </Link>
       <div className="pointer-events-none absolute end-1.5 top-1.5 flex gap-px opacity-0 pointer-coarse:hidden pointer-fine:group-hover/row:pointer-events-auto pointer-fine:group-hover/row:opacity-100 pointer-fine:group-has-data-[menu-open=true]/row:opacity-100">
         {canDismiss ? (
@@ -246,6 +273,44 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   items[next]?.focus()
 }
 
+function QuestionRow({
+  question,
+  project,
+  onSelect,
+}: {
+  question: AgentQuestion
+  project: ProjectSummary | null
+  onSelect: () => void
+}) {
+  const tx = useCopy(needsYouCopy)
+  const { closeDrawer } = useShell()
+  const source = [project?.title ?? project?.name, question.agent].filter(Boolean).join(' · ')
+  return (
+    <li className="min-w-0" data-needs-you-row={question.id} data-needs-you-kind="waiting">
+      <button
+        type="button"
+        data-inbox-item
+        className={cn(MENU_ROW_CLASS, INBOX_ROW)}
+        title={tx.rowLabel([question.title, tx.question, source])}
+        onClick={() => {
+          onSelect()
+          closeDrawer()
+          question.open()
+        }}
+      >
+        <RowContent project={project} title={question.title} text={source}>
+          <span
+            data-needs-you-state="question"
+            className="shrink-0 font-medium text-warning-foreground text-xs leading-[18px]"
+          >
+            {tx.question}
+          </span>
+        </RowContent>
+      </button>
+    </li>
+  )
+}
+
 function NeedsYouSection({
   onSelect,
   rows,
@@ -260,13 +325,19 @@ function NeedsYouSection({
   const tx = useCopy(needsYouCopy)
   const [collapsed, setCollapsed] = useBooleanPref(NEEDS_YOU_COLLAPSED_KEY, false)
   const [all, setAll] = useState(shownAll)
-  const shown = all ? rows : rows.slice(0, NEEDS_SHOWN)
-  const hidden = rows.length - shown.length
-  const open = !collapsed && rows.length > 0
+  const questions = useContext(AgentQuestions)
+  const items = [
+    ...rows.filter((row) => row.kind === 'waiting'),
+    ...questions,
+    ...rows.filter((row) => row.kind !== 'waiting'),
+  ]
+  const shown = all ? items : items.slice(0, NEEDS_SHOWN)
+  const hidden = items.length - shown.length
+  const open = !collapsed && items.length > 0
   return (
     <section aria-labelledby="needs-you-label" className="flex min-h-0 flex-col" data-needs-you>
       <div className={cn('mx-4 flex h-11 shrink-0 items-center gap-1', open && 'border-b')}>
-        {rows.length ? (
+        {items.length ? (
           <button
             type="button"
             aria-expanded={!collapsed}
@@ -291,7 +362,7 @@ function NeedsYouSection({
         )}
         {rows.length ? <HeaderMenu rows={rows} /> : null}
       </div>
-      {!rows.length ? (
+      {!items.length ? (
         <p className="px-4 pt-1 pb-4 text-muted-foreground text-sm">{tx.empty}</p>
       ) : open ? (
         <ul
@@ -299,15 +370,24 @@ function NeedsYouSection({
           className="flex min-h-0 flex-col overflow-y-auto overscroll-contain p-1.5"
           data-needs-you-list
         >
-          {shown.map((row) => (
-            <NeedsYouRow
-              onSelect={onSelect}
-              key={row.thread.id}
-              row={row}
-              project={projects.get(row.thread.projectId) ?? null}
-              current={row.thread.id === currentThread}
-            />
-          ))}
+          {shown.map((row) =>
+            !('thread' in row) ? (
+              <QuestionRow
+                key={row.id}
+                question={row}
+                project={projects.get(row.project) ?? null}
+                onSelect={onSelect}
+              />
+            ) : (
+              <NeedsYouRow
+                onSelect={onSelect}
+                key={row.thread.id}
+                row={row}
+                project={projects.get(row.thread.projectId) ?? null}
+                current={row.thread.id === currentThread}
+              />
+            ),
+          )}
           {hidden > 0 ? (
             <li className="min-w-0">
               <button
@@ -342,7 +422,9 @@ export function RailNeedsYou({
 }) {
   const tx = useCopy(needsYouCopy)
   const live = liveRows(rows)
-  const urgent = needsUrgent(live.map((row) => row.kind))
+  const questions = useContext(AgentQuestions)
+  const count = live.length + questions.length
+  const urgent = questions.length ? 'waiting' : needsUrgent(live.map((row) => row.kind))
   const [open, setOpen] = useState(false)
   const wide = useMediaQuery(WIDE_QUERY)
   return (
@@ -353,16 +435,17 @@ export function RailNeedsYou({
             variant="ghost"
             size="icon"
             data-sidebar-needs-you
-            aria-label={tx.railLabel(live.length)}
+            aria-label={tx.railLabel(count)}
             title={tx.title}
             className="relative text-muted-foreground"
           />
         }
       >
         <Inbox />
-        <CountBadge count={live.length} kind={urgent} className="absolute -top-0.5 -end-0.5" />
+        <CountBadge count={count} kind={urgent} className="absolute -top-0.5 -end-0.5" />
       </PopoverTrigger>
       <PopoverPopup
+        data-inbox-popup
         align={wide ? 'end' : 'start'}
         side={wide ? 'right' : 'top'}
         collisionPadding={8}
@@ -387,7 +470,10 @@ export function NeedsYouDot() {
   const tx = useCopy(needsYouCopy)
   const { threads } = useThreads()
   const now = useAttentionNow(threads)
-  const { count, urgent } = needsSummary(threads, now)
+  const questions = useContext(AgentQuestions)
+  const summary = needsSummary(threads, now)
+  const count = summary.count + questions.length
+  const urgent = questions.length ? 'waiting' : summary.urgent
   if (!count || !urgent) return null
   return (
     <span

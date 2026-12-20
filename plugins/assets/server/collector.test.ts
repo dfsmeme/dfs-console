@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   statSync,
   symlinkSync,
   truncateSync,
@@ -14,8 +15,9 @@ import {
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type CollectItem, Collector, type CollectView } from './collector.ts'
+import { sha256Text } from './hash.ts'
 import { KnownFiles } from './known-files.ts'
-import { STALE_PART_MS, sweepStaleParts } from './take-file.ts'
+import { SETTLE_MS, STALE_PART_MS, sweepStaleParts } from './take-file.ts'
 import { fakeProbe, makeLibrary, tempDir, writeFile } from './testing.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -51,6 +53,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   await collector.close()
   scratch.remove()
 })
@@ -120,13 +123,37 @@ describe('收工程里的文件', () => {
     expect(assetOf((await save(['a.png'])).items[0])).toBe(id)
     const record = env.library.get(id)
     mkdirSync(path.join(scratch.dir, 'other', 'references'))
-    linkSync(env.gate.path(record?.fileKey as string), path.join(scratch.dir, 'other', 'references', 'x.png'))
+    const linked = path.join(scratch.dir, 'other', 'references', 'x.png')
+    linkSync(env.gate.path(record?.fileKey as string), linked)
+    chmodSync(linked, 0o444)
     const read = vi.spyOn(known, 'remember')
     expect(await collector.states(OTHER, ['references/x.png'])).toEqual([{ path: 'references/x.png', state: 'stored' }])
     expect(read).not.toHaveBeenCalled()
     expect(assetOf((await save(['references/x.png'], OTHER)).items[0])).toBe(id)
     expect(env.library.projectsOf(id)).toEqual([PROJECT, OTHER])
     expect(env.library.count()).toBe(1)
+    env.library.preserve(id, 'external')
+    expect(await collector.states(OTHER, ['references/x.png'])).toEqual([{ path: 'references/x.png', state: 'ready' }])
+    env.library.preserve(id, 'managed')
+    chmodSync(linked, 0o644)
+    writeFile(linked, 'edit')
+    expect(await collector.states(OTHER, ['references/x.png'])).toEqual([{ path: 'references/x.png', state: 'ready' }])
+  })
+
+  it('核验库内副本时工程里的文件被同名替换，不把旧素材关联到这个项目', async () => {
+    put('a.png', 'one')
+    const id = assetOf((await save(['a.png'])).items[0]) as string
+    const file = put('a.png', 'one', path.join(scratch.dir, 'other'))
+    const replacement = put('new.png', 'two')
+    const verify = env.library.files.stored.bind(env.library.files)
+    vi.spyOn(env.library.files, 'stored').mockImplementationOnce(async (...args) => {
+      const result = await verify(...args)
+      renameSync(replacement, file)
+      return result
+    })
+    expect(brief(await save(['a.png'], OTHER))).toEqual([['a.png', 'changing']])
+    expect(env.library.projectsOf(id)).toEqual([PROJECT])
+    expect(readFileSync(file, 'utf8')).toBe('two')
   })
 
   it('不能收的写明是哪个、为什么，不影响别的', async () => {
@@ -177,7 +204,7 @@ describe('收工程里的文件', () => {
   })
 
   it('没有这个项目时说明白', async () => {
-    await expect(collector.run('prj_gone', ['a.png'])).rejects.toThrow('没有找到这个项目的目录')
+    await expect(collector.run('prj_gone', ['a.png'])).rejects.toThrow('未找到项目目录')
   })
 })
 
@@ -277,12 +304,48 @@ describe('菜单里的状态', () => {
     expect(await collector.states(PROJECT, ['a.png'])).toEqual([{ path: 'a.png', state: 'ready' }])
   })
 
+  it('同一时间戳内读到的旧内容，稍后开菜单和收文件也不能沿用', async () => {
+    put('old.png', 'one')
+    const old = assetOf((await save(['old.png'])).items[0]) as string
+    const file = put('a.png', 'two', path.join(scratch.dir, 'other'))
+    const info = statSync(file, { bigint: true })
+    const readAt = Number(info.ctimeMs)
+    vi.spyOn(Date, 'now').mockReturnValue(readAt + SETTLE_MS + 1)
+    known.remember(file, info, sha256Text('one'), readAt)
+    expect(await collector.states(OTHER, ['a.png'])).toEqual([{ path: 'a.png', state: 'ready' }])
+    const added = (await save(['a.png'], OTHER)).items[0]
+    expect(added?.state).toBe('added')
+    const record = env.library.get(assetOf(added) as string)
+    expect(readFileSync(env.gate.path(record?.fileKey as string), 'utf8')).toBe('two')
+    expect(env.library.projectsOf(old)).toEqual([PROJECT])
+  })
+
+  it('菜单估算后文件变大，不读超出预算的内容', async () => {
+    put('a.png', 'one')
+    await save(['a.png'])
+    const file = put('a.png', 'one', path.join(scratch.dir, 'other'))
+    const recognise = known.recognise.bind(known)
+    vi.spyOn(known, 'recognise').mockImplementationOnce(async (...args) => {
+      const result = await recognise(...args)
+      appendFileSync(file, 'more')
+      return result
+    })
+    collector = makeCollector({ menuReadBytes: 3 })
+    const read = vi.spyOn(known, 'remember')
+    expect(await collector.states(OTHER, ['a.png'])).toMatchObject([
+      { state: 'refused', refusal: { code: 'changing' } },
+    ])
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('一次开菜单读的总量有上限，读过的记着', async () => {
-    for (const name of ['x', 'y', 'z']) put(`${name}.png`, `${name}${'0'.repeat(99)}`)
-    await save(['x.png', 'y.png', 'z.png'])
-    env.db.exec('DELETE FROM file_hashes')
+    const paths = ['x.png', 'y.png', 'z.png']
+    for (const name of paths) put(name, name.padEnd(100, '0'))
+    await save(paths)
+    for (const name of paths) put(name, name.padEnd(100, '0'), path.join(scratch.dir, 'other'))
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + SETTLE_MS + 1)
     collector = makeCollector({ menuReadBytes: 250 })
-    const states = async () => (await collector.states(PROJECT, ['x.png', 'y.png', 'z.png'])).map(({ state }) => state)
+    const states = async () => (await collector.states(OTHER, paths)).map(({ state }) => state)
     expect(await states()).toEqual(['stored', 'stored', 'ready'])
     expect(await states()).toEqual(['stored', 'stored', 'stored'])
   })

@@ -2,7 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const renderManagerCopy = bilingual({
   zh: {
-    notYours: '正在出的这一片不是从这台远程工作台的会话出的，这里不能停；请在项目所在的那台电脑本机停',
+    notYours: '当前出片任务并非由此远程工作台的会话发起，无法在此停止。需在项目所在电脑上停止',
     busy: '正在出片，完成或停止后可开始',
     noJob: '当前没有出片任务',
     projectChanged: '无法确认出片所属的项目，请重新打开剪辑',
@@ -10,7 +10,7 @@ export const renderManagerCopy = bilingual({
       `${BUSY}（当前：${running}）`,
     hfSizeFailed: (HYPERFRAMES_ENTRY: string | number | null | undefined) =>
       `${HYPERFRAMES_ENTRY} 根合成的宽高（data-width、data-height）读取失败，无法修改分辨率：请使用原样`,
-    noProject: (value: string | number | null | undefined) => `${value}：在剪辑里指定项目目录后再出片`,
+    noProject: (value: string | number | null | undefined) => `${value}：需在剪辑中指定项目目录后再出片`,
     wrongProject: (
       dir: string | number | null | undefined,
       engine: string | number | null | undefined,
@@ -46,7 +46,7 @@ export const renderManagerCopy = bilingual({
   },
   en: {
     notYours:
-      "The render in progress wasn't started from a session on this remote console, so it can't be stopped from here; stop it on the computer that holds the project",
+      'This render was started outside this remote console’s chats. It can’t be stopped here. Stop it on the project computer',
     busy: 'A render is running. Start after it finishes or stops',
     noJob: 'No render job right now',
     projectChanged: 'Cannot verify the project for this render. Reopen Editor.',

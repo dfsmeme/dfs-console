@@ -12,15 +12,15 @@ import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { allFavorite, useOrganize } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
+import { type DeviceSelection, deviceScan, droppedAssets } from '@dfs/ui/lib/asset-scan'
 import { copyText } from '@dfs/ui/lib/clipboard'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useRevealed } from '@dfs/ui/lib/loading-delay'
 import { allPicked, type PickKeys, useMultiSelect } from '@dfs/ui/lib/multi-select'
-import type { PickedFile } from '@dfs/ui/lib/pick-files'
-import { droppedEntries, pickedFromEntries, pickedFromInput } from '@dfs/ui/lib/pick-files'
+import { pickedFromInput } from '@dfs/ui/lib/pick-files'
 import { overlayOpen, useEscapeClear } from '@dfs/ui/lib/select-all'
-import { canPickHandles, droppedHandles, pickedFromHandles, pickWithHandles } from '@dfs/ui/lib/upload-handles'
+import { canPickHandles, pickWithHandles } from '@dfs/ui/lib/upload-handles'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
@@ -113,7 +113,6 @@ import {
   useRemoteAssets,
 } from './remote-assets'
 import { remoteOpenGone, reopenRemote, shownMachines, shownRemote } from './remote-open'
-import { type DeviceSelection, deviceScan } from './scan'
 import { SourceActions } from './source-actions'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { unansweredText } from './use-groups'
@@ -451,18 +450,7 @@ function useFileDrop(onFiles: (files: DeviceSelection) => void) {
       if (!hasFiles(event)) return
       event.preventDefault()
       setDepth(0)
-      const handles = droppedHandles(event.dataTransfer)
-      const entries = droppedEntries(event.dataTransfer)
-      const files = [...(event.dataTransfer?.files ?? [])]
-      const { scan, skipped } = deviceScan()
-      const done = (files: PickedFile[]) => handler.current({ files, skipped })
-      const fallback = () => (entries ? pickedFromEntries(entries, scan) : pickedFromInput(files, scan))
-      if (handles)
-        void handles
-          .then((roots) => pickedFromHandles(roots, scan))
-          .catch(fallback)
-          .then(done)
-      else void Promise.resolve(fallback()).then(done)
+      void droppedAssets(event.dataTransfer).then((selection) => handler.current(selection))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)

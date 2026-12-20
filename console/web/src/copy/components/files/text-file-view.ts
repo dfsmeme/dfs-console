@@ -3,9 +3,9 @@ import { bilingual } from '@dfs/contracts'
 export const textFileViewCopy = bilingual({
   zh: {
     loading: '正在读取…',
-    failed: '读不出这个文件',
-    missing: '文件已不在',
-    missingDesc: '可能被改名、移走或删除了',
+    failed: '文件读取失败',
+    missing: '文件不存在',
+    missingDesc: '文件可能已重命名、移动或删除',
     retry: '重试',
     truncated: (shown: string, total: string) => `文件较大，只显示前 ${shown}（共 ${total}）`,
     download: '下载完整文件',
@@ -19,7 +19,7 @@ export const textFileViewCopy = bilingual({
   en: {
     loading: 'Loading…',
     failed: "Couldn't read this file",
-    missing: 'File is gone',
+    missing: 'File not found',
     missingDesc: 'It may have been renamed, moved, or deleted',
     retry: 'Retry',
     truncated: (shown: string, total: string) => `Large file; showing the first ${shown} of ${total}`,

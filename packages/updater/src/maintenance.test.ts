@@ -183,7 +183,7 @@ describe('凌晨维护', () => {
     maintenance.start()
     await runUntil(at(17, 3))
     expect(calls).toMatchObject({ idle: 1, verify: 0, install: 0 })
-    expect(logs).toEqual(['维护时段：这次不装，有对话在跑，10 分钟后再看'])
+    expect(logs).toEqual(['维护时段：这次不装，会话进行中，10 分钟后再看'])
     await runUntil(at(17, 3, 10))
     expect(calls.idle).toBe(2)
     await runUntil(at(17, 4, 50))

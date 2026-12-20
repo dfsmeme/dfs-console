@@ -45,7 +45,7 @@ describe('在项目里设项目风格（0178）', () => {
   it('分镜读不到时写明原因', async () => {
     const { app } = routesWith(() => new Response('坏了', { status: 502 }))
     const body = await (await app.request(`/project-style?project=${PROJECT}`)).json()
-    expect(body).toMatchObject({ ok: false, error: '读不到这个项目的分镜表：status 502' })
+    expect(body).toMatchObject({ ok: false, error: '项目分镜表读取失败：status 502' })
   })
 
   it('设的时候原样转给分镜，回它的答案', async () => {
@@ -60,13 +60,18 @@ describe('在项目里设项目风格（0178）', () => {
     expect(asked.at(-1)?.body).toEqual({ main: STYLE, freedom: 'strict', version: 3 })
   })
 
-  it('分镜没答时写没设上', async () => {
+  it('分镜没答时写项目风格设置失败', async () => {
     const { app } = routesWith(() => new Response('坏了', { status: 500 }))
     const res = await app.request(`/project-style?project=${PROJECT}`, {
       method: 'POST',
       body: JSON.stringify({ main: STYLE, freedom: 'balanced', version: 0 }),
     })
-    expect(await res.json()).toMatchObject({ ok: false, conflict: false, error: '没设上：status 500', state: null })
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      conflict: false,
+      error: '项目风格设置失败：status 500',
+      state: null,
+    })
   })
 
   it('项目 ID 不对回 400', async () => {

@@ -100,7 +100,7 @@ describe('状态', () => {
     const entry = localCacheEntry({ kind: 'on', snapshot: { ...snapshot, stored: 24, total: 24, onDemand: 2 } })
     expect(entry?.label).toBe('24/24')
     expect(entry?.tone).toBe('success')
-    expect(entry?.detail).toContain('2 个长素材只用了一小段，按需读取，不存本地')
+    expect(entry?.detail).toContain('2 个长素材仅使用短片段，按需读取，不在本机缓存')
     const only = localCacheEntry({ kind: 'on', snapshot: { ...snapshot, stored: 0, total: 0, onDemand: 1 } })
     expect(only?.detail).toContain('1 个长素材')
   })

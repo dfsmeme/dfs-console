@@ -107,7 +107,7 @@ describe('换 AppImage 时留着旧程序', () => {
     expect(rollbackAppImage(done)).toBe(old)
     expect(readFileSync(old, 'utf8')).toBe('old')
     expect(existsSync(swapped.target)).toBe(false)
-    expect(() => rollbackAppImage(done)).toThrow('旧程序不在了')
+    expect(() => rollbackAppImage(done)).toThrow('找不到旧版本')
     writeFileSync(swapped.previous, 'old')
     removePrevious(done)
     expect(existsSync(swapped.previous)).toBe(false)
@@ -122,7 +122,7 @@ describe('换 AppImage 时留着旧程序', () => {
     writeFileSync(downloaded, 'new')
     chmodSync(apps, 0o500)
     try {
-      expect(() => swapAppImage({ appImage: old, current: '0.1.0', downloaded })).toThrow('没有权限')
+      expect(() => swapAppImage({ appImage: old, current: '0.1.0', downloaded })).toThrow('无权修改')
       expect(readFileSync(old, 'utf8')).toBe('old')
       expect(existsSync(downloaded)).toBe(true)
     } finally {

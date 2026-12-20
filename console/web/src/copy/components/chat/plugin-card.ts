@@ -4,7 +4,7 @@ export const pluginCardCopy = bilingual({
   zh: {
     loading: '正在载入…',
     notInstalled: '插件未安装',
-    noWindow: '没有这个窗口',
+    noWindow: '不支持此窗口',
     starting: '正在启动',
     crashed: (name: string | number | null | undefined) => `${name}异常停止`,
     stopped: (name: string | number | null | undefined) => `${name}已停止`,
@@ -14,7 +14,7 @@ export const pluginCardCopy = bilingual({
   en: {
     loading: 'Loading…',
     notInstalled: 'Plugin not installed',
-    noWindow: " doesn't have this window",
+    noWindow: ' doesn’t support this window',
     starting: 'Starting ',
     crashed: (name: string | number | null | undefined) => `${name} stopped unexpectedly`,
     stopped: (name: string | number | null | undefined) => `${name} stopped`,

@@ -3,12 +3,12 @@ import { bilingual } from '@dfs/contracts'
 export const conversationsCopy = bilingual({
   zh: {
     remoteCodexOnly: '远程项目暂时只支持 Codex',
-    remoteNoSubtasks: '远程项目的会话不能派子对话、开工作树',
+    remoteNoSubtasks: '远程项目会话不支持分派子会话或创建工作树',
     staleStop: '这一轮或重试状态已变化，请查看最新进度后再停止。',
     staleRecovery: '会话状态已变化，请核对最新进度后再发送。',
-    missingAttachment: '新会话没有之前的附件。请补上需要的附件，或说明可以省略哪些，再发送。',
-    uncertainAction: '上次操作的结果不明确。请先核实，并在消息里说明已做了什么和还需做什么。',
-    missingGoal: '没有足够的任务说明，请在输入框补充目标后发送。',
+    missingAttachment: '新会话未包含之前的附件。补充所需附件或说明可省略的附件后再发送',
+    uncertainAction: '上次操作结果不明确。核实后，在消息中说明已完成和待完成的内容',
+    missingGoal: '任务说明不完整，需在输入框中补充目标后发送',
     restartTurn: '工作台已重启，本轮未完成',
     restartApproval: '工作台已重启，之前等待批准或回答的请求已作废，如需继续请重新发送消息',
     shutdown: '工作台已退出',
@@ -32,7 +32,7 @@ export const conversationsCopy = bilingual({
     unsupported: (id: string | number | null | undefined) => `不支持 ${id}`,
     worktreeGone: (cwd: string | number | null | undefined) => `工作树已不存在：${cwd}`,
     checkpointFailed: (hint: string | null) =>
-      `本轮修改了文件，但开始前没能记录项目状态，不能撤销${hint ? `；${hint}` : ''}`,
+      `本轮有文件改动，但未能记录本轮开始前的项目状态，无法撤销${hint ? `；${hint}` : ''}`,
     noTurnRecord: '未找到本轮的改动记录',
     fileNotChanged: '本轮未修改此文件',
     alreadyUndone: '本轮已撤销',
@@ -62,9 +62,10 @@ export const conversationsCopy = bilingual({
     staleStop: 'The turn or retry state has changed. Check the latest progress before stopping.',
     staleRecovery: 'The chat has changed. Check the latest progress before sending.',
     missingAttachment:
-      'The new session lacks earlier attachments. Add the required ones or specify what to omit before sending.',
-    uncertainAction: 'The previous result is unclear. Verify it and describe what was done and what remains.',
-    missingGoal: 'Task details are missing. Describe the goal before sending.',
+      'This chat does not include earlier attachments. Add the required files or specify which to omit before sending',
+    uncertainAction:
+      'The previous result is unclear. Verify it and describe completed and remaining work in the message',
+    missingGoal: 'Task details are incomplete. Describe the goal before sending',
     restartTurn: 'The console restarted, so this turn did not finish',
     restartApproval:
       'The console restarted, so pending approvals and questions were dropped. Send the message again to continue',

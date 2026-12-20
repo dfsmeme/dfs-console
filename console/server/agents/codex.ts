@@ -197,7 +197,7 @@ export function codexAccount(response: { account?: unknown }): ProviderAccount |
 }
 
 export interface CodexConnection {
-  predictionMode?: 'sample' | 'unsupported'
+  sampleUnsupported?: boolean
   fingerprint: string
   settings?: string
   credential?: CodexCredential | null
@@ -461,7 +461,7 @@ export class CodexSession implements AgentSession {
     turnId: string
     sourceTurnId: string
     allowed: () => boolean
-    pending?: Deferred<string | null>
+    cancel?: () => void
   } | null = null
   #conn: CodexConnection | null = null
   #localWriter?: { id: string; conn: CodexConnection }
@@ -537,8 +537,7 @@ export class CodexSession implements AgentSession {
   #leave() {
     const conn = this.#conn
     if (!conn) return
-    this.#prediction?.pending?.resolve(null)
-    this.#prediction = null
+    this.cancelPrediction()
     this.#conn = null
     conn.sessions.delete(this)
     const id = this.#codexThreadId
@@ -559,8 +558,7 @@ export class CodexSession implements AgentSession {
 
   async startTurn(request: TurnRequest) {
     if (this.#turn) throw new Error(copyOf(codexCopy).turnRunning)
-    this.#prediction?.pending?.resolve(null)
-    this.#prediction = null
+    this.cancelPrediction()
     if (request.freshThread) {
       const previous = this.#codexThreadId
       const conn = this.#conn
@@ -969,54 +967,45 @@ export class CodexSession implements AgentSession {
     )
   }
 
+  cancelPrediction() {
+    const prediction = this.#prediction
+    if (!prediction) return
+    this.#prediction = null
+    prediction.cancel?.()
+    this.#ctx.sink.predictionInvalidated?.(prediction.turnId)
+  }
+
   async predict(turnId: string, current: () => boolean) {
     const conn = this.#conn
     const threadId = this.#codexThreadId
     const source = this.#prediction
+    if (!conn?.credential || !threadId || !source || this.remote || conn.sampleUnsupported) return null
     const valid = () => this.#prediction === source && current() && this.predictionCurrent(turnId)
-    if (!conn?.credential || !threadId || !source || this.#ctx.remote || conn.predictionMode === 'unsupported')
-      return null
-    const { sourceTurnId } = source
-    if (!conn.predictionMode) {
-      if (!valid()) return null
-      const pending = deferred<string | null>()
-      source.pending = pending
-      try {
-        await conn.rpc.request('thread/prediction/request', { threadId, sourceTurnId })
-        const prediction = await pending.promise
-        return valid() ? prediction : null
-      } catch (error) {
-        if (!(error instanceof CodexRpcError && error.code === METHOD_NOT_FOUND)) return null
-        conn.predictionMode = 'sample'
-      } finally {
-        source.pending = undefined
-      }
-    }
     if (!valid()) return null
+    const sample = conn.rpc.sampleThread({
+      threadId,
+      expectedTurnId: source.sourceTurnId,
+      disableMcp: true,
+      interruptOnCancel: true,
+      effort: 'low',
+      threadSource: 'composer_predictions',
+      turnTrigger: 'composer_predictions',
+      responsesapiClientMetadata: { generation_trigger: 'composer_prediction' },
+      prompt: predictionAgentText[this.#ctx.language ?? 'zh'].prompt,
+    })
+    source.cancel = sample.cancel
     try {
-      const result = await conn.rpc.request<Fields>('thread/sample', {
-        threadId,
-        expectedTurnId: sourceTurnId,
-        disableMcp: true,
-        effort: 'low',
-        prompt: predictionAgentText[this.#ctx.language ?? 'zh'].prompt,
-      })
-      return valid() && result.sourceTurnId === sourceTurnId ? text(result.text) || null : null
+      const result = await sample.result
+      return result?.sourceTurnId === source.sourceTurnId && valid() ? text(result.text) || null : null
     } catch (error) {
-      if (error instanceof CodexRpcError && error.code === METHOD_NOT_FOUND) conn.predictionMode = 'unsupported'
+      if (error instanceof CodexRpcError && error.code === METHOD_NOT_FOUND) conn.sampleUnsupported = true
       return null
+    } finally {
+      source.cancel = undefined
     }
   }
 
   notification(method: string, params: Fields) {
-    if (method === 'thread/prediction/updated') {
-      const source = this.#prediction
-      if (source?.pending && params.threadId === this.#codexThreadId && params.sourceTurnId === source.sourceTurnId) {
-        const result = params.result as Fields | undefined
-        source.pending.resolve(result?.type === 'completed' ? text(result.text) || null : null)
-      }
-      return
-    }
     const turn = this.#turn
     if (!turn) return
     const turnId = turnIdOf(params)
@@ -1791,6 +1780,7 @@ export class CodexProvider implements AgentProvider {
 
   disconnect(scope: 'all' | 'remote' = 'all') {
     this.#loginGeneration++
+    this.cancelPredictions()
     for (const session of this.#allSessions) session.remoteLoginChanged()
     if (scope === 'all') this.#current = null
     for (const conn of [...this.#connections.values()]) if (scope === 'all' || conn.remote) this.#retire(conn)
@@ -1805,9 +1795,14 @@ export class CodexProvider implements AgentProvider {
     this.sweep()
   }
 
+  cancelPredictions() {
+    for (const session of this.#allSessions) session.cancelPrediction()
+  }
+
   invalidate() {
     if (this.localCodex && !this.localSelected) this.localCodex.retireIdle()
     this.localCodex?.invalidate()
+    this.cancelPredictions()
     this.#status = null
     this.#generation++
   }
@@ -1987,8 +1982,10 @@ export class CodexProvider implements AgentProvider {
   }
 
   #onNotification(conn: CodexConnection, method: string, params: Fields) {
-    if (this.#managed && method === 'account/updated' && params.reason !== 'workspaceRoutingReady')
+    if (this.#managed && method === 'account/updated' && params.reason !== 'workspaceRoutingReady') {
       this.#loginGeneration++
+      this.cancelPredictions()
+    }
     const threadId = text(params?.threadId)
     if (!threadId) return
     if (this.#testLogin) {

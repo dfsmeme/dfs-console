@@ -7,10 +7,13 @@ import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { randomUuid } from '@dfs/ui/lib/random-uuid'
 import { ArrowUp, CircleCheck, CircleHelp, MonitorSmartphone, Paperclip, RefreshCw, X } from 'lucide-react'
 import {
+  createContext,
   type Dispatch,
+  type ReactNode,
   type Ref,
   type SetStateAction,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -34,8 +37,17 @@ import { subscribeConsoleEvents } from '@/lib/events'
 import { splitTransfer } from '@/lib/file-drop'
 import type { HandoffDraft } from '@/lib/handoff'
 import { useCopy, useLanguage } from '@/lib/language'
-import { agentSubmissionKey, agentWorkspaceKey, readPref, subscribePrefs, writePref } from '@/lib/layout-prefs'
-import type { useRemote } from '@/lib/remote'
+import {
+  AGENT_SUBMISSION_PREFIX,
+  agentSubmissionKey,
+  agentWorkspaceKey,
+  hasAgentWorkspace,
+  readPref,
+  subscribePrefs,
+  writePref,
+} from '@/lib/layout-prefs'
+import { useCachedProjectList } from '@/lib/projects'
+import { checkWhenVisible, transientRemoteError, useRemote } from '@/lib/remote'
 import { remoteProjectLabel } from '@/lib/remote-project-label'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
@@ -58,10 +70,12 @@ import {
   authorizedStamp,
   currentInspection,
   type Inspection,
+  inspectionDelay,
   localAgentGrant,
   projectGrant,
 } from './agent-access'
 import { AgentEntries } from './agent-entries'
+import { type AgentQuestion, AgentQuestions, QuestionInbox, usePublishQuestions } from './agent-questions'
 import { PluginIssues } from './remote-status'
 
 const local = 'local'
@@ -113,9 +127,9 @@ function Picker({
   )
 }
 
-function restore(key: string): AgentSelection {
+function restore(saved: string | null): AgentSelection {
   try {
-    const value = JSON.parse(readPref(key) ?? 'null')
+    const value = JSON.parse(saved ?? 'null')
     if (
       typeof value?.agent === 'string' &&
       typeof value.project === 'string' &&
@@ -125,6 +139,74 @@ function restore(key: string): AgentSelection {
       return value
   } catch {}
   return { project: '', agent: local, grant: '' }
+}
+
+type Drafts = Record<string, AgentDraft>
+const DraftContext = createContext<[Drafts, Dispatch<SetStateAction<Drafts>>] | null>(null)
+
+function hasDelegation() {
+  return hasAgentWorkspace((saved) => {
+    const { project, agent, grant } = restore(saved)
+    return !!project && agent !== local && !!grant
+  })
+}
+
+export function AgentInboxProvider({ children, projectsPage }: { children: ReactNode; projectsPage: boolean }) {
+  const [questions, publish] = useState<AgentQuestion[]>([])
+  const focus = useRef<AgentSelection | null>(null)
+  const inbox = useMemo(() => ({ publish, focus }), [])
+  useLayoutEffect(() => {
+    if (!projectsPage) focus.current = null
+  }, [projectsPage])
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const draftState = useMemo(() => [drafts, setDrafts] as [Drafts, typeof setDrafts], [drafts])
+  useLayoutEffect(() => {
+    function discard(event: StorageEvent) {
+      const key = event.key
+      if (!key?.startsWith(AGENT_SUBMISSION_PREFIX) || event.newValue !== discardMarker) return
+      const sent = parseAgentSubmission(event.oldValue)
+      if (sent) setDrafts((all) => removeSubmittedDraft(all, key, sent))
+    }
+    window.addEventListener('storage', discard)
+    return () => window.removeEventListener('storage', discard)
+  }, [])
+  const remembered = useSyncExternalStore(subscribePrefs, () => !projectsPage && hasDelegation())
+  return (
+    <QuestionInbox value={inbox}>
+      <AgentQuestions value={questions}>
+        <DraftContext value={draftState}>
+          {remembered ? <FollowAgent /> : null}
+          {children}
+        </DraftContext>
+      </AgentQuestions>
+    </QuestionInbox>
+  )
+}
+
+function FollowAgent() {
+  const remote = useRemote({ retry: true })
+  const list = useCachedProjectList()
+  const { view, error, recovering } = remote
+  if (!view?.grantor || !view.agents || !list || error || recovering) return null
+  return <AgentList key={view.identity.fingerprint} view={view} projects={list.projects} />
+}
+
+function AgentList({ view, projects }: { view: RemoteView; projects: ProjectSummary[] }) {
+  const storage = agentWorkspaceKey(view.identity.fingerprint)
+  const saved = useSyncExternalStore(subscribePrefs, () => readPref(storage))
+  const { agent, project: projectId, grant: access } = restore(saved)
+  const choice = useMemo(() => ({ agent, project: projectId, grant: access }), [agent, projectId, access])
+  const project = projects.find((p) => p.id === projectId)
+  const grant =
+    choice.agent !== local && project && !agentProblem(view, choice) ? projectGrant(view, choice, project) : null
+  const { request } = useInspection(view.identity.fingerprint, choice, grant, !grant)
+  const { result, error } = useAgentHistory(request)
+  const name = view.grantors.find((item) => item.id === choice.agent)?.name ?? ''
+  usePublishQuestions(request, result, error, name, (session) => {
+    writePref(storage, JSON.stringify({ ...choice, session }))
+    navigate('/')
+  })
+  return null
 }
 
 export function AgentWorkspace({
@@ -169,11 +251,37 @@ function agentProblem(view: RemoteView, choice: AgentSelection) {
   return offer.grant === choice.grant ? null : 'agentChanged'
 }
 
-function useInspection(choice: AgentSelection, grant: Inspection['grant'], suspended: boolean) {
+function submissionKeyFor(fingerprint: string, choice: AgentSelection, session: string | undefined) {
+  return agentSubmissionKey(fingerprint, JSON.stringify([choice.project, choice.agent, choice.grant, session]))
+}
+
+function useInspection(fingerprint: string, choice: AgentSelection, grant: Inspection['grant'], suspended: boolean) {
   const [request, setRequest] = useState<Inspection>({ choice, grant })
   const aligned = alignInspection(request, choice, grant, suspended)
   if (aligned !== request) setRequest(aligned)
   const refresh = () => setRequest({ choice, grant })
+  const onSubmission = useEffectEvent((event: StorageEvent) => {
+    if (
+      !grant ||
+      suspended ||
+      choice.agent === local ||
+      event.newValue !== null ||
+      !event.key?.startsWith(agentSubmissionKey(fingerprint, ''))
+    )
+      return
+    const sent = parseAgentSubmission(event.oldValue)
+    if (
+      !sent ||
+      (event.key !== submissionKeyFor(fingerprint, choice, sent.session) &&
+        event.key !== submissionKeyFor(fingerprint, choice, undefined))
+    )
+      return
+    if (!readPref(submissionKeyFor(fingerprint, choice, choice.session))) refresh()
+  })
+  useLayoutEffect(() => {
+    window.addEventListener('storage', onSubmission)
+    return () => window.removeEventListener('storage', onSubmission)
+  }, [])
   useEffect(() => {
     const expires = request.grant?.expiresAt
     if (!expires) return
@@ -204,7 +312,7 @@ function Workspace({
   const copy = useCopy(agentChoiceCopy)
   const remote = useCopy(remoteProjectsCopy)
   const storage = agentWorkspaceKey(view.identity.fingerprint)
-  const [choice, setChoice] = useState(() => restore(storage))
+  const [choice, setChoice] = useState(() => restore(readPref(storage)))
   const sessionPicker = useRef<HTMLButtonElement>(null)
   const previous = useRef(choice)
   useLayoutEffect(() => {
@@ -218,9 +326,9 @@ function Workspace({
     )
       sessionPicker.current?.focus()
   }, [choice])
-  const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
-  const key = JSON.stringify([choice.project, choice.agent, choice.grant, choice.session])
-  const submissionKey = agentSubmissionKey(view.identity.fingerprint, key)
+  const localDrafts = useState<Drafts>({})
+  const [drafts, setDrafts] = useContext(DraftContext) ?? localDrafts
+  const submissionKey = submissionKeyFor(view.identity.fingerprint, choice, choice.session)
   const change = (next: AgentSelection, received?: Inspection['received']) => {
     if (received) setRequest({ choice: next, grant, received })
     writePref(storage, JSON.stringify(next))
@@ -247,15 +355,12 @@ function Workspace({
   const agentIssue = agentProblem(view, choice)
   const grant = !agentIssue && project && synced ? (here ? localAgentGrant : projectGrant)(view, choice, project) : null
   const suspended = !here && (!synced || recovering || !!agentIssue || project?.remote?.status === 'offline')
-  const { request, refresh, setRequest } = useInspection(choice, grant, suspended)
+  const { request, refresh, setRequest } = useInspection(view.identity.fingerprint, choice, grant, suspended)
   const onStorage = useEffectEvent((event: StorageEvent) => {
-    const prefix = agentSubmissionKey(view.identity.fingerprint, '')
-    if (!event.key?.startsWith(prefix) || event.newValue !== discardMarker) return
+    if (event.key !== submissionKey || event.newValue !== discardMarker) return
     const sent = parseAgentSubmission(event.oldValue)
     if (!sent) return
-    const discardedKey = event.key.slice(prefix.length)
-    if (discardedKey === key && drafts[key]?.submission?.id === sent.id) setRequest({ choice, grant, discarded: true })
-    setDrafts((all) => removeSubmittedDraft(all, discardedKey, sent))
+    if (drafts[submissionKey]?.submission?.id === sent.id) setRequest({ choice, grant, discarded: true })
   })
   useLayoutEffect(() => {
     window.addEventListener('storage', onStorage)
@@ -330,14 +435,14 @@ function Workspace({
         ) : (
           <AgentSession
             trigger={sessionPicker}
-            key={key}
+            key={submissionKey}
             available={!issue}
             request={request}
             refresh={refresh}
             submissionKey={submissionKey}
-            draftKey={key}
-            draft={drafts[key]}
+            draft={drafts[submissionKey]}
             setDrafts={setDrafts}
+            agentName={view.grantors.find((item) => item.id === choice.agent)?.name ?? ''}
             machine={project.remote?.machine ?? view.identity.name}
             change={change}
           />
@@ -438,33 +543,13 @@ async function inspectAgent(choice: AgentSelection, sent?: AgentSubmission | nul
   }
 }
 
-function AgentSession({
-  trigger,
-  request,
-  refresh,
-  change,
-  machine,
-  available,
-  draftKey,
-  submissionKey,
-  draft,
-  setDrafts,
-}: {
-  request: Inspection
-  refresh: () => void
-  change: (choice: AgentSelection, received?: Inspection['received']) => void
-  machine: string
-  available: boolean
-  trigger: Ref<HTMLButtonElement>
-  draftKey: string
-  submissionKey: string
-  draft?: AgentDraft
-  setDrafts: Dispatch<SetStateAction<Record<string, AgentDraft>>>
-}) {
-  const copy = useCopy(agentChoiceCopy)
-  const remote = useCopy(remoteProjectsCopy)
-  const { choice, grant, received } = request
-  const language = useLanguage()
+function useAgentHistory(
+  request: Inspection,
+  submissionKey?: string,
+  draft?: AgentDraft,
+  accept?: (sent: AgentSubmission, view: AgentChoice) => void,
+) {
+  const { choice } = request
   const [result, setResult] = useState<{ request: Inspection; view: AgentChoice } | null>(null)
   const view = result?.view
   const [error, setError] = useState('')
@@ -475,6 +560,118 @@ function AgentSession({
       active.current = null
     }
   }, [request])
+  const [sending, setSending] = useState<string | null>(null)
+  const saved = useSyncExternalStore(subscribePrefs, () => (submissionKey ? readPref(submissionKey) : null))
+  const shared = useMemo(() => parseAgentSubmission(saved, choice.session), [saved, choice.session])
+  const { submission, detached, busy } = agentSubmissionState(draft, shared, sending)
+  const [verifying, setVerifying] = useState<Inspection | null>(null)
+  useEffect(
+    () =>
+      subscribeConsoleEvents({
+        onEvent: () => {},
+        onDrop: () => {
+          active.current = null
+          setSending(null)
+          setVerifying(null)
+        },
+      }),
+    [],
+  )
+  const checked = useEffectEvent((sent: AgentSubmission, next: AgentChoice) => accept?.(sent, next))
+  useEffect(() => {
+    if (request.stale) return
+    let alive = true
+    let cancel: (() => void) | undefined
+    async function inspect(snapshot?: AgentChoice, follow?: AgentChoice) {
+      if (active.current !== request || (request.grant && request.grant.expiresAt <= Date.now())) return
+      const sent = submissionKey ? (detached ?? parseAgentSubmission(readPref(submissionKey), choice.session)) : null
+      if (sent) setVerifying(request)
+      try {
+        const previous = follow?.sessions.find((item) => item.id === choice.session)
+        let next: AgentChoice
+        if (sent) next = await inspectAgent(request.choice, sent)
+        else if (follow && previous?.state === 'idle') {
+          const list = await inspectAgent({ ...request.choice, session: undefined })
+          if (!alive || active.current !== request) return
+          const selected = list.sessions.find((item) => item.id === choice.session)
+          next =
+            list.stamp &&
+            list.stamp === follow.stamp &&
+            selected?.state === 'idle' &&
+            selected.lineage === previous.lineage &&
+            selected.updatedAt === previous.updatedAt &&
+            selected.outcome === previous.outcome
+              ? { ...list, entries: follow.entries }
+              : await inspectAgent(request.choice)
+        } else next = snapshot ?? (await inspectAgent(request.choice))
+        if (!alive || active.current !== request) return
+        if (
+          sent &&
+          !next.receiptUnavailable &&
+          next.accepted === sent.id &&
+          next.stamp &&
+          next.sessions.some((item) => item.id === sent.session)
+        ) {
+          checked(sent, next)
+          return
+        }
+        setResult({ request, view: next })
+        setError('')
+        const delay = !sent && inspectionDelay(next)
+        if (delay) cancel = checkWhenVisible(() => void inspect(undefined, next), delay)
+      } catch (reason) {
+        if (!alive || active.current !== request) return
+        setError((reason as Error).message)
+        if (!sent && currentInspection(request, active.current) && transientRemoteError(reason))
+          cancel = checkWhenVisible(() => void inspect(undefined, follow), follow ? inspectionDelay(follow) : 2500)
+      } finally {
+        if (alive && active.current === request) setVerifying(null)
+      }
+    }
+    if (!document.hidden) void inspect(request.received?.view)
+    else cancel = checkWhenVisible(() => void inspect(), 0)
+    return () => {
+      alive = false
+      cancel?.()
+    }
+  }, [choice.session, request, submissionKey, detached])
+  return { result, view, error, setError, active, submission, busy, setSending, verifying }
+}
+
+function AgentSession({
+  trigger,
+  agentName,
+  request,
+  refresh,
+  change,
+  machine,
+  available,
+  submissionKey,
+  draft,
+  setDrafts,
+}: {
+  request: Inspection
+  refresh: () => void
+  change: (choice: AgentSelection, received?: Inspection['received']) => void
+  machine: string
+  agentName: string
+  available: boolean
+  trigger: Ref<HTMLButtonElement>
+  submissionKey: string
+  draft?: AgentDraft
+  setDrafts: Dispatch<SetStateAction<Record<string, AgentDraft>>>
+}) {
+  const copy = useCopy(agentChoiceCopy)
+  const remote = useCopy(remoteProjectsCopy)
+  const { choice, grant, received } = request
+  const language = useLanguage()
+  const { result, view, error, setError, active, submission, busy, setSending, verifying } = useAgentHistory(
+    request,
+    submissionKey,
+    draft,
+    (sent, next) => accept(sent, next),
+  )
+  usePublishQuestions(request, result, error, agentName, (session) => change({ ...choice, session }))
   const [initial, setInitial] = useState(() => newAgentDraft(choice.session))
   const current = view?.sessions.find((item) => item.id === choice.session)
   const statusOf = (item: AgentSessionView) => {
@@ -495,15 +692,10 @@ function AgentSession({
   const pending = available && !!current && current.state !== 'idle'
   const activeDraft = draft ?? initial
   const { session, text, files } = activeDraft
-  const saved = useSyncExternalStore(subscribePrefs, () => readPref(submissionKey))
-  const shared = useMemo(() => parseAgentSubmission(saved, choice.session), [saved, choice.session])
   const localTask = useRef(draft?.submission?.id)
   useLayoutEffect(() => {
     localTask.current = draft?.submission?.id
   }, [draft?.submission])
-  const [sending, setSending] = useState<string | null>(null)
-  const [verifying, setVerifying] = useState<Inspection | null>(null)
-  const { submission, detached, busy } = agentSubmissionState(draft, shared, sending)
   const unknown = submission && !busy
   const retained = !!draft && received?.retainedDraft === draft.uploadId && !error
   const verifyingReceipt = verifying === request
@@ -525,6 +717,31 @@ function AgentSession({
   const prompt = question && view?.entries.find((entry) => entry.seq === question.seq && entry.kind === 'notice')
   const answer = draft?.answer?.task === question?.task ? (draft?.answer?.text ?? '') : ''
   const answering = !!prompt && !!question && !!stamp && available && !submission && !view?.problem && !error
+  const inbox = useContext(QuestionInbox)
+  const answerInput = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const target = inbox?.focus.current
+    if (!target || !inbox || (result?.request !== request && !error)) return
+    inbox.focus.current = null
+    if (
+      answering &&
+      target.agent === choice.agent &&
+      target.grant === choice.grant &&
+      target.project === choice.project &&
+      target.session === choice.session
+    ) {
+      const frame = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (
+          active === document.body ||
+          active?.matches('[data-sidebar-needs-you], [data-mobile-menu-trigger]') ||
+          active?.closest('[data-inbox-popup][data-ending-style]')
+        )
+          answerInput.current?.focus()
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  }, [inbox, request, result, error, answering, choice])
   const blockedBySession = !available || !!submission || pending || !!view?.problem
   const editable = !blockedBySession && !!stamp
   const blocked = !editable || !!error
@@ -550,11 +767,11 @@ function AgentSession({
   const update = useCallback(
     (apply: (current: AgentDraft) => Partial<AgentDraft>) => {
       setDrafts((all) => {
-        const current = all[draftKey] ?? initial
-        return { ...all, [draftKey]: { ...current, ...apply(current) } }
+        const current = all[submissionKey] ?? initial
+        return { ...all, [submissionKey]: { ...current, ...apply(current) } }
       })
     },
-    [draftKey, initial, setDrafts],
+    [submissionKey, initial, setDrafts],
   )
   const cardsRef = useRef(cards)
   cardsRef.current = cards
@@ -597,7 +814,7 @@ function AgentSession({
       if (discard) writePref(submissionKey, discardMarker)
       writePref(submissionKey, null)
     } else if (localTask.current !== sent.id) return false
-    setDrafts((all) => removeSubmittedDraft(all, draftKey, sent))
+    setDrafts((all) => removeSubmittedDraft(all, submissionKey, sent))
     return true
   }
   const accept = (sent: AgentSubmission, view?: AgentChoice) => {
@@ -611,91 +828,6 @@ function AgentSession({
         },
       )
   }
-  useEffect(
-    () =>
-      subscribeConsoleEvents({
-        onEvent: () => {},
-        onDrop: () => {
-          active.current = null
-          setSending(null)
-          setVerifying(null)
-        },
-      }),
-    [],
-  )
-  const checked = useEffectEvent(accept)
-  useEffect(() => {
-    if (request.stale) return
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let resume: (() => void) | undefined
-    const visible = () => {
-      if (document.hidden || !resume) return
-      const run = resume
-      resume = undefined
-      run()
-    }
-    function schedule(previous: AgentChoice) {
-      timer = setTimeout(() => {
-        resume = () => void inspect(undefined, previous)
-        visible()
-      }, 2500)
-    }
-    async function inspect(snapshot?: AgentChoice, follow?: AgentChoice) {
-      if (active.current !== request) return
-      const sent = detached ?? parseAgentSubmission(readPref(submissionKey), choice.session)
-      if (sent) setVerifying(request)
-      try {
-        const previous = follow?.sessions.find((item) => item.id === choice.session)
-        let next: AgentChoice
-        if (sent) next = await inspectAgent(request.choice, sent)
-        else if (follow && previous?.state === 'idle') {
-          const list = await inspectAgent({ ...request.choice, session: undefined })
-          if (!alive || active.current !== request) return
-          const selected = list.sessions.find((item) => item.id === choice.session)
-          next =
-            list.stamp &&
-            list.stamp === follow.stamp &&
-            selected?.state === 'idle' &&
-            selected.lineage === previous.lineage &&
-            selected.updatedAt === previous.updatedAt &&
-            selected.outcome === previous.outcome
-              ? { ...list, entries: follow.entries }
-              : await inspectAgent(request.choice)
-        } else next = snapshot ?? (await inspectAgent(request.choice))
-        if (!alive || active.current !== request) return
-        if (
-          sent &&
-          !next.receiptUnavailable &&
-          next.accepted === sent.id &&
-          next.stamp &&
-          next.sessions.some((item) => item.id === sent.session)
-        ) {
-          checked(sent, next)
-          return
-        }
-        setResult({ request, view: next })
-        setError('')
-        if (!sent && next.stamp && !next.problem && next.sessions.some((item) => item.state !== 'idle')) {
-          schedule(next)
-        }
-      } catch (reason) {
-        if (!alive || active.current !== request) return
-        setError((reason as Error).message)
-        if (follow && !sent && reason instanceof ApiError && (reason.status === 0 || reason.status >= 500))
-          schedule(follow)
-      } finally {
-        if (alive && active.current === request) setVerifying(null)
-      }
-    }
-    document.addEventListener('visibilitychange', visible)
-    void inspect(request.received?.view)
-    return () => {
-      alive = false
-      document.removeEventListener('visibilitychange', visible)
-      clearTimeout(timer)
-    }
-  }, [choice.session, request, submissionKey, detached])
   const send = async () => {
     if (
       blocked ||
@@ -932,6 +1064,7 @@ function AgentSession({
               {prompt?.text ?? copy.answer}
             </span>
             <Textarea
+              ref={answerInput}
               key={question?.task}
               id={answerId}
               aria-label={copy.answer}

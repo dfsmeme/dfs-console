@@ -1,6 +1,7 @@
 import type { Language } from '@dfs/contracts'
 import type { ThirdPartyFile } from '../../../../shared/api'
 import { MAIN_BUILD, RELEASE_BUILD, REMOTION_ENGINE } from '../../../../shared/edition.ts'
+import { NOTICE_COPY } from './notice.ts'
 
 export interface NoticedComponent {
   id: string
@@ -19,7 +20,6 @@ export interface AboutCopy {
   privacy: string
   network: string[]
   noticePanel: string
-  noticeAgain: string
   licensePanel: string
   license: string
   thirdPartyPanel: string
@@ -47,31 +47,30 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
     edition: { personal: MAIN_BUILD ? '自用版 · 从 main 更新' : '自用版', release: '发布版' },
     editionLabel: '构建',
     privacyPanel: '隐私',
-    privacy: '工作台什么都不收集，也不上报：没有遥测，没有崩溃上报。只为下面几件事联网：',
+    privacy: `${NOTICE_COPY.zh.points.privacy}联网仅限以下用途：`,
     network: [
-      '助手和模型的请求：claude、codex、agy、pi 用你自己的账号和 key 直接连各家',
-      'Codex 用 ChatGPT 登录：在 OpenAI 的授权页（auth.openai.com）授权，工作台向 auth.openai.com 换令牌、续期、退出时撤销；Codex 拿令牌连 api.openai.com',
+      '助手和模型请求：claude、codex、agy、pi 使用本人的账号或 API 密钥直接连接相应服务商。',
+      'Codex 登录：通过工作台使用 ChatGPT 登录时，用户在 OpenAI 授权页（auth.openai.com）完成授权。工作台通过该站点换取和刷新令牌，退出登录时撤销令牌。Codex 使用令牌访问 api.openai.com。本机登录由 Codex 自行管理。',
       RELEASE_BUILD
-        ? '查新版本：Claude（downloads.claude.ai）、Codex（releases.openai.com）、npm 上的包（registry.npmjs.org）；桌面程序从 github.com 上 dfsmeme/dfs-console 的发布页读签名的版本清单查自己的新版本，自动更新时也从那里下载安装包'
-        : '查新版本：Claude（downloads.claude.ai）、Codex（releases.openai.com）、npm 上的包（registry.npmjs.org）',
+        ? '检查更新：Claude（downloads.claude.ai）、Codex（releases.openai.com）和 npm 包（registry.npmjs.org）。桌面程序还从 github.com 上的 dfsmeme/dfs-console 发布页读取已签名的版本清单，自动更新时从同一页面下载安装包。'
+        : '检查更新：Claude（downloads.claude.ai）、Codex（releases.openai.com）和 npm 包（registry.npmjs.org）。',
       REMOTION_ENGINE
-        ? '下载引擎：新建和出片时用 npx、npm 从 npm（registry.npmjs.org）下载 HyperFrames、Remotion 和 GSAP；渲染用的 Chrome Headless Shell 由引擎自己下载（HyperFrames 从 Google 的 storage.googleapis.com，Remotion 从 remotion.media）'
-        : '下载引擎：新建和出片时用 npx、npm 从 npm（registry.npmjs.org）下载 HyperFrames 和 GSAP；渲染用的 Chrome Headless Shell 由 HyperFrames 从 Google 的 storage.googleapis.com 下载',
-      '下载模型：第一次转写时从 GitHub 上 sherpa-onnx 的发布页（github.com/k2-fsa/sherpa-onnx）下载 SenseVoice-Small 和 silero VAD',
+        ? '下载引擎：新建项目和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames、Remotion 和 GSAP。渲染所需的 Chrome Headless Shell 由 HyperFrames 从 Google 的 storage.googleapis.com 下载，或由 Remotion 从 remotion.media 下载。'
+        : '下载引擎：新建项目和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames 和 GSAP。HyperFrames 从 Google 的 storage.googleapis.com 下载渲染所需的 Chrome Headless Shell。',
+      '下载模型：首次转写时，从 GitHub 上的 sherpa-onnx 发布页（github.com/k2-fsa/sherpa-onnx）下载 SenseVoice-Small 和 silero VAD。',
     ],
-    noticePanel: '使用须知',
-    noticeAgain: '再看一遍',
+    noticePanel: NOTICE_COPY.zh.title,
     licensePanel: '许可',
-    license: '工作台按 MIT 许可开源，全文如下。随程序带的第三方包各按自己的许可，不在 MIT 之内。',
+    license: '工作台按 MIT 许可开源，全文如下。随程序分发的第三方包适用各自的许可，不在工作台的 MIT 许可范围内。',
     thirdPartyPanel: '第三方许可',
-    noticedIntro: '这几样有自己的条件，单独写明：',
+    noticedIntro: '以下组件适用各自的许可条款：',
     packagesIntro: (count: string | number | null | undefined, source: string | number | null | undefined) =>
       source === 'installed'
-        ? `随程序带的 ${count} 个包，打包时从装进包里的依赖生成：`
-        : `工作台和插件运行时用到的 ${count} 个包，构建时从依赖生成：`,
-    electronNote: 'Electron 自带的 Chromium 等组件的许可见安装目录里的 LICENSES.chromium.html。',
-    filter: '按名字或许可筛选',
-    nothingMatches: '没有对得上的包',
+        ? `随程序分发的包（${count} 个）按打包时实际安装的依赖列出。`
+        : `工作台和插件的运行时依赖（${count} 个包），列表在构建时生成。`,
+    electronNote: 'Electron 随附的 Chromium 等组件的许可见安装目录下的 LICENSES.chromium.html。',
+    filter: '按名称或许可筛选',
+    nothingMatches: '没有匹配的包',
     unknownLicense: '未写明',
     loading: '正在读取…',
     loadFailed: '第三方列表读取失败',
@@ -81,14 +80,14 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
         id: 'gsap',
         name: 'GSAP',
         terms:
-          '风格插件的效果预览随程序带着 GSAP（原样带，保留它的版权声明），视频项目里的 GSAP 由项目自己从 npm 装。按 Webflow 的 GSAP 标准许可使用，不算进工作台的 MIT，也不随 MIT 再授权：可以免费用、可以商用；不得去掉它的版权声明；不得用在不写代码就能做动画、和 Webflow 竞争的可视化工具里。',
+          '风格插件使用 GSAP 预览效果。GSAP 随程序原样分发，保留版权声明。视频项目单独从 npm 安装 GSAP。GSAP 适用 Webflow 的 GSAP 标准许可，不在工作台的 MIT 许可范围内，也不通过 MIT 许可再授权。可免费使用，包括商用。不得移除版权声明，不得用于与 Webflow 竞争的无代码可视化动画制作工具。',
         links: [{ label: 'GSAP 标准许可', url: GSAP_URL }],
       },
       {
         id: 'sensevoice',
         name: 'SenseVoice-Small',
         terms:
-          '口播转写用的识别模型，出自阿里 FunAudioLLM 的 SenseVoice-Small。不随程序带：第一次转写时由工作台在你的电脑上从 sherpa-onnx 的发布页下载。按 FunASR 模型开源协议 1.1 使用：要写明出处和作者、保留模型名；协议写明模型只供参考和学习、作者不担责。',
+          '口播转写使用阿里 FunAudioLLM 的 SenseVoice-Small 语音识别模型。该模型不随程序分发，工作台在首次转写时从 sherpa-onnx 发布页下载到本机。根据 FunASR 模型开源协议 1.1，使用时须注明出处和作者，并保留模型名称。协议规定，模型仅供参考和学习，作者不承担责任。',
         links: [
           { label: 'FunASR 模型开源协议', url: FUNASR_LICENSE_URL },
           { label: 'SenseVoice', url: SENSEVOICE_URL },
@@ -100,7 +99,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
               id: 'remotion',
               name: 'Remotion',
               terms:
-                '这个版本（自用版）带 Remotion，按 Remotion 自己的许可使用，不在 MIT 之内：个人和 3 人以内的公司免费；用 Remotion 出片的公司超过 3 人，要自己买 Remotion 的公司许可。',
+                '自用版包含 Remotion，适用 Remotion 自身的许可，不在 MIT 许可范围内。个人和 3 人以内的公司可免费使用。超过 3 人的公司使用 Remotion 出片时，须自行购买 Remotion 的公司许可。',
               links: [{ label: 'Remotion 许可', url: 'https://www.remotion.dev/license' }],
             },
           ]
@@ -117,29 +116,28 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
     },
     editionLabel: 'Build',
     privacyPanel: 'Privacy',
-    privacy: 'The console collects and reports nothing: no telemetry, no crash reports. It goes online only for these:',
+    privacy: `${NOTICE_COPY.en.points.privacy} Network access is limited to the following purposes:`,
     network: [
-      'Agent and model requests: claude, codex, agy and pi connect to each provider directly with your own accounts and keys',
-      'Codex sign-in with ChatGPT: you authorize on the OpenAI page (auth.openai.com); the console exchanges, renews and, on sign-out, revokes tokens with auth.openai.com, and Codex uses the token with api.openai.com',
+      'Agent and model requests: claude, codex, agy and pi connect directly to the relevant provider using your own account or API key.',
+      'Codex sign-in: When you sign in with ChatGPT through DFS Console, you authorize access at auth.openai.com. DFS Console obtains and refreshes tokens there and revokes them on sign-out. Codex uses the token to access api.openai.com. Codex manages local sign-in independently.',
       RELEASE_BUILD
-        ? 'Checking for new versions: Claude (downloads.claude.ai), Codex (releases.openai.com), packages on npm (registry.npmjs.org); the desktop app reads a signed update manifest from the dfsmeme/dfs-console releases on github.com and downloads updates from there'
-        : 'Checking for new versions: Claude (downloads.claude.ai), Codex (releases.openai.com), packages on npm (registry.npmjs.org)',
+        ? 'Update checks: Claude (downloads.claude.ai), Codex (releases.openai.com) and npm packages (registry.npmjs.org). The desktop app also reads the signed update manifest from the dfsmeme/dfs-console releases page on github.com and downloads automatic updates from the same page.'
+        : 'Update checks: Claude (downloads.claude.ai), Codex (releases.openai.com) and npm packages (registry.npmjs.org).',
       REMOTION_ENGINE
-        ? 'Downloading engines: creating projects and rendering use npx and npm to download HyperFrames, Remotion and GSAP from npm (registry.npmjs.org); each engine downloads the Chrome Headless Shell it renders with (HyperFrames from Google at storage.googleapis.com, Remotion from remotion.media)'
-        : 'Downloading engines: creating projects and rendering use npx and npm to download HyperFrames and GSAP from npm (registry.npmjs.org); HyperFrames downloads the Chrome Headless Shell it renders with from Google at storage.googleapis.com',
-      'Downloading models: the first transcription downloads SenseVoice-Small and silero VAD from the sherpa-onnx releases on GitHub (github.com/k2-fsa/sherpa-onnx)',
+        ? 'Engine downloads: When creating projects and rendering videos, DFS Console uses npx and npm to download HyperFrames, Remotion and GSAP from registry.npmjs.org. For rendering, HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) and Remotion downloads it from remotion.media.'
+        : 'Engine downloads: When creating projects and rendering videos, DFS Console uses npx and npm to download HyperFrames and GSAP from registry.npmjs.org. HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) for rendering.',
+      'Model downloads: For the first transcription, DFS Console downloads SenseVoice-Small and silero VAD from the sherpa-onnx releases page on GitHub (github.com/k2-fsa/sherpa-onnx).',
     ],
-    noticePanel: 'Before you start',
-    noticeAgain: 'Read again',
+    noticePanel: NOTICE_COPY.en.title,
     licensePanel: 'License',
     license:
       'DFS Console is open source under the MIT License, shown in full below. Bundled third-party packages keep their own licenses and are not covered by MIT.',
     thirdPartyPanel: 'Third-party licenses',
-    noticedIntro: 'These come with their own conditions:',
+    noticedIntro: 'The following components have separate license terms:',
     packagesIntro: (count, source) =>
       source === 'installed'
-        ? `${count} packages bundled with the app, generated from the dependencies packed into it:`
-        : `${count} packages the console and plugins use at runtime, generated from the dependencies at build time:`,
+        ? `Bundled packages (${count}) · This list is based on the dependencies installed during packaging.`
+        : `Runtime packages (${count}) · This list is generated at build time from the dependencies of DFS Console and its plugins.`,
     electronNote:
       'Licenses for Chromium and other components bundled with Electron are in LICENSES.chromium.html in the install folder.',
     filter: 'Filter by name or license',
@@ -153,14 +151,14 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
         id: 'gsap',
         name: 'GSAP',
         terms:
-          "The styles plugin ships GSAP unmodified, with its copyright notices, for its effect previews; video projects install their own GSAP from npm. Used under the Webflow GSAP Standard License, which is not covered by or sublicensed under the console's MIT License: free, including commercial use; do not remove its copyright notices; do not use it in no-code visual animation tools that compete with Webflow.",
+          'The styles plugin bundles an unmodified copy of GSAP for effect previews, with copyright notices intact. Video projects install GSAP separately from npm. The Webflow GSAP Standard License permits free use, including commercial use. The MIT License for DFS Console does not cover or sublicense GSAP. Do not remove copyright notices or use GSAP in no-code visual animation tools that compete with Webflow.',
         links: [{ label: 'GSAP Standard License', url: GSAP_URL }],
       },
       {
         id: 'sensevoice',
         name: 'SenseVoice-Small',
         terms:
-          'The speech recognition model for transcripts is SenseVoice-Small by Alibaba FunAudioLLM. It is not bundled: the console downloads it on your computer from the sherpa-onnx releases the first time you transcribe. Used under the FunASR Model License 1.1: credit the source and authors and keep the model name; the license says the model is for reference and learning and the authors accept no liability.',
+          'Transcription uses the SenseVoice-Small speech recognition model by Alibaba FunAudioLLM. DFS Console downloads the model to your computer from the sherpa-onnx releases page on first use. It is not bundled with the app. Under the FunASR Model License 1.1, you must credit the source and authors and retain the model name. The license states that the model is for reference and learning only and the authors accept no liability.',
         links: [
           { label: 'FunASR Model License', url: FUNASR_LICENSE_URL },
           { label: 'SenseVoice', url: SENSEVOICE_URL },
@@ -172,7 +170,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
               id: 'remotion',
               name: 'Remotion',
               terms:
-                'This (personal) build includes Remotion under its own license, not MIT: free for individuals and companies of up to 3 people; a company of more than 3 people that renders videos with Remotion needs its own Remotion company license.',
+                'The personal build includes Remotion under its own license, separate from the MIT License. Individuals and companies with up to 3 people may use it for free. Companies with more than 3 people must purchase their own Remotion company license to render videos with Remotion.',
               links: [{ label: 'Remotion license', url: 'https://www.remotion.dev/license' }],
             },
           ]

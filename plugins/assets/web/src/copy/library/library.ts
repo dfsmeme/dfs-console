@@ -3,8 +3,8 @@ import { bilingual } from '@dfs/contracts'
 export const libraryCopy = bilingual({
   zh: {
     retry: '重试',
-    noneInProject: '这个项目还没有素材',
-    noneInLibrary: '素材库还没有素材',
+    noneInProject: '当前项目暂无素材',
+    noneInLibrary: '素材库暂无素材',
     viewAll: '查看全部素材',
     loadFailed: '素材读取失败',
     noSuchAsset: '没有这个素材',
@@ -14,8 +14,8 @@ export const libraryCopy = bilingual({
     loading: '正在读取素材库…',
     listFailed: '素材列表读取失败',
     noMatch: '没有符合条件的素材',
-    emptyCollection: '这个合集里还没有素材',
-    noFavorites: '还没有收藏的素材',
+    emptyCollection: '当前合集暂无素材',
+    noFavorites: '暂无收藏的素材',
     unusedUnknown: '还不能确定哪些未使用',
     handOffFailed: '引用到会话失败',
     gone: '素材已不存在',
@@ -27,7 +27,7 @@ export const libraryCopy = bilingual({
     assets: '素材',
     assetDetails: '素材详情',
     uploadToLibrary: '松开，预览要添加的素材',
-    uploadFailed: '没能开始上传',
+    uploadFailed: '启动上传失败',
     firstOnly: (count: number) => `仅列出前 ${count} 个`,
   },
   en: {

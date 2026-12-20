@@ -103,11 +103,11 @@ describe('用上时加进项目', () => {
       error: expect.stringContaining('HTTP 502'),
     })
     expect(await answer(async () => Response.json({ nope: 1 }))).toMatchObject({
-      error: expect.stringContaining('看不懂'),
+      error: expect.stringContaining('返回的格式有误'),
     })
     const late = async () => {
       throw new DOMException('timeout', 'TimeoutError')
     }
-    expect(await answer(late)).toMatchObject({ error: expect.stringContaining('还在拉') })
+    expect(await answer(late)).toMatchObject({ error: expect.stringContaining('等待拉取素材超时') })
   })
 })

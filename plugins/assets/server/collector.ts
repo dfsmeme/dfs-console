@@ -4,18 +4,19 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { copyOf } from '@dfs/contracts'
 import { collectorCopy } from './copy/collector.ts'
 import { storageCopy } from './copy/storage.ts'
-import { randomId } from './hash.ts'
+import { randomId, sha256Text } from './hash.ts'
 import type { Ingest } from './ingest.ts'
 import type { KnownFiles } from './known-files.ts'
-import type { AssetRecord, Library } from './library.ts'
+import type { Library } from './library.ts'
 import {
   FileProblem,
   type FileProblemCode,
+  fingerprint,
   inspectProjectFile,
   type OpenFile,
   openProjectFile,
+  pathMatches,
   projectRelPath,
-  sameContent,
 } from './open-file.ts'
 import { ffprobe, type Prober } from './probe.ts'
 import type { StorageGate } from './storage.ts'
@@ -197,11 +198,12 @@ export class Collector {
         const { full, info } = await inspectProjectFile(root, rel)
         const found = await this.#options.known.recognise(full, info)
         if (found.state !== 'unread' || info.size > BigInt(left)) {
+          if (found.state === 'stored' && !(await pathMatches(full, info))) throw new FileProblem('changing')
           states.push({ path: input, state: found.state === 'stored' ? 'stored' : 'ready' })
           continue
         }
         left -= Number(info.size)
-        const source = await openProjectFile(root, rel)
+        const source = await openProjectFile(root, rel, info)
         try {
           const hash = await this.#hashOf(source, new AbortController().signal, () => {})
           const match = this.#options.library.byHash(hash)
@@ -217,10 +219,13 @@ export class Collector {
   }
 
   async #hashOf(source: OpenFile, signal: AbortSignal, onBytes: (count: number) => void) {
-    const hash = await hashing(source.stream(), signal, onBytes)
+    const readAt = Date.now()
+    const size = Number(source.opened.size)
+    const hash = size ? await hashing(source.stream(0, size - 1), signal, onBytes) : sha256Text('')
     const after = await source.now()
-    if (!sameContent(source.opened, after)) throw new FileProblem('changing')
-    this.#options.known.remember(source.file, after, hash)
+    if (fingerprint(source.opened) !== fingerprint(after) || !(await pathMatches(source.file, after)))
+      throw new FileProblem('changing')
+    this.#options.known.remember(source.file, after, hash, readAt)
     return hash
   }
 
@@ -378,35 +383,35 @@ export class Collector {
     const onBytes = (count: number) => {
       job.bytesDone += count
     }
-    const stored = async (record: AssetRecord): Promise<CollectItem | null> => {
-      const adopted = await ingest.adopt(
-        this.#options.gate.root,
-        { hash: record.hash, projectId, folderPath: null },
-        record.size,
-        signal,
-      )
-      return adopted && { path: rel, state: 'stored', asset: { id: adopted.id, name: adopted.name } }
-    }
     job.busy = true
     const source = await openProjectFile(root, rel)
     try {
       const found = await known.recognise(source.file, source.opened)
       let record = found.state === 'stored' ? found.record : undefined
       if (found.state === 'unread') record = library.byHash(await this.#hashOf(source, signal, onBytes))
-      const item = record && (await settled(source, signal)) && (await stored(record))
-      if (item) return item
+      if (record) {
+        if (!(await settled(source, signal))) throw new FileProblem('changing')
+        const adopted = await ingest.adopt(
+          this.#options.gate.root,
+          { hash: record.hash, projectId, folderPath: null },
+          record.size,
+          signal,
+          { current: () => pathMatches(source.file, source.opened) },
+        )
+        if (adopted) return { path: rel, state: 'stored', asset: { id: adopted.id, name: adopted.name } }
+      }
     } finally {
       await source.close()
     }
     if (!(await readableMedia(source.file, this.#probe))) {
       const { info } = await inspectProjectFile(root, rel)
-      const still = sameContent(source.opened, info) && Date.now() - Number(info.mtimeMs) > SETTLE_MS
+      const still = fingerprint(source.opened) === fingerprint(info) && Date.now() - Number(info.mtimeMs) > SETTLE_MS
       throw still ? new Damaged() : new FileProblem('changing')
     }
     const { record, duplicate } = await takeFileWhenWritable(
       this.#options,
       {
-        open: () => openProjectFile(root, rel),
+        open: () => openProjectFile(root, rel, source.opened),
         name: path.basename(rel),
         projectId,
         relativePath: rel,
