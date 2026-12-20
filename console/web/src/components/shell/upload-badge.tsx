@@ -5,7 +5,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@df
 import { UploadPanel, type UploadPanelLabels, useUploadBadge } from '@dfs/ui/components/uploads/upload-panel'
 import { cn } from '@dfs/ui/lib/utils'
 import { CloudUpload } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useDevices } from '@/lib/devices'
 import { useGlobalPlugins } from '@/lib/global-plugins'
 import { useThreads } from '@/lib/threads'
@@ -48,6 +48,7 @@ function Dot({ className }: { className?: string }) {
 const setOpen = (open: boolean) => (open ? openUploadsPanel() : closeUploadsPanel())
 
 export function SidebarUploads() {
+  const popup = useRef<HTMLDivElement>(null)
   const { isMobile } = useSidebar()
   const badge = useUploadBadge(uploadCenter)
   const open = useUploadsPanelOpen()
@@ -68,6 +69,8 @@ export function SidebarUploads() {
             ) : null}
           </PopoverTrigger>
           <PopoverPopup
+            ref={popup}
+            initialFocus={popup}
             layerClassName="z-40"
             side="right"
             align="end"
@@ -104,11 +107,19 @@ export function MobileUploadsButton() {
 }
 
 export function MobileUploadsSheet() {
+  const popup = useRef<HTMLDivElement>(null)
   const open = useUploadsPanelOpen()
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetPopup layerClassName="z-40" side="bottom" showCloseButton={false} className="max-h-[80dvh]">
-        <div className="flex min-h-0 flex-col pt-2">
+      <SheetPopup
+        ref={popup}
+        initialFocus={popup}
+        layerClassName="z-40"
+        side="bottom"
+        showCloseButton={false}
+        className="max-h-[80dvh] outline-none"
+      >
+        <div className="flex min-h-0 flex-col">
           <Panel />
         </div>
       </SheetPopup>

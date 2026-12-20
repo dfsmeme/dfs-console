@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { CONTRACTS_COPY } from './copy.ts'
 import { RefDropped, ViewDragEnded, ViewDragStarted } from './drag-ref.ts'
 import { copyOf } from './i18n.ts'
+import { ProjectId } from './ids.ts'
 import { ToolAudience } from './tool-audience.ts'
 
 export const HOST_CONTEXT_CHANGED = 'ui/notifications/host-context-changed'
@@ -12,6 +13,7 @@ export const VIEW_UPDATE_MODEL_CONTEXT = 'ui/update-model-context'
 export const VIEW_OPEN = 'ui/open-view'
 export const VIEW_OPEN_LINK = 'ui/open-link'
 export const VIEW_DELEGATE = 'ui/delegate'
+export const VIEW_CREATE_PROJECT = 'ui/create-project'
 export const VIEW_PICK_DIRECTORY = 'ui/pick-directory'
 export const VIEW_SIZE_CHANGED = 'ui/notifications/size-changed'
 export const VIEW_PARAMS_QUERY = 'view'
@@ -461,6 +463,7 @@ export type ViewBookmarkResult = z.infer<typeof ViewBookmarkResult>
 export const ViewRequest = z.discriminatedUnion('method', [
   ViewBookmarkRequest,
   ViewReviewRequest,
+  z.object({ method: z.literal(VIEW_CREATE_PROJECT), id: RequestId, params: z.strictObject({}) }),
   ViewPickDirectoryRequest,
   ViewMessageRequest,
   ViewComposeRequest,
@@ -605,6 +608,7 @@ export const HostResponse = z.union([
   z.object({ id: RequestId, result: ViewOpenResult }),
   z.object({ id: RequestId, result: ViewDelegateResult }),
   z.object({ id: RequestId, result: ViewUpdateModelContextResult }),
+  z.object({ id: RequestId, result: z.object({ projectId: ProjectId, name: z.string() }) }),
   z.object({ id: RequestId, result: ViewPickDirectoryResult }),
   z.object({ id: RequestId, error: z.object({ message: z.string() }) }),
 ])

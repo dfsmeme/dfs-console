@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
-import { RELEASE_MODE, releaseDefine } from './scripts/edition.ts'
+import { editionDefine, RELEASE_MODE } from './scripts/edition.ts'
 import {
   productVersion,
   THIRD_PARTY_FILE,
@@ -43,7 +43,7 @@ function thirdPartyList(release: boolean): Plugin {
 export default defineConfig(({ mode }) => ({
   root: webDir,
   plugins: [react(), tailwindcss(), thirdPartyList(mode === RELEASE_MODE)],
-  define: releaseDefine(mode === RELEASE_MODE),
+  define: editionDefine(mode),
   optimizeDeps: { entries: ['src/**/*.{ts,tsx}'] },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./web/src', import.meta.url)) },

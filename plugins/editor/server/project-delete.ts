@@ -9,6 +9,8 @@ import {
   type ProjectDeleteRequest,
   projectDeleteErrorReason,
 } from '@dfs/contracts'
+import { renderDeletion } from '@dfs/plugin-server/render-files'
+import { writeAtomically } from './atomic-write.ts'
 import { projectDeleteCopy } from './copy/project-delete.ts'
 import { engineKey } from './repo.ts'
 
@@ -62,16 +64,20 @@ export function editorDataDirs(
   return { data: [...new Set(data)], cache: [...new Set(cache)] }
 }
 
+async function clean(file: string, text: string, failures: ProjectDeleteFailure[], action: () => Promise<void>) {
+  try {
+    await action()
+  } catch (error) {
+    failures.push({
+      text: clipProjectDeleteText(copyOf(projectDeleteCopy).textError(text, projectDeleteErrorReason(error))),
+      path: file,
+    })
+  }
+}
+
 async function removeAll(dirs: readonly string[], text: string, failures: ProjectDeleteFailure[]) {
   for (const dir of dirs) {
-    try {
-      await rm(dir, { recursive: true, force: true, maxRetries: 2 })
-    } catch (error) {
-      failures.push({
-        text: clipProjectDeleteText(copyOf(projectDeleteCopy).textError(text, projectDeleteErrorReason(error))),
-        path: dir,
-      })
-    }
+    await clean(dir, text, failures, () => rm(dir, { recursive: true, force: true, maxRetries: 2 }))
   }
 }
 
@@ -86,13 +92,38 @@ export async function editorProjectDelete(
   if (request.action === 'check' || blocked) return { ...empty, blocked }
   const dirs = editorDataDirs(source)
   const record = source.dataDirFor(source.repoDir)
+  const cache = source.cacheDirFor(source.repoDir)
+  const suffix = `-${request.projectId}`
+  if (renderDeletion(record + suffix, request.projectId) === 'all') {
+    dirs.data.push(record + suffix)
+    dirs.cache.push(cache + suffix)
+  }
+  const root = renderDeletion(record, request.projectId)
   const failures: ProjectDeleteFailure[] = []
-  await removeAll(dirs.cache, copyOf(projectDeleteCopy).cacheFailed, failures)
   await removeAll(
-    dirs.data.filter((dir) => dir !== record),
-    copyOf(projectDeleteCopy).recordsFailed,
+    dirs.cache.filter((dir) => root !== 'keep' || dir !== cache),
+    copyOf(projectDeleteCopy).cacheFailed,
     failures,
   )
-  if (!failures.length) await removeAll([record], copyOf(projectDeleteCopy).recordsFailed, failures)
+  const text = copyOf(projectDeleteCopy).recordsFailed
+  await removeAll(
+    dirs.data.filter((dir) => dir !== record),
+    text,
+    failures,
+  )
+  if (root === 'all' && !failures.length) await removeAll([record], text, failures)
+  if (typeof root === 'object' && !failures.length) {
+    const dir = path.join(record, 'renders')
+    const logs = root.logs.map((name) => path.join(dir, 'logs', name))
+    for (const file of [...logs, path.join(dir, 'settings.json')]) {
+      await clean(file, text, failures, () => rm(file, { force: true }))
+    }
+    if (!failures.length) {
+      const file = path.join(dir, 'records.json')
+      await clean(file, text, failures, () =>
+        writeAtomically(file, JSON.stringify({ version: 1, records: root.legacy }, null, 2)),
+      )
+    }
+  }
   return { ...empty, failures }
 }

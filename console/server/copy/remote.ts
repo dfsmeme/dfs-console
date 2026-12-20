@@ -79,7 +79,7 @@ export const remoteCopy = bilingual({
     opNeedsConfirm: (machine: string) =>
       `需要确认：${machine} 重启前这次操作没有做完，查不清做没做。不要重发，先停下请负责人在会话里决定怎么办`,
     opFileUnknown: (machine: string, path: string) =>
-      `需要确认：${machine} 重启前这次写 ${path} 没有做完，现在的文件既不是改之前也不是改之后的样子。不要重发，先停下请负责人在会话里决定怎么办`,
+      `需要确认：${machine} 重启后，无法确认这次写入 ${path} 是否成功。工作台不会自动重发。先停下，不要重试，请负责人核对文件后在会话里决定下一步`,
     opPluginUnknown: (machine: string, tool: string) =>
       `需要确认：${machine} 重启前 ${tool} 没有结果，不会自动重做。不要重发，先停下请负责人在会话里决定怎么办`,
     opRenderUnknown: (machine: string) =>
@@ -197,7 +197,7 @@ export const remoteCopy = bilingual({
     opNeedsConfirm: (machine: string) =>
       `Needs confirmation: this operation did not finish before ${machine} restarted, and whether it ran cannot be told. Do not resend; stop and let the owner decide in the session`,
     opFileUnknown: (machine: string, path: string) =>
-      `Needs confirmation: this write to ${path} did not finish before ${machine} restarted, and the file now matches neither the old nor the new version. Do not resend; stop and let the owner decide in the session`,
+      `Needs confirmation: after restarting, ${machine} could not verify whether the write to ${path} succeeded. The console will not retry automatically. Stop and do not retry. Ask the owner to check the file and decide how to proceed in this session`,
     opPluginUnknown: (machine: string, tool: string) =>
       `Needs confirmation: ${tool} returned no result before ${machine} restarted and will not be redone automatically. Do not resend; stop and let the owner decide in the session`,
     opRenderUnknown: (machine: string) =>

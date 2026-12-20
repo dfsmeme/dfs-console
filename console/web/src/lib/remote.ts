@@ -8,17 +8,19 @@ import type {
   RemoteView,
 } from '../../../shared/api'
 import { api } from './api'
-import { useConsoleEvents } from './events'
+import { subscribeConsoleEvents } from './events'
 
 export function useRemote() {
   const [view, setView] = useState<RemoteView | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [recovering, setRecovering] = useState(false)
   const latest = useRef(0)
   const reload = useCallback(() => {
     const request = ++latest.current
     api<RemoteView>('/api/remote')
       .then((next) => {
         if (request !== latest.current) return
+        setRecovering(false)
         setView(next)
         setError(null)
       })
@@ -26,11 +28,23 @@ export function useRemote() {
         if (request === latest.current) setError(e.message)
       })
   }, [])
-  useEffect(reload, [reload])
-  useConsoleEvents((event) => {
-    if (event.type === 'remote') reload()
-  }, reload)
-  return { view, error, reload }
+  useEffect(() => {
+    reload()
+    return subscribeConsoleEvents({
+      onEvent: (event) => {
+        if (event.type === 'remote') reload()
+      },
+      onDrop: () => {
+        latest.current++
+        setRecovering(true)
+      },
+      onReconnect: () => {
+        setRecovering(true)
+        reload()
+      },
+    })
+  }, [reload])
+  return { view, error, reload, recovering }
 }
 
 export const createInvite = () => api<RemoteInviteResponse>('/api/remote/invites', { method: 'POST' })

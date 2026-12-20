@@ -62,10 +62,12 @@ function KindLabel({ kind }: { kind: AssetKind | null }) {
 function KindSegments({
   kind,
   kinds,
+  counts,
   onChoose,
 }: {
   kind: AssetKind | null
   kinds: readonly AssetKind[]
+  counts?: Record<string, number>
   onChoose?: (value: unknown) => void
 }) {
   const copy = useCopy(filtersCopy)
@@ -82,6 +84,7 @@ function KindSegments({
         <SegmentedControlItem key={value} render={<RadioPrimitive.Root value={value} />}>
           <KindDot kind={value} />
           {copyOf(ASSET_KIND_LABELS)[value]}
+          {counts ? <span className="text-muted-foreground tabular-nums">{counts[value] ?? 0}</span> : null}
         </SegmentedControlItem>
       ))}
     </SegmentedControl>
@@ -91,10 +94,12 @@ function KindSegments({
 export function KindFilter({
   kind,
   kinds = ASSET_KINDS,
+  counts,
   onChange,
 }: {
   kind: AssetKind | null
   kinds?: readonly AssetKind[]
+  counts?: Record<string, number>
   onChange: (next: AssetKind | null) => void
 }) {
   const copy = useCopy(filtersCopy)
@@ -120,7 +125,7 @@ export function KindFilter({
   return (
     <div ref={slotRef} className="relative flex min-w-0 flex-1 basis-0 items-center">
       {fits ? (
-        <KindSegments kind={kind} kinds={kinds} onChoose={choose} />
+        <KindSegments kind={kind} kinds={kinds} counts={counts} onChoose={choose} />
       ) : (
         <Select value={kind ?? ALL_KINDS} onValueChange={choose}>
           <SelectTrigger
@@ -138,6 +143,9 @@ export function KindFilter({
             {kinds.map((value) => (
               <SelectItem key={value} value={value}>
                 <KindLabel kind={value} />
+                {counts ? (
+                  <span className="ms-auto text-muted-foreground tabular-nums">{counts[value] ?? 0}</span>
+                ) : null}
               </SelectItem>
             ))}
           </SelectPopup>
@@ -145,7 +153,7 @@ export function KindFilter({
       )}
       <div className="pointer-events-none invisible absolute inset-0 overflow-hidden" aria-hidden="true" inert>
         <div ref={rowRef} className="w-max">
-          <KindSegments kind={kind} kinds={kinds} />
+          <KindSegments kind={kind} kinds={kinds} counts={counts} />
         </div>
       </div>
     </div>
@@ -247,7 +255,14 @@ export function ProjectScope({
         data-project-scope={value === THIS_PROJECT ? 'this' : value === ALL_PROJECTS ? 'all' : 'one'}
       >
         <SelectValue>
-          <ScopeOption option={selected} trigger />
+          {value === ALL_PROJECTS ? (
+            <>
+              <span className="@max-[7em]/scope:hidden">{selected.label}</span>
+              <span className="@min-[7em]/scope:hidden">{copy.projectLabel}</span>
+            </>
+          ) : (
+            <ScopeOption option={selected} trigger />
+          )}
         </SelectValue>
       </SelectTrigger>
       <SelectPopup alignItemWithTrigger={false} className="min-w-64">

@@ -1,7 +1,7 @@
 import { Button } from '@dfs/ui/components/ui/button'
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
-import { useCopy } from '@dfs/ui/lib/language'
+import { type Language, useLanguage } from '@dfs/ui/lib/language'
 import { Ellipsis } from 'lucide-react'
 import { memo, type ReactNode, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -20,15 +20,22 @@ export interface TimelineTool {
 }
 
 const BUTTON = 36
-const LABELED = 132
+const LABELED = { zh: 108, en: 168 }
+const SCAN_STATUS = 40
 
-export function toolsPlan(width: number, tools: readonly Pick<TimelineTool, 'id' | 'rank' | 'labeled'>[]) {
+export function toolsPlan(
+  width: number,
+  tools: readonly Pick<TimelineTool, 'id' | 'rank' | 'labeled'>[],
+  language: Language,
+  scanning = false,
+) {
   const all = new Set(tools.map((tool) => tool.id))
   const plain = tools.length * BUTTON
-  if (width >= plain + tools.filter((tool) => tool.labeled).length * (LABELED - BUTTON))
-    return { inline: all, labels: true }
+  const labeled = tools.filter((tool) => tool.labeled).length
+  const full = plain + labeled * (LABELED[language] - BUTTON) + (scanning ? SCAN_STATUS : 0)
+  if (width >= full) return { inline: all, labels: true }
   if (width >= plain) return { inline: all, labels: false }
-  const room = Math.max(1, Math.floor(width / BUTTON) - 1)
+  const room = Math.max(0, Math.floor(width / BUTTON) - 1)
   const kept = [...tools].sort((a, b) => a.rank - b.rank).slice(0, room)
   return { inline: new Set(kept.map((tool) => tool.id)), labels: false }
 }
@@ -42,7 +49,8 @@ export const TimelineTools = memo(function TimelineTools({
   tools: readonly TimelineTool[]
   status: ReactNode
 }) {
-  const copy = useCopy(timelineCopy)
+  const language = useLanguage()
+  const copy = timelineCopy[language]
   const [width, setWidth] = useState(0)
   useEffect(() => {
     if (!slot) return
@@ -53,7 +61,7 @@ export const TimelineTools = memo(function TimelineTools({
     return () => observer.disconnect()
   }, [slot])
   if (!slot) return null
-  const { inline, labels } = toolsPlan(width, tools)
+  const { inline, labels } = toolsPlan(width, tools, language, !!status)
   const folded = tools.filter((tool) => !inline.has(tool.id))
   return createPortal(
     <>
@@ -61,9 +69,9 @@ export const TimelineTools = memo(function TimelineTools({
       {tools
         .filter((tool) => inline.has(tool.id))
         .map((tool) => {
-          const text = labels && tool.labeled ? <span className="truncate">{tool.label}</span> : null
+          const text = labels && tool.labeled ? tool.label : null
           return (
-            <Hint key={tool.id} label={text && tool.hint === tool.label ? null : tool.hint}>
+            <Hint key={tool.id} label={tool.hint} hidden={!!text && tool.hint === tool.label}>
               {tool.pressed === undefined ? (
                 <Button
                   variant="ghost"

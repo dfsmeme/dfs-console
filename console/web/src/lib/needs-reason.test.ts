@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { failedReason, finishedNote, waitingNote } from './needs-reason'
+import { describe, expect, it, vi } from 'vitest'
+import { failedReason, fetchReplyLead, finishedNote, waitingNote } from './needs-reason'
 
 describe('收件箱每行的状态和摘要', () => {
   it('问题是待回答，摘要是问题的头一句', () => {
@@ -40,4 +40,22 @@ describe('收件箱每行的状态和摘要', () => {
   it('出错写中文原因的第一行', () => {
     expect(failedReason({ lastTurn: { outcome: 'failed', endedAt: 1, error: 'boom' } })).not.toContain('\n')
   })
+})
+
+const get = vi.hoisted(() => vi.fn())
+vi.mock('./api', () => ({ api: get }))
+it('同轮并发读取一次，失败可重试，同一时间结束的另一轮重新取，旧条目会淘汰', async () => {
+  const thread = (seq: number) => ({ id: 'thr_demo', lastTurn: { seq, endedAt: 10, outcome: 'completed' as const } })
+  get.mockRejectedValueOnce(new Error('failed')).mockResolvedValue({ lead: '最新' })
+  expect(await fetchReplyLead(thread(1))).toBeUndefined()
+  expect(await Promise.all([fetchReplyLead(thread(1)), fetchReplyLead(thread(1))])).toEqual(['最新', '最新'])
+  expect(get).toHaveBeenCalledTimes(2)
+  for (let seq = 2; seq <= 33; seq++) await fetchReplyLead(thread(seq))
+  expect(get).toHaveBeenCalledTimes(34)
+  await fetchReplyLead(thread(33))
+  expect(get).toHaveBeenCalledTimes(34)
+  await fetchReplyLead(thread(1))
+  expect(get).toHaveBeenCalledTimes(35)
+  get.mockResolvedValueOnce({ lead: null })
+  expect(await fetchReplyLead(thread(34))).toBeNull()
 })

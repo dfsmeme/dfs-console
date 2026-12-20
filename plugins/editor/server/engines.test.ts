@@ -1,11 +1,26 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { EnginesState } from '../shared/api.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EnginesState, FrameDependencies, InstallStatus } from '../shared/api.ts'
 import { NO_REMOTION_CHOICE, NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
 import { entryLocation, routeOf } from './engine-routes.ts'
 import { engineCandidates, enginePath, ProjectEngineFile } from './engines.ts'
+import { frameDependencies, restoreFrameDependencies } from './frame-dependencies.ts'
+import { checkHyperframes } from './hyperframes-check.ts'
 
 let root: string
 
@@ -21,8 +36,28 @@ function write(rel: string, text = '') {
   writeFileSync(file, text)
 }
 
+function writeAtFixedTime(rel: string, text: string) {
+  write(rel, text)
+  utimesSync(path.join(root, rel), 1, 1)
+}
+
 const REMOTION = '{"dependencies":{"remotion":"4.0.537"}}'
 const project = (fields: Record<string, unknown>) => write('.dfs/project.json', JSON.stringify(fields))
+
+const html = '<div data-composition-id="main" data-width="1080" data-height="1920"></div>'
+const idle = () => false
+async function prepare(file: ProjectEngineFile, dir: string, engine: 'hyperframes' | 'remotion' = 'hyperframes') {
+  const version = file.candidates(dir)[0]?.version ?? 'missing'
+  const { id, probe } = await file.prepare(
+    { dir, engine, version, source: file.source(), revision: file.state().revision },
+    'a',
+    idle,
+    new AbortController().signal,
+    () => {},
+  )
+  expect(Boolean(probe?.script)).toBe(engine === 'remotion')
+  return id
+}
 
 describe('项目的工程', () => {
   it('只读 .dfs/project.json，不看目录里有几份', () => {
@@ -31,11 +66,11 @@ describe('项目的工程', () => {
     write('video/index.html')
     project({ id: 'p', engine: 'hyperframes', engineDir: 'video' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state()).toEqual({
+    expect(file.state()).toMatchObject({
       base: '/b/',
       project: { engine: 'hyperframes', dir: 'video', path: 'h/video/' },
       problem: null,
-      canChoose: false,
+      canChoose: true,
     })
     expect(file.find('hyperframes', 'video')).toEqual({ engine: 'hyperframes', dir: 'video' })
     expect(file.find('remotion', 'remotion')).toBeNull()
@@ -77,7 +112,7 @@ describe('指定项目目录', () => {
     write('notes/a.md')
     write('node_modules/x/package.json', REMOTION)
     write('.git/HEAD')
-    expect(engineCandidates(root)).toEqual([
+    expect(engineCandidates(root)).toMatchObject([
       { dir: '.', looks: null },
       { dir: 'hf', looks: 'hyperframes' },
       { dir: 'notes', looks: null },
@@ -85,34 +120,196 @@ describe('指定项目目录', () => {
     ])
   })
 
-  it.runIf(REMOTION_ENGINE)('没有项目时写一次 project.json，留着别的字段；有了以后不再改', async () => {
-    write('remotion2/package.json', REMOTION)
-    project({ id: 'p', title: '标题' })
-    const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state()).toMatchObject({ canChoose: true, problem: '.dfs/project.json 里未写引擎和项目目录' })
-    expect(await file.choose({ engine: 'remotion', dir: 'nope' })).toContain('没有 nope')
-    expect(await file.choose({ engine: 'remotion', dir: 'remotion2' })).toBeNull()
+  it('旧项目可以指定，切换后能从二级目录切回，保留未知字段和原文件', async () => {
+    write('剪辑/首版/index.html', html)
+    write('video/index.html', html)
+    const fields = { id: 'p', title: '标题', extra: { note: 'old' } }
+    project(fields)
+    let file = new ProjectEngineFile(root, '/b/')
+    for (const dir of ['剪辑/首版', 'video', '剪辑/首版']) {
+      file.choose(await prepare(file, dir), 'a', idle)
+      file = new ProjectEngineFile(root, '/b/')
+      expect(file.project).toEqual({ dir, engine: 'hyperframes' })
+    }
     expect(JSON.parse(readFileSync(path.join(root, '.dfs/project.json'), 'utf8'))).toEqual({
-      id: 'p',
-      title: '标题',
-      engine: 'remotion',
-      engineDir: 'remotion2',
+      ...fields,
+      engine: 'hyperframes',
+      engineDir: '剪辑/首版',
     })
-    expect(file.state().project).toMatchObject({ engine: 'remotion', dir: 'remotion2' })
-    expect(await file.choose({ engine: 'hyperframes', dir: '.' })).toContain('项目已有项目目录')
+    expect(readFileSync(path.join(root, '剪辑/首版/index.html'), 'utf8')).toBe(html)
   })
 
-  it('写的目录不在时也能重新指定；没有项目文件时不写', async () => {
-    write('video/index.html')
+  it.runIf(REMOTION_ENGINE)('Remotion 入口需能加载，准备后源工程、目标依赖变化都不能落盘', async () => {
+    project({ id: 'p', engine: 'hyperframes', engineDir: 'video' })
+    write('video/index.html', html)
+    write('film/package.json', REMOTION)
+    write('film/src/index.ts', 'export const value = 1')
+    const file = new ProjectEngineFile(root, '/b/')
+    const check = () => prepare(file, 'film', 'remotion')
+    await expect(check()).rejects.toThrow('缺少依赖')
+    write('film/node_modules/remotion/package.json', '{"version":"4.0.537"}')
+    const noComposition = await check()
+    expect(() => file.choose(noComposition, 'a', idle)).toThrow('入口')
+    expect(file.project?.dir).toBe('video')
+    const sources = {
+      'film/src/index.ts': "import {registerRoot} from 'remotion'; import {Root} from './root'; registerRoot(Root)",
+      'film/src/root.ts': `import {createElement} from 'react'
+       import {Composition as Film} from 'remotion'
+       export const Root = () => createElement(Film, {id:'Main', component:()=>null, width:1080, height:1920, fps:30, durationInFrames:90})`,
+    }
+    const original = readFileSync(path.join(root, '.dfs/project.json'), 'utf8')
+    for (const [name, text] of Object.entries(sources)) writeAtFixedTime(name, text)
+    for (const [name, text] of Object.entries(sources)) {
+      const pending = await check()
+      writeAtFixedTime(name, `)${text.slice(1)}`)
+      expect(() => file.choose(pending, 'a', idle, 'Main'), name).toThrow('变化')
+      expect(readFileSync(path.join(root, '.dfs/project.json'), 'utf8')).toBe(original)
+      writeAtFixedTime(name, text)
+    }
+    const first = await check()
+    write('video/index.html', `${html}new`)
+    expect(() => file.choose(first, 'a', idle, 'Main')).toThrow('变化')
+    const changedFiles = await check()
+    write('film/public/intro.png')
+    expect(() => file.choose(changedFiles, 'a', idle, 'Main')).toThrow('变化')
+    const second = await check()
+    rmSync(path.join(root, 'film/node_modules/remotion/package.json'))
+    expect(() => file.choose(second, 'a', idle, 'Main')).toThrow('变化')
+    expect(file.project?.dir).toBe('video')
+    write('film/node_modules/remotion/package.json', '{"version":"4.0.537"}')
+    file.choose(await check(), 'a', idle, 'Main')
+    expect(file.project?.dir).toBe('film')
+  })
+
+  it('准备时不改绑，拒绝并发、其他设备、忙态和过期目标，目录消失时仍能重新指定', async () => {
+    write('video/index.html', html)
     project({ id: 'p', engine: 'hyperframes', engineDir: 'old' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state().canChoose).toBe(true)
-    expect(await file.choose({ engine: 'hyperframes', dir: 'video' })).toBeNull()
+    const id = await prepare(file, 'video')
+    await expect(prepare(file, 'video')).rejects.toThrow('稍后重试')
+    expect(() => file.choose(id, 'b', idle)).toThrow()
+    expect(() => file.choose(id, 'a', () => true)).toThrow('稍后重试')
+    writeAtFixedTime('video/index.html', `${html}<script src="main.js"></script>`)
+    writeAtFixedTime('video/main.js', 'let x = 1')
+    const script = await prepare(file, 'video')
+    writeAtFixedTime('video/main.js', 'let x = )')
+    expect(() => file.choose(script, 'a', idle)).toThrow('变化')
+    expect(JSON.parse(readFileSync(path.join(root, '.dfs/project.json'), 'utf8')).engineDir).toBe('old')
+    writeAtFixedTime('video/main.js', 'let x = 1')
+    const stale = await prepare(file, 'video')
+    writeAtFixedTime('video/index.html', `${html}<script src="node_modules/gsap/dist/gsap.min.js"></script>`)
+    expect(() => file.choose(stale, 'a', idle)).toThrow('变化')
+    write('video/package.json', '{"dependencies":{"gsap":"3.15.0"}}')
+    const before = readdirSync(path.join(root, 'video'))
+    await expect(prepare(file, 'video')).rejects.toThrow('gsap.min.js')
+    expect(readdirSync(path.join(root, 'video'))).toEqual(before)
+    write('video/index.html', `${html}<script src="main.js"></script>`)
+    const ready = await prepare(file, 'video')
+    project({ id: 'p', title: '另一次修改' })
+    expect(() => file.choose(ready, 'a', idle)).toThrow('变化')
+    expect(file.project).toBeNull()
+    file.choose(await prepare(file, 'video'), 'a', idle)
+    expect(file.project?.dir).toBe('video')
     rmSync(path.join(root, '.dfs'), { recursive: true })
-    const bare = new ProjectEngineFile(root, '/b/')
-    expect(bare.state().canChoose).toBe(false)
-    expect(await bare.choose({ engine: 'hyperframes', dir: 'video' })).toContain('没有 .dfs/project.json')
+    file.refresh()
+    expect(file.state().canChoose).toBe(false)
   })
+})
+
+function checkLockedVersions(plan: (spec: string, version: string) => FrameDependencies | undefined) {
+  expect(plan('3.15.0', '3.14.2')).toMatchObject({ problem: 'lock', action: null })
+  expect(plan('^3.15.0', '4.0.0')).toMatchObject({ problem: 'lock', action: null })
+  expect([null, 'tool']).toContain(plan('^3.14.0', '3.15.0')?.problem)
+  expect([null, 'tool']).toContain(plan('~3.15.0', '3.15.1')?.problem)
+}
+
+it('pnpm 锁必须能从当前工程的声明对到实际锁定的包', async () => {
+  project({ engine: 'hyperframes', engineDir: 'video' })
+  write('video/index.html', `${html}<script src="node_modules/gsap/dist/gsap.min.js"></script>`)
+  const engine = new ProjectEngineFile(root, '/')
+  const issues = await checkHyperframes(path.join(root, 'video'))
+  const locked = (spec: string, version: string) => `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      gsap:
+        specifier: ${spec}
+        version: ${version}
+packages:
+  gsap@${version}: {}
+snapshots:
+  gsap@${version}: {}
+`
+  const plan = (content: string, spec = '3.15.0') => {
+    write('video/package.json', JSON.stringify({ dependencies: { gsap: spec } }))
+    write('video/pnpm-lock.yaml', content)
+    return frameDependencies(root, 'video', engine.state().revision, issues)
+  }
+  checkLockedVersions((spec, version) => plan(locked(spec, version), spec))
+  const lock = locked('3.15.0', '3.15.0')
+  expect([null, 'tool']).toContain(plan(lock)?.problem)
+  for (const invalid of [
+    lock.replace('  .:', '  other:'),
+    lock.replace('specifier: 3.15.0', 'specifier: ^3.15.0'),
+    lock.replace('version: 3.15.0', 'version: unknown'),
+    lock.replace('gsap@3.15.0', 'other@3.15.0'),
+  ])
+    expect(plan(invalid)).toMatchObject({ problem: 'lock', action: null })
+})
+
+it.runIf(process.platform !== 'win32')('按锁恢复缺失脚本，过期确认和安装中换目录都不写入', async () => {
+  const dir = path.join(root, 'video')
+  const script = 'node_modules/gsap/dist/gsap.min.js'
+  project({ engine: 'hyperframes', engineDir: 'video' })
+  write('video/index.html', `${html}<script src="./${script}?v=1"></script><script src="missing.js"></script>`)
+  const engine = new ProjectEngineFile(root, '/')
+  const issues = await checkHyperframes(dir)
+  const plan = () => frameDependencies(root, 'video', engine.state().revision, issues)
+  expect(plan()?.problem).toBe('manifest')
+  write('video/package.json', '{"dependencies":{"gsap":"3.15.0"}}')
+  expect(plan()?.problem).toBe('lock')
+  const locked = (spec: string, version: string) => {
+    const manifest = { dependencies: { gsap: spec } }
+    write('video/package.json', JSON.stringify(manifest))
+    const packages = { '': manifest, 'node_modules/gsap': { version } }
+    write('video/package-lock.json', JSON.stringify({ lockfileVersion: 3, packages }))
+    return plan()
+  }
+  checkLockedVersions(locked)
+  locked('3.15.0', '3.15.0')
+  write(
+    'bin/npm',
+    `#!/bin/sh
+test "$1" = ci || exit 1
+mkdir -p node_modules/gsap/dist && touch ${script}
+`,
+  )
+  chmodSync(path.join(root, 'bin/npm'), 0o755)
+  const original = process.env.PATH
+  vi.stubEnv('PATH', '')
+  try {
+    expect(plan()?.problem).toBe('tool')
+    vi.stubEnv('PATH', path.join(root, 'bin') + path.delimiter + original)
+    const version = plan()?.action?.version ?? ''
+    expect(version).toBeTruthy()
+    let last: InstallStatus | undefined
+    const install = () =>
+      restoreFrameDependencies(root, engine, version, idle, (status) => {
+        last = status
+      })
+    expect((await install()).state).toBe('running')
+    renameSync(dir, `${dir}-old`)
+    mkdirSync(dir)
+    await vi.waitFor(() => expect(last?.state).toBe('failed'))
+    expect(last?.log).toContain('变化')
+    expect(existsSync(path.join(dir, 'node_modules'))).toBe(false)
+    expect(readdirSync(path.join(root, '.dfs'))).toEqual(['project.json'])
+    await expect(install()).rejects.toThrow('变化')
+    write('video/node_modules/gsap/package.json', '{}')
+    expect(plan()).toBeUndefined()
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 describe.runIf(!REMOTION_ENGINE)('发布版不带 Remotion', () => {
@@ -120,17 +317,17 @@ describe.runIf(!REMOTION_ENGINE)('发布版不带 Remotion', () => {
     write('remotion/package.json', REMOTION)
     project({ id: 'p', engine: 'remotion', engineDir: 'remotion' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(file.state()).toEqual({ base: '/b/', project: null, problem: NO_REMOTION_PROJECT(), canChoose: false })
+    expect(file.state()).toMatchObject({ base: '/b/', project: null, problem: NO_REMOTION_PROJECT(), canChoose: false })
     expect(file.find('remotion', 'remotion')).toBeNull()
   })
 
   it('指定项目目录时不能选 Remotion，HyperFrames 照常', async () => {
     write('remotion2/package.json', REMOTION)
-    write('hf/index.html')
+    write('hf/index.html', html)
     project({ id: 'p' })
     const file = new ProjectEngineFile(root, '/b/')
-    expect(await file.choose({ engine: 'remotion', dir: 'remotion2' })).toBe(NO_REMOTION_CHOICE())
-    expect(await file.choose({ engine: 'hyperframes', dir: 'hf' })).toBeNull()
+    await expect(prepare(file, 'remotion2', 'remotion')).rejects.toThrow(NO_REMOTION_CHOICE())
+    file.choose(await prepare(file, 'hf'), 'a', idle)
     expect(file.state().project).toMatchObject({ engine: 'hyperframes', dir: 'hf' })
   })
 })

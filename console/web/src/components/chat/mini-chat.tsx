@@ -9,12 +9,13 @@ import { ArrowUpToLine, ChevronRight, ChevronUp, Minimize2, SquareStack, Wrench 
 import { type RefCallback, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type MiniLine, type MiniRow, miniLines } from '@/lib/mini-chat'
 import { foldLabel } from '@/lib/timeline-rows'
+import { unapprovedLabel } from '@/lib/work-log'
 import type { ThreadState } from '../../../../shared/api'
 import { miniChatCopy } from '../../copy/components/chat/mini-chat'
 import { useCopy } from '../../lib/language'
 import { CardThumb, ReturnToSource } from './handoff-card'
 import { Markdown } from './markdown'
-import { PendingQuestion, type RespondHandler } from './question-card'
+import type { RespondHandler } from './question-card'
 import { PendingApproval } from './thread-timeline'
 
 export const MINI_CHAT_GAP = 12
@@ -79,7 +80,9 @@ function MiniRowView({
       return (
         <p className="flex items-center gap-1.5 text-muted-foreground" data-mini-tools>
           <Wrench aria-hidden className="size-3.5 shrink-0" />
-          {copy.usedPrefix} {row.count} {copy.usedSuffix}
+          {[row.count ? copy.used(row.count) : '', row.unapproved ? unapprovedLabel(row.unapproved) : '']
+            .filter(Boolean)
+            .join(' · ')}
         </p>
       )
     case 'card':
@@ -109,9 +112,7 @@ function MiniRowView({
         </Button>
       )
     case 'approval':
-      return row.entry.request.kind === 'question' ? (
-        <PendingQuestion entry={row.entry} responding={responding.has(row.entry.approvalId)} onRespond={onRespond} />
-      ) : (
+      return (
         <PendingApproval entry={row.entry} responding={responding.has(row.entry.approvalId)} onRespond={onRespond} />
       )
   }
@@ -172,8 +173,7 @@ export function MiniChat({
   const lines = useMemo<MiniLine[]>(() => miniLines(rows, expanded), [rows, expanded])
   const scroll = useChatScroll({ active: open, itemCount: rows.length, layoutKey: rows.at(-1)?.key })
   const [awayFromTop, setAwayFromTop] = useState(false)
-  const resetScroll = useRef(scroll.resetScroll)
-  resetScroll.current = scroll.resetScroll
+  const { resetScroll } = scroll
   const toggle = useCallback((turnId: string) => {
     setExpanded((current) => {
       const next = new Set(current)
@@ -183,9 +183,8 @@ export function MiniChat({
   }, [])
 
   useEffect(() => {
-    if (!open) return
-    resetScroll.current(true)
-  }, [open])
+    if (open) resetScroll()
+  }, [open, resetScroll])
 
   const toTop = () => {
     const viewport = scroll.viewportRef.current
@@ -295,9 +294,9 @@ export function MiniChat({
           <ChatConversation
             scroll={{
               ...scroll,
-              onScroll: (event) => {
-                scroll.onScroll(event)
-                setAwayFromTop(event.currentTarget.scrollTop > AWAY_FROM_TOP)
+              onScroll: () => {
+                scroll.onScroll()
+                setAwayFromTop((scroll.viewportRef.current?.scrollTop ?? 0) > AWAY_FROM_TOP)
               },
             }}
             label={copy.miniMessages}

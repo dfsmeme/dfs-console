@@ -45,12 +45,13 @@ import {
   useRef,
   useState,
 } from 'react'
+import { Kbd } from '@/components/key-hint'
+import { ChatAccessContext } from '@/lib/chat-access'
 import { CHAT_COLUMN } from '@/lib/chat-column'
 import { CiteContext } from '@/lib/citation'
 import {
   type ApprovalDraft,
   type ApprovalKind,
-  type ApprovalOutcome,
   approvalChanged,
   type ComposerMode,
   canSubmit,
@@ -59,7 +60,6 @@ import {
   type HeldOutcome,
   heldOutcome,
   initialApprovalDraft,
-  textChanged,
 } from '@/lib/composer-mode'
 import { splitTransfer } from '@/lib/file-drop'
 import { insertText } from '@/lib/file-paths'
@@ -79,13 +79,13 @@ import { useProviderPreferences } from '@/lib/providers'
 import { planNotes } from '@/lib/review'
 import { navigate } from '@/lib/router'
 import { providerSectionId, settingsPath } from '@/lib/settings-sections'
+import type { ThreadState } from '@/lib/thread-state'
 import { useTransfers } from '@/lib/transfers'
 import type { Reviews } from '@/lib/use-reviews'
 import { appendComposerText, type ViewCompose } from '@/lib/view-bridge'
 import type { ShownContext } from '@/lib/view-context'
 import {
   AGY_DEFAULT_MODEL,
-  type ApprovalDecision,
   type ComposerDefaults,
   canSendToProvider,
   PROVIDERS_SECTION,
@@ -102,6 +102,7 @@ import { modelLabel, ProviderModelPicker } from './provider-model-picker'
 import { ReviewList } from './review-list'
 import { TransferList } from './transfer-list'
 import { type FileTarget, useFileReceiver } from './use-file-receiver'
+import { type PredictionTurn, usePrediction } from './use-prediction'
 
 export type ComposeTarget = (compose: ViewCompose) => Promise<void>
 
@@ -466,24 +467,27 @@ function ComposerNotice({ text }: { text: string }) {
     <p
       role="status"
       data-composer-notice
-      className="mx-auto mb-1.5 flex w-full max-w-(--chat-content-max-width) items-center gap-1.5 text-muted-foreground text-xs"
+      className="mx-auto mb-1.5 flex w-full max-w-(--chat-content-max-width) items-start gap-1.5 text-foreground/80 text-xs"
     >
-      <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{text}</span>
+      <CornerDownRight aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">{text}</span>
     </p>
   )
 }
 
 export function Composer({
+  predictionTurn,
   visible,
   reviews,
   thread,
   choice,
+  modelProblem,
   providers,
   running,
   approvalId,
   approvalKind = null,
-  approvalOutcomes,
+  history,
+  activeTurn,
   sendGrant,
   onChoice,
   onSend,
@@ -500,16 +504,19 @@ export function Composer({
   dropActive = false,
   takeText,
 }: {
+  predictionTurn: PredictionTurn | null
   visible: boolean
   reviews: Reviews
   thread: ThreadSummary | null
   choice: ComposerChoice | null
+  modelProblem?: string | null
   providers: ProviderStatus[] | null
   running: boolean
   approvalId: string | null
   approvalKind?: ApprovalKind | null
   sendGrant: SendGrant | null
-  approvalOutcomes: Readonly<Record<string, ApprovalDecision | 'expired'>>
+  history: ThreadState
+  activeTurn: string | null
   onChoice: (choice: Partial<ComposerChoice>) => void
   onSend: (outgoing: Outgoing) => Promise<boolean>
   onDecline: (text: string) => Promise<boolean>
@@ -563,7 +570,6 @@ export function Composer({
       const next = insertText(current, start, end, addition)
       caret.current = next.caret
       setText(next.text)
-      setDraft((draft) => textChanged(draft, next.text.trim().length > 0))
     },
     [textareaRef, setText],
   )
@@ -611,19 +617,21 @@ export function Composer({
   const noneEnabled = !Object.values(preferences).some((pref) => pref.enabled)
   const disabled = status?.enabled === false || Boolean(choice && !preferences[choice.provider].enabled)
   const manage = () => navigate(settingsPath(PROVIDERS_SECTION))
-  const ready = Boolean(!disabled && canSendToProvider(status) && choice?.model)
+  const ready = Boolean(!disabled && !modelProblem && canSendToProvider(status) && choice?.model)
   const hasText = text.trim().length > 0
   const plan = useMemo(() => planNotes(reviews.notes, cards), [reviews.notes, cards])
   const pendingCards = reviews.notes.length ? [...cards, plan.card] : cards
-  const outcomeOf = (id: string | null): ApprovalOutcome => (id ? (approvalOutcomes[id] ?? null) : null)
+  const { paused: approvalsPaused } = useContext(ChatAccessContext)
   const paused = sendGrant === null
   const eligible = draftForGrant(draft, sendGrant)
-  const live = approvalChanged(eligible, approvalId, hasText, outcomeOf(draft.approvalId))
+  const held = heldOutcome(eligible, approvalId, history, activeTurn)
+  const live = approvalChanged(eligible, approvalId, hasText, held)
   const mode = composerMode(live, running, approvalKind)
   const question = approvalKind === 'question' && mode === 'decline'
   const waitingFiles = files.uploads.length > 0
   const sendable =
     !paused &&
+    !(approvalsPaused && mode === 'decline') &&
     reviews.ready &&
     (mode === 'decline' || !plan.error) &&
     canSubmit(mode, { ready, sending, hasText, hasCard: pendingCards.length > 0 || waitingFiles })
@@ -645,7 +653,7 @@ export function Composer({
   }
 
   const decline = async () => {
-    if (paused) return
+    if (approvalsPaused) return
     setSending(true)
     const declined = await onDecline(text.trim()).finally(() => setSending(false))
     if (declined) reviews.input.delivered()
@@ -655,9 +663,7 @@ export function Composer({
   latest.current = { text, cards: pendingCards, deliver }
 
   useEffect(() => {
-    if (draft === live) return
-    const outcome = draft.approvalId ? (approvalOutcomes[draft.approvalId] ?? null) : null
-    const held = heldOutcome(eligible, approvalId, running, outcome)
+    if (draft === live || (approvalsPaused && held)) return
     if (held === 'send') {
       const { text: heldText, cards: heldCards, deliver: send } = latest.current
       const outgoing = outgoingMessage(heldCards, heldText)
@@ -670,16 +676,11 @@ export function Composer({
       showNotice(localized(HELD_NOTICES[held]))
     }
     setDraft(live)
-  }, [draft, eligible, live, approvalId, running, approvalOutcomes, showNotice])
-
-  const changeText = (value: string) => {
-    setText(value)
-    setDraft((current) => textChanged(current, value.trim().length > 0))
-  }
+  }, [draft, live, approvalsPaused, held, showNotice])
 
   const removeCard = (card: HandoffDraft) => {
     void reviews.removeCard(card.key)
-    if (card.draft) changeText(removeDraftLine(text, card.draft))
+    if (card.draft) setText(removeDraftLine(text, card.draft))
   }
 
   const submit = async () => {
@@ -726,12 +727,45 @@ export function Composer({
     !!viewContext ||
     files.uploads.length > 0 ||
     !!reviews.error
+  const prediction = usePrediction(
+    thread?.id,
+    predictionTurn,
+    ready &&
+      reviews.ready &&
+      !sending &&
+      !text &&
+      !compactInput &&
+      !approvalId &&
+      !draft.held &&
+      !dropActive &&
+      !transfers.length,
+  )
+  const suggestion = !running && mode === 'send' ? prediction.text : null
+  const acceptPrediction = () => {
+    if (!suggestion || textareaRef.current?.value || sendingRef.current) return
+    prediction.dismiss()
+    caret.current = suggestion.length
+    setText(suggestion)
+  }
   const sendTitle = mode === 'steer' ? copy.steerEnter : copy.sendEnter
   const hasSubmit = question || mode === 'decline' || mode === 'send' || mode === 'steer'
   const submitShown = hasSubmit && !(running && (paused || (!hasText && pendingCards.length === 0)))
   const stopShown = running && !submitShown
-  const stopOnEscape = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Escape' || !running || event.defaultPrevented || event.nativeEvent.isComposing) return
+  const inputKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (suggestion && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat) {
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        acceptPrediction()
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        prediction.dismiss()
+        return
+      }
+    }
+    if (event.key !== 'Escape' || !running) return
     event.preventDefault()
     if (!event.repeat) void stop()
   }
@@ -758,12 +792,14 @@ export function Composer({
         <ProviderPreparing status={status} />
       ) : status && !ready && status.problem ? (
         <ProviderProblem status={status} refreshing={refreshing} onRefresh={onRefreshProviders} />
+      ) : modelProblem ? (
+        <ComposerAlert icon={<TriangleAlert />}>{modelProblem}</ComposerAlert>
       ) : null}
       {notice ? <ComposerNotice text={notice} /> : null}
       <ComposerFrame
         ref={formRef}
         value={value}
-        onValueChange={(next) => changeText(getComposerText(next))}
+        onValueChange={(next) => setText(getComposerText(next))}
         onSubmit={() => void submit()}
         submitOnEnter="desktop"
         submitDisabled={!sendable}
@@ -795,14 +831,9 @@ export function Composer({
           ) : approvalMode ? (
             <ApprovalBanner
               mode={mode}
-              busy={sending}
+              busy={sending || approvalsPaused}
               onDecline={() => void decline()}
-              onHold={() =>
-                setDraft((current) => ({
-                  ...approvalChanged(current, approvalId, true, outcomeOf(current.approvalId)),
-                  held: sendGrant,
-                }))
-              }
+              onHold={() => setDraft({ ...live, held: sendGrant })}
               onRelease={() => setDraft((current) => ({ ...current, held: null }))}
             />
           ) : null}
@@ -821,14 +852,45 @@ export function Composer({
           {transfers.length ? <TransferList transfers={transfers} /> : null}
           {viewContext ? <ViewContextLine context={viewContext} /> : null}
         </div>
-        <ComposerInput
-          aria-label={thread ? copy.inputLabelOf(thread.title) : copy.inputLabel}
-          placeholder={paused ? copy.phContinue : placeholderFor(mode, cards, thread !== null, question)}
-          onKeyDown={stopOnEscape}
-          onPaste={pasteFiles}
-          className="px-3.5 leading-[1.5]"
-          render={<textarea ref={textareaRef} />}
-        />
+        <div
+          className={
+            suggestion
+              ? 'grid min-w-0 grid-cols-1 in-data-[layout=adaptive]:col-start-2 in-data-[layout=adaptive]:row-start-1 [&>[data-slot=composer-scroll-area]]:col-start-1 [&>[data-slot=composer-scroll-area]]:row-start-1'
+              : 'contents'
+          }
+        >
+          <ComposerInput
+            aria-label={thread ? copy.inputLabelOf(thread.title) : copy.inputLabel}
+            aria-description={suggestion ? copy.prediction(suggestion) : undefined}
+            placeholder={
+              suggestion ? '' : paused ? copy.phContinue : placeholderFor(mode, cards, thread !== null, question)
+            }
+            onKeyDown={inputKey}
+            onCompositionStart={prediction.dismiss}
+            onBeforeInput={prediction.dismiss}
+            onPaste={pasteFiles}
+            className="px-3.5 leading-[1.5]"
+            render={<textarea ref={textareaRef} />}
+          />
+          {suggestion ? (
+            <Button
+              type="button"
+              tabIndex={-1}
+              data-prediction
+              variant="ghost"
+              aria-label={copy.prediction(suggestion)}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={acceptPrediction}
+              className={cn(
+                'col-start-1 row-start-1 h-auto max-w-full min-w-0 items-start justify-self-start self-start whitespace-normal rounded-md border-0 px-1 py-1 text-start font-normal text-foreground/70 leading-[1.5] hover:bg-transparent hover:text-foreground sm:h-auto',
+                !mini && 'mx-2.5 mt-[calc(var(--composer-padding)-1px)] max-w-[calc(100%-1.25rem)]',
+              )}
+            >
+              <span className="wrap-anywhere">{suggestion}</span>
+              <Kbd className="mt-0.5 shrink-0 text-foreground/75">Tab</Kbd>
+            </Button>
+          ) : null}
+        </div>
         <ComposerActions>
           <ComposerActionGroup align="end" className="min-w-0 flex-1 flex-nowrap gap-1">
             {cite ? (

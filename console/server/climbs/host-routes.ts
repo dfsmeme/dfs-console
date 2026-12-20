@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { copyOf, HOST_CLIMBS_PATH, type HostClimbsResponse } from '@dfs/contracts'
 import { climbHostRoutesCopy } from '../copy/climbs/host-routes.ts'
+import { sendJson } from '../http-response.ts'
 import type { PluginCaller } from '../plugins/host.ts'
 import type { Climbs } from './climbs.ts'
 
@@ -9,16 +10,6 @@ const CHECKOUT_PATH = /^\/host\/climbs\/(climb_[A-Za-z0-9-]+)\/rounds\/(\d+)\/ch
 const MEDIA_PATH = /^\/host\/climbs\/media\/([a-f0-9]{64})$/
 
 export type HostClimbSource = Pick<Climbs, 'host' | 'checkout' | 'store' | 'targets'>
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(text),
-  })
-  res.end(text)
-}
 
 export function isHostClimbPath(pathname: string) {
   return pathname === HOST_CLIMBS_PATH || pathname.startsWith(`${HOST_CLIMBS_PATH}/`)

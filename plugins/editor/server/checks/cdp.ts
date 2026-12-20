@@ -1,9 +1,10 @@
 import type { ChildProcess } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { killChildTree, spawnCommand } from '@dfs/contracts/process'
+import { killChildTree } from '@dfs/contracts/process'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
+import { spawnWithChromeTemp } from '../hyperframes-process.ts'
 
 const say = () => agentCopy(checksText)
 
@@ -175,23 +176,25 @@ function devtoolsUrl(child: ChildProcess) {
 
 export async function openPage(executable: string, tempDir: string, size: PageSize): Promise<ChromePage> {
   const profile = await mkdtemp(path.join(tempDir, 'chrome-'))
-  const child = spawnCommand(
-    executable,
-    [
-      '--headless',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--mute-audio',
-      '--hide-scrollbars',
-      '--autoplay-policy=no-user-gesture-required',
-      `--window-size=${size.width},${size.height}`,
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'], group: true, env: { ...process.env, TMPDIR: tempDir } },
-  )
+  let child: ChildProcess | undefined
   try {
+    child = spawnWithChromeTemp(
+      executable,
+      [
+        '--headless',
+        '--remote-debugging-port=0',
+        `--user-data-dir=${profile}`,
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--mute-audio',
+        '--hide-scrollbars',
+        '--autoplay-policy=no-user-gesture-required',
+        `--window-size=${size.width},${size.height}`,
+        'about:blank',
+      ],
+      profile,
+      { stdio: ['ignore', 'ignore', 'pipe'], group: true },
+    )
     const url = await devtoolsUrl(child)
     const base = url.replace(/^ws:/, 'http:').replace(/\/devtools\/.*$/, '')
     const targets = (await (await fetch(`${base}/json/list`)).json()) as {
@@ -217,8 +220,8 @@ export async function openPage(executable: string, tempDir: string, size: PageSi
     })
     return page
   } catch (error) {
-    killGroup(child)
-    await rm(profile, { recursive: true, force: true }).catch(() => {})
+    if (child) killGroup(child)
+    await rm(profile, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
     throw error
   }
 }

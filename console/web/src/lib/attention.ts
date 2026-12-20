@@ -2,6 +2,7 @@ import { copyOf } from '@dfs/contracts'
 import type { ApprovalRequest, ThreadState, ThreadSummary } from '../../../shared/api'
 import { firstSentence } from '../../../shared/first-sentence'
 import { attentionCopy } from '../copy/lib/attention'
+import { summaryTurnSeq } from './thread-stops'
 
 export interface TabPresence {
   foreground: boolean
@@ -9,30 +10,62 @@ export interface TabPresence {
   threadId: string | null
 }
 
-export interface ThreadChanges {
-  waiting: ThreadSummary[]
-  finished: ThreadSummary[]
+export interface ThreadActivity {
+  id: string
+  projectId: string
+  state: ThreadState
+  seq: number
+  endedAt?: number
+  eligible: boolean
 }
 
 export const NOTICE_LIMIT = 120
 
-export function threadChanges(
-  previous: ReadonlyMap<string, ThreadState> | null,
-  threads: readonly ThreadSummary[],
-): ThreadChanges {
-  const changes: ThreadChanges = { waiting: [], finished: [] }
-  if (!previous) return changes
-  for (const thread of threads) {
-    const before = previous.get(thread.id)
-    if (before === undefined || before === thread.state) continue
-    if (thread.state === 'waiting') changes.waiting.push(thread)
-    else if (thread.state === 'idle' && thread.parentId === null) changes.finished.push(thread)
-  }
-  return changes
+export function sameActivity(activity: ThreadActivity, thread: ThreadSummary) {
+  return (
+    activity.id === thread.id &&
+    activity.projectId === thread.projectId &&
+    activity.state === thread.state &&
+    activity.seq === summaryTurnSeq(thread) &&
+    activity.endedAt === thread.lastTurn?.endedAt &&
+    activity.eligible === needsNotice(thread)
+  )
 }
 
-export function threadStates(threads: readonly ThreadSummary[]) {
-  return new Map(threads.map((thread) => [thread.id, thread.state] as const))
+function needsNotice(thread: ThreadSummary) {
+  if (thread.historyThrough !== undefined || thread.archived) return false
+  if (thread.state === 'waiting') return true
+  const last = thread.lastTurn
+  return (
+    thread.state === 'idle' &&
+    thread.parentId === null &&
+    !!last &&
+    last.endedAt > Math.max(thread.seenAt ?? 0, thread.attentionDismissedAt ?? 0)
+  )
+}
+
+export function threadChanges(previous: ReadonlyMap<string, ThreadActivity>, threads: readonly ThreadSummary[]) {
+  const states = new Map<string, ThreadActivity>()
+  const notices: ThreadActivity[] = []
+  for (const thread of threads) {
+    const { id, state, projectId } = thread
+    const before = previous.get(id)
+    if (before && sameActivity(before, thread)) {
+      states.set(id, before)
+      continue
+    }
+    const activity = {
+      id,
+      state,
+      projectId,
+      seq: summaryTurnSeq(thread),
+      endedAt: thread.lastTurn?.endedAt,
+      eligible: needsNotice(thread),
+    }
+    states.set(id, activity)
+    if (before && before.state !== state && activity.eligible) notices.push(activity)
+  }
+  return { states, notices }
 }
 
 export function unattended(tabs: readonly TabPresence[], threadId: string) {
@@ -50,8 +83,7 @@ export function shownCommand(command: string) {
   return SHELL_WRAPPER.exec(command.trim())?.[2] ?? command
 }
 
-export function waitingLead(request: ApprovalRequest | null) {
-  if (!request) return copyOf(attentionCopy).waiting
+export function waitingLead(request: ApprovalRequest) {
   switch (request.kind) {
     case 'question': {
       const first = request.questions[0]

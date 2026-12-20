@@ -3,7 +3,6 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { matchesAny } from './rules.ts'
 import { formatHit, listFiles, scanOptions, scanTree } from './scan.ts'
 
 export const AUTHOR_NAME = 'tim'
@@ -30,7 +29,7 @@ function githubNoreply() {
   return noreplyEmail(json)
 }
 
-export function stageTree(repoDir: string, ref: string, exclude: string[]) {
+export function stageTree(repoDir: string, ref: string, exclude: (file: string) => boolean) {
   const stage = mkdtempSync(join(tmpdir(), 'dfs-public-'))
   const tar = join(stage, '.tree.tar')
   git(repoDir, ['archive', '--format=tar', '-o', tar, ref])
@@ -38,7 +37,7 @@ export function stageTree(repoDir: string, ref: string, exclude: string[]) {
   rmSync(tar)
   const removed: string[] = []
   for (const file of listFiles(stage)) {
-    if (matchesAny(file, exclude)) {
+    if (exclude(file)) {
       rmSync(join(stage, file))
       removed.push(file)
     }

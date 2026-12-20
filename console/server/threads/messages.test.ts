@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { HANDOFF_CARD_LIMIT } from '../../shared/api.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
-import { FakeProvider, makeVideoRepo, startTestConsole, type TestConsole } from '../testing.ts'
+import { FakeProvider, makeVideoRepo, pairCookie, startTestConsole, type TestConsole } from '../testing.ts'
 
 let c: TestConsole
 let cookie: string
@@ -14,13 +13,7 @@ const IMAGE = { data: JPEG, mimeType: 'image/jpeg' }
 beforeEach(async () => {
   provider = new FakeProvider()
   c = await startTestConsole({ providers: [provider] })
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  cookie = await pairCookie(c)
   projectId = c.projects.add(makeVideoRepo(c.root, '003_cards')).id
 })
 

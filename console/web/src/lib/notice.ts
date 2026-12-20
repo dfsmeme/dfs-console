@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { NoticeState } from '../../../shared/api'
+import { MAIN_BUILD } from '../../../shared/edition'
 import { api } from './api'
 
-export const NOTICE_VERSION = 1
+export const NOTICE_VERSION = MAIN_BUILD ? 2 : 1
 
 import type { NoticeCopy } from '../copy/lib/notice'
 

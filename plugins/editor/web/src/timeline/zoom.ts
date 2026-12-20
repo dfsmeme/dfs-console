@@ -41,5 +41,8 @@ export function followScroll(options: { x: number; scrollLeft: number; viewWidth
 const RULER_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
 
 export function rulerStep(pixelsPerFrame: number, fps: number, minPixels = 64) {
-  return RULER_STEPS.find((seconds) => seconds * fps * pixelsPerFrame >= minPixels) ?? 600
+  const pixelsPerSecond = fps * pixelsPerFrame
+  if (pixelsPerSecond <= 0) return 600
+  const minimum = minPixels / pixelsPerSecond
+  return RULER_STEPS.find((seconds) => seconds >= minimum) ?? Math.ceil(minimum / 600) * 600
 }

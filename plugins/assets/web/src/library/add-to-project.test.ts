@@ -69,7 +69,7 @@ describe('加入项目', () => {
   })
 
   it('移出时改过的文件留着，写明在哪；删掉的、本来就没有的不写', () => {
-    expect(removedNote('references/a.mp4', 'kept')).toBe('工程里的文件改过，留在 references/a.mp4')
+    expect(removedNote('references/a.mp4', 'kept')).toBe('文件属于外部来源、已改动或无法核实，留在 references/a.mp4')
     expect(removedNote('references/a.mp4', 'deleted')).toBeNull()
     expect(removedNote('references/a.mp4', 'missing')).toBeNull()
   })

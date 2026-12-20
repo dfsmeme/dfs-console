@@ -245,7 +245,7 @@ describe('找 tailscale', () => {
     await expect(spawnTailscale('/nowhere/tailscale')(['status'], 1000)).rejects.toMatchObject({ kind: 'missing' })
   })
 
-  it('Windows 上不在 PATH 时认默认安装位置，Linux、mac 照旧用 PATH 上的', async () => {
+  it('优先用 PATH 上的，Windows 和 macOS 也认默认安装位置', async () => {
     const { tailscaleExecutable } = await import('./tailscale.ts')
     const installed = 'D:\\Program Files\\Tailscale\\tailscale.exe'
     expect(tailscaleExecutable({ ProgramFiles: 'D:\\Program Files', Path: '' }, 'win32', (f) => f === installed)).toBe(
@@ -256,5 +256,8 @@ describe('找 tailscale', () => {
       tailscaleExecutable({ Path: 'C:\\bin' }, 'win32', (f) => f === 'C:\\bin\\tailscale.exe' || f === installed),
     ).toBe('tailscale')
     expect(tailscaleExecutable({ PATH: '' }, 'linux', () => true)).toBe('tailscale')
+    expect(tailscaleExecutable({ PATH: '' }, 'darwin', () => true)).toBe(
+      '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
+    )
   })
 })

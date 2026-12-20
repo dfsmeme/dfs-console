@@ -31,7 +31,7 @@ export function mainVersion(options: { packaged: string; published: string | nul
 
 export function packageName(version: string, platform: string, arch: string) {
   const linux = arch === 'x64' ? 'x86_64' : arch
-  return `dfs-console-${version}-release-${platform === 'darwin' ? `${arch}.dmg` : `${linux}.AppImage`}`
+  return `dfs-console-${version}-personal-${platform === 'darwin' ? `${arch}.dmg` : `${linux}.AppImage`}`
 }
 
 export function linuxPaths(home: string, dataHome = join(home, '.local', 'share')) {

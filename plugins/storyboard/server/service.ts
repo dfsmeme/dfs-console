@@ -24,12 +24,16 @@ import {
   storyboardBrief,
   styleIdsUsed,
   styleLayers,
-  TURN_ID_HEADER,
-  TURN_THREAD_HEADER,
   type TurnUndoReport,
   type TurnUndoRequest,
 } from '@dfs/contracts'
 import { type AdoptAssets, type AdoptResult, newAssetIds } from '@dfs/plugin-server/adopt'
+import { EventHub } from '@dfs/plugin-server/events'
+import type { LibraryClient } from '@dfs/plugin-server/host-client'
+import { OwnerLog } from '@dfs/plugin-server/owners'
+import { findProjectFile, readProjectEngine } from '@dfs/plugin-server/project-files'
+import { isEmptyDiff, sameJsonValue } from '@dfs/plugin-server/records'
+import { type AgentTurn, mergeTurn } from '@dfs/plugin-server/turns'
 import type {
   EffectsResponse,
   EngineView,
@@ -45,18 +49,15 @@ import type {
   VersionView,
   WriteResponse,
 } from '../shared/api.ts'
-import { sameJsonValue } from '../shared/json.ts'
 import { assistantContext, diffItems, diffSummary } from './context-text.ts'
 import { serviceCopy } from './copy/service.ts'
 import { type Database, RevisionConflict, Store, type StoredBoard } from './db.ts'
-import type { LibraryClient, StylesClient } from './host-client.ts'
+import type { StylesClient } from './host-client.ts'
 import { pickInheritedStyle } from './inherit-style.ts'
 import { sortMainStyle } from './migrate.ts'
 import { applyOps, type Op, stamped } from './ops.ts'
-import { OwnerLog } from './owners.ts'
 import { storyboardProjectDelete } from './project-delete.ts'
-import { findProjectFile, readProjectEngine } from './project-files.ts'
-import { boardOf, type Diff, diffBoards, isEmptyDiff, mergeDiff, parseKey, recordsOf, reverse } from './records.ts'
+import { boardOf, diffBoards, ORDER_FIELDS, parseKey, recordsOf, reverse } from './records.ts'
 import { unplacedSentences } from './script.ts'
 import { ADDED, isUnread, materialName, panelUnread } from './unread.ts'
 import { emptyUsedIds, type UsedIds } from './used-ids.ts'
@@ -65,20 +66,6 @@ export const NO_PROJECT = (): string => copyOf(serviceCopy).noProject
 export const NOTHING_TO_UNDO = (): string => copyOf(serviceCopy).nothingToUndo
 const ELSEWHERE = (): string => copyOf(serviceCopy).elsewhere
 export const BEFORE_SHOT_LIST = (): string => copyOf(serviceCopy).beforeShotList
-
-export interface AgentTurn {
-  threadId: string
-  turnId: string
-}
-
-const KEY = /^[\x21-\x7e]{1,200}$/
-
-export function agentTurnOf(headers: Headers): AgentTurn | null {
-  const threadId = headers.get(TURN_THREAD_HEADER)
-  const turnId = headers.get(TURN_ID_HEADER)
-  if (!threadId || !turnId || !KEY.test(threadId) || !KEY.test(turnId)) return null
-  return { threadId, turnId }
-}
 
 export interface ServiceOptions {
   projectDir: string
@@ -152,8 +139,8 @@ function itemsOf(board: Storyboard): { id: string; version: number }[] {
 export class Service {
   readonly #options: ServiceOptions
   readonly #store: Store | null
-  readonly #log = new OwnerLog()
-  readonly #listeners = new Set<(stamp: number) => void>()
+  readonly #log = new OwnerLog(ORDER_FIELDS)
+  readonly #events = new EventHub<number>()
   readonly #briefs = new Map<string, AssetBrief | null>()
   #libraryError: string | null = null
   #styles = new Map<string, StyleView>()
@@ -194,12 +181,7 @@ export class Service {
     return storyboardBrief(this.#doc?.revision ?? 0, this.board, this.readOnlyReason)
   }
 
-  subscribe(listener: (stamp: number) => void) {
-    this.#listeners.add(listener)
-    return () => {
-      this.#listeners.delete(listener)
-    }
-  }
+  readonly subscribe = this.#events.subscribe.bind(this.#events)
 
   get waitsForInheritedStyle() {
     const store = this.#store
@@ -246,7 +228,7 @@ export class Service {
 
   #bump() {
     this.#stamp += 1
-    for (const listener of this.#listeners) listener(this.#stamp)
+    this.#events.publish(this.#stamp)
   }
 
   #sync() {
@@ -471,11 +453,11 @@ export class Service {
 
   #ownerState(owner: string, board: Storyboard): OwnerState {
     const undo = this.#log.undoOf(owner)
-    const { diff, notes } = this.#log.changes(owner)
+    const { diff, notes, through } = this.#log.changes(owner)
     return {
       undo: undo ? { label: undo.label } : null,
       context: assistantContext(board, diff, notes),
-      through: this.#log.through(owner),
+      through,
     }
   }
 
@@ -568,7 +550,7 @@ export class Service {
     if (isEmptyDiff(diff)) return { ok: true, state: this.state(owner), removed: result.removed }
     if (!this.#commit(before, result.board, 'owner').ok)
       return this.#failure(owner, copyOf(serviceCopy).saveFailed(ELSEWHERE()), true)
-    this.#log.record(owner, diff, { label, undoable: true, undone })
+    this.#log.record(owner, diff, { label, undone })
     this.#bump()
     return { ok: true, state: this.state(owner), removed: result.removed }
   }
@@ -586,21 +568,12 @@ export class Service {
     if (isEmptyDiff(diff)) return { ok: true, board: before, touched: [], removed: result.removed }
     const committed = this.#commit(before, result.board, 'agent')
     if (!committed.ok) return { ok: false, error: copyOf(serviceCopy).saveFailedRead(ELSEWHERE()) }
-    if (turn) this.#recordTurn(turn, diff)
+    if (turn && this.#store) {
+      const merged = mergeTurn(this.#store.turn(turn.turnId), turn.threadId, diff, ORDER_FIELDS)
+      if (merged) this.#store.saveTurn(turn.turnId, merged, this.#now())
+    }
     this.#bump()
     return { ok: true, board: committed.board, touched: Object.keys(diff), removed: result.removed }
-  }
-
-  #recordTurn(turn: AgentTurn, diff: Diff) {
-    const existing = this.#store?.turn(turn.turnId) ?? null
-    if (existing && (existing.threadId !== turn.threadId || existing.undoneAt !== null)) return
-    const merged = mergeDiff(existing?.diff ?? {}, diff)
-    const interleaved = [...new Set([...(existing?.interleaved ?? []), ...merged.interleaved])]
-    this.#store?.saveTurn(
-      turn.turnId,
-      { threadId: turn.threadId, diff: merged.diff, interleaved, undoneAt: null },
-      this.#now(),
-    )
   }
 
   revertOp(id: string, version: number, expected: number | null): Op | string {
@@ -637,7 +610,7 @@ export class Service {
     const diff = diffBoards(before, next)
     if (!this.#commit(before, next, 'owner').ok)
       return this.#failure(owner, copyOf(serviceCopy).undoFailed(ELSEWHERE()), true)
-    this.#log.record(owner, diff, { label: '', undoable: false, note: copyOf(serviceCopy).undone(entry.label) })
+    this.#log.record(owner, diff, { note: copyOf(serviceCopy).undone(entry.label) })
     entry.undone?.()
     this.#bump()
     return { ok: true, state: this.state(owner), removed: [] }

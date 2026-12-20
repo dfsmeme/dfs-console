@@ -1,8 +1,8 @@
-import { createHash, type KeyObject } from 'node:crypto'
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import type { KeyObject } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { REQUEST_HEADERS } from '@dfs/updater/download'
+import { REQUEST_HEADERS, sha256Of } from '@dfs/updater/download'
 import {
   fingerprintOf,
   keyIdOf,
@@ -22,8 +22,18 @@ import {
   type UpdateManifest,
   verifyManifest,
 } from '../src/update-manifest.ts'
-import { CHECKSUM_FILE, parseChecksums } from '../src/updates.ts'
 import type { ReleaseStore } from './release-store.ts'
+
+const CHECKSUM_FILE = 'SHA256SUMS.txt'
+
+export function parseChecksums(content: string) {
+  const sums = new Map<string, string>()
+  for (const line of content.split('\n')) {
+    const match = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line)
+    if (match?.[1] && match[2]) sums.set(match[2], match[1].toLowerCase())
+  }
+  return sums
+}
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -34,12 +44,6 @@ export interface FileFacts {
   name: string
   size: number
   sha256: string
-}
-
-async function sha256Of(file: string) {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
-  return hash.digest('hex')
 }
 
 function versionOfTag(tag: string) {

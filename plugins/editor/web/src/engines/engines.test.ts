@@ -5,7 +5,8 @@ import { currentEngine, engineLabel, entryUrl, isUiBase, uiRouteOf } from './eng
 const state: EnginesState = {
   base: '/projects/p/plugins/editor/',
   problem: null,
-  canChoose: false,
+  canChoose: true,
+  revision: 'v1',
   project: { engine: 'hyperframes', dir: 'video', path: 'h/video/' },
 }
 

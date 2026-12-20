@@ -1,4 +1,5 @@
-import { copyOf } from '@dfs/contracts'
+import { copyOf, ProjectId } from '@dfs/contracts'
+import { DESKTOP_BRIDGE, type DesktopBridge, type FileReveal } from '@dfs/contracts/desktop'
 import type { LocatedFile } from '../../../shared/api'
 import { rawFileType } from '../../../shared/raw-files'
 import { chatMenuCopy } from '../copy/lib/chat-menu'
@@ -15,6 +16,7 @@ export type ChatMenuAction =
   | 'copy-markdown'
   | 'open-panel'
   | 'open-raw'
+  | 'reveal-file'
   | 'open-tab'
   | 'copy-path'
   | 'copy-link'
@@ -62,28 +64,51 @@ export function replyMenuModel(): Entry[][] {
   return [[entry('copy-text', copyOf(chatMenuCopy).copy), entry('copy-markdown', copyOf(chatMenuCopy).copyMarkdown)]]
 }
 
-export function fileOpenBlocker(
-  located: LocatedFile | null,
-  opens: boolean,
-  pluginsKnown: boolean,
-  missing = FILE_MISSING(),
-) {
+function fileBlocker(located: LocatedFile | null, missing: string, outside: string) {
   if (!located) return FILE_PENDING()
-  if (located.state === 'outside') return FILE_OUTSIDE()
+  if (located.state === 'outside') return outside
   if (located.state === 'missing') return missing
-  if (opens) return null
-  if (located.state === 'dir') return FILE_IS_DIR()
+  return null
+}
+
+function fileOpenBlocker(located: LocatedFile | null, opens: boolean, pluginsKnown: boolean, missing = FILE_MISSING()) {
+  const blocked = fileBlocker(located, missing, FILE_OUTSIDE())
+  if (blocked || opens) return blocked
+  if (located?.state === 'dir') return FILE_IS_DIR()
   return pluginsKnown ? NO_WINDOW_FOR_FILE() : PLUGINS_PENDING()
 }
 
-export function opensInBrowser(located: LocatedFile | null) {
+function opensInBrowser(located: LocatedFile | null) {
   return located?.state === 'file' && rawFileType(located.path) !== null
 }
 
-export function fileLinkMenuModel(located: LocatedFile | null, opens: boolean, pluginsKnown: boolean): Entry[][] {
+export function fileReveal(projectId: string) {
+  const bridge = (globalThis as { [DESKTOP_BRIDGE]?: DesktopBridge })[DESKTOP_BRIDGE]
+  return ProjectId.safeParse(projectId).success ? bridge?.revealFile : undefined
+}
+
+function fileGroups(
+  open: Entry[],
+  located: LocatedFile | null,
+  platform?: FileReveal['platform'],
+  missing = FILE_MISSING(),
+): Entry[][] {
+  const copy = copyOf(chatMenuCopy)
+  if (platform && located?.state !== 'dir') {
+    open.push(entry('reveal-file', copy.reveal[platform], fileBlocker(located, missing, copy.outsideProject)))
+  }
+  return [open, [entry('copy-path', copy.copyPath)]]
+}
+
+export function fileLinkMenuModel(
+  located: LocatedFile | null,
+  opens: boolean,
+  pluginsKnown: boolean,
+  platform?: FileReveal['platform'],
+): Entry[][] {
   const open = [entry('open-panel', copyOf(chatMenuCopy).openPanel, fileOpenBlocker(located, opens, pluginsKnown))]
   if (opensInBrowser(located)) open.push(entry('open-raw', copyOf(chatMenuCopy).openOriginal))
-  return [open, [entry('copy-path', copyOf(chatMenuCopy).copyPath)]]
+  return fileGroups(open, located, platform)
 }
 
 export function viewLinkMenuModel(problem: string | null): Entry[][] {
@@ -115,18 +140,18 @@ export function changedFileMenuModel(
   located: LocatedFile | null,
   opens: boolean,
   pluginsKnown: boolean,
+  platform?: FileReveal['platform'],
 ): Entry[][] {
-  return [
+  const copy = copyOf(chatMenuCopy)
+  return fileGroups(
     [
-      entry('diff', open ? copyOf(chatMenuCopy).hideChanges : copyOf(chatMenuCopy).showChanges),
-      entry(
-        'open-panel',
-        copyOf(chatMenuCopy).openCurrentFile,
-        fileOpenBlocker(located, opens, pluginsKnown, FILE_GONE()),
-      ),
+      entry('diff', open ? copy.hideChanges : copy.showChanges),
+      entry('open-panel', copy.openCurrentFile, fileOpenBlocker(located, opens, pluginsKnown, FILE_GONE())),
     ],
-    [entry('copy-path', copyOf(chatMenuCopy).copyPath)],
-  ]
+    located,
+    platform,
+    FILE_GONE(),
+  )
 }
 
 export function changedPluginMenuModel(name: string, open: boolean, problem: string | null): Entry[][] {

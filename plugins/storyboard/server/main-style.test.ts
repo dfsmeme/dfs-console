@@ -1,19 +1,8 @@
+import { cleanTempDirs, tempDir } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
 import { sortMainStyle } from './migrate.ts'
-import {
-  cleanTempDirs,
-  FakeHost,
-  HUB,
-  owner,
-  panelOf,
-  type Setup,
-  STYLE_A,
-  STYLE_B,
-  STYLE_C,
-  setup,
-  tempDir,
-} from './testing.ts'
+import { FakeHost, HUB, owner, panelOf, type Setup, STYLE_A, STYLE_B, STYLE_C, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 

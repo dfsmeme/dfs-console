@@ -3,50 +3,9 @@ import path from 'node:path'
 import type { AssetKind } from '@dfs/contracts'
 import type { MediaClass, MediaInfo } from '../shared/api.ts'
 
-export const VIDEO_EXTENSIONS = [
-  '.mp4',
-  '.m4v',
-  '.mov',
-  '.mkv',
-  '.flv',
-  '.webm',
-  '.avi',
-  '.mts',
-  '.m2ts',
-  '.mpg',
-  '.mpeg',
-  '.3gp',
-]
-export const AUDIO_EXTENSIONS = [
-  '.mp3',
-  '.wav',
-  '.m4a',
-  '.aac',
-  '.flac',
-  '.ogg',
-  '.oga',
-  '.opus',
-  '.aif',
-  '.aiff',
-  '.caf',
-  '.wma',
-  '.amr',
-]
-export const IMAGE_EXTENSIONS = [
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.webp',
-  '.gif',
-  '.avif',
-  '.heic',
-  '.heif',
-  '.tif',
-  '.tiff',
-  '.bmp',
-  '.svg',
-]
-export const MEDIA_EXTENSIONS = [...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS, ...IMAGE_EXTENSIONS]
+import { IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared/media.ts'
+
+export { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS } from '../shared/media.ts'
 
 const MIME: Record<string, string> = {
   '.mp4': 'video/mp4',

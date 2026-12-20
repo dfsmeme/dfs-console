@@ -1,6 +1,6 @@
 {
   "id": "editor",
-  "apiVersion": 1,
+  "apiVersion": 2,
   "name": {
     "zh": "剪辑",
     "en": "Editor"

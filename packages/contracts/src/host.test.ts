@@ -32,6 +32,12 @@ describe('插件之间的调用', () => {
       path: 'api/project-assets',
     })
     expect(parseHostPluginPath('/host/plugins/assets')).toEqual({ projectId: null, pluginId: 'assets', path: '' })
+    expect(parseHostPluginPath('/host/projects/p%20a/plugins/%65ditor/a%20b')).toEqual({
+      projectId: 'p a',
+      pluginId: 'editor',
+      path: 'a%20b',
+    })
+    expect(parseHostPluginPath('/plugins/assets/')).toBeNull()
     expect(parseHostPluginPath('/host/projects')).toBeNull()
     expect(parseHostPluginPath('/host/plugins/%E0%A4%A')).toBeNull()
   })

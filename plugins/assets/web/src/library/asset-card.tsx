@@ -9,7 +9,7 @@ import { FileQuestion, Image as ImageIcon, Music, TriangleAlert, Video } from 'l
 import { type KeyboardEvent, type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react'
 import { KindBadge } from '@/components/kind-badge'
 import { Waveform } from '@/components/waveform'
-import { assetFileUrl, editAsset, fetchWaveform, smallThumbnailUrl } from '@/lib/api'
+import { assetFileUrl, editAsset, fetchWaveform, requestVisual, smallThumbnailUrl } from '@/lib/api'
 import { formatBytes, formatDate, formatDay, formatDuration, formatPercent, formatResolution } from '@/lib/format'
 import type { RefDragProps } from '@/lib/ref-drag'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
@@ -70,14 +70,19 @@ export function AssetVisual({
   const copy = useCopy(assetCardCopy)
 
   const [broken, setBroken] = useState(false)
+  const { ref, visible } = useVisible<HTMLDivElement>()
+  const pending = asset.media === 'audio' ? asset.derived.waveform === 'pending' : asset.derived.thumbnail === 'pending'
+  useEffect(() => {
+    if (visible && pending && asset.onDemand) void requestVisual(asset.id).catch(() => {})
+  }, [asset.id, asset.onDemand, pending, visible])
   if (asset.media === 'audio') {
     return (
-      <div className={cn('size-full bg-muted', className)}>
+      <div ref={asset.onDemand !== undefined ? ref : undefined} className={cn('size-full bg-muted', className)}>
         <MiniWaveform asset={asset} small={small} />
       </div>
     )
   }
-  const svg = asset.mimeType === 'image/svg+xml'
+  const svg = asset.mimeType === 'image/svg+xml' && asset.onDemand !== false
   const fit = svg ? 'contain' : thumbFit(asset.width, asset.height)
   if ((asset.derived.thumbnail === 'ready' || svg) && !broken) {
     return (
@@ -99,9 +104,13 @@ export function AssetVisual({
     )
   }
   const Icon = asset.media === 'video' ? Video : asset.media === 'image' ? ImageIcon : FileQuestion
-  const making = asset.derived.thumbnail === 'pending' || asset.derived.thumbnail === 'running'
+  const making =
+    asset.onDemand !== false && (asset.derived.thumbnail === 'pending' || asset.derived.thumbnail === 'running')
   return (
-    <div className={cn('flex size-full items-center justify-center bg-muted text-muted-foreground', className)}>
+    <div
+      ref={asset.onDemand !== undefined ? ref : undefined}
+      className={cn('flex size-full items-center justify-center bg-muted text-muted-foreground', className)}
+    >
       {making ? (
         <Spinner className={small ? 'size-4' : 'size-5'} aria-label={copy.thumbnailing} />
       ) : (
@@ -237,8 +246,10 @@ export const AssetCard = memo(function AssetCard({
   useLanguage()
   const duration = formatDuration(asset.duration)
   const resolution = formatResolution(asset.width, asset.height)
-  const project = originText(asset, projectNamesKnown)
-  const projectHover = asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project
+  const folder = asset.folderPath?.split('/').slice(0, -1).join('/')
+  const project = folder || originText(asset, projectNamesKnown)
+  const projectHover =
+    folder || (asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project)
   const marked = picking ? picked : selected
   const body = (
     <>
@@ -271,7 +282,7 @@ export const AssetCard = memo(function AssetCard({
             <span className="shrink-0 tabular-nums" title={formatDate(asset.uploadedAt)}>
               {formatDay(asset.uploadedAt)}
             </span>
-            {showProject ? (
+            {showProject || folder ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="min-w-0 truncate" title={projectHover} data-card-project>

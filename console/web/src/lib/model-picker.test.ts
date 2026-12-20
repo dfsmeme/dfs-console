@@ -37,6 +37,7 @@ import {
   tabSwitch,
   traitsForNewChoice,
 } from './model-picker'
+import { codexSignInLabel, providerForSession } from './providers'
 
 function option(id: string, overrides: Partial<ModelOption> = {}): ModelOption {
   return {
@@ -101,6 +102,57 @@ function settings(
 }
 
 const keys = (models: { key: string }[]) => models.map((model) => model.key)
+
+it('本机新旧会话跟随所选登录，正在执行和待批准的轮次保留原来源，远程项目只用工作台', () => {
+  const local = status('codex', [SOL])
+  const consoleLogin = status('codex', [LUNA], {
+    loggedIn: false,
+    problem: 'signed out',
+    problemAction: 'settings',
+    preparing: 'waiting',
+    codexLocal: { selected: true, status: local },
+  })
+  const selected = providerForSession(consoleLogin)
+  expect(canSendToProvider(selected)).toBe(true)
+  expect(selected).toMatchObject({
+    defaultModel: SOL.id,
+    problem: null,
+    problemAction: undefined,
+    preparing: undefined,
+  })
+  const prefs = settings({ codex: { favorites: [LUNA.id] } })
+  const entries = pickerEntries([selected], prefs, { provider: 'codex', model: LUNA.id })
+  expect(entries.codex.map((model) => model.id)).toEqual([SOL.id])
+  expect(providerForSession(consoleLogin, true, { state: 'idle' })).toEqual(selected)
+  expect(providerForSession(consoleLogin, false).models).toEqual([LUNA])
+  const switchedBack = { ...consoleLogin, codexLocal: { selected: false, status: local } }
+  for (const state of ['running', 'waiting'] as const) {
+    expect(providerForSession(consoleLogin, true, { state })).toEqual(switchedBack)
+    expect(providerForSession(switchedBack, true, { state, codexLocal: true })).toEqual(selected)
+  }
+  expect(providerForSession(switchedBack, true, { state: 'idle', codexLocal: true })).toBe(switchedBack)
+})
+
+it('本机登录未就绪时不用工作台的账号或模型，旧版和停用状态照旧', () => {
+  const original = status('codex', [LUNA], { account: { email: 'test@example.invalid', plan: 'Plus' } })
+  expect(providerForSession(original)).toBe(original)
+  const selected = providerForSession({ ...original, codexLocal: { selected: true, status: null } })
+  expect(selected).toMatchObject({ account: null, models: [], defaultModel: null })
+  expect(selected.problem).toBeTruthy()
+  expect(canSendToProvider(selected)).toBe(false)
+  const preparing = providerForSession({
+    ...original,
+    codexLocal: { selected: true, status: status('codex', [], { loggedIn: null, preparing: 'preparing' }) },
+  })
+  expect(providerStatusKey(preparing)).toBe('preparing')
+  expect(codexSignInLabel(preparing)).toContain('Codex')
+  const disabled = providerForSession({
+    ...original,
+    enabled: false,
+    codexLocal: { selected: true, status: status('codex', [SOL]) },
+  })
+  expect(canSendToProvider(disabled)).toBe(false)
+})
 
 describe('Antigravity 还没有会话回报时', () => {
   it('登录状态未知，默认发送入口不冒充已上报的模型', () => {

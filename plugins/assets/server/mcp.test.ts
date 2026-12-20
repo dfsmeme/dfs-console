@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import type { AssetDetail, AssetItem, AssetList } from '../shared/api.ts'
+import type { AssetDetail, AssetItem } from '../shared/api.ts'
+import { openDatabase } from './db.ts'
+import { sha256Text } from './hash.ts'
+import { Library } from './library.ts'
 import {
   type AssetTools,
   callTool,
@@ -18,6 +21,7 @@ import {
 } from './mcp.ts'
 import { EMPTY_INFO } from './probe.ts'
 import { assetLink, SAVE_TO_LIBRARY } from './save-tool.ts'
+import { videoRecord } from './testing.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -75,32 +79,25 @@ const COLLECTIONS = [
   { id: 'col_logo', name: 'Logo' },
 ]
 
-function listOf(assets: AssetItem[]): AssetList {
-  return {
-    facets: { all: 0, favorites: 0, loose: 0, collections: {}, kinds: {}, projects: {} },
-    collections: [],
-    unanswered: [],
-    assets,
-    total: assets.length,
-    libraryTotal: assets.length,
-    projects: [],
-    currentProject: null,
-    projectNamesKnown: true,
-  }
-}
-
 function tools(calls: unknown[] = [], library: AssetItem[] = [item, photo, voice]): AssetTools {
   return {
-    find: async (filter): Promise<AssetList> => {
+    find: (filter, cursor, limit) => {
       calls.push(filter)
-      return listOf(
-        library.filter(
-          (asset) =>
-            (!filter.kind || asset.kind === filter.kind) &&
-            (!filter.favorites || asset.favorite) &&
-            (!filter.collection || asset.collections.includes(filter.collection)),
-        ),
-      )
+      const db = openDatabase(':memory:')
+      try {
+        const store = new Library(db)
+        for (const { id, name } of COLLECTIONS)
+          db.prepare('INSERT INTO collections (id, name, created_at) VALUES (?, ?, 0)').run(id, name)
+        for (const asset of library) {
+          store.insert(videoRecord(asset.name, A, { ...asset, hash: sha256Text(asset.id) }))
+          if (asset.favorite) store.collections.favorite([asset.id], true)
+          if (asset.collections.length)
+            store.collections.assign({ ids: [asset.id], add: asset.collections, remove: [], create: null })
+        }
+        return store.findPage(filter, cursor, limit)
+      } finally {
+        db.close()
+      }
     },
     collections: () => COLLECTIONS,
     detail: async (id): Promise<AssetDetail | null> => {
@@ -349,7 +346,7 @@ describe('给助手的工具', () => {
   it('找素材：current 是会话所在的项目，也能写项目名字', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen', project: 'current', query: 'r0' }, A)
-    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: A, favorites: false, collection: null }])
+    expect(calls).toEqual([{ query: 'r0', kind: 'screen', project: A, favorite: false, collection: null }])
     expect(textOf(result).split('\n')[0]).toBe(`范围：${currentProjectScope()}，名字含"r0"，只看录屏`)
     const named = await callTool(tools(calls), FIND_ASSETS, { project: '003_editor_tour' }, null)
     expect(calls.at(-1)).toMatchObject({ project: A })
@@ -359,7 +356,7 @@ describe('给助手的工具', () => {
   it('不写 project 查整个素材库，会话在项目里也一样', async () => {
     const calls: unknown[] = []
     const result = await callTool(tools(calls), FIND_ASSETS, { kind: 'screen' }, A)
-    expect(calls).toEqual([{ query: null, kind: 'screen', project: null, favorites: false, collection: null }])
+    expect(calls).toEqual([{ query: null, kind: 'screen', project: null, favorite: false, collection: null }])
     expect(textOf(result)).toContain(`范围：${wholeLibrary()}，只看录屏`)
   })
 
@@ -419,7 +416,7 @@ describe('给助手的工具', () => {
       }),
     )
     expect(res.status).toBe(200)
-    expect(calls).toEqual([{ query: null, kind: null, project: A, favorites: false, collection: null }])
+    expect(calls).toEqual([{ query: null, kind: null, project: A, favorite: false, collection: null }])
   })
 })
 

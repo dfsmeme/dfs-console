@@ -7,7 +7,6 @@ import { tokenizeCliArgs } from './agents/cli-args.ts'
 import { ProviderRegistry } from './agents/registry.ts'
 import { CLAUDE_AUTH_MODE_KEY, CLAUDE_CREDENTIALS_KEY, credentialSecretName } from './claude-auth-settings.ts'
 import { openDataDir } from './db.ts'
-import { issuePairingCode } from './pairing-codes.ts'
 import {
   checkAutoCompactWindow,
   checkCommand,
@@ -24,6 +23,7 @@ import {
   FakeProvider,
   makeVideoRepo,
   openEventClient,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   tempDir,
@@ -58,13 +58,7 @@ function local(env: Env = {}) {
 async function start() {
   const c = await startTestConsole({ providers: [new FakeProvider()] })
   cleanups.push(c.close)
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  const cookie = await pairCookie(c)
   return { c, cookie }
 }
 
@@ -190,6 +184,9 @@ describe('会话配置', () => {
       { name: 'CLAUDE_CONFIG_DIR', sensitive: false, value: '/elsewhere' },
     ])
     settings.set('providers.claude.homePath', '~/claude-home')
+    expect(configs.toolState('claude')).toBe('custom')
+    settings.set('providers.codex.binaryPath', '~/other/codex')
+    expect(configs.toolState('codex')).toBe('custom')
     const config = configs.session('claude')
     expect(config.executable).toBe(join(bin, 'claude'))
     expect(config.configDir).toBe(home)

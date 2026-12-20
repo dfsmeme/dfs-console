@@ -1,12 +1,12 @@
 import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { ambientLanguage, setAmbientLanguage, TOOL_WRITES_HEADER } from '@dfs/contracts'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
+import { deferred } from '../deferred.ts'
 import type { AgentMcpServer } from '../plugins/agent-tools.ts'
 import { PluginTurnUndo } from '../plugins/turn-undo.ts'
-import { echoPlugin, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
+import { echoPlugin, makeVideoRepo, pairCookie, startTestConsole, tempDir, until, writeText } from '../testing.ts'
 import {
   AGY_ENV,
   AGY_INSTALL_HINT,
@@ -104,14 +104,6 @@ function fakeAgy(respond: (message: Fields) => unknown) {
     return { rpc, exited: new Promise(() => {}), kill: () => {} }
   }
   return { agy, spawn }
-}
-
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {}
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
 }
 
 function responder(prompts: { resolve: (value: Fields) => void }[] = [], opening = recorded('session/new')) {
@@ -653,13 +645,28 @@ describe('Antigravity 的会话', () => {
   })
 
   it('停下发 session/cancel，这一轮按中断结束', async () => {
-    const { agy, session, outcomes, prompts } = openSession()
+    const { agy, session, outcomes, prompts, sink } = openSession()
     await session.startTurn(turnRequest())
+    const answer = deferred<ApprovalAnswer>()
+    const approval = vi.spyOn(sink, 'approval').mockReturnValue(answer.promise)
+    const params = {
+      ...(fixture.find((entry) => entry.request === 'session/request_permission')?.params as Fields),
+      sessionId: SESSION_ID,
+    }
+    const reply = agy.request('x1', 'session/request_permission', params)
+    const [, , signal] = await until(() => approval.mock.calls[0])
+    expect(signal?.aborted).toBe(false)
     const stopping = session.stop()
-    await until(() => agy.sent.find((message) => message.method === 'session/cancel'))
-    expect(agy.sent.find((message) => message.method === 'session/cancel')).toMatchObject({
-      params: { sessionId: SESSION_ID },
-    })
+    const cancel = await until(() => agy.sent.find((message) => message.method === 'session/cancel'))
+    expect(cancel.params).toEqual({ sessionId: SESSION_ID })
+    expect.soft(signal?.aborted).toBe(true)
+    const late = agy.request('x2', 'session/request_permission', params)
+    answer.resolve({ decision: 'cancel', feedback: null })
+    expect((await reply).result).toEqual({ outcome: { outcome: 'cancelled' } })
+    expect((await late).result).toEqual({ outcome: { outcome: 'cancelled' } })
+    expect.soft(approval).toHaveBeenCalledTimes(1)
+    expect.soft(agy.sent.filter((message) => message.method === 'session/cancel')).toHaveLength(1)
+    expect(outcomes).toEqual([])
     prompts[0]?.resolve({ stopReason: 'cancelled' })
     await stopping
     expect(outcomes).toEqual([{ status: 'interrupted', reason: null }])
@@ -835,6 +842,14 @@ describe('Antigravity 的问题卡片', () => {
 describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute', () => {
   const CALL_ID = 'turn-1:tool:call_16034104854393820196'
   const servers = ['storyboard', 'console']
+
+  function isEchoExitDetail(line: string) {
+    return (
+      /^(进程已退出，退出码 \d+|进程被信号 SIG[A-Z]+ 结束)$/.test(line) ||
+      /^(Process exited with code \d+|Process ended by signal SIG[A-Z]+)$/.test(line) ||
+      /^\s*(code: '[A-Z0-9_]+'|syscall: '[a-z]+'|port: \d+|errno: -?\d+),?$/.test(line)
+    )
+  }
 
   function mcpMessages(tool?: { name: string; args: Fields; server?: string }) {
     let text = JSON.stringify(mcpFixture.messages)
@@ -1050,11 +1065,13 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
         { mode, language: 'zh', legacy: false, runs: ['suffix'], permit: true, shared: false },
         { mode, language: 'zh', legacy: false, runs: ['plain', 'suffix'], permit: true, shared: false },
         { mode, language: 'en', legacy: true, runs: ['plain', 'suffix'], permit: true, shared: false },
-        { mode, language: 'en', legacy: false, runs: ['plain', 'suffix'], permit: false, shared: false },
-        { mode, language: 'zh', legacy: true, runs: ['plain', 'suffix'], permit: false, shared: false },
-        { mode, language: 'zh', legacy: false, runs: ['plain', 'suffix'], permit: false, shared: true },
       ] as const,
   )
+  const withoutPermissionRequest = [
+    { language: 'en', legacy: false, shared: false },
+    { language: 'zh', legacy: true, shared: false },
+    { language: 'zh', legacy: false, shared: true },
+  ] as const
   const manual = [
     'during',
     'early',
@@ -1073,6 +1090,13 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
   ] as const
   it.each([
     ...cases.map((entry) => ({ ...entry, scenario: 'normal' as const })),
+    ...withoutPermissionRequest.map((entry) => ({
+      ...entry,
+      scenario: 'normal' as const,
+      mode: 'supervised' as const,
+      runs: ['plain', 'suffix'],
+      permit: false,
+    })),
     ...manual.map((scenario) => ({
       scenario,
       mode: 'supervised' as const,
@@ -1083,7 +1107,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
       shared: false,
     })),
   ])(
-    '$scenario $mode $language 旧格式=$legacy 共用目录=$shared $runs 只撤各自插件写的文件',
+    '$scenario $mode $language 旧格式=$legacy 共用目录=$shared 请求批准=$permit $runs 只撤各自插件写的文件',
     async ({ mode, language, legacy, runs, permit, shared, scenario }) => {
       const singleEdit = scenario === 'one' || scenario === 'dataOnly'
       const prompts: { resolve: (value: Fields) => void }[] = []
@@ -1110,13 +1134,7 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
       const saved = ambientLanguage()
       try {
         setAmbientLanguage(language)
-        const { code } = issuePairingCode(c.db)
-        const pair = await fetch(`${c.origin}/api/pair`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ token: code }),
-        })
-        const cookie = (pair.headers.get('set-cookie') ?? '').split(';')[0]
+        const cookie = await pairCookie(c)
         const project = (key: string) => {
           const repo = makeVideoRepo(c.root, key)
           writeText(join(repo, 'sample.txt'), 'before')
@@ -1149,9 +1167,11 @@ describe('Antigravity 的 MCP 工具：agy 报成 call_mcp_tool、kind execute',
                 params: { name: 'write', arguments: { id: key } },
               }),
             })
-            expect(response.status).toBe(200)
+            const body = await response.json()
+            const logTail =
+              response.status === 503 ? c.host.status(projectId, 'echo')?.logTail.filter(isEchoExitDetail) : undefined
+            expect(response.status, JSON.stringify({ key, method, body, logTail })).toBe(200)
             expect(response.headers.has(TOOL_WRITES_HEADER)).toBe(false)
-            await response.json()
           }
           await post('tools/list')
           const update = (part: Fields) =>

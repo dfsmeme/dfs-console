@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { ImportJob, ImportSkip } from '../../../shared/api'
 import {
-  directoryMediaText,
   extensionCounts,
   hasUnseenImportResult,
   importProgress,
   importResultSections,
   importSummary,
   isImportRunning,
-  largeImportText,
   opensOnImportJob,
 } from './import-result'
 
@@ -67,10 +65,54 @@ describe('导入的结果', () => {
     })
   })
 
+  it('隐藏项保留原因，不计为导入失败或不支持的格式', () => {
+    const skipped = job({ skipped: [{ path: '.cache', reason: '隐藏项', kind: 'ignored' }] })
+    expect(importSummary(skipped)).toMatchObject({ tone: 'success', lines: ['已忽略 1 项'] })
+    expect(importResultSections(skipped)[0].title).toBe('已忽略 1 项 · 隐藏项')
+  })
+
   it('有没导成的才用警示色', () => {
     const summary = importSummary(job({ imported, skipped: [...notMedia, ...problems] }))
     expect(summary.tone).toBe('warning')
     expect(summary.lines).toContain('3 个导入失败')
+  })
+
+  it('转托管按版本计数，分别列出匹配路径与仍跟踪的原文件，不把待核对报成失败', () => {
+    const result = job({
+      operation: 'archive',
+      archive: { source: 'src', saved: 1, matched: ['机位 B/复用.png'] },
+      imported: [{ id: 'ast_a', name: '镜头.png' }],
+      skipped: [{ path: '机位 A/镜头.png', kind: 'review', reason: '原文件已变化，仍在跟踪' }],
+    })
+    expect(importSummary(result)).toMatchObject({
+      tone: 'warning',
+      title: '已校验并保存 1 个素材版本',
+      lines: [expect.stringContaining('检查更新')],
+    })
+    expect(importResultSections(result)).toMatchObject([
+      { title: '原文件已变化，仍在跟踪', items: [{ text: '机位 A/镜头.png' }] },
+      { title: '与已保存版本一致的原文件', items: [{ text: '机位 B/复用.png' }] },
+    ])
+  })
+
+  it('转托管中断或文件不可读时保留真实原因、重试提示和已校验数', () => {
+    const result = job({
+      operation: 'archive',
+      archive: { source: 'src', saved: 1, matched: [] },
+      skipped: [problems[1]],
+    })
+    expect(importResultSections(result)[0].title).toContain(problems[1].reason)
+    expect(importSummary(result).lines[0]).toContain('重试转托管')
+    expect(importSummary({ ...result, state: 'failed', error: '空间不足' })).toMatchObject({
+      tone: 'error',
+      title: '转托管未完成 · 空间不足',
+      lines: expect.arrayContaining(['已校验并保存 1 个素材版本']),
+    })
+    expect(importSummary({ ...result, state: 'cancelled', skipped: [], found: 3, processed: 1 })).toEqual({
+      tone: 'info',
+      title: '已停止',
+      lines: ['已校验并保存 1 个素材版本', '还有 2 个未处理'],
+    })
   })
 
   it('一个新的都没有时写明', () => {
@@ -175,30 +217,5 @@ describe('打开导入目录时先看什么', () => {
     expect(isImportRunning(null)).toBe(false)
     expect(hasUnseenImportResult(null)).toBe(false)
     expect(opensOnImportJob(null)).toBe(false)
-  })
-})
-
-describe('目录里有几个媒体文件', () => {
-  it('数完了写个数，没有就写没有', () => {
-    expect(directoryMediaText(174, false)).toBe('174 个媒体文件（含子目录）')
-    expect(directoryMediaText(0, false)).toBe('没有媒体文件（含子目录）')
-  })
-
-  it('目录太大没数完时写明只数了多少', () => {
-    expect(directoryMediaText(1, true)).toBe('至少 1 个媒体文件')
-    expect(directoryMediaText(0, true)).toBe('前 5000 项中没有媒体文件')
-  })
-})
-
-describe('很大的目录导入前确认', () => {
-  it('写明大概多少个文件、多大；没数完写"至少"', () => {
-    expect(largeImportText({ files: 1234, bytes: 56.7 * 1024 ** 3, more: false })).toMatchObject({
-      size: '约 1234 个媒体文件，共 56.7 GB',
-      confirm: '全部导入（1234 个）',
-    })
-    expect(largeImportText({ files: 812, bytes: 3 * 1024 ** 3, more: true })).toMatchObject({
-      size: '至少 812 个媒体文件，3.0 GB',
-      confirm: '全部导入',
-    })
   })
 })

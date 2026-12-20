@@ -29,7 +29,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   copyWithToast,
   ItemMenu,
@@ -47,7 +47,7 @@ import { navigate } from '@/lib/router'
 import { draftPath, threadPath } from '@/lib/routes'
 import { archiveThread, deleteThread, dismissAttention, pinThread, retitleThread } from '@/lib/thread-actions'
 import {
-  busyChildTitles,
+  busyChildrenByParent,
   DESTRUCTIVE_ACTIONS,
   DRAFT_LABEL,
   deleteConfirmText,
@@ -129,8 +129,18 @@ export function discardDraft(draft: KeptDraft, visible: boolean) {
   dropConversation(draft.key)
 }
 
+export function useArchiveThread() {
+  const tx = useCopy(threadMenuCopy)
+  return async (threadId: string, archived: boolean) => {
+    const result = await archiveThread(threadId, archived)
+    if (!result.ok) failed(archived ? tx.archiveFailed : tx.unarchiveFailed, result.error)
+    return result.ok
+  }
+}
+
 function useChangeThread() {
   const tx = useCopy(threadMenuCopy)
+  const archive = useArchiveThread()
   return (thread: ThreadSummary, action: ThreadMenuAction) => {
     switch (action) {
       case 'pin':
@@ -141,9 +151,7 @@ function useChangeThread() {
         return
       case 'archive':
       case 'unarchive':
-        void archiveThread(thread.id, action === 'archive').then((result) => {
-          if (!result.ok) failed(action === 'archive' ? tx.archiveFailed : tx.unarchiveFailed, result.error)
-        })
+        void archive(thread.id, action === 'archive')
         return
     }
   }
@@ -162,7 +170,8 @@ export function CurrentThreadMenu({
 }) {
   const tx = useCopy(conversationPaneCopy)
   const changeThread = useChangeThread()
-  const actions = threadMenuModel(thread, busyChildTitles(threads, thread.id)).flat()
+  const busy = useMemo(() => busyChildrenByParent(threads), [threads])
+  const actions = threadMenuModel(thread, busy.get(thread.id)).flat()
   const order: ThreadMenuAction[] = ['pin', 'unpin', 'rename', 'archive', 'unarchive']
   if (onNew) order.push('new-thread')
   return (
@@ -217,7 +226,7 @@ function ThreadMenuContent({ state, deps }: { state: ThreadMenuState; deps: Thre
   const access = useDraftAccess(projectId)
   if (!projectId) return null
   const groups = thread
-    ? threadMenuModel(thread, busyChildTitles(deps.threads, thread.id), {
+    ? threadMenuModel(thread, busyChildrenByParent(deps.threads).get(thread.id), {
         filtered: deps.filter === thread.projectId,
         canStart: !!access.grant,
         canUnseen: canMarkUnseen(thread),

@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const httpServerCopy = bilingual({
   zh: {
+    engineBusy: '项目正在使用中，请等会话或写入结束后再换工程。',
     badOrigin: '请求来源无效：仅接受工作台页面发出的请求',
     needsPairing: '需要配对',
     badViewGrant: '视图授权无效或已过期，请重新打开视图',
@@ -11,6 +12,7 @@ export const httpServerCopy = bilingual({
     noAgentTools: '没有给助手的工具',
   },
   en: {
+    engineBusy: 'Wait for active turns and writes to finish before switching video projects.',
     badOrigin: 'Invalid request origin: only requests from console pages are accepted',
     needsPairing: 'Pairing required',
     badViewGrant: 'View authorization is invalid or expired. Open the view again',

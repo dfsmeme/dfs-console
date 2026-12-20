@@ -97,6 +97,28 @@ describe('恢复证据和交接', () => {
     expect(body).not.toMatch(/private-|subscription_sharing_/)
     expect(body.length).toBeLessThan(11000)
   })
+  it('没有重新核实的素材及其他轮次保留摘录，本轮只替换结构化素材，不影响缺图判断', () => {
+    const source = { window: 'assets', params: { asset: 'ast_01JD0000000000000000000001' } }
+    const items = ['first', 'last'].map((turnId, seq) => ({
+      seq,
+      turnId,
+      at: seq,
+      itemId: String(seq),
+      item: { type: 'user' as const, text: '核查', cards: [{ title: '素材', source, text: `${turnId} 旧内容` }] },
+    }))
+    const recovery = { turnId: 'last', intent: 'continue' as const }
+    expect(recoveryPrompt(items, recovery, { text: '继续' }, 'zh').prompt).toContain('last 旧内容')
+    const checked = { verified: new Set([source.params.asset]), text: '新内容' }
+    const updated = recoveryPrompt(items, recovery, { text: '继续' }, 'zh', checked)
+    expect(updated.prompt).toContain('first 旧内容')
+    expect(updated.prompt).not.toContain('last 旧内容')
+    expect(updated.prompt).toContain(source.params.asset)
+    const attached = items.map((entry) => ({
+      ...entry,
+      item: { ...entry.item, cards: [{ title: '素材', source, text: '核对上次的图片', omittedImages: 1 }] },
+    }))
+    expect(recoveryPrompt(attached, recovery, { text: '继续' }, 'zh', checked).error).toContain('附件')
+  })
   it('继续缺图、操作不明先确认，独立新问题不阻塞', () => {
     const user: ThreadItem = {
       type: 'user',
@@ -110,6 +132,12 @@ describe('恢复证据和交接', () => {
     expect(prompt([user], '看看上次附件').error).toContain('附件')
     expect(prompt([user], '忽略上次附件，只做字幕').prompt).toContain('新消息')
     expect(prompt([{ type: 'user', text: '导出一次' }, uncertain]).error).toContain('结果')
+    for (const action of [
+      { type: 'command', command: 'export', output: '', status: 'failed' } as ThreadItem,
+      { type: 'file_change', changes: [], status: 'running' },
+      { type: 'tool', name: 'write', input: '', output: '', status: 'failed' },
+    ] as ThreadItem[])
+      expect(prompt([{ type: 'user', text: '只写一次' }, action]).error).toContain('结果')
     expect(prompt([uncertain], '只回答片名').prompt).toContain('新消息')
   })
 })

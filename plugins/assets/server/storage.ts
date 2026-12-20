@@ -1,3 +1,5 @@
+import { constants } from 'node:fs'
+import { access, copyFile, link, lstat, mkdir, realpath, statfs, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import {
   copyOf,
@@ -6,10 +8,89 @@ import {
   type PluginStorageTask,
   type StorageConfig,
 } from '@dfs/contracts'
+import { formatBytes } from '../shared/bytes.ts'
 import { storageCopy } from './copy/storage.ts'
+import { uploadsCopy } from './copy/uploads.ts'
+import { sha256File } from './hash.ts'
+import { fingerprint, sameContent } from './open-file.ts'
 
 export const STORAGE_MOVING = (): string => copyOf(storageCopy).moving
 export const STORAGE_WRITE = (): string => copyOf(storageCopy).write
+
+export async function freeBytes(dir: string): Promise<number | null> {
+  const info = await statfs(dir).catch(() => null)
+  if (info) return info.bavail * info.bsize
+  return dir === path.dirname(dir) ? null : freeBytes(path.dirname(dir))
+}
+
+export class PlacementError extends Error {
+  constructor(code?: string, copying?: number) {
+    const text = copyOf(storageCopy)
+    super(
+      code === 'ENOSPC'
+        ? copying
+          ? text.copySpace(formatBytes(copying))
+          : copyOf(uploadsCopy).diskFull
+        : code === 'EEXIST'
+          ? text.occupied
+          : text.unsupported,
+    )
+  }
+}
+
+function placementError(error: unknown) {
+  return error instanceof PlacementError ? error : new PlacementError((error as NodeJS.ErrnoException).code)
+}
+
+export async function checkDestination(dest: string) {
+  try {
+    const dir = path.dirname(dest)
+    for (const folder of [path.dirname(dir), dir]) {
+      await mkdir(folder, { recursive: true })
+      if ((await realpath(folder)) !== folder) throw new PlacementError()
+    }
+    await access(dir, constants.W_OK)
+    const taken = await lstat(dest).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+    if (taken) throw new PlacementError('EEXIST')
+  } catch (error) {
+    throw placementError(error)
+  }
+}
+
+export async function placeNewFile(temp: string, dest: string, hash: string, free = freeBytes) {
+  await checkDestination(dest)
+  try {
+    const before = await lstat(temp, { bigint: true })
+    if (!before.isFile() || before.nlink !== 1n || (await realpath(temp)) !== temp) throw new PlacementError()
+    try {
+      await link(temp, dest)
+      if (!sameContent(before, await lstat(dest, { bigint: true }))) throw new PlacementError()
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (!code || !['EOPNOTSUPP', 'ENOTSUP', 'EPERM', 'EXDEV', 'ENOSYS', 'EMLINK', 'EINVAL', 'EACCES'].includes(code))
+        throw error
+      const available = await free(path.dirname(dest))
+      if (available === null || available < Number(before.size)) throw new PlacementError('ENOSPC', Number(before.size))
+      await copyFile(temp, dest, constants.COPYFILE_EXCL)
+      const target = await lstat(dest, { bigint: true })
+      if (
+        !target.isFile() ||
+        target.nlink !== 1n ||
+        target.size !== before.size ||
+        (await realpath(dest)) !== dest ||
+        (await sha256File(dest)) !== hash ||
+        fingerprint(await lstat(dest, { bigint: true })) !== fingerprint(target)
+      )
+        throw new PlacementError()
+    }
+    await unlink(temp)
+  } catch (error) {
+    throw placementError(error)
+  }
+}
 
 export class StorageMovingError extends Error {
   constructor() {

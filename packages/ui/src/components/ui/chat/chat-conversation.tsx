@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { type ComponentProps, type ReactElement, type ReactNode, useEffect, useEffectEvent } from "react";
 import { cn } from "../../../lib/utils";
 import {
   ScrollAreaPrimitive,
@@ -14,8 +14,6 @@ export type ChatConversationProps = ComponentProps<"div"> & {
   label: string;
   jumpLabel: ReactNode;
   contentClassName?: string;
-  overlay?: ReactNode;
-  inactive?: boolean;
   /** "off" when the caller announces arrivals itself, e.g. so paged-in history isn't read out. */
   live?: "polite" | "off";
   /** dfs: false drops the edge fades, for columns whose background isn't the popover's. */
@@ -28,13 +26,22 @@ export function ChatConversation({
   jumpLabel,
   contentClassName,
   children,
-  overlay,
-  inactive = false,
   live,
   fade = true,
   className,
   ...props
 }: ChatConversationProps): ReactElement {
+  const { active, viewportRef } = scroll;
+  const onResize = useEffectEvent(scroll.onResize);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!active || !viewport) return;
+    const observer = new ResizeObserver(onResize);
+    observer.observe(viewport);
+    if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
+    return () => observer.disconnect();
+  }, [active, viewportRef]);
+
   return (
     <div
       data-slot="chat-conversation"
@@ -42,7 +49,6 @@ export function ChatConversation({
       {...props}
     >
       <ScrollAreaPrimitive.Root
-        inert={inactive}
         className={cn(
           "size-full min-h-0 touch-auto",
           fade &&
@@ -50,7 +56,7 @@ export function ChatConversation({
         )}
       >
         <ScrollAreaPrimitive.Viewport
-          ref={scroll.viewportRef}
+          ref={viewportRef}
           role="log"
           aria-label={label}
           aria-live={live}
@@ -67,24 +73,23 @@ export function ChatConversation({
             {children}
           </ScrollAreaPrimitive.Content>
         </ScrollAreaPrimitive.Viewport>
+        {/* dfs: Keep the viewport before a stable sibling as the scrollbar and jump button appear. */}
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center pb-3 empty:hidden",
+            fade && "bg-linear-to-t from-background from-45% to-transparent pt-8",
+          )}
+        >
+          {scroll.showJump && (
+            <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>
+              {jumpLabel}
+            </ChatJumpToLatestButton>
+          )}
+        </div>
         <ScrollBar orientation="vertical" />
         <ScrollBar orientation="horizontal" />
         <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
       </ScrollAreaPrimitive.Root>
-      {scroll.showJump && !inactive && (
-        // dfs: with fade, the jump button sits on a fade in the column's own background; without, it floats alone.
-        <div
-          className={cn(
-            "pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center pb-3",
-            fade && "bg-linear-to-t from-background from-45% to-transparent pt-8",
-          )}
-        >
-          <ChatJumpToLatestButton onClick={scroll.scrollToLatest}>
-            {jumpLabel}
-          </ChatJumpToLatestButton>
-        </div>
-      )}
-      {overlay}
     </div>
   );
 }

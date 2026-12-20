@@ -1,16 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, matchesGlob } from 'node:path'
 import { releaseOf } from '@dfs/updater/server-manifest'
 import { describe, expect, it } from 'vitest'
-import {
-  launchScript,
-  serverPackageName,
-  serverVersionInfo,
-  setupExeName,
-  windowsCommandScript,
-} from './server-package-plan.ts'
+import { launchScript, serverPackageName, setupExeName, windowsCommandScript } from './server-package-plan.ts'
 import {
   DESKTOP_APP_SHORTCUT,
   nsisScript,
@@ -109,38 +103,41 @@ describe('Windows 安装程序', () => {
   })
 
   it('安装目录跟 current 一样用版本加构建号，命令和启动器在中文路径下都能找到同版本的两次构建', () => {
-    const prefix = mkdtempSync(join(tmpdir(), '服务 安装-'))
+    const prefix = mkdtempSync(join(tmpdir(), '服务 #安装-'))
     try {
       const launcher = join(prefix, 'launcher', 'launch.cjs')
       mkdirSync(join(prefix, 'launcher'))
       writeFileSync(launcher, launchScript())
       for (const build of [BUILD, '20261217T010204Z.abcdef123456.dirty']) {
-        const info = serverVersionInfo({
-          version: '0.6.0',
-          build,
-          commit: 'abcdef123456',
-          builtAt: new Date(0),
-          node: 'v24.22.2',
-          edition: 'release',
-          platform: 'win32',
-        })
-        const name = serverPackageName(info.version, info.build)
+        const version = '0.6.0'
+        const name = serverPackageName(version, build)
         const packageDir = `/暂存 目录/${name}`
-        const text = script({ version: info.version, build, packageDir, outFile: setupExeName(name) })
+        const text = script({ version, build, packageDir, outFile: setupExeName(name) })
         expect(text).toContain(`OutFile "${name}-win32-x64-setup.exe"`)
-        const current = releaseOf(info.version, info.build)
+        const current = releaseOf(version, build)
         expect(text).toContain(`SetOutPath "$INSTDIR\\versions\\${current}"\n  File /r "${packageDir}/*"`)
         const dir = join(prefix, 'versions', current)
         const entry = join(dir, 'app', 'console', 'dist-release')
         mkdirSync(entry, { recursive: true })
-        writeFileSync(join(entry, 'launcher.js'), `export function runLauncher() { console.log("${build}") }`)
+        const code = build === BUILD ? 7 : undefined
+        writeFileSync(
+          join(entry, 'launcher.js'),
+          `
+          export function runLauncher({ prefix, argv }) {
+            console.log(JSON.stringify({ build: "${build}", prefix, argv }))
+            return ${code}
+          }`,
+        )
         writeFileSync(join(prefix, 'current'), `${current}\r\n`)
         const pointer = readFileSync(join(prefix, 'current'), 'utf8').trim()
         const cmd = windowsCommandScript().replaceAll('%ROOT%', '$INSTDIR').replaceAll('%CUR%', pointer)
         const paths = `"$INSTDIR\\versions\\${current}\\node\\node.exe" "$INSTDIR\\versions\\${current}\\app\\console\\dist-release\\service.js"`
         expect(text).toContain(`${paths} setup --prefix "$INSTDIR"`)
         expect(cmd).toContain(`${paths} %*`)
-        expect(execFileSync(process.execPath, [launcher], { encoding: 'utf8', env: { PATH: '' } }).trim()).toBe(build)
+        const argv = ['--trial', '试用 包.dfs-trial']
+        const result = spawnSync(process.execPath, [launcher, ...argv], { encoding: 'utf8', env: { PATH: '' } })
+        expect(result.status).toBe(code ?? 0)
+        expect(JSON.parse(result.stdout)).toEqual({ build, prefix, argv })
       }
     } finally {
       rmSync(prefix, { recursive: true, force: true })

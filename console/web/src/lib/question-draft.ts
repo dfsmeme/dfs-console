@@ -9,6 +9,18 @@ export interface QuestionDraft {
   note: string
 }
 
+export interface AnswerSheet {
+  drafts: QuestionDraft[]
+  current: number
+}
+
+export function retainAnswers(sheets: Map<string, AnswerSheet>, pending: readonly { approvalId: string }[] | null) {
+  if (!pending || !sheets.size) return sheets
+  const keep = new Set(pending.map((entry) => entry.approvalId))
+  const remaining = [...sheets].filter(([id]) => keep.has(id))
+  return remaining.length === sheets.size ? sheets : new Map(remaining)
+}
+
 export function emptyDrafts(questions: readonly Question[]): QuestionDraft[] {
   return questions.map(() => ({ picked: [], otherOn: false, other: '', note: '' }))
 }

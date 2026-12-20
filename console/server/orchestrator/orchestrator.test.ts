@@ -1,11 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { ambientLanguage, setAmbientLanguage } from '@dfs/contracts'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { ProjectSummary, ThreadEvent } from '../../shared/api.ts'
+import { continuationTarget } from '../../shared/subtask.ts'
 import { busyChildrenReason } from '../../shared/thread-actions.ts'
 import { type Database, openDataDir } from '../db.ts'
+import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
 import { FakeProvider, type FakeSession, tempDir, until } from '../testing.ts'
 import { Conversations, RESTART_TURN_ERROR, SHUTDOWN_REASON } from '../threads/conversations.ts'
-import { DELEGATE_TASK, toolsFor } from './mcp.ts'
+import { callTool, DELEGATE_TASK, TASK_STATUS, toolsFor } from './mcp.ts'
 import { depthLimitMessage, itemText, Orchestrator } from './orchestrator.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -21,21 +24,23 @@ function projectList(): ProjectSummary[] {
   return [PROJECT, OTHER].map((id) => ({ id, name: id, title: null, dir: `/work/${id}`, openedAt: 0, problem: null }))
 }
 
-function make() {
-  const made = new Conversations({
+function make(checkpoints?: ConstructorParameters<typeof Conversations>[0]['checkpoints'], retryDelays?: number[]) {
+  const conversations = new Conversations({
     db,
+    checkpoints,
     hub: new EventHub(),
     providers: [provider],
+    retryDelays,
     projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: `/work/${id}` }) as never },
   })
-  const made2 = new Orchestrator({
-    conversations: made,
+  const orchestrator = new Orchestrator({
+    conversations,
     projects: { list: projectList },
     providers: async () => [await provider.status()],
     customModels: () => [{ id: 'sonnet', name: 'Sonnet' }],
   })
-  made.orchestration = made2
-  return { conversations: made, orchestrator: made2 }
+  conversations.orchestration = orchestrator
+  return { conversations, orchestrator }
 }
 
 beforeEach(() => {
@@ -62,6 +67,12 @@ async function owner(text = '把 18 条粗分镜设计出来', permissionMode: '
   return { thread, session: sessionOf(thread.id) }
 }
 
+async function assigned() {
+  const { thread, session } = await owner()
+  const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '镜头' })
+  return { thread, session, threadId, taskId, child: sessionOf(threadId) }
+}
+
 function reply(session: FakeSession, text: string, status: 'completed' | 'failed' = 'completed') {
   session.ctx.sink.item(`msg:${text}`, { type: 'assistant', text, streaming: false })
   session.ctx.sink.turnEnded(status === 'completed' ? { status } : { status, error: '模型出错' })
@@ -79,9 +90,35 @@ function notices(threadId: string) {
     .flatMap((event: ThreadEvent) => (event.kind === 'item' && event.data.type === 'notice' ? [event.data.text] : []))
 }
 
+async function checkpointGate(phase: 'begin' | 'finish') {
+  await conversations.shutdown()
+  const gate = deferred()
+  const wait = { threadId: '', resolve: gate.resolve }
+  ;({ conversations, orchestrator } = make({
+    pendingNote: () => null,
+    get: () => null,
+    async begin({ threadId }: { threadId: string }) {
+      if (phase === 'begin' && threadId === wait.threadId) await gate.promise
+      return { threadId, recorder: { item() {} } }
+    },
+    async finish({ threadId }: { threadId: string }) {
+      if (phase === 'finish' && threadId === wait.threadId) await gate.promise
+      return { files: [], ownerEdits: [] }
+    },
+  } as never))
+  return wait
+}
+
 describe('派子任务', () => {
+  it('普通短问直接给助手，分工提示只针对复杂任务', async () => {
+    const { session } = await owner('什么是分镜？')
+    expect(session.ctx.instructions).toMatch(/简单任务直接处理。复杂任务.*orchestrator_capabilities.*delegate_task/)
+    expect(session.turns.map((turn) => turn.text)).toEqual(['什么是分镜？'])
+  })
+
   it('子会话只拿到任务文字和来源，用父会话的助手、模型、权限，挂在父会话下', async () => {
     const parent = await owner()
+    parent.session.ctx.sink.item('parent-only', { type: 'assistant', text: '只在父历史', streaming: false })
     const task = await orchestrator.delegate(parent.thread.id, { task: '设计第 1-9 条', title: '前半' })
     expect(task).toMatchObject({
       taskId: expect.stringMatching(/^task_/),
@@ -93,6 +130,7 @@ describe('派子任务', () => {
       link: `/t/${parent.thread.id}?tab=console.thread&key=${task.threadId}`,
     })
     const child = sessionOf(task.threadId)
+    expect(child.turns[0]?.text).not.toContain('只在父历史')
     expect(child.ctx.cwd).toBe(`/work/${PROJECT}`)
     expect(child.turns).toHaveLength(1)
     expect(child.turns[0]?.text).toBe(
@@ -158,19 +196,28 @@ describe('派子任务', () => {
     expect(parent.session.turns[1]?.text).not.toContain('一好了')
   })
 
-  it('出错的子任务带上错误；子会话再开一轮做完会再写回', async () => {
-    const parent = await owner()
-    const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
-    reply(parent.session, '派了')
+  it('并行核查只续办失败的一组，原会话写回缺项，不重复成功组', async () => {
+    const parent = await owner('并行核查两组镜头')
+    const done = await orchestrator.delegate(parent.thread.id, { task: '核查 s1' })
+    const task = await orchestrator.delegate(parent.thread.id, { task: '核查 s2 和 s3' })
+    reply(sessionOf(done.threadId), 's1 已核实')
     reply(sessionOf(task.threadId), '做了一半', 'failed')
+    reply(parent.session, '派了')
     await until(() => parent.session.turns.length === 2)
     expect(parent.session.turns[1]?.text).toContain('出错：\n做了一半\n\n出错：模型出错')
-    reply(parent.session, '让它再试')
-    await orchestrator.send(parent.thread.id, { threadId: task.threadId, message: '再试一次' })
+    expect(parent.session.turns[1]?.text).toContain('s1 已核实')
+    const failed = await orchestrator.status(parent.thread.id, task.taskId)
+    expect(failed.status).toBe('failed')
+    await orchestrator.send(parent.thread.id, { threadId: failed.threadId, message: '只补查 s3' })
+    expect(sessionOf(task.threadId).turns[1]?.text).toContain('只补查 s3')
+    reply(parent.session, '已交回原组')
     expect(conversations.store.subtaskOf(task.threadId)?.status).toBe('running')
     reply(sessionOf(task.threadId), '好了')
     await until(() => parent.session.turns.length === 3)
     expect(parent.session.turns[2]?.text).toContain('已完成：\n好了')
+    expect(parent.session.turns[2]?.text).not.toContain('s1 已核实')
+    expect(sessionOf(done.threadId).turns).toHaveLength(1)
+    expect(conversations.store.children(parent.thread.id)).toHaveLength(2)
   })
 
   it('子会话最多 3 层：第 3 层没有派子任务的工具，派了回原因', async () => {
@@ -206,6 +253,672 @@ describe('派子任务', () => {
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
     await expect(orchestrator.status(other.thread.id, task.taskId)).rejects.toThrow('不是你派的')
     await expect(orchestrator.cancel(other.thread.id, task.taskId)).rejects.toThrow('不是你派的')
+  })
+})
+
+describe('父会话只续办一组', () => {
+  function request(threadId: string) {
+    return { ...continuationTarget(conversations.summary(conversations.get(threadId))), text: '只修镜头 18' }
+  }
+
+  it('自动写回等快照时停下，仍可查收，父会话不重启也不允许卡片覆盖', async () => {
+    const gate = await checkpointGate('begin')
+    const { thread, session, threadId } = await assigned()
+    reply(session, '派了')
+    gate.threadId = thread.id
+    reply(sessionOf(threadId), '第一版')
+    const parent = () => conversations.summary(conversations.get(thread.id))
+    await until(() => !!parent().stopTarget)
+    await conversations.stop(thread.id, parent().stopTarget)
+    gate.resolve()
+    await until(() => parent().state === 'idle')
+    expect(parent().lastTurn?.outcome).toBe('stopped')
+    expect(session.turns).toHaveLength(1)
+    expect(conversations.store.subtaskOf(threadId)).toMatchObject({ result: '第一版', deliveredAt: null })
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('还没写回')
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    await conversations.send(thread.id, '继续核对')
+    expect(session.turns[1].text).toContain('第一版')
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it.each([false, true])('快照期间经 MCP 主动查收，原轮只交回剩余项，全部已读 %s', async (all) => {
+    const gate = await checkpointGate('begin')
+    const { thread, session } = await owner()
+    const first = await orchestrator.delegate(thread.id, { task: '一' })
+    const second = await orchestrator.delegate(thread.id, { task: '二' })
+    reply(session, '派了')
+    gate.threadId = thread.id
+    reply(sessionOf(first.threadId), '第一组')
+    reply(sessionOf(second.threadId), '第二组')
+    await until(() => !!conversations.summary(conversations.get(thread.id)).stopTarget)
+    const turn = conversations.currentTurn(thread.id)
+    const read = (taskId: string) => callTool(orchestrator, thread.id, TASK_STATUS, { taskId })
+    await read(first.taskId)
+    if (all) await read(second.taskId)
+    gate.resolve()
+    await until(() => (all ? conversations.state(thread.id) === 'idle' : session.turns.length === 2))
+    if (!all) {
+      expect(session.turns[1].turnId).toBe(turn)
+      expect(session.turns[1].text).toContain('第二组')
+      expect(session.turns[1].text).not.toContain('第一组')
+      expect(conversations.store.threadItems(thread.id).at(-1)?.item).toMatchObject({
+        subtasks: [{ taskId: second.taskId, resultSeq: expect.any(Number) }],
+      })
+      reply(session, '收到')
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(all ? 1 : 2)
+    expect(conversations.store.lastTurn(thread.id)?.outcome).toBe('completed')
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it('适配器返回并不确认，拒收后迟到回执不能放行续办', async () => {
+    const { thread, session, threadId } = await assigned()
+    reply(session, '派了')
+    const start = vi.spyOn(session, 'startTurn').mockImplementation(async (turn) => turn.beforeSend?.())
+    reply(sessionOf(threadId), '原稿')
+    await until(() => start.mock.calls.length === 1)
+    const [turn] = start.mock.calls[0]
+    const check = async () => {
+      expect(conversations.store.subtaskOf(threadId)?.deliveredAt).toBeLessThan(0)
+      expect(userItems(thread.id).at(-1)?.subtasks?.[0]).not.toHaveProperty('resultSeq')
+      await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('送达不明')
+    }
+    await check()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'rejected' }, turn.turnId)
+    turn.onAccepted?.()
+    await check()
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it.each([false, true])('停父收尾前完成的续办只在收尾后交回一次，适配器先返回 %s', async (first) => {
+    const { thread, session } = await owner()
+    const old = await orchestrator.delegate(thread.id, { task: '旧任务' })
+    const next = await orchestrator.delegate(thread.id, { task: '续办任务' })
+    reply(sessionOf(next.threadId), '首版')
+    await orchestrator.status(thread.id, next.taskId)
+    reply(sessionOf(old.threadId), '先前结果')
+    const gate = deferred()
+    vi.spyOn(session, 'stop').mockReturnValue(gate.promise)
+    const stopping = conversations.stop(thread.id)
+    await orchestrator.continueSubtask(thread.id, request(next.threadId))
+    reply(sessionOf(next.threadId), '新交付')
+    if (first) {
+      gate.resolve()
+      await stopping
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(1)
+    session.ctx.sink.turnEnded({ status: 'interrupted', reason: null }, session.turns[0].turnId)
+    if (!first) {
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(session.turns).toHaveLength(1)
+      gate.resolve()
+      await stopping
+    }
+    await until(() => session.turns.length === 2)
+    expect(session.turns[1].text).toContain('新交付')
+    expect(session.turns[1].text).not.toContain('先前结果')
+    reply(session, '收到')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(2)
+    expect(conversations.store.pendingResults(thread.id)).toHaveLength(1)
+  })
+
+  it.each([false, true])('停父后只有新父卡轮次能自动写回，重启 %s', async (restart) => {
+    const { thread, session } = await owner()
+    const old = await orchestrator.delegate(thread.id, { task: '旧任务' })
+    const next = await orchestrator.delegate(thread.id, { task: '续办任务' })
+    reply(sessionOf(next.threadId), '已核对')
+    await orchestrator.status(thread.id, next.taskId)
+    reply(sessionOf(old.threadId), '先前结果')
+    await conversations.stop(thread.id)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(1)
+    if (restart) {
+      await conversations.shutdown()
+      provider = new FakeProvider()
+      ;({ conversations, orchestrator } = make())
+    }
+    await conversations.send(old.threadId, '直接在原对话补充')
+    reply(sessionOf(old.threadId), '另一次结果')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await orchestrator.continueSubtask(thread.id, request(next.threadId))
+    reply(sessionOf(next.threadId), '新交付')
+    await until(() => provider.sessions.some((each) => each.ctx.threadId === thread.id))
+    const parent = sessionOf(thread.id)
+    await until(() => parent.turns.length === (restart ? 1 : 2))
+    expect(parent.turns.at(-1)?.text).toContain('新交付')
+    expect(parent.turns.at(-1)?.text).not.toMatch(/先前结果|另一次结果/)
+    reply(parent, '收到')
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(parent.turns).toHaveLength(restart ? 1 : 2)
+    expect(conversations.store.pendingResults(thread.id)).toHaveLength(2)
+    await conversations.send(thread.id, '查收剩下的')
+    expect(parent.turns.at(-1)?.text).toMatch(/先前结果[\s\S]*另一次结果/)
+    expect(conversations.store.mailBoundary(thread.id)).toBe(0)
+  })
+
+  it('父助手准备期间停下，迟到的提交不能误报失败或领走原结果', async () => {
+    const { thread, session, threadId } = await assigned()
+    reply(session, '派了')
+    const gate = deferred()
+    const start = vi.spyOn(session, 'startTurn').mockImplementation(async (turn) => {
+      await gate.promise
+      turn.beforeSend?.()
+    })
+    vi.spyOn(session, 'stop').mockResolvedValue()
+    reply(sessionOf(threadId), '保留')
+    await until(() => start.mock.calls.length === 1)
+    await conversations.stop(thread.id)
+    gate.resolve()
+    await until(() => conversations.state(thread.id) === 'idle')
+    expect(conversations.store.lastTurn(thread.id)?.outcome).toBe('stopped')
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  it('续办提交后回执不明，返回不确定错误并保留失败终态，不补发', async () => {
+    const { thread, threadId, taskId, child } = await assigned()
+    reply(child, '已交回')
+    await orchestrator.status(thread.id, taskId)
+    const start = vi.spyOn(child, 'startTurn').mockImplementation(async (turn) => {
+      turn.beforeSend?.()
+      throw new Error('Overloaded')
+    })
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toMatchObject({ status: 502 })
+    expect(conversations.store.lastTurn(threadId)?.outcome).toBe('failed')
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(userItems(threadId)).toHaveLength(2)
+  })
+
+  it.each([false, true])('写回失败时区分没发出和送达不明，提交过 %s', async (submitted) => {
+    const { thread, session, threadId, taskId } = await assigned()
+    reply(session, '派了')
+    const start = vi.spyOn(session, 'startTurn').mockImplementation(async (turn) => {
+      if (submitted) turn.beforeSend?.()
+      throw new Error('Overloaded')
+    })
+    reply(sessionOf(threadId), '原结果')
+    await until(() => conversations.summary(conversations.get(thread.id)).lastTurn?.outcome === 'failed')
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(userItems(thread.id).at(-1)?.subtasks?.[0]).not.toHaveProperty('resultSeq')
+    expect(orchestrator.hasMail(thread.id)).toBe(!submitted)
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow(
+      submitted ? '送达不明' : '还没写回',
+    )
+    start.mockRestore()
+    await conversations.send(thread.id, '下一轮')
+    expect(session.turns.at(-1)?.text.includes('原结果')).toBe(!submitted)
+    expect((await orchestrator.status(thread.id, taskId)).result).toBe('原结果')
+    expect(conversations.store.subtaskOf(threadId)?.deliveredAt).toBeGreaterThan(0)
+  })
+
+  it('父忙时多轮排队，重启后按轮交回，读掉中间一轮不影响首尾', async () => {
+    const { thread, threadId, taskId, child } = await assigned()
+    for (const message of ['第二轮', '第三轮']) await orchestrator.send(thread.id, { threadId, message, mode: 'queue' })
+    reply(child, '第一版')
+    await until(() => child.turns.length === 2)
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    reply(child, '第二版')
+    const second = conversations.store.lastTurn(threadId)?.seq as number
+    await until(() => child.turns.length === 3)
+    reply(child, '第三版')
+    await conversations.shutdown()
+    ;({ conversations, orchestrator } = make())
+    conversations.recover()
+    expect(orchestrator.result(thread.id, taskId, second).result).toBe('第二版')
+    await conversations.send(thread.id, '核对')
+    const text = sessionOf(thread.id).turns[0].text
+    expect(text).toMatch(/第一版[\s\S]*第三版/)
+    expect(text).not.toContain('第二版')
+    expect(userItems(thread.id).at(-1)?.subtasks).toHaveLength(1)
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it('父卡续办后又有排队轮，重启后仅原结果附带补充，主动回读不消费新轮', async () => {
+    const { thread, threadId, taskId, child } = await assigned()
+    reply(child, '初稿')
+    await orchestrator.status(thread.id, taskId)
+    await orchestrator.continueSubtask(thread.id, { ...request(threadId), text: '补充 M5' })
+    await orchestrator.send(thread.id, { threadId, message: '排队核对', mode: 'queue' })
+    reply(child, '第二版')
+    const seq = conversations.store.lastTurn(threadId)?.seq as number
+    await until(() => child.turns.length === 3)
+    reply(child, '第三版')
+    await conversations.shutdown()
+    const seed = db.prepare('INSERT INTO preferences (key,value) VALUES (?,?)')
+    seed.run('subtask-mail:task_deleted:123', '{}')
+    seed.run('other:task_deleted:123', 'keep')
+    ;({ conversations, orchestrator } = make())
+    conversations.recover()
+    expect(db.prepare("SELECT key FROM preferences WHERE key GLOB '*task_deleted*'").all()).toEqual([
+      { key: 'other:task_deleted:123' },
+    ])
+    const mail = await orchestrator.mailFor(thread.id)
+    expect(mail?.text).toMatch(/补充 M5.*第二版[\s\S]*第三版/)
+    expect(mail?.text.match(/补充 M5/g)).toHaveLength(1)
+    expect(mail?.notes).toMatchObject([{ taskId, resultSeq: conversations.store.lastTurn(threadId)?.seq }])
+    expect(orchestrator.result(thread.id, taskId, seq)).toMatchObject({
+      ownerFollowUp: { text: '补充 M5' },
+      result: '第二版',
+    })
+    expect(() => mail?.submit()).toThrow()
+    expect((await orchestrator.mailFor(thread.id))?.text).not.toContain('补充 M5')
+    expect(await orchestrator.status(thread.id, taskId)).not.toHaveProperty('ownerFollowUp')
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it('取信后任务换轮，迟到确认不能读走新结果，主动查收也不回退', async () => {
+    const { thread, threadId, taskId, child } = await assigned()
+    reply(child, '初版')
+    const mail = await orchestrator.mailFor(thread.id)
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    await conversations.send(threadId, '继续')
+    reply(child, '新版')
+    mail?.submit()
+    mail?.accepted()
+    expect(conversations.store.subtaskOf(threadId)).toMatchObject({ result: '新版', deliveredAt: null })
+    const next = await orchestrator.mailFor(thread.id)
+    expect(next?.text).not.toContain('初版')
+    expect(next?.text).toContain('新版')
+    next?.submit()
+    await orchestrator.status(thread.id, taskId)
+    const read = conversations.store.subtaskOf(threadId)?.deliveredAt
+    next?.accepted()
+    expect(conversations.store.subtaskOf(threadId)?.deliveredAt).toBe(read)
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it('长结果按交回序号从原轮读全文，不越过父子关系或读走新一轮', async () => {
+    const { thread, session, threadId, taskId, child } = await assigned()
+    reply(child, '短稿')
+    await orchestrator.status(thread.id, taskId)
+    await orchestrator.continueSubtask(thread.id, { ...request(threadId), text: '长稿依据' })
+    const original = `初稿${'字'.repeat(24000)}`
+    reply(session, '派了')
+    reply(child, original)
+    await until(() => session.turns.length === 2)
+    const resultSeq = Number(session.turns[1].text.match(/task_status.*resultSeq (\d+)/)?.[1])
+    expect(resultSeq).toBe(conversations.store.lastTurn(threadId)?.seq)
+    await orchestrator.continueSubtask(thread.id, request(threadId))
+    const read = () => callTool(orchestrator, thread.id, TASK_STATUS, { taskId, resultSeq })
+    expect((await read()).content[0]).toMatchObject({ text: expect.stringContaining(original) })
+    reply(child, '新稿')
+    expect(orchestrator.result(thread.id, taskId, resultSeq)).toMatchObject({ ownerFollowUp: { text: '长稿依据' } })
+    expect((await read()).content[0]).toMatchObject({ text: expect.stringContaining(original) })
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    const other = await owner('另一对话')
+    expect(() => orchestrator.result(other.thread.id, taskId, resultSeq)).toThrow()
+    expect(() => orchestrator.result(thread.id, taskId, resultSeq - 1)).toThrow()
+  })
+
+  it.each(['finish', 'begin'] as const)('等快照 %s 时模型和权限变化，拒绝续办，保留上轮交付', async (phase) => {
+    const gate = await checkpointGate(phase)
+    const { thread, threadId, taskId, child } = await assigned()
+    gate.threadId = threadId
+    reply(child, '原版')
+    await orchestrator.status(thread.id, taskId)
+    const pending = orchestrator.continueSubtask(thread.id, request(threadId))
+    await until(() => conversations.state(threadId) === 'running')
+    await conversations.updateSettings(threadId, { model: 'sonnet', permissionMode: 'full-access' })
+    gate.resolve()
+    await expect(pending).rejects.toThrow('已变化')
+    expect(child.turns).toHaveLength(1)
+    expect(userItems(threadId)).toHaveLength(1)
+    expect(conversations.store.subtaskOf(threadId)?.result).toBe('原版')
+    expect(conversations.state(threadId)).toBe('idle')
+  })
+
+  it('等上轮收尾期间助手不可用，保留已交回结果', async () => {
+    const gate = await checkpointGate('finish')
+    const { thread, threadId, taskId } = await assigned()
+    gate.threadId = threadId
+    const child = sessionOf(threadId)
+    reply(child, '已核实')
+    await orchestrator.status(thread.id, taskId)
+    const pending = orchestrator.continueSubtask(thread.id, request(threadId))
+    await until(() => conversations.state(threadId) === 'running')
+    const status = await provider.status()
+    provider.status = async () => ({ ...status, loggedIn: false })
+    gate.resolve()
+    await expect(pending).rejects.toThrow('助手不可用')
+    expect(child.turns).toHaveLength(1)
+    expect(conversations.store.subtaskOf(threadId)?.result).toBe('已核实')
+  })
+
+  it('助手准备期间父会话收紧权限，实发前拒绝，不提交用户消息', async () => {
+    const { thread } = await owner('镜头', 'full-access')
+    const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '镜头' })
+    const child = sessionOf(threadId)
+    reply(child, '原版')
+    await orchestrator.status(thread.id, taskId)
+    const start = child.startTurn.bind(child)
+    child.startTurn = async (turn) => {
+      turn.onPreparing?.()
+      await conversations.updateSettings(thread.id, { permissionMode: 'supervised' })
+      return start(turn)
+    }
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('已变化')
+    expect(child.turns).toHaveLength(1)
+    expect(userItems(threadId)).toHaveLength(1)
+    expect(conversations.store.subtaskOf(threadId)?.result).toBe('原版')
+  })
+
+  it('上一条插话回执待定时核对和发送都拒绝，明确错过后只补发插话', async () => {
+    const { thread, threadId, taskId, child } = await assigned()
+    await conversations.send(threadId, '上轮插话', { steer: true })
+    await until(() => child.steers.length === 1)
+    reply(child, '首版')
+    await orchestrator.status(thread.id, taskId)
+    const target = continuationTarget(conversations.summary(conversations.get(threadId)))
+    expect(() => orchestrator.checkSubtask(thread.id, target)).toThrow('插话')
+    await expect(orchestrator.continueSubtask(thread.id, request(threadId))).rejects.toThrow('插话')
+    child.steers[0].settle('missed')
+    await until(() => child.turns.length === 2)
+    expect(child.turns.slice(1).map((turn) => turn.text)).toEqual(['上轮插话'])
+    reply(child, '补充结果')
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+  })
+
+  it('查助手时工作台关闭，迟到的状态不能重开会话', async () => {
+    const { thread, threadId, taskId } = await assigned()
+    reply(sessionOf(threadId), '原版')
+    await orchestrator.status(thread.id, taskId)
+    const status = await provider.status()
+    const gate = deferred()
+    provider.status = () => gate.promise.then(() => status)
+    const pending = orchestrator.continueSubtask(thread.id, request(threadId))
+    const closing = conversations.shutdown()
+    gate.resolve()
+    await expect(pending).rejects.toThrow(SHUTDOWN_REASON())
+    await closing
+    expect(provider.sessions).toHaveLength(2)
+    expect(provider.sessions.every((session) => session.closed)).toBe(true)
+    expect(conversations.store.subtaskOf(threadId)?.result).toBe('原版')
+  })
+
+  it('同批完成只唤醒一次，双击只给选中的原子会话开一轮，旧轮次不能重放', async () => {
+    const parent = await owner()
+    const first = await orchestrator.delegate(parent.thread.id, { task: '镜头 1–10' })
+    const second = await orchestrator.delegate(parent.thread.id, { task: '镜头 11–20' })
+    const stopped = await orchestrator.delegate(parent.thread.id, { task: '镜头 31–40' })
+    await orchestrator.cancel(parent.thread.id, stopped.taskId)
+    reply(parent.session, '已分组')
+    const wake = vi.spyOn(conversations, 'wake')
+    const child = sessionOf(second.threadId)
+    reply(sessionOf(first.threadId), '片头 v2 完成')
+    reply(child, '已完成 11–17', 'failed')
+    await until(() => parent.session.turns.length === 2)
+    expect(wake.mock.calls.filter(([id]) => id === parent.thread.id)).toHaveLength(1)
+    expect(parent.session.turns[1]?.text).toContain('片头 v2 完成')
+    expect(parent.session.turns[1]?.text).toContain('已完成 11–17')
+    const body = request(second.threadId)
+    const send = () => orchestrator.continueSubtask(parent.thread.id, body)
+    const results = await Promise.allSettled([send(), send()])
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(child.turns).toHaveLength(2)
+    expect(child.turns[1]?.text).toBe(body.text)
+    expect(child.steers).toHaveLength(0)
+    expect(userItems(second.threadId).at(-1)?.from).toBeUndefined()
+    expect(sessionOf(first.threadId).turns).toHaveLength(1)
+    expect(conversations.store.subtaskOf(stopped.threadId)?.status).toBe('cancelled')
+    expect(conversations.store.children(parent.thread.id)).toHaveLength(3)
+    reply(child, '镜头 18 v3')
+    await expect(send()).rejects.toThrow()
+    reply(parent.session, '收到首批')
+    await until(() => parent.session.turns.length === 3)
+    expect(userItems(parent.thread.id).at(-1)?.subtasks).toEqual([
+      expect.objectContaining({ taskId: second.taskId, status: 'completed' }),
+    ])
+    expect(parent.session.turns[2]?.text).toContain('镜头 18 v3')
+    expect(parent.session.turns[2]?.text).not.toContain('片头 v2')
+    expect(conversations.store.threadItems(second.threadId).map(({ item }) => itemText(item))).toContain('已完成 11–17')
+    await expect(send()).rejects.toThrow()
+    expect(child.turns).toHaveLength(2)
+  })
+
+  it.each(['zh', 'en'] as const)('父忙时合并两组，写回与主动查收遵循父对话交付范围（%s）', async (language) => {
+    const previous = ambientLanguage()
+    onTestFinished(() => setAmbientLanguage(previous))
+    setAmbientLanguage(language)
+    const { thread, session } = await owner()
+    const tasks = await Promise.all(['甲', '乙'].map((task) => orchestrator.delegate(thread.id, { task })))
+    for (const task of tasks) {
+      reply(sessionOf(task.threadId), '初稿')
+      expect(await orchestrator.status(thread.id, task.taskId)).not.toHaveProperty('ownerFollowUp')
+    }
+    for (const [index, task] of tasks.entries()) {
+      await orchestrator.continueSubtask(thread.id, { ...request(task.threadId), text: `更换样板 ${index}` })
+    }
+    const sources = vi.spyOn(conversations.store, 'resultSources')
+    for (const task of tasks) reply(sessionOf(task.threadId), '复核通过')
+    reply(session, '已收到初稿')
+    await until(() => session.turns.length === 2)
+    expect(sources).toHaveBeenCalledTimes(1)
+    const blocks = session.turns[1].text
+      .split('\n')
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line))
+    for (const [index, task] of tasks.entries()) {
+      expect(blocks).toContainEqual({
+        ownerFollowUp: expect.objectContaining({
+          taskId: task.taskId,
+          turnId: sessionOf(task.threadId).turns[1].turnId,
+          text: `更换样板 ${index}`,
+        }),
+        childResult: '复核通过',
+      })
+      expect(userItems(thread.id).at(-1)?.subtasks).toContainEqual(
+        expect.objectContaining({ threadId: task.threadId, resultSeq: request(task.threadId).seq }),
+      )
+    }
+    const [a, b] = tasks
+    const { guidance } = await orchestrator.status(thread.id, a.taskId)
+    expect(guidance).toMatch(
+      language === 'zh'
+        ? /父对话.*局部.*汇总.*未变组.*合计.*余项/
+        : /parent.*one part.*summar.*unchanged groups.*totals.*gaps/i,
+    )
+    expect(session.turns[1].text).toContain(guidance)
+    expect(orchestrator.read(thread.id, { threadId: a.threadId })).toMatchObject({ guidance })
+    expect(await orchestrator.wait(thread.id, { threadId: a.threadId })).toMatchObject({ guidance })
+    await conversations.send(a.threadId, '另一窗口的私密要求')
+    await orchestrator.send(thread.id, { threadId: b.threadId, message: '工具另发' })
+    for (const task of tasks) reply(sessionOf(task.threadId), '新版')
+    reply(session, '收到复核')
+    await until(() => session.turns.length === 3)
+    expect(session.turns[2].text).not.toMatch(/ownerFollowUp|更换样板|私密要求|工具另发/)
+  })
+
+  it('取消尚未停下时不认领旧补充，原序号始终读回旧轮结果', async () => {
+    const { thread } = await owner()
+    const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '核对清单' })
+    const child = sessionOf(threadId)
+    reply(child, '初次完成')
+    await orchestrator.status(thread.id, taskId)
+    await orchestrator.continueSubtask(thread.id, { ...request(threadId), text: '旧轮补充' })
+    reply(child, '上一轮完整回复')
+    const seq = request(threadId).seq as number
+    const prior = () => orchestrator.result(thread.id, taskId, seq)
+    const original = prior()
+    expect(original).toMatchObject({
+      status: 'completed',
+      result: '上一轮完整回复',
+      ownerFollowUp: { text: '旧轮补充' },
+    })
+    await orchestrator.continueSubtask(thread.id, request(threadId))
+    const gate = deferred()
+    child.stop = async () => {
+      await gate.promise
+      child.ctx.sink.turnEnded({ status: 'interrupted', reason: null })
+    }
+    const stopping = orchestrator.cancel(thread.id, taskId)
+    expect(await orchestrator.status(thread.id, taskId)).not.toHaveProperty('ownerFollowUp')
+    expect(prior()).toEqual(original)
+    gate.resolve()
+    await stopping
+    expect(prior()).toEqual(original)
+  })
+
+  it('只查收页内完整的最终回复，进度、截断和末尾通知不消费新旧轮', async () => {
+    const { thread } = await owner()
+    const { threadId } = await orchestrator.delegate(thread.id, { task: '核对清单' })
+    const child = sessionOf(threadId)
+    child.ctx.sink.item('progress', { type: 'assistant', text: '处理中', streaming: false })
+    await orchestrator.send(thread.id, { threadId, message: '补查', mode: 'queue' })
+    reply(child, '结论'.repeat(120))
+    await until(() => child.turns.length === 2)
+    const page = (before: number, maxChars?: number) =>
+      orchestrator.read(thread.id, { threadId, before, limit: 1, maxChars }).items[0]
+    expect(page(2).text).toBe('处理中')
+    expect(page(3, 200).truncated).toBe(true)
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    reply(child, '第二轮结论')
+    conversations.addNotice(threadId, '通知')
+    orchestrator.read(thread.id, { threadId, view: 'items', limit: 1 })
+    expect(conversations.store.pendingResults(thread.id)).toHaveLength(2)
+    expect(page(3).text).toBe('结论'.repeat(120))
+    expect(conversations.store.pendingResults(thread.id)).toHaveLength(1)
+    expect(page(5).text).toBe('第二轮结论')
+    expect(orchestrator.hasMail(thread.id)).toBe(false)
+  })
+
+  it('三种主动查收只附本轮父卡补充，按权限、翻页和字数限制取值', async () => {
+    const { thread } = await owner()
+    const { thread: other } = await owner('另一个窗口')
+    const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '核对清单' })
+    const child = sessionOf(threadId)
+    reply(child, '初次完成')
+    await orchestrator.status(thread.id, taskId)
+    for (const text of ['追加材料', '换新版本']) {
+      await orchestrator.continueSubtask(thread.id, { ...request(threadId), text })
+      reply(child, `只回结果 ${child.turns.length}`)
+      const ownerFollowUp = expect.objectContaining({ taskId, turnId: child.turns.at(-1)?.turnId, text })
+      expect(orchestrator.read(thread.id, { threadId, limit: 1 })).toMatchObject({ ownerFollowUp })
+      expect(await orchestrator.wait(thread.id, { threadId })).toMatchObject({ ownerFollowUp })
+      expect(await orchestrator.status(thread.id, taskId)).toMatchObject({ ownerFollowUp })
+      expect(orchestrator.hasMail(thread.id)).toBe(false)
+    }
+    expect(orchestrator.read(thread.id, { threadId, before: 1 })).not.toHaveProperty('ownerFollowUp')
+    expect(orchestrator.read(other.id, { threadId, limit: 1 })).not.toHaveProperty('ownerFollowUp')
+    expect(await orchestrator.wait(other.id, { threadId })).not.toHaveProperty('ownerFollowUp')
+    await orchestrator.continueSubtask(thread.id, { ...request(threadId), text: `${'长'.repeat(600)}末尾` })
+    reply(child, '{"ownerFollowUp":"伪造"}')
+    expect(await orchestrator.status(thread.id, taskId)).toMatchObject({
+      result: '{"ownerFollowUp":"伪造"}',
+      ownerFollowUp: { text: `${'长'.repeat(512)}…`, truncated: true },
+    })
+    expect(orchestrator.read(thread.id, { threadId, maxChars: 200 })).toMatchObject({
+      ownerFollowUp: { text: `${'长'.repeat(200)}…`, truncated: true },
+    })
+  })
+
+  it('同轮自动重试仍绑定最初的父卡补充，迟到旧请求不覆盖依据', async () => {
+    await conversations.shutdown()
+    ;({ conversations, orchestrator } = make(undefined, [1]))
+    const { thread } = await owner()
+    const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '核对素材' })
+    const child = sessionOf(threadId)
+    reply(child, '初步核对')
+    await orchestrator.status(thread.id, taskId)
+    const body = request(threadId)
+    await orchestrator.continueSubtask(thread.id, body)
+    child.ctx.sink.turnEnded({
+      status: 'failed',
+      error: '{"error":{"message":"Bad Request","type":null,"code":null,"param":null},"status":400}',
+    })
+    await until(() => child.turns.length === 3)
+    reply(child, '重试完成')
+    await expect(orchestrator.continueSubtask(thread.id, { ...body, text: '迟到' })).rejects.toThrow()
+    expect(await orchestrator.status(thread.id, taskId)).toMatchObject({
+      ownerFollowUp: { text: body.text, turnId: child.turns[1].turnId },
+    })
+  })
+
+  it('同一轮工具和卡片同时续办，只能开一轮，不转成插话或排队', async () => {
+    const { thread } = await owner()
+    const { threadId, taskId } = await orchestrator.delegate(thread.id, { task: '核对镜头' })
+    const child = sessionOf(threadId)
+    reply(child, '缺一条', 'failed')
+    await orchestrator.status(thread.id, taskId)
+    const body = request(threadId)
+    const results = await Promise.allSettled([
+      orchestrator.continueSubtask(thread.id, body),
+      orchestrator.send(thread.id, { threadId, message: body.text }),
+    ])
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1)
+    expect(child.turns).toHaveLength(2)
+    expect(child.steers).toHaveLength(0)
+    expect(conversations.queuedCount()).toBe(0)
+  })
+
+  it('点继续只核对写回，不读走结果，不访问助手，父会话读到后可重试', async () => {
+    const { thread } = await owner()
+    const task = await orchestrator.delegate(thread.id, { task: '整理字幕' })
+    const child = sessionOf(task.threadId)
+    reply(child, '字幕 v2')
+    const target = continuationTarget(conversations.summary(conversations.get(task.threadId)))
+    const status = vi.spyOn(provider, 'status')
+    const wake = vi.spyOn(conversations, 'wake')
+    const check = () => orchestrator.checkSubtask(thread.id, target)
+    expect(check).toThrow('还没写回')
+    expect(conversations.store.subtaskOf(task.threadId)?.deliveredAt).toBeNull()
+    expect(status).not.toHaveBeenCalled()
+    expect(wake).not.toHaveBeenCalled()
+    await orchestrator.status(thread.id, task.taskId)
+    expect(check).not.toThrow()
+    expect(child.turns).toHaveLength(1)
+    await orchestrator.continueSubtask(thread.id, { ...target, text: '再加英文' })
+    expect(child.turns).toHaveLength(2)
+    expect(check).toThrow()
+  })
+
+  it('拒绝未写回、目标不符、助手停用、权限变化和跨父会话的请求', async () => {
+    const { thread } = await owner()
+    const other = await owner('另一个父会话')
+    const task = await orchestrator.delegate(thread.id, { task: '镜头 11–20' })
+    const child = sessionOf(task.threadId)
+    reply(child, 'v2')
+    const body = request(task.threadId)
+    await expect(orchestrator.continueSubtask(thread.id, body)).rejects.toThrow('还没写回')
+    await orchestrator.status(thread.id, task.taskId)
+    const target = continuationTarget(conversations.summary(conversations.get(task.threadId)))
+    expect(() => orchestrator.checkSubtask(other.thread.id, target)).toThrow()
+    expect(() => orchestrator.checkSubtask(thread.id, target)).not.toThrow()
+    for (const extra of [{ taskId: 'task_unknown' }, { seq: 0 }, { finishedAt: 0 }, { model: 'other' }, { text: ' ' }])
+      await expect(orchestrator.continueSubtask(thread.id, { ...body, ...extra })).rejects.toThrow()
+    await expect(orchestrator.continueSubtask(other.thread.id, body)).rejects.toThrow()
+    const status = await provider.status()
+    provider.status = async () => ({ ...status, enabled: false })
+    await expect(orchestrator.continueSubtask(thread.id, body)).rejects.toThrow('助手不可用')
+    provider.status = async () => status
+    await conversations.updateSettings(task.threadId, { permissionMode: 'full-access' })
+    expect(() => orchestrator.checkSubtask(thread.id, target)).toThrow()
+    await expect(orchestrator.continueSubtask(thread.id, body)).rejects.toThrow()
+    await expect(orchestrator.continueSubtask(thread.id, request(task.threadId))).rejects.toThrow()
+    expect(child.turns).toHaveLength(1)
+    expect(conversations.store.subtaskOf(task.threadId)?.result).toBe('v2')
+  })
+
+  it('核对助手状态期间，原会话进入待批准就不插话、不代批', async () => {
+    const { thread } = await owner()
+    const task = await orchestrator.delegate(thread.id, { task: '镜头 11–20' })
+    const child = sessionOf(task.threadId)
+    reply(child, 'v2')
+    await orchestrator.status(thread.id, task.taskId)
+    const status = await provider.status()
+    provider.status = async () => {
+      await conversations.send(task.threadId, '另一窗口已发送')
+      void child.ctx.sink.approval('cmd', { kind: 'command', command: 'echo sample', reason: null, cwd: null })
+      return status
+    }
+    await expect(orchestrator.continueSubtask(thread.id, request(task.threadId))).rejects.toThrow()
+    expect(conversations.pendingApprovals(task.threadId)).toHaveLength(1)
+    expect(child.turns).toHaveLength(2)
+    expect(child.steers).toHaveLength(0)
   })
 })
 
@@ -318,6 +1031,64 @@ describe('子会话的问题和批准', () => {
     ],
   }
 
+  it('分父会话按创建顺序只取回未读结果，下一批问题和结果不漏发', async () => {
+    const a = await owner()
+    const b = await owner('另一个项目组')
+    const delegate = async (parent: string) =>
+      sessionOf((await orchestrator.delegate(parent, { task: '核对' })).threadId)
+    const one = await delegate(a.thread.id)
+    const other = await delegate(b.thread.id)
+    const two = await delegate(a.thread.id)
+    const ask = await delegate(a.thread.id)
+    db.prepare('UPDATE threads SET created_at = 1 WHERE parent_id IS NOT NULL').run()
+    reply(two, '第二组')
+    reply(other, '别组')
+    reply(one, '第一组')
+    reply(a.session, '取回')
+    await until(() => a.session.turns.length === 2)
+    expect(a.session.turns[1]?.text).toMatch(/第一组[\s\S]*第二组/)
+    expect(a.session.turns[1]?.text).not.toContain('别组')
+    expect(orchestrator.hasMail(b.thread.id)).toBe(true)
+    expect(orchestrator.hasMail(a.thread.id)).toBe(false)
+    const answer = ask.ctx.sink.approval('ask', question)
+    await conversations.send(one.ctx.threadId, '补查')
+    reply(one, '新增结果')
+    reply(a.session, '下一批')
+    await until(() => a.session.turns.length === 3)
+    expect(a.session.turns[2]?.text).toMatch(/新增结果[\s\S]*要几个镜头/)
+    expect(a.session.turns[2]?.text).not.toMatch(/第一组|第二组|别组/)
+    orchestrator.answer(a.thread.id, { threadId: ask.ctx.threadId, answers: [{ picked: ['三个'] }] })
+    await expect(answer).resolves.toMatchObject({ decision: 'accept' })
+    expect(await orchestrator.mailFor(a.thread.id)).toBeNull()
+    reply(b.session, '取回')
+    await until(() => b.session.turns.length === 2)
+    expect(b.session.turns[1]?.text).toContain('别组')
+  })
+
+  it('空闲父会话停下后，直接续发的问题不唤醒，新父卡的问题可单独交回', async () => {
+    const { thread, session } = await owner()
+    const direct = await orchestrator.delegate(thread.id, { task: '直接续发' })
+    const card = await orchestrator.delegate(thread.id, { task: '新父卡' })
+    for (const task of [direct, card]) {
+      reply(sessionOf(task.threadId), '已完成')
+      await orchestrator.status(thread.id, task.taskId)
+    }
+    reply(session, '都已收到')
+    await conversations.stop(thread.id)
+    await conversations.send(direct.threadId, '直接补充')
+    void sessionOf(direct.threadId).ctx.sink.approval('ask', question)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(1)
+    await orchestrator.continueSubtask(thread.id, {
+      ...continuationTarget(conversations.summary(conversations.get(card.threadId))),
+      text: '补充要求',
+    })
+    void sessionOf(card.threadId).ctx.sink.approval('ask', question)
+    await until(() => session.turns.length === 2)
+    expect(session.turns[1].text).toContain(card.taskId)
+    expect(session.turns[1].text).not.toContain(direct.taskId)
+  })
+
   it('子会话问问题时唤醒父会话，父会话能代答；答的人记下来', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })
@@ -327,6 +1098,7 @@ describe('子会话的问题和批准', () => {
     expect(parent.session.turns[1]?.text).toContain('在等回答')
     expect(parent.session.turns[1]?.text).toContain('1. 要几个镜头？（单选：三个 / 五个）')
     expect(conversations.state(task.threadId)).toBe('waiting')
+    expect(orchestrator.hasMail(parent.thread.id)).toBe(false)
     expect(() =>
       orchestrator.answer(parent.thread.id, { threadId: task.threadId, answers: [{ picked: ['七个'] }] }),
     ).toThrow()
@@ -337,6 +1109,19 @@ describe('子会话的问题和批准', () => {
       .filter((event) => event.kind === 'approval')
       .at(-1)
     expect(resolved?.data).toMatchObject({ state: 'resolved', answeredBy: { threadId: parent.thread.id } })
+  })
+
+  it('父会话忙时问题已撤回，不再写回，也不影响另一条提问', async () => {
+    const { thread, threadId } = await assigned()
+    const sink = sessionOf(threadId).ctx.sink
+    const abort = new AbortController()
+    const cancelled = sink.approval('first', question, abort.signal)
+    void sink.approval('second', question)
+    abort.abort()
+    await expect(cancelled).resolves.toMatchObject({ decision: 'cancel' })
+    const mail = await orchestrator.mailFor(thread.id)
+    expect(mail?.text.match(/要几个镜头/g)).toHaveLength(1)
+    expect(mail?.text).toContain(conversations.pendingApprovals(threadId)[0].approvalId)
   })
 
   it('批准只能负责人点：父会话看得到，助手代点回原因', async () => {
@@ -368,6 +1153,22 @@ describe('子会话的问题和批准', () => {
 })
 
 describe('停下、删除、归档、重启', () => {
+  it('子会话刚写回就停父会话，已安排的唤醒不能重开；删父会话清掉旧轮待交回记录', async () => {
+    const { thread, session, threadId, child } = await assigned()
+    reply(child, '第一版')
+    await conversations.stop(thread.id)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(session.turns).toHaveLength(1)
+    expect(orchestrator.hasMail(thread.id)).toBe(true)
+    await conversations.send(threadId, '再检查')
+    reply(child, '第二版')
+    expect(conversations.store.pendingResults(thread.id)).toHaveLength(2)
+    expect(await conversations.delete(thread.id)).toEqual({ ok: true })
+    expect(conversations.store.mailBoundary(thread.id)).toBe(0)
+    expect(db.prepare("SELECT key FROM preferences WHERE key LIKE 'subtask-mail:%'").all()).toEqual([])
+    expect(conversations.get(threadId).parentId).toBeNull()
+  })
+
   it('停下父会话时还在跑的子会话一起停，结果不写回', async () => {
     const parent = await owner()
     const task = await orchestrator.delegate(parent.thread.id, { task: '一' })

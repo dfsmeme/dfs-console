@@ -81,12 +81,28 @@ describe('委托目标的可发状态', () => {
     expect(authorizedStamp(request, request, 'old')).toBe('old')
     row.generation++
     const stale = alignInspection(request, choice, current())
-    expect(stale.stale).toBe(true)
+    expect(stale).not.toBe(request)
+    expect(stale.grant).toEqual(current())
     expect(authorizedStamp(stale, request, 'old')).toBeNull()
-    const explicit = alignInspection(stale, { ...choice }, current())
+    const explicit = alignInspection(stale, choice, current())
     expect(authorizedStamp(explicit, request, 'old')).toBeNull()
     expect(authorizedStamp(explicit, explicit, null)).toBeNull()
     expect(authorizedStamp(explicit, explicit, 'new')).toBe('new')
+  })
+  it('同一授权下项目或助手换版时重新核对，忽略旧答复和其他助手的变化', () => {
+    const { view, current, request, row } = setup()
+    const issue = { plugin: 'shotlist' as const, caller: 1, host: 2 }
+    const agent = { peerId: choice.agent, grant: choice.grant, pluginIssues: [] as (typeof issue)[] }
+    view.agents = [agent, { peerId: 'other', grant: 'other', pluginIssues: [issue] }]
+    expect(alignInspection(request, choice, current())).toBe(request)
+    row.pluginIssues = [issue]
+    const changed = alignInspection(request, choice, current())
+    expect(authorizedStamp(changed, request, 'old')).toBeNull()
+    expect(authorizedStamp(changed, changed, 'checked')).toBe('checked')
+    agent.pluginIssues = [issue]
+    const restored = alignInspection(changed, choice, current())
+    expect(authorizedStamp(restored, changed, 'old')).toBeNull()
+    expect(alignInspection(restored, choice, current())).toBe(restored)
   })
   it.each(['revoked', 'offline', 'expired', 'unconfirmed'] as const)(
     '失效后相同清单重新出现也不复活旧检查 %s',
@@ -96,10 +112,27 @@ describe('委托目标的可发状态', () => {
       expect(current()).toBeNull()
       const stale = alignInspection(request, choice, current())
       row.status = 'online'
-      expect(alignInspection(stale, choice, current())).toBe(stale)
+      const restored = alignInspection(stale, choice, current())
+      expect(restored.grant).toEqual(current())
+      expect(authorizedStamp(restored, request, 'old')).toBeNull()
+      expect(authorizedStamp(restored, restored, 'checked')).toBe('checked')
       expect(authorizedStamp(stale, stale, 'old')).toBeNull()
     },
   )
+  it('已签收会话重连不复用旧快照，再次断线使在途核对失效', () => {
+    const { request, current } = setup()
+    const selected = { ...choice, session: 'selected' }
+    const previous = { ...request, choice: selected, received: {} }
+    const dropped = alignInspection(previous, selected, null, true)
+    expect(dropped.stale).toBe(true)
+    const checking = alignInspection(dropped, selected, current())
+    const again = alignInspection(checking, selected, null, true)
+    const restored = alignInspection(again, selected, current())
+    expect(restored.received).toBeUndefined()
+    expect(authorizedStamp(restored, checking, 'late')).toBeNull()
+    expect(authorizedStamp(restored, restored, 'current')).toBe('current')
+    expect(alignInspection(restored, selected, current())).toBe(restored)
+  })
   it('相同代次的上次答复迟到不能替代点击刷新后的结果，动作前仍检查到期', () => {
     const { request } = setup()
     const refresh = { ...request }

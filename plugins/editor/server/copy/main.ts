@@ -14,8 +14,6 @@ export const mainCopy = bilingual({
     cantOpen: (dir: string | number | null | undefined) => `无法打开 Remotion 工程 ${dir}`,
     noBoard: (error: string | number | null | undefined) => `分镜读取失败（${error}），镜头只显示代码名称`,
     cwdFailed: (message: string | number | null | undefined) => `问工作台这个会话的工作目录失败：${message}`,
-    getOrPut: '用 GET 或 PUT',
-    needEngine: '要给 engine 和 dir',
     needObject: '要给一个 JSON 对象',
     usePost: '用 POST',
     needAction: '要给 projectId 和 action（check、apply）',
@@ -48,8 +46,6 @@ export const mainCopy = bilingual({
       `Couldn't get the storyboard (${error}). Shots use only the names in the code`,
     cwdFailed: (message: string | number | null | undefined) =>
       `Couldn't ask the console for this chat's working directory: ${message}`,
-    getOrPut: 'Use GET or PUT',
-    needEngine: 'engine and dir are required',
     needObject: 'A JSON object is required',
     usePost: 'Use POST',
     needAction: 'projectId and action (check, apply) are required',

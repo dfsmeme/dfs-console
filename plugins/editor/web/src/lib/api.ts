@@ -1,4 +1,4 @@
-import type { AssetBrief } from '@dfs/contracts'
+import { type AssetBrief, PROJECT_ENGINE_PATH } from '@dfs/contracts'
 import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { encodePublicPath } from '@/remotion/static-files'
@@ -39,18 +39,16 @@ export async function fetchSettings(): Promise<EditorSettings> {
   return loadedSettings
 }
 
-export async function fetchInstallStatus(): Promise<InstallStatus> {
-  const res = await fetch(appUrl('api/install'))
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`)
+export async function startInstall(target?: { base: string; version: string }): Promise<InstallStatus> {
+  const res = target
+    ? await fetch(target.base + PROJECT_ENGINE_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore-dependencies', version: target.version }),
+      })
+    : await fetch(appUrl('api/install'), { method: 'POST' })
+  if (!res.ok) throw await errorOf(res)
   return res.json()
-}
-
-export async function startInstall(): Promise<InstallStatus> {
-  const res = await fetch(appUrl('api/install'), { method: 'POST' })
-  const body = await res.json()
-  if (res.status === 409) return body.status
-  if (!res.ok) throw new Error(body.error ?? String(res.status))
-  return body
 }
 
 async function errorOf(res: Response) {

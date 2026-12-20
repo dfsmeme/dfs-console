@@ -25,10 +25,11 @@ import {
   type ProviderStatus,
 } from '../../shared/api.ts'
 import { CLAUDE_AUTH_LABELS, type ClaudeAuthMode } from '../../shared/claude-auth.ts'
-import { CLAUDE_SUBSCRIPTION, RELEASE_BUILD } from '../../shared/edition.ts'
+import { CLAUDE_SUBSCRIPTION } from '../../shared/edition.ts'
 import { fitTraits, type ModelCapabilities } from '../../shared/model-traits.ts'
 import { claudeCopy } from '../copy/agents/claude.ts'
 import { personalCopy } from '../copy/personal.ts'
+import { type Deferred, deferred } from '../deferred.ts'
 import type { AgentMcpServer } from '../plugins/agent-tools.ts'
 import { ClaudeTurnMapper, claudeApprovalRequest, claudePermissionResult, isMcpToolOf } from './claude-mapping.ts'
 import { claudeModelOption } from './claude-models.ts'
@@ -81,7 +82,7 @@ export function claudeLoginHint(config: Pick<ClaudeConfig, 'configDir' | 'auth'>
 
 export function claudeAuthProblem(auth: ClaudeAuth) {
   if (auth.mode === 'login' || !auth.missing.length) return null
-  if (RELEASE_BUILD && auth.mode === 'apiKey') return claudeReleaseAuthHint()
+  if (!CLAUDE_SUBSCRIPTION && auth.mode === 'apiKey') return claudeReleaseAuthHint()
   return copyOf(claudeCopy).authMissing(
     localized(localized(CLAUDE_AUTH_LABELS[auth.mode])),
     auth.missing.join(copyOf(claudeCopy).listSeparator),
@@ -104,7 +105,7 @@ function claudeAuthSource(account: AccountInfo) {
 
 export function claudeAuthMismatch(auth: ClaudeAuth, account: AccountInfo | undefined) {
   const thirdParty = (account?.apiProvider ?? 'firstParty') !== 'firstParty'
-  if (RELEASE_BUILD && account && !thirdParty && !claudeHasKey(account)) return claudeReleaseAuthHint()
+  if (!CLAUDE_SUBSCRIPTION && account && !thirdParty && !claudeHasKey(account)) return claudeReleaseAuthHint()
   const reported = account ? claudeAuthSource(account) : copyOf(claudeCopy).noAccountInfo
   return copyOf(claudeCopy).authMismatch(localized(CLAUDE_AUTH_LABELS[auth.mode]), reported)
 }
@@ -238,7 +239,7 @@ export function claudeUsesConfiguredAuth(account: AccountInfo, mode: Exclude<Cla
 export function claudeAuthenticated(account: AccountInfo | undefined, mode: ClaudeAuthMode = DEFAULT_CLAUDE_AUTH.mode) {
   if (!account) return false
   if (mode !== 'login') return claudeUsesConfiguredAuth(account, mode)
-  if (RELEASE_BUILD) return false
+  if (!CLAUDE_SUBSCRIPTION) return false
   if (account.apiProvider !== undefined && account.apiProvider !== 'firstParty') return true
   if (account.tokenSource !== undefined && account.tokenSource !== 'none') return true
   const hasApiKey = account.apiKeySource !== undefined && account.apiKeySource !== 'none'
@@ -364,6 +365,7 @@ interface PendingSteer {
 }
 
 interface ActiveTurn {
+  expectSuggestion: boolean
   id: string
   promptUuid: string
   mapper: ClaudeTurnMapper
@@ -388,6 +390,8 @@ class ClaudeSession implements AgentSession {
   #turn: ActiveTurn | null = null
   #queuedSteer: QueuedSteer | null = null
   #resume: boolean
+  #suggestions = false
+  #suggestion: { turnId: string; sessionId: string; result: Deferred<string | null>; received: boolean } | null = null
   #model: string
   #mode: PermissionMode
   #traits: ModelTraits = DEFAULT_MODEL_TRAITS
@@ -429,7 +433,17 @@ class ClaudeSession implements AgentSession {
     const queued = this.#queuedSteer
     this.#queuedSteer = null
     const adopted = queued && this.#query && request.steerId === queued.steerId ? queued : null
+    const suggestions = this.#resume && request.promptSuggestions === true
+    if (
+      !adopted &&
+      this.#query &&
+      (this.#suggestions !== suggestions || (this.#suggestions && !this.#suggestion?.received))
+    )
+      this.#detachQuery()
+    this.#suggestion?.result.resolve(null)
+    this.#suggestion = null
     const turn: ActiveTurn = {
+      expectSuggestion: suggestions && !adopted,
       id: request.turnId,
       promptUuid: adopted ? adopted.uuid : randomUUID(),
       mapper: new ClaudeTurnMapper(this.#ctx.sink, request.turnId),
@@ -447,8 +461,9 @@ class ClaudeSession implements AgentSession {
       }
       if (!this.#query || !this.#prompts) {
         const resumed = this.#resume
+        this.#suggestions = suggestions
         this.#open(config)
-        if (RELEASE_BUILD) await this.#confirmAuth(config, resumed)
+        if (!CLAUDE_SUBSCRIPTION) await this.#confirmAuth(config, resumed)
       } else await this.#applySettings(config)
       if (!adopted) request.beforeSend?.()
     } catch (error) {
@@ -495,6 +510,8 @@ class ClaudeSession implements AgentSession {
   }
 
   #detachQuery() {
+    this.#suggestion?.result.resolve(null)
+    this.#suggestion = null
     const opened = this.#query
     this.#query = null
     this.#queuedSteer = null
@@ -523,6 +540,7 @@ class ClaudeSession implements AgentSession {
         ...(config.autoCompactWindow ? { autoCompactWindow: config.autoCompactWindow } : {}),
         ...traits.settings,
       },
+      promptSuggestions: this.#suggestions,
       includePartialMessages: true,
       systemPrompt: {
         type: 'preset',
@@ -585,7 +603,19 @@ class ClaudeSession implements AgentSession {
     if (this.#query === opened) this.#queryEnded(failure)
   }
 
+  async predict(turnId: string) {
+    return this.#suggestion?.turnId === turnId ? this.#suggestion.result.promise : null
+  }
+
   #handle(message: SDKMessage) {
+    if (message.type === 'prompt_suggestion') {
+      const pending = this.#suggestion
+      if (!this.#turn && pending && pending.sessionId === message.session_id && !pending.received) {
+        pending.received = true
+        pending.result.resolve(message.suggestion)
+      }
+      return
+    }
     const turn = this.#turn
     if (!turn && this.#queuedSteer) {
       if (this.#queuedSteer.buffered.length < ADOPT_BUFFER_LIMIT) this.#queuedSteer.buffered.push(message)
@@ -604,7 +634,10 @@ class ClaudeSession implements AgentSession {
     if (turn.steers.size) this.#steersEchoed(turn, claudeEchoedUuids(message))
     if (message.type === 'result') {
       if (!claudeResultBelongsToTurn(message, turn.promptUuid)) return
-      this.#finishTurn(turn, claudeTurnOutcome(message, turn.interrupted, turn.assistantError))
+      const outcome = claudeTurnOutcome(message, turn.interrupted, turn.assistantError)
+      if (turn.expectSuggestion && outcome.status === 'completed' && !turn.steers.size && !turn.assistantError)
+        this.#suggestion = { turnId: turn.id, sessionId: message.session_id, result: deferred(), received: false }
+      this.#finishTurn(turn, outcome)
       return
     }
     if (message.type === 'assistant' && !message.parent_tool_use_id && message.error)
@@ -636,7 +669,7 @@ class ClaudeSession implements AgentSession {
     const queued = missed[0]
     if (queued && this.#query) this.#queuedSteer = { steerId: queued.steerId, uuid: queued.uuid, buffered: [] }
     turn.mapper.finish(outcome.status)
-    this.#ctx.sink.turnEnded(outcome)
+    this.#ctx.sink.turnEnded(outcome, turn.id)
     turn.resolveDone()
     for (const steer of missed) steer.resolve('missed')
   }

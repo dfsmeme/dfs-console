@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { PLUGIN_CACHE_DIR_ENV, PLUGIN_DATA_DIR_ENV } from '@dfs/contracts'
 import type { ProjectResponse } from '../shared/api.ts'
-import { type DescribeResult, detectPackageManager, installedVersion, missingDependencies } from './repo.ts'
+import {
+  type DescribeResult,
+  detectPackageManager,
+  installedVersion,
+  missingDependencies,
+  type RepoLayout,
+} from './repo.ts'
 
 export const STATIC_PATH = 'static'
 export const ORIGINAL_STATIC_PATH = 'static-orig'
@@ -47,7 +53,28 @@ export function fsPath(file: string) {
   return `@fs/${file.split(path.sep).join('/').replace(/^\/+/, '')}`
 }
 
-export function projectResponse(described: DescribeResult, editorRemotion: string): ProjectResponse {
+export function publicFileNames({ repoDir, publicDir }: RepoLayout) {
+  const files: string[] = []
+  const visit = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) visit(full)
+      else if (entry.isFile()) files.push(path.relative(publicDir, full).split(path.sep).join('/'))
+    }
+  }
+  try {
+    const rel = path.relative(repoDir, publicDir)
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel) && realpathSync(publicDir) === publicDir) visit(publicDir)
+  } catch {}
+  return files.sort()
+}
+
+export function projectResponse(
+  described: DescribeResult,
+  editorRemotion: string,
+  includePublicFiles = false,
+): ProjectResponse {
   if (!described.ok) return described
   const { layout } = described
   const installed = installedVersion(layout.remotionDir, 'remotion')
@@ -65,6 +92,7 @@ export function projectResponse(described: DescribeResult, editorRemotion: strin
       staticPath: STATIC_PATH,
       originalStaticPath: ORIGINAL_STATIC_PATH,
       repoFilesPath: REPO_FILES_PATH,
+      ...(includePublicFiles && !missing.length ? { publicFiles: publicFileNames(layout) } : {}),
       publicDir: path.relative(layout.repoDir, layout.publicDir).split(path.sep).join('/'),
       packageManager: detectPackageManager(layout),
       packageHash: packageHashOf(layout.remotionDir),

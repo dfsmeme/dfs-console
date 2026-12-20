@@ -1,9 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { openSeams, Storyboard } from '@dfs/contracts'
+import { cleanTempDirs, tempDir } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase, Store } from './db.ts'
 import { planMigration, planProject, readStyles, writeShotList, writeStoryboard } from './storyboard-migration.ts'
-import { cleanTempDirs, tempDir } from './testing.ts'
 
 afterEach(cleanTempDirs)
 

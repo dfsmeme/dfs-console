@@ -1,13 +1,13 @@
 import { chmodSync, existsSync } from 'node:fs'
 import path from 'node:path'
-import { newAssetId, type UnansweredUses } from '@dfs/contracts'
+import type { UnansweredUses } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AssetItemUse } from '../shared/api.ts'
 import { Catalog } from './catalog.ts'
 import { DerivedFiles } from './derive.ts'
 import type { AssetRecord } from './library.ts'
 import { ProjectNames } from './projects.ts'
-import { makeLibrary, tempDir, videoInfo, writeFile } from './testing.ts'
+import { makeLibrary, tempDir, videoRecord, writeFile } from './testing.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 const B = 'prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'
@@ -18,33 +18,9 @@ let env: ReturnType<typeof makeLibrary>
 let catalog: Catalog
 let used: string[]
 let unanswered: UnansweredUses[]
-let count = 0
 
 function add(name: string, patch: Partial<AssetRecord> = {}) {
-  count += 1
-  const hash = count.toString(16).padStart(64, '0')
-  const record: AssetRecord = {
-    id: newAssetId(1000 + count),
-    hash,
-    name,
-    kind: 'screen',
-    guessedKind: 'screen',
-    fileKey: `files/${hash.slice(-2)}/${hash}.mov`,
-    ext: '.mov',
-    mimeType: 'video/quicktime',
-    media: 'video',
-    size: 10,
-    duration: 2,
-    width: 320,
-    height: 180,
-    info: videoInfo,
-    projectId: A,
-    sourcePath: null,
-    folderPath: null,
-    uploadedAt: 1000 + count,
-    updatedAt: 1000 + count,
-    ...patch,
-  }
+  const record = videoRecord(name, A, patch)
   env.library.insert(record)
   return record
 }
@@ -70,6 +46,7 @@ beforeEach(() => {
   used = []
   unanswered = []
   catalog = new Catalog({
+    hosted: true,
     library: env.library,
     derived: new DerivedFiles({
       cacheDir: path.join(scratch.dir, 'cache'),
@@ -89,7 +66,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => scratch.remove())
+afterEach(() => {
+  env.db.close()
+  scratch.remove()
+})
 
 const namesOf = async (filter: Parameters<Catalog['list']>[0]) =>
   (await catalog.list({ order: { sort: 'name', order: 'asc' }, ...filter }, null)).assets.map((asset) => asset.name)
@@ -151,8 +131,10 @@ describe('收藏和合集', () => {
 
 describe('未使用', () => {
   it('分镜、镜头在用的、素材清单里的、成片都不算，能叠加筛选', async () => {
-    const [free, inPanel, inProject] = [add('没人用'), add('分镜在用'), add('清单里')]
-    const render = add('成片', { kind: 'render' })
+    add('没人用')
+    const inPanel = add('分镜在用')
+    const inProject = add('清单里')
+    add('成片', { kind: 'render' })
     const kept = add('改过种类的成片')
     env.library.addRender(kept.id, { projectId: A, round: 1, composition: 'main', note: '', renderedAt: 1 })
     env.library.replaceRefs(B, [{ assetId: inProject.id, path: 'references/x.mov' }])
@@ -160,7 +142,6 @@ describe('未使用', () => {
     expect(await namesOf({ show: 'unused' })).toEqual(['没人用'])
     expect(await catalog.unusedCount({})).toEqual({ count: 1, unanswered: [] })
     expect(await catalog.unusedCount({ kind: 'image' })).toEqual({ count: 0, unanswered: [] })
-    expect([free.id, render.id]).toHaveLength(2)
   })
 
   it('有插件没查到时一个都不列，写明是哪个', async () => {
@@ -174,6 +155,17 @@ describe('未使用', () => {
 })
 
 describe('一次删几个', () => {
+  it('确认后新出现的分镜引用和未答复的插件都保护，单删批删一致', async () => {
+    const asset = add('仍在使用')
+    expect((await catalog.deletePlan([asset.id])).free).toEqual([asset.id])
+    used = [asset.id]
+    expect((await catalog.remove(asset.id)).ok).toBe(false)
+    used = []
+    unanswered = [SHOTLIST]
+    expect((await catalog.deletePlan([asset.id])).free).toEqual([])
+    expect((await catalog.removeMany([asset.id])).deleted).toEqual([])
+    expect(env.library.get(asset.id)).toBeDefined()
+  })
   it('删之前分开：没人用的、分镜在用的、项目在用删不了的、成片', async () => {
     const [free, inPanel, inProject] = [add('没人用'), add('分镜在用'), add('清单里')]
     const render = add('成片', { kind: 'render' })

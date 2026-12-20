@@ -1,5 +1,6 @@
 import { type RefKind, startRefDrag, VIEW_DRAG_ENDED } from '@dfs/contracts'
-import { type DragEvent, useSyncExternalStore } from 'react'
+import { useMediaQuery } from '@dfs/ui/lib/media-query'
+import type { DragEvent } from 'react'
 
 const PLUGIN = 'assets'
 const COARSE_POINTER = '(pointer: coarse)'
@@ -46,13 +47,7 @@ export function refDragProps(target: RefTarget, drop: () => void): RefDragProps 
   }
 }
 
-function subscribePointer(onChange: () => void) {
-  const list = window.matchMedia(COARSE_POINTER)
-  list.addEventListener('change', onChange)
-  return () => list.removeEventListener('change', onChange)
-}
-
 export function useCanDragRefs(enabled: boolean) {
-  const coarse = useSyncExternalStore(subscribePointer, () => window.matchMedia(COARSE_POINTER).matches)
+  const coarse = useMediaQuery(COARSE_POINTER)
   return enabled && !coarse && window.parent !== window
 }

@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { BrowseResponse } from '../shared/api.ts'
 import { BROWSE_LIMIT, browseDirectory, browsePlaces, checkDirectory, makeDirectory } from './browse.ts'
-import { issuePairingCode } from './pairing-codes.ts'
 import { makeVideoRepo, pairCookie, startTestConsole, tempDir } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
@@ -105,13 +104,7 @@ describe('浏览目录', () => {
     cleanups.push(c.close)
     mkdirSync(join(home, 'videos'))
     expect((await fetch(`${c.origin}/api/browse?path=~/`)).status).toBe(401)
-    const { code } = issuePairingCode(c.db)
-    const paired = await fetch(`${c.origin}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: code }),
-    })
-    const cookie = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+    const cookie = await pairCookie(c)
     const res = await fetch(`${c.origin}/api/browse?path=${encodeURIComponent('~/')}`, { headers: { cookie } })
     const result = (await res.json()) as BrowseResponse
     expect(result.ok && result.dir).toBe(home)

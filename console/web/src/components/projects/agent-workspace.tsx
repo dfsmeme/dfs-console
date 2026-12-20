@@ -1,34 +1,57 @@
+import { ASSET_ITEM_KEY } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
+import { StatusMark } from '@dfs/ui/components/status-mark'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { randomUuid } from '@dfs/ui/lib/random-uuid'
-import { ArrowUp, MonitorSmartphone, Paperclip, RefreshCw, X } from 'lucide-react'
+import { ArrowUp, CircleCheck, CircleHelp, MonitorSmartphone, Paperclip, RefreshCw, X } from 'lucide-react'
 import {
   type Dispatch,
+  type Ref,
   type SetStateAction,
   useCallback,
   useEffect,
+  useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
-import { type AgentDraft, draftThreadKey, newAgentDraft } from '@/lib/agent-draft'
+import {
+  type AgentDraft,
+  type AgentSubmission,
+  agentSubmissionState,
+  draftThreadKey,
+  newAgentDraft,
+  parseAgentSubmission,
+  removeSubmittedDraft,
+} from '@/lib/agent-draft'
 import { ApiError, api } from '@/lib/api'
+import { subscribeConsoleEvents } from '@/lib/events'
 import { splitTransfer } from '@/lib/file-drop'
 import type { HandoffDraft } from '@/lib/handoff'
 import { useCopy, useLanguage } from '@/lib/language'
-import { agentWorkspaceKey, readPref, writePref } from '@/lib/layout-prefs'
-import { useRemote } from '@/lib/remote'
+import { agentSubmissionKey, agentWorkspaceKey, readPref, subscribePrefs, writePref } from '@/lib/layout-prefs'
+import type { useRemote } from '@/lib/remote'
 import { remoteProjectLabel } from '@/lib/remote-project-label'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
 import { AttachmentAccess } from '@/lib/uploads/attachment-access'
 import { isRemoteProject } from '@/lib/uploads/center'
-import type { AgentChoice, AgentSelection, ProjectSummary, RemoteView } from '../../../../shared/api'
+import {
+  type AgentChoice,
+  type AgentSelection,
+  type AgentSessionView,
+  availableRemoteScopes,
+  type ProjectSummary,
+  type RemoteView,
+} from '../../../../shared/api'
 import { agentChoiceCopy } from '../../copy/components/projects/agent-choice'
 import { remoteProjectsCopy } from '../../copy/components/projects/remote-projects'
+import { UploadingCard } from '../chat/composer-cards'
 import { useFileReceiver } from '../chat/use-file-receiver'
 import {
   alignInspection,
@@ -38,9 +61,12 @@ import {
   localAgentGrant,
   projectGrant,
 } from './agent-access'
+import { AgentEntries } from './agent-entries'
+import { PluginIssues } from './remote-status'
 
 const local = 'local'
 const fresh = 'new'
+const discardMarker = 'discarded'
 type Choice = { value: string; label: string }
 const agentKey = (peerId: string, grant: string) => JSON.stringify([peerId, grant])
 function Picker({
@@ -49,14 +75,14 @@ function Picker({
   value,
   change,
   placeholder,
-  wrap = false,
+  trigger,
 }: {
   label: string
   items: Choice[]
   value: string
   change: (value: string) => void
   placeholder?: string
-  wrap?: boolean
+  trigger?: Ref<HTMLButtonElement>
 }) {
   return (
     <div className="min-w-0 space-y-1">
@@ -72,11 +98,8 @@ function Picker({
           change(next)
         }}
       >
-        <SelectTrigger aria-label={label} className="min-w-0">
-          <SelectValue
-            className={wrap ? 'wrap-anywhere whitespace-normal py-1' : undefined}
-            placeholder={placeholder}
-          />
+        <SelectTrigger ref={trigger} aria-label={label} className="min-w-0">
+          <SelectValue className="wrap-anywhere whitespace-normal py-1" placeholder={placeholder} />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false} className="w-(--anchor-width)">
           {items.map((item) => (
@@ -104,10 +127,35 @@ function restore(key: string): AgentSelection {
   return { project: '', agent: local, grant: '' }
 }
 
-export function AgentWorkspace({ projects }: { projects: ProjectSummary[] }) {
-  const { view, error } = useRemote()
+export function AgentWorkspace({
+  projects,
+  remote,
+}: {
+  projects: ProjectSummary[]
+  remote: ReturnType<typeof useRemote>
+}) {
+  const copy = useCopy(agentChoiceCopy)
+  const { view, error, recovering } = remote
   if (!view?.grantor || !view.agents || !view.grantors.some((peer) => peer.confirmed)) return null
-  return <Workspace key={view.identity.fingerprint} projects={projects} view={view} synced={!error} />
+  return (
+    <>
+      {error ? (
+        <div className="mx-4 mb-2">
+          <ErrorText text={error} />
+          <Button variant="outline" size="sm" onClick={remote.reload}>
+            {copy.refresh}
+          </Button>
+        </div>
+      ) : null}
+      <Workspace
+        key={view.identity.fingerprint}
+        projects={projects}
+        view={view}
+        synced={!error}
+        recovering={recovering}
+      />
+    </>
+  )
 }
 
 function agentProblem(view: RemoteView, choice: AgentSelection) {
@@ -121,9 +169,9 @@ function agentProblem(view: RemoteView, choice: AgentSelection) {
   return offer.grant === choice.grant ? null : 'agentChanged'
 }
 
-function useInspection(choice: AgentSelection, grant: Inspection['grant']) {
+function useInspection(choice: AgentSelection, grant: Inspection['grant'], suspended: boolean) {
   const [request, setRequest] = useState<Inspection>({ choice, grant })
-  const aligned = alignInspection(request, choice, grant)
+  const aligned = alignInspection(request, choice, grant, suspended)
   if (aligned !== request) setRequest(aligned)
   const refresh = () => setRequest({ choice, grant })
   useEffect(() => {
@@ -139,17 +187,42 @@ function useInspection(choice: AgentSelection, grant: Inspection['grant']) {
     check(expires)
     return () => clearTimeout(timer)
   }, [request, choice])
-  return { request, refresh }
+  return { request, refresh, setRequest }
 }
 
-function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; view: RemoteView; synced: boolean }) {
+function Workspace({
+  projects,
+  view,
+  synced,
+  recovering,
+}: {
+  projects: ProjectSummary[]
+  view: RemoteView
+  synced: boolean
+  recovering: boolean
+}) {
   const copy = useCopy(agentChoiceCopy)
   const remote = useCopy(remoteProjectsCopy)
   const storage = agentWorkspaceKey(view.identity.fingerprint)
   const [choice, setChoice] = useState(() => restore(storage))
+  const sessionPicker = useRef<HTMLButtonElement>(null)
+  const previous = useRef(choice)
+  useLayoutEffect(() => {
+    const prior = previous.current
+    previous.current = choice
+    if (
+      prior.session !== choice.session &&
+      prior.agent === choice.agent &&
+      prior.project === choice.project &&
+      document.activeElement === document.body
+    )
+      sessionPicker.current?.focus()
+  }, [choice])
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   const key = JSON.stringify([choice.project, choice.agent, choice.grant, choice.session])
-  const change = (next: AgentSelection) => {
+  const submissionKey = agentSubmissionKey(view.identity.fingerprint, key)
+  const change = (next: AgentSelection, received?: Inspection['received']) => {
+    if (received) setRequest({ choice: next, grant, received })
     writePref(storage, JSON.stringify(next))
     setChoice(next)
   }
@@ -173,10 +246,25 @@ function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; vie
   const here = choice.agent === local
   const agentIssue = agentProblem(view, choice)
   const grant = !agentIssue && project && synced ? (here ? localAgentGrant : projectGrant)(view, choice, project) : null
-  const { request, refresh } = useInspection(choice, grant)
+  const suspended = !here && (!synced || recovering || !!agentIssue || project?.remote?.status === 'offline')
+  const { request, refresh, setRequest } = useInspection(choice, grant, suspended)
+  const onStorage = useEffectEvent((event: StorageEvent) => {
+    const prefix = agentSubmissionKey(view.identity.fingerprint, '')
+    if (!event.key?.startsWith(prefix) || event.newValue !== discardMarker) return
+    const sent = parseAgentSubmission(event.oldValue)
+    if (!sent) return
+    const discardedKey = event.key.slice(prefix.length)
+    if (discardedKey === key && drafts[key]?.submission?.id === sent.id) setRequest({ choice, grant, discarded: true })
+    setDrafts((all) => removeSubmittedDraft(all, discardedKey, sent))
+  })
+  useLayoutEffect(() => {
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
   const status = project?.remote?.status
   let issue = project?.problem ?? null
-  if (agentIssue) issue = copy[agentIssue]
+  if (!here && recovering) issue = copy.reconnecting
+  else if (agentIssue) issue = copy[agentIssue]
   else if (choice.project && !project) issue = copy.projectMissing
   else if (status && status !== 'online') issue = copy.projectProblem[status]
   return (
@@ -195,7 +283,6 @@ function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; vie
       </div>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <Picker
-          wrap
           label={copy.project}
           items={targets}
           value={choice.project}
@@ -203,7 +290,6 @@ function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; vie
           change={(id) => change({ ...choice, project: id, session: undefined })}
         />
         <Picker
-          wrap
           label={copy.agent}
           items={agents}
           value={here ? local : agentKey(choice.agent, choice.grant)}
@@ -231,7 +317,7 @@ function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; vie
       ) : here && agents.length === 1 && view.grantors.every((peer) => !peer.confirmed || peer.online) ? (
         <p className="text-muted-foreground text-xs">{copy.noAgents}</p>
       ) : null}
-      {!agentIssue && project ? (
+      {(!agentIssue || agentIssue === 'agentOffline' || agentIssue === 'agentPending') && project ? (
         here ? (
           <OpenLocal
             key={project.id}
@@ -243,10 +329,12 @@ function Workspace({ projects, view, synced }: { projects: ProjectSummary[]; vie
           />
         ) : (
           <AgentSession
+            trigger={sessionPicker}
             key={key}
             available={!issue}
             request={request}
             refresh={refresh}
+            submissionKey={submissionKey}
             draftKey={key}
             draft={drafts[key]}
             setDrafts={setDrafts}
@@ -337,28 +425,45 @@ function OpenLocal({
   )
 }
 
+async function inspectAgent(choice: AgentSelection, sent?: AgentSubmission | null): Promise<AgentChoice> {
+  const inspect = (body: AgentSelection & { task?: string }) =>
+    api<AgentChoice>('/api/remote/agents/inspect', { method: 'POST', body })
+  if (!sent) return inspect(choice)
+  const selection = { ...choice, session: sent.session }
+  try {
+    return await inspect({ ...selection, task: sent.id })
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 400) throw error
+    return { ...(await inspect(selection)), receiptUnavailable: true }
+  }
+}
+
 function AgentSession({
+  trigger,
   request,
   refresh,
   change,
   machine,
   available,
   draftKey,
+  submissionKey,
   draft,
   setDrafts,
 }: {
   request: Inspection
   refresh: () => void
-  change: (choice: AgentSelection) => void
+  change: (choice: AgentSelection, received?: Inspection['received']) => void
   machine: string
   available: boolean
+  trigger: Ref<HTMLButtonElement>
   draftKey: string
+  submissionKey: string
   draft?: AgentDraft
   setDrafts: Dispatch<SetStateAction<Record<string, AgentDraft>>>
 }) {
   const copy = useCopy(agentChoiceCopy)
   const remote = useCopy(remoteProjectsCopy)
-  const { choice, grant } = request
+  const { choice, grant, received } = request
   const language = useLanguage()
   const [result, setResult] = useState<{ request: Inspection; view: AgentChoice } | null>(null)
   const view = result?.view
@@ -372,17 +477,62 @@ function AgentSession({
   }, [request])
   const [initial, setInitial] = useState(() => newAgentDraft(choice.session))
   const current = view?.sessions.find((item) => item.id === choice.session)
-  const pending = !!current && current.state !== 'idle'
+  const statusOf = (item: AgentSessionView) => {
+    if (request.stale || error || request !== result?.request) return copy.lastKnown
+    if (!view?.stamp || !available) return copy.historyOnly
+    return item.state === 'idle' && item.outcome ? copy.outcome[item.outcome] : copy.state[item.state]
+  }
+  const mark = (item: AgentSessionView) => {
+    if (!available || !view?.stamp || request.stale || error || request !== result?.request) return null
+    const kind = item.state !== 'idle' ? item.state : item.outcome === 'failed' ? 'failed' : null
+    return kind ? (
+      <span aria-hidden className="flex">
+        <StatusMark kind={kind} label={statusOf(item)} />
+      </span>
+    ) : null
+  }
+  const others = view?.sessions.filter((item) => item.id !== choice.session)
+  const pending = available && !!current && current.state !== 'idle'
   const activeDraft = draft ?? initial
-  const { session, text, busy, unknown, files } = activeDraft
+  const { session, text, files } = activeDraft
+  const saved = useSyncExternalStore(subscribePrefs, () => readPref(submissionKey))
+  const shared = useMemo(() => parseAgentSubmission(saved, choice.session), [saved, choice.session])
+  const localTask = useRef(draft?.submission?.id)
+  useLayoutEffect(() => {
+    localTask.current = draft?.submission?.id
+  }, [draft?.submission])
+  const [sending, setSending] = useState<string | null>(null)
+  const [verifying, setVerifying] = useState<Inspection | null>(null)
+  const { submission, detached, busy } = agentSubmissionState(draft, shared, sending)
+  const unknown = submission && !busy
+  const retained = !!draft && received?.retainedDraft === draft.uploadId && !error
+  const verifyingReceipt = verifying === request
+  const checkButton = useRef<HTMLButtonElement>(null)
+  const receivedLabel = useRef<HTMLParagraphElement>(null)
+  const previousBusy = useRef(false)
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      if (previousBusy.current && unknown) checkButton.current?.focus()
+      else if ((received || request.discarded) && !submission) receivedLabel.current?.focus()
+    }
+    previousBusy.current = busy
+  }, [busy, unknown, received, request.discarded, submission])
   const stamp = authorizedStamp(request, result?.request, view?.stamp)
-  const cards = stamp && draft?.stamp === stamp ? draft.cards : []
-  const blockedBySession = !available || !!busy || pending || !!unknown || !!error || !!view?.problem
-  const blocked = blockedBySession || !stamp
+  const answerId = useId()
+  const question = submission && submission.answerTo !== current?.question?.task ? undefined : current?.question
+  const replying = !!question || !!submission?.answerTo
+  const cards = !replying && stamp && draft?.stamp === stamp && (!submission || draft.submission) ? draft.cards : []
+  const prompt = question && view?.entries.find((entry) => entry.seq === question.seq && entry.kind === 'notice')
+  const answer = draft?.answer?.task === question?.task ? (draft?.answer?.text ?? '') : ''
+  const answering = !!prompt && !!question && !!stamp && available && !submission && !view?.problem && !error
+  const blockedBySession = !available || !!submission || pending || !!view?.problem
+  const editable = !blockedBySession && !!stamp
+  const blocked = !editable || !!error
   const canUpload = !blocked && !!grant?.edit && !!view?.scopes.includes('edit')
   const previous = result?.request.grant
   const checking =
     !blockedBySession &&
+    !error &&
     request !== result?.request &&
     grant?.edit &&
     previous?.edit &&
@@ -441,37 +591,111 @@ function AgentSession({
     update(() => ({ session }))
     receiveFiles(files)
   }
+  const forget = (sent: AgentSubmission, discard = false) => {
+    const stored = parseAgentSubmission(readPref(submissionKey), choice.session)
+    if (stored?.id === sent.id) {
+      if (discard) writePref(submissionKey, discardMarker)
+      writePref(submissionKey, null)
+    } else if (localTask.current !== sent.id) return false
+    setDrafts((all) => removeSubmittedDraft(all, draftKey, sent))
+    return true
+  }
+  const accept = (sent: AgentSubmission, view?: AgentChoice) => {
+    if (currentInspection(request, active.current) && forget(sent))
+      change(
+        { ...choice, session: sent.session },
+        {
+          view,
+          answered: !!sent.answerTo,
+          retainedDraft: draft && !sent.answerTo && draft.uploadId !== sent.uploadId ? draft.uploadId : undefined,
+        },
+      )
+  }
+  useEffect(
+    () =>
+      subscribeConsoleEvents({
+        onEvent: () => {},
+        onDrop: () => {
+          active.current = null
+          setSending(null)
+          setVerifying(null)
+        },
+      }),
+    [],
+  )
+  const checked = useEffectEvent(accept)
   useEffect(() => {
     if (request.stale) return
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    async function inspect() {
+    let resume: (() => void) | undefined
+    const visible = () => {
+      if (document.hidden || !resume) return
+      const run = resume
+      resume = undefined
+      run()
+    }
+    function schedule(previous: AgentChoice) {
+      timer = setTimeout(() => {
+        resume = () => void inspect(undefined, previous)
+        visible()
+      }, 2500)
+    }
+    async function inspect(snapshot?: AgentChoice, follow?: AgentChoice) {
       if (active.current !== request) return
+      const sent = detached ?? parseAgentSubmission(readPref(submissionKey), choice.session)
+      if (sent) setVerifying(request)
       try {
-        const next = await api<AgentChoice>('/api/remote/agents/inspect', { method: 'POST', body: request.choice })
+        const previous = follow?.sessions.find((item) => item.id === choice.session)
+        let next: AgentChoice
+        if (sent) next = await inspectAgent(request.choice, sent)
+        else if (follow && previous?.state === 'idle') {
+          const list = await inspectAgent({ ...request.choice, session: undefined })
+          if (!alive || active.current !== request) return
+          const selected = list.sessions.find((item) => item.id === choice.session)
+          next =
+            list.stamp &&
+            list.stamp === follow.stamp &&
+            selected?.state === 'idle' &&
+            selected.lineage === previous.lineage &&
+            selected.updatedAt === previous.updatedAt &&
+            selected.outcome === previous.outcome
+              ? { ...list, entries: follow.entries }
+              : await inspectAgent(request.choice)
+        } else next = snapshot ?? (await inspectAgent(request.choice))
         if (!alive || active.current !== request) return
+        if (
+          sent &&
+          !next.receiptUnavailable &&
+          next.accepted === sent.id &&
+          next.stamp &&
+          next.sessions.some((item) => item.id === sent.session)
+        ) {
+          checked(sent, next)
+          return
+        }
         setResult({ request, view: next })
         setError('')
-        if (next.sessions.some((item) => item.id === choice.session && item.state !== 'idle'))
-          timer = setTimeout(inspect, 2500)
+        if (!sent && next.stamp && !next.problem && next.sessions.some((item) => item.state !== 'idle')) {
+          schedule(next)
+        }
       } catch (reason) {
-        if (alive && active.current === request) setError((reason as Error).message)
+        if (!alive || active.current !== request) return
+        setError((reason as Error).message)
+        if (follow && !sent && reason instanceof ApiError && (reason.status === 0 || reason.status >= 500))
+          schedule(follow)
+      } finally {
+        if (alive && active.current === request) setVerifying(null)
       }
     }
-    void inspect()
+    document.addEventListener('visibilitychange', visible)
+    void inspect(request.received?.view)
     return () => {
       alive = false
+      document.removeEventListener('visibilitychange', visible)
       clearTimeout(timer)
     }
-  }, [choice.session, request])
-  const clearDraft = (nextSession?: string) => {
-    setInitial(newAgentDraft(nextSession))
-    setDrafts((all) => {
-      const next = { ...all }
-      delete next[draftKey]
-      return next
-    })
-  }
+  }, [choice.session, request, submissionKey, detached])
   const send = async () => {
     if (
       blocked ||
@@ -480,23 +704,56 @@ function AgentSession({
       !authorizedStamp(request, active.current, stamp)
     )
       return
-    const message = [...cards.map((card) => card.text), text.trim()].filter(Boolean).join('\n\n')
+    const media = cards.map((card) => card.text).join('\n')
+    const message = media ? [media, text].filter(Boolean).join('\n\n') : text.trim()
     if (!message) return
-    update(() => ({ busy: true }))
+    return submit(message)
+  }
+  const submit = async (message: string, answerTo?: string) => {
+    if (
+      answerTo &&
+      (!message ||
+        !answering ||
+        !question?.ready ||
+        question.task !== answerTo ||
+        !authorizedStamp(request, active.current, stamp))
+    )
+      return
+    if (parseAgentSubmission(readPref(submissionKey), choice.session)) return
+    const sent = { id: randomUuid(), session, uploadId: activeDraft.uploadId, text: answerTo ? answer : text, answerTo }
+    update(() => ({ submission: sent }))
+    if (!answerTo) setInitial(newAgentDraft(choice.session))
+    setSending(sent.id)
+    writePref(submissionKey, JSON.stringify(sent))
     try {
-      const result = await api<{ session: string }>('/api/remote/agents/submit', {
+      const result = await api<{ session: string; id: string }>('/api/remote/agents/submit', {
         method: 'POST',
-        body: { ...choice, session, stamp, id: randomUuid(), language, text: message },
+        body: {
+          ...choice,
+          session,
+          stamp,
+          id: sent.id,
+          language,
+          text: message,
+          media: !answerTo && cards.length ? cards.map((card) => card.source?.params[ASSET_ITEM_KEY]) : undefined,
+          questions: true,
+          answerTo,
+        },
       })
-      if (result?.session !== session) throw new Error(copy.receipt)
-      clearDraft(choice.session)
-      if (active.current !== request) return
-      if (!choice.session) change({ ...choice, session })
-      else refresh()
+      if (result?.session === session && result.id === sent.id) accept(sent)
     } catch (reason) {
-      const uncertain = !(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500
-      update(() => ({ busy: false, unknown: uncertain }))
-      if (active.current === request) setError((reason as Error).message)
+      if (
+        active.current !== request ||
+        (parseAgentSubmission(readPref(submissionKey))?.id !== sent.id && localTask.current !== sent.id)
+      )
+        return
+      if (reason instanceof ApiError && [400, 403, 409].includes(reason.status)) {
+        update(() => ({ submission: undefined }))
+        if (parseAgentSubmission(readPref(submissionKey))?.id === sent.id) writePref(submissionKey, null)
+        setError(reason.message)
+      }
+    } finally {
+      setSending((current) => (current === sent.id ? null : current))
     }
   }
 
@@ -505,6 +762,7 @@ function AgentSession({
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <Picker
+            trigger={trigger}
             label={copy.history}
             value={choice.session ?? fresh}
             placeholder={copy.sessionUnavailable}
@@ -512,165 +770,260 @@ function AgentSession({
               { value: fresh, label: copy.fresh },
               ...(view?.sessions ?? []).map((item) => ({
                 value: item.id,
-                label: `${item.title} · ${copy.state[item.state]}`,
+                label: `${item.title} · ${statusOf(item)}`,
               })),
             ]}
             change={(value) => change({ ...choice, session: value === fresh ? undefined : value })}
           />
         </div>
-        <Button variant="outline" size="sm" aria-label={copy.refresh} disabled={busy} onClick={refresh}>
-          <RefreshCw aria-hidden />
-          {copy.refresh}
-        </Button>
+        {!unknown ? (
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label={copy.refresh}
+            disabled={busy || request.stale}
+            onClick={refresh}
+          >
+            <RefreshCw aria-hidden />
+            {copy.refresh}
+          </Button>
+        ) : null}
       </div>
-      {!request.stale && !view && !error ? <p className="text-muted-foreground text-xs">{copy.checking}</p> : null}
+      {others?.length ? (
+        <fieldset className="flex max-h-28 min-w-0 flex-wrap gap-1 overflow-auto p-1" aria-label={copy.others}>
+          {others.map((item) => (
+            <Button
+              key={item.id}
+              size="sm"
+              variant="outline"
+              className="min-w-0 max-w-full gap-2 focus-visible:ring-primary/60"
+              onClick={() => change({ ...choice, session: item.id })}
+            >
+              <span className="truncate">{item.title}</span>
+              {mark(item)}
+              <span className="shrink-0 text-foreground/90">{statusOf(item)}</span>
+            </Button>
+          ))}
+        </fieldset>
+      ) : null}
+      {!submission && !request.stale && request !== result?.request && !error ? (
+        <p className="text-muted-foreground text-xs">{copy.checking}</p>
+      ) : null}
       {available && (request.stale || (!grant && view && !view.problem && !error)) ? (
         <p role="status">{copy.recheck}</p>
       ) : null}
       {available && !request.stale && (error || view?.problem) ? (
-        <ErrorText text={error || view?.problem || ''} />
+        <p role="status" className="wrap-anywhere">
+          <ErrorText text={error || view?.problem || ''} />
+        </p>
       ) : null}
       {unknown ? (
-        <div className="space-y-1">
-          <p className="text-warning-foreground text-xs">{copy.receipt}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              clearDraft()
-              change({ ...choice, session: undefined })
-            }}
-          >
-            {copy.discard}
-          </Button>
+        <div className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3">
+          <div role="status" className="space-y-1">
+            <p className="flex items-center gap-2 font-medium">
+              <CircleHelp className="size-4 shrink-0 text-warning-foreground" aria-hidden />
+              {verifyingReceipt ? copy.checkingReceipt : copy.receipt}
+            </p>
+            <p className="wrap-anywhere text-sm">
+              {view?.receiptUnavailable
+                ? copy.receiptUnavailable
+                : submission.answerTo
+                  ? copy.answerReceipt
+                  : copy.receiptHint}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              ref={checkButton}
+              aria-disabled={verifyingReceipt || request.stale}
+              onClick={() => {
+                if (!verifyingReceipt && !request.stale) refresh()
+              }}
+            >
+              <RefreshCw aria-hidden />
+              {copy.checkReceipt}
+            </Button>
+            <Button
+              className="h-auto max-w-full whitespace-normal py-1"
+              variant="ghost"
+              size="sm"
+              disabled={verifyingReceipt}
+              onClick={() => {
+                if (forget(submission, true)) change({ ...choice, session: undefined })
+              }}
+            >
+              {submission.answerTo ? copy.discardAnswer : copy.discard}
+            </Button>
+          </div>
         </div>
+      ) : busy || retained || received?.answered || ((received || request.discarded) && !draft) ? (
+        <p role="status" ref={receivedLabel} tabIndex={-1} className="flex items-center gap-2 text-sm">
+          {busy ? (
+            copy.sending
+          ) : request.discarded ? (
+            copy.discarded
+          ) : (
+            <>
+              <CircleCheck className="size-4 shrink-0 text-success-foreground" aria-hidden />
+              {received?.answered ? copy.answerSent : retained ? copy.acceptedWithDraft : copy.accepted}
+            </>
+          )}
+        </p>
       ) : null}
       {stamp && view?.scopes.length ? (
-        <p className="text-muted-foreground text-xs">
-          {remote.scopes} · {view.scopes.map((scope) => remote.scopeNames[scope]).join(' / ')} ·{' '}
-          {remote.previewThere(machine)}
+        <p className="wrap-anywhere text-muted-foreground text-xs">
+          {remote.scopes} ·{' '}
+          {availableRemoteScopes(view.scopes, view.pluginIssues)
+            .map((scope) => remote.scopeNames[scope])
+            .join(' / ')}{' '}
+          · {remote.previewThere(machine)}
+          <PluginIssues issues={view.pluginIssues} />
         </p>
       ) : null}
       {view?.entries.length ? (
-        <div className="max-h-80 space-y-3 overflow-auto rounded-lg bg-muted/40 p-3" data-agent-entries>
-          {view.entries.map((entry) => (
-            <div key={entry.seq} className="wrap-anywhere whitespace-pre-wrap">
-              {entry.kind === 'tool' ? (
-                <details>
-                  <summary className="cursor-pointer text-muted-foreground text-xs">
-                    {entry.text.split('\n')[0]}
-                  </summary>
-                  {entry.text}
-                </details>
-              ) : (
-                <p className={entry.kind === 'user' ? 'font-medium' : 'text-sm'}>
-                  {entry.kind === 'changes' ? `${copy.changes} · ` : null}
-                  {entry.text}
-                </p>
-              )}
-              {entry.image ? (
-                <img className="mt-1 max-h-56 max-w-full rounded-md" src={entry.image} alt={copy.preview} />
-              ) : null}
-            </div>
-          ))}
-        </div>
+        <AgentEntries entries={prompt ? view.entries.filter((entry) => entry !== prompt) : view.entries} />
       ) : null}
       {uploads.map((upload) => (
-        <div key={`${upload.batchId}:${upload.key}`} className="flex min-w-0 items-center gap-2">
-          {upload.attachment ? (
-            <span className="min-w-0 wrap-anywhere">
-              {upload.name} · {upload.attachment === 'failed' ? copy.attachmentFailed : copy.attaching}
-            </span>
-          ) : (
-            <span className="truncate">
-              {upload.name} · {Math.floor((100 * upload.sent) / Math.max(1, upload.size))}%
-            </span>
-          )}
-          {upload.error || upload.resumable ? (
-            <>
-              {upload.error ? <ErrorText text={upload.error} /> : null}
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!canUpload}
-                onClick={() => {
-                  if (access.allowed()) (upload.resumable ? resume : retry)(upload.key)
-                }}
-              >
-                {copy.retry}
-              </Button>
-            </>
-          ) : null}
-          <Button variant="ghost" size="sm" aria-label={copy.remove} onClick={() => cancel(upload.key)}>
+        <UploadingCard
+          key={`${upload.batchId}:${upload.key}`}
+          upload={upload}
+          disabled={!canUpload}
+          onCancel={() => cancel(upload.key)}
+          onResume={() => {
+            if (access.allowed()) resume(upload.key)
+          }}
+          onRetry={() => {
+            if (access.allowed()) retry(upload.key)
+          }}
+        />
+      ))}
+      {cards.map((card) => (
+        <div key={card.key} className="flex items-start gap-1 rounded-lg border p-1">
+          <details className="group min-w-0 flex-1">
+            <summary className="wrap-anywhere cursor-pointer truncate rounded-md px-2 py-1.5 font-medium outline-none group-open:whitespace-pre-wrap focus-visible:ring-2 focus-visible:ring-primary/60">
+              <span className="group-open:hidden">{card.title}</span>
+              <span className="hidden text-[13px] group-open:inline">{card.text}</span>
+            </summary>
+            <p className="px-2 pb-1 text-foreground/80 text-xs">{copy.mediaHint}</p>
+          </details>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`${copy.remove} ${card.title}`}
+            disabled={!!submission}
+            onClick={(event) => {
+              if (event.detail === 0)
+                event.currentTarget.closest('[data-agent-workspace]')?.querySelector('textarea')?.focus()
+              update((current) => ({ cards: current.cards.filter((other) => other !== card) }))
+            }}
+          >
             <X aria-hidden />
           </Button>
         </div>
       ))}
-      {cards.map((card) => (
-        <Button
-          key={card.key}
-          variant="outline"
-          size="sm"
-          className="max-w-full"
-          disabled={busy}
-          onClick={() => update((current) => ({ cards: current.cards.filter((other) => other !== card) }))}
-        >
-          <span className="truncate">{card.title}</span>
-          <X aria-label={copy.remove} />
-        </Button>
-      ))}
-      <Textarea
-        aria-label={copy.message}
-        disabled={blocked}
-        value={text}
-        placeholder={copy.message}
-        onChange={(event) => {
-          const value = event.target.value
-          update(() => ({ text: value }))
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          if (canUpload) receive(splitTransfer(event.dataTransfer))
-        }}
-        onPaste={(event) => {
-          if (canUpload && event.clipboardData.files.length) {
-            event.preventDefault()
-            receive(splitTransfer(event.clipboardData))
-          }
-        }}
-      />
-      <div className="flex items-center justify-between gap-2">
-        <input
-          key={canUpload ? stamp : null}
-          ref={input}
-          hidden
-          type="file"
-          multiple
-          onChange={(event) => {
-            if (canUpload) receive({ files: Array.from(event.target.files ?? []), folders: [] })
-            event.target.value = ''
-          }}
-        />
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!canUpload}
-          onClick={() => access.allowed() && input.current?.click()}
-        >
-          <Paperclip aria-hidden />
-          {copy.files}
-        </Button>
-        <Button
-          size="sm"
-          disabled={blocked || !!uploads.length || (!cards.length && !text.trim())}
-          onClick={() => void send()}
-        >
-          <ArrowUp aria-hidden />
-          {busy ? copy.sending : pending ? copy.state[current.state] : copy.send}
-        </Button>
-      </div>
+      {replying ? (
+        <div className="space-y-2 rounded-lg border border-info/40 bg-info/5 p-3">
+          <label htmlFor={answerId} className="block space-y-2">
+            <span
+              id={`${answerId}-prompt`}
+              className="block wrap-anywhere whitespace-pre-wrap font-medium leading-relaxed"
+            >
+              {prompt?.text ?? copy.answer}
+            </span>
+            <Textarea
+              key={question?.task}
+              id={answerId}
+              aria-label={copy.answer}
+              aria-describedby={`${answerId}-prompt`}
+              placeholder={copy.answer}
+              className="[&_textarea]:max-h-44 [&_textarea]:placeholder:text-foreground/65"
+              maxLength={64000}
+              value={submission?.answerTo ? submission.text : answer}
+              readOnly={!answering}
+              onChange={(event) => {
+                const value = event.target.value
+                if (question && answering) update(() => ({ answer: { task: question.task, text: value } }))
+              }}
+            />
+          </label>
+          {question && !question.ready ? (
+            <p role="status" className="text-foreground/80">
+              {copy.finishing}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <p className="mr-auto text-sm text-foreground/80">{copy.answerHint}</p>
+            <Button
+              size="sm"
+              loading={busy}
+              disabled={!answering || !question?.ready || !answer.trim()}
+              onClick={() => question && void submit(answer.trim(), question.task)}
+            >
+              <ArrowUp aria-hidden />
+              {copy.sendAnswer}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <Textarea
+            className="[&_textarea]:max-h-44"
+            aria-label={copy.message}
+            disabled={!editable && !unknown}
+            readOnly={!!unknown}
+            value={submission?.text ?? text}
+            placeholder={copy.message}
+            onChange={(event) => {
+              const value = event.target.value
+              update(() => ({ text: value }))
+            }}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              if (canUpload) receive(splitTransfer(event.dataTransfer))
+            }}
+            onPaste={(event) => {
+              if (canUpload && event.clipboardData.files.length) {
+                event.preventDefault()
+                receive(splitTransfer(event.clipboardData))
+              }
+            }}
+          />
+          <div className="flex items-center justify-between gap-2">
+            <input
+              key={canUpload ? stamp : null}
+              ref={input}
+              hidden
+              type="file"
+              multiple
+              onChange={(event) => {
+                if (canUpload) receive({ files: Array.from(event.target.files ?? []), folders: [] })
+                event.target.value = ''
+              }}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!canUpload}
+              onClick={() => access.allowed() && input.current?.click()}
+            >
+              <Paperclip aria-hidden />
+              {copy.files}
+            </Button>
+            <Button
+              size="sm"
+              loading={busy}
+              disabled={blocked || !!uploads.length || (!cards.length && !text.trim())}
+              onClick={() => void send()}
+            >
+              <ArrowUp aria-hidden />
+              {pending ? copy.state[current.state] : copy.send}
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   )
 }

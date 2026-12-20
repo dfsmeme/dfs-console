@@ -4,13 +4,11 @@ export const projectDeleteCopy = bilingual({
   zh: {
     wrongProject: '这个分镜进程开的不是这个项目',
     notDeleted: (error: string | number | null | undefined) => `分镜记录删除失败（${error}）`,
-    needAction: '要给 projectId 和 action（check、apply）',
     panels: (panels: number) => `${panels} 个分镜`,
   },
   en: {
     wrongProject: "This storyboard process isn't serving this project",
     notDeleted: (error: string | number | null | undefined) => `Failed to delete storyboard records (${error})`,
-    needAction: 'projectId and action (check, apply) are required',
     panels: (panels: number) => `${panels} panels`,
   },
 })

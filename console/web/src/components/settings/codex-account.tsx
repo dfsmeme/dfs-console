@@ -9,7 +9,13 @@ import { ExternalLinkIcon, XIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { OpenAIIcon } from '@/components/chat/provider-icons'
 import { api } from '@/lib/api'
-import type { CodexAccountInfo, CodexAuthActionResponse, CodexAuthMethod, CodexAuthState } from '../../../../shared/api'
+import type {
+  CodexAccountInfo,
+  CodexAuthActionResponse,
+  CodexAuthMethod,
+  CodexAuthState,
+  ProviderStatus,
+} from '../../../../shared/api'
 import { CODEX_USAGE_URL } from '../../../../shared/codex-auth'
 import { codexAccountCopy } from '../../copy/components/settings/codex-account'
 import { useCopy } from '../../lib/language'
@@ -126,7 +132,11 @@ function AccountRow({ account, action }: { account: CodexAccountInfo; action: Re
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
           <OpenAIIcon className="size-3.5 shrink-0 text-foreground/80" />
           {account.email ? (
-            <RedactedText value={account.email} label={copy.toggleEmail} className="max-w-full truncate" />
+            <RedactedText
+              value={account.email}
+              label={copy.toggleEmail}
+              className="max-w-full truncate aria-pressed:whitespace-normal aria-pressed:break-all aria-pressed:text-start"
+            />
           ) : (
             <span>{copy.chatgptAccount}</span>
           )}
@@ -324,16 +334,56 @@ function PasteRow() {
   )
 }
 
-export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined }) {
+function LocalSignInRow({ selected }: { selected: boolean }) {
   const copy = useCopy(codexAccountCopy)
-
   const action = useAction()
-  if (!auth) return null
+  return (
+    <SettingsRow
+      title={copy.localProjects}
+      description={copy.scope}
+      status={
+        <>
+          <p className="text-foreground/85">{copy.localHint}</p>
+          {action.error ? (
+            <Message tone="error">
+              <ErrorText text={action.error} />
+            </Message>
+          ) : null}
+          {action.warning ? <Message tone="warning">{action.warning}</Message> : null}
+          {action.busy === 'source' ? <Message tone="muted">{copy.switching}</Message> : null}
+        </>
+      }
+      control={
+        <SegmentedControl size="sm" aria-label={copy.localProjects}>
+          {[false, true].map((option) => (
+            <SegmentedControlItem
+              key={String(option)}
+              aria-pressed={selected === option}
+              data-pressed={selected === option ? '' : undefined}
+              aria-disabled={!!action.busy}
+              className="text-muted-foreground"
+              onClick={() => {
+                if (action.busy || selected === option) return
+                void action.run('source', () => act('/api/providers/codex/local-login', { selected: option }))
+              }}
+            >
+              {option ? copy.localSignIn : copy.consoleSignIn}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      }
+    />
+  )
+}
+
+function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
+  const copy = useCopy(codexAccountCopy)
+  const action = useAction()
   const pending = auth.pending
   const remote = !onHostBrowser(window.location.hostname)
   const hasPlanAccount = auth.accounts.some((account) => account.signedIn && account.planUsage)
   return (
-    <SettingsSection title={copy.signIn} data-codex-auth>
+    <>
       <SettingsRow
         title={copy.usePlan}
         description={
@@ -405,6 +455,24 @@ export function CodexAccountSection({ auth }: { auth: CodexAuthState | undefined
           {action.warning ? <Message tone="warning">{action.warning}</Message> : null}
         </div>
       ) : null}
+    </>
+  )
+}
+
+export function CodexAccountSection({
+  auth,
+  local,
+}: {
+  auth: CodexAuthState | undefined
+  local?: ProviderStatus['codexLocal']
+}) {
+  const copy = useCopy(codexAccountCopy)
+
+  if (!auth && !local) return null
+  return (
+    <SettingsSection title={copy.signIn} data-codex-auth>
+      {local ? <LocalSignInRow selected={local.selected} /> : null}
+      {auth ? <ConsoleSignInRows auth={auth} /> : null}
     </SettingsSection>
   )
 }

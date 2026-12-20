@@ -29,6 +29,7 @@ import {
 import { useHostModal } from '@/lib/host'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import { addToProjectDialogCopy } from '../copy/library/add-to-project-dialog'
+import { sourcesCopy } from '../copy/library/sources'
 import {
   ADD_BUSY,
   ADD_FORM,
@@ -129,12 +130,14 @@ type BatchStep =
 
 function AddFolder({
   folder,
+  source,
   projectId,
   refs,
   onAdded,
   onRunning,
 }: {
   folder: string
+  source?: string
   projectId: string
   refs: readonly Ref[]
   onAdded: () => void
@@ -148,11 +151,11 @@ function AddFolder({
   const [pullErrors, setPullErrors] = useState<{ path: string; error: string }[]>([])
   useEffect(() => {
     const controller = new AbortController()
-    fetchFolderAssets(folder, controller.signal)
+    fetchFolderAssets(folder, source, controller.signal)
       .then(setMembers)
       .catch(() => setMembers([]))
     return () => controller.abort()
-  }, [folder])
+  }, [folder, source])
   const arrived = useRef(new Map<string, PullEvent>())
   const followed = useRef(new Set<string>())
   const settle = (event: PullEvent) => {
@@ -396,7 +399,13 @@ function AddToProjectForm({
   const pathError = addPathError(path)
   const takenNote = pathTakenNote(path, taken)
   const folder = topFolder(asset.folderPath)
-  const disk = diskNote(places?.sameDisk ?? null)
+  const words = useCopy(sourcesCopy)
+  const disk =
+    asset.preservation === 'external'
+      ? words.originalCopy
+      : asset.preservation
+        ? words.projectCopy
+        : diskNote(places?.sameDisk ?? null)
   const send = (conflict?: AssetConflict) => {
     setForm(conflict ? { ...ADD_BUSY, taken: form.taken } : ADD_BUSY)
     addToProject(asset.id, projectId, path, conflict)
@@ -494,6 +503,7 @@ function AddToProjectForm({
       {folder && toReferences && refs ? (
         <AddFolder
           folder={folder}
+          source={asset.locations?.find((location) => location.path === asset.folderPath)?.source}
           projectId={projectId}
           refs={refs}
           onAdded={() => setRefsRevision((count) => count + 1)}

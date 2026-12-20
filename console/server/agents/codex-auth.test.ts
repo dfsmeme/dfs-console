@@ -444,7 +444,9 @@ describe('续期、失效、退出', () => {
     const { auth, openai } = makeAuth()
     await signIn(auth, openai)
     const credential = await auth.credential()
+    expect(auth.isCurrent(credential)).toBe(true)
     now += 61 * 60_000
+    expect(auth.isCurrent(credential)).toBe(false)
     expect(auth.unauthorized(credential)).toBe('expired')
     expect(auth.state().accounts[0]?.signedIn).toBe(true)
     now -= 61 * 60_000

@@ -8,12 +8,13 @@ import {
   useFocusOnClick,
   useUncoverEdited,
 } from '@dfs/ui/components/board-rows'
-import { type Cells, EditCell } from '@dfs/ui/components/cell-edit'
+import { EditCell } from '@dfs/ui/components/cell-edit'
 import { MARK_CELL_ATTR, MarkTip, TipBody, TipLine } from '@dfs/ui/components/mark-tip'
 import { adding, Clamped, FullTextButton, type PickEvent, RowMenuButton } from '@dfs/ui/components/table-cells'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Checkbox } from '@dfs/ui/components/ui/checkbox'
 import { timeRange } from '@dfs/ui/lib/board-time'
+import type { Cells } from '@dfs/ui/lib/cell-drafts'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ROW_MENU_ATTR, rangeOf, rowOrder, useMarquee } from '@dfs/ui/lib/marquee'
 import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
@@ -289,7 +290,7 @@ function ShotRow({
   const title = shotCode(shot.number - 1)
   const picked = selected.has(shot.id)
   const row = useRef<HTMLLIElement>(null)
-  const editing = cells.editing && shot.motions.includes(cells.editing.id) ? cells.editing.id : ''
+  const editing = cells.editing && shot.motions.includes(cells.editing.key.id) ? cells.editing.key.id : ''
   const more = useRowFold(row, `${full}|${editing}`, anchor)
   useFocusOnClick(row, shot.id, onFocus)
   const codes = panels.map((panel) => panelCode(panel.number - 1)).join(listSeparator())
@@ -501,7 +502,7 @@ export function ShotList({
   const [anchor] = useState(() => new Anchor())
   const ref = useRef<HTMLDivElement>(null)
   const box = useMarquee(ref, selected, onSelection)
-  useUncoverEdited(box ? null : (sole ?? null), cells.editing?.id ?? null)
+  useUncoverEdited(box ? null : (sole ?? null), cells.editing?.key.id ?? null)
   const starts = useMemo(() => panelStarts(state), [state])
   const overlaps = useMemo(
     () => new Map(panelOverlaps(state, lines, all).map((overlap) => [overlap.panel.id, overlap])),

@@ -13,8 +13,9 @@ export interface TitleChoice extends TitleModel {
 }
 
 export interface TitleBackends {
-  status(vendor: TitleVendor): Promise<ProviderStatus | null>
+  status(vendor: TitleVendor, local?: boolean): Promise<ProviderStatus | null>
   codex(request: {
+    local?: boolean
     model: string
     effort: string | null
     prompt: string
@@ -31,6 +32,8 @@ export interface TitleBackends {
 }
 
 export interface TitleThread {
+  codexLocal?: boolean
+  codexLocalOnly?: boolean
   id: string
   provider: ProviderId
   projectId: string
@@ -85,9 +88,10 @@ export class Titler {
     return `${VENDOR_NAMES[choice.vendor]} · ${choice.model}${choice.effort ? ` · ${choice.effort}` : ''}`
   }
 
-  async choose(provider: ProviderId): Promise<TitleChoice | null> {
+  async choose(provider: ProviderId, local?: boolean): Promise<TitleChoice | null> {
     for (const vendor of vendorOrder(provider)) {
-      const status = await this.#options.backends.status(vendor).catch(() => null)
+      if (local && vendor !== 'codex') continue
+      const status = await this.#options.backends.status(vendor, local).catch(() => null)
       if (!usable(status)) continue
       const model = cheapestModel(vendor, status?.models ?? [])
       if (model) return { vendor, ...model }
@@ -103,7 +107,8 @@ export class Titler {
     if (this.#running.has(thread.id)) return null
     this.#running.add(thread.id)
     try {
-      const choice = await this.choose(thread.provider)
+      if (thread.codexLocalOnly && !thread.codexLocal) return null
+      const choice = await this.choose(thread.provider, thread.codexLocal)
       if (!choice) {
         this.#log(thread.id, 'no usable Codex or Gemini model')
         return null
@@ -111,6 +116,7 @@ export class Titler {
       this.#lastChoice = choice
       mkdirSync(this.#options.workDir, { recursive: true })
       const request = {
+        ...(thread.codexLocal ? { local: true } : {}),
         model: choice.model,
         effort: choice.effort,
         prompt: titlePrompt(material),

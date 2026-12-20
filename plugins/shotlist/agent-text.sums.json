@@ -1,7 +1,7 @@
 {
   "agent/model.md": {
-    "zh": "aec935ec1f14a469",
-    "en": "aed92e65d0d75db6"
+    "zh": "490e20c6909472e0",
+    "en": "886a315652dce857"
   },
   "server/agent-text/context.ts": {
     "zh": "4e7d76d868e2dc57",
@@ -24,8 +24,8 @@
     "en": "7819ef652ad634fa"
   },
   "skills/shotlist-design/SKILL.md": {
-    "zh": "857cc942f59faaf9",
-    "en": "4b4842e16efd69df"
+    "zh": "b536202d0706e60a",
+    "en": "0bb094b6740600d4"
   },
   "web/src/agent-text/board/comments.ts": {
     "zh": "e04e93dc27ed29af",

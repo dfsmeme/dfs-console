@@ -1,8 +1,10 @@
+import { Button } from '@dfs/ui/components/ui/button'
 import { Card, CardHeader, CardPanel, CardTitle } from '@dfs/ui/components/ui/card'
 import { cn } from '@dfs/ui/lib/utils'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { embedded } from '@/lib/host'
+import { useEngineChoice } from '@/engines/choose-engine'
+import { embedded, useWindowBarStyle } from '@/lib/host'
 import { ThemeToggle } from './theme-toggle'
 
 export function PageShell({
@@ -16,9 +18,15 @@ export function PageShell({
   project?: { name: string; repoDir: string } | null
   children: ReactNode
 }) {
+  const barStyle = useWindowBarStyle()
+  const choice = useEngineChoice()
   return (
     <div className="flex h-view flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4" data-testid="view-bar">
+      <header
+        className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4"
+        style={barStyle}
+        data-testid="view-bar"
+      >
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <h1 className="shrink-0 font-heading font-medium text-sm">{view}</h1>
         {project && !embedded ? (
@@ -26,6 +34,13 @@ export function PageShell({
             {project.name}
           </span>
         ) : null}
+        {choice.action?.kind === 'button' ? (
+          <Button variant="outline" size="sm" onClick={choice.action.onClick} data-testid={choice.action.testId}>
+            {choice.action.icon}
+            {choice.action.menuLabel}
+          </Button>
+        ) : null}
+        {choice.dialog}
         {embedded ? null : (
           <div className="ml-auto">
             <ThemeToggle />

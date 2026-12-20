@@ -1,23 +1,46 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadState, ThreadSummary } from '../../../shared/api'
-import { finishedLead, NOTICE_LIMIT, threadChanges, threadStates, unattended, waitingLead } from './attention'
+import { finishedLead, NOTICE_LIMIT, sameActivity, threadChanges, unattended, waitingLead } from './attention'
 import { notifySupport } from './notify'
 
 function thread(id: string, state: ThreadState, parentId: string | null = null) {
-  return { id, state, parentId, title: id } as ThreadSummary
+  return { id, state, parentId, title: id, lastTurn: { seq: 1, endedAt: 10, outcome: 'completed' } } as ThreadSummary
 }
 
 describe('会话状态的变化', () => {
   it('第一次读到不算变化；变成等待回应、运行完回到空闲各记一次，子会话做完不算', () => {
     const first = [thread('a', 'running'), thread('b', 'idle'), thread('c', 'running', 'a')]
-    expect(threadChanges(null, first)).toEqual({ waiting: [], finished: [] })
+    const initial = threadChanges(new Map(), first)
+    expect(initial.notices).toEqual([])
     const next = [thread('a', 'waiting'), thread('b', 'idle'), thread('c', 'idle', 'a'), thread('d', 'running')]
-    const changes = threadChanges(threadStates(first), next)
-    expect(changes.waiting.map((t) => t.id)).toEqual(['a'])
-    expect(changes.finished).toEqual([])
-    const done = threadChanges(threadStates(next), [thread('a', 'idle'), thread('d', 'waiting')])
-    expect(done.finished.map((t) => t.id)).toEqual(['a'])
-    expect(done.waiting.map((t) => t.id)).toEqual(['d'])
+    const changes = threadChanges(initial.states, next)
+    expect(changes.notices.map((t) => t.id)).toEqual(['a'])
+    const done = threadChanges(changes.states, [thread('a', 'idle'), thread('d', 'waiting')])
+    expect(done.notices.map((t) => t.id)).toEqual(['a', 'd'])
+  })
+
+  it.each(['waiting', 'idle'] as const)('%s 重载和改名沿用一次提醒，换轮、离开再返回和撤权使旧提醒失效', (state) => {
+    const running = thread('a', 'running')
+    const target = thread('a', state)
+    const initial = threadChanges(new Map(), [running])
+    const {
+      states,
+      notices: [notice],
+    } = threadChanges(initial.states, [target])
+    const renamed = threadChanges(states, [{ ...target, title: '新标题' }])
+    expect(renamed.states.get('a')).toBe(notice)
+    expect(renamed.notices).toEqual([])
+    const again = threadChanges(threadChanges(renamed.states, [running]).states, [target])
+    expect(again.notices).toHaveLength(1)
+    expect(again.notices[0]).not.toBe(notice)
+    const next =
+      state === 'waiting'
+        ? { stopTarget: { turnId: 'b', seq: 2, waiting: false } }
+        : { lastTurn: { seq: 2, endedAt: 10, outcome: 'completed' as const } }
+    for (const change of [next, { historyThrough: 1 }, { archived: true }, { projectId: 'other' }]) {
+      expect(sameActivity(notice, { ...target, ...change })).toBe(false)
+    }
+    if (state === 'idle') expect(sameActivity(notice, { ...target, seenAt: 10 })).toBe(false)
   })
 })
 
@@ -45,7 +68,6 @@ describe('通知的一句话', () => {
     expect(waitingLead({ kind: 'command', command: "/bin/bash -lc 'touch made.txt'", cwd: null, reason: null })).toBe(
       '等待批准：运行 touch made.txt',
     )
-    expect(waitingLead(null)).toBe('等待回应')
     expect(finishedLead('改好了。')).toBe('改好了。')
     expect(finishedLead(null)).toBe('这一轮已完成')
     expect(finishedLead('长'.repeat(NOTICE_LIMIT + 5))).toHaveLength(NOTICE_LIMIT)

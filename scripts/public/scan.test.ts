@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { noreplyEmail, stageTree } from './export.ts'
-import { matchesAny, parseRules } from './rules.ts'
+import { parseRules } from './rules.ts'
 import { emailHash, formatHit, type ScanOptions, scanPath, scanText, scanTree } from './scan.ts'
 
 const PRIVATE_EMAIL = ['someone', 'private.test'].join('@')
@@ -19,7 +19,7 @@ scripts/public/private-words.txt
 desktop/resources/icon.png
 docs/images/*.png
 [placeholders]
-user
+UsEr
 me
 `)
 
@@ -33,19 +33,19 @@ const home = (name: string) => `/${['home', name, 'x'].join('/')}`
 
 describe('规则', () => {
   it('分段读，注释和空行跳过；不认的段报错', () => {
-    assert.deepEqual(rules.placeholders, ['user', 'me'])
+    assert.equal(scanText('a', [home('user'), home('ME')].join(' '), options).length, 0)
     assert.throws(() => parseRules('[nope]\nx'), /没有这一段/)
     assert.throws(() => parseRules('x'), /不在任何一段里/)
   })
 
   it('目录、** 和 * 都按路径段匹配', () => {
-    assert.ok(matchesAny('references/t3/a.ts', rules.exclude))
-    assert.ok(!matchesAny('docs/references.md', rules.exclude))
-    assert.ok(matchesAny('.env', rules.exclude))
-    assert.ok(matchesAny('console/.env', rules.exclude))
-    assert.ok(!matchesAny('console/.env.ts', rules.exclude))
-    assert.ok(matchesAny('docs/images/a.png', rules.media))
-    assert.ok(!matchesAny('docs/images/sub/a.png', rules.media))
+    assert.ok(rules.exclude('references/t3/a.ts'))
+    assert.ok(!rules.exclude('docs/references.md'))
+    assert.ok(rules.exclude('.env'))
+    assert.ok(rules.exclude('console/.env'))
+    assert.ok(!rules.exclude('console/.env.ts'))
+    assert.ok(rules.media('docs/images/a.png'))
+    assert.ok(!rules.media('docs/images/sub/a.png'))
   })
 })
 

@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { appendFile, mkdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { buffer } from 'node:stream/consumers'
 import {
+  AssetId,
   copyOf,
   HOST_REMOTE_READ_PATH,
   parseRemoteRef,
@@ -23,6 +25,7 @@ import type {
   RemoteMachineAssets,
   RemotePreviewStatus,
 } from '../shared/api.ts'
+import { sourceCopy } from '../shared/copy/sources.ts'
 import { matchesRemoteFilter } from '../shared/remote-filter.ts'
 import { remoteText } from './agent-text/remote.ts'
 import { isAssetKind } from './catalog.ts'
@@ -30,11 +33,18 @@ import { remotePreviewCopy } from './copy/remote-preview.ts'
 import type { HostClient } from './host-client.ts'
 import type { AssetRecord, Library } from './library.ts'
 import { type AssetTools, callTool, LOOK_AT_ASSET } from './mcp.ts'
-import { type PreviewAnswer, type PreviewChunk, type PreviewFailure, REMOTE_PREVIEW_SECONDS } from './remote-preview.ts'
+import type { Originals } from './originals.ts'
+import {
+  type PreviewAnswer,
+  type PreviewChunk,
+  type PreviewFailure,
+  REMOTE_PREVIEW_CHUNK,
+  REMOTE_PREVIEW_SECONDS,
+} from './remote-preview.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
 
 export const REMOTE_FIND_LIMIT = 200
-export const REMOTE_CACHE_LIMIT = 2000
+export const REMOTE_CACHE_LIMIT = 20_000
 export const REMOTE_TOOLS = [LOOK_AT_ASSET, TRANSCRIBE_ASSET] as const
 const THUMB_LIMIT = 256 * 1024
 export const REMOTE_TOOL_WAIT_MS = REMOTE_READ_TIMEOUT_MS - 8000
@@ -66,7 +76,9 @@ export type RemoteFoundItem = Omit<RemoteAssetItem, 'ref' | 'machine' | 'machine
 type CachedAsset = Omit<RemoteFoundItem, 'projects'> & { grants?: string[]; every?: boolean }
 
 export interface OriginDeps {
-  library: Pick<Library, 'list' | 'get' | 'projectsOf'>
+  library: Pick<Library, 'list' | 'get'>
+  originals?: Originals
+  projectName?: (id: string) => string
   tools: AssetTools
   thumbnail: (record: AssetRecord) => Promise<string | null>
   preview?: (record: AssetRecord, machine: string, offset: number) => Promise<PreviewAnswer>
@@ -91,7 +103,30 @@ function foundOf(record: AssetRecord, thumbnail: boolean): RemoteFoundItem {
 }
 
 function isVisible(deps: OriginDeps, projects: readonly string[], id: string) {
-  return projects.some((project) => deps.library.list({ project, among: [id], limit: 1 }).records.length > 0)
+  return projects.some(
+    (project) => deps.library.list({ project, remote: true, among: [id], limit: 1 }).records.length > 0,
+  )
+}
+
+async function readOriginal(originals: Originals, record: AssetRecord, offset: unknown) {
+  const bad = { error: copyOf(sourceCopy).unavailable }
+  if (
+    offset !== null &&
+    (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset >= record.size)
+  )
+    return bad
+  const source = await originals.openVerified(record)
+  if (!source) return bad
+  try {
+    const data =
+      offset === null
+        ? null
+        : await buffer(source.stream(offset, Math.min(record.size, offset + REMOTE_PREVIEW_CHUNK) - 1))
+    if (!(await originals.unchanged(record, source))) return bad
+    return { hash: record.hash, offset, data: data?.toString('base64') ?? null }
+  } finally {
+    await source.close()
+  }
 }
 
 export async function answerRemoteRead(deps: OriginDeps, body: RemotePluginRead): Promise<unknown> {
@@ -103,12 +138,48 @@ export async function answerRemoteRead(deps: OriginDeps, body: RemotePluginRead)
     const limit = Math.min(REMOTE_FIND_LIMIT, Math.max(1, Number(request.limit) || REMOTE_FIND_LIMIT))
     const seen = new Map<string, AssetRecord>()
     const within = new Map<string, Set<string>>()
-    for (const project of projects)
-      for (const record of deps.library.list({ project, query, kind }).records) {
+    let incomplete = false
+    for (const project of projects) {
+      const listed = deps.library.list({ project, remote: true, query, kind })
+      if (listed.total > listed.records.length) incomplete = true
+      for (const record of listed.records) {
         seen.set(record.id, record)
         within.set(record.id, (within.get(record.id) ?? new Set()).add(project))
       }
+    }
     const all = [...seen.values()].sort((a, b) => b.uploadedAt - a.uploadedAt || b.id.localeCompare(a.id))
+    if (request.catalog === true && deps.originals) {
+      const { originals } = deps
+      const from =
+        typeof request.from === 'number' && Number.isSafeInteger(request.from) && request.from >= 0 ? request.from : 0
+      const assets = all.slice(from, from + limit).map((record) => {
+        const visible = [...(within.get(record.id) ?? [])]
+        const refs = originals.library.usesOf(record.id)
+        const membership = visible.map((id) => {
+          const ref = refs.find((r) => r.projectId === id)
+          const file = record.projectId === id ? record.folderPath : ref?.path
+          return {
+            id,
+            name: deps.projectName?.(id) ?? id,
+            used: !!ref,
+            folder: file?.includes('/') ? file.slice(0, file.lastIndexOf('/')) : null,
+          }
+        })
+        return {
+          ...foundOf(record, record.media === 'video' || record.media === 'image'),
+          projects: visible,
+          membership,
+          missing: !originals.present(record),
+        }
+      })
+      return {
+        assets,
+        total: all.length,
+        from,
+        incomplete,
+        revision: `${originals.catalogId}-${originals.library.revision}`,
+      }
+    }
     const assets = await Promise.all(
       all.slice(0, limit).map(async (record) => ({
         ...foundOf(record, (await deps.thumbnail(record)) !== null),
@@ -119,8 +190,18 @@ export async function answerRemoteRead(deps: OriginDeps, body: RemotePluginRead)
   }
   const id = typeof request.id === 'string' ? request.id : ''
   const record = id ? deps.library.get(id) : null
-  if (!record || !isVisible(deps, projects, id))
-    return { error: say().notShared(body.machine), code: REMOTE_NOT_SHARED }
+  const notAllowed = () => ({ error: say().notShared(body.machine), code: REMOTE_NOT_SHARED })
+  if (!record || !isVisible(deps, projects, id)) return notAllowed()
+  if (request.op === 'original' && deps.originals) {
+    const project = typeof request.project === 'string' ? request.project : ''
+    if (request.offset === null && deps.originals.library.downloaded(id)) return notAllowed()
+    if (!projects.includes(project) || request.hash !== record.hash || !isVisible(deps, [project], id))
+      return notAllowed()
+    const reply = await readOriginal(deps.originals, record, request.offset).catch(() => ({
+      error: copyOf(sourceCopy).unavailable,
+    }))
+    return isVisible(deps, [project], id) ? reply : notAllowed()
+  }
   if (request.op === 'thumb') {
     const file = await deps.thumbnail(record)
     const data = file ? await readFile(file).catch(() => null) : null
@@ -132,12 +213,11 @@ export async function answerRemoteRead(deps: OriginDeps, body: RemotePluginRead)
     return { preview: await deps.preview(record, body.machine, Number(request.offset) || 0) }
   }
   if (request.op === 'get') {
-    const granted = new Set(projects)
     return {
       asset: {
         ...foundOf(record, false),
         machine: body.machine,
-        projects: deps.library.projectsOf(id).filter((project) => granted.has(project)),
+        projects: projects.filter((project) => isVisible(deps, [project], id)),
       },
     }
   }
@@ -162,6 +242,12 @@ interface MachineCache {
   name: string
   seenAt: number
   assets: CachedAsset[]
+  catalogScope?: string
+  catalogRevision?: string
+}
+
+function scopeOf(scope: RemoteReadScope | undefined) {
+  return scope?.length ? JSON.stringify(scope.map(({ project, key }) => [project, key]).sort()) : undefined
 }
 
 function withGrants(asset: RemoteFoundItem, scope: RemoteReadScope | undefined): CachedAsset {
@@ -169,6 +255,11 @@ function withGrants(asset: RemoteFoundItem, scope: RemoteReadScope | undefined):
   if (!scope) return rest
   if (!Array.isArray(projects)) return { ...rest, grants: scope.map((entry) => entry.key), every: true }
   const keys = new Map(scope.map((entry) => [entry.project, entry.key]))
+  if (rest.membership)
+    rest.membership = rest.membership.flatMap((m) => {
+      const key = keys.get(m.id)
+      return key && projects.includes(m.id) ? [{ ...m, key }] : []
+    })
   return { ...rest, grants: [...new Set(projects.flatMap((project) => keys.get(project) ?? []))] }
 }
 
@@ -179,8 +270,19 @@ function stillGranted(asset: CachedAsset, scope: RemoteReadScope | undefined) {
   return asset.every ? asset.grants.every((key) => keys.has(key)) : asset.grants.some((key) => keys.has(key))
 }
 
-function shown({ grants: _grants, every: _every, ...asset }: CachedAsset): RemoteFoundItem {
+function shown(
+  { grants: _grants, every: _every, ...asset }: CachedAsset,
+  scope: RemoteReadScope | undefined,
+): RemoteFoundItem {
+  if (asset.membership)
+    asset.membership = asset.membership.filter((m) => scope?.some((s) => s.project === m.id && s.key === m.key))
   return asset
+}
+
+export class Disconnected extends Error {
+  constructor() {
+    super(copyOf(sourceCopy).unavailable)
+  }
 }
 
 export class RemoteAssets {
@@ -200,11 +302,12 @@ export class RemoteAssets {
     return this.#host.available
   }
 
-  async #reply(machine: string | null, request: unknown): Promise<RemoteReadReply | null> {
+  async #reply(machine: string | null, request: unknown, stop?: AbortSignal): Promise<RemoteReadReply | null> {
+    const timeout = AbortSignal.timeout(REMOTE_READ_TIMEOUT_MS + 5000)
     const res = await this.#host.post(
       HOST_REMOTE_READ_PATH,
       { machine, request },
-      AbortSignal.timeout(REMOTE_READ_TIMEOUT_MS + 5000),
+      stop ? AbortSignal.any([stop, timeout]) : timeout,
     )
     if (!res.ok) return null
     const parsed = RemoteReadReply.safeParse(await res.json().catch(() => null))
@@ -268,17 +371,43 @@ export class RemoteAssets {
     machine: string,
     name: string,
     assets: CachedAsset[],
-    complete: boolean,
     scope: RemoteReadScope | undefined,
+    mode: 'catalog' | 'complete' | 'filtered' | 'partial',
+    revision?: string,
   ) {
     const cache = this.#readCache(machine)
     const lapsed = this.#lapsed(machine, cache, scope)
-    const earlier = complete ? [] : (cache?.assets ?? []).filter((asset) => !lapsed.has(asset.id))
+    const previous = (cache?.assets ?? []).filter((asset) => !lapsed.has(asset.id))
+    const complete = mode === 'complete' || mode === 'catalog'
+    const earlier = complete ? [] : previous
     const known = new Map(earlier.map((asset) => [asset.id, asset]))
-    for (const asset of assets) if (stillGranted(asset, scope)) known.set(asset.id, asset)
+    const old = new Map(previous.map((asset) => [asset.id, asset]))
+    let unchanged =
+      mode === 'filtered' &&
+      !!revision &&
+      !lapsed.size &&
+      cache?.catalogScope === scopeOf(scope) &&
+      revision === cache?.catalogRevision
+    for (const asset of assets) {
+      if (!stillGranted(asset, scope)) continue
+      const prev = old.get(asset.id)
+      if (prev && prev.hash !== asset.hash) this.#forgetDerived(machine, [asset.id])
+      if (prev && prev.hash === asset.hash && !asset.membership && prev.membership)
+        asset.membership = prev.membership.filter((m) => m.key && asset.grants?.includes(m.key))
+      if (!prev || prev.hash !== asset.hash || JSON.stringify(prev.membership) !== JSON.stringify(asset.membership))
+        unchanged = false
+      known.set(asset.id, asset)
+    }
+    if (complete)
+      this.#forgetDerived(
+        machine,
+        previous.filter((a) => !known.has(a.id)).map((a) => a.id),
+      )
     const kept = [...known.values()].sort((a, b) => b.uploadedAt - a.uploadedAt).slice(0, REMOTE_CACHE_LIMIT)
     mkdirSync(this.#dir, { recursive: true })
-    writeFileSync(this.#cacheFile(machine), JSON.stringify({ name, seenAt: this.#now(), assets: kept }))
+    const catalogScope = mode === 'catalog' || unchanged ? scopeOf(scope) : undefined
+    const saved: MachineCache = { name, seenAt: this.#now(), assets: kept, catalogScope, catalogRevision: revision }
+    writeFileSync(this.#cacheFile(machine), JSON.stringify(saved))
   }
 
   #cached(machine: string, scope: RemoteReadScope | undefined) {
@@ -286,61 +415,158 @@ export class RemoteAssets {
     if (!cache) return null
     const lapsed = this.#lapsed(machine, cache, scope)
     if (!lapsed.size) return cache
-    const kept = { ...cache, assets: cache.assets.filter((asset) => !lapsed.has(asset.id)) }
+    const kept = { ...cache, catalogScope: undefined, assets: cache.assets.filter((asset) => !lapsed.has(asset.id)) }
     writeFileSync(this.#cacheFile(machine), JSON.stringify(kept))
     return kept
+  }
+
+  async original(
+    item: { machine: string; id: string; hash: string; project: string; key: string },
+    offset: number | null,
+    signal?: AbortSignal,
+  ) {
+    const { machine, id, hash, project, key } = item
+    const reply = await this.#reply(machine, { op: 'original', id, hash, project, offset }, signal)
+    const answer = reply?.machines.find((m) => m.machine === machine)
+    if (!reply || (answer && !answer.online)) throw new Disconnected()
+    if (!answer?.ok || !answer.scope?.some((s) => s.project === project && s.key === key))
+      throw new Error(copyOf(sourceCopy).stale)
+    const result = answer.result as { hash?: string; offset?: number | null; data?: string | null; error?: unknown }
+    if (
+      result?.hash !== hash ||
+      result.error ||
+      result.offset !== offset ||
+      (offset === null ? result.data !== null : typeof result.data !== 'string')
+    )
+      throw new Error(copyOf(sourceCopy).unavailable)
+    const bytes = Buffer.from(result.data ?? '', 'base64')
+    if (offset !== null && (!bytes.length || bytes.length > REMOTE_PREVIEW_CHUNK))
+      throw new Error(copyOf(sourceCopy).unavailable)
+    return bytes
   }
 
   async list(filter: {
     machine: string | null
     query: string | null
     kind: AssetKind | null
+    catalog?: boolean
   }): Promise<RemoteAssetsResponse> {
     if (!this.#host.available) return { machines: [] }
-    const reply = await this.#reply(filter.machine, { op: 'find', query: filter.query, kind: filter.kind })
+    const request = { op: 'find', query: filter.query, kind: filter.kind, ...(filter.catalog ? { catalog: true } : {}) }
+    const reply = await this.#reply(filter.machine, request)
     if (!reply) return { machines: [] }
     if (filter.machine === null) this.#forgetOthers(reply.machines.map((answer) => answer.machine))
     const complete = !filter.query && !filter.kind
-    const machines = reply.machines.map((answer): RemoteMachineAssets => {
-      const stamp = (asset: RemoteFoundItem): RemoteAssetItem => ({
-        ...asset,
-        ref: remoteRef(answer.machine, asset.id),
-        machine: answer.machine,
-        machineName: answer.name,
-      })
-      const who = {
-        machine: answer.machine,
-        name: answer.name,
-        fingerprint: answer.fingerprint ?? null,
-        sameName: remoteMachineSameName(answer, reply.machines),
-      }
-      const result = answer.result as { assets?: RemoteFoundItem[]; total?: number; error?: string } | undefined
-      if (answer.ok && Array.isArray(result?.assets)) {
-        const found = result.assets.map((asset) => withGrants(asset, answer.scope))
-        this.#remember(answer.machine, answer.name, found, complete, answer.scope)
-        const granted = found.filter((asset) => stillGranted(asset, answer.scope))
+    const machines = await Promise.all(
+      reply.machines.map(async (answer): Promise<RemoteMachineAssets> => {
+        const stamp = (asset: RemoteFoundItem): RemoteAssetItem => ({
+          ...asset,
+          ref: remoteRef(answer.machine, asset.id),
+          ...(filter.catalog
+            ? {
+                thumbCached: existsSync(this.#thumbFile(answer.machine, asset.id)),
+                previewCached: !!this.previewFile(answer.machine, asset.id),
+              }
+            : {}),
+          machine: answer.machine,
+          machineName: answer.name,
+        })
+        const who = {
+          machine: answer.machine,
+          name: answer.name,
+          fingerprint: answer.fingerprint ?? null,
+          sameName: remoteMachineSameName(answer, reply.machines),
+        }
+        type Page = {
+          assets?: RemoteFoundItem[]
+          total?: number
+          error?: string
+          from?: number
+          incomplete?: boolean
+          revision?: string
+        }
+        const result = answer.result as Page | undefined
+        if (answer.ok && result?.from === 0 && Array.isArray(result.assets)) {
+          while (result.assets.length < (result.total ?? 0) && result.assets.length < REMOTE_CACHE_LIMIT) {
+            const from = result.assets.length
+            const next = (await this.#reply(answer.machine, { ...request, from }))?.machines[0]
+            const page = next?.result as Page | undefined
+            if (!next || next.machine !== answer.machine || scopeOf(next.scope) !== scopeOf(answer.scope))
+              throw new Error(copyOf(sourceCopy).stale)
+            if (
+              !next.ok ||
+              page?.revision !== result.revision ||
+              page?.incomplete ||
+              page?.from !== from ||
+              page.total !== result.total ||
+              !Array.isArray(page.assets) ||
+              !page.assets.length
+            ) {
+              result.incomplete = true
+              break
+            }
+            if (!result.revision) result.incomplete = true
+            result.assets.push(...page.assets)
+          }
+          if (new Set(result.assets.map((item) => item.id)).size !== result.assets.length)
+            throw new Error(copyOf(sourceCopy).stale)
+        }
+        if (answer.ok && Array.isArray(result?.assets)) {
+          const found = result.assets
+            .filter((asset) => AssetId.safeParse(asset.id).success)
+            .map((asset) => withGrants(asset, answer.scope))
+          const granted = found.filter((asset) => stillGranted(asset, answer.scope))
+          const partial =
+            result.incomplete ||
+            result.assets.length > REMOTE_CACHE_LIMIT ||
+            (result.total !== undefined && (result.assets.length !== result.total || granted.length !== result.total))
+          const whole = complete && !partial && result.total !== undefined
+          const catalog =
+            !!filter.catalog && !!answer.scope && result.from === 0 && granted.every((f) => !!f.membership?.length)
+          const mode =
+            partial || (filter.catalog && result.total === undefined)
+              ? 'partial'
+              : !complete
+                ? 'filtered'
+                : catalog
+                  ? 'catalog'
+                  : 'complete'
+          this.#remember(answer.machine, answer.name, found, answer.scope, mode, result.revision)
+          return {
+            ...who,
+            online: true,
+            ...(filter.catalog
+              ? {
+                  incomplete: !whole,
+                  offlineSupported: catalog,
+                }
+              : {}),
+            stale: false,
+            seenAt: this.#now(),
+            error: null,
+            assets: granted.map((asset) => stamp(shown(asset, answer.scope))),
+            total: Math.max(granted.length, (result.total ?? found.length) - (found.length - granted.length)),
+          }
+        }
+        const cache = this.#cached(answer.machine, answer.scope)
+        const cached = (cache?.assets ?? []).filter((asset) => matchesRemoteFilter(asset, filter.query, filter.kind))
         return {
           ...who,
-          online: true,
-          stale: false,
-          seenAt: this.#now(),
-          error: null,
-          assets: granted.map((asset) => stamp(shown(asset))),
-          total: Math.max(granted.length, (result.total ?? found.length) - (found.length - granted.length)),
+          online: false,
+          ...(filter.catalog
+            ? {
+                incomplete: !complete || !cache?.catalogScope || cache.catalogScope !== scopeOf(answer.scope),
+                offlineSupported: !!answer.scope && (!cached.length || cached.some((f) => !!f.membership?.length)),
+              }
+            : {}),
+          stale: true,
+          seenAt: cache?.seenAt ?? null,
+          error: answer.error ?? result?.error ?? null,
+          assets: cached.map((asset) => stamp(shown(asset, answer.scope))),
+          total: cached.length,
         }
-      }
-      const cache = this.#cached(answer.machine, answer.scope)
-      const cached = (cache?.assets ?? []).filter((asset) => matchesRemoteFilter(asset, filter.query, filter.kind))
-      return {
-        ...who,
-        online: false,
-        stale: true,
-        seenAt: cache?.seenAt ?? null,
-        error: answer.error ?? result?.error ?? null,
-        assets: cached.map((asset) => stamp(shown(asset))),
-        total: cached.length,
-      }
-    })
+      }),
+    )
     return { machines }
   }
 
@@ -349,6 +575,7 @@ export class RemoteAssets {
   }
 
   async thumb(machine: string, id: string): Promise<{ data: Buffer; type: string } | null> {
+    if (!AssetId.safeParse(id).success) return null
     const file = this.#thumbFile(machine, id)
     try {
       const [type, data] = [readFileSync(`${file}.type`, 'utf8'), readFileSync(file)]

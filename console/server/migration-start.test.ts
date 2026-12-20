@@ -97,6 +97,17 @@ it('先拒绝过新、损坏、未知格式的插件，不先写主库', async (
   expect(existsSync(join(tmp.dir, 'backups'))).toBe(false)
 })
 
+it('从 main 安装时旧窗口退出不能抢装公开更新，退出失败可直接重试', async () => {
+  const quit = async () => {
+    await expect(withInstallSnapshot(tmp.dir, 9010, 'public', () => {})).rejects.toThrow()
+    throw new Error('quit failed')
+  }
+  await expect(withInstallSnapshot(tmp.dir, 9010, 'main', () => {}, quit)).rejects.toThrow('quit failed')
+  expect(readInventory(tmp.dir)).toBeNull()
+  await withInstallSnapshot(tmp.dir, 9010, 'main', () => {})
+  expect(readInventory(tmp.dir)?.pending?.to).toBe('main')
+})
+
 it('换包前独占快照，中断后继续迁移，已迁的库不能换回，恢复副本仍为旧版本', async () => {
   old()
   oldEffects()

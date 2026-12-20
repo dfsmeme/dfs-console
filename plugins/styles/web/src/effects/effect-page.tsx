@@ -14,7 +14,7 @@ import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field
 import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { Tabs, TabsPanel } from '@dfs/ui/components/ui/tabs'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
@@ -26,6 +26,7 @@ import { AreaFailure, AreaWait } from '@/library/area'
 import { CuratingBadge } from '@/library/curating'
 import { isCurationBroken } from '@/library/curating-state'
 import { DetailBar } from '@/library/detail-bar'
+import { DetailTab, DetailTabList } from '@/library/detail-tabs'
 import { RestoreDialog } from '@/library/dialogs'
 import { ErrorAlert } from '@/library/error-alert'
 import { MaterialsTab } from '@/library/materials'
@@ -62,15 +63,6 @@ const NOT_EMBEDDED = (): string => copyOf(effectPageCopy).needConsole
 type Loaded = { effect: EffectDetail | null; draft: EffectDraftDetail | null }
 type Busy = 'save' | 'revise' | 'restore' | 'delete'
 type Text = { name: string; description: string }
-
-function TabLabel({ name, count }: { name: string; count?: number }) {
-  return (
-    <>
-      {name}
-      {count ? <span className="text-muted-foreground text-xs tabular-nums">{count}</span> : null}
-    </>
-  )
-}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -279,22 +271,12 @@ function ContentTabs({
     void navigate(effectView(id, tab, file, view.version), { replace: true, force: true })
   return (
     <Tabs value={view.tab} onValueChange={(tab) => show(tab as EffectTab)} className="gap-4">
-      <TabsList variant="underline" aria-label={copy.contents} className="-ms-2" data-effect-tabs>
-        <TabsTab value="description" className="grow-0 gap-1.5" data-tab="description">
-          <TabLabel name={copy.description} />
-        </TabsTab>
-        <TabsTab value="originals" className="grow-0 gap-1.5" data-tab="originals">
-          <TabLabel name={copy.originals} count={state.originals.length} />
-        </TabsTab>
-        <TabsTab value="code" className="grow-0 gap-1.5" data-tab="code">
-          <TabLabel name={copy.code} count={state.files.length} />
-        </TabsTab>
-        {history ? (
-          <TabsTab value="history" className="grow-0 gap-1.5" data-tab="history">
-            <TabLabel name={copy.history} />
-          </TabsTab>
-        ) : null}
-      </TabsList>
+      <DetailTabList aria-label={copy.contents} data-effect-tabs>
+        <DetailTab value="description" name={copy.description} />
+        <DetailTab value="originals" name={copy.originals} count={state.originals.length} />
+        <DetailTab value="code" name={copy.code} count={state.files.length} />
+        {history ? <DetailTab value="history" name={copy.history} /> : null}
+      </DetailTabList>
       <TabsPanel value="description">{description}</TabsPanel>
       <TabsPanel value="originals">
         {view.tab === 'originals' ? (

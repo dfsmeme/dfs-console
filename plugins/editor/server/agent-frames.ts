@@ -1,17 +1,10 @@
 import { existsSync } from 'node:fs'
-import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { type EngineProject, isRemoteThread } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { framesText } from './agent-text/frames.ts'
 import { groupAt, pickScope, type ShotGroup } from './checks/shots.ts'
-import {
-  type EngineFrames,
-  type FrameShot,
-  hyperframesFrames,
-  type RemotionGrabber,
-  remotionFrames,
-} from './climb/stills.ts'
+import { engineFrames, type FrameShot, type RemotionGrabber } from './climb/stills.ts'
 
 const say = () => agentCopy(framesText)
 
@@ -81,7 +74,6 @@ export function shotTargets(groups: readonly ShotGroup[], duration: number, want
 export class AgentFrames {
   readonly #deps: AgentFramesDeps
   #queue: Promise<unknown> = Promise.resolve()
-  #next = 0
 
   constructor(deps: AgentFramesDeps) {
     this.#deps = deps
@@ -121,23 +113,16 @@ export class AgentFrames {
   }
 
   async #take(project: EngineProject, root: string | null, composition: string | null, targets: Target[]) {
-    const workDir = path.join(this.#deps.workDir, `grab-${this.#next++}`)
-    await mkdir(workDir, { recursive: true })
     try {
       const request = {
         seconds: targets.map((target) => target.seconds),
         composition,
         maxSide: this.#deps.maxSide(),
-        workDir,
+        workDir: this.#deps.workDir,
       }
-      let taken: EngineFrames
-      if (project.engine === 'hyperframes')
-        taken = await hyperframesFrames(path.join(root ?? this.#deps.repoDir, project.dir), request)
-      else {
-        const grabber = await this.#deps.remotion(root, project)
-        if (typeof grabber === 'string') return { ok: false as const, error: grabber }
-        taken = await remotionFrames(grabber, request)
-      }
+      const taken = await engineFrames(project, root ?? this.#deps.repoDir, request, () =>
+        this.#deps.remotion(root, project),
+      )
       if (!taken.ok) return taken
       return {
         ok: true as const,
@@ -149,7 +134,6 @@ export class AgentFrames {
         })),
       }
     } finally {
-      await rm(workDir, { recursive: true, force: true }).catch(() => {})
       if (root) this.#deps.used?.(root)
     }
   }

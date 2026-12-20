@@ -156,6 +156,7 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
   const find = (key: string) => snapshot.settings.find((setting) => setting.key === key)
   const language = find(CONSOLE_SETTINGS.language)
   const autoTitles = find(CONSOLE_SETTINGS.autoTitles)
+  const predictions = find(CONSOLE_SETTINGS.composerPredictions)
   const machineName = find(CONSOLE_SETTINGS.machineName)
   const openConnections = (globalThis as { [DESKTOP_BRIDGE]?: DesktopBridge })[DESKTOP_BRIDGE]?.openConnections
   return (
@@ -182,6 +183,7 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
       ) : null}
       <SettingsSection title={copy.agents}>
         {autoTitles ? <SettingFieldRow setting={autoTitles} /> : null}
+        {predictions ? <SettingFieldRow setting={predictions} /> : null}
         <ProvidersOverviewRow />
       </SettingsSection>
     </>

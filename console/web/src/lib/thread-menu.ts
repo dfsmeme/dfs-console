@@ -51,20 +51,30 @@ function entry(action: ThreadMenuAction, disabled: string | null = null): Thread
   return menuEntry(action, localized(THREAD_MENU_LABELS[action]), disabled)
 }
 
-export function busyChildTitles(threads: readonly ThreadSummary[] | null, threadId: string) {
-  const busy: string[] = []
-  const seen = new Set([threadId])
-  const queue = [threadId]
-  while (queue.length) {
-    const parentId = queue.shift()
-    for (const thread of threads ?? []) {
-      if (thread.parentId !== parentId || seen.has(thread.id)) continue
-      seen.add(thread.id)
-      queue.push(thread.id)
-      if (thread.state !== 'idle') busy.push(thread.title)
+export function busyChildrenByParent(threads: readonly ThreadSummary[] | null) {
+  const busy = new Map<string, string[]>()
+  const parents = new Map(threads?.map((thread) => [thread.id, thread.parentId]))
+  for (const thread of threads ?? []) {
+    if (thread.state === 'idle' || !thread.parentId) continue
+    const seen = new Set([thread.id])
+    let parent: string | null | undefined = thread.parentId
+    while (parent && !seen.has(parent)) {
+      seen.add(parent)
+      const titles = busy.get(parent)
+      if (titles) titles.push(thread.title)
+      else busy.set(parent, [thread.title])
+      parent = parents.get(parent)
     }
   }
   return busy
+}
+
+function blocked(state: ThreadSummary['state'], action: BlockedAction, busyChildren: readonly string[]) {
+  return busyReason(state, action) ?? busyChildrenReason(busyChildren, action)
+}
+
+export function canCloseThread(thread: ThreadSummary, busyChildren: readonly string[] = []) {
+  return !thread.archived && thread.historyThrough === undefined && !blocked(thread.state, 'archive', busyChildren)
 }
 
 export interface ThreadMenuFacts {
@@ -79,8 +89,6 @@ export function threadMenuModel(
   busyChildren: readonly string[] = [],
   facts: ThreadMenuFacts = {},
 ): ThreadMenuEntry[][] {
-  const blocked = (action: BlockedAction) =>
-    busyReason(thread.state, action) ?? busyChildrenReason(busyChildren, action)
   return [
     [entry('open-tab')],
     thread.archived
@@ -98,8 +106,8 @@ export function threadMenuModel(
     ],
     [
       ...(facts.canDismiss ? [entry('dismiss')] : []),
-      thread.archived ? entry('unarchive') : entry('archive', blocked('archive')),
-      entry('delete', blocked('delete')),
+      thread.archived ? entry('unarchive') : entry('archive', blocked(thread.state, 'archive', busyChildren)),
+      entry('delete', blocked(thread.state, 'delete', busyChildren)),
     ],
   ]
 }

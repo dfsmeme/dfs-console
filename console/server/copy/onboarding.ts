@@ -15,7 +15,7 @@ export const onboardingCopy = bilingual({
     agents: '助手的命令行',
     chooseAgent: '还没有开启的助手。可以按需添加或启用，也可以稍后在设置中选择。',
     separator: '、',
-    noAgents: '未找到可用助手：按官方说明安装其一（Claude Code、Codex、Antigravity、Pi），在终端登录后重新检查',
+    noAgents: '未找到已启用的助手程序。请在本机桌面安装，再按助手设置完成登录。',
     noTailscale: '未找到 tailscale：要在其他设备使用时从官网安装并登录，再在"基础"里打开远程访问',
     ffmpegSite: 'ffmpeg 官网',
     noFfmpeg: (install: string | number | null | undefined) =>
@@ -25,8 +25,6 @@ export const onboardingCopy = bilingual({
       '未找到 node：在终端运行 winget install OpenJS.NodeJS.LTS，或从官网下载 LTS 版（自带 npm 和 npx），安装后重新检查',
     oldNodeWindows: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
       `已找到 node ${version}，HyperFrames 需要 ${minimum} 以上：在终端运行 winget upgrade OpenJS.NodeJS.LTS，或从官网装新版 LTS，安装后重新检查`,
-    noAgentsWindows:
-      '未找到可用助手：Windows 上用 Claude Code 或 Codex，按官方说明安装其一（如在终端运行 npm install -g @openai/codex），安装后重新检查',
     noTailscaleWindows:
       '未找到 tailscale：要在其他设备使用时在终端运行 winget install tailscale.tailscale，或从官网安装并登录，再在"基础"里打开远程访问',
   },
@@ -46,7 +44,7 @@ export const onboardingCopy = bilingual({
     chooseAgent: 'No agents are enabled. Add or enable one now, or choose later in Settings.',
     separator: ', ',
     noAgents:
-      'None found. Install one following its official guide (Claude Code, Codex, Antigravity or Pi), sign in in a terminal, then check again',
+      'No enabled agent was found. Install one on the host desktop, then follow its sign-in instructions in Settings.',
     noTailscale:
       'tailscale not found. To use other devices, install it from the website and sign in, then turn on remote access in "General"',
     ffmpegSite: 'ffmpeg website',
@@ -58,8 +56,6 @@ export const onboardingCopy = bilingual({
       'node not found. Run winget install OpenJS.NodeJS.LTS in a terminal or download the LTS from the website (it includes npm and npx), then check again',
     oldNodeWindows: (version: string | number | null | undefined, minimum: string | number | null | undefined) =>
       `Found node ${version}, but HyperFrames needs ${minimum} or later. Run winget upgrade OpenJS.NodeJS.LTS in a terminal or install the new LTS from the website, then check again`,
-    noAgentsWindows:
-      'None found. On Windows, use Claude Code or Codex: install one following its official guide (for example, run npm install -g @openai/codex in a terminal), then check again',
     noTailscaleWindows:
       'tailscale not found. To use other devices, run winget install tailscale.tailscale in a terminal or install it from the website, sign in, then turn on remote access in "General"',
   },

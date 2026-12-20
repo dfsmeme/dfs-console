@@ -756,8 +756,7 @@ describe.skipIf(!runnable)('远程项目的 Codex 会话（0206，真 Codex 程�
       mailFor,
       turnStarting: vi.fn(),
       turnEnded: vi.fn(),
-      approvalOpened: vi.fn(),
-      approvalClosed: vi.fn(),
+      scheduleWake: vi.fn(),
     }
     expect(() => conversations.queue(id, '投信', { threadId: 'local', title: '本地' })).toThrow(
       expect.objectContaining({ status: 409, message: reason }),

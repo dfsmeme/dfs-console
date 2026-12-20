@@ -2,17 +2,16 @@ import { EDITOR_EFFECT_KEY, PLUGIN_OWNER_QUERY } from '@dfs/contracts'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { ScanEye, SquareMousePointer, X } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { climbAction } from '@/climb/climb-action'
 import { menuTarget } from '@/components/page-menu'
 import { setCompositionMedia } from '@/editor/composition-media'
 import { EditorBody, useEditorLayout } from '@/editor/editor-body'
 import { EditorHeader, type HeaderHint } from '@/editor/editor-header'
-import { frameKeyOf, rememberOwned } from '@/editor/frame-memory'
-import { createFrameStore } from '@/editor/frame-store'
-import type { HeaderAction } from '@/editor/header-actions'
-import { MomentNote, momentAction } from '@/editor/moment-note'
+import { useFrameStore } from '@/editor/frame-store'
+import { MomentNote } from '@/editor/moment-note'
+import { type PlaybackRange, usePlayback } from '@/editor/playback'
 import {
   FullscreenBar,
   fullscreenBoxClass,
@@ -22,16 +21,14 @@ import {
 } from '@/editor/preview-fullscreen'
 import { PREVIEW_MENU, PreviewMenu } from '@/editor/preview-menu'
 import { ReviewSource } from '@/editor/review-source'
-import { FrameReadout } from '@/editor/scrubber'
 import { SidePanel, type SideTab, useSideView } from '@/editor/side-panel'
 import { StatusIndicator } from '@/editor/status-indicator'
 import { clampFrame, clockSeconds, fitContain } from '@/editor/timecode'
-import { PLAYBACK_RATES, Transport } from '@/editor/transport'
+import { Transport, useTransport } from '@/editor/transport'
 import { useElementSize } from '@/editor/use-element-size'
-import { useShortcuts } from '@/editor/use-shortcuts'
+import { usePreviewTools } from '@/editor/use-preview-tools'
 import { locateHyperframes, useEditorSettings, useFrameCompression, useProjectAssets, useServerEvent } from '@/lib/api'
 import { viewOwner } from '@/lib/app-url'
-import { readStored, storageKeys, writeStored } from '@/lib/storage'
 import {
   pauseLocalCacheDownloads,
   setLocalCacheLengths,
@@ -53,22 +50,15 @@ import { useFileJump } from '@/solo/use-file-jump'
 import { type ClipMenuDeps, PanelClipMenu } from '@/timeline/clip-menu'
 import { ClipNote } from '@/timeline/clip-note'
 import { DeskBar } from '@/timeline/desk-bar'
-import { DeskFinder, type FinderView, finderActions } from '@/timeline/desk-finder'
-import { canLoop, type LoopRange, rangeLoopAfterSeek } from '@/timeline/loop'
+import { DeskFinder } from '@/timeline/desk-finder'
 import { MotionNote } from '@/timeline/motion-note'
 import { motionLabelMarks } from '@/timeline/motions'
-import {
-  findSegment,
-  momentAt,
-  panelJumpTarget,
-  type RulerSegment,
-  type SegmentPlay,
-  segmentPlayAfterSeek,
-} from '@/timeline/panels'
-import { type PathOf, reselect, type Selected } from '@/timeline/references'
+import { momentAt, type RulerSegment } from '@/timeline/panels'
+import type { PathOf } from '@/timeline/references'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import { Timeline } from '@/timeline/timeline'
 import { isDefaultKind, type TimelineItem, type Track } from '@/timeline/tracks'
+import { useClipSelection } from '@/timeline/use-clip-selection'
 import { useNarration } from '@/timeline/use-narration'
 import { usePanelSpans, useRulerRows } from '@/timeline/use-panels'
 import { useCompositionStarts } from '@/timeline/use-starts'
@@ -78,7 +68,6 @@ import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { HyperframesInfo } from '../../../shared/api'
 import { resolutionLabel } from '../../../shared/render-settings'
 import { hyperframesEditorCopy } from '../copy/hyperframes/hyperframes-editor'
-import { focusCopy } from '../copy/timeline/focus'
 import { framePayload } from './frame-cache'
 import { type FrameMediaBridge, type FrameMediaUse, type FrameVersions, frameRelOf, frameTargets } from './frame-media'
 import { hyperframesPicker } from './frame-picker'
@@ -163,19 +152,17 @@ export function HyperframesEditor({
   page,
   versions,
   initialOriginal,
+  onReviewDependencies,
 }: {
   slug: string
   project: HyperframesInfo
   page: string
   versions: FrameVersions
   initialOriginal: boolean
+  onReviewDependencies: () => void
 }) {
   const copy = useCopy(hyperframesEditorCopy)
-  const words = useCopy(focusCopy)
-  const [finder, setFinder] = useState<FinderView | null>(null)
-
-  const frameKey = frameKeyOf(project.id, MAIN, viewOwner())
-  const [store] = useState(() => createFrameStore(Math.max(0, Math.round(Number(readStored(frameKey) ?? 0)) || 0)))
+  const store = useFrameStore(project.id, MAIN)
   const [timeline, setTimeline] = useState<FrameTimeline | null>(null)
   const [facts, setFacts] = useState<FrameFacts | null>(null)
   const [faults, setFaults] = useState<readonly FrameFault[]>([])
@@ -183,11 +170,7 @@ export function HyperframesEditor({
   const [playing, setPlaying] = useState(false)
   const [buffering, setBuffering] = useState(false)
   const [waiting, setWaiting] = useState(true)
-  const [rate, setRate] = useState(1)
-  const [muted, setMuted] = useState(() => readStored(storageKeys.muted) === '1')
   const playerRef = useRef<FramePlayer | null>(null)
-  const resumeAfterScrub = useRef(false)
-  const initialMuted = useRef(muted)
   const version = useRef(0)
   const [reloads, setReloads] = useState(0)
   const pageRef = useRef(page)
@@ -196,28 +179,9 @@ export function HyperframesEditor({
     setReloads(version.current)
     playerRef.current?.load(`${pageRef.current}?v=${version.current}`)
   }, [])
-  const [picking, setPickingState] = useState(false)
-  const [noting, setNotingState] = useState(false)
   const [clipNoting, setClipNoting] = useState(false)
   const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
   const [pickAt, setPickAt] = useState<PickAt | null>(null)
-  const setPicking = useCallback((next: boolean) => {
-    setPickingState(next)
-    if (next) {
-      setNotingState(false)
-      setClipNoting(false)
-      setMotionNote(null)
-    }
-  }, [])
-  const setNoting = useCallback((next: boolean) => {
-    setNotingState(next)
-    if (next) {
-      setPickingState(false)
-      setClipNoting(false)
-      setMotionNote(null)
-      playerRef.current?.pause()
-    }
-  }, [])
   const media = useFrameMedia(versions, initialOriginal, reload)
   const { bridge, noteTimeline } = media
   const mediaProject = useMemo(
@@ -273,21 +237,45 @@ export function HyperframesEditor({
     [facts, fps, durationInFrames],
   )
   const rulerRows = useRulerRows(panels, marks)
-  const rulerRowsRef = useRef(rulerRows)
-  rulerRowsRef.current = rulerRows
-  const [segmentPlayState, setSegmentPlay] = useState<SegmentPlay | null>(null)
-  const playedSegment = findSegment(rulerRows, segmentPlayState?.key ?? null)
-  const segmentPlay = playedSegment && canLoop(playedSegment) ? segmentPlayState : null
-  const [loopRange, setLoopRange] = useState<LoopRange | null>(null)
-  const loopRangeRef = useRef(loopRange)
-  loopRangeRef.current = loopRange
-  const range = loopRange
-    ? { from: loopRange.from, to: loopRange.to, loop: true }
-    : segmentPlay && playedSegment
-      ? { from: playedSegment.from, to: playedSegment.to, loop: segmentPlay.loop }
-      : null
-  const playRef = useRef(segmentPlay)
-  playRef.current = segmentPlay
+  const setRange = useCallback((range: PlaybackRange | null) => playerRef.current?.setRange(range), [])
+  const {
+    rate,
+    setRate,
+    muted,
+    changeMuted,
+    loopRange,
+    loopRangeOn,
+    segmentPlay,
+    playSegment,
+    range,
+    ended,
+    seek,
+    playFrom,
+    toggle,
+    pausePlayer,
+    onScrubStart,
+    onScrubEnd,
+  } = usePlayback({
+    store,
+    durationInFrames,
+    rows: rulerRows,
+    player: () => playerRef.current,
+    seekTo: (frame) => playerRef.current?.seek(frame),
+    setRange,
+  })
+  const { actions, finder, setFinder, picking, setPicking, noting, setNoting } = usePreviewTools(
+    timeline !== null,
+    media.original,
+    compression && compression.total > 0 ? media.toggleOriginal : undefined,
+  )
+  useEffect(() => {
+    if (noting) pausePlayer()
+    if (noting || picking) {
+      setClipNoting(false)
+      setMotionNote(null)
+    }
+  }, [noting, picking, pausePlayer])
+  const initialMuted = useRef(muted)
   const rangeRef = useRef(range)
   rangeRef.current = range
   const siteAssets = useProjectAssets()
@@ -316,9 +304,7 @@ export function HyperframesEditor({
           onFrame: store.set,
           onPlaying: setPlaying,
           onEnded: () => {
-            const once = rangeRef.current && !rangeRef.current.loop ? rangeRef.current : null
-            if (once) setSegmentPlay(null)
-            const start = once?.from ?? 0
+            const start = ended()
             store.set(start)
             player.seek(start)
           },
@@ -335,7 +321,7 @@ export function HyperframesEditor({
       player.setRange(rangeRef.current)
       player.load(pageRef.current)
     },
-    [store, bridge, noteTimeline],
+    [store, bridge, noteTimeline, ended],
   )
 
   useEffect(() => {
@@ -352,116 +338,8 @@ export function HyperframesEditor({
 
   useEffect(() => playerRef.current?.setMuted(muted), [muted])
   useEffect(() => playerRef.current?.setRate(rate), [rate])
-  const rangeFrom = range?.from ?? null
-  const rangeTo = range?.to ?? null
-  const rangeLoop = range?.loop ?? false
-  useEffect(() => {
-    playerRef.current?.setRange(
-      rangeFrom === null || rangeTo === null ? null : { from: rangeFrom, to: rangeTo, loop: rangeLoop },
-    )
-  }, [rangeFrom, rangeTo, rangeLoop])
-  useEffect(() => {
-    const save = () => {
-      writeStored(frameKey, String(playerRef.current?.frame ?? store.get()))
-      if (viewOwner()) rememberOwned(localStorage, frameKey)
-    }
-    const timer = setInterval(save, 1000)
-    window.addEventListener('pagehide', save)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('pagehide', save)
-    }
-  }, [frameKey, store])
-
-  const seek = useCallback(
-    (frame: number) => {
-      const next = clampFrame(frame, durationInFrames)
-      store.set(next)
-      playerRef.current?.seek(next)
-      if (loopRangeRef.current) {
-        if (!rangeLoopAfterSeek(loopRangeRef.current, next)) setLoopRange(null)
-        return
-      }
-      const current = playRef.current
-      const kept = segmentPlayAfterSeek(rulerRowsRef.current, current, next)
-      if (kept !== current) setSegmentPlay(kept)
-    },
-    [store, durationInFrames],
-  )
-  const playSegment = useCallback(
-    (segment: RulerSegment | null, loop: boolean, gesture?: unknown) => {
-      loopRangeRef.current = null
-      setLoopRange(null)
-      const next = segment ? { key: segment.key, loop } : null
-      playRef.current = next
-      setSegmentPlay(next)
-      if (!segment) return
-      const nextRange = { from: segment.from, to: segment.to, loop }
-      if (!loop || store.get() < segment.from || store.get() >= segment.to) seek(segment.from)
-      rangeRef.current = nextRange
-      playerRef.current?.setRange(nextRange)
-      if (gesture) playerRef.current?.play()
-    },
-    [seek, store],
-  )
-  const loopRangeOn = useCallback(
-    (next: LoopRange | null) => {
-      playRef.current = null
-      setSegmentPlay(null)
-      loopRangeRef.current = next
-      setLoopRange(next)
-      if (!next) return
-      const nextRange = { from: next.from, to: next.to, loop: true }
-      rangeRef.current = nextRange
-      playerRef.current?.setRange(nextRange)
-      if (store.get() < next.from || store.get() >= next.to) seek(next.from)
-    },
-    [seek, store],
-  )
-  const playFrom = useCallback(
-    (frame: number) => {
-      seek(frame)
-      playerRef.current?.play()
-    },
-    [seek],
-  )
-  const toggle = useCallback(() => {
-    const player = playerRef.current
-    if (!player) return
-    if (player.isPlaying()) player.pause()
-    else player.play()
-  }, [])
   const { fullscreen, idle, stageClick } = usePreviewFullscreen(toggle, picking)
-  const changeRate = useCallback((direction: 1 | -1) => {
-    setRate((current) => PLAYBACK_RATES[PLAYBACK_RATES.indexOf(current) + direction] ?? current)
-  }, [])
-  const changeMuted = useCallback((next: boolean) => {
-    setMuted(next)
-    writeStored(storageKeys.muted, next ? '1' : '0')
-  }, [])
-  const onScrubStart = useCallback(() => {
-    resumeAfterScrub.current = playerRef.current?.isPlaying() ?? false
-    if (resumeAfterScrub.current) playerRef.current?.pause()
-  }, [])
-  const onScrubEnd = useCallback(() => {
-    if (resumeAfterScrub.current) playerRef.current?.play()
-    resumeAfterScrub.current = false
-  }, [])
-  const jumpPanel = (direction: 1 | -1) => {
-    const target = panelJumpTarget(panels, store.get(), fps, direction)
-    if (target !== null) seek(target)
-  }
-  useShortcuts({
-    toggle,
-    step: (frames) => seek(store.get() + frames),
-    stepSeconds: (seconds) => seek(store.get() + Math.round(seconds * fps)),
-    toStart: () => seek(0),
-    toEnd: () => seek(durationInFrames - 1),
-    faster: () => changeRate(1),
-    slower: () => changeRate(-1),
-    previousPanel: () => jumpPanel(-1),
-    nextPanel: () => jumpPanel(1),
-  })
+  const navigation = useTransport({ store, fps, durationInFrames, panels, seek, toggle, setRate })
 
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -478,51 +356,15 @@ export function HyperframesEditor({
       ),
     [slug, width, height, fps, durationInFrames],
   )
-  const pausePlayer = useCallback(() => playerRef.current?.pause(), [])
   const stopPicking = useCallback(() => setPicking(false), [setPicking])
 
   const side = useSideView()
-  const { show: showSide, close: closeSide } = side
-  const [selected, setSelected] = useState<Selected | null>(null)
-  const selectedRef = useRef(selected)
-  selectedRef.current = selected
-  useEffect(() => {
-    const current = selectedRef.current
-    if (!current) return
-    const next = reselect(lanes, current)
-    if (!next) setSelected(null)
-    else if (next.item !== current.item) setSelected(next)
-  }, [lanes])
-  const dropSegment = useRef(() => {})
-  const select = useCallback(
-    (next: Selected) => {
-      dropSegment.current()
-      setSelected(next)
-      showSide('selection')
-    },
-    [showSide],
+  const panelOpen = side.side === 'selection'
+  const { selected, select, selectFromMenu, restore, dropSegment, closePanel, revealJumpNote } = useClipSelection(
+    lanes,
+    side,
+    panelOpen,
   )
-  const menuSelectsQuietly = useRef(false)
-  const selectFromMenu = useCallback(
-    (next: Selected) => {
-      if (!menuSelectsQuietly.current) {
-        select(next)
-        return
-      }
-      dropSegment.current()
-      setSelected(next)
-    },
-    [select],
-  )
-  const closePanel = useCallback(() => {
-    setSelected(null)
-    selectedRef.current = null
-    closeSide()
-  }, [closeSide])
-  const revealJumpNote = useCallback(() => {
-    setSelected(null)
-    showSide('selection')
-  }, [showSide])
   const fileJumpNote = useFileJump({
     project: mediaProject,
     tracks: lanes,
@@ -540,24 +382,24 @@ export function HyperframesEditor({
     (item: TimelineItem, open: boolean) => {
       if (open) {
         selectFromMenu({ kind: 'reference', item })
-        setPickingState(false)
-        setNotingState(false)
+        setPicking(false)
+        setNoting(false)
         setMotionNote(null)
       }
       setClipNoting(open)
     },
-    [selectFromMenu],
+    [selectFromMenu, setPicking, setNoting],
   )
   const noteSegment = useCallback(
     (segment: RulerSegment) => {
       if (!segment.motion) return
-      setPickingState(false)
-      setNotingState(false)
+      setPicking(false)
+      setNoting(false)
       setClipNoting(false)
       seek(segment.from)
       setMotionNote(segment)
     },
-    [seek],
+    [seek, setPicking, setNoting],
   )
   const assistant = useCallback((item: TimelineItem) => clipNote(item, true), [clipNote])
   const clipMenu = useMemo<ClipMenuDeps>(
@@ -585,17 +427,7 @@ export function HyperframesEditor({
   const transportSize = useElementSize(transportRef)
   const [content, setContent] = useState<number | null>(null)
   const fitted = fitContain(boxSize.width, boxSize.height, width || 16, height || 9)
-  const panelOpen = side.side === 'selection'
-  menuSelectsQuietly.current = !panelOpen
   const starts = useCompositionStarts(timeline, facts)
-  const restore = useCallback(
-    (next: Selected | null, panel: boolean) => {
-      dropSegment.current()
-      setSelected(next)
-      if (panel) showSide('selection')
-    },
-    [showSide],
-  )
   const desk = useTimelineDesk({
     project: mediaProject,
     compositionId: MAIN,
@@ -633,7 +465,7 @@ export function HyperframesEditor({
   })
 
   const located = useLocated(slug, faults)
-  const shown = visibleFaults(faults, project.issues)
+  const shown = visibleFaults(faults, project.issues, page)
   const problems = [
     ...issueProblems(project.issues),
     ...shown.map((fault) => faultProblem(fault, page, located.get(faultKey(fault)) ?? null)),
@@ -656,37 +488,18 @@ export function HyperframesEditor({
       testId: 'blocked-chip',
     })
 
-  const actions: HeaderAction[] = timeline ? finderActions(words, setFinder) : []
-  if (compression && compression.total > 0)
+  if (dismissed && project.issues.some((issue) => issue.missingScript))
     actions.push({
-      kind: 'toggle',
-      id: 'original',
-      rank: 6,
-      icon: <ScanEye />,
-      label: media.original ? copy.viewingSource : copy.viewSource,
-      menuLabel: copy.viewSource,
-      trail: media.original ? <X /> : null,
-      hint: media.original ? copy.viewingSource : copy.viewSource,
-      ariaLabel: copy.viewSource,
-      testId: 'original-toggle',
-      pressed: media.original,
-      onPressedChange: media.toggleOriginal,
+      kind: 'button',
+      id: 'problems',
+      rank: 0,
+      icon: <TriangleAlert className="text-destructive-foreground" />,
+      label: copy.problems,
+      hint: copy.problems,
+      ariaLabel: copy.problems,
+      testId: 'show-problems',
+      onClick: () => setDismissed(false),
     })
-  if (timeline) {
-    actions.push({
-      kind: 'toggle',
-      id: 'pick',
-      rank: 1,
-      icon: <SquareMousePointer />,
-      label: copy.select,
-      hint: picking ? copy.exitSelect : copy.select,
-      ariaLabel: copy.select,
-      testId: 'pick-toggle',
-      pressed: picking,
-      onPressedChange: setPicking,
-    })
-    actions.push(momentAction(noting, setNoting))
-  }
   if (!project.effect) {
     if (renderAction.action) actions.push(renderAction.action)
     actions.push(climbAction())
@@ -723,7 +536,7 @@ export function HyperframesEditor({
       active={side.side}
       mode={layout.panelMode}
       width={layout.panelWidth}
-      onActive={showSide}
+      onActive={side.show}
       onClose={closePanel}
     />
   )
@@ -735,9 +548,13 @@ export function HyperframesEditor({
         composition={null}
         status={(level) => (
           <>
-            {timeline && level !== 'icon' ? (
+            {timeline ? (
               <span
-                className="min-w-0 shrink-[200] truncate text-muted-foreground text-sm tabular-nums"
+                className={cn(
+                  'shrink-0 whitespace-nowrap text-muted-foreground text-sm tabular-nums',
+                  level !== 'full' && 'invisible absolute',
+                )}
+                data-fit="frame-meta"
                 title={`${width}×${height} · ${Number(fps.toFixed(3))} fps · ${clockSeconds(durationInFrames / fps)}`}
                 data-testid="frame-meta"
               >
@@ -758,7 +575,7 @@ export function HyperframesEditor({
         rootRef={rootRef}
         layout={layout}
         stage={
-          <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted">
+          <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted/70">
             <div
               ref={attachBox}
               className={cn('absolute flex items-center justify-center', fullscreenBoxClass(fullscreen.active, idle))}
@@ -812,7 +629,6 @@ export function HyperframesEditor({
                   fps={fps}
                   rulerRows={rulerRows}
                   tracks={lanes}
-                  readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
                   original={
                     compression && compression.total > 0
                       ? {
@@ -830,7 +646,7 @@ export function HyperframesEditor({
                       : null
                   }
                   onToggle={toggle}
-                  onStep={(frames) => seek(store.get() + frames)}
+                  onStep={navigation.step}
                   onSeek={seek}
                   onScrubStart={onScrubStart}
                   onScrubEnd={onScrubEnd}
@@ -839,7 +655,13 @@ export function HyperframesEditor({
                 />
               ) : null}
             </div>
-            {dismissed ? null : <ProblemList problems={problems} onDismiss={() => setDismissed(true)} />}
+            {dismissed ? null : (
+              <ProblemList
+                problems={problems}
+                onReview={project.dependencies ? onReviewDependencies : undefined}
+                onDismiss={() => setDismissed(true)}
+              />
+            )}
             <PickOverlay
               active={picking && timeline !== null}
               stageRef={stageRef}
@@ -903,56 +725,33 @@ export function HyperframesEditor({
           </div>
         }
         transport={
-          <div ref={transportRef} className="@container/transport shrink-0 border-t bg-background px-4 py-1.5">
-            <Transport
-              playing={playing}
-              rate={rate}
-              muted={muted}
-              onToggle={toggle}
-              onStep={(frames) => seek(store.get() + frames)}
-              onStepSeconds={(seconds) => seek(store.get() + Math.round(seconds * fps))}
-              onStart={() => seek(0)}
-              onEnd={() => seek(durationInFrames - 1)}
-              onRate={setRate}
-              onMuted={changeMuted}
-              readout={<FrameReadout store={store} durationInFrames={durationInFrames} fps={fps} />}
-              toolsRef={setToolsSlot}
-              fullscreen={fullscreen}
-            />
-          </div>
+          <Transport
+            ref={transportRef}
+            navigation={navigation}
+            store={store}
+            fps={fps}
+            durationInFrames={durationInFrames}
+            playing={playing}
+            rate={rate}
+            muted={muted}
+            onToggle={toggle}
+            onRate={setRate}
+            onMuted={changeMuted}
+            toolsRef={setToolsSlot}
+            fullscreen={fullscreen}
+          />
         }
         timeline={
           <Timeline
-            project={mediaProject}
-            memoryKey={desk.memoryKey}
-            store={store}
-            range={desk.range}
-            selecting={desk.selecting}
-            onSelecting={desk.setSelecting}
-            durationInFrames={durationInFrames}
-            ready={timeline !== null}
-            fps={fps}
+            desk={desk}
             playing={playing}
-            panels={panels}
-            rulerRows={rulerRows}
-            tracks={lanes}
             mediaOf={mediaOf}
-            showAll={showAll}
             play={segmentPlay}
-            loopRange={loopRange}
-            selectedKey={selected?.item.key ?? null}
-            segmentKey={desk.segmentKey}
-            reveal={desk.reveal}
             toolsSlot={toolsSlot}
-            onSeek={seek}
             onScrubStart={onScrubStart}
             onScrubEnd={onScrubEnd}
             onPlaySegment={playSegment}
-            onPickSegment={desk.pickSegment}
             onNoteSegment={noteSegment}
-            onLoopSelection={desk.loopSelection}
-            onLoopRange={loopRangeOn}
-            onShowAll={setShowAll}
             onSelect={select}
             onMenuSelect={selectFromMenu}
             revealSelected={layout.sheetOpen}
@@ -964,31 +763,8 @@ export function HyperframesEditor({
       >
         <PanelClipMenu tracks={lanes} deps={clipMenu} selected={selected?.item ?? null} />
       </EditorBody>
-      <DeskBar
-        desk={desk}
-        store={store}
-        project={mediaProject}
-        composition={null}
-        item={selected?.item ?? null}
-        pathOf={framePathOf}
-        ready={timeline !== null}
-        returnable={!project.effect}
-        rows={rulerRows}
-        tracks={lanes}
-        spans={panels}
-        fps={fps}
-        total={durationInFrames}
-      />
-      <DeskFinder
-        view={finder}
-        onClose={() => setFinder(null)}
-        onGo={desk.go}
-        rows={rulerRows}
-        tracks={lanes}
-        spans={panels}
-        fps={fps}
-        total={durationInFrames}
-      />
+      <DeskBar desk={desk} returnable={!project.effect} />
+      <DeskFinder desk={desk} view={finder} onClose={() => setFinder(null)} />
       <ReviewSource
         ready={timeline !== null && facts !== null}
         composition={picker.composition}

@@ -47,6 +47,7 @@ export function pinnedVersions(packageText: string | null): string[] {
   let pkg: Record<string, unknown>
   try {
     pkg = JSON.parse(packageText ?? '{}') as Record<string, unknown>
+    if (!pkg || typeof pkg !== 'object') return []
   } catch {
     return []
   }

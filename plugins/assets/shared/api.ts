@@ -77,6 +77,7 @@ export interface ProjectLabel {
 }
 
 export interface AssetItem extends AssetSummary {
+  onDemand?: boolean
   folderPath: string | null
   media: MediaClass
   projectName: string | null
@@ -134,7 +135,63 @@ export interface RenderOriginView {
   renderedAt: number
 }
 
+export type Preservation = 'managed' | 'external' | 'protected' | 'archived'
+export type LocationState = 'online' | 'missing' | 'changed' | 'offline' | 'archived' | 'previous' | 'unreadable'
+export interface SourceScope {
+  trees: string[]
+  files: string[]
+  top: boolean
+}
+export interface SourceSelection {
+  root: string
+  selected: string[]
+  scope: SourceScope
+}
+export interface LinkedSource {
+  id: string
+  root: string
+  offline: boolean
+  warning: string | null
+  added: number
+  remaining: number
+  missing: number
+  changed: number
+  projects: { folder: string; projectId: string }[]
+}
+export type SourceMode = 'used' | 'all' | 'remove'
+export type SourceAction =
+  | { action: 'link'; selections: SourceSelection[]; projectId: string | null }
+  | { action: 'scan'; id: string; relocate?: string; accept?: { path: string; hash: string } }
+  | { action: 'plan' | 'confirm'; id: string; mode: SourceMode; version?: string; restore?: boolean }
+  | { action: 'detach'; id: string; projectId: string; folder?: string }
+export type SourceResponse = StartImportResponse | { ok: true; plan?: SourcePlan }
+export interface SourcePlan {
+  count: number
+  bytes: number
+  free: number | null
+  protected: number
+  canRestore: boolean
+  restoreProjects?: string[]
+  unknown: boolean
+  version: string
+}
+export interface AssetLocation {
+  state?: LocationState
+  candidate?: string
+  source: string
+  root: string
+  path: string
+}
+
+export interface SourceFolder extends AssetLocation {
+  count: number
+}
+
 export interface AssetDetail extends AssetItem {
+  preservation?: Preservation
+  associations?: string[]
+  locations?: AssetLocation[]
+  available?: boolean
   info: MediaInfo
   sourcePath: string | null
   projects: ProjectRefName[]
@@ -161,6 +218,8 @@ export interface LibraryFacets {
 }
 
 export interface AssetList {
+  sources?: LinkedSource[]
+  folders?: SourceFolder[]
   facets: LibraryFacets
   collections: CollectionName[]
   unanswered: UnansweredUses[]
@@ -183,6 +242,8 @@ export interface DeletePlan {
   free: string[]
   renders: string[]
   used: AssetUsesResponse
+  offline?: string[]
+  tracked?: string[]
   locked: { id: string; name: string; usedBy: AssetUse[] }[]
   names: Record<string, string>
 }
@@ -196,7 +257,7 @@ export type AssetDeleteResponse = { ok: true } | { ok: false; error: string; use
 
 export type UploadPatchResponse = ContractUploadPatchResponse<AssetItem>
 
-export type ImportSkipKind = 'not-media' | 'duplicate' | 'problem'
+export type ImportSkipKind = 'ignored' | 'not-media' | 'duplicate' | 'problem' | 'review'
 
 export interface ImportSkip {
   path: string
@@ -207,6 +268,8 @@ export interface ImportSkip {
 export type ImportState = 'scanning' | 'importing' | 'waiting' | 'done' | 'failed' | 'cancelled'
 
 export interface ImportJob {
+  operation?: 'link' | 'archive' | 'scan'
+  archive?: { source: string; saved: number; matched: string[] }
   id: string
   dir: string
   projectId: string | null
@@ -234,22 +297,12 @@ export interface ImportEstimate {
 
 export type StartImportResponse = { ok: true; job: ImportJob } | { ok: false; error: string; large?: ImportEstimate }
 
-export interface BrowseEntry {
-  name: string
-  path: string
+export interface ScanFile {
+  rel: string
+  size: number
 }
-
 export type BrowseResponse =
-  | {
-      ok: true
-      dir: string
-      parent: string | null
-      home: string
-      entries: BrowseEntry[]
-      truncated: boolean
-      media: number
-      more: boolean
-    }
+  | { ok: true; dir: string; files: ScanFile[]; skipped: ImportSkip[]; more: boolean }
   | { ok: false; error: string }
 
 export interface AssetsSettings {
@@ -277,9 +330,22 @@ export type ServerEventType = ServerEvent['type']
 
 export const WAVEFORM_PEAKS = 800
 
-export const PLUGIN_API_VERSION = 3
+export const PLUGIN_API_VERSION = 4
+
+export interface RemoteAssetProject {
+  id: string
+  name: string
+  used: boolean
+  folder: string | null
+  key?: string
+}
 
 export interface RemoteAssetItem {
+  localId?: string
+  membership?: RemoteAssetProject[]
+  missing?: boolean
+  previewCached?: boolean
+  thumbCached?: boolean
   ref: string
   machine: string
   machineName: string
@@ -298,6 +364,8 @@ export interface RemoteAssetItem {
 }
 
 export interface RemoteMachineAssets {
+  incomplete?: boolean
+  offlineSupported?: boolean
   machine: string
   name: string
   fingerprint?: string | null

@@ -1,7 +1,8 @@
 import { copyOf, listSeparator } from '@dfs/contracts'
 import { formatBytes, formatPercent } from '@/lib/format'
-import type { ImportEstimate, ImportJob, ImportSkip, ImportSkipKind } from '../../../shared/api'
+import type { ImportJob, ImportSkip, ImportSkipKind } from '../../../shared/api'
 import { importResultCopy } from '../copy/library/import-result'
+import { sourcesCopy } from '../copy/library/sources'
 
 export type ImportSectionTone = 'problem' | 'imported' | 'duplicate' | 'not-media'
 
@@ -52,10 +53,23 @@ export function extensionCounts(skips: ImportSkip[]) {
 }
 
 export function importSummary(job: ImportJob): ImportSummary {
+  if (job.archive) {
+    const words = copyOf(sourcesCopy)
+    const common = copyOf(importResultCopy)
+    const saved = words.saved(job.archive.saved)
+    const lines = job.state === 'done' ? [] : [saved]
+    if (job.state !== 'done' && job.found > job.processed) lines.push(common.left(job.found - job.processed))
+    if (job.state === 'failed' || skipsOf(job, 'problem').length) lines.push(words.retry)
+    else if (skipsOf(job, 'review').length) lines.push(words.review)
+    if (job.state === 'failed') return { tone: 'error', title: words.failed(job.error ?? common.unknownReason), lines }
+    if (job.state === 'cancelled') return { tone: 'info', title: common.stopped, lines }
+    return { tone: job.skipped.length ? 'warning' : 'success', title: saved, lines }
+  }
   const imported = job.imported.length
   const duplicates = skipsOf(job, 'duplicate')
   const notMedia = skipsOf(job, 'not-media')
   const problems = skipsOf(job, 'problem')
+  const ignored = skipsOf(job, 'ignored')
   const lines: string[] = []
   if (job.state !== 'done')
     lines.push(imported ? copyOf(importResultCopy).newCount(imported) : copyOf(importResultCopy).noneNew)
@@ -64,6 +78,7 @@ export function importSummary(job: ImportJob): ImportSummary {
     lines.push(copyOf(importResultCopy).duplicates(duplicates.length, linked))
   }
   if (notMedia.length) lines.push(copyOf(importResultCopy).notMedia(notMedia.length, extensionCounts(notMedia)))
+  if (ignored.length) lines.push(copyOf(importResultCopy).ignored(ignored.length))
   if (problems.length) lines.push(copyOf(importResultCopy).failedCount(problems.length))
   const left = job.found - job.processed
   if (job.state !== 'done' && left > 0) lines.push(copyOf(importResultCopy).left(left))
@@ -76,14 +91,25 @@ export function importSummary(job: ImportJob): ImportSummary {
   if (job.state === 'cancelled') return { tone: 'info', title: copyOf(importResultCopy).stopped, lines }
   return {
     tone: problems.length ? 'warning' : 'success',
-    title: imported ? copyOf(importResultCopy).doneNew(imported) : copyOf(importResultCopy).doneNone,
+    title:
+      job.operation === 'link'
+        ? copyOf(sourcesCopy).indexed(imported)
+        : job.operation === 'scan'
+          ? copyOf(sourcesCopy).checked
+          : imported
+            ? copyOf(importResultCopy).doneNew(imported)
+            : copyOf(importResultCopy).doneNone,
     lines,
   }
 }
 
 function groupByReason(skips: ImportSkip[]) {
   const groups = new Map<string, string[]>()
-  for (const skip of skips) groups.set(skip.reason, [...(groups.get(skip.reason) ?? []), skip.path])
+  for (const skip of skips) {
+    const paths = groups.get(skip.reason)
+    if (paths) paths.push(skip.path)
+    else groups.set(skip.reason, [skip.path])
+  }
   return [...groups.entries()]
 }
 
@@ -97,9 +123,30 @@ export function importResultSections(job: ImportJob): ImportResultSection[] {
     sections.push({
       key: `problem:${reason}`,
       tone: 'problem',
-      title: copyOf(importResultCopy).failedGroup(paths.length, reason),
+      title: job.archive
+        ? copyOf(sourcesCopy).failed(reason)
+        : copyOf(importResultCopy).failedGroup(paths.length, reason),
       items: paths.map((path) => ({ key: path, text: path })),
     })
+  }
+  if (job.archive) {
+    for (const [reason, paths] of groupByReason(skipsOf(job, 'review'))) {
+      sections.push({
+        key: `review:${reason}`,
+        tone: 'problem',
+        title: reason,
+        items: paths.map((path) => ({ key: path, text: path })),
+      })
+    }
+    if (job.archive.matched.length) {
+      sections.push({
+        key: 'matched',
+        tone: 'imported',
+        title: copyOf(sourcesCopy).matched,
+        items: job.archive.matched.map((path) => ({ key: path, text: path })),
+      })
+    }
+    return sections
   }
   if (job.imported.length) {
     sections.push({
@@ -127,28 +174,15 @@ export function importResultSections(job: ImportJob): ImportResultSection[] {
       items: pathItems(notMedia),
     })
   }
-  return sections
-}
-
-export const COUNT_LIMIT = 5000
-
-export function directoryMediaText(media: number, more: boolean) {
-  if (!more) return media ? copyOf(importResultCopy).mediaCount(media) : copyOf(importResultCopy).noMediaFiles
-  return media ? copyOf(importResultCopy).atLeast(media) : copyOf(importResultCopy).noneInFirst(COUNT_LIMIT)
-}
-
-export function largeImportText(estimate: Pick<ImportEstimate, 'files' | 'bytes' | 'more'>) {
-  const size = formatBytes(estimate.bytes)
-  return {
-    title: copyOf(importResultCopy).largeTitle,
-    size: estimate.more
-      ? copyOf(importResultCopy).atLeastSize(estimate.files, size)
-      : copyOf(importResultCopy).aboutSize(estimate.files, size),
-    note: copyOf(importResultCopy).copyNote,
-    confirm: estimate.more
-      ? copyOf(importResultCopy).importAll
-      : copyOf(importResultCopy).importAllCount(estimate.files),
+  for (const [reason, paths] of groupByReason(skipsOf(job, 'ignored'))) {
+    sections.push({
+      key: `ignored:${reason}`,
+      tone: 'not-media',
+      title: `${copyOf(importResultCopy).ignored(paths.length)} · ${reason}`,
+      items: paths.map((path) => ({ key: path, text: path })),
+    })
   }
+  return sections
 }
 
 export interface ImportProgress {
@@ -161,12 +195,20 @@ export interface ImportProgress {
 export function importProgress(job: ImportJob): ImportProgress {
   if (job.state === 'scanning')
     return { fraction: 0, headline: copyOf(importResultCopy).finding, percent: null, detail: null }
+  const reading = job.operation === 'link' || job.operation === 'scan'
+  const words = copyOf(sourcesCopy)
   const fraction = job.bytesTotal ? job.bytesDone / job.bytesTotal : job.found ? job.processed / job.found : 0
   return {
     fraction,
-    headline: job.state === 'waiting' ? copyOf(importResultCopy).movingWait : copyOf(importResultCopy).importing,
+    headline: reading
+      ? words.indexing
+      : job.operation === 'archive'
+        ? words.saving
+        : job.state === 'waiting'
+          ? copyOf(importResultCopy).movingWait
+          : copyOf(importResultCopy).importing,
     percent: formatPercent(fraction),
-    detail: copyOf(importResultCopy).progress(
+    detail: (reading ? words.reading : copyOf(importResultCopy).progress)(
       formatBytes(job.bytesDone),
       formatBytes(job.bytesTotal),
       job.processed,

@@ -2,9 +2,6 @@
 @import "@dfs/ui/theme.css";
 @import "@dfs/ui/plugin-layout.css";
 
-@custom-variant wide (@media (width >= 40rem));
-@custom-variant narrow (@media (width < 40rem));
-
 @layer base {
   html[data-card] body {
     @apply bg-card;

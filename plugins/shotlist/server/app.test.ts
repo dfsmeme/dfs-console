@@ -1,7 +1,8 @@
 import { SHOTLIST_SHOTS_PATH, ShotListBrief } from '@dfs/contracts'
+import { cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { publicOrigin } from './app.ts'
-import { agent, cleanTempDirs, EFFECT_A, HUB, type Setup, setup } from './testing.ts'
+import { agent, EFFECT_A, HUB, type Setup, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -58,45 +59,6 @@ describe('接口', () => {
     const res = await get(s, `/api/effects/${EFFECT_A}/cover`)
     expect(res.status).toBe(200)
     expect(res.headers.get('content-security-policy')).toBe('sandbox')
-  })
-
-  it('挑素材之前先问素材库连不连得上（经工作台，没起来的由工作台先起），不再自己列素材', async () => {
-    const s = await started()
-    expect(await (await get(s, '/api/library')).json()).toEqual({ ok: true, error: null })
-    expect(s.host.requests.at(-1)).toBe('GET /host/plugins/assets/api/health')
-    s.host.libraryDown = true
-    const down = (await (await get(s, '/api/library?q=04')).json()) as { ok: boolean; error: string }
-    expect(down.ok).toBe(false)
-    expect(down.error).toMatch(/^无法连接素材库/)
-    expect(s.host.requests.some((url) => url.includes('/api/assets?'))).toBe(false)
-  })
-
-  it('配图素材那一段开头的一帧转给素材插件取，取不到回 204', async () => {
-    const s = await started()
-    s.host.addAsset('ast_01ARYZ6S41TSV4RRFFQ69G5FAB', '04.mp4', null, 'screen', 100)
-    const res = await get(s, '/api/library/ast_01ARYZ6S41TSV4RRFFQ69G5FAB/frame?t=239.5')
-    expect(res.status).toBe(200)
-    expect(res.headers.get('content-type')).toBe('image/jpeg')
-    expect(s.host.requests.at(-1)).toMatch(/\/api\/assets\/ast_01ARYZ6S41TSV4RRFFQ69G5FAB\/frame\?t=239\.5&w=\d+$/)
-    expect((await get(s, '/api/library/ast_01ARYZ6S41TSV4RRFFQ69G5FAZ/frame?t=1')).status).toBe(204)
-  })
-
-  it('配图素材在弹层里播：转给素材插件，先压缩版、没有时原片，带着 Range', async () => {
-    const s = await started()
-    const id = 'ast_01ARYZ6S41TSV4RRFFQ69G5FAB'
-    s.host.addAsset(id, '04.mp4', null, 'screen', 100)
-    const original = await get(s, `/api/library/${id}/media`, { range: 'bytes=0-' })
-    expect(original.status).toBe(206)
-    expect(original.headers.get('content-range')).toBe('bytes 0-2/3')
-    expect(original.headers.get('content-security-policy')).toBe('sandbox')
-    expect(s.host.requests.filter((line) => !line.startsWith('GET '))).toEqual([
-      `/host/plugins/assets/api/assets/${id}/preview bytes=0-`,
-      `/host/plugins/assets/api/assets/${id}/file bytes=0-`,
-    ])
-    s.host.previews.add(id)
-    expect((await get(s, `/api/library/${id}/media`)).headers.get('content-type')).toBe('video/mp4')
-    expect(s.host.requests.at(-1)).toBe(`/host/plugins/assets/api/assets/${id}/preview `)
-    expect((await get(s, '/api/library/ast_01ARYZ6S41TSV4RRFFQ69G5FAZ/media')).status).toBe(204)
   })
 
   it('给别的插件的：镜头的顺序、对着的口播、跨了哪几条，和动效', async () => {

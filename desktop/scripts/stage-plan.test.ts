@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -25,6 +25,7 @@ import {
   thirdPartyListOf,
   unusedPackages,
 } from './stage-plan.ts'
+import { stageEditorPreview } from './stage-server-dir.ts'
 
 const editor = {
   name: '@dfs/editor',
@@ -131,8 +132,10 @@ describe('remotionLeftovers', () => {
     mkdirSync(join(dir, 'plugins', 'editor', 'dist-server'), { recursive: true })
     writeFileSync(join(dir, 'plugins', 'editor', 'dist-server', 'main.js'), 'import { x } from "@remotion/bundler"')
     writeFileSync(join(dir, 'plugins', 'editor', 'dist-server', 'ok.js'), 'const engine = "remotion"')
+    writeFileSync(join(dir, 'plugins', 'editor', 'dist-server', 'pin.js'), 'const args = ["remotion", "upgrade"]')
     expect(remotionLeftovers(dir).sort()).toEqual([
       '代码引用：plugins/editor/dist-server/main.js',
+      '代码引用：plugins/editor/dist-server/pin.js',
       '依赖包：node_modules/@remotion',
       '依赖包：plugins/editor/node_modules/remotion',
     ])
@@ -228,6 +231,29 @@ describe('runtime files', () => {
       'tsconfig.web.json',
     ]) {
       expect(pluginRuntimeFile(path)).toBe(false)
+    }
+  })
+
+  it('拒绝混用两版剪辑构建，只给自用版补预览运行时文件', () => {
+    const source = join(import.meta.dirname, '../../plugins/editor')
+    const target = mkdtempSync(join(tmpdir(), 'editor-runtime-'))
+    try {
+      stageEditorPreview(source, target, 'release')
+      expect(existsSync(join(target, 'web'))).toBe(false)
+      expect(() => stageEditorPreview(source, target, 'personal')).toThrow('缺少 Remotion')
+      mkdirSync(join(target, 'dist/remotion'), { recursive: true })
+      writeFileSync(join(target, 'dist/remotion/index.html'), '')
+      expect(() => stageEditorPreview(source, target, 'release')).toThrow('还有 Remotion')
+      stageEditorPreview(source, target, 'personal')
+      for (const file of [
+        'web/index.html',
+        'web/src/pick/sources.ts',
+        'web/src/remotion/check-compositions.tsx',
+        'web/sw/main.ts',
+      ])
+        expect(existsSync(join(target, file))).toBe(true)
+    } finally {
+      rmSync(target, { recursive: true, force: true })
     }
   })
 

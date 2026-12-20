@@ -1,3 +1,4 @@
+import { CellDraft } from '@dfs/ui/lib/cell-drafts'
 import { compose } from '@dfs/ui/lib/compose'
 import { VersionChain } from '@dfs/ui/lib/versions'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -193,6 +194,36 @@ describe('显示', () => {
 })
 
 describe('自己接着写不算冲突', () => {
+  const key = { id: 'hub1', field: 'visual' }
+
+  it('回车和离开合并同一份，旧回复不收起后来写的字', () => {
+    const draft = new CellDraft({ key, text: '甲', version: 3 })
+    draft.request()
+    draft.text = '甲乙'
+    draft.request()
+    draft.request()
+    draft.text = '甲乙丙'
+    expect(draft.finish(4)).toBe(false)
+    expect(draft.pending?.text).toBe('甲乙')
+    expect(draft.finish(5)).toBe(false)
+    expect(draft.pending).toBeUndefined()
+    expect(draft).toMatchObject({ text: '甲乙丙', version: 5, dirty: true })
+  })
+
+  it('同格重开不被旧回复关闭，失败不续写或前移版本', () => {
+    const draft = new CellDraft({ key, text: '甲', version: 3 })
+    draft.request()
+    draft.key = { ...key }
+    expect(draft.finish(4)).toBe(false)
+    draft.text = '乙'
+    draft.request()
+    draft.text = '丙'
+    draft.request()
+    expect(draft.finish(undefined)).toBe(false)
+    expect(draft.pending).toBeUndefined()
+    expect(draft).toMatchObject({ text: '丙', version: 4, dirty: true })
+  })
+
   it('自己写过的版本接到最新，别人写的接不上', () => {
     const chain = new VersionChain()
     chain.advance('hub1', 3, 5)

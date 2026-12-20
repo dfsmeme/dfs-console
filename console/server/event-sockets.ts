@@ -5,7 +5,9 @@ import { WebSocket, WebSocketServer } from 'ws'
 import type { ConsoleEvent, ThreadStreamMessage } from '../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, unsavedAnswerOf } from '../shared/event-stream.ts'
 import { FILES_EVENTS_PATH, type FilesEvent } from '../shared/project-files.ts'
+import { visibleProviders } from './agents/codex-local.ts'
 import type { EventHub } from './events.ts'
+import { isHostRequest } from './listener.ts'
 import { ProjectError } from './projects.ts'
 import { delegatedProject, delegatedSession } from './remote/task-protocol.ts'
 import { ThreadError } from './threads/conversations.ts'
@@ -161,7 +163,7 @@ export class EventSockets {
     }
     let stop: () => void
     try {
-      if (route.kind === 'console') stop = this.#greet(send)
+      if (route.kind === 'console') stop = this.#greet(send, isHostRequest(req))
       else if (route.kind === 'files') {
         const files = this.#options.files
         if (!files) {
@@ -185,7 +187,7 @@ export class EventSockets {
     ws.once('close', stop)
   }
 
-  #greet(deliver: (message: ConsoleEvent) => void) {
+  #greet(deliver: (message: ConsoleEvent) => void, onHost: boolean) {
     const send = (message: ConsoleEvent) => {
       if (
         message.type === 'thread' &&
@@ -194,7 +196,9 @@ export class EventSockets {
         return
       if ('threadId' in message && delegatedSession(message.threadId)) return
       if ('projectId' in message && delegatedProject(message.projectId)) return
-      deliver(message)
+      deliver(
+        message.type === 'providers' ? { ...message, providers: visibleProviders(message.providers, onHost) } : message,
+      )
     }
     const stop = this.#options.hub.subscribe(send)
     const greeting = this.#options.greeting?.() ?? []

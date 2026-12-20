@@ -11,12 +11,12 @@ import {
   type UndoResponse,
 } from '../../shared/api.ts'
 import { Checkpoints } from '../checkpoints/checkpoints.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
 import type { PluginTurnReport, PluginTurnSource } from '../plugins/turn-undo.ts'
 import {
   FakeProvider,
   type FakeSession,
   makeVideoRepo,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   until,
@@ -72,13 +72,7 @@ beforeEach(async () => {
   provider = new FakeProvider()
   pluginTurns = new FakePluginTurns()
   c = await startTestConsole({ providers: [provider], checkpoints: true, pluginTurns })
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  cookie = await pairCookie(c)
   repo = makeVideoRepo(c.root, '003_undo')
   writeText(join(repo, 'remotion/src/C6.tsx'), 'const size = 12\nconst color = "red"\n')
   projectId = c.projects.add(repo).id

@@ -8,11 +8,11 @@ import type {
   SettingRestartResponse,
   SettingsSnapshot,
 } from '../../shared/api.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
 import {
   ECHO_PLUGIN_DIR,
   echoPlugin,
   makeVideoRepo,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   tempDir,
@@ -72,13 +72,7 @@ function brokenPlugin(): LoadedPlugin {
 async function start(plugins: LoadedPlugin[] = [echoPlugin()]) {
   const c = await startTestConsole({ plugins })
   cleanups.push(c.close)
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0' },
-    body: JSON.stringify({ token: code }),
-  })
-  const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  const cookie = await pairCookie(c)
   const events: ConsoleEvent[] = []
   cleanups.push(c.hub.subscribe((event) => events.push(event)))
   const post = async <T>(path: string, body?: unknown) => {

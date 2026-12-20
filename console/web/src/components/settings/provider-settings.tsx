@@ -5,7 +5,13 @@ import { cn } from '@dfs/ui/lib/utils'
 import { useId, useState } from 'react'
 import { ProviderIcon } from '@/components/chat/provider-icons'
 import { useCachedProjectList } from '@/lib/projects'
-import { PROVIDER_NAMES, providerPreferences, useProviders } from '@/lib/providers'
+import {
+  codexSignInLabel,
+  PROVIDER_NAMES,
+  providerForSession,
+  providerPreferences,
+  useProviders,
+} from '@/lib/providers'
 import { reloadSettings, saveSetting } from '@/lib/settings'
 import {
   type ProviderEnvironmentVariable,
@@ -43,7 +49,7 @@ function StatusContent({ status, enabled }: { status: ProviderStatus | undefined
   const summary = enabled ? providerSummary(status) : { headline: copy.turnedOff, detail: null }
   const key = enabled ? providerStatusKey(status) : 'disabled'
   const attention = key === 'warning' || key === 'error'
-  const email = enabled && status?.loggedIn ? status.account?.email : null
+  const email = enabled && status?.loggedIn && !status.preparing ? status.account?.email : null
   const plan = status?.account?.plan
   const update = status?.update
   return (
@@ -53,7 +59,13 @@ function StatusContent({ status, enabled }: { status: ProviderStatus | undefined
           <>
             {attention ? <StatusDot status={status} /> : null}
             <span className="min-w-0 max-w-full">
-              {copy.signedInAs} <RedactedText value={email} label={copy.toggleEmail} className="max-w-full truncate" />
+              {copy.signedInAs}{' '}
+              <RedactedText
+                key={email}
+                value={email}
+                label={copy.toggleEmail}
+                className="max-w-full truncate aria-pressed:whitespace-normal aria-pressed:break-all aria-pressed:text-start"
+              />
             </span>
             {plan ? <span>· {plan}</span> : null}
             {attention && summary.detail ? (
@@ -146,10 +158,12 @@ export function ProviderSettingsPanel({
   const copy = useCopy(providerSettingsCopy)
 
   const { response, error } = useProviders()
-  const status = response?.providers.find((candidate) => candidate.id === id)
+  const provider = response?.providers.find((candidate) => candidate.id === id)
+  const status = provider && providerForSession(provider)
   const preferences = providerPreferences(snapshot, id)
   const [accentError, setAccentError] = useState<string | null>(null)
   const version = providerVersionLabel(status?.version)
+  const source = preferences.enabled ? codexSignInLabel(status) : null
   const runtime = (
     id === 'claude'
       ? (['binaryPath', 'homePath', 'autoCompactWindow', 'updateChannel', 'launchArgs'] as const)
@@ -175,6 +189,7 @@ export function ProviderSettingsPanel({
               <ProviderIcon provider={id} accentColor={preferences.accentColor} className="size-4 text-foreground/80" />
               <span className="font-semibold text-foreground">{PROVIDER_NAMES[id]}</span>
               {version ? <code className="text-muted-foreground text-xs">{version}</code> : null}
+              {source ? <span className="font-normal text-muted-foreground text-xs">{source}</span> : null}
               {status ? <VersionAdvisory status={status} /> : null}
             </span>
           }
@@ -204,7 +219,12 @@ export function ProviderSettingsPanel({
           }
         />
       </SettingsSection>
-      {id === 'codex' ? <CodexAccountSection auth={status?.codexAuth} /> : null}
+      {id === 'codex' ? (
+        <CodexAccountSection
+          auth={status?.codexAuth}
+          local={snapshot.canSelectCodexLocal ? status?.codexLocal : undefined}
+        />
+      ) : null}
       {id === 'claude' ? <ClaudeAuthSection snapshot={snapshot} /> : null}
       <SettingsSection title={copy.runSettings}>
         {runtime.map((setting) => (

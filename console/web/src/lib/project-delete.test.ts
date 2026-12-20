@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProjectDeletePreview } from '../../../shared/api'
-import { confirmMatches, deleteBlocker, deleteRows } from './project-delete'
+import { confirmMatches, deleteBlocker, deleteRows, markDeletedHere, wasDeletedHere } from './project-delete'
 
 const preview: ProjectDeletePreview = {
   project: { id: 'prj_1', name: '009_doomed', title: '要删的片子', dir: '/p/009_doomed' },
@@ -20,6 +20,10 @@ describe('删除项目的确认', () => {
   })
 
   it('有会话在跑、插件说不能删、名字没输对时不能点删除', () => {
+    const undo = markDeletedHere(preview.project.id)
+    expect(wasDeletedHere(preview.project.id)).toBe(true)
+    undo()
+    expect(wasDeletedHere(preview.project.id)).toBe(false)
     expect(deleteBlocker(preview, '要删的片子')).toBeNull()
     expect(deleteBlocker(preview, '')).toBe('输入项目名后才能删除')
     expect(deleteBlocker({ ...preview, busy: [{ threadId: 't', title: 'x', reason: 'r' }] }, '要删的片子')).toBe(

@@ -4,6 +4,7 @@ import type { MediaProject } from '../../../shared/api'
 
 const changed = new Map<string, number | string>()
 let base = ''
+let names: string[] = []
 let revision = 0
 let lastSourceRevision = 0
 const listeners = new Set<() => void>()
@@ -12,21 +13,29 @@ export function encodePublicPath(name: string) {
   return name.split('/').map(encodeURIComponent).join('/')
 }
 
-export function versionedStaticFiles(staticBase: string, versions: ReadonlyMap<string, number | string>) {
-  return [...versions].map(([name, version]) => ({
-    name,
-    src: `${staticBase}/${encodePublicPath(name)}?v=${version}`,
-    sizeInBytes: 0,
-    lastModified: typeof version === 'number' ? version : 0,
-  }))
+export function versionedStaticFiles(
+  staticBase: string,
+  versions: ReadonlyMap<string, number | string>,
+  files: string[] = [],
+) {
+  return [...new Set([...files, ...versions.keys()])].map((name) => {
+    const version = versions.get(name)
+    return {
+      name,
+      src: `${staticBase}/${encodePublicPath(name)}${version !== undefined ? `?v=${version}` : ''}`,
+      sizeInBytes: 0,
+      lastModified: typeof version === 'number' ? version : 0,
+    }
+  })
 }
 
 function apply() {
   window.remotion_staticBase = base
-  window.remotion_staticFiles = versionedStaticFiles(base, changed)
+  window.remotion_staticFiles = versionedStaticFiles(base, changed, names)
 }
 
 export function setStaticBase(project: MediaProject, original: boolean) {
+  names = project.publicFiles ?? []
   base = appUrl(original ? project.originalStaticPath : project.staticPath)
   apply()
 }

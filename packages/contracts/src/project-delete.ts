@@ -19,6 +19,8 @@ export const PROJECT_DELETE_PATH_LIMIT = 4096
 export const ProjectDeleteRequest = z.object({
   projectId: ProjectId,
   action: z.enum(PROJECT_DELETE_ACTIONS),
+  projectDir: z.string().min(1).max(PROJECT_DELETE_PATH_LIMIT).optional(),
+  prepareOnly: z.boolean().optional(),
 })
 
 export type ProjectDeleteRequest = z.infer<typeof ProjectDeleteRequest>

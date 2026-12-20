@@ -1,6 +1,7 @@
 import { type MainStyleResult, type MainStyleState, STORYBOARD_MAIN_STYLE_PATH } from '@dfs/contracts'
+import { cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanTempDirs, FakeHost, HUB, owner, STYLE_A, STYLE_B, STYLE_C, setup } from './testing.ts'
+import { FakeHost, HUB, owner, STYLE_A, STYLE_B, STYLE_C, setup } from './testing.ts'
 
 const MAIN_STYLE = `/${STORYBOARD_MAIN_STYLE_PATH}`
 

@@ -139,7 +139,7 @@ function Marks({
 }
 
 function editingIn(cells: Cells, id: string) {
-  return cells.editing?.id === id ? cells.editing.field : ''
+  return cells.editing?.key.id === id ? cells.editing.key.field : ''
 }
 
 function PanelRow({
@@ -332,7 +332,7 @@ export function PanelList({
   const [anchor] = useState(() => new Anchor())
   const ref = useRef<HTMLDivElement>(null)
   const box = useMarquee(ref, selected, onSelection)
-  useUncoverEdited(box ? null : sole, cells.editing?.id ?? null)
+  useUncoverEdited(box ? null : sole, cells.editing?.key.id ?? null)
   const pick = (id: string, event: PickEvent) => {
     anchor.set(id)
     const range = event.shiftKey && focused && ref.current ? rangeOf(rowOrder(ref.current), focused, id) : null

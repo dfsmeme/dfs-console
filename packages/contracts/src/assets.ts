@@ -92,6 +92,7 @@ export const AssetRefsResponse = z.object({
 export type AssetRefsResponse = z.infer<typeof AssetRefsResponse>
 
 export const AssetContent = z.object({
+  independent: z.boolean().optional(),
   asset: AssetBrief.nullable(),
   localPath: z.string().nullable(),
   previewPath: z.string().optional(),
@@ -270,9 +271,10 @@ export const ASSET_API = {
   list: 'api/assets',
   briefs: 'api/assets/briefs',
   refs: 'api/refs',
+  protectedFile: 'api/project-file-protection',
   asset: assetPath,
   contentByHash: (hash: string) => `api/assets/by-hash/${encodeURIComponent(hash)}/content`,
-  content: (id: string) => `${assetPath(id)}/content`,
+  content: (id: string, preserve = false) => `${assetPath(id)}/content${preserve ? '?preserve=1' : ''}`,
   file: (id: string) => `${assetPath(id)}/file`,
   preview: (id: string) => `${assetPath(id)}/preview`,
   thumbnail: (id: string, small = false) =>
@@ -444,6 +446,7 @@ export const RenderOrigin = z.object({
 export type RenderOrigin = z.infer<typeof RenderOrigin>
 
 export const StoreRenderRequest = RenderOrigin.omit({ projectId: true }).extend({
+  fileVersion: z.string().max(128).optional(),
   file: z.string().min(1).max(4096),
   name: z.string().min(1).max(ASSET_NAME_LIMIT),
 })

@@ -51,17 +51,17 @@ export interface TakeFileDeps {
   known?: Pick<KnownFiles, 'remember'>
 }
 
-export interface TakeFile extends Omit<IngestInput, 'tempKey' | 'hash' | 'sourcePath' | 'size'> {
+export interface TakeFile extends Omit<IngestInput, 'tempKey' | 'hash' | 'sourcePath'> {
   open: () => Promise<OpenFile>
-  size?: number
   label: string
+  validate?: (temp: string) => Promise<void>
   mustSettle?: boolean
   signal?: AbortSignal
   onBytes?: OnBytes
 }
 
 export function takeFile({ gate, ingest, known }: TakeFileDeps, request: TakeFile): Promise<IngestResult> {
-  const { open, label, mustSettle = false, signal, onBytes = () => {}, size, ...input } = request
+  const { open, validate, label, mustSettle = false, signal, onBytes = () => {}, ...input } = request
   return gate.write(
     async (root, moving) => {
       const stop = signal ? AbortSignal.any([moving, signal]) : moving
@@ -75,6 +75,7 @@ export function takeFile({ gate, ingest, known }: TakeFileDeps, request: TakeFil
         if (mustSettle && !(await settled(source, stop))) throw new FileProblem('changing')
         const after = await source.now()
         if (sameContent(source.opened, after)) known?.remember(source.file, after, hash)
+        await validate?.(temp)
         stop.throwIfAborted()
       } catch (error) {
         await rm(temp, { force: true })
@@ -86,7 +87,6 @@ export function takeFile({ gate, ingest, known }: TakeFileDeps, request: TakeFil
         ...input,
         tempKey,
         hash,
-        size: size ?? Number(source.opened.size),
         sourcePath: source.file,
       })
     },

@@ -6,6 +6,7 @@ export const cellEditCopy = bilingual({
     keepLocal: '保留本地修改',
     discard: '放弃',
     save: '保存',
+    saving: '正在保存…',
     labelValue: (field: string | number | null | undefined, value: string | number | null | undefined) =>
       `${field}：${value}`,
   },
@@ -14,6 +15,7 @@ export const cellEditCopy = bilingual({
     keepLocal: 'Keep local edits',
     discard: 'Discard',
     save: 'Save',
+    saving: 'Saving…',
     labelValue: (field: string | number | null | undefined, value: string | number | null | undefined) =>
       `${field}: ${value}`,
   },

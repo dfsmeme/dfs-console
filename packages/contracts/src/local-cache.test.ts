@@ -22,7 +22,6 @@ import {
   usageByProject,
   writeLocalCacheChunk,
 } from './local-cache.ts'
-import { parsePluginBase, pluginBase } from './plugin.ts'
 
 const C = LOCAL_CACHE_CHUNK_BYTES
 
@@ -54,7 +53,9 @@ async function freshDb() {
 }
 
 function bytes(length: number, seed: number) {
-  return Uint8Array.from({ length }, (_, index) => (index * 7 + seed) % 251)
+  const data = new Uint8Array(length)
+  for (let i = 0; i < length; i++) data[i] = (i * 7 + seed) % 251
+  return data
 }
 
 async function readAll(stream: ReadableStream<Uint8Array>) {
@@ -72,14 +73,6 @@ describe('localCacheKeyOf', () => {
       key: '/p/static/a%20b.mp4',
       version: '1',
     })
-  })
-})
-
-describe('parsePluginBase', () => {
-  it('和 pluginBase 互逆，别的路径不认', () => {
-    expect(parsePluginBase(pluginBase('prj_x', 'editor'))).toEqual({ projectId: 'prj_x', pluginId: 'editor' })
-    expect(parsePluginBase('/')).toBeNull()
-    expect(parsePluginBase('/projects/prj_x/plugins/editor/static/')).toBeNull()
   })
 })
 
@@ -220,7 +213,9 @@ describe('IndexedDB 里的读写', () => {
     }
     expect(record.complete).toBe(true)
     expect(record.received).toBe(size)
-    expect(await readAll(localCacheRangeStream(db, record, 0, size - 1))).toEqual(source)
+    const whole = await readAll(localCacheRangeStream(db, record, 0, size - 1))
+    expect(whole.length).toBe(source.length)
+    expect(whole.every((byte, i) => byte === source[i])).toBe(true)
     expect(await readAll(localCacheRangeStream(db, record, C - 3, C + 2))).toEqual(source.slice(C - 3, C + 3))
     expect(await readAll(localCacheRangeStream(db, record, 2 * C + 99, 2 * C + 99))).toEqual(source.slice(-1))
   })

@@ -75,6 +75,9 @@ function memory(label: string) {
     store,
     grantor: { refreshAgent: () => {}, bindTasks: () => {}, limited: () => null },
     grantee: {
+      supportsAgentOutcomes: () => true,
+      supportsAgentQuestions: () => true,
+      pluginIssues: () => [],
       bindTasks: () => {},
       offers,
       links: local,
@@ -216,6 +219,7 @@ async function setup(mode = 'separate') {
     operator,
     id,
     session,
+    selection,
     view,
     list,
     handlers,
@@ -232,6 +236,61 @@ async function setup(mode = 'separate') {
 }
 
 describe('委托历史回执，内存库和合成授权状态', () => {
+  it('长会话按最新版本取有界窗口，列表只给本轮终态，撤权只读签收过的版本', async () => {
+    const { b, a, session, id, update, list, view, revoke } = await setup()
+    const turnId = delegatedTurn(id)
+    for (let i = 0; i < 210; i++)
+      b.threads.append(session, {
+        kind: 'item',
+        itemId: `frame-${i}`,
+        turnId,
+        data: { type: 'tool', name: 'frame', status: 'completed', input: '', output: String(i) },
+      })
+    update()
+    b.threads.append(session, {
+      kind: 'turn',
+      itemId: turnId,
+      turnId,
+      data: { type: 'interrupted', reason: 'cancelled' },
+    })
+    const summary = await list()
+    expect(summary.entries).toEqual([])
+    expect(summary.sessions[0].outcome).toBe('stopped')
+    const current = await view()
+    expect(current.entries).toHaveLength(200)
+    expect(current.entries.slice(-3).map((entry) => entry.text)).toEqual([
+      'New version',
+      'frame\nNew image',
+      'cancelled',
+    ])
+    b.threads.append(session, { kind: 'turn', itemId: turnId, turnId, data: { type: 'failed', error: 'hidden' } })
+    revoke(a)
+    const restricted = await view()
+    expect(restricted.sessions[0].outcome).toBeUndefined()
+    expect(restricted.entries).toEqual(current.entries)
+  })
+
+  it('旧端拒绝按任务核对时只读原会话历史，不能确认接收或绕过撤权', async () => {
+    const { a, id, session, selection, known, update, revoke } = await setup()
+    const check = () => a.tasks.inspect({ ...selection, session, task: id })
+    a.task.mockRejectedValueOnce(new RemoteError('unverified-task', 'old'))
+    const history = await check()
+    expect(history.entries).toEqual(known.entries)
+    expect(history.receiptUnavailable).toBe(true)
+    expect(history.accepted).toBeUndefined()
+    expect(a.task.mock.calls[0][1]).toMatchObject({ action: 'inspect', session, task: id })
+    expect(a.task.mock.calls[1][1]).not.toHaveProperty('task')
+    update()
+    revoke(a)
+    a.task.mockRejectedValueOnce(new RemoteError('unverified-task', 'old'))
+    const restricted = await check()
+    expect(restricted.entries).toEqual(known.entries)
+    expect(restricted.stamp).toBeNull()
+    expect(restricted.accepted).toBeUndefined()
+    a.task.mockRejectedValueOnce(new RemoteError('denied', 'denied'))
+    await expect(check()).rejects.toMatchObject({ code: 'denied' })
+  })
+
   it.each(['operator-revoked', 'agent-revoked', 'regranted', 'expired', 'list', 'agent', 'operator'])(
     '可见性核对等待后只读原边界 %s',
     async (mode) => {

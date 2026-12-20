@@ -9,8 +9,10 @@ import {
   type StoryboardPanel,
 } from '@dfs/contracts'
 import { openPluginDatabase } from '@dfs/plugin-server/database'
+import type { Diff } from '@dfs/plugin-server/records'
+import type { StoredTurn } from '@dfs/plugin-server/turns'
 import { dbCopy } from './copy/db.ts'
-import { type Diff, panelContent, parseKey } from './records.ts'
+import { panelContent, parseKey } from './records.ts'
 import { addUsedIds, emptyUsedIds, type UsedId, type UsedIds, usedInContent, usedInPanels } from './used-ids.ts'
 
 export type Database = DatabaseSync
@@ -219,13 +221,6 @@ export interface PanelVersion {
   content: PanelContent
   by: StoryboardAuthor
   at: number
-}
-
-export interface StoredTurn {
-  threadId: string
-  diff: Diff
-  interleaved: string[]
-  undoneAt: number | null
 }
 
 interface VersionRow {

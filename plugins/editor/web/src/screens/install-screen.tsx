@@ -6,21 +6,43 @@ import { useEffect, useRef, useState } from 'react'
 import { AreaEmpty } from '@/components/area-empty'
 import { FailureDetail } from '@/components/failure-detail'
 import { Detail, PageShell } from '@/components/page-shell'
-import { startInstall, useInstallStatus } from '@/lib/api'
+import { startInstall, useEnginesState, useInstallStatus } from '@/lib/api'
 import { type Failure, failureOf } from '@/lib/failure'
-import type { ProjectInfo } from '../../../shared/api'
+import type { FrameDependencies, HyperframesInfo, ProjectInfo } from '../../../shared/api'
 import { installScreenCopy } from '../copy/screens/install-screen'
 import { relativeDir } from './paths'
 
-export function InstallScreen({ project }: { project: ProjectInfo }) {
+export function InstallScreen(
+  props:
+    | { project: ProjectInfo }
+    | { project: HyperframesInfo; dependencies: FrameDependencies; onPreview: () => void },
+) {
+  const { project } = props
+  const frame = 'dependencies' in props ? props.dependencies : null
+  const action = frame?.action
+  const names = frame?.missing.join(listSeparator()) ?? ''
+  const engines = useEnginesState()
+  const [sending, setSending] = useState(false)
   const copy = useCopy(installScreenCopy)
 
-  const status = useInstallStatus()
+  const latest = useInstallStatus()
+  const status = latest?.version === action?.version ? latest : null
   const [error, setError] = useState<Failure | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const state = status?.state ?? 'idle'
-  const command = status?.command ?? `${project.packageManager} install`
-  const where = relativeDir(project.repoDir, project.remotionDir)
+  const where = 'dir' in project ? project.dir : relativeDir(project.repoDir, project.remotionDir)
+  const target = where === '.' ? project.name : `${project.name}/${where}`
+  const problem = frame?.problem
+  const reason =
+    problem === 'tool' || problem === 'manual' ? copy[problem](frame?.manager ?? '') : problem ? copy[problem] : null
+  const details =
+    'dependencies' in props
+      ? [...props.dependencies.scripts, ...(action ? [copy.command(action.command)] : [])]
+      : [
+          copy.missing(props.project.dependencies.missing.join(listSeparator())),
+          copy.cwd(where),
+          copy.command(status?.command ?? `${props.project.packageManager} install`),
+        ]
 
   useEffect(() => {
     if (state !== 'succeeded') return
@@ -36,37 +58,62 @@ export function InstallScreen({ project }: { project: ProjectInfo }) {
 
   const install = () => {
     setError(null)
-    startInstall().catch((reason: Error) => setError(failureOf(reason)))
+    if (frame && (!action || !engines)) return
+    setSending(true)
+    startInstall(action && engines ? { base: engines.base, version: action.version } : undefined)
+      .catch((reason: Error) => setError(failureOf(reason)))
+      .finally(() => setSending(false))
   }
 
-  const running = state === 'running'
+  const running = sending || state === 'running'
 
   return (
     <PageShell icon={Scissors} view={copy.editor} project={project}>
       <AreaEmpty
         icon={<PackageOpen />}
-        title={copy.notInstalled}
-        description={copy.installToPreview}
-        detail={[
-          copy.missing(project.dependencies.missing.join(listSeparator())),
-          copy.cwd(where),
-          copy.command(command),
-        ].join('\n')}
+        className="wrap-anywhere"
+        title={frame ? (action ? copy.frameMissing(names) : copy.checkScript(names)) : copy.notInstalled}
+        description={
+          frame ? (
+            <span className="text-foreground/80">
+              {action ? copy.impact(target, action.manager) : `${target} · ${reason}`}
+            </span>
+          ) : (
+            copy.installToPreview
+          )
+        }
+        detail={details.join('\n')}
         detailTestId="install-details"
         data-testid="install-screen"
       >
-        <div className="flex flex-col items-center gap-2">
-          <Button
-            size="lg"
-            onClick={install}
-            loading={running}
-            disabled={state === 'succeeded'}
-            data-testid="install-button"
-          >
-            {running ? copy.installing : state === 'failed' ? copy.reinstall : copy.install}
-          </Button>
+        <div className="flex flex-col items-center gap-3" aria-live="polite">
+          <div className="flex flex-wrap justify-center gap-2">
+            {frame && !action ? null : (
+              <Button
+                size="lg"
+                onClick={install}
+                loading={running}
+                disabled={running || state === 'succeeded' || Boolean(frame && !engines)}
+                data-testid="install-button"
+              >
+                {running ? copy.installing : state === 'failed' ? copy.reinstall : action ? copy.confirm : copy.install}
+              </Button>
+            )}
+            {'onPreview' in props && !running && state !== 'succeeded' ? (
+              <>
+                <Button size="lg" variant="outline" onClick={props.onPreview} data-testid="continue-preview">
+                  {copy.preview}
+                </Button>
+                <Button size="lg" variant={action ? 'ghost' : 'default'} onClick={() => window.location.reload()}>
+                  {copy.check}
+                </Button>
+              </>
+            ) : null}
+          </div>
           {state === 'succeeded' ? <p className="text-sm text-success-foreground">{copy.installed}</p> : null}
-          {state === 'failed' ? <p className="text-destructive-foreground text-sm">{copy.installFailed}</p> : null}
+          {state === 'failed' && !error ? (
+            <p className="text-destructive-foreground text-sm">{frame ? copy.retryHint : copy.installFailed}</p>
+          ) : null}
           {error ? (
             <div className="text-destructive-foreground text-sm">
               <p>{error.text}</p>
@@ -74,8 +121,10 @@ export function InstallScreen({ project }: { project: ProjectInfo }) {
             </div>
           ) : null}
         </div>
-        {status?.log ? (
-          <div ref={logRef} className="w-full text-left" data-testid="install-log">
+        {frame && status?.log ? (
+          <FailureDetail className="w-full" label={copy.log} testId="install-log" detail={status.log} />
+        ) : status?.log ? (
+          <div ref={logRef} className="min-w-0 w-full text-left" data-testid="install-log">
             <Detail>{status.log}</Detail>
           </div>
         ) : null}

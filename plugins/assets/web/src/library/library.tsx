@@ -10,6 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
+import { allFavorite, useOrganize } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { copyText } from '@dfs/ui/lib/clipboard'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
@@ -23,12 +24,13 @@ import { canPickHandles, droppedHandles, pickedFromHandles, pickWithHandles } fr
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
+import { isMobileLayout } from '@dfs/ui/lib/view-layout'
 import {
-  FolderInput,
-  FolderUp,
+  FolderSymlink,
   HardDriveUpload,
   Images,
   ListFilter,
+  Plus,
   RotateCw,
   SearchX,
   SquareCheck,
@@ -38,10 +40,15 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
+  assignCollections,
+  createCollection,
+  deleteCollection,
+  favoriteAssets as favoriteItems,
   fetchAsset,
   fetchAssets,
   fetchExisting,
   fetchUnusedCount,
+  renameCollection,
   useImportJob,
   useServerEvent,
   useStorageMoving,
@@ -53,12 +60,12 @@ import {
   onViewParams,
   type PageActionInput,
   postViewParams,
+  useHostModal,
   useHostVisible,
   usePageActions,
 } from '@/lib/host'
 import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
-import { uploadClient } from '@/lib/upload-client'
-import { isMobileLayout, watchMobileLayout } from '@/lib/view-layout'
+import { watchMobileLayout } from '@/lib/view-layout'
 import { sortedBy, toggledGroup, useViewPrefs, type ViewPrefs } from '@/lib/view-prefs'
 import {
   asksUnused,
@@ -76,8 +83,11 @@ import {
 import type { AssetDetail, AssetItem, AssetList, RemoteAssetItem, UnusedCount } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
 import { cardCopy } from '../../../shared/copy/hand-off'
+import { addCopy } from '../copy/library/add'
 import { assetNavCopy } from '../copy/library/asset-nav'
 import { libraryCopy } from '../copy/library/library'
+import { organizeCopy } from '../copy/library/organize'
+import { remoteAssetsCopy } from '../copy/library/remote-assets'
 import { ASSET_MENU_ATTR, AssetVisual } from './asset-card'
 import { AssetDetailBody, AssetDetailHeader, DeleteAssetDialog } from './asset-detail'
 import { assetSections, shownAssets } from './asset-groups'
@@ -91,6 +101,7 @@ import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-o
 import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
 import { listCountText, listEmpty } from './list-count'
+import { OfflineButton } from './offline'
 import { ProjectBar } from './project-bar'
 import {
   ALL_MACHINES,
@@ -101,11 +112,12 @@ import {
   THIS_MACHINE,
   useRemoteAssets,
 } from './remote-assets'
-import { NO_REMOTE, remoteOpenGone, reopenRemote, shownMachines, shownRemote } from './remote-open'
+import { remoteOpenGone, reopenRemote, shownMachines, shownRemote } from './remote-open'
+import { type DeviceSelection, deviceScan } from './scan'
+import { SourceActions } from './source-actions'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
 import { unansweredText } from './use-groups'
 import type { Reveal } from './use-list-focus'
-import { allFavorite, useOrganize } from './use-organize'
 import { type CurrentProject, useProjectAssets } from './use-project-assets'
 import { DisplaySwitch, SortMenu } from './view-options'
 
@@ -140,6 +152,8 @@ function useViewState() {
           update({
             scope: params.scope,
             filterProject: null,
+            source: null,
+            folder: null,
             asset: null,
             kind: null,
             query: '',
@@ -326,14 +340,10 @@ export function AreaFailure({ title, error, onRetry }: { title: string; error: s
 function EmptyLibrary({
   projectOnly,
   onShowAll,
-  onUpload,
-  onUploadFolder,
   onImport,
 }: {
   projectOnly: boolean
   onShowAll: () => void
-  onUpload: () => void
-  onUploadFolder: () => void
   onImport: () => void
 }) {
   const tx = useCopy(libraryCopy)
@@ -352,19 +362,10 @@ function EmptyLibrary({
             <Button size="lg" variant="outline" onClick={onShowAll}>
               {tx.viewAll}
             </Button>
-          ) : (
-            <Button size="lg" variant="outline" onClick={onImport}>
-              <FolderInput />
-              {tx.importFolder}
-            </Button>
-          )}
-          <Button size="lg" variant="outline" onClick={onUploadFolder}>
-            <FolderUp />
-            {tx.uploadFolder}
-          </Button>
-          <Button size="lg" onClick={onUpload}>
-            <Upload />
-            {tx.upload}
+          ) : null}
+          <Button size="lg" onClick={onImport} data-open-add>
+            <Plus />
+            {copyOf(addCopy).add}
           </Button>
         </EmptyContent>
       </Empty>
@@ -430,7 +431,7 @@ function hasFiles(event: DragEvent) {
   return [...(event.dataTransfer?.types ?? [])].includes('Files')
 }
 
-function useFileDrop(onFiles: (files: PickedFile[]) => void) {
+function useFileDrop(onFiles: (files: DeviceSelection) => void) {
   const [depth, setDepth] = useState(0)
   const handler = useRef(onFiles)
   handler.current = onFiles
@@ -452,13 +453,16 @@ function useFileDrop(onFiles: (files: PickedFile[]) => void) {
       setDepth(0)
       const handles = droppedHandles(event.dataTransfer)
       const entries = droppedEntries(event.dataTransfer)
-      if (handles) {
+      const files = [...(event.dataTransfer?.files ?? [])]
+      const { scan, skipped } = deviceScan()
+      const done = (files: PickedFile[]) => handler.current({ files, skipped })
+      const fallback = () => (entries ? pickedFromEntries(entries, scan) : pickedFromInput(files, scan))
+      if (handles)
         void handles
-          .then(pickedFromHandles)
-          .catch(() => (entries ? pickedFromEntries(entries) : []))
-          .then((picked) => handler.current(picked))
-      } else if (entries) void pickedFromEntries(entries).then((picked) => handler.current(picked))
-      else handler.current(pickedFromInput([...(event.dataTransfer?.files ?? [])]))
+          .then((roots) => pickedFromHandles(roots, scan))
+          .catch(fallback)
+          .then(done)
+      else void Promise.resolve(fallback()).then(done)
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)
@@ -479,10 +483,7 @@ function Refreshing() {
 }
 
 function useMobileLayout() {
-  return useSyncExternalStore(
-    (onChange) => watchMobileLayout(document.documentElement, onChange),
-    () => isMobileLayout(document.documentElement, (query) => window.matchMedia(query).matches),
-  )
+  return useSyncExternalStore((onChange) => watchMobileLayout(document.documentElement, onChange), isMobileLayout)
 }
 
 const DISPLAY_INLINE_WIDTH = 480
@@ -509,11 +510,16 @@ export function Library() {
   const collectionMenu = useContextMenu(COLLECTION_MENU_ATTR)
   const [prefs, setPrefs] = useViewPrefs()
   const { list, fresh, error, refresh, patch } = useAssetList(state, prefs)
-  const remoteListed = useRemoteAssets(PICKING ? '' : state.query, state.kind)
+  const scopeProject = state.scope === 'project' ? state.project : state.filterProject
+  const [remoteRevision, refreshRemote] = useState(0)
+  const remoteListed = useRemoteAssets(state.query, state.kind, !PICKING, scopeProject, remoteRevision)
   const [machine, setMachine] = useState(ALL_MACHINES)
-  const peerOnly = !PICKING && machine !== ALL_MACHINES && machine !== THIS_MACHINE
-  const remoteShown = PICKING ? NO_REMOTE.machines : shownMachines(remoteListed)
+  const peerOnly = !PICKING && !state.source && machine !== ALL_MACHINES && machine !== THIS_MACHINE
+  const remoteShown = shownMachines(remoteListed)
   const mobile = useMobileLayout()
+  const add = useCopy(addCopy)
+  const sources = useCopy(remoteAssetsCopy)
+  const combined = !state.source && machine === ALL_MACHINES && remoteShown.length > 0
   const filterBarRef = useRef<HTMLDivElement>(null)
   const barWidth = useWidth(filterBarRef)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -523,6 +529,31 @@ export function Library() {
   const moving = useStorageMoving()
   const job = useImportJob()
   const [importing, setImporting] = useState(false)
+  const [device, setDevice] = useState<DeviceSelection | null>(null)
+  const [follow, setFollow] = useState<{ source: string; folder: string }>()
+  const [linkIds, setLinkIds] = useState<string[] | null>(null)
+  const closeAdd = () => {
+    setImporting(false)
+    setDevice(null)
+    setLinkIds(null)
+  }
+  const associate = (ids: string[], directory = false) => {
+    setFollow(
+      directory && loaded.source && loaded.folder ? { source: loaded.source, folder: loaded.folder } : undefined,
+    )
+    setLinkIds(ids)
+    setImporting(true)
+  }
+  const addFiles = (selection: DeviceSelection) => {
+    if (!selection.files.length && !selection.skipped.length) return
+    setLinkIds(null)
+    setDevice(selection)
+    setImporting(true)
+  }
+  const fromInput = (files: File[]) => {
+    const { scan, skipped } = deviceScan()
+    addFiles({ files: pickedFromInput(files, scan), skipped })
+  }
   const fileInput = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
   const assetMenu = useContextMenu(ASSET_MENU_ATTR)
@@ -537,8 +568,9 @@ export function Library() {
     ? (remoteShown.find((entry) => entry.machine === remoteOpen.machine)?.online ?? false)
     : false
   useEffect(() => {
-    if (state.asset) setRemotePicked(null)
-  }, [state.asset])
+    if (state.asset || state.source) setRemotePicked(null)
+    if (state.source) setMachine(THIS_MACHINE)
+  }, [state.asset, state.source])
   useEffect(() => {
     if (remotePicked && remoteOpenGone(remotePicked, remoteListed)) setRemotePicked(null)
   }, [remoteListed, remotePicked])
@@ -575,6 +607,9 @@ export function Library() {
   }, [prefs, fresh, list, located, state.asset])
 
   const placeKey = JSON.stringify([
+    machine,
+    state.source,
+    state.folder,
     state.show,
     state.collection,
     state.kind,
@@ -599,19 +634,9 @@ export function Library() {
       ;(directory ? folderInput : fileInput).current?.click()
       return
     }
-    pickWithHandles(directory)
-      .then(addFiles)
-      .catch((caught: Error) =>
-        toastManager.add({ type: 'error', title: tx.uploadFailed, description: caught.message }),
-      )
-  }
-  const pickFiles = () => pickWith(false)
-  const pickFolder = () => pickWith(true)
-
-  const addFiles = (files: PickedFile[]) => {
-    if (!files.length) return
-    uploadClient
-      .submit(files, { kind: 'library', projectId: state.project })
+    const { scan, skipped } = deviceScan()
+    pickWithHandles(directory, scan)
+      .then((files) => addFiles({ files, skipped }))
       .catch((caught: Error) =>
         toastManager.add({ type: 'error', title: tx.uploadFailed, description: caught.message }),
       )
@@ -641,6 +666,7 @@ export function Library() {
         ? tx.noFavorites
         : tx.noMatch
   const areaEmpty = empty === 'library' || empty === 'project'
+  const centerEmpty = areaEmpty && !combined && !peerOnly
   const unread = list === null ? error : null
   const loading = list === null && !error
 
@@ -650,13 +676,16 @@ export function Library() {
     const shown = items.find((item) => item.id === detail?.id)
     if (shown && detail) setDetail({ ...detail, favorite: shown.favorite, collections: shown.collections })
   }
-  const organize = useOrganize({
-    list,
+  const organize = useOrganize<AssetItem>({
+    api: { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection },
+    copy: useCopy(organizeCopy),
+    collections: list?.collections ?? [],
     onMarked: marked,
     onCollectionGone: (id) => {
       if (state.collection === id) update({ collection: null })
     },
   })
+  useHostModal(organize.open, organize.close)
   const collectionGone =
     fresh && list !== null && state.collection !== null && !list.collections.some(({ id }) => id === state.collection)
   useEffect(() => {
@@ -744,91 +773,170 @@ export function Library() {
       onOpen={openRemote}
     />
   )
-  const grid = peerOnly ? (
-    <ScrollArea className="min-h-0 min-w-0 flex-1" data-asset-grid>
-      <div ref={gridRef} className="flex min-h-full flex-col">
-        <MachineFilter machines={remoteShown} value={machine} onChange={setMachine} />
-        {remoteListed.confirmed ? (
-          remoteGroups
-        ) : (
-          <AreaCenter>
-            <AreaLoading title={tx.loading} className={AREA_EMPTY} />
-          </AreaCenter>
-        )}
-      </div>
-    </ScrollArea>
-  ) : (
+  const linked = list?.sources?.find((s) => s.id === loaded.source)
+  const archiveSource = job?.archive?.source
+  const local = (
+    <>
+      {linked && !PICKING ? (
+        <SourceActions
+          key={linked.id}
+          source={linked}
+          projects={list?.projects ?? []}
+          onJob={() => setImporting(true)}
+          onRemove={() => update({ source: null, folder: null, asset: null })}
+        />
+      ) : null}
+      {moving || (error && !unread) || hasUploads ? (
+        <div className="flex flex-col gap-3 px-4 pt-4">
+          {moving ? (
+            <Alert variant="warning" data-storage-moving>
+              <TriangleAlert />
+              <AlertDescription className="text-warning-foreground">{tx.movingPaused}</AlertDescription>
+            </Alert>
+          ) : null}
+          {error && !unread ? (
+            <Alert variant="error">
+              <TriangleAlert />
+              <AlertDescription className="text-destructive-foreground">
+                <ErrorText text={error} />
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <UploadsLine />
+        </div>
+      ) : null}
+      {loading ? (
+        <AreaCenter>
+          <AreaLoading title={tx.loading} className={AREA_EMPTY} />
+        </AreaCenter>
+      ) : null}
+      {unread ? <AreaFailure title={tx.listFailed} error={unread} onRetry={refresh} /> : null}
+      {centerEmpty ? (
+        <EmptyLibrary
+          projectOnly={empty === 'project'}
+          onShowAll={() => update({ scope: 'all' })}
+          onImport={() => setImporting(true)}
+        />
+      ) : null}
+      {unknown ? <AreaFailure title={tx.unusedUnknown} error={unknown} onRetry={refresh} /> : null}
+      {list && !centerEmpty && !unknown ? (
+        <>
+          <p
+            className="flex items-center gap-1.5 px-4 pt-3 text-muted-foreground text-xs tabular-nums"
+            data-asset-count
+          >
+            {combined ? <span className="font-medium text-foreground text-sm">{sources.thisMachine}</span> : null}
+            {loaded.folder ? (
+              <Button
+                size="xs"
+                className="min-w-0 max-w-[45%]"
+                variant="secondary"
+                onClick={() => update({ source: null, folder: null })}
+              >
+                <span className="truncate">{loaded.folder}</span>
+                <X />
+              </Button>
+            ) : null}
+            {listCountText(list, loaded)}
+            {embedded &&
+            fresh &&
+            !PICKING &&
+            (multi.active ? multi.picked.size : loaded.folder && list.assets.length) ? (
+              <Button
+                size="xs"
+                className="ms-auto"
+                variant="outline"
+                data-associate
+                onClick={() =>
+                  associate(
+                    multi.active ? [...multi.picked.keys()] : list.assets.map((a) => a.id),
+                    !!linked &&
+                      !multi.active &&
+                      !loaded.show &&
+                      !loaded.collection &&
+                      !loaded.kind &&
+                      !loaded.query &&
+                      !loaded.filterProject &&
+                      list.folders?.find((f) => f.source === linked.id && f.path === loaded.folder)?.count ===
+                        list.assets.length,
+                  )
+                }
+              >
+                <FolderSymlink />
+                {add.project}
+              </Button>
+            ) : null}
+            {combined && empty === 'project' ? (
+              <Button size="xs" variant="ghost" onClick={() => update({ scope: 'all' })}>
+                {tx.viewAll}
+              </Button>
+            ) : null}
+            {fresh || error ? null : <Refreshing />}
+            {PICKING && projectAssets?.unanswered.length ? (
+              <span data-uses-unanswered>· {unansweredText(projectAssets.unanswered)}</span>
+            ) : null}
+          </p>
+          {areaEmpty ? null : empty === 'filtered' ? (
+            <p className="px-4 pt-2 pb-4 text-muted-foreground" data-empty="filtered">
+              {emptyText}
+            </p>
+          ) : viewProps && prefs.display === 'list' ? (
+            <AssetTable {...viewProps} order={prefs} onSort={sortBy} />
+          ) : viewProps ? (
+            <AssetCards {...viewProps} opensAside={wide && state.asset !== null} />
+          ) : null}
+          {list.total > list.assets.length ? (
+            <p className="px-4 pb-4 text-muted-foreground text-xs" data-list-limited>
+              {copyOf(libraryCopy).firstOnly(list.assets.length)}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  )
+  const grid = (
     <ScrollArea
       className="min-h-0 min-w-0 flex-1"
       fill={(areaEmpty || unread !== null || loading || unknown !== null) && !remoteShown.length}
       data-asset-grid
     >
       <div ref={gridRef} className="flex min-h-full flex-col">
-        <MachineFilter machines={remoteShown} value={machine} onChange={setMachine} />
-        {moving || (error && !unread) || hasUploads ? (
-          <div className="flex flex-col gap-3 px-4 pt-4">
-            {moving ? (
-              <Alert variant="warning" data-storage-moving>
-                <TriangleAlert />
-                <AlertDescription className="text-warning-foreground">{tx.movingPaused}</AlertDescription>
-              </Alert>
-            ) : null}
-            {error && !unread ? (
-              <Alert variant="error">
-                <TriangleAlert />
-                <AlertDescription className="text-destructive-foreground">
-                  <ErrorText text={error} />
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            <UploadsLine />
-          </div>
-        ) : null}
-        {loading ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2 empty:hidden">
+          <MachineFilter
+            machines={remoteShown}
+            value={state.source ? THIS_MACHINE : machine}
+            onChange={(id) => {
+              setMachine(id)
+              if (id !== THIS_MACHINE) update({ source: null, folder: null })
+            }}
+          />
+          {embedded ? (
+            <OfflineButton
+              project={scopeProject ?? state.project}
+              onClose={() => refreshRemote((n) => n + 1)}
+              onOpen={(id) => {
+                setMachine(THIS_MACHINE)
+                update({
+                  asset: id,
+                  scope: 'all',
+                  source: null,
+                  folder: null,
+                  filterProject: null,
+                  query: '',
+                  kind: null,
+                })
+              }}
+            />
+          ) : null}
+        </div>
+        {peerOnly ? null : local}
+        {peerOnly && !remoteListed.confirmed ? (
           <AreaCenter>
             <AreaLoading title={tx.loading} className={AREA_EMPTY} />
           </AreaCenter>
-        ) : null}
-        {unread ? <AreaFailure title={tx.listFailed} error={unread} onRetry={refresh} /> : null}
-        {areaEmpty ? (
-          <EmptyLibrary
-            projectOnly={empty === 'project'}
-            onShowAll={() => update({ scope: 'all' })}
-            onUpload={pickFiles}
-            onUploadFolder={pickFolder}
-            onImport={() => setImporting(true)}
-          />
-        ) : null}
-        {unknown ? <AreaFailure title={tx.unusedUnknown} error={unknown} onRetry={refresh} /> : null}
-        {list && !areaEmpty && !unknown ? (
-          <>
-            <p
-              className="flex items-center gap-1.5 px-4 pt-3 text-muted-foreground text-xs tabular-nums"
-              data-asset-count
-            >
-              {listCountText(list, loaded)}
-              {fresh || error ? null : <Refreshing />}
-              {PICKING && projectAssets?.unanswered.length ? (
-                <span data-uses-unanswered>· {unansweredText(projectAssets.unanswered)}</span>
-              ) : null}
-            </p>
-            {empty === 'filtered' ? (
-              <p className="px-4 pt-2 pb-4 text-muted-foreground" data-empty="filtered">
-                {emptyText}
-              </p>
-            ) : viewProps && prefs.display === 'list' ? (
-              <AssetTable {...viewProps} order={prefs} onSort={sortBy} />
-            ) : viewProps ? (
-              <AssetCards {...viewProps} opensAside={wide && state.asset !== null} />
-            ) : null}
-            {list.total > list.assets.length ? (
-              <p className="px-4 pb-4 text-muted-foreground text-xs" data-list-limited>
-                {copyOf(libraryCopy).firstOnly(list.assets.length)}
-              </p>
-            ) : null}
-          </>
-        ) : null}
-        {machine === THIS_MACHINE ? null : remoteGroups}
+        ) : machine === THIS_MACHINE || state.source ? null : (
+          remoteGroups
+        )}
       </div>
     </ScrollArea>
   )
@@ -894,7 +1002,18 @@ export function Library() {
     <AssetDetailBody
       asset={detail}
       segment={state.asset === detail.id ? state.segment : null}
-      onShowFolder={(folder) => update({ query: `${folder}/`, scope: 'all', kind: null, show: null, collection: null })}
+      onShowFolder={(folder, source) =>
+        update({
+          folder,
+          source,
+          query: '',
+          scope: 'all',
+          filterProject: null,
+          kind: null,
+          show: null,
+          collection: null,
+        })
+      }
       organize={{
         collections: list?.collections ?? [],
         onCollections: PICKING ? null : (asset) => organize.openCollections([asset]),
@@ -908,59 +1027,37 @@ export function Library() {
   )
 
   const hostActions: PageActionInput[] | null =
-    (list === null && !unread) || empty === 'library'
+    loading || (centerEmpty && empty === 'library' && !jobRunning && !unseenTone)
       ? null
       : [
           {
-            id: 'import',
-            label: tx.importFolder,
-            icon: 'folder-input',
-            busy: jobRunning,
+            id: 'add',
+            label: add.add,
+            icon: 'plus',
+            primary: true,
             dot: unseenTone,
             note: unseenTone ? tx.unseenResults : null,
           },
-          { id: 'upload-folder', label: tx.uploadFolder, icon: 'folder-up' },
-          { id: 'upload', label: tx.upload, icon: 'upload', primary: true },
         ]
   usePageActions(HOST_BAR ? hostActions : null, (id) => {
-    if (id === 'import') setImporting(true)
-    if (id === 'upload-folder') pickFolder()
-    if (id === 'upload') pickFiles()
+    if (id === 'add') setImporting(true)
   })
 
-  const actions = (
+  const importStatus = unseenTone ? (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setImporting(true)}
-        data-open-import
-        data-import-unseen={unseenTone ?? undefined}
-      >
-        {jobRunning ? <Spinner /> : <FolderInput />}
-        {tx.importFolder}
-        {unseenTone ? (
-          <>
-            <span className="sr-only">{tx.unseenResultsParen}</span>
-            <span
-              aria-hidden="true"
-              className={cn(
-                'absolute -end-1 -top-1 size-2.5 rounded-full ring-2 ring-background',
-                UNSEEN_DOT[unseenTone],
-              )}
-            />
-          </>
-        ) : null}
-      </Button>
-      <Button variant="outline" size="sm" onClick={pickFolder} data-open-upload-folder>
-        <FolderUp />
-        {tx.uploadFolder}
-      </Button>
-      <Button size="sm" onClick={pickFiles} data-open-upload>
-        <Upload />
-        {tx.upload}
-      </Button>
+      <span className="sr-only">{tx.unseenResultsParen}</span>
+      <span
+        aria-hidden="true"
+        className={cn('absolute -end-1 -top-1 size-2.5 rounded-full ring-2 ring-background', UNSEEN_DOT[unseenTone])}
+      />
     </>
+  ) : null
+  const actions = (
+    <Button size="sm" onClick={() => setImporting(true)} data-open-add>
+      {jobRunning ? <Spinner /> : <Plus />}
+      {add.add}
+      {importStatus}
+    </Button>
   )
 
   const search = <SearchBox value={state.query} onChange={(query) => update({ query })} />
@@ -1024,23 +1121,34 @@ export function Library() {
         <>
           {navButton}
           <ProjectScope list={list} state={state} onChange={update} />
-          <KindFilter kind={state.kind} onChange={(kind) => update({ kind })} />
         </>
       )}
+      <KindFilter kind={state.kind} counts={list?.facets.kinds} onChange={(kind) => update({ kind })} />
       {mobile ? null : viewControls}
     </div>
   )
 
+  const selectedLocation = detail?.locations?.find(
+    (location) => location.source === loaded.source && loaded.folder && location.path.startsWith(`${loaded.folder}/`),
+  )
   const detailSide = (
     <>
       {detailHeader}
+      {embedded && detail && !PICKING ? (
+        <Button variant="outline" size="sm" className="mx-4 mt-3" onClick={() => associate([detail.id])}>
+          <FolderSymlink />
+          {add.project}
+        </Button>
+      ) : null}
       <ScrollArea key={detailKey} className="min-h-0 flex-1" fill={!detail} overscrollContain>
         {detailBody}
       </ScrollArea>
       {detail && project && projectAssets ? (
         <ProjectBar
           key={detail.id}
-          asset={detail}
+          asset={
+            selectedLocation ? { ...detail, folderPath: selectedLocation.path, locations: [selectedLocation] } : detail
+          }
           project={project}
           assets={projectAssets}
           onHandOff={IN_CONVERSATION ? handOff : null}
@@ -1107,7 +1215,7 @@ export function Library() {
         onChange={(event) => {
           const files = [...(event.currentTarget.files ?? [])]
           event.currentTarget.value = ''
-          addFiles(files.map((file) => ({ file, folderPath: null })))
+          fromInput(files)
         }}
       />
       <input
@@ -1120,16 +1228,16 @@ export function Library() {
         onChange={(event) => {
           const files = [...(event.currentTarget.files ?? [])]
           event.currentTarget.value = ''
-          addFiles(pickedFromInput(files))
+          fromInput(files)
         }}
       />
       {HOST_BAR ? (
         <h1 className="sr-only">{tx.assets}</h1>
       ) : (
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4" data-view-bar>
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 max-sm:h-12" data-view-bar>
           <Images className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <h1 className="min-w-0 flex-1 truncate font-medium text-sm leading-5">{tx.assets}</h1>
-          <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
+          {hostActions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
         </header>
       )}
       <LibraryFrame
@@ -1167,7 +1275,46 @@ export function Library() {
           </div>
         </div>
       ) : null}
-      <ImportDialog open={importing} projectId={state.project} onOpenChange={setImporting} />
+      {importing ? (
+        <ImportDialog
+          key={device ? 'device' : linkIds ? 'link' : 'add'}
+          open
+          onSource={
+            archiveSource && list?.sources?.some((s) => s.id === archiveSource)
+              ? () =>
+                  update({
+                    source: archiveSource,
+                    folder:
+                      list.folders?.find((f) => f.source === archiveSource && !f.path.includes('/'))?.path ?? null,
+                    asset: null,
+                    scope: 'all',
+                    filterProject: null,
+                    show: null,
+                    collection: null,
+                    kind: null,
+                    query: '',
+                  })
+              : undefined
+          }
+          options={{
+            device,
+            ids: linkIds,
+            follow,
+            projectId: state.project,
+            machines: remoteShown,
+            onPick: pickWith,
+            onRemote: (id) => {
+              setMachine(id)
+              update({ asset: null, source: null, folder: null })
+              closeAdd()
+            },
+            onClose: closeAdd,
+          }}
+          onOpenChange={(open) => {
+            if (!open) closeAdd()
+          }}
+        />
+      ) : null}
       <AssetMenu menu={assetMenu} deps={menuDeps} />
       {PICKING ? null : (
         <CollectionMenu

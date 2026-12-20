@@ -3,9 +3,9 @@ import { accessSync, constants, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { copyOf } from '@dfs/contracts'
+import { MEDIA_STATE_HEADER } from '@dfs/plugin-server/media'
 import type { FrameBlock } from '../shared/api.ts'
 import { snapshotsCopy } from './copy/snapshots.ts'
-import { MEDIA_STATE_HEADER } from './media.ts'
 
 export const FRAME_ORIGIN = 'http://frame.invalid'
 export const NO_BROWSER = (): string => copyOf(snapshotsCopy).noChrome

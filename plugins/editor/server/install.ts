@@ -5,10 +5,6 @@ import { installCopy } from './copy/install.ts'
 
 const LOG_LIMIT = 40_000
 
-export function installCommand(manager: PackageManager): [string, string[]] {
-  return [manager, ['install']]
-}
-
 export function childEnv(env: NodeJS.ProcessEnv) {
   const clean: NodeJS.ProcessEnv = {}
   for (const [key, value] of Object.entries(env)) {
@@ -21,6 +17,7 @@ export function childEnv(env: NodeJS.ProcessEnv) {
 export interface InstallerOptions {
   cwd: string
   manager: PackageManager
+  restore?: { version: string; args: string[]; finish: (success: boolean) => void }
   onStatus?: (status: InstallStatus) => void
   onSuccess?: () => void
 }
@@ -42,34 +39,46 @@ export class Installer {
     this.options = options
   }
 
+  private get args() {
+    return this.options.restore?.args ?? ['install']
+  }
+
   get command() {
-    const [bin, args] = installCommand(this.options.manager)
-    return [bin, ...args].join(' ')
+    return [this.options.manager, ...this.args].join(' ')
   }
 
   status(): InstallStatus {
-    return { state: this.state, command: this.command, log: this.log, exitCode: this.exitCode }
+    return {
+      version: this.options.restore?.version,
+      state: this.state,
+      command: this.command,
+      log: this.log,
+      exitCode: this.exitCode,
+    }
   }
 
   start() {
     if (this.state === 'running') return false
-    const [bin, args] = installCommand(this.options.manager)
+    const { manager: bin, restore } = this.options
     this.state = 'running'
     runningInstalls++
     this.exitCode = null
     this.log = copyOf(installCopy).command(this.command, this.options.cwd)
     this.emitNow()
-    const child = spawnCommand(bin, args, { cwd: this.options.cwd, env: childEnv(process.env) })
     const append = (chunk: Buffer | string) => {
       this.log = (this.log + chunk.toString()).slice(-LOG_LIMIT)
       this.emitSoon()
     }
-    child.stdout?.on('data', append)
-    child.stderr?.on('data', append)
     let finished = false
     const finish = (code: number | null, error?: Error) => {
       if (finished) return
       finished = true
+      try {
+        restore?.finish(code === 0)
+      } catch (failure) {
+        code = null
+        error = failure as Error
+      }
       runningInstalls--
       if (error) append(`\n${error.message}\n`)
       this.exitCode = code
@@ -78,8 +87,15 @@ export class Installer {
       this.emitNow()
       if (code === 0) this.options.onSuccess?.()
     }
-    child.on('error', (error) => finish(null, error))
-    child.on('close', (code) => finish(code))
+    try {
+      const child = spawnCommand(bin, this.args, { cwd: this.options.cwd, env: childEnv(process.env) })
+      child.stdout?.on('data', append)
+      child.stderr?.on('data', append)
+      child.on('error', (error) => finish(null, error))
+      child.on('close', (code) => finish(code))
+    } catch (error) {
+      finish(null, error as Error)
+    }
     return true
   }
 

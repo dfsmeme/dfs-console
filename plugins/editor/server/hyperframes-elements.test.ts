@@ -3,7 +3,7 @@ import type { ElementRef } from '../shared/api.ts'
 import { FRAME_PICK_GUARD } from './frame-pick-guard.ts'
 import { locateElements, parseElementsRequest, parseSourceTree, sourceFileOf } from './hyperframes-elements.ts'
 import { GUARD_SCRIPT } from './hyperframes-page.ts'
-import { parseSnapshot, snapshotArgs } from './hyperframes-stills.ts'
+import { parseSnapshots, snapshotArgs } from './hyperframes-stills.ts'
 
 const INDEX = [
   '<!doctype html>',
@@ -114,7 +114,7 @@ describe('隔离框里的守卫答点选', () => {
 
 describe('HyperFrames 的截图', () => {
   it('用 snapshot 截那一刻，不加片尾，输出到给的目录', () => {
-    expect(snapshotArgs('/p/video', 9.0004, '/c/out')).toEqual([
+    expect(snapshotArgs('/p/video', [9.0004], '/c/out')).toEqual([
       'snapshot',
       '/p/video',
       '--at',
@@ -130,15 +130,15 @@ describe('HyperFrames 的截图', () => {
 
   it('读 --json 的结果，日志在前面也认', () => {
     expect(
-      parseSnapshot('◆ capturing\n{\n "ok": true,\n "frames": [{ "path": "/c/out/f.png", "time": 9 }]\n}'),
+      parseSnapshots('◆ capturing\n{\n "ok": true,\n "frames": [{ "path": "/c/out/f.png", "time": 9 }]\n}'),
     ).toEqual({
       ok: true,
-      file: '/c/out/f.png',
+      files: ['/c/out/f.png'],
     })
-    expect(parseSnapshot('{"ok": false, "error": "timeout"}')).toEqual({
+    expect(parseSnapshots('{"ok": false, "error": "timeout"}')).toEqual({
       ok: false,
       error: 'HyperFrames 截图失败：timeout',
     })
-    expect(parseSnapshot('boom')).toEqual({ ok: false, error: 'HyperFrames 截图失败' })
+    expect(parseSnapshots('boom')).toEqual({ ok: false, error: 'HyperFrames 截图失败' })
   })
 })

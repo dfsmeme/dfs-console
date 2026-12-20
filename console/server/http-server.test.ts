@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import type { ServerResponse } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { PluginId } from '@dfs/contracts'
+import { EDITOR_PLUGIN_ID, PluginId, PROJECT_ENGINE_PATH } from '@dfs/contracts'
 import { maintenanceText } from '@dfs/contracts/write-guard'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   AddProjectResponse,
   ConsoleEvent,
@@ -16,6 +17,7 @@ import type {
 import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import { SESSION_COOKIE } from './cookies.ts'
 import * as development from './dev-version.ts'
+import { revokeDevice } from './devices.ts'
 import { IdleCheck } from './idle.ts'
 import type { LocalService } from './local-service.ts'
 import { issuePairingCode } from './pairing-codes.ts'
@@ -24,11 +26,14 @@ import {
   connectWebSocket,
   echoGlobalPlugin,
   echoPlugin,
+  FakeProvider,
   makeVideoRepo,
   openEventClient,
+  startHttpServer,
   startTestConsole,
   type TestConsole,
   until,
+  writeJson,
 } from './testing.ts'
 
 let c: TestConsole
@@ -471,13 +476,93 @@ describe('插件转发', () => {
     expect(echoed.headers.host).toBe(`127.0.0.1:${c.host.acquire(id, 'echo')?.port}`)
   })
 
-  it('插件的页面经转发打开', async () => {
+  it('工程已落盘但页面和插件都断开时，等提交结束再用新引擎续聊', async () => {
+    await c.close()
+    const editor = echoPlugin()
+    editor.manifest.id = PluginId.parse(EDITOR_PLUGIN_ID)
+    editor.manifest.agentGuide = [{ file: 'video.md', title: '视频', summary: '视频', engines: ['hyperframes'] }]
+    const provider = Object.assign(new FakeProvider() as Omit<FakeProvider, 'id'>, { id: 'codex' as const })
+    const closed = vi.fn()
+    c = await startTestConsole({ plugins: [editor], providers: [provider], activity: { beginWrite: () => closed } })
+    editor.dir = c.root
+    writeFileSync(join(c.root, 'video.md'), 'HyperFrames 测试说明')
     const { cookie } = await pair()
-    const { id, opened } = await openProject(cookie)
-    const res = await get(opened.plugins[0].viewUrl, cookie)
-    expect(res.status).toBe(200)
-    expect(await res.text()).toContain('回声插件')
-    expect(id).toBeTruthy()
+    const dir = makeVideoRepo(c.root, 'demo')
+    const { id } = c.projects.add(dir)
+    mkdirSync(join(dir, 'video'))
+    const thread = await c.conversations.create(id, {
+      provider: 'codex',
+      model: 'fake',
+      permissionMode: 'supervised',
+      text: '第一轮',
+    })
+    const first = provider.sessions[0]
+    expect(first.ctx.instructions).not.toContain('HyperFrames 测试说明')
+    first.ctx.sink.turnEnded({ status: 'completed' })
+
+    let pending: ServerResponse | undefined
+    const plugin = await startHttpServer((req, res) => {
+      req.once('end', () => {
+        writeJson(join(dir, PROJECT_FILE), { id, engine: 'hyperframes', engineDir: 'video' })
+        pending = res
+      })
+      req.resume()
+    })
+    onTestFinished(plugin.close)
+    vi.spyOn(c.host, 'acquire').mockReturnValue({ port: Number(new URL(plugin.origin).port), token: 'test' })
+    const controller = new AbortController()
+    closed.mockClear()
+    const request = fetch(`${c.origin}/projects/${id}/plugins/editor/${PROJECT_ENGINE_PATH}`, {
+      method: 'PUT',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 'choice' }),
+      signal: controller.signal,
+    })
+    const response = await until(() => pending)
+    controller.abort()
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' })
+    await until(() => closed.mock.calls.length)
+    await expect(c.conversations.send(thread.id, '提交中')).rejects.toMatchObject({ status: 409 })
+    response.destroy()
+    await until(() => !c.conversations.projectBlocked(id))
+    await c.conversations.send(thread.id, '第二轮')
+    expect(first.closed).toBe(true)
+    expect(provider.sessions[1].ctx).toMatchObject({
+      threadId: thread.id,
+      providerSessionId: first.ctx.providerSessionId,
+      resume: true,
+      cwd: dir,
+      instructions: expect.stringContaining('HyperFrames 测试说明'),
+    })
+  })
+
+  it('直接打开同一个项目的插件页面共用一次启动，就绪后刷新仍转发到原工程', async () => {
+    const { cookie } = await pair()
+    const { id } = c.projects.add(makeVideoRepo(c.root, '003_test'))
+    const path = `/projects/${id}/plugins/echo/`
+    const states: string[] = []
+    c.host.onChange(({ state }) => states.push(state))
+    const open = async (headers: Record<string, string>) => {
+      const res = await get(path, cookie, headers)
+      expect(res.status).toBe(200)
+      expect(await res.text()).toContain('003_test')
+    }
+    await Promise.all([open({ 'sec-fetch-dest': 'document' }), open({ accept: 'text/html' })])
+    await open({ 'sec-fetch-dest': 'document' })
+    expect(states).toEqual(['starting', 'running'])
+  })
+
+  it('直接打开时设备在插件启动期间被撤销，就绪后不转发', async () => {
+    const { cookie, res } = await pair()
+    const { device } = (await res.json()) as { device: { id: string } }
+    const { id } = c.projects.add(makeVideoRepo(c.root, '003_test'))
+    c.host.onChange(({ state }) => {
+      if (state === 'starting') revokeDevice(c.db, device.id)
+    })
+    const page = await get(`/projects/${id}/plugins/echo/`, cookie, { accept: 'text/html', 'accept-language': 'zh-CN' })
+    expect(c.host.status(id, 'echo')?.state).toBe('running')
+    expect(page.status).toBe(401)
+    expect(await page.text()).toContain('需要配对')
   })
 
   it('转发 WebSocket，同样去掉会话 Cookie，带上这台设备（页面伪造的设备头不算）', async () => {
@@ -497,11 +582,17 @@ describe('插件转发', () => {
     socket.close()
   })
 
-  it('插件没运行时 503', async () => {
+  it('直接打开时启动失败回 503 和原因，刷新能重新启动', async () => {
+    await c.close()
+    const beforeStart = vi.fn().mockRejectedValueOnce(new Error('启动条件不满足'))
+    c = await startTestConsole({ plugins: [echoPlugin()], host: { beforeStart } })
     const { cookie } = await pair()
-    const res = await get('/projects/prj_01ARYZ6S41TSV4RRFFQ69G5FAV/plugins/echo/', cookie)
+    const { id } = c.projects.add(makeVideoRepo(c.root, '003_test'))
+    const open = () => get(`/projects/${id}/plugins/echo/`, cookie, { accept: 'text/html' })
+    const res = await open()
     expect(res.status).toBe(503)
-    expect(await res.text()).toBe('插件未运行')
+    expect(await res.text()).toContain('启动条件不满足')
+    expect(await (await open()).text()).toContain('回声插件')
   })
 
   it.each([

@@ -10,8 +10,10 @@ import {
   StoryboardBrief,
 } from '@dfs/contracts'
 import { openPluginDatabase } from '@dfs/plugin-server/database'
+import type { Diff } from '@dfs/plugin-server/records'
+import type { StoredTurn } from '@dfs/plugin-server/turns'
 import { dbCopy } from './copy/db.ts'
-import { type Diff, motionContent, shotContent } from './records.ts'
+import { motionContent, shotContent } from './records.ts'
 
 export type Database = DatabaseSync
 
@@ -106,13 +108,6 @@ export interface ItemVersion<T> {
 
 export type ShotVersion = ItemVersion<ShotContent>
 export type MotionVersion = ItemVersion<MotionContent>
-
-export interface StoredTurn {
-  threadId: string
-  diff: Diff
-  interleaved: string[]
-  undoneAt: number | null
-}
 
 interface VersionRow {
   version: number

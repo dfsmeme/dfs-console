@@ -36,6 +36,8 @@ export interface AgentRuntime {
 }
 
 interface Accepted {
+  questions: boolean
+  waiting?: boolean
   intent: Intent
   view: Availability
   host: Relationship | null
@@ -239,7 +241,7 @@ export class AgentTasks {
     }
   }
 
-  async inspect(peer: Relationship, target: Target, operator: AbortSignal, session?: string) {
+  async inspect(peer: Relationship, target: Target, operator: AbortSignal, session?: string, task?: string) {
     const binding = this.#historyAccess(peer, target, operator)
     let reason: string | null = null
     try {
@@ -249,14 +251,28 @@ export class AgentTasks {
       reason = error.message
     }
     this.#historyAccess(peer, target, operator, binding)
-    const snapshot = this.#history.capture(binding, target.projectId, session, (id) =>
-      this.#active.get(id)?.phase === 'finalizing' ? 'running' : this.#runtime.conversations.state(id),
+    const questions = this.#service.grantee.supportsAgentQuestions(peer.grantorId)
+    const snapshot = this.#history.capture(
+      binding,
+      target.projectId,
+      session,
+      task,
+      this.#service.grantee.supportsAgentOutcomes(peer.grantorId),
+      questions,
+      (id) => (this.#active.get(id)?.phase === 'finalizing' ? 'running' : this.#runtime.conversations.state(id)),
     )
     const proof = snapshot.task ? await this.#visible(target, snapshot.task, 'inspect') : null
     this.#historyAccess(peer, target, operator, binding)
     const grant =
       proof && snapshot.task && this.#current(target, snapshot.task, proof.grant, proof.project) ? proof.grant : null
-    return { ...snapshot.present(operator, grant, proof?.project), problem: reason }
+    const history = snapshot.present(operator, grant, proof?.project)
+    if (
+      !questions &&
+      session &&
+      history.pending?.sessions.some((item) => item.id === session && item.state === 'waiting')
+    )
+      reason ??= problem('updateQuestions').message
+    return { ...history, problem: reason }
   }
 
   #binding(target: Target) {
@@ -319,10 +335,19 @@ export class AgentTasks {
     return peer
   }
 
-  async submit(peer: Relationship, intent: Intent, text: string, language: Language) {
+  async submit(
+    peer: Relationship,
+    intent: Intent,
+    text: string,
+    language: Language,
+    enableQuestions = false,
+    answerTo?: string,
+  ) {
     this.#authorized(peer, intent)
     const { session, id, projectId } = intent
-    if (intent.digest !== digestOf([text, language])) throw unverifiedTask()
+    if (intent.digest !== digestOf(answerTo ? [text, language, answerTo] : [text, language])) throw unverifiedTask()
+    const questions = enableQuestions && this.#service.grantee.supportsAgentQuestions(peer.grantorId)
+    if (answerTo && (!questions || intent.assets.length)) throw problem('updateQuestions')
     const { conversations } = this.#runtime
     if (this.#accepting.has(session) || this.#active.has(session)) throw problem('busy')
     this.#accepting.add(session)
@@ -335,6 +360,9 @@ export class AgentTasks {
       const virtual = remoteProjectId(session, projectId)
       if (previous ? previous.binding !== this.#binding(intent) || thread?.projectId !== virtual : !!thread)
         throw problem('changed')
+      const pending = this.#history.question(session)
+      const question = pending && this.#history.signedQuestion(session, pending.seq)
+      if (pending?.task !== answerTo || (pending && !question)) throw problem('question')
       await this.#ready(peer, intent)
       if (!this.#runtime.enabled()) throw problem('disabled')
       const model = thread?.model ?? (await this.#runtime.model())
@@ -361,11 +389,12 @@ export class AgentTasks {
       this.#db
         .prepare('INSERT INTO remote_agent_tasks (id,session,binding,host) VALUES (?,?,?,?)')
         .run(id, session, this.#binding(intent), view.lineage)
-      const accepted: Accepted = { intent, view, host, connection, phase: 'preparing' }
+      const accepted: Accepted = { intent, view, host, connection, questions, phase: 'preparing' }
       this.#active.set(session, accepted)
       try {
         const delegated = {
           turn: delegatedTurn(id),
+          question,
           verify: async () => {
             accepted.phase = 'running'
             if (!this.valid(id, false)) throw unverifiedTask()
@@ -393,7 +422,7 @@ export class AgentTasks {
             },
             false,
           )
-        if (!previous) this.#history.submitted(intent, text)
+        this.#history.submitted(intent, text, !previous)
         return true
       } catch (error) {
         this.#finish(session)
@@ -433,12 +462,32 @@ export class AgentTasks {
     }
   }
 
+  canAsk(session: string) {
+    return this.#active.get(session)?.questions === true
+  }
+
+  ask(session: string, projectId: string, text: string) {
+    const task = this.#active.get(session)
+    if (!task?.questions || task.intent.projectId !== projectId || !this.valid(task.intent.id, false))
+      throw unverifiedTask()
+    const turnId = delegatedTurn(task.intent.id)
+    this.#runtime.conversations.store.append(session, {
+      turnId,
+      kind: 'item',
+      itemId: `question:${turnId}`,
+      data: { type: 'notice', tone: 'info', text },
+    })
+    task.waiting = true
+  }
+
   valid(id: string, finalizing: boolean, caller?: Relationship) {
     const task = [...this.#active.values()].find((entry) => entry.intent.id === id)
     if (!task || (caller && caller.granteeId !== task.host?.granteeId) || !this.#live(task)) return false
     return (
       (finalizing && task.phase === 'finalizing') ||
-      (task.phase === 'running' && this.#runtime.conversations.currentTurn(task.intent.session) === delegatedTurn(id))
+      (!task.waiting &&
+        task.phase === 'running' &&
+        this.#runtime.conversations.currentTurn(task.intent.session) === delegatedTurn(id))
     )
   }
 
@@ -481,6 +530,7 @@ export class AgentTasks {
       generation: view.generation,
       expiresAt: Number.MAX_SAFE_INTEGER,
       scopes: view.scopes,
+      pluginIssues: this.#service.grantee.pluginIssues(task.host?.grantorId),
       status: 'online',
       limited: null,
     }

@@ -12,12 +12,16 @@ import {
   type EngineProject,
   envLanguage,
   noEngineName,
+  PLUGIN_DEVICE_HEADER,
   PLUGIN_HOST_URL_ENV,
   PLUGIN_OWNER_QUERY,
+  PLUGIN_PROJECT_HEADER,
   PLUGIN_SETTINGS_ENV,
   PLUGIN_TOKEN_ENV,
   PROJECT_DELETE_HEADER,
+  PROJECT_ENGINE_PATH,
   ProjectDeleteRequest,
+  parsePluginBase,
   projectDeleteOnly,
   readPluginSettings,
   type SettingDeclaration,
@@ -30,9 +34,9 @@ import { isUnder, normalizeBase, splitUrl, stripBase } from '@dfs/plugin-server/
 import { isWriteMethod, WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import { Hono } from 'hono'
-import { PLUGIN_API_VERSION } from '../shared/api.ts'
+import { z } from 'zod'
+import { type InstallStatus, PLUGIN_API_VERSION } from '../shared/api.ts'
 import { NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
-import { PROJECT_ENGINE_PATH } from '../shared/engines.ts'
 import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
 import { AgentFrames, type Discovered } from './agent-frames.ts'
 import { assetPlaceOf, assetPlaces, assetTargetOf, repoDevice } from './asset-places.ts'
@@ -51,11 +55,13 @@ import { engineStills } from './climb/stills.ts'
 import { RemotionVariants } from './climb/variants.ts'
 import { ClimbViews } from './climb/view.ts'
 import { libraryPreview } from './compression/video-previews.ts'
+import { enginesCopy } from './copy/engines.ts'
 import { mainCopy } from './copy/main.ts'
 import { EffectSites, effectEntrySlug } from './effect-sites.ts'
 import { effectRoutes } from './effects.ts'
 import { entryLocation, routeOf } from './engine-routes.ts'
 import { enginePath, ProjectEngineFile } from './engines.ts'
+import { restoreFrameDependencies } from './frame-dependencies.ts'
 import { IDLE_CLOSE_MS } from './frames/grabber.ts'
 import { HostClient } from './host-client.ts'
 import { serveSandbox } from './hyperframes.ts'
@@ -129,10 +135,14 @@ let remotion: { slug: string; opening: Promise<RemotionInstance> } | null = null
 let ui: Promise<UiInstance> | null = null
 
 const renderManager = new RenderManager({
+  projectId: parsePluginBase(base)?.projectId,
   repoDir,
   dataDir: dataDirFor(repoDir),
   cacheDir: cacheDirFor(repoDir),
-  engine: () => engine.project,
+  engine: () => {
+    engine.refresh()
+    return engine.project
+  },
   library: hostClient ? hostRenderLibrary(hostClient) : null,
   onChange: (state) => publishAll({ type: 'renders', state }),
   keepAlive: hostClient ? selfKeepAlive(hostClient, projectIdReader(repoDir)) : undefined,
@@ -141,7 +151,7 @@ const renderManager = new RenderManager({
 const work = new WorkTracker()
 work.add(() => [
   ...(renderManager.rendering ? (['render'] as const) : []),
-  ...(installsRunning() ? (['engine'] as const) : []),
+  ...(installsRunning() || engine.changing ? (['engine'] as const) : []),
 ])
 
 const NO_COMPOSITIONS = (): string => copyOf(mainCopy).listNeedConsole
@@ -175,10 +185,61 @@ const renderTools: RenderTools = {
   waitForChange: (ms) => renderManager.waitForChange(ms),
 }
 
-function engineProjectOf(body: unknown): EngineProject | null {
-  const { engine: kind, dir } = (body ?? {}) as Record<string, unknown>
-  const known = ENGINES.find((name) => name === kind)
-  return known && typeof dir === 'string' && dir ? { engine: known, dir } : null
+let frameInstall: InstallStatus | null = null
+const RestoreDependencies = z.object({ action: z.literal('restore-dependencies'), version: z.string().min(1) })
+
+const EngineChange = z.object({
+  engine: z.enum(ENGINES),
+  dir: z.string().min(1),
+  revision: z.string().min(1),
+  source: z.string().nullable(),
+  version: z.string().min(1).nullable(),
+})
+
+async function changeEngine(req: IncomingMessage, res: ServerResponse, inner: string) {
+  const owner = auth.mode === 'standalone' ? 'standalone' : req.headers[PLUGIN_DEVICE_HEADER]
+  if (typeof owner !== 'string' || !owner || (auth.mode === 'hosted' && !req.headers[PLUGIN_PROJECT_HEADER]))
+    return sendJson(res, 403, { error: copyOf(enginesCopy).readOnly })
+  const controller = new AbortController()
+  res.on('close', () => {
+    if (!res.writableFinished) controller.abort()
+  })
+  try {
+    if (req.method === 'GET') {
+      const dir = new URLSearchParams(splitUrl(inner).query).get('dir')
+      const candidates = engine.candidates(dir)
+      return sendJson(res, 200, { source: engine.source(), candidates })
+    }
+    const body = await readJson(req)
+    const busy = () => renderManager.rendering || work.kinds().includes('write') || controller.signal.aborted
+    const cannotSwitch = () => busy() || installsRunning()
+    await renderManager.load()
+    controller.signal.throwIfAborted()
+    if (req.method === 'POST') {
+      const restore = RestoreDependencies.safeParse(body)
+      if (restore.success) {
+        const status = await restoreFrameDependencies(repoDir, engine, restore.data.version, busy, (status) => {
+          frameInstall = status.state === 'succeeded' ? null : status
+          openedUi?.publish({ type: 'install', status })
+        })
+        return sendJson(res, 202, status)
+      }
+      const change = EngineChange.safeParse(body)
+      if (!change.success) return sendJson(res, 400, { error: copyOf(enginesCopy).stale })
+      const prepared = await engine.prepare(change.data, owner, cannotSwitch, controller.signal, (line) =>
+        publishAll({ type: 'engine-progress', line }),
+      )
+      return sendJson(res, 200, prepared)
+    }
+    const parsed = z.object({ id: z.string(), composition: z.string().optional() }).safeParse(body)
+    if (!parsed.success) return sendJson(res, 400, { error: copyOf(enginesCopy).stale })
+    if (req.method === 'DELETE') engine.cancel(parsed.data.id, owner)
+    else if (req.method === 'PUT') engine.choose(parsed.data.id, owner, cannotSwitch, parsed.data.composition)
+    else return sendJson(res, 405, { error: copyOf(enginesCopy).invalid })
+    return sendJson(res, 200, engine.state())
+  } catch (error) {
+    return sendJson(res, 409, { error: (error as Error).message })
+  }
 }
 
 const projectAssets = new ProjectAssets({
@@ -314,6 +375,7 @@ function uiInstance() {
     pluginBase: base as string,
     passes,
     find: findHyperframes,
+    install: () => frameInstall,
     effects: effectSites,
   }).then((opened) => {
     opened.watchProject(engine.project)
@@ -333,6 +395,7 @@ function noteEngineDir() {
 }
 
 function onEngine() {
+  frameInstall = null
   noteEngineDir()
   renderManager.noteEnginesChange()
   const state = engine.state()
@@ -407,7 +470,7 @@ async function discoverShots(
   root: string | null,
   composition: string | null,
 ): Promise<Discovered> {
-  const tempDir = path.join(cacheDirFor(repoDir), 'grab', `shots-${discoveries++}`)
+  const tempDir = path.join(cacheDirFor(repoDir), 'grab', `shots-${process.pid}-${discoveries++}`)
   const session = await checkSession(
     {
       engine: project.engine,
@@ -535,17 +598,7 @@ async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: s
   if (pathname === '/api/health') return sendJson(res, 200, { ok: true, name: 'editor' })
   if (pathname === WORK_PATH) return sendJson(res, 200, { kinds: work.kinds() })
   if (pathname === '/api/engines') return sendJson(res, 200, engine.state())
-  if (pathname === `/${PROJECT_ENGINE_PATH}`) {
-    if (req.method === 'GET') {
-      engine.refresh()
-      return sendJson(res, 200, { state: engine.state(), candidates: engine.candidates() })
-    }
-    if (req.method !== 'PUT') return sendJson(res, 405, { error: copyOf(mainCopy).getOrPut })
-    const project = engineProjectOf(await readJson(req))
-    if (!project) return sendJson(res, 400, { error: copyOf(mainCopy).needEngine })
-    const problem = await engine.choose(project)
-    return problem ? sendJson(res, 409, { error: problem }) : sendJson(res, 200, engine.state())
-  }
+  if (pathname === `/${PROJECT_ENGINE_PATH}`) return changeEngine(req, res, inner)
   if (pathname === '/api/settings') {
     if (req.method !== 'PUT') return sendJson(res, 200, settings.current)
     if (auth.mode !== 'hosted') return sendJson(res, 404, { error: LOCAL_ONLY() })
@@ -652,8 +705,11 @@ const httpServer = createServer((req, res) => {
   }
   const decision = checkRequest(gateRequestOf(req), auth)
   if (decision.kind === 'deny') return sendText(res, decision.status, decision.message)
-  if (inner !== null && isWriteMethod(req.method) && splitUrl(inner).pathname !== WORK_PATH)
-    res.once('close', work.begin('write'))
+  if (inner !== null && isWriteMethod(req.method)) {
+    const { pathname } = splitUrl(inner)
+    if (pathname !== WORK_PATH)
+      res.once('close', work.begin(pathname === `/${PROJECT_ENGINE_PATH}` ? 'engine' : 'write'))
+  }
   if (decision.kind === 'redirect') {
     res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie, 'Cache-Control': 'no-store' })
     res.end()

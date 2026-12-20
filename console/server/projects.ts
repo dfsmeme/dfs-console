@@ -35,6 +35,10 @@ interface ProjectRow {
 }
 
 export function projectEngineOf(dir: string): Engine | null {
+  return readEngineProject(dir)?.engine ?? null
+}
+
+export function readEngineProject(dir: string) {
   let projectFile: string | null
   try {
     projectFile = readFileSync(join(dir, PROJECT_FILE), 'utf8')
@@ -42,7 +46,7 @@ export function projectEngineOf(dir: string): Engine | null {
     projectFile = null
   }
   const read = projectEngine(projectFile, (engineDir) => isDirectory(join(dir, engineDir)))
-  return read.ok ? read.project.engine : null
+  return read.ok ? read.project : null
 }
 
 export function isVideoRepo(dir: string) {

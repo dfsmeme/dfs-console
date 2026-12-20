@@ -1,8 +1,8 @@
+import { applyViewLayout, hostLayout } from '@dfs/ui/lib/view-layout'
 import { compile } from 'tailwindcss'
 import tailwindIndex from 'tailwindcss/index.css?raw'
 import { describe, expect, it } from 'vitest'
 import indexCss from '../index.css?raw'
-import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout, LAYOUT_ATTRIBUTE } from './view-layout'
 
 async function buildCss(candidates: string[]) {
   const compiler = await compile(indexCss, {
@@ -25,25 +25,23 @@ describe('视图布局', () => {
     expect(hostLayout({ layout: 'mobile' })).toBe('mobile')
     expect(hostLayout({ layout: 'desktop' })).toBe('desktop')
     expect(hostLayout({})).toBe('desktop')
-    expect(DEFAULT_VIEW_LAYOUT).toBe('desktop')
   })
 
   it('布局记在根节点上，单独打开时不记', () => {
     const root = fakeRoot()
     applyViewLayout(root, 'mobile')
-    expect(root.attributes.get(LAYOUT_ATTRIBUTE)).toBe('mobile')
+    expect(root.attributes.get('data-layout')).toBe('mobile')
     applyViewLayout(root, 'desktop')
-    expect(root.attributes.get(LAYOUT_ATTRIBUTE)).toBe('desktop')
+    expect(root.attributes.get('data-layout')).toBe('desktop')
     applyViewLayout(root, null)
-    expect(root.attributes.has(LAYOUT_ATTRIBUTE)).toBe(false)
+    expect(root.attributes.has('data-layout')).toBe(false)
   })
 })
 
 describe('素材自己的断点', () => {
-  it('素材自己的排列（wide、narrow）只看实际宽度', async () => {
-    const css = await buildCss(['wide:flex-1', 'narrow:hidden'])
-    expect(css).toMatch(/@media \(width >= 40rem\) \{ \.wide\\:flex-1 \{/)
-    expect(css).toMatch(/@media \(width < 40rem\) \{ \.narrow\\:hidden \{/)
+  it('导入清单的分栏只看实际宽度', async () => {
+    const css = await buildCss(['wide:columns-2'])
+    expect(css).toMatch(/@media \(width >= 40rem\) \{ \.wide\\:columns-2 \{/)
     expect(css).not.toContain('data-layout')
   })
 })

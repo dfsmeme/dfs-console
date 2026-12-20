@@ -180,6 +180,7 @@ export async function withInstallSnapshot<T>(
   port: number,
   to: string,
   install: (snapshot: Snapshot) => T | Promise<T>,
+  beforeSnapshot?: () => Promise<void>,
 ) {
   const lock = acquireDataDirLock(home, { kind: 'desktop', port, command: 'install', cwd: process.cwd() })
   if (!lock.ok) throw new Error(lock.error ?? copyOf(databaseCopy).occupied)
@@ -187,6 +188,7 @@ export async function withInstallSnapshot<T>(
     const state = readInventory(home)
     if (state?.pending) throw new Error(copyOf(databaseCopy).recovery(state.pending.snapshot.dir))
     inspectDatabases(home, state, CONSOLE_FORMAT)
+    if (beforeSnapshot) await beforeSnapshot()
     const snapshot = await stageSnapshot(home, to, state)
     if (!lock.owns(home)) throw new Error(copyOf(databaseCopy).occupied)
     try {

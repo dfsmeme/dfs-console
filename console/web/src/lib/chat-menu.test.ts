@@ -56,11 +56,17 @@ describe('会话里的右键菜单', () => {
   it('文件链接：能开的在工作面板里开，浏览器能打开的才有"打开原文件"', () => {
     const video = { state: 'file', path: 'public/a.mp4' } as const
     expect(actions(fileLinkMenuModel(video, true, true))).toEqual([['open-panel', 'open-raw'], ['copy-path']])
-    expect(reasons(fileLinkMenuModel(video, true, true))['open-panel']).toBeNull()
+    const desktop = fileLinkMenuModel(video, true, true, 'darwin')
+    expect(actions(desktop)).toEqual([['open-panel', 'open-raw', 'reveal-file'], ['copy-path']])
+    expect(labels(desktop)['reveal-file']).toBe('在 Finder 中显示')
+    expect(reasons(desktop)['open-panel']).toBeNull()
     const code = { state: 'file', path: 'src/a.tsx' } as const
     expect(reasons(fileLinkMenuModel(code, false, true))['open-panel']).toBe(NO_WINDOW_FOR_FILE())
     expect(reasons(fileLinkMenuModel(code, false, false))['open-panel']).toBe(PLUGINS_PENDING())
-    expect(actions(fileLinkMenuModel({ state: 'file', path: 'pack.zip' }, false, true))[0]).toEqual(['open-panel'])
+    const script = fileLinkMenuModel({ state: 'file', path: '打开互动网页.bat' }, false, false, 'win32')
+    expect(actions(script)[0]).toEqual(['open-panel', 'reveal-file'])
+    expect(labels(script)['reveal-file']).toBe('在文件资源管理器中显示')
+    expect(reasons(script)['reveal-file']).toBeNull()
     expect(reasons(fileLinkMenuModel(null, false, true))['open-panel']).toBe(FILE_PENDING())
     expect(reasons(fileLinkMenuModel({ state: 'missing', path: 'x.png' }, false, true))['open-panel']).toBe(
       FILE_MISSING(),
@@ -69,7 +75,9 @@ describe('会话里的右键菜单', () => {
       FILE_OUTSIDE(),
     )
     expect(reasons(fileLinkMenuModel({ state: 'dir', path: 'public' }, false, true))['open-panel']).toBe(FILE_IS_DIR())
-    expect(actions(fileLinkMenuModel({ state: 'outside', path: '/etc/x.png' }, false, true))[0]).toEqual(['open-panel'])
+    expect(
+      reasons(fileLinkMenuModel({ state: 'outside', path: '/etc/x.png' }, false, true, 'linux'))['reveal-file'],
+    ).toBeTruthy()
   })
 
   it('视图链接和外部网址', () => {
@@ -95,11 +103,15 @@ describe('会话里的右键菜单', () => {
 
   it('改动卡片：文件一行看改动、打开现在的文件（不在了灰掉）、复制路径', () => {
     const file = { state: 'file', path: 'src/a.tsx' } as const
-    expect(actions(changedFileMenuModel(false, file, true, true))).toEqual([['diff', 'open-panel'], ['copy-path']])
+    const desktop = changedFileMenuModel(false, file, true, true, 'linux')
+    expect(actions(desktop)).toEqual([['diff', 'open-panel', 'reveal-file'], ['copy-path']])
+    expect(labels(desktop)['reveal-file']).toBe('在文件管理器中显示')
     expect(labels(changedFileMenuModel(true, file, true, true)).diff).toBe('收起改动')
-    expect(reasons(changedFileMenuModel(false, { state: 'missing', path: 'a' }, false, true))['open-panel']).toBe(
-      FILE_GONE(),
-    )
+    expect(reasons(changedFileMenuModel(false, { state: 'missing', path: 'a' }, false, true, 'linux'))).toMatchObject({
+      'open-panel': FILE_GONE(),
+      'reveal-file': FILE_GONE(),
+      'copy-path': null,
+    })
   })
 
   it('改动卡片：插件一行展开收起、打开这个插件的窗口', () => {

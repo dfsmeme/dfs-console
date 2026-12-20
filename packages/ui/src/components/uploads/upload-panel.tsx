@@ -1,5 +1,17 @@
 import type { UploadBatchSummary, UploadSession } from '@dfs/contracts'
-import { CircleCheck, FileUp, FolderUp, Pause, Play, RotateCcw, RotateCw, X } from 'lucide-react'
+import {
+  ArrowUp,
+  ChevronRight,
+  CircleCheck,
+  CloudUpload,
+  FileUp,
+  FolderUp,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  X,
+} from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { uploadsPanelCopy } from '../../copy/components/uploads'
 import { useCopy } from '../../lib/language'
@@ -19,9 +31,11 @@ import {
   remainingSeconds,
   remainingText,
   type UploadBatchView,
+  type UploadTotals,
   uploadTotals,
 } from '../../lib/upload-format'
 import { cn } from '../../lib/utils'
+import { StatusMark } from '../status-mark'
 import { Button } from '../ui/button'
 import { Progress, ProgressIndicator, ProgressTrack } from '../ui/progress'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '../ui/tooltip'
@@ -30,12 +44,22 @@ export function useUploadSnapshot(center: UploadCenter) {
   return useSyncExternalStore(center.subscribe, center.snapshot, center.snapshot)
 }
 
-function Bar({ value, tone = 'primary', label }: { value: number; tone?: 'primary' | 'warning'; label: string }) {
+function Bar({
+  value,
+  tone = 'primary',
+  label,
+}: {
+  value: number
+  tone?: 'primary' | 'warning' | 'failed'
+  label: string
+}) {
   const percent = Math.round(Math.max(0, Math.min(1, value)) * 100)
   return (
     <Progress value={percent} aria-label={label}>
       <ProgressTrack className="h-1">
-        <ProgressIndicator className={tone === 'warning' ? 'bg-warning' : 'bg-primary'} />
+        <ProgressIndicator
+          className={tone === 'warning' ? 'bg-warning' : tone === 'failed' ? 'bg-destructive' : 'bg-primary'}
+        />
       </ProgressTrack>
     </Progress>
   )
@@ -59,23 +83,14 @@ export interface UploadPanelLabels {
   threadTitle?: (key: string) => string | null
 }
 
-export function useBatchLabel(labels: UploadPanelLabels) {
-  const copy = useCopy(uploadsPanelCopy)
-  return (batch: UploadBatchSummary) => {
-    const target = batchTarget(batch)
-    if (!target || target.kind === 'library') return copy.toLibrary
-    if (target.kind === 'pick') return copy.toPick
-    const title = labels.threadTitle?.(target.threadKey) ?? target.title
-    return title ? copy.toThread(title) : copy.toNewThread
-  }
+function batchLabel(target: ReturnType<typeof batchTarget>, labels: UploadPanelLabels, copy: PanelCopy) {
+  if (!target || target.kind === 'library') return copy.toLibrary
+  if (target.kind === 'pick') return copy.toPick
+  const title = labels.threadTitle?.(target.threadKey) ?? target.title
+  return title ? copy.toThread(title) : copy.toNewThread
 }
 
 type PanelCopy = (typeof uploadsPanelCopy)['zh']
-
-function batchName(batch: UploadBatchSummary, copy: PanelCopy) {
-  if (batch.folder) return copy.folderTitle(batch.folder)
-  return batchTarget(batch) ? copy.filesTitle(batch.counts.total) : copy.legacy
-}
 
 function itemText(
   phase: ReturnType<typeof uploadPhase>,
@@ -104,6 +119,22 @@ function itemText(
   }
 }
 
+function UploadName({ name }: { name: string }) {
+  const tail = name.match(/[^/]{4}\.[^./]{1,8}$/u)?.[0]
+  if (!tail || tail === name)
+    return (
+      <span className="min-w-0 flex-1 truncate" title={name}>
+        {name}
+      </span>
+    )
+  return (
+    <span className="flex min-w-0 flex-1 whitespace-nowrap" title={name}>
+      <span className="truncate">{name.slice(0, -tail.length)}</span>
+      <span className="max-w-[60%] shrink-0 truncate">{tail}</span>
+    </span>
+  )
+}
+
 function ItemRow({
   batch,
   item,
@@ -121,13 +152,13 @@ function ItemRow({
   const sent = phase === 'finishing' ? item.size : (local?.sent ?? item.offset)
   const failed = phase === 'failed'
   const done = phase === 'done'
+  const status = itemText(phase, item, local, copy)
+  const inline = done ? !item.duplicate : !sent && (phase === 'pending' || phase === 'paused')
   return (
     <li className="flex flex-col gap-1 py-1.5" data-upload-item={item.state}>
       <div className="flex min-h-6 min-w-0 items-center gap-2">
-        {done ? <CircleCheck className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
-        <span className="min-w-0 flex-1 truncate text-sm" title={item.folderPath ?? item.name}>
-          {item.folderPath ?? item.name}
-        </span>
+        <UploadName name={item.folderPath ?? item.name} />
+        {inline ? <span className="shrink-0 text-muted-foreground text-xs">{status}</span> : null}
         {done ? null : (
           <div className="flex shrink-0 items-center">
             {item.expired ? null : failed && local?.fixes.includes('reselect') ? (
@@ -164,21 +195,24 @@ function ItemRow({
         )}
       </div>
       {phase === 'sending' ? <Bar value={item.size ? sent / item.size : 0} label={copy.progressOf(item.name)} /> : null}
-      <p
-        className={cn(
-          'flex flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums',
-          done && 'ps-5.5',
-          failed && 'text-destructive-foreground',
-        )}
-      >
-        <span>{itemText(phase, item, local, copy)}</span>
-        {!done && sent > 0 ? (
-          <span>
-            {formatUploadBytes(sent)} / {formatUploadBytes(item.size)}
-          </span>
-        ) : null}
-        {phase === 'sending' && local?.speed && batch.speed > 0 ? <span>{formatUploadSpeed(local.speed)}</span> : null}
-      </p>
+      {!inline ? (
+        <p
+          className={cn(
+            'flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs tabular-nums',
+            failed && 'text-destructive-foreground',
+          )}
+        >
+          <span className="[overflow-wrap:anywhere]">{status}</span>
+          {!done && sent > 0 ? (
+            <span className="ms-auto">
+              {formatUploadBytes(sent)} / {formatUploadBytes(item.size)}
+            </span>
+          ) : null}
+          {phase === 'sending' && local?.speed && batch.speed > 0 ? (
+            <span>{formatUploadSpeed(local.speed)}</span>
+          ) : null}
+        </p>
+      ) : null}
       {!done && local?.pageOnly ? <p className="text-muted-foreground text-xs">{copy.pageOnly}</p> : null}
       {mismatch ? <p className="text-destructive-foreground text-xs">{copy.notSameFile}</p> : null}
     </li>
@@ -201,7 +235,7 @@ function Reselect({
   const copy = useCopy(uploadsPanelCopy)
   const input = useRef<HTMLInputElement>(null)
   const [note, setNote] = useState<string | null>(null)
-  const [saved, setSaved] = useState(resumable)
+  const [denied, setDenied] = useState(false)
   const pick = async (files: PickedFile[]) => {
     setNote(copy.matched(await center.resumeWith(batch.id, files)))
   }
@@ -209,7 +243,7 @@ function Reselect({
     const outcome = await center.resumeSaved(batch.id)
     if (outcome.ok) setNote(copy.matched(outcome.matched))
     else {
-      setSaved(false)
+      setDenied(true)
       setNote(copy.resumeFailed)
     }
   }
@@ -227,7 +261,7 @@ function Reselect({
           if (files.length) void pick(files)
         }}
       />
-      {saved ? (
+      {resumable && !denied ? (
         <Button size="xs" onClick={() => void resume()} data-upload-resume>
           <Play />
           {copy.continueUpload}
@@ -254,10 +288,16 @@ function BatchBlock({
   labels: UploadPanelLabels
 }) {
   const copy = useCopy(uploadsPanelCopy)
-  const label = useBatchLabel(labels)
+  const target = batchTarget(batch)
+  const label = batchLabel(target, labels, copy)
+  const name = batch.folder
+    ? copy.folderTitle(batch.folder)
+    : target
+      ? copy.filesTitle(batch.counts.total)
+      : copy.legacy
   const [open, setOpen] = useState(false)
   const items = snapshot.items[batch.id]
-  const locals = Object.values(snapshot.local).filter((local) => local.batchId === batch.id)
+  const locals = snapshot.localByBatch.get(batch.id) ?? []
   const sending = batch.sendingId ? snapshot.local[batch.sendingId] : undefined
   const stalled =
     sending || batch.verifying || batch.state !== 'active' || batch.awaitingSummary
@@ -272,11 +312,13 @@ function BatchBlock({
   const needsFiles =
     unfinished > 0 && (!batch.leased || mine) && locals.length === 0 && !batch.awaitingSummary && !batch.handingOff
   const folder = Boolean(items?.some((item) => item.folderPath))
-  const device = mine ? null : (labels.deviceName(batch.deviceId) ?? copy.otherDevice)
-  const here = mine ? labels.deviceName(batch.deviceId) : null
-  const unmatched = (snapshot.unmatched[batch.id] ?? [])
-    .map((id) => items?.find((item) => item.id === id))
-    .filter((item): item is UploadSession => Boolean(item))
+  const device = labels.deviceName(batch.deviceId)
+  const location = mine
+    ? device && needsFiles
+      ? copy.fromHere(device)
+      : null
+    : copy.onDevice(device ?? copy.otherDevice)
+  const unmatched = snapshot.unmatched[batch.id] ?? []
   useEffect(() => {
     if (needsFiles && !items) void center.loadItems(batch.id)
   }, [needsFiles, items, center, batch.id])
@@ -291,13 +333,27 @@ function BatchBlock({
       <div className="flex min-w-0 items-center gap-1">
         <button
           type="button"
-          className="min-w-0 flex-1 truncate text-start font-medium text-sm"
+          className="group flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm text-start text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           onClick={toggle}
           aria-expanded={open}
           title={open ? copy.hideItems : copy.showItems}
         >
-          {batchName(batch, copy)}
-          <span className="ms-2 font-normal text-muted-foreground text-xs">→ {label(batch)}</span>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded:rotate-90 group-hover:text-foreground"
+          />
+          <span
+            className={cn(
+              'min-w-0 font-medium',
+              !batch.folder && 'shrink-0',
+              open ? '[overflow-wrap:anywhere]' : 'truncate',
+            )}
+          >
+            {name}
+          </span>
+          <span className={cn('min-w-0 text-muted-foreground text-xs', open ? '[overflow-wrap:anywhere]' : 'truncate')}>
+            → {label}
+          </span>
         </button>
         {done ? (
           <CircleCheck className="size-4 shrink-0 text-muted-foreground" aria-label={copy.done} />
@@ -328,33 +384,39 @@ function BatchBlock({
       {done ? null : (
         <Bar
           value={batch.bytes.total ? batch.bytes.received / batch.bytes.total : 0}
-          tone={paused ? 'warning' : 'primary'}
-          label={copy.progressOf(batchName(batch, copy))}
+          tone={paused ? 'warning' : batch.state === 'done' ? 'failed' : 'primary'}
+          label={copy.progressOf(name)}
         />
       )}
-      <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums">
-        <span>{copy.count(batch.counts.done, batch.counts.total)}</span>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs tabular-nums">
+        <span className="font-medium text-foreground/80">{copy.count(batch.counts.done, batch.counts.total)}</span>
+        {batch.counts.failed ? (
+          <span className="inline-flex items-center gap-1 font-medium text-destructive-foreground">
+            <StatusMark kind="failed" label={copy.failedCount(batch.counts.failed)} />
+            <span aria-hidden="true">{copy.failedCount(batch.counts.failed)}</span>
+          </span>
+        ) : null}
+        {batch.counts.duplicate ? <span>{copy.duplicateCount(batch.counts.duplicate)}</span> : null}
+        {paused ? <span className="font-medium text-warning-foreground">{copy.pausedNote}</span> : null}
         {unfinished > 0 ? (
-          <span>
+          <span className="ms-auto">
             {formatUploadBytes(batch.bytes.received)} / {formatUploadBytes(batch.bytes.total)}
           </span>
         ) : null}
-        {batch.counts.failed ? (
-          <span className="text-destructive-foreground">{copy.failedCount(batch.counts.failed)}</span>
-        ) : null}
-        {batch.counts.duplicate ? <span>{copy.duplicateCount(batch.counts.duplicate)}</span> : null}
-        {paused ? <span>{copy.pausedNote}</span> : null}
-        {device ? <span>{copy.onDevice(device)}</span> : null}
-        {here && needsFiles ? <span>{copy.fromHere(here)}</span> : null}
       </p>
+      {location ? <p className="text-muted-foreground text-xs [overflow-wrap:anywhere]">{location}</p> : null}
       {batch.counts.expired ? (
         <p className="text-destructive-foreground text-xs" data-upload-expired>
           {copy.expiredCount(batch.counts.expired)}
         </p>
       ) : null}
       {sending ? (
-        <p className="truncate text-muted-foreground text-xs">
-          {copy.sending(sending.name, formatUploadPercent(sending.size ? sending.sent / sending.size : 0))}
+        <p className="flex items-center gap-1.5 text-foreground/80 text-xs">
+          <span className="shrink-0">{copy.sending}</span>
+          <UploadName name={sending.name} />
+          <span className="font-medium text-foreground tabular-nums">
+            {formatUploadPercent(sending.size ? sending.sent / sending.size : 0)}
+          </span>
         </p>
       ) : null}
       {batch.verifying ? (
@@ -419,7 +481,10 @@ function BatchBlock({
         </div>
       ) : null}
       {open && items ? (
-        <ul className="flex max-h-72 flex-col overflow-y-auto" data-upload-items>
+        <ul
+          className="mt-1 flex max-h-72 flex-col divide-y divide-border/60 overflow-y-auto rounded-lg bg-muted/40 px-2.5"
+          data-upload-items
+        >
           {items.map((item) => (
             <ItemRow
               key={item.id}
@@ -477,17 +542,24 @@ export function UploadProgressLine({ center, onView }: { center: UploadCenter; o
   )
 }
 
-export function UploadSummaryLine({ snapshot }: { snapshot: UploadSnapshot }) {
+function UploadSummaryLine({ totals }: { totals: UploadTotals }) {
   const copy = useCopy(uploadsPanelCopy)
-  const totals = uploadTotals(snapshot.batches)
   const seconds = remainingSeconds(totals)
   return (
-    <p className="flex flex-wrap gap-x-2 text-muted-foreground text-xs tabular-nums" data-upload-totals>
-      <span>{copy.count(totals.done, totals.total)}</span>
+    <p
+      className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs tabular-nums"
+      data-upload-totals
+    >
+      <span className="font-medium text-foreground">{copy.count(totals.done, totals.total)}</span>
       <span>
         {formatUploadBytes(totals.received)} / {formatUploadBytes(totals.bytes)}
       </span>
-      {totals.active && totals.speed > 0 ? <span>{formatUploadSpeed(totals.speed)}</span> : null}
+      {totals.active && totals.speed > 0 ? (
+        <span className="ms-auto inline-flex items-center gap-0.5 font-medium text-foreground">
+          <ArrowUp aria-hidden="true" className="size-3.5" />
+          {formatUploadSpeed(totals.speed)}
+        </span>
+      ) : null}
       {totals.active && seconds !== null ? <span>{remainingText(seconds)}</span> : null}
       {!totals.active && totals.paused ? <span>{copy.pausedNote}</span> : null}
     </p>
@@ -502,21 +574,29 @@ export function UploadPanel({ center, labels }: { center: UploadCenter; labels: 
   const anyDone = snapshot.batches.some((batch) => batch.state === 'done')
   return (
     <div className="flex min-h-0 flex-col" data-upload-panel>
-      <div className="border-b px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="me-auto font-semibold text-sm">{copy.title}</h2>
+      <div className="border-b bg-muted/35 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h2 className="me-auto flex items-center gap-2 font-semibold text-sm">
+            <CloudUpload className="size-4" aria-hidden="true" />
+            {copy.title}
+          </h2>
           {totals.active ? (
-            <Button size="xs" variant="ghost" onClick={() => void center.pauseAll()}>
+            <Button size="xs" variant="outline" onClick={() => void center.pauseAll()}>
               {copy.pauseAll}
             </Button>
           ) : null}
           {anyDone ? (
-            <Button size="xs" variant="ghost" onClick={() => void center.clearFinished()}>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="-me-2 text-muted-foreground hover:text-foreground"
+              onClick={() => void center.clearFinished()}
+            >
               {copy.clearDone}
             </Button>
           ) : null}
         </div>
-        {snapshot.batches.length ? <UploadSummaryLine snapshot={snapshot} /> : null}
+        {snapshot.batches.length ? <UploadSummaryLine totals={totals} /> : null}
       </div>
       {snapshot.cancelWarning ? (
         <p role="alert" className="border-b px-4 py-2 text-destructive-foreground text-sm">

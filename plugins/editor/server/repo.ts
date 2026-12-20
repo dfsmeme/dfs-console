@@ -21,7 +21,7 @@ export const ENTRY_CANDIDATES = [
 
 export const CONFIG_FILES = ['remotion.config.ts', 'remotion.config.js', 'remotion.config.mjs']
 
-const LOCKFILES: [string, PackageManager][] = [
+export const LOCKFILES: [string, PackageManager][] = [
   ['pnpm-lock.yaml', 'pnpm'],
   ['yarn.lock', 'yarn'],
   ['bun.lock', 'bun'],

@@ -3,6 +3,7 @@ import { closeSync, mkdirSync, openSync, readSync, realpathSync, rmSync } from '
 import { tmpdir } from 'node:os'
 import { join, normalize } from 'node:path'
 import { copyOf, withDetail } from '@dfs/contracts'
+import { NPM_PACKAGES } from '@dfs/contracts/desktop'
 import { execFileCommand } from '@dfs/contracts/process'
 import {
   type AgentFailure,
@@ -15,10 +16,11 @@ import {
 } from '../../shared/api.ts'
 import { fitTraits } from '../../shared/model-traits.ts'
 import { piCopy } from '../copy/agents/pi.ts'
+import { type Deferred, deferred } from '../deferred.ts'
 import { readVersion, withTimeout } from './env.ts'
 import { failureOf, ProcessExitedError } from './failure.ts'
 import { locateEditIn } from './locate-edit.ts'
-import type { UpdatePlan } from './maintenance.ts'
+import { desktopNpmPrefix, type UpdatePlan } from './maintenance.ts'
 import { materializePiExtension, materializePiInstructions } from './pi-extension.ts'
 import {
   PI_DEFAULT_MODEL,
@@ -58,8 +60,8 @@ import { defaultSessionConfig, type SessionConfig } from './session-config.ts'
 import {
   type AgentProvider,
   type AgentSession,
-  type ApprovalAnswer,
   contentImages,
+  requestApproval,
   type SessionContext,
   type SteerOutcome,
   type SteerRequest,
@@ -122,12 +124,13 @@ export function piAdvisory(version: string | null): ProviderVersionAdvisory {
 }
 
 export function piUpdatePlan(executable: string, env: Env): UpdatePlan {
+  const prefix = desktopNpmPrefix(executable, 'pi')
   return {
     method: 'unknown',
-    command: { executable, args: ['update'], env },
+    command: { executable, args: ['update'], env: prefix ? { ...env, npm_config_prefix: prefix } : env },
     display: PI_UPDATE_COMMAND,
     automatic: true,
-    latest: { kind: 'npm', packageName: '@earendil-works/pi-coding-agent', tag: 'latest' },
+    latest: { kind: 'npm', packageName: NPM_PACKAGES.pi, tag: 'latest' },
   }
 }
 
@@ -175,8 +178,8 @@ interface Segment {
 
 interface PiTurn {
   id: string
-  accepted: Promise<void>
-  resolveAccepted: () => void
+  onAccepted?: () => void
+  accepted: Deferred
   prompted: boolean
   interrupted: boolean
   error: { error: string; failure: AgentFailure } | null
@@ -186,8 +189,7 @@ interface PiTurn {
   items: Map<string, ThreadItem>
   declined: Set<string>
   aborts: Set<AbortController>
-  done: Promise<void>
-  resolveDone: () => void
+  done: Deferred
 }
 
 interface Running {
@@ -226,18 +228,10 @@ export class PiSession implements AgentSession {
     if (this.#turn) throw new Error(copyOf(piCopy).turnRunning)
     this.#model = request.model
     this.#mode = request.permissionMode
-    let resolveDone = () => {}
-    const done = new Promise<void>((resolve) => {
-      resolveDone = resolve
-    })
-    let resolveAccepted = () => {}
-    const accepted = new Promise<void>((resolve) => {
-      resolveAccepted = resolve
-    })
     const turn: PiTurn = {
       id: request.turnId,
-      accepted,
-      resolveAccepted,
+      onAccepted: request.onAccepted,
+      accepted: deferred(),
       prompted: false,
       interrupted: false,
       error: null,
@@ -247,8 +241,7 @@ export class PiSession implements AgentSession {
       items: new Map(),
       declined: new Set(),
       aborts: new Set(),
-      done,
-      resolveDone,
+      done: deferred(),
     }
     this.#turn = turn
     try {
@@ -263,8 +256,8 @@ export class PiSession implements AgentSession {
       this.#prompt(turn, running, request)
     } catch (error) {
       if (this.#turn === turn) this.#turn = null
-      turn.resolveAccepted()
-      turn.resolveDone()
+      turn.accepted.resolve()
+      turn.done.resolve()
       throw error
     }
   }
@@ -273,11 +266,14 @@ export class PiSession implements AgentSession {
     turn.prompted = true
     running.process.request<Fields>({ type: 'prompt', ...piPrompt(request.text, request.images ?? []) }, 0).then(
       (data) => {
-        turn.resolveAccepted()
-        if (fields(data).disposition === 'handled') this.#finish(turn, { status: 'completed' })
+        turn.accepted.resolve()
+        if (this.#turn !== turn) return
+        if (!turn.interrupted) turn.onAccepted?.()
+        if (fields(data).disposition === 'handled')
+          this.#finish(turn, turn.interrupted ? { status: 'interrupted', reason: null } : { status: 'completed' })
       },
       (error) => {
-        turn.resolveAccepted()
+        turn.accepted.resolve()
         if (this.#turn !== turn) return
         if (turn.interrupted) {
           this.#finish(turn, { status: 'interrupted', reason: null })
@@ -440,7 +436,7 @@ export class PiSession implements AgentSession {
   async steer(request: SteerRequest): Promise<SteerOutcome> {
     const turn = this.#turn
     if (!turn) return 'missed'
-    await Promise.race([turn.accepted, turn.done])
+    await turn.accepted.promise
     const running = this.#running
     if (this.#turn !== turn || !turn.prompted || !running || turn.interrupted) return 'missed'
     try {
@@ -450,9 +446,9 @@ export class PiSession implements AgentSession {
         ...piPrompt(request.text, request.images),
         streamingBehavior: 'steer',
       })
-      return this.#turn === turn ? 'delivered' : 'missed'
+      return 'delivered'
     } catch {
-      return 'missed'
+      return 'unknown'
     }
   }
 
@@ -574,6 +570,11 @@ export class PiSession implements AgentSession {
   }
 
   async #settle(turn: PiTurn, aborted: boolean) {
+    if (turn.onAccepted && !aborted && !turn.interrupted && !turn.error) {
+      if (!turn.prompted) return
+      await turn.accepted.promise
+      if (this.#turn !== turn) return
+    }
     const running = this.#running
     let state: Fields | null = null
     try {
@@ -597,14 +598,7 @@ export class PiSession implements AgentSession {
   }
 
   async #ask(turn: PiTurn, itemId: string | null, request: Parameters<SessionContext['sink']['approval']>[1]) {
-    const abort = new AbortController()
-    turn.aborts.add(abort)
-    let answer: ApprovalAnswer
-    try {
-      answer = await this.#ctx.sink.approval(itemId, request, abort.signal)
-    } finally {
-      turn.aborts.delete(abort)
-    }
+    const answer = await requestApproval(this.#ctx.sink, turn.aborts, itemId, request)
     if (answer.decision === 'cancel' && this.#turn === turn && !turn.interrupted) void this.stop()
     return answer
   }
@@ -653,9 +647,9 @@ export class PiSession implements AgentSession {
       this.#ctx.sink.item(itemId, { ...item, status: settledStatus(outcome.status) } as ThreadItem)
     }
     for (const abort of turn.aborts) abort.abort()
-    this.#ctx.sink.turnEnded(outcome)
-    turn.resolveAccepted()
-    turn.resolveDone()
+    this.#ctx.sink.turnEnded(outcome, turn.id)
+    turn.accepted.resolve()
+    turn.done.resolve()
   }
 
   async stop() {
@@ -672,7 +666,7 @@ export class PiSession implements AgentSession {
         STOP_TIMEOUT_MS,
         copyOf(piCopy).notStopped,
       )
-      await withTimeout(turn.done, STOP_TIMEOUT_MS, copyOf(piCopy).notStopped)
+      await withTimeout(turn.done.promise, STOP_TIMEOUT_MS, copyOf(piCopy).notStopped)
     } catch {
       this.#finish(turn, { status: 'interrupted', reason: null })
     }

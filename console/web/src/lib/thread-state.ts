@@ -49,6 +49,8 @@ export type TimelineEntry =
     }
   | { key: string; kind: 'undone'; turnId: string; paths: string[]; kept: string[]; plugins: PluginTurnUndone[] }
 
+export type ApprovalEntry = Extract<TimelineEntry, { kind: 'approval' }>
+
 export type TurnEntry = Extract<TimelineEntry, { kind: 'turn' }>
 
 export type TurnRow = Extract<TurnEvent, { type: 'interrupted' | 'failed' | 'retrying' | 'completed' }>
@@ -59,6 +61,7 @@ export interface ThreadState {
   runningTurn: string | null
   turnSeq: number
   lastSeq: number
+  receipts: Record<string, number>
   turns: string[]
   undone: Record<string, string[]>
   turnTimes: Record<string, TurnTime>
@@ -76,24 +79,41 @@ export const EMPTY_THREAD: ThreadState = {
   runningTurn: null,
   turnSeq: 0,
   lastSeq: 0,
+  receipts: {},
   turns: [],
   undone: {},
   turnTimes: {},
+}
+
+export function approvalKey(approvalId: string) {
+  return `approval:${approvalId}`
+}
+
+export function isPendingApproval(thread: ThreadState | null, approvalId: string) {
+  if (!thread) return false
+  const entry = thread.entries[thread.index[approvalKey(approvalId)]]
+  return entry?.kind === 'approval' && !entry.resolution
 }
 
 export function changesKey(turnId: string) {
   return `changes:${turnId}`
 }
 
+export function receiptKey(threadId: string, taskId: string) {
+  return JSON.stringify([threadId, taskId])
+}
+
+type DraftCollection = 'entries' | 'index' | 'turns' | 'undone' | 'turnTimes' | 'receipts'
+
 class ThreadDraft {
   readonly state: ThreadState
-  readonly #owned = new Set<'entries' | 'index' | 'turns' | 'undone' | 'turnTimes'>()
+  readonly #owned = new Set<DraftCollection>()
 
   constructor(state: ThreadState) {
     this.state = { ...state }
   }
 
-  #own<K extends 'entries' | 'index' | 'turns' | 'undone' | 'turnTimes'>(key: K): ThreadState[K] {
+  #own<K extends DraftCollection>(key: K): ThreadState[K] {
     if (!this.#owned.has(key)) {
       const value = this.state[key]
       this.state[key] = (Array.isArray(value) ? value.slice() : { ...value }) as ThreadState[K]
@@ -133,6 +153,13 @@ class ThreadDraft {
 
   apply(event: ThreadEvent) {
     if (event.kind === 'item') {
+      if (event.data.type === 'user' && event.data.subtasks) {
+        for (const note of event.data.subtasks) {
+          if (!note.resultSeq || note.status === 'question' || note.status === 'running') continue
+          const key = receiptKey(note.threadId, note.taskId)
+          if (note.resultSeq > (this.state.receipts[key] ?? 0)) this.#own('receipts')[key] = note.resultSeq
+        }
+      }
       this.upsert({
         key: `item:${event.itemId}`,
         kind: 'item',
@@ -144,7 +171,7 @@ class ThreadDraft {
       return
     }
     if (event.kind === 'approval') {
-      const key = `approval:${event.itemId}`
+      const key = approvalKey(event.itemId)
       if (event.data.state === 'pending') {
         this.upsert({
           key,
@@ -261,15 +288,10 @@ export function undoableTurn(state: ThreadState) {
   return null
 }
 
-function runningTurnEntry(state: ThreadState) {
-  if (!state.runningTurn) return null
-  const entry = state.entries[state.index[`turn:${state.runningTurn}`]]
-  return entry?.kind === 'turn' ? entry : null
-}
-
 export function waitingRetry(state: ThreadState) {
-  const retry = runningTurnEntry(state)
-  return retry?.event.type === 'retrying' && retry.event.waiting ? retry : undefined
+  if (!state.runningTurn) return
+  const entry = state.entries[state.index[`turn:${state.runningTurn}`]]
+  if (entry?.kind === 'turn' && entry.event.type === 'retrying' && entry.event.waiting) return entry
 }
 
 function runningTarget(state: ThreadState) {
@@ -298,21 +320,11 @@ export function continuableTurn(state: ThreadState) {
   return last && state.turnTimes[last]?.outcome === 'failed' ? last : null
 }
 
-export function approvalOutcomes(state: ThreadState) {
-  const outcomes: Record<string, ApprovalDecision | 'expired'> = {}
-  for (const entry of state.entries) {
-    if (entry.kind === 'approval' && entry.resolution) outcomes[entry.approvalId] = entry.resolution.decision
-  }
-  return outcomes
-}
-
-export function pendingApprovals(state: ThreadState) {
-  return state.entries.filter((entry) => entry.kind === 'approval' && !entry.resolution)
-}
+type ThreadConnection = 'opening' | 'ready' | 'disconnected'
 
 export function useThreadEvents(threadId: string | null, live = true, through = Infinity) {
   const initial = useMemo(
-    () => ({ threadId, through, thread: EMPTY_THREAD, loaded: false, connected: false }),
+    () => ({ threadId, through, thread: EMPTY_THREAD, loaded: false, connection: 'opening' as ThreadConnection }),
     [threadId, through],
   )
   const [state, setState] = useState(initial)
@@ -328,6 +340,17 @@ export function useThreadEvents(threadId: string | null, live = true, through = 
     if (!threadId || !live) return
     const received = stream.current
     let frame = 0
+    let connection: ThreadConnection = 'opening'
+    const update = (next: ThreadConnection) => {
+      connection = next
+      const { thread } = received
+      setState((current) => {
+        if (current.threadId !== threadId || current.through !== through) return current
+        return current.thread === thread && current.connection === next
+          ? current
+          : { ...current, thread, connection: next, loaded: current.loaded || next === 'ready' }
+      })
+    }
     const drain = () => {
       frame = 0
       const messages = received.queued
@@ -335,35 +358,30 @@ export function useThreadEvents(threadId: string | null, live = true, through = 
       const thread = applyMessages(received.thread, messages, through)
       if (through === Infinity && thread.turnSeq !== received.thread.turnSeq) observeThreadTurn(threadId, thread)
       received.thread = thread
-      setState((current) => {
-        if (current.threadId !== threadId || current.through !== through) return current
-        const caughtUp = current.loaded || messages.some((message) => message.kind === 'backlog')
-        return { ...current, thread, loaded: caughtUp }
-      })
+      update(connection)
     }
-    const connect = () =>
-      openConsoleSocket<ThreadStreamMessage>({
+    const connect = () => {
+      const socket = openConsoleSocket<ThreadStreamMessage>({
         path: () => threadEventsPath(threadId, received.seq),
         onMessage: (message) => {
           if (stream.current.initial !== initial || (message.kind !== 'backlog' && message.seq > through)) return
+          if (message.kind === 'backlog') connection = 'ready'
           received.seq = Math.max(received.seq, Math.min(through, message.seq))
           received.queued.push(message)
           frame ||= requestAnimationFrame(drain)
         },
-        onOpen: () => {
-          setState((current) =>
-            current.threadId === threadId && current.through === through ? { ...current, connected: true } : current,
-          )
-        },
-        onDrop: () => {
-          setState((current) =>
-            current.threadId === threadId && current.through === through ? { ...current, connected: false } : current,
-          )
-        },
+        onDrop: () => update('disconnected'),
         onGone: () => {
           if (stream.current.initial === initial) forgetThread(threadId)
         },
       })
+      return {
+        close: () => {
+          socket.close()
+          update('opening')
+        },
+      }
+    }
     const stop = openWhileShown(connect)
     return () => {
       stop()
@@ -378,5 +396,5 @@ export function useThreadEvents(threadId: string | null, live = true, through = 
     if (received.initial !== initial) return null
     return applyMessages(received.thread, received.queued, through)
   }
-  return { ...shown, connected: !live || shown.connected, latestThread }
+  return { ...shown, latestThread }
 }

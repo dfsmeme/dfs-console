@@ -31,7 +31,7 @@ function fakeProbe(missing: string[] = []): ProbeCommand {
 }
 
 function provider(name: string, installed: boolean, version: string | null = null) {
-  return { name, installed, version, enabled: true } as ProviderStatus
+  return { id: name.toLowerCase(), name, installed, version, enabled: true } as ProviderStatus
 }
 
 function onboarding(
@@ -93,7 +93,7 @@ describe('上手检查', () => {
     expect(report.items.filter((item) => item.optional).map((item) => item.id)).toEqual(['tailscale'])
   })
 
-  it('Windows 上缺的给 winget 的装法，助手只列能用的 Claude Code 和 Codex', async () => {
+  it('Windows 上缺的给 winget 的装法，四种助手都有指南', async () => {
     const report = await onboarding(
       fakeProbe(['git', 'node', 'npm', 'npx', 'ffmpeg', 'tailscale']),
       [provider('Claude', false)],
@@ -104,8 +104,7 @@ describe('上手检查', () => {
     expect(byId.node?.missing).toContain('winget install OpenJS.NodeJS.LTS')
     expect(byId.ffmpeg?.missing).toContain('winget install Gyan.FFmpeg')
     expect(byId.tailscale?.missing).toContain('winget install tailscale.tailscale')
-    expect(byId.assistant?.missing).toContain('Windows 上用 Claude Code 或 Codex')
-    expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex'])
+    expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Pi'])
   })
 
   it('macOS 上 ffmpeg 给 brew 的装法；Windows 上 node 旧了给升级命令', async () => {
@@ -147,6 +146,7 @@ describe('上手检查', () => {
   it('有 npm 没有 npx 时算 npm 缺', async () => {
     const report = await onboarding(fakeProbe(['npx'])).report()
     expect(report.items.find((item) => item.id === 'npm')?.ok).toBe(false)
+    expect(report.tools).toMatchObject({ npm: 'ready', npx: 'missing' })
   })
 
   it('Node 太旧时算缺，写明要哪个版本', async () => {
@@ -185,7 +185,7 @@ describe('上手检查', () => {
     expect(refreshes).toEqual([true, false])
   })
 
-  it('一个助手都没找到时重新探测，开着程序装的助手也查得到', async () => {
+  it('已有助手也重新探测其他缺项，开着程序装的助手能查到', async () => {
     const refreshes: boolean[] = []
     let installed = false
     const check = new Onboarding({
@@ -194,13 +194,13 @@ describe('上手检查', () => {
       tailscaleAllowed: true,
       providers: async (refresh) => {
         refreshes.push(refresh)
-        return [provider('Codex', refresh && installed, '0.177.1')]
+        return [provider('Pi', true, '1.0.0'), provider('Codex', refresh && installed, '0.177.1')]
       },
       projectsDir: () => ({ path: '/p', problem: null }),
     })
-    expect((await check.report()).items.find((item) => item.id === 'assistant')?.ok).toBe(false)
+    expect((await check.report()).items.find((item) => item.id === 'assistant')?.found).toBe('Pi 1.0.0')
     installed = true
-    expect((await check.report()).items.find((item) => item.id === 'assistant')?.ok).toBe(true)
+    expect((await check.report()).items.find((item) => item.id === 'assistant')?.found).toContain('Codex 0.177.1')
     expect(refreshes).toEqual([false, true, false, true])
   })
 
@@ -216,5 +216,6 @@ describe('上手检查', () => {
     expect(versionOf('git version 2.47.3')).toBe('2.47.3')
     expect(versionOf('v24.1')).toBe('24.1')
     expect(versionOf(null)).toBeNull()
+    expect(versionOf('private path and output')).toBeNull()
   })
 })

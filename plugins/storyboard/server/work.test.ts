@@ -1,12 +1,13 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WriteGuard } from '@dfs/contracts/write-guard'
+import { cleanTempDirs } from '@dfs/plugin-server/testing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { createApp } from './app.ts'
-import { cleanTempDirs, setup } from './testing.ts'
+import { setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 

@@ -17,7 +17,7 @@ import {
   type ViewRequest,
   type ViewTheme,
 } from '@dfs/contracts'
-import '@dfs/ui/lib/host'
+import { useWindowBar } from '@dfs/ui/lib/host'
 import { createModalStack } from '@dfs/ui/lib/host-modal'
 import { followHostLocale } from '@dfs/ui/lib/language'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -120,6 +120,11 @@ function subscribeVisibility(listener: () => void) {
     visibilityListeners.delete(listener)
     document.removeEventListener('visibilitychange', listener)
   }
+}
+
+export function useWindowBarStyle() {
+  const bar = useWindowBar()
+  return bar ? { height: bar.height, paddingInlineStart: bar.left, paddingInlineEnd: bar.right } : undefined
 }
 
 export function useHostVisible() {

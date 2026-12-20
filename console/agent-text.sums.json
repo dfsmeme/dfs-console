@@ -1,11 +1,15 @@
 {
   "server/agent-text/agents/modes.ts": {
-    "zh": "45567cbf5b470730",
-    "en": "40171a882c2b0880"
+    "zh": "0b01b926aab0bc03",
+    "en": "f34d05d7039abd1e"
+  },
+  "server/agent-text/agents/prediction.ts": {
+    "zh": "b4d6656c92a56b9d",
+    "en": "67a511396119943e"
   },
   "server/agent-text/agents/skills.ts": {
-    "zh": "7b3efa3911667a7c",
-    "en": "31d519ee991a19e9"
+    "zh": "2cfdf03c110f218c",
+    "en": "f55b2be5a758c6ec"
   },
   "server/agent-text/climbs/climbs.ts": {
     "zh": "370db1fa3a39feb4",
@@ -20,32 +24,32 @@
     "en": "396e0ce373e89910"
   },
   "server/agent-text/orchestrator/orchestrator.ts": {
-    "zh": "2c8fac5d4a466783",
-    "en": "6c5805e141e50a61"
+    "zh": "0f44ca9e24c143f4",
+    "en": "56b5819ee9ae553b"
   },
   "server/agent-text/orchestrator/tools.ts": {
-    "zh": "2681bbc99d8dd733",
-    "en": "3cfabfd4b7ecb3e7"
+    "zh": "b1cea24dfb0929c9",
+    "en": "ee4263492a895d55"
   },
   "server/agent-text/project-creation.ts": {
-    "zh": "cbd91a8260e5eccc",
-    "en": "52e9f4d27df356ba"
+    "zh": "4d7bbd10c751d17d",
+    "en": "5b8ba5ee5a95142c"
   },
   "server/agent-text/remote/bridge.ts": {
-    "zh": "a6ac19d67ad0241c",
-    "en": "1c1603dc52e9bbc4"
+    "zh": "d5e7a8eb191ddfe1",
+    "en": "18b98db0863c2fd2"
   },
   "server/agent-text/threads/asset-cards.ts": {
-    "zh": "1d5798018eea3f96",
-    "en": "c868c8348a273f06"
+    "zh": "04ed496af026c220",
+    "en": "0e6c6ca97d80acee"
   },
   "server/agent-text/threads/conversations.ts": {
     "zh": "8487487b928e2743",
     "en": "d0cb0483c5d4b1ee"
   },
   "server/agent-text/threads/instructions.ts": {
-    "zh": "acd40486cba5c1b6",
-    "en": "ad09119db6c04495"
+    "zh": "5c1873c27a6c2a7f",
+    "en": "bca462138b3ec1ac"
   },
   "server/agent-text/titles/titles.ts": {
     "zh": "2f4e42220a86d75f",

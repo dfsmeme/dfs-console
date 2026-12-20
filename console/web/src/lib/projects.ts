@@ -212,14 +212,24 @@ export type AddProjectView = 'root' | 'browse' | 'new'
 export interface AddProjectDialogState {
   open: boolean
   view: AddProjectView
+  returnCreated?: (id: string | null) => void
 }
 
 let dialogState: AddProjectDialogState = { open: false, view: 'root' }
 const dialogListeners = new Set<() => void>()
 
 export function setAddProjectDialog(next: Partial<AddProjectDialogState>) {
+  if (next.open === false) {
+    dialogState.returnCreated?.(null)
+    dialogState.returnCreated = undefined
+  }
   dialogState = { ...dialogState, ...next }
   for (const listener of dialogListeners) listener()
+}
+
+export function createProjectForView() {
+  if (dialogState.open) return null
+  return new Promise<string | null>((returnCreated) => setAddProjectDialog({ open: true, view: 'new', returnCreated }))
 }
 
 export function openAddProject(view: AddProjectView) {

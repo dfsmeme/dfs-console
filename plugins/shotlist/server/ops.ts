@@ -17,7 +17,7 @@ import {
   semicolon,
   shotListIssues,
 } from '@dfs/contracts'
-import { sameJsonValue } from '../shared/json.ts'
+import { sameJsonValue } from '@dfs/plugin-server/records'
 import { opsCopy } from './copy/ops.ts'
 import type { MotionVersion, ShotVersion } from './db.ts'
 import { cleanFrameHtml, frameRefs, replaceFrameRef, setFrameImage, setFrameText } from './frame-html.ts'

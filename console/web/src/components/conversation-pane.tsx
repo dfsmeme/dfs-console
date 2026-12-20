@@ -26,6 +26,7 @@ import { FileDropOverlay, useDropZone } from '@/components/chat/file-drop-zone'
 import { TimelineScrollContext } from '@/components/chat/long-message'
 import { MiniChat } from '@/components/chat/mini-chat'
 import { QuestionScope } from '@/components/chat/question-card'
+import { SubtaskContext } from '@/components/chat/subtask-card'
 import { ThreadTimeline } from '@/components/chat/thread-timeline'
 import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
 import type { FileTarget } from '@/components/chat/use-file-receiver'
@@ -49,16 +50,22 @@ import { nextChoice, traitsOf } from '@/lib/model-picker'
 import { askNotifyAfterSend } from '@/lib/notify'
 import { referFiles } from '@/lib/project-files/chat'
 import { projectSendGrant, useCachedProjectList, useDraftAccess, useProjectSendGrant } from '@/lib/projects'
-import { refreshProviders, reloadProviders, useProviders as useProviderStore } from '@/lib/providers'
+import {
+  providerForSession,
+  providerPreferences,
+  refreshProviders,
+  reloadProviders,
+  useProviders as useProviderStore,
+} from '@/lib/providers'
 import { dropRef } from '@/lib/ref-drag'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
+import { useSettings } from '@/lib/settings'
 import { renameThread } from '@/lib/thread-actions'
 import { useThreadSeen } from '@/lib/thread-seen'
 import {
-  approvalOutcomes,
   continuableTurn,
-  pendingApprovals,
+  isPendingApproval,
   stopTarget,
   type TurnEntry,
   undoableTurn,
@@ -69,7 +76,7 @@ import { beginStop } from '@/lib/thread-stops'
 import { switcherTitle } from '@/lib/thread-switcher'
 import { beginRename, shortTitle } from '@/lib/thread-title'
 import { currentThreads, listedThread, patchThread, putThread } from '@/lib/threads'
-import { buildTimelineRows, groupWorkRows } from '@/lib/timeline-rows'
+import { buildTimelineRows, groupWorkRows, timelineInfo } from '@/lib/timeline-rows'
 import { libraryStatus } from '@/lib/uploads/library'
 import { useReviews } from '@/lib/use-reviews'
 import { notifyComposeSent, registerViewHandler } from '@/lib/view-bridge'
@@ -126,28 +133,42 @@ function entryPresent(root: HTMLElement | null, key: string) {
   return Boolean(root?.querySelector(`[data-entry-key="${CSS.escape(key)}"]`))
 }
 
-function useProviders() {
+function useProviders(localProject: boolean, current: ThreadSummary | null) {
   const { response, refreshing } = useProviderStore()
+  const providers = useMemo(
+    () =>
+      response && {
+        ...response,
+        providers: response.providers.map((provider) => providerForSession(provider, localProject, current)),
+      },
+    [response, localProject, current],
+  )
   return {
-    providers: response,
+    providers,
     refreshing,
     refresh: () => void refreshProviders(),
     reload: () => void reloadProviders(),
   }
 }
 
+const EMPTY_TURNS: ReadonlySet<string> = new Set()
+
 function useExpandedTurns(threadId: string | null) {
   const [state, setState] = useState<{ threadId: string | null; turns: ReadonlySet<string> }>({
     threadId,
-    turns: new Set(),
+    turns: EMPTY_TURNS,
   })
-  const turns = state.threadId === threadId ? state.turns : new Set<string>()
-  const toggle = (turnId: string) => {
-    const next = new Set(turns)
-    if (next.has(turnId)) next.delete(turnId)
-    else next.add(turnId)
-    setState({ threadId, turns: next })
-  }
+  const turns = state.threadId === threadId ? state.turns : EMPTY_TURNS
+  const toggle = useCallback(
+    (turnId: string) => {
+      setState((current) => {
+        const next = new Set(current.threadId === threadId ? current.turns : EMPTY_TURNS)
+        if (!next.delete(turnId)) next.add(turnId)
+        return { threadId, turns: next }
+      })
+    },
+    [threadId],
+  )
   return { turns, toggle }
 }
 
@@ -248,9 +269,8 @@ export function ConversationPane({
   const upsert = putThread
   const patch = patchThread
   const [draftChoice, setDraftChoice] = useState<ComposerChoice | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | { approvalId: string; message: string } | null>(null)
   const [responding, setResponding] = useState<ReadonlySet<string>>(new Set())
-  const { providers, refreshing, refresh, reload: reloadProviders } = useProviders()
   const { state: sidebarState } = useSidebar()
   const titleButton = useRef<HTMLButtonElement>(null)
   const { wide, showChat, chatShown, setPanelMode } = useShell()
@@ -299,7 +319,11 @@ export function ConversationPane({
     remote?.status === 'expired' ||
     Boolean(threadId && remote?.closedThreads?.includes(threadId))
   const grant = useProjectSendGrant(projectId, threadId)
-  const sendGrant = readOnly || (grant !== 'local' && threadId && !current) ? null : grant
+  const { providers, refreshing, refresh, reload: reloadProviders } = useProviders(grant === 'local', current)
+  const codex = providers?.providers.find((provider) => provider.id === 'codex')
+  const localOnly = current?.codexLocalOnly === true && !codex?.codexLocal
+  const historyOnly = readOnly || localOnly
+  const sendGrant = historyOnly || (grant !== 'local' && threadId && !current) ? null : grant
   const reviews = useReviews(owner, projectId, threadId, sendGrant)
   const viewContext = useViewContext(owner, reviews)
   const canSend = () => {
@@ -317,16 +341,27 @@ export function ConversationPane({
   }, [threadId, visible, projectId])
 
   useEffect(() => {
-    if (draftChoice || !providers) return
-    setDraftChoice(initialChoice(providers.defaults, providers.providers))
-  }, [providers, draftChoice])
+    if (!providers) return
+    if (!draftChoice) setDraftChoice(initialChoice(providers.defaults, providers.providers))
+    else if (
+      !threadId &&
+      draftChoice.provider === 'codex' &&
+      !draftChoice.model &&
+      codex?.codexLocal &&
+      codex.defaultModel
+    )
+      setDraftChoice(nextChoice(draftChoice, { model: codex.defaultModel }, providers))
+  }, [providers, draftChoice, threadId, codex])
 
   const through = readOnly ? (current?.historyThrough ?? 0) : undefined
-  const { thread, loaded, connected, latestThread } = useThreadEvents(threadId, visible && through !== 0, through)
+  const { thread, loaded, connection, latestThread } = useThreadEvents(threadId, visible && through !== 0, through)
   const active = current !== null && current.state !== 'idle'
-  const idleHistory = readOnly && !active
+  const idleHistory = localOnly || (readOnly && !active)
+  const connected = connection === 'ready'
+  const paused = !sendGrant || !connected
+  const chatAccess = useMemo(() => ({ paused, idleHistory }), [paused, idleHistory])
   const view = useMemo(() => {
-    if (!readOnly) return thread
+    if (!historyOnly) return thread
     return {
       ...thread,
       runningTurn: active ? thread.runningTurn : null,
@@ -336,19 +371,21 @@ export function ConversationPane({
           : entry,
       ),
     }
-  }, [thread, readOnly, active])
+  }, [thread, historyOnly, active])
+  const info = useMemo(() => timelineInfo(view), [view])
   const expanded = useExpandedTurns(threadId)
   const rows = useMemo(
-    () => groupWorkRows(buildTimelineRows(view, expanded.turns), view.runningTurn),
-    [view, expanded.turns],
+    () => groupWorkRows(buildTimelineRows(view, expanded.turns, info), view.runningTurn),
+    [view, expanded.turns, info],
   )
-  const pending = pendingApprovals(view)
-  const firstPending = pending[0]?.kind === 'approval' ? pending[0] : null
-  const outcomes = useMemo(() => approvalOutcomes(view), [view])
+  const { pending } = info
+  const firstPending = pending[0]
   const target = current && through !== 0 ? stopTarget(view, current) : undefined
   const running = Boolean(target) || (current ? active && !current.stopTarget : Boolean(view.runningTurn))
   const followed = useChatScroll({ active: chatShown && visible, itemCount: rows.length, layoutKey: view.lastSeq })
-  const scroll = useApprovalScroll(followed, firstPending?.approvalId ?? null, chatShown && visible)
+  const scroll = useApprovalScroll(followed, firstPending?.approvalId ?? null)
+  const scrollRef = useRef(scroll)
+  scrollRef.current = scroll
   const { atBottomRef, resetScroll } = followed
   const stickNow = useCallback(() => {
     atBottomRef.current = true
@@ -364,6 +401,18 @@ export function ConversationPane({
       }
     : draftChoice
 
+  const { snapshot } = useSettings()
+  const source = choice?.provider === 'codex' && codex?.codexLocal?.selected ? { codexLocal: true } : {}
+  const unavailableModel =
+    choice?.provider === 'codex' &&
+    !!codex?.codexLocal &&
+    !running &&
+    canSendToProvider(codex) &&
+    codex.models.length > 0 &&
+    !codex.models.some((option) => option.id === choice.model) &&
+    !providerPreferences(snapshot, 'codex').custom.some((option) => option.id === choice.model)
+  const modelProblem = unavailableModel ? copy.pickAvailableModel : null
+
   const latestProviders = useRef(providers)
   latestProviders.current = providers
   const previousThread = useRef(threadId)
@@ -371,7 +420,7 @@ export function ConversationPane({
     if (previousThread.current === threadId) return
     previousThread.current = threadId
     setError(null)
-    resetScroll(true)
+    resetScroll()
     const known = latestProviders.current
     if (threadId === null && known) setDraftChoice(initialChoice(known.defaults, known.providers))
   }, [threadId, resetScroll])
@@ -414,7 +463,7 @@ export function ConversationPane({
 
   const recovering = useRef(false)
   const send = async ({ message, handoffs }: Outgoing, intent: 'continue' | 'message' = 'message') => {
-    if (!canSend()) return false
+    if (!canSend() || modelProblem) return false
     const turnId = current?.recoveryTurnId
     if (turnId && recovering.current) return false
     if (turnId) recovering.current = true
@@ -426,6 +475,7 @@ export function ConversationPane({
       if (current) {
         const body: SendMessageBody = {
           ...withContext,
+          ...source,
           steer: true,
           ...(turnId ? { recovery: { turnId, intent } } : {}),
         }
@@ -445,7 +495,7 @@ export function ConversationPane({
         return true
       }
       if (!draftChoice) return false
-      const body: CreateThreadBody = { ...draftChoice, ...withContext, remember: true }
+      const body: CreateThreadBody = { ...draftChoice, ...withContext, ...source, remember: true }
       const thread = await api<ThreadSummary>(`/api/projects/${encodeURIComponent(projectId)}/threads`, {
         method: 'POST',
         body,
@@ -476,7 +526,7 @@ export function ConversationPane({
   const waiting = target?.waiting && waitingRetry(view)
   const stopKey = JSON.stringify([projectId, threadId, target?.turnId, target?.seq, through])
   const stop = async (retry?: TurnEntry) => {
-    if (!visible || !current || !target) return
+    if (!visible || !current || !target || localOnly) return
     if (retry && (!target.waiting || retry.turnId !== target.turnId || retry.seq !== target.seq)) return
     const latest = listedThread(current.id)
     if (!latest || latest.projectId !== projectId || latest.historyThrough !== current.historyThrough) return
@@ -500,7 +550,7 @@ export function ConversationPane({
     feedback = '',
     answers: QuestionAnswer[] | undefined = undefined,
   ) => {
-    if (!canSend()) return false
+    if (!connected || !canSend() || !isPendingApproval(latestThread(), approvalId)) return false
     setError(null)
     setResponding((set) => new Set(set).add(approvalId))
     const body: ApprovalResponseBody = {
@@ -512,7 +562,7 @@ export function ConversationPane({
       await api(`/api/approvals/${encodeURIComponent(approvalId)}`, { method: 'POST', body })
       return true
     } catch (e) {
-      setError((e as Error).message)
+      if (isPendingApproval(latestThread(), approvalId)) setError({ approvalId, message: (e as Error).message })
       return false
     } finally {
       setResponding((set) => {
@@ -528,22 +578,10 @@ export function ConversationPane({
   const activity: ConversationActivity = pending.length ? 'waiting' : running ? 'running' : 'idle'
   useEffect(() => onActivity?.(activity), [activity, onActivity])
 
-  const latest = useRef({
+  const handlers = {
     visible,
-    threadId,
-    canSend,
-    draftChoice,
-    providers,
-    stickNow,
-    reloadProviders,
-    showChat,
-    reviews,
-    viewContext,
-    onSettled,
-    miniActive,
-  })
-  latest.current = {
-    visible,
+    source,
+    modelProblem,
     threadId,
     canSend,
     draftChoice,
@@ -556,12 +594,15 @@ export function ConversationPane({
     onSettled,
     miniActive,
   }
+  const latest = useRef(handlers)
+  latest.current = handlers
 
   useEffect(
     () =>
       registerViewHandler(owner, 'message', async (message) => {
         const { threadId: openThread, draftChoice: choice, providers: known } = latest.current
         if (!latest.current.canSend()) throw new Error(COMPOSER_NOT_READY_MESSAGE())
+        if (latest.current.modelProblem) throw new Error(latest.current.modelProblem)
         const text = messageText(message.content)
         if (!text) throw new Error(EMPTY_REQUEST_MESSAGE())
         const images = messageImages(message.content)
@@ -570,7 +611,14 @@ export function ConversationPane({
         const taken = latest.current.viewContext.take()
         const context = taken ? { context: taken.text, contextSummary: taken.summary } : {}
         if (openThread) {
-          const body: SendMessageBody = { text, pick: message.pick, images, steer: true, ...context }
+          const body: SendMessageBody = {
+            text,
+            pick: message.pick,
+            images,
+            steer: true,
+            ...context,
+            ...latest.current.source,
+          }
           const sent = await api<SendMessageResponse>(`/api/threads/${encodeURIComponent(openThread)}/messages`, {
             method: 'POST',
             body,
@@ -587,7 +635,14 @@ export function ConversationPane({
           throw new Error(status?.problem ?? copyOf(conversationPaneCopy).unavailable(status?.name ?? choice.provider))
         }
         if (!choice.model) throw new Error(PICK_MODEL_MESSAGE())
-        const body: CreateThreadBody = { ...choice, text, pick: message.pick, images, ...context }
+        const body: CreateThreadBody = {
+          ...choice,
+          text,
+          pick: message.pick,
+          images,
+          ...context,
+          ...latest.current.source,
+        }
         const thread = await api<ThreadSummary>(`/api/projects/${encodeURIComponent(projectId)}/threads`, {
           method: 'POST',
           body,
@@ -629,24 +684,45 @@ export function ConversationPane({
     [owner],
   )
 
+  const lastTurn = view.turns.at(-1)
+  const predictionTurn =
+    visible &&
+    (chatShown || miniActive) &&
+    connected &&
+    loaded &&
+    sendGrant === 'local' &&
+    current &&
+    !current.archived &&
+    (current.provider !== 'codex' ||
+      (!codex?.codexTestLogin && !!current.codexLocal === !!codex?.codexLocal?.selected)) &&
+    !current.parentId &&
+    !current.subtask &&
+    lastTurn &&
+    !view.undone[lastTurn] &&
+    (view.runningTurn === lastTurn || view.turnTimes[lastTurn]?.outcome === 'completed')
+      ? { id: lastTurn, completed: !view.runningTurn }
+      : null
   const draft = !threadId
   const worktree = current?.worktree
-  const composer = readOnly ? (
+  const composer = historyOnly ? (
     <div className="flex items-center gap-3 border-t px-4 py-3 text-muted-foreground text-sm" data-remote-history>
-      <p className="flex-1">{copy.remoteHistory}</p>
-      {target ? <StopButton key={stopKey} onStop={stop} /> : null}
+      <p className="flex-1">{localOnly ? (providers ? copy.localOnly : copy.providersLoading) : copy.remoteHistory}</p>
+      {target && !localOnly ? <StopButton key={stopKey} onStop={stop} /> : null}
     </div>
   ) : (
     <Composer
+      predictionTurn={predictionTurn}
       visible={visible}
       reviews={reviews}
       thread={current}
       choice={choice}
+      modelProblem={modelProblem}
       providers={providers?.providers ?? null}
       running={running}
       approvalId={firstPending?.approvalId ?? null}
       approvalKind={firstPending?.request.kind === 'question' ? 'question' : firstPending ? 'approval' : null}
-      approvalOutcomes={outcomes}
+      history={view}
+      activeTurn={target?.turnId ?? (running ? view.runningTurn : null)}
       sendGrant={sendGrant}
       onChoice={changeChoice}
       onSend={send}
@@ -664,7 +740,10 @@ export function ConversationPane({
       dropActive={miniActive && drop.active !== null}
     />
   )
-  const shortRows = useMemo(() => (miniActive ? miniRows(view, idleHistory) : []), [miniActive, view, idleHistory])
+  const shortRows = useMemo(
+    () => (miniActive ? miniRows(view, idleHistory, info) : []),
+    [miniActive, view, idleHistory, info],
+  )
   const lead = useMemo(() => (miniActive ? lastReplyLead(view) : null), [miniActive, view])
   const fullView = useCallback(
     (shownRows: readonly MiniRow[], index: number) => {
@@ -688,7 +767,12 @@ export function ConversationPane({
   }, [miniActive])
   const respondFromList = (approvalId: string, decision: ApprovalDecision, answers?: QuestionAnswer[]) =>
     void respond(approvalId, decision, '', answers)
-  const shownError = error ?? threadsError
+  const shownError =
+    typeof error === 'string'
+      ? error
+      : error && isPendingApproval(view, error.approvalId)
+        ? error.message
+        : threadsError
   const errorLine = shownError ? (
     <p
       role="alert"
@@ -777,7 +861,7 @@ export function ConversationPane({
               {headerEnd}
             </div>
           </header>
-          {!draft && loaded && !connected ? (
+          {!draft && loaded && connection === 'disconnected' ? (
             <ChatStatusBar
               title={copy.disconnected}
               description={copy.reconnecting}
@@ -810,7 +894,7 @@ export function ConversationPane({
               <LoadingArea title={copy.loading} data-thread-loading />
             ) : (
               <>
-                <TimelineScrollContext.Provider value={scroll}>
+                <TimelineScrollContext.Provider value={scrollRef}>
                   <ThreadTimeline
                     rows={rows}
                     responding={responding}
@@ -818,7 +902,7 @@ export function ConversationPane({
                     continueTurn={running || !sendGrant ? null : continuableTurn(view)}
                     recoveryTurn={current?.recoveryTurnId}
                     running={running}
-                    onRespond={(approvalId, decision, answers) => void respond(approvalId, decision, '', answers)}
+                    onRespond={respondFromList}
                     onToggleTurn={expanded.toggle}
                     onContinue={() => void send({ message: { text: continueText() }, handoffs: [] }, 'continue')}
                     onStopRetry={stop}
@@ -865,5 +949,20 @@ export function ConversationPane({
       </QuestionScope>
     </div>
   )
-  return <ChatAccessContext value={{ paused: !sendGrant, idleHistory }}>{pane}</ChatAccessContext>
+  const { receipts } = view
+  const subtasks = useMemo(
+    () => ({
+      receipts,
+      parent: current,
+      threads,
+      connected: connected && !threadsError,
+      writable: sendGrant === 'local' && visible,
+    }),
+    [current, threads, connected, threadsError, sendGrant, visible, receipts],
+  )
+  return (
+    <ChatAccessContext value={chatAccess}>
+      <SubtaskContext value={subtasks}>{pane}</SubtaskContext>
+    </ChatAccessContext>
+  )
 }

@@ -49,7 +49,7 @@ import { type PluginTurnSource, PluginTurnUndo } from './plugins/turn-undo.ts'
 import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
 import { FilesHub } from './project-watch.ts'
-import { Projects, projectEngineOf } from './projects.ts'
+import { Projects, readEngineProject } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
 import { reachability } from './reachability.ts'
 import { SecretStore } from './secrets.ts'
@@ -268,7 +268,7 @@ export async function startTestConsole(
     agentSources: () => readAgentSources(host.plugins, removedSkills(db)),
     skillsFor: (sources, language, inUse) =>
       materializeSkills(join(data.dir, 'agent-skills'), sources, language, inUse),
-    engineOf: projectEngineOf,
+    readEngineProject,
     enabled: (provider) => providerConfigs.enabled(provider),
     initialEffort: (provider) => providerConfigs.initialEffort(provider),
   })
@@ -348,6 +348,7 @@ export async function startTestConsole(
       activity: options.activity ?? null,
       maintenance: options.maintenance ?? null,
       hostProjects: () => projects.list(),
+      reserveEngineChange: (projectId, commit) => conversations.reserveEngineChange(projectId, commit),
       hostCreated,
       hostThreads,
       hostItemsChanged: (projectId, pluginId) => {
@@ -587,10 +588,13 @@ export class FakeSession implements AgentSession {
   preparing: Promise<void> | null = null
 
   async startTurn(request: TurnRequest) {
+    request.beforeSend?.()
     this.turns.push(request)
-    if (!this.preparing) return
-    request.onPreparing?.()
-    await this.preparing
+    if (this.preparing) {
+      request.onPreparing?.()
+      await this.preparing
+    }
+    if (!this.ctx.remote) request.onAccepted?.()
   }
 
   steer(request: SteerRequest) {

@@ -155,14 +155,9 @@ export function spawnFrameWorker(remotionDir: string, tempDir: string): FrameWor
       if (!alive) return
       const message: WorkerMessage = { id: 0, kind: 'close' }
       child.send(message)
-      const graceful = await Promise.race([
-        exited.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CLOSE_GRACE_MS)),
-      ])
-      if (!graceful) {
-        kill()
-        await exited
-      }
+      const timeout = setTimeout(kill, CLOSE_GRACE_MS)
+      await exited
+      clearTimeout(timeout)
     },
   }
 }
@@ -198,10 +193,6 @@ export class FrameGrabber {
     this.#idleMs = options.idleMs ?? IDLE_CLOSE_MS
     this.#frameTimeoutMs = options.frameTimeoutMs ?? FRAME_TIMEOUT_MS
     this.#bundled = this.#readState()
-  }
-
-  get bundleDir() {
-    return this.#bundleDir
   }
 
   #readState() {

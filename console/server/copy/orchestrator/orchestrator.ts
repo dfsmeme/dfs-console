@@ -2,6 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const orchestratorCopy = bilingual({
   zh: {
+    staleSubtask: '子任务状态或权限已变化，请核对原对话',
+    awaitResult: '上次检查时结果还没写回，点“继续此任务”重新检查',
+    uncertainResult: '上一轮结果送达不明，请让父会话查收原任务',
+    agentUnavailable: '助手不可用，请检查设置',
     handOffDepth: (
       maxSubtaskDepth: string | number | null | undefined,
       maxSubtaskDepth2: string | number | null | undefined,
@@ -16,6 +20,10 @@ export const orchestratorCopy = bilingual({
     reasonSeparator: '；',
   },
   en: {
+    staleSubtask: 'Task status or access changed. Check the original chat.',
+    awaitResult: 'The result was pending at last check. Select “Continue task” to check again.',
+    uncertainResult: 'Delivery is uncertain. Have the parent chat check the original task.',
+    agentUnavailable: 'Agent unavailable. Check settings.',
     handOffDepth: (
       maxSubtaskDepth: string | number | null | undefined,
       maxSubtaskDepth2: string | number | null | undefined,

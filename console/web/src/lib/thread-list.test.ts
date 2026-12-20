@@ -2,16 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadSummary } from '../../../shared/api'
 import { movedAhead } from './held-order'
 import {
-  descendantsOf,
   heldActedAt,
   isEmptyList,
-  nodeAttention,
   parseIdSet,
   RECENT_MIN_ROWS,
   RECENT_MS,
   scopeThreads,
   threadListModel,
-  threadTree,
   toggleIdSet,
 } from './thread-list'
 import { latestThreadOf, splitHistory, threadsActivity, upsertThread } from './threads'
@@ -86,22 +83,38 @@ describe('子会话挂在父会话下面', () => {
   const child = (id: string, parentId: string, createdAt: number) => thread(id, 'p1', 1, { parentId, createdAt })
 
   it('按派出的先后挂在父会话下，子会话的子会话再往下挂；父会话不在列表里的照常列', () => {
-    const tree = threadTree([
-      thread('a', 'p1', 9),
-      child('a2', 'a', 2),
-      child('a1', 'a', 1),
-      child('a11', 'a1', 3),
-      child('lost', 'gone', 1),
-    ])
+    const { recent: tree } = threadListModel({
+      now: NOW,
+      currentThreadId: 'a11',
+      threads: [
+        thread('a', 'p1', 9),
+        child('a2', 'a', 2),
+        child('a1', 'a', 1),
+        child('a11', 'a1', 3),
+        child('lost', 'gone', 1),
+      ],
+    })
     expect(ids(tree)).toEqual(['a', 'lost'])
     expect(ids(tree[0]?.children ?? [])).toEqual(['a1', 'a2'])
-    expect(descendantsOf(tree[0] as never).map((each) => each.id)).toEqual(['a1', 'a11', 'a2'])
+    expect(ids(tree[0].children[0].children)).toEqual(['a11'])
+    expect(tree[0].descendantCount).toBe(3)
+    expect(tree[0].containsCurrent).toBe(true)
+    expect(tree[0].children.map((each) => each.containsCurrent)).toEqual([true, false])
   })
 
   it('收着时父会话取它和子会话里最急的；展开时只算自己', () => {
-    const [node] = threadTree([thread('a', 'p1', 9), thread('b', 'p1', 1, { parentId: 'a', state: 'waiting' })])
-    expect(nodeAttention(node as never, NOW)).toBe('waiting')
-    expect(nodeAttention(node as never, NOW, true)).toBeNull()
+    const model = threadListModel({
+      now: NOW,
+      threads: [
+        thread('a', 'p1', 9),
+        thread('b', 'p1', 1, { parentId: 'a', state: 'running' }),
+        thread('c', 'p1', 1, { parentId: 'b', state: 'waiting' }),
+      ],
+    })
+    const [node] = scopeThreads(model, 'all', 'c').recent
+    expect(node.collapsedAttention).toBe('waiting')
+    expect(node.attention).toBeNull()
+    expect(node.children[0].attention).toBe('running')
   })
 })
 

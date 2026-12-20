@@ -18,6 +18,7 @@ import {
 } from '@dfs/contracts'
 import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { type AgentTurn, agentTurnOf } from '@dfs/plugin-server/turns'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -35,7 +36,7 @@ import { frameRefs } from './frame-html.ts'
 import { keyframeFormat, mcpInstructions } from './mcp-guide.ts'
 import type { Op } from './ops.ts'
 import { keptThrough } from './relay.ts'
-import { type AgentTurn, agentTurnOf, type Service } from './service.ts'
+import type { Service } from './service.ts'
 
 const say = () => agentCopy(mcpText)
 

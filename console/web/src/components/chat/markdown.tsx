@@ -1,6 +1,6 @@
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { cn } from '@dfs/ui/lib/utils'
-import { type ComponentProps, createContext, memo, type ReactNode, useContext, useMemo } from 'react'
+import { type ComponentProps, createContext, memo, type ReactNode, useContext } from 'react'
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import { fileLinkOf } from '@/lib/file-links'
 import { REMARK_PLUGINS } from '@/lib/markdown-plugins'
@@ -75,21 +75,16 @@ const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
   )
 })
 
-export function Markdown({ text, className }: { text: string; className?: string }) {
-  const blocks = useMemo(() => {
-    const split = splitMarkdownBlocks(text) ?? [text]
-    let offset = 0
-    return split.map((block) => {
-      const start = offset
-      offset += block.length
-      return { key: start, text: block }
-    })
-  }, [text])
+export const Markdown = memo(function Markdown({ text, className }: { text: string; className?: string }) {
+  const blocks = splitMarkdownBlocks(text) ?? [text]
+  let offset = 0
   return (
     <div className={cn('markdown', className)}>
-      {blocks.map((block) => (
-        <MarkdownBlock key={block.key} text={block.text} />
-      ))}
+      {blocks.map((block) => {
+        const start = offset
+        offset += block.length
+        return <MarkdownBlock key={start} text={block} />
+      })}
     </div>
   )
-}
+})

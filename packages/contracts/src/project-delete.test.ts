@@ -25,9 +25,10 @@ describe('删除项目时问插件', () => {
     expect(PluginManifest.safeParse({ ...plugin, projectDelete: '/api/project-delete' }).success).toBe(false)
   })
 
-  it('请求只认项目 ID 和两种动作', () => {
+  it('请求只认合法项目 ID 和两种动作，可附工作台登记的目录', () => {
     const projectId = 'prj_01J9Z8Y7X6W5V4T3S2R1Q0P9N8'
     expect(ProjectDeleteRequest.safeParse({ projectId, action: 'check' }).success).toBe(true)
+    expect(ProjectDeleteRequest.parse({ projectId, action: 'check', projectDir: '/外拍' }).projectDir).toBe('/外拍')
     expect(ProjectDeleteRequest.safeParse({ projectId, action: 'drop' }).success).toBe(false)
     expect(ProjectDeleteRequest.safeParse({ projectId: '../x', action: 'apply' }).success).toBe(false)
   })

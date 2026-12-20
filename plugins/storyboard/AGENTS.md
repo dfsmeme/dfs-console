@@ -12,7 +12,7 @@
 | `pnpm lint` | Biome 检查加注释检查 |
 | `pnpm typecheck` | 检查 server 和 web 的类型 |
 | `pnpm build` | 类型检查后用 Vite 打包 web，产物供工作台日常打开插件使用 |
-| `pnpm test` | 跑 `server/`、`web/src/` 下的 vitest 测试；本机有 Chrome 时真截一张画面稿 |
+| `pnpm test` | 跑 `server/`、`web/src/` 下的 vitest 测试 |
 
 用到本机的 `ffmpeg`（视频的定格），没有时那一处写明，别的照常。
 
@@ -27,28 +27,27 @@ server/delete-only.ts  只清理的方式：不碰项目目录，只开库、按
 server/project-delete.ts 删除工程时：列出分镜几条，删掉这个项目在库里的行
 server/main.ts         Node HTTP 服务：先过鉴权，按 --base 去掉前缀；/api 交给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite
 server/plugin.ts       插件的 ID 和名字（同素材插件）
-server/config.ts       数据目录、缓存目录、工作台地址、项目 ID
+@dfs/plugin-server/config、project-files  数据目录、缓存目录、工作台地址、项目 ID、项目文件与视频工程
 server/db.ts           库 storyboard.db：整份、分镜的历史、撤销一轮的差别、素材的名字、看过的版本；还没搬去镜头表的旧数据（带镜头的）只读打开，等 `plugins/shotlist` 的搬数据命令
 server/migrate.ts      整份的风格：库里多挂的风格并进风格描述，定主风格
 server/ops.ts          分镜的操作：整组成功或整组不写、对版本、自动起 ID、盖版本号（stamped）
-server/records.ts      整份拆成一条条记录（整份、分镜）：比差别、倒回去、合并几次差别
+server/records.ts 和 @dfs/plugin-server/records  整份拆成一条条记录（整份、分镜）：比差别、倒回去、合并几次差别
 server/service.ts      拼起来：状态、写入、撤销、撤销一轮、删除工程（交给 project-delete.ts）、退回、叠好的风格、给镜头表的分镜摘要
-server/media.ts        素材的图、视频的定格、缺素材的图；长边超过画幅的图缩成 WebP
-server/project-files.ts 项目里的文件（不许出项目目录）、列图和视频、认视频工程
+@dfs/plugin-server/media        素材的图、视频的定格、缺素材的图；长边超过画幅的图缩成 WebP
 server/script.ts       文案分句、未落入分镜的句子
 server/climb-plan.ts   爬坡：存下的一轮怎么读、分成几处建议、采纳成哪些操作、口播的检查、给评审的样子
 server/climb-service.ts、climb-store.ts  爬坡：接工作台（范围、每轮的样子和检查、改的一方不写分镜）、按处列出、采纳和不要；库里的原样、每轮、决定
-server/owners.ts、context-text.ts  按归属记的撤销和经过、告诉助手的话
+@dfs/plugin-server/owners、server/context-text.ts  按归属记的撤销和经过、告诉助手的话
 server/used-ids.ts     用过的分镜、句、素材 ID（库的 used_ids）：自动起的避开，写进来的只收原来那一个
 server/unread.ts       未读改动：助手写的、比看过的版本新的条，和看过的那一版比出改了哪几格（看过的版本记在库的 panel_seen）
-server/host-client.ts  经工作台问素材插件和风格插件、读本工程的爬坡、列项目、读镜头表的镜头落在哪几条（ShotListClient）
+server/host-client.ts 和 @dfs/plugin-server/host-client  经工作台问素材插件和风格插件、读本工程的爬坡、列项目、读镜头表的镜头落在哪几条（ShotListClient）
 server/inherit-style.ts 新项目的分镜表沿用上一个项目的主风格：挑来源项目
 server/mcp.ts、mcp-guide.ts  给助手的工具；总说明（只说工具）、点名 skill 的情况提示
 server/app.ts          给页面和别的插件的接口（镜头表读 `api/brief`，页面读 `api/shots`，风格库读设 `api/main-style`）
 server/main-style-route.ts 给风格库从库选用读、设主风格和自由度（`api/main-style`），走 update_board
 server/item-uses.ts    所有项目里哪些分镜（配图素材、录音段）在用哪些素材，哪些项目的主风格、品牌风格在用哪些风格
 server/items.ts        登记分镜和风格：查找的条目、现在的名字、交接卡片
-server/testing.ts      测试用的：临时项目、假的素材库和风格库
+server/testing.ts      测试用的：假的风格库，临时项目和假素材库用 @dfs/plugin-server/testing
 shared/api.ts          server 和 web 共用的接口类型
 shared/animatic.ts     口播的时长：有录音段的按录音段，别的按字数估（工具返回用，数和镜头表 skill『做样片』里写的对上）
 shared/climb.ts        爬坡的路径、存下的一轮和按处列出的类型

@@ -2,7 +2,7 @@
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import type { ComponentProps, ReactElement } from "react";
+import type { ReactElement } from "react";
 import { cn } from "../../../lib/utils";
 
 export type ChatBubbleProps = useRender.ComponentProps<"div"> & {
@@ -37,17 +37,4 @@ export function ChatBubble({
     render,
     props: mergeProps<"div">(defaultProps, props),
   });
-}
-
-export function ChatBubbleReactions({
-  className,
-  ...props
-}: ComponentProps<"div">): ReactElement {
-  return (
-    <div
-      data-slot="chat-bubble-reactions"
-      className={cn("flex flex-wrap gap-1 px-0.5", className)}
-      {...props}
-    />
-  );
 }

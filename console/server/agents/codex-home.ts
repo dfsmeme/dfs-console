@@ -18,11 +18,6 @@ import { isWindows } from '@dfs/contracts/process'
 import { codexHomeCopy } from '../copy/agents/codex-home.ts'
 
 const PRIVATE_ENTRIES = new Set(['auth.json', 'auth.json.lock', 'auth.lock'])
-const MODELS_CACHE = /^models_cache(\.[^.]+)?\.json$/
-
-export function isPrivateCodexEntry(name: string) {
-  return PRIVATE_ENTRIES.has(name) || MODELS_CACHE.test(name)
-}
 
 export function sharedCodexHome(configDir: string | null, env: Record<string, string | undefined>, home = homedir()) {
   return resolve(configDir || env.CODEX_HOME || join(home, '.codex'))
@@ -80,7 +75,7 @@ export function sameTarget(current: string, target: string, platform: NodeJS.Pla
   return clean(current) === clean(target)
 }
 
-export const SHARED_CODEX_ENTRIES = [
+const SHARED_CODEX_ENTRIES = new Set([
   'config.toml',
   'AGENTS.md',
   'hooks.json',
@@ -89,14 +84,9 @@ export const SHARED_CODEX_ENTRIES = [
   'packages',
   'sessions',
   'archived_sessions',
-] as const
+])
 
-const SHARED = new Set<string>(SHARED_CODEX_ENTRIES)
 const SQLITE = /\.sqlite(?:-wal|-shm|-journal)?$/
-
-export function isSharedCodexEntry(name: string) {
-  return SHARED.has(name)
-}
 
 export interface HomeEntry {
   name: string
@@ -113,7 +103,7 @@ export function homeEntryAction(
   const { name, link } = entry
   if (PRIVATE_ENTRIES.has(name)) return 'remove'
   const path = isWindows(platform) ? win32 : posix
-  if (SHARED.has(name) && sharedNames.has(name)) {
+  if (SHARED_CODEX_ENTRIES.has(name) && sharedNames.has(name)) {
     if (link !== undefined) return sameTarget(link, path.join(shared, name), platform) ? 'keep' : 'relink'
     return 'relink'
   }

@@ -12,6 +12,7 @@ export const HYPERFRAMES_CONFIG = 'hyperframes.json'
 export const HYPERFRAMES_ENTRY = 'index.html'
 export const ROOT_ENGINE_DIR = '.'
 
+export const PROJECT_ENGINE_PATH = 'api/project-engine'
 export const PROJECT_FILE = '.dfs/project.json'
 export const NEW_ENGINE_DIR = 'video'
 

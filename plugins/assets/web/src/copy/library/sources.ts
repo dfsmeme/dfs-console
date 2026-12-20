@@ -1,0 +1,123 @@
+import { bilingual } from '@dfs/contracts'
+export const sourcesCopy = bilingual({
+  zh: {
+    storage: '保管方式',
+    indexing: '正在只读索引…',
+    saving: '正在转托管并核验…',
+    reading: (done: string, total: string, n: number, count: number) =>
+      `已检查 ${done} / ${total} · 已处理 ${n} / ${count} 个文件`,
+    indexed: (n: number) => `已在原位置索引，新增 ${n} 个素材`,
+    projectCopy: '工程无法克隆时会另拷一份，占用相应空间。',
+    originalCopy: '首次用进项目会在库中保留独立副本，工程无法克隆时会再占一份空间。',
+    external: '保留在原位置',
+    managed: '复制到素材库',
+    protected: '已保留独立副本',
+    read: '只读跟踪所选范围。首次用进项目时，保存并核验该素材的独立副本。',
+    limited: '无法持续读取当前设备的原路径。只能上传副本，也可返回选择工作台所在电脑的文件夹。',
+    copy: (bytes: string) => `将最多复制 ${bytes} 到工作台的素材库。相同内容只保留一份，原件不动。`,
+    scan: '检查更新',
+    relocate: '重新定位',
+    used: '仅托管已用',
+    all: '全部转托管',
+    restore: (projects: string) =>
+      projects
+        ? `我确认这是「${projects}」的原目录。校验通过后，只更新这处旧来源。`
+        : '我确认这是原目录。校验通过后，只更新这处旧来源。',
+    ambiguous: '无法确定对应的旧来源。请核对并关联原来的项目。继续转托管会保留旧来源的删除保护。',
+    remove: '移除来源',
+    accept: '核对后作为新素材添加',
+    online: '原位置可用',
+    offline: '来源离线',
+    missing: '文件缺失',
+    changed: '内容已变化',
+    unreadable: '暂时无法读取',
+    previous: '原版本',
+    archived: '已托管',
+    status: (n: number, added: number, missing: number, changed: number) =>
+      `跟踪 ${n} · 新增 ${added} · 缺失或不可读 ${missing} · 变化 ${changed}`,
+    impact: (n: number, bytes: string, free: string) =>
+      `共 ${n} 个素材，需复制 ${bytes}，可用空间 ${free}。校验成功后解除对应依赖，原文件不动。`,
+    stop: (n: number) =>
+      `停止跟踪这处来源的 ${n} 个素材，移除仅在此可用且未托管的库记录。保留外部文件、独立副本和其他来源。`,
+    detach: '解除项目关联',
+    detachInfo: '只取消可用关联。工程文件、正式引用和合集都保留。',
+    confirm: '确认',
+    cancel: '取消',
+    unknown: '未知',
+    follow: '关联此目录，也会包含之后添加的素材。',
+    keepOld: '原引用仍使用原版本。',
+    offlineFiles: (n: number) => `${n} 个离线文件已保留，请在“准备离线使用”中管理。`,
+    tracked: (n: number) => `${n} 个仍在跟踪原位置，需先转托管或移除来源。`,
+    delete: '删除素材库里的托管原件和整理记录，无法恢复。外部文件不动。',
+    archive: '转托管',
+    saved: (n: number) => `已校验并保存 ${n} 个素材版本`,
+    matched: '与已保存版本一致的原文件',
+    review: '返回来源，点「检查更新」，再到素材详情核对原文件。',
+    retry: '解决问题后，返回来源检查更新，再重试转托管。',
+    failed: (reason: string) => `转托管未完成 · ${reason}`,
+    back: '返回来源',
+    checked: '检查完成',
+  },
+  en: {
+    storage: 'Storage',
+    indexing: 'Indexing read-only…',
+    saving: 'Archiving and verifying…',
+    reading: (done: string, total: string, n: number, count: number) =>
+      `Checked ${done} / ${total} · processed ${n} / ${count} files`,
+    indexed: (n: number) => `Indexed in place, ${n} new assets`,
+    projectCopy: 'The project needs space for a separate copy if cloning is unavailable.',
+    originalCopy:
+      'First use saves an independent library copy. The project takes another copy if cloning is unavailable.',
+    external: 'Keep in place',
+    managed: 'Copy to library',
+    protected: 'Independent copy saved',
+    read: 'Track this selection read-only. A separate copy is saved and verified when first used in a project.',
+    limited:
+      'This device cannot provide lasting access. Upload copies or go back and choose a folder on the console computer.',
+    copy: (bytes: string) =>
+      `Copy up to ${bytes} to the console library. Identical files are stored once. Originals stay in place.`,
+    scan: 'Check for updates',
+    relocate: 'Locate again',
+    used: 'Archive used',
+    all: 'Archive all',
+    restore: (projects: string) =>
+      projects
+        ? `I confirm this is the original folder for “${projects}”. Update only this source after verification.`
+        : 'I confirm this is the original folder. Update only this source after verification.',
+    ambiguous:
+      'The original source is unclear. Check and link the original projects. Archiving will keep the previous source protected from deletion.',
+    remove: 'Remove source',
+    accept: 'Review and add as new',
+    online: 'Available in place',
+    offline: 'Source offline',
+    missing: 'Missing',
+    changed: 'Content changed',
+    unreadable: 'Unreadable',
+    previous: 'Previous version',
+    archived: 'Managed',
+    status: (n: number, added: number, missing: number, changed: number) =>
+      `Tracking ${n} · Added ${added} · Missing or unreadable ${missing} · Changed ${changed}`,
+    impact: (n: number, bytes: string, free: string) =>
+      `${n} assets. Copy ${bytes}, free space ${free}. Only verified copies become independent. Originals stay in place.`,
+    stop: (n: number) =>
+      `Stop tracking ${n} assets. Remove library records that depend solely on this source. Keep external files, independent copies and other sources.`,
+    detach: 'Unlink project',
+    detachInfo: 'Only remove availability. Keep project files, references and collections.',
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    unknown: 'Unknown',
+    follow: 'Link this folder, including future additions.',
+    keepOld: 'Existing references keep the previous version.',
+    offlineFiles: (n: number) => `Kept ${n} offline. Manage them under “Prepare for offline use”.`,
+    tracked: (n: number) => `${n} still tracked in place. Archive them or remove the source first.`,
+    delete: 'Permanently delete managed originals and library records. External files remain untouched.',
+    archive: 'Archive assets',
+    saved: (n: number) => `Verified and saved ${n} asset ${n === 1 ? 'version' : 'versions'}`,
+    matched: 'Originals matching the saved version',
+    review: 'Go back to the source, select “Check for updates”, then review the originals in asset details.',
+    retry: 'Resolve the issue, then go back to the source, check for updates and retry archiving.',
+    failed: (reason: string) => `Archiving incomplete · ${reason}`,
+    back: 'Back to source',
+    checked: 'Check complete',
+  },
+})

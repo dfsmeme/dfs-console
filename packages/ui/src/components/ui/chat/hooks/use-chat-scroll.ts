@@ -1,27 +1,17 @@
 "use client";
 
-import {
-  type UIEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export type ChatScrollOptions = {
   active?: boolean;
-  paused?: boolean;
   itemCount: number;
   layoutKey?: string | number;
-  onReachEnd?: () => void;
 };
 
 export function useChatScroll({
   active = true,
-  paused = false,
   itemCount,
   layoutKey,
-  onReachEnd,
 }: ChatScrollOptions) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
@@ -30,7 +20,7 @@ export function useChatScroll({
   // biome-ignore lint/correctness/useExhaustiveDependencies: Follow content changes before scroll events can misinterpret the new height.
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
-    if (!active || paused || !viewport) return;
+    if (!active || !viewport) return;
     // Follow before a scroll event can interpret newly added height as scrolling away.
     if (atBottomRef.current) {
       viewport.scrollTop = viewport.scrollHeight;
@@ -40,26 +30,13 @@ export function useChatScroll({
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 64,
       );
     }
-  }, [active, paused, itemCount, layoutKey]);
+  }, [active, itemCount, layoutKey]);
 
-  useEffect(() => {
-    if (!active || paused) return;
-    let observer: ResizeObserver | undefined;
-    const frame = requestAnimationFrame(() => {
-      const viewport = viewportRef.current;
-      if (!viewport) return;
-      observer = new ResizeObserver(() => {
-        if (atBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
-      });
-      observer.observe(viewport);
-      if (viewport.firstElementChild)
-        observer.observe(viewport.firstElementChild);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-    };
-  }, [active, paused]);
+  // dfs: ChatConversation observes the viewport once. Approval cards customize this step.
+  const onResize = (): void => {
+    const viewport = viewportRef.current;
+    if (viewport && atBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
+  };
 
   const updatePosition = (): void => {
     const viewport = viewportRef.current;
@@ -69,21 +46,19 @@ export function useChatScroll({
     );
   };
 
-  const onScroll = (_event: UIEvent<HTMLDivElement>): void => {
-    if (paused) return;
+  const onScroll = (): void => {
     updatePosition();
     setShowJump(!atBottomRef.current);
-    if (atBottomRef.current) onReachEnd?.();
   };
 
-  const resetScroll = (atBottom = true): void => {
-    atBottomRef.current = atBottom;
-    setShowJump(!atBottom);
+  const resetScroll = useCallback(() => {
+    atBottomRef.current = true;
+    setShowJump(false);
     requestAnimationFrame(() => {
       const viewport = viewportRef.current;
-      if (viewport) viewport.scrollTop = atBottom ? viewport.scrollHeight : 0;
+      if (viewport) viewport.scrollTop = viewport.scrollHeight;
     });
-  };
+  }, []);
 
   const scrollToLatest = (): void => {
     atBottomRef.current = true;
@@ -97,6 +72,8 @@ export function useChatScroll({
   };
 
   return {
+    active,
+    onResize,
     viewportRef,
     atBottomRef,
     showJump,

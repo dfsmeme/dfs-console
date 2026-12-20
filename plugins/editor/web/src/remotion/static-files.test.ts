@@ -16,6 +16,10 @@ describe('public 里换过的文件', () => {
         ['probe.png', 4],
       ]),
     )
+    expect(versionedStaticFiles('/static', new Map([['clip', 1]]), ['clip', 'a b']).map((file) => file.src)).toEqual([
+      '/static/clip?v=1',
+      '/static/a%20b',
+    ])
     expect(files.map((file) => [file.name, file.src])).toEqual([
       ['clips/a.mp4', '/projects/p/plugins/editor/static/clips/a.mp4?v=3'],
       ['probe.png', '/projects/p/plugins/editor/static/probe.png?v=4'],

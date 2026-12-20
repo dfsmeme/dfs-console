@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { matchesAny, type PublicRules, readRules, readWords } from './rules.ts'
+import { type PublicRules, readRules, readWords } from './rules.ts'
 
 export type HitKind = 'email' | 'home-path' | 'private-word' | 'media' | 'secret' | 'env-file'
 
@@ -88,7 +88,7 @@ function isText(buffer: Buffer) {
 
 export function scanText(file: string, text: string, options: ScanOptions): Hit[] {
   const hits: Hit[] = []
-  const placeholders = new Set(options.rules.placeholders.map((name) => name.toLowerCase()))
+  const { placeholders } = options.rules
   const words = options.privateWords.map((word) => word.toLowerCase())
   const lines = text.split('\n')
   lines.forEach((content, index) => {
@@ -129,7 +129,7 @@ export function scanPath(file: string, options: ScanOptions): Hit[] {
   if (/^\.env(\..+)?$/.test(name) && name !== '.env.example') {
     hits.push({ file, line: null, kind: 'env-file', detail: '环境变量文件' })
   }
-  if (MEDIA.test(file) && !matchesAny(file, options.rules.media)) {
+  if (MEDIA.test(file) && !options.rules.media(file)) {
     hits.push({ file, line: null, kind: 'media', detail: '图片、视频或音频，不在 rules.txt 的 [media] 里' })
   }
   for (const hit of scanText(file, file, options)) {

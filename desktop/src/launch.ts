@@ -1,4 +1,5 @@
-import { delimiter, join, resolve } from 'node:path'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { bothOf, comma, copyOf, type LocalizedText } from '@dfs/contracts'
 import { DESKTOP_ENV } from '@dfs/contracts/desktop'
 import { withPath } from '@dfs/contracts/process'
@@ -66,7 +67,21 @@ export function mergePath(...paths: (string | null | undefined)[]) {
   return [...seen].join(delimiter)
 }
 
+export function appImageWindowLaunch(dataDir: string, exe: string, env: Env, args: string[]) {
+  if (!env.APPIMAGE || !env.APPDIR || !basename(dirname(exe)).startsWith('appimage_extracted_')) return null
+  const tmp = join(dataDir, 'run', 'appimage-window')
+  if (dirname(dirname(env.APPDIR)) === tmp) return null
+
+  mkdirSync(tmp, { recursive: true, mode: 0o700 })
+  const dir = mkdtempSync(join(tmp, 'window-'))
+  const run = `trap 'rmdir -- "$0"' EXIT
+export DFS_APPIMAGE_TMPDIR="\${TMPDIR:-/tmp}"
+TMPDIR="$0" APPIMAGE_EXTRACT_AND_RUN=1 "$@"`
+  return { execPath: '/bin/sh', args: ['-c', run, dir, env.APPIMAGE, ...args] }
+}
+
 export const QUIT_FLAG = '--quit'
+export const RESTORE_WINDOW_FLAG = '--dfs-restore-window'
 
 export function isQuitRequest(argv: readonly string[]) {
   return argv.includes(QUIT_FLAG)

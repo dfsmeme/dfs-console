@@ -12,6 +12,7 @@ import {
   REF_DROPPED,
   VIEW_CLOSE,
   VIEW_COMPOSE,
+  VIEW_CREATE_PROJECT,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
   VIEW_PAGE_ACTIONS,
@@ -27,10 +28,10 @@ import {
 } from '@dfs/contracts'
 import { createModalStack } from '@dfs/ui/lib/host-modal'
 import { followHostLocale } from '@dfs/ui/lib/language'
+import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from '@dfs/ui/lib/view-layout'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
 import { refDropped } from './ref-drag'
-import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from './view-layout'
 
 export const embedded = window.parent !== window
 export const OPEN_TIMEOUT_MS = 10_000
@@ -142,6 +143,19 @@ function requestHost(request: ViewOpenRequest | ViewComposeRequest) {
       else resolve()
     })
     window.parent.postMessage(request, window.location.origin)
+  })
+}
+
+export function createProjectInHost(): Promise<{ id: string; name: string; dir: null } | null> {
+  const id = `assets-${nextRequest++}`
+  return new Promise((resolve, reject) => {
+    pending.set(id, (response) => {
+      if ('error' in response) reject(new Error(response.error.message))
+      else if ('projectId' in response.result && 'name' in response.result)
+        resolve({ id: response.result.projectId, name: response.result.name, dir: null })
+      else resolve(null)
+    })
+    window.parent.postMessage({ method: VIEW_CREATE_PROJECT, id, params: {} }, window.location.origin)
   })
 }
 

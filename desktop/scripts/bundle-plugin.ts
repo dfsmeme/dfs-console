@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { build, type Plugin } from 'esbuild'
+import { build, type Plugin, transform } from 'esbuild'
 
 export const SOURCE_DIR = 'server'
 
@@ -91,20 +91,28 @@ export async function bundlePlugin(
     if (done.has(source)) continue
     done.add(source)
     const outfile = outputOf(pluginDir, source)
-    await build({
-      absWorkingDir: pluginDir,
-      entryPoints: [source],
-      outfile: join(targetDir, relative(pluginDir, outfile)),
-      bundle: true,
+    const target = join(targetDir, relative(pluginDir, outfile))
+    const options = {
       platform: 'node',
       format: 'esm',
       target: 'node24',
       minifySyntax: true,
       legalComments: 'none',
+    } as const
+    await build({
+      ...options,
+      absWorkingDir: pluginDir,
+      entryPoints: [source],
+      outfile: target,
+      bundle: true,
       define,
       plugins: plugins(pluginDir, outfile, (worker) => pending.push(worker)),
       logLevel: 'warning',
     })
+    if (define.__DFS_RELEASE__ === 'true') {
+      const folded = await transform(readFileSync(target), { ...options, treeShaking: true })
+      writeFileSync(target, folded.code)
+    }
   }
   return [...done].map((source) => relative(pluginDir, outputOf(pluginDir, source)))
 }

@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  appImageWindowLaunch,
   busyLabel,
   editionOf,
   isQuitRequest,
@@ -18,6 +23,27 @@ it('并发启动只认本窗口发起的那次启动，接入已有服务不取�
   expect(ownedInstance('window', { launchId: 'cli', instanceId: 'A' })).toBeNull()
   expect(ownedInstance('window', { instanceId: 'A' })).toBeNull()
   expect(ownedInstance('window', { launchId: 'window', instanceId: 'B' })).toBe('B')
+})
+
+it.skipIf(process.platform !== 'linux')('AppImage 在交接单实例锁时重开，各自解包和清理', () => {
+  const data = mkdtempSync(join(tmpdir(), 'dfs window '))
+  const launch = (dir: string, image = process.execPath) =>
+    appImageWindowLaunch(data, `${dir}/dfs-console-bin`, { APPIMAGE: image, APPDIR: dir }, ['-p', 'process.env.TMPDIR'])
+  try {
+    const shared = '/tmp/appimage_extracted_abc'
+    const first = launch(shared)
+    const second = launch(shared)
+    if (!first || !second) throw new Error('没有从共用目录重开')
+    const run = (plan: typeof first) => execFileSync(plan.execPath, plan.args, { encoding: 'utf8' }).trim()
+    const dir = run(first)
+    expect(launch(join(dir, 'appimage_extracted_abc'))).toBeNull()
+    expect(run(second)).not.toBe(dir)
+    expect(readdirSync(join(data, 'run', 'appimage-window'))).toEqual([])
+    expect(launch('/tmp/.mount_dfs123')).toBeNull()
+    expect(launch('/opt/dfs-console', '')).toBeNull()
+  } finally {
+    rmSync(data, { recursive: true, force: true })
+  }
 })
 
 describe('serverLayout', () => {

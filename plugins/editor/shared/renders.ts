@@ -172,6 +172,14 @@ export interface RendersState {
   remote?: { machine: string; problem: string | null }
 }
 
+export function currentRender(record: Pick<RenderRecord, 'engine' | 'dir'>, target: RenderTarget | undefined) {
+  return !!target && target.engine === record.engine && target.dir === record.dir
+}
+
+export function latestRender(state: RendersState) {
+  return state.records.find((record) => currentRender(record, state.targets[0]))
+}
+
 export interface StartRenderRequest extends RenderTarget {
   composition: string
   name: string

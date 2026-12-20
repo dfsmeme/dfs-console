@@ -1,4 +1,3 @@
-import { batchTarget, type UploadSnapshot } from '@dfs/ui/lib/upload-center'
 import {
   ACTIVE_PREFIX,
   CHOICES_KEY,
@@ -17,28 +16,6 @@ export interface UploadChoice {
   batchId: string
   id: string
   selectionId?: string
-}
-
-export function threadChoices(snapshot: UploadSnapshot, threads: readonly string[]) {
-  const result = new Map<string, string>()
-  for (const batch of snapshot.batches) {
-    const target = batchTarget(batch)
-    if (target?.kind !== 'thread' || !target.selectionIds || !threads.includes(target.threadKey)) continue
-    for (const item of snapshot.items[batch.id] ?? []) {
-      const selectionId = target.selectionIds[item.ordinal]
-      if (selectionId && item.batchId === batch.id) result.set(`${batch.id}:${item.id}`, selectionId)
-    }
-  }
-  if (snapshot.held.length) {
-    const held = new Set(
-      snapshot.held
-        .filter(({ target }) => target.kind === 'thread' && threads.includes(target.threadKey))
-        .map(({ id }) => id),
-    )
-    for (const item of Object.values(snapshot.local))
-      if (item.selectionId && held.has(item.batchId)) result.set(`${item.batchId}:${item.id}`, item.selectionId)
-  }
-  return result
 }
 
 type Removal = {
@@ -268,7 +245,7 @@ export class ThreadSelection {
     }
   }
 
-  registering(project: string | null, thread: string, known: string[]) {
+  registering(project: string | null, thread: string, known: Iterable<string>) {
     const registration = { project, thread, known: new Set(known) }
     this.#registering.add(registration)
     this.#changed()

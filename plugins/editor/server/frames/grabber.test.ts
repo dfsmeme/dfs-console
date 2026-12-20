@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { FrameGrabber, type FrameWorker, missingDependenciesMessage, WorkerError } from './grabber.ts'
 import type { StillsRequest, WorkerFailure, WorkerRequest, WorkerResults } from './protocol.ts'
 
@@ -57,7 +57,7 @@ let missing: string[]
 let maxImageSide: number
 
 function grabber(options: { idleMs?: number } = {}) {
-  return new FrameGrabber({
+  const frames = new FrameGrabber({
     layout: { remotionDir: '/work/video/remotion', entryFile: '/work/video/remotion/src/index.ts', publicDir: '/p' },
     cacheDir,
     missingDependencies: () => missing,
@@ -71,6 +71,8 @@ function grabber(options: { idleMs?: number } = {}) {
     },
     ...options,
   })
+  onTestFinished(() => frames.close())
+  return frames
 }
 
 function kinds(worker: FakeWorker | undefined) {
@@ -90,13 +92,12 @@ afterEach(() => rmSync(cacheDir, { recursive: true, force: true }))
 describe('截帧前打包', () => {
   it('第一次截帧先打包到缓存目录，打包结果放在剪辑插件的缓存里', async () => {
     const frames = grabber()
-    const result = await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    const result = await frame(frames, 0)
     expect(result.ok).toBe(true)
     expect(kinds(workers[0])).toEqual(['bundle', 'stills'])
     const bundle = workers[0]?.requests[0]
     expect(bundle?.kind === 'bundle' && bundle.outDir).toBe(path.join(cacheDir, 'frames', 'bundle'))
     expect(bundle?.kind === 'bundle' && bundle.webpackCacheDir).toBe(path.join(cacheDir, 'frames', 'webpack'))
-    await frames.close()
   })
 
   it('打包时把量化检查的脚本放在入口前面；检查和截帧共用一个进程、一份打包', async () => {
@@ -117,10 +118,9 @@ describe('截帧前打包', () => {
       audio: null,
     }
     expect(await frames.checkRender(render, 1000)).toMatchObject({ ok: true, probed: true })
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     expect(kinds(workers[0])).toEqual(['bundle', 'check-spans', 'check-render', 'stills'])
     expect(workers[0]?.requests[2]).toMatchObject({ kind: 'check-render', ...render })
-    await frames.close()
   })
 
   it('换了检查脚本的版本时，以前的打包结果不再用', async () => {
@@ -128,37 +128,35 @@ describe('截帧前打包', () => {
     writeFileSync(path.join(cacheDir, 'frames', 'bundle', 'index.html'), '<html>')
     writeFileSync(path.join(cacheDir, 'frames', 'bundle.json'), JSON.stringify({ fingerprint: 'v1' }))
     const frames = grabber()
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     expect(kinds(workers[0])).toEqual(['bundle', 'stills'])
-    await frames.close()
   })
 
   it('源文件没变就不重打包，变了下一次截帧前重打', async () => {
     const frames = grabber()
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     await frames.compositions()
     fingerprint = 'v2'
     await frames.grab({ composition: 'Main', targets: [{ frame: 1 }] })
     expect(kinds(workers[0])).toEqual(['bundle', 'stills', 'compositions', 'bundle', 'stills'])
-    await frames.close()
   })
 
   it('先打包（打开选择时）：之后截帧不用再打；打包失败不抛出', async () => {
     const frames = grabber()
     await frames.warm()
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     expect(kinds(workers[0])).toEqual(['bundle', 'stills'])
     missing = ['remotion']
     await expect(frames.warm()).resolves.toBeUndefined()
-    await frames.close()
   })
 
   it('重启后认得上次的打包结果', async () => {
-    await grabber().grab({ composition: null, targets: [{ frame: 0 }] })
+    const first = grabber()
+    await frame(first, 0)
+    await first.close()
     const again = grabber()
-    await again.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(again, 0)
     expect(kinds(workers[1])).toEqual(['stills'])
-    await again.close()
   })
 
   it('打包失败时返回编译错误，下一次照样重试', async () => {
@@ -168,20 +166,19 @@ describe('截帧前打包', () => {
       message: '项目代码打包失败',
       problems: [{ file: 'src/Root.tsx', line: 3, column: 1, message: 'Unexpected "<"' }],
     }
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     fingerprint = 'v2'
     const worker = workers[0] as FakeWorker
     worker.bundleFailure = failure
-    expect(await frames.grab({ composition: null, targets: [{ frame: 0 }] })).toEqual({ ok: false, failure })
+    expect(await frame(frames, 0)).toEqual({ ok: false, failure })
     worker.bundleFailure = null
-    expect((await frames.grab({ composition: null, targets: [{ frame: 0 }] })).ok).toBe(true)
+    expect((await frame(frames, 0)).ok).toBe(true)
     expect(kinds(worker)).toEqual(['bundle', 'stills', 'bundle', 'bundle', 'stills'])
-    await frames.close()
   })
 
   it('项目没装依赖时不起进程，直接说明', async () => {
     missing = ['@remotion/cli', 'remotion']
-    const result = await grabber().grab({ composition: null, targets: [{ frame: 0 }] })
+    const result = await frame(grabber(), 0)
     expect(result).toEqual({
       ok: false,
       failure: { kind: 'dependencies', message: missingDependenciesMessage(['@remotion/cli', 'remotion']) },
@@ -200,7 +197,6 @@ describe('截帧', () => {
     expect(stills?.kind === 'stills' && [stills.maxSide, stills.frameTimeoutMs, stills.targets.length]).toEqual([
       960, 30_000, 3,
     ])
-    await frames.close()
   })
 
   it('长边按截帧那一刻的设置，不用重新打包', async () => {
@@ -211,38 +207,33 @@ describe('截帧', () => {
     const sides = workers[0]?.requests.flatMap((request) => (request.kind === 'stills' ? [request.maxSide] : []))
     expect(sides).toEqual([960, 1600])
     expect(kinds(workers[0])?.filter((kind) => kind === 'bundle')).toHaveLength(1)
-    await frames.close()
   })
 
-  it('截帧进程的临时目录在缓存目录里（不用 /tmp），每起一个进程先清空', async () => {
+  it('截帧进程退出后重新启动，清空缓存下的临时目录并复用打包结果', async () => {
     const frames = grabber()
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     const tempDir = path.join(cacheDir, 'frames', 'tmp')
     expect(workers[0]?.tempDir).toBe(tempDir)
     expect(existsSync(tempDir)).toBe(true)
     writeFileSync(path.join(tempDir, 'left-over.mov'), 'x')
     ;(workers[0] as FakeWorker).alive = false
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
+    expect(workers).toHaveLength(2)
     expect(workers[1]?.tempDir).toBe(tempDir)
     expect(readdirSync(tempDir)).toEqual([])
-    await frames.close()
-  })
-
-  it('进程死了下一次重新起一个', async () => {
-    const frames = grabber()
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
-    ;(workers[0] as FakeWorker).alive = false
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
-    expect(workers).toHaveLength(2)
-    await frames.close()
+    expect(kinds(workers[1])).toEqual(['stills'])
   })
 
   it('空闲一段时间后关掉进程（连同浏览器）', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     const frames = grabber({ idleMs: 20 })
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
-    await new Promise((resolve) => setTimeout(resolve, 80))
+    await frame(frames, 0)
+    await vi.advanceTimersByTimeAsync(20)
     expect(workers[0]?.closed).toBe(true)
-    await frames.grab({ composition: null, targets: [{ frame: 0 }] })
+    await frame(frames, 0)
     expect(workers).toHaveLength(2)
     await frames.close()
     expect(workers[1]?.closed).toBe(true)
@@ -250,14 +241,9 @@ describe('截帧', () => {
 
   it('同一时间只跑一个请求', async () => {
     const frames = grabber()
-    const results = await Promise.all([
-      frames.grab({ composition: null, targets: [{ frame: 0 }] }),
-      frames.compositions(),
-      frames.grab({ composition: null, targets: [{ frame: 1 }] }),
-    ])
+    const results = await Promise.all([frame(frames, 0), frames.compositions(), frame(frames, 1)])
     expect(results.every((result) => result.ok)).toBe(true)
     expect(kinds(workers[0])).toEqual(['bundle', 'stills', 'compositions', 'stills'])
-    await frames.close()
   })
 })
 
@@ -273,7 +259,6 @@ describe('点选优先', () => {
       request.kind === 'stills' ? request.targets.map((target) => ('frame' in target ? target.frame : -1)) : [],
     )
     expect(order).toEqual([1, 2, 5, 3, 4])
-    await frames.close()
   })
 
   it('助手截帧按请求里的长边渲染', async () => {
@@ -281,7 +266,6 @@ describe('点选优先', () => {
     await frames.grab({ composition: null, targets: [{ frame: 0 }], maxSide: 480 })
     const stills = workers[0]?.requests.find((request) => request.kind === 'stills')
     expect(stills?.kind === 'stills' && stills.maxSide).toBe(480)
-    await frames.close()
   })
 })
 

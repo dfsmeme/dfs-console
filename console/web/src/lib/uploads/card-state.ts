@@ -1,6 +1,6 @@
 import type { UploadSession } from '@dfs/contracts'
 import { batchTarget, type LocalItem, type UploadSnapshot } from '@dfs/ui/lib/upload-center'
-import { threadBatchIds, threadItems } from './center'
+import type { threadUploads } from './center'
 import type { UploadChoice } from './thread-selection'
 
 export type UploadStatus =
@@ -75,17 +75,12 @@ export function statusOf(
 }
 
 export function uploadDrafts(
-  snapshot: UploadSnapshot,
-  threadKeys: readonly string[],
+  { snapshot, batches, items: sessions }: ReturnType<typeof threadUploads>,
   attachmentState: (id: string, batchId: string | null) => 'pending' | 'failed' | 'finished' = () => 'pending',
   include: (batchId: string | null, id: string) => boolean = () => true,
 ): UploadDraft[] {
-  const batches = new Set(threadBatchIds(snapshot, threadKeys))
-  const items = new Map(
-    threadItems(snapshot, threadKeys)
-      .filter((item) => include(item.batchId, item.id))
-      .map((item) => [item.id, item]),
-  )
+  const items = new Map<string, UploadSession>()
+  for (const item of sessions) if (include(item.batchId, item.id)) items.set(item.id, item)
   const drafts = new Map<string, Omit<UploadDraft, 'resumable'>>()
   for (const local of Object.values(snapshot.local)) {
     if (!batches.has(local.batchId) || !include(local.batchId, local.id)) continue

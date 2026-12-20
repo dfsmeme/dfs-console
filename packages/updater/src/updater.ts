@@ -130,26 +130,25 @@ export class Updater {
     this.#skip = options.skip ?? null
     this.#record = options.store ? readRecord(options.store, this.#now()) : { ...EMPTY_RECORD }
     const known = this.#record.release
-    const newer = known ? options.source.newer(known.version, options.current) : false
-    if (!newer) this.#record.release = null
+    if (known && !options.source.newer(known.version, options.current)) this.#record.release = null
+    const release = this.#record.release
+    const confirm = this.#confirm()
     this.#state = {
       current: options.current,
       mode: options.mode,
-      confirm: null,
+      confirm,
       outcome: options.outcome ?? null,
       platform: options.platform,
       install: options.install,
-      status: newer ? 'available' : this.#record.lastSuccessAt ? 'none' : 'idle',
-      check: this.#checkState(),
-      release: newer && known ? releaseInfo(known) : null,
+      status: release ? 'available' : this.#record.lastSuccessAt ? 'none' : 'idle',
+      check: this.#checkState(confirm),
+      release: release ? releaseInfo(release) : null,
       progress: null,
       error: null,
       retry: false,
       onQuit: false,
       maintenance: null,
     }
-    this.#state.confirm = this.#confirm()
-    this.#state.check = this.#checkState()
   }
 
   get state() {
@@ -183,7 +182,7 @@ export class Updater {
 
   skip(version: string | null) {
     this.#skip = version
-    this.#set({})
+    this.#set()
   }
 
   installsOnQuit() {
@@ -243,7 +242,7 @@ export class Updater {
     if (this.#started) return
     this.#started = true
     this.#record.nextCheckAt = startupCheckAt(this.#record, this.#now(), this.#random)
-    this.#set({ check: this.#checkState() })
+    this.#set()
     const known = this.#record.release
     if (known && this.#fetches()) {
       this.#running = new Promise<void>((resolveWait) => setTimeout(resolveWait, FIRST_CHECK_DELAY_MS))
@@ -276,11 +275,10 @@ export class Updater {
     })
   }
 
-  #checkState(): UpdateState['check'] {
+  #checkState(confirm: UpdateConfirm | null): UpdateState['check'] {
     const now = this.#now()
     const record = this.#record
     const attention = attentionOf(record, now)
-    const confirm = this.#state?.confirm ?? null
     return {
       lastSuccessAt: record.lastSuccessAt,
       lastAttemptAt: record.lastAttemptAt,
@@ -295,8 +293,9 @@ export class Updater {
     }
   }
 
-  #set(patch: Partial<UpdateState>) {
+  #set(patch: Partial<Omit<UpdateState, 'check' | 'onQuit'>> = {}) {
     this.#state = { ...this.#state, ...patch }
+    this.#state.check = this.#checkState(this.#state.confirm)
     this.#state.onQuit = this.installsOnQuit()
     this.#options.onChange(this.#state)
   }
@@ -337,13 +336,13 @@ export class Updater {
       if (this.#state.status === 'available' && this.#state.mode === 'check') return this.#startFetch(known, true)
     }
     if (blocked(record, now)) {
-      this.#set({ check: this.#checkState() })
+      this.#set()
       if (!options.manual) this.#arm()
       return Promise.resolve()
     }
     if (options.manual) {
       if (reusable(record, now)) {
-        this.#set({ check: this.#checkState() })
+        this.#set()
         return Promise.resolve()
       }
     } else if (record.nextCheckAt !== null && now < record.nextCheckAt) {
@@ -353,7 +352,7 @@ export class Updater {
     if (this.#state.status === 'ready' && known?.version !== this.#skip) {
       record.nextCheckAt = afterSuccessAt(now, this.#random)
       this.#save()
-      this.#set({ check: this.#checkState() })
+      this.#set()
       this.#arm()
       return Promise.resolve()
     }
@@ -371,7 +370,7 @@ export class Updater {
     record.lastAttemptAt = started
     record.firstCheckAt ??= started
     this.#save()
-    this.#set({ status: 'checking', check: this.#checkState() })
+    this.#set({ status: 'checking' })
     let release: StoredRelease
     try {
       const options = this.#options
@@ -398,7 +397,7 @@ export class Updater {
         record.nextCheckAt = Math.max(record.nextCheckAt, record.blockedUntil)
       }
       this.#save()
-      this.#set({ status: before === 'checking' ? 'idle' : before, check: this.#checkState() })
+      this.#set({ status: before === 'checking' ? 'idle' : before })
       return
     }
     const now = this.#now()
@@ -407,18 +406,17 @@ export class Updater {
     record.failure = null
     record.blockedUntil = null
     record.nextCheckAt = afterSuccessAt(now, this.#random)
-    const newer = this.#options.source.newer(release.version, this.#options.current)
-    record.release = newer ? release : null
+    record.release = this.#options.source.newer(release.version, this.#options.current) ? release : null
     this.#save()
-    if (!newer) {
-      if (this.#options.install === 'restart') clearDownloads(this.#options.dir)
-      this.#set({ status: 'none', release: null, error: null, confirm: null })
-      this.#set({ check: this.#checkState() })
-      return
-    }
-    this.#set({ status: 'available', release: releaseInfo(release), error: null, confirm: this.#confirm() })
-    this.#set({ check: this.#checkState() })
-    if (this.#fetches()) await this.#fetchPackage(release)
+    if (!record.release && this.#options.install === 'restart') clearDownloads(this.#options.dir)
+    this.#set({
+      status: record.release ? 'available' : 'none',
+      release: record.release ? releaseInfo(record.release) : null,
+      error: null,
+      retry: false,
+      confirm: this.#confirm(),
+    })
+    if (record.release && this.#fetches()) await this.#fetchPackage(record.release)
   }
 
   #scheduleRetry(release: StoredRelease) {

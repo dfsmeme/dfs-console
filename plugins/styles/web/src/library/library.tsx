@@ -2,25 +2,30 @@ import { ErrorText } from '@dfs/ui/components/error-text'
 import { LibraryFrame, useLibraryLayout } from '@dfs/ui/components/library-frame'
 import { SelectionBar, SelectionPanel } from '@dfs/ui/components/selection-panel'
 import { Button } from '@dfs/ui/components/ui/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
+import { allFavorite, useOrganize } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useMediaQuery } from '@dfs/ui/lib/media-query'
 import { allPicked, type PickKeys, useMultiSelect } from '@dfs/ui/lib/multi-select'
 import { overlayOpen, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { readStored, writeStored } from '@dfs/ui/lib/stored'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
-import { ListFilter, Palette, Plus, Sparkles, SquareCheck, Upload, X } from 'lucide-react'
+import { ChevronDown, ListFilter, Palette, Plus, Sparkles, SquareCheck, Upload, X } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NewEffectDialog } from '@/effects/new-dialog'
-import { closeInHost, embedded, type PageActionInput, usePageActions } from '@/lib/host'
+import { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection } from '@/lib/api'
+import { closeInHost, embedded, type PageActionInput, useHostModal, usePageActions } from '@/lib/host'
 import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { CAN_REFER, PICKING, referInChat } from '@/lib/refer'
 import { type ListShow, type ListState, navigate, opensAsPage, updateList } from '@/lib/view-state'
 import { itemDetailCopy } from '../copy/library/item-detail'
 import { libraryCopy } from '../copy/library/library'
+import { organizeCopy } from '../copy/library/organize'
 import { AreaFailure, AreaNone, AreaWait } from './area'
 import { CompareDialog, type ComparePair, comparePair, type StyleShelfItem } from './compare-dialog'
 import { DeleteItemsDialog } from './delete-items-dialog'
@@ -36,7 +41,6 @@ import { ITEM_MENU_ATTR, ShelfCards } from './shelf-cards'
 import { ShelfVisual } from './shelf-visual'
 import { SearchBox, SortMenu } from './toolbar'
 import { useLibrary } from './use-library'
-import { allFavorite, useOrganize } from './use-organize'
 import { useProjectStyle } from './use-project-style'
 import { unansweredText, useUses } from './use-uses'
 
@@ -142,8 +146,10 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
     areaRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(shownId)}"]`)?.focus({ preventScroll: true })
   }, [hidden, shownId])
 
-  const organize = useOrganize({
-    library,
+  const organize = useOrganize<ShelfItem>({
+    api: { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection },
+    copy: useCopy(organizeCopy),
+    collections: library?.collections ?? [],
     onMarked: (items) => {
       mark(items)
       multi.refresh(items)
@@ -152,6 +158,7 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
       if (state.collection === id) toPlace('styles', null)
     },
   })
+  useHostModal(organize.open, organize.close)
   const collectionGone =
     !hidden &&
     library !== null &&
@@ -186,6 +193,7 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
   }
   const compare = styles.length > 1 ? (items: readonly ShelfItem[]) => setComparing(comparePair(styles, items)) : null
 
+  const narrow = useMediaQuery('(width < 40rem)')
   const making = makingIn(state)
   const makeStyle = () => void navigate({ page: 'new' })
   const empty = library !== null && !sections.length
@@ -201,22 +209,44 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
           {copy.import}
         </Button>
       )}
-      {what === 'styles' ? null : (
-        <Button
-          size={size}
-          variant={what === 'both' ? 'outline' : 'default'}
-          onClick={() => setCreating(true)}
-          data-new-effect-button
-        >
-          {what === 'both' ? <Sparkles /> : <Plus />}
-          {copy.newEffect}
-        </Button>
-      )}
-      {what === 'effects' ? null : (
-        <Button size={size} onClick={makeStyle} data-new-style>
-          <Plus />
-          {copy.newStyle}
-        </Button>
+      {what === 'both' && narrow ? (
+        <Menu>
+          <MenuTrigger render={<Button size={size} />}>
+            <Plus />
+            {copy.create}
+            <ChevronDown />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={makeStyle} data-new-style>
+              <Palette />
+              {copy.newStyle}
+            </MenuItem>
+            <MenuItem onClick={() => setCreating(true)} data-new-effect-button>
+              <Sparkles />
+              {copy.newEffect}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : (
+        <>
+          {what === 'styles' ? null : (
+            <Button
+              size={size}
+              variant={what === 'both' ? 'outline' : 'default'}
+              onClick={() => setCreating(true)}
+              data-new-effect-button
+            >
+              {what === 'both' ? <Sparkles /> : <Plus />}
+              {copy.newEffect}
+            </Button>
+          )}
+          {what === 'effects' ? null : (
+            <Button size={size} onClick={makeStyle} data-new-style>
+              <Plus />
+              {copy.newStyle}
+            </Button>
+          )}
+        </>
       )}
     </>
   )
@@ -326,7 +356,7 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
         </Button>
       )}
       <div className="min-w-0 max-w-72 flex-1">
-        <SearchBox value={state.query} onChange={(query) => updateList({ query })} />
+        <SearchBox compact={barWidth < 520} value={state.query} onChange={(query) => updateList({ query })} />
       </div>
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
         <SortMenu
@@ -445,7 +475,7 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
       {HOST_BAR ? (
         <h1 className="sr-only">{copy.title}</h1>
       ) : (
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4" data-view-bar>
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4 max-sm:h-12" data-view-bar>
           <Palette className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <h1 className="m-0 min-w-0 flex-1 truncate font-medium text-sm leading-5">{copy.title}</h1>
           {library && !noneOf ? (

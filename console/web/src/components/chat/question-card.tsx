@@ -11,6 +11,7 @@ import { Check, CircleHelp, CircleSlash, MessageSquareText } from 'lucide-react'
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import { ChatAccessContext } from '@/lib/chat-access'
 import {
+  type AnswerSheet,
   answeredCount,
   answerSummary,
   draftAnswers,
@@ -20,14 +21,13 @@ import {
   pickOption,
   pickOther,
   type QuestionDraft,
+  retainAnswers,
   shownPreview,
 } from '@/lib/question-draft'
-import type { TimelineEntry } from '@/lib/thread-state'
+import type { ApprovalEntry } from '@/lib/thread-state'
 import type { ApprovalDecision, Question, QuestionAnswer } from '../../../../shared/api'
 import { questionCardCopy } from '../../copy/components/chat/question-card'
 import { useCopy } from '../../lib/language'
-
-type ApprovalEntry = Extract<TimelineEntry, { kind: 'approval' }>
 
 export type RespondHandler = (approvalId: string, decision: ApprovalDecision, answers?: QuestionAnswer[]) => void
 
@@ -254,31 +254,30 @@ function QuestionTabs({
   )
 }
 
-interface AnswerSheet {
-  drafts: QuestionDraft[]
-  current: number
-}
 const QuestionContext = createContext<{
   sheets: Map<string, AnswerSheet>
   save: (id: string, sheet: AnswerSheet) => void
 } | null>(null)
-export function QuestionScope({ pending, children }: { pending: TimelineEntry[]; children: ReactNode }) {
+export function QuestionScope({
+  pending,
+  children,
+}: {
+  pending: readonly { approvalId: string }[] | null
+  children: ReactNode
+}) {
   const [sheets, setSheets] = useState(() => new Map<string, AnswerSheet>())
   useEffect(() => {
-    const keep = new Set(pending.map((entry) => entry.key))
-    if ([...sheets.keys()].some((id) => !keep.has(id))) setSheets(new Map([...sheets].filter(([id]) => keep.has(id))))
-  }, [pending, sheets])
+    setSheets((before) => retainAnswers(before, pending))
+  }, [pending])
   const save = (id: string, sheet: AnswerSheet) => setSheets((before) => new Map(before).set(id, sheet))
   return <QuestionContext.Provider value={{ sheets, save }}>{children}</QuestionContext.Provider>
 }
 
 export function PendingQuestion({
-  independent = false,
   entry,
   responding,
   onRespond,
 }: {
-  independent?: boolean
   entry: ApprovalEntry
   responding: boolean
   onRespond: RespondHandler
@@ -287,11 +286,9 @@ export function PendingQuestion({
 
   const questions = questionsOf(entry)
   const { paused } = useContext(ChatAccessContext)
-  const shared = useContext(QuestionContext)
-  const scope = independent ? null : shared
-  const [local, setLocal] = useState(() => ({ drafts: emptyDrafts(questions), current: 0 }))
-  const { drafts, current } = scope?.sheets.get(entry.key) ?? local
-  const save = (sheet: AnswerSheet) => (scope ? scope.save(entry.key, sheet) : setLocal(sheet))
+  const scope = useContext(QuestionContext)
+  const { drafts, current } = scope?.sheets.get(entry.approvalId) ?? { drafts: emptyDrafts(questions), current: 0 }
+  const save = (sheet: AnswerSheet) => scope?.save(entry.approvalId, sheet)
   const setCurrent = (current: number) => save({ current, drafts })
   const question = questions[current]
   const draft = drafts[current]
@@ -318,7 +315,10 @@ export function PendingQuestion({
           </span>
         ) : null}
       </AlertTitle>
-      <AlertDescription className="mt-1 min-w-0 gap-1.5 text-xs wrap-anywhere [word-break:normal]">
+      <AlertDescription
+        data-approval-actions
+        className="chat-approval-actions mt-1 min-w-0 gap-1.5 text-xs wrap-anywhere [word-break:normal]"
+      >
         {questions.length > 1 ? (
           <QuestionTabs questions={questions} drafts={drafts} current={current} onSelect={setCurrent} />
         ) : null}
@@ -327,7 +327,7 @@ export function PendingQuestion({
         ) : (
           <p>{copy.empty}</p>
         )}
-        <div className="flex flex-wrap items-center gap-2 pt-0.5" data-approval-actions>
+        <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {current > 0 ? (
             <Button variant="ghost" size="sm" onClick={() => setCurrent(current - 1)}>
               {copy.previous}

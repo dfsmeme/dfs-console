@@ -52,9 +52,9 @@ export function pluginIdsOf(repoDir: string) {
   return readdirSync(join(repoDir, 'plugins')).filter((id) => existsSync(join(repoDir, 'plugins', id, 'manifest.json')))
 }
 
-export function buildConsoleAndPlugins(repoDir: string, edition: Edition) {
+export function buildConsoleAndPlugins(repoDir: string, edition: Edition | 'main') {
   const release = edition === 'release'
-  run(repoDir, 'pnpm', ['--filter', '@dfs/console', release ? 'build:release' : 'build:personal'], repoDir)
+  run(repoDir, 'pnpm', ['--filter', '@dfs/console', `build:${edition}`], repoDir)
   for (const id of pluginIdsOf(repoDir)) {
     const pkg = readJson<{ name: string; scripts?: Record<string, string> }>(
       join(repoDir, 'plugins', id, 'package.json'),
@@ -62,6 +62,27 @@ export function buildConsoleAndPlugins(repoDir: string, edition: Edition) {
     const script = release && pkg.scripts?.['build:release'] ? 'build:release' : 'build'
     run(repoDir, 'pnpm', ['--filter', pkg.name, script], repoDir)
   }
+}
+
+export function stageEditorPreview(source: string, target: string, edition: Edition) {
+  const preview = join(target, 'dist/remotion')
+  if (edition === 'release') {
+    if (existsSync(preview)) throw new Error('发布版里还有 Remotion 预览，请重新构建')
+    return
+  }
+  if (!existsSync(join(preview, 'index.html'))) throw new Error('缺少 Remotion 预览，请重新构建')
+  for (const file of [
+    'web/index.html',
+    'web/src/pick/jsx-dev-runtime.ts',
+    'web/src/pick/sources.ts',
+    'web/src/remotion/check-compositions.tsx',
+    'web/src/remotion/composition-registry.tsx',
+    'web/src/remotion/internals.ts',
+    'web/sw/main.ts',
+    'web/sw/serve.ts',
+    'shared/local-cache.ts',
+  ])
+    cpSync(join(source, file), join(target, file))
 }
 
 interface StageOptions {
@@ -85,13 +106,18 @@ export async function stageServerDir(options: StageOptions) {
   const missing = missingServiceEntries(serverDir, edition)
   if (missing.length) throw new Error(`工作台缺少有效的入口文件 ${missing.join('、')}，请重新构建`)
   for (const name of ['contracts', 'ui', 'plugin-server', 'updater']) {
-    copyProject(join(repoDir, 'packages', name), join(serverDir, 'packages', name), () => true)
+    copyProject(
+      join(repoDir, 'packages', name),
+      join(serverDir, 'packages', name),
+      (file) => name !== 'plugin-server' || basename(file) !== 'engine-scaffold.ts',
+    )
   }
 
   for (const id of pluginIds) {
     const source = join(repoDir, 'plugins', id)
     const target = join(serverDir, 'plugins', id)
     copyProject(source, target, pluginRuntimeFile)
+    if (id === 'editor') stageEditorPreview(source, target, edition)
     const manifestFile = join(target, 'manifest.json')
     const manifest = readJson<{ command: string[] }>(manifestFile)
     const entry = commandEntry(manifest.command)

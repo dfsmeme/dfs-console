@@ -8,6 +8,10 @@ export const RECENT_MIN_ROWS = 15
 export interface ThreadNode {
   thread: ThreadSummary
   children: ThreadNode[]
+  descendantCount: number
+  containsCurrent: boolean
+  attention: AttentionKind | null
+  collapsedAttention: AttentionKind | null
 }
 
 export interface ListedDraft {
@@ -38,32 +42,33 @@ function byCreation(a: ThreadSummary, b: ThreadSummary) {
   return a.createdAt - b.createdAt
 }
 
-export function threadTree(threads: readonly ThreadSummary[]): ThreadNode[] {
+function threadTree(threads: readonly ThreadSummary[], now: number, current: string | null) {
   const listed = new Set(threads.map((thread) => thread.id))
+  const roots: ThreadSummary[] = []
   const children = new Map<string, ThreadSummary[]>()
   for (const thread of threads) {
-    if (!thread.parentId || !listed.has(thread.parentId)) continue
-    children.set(thread.parentId, [...(children.get(thread.parentId) ?? []), thread])
+    if (!thread.parentId || !listed.has(thread.parentId)) roots.push(thread)
+    else {
+      const siblings = children.get(thread.parentId)
+      if (siblings) siblings.push(thread)
+      else children.set(thread.parentId, [thread])
+    }
   }
-  const node = (thread: ThreadSummary): ThreadNode => ({
-    thread,
-    children: [...(children.get(thread.id) ?? [])].sort(byCreation).map(node),
-  })
-  return threads.filter((thread) => !thread.parentId || !listed.has(thread.parentId)).map(node)
-}
-
-export function descendantsOf(node: ThreadNode): ThreadSummary[] {
-  return node.children.flatMap((child) => [child.thread, ...descendantsOf(child)])
-}
-
-export function nodeAttention(node: ThreadNode, now: number, open = false): AttentionKind | null {
-  const own = threadAttention(node.thread, now)
-  if (open) return own
-  return mostUrgent([own, ...descendantsOf(node).map((child) => threadAttention(child, now))])
-}
-
-function holds(node: ThreadNode, id: string | null) {
-  return id !== null && (node.thread.id === id || descendantsOf(node).some((child) => child.id === id))
+  const node = (thread: ThreadSummary): ThreadNode => {
+    const nested = children.get(thread.id)?.sort(byCreation).map(node) ?? []
+    const attention = threadAttention(thread, now)
+    return {
+      thread,
+      children: nested,
+      descendantCount: nested.reduce((count, child) => count + 1 + child.descendantCount, 0),
+      containsCurrent: thread.id === current || nested.some((child) => child.containsCurrent),
+      attention,
+      collapsedAttention: nested.length
+        ? mostUrgent([attention, ...nested.map((child) => child.collapsedAttention)])
+        : attention,
+    }
+  }
+  return roots.map(node)
 }
 
 export function threadListModel(input: ThreadListInput): ThreadListModel {
@@ -72,7 +77,7 @@ export function threadListModel(input: ThreadListInput): ThreadListModel {
   const acted = input.actedOf ?? ((thread: ThreadSummary) => thread.actedAt)
   const inScope = input.threads.filter((thread) => filter === null || thread.projectId === filter)
   const live = inScope.filter((thread) => !thread.archived)
-  const nodes = threadTree(live)
+  const nodes = threadTree(live, input.now, current)
   const pinned = nodes
     .filter((node) => node.thread.pinned)
     .sort((a, b) => (b.thread.pinnedAt ?? 0) - (a.thread.pinnedAt ?? 0) || acted(b.thread) - acted(a.thread))
@@ -83,7 +88,7 @@ export function threadListModel(input: ThreadListInput): ThreadListModel {
   const recent: ThreadNode[] = []
   const older: ThreadNode[] = []
   for (const node of rest) {
-    const kept = acted(node.thread) >= cutoff || holds(node, current) || nodeAttention(node, input.now) !== null
+    const kept = acted(node.thread) >= cutoff || node.containsCurrent || node.collapsedAttention !== null
     ;(kept ? recent : older).push(node)
   }
   while (recent.length < RECENT_MIN_ROWS && older.length) {
@@ -106,8 +111,7 @@ export type ThreadScope = 'all' | 'pinned' | 'archivedOnly'
 export function scopeThreads(model: ThreadListModel, scope: ThreadScope, query: string): ThreadListModel {
   const keyword = query.trim().toLowerCase()
   const matches = (text: string) => text.toLowerCase().includes(keyword)
-  const nodeMatches = (node: ThreadNode) =>
-    matches(node.thread.title) || descendantsOf(node).some((t) => matches(t.title))
+  const nodeMatches = (node: ThreadNode): boolean => matches(node.thread.title) || node.children.some(nodeMatches)
   const all = scope === 'all'
   return {
     pinned: scope !== 'archivedOnly' ? model.pinned.filter(nodeMatches) : [],

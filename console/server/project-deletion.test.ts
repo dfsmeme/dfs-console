@@ -5,7 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, DeleteProjectResponse, ProjectDeletePreviewResponse, ThreadSummary } from '../shared/api.ts'
 import { CONSOLE_EVENTS_PATH } from '../shared/event-stream.ts'
 import { busyReason, projectGoneMessage } from '../shared/thread-actions.ts'
-import { CONFIRM_MISMATCH, DIR_GONE, dirDeleteProblem, measureDir, NOTHING_TO_RETRY } from './project-deletion.ts'
+import {
+  CONFIRM_MISMATCH,
+  DIR_GONE,
+  dirDeleteProblem,
+  measureDir,
+  NOTHING_TO_RETRY,
+  ProjectDeletion,
+} from './project-deletion.ts'
 import { PROJECT_FILE } from './projects.ts'
 import {
   echoGlobalPlugin,
@@ -30,7 +37,7 @@ let cookie: string
 let repo: string
 let projectId: string
 let pluginData: ReturnType<typeof tempDir>
-const ECHO_ENV = ['ECHO_DELETE_FAIL', 'ECHO_DELETE_BLOCKED', 'ECHO_DELETE_KEEP']
+const ECHO_ENV = ['ECHO_DELETE_FAIL', 'ECHO_DELETE_BLOCKED', 'ECHO_APPLY_BLOCKED', 'ECHO_DELETE_KEEP']
 
 beforeEach(async () => {
   provider = new FakeProvider()
@@ -194,6 +201,64 @@ describe('delete', () => {
     expect(c.projects.list()).toHaveLength(1)
   })
 
+  it('预检后执行被拒绝时保留项目和文件，解除后可重新删除', async () => {
+    process.env.ECHO_APPLY_BLOCKED = '原件已重连'
+    expect((await remove()).body).toEqual({ ok: false, error: '原件已重连', busy: [] })
+    expect(c.projects.list().map((project) => project.id)).toEqual([projectId])
+    expect(readFileSync(join(repo, 'remotion/src/C1.tsx'), 'utf8')).toContain('size = 1')
+    expect(await echoGlobalLog('events')).toEqual([])
+    delete process.env.ECHO_APPLY_BLOCKED
+    await c.host.restart(null, 'echo-global')
+    await c.host.restart(projectId, 'echo')
+    expect((await remove()).body).toEqual({ ok: true, failures: [] })
+    expect(existsSync(repo)).toBe(false)
+  })
+
+  it('准备后原件重连，最后核对不通过时保留项目、对话和清单，可重新确认', async () => {
+    const thread = await idleThread('保留的会话')
+    const manifest = join(repo, '.dfs/assets.json')
+    writeText(manifest, '{"assets":[]}')
+    let ready = false
+    let reconnect = true
+    let cleaned = false
+    const deletion = new ProjectDeletion({
+      projects: c.projects,
+      conversations: c.conversations,
+      host: c.host,
+      home: c.root,
+      guarded: () => [],
+      roots: () => [],
+      publish: () => {},
+      plugins: {
+        ask: async (target, action) => {
+          if (action === 'apply') {
+            if (target.prepareOnly) ready = true
+            else cleaned = true
+          }
+          const blocked = action === 'check' && ready && reconnect ? '原件重连' : null
+          return [
+            {
+              plugin: 'assets',
+              name: '素材',
+              global: true,
+              error: null,
+              report: { blocked, deletes: [], keeps: [], failures: [] },
+            },
+          ]
+        },
+      },
+    })
+    expect(await deletion.delete(projectId, '009_doomed')).toMatchObject({ ok: false, error: '原件重连' })
+    expect(cleaned).toBe(false)
+    expect(c.projects.list()[0]?.id).toBe(projectId)
+    expect(c.conversations.store.get(thread.id)).toBeDefined()
+    expect(readFileSync(manifest, 'utf8')).toBe('{"assets":[]}')
+    reconnect = false
+    expect(await deletion.delete(projectId, '009_doomed')).toEqual({ ok: true, failures: [] })
+    expect(cleaned).toBe(true)
+    expect(existsSync(repo)).toBe(false)
+  })
+
   it('删掉会话、检查点、插件的数据和项目目录，拿掉列表里的这一项，推给页面和插件', async () => {
     const outside = tempDir('dfs-delete-outside-')
     writeText(join(outside.dir, 'keep.txt'), '别删我')
@@ -242,6 +307,10 @@ describe('delete', () => {
     expect(existsSync(repo)).toBe(false)
     expect(c.projects.list()).toEqual([])
     delete process.env.ECHO_DELETE_FAIL
+    process.env.ECHO_APPLY_BLOCKED = '不能清理'
+    await c.host.restart(null, 'echo-global')
+    expect((await retry()).body).toEqual({ ok: false, error: '不能清理', busy: [] })
+    delete process.env.ECHO_APPLY_BLOCKED
     await c.host.restart(null, 'echo-global')
     rmSync(join(pluginData.dir, 'echo'), { recursive: true, force: true })
     expect((await retry()).body).toEqual({ ok: true, failures: [] })

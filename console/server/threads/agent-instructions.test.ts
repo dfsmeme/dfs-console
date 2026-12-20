@@ -9,12 +9,12 @@ import { CONSOLE_REPO, tempDir, writeText } from '../testing.ts'
 import {
   agentInstructions,
   agentInstructionsView,
-  guideHeading,
   guideText,
   materializeSkills,
   readAgentSources,
   wrapViewContext,
 } from './agent-instructions.ts'
+import { panelWindows } from './link-instructions.ts'
 import { removedSkills, removeSkill, restoreSkill, skillKey } from './removed-skills.ts'
 
 const temps: { remove: () => void }[] = []
@@ -104,8 +104,8 @@ describe('流程和目录', () => {
     expect(text).toContain('当前对话是 /t/thr_1')
     expect(text.indexOf('## 读消息')).toBeLessThan(text.indexOf('## 做和停'))
     expect(text.indexOf('## 做和停')).toBeLessThan(text.indexOf('## 回复里的链接'))
-    expect(text.indexOf('## 回复里的链接')).toBeLessThan(text.indexOf(guideHeading('zh')))
-    expect(text.indexOf(guideHeading('zh'))).toBeLessThan(text.indexOf('## 拆粗分镜'))
+    expect(text.indexOf('## 回复里的链接')).toBeLessThan(text.indexOf('# 做片子的流程和目录'))
+    expect(text.indexOf('# 做片子的流程和目录')).toBeLessThan(text.indexOf('## 拆粗分镜'))
     expect(text.indexOf('## 拆粗分镜')).toBeLessThan(text.indexOf('## 在剪辑里改'))
   })
 
@@ -134,6 +134,23 @@ describe('流程和目录', () => {
     expect(work).toContain('回复先写结果和要负责人看、要负责人定的事')
     expect(work).toContain('合成一两句')
     expect(work).toContain('不要再列一遍，用链接指过去')
+  })
+
+  it('中英文开头同配置稳定，只列技能入口，窗口清单不夹会话 ID', () => {
+    const { plugins } = loadPluginManifests([join(CONSOLE_REPO, 'plugins')])
+    const sources = readAgentSources(plugins)
+    const windows = panelWindows(plugins.map((plugin) => plugin.manifest))
+    for (const language of ['zh', 'en'] as const) {
+      const opening = (threadId: string) =>
+        agentInstructions({ language, threadId, windows, sources, engine: 'hyperframes' })
+      const text = opening('thr_a')
+      expect(opening('thr_a')).toBe(text)
+      expect(opening('thr_b')).toBe(text.replaceAll('/t/thr_a', '/t/thr_b'))
+      expect(text.indexOf('editor.viewer')).toBeLessThan(text.indexOf('/t/thr_a'))
+      expect(text.match(/^## (读消息|Reading messages)$/gm)).toHaveLength(1)
+      expect(text).toContain('shotlist-design')
+      expect(text).not.toMatch(/^## (静态样板|Static sample|skill 索引|Skill index|工作树|Worktree)$/m)
+    }
   })
 
   it('仓库里的插件拼出的开头说明里，底线和主风格的规矩全文只有一份，别处都指向它', () => {

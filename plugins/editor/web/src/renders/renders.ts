@@ -171,14 +171,8 @@ export function targetKey(target: RenderTarget) {
   return `${target.engine}:${target.dir}`
 }
 
-export function pickTarget<T extends RenderTarget>(
-  state: { targets: readonly T[]; records: readonly Pick<RenderRecord, 'engine' | 'dir'>[] },
-  wanted: RenderTarget | null,
-) {
-  const listed = (target: RenderTarget | null) => state.targets.find((entry) => sameTarget(entry, target)) ?? null
-  const last = state.records.find((record) => record.engine && record.dir !== null)
-  const lastTarget = last?.engine && last.dir !== null ? { engine: last.engine, dir: last.dir } : null
-  return listed(wanted) ?? listed(lastTarget) ?? state.targets[0] ?? null
+export function pickTarget<T extends RenderTarget>(targets: readonly T[], wanted: RenderTarget | null) {
+  return targets.find((entry) => sameTarget(entry, wanted)) ?? null
 }
 
 export function remotionTarget(project: { repoDir: string; remotionDir: string }): RenderTarget {

@@ -35,17 +35,26 @@ describe('approvalRevealDelta', () => {
 })
 
 describe('jumpCoversActions', () => {
+  const box = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom }) })
+  const viewport = box(view.top, view.bottom)
   it('批准按钮在底部"跳到最新"那一条里时算盖住', () => {
-    expect(jumpCoversActions(view, [{ top: 670, bottom: 702 }])).toBe(true)
-    expect(jumpCoversActions(view, [{ top: 700 - JUMP_BUTTON_ZONE - 20, bottom: 700 - JUMP_BUTTON_ZONE + 1 }])).toBe(
-      true,
-    )
+    expect(jumpCoversActions(viewport, [box(670, 702)])).toBe(true)
+    expect(jumpCoversActions(viewport, [box(620, 700 - JUMP_BUTTON_ZONE + 1)])).toBe(true)
   })
 
-  it('按钮在上面或已经滚出底部时不算', () => {
-    expect(jumpCoversActions(view, [{ top: 300, bottom: 332 }])).toBe(false)
-    expect(jumpCoversActions(view, [{ top: 710, bottom: 742 }])).toBe(false)
-    expect(jumpCoversActions(view, [])).toBe(false)
+  it('同一集合增删、替换时只量到第一处遮挡，空时不读布局', () => {
+    const unused = {
+      getBoundingClientRect: () => {
+        throw new Error('不应读取')
+      },
+    }
+    const rows = [box(300, 332), box(710, 742)]
+    expect(jumpCoversActions(viewport, rows)).toBe(false)
+    rows[1] = box(650, 690)
+    rows.push(unused)
+    expect(jumpCoversActions(viewport, rows)).toBe(true)
+    rows.length = 0
+    expect(jumpCoversActions(unused, rows)).toBe(false)
   })
 })
 
@@ -58,7 +67,7 @@ describe('keepsFollowing', () => {
 
   it('停在最底下附近就算跟着', () => {
     expect(distanceToEnd(box(400, 1000))).toBe(0)
-    expect(keepsFollowing(false, 400, box(400 - FOLLOW_SLACK + 1, 1000))).toBe(true)
+    expect(keepsFollowing(false, 300, box(400 - FOLLOW_SLACK + 1, 1000))).toBe(true)
   })
 
   it('跟着的时候内容变高、消息区变矮，没往上滚就还跟着（滚动事件晚到也一样）', () => {
@@ -69,6 +78,17 @@ describe('keepsFollowing', () => {
   it('往上滚开了就不跟了', () => {
     expect(keepsFollowing(true, 400, box(399, 1240))).toBe(false)
     expect(keepsFollowing(true, 400, box(200, 1000))).toBe(false)
+  })
+
+  it('跳到最新途中继续滑动，到原来的终点后接上新内容；内容缩短时按新终点算', () => {
+    expect(keepsFollowing(true, 100, box(200, 1300), 400)).toBe(false)
+    expect(keepsFollowing(false, 350, box(400, 1300), 400)).toBe(true)
+    expect(keepsFollowing(false, 100, box(200, 800), 400)).toBe(true)
+    expect(keepsFollowing(false, 100, box(400, 1300))).toBe(false)
+  })
+
+  it('往上离开底部时，即使还在阈值内也不立即吸回原处', () => {
+    expect(keepsFollowing(true, 400, box(390, 1000))).toBe(false)
   })
 
   it('本来没跟着的，内容变了也不拉回去', () => {

@@ -2,14 +2,23 @@ import { readFileSync } from 'node:fs'
 import { fillCommand, PluginManifest, pluginBase, windowKinds, windowOpensFile } from '@dfs/contracts'
 import { normalizeBase } from '@dfs/plugin-server/routing'
 import { describe, expect, it } from 'vitest'
+import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { mediaKindOfPath } from '../shared/media-files.ts'
 
-const manifest = PluginManifest.parse(JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')))
+const raw = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
+const manifest = PluginManifest.parse(raw)
 
 describe('清单', () => {
   it('符合共用约定的格式', () => {
-    expect(manifest.id).toBe('editor')
-    expect(manifest.scope).toBe('project')
+    expect(raw.apiVersion).toBe(PLUGIN_API_VERSION)
+    expect(manifest).toMatchObject({
+      id: 'editor',
+      scope: 'project',
+      health: 'api/health',
+      mcp: 'mcp',
+      settingsPath: 'api/settings',
+    })
+    expect(manifest.settings.length).toBeGreaterThan(0)
   })
 
   it('启动命令把项目目录、端口、前缀交给 server/launch.ts（平时进 main.ts，只清理时进 delete-only.ts）', () => {
@@ -26,14 +35,6 @@ describe('清单', () => {
       base,
     ])
     expect(normalizeBase(base)).toBe(base)
-  })
-
-  it('健康检查走 /api/health', () => {
-    expect(manifest.health).toBe('api/health')
-  })
-
-  it('给助手的工具挂在 /mcp', () => {
-    expect(manifest.mcp).toBe('mcp')
   })
 
   it('查看文件声明了能开的工程文件：工程里任何位置的视频、音频、图片', () => {
@@ -68,10 +69,5 @@ describe('清单', () => {
       /^---\nname: video-climb\ndescription: \S[^\n]*\nmetadata:\n {2}title: 样片爬坡\n {2}summary: \S/,
     )
     expect(skill).toContain('## 在爬坡里改')
-  })
-
-  it('设置由工作台 PUT 到 /api/settings', () => {
-    expect(manifest.settingsPath).toBe('api/settings')
-    expect(manifest.settings.length).toBeGreaterThan(0)
   })
 })

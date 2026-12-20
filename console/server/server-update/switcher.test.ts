@@ -17,7 +17,7 @@ import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { copyOf, setAmbientLanguage, textLanguage } from '@dfs/contracts'
 import type { StoredRelease } from '@dfs/updater/check-record'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ControlReply } from '../control-socket.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
 import { serviceCopy } from '../copy/service.ts'
@@ -219,22 +219,17 @@ function linkOf(name: 'current' | 'previous') {
   return readPointer(layout().prefix, name, style())
 }
 
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'dfs-switch-'))
-  installOld()
-})
-
-afterEach(() => {
-  if (existsSync(root)) makeWritable(root)
-  rmSync(root, { recursive: true, force: true })
-})
-
 describe.each(['linux', 'win32'])('%s', (target) => {
   beforeEach(() => {
     platform = target
-    rmSync(root, { recursive: true, force: true })
     root = mkdtempSync(join(tmpdir(), 'dfs-switch-'))
     installOld()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (existsSync(root)) makeWritable(root)
+    rmSync(root, { recursive: true, force: true })
   })
 
   describe('换版', () => {
@@ -1048,7 +1043,8 @@ describe.each(['linux', 'win32'])('%s', (target) => {
         if (failure === '拒绝启动') throw new Error('refused')
         fake.state.active = false
       }
-      await expect(resume(fake.deps, openRecord('stopped'))).rejects.toThrow()
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+      await Promise.all([expect(resume(fake.deps, openRecord('stopped'))).rejects.toThrow(), vi.runAllTimersAsync()])
       expect(observed).toBe('stopped')
       expect(readSwitch(layout().switchFile)?.step).toBe('stopped')
       expect(fake.calls).not.toContain('control maintenance-end')
@@ -1070,7 +1066,11 @@ describe.each(['linux', 'win32'])('%s', (target) => {
       async (recovery) => {
         const fake = fakeDeps({ release: null, file: null })
         fake.deps.pageStatus = async () => ({ status: 503, recovery })
-        await expect(resume(fake.deps, openRecord('recovery'))).rejects.toThrow(SwitchError)
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+        await Promise.all([
+          expect(resume(fake.deps, openRecord('recovery'))).rejects.toThrow(SwitchError),
+          vi.runAllTimersAsync(),
+        ])
         expect(readSwitch(layout().switchFile)?.step).toBe('recovery')
       },
     )

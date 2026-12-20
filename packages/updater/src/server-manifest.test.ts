@@ -2,7 +2,6 @@ import { createHash, generateKeyPairSync } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { UpdateState } from '@dfs/contracts/desktop'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MANIFEST_VALID_MS, type ManifestError, publicKeyOf, signEnvelope, trustedKey } from './envelope.ts'
 import { fileFetch } from './file-fetch.ts'
@@ -17,7 +16,7 @@ import {
   signServerManifest,
   verifyServerManifest,
 } from './server-manifest.ts'
-import { fetchRelease, Updater } from './updater.ts'
+import { fetchRelease, Updater, type UpdaterOptions } from './updater.ts'
 
 const personal = generateKeyPairSync('ed25519').privateKey
 const desktop = generateKeyPairSync('ed25519').privateKey
@@ -150,7 +149,7 @@ describe('自用通道的清单', () => {
 })
 
 describe('主机查到新版后在后台下好、核对', () => {
-  function updater(states: UpdateState[]) {
+  function updater(patch: Partial<UpdaterOptions> = {}) {
     return new Updater({
       current: CURRENT,
       source: source(),
@@ -161,25 +160,25 @@ describe('主机查到新版后在后台下好、核对', () => {
       fetch: fileFetch,
       store: join(dir, 'check.json'),
       now: () => NOW,
-      onChange: (state) => states.push(state),
+      onChange: () => {},
+      ...patch,
     })
   }
 
   it('下好、核对过：等着换', async () => {
     const bytes = Buffer.alloc(3 * 1024 * 1024, 7)
     publish(signServerManifest(manifest({}, bytes), [personal]))
-    const states: UpdateState[] = []
-    const instance = updater(states)
+    const instance = updater()
     await instance.check({ manual: true })
     expect(instance.state.status).toBe('ready')
-    expect(readFileSync(instance.downloaded ?? '')).toEqual(bytes)
+    expect(readFileSync(instance.downloaded ?? '').equals(bytes)).toBe(true)
   })
 
   it('包被改过：sha256 对不上，不留下', async () => {
     const value = manifest()
     publish(signServerManifest(value, [personal]))
     writeFileSync(channelPackageOf(channel, value.packages[0]?.name ?? ''), 'tampered-bytes')
-    const instance = updater([])
+    const instance = updater()
     await instance.check({ manual: true })
     expect(instance.state.status).toBe('error')
     expect(instance.downloaded).toBeNull()
@@ -207,24 +206,17 @@ describe('主机查到新版后在后台下好、核对', () => {
     )
     const ranges: string[] = []
     const logs: string[] = []
-    const instance = new Updater({
-      current: CURRENT,
-      source: source(),
-      platform: 'linux',
-      install: 'restart',
-      mode: null,
-      dir: updates,
+    const instance = updater({
+      store: null,
       fetch: (url, init) => {
         if (init.headers.Range) ranges.push(init.headers.Range)
         return fileFetch(url, init)
       },
-      now: () => NOW,
-      onChange: () => {},
       onLog: (line) => logs.push(line),
     })
     await instance.check({ manual: true })
     expect(ranges).toEqual(['bytes=700000-'])
     expect(logs.join('\n')).toMatch(/700000|1 MB/)
-    expect(readFileSync(instance.downloaded ?? '')).toEqual(bytes)
+    expect(readFileSync(instance.downloaded ?? '').equals(bytes)).toBe(true)
   })
 })

@@ -3,6 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const importResultCopy = bilingual({
   zh: {
     noExtension: '无扩展名',
+    ignored: (count: number) => `已忽略 ${count} 项`,
     extCount: (ext: string | number | null | undefined, count: string | number | null | undefined) =>
       `${ext} ${count} 个`,
     newCount: (imported: string | number | null | undefined) => `新导入 ${imported} 个`,
@@ -23,18 +24,6 @@ export const importResultCopy = bilingual({
     duplicateGroup: (duplicatesCount: string | number | null | undefined) =>
       `重复的 ${duplicatesCount} 个 · 素材库中已有相同内容`,
     notMediaGroup: (notMediaCount: string | number | null | undefined) => `不是媒体文件的 ${notMediaCount} 个`,
-    mediaCount: (media: string | number | null | undefined) => `${media} 个媒体文件（含子目录）`,
-    noMediaFiles: '没有媒体文件（含子目录）',
-    atLeast: (media: string | number | null | undefined) => `至少 ${media} 个媒体文件`,
-    noneInFirst: (COUNT_LIMIT: string | number | null | undefined) => `前 ${COUNT_LIMIT} 项中没有媒体文件`,
-    largeTitle: '目录较大，确认全部导入？',
-    atLeastSize: (files: string | number | null | undefined, itemCount: string | number | null | undefined) =>
-      `至少 ${files} 个媒体文件，${itemCount}`,
-    aboutSize: (files: string | number | null | undefined, itemCount: string | number | null | undefined) =>
-      `约 ${files} 个媒体文件，共 ${itemCount}`,
-    copyNote: '将复制到素材库，占用同样大小的空间',
-    importAll: '全部导入',
-    importAllCount: (files: string | number | null | undefined) => `全部导入（${files} 个）`,
     finding: '正在查找文件…',
     movingWait: '正在更换存储目录，完成后继续导入',
     importing: '正在导入…',
@@ -49,6 +38,7 @@ export const importResultCopy = bilingual({
   },
   en: {
     noExtension: 'no extension',
+    ignored: (count: number) => `Skipped ${count} items`,
     extCount: (ext: string | number | null | undefined, count: string | number | null | undefined) =>
       `${ext} × ${count}`,
     newCount: (imported: string | number | null | undefined) => `${imported} newly imported`,
@@ -69,19 +59,6 @@ export const importResultCopy = bilingual({
     duplicateGroup: (duplicatesCount: string | number | null | undefined) =>
       `${duplicatesCount} duplicates · same content already in the library`,
     notMediaGroup: (notMediaCount: string | number | null | undefined) => `${notMediaCount} not media files`,
-    mediaCount: (media: string | number | null | undefined) => `${media} media files (including subfolders)`,
-    noMediaFiles: 'No media files (including subfolders)',
-    atLeast: (media: string | number | null | undefined) => `At least ${media} media files`,
-    noneInFirst: (COUNT_LIMIT: string | number | null | undefined) =>
-      `No media files in the first ${COUNT_LIMIT} items`,
-    largeTitle: 'This folder is large. Import everything?',
-    atLeastSize: (files: string | number | null | undefined, itemCount: string | number | null | undefined) =>
-      `At least ${files} media files, ${itemCount}`,
-    aboutSize: (files: string | number | null | undefined, itemCount: string | number | null | undefined) =>
-      `About ${files} media files, ${itemCount} in total`,
-    copyNote: "They'll be copied into the asset library and take the same amount of space",
-    importAll: 'Import all',
-    importAllCount: (files: string | number | null | undefined) => `Import all (${files})`,
     finding: 'Finding files…',
     movingWait: "The storage folder is being changed. Import continues when it's done",
     importing: 'Importing…',

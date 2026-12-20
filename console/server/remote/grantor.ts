@@ -30,13 +30,8 @@ import {
 import { listDir, RemoteError, readFileRange, searchFiles } from './files.ts'
 import type { RemoteGrantee } from './grantee.ts'
 import type { Identity } from './identity.ts'
-import {
-  fixedToolScope,
-  type PluginReader,
-  REMOTE_RENDER_STATUS,
-  REMOTE_STATUS_WAIT_SECONDS,
-  type RendersPage,
-} from './plugin-reader.ts'
+import { fixedToolScope, type PluginReader, REMOTE_STATUS_WAIT_SECONDS, type RendersPage } from './plugin-reader.ts'
+import { checkRequest, compatiblePlugin, REMOTE_RENDER_STATUS, requestPlugin } from './plugin-versions.ts'
 import { checkTask, projectAccess, type TaskAuthority, type TaskParty, unverifiedTask } from './project-access.ts'
 import {
   type GrantedProjectMessage,
@@ -53,7 +48,9 @@ import { digestOf, pluginThreadKey, type RemoteTurnKey, type RemoteWrites } from
 const say = () => copyOf(remoteCopy)
 const REPUSH_MS = 60_000
 const RENDERS_PAGE_SESSION = 'page'
-const renderOwner = (taskId: string) => `task-${taskId}`
+const taskRenderOwner = (taskId: string) => `task-${taskId}`
+const directRenderOwner = ({ peerId, firstGeneration }: RemoteGrantView) =>
+  firstGeneration === 1 ? peerId : `${peerId}~${firstGeneration}`
 const RENDERS_PAGE_QUIET = new Set(['state', 'log', 'thumbnail', 'compositions'])
 
 type ProjectRequest = Extract<LinkMessage, { t: 'req' }>
@@ -237,7 +234,7 @@ export class RemoteGrantor {
         const current = this.#deps.store.grant(peer.id, projectId)
         if (!current || current.generation !== grant.generation || current.revokedAt === null) throw unverifiedTask()
       }
-      for (const owner of [...tasks.map(renderOwner), peer.id]) {
+      for (const owner of [...tasks.map(taskRenderOwner), directRenderOwner(grant)]) {
         const result = (await plugins
           .call(
             projectId,
@@ -336,7 +333,10 @@ export class RemoteGrantor {
       JSON.stringify({
         t: 'projects',
         sequence,
+        pluginVersions: this.#deps.grantee.pluginVersions,
         agentGrant: this.agentGrant?.(peerId),
+        agentOutcomes: true,
+        agentQuestions: true,
         projects,
         direct:
           this.#deps.tickets &&
@@ -726,11 +726,25 @@ export class RemoteGrantor {
     } catch {
       throw new RemoteError('project-missing', say().projectMissing)
     }
+    const pluginId = requestPlugin(op, args)
+    const checkVersion = () =>
+      pluginId && peer.id !== 'local'
+        ? checkRequest(pluginId, op, args, this.#deps.grantee.pluginVersions[pluginId])
+        : undefined
+    const issue = checkVersion()
     const stillGranted = (scope: RemoteScope = 'edit') => {
       if (request.taskId && gone.aborted) throw unverifiedTask()
       need(scope)
+      checkVersion()
       if (this.#deps.projects.resolve(request.projectId).dir !== project.dir)
         throw new RemoteError('project-missing', say().projectMissing)
+    }
+    const renderOwner = () => {
+      if (request.taskId) return taskRenderOwner(request.taskId)
+      const grant = this.#deps.store.grant(peer.id, project.id)
+      if (!grant || grant.generation !== request.generation)
+        throw new RemoteError('stale-generation', say().staleGeneration)
+      return directRenderOwner(grant)
     }
     const operationOwner = () => digestOf([access.owner, args.turn ?? null])
     const revalidate = async () => {
@@ -814,7 +828,8 @@ export class RemoteGrantor {
         )
       case 'plugin.tools': {
         if (!this.#deps.plugins || typeof args.plugin !== 'string') throw new RemoteError('bad-args', say().badArgs)
-        return { tools: await this.#deps.plugins.tools(project.id, args.plugin, scopes) }
+        const tools = await this.#deps.plugins.tools(project.id, args.plugin, scopes)
+        return { tools: issue ? tools.filter((tool) => compatiblePlugin(issue, 'plugin.call', tool.name)) : tools }
       }
       case 'plugin.call': {
         const plugins = this.#deps.plugins
@@ -857,7 +872,7 @@ export class RemoteGrantor {
         const key = turnKey()
         const renderTask = tool.scope === 'render' ? request.taskId : undefined
         const turn = {
-          thread: pluginThreadKey(renderTask ? renderOwner(renderTask) : peer.id, key.session),
+          thread: pluginThreadKey(tool.scope === 'render' ? renderOwner() : peer.id, key.session),
           turn: key.turn,
           machine: name,
         }
@@ -959,7 +974,7 @@ export class RemoteGrantor {
           engine: text(args.engine, 40),
           dir: text(args.dir, 500),
         }
-        const turn = { thread: pluginThreadKey(peer.id, RENDERS_PAGE_SESSION), turn: '', machine: name }
+        const turn = { thread: pluginThreadKey(renderOwner(), RENDERS_PAGE_SESSION), turn: '', machine: name }
         if (action !== 'start' && action !== 'cancel') return page(project.id, call, turn)
         const { opId, ...rest } = args
         return writes().once(

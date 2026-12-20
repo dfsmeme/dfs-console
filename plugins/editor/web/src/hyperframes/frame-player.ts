@@ -1,6 +1,7 @@
 import '@hyperframes/player'
 import { copyOf } from '@dfs/contracts'
 import type { HyperframesPlayer } from '@hyperframes/player'
+import type { PlaybackRange } from '@/editor/playback'
 import { framePlayerCopy } from '../copy/hyperframes/frame-player'
 import { type FrameMediaBridge, type FrameMediaPayload, parseFrameMediaUse } from './frame-media'
 import { type FramePickReply, parsePickReply } from './frame-pick'
@@ -78,12 +79,6 @@ export function faultKey({ kind, message, url, line }: FrameFault) {
   return JSON.stringify([kind, message, url, line])
 }
 
-export interface FrameRange {
-  from: number
-  to: number
-  loop: boolean
-}
-
 interface Loaded {
   element: HyperframesPlayer
   timeline: FrameTimeline | null
@@ -101,7 +96,7 @@ export class FramePlayer {
   #playing = false
   #muted: boolean
   #rate = 1
-  #range: FrameRange | null = null
+  #range: PlaybackRange | null = null
   #pickId = 0
   #frameRequest = 0
   #pendingFrame: { id: number; seeking: boolean } | null = null
@@ -201,7 +196,7 @@ export class FramePlayer {
     for (const loaded of [this.#current, this.#next]) if (loaded) loaded.element.muted = muted
   }
 
-  setRange(range: FrameRange | null) {
+  setRange(range: PlaybackRange | null) {
     this.#range = range
     for (const loaded of [this.#current, this.#next]) if (loaded) this.#applyRange(loaded)
   }

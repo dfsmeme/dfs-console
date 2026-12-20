@@ -1,6 +1,7 @@
 import type { MotionContent, ShotContent, StoryboardAuthor } from '@dfs/contracts'
+import { changedFields, type Fields } from '@dfs/plugin-server/records'
 import type { UnreadChange, UnreadField, UnreadView } from '../shared/api.ts'
-import { changedFields, type Fields, motionContent, shotContent } from './records.ts'
+import { motionContent, shotContent } from './records.ts'
 
 const TEXT_LIMIT = 200
 

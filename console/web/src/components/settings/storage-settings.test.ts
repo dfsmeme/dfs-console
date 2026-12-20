@@ -75,7 +75,7 @@ it('工作台声明的项各出现一次，主题和通知只跟当前客户端�
   expect(general.split('</section>').slice(0, -1).map(keys)).toEqual([
     ['theme', 'notify'],
     ['console.language', 'console.machineName'],
-    ['console.autoTitles'],
+    ['console.autoTitles', 'console.composerPredictions'],
   ])
   expect(keys(devices)).toEqual(['console.tailnet', 'console.lanDirect'])
   expect(keys(storage(snapshot))).toEqual(['console.newProjectsDir'])

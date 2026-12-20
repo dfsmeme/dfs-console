@@ -10,7 +10,7 @@ export const addToProjectCopy = bilingual({
     referencesHint: (REFERENCES_DIR: string | number | null | undefined) => `${REFERENCES_DIR}/（原始素材）`,
     addedTo: (projectName: string | number | null | undefined) => `已加入 ${projectName}`,
     addedHere: '已加入这个项目',
-    fileKept: (path: string) => `工程里的文件改过，留在 ${path}`,
+    fileKept: (path: string) => `文件属于外部来源、已改动或无法核实，留在 ${path}`,
     alreadyIn: (projectName: string | number | null | undefined) => `${projectName} 的素材清单中已有这个素材`,
     alreadyHere: '这个项目的素材清单中已有这个素材',
     unknownReason: '原因未知',
@@ -34,7 +34,7 @@ export const addToProjectCopy = bilingual({
     pulledNote: 'The asset library and this project are on different disks, so this takes extra space',
     referencesHint: (REFERENCES_DIR: string | number | null | undefined) => `${REFERENCES_DIR}/ (original assets)`,
     addedTo: (projectName: string | number | null | undefined) => `Added to ${projectName}`,
-    fileKept: (path: string) => `The file was edited, so it stays at ${path}`,
+    fileKept: (path: string) => `The file is external, modified, or could not be verified. It stays at ${path}`,
     addedHere: 'Added to this project',
     alreadyIn: (projectName: string | number | null | undefined) =>
       `This asset is already in ${projectName}'s asset list`,

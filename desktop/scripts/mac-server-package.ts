@@ -14,6 +14,7 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
+import { sha256Of } from '@dfs/updater/download'
 import { inspectMacApp } from './inspect-mac-app.ts'
 import {
   infoPlistStrings,
@@ -33,7 +34,6 @@ import {
   SEA_SEGMENT,
   seaConfig,
 } from './mac-app.ts'
-import { sha256 } from './node-dist.ts'
 import { desktopIcon, dropWorkspaceLinks, tarPlainFiles } from './portable-package.ts'
 import { distOf, packageArchiveName } from './server-package-plan.ts'
 import { run } from './stage-server-dir.ts'
@@ -173,7 +173,7 @@ export async function packMacServer(options: {
   })
 
   inspectMacApp({ zip, repoDir, rcodesign, expectedKeys: options.expectedKeys, expectedName: name })
-  console.log(`macOS 更新包：${relative(repoDir, archive)}（sha256 ${await sha256(archive)}）`)
-  console.log(`macOS 程序：${relative(repoDir, zip)}（sha256 ${await sha256(zip)}）`)
+  console.log(`macOS 更新包：${relative(repoDir, archive)}（sha256 ${await sha256Of(archive)}）`)
+  console.log(`macOS 程序：${relative(repoDir, zip)}（sha256 ${await sha256Of(zip)}）`)
   return { archive, zip }
 }

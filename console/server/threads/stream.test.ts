@@ -2,28 +2,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadStreamMessage, ThreadSummary } from '../../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, threadEventsPath } from '../../shared/event-stream.ts'
 import { issuePairingCode } from '../pairing-codes.ts'
-import { FakeProvider, makeVideoRepo, openEventClient, startTestConsole, type TestConsole, until } from '../testing.ts'
+import {
+  FakeProvider,
+  makeVideoRepo,
+  openEventClient,
+  pairCookie,
+  startTestConsole,
+  type TestConsole,
+  until,
+} from '../testing.ts'
 import { parseSeq, ThreadEventBus } from './stream.ts'
 
 let c: TestConsole
 let provider: FakeProvider
 let cookie: string
-
-beforeEach(async () => {
-  provider = new FakeProvider()
-  c = await startTestConsole({ providers: [provider] })
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
-})
-
-afterEach(async () => {
-  await c.close()
-})
 
 function post(path: string, body?: unknown) {
   return fetch(`${c.origin}${path}`, {
@@ -68,6 +60,16 @@ async function pairAnother() {
 }
 
 describe('会话的事件流', () => {
+  beforeEach(async () => {
+    provider = new FakeProvider()
+    c = await startTestConsole({ providers: [provider] })
+    cookie = await pairCookie(c)
+  })
+
+  afterEach(async () => {
+    await c.close()
+  })
+
   it('连上先发一条补发，带着已有的事件和到哪个 seq 为止；再一条条接实时事件，按 seq 递增', async () => {
     const { thread } = await createThread()
     const stream = await events(thread.id)
@@ -309,13 +311,7 @@ describe('心跳', () => {
   it('定时 ping：回 pong 的连接留着，不回的断开', async () => {
     const quick = await startTestConsole({ heartbeatMs: 40 })
     try {
-      const { code } = issuePairingCode(quick.db)
-      const paired = await fetch(`${quick.origin}/api/pair`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: code }),
-      })
-      const session = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+      const session = await pairCookie(quick)
       const url = `${quick.origin}${CONSOLE_EVENTS_PATH}`
       const alive = await openEventClient(url, { cookie: session })
       const silent = await openEventClient(url, { cookie: session }, { autoPong: false })
@@ -335,13 +331,7 @@ describe('页面能看到的心跳', () => {
   it('定时给每条事件流发一条空的二进制消息，不混进事件', async () => {
     const quick = await startTestConsole({ beatMs: 30 })
     try {
-      const { code } = issuePairingCode(quick.db)
-      const paired = await fetch(`${quick.origin}/api/pair`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: code }),
-      })
-      const session = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+      const session = await pairCookie(quick)
       const client = await openEventClient(`${quick.origin}${CONSOLE_EVENTS_PATH}`, { cookie: session })
       await until(() => client.beats.length >= 2)
       quick.hub.publish({ type: 'thread', thread: { id: 'thr_x' } as ThreadSummary })
@@ -357,13 +347,7 @@ describe('经事件连接读数', () => {
   it('和走 HTTP 一样要登录：会话有效时读得到、写得进，过期或被撤销后回 401；只读 /api/ 下的', async () => {
     const quick = await startTestConsole()
     try {
-      const { code } = issuePairingCode(quick.db)
-      const paired = await fetch(`${quick.origin}/api/pair`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: code }),
-      })
-      const session = (paired.headers.get('set-cookie') ?? '').split(';')[0]
+      const session = await pairCookie(quick)
       const client = await openEventClient<{ $reply?: number; status?: number; body?: string }>(
         `${quick.origin}${CONSOLE_EVENTS_PATH}`,
         { cookie: session },
@@ -455,33 +439,21 @@ describe('事件总线', () => {
     const bus = new ThreadEventBus()
     const gone: string[] = []
     const got: number[] = []
-    bus.follow({
-      threadId: 'thr_a',
-      afterSeq: 0,
-      backlog: () => [],
-      send: (message) => {
-        if (message.kind !== 'backlog') got.push(message.seq)
-      },
-      gone: () => gone.push('a1'),
-    })
-    bus.follow({
-      threadId: 'thr_a',
-      afterSeq: 0,
-      backlog: () => [],
-      send: (message) => {
-        if (message.kind !== 'backlog') got.push(message.seq)
-      },
-      gone: () => gone.push('a2'),
-    })
-    bus.follow({
-      threadId: 'thr_b',
-      afterSeq: 0,
-      backlog: () => [],
-      send: (message) => {
-        if (message.kind !== 'backlog') got.push(message.seq)
-      },
-      gone: () => gone.push('b'),
-    })
+    for (const [threadId, name] of [
+      ['thr_a', 'a1'],
+      ['thr_a', 'a2'],
+      ['thr_b', 'b'],
+    ]) {
+      bus.follow({
+        threadId,
+        afterSeq: 0,
+        backlog: () => [],
+        send: (message) => {
+          if (message.kind !== 'backlog') got.push(message.seq)
+        },
+        gone: () => gone.push(name),
+      })
+    }
     bus.end('thr_a')
     expect(gone).toEqual(['a1', 'a2'])
     bus.publish({ seq: 1, threadId: 'thr_a' } as ThreadEvent)

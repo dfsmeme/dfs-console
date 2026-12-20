@@ -51,7 +51,7 @@ export class KnownFiles {
     const hash = this.hashOf(file, identity)
     if (hash) {
       const record = this.#library.byHash(hash)
-      return record ? { state: 'stored', record } : { state: 'new' }
+      return record && record.preservation !== 'external' ? { state: 'stored', record } : { state: 'new' }
     }
     if (this.#gate.moving) return { state: 'unread' }
     for (const record of sameSize) {

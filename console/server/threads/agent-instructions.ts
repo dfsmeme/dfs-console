@@ -35,15 +35,13 @@ import {
   withDetail,
 } from '@dfs/contracts'
 import { type AgentInstructionsView, CONSOLE_MCP_NAME, type OpeningTopicView } from '../../shared/api.ts'
-import { instructionsAgentText } from '../agent-text/threads/instructions.ts'
+import { instructionsAgentText, VIEW_CONTEXT_TAG } from '../agent-text/threads/instructions.ts'
 import { codexSandboxNote } from '../agents/modes.ts'
 import { type AgentSkills, SKILLS_PLUGIN_NAME } from '../agents/skills.ts'
 import { agentInstructionsCopy } from '../copy/threads/agent-instructions.ts'
 import type { LoadedPlugin } from '../plugins/manifests.ts'
 import { viewLinkInstructions } from './link-instructions.ts'
 import { type RemovedSkills, skillKey } from './removed-skills.ts'
-
-export const VIEW_CONTEXT_TAG = 'view_context'
 
 const PREVIEW_THREAD = 'THREAD'
 const SKILL_FRONT = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
@@ -52,10 +50,6 @@ type TopicId = keyof (typeof instructionsAgentText)['zh']['topics']
 
 function textOf(language: Language) {
   return instructionsAgentText[language]
-}
-
-export function guideHeading(language: Language) {
-  return textOf(language).guideHeading
 }
 
 function readingNote(language: Language) {
@@ -262,6 +256,7 @@ export function readAgentSources(
 }
 
 function removedNames(sources: readonly AgentSource[]) {
+  if (!sources.some((source) => source.skills.some((skill) => skill.removedAt !== null))) return []
   const usable = new Set(usableSkills(sources).map((skill) => skill.name))
   const names = sources.flatMap((source) =>
     source.skills.filter((skill) => skill.removedAt !== null && !usable.has(skill.name)).map((skill) => skill.name),
@@ -273,7 +268,7 @@ function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function markRemoved(text: string, names: readonly string[], language: Language = 'zh') {
+function markRemoved(text: string, names: readonly string[], language: Language) {
   const mark = textOf(language).removedMark
   return names.reduce(
     (marked, name) =>
@@ -326,14 +321,14 @@ function placedGuide(sources: readonly AgentSource[], engine: Engine | null | 'a
     sources.map((source) => ({ id: source.plugin, name: source.name, stages: source.stages })),
   )
   const stageRank = new Map(stages.map((stage, at) => [stage.id, at]))
-  const pluginRank = (source: AgentSource) => {
-    const ranks = stages.flatMap((stage, at) => (stage.plugin === source.plugin ? [at] : []))
-    return ranks.length ? Math.min(...ranks) : stages.length
+  const pluginRank = new Map<string, number>()
+  for (const [at, stage] of stages.entries()) {
+    if (!pluginRank.has(stage.plugin)) pluginRank.set(stage.plugin, at)
   }
+  const rank = (source: AgentSource) => pluginRank.get(source.plugin) ?? stages.length
   const parts = sources
-    .map((source, at) => ({ source, at, rank: pluginRank(source) }))
-    .sort((a, b) => a.rank - b.rank || a.at - b.at)
-    .flatMap(({ source }) =>
+    .toSorted((a, b) => rank(a) - rank(b))
+    .flatMap((source) =>
       guideOf(source, language)
         .filter(
           (part) =>
@@ -342,19 +337,16 @@ function placedGuide(sources: readonly AgentSource[], engine: Engine | null | 'a
         .map((part) => ({ source, part, text: part.text })),
     )
   const flow = parts.find((each) => each.part.flow && !each.part.problem)
-  const staged = (each: PlacedPart) => (each.part.stage === null ? undefined : stageRank.get(each.part.stage))
-  const general = parts.filter((each) => each !== flow && each.part.stage === null)
-  const attached = parts
-    .filter((each) => staged(each) !== undefined)
-    .sort((a, b) => (staged(a) ?? 0) - (staged(b) ?? 0))
-  const unknown = parts.filter((each) => each.part.stage !== null && staged(each) === undefined)
-  const lines = flow ? stageLines(sources, stages, engine, language) : []
-  return [
-    ...(flow ? [{ ...flow, text: lines.length ? `${flow.text}\n\n${lines.join('\n')}` : flow.text }] : []),
-    ...general,
-    ...attached,
-    ...unknown,
-  ]
+  if (flow) {
+    const lines = stageLines(sources, stages, engine, language)
+    if (lines.length) flow.text += `\n\n${lines.join('\n')}`
+  }
+  function order(each: PlacedPart) {
+    if (each === flow) return -2
+    if (each.part.stage === null) return -1
+    return stageRank.get(each.part.stage) ?? stages.length
+  }
+  return parts.sort((a, b) => order(a) - order(b))
 }
 
 export function guideText(sources: readonly AgentSource[], engine: Engine | null, language: Language = 'zh') {
@@ -370,33 +362,10 @@ export function guideText(sources: readonly AgentSource[], engine: Engine | null
   ].join('\n\n')
 }
 
-export function workbenchText(
-  threadId: string,
-  windows: readonly WindowKind[],
-  language: Language = 'zh',
-  worktree?: WorktreePlace | null,
-) {
-  const text = textOf(language)
-  return [
-    text.workbenchHeading,
-    text.identity,
-    worktree ? worktreeNote(worktree, language) : null,
-    readingNote(language),
-    workNote(language),
-    viewLinkInstructions(threadId, windows, language),
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-}
-
 export interface WorktreePlace {
   branch: string
   dir: string
   mainDir: string
-}
-
-export function worktreeNote(place: WorktreePlace, language: Language = 'zh') {
-  return textOf(language).worktree(place.dir, place.branch, place.mainDir).join('\n')
 }
 
 export function agentInstructions(input: {
@@ -407,9 +376,15 @@ export function agentInstructions(input: {
   worktree?: WorktreePlace | null
   language?: Language
 }) {
-  const language = input.language ?? 'zh'
+  const { language = 'zh', worktree } = input
+  const text = textOf(language)
   return [
-    workbenchText(input.threadId, input.windows, language, input.worktree),
+    text.workbenchHeading,
+    text.identity,
+    worktree ? text.worktree(worktree.dir, worktree.branch, worktree.mainDir).join('\n') : null,
+    readingNote(language),
+    workNote(language),
+    viewLinkInstructions(input.threadId, input.windows, language),
     guideText(input.sources, input.engine, language),
   ]
     .filter(Boolean)

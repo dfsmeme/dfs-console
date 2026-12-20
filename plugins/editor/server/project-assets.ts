@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
-import { mkdir, readFile, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, readFile, realpath, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import {
   type AddProjectAssetRequest,
@@ -45,13 +45,28 @@ export interface ProjectRef {
 }
 
 export interface LibraryApi {
+  protectedFile(file: string, created?: string): Promise<boolean>
   register(refs: readonly ProjectRef[]): Promise<AssetRefsResponse>
-  content(id: string): Promise<AssetContent>
+  content(id: string, preserve?: boolean): Promise<AssetContent>
   open(id: string, signal: AbortSignal): Promise<Response>
 }
 
 export function hostLibrary(host: HostClient): LibraryApi {
   return {
+    protectedFile: async (file, created) => {
+      const info = await lstat(file, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (info && (!info.isFile() || (await realpath(file)) !== file)) return true
+      const result = await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.protectedFile, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ file, created, identity: info ? `${info.dev}-${info.ino}` : null }),
+      })
+      if (!isRecord(result) || typeof result.protected !== 'boolean') throw new Error(copyOf(projectAssetsCopy).source)
+      return result.protected
+    },
     register: async (refs) =>
       AssetRefsResponse.parse(
         await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.refs, {
@@ -60,7 +75,8 @@ export function hostLibrary(host: HostClient): LibraryApi {
           body: JSON.stringify({ refs }),
         }),
       ),
-    content: async (id) => AssetContent.parse(await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.content(id))),
+    content: async (id, preserve) =>
+      AssetContent.parse(await host.json(null, ASSETS_PLUGIN_ID, ASSET_API.content(id, preserve))),
     open: (id, signal) => host.call(null, ASSETS_PLUGIN_ID, ASSET_API.file(id), { signal }),
   }
 }
@@ -484,7 +500,7 @@ export class ProjectAssets {
       .map((entry) => path.dirname(repoFilePath(this.#options.repoDir, entry.path)))
       .filter((dir) => !this.#swept.has(dir))
     for (const dir of unswept) this.#swept.add(dir)
-    await removeStaleTemps(unswept)
+    if (this.#options.library) await removeStaleTemps(unswept, this.#options.library.protectedFile)
     const entries: ProjectAssetEntry[] = []
     for (const entry of targets) entries.push(await this.#entryState(entry))
     await this.hashes
@@ -545,8 +561,12 @@ export class ProjectAssets {
   }
 
   async #remember(repoPath: string, asset: AssetBrief) {
-    const info = await stat(repoFilePath(this.#options.repoDir, repoPath)).catch(() => null)
-    if (info?.isFile() && info.size === asset.size) this.hashes.remember(repoPath, info, asset.hash)
+    const file = repoFilePath(this.#options.repoDir, repoPath)
+    const info = await stat(file).catch(() => null)
+    if (info?.isFile() && info.size === asset.size) {
+      this.hashes.remember(repoPath, info, asset.hash)
+      await this.#options.library?.protectedFile(file, repoPath).catch(() => {})
+    }
   }
 
   #set(next: ProjectAssetsState) {
@@ -589,7 +609,7 @@ export class ProjectAssets {
     this.#patchEntry(entry.path, { state: 'pulling', bytes: 0, error: null })
     let content: AssetContent
     try {
-      content = await library.content(entry.id)
+      content = await library.content(entry.id, true)
     } catch (error) {
       this.#pulls.delete(entry.path)
       this.#library = 'unreachable'
@@ -626,6 +646,7 @@ export class ProjectAssets {
       this.#pulls.set(entry.path, { ...info, state: 'failed', error })
       this.#options.log?.(copyOf(projectAssetsCopy).pullFailed(entry.id, entry.path, error))
     }
+    if (await this.#protected(entry.path).catch(() => true)) return fail(copyOf(projectAssetsCopy).source)
     const result = await pullAssetFile({
       repoDir: this.#options.repoDir,
       repoPath: entry.path,
@@ -636,7 +657,7 @@ export class ProjectAssets {
       hash: asset.hash,
       signal,
       reflink: this.#options.reflink,
-      hardlink: isReferencePath(entry.path),
+      hardlink: !content.independent && isReferencePath(entry.path),
       onProgress: (bytes) => {
         info.bytes = bytes
         this.#progressTimer ??= setTimeout(() => {
@@ -758,7 +779,7 @@ export class ProjectAssets {
     if (!library) return { ok: false, error: this.#options.standaloneReason ?? STANDALONE_LIBRARY() }
     let content: AssetContent
     try {
-      content = await library.content(request.assetId)
+      content = await library.content(request.assetId, true)
     } catch (error) {
       return { ok: false, error: copyOf(projectAssetsCopy).cantConnect((error as Error).message) }
     }
@@ -766,7 +787,7 @@ export class ProjectAssets {
     if (!asset) return { ok: false, error: NOT_IN_LIBRARY() }
     const target = this.#options.target?.() ?? { root: '', folder: '' }
     const run = this.#writes.then(() =>
-      this.#append(asset, request, target, options.writes).catch(
+      this.#append(asset, request, target, !!content.independent, options.writes).catch(
         (error: Error): { ok: false; error: string; taken?: PathTaken } => ({
           ok: false,
           error: copyOf(projectAssetsCopy).writeFailed(error.message),
@@ -843,6 +864,9 @@ export class ProjectAssets {
     await this.refresh({ force: true })
   }
 
+  async #protected(repoPath: string) {
+    return this.#options.library?.protectedFile(repoFilePath(this.#options.repoDir, repoPath)) ?? true
+  }
   async #occupied(entries: readonly ParsedEntry[], repoPath: string) {
     const holder = entries.find((entry) => entry.path === repoPath)
     if (holder) return holder.id
@@ -853,6 +877,7 @@ export class ProjectAssets {
     for (let n = 2; ; n++) {
       const candidate = renamedAssetPath(repoPath, n)
       const holder = await this.#occupied(entries, candidate)
+      if (await this.#protected(candidate)) continue
       if (holder === null || holder === asset.id) return candidate
       if (
         same &&
@@ -867,6 +892,7 @@ export class ProjectAssets {
     asset: AssetBrief,
     request: AddProjectAssetRequest,
     target: AssetTarget,
+    independent: boolean,
     writes?: ToolFileWrite[],
   ): Promise<
     | { ok: true; repoPath: string; added: boolean; replaced: boolean; also: string[] }
@@ -883,7 +909,11 @@ export class ProjectAssets {
     const kept = (repoPath: string) => ({ ok: true as const, repoPath, added: false, replaced: false, also: [] })
     const broken = (repoPath: string) =>
       this.#state.entries.some((entry) => entry.path === repoPath && entry.state === 'mismatch')
-    const usable = request.adopt ? mine.filter((entry) => !broken(entry.path)) : mine
+    const usable: ParsedEntry[] = []
+    for (const entry of mine) {
+      if (request.adopt && broken(entry.path)) continue
+      if (!(await this.#protected(entry.path))) usable.push(entry)
+    }
     if (request.adopt === 'reference' && !request.path && usable[0]) return kept(usable[0].path)
     const existing = usable.find((entry) => isInsideDir(entry.path, target.root))
     let wanted =
@@ -897,22 +927,27 @@ export class ProjectAssets {
     const conflict = request.conflict ?? (request.adopt ? 'rename' : undefined)
     const same = (repoPath: string) => this.#holds(repoPath, repoFilePath(this.#options.repoDir, repoPath), asset)
     const holder = await this.#occupied(read.entries, wanted)
-    if (holder === asset.id) return kept(wanted)
+    const guarded = await this.#protected(wanted)
+    if (!guarded && holder === asset.id) return kept(wanted)
     let replaced = false
-    if (holder !== null && !(request.adopt && holder === '' && (await same(wanted)))) {
+    const adoptExisting = !guarded && !independent && request.adopt && holder === '' && (await same(wanted))
+    if (guarded || (holder !== null && !adoptExisting)) {
       const file = repoFilePath(this.#options.repoDir, wanted)
-      if (!conflict) {
-        const reason = holder
-          ? copyOf(projectAssetsCopy).taken(wanted, holder)
-          : copyOf(projectAssetsCopy).exists(wanted)
+      if (!conflict || (guarded && conflict === 'replace')) {
+        const reason = guarded
+          ? copyOf(projectAssetsCopy).source
+          : holder
+            ? copyOf(projectAssetsCopy).taken(wanted, holder)
+            : copyOf(projectAssetsCopy).exists(wanted)
         return fail(reason, { path: wanted, renamed: await this.#freeRename(read.entries, wanted, asset) })
       }
       if (conflict === 'rename') {
-        wanted = await this.#freeRename(read.entries, wanted, asset, Boolean(request.adopt))
+        wanted = await this.#freeRename(read.entries, wanted, asset, !independent && Boolean(request.adopt))
         if ((await this.#occupied(read.entries, wanted)) === asset.id) return kept(wanted)
       } else {
         const info = await stat(file).catch(() => null)
         if (info?.isDirectory()) return fail(copyOf(projectAssetsCopy).isFolder(wanted))
+        if (await this.#protected(wanted)) return fail(copyOf(projectAssetsCopy).source)
         await rm(file, { force: true })
         rows = rows.filter((row) => !(isRecord(row) && row.path === wanted))
         replaced = true
@@ -938,7 +973,11 @@ export class ProjectAssets {
           busy: (repoPath) => ['queued', 'pulling'].includes(this.#pulls.get(repoPath)?.state ?? ''),
           unchanged: async (repoPath, id) => {
             const asset = this.#briefs.get(id) ?? (await this.brief(id)).asset
-            return asset ? this.#holds(repoPath, repoFilePath(repoDir, repoPath), asset) : false
+            return (
+              !!asset &&
+              (await this.#holds(repoPath, repoFilePath(repoDir, repoPath), asset)) &&
+              !(await this.#protected(repoPath))
+            )
           },
         },
         request,

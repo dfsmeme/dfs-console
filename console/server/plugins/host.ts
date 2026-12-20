@@ -407,6 +407,15 @@ export class PluginHost {
     )
   }
 
+  canOpenLocalProject(projectId: string) {
+    try {
+      this.#options.resolveRepoDir(projectId)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   listGlobal() {
     return this.globalPlugins.flatMap((plugin) => {
       const status = this.status(null, plugin.manifest.id)

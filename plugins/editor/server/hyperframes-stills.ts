@@ -1,16 +1,14 @@
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
-import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { hyperframesStillsCopy } from './copy/hyperframes-stills.ts'
+import { lastLines, runHyperframes } from './hyperframes-process.ts'
 import { hyperframesCommand } from './renders/engine.ts'
-import { HYPERFRAMES_ENV } from './renders/engine-args.ts'
 
 export type FrameStill = { ok: true; png: Uint8Array } | { ok: false; error: string }
 
 const TIMEOUT_MS = 90_000
 const SEEK_TIMEOUT_MS = 30_000
-const OUTPUT_LIMIT = 64 * 1024
 const KEEP = 8
 
 interface Snapshot {
@@ -19,13 +17,12 @@ interface Snapshot {
   error?: unknown
 }
 
-export function snapshotArgs(engineDir: string, seconds: number | readonly number[], output: string) {
-  const times = typeof seconds === 'number' ? [seconds] : seconds
+export function snapshotArgs(engineDir: string, seconds: readonly number[], output: string) {
   return [
     'snapshot',
     engineDir,
     '--at',
-    times.map((time) => String(Math.max(0, Math.round(time * 1000) / 1000))).join(','),
+    seconds.map((time) => String(Math.max(0, Math.round(time * 1000) / 1000))).join(','),
     '--no-end',
     '--output',
     output,
@@ -53,50 +50,9 @@ export function parseSnapshots(stdout: string): { ok: true; files: string[] } | 
   }
 }
 
-export function parseSnapshot(stdout: string): { ok: true; file: string } | { ok: false; error: string } {
-  const parsed = parseSnapshots(stdout)
-  return parsed.ok ? { ok: true, file: parsed.files[0] as string } : parsed
-}
-
-function tail(text: string) {
-  const lines = text.trim().split('\n').filter(Boolean)
-  return lines.slice(-3).join('\n')
-}
-
-function run(command: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = TIMEOUT_MS) {
-  return new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>((resolve) => {
-    const [file, ...args] = command
-    const child = spawnCommand(file as string, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], group: true })
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    const keep = (current: string, chunk: Buffer) => (current + chunk.toString()).slice(-OUTPUT_LIMIT)
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout = keep(stdout, chunk)
-    })
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = keep(stderr, chunk)
-    })
-    const timer = setTimeout(() => {
-      timedOut = true
-      killChildTree(child, 'SIGKILL')
-    }, timeoutMs)
-    const done = (code: number | null) => {
-      clearTimeout(timer)
-      resolve({ code, stdout, stderr, timedOut })
-    }
-    child.on('error', (error) => {
-      stderr += error.message
-      done(null)
-    })
-    child.on('close', done)
-  })
-}
-
 export class FrameStills {
   readonly #cacheDir: string
   #queue: Promise<unknown> = Promise.resolve()
-  #next = 0
   readonly #recent = new Map<string, Promise<FrameStill>>()
 
   constructor(cacheDir: string) {
@@ -118,27 +74,8 @@ export class FrameStills {
   }
 
   async #capture(engineDir: string, seconds: number): Promise<FrameStill> {
-    const command = hyperframesCommand(engineDir)
-    if (!command.ok) return { ok: false, error: command.message }
-    const output = path.join(this.#cacheDir, 'hf-stills', String(this.#next++))
-    const tmp = path.join(this.#cacheDir, 'hf-stills', 'tmp')
-    await rm(output, { recursive: true, force: true })
-    await mkdir(tmp, { recursive: true })
-    try {
-      const env = { ...process.env, ...HYPERFRAMES_ENV, TMPDIR: tmp }
-      const ran = await run([...command.command, ...snapshotArgs(engineDir, seconds, output)], engineDir, env)
-      if (ran.timedOut) return { ok: false, error: copyOf(hyperframesStillsCopy).timeout(TIMEOUT_MS / 1000) }
-      const parsed = parseSnapshot(ran.stdout)
-      if (!parsed.ok) {
-        const detail = tail(ran.stderr)
-        return { ok: false, error: detail ? `${parsed.error}\n${detail}` : parsed.error }
-      }
-      return { ok: true, png: new Uint8Array(await readFile(parsed.file)) }
-    } catch (error) {
-      return { ok: false, error: copyOf(hyperframesStillsCopy).failedWhy((error as Error).message) }
-    } finally {
-      await rm(output, { recursive: true, force: true }).catch(() => {})
-    }
+    const result = await hyperframesStills(engineDir, [seconds], path.join(this.#cacheDir, 'hf-stills'), TIMEOUT_MS)
+    return result.ok ? { ok: true, png: result.pngs[0] as Uint8Array } : result
   }
 }
 
@@ -146,22 +83,26 @@ export async function hyperframesStills(
   engineDir: string,
   seconds: readonly number[],
   workDir: string,
+  timeoutMs = TIMEOUT_MS + seconds.length * SEEK_TIMEOUT_MS,
 ): Promise<{ ok: true; pngs: Uint8Array[] } | { ok: false; error: string }> {
   const command = hyperframesCommand(engineDir)
   if (!command.ok) return { ok: false, error: command.message }
-  const output = path.join(workDir, 'stills')
-  const tmp = path.join(workDir, 'tmp')
-  await rm(output, { recursive: true, force: true })
-  await mkdir(tmp, { recursive: true })
-  const timeoutMs = TIMEOUT_MS + seconds.length * SEEK_TIMEOUT_MS
+  let tempDir: string | undefined
   try {
-    const env = { ...process.env, ...HYPERFRAMES_ENV, TMPDIR: tmp }
-    const ran = await run([...command.command, ...snapshotArgs(engineDir, seconds, output)], engineDir, env, timeoutMs)
+    await mkdir(workDir, { recursive: true })
+    tempDir = await mkdtemp(path.join(workDir, 'snapshot-'))
+    const output = path.join(tempDir, 'stills')
+    const ran = await runHyperframes([...command.command, ...snapshotArgs(engineDir, seconds, output)], {
+      cwd: engineDir,
+      tempDir,
+      timeoutMs,
+    })
     if (ran.timedOut) return { ok: false, error: copyOf(hyperframesStillsCopy).timeout(Math.round(timeoutMs / 1000)) }
     const parsed = parseSnapshots(ran.stdout)
-    if (!parsed.ok) {
-      const detail = tail(ran.stderr)
-      return { ok: false, error: detail ? `${parsed.error}\n${detail}` : parsed.error }
+    if (!parsed.ok || ran.code !== 0) {
+      const error = parsed.ok ? copyOf(hyperframesStillsCopy).failed : parsed.error
+      const detail = lastLines(ran.stderr)
+      return { ok: false, error: detail ? `${error}\n${detail}` : error }
     }
     if (parsed.files.length !== seconds.length)
       return { ok: false, error: copyOf(hyperframesStillsCopy).short(seconds.length, parsed.files.length) }
@@ -169,6 +110,6 @@ export async function hyperframesStills(
   } catch (error) {
     return { ok: false, error: copyOf(hyperframesStillsCopy).failedWhy((error as Error).message) }
   } finally {
-    await rm(output, { recursive: true, force: true }).catch(() => {})
+    if (tempDir) await rm(tempDir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
   }
 }

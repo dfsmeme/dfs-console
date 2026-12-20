@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
 import type {
   CompareResponse,
   HistoryResponse,
@@ -7,52 +9,30 @@ import type {
   PackageResult,
   StyleResult,
 } from '../shared/api.ts'
-import { createApp } from './app.ts'
 import { DRAFT_EXISTS } from './drafts.ts'
-import { IMPORT_EXPIRED, Importer } from './importer.ts'
+import { IMPORT_EXPIRED } from './importer.ts'
 import { CURATION_FILE, MANIFEST_FILE, PROPOSALS_FILE, parseUsage, USAGE_FILE } from './package-format.ts'
-import { finishDraft, makeZip, PNG, testLibrary } from './testing.ts'
+import { testApp } from './test-app.ts'
+import { finishDraft, makeZip, PNG } from './testing.ts'
 import { readPackage } from './zip.ts'
 
-let libs: ReturnType<typeof testLibrary>[] = []
-
-afterEach(() => {
-  for (const lib of libs) lib.cleanup()
-  libs = []
-})
-
 function setup() {
-  const lib = testLibrary()
-  libs.push(lib)
-  const { library, drafts } = lib
-  const importer = new Importer(library, drafts, { coverFrom: async () => null })
-  const app = createApp({
-    library,
-    drafts,
-    importer,
-    media: { coverFrom: async () => null, thumb: () => ({ state: 'none' }) },
+  return testApp({
     stages: {
       list: async () => ({
         stages: [{ id: 'rough', name: '拆粗分镜', summary: '', pluginName: '分镜' }],
         error: null,
       }),
     },
-    shelf: lib.shelf,
   })
-  const call = async (method: string, path: string, body?: unknown) =>
-    (await app.request(`/${path}`, {
-      method,
-      ...(body === undefined
-        ? {}
-        : body instanceof Uint8Array
-          ? { body: new Blob([body]) }
-          : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-    })) as Response
-  const json = async <T>(method: string, path: string, body?: unknown) =>
-    (await (await call(method, path, body)).json()) as T
-  const importZip = (zip: Buffer, name = '深色粒子风') =>
-    json<ImportResult>('POST', `api/imports?name=${encodeURIComponent(name)}`, new Uint8Array(zip))
-  return { lib, library, drafts, call, json, importZip }
+}
+
+async function unpack(lib: ReturnType<typeof setup>['lib'], zip: Buffer) {
+  const file = lib.blobs.tempFile('.zip')
+  writeFileSync(file, zip)
+  const read = await readPackage(file, lib.blobs)
+  if (!read.ok) throw new Error(read.error)
+  return read
 }
 
 const V1 = makeZip([
@@ -176,6 +156,42 @@ describe('历史和对比', () => {
 })
 
 describe('导出再导入', () => {
+  it('确认导入前文件夹换成另一条风格或清单消失，不能更新、另存或转成普通整理', async () => {
+    const { importedStyle, call, json, lib, library } = setup()
+    const { style } = await importedStyle(V1, '粒子')
+    const { style: other } = await importedStyle(V2, '星空')
+    const dir = path.join(lib.dir, 'export')
+    const sync = async (id: string) => {
+      rmSync(dir, { recursive: true, force: true })
+      const zip = await call('GET', `api/styles/${id}/export`)
+      const { files } = await unpack(lib, Buffer.from(await zip.arrayBuffer()))
+      for (const file of files) {
+        const target = path.join(dir, file.path)
+        mkdirSync(path.dirname(target), { recursive: true })
+        copyFileSync(lib.blobs.file(file.hash), target)
+      }
+    }
+    await sync(style.id)
+    const ask = async () => {
+      const asked = await json<ImportResult>('POST', 'api/imports/folder', { path: dir })
+      if (!asked.ok || !('token' in asked)) throw new Error('没问')
+      return `api/imports/${asked.token}`
+    }
+    const update = await ask()
+    const copy = await ask()
+    const missing = await ask()
+    await sync(other.id)
+    writeFileSync(path.join(dir, USAGE_FILE), '## 长相\n<!-- dfs-style-section: look -->\n星空')
+    const refused = { ok: false, error: expect.stringContaining('重新导入') }
+    expect(await json('POST', `${update}?as=version&version=${style.version}`)).toMatchObject(refused)
+    expect(await json('POST', `${copy}?as=new`)).toMatchObject(refused)
+    rmSync(path.join(dir, MANIFEST_FILE))
+    expect(await json('POST', `${missing}?as=new`)).toMatchObject(refused)
+    expect(library.detail(style.id)?.version).toBe(style.version)
+    expect(library.detail(other.id)?.version).toBe(other.version)
+    expect(lib.db.prepare('SELECT COUNT(*) AS n FROM drafts').get()).toEqual({ n: 0 })
+  })
+
   it('导出整条：资料原样、用法是 Markdown、示例、名字封面品牌', async () => {
     const env = setup()
     const { json, call, lib } = env
@@ -191,11 +207,7 @@ describe('导出再导入', () => {
     expect(res.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent('深色粒子风.zip')}`)
     const zip = Buffer.from(await res.arrayBuffer())
     expect(Number(res.headers.get('content-length'))).toBe(zip.length)
-    const file = lib.blobs.tempFile('.zip')
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(file, zip)
-    const read = await readPackage(file, lib.blobs)
-    if (!read.ok) throw new Error(read.error)
+    const read = await unpack(lib, zip)
     expect(read.files.map((item) => item.path)).toEqual([
       'cover.png',
       'examples/001-截图.png',
@@ -268,11 +280,7 @@ describe('导出再导入', () => {
     expect(source.library.reject(second?.id ?? '').ok).toBe(true)
     expect(third?.status).toBe('pending')
     const zip = Buffer.from(await (await source.call('GET', `api/styles/${style.id}/export`)).arrayBuffer())
-    const file = source.lib.blobs.tempFile('.zip')
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(file, zip)
-    const read = await readPackage(file, source.lib.blobs)
-    if (!read.ok) throw new Error(read.error)
+    const read = await unpack(source.lib, zip)
     const text = (path: string) =>
       source.lib.blobs.read(read.files.find((entry) => entry.path === path)?.hash ?? '')?.toString() ?? ''
     expect(JSON.parse(text(MANIFEST_FILE)).proposals).toMatchObject([
@@ -286,13 +294,13 @@ describe('导出再导入', () => {
     expect(markdown).not.toContain('转场至少')
 
     const other = setup()
-    const created = await other.importZip(zip, '深色粒子风')
+    const created = await other.importZip(zip)
     if (!created.ok || !('style' in created)) throw new Error('没建成')
     expect(created.skipped).toEqual([])
     expect(other.library.proposals({ styleId: style.id })).toMatchObject([
       { id: first?.id, status: 'adopted', reason: '负责人说了三次', projectName: '004 粒子' },
     ])
-    const again = await other.importZip(zip, '深色粒子风')
+    const again = await other.importZip(zip)
     if (!again.ok || !('token' in again)) throw new Error('没问')
     await other.json<ImportResult>('POST', `api/imports/${again.token}?as=version&version=1`)
     expect(other.library.proposals({ styleId: style.id })).toHaveLength(1)
@@ -304,7 +312,7 @@ describe('导出再导入', () => {
     const zip = Buffer.from(await (await source.call('GET', `api/styles/${style.id}/export`)).arrayBuffer())
 
     const other = setup()
-    const created = await other.importZip(zip, '深色粒子风')
+    const created = await other.importZip(zip)
     if (!created.ok || !('style' in created)) throw new Error('没建成')
     expect(created.style).toMatchObject({
       id: style.id,
@@ -318,7 +326,7 @@ describe('导出再导入', () => {
     expect(created.skipped).toEqual([])
     expect(other.lib.db.prepare('SELECT COUNT(*) AS n FROM materials').get()).toEqual({ n: 3 })
 
-    const asked = await source.importZip(zip, '深色粒子风')
+    const asked = await source.importZip(zip)
     if (!asked.ok || !('token' in asked)) throw new Error('没问')
     expect(asked.existing).toMatchObject({ id: style.id, version: 2 })
     const copy = await source.json<ImportResult>('POST', `api/imports/${asked.token}?as=new`)
@@ -336,11 +344,11 @@ describe('导出再导入', () => {
       examples: [],
       version: 2,
     })
-    const again = await source.importZip(zip, '深色粒子风')
+    const again = await source.importZip(zip)
     if (!again.ok || !('token' in again)) throw new Error('没问')
     const stale = await source.json<ImportResult>('POST', `api/imports/${again.token}?as=version&version=2`)
     expect(stale).toMatchObject({ ok: false, error: '「改过的名字」已在别处修改' })
-    const third = await source.importZip(zip, '深色粒子风')
+    const third = await source.importZip(zip)
     if (!third.ok || !('token' in third)) throw new Error('没问')
     const replaced = await source.json<ImportResult>('POST', `api/imports/${third.token}?as=version&version=3`)
     expect(replaced).toMatchObject({
@@ -352,7 +360,7 @@ describe('导出再导入', () => {
       action: 'import',
       changes: { name: { from: '改过的名字' } },
     })
-    const cancelled = await source.importZip(zip, '深色粒子风')
+    const cancelled = await source.importZip(zip)
     if (!cancelled.ok || !('token' in cancelled)) throw new Error('没问')
     expect(await source.json('DELETE', `api/imports/${cancelled.token}`)).toEqual({ ok: true })
   })
@@ -371,11 +379,7 @@ describe('导出再导入', () => {
     expect(edited.ok).toBe(true)
     await finishDraft(source.drafts, id)
     const zip = Buffer.from(await (await source.call('GET', `api/styles/${id}/export`)).arrayBuffer())
-    const file = source.lib.blobs.tempFile('.zip')
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(file, zip)
-    const read = await readPackage(file, source.lib.blobs)
-    if (!read.ok) throw new Error(read.error)
+    const read = await unpack(source.lib, zip)
     expect(read.files.map((item) => item.path)).toEqual([
       'cover.png',
       CURATION_FILE,
@@ -390,7 +394,7 @@ describe('导出再导入', () => {
     expect(markdown?.toString()).toContain('## 去掉\n\n- `10_学习清单.md` — 和这套风格无关')
 
     const other = setup()
-    const created = await other.importZip(zip, '深色粒子风')
+    const created = await other.importZip(zip)
     if (!created.ok || !('style' in created)) throw new Error('没直接建')
     expect(created.style).toMatchObject({ id, originals: { files: 3 }, materials: { files: 2 }, curation: 2 })
     expect(other.library.record(id).entries.map((entry) => [entry.kind, entry.original, entry.reason])).toEqual(
@@ -415,17 +419,13 @@ describe('导出再导入', () => {
     if (!reverted.ok) throw new Error(reverted.error)
     expect(source.library.record(id)).toMatchObject({ entries: [], restored: [{ path: '10_学习清单.md' }] })
     const zip = Buffer.from(await (await source.call('GET', `api/styles/${id}/export`)).arrayBuffer())
-    const file = source.lib.blobs.tempFile('.zip')
-    const { writeFileSync } = await import('node:fs')
-    writeFileSync(file, zip)
-    const read = await readPackage(file, source.lib.blobs)
-    if (!read.ok) throw new Error(read.error)
+    const read = await unpack(source.lib, zip)
     const markdown = source.lib.blobs.read(read.files.find((item) => item.path === CURATION_FILE)?.hash ?? '')
     expect(markdown?.toString()).toContain(
       '## 负责人恢复过原样\n\n- `10_学习清单.md` — 用原件，导入新版本时原件没变就不再改',
     )
     const other = setup()
-    const created = await other.importZip(zip, '深色粒子风')
+    const created = await other.importZip(zip)
     if (!created.ok || !('style' in created)) throw new Error('没直接建')
     expect(other.library.record(id).restored).toEqual(source.library.record(id).restored)
   })

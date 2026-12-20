@@ -4,8 +4,8 @@ import { List, Search } from 'lucide-react'
 import { useMemo } from 'react'
 import type { HeaderAction } from '@/editor/header-actions'
 import { focusCopy } from '../copy/timeline/focus'
-import { type DirectoryTarget, directoryOf } from './directory'
-import type { FocusFacts } from './focus'
+import { directoryOf } from './directory'
+import type { TimelineDesk } from './use-timeline-desk'
 
 export type { FinderView }
 
@@ -37,15 +37,15 @@ export function finderActions(copy: typeof focusCopy.zh, onOpen: (view: FinderVi
 }
 
 export function DeskFinder({
+  desk,
   view,
   onClose,
-  onGo,
-  rows,
-  tracks,
-  spans,
-  fps,
-  total,
-}: FocusFacts & { view: FinderView | null; onClose: () => void; onGo: (target: DirectoryTarget) => void }) {
+}: {
+  desk: TimelineDesk
+  view: FinderView | null
+  onClose: () => void
+}) {
+  const { rows, tracks, spans, fps, total } = desk.options
   const copy = useCopy(focusCopy)
   const shown = view !== null
   const directory = useMemo(
@@ -54,7 +54,7 @@ export function DeskFinder({
   )
   const open = (id: string) => {
     const target = directory?.targets.get(id)
-    if (target) onGo(target)
+    if (target) desk.go(target)
   }
   return (
     <BoardFinder

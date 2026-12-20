@@ -24,6 +24,7 @@ import {
 
 interface DialogProps {
   open: boolean
+  returnCreated?: (id: string | null) => void
   view: AddProjectView
   onOpenChange: (open: boolean) => void
   onViewChange: (view: AddProjectView) => void
@@ -169,7 +170,15 @@ function BrowseView({
   )
 }
 
-export function AddProjectDialog({ open, view, onOpenChange, onViewChange, home, newProjectsDir }: DialogProps) {
+export function AddProjectDialog({
+  open,
+  view,
+  returnCreated,
+  onOpenChange,
+  onViewChange,
+  home,
+  newProjectsDir,
+}: DialogProps) {
   const copy = useCopy(addProjectCopy)
 
   const [browseQuery, setBrowseQuery] = useState<string | null>(null)
@@ -216,9 +225,14 @@ export function AddProjectDialog({ open, view, onOpenChange, onViewChange, home,
       ) : (
         <NewProjectView
           home={home}
-          onBack={() => onViewChange('root')}
+          onBack={() => (returnCreated ? onOpenChange(false) : onViewChange('root'))}
           onClose={() => onOpenChange(false)}
-          onCreated={(id) => opened(draftPath(id))}
+          onCreated={(id) => {
+            if (!returnCreated) return opened(draftPath(id))
+            returnCreated(id)
+            onOpenChange(false)
+            void reloadThreads().catch(() => {})
+          }}
         />
       )}
     </PaletteDialog>

@@ -1,7 +1,7 @@
 import { createWriteStream } from 'node:fs'
-import { mkdir, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, realpath, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { PassThrough, type Readable, Transform } from 'node:stream'
+import { PassThrough, Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { copyOf, ProjectId, peerMachineOf, peerScopeOf, UPLOAD_SELECTION_COPY, type UploadOrigin } from '@dfs/contracts'
 import {
@@ -24,6 +24,7 @@ import type {
   UploadState,
 } from '../shared/api.ts'
 import { UPLOAD_CHUNK_LIMIT, UPLOAD_SAMPLE_BYTES, UPLOAD_SIZE_LIMIT } from '../shared/api.ts'
+import { offlineCopy } from '../shared/copy/offline.ts'
 import { storageCopy } from './copy/storage.ts'
 import { uploadsCopy } from './copy/uploads.ts'
 import type { Database } from './db.ts'
@@ -32,7 +33,10 @@ import { randomId, sha256File, sha256Text } from './hash.ts'
 import type { Ingest } from './ingest.ts'
 import type { AssetRecord } from './library.ts'
 import { cleanName } from './library.ts'
-import { isMovingError, STORAGE_MOVING, type StorageGate } from './storage.ts'
+import type { Origin } from './offline-index.ts'
+import { FileProblem, openStoredFile } from './open-file.ts'
+import { type freeBytes, isMovingError, PlacementError, STORAGE_MOVING, type StorageGate } from './storage.ts'
+import { VerifiedFiles } from './verified-files.ts'
 
 export const UPLOAD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_GONE = (): string => copyOf(uploadsCopy).uploadGone
@@ -84,6 +88,7 @@ class TooManyBytes extends Error {}
 
 export function describeWriteError(error: unknown) {
   const code = (error as NodeJS.ErrnoException).code
+  if (code === 'EIO') return copyOf(storageCopy).io
   if (code === 'ENOSPC') return copyOf(uploadsCopy).diskFull
   if (code === 'EACCES' || code === 'EPERM') return copyOf(uploadsCopy).noWritePermission
   if (error instanceof TooManyBytes) return copyOf(uploadsCopy).tooManyBytes
@@ -187,6 +192,7 @@ export class Uploads {
   readonly #ingest: Ingest
   readonly #now: () => number
   readonly #onEvent: (event: UploadEvent) => void
+  readonly #parts = new VerifiedFiles()
   readonly #finishing = new Map<string, Promise<UploadResult>>()
   readonly #received = new Map<string, { at: number; bytes: number }[]>()
   readonly #pendingBatches = new Map<string, ReturnType<typeof setTimeout> | null>()
@@ -200,10 +206,13 @@ export class Uploads {
     this.#onEvent = options.onEvent ?? (() => {})
     this.#db.prepare("UPDATE uploads SET state = 'uploading' WHERE state = 'finishing'").run()
     this.#adoptLegacy()
+    this.#db.prepare("UPDATE uploads SET state='paused' WHERE fingerprint LIKE 'offline:%' AND state='uploading'").run()
   }
 
   #adoptLegacy() {
-    const orphans = this.#db.prepare('SELECT id FROM uploads WHERE batch_id IS NULL').all() as { id: string }[]
+    const orphans = this.#db
+      .prepare("SELECT id FROM uploads WHERE batch_id IS NULL AND fingerprint NOT LIKE 'offline:%'")
+      .all() as { id: string }[]
     if (!orphans.length) return
     const id = randomId('ubt')
     const now = this.#now()
@@ -213,7 +222,9 @@ export class Uploads {
          VALUES (?, ?, 'browser', ?, NULL, NULL, 'active', ?, ?)`,
       )
       .run(id, LOCAL_DEVICE, JSON.stringify({ kind: 'library', projectId: null }), now, now)
-    this.#db.prepare('UPDATE uploads SET batch_id = ? WHERE batch_id IS NULL').run(id)
+    this.#db
+      .prepare("UPDATE uploads SET batch_id = ? WHERE batch_id IS NULL AND fingerprint NOT LIKE 'offline:%'")
+      .run(id)
   }
 
   #row(id: string) {
@@ -222,6 +233,11 @@ export class Uploads {
 
   #batchRow(id: string) {
     return this.#db.prepare('SELECT * FROM upload_batches WHERE id = ?').get(id) as BatchRow | undefined
+  }
+
+  #availableOnly(row: UploadRow) {
+    const batch = row.batch_id ? this.#batchRow(row.batch_id) : null
+    return batch ? JSON.parse(batch.target).availableOnly === true : false
   }
 
   #partFile(row: UploadRow) {
@@ -256,6 +272,91 @@ export class Uploads {
     }
   }
 
+  #offlineRow(key: string) {
+    const row = this.#db
+      .prepare('SELECT * FROM uploads WHERE fingerprint=? AND batch_id IS NULL')
+      .get(`offline:${key}`) as UploadRow | undefined
+    if (row && row.part_key !== `uploads/${row.id}.part`) throw new Error(copyOf(offlineCopy).stale)
+    return row
+  }
+
+  async cancelOffline(key: string) {
+    const row = this.#offlineRow(key)
+    if (row) await this.cancel(row.id, null)
+  }
+
+  async #completePart(row: UploadRow) {
+    if (!row.sha256 || row.expired_at !== null) return false
+    const source = await openStoredFile(this.#gate.root, row.part_key).catch((error) => {
+      if (error instanceof FileProblem && error.code === 'missing') return null
+      throw error
+    })
+    if (!source) return false
+    try {
+      return await this.#parts.matches(source, { hash: row.sha256, size: row.size }, this.#gate.readSignal())
+    } finally {
+      await source.close()
+    }
+  }
+
+  async offlinePart(key: string, origin: Origin, size: number) {
+    const row = this.#offlineRow(key)
+    if (!row || row.expired_at !== null || row.state === 'done') return null
+    const saved: Origin | undefined = row.origin ? JSON.parse(row.origin).origin : undefined
+    if (
+      !saved ||
+      row.sha256 !== origin.hash ||
+      row.size !== size ||
+      saved.hash !== origin.hash ||
+      saved.machine !== origin.machine ||
+      saved.project !== origin.project ||
+      saved.id !== origin.id ||
+      saved.key !== origin.key
+    )
+      throw new Error(copyOf(offlineCopy).stale)
+    const part = this.#partFile(row)
+    const info = await lstat(part, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (!info) return null
+    if (!info.isFile() || info.nlink !== 1n || (await realpath(part)) !== part)
+      throw new Error(copyOf(offlineCopy).changed)
+    const offset = Number(info.size)
+    if (offset > size || (offset < size && row.state === 'failed')) return null
+    if (offset === size && !(await this.#completePart(row))) return null
+    return { id: row.id, offset }
+  }
+
+  async beginOffline(key: string, name: string, size: number, origin: Origin, expected: number) {
+    const current = await this.offlinePart(key, origin, size)
+    if ((current?.offset ?? 0) !== expected) throw new Error(copyOf(offlineCopy).changed)
+    if (current) {
+      this.#setState(current.id, 'uploading')
+      return current
+    }
+    await this.cancelOffline(key)
+    const checked = this.#validate({ name, size }, null)
+    if (checked.error !== null) throw new Error(checked.error)
+    const id = randomId('upl')
+    const now = this.#now()
+    this.#db
+      .prepare(`INSERT INTO uploads(id,fingerprint,name,size,part_key,state,created_at,updated_at,sha256,origin)
+    VALUES (?,?,?,?,?,'uploading',?,?,?,?)`)
+      .run(
+        id,
+        `offline:${key}`,
+        checked.name,
+        size,
+        `uploads/${id}.part`,
+        now,
+        now,
+        origin.hash,
+        JSON.stringify({ origin, machine: origin.machine, name: origin.machineName, assetId: origin.id }),
+      )
+    return { id, offset: 0 }
+  }
+
   async session(id: string) {
     const row = this.#row(id)
     return row ? this.#session(row) : null
@@ -263,7 +364,7 @@ export class Uploads {
 
   #itemChanged(id: string) {
     const row = this.#row(id)
-    if (!row) return
+    if (!row?.batch_id) return
     void this.#session(row).then((item) => this.#onEvent({ type: 'upload-item', item }))
     if (row.batch_id) this.#batchChanged(row.batch_id)
   }
@@ -640,6 +741,7 @@ export class Uploads {
     if (action === 'resume') await this.#resume(id)
     const again = action === 'retry' ? row.state === 'failed' : action === 'restart' && row.state !== 'done'
     if (again && row.state !== 'finishing' && row.expired_at === null && !row.fingerprint.startsWith('bad:')) {
+      if (action === 'retry' && (await this.#completePart(row))) return (await this.#finish(id)).session
       await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
       this.#db
         .prepare("UPDATE uploads SET state = 'queued', error = NULL, sha256 = NULL, updated_at = ? WHERE id = ?")
@@ -750,15 +852,28 @@ export class Uploads {
     this.#itemChanged(id)
   }
 
-  async append(
+  appendOffline(id: string, offset: number, data: Buffer, free?: typeof freeBytes) {
+    return this.#append(id, offset, Readable.from([data]), LOCAL_DEVICE, free)
+  }
+
+  append(
     id: string,
     offset: number,
     body: Readable,
     device = LOCAL_DEVICE,
     sender: string | null = null,
   ): Promise<UploadResult> {
+    return this.#append(id, offset, body, senderKey(device, sender))
+  }
+
+  async #append(
+    id: string,
+    offset: number,
+    body: Readable,
+    holder: string,
+    free?: typeof freeBytes,
+  ): Promise<UploadResult> {
     body.on('error', ignore)
-    const holder = senderKey(device, sender)
     const row = this.#row(id)
     if (!row) {
       await drain(body)
@@ -857,19 +972,19 @@ export class Uploads {
       return { ok: false, reason: 'paused', error: copyOf(uploadsCopy).paused, session }
     }
     if (session.offset < row.size) return { ok: true, session, record: null }
-    return this.#finish(id)
+    return this.#finish(id, free)
   }
 
-  #finish(id: string) {
+  #finish(id: string, free?: typeof freeBytes) {
     let running = this.#finishing.get(id)
     if (!running) {
-      running = this.#runFinish(id).finally(() => this.#finishing.delete(id))
+      running = this.#runFinish(id, free).finally(() => this.#finishing.delete(id))
       this.#finishing.set(id, running)
     }
     return running
   }
 
-  async #runFinish(id: string): Promise<UploadResult> {
+  async #runFinish(id: string, free?: typeof freeBytes): Promise<UploadResult> {
     const row = this.#row(id)
     if (!row) return { ok: false, reason: 'gone', error: UPLOAD_GONE(), session: null }
     this.#setState(id, 'finishing')
@@ -879,12 +994,18 @@ export class Uploads {
           const part = path.join(root, ...row.part_key.split('/'))
           const hash = await sha256File(part, signal)
           if (row.sha256 && row.sha256 !== hash) throw new HashMismatch()
+          if (!row.sha256) this.#db.prepare('UPDATE uploads SET sha256=? WHERE id=?').run(hash, id)
           return this.#ingest.commit(root, {
+            free,
+            offline:
+              row.batch_id === null && row.fingerprint.startsWith('offline:') && row.origin
+                ? JSON.parse(row.origin).origin
+                : undefined,
             tempKey: row.part_key,
             hash,
             name: row.name,
-            size: row.size,
             projectId: row.project_id,
+            availableOnly: this.#availableOnly(row),
             sourcePath: null,
             relativePath: null,
             folderPath: row.folder_path,
@@ -900,7 +1021,9 @@ export class Uploads {
         return { ok: false, reason: 'moving', error: STORAGE_MOVING(), session: await this.session(id) }
       }
       const message = error instanceof HashMismatch ? copyOf(uploadsCopy).hashMismatch : describeWriteError(error)
-      this.#setState(id, 'failed', { error: message })
+      if (error instanceof PlacementError && row.batch_id === null && row.fingerprint.startsWith('offline:'))
+        this.#setPaused(id, false)
+      else this.#setState(id, 'failed', { error: message })
       return { ok: false, reason: 'failed', error: message, session: await this.session(id) }
     }
   }
@@ -910,7 +1033,24 @@ export class Uploads {
     if (!row || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return null
     if (row.state === 'done' || row.state === 'finishing') return this.#session(row)
     this.#db.prepare('UPDATE uploads SET sha256 = ?, updated_at = ? WHERE id = ?').run(sha256, this.#now(), id)
-    const existing = this.#ingest.adopt({ hash: sha256, projectId: row.project_id, folderPath: row.folder_path })
+    const existing = await this.#ingest.adopt(
+      this.#gate.root,
+      {
+        name: row.name,
+        hash: sha256,
+        projectId: row.project_id,
+        availableOnly: this.#availableOnly(row),
+        folderPath: row.folder_path,
+      },
+      row.size,
+      this.#gate.readSignal(),
+      {
+        current: () => {
+          const current = this.#row(id)
+          return current?.sha256 === sha256 && current.state === row.state && current.project_id === row.project_id
+        },
+      },
+    )
     if (existing) {
       await this.#gate.write(async () => rm(this.#partFile(row), { force: true })).catch(() => {})
       this.#setState(id, 'done', { assetId: existing.id, duplicate: true })

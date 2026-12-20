@@ -3,9 +3,6 @@
 @import "@dfs/ui/plugin-layout.css";
 @import "@dfs/ui/board.css";
 
-@custom-variant wide (@media (width >= 48rem));
-@custom-variant narrow (@media (width < 48rem));
-
 html {
   overflow: hidden;
 }

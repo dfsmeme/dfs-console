@@ -152,13 +152,17 @@ export async function pullAssetFile(request: PullRequest): Promise<PullResult> {
   }
 }
 
-export async function removeStaleTemps(dirs: Iterable<string>) {
+export async function removeStaleTemps(dirs: Iterable<string>, protectedFile: (file: string) => Promise<boolean>) {
   for (const dir of new Set(dirs)) {
     const names = await readdir(dir).catch(() => [] as string[])
     await Promise.all(
       names
         .filter((name) => name.startsWith('.') && name.includes(PULL_TEMP_MARK) && name.endsWith('.part'))
-        .map((name) => rm(path.join(dir, name), { force: true }).catch(() => {})),
+        .map(async (name) => {
+          const file = path.join(dir, name)
+          if (await protectedFile(file).catch(() => true)) return
+          await rm(file, { force: true }).catch(() => {})
+        }),
     )
   }
 }

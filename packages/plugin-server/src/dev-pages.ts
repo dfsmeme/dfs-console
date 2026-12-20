@@ -89,12 +89,6 @@ export interface DevPagesOptions {
   bundled: boolean
 }
 
-function schedule(run: () => void, ms: number) {
-  const timer = setTimeout(run, ms)
-  timer.unref()
-  return () => clearTimeout(timer)
-}
-
 export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCacheDir, bundled }: DevPagesOptions) {
   process.env.NODE_ENV ||= 'development'
   const configFile = path.join(pluginDir, 'vite.config.ts')
@@ -120,7 +114,6 @@ export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCa
         load: () => loadBundle(keptFile),
         save: (kept) => saveBundle(keptFile, kept),
         failed: (error) => console.warn(copyOf(devPagesCopy).bundleFailed(error.message)),
-        schedule,
       })
     : null
 
@@ -165,7 +158,7 @@ export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCa
     })
     server.ws.on(ASK_EVENT, (asked: { id?: unknown } | null, client) => {
       void bundle.current().then((current) => {
-        if (current?.id !== asked?.id && !failing.size) client.send(STALE_EVENT)
+        if (current?.signature !== asked?.id && !failing.size) client.send(STALE_EVENT)
       })
     })
     return server
@@ -187,7 +180,7 @@ export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCa
     const html = current?.files.get('index.html')
     if (!current || !html) return null
     const text = new TextDecoder().decode(html)
-    return new TextEncoder().encode(text.replace('</head>', () => `${staleWatch(current.id)}</head>`))
+    return new TextEncoder().encode(text.replace('</head>', () => `${staleWatch(current.signature)}</head>`))
   }
 
   const respond = async (req: IncomingMessage, res: ServerResponse) => {
@@ -205,7 +198,7 @@ export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCa
     res.end(Buffer.from(await response.arrayBuffer()))
   }
 
-  const cancelWatch = bundle ? schedule(() => void vite().catch(() => {}), WATCH_AFTER_MS) : null
+  const watch = bundle ? setTimeout(() => void vite().catch(() => {}), WATCH_AFTER_MS).unref() : undefined
   if (bundle) void bundle.start()
 
   return {
@@ -225,7 +218,7 @@ export function serveDevPages({ tools, pluginDir, plugin, base, cacheDir, viteCa
     },
     close: async () => {
       closed = true
-      cancelWatch?.()
+      clearTimeout(watch)
       bundle?.close()
       await live?.close().catch(() => {})
     },

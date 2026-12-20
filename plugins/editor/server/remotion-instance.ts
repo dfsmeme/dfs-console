@@ -16,6 +16,7 @@ import { stateForPublicDir } from '../shared/asset-manifest.ts'
 import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
 import { mediaKindOfPath } from '../shared/media-files.ts'
 import { RENDER_OUT_PATH } from '../shared/renders.ts'
+import editorConfig from '../vite.config.ts'
 import { createApp, type MediaApi, type StillApi } from './app.ts'
 import type { ProjectAssetsApi } from './asset-routes.ts'
 import type { RemotionCapture } from './checks/remotion.ts'
@@ -47,7 +48,7 @@ import {
 } from './project.ts'
 import type { RenderManager } from './renders/manager.ts'
 import { type RendersApi, serveRenderOut } from './renders/routes.ts'
-import { describeRepo, detectPackageManager, installedVersion } from './repo.ts'
+import { describeRepo, detectPackageManager, installedVersion, missingDependencies } from './repo.ts'
 import { compressionConfigOf, type EditorSettingsStore } from './settings.ts'
 import { resolvePublicPath, sendFile, sendMissing, statPublicFile } from './static.ts'
 import { ThumbnailMaker } from './thumbnails.ts'
@@ -216,16 +217,14 @@ export async function openRemotion(
         }
       : null
 
-  const project = () => projectResponse(describe(), editorRemotion)
-
   const frames =
     auth.mode === 'hosted' && layout && cacheDir
       ? new FrameGrabber({
           layout,
           cacheDir,
           missingDependencies: () => {
-            const current = project()
-            return current.ok ? current.project.dependencies.missing : []
+            const current = describe()
+            return current.ok ? missingDependencies(current.layout.remotionDir, current.layout.packageJson) : []
           },
           maxImageSide: () => settings.current.frameMaxSide,
         })
@@ -261,7 +260,7 @@ export async function openRemotion(
           render: (request, timeoutMs) => frames.checkRender(request, timeoutMs),
         }
       : null
-  const startupProject = project()
+  const startupProject = projectResponse(described, editorRemotion)
   const projectEntries =
     startupProject.ok && startupProject.project.dependencies.installed && layout ? [layout.entryFile] : []
 
@@ -300,7 +299,7 @@ export async function openRemotion(
   const staticProbe = loopbackStaticProbe(`http://${host}:${port}`, base, loopbackHeaders(auth), () => publicVersion)
 
   const app = createApp({
-    project,
+    project: () => projectResponse(describe(), editorRemotion, true),
     settings: {
       current: () => settings.current,
       replace: auth.mode === 'hosted' ? (raw) => settings.replace(raw) : undefined,
@@ -333,14 +332,19 @@ export async function openRemotion(
 
   const hmrGate = createServer()
   const built = !pluginDevEnabled(auth.mode, process.env)
+  const config = editorConfig({ mode: 'development', entryFile: layout?.entryFile })
   const vite = await createViteServer({
-    plugins: built ? [builtPreviewPage(editorDir, base)] : [],
-    configFile: path.join(editorDir, 'vite.config.ts'),
+    ...config,
+    plugins: [built && builtPreviewPage(editorDir, base), ...(config.plugins ?? [])],
+    configFile: false,
     base,
     appType: 'spa',
     customLogger: logger,
     ...(viteCacheDir ? { cacheDir: viteCacheDir } : {}),
-    optimizeDeps: { entries: projectEntries },
+    optimizeDeps: {
+      ...config.optimizeDeps,
+      entries: built ? projectEntries : [...(config.optimizeDeps?.entries ?? []), ...projectEntries],
+    },
     server: {
       middlewareMode: true,
       hmr: { overlay: false },

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { delimiter, win32 } from 'node:path'
-import { loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
-import { envKey, isWindows, pathOf, powerShellArgs, windowsPowerShell } from '@dfs/contracts/process'
+import { existsSync } from 'node:fs'
+import { delimiter, join, win32 } from 'node:path'
+import { AGENT_TOOLS, loginShellArgs, parseLoginPath } from '@dfs/contracts/desktop'
+import { envKey, isWindows, pathOf, powerShellArgs, toolBin, windowsPowerShell } from '@dfs/contracts/process'
 
 export const LOGIN_SHELL_TIMEOUT_MS = 5000
 
@@ -54,6 +55,20 @@ export function mergePathWith(separator: string, ...paths: (string | null | unde
 
 export function mergePath(...paths: (string | null | undefined)[]) {
   return mergePathWith(delimiter, ...paths)
+}
+
+export function includeInstalledTools(dataDir: string, env: NodeJS.ProcessEnv = process.env) {
+  const current = pathOf(env)
+  const bin = (id: string) => toolBin(join(dataDir, 'tools', id))
+  const node = bin('node')
+  const fallback = process.platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : []
+  if (!isWindows() && env.HOME) fallback.push(join(env.HOME, '.local', 'bin'))
+  const path = mergePath(
+    existsSync(node) ? node : null,
+    current,
+    ...[...fallback, ...AGENT_TOOLS.map(bin)].filter(existsSync),
+  )
+  if (path !== current) env[envKey(env, 'PATH')] = path
 }
 
 export function loginPathRefresher(

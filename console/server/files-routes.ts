@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { copyOf, FILE_KINDS } from '@dfs/contracts'
 import type { Hono } from 'hono'
@@ -57,7 +58,7 @@ export interface FilesRoutesDeps {
   projects: Pick<Projects, 'resolve'>
   seen: FileSeen
   hub: FilesHub
-  conversations: Pick<Conversations, 'filesBlocked' | 'undoableTurnsTouching'>
+  conversations: Pick<Conversations, 'get' | 'checkAccess' | 'filesBlocked' | 'undoableTurnsTouching'>
   changed?: (projectId: string, moved?: { from: string; to: string }) => void
 }
 
@@ -85,6 +86,19 @@ export function mountFilesRoutes(app: Hono<AppEnv>, { projects, seen, hub, conve
     seen.mark(projectId, paths)
     hub.noteSeen(projectId, paths)
   }
+
+  app.get('/threads/:id/files/local-path', (c) => {
+    if (!c.env.onHost) return c.json({ error: notFound() }, 404)
+    const thread = conversations.get(c.req.param('id'))
+    conversations.checkAccess(thread)
+    if (thread.projectId !== c.req.query('project')) return c.json({ error: notFound() }, 404)
+    const project = projects.resolve(thread.projectId)
+    const target = readTarget(project.dir, c.req.query('path') ?? '')
+    if (!target.ok || !target.stat.isFile() || target.file !== join(project.dir, target.rel))
+      return c.json({ error: notFound() }, 404)
+    c.header('cache-control', 'no-store')
+    return c.json({ dir: project.dir })
+  })
 
   app.get('/projects/:id/files/list', (c) => {
     const project = projects.resolve(c.req.param('id'))

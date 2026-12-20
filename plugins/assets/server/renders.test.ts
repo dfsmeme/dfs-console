@@ -91,6 +91,8 @@ describe('storeRender', () => {
       ok: false,
       reason: 'missing',
     })
+    expect(await storeRender(options(), PROJECT, request({ fileVersion: 'replaced' }))).toMatchObject({ ok: false })
+    expect(env.library.count()).toBe(0)
     const moving = { ...options(), gate: storageFor(path.join(scratch.dir, 'storage'), true) }
     expect(await storeRender(moving, PROJECT, request())).toMatchObject({ ok: false, reason: 'moving' })
   })

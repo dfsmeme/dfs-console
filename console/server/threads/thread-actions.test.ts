@@ -11,12 +11,12 @@ import type {
 } from '../../shared/api.ts'
 import { CONSOLE_EVENTS_PATH, THREAD_GONE_CLOSE_CODE, threadEventsPath } from '../../shared/event-stream.ts'
 import { busyReason, threadGoneMessage } from '../../shared/thread-actions.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
 import {
   FakeProvider,
   type FakeSession,
   makeVideoRepo,
   openEventClient,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   until,
@@ -32,13 +32,7 @@ let projectId: string
 beforeEach(async () => {
   provider = new FakeProvider()
   c = await startTestConsole({ providers: [provider], checkpoints: true })
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  cookie = await pairCookie(c)
   repo = makeVideoRepo(c.root, '007_menu')
   writeText(join(repo, 'remotion/src/C6.tsx'), 'const size = 12\n')
   projectId = c.projects.add(repo).id

@@ -9,6 +9,7 @@ import {
   type ImportResult,
   type PackageResult,
   type Skipped,
+  type StyleDetail,
   type StyleResult,
 } from '../shared/api.ts'
 import { readHead } from './blobs.ts'
@@ -53,6 +54,7 @@ export const PENDING_MS = 30 * 60_000
 type Source = { kind: 'zip'; file: string; name: string } | { kind: 'folder'; dir: string }
 
 interface Held {
+  id: string
   source: Source
   name: string
   timer: NodeJS.Timeout
@@ -142,7 +144,7 @@ export class Importer {
     if (held.source.kind === 'zip') this.#library.blobs.discard(held.source.file)
   }
 
-  #hold(source: Source, name: string) {
+  #hold(source: Source, name: string, existing: StyleDetail): ImportResult {
     const token = randomBytes(12).toString('hex')
     let kept = source
     if (source.kind === 'zip') {
@@ -155,8 +157,8 @@ export class Importer {
       if (held) this.#drop(token, held)
     }, PENDING_MS)
     timer.unref()
-    this.#held.set(token, { source: kept, name, timer })
-    return token
+    this.#held.set(token, { id: existing.id, source: kept, name, timer })
+    return { ok: true, token, existing }
   }
 
   #read(source: Source): Promise<PackageRead> {
@@ -188,13 +190,15 @@ export class Importer {
     return readManifest(this.#library.blobs.read(file.hash))
   }
 
-  #originalsOf(files: readonly PackageFile[], manifest: Manifest, skipped: Skipped[]): NewMaterial[] {
-    const materials = stripPrefix(files, MATERIALS_DIR)
-    if (!manifest.originals) return materials
-    const byPath = new Map(files.map((file) => [file.path, file]))
+  #originalsOf(
+    byPath: ReadonlyMap<string, PackageFile>,
+    entries: Manifest['originals'],
+    skipped: Skipped[],
+  ): NewMaterial[] {
+    if (!entries) return stripPrefix([...byPath.values()], MATERIALS_DIR)
     const seen = new Set<string>()
     const originals: NewMaterial[] = []
-    for (const item of manifest.originals) {
+    for (const item of entries) {
       const file = byPath.get(item.file)
       const inPackage = item.file.startsWith(ORIGINALS_DIR) || item.file.startsWith(MATERIALS_DIR)
       if (!file || !inPackage || seen.has(item.path)) {
@@ -218,7 +222,7 @@ export class Importer {
     const skipped: Skipped[] = []
     const used = new Set([MANIFEST_FILE, manifest.usage, PROPOSALS_FILE, CURATION_FILE])
     const materials = stripPrefix(files, MATERIALS_DIR)
-    const originals = this.#originalsOf(files, manifest, skipped)
+    const originals = manifest.originals ? this.#originalsOf(byPath, manifest.originals, skipped) : materials
     let cover: NewStyle['cover'] = null
     if (manifest.cover) {
       used.add(manifest.cover)
@@ -293,35 +297,8 @@ export class Importer {
     const peeked = await this.#peek(source)
     if (peeked && !peeked.ok) return peeked
     const existing = peeked ? this.#library.detail(peeked.manifest.id) : null
-    if (existing) return { ok: true, token: this.#hold(source, name), existing }
-    const read = await this.#read(source)
-    if (!read.ok) return read
-    const written = read.files.map((file) => file.hash)
-    if (!read.files.length) return { ok: false, error: emptyError(source, read.skipped) }
-    let cover: NewStyle['cover'] = null
-    try {
-      const manifest = this.#manifestOf(read.files)
-      if (manifest && !manifest.ok) return manifest
-      if (manifest?.ok) {
-        const known = this.#library.detail(manifest.manifest.id)
-        if (known) {
-          this.#library.sweep(written)
-          return { ok: true, token: this.#hold(source, name), existing: known }
-        }
-        const content = this.#fromExport(read.files, manifest.manifest, name)
-        if (!content.ok) return content
-        const result = this.#library.add(content.style, { by: 'owner', action: 'import' })
-        if (!result.ok) throw new Error(result.error)
-        return { ok: true, style: result.style, skipped: [...read.skipped, ...content.skipped] }
-      }
-      cover = await this.#cover(read.files)
-      const draft = this.#drafts.startImport({ name, source: sourceLabel(source), originals: read.files, cover })
-      return { ok: true, draft, skipped: read.skipped }
-    } catch (error) {
-      return { ok: false, error: (error as Error).message }
-    } finally {
-      this.#library.sweep([...written, ...(cover ? [cover.hash] : [])])
-    }
+    if (existing) return this.#hold(source, name, existing)
+    return this.#load(source, name)
   }
 
   async #resolve(token: string, choice: ImportChoice, version: number | null): Promise<ImportResult> {
@@ -329,30 +306,56 @@ export class Importer {
     if (!held) return { ok: false, error: IMPORT_EXPIRED() }
     clearTimeout(held.timer)
     this.#held.delete(token)
-    let written: string[] = []
     try {
-      const read = await this.#read(held.source)
+      return await this.#load(held.source, held.name, { id: held.id, choice, version })
+    } finally {
+      if (held.source.kind === 'zip') this.#library.blobs.discard(held.source.file)
+    }
+  }
+
+  async #load(
+    source: Source,
+    name: string,
+    decision?: { id: string; choice: ImportChoice; version: number | null },
+  ): Promise<ImportResult> {
+    const written: string[] = []
+    try {
+      const read = await this.#read(source)
       if (!read.ok) return read
-      written = read.files.map((file) => file.hash)
+      for (const file of read.files) written.push(file.hash)
       const manifest = this.#manifestOf(read.files)
-      if (!manifest?.ok) return { ok: false, error: manifest?.error ?? copyOf(importerCopy).noManifest(MANIFEST_FILE) }
-      const content = this.#fromExport(read.files, manifest.manifest, held.name)
-      if (!content.ok) return content
-      const skipped = [...read.skipped, ...content.skipped]
-      let result: StyleResult
-      if (choice === 'new') {
-        const { id: _id, ...rest } = content.style
-        result = this.#library.add({ ...rest, brand: false }, { by: 'owner', action: 'import' })
-      } else {
-        if (version === null) return { ok: false, error: copyOf(importerCopy).needVersion }
-        if (this.#drafts.has(manifest.manifest.id)) return { ok: false, error: DRAFT_EXISTS() }
-        result = this.#library.replaceAll(manifest.manifest.id, content.style, version)
+      if (manifest && !manifest.ok) return manifest
+      if (decision && manifest?.manifest.id !== decision.id) return { ok: false, error: copyOf(importerCopy).changed }
+      if (!manifest) {
+        if (!read.files.length) return { ok: false, error: emptyError(source, read.skipped) }
+        const cover = await this.#cover(read.files)
+        if (cover) written.push(cover.hash)
+        const draft = this.#drafts.startImport({ name, source: sourceLabel(source), originals: read.files, cover })
+        return { ok: true, draft, skipped: read.skipped }
       }
-      return result.ok ? { ok: true, style: result.style, skipped } : { ok: false, error: result.error }
+      const { id } = manifest.manifest
+      if (!decision) {
+        const existing = this.#library.detail(id)
+        if (existing) return this.#hold(source, name, existing)
+      }
+      const content = this.#fromExport(read.files, manifest.manifest, name)
+      if (!content.ok) return content
+      let result: StyleResult
+      if (decision?.choice === 'version') {
+        if (decision.version === null) return { ok: false, error: copyOf(importerCopy).needVersion }
+        if (this.#drafts.has(id)) return { ok: false, error: DRAFT_EXISTS() }
+        result = this.#library.replaceAll(id, content.style, decision.version)
+      } else {
+        const { id: _id, ...copy } = content.style
+        const style = decision ? { ...copy, brand: false } : content.style
+        result = this.#library.add(style, { by: 'owner', action: 'import' })
+      }
+      return result.ok
+        ? { ok: true, style: result.style, skipped: [...read.skipped, ...content.skipped] }
+        : { ok: false, error: result.error }
     } catch (error) {
       return { ok: false, error: (error as Error).message }
     } finally {
-      if (held.source.kind === 'zip') this.#library.blobs.discard(held.source.file)
       this.#library.sweep(written)
     }
   }
@@ -369,7 +372,9 @@ export class Importer {
       const manifest = this.#manifestOf(read.files)
       if (manifest && !manifest.ok) return { ok: false, reason: 'invalid', error: manifest.error }
       const skipped = [...read.skipped]
-      const files: NewMaterial[] = manifest ? this.#originalsOf(read.files, manifest.manifest, skipped) : read.files
+      const files = manifest
+        ? this.#originalsOf(new Map(read.files.map((file) => [file.path, file])), manifest.manifest.originals, skipped)
+        : read.files
       if (!files.length) return { ok: false, reason: 'invalid', error: emptyError(source, read.skipped) }
       const draft = this.#drafts.startPackage(id, sourceLabel(source), files)
       if (typeof draft === 'string') return { ok: false, reason: 'invalid', error: draft }

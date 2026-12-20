@@ -12,7 +12,7 @@ import { useState } from 'react'
 import { postRevert } from '@/lib/api'
 import type { PanelView, StoryboardState, UnreadView, WriteResponse } from '../../../shared/api'
 import { panelSideCopy } from '../copy/board/panel-side'
-import { type CellKey, type Cells, saveCell } from './cell-edit'
+import { usePanelCells } from './cell-edit'
 import type { Comment } from './comments'
 import { type FoundPanel, linesOfText, neighbour, panelCode, voiceOf } from './format'
 import { Materials } from './materials'
@@ -117,18 +117,10 @@ function SideTakes({ lines, onPlay }: { lines: PanelView['lines']; onPlay: (line
   )
 }
 
-function PanelName({ found, disabled, write }: { found: FoundPanel; disabled: boolean; write: BoardWrite }) {
+function PanelName({ found, state, write }: { found: FoundPanel; state: StoryboardState; write: BoardWrite }) {
   const copy = useCopy(panelSideCopy)
-
-  const [editing, setEditing] = useState<CellKey | null>(null)
   const { panel, at } = found
-  const cells: Cells = {
-    editing,
-    disabled,
-    start: setEditing,
-    stop: () => setEditing(null),
-    save: (key, text, version) => saveCell(write, key, text, version),
-  }
+  const cells = usePanelCells(state, write, true)
   return (
     <>
       <span className="shrink-0 tabular-nums">{panelCode(at)}</span>
@@ -200,7 +192,7 @@ export function PanelSide({
   return (
     <Side
       testId="panel-side"
-      title={<PanelName found={found} disabled={disabled} write={write} />}
+      title={<PanelName found={found} state={state} write={write} />}
       onClose={onClose}
       actions={
         <>

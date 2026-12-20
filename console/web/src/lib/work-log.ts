@@ -1,6 +1,7 @@
 import { bothOf, comma, copyOf, type LocalizedText, localized } from '@dfs/contracts'
 import type { ThreadItem } from '../../../shared/api'
 import { workLogCopy } from '../copy/lib/work-log'
+import type { ApprovalEntry } from './thread-state'
 
 export type WorkItem = Extract<ThreadItem, { type: 'command' | 'file_change' | 'file_read' | 'tool' | 'reasoning' }>
 export type WorkCategory = 'command' | 'read' | 'edit' | 'tool' | 'thinking'
@@ -16,6 +17,18 @@ const SUMMARY_CLAUSES = 2
 
 export function isWorkItem(item: ThreadItem): item is WorkItem {
   return WORK_TYPES.has(item.type)
+}
+
+export function unapprovedWork(item: ThreadItem, approval: ApprovalEntry | undefined) {
+  if (!('status' in item)) return false
+  if (item.status === 'declined') return true
+  if (!approval?.resolution || approval.resolution.decision === 'accept') return false
+  if (item.status === 'running') return true
+  return item.type === 'command' && item.status === 'completed' && item.exitCode === null && !item.output
+}
+
+export function unapprovedLabel(count: number) {
+  return copyOf(workLogCopy).unapproved(count)
 }
 
 const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(?:'([\s\S]*)'|"([\s\S]*)"|([^\s'"\\]+))\s*$/

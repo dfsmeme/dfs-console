@@ -12,9 +12,10 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, relative } from 'node:path'
+import { sha256Of } from '@dfs/updater/download'
 import { releaseOf } from '@dfs/updater/server-manifest'
 import { inspectWindowsInstaller } from './inspect-windows-installer.ts'
-import { nodeCacheDir, sha256, verifiedNodeArchive } from './node-dist.ts'
+import { nodeCacheDir, verifiedNodeArchive } from './node-dist.ts'
 import { guiLauncherOf } from './pe-subsystem.ts'
 import { desktopIcon, dropWorkspaceLinks, tarPlainFiles } from './portable-package.ts'
 import {
@@ -135,7 +136,7 @@ export async function packWindowsServer(options: {
     expectedKeys: options.expectedKeys,
     expectedRelease: releaseOf(version, build),
   })
-  console.log(`Windows 更新包：${relative(repoDir, archive)}（sha256 ${await sha256(archive)}）`)
-  console.log(`Windows 安装程序：${relative(repoDir, setupExe)}（sha256 ${await sha256(setupExe)}）`)
+  console.log(`Windows 更新包：${relative(repoDir, archive)}（sha256 ${await sha256Of(archive)}）`)
+  console.log(`Windows 安装程序：${relative(repoDir, setupExe)}（sha256 ${await sha256Of(setupExe)}）`)
   return { archive, setupExe }
 }

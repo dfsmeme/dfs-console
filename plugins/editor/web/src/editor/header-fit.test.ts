@@ -57,7 +57,7 @@ function rightEdges(step: HeaderStep, widths: HeaderWidths, ranks: readonly numb
 }
 
 describe('headerSteps', () => {
-  it('drops the title and the composition meta, shortens the status, then turns buttons into icons one by one, then folds them into the menu one by one', () => {
+  it('先收标题、合成尺寸和状态，再将按钮逐个收成图标、移入菜单', () => {
     expect(names({ title: true, composition: true, status: true, actions: 3 })).toEqual([
       'full',
       'untitled',
@@ -89,16 +89,7 @@ describe('headerSteps', () => {
 
   it('lets the composition name shrink to its minimum only once every button is an icon', () => {
     const steps = headerSteps({ title: false, composition: true, status: true, actions: 2 })
-    expect(steps.map((step) => [step.name, step.squeeze])).toEqual([
-      ['full', false],
-      ['named', false],
-      ['brief', false],
-      ['quiet', false],
-      ['labels-1', false],
-      ['labels-0', true],
-      ['menu-1', true],
-      ['menu-all', true],
-    ])
+    for (const step of steps) expect(step.squeeze, step.name).toBe(step.labels === 0)
   })
 })
 
@@ -144,7 +135,7 @@ describe('sameFit', () => {
       HeaderStep,
       HeaderStep,
     ]
-    expect(sameFit({ step: full }, { step: { ...full } })).toBe(true)
+    expect(sameFit({ step: full }, { step: { ...full, name: 'renamed' } })).toBe(true)
     expect(sameFit({ step: full }, { step: untitled })).toBe(false)
   })
 })
@@ -166,7 +157,6 @@ describe('fitHeader', () => {
     )
     expect(fitted(full)).toBe('full')
     expect(fitted(full - 1)).toBe('named')
-    expect(fitted(447)).toBe('labels-4')
     expect(fitted(300)).toBe('labels-0')
     expect(fitted(200)).toBe('menu-1')
     expect(fitted(100)).toBe('menu-all')

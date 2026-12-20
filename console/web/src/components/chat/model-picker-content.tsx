@@ -5,7 +5,7 @@ import { Toolbar, ToolbarButton } from '@dfs/ui/components/ui/toolbar'
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { cn } from '@dfs/ui/lib/utils'
 import { CheckIcon, SearchIcon, StarIcon } from 'lucide-react'
-import { Fragment, type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Kbd } from '@/components/key-hint'
 import {
   adjacentTab,
@@ -25,12 +25,11 @@ import {
   tabModels,
   tabSwitch,
 } from '@/lib/model-picker'
+import { codexSignInLabel } from '@/lib/providers'
 import { AGY_DEFAULT_MODEL, type ProviderId, type ProviderStatus } from '../../../../shared/api'
 import { modelPickerContentCopy } from '../../copy/components/chat/model-picker-content'
 import { useCopy } from '../../lib/language'
 import { PROVIDER_NAMES, ProviderIcon } from './provider-icons'
-
-const NAME_SEPARATOR = ' · '
 
 export interface PickerProviderState {
   status: ProviderStatus | undefined
@@ -214,16 +213,11 @@ function ModelRow({
       <ProviderIcon provider={model.provider} className="size-4" badgeClassName="border-popover" />
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <div
-          className="min-w-0 font-normal text-sm leading-snug [overflow-wrap:anywhere]"
-          title={usesDefault || model.id === model.name ? undefined : model.id}
+          className="min-w-0 font-normal text-sm leading-snug [overflow-wrap:anywhere] @max-[14rem]/models:line-clamp-3"
+          title={usesDefault || model.id === model.name ? model.name : `${model.name}\n${model.id}`}
           data-model-name
         >
-          {model.name.split(NAME_SEPARATOR).map((part, index) => (
-            <Fragment key={part}>
-              {index ? NAME_SEPARATOR : null}
-              <span className="whitespace-nowrap">{part}</span>
-            </Fragment>
-          ))}
+          {model.name}
           <span className="sr-only">
             {copy.sep}
             {PROVIDER_NAMES[model.provider]}
@@ -263,7 +257,7 @@ function ModelRow({
             <TooltipPopup side="top">{model.favorite ? copy.unfavorite : copy.favorite}</TooltipPopup>
           </Tooltip>
         )}
-        {jump ? <Kbd>{jump}</Kbd> : null}
+        {jump ? <Kbd className="@max-[14rem]/models:hidden">{jump}</Kbd> : null}
       </div>
     </ComboboxItem>
   )
@@ -317,6 +311,8 @@ export function ModelPickerContent({
   const highlighted = useRef<string | null>(null)
   const mac = isMacPlatform(typeof navigator === 'undefined' ? '' : navigator.platform)
   const searching = query.trim().length > 0
+  const showCodex = searching || tab === 'favorites' ? current.provider === 'codex' : tab === 'codex'
+  const source = showCodex ? codexSignInLabel(states.codex.status) : null
   const visible = searching ? searchModels(entries, query, locked) : tabModels(entries, tab, locked)
   const activeKey = current.model ? pickerKey(current.provider, current.model) : null
   const visibleKeys = visible.map((model) => model.key)
@@ -390,7 +386,7 @@ export function ModelPickerContent({
         >
           <div
             className={cn(
-              'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+              '@container/models flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
               !searching && 'border-l border-border/70',
             )}
           >
@@ -467,6 +463,7 @@ export function ModelPickerContent({
                 />
               </div>
             </div>
+            {source ? <p className="shrink-0 px-3 pt-2 text-muted-foreground text-xs">{source}</p> : null}
             <ComboboxPrimitive.List
               className="scrollbar-gutter-stable flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden overscroll-y-contain px-2 py-1.5 empty:hidden"
               data-slot="combobox-list"

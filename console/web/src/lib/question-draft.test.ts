@@ -8,6 +8,7 @@ import {
   optionLabel,
   pickOption,
   pickOther,
+  retainAnswers,
   shownPreview,
 } from './question-draft'
 
@@ -33,6 +34,18 @@ const multi: Question = {
 }
 
 describe('问题卡片的草稿', () => {
+  it('刷新待办时保留题号、选项和备注，按审批编号隔离和清理', () => {
+    const drafts = emptyDrafts([single, multi])
+    drafts[1] = { ...pickOption(drafts[1], multi, '录屏'), note: '保留原声' }
+    const sheets = new Map([['q1', { drafts, current: 1 }]])
+    expect(retainAnswers(sheets, null)).toBe(sheets)
+    const both = retainAnswers(sheets, [{ approvalId: 'q1' }, { approvalId: 'q2' }])
+    expect(both).toBe(sheets)
+    expect(both.get('q2')).toBeUndefined()
+    expect(retainAnswers(both, [{ approvalId: 'q2' }]).size).toBe(0)
+    expect(retainAnswers(both, []).size).toBe(0)
+  })
+
   it('单选换一个就替掉，选"其他"清掉选项；多选按选项的顺序记，再点取消', () => {
     const [first] = emptyDrafts([single])
     const picked = pickOption(first, single, '极简白')

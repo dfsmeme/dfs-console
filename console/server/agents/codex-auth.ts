@@ -198,7 +198,7 @@ export class CodexAuth {
     this.#flowTimeoutMs = options.flowTimeoutMs ?? FLOW_TIMEOUT_MS
   }
 
-  #read(): Stored {
+  #stored(): Stored | null {
     const raw = this.#secrets.get(AUTH_SECRET)
     if (raw) {
       try {
@@ -206,6 +206,12 @@ export class CodexAuth {
         if (stored.version === 1 && Array.isArray(stored.accounts) && stored.hostId) return stored
       } catch {}
     }
+    return null
+  }
+
+  #read(): Stored {
+    const stored = this.#stored()
+    if (stored) return stored
     const fresh: Stored = {
       version: 1,
       hostId: `urn:uuid:${randomUUID()}`,
@@ -627,6 +633,19 @@ export class CodexAuth {
       throw new Error(copyOf(codexAuthCopy).badSignature)
     }
     return claims
+  }
+
+  isCurrent(credential: CodexCredential) {
+    const stored = this.#stored()
+    if (!stored || stored.method !== credential.method) return false
+    if (credential.method === 'apiKey') return this.#secrets.get(API_KEY_SECRET) === credential.token
+    if (!credential.clientId || credential.clientId !== stored.activeClientId) return false
+    const account = stored.accounts.find((entry) => entry.clientId === credential.clientId)
+    return (
+      account?.accessToken === credential.token &&
+      (account.expiresAt ?? 0) > this.#now() &&
+      account.scopes.includes(CODEX_PLAN_SCOPE)
+    )
   }
 
   credential(): Promise<CodexCredential> {

@@ -1,4 +1,4 @@
-import { CLAUDE_SUBSCRIPTION, REMOTION_ENGINE } from '../../shared/edition.ts'
+import { CLAUDE_SUBSCRIPTION } from '../../shared/edition.ts'
 
 export const personalCopy = {
   zh: {
@@ -11,10 +11,6 @@ export const personalCopy = {
       ? (configDir: string | number | null | undefined, configDir2: string | number | null | undefined) =>
           `Claude Code 在配置目录 ${configDir} 中未登录：在终端中执行 CLAUDE_CONFIG_DIR=${configDir2} claude auth login，登录后点"重新检查"`
       : (_configDir: string | number | null | undefined, _configDir2: string | number | null | undefined) => '',
-    upgrade: REMOTION_ENGINE
-      ? (remotionVersion: string | number | null | undefined) =>
-          `将 Remotion 换成剪辑使用的 ${remotionVersion}（remotion upgrade）`
-      : (_remotionVersion: string | number | null | undefined) => '',
   },
   en: {
     notInstalledLogin: CLAUDE_SUBSCRIPTION
@@ -28,9 +24,5 @@ export const personalCopy = {
       ? (configDir: string | number | null | undefined, configDir2: string | number | null | undefined) =>
           `Claude Code is not signed in for config folder ${configDir}. Run CLAUDE_CONFIG_DIR=${configDir2} claude auth login in a terminal, then click "Check again"`
       : (_configDir: string | number | null | undefined, _configDir2: string | number | null | undefined) => '',
-    upgrade: REMOTION_ENGINE
-      ? (remotionVersion: string | number | null | undefined) =>
-          `Switch Remotion to the ${remotionVersion} used by the editor (remotion upgrade)`
-      : (_remotionVersion: string | number | null | undefined) => '',
   },
 }

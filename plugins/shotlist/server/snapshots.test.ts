@@ -1,8 +1,8 @@
+import { MEDIA_STATE_HEADER } from '@dfs/plugin-server/media'
+import { cleanTempDirs, PNG, tempDir } from '@dfs/plugin-server/testing'
 import { afterAll, describe, expect, it } from 'vitest'
 import { frameDocument } from './frame-html.ts'
-import { MEDIA_STATE_HEADER } from './media.ts'
 import { ChromeSnapshots, FRAME_ORIGIN, findBrowser, MediaNotReady } from './snapshots.ts'
-import { cleanTempDirs, PNG, tempDir } from './testing.ts'
 
 afterAll(cleanTempDirs)
 
@@ -112,8 +112,14 @@ describe.runIf(browser)('素材没齐时截图如实说', () => {
 
   it('等素材时不占着浏览器，别的照截；画面稿里有没列进来的素材算没齐', { timeout: 60_000 }, async () => {
     const order: string[] = []
-    const slow = shots.take(request('slow.png')).then(() => order.push('慢的'))
+    let release = () => {}
+    const waiting = new Promise<Response>((resolve) => {
+      release = () => resolve(new Response(PNG, { headers: { 'content-type': 'image/png' } }))
+    })
+    answers['waiting.png'] = () => waiting
+    const slow = shots.take(request('waiting.png')).then(() => order.push('慢的'))
     await shots.take(request('ok.png')).then(() => order.push('快的'))
+    release()
     await slow
     expect(order).toEqual(['快的', '慢的'])
     expect((await shots.take({ ...request('ok.png'), media: [] })).late).toEqual([url('ok.png')])

@@ -251,13 +251,6 @@ describe('全局插件', () => {
     })
   })
 
-  it('前缀挂在 /plugins/<插件>/ 下，能解析回来', () => {
-    expect(pluginBase(null, 'assets')).toBe('/plugins/assets/')
-    expect(parsePluginBase('/plugins/assets/')).toEqual({ projectId: null, pluginId: 'assets' })
-    expect(parsePluginBase(pluginBase('prj_x', 'editor'))).toEqual({ projectId: 'prj_x', pluginId: 'editor' })
-    expect(parsePluginBase('/plugins/assets/extra/')).toBeNull()
-  })
-
   it('要用存储时写收存储配置的路径', () => {
     expect(PluginManifest.parse({ ...assets, storage: { path: 'api/storage' } }).storage).toEqual({
       path: 'api/storage',
@@ -292,10 +285,19 @@ describe('fillCommand', () => {
 })
 
 describe('pluginBase', () => {
-  it('以斜杠结尾，作 Vite 的 base', () => {
-    expect(pluginBase('prj_01ARYZ6S41TSV4RRFFQ69G5FAV', 'editor')).toBe(
-      '/projects/prj_01ARYZ6S41TSV4RRFFQ69G5FAV/plugins/editor/',
-    )
+  it.each([
+    [null, 'assets', '/plugins/assets/'],
+    ['prj_x', 'editor', '/projects/prj_x/plugins/editor/'],
+  ] as const)('为 %s 的 %s 生成可还原的挂载前缀', (projectId, pluginId, base) => {
+    expect(pluginBase(projectId, pluginId)).toBe(base)
+    expect(parsePluginBase(base)).toEqual({ projectId, pluginId })
+    expect(parsePluginBase(base.slice(0, -1))).toBeNull()
+    expect(parsePluginBase(`${base}static/`)).toBeNull()
+  })
+
+  it('根目录和编码损坏的前缀无效', () => {
+    expect(parsePluginBase('/')).toBeNull()
+    expect(parsePluginBase('/projects/%XX/plugins/editor/')).toBeNull()
   })
 })
 

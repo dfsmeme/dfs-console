@@ -1,5 +1,5 @@
 import { bothOf, type LocalizedText, localized } from '@dfs/contracts'
-import { appUrl } from '@/lib/app-url'
+import { appUrl } from '@dfs/ui/lib/app-url'
 import { getJson, sendJson, uploadFile } from '@/lib/request'
 import type { FileSource } from '@/library/file-source'
 import type { CurationThreadResult, MaterialText } from '../../../shared/api'

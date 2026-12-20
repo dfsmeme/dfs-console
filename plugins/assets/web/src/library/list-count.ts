@@ -5,7 +5,8 @@ import { listCountCopy } from '../copy/library/list-count'
 
 export function isFiltered(state: ViewState) {
   return Boolean(
-    state.kind ||
+    state.source ||
+      state.kind ||
       state.show ||
       state.collection ||
       state.query.trim() ||

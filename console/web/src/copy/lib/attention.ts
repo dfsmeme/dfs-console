@@ -2,7 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const attentionCopy = bilingual({
   zh: {
-    waiting: '等待回应',
     question: '待回答',
     runCommand: (command: string | number | null | undefined) => `等待批准：运行 ${command}`,
     editFiles: (changesCount: number) => `等待批准：修改 ${changesCount} 个文件`,
@@ -11,7 +10,6 @@ export const attentionCopy = bilingual({
     turnDone: '这一轮已完成',
   },
   en: {
-    waiting: 'Waiting for reply',
     question: 'Waiting for an answer',
     runCommand: (command: string | number | null | undefined) => `Waiting for approval: run ${command}`,
     editFiles: (changesCount: number) =>

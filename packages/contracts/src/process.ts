@@ -20,6 +20,10 @@ export function isWindows(platform: NodeJS.Platform = process.platform) {
   return platform === 'win32'
 }
 
+export function toolBin(prefix: string, platform = process.platform) {
+  return isWindows(platform) ? prefix : posix.join(prefix, 'bin')
+}
+
 function pathModule(platform: NodeJS.Platform) {
   return isWindows(platform) ? win32 : posix
 }

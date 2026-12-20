@@ -1,10 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ConsoleEvent, CreateProjectResponse, NewProjectInfo } from '../shared/api.ts'
-import { REMOTION_ENGINE } from '../shared/edition.ts'
-import { NO_REMOTION } from '../shared/new-project.ts'
 import {
   commandEnvironment,
   frameHyperframes,
@@ -13,11 +9,22 @@ import {
   prependHyperframesNotice,
   REMOTION_PIN_COMMAND,
   scaffoldCommand,
-} from './engine-scaffold.ts'
-import { issuePairingCode } from './pairing-codes.ts'
+} from '@dfs/plugin-server/engine-scaffold'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ConsoleEvent, CreateProjectResponse, NewProjectInfo } from '../shared/api.ts'
+import { REMOTION_ENGINE } from '../shared/edition.ts'
+import { NO_REMOTION } from '../shared/new-project.ts'
 import { gitEnvironment, lastNewProjectEngine, projectAgentsText, projectGitignore } from './project-creation.ts'
 import { PROJECT_FILE } from './projects.ts'
-import { echoPlugin, makeVideoRepo, startTestConsole, type TestConsole, tempDir, writeText } from './testing.ts'
+import {
+  echoPlugin,
+  makeVideoRepo,
+  pairCookie,
+  startTestConsole,
+  type TestConsole,
+  tempDir,
+  writeText,
+} from './testing.ts'
 
 const GIT_IDENTITY = {
   GIT_CONFIG_GLOBAL: '/dev/null',
@@ -156,29 +163,25 @@ async function startWith(path: string | undefined, extra: Record<string, string>
   })
   events = []
   c.hub.subscribe((event) => events.push(event))
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  cookie = await pairCookie(c)
 }
 
-beforeEach(async () => {
-  scratch = tempDir()
-  dest = join(scratch.dir, 'videos')
-  mkdirSync(dest)
-  fakeBin = join(scratch.dir, 'fake-bin')
-  fakeLog = join(scratch.dir, 'fake.log')
-  writeFakeTools()
-  await startWith(`${fakeBin}:${process.env.PATH}`)
-})
+function useTestConsole() {
+  beforeEach(async () => {
+    scratch = tempDir()
+    dest = join(scratch.dir, 'videos')
+    mkdirSync(dest)
+    fakeBin = join(scratch.dir, 'fake-bin')
+    fakeLog = join(scratch.dir, 'fake.log')
+    writeFakeTools()
+    await startWith(`${fakeBin}:${process.env.PATH}`)
+  })
 
-afterEach(async () => {
-  await c.close()
-  scratch.remove()
-})
+  afterEach(async () => {
+    await c.close()
+    scratch.remove()
+  })
+}
 
 async function info() {
   return (await (await fetch(`${c.origin}/api/projects/new`, { headers: { cookie } })).json()) as NewProjectInfo
@@ -199,6 +202,7 @@ function git(dir: string, ...args: string[]) {
 }
 
 describe('新建要用的信息', () => {
+  useTestConsole()
   it('git 的环境去掉指向别的仓库的变量和工作台的变量', () => {
     expect(
       gitEnvironment({
@@ -322,6 +326,7 @@ function steps() {
 }
 
 describe('新建', () => {
+  useTestConsole()
   it('HyperFrames：写项目文件、官方命令建项目、装 GSAP，提交一次，加进列表', async () => {
     const created = await create({ slug: 'ai_meeting', title: ' AI 开会 ', engine: 'hyperframes' })
     expect(created).toMatchObject({ ok: true, name: 'ai_meeting' })
@@ -532,6 +537,7 @@ describe('新建', () => {
 })
 
 describe('新建失败和重试', () => {
+  useTestConsole()
   it('没有 git：写原因和怎么收拾，能重试，不加进列表', async () => {
     await c.close()
     const empty = join(scratch.dir, 'empty-bin')

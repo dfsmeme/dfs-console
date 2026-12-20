@@ -1,8 +1,15 @@
-import type { Engine } from '@dfs/contracts'
 import type { RenderFailureCode, RenderSettings, RenderStage, RenderStageTimes } from '../../shared/renders.ts'
 
-export interface RunnerJob {
-  engine: Engine
+export type EngineJob =
+  | {
+      engine: 'remotion'
+      remotion: { entryFile: string; publicDir: string; webpackCacheDir: string }
+    }
+  | { engine: 'hyperframes'; hyperframes: { command: string[]; args: string[] } }
+
+export type RunnerJob = EngineJob & {
+  projectId: string | null
+  repoDir: string
   engineDir: string
   composition: string
   settings: RenderSettings
@@ -11,8 +18,6 @@ export interface RunnerJob {
   engineOutput: string
   workDir: string
   progressFile: string
-  remotion: { entryFile: string; publicDir: string; webpackCacheDir: string } | null
-  hyperframes: { command: string[]; args: string[] } | null
   notes: string[]
 }
 
@@ -23,6 +28,7 @@ export interface RunnerFailure {
 }
 
 export interface RunnerProgress {
+  outputVersion?: string
   stage: RenderStage | null
   stageStartedAt: number | null
   frames: number | null

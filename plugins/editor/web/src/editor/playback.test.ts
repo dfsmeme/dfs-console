@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { playFromGesture, togglePlayback } from './playback'
+import { scrubPlayback, togglePlayback } from './playback'
 
 function fakePlayer(playing: boolean) {
   const calls: unknown[][] = []
@@ -30,11 +30,17 @@ describe('togglePlayback', () => {
   })
 })
 
-describe('playFromGesture', () => {
-  it('拖完进度条接着播时也带上松开的那次操作', () => {
-    const player = fakePlayer(false)
-    const up = new Event('pointerup')
-    playFromGesture(player, up)
-    expect(player.calls).toEqual([['play', up]])
-  })
+it('只在拖动前正在播放时续播，传递松开的那次操作', () => {
+  const player = fakePlayer(true)
+  const scrub = scrubPlayback(() => player)
+  const up = new Event('pointerup')
+  scrub.onScrubStart()
+  scrub.onScrubEnd(up)
+  scrub.onScrubEnd(up)
+  expect(player.calls).toEqual([['pause'], ['play', up]])
+  const paused = fakePlayer(false)
+  const still = scrubPlayback(() => paused)
+  still.onScrubStart()
+  still.onScrubEnd(up)
+  expect(paused.calls).toEqual([])
 })

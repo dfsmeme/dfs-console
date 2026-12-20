@@ -324,7 +324,9 @@ const server = createServer((req, res) => {
       const request = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>
       deleteLog.push(request)
       const dataDir = process.env.DFS_PLUGIN_DATA_DIR
-      if (request.action === 'apply' && dataDir) {
+      const blocked =
+        process.env.ECHO_DELETE_BLOCKED || (request.action === 'apply' && process.env.ECHO_APPLY_BLOCKED) || null
+      if (request.action === 'apply' && dataDir && !blocked) {
         mkdirSync(dataDir, { recursive: true })
         writeFileSync(
           join(dataDir, `deleted-${String(request.projectId)}`),
@@ -332,7 +334,7 @@ const server = createServer((req, res) => {
         )
       }
       const report = {
-        blocked: process.env.ECHO_DELETE_BLOCKED || null,
+        blocked,
         deletes: [{ text: `回声的记录 2 条`, items: ['第一条', '第二条'] }],
         keeps: process.env.ECHO_DELETE_KEEP ? [{ text: process.env.ECHO_DELETE_KEEP }] : [],
         failures:

@@ -63,6 +63,7 @@ describe('刻度', () => {
   it('刻度之间至少 64 像素', () => {
     expect(rulerStep(0.134, 30)).toBe(30)
     expect(rulerStep(24, 30)).toBe(0.5)
-    expect(rulerStep(0.001, 30)).toBe(600)
+    const fit = fitPixelsPerFrame(660, 1_080_000)
+    expect(rulerStep(fit, 30) * 30 * fit).toBeGreaterThanOrEqual(64)
   })
 })

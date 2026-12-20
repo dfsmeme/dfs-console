@@ -17,6 +17,7 @@ export const projectDeletionCopy = bilingual({
     containsProjects: (home: string | number | null | undefined) => `其中包含其他项目（${home}）`,
     idMismatch: '目录中的项目 ID 不匹配',
     pluginDataFailed: (name: string | number | null | undefined) => `${name}中此项目的数据删除失败`,
+    assetsUnchecked: '无法核实项目目录里的原位置素材，请确认素材库可以访问后重试。',
     notDeleted: '此项目尚未删除',
     undoRecordsFailed: (error: string | number | null | undefined) => `撤销记录删除失败（${error}）`,
     worktreeFailed: (message: string | number | null | undefined) => `工作树删除失败（${message}）`,
@@ -39,6 +40,8 @@ export const projectDeletionCopy = bilingual({
     containsProjects: (home: string | number | null | undefined) => `It contains another project (${home})`,
     idMismatch: "The project ID in the folder doesn't match",
     pluginDataFailed: (name: string | number | null | undefined) => `Failed to delete this project's data in ${name}`,
+    assetsUnchecked:
+      'Cannot verify external originals in the project folder. Check that the asset library is available and try again.',
     notDeleted: "This project hasn't been deleted",
     undoRecordsFailed: (error: string | number | null | undefined) => `Failed to delete undo records (${error})`,
     worktreeFailed: (message: string | number | null | undefined) => `Failed to remove the worktree (${message})`,

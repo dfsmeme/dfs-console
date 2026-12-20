@@ -1,6 +1,6 @@
-import { ambientLanguage, copyOf, type Language, localized, threadViewLink } from '@dfs/contracts'
+import { isDeepStrictEqual } from 'node:util'
+import { ambientLanguage, copyOf, type Language, localized, REMOTE_REF_PREFIX, threadViewLink } from '@dfs/contracts'
 import {
-  type ApprovalRequest,
   type ComposerDefaults,
   type CustomModel,
   MAX_SUBTASK_DEPTH,
@@ -22,17 +22,20 @@ import {
   type ThreadSummary,
 } from '../../shared/api.ts'
 import { initialEffort } from '../../shared/model-traits.ts'
+import { continuationBlock, continuationTarget, localSubtask } from '../../shared/subtask.ts'
 import { orchestratorAgentText } from '../agent-text/orchestrator/orchestrator.ts'
 import { CLAUDE_MODE_NAMES, CLAUDE_PERMISSION_MODES } from '../agents/modes.ts'
 import { PROVIDER_NAMES } from '../agents/registry.ts'
 import type { TurnOutcome } from '../agents/types.ts'
+import { codexCopy } from '../copy/agents/codex.ts'
 import { orchestratorCopy } from '../copy/orchestrator/orchestrator.ts'
 import type { Conversations, OrchestrationHooks } from '../threads/conversations.ts'
 import { answersProblem } from '../threads/questions.ts'
-import { newThreadId, type SubtaskRecord, type ThreadRecord } from '../threads/store.ts'
+import { newThreadId, type SubtaskRecord, type SubtaskResultSource, type ThreadRecord } from '../threads/store.ts'
 import type { WorktreeRecord, WorktreeReport, Worktrees } from '../worktrees.ts'
 
 export class OrchestratorError extends Error {}
+export class AwaitingResultError extends OrchestratorError {}
 
 export const MAIL_INLINE_LIMIT = 16_000
 export const READ_LIMIT_DEFAULT = 20
@@ -115,6 +118,12 @@ export function noAgentMessage(statuses: readonly ProviderStatus[]) {
 function handOffText(note: string, language: Language) {
   const text = ot(language)
   return text.t17(note ? text.t15(note) : text.t16)
+}
+
+function resultText(reply: string | null, outcome: TurnOutcome, language: Language) {
+  if (outcome.status === 'failed') return [reply, ot(language).t30(outcome.error)].filter(Boolean).join('\n\n')
+  if (outcome.status === 'interrupted') return [reply, outcome.reason].filter(Boolean).join('\n\n') || null
+  return reply
 }
 
 function statusName(status: SubtaskStatus, language: Language) {
@@ -269,7 +278,7 @@ export class Orchestrator implements OrchestrationHooks {
   readonly #customModels: (provider: ProviderId) => readonly CustomModel[]
   readonly #worktrees: Pick<Worktrees, 'create' | 'report' | 'remove'> | null
   readonly #now: () => number
-  readonly #questions = new Map<string, Map<string, string>>()
+  readonly #waking = new Set<string>()
 
   constructor(options: OrchestratorOptions) {
     this.#conversations = options.conversations
@@ -315,7 +324,7 @@ export class Orchestrator implements OrchestrationHooks {
   turnStarting(thread: ThreadRecord) {
     const record = this.#store.subtaskOf(thread.id)
     if (!record || record.status === 'running') return
-    this.#store.updateSubtask(record.id, { status: 'running', result: null, finishedAt: null, deliveredAt: null })
+    this.#store.restartSubtask(record, MAIL_INLINE_LIMIT)
   }
 
   turnEnded(thread: ThreadRecord, turnId: string, outcome: TurnOutcome, quiet: boolean) {
@@ -323,14 +332,8 @@ export class Orchestrator implements OrchestrationHooks {
     if (record?.status !== 'running') return
     const parentLanguage = (thread.parentId ? this.#store.get(thread.parentId)?.language : null) ?? thread.language
     const reply = this.#store.turnReply(thread.id, turnId)
-    const status: SubtaskStatus =
-      outcome.status === 'completed' ? 'completed' : outcome.status === 'failed' ? 'failed' : 'interrupted'
-    const result =
-      outcome.status === 'failed'
-        ? [reply, ot(parentLanguage).t30(outcome.error)].filter(Boolean).join('\n\n')
-        : outcome.status === 'interrupted'
-          ? [reply, outcome.reason].filter(Boolean).join('\n\n') || null
-          : (reply ?? null)
+    const status = outcome.status
+    const result = resultText(reply, outcome, parentLanguage)
     const now = this.#now()
     const ownerOnly = record.handOff !== null && status !== 'completed'
     this.#store.updateSubtask(record.id, {
@@ -346,85 +349,135 @@ export class Orchestrator implements OrchestrationHooks {
       this.#conversations.addNotice(parentId, record.handOff ? ot(parentLanguage).t32(head, record.handOff) : head)
       return
     }
-    queueMicrotask(() => this.#conversations.wake(parentId))
+    this.scheduleWake(parentId)
   }
 
-  approvalOpened(threadId: string, approvalId: string, request: ApprovalRequest) {
-    if (request.kind !== 'question') return
-    const parentId = this.#store.get(threadId)?.parentId
-    if (!parentId || !this.#store.subtaskOf(threadId)) return
-    const pending = this.#questions.get(parentId) ?? new Map<string, string>()
-    pending.set(approvalId, threadId)
-    this.#questions.set(parentId, pending)
-    queueMicrotask(() => this.#conversations.wake(parentId))
+  scheduleWake(parentId: string) {
+    if (this.#waking.has(parentId)) return
+    this.#waking.add(parentId)
+    queueMicrotask(() => {
+      this.#waking.delete(parentId)
+      this.#conversations.wake(parentId)
+    })
   }
 
-  approvalClosed(_threadId: string, approvalId: string) {
-    for (const [parentId, pending] of this.#questions) {
-      if (!pending.delete(approvalId)) continue
-      if (!pending.size) this.#questions.delete(parentId)
+  hasMail(threadId: string, afterStop = 0) {
+    if (afterStop) return this.#batch(threadId, afterStop) !== null
+    return this.#store.hasResults(threadId) || !this.#conversations.unreadQuestions(threadId).next().done
+  }
+
+  #report(child: Pick<ThreadRecord, 'id' | 'worktree'>) {
+    if (!this.#worktrees || child.worktree?.owner !== child.id) return null
+    return this.#worktrees.report(child.worktree).catch(() => null)
+  }
+
+  #ownerFollowUp(
+    parent: ThreadRecord,
+    taskId: string,
+    threadId: string,
+    source: SubtaskResultSource | undefined,
+    limit = 512,
+  ) {
+    if (
+      !source?.text ||
+      parent.projectId.startsWith(REMOTE_REF_PREFIX) ||
+      this.#conversations.threadAccess(parent) !== 'current' ||
+      this.#conversations.threadAccess({ id: threadId, projectId: parent.projectId }) !== 'current'
+    )
+      return
+    const shown = clip(source.text, Math.min(limit, 512))
+    return {
+      taskId,
+      turnId: source.turnId,
+      text: shown.text,
+      ...(shown.truncated ? { truncated: true } : {}),
     }
   }
 
-  #undelivered(parentId: string) {
-    return this.#store.children(parentId).flatMap((child) => {
-      const record = this.#store.subtaskOf(child.id)
-      return record && record.finishedAt !== null && record.deliveredAt === null ? [{ child, record }] : []
-    })
+  #resultSeq(record: SubtaskRecord) {
+    if (
+      record.finishedAt === null ||
+      (record.status === 'cancelled' && this.#conversations.currentTurn(record.threadId))
+    )
+      return
+    return this.#store.lastTurn(record.threadId)?.seq
   }
 
-  #openQuestions(parentId: string) {
-    const pending = this.#questions.get(parentId)
-    if (!pending) return []
-    return [...pending].flatMap(([approvalId, threadId]) => {
-      const approval = this.#conversations.pendingApprovals(threadId).find((each) => each.approvalId === approvalId)
-      const child = this.#store.get(threadId)
-      const record = this.#store.subtaskOf(threadId)
-      return approval && child && record && approval.request.kind === 'question'
-        ? [{ approvalId, child, record, questions: approval.request.questions }]
-        : []
-    })
+  #followUpFields(caller: ThreadRecord, record: SubtaskRecord, limit?: number, resultSeq?: number) {
+    const seq = resultSeq ?? this.#resultSeq(record)
+    if (!seq || record.handOff !== null) return {}
+    const source = this.#store.resultSources(caller, [{ id: record.id, seq }]).get(seq)
+    const ownerFollowUp = this.#ownerFollowUp(caller, record.id, record.threadId, source, limit)
+    return ownerFollowUp ? { ownerFollowUp, guidance: ot(caller.language).followUp } : {}
   }
 
-  hasMail(threadId: string) {
-    return this.#undelivered(threadId).length > 0 || this.#openQuestions(threadId).length > 0
-  }
-
-  #ownWorktree(child: ThreadRecord) {
-    return child.worktree?.owner === child.id ? child.worktree : null
-  }
-
-  async #report(child: ThreadRecord) {
-    const worktree = this.#ownWorktree(child)
-    if (!worktree || !this.#worktrees) return null
-    return this.#worktrees.report(worktree).catch(() => null)
-  }
-
-  async mailFor(threadId: string) {
-    const results = this.#undelivered(threadId)
-    const questions = this.#openQuestions(threadId)
-    this.#questions.delete(threadId)
+  #batch(threadId: string, afterStop: number) {
+    let results = this.#store.pendingResults(threadId)
+    let questions = [...this.#conversations.unreadQuestions(threadId)]
     if (!results.length && !questions.length) return null
-    const language = this.#store.get(threadId)?.language ?? 'zh'
-    const now = this.#now()
-    for (const { record } of results) this.#store.updateSubtask(record.id, { deliveredAt: now })
-    const reports = await Promise.all(results.map(({ child }) => this.#report(child)))
+    const parent = this.#thread(threadId)
+    const keys = results.map(({ record, seq }) => ({ id: record.id, seq }))
+    const sources = this.#store.resultSources(
+      parent,
+      afterStop
+        ? [...keys, ...questions.map(({ record, started }) => ({ id: record.id, seq: started, question: true }))]
+        : keys,
+    )
+    if (afterStop) {
+      const eligible = (seq: number, child: { id: string }) =>
+        (sources.get(seq)?.started ?? 0) > afterStop &&
+        !parent.projectId.startsWith(REMOTE_REF_PREFIX) &&
+        this.#conversations.threadAccess({ id: child.id, projectId: parent.projectId }) === 'current'
+      results = results.filter(({ seq, child }) => eligible(seq, child))
+      questions = questions.filter(({ started, child }) => eligible(started, child))
+      if (!results.length && !questions.length) return null
+      return { parent, results, questions, sources, keys: results.map(({ record, seq }) => ({ id: record.id, seq })) }
+    }
+    return { parent, results, questions, sources, keys }
+  }
+
+  async mailFor(threadId: string, afterStop = 0) {
+    let batch = this.#batch(threadId, afterStop)
+    if (!batch) return null
+    const reports = new Map<string, WorktreeReport | null>()
+    if (batch.results.some(({ child }) => child.worktree)) {
+      const children = new Map(batch.results.map(({ child }) => [child.id, child]))
+      await Promise.all([...children.values()].map(async (child) => reports.set(child.id, await this.#report(child))))
+      batch = this.#batch(threadId, afterStop)
+      if (!batch) return null
+    }
+    const { parent, results, questions, sources, keys } = batch
+    const language = parent.language
     let room = MAIL_INLINE_LIMIT
     const blocks: string[] = []
-    const notes: SubtaskNote[] = []
-    results.forEach(({ child, record }, index) => {
-      notes.push({ taskId: record.id, threadId: child.id, title: child.title, status: record.status })
+    let explained = false
+    const notes = new Map<string, SubtaskNote>()
+    for (const { child, record, seq } of results) {
+      const followUp = this.#ownerFollowUp(parent, record.id, child.id, sources.get(seq))
+      notes.set(record.id, {
+        taskId: record.id,
+        threadId: child.id,
+        title: child.title,
+        status: record.status,
+        ...(seq ? { resultSeq: seq } : {}),
+      })
       const head = ot(language).t33(child.title, record.id, child.id, statusName(record.status, language))
-      const report = reports[index]
+      const report = reports.get(child.id)
       const tail = `${report ? `\n${worktreeText(report, language)}` : ''}${record.handOff === null ? '' : handOffText(record.handOff, language)}`
-      const body = record.result ? ot(language).t34(head, record.result, tail) : `${head}${tail}`
-      if (body.length <= room) {
-        room -= body.length
+      const result = followUp ? JSON.stringify({ ownerFollowUp: followUp, childResult: record.result }) : record.result
+      const body = result ? ot(language).t34(head, result, tail) : `${head}${tail}`
+      const guidance = followUp && !explained ? ot(language).followUp : ''
+      if (body.length + guidance.length <= room) {
+        room -= body.length + guidance.length
+        if (guidance) {
+          blocks.push(guidance)
+          explained = true
+        }
         blocks.push(body)
-      } else blocks.push(ot(language).t35(head, tail))
-    })
+      } else blocks.push(ot(language).t35(head, tail, seq))
+    }
     for (const { approvalId, child, record, questions: asked } of questions) {
-      notes.push({ taskId: record.id, threadId: child.id, title: child.title, status: 'question' })
+      notes.set(record.id, { taskId: record.id, threadId: child.id, title: child.title, status: 'question' })
       const lines = asked.map((question, index) =>
         ot(language).t36(
           index + 1,
@@ -435,8 +488,25 @@ export class Orchestrator implements OrchestrationHooks {
       )
       blocks.push(ot(language).t37(child.title, record.id, child.id, approvalId, lines.join('\n')))
     }
-    for (const note of notes) this.#conversations.publish(note.threadId)
-    return { text: ot(language).t38(blocks.join('\n\n')), notes }
+    return {
+      text: ot(language).t38(blocks.join('\n\n')),
+      notes: [...notes.values()],
+      submit: () => {
+        this.#store.submitResults(keys)
+        for (const question of questions) question.submitted()
+      },
+      accepted: () => this.#store.confirmResults(keys, this.#now()),
+    }
+  }
+
+  async #available(caller: ThreadRecord) {
+    const statuses = await this.#providers()
+    if (!caller.codexLocal) return statuses
+    return statuses.map((status) =>
+      status.id !== 'codex'
+        ? status
+        : { ...status, ...(status.codexLocal?.status ?? { loggedIn: false, models: [], defaultModel: null }) },
+    )
   }
 
   async #resolve(caller: ThreadRecord, input: Omit<DelegateInput, 'task' | 'title'>): Promise<Resolved> {
@@ -444,7 +514,7 @@ export class Orchestrator implements OrchestrationHooks {
     if (!(PROVIDER_IDS as readonly string[]).includes(requested))
       throw new OrchestratorError(ot(caller.language).t39(requested, PROVIDER_IDS.join(ot(caller.language).sep2)))
     const provider = requested as ProviderId
-    const statuses = await this.#providers()
+    const statuses = await this.#available(caller)
     const status = statuses.find((each) => each.id === provider)
     if (status && !status.enabled) throw new OrchestratorError(ot(caller.language).t40(status.name))
     if (status && (!status.installed || !status.loggedIn))
@@ -486,8 +556,8 @@ export class Orchestrator implements OrchestrationHooks {
     try {
       return await this.#resolve(caller, {})
     } catch (error) {
-      if (!(error instanceof OrchestratorError)) throw error
-      const statuses = await this.#providers()
+      if (caller.codexLocal || !(error instanceof OrchestratorError)) throw error
+      const statuses = await this.#available(caller)
       const other = usableOf(statuses).find((status) => status.id !== caller.provider)
       if (!other) throw new OrchestratorError(noAgentMessage(statuses))
       return this.#resolve(caller, { provider: other.id })
@@ -581,7 +651,7 @@ export class Orchestrator implements OrchestrationHooks {
 
   async otherAgent(callerId: string, provider: ProviderId, model: string) {
     const caller = this.#thread(callerId)
-    const statuses = await this.#providers()
+    const statuses = await this.#available(caller)
     const usable = statuses.filter((status) => status.enabled && status.installed && status.loggedIn)
     const other = usable.find((status) => status.id !== provider)
     if (other) return this.#resolve(caller, { provider: other.id })
@@ -592,7 +662,7 @@ export class Orchestrator implements OrchestrationHooks {
 
   async capabilities(callerId: string) {
     const caller = this.#thread(callerId)
-    const statuses = await this.#providers()
+    const statuses = await this.#available(caller)
     const depth = this.#conversations.depth(caller.id)
     return {
       you: {
@@ -713,7 +783,7 @@ export class Orchestrator implements OrchestrationHooks {
 
   #ownSubtask(caller: ThreadRecord, taskId: string) {
     const record = this.#store.subtask(taskId)
-    const child = record ? this.#store.get(record.threadId) : undefined
+    const child = record ? this.#thread(record.threadId) : undefined
     if (!record || !child) throw new OrchestratorError(ot(caller.language).t54(taskId))
     if (child.parentId !== caller.id) throw new OrchestratorError(ot(caller.language).t55(taskId))
     return { record, child }
@@ -729,9 +799,15 @@ export class Orchestrator implements OrchestrationHooks {
       )
   }
 
-  async #subtaskView(caller: ThreadRecord, record: SubtaskRecord, child: ThreadRecord) {
+  async status(callerId: string, taskId: string) {
+    const caller = this.#thread(callerId)
+    let { record, child } = this.#ownSubtask(caller, taskId)
+    const reporting = this.#report(child)
+    const report = reporting ? await reporting : null
+    if (reporting) ({ record, child } = this.#ownSubtask(this.#thread(callerId), taskId))
+    this.#markDelivered(record)
     const finished = record.finishedAt !== null
-    const report = await this.#report(child)
+    const followUp = this.#followUpFields(caller, record)
     return {
       taskId: record.id,
       threadId: child.id,
@@ -742,6 +818,7 @@ export class Orchestrator implements OrchestrationHooks {
       status: record.status,
       state: this.#conversations.state(child.id),
       result: finished ? record.result : null,
+      ...followUp,
       ...(report ? { worktree: { ...report, text: worktreeText(report, caller.language) } } : {}),
       finishedAt: iso(record.finishedAt),
       pending: this.#pendingOf(child.id, caller.language),
@@ -751,15 +828,44 @@ export class Orchestrator implements OrchestrationHooks {
   }
 
   #markDelivered(record: SubtaskRecord) {
-    if (record.finishedAt === null || record.deliveredAt !== null) return
+    if (record.finishedAt === null || (record.deliveredAt !== null && record.deliveredAt >= 0)) return
     this.#store.updateSubtask(record.id, { deliveredAt: this.#now() })
   }
 
-  async status(callerId: string, taskId: string) {
+  result(callerId: string, taskId: string, resultSeq: number) {
     const caller = this.#thread(callerId)
     const { record, child } = this.#ownSubtask(caller, taskId)
-    this.#markDelivered(record)
-    return this.#subtaskView(caller, record, child)
+    const event = this.#store.lastOutcome(child.id, resultSeq)
+    if (
+      !event ||
+      event.seq !== resultSeq ||
+      (event.data.type !== 'completed' && event.data.type !== 'failed' && event.data.type !== 'interrupted')
+    )
+      throw new OrchestratorError(copyOf(orchestratorCopy).staleSubtask)
+    const current = this.#resultSeq(record) === resultSeq
+    const { data, turnId } = event
+    const result = current
+      ? record.result
+      : resultText(
+          this.#store.turnReply(child.id, turnId),
+          data.type === 'failed'
+            ? { status: 'failed', error: data.error }
+            : data.type === 'interrupted'
+              ? { status: 'interrupted', reason: data.reason }
+              : { status: 'completed' },
+          caller.language,
+        )
+    if (current) this.#markDelivered(record)
+    else this.#store.readEarlier(taskId, [turnId])
+    return {
+      taskId,
+      threadId: child.id,
+      resultSeq,
+      turnId,
+      status: current ? record.status : data.type,
+      result,
+      ...this.#followUpFields(caller, record, undefined, resultSeq),
+    }
   }
 
   async cancel(callerId: string, taskId: string) {
@@ -821,13 +927,12 @@ export class Orchestrator implements OrchestrationHooks {
     const view = input.view === 'items' ? 'items' : 'messages'
     const maxChars = clampInt(input.maxChars, ITEM_CHARS_DEFAULT, 200, ITEM_CHARS_MAX)
     const limit = clampInt(input.limit, READ_LIMIT_DEFAULT, 1, READ_LIMIT_MAX)
-    const items = this.#store
-      .threadItems(thread.id)
-      .filter(({ item }) =>
-        view === 'items'
-          ? true
-          : (item.type === 'user' || item.type === 'assistant') && itemText(item, caller.language).trim(),
-      )
+    const all = this.#store.threadItems(thread.id)
+    const items = all.filter(({ item }) =>
+      view === 'items'
+        ? true
+        : (item.type === 'user' || item.type === 'assistant') && itemText(item, caller.language).trim(),
+    )
     const before = clampInt(input.before, items.length, 0, items.length)
     const start = Math.max(0, before - limit)
     const page = items.slice(start, before).map((stored, offset) => {
@@ -845,7 +950,25 @@ export class Orchestrator implements OrchestrationHooks {
       }
     })
     const record = this.#store.subtaskOf(thread.id)
-    if (record && thread.parentId === caller.id && before === items.length) this.#markDelivered(record)
+    let latest: number | undefined
+    if (record && thread.parentId === caller.id) {
+      const replies = new Map<string, number>()
+      for (const { item, turnId, seq } of all) {
+        if (item.type === 'assistant' && seq > (replies.get(turnId) ?? 0)) replies.set(turnId, seq)
+      }
+      const read = page
+        .filter(({ turnId, position, truncated }) => !truncated && items[position].seq === replies.get(turnId))
+        .map(({ turnId }) => turnId)
+      const seq = this.#resultSeq(record)
+      if (seq && read.length) {
+        const last = this.#store.lastOutcome(thread.id)
+        if (last?.seq === seq && read.includes(last.turnId)) {
+          if (record.status === 'completed') this.#markDelivered(record)
+          latest = seq
+        }
+      }
+      this.#store.readEarlier(record.id, read, true)
+    }
     const summary = this.#conversations.summary(thread)
     return {
       thread: {
@@ -856,13 +979,60 @@ export class Orchestrator implements OrchestrationHooks {
       view,
       total: items.length,
       items: page,
+      ...(latest && record ? this.#followUpFields(caller, record, maxChars, latest) : {}),
       earlier: start > 0 ? start : null,
     }
+  }
+
+  checkSubtask(parentId: string, target: ReturnType<typeof continuationTarget>, turnId?: string) {
+    const copy = copyOf(orchestratorCopy)
+    const parent = this.#conversations.get(parentId)
+    const child = this.#conversations.get(target.threadId)
+    this.#conversations.checkAccess(parent, true)
+    this.#conversations.checkAccess(child, true)
+    const record = this.#store.subtaskOf(child.id)
+    this.#conversations.checkContinuation(child, turnId)
+    const current = this.#conversations.summary(child, record)
+    if (turnId) current.state = 'idle'
+    const caller = this.#conversations.summary(parent)
+    if (
+      !record ||
+      record.handOff !== null ||
+      !localSubtask(caller, current, target.taskId ?? null) ||
+      continuationBlock(caller, current) ||
+      !isDeepStrictEqual(continuationTarget(current), target)
+    )
+      throw new OrchestratorError(copy.staleSubtask)
+    if (record.deliveredAt === null) throw new AwaitingResultError(copy.awaitResult)
+    if (record.deliveredAt < 0) throw new OrchestratorError(copy.uncertainResult)
+    return { parentId, taskId: record.id }
+  }
+
+  async continueSubtask(
+    parentId: string,
+    { text, ...target }: ReturnType<typeof continuationTarget> & { text: string },
+  ) {
+    const copy = copyOf(orchestratorCopy)
+    if (!text.trim()) throw new OrchestratorError(copy.staleSubtask)
+    return this.#conversations.send(target.threadId, text.trim(), {
+      continuation: {
+        verify: (turnId) => this.checkSubtask(parentId, target, turnId),
+        ready: async () => {
+          if (
+            !usableOf(await this.#available(this.#thread(target.threadId))).some(
+              (status) => status.id === target.provider,
+            )
+          )
+            throw new OrchestratorError(copy.agentUnavailable)
+        },
+      },
+    })
   }
 
   async send(callerId: string, input: SendInput, signal?: AbortSignal) {
     const caller = this.#thread(callerId)
     const target = this.#thread(input.threadId)
+    if (target.codexLocalOnly && !caller.codexLocal) throw new OrchestratorError(copyOf(codexCopy).localOnly)
     if (target.id === caller.id) throw new OrchestratorError(ot(caller.language).t59)
     const text = input.message?.trim()
     if (!text) throw new OrchestratorError(ot(caller.language).t60)
@@ -909,7 +1079,7 @@ export class Orchestrator implements OrchestrationHooks {
   }
 
   #lastTurn(threadId: string) {
-    const last = this.#store.turnOutcomes(threadId).at(-1)
+    const last = this.#store.lastOutcome(threadId)
     if (!last) return null
     const reply = this.#store.turnReply(threadId, last.turnId)
     const shown = reply ? clip(reply, REPLY_CHARS) : null
@@ -930,19 +1100,22 @@ export class Orchestrator implements OrchestrationHooks {
     const state = await this.#conversations.settled(target.id, timeout, signal)
     if (state === 'gone') return { threadId: target.id, state, timedOut: false }
     const record = this.#store.subtaskOf(target.id)
-    if (state === 'idle' && record && target.parentId === caller.id) this.#markDelivered(record)
+    const latest = state === 'idle' && record && target.parentId === caller.id
+    if (latest) this.#markDelivered(record)
     return {
       threadId: target.id,
       state,
       timedOut: state === 'running',
       ...(state === 'waiting' ? { pending: this.#pendingOf(target.id, caller.language) } : {}),
       lastTurn: state === 'running' ? null : this.#lastTurn(target.id),
+      ...(latest ? this.#followUpFields(caller, record) : {}),
     }
   }
 
   async interrupt(callerId: string, threadId: string) {
     const caller = this.#thread(callerId)
     const target = this.#thread(threadId)
+    if (target.codexLocalOnly && !caller.codexLocal) throw new OrchestratorError(copyOf(codexCopy).localOnly)
     if (target.id === caller.id) throw new OrchestratorError(ot(caller.language).t65)
     if (this.#conversations.state(target.id) === 'idle') return { threadId: target.id, status: 'idle' }
     await this.#conversations.stop(target.id)
@@ -990,6 +1163,7 @@ export class Orchestrator implements OrchestrationHooks {
   answer(callerId: string, input: AnswerInput) {
     const caller = this.#thread(callerId)
     const target = this.#thread(input.threadId)
+    if (target.codexLocalOnly && !caller.codexLocal) throw new OrchestratorError(copyOf(codexCopy).localOnly)
     if (!this.#isDescendant(caller, target.id)) throw new OrchestratorError(ot(caller.language).t68)
     const pending = this.#conversations.pendingApprovals(target.id)
     const approval = input.approvalId

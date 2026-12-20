@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadSummary } from '../../../shared/api'
 import { busyChildrenReason, busyReason } from '../../../shared/thread-actions'
 import {
-  busyChildTitles,
+  busyChildrenByParent,
+  canCloseThread,
   deleteConfirmText,
   draftMenuModel,
   leftoverRows,
@@ -27,12 +28,26 @@ describe('会话的右键菜单', () => {
       summary('a1', 'a', 'waiting'),
       summary('x', null, 'running'),
     ]
-    const titles = busyChildTitles(threads, 'p')
+    const busy = busyChildrenByParent(threads)
+    const titles = busy.get('p') ?? []
     expect(titles).toEqual(['b', 'a1'])
     const entries = threadMenuModel({ state: 'idle', pinned: false, archived: false }, titles).flat()
     expect(entries.find((entry) => entry.action === 'delete')?.disabled).toBe(busyChildrenReason(titles, 'delete'))
     expect(busyChildrenReason(titles, 'archive')).toBe('子会话正在运行，请先停止再归档：「b」、「a1」')
-    expect(busyChildTitles(threads, 'a')).toEqual(['a1'])
+    expect(busy.get('a')).toEqual(['a1'])
+    expect(canCloseThread(threads[0], titles)).toBe(false)
+  })
+
+  it('行尾关闭只给能归档的普通会话，已归档的中间层也不能漏掉等待中的子会话', () => {
+    const thread = { id: 'p', state: 'idle', pinned: true, archived: false } as ThreadSummary
+    const child = { ...thread, id: 'a', parentId: 'p', archived: true }
+    const waiting = { ...thread, id: 'b', parentId: 'a', state: 'waiting' } as const
+    const busy = busyChildrenByParent([thread, child, waiting])
+    expect(canCloseThread(thread, busy.get(thread.id))).toBe(false)
+    expect(canCloseThread(thread)).toBe(true)
+    expect(canCloseThread(child)).toBe(false)
+    expect(canCloseThread(waiting)).toBe(false)
+    expect(canCloseThread({ ...thread, historyThrough: 1 })).toBe(false)
   })
 
   it('按故事的次序分组：新标签页打开；重命名、置顶；只看这个项目、开新会话、复制链接；归档、删除', () => {

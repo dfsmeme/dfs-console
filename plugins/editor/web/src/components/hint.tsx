@@ -9,10 +9,12 @@ function isDisabled(element: ReactElement) {
 export function Hint({
   label,
   side,
+  hidden,
   className,
   children,
 }: {
   label: ReactNode
+  hidden?: boolean
   side?: 'top' | 'bottom' | 'left' | 'right'
   className?: string
   children: ReactElement
@@ -20,7 +22,7 @@ export function Hint({
   if (label === null || label === undefined || label === '') return children
   const disabled = isDisabled(children)
   return (
-    <Tooltip>
+    <Tooltip disabled={hidden}>
       {disabled ? (
         <TooltipTrigger
           render={<span className={cn('inline-flex', className)} data-slot="disabled-hint" />}

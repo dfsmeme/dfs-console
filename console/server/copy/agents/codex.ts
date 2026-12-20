@@ -2,6 +2,12 @@ import { bilingual } from '@dfs/contracts'
 
 export const codexCopy = bilingual({
   zh: {
+    localLogin: '请在本机终端运行 codex login，用 ChatGPT 登录后到工作台重新检查。',
+    localChanged: '本机 Codex 登录已变。请核对账号，在设置中重新选择登录来源。',
+    localOnly: '请在工作台所在电脑上操作本机 Codex 登录和会话。',
+    localStale: '登录来源已变，请刷新页面，核对来源后再发送。',
+    localSave: '无法保存 Codex 会话关联，本轮未发出。请检查工作台存储空间和权限。',
+    localHistory: '无法接续原 Codex 会话，请检查原会话记录和配置目录。工作台历史已保留。',
     testLocation: '测试登录需要独立工作台和系统账户下的 ~/.cache/dfs-test/codex-home（权限 700）',
     testLocalOnly: '测试登录模式下不开远程会话',
     testFailed: 'Codex 测试会话失败',
@@ -52,6 +58,14 @@ export const codexCopy = bilingual({
     },
   },
   en: {
+    localLogin: 'Run codex login on this computer, sign in with ChatGPT, then recheck in the console.',
+    localChanged: 'The local Codex sign-in changed. Verify the account and reselect the sign-in source in Settings.',
+    localOnly: 'Use the computer running the console to manage the local Codex sign-in and conversation.',
+    localStale: 'The sign-in source changed. Refresh and verify the source before sending.',
+    localSave:
+      'Could not save the Codex conversation link. This turn wasn’t sent. Check console storage and permissions.',
+    localHistory:
+      'Could not resume the Codex conversation. Check the original records and configuration directory. Console history is preserved.',
     testLocation:
       'Test sign-in requires an isolated console and ~/.cache/dfs-test/codex-home under the system account (mode 700)',
     testLocalOnly: 'Remote chats are disabled in test sign-in mode',

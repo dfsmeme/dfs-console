@@ -173,7 +173,12 @@ function gate() {
 }
 
 async function settle() {
-  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise<void>((resolve) => setTimeout(resolve, 0))
+}
+
+async function confirmPatch(index: number) {
+  patches[index].respond()
+  await settle()
 }
 
 function file(name: string, size: number) {
@@ -223,13 +228,10 @@ describe('上传引擎', () => {
     const done: string[] = []
     center.onDone((item) => done.push(item.name))
     await center.submit([file('a.mov', 10), file('b.mov', 10)], { kind: 'library', projectId: null })
-    await settle()
-    expect(patches.map((patch) => patch.id)).toHaveLength(1)
-    patches[0]?.respond()
-    await settle()
+    expect(patches).toHaveLength(1)
+    await confirmPatch(0)
     expect(patches).toHaveLength(2)
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     expect(done).toEqual(['a.mov', 'b.mov'])
     expect(center.hasLocalWork()).toBe(false)
   })
@@ -237,7 +239,6 @@ describe('上传引擎', () => {
   it('会话里的文件在当前一段传完后插到前面，素材库的再接着传', async () => {
     const center = new UploadCenter({ base: '/a/', live: false })
     await center.submit([file('big.mov', 9 * MB)], { kind: 'library', projectId: null })
-    await settle()
     const big = patches[0]
     expect(big).toMatchObject({ offset: 0, size: 4 * MB })
     await center.submit([file('shot.png', 10)], {
@@ -247,13 +248,10 @@ describe('上传引擎', () => {
       title: null,
       selectionIds: ['a'.repeat(32)],
     })
-    await settle()
     expect(patches).toHaveLength(1)
-    big?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(patches[1]?.id).not.toBe(big?.id)
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     expect(patches[2]).toMatchObject({ id: big?.id, offset: 4 * MB })
   })
 
@@ -262,7 +260,6 @@ describe('上传引擎', () => {
     await center.refresh()
     expect(center.snapshot().sender).toBe('local#tab1')
     await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
-    await settle()
     expect([...senders]).toEqual(['tab1'])
   })
 
@@ -383,11 +380,12 @@ describe('上传引擎', () => {
     batch.speed = 1
     batch.leased = true
     await center.refresh()
+    patches[0]?.progress(6)
+    expect(panelText(center)).toMatch(/正在上传.*clip.*wav.*60%/)
     patches[0]?.progress(10)
     expect(panelText(center)).toContain('正在校验')
     expect(panelText(center)).not.toMatch(/100%|上传成功|B\/s/)
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(panelText(center)).not.toMatch(/正在校验|重新选择|B\/s/)
     expect(uploadTotals(center.snapshot().batches)).toMatchObject({ done: 0, received: 4, speed: 0 })
   })
@@ -405,15 +403,13 @@ describe('上传引擎', () => {
     patches[0]?.progress(4 * MB)
     batch.bytes.received = 4 * MB
     if (order === '汇总先到') await center.refresh()
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(received()).toBe(order === '汇总先到' ? 4 * MB : 2 * MB)
     if (order === '分片确认先到') await center.refresh()
     patches[1]?.progress(MB)
     expect(center.snapshot().local[itemIds[0] as string]?.sent).toBe(5 * MB)
     expect(received()).toBe(4 * MB)
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     expect(received()).toBe(4 * MB)
     expect(center.snapshot().batches[0]?.counts.done).toBe(0)
     batch.bytes.received = 5 * MB
@@ -430,8 +426,7 @@ describe('上传引擎', () => {
     const item = items.get(itemIds[0] as string) as Item
     patches[0]?.progress(MB)
     item.paused = true
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(patches).toHaveLength(1)
     expect(center.snapshot().local[item.id]?.phase).toBe('pending')
     expect(center.snapshot().batches[0]?.bytes.received).toBe(0)
@@ -513,8 +508,7 @@ describe('浏览器重复选择未完成的文件', () => {
       selectionIds: ['a'.repeat(32), 'b'.repeat(32)],
     })
     const loading = center.loadItems(batchId)
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     delay.resolve()
     await loading
     expect(center.snapshot().items[batchId]).toMatchObject([
@@ -556,8 +550,7 @@ describe('浏览器重复选择未完成的文件', () => {
     expect(center.snapshot().items[first.batchId]?.map((item) => item.id)).toEqual([first.itemIds[1]])
     expect(center.snapshot().items[fresh.batchId]).toMatchObject([{ id }])
     expect(center.snapshot().batches[0]?.bytes).toEqual({ received: 0, total: 8 })
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(patches.map((patch) => [patch.id, patch.offset])).toEqual([
       [id, 0],
       [id, 4 * MB],
@@ -565,8 +558,7 @@ describe('浏览器重复选择未完成的文件', () => {
     const final = await center.submit([same], target)
     expect(center.snapshot().local[id]).toMatchObject({ batchId: final.batchId, sent: 4 * MB })
     expect(center.snapshot().items[fresh.batchId]).toEqual([])
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     expect(center.snapshot().items[final.batchId]).toMatchObject([{ id, state: 'done' }])
     expect(patches.map((patch) => patch.id)).toEqual([id, id, first.itemIds[1]])
   })
@@ -636,8 +628,7 @@ describe('浏览器重复选择未完成的文件', () => {
     await Promise.all([cancel, stale])
     expect(center.snapshot().items[first.batchId]).toEqual([])
     expect(center.snapshot().local[id]?.batchId).toBe(fresh.batchId)
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     expect(center.snapshot().items[fresh.batchId]).toMatchObject([{ id, state: 'done' }])
     expect(patches).toHaveLength(2)
   })
@@ -679,8 +670,7 @@ describe('浏览器重复选择未完成的文件', () => {
     const { ready, release } = holdCheck()
     const pending = center.submit([same], target)
     await ready.promise
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     release.resolve()
     const fresh = await pending
     expect(patches).toHaveLength(1)
@@ -895,8 +885,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     const { respond, change } = remoteReplies()
     await center.submit([file('before.wav', 10)], target)
     await settle()
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     const list = gate()
     const ready = gate()
     vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
@@ -922,8 +911,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
       return response
     })
     const staleItems = center.loadItems(batchId)
-    patches[1]?.respond()
-    await settle()
+    await confirmPatch(1)
     delayed.resolve()
     await staleItems
     expect(center.snapshot().items[batchId]?.[0]?.state).toBe('done')
@@ -1000,8 +988,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     if (phase !== '预报哈希后') {
       expect(patches[0]).toMatchObject({ offset: 0, size: 4 * MB })
       if (phase === '两块之间') generation = 2
-      patches[0]?.respond()
-      await settle()
+      await confirmPatch(0)
     }
     expect(patches.map((p) => p.size)).toEqual(
       phase === '授权不变' ? [4 * MB, MB] : phase === '两块之间' ? [4 * MB] : [],
@@ -1057,8 +1044,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
     const submitted = await center.submit([file('other.mov', 5 * MB)], { ...target, grantGeneration: 2 })
     await settle()
     route = 'relay'
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(patches.map((p) => p.grant)).toEqual(['2', '2'])
     expect(seen.at(-1)).toBe('relay:2')
     generation = 3
@@ -1110,8 +1096,7 @@ describe('上传任务保留创建时的授权（0205）', () => {
       expect.objectContaining({ method: 'DELETE', headers: { [UPLOAD_GRANT_HEADER]: '1' } }),
     )
     expect(center.snapshot().local[reused]?.batchId).toBe(fresh.batchId)
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(patches.map((patch) => patch.id)).toEqual([reused, previous.itemIds[1]])
     expect(center.snapshot().items[fresh.batchId]?.[0]?.state).toBe('done')
   })
@@ -1251,7 +1236,6 @@ describe('上传任务保留创建时的授权（0205）', () => {
         itemIds: [null, ...ids.map((id) => (kept.includes(id) ? id : null))],
       })
       expect(patches.map((patch) => patch.id)).toEqual(kept)
-      expect(center.heldIds()).toEqual(kept)
     } finally {
       cleanup.resolve()
       await retry
@@ -1373,7 +1357,6 @@ describe('传到别的机器的库（0210）', () => {
           return new Response(JSON.stringify({ unreachable: true, error: 'link down' }), {
             headers: { 'content-type': 'application/json' },
           })
-        await new Promise((resolve) => setTimeout(resolve, 5))
         return fakeFetch(url, init)
       }),
     )
@@ -1397,11 +1380,10 @@ describe('传到别的机器的库（0210）', () => {
     unreachable = false
     const settled = vi.fn()
     center.onHeldResult(batchId, settled)
-    const first = center.retry({ batch: batchId })
+    const first = center.retry({ item: itemIds[0] as string })
     const second = center.retry({ batch: batchId })
     await center.cancel({ batchId, itemId: itemIds[1] as string })
     await Promise.all([first, second])
-    await settle()
     expect(batches.size).toBe(1)
     expect(settled).toHaveBeenCalledWith({ batchId: [...batches.keys()][0], itemIds: [patches[0]?.id, null] })
     expect(patches.map((patch) => items.get(patch.id)?.name)).toEqual(['a.mp3'])
@@ -2026,7 +2008,9 @@ describe('桌面程序里的上传', () => {
     expect(peer.snapshot().local[native.id].sent).toBe(2)
   })
 
-  it('旧桌面未声明单件取消能力时明示升级，保留队列和明细，其他指令仍走旧桥', async () => {
+  it.each(['zh', 'en'] as const)('旧桌面拒绝单件取消时在面板提示升级，保留队列和其他指令 %s', async (language) => {
+    setAmbientLanguage(language)
+    onTestFinished(() => setAmbientLanguage('zh'))
     const desktop = fakeDesktop(false)
     const onCancelWarning = vi.fn()
     const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api, onCancelWarning })
@@ -2036,7 +2020,11 @@ describe('桌面程序里的上传', () => {
     expect(await center.cancel({ batchId, itemId })).toBe(false)
     expect(center.snapshot().items[batchId]).toMatchObject([{ id: itemId }])
     expect(center.snapshot().local[itemId]?.phase).toBe('sending')
-    expect(center.snapshot().cancelWarning).toContain('更新桌面程序')
+    const html = renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } }))
+    expect(html).toContain('role="alert"')
+    expect(html).toContain(language === 'zh' ? '仍可能上传' : 'may still upload')
+    expect(html).toContain('data-upload-batch="active"')
+    expect(center.snapshot().cancelWarning).toContain(language === 'zh' ? '更新桌面程序' : 'Update')
     expect(onCancelWarning).toHaveBeenCalledWith(center.snapshot().cancelWarning)
     await center.pause({ item: itemId })
     await center.resume({ item: itemId })
@@ -2057,25 +2045,8 @@ describe('桌面程序里的上传', () => {
     expect(await center.cancel({ batchId, itemId })).toBe(false)
     expect(center.snapshot().local[itemId]).toMatchObject({ phase: 'sending', pageOnly: true })
     expect(center.snapshot().items[batchId]).toHaveLength(2)
-    patches[0]?.respond()
-    await settle()
+    await confirmPatch(0)
     expect(items.get(itemId)?.state).toBe('done')
-  })
-
-  it.each(['zh', 'en'] as const)('旧桌面升级提示显示在上传面板上 %s', async (language) => {
-    setAmbientLanguage(language)
-    try {
-      const { api } = fakeDesktop(false)
-      const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
-      const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
-      await center.cancel({ batchId, itemId: itemIds[0] as string })
-      const html = renderToStaticMarkup(createElement(UploadPanel, { center, labels: { deviceName: () => null } }))
-      expect(html).toContain('role="alert"')
-      expect(html).toContain(language === 'zh' ? '仍可能上传' : 'may still upload')
-      expect(html).toContain('data-upload-batch="active"')
-    } finally {
-      setAmbientLanguage('zh')
-    }
   })
 
   it.each(['failed', 'unsupported', 'local-only', 'not-in-batch', 'cancelled', 'missing', 'rejected'] as const)(
@@ -2217,10 +2188,10 @@ describe('刷新后按存下的句柄接着传', () => {
     })
     const changed = file('b.mov', 21)
     expect(await fresh.resumeWith(batchId, [file('a.mov', 10), changed])).toBe(1)
-    expect(fresh.snapshot().unmatched).toEqual({ [batchId]: [itemIds[1]] })
+    expect(panelText(fresh)).toContain('b.mov')
     expect(patches.every((patch) => patch.id !== itemIds[1])).toBe(true)
     await fresh.cancel({ batchId, itemId: itemIds[1] as string })
-    expect(fresh.snapshot().unmatched).toEqual({})
+    expect(panelText(fresh)).not.toContain('b.mov')
   })
 
   it('不给读：回 ok: false，退回重新选择', async () => {

@@ -1,6 +1,7 @@
+import { ASSET_A, cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMcpHandler, ShotListTools, TOOL, toolsFor } from './mcp.ts'
-import { ASSET_A, agent, cleanTempDirs, EFFECT_A, HUB, owner, setup } from './testing.ts'
+import { agent, EFFECT_A, HUB, owner, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -76,7 +77,7 @@ describe('镜头表给助手的工具', () => {
 
   it('看关键帧时没加载完的那张写明是哪个素材，齐的不写', async () => {
     const { s, raw } = await started()
-    s.host.addAsset(ASSET_A, '录屏封面')
+    s.host.library.addAsset(ASSET_A, '录屏封面')
     await s.service.refreshAssets()
     await agent(s, [{ op: 'update_shot', id: 's1', html: `<img src="asset:${ASSET_A}">` }])
     await s.service.refreshAssets()

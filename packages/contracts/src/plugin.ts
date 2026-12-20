@@ -579,17 +579,24 @@ export function pluginBase(projectId: string | null, pluginId: string) {
   return projectId === null ? `/plugins/${pluginId}/` : `/projects/${projectId}/plugins/${pluginId}/`
 }
 
-const PLUGIN_BASE_PATTERN = /^\/projects\/([^/]+)\/plugins\/([^/]+)\/$/
-const GLOBAL_PLUGIN_BASE_PATTERN = /^\/plugins\/([^/]+)\/$/
+const PLUGIN_PATH = /^\/(?:projects\/([^/]+)\/)?plugins\/([^/]+)(\/.*)?$/
 
-export function parsePluginBase(base: string): { projectId: string | null; pluginId: string } | null {
+export function splitPluginPath(pathname: string) {
+  const match = PLUGIN_PATH.exec(pathname)
+  if (!match?.[2]) return null
   try {
-    const global = GLOBAL_PLUGIN_BASE_PATTERN.exec(base)
-    if (global?.[1]) return { projectId: null, pluginId: decodeURIComponent(global[1]) }
-    const match = PLUGIN_BASE_PATTERN.exec(base)
-    if (!match?.[1] || !match[2]) return null
-    return { projectId: decodeURIComponent(match[1]), pluginId: decodeURIComponent(match[2]) }
+    return {
+      projectId: match[1] ? decodeURIComponent(match[1]) : null,
+      pluginId: decodeURIComponent(match[2]),
+      suffix: match[3] ?? '',
+    }
   } catch {
     return null
   }
+}
+
+export function parsePluginBase(base: string) {
+  const parsed = splitPluginPath(base)
+  if (parsed?.suffix !== '/') return null
+  return { projectId: parsed.projectId, pluginId: parsed.pluginId }
 }

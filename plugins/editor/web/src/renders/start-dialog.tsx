@@ -10,7 +10,7 @@ import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { useCopy } from '@dfs/ui/lib/language'
 import { CircleAlert, MonitorPlay } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { FailureDetail } from '@/components/failure-detail'
 import { Hint } from '@/components/hint'
 import { type Failure, failureOf, rawErrorOf } from '@/lib/failure'
@@ -25,6 +25,7 @@ import {
   RENDER_FPS,
   RENDER_QUALITIES,
   RENDER_QUALITY_LABELS,
+  RENDER_RESOLUTIONS,
   type RenderComposition,
   type RenderJob,
   type RenderQuality,
@@ -32,6 +33,7 @@ import {
   type RendersState,
   type RenderTarget,
 } from '../../../shared/renders'
+import { engineGuardCopy } from '../copy/engines/engine-guard'
 import { startDialogCopy } from '../copy/renders/start-dialog'
 import { fetchRenderCompositions, startRender } from './api'
 import { compositionPicker, defaultComposition, nameProblem, pickTarget, sameTarget, targetKey } from './renders'
@@ -104,7 +106,7 @@ function SettingSelect({
         if (typeof next === 'string') onChange(next)
       }}
     >
-      <SelectTrigger aria-label={label} data-testid={testId}>
+      <SelectTrigger className="min-w-0" aria-label={label} data-testid={testId}>
         <span className="min-w-0 truncate">{current?.label ?? value}</span>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false} className="min-w-56">
@@ -120,7 +122,7 @@ function SettingSelect({
 
 function SettingRow({ label, note, children }: { label: string; note?: string | null; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
+    <div className="col-span-full grid grid-cols-subgrid items-center gap-y-1">
       <span className="font-medium text-sm">{label}</span>
       {children}
       {note ? <p className={`col-start-2 text-muted-foreground text-xs ${WRAP_AT_PUNCTUATION}`}>{note}</p> : null}
@@ -150,6 +152,7 @@ export function StartRenderDialog({
   onStarted?: (job: RenderJob) => void
 }) {
   const copy = useCopy(startDialogCopy)
+  const guard = useCopy(engineGuardCopy)
 
   const [target, setTarget] = useState<RenderTarget | null>(null)
   const [composition, setComposition] = useState('Main')
@@ -159,18 +162,23 @@ export function StartRenderDialog({
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<Failure | null>(null)
+  const remoteProblem = state.remote?.problem
+
+  useEffect(() => {
+    if (remoteProblem && error?.text === remoteProblem) setError(null)
+  }, [remoteProblem, error])
 
   const pageList = given && sameTarget(given.target, target) ? { list: given.list, loading: false, error: null } : null
-  const targetProblem = state.targets.find((entry) => sameTarget(entry, target))?.problem ?? null
-  const compositions = useCompositions(open, targetProblem ? null : target, pageList)
+  const info = pickTarget(state.targets, target)
+  const compositions = useCompositions(open, info && !info.problem ? target : null, pageList)
 
   const latest = useRef({ state, initial, wanted })
   latest.current = { state, initial, wanted }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     const { state, initial, wanted } = latest.current
-    const picked = pickTarget(state, initial?.target ?? wanted)
+    const picked = initial ? initial.target : wanted
     setTarget(picked ? { engine: picked.engine, dir: picked.dir } : null)
     setName(initial?.name ?? state.defaultName)
     setNote(initial?.note ?? '')
@@ -194,26 +202,43 @@ export function StartRenderDialog({
     if (reason === 'escape' || !busy) onOpenChange(false)
   })
 
-  const info = state.targets.find((entry) => sameTarget(entry, target)) ?? null
-  const engine = info?.engine ?? 'remotion'
+  if (!info) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogPopup className="sm:max-w-lg" data-testid="render-dialog">
+          <DialogHeader>
+            <DialogTitle>{guard.changed}</DialogTitle>
+          </DialogHeader>
+          <DialogPanel data-testid="render-target-problem">
+            {state.targets.length ? guard.changedBody : copy.noProject}
+          </DialogPanel>
+          <DialogFooter>
+            <Button onClick={() => onOpenChange(false)}>{copy.cancel}</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    )
+  }
+  const { engine, canChangeFps, problem: blocked } = info
   const size = compositions.list.find((entry) => entry.id === composition) ?? null
-  const choices = useMemo(() => resolutionChoices(engine, size), [engine, size])
+  const choices = resolutionChoices(engine, size)
   const resolution =
     settings.resolution !== null && (!size || choices.some((choice) => choice.value === settings.resolution))
       ? settings.resolution
       : null
   const droppedResolution = settings.resolution !== null && resolution === null
   const problem = nameProblem(name.trim(), state, target)
-  const blocked = info?.problem ?? (state.targets.length ? null : copy.noProject)
   const active = state.active
   const picker = compositionPicker(compositions, composition || defaultComposition(compositions.list))
   const listFailure = compositions.error ? failureOf(compositions.error) : null
+  const failure = remoteProblem ? { text: remoteProblem, detail: null } : error
+  const disabled = busy || Boolean(blocked || active || remoteProblem)
   const nativeSize = size ? `${size.width}×${size.height}` : null
   const set = (patch: Partial<RenderSettings>) => setSettings((current) => ({ ...current, ...patch }))
 
   const submit = async () => {
     setTouched(true)
-    if (problem || blocked || active || busy || !target) return
+    if (problem || disabled || !target) return
     setBusy(true)
     setError(null)
     try {
@@ -254,27 +279,16 @@ export function StartRenderDialog({
           label: `${resolutionLabel(choice.value)} · ${choice.width}×${choice.height}`,
         }))
       : engine === 'remotion'
-        ? [720, 1080, 1440, 2160].map((value) => ({
+        ? RENDER_RESOLUTIONS.map((value) => ({
             value: String(value),
             label: copy.shortSide(resolutionLabel(value)),
           }))
         : []),
   ]
-  const fpsItems =
-    engine === 'remotion'
-      ? [{ value: DEFAULT, label: copy.compositionFps(size ? ` · ${size.fps} fps` : '') }]
-      : [
-          {
-            value: DEFAULT,
-            label: (
-              <>
-                {copy.compositionFpsShort}
-                {size ? ` · ${size.fps} fps` : ''}
-              </>
-            ),
-          },
-          ...RENDER_FPS.map((fps) => ({ value: String(fps), label: `${fps} fps` })),
-        ]
+  const fpsItems = [
+    { value: DEFAULT, label: copy.compositionFps(size ? ` · ${size.fps} fps` : '') },
+    ...(canChangeFps ? RENDER_FPS.map((fps) => ({ value: String(fps), label: `${fps} fps` })) : []),
+  ]
   const qualityItems = [
     {
       value: DEFAULT,
@@ -389,7 +403,10 @@ export function StartRenderDialog({
                 data-testid="render-note"
               />
             </Field>
-            <fieldset className="flex flex-col gap-2.5" data-testid="render-settings">
+            <fieldset
+              className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2.5"
+              data-testid="render-settings"
+            >
               <legend className="mb-2 font-medium text-sm">{copy.settings}</legend>
               <SettingRow
                 label={copy.resolution}
@@ -404,12 +421,12 @@ export function StartRenderDialog({
                 />
               </SettingRow>
               <SettingRow label={copy.fps}>
-                <Hint label={engine === 'remotion' ? copy.noFps : null} className="w-full min-w-0">
+                <Hint label={canChangeFps ? null : copy.noFps} className="w-full min-w-0">
                   <SettingSelect
                     label={copy.fps}
-                    value={engine === 'remotion' || settings.fps === null ? DEFAULT : String(settings.fps)}
+                    value={!canChangeFps || settings.fps === null ? DEFAULT : String(settings.fps)}
                     items={fpsItems}
-                    disabled={engine === 'remotion'}
+                    disabled={!canChangeFps}
                     onChange={(value) => set({ fps: value === DEFAULT ? null : Number(value) })}
                     testId="render-fps"
                   />
@@ -425,7 +442,7 @@ export function StartRenderDialog({
                 />
               </SettingRow>
               <SettingRow label={copy.loudness}>
-                <div className="flex w-full min-w-0 items-center gap-2">
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
                   <SettingSelect
                     label={copy.loudness}
                     value={settings.loudness === null ? DEFAULT : 'normalize'}
@@ -471,12 +488,12 @@ export function StartRenderDialog({
                 <AlertDescription>{copy.busy(active.name)}</AlertDescription>
               </Alert>
             ) : null}
-            {error ? (
+            {failure ? (
               <Alert variant="error">
                 <CircleAlert />
-                <AlertDescription data-testid="render-start-error">
-                  {error.text}
-                  <FailureDetail detail={error.detail} />
+                <AlertDescription className="text-foreground" data-testid="render-start-error">
+                  {failure.text}
+                  <FailureDetail detail={failure.detail} />
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -485,7 +502,7 @@ export function StartRenderDialog({
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
               {copy.cancel}
             </Button>
-            <Button type="submit" disabled={busy || Boolean(blocked) || Boolean(active)} data-testid="render-start">
+            <Button type="submit" disabled={disabled} data-testid="render-start">
               {busy ? <Spinner /> : <MonitorPlay />}
               {copy.start}
             </Button>

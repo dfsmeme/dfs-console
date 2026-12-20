@@ -1,7 +1,6 @@
 import { SHOTLIST_PICK_PARAM, SHOTLIST_SHOT_PARAM, VIEW_LOCATE_PARAM } from '@dfs/contracts'
 import { AreaFailure } from '@dfs/ui/components/area-failure'
 import type { BoardAction } from '@dfs/ui/components/board-tools'
-import type { Cells } from '@dfs/ui/components/cell-edit'
 import { ClaimNotes } from '@dfs/ui/components/claim-notes'
 import { CommentDialog } from '@dfs/ui/components/comment-dialog'
 import { DraftAlerts } from '@dfs/ui/components/draft-alerts'
@@ -128,7 +127,7 @@ export function ShotListPage() {
     )
   return (
     <RefPickerHost projectId={state.projectId}>
-      <Board state={state} notice={notice} setNotice={setNotice} run={run} write={write} />
+      <Board key={state.projectId} state={state} notice={notice} setNotice={setNotice} run={run} write={write} />
     </RefPickerHost>
   )
 }
@@ -167,7 +166,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const [absent, setAbsent] = useState<string | null>(null)
   const [focused, setFocused] = useState<string | null>(shots[0]?.id ?? null)
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
-  const [editing, setEditing] = useState<MotionCell | null>(null)
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
   const strip = useRef<StripHandle>(null)
@@ -343,27 +341,20 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     else openMotion(id)
   }
 
-  const drafts = useCellDrafts<MotionCell>({
+  const cells = useCellDrafts<MotionCell, ShotListState>({
     projectId: state.projectId,
+    state,
+    disabled,
+    write,
     fields: MOTION_CELLS,
-    target: (key) => {
-      const motion = findMotion(state, key.id)
+    target: (board, key) => {
+      const motion = findMotion(board, key.id)
       return motion && { value: motion.text, version: motion.version }
     },
-    save: (key, text, version) =>
-      write([{ op: 'update_motion', id: key.id, version, text }], copy.editMotion, { quietConflict: true }),
-    editing,
+    op: (key, text, version) => ({ op: 'update_motion', id: key.id, version, text }),
+    label: () => copy.editMotion,
   })
-  const cells: Cells<MotionCell> = {
-    editing,
-    disabled,
-    start: setEditing,
-    stop: (key) => {
-      drafts.discard(key)
-      setEditing((now) => (now?.id === key.id ? null : now))
-    },
-    save: drafts.save,
-  }
+  const { editing } = cells
 
   const pick = (id: string, adding: boolean) =>
     setSelected((now) => {
@@ -496,12 +487,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
         style={{ '--side-width': sideWidth(share) } as CSSProperties}
       >
         <div className="@container flex min-w-0 flex-1 flex-col">
-          <DraftAlerts
-            drafts={drafts}
-            where={(key) => `${key.id} · ${labels.motionText}`}
-            disabled={disabled}
-            stop={cells.stop}
-          />
+          <DraftAlerts cells={cells} where={(key) => `${key.id} · ${labels.motionText}`} />
           {current && !stripShown ? (
             <RhythmBar
               state={state}

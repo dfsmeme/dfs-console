@@ -6,10 +6,10 @@ import {
   STORYBOARD_MAIN_STYLE_PATH,
   type Storyboard,
 } from '@dfs/contracts'
+import { ownerParam } from '@dfs/plugin-server/owners'
 import { Hono } from 'hono'
 import type { WriteResponse } from '../shared/api.ts'
 import { setMainStyleCopy } from './copy/set-main-style.ts'
-import { ownerParam } from './owners.ts'
 import type { Service } from './service.ts'
 
 const NO_CACHE = { 'Cache-Control': 'no-store' }

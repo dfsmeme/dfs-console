@@ -33,6 +33,7 @@ export interface ProjectInfo {
   originalStaticPath: string
   repoFilesPath: string
   publicDir: string
+  publicFiles?: string[]
   packageManager: PackageManager
   packageHash: string
   remotion: RemotionVersions
@@ -41,7 +42,7 @@ export interface ProjectInfo {
 
 export type MediaProject = Pick<
   ProjectInfo,
-  'id' | 'repoDir' | 'remotionDir' | 'publicDir' | 'staticPath' | 'originalStaticPath' | 'repoFilesPath'
+  'id' | 'repoDir' | 'remotionDir' | 'publicDir' | 'publicFiles' | 'staticPath' | 'originalStaticPath' | 'repoFilesPath'
 > & { frameDir?: string }
 
 export type ProjectResponse = { ok: true; project: ProjectInfo } | { ok: false; problem: RepoProblem }
@@ -49,6 +50,7 @@ export type ProjectResponse = { ok: true; project: ProjectInfo } | { ok: false; 
 export type InstallState = 'idle' | 'running' | 'succeeded' | 'failed'
 
 export interface InstallStatus {
+  version?: string
   state: InstallState
   command: string
   log: string
@@ -170,25 +172,53 @@ export interface EngineEntry {
 }
 
 export interface EnginesState {
+  revision: string
   base: string
   project: EngineEntry | null
   problem: string | null
   canChoose: boolean
 }
 
+export interface EngineOption extends EngineCandidate {
+  version: string
+}
+
+export interface EngineChange {
+  engine: Engine
+  dir: string
+  revision: string
+  source: string | null
+  version: string | null
+}
+
+export interface PreparedEngine {
+  id: string
+  probe: { script: string; publicFiles: string[] } | null
+}
+
 export interface EngineChoices {
-  state: EnginesState
-  candidates: EngineCandidate[]
+  source: string | null
+  candidates: EngineOption[]
 }
 
 export interface HyperframesIssue {
+  missingScript?: string
   file: string
   line: number | null
   column: number | null
   message: string
 }
 
+export interface FrameDependencies {
+  missing: string[]
+  scripts: string[]
+  action: { version: string; command: string; manager: 'npm' | 'pnpm'; file: string } | null
+  problem: 'lock' | 'manifest' | 'metadata' | 'manual' | 'tool' | 'existing' | 'unsafe' | null
+  manager?: PackageManager
+}
+
 export interface HyperframesInfo {
+  dependencies?: FrameDependencies
   id: string
   name: string
   dir: string
@@ -255,6 +285,7 @@ export interface MediaTagsResponse {
 }
 
 export type ServerEvent =
+  | { type: 'engine-progress'; line: string }
   | { type: 'engines'; state: EnginesState }
   | { type: 'hyperframes'; dir: string; files: string[] }
   | { type: 'assets'; state: ProjectAssetsState }
@@ -299,4 +330,4 @@ export const THUMBNAIL_TILE_WIDTH = 128
 export const THUMBNAIL_TILE_HEIGHT = 72
 export const MAX_THUMBNAIL_TILES = 32
 
-export const PLUGIN_API_VERSION = 1
+export const PLUGIN_API_VERSION = 2

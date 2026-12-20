@@ -1,4 +1,5 @@
-import { REMOTE_SCOPES } from '../../shared/api.ts'
+import { REMOTE_SCOPES, type RemotePluginVersions } from '../../shared/api.ts'
+import { receivedVersions } from './plugin-versions.ts'
 import type { GrantedProjectMessage } from './protocol.ts'
 
 function validProjects(projects: GrantedProjectMessage[]) {
@@ -28,20 +29,27 @@ function validProjects(projects: GrantedProjectMessage[]) {
 
 export class ProjectListSync {
   #highestSequence = 0
-  #ready = false
+  agentOutcomes = false
+  agentQuestions = false
+  versions: ReturnType<typeof receivedVersions> | undefined
 
   get ready() {
-    return this.#ready
+    return this.versions !== undefined
   }
 
-  update(sequence: number | undefined, projects: GrantedProjectMessage[], accept: () => boolean) {
+  update(
+    sequence: number | undefined,
+    projects: GrantedProjectMessage[],
+    accept: () => boolean,
+    versions?: Partial<RemotePluginVersions>,
+  ) {
     const numbered = sequence !== undefined && Number.isSafeInteger(sequence) && sequence > 0
     const legacy = sequence === undefined && this.#highestSequence === 0
     if (numbered) {
       if (sequence <= this.#highestSequence) return 'older'
       this.#highestSequence = sequence
     }
-    this.#ready = (numbered || legacy) && validProjects(projects) && accept()
-    return this.#ready ? 'accepted' : 'uncertain'
+    this.versions = (numbered || legacy) && validProjects(projects) && accept() ? receivedVersions(versions) : undefined
+    return this.ready ? 'accepted' : 'uncertain'
   }
 }

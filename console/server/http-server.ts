@@ -3,8 +3,12 @@ import type { Duplex } from 'node:stream'
 import {
   acceptLanguageOf,
   copyOf,
+  EDITOR_PLUGIN_ID,
   type Language,
   PLUGIN_DEVICE_HEADER,
+  PLUGIN_PROJECT_HEADER,
+  PROJECT_ENGINE_PATH,
+  pluginBase,
   REMOTE_REF_PREFIX,
   SANDBOX_GRANT_HEADER,
 } from '@dfs/contracts'
@@ -24,6 +28,7 @@ import type { Database } from './db.ts'
 import { type Device, findDeviceBySession, TOUCH_INTERVAL_MS, touchDevice } from './devices.ts'
 import { type EventSockets, eventRouteOf } from './event-sockets.ts'
 import { type GatePages, lockedPage } from './gate-page.ts'
+import { send, sendJson } from './http-response.ts'
 import { type IdleCheck, isWriteMethod } from './idle.ts'
 import { isHostRequest, isLoopbackRequest } from './listener.ts'
 import { isOriginAllowed, needsOriginCheck } from './origin.ts'
@@ -52,6 +57,7 @@ export interface ConsoleServerDeps {
   pageLanguage?: (acceptLanguage: string | undefined) => Language
   web: WebHandler
   agentTools?: Pick<AgentTools, 'handle'>
+  reserveEngineChange?: (projectId: string, commit: boolean) => Promise<(() => void) | null> | null
   hostProjects?: () => { id: string; name: string; title: string | null; dir?: string }[]
   hostCreated?: HostApiDeps['created']
   hostClimbs?: HostApiDeps['climbs']
@@ -114,15 +120,6 @@ function opensPage(req: IncomingMessage) {
   return (req.headers.accept ?? '').includes('text/html')
 }
 
-function send(res: ServerResponse, status: number, type: string, body: string) {
-  res.writeHead(status, {
-    'content-type': `${type}; charset=utf-8`,
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(body),
-  })
-  res.end(body)
-}
-
 const UPGRADE_STATUS = { 401: 'Unauthorized', 403: 'Forbidden', 503: 'Service Unavailable' } as const
 
 function rejectUpgrade(socket: Duplex, status: keyof typeof UPGRADE_STATUS, reason: string) {
@@ -159,6 +156,7 @@ export function createConsoleServer({
   web,
   agentTools,
   hostProjects = () => [],
+  reserveEngineChange,
   hostCreated,
   hostClimbs,
   hostThreads,
@@ -199,35 +197,64 @@ export function createConsoleServer({
   const pagesFor = (req: IncomingMessage) => pages[languageOf(req)]
 
   const unauthorized = (req: IncomingMessage, res: ServerResponse, pathname: string) => {
-    if (isApi(pathname)) send(res, 401, 'application/json', JSON.stringify({ error: PAIRING_NEEDED() }))
+    if (isApi(pathname)) sendJson(res, 401, { error: PAIRING_NEEDED() })
     else if (wantsHtml(req))
       send(res, 401, 'text/html', lockedPage(pages, languageOf(req), currentAddress(req.headers.host)))
     else send(res, 401, 'text/plain', PAIRING_NEEDED())
   }
 
-  const proxyToPlugin = (req: IncomingMessage, res: ServerResponse, pathname: string, deviceId: string) => {
+  const proxyToPlugin = async (req: IncomingMessage, res: ServerResponse, pathname: string, deviceId: string) => {
     const route = parsePluginPath(pathname)
-    const target =
-      route && host.routable(route.projectId, route.pluginId) && host.acquire(route.projectId, route.pluginId)
-    if (route && target) {
-      const sandboxed = host.sandboxPrefix(route.projectId, route.pluginId) !== null
-      const setHeaders: Record<string, string> = {
-        [PLUGIN_DEVICE_HEADER]: deviceId,
-        ...(sandboxed ? { [SANDBOX_GRANT_HEADER]: grants.issue(deviceId, route) } : {}),
+    const remoteProject = route?.projectId?.startsWith(REMOTE_REF_PREFIX)
+    const unavailable = () => {
+      if (remoteProject) return send(res, 404, 'text/plain', PLUGIN_NOT_RUNNING())
+      if (opensPage(req)) return web.handle(req, res)
+      send(res, 503, 'text/plain', PLUGIN_NOT_RUNNING())
+    }
+    if (!route) return unavailable()
+    const { projectId, pluginId } = route
+    const localPage = projectId !== null && !remoteProject && opensPage(req)
+    const routable = () => host.routable(projectId, pluginId) && (!localPage || host.canOpenLocalProject(projectId))
+    if (!routable()) return unavailable()
+    let target = host.acquire(projectId, pluginId)
+    if (!target) {
+      if (!remoteProject && !localPage) return unavailable()
+      const status = await host.ensureStarted(projectId, pluginId)
+      if (res.destroyed) return
+      if (authenticate(req)?.device.id !== deviceId) return unauthorized(req, res, pathname)
+      if (!routable()) return unavailable()
+      target = host.acquire(projectId, pluginId)
+      if (!target) return send(res, 503, 'text/plain', status?.reason ?? PLUGIN_NOT_RUNNING())
+    }
+    const sandboxed = host.sandboxPrefix(projectId, pluginId) !== null
+    const setHeaders: Record<string, string> = {
+      [PLUGIN_DEVICE_HEADER]: deviceId,
+      ...(sandboxed ? { [SANDBOX_GRANT_HEADER]: grants.issue(deviceId, route) } : {}),
+    }
+    if (
+      projectId &&
+      pluginId === EDITOR_PLUGIN_ID &&
+      pathname === pluginBase(projectId, pluginId) + PROJECT_ENGINE_PATH
+    ) {
+      if (remoteProject || !host.canOpenLocalProject(projectId)) return unavailable()
+      setHeaders[PLUGIN_PROJECT_HEADER] = projectId
+      if (req.method === 'POST' || req.method === 'PUT') {
+        const commit = req.method === 'PUT'
+        const release = await reserveEngineChange?.(projectId, commit)
+        if (!release) return sendJson(res, 409, { error: copyOf(httpServerCopy).engineBusy })
+        if (
+          res.destroyed ||
+          authenticate(req)?.device.id !== deviceId ||
+          !host.canOpenLocalProject(projectId) ||
+          maintenance?.locked
+        ) {
+          release()
+          return unauthorized(req, res, pathname)
+        }
+        return proxyHttp(req, res, target, { setHeaders, onCommitSettled: commit ? release : undefined })
       }
-      return proxyHttp(req, res, target, { setHeaders })
     }
-    if (route?.projectId?.startsWith(REMOTE_REF_PREFIX)) {
-      if (!host.routable(route.projectId, route.pluginId)) return send(res, 404, 'text/plain', PLUGIN_NOT_RUNNING())
-      void host.ensureStarted(route.projectId, route.pluginId).then((status) => {
-        if (status?.state === 'running' && host.acquire(route.projectId, route.pluginId))
-          return proxyToPlugin(req, res, pathname, deviceId)
-        send(res, 503, 'text/plain', status?.reason ?? PLUGIN_NOT_RUNNING())
-      })
-      return
-    }
-    if (opensPage(req)) return web.handle(req, res)
-    send(res, 503, 'text/plain', PLUGIN_NOT_RUNNING())
+    return proxyHttp(req, res, target, { setHeaders })
   }
 
   const sandboxRequest = (req: IncomingMessage, pathname: string) => {
@@ -264,7 +291,7 @@ export function createConsoleServer({
       return send(res, 403, 'text/plain', LOCAL_ONLY())
     }
     if (access === 'browser') {
-      if (isApi(pathname)) return send(res, 403, 'application/json', JSON.stringify({ error: CLIENT_ONLY() }))
+      if (isApi(pathname)) return sendJson(res, 403, { error: CLIENT_ONLY() })
       if (wantsHtml(req)) return send(res, 403, 'text/html', pagesFor(req).clientOnly)
       return send(res, 403, 'text/plain', CLIENT_ONLY())
     }
@@ -279,10 +306,9 @@ export function createConsoleServer({
     }
     if (pathname === '/api/pair') return handleApi(req, res)
     if (isAgentPath(pathname)) {
-      if (!agentTools)
-        return send(res, 404, 'application/json', JSON.stringify({ error: copyOf(httpServerCopy).noAgentTools }))
+      if (!agentTools) return sendJson(res, 404, { error: copyOf(httpServerCopy).noAgentTools })
       agentTools.handle(req, res, pathname).catch((error: Error) => {
-        if (!res.headersSent) send(res, 502, 'application/json', JSON.stringify({ error: error.message }))
+        if (!res.headersSent) sendJson(res, 502, { error: error.message })
         else res.destroy()
       })
       return

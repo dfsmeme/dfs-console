@@ -1,9 +1,9 @@
 ## Shot list data model
 
-Shots and motions live only in the shot list plugin; don't read or write shot files in the project. Voiceover lines, panels ("panel 3"), materials and styles live in the storyboard, and the shot list reads them from there.
+Use only the shot list plugin for shots and motions. Never edit shot files in the project. Voiceover lines, panels, materials and styles come from the storyboard.
 
-- Shots: in whole-video order, called "shot 6" (counted from the current order, so it changes when shots move); each covers contiguous voiceover lines (line IDs, may cross panels), adjacent shots may share a line with startText on each continuation. Silent shots have seconds and follow the preceding last panel or the next first panel at the opening. Override with panelId. Holds keyframe HTML, no styles or materials of its own
-- Motions: a piece of text over a contiguous run of shots (from and to are shot IDs, may be the same) saying how that stretch moves and joins; several may span one shot, written as three kinds by what they handle: within a shot, seam, long motion ("Motions" in the skill "Design shots" (shotlist-design)). When one has a reference effect (effect), read that effect before changing it
-- Seams: every seam between two adjacent shots needs a motion spanning just those two shots; long motions don't cover it; openSeams lists those not covered
-- Mismatches: uncoveredLines are lines in no shot; a shot's lineProblem says its lines were deleted, are no longer contiguous or are out of order (the storyboard changed); brokenMotions are motions whose shots are gone or that start after they end
-- Versions: adding needs no version; changing an existing item needs the version you read, and on a conflict read again and redo the change
+- “Shot 6” follows current order. Shots hold keyframe HTML without their own styles or materials. Use consecutive line IDs across panels, with startText on continuations. Silent shots specify seconds and default to the preceding last panel or the next first panel at the opening. Override with panelId.
+- Motions describe movement and joins across consecutive shots from one ID to another (from and to can match). They may overlap. See “Motions” in “Design shots” (shotlist-design) for within-shot, seam and long motions. Read any linked effect before editing.
+- openSeams lists missing seam motions. Each adjacent pair needs a motion spanning just that pair, even within a long motion.
+- uncoveredLines lists unused lines. lineProblem flags missing, non-contiguous or reordered lines. brokenMotions flags missing or reversed endpoints.
+- Edit shots and motions with each item’s version. On conflict reread with get_shot_list and verify before retrying.

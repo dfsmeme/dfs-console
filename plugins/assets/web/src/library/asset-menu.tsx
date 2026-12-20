@@ -1,6 +1,7 @@
 import { BookmarkMenuEntry } from '@dfs/ui/components/bookmark-button'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
 import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { allFavorite } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { useCopy } from '@dfs/ui/lib/language'
 import type { Picked } from '@dfs/ui/lib/multi-select'
@@ -25,7 +26,6 @@ import { assetMenuCopy } from '../copy/library/asset-menu'
 import { organizeCopy } from '../copy/library/organize'
 import { COLLECTION_MENU_ATTR } from './asset-nav'
 import { assetSource } from './hand-off'
-import { allFavorite } from './use-organize'
 
 export interface AssetMenuDeps {
   assets: readonly AssetItem[]

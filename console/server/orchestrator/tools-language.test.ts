@@ -1,7 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
 import { prepareTool, reviewTool, statusTool } from '../climbs/mcp.ts'
-import { toolsFor } from './mcp.ts'
+import { DELEGATE_TASK, toolsFor } from './mcp.ts'
 
 const HAN = /[㐀-鿿　-〿！-｠]/
 
@@ -40,4 +40,20 @@ describe('工作台给助手的工具（编排、爬坡）两种语言', () => {
   it('同一种语言每次给的工具列表逐字节一样', () => {
     expect(JSON.stringify(tools('en'))).toBe(JSON.stringify(tools('en')))
   })
+})
+
+it('同语言复用编排工具和顺序，委托写清上下文、权限、收尾和原会话续办', () => {
+  for (const language of ['zh', 'en'] as const) {
+    const tools = toolsFor(true, language)
+    expect(toolsFor(true, language)).toBe(tools)
+    expect(toolsFor(false, language)).toEqual(tools.filter((tool) => tool.name !== DELEGATE_TASK))
+    const delegate = JSON.stringify(tools.find((tool) => tool.name === DELEGATE_TASK))
+    expect(delegate).toMatch(/父对话历史|parent history/)
+    expect(delegate).toMatch(/只读.*权限控制|read-only.*permissions/)
+    expect(delegate).toMatch(/共享插件数据|share plugin data/)
+    expect(delegate).toMatch(/统一合写、出片|integration and rendering/)
+    expect(tools.find((tool) => tool.name === 'task_status')?.description).toMatch(
+      /thread_answer.*thread_send.*threadId/,
+    )
+  }
 })

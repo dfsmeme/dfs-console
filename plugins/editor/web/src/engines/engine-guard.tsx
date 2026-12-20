@@ -13,24 +13,20 @@ export function EngineGuard({ children }: { children: ReactNode }) {
 
   const state = useEnginesState()
   const current = currentEngine(state, window.location.pathname)
-  const [seen, setSeen] = useState(false)
+  const [seen, setSeen] = useState<string | null>(null)
   useEffect(() => {
-    if (current) setSeen(true)
-  }, [current])
+    if (current && state) setSeen((old) => old ?? state.revision)
+  }, [current, state])
+  if (!seen || !state || (current && seen === state.revision)) return children
   return (
-    <>
-      {children}
-      {seen && state && !current ? (
-        <div className="fixed inset-0 z-50 bg-background" data-testid="engine-gone">
-          <PageShell icon={Scissors} view={copy.editor}>
-            <AreaEmpty icon={<FolderX />} status title={copy.changed} description={state.problem ?? copy.changedBody}>
-              <Button size="lg" onClick={() => window.location.assign(entryUrl(state, window.location.search))}>
-                {copy.reopen}
-              </Button>
-            </AreaEmpty>
-          </PageShell>
-        </div>
-      ) : null}
-    </>
+    <div className="fixed inset-0 z-50 bg-background" data-testid="engine-gone">
+      <PageShell icon={Scissors} view={copy.editor}>
+        <AreaEmpty icon={<FolderX />} status title={copy.changed} description={state.problem ?? copy.changedBody}>
+          <Button size="lg" onClick={() => window.location.assign(entryUrl(state, window.location.search))}>
+            {copy.reopen}
+          </Button>
+        </AreaEmpty>
+      </PageShell>
+    </div>
   )
 }

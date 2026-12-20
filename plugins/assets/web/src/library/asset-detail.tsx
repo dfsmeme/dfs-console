@@ -51,9 +51,11 @@ import { embedded, openProjectEditor, useHostModal } from '@/lib/host'
 import type { PlaySegment } from '@/lib/view-state'
 import type { AssetDetail, AssetItem, CollectionName } from '../../../shared/api'
 import { projectText } from '../../../shared/project-text'
+import { addCopy } from '../copy/library/add'
 import { assetDetailCopy } from '../copy/library/asset-detail'
 import { assetUsesCopy } from '../copy/library/asset-uses'
 import { organizeCopy } from '../copy/library/organize'
+import { sourcesCopy } from '../copy/library/sources'
 import { folderSegments } from './add-to-project'
 import { UseList, UsesLoading, useAssetUses } from './asset-uses'
 import { assetSource } from './hand-off'
@@ -61,6 +63,7 @@ import { ImageView } from './image-view'
 import { MediaPlayer } from './media-player'
 import { defaultSource, type OriginalToggleState, originalToggle, type PlaySource } from './play-source'
 import { originText, ProjectNameText, unnamedProjectTitle } from './project-name'
+import { Detach, LocationStatus } from './source-actions'
 
 function OriginalToggle({
   state,
@@ -104,6 +107,7 @@ function PreviewNote({ asset }: { asset: AssetDetail }) {
   const copy = useCopy(assetDetailCopy)
 
   const { preview, previewProgress, previewError } = asset.derived
+  if (asset.available === false && preview === 'pending') return null
   if (preview === 'pending' || preview === 'running') {
     return (
       <div className="flex flex-col gap-1.5" data-preview-note="making">
@@ -167,6 +171,9 @@ function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment |
       />
     ) : null
   const zoomedToOriginal = useRef(false)
+  const add = useCopy(addCopy)
+  if (asset.available === false && asset.derived.preview !== 'ready')
+    return <p className="rounded-lg bg-muted p-4 text-center text-muted-foreground text-xs">{add.missing}</p>
   let body: ReactNode
   if (!src) {
     const other = asset.media === 'other'
@@ -341,9 +348,12 @@ export function DeleteAssetDialog({
   const usesCopy = useCopy(assetUsesCopy)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const words = useCopy(sourcesCopy)
+  const tracked = asset.locations?.some((l) => l.state && l.state !== 'archived' && l.state !== 'previous')
   const used = asset.usedBy
   const uses = useAssetUses(asset.id, open && !used.length)
   const elsewhere = uses && (uses.uses.length || uses.unanswered.length) ? uses : null
+  const blocked = used.length || tracked || elsewhere?.uses.length || (embedded && elsewhere?.unanswered.length)
   useHostModal(open, (reason) => {
     if (reason !== 'escape' || busy) return
     onOpenChange(false)
@@ -373,9 +383,11 @@ export function DeleteAssetDialog({
       <AlertDialogPopup data-delete-dialog={used.length ? 'used' : 'confirm'}>
         <AlertDialogHeader>
           <AlertDialogTitle className="text-lg leading-7">
-            {used.length ? copy.cantDelete : copy.deleteName(asset.name)}
+            {blocked ? copy.cantDelete : copy.deleteName(asset.name)}
           </AlertDialogTitle>
-          <AlertDialogDescription>{used.length ? copy.removeFirst : copy.cantUndo}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {tracked ? words.tracked(1) : blocked ? copy.removeFirst : words.delete}
+          </AlertDialogDescription>
           {used.length ? (
             <ul className="m-0 flex list-none flex-col gap-1 p-0 text-left text-sm">
               {used.map((use) => (
@@ -412,10 +424,8 @@ export function DeleteAssetDialog({
           ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {used.length ? copy.close : copy.cancel}
-          </AlertDialogClose>
-          {used.length ? null : (
+          <AlertDialogClose render={<Button variant="ghost" />}>{blocked ? copy.close : copy.cancel}</AlertDialogClose>
+          {blocked ? null : (
             <Button variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
               {copy.confirmDelete}
             </Button>
@@ -532,9 +542,13 @@ function FolderPath({ path, onShowFolder }: { path: string; onShowFolder?: ((fol
   )
 }
 
-function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?: ((folder: string) => void) | null }) {
+type ShowFolder = (folder: string, source: string) => void
+
+function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?: ShowFolder | null }) {
   const copy = useCopy(assetDetailCopy)
 
+  const words = useCopy(sourcesCopy)
+  const add = useCopy(addCopy)
   const { info } = asset
   const codecs = [info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')
   const others = asset.projects.filter((project) => project.id !== asset.projectId)
@@ -550,6 +564,19 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
       </CardHeader>
       <CardPanel className="p-3">
         <dl className="flex flex-col">
+          <InfoRow
+            label={
+              asset.preservation === 'external'
+                ? words.external
+                : asset.preservation === 'protected'
+                  ? words.protected
+                  : add.original
+            }
+          >
+            <span className={asset.available ? 'text-success' : 'text-warning-foreground'}>
+              {asset.available ? add.ready : add.missing}
+            </span>
+          </InfoRow>
           {timed ? <InfoRow label={copy.duration}>{formatDuration(asset.duration) ?? '—'}</InfoRow> : null}
           {visual ? (
             <InfoRow label={copy.resolution}>
@@ -566,7 +593,7 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
             <InfoRow label={copy.uploadedFrom}>
               <ProjectNameText name={asset.projectName} dir={asset.projectDir} namesKnown={asset.projectNamesKnown} />
             </InfoRow>
-          ) : (
+          ) : asset.preservation ? null : (
             <InfoRow label={copy.source}>{originText(asset, asset.projectNamesKnown)}</InfoRow>
           )}
           {asset.renders.map((render) => (
@@ -591,16 +618,25 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
                 <span key={project.id}>
                   {index > 0 ? listSeparator() : null}
                   <ProjectNameText name={project.name} dir={project.dir} namesKnown={asset.projectNamesKnown} />
+                  {asset.associations?.includes(project.id) ? <Detach id={asset.id} projectId={project.id} /> : null}
                 </span>
               ))}
             </InfoRow>
           ) : null}
-          {asset.folderPath ? (
-            <InfoRow label={copy.folderPath}>
-              <FolderPath path={asset.folderPath} onShowFolder={onShowFolder} />
-            </InfoRow>
-          ) : null}
-          {asset.sourcePath ? (
+          {asset.locations?.map(({ source, root, path, state, candidate }) =>
+            !root && path === asset.name ? null : (
+              <InfoRow key={`${source}/${path}`} label={root ? copy.importedFrom : copy.folderPath}>
+                <span title={root || path} data-source-path={root || undefined}>
+                  <LocationStatus location={{ source, root, path, state, candidate }} />
+                  <FolderPath
+                    path={path}
+                    onShowFolder={onShowFolder ? (folder) => onShowFolder(folder, source) : null}
+                  />
+                </span>
+              </InfoRow>
+            ),
+          )}
+          {asset.sourcePath && !asset.locations?.some(({ root }) => root && asset.sourcePath?.startsWith(root)) ? (
             <InfoRow label={copy.importedFrom}>
               <PathText path={asset.sourcePath} data-source-path />
             </InfoRow>
@@ -692,7 +728,7 @@ export function AssetDetailHeader({
         </IconAction>
       ) : null}
       {asset && bookmarkable ? <BookmarkButton source={assetSource(asset.id)} /> : null}
-      {asset ? (
+      {asset && asset.available !== false ? (
         <IconAction
           label={copy.download}
           variant="outline"
@@ -719,7 +755,7 @@ export function AssetDetailBody({
   segment?: PlaySegment | null
   onChanged: (next: AssetDetail) => void
   onDeleted: (() => void) | null
-  onShowFolder?: ((folder: string) => void) | null
+  onShowFolder?: ShowFolder | null
   className?: string
 }) {
   return (

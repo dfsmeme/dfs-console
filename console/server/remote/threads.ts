@@ -117,7 +117,9 @@ export class RemoteThreads implements RemoteThreadSource {
 
   scopes(projectId: string) {
     const key = parseRemoteProjectId(projectId)
-    return (key && this.#options.bridge.project(key)?.scopes) || null
+    const view = key && this.#options.bridge.project(key)
+    const questions = key && this.#options.bridge.delegated?.canAsk(key.peerId)
+    return view && { scopes: view.scopes, blockedPlugins: JSON.stringify([view.pluginIssues ?? [], !!questions]) }
   }
 
   instructions(projectId: string, language: Language) {

@@ -1,8 +1,9 @@
 import { TURN_ID_HEADER, TURN_THREAD_HEADER } from '@dfs/contracts'
+import { ASSET_A, cleanTempDirs, PROJECT_ID, tempDir } from '@dfs/plugin-server/testing'
+import { agentTurnOf } from '@dfs/plugin-server/turns'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
-import { agentTurnOf } from './service.ts'
-import { ASSET_A, agent, cleanTempDirs, EFFECT_A, HUB, owner, PROJECT_ID, setup, shotOf, tempDir } from './testing.ts'
+import { agent, EFFECT_A, HUB, owner, setup, shotOf } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -122,7 +123,7 @@ describe('镜头按整片的口播切', () => {
     expect(s.service.state('').shots[1]?.refs).toEqual([
       { ref: 'material:shot1', label: '飞书截图', missing: '暂无：飞书截图' },
     ])
-    s.host.addAsset(ASSET_A, '飞书.png')
+    s.host.library.addAsset(ASSET_A, '飞书.png')
     s.host.setStoryboard((board) => {
       const material = board.panels[0]?.materials[0]
       if (material) material.ref = { kind: 'asset', assetId: ASSET_A }
@@ -251,6 +252,29 @@ describe('未读、撤销、历史', () => {
     expect(s.service.list.motions).toEqual([])
   })
 
+  it('发送确认只清掉当时的改动，之后的改动和另一归属的撤销都保留', async () => {
+    const s = await started()
+    await owner(s, [{ op: 'update_shot', id: 's1', html: '<p>第一次</p>' }])
+    const { through } = s.service.state('').owner
+    await owner(s, [{ op: 'update_shot', id: 's2', html: '<p>第二次</p>' }])
+    expect(
+      await s.service.write(
+        'other',
+        [{ op: 'add_motions', motions: [{ id: 'm1', from: 's1', to: 's2', text: '收尾' }] }],
+        '加动效',
+      ),
+    ).toMatchObject({ ok: true })
+    s.service.sent('', through)
+    const text = s.service.state('').owner.context?.text
+    expect(text).toContain('s2')
+    expect(text).not.toContain('s1')
+    expect(s.service.undo('other')).toMatchObject({ ok: true })
+    expect(s.service.list.motions).toEqual([])
+    expect(s.service.undo('')).toMatchObject({ ok: true })
+    expect(shotOf(s, 's1').html).toContain('第一次')
+    expect(shotOf(s, 's2').html).toBe('<p>数据</p>')
+  })
+
   it('别的工作台的远程会话按它的线程记这一轮，和本机同名轮次分开，能撤', async () => {
     const remote = agentTurnOf(
       new Headers({ [TURN_THREAD_HEADER]: 'remote:peer_x:thr_y', [TURN_ID_HEADER]: TURN.turnId }),
@@ -345,7 +369,7 @@ describe('画面用上素材时加进项目（0204）', () => {
         return fail ? { ok: false, error: fail } : { ok: true }
       },
     })
-    s.host.addAsset(ASSET_A, '飞书.png')
+    s.host.library.addAsset(ASSET_A, '飞书.png')
     await agent(s, [{ op: 'add_shots', shots: [{ id: 'a', lines: ['l1'], html: `<img src="asset:${ASSET_A}">` }] }])
     expect(asked).toEqual([[ASSET_A]])
     await agent(s, [{ op: 'update_shot', id: 'a', html: `<p>新</p><img src="asset:${ASSET_A}">` }])
@@ -365,7 +389,7 @@ describe('画面用上素材时加进项目（0204）', () => {
   it('等着加进项目时别人写了一次，那一次不被盖掉', async () => {
     let release: () => void = () => {}
     const s = await setup({ adopt: () => new Promise((done) => (release = () => done({ ok: true }))) })
-    s.host.addAsset(ASSET_A, '飞书.png')
+    s.host.library.addAsset(ASSET_A, '飞书.png')
     await owner(s, [
       {
         op: 'add_shots',

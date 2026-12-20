@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process'
-import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import {
   type ClimbCapturedFrame,
@@ -97,7 +96,6 @@ function failedReport(outcome: RunOutcome | null) {
 export class ClimbCaptures {
   readonly #deps: ClimbCaptureDeps
   readonly #jobs = new Map<string, Job>()
-  #next = 0
 
   constructor(deps: ClimbCaptureDeps) {
     this.#deps = deps
@@ -163,8 +161,6 @@ export class ClimbCaptures {
     const project = this.#deps.target()
     if (!project)
       return { done: true, frames: [], report: '', failed: null, problem: copyOf(climbCaptureCopy).noProject }
-    const workDir = path.join(this.#deps.workDir, `climb-${this.#next++}`)
-    await mkdir(workDir, { recursive: true })
     try {
       job.progress = copyOf(climbCaptureCopy).checking(ENGINE_NAMES[project.engine], project.dir)
       const { job: check } = await this.#deps.checks.submit({
@@ -200,13 +196,12 @@ export class ClimbCaptures {
         project,
         request.root,
         planned.map((frame) => frame.at),
-        workDir,
+        this.#deps.workDir,
       )
       if (!stills.ok) return { done: true, frames: [], report, failed, problem: stills.error }
       return { done: true, frames: framesOf(planned, stills.images), report, failed, problem: null }
     } finally {
       await this.#deps.release(request.root).catch(() => {})
-      await rm(workDir, { recursive: true, force: true }).catch(() => {})
     }
   }
 }

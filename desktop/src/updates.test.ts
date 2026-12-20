@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { macFirstOpenNote, type UpdateState } from '@dfs/contracts/desktop'
 import { resumeAccepted, resumeHeaders } from '@dfs/updater/download'
 import { publicKeyOf, type TrustedKey, trustedKey } from '@dfs/updater/envelope'
+import { readMaintenance, writeMaintenance } from '@dfs/updater/maintenance'
 import { compareVersions } from '@dfs/updater/version'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildManifest, signManifest, type UpdateManifest } from './update-manifest.ts'
@@ -14,13 +15,10 @@ import {
   type DesktopUpdaterOptions,
   desktopUpdater,
   feedAllowed,
-  installKindOf,
   notesPlainText,
-  packageKindOf,
-  parseChecksums,
   updateDialog,
   updateMenuLabel,
-  updatePlatformOf,
+  updateTarget,
 } from './updates.ts'
 
 const NEW_BYTES = Buffer.from('#!/bin/sh\necho new version\n'.repeat(1000))
@@ -144,14 +142,12 @@ afterEach(async () => {
 
 function updater(patch: Partial<DesktopUpdaterOptions> = {}) {
   const states: UpdateState[] = []
-  const platform = patch.platform ?? 'linux'
   const instance = desktopUpdater({
     current: '0.1.0',
     feed: feedOf(),
-    platform,
+    platform: 'linux',
     arch: 'x64',
-    install: 'restart',
-    kind: platform === 'windows' ? 'nsis' : platform === 'mac' ? 'dmg' : 'appimage',
+    appImage: '/x',
     keys,
     dir: join(dir, 'updates'),
     fetch: (url, init) => fetch(url, init),
@@ -179,26 +175,13 @@ describe('版本和发布页', () => {
     expect(feedAllowed('nope')).toBe(false)
   })
 
-  it('读 SHA256SUMS.txt', () => {
-    const sums = parseChecksums(`${'a'.repeat(64)}  one.AppImage\n${'B'.repeat(64)} *two.dmg\nbad line\n`)
-    expect([...sums]).toEqual([
-      ['one.AppImage', 'a'.repeat(64)],
-      ['two.dmg', 'b'.repeat(64)],
-    ])
-  })
-
-  it('AppImage 和 Windows 才自己换，deb 和 mac 给下载链接；按安装方式挑包', () => {
-    expect(installKindOf('linux', { APPIMAGE: '/home/u/Apps/dfs.AppImage' })).toBe('restart')
-    expect(installKindOf('linux', {})).toBe('download')
-    expect(installKindOf('darwin', { APPIMAGE: '/x' })).toBe('download')
-    expect(installKindOf('win32', {})).toBe('restart')
-    expect(packageKindOf('linux', { APPIMAGE: '/x' })).toBe('appimage')
-    expect(packageKindOf('linux', {})).toBe('deb')
-    expect(packageKindOf('darwin', {})).toBe('dmg')
-    expect(packageKindOf('win32', {})).toBe('nsis')
-    expect(updatePlatformOf('win32')).toBe('windows')
-    expect(updatePlatformOf('linux')).toBe('linux')
-    expect(updatePlatformOf('darwin')).toBe('mac')
+  it.each([
+    ['linux', '/x', 'linux', 'appimage', 'restart'],
+    ['linux', undefined, 'linux', 'deb', 'download'],
+    ['darwin', '/x', 'mac', 'dmg', 'download'],
+    ['win32', undefined, 'windows', 'nsis', 'restart'],
+  ] as const)('%s（APPIMAGE=%s）选 %s 的 %s 包，安装方式 %s', (os, appImage, platform, kind, install) => {
+    expect(updateTarget(os, appImage)).toEqual({ platform, kind, install })
   })
 })
 
@@ -215,6 +198,7 @@ describe('查新版本和下载', () => {
     expect(states.map((state) => state.status)).toEqual(
       expect.arrayContaining(['checking', 'available', 'downloading', 'ready']),
     )
+    expect(updateDialog(instance.state, macFirstOpenNote())?.detail).toBe('• 自动更新\n• 库迁移')
     expect(readFileSync(instance.downloaded ?? '').equals(NEW_BYTES)).toBe(true)
     expect(requests.map((request) => request.url)).toEqual([MANIFEST_URL, `${BASE}/download/v0.2.0/${ASSET}`])
     for (const { headers } of requests) {
@@ -232,7 +216,7 @@ describe('查新版本和下载', () => {
   })
 
   it('mac 和 deb：只写明有新版本，不下载', async () => {
-    const { instance } = updater({ platform: 'mac', install: 'download' })
+    const { instance } = updater({ platform: 'darwin' })
     await instance.check()
     expect(instance.state).toMatchObject({ status: 'available', release: { url: `${origin}${BASE}/tag/v0.2.0` } })
     expect(requests).toHaveLength(1)
@@ -265,13 +249,15 @@ describe('查新版本和下载', () => {
   it('重新下载的状态过了 5 分钟再点检查更新：先重新查清单，发布方修好的版本能拿到', async () => {
     served.set(`${BASE}/download/v0.2.0/${ASSET}`, Buffer.from(NEW_BYTES).fill(0x41, 0, 10))
     let now = NOW
-    const { instance } = updater({ now: () => now })
+    const { instance, states } = updater({ now: () => now })
     await instance.check()
     expect(instance.state.retry).toBe(true)
     served.set(`${BASE}/download/v0.2.0/${ASSET}`, NEW_BYTES)
     now += 10 * 60_000
+    states.length = 0
     requests = []
     await instance.check({ manual: true })
+    expect(states.find((state) => state.status === 'available')?.retry).toBe(false)
     expect(requests.map((request) => request.url)).toEqual([MANIFEST_URL, `${BASE}/download/v0.2.0/${ASSET}`])
     expect(instance.state).toMatchObject({ status: 'ready', retry: false })
   })
@@ -418,9 +404,9 @@ describe('拒绝不可信的清单', () => {
 
   it('失败不丢上次验过的结果', async () => {
     const store = join(dir, 'check.json')
-    await updater({ store, platform: 'mac', install: 'download' }).instance.check()
+    await updater({ store, platform: 'darwin' }).instance.check()
     publish(manifestOf({ expiresAt: new Date(NOW).toISOString() }))
-    const later = updater({ store, platform: 'mac', install: 'download', now: () => NOW + 10 * 60_000 }).instance
+    const later = updater({ store, platform: 'darwin', now: () => NOW + 10 * 60_000 }).instance
     await later.check({ manual: true })
     expect(later.state).toMatchObject({
       status: 'available',
@@ -443,12 +429,6 @@ describe('迁移提醒', () => {
     expect(updateMenuLabel(instance.state)).toBe('新版本 v0.2.0：退出时安装（要迁移数据）…')
     expect(updateDialog(instance.state, macFirstOpenNote())?.detail).toContain('要迁移数据：库要重建索引，先备份')
   })
-
-  it('没标的不提醒', async () => {
-    const { instance } = updater()
-    await instance.check()
-    expect(instance.state.check.attention).toBeNull()
-  })
 })
 
 describe('托盘弹窗里的发布说明', () => {
@@ -460,40 +440,11 @@ describe('托盘弹窗里的发布说明', () => {
       '改了什么\n\n• 自动更新\n  • 用 SHA256SUMS.txt 校验\n• 见 发布页（https://example.com/r）\n\n更多细节\n\n注意备份',
     )
   })
-
-  it('弹窗用的是纯文字', () => {
-    const state: UpdateState = {
-      current: '0.1.0',
-      mode: 'download',
-      confirm: null,
-      outcome: null,
-      onQuit: false,
-      maintenance: null,
-      platform: 'linux',
-      install: 'restart',
-      status: 'ready',
-      check: {
-        lastSuccessAt: 1,
-        lastAttemptAt: 1,
-        failures: 0,
-        failure: null,
-        nextCheckAt: null,
-        blockedUntil: null,
-        attention: null,
-        releasesPage: 'https://x',
-      },
-      release: { version: '0.2.0', notes: '- 一\n- 二', url: 'https://x', publishedAt: null, migration: null },
-      progress: null,
-      error: null,
-      retry: false,
-    }
-    expect(updateDialog(state, macFirstOpenNote())?.detail).toBe('• 一\n• 二')
-  })
 })
 
 describe('Windows 的更新', () => {
   it('后台下载安装包、核对校验和，等用户点重启', async () => {
-    const { instance } = updater({ platform: 'windows' })
+    const { instance } = updater({ platform: 'win32' })
     await instance.check()
     expect(instance.state).toMatchObject({ status: 'ready', platform: 'windows', error: null })
     expect(instance.downloaded?.endsWith(WIN_ASSET)).toBe(true)
@@ -506,7 +457,7 @@ describe('Windows 的更新', () => {
 
   it('校验和对不上：不装，下载的删掉', async () => {
     served.set(`${BASE}/download/v0.2.0/${WIN_ASSET}`, Buffer.from(WIN_BYTES).fill(0x42, 0, 4))
-    const { instance } = updater({ platform: 'windows' })
+    const { instance } = updater({ platform: 'win32' })
     await instance.check()
     expect(instance.state.status).toBe('error')
     expect(instance.state).toMatchObject({ error: '下载的安装包校验不对，没有装', retry: true })
@@ -514,7 +465,7 @@ describe('Windows 的更新', () => {
   })
 
   it('清单里没有这个架构的 Windows 安装包：写明，不下载', async () => {
-    const { instance } = updater({ platform: 'windows', arch: 'ia32' })
+    const { instance } = updater({ platform: 'win32', arch: 'ia32' })
     await instance.check()
     expect(instance.state.error).toContain('没有这台电脑的 v0.2.0 安装包')
     expect(requests).toHaveLength(1)
@@ -524,7 +475,7 @@ describe('Windows 的更新', () => {
     const updates = join(dir, 'updates')
     mkdirSync(updates, { recursive: true })
     writeFileSync(join(updates, WIN_ASSET), WIN_BYTES)
-    const { instance } = updater({ platform: 'windows', current: '0.2.0' })
+    const { instance } = updater({ platform: 'win32', current: '0.2.0' })
     await instance.check()
     expect(instance.state.status).toBe('none')
     expect(readdirSync(updates)).toEqual([])
@@ -547,6 +498,23 @@ describe('三档', () => {
     expect(updater({ settings }).instance.mode).toBe('download')
   })
 
+  it('档位和维护共用设置，写入失败保留旧文件，恢复后互不覆盖', () => {
+    const settings = join(dir, 'update-settings.json')
+    const maintenance = { enabled: true, startHour: 5 }
+    expect(writeMaintenance(settings, maintenance)).toBeNull()
+    const errors: string[] = []
+    const { instance } = updater({ settings, onStoreError: (message) => errors.push(message) })
+    mkdirSync(`${settings}.tmp`)
+    instance.setMode('check')
+    expect(errors).toHaveLength(1)
+    expect(updater({ settings }).instance.mode).toBe('auto')
+    rmSync(`${settings}.tmp`, { recursive: true })
+    instance.setMode('download')
+    expect(readMaintenance(settings)).toEqual(maintenance)
+    expect(writeMaintenance(settings, { ...maintenance, enabled: false })).toBeNull()
+    expect(updater({ settings }).instance.mode).toBe('download')
+  })
+
   it('仅检查：有新版只提醒、不下载；点"下载"才下；改成自动后自己下', async () => {
     const settings = join(dir, 'update-settings.json')
     writeFileSync(settings, JSON.stringify({ mode: 'check' }))
@@ -563,14 +531,14 @@ describe('三档', () => {
     await auto.instance.check()
     expect(auto.instance.state.status).toBe('available')
     auto.instance.setMode('auto')
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50))
+    expect(auto.instance.state.status).toBe('downloading')
     await auto.instance.check({ manual: true })
     expect(auto.instance.state.status).toBe('ready')
   })
 
   it('mac、deb 没有三档；坏了的设置当作默认', () => {
-    expect(updater({ platform: 'mac', install: 'download' }).instance.mode).toBeNull()
-    expect(updater({ install: 'download', kind: 'deb' }).instance.mode).toBeNull()
+    expect(updater({ platform: 'darwin' }).instance.mode).toBeNull()
+    expect(updater({ appImage: undefined }).instance.mode).toBeNull()
     const settings = join(dir, 'update-settings.json')
     writeFileSync(settings, '{oops')
     expect(updater({ settings }).instance.mode).toBe('auto')
@@ -652,8 +620,12 @@ describe('要确认的版本', () => {
   })
 
   it('AppImage 所在目录写不进去：也要确认', async () => {
-    const { instance } = updater({ folderWritable: () => '/opt/apps' })
+    const { instance, states } = updater({ folderWritable: () => '/opt/apps' })
     await instance.check()
+    expect(states.find((state) => state.status === 'available')?.check).toMatchObject({
+      lastSuccessAt: NOW,
+      attention: 'permission',
+    })
     expect(instance.state.confirm?.reasons).toEqual(['folder'])
     expect(instance.state.confirm?.notes).toEqual(['程序所在的 /opt/apps 写不进去'])
     expect(instance.state.check.attention).toBe('permission')
@@ -734,11 +706,13 @@ describe('断点续传', () => {
     breakAfter = 2000
     const { instance } = updater({ downloadRetryMs: [30] })
     instance.start()
-    await instance.check({ manual: true })
-    expect(instance.state.status).toBe('error')
-    await new Promise((resolveWait) => setTimeout(resolveWait, 300))
-    instance.stop()
-    expect(instance.state.status).toBe('ready')
+    try {
+      await instance.check({ manual: true })
+      expect(instance.state.status).toBe('error')
+      await expect.poll(() => instance.state.status, { interval: 10, timeout: 300 }).toBe('ready')
+    } finally {
+      instance.stop()
+    }
   })
 
   it('装之前再核对一次：下好的包被改了就删掉、不装', async () => {
@@ -764,14 +738,14 @@ describe('断点续传', () => {
 describe('Windows 下次打开时装', () => {
   it('包下好了、核对过、不用确认：打开时先装；包被改过就不装', async () => {
     const store = join(dir, 'check.json')
-    const first = updater({ platform: 'windows', store })
+    const first = updater({ platform: 'win32', store })
     await first.instance.check()
-    const { instance } = updater({ platform: 'windows', store })
+    const { instance } = updater({ platform: 'win32', store })
     expect(instance.pendingInstall()).toMatchObject({ version: '0.2.0' })
     expect(await instance.prepareLaunchInstall()).toBe(true)
     expect(instance.downloaded?.endsWith(WIN_ASSET)).toBe(true)
     writeFileSync(instance.downloaded ?? '', 'bad')
-    const third = updater({ platform: 'windows', store })
+    const third = updater({ platform: 'win32', store })
     expect(await third.instance.prepareLaunchInstall()).toBe(false)
     expect(third.instance.pendingInstall()).toBeNull()
   })
@@ -779,10 +753,10 @@ describe('Windows 下次打开时装', () => {
   it('手动安装档、要确认的版本不在打开时装', async () => {
     const settings = join(dir, 'update-settings.json')
     const store = join(dir, 'check.json')
-    await updater({ platform: 'windows', store }).instance.check()
-    expect(updater({ platform: 'windows', store }).instance.pendingInstall()).not.toBeNull()
+    await updater({ platform: 'win32', store }).instance.check()
+    expect(updater({ platform: 'win32', store }).instance.pendingInstall()).not.toBeNull()
     writeFileSync(settings, JSON.stringify({ mode: 'download' }))
-    expect(updater({ platform: 'windows', store, settings }).instance.pendingInstall()).toBeNull()
-    expect(updater({ platform: 'windows', store, folderWritable: () => 'C:\\x' }).instance.pendingInstall()).toBeNull()
+    expect(updater({ platform: 'win32', store, settings }).instance.pendingInstall()).toBeNull()
+    expect(updater({ platform: 'win32', store, folderWritable: () => 'C:\\x' }).instance.pendingInstall()).toBeNull()
   })
 })

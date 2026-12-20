@@ -16,7 +16,7 @@
 
 **macOS 第一次打开**：程序没有用 Apple 开发者账号签名和公证，第一次打开时 macOS 会说无法验证开发者。点"完成"，打开"系统设置 → 隐私与安全性"，往下找到 DFS Console 被阻止的那一条，点"仍要打开"，再确认一次、输入密码。以后打开不用再点；mac 版不自动更新，有新版本时工作台会提醒去下载，装新版后再点一次"仍要打开"。
 
-**Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时加 `--appimage-extract-and-run`；deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己在后台下载；deb 提醒去下载。
+**Linux**：AppImage 先 `chmod +x` 再打开，没有 libfuse2 时，打开窗口和执行命令都在文件名后加 `--appimage-extract-and-run`（例如 `./dfs-console.AppImage --appimage-extract-and-run status`）。解压模式下启动窗口的命令会先返回，窗口随后打开。deb 用 `sudo apt install ./dfs-console-*.deb`。AppImage 有新版本时自己在后台下载；deb 提醒去下载。
 
 **本机工作台和命令行**
 
@@ -93,7 +93,7 @@ Download a release build from [GitHub Releases](https://github.com/dfsmeme/dfs-c
 
 **First launch on macOS**: the app is not signed with an Apple developer account or notarized, so macOS says it cannot verify the developer. Click Done, open System Settings → Privacy & Security, scroll to the entry saying DFS Console was blocked, click Open Anyway, confirm and enter your password. Later launches need nothing; the mac app does not update itself, the console tells you when a new version is out, and you click Open Anyway once more after installing it.
 
-**Linux**: `chmod +x` the AppImage before opening it, and add `--appimage-extract-and-run` if libfuse2 is missing; install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions in the background; the deb tells you to download.
+**Linux**: `chmod +x` the AppImage before opening it, and if libfuse2 is missing, add `--appimage-extract-and-run` after the filename for both the window and commands (for example, `./dfs-console.AppImage --appimage-extract-and-run status`). In this mode the launch command returns before the window opens. Install the deb with `sudo apt install ./dfs-console-*.deb`. The AppImage downloads new versions in the background; the deb tells you to download.
 
 **Local console and command line**
 

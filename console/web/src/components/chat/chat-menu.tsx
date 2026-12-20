@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileCode,
   FileDiff,
+  FolderOpen,
   Link2,
   type LucideIcon,
   PanelRight,
@@ -33,6 +34,7 @@ import {
   changedPluginMenuModel,
   changesMenuModel,
   fileLinkMenuModel,
+  fileReveal,
   handoffMenuModel,
   messageMenuModel,
   replyMenuModel,
@@ -47,6 +49,7 @@ import { useGlobalPlugins } from '@/lib/global-plugins'
 import { locateFile } from '@/lib/located-files'
 import { openProjectFile, projectFileOpenRequest } from '@/lib/project-files/open'
 import { useProjectEntry } from '@/lib/project-plugins'
+import { usePathname } from '@/lib/router'
 import { openViewRequest } from '@/lib/view-bridge'
 import { viewLinkProblem } from '@/lib/view-open'
 import type { WorkItem } from '@/lib/work-log'
@@ -67,7 +70,7 @@ import {
 export type ChatMenuTarget =
   | { kind: 'message'; words: string; cards?: RefillCard[] }
   | { kind: 'reply'; markdown: string }
-  | { kind: 'file-link'; link: FileLink }
+  | { kind: 'file-link'; link: FileLink; resolved: string | null }
   | { kind: 'view-link'; href: string; label: string; problem: string | null }
   | { kind: 'web-link'; href: string; label: string }
   | { kind: 'changes'; title: string; open: boolean; undo: string | null; toggle: () => void; ask: () => void }
@@ -106,6 +109,7 @@ const ICONS: Record<ChatMenuAction, LucideIcon> = {
   'copy-markdown': FileCode,
   'open-panel': PanelRight,
   'open-raw': ExternalLink,
+  'reveal-file': FolderOpen,
   'open-tab': ExternalLink,
   'copy-path': Copy,
   'copy-link': Link2,
@@ -191,12 +195,22 @@ function FileMenu({
   const located = useFreshLocated(projectId, path)
   const { plugins } = useProjectEntry(projectId)
   const request = projectFileOpenRequest(plugins, projectId, located)
+  const reveal = fileReveal(projectId)
   const groups = changed
-    ? changedFileMenuModel(changed.open, located, request !== null, plugins !== null)
-    : fileLinkMenuModel(located, request !== null, plugins !== null)
+    ? changedFileMenuModel(changed.open, located, request !== null, plugins !== null, reveal?.platform)
+    : fileLinkMenuModel(located, request !== null, plugins !== null, reveal?.platform)
+  const showFile = async () => {
+    if (!reveal || located?.state !== 'file') return
+    const expected = menu.target.kind === 'file-link' ? menu.target.resolved : path
+    const page = location.pathname
+    const matches = expected === null || expected === located.path
+    const shown = matches && (await reveal.show(projectId, located.path).catch(() => false))
+    if (!shown && location.pathname === page) toastManager.add({ title: tx.revealFailed, type: 'error' })
+  }
   const run = (action: ChatMenuAction) => {
     if (action === 'diff') changed?.toggle()
     else if (action === 'copy-path') copyWithToast(changed ? path : copiedPath(located, { path, line }), tx.path)
+    else if (action === 'reveal-file') void showFile()
     else if (action === 'open-panel') {
       if (!changed) row()?.click()
       else if (request) {
@@ -403,36 +417,39 @@ function ChatMenuContent({
   }
 }
 
-export function ChatMenuScope({
-  root,
-  projectId,
-  owner,
-  composer,
-  children,
-}: {
+interface ChatMenuProps {
   root: RefObject<HTMLElement | null>
   projectId: string
   owner: string
   composer: ComposerAccess
-  children: ReactNode
-}) {
+}
+
+export function ChatMenuScope({ children, ...props }: ChatMenuProps & { children: ReactNode }) {
   const [rows] = useState<Rows>(() => new Map())
-  const parse = useCallback((value: string) => rows.get(value)?.() ?? null, [rows])
-  const { menu, close } = useItemMenu(CHAT_MENU_ATTR, parse, root)
+  const pathname = usePathname()
   return (
     <ChatMenuRows.Provider value={rows}>
-      <ItemMenu menu={menu} close={close} attr={CHAT_MENU_ATTR} root={root}>
-        {(shown) => (
-          <ChatMenuContent
-            menu={shown}
-            projectId={projectId}
-            owner={owner}
-            composer={composer}
-            row={() => menuRowOf(CHAT_MENU_ATTR, shown.value, root)}
-          />
-        )}
-      </ItemMenu>
+      <ChatMenu key={JSON.stringify([props.projectId, props.owner, pathname])} {...props} />
       {children}
     </ChatMenuRows.Provider>
+  )
+}
+
+function ChatMenu({ root, projectId, owner, composer }: ChatMenuProps) {
+  const rows = useContext(ChatMenuRows)
+  const parse = useCallback((value: string) => rows?.get(value)?.() ?? null, [rows])
+  const { menu, close } = useItemMenu(CHAT_MENU_ATTR, parse, root)
+  return (
+    <ItemMenu menu={menu} close={close} attr={CHAT_MENU_ATTR} root={root}>
+      {(shown) => (
+        <ChatMenuContent
+          menu={shown}
+          projectId={projectId}
+          owner={owner}
+          composer={composer}
+          row={() => menuRowOf(CHAT_MENU_ATTR, shown.value, root)}
+        />
+      )}
+    </ItemMenu>
   )
 }

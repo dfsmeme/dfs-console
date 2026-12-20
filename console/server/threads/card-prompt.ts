@@ -19,7 +19,7 @@ function imageRange(card: PromptCard, language: Language) {
   return text.images(card.firstImage, card.firstImage + card.imageCount - 1)
 }
 
-export function cardImageNote(card: PromptCard, language: Language = 'zh') {
+function cardImageNote(card: PromptCard, language: Language) {
   const text = instructionsAgentText[language].cards
   const range = imageRange(card, language)
   const attached = range ? (card.pick ? text.pickImage(range) : text.cardImage(range)) : ''
@@ -39,6 +39,7 @@ export function cardsPrompt(cards: PromptCard[], words: string, language: Langua
   const [only] = cards
   if (cards.length === 1 && only) return singleCardPrompt(only, words, language)
   const lines = [text.header(cards.length)]
+  if (cards.some((card) => card.pick)) lines.push(instructionsAgentText[language].pick.source)
   cards.forEach((card, index) => {
     lines.push('', text.cardTitle(index + 1, card.title))
     const imageNote = cardImageNote(card, language)

@@ -6,7 +6,7 @@ import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Switch } from '@dfs/ui/components/ui/switch'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { Tabs, TabsPanel } from '@dfs/ui/components/ui/tabs'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { useCopy } from '@dfs/ui/lib/language'
@@ -36,6 +36,7 @@ import { isCurationBroken } from './curating-state'
 import { RevertDialog, StyleCuration } from './curation'
 import { DeleteItemsDialog } from './delete-items-dialog'
 import { DetailBar } from './detail-bar'
+import { DetailTab, DetailTabList } from './detail-tabs'
 import { RestoreDialog } from './dialogs'
 import { canSave, type Draft, draftOf, type Loaded, lookOf, nameProblem, receive, sameDraft, updateBody } from './draft'
 import { ErrorAlert } from './error-alert'
@@ -63,15 +64,6 @@ type Reverting = { entry: CurationEntry; mention: CurationMention | undefined }
 export function exampleFileProblem(file: { type: string; size: number }) {
   if (!/^(image|video|audio)\//.test(file.type)) return EXAMPLE_NOT_MEDIA()
   return file.size > EXAMPLE_BYTES_LIMIT ? EXAMPLE_TOO_BIG() : null
-}
-
-function TabLabel({ name, count }: { name: string; count?: number }) {
-  return (
-    <>
-      {name}
-      {count ? <span className="text-muted-foreground text-xs tabular-nums">{count}</span> : null}
-    </>
-  )
 }
 
 function Header({
@@ -464,29 +456,15 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
             }
           />
           <Tabs value={view.tab} onValueChange={(tab) => show(tab as StyleTab)} className="gap-4">
-            <TabsList variant="underline" aria-label={tx.contents} className="-ms-2" data-style-tabs>
-              <TabsTab value="usage" className="grow-0 gap-1.5" data-tab="usage">
-                <TabLabel name={tx.usage} />
-              </TabsTab>
-              <TabsTab value="materials" className="grow-0 gap-1.5" data-tab="materials">
-                <TabLabel name={tx.materials} count={base.materials.files} />
-              </TabsTab>
-              <TabsTab value="originals" className="grow-0 gap-1.5" data-tab="originals">
-                <TabLabel name={tx.originals} count={base.originals.files} />
-              </TabsTab>
-              <TabsTab value="curation" className="grow-0 gap-1.5" data-tab="curation">
-                <TabLabel name={tx.record} count={base.curation} />
-              </TabsTab>
-              <TabsTab value="examples" className="grow-0 gap-1.5" data-tab="examples">
-                <TabLabel name={tx.examples} count={base.examples.length} />
-              </TabsTab>
-              <TabsTab value="proposals" className="grow-0 gap-1.5" data-tab="proposals">
-                <TabLabel name={tx.proposals} count={waiting} />
-              </TabsTab>
-              <TabsTab value="history" className="grow-0 gap-1.5" data-tab="history">
-                <TabLabel name={tx.history} />
-              </TabsTab>
-            </TabsList>
+            <DetailTabList aria-label={tx.contents} data-style-tabs>
+              <DetailTab value="usage" name={tx.usage} />
+              <DetailTab value="materials" name={tx.materials} count={base.materials.files} />
+              <DetailTab value="originals" name={tx.originals} count={base.originals.files} />
+              <DetailTab value="curation" name={tx.record} count={base.curation} />
+              <DetailTab value="examples" name={tx.examples} count={base.examples.length} />
+              <DetailTab value="proposals" name={tx.proposals} count={waiting} />
+              <DetailTab value="history" name={tx.history} />
+            </DetailTabList>
             <TabsPanel value="usage">
               {stages ? (
                 <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @min-[70rem]:grid-cols-[45rem_minmax(0,1fr)]">

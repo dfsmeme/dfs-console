@@ -1,8 +1,9 @@
 import { PROJECT_DELETE_HEADER, type ProjectDeleteRequest } from '@dfs/contracts'
+import { cleanTempDirs, PROJECT_ID, tempDir } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase, Store } from './db.ts'
 import { OTHER_PROJECT, shotListProjectDelete } from './project-delete.ts'
-import { agent, cleanTempDirs, HUB, PROJECT_ID, setup, tempDir } from './testing.ts'
+import { agent, HUB, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -62,7 +63,9 @@ describe('删除项目时镜头表这边', () => {
           body: JSON.stringify(request('check')),
         }),
       )
-    expect((await call({})).status).toBe(403)
+    const denied = await call({})
+    expect(denied.status).toBe(403)
+    expect(await denied.json()).toEqual({ error: '只有工作台删除项目时能调这个接口' })
     expect((await call({ [PROJECT_DELETE_HEADER]: '1' })).status).toBe(200)
   })
 })

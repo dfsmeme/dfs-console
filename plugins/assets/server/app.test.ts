@@ -224,13 +224,21 @@ describe('素材的接口', () => {
     expect(((await (await app.request('/api/upload-batches')).json()) as UploadBatchesResponse).batches).toEqual([])
   })
 
-  it('浏览本机目录：只列子目录，数一下里面有几个媒体文件', async () => {
+  it('预扫本机目录只返回相对路径、大小和忽略原因', async () => {
     writeFile(path.join(scratch.dir, 'res', 'rec', 'a.mov'), 'x')
     writeFile(path.join(scratch.dir, 'res', 'b.wav'), 'x')
     writeFile(path.join(scratch.dir, 'res', 'c.txt'), 'x')
     const result = (await (await app.request('/api/browse?path=~/res')).json()) as BrowseResponse
-    expect(result).toMatchObject({ ok: true, dir: path.join(scratch.dir, 'res'), media: 2, more: false })
-    expect(result.ok && result.entries.map((entry) => entry.name)).toEqual(['rec'])
+    expect(result).toMatchObject({
+      ok: true,
+      dir: path.join(scratch.dir, 'res'),
+      files: [
+        { rel: 'b.wav', size: 1 },
+        { rel: 'rec/a.mov', size: 1 },
+      ],
+      more: false,
+    })
+    expect(result.ok && result.skipped.map((entry) => entry.path)).toEqual(['c.txt'])
     expect(await (await app.request('/api/browse?path=relative')).json()).toEqual({
       ok: false,
       error: '需填写绝对路径（以 / 或 ~ 开头）',

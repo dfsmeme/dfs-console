@@ -86,7 +86,7 @@ function buildTools(language: Language): Tool[] {
       description: t.status.description,
       inputSchema: {
         type: 'object',
-        properties: { taskId: TASK_ID },
+        properties: { taskId: TASK_ID, resultSeq: { type: 'integer', minimum: 1, description: t.status.resultSeq } },
         required: ['taskId'],
         additionalProperties: false,
       },
@@ -331,7 +331,11 @@ export async function callTool(
           }),
         )
       case TASK_STATUS:
-        return json(await orchestrator.status(threadId, taskId))
+        return json(
+          'resultSeq' in fields
+            ? orchestrator.result(threadId, taskId, integer(fields, 'resultSeq') ?? 0)
+            : await orchestrator.status(threadId, taskId),
+        )
       case TASK_CANCEL:
         return json(await orchestrator.cancel(threadId, taskId))
       case THREAD_LIST:

@@ -15,7 +15,7 @@ import {
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronLeft, ChevronRight, Pause, Play, ScanEye, Volume2, VolumeX } from 'lucide-react'
-import { type ReactNode, type SyntheticEvent, useRef, useState } from 'react'
+import { type SyntheticEvent, useRef, useState } from 'react'
 import { Hint } from '@/components/hint'
 import { createValueStore } from '@/lib/value-store'
 import { Overview, type ViewWindow } from '@/timeline/overview'
@@ -24,7 +24,7 @@ import type { FrameRange } from '@/timeline/time-range'
 import type { Track } from '@/timeline/tracks'
 import { previewFullscreenCopy } from '../copy/editor/preview-fullscreen'
 import type { FrameStore } from './frame-store'
-import { PLAYBACK_RATES } from './transport'
+import { FrameReadout, PLAYBACK_RATES } from './transport'
 import { useElementSize } from './use-element-size'
 
 export function nextRate(rate: number) {
@@ -64,7 +64,7 @@ export function fullscreenBoxClass(active: boolean, idle: boolean) {
 }
 
 export function playerFrameClass(active: boolean) {
-  return cn('relative overflow-hidden bg-black', !active && 'rounded-xs shadow-xs/5 ring-1 ring-border')
+  return cn('relative overflow-hidden bg-black', !active && 'rounded-sm shadow-md/10 ring-1 ring-border')
 }
 
 export interface OriginalChoice {
@@ -84,7 +84,6 @@ export function FullscreenBar({
   fps,
   rulerRows,
   tracks,
-  readout,
   original,
   onToggle,
   onStep,
@@ -104,13 +103,12 @@ export function FullscreenBar({
   fps: number
   rulerRows: readonly RulerRow[]
   tracks: readonly Track[]
-  readout: ReactNode
   original: OriginalChoice | null
   onToggle: (gesture: SyntheticEvent) => void
   onStep: (frames: number) => void
   onSeek: (frame: number) => void
   onScrubStart: () => void
-  onScrubEnd: (gesture?: SyntheticEvent) => void
+  onScrubEnd: (gesture: SyntheticEvent) => void
   onRate: (rate: number) => void
   onMuted: (muted: boolean) => void
 }) {
@@ -166,7 +164,7 @@ export function FullscreenBar({
             </Button>
           </Hint>
         </div>
-        {readout}
+        <FrameReadout store={store} durationInFrames={total} fps={fps} />
         <div className="ms-auto flex items-center gap-1.5">
           <Hint label={copy.speedHint}>
             <Button

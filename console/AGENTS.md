@@ -15,6 +15,7 @@
 | `pnpm build` | 类型检查后用 Vite 打包 web 到 `dist/`，平常打开的界面就是它（自用版） |
 | `pnpm build:release` | 打发布版到 `dist-release/`：界面 `web/`，服务打成一个 `server.js`（esbuild，依赖不打进去）；查一遍包里没有用订阅的代码，有就失败 |
 | `pnpm start:release` | 跑打好的发布版（`node dist-release/server.js`），环境变量同 `pnpm dev` |
+| `pnpm build:main` | 从 main 装到本人桌面时用的自用版（0071），目录同 `build:personal`，Claude 登录限制同发布版。用 `vitest run --mode main` 验证 |
 | `pnpm build:personal` | 打自用版的服务 `dist-personal/server.js`（界面照旧是 `dist/`），桌面程序的自用版用它 |
 | `pnpm start:personal` | 跑打好的自用版服务 |
 | `pnpm test` | 跑 `server/` 和 `web/src/` 下的 vitest 测试（界面只测纯逻辑），自用版、发布版各跑一遍（`vitest run --mode release` 是发布版） |
@@ -23,9 +24,9 @@
 
 两版服务都把 `resume-monitor.js` 放在 `service.js` 旁边。Linux、macOS 和 Windows 的换版启动钩子和服务内观察器用它登记接续命令、复核归属并记录异常退出。单独复制构建产物复测时也要一起带上。
 
-打包变量 `__DFS_RELEASE__`（`decisions/0057`、`shared/edition.ts`）构建时写死：`pnpm dev`、`pnpm build`、`pnpm test` 是自用版（没定义时也按自用版）；`pnpm build:release` 和测试的 `--mode release` 是发布版，关掉 Claude 的订阅登录（`docs/specs/console.md` 的"Claude"）和 Remotion（新建只有 HyperFrames）。
+打包变量 `__DFS_EDITION__`（`decisions/0057`、`shared/edition.ts`）构建时写死：`pnpm dev`、`pnpm build`、`pnpm test` 是自用版（没定义时也按自用版）；`pnpm build:release` 和测试的 `--mode release` 是发布版，关掉 Claude 的订阅登录（`docs/specs/console.md` 的"Claude"）和 Remotion（新建只有 HyperFrames）。
 
-- 代码里只用 `shared/edition.ts` 的 `SOURCE_BUILD`、`RELEASE_BUILD`、`CLAUDE_SUBSCRIPTION`、`REMOTION_ENGINE` 判断，不另读环境变量；判断写成 `if (CLAUDE_SUBSCRIPTION) { … }`、`CLAUDE_SUBSCRIPTION && …`、`CLAUDE_SUBSCRIPTION ? … : …` 这几种，发布版打包时整段去掉（打完再过一遍 esbuild 的语法压缩，跨文件的常量才折得掉）
+- 代码里只用 `shared/edition.ts` 的 `SOURCE_BUILD`、`MAIN_BUILD`、`RELEASE_BUILD`、`CLAUDE_SUBSCRIPTION`、`REMOTION_ENGINE` 判断，不另读环境变量；判断写成 `if (CLAUDE_SUBSCRIPTION) { … }`、`CLAUDE_SUBSCRIPTION && …`、`CLAUDE_SUBSCRIPTION ? … : …` 这几种，发布版打包时整段去掉（打完再过一遍 esbuild 的语法压缩，跨文件的常量才折得掉）
 - 发布版的服务在 `dist-release/server.js`，和 `server/` 同一层深度，`import.meta.url` 往上找仓库、`web/` 源文件的路径照旧；界面读 `dist-release/web/`，不退回 Vite
 - 测试里只在一种构建成立的用 `it.runIf(CLAUDE_SUBSCRIPTION)` / `describe.runIf(…)` 标出来
 
@@ -50,7 +51,7 @@
 | `DFS_CONSOLE_CODEX_EFFORT` | 模型自己的 | Codex 新对话的初始推理强度（如 `low`），只在没选过时用；之后以输入框的模型选框为准，每个对话各记各的。不是设置 |
 | `DFS_CONSOLE_TEST_CODEX_HOME` | 关 | 源码运行的测试副本共用的 Codex 测试登录目录，见下文。服务包、桌面安装包一律忽略并警告一次 |
 
-对话里的助手驱动本机装的 `claude`、`codex`、`agy` 和 `pi`（默认从 `PATH` 找，设置页的 Provider 分区能改可执行文件、配置目录（agy、pi 没有）、启动参数和环境变量），登录由负责人自己在终端完成（Claude 也能在设置页的"登录"里改用自己填的 API key 或云厂商，发布版只能这样；Codex 不用终端的登录，在设置页的"登录"里用 ChatGPT 登录或填 API key，令牌存在数据目录的 `secrets/`，两种构建一样），工作台不读写它们自己存的凭据和钥匙串；子进程的环境去掉 `CLAUDECODE` 这类外层会话的变量和 `DFS_*`、`PORT`，再盖上设置里的环境变量。测试配置目录时只指到空的临时目录；测"立即更新"只用临时目录里的假 `claude`/`codex`，把可执行文件指过去，不在测试里更新本机装的。
+对话里的助手驱动本机装的 `claude`、`codex`、`agy` 和 `pi`（默认从 `PATH` 找，设置页的 Provider 分区能改可执行文件、配置目录（agy、pi 没有）、启动参数和环境变量），登录由负责人自己在终端完成（Claude 也能在设置页的"登录"里改用自己填的 API key 或云厂商，发布版只能这样；Codex 两版默认在设置页里用 ChatGPT 登录或填 API key，令牌存在数据目录的 `secrets/`。也能在本机明确选用由官方 Codex 自己管理的 ChatGPT 登录，远程项目和跨机委托仍用工作台登录），工作台不读写它们自己存的凭据和钥匙串；子进程的环境去掉 `CLAUDECODE` 这类外层会话的变量和 `DFS_*`、`PORT`，再盖上设置里的环境变量。测试配置目录时只指到空的临时目录；测"立即更新"只用临时目录里的假 `claude`/`codex`，把可执行文件指过去，不在测试里更新本机装的。
 
 ## 实测与数据隔离
 
@@ -102,7 +103,7 @@ PORT=9013 DFS_CONSOLE_HOME="$scratch/console" DFS_CONSOLE_PROJECTS_DIR="$scratch
   DFS_CONSOLE_TAILSCALE=off DFS_CONSOLE_TEST_CODEX_HOME="$HOME/.cache/dfs-test/codex-home" pnpm dev
 ```
 
-开关只看服务是否从源码运行，不需要 `DFS_CONSOLE_DEV=1`。自用版和发布版打包时都定义了 `__DFS_RELEASE__`，只有没定义时 `SOURCE_BUILD` 才成立。工作台必须用隔离目录。测试登录目录只认系统账户真实家目录下的 `.cache/dfs-test/codex-home`，改 `HOME` 不会改这个位置。必须传规范的绝对路径，不能经过软链接，也不能与 `~/.codex`、`~/.dfs-console`、工作台数据目录重叠。目录和 `auth.json` 都归当前用户，权限分别为 0700、0600。校验失败会停用测试登录，不回退到个人登录。
+开关只看服务是否从源码运行，不需要 `DFS_CONSOLE_DEV=1`。各版打包时都定义了 `__DFS_EDITION__`，只有没定义时 `SOURCE_BUILD` 才成立。工作台必须用隔离目录。测试登录目录只认系统账户真实家目录下的 `.cache/dfs-test/codex-home`，改 `HOME` 不会改这个位置。必须传规范的绝对路径，不能经过软链接，也不能与 `~/.codex`、`~/.dfs-console`、工作台数据目录重叠。目录和 `auth.json` 都归当前用户，权限分别为 0700、0600。校验失败会停用测试登录，不回退到个人登录。
 
 本地副本共用登录目录里的本地会话记录，只放测试用的内容，别放个人配置、工具或其他文件。**启用 `DFS_CONSOLE_TEST_CODEX_HOME` 时不能开远程会话**，新建、续聊和自检都会被拦住。Codex 续期需要整个目录可写，交给远程沙箱会暴露本地记录和配置。两个 Codex 进程同时续期可能让测试登录失效。工作台只在发消息前重启一次失败的连接以重读登录，不重发已提交的消息。仍提示测试登录不可用时，由持有人处理该登录，不切到个人账号。测完停掉进程、删临时副本，保留测试登录目录。
 
@@ -144,7 +145,7 @@ server/project-deletion.ts 删除工程：列出会删掉什么、按顺序删�
 server/browse.ts       浏览目录：列出一个目录下的子目录
 server/project-files.ts 助手回复里的文件路径换成工程里的路径：相对工程根、按后半段找、工程外的不找；在浏览器里打开原文件（只给工程里的、浏览器能显示的种类，分段读）
 server/project-creation.ts 新建：建目录，写项目 ID、标题和项目的工程、AGENTS.md、CLAUDE.md、.gitignore，git init，建工程，第一次提交，加进列表，记下这次用的引擎；每步推进度，失败后能接着重试
-server/engine-scaffold.ts 新建时跑引擎官方的命令建工程（版本锁定；Remotion 再用 `remotion upgrade --version` 换成剪辑用的版本）、HyperFrames 装 GSAP 并改引工程里的那份、把画幅改成分镜表默认的（只改引擎自己写尺寸的地方）；命令的环境、超时、输出的最后几行和失败原因
+@dfs/plugin-server/engine-scaffold 新建时跑引擎官方的命令建工程（版本锁定；Remotion 再用 `remotion upgrade --version` 换成剪辑用的版本）、HyperFrames 装 GSAP 并改引工程里的那份、把画幅改成分镜表默认的（只改引擎自己写尺寸的地方）；命令的环境、超时、输出的最后几行和失败原因
 server/paths.ts        ~ 展开、目录能不能用
 server/settings.ts     设置的存取：声明、取值顺序（环境变量 > 存下的 > 默认）、校验、恢复默认、推事件
 server/console-settings.ts 工作台自己的设置项（新建的工程放在哪、远程访问、内网直连、语言）和它们怎么生效

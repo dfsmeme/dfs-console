@@ -104,12 +104,14 @@ describe('剪辑里的爬坡对比', () => {
   it(`最多记 ${VARIANT_LIMIT} 个轮次的页面`, async () => {
     const climbViews = views()
     const app = climbViewRoutes(climbViews)
-    const first = ((await (await play(app)).json()) as { path: string }).path.split('/')[5] as string
-    for (let n = 0; n <= VARIANT_LIMIT; n += 1) {
-      const dir = path.join(work, `w${n}`)
-      git(['worktree', 'add', '-q', dir, 'HEAD'], repo)
-      checkoutRoot = dir
-      await play(app, n)
+    const checkout = checkoutRoot
+    const first = ((await (await play(app, 0)).json()) as { path: string }).path.split('/')[5] as string
+    for (let n = 1; n <= VARIANT_LIMIT; n++) {
+      checkoutRoot = path.join(checkout, `w${n}`)
+      mkdirSync(checkoutRoot)
+      const response = await play(app, n)
+      expect(response.status).toBe(200)
+      if (n === VARIANT_LIMIT - 1) expect(climbViews.variant(first)?.root).toBe(checkout)
     }
     expect(climbViews.variant(first)).toBeNull()
   })

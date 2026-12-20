@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildSync } from 'esbuild'
 import { describe, expect, it } from 'vitest'
+import { editionDefine } from '../scripts/edition.ts'
 
 function run(source: boolean, development: boolean, version: string, root?: string) {
   const result = buildSync({
@@ -32,7 +33,7 @@ function run(source: boolean, development: boolean, version: string, root?: stri
     format: 'esm',
     write: false,
     define: {
-      ...(source ? {} : { __DFS_RELEASE__: 'false' }),
+      ...(source ? {} : editionDefine('personal')),
       ...(development ? { __DFS_DEVELOPMENT__: 'true' } : {}),
     },
   })

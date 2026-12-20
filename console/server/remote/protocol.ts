@@ -1,4 +1,4 @@
-import type { RemoteScope } from '../../shared/api.ts'
+import type { RemotePluginVersions, RemoteScope } from '../../shared/api.ts'
 
 export const REMOTE_PROTOCOL = 2
 export const REMOTE_WRITE_PROTOCOL = 1
@@ -95,7 +95,10 @@ export type LinkMessage =
   | {
       t: 'projects'
       sequence?: number
+      pluginVersions?: RemotePluginVersions
       agentGrant?: string | null
+      agentOutcomes?: true
+      agentQuestions?: true
       projects: GrantedProjectMessage[]
       direct?: string[]
     }

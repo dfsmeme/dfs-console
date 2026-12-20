@@ -14,6 +14,7 @@ const WIDTHS = { sm: 'sm:max-w-lg', md: 'sm:max-w-2xl', lg: 'sm:max-w-5xl' } as 
 export function BoardDialog({
   open,
   onClose,
+  onEscape = onClose,
   title,
   actions,
   width = 'md',
@@ -27,6 +28,7 @@ export function BoardDialog({
 }: {
   open: boolean
   onClose: () => void
+  onEscape?: () => void
   title: ReactNode
   actions?: ReactNode
   width?: keyof typeof WIDTHS
@@ -40,12 +42,14 @@ export function BoardDialog({
 }) {
   const copy = useCopy(boardDialogCopy)
 
-  useHostModal(open, onClose)
+  useHostModal(open, (reason) => (reason === 'escape' ? onEscape() : onClose()))
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose()
+      onOpenChange={(next, details) => {
+        if (next) return
+        if (details.reason === 'escape-key') onEscape()
+        else onClose()
       }}
     >
       <DialogPortal keepMounted={keepMounted}>

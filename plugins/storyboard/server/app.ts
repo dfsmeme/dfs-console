@@ -16,7 +16,12 @@ import {
   USED_ITEMS_CHANGED_EVENT,
 } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
+import type { LibraryClient } from '@dfs/plugin-server/host-client'
 import { itemsRoute } from '@dfs/plugin-server/items'
+import type { Media } from '@dfs/plugin-server/media'
+import { ownerParam } from '@dfs/plugin-server/owners'
+import { projectDeleteRoute } from '@dfs/plugin-server/project-delete'
+import { listMediaFiles } from '@dfs/plugin-server/project-files'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { Hono } from 'hono'
 import type {
@@ -29,14 +34,10 @@ import type {
 import type { ClimbProposalsResponse } from '../shared/climb.ts'
 import { ClimbFault, type ClimbProposals, parseEdits } from './climb-service.ts'
 import { appCopy } from './copy/app.ts'
-import { type LibraryClient, type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
+import { type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
 import { StoryboardItems } from './items.ts'
 import { mainStyleRoutes } from './main-style-route.ts'
-import type { Media } from './media.ts'
 import { type Op, styleIdsIn } from './ops.ts'
-import { ownerParam } from './owners.ts'
-import { projectDeleteRoute } from './project-delete.ts'
-import { listMediaFiles } from './project-files.ts'
 import type { Service } from './service.ts'
 
 const NO_CACHE = { 'Cache-Control': 'no-store' }

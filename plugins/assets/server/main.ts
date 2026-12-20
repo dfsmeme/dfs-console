@@ -35,7 +35,7 @@ import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
 import { PLUGIN_API_VERSION, UPLOAD_OFFSET_HEADER, UPLOAD_SENDER_HEADER } from '../shared/api.ts'
-import { createApp } from './app.ts'
+import { adoptOffline, createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { Collector } from './collector.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
@@ -49,8 +49,11 @@ import { HostClient } from './host-client.ts'
 import { Importer } from './importer.ts'
 import { Ingest } from './ingest.ts'
 import { KnownFiles } from './known-files.ts'
-import { LIST_LIMIT, Library } from './library.ts'
+import { Library } from './library.ts'
 import { type AssetTools, createMcpHandler } from './mcp.ts'
+import { OfflineAssets } from './offline.ts'
+import { projectCatalog } from './offline-index.ts'
+import { Originals } from './originals.ts'
 import { PLUGIN } from './plugin.ts'
 import { mimeOf } from './probe.ts'
 import { assetsProjectDelete } from './project-delete.ts'
@@ -59,6 +62,7 @@ import { answerRemoteRead, RemoteAssets } from './remote-assets.ts'
 import { RemotePreviews } from './remote-preview.ts'
 import { storeRender } from './renders.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
+import { Sources } from './sources.ts'
 import { STORAGE_MOVING, StorageGate } from './storage.ts'
 import { STALE_PART_MS, sweepStaleParts } from './take-file.ts'
 import { Transcriber } from './transcribe.ts'
@@ -120,10 +124,11 @@ const names = new ProjectNames({
 })
 const hostClient = new HostClient({ hostUrl, token: pluginToken ?? null })
 const uses = new AssetUses({ host: hostClient, names })
+const originals = new Originals(db, library, gate)
 const derived = new DerivedFiles({
   cacheDir,
   storage: gate,
-  source: (record) => gate.path(record.fileKey),
+  source: (record) => originals.require(record),
   settings: () => settings.current,
   onChange: (record, status) => events.publish({ type: 'derived', id: record.id, derived: status }),
 })
@@ -137,20 +142,20 @@ const frames = new Frames({
         variant: path.basename(preview, path.extname(preview)).slice(record.hash.length + 1),
         compressed: true,
       }
-    return { file: gate.path(record.fileKey), variant: 'o', compressed: false }
+    return { file: originals.require(record), variant: 'o', compressed: false }
   },
 })
 const transcriber = new Transcriber({
   cacheDir,
   models: new ModelStore({ dir: path.join(cacheDir, 'models') }),
-  source: (record) => gate.path(record.fileKey),
+  source: (record) => originals.require(record),
 })
 const ingest = new Ingest({ library, onAdded: (record) => derived.ensure(record) })
 const uploads = new Uploads({ db, gate, ingest, onEvent: (event) => events.publish(event) })
 const work = new WorkTracker()
 work.add(() => {
   const kinds: PluginWorkKind[] = []
-  if (uploads.hasUploadWork(MAINTENANCE_UPLOAD_MS)) kinds.push('upload')
+  if (offline.busy || uploads.hasUploadWork(MAINTENANCE_UPLOAD_MS)) kinds.push('upload')
   const transcribing = transcriber.busy
   if (transcribing) kinds.push(transcribing)
   if (importer.running || gate.tasks.length) kinds.push('write')
@@ -159,7 +164,8 @@ work.add(() => {
 const known = new KnownFiles({ db, library, gate })
 const collector = new Collector({ gate, ingest, known, library, dirOf: (projectId) => names.dirOf(projectId) })
 const importer = new Importer({ gate, ingest, known, publish: (job) => events.publish({ type: 'import', job }) })
-const catalog = new Catalog({ library, derived, names, gate, uses })
+const sources = new Sources(originals, importer, auth.mode === 'hosted' ? uses : undefined, (id) => names.dirOf(id))
+const catalog = new Catalog({ library, derived, names, gate, uses, sources, hosted: auth.mode === 'hosted' })
 
 library.onChange((revision) => events.publish({ type: 'library', revision }))
 library.onChange(itemsNotice({ hostUrl, token: pluginToken ?? null, projectId: null }))
@@ -176,8 +182,20 @@ function snapshot(): ServerEvent[] {
 
 const eventSockets = new EventSockets({ events, snapshot })
 
+const remoteAssets = new RemoteAssets(hostClient, cacheDir)
+const offline = new OfflineAssets({
+  originals,
+  uploads,
+  remote: remoteAssets,
+  projects: catalog,
+  uses,
+  forget: (record) => derived.forget(record),
+  add: (project, id) => adoptOffline(hostClient, project, id),
+})
 const handleApi = getRequestListener(
   createApp({
+    offline: hostClient.available ? offline : undefined,
+    sources,
     cachedWords: async (id) => {
       const record = library.get(id)
       const cached = record && (await transcriber.cached(record))
@@ -217,20 +235,25 @@ const handleApi = getRequestListener(
           names,
           uploads,
           importing: () => importer.job,
-          collecting: (projectId) => collector.busy(projectId),
+          containsSource: async (id, dir) => sources.inProject(dir ?? (await names.dirOf(id)), id),
+          collecting: (projectId) => collector.busy(projectId) || offline.running(projectId),
           uses,
         },
         request,
       ),
     onTurnStopped: (threadId) => collector.turnStopped(threadId),
     remote: {
-      answer: (body) =>
-        answerRemoteRead(
+      answer: async (body) => {
+        if ((body.request as { catalog?: boolean } | null)?.catalog) await names.refresh()
+        return answerRemoteRead(
           {
             library,
             tools: assetTools,
+            originals,
+            projectName: (id) => names.label(id)?.name ?? id,
             preview: (record, machine, offset) => remotePreviews.chunk(record, machine, offset),
             thumbnail: async (record) => {
+              if (record.preservation && originals.path(record)) derived.ensure(record, true)
               const small = await derived.smallThumbnail(record)
               if (small) return small
               const full = derived.thumbnailFile(record)
@@ -238,8 +261,10 @@ const handleApi = getRequestListener(
             },
           },
           body,
-        ),
-      list: (filter) => remoteAssets.list(filter),
+        )
+      },
+      list: async ({ project, ...filter }) =>
+        projectCatalog(originals, await remoteAssets.list({ ...filter, catalog: true }), project ?? null),
       thumb: (machine, id) => remoteAssets.thumb(machine, id),
       preview: (machine, id, duration) => remoteAssets.preview(machine, id, duration),
     },
@@ -248,22 +273,10 @@ const handleApi = getRequestListener(
   }).fetch,
 )
 
-const remoteAssets = new RemoteAssets(hostClient, cacheDir)
-const remotePreviews = new RemotePreviews({ cacheDir, source: (record) => gate.path(record.fileKey) })
+const remotePreviews = new RemotePreviews({ cacheDir, source: (record) => originals.require(record) })
 
 const assetTools: AssetTools = {
-  find: (filter) =>
-    catalog.list(
-      {
-        project: filter.project,
-        kind: filter.kind,
-        query: filter.query,
-        collection: filter.collection,
-        favorite: filter.favorites,
-        limit: LIST_LIMIT,
-      },
-      null,
-    ),
+  find: (filter, cursor, limit) => library.findPage(filter, cursor, limit),
   collections: () => library.collections.list(),
   detail: (id) => catalog.detail(id),
   uses: (id) => uses.view([id]),
@@ -294,13 +307,14 @@ const assetTools: AssetTools = {
     cacheDir,
     record: (id) => {
       const record = library.get(id)
-      return record ? { id: record.id, name: record.name, source: gate.path(record.fileKey) } : null
+      return record ? { id: record.id, name: record.name, source: originals.require(record) } : null
     },
   },
   unreadable: async (id) => {
     const record = library.get(id)
     if (!record) return null
-    return access(gate.path(record.fileKey), fsConstants.R_OK).then(
+    if (!originals.path(record)) return 'ENOENT'
+    return access(originals.require(record), fsConstants.R_OK).then(
       () => null,
       (error: NodeJS.ErrnoException) => error.code ?? error.message,
     )
@@ -404,29 +418,32 @@ async function serveAssetFile(req: IncomingMessage, res: ServerResponse, id: str
       immutable: !fallback,
     })
   }
-  const original = gate.path(record.fileKey)
-  if (gate.moving && (what === 'file' || (what === 'thumbnail' && record.ext === '.svg'))) {
-    res.writeHead(503, { 'Retry-After': '5', 'Cache-Control': 'no-store' })
-    res.end(STORAGE_MOVING())
-    return
-  }
-  if (what === 'file') {
-    const download = new URLSearchParams(query).has('download')
-    return sendFile(req, res, original, {
-      mimeType: record.mimeType,
-      etag: `o-${record.hash}`,
-      immutable: true,
-      downloadName: download ? downloadName(record.name, record.ext) : undefined,
-      signal: gate.readSignal(),
-    })
-  }
-  if (what === 'thumbnail' && record.ext === '.svg') {
-    return sendFile(req, res, original, {
-      mimeType: record.mimeType,
-      etag: `o-${record.hash}`,
-      immutable: true,
-      signal: gate.readSignal(),
-    })
+  if (what === 'file' || (what === 'thumbnail' && record.ext === '.svg')) {
+    if (gate.moving) {
+      res.writeHead(503, { 'Retry-After': '5', 'Cache-Control': 'no-store' })
+      res.end(STORAGE_MOVING())
+      return
+    }
+    const external = record.preservation === 'external'
+    const opened = external ? await originals.openExternal(record) : null
+    if (external && !opened) {
+      res.writeHead(204, { 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+    try {
+      const download = what === 'file' && new URLSearchParams(query).has('download')
+      return await sendFile(req, res, opened?.file ?? gate.path(record.fileKey), {
+        mimeType: record.mimeType,
+        etag: `o-${record.hash}`,
+        immutable: !external,
+        opened: opened ?? undefined,
+        downloadName: download ? downloadName(record.name, record.ext) : undefined,
+        signal: gate.readSignal(),
+      })
+    } finally {
+      await opened?.close()
+    }
   }
   const wantSmall = what === 'thumbnail' && isSmallAssetSize(new URLSearchParams(query).get(ASSET_SIZE_QUERY))
   const small = wantSmall ? await derived.smallThumbnail(record) : null
@@ -530,6 +547,7 @@ httpServer.listen(port, host, () => {
   console.log(copyOf(mainCopy).storage(gate.root, gate.moving))
   console.log(copyOf(mainCopy).dataDir(dataDir))
   console.log(copyOf(mainCopy).cacheDir(cacheDir))
+  sources.start()
   derived.ensureAll(library.all())
   if (!gate.moving) void uploads.sweep()
   sweepParts()
@@ -550,6 +568,7 @@ async function shutdown() {
   stopping = true
   eventSockets.close()
   transcriber.close()
+  sources.close()
   importer.cancel()
   await Promise.allSettled([derived.close(), collector.close(), importer.whenIdle()])
   await devPages?.close()

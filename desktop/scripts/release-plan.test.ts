@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { MANIFEST_VALID_MS, publicKeyOf, trustedKey } from '@dfs/updater/envelope'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { verifyManifest } from '../src/update-manifest.ts'
-import { manifestStatus, publishRelease, renewRelease, signRelease, smoke } from './release-plan.ts'
+import { manifestStatus, parseChecksums, publishRelease, renewRelease, signRelease, smoke } from './release-plan.ts'
 import { localStore } from './release-store.ts'
 
 const FEED = 'http://127.0.0.1:9013/o/r/releases/latest/download/update-v1.json'
@@ -79,6 +79,14 @@ function sign(tag: string, extra: Partial<Parameters<typeof signRelease>[0]> = {
     ...extra,
   })
 }
+
+it('读 SHA256SUMS.txt', () => {
+  const sums = parseChecksums(`${'a'.repeat(64)}  one.AppImage\n${'B'.repeat(64)} *two.dmg\nbad line\n`)
+  expect([...sums]).toEqual([
+    ['one.AppImage', 'a'.repeat(64)],
+    ['two.dmg', 'b'.repeat(64)],
+  ])
+})
 
 describe('发版：签清单、回读、发布、烟测', () => {
   it('草稿 → 签 → 回读 → 发布 → 烟测；正文加上公钥指纹', async () => {

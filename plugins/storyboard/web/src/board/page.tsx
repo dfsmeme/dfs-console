@@ -11,7 +11,6 @@ import { SideSplitter } from '@dfs/ui/components/splitter'
 import { Button } from '@dfs/ui/components/ui/button'
 import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { useAssistantContext } from '@dfs/ui/lib/assistant-context'
-import { useCellDrafts } from '@dfs/ui/lib/cell-drafts'
 import { compose } from '@dfs/ui/lib/compose'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { embedded, onViewParams, useCitation } from '@dfs/ui/lib/host'
@@ -52,7 +51,7 @@ import { boardSideCopy } from '../copy/board/board-side'
 import { browseCopy } from '../copy/board/browse'
 import { pageCopy } from '../copy/board/page'
 import { BoardSide, MissingSide } from './board-side'
-import { CELL_LABELS, type CellKey, type Cells, cellTarget, PANEL_CELLS, saveCell } from './cell-edit'
+import { CELL_LABELS, usePanelCells } from './cell-edit'
 import { ClimbSide } from './climb-side'
 import { climbScope, climbText } from './climb-text'
 import { type Comment, commentPreview, commentWhere, reviewEntry } from './comments'
@@ -213,7 +212,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const [commentTarget, setCommentTarget] = useState<readonly string[] | null>(null)
   const [commentPrefill, setCommentPrefill] = useState('')
   const [dialog, setDialog] = useState<ItemDialog | null>(null)
-  const [editing, setEditing] = useState<CellKey | null>(null)
   const [linksOpen, setLinksOpen] = useState(false)
   const { share, setShare, keep } = useSideShare()
   const row = useRef<HTMLDivElement>(null)
@@ -341,23 +339,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     reveal(id, 'center')
   }
 
-  const drafts = useCellDrafts<CellKey>({
-    projectId: state.projectId,
-    fields: PANEL_CELLS,
-    target: (key) => cellTarget(panels, key),
-    save: (key, text, version) => saveCell(write, key, text, version),
-    editing,
-  })
-  const cells: Cells = {
-    editing,
-    disabled,
-    start: setEditing,
-    stop: (key) => {
-      drafts.discard(key)
-      setEditing((now) => (now?.id === key.id && now.field === key.field ? null : now))
-    },
-    save: drafts.save,
-  }
+  const cells = usePanelCells(state, write)
+  const { editing } = cells
 
   const pick = (id: string, adding: boolean) => {
     if (!adding && !showingPicked) setOnly(false)
@@ -370,10 +353,10 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     })
   }
 
-  const editVoice = (id: string) => {
+  const editVoice = (id: string, version: number) => {
     clearPicked()
     focus(id)
-    setEditing({ id, field: 'voice' })
+    cells.start({ id, field: 'voice' }, { value: '', version })
     reveal(id)
   }
 
@@ -406,7 +389,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     )
     const added = response?.state.panels.find((panel) => !known.has(panel.id))
     if (!added) return
-    editVoice(added.id)
+    editVoice(added.id, added.version)
   }
 
   useEffect(() => {
@@ -628,10 +611,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       >
         <div className="flex min-w-0 flex-1 flex-col">
           <DraftAlerts
-            drafts={drafts}
+            cells={cells}
             where={(key) => `${panelTitle(panels, key.id)} · ${localized(CELL_LABELS[key.field])}`}
-            disabled={disabled}
-            stop={cells.stop}
           />
           {absent ? <Notice tone="warning" title={copy.absent(absent)} onDismiss={() => setAbsent(null)} /> : null}
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="panel-list">

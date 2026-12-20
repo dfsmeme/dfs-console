@@ -9,11 +9,11 @@ import { AreaFailure } from '@/components/area-failure'
 import { Hint } from '@/components/hint'
 import { PageShell } from '@/components/page-shell'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { useEnginesState, useRendersEvent } from '@/lib/api'
+import { useRendersEvent } from '@/lib/api'
 import { type Failure, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { embedded, onViewParams } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
-import type { RenderRecord, RendersState } from '../../../shared/renders'
+import { currentRender, latestRender, type RenderRecord, type RendersState } from '../../../shared/renders'
 import { rendersAppCopy } from '../copy/renders/renders-app'
 import { fetchRenders, useNow } from './api'
 import { RenderMenu } from './render-menu'
@@ -32,14 +32,12 @@ function startBlocker(state: RendersState) {
 function Renders({ state }: { state: RendersState }) {
   const copy = useCopy(rendersAppCopy)
 
-  const project = useEnginesState()?.project ?? null
-  const here = useMemo(() => (project ? { engine: project.engine, dir: project.dir } : null), [project])
   const [initial] = useState(() => rendersParamsOf(new URLSearchParams(window.location.search)))
   const [selected, setSelected] = useState<string | null>(() => recordOfRound(state.records, initial.round)?.id ?? null)
   const [follow, setFollow] = useState(initial.round === null)
   const [dialog, setDialog] = useState<DialogState>({ open: false, initial: null })
   const now = useNow(Boolean(state.active))
-  const latestId = state.records[0]?.id ?? null
+  const latestId = latestRender(state)?.id ?? null
 
   useEffect(() => {
     const cleaned = withoutRendersParams(window.location.search)
@@ -64,8 +62,8 @@ function Renders({ state }: { state: RendersState }) {
   }, [follow, latestId])
 
   const record = useMemo(
-    () => state.records.find((entry) => entry.id === selected) ?? (follow ? state.records[0] : null) ?? null,
-    [state.records, selected, follow],
+    () => state.records.find((entry) => entry.id === selected) ?? (follow ? latestRender(state) : null) ?? null,
+    [state, selected, follow],
   )
   const blocker = startBlocker(state)
   const retry = useCallback((target: RenderRecord) => {
@@ -137,7 +135,10 @@ function Renders({ state }: { state: RendersState }) {
                 <RecordView
                   key={record.id}
                   record={record}
-                  latest={record.id === state.records.find((entry) => entry.result === 'done')?.id}
+                  latest={
+                    record.id ===
+                    state.records.find((entry) => entry.result === 'done' && currentRender(entry, state.targets[0]))?.id
+                  }
                   changed={state.lastDone?.changed ?? null}
                   now={now}
                   onRetry={() => retry(record)}
@@ -171,7 +172,7 @@ function Renders({ state }: { state: RendersState }) {
         open={dialog.open}
         onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
         state={state}
-        target={here}
+        target={state.targets[0] ?? null}
         initial={dialog.initial}
         onStarted={() => setFollow(true)}
       />

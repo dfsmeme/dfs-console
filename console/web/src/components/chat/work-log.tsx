@@ -27,7 +27,7 @@ function WorkLogLine({ icon, iconClassName, label, trailing, wrapLabel }: RowCon
         ) : null}
         <div
           className={cn(
-            'min-w-0 flex-1 text-muted-foreground',
+            'min-w-0 flex-1 text-muted-foreground dark:text-foreground/70',
             wrapLabel ? 'py-0.5' : 'truncate [&_*]:whitespace-nowrap',
           )}
         >
@@ -40,7 +40,7 @@ function WorkLogLine({ icon, iconClassName, label, trailing, wrapLabel }: RowCon
 }
 
 const ROW_CLASS_NAME =
-  'group/timeline-row relative -ms-1.5 w-[calc(100%+--spacing(1.5))] min-w-0 rounded-md px-0.5 py-0 text-left transition-colors'
+  'relative -ms-1.5 w-[calc(100%+--spacing(1.5))] min-w-0 rounded-md px-0.5 py-0 text-left transition-colors'
 
 export function WorkLogButton({
   icon,
@@ -57,7 +57,7 @@ export function WorkLogButton({
       type="button"
       className={cn(
         ROW_CLASS_NAME,
-        'cursor-pointer hover:[&_[data-work-label]]:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+        'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
         className,
       )}
     >

@@ -16,25 +16,20 @@ export interface KeptBundle {
   files: BundleFiles
 }
 
-interface Bundle extends KeptBundle {
-  id: string
-}
-
 export interface DevBundleEnv {
   signature: () => Promise<string>
   build: () => Promise<BundleFiles>
   load: () => Promise<KeptBundle | null>
   save: (bundle: KeptBundle) => Promise<void>
   failed: (error: Error) => void
-  schedule: (run: () => void, ms: number) => () => void
 }
 
 export class DevBundle {
   #env: DevBundleEnv
-  #builds: Bundle[] = []
+  #builds: KeptBundle[] = []
   #changes = 0
   #building: Promise<void> | null = null
-  #cancel: (() => void) | null = null
+  #timer: NodeJS.Timeout | undefined
   #closed = false
 
   constructor(env: DevBundleEnv) {
@@ -51,21 +46,27 @@ export class DevBundle {
   changed() {
     if (this.#closed) return
     this.#changes += 1
-    this.#cancel?.()
-    this.#cancel = this.#env.schedule(() => {
-      this.#cancel = null
+    clearTimeout(this.#timer)
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined
       if (this.#building) this.changed()
       else void this.start()
-    }, QUIET_MS)
+    }, QUIET_MS).unref()
   }
 
-  async current(): Promise<Bundle | null> {
-    if (!this.#builds.length && this.#building) await Promise.race([this.#building, this.#waited()])
+  async current(): Promise<KeptBundle | null> {
+    if (!this.#builds.length && this.#building) {
+      let timeout: NodeJS.Timeout | undefined
+      const waited = new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, FIRST_BUILD_WAIT_MS).unref()
+      })
+      await Promise.race([this.#building, waited]).finally(() => clearTimeout(timeout))
+    }
     const latest = this.#builds[0]
-    if (!latest || this.#cancel) return null
+    if (!latest || this.#timer) return null
     const signature = await this.#env.signature().catch(() => null)
-    if (signature === latest.signature && latest === this.#builds[0] && !this.#cancel) return latest
-    if (signature !== latest.signature && !this.#cancel) this.changed()
+    if (signature === latest.signature && latest === this.#builds[0] && !this.#timer) return latest
+    if (signature !== latest.signature && !this.#timer) this.changed()
     return null
   }
 
@@ -79,14 +80,8 @@ export class DevBundle {
 
   close() {
     this.#closed = true
-    this.#cancel?.()
-    this.#cancel = null
-  }
-
-  #waited() {
-    return new Promise<void>((resolve) => {
-      this.#env.schedule(resolve, FIRST_BUILD_WAIT_MS)
-    })
+    clearTimeout(this.#timer)
+    this.#timer = undefined
   }
 
   async #build() {
@@ -95,7 +90,7 @@ export class DevBundle {
       const signature = await this.#env.signature()
       const kept = this.#builds.length ? null : await this.#env.load().catch(() => null)
       if (kept?.signature === signature && changes === this.#changes) {
-        this.#builds = [{ ...kept, id: signature }]
+        this.#builds = [kept]
         return
       }
       const files = await this.#env.build()
@@ -104,8 +99,9 @@ export class DevBundle {
         this.changed()
         return
       }
-      this.#builds = [{ id: signature, signature, files }, ...this.#builds].slice(0, KEPT_BUILDS)
-      void this.#env.save({ signature, files }).catch(() => {})
+      const bundle = { signature, files }
+      this.#builds = [bundle, ...this.#builds].slice(0, KEPT_BUILDS)
+      void this.#env.save(bundle).catch(() => {})
     } catch (error) {
       if (!this.#closed) this.#env.failed(error as Error)
     }

@@ -1,5 +1,3 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import {
   type IdleReason,
@@ -14,6 +12,7 @@ import {
   type UpdateOutcome,
 } from '@dfs/contracts/desktop'
 import { maintenanceCopy } from './copy/maintenance.ts'
+import { readUpdateObject, writeUpdateFile } from './store.ts'
 
 export const MAINTENANCE_FILE = 'maintenance.json'
 
@@ -22,17 +21,8 @@ export interface MaintenanceSettings {
   startHour: number
 }
 
-function readObject(file: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(readFileSync(file, 'utf8')) as unknown
-    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
-  } catch {
-    return {}
-  }
-}
-
 export function readMaintenance(file: string): MaintenanceSettings {
-  const raw = readObject(file).maintenance as { enabled?: unknown; startHour?: unknown } | undefined
+  const raw = readUpdateObject(file).maintenance as { enabled?: unknown; startHour?: unknown } | undefined
   return {
     enabled: raw?.enabled === true,
     startHour: isMaintenanceHour(raw?.startHour) ? raw.startHour : MAINTENANCE_DEFAULT_HOUR,
@@ -40,17 +30,7 @@ export function readMaintenance(file: string): MaintenanceSettings {
 }
 
 export function writeMaintenance(file: string, settings: MaintenanceSettings) {
-  try {
-    mkdirSync(dirname(file), { recursive: true })
-    const staging = `${file}.tmp`
-    writeFileSync(staging, `${JSON.stringify({ ...readObject(file), maintenance: settings }, null, 2)}\n`, {
-      mode: 0o600,
-    })
-    renameSync(staging, file)
-    return null
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
+  return writeUpdateFile(file, { ...readUpdateObject(file), maintenance: settings })
 }
 
 const HOUR_MS = 60 * 60 * 1000
@@ -108,28 +88,15 @@ interface MaintenanceRecord {
   attempt: MaintenanceRun | null
 }
 
-const EMPTY: MaintenanceRecord = {
-  deferredNights: 0,
-  lastBlock: null,
-  lastBlockAt: null,
-  last: null,
-  night: null,
-  attempt: null,
-}
-
 function readRecord(file: string): MaintenanceRecord {
-  try {
-    const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<MaintenanceRecord>
-    return {
-      deferredNights: Number.isInteger(raw.deferredNights) ? Math.max(0, raw.deferredNights as number) : 0,
-      lastBlock: typeof raw.lastBlock === 'string' ? raw.lastBlock : null,
-      lastBlockAt: typeof raw.lastBlockAt === 'number' ? raw.lastBlockAt : null,
-      last: raw.last ?? null,
-      night: raw.night ?? null,
-      attempt: raw.attempt ?? null,
-    }
-  } catch {
-    return { ...EMPTY }
+  const raw = readUpdateObject(file) as Partial<MaintenanceRecord>
+  return {
+    deferredNights: Number.isInteger(raw.deferredNights) ? Math.max(0, raw.deferredNights as number) : 0,
+    lastBlock: typeof raw.lastBlock === 'string' ? raw.lastBlock : null,
+    lastBlockAt: typeof raw.lastBlockAt === 'number' ? raw.lastBlockAt : null,
+    last: raw.last ?? null,
+    night: raw.night ?? null,
+    attempt: raw.attempt ?? null,
   }
 }
 
@@ -156,8 +123,7 @@ export interface MaintenanceOptions {
 export class Maintenance {
   readonly #options: MaintenanceOptions
   readonly #now: () => number
-  #enabled: boolean
-  #startHour: number
+  #settings: MaintenanceSettings
   #record: MaintenanceRecord
   #timer: ReturnType<typeof setTimeout> | null = null
   #started = false
@@ -166,17 +132,14 @@ export class Maintenance {
   constructor(options: MaintenanceOptions) {
     this.#options = options
     this.#now = options.now ?? Date.now
-    const settings = readMaintenance(options.settingsFile)
-    this.#enabled = settings.enabled
-    this.#startHour = settings.startHour
+    this.#settings = readMaintenance(options.settingsFile)
     this.#record = readRecord(options.recordFile)
   }
 
   state(): MaintenanceState {
     this.#settle()
     return {
-      enabled: this.#enabled,
-      startHour: this.#startHour,
+      ...this.#settings,
       hours: MAINTENANCE_HOURS,
       timeZone: this.#options.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
       available: this.#options.available(),
@@ -188,15 +151,18 @@ export class Maintenance {
   }
 
   get active() {
-    return this.#enabled && this.#options.available()
+    return this.#settings.enabled && this.#options.available()
   }
 
   reload() {
     const settings = readMaintenance(this.#options.settingsFile)
-    if (settings.enabled === this.#enabled && settings.startHour === this.#startHour) return
-    this.#enabled = settings.enabled
-    this.#startHour = settings.startHour
-    if (!this.#enabled) this.#record.night = null
+    if (settings.enabled === this.#settings.enabled && settings.startHour === this.#settings.startHour) return
+    this.#settings = settings
+    this.#settingsChanged()
+  }
+
+  #settingsChanged() {
+    if (!this.#settings.enabled) this.#record.night = null
     this.#save()
     this.#options.onChange()
     this.#arm(0)
@@ -204,7 +170,7 @@ export class Maintenance {
 
   abandon(block: MaintenanceBlock) {
     this.#record.attempt = null
-    const window = windowAt(this.#now(), this.#startHour)
+    const window = windowAt(this.#now(), this.#settings.startHour)
     if (window) this.#defer(window, block)
     else this.#block(block, this.#now())
     this.#save()
@@ -212,15 +178,12 @@ export class Maintenance {
     this.#arm()
   }
 
-  set(patch: { enabled?: boolean; startHour?: number }) {
-    if (patch.enabled !== undefined) this.#enabled = patch.enabled
-    if (patch.startHour !== undefined) this.#startHour = patch.startHour
-    const error = writeMaintenance(this.#options.settingsFile, { enabled: this.#enabled, startHour: this.#startHour })
+  set(patch: Partial<MaintenanceSettings>) {
+    if (patch.enabled !== undefined) this.#settings.enabled = patch.enabled
+    if (patch.startHour !== undefined) this.#settings.startHour = patch.startHour
+    const error = writeMaintenance(this.#options.settingsFile, this.#settings)
     if (error) this.#options.onStoreError?.(error)
-    if (!this.#enabled) this.#record.night = null
-    this.#save()
-    this.#options.onChange()
-    this.#arm(0)
+    this.#settingsChanged()
   }
 
   outcome(outcome: UpdateOutcome | null, fresh = true) {
@@ -264,7 +227,7 @@ export class Maintenance {
     this.#settle()
     try {
       if (!this.active) return
-      const window = windowAt(this.#now(), this.#startHour)
+      const window = windowAt(this.#now(), this.#settings.startHour)
       if (!window) return
       const pending = this.#options.pending()
       if (!pending) {
@@ -321,10 +284,12 @@ export class Maintenance {
     const now = this.#now()
     let wait = delay
     if (wait === undefined) {
-      const window = windowAt(now, this.#startHour)
+      const window = windowAt(now, this.#settings.startHour)
       const night = this.#record.night
       const candidates = [
-        window ? Math.min(MAINTENANCE_TICK_MS, window.end - now) : nextWindow(now, this.#startHour).start - now,
+        window
+          ? Math.min(MAINTENANCE_TICK_MS, window.end - now)
+          : nextWindow(now, this.#settings.startHour).start - now,
       ]
       if (night && night.end > now) candidates.push(night.end - now)
       wait = Math.max(0, Math.min(...candidates))
@@ -340,13 +305,7 @@ export class Maintenance {
   }
 
   #save() {
-    try {
-      mkdirSync(dirname(this.#options.recordFile), { recursive: true })
-      const staging = `${this.#options.recordFile}.tmp`
-      writeFileSync(staging, `${JSON.stringify(this.#record, null, 2)}\n`, { mode: 0o600 })
-      renameSync(staging, this.#options.recordFile)
-    } catch (error) {
-      this.#options.onStoreError?.(error instanceof Error ? error.message : String(error))
-    }
+    const error = writeUpdateFile(this.#options.recordFile, this.#record)
+    if (error) this.#options.onStoreError?.(error)
   }
 }

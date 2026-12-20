@@ -1,12 +1,13 @@
 import { copyOf } from '@dfs/contracts'
 import { useEffect, useState } from 'react'
-import type { ApprovalRequest, LastReply, PendingApprovalView, ThreadSummary } from '../../../shared/api'
+import type { ApprovalRequest, LastReply, ThreadSummary } from '../../../shared/api'
 import { firstSentence } from '../../../shared/first-sentence'
 import { needsYouCopy } from '../copy/lib/needs-you'
 import { api } from './api'
 import { clip, finishedLead, shownCommand } from './attention'
 import { failureText } from './error-text'
 import type { NeedsKind } from './needs-you'
+import { usePendingApprovals } from './pending-approvals'
 
 export type InboxState = 'question' | 'approval' | 'waiting' | 'failed' | 'unseen'
 
@@ -15,7 +16,27 @@ export interface InboxNote {
   text: string
 }
 
-const cache = new Map<string, InboxNote>()
+const MAX_REPLIES = 32
+const replies = new Map<string, Promise<string | null | undefined>>()
+
+function replyKey(thread: Pick<ThreadSummary, 'id' | 'lastTurn'>) {
+  return `${thread.id}:${thread.lastTurn?.seq ?? ''}:${thread.lastTurn?.endedAt ?? ''}`
+}
+
+export function fetchReplyLead(thread: Pick<ThreadSummary, 'id' | 'lastTurn'>) {
+  const key = replyKey(thread)
+  const cached = replies.get(key)
+  if (cached) return cached
+  const request = api<LastReply>(`/api/threads/${encodeURIComponent(thread.id)}/last-reply`)
+    .then((reply) => reply.lead)
+    .catch(() => {
+      if (replies.get(key) === request) replies.delete(key)
+      return undefined
+    })
+  if (replies.size >= MAX_REPLIES) replies.delete(replies.keys().next().value as string)
+  replies.set(key, request)
+  return request
+}
 
 export function failedReason(thread: Pick<ThreadSummary, 'lastTurn'>) {
   const last = thread.lastTurn
@@ -46,37 +67,21 @@ export function finishedNote(lead: string | null): InboxNote {
   return { state: 'unseen', text: finishedLead(lead) }
 }
 
-function reasonKey(thread: ThreadSummary, kind: NeedsKind) {
-  if (kind === 'waiting') return `${thread.id}:waiting:${thread.updatedAt}`
-  if (kind === 'unseen') return `${thread.id}:unseen:${thread.lastTurn?.endedAt ?? 0}`
-  return null
-}
-
-async function fetchNote(threadId: string, kind: NeedsKind) {
-  const id = encodeURIComponent(threadId)
-  if (kind === 'waiting') {
-    const pending = await api<PendingApprovalView[]>(`/api/threads/${id}/approvals`).catch(() => [])
-    return waitingNote(pending[0]?.request ?? null)
-  }
-  const reply = await api<LastReply>(`/api/threads/${id}/last-reply`).catch(() => null)
-  return finishedNote(reply?.lead ?? null)
-}
-
 export function useInboxNote(thread: ThreadSummary, kind: NeedsKind): InboxNote | null {
-  const key = reasonKey(thread, kind)
-  const [loaded, setLoaded] = useState<{ key: string; note: InboxNote } | null>(null)
+  const pending = usePendingApprovals(kind === 'waiting' ? thread : undefined)
+  const key = kind === 'unseen' ? replyKey(thread) : null
+  const [loaded, setLoaded] = useState<{ key: string; lead: string | null } | null>(null)
   useEffect(() => {
-    if (!key || cache.has(key)) return
+    if (!key) return
     let live = true
-    void fetchNote(thread.id, kind).then((note) => {
-      cache.set(key, note)
-      if (live) setLoaded({ key, note })
+    void fetchReplyLead(thread).then((lead = null) => {
+      if (live) setLoaded((previous) => (previous?.key === key && previous.lead === lead ? previous : { key, lead }))
     })
     return () => {
       live = false
     }
-  }, [key, thread.id, kind])
+  }, [key, thread])
+  if (kind === 'waiting') return waitingNote(pending.verified ? (pending.list[0]?.request ?? null) : null)
   if (kind === 'failed') return { state: 'failed', text: failedReason(thread) }
-  if (!key) return null
-  return cache.get(key) ?? (loaded?.key === key ? loaded.note : null)
+  return loaded?.key === key ? finishedNote(loaded.lead) : null
 }

@@ -32,8 +32,7 @@ export async function removeProjectAsset(
   if (left.length === rows.length) return fail(copy.notListed(request.path))
   if (source.busy(request.path)) return fail(copy.pulling(request.path))
   const file = repoFilePath(source.repoDir, request.path)
-  const info = await lstat(file).catch(() => null)
-  const owned = info?.isFile() ? await source.unchanged(request.path, request.assetId).catch(() => false) : false
+  const info = await lstat(file, { bigint: true }).catch(() => null)
   const manifest = `${JSON.stringify({ ...read.raw, assets: left }, null, 2)}\n`
   try {
     await writeAtomically(repoFilePath(source.repoDir, ASSET_MANIFEST_PATH), manifest)
@@ -41,7 +40,10 @@ export async function removeProjectAsset(
     return fail(copy.writeFailed((error as Error).message))
   }
   if (!info) return { ok: true, path: request.path, file: 'missing' }
-  if (!owned) return { ok: true, path: request.path, file: 'kept' }
+  const owned = info.isFile() && (await source.unchanged(request.path, request.assetId).catch(() => false))
+  const now = await lstat(file, { bigint: true }).catch(() => null)
+  if (!owned || !now || now.dev !== info.dev || now.ino !== info.ino || now.ctimeNs !== info.ctimeNs)
+    return { ok: true, path: request.path, file: 'kept' }
   try {
     await rm(file)
   } catch (error) {

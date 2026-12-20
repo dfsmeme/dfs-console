@@ -20,11 +20,18 @@
 src/auth.ts            鉴权，唯一的入口：单独运行时令牌换 Cookie（名字 `dfs-<插件>-<端口>`）、写请求查 Origin；由工作台启动时只认插件令牌；WebSocket 升级同样；`AuthConfig` 带插件的 ID 和名字（拒绝的说明以名字开头）
 src/database.ts        SQLite 开库、核验备份、事务迁移和只迁库的启动入口；路径和版本见 updater 的 formats.ts
 src/routing.ts         去掉前缀、分路径、开发模式 Vite 允许读的目录、从别的机器来的请求（`isRemoteRequest`，只看 `X-Forwarded-Host`）
+src/config.ts、project-files.ts  插件数据与缓存目录、工作台地址；项目前缀与本地清单、工程识别、项目内文件和列表
+src/host-client.ts、media.ts  经工作台问素材库、转发图片和媒体；读工程和素材库的文件、定格、缩图，截图时区分暂缺和真缺
+src/testing.ts、test-media.ts、test-agent.ts  测试用的临时目录、假素材库和缩图；在各插件的入口分别检查媒体路由、清单和双语工具
+src/records.ts、owners.ts、turns.ts  一轮的归属与记录的差别、冲突和合并、按归属记撤销和经过；各插件决定顺序字段和如何还原顺序
+src/render-files.ts     工作台和剪辑共用的出片目录、项目归属和接管路径核对
+src/engine-scaffold.ts  工作台新建项目和剪辑新建视频工程共用的官方命令、版本、画幅和依赖安装
 src/events.ts          进程里的事件：订阅、发布，按插件自己的事件类型
 src/dev-pages.ts       开发模式的插件页面：新打开的用打好的包，源码变了通知开着的页面刷新，其余交给 Vite
 src/dev-bundle.ts      这份包什么时候能用、重新打、按源码签名存下来
 src/event-socket.ts    事件流（/api/events）的 WebSocket：先发当前状态再推变化、心跳；升级先过鉴权，再分给事件流或 Vite 的热更新
 src/launch.ts          入口：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进插件的 delete-only.ts，平时进 main.ts
+src/project-delete.ts  删除接口校验；只清理时按前缀取项目 ID，鉴权后交给插件自己的接口，不打开项目目录
 src/file-actions.ts    文件菜单项的接口（fileActionsRoute）：查状态、开始、看进度、停止
 src/items.ts           项目内容的接口（itemsRoute）、谁在用的接口（itemUsesRoute）和"内容变了"的通知（itemsNotice）
 src/collections.ts     收藏和合集：建改删、加入移出、每个的标记，表由插件自己建，告诉它表名和哪些 ID 还在

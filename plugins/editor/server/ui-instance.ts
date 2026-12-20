@@ -12,6 +12,7 @@ import { Hono } from 'hono'
 import type {
   ElementsResponse,
   HyperframesResponse,
+  InstallStatus,
   LocateResponse,
   MediaTagsResponse,
   SandboxPassResponse,
@@ -25,6 +26,7 @@ import { climbViewRoutes } from './climb/view.ts'
 import { uiInstanceCopy } from './copy/ui-instance.ts'
 import { type EffectSite, type EffectSites, effectSiteName } from './effect-sites.ts'
 import { effectRoutes } from './effects.ts'
+import { frameDependencies } from './frame-dependencies.ts'
 import { type FrameMedia, frameStaticBase, frameStaticPath, openFrameMedia } from './frame-media.ts'
 import { hyperframesInfo, sandboxBase, sandboxSlugBase } from './hyperframes.ts'
 import { locateLine } from './hyperframes-check.ts'
@@ -54,6 +56,7 @@ export interface UiOptions {
   base: string
   pluginBase: string
   passes: SandboxPasses
+  install: () => InstallStatus | null
   find: (slug: string) => EngineProject | null
   effects?: EffectSites | null
 }
@@ -195,7 +198,10 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
   const siteInfo = async (site: Site) => {
     const info = await hyperframesInfo(site.root, site.project)
     const { effect } = site
-    if (!effect) return info
+    if (!effect) {
+      info.dependencies = frameDependencies(repoDir, site.project.dir, engines().revision, info.issues)
+      return info
+    }
     return {
       ...info,
       name: effectSiteName(effect),
@@ -203,13 +209,17 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
     }
   }
 
-  const snapshot = (): ServerEvent[] => [
-    { type: 'engines', state: engines() },
-    { type: 'settings', settings: settings.current },
-    { type: 'renders', state: renders.manager.state() },
-    { type: 'assets', state: context.assets.state() },
-    ...[...media.values()].flatMap((frame) => frame.snapshot()),
-  ]
+  const snapshot = (): ServerEvent[] => {
+    const status = options.install()
+    return [
+      ...(status ? [{ type: 'install' as const, status }] : []),
+      { type: 'engines', state: engines() },
+      { type: 'settings', settings: settings.current },
+      { type: 'renders', state: renders.manager.state() },
+      { type: 'assets', state: context.assets.state() },
+      ...[...media.values()].flatMap((frame) => frame.snapshot()),
+    ]
+  }
   const eventSockets = new EventSockets({ events, snapshot })
   const stopSettings = settings.onChange((next) => events.publish({ type: 'settings', settings: next }))
 

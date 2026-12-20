@@ -1,11 +1,11 @@
 import { bothOf, type LocalizedText, localized } from '@dfs/contracts'
-import { isEditing, type Cells as SharedCells, type CellKey as SharedKey } from '@dfs/ui/components/cell-edit'
-import type { PanelView } from '../../../shared/api'
+import { type Cells as SharedCells, type CellKey as SharedKey, useCellDrafts } from '@dfs/ui/lib/cell-drafts'
+import type { StoryboardState } from '../../../shared/api'
 import { cellEditCopy } from '../copy/board/cell-edit'
 import { findPanel, linesOfText, voiceOf } from './format'
 import type { BoardOp, BoardWrite } from './use-board'
 
-export const PANEL_CELLS = ['name', 'voice', 'visual', 'notes'] as const
+const PANEL_CELLS = ['name', 'voice', 'visual', 'notes'] as const
 export type CellField = (typeof PANEL_CELLS)[number]
 
 export interface CellKey extends SharedKey {
@@ -26,22 +26,29 @@ const SAVE_LABELS: Record<CellField, LocalizedText> = {
   notes: bothOf(cellEditCopy, 'editNotes'),
 }
 
-export function cellTarget(panels: readonly PanelView[], key: CellKey): { value: string; version: number } | null {
+function cellTarget({ panels }: StoryboardState, key: CellKey): { value: string; version: number } | null {
   const found = findPanel(panels, key.id)
   if (!found) return null
   const { panel } = found
   return { value: key.field === 'voice' ? voiceOf(panel) : panel[key.field], version: panel.version }
 }
 
-export function cellOp(key: CellKey, text: string, version: number): BoardOp {
+function cellOp(key: CellKey, text: string, version: number): BoardOp {
   if (key.field === 'voice') return { op: 'update_panel', id: key.id, version, lines: linesOfText(text) }
   return { op: 'update_panel', id: key.id, version, [key.field]: key.field === 'name' ? text.trim() : text }
 }
 
-export function saveCell(write: BoardWrite, key: CellKey, text: string, version: number) {
-  return write([cellOp(key, text, version)], localized(SAVE_LABELS[key.field]), { quietConflict: true })
+export function usePanelCells(state: StoryboardState, write: BoardWrite, side = false) {
+  return useCellDrafts<CellKey, StoryboardState>({
+    state,
+    write,
+    projectId: side ? undefined : state.projectId,
+    disabled: state.readOnlyReason !== null,
+    fields: PANEL_CELLS,
+    target: cellTarget,
+    op: cellOp,
+    label: (key) => localized(SAVE_LABELS[key.field]),
+  })
 }
 
 export type Cells = SharedCells<CellKey>
-
-export { isEditing }

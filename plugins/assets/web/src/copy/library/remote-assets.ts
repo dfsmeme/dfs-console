@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const remoteAssetsCopy = bilingual({
   zh: {
     byMachine: '按机器',
-    allMachines: '全部',
+    allMachines: '全部机器',
     thisMachine: '本机',
     online: '已连上',
     offline: '暂时连不上',
@@ -39,7 +39,7 @@ export const remoteAssetsCopy = bilingual({
   },
   en: {
     byMachine: 'By machine',
-    allMachines: 'All',
+    allMachines: 'All machines',
     thisMachine: 'This computer',
     online: 'Connected',
     offline: "Can't reach right now",

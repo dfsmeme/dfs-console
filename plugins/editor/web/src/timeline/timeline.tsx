@@ -5,20 +5,18 @@ import { cn } from '@dfs/ui/lib/utils'
 import { ChevronsDownUp, Layers, Maximize2, Minimize2, Minus, Plus, Repeat, TextSelect } from 'lucide-react'
 import { type SyntheticEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useEditorSettings } from '@/lib/api'
-import { createValueStore, type ValueStore } from '@/lib/value-store'
-import type { MediaProject } from '../../../shared/api'
+import { createValueStore } from '@/lib/value-store'
 import { timelineCopy } from '../copy/timeline/timeline'
-import type { FrameStore } from '../editor/frame-store'
+import type { Gesture } from '../editor/playback'
 import { ClipMenuContent, type ClipMenuDeps } from './clip-menu'
 import { MENU_EDGE } from './clip-menu-model'
 import type { ItemsSnapshot } from './items-source'
 import { firstNewTrack } from './labels'
-import type { LoopRange } from './loop'
 import type { PublicMedia } from './media'
 import type { VisibleRange } from './media-views'
 import { Overview, type ViewWindow } from './overview'
 import { MotionRows, motionBlockHeight, motionRoom, PanelRuler, panelRulerHeight, RulerMenu } from './panel-ruler'
-import type { PanelSpan, RulerRow, RulerSegment, SegmentPlay } from './panels'
+import type { RulerSegment, SegmentPlay } from './panels'
 import { RANGE_EDGE, RangeLayer } from './range-layer'
 import type { Selected } from './references'
 import { playToggle } from './ruler-toggle'
@@ -27,8 +25,8 @@ import { TimeRuler } from './time-ruler'
 import { type TimelineTool, TimelineTools } from './timeline-tools'
 import { hideTip, showTip, TimelineTooltip } from './tooltip'
 import { TrackRow, trackHeight } from './track-row'
-import type { Track } from './tracks'
 import { useClipMenu } from './use-clip-menu'
+import type { TimelineDesk } from './use-timeline-desk'
 import { noteMemory, readMemory } from './view-memory'
 import { rowOffsets, rowWindow, scrollWindow } from './viewport'
 import { clampZoom, fitPixelsPerFrame, fitRange, followScroll, wheelZoomFactor, zoomAround } from './zoom'
@@ -53,41 +51,20 @@ export interface RevealRequest extends FrameRange {
   nonce: number
 }
 
-export interface TimelineProps {
-  project: MediaProject
-  memoryKey: string
-  store: FrameStore
-  range: ValueStore<FrameRange | null>
-  selecting: boolean
-  onSelecting: (selecting: boolean) => void
-  durationInFrames: number
-  ready?: boolean
-  fps: number
+interface TimelineProps {
+  desk: TimelineDesk
   playing: boolean
-  panels: PanelSpan[]
-  rulerRows: RulerRow[]
-  tracks: Track[]
   scan?: ItemsSnapshot | null
   mediaOf: (src: string | null) => PublicMedia | null
-  showAll: boolean
   play: SegmentPlay | null
-  loopRange: LoopRange | null
-  selectedKey: string | null
-  segmentKey: string | null
   pickedKeys?: ReadonlySet<string> | null
-  reveal: RevealRequest | null
   toolsSlot: HTMLElement | null
-  onSeek: (frame: number) => void
   onScrubStart: () => void
-  onScrubEnd: (gesture?: SyntheticEvent) => void
+  onScrubEnd: (gesture: Gesture) => void
   onPlaySegment: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
-  onPickSegment: (segment: RulerSegment) => void
   onNoteSegment?: (segment: RulerSegment) => void
-  onLoopSelection: () => void
-  onLoopRange: (range: LoopRange | null) => void
-  onShowAll: (showAll: boolean) => void
   onSelect: (selected: Selected) => void
-  onMenuSelect?: (selected: Selected) => void
+  onMenuSelect: (selected: Selected) => void
   revealSelected?: boolean
   onContentHeight?: (height: number) => void
   clipMenu: ClipMenuDeps
@@ -121,14 +98,27 @@ function swallowClick() {
 
 export function Timeline(props: TimelineProps) {
   const copy = useCopy(timelineCopy)
-  const { project, memoryKey, store, range, selecting, durationInFrames, fps, playing, panels, tracks, play } = props
-  const { rulerRows, loopRange, selectedKey, reveal } = props
+  const { desk, playing, play, onPlaySegment } = props
+  const { memoryKey, range, selecting, setSelecting, reveal, pickSegment } = desk
+  const {
+    project,
+    store,
+    fps,
+    spans: panels,
+    tracks,
+    rows: rulerRows,
+    selected,
+    loopRange,
+    ready: loaded,
+    showAll,
+    seek,
+  } = desk.options
+  const selectedKey = selected?.item.key ?? null
   const scan = props.scan ?? null
-  const loaded = props.ready ?? true
-  const total = Math.max(1, durationInFrames)
+  const total = Math.max(1, desk.options.total)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
-  const clipMenu = useClipMenu(scrollerRef, tracks, true, props.onMenuSelect ?? props.onSelect)
+  const clipMenu = useClipMenu(scrollerRef, tracks, true, props.onMenuSelect)
   const [stored] = useState(() => readMemory(memoryKey))
   const [zoom, setZoom] = useState<number | null>(stored.view?.zoom ?? null)
   const localView = useRef(stored.view ?? stored.local)
@@ -157,16 +147,16 @@ export function Timeline(props: TimelineProps) {
 
   const narrationCount = tracks.findIndex((track) => track.kind !== 'narration')
   const leading = narrationCount < 0 ? tracks.length : narrationCount
-  const motionHeight = motionBlockHeight(motionRows, props.showAll, pixelsPerFrame)
+  const motionHeight = motionBlockHeight(motionRows, showAll, pixelsPerFrame)
   const offsets = useMemo(
     () =>
       rowOffsets(
         tracks.flatMap((_, index) => {
-          const height = trackHeight(tracks, index, props.showAll)
+          const height = trackHeight(tracks, index, showAll)
           return index === leading ? [motionHeight, height] : [height]
         }),
       ),
-    [tracks, leading, motionHeight, props.showAll],
+    [tracks, leading, motionHeight, showAll],
   )
   const rowOf = useCallback((track: number) => (track >= leading ? track + 1 : track), [leading])
 
@@ -325,8 +315,9 @@ export function Timeline(props: TimelineProps) {
   }, [rulerRows, tracks, total])
 
   const dragRef = useRef<Drag | null>(null)
-  const handlers = useRef({ ...props, edges, selecting })
-  handlers.current = { ...props, edges, selecting }
+  const { onScrubStart, onScrubEnd } = props
+  const handlers = useRef({ seek, onScrubStart, onScrubEnd, edges, selecting })
+  handlers.current = { seek, onScrubStart, onScrubEnd, edges, selecting }
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -338,11 +329,11 @@ export function Timeline(props: TimelineProps) {
       return Math.min(total, Math.max(0, Math.round(x / pixelsRef.current)))
     }
     const snapped = (clientX: number) =>
-      snapFrame(frameAt(clientX), [...handlers.current.edges, handlers.current.store.get()], pixelsRef.current)
+      snapFrame(frameAt(clientX), [...handlers.current.edges, store.get()], pixelsRef.current)
     const follow = () => {
       const drag = dragRef.current
       if (!drag) return
-      if (drag.kind === 'seek') handlers.current.onSeek(Math.min(total - 1, frameAt(pointerX)))
+      if (drag.kind === 'seek') handlers.current.seek(Math.min(total - 1, frameAt(pointerX)))
       else if (drag.kind === 'range') {
         if (!drag.moved) return
         range.set(rangeBetween(drag.start, snapped(pointerX), total))
@@ -424,10 +415,10 @@ export function Timeline(props: TimelineProps) {
       cancelAnimationFrame(scrolling)
       scrolling = 0
       if (scroller.hasPointerCapture(event.pointerId)) scroller.releasePointerCapture(event.pointerId)
-      if (drag.kind === 'seek') handlers.current.onScrubEnd()
+      if (drag.kind === 'seek') handlers.current.onScrubEnd(event)
       else if (drag.kind === 'range') {
         swallowClick()
-        if (drag.moved) handlers.current.onSelecting(false)
+        if (drag.moved) setSelecting(false)
       }
     }
     scroller.addEventListener('wheel', onWheel, { passive: false })
@@ -445,7 +436,7 @@ export function Timeline(props: TimelineProps) {
       scroller.removeEventListener('pointercancel', onPointerEnd)
       scroller.removeEventListener('pointerleave', hideTip)
     }
-  }, [total, applyZoom, range])
+  }, [total, applyZoom, range, store, setSelecting])
 
   const visible = useMemo<VisibleRange>(
     () => ({ from: Math.max(0, viewport.left / pixelsPerFrame), to: viewport.right / pixelsPerFrame }),
@@ -459,7 +450,7 @@ export function Timeline(props: TimelineProps) {
     headerHeight +
     rowsHeight -
     motionHeight +
-    motionRoom(motionRows, props.showAll) +
+    motionRoom(motionRows, showAll) +
     (tracks.length ? 0 : EMPTY_TEXT_HEIGHT) +
     SCROLLBAR_ROOM +
     OVERVIEW_HEIGHT
@@ -519,20 +510,19 @@ export function Timeline(props: TimelineProps) {
 
   const revealFrom = useRef<ReadonlySet<string> | null>(null)
   const toggleShowAll = () => {
-    revealFrom.current = props.showAll ? null : new Set(tracks.map((track) => track.id))
-    if (props.showAll) scrollerRef.current?.scrollTo({ top: 0 })
-    props.onShowAll(!props.showAll)
+    revealFrom.current = showAll ? null : new Set(tracks.map((track) => track.id))
+    if (showAll) scrollerRef.current?.scrollTo({ top: 0 })
+    desk.options.onShowAll(!showAll)
   }
   useLayoutEffect(() => {
     const previous = revealFrom.current
-    if (!previous || !props.showAll) return
+    if (!previous || !showAll) return
     const index = firstNewTrack(previous, tracks)
     if (index === null) return
     revealFrom.current = null
     showRow(index, true)
-  }, [tracks, props.showAll, showRow])
+  }, [tracks, showAll, showRow])
 
-  const { onPickSegment, onPlaySegment } = props
   const loopTool = (): TimelineTool => {
     if (loopRange)
       return {
@@ -542,7 +532,7 @@ export function Timeline(props: TimelineProps) {
         hint: copy.stopLoop(loopRange.label),
         pressed: true,
         rank: 2,
-        onClick: () => props.onLoopRange(null),
+        onClick: () => desk.options.onLoopRange(null),
       }
     const toggle = playToggle(rulerRows, play, store.get)
     return {
@@ -552,7 +542,7 @@ export function Timeline(props: TimelineProps) {
       hint: toggle.title,
       pressed: toggle.pressed,
       rank: 2,
-      onClick: () => (range.get() && !toggle.pressed ? props.onLoopSelection() : onPlaySegment(toggle.next(), true)),
+      onClick: () => (range.get() && !toggle.pressed ? desk.loopSelection() : onPlaySegment(toggle.next(), true)),
     }
   }
   const zoomIn = () =>
@@ -570,14 +560,14 @@ export function Timeline(props: TimelineProps) {
       pressed: selecting,
       labeled: true,
       rank: 0,
-      onClick: () => props.onSelecting(!selecting),
+      onClick: () => setSelecting(!selecting),
     },
     ...(topRows.length || loopRange ? [loopTool()] : []),
     {
       id: 'show-all-tracks',
-      icon: props.showAll ? <ChevronsDownUp /> : <Layers />,
-      label: props.showAll ? copy.collapseOthers : copy.expandAll,
-      hint: props.showAll ? copy.collapseOthers : copy.expandAll,
+      icon: showAll ? <ChevronsDownUp /> : <Layers />,
+      label: showAll ? copy.collapseOthers : copy.expandAll,
+      hint: showAll ? copy.collapseOthers : copy.expandAll,
       rank: 5,
       onClick: toggleShowAll,
     },
@@ -615,13 +605,13 @@ export function Timeline(props: TimelineProps) {
   const shared = {
     store,
     play,
-    pickedKey: props.segmentKey,
+    pickedKey: desk.segmentKey,
     pixelsPerFrame,
     labelWidth,
     contentWidth,
     fps,
     visible,
-    onPick: onPickSegment,
+    onPick: pickSegment,
     onZoom: zoomToRange,
   }
   const rowProps = {
@@ -641,7 +631,7 @@ export function Timeline(props: TimelineProps) {
     loopKey: loopRange?.key ?? null,
     roots,
     onSelect: props.onSelect,
-    onSeek: props.onSeek,
+    onSeek: seek,
   }
   const rows = rowWindow(
     offsets,
@@ -657,7 +647,7 @@ export function Timeline(props: TimelineProps) {
         <TrackRow
           track={track}
           first={tracks[index - 1]?.label !== track.label}
-          height={trackHeight(tracks, index, props.showAll)}
+          height={trackHeight(tracks, index, showAll)}
           {...rowProps}
         />
       </div>
@@ -721,7 +711,7 @@ export function Timeline(props: TimelineProps) {
             {tracks.slice(0, leading).map((_, index) => trackAt(index))}
             {motionRows.length ? (
               <div className="absolute inset-x-0" style={{ top: offsets[leading] ?? 0 }}>
-                <MotionRows rows={motionRows} open={props.showAll} {...shared} />
+                <MotionRows rows={motionRows} open={showAll} {...shared} />
               </div>
             ) : null}
             {tracks.slice(leading).map((_, index) => trackAt(leading + index))}
@@ -731,7 +721,7 @@ export function Timeline(props: TimelineProps) {
               className="sticky left-0 w-max max-w-full px-3 py-3 text-muted-foreground text-xs"
               data-testid="timeline-empty"
             >
-              {scanning ? copy.scanning : props.showAll ? copy.noSequence : copy.noMedia}
+              {scanning ? copy.scanning : showAll ? copy.noSequence : copy.noMedia}
             </div>
           )}
           <RangeLayer {...rangeProps} handles={false} />
@@ -754,19 +744,13 @@ export function Timeline(props: TimelineProps) {
         total={total}
         fps={fps}
         width={Math.max(1, viewport.width - 16)}
-        onSeek={props.onSeek}
+        onSeek={seek}
         onScrubStart={props.onScrubStart}
         onScrubEnd={props.onScrubEnd}
         onPan={pan}
       />
       <TimelineTooltip />
-      <RulerMenu
-        rows={rulerRows}
-        play={play}
-        onSeek={props.onSeek}
-        onPlay={onPlaySegment}
-        onNote={props.onNoteSegment}
-      />
+      <RulerMenu rows={rulerRows} play={play} onSeek={seek} onPlay={onPlaySegment} onNote={props.onNoteSegment} />
       <ContextMenu
         open={clipMenu.menu !== null}
         onOpenChange={(open) => {

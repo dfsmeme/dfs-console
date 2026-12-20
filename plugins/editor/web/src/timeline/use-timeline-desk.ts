@@ -236,6 +236,7 @@ export function useTimelineDesk(options: DeskOptions) {
   ])
 
   return {
+    options,
     memoryKey,
     range,
     selecting,

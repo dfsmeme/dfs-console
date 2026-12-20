@@ -2,10 +2,6 @@ import type { Language, PickInfo, SourceLocation } from '@dfs/contracts'
 import { frameSeconds, timecode } from '../../shared/timecode.ts'
 import { instructionsAgentText } from '../agent-text/threads/instructions.ts'
 
-export function pickImageNote(language: Language) {
-  return instructionsAgentText[language].pick.image
-}
-
 function where(at: SourceLocation) {
   return `${at.file}:${at.line}:${at.column}`
 }
@@ -42,7 +38,6 @@ export function pickDetails(pick: PickInfo, imageNote: string | null, language: 
     const { x, y, width, height } = pick.box
     lines.push(text.box(Math.round(x), Math.round(y), Math.round(width), Math.round(height)))
   }
-  lines.push(text.source)
   if (imageNote) lines.push(imageNote)
   return lines
 }
@@ -56,6 +51,7 @@ export function pickPrompt(
 ) {
   const text = instructionsAgentText[language].pick
   const lines = pickDetails(pick, withImage ? text.image : null, language)
+  lines.push(text.source)
   if (context) lines.push('', text.context, context)
   lines.push('', text.request, request)
   return lines.join('\n')

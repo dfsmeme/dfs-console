@@ -11,17 +11,17 @@ import type { RemotionVariants } from './variants.ts'
 
 const say = () => agentCopy(stillsText)
 
-export const REMOTION_BATCH = 2
+const REMOTION_BATCH = 2
 
-export type StillImage = { data: Uint8Array; mimeType: 'image/jpeg' | 'image/png' }
+type StillImage = { data: Uint8Array; mimeType: 'image/jpeg' | 'image/png' }
 
 export type FrameShot =
   | { ok: true; image: StillImage; frame: number | null }
   | { ok: false; error: string; frame: number | null }
 
-export type EngineFrames = { ok: true; composition: string; frames: FrameShot[] } | { ok: false; error: string }
+type EngineFrames = { ok: true; composition: string; frames: FrameShot[] } | { ok: false; error: string }
 
-export interface FramesRequest {
+interface FramesRequest {
   seconds: readonly number[]
   composition: string | null
   maxSide: number
@@ -36,7 +36,7 @@ function round(value: number) {
   return Number(value.toFixed(3))
 }
 
-export async function remotionFrames(grabber: RemotionGrabber, request: FramesRequest): Promise<EngineFrames> {
+async function remotionFrames(grabber: RemotionGrabber, request: FramesRequest): Promise<EngineFrames> {
   const batches: number[][] = []
   for (let at = 0; at < request.seconds.length; at += REMOTION_BATCH)
     batches.push(request.seconds.slice(at, at + REMOTION_BATCH))
@@ -84,7 +84,7 @@ async function shotsOf(engineDir: string, seconds: readonly number[], request: F
   return one
 }
 
-export async function hyperframesFrames(engineDir: string, request: FramesRequest): Promise<EngineFrames> {
+async function hyperframesFrames(engineDir: string, request: FramesRequest): Promise<EngineFrames> {
   if (request.composition) return { ok: false, error: say().k4 }
   const root = hyperframesRoot(engineDir)
   const duration = root && root.durationInFrames > 0 ? root.durationInFrames / root.fps : null
@@ -102,16 +102,29 @@ export async function hyperframesFrames(engineDir: string, request: FramesReques
   return { ok: true, composition: heading, frames }
 }
 
+export async function engineFrames(
+  project: EngineProject,
+  root: string,
+  request: FramesRequest,
+  openRemotion: () => Promise<RemotionGrabber | string> | RemotionGrabber | string,
+): Promise<EngineFrames> {
+  switch (project.engine) {
+    case 'hyperframes':
+      return hyperframesFrames(path.join(root, project.dir), request)
+    case 'remotion': {
+      const grabber = await openRemotion()
+      return typeof grabber === 'string' ? { ok: false, error: grabber } : remotionFrames(grabber, request)
+    }
+  }
+}
+
 export function engineStills(variants: Pick<RemotionVariants, 'open'>) {
   return async (project: EngineProject, root: string, seconds: readonly number[], workDir: string): Promise<Stills> => {
     const request = { seconds, composition: null, maxSide: FRAME_LONG_SIDE, workDir }
-    let taken: EngineFrames
-    if (project.engine === 'hyperframes') taken = await hyperframesFrames(path.join(root, project.dir), request)
-    else {
+    const taken = await engineFrames(project, root, request, () => {
       const variant = variants.open(root, project)
-      if (typeof variant === 'string') return { ok: false, error: variant }
-      taken = await remotionFrames(variant.grabber, request)
-    }
+      return typeof variant === 'string' ? variant : variant.grabber
+    })
     if (!taken.ok) return taken
     const images: StillImage[] = []
     for (const frame of taken.frames) {

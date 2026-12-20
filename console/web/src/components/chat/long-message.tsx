@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react'
 import {
   createContext,
   type HTMLAttributes,
-  type UIEvent,
+  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -16,21 +16,22 @@ import {
   useState,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { COLLAPSED_LINES, clippedHeight, messageLength } from '@/lib/long-message'
+import { COLLAPSED_LINES, clippedHeight } from '@/lib/long-message'
 import { threadTimelineCopy } from '../../copy/components/chat/thread-timeline'
 import { useCopy } from '../../lib/language'
 import { Markdown } from './markdown'
 
-export const TimelineScrollContext = createContext<ChatScrollController | null>(null)
+export const TimelineScrollContext = createContext<RefObject<ChatScrollController> | null>(null)
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 export function MessageTime({ at }: { at: number | undefined }) {
   if (at === undefined) return null
+  const date = new Date(at)
   return (
     <time
-      dateTime={new Date(at).toISOString()}
-      title={new Date(at).toLocaleString()}
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
       className="font-normal text-muted-foreground text-xs tabular-nums"
     >
       {clock.format(at)}
@@ -69,17 +70,19 @@ export const REVEAL_ON_HOVER =
   'opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100'
 
 export function LongUserMessage({
+  length,
   text,
   at,
   className,
   ...menu
 }: {
+  length: number
   text: string
   at: number | undefined
   className?: string
 } & HTMLAttributes<HTMLDivElement>) {
   const copy = useCopy(threadTimelineCopy)
-  const scroll = useContext(TimelineScrollContext)
+  const scrollRef = useContext(TimelineScrollContext)
   const [open, setOpen] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const bodyId = useId()
@@ -87,22 +90,26 @@ export function LongUserMessage({
   const bodyRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (!body) return
-    if (open) {
-      body.style.maxHeight = ''
-      return
-    }
+    if (open || !body) return
+    let frame = 0
     const clip = () => {
-      body.style.maxHeight = ''
+      frame = 0
       body.style.maxHeight = `${clippedHeight(body, COLLAPSED_LINES)}px`
     }
     clip()
-    const observer = new ResizeObserver(() => requestAnimationFrame(clip))
-    observer.observe(body.parentElement ?? body)
-    return () => observer.disconnect()
+    const observer = new ResizeObserver(() => {
+      frame ||= requestAnimationFrame(clip)
+    })
+    observer.observe(body.firstElementChild ?? body)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      body.style.maxHeight = ''
+    }
   }, [open])
 
   const toggle = () => {
+    const scroll = scrollRef?.current
     const viewport = scroll?.viewportRef.current
     const anchor = open ? toggleRef.current : bodyRef.current
     if (scroll) scroll.atBottomRef.current = false
@@ -113,7 +120,7 @@ export function LongUserMessage({
     const before = anchor.getBoundingClientRect().top
     flushSync(() => setOpen(!open))
     viewport.scrollTop += anchor.getBoundingClientRect().top - before
-    requestAnimationFrame(() => scroll?.onScroll({} as UIEvent<HTMLDivElement>))
+    requestAnimationFrame(() => scroll?.onScroll())
   }
 
   return (
@@ -146,7 +153,7 @@ export function LongUserMessage({
           className="text-muted-foreground"
         >
           {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-          {open ? copy.hideAll : copy.showAll(messageLength(text))}
+          {open ? copy.hideAll : copy.showAll(length)}
         </Button>
       </div>
     </div>

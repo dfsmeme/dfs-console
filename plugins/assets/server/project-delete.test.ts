@@ -69,7 +69,7 @@ async function upload(name: string, content: string, projectId: string | null) {
   return id
 }
 
-function run(action: ProjectDeleteRequest['action']) {
+function run(action: ProjectDeleteRequest['action'], inside = false, prepareOnly = false) {
   return assetsProjectDelete(
     {
       library: env.library,
@@ -78,14 +78,24 @@ function run(action: ProjectDeleteRequest['action']) {
       names,
       uploads,
       importing: () => job,
+      containsSource: async () => inside,
       collecting: () => collecting,
       uses,
     },
-    { projectId: DOOMED as ProjectDeleteRequest['projectId'], action },
+    { projectId: DOOMED as ProjectDeleteRequest['projectId'], action, prepareOnly },
   )
 }
 
 describe('删除项目时素材这边', () => {
+  it('包含原位置来源时检查和执行都拒绝删除', async () => {
+    const id = await upload('保留.mov', 'keep', DOOMED)
+    const refs = [{ assetId: id, path: 'references/保留.mov' }]
+    env.library.replaceRefs(DOOMED, refs)
+    expect((await run('apply', false, true)).blocked).toBeNull()
+    for (const action of ['check', 'apply'] as const) expect((await run(action, true)).blocked).toContain('原位置')
+    expect(env.library.refsOfProject(DOOMED)).toEqual(refs)
+    expect(env.library.get(id)).toBeDefined()
+  })
   it('列出只给这个项目用的素材几个多大，别的项目还在用的写进留着、能看被谁用着', async () => {
     const solo = await upload('solo.mov', 'aaaaa', DOOMED)
     const shared = await upload('shared.mov', 'bbbbbbb', DOOMED)

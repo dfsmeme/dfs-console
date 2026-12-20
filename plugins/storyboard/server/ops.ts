@@ -18,7 +18,7 @@ import {
   storyboardIssues,
   takeStillFits,
 } from '@dfs/contracts'
-import { sameJsonValue } from '../shared/json.ts'
+import { sameJsonValue } from '@dfs/plugin-server/records'
 import { opsCopy } from './copy/ops.ts'
 import type { PanelVersion } from './db.ts'
 import {

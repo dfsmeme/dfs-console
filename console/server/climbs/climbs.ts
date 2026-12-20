@@ -915,7 +915,7 @@ export class Climbs {
   }
 
   #lastReply(threadId: string) {
-    const outcome = this.#conversations.store.turnOutcomes(threadId).at(-1)
+    const outcome = this.#conversations.store.lastOutcome(threadId)
     return outcome ? this.#conversations.store.turnReply(threadId, outcome.turnId) : null
   }
 

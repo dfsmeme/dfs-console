@@ -1,5 +1,8 @@
+import { lstatSync, realpathSync } from 'node:fs'
+import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { openPluginDatabase } from '@dfs/plugin-server/database'
+import { fingerprint, identity } from './open-file.ts'
 
 export type Database = DatabaseSync
 
@@ -28,6 +31,29 @@ CREATE TABLE IF NOT EXISTS assets (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assets_by_time ON assets (uploaded_at);
+CREATE TABLE IF NOT EXISTS linked_sources (
+  id TEXT PRIMARY KEY,
+  root TEXT NOT NULL,
+  identity TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  offline INTEGER NOT NULL DEFAULT 0,
+  warning TEXT,
+  added INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS source_projects (
+  source TEXT NOT NULL REFERENCES linked_sources(id) ON DELETE CASCADE,
+  folder TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  PRIMARY KEY (source, folder, project_id)
+);
+CREATE TABLE IF NOT EXISTS asset_locations (
+  asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  root TEXT NOT NULL,
+  path TEXT NOT NULL,
+  PRIMARY KEY (asset_id, source, path)
+);
+CREATE INDEX IF NOT EXISTS asset_locations_by_source ON asset_locations(source, path);
 CREATE TABLE IF NOT EXISTS asset_projects (
   asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
   project_id TEXT NOT NULL,
@@ -43,6 +69,28 @@ CREATE TABLE IF NOT EXISTS asset_refs (
   PRIMARY KEY (asset_id, project_id, path)
 );
 CREATE INDEX IF NOT EXISTS asset_refs_by_project ON asset_refs (project_id);
+CREATE TABLE IF NOT EXISTS offline_links (
+  project_id TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  grant_key TEXT NOT NULL,
+  PRIMARY KEY (project_id, ref)
+);
+CREATE TABLE IF NOT EXISTS offline_pins (
+  project_id TEXT NOT NULL,
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE RESTRICT,
+  PRIMARY KEY (project_id, asset_id)
+);
+CREATE INDEX IF NOT EXISTS offline_pins_by_asset ON offline_pins(asset_id);
+CREATE TABLE IF NOT EXISTS offline_cache (
+  asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+  stamp TEXT NOT NULL,
+  origin TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS offline_jobs (
+  project_id TEXT PRIMARY KEY,
+  job TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS asset_renders (
   asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
   project_id TEXT NOT NULL,
@@ -118,6 +166,17 @@ CREATE INDEX IF NOT EXISTS asset_origins_by_origin ON asset_origins (machine, or
 `
 
 const ADDED_COLUMNS = [
+  { table: 'assets', column: 'preservation', type: "TEXT NOT NULL DEFAULT 'managed'" },
+  { table: 'asset_locations', column: 'fingerprint', type: 'TEXT' },
+  { table: 'asset_locations', column: 'state', type: 'TEXT' },
+  { table: 'asset_locations', column: 'candidate', type: 'TEXT' },
+  { table: 'asset_locations', column: 'candidate_identity', type: 'TEXT' },
+  { table: 'asset_locations', column: 'root_identity', type: 'TEXT' },
+  { table: 'asset_locations', column: 'directories', type: 'TEXT' },
+  { table: 'asset_refs', column: 'copy_file', type: 'TEXT' },
+  { table: 'asset_refs', column: 'copy_stamp', type: 'TEXT' },
+  { table: 'asset_projects', column: 'from_source', type: 'INTEGER NOT NULL DEFAULT 0' },
+  { table: 'asset_projects', column: 'available_only', type: 'INTEGER NOT NULL DEFAULT 0' },
   { table: 'assets', column: 'folder_path', type: 'TEXT' },
   { table: 'uploads', column: 'folder_path', type: 'TEXT' },
   { table: 'uploads', column: 'batch_id', type: 'TEXT' },
@@ -137,13 +196,64 @@ function addMissingColumns(db: Database) {
   }
 }
 
+export type HistoricalLocation = {
+  source: string
+  root: string
+  path: string
+  asset_id: string
+  fingerprint: string | null
+  root_identity: string | null
+}
+
+export function recoverLocation(db: Database) {
+  const update = db.prepare(
+    `UPDATE asset_locations SET root_identity=? WHERE source=? AND root=? AND path=? AND asset_id=?
+     AND fingerprint IS ? AND root_identity IS NULL AND state IS NOT NULL`,
+  )
+  return (row: HistoricalLocation, key: string) =>
+    update.run(key, row.source, row.root, row.path, row.asset_id, row.fingerprint)
+}
+
+function recoverRoots(db: Database) {
+  db.exec(`UPDATE asset_locations SET root_identity=(SELECT identity FROM linked_sources WHERE id=source AND root=asset_locations.root)
+    WHERE state IS NOT NULL AND root_identity IS NULL`)
+  const recover = recoverLocation(db)
+  const rows = db
+    .prepare(
+      `SELECT root,source,path,asset_id,fingerprint,root_identity FROM asset_locations
+       WHERE state IS NOT NULL AND (root_identity IS NULL OR directories IS NULL)
+       GROUP BY root,path,fingerprint HAVING count(*)=1 AND root_identity IS NULL`,
+    )
+    .all() as HistoricalLocation[]
+  for (const row of rows) {
+    const root = row.root
+    try {
+      const file = path.join(root, row.path.split('/').slice(1).join('/'))
+      if (realpathSync(file) !== file) continue
+      const info = lstatSync(file, { bigint: true })
+      if (!info.isFile() || fingerprint(info) !== row.fingerprint) continue
+      const dir = lstatSync(root, { bigint: true })
+      recover(row, identity(dir))
+    } catch {}
+  }
+}
+
 export function openDatabase(file: string): Database {
   const db = openPluginDatabase(file, 'assets', (db) => {
+    const migrateLocations = !db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='asset_locations'")
+      .get()
     db.exec(SCHEMA)
     addMissingColumns(db)
+    db.exec('CREATE INDEX IF NOT EXISTS asset_refs_by_copy ON asset_refs (copy_file) WHERE copy_file IS NOT NULL')
+    if (migrateLocations)
+      db.exec(`INSERT INTO asset_locations (asset_id, source, root, path)
+      SELECT id, 'device', '', COALESCE(folder_path, name) FROM assets`)
     db.exec('CREATE INDEX IF NOT EXISTS uploads_by_batch ON uploads (batch_id, ordinal)')
   })
   db.exec('PRAGMA foreign_keys = ON')
+  if (db.prepare('SELECT 1 FROM asset_locations WHERE state IS NOT NULL AND root_identity IS NULL LIMIT 1').get())
+    transaction(db, () => recoverRoots(db))
   return db
 }
 

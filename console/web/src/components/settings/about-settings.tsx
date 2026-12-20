@@ -47,7 +47,7 @@ export function AboutSettingsPanel() {
             <SettingsRow
               title={copy.version}
               control={
-                <span className="font-mono text-sm" data-about-version>
+                <span className="wrap-anywhere font-mono text-sm" data-about-version>
                   {file?.version ?? '…'}
                 </span>
               }

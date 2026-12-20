@@ -1,21 +1,14 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { localized, parsePluginManifest } from '@dfs/contracts'
+import { readFileSync } from 'node:fs'
+import { localized } from '@dfs/contracts'
+import { readAgentGuide, sectionsOf, toolListing } from '@dfs/plugin-server/test-agent'
 import { describe, expect, it } from 'vitest'
-import { STAGES } from '../shared/api.ts'
+import { PLUGIN_API_VERSION, STAGES } from '../shared/api.ts'
 import { verbatim } from './climb-plan.ts'
 import { toolsFor } from './mcp.ts'
 import { baseline, mainChanged, mainUsage, mcpInstructions, noMain, noStyle } from './mcp-guide.ts'
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const parsed = parsePluginManifest(JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8')))
-const manifest = parsed.ok ? parsed.manifest : null
-const guide = (manifest?.agentGuide ?? []).map((part) => readFileSync(path.join(root, part.file), 'utf8')).join('\n\n')
-const skillsDir = path.join(root, manifest?.skills ?? 'skills')
-const skills = Object.fromEntries(
-  readdirSync(skillsDir).map((name) => [name, readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8')]),
-)
+const { apiVersion, manifest, guide, skills } = readAgentGuide(import.meta.url)
+
 const titles: Record<string, string> = {
   拆分镜: 'storyboard-rough',
   分镜爬坡: 'storyboard-climb',
@@ -25,24 +18,31 @@ const elsewhere: Record<string, string> = {
   样片爬坡: 'video-climb',
 }
 
-const notes = readFileSync(path.join(root, 'agent/notes.md'), 'utf8')
+const notes = readFileSync(new URL('../agent/notes.md', import.meta.url), 'utf8')
 
-function sectionsOf(text: string) {
-  return [...text.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]?.trim())
-}
+it('清单里的接口版本和代码里的一致', () => {
+  expect(apiVersion).toBe(PLUGIN_API_VERSION)
+})
+
+it('中英文工具的参数约束相同，说明不同，英文说明和参数中没有中文', () => {
+  const zh = toolListing('zh', toolsFor, mcpInstructions)
+  const en = toolListing('en', toolsFor, mcpInstructions)
+  expect(en.schema).toEqual(zh.schema)
+  expect(en.texts).not.toEqual(zh.texts)
+  expect([...en.texts, en.instructions].filter((text) => /[㐀-鿿　-〿！-｠]/.test(text))).toEqual([])
+})
 
 describe('分镜给助手的流程和目录、skill', () => {
   it('流程和目录短，含分镜数据模型，每一步在清单的环节上标 skill、爬坡点名 skill；不是必须的顺序', () => {
-    expect(parsed.ok).toBe(true)
     expect([...guide].length).toBeLessThan(1600)
     expect(guide).toContain('## 分镜数据模型')
     expect(guide).toContain('第 4 个分镜')
-    const declared = (manifest?.stages ?? []).map((stage) => stage.skill)
+    const declared = manifest.stages.map((stage) => stage.skill)
     expect(declared).toEqual(['storyboard-rough'])
     for (const name of declared) expect(skills).toHaveProperty(name as string)
     expect(guide).toContain('storyboard-climb')
     expect(guide).toContain('不是必须的顺序')
-    expect(manifest?.agentGuide.filter((part) => part.flow).map((part) => part.file)).toEqual(['agent/flow.md'])
+    expect(manifest.agentGuide.filter((part) => part.flow).map((part) => part.file)).toEqual(['agent/flow.md'])
   })
 
   it('每个 skill 开头写 name（和目录名一样）和什么时候用', () => {
@@ -73,7 +73,7 @@ describe('分镜给助手的流程和目录、skill', () => {
   })
 
   it('读主风格时点名的环节就是清单里声明的，名字对得上', () => {
-    const declared = new Map((manifest?.stages ?? []).map((stage) => [stage.id, localized(stage.name, 'zh')]))
+    const declared = new Map(manifest.stages.map((stage) => [stage.id, localized(stage.name, 'zh')]))
     expect([...declared.keys()]).toEqual(Object.values(STAGES))
     for (const [id, name] of declared) expect(notes).toContain(`${name} ${id}`)
     expect(skills['storyboard-rough']).toContain(`「${declared.get(STAGES.rough)}」（${STAGES.rough}）`)

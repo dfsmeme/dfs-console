@@ -1,4 +1,5 @@
 import { copyOf, type RemoteRendersReply, type RemoteRendersRequest } from '@dfs/contracts'
+import { pluginIssueText, remotePluginsCopy } from '../../shared/copy/remote-plugins.ts'
 import { remoteCopy } from '../copy/remote.ts'
 import { parseRemoteProjectId } from './bridge.ts'
 import type { RemoteGrantee } from './grantee.ts'
@@ -28,13 +29,21 @@ export class RemoteRendersPage {
 
   machineOf(id: string) {
     const project = this.#project(id)
-    if (!project?.scopes.includes('render') || project.limited) return null
+    if (
+      !project?.scopes.includes('render') ||
+      project.limited ||
+      project.pluginIssues?.some((item) => item.plugin === 'editor')
+    )
+      return null
     if (project.status !== 'online' && project.status !== 'offline') return null
     return project.peerName
   }
 
   async call(id: string, input: RemoteRendersRequest): Promise<RemoteRendersReply> {
     const project = this.#project(id)
+    const issue = project?.pluginIssues?.find((item) => item.plugin === 'editor')
+    if (issue && project?.scopes.includes('render'))
+      return { ok: false, code: 'plugin-version', error: pluginIssueText(copyOf(remotePluginsCopy), [issue], true) }
     if (!project || this.machineOf(id) === null) return { ok: false, code: 'no-render', error: say().rendersOff }
     const args: Record<string, unknown> = { action: input.action }
     if (input.request !== undefined) args.request = input.request

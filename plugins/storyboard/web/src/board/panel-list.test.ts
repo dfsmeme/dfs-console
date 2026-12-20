@@ -58,8 +58,8 @@ const cells: Cells = {
   editing: null,
   disabled: false,
   start: () => undefined,
-  stop: () => undefined,
-  save: async () => null,
+  discard: () => undefined,
+  save: () => undefined,
 }
 
 function table(
@@ -112,7 +112,6 @@ describe('分镜表选中只是高亮', () => {
     ['单选一条', ['p1']],
     ['单选另一条', ['p2']],
     ['加选几条', ['p1', 'p3']],
-    ['框选或连续选中一段', ['p1', 'p2', 'p3']],
     ['表头全选', ['p1', 'p2', 'p3']],
     ['勾上一条、焦点在另一条', ['p1'], 'p2'],
   ])('%s时各行的排版和没选时一样', (_, selected, focused?: string) => {

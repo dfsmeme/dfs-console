@@ -1,23 +1,24 @@
-import type { Dirent, Stats } from 'node:fs'
-import { lstat, readdir, stat } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
+import { lstat, readdir, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { copyOf, hostPlatform, isInsideHostPath, ProjectId } from '@dfs/contracts'
 import type { ImportEstimate, ImportJob, ImportSkip, StartImportResponse } from '../shared/api.ts'
+import { scanCopy } from '../shared/copy/scan.ts'
+import { ignoredEntry } from '../shared/media.ts'
 import { importerCopy } from './copy/importer.ts'
 import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
 import type { Ingest } from './ingest.ts'
 import type { KnownFiles } from './known-files.ts'
-import { openFile } from './open-file.ts'
-import { extensionOf, ffprobe, isMediaExtension, type Prober } from './probe.ts'
+import { FileProblem, openProjectFile } from './open-file.ts'
+import { extensionOf, ffprobe, IMAGE_EXTENSIONS, isMediaExtension, type Prober } from './probe.ts'
 import type { StorageGate } from './storage.ts'
-import { readableMedia, takeFileWhenWritable } from './take-file.ts'
+import { takeFileWhenWritable } from './take-file.ts'
 import { describeWriteError } from './uploads.ts'
 
 export const IMPORT_SCAN_LIMIT = 20_000
 export const ESTIMATE_ENTRY_LIMIT = 20_000
 export const LARGE_IMPORT = { files: 200, bytes: 50 * 1024 ** 3 }
-export const IMPORT_RUNNING = (): string => copyOf(importerCopy).importRunning
 const PUBLISH_INTERVAL_MS = 250
 
 export interface ImportCandidate {
@@ -27,15 +28,17 @@ export interface ImportCandidate {
 }
 
 export interface ScanResult {
+  more: boolean
   files: ImportCandidate[]
   skipped: ImportSkip[]
 }
 
-function errorText(error: unknown) {
+export function errorText(error: unknown) {
   const code = (error as NodeJS.ErrnoException).code
-  if (code === 'EACCES' || code === 'EPERM') return copyOf(importerCopy).noPermission
-  if (code === 'ENOENT') return copyOf(importerCopy).fileMissing
+  if (code === 'unreadable' || code === 'EACCES' || code === 'EPERM') return copyOf(importerCopy).noPermission
+  if (code === 'missing' || code === 'ENOENT') return copyOf(importerCopy).fileMissing
   if (code === 'EISDIR') return copyOf(importerCopy).isDir
+  if (code === 'link' || code === 'outside') return copyOf(importerCopy).symlinkSkipped
   return code ?? (error as Error).message
 }
 
@@ -44,21 +47,35 @@ export function pathFromImportedDir(dir: string, rel: string) {
   return name ? `${name}/${rel}` : rel
 }
 
-export async function scanDirectory(root: string, limit = IMPORT_SCAN_LIMIT): Promise<ScanResult> {
+export async function scanDirectory(
+  root: string,
+  limit = IMPORT_SCAN_LIMIT,
+  entryLimit = Number.POSITIVE_INFINITY,
+  signal?: AbortSignal,
+  filter?: { include: (rel: string) => boolean; directory: (rel: string) => void; descend: (rel: string) => boolean },
+): Promise<ScanResult> {
+  let more = false
+  let visited = 0
   const files: ImportCandidate[] = []
   const skipped: ImportSkip[] = []
   const walk = async (rel: string) => {
     let names: string[]
     try {
+      if (filter && (await realpath(path.join(root, rel))) !== path.join(root, rel)) throw new FileProblem('link')
+      filter?.directory(rel)
       names = (await readdir(path.join(root, rel))).sort((a, b) => a.localeCompare(b))
     } catch (error) {
       skipped.push({ path: rel || '.', kind: 'problem', reason: copyOf(importerCopy).dirReadFailed(errorText(error)) })
       return
     }
     for (const name of names) {
-      if (files.length >= limit) return
-      if (name.startsWith('.')) continue
+      if (signal?.aborted || more) return
+      if (files.length >= limit || ++visited > entryLimit) {
+        more = true
+        return
+      }
       const childRel = rel ? `${rel}/${name}` : name
+      if (filter && !filter.include(childRel)) continue
       const full = path.join(root, childRel)
       let info: Stats
       try {
@@ -68,12 +85,16 @@ export async function scanDirectory(root: string, limit = IMPORT_SCAN_LIMIT): Pr
         continue
       }
       if (info.isSymbolicLink()) {
-        skipped.push({ path: childRel, kind: 'problem', reason: copyOf(importerCopy).symlinkSkipped })
+        skipped.push({ path: childRel, kind: 'ignored', reason: copyOf(importerCopy).symlinkSkipped })
+        continue
+      }
+      const ignored = ignoredEntry(name, info.isDirectory())
+      if (ignored) {
+        skipped.push({ path: childRel, kind: 'ignored', reason: copyOf(scanCopy)[ignored] })
         continue
       }
       if (info.isDirectory()) {
-        if (name === 'node_modules') continue
-        await walk(childRel)
+        if (!filter || filter.descend(childRel)) await walk(childRel)
         continue
       }
       if (!info.isFile()) continue
@@ -90,41 +111,12 @@ export async function scanDirectory(root: string, limit = IMPORT_SCAN_LIMIT): Pr
     }
   }
   await walk('')
-  return { files, skipped }
+  return { files, skipped, more }
 }
 
 export async function estimateImport(root: string, entryLimit = ESTIMATE_ENTRY_LIMIT): Promise<ImportEstimate> {
-  const estimate: ImportEstimate = { dir: root, files: 0, bytes: 0, more: false }
-  let visited = 0
-  const stack = [root]
-  while (stack.length) {
-    const dir = stack.pop() as string
-    let entries: Dirent[]
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      if (++visited > entryLimit || estimate.files >= IMPORT_SCAN_LIMIT) {
-        estimate.more = true
-        return estimate
-      }
-      if (entry.name.startsWith('.')) continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules') stack.push(full)
-        continue
-      }
-      if (!entry.isFile() || !isMediaExtension(extensionOf(entry.name))) continue
-      estimate.files += 1
-      estimate.bytes += await stat(full).then(
-        (info) => Number(info.size),
-        () => 0,
-      )
-    }
-  }
-  return estimate
+  const { files, more } = await scanDirectory(root, IMPORT_SCAN_LIMIT, entryLimit)
+  return { dir: root, files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0), more }
 }
 
 export function isLargeImport(estimate: ImportEstimate, limits = LARGE_IMPORT) {
@@ -144,6 +136,7 @@ export interface ImporterOptions {
 
 export interface StartImportOptions {
   confirmed?: boolean
+  selected?: string[]
 }
 
 export class Importer {
@@ -151,8 +144,7 @@ export class Importer {
   readonly #probe: Prober
   readonly #now: () => number
   #job: ImportJob | null = null
-  #running: Promise<void> | null = null
-  #cancel: AbortController | null = null
+  #running: { controller: AbortController; done: Promise<void>; background: boolean } | null = null
   #lastPublish = 0
   #timer: NodeJS.Timeout | null = null
 
@@ -171,7 +163,7 @@ export class Importer {
   }
 
   whenIdle() {
-    return this.#running ?? Promise.resolve()
+    return this.#running?.done ?? Promise.resolve()
   }
 
   #publishNow() {
@@ -189,10 +181,13 @@ export class Importer {
   }
 
   async start(dir: string, projectId: string | null, options: StartImportOptions = {}): Promise<StartImportResponse> {
-    if (this.#running) return { ok: false, error: IMPORT_RUNNING() }
+    if (this.#running) return { ok: false, error: copyOf(importerCopy).importRunning }
     if (!path.isAbsolute(dir)) return { ok: false, error: copyOf(importerCopy).needAbsolute }
-    const root = path.resolve(dir)
-    const storageRoot = path.resolve(this.#options.gate.root)
+    let root = path.resolve(dir)
+    const storageRoot = await realpath(this.#options.gate.root).catch(() => path.resolve(this.#options.gate.root))
+    if ((await lstat(root).catch(() => null))?.isSymbolicLink())
+      return { ok: false, error: copyOf(importerCopy).symlinkSkipped }
+    root = await realpath(root).catch(() => root)
     if (isInsideHostPath(root, storageRoot, hostPlatform())) {
       return { ok: false, error: copyOf(importerCopy).cantImportStorage }
     }
@@ -200,19 +195,29 @@ export class Importer {
       return { ok: false, error: copyOf(importerCopy).containsStorage(storageRoot) }
     }
     try {
-      if (!(await stat(root)).isDirectory()) return { ok: false, error: copyOf(importerCopy).notDir(root) }
+      if (!(await lstat(root)).isDirectory()) return { ok: false, error: copyOf(importerCopy).notDir(root) }
     } catch (error) {
       return { ok: false, error: copyOf(importerCopy).dirOpenFailed(errorText(error), root) }
     }
-    if (!options.confirmed) {
-      const estimate = await estimateImport(root)
-      if (this.#running) return { ok: false, error: IMPORT_RUNNING() }
-      if (isLargeImport(estimate, this.#options.large)) {
-        return { ok: false, error: copyOf(importerCopy).largeDir, large: estimate }
-      }
+    const estimate = options.confirmed ? null : await estimateImport(root)
+    if (this.#running) return { ok: false, error: copyOf(importerCopy).importRunning }
+    if (estimate && isLargeImport(estimate, this.#options.large)) {
+      return { ok: false, error: copyOf(importerCopy).largeDir, large: estimate }
     }
     const project = projectId && ProjectId.safeParse(projectId).success ? projectId : null
-    this.#job = {
+    return this.startWork(root, project, undefined, (job, signal) => this.#run(job, signal, options.selected))
+  }
+
+  startWork(
+    root: string,
+    project: string | null,
+    operation: ImportJob['operation'],
+    run: (job: ImportJob, signal: AbortSignal) => Promise<void>,
+    background = false,
+  ): StartImportResponse {
+    if (this.running) return { ok: false, error: copyOf(importerCopy).importRunning }
+    const job: ImportJob = {
+      operation,
       id: randomId('imp'),
       dir: root,
       projectId: project,
@@ -230,32 +235,34 @@ export class Importer {
       endedAt: null,
       seen: false,
     }
-    this.#cancel = new AbortController()
-    this.#publishNow()
-    this.#running = this.#run(this.#job, this.#cancel.signal)
+    const controller = new AbortController()
+    const done = run(job, controller.signal)
       .catch((error: unknown) => {
-        if (!this.#job) return
-        this.#job.state = 'failed'
-        this.#job.error = describeWriteError(error)
+        job.state = controller.signal.aborted ? 'cancelled' : 'failed'
+        if (!controller.signal.aborted) job.error = describeWriteError(error)
       })
       .finally(() => {
-        if (this.#job) {
-          this.#job.endedAt = this.#now()
-          this.#job.current = null
-        }
+        job.endedAt = this.#now()
+        job.current = null
         this.#running = null
-        this.#cancel = null
-        this.#publishNow()
+        if (!background) this.#publishNow()
       })
-    return { ok: true, job: this.job as ImportJob }
+    if (!background) this.#job = job
+    this.#running = { controller, done, background }
+    if (!background) this.#publishNow()
+    return { ok: true, job: structuredClone(job) }
+  }
+
+  progress() {
+    if (!this.#running?.background) this.#publishSoon()
   }
 
   cancel() {
-    this.#cancel?.abort()
+    this.#running?.controller.abort()
   }
 
   markSeen(id: string) {
-    if (this.#running || this.#job?.id !== id) return false
+    if ((this.#running && !this.#running.background) || this.#job?.id !== id) return false
     if (!this.#job.seen) {
       this.#job.seen = true
       this.#publishNow()
@@ -263,24 +270,32 @@ export class Importer {
     return true
   }
 
-  async #importOne(job: ImportJob, candidate: ImportCandidate, signal: AbortSignal) {
-    if (!(await readableMedia(candidate.file, this.#probe))) {
-      job.skipped.push({ path: candidate.rel, kind: 'problem', reason: copyOf(importerCopy).probeFailed })
-      return
-    }
+  async #importOne(job: ImportJob, candidate: ImportCandidate, signal: AbortSignal, availableOnly: boolean) {
     const start = job.bytesDone
+    const resize = (size: number) => {
+      job.bytesTotal += size - candidate.size
+      candidate.size = size
+    }
     try {
       const result = await takeFileWhenWritable(
         this.#options,
         {
-          open: () => openFile(candidate.file),
+          open: () => openProjectFile(job.dir, candidate.rel),
+          validate: async (temp) => {
+            if (!IMAGE_EXTENSIONS.includes(extensionOf(candidate.file)) && !(await this.#probe(temp)))
+              throw new FileProblem('notMedia')
+          },
+          sourceRoot: job.dir,
+          availableOnly,
+          folderPath: pathFromImportedDir(job.dir, candidate.rel),
           name: path.basename(candidate.file),
-          size: candidate.size,
           projectId: job.projectId,
           relativePath: pathFromImportedDir(job.dir, candidate.rel),
           label: copyOf(storageCopy).import,
           onBytes: (count) => {
             job.bytesDone += count
+            const copied = job.bytesDone - start
+            if (copied > candidate.size) resize(copied)
             this.#publishSoon()
           },
         },
@@ -295,6 +310,7 @@ export class Importer {
           },
         },
       )
+      resize(result.record.size)
       if (result.duplicate) {
         if (job.projectId) job.linked.push({ id: result.record.id, name: result.record.name, path: candidate.rel })
         job.skipped.push({
@@ -304,18 +320,29 @@ export class Importer {
         })
       } else job.imported.push({ id: result.record.id, name: result.record.name })
     } catch (error) {
-      if (signal.aborted) return
+      if (signal.aborted) return false
       if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error
       job.skipped.push({
         path: candidate.rel,
         kind: 'problem',
-        reason: copyOf(importerCopy).readFailed(errorText(error)),
+        reason:
+          error instanceof FileProblem && error.code === 'notMedia'
+            ? copyOf(importerCopy).probeFailed
+            : copyOf(importerCopy).readFailed(errorText(error)),
       })
     }
+    return true
   }
 
-  async #run(job: ImportJob, signal: AbortSignal) {
-    const scanned = await scanDirectory(job.dir)
+  async #run(job: ImportJob, signal: AbortSignal, selected?: string[]) {
+    const scanned = await scanDirectory(job.dir, IMPORT_SCAN_LIMIT, Number.POSITIVE_INFINITY, signal)
+    if (scanned.more) throw new Error(copyOf(scanCopy).limit)
+    if (selected) {
+      const wanted = new Set(selected)
+      scanned.files = scanned.files.filter((file) => wanted.delete(file.rel))
+      for (const missing of wanted)
+        scanned.skipped.push({ path: missing, kind: 'problem', reason: copyOf(importerCopy).fileMissing })
+    }
     job.skipped.push(...scanned.skipped)
     job.found = scanned.files.length
     job.bytesTotal = scanned.files.reduce((sum, file) => sum + file.size, 0)
@@ -326,8 +353,11 @@ export class Importer {
       job.current = candidate.rel
       this.#publishSoon()
       const before = job.bytesDone
-      await this.#importOne(job, candidate, signal)
-      if (!signal.aborted) job.bytesDone = before + candidate.size
+      if (!(await this.#importOne(job, candidate, signal, selected !== undefined))) {
+        job.bytesDone = before
+        break
+      }
+      job.bytesDone = before + candidate.size
       job.processed += 1
       this.#publishSoon()
     }

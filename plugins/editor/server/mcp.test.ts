@@ -1,9 +1,9 @@
-import { createServer, type Server } from 'node:http'
+import { createServer } from 'node:http'
 import type { AddProjectAssetRequest, AddProjectAssetResponse, AssetPlace } from '@dfs/contracts'
 import { getRequestListener } from '@hono/node-server'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import type { RendersState } from '../shared/renders.ts'
 import type { GrabArgs, Grabbed } from './agent-frames.ts'
 import { CheckManager } from './checks/manager.ts'
@@ -15,6 +15,7 @@ import {
   callAssetTool,
   createMcpHandler,
   describeAddedAsset,
+  type EngineTools,
   type GrabTools,
   instructionsFor,
   parseAddAssetArguments,
@@ -54,39 +55,45 @@ class FakeTools implements GrabTools {
   }
 }
 
-let tools: FakeTools
-let server: Server
-let origin: string
-let client: Client
-
-beforeEach(async () => {
-  tools = new FakeTools()
-  server = createServer(getRequestListener(createMcpHandler({ frames: tools })))
-  origin = await new Promise<string>((resolve) =>
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address()
-      if (address && typeof address === 'object') resolve(`http://127.0.0.1:${address.port}`)
-    }),
-  )
-  client = new Client({ name: 'test', version: '1.0.0' })
+async function connect(engines: EngineTools, thread?: string) {
+  const server = createServer(getRequestListener(createMcpHandler(engines)))
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  onTestFinished(async () => {
+    await client.close()
+    server.closeAllConnections()
+    await new Promise((resolve) => server.close(resolve))
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('MCP server has no port')
+  const url = new URL(`http://127.0.0.1:${address.port}/mcp`)
   await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-      requestInit: { headers: { 'x-dfs-thread-id': 'thr_a' } },
-    }),
+    new StreamableHTTPClientTransport(
+      url,
+      thread ? { requestInit: { headers: { 'x-dfs-thread-id': thread } } } : undefined,
+    ),
   )
-})
-
-afterEach(async () => {
-  await client.close()
-  server.closeAllConnections()
-  await new Promise((resolve) => server.close(resolve))
-})
+  return { client, url }
+}
 
 function texts(content: unknown) {
   return (content as { type: string; text?: string }[]).filter((part) => part.type === 'text').map((part) => part.text)
 }
 
 describe('给助手的工具（MCP）', () => {
+  let tools: FakeTools
+  let client: Client
+  let url: URL
+  beforeEach(async () => {
+    tools = new FakeTools()
+    const connection = await connect({ frames: tools }, 'thr_a')
+    client = connection.client
+    url = connection.url
+  })
+
   it('截帧只有 grab_frames 一个只读工具，总说明不以 Remotion 为默认', async () => {
     const { tools: listed } = await client.listTools()
     expect(listed.map((tool) => tool.name)).toEqual(['grab_frames'])
@@ -163,7 +170,7 @@ describe('给助手的工具（MCP）', () => {
   })
 
   it('只接受 POST（无状态，不开 SSE 长连接）', async () => {
-    const response = await fetch(`${origin}/mcp`, { headers: { accept: 'text/event-stream' } })
+    const response = await fetch(url, { headers: { accept: 'text/event-stream' } })
     expect(response.status).toBe(405)
   })
 })
@@ -282,25 +289,11 @@ describe('把素材加进项目（add_asset）', () => {
 
   it('只有 HyperFrames 项目时也给 add_asset，说明里写素材库', async () => {
     const assets = fakeAssets([{ ok: true, path: 'hyperframe1/assets/a.wav', added: true, pulled: true }], [])
-    const only = createServer(getRequestListener(createMcpHandler({ assets })))
-    const url = await new Promise<string>((resolve) =>
-      only.listen(0, '127.0.0.1', () => {
-        const address = only.address()
-        if (address && typeof address === 'object') resolve(`http://127.0.0.1:${address.port}/mcp`)
-      }),
-    )
-    const other = new Client({ name: 'test', version: '1.0.0' })
-    await other.connect(new StreamableHTTPClientTransport(new URL(url)))
-    try {
-      expect((await other.listTools()).tools.map((tool) => tool.name)).toEqual(['add_asset'])
-      expect(other.getInstructions()).toContain('各工具做什么见工具说明')
-      const result = await other.callTool({ name: 'add_asset', arguments: { asset_id: ID } })
-      expect(texts(result.content)[0]).toContain('hyperframe1/assets/a.wav')
-    } finally {
-      await other.close()
-      only.closeAllConnections()
-      await new Promise((resolve) => only.close(resolve))
-    }
+    const { client } = await connect({ assets })
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['add_asset'])
+    expect(client.getInstructions()).toContain('各工具做什么见工具说明')
+    const result = await client.callTool({ name: 'add_asset', arguments: { asset_id: ID } })
+    expect(texts(result.content)[0]).toContain('hyperframe1/assets/a.wav')
   })
 })
 
@@ -328,31 +321,15 @@ describe('出片的工具跟着项目，只看项目的工程', () => {
       cancel: async () => ({ ok: true }),
       waitForChange: async () => {},
     }
-    const only = createServer(getRequestListener(createMcpHandler({ renders })))
-    const url = await new Promise<string>((resolve) =>
-      only.listen(0, '127.0.0.1', () => {
-        const address = only.address()
-        if (address && typeof address === 'object') resolve(`http://127.0.0.1:${address.port}/mcp`)
-      }),
-    )
-    const other = new Client({ name: 'test', version: '1.0.0' })
-    await other.connect(new StreamableHTTPClientTransport(new URL(url)))
-    try {
-      expect((await other.listTools()).tools.map((tool) => tool.name)).toEqual([
-        'render',
-        'render_status',
-        'cancel_render',
-      ])
-      expect(other.getInstructions()).not.toContain('render_status')
-      await other.callTool({ name: 'render', arguments: { loudness: '-14' } })
-      expect(started).toEqual([
-        expect.objectContaining({ ...hf, settings: expect.objectContaining({ loudness: -14 }) }),
-      ])
-    } finally {
-      await other.close()
-      only.closeAllConnections()
-      await new Promise((resolve) => only.close(resolve))
-    }
+    const { client } = await connect({ renders })
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'render',
+      'render_status',
+      'cancel_render',
+    ])
+    expect(client.getInstructions()).not.toContain('render_status')
+    await client.callTool({ name: 'render', arguments: { loudness: '-14' } })
+    expect(started).toEqual([expect.objectContaining({ ...hf, settings: expect.objectContaining({ loudness: -14 }) })])
   })
 })
 
@@ -368,28 +345,14 @@ describe('量化检查的工具跟着项目', () => {
       }),
       project: () => hf,
     }
-    const only = createServer(getRequestListener(createMcpHandler({ checks })))
-    const url = await new Promise<string>((resolve) =>
-      only.listen(0, '127.0.0.1', () => {
-        const address = only.address()
-        if (address && typeof address === 'object') resolve(`http://127.0.0.1:${address.port}/mcp`)
-      }),
-    )
-    const other = new Client({ name: 'test', version: '1.0.0' })
-    await other.connect(new StreamableHTTPClientTransport(new URL(url)))
-    try {
-      const listed = (await other.listTools()).tools
-      expect(listed.map((tool) => tool.name)).toEqual(['check_video'])
-      expect(listed[0]?.annotations?.readOnlyHint).toBe(true)
-      expect(other.getInstructions()).not.toContain('阈值')
-      const result = await other.callTool({ name: 'check_video', arguments: { wait_seconds: 5 } })
-      expect(result.isError).toBe(true)
-      expect(texts(result.content)[0]).toBe('没查成：打不开')
-    } finally {
-      await other.close()
-      only.closeAllConnections()
-      await new Promise((resolve) => only.close(resolve))
-    }
+    const { client } = await connect({ checks })
+    const listed = (await client.listTools()).tools
+    expect(listed.map((tool) => tool.name)).toEqual(['check_video'])
+    expect(listed[0]?.annotations?.readOnlyHint).toBe(true)
+    expect(client.getInstructions()).not.toContain('阈值')
+    const result = await client.callTool({ name: 'check_video', arguments: { wait_seconds: 5 } })
+    expect(result.isError).toBe(true)
+    expect(texts(result.content)[0]).toBe('没查成：打不开')
   })
 })
 

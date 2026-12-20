@@ -1,7 +1,7 @@
 import { copyOf, withDetail } from '@dfs/contracts'
+import { appUrl } from '@dfs/ui/lib/app-url'
 import { fetchThroughEvents } from '@dfs/ui/lib/event-requests'
 import { requestCopy } from '../copy/lib/request'
-import { appUrl } from './app-url'
 
 export const UNREACHABLE = (): string => copyOf(requestCopy).unreachable
 export const BAD_RESPONSE = (): string => copyOf(requestCopy).badResponse

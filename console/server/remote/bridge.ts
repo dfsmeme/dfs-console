@@ -12,18 +12,14 @@ import { REMOTE_PROJECT_PREFIX, type RemoteProjectView, remoteProjectId } from '
 
 export { REMOTE_PROJECT_PREFIX, remoteProjectId }
 
+import { pluginIssueText, remotePluginsCopy } from '../../shared/copy/remote-plugins.ts'
 import { remoteBridgeText } from '../agent-text/remote/bridge.ts'
 import type { AgentTasks } from './agent-tasks.ts'
 import { type AssetShipper, assetRefsIn, rewriteAssetRefs } from './asset-transfer.ts'
 import type { RemoteGrantee } from './grantee.ts'
 import type { LocalAssets } from './local-assets.ts'
-import {
-  fixedToolScope,
-  REMOTE_CANCEL_RENDER,
-  REMOTE_READ_PLUGINS,
-  REMOTE_RENDER_STATUS,
-  type RemoteToolInfo,
-} from './plugin-reader.ts'
+import { fixedToolScope, REMOTE_CANCEL_RENDER, type RemoteToolInfo } from './plugin-reader.ts'
+import { checkPlugin, compatiblePlugin, REMOTE_READ_PLUGINS, REMOTE_RENDER_STATUS } from './plugin-versions.ts'
 import { unverifiedTask } from './project-access.ts'
 import type { RemoteOp } from './protocol.ts'
 import { delegatedPrefix } from './task-protocol.ts'
@@ -53,12 +49,12 @@ function json(value: unknown): CallToolResult {
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
 
-function fileTools(language: Language): Tool[] {
+function fileTools(language: Language, issues: RemoteProjectView['pluginIssues']): Tool[] {
   const t = remoteBridgeText[language]
   return [
     {
       name: 'project_info',
-      description: t.projectInfo,
+      description: [t.projectInfo, pluginIssueText(remotePluginsCopy[language], issues)].filter(Boolean).join('\n'),
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: READ_ONLY,
     },
@@ -388,16 +384,39 @@ export class RemoteBridge {
     if (this.closedThread(threadId) || current?.status !== 'online' || current.generation !== project.generation)
       return []
     return [
-      ...fileTools(language),
+      ...fileTools(language, current.pluginIssues),
+      ...(key.peerId === threadId && this.delegated?.canAsk(threadId)
+        ? [
+            {
+              name: 'ask_operator',
+              description: t.ask,
+              inputSchema: {
+                type: 'object' as const,
+                properties: { question: { type: 'string', minLength: 1, maxLength: 4000 } },
+                required: ['question'],
+                additionalProperties: false,
+              },
+              annotations: WRITES,
+            },
+          ]
+        : []),
       ...assetTools,
       ...(this.#canEdit(key) ? writeTools(language) : []),
-      ...[...plugins].map(([name, { tool }]) => ({
-        name,
-        ...(tool.title ? { title: tool.title } : {}),
-        description: t.pluginTool(machine, tool.description),
-        inputSchema: (tool.inputSchema ?? { type: 'object' }) as Tool['inputSchema'],
-        annotations: tool.readOnly === false ? WRITES : READ_ONLY,
-      })),
+      ...[...plugins]
+        .filter(([, { plugin, tool }]) =>
+          compatiblePlugin(
+            current.pluginIssues?.find((issue) => issue.plugin === plugin),
+            'plugin.call',
+            tool.name,
+          ),
+        )
+        .map(([name, { tool }]) => ({
+          name,
+          ...(tool.title ? { title: tool.title } : {}),
+          description: t.pluginTool(machine, tool.description),
+          inputSchema: (tool.inputSchema ?? { type: 'object' }) as Tool['inputSchema'],
+          annotations: tool.readOnly === false ? WRITES : READ_ONLY,
+        })),
     ]
   }
 
@@ -414,6 +433,13 @@ export class RemoteBridge {
       if (project?.status !== 'online')
         return errorResult(remoteBridgeText[language].offline(project?.peerName ?? key.peerId))
       if (threadId.startsWith(delegatedPrefix) && name.startsWith(BRIDGED_ASSET_PREFIX)) throw unverifiedTask()
+      if (name === 'ask_operator') {
+        const text = typeof args.question === 'string' ? args.question.trim() : ''
+        if (!this.delegated || key.peerId !== threadId || !text || text.length > 4000 || Object.keys(args).length !== 1)
+          throw unverifiedTask()
+        this.delegated.ask(threadId, key.projectId, text)
+        return json({ status: 'waiting', message: remoteBridgeText[language].waiting })
+      }
       const op = FILE_OPS[name]
       if (op) return json(await this.#request(key, threadId, op, args))
       const write = WRITE_OPS[name]
@@ -429,6 +455,12 @@ export class RemoteBridge {
         const prefix = `${plugin}_`
         if (!name.startsWith(prefix)) continue
         const tool = name.slice(prefix.length)
+        checkPlugin(
+          project.pluginIssues?.find((item) => item.plugin === plugin),
+          'plugin.call',
+          tool,
+          language,
+        )
         const fixed = fixedToolScope(plugin, tool)
         const once = fixed ? fixed !== 'read' && `${plugin}/${tool}` !== REMOTE_RENDER_STATUS : this.#canEdit(key)
         const turn = once || threadId.startsWith(delegatedPrefix) ? this.#turn(threadId) : null
@@ -445,7 +477,8 @@ export class RemoteBridge {
               still() &&
               !this.closedThread(threadId) &&
               current?.status === 'online' &&
-              current.generation === project.generation
+              current.generation === project.generation &&
+              !current.pluginIssues?.some((item) => item.plugin === plugin)
             )
           },
         )

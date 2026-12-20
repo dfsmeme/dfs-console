@@ -12,6 +12,7 @@ vi.hoisted(() => {
 
 const { MissingSide } = await import('./board-side')
 const { PanelSide } = await import('./panel-side')
+const cellEdit = await import('@dfs/ui/components/cell-edit')
 
 function panel(patch: Partial<PanelView> = {}): PanelView {
   return {
@@ -54,15 +55,16 @@ function state(panels: PanelView[], engine: StoryboardState['engine']): Storyboa
 const noEngine = { project: null, problem: '没有项目：.dfs/project.json 里没有写项目目录' }
 const none = () => undefined
 
-function panelSide(item: PanelView, options: { disabled?: boolean; shots?: PanelShots | null } = {}) {
+function panelSide(item: PanelView, options: { readOnlyReason?: string | null; shots?: PanelShots | null } = {}) {
   const board = state([item], noEngine)
+  board.readOnlyReason = options.readOnlyReason ?? null
   return renderToStaticMarkup(
     createElement(PanelSide, {
       found: { panel: item, at: 2 },
       sinceSeen: item.unread,
       state: board,
       shots: options.shots === undefined ? { ids: ['s6', 's7', 's8'], numbers: [6, 7, 8] } : options.shots,
-      disabled: options.disabled ?? false,
+      disabled: board.readOnlyReason !== null,
 
       write: async () => null,
       run: async () => null,
@@ -171,10 +173,29 @@ describe('一条分镜的详情', () => {
     expect(html.slice(0, html.indexOf('</header>'))).toContain('>P03<')
   })
 
-  it('只读时名字点不动', () => {
-    const html = panelSide(panel(), { disabled: true })
-    const name = html.slice(html.indexOf('data-testid="panel-name"'), html.indexOf('</header>'))
-    expect(name).toContain('cursor-default')
+  it('只读时名字点不动', ({ onTestFinished }) => {
+    const item = panel()
+    const editCell = vi.spyOn(cellEdit, 'EditCell')
+    onTestFinished(() => editCell.mockRestore())
+
+    function clickName(readOnlyReason: string | null) {
+      editCell.mockClear()
+      const html = panelSide(item, { readOnlyReason })
+      expect(html.slice(0, html.indexOf('</header>'))).toContain(item.name)
+      const index = editCell.mock.calls.findIndex(([props]) => props.field === 'name')
+      expect(index).toBeGreaterThanOrEqual(0)
+      const start = vi.spyOn(editCell.mock.calls[index][0].cells, 'start')
+      onTestFinished(() => start.mockRestore())
+      const button = editCell.mock.results[index].value
+      button.props.onClick({})
+      return start
+    }
+
+    expect(clickName('旧版分镜尚未迁移')).not.toHaveBeenCalled()
+    expect(clickName(null)).toHaveBeenCalledExactlyOnceWith(
+      { id: item.id, field: 'name' },
+      { value: item.name, version: item.version },
+    )
   })
 
   it('落在哪几个镜头写在最上面，意见、内容、配图素材依次往下；不再有镜头、风格、秒数和状态一行', () => {

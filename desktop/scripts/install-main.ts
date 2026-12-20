@@ -10,7 +10,7 @@ import { publishedManifest } from './release-plan.ts'
 
 const USAGE = `用法：pnpm install:main [--mac <SSH 主机>] [选项]
 
-从本地 main 打发布版桌面包，装到这台 Linux 和（给了 --mac 时）那台 Mac。都打好了才开始装，有任务在跑就不装。
+从本地 main 打自用桌面包（带 Remotion，Claude 登录同发布版），装到这台 Linux 和（给了 --mac 时）那台 Mac。都打好了才开始装，有任务在跑就不装。
 
   --mac <SSH 主机>   一起更新的 Mac，要能免密 SSH，装好 git、Node.js 24 以上和 pnpm
   --ref <提交>       默认 main
@@ -140,12 +140,12 @@ try {
   console.log(`打包：${machines.map((machine) => machine.name).join('、')}`)
   const build = `cd source
 pnpm install --frozen-lockfile --prefer-offline
-pnpm --filter @dfs/desktop stage --edition release --version '${version}'
-pnpm --filter @dfs/desktop package --edition release
+pnpm --filter @dfs/desktop stage --edition personal --main --version '${version}'
+pnpm --filter @dfs/desktop package --edition personal
 `
   failures(await Promise.allSettled(machines.map((machine) => run(machine, build, 'log'))))
   if (values['build-only']) {
-    console.log(`打好了，在各台的 ~/${BUILD_DIR}/source/desktop/out/release/`)
+    console.log(`打好了，在各台的 ~/${BUILD_DIR}/source/desktop/out/personal/`)
   } else {
     const flags = [values.wait && '--wait', values.open && '--open'].filter(Boolean).join(' ')
     const install = `node source/desktop/scripts/install-package.ts --version '${version}' ${flags}\nrm -rf source tmp\n`

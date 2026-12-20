@@ -7,6 +7,7 @@ import { ambientLanguage, copyOf, LOCALES, localized, progressText, setAmbientLa
 import {
   type ConsoleToDesktop,
   type IdleReason,
+  INSTALL_TOOL,
   isConsoleMessage,
   loginShellArgs,
   MAINTENANCE_NOTICE_NIGHTS,
@@ -21,7 +22,7 @@ import { callControl, connectWindow, controlTarget, type LocalWorkspace } from '
 import { failureText } from '@dfs/updater/errors'
 import { MAINTENANCE_FILE, Maintenance } from '@dfs/updater/maintenance'
 import { PROGRESS } from '@dfs/updater/upgrade'
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, nativeImage, session, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, Menu, Notification, nativeImage, session, shell, Tray } from 'electron'
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
 import type { UploadHub } from './client/uploads/hub.ts'
 import { matchesOrigin } from './client/web-session.ts'
@@ -30,6 +31,7 @@ import { opensExternally } from './external.ts'
 import { hostUploads } from './host-uploads.ts'
 import { readLanguage, writeLanguage } from './language.ts'
 import {
+  appImageWindowLaunch,
   type Busy,
   busyLabel,
   type DesktopManifest,
@@ -38,6 +40,7 @@ import {
   mergePath,
   ownedInstance,
   quitWarning,
+  RESTORE_WINDOW_FLAG,
   serverEnv,
   serverLayout,
   takeShellLock,
@@ -45,8 +48,10 @@ import {
   updateKeysOf,
 } from './launch.ts'
 import { NotifyPermission } from './notify-permission.ts'
+import { allowFileReveal } from './reveal-file.ts'
 import { disconnectText, watchServiceStop } from './service-stop.ts'
-import { allowShowWindow } from './show-window.ts'
+import { allowShowWindow, handleFromPage } from './show-window.ts'
+import { installRequest, installTool } from './tool-install.ts'
 import { outcomeDetail, outcomeLine, UpdateRunner } from './update-runner.ts'
 import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
 import { updateDialog, updateMenuLabel } from './updates.ts'
@@ -57,6 +62,11 @@ const APP_ID = 'com.dfs.console'
 const windows = process.platform === 'win32'
 const SHELL_TIMEOUT_MS = 5000
 const HEALTH_RETRY_MS = 1000
+
+if (process.env.DFS_APPIMAGE_TMPDIR) {
+  process.env.TMPDIR = process.env.DFS_APPIMAGE_TMPDIR
+  delete process.env.DFS_APPIMAGE_TMPDIR
+}
 
 const selection = localChoices()
 const dataDir = selection.selected?.dataDir ?? join(homedir(), '.config', 'dfs-console', 'chooser')
@@ -151,7 +161,7 @@ function showWindow() {
   window.focus()
 }
 
-function createWindow() {
+function createWindow(inactive = false) {
   window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -164,13 +174,14 @@ function createWindow() {
     webPreferences: { contextIsolation: true, sandbox: true, preload: join(__dirname, 'host-preload.cjs') },
   })
   takeServiceStop = watchServiceStop(window.webContents, () => origin)
+  localActions(window)
   allowShowWindow(window.webContents, () => origin, showWindow)
   notifyPermission.allow(
     window.webContents,
     () => origin,
     () => Boolean(window?.isFocused()),
   )
-  window.once('ready-to-show', () => window?.show())
+  window.once('ready-to-show', () => (inactive ? window?.showInactive() : window?.show()))
   window.on('close', (event) => {
     if (quitting) return
     event.preventDefault()
@@ -289,11 +300,11 @@ function onServerMessage(message: ConsoleToDesktop) {
   }
 }
 
-function showDatabaseProblem(text: string) {
+function showDatabaseProblem(text: string, inactive: boolean) {
   stopped = true
   problem = copyOf(mainCopy).notOpened(text)
   showMessage(problem)
-  showWindow()
+  if (!inactive) showWindow()
 }
 
 async function checkHealth(at: string) {
@@ -358,13 +369,13 @@ function showMigration() {
   } catch {}
 }
 
-async function startServer() {
+async function startServer(inactive = false) {
   if (starting) return starting
   const watching = setInterval(showMigration, 100)
   starting = attach()
     .catch(async (error: Error) => {
       writeLog(error.message)
-      if (!(await failVerification(error.message))) showDatabaseProblem(error.message)
+      if (!(await failVerification(error.message))) showDatabaseProblem(error.message, inactive)
     })
     .finally(() => {
       clearInterval(watching)
@@ -503,9 +514,11 @@ function loadLanguage() {
 }
 
 async function confirmQuit() {
-  const work = owned ? await askServerIdle() : []
+  const holderId = owned ? localLock(dataDir)?.instanceId : undefined
+  const checkedId = holderId && holderId !== owned ? null : owned
+  const work = checkedId ? await askServerIdle() : []
   const warning = [
-    quitWarning(owned ? busy : { running: 0, waiting: 0 }, (uploads?.pending ?? 0) + (clientShell?.pending ?? 0)),
+    quitWarning(checkedId ? busy : { running: 0, waiting: 0 }, (uploads?.pending ?? 0) + (clientShell?.pending ?? 0)),
     ...work.filter((r) => r !== 'turn' || !busy.running).map((r) => maintenanceBlockText(r)),
   ]
     .filter(Boolean)
@@ -522,7 +535,7 @@ async function confirmQuit() {
     })
     if (response !== 0) return
   }
-  quitNow(Boolean(warning && owned))
+  quitNow(Boolean(warning && checkedId && checkedId === owned))
 }
 
 function updateItems(): Electron.MenuItemConstructorOptions[] {
@@ -804,11 +817,12 @@ function reopenWindow() {
 }
 
 function startHost() {
+  const restore = process.platform === 'darwin' && process.argv.includes(RESTORE_WINDOW_FLAG)
   app.on('second-instance', (_event, argv) => {
     if (isQuitRequest(argv)) quitNow()
     else reopenWindow()
   })
-  app.on('activate', reopenWindow)
+  if (!restore) app.on('activate', reopenWindow)
   app.on('before-quit', (event) => {
     if (quitting) return
     event.preventDefault()
@@ -828,7 +842,8 @@ function startHost() {
     startMaintenance(current)
     startConnections()
     createTray()
-    createWindow()
+    createWindow(restore)
+    if (restore) window?.once('ready-to-show', () => app.on('activate', reopenWindow))
     if (window?.webContents.isLoading())
       await new Promise<void>((resolve) => {
         const done = () => resolve()
@@ -836,7 +851,7 @@ function startHost() {
       })
     announceOutcome()
     setInterval(() => void observeService(), 1500).unref()
-    await startServer()
+    await startServer(restore)
   })
 }
 
@@ -867,18 +882,81 @@ function startConnections() {
   })
 }
 
-ipcMain.handle(OPEN_CONNECTIONS, (event) => {
-  const local = window?.webContents
-  if (
-    !local ||
-    event.sender !== local ||
-    event.senderFrame !== local.mainFrame ||
-    !origin ||
-    event.senderFrame.origin !== origin
+function localActions(host: BrowserWindow) {
+  allowFileReveal(
+    host,
+    () => origin,
+    (file) => shell.showItemInFolder(file),
   )
-    throw new Error('Invalid desktop sender')
-  openConnections()
-})
+  const contents = host.webContents
+  handleFromPage(
+    contents,
+    () => origin,
+    OPEN_CONNECTIONS,
+    () => openConnections(),
+  )
+  handleFromPage(
+    contents,
+    () => origin,
+    INSTALL_TOOL,
+    (value) => {
+      const at = origin
+      const page = contents.getURL()
+      const tool = installRequest(value, page)
+      if (!at || !tool) return 'unavailable'
+      if (!host.isVisible() || !host.isFocused()) return 'cancelled'
+      const valid = () =>
+        !host.isDestroyed() && host === window && host.isVisible() && at === origin && contents.getURL() === page
+      return installTool(
+        tool,
+        dataDir,
+        async () => {
+          const response = await contents.session.fetch(`${at}/api/onboarding`, { redirect: 'error' })
+          if (!response.ok) throw new Error()
+          return (await response.json()).tools
+        },
+        loginPath,
+        async (source, kind) => {
+          if (!valid() || !host.isFocused()) return false
+          const copy = copyOf(mainCopy)
+          const name = {
+            claude: 'Claude Code',
+            codex: 'Codex',
+            antigravity: 'Antigravity CLI',
+            pi: 'Pi',
+            git: 'Git',
+            node: 'Node.js 24 + npm + npx',
+            ffmpeg: 'FFmpeg',
+            tailscale: 'Tailscale',
+          }[tool]
+          if (kind === 'occupied') {
+            await dialog.showMessageBox(host, {
+              type: 'warning',
+              message: copy.toolOccupied(name),
+              detail: copy.toolRecovery(join(dataDir, 'tools', tool)),
+            })
+            return valid()
+          }
+          const { response } = await dialog.showMessageBox(host, {
+            type: 'question',
+            message: kind === 'repair' ? copy.repairNode : copy.installTool(name, source),
+            detail: {
+              repair: copy.toolBackup,
+              guide: copy.toolGuide,
+              system: copy.toolSystem,
+              private: tool === 'node' ? copy.toolNode : copy.toolAgent,
+            }[kind],
+            buttons: [copy.cancel, copy.toolContinue],
+            defaultId: 0,
+            cancelId: 0,
+          })
+          return response === 1 && valid()
+        },
+        (url) => shell.openExternal(url),
+      )
+    },
+  )
+}
 
 if (process.argv.includes('--dfs-login')) {
   void runCommand(
@@ -910,6 +988,13 @@ if (process.argv.includes('--dfs-login')) {
 } else if (!takeShellLock(app, process.argv)) {
   app.exit(0)
 } else {
-  app.on('window-all-closed', () => {})
-  startHost()
+  const launch = appImageWindowLaunch(dataDir, process.execPath, process.env, process.argv.slice(1))
+  if (launch) {
+    app.releaseSingleInstanceLock()
+    app.relaunch(launch)
+    app.exit(0)
+  } else {
+    app.on('window-all-closed', () => {})
+    startHost()
+  }
 }

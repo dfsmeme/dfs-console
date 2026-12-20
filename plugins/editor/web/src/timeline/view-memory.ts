@@ -1,6 +1,6 @@
-import { type KeyValueStore, rememberOwned } from '@/editor/frame-memory'
+import { writeMemory } from '@/editor/frame-memory'
 import { viewOwner } from '@/lib/app-url'
-import { readStored, writeStored } from '@/lib/storage'
+import { readStored } from '@/lib/storage'
 
 export interface LocalView {
   zoom: number
@@ -71,9 +71,5 @@ export function readMemory(key: string) {
 }
 
 export function noteMemory(key: string, patch: Partial<TimelineMemory>) {
-  writeStored(key, JSON.stringify({ ...readMemory(key), ...patch }))
-  if (!viewOwner()) return
-  try {
-    rememberOwned(localStorage as KeyValueStore, key)
-  } catch {}
+  writeMemory(key, JSON.stringify({ ...readMemory(key), ...patch }))
 }

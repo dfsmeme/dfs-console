@@ -1,10 +1,6 @@
 import { readFileSync } from 'node:fs'
 
-export interface PublicRules {
-  exclude: string[]
-  media: string[]
-  placeholders: string[]
-}
+export type PublicRules = ReturnType<typeof parseRules>
 
 const SECTIONS = ['exclude', 'media', 'placeholders'] as const
 
@@ -17,8 +13,8 @@ function meaningfulLines(text: string) {
     .filter((line) => line && !line.startsWith('#'))
 }
 
-export function parseRules(text: string): PublicRules {
-  const rules: PublicRules = { exclude: [], media: [], placeholders: [] }
+export function parseRules(text: string) {
+  const rules: Record<Section, string[]> = { exclude: [], media: [], placeholders: [] }
   let section: Section | null = null
   for (const line of meaningfulLines(text)) {
     const header = /^\[(.+)\]$/.exec(line)
@@ -31,7 +27,11 @@ export function parseRules(text: string): PublicRules {
     if (!section) throw new Error(`rules.txt 的"${line}"不在任何一段里`)
     rules[section].push(line)
   }
-  return rules
+  return {
+    exclude: matcher(rules.exclude),
+    media: matcher(rules.media),
+    placeholders: new Set(rules.placeholders.map((name) => name.toLowerCase())),
+  }
 }
 
 export function readRules(file: string) {
@@ -59,6 +59,7 @@ function globToRegExp(glob: string) {
   return new RegExp(`^${body}${dir ? '/' : '$'}`)
 }
 
-export function matchesAny(file: string, globs: string[]) {
-  return globs.some((glob) => globToRegExp(glob).test(file))
+function matcher(globs: string[]) {
+  const patterns = globs.map(globToRegExp)
+  return (file: string) => patterns.some((pattern) => pattern.test(file))
 }

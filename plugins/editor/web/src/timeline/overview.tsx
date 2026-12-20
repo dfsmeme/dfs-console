@@ -99,7 +99,7 @@ export const Overview = memo(function Overview({
   width: number
   onSeek: (frame: number) => void
   onScrubStart: () => void
-  onScrubEnd: (gesture?: SyntheticEvent) => void
+  onScrubEnd: (gesture: SyntheticEvent) => void
   onPan: (from: number) => void
   className?: string
 }) {

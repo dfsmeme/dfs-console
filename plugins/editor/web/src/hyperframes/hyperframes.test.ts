@@ -242,6 +242,10 @@ describe('出错', () => {
     expect(visibleFaults(faults).map(({ message }) => message)).toHaveLength(3)
     const issues = [{ file: 'index.html', line: 3, column: 1, message: '合成 a.html 不在' }]
     expect(visibleFaults(faults, issues)).toEqual([fault({})])
+    const script = fault({ kind: 'resource', url: PAGE.replace('index.html', 'lib.js?v=1') })
+    const image = fault({ kind: 'resource', url: PAGE.replace('index.html', 'logo.png') })
+    const missing = { file: 'index.html', line: 2, column: 1, message: '脚本 lib.js 不存在', missingScript: 'lib.js' }
+    expect(visibleFaults([script, image], [missing], PAGE)).toEqual([image])
   })
 
   it('版本不一致才写两边', () => {

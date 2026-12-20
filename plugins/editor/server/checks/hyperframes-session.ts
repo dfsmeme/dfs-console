@@ -4,13 +4,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { shotOfMarker } from '@dfs/contracts'
-import { killChildTree, spawnCommand } from '@dfs/contracts/process'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
 import { MEASURE_SOURCE } from '../frames/probe.ts'
 import { GUARD_FILE, preparePage, RUNTIME_FILE } from '../hyperframes-page.ts'
+import { lastLines, runHyperframes } from '../hyperframes-process.ts'
 import { hyperframesCommand, hyperframesRoot } from '../renders/engine.ts'
-import { HYPERFRAMES_ENV } from '../renders/engine-args.ts'
 import { sendFile, statPublicFile } from '../static.ts'
 import { type ChromePage, openPage } from './cdp.ts'
 import {
@@ -26,7 +25,6 @@ import type { AudioClip, ChunkCapture, CodeSpan, Discovery, LayoutSample } from 
 const say = () => agentCopy(checksText)
 
 const RUNTIME_SCRIPT = createRequire(import.meta.url).resolve('@hyperframes/core/runtime')
-const OUTPUT_LIMIT = 64 * 1024
 const READY_TIMEOUT_MS = 45_000
 const COMMAND_TIMEOUT_MS = 60_000
 const ENTRY = 'index.html'
@@ -104,66 +102,6 @@ interface TimelineRow {
   playbackRate?: unknown
   lanes?: unknown
   muted?: unknown
-}
-
-export interface CommandResult {
-  code: number | null
-  stdout: string
-  stderr: string
-  timedOut: boolean
-  aborted: boolean
-}
-
-export function runCommand(
-  command: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; signal?: AbortSignal },
-) {
-  return new Promise<CommandResult>((resolve) => {
-    const [file, ...args] = command
-    const child = spawnCommand(file as string, args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      group: true,
-    })
-    let stdout = ''
-    let stderr = ''
-    let timedOut = false
-    let aborted = false
-    const keep = (current: string, chunk: Buffer) => (current + chunk.toString()).slice(-OUTPUT_LIMIT)
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdout = keep(stdout, chunk)
-    })
-    child.stderr?.on('data', (chunk: Buffer) => {
-      stderr = keep(stderr, chunk)
-    })
-    const kill = () => {
-      killChildTree(child, 'SIGKILL')
-    }
-    const timer = setTimeout(() => {
-      timedOut = true
-      kill()
-    }, options.timeoutMs)
-    const abort = () => {
-      aborted = true
-      kill()
-    }
-    options.signal?.addEventListener('abort', abort, { once: true })
-    const done = (code: number | null) => {
-      clearTimeout(timer)
-      options.signal?.removeEventListener('abort', abort)
-      resolve({ code, stdout, stderr, timedOut, aborted })
-    }
-    child.on('error', (error) => {
-      stderr += error.message
-      done(null)
-    })
-    child.on('close', done)
-  })
-}
-
-function lastLines(text: string, count = 3) {
-  return text.trim().split('\n').filter(Boolean).slice(-count).join('\n')
 }
 
 function number(value: unknown, fallback: number) {
@@ -256,14 +194,10 @@ export class HyperframesSession implements CheckSession {
     this.label = label
   }
 
-  #env() {
-    return { ...process.env, ...HYPERFRAMES_ENV, TMPDIR: this.#tempDir }
-  }
-
   async #run(args: string[], timeoutMs: number, signal?: AbortSignal) {
     const command = this.#command
     if (!command) throw new CheckFailure(say().k96)
-    return runCommand([...command, ...args], { cwd: this.#engineDir, env: this.#env(), timeoutMs, signal })
+    return runHyperframes([...command, ...args], { cwd: this.#engineDir, tempDir: this.#tempDir, timeoutMs, signal })
   }
 
   async #serve(req: IncomingMessage, res: ServerResponse) {

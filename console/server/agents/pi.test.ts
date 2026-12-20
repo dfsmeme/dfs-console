@@ -2,6 +2,7 @@ import { chmodSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalRequest, PermissionMode, ThreadItem } from '../../shared/api.ts'
+import { deferred } from '../deferred.ts'
 import { tempDir, until, writeText } from '../testing.ts'
 import {
   PI_INSTALL_HINT,
@@ -128,14 +129,6 @@ function fakePi(respond: (command: Fields, pi: FakePi) => unknown) {
   return { pi, spawn }
 }
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {}
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
-
 interface PiState {
   model: Fields
   thinkingLevel: string
@@ -144,13 +137,9 @@ interface PiState {
   sessionFile: string
 }
 
-function responder(
-  options: {
-    models?: Fields[]
-    state?: Partial<PiState>
-    prompts?: { command: Fields; resolve: (value: Fields) => void }[]
-  } = {},
-) {
+type PendingPrompt = { command: Fields; resolve: (value: Fields | Failure) => void }
+
+function responder(options: { models?: Fields[]; state?: Partial<PiState>; prompts?: PendingPrompt[] } = {}) {
   const models = options.models ?? [MINI, ROUTED]
   const state: PiState = {
     model: MINI,
@@ -179,7 +168,7 @@ function responder(
       case 'prompt': {
         if (command.streamingBehavior === 'steer') return { disposition: 'queued' }
         if (options.prompts) {
-          const wait = deferred<Fields>()
+          const wait = deferred<Fields | Failure>()
           options.prompts.push({ command, resolve: wait.resolve })
           return wait.promise
         }
@@ -276,7 +265,7 @@ function openSession(
     cwd?: string
     providerSessionId?: string | null
     answer?: (request: ApprovalRequest) => ApprovalAnswer | Promise<ApprovalAnswer>
-    prompts?: { command: Fields; resolve: (value: Fields) => void }[]
+    prompts?: PendingPrompt[]
     state?: Partial<PiState>
     config?: () => SessionConfig
   } = {},
@@ -761,8 +750,32 @@ describe('Pi 的一轮', () => {
     })
   })
 
+  it.each(['接收', '拒绝', '停止', '关闭'] as const)('prompt 回执只确认原轮且不阻塞开轮，%s', async (action) => {
+    const waiting: PendingPrompt[] = []
+    const { pi, session, outcomes } = openSession({ prompts: waiting })
+    let accepted = 0
+    await session.startTurn({ ...turnRequest(), onAccepted: () => accepted++ })
+    expect(accepted).toBe(0)
+    expect(waiting).toHaveLength(1)
+    settle(pi)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(outcomes).toHaveLength(0)
+    expect(accepted).toBe(0)
+    if (action === '关闭') await session.close()
+    const stopping = action === '停止' ? session.stop() : null
+    if (action === '拒绝') waiting[0].resolve(new Failure('rejected'))
+    else waiting[0].resolve({ disposition: 'handled' })
+    await stopping
+    await until(() => outcomes.length === 1)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(accepted).toBe(action === '接收' ? 1 : 0)
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      action === '接收' ? 'completed' : action === '拒绝' ? 'failed' : 'interrupted',
+    ])
+  })
+
   it('运行中输入是插话（steer）；停止先清队列再 abort，等 pi 收尾后记为已中断', async () => {
-    const waiting: { command: Fields; resolve: (value: Fields) => void }[] = []
+    const waiting: PendingPrompt[] = []
     const { pi, session, outcomes, items } = openSession({ prompts: waiting })
     await session.startTurn(turnRequest())
     const steering = session.steer({ steerId: 's1', text: '镜头短一点', images: [] })

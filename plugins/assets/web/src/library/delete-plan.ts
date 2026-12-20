@@ -14,7 +14,7 @@ export function usedAssets(plan: Pick<DeletePlan, 'used' | 'names'>): UsedAsset[
 }
 
 export function deletable(plan: DeletePlan) {
-  return [...plan.free, ...usedAssets(plan).map((asset) => asset.id)]
+  return plan.free
 }
 
 export function doomedRenders(plan: DeletePlan) {

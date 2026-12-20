@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { STYLES_API, StyleList, StyleResponse } from '@dfs/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type {
   CurationThreadResult,
   CurationThreadState,
@@ -13,56 +13,11 @@ import type {
   StyleResult,
   StylesResponse,
 } from '../shared/api.ts'
-import { type AppDeps, createApp, PACKAGE_TOO_BIG } from './app.ts'
+import { PACKAGE_TOO_BIG } from './app.ts'
 import { BLOBS_DIR } from './blobs.ts'
 import { SKIP_GIT } from './folder.ts'
-import { Importer } from './importer.ts'
-import { finishDraft, makeZip, PNG, testLibrary } from './testing.ts'
-
-let lib: ReturnType<typeof testLibrary> | null = null
-
-afterEach(() => {
-  lib?.cleanup()
-  lib = null
-})
-
-function setup(
-  threads?: AppDeps['threads'],
-  coverFrom: AppDeps['media']['coverFrom'] = async () => null,
-  thumb: AppDeps['media']['thumb'] = () => ({ state: 'none' }),
-) {
-  lib = testLibrary()
-  const { library, drafts } = lib
-  const importer = new Importer(library, drafts, { coverFrom: async () => null })
-  const app = createApp({
-    library,
-    drafts,
-    importer,
-    media: { coverFrom, thumb },
-    stages: { list: async () => ({ stages: [], error: null }) },
-    shelf: lib.shelf,
-    ...(threads ? { threads } : {}),
-  })
-  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
-    (await app.request(`/${path}`, {
-      method,
-      ...(body === undefined
-        ? { headers }
-        : body instanceof Uint8Array
-          ? { body: new Blob([body]), headers }
-          : { body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } }),
-    })) as Response
-  const imported = async (zip: Buffer, name = '深色粒子风') => {
-    const res = await call('POST', `api/imports?name=${encodeURIComponent(name)}`, new Uint8Array(zip))
-    return (await res.json()) as ImportResult
-  }
-  const importedStyle = async (zip: Buffer, name = '深色粒子风') => {
-    const result = await imported(zip, name)
-    if (!result.ok || !('draft' in result)) throw new Error(result.ok ? '没有交给助手整理' : result.error)
-    return { style: await finishDraft(drafts, result.draft.id), skipped: result.skipped }
-  }
-  return { lib, library, drafts, call, imported, importedStyle }
-}
+import { testApp as setup } from './test-app.ts'
+import { finishDraft, makeZip, PNG } from './testing.ts'
 
 const PACKAGE = makeZip([
   { name: '深色粒子风_v1/00_索引.md', data: '# 索引\n\n先读 02。', utf8: true },
@@ -101,8 +56,8 @@ describe('分镜插件照 contracts 调的接口', () => {
   })
 
   it('整理中的不列出来，按 ID 读写明整理中；整理完列得出', async () => {
-    const { call, imported, drafts } = setup()
-    const result = await imported(PACKAGE)
+    const { call, importZip, drafts } = setup()
+    const result = await importZip(PACKAGE)
     if (!result.ok || !('draft' in result)) throw new Error('没有交给助手整理')
     const id = result.draft.id
     expect(StyleList.parse(await (await call('GET', STYLES_API.list)).json()).styles).toEqual([])
@@ -125,7 +80,7 @@ describe('显示的封面', () => {
 
   it('封面 → 第一个图片示例（视频取得到帧才用）→ 长相里的色卡 → 没有；只显示，不写盘、不记版本', async () => {
     let frame: Buffer | null = null
-    const { call, lib } = setup(undefined, async () => frame)
+    const { call, lib } = setup({ coverFrom: async () => frame })
     const made = StyleResponse.parse(
       await (await call('POST', STYLES_API.list, { name: '暖白 <纸>', look: LOOK })).json(),
     )
@@ -182,8 +137,8 @@ describe('显示的封面', () => {
 
 describe('导入', () => {
   it('原件先存档、标整理中：去掉唯一的顶层目录、跳过的写明原因、第一张图当封面；放弃连原件一起清掉', async () => {
-    const { imported, call, library, lib } = setup()
-    const result = await imported(PACKAGE)
+    const { importZip, call, library, lib } = setup()
+    const result = await importZip(PACKAGE)
     if (!result.ok || !('draft' in result)) throw new Error('没有交给助手整理')
     const id = result.draft.id
     expect(result.draft).toMatchObject({
@@ -233,13 +188,15 @@ describe('导入', () => {
   it('整理的会话还在做、停了还是删了，问工作台', async () => {
     const asked: string[] = []
     const states: Record<string, CurationThreadState> = { thr_1: 'working', thr_2: 'stopped' }
-    const { imported, call } = setup({
-      threadState: async (threadId) => {
-        asked.push(threadId)
-        return states[threadId] ?? 'gone'
+    const { importZip, call } = setup({
+      threads: {
+        threadState: async (threadId) => {
+          asked.push(threadId)
+          return states[threadId] ?? 'gone'
+        },
       },
     })
-    const result = await imported(PACKAGE)
+    const result = await importZip(PACKAGE)
     if (!result.ok || !('draft' in result)) throw new Error('没有交给助手整理')
     const id = result.draft.id
     const stateOf = async () => (await (await call('GET', `api/drafts/${id}/thread`)).json()) as CurationThreadResult
@@ -283,10 +240,10 @@ describe('导入', () => {
   })
 
   it('名字不对、不是 zip、没有能导入的、太大的都不建', async () => {
-    const { imported, call, library } = setup()
-    expect(await imported(PACKAGE, '')).toEqual({ ok: false, error: '名字不能为空' })
-    expect(await imported(Buffer.from('nope'))).toMatchObject({ ok: false })
-    expect(await imported(makeZip([{ name: '/abs.txt', data: 'x' }]))).toMatchObject({
+    const { importZip, call, library } = setup()
+    expect(await importZip(PACKAGE, '')).toEqual({ ok: false, error: '名字不能为空' })
+    expect(await importZip(Buffer.from('nope'))).toMatchObject({ ok: false })
+    expect(await importZip(makeZip([{ name: '/abs.txt', data: 'x' }]))).toMatchObject({
       ok: false,
       error: '压缩包里没有能导入的文件（跳过 1 个条目）',
     })
@@ -370,9 +327,11 @@ describe('资料和示例', () => {
     writeFileSync(file, 'webp')
     let state: 'ready' | 'pending' | 'none' = 'pending'
     const asked: number[] = []
-    const { call, importedStyle } = setup(undefined, undefined, (_hash, _kind, wanted) => {
-      asked.push(wanted)
-      return state === 'ready' ? { state, file, name: 'h-320' } : { state }
+    const { call, importedStyle } = setup({
+      thumb: (_hash, _kind, wanted) => {
+        asked.push(wanted)
+        return state === 'ready' ? { state, file, name: 'h-320' } : { state }
+      },
     })
     const id = (await importedStyle(PACKAGE)).style.id
     const added = (await (

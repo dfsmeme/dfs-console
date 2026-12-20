@@ -78,7 +78,7 @@ export function FileLink({
   const text = plainText(children)
   const label = text === null ? children : fileLinkLabel(text, href, link)
   const request = projectFileOpenRequest(plugins, projectId, file)
-  const menu = useChatMenu({ kind: 'file-link', link })
+  const menu = useChatMenu({ kind: 'file-link', link, resolved: file?.state === 'file' ? file.path : null })
 
   if (request && (file?.state === 'file' || file?.state === 'dir')) {
     const seen = file.state === 'file' ? file.path : null

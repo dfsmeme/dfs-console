@@ -5,9 +5,10 @@ import { join } from 'node:path'
 import { remotePeerPrefix } from '@dfs/contracts'
 import { Hono } from 'hono'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type RemoteScope, remoteProjectId } from '../../shared/api.ts'
+import { REMOTE_PLUGIN_VERSIONS, type RemoteScope, remoteProjectId } from '../../shared/api.ts'
 import type { AppEnv } from '../app.ts'
-import { type Database, openDataDir } from '../db.ts'
+import { type Database, openDataDir, transaction } from '../db.ts'
+import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
 import { MediaStore } from '../media.ts'
 import { Projects } from '../projects.ts'
@@ -100,6 +101,7 @@ async function machine(label: string, projectId?: string) {
     store,
     identity,
     name: () => label,
+    pluginVersions: { ...REMOTE_PLUGIN_VERSIONS },
     publish: () => {
       service.delegation?.changed()
       for (const wake of [...wakers]) wake()
@@ -208,11 +210,11 @@ async function pair(a: Machine, b: Machine) {
   b.grantor.confirm(peer(b, a).granteeId)
   await published(() => a.grantee.offers.has(peer(a, b).grantorId) && b.grantee.offers.has(peer(b, a).grantorId))
 }
-async function grant(host: Machine, to: Machine, scopes: RemoteScope[] = ['read', 'edit']) {
+async function grant(host: Machine, to: Machine, scopes: RemoteScope[] = ['read', 'edit'], duration = 60_000) {
   const current = host.grantor.setGrant(peer(host, to).granteeId, {
     projectIds: [host.id],
     scopes,
-    expiresAt: Date.now() + 60000,
+    expiresAt: Date.now() + duration,
   })
   await published(() =>
     to.grantee.projects().some((p) => p.peerId === peer(to, host).grantorId && p.generation === current.generation),
@@ -228,7 +230,7 @@ async function choose(operator: Machine, agent: Machine, host: Machine) {
     project: operator === host ? host.id : remoteProjectId(peer(operator, host).grantorId, host.id),
   }
 }
-async function setup(mode = 'separate') {
+async function setup(mode = 'separate', duration?: number) {
   const a = await machine('A')
   const b = await machine('B', a.id)
   await pair(a, b)
@@ -237,8 +239,8 @@ async function setup(mode = 'separate') {
     await pair(a, c)
     await pair(b, c)
   }
-  if (c !== a) await grant(c, a)
-  if (c !== b) await grant(c, b)
+  if (c !== a) await grant(c, a, undefined, duration)
+  if (c !== b) await grant(c, b, undefined, duration)
   const choice = await choose(a, b, c)
   const selection = await a.tasks.inspect(choice)
   expect(selection.problem).toBeNull()
@@ -273,14 +275,6 @@ function renderJobs(c: Machine) {
     return { isError: false }
   })
   return jobs
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { resolve, promise }
 }
 
 describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', () => {
@@ -438,6 +432,12 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     await a.tasks.submit(input)
     expect(sessions).toHaveLength(1)
     expect(await names()).toContain('write_file')
+    const { instructions, skills } = sessions[0].ctx
+    expect(instructions).toContain('No child chats or worktrees')
+    expect(instructions).toContain('only project asset IDs explicitly provided in this turn')
+    expect(instructions).not.toMatch(/delegate_task|apply_patch|Skill index/)
+    expect(skills).toBeNull()
+    expect(await names()).not.toContain('delegate_task')
     await finish()
     await grant(c, a, ['read'])
     expect(await submit('operator-read.txt')).toEqual({
@@ -482,6 +482,18 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
         .filter((name) => name.endsWith('.txt'))
         .sort(),
     ).toEqual(['both-edit.txt', 'marker.txt', 'renewed.txt'])
+    await finish()
+    b.grantee.pluginVersions.shotlist = 2
+    b.grantor.refreshAgent(peer(b, a).granteeId)
+    await published(() => a.grantee.pluginIssues(peer(a, c).grantorId, choice.agent).length === 1)
+    expect((await a.tasks.inspect(choice)).pluginIssues).toEqual([{ plugin: 'shotlist', caller: 2, host: 1 }])
+    expect(await submit('compatible-file.txt')).toMatchObject({ sessions: 4, regranted: false, written: true })
+    const before = c.store.auditLog().length
+    const blocked = await b.bridge.call(key, input.session, 'shotlist_update_shot', {}, 'en')
+    expect(blocked.content[0]).toMatchObject({
+      text: expect.stringMatching(/Shot list.*agent computer 2.*project host 1.*Update the project host/),
+    })
+    expect(c.store.auditLog()).toHaveLength(before)
   })
   it('委托会话改权后助手端重启：同一会话按交集列工具，模型最后见到的说明和工具一致，只补一次', async () => {
     const { a, b, c, choice, input, key, write } = await setup()
@@ -627,7 +639,8 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     expect((await c.tasks.inspect({ ...other, session: input.session })).entries).toEqual([])
     await c.grantor.revoke(peer(c, a).granteeId, { projectId: c.id })
     await grant(c, a)
-    const revoked = await a.tasks.inspect({ ...choice, session: input.session })
+    const revoked = await a.tasks.inspect({ ...choice, session: input.session, task: input.id })
+    expect(revoked.accepted).toBeUndefined()
     expect(revoked.entries.length).toBeGreaterThan(0)
     expect(revoked.stamp).toBeNull()
     b.tasks.agent.allow(peer(b, a).granteeId, false)
@@ -667,7 +680,7 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     expect(b.provider.sessions).toHaveLength(0)
   })
   it('等待工具清单期间收回发起端权限，发给模型前必须再核对', async () => {
-    const { a, b, c, input } = await setup()
+    const { a, b, c, input, choice } = await setup()
     const entered = deferred<void>()
     const gate = deferred<void>()
     vi.spyOn(b.bridge, 'tools').mockImplementationOnce(async () => {
@@ -677,6 +690,8 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     })
     const submit = a.tasks.submit(input)
     await entered.promise
+    const preparing = await a.tasks.inspect({ ...choice, session: input.session, task: input.id })
+    expect(preparing.accepted).toBeUndefined()
     await c.grantor.revoke(peer(c, a).granteeId, { projectId: c.id })
     gate.resolve()
     await expect(submit).rejects.toThrow()
@@ -730,13 +745,21 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     ).rejects.toMatchObject({ code: 'unverified-task' })
     expect(b.provider.sessions).toHaveLength(1)
   })
-  it('委托工具不能列出、调用或发货助手端素材，拒绝第三台的素材引用', async () => {
-    const { a, b, input, key } = await setup()
+  it('委托工具不能列出、调用或发货助手端素材，只登记本轮交卡的项目素材', async () => {
+    const { a, b, c, input, key } = await setup()
     const id = 'ast_01H00000000000000000000001'
     await expect(a.tasks.submit({ ...input, text: `remote~other~${id}` })).rejects.toMatchObject({
       code: 'unverified-task',
     })
-    await a.tasks.submit(input)
+    const ref = `remote~${peer(a, c).grantorId}~${id}`
+    const note = `ast_01H00000000000000000000002\n${ref}`
+    const text = `Voice.wav\n${ref}\n\n${note}`
+    await expect(a.tasks.submit({ ...input, text, media: [id] })).rejects.toMatchObject({ code: 'unverified-task' })
+    await a.tasks.submit({ ...input, text, media: [ref] })
+    expect(b.provider.sessions[0].turns[0].text).toBe(`Voice.wav\n${id}\n\n${note}`)
+    expect(c.db.prepare("SELECT json_extract(task,'$.assets') AS assets FROM remote_project_tasks").get()?.assets).toBe(
+      JSON.stringify([id]),
+    )
     const access = vi.fn()
     b.bridge.assets = {
       local: { tools: access, call: access },
@@ -976,7 +999,7 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
     expect(after.sessions[0].title).toBe('known title')
   })
   it('操作端暂离后仍有原授权才能补齐本轮回复', async () => {
-    const { a, b, input, choice } = await setup()
+    const { a, b, c, input, choice } = await setup()
     await a.tasks.submit(input)
     const old = a.grantee.links.socket(choice.agent)
     if (!old) throw Error('missing')
@@ -991,9 +1014,138 @@ describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', (
         a.grantee.links.socket(choice.agent) !== old &&
         a.grantee.offers.get(choice.agent) === choice.grant,
     )
-    const history = await a.tasks.inspect({ ...choice, session: input.session })
+    const check = (task: string) => a.tasks.inspect({ ...choice, session: input.session, task })
+    const history = await check(input.id)
+    expect(history.accepted).toBe(input.id)
     expect(history.entries.at(-1)?.text).toBe('while away')
+    const next = randomUUID()
+    expect((await check(next)).accepted).toBeUndefined()
+    b.provider.sessions[0].ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => c.store.auditLog().some((row) => row.kind === 'turn.changes' && row.ok))
+    await until(() => !b.tasks.agent.view(input.session, c.id))
+    expect((await check(input.id)).sessions[0].outcome).toBe('completed')
+    const support = vi.spyOn(b.grantee, 'supportsAgentOutcomes').mockReturnValue(false)
+    expect((await check(input.id)).sessions[0]).not.toHaveProperty('outcome')
+    support.mockRestore()
+    expect(await a.tasks.submit({ ...input, id: next })).toEqual({ session: input.session, id: next })
+    const running = await check(next)
+    expect(running.accepted).toBe(next)
+    expect(running.sessions[0].outcome).toBeUndefined()
+    expect((await check(input.id)).accepted).toBe(input.id)
+    expect(b.provider.sessions[0].turns).toHaveLength(2)
   })
+  it('委托提问只停本轮，重开和长时间离线后只有原会话能回答一次', async ({ onTestFinished }) => {
+    const { a, b, c, input, choice, key, write } = await setup('separate', 1_800_000)
+    const { session, id } = input
+    const inspect = (task?: string) => a.tasks.inspect({ ...choice, session, task })
+    const ask = (question: string) => b.bridge.call(key, session, 'ask_operator', { question }, 'en')
+    const reply = 'ast_01ARZ3NDEKTSV4RRFFQ69G5FAV'
+    input.text = reply
+    const answer = () => ({ ...input, questions: true as const, id: randomUUID(), answerTo: id, text: reply })
+    const other = { ...input, session: delegatedPrefix + randomUUID(), id: randomUUID() }
+    await a.tasks.submit({ ...input, questions: true })
+    await a.tasks.submit(other)
+    expect((await b.bridge.tools(key, session, 'en')).map((tool) => tool.name)).toContain('ask_operator')
+    a.grantor.close()
+    await until(() => !b.grantee.online(peer(b, a).grantorId))
+    expect((await ask('  ')).isError).toBe(true)
+    expect((await ask('Caption color?')).isError).toBeFalsy()
+    expect((await ask('Again?')).isError).toBe(true)
+    transaction(b.db, () => {
+      for (let i = 0; i < 201; i++)
+        b.conversations.store.append(session, {
+          kind: 'item',
+          itemId: `extra-${i}`,
+          turnId: delegatedTurn(id),
+          data: { type: 'notice', tone: 'info', text: '…' },
+        })
+    })
+    expect((await write()).isError).toBe(true)
+    expect(existsSync(join(c.root, 'note.txt'))).toBe(false)
+    const audio = b.provider.sessions[1].ctx.sink
+    audio.item('result', { type: 'assistant', text: 'Ready?', streaming: false })
+    audio.turnEnded({ status: 'completed' })
+    b.provider.sessions[0].ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => c.store.auditLog().filter((row) => row.kind === 'turn.changes' && row.ok).length === 2)
+    const now = Date.now
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 901_000)
+    onTestFinished(() => clock.mockRestore())
+    await b.rebuild()
+    b.conversations.recover()
+    a.grantor.start()
+    await published(
+      () =>
+        a.grantee.offers.get(choice.agent) === choice.grant && a.grantee.projects().some((p) => p.status === 'online'),
+    )
+    const list = await a.tasks.inspect(choice)
+    expect(list.sessions.find((s) => s.id === other.session)).toMatchObject({ state: 'idle', outcome: 'completed' })
+    expect(list.sessions.find((s) => s.id === session)).toMatchObject({ state: 'waiting' })
+    expect(list.sessions.some((s) => s.question)).toBe(false)
+    await expect(a.tasks.submit(answer())).rejects.toThrow()
+    const pending = await inspect(id)
+    expect(pending.entries.length).toBeLessThanOrEqual(200)
+    const waiting = pending.sessions.find((s) => s.id === session)
+    expect(waiting).toMatchObject({ state: 'waiting', question: { task: id, ready: true } })
+    expect(waiting?.outcome).toBeUndefined()
+    expect(pending.entries.find((e) => e.seq === waiting?.question?.seq)?.text).toBe('Caption color?')
+    await expect(a.tasks.submit({ ...input, id: randomUUID() })).rejects.toThrow()
+    await expect(a.tasks.submit({ ...answer(), answerTo: randomUUID() })).rejects.toThrow()
+    const oldOperator = vi.spyOn(b.grantee, 'supportsAgentQuestions').mockReturnValue(false)
+    const legacy = await inspect()
+    expect(legacy.problem).toBeTruthy()
+    expect(legacy.sessions.find((s) => s.id === session)?.question).toBeUndefined()
+    await expect(a.tasks.submit(answer())).rejects.toThrow()
+    oldOperator.mockRestore()
+    expect((await inspect()).sessions.find((s) => s.id === session)?.question?.task).toBe(id)
+    const attempts = [answer(), answer()]
+    const results = await Promise.allSettled(attempts.map((item) => a.tasks.submit(item)))
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    const accepted = attempts[results.findIndex((r) => r.status === 'fulfilled')]
+    expect((await inspect(accepted.id)).accepted).toBe(accepted.id)
+    expect((await write()).isError).toBeFalsy()
+    b.provider.sessions.at(-1)?.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => c.store.auditLog().filter((row) => row.kind === 'turn.changes' && row.ok).length === 3)
+    await expect(a.tasks.submit(answer())).rejects.toThrow()
+    const ended = await inspect(accepted.id)
+    expect(ended.sessions.find((s) => s.id === session)?.question).toBeUndefined()
+    expect(ended.entries.filter((e) => e.kind === 'user').map((e) => e.text)).toEqual([reply])
+    expect(
+      b.conversations.store.threadItems(session).flatMap(({ item }) => (item.type === 'user' ? [item.text] : [])),
+    ).toEqual([input.text, reply])
+    const prompt = b.provider.sessions.at(-1)?.turns.at(-1)?.text
+    expect(prompt).toContain(JSON.stringify({ question: 'Caption color?', answer: reply }))
+    expect(prompt).toContain('approves no operations')
+    expect(b.provider.sessions.flatMap((s) => s.turns)).toHaveLength(3)
+    const claims = c.db.prepare(
+      "SELECT json_array_length(task,'$.assets') AS n FROM remote_project_tasks WHERE claimed=1",
+    )
+    expect(claims.all().map((row) => row.n)).toEqual([0, 0, 0])
+  })
+
+  it('旧端没有委托提问，撤权后不能再答或补发原问题', async () => {
+    const { a, b, c, choice, key, input } = await setup()
+    const { session } = input
+    const support = vi.spyOn(a.grantee, 'supportsAgentQuestions').mockReturnValue(false)
+    const ask = () => b.bridge.call(key, session, 'ask_operator', { question: 'Not delivered' }, 'en')
+    await a.tasks.submit({ ...input, questions: true })
+    expect((await b.bridge.tools(key, session, 'en')).map((t) => t.name)).not.toContain('ask_operator')
+    expect((await ask()).isError).toBe(true)
+    b.provider.sessions[0].ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => c.store.auditLog().some((row) => row.kind === 'turn.changes' && row.ok))
+    support.mockRestore()
+    const id = randomUUID()
+    await a.tasks.submit({ ...input, id, questions: true })
+    expect((await ask()).isError).toBeFalsy()
+    b.provider.sessions.at(-1)?.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => c.store.auditLog().filter((row) => row.kind === 'turn.changes' && row.ok).length === 2)
+    await c.grantor.revoke(peer(c, a).granteeId, { projectId: c.id })
+    const revoked = await a.tasks.inspect({ ...choice, session })
+    expect(revoked.stamp).toBeNull()
+    expect(revoked.sessions[0]?.question).toBeUndefined()
+    expect(JSON.stringify(revoked)).not.toContain('Not delivered')
+    await expect(a.tasks.submit({ ...input, id: randomUUID(), answerTo: id, questions: true })).rejects.toThrow()
+  })
+
   it('收尾后授权到期等计时器不再碰已关的库', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],

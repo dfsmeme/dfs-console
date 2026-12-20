@@ -21,6 +21,7 @@ import { useHostModal } from '@/lib/host'
 import type { AssetsDeleteResponse, DeletePlan } from '../../../shared/api'
 import { usingProjectText } from '../../../shared/project-text'
 import { deleteAssetsCopy } from '../copy/library/delete-assets'
+import { sourcesCopy } from '../copy/library/sources'
 import { UsesLoading } from './asset-uses'
 import { deletable, doomedRenders, usedAssets } from './delete-plan'
 import { groupSummary, USES_SHOWN_LIMIT, unansweredText } from './use-groups'
@@ -102,6 +103,7 @@ function Locked({ plan }: { plan: DeletePlan }) {
 
 function Plan({ plan }: { plan: DeletePlan }) {
   const copy = useCopy(deleteAssetsCopy)
+  const words = useCopy(sourcesCopy)
   const used = usedAssets(plan)
   const known = plan.used.projectNamesKnown
   const renders = doomedRenders(plan)
@@ -126,6 +128,8 @@ function Plan({ plan }: { plan: DeletePlan }) {
         />
       ) : null}
       <Locked plan={plan} />
+      {plan.offline?.length ? <Warning testId="offline">{words.offlineFiles(plan.offline.length)}</Warning> : null}
+      {plan.tracked?.length ? <Warning testId="tracked">{words.tracked(plan.tracked.length)}</Warning> : null}
       {unanswered ? <Warning testId="unanswered">{unanswered}</Warning> : null}
     </>
   )

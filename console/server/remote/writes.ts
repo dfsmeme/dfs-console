@@ -33,6 +33,7 @@ const LOCKED_TOP = new Set(['.dfs', '.vscode', '.idea', '.claude', '.codex', '.c
 const LOCKED_FILES = new Set(['.npmrc', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs', '.envrc'])
 const LOCKED_CONFIG = /^(remotion|hyperframes)\.config\.[a-z]+$/
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/
+const KEEP_FILE = 'needs-confirm'
 const BUSY_POLL_MS = 250
 
 export interface RemoteTurnKey {
@@ -70,6 +71,7 @@ interface TurnFileWrites {
   path: string
   created: boolean
   last: string
+  uncertain?: boolean
   writes: WriteRow[]
 }
 
@@ -95,6 +97,9 @@ interface FilePlan {
   path: string
   before: string
   after: string
+  lastWriteId?: number
+  staged?: string
+  original?: string
   result: unknown
 }
 
@@ -171,16 +176,11 @@ function resolveWritable(root: string, input: unknown, machine: string) {
   ).split(sep)
   const lockedReal = lockedPart(real)
   if (lockedReal !== null) throw new RemoteError('locked-path', say().lockedPath(machine))
-  let exists = false
-  try {
-    const stat = lstatSync(full)
-    if (stat.isSymbolicLink()) throw new RemoteError('outside', say().linkNotWritable)
-    if (!stat.isFile()) throw new RemoteError('not-file', say().notFile)
-    exists = true
-  } catch (error) {
-    if (error instanceof RemoteError) throw error
-  }
-  return { full, path: parts.join('/'), exists }
+  const stat = lstatSync(full, { bigint: true, throwIfNoEntry: false })
+  if (stat?.isSymbolicLink()) throw new RemoteError('outside', say().linkNotWritable)
+  if (stat && !stat.isFile()) throw new RemoteError('not-file', say().notFile)
+  const original = stat ? [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs].join(':') : ABSENT
+  return { full, path: parts.join('/'), exists: !!stat, original }
 }
 
 function readCurrent(full: string, exists: boolean) {
@@ -189,15 +189,22 @@ function readCurrent(full: string, exists: boolean) {
   return { buffer, hash: fileHash(buffer) }
 }
 
-function writeAtomic(full: string, content: Buffer) {
+function writeAtomic(full: string, content: Buffer, prepared?: (name: string) => void) {
   mkdirSync(dirname(full), { recursive: true })
-  const temp = join(dirname(full), `.dfs-remote-${randomBytes(6).toString('hex')}.tmp`)
+  const name = `.dfs-remote-${randomBytes(6).toString('hex')}.tmp`
+  const temp = join(dirname(full), name)
   let mode: number | undefined
   try {
     mode = statSync(full).mode & 0o777
   } catch {}
-  writeFileSync(temp, content, mode === undefined ? {} : { mode })
-  renameSync(temp, full)
+  writeFileSync(temp, content, { mode, flag: 'wx' })
+  try {
+    prepared?.(name)
+    renameSync(temp, full)
+  } catch (error) {
+    rmSync(temp, { force: true })
+    throw error
+  }
 }
 
 function applyEdits(text: string, edits: unknown) {
@@ -247,16 +254,14 @@ export class RemoteWrites {
       .prepare('SELECT before_hash, after_hash FROM remote_turn_writes')
       .all() as unknown as { before_hash: string | null; after_hash: string | null }[]) {
       if (row.before_hash) used.add(row.before_hash)
-      if (row.after_hash) used.add(row.after_hash)
+      if (row.after_hash && row.after_hash !== KEEP_FILE) used.add(row.after_hash)
     }
     for (const name of readdirSync(this.#blobs)) if (!used.has(name)) rmSync(join(this.#blobs, name), { force: true })
   }
 
-  #keepBlob(buffer: Buffer) {
-    const hash = fileHash(buffer)
+  #keepBlob(hash: string, buffer: Buffer) {
     const path = join(this.#blobs, hash)
     if (!existsSync(path)) writeFileSync(path, buffer, { mode: 0o600 })
-    return hash
   }
 
   #blob(hash: string | null) {
@@ -304,10 +309,15 @@ export class RemoteWrites {
         check = row.check_info ? (JSON.parse(row.check_info) as StoredCheck) : null
       } catch {}
       const settle = this.#settle(row.peer_id, check)
-      if (settle === 'redo') {
+      if ('redo' in settle) {
         this.#deps.db
           .prepare("UPDATE remote_ops SET state='done', code='paused' WHERE peer_id = ? AND op_id = ?")
           .run(row.peer_id, row.op_id)
+        if (settle.redo) {
+          try {
+            rmSync(settle.redo, { force: true })
+          } catch {}
+        }
       } else if (settle.ok) {
         this.#deps.db
           .prepare("UPDATE remote_ops SET state = 'done', ok = 1, result = ? WHERE peer_id = ? AND op_id = ?")
@@ -325,7 +335,7 @@ export class RemoteWrites {
   #settle(
     peerId: string,
     check: StoredCheck | null,
-  ): 'redo' | { ok: true; result: unknown } | { ok: false; error: string } {
+  ): { redo: string | null } | { ok: true; result: unknown } | { ok: false; error: string } {
     if (!check) return { ok: false, error: say().opNeedsConfirm(this.#deps.name()) }
     if (check.kind === 'plugin')
       return {
@@ -336,52 +346,99 @@ export class RemoteWrites {
             : say().opPluginUnknown(this.#deps.name(), `${check.plugin}/${check.tool}`),
       }
     const plan = check.plan
-    if (!plan) return 'redo'
+    if (!plan) return { redo: null }
+    const key = { peerId, projectId: check.projectId, session: check.session, turn: check.turn }
+    const scope = [peerId, key.projectId, key.session, key.turn, plan.path]
+    const last = this.#deps.db
+      .prepare(
+        'SELECT id, before_hash, after_hash FROM remote_turn_writes WHERE peer_id = ? AND project_id = ? AND session = ? AND turn = ? AND path = ? ORDER BY id DESC LIMIT 1',
+      )
+      .get(...scope) as { id: number; before_hash: string | null; after_hash: string } | undefined
+    const needsConfirmation = () => {
+      if (last && last.after_hash !== KEEP_FILE) this.#record(key, plan.path, ABSENT, KEEP_FILE)
+      return { ok: false, error: say().opFileUnknown(this.#deps.name(), plan.path) } as const
+    }
+    const newer = last && (plan.lastWriteId === undefined || last.id > plan.lastWriteId)
+    if (newer && last.after_hash === KEEP_FILE) return needsConfirmation()
     let current: string
     try {
       const target = resolveWritable(check.root, plan.path, this.#deps.name())
       current = readCurrent(target.full, target.exists).hash
+      if (plan.staged && /^\.dfs-remote-[a-f0-9]{12}\.tmp$/.test(plan.staged)) {
+        const temp = join(dirname(target.full), plan.staged)
+        const staged = lstatSync(temp, { throwIfNoEntry: false })
+        if (staged) {
+          if (
+            current === plan.before &&
+            target.original === plan.original &&
+            !newer &&
+            staged.isFile() &&
+            staged.size <= WRITE_BYTE_LIMIT &&
+            fileHash(readFileSync(temp)) === plan.after
+          )
+            return { redo: temp }
+          return needsConfirmation()
+        }
+      }
     } catch {
-      return { ok: false, error: say().opFileUnknown(this.#deps.name(), plan.path) }
+      return needsConfirmation()
     }
-    if (current === plan.before) return 'redo'
-    if (current !== plan.after) return { ok: false, error: say().opFileUnknown(this.#deps.name(), plan.path) }
-    const recorded = this.#deps.db
-      .prepare(
-        'SELECT 1 FROM remote_turn_writes WHERE peer_id = ? AND project_id = ? AND session = ? AND turn = ? AND path = ? AND after_hash = ?',
-      )
-      .get(peerId, check.projectId, check.session, check.turn, plan.path, plan.after)
-    if (!recorded)
-      this.#deps.db
-        .prepare(
-          'INSERT INTO remote_turn_writes (peer_id, project_id, session, turn, path, before_hash, after_hash, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        )
-        .run(
-          peerId,
-          check.projectId,
-          check.session,
-          check.turn,
-          plan.path,
-          plan.before === ABSENT ? null : plan.before,
-          plan.after,
-          this.#now,
-        )
+    if (current !== plan.after) return needsConfirmation()
+    const recorded =
+      newer &&
+      (last.before_hash ?? ABSENT) === plan.before &&
+      last.after_hash === plan.after &&
+      (plan.lastWriteId !== undefined || this.#legacyRecorded(scope, plan))
+    if (!recorded) this.#record(key, plan.path, plan.before, plan.after)
     return { ok: true, result: plan.result }
   }
 
-  #plan(peerId: string, opId: unknown, plan: FilePlan, before: Buffer | null, after: Buffer) {
-    if (typeof opId !== 'string') return
-    if (before) this.#keepBlob(before)
-    this.#keepBlob(after)
-    const row = this.#deps.db
-      .prepare('SELECT check_info FROM remote_ops WHERE peer_id = ? AND op_id = ?')
-      .get(peerId, opId) as { check_info: string | null } | undefined
-    if (!row?.check_info) return
-    const check = JSON.parse(row.check_info) as StoredCheck
-    if (check.kind !== 'file') return
-    this.#deps.db
-      .prepare('UPDATE remote_ops SET check_info = ? WHERE peer_id = ? AND op_id = ?')
-      .run(JSON.stringify({ ...check, plan }), peerId, opId)
+  #legacyRecorded(scope: string[], plan: FilePlan) {
+    const { records, completed } = this.#deps.db
+      .prepare(`SELECT
+        (SELECT count(*) FROM remote_turn_writes
+         WHERE peer_id = ? AND project_id = ? AND session = ? AND turn = ? AND path = ?
+           AND before_hash IS ? AND after_hash = ?) AS records,
+        (SELECT count(*) FROM remote_ops
+         WHERE peer_id = ? AND state = 'done' AND ok = 1 AND json_valid(check_info)
+           AND check_info ->> 'kind' = 'file' AND check_info ->> 'projectId' = ?
+           AND check_info ->> 'session' = ? AND check_info ->> 'turn' = ?
+           AND check_info ->> '$.plan.path' = ? AND check_info ->> '$.plan.before' = ?
+           AND check_info ->> '$.plan.after' = ?) AS completed`)
+      .get(...scope, plan.before === ABSENT ? null : plan.before, plan.after, ...scope, plan.before, plan.after) as {
+      records: number
+      completed: number
+    }
+    return records > completed
+  }
+
+  #replace(
+    key: RemoteTurnKey,
+    opId: unknown,
+    target: ReturnType<typeof resolveWritable>,
+    current: ReturnType<typeof readCurrent>,
+    content: Buffer,
+    result: { sha256: string },
+  ) {
+    if (current.buffer) this.#keepBlob(current.hash, current.buffer)
+    this.#keepBlob(result.sha256, content)
+    writeAtomic(target.full, content, (staged) => {
+      if (typeof opId !== 'string') return
+      const plan = {
+        path: target.path,
+        before: current.hash,
+        after: result.sha256,
+        result,
+        staged,
+        original: target.original,
+      }
+      this.#deps.db
+        .prepare(`UPDATE remote_ops SET check_info = json_set(check_info, '$.plan',
+          json_set(?, '$.lastWriteId', (SELECT coalesce(max(id), 0) FROM remote_turn_writes)))
+          WHERE peer_id = ? AND op_id = ? AND check_info ->> 'kind' = 'file'`)
+        .run(JSON.stringify(plan), key.peerId, opId)
+    })
+    this.#record(key, target.path, current.hash, result.sha256)
   }
 
   async once(
@@ -503,24 +560,19 @@ export class RemoteWrites {
     return this.#holders.get(projectId) ?? null
   }
 
-  #record(key: RemoteTurnKey, path: string, before: Buffer | null, after: Buffer) {
+  #record(key: RemoteTurnKey, path: string, before: string, after: string) {
     this.#deps.db
       .prepare(
         'INSERT INTO remote_turn_writes (peer_id, project_id, session, turn, path, before_hash, after_hash, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(
-        key.peerId,
-        key.projectId,
-        key.session,
-        key.turn,
-        path,
-        before ? this.#keepBlob(before) : null,
-        this.#keepBlob(after),
-        this.#now,
-      )
+      .run(key.peerId, key.projectId, key.session, key.turn, path, before === ABSENT ? null : before, after, this.#now)
   }
 
-  write(root: string, key: RemoteTurnKey, args: { path?: unknown; content?: unknown; expect?: unknown }) {
+  write(
+    root: string,
+    key: RemoteTurnKey,
+    args: { opId?: unknown; path?: unknown; content?: unknown; expect?: unknown },
+  ) {
     if (typeof args.content !== 'string') throw new RemoteError('bad-args', say().badArgs)
     const content = Buffer.from(args.content, 'utf8')
     if (content.length > WRITE_BYTE_LIMIT) throw new RemoteError('too-large', say().writeTooLarge)
@@ -528,19 +580,11 @@ export class RemoteWrites {
     const current = readCurrent(target.full, target.exists)
     this.#expect(args.expect, current.hash)
     const result = { path: target.path, sha256: fileHash(content), created: !target.exists }
-    this.#plan(
-      key.peerId,
-      (args as { opId?: unknown }).opId,
-      { path: target.path, before: current.hash, after: result.sha256, result },
-      current.buffer,
-      content,
-    )
-    writeAtomic(target.full, content)
-    this.#record(key, target.path, current.buffer, content)
+    this.#replace(key, args.opId, target, current, content, result)
     return result
   }
 
-  patch(root: string, key: RemoteTurnKey, args: { path?: unknown; edits?: unknown; expect?: unknown }) {
+  patch(root: string, key: RemoteTurnKey, args: { opId?: unknown; path?: unknown; edits?: unknown; expect?: unknown }) {
     const target = resolveWritable(root, args.path, this.#deps.name())
     if (!target.exists) throw new RemoteError('not-found', say().notFound)
     const current = readCurrent(target.full, true)
@@ -550,15 +594,7 @@ export class RemoteWrites {
     const content = Buffer.from(applyEdits(buffer.toString('utf8'), args.edits), 'utf8')
     if (content.length > WRITE_BYTE_LIMIT) throw new RemoteError('too-large', say().writeTooLarge)
     const result = { path: target.path, sha256: fileHash(content) }
-    this.#plan(
-      key.peerId,
-      (args as { opId?: unknown }).opId,
-      { path: target.path, before: current.hash, after: result.sha256, result },
-      buffer,
-      content,
-    )
-    writeAtomic(target.full, content)
-    this.#record(key, target.path, buffer, content)
+    this.#replace(key, args.opId, target, current, content, result)
     return result
   }
 
@@ -576,6 +612,10 @@ export class RemoteWrites {
     const files = new Map<string, TurnFileWrites>()
     for (const row of rows) {
       const file = files.get(row.path)
+      if (row.after_hash === KEEP_FILE) {
+        if (file) file.uncertain = true
+        continue
+      }
       if (file) {
         file.writes.push(row)
         file.last = row.after_hash
@@ -644,9 +684,9 @@ export class RemoteWrites {
   #latest(key: RemoteTurnKey) {
     const row = this.#deps.db
       .prepare(
-        'SELECT turn FROM remote_turn_writes w WHERE peer_id = ? AND project_id = ? AND session = ? AND NOT EXISTS (SELECT 1 FROM remote_turn_undone u WHERE u.peer_id = w.peer_id AND u.project_id = w.project_id AND u.session = w.session AND u.turn = w.turn) ORDER BY id DESC LIMIT 1',
+        'SELECT turn FROM remote_turn_writes w WHERE peer_id = ? AND project_id = ? AND session = ? AND after_hash <> ? AND NOT EXISTS (SELECT 1 FROM remote_turn_undone u WHERE u.peer_id = w.peer_id AND u.project_id = w.project_id AND u.session = w.session AND u.turn = w.turn) ORDER BY id DESC LIMIT 1',
       )
-      .get(key.peerId, key.projectId, key.session) as { turn: string } | undefined
+      .get(key.peerId, key.projectId, key.session, KEEP_FILE) as { turn: string } | undefined
     return row?.turn ?? null
   }
 
@@ -694,7 +734,7 @@ export class RemoteWrites {
     const paths: string[] = []
     const kept: string[] = []
     for (const file of files) {
-      if (this.#revert(root, file)) paths.push(file.path)
+      if (!file.uncertain && this.#revert(root, file)) paths.push(file.path)
       else kept.push(file.path)
     }
     this.#deps.db

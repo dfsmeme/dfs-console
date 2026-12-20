@@ -6,6 +6,7 @@ export const SIDEBAR_COLLAPSED_KEY = 'dfs-sidebar-collapsed'
 export const PANEL_SHARE_KEY = 'dfs-work-panel-share'
 export const LEGACY_PANEL_TABS_KEY = 'dfs-work-panel-tabs'
 export const agentWorkspaceKey = (fingerprint: string) => `dfs-agent-workspace:${fingerprint}`
+export const agentSubmissionKey = (fingerprint: string, draft: string) => `dfs-agent-submission:${fingerprint}:${draft}`
 export const WORKSPACES_KEY = 'dfs-workspaces'
 export const SIDEBAR_CHILDREN_OPEN_KEY = 'dfs-sidebar-children-open'
 export const NEEDS_YOU_COLLAPSED_KEY = 'dfs-needs-you-collapsed'

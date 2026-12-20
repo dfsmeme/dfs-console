@@ -26,6 +26,9 @@ importers:
       '@dfs/contracts':
         specifier: workspace:*
         version: link:../packages/contracts
+      '@dfs/plugin-server':
+        specifier: workspace:*
+        version: link:../packages/plugin-server
       '@dfs/ui':
         specifier: workspace:*
         version: link:../packages/ui
@@ -372,6 +375,9 @@ importers:
       hono:
         specifier: ^4.13.16
         version: 4.13.16
+      js-yaml:
+        specifier: ^4.3.3
+        version: 4.3.3
       lucide-react:
         specifier: ^1.70.0
         version: 1.70.0(@types/react@19.3.0)(react@19.3.1)
@@ -384,6 +390,9 @@ importers:
       remotion:
         specifier: 4.0.537
         version: 4.0.537(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      semver:
+        specifier: ^7.8.6
+        version: 7.8.6
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5

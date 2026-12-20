@@ -70,6 +70,7 @@ export interface ProxyOptions {
   dropHeaders?: readonly string[]
   setHeaders?: Record<string, string>
   onResponse?: (response: IncomingMessage) => Readable | undefined
+  onCommitSettled?: () => void
   body?: Buffer
   rewrite?: (body: string, contentType: string) => string
 }
@@ -120,7 +121,9 @@ export function proxyHttp(req: IncomingMessage, res: ServerResponse, target: Plu
     path: options.path ?? req.url,
     headers: forwardRequestHeaders(req, target, false, options.dropHeaders, options.setHeaders),
   })
+  if (options.onCommitSettled) upstream.once('close', options.onCommitSettled)
   upstream.on('response', (upstreamRes) => {
+    if (options.onCommitSettled && res.destroyed) return upstreamRes.resume()
     const rewrite = options.rewrite
     if (rewrite && (upstreamRes.statusCode ?? 0) < 400) return rewritten(upstreamRes, res, rewrite)
     res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.statusMessage, responseHeaders(upstreamRes))
@@ -137,6 +140,7 @@ export function proxyHttp(req: IncomingMessage, res: ServerResponse, target: Plu
     }
   })
   res.on('close', () => {
+    if (options.onCommitSettled && upstream.writableEnded && !res.headersSent) return
     if (!res.writableFinished) upstream.destroy()
   })
   if (options.body) upstream.end(options.body)

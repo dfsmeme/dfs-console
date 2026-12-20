@@ -9,8 +9,17 @@ import { SidebarGroup, SidebarGroupContent } from '@dfs/ui/components/ui/sidebar
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, ChevronRight, Ellipsis, Plus, RotateCw, Search } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ChevronDown, ChevronRight, Ellipsis, Plus, RotateCw, Search, X } from 'lucide-react'
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { PROVIDER_NAMES } from '@/components/chat/provider-icons'
 import { MENU_ROW_CLASS } from '@/components/item-menu'
 import { useAttentionNow } from '@/lib/attention-clock'
@@ -20,15 +29,13 @@ import { formatListTime } from '@/lib/format'
 import { useHeldOrder } from '@/lib/held-order'
 import { readPref, SIDEBAR_CHILDREN_OPEN_KEY, subscribePrefs, writePref } from '@/lib/layout-prefs'
 import { refreshProjectList, useCachedProjectList, useDraftAccess, useProjectListError } from '@/lib/projects'
-import { Link, navigate } from '@/lib/router'
+import { Link, navigate, navigationCount } from '@/lib/router'
 import { draftPath, projectPath, threadPath } from '@/lib/routes'
 import { renameThread } from '@/lib/thread-actions'
 import {
-  descendantsOf,
   heldActedAt,
   isEmptyList,
   type ListedDraft,
-  nodeAttention,
   parseIdSet,
   scopeThreads,
   statusOf,
@@ -37,7 +44,13 @@ import {
   threadListModel,
   toggleIdSet,
 } from '@/lib/thread-list'
-import { MENU_ATTR, menuTargetValue, type ThreadMenuTarget } from '@/lib/thread-menu'
+import {
+  busyChildrenByParent,
+  canCloseThread,
+  MENU_ATTR,
+  menuTargetValue,
+  type ThreadMenuTarget,
+} from '@/lib/thread-menu'
 import { beginRename } from '@/lib/thread-title'
 import { reloadThreads, useThreads } from '@/lib/threads'
 import { AGY_DEFAULT_MODEL, type ProjectSummary, THREAD_TITLE_MAX, type ThreadSummary } from '../../../../shared/api'
@@ -51,7 +64,14 @@ import { NEW_THREAD_LABEL } from './new-thread-menu'
 import { useShowProjectThreads } from './project-menu'
 import { useShell } from './shell-context'
 import type { SidebarActive } from './sidebar'
-import { menuRow, type ThreadConfirm, ThreadConfirmDialog, ThreadMenu, useThreadMenu } from './thread-menu'
+import {
+  menuRow,
+  type ThreadConfirm,
+  ThreadConfirmDialog,
+  ThreadMenu,
+  useArchiveThread,
+  useThreadMenu,
+} from './thread-menu'
 
 export const THREAD_LIST_FAILED = (): string => copyOf(threadListCopy).listFailed
 
@@ -181,6 +201,8 @@ interface RowContext {
   searching: boolean
   openChildren: ReadonlySet<string>
   onToggleChildren: (threadId: string) => void
+  canClose: (thread: ThreadSummary) => boolean
+  onClose: (thread: ThreadSummary, keyboard: boolean) => void
 }
 
 function ThreadRow({
@@ -199,6 +221,7 @@ function ThreadRow({
   if (ctx.renaming === thread.id) return <RenameRow thread={thread} onDone={ctx.onRenamed} />
   const project = ctx.projects.get(thread.projectId) ?? null
   const current = ctx.currentThread === thread.id
+  const closable = ctx.canClose(thread)
   const target = menuTargetValue({ kind: 'thread', threadId: thread.id })
   const hint = [
     thread.title,
@@ -226,7 +249,12 @@ function ThreadRow({
               }}
             />
           }
-          className={cn(LIST_ROW, 'h-9 gap-1.5 sm:h-[34px] max-[1199px]:sm:h-8', lead && 'ps-9')}
+          className={cn(
+            LIST_ROW,
+            'h-9 gap-1.5 group-hover/row:bg-sidebar-accent sm:h-[34px] max-[1199px]:sm:h-8',
+            lead && 'ps-9',
+            closable && 'pointer-coarse:pe-10',
+          )}
           data-active={current ? 'true' : undefined}
           aria-current={current ? 'page' : undefined}
           data-thread-item={thread.id}
@@ -238,7 +266,12 @@ function ThreadRow({
             {thread.title}
           </span>
           <ThreadStatus kind={status} />
-          <span className="shrink-0 text-muted-foreground text-xs tabular-nums pointer-fine:group-hover/row:invisible">
+          <span
+            className={cn(
+              'shrink-0 text-end text-muted-foreground text-xs tabular-nums pointer-fine:group-hover/row:invisible',
+              closable && 'pointer-fine:min-w-11 pointer-fine:group-focus-within/row:invisible',
+            )}
+          >
             {formatListTime(thread.actedAt, ctx.now)}
           </span>
         </TooltipTrigger>
@@ -252,7 +285,27 @@ function ThreadRow({
           </span>
         </TooltipPopup>
       </Tooltip>
-      <MoreButton target={target} label={tx.more} />
+      <MoreButton
+        target={target}
+        label={tx.more}
+        className={closable ? 'end-7 top-1/2 -translate-y-1/2 group-focus-within/row:opacity-100' : undefined}
+      />
+      {closable ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={<Button variant="ghost" size="icon-xs" />}
+            aria-label={tx.close(thread.title)}
+            aria-description={tx.closeHint}
+            data-thread-close={thread.id}
+            {...{ [MENU_ATTR]: target }}
+            onClick={(event) => ctx.onClose(thread, event.detail === 0)}
+            className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 pointer-coarse:size-8 pointer-coarse:after:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+          >
+            <X aria-hidden="true" className="size-3.5 opacity-100" />
+          </TooltipTrigger>
+          <TooltipPopup side="right">{tx.closeHint}</TooltipPopup>
+        </Tooltip>
+      ) : null}
     </li>
   )
 }
@@ -261,12 +314,12 @@ function ThreadNodeRow({ node, ctx }: { node: ThreadNode; ctx: RowContext }) {
   const tx = useCopy(threadListCopy)
   const { thread, children } = node
   if (!children.length) {
-    return <ThreadRow thread={thread} status={statusOf(nodeAttention(node, ctx.now, true), thread.pinned)} ctx={ctx} />
+    return <ThreadRow thread={thread} status={statusOf(node.attention, thread.pinned)} ctx={ctx} />
   }
-  const below = descendantsOf(node)
-  const open = ctx.searching || ctx.openChildren.has(thread.id) || below.some((each) => each.id === ctx.currentThread)
+  const open =
+    ctx.searching || ctx.openChildren.has(thread.id) || (thread.id !== ctx.currentThread && node.containsCurrent)
   const listId = `thread-children-${thread.id}`
-  const status = statusOf(nodeAttention(node, ctx.now, open), thread.pinned)
+  const status = statusOf(open ? node.attention : node.collapsedAttention, thread.pinned)
   return (
     <>
       <ThreadRow
@@ -283,7 +336,7 @@ function ThreadNodeRow({ node, ctx }: { node: ThreadNode; ctx: RowContext }) {
             onClick={() => ctx.onToggleChildren(thread.id)}
             className="absolute start-1.5 top-2 z-10 flex h-4 cursor-pointer items-center gap-0.5 rounded-sm px-0.5 text-xs text-muted-foreground tabular-nums leading-none outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground focus-visible:ring-2"
           >
-            {below.length}
+            {node.descendantCount}
             <ChevronRight aria-hidden="true" className={cn('size-3 transition-transform', open && 'rotate-90')} />
           </button>
         }
@@ -534,6 +587,20 @@ export function ThreadsSection({
   const loaded = model !== null && projects !== null
   const failure = loaded ? null : ((projects ? null : listError) ?? (threads ? null : threadsError))
 
+  const access = useDraftAccess(filter)
+  const archive = useArchiveThread()
+  const busy = useMemo(() => busyChildrenByParent(threads), [threads])
+  const section = useRef<HTMLDivElement>(null)
+  const closingIndex = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const index = closingIndex.current
+    closingIndex.current = null
+    if (index === null || !section.current || document.activeElement !== document.body) return
+    const rows = section.current.querySelectorAll<HTMLElement>('[data-thread-item]')
+    const next =
+      rows[Math.min(index, rows.length - 1)] ?? section.current.querySelector<HTMLElement>('[data-thread-filter]')
+    next?.focus()
+  })
   const ctx: RowContext = {
     searching: !!query.trim(),
     projects: projectMap,
@@ -543,13 +610,27 @@ export function ThreadsSection({
     onRenamed: stopRenaming,
     openChildren: children.open,
     onToggleChildren: children.toggle,
+    canClose: (thread) =>
+      (thread.id !== currentThread || !!access.grant) && canCloseThread(thread, busy.get(thread.id)),
+    onClose: async (thread, keyboard) => {
+      const current = thread.id === currentThread
+      if (current && !access.current()) return
+      if (keyboard && section.current) {
+        const rows = section.current.querySelectorAll<HTMLElement>('[data-thread-item]')
+        closingIndex.current = [...rows].findIndex((row) => row.dataset.threadItem === thread.id)
+      }
+      const page = navigationCount()
+      const closed = await archive(thread.id, true)
+      if (!closed || !current || navigationCount() !== page || !access.current()) return
+      showChat(true)
+      navigate(draftPath(thread.projectId))
+    },
   }
   const keyword = query.trim()
   const all = scope === 'all'
   const visible = model ? scopeThreads(model, scope, query) : null
   const { pinned, recent, older, drafts, archived } = visible ?? {}
   const listEmpty = loaded && visible && isEmptyList(visible)
-  const access = useDraftAccess(filter)
   const start = () => {
     if (filter && !access.current()) return
     setScope('all')
@@ -560,7 +641,7 @@ export function ThreadsSection({
   }
   return (
     <>
-      <SidebarGroup aria-label={tx.threads} className="py-1">
+      <SidebarGroup ref={section} aria-label={tx.threads} className="py-1">
         <div className="mb-1 flex h-8 min-w-0 items-center gap-0.5 text-muted-foreground">
           <Menu>
             <MenuTrigger

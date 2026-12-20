@@ -1,10 +1,9 @@
-import { mkdirSync, symlinkSync } from 'node:fs'
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { LocatedFile } from '../shared/api.ts'
-import { issuePairingCode } from './pairing-codes.ts'
+import { DEFAULT_MODEL_TRAITS, type LocatedFile } from '../shared/api.ts'
 import { byteRange, findBySuffix, locateProjectFile } from './project-files.ts'
-import { addProject, makeVideoRepo, startTestConsole, tempDir, writeText } from './testing.ts'
+import { addProject, makeVideoRepo, pairCookie, startTestConsole, tempDir, writeText } from './testing.ts'
 
 let scratch: ReturnType<typeof tempDir>
 let repo: string
@@ -79,7 +78,7 @@ describe('助手回复里的文件路径', () => {
     expect(findBySuffix(repo, 'f29.txt')).toBe('a/f29.txt')
   })
 
-  it('接口要会话，按项目 ID 找项目', async () => {
+  it('按项目找文件，桌面定位还要本机会话和精确路径', async () => {
     const c = await startTestConsole({ home: scratch.dir })
     cleanups.push(c.close)
     makeVideoRepo(c.root, 'v/002_x')
@@ -87,19 +86,39 @@ describe('助手回复里的文件路径', () => {
     const id = addProject(c, 'v/002_x')
     const url = `${c.origin}/api/projects/${id}/files/locate?path=${encodeURIComponent('a.png')}`
     expect((await fetch(url)).status).toBe(401)
-    const { code } = issuePairingCode(c.db)
-    const paired = await fetch(`${c.origin}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: code }),
-    })
-    const cookie = (paired.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const cookie = await pairCookie(c)
     const located = (await (await fetch(url, { headers: { cookie } })).json()) as LocatedFile
     expect(located).toEqual({ state: 'file', path: 'remotion/public/a.png' })
     const missingProject = await fetch(`${c.origin}/api/projects/prj_nope/files/locate?path=a.png`, {
       headers: { cookie },
     })
     expect(missingProject.status).toBe(404)
+
+    const thread = c.conversations.store.create({
+      projectId: id,
+      provider: 'codex',
+      model: 'test',
+      traits: DEFAULT_MODEL_TRAITS,
+      permissionMode: 'supervised',
+      title: 'test',
+      providerSessionId: null,
+    })
+    const local = (path: string, project: string = id) =>
+      `${c.origin}/api/threads/${thread.id}/files/local-path?${new URLSearchParams({ project, path })}`
+    const urlForHost = local(located.path)
+    expect((await fetch(urlForHost)).status).toBe(401)
+    expect((await fetch(urlForHost, { headers: { cookie, 'x-forwarded-for': '192.0.2.1' } })).status).toBe(404)
+    const dir = realpathSync(join(c.root, 'v/002_x'))
+    expect(await (await fetch(urlForHost, { headers: { cookie } })).json()).toEqual({ dir })
+    symlinkSync(join(scratch.dir, 'work'), join(dir, 'outside'))
+    for (const bad of [
+      local('a.png'),
+      local('remotion'),
+      local('outside/001_demo/remotion/src/chapters/example.tsx'),
+      local(located.path, `remote~peer~${id}`),
+    ]) {
+      expect((await fetch(bad, { headers: { cookie } })).status).toBe(404)
+    }
   })
 })
 
@@ -124,13 +143,7 @@ describe('在浏览器里打开原文件', () => {
     const id = addProject(c, 'v/003_x')
     const url = `${c.origin}/api/projects/${id}/files/raw?path=${encodeURIComponent('notes/a.html')}`
     expect((await fetch(url)).status).toBe(401)
-    const { code } = issuePairingCode(c.db)
-    const paired = await fetch(`${c.origin}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: code }),
-    })
-    const cookie = (paired.headers.get('set-cookie') ?? '').split(';')[0] ?? ''
+    const cookie = await pairCookie(c)
     const whole = await fetch(url, { headers: { cookie } })
     expect(whole.status).toBe(200)
     expect(whole.headers.get('content-type')).toBe('text/plain; charset=utf-8')

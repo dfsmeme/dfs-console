@@ -1,4 +1,4 @@
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs')
 const { basename, join } = require('node:path')
 const { createInterface } = require('node:readline')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -11,7 +11,13 @@ const flag = (name) => existsSync(join(dir, name))
 const record = (id) => join(dir, 'store', id)
 const wait = async (event) => {
   trace(event)
-  while (existsSync(join(dir, event))) await delay(10)
+  while (flag(event)) {
+    if (flag(`crash ${event}`)) {
+      unlinkSync(join(dir, `crash ${event}`))
+      process.exit(2)
+    }
+    await delay(10)
+  }
 }
 const [, , command, ...args] = process.argv
 

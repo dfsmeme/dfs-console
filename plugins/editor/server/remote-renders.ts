@@ -35,6 +35,7 @@ import { ENGINE_PREFIXES } from './engines.ts'
 import { HostClient } from './host-client.ts'
 import { HOST_PAGE_POLICY } from './hyperframes-page.ts'
 import { PLUGIN } from './plugin.ts'
+import { orderedRenderRefresh } from './renders/host.ts'
 import { type RendersApi, renderRoutes } from './renders/routes.ts'
 
 const host = '127.0.0.1'
@@ -98,20 +99,22 @@ function current(): RendersState {
   return { ...(latest ?? fallback), library: false, remote: { machine, problem } }
 }
 
-async function refresh() {
-  const answer = await ask<{ renders: RendersState; engines: EnginesState | null }>('state')
-  if (answer.ok) {
-    latest = answer.value.renders
-    engines = answer.value.engines
-    problem = null
-  } else problem = answer.error
-  const state = current()
-  const text = JSON.stringify(state)
-  if (text === shown) return
-  shown = text
-  events.publish({ type: 'renders', state })
-  if (engines) events.publish({ type: 'engines', state: engines })
-}
+const refresh = orderedRenderRefresh(
+  () => ask<{ renders: RendersState; engines: EnginesState | null }>('state'),
+  (answer) => {
+    if (answer.ok) {
+      latest = answer.value.renders
+      engines = answer.value.engines
+      problem = null
+    } else problem = answer.error
+    const state = current()
+    const text = JSON.stringify(state)
+    if (text === shown) return
+    shown = text
+    events.publish({ type: 'renders', state })
+    if (engines) events.publish({ type: 'engines', state: engines })
+  },
+)
 
 const manager = {
   load: () => refresh(),

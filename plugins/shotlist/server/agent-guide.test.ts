@@ -1,23 +1,17 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { localized, parsePluginManifest } from '@dfs/contracts'
+import { localized } from '@dfs/contracts'
 import { withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { readAgentGuide, sectionsOf, toolListing } from '@dfs/plugin-server/test-agent'
 import { describe, expect, it } from 'vitest'
 import { CHARS_PER_SECOND, SILENT_SHOT_SECONDS } from '../shared/animatic.ts'
-import { STAGES } from '../shared/api.ts'
+import { PLUGIN_API_VERSION, STAGES } from '../shared/api.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { toolsFor } from './mcp.ts'
 import { keyframeFormat, mcpInstructions } from './mcp-guide.ts'
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const parsed = parsePluginManifest(JSON.parse(readFileSync(path.join(root, 'manifest.json'), 'utf8')))
-const manifest = parsed.ok ? parsed.manifest : null
-const guide = (manifest?.agentGuide ?? []).map((part) => readFileSync(path.join(root, part.file), 'utf8')).join('\n\n')
-const skillsDir = path.join(root, manifest?.skills ?? 'skills')
-const skills = Object.fromEntries(
-  readdirSync(skillsDir).map((name) => [name, readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8')]),
-)
+const { apiVersion, manifest, guide, skills, skillsDir } = readAgentGuide(import.meta.url)
+
 const titles: Record<string, string> = {
   做设计: 'shotlist-design',
   做样片: 'shotlist-animatic',
@@ -27,23 +21,30 @@ const elsewhere: Record<string, string> = {
   拆分镜: 'storyboard-rough',
 }
 
-function sectionsOf(text: string) {
-  return [...text.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]?.trim())
-}
-
 function section(text: string, title: string) {
   const start = text.indexOf(`## ${title}`)
   const next = text.indexOf('\n## ', start + 1)
   return text.slice(start, next < 0 ? undefined : next)
 }
 
+it('清单里的接口版本和代码里的一致', () => {
+  expect(apiVersion).toBe(PLUGIN_API_VERSION)
+})
+
+it('中英文工具的参数约束相同，说明不同，英文说明和参数中没有中文', () => {
+  const zh = toolListing('zh', toolsFor, mcpInstructions)
+  const en = toolListing('en', toolsFor, mcpInstructions)
+  expect(en.schema).toEqual(zh.schema)
+  expect(en.texts).not.toEqual(zh.texts)
+  expect([...en.texts, en.instructions].filter((text) => /[㐀-鿿　-〿！-｠]/.test(text))).toEqual([])
+})
+
 describe('镜头表给助手的说明和 skill', () => {
   it('只有一段数据模型，短；清单声明设计镜头、做样片两个环节，各指一个 skill', () => {
-    expect(parsed.ok).toBe(true)
     expect([...guide].length).toBeLessThan(800)
     expect(guide).toMatch(/^## 镜头表数据模型\n/)
-    expect(manifest?.agentGuide.some((part) => part.flow)).toBe(false)
-    const stages = manifest?.stages ?? []
+    expect(manifest.agentGuide.some((part) => part.flow)).toBe(false)
+    const stages = manifest.stages
     expect(stages.map((stage) => stage.id)).toEqual(Object.values(STAGES))
     expect(stages.map((stage) => localized(stage.name, 'zh'))).toEqual(['设计镜头', '做样片'])
     expect(stages.map((stage) => stage.skill)).toEqual(['shotlist-design', 'shotlist-animatic'])
@@ -71,7 +72,7 @@ describe('镜头表给助手的说明和 skill', () => {
   })
 
   it('读主风格照分镜表的『主风格和底线』，点名的环节就是清单里的', () => {
-    const declared = new Map((manifest?.stages ?? []).map((stage) => [stage.skill, stage]))
+    const declared = new Map(manifest.stages.map((stage) => [stage.skill, stage]))
     for (const [folder, stage] of declared) {
       expect(skills[folder as string]).toContain('『主风格和底线』')
       expect(skills[folder as string]).toContain(`「${localized(stage.name, 'zh')}」（${stage.id}）`)
@@ -145,8 +146,15 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(many).toMatch(/有静态样板的，先给样板补完每处接缝的动效和镜头里的动效/)
     expect(many).not.toMatch(/停下交代|负责人说接着做/)
     expect(many).toMatch(/按连续的镜头（不按分镜）约 10 个一组[^\n]*delegate_task[^\n]*isolation 用 shared/)
-    expect(many).toMatch(/补上组和组交界的接缝的动效/)
-    const step = (manifest?.stages ?? []).find((stage) => stage.id === STAGES.design)
+    expect(many).toMatch(/只做该组.*不再切镜头/)
+    expect(many).toMatch(/样板（给 ID）.*镜头 ID 和版本.*前后各一镜只读.*版本冲突重读核对/)
+    expect(many).toMatch(/各组完成后，你独自补上组和组交界的接缝的动效/)
+    const english = readFileSync(path.join(skillsDir, 'shotlist-design/SKILL.en.md'), 'utf8')
+    for (const text of [many, section(english, 'Many shots')]) {
+      expect(text).toMatch(/orchestrator_capabilities.*delegate_task.*shared/)
+      expect(text).toMatch(/get_shot_list.*task_status.*thread_send.*look_at_keyframes/)
+    }
+    const step = manifest.stages.find((stage) => stage.id === STAGES.design)
     expect(localized(step?.guide, 'zh')).toBe('镜头多时照 skill 分组派子对话并行做')
   })
 

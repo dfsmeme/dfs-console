@@ -1,6 +1,6 @@
 import type { Language } from '@dfs/contracts'
 import type { ThirdPartyFile } from '../../../../shared/api'
-import { RELEASE_BUILD, REMOTION_ENGINE } from '../../../../shared/edition.ts'
+import { MAIN_BUILD, RELEASE_BUILD, REMOTION_ENGINE } from '../../../../shared/edition.ts'
 
 export interface NoticedComponent {
   id: string
@@ -44,7 +44,7 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
     title: '关于',
     versionPanel: '版本',
     version: '版本',
-    edition: { personal: '自用版', release: '发布版' },
+    edition: { personal: MAIN_BUILD ? '自用版 · 从 main 更新' : '自用版', release: '发布版' },
     editionLabel: '构建',
     privacyPanel: '隐私',
     privacy: '工作台什么都不收集，也不上报：没有遥测，没有崩溃上报。只为下面几件事联网：',
@@ -111,7 +111,10 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
     title: 'About',
     versionPanel: 'Version',
     version: 'Version',
-    edition: { personal: 'Personal build', release: 'Release build' },
+    edition: {
+      personal: MAIN_BUILD ? 'Personal build · Update from main' : 'Personal build',
+      release: 'Release build',
+    },
     editionLabel: 'Build',
     privacyPanel: 'Privacy',
     privacy: 'The console collects and reports nothing: no telemetry, no crash reports. It goes online only for these:',

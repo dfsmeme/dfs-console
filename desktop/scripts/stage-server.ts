@@ -2,20 +2,20 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
+import { sha256Of } from '@dfs/updater/download'
 import { fingerprintOf } from '@dfs/updater/envelope'
 import { packMacServer } from './mac-server-package.ts'
-import { nodeCacheDir, sha256, verifiedNodeArchive } from './node-dist.ts'
+import { nodeCacheDir, verifiedNodeArchive } from './node-dist.ts'
 import { PACKAGE_KEYS_FILE } from './server-channel.ts'
 import {
   checkPlatformEdition,
   nodeDistName,
+  SERVER_TARGETS,
   type ServerEdition,
   type ServerPlatform,
-  serverArch,
   serverBuildId,
   serverPackageName,
   serverVersionInfo,
-  stagePlatformOf,
   wrapperScript,
 } from './server-package-plan.ts'
 import { buildConsoleAndPlugins, checkStaged, readJson, run, stageServerDir, writeJson } from './stage-server-dir.ts'
@@ -99,8 +99,7 @@ await stageServerDir({
   repoDir,
   serverDir: appDir,
   edition,
-  platform: stagePlatformOf(platform),
-  arch: serverArch(platform),
+  ...SERVER_TARGETS[platform],
   version,
   electronVersion: null,
 })
@@ -145,5 +144,5 @@ if (platform === 'win32') {
     ['--zstd', '--owner=0', '--group=0', '--numeric-owner', '-cf', archive, '-C', stageRoot, name],
     repoDir,
   )
-  console.log(`服务包：${relative(repoDir, archive)}（sha256 ${await sha256(archive)}）`)
+  console.log(`服务包：${relative(repoDir, archive)}（sha256 ${await sha256Of(archive)}）`)
 }

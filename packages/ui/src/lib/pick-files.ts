@@ -1,3 +1,8 @@
+export interface PickScan {
+  skip: (path: string, directory: boolean) => boolean
+  unreadable: (path: string) => void
+}
+
 export interface PickedFile {
   file: File
   folderPath: string | null
@@ -8,9 +13,10 @@ export function isHiddenPath(path: string) {
   return path.split('/').some((segment) => segment.startsWith('.'))
 }
 
-export function pickedFromInput(files: readonly File[]): PickedFile[] {
+export function pickedFromInput(files: readonly File[], scan?: PickScan): PickedFile[] {
   return files.flatMap((file): PickedFile[] => {
     const relative = file.webkitRelativePath
+    if (scan?.skip(relative || file.name, false)) return []
     if (!relative?.includes('/')) return [{ file, folderPath: null }]
     return isHiddenPath(relative) ? [] : [{ file, folderPath: relative }]
   })
@@ -41,18 +47,22 @@ function isDirectoryEntry(entry: FileSystemEntry): entry is FileSystemDirectoryE
   return entry.isDirectory
 }
 
-async function walk(entry: FileSystemEntry, folder: string | null, out: PickedFile[]) {
-  if (folder && entry.name.startsWith('.')) return
+async function walk(entry: FileSystemEntry, folder: string | null, out: PickedFile[], scan?: PickScan) {
+  const path = folder ? `${folder}/${entry.name}` : entry.name
+  if (scan ? scan.skip(path, entry.isDirectory) : folder && entry.name.startsWith('.')) return
   if (isFileEntry(entry)) {
     const file = await fileOf(entry).catch(() => null)
+    if (!file) scan?.unreadable(path)
     if (file) out.push({ file, folderPath: folder ? `${folder}/${file.name}` : null })
     return
   }
   if (!isDirectoryEntry(entry)) return
-  const path = folder ? `${folder}/${entry.name}` : entry.name
-  const children = await readAll(entry.createReader()).catch(() => [] as FileSystemEntry[])
+  const children = await readAll(entry.createReader()).catch(() => {
+    scan?.unreadable(path)
+    return [] as FileSystemEntry[]
+  })
   children.sort((a, b) => a.name.localeCompare(b.name))
-  for (const child of children) await walk(child, path, out)
+  for (const child of children) await walk(child, path, out, scan)
 }
 
 export function droppedEntries(transfer: DataTransfer | null) {
@@ -62,8 +72,8 @@ export function droppedEntries(transfer: DataTransfer | null) {
   return entries as FileSystemEntry[]
 }
 
-export async function pickedFromEntries(entries: readonly FileSystemEntry[]) {
+export async function pickedFromEntries(entries: readonly FileSystemEntry[], scan?: PickScan) {
   const out: PickedFile[] = []
-  for (const entry of entries) await walk(entry, null, out)
+  for (const entry of entries) await walk(entry, null, out, scan)
   return out
 }

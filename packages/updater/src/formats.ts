@@ -4,7 +4,7 @@ import { databaseCopy } from './copy/database.ts'
 import { regularDatabase } from './data.ts'
 
 export const pluginFormats = {
-  assets: { name: 'data/assets/assets.db', version: 1, table: 'assets', fields: 'id, hash, name, uploaded_at' },
+  assets: { name: 'data/assets/assets.db', version: 4, table: 'assets', fields: 'id, hash, name, uploaded_at' },
   styles: {
     name: 'data/styles/style-library.db',
     version: 5,
@@ -42,7 +42,15 @@ const baseTables: Record<PluginDatabase, string[]> = {
   shotlist: ['shot_versions', 'motion_versions', 'shot_turns'],
 }
 const currentTables: Record<PluginDatabase, string[]> = {
-  assets: [],
+  assets: [
+    'asset_locations',
+    'linked_sources',
+    'source_projects',
+    'offline_links',
+    'offline_pins',
+    'offline_cache',
+    'offline_jobs',
+  ],
   styles: ['versions', 'version_examples', 'material_sets', 'proposals', 'original_sets', 'drafts', 'draft_files'],
   effects: [],
   storyboard: [
@@ -91,6 +99,12 @@ export function inspectFormat(db: DatabaseSync, id: PluginDatabase) {
     }
     const required = baseTables[id]
     if (!legacyBoard && required.some((item) => !tables.has(item))) throw new Error(copyOf(databaseCopy).invalid(name))
+    if (
+      id === 'assets' &&
+      from === 3 &&
+      ['asset_locations', 'linked_sources', 'source_projects'].some((item) => !tables.has(item))
+    )
+      throw new Error(copyOf(databaseCopy).invalid(name))
     if (from === version && currentTables[id].some((item) => !tables.has(item)))
       throw new Error(copyOf(databaseCopy).invalid(name))
   }
@@ -115,7 +129,17 @@ export function inspectFormat(db: DatabaseSync, id: PluginDatabase) {
         'file_hashes',
         'upload_batches',
       ].some((name) => !tables.has(name)) ||
-        missing('assets', ['folder_path']) ||
+        missing('asset_projects', ['available_only', 'from_source']) ||
+        missing('assets', ['folder_path', 'preservation']) ||
+        missing('asset_locations', [
+          'state',
+          'fingerprint',
+          'candidate',
+          'candidate_identity',
+          'root_identity',
+          'directories',
+        ]) ||
+        missing('asset_refs', ['copy_file', 'copy_stamp']) ||
         missing('uploads', [
           'folder_path',
           'batch_id',

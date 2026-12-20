@@ -1,11 +1,12 @@
 import type { HostClimb, HostClimbRound } from '@dfs/contracts'
+import { ASSET_A, cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClimbProposalsResponse, ClimbProposalsView, ClimbsResponse } from '../shared/climb.ts'
 import { createApp } from './app.ts'
 import { adopt, type ClimbBase, itemsOf, parseDraft, scopePanels, voiceCheck } from './climb-plan.ts'
 import { ClimbProposals, NOT_IMPROVER, parseEdits } from './climb-service.ts'
 import { StoryboardTools, TOOL } from './mcp.ts'
-import { ASSET_A, cleanTempDirs, owner, panelOf, type Setup, setup } from './testing.ts'
+import { owner, panelOf, type Setup, setup } from './testing.ts'
 import { emptyUsedIds } from './used-ids.ts'
 
 const SCRIPT = '第一句。第二句。第三句。第四句。'

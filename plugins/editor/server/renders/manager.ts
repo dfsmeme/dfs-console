@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs'
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,23 +8,23 @@ import {
   ENGINE_NAMES,
   type Engine,
   type EngineProject,
-  engineProjectSlug,
-  HYPERFRAMES_ENTRY,
-  listSeparator,
   noEngineName,
   RENDER_NOTE_LIMIT,
   type RenderBy,
+  type RenderOrigin,
   type RenderRevision,
   ROOT_ENGINE_DIR,
+  renderFileVersion,
   type StoreRenderRequest,
   type StoreRenderResponse,
 } from '@dfs/contracts'
-import { applicableSettings, resolutionChoices, resolutionLabel } from '../../shared/render-settings.ts'
+import { projectIdFrom } from '@dfs/plugin-server/project-files'
+import { renderFiles, renderPart, renderTarget } from '@dfs/plugin-server/render-files'
 import { settingsText } from '../../shared/render-text.ts'
 import {
+  currentRender,
   ENGINE_DEFAULTS,
   RENDER_LOG_TAIL,
-  type RenderComposition,
   type RenderFailureInfo,
   type RenderJob,
   type RenderMedia,
@@ -37,37 +37,42 @@ import {
 } from '../../shared/renders.ts'
 import { renderEngineCopy } from '../copy/renders/engine.ts'
 import { renderManagerCopy } from '../copy/renders/manager.ts'
-import {
-  type BrowserFinder,
-  findRenderBrowser,
-  hyperframesCommand,
-  hyperframesRoot,
-  type RemoteToolchain,
-  remoteToolchain,
-  remotionReady,
-  targetInfo,
-  targetLabel,
-} from './engine.ts'
-import { hyperframesArgs } from './engine-args.ts'
+import { type BrowserFinder, prepareRender, remotionReady, resolveTarget, targetLabel } from './engine.ts'
 import { etaOf, percentOf } from './eta.ts'
 import { exitReason, LOST } from './failures.ts'
 import { closeStage, emptyProgress, type RunnerJob, type RunnerProgress, readProgressText } from './job.ts'
 import { LogTail } from './log-tail.ts'
 import { freeBytes, lastFrameThumbnail, probeRender } from './media.ts'
-import { checkName, defaultNameOf, nextRoundOf, outDirOf, outFileOf, partFileOf, roundsInOutDir } from './names.ts'
+import { checkName, defaultNameOf, nextRoundOf, outDirOf, outFileOf, roundsInOutDir } from './names.ts'
 import { isAlive, killTree, type RenderSpawn, type SpawnedRender, spawnRender } from './process.ts'
 import { readRevision, sameAsRecorded, UNKNOWN_REVISION } from './revision.ts'
 import { makeSnapshot, removeWork } from './snapshot.ts'
 
 export interface RenderLibrary {
+  origins?(id: string, signal: AbortSignal): Promise<RenderOrigin[]>
   store(request: StoreRenderRequest): Promise<StoreRenderResponse>
 }
 
-type StoredRecord = Omit<RenderRecord, 'outExists' | 'attempt'>
+type StoredRecord = Omit<RenderRecord, 'outExists' | 'attempt'> & { outputVersion?: string }
+
+function outputVersion(file: string, completedAt?: number) {
+  try {
+    const info = lstatSync(file, { bigint: true })
+    if (completedAt !== undefined && Number(info.mtimeMs) > completedAt) return null
+    return info.isFile() && realpathSync(file) === file ? renderFileVersion(info) : null
+  } catch {
+    return null
+  }
+}
+
+function needsStorage(record: StoredRecord) {
+  return record.result === 'done' && (record.store.state === 'pending' || record.store.state === 'storing')
+}
 
 type StoreResult = { ok: true } | { ok: false; error: string }
 
 export interface RenderManagerOptions {
+  projectId?: string | null
   repoDir: string
   dataDir: string
   cacheDir: string
@@ -83,8 +88,6 @@ export interface RenderManagerOptions {
   exitGrace?: () => Promise<void>
   probe?: (file: string) => Promise<RenderMedia | null>
   revision?: (project: EngineProject) => Promise<RenderRevision>
-  target?: (project: EngineProject) => RenderTargetInfo
-  hyperframesSize?: (engineDir: string) => RenderComposition | null
   freeBytes?: (dir: string) => Promise<number | null>
   findBrowser?: BrowserFinder
   thumbnail?: (file: string) => Promise<Buffer | null>
@@ -102,6 +105,7 @@ export interface StartOptions {
 }
 
 interface ActiveFile {
+  projectId?: string | null
   id: string
   round: number
   name: string
@@ -113,7 +117,7 @@ interface ActiveFile {
   by: RenderBy
   startedAt: number
   out: string
-  part: string
+  part?: string
   workDir: string
   revision: RenderRevision
   pid: number | null
@@ -122,16 +126,13 @@ interface ActiveFile {
   thread?: string | null
 }
 
-interface RecordsFile {
-  version: 1
-  records: StoredRecord[]
-}
-
 export const BUSY = (): string => copyOf(renderManagerCopy).busy
 export const NOT_RENDERING = (): string => copyOf(renderManagerCopy).noJob
 export const LOW_DISK_BYTES = 512 * 1024 * 1024
 export const DISK_WARN_BYTES = 1024 * 1024 * 1024
 export const LOGS_KEPT = 30
+const HISTORY_CONCURRENCY = 4
+const HISTORY_TIMEOUT_MS = 5000
 export const RUNNER_FILE = fileURLToPath(new URL('./runner.ts', import.meta.url))
 const STATE_THROTTLE_MS = 250
 const SOURCE_DEBOUNCE_MS = 2000
@@ -153,15 +154,21 @@ export function cleanNote(note: string) {
   return note.replace(/\s+/g, ' ').trim().slice(0, RENDER_NOTE_LIMIT)
 }
 
-export function storedComposition(dir: string | null, composition: string) {
-  return dir && dir !== ROOT_ENGINE_DIR ? `${dir}/${composition}` : composition
+function storedComposition({ dir, composition }: StoredRecord) {
+  return (dir && dir !== ROOT_ENGINE_DIR ? `${dir}/${composition}` : composition).slice(0, 200)
 }
 
 export class RenderManager {
   readonly #options: RenderManagerOptions
   readonly #now: () => number
-  readonly #dir: string
+  readonly #projectId: string | null
+  #ready = false
+  #dir = ''
+  #cache = ''
   #records: StoredRecord[] = []
+  #legacy: StoredRecord[] = []
+  #legacyIds = new Set<string>()
+  #savingRecords = Promise.resolve()
   #settings: RenderSettings = ENGINE_DEFAULTS
   #targets: RenderTargetInfo[] = []
   #active: ActiveFile | null = null
@@ -185,16 +192,22 @@ export class RenderManager {
   constructor(options: RenderManagerOptions) {
     this.#options = options
     this.#now = options.now ?? Date.now
-    this.#dir = path.join(options.dataDir, 'renders')
+    this.#projectId = options.projectId ?? projectIdFrom('/', options.repoDir)
+  }
+
+  #current() {
+    return this.#ready && projectIdFrom('/', this.#options.repoDir) === this.#projectId
   }
 
   #file(kind: 'logs' | 'exit' | 'progress' | 'jobs', id: string) {
+    if (kind === 'logs' && this.#legacyIds.has(id))
+      return path.join(this.#options.dataDir, 'renders', 'logs', `${id}.log`)
     const name = kind === 'logs' ? `${id}.log` : kind === 'exit' ? id : `${id}.json`
     return path.join(this.#dir, kind, name)
   }
 
   get #workRoot() {
-    return path.join(this.#options.cacheDir, 'renders')
+    return path.join(this.#cache, 'renders')
   }
 
   #engineDir(dir: string) {
@@ -202,19 +215,25 @@ export class RenderManager {
   }
 
   get rendering() {
-    return this.#active !== null
+    return this.#active !== null || this.#starting !== null || this.#finishing !== null || this.#storing.size > 0
   }
 
   logPath(id: string) {
     const known = this.#active?.id === id || this.#records.some((record) => record.id === id)
-    return known ? this.#file('logs', id) : null
+    return known && this.#current() ? this.#file('logs', id) : null
   }
 
   outPath(id: string) {
     const record = this.#records.find((entry) => entry.id === id && entry.result === 'done')
-    if (!record) return null
+    return record && this.#current() ? (this.#output(record)?.file ?? null) : null
+  }
+
+  #output(record: StoredRecord) {
     const file = path.resolve(this.#options.repoDir, record.out)
-    return file.startsWith(`${this.#options.repoDir}${path.sep}`) ? file : null
+    if (!file.startsWith(`${this.#options.repoDir}${path.sep}`)) return null
+    if (record.dir && file !== outFileOf(outDirOf(this.#engineDir(record.dir)), record.name)) return null
+    const version = outputVersion(file, record.outputVersion ? undefined : record.finishedAt)
+    return version && (!record.outputVersion || record.outputVersion === version) ? { file, version } : null
   }
 
   async thumbnail(id: string) {
@@ -228,17 +247,38 @@ export class RenderManager {
   }
 
   async #load() {
+    const { repoDir, dataDir, cacheDir } = this.#options
+    const files = renderFiles(dataDir, cacheDir, repoDir, this.#projectId)
+    if (!files) return
+    this.#ready = true
+    this.#dir = files.dir
+    this.#cache = files.cache
     for (const kind of ['logs', 'exit', 'progress', 'jobs'])
       await mkdir(path.join(this.#dir, kind), { recursive: true })
-    this.#records = await this.#readRecords()
-    this.#settings = await this.#readSettings()
-    this.refreshTargets()
+    const legacy = files.legacy as StoredRecord[]
+    if (files.original) this.#legacy = legacy
+    const verified = await this.#verifiedHistory(legacy)
+    this.#legacyIds = new Set(verified.map((row) => row.id))
+    this.#records = [...verified, ...((files.history?.records ?? []) as StoredRecord[])].map((record) => ({
+      ...record,
+      engine: record.engine ?? null,
+      dir: record.dir ?? null,
+      settings: record.settings ?? null,
+    }))
+    this.#settings = await this.#readSettings(verified.at(-1)?.settings ?? ENGINE_DEFAULTS)
+    this.#refreshTargets()
     this.#fileRounds = await this.#roundsOnDisk()
-    const active = await this.#readActive()
-    if (active) this.#resume(active)
+    const active = files.active as ActiveFile | null
+    if (active) active.settings ??= ENGINE_DEFAULTS
+    const recorded = active ? this.#records.find((record) => record.id === active.id) : undefined
+    if (!this.#current() || (active && !recorded && !this.#owns(active))) return this.#pause()
+    if (recorded || (files.history && files.history.projectId === undefined && this.#projectId))
+      await this.#saveRecords(recorded)
+    else if (!this.#records.some(needsStorage)) await this.#clearStorageMarker()
+    if (active && !recorded) this.#resume(active)
     if (this.#options.library) {
       for (const record of this.#records) {
-        if (record.result === 'done' && (record.store.state === 'pending' || record.store.state === 'storing')) {
+        if (needsStorage(record)) {
           record.store = { ...record.store, state: 'pending' }
           this.#storeInBackground(record.id)
         }
@@ -249,29 +289,42 @@ export class RenderManager {
     this.#publish(true)
   }
 
-  async #readRecords() {
-    const file = path.join(this.#dir, 'records.json')
-    const text = await readFile(file, 'utf8').catch(() => null)
-    if (text === null) return []
-    try {
-      const parsed = JSON.parse(text) as RecordsFile
-      if (parsed.version === 1 && Array.isArray(parsed.records))
-        return parsed.records.map((record) => ({
-          ...record,
-          engine: record.engine ?? null,
-          dir: record.dir ?? null,
-          settings: record.settings ?? null,
-        }))
-    } catch {}
-    const aside = `${file}.broken-${this.#now()}`
-    await rename(file, aside).catch(() => {})
-    this.#options.log?.(copyOf(renderManagerCopy).recordsUnreadable(file, aside))
-    return []
+  async #verifiedHistory(rows: StoredRecord[]) {
+    const origins = this.#options.library?.origins
+    if (!origins || !this.#projectId || !rows.length) return []
+    const candidates = rows.flatMap((row) => {
+      const asset = row?.store?.assetId
+      if (!asset || row.result !== 'done' || row.store.state !== 'stored' || !/^rnd_[a-z0-9]+$/.test(row.id)) return []
+      return [{ row, asset }]
+    })
+    const known = new Map<string, RenderOrigin[]>()
+    const assets = new Set(candidates.map(({ asset }) => asset))
+    const pending = assets.values()
+    const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+    const worker = async () => {
+      for (const asset of pending) {
+        if (signal.aborted) return
+        known.set(asset, await origins(asset, signal).catch(() => []))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(HISTORY_CONCURRENCY, assets.size) }, worker))
+    return candidates.flatMap(({ row, asset }) => {
+      const matches = known
+        .get(asset)
+        ?.filter(
+          (origin) =>
+            origin.round === row.round &&
+            origin.renderedAt === row.finishedAt &&
+            origin.note === row.note &&
+            origin.composition === storedComposition(row),
+        )
+      return matches?.length === 1 && matches[0]?.projectId === this.#projectId ? [row] : []
+    })
   }
 
-  async #readSettings(): Promise<RenderSettings> {
+  async #readSettings(previous: RenderSettings): Promise<RenderSettings> {
     const text = await readFile(path.join(this.#dir, 'settings.json'), 'utf8').catch(() => null)
-    if (!text) return ENGINE_DEFAULTS
+    if (!text) return previous
     try {
       return { ...ENGINE_DEFAULTS, ...(JSON.parse(text) as Partial<RenderSettings>) }
     } catch {
@@ -291,37 +344,39 @@ export class RenderManager {
     await rename(temp, file)
   }
 
-  #saveRecords() {
-    return this.#writeJson(path.join(this.#dir, 'records.json'), {
-      version: 1,
-      records: this.#records,
-    } satisfies RecordsFile)
-  }
-
-  async #readActive(): Promise<ActiveFile | null> {
-    const file = path.join(this.#dir, 'active.json')
-    const text = await readFile(file, 'utf8').catch(() => null)
-    if (!text) return null
-    try {
-      const raw = JSON.parse(text) as Partial<ActiveFile> & Pick<ActiveFile, 'id' | 'out'>
-      const dir = raw.dir ?? path.relative(this.#options.repoDir, path.dirname(path.dirname(raw.out))) ?? '.'
-      return {
-        ...raw,
-        engine: raw.engine ?? 'remotion',
-        dir: dir || ROOT_ENGINE_DIR,
-        settings: raw.settings ?? ENGINE_DEFAULTS,
-        part: raw.part ?? partFileOf(raw.out),
-      } as ActiveFile
-    } catch {
-      await rm(file, { force: true })
-      return null
-    }
+  #saveRecords(finished?: StoredRecord) {
+    const save = this.#savingRecords.then(async () => {
+      const storing = this.#records.some(needsStorage)
+      await this.#writeJson(path.join(this.#dir, 'records.json'), {
+        version: 1,
+        projectId: this.#projectId,
+        records: this.#records.filter((record) => !this.#legacyIds.has(record.id)),
+        legacy: this.#legacy.length ? this.#legacy : undefined,
+      })
+      if (finished) await this.#retireActive(finished)
+      if (!storing) await this.#clearStorageMarker()
+    })
+    this.#savingRecords = save.catch(() => {})
+    return save
   }
 
   #saveActive() {
     const file = path.join(this.#dir, 'active.json')
     if (!this.#active) return rm(file, { force: true })
     return this.#writeJson(file, this.#active)
+  }
+
+  #retireActive(record: StoredRecord) {
+    const active = path.join(this.#dir, 'active.json')
+    return needsStorage(record) ? rename(active, path.join(this.#dir, 'storing.json')) : rm(active, { force: true })
+  }
+
+  async #clearStorageMarker() {
+    const file = path.join(this.#dir, 'storing.json')
+    const marker = await readFile(file, 'utf8')
+      .then(JSON.parse)
+      .catch(() => null)
+    if (marker && this.#records.some((record) => record.id === marker.id)) await rm(file, { force: true })
   }
 
   async #sweep() {
@@ -332,6 +387,7 @@ export class RenderManager {
     )
     const logs = (await readdir(path.join(this.#dir, 'logs')).catch(() => [] as string[])).sort()
     const kept = new Set(this.#records.slice(-LOGS_KEPT).map((record) => `${record.id}.log`))
+    for (const record of this.#legacy) kept.add(`${record.id}.log`)
     if (keep) kept.add(`${keep}.log`)
     await Promise.all(
       logs.filter((name) => !kept.has(name)).map((name) => rm(path.join(this.#dir, 'logs', name), { force: true })),
@@ -346,25 +402,17 @@ export class RenderManager {
     }
   }
 
-  #engines(): EngineProject[] {
+  #refreshTargets() {
     const project = this.#options.engine()
-    return project ? [project] : []
-  }
-
-  refreshTargets() {
-    const target =
-      this.#options.target ??
-      ((project: EngineProject) => targetInfo(this.#options.repoDir, project, this.#options.env))
-    const next = this.#engines().map(target)
+    const next = project ? [resolveTarget(this.#options.repoDir, project, this.#options.env).info] : []
     const changed = JSON.stringify(next) !== JSON.stringify(this.#targets)
-    this.#targets = next
+    if (changed) this.#targets = next
     return changed
   }
 
   async #roundsOnDisk() {
-    const dirs = new Set(this.#engines().map((project) => outDirOf(this.#engineDir(project.dir))))
-    const rounds = await Promise.all([...dirs].map((dir) => roundsInOutDir(dir)))
-    return rounds.flat()
+    const project = this.#options.engine()
+    return project ? roundsInOutDir(outDirOf(this.#engineDir(project.dir))) : []
   }
 
   #doneRecords() {
@@ -418,24 +466,28 @@ export class RenderManager {
   }
 
   state(): RendersState {
-    const base = this.nextRound()
-    const round = this.#active ? Math.max(base, this.#active.round + 1) : base
-    const lastDone = this.#doneRecords().at(-1)
+    const current = this.#current()
+    const base = current ? this.nextRound() : 1
+    const round = current && this.#active ? Math.max(base, this.#active.round + 1) : base
+    const lastDone = current && this.#doneRecords().findLast((record) => currentRender(record, this.#targets[0]))
     return {
-      active: this.#job(),
-      records: this.#records
-        .map((record, index) => ({
-          ...record,
-          attempt: index + 1,
-          outExists: existsSync(path.join(this.#options.repoDir, record.out)),
-          hasLog: existsSync(this.#file('logs', record.id)),
-        }))
+      active: current ? this.#job() : null,
+      records: (current ? this.#records : [])
+        .map((entry, index) => {
+          const { outputVersion: _, ...record } = entry
+          return {
+            ...record,
+            attempt: index + 1,
+            outExists: record.result === 'done' && !!this.#output(entry),
+            hasLog: existsSync(this.#file('logs', record.id)),
+          }
+        })
         .reverse(),
       nextRound: round,
       defaultName: defaultNameOf(this.#options.repoDir, round),
       projectName: path.basename(this.#options.repoDir),
       targets: this.#targets,
-      settings: this.#settings,
+      settings: current ? this.#settings : ENGINE_DEFAULTS,
       library: this.#options.library !== null,
       lastDone: lastDone ? { engine: lastDone.engine, dir: lastDone.dir, changed: this.#changed } : null,
     }
@@ -483,20 +535,19 @@ export class RenderManager {
     }
   }
 
-  #hyperframesPreset(engineDir: string, settings: RenderSettings): { preset: string | null } | string {
-    if (settings.resolution === null) return { preset: null }
-    const size = (this.#options.hyperframesSize ?? hyperframesRoot)(engineDir)
-    if (!size) return copyOf(renderManagerCopy).hfSizeFailed(HYPERFRAMES_ENTRY)
-    if (Math.min(size.width, size.height) === settings.resolution) return { preset: null }
-    const choice = resolutionChoices('hyperframes', size).find((entry) => entry.value === settings.resolution)
-    if (choice) return { preset: choice.preset }
-    const offered = resolutionChoices('hyperframes', size).map((entry) => resolutionLabel(entry.value))
-    return copyOf(renderManagerCopy).sizeUnsupported(
-      size.width,
-      size.height,
-      resolutionLabel(settings.resolution),
-      offered.join(listSeparator()),
-    )
+  #startTarget(request: StartRenderRequest, remote: boolean) {
+    if (!this.#current()) return copyOf(renderManagerCopy).projectChanged
+    const project = this.#options.engine()
+    if (!project) return copyOf(renderManagerCopy).noProject(noEngineName())
+    if (remote && project.engine !== 'hyperframes') return copyOf(renderEngineCopy).remoteRemotion
+    if (project.engine !== request.engine || project.dir !== request.dir)
+      return copyOf(renderManagerCopy).wrongProject(
+        project.dir,
+        ENGINE_NAMES[project.engine],
+        request.dir,
+        ENGINE_NAMES[request.engine] ?? request.engine,
+      )
+    return project
   }
 
   async #start(
@@ -506,55 +557,28 @@ export class RenderManager {
     thread: string | null,
     machine: string | null,
   ): Promise<StartRenderResponse> {
-    const project = this.#options.engine()
-    if (!project) return { ok: false, error: copyOf(renderManagerCopy).noProject(noEngineName()) }
-    if (remote && project.engine !== 'hyperframes') return { ok: false, error: copyOf(renderEngineCopy).remoteRemotion }
-    if (project.engine !== request.engine || project.dir !== request.dir)
-      return {
-        ok: false,
-        error: copyOf(renderManagerCopy).wrongProject(
-          project.dir,
-          ENGINE_NAMES[project.engine],
-          request.dir,
-          ENGINE_NAMES[request.engine] ?? request.engine,
-        ),
-      }
-    this.refreshTargets()
-    const info = this.#targets.find((entry) => entry.engine === project.engine && entry.dir === project.dir)
-    if (info?.problem && !remote) return { ok: false, error: info.problem }
+    const project = this.#startTarget(request, remote)
+    if (typeof project === 'string') return { ok: false, error: project }
     const engineDir = this.#engineDir(project.dir)
     const env = this.#options.env ?? process.env
-    let remoteCommand: RemoteToolchain | null = null
-    if (remote) {
-      const named = machine || copyOf(renderEngineCopy).thisComputer
-      const toolchain = remoteToolchain(
-        engineDir,
-        named,
-        env,
-        process.platform,
-        this.#options.findBrowser ?? findRenderBrowser,
-      )
-      if (!toolchain.ok) return { ok: false, error: toolchain.message }
-      remoteCommand = toolchain
-    }
-    const settings = applicableSettings(project.engine, request.settings)
-    let composition = HYPERFRAMES_ENTRY
-    let hyperframes: RunnerJob['hyperframes'] = null
-    let remotion: RunnerJob['remotion'] = null
-    if (project.engine === 'remotion') {
-      composition = request.composition.trim()
-      if (!composition || composition.length > 200 || /[\0\r\n/]/.test(composition))
-        return { ok: false, error: copyOf(renderManagerCopy).pickComposition }
-      const ready = remotionReady(this.#options.repoDir, project)
-      if (!ready.ok) return { ok: false, error: ready.message }
-      remotion = {
-        entryFile: ready.layout.entryFile,
-        publicDir: ready.layout.publicDir,
-        webpackCacheDir: path.join(this.#options.cacheDir, 'render-webpack', engineProjectSlug(project.dir)),
-      }
-    }
-    const preset = project.engine === 'hyperframes' ? this.#hyperframesPreset(engineDir, settings) : { preset: null }
-    if (typeof preset === 'string') return { ok: false, error: preset }
+    const target = resolveTarget(this.#options.repoDir, project, env)
+    const { info } = target
+    this.#targets = [info]
+    const prepared = prepareRender(
+      target,
+      request,
+      engineDir,
+      this.#options.cacheDir,
+      remote
+        ? {
+            machine: machine || copyOf(renderEngineCopy).thisComputer,
+            env,
+            findBrowser: this.#options.findBrowser,
+          }
+        : null,
+    )
+    if (typeof prepared === 'string') return { ok: false, error: prepared }
+    const { composition, settings, remoteCommand } = prepared
     const nameProblem = checkName(request.name)
     if (nameProblem) return { ok: false, error: nameProblem }
     const outDir = outDirOf(engineDir)
@@ -571,23 +595,13 @@ export class RenderManager {
         return { ok: false, error: copyOf(renderManagerCopy).lowDisk(where, formatBytes(free)) }
     }
     this.#fileRounds = await this.#roundsOnDisk()
-    const revision = await this.revisionOf(project)
+    const revision = await this.revisionOf(project, prepared.publicDir)
     const now = this.#now()
     const id = newJobId(now)
     const workDir = path.join(this.#workRoot, id)
-    const part = partFileOf(out)
+    const part = renderPart(out, id)
     const engineOutput = settings.loudness === null ? part : path.join(workDir, 'engine.mp4')
     const sourceDir = remote ? path.join(workDir, 'snapshot') : engineDir
-    if (project.engine === 'hyperframes') {
-      const command = remoteCommand
-        ? { ok: true as const, command: remoteCommand.command }
-        : hyperframesCommand(engineDir, env)
-      if (!command.ok) return { ok: false, error: command.message }
-      hyperframes = {
-        command: command.command,
-        args: hyperframesArgs(sourceDir, engineOutput, settings, (preset as { preset: string | null }).preset),
-      }
-    }
     if (remote) {
       try {
         await mkdir(workDir, { recursive: true })
@@ -598,6 +612,7 @@ export class RenderManager {
       }
     }
     this.#active = {
+      projectId: this.#projectId,
       id,
       round: this.nextRound(),
       name: request.name,
@@ -621,7 +636,9 @@ export class RenderManager {
     this.#log.reset()
     this.#settings = { ...request.settings }
     const job: RunnerJob = {
-      engine: project.engine,
+      ...prepared.runner(sourceDir, engineOutput),
+      projectId: this.#projectId,
+      repoDir: this.#options.repoDir,
       engineDir: sourceDir,
       composition,
       settings,
@@ -630,30 +647,38 @@ export class RenderManager {
       engineOutput,
       workDir,
       progressFile: this.#file('progress', id),
-      remotion,
-      hyperframes,
       notes: [
         copyOf(renderManagerCopy).renderLine(targetLabel(project), composition, this.#relative(out)),
         copyOf(renderManagerCopy).settingsLine(settingsText(project.engine, settings)),
         ...(remoteCommand
           ? [copyOf(renderManagerCopy).using(remoteCommand.label), remoteCommand.notes]
           : [
-              ...(info?.runner ? [copyOf(renderManagerCopy).using(info.runner)] : []),
-              ...(info?.network ? [info.network] : []),
+              ...(info.runner ? [copyOf(renderManagerCopy).using(info.runner)] : []),
+              ...(info.network ? [info.network] : []),
             ]),
       ],
     }
+    let marked = false
     try {
       await mkdir(path.join(workDir, 'tmp'), { recursive: true })
+      if (!this.#current()) throw new Error(copyOf(renderManagerCopy).projectChanged)
       await mkdir(outDir, { recursive: true })
+      if (!renderTarget(this.#active, this.#options.repoDir, this.#cache))
+        throw new Error(copyOf(renderManagerCopy).projectChanged)
       await writeFile(this.#file('logs', id), '')
       await this.#writeJson(this.#file('jobs', id), job)
       await this.#writeJson(path.join(this.#dir, 'settings.json'), this.#settings)
       await this.#saveActive()
+      marked = true
       const runEnv = {
         ...env,
         TMPDIR: path.join(workDir, 'tmp'),
         ...(remoteCommand?.env ?? {}),
+      }
+      const current = this.#startTarget(request, remote)
+      if (typeof current === 'string') {
+        this.#refreshTargets()
+        throw new Error(current)
       }
       const spawned = await (this.#options.spawn ?? spawnRender)({
         cwd: sourceDir,
@@ -671,7 +696,7 @@ export class RenderManager {
     } catch (error) {
       const failed = this.#active
       this.#active = null
-      await this.#saveActive().catch(() => {})
+      if (marked) await this.#saveActive().catch(() => {})
       await removeWork(workDir)
       this.#publish(true)
       return { ok: false, error: copyOf(renderManagerCopy).startFailed((error as Error).message, failed.name) }
@@ -681,18 +706,36 @@ export class RenderManager {
     return { ok: true, job: this.#job() as RenderJob }
   }
 
-  async revisionOf(project: Pick<EngineProject, 'engine' | 'dir'>): Promise<RenderRevision> {
+  async revisionOf(project: Pick<EngineProject, 'engine' | 'dir'>, publicDir?: string): Promise<RenderRevision> {
     if (this.#options.revision) return this.#options.revision(project).catch(() => UNKNOWN_REVISION)
     const engineDir = this.#engineDir(project.dir)
     if (project.engine === 'remotion') {
-      const ready = remotionReady(this.#options.repoDir, project)
-      const publicDir = ready.ok ? ready.layout.publicDir : path.join(engineDir, 'public')
+      if (!publicDir) {
+        const ready = remotionReady(this.#options.repoDir, project)
+        publicDir = ready.ok ? ready.layout.publicDir : path.join(engineDir, 'public')
+      }
       return readRevision(this.#options.repoDir, engineDir, { dir: publicDir, skip: [] }).catch(() => UNKNOWN_REVISION)
     }
     return readRevision(this.#options.repoDir, engineDir, {
       dir: engineDir,
       skip: ['node_modules', 'out', 'renders'],
     }).catch(() => UNKNOWN_REVISION)
+  }
+
+  #owns(active: ActiveFile) {
+    const project = this.#options.engine()
+    return (
+      this.#current() &&
+      project?.engine === active.engine &&
+      project.dir === active.dir &&
+      !!renderTarget(active, this.#options.repoDir, this.#cache)
+    )
+  }
+
+  #pause() {
+    this.#stopWatching()
+    this.#ready = false
+    this.#active = null
   }
 
   #resume(active: ActiveFile) {
@@ -755,7 +798,7 @@ export class RenderManager {
   async cancel(options: { threadPrefix?: string } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
     await this.load()
     const active = this.#active
-    if (!active) return { ok: false, error: NOT_RENDERING() }
+    if (!active || !this.#owns(active)) return { ok: false, error: NOT_RENDERING() }
     if (options.threadPrefix !== undefined && !active.thread?.startsWith(options.threadPrefix))
       return { ok: false, error: copyOf(renderManagerCopy).notYours }
     if (active.canceling) return { ok: true }
@@ -787,6 +830,16 @@ export class RenderManager {
     return failure
   }
 
+  #finishedOutput(active: ActiveFile) {
+    const expected = this.#progress.outputVersion
+    if (expected) return outputVersion(active.out) === expected ? expected : null
+    try {
+      return outputVersion(active.out, lstatSync(this.#file('exit', active.id)).mtimeMs)
+    } catch {
+      return null
+    }
+  }
+
   async #finish(code: number | null, expected: ActiveFile | null = null) {
     if (expected && this.#active !== expected) return
     if (this.#finishing) return this.#finishing
@@ -802,13 +855,15 @@ export class RenderManager {
       await this.#readProgress(active)
       this.#log.flush()
       const canceled = active.canceling
-      const done = !canceled && code === 0 && existsSync(active.out)
+      if (!this.#owns(active)) return this.#pause()
+      const version = !canceled && code === 0 ? this.#finishedOutput(active) : null
+      const media = version ? await (this.#options.probe ?? probeRender)(active.out) : null
+      const done = !!version && outputVersion(active.out) === version
       const failure = done || canceled ? null : await this.#failureOf(code)
       const stages = closeStage(this.#progress, now)
+      if (!this.#owns(active)) return this.#pause()
+      if (active.part === renderPart(active.out, active.id)) rmSync(active.part, { force: true })
       await removeWork(active.workDir)
-      await rm(active.part, { force: true })
-      if (!done) await rm(active.out, { force: true })
-      const media = done ? await (this.#options.probe ?? probeRender)(active.out) : null
       const record: StoredRecord = {
         id: active.id,
         round: active.round,
@@ -824,11 +879,12 @@ export class RenderManager {
         result: canceled ? 'canceled' : done ? 'done' : 'failed',
         revision: active.revision,
         out: this.#relative(active.out),
+        ...(done ? { outputVersion: version } : {}),
         failure,
         logTail: this.#log.lines.slice(-RENDER_LOG_TAIL),
         hasLog: true,
         stages,
-        media,
+        media: done ? media : null,
         store: {
           state: done ? (this.#options.library ? 'pending' : 'unavailable') : 'unavailable',
           assetId: null,
@@ -839,8 +895,7 @@ export class RenderManager {
       this.#records.push(record)
       this.#active = null
       this.#stopWatching()
-      await this.#saveRecords()
-      await this.#saveActive()
+      await this.#saveRecords(record)
       for (const kind of ['exit', 'progress', 'jobs'] as const) await rm(this.#file(kind, active.id), { force: true })
       this.#fileRounds = await this.#roundsOnDisk()
       await this.#checkChanged()
@@ -875,22 +930,28 @@ export class RenderManager {
   }
 
   async #store(record: StoredRecord, library: RenderLibrary): Promise<StoreResult> {
-    const file = path.join(this.#options.repoDir, record.out)
-    if (!existsSync(file)) {
+    if (!this.#current()) return { ok: false, error: copyOf(renderManagerCopy).projectChanged }
+    const output = this.#output(record)
+    if (output) {
+      record.outputVersion = output.version
+      record.store = { ...record.store, state: 'storing', error: null }
+      await this.#saveRecords()
+      this.#publish(true)
+      if (!this.#current()) return { ok: false, error: copyOf(renderManagerCopy).projectChanged }
+    }
+    if (!output || !this.#output(record)) {
       record.store = { ...record.store, state: 'failed', error: copyOf(renderManagerCopy).gone(record.out) }
       await this.#saveRecords()
       this.#publish(true)
       return { ok: false, error: record.store.error as string }
     }
-    record.store = { ...record.store, state: 'storing', error: null }
-    await this.#saveRecords()
-    this.#publish(true)
     const answer = await library
       .store({
-        file,
+        file: output.file,
+        fileVersion: output.version,
         name: `${record.name}.mp4`,
         round: record.round,
-        composition: storedComposition(record.dir, record.composition).slice(0, 200),
+        composition: storedComposition(record),
         note: record.note,
         renderedAt: record.finishedAt,
       })
@@ -908,12 +969,13 @@ export class RenderManager {
   }
 
   async #checkChanged() {
-    const lastDone = this.#doneRecords().at(-1)
+    const lastDone = this.#doneRecords().findLast((record) => currentRender(record, this.#targets[0]))
     if (!lastDone?.engine || lastDone.dir === null) {
       this.#changed = null
       return
     }
     const current = await this.revisionOf({ engine: lastDone.engine, dir: lastDone.dir })
+    if (!currentRender(lastDone, this.#targets[0])) return
     this.#changed = (() => {
       const same = sameAsRecorded(lastDone.revision, current)
       return same === null ? null : !same
@@ -925,7 +987,7 @@ export class RenderManager {
     this.#sourceTimer = setTimeout(() => {
       this.#sourceTimer = null
       const before = this.#changed
-      const targetsChanged = this.refreshTargets()
+      const targetsChanged = this.#refreshTargets()
       void this.#checkChanged().then(() => {
         if (this.#changed !== before || targetsChanged) this.#publish(true)
       })
@@ -933,7 +995,17 @@ export class RenderManager {
   }
 
   noteEnginesChange() {
-    if (this.refreshTargets()) this.#publish(true)
+    if (!this.#refreshTargets()) return
+    this.#changed = null
+    this.#fileRounds = []
+    this.#publish(true)
+    const target = this.#targets[0]
+    void this.#roundsOnDisk().then(async (rounds) => {
+      if (target !== this.#targets[0]) return
+      this.#fileRounds = rounds
+      await this.#checkChanged()
+      this.#publish(true)
+    })
   }
 
   async logText(id: string) {

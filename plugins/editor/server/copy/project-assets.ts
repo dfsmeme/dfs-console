@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const projectAssetsCopy = bilingual({
   zh: {
+    source: '这个路径属于原位置素材或无法确认归属，请另存到其他路径。',
     noAsset: '素材库中没有此素材',
     notAsset: '此文件不是素材库中的素材，未作改动',
     badPath: '路径须相对于项目目录，不能含 ..，不能位于 .dfs/ 或 .git/ 中',
@@ -51,6 +52,7 @@ export const projectAssetsCopy = bilingual({
     isFolder: (wanted: string | number | null | undefined) => `工程中的 ${wanted} 是文件夹，无法替换，请更换路径`,
   },
   en: {
+    source: 'This path belongs to a tracked file or its ownership could not be verified. Choose another path.',
     noAsset: "This asset isn't in the asset library",
     notAsset: "This file isn't an asset from the library. Nothing changed",
     badPath: 'The path must be relative to the project directory, without .., and not in .dfs/ or .git/',

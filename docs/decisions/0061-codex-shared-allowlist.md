@@ -9,6 +9,8 @@
 
 ## 决定
 
+2026-12-21 按 0127 修订。以下白名单适用于工作台共享订阅和 API key。显式选用本机 Codex 登录时，原版程序需要直接使用官方目录才能自行管理登录，配置、会话文件、索引和文件锁随该目录，SQLite 仍双指定独立的 `codex-local-state/`。不链接、解析或复制登录文件。来源改变时按需派生，避免两个进程写同一个原生会话。
+
 - 共用改成白名单：配置（`config.toml`、`AGENTS.md`、`hooks.json`、`skills/`、`plugins/`、`packages/`）和会话记录（`sessions/`、`archived_sessions/`）照旧链；别的都是工作台自己的
 - 不共用登录、模型缓存、状态库和锁：sqlite 用 Codex 自带的 `CODEX_SQLITE_HOME` 和 `-c sqlite_home` 放到数据目录的 `codex-state/`；会话索引、锁目录、`installation_id`、`history.jsonl` 在工作台的 `CODEX_HOME` 里建真文件
 - 升级时删掉工作台目录里现有的 sqlite 链接、硬链接和拷贝，让 Codex 回填一次；只删工作台目录里的，官方目录不动

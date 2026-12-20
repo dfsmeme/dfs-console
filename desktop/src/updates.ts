@@ -1,8 +1,7 @@
 import { copyOf, parens } from '@dfs/contracts'
 import type { UpdateConfirm, UpdateConfirmReason, UpdateState } from '@dfs/contracts/desktop'
-import type { Fetch } from '@dfs/updater/download'
-import type { SeenManifest, TrustedKey } from '@dfs/updater/envelope'
-import { fetchRelease, type ReleaseSource, Updater, type UpdaterOptions } from '@dfs/updater/updater'
+import type { TrustedKey } from '@dfs/updater/envelope'
+import { type ReleaseSource, Updater, type UpdaterOptions } from '@dfs/updater/updater'
 import { compareVersions, parseVersion } from '@dfs/updater/version'
 import { updatesCopy } from './copy/updates.ts'
 import {
@@ -13,9 +12,7 @@ import {
   packageFor,
   verifyManifest,
 } from './update-manifest.ts'
-import { DEFAULT_MODE, readUpdateMode, supportsModes, writeUpdateMode } from './update-settings.ts'
-
-export const CHECKSUM_FILE = 'SHA256SUMS.txt'
+import { DEFAULT_MODE, readUpdateMode, writeUpdateMode } from './update-settings.ts'
 
 export const DEFAULT_UPDATE_FEED = `https://github.com/dfsmeme/dfs-console/releases/latest/download/${MANIFEST_FILE}`
 
@@ -30,37 +27,20 @@ export function feedAllowed(feed: string) {
   return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
 }
 
-export type UpdatePlatform = UpdateState['platform']
-
-export function updatePlatformOf(platform: NodeJS.Platform): UpdatePlatform {
-  if (platform === 'darwin') return 'mac'
-  return platform === 'win32' ? 'windows' : 'linux'
-}
-
-export function parseChecksums(content: string) {
-  const sums = new Map<string, string>()
-  for (const line of content.split('\n')) {
-    const match = /^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$/.exec(line)
-    if (match?.[1] && match[2]) sums.set(match[2], match[1].toLowerCase())
-  }
-  return sums
-}
-
-export function packageKindOf(platform: NodeJS.Platform, env: Record<string, string | undefined>): PackageKind {
-  if (platform === 'win32') return 'nsis'
-  if (platform === 'darwin') return 'dmg'
-  return env.APPIMAGE ? 'appimage' : 'deb'
-}
-
-export function installKindOf(platform: NodeJS.Platform, env: Record<string, string | undefined>) {
-  if (platform === 'win32') return 'restart'
-  return platform === 'linux' && env.APPIMAGE ? 'restart' : 'download'
+export function updateTarget(platform: NodeJS.Platform, appImage?: string) {
+  if (platform === 'win32') return { platform: 'windows', kind: 'nsis', install: 'restart' } as const
+  if (platform === 'darwin') return { platform: 'mac', kind: 'dmg', install: 'download' } as const
+  return {
+    platform: 'linux',
+    kind: appImage ? 'appimage' : 'deb',
+    install: platform === 'linux' && appImage ? 'restart' : 'download',
+  } as const
 }
 
 export function desktopSource(options: {
   feed: string
   keys: readonly TrustedKey[]
-  platform: UpdatePlatform
+  platform: UpdateState['platform']
   arch: string
   kind: PackageKind
 }): ReleaseSource {
@@ -87,33 +67,26 @@ export function desktopSource(options: {
   }
 }
 
-export interface DesktopUpdaterOptions extends Omit<UpdaterOptions, 'source' | 'mode' | 'saveMode'> {
+export interface DesktopUpdaterOptions
+  extends Omit<UpdaterOptions, 'source' | 'mode' | 'saveMode' | 'platform' | 'install'> {
   feed: string
   arch: string
-  kind: PackageKind
+  platform: NodeJS.Platform
+  appImage?: string
   keys: readonly TrustedKey[]
   settings?: string | null
 }
 
-export function desktopUpdater({ feed, arch, kind, keys, settings, ...rest }: DesktopUpdaterOptions) {
+export function desktopUpdater({ feed, arch, platform, appImage, keys, settings, ...rest }: DesktopUpdaterOptions) {
+  const target = updateTarget(platform, appImage)
   return new Updater({
     ...rest,
-    source: desktopSource({ feed, keys, platform: rest.platform, arch, kind }),
-    mode: supportsModes(rest.install, kind) ? (settings ? readUpdateMode(settings) : DEFAULT_MODE) : null,
+    platform: target.platform,
+    install: target.install,
+    source: desktopSource({ feed, keys, arch, ...target }),
+    mode: target.install === 'restart' ? (settings ? readUpdateMode(settings) : DEFAULT_MODE) : null,
     ...(settings ? { saveMode: (mode) => writeUpdateMode(settings, mode) } : {}),
   })
-}
-
-export async function fetchManifest(options: {
-  fetch: Fetch
-  feed: string
-  keys: readonly TrustedKey[]
-  current: string
-  seen: SeenManifest | null
-  now?: () => number
-}) {
-  const source = desktopSource({ ...options, platform: 'linux', arch: 'x64', kind: 'appimage' })
-  return fetchRelease({ ...options, source })
 }
 
 export function updateMenuLabel(state: UpdateState) {

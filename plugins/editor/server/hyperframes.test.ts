@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { bundledVersion, hyperframesInfo, pinnedVersions, serveSandbox } from './hyperframes.ts'
 import { checkHyperframes, locateLine } from './hyperframes-check.ts'
 import { framePolicy, frameSource, HOST_PAGE_POLICY, preparePage } from './hyperframes-page.ts'
+import { FrameStills } from './hyperframes-stills.ts'
 import { grantOf, PASS_TTL_MS, SandboxPasses } from './sandbox.ts'
 
 const PROJECT: EngineProject = { engine: 'hyperframes', dir: 'hf' }
@@ -25,6 +35,38 @@ function write(rel: string, text = '') {
   writeFileSync(file, text)
 }
 
+it.runIf(process.platform === 'linux')('长路径下并行截图各用自己的缓存临时目录，失败也清掉', async () => {
+  const cache = path.join(root, '剪辑缓存目录')
+  const engine = path.join(root, 'hf')
+  const bin = 'node_modules/.bin/hyperframes'
+  write(
+    bin,
+    `#!/usr/bin/env node
+const fs = require('node:fs')
+const tmp = process.env.TMPDIR
+const out = process.argv[process.argv.indexOf('--output') + 1]
+fs.mkdirSync(out)
+const file = out + '/frame'
+fs.writeFileSync(tmp + '/lock', '', { flag: 'wx' })
+fs.writeFileSync(file, fs.realpathSync(tmp))
+if (Buffer.byteLength(tmp + '/com.google.Chrome.XXXXXX/SingletonSocket') > 107) process.exit(1)
+if (process.argv.includes('0')) process.kill(process.pid, 'SIGKILL')
+console.log(JSON.stringify({ ok: true, frames: [{ path: file }] }))
+`,
+  )
+  chmodSync(path.join(engine, bin), 0o755)
+  const before = process.env.TMPDIR
+  const take = (seconds: number) => new FrameStills(cache).still(engine, seconds, '1')
+  expect((await take(0)).ok).toBe(false)
+  const [first, second] = await Promise.all([take(1), take(2)])
+  const dirs = [first, second].map((frame) => frame.ok && Buffer.from(frame.png).toString())
+  const parent = path.join(cache, 'hf-stills')
+  for (const dir of dirs) expect(dir).toEqual(expect.stringContaining(parent + path.sep))
+  expect(dirs[0]).not.toBe(dirs[1])
+  expect(readdirSync(parent)).toEqual([])
+  expect(process.env.TMPDIR).toBe(before)
+})
+
 describe('版本', () => {
   it('从依赖和脚本里认项目写的 HyperFrames 版本', () => {
     expect(
@@ -33,6 +75,7 @@ describe('版本', () => {
       ),
     ).toEqual(['0.10.4', '0.10.5'])
     expect(pinnedVersions('{')).toEqual([])
+    expect(pinnedVersions('null')).toEqual([])
     expect(pinnedVersions(null)).toEqual([])
     expect(bundledVersion()).toBe('0.10.6')
   })
@@ -92,7 +135,7 @@ describe('检查', () => {
     expect((await checkHyperframes(path.join(root, 'hf')))[0]?.message).toContain('缺少根合成')
     write(
       'index.html',
-      '<div data-composition-id="m"></div><script type="application/json">{</script><script>1</script>',
+      '<div data-composition-id="m"></div><script type="application/json">{</script><script data-src="node_modules/unused/a.js">1</script>',
     )
     expect(await checkHyperframes(path.join(root, 'hf'))).toEqual([])
   })

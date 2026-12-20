@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { ChatAccessContext } from '@/lib/chat-access'
 import { miniRows } from '@/lib/mini-chat'
-import type { TimelineEntry } from '@/lib/thread-state'
+import type { ApprovalEntry, TimelineEntry } from '@/lib/thread-state'
+import { groupWorkRows, type TimelineRow } from '@/lib/timeline-rows'
 import type { SteerState } from '../../../../shared/api'
 import { ThreadTimeline } from './thread-timeline'
 
@@ -17,13 +18,13 @@ function steerEntry(steer: SteerState): TimelineEntry {
   }
 }
 
-function timeline(entry: TimelineEntry, idleHistory: boolean, paused = true) {
+function timeline(entry: TimelineEntry | TimelineRow[], idleHistory: boolean, paused = true) {
   return renderToStaticMarkup(
     createElement(
       ChatAccessContext,
       { value: { paused, idleHistory } },
       createElement(ThreadTimeline, {
-        rows: [{ key: entry.key, kind: 'entry', entry, folded: false }],
+        rows: Array.isArray(entry) ? entry : [{ key: entry.key, kind: 'entry', entry }],
         responding: new Set<string>(),
         undoableTurn: null,
         continueTurn: null,
@@ -36,6 +37,49 @@ function timeline(entry: TimelineEntry, idleHistory: boolean, paused = true) {
     ),
   )
 }
+
+it('拒绝后只标审批，工具回报后按实际结果显示，折叠摘要只跟随仍在进行的步骤', () => {
+  const approval: ApprovalEntry = {
+    key: 'approval:p',
+    kind: 'approval',
+    approvalId: 'p',
+    requestedAt: 0,
+    request: { state: 'pending', kind: 'command', turnId: 't', itemId: 'b', command: 'b', cwd: null, reason: null },
+    resolution: { decision: 'decline', feedback: null },
+  }
+  const command = (
+    id: string,
+    status: 'running' | 'declined' | 'completed',
+    exitCode: number | null = null,
+  ): TimelineRow => ({
+    kind: 'entry',
+    key: id,
+    approval: id === 'b' ? approval : undefined,
+    entry: {
+      kind: 'item',
+      itemId: id,
+      key: id,
+      turnId: 't',
+      item: { type: 'command', command: id, status, exitCode, output: '' },
+    },
+  })
+  for (const status of ['running', 'completed'] as const) {
+    const html = timeline([command('b', status)], false)
+    expect(html).toContain('已拒绝')
+    expect(html).not.toMatch(/正在运行|已运行|未运行|shimmer-text/)
+  }
+  const declined = command('b', 'declined')
+  expect(timeline([declined], false)).toContain('未运行')
+  expect(timeline([command('b', 'completed', 0)], false)).toContain('已运行')
+  const group = (first: TimelineRow) => timeline(groupWorkRows([first, declined], 't'), false)
+  const live = group(command('alpha', 'running'))
+  expect(live).toContain('正在运行命令')
+  expect(live).toContain('alpha')
+  const done = group(command('a', 'completed', 0))
+  expect(done).toContain('运行 1 条命令')
+  expect(done).toContain('1 步未获批准')
+  expect(done).not.toContain('shimmer-text')
+})
 
 it('空闲的只读记录不把未决插话画成发送中，也不改写已知的结果', () => {
   const idle = timeline(steerEntry('pending'), true)
@@ -84,4 +128,57 @@ it.each([true, false])('只读历史保留重试记录，空闲后不再显示�
     expect(active).toContain('animate-spin')
     expect(active.includes('data-turn-stop-retry')).toBe(waiting)
   }
+})
+
+it('问题卡片等待时可填写，处理后保留回答且不显示普通审批操作', () => {
+  const question: TimelineEntry = {
+    kind: 'approval',
+    key: 'approval:q',
+    approvalId: 'q',
+    requestedAt: 1,
+    request: {
+      kind: 'question',
+      turnId: 'turn',
+      itemId: null,
+      state: 'pending',
+      questions: [
+        { header: '配乐', question: '选哪种配乐？', multiSelect: false, options: [{ label: '钢琴', description: '' }] },
+      ],
+    },
+    resolution: null,
+  }
+  const pending = timeline(question, false, false)
+  expect(pending).toContain('data-pending-question')
+  expect(pending).toContain('chat-approval-actions')
+  expect(pending).toMatch(/data-approval-actions.*data-question=.*role="radio".*placeholder=/)
+  expect(pending).toContain('选哪种配乐？')
+  const answered = timeline(
+    {
+      ...question,
+      resolution: { decision: 'accept', feedback: null, answers: [{ picked: ['钢琴'], other: null, note: null }] },
+    },
+    true,
+  )
+  expect(answered).toContain('data-question-record="accept"')
+  expect(answered).toContain('钢琴')
+  expect(answered).not.toContain('data-approval-actions')
+  expect(answered).not.toContain('chat-approval-actions')
+})
+
+it('长消息首次收起，保留发信人、复制入口和末段排版', () => {
+  const html = timeline(
+    {
+      key: 'item:request',
+      kind: 'item',
+      turnId: 'turn',
+      itemId: 'request',
+      item: { type: 'user', text: `${'镜头要求\n\n'.repeat(16)}**最后一句**` },
+    },
+    false,
+  )
+  expect(html).toContain('aria-label="负责人的消息"')
+  expect(html).toContain('data-long-message="closed"')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('<strong>最后一句</strong>')
+  expect(html.match(/data-copy-raw/g)).toHaveLength(1)
 })

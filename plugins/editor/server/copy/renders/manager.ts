@@ -5,8 +5,7 @@ export const renderManagerCopy = bilingual({
     notYours: '正在出的这一片不是从这台远程工作台的会话出的，这里不能停；请在项目所在的那台电脑本机停',
     busy: '正在出片，完成或停止后可开始',
     noJob: '当前没有出片任务',
-    recordsUnreadable: (file: string | number | null | undefined, aside: string | number | null | undefined) =>
-      `剪辑：出片记录 ${file} 读不出来，改名留在 ${aside}，从空的开始`,
+    projectChanged: '无法确认出片所属的项目，请重新打开剪辑',
     busyNow: (BUSY: string | number | null | undefined, running: string | number | null | undefined) =>
       `${BUSY}（当前：${running}）`,
     hfSizeFailed: (HYPERFRAMES_ENTRY: string | number | null | undefined) =>
@@ -50,8 +49,7 @@ export const renderManagerCopy = bilingual({
       "The render in progress wasn't started from a session on this remote console, so it can't be stopped from here; stop it on the computer that holds the project",
     busy: 'A render is running. Start after it finishes or stops',
     noJob: 'No render job right now',
-    recordsUnreadable: (file: string | number | null | undefined, aside: string | number | null | undefined) =>
-      `Editor: render records ${file} couldn't be read. Renamed to ${aside}, starting empty`,
+    projectChanged: 'Cannot verify the project for this render. Reopen Editor.',
     busyNow: (BUSY: string | number | null | undefined, running: string | number | null | undefined) =>
       `${BUSY} (current: ${running})`,
     hfSizeFailed: (HYPERFRAMES_ENTRY: string | number | null | undefined) =>

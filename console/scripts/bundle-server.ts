@@ -2,12 +2,13 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build, type Plugin, transform } from 'esbuild'
-import { releaseDefine } from './edition.ts'
+import { editionDefine } from './edition.ts'
 
-const release = !process.argv.includes('--personal')
+const mode = process.argv.includes('--main') ? 'main' : process.argv.includes('--personal') ? 'personal' : 'release'
+const release = mode === 'release'
 const consoleDir = fileURLToPath(new URL('../', import.meta.url))
 const development = process.argv.includes('--development')
-if (development && release) throw new Error('联调构建要带 --personal')
+if (development && mode !== 'personal') throw new Error('联调构建要带 --personal')
 const outfile = development
   ? process.argv[process.argv.indexOf('--development') + 1]
   : fileURLToPath(new URL(release ? '../dist-release/server.js' : '../dist-personal/server.js', import.meta.url))
@@ -21,10 +22,10 @@ if (
   throw new Error('联调服务只写入独立的暂存目录')
 const webDir = fileURLToPath(new URL(release ? '../dist-release/web/' : '../dist/', import.meta.url))
 
+const SUBSCRIPTION_MARKERS = ['claude auth login', 'subscriptionType', '终端里的登录']
+
 const RELEASE_MARKERS = [
-  'claude auth login',
-  'subscriptionType',
-  '终端里的登录',
+  ...SUBSCRIPTION_MARKERS,
   'create-video',
   'remotion upgrade',
   'Remotion 的公司许可',
@@ -54,7 +55,7 @@ async function bundle(entry: string, out: string, format: 'esm' | 'cjs' = 'esm')
     target: 'node24',
     minifySyntax: true,
     legalComments: 'none',
-    define: { ...releaseDefine(release), __DFS_DEVELOPMENT__: JSON.stringify(development) },
+    define: { ...editionDefine(mode), __DFS_DEVELOPMENT__: JSON.stringify(development) },
     plugins: format === 'cjs' ? [] : [externalPackages],
     logLevel: 'warning',
   })
@@ -83,11 +84,12 @@ if (!development) {
   await bundle('server/service/mac-main.ts', join(dirname(outfile), 'mac-entry.cjs'), 'cjs')
 }
 
-if (release) {
+if (mode !== 'personal') {
   const setupCheck = join(dirname(outfile), 'setup-check.cjs')
-  await bundle('server/service/setup-check-main.ts', setupCheck, 'cjs')
+  if (release) await bundle('server/service/setup-check-main.ts', setupCheck, 'cjs')
+  const markers = release ? RELEASE_MARKERS : SUBSCRIPTION_MARKERS
   const files = [
-    setupCheck,
+    ...(release ? [setupCheck] : []),
     outfile,
     join(dirname(outfile), 'migration-listener.js'),
     join(dirname(outfile), 'service.js'),
@@ -100,10 +102,10 @@ if (release) {
   ]
   const leaked = files.flatMap((file) => {
     const text = readFileSync(file, 'utf8')
-    return RELEASE_MARKERS.filter((marker) => text.includes(marker)).map((marker) => `${file}：${marker}`)
+    return markers.filter((marker) => text.includes(marker)).map((marker) => `${file}：${marker}`)
   })
   if (leaked.length) {
-    console.error(`发布版里还有自用版才有的代码（Claude 订阅、Remotion）：\n${leaked.join('\n')}`)
+    console.error(`${mode} 构建里还有应裁剪的代码：\n${leaked.join('\n')}`)
     process.exit(1)
   }
 }

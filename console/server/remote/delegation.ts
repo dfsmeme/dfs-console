@@ -4,7 +4,7 @@ import type { AgentChoice, AgentSelection } from '../../shared/api.ts'
 import type { Database } from '../db.ts'
 import type { Projects } from '../projects.ts'
 import { type AgentRuntime, AgentTasks } from './agent-tasks.ts'
-import { assetRefsIn, rewriteAssetRefs } from './asset-transfer.ts'
+import { assetRefsIn } from './asset-transfer.ts'
 import type { RemoteBridge } from './bridge.ts'
 import { RemoteError } from './files.ts'
 import { nonce } from './peer-handshake.ts'
@@ -16,6 +16,7 @@ import {
   Availability,
   checked,
   HistoryGrant,
+  type Inspection,
   intentSchema,
   problem,
   type Submission,
@@ -30,6 +31,8 @@ const Sessions = z.array(
     title: z.string(),
     updatedAt: z.number(),
     state: z.enum(['idle', 'running', 'waiting']),
+    question: z.strictObject({ task: z.uuid(), seq: z.number().int().positive(), ready: z.boolean() }).optional(),
+    outcome: z.enum(['completed', 'failed', 'stopped']).optional(),
     lineage: z.string(),
   }),
 )
@@ -49,6 +52,7 @@ const History = z.strictObject({
   pending: z
     .strictObject({
       receipt: z.string().length(24),
+      accepted: z.uuid().optional(),
       grant: HistoryGrant,
       sessions: Sessions,
       entries: z
@@ -135,9 +139,16 @@ export class Delegation {
       case 'release':
         return this.#projects.release(request.id, peer)
       case 'inspect':
-        return this.agent.inspect(peer, request.target, signal, request.session)
+        return this.agent.inspect(peer, request.target, signal, request.session, request.task)
       case 'submit':
-        return this.agent.submit(peer, request.intent, request.text, request.language)
+        return this.agent.submit(
+          peer,
+          request.intent,
+          request.text,
+          request.language,
+          request.questions,
+          request.answerTo,
+        )
     }
   }
 
@@ -207,18 +218,13 @@ export class Delegation {
     }
   }
 
-  async inspect(choice: AgentSelection): Promise<AgentChoice> {
+  async inspect(choice: z.infer<typeof Inspection>): Promise<AgentChoice> {
     const { target, host } = this.#target(choice, true)
     const { grantee } = this.#service
     const connection = (id: string) => grantee.links.link(this.#peer(id, true).granteeId)?.gone.signal
     const agentSignal = connection(choice.agent)
     if (!agentSignal) throw problem('missing')
     const projectSignal = host ? connection(host) : undefined
-    const result = checked(
-      History,
-      await grantee.links.task(choice.agent, { action: 'inspect', target, session: choice.session }, 120000),
-    )
-    const { pending, confirmed } = result
     const recheck = () => {
       const current = this.#target(choice, true).target
       if (
@@ -231,6 +237,19 @@ export class Delegation {
       )
         throw problem('denied')
     }
+    const inspect = { action: 'inspect', target, session: choice.session }
+    let raw: unknown
+    try {
+      raw = await grantee.links.task(choice.agent, choice.task ? { ...inspect, task: choice.task } : inspect, 120000)
+    } catch (error) {
+      if (!choice.task || !choice.session || !(error instanceof RemoteError) || error.code !== 'unverified-task')
+        throw error
+      recheck()
+      const history = await this.inspect({ ...choice, task: undefined })
+      return { ...history, receiptUnavailable: true }
+    }
+    const result = checked(History, raw)
+    const { pending, confirmed } = result
     recheck()
     try {
       const { view, generation } = await this.#check(choice)
@@ -255,6 +274,10 @@ export class Delegation {
         }
       }
       let history = projected(result, choice.session)
+      if (choice.task && choice.session && !history.sessions.some((item) => item.id === choice.session)) {
+        authorized()
+        return { ...confirmed, stamp: null, scopes: [], problem: result.problem }
+      }
       if (
         choice.session &&
         (!pending?.entries ||
@@ -279,7 +302,14 @@ export class Delegation {
         }
       }
       authorized()
-      return { ...history, problem: result.problem, stamp: view.stamp, scopes: view.scopes }
+      return {
+        ...history,
+        ...(choice.session && choice.task && pending?.accepted === choice.task ? { accepted: choice.task } : {}),
+        problem: result.problem,
+        stamp: view.stamp,
+        scopes: view.scopes,
+        pluginIssues: grantee.pluginIssues(host, choice.agent),
+      }
     } catch (error) {
       if (!(error instanceof RemoteError) || error.code === 'denied') throw error
       recheck()
@@ -291,30 +321,48 @@ export class Delegation {
     const { target, host, view } = await this.#check(input)
     if (input.stamp !== view.stamp) throw problem('changed')
     const { id, session, language } = input
-    const refs = assetRefsIn(input.text, host ?? '')
-    if (refs.elsewhere.size) throw unverifiedTask()
-    const assets = [...new Set([...refs.local, ...refs.here])]
-    const text = rewriteAssetRefs(input.text, host ?? '', new Map())
+    const questions = input.questions && this.#service.grantee.supportsAgentQuestions(input.agent)
+    const answerTo = input.answerTo
+    if (answerTo && !questions) throw problem('version')
+    if (answerTo ? input.media?.length : assetRefsIn(input.text, host ?? '').elsewhere.size) throw unverifiedTask()
+    const lines = input.text.split('\n')
+    const assets = new Set<string>()
+    let line = 0
+    for (const ref of input.media ?? []) {
+      const remote = parseRemoteRef(ref)
+      line = lines.indexOf(ref, line + 1)
+      if (remote?.machine !== host || line < 0) throw unverifiedTask()
+      const id = remote?.id ?? ref
+      lines[line] = id
+      assets.add(id)
+    }
+    const text = lines.join('\n')
     const intent = checked(intentSchema, {
       ...target,
       id,
       session,
       stamp: view.stamp,
-      digest: digestOf([text, language]),
-      assets,
+      digest: digestOf(answerTo ? [text, language, answerTo] : [text, language]),
+      assets: [...assets],
     })
     const links = this.#service.grantee.links
     const saved = host ? await links.task(host, { action: 'register', intent }) : this.#projects.register(null, intent)
     if (saved !== true) throw unverifiedTask()
     this.#target(input)
     try {
-      if ((await links.task(input.agent, { action: 'submit', intent, text, language }, 120000)) !== true)
+      if (
+        (await links.task(
+          input.agent,
+          { action: 'submit', intent, text, language, ...(questions ? { questions, answerTo } : {}) },
+          120000,
+        )) !== true
+      )
         throw problem('uncertain')
     } catch (error) {
       if (!(error instanceof RemoteError) || ['timeout', 'offline', 'failed'].includes(error.code))
         throw problem('uncertain')
       throw error
     }
-    return { session }
+    return { session, id }
   }
 }

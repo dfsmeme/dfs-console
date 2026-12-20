@@ -1,6 +1,6 @@
 {
   "id": "assets",
-  "apiVersion": 3,
+  "apiVersion": 4,
   "name": {
     "zh": "素材",
     "en": "Assets"
@@ -17,8 +17,8 @@
     },
     "content": {
       "name": {
-        "zh": "已用素材",
-        "en": "Used assets"
+        "zh": "项目素材",
+        "en": "Project assets"
       },
       "params": {
         "scope": "project"

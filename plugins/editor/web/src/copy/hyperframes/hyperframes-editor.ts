@@ -6,10 +6,7 @@ export const hyperframesEditorCopy = bilingual({
     blocked: (blockedCount: string | number | null | undefined) => `已拦截 ${blockedCount} 个外网地址`,
     blockedBody: (value: string | number | null | undefined) =>
       `预览不连接外网，以下资源未载入，需放入项目后引用：\n${value}`,
-    viewingSource: '正在查看原片',
-    viewSource: '查看原片',
-    select: '选择',
-    exitSelect: '退出选择（Esc）',
+    problems: '预览问题',
     segment: '片段',
     pause: '暂停',
     play: '播放',
@@ -24,10 +21,7 @@ export const hyperframesEditorCopy = bilingual({
     blocked: (blockedCount: string | number | null | undefined) => `Blocked ${blockedCount} external addresses`,
     blockedBody: (value: string | number | null | undefined) =>
       `The preview doesn't connect to the internet. These resources weren't loaded. Put them in the project and reference them there:\n${value}`,
-    viewingSource: 'Viewing source',
-    viewSource: 'View source',
-    select: 'Select',
-    exitSelect: 'Exit selection (Esc)',
+    problems: 'Preview issues',
     segment: 'Segment',
     pause: 'Pause',
     play: 'Play',

@@ -9,9 +9,13 @@ import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { assetAdopter } from '@dfs/plugin-server/adopt'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { cacheDirFrom, dataDirFrom, hostUrlFrom } from '@dfs/plugin-server/config'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { LibraryClient } from '@dfs/plugin-server/host-client'
 import { itemsNotice, itemUsesRoute } from '@dfs/plugin-server/items'
+import { Media } from '@dfs/plugin-server/media'
+import { projectIdFrom } from '@dfs/plugin-server/project-files'
 import {
   isUnder,
   linkedPackageDir,
@@ -25,13 +29,11 @@ import type { ServerEvent } from '../shared/api.ts'
 import { PLUGIN_API_VERSION } from '../shared/api.ts'
 import { createApp } from './app.ts'
 import { ClimbProposals } from './climb-service.ts'
-import { cacheDirFrom, dataDirFrom, hostUrlFrom, projectIdFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
-import { ClimbHostClient, LibraryClient, ProjectsClient, ShotListClient, StylesClient } from './host-client.ts'
+import { ClimbHostClient, ProjectsClient, ShotListClient, STANDALONE_LIBRARY, StylesClient } from './host-client.ts'
 import { ITEM_USES_PATH, itemUses } from './item-uses.ts'
 import { createMcpHandler } from './mcp.ts'
-import { Media } from './media.ts'
 import { PLUGIN } from './plugin.ts'
 import { Service } from './service.ts'
 
@@ -60,14 +62,15 @@ const auth: AuthConfig = pluginToken
   ? { plugin: PLUGIN, mode: 'hosted', token: pluginToken }
   : { plugin: PLUGIN, mode: 'standalone', token: generateToken(), port }
 
-const dataDir = dataDirFrom(process.env)
-const cacheDir = cacheDirFrom(process.env)
+const dataDir = dataDirFrom(process.env, PLUGIN.id)
+const cacheDir = cacheDirFrom(process.env, PLUGIN.id)
 const pluginDir = fileURLToPath(new URL('..', import.meta.url))
 const projectId = projectIdFrom(base, repoDir)
 const db = openDatabase(path.join(dataDir, DB_FILE))
 const hostOptions = { hostUrl: hostUrlFrom(process.env), token: pluginToken ?? null }
-const library = new LibraryClient(hostOptions)
+const library = new LibraryClient(hostOptions, STANDALONE_LIBRARY)
 const media = new Media({
+  forSnapshots: false,
   projectDir: repoDir,
   cacheDir,
   library,

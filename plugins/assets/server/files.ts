@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { copyOf } from '@dfs/contracts'
 import { filesCopy } from './copy/files.ts'
+import type { OpenFile } from './open-file.ts'
 
 export type RangeResult = { kind: 'full' } | { kind: 'partial'; start: number; end: number } | { kind: 'unsatisfiable' }
 
@@ -37,6 +38,7 @@ export function contentDisposition(kind: 'inline' | 'attachment', name: string) 
 }
 
 export interface SendOptions {
+  opened?: OpenFile
   mimeType: string
   etag: string
   downloadName?: string
@@ -50,7 +52,9 @@ function sendText(res: ServerResponse, status: number, text: string) {
 }
 
 export async function sendFile(req: IncomingMessage, res: ServerResponse, file: string, options: SendOptions) {
-  const info = await stat(file).catch(() => null)
+  const info = options.opened
+    ? { size: Number(options.opened.opened.size), isFile: () => true }
+    : await stat(file).catch(() => null)
   if (!info?.isFile()) return sendText(res, 404, copyOf(filesCopy).missing)
   const etag = `"${options.etag}"`
   const base: Record<string, string | number> = {
@@ -91,7 +95,9 @@ export async function sendFile(req: IncomingMessage, res: ServerResponse, file: 
     return
   }
   try {
-    await pipeline(createReadStream(file, { start, end }), res, { signal: options.signal })
+    await pipeline(options.opened?.stream(start, end) ?? createReadStream(file, { start, end }), res, {
+      signal: options.signal,
+    })
   } catch {
     res.destroy()
   }

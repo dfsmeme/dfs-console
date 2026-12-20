@@ -5,6 +5,7 @@ import { NOTICE_COPY, NOTICE_VERSION, needsNotice, noticePoints } from './notice
 
 describe('使用须知', () => {
   it('没看过、看过的是旧版本时要看，看过这一版不再打扰；没取到时不挡', () => {
+    expect(needsNotice({ accepted: 1 })).toBe(import.meta.env.MODE === 'main')
     expect(needsNotice({ accepted: null })).toBe(true)
     expect(needsNotice({ accepted: NOTICE_VERSION - 1 })).toBe(true)
     expect(needsNotice({ accepted: NOTICE_VERSION })).toBe(false)

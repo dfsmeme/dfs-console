@@ -1,7 +1,7 @@
 import { useSidebar } from '@dfs/ui/components/ui/sidebar'
 import { type ComponentProps, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SIDEBAR_COLLAPSED_KEY } from '@/lib/layout-prefs'
 import { SettingsPage } from '@/pages/settings-page'
 import { ShellFrame } from './app-shell'
@@ -30,12 +30,18 @@ vi.mock('./upload-badge', () => ({
 
 const stored = new Map<string, string>()
 
+function matchesWidth(query: string, width: number) {
+  const match = query.match(/\((min|max)-width:\s*([\d.]+)px\)/)
+  if (!match) return false
+  return match[1] === 'min' ? width >= Number(match[2]) : width <= Number(match[2])
+}
+
 function open(path: string, width: number, active: SidebarActive) {
   vi.stubGlobal('location', { pathname: path, search: '', hash: '', origin: 'http://localhost' })
   vi.stubGlobal('window', {
     innerWidth: width,
     matchMedia: (query: string) => ({
-      matches: query.includes('min-width') ? width >= 768 : width < 768,
+      matches: matchesWidth(query, width),
       addEventListener: () => {},
       removeEventListener: () => {},
     }),
@@ -62,10 +68,12 @@ const hidden = (element: string) => /class="[^"]*(?<![\w:-])hidden(?![\w-])/.tes
 const settings: SidebarActive = { kind: 'settings' }
 
 beforeEach(() => stored.clear())
+afterEach(() => vi.unstubAllGlobals())
 
 describe('换页', () => {
-  it('侧栏和它的占位直接到位，不做宽度动画', () => {
-    const html = open('/', 1440, { kind: 'projects' })
+  it('手机用抽屉，到 768px 才显示侧栏和占位，不做宽度动画', () => {
+    expect(open('/', 767, { kind: 'projects' })).not.toContain('data-slot="sidebar-gap"')
+    const html = open('/', 768, { kind: 'projects' })
     for (const slot of ['sidebar-gap', 'sidebar-container'])
       expect(tag(html, `data-slot="${slot}"`)).toMatch(/class="(?!.*transition)/)
   })

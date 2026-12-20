@@ -7,6 +7,7 @@ import {
   type StyleBrief,
   type StyleTier,
 } from '@dfs/contracts'
+import { appUrl } from '@dfs/ui/lib/app-url'
 import { openEventSocket } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useState } from 'react'
 import type {
@@ -36,7 +37,6 @@ import type {
   UpdateBody,
   UsesResponse,
 } from '../../../shared/api'
-import { appUrl } from './app-url'
 import { useHostVisible, useShownInHost } from './host'
 import { getJson, sendFile, sendJson, uploadFile } from './request'
 

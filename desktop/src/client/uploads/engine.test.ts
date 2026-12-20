@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UploadSession } from '@dfs/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type EngineHttp, UploadEngine, type UploadInput } from './engine.ts'
 import { QueueStore } from './store.ts'
 
@@ -15,6 +15,7 @@ function tempDir() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -114,17 +115,14 @@ function fakeServer(options: { known?: Set<string>; paused?: boolean } = {}) {
 
 function makeEngine(server: ReturnType<typeof fakeServer>, dir: string) {
   const store = new QueueStore(join(dir, 'queue'))
-  let changes = 0
   const engine = new UploadEngine({
     connectionId: 'conn-1',
     store,
     http: server.http,
-    onChange: () => {
-      changes += 1
-    },
+    onChange: () => {},
     log: () => {},
   })
-  return { engine, store, changes: () => changes }
+  return { engine, store }
 }
 
 function input(path: string, size: number): UploadInput {
@@ -133,13 +131,7 @@ function input(path: string, size: number): UploadInput {
 
 const target = { kind: 'library', projectId: null } as const
 
-async function until(check: () => boolean, ms = 3000) {
-  const end = Date.now() + ms
-  while (!check()) {
-    if (Date.now() > end) throw new Error('timed out')
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-}
+const until = (check: () => boolean) => vi.waitUntil(check, { timeout: 3000, interval: 10 })
 
 describe('桌面上传队列', () => {
   it.each([true, false])('桌面发送的目标保留选择，回执标识完整 %s 时按核对结果决定是否入队', async (complete) => {
@@ -397,7 +389,6 @@ describe('桌面上传队列', () => {
     const file = join(dir, 'later.bin')
     writeFileSync(file, 'resume me')
     const server = fakeServer()
-    server.setDown(false)
     const first = makeEngine(server, dir)
     first.engine.stop()
     await first.engine.add([input(file, 9)], target, [])
@@ -430,11 +421,13 @@ describe('桌面上传队列', () => {
     )
     server.setDown(true)
     const { engine } = makeEngine(server, dir)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       engine.start()
       await until(() => engine.state().some((e) => e.problem === 'offline'))
       expect(engine.pending).toBe(3)
       server.setDown(false)
+      await vi.advanceTimersByTimeAsync(1000)
       await until(() => engine.pending === 0)
       expect(server.calls.some((call) => call.startsWith('PATCH'))).toBe(false)
       for (const item of server.items.values()) expect(item.sha256).toBe(hash)
@@ -458,8 +451,11 @@ describe('桌面上传队列', () => {
       return opened ? send(path, init) : new Response(null, { status: 503 })
     }
     const { engine } = makeEngine(server, dir)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       engine.start()
+      await until(() => engine.state()[0]?.phase === 'retrying')
+      await vi.advanceTimersByTimeAsync(1000)
       await until(() => engine.pending === 0)
       expect([...server.items.values()].map((item) => item.bytes.toString())).toEqual(['recording'])
       expect(server.calls.filter((s) => s.startsWith('PATCH'))).toHaveLength(1)

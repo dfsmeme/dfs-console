@@ -4,9 +4,6 @@ export const hostClientCopy = bilingual({
   zh: {
     noAssets: '无法连接素材库：需在工作台中打开分镜',
     noStyles: '无法连接风格库：需在工作台中打开分镜',
-    notHosted: '不是由工作台启动',
-    assetsFailed: (message: string | number | null | undefined) => `无法连接素材库：${message}`,
-    assetsBad: '素材库返回的格式有误',
     stylesBad: '风格库返回的格式有误',
     stylesFailed: (message: string | number | null | undefined) => `无法连接风格库：${message}`,
     stylesDown: '无法连接风格库',
@@ -21,9 +18,6 @@ export const hostClientCopy = bilingual({
   en: {
     noAssets: "Can't connect to the asset library: open the storyboard in the console",
     noStyles: "Can't connect to the style library: open the storyboard in the console",
-    notHosted: 'Not started by the console',
-    assetsFailed: (message: string | number | null | undefined) => `Can't connect to the asset library: ${message}`,
-    assetsBad: 'The asset library returned an invalid format',
     stylesBad: 'The style library returned an invalid format',
     stylesFailed: (message: string | number | null | undefined) => `Can't connect to the style library: ${message}`,
     stylesDown: "Can't connect to the style library",

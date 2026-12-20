@@ -1,6 +1,7 @@
 import type { PanelContent, StoryboardAuthor, StoryboardMaterial } from '@dfs/contracts'
+import { changedFields, type Fields } from '@dfs/plugin-server/records'
 import type { UnreadChange, UnreadField, UnreadView } from '../shared/api.ts'
-import { changedFields, type Fields, panelContent } from './records.ts'
+import { panelContent } from './records.ts'
 
 const TEXT_LIMIT = 200
 const LIST_JOIN = ' · '

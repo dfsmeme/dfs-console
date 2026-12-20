@@ -19,6 +19,7 @@ import {
 import { CONSOLE_MCP_NAME, type CreatedNotice, type ThreadItem } from '../../shared/api.ts'
 import { agentToolsCopy } from '../copy/plugins/agent-tools.ts'
 import { randomToken, sha256 } from '../hash.ts'
+import { sendJson } from '../http-response.ts'
 import { parseRemoteProjectId, REMOTE_MCP_NAME } from '../remote/bridge.ts'
 import { watchToolMeta } from './created.ts'
 import { isGlobal, type PluginHost, type PluginTarget } from './host.ts'
@@ -80,16 +81,6 @@ export function parseAgentMcpPath(pathname: string) {
 
 export function isAgentPath(pathname: string) {
   return pathname === '/agent' || pathname.startsWith('/agent/')
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(text),
-  })
-  res.end(text)
 }
 
 export const TOOL_TOKEN_REJECTED = (): string => copyOf(agentToolsCopy).badToken

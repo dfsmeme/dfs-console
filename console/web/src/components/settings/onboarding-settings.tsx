@@ -12,7 +12,8 @@ import { SettingsSection } from './settings-layout'
 export function OnboardingSettingsPanel() {
   const copy = useCopy(onboardingSettingsCopy)
 
-  const { report, error, checking, recheck } = useOnboarding()
+  const setup = useOnboarding()
+  const { report, error, checking, recheck } = setup
   const home = useCachedProjectList()?.home ?? null
   return (
     <>
@@ -42,7 +43,7 @@ export function OnboardingSettingsPanel() {
           </p>
         ) : null}
         {report?.items.map((item) => (
-          <OnboardingItemRow key={item.id} item={item} />
+          <OnboardingItemRow key={item.id} setup={setup} item={item} />
         ))}
       </SettingsSection>
       {report ? (

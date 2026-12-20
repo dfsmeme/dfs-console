@@ -23,7 +23,7 @@ import {
 } from './claude.ts'
 import { canonicalClaudeModel, claudeModelOption } from './claude-models.ts'
 import { buildSessionConfig, type ClaudeAuth, type ClaudeConfig, defaultSessionConfig } from './session-config.ts'
-import type { AgentSink, ApprovalAnswer, TurnOutcome } from './types.ts'
+import type { AgentSink, ApprovalAnswer, SessionContext, TurnOutcome } from './types.ts'
 
 const fixture = JSON.parse(
   readFileSync(new URL('../test-fixtures/agents/claude-turn.json', import.meta.url), 'utf8'),
@@ -170,19 +170,27 @@ function withPrompt(messages: SDKMessage[], uuid: string) {
   )
 }
 
+function claudeContext(sink: AgentSink): SessionContext {
+  return {
+    threadId: 'thr',
+    cwd: '/work/video',
+    providerSessionId: 'abc',
+    resume: false,
+    model: 'haiku',
+    permissionMode: 'supervised',
+    mcpServers: [],
+    sink,
+  }
+}
+
 describe('Claude 会话', () => {
   it('第一轮传我们分配的 sessionId，按选项启动本机的 claude，环境变量去掉外层会话', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
     const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
+      ...claudeContext(recorded.sink),
       providerSessionId: 'f0f0f0f0-0000-4000-8000-000000000000',
-      resume: false,
-      model: 'haiku',
       permissionMode: 'auto-accept-edits',
-      mcpServers: [],
-      sink: recorded.sink,
     })
     await session.startTurn({
       turnId: 'turn_1',
@@ -214,18 +222,59 @@ describe('Claude 会话', () => {
     expect([...recorded.items.values()].some((item) => item.type === 'file_change')).toBe(true)
   })
 
+  it('首轮跳过建议，迟到的旧流建议不串轮，同一条流只接本会话的一条', async () => {
+    const fake = fakeRunQuery()
+    const recorded = recordingSink()
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
+    const turn = {
+      text: '改口播',
+      model: 'haiku',
+      permissionMode: 'supervised',
+      promptSuggestions: true,
+    } as const
+    const finish = async (turnId: string) => {
+      const count = recorded.outcomes.length
+      await session.startTurn({ ...turn, turnId })
+      const query = fake.queries[fake.queries.length - 1]
+      await until(() => query.prompts.length > 0)
+      offer(query, '太早')
+      query.push({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        session_id: 'abc',
+        user_message_uuid: query.prompts.at(-1)?.uuid,
+      } as SDKMessage)
+      await until(() => recorded.outcomes.length > count)
+      return query
+    }
+    const offer = (query: FakeQuery, suggestion: string, session_id = 'abc') =>
+      query.push({ type: 'prompt_suggestion', suggestion, session_id, uuid: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
+    const first = await finish('first')
+    expect(await session.predict?.('first', () => true)).toBeNull()
+    const second = await finish('second')
+    offer(first, '首轮迟到')
+    offer(second, '别的会话', 'xyz')
+    offer(second, '拆成三个分镜')
+    offer(second, '重复')
+    expect(await session.predict?.('second', () => true)).toBe('拆成三个分镜')
+    expect(first.options.promptSuggestions).toBe(false)
+    expect(second.options).toMatchObject({ promptSuggestions: true, resume: 'abc' })
+    expect(await finish('third')).toBe(second)
+    expect(await session.predict?.('second', () => true)).toBeNull()
+    const fourth = await finish('fourth')
+    offer(second, '第三轮迟到')
+    offer(fourth, '补充镜头')
+    expect(await session.predict?.('fourth', () => true)).toBe('补充镜头')
+    await session.close()
+  })
+
   it('工作台的说明（视图链接怎么写）追加在 Claude Code 的系统提示后面', async () => {
     const fake = fakeRunQuery()
     const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
+      ...claudeContext(recordingSink().sink),
       providerSessionId: 'f0f0f0f0-0000-4000-8000-000000000000',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
       instructions: '关于回复里的链接：这个对话是 /t/thr。',
-      sink: recordingSink().sink,
     })
     await session.startTurn({ turnId: 'turn_1', text: '给个链接', model: 'haiku', permissionMode: 'supervised' })
     const [query] = fake.queries
@@ -240,15 +289,9 @@ describe('Claude 会话', () => {
   it('工作台的 skill 目录用 SDK 的 plugins 挂上，只随这个会话', async () => {
     const fake = fakeRunQuery()
     const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
+      ...claudeContext(recordingSink().sink),
       providerSessionId: 'f0f0f0f0-0000-4000-8000-000000000000',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
       skills: { pluginDir: '/data/agent-skills/abc', skillsRoot: '/data/agent-skills/abc/skills', skills: [] },
-      sink: recordingSink().sink,
     })
     await session.startTurn({ turnId: 'turn_1', text: '设计', model: 'haiku', permissionMode: 'supervised' })
     expect(fake.queries[0].options.plugins).toEqual([{ type: 'local', path: '/data/agent-skills/abc' }])
@@ -258,16 +301,7 @@ describe('Claude 会话', () => {
 
   it('服务重启后用 resume 续上同一个会话', async () => {
     const fake = fakeRunQuery()
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: true,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recordingSink().sink,
-    })
+    const session = provider(fake.runQuery).open({ ...claudeContext(recordingSink().sink), resume: true })
     await session.startTurn({ turnId: 'turn_2', text: '继续', model: 'haiku', permissionMode: 'supervised' })
     expect(fake.queries[0].options).toMatchObject({ resume: 'abc', permissionMode: 'default' })
     expect(fake.queries[0].options.sessionId).toBeUndefined()
@@ -276,16 +310,7 @@ describe('Claude 会话', () => {
   it('canUseTool 记一条等批准，拒绝时把用户的话带给 Claude', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink(() => ({ decision: 'decline', feedback: '先备份再删' }))
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '清理', model: 'haiku', permissionMode: 'supervised' })
     const canUseTool = fake.queries[0].options.canUseTool as CanUseTool
     const result = await canUseTool(
@@ -305,16 +330,7 @@ describe('Claude 会话', () => {
   it('取消批准等于拒绝并中断，这一轮记成被停止而不是出错', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink(() => ({ decision: 'cancel', feedback: null }))
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '删文件', model: 'haiku', permissionMode: 'supervised' })
     const [query] = fake.queries
     await until(() => query.prompts.length === 1)
@@ -340,16 +356,7 @@ describe('Claude 会话', () => {
   it('停止：interrupt 之后这一轮记成被停止', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '长任务', model: 'haiku', permissionMode: 'supervised' })
     const [query] = fake.queries
     await until(() => query.prompts.length === 1)
@@ -370,16 +377,7 @@ describe('Claude 会话', () => {
   it('会话中途改权限模式和模型，立即生效；被设置禁用时降一档并在会话里说明', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '开始', model: 'haiku', permissionMode: 'supervised' })
     const [query] = fake.queries
     await session.setPermissionMode('auto-accept-edits')
@@ -395,16 +393,7 @@ describe('Claude 会话', () => {
   it('claude 进程退出时这一轮记成失败，下一轮用 resume 重开', async () => {
     const fake = fakeRunQuery()
     const recorded = recordingSink()
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open(claudeContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '开始', model: 'haiku', permissionMode: 'supervised' })
     fake.queries[0].end()
     await until(() => recorded.outcomes.length === 1)
@@ -454,16 +443,7 @@ describe('Claude 用插件的工具（MCP）', () => {
   }
 
   function openWithTools(fake: ReturnType<typeof fakeRunQuery>, recorded: ReturnType<typeof recordingSink>) {
-    return provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [editor],
-      sink: recorded.sink,
-    })
+    return provider(fake.runQuery).open({ ...claudeContext(recorded.sink), mcpServers: [editor] })
   }
 
   it('把插件配成 http 的 MCP 服务器，服务名是插件 ID，工具预先放行', async () => {
@@ -526,16 +506,7 @@ describe('Claude 用插件的工具（MCP）', () => {
 
 describe('Claude 插话', () => {
   function openSession(fake: ReturnType<typeof fakeRunQuery>, recorded = recordingSink()) {
-    const session = provider(fake.runQuery).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'auto',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery).open({ ...claudeContext(recorded.sink), permissionMode: 'auto' })
     return { session, recorded }
   }
 
@@ -688,14 +659,8 @@ describe('Claude 的设置', () => {
   function open(fake: ReturnType<typeof fakeRunQuery>, current: { config: ClaudeConfig }) {
     const recorded = recordingSink()
     const session = new ClaudeProvider({ runQuery: fake.runQuery, config: () => current.config }).open({
-      threadId: 'thr',
-      cwd: '/work/video',
+      ...claudeContext(recorded.sink),
       providerSessionId: 'sess-1',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
     })
     return { session, recorded }
   }
@@ -790,16 +755,7 @@ describe('Claude 的设置', () => {
     await claude.status()
     fake.queries.splice(0)
     const recorded = recordingSink()
-    const session = claude.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'sess-1',
-      resume: false,
-      model: 'opus',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = claude.open({ ...claudeContext(recorded.sink), providerSessionId: 'sess-1', model: 'opus' })
     return { session, recorded }
   }
 
@@ -1098,14 +1054,8 @@ describe('Claude 的登录方式：API key、云厂商', () => {
   it('没填 API key：不开会话，这一轮写明原因', async () => {
     const fake = fakeRunQuery([], SUBSCRIBED)
     const session = provider(fake.runQuery, {}, { mode: 'apiKey', missing: ['API key'] }).open({
-      threadId: 'thr',
-      cwd: '/work/video',
+      ...claudeContext(recordingSink().sink),
       providerSessionId: null,
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recordingSink().sink,
     })
     await expect(
       session.startTurn({ turnId: 't', text: '开始', model: 'haiku', permissionMode: 'supervised' }),
@@ -1150,33 +1100,14 @@ describe('Claude 的登录方式：API key、云厂商', () => {
   it.runIf(!CLAUDE_SUBSCRIPTION)('发布版：会话开起来发现走的是订阅，关掉会话、这一轮不发', async () => {
     const fake = fakeRunQuery(PROBED_MODELS, SUBSCRIBED)
     const recorded = recordingSink()
-    const session = provider(fake.runQuery, {}, { mode: 'apiKey', missing: [] }).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider(fake.runQuery, {}, { mode: 'apiKey', missing: [] }).open(claudeContext(recorded.sink))
     await expect(
       session.startTurn({ turnId: 't', text: '开始', model: 'haiku', permissionMode: 'supervised' }),
     ).rejects.toThrow(claudeReleaseAuthHint())
     expect(fake.queries[0].closed).toBe(true)
-    await until(() => true)
     expect(fake.queries[0].prompts).toHaveLength(0)
     const keyed = fakeRunQuery(PROBED_MODELS, KEYED)
-    const next = provider(keyed.runQuery, {}, { mode: 'apiKey', missing: [] }).open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: 'abc',
-      resume: false,
-      model: 'haiku',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const next = provider(keyed.runQuery, {}, { mode: 'apiKey', missing: [] }).open(claudeContext(recorded.sink))
     await next.startTurn({ turnId: 't2', text: '开始', model: 'haiku', permissionMode: 'supervised' })
     await until(() => keyed.queries[0].prompts.length === 1)
     expect(keyed.queries[0].options).toMatchObject({ sessionId: 'abc' })

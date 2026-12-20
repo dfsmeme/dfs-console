@@ -14,6 +14,7 @@ export function AddProjectHost() {
     <AddProjectDialog
       open={dialog.open}
       view={dialog.view}
+      returnCreated={dialog.returnCreated}
       home={list?.home ?? null}
       newProjectsDir={list?.newProjectsDir ?? null}
       onOpenChange={(open) => setAddProjectDialog({ open })}

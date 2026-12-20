@@ -92,7 +92,7 @@ function fakeTools(current: { value: RendersState }, calls: unknown[] = []): Ren
     },
     cancel: async () => ({ ok: true }),
     waitForChange: async () => {
-      current.value = state({ records: [failed] })
+      current.value = state({ records: [{ ...failed, ...HF }] })
     },
     now: () => 30_000,
   }
@@ -169,6 +169,7 @@ describe('render tools', () => {
     expect(started).toContain(`要在那台电脑本机（或连着它的设备）上打开：${rendersLink(PROJECT)}`)
     const done: RenderRecord = {
       ...failed,
+      ...HF,
       id: 'rnd_9',
       result: 'done',
       outExists: true,
@@ -193,6 +194,15 @@ describe('render tools', () => {
       data: Buffer.from('jpeg').toString('base64'),
       mimeType: 'image/jpeg',
     })
+    const previous = await callRenderTool(
+      { ...tools, state: async () => state({ records: [{ ...done, dir: 'other' }] }) },
+      RENDER_STATUS,
+      {},
+      PROJECT,
+      thread,
+    )
+    expect(previous.content.some((part) => part.type === 'image')).toBe(false)
+    expect(textOf(previous)).toContain('other')
     const local = await callRenderTool(
       { ...tools, state: async () => state({ records: [done] }) },
       RENDER_STATUS,

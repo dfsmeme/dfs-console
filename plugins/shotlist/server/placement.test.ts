@@ -1,8 +1,8 @@
 import { ShotList, StoryboardBrief } from '@dfs/contracts'
+import { ASSET_A } from '@dfs/plugin-server/testing'
 import { describe, expect, it } from 'vitest'
 import { applyOps } from './ops.ts'
 import { placement } from './placement.ts'
-import { ASSET_A } from './testing.ts'
 
 function board(text = '甲乙丙丁', start = 0) {
   return StoryboardBrief.parse({

@@ -54,6 +54,7 @@ import {
 import { shownTitle } from '../../shared/project-title.ts'
 import { type HostClimbSource, handleHostClimbs, isHostClimbPath } from '../climbs/host-routes.ts'
 import { hostApiCopy } from '../copy/plugins/host-api.ts'
+import { sendJson } from '../http-response.ts'
 import { isGlobal, type PluginCaller, type PluginHost } from './host.ts'
 import { proxyHttp } from './proxy.ts'
 
@@ -94,16 +95,6 @@ export const CARD_OTHER_PLUGIN = (): string => copyOf(hostApiCopy).ownWindows
 
 export function isHostApiPath(pathname: string) {
   return pathname === HOST_API_PREFIX.slice(0, -1) || pathname.startsWith(HOST_API_PREFIX)
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(text),
-  })
-  res.end(text)
 }
 
 function headerValue(value: string | string[] | undefined) {

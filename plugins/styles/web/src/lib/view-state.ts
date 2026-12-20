@@ -125,7 +125,7 @@ export function writeViewState(state: ViewState, search = '') {
   }
   if (state.page === 'style') {
     params.set(STYLE_PARAM, state.id)
-    if (state.tab !== 'usage') params.set(TAB_PARAM, state.tab)
+    if (state.tab !== 'usage' || state.file) params.set(TAB_PARAM, state.tab)
     if (state.file) params.set(FILE_PARAM, state.file)
     if (state.version) params.set(VERSION_PARAM, String(state.version))
     if (state.against) params.set(AGAINST_PARAM, String(state.against))

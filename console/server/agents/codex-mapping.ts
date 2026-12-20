@@ -8,6 +8,7 @@ import type {
   PlanStep,
   ThreadItem,
 } from '../../shared/api.ts'
+import { CODEX_IMAGE_TOOL } from '../../shared/api.ts'
 import { codexErrorLink } from '../../shared/codex-auth.ts'
 import { codexMappingCopy } from '../copy/agents/codex-mapping.ts'
 import { failureOf, kindOf } from './failure.ts'
@@ -58,7 +59,44 @@ function mcpOutput(item: Fields) {
   return content.some((part) => part.type === 'image') ? '' : clipOutput(compactJson(result))
 }
 
+const MAX_GENERATED_BYTES = 32 * 1024 * 1024
+
+export function codexImageProblem(item: CodexItem, storageFailed: boolean) {
+  const copy = copyOf(codexMappingCopy)
+  if (storageFailed) return copy.imageStorage
+  const data = text(item.result).trim()
+  if (!data) return item.savedPath || item.fileId ? copy.imageReference : copy.noImage
+  return Buffer.byteLength(data, 'base64') > MAX_GENERATED_BYTES ? copy.imageTooLarge : copy.invalidImage
+}
+
+function generatedImageType(bytes: Buffer) {
+  if (bytes.length < 32) return null
+  if (
+    bytes.toString('hex', 0, 16) === '89504e470d0a1a0a0000000d49484452' &&
+    bytes.subarray(-12).toString('hex') === '0000000049454e44ae426082'
+  )
+    return 'image/png'
+  if (/^GIF8[79]a/.test(bytes.toString('latin1', 0, 6)) && bytes.at(-1) === 0x3b) return 'image/gif'
+  if (bytes.readUInt16BE() === 0xffd8 && bytes.readUInt16BE(bytes.length - 2) === 0xffd9) return 'image/jpeg'
+  if (
+    bytes.toString('latin1', 0, 4) === 'RIFF' &&
+    bytes.readUInt32LE(4) === bytes.length - 8 &&
+    bytes.toString('latin1', 8, 15) === 'WEBPVP8'
+  )
+    return 'image/webp'
+  return null
+}
+
 export function codexToolImages(item: CodexItem): ToolImageData[] {
+  if (item.type === 'imageGeneration') {
+    if (item.status !== 'completed' || item.failure) return []
+    const data = text(item.result).trim()
+    if (!data || Buffer.byteLength(data, 'base64') > MAX_GENERATED_BYTES) return []
+    const bytes = Buffer.from(data, 'base64')
+    if (bytes.toString('base64') !== data) return []
+    const mimeType = generatedImageType(bytes)
+    return mimeType ? [{ mimeType, data, caption: null }] : []
+  }
   if (item.type !== 'mcpToolCall') return []
   const result = item.result as Fields | null | undefined
   return contentImages(result?.content)
@@ -118,6 +156,24 @@ export function codexThreadItem(item: CodexItem, phase: 'started' | 'completed')
       }
     case 'fileChange':
       return { type: 'file_change', changes: codexFileChanges(item.changes), status: codexStatus(item.status) }
+    case 'imageGeneration': {
+      const copy = copyOf(codexMappingCopy)
+      const failure = item.failure as Fields | null
+      const stopped = ['cancelled', 'canceled', 'interrupted'].includes(text(item.status))
+      const failed = failure || item.status !== 'completed'
+      return {
+        type: 'tool',
+        name: CODEX_IMAGE_TOOL,
+        input: clipOutput(text(item.revisedPrompt)),
+        output:
+          streaming || stopped || !failed
+            ? ''
+            : failure?.type === 'usageLimitExceeded'
+              ? copy.imageLimit
+              : copy.imageFailed,
+        status: streaming ? 'running' : stopped ? 'interrupted' : failed ? 'failed' : 'completed',
+      }
+    }
     case 'mcpToolCall':
       return {
         type: 'tool',

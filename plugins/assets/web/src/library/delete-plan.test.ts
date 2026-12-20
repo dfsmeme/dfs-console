@@ -27,8 +27,8 @@ const plan: DeletePlan = {
 }
 
 describe('批量删除分成几份', () => {
-  it('没人用的和分镜、镜头在用的能删，剪辑在用的不算在内', () => {
-    expect(deletable(plan)).toEqual(['ast_a', 'ast_r', 'ast_b'])
+  it('只删没人用的，保护分镜、镜头和剪辑引用', () => {
+    expect(deletable(plan)).toEqual(['ast_a', 'ast_r'])
     expect(doomedRenders(plan)).toBe(1)
   })
 

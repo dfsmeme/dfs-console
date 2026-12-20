@@ -95,7 +95,11 @@ export function pickerEntries(
       entries[provider] = []
       continue
     }
-    const selected = provider === current.provider ? current.model || null : null
+    const selected =
+      provider === current.provider &&
+      (!status?.codexLocal || status.models.some((option) => option.id === current.model))
+        ? current.model || null
+        : null
     entries[provider] = pickerModels(status?.models ?? [], settings[provider].preferences, selected).map((model) => ({
       ...model,
       provider,

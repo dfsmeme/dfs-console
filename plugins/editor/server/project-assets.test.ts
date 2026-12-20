@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -70,6 +71,7 @@ function addLibraryFile(id: string, name: string, kind: AssetBrief['kind'], text
 }
 
 const library: LibraryApi = {
+  protectedFile: async () => false,
   register: async (refs) => {
     if (!reachable) throw new Error('素材插件起不来')
     registered.push([...refs])
@@ -146,6 +148,34 @@ afterEach(async () => {
 })
 
 describe('素材清单', () => {
+  it.each(['remotion2', 'hyperframe1'])('%s 用原位置素材，先核验再写清单，副本不与工程硬链接', async (engine) => {
+    let ready = false
+    const project = new ProjectAssets({
+      repoDir: repo,
+      target: () => TARGETS[engine],
+      library: {
+        ...library,
+        content: async (id, preserve) => {
+          if (!preserve || !ready) throw new Error('无法保留原件')
+          return { ...(await library.content(id)), independent: true }
+        },
+      },
+    })
+    try {
+      const request = { assetId: VOICE as never, path: 'references/voice.wav' }
+      expect((await project.add(request, { wait: true })).ok).toBe(false)
+      expect(JSON.parse(read('.dfs/assets.json')).assets).toEqual([])
+      ready = true
+      expect((await project.add(request, { wait: true })).ok).toBe(true)
+      const original = files.get(VOICE)?.file ?? ''
+      expect(statSync(original).ino).not.toBe(statSync(path.join(repo, request.path)).ino)
+      const engineFile = await project.add({ assetId: R01 as never }, { wait: true })
+      expect(engineFile).toMatchObject({ ok: true, pulled: true })
+      if (engineFile.ok) expect(read(engineFile.path)).toBe('录屏'.repeat(100))
+    } finally {
+      await project.close()
+    }
+  })
   it('打开时整份登记引用，缺的文件拉到清单写的路径', async () => {
     write('.dfs/assets.json', {
       assets: [
@@ -649,6 +679,35 @@ describe('用上时加进项目（0204）', () => {
   const adopt = (assetId: string, how: 'reference' | 'engine' = 'reference') =>
     store.add({ assetId: assetId as never, adopt: how }, { wait: true })
 
+  it('原位置来源与工程路径重叠，已有清单、别名、替换和移出均保护原文件', async () => {
+    const original = 'references/voice.wav'
+    const alias = 'references/voice (2).wav'
+    write(original, '录音'.repeat(50))
+    const inode = statSync(path.join(repo, original)).ino
+    linkSync(path.join(repo, original), path.join(repo, alias))
+    write('.dfs/assets.json', { assets: [{ id: VOICE, path: original }] })
+    const previous = library.protectedFile
+    library.protectedFile = async (file) => existsSync(file) && statSync(file).ino === inode
+    try {
+      const added = await adopt(VOICE)
+      expect(added).toMatchObject({ ok: true, added: true, pulled: true })
+      if (!added.ok) throw new Error()
+      expect(statSync(path.join(repo, added.path)).ino).not.toBe(inode)
+      write(original, '原地改写')
+      expect(read(added.path)).toBe('录音'.repeat(50))
+      write(original, '录音'.repeat(50))
+      expect((await store.add({ assetId: R01 as never, path: alias, conflict: 'replace' })).ok).toBe(false)
+      expect(await store.remove({ assetId: VOICE as never, path: original })).toMatchObject({ ok: true, file: 'kept' })
+      expect(await store.remove({ assetId: VOICE as never, path: added.path })).toMatchObject({
+        ok: true,
+        file: 'deleted',
+      })
+      expect(read(original)).toBe('录音'.repeat(50))
+      expect(read(alias)).toBe(read(original))
+    } finally {
+      library.protectedFile = previous
+    }
+  })
   it('分镜、镜头用上的放进 references/，再用不多加；清单里已有的（放在哪都行）直接用', async () => {
     expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice.wav', added: true, pulled: true })
     expect(await adopt(VOICE)).toMatchObject({ ok: true, path: 'references/voice.wav', added: false })

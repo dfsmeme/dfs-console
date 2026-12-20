@@ -204,7 +204,8 @@ export class Collector {
         const source = await openProjectFile(root, rel)
         try {
           const hash = await this.#hashOf(source, new AbortController().signal, () => {})
-          states.push({ path: input, state: this.#options.library.byHash(hash) ? 'stored' : 'ready' })
+          const match = this.#options.library.byHash(hash)
+          states.push({ path: input, state: match && match.preservation !== 'external' ? 'stored' : 'ready' })
         } finally {
           await source.close()
         }
@@ -377,8 +378,13 @@ export class Collector {
     const onBytes = (count: number) => {
       job.bytesDone += count
     }
-    const stored = (record: AssetRecord): CollectItem | null => {
-      const adopted = ingest.adopt({ hash: record.hash, projectId, folderPath: null })
+    const stored = async (record: AssetRecord): Promise<CollectItem | null> => {
+      const adopted = await ingest.adopt(
+        this.#options.gate.root,
+        { hash: record.hash, projectId, folderPath: null },
+        record.size,
+        signal,
+      )
       return adopted && { path: rel, state: 'stored', asset: { id: adopted.id, name: adopted.name } }
     }
     job.busy = true
@@ -387,7 +393,7 @@ export class Collector {
       const found = await known.recognise(source.file, source.opened)
       let record = found.state === 'stored' ? found.record : undefined
       if (found.state === 'unread') record = library.byHash(await this.#hashOf(source, signal, onBytes))
-      const item = record && (await settled(source, signal)) && stored(record)
+      const item = record && (await settled(source, signal)) && (await stored(record))
       if (item) return item
     } finally {
       await source.close()

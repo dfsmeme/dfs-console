@@ -1,23 +1,9 @@
 import { styleIdsUsed, TURN_ID_HEADER, TURN_THREAD_HEADER } from '@dfs/contracts'
+import { ASSET_A, cleanTempDirs, tempDir, writeFile } from '@dfs/plugin-server/testing'
+import { agentTurnOf } from '@dfs/plugin-server/turns'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DB_FILE, openDatabase } from './db.ts'
-import { agentTurnOf } from './service.ts'
-import {
-  ASSET_A,
-  agent,
-  cleanTempDirs,
-  FakeHost,
-  HUB,
-  owner,
-  panelOf,
-  STYLE_A,
-  STYLE_B,
-  STYLE_C,
-  STYLE_D,
-  setup,
-  tempDir,
-  writeFile,
-} from './testing.ts'
+import { agent, FakeHost, HUB, owner, panelOf, STYLE_A, STYLE_B, STYLE_C, STYLE_D, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -451,7 +437,7 @@ describe('素材', () => {
       { op: 'update_panel', id: 'hub2', materials: talk },
     ])
     expect(s.service.state('').panels[0]?.materials[0]).toMatchObject({ ref: null, state: null })
-    s.host.addAsset(ASSET_A, '提问录屏')
+    s.host.library.addAsset(ASSET_A, '提问录屏')
     owner(s, [{ op: 'link_material', id: 'talk', ref: { kind: 'asset', assetId: ASSET_A } }])
     await s.service.whenIdle()
     const after = s.service.state('').panels
@@ -465,7 +451,7 @@ describe('素材', () => {
   it('关联的素材不在了写明缺哪个；换一个时整份跟着换', async () => {
     const s = started()
     writeFile(s.dir, 'a.png', 'x')
-    s.host.addAsset(ASSET_A, '大衣')
+    s.host.library.addAsset(ASSET_A, '大衣')
     agent(s, [
       {
         op: 'update_panel',
@@ -482,7 +468,7 @@ describe('素材', () => {
       },
     ])
     await s.service.whenIdle()
-    s.host.assets.clear()
+    s.host.library.assets.clear()
     await s.service.refreshAssets()
     expect(
       s.service.state('').panels.map((panel) => panel.materials.map((material) => material.state?.missing)),
@@ -492,7 +478,7 @@ describe('素材', () => {
   })
   it('素材库连不上时不当成没有了', async () => {
     const host = new FakeHost()
-    host.libraryDown = true
+    host.library.down = true
     const s = setup({ host })
     agent(s, [
       {

@@ -22,14 +22,21 @@ describe('时间线工具放不下时', () => {
     { id: 'select', rank: 0, labeled: true },
     { id: 'loop', rank: 2 },
     { id: 'all', rank: 5 },
+    { id: 'zoom', rank: 4 },
     { id: 'fit', rank: 1, labeled: true },
   ]
 
   it('先去掉文字，再收进更多操作，选一段最后收', () => {
-    expect(toolsPlan(500, tools)).toEqual({ inline: new Set(['select', 'loop', 'all', 'fit']), labels: true })
-    expect(toolsPlan(150, tools).labels).toBe(false)
-    expect(toolsPlan(150, tools).inline.size).toBe(4)
-    expect([...toolsPlan(110, tools).inline]).toEqual(['select', 'fit'])
-    expect([...toolsPlan(20, tools).inline]).toEqual(['select'])
+    expect(toolsPlan(500, tools, 'en')).toEqual({
+      inline: new Set(['select', 'loop', 'all', 'zoom', 'fit']),
+      labels: true,
+    })
+    expect(toolsPlan(402, tools, 'en').labels).toBe(false)
+    expect(toolsPlan(402, tools, 'zh').labels).toBe(true)
+    expect(toolsPlan(450, tools, 'en', true).labels).toBe(false)
+    expect(toolsPlan(180, tools, 'en').inline.size).toBe(5)
+    expect([...toolsPlan(110, tools, 'en').inline]).toEqual(['select', 'fit'])
+    expect([...toolsPlan(72, tools, 'en').inline]).toEqual(['select'])
+    expect(toolsPlan(71, tools, 'en').inline.size).toBe(0)
   })
 })

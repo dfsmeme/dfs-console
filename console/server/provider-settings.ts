@@ -1,5 +1,8 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { bothOf, copyOf, notAbsolutePath, resolveHostPath } from '@dfs/contracts'
+import type { ToolState } from '@dfs/contracts/desktop'
+import { findExecutable } from '@dfs/contracts/process'
 import { z } from 'zod'
 import {
   type CustomModel,
@@ -379,6 +382,15 @@ export class ProviderConfigs {
       if (value !== null) variables.push({ name: entry.name, value })
     }
     return variables
+  }
+
+  toolState(provider: ProviderId): ToolState {
+    const command = PROVIDER_COMMANDS[provider]
+    const path = this.#get<string>(provider, 'binaryPath')
+    const variables = this.#get(provider, 'environment') as unknown as ProviderEnvironmentVariable[]
+    if ((path && path !== command) || variables.some(({ name }) => name.toUpperCase() === 'PATH')) return 'custom'
+    if (findExecutable(command, { env: this.#env })) return 'ready'
+    return findExecutable(command, { env: this.#env, isExecutable: existsSync }) ? 'permission' : 'missing'
   }
 
   session(provider: ProviderId): SessionConfig {

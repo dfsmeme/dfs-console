@@ -32,7 +32,7 @@ import {
   writeInstallFile,
 } from './update-install.ts'
 import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
-import { desktopUpdater, feedAllowed, installKindOf, packageKindOf, updatePlatformOf } from './updates.ts'
+import { desktopUpdater, feedAllowed } from './updates.ts'
 
 export interface RunnerOptions {
   managedService: boolean
@@ -285,10 +285,9 @@ export class UpdateRunner {
     this.updater = desktopUpdater({
       current: app.getVersion(),
       feed,
-      platform: updatePlatformOf(process.platform),
+      platform: process.platform,
       arch: process.arch,
-      install: installKindOf(process.platform, process.env),
-      kind: packageKindOf(process.platform, process.env),
+      appImage,
       keys,
       settings: join(this.#options.userDataDir, UPDATE_SETTINGS_FILE),
       dir: join(this.#options.dataDir, 'desktop', 'updates'),

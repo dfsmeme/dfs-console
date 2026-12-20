@@ -3,25 +3,22 @@ import { lstatSync } from 'node:fs'
 import { join } from 'node:path'
 
 export type ServerEdition = 'personal' | 'release'
-export type ServerPlatform = 'linux' | 'win32' | 'darwin'
+export const SERVER_TARGETS = {
+  linux: { platform: 'linux', arch: 'x64' },
+  win32: { platform: 'windows', arch: 'x64' },
+  darwin: { platform: 'mac', arch: 'arm64' },
+} as const
 
-export function serverArch(platform: ServerPlatform) {
-  return platform === 'darwin' ? 'arm64' : 'x64'
-}
-
-export function stagePlatformOf(platform: ServerPlatform) {
-  return platform === 'win32' ? 'windows' : platform === 'darwin' ? 'mac' : 'linux'
-}
+export type ServerPlatform = keyof typeof SERVER_TARGETS
 
 export function checkPlatformEdition(platform: string, edition: string): asserts platform is ServerPlatform {
-  if (platform !== 'linux' && platform !== 'win32' && platform !== 'darwin')
-    throw new Error(`--platform 只能是 linux、win32 或 darwin：${platform}`)
+  if (!Object.hasOwn(SERVER_TARGETS, platform)) throw new Error(`--platform 只能是 linux、win32 或 darwin：${platform}`)
   if (platform === 'win32' && edition !== 'release') throw new Error('Windows 的服务包只出发布版：加 --edition release')
   if (platform === 'darwin' && edition !== 'release') throw new Error('macOS 的服务包只出发布版：加 --edition release')
 }
 
 export function distOf(edition: ServerEdition) {
-  return edition === 'release' ? 'dist-release' : 'dist-personal'
+  return `dist-${edition}`
 }
 
 export function missingServiceEntries(appDir: string, edition: ServerEdition) {
@@ -43,12 +40,8 @@ exec "$root/node/bin/node" "$root/app/console/${distOf(edition)}/service.js" "$@
 `
 }
 
-export const WRAPPER_SCRIPT = wrapperScript('personal')
-
 export function nodeDistName(nodeVersion: string, platform: ServerPlatform = 'linux') {
-  if (platform === 'win32') return `node-${nodeVersion}-win-x64`
-  if (platform === 'darwin') return `node-${nodeVersion}-darwin-arm64`
-  return `node-${nodeVersion}-linux-x64`
+  return `node-${nodeVersion}-${platform === 'win32' ? 'win' : platform}-${SERVER_TARGETS[platform].arch}`
 }
 
 export function parseShasums(text: string) {
@@ -84,6 +77,7 @@ export function serverVersionInfo(options: {
   edition?: ServerEdition
   platform?: ServerPlatform
 }) {
+  const platform = options.platform ?? 'linux'
   return {
     name: 'dfs-console-server',
     version: options.version,
@@ -92,13 +86,13 @@ export function serverVersionInfo(options: {
     commit: options.commit,
     builtAt: options.builtAt.toISOString(),
     node: options.node,
-    platform: options.platform ?? 'linux',
-    arch: serverArch(options.platform ?? 'linux'),
+    platform,
+    arch: SERVER_TARGETS[platform].arch,
   }
 }
 
 export function packageArchiveName(name: string, platform: ServerPlatform) {
-  return `${name}-${platform}-${serverArch(platform)}.tar.zst`
+  return `${name}-${platform}-${SERVER_TARGETS[platform].arch}.tar.zst`
 }
 
 export function setupExeName(name: string) {

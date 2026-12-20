@@ -1,16 +1,9 @@
 import { connectWindow, controlTarget } from '@dfs/contracts/local-control'
 import { describe, expect, it } from 'vitest'
 import { ControlSocket } from './control-socket.ts'
+import { deferred } from './deferred.ts'
 import { DesktopChannel, WindowPort } from './desktop.ts'
 import { tempDir } from './testing.ts'
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
 
 describe('外壳接入运行中的工作台', () => {
   it('通过本机通道交换消息，退出窗口后仍然可以再接入', async () => {

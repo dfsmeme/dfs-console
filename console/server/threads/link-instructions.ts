@@ -38,33 +38,19 @@ function describeWindow(window: WindowKind, language: Language) {
   return text.window(window.id, name)
 }
 
-function exampleFile(window: WindowKind) {
-  const files = window.files
-  if (!files) return null
-  return `${files.dirs?.[0] ?? ''}example/clip.${files.extensions[0] ?? 'mp4'}`
-}
-
 export function viewLinkInstructions(threadId: string, windows: readonly WindowKind[], language: Language = 'zh') {
   const text = instructionsAgentText[language].links
-  const fileWindow = windows.find((window) => window.files && window.key)
-  const example = fileWindow ? exampleFile(fileWindow) : null
   const conversation = `/t/${encodeURIComponent(threadId)}`
-  return [
-    text.heading,
-    '',
-    text.intro,
-    text.toolLinks,
-    text.files(`${NEW_ENGINE_DIR}/index.html:12`),
-    text.thread(conversation),
-    ...(windows.length ? [text.windows, ...windows.map((window) => describeWindow(window, language))] : []),
-    ...(fileWindow && example
-      ? [
-          text.example(
-            localized(fileWindow.name, language),
-            example,
-            threadViewLink(threadId, { window: fileWindow.id, key: example }),
-          ),
-        ]
-      : []),
-  ].join('\n')
+  const lines = [text.heading, '', text.intro, text.toolLinks, text.files(`${NEW_ENGINE_DIR}/index.html:12`)]
+  if (windows.length) lines.push(text.windows, ...windows.map((window) => describeWindow(window, language)))
+  lines.push(text.thread(conversation))
+  const viewer = windows.find((window) => window.files)
+  if (viewer?.files) {
+    const file = `clip.${viewer.files.extensions[0]}`
+    const key = `${viewer.files.dirs?.[0] ?? ''}example/${file}`
+    lines.push(
+      text.example(localized(viewer.name, language), file, threadViewLink(threadId, { window: viewer.id, key })),
+    )
+  }
+  return lines.join('\n')
 }

@@ -1,19 +1,19 @@
 {
   "agent/find.md": {
-    "zh": "6555706bbed4652b",
-    "en": "d73b2479ad5ad1d0"
+    "zh": "3332a28e2e5fed01",
+    "en": "9b67b4006dfb7dfd"
   },
   "server/agent-text/asset-file.ts": {
     "zh": "ed329f8105374e1b",
     "en": "a76fa6f07eb5dc35"
   },
   "server/agent-text/mcp.ts": {
-    "zh": "f66cac3883cf994f",
-    "en": "2001112e875e20ac"
+    "zh": "315543779838e8f6",
+    "en": "d19ba49bd0bdb325"
   },
   "server/agent-text/remote.ts": {
-    "zh": "e5cca54097e467a5",
-    "en": "8e7198c194d591a6"
+    "zh": "58c6ff69e0dfee58",
+    "en": "402a036f44f4e051"
   },
   "server/agent-text/save.ts": {
     "zh": "644ace40e95e3ff1",

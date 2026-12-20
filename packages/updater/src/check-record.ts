@@ -1,7 +1,11 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
-import type { UpdateAttention, UpdateFailure, UpdateFailureKind } from '@dfs/contracts/desktop'
+import {
+  UPDATE_FAILURE_KINDS,
+  type UpdateAttention,
+  type UpdateFailure,
+  type UpdateFailureKind,
+} from '@dfs/contracts/desktop'
 import type { SeenManifest } from './envelope.ts'
+import { readUpdateObject, writeUpdateFile } from './store.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -67,18 +71,6 @@ export const EMPTY_RECORD: CheckRecord = {
   release: null,
 }
 
-const FAILURE_KINDS = new Set<UpdateFailureKind>([
-  'denied',
-  'rate-limited',
-  'not-found',
-  'unreachable',
-  'bad-status',
-  'bad-content',
-  'bad-signature',
-  'expired',
-  'rollback',
-])
-
 function time(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 }
@@ -89,7 +81,7 @@ function str(value: unknown) {
 
 function failureOf(value: unknown): UpdateFailure | null {
   const item = value as Record<string, unknown> | null
-  if (!item || typeof item !== 'object' || !FAILURE_KINDS.has(item.kind as UpdateFailureKind)) return null
+  if (!item || typeof item !== 'object' || !UPDATE_FAILURE_KINDS.includes(item.kind as UpdateFailureKind)) return null
   const at = time(item.at)
   if (!at) return null
   return {
@@ -134,7 +126,7 @@ function seenOf(value: unknown): SeenManifest | null {
   return { sequence: sequence as number, digest }
 }
 
-export function clampRecord(record: CheckRecord, now: number): CheckRecord {
+function clampRecord(record: CheckRecord, now: number): CheckRecord {
   const cap = (value: number | null, limit: number, to: number) =>
     value !== null && value > now + limit ? now + to : value
   return {
@@ -144,14 +136,8 @@ export function clampRecord(record: CheckRecord, now: number): CheckRecord {
   }
 }
 
-export function parseRecord(text: string, now: number): CheckRecord {
-  let raw: Record<string, unknown>
-  try {
-    raw = JSON.parse(text) as Record<string, unknown>
-  } catch {
-    return { ...EMPTY_RECORD }
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...EMPTY_RECORD }
+export function readRecord(file: string, now: number): CheckRecord {
+  const raw = readUpdateObject(file)
   const failures = typeof raw.failures === 'number' && raw.failures >= 0 ? Math.floor(raw.failures) : 0
   return clampRecord(
     {
@@ -169,26 +155,8 @@ export function parseRecord(text: string, now: number): CheckRecord {
   )
 }
 
-export function readRecord(file: string, now: number): CheckRecord {
-  let text: string
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch {
-    return { ...EMPTY_RECORD }
-  }
-  return parseRecord(text, now)
-}
-
 export function writeRecord(file: string, record: CheckRecord) {
-  try {
-    mkdirSync(dirname(file), { recursive: true })
-    const staging = `${file}.tmp`
-    writeFileSync(staging, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 })
-    renameSync(staging, file)
-    return null
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
+  return writeUpdateFile(file, record)
 }
 
 export function startupCheckAt(record: CheckRecord, now: number, random: () => number) {

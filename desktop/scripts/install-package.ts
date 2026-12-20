@@ -20,6 +20,7 @@ import { localChoices, localLock } from '@dfs/contracts/local-console'
 import { callControl, controlTarget, type LocalWorkspace } from '@dfs/contracts/local-control'
 import { verifiedVersion } from '@dfs/updater/data'
 import { readInventory, requireDatabases, withInstallSnapshot } from '@dfs/updater/upgrade'
+import { requestMacWindow, restoreMacWindow, swapMacApp } from './install-mac.ts'
 import { alive, desktopEntry, linuxPaths, MAC_APP, packageName } from './install-plan.ts'
 
 const { values } = parseArgs({
@@ -32,7 +33,7 @@ const { values } = parseArgs({
 const { version } = values
 const desktopDir = new URL('../', import.meta.url).pathname
 const mac = process.platform === 'darwin'
-const packageFile = join(desktopDir, 'out', 'release', packageName(version, process.platform, process.arch))
+const packageFile = join(desktopDir, 'out', 'personal', packageName(version, process.platform, process.arch))
 if (!existsSync(packageFile)) throw new Error(`没有安装包 ${packageFile}`)
 
 const paths = linuxPaths(homedir(), process.env.XDG_DATA_HOME)
@@ -51,16 +52,16 @@ const service = () => {
   return lock && alive(lock.pid) ? lock : null
 }
 
-function windowOpen() {
+function windowPid() {
   try {
     const pid = Number(
       readlinkSync(join(dataDir, 'desktop', 'SingletonLock'))
         .split('-')
         .at(-1),
     )
-    return alive(pid)
+    return alive(pid) ? pid : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -72,23 +73,25 @@ async function until(done: () => boolean | Promise<boolean>, seconds: number, pr
   }
 }
 
-function run(file: string, args: string[]) {
-  const { status, error } = spawnSync(file, args, { stdio: ['ignore', 'inherit', 'inherit'] })
+function run(file: string, args: string[], env = process.env) {
+  const { status, error } = spawnSync(file, args, { env, stdio: ['ignore', 'inherit', 'inherit'] })
   if (error) throw error
   return status === 0
 }
 
-function launch(args: string[]) {
-  if (mac) return run('open', ['-g', '-n', '-a', app, ...(args.length ? ['--args', ...args] : [])])
+function launchLinux(args: [] | ['--quit'] | ['start']) {
   return run('systemd-run', ['--user', '--collect', '--quiet', '--property=ExitType=cgroup', app, ...args])
 }
 
-async function stop() {
-  if (service() && !run(command, ['stop', ...(values.wait ? ['--wait'] : [])]))
-    throw new Error('没有停下来，这台没装，还是原来的版本')
-  if (!windowOpen()) return
-  launch(['--quit'])
-  await until(() => !windowOpen(), 60, '窗口没有退出，这台没装，还是原来的版本')
+async function quitWindowUnderInstallLock() {
+  const pid = windowPid()
+  if (pid) {
+    const problem = '窗口没有退出，这台没装，还是原来的版本'
+    if (mac) requestMacWindow(app, pid, 'quit')
+    else launchLinux(['--quit'])
+    await until(() => !windowPid() && (!mac || !alive(pid)), 60, problem)
+  }
+  checkPrevious()
 }
 
 function unpack() {
@@ -112,6 +115,11 @@ function unpack() {
 }
 
 function swap() {
+  if (mac) {
+    swapMacApp(app, staged, previous)
+    execFileSync('codesign', ['--verify', '--deep', '--strict', app])
+    return
+  }
   if (existsSync(app)) renameSync(app, previous)
   renameSync(staged, app)
 }
@@ -150,27 +158,52 @@ async function running() {
   }
 }
 
+function launch(window: boolean) {
+  if (!mac) return launchLinux(window ? [] : ['start'])
+  if (!window) return run(command, ['start'], { ...process.env, TMPDIR: undefined, CI: undefined })
+  if (values.open) return run('/usr/bin/open', ['-g', '-a', app])
+  restoreMacWindow(app)
+  return true
+}
+
 async function verify(window: boolean, keep: boolean) {
   const problem = `新版没有起来：日志在 ${join(dataDir, 'logs')}，旧程序留在 ${previous}`
-  if (!launch(window ? [] : mac ? ['--dfs-login'] : ['start'])) throw new Error(problem)
-  await until(running, 120, problem)
+  if (!launch(window)) throw new Error(problem)
+  await until(() => (!mac || !window || windowPid() !== null) && running(), 120, problem)
   if (window || keep) return
   if (!run(command, ['stop'])) throw new Error('新版起来了，但没有停下来')
+}
+
+function checkPrevious() {
+  if (lstatSync(previous, { throwIfNoEntry: false }))
+    throw new Error(`上次安装保留了旧程序，请先核实程序和数据库备份（${previous}）`)
 }
 
 if (!mac && !execFileSync('/sbin/ldconfig', ['-p'], { encoding: 'utf8' }).includes('libfuse.so.2'))
   throw new Error('打开 AppImage 要 libfuse2：Debian 13、Ubuntu 24.04 上先 sudo apt install libfuse2t64')
 
-if (lstatSync(previous, { throwIfNoEntry: false }))
-  throw new Error(`上次安装保留了旧程序，请先核实程序和数据库备份（${previous}）`)
-const before = { window: windowOpen(), service: service() !== null }
+checkPrevious()
+const before = { window: windowPid() !== null, service: service() !== null }
 unpack()
 try {
-  await stop()
-  await withInstallSnapshot(dataDir, selection.selected.port, version, (snapshot) => {
-    console.log(`已核验升级前的数据库快照 ${snapshot.dir}`)
-    swap()
-  })
+  const holder = service()
+  if (holder) {
+    const pid = mac && windowPid()
+    if (pid) requestMacWindow(app, pid, 'check')
+    const env = mac ? { ...process.env, DFS_DESKTOP_TARGET: holder.instanceId } : process.env
+    if (!run(command, ['stop', ...(values.wait ? ['--wait'] : [])], env))
+      throw new Error('没有停下来，这台没装，还是原来的版本')
+  }
+  await withInstallSnapshot(
+    dataDir,
+    selection.selected.port,
+    version,
+    (snapshot) => {
+      console.log(`已核验升级前的数据库快照 ${snapshot.dir}`)
+      swap()
+    },
+    quitWindowUnderInstallLock,
+  )
 } catch (error) {
   if (!existsSync(app) && existsSync(previous)) renameSync(previous, app)
   rmSync(staged, { recursive: true, force: true })

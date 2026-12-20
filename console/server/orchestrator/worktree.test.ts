@@ -3,13 +3,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DeleteThreadResponse, ThreadDeletePreview, UndoResponse } from '../../shared/api.ts'
 import { EventHub } from '../events.ts'
-import { issuePairingCode } from '../pairing-codes.ts'
 import {
   commitAll,
   FakeProvider,
   type FakeSession,
   git,
   makeVideoRepo,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   until,
@@ -39,13 +39,7 @@ beforeEach(async () => {
     worktrees: c.worktrees,
   })
   c.conversations.orchestration = orchestrator
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ token: code }),
-  })
-  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  cookie = await pairCookie(c)
   repo = makeVideoRepo(c.root, '004_wt')
   writeText(join(repo, FILE), ORIGINAL)
   projectId = c.projects.add(repo).id

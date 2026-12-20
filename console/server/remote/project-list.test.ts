@@ -186,6 +186,12 @@ describe('整份项目授权清单', () => {
     expect(next.ready).toBe(false)
     expect(next.update(2, [p, q], () => save(p, q))).toBe('accepted')
     expect(next.ready).toBe(true)
+    expect(next.versions).toEqual({ storyboard: 1, shotlist: 1, editor: 1 })
+    expect(next.update(3, [p, q], () => true, { shotlist: 2, editor: 0 })).toBe('accepted')
+    expect(next.update(2, [p, q], () => true)).toBe('older')
+    expect(next.versions).toEqual({ storyboard: null, shotlist: 2, editor: null })
+    expect(next.update(4, [p, p], () => true)).toBe('uncertain')
+    expect(next.versions).toBeUndefined()
     expect(store.closedThread('q')).toBe(false)
   })
 

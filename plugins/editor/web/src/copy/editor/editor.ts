@@ -7,10 +7,6 @@ export const editorCopy = bilingual({
     missing: (id: string | number | null | undefined, fallback: string | number | null | undefined) =>
       `合成 ${id} 不存在，已打开 ${fallback}`,
     versionMismatch: (project: string | number | null | undefined) => `Remotion 版本不一致：${project}`,
-    viewingSource: '正在查看原片',
-    viewSource: '查看原片',
-    select: '选择',
-    exitSelect: '退出选择（Esc）',
     rootError: '根组件出错',
     retry: '重试',
     noCompositions: '项目中没有合成',
@@ -25,10 +21,6 @@ export const editorCopy = bilingual({
     missing: (id: string | number | null | undefined, fallback: string | number | null | undefined) =>
       `Composition ${id} doesn't exist. Opened ${fallback}`,
     versionMismatch: (project: string | number | null | undefined) => `Remotion version mismatch: ${project}`,
-    viewingSource: 'Viewing source',
-    viewSource: 'View source',
-    select: 'Select',
-    exitSelect: 'Exit selection (Esc)',
     rootError: 'Root component error',
     retry: 'Retry',
     noCompositions: 'No compositions in the project',

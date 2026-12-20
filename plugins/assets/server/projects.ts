@@ -101,6 +101,10 @@ export class ProjectNames {
     return (projectId: string | null) => this.label(projectId)
   }
 
+  ids() {
+    return this.known ? [...this.#labels.keys()] : []
+  }
+
   findByName(text: string) {
     const wanted = text.trim()
     const needle = wanted.toLowerCase()

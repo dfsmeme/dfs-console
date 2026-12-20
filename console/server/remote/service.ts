@@ -12,6 +12,7 @@ import {
 } from '../../shared/api.ts'
 import type { AppEnv } from '../app.ts'
 import { remoteCopy } from '../copy/remote.ts'
+import { sendJson } from '../http-response.ts'
 import type { Delegation } from './delegation.ts'
 import { RemoteError } from './files.ts'
 import type { RemoteGrantee } from './grantee.ts'
@@ -20,7 +21,7 @@ import { fingerprintOf, type Identity } from './identity.ts'
 import { identify, validNonce } from './peer-handshake.ts'
 import { REMOTE_HANDSHAKE_PATH, REMOTE_LINK_PATH } from './protocol.ts'
 import type { RemoteStore } from './store.ts'
-import { Selection, Submission } from './task-protocol.ts'
+import { Inspection, Submission } from './task-protocol.ts'
 
 const HANDSHAKE_BODY_LIMIT = 16 * 1024
 
@@ -35,16 +36,6 @@ export interface RemoteService {
 
 export function isRemotePeerPath(pathname: string) {
   return pathname === REMOTE_HANDSHAKE_PATH || pathname === REMOTE_LINK_PATH
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body)
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'content-length': Buffer.byteLength(text),
-  })
-  res.end(text)
 }
 
 export async function handleRemotePeerHttp(service: RemoteService, req: IncomingMessage, res: ServerResponse) {
@@ -164,7 +155,9 @@ export function mountRemoteRoutes(app: Hono<AppEnv>, service: RemoteService | nu
           : undefined,
       agents:
         c.env?.onHost && service.delegation
-          ? [...service.grantee.offers].flatMap(([peerId, grant]) => (grant ? [{ peerId, grant }] : []))
+          ? [...service.grantee.offers].flatMap(([peerId, grant]) =>
+              grant ? [{ peerId, grant, pluginIssues: service.grantee.pluginIssues(peerId) }] : [],
+            )
           : undefined,
       grantor:
         c.env?.onHost === true
@@ -206,7 +199,7 @@ export function mountRemoteRoutes(app: Hono<AppEnv>, service: RemoteService | nu
       const raw: unknown = await c.req.json().catch(() => null)
       try {
         if (action === 'inspect') {
-          const parsed = Selection.safeParse(raw)
+          const parsed = Inspection.safeParse(raw)
           if (!parsed.success) return c.json({ error: say().badArgs }, 400)
           return c.json(await service.delegation.inspect(parsed.data))
         }

@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import type { Engine, Language, WindowKind } from '@dfs/contracts'
-import { ASSET_ITEM_KEY, ASSETS_PLUGIN_ID, ambientLanguage, copyOf, localized, withDetail } from '@dfs/contracts'
+import type { EngineProject, Language, WindowKind } from '@dfs/contracts'
+import {
+  ASSET_ITEM_KEY,
+  ASSETS_PLUGIN_ID,
+  AssetId,
+  ambientLanguage,
+  copyOf,
+  localized,
+  withDetail,
+} from '@dfs/contracts'
 import {
   AGY_DEFAULT_MODEL,
   type AgentFailure,
@@ -9,6 +17,7 @@ import {
   type ApprovalEvent,
   type ApprovalRequest,
   type CardItem,
+  CONSOLE_SETTINGS,
   type ComposerDefaults,
   type CreateThreadBody,
   type DeleteFailure,
@@ -32,6 +41,7 @@ import {
   type SteerState,
   type SubtaskIsolation,
   type SubtaskNote,
+  type SubtaskOrigin,
   type SubtaskSummary,
   type ThreadChangeResponse,
   type ThreadDeletePreview,
@@ -59,9 +69,11 @@ import {
   sameStopTarget,
   threadGoneMessage,
 } from '../../shared/thread-actions.ts'
+import { remoteBridgeText } from '../agent-text/remote/bridge.ts'
 import { assetCardsAgentText } from '../agent-text/threads/asset-cards.ts'
 import { conversationsAgentText } from '../agent-text/threads/conversations.ts'
 import { rejectedDetail, rejectedInput } from '../agents/codex-input.ts'
+import { withTimeout } from '../agents/env.ts'
 import { failureOf, RETRY_DELAYS_MS } from '../agents/failure.ts'
 import { PROVIDER_NAMES } from '../agents/registry.ts'
 import type { AgentSkills } from '../agents/skills.ts'
@@ -80,6 +92,7 @@ import {
 import type { CheckpointRecord, Checkpoints, FinishedChanges, TurnRecording } from '../checkpoints/checkpoints.ts'
 import { checkpointHint } from '../checkpoints/failure.ts'
 import { isWriterItem } from '../checkpoints/recorder.ts'
+import { codexCopy } from '../copy/agents/codex.ts'
 import { assetCardsCopy } from '../copy/threads/asset-cards.ts'
 import { conversationsCopy } from '../copy/threads/conversations.ts'
 import type { Database } from '../db.ts'
@@ -97,10 +110,19 @@ import { type AgentSource, agentInstructions, type WorktreePlace, wrapViewContex
 import type { FreshCards } from './asset-cards.ts'
 import { cardsPrompt, type PromptCard } from './card-prompt.ts'
 import { isAssetSource, rewriteToolRefs, sourcesOf, toolRefs } from './fresh-cards.ts'
-import { recoveryPrompt } from './input-recovery.ts'
+import { type RecheckedAssets, recoveryPrompt, recoveryUser } from './input-recovery.ts'
 import { pickPrompt } from './pick-prompt.ts'
+import { cleanPrediction, suggestedStep } from './prediction.ts'
 import { ANSWERS_MISMATCH, answersProblem, cleanAnswer } from './questions.ts'
-import { clampTitle, type NewEvent, type SubtaskRecord, type ThreadRecord, ThreadStore, threadTitle } from './store.ts'
+import {
+  clampTitle,
+  type NewEvent,
+  StaleMail,
+  type StoredItem,
+  type ThreadRecord,
+  ThreadStore,
+  threadTitle,
+} from './store.ts'
 import { ThreadEventBus } from './stream.ts'
 import type { ThreadFiles } from './thread-files.ts'
 
@@ -204,9 +226,9 @@ export function displayRequest(request: ApprovalRequest, cwd: string): ApprovalR
 }
 
 export class ThreadError extends Error {
-  readonly status: 400 | 404 | 409
+  readonly status: 400 | 404 | 409 | 502
 
-  constructor(status: 400 | 404 | 409, message: string) {
+  constructor(status: 400 | 404 | 409 | 502, message: string) {
     super(message)
     this.status = status
   }
@@ -221,7 +243,13 @@ interface OutgoingCard {
   prompt: PromptCard
 }
 
+interface Continuation {
+  ready(): Promise<void>
+  verify(turnId?: string): SubtaskOrigin
+}
+
 interface OutgoingMessage {
+  continuation?: Continuation
   text: string
   cards: OutgoingCard[]
   pick: PickInfo | null
@@ -235,7 +263,7 @@ interface OutgoingMessage {
 }
 
 interface PendingSteer {
-  cancelled?: true
+  state: 'pending' | 'cancelled' | 'resent'
   cardsDelivered?: true
   id: string
   itemId: string
@@ -333,49 +361,60 @@ interface PendingApproval {
   itemId: string | null
   request: ApprovalRequest
   shown: ApprovalRequest
+  notifyParent?: { parentId: string; started: number }
   resolve: (answer: ApprovalAnswer) => void
+}
+
+interface SubtaskMail {
+  text: string
+  notes: SubtaskNote[]
+  submit(): void
+  accepted(): void
 }
 
 export interface OrchestrationHooks {
   turnStarting(thread: ThreadRecord): void
-  mailFor(threadId: string): Promise<{ text: string; notes: SubtaskNote[] } | null>
-  hasMail(threadId: string): boolean
+  mailFor(threadId: string, afterStop?: number): Promise<SubtaskMail | null>
+  hasMail(threadId: string, afterStop?: number): boolean
   turnEnded(thread: ThreadRecord, turnId: string, outcome: TurnOutcome, quiet: boolean): void
-  approvalOpened(threadId: string, approvalId: string, request: ApprovalRequest): void
-  approvalClosed(threadId: string, approvalId: string): void
+  scheduleWake(parentId: string): void
 }
 
 export type SettledState = ThreadState | 'gone'
 
 interface ActiveThread {
+  returningToDfs?: boolean
   thread: ThreadRecord
   cwd: string
   skillsDir: string | null
   session: AgentSession
   turnId: string | null
   lastTurnId: string | null
+  prediction?: { turnId: string; message: string; result?: Promise<string | null> }
   pending: Map<string, ThreadItem>
   flushTimer: NodeJS.Timeout | null
   approvals: Set<string>
   detached: boolean
   idleSince: number
   lastWriteAt: number
-  starting: boolean
-  stopRequested: boolean
+  starting: boolean | 'continuation'
+  stopRequested: boolean | { wake: boolean }
+  mailBoundary: number
   stopTarget?: ThreadStopTarget
   recording: TurnRecording | null
   unrecorded: { error: unknown; wrote: boolean } | null
   finalizing: Promise<void> | null
   turnStart: Promise<void>
   steer: PendingSteer | null
-  resend: PendingSteer | null
   queued: OutgoingMessage[]
   quiet: boolean
   recovering: boolean
   retry: PendingRetry | null
+  pendingMail: 'preparing' | (() => void) | null
   turnCards: HandoffCard[]
   servers: ReadonlySet<string>
   scopes: string | null
+  blockedPlugins: string
 }
 
 interface PendingRetry {
@@ -383,8 +422,8 @@ interface PendingRetry {
   error: string
   failure: AgentFailure
   timer: NodeJS.Timeout | null
-  checking: boolean
-  stopped: boolean
+  requestId: string
+  phase: 'waiting' | 'verifying' | 'running'
 }
 
 export interface AgentToolSource {
@@ -404,6 +443,7 @@ export interface AgentToolSource {
 
 interface DelegatedTurn {
   turn: string
+  question?: string
   verify(): Promise<void>
 }
 
@@ -435,7 +475,7 @@ export interface RemoteThreadSource {
   servers(threadId: string, projectId: string, language: Language): AgentMcpServer[]
   instructions(projectId: string, language: Language): string
   regranted(projectId: string, language: Language): string
-  scopes(projectId: string): readonly string[] | null
+  scopes(projectId: string): { scopes: readonly string[]; blockedPlugins: string } | null
   ready(provider: ProviderId, projectId?: string): Promise<string | null>
   blocked(projectId: string, threadId?: string): string | null
   forget(threadId: string): void
@@ -451,6 +491,7 @@ export interface RemoteTurnChanges {
 }
 
 export interface ConversationsOptions {
+  predictions?: () => boolean
   db: Database
   projects: Pick<Projects, 'resolve'>
   remote?: RemoteThreadSource
@@ -467,7 +508,7 @@ export interface ConversationsOptions {
   agentSources?: () => readonly AgentSource[]
   skillsFor?: (sources: readonly AgentSource[], language: Language, inUse: ReadonlySet<string>) => AgentSkills | null
   language?: () => Language
-  engineOf?: (dir: string) => Engine | null
+  readEngineProject?: (dir: string) => EngineProject | null
   enabled?: (provider: ProviderId) => boolean
   initialEffort?: (provider: ProviderId) => string | null
   now?: () => number
@@ -490,7 +531,7 @@ export function busyProjectMessage(busy: readonly BusyThread[]) {
   )
 }
 
-export function shownSubtask(record: SubtaskRecord | undefined): SubtaskSummary | null {
+export function shownSubtask(record: SubtaskSummary | undefined): SubtaskSummary | null {
   if (!record) return null
   const result =
     record.result && record.result.length > SUBTASK_RESULT_SHOWN
@@ -531,8 +572,9 @@ export class Conversations {
     inUse: ReadonlySet<string>,
   ) => AgentSkills | null
   readonly #language: () => Language
-  readonly #engineOf: (dir: string) => Engine | null
+  readonly #readEngineProject: (dir: string) => EngineProject | null
   readonly #disabledAt = new Map<ProviderId, number>()
+  readonly #predictions: () => boolean
   readonly #enabled: (provider: ProviderId) => boolean
   readonly #initialEffort: (provider: ProviderId) => string | null
   readonly #undoing = new Map<string, Promise<unknown>>()
@@ -561,11 +603,14 @@ export class Conversations {
     this.#unsubscribe = this.#hub.subscribe((event) => {
       if (event.type === 'remote') this.#detachRemoved()
       if (event.type === 'settings') {
+        if (event.settings.some((s) => s.key === CONSOLE_SETTINGS.composerPredictions && s.value !== true))
+          for (const active of this.#active.values()) active.prediction = undefined
         for (const id of PROVIDER_IDS) {
           if (event.settings.some((s) => s.key === providerSettingKey(id, 'enabled') && s.value !== true)) {
             this.#disabledAt.set(id, (this.#disabledAt.get(id) ?? 0) + 1)
             for (const active of this.#active.values()) {
               if (active.thread.provider !== id) continue
+              active.prediction = undefined
               this.#dropPending(active)
               this.#stopRetry(active)
             }
@@ -586,29 +631,34 @@ export class Conversations {
     this.#agentSources = options.agentSources ?? (() => [])
     this.#skillsFor = options.skillsFor ?? (() => null)
     this.#language = options.language ?? ambientLanguage
-    this.#engineOf = options.engineOf ?? (() => null)
+    this.#readEngineProject = options.readEngineProject ?? (() => null)
+    this.#predictions = options.predictions ?? (() => false)
     this.#enabled = options.enabled ?? (() => true)
     this.#initialEffort = options.initialEffort ?? (() => null)
     this.#now = options.now ?? Date.now
     this.#retryDelays = options.retryDelays ?? RETRY_DELAYS_MS
   }
 
+  #detach(active: ActiveThread) {
+    this.#active.delete(active.thread.id)
+    active.detached = true
+    active.pending.clear()
+    active.queued = []
+    active.steer = null
+    if (active.flushTimer) clearTimeout(active.flushTimer)
+    if (active.retry?.timer) clearTimeout(active.retry.timer)
+    for (const approval of active.approvals) {
+      const pending = this.#approvals.get(approval)
+      this.#approvals.delete(approval)
+      pending?.resolve({ decision: 'cancel', feedback: null })
+    }
+  }
+
   #detachRemoved() {
     for (const [id, active] of this.#active) {
       if (!this.#remoteStore.removedProject(active.thread.projectId)) continue
-      this.#active.delete(id)
-      active.detached = true
+      this.#detach(active)
       this.#remoteNotes.delete(id)
-      active.pending.clear()
-      active.queued = []
-      active.resend = null
-      if (active.flushTimer) clearTimeout(active.flushTimer)
-      if (active.retry?.timer) clearTimeout(active.retry.timer)
-      for (const approval of active.approvals) {
-        const pending = this.#approvals.get(approval)
-        this.#approvals.delete(approval)
-        pending?.resolve({ decision: 'cancel', feedback: null })
-      }
       this.#notifyWaiters(id)
       this.#track(active.session.close().catch(() => {}))
     }
@@ -640,7 +690,7 @@ export class Conversations {
   }
 
   #recoveryTurn(thread: ThreadRecord) {
-    if (thread.provider !== 'codex' || !thread.providerSessionId) return
+    if (thread.provider !== 'codex' || thread.codexLocal || !thread.providerSessionId) return
     const last = this.store.lastTurn(thread.id)
     if (last?.outcome !== 'failed') return
     const session = last.failure?.codexInputSession
@@ -661,12 +711,17 @@ export class Conversations {
     )
   }
 
-  summary(thread: ThreadRecord, subtask: SubtaskRecord | undefined = this.store.subtaskOf(thread.id)): ThreadSummary {
+  summary(thread: ThreadRecord, subtask = this.store.subtaskOf(thread.id)): ThreadSummary {
+    return this.#summary(thread, subtask, this.store.seenAt(thread.id))
+  }
+
+  #summary(thread: ThreadRecord, subtask: SubtaskSummary | undefined, seenAt: number | null): ThreadSummary {
     const saved = this.#remoteStore.history(thread)
     const recoveryTurnId = saved ? undefined : this.#recoveryTurn(thread)
     const stopTarget = this.#stopTarget(thread)
     return {
       ...(stopTarget ? { stopTarget } : {}),
+      ...(thread.codexLocalOnly ? { codexLocalOnly: true, codexLocal: thread.codexLocal } : {}),
       ...(saved ? { historyThrough: saved.seq } : {}),
       ...(recoveryTurnId ? { recoveryTurnId } : {}),
       id: thread.id,
@@ -682,7 +737,7 @@ export class Conversations {
       createdAt: thread.createdAt,
       updatedAt: saved?.updatedAt ?? thread.updatedAt,
       actedAt: saved?.actedAt ?? thread.actedAt,
-      seenAt: this.store.seenAt(thread.id),
+      seenAt,
       lastTurn: this.store.lastTurn(thread.id, saved?.seq),
       attentionDismissedAt: thread.attentionDismissedAt,
       state: this.state(thread.id),
@@ -742,6 +797,8 @@ export class Conversations {
   }
 
   #canContinue(thread: ThreadRecord) {
+    if (thread.codexLocalOnly && (!thread.codexLocal || !this.#providers.get(thread.provider)?.localSelected))
+      return false
     if (!this.#enabled(thread.provider) || this.#paused(thread)) return false
     try {
       this.#requireRemoteAccess(thread.projectId, thread.id)
@@ -792,17 +849,16 @@ export class Conversations {
     return queued
   }
 
-  #subtasksByThread() {
-    return new Map(this.store.allSubtasks().map((record) => [record.threadId, record]))
+  #summaries(threads: ReturnType<ThreadStore['all']>) {
+    return threads
+      .map((thread) => this.#summary(thread, thread.subtask, thread.seenAt))
+      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
   }
 
   list(projectId: string) {
-    const subtasks = this.#subtasksByThread()
-    return this.store
-      .list(projectId)
-      .filter((thread) => this.#remoteStore.threadAccess(thread) !== 'hidden')
-      .map((thread) => this.summary(thread, subtasks.get(thread.id)))
-      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
+    return this.#summaries(
+      this.store.all(projectId).filter((thread) => this.#remoteStore.threadAccess(thread) !== 'hidden'),
+    )
   }
 
   listForBrowser(projectId: string) {
@@ -812,15 +868,12 @@ export class Conversations {
   }
 
   listAll(projectIds: ReadonlySet<string>, includeHistory = false) {
-    const subtasks = this.#subtasksByThread()
-    return this.store
-      .all()
-      .filter((thread) => {
+    return this.#summaries(
+      this.store.all().filter((thread) => {
         const access = this.#remoteStore.threadAccess(thread)
         return access === 'history' ? includeHistory : access === 'current' && projectIds.has(thread.projectId)
-      })
-      .map((thread) => this.summary(thread, subtasks.get(thread.id)))
-      .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)
+      }),
+    )
   }
 
   depth(threadId: string) {
@@ -837,8 +890,8 @@ export class Conversations {
     const found: ThreadRecord[] = []
     const seen = new Set([threadId])
     const queue = [threadId]
-    while (queue.length) {
-      for (const child of this.store.children(queue.shift() as string)) {
+    for (const parent of queue) {
+      for (const child of this.store.children(parent)) {
         if (seen.has(child.id)) continue
         seen.add(child.id)
         found.push(child)
@@ -899,6 +952,25 @@ export class Conversations {
     return this.#approvals.get(id)?.threadId
   }
 
+  *unreadQuestions(parentId: string) {
+    for (const [approvalId, pending] of this.#approvals) {
+      if (pending.notifyParent?.parentId !== parentId || pending.shown.kind !== 'question') continue
+      const child = this.store.get(pending.threadId)
+      const record = this.store.subtaskOf(pending.threadId)
+      if (!child || !record) continue
+      yield {
+        approvalId,
+        child,
+        record,
+        started: pending.notifyParent.started,
+        questions: pending.shown.questions,
+        submitted: () => {
+          pending.notifyParent = undefined
+        },
+      }
+    }
+  }
+
   pendingApprovals(threadId: string): PendingApprovalView[] {
     const pending: PendingApprovalView[] = []
     for (const [approvalId, approval] of this.#approvals) {
@@ -939,9 +1011,9 @@ export class Conversations {
   }
 
   #append(threadId: string, event: NewEvent) {
-    const appended = this.store.append(threadId, event, this.#now())
+    const active = this.#active.get(threadId)
+    const appended = this.store.append(active?.thread ?? threadId, event, this.#now())
     if (appended.kind === 'turn' && (appended.data.type === 'started' || appended.data.type === 'retrying')) {
-      const active = this.#active.get(threadId)
       if (active?.turnId === appended.turnId) {
         active.stopTarget = {
           turnId: appended.turnId,
@@ -951,7 +1023,6 @@ export class Conversations {
       }
     }
     this.bus.publish(appended)
-    return appended
   }
 
   #currentTurn(active: ActiveThread) {
@@ -963,6 +1034,7 @@ export class Conversations {
       clearTimeout(active.flushTimer)
       active.flushTimer = null
     }
+    if (!active.pending.size) return
     const pending = [...active.pending]
     active.pending.clear()
     for (const [itemId, item] of pending) {
@@ -1019,6 +1091,7 @@ export class Conversations {
   }
 
   #approval(active: ActiveThread, itemId: string | null, request: ApprovalRequest, signal?: AbortSignal) {
+    active.prediction = undefined
     if (active.detached || signal?.aborted || this.#remoteStore.closedThread(active.thread.id))
       return Promise.resolve<ApprovalAnswer>({ decision: 'cancel', feedback: null })
     this.#flush(active)
@@ -1030,10 +1103,17 @@ export class Conversations {
     active.approvals.add(approvalId)
     if (itemId) active.recording?.recorder.hold(itemId, true)
     return new Promise<ApprovalAnswer>((resolve) => {
-      this.#approvals.set(approvalId, { threadId: active.thread.id, itemId, request, shown, resolve })
+      const pending: PendingApproval = { threadId: active.thread.id, itemId, request, shown, resolve }
+      this.#approvals.set(approvalId, pending)
       this.#publish(active.thread.id)
       this.#notifyWaiters(active.thread.id)
-      this.orchestration?.approvalOpened(active.thread.id, approvalId, shown)
+      if (shown.kind === 'question' && this.orchestration) {
+        const parentId = this.store.get(active.thread.id)?.parentId
+        if (parentId && this.store.subtaskOf(active.thread.id)) {
+          pending.notifyParent = { parentId, started: active.stopTarget?.seq ?? 0 }
+          this.orchestration.scheduleWake(parentId)
+        }
+      }
       signal?.addEventListener(
         'abort',
         () => this.#resolveApproval(approvalId, { decision: 'cancel', feedback: null }),
@@ -1069,7 +1149,6 @@ export class Conversations {
       active.recording.recorder.hold(pending.itemId, false)
       if (active.recording.recorder.busy) this.#overlappingWriters(active)
     }
-    this.orchestration?.approvalClosed(pending.threadId, approvalId)
     pending.resolve(answer)
     return true
   }
@@ -1081,9 +1160,10 @@ export class Conversations {
   }
 
   #dropPending(active: ActiveThread) {
-    if (active.steer) active.steer.cancelled = true
-    if (active.resend) this.#markSteer(active, active.resend, 'dropped')
-    active.resend = null
+    if (active.steer) {
+      if (active.steer.state === 'resent' || this.#shuttingDown) this.#dropSteer(active)
+      else active.steer.state = 'cancelled'
+    }
     if (!active.turnId) return
     for (const message of active.queued.splice(0)) {
       this.#append(active.thread.id, {
@@ -1095,31 +1175,40 @@ export class Conversations {
     }
   }
 
-  #endTurn(active: ActiveThread, ended: TurnOutcome) {
+  #endTurn(active: ActiveThread, ended: TurnOutcome, allowRetry = true) {
     if (active.detached || !active.turnId) return
-    if (!this.#enabled(active.thread.provider)) this.#dropPending(active)
+    if (this.#shuttingDown || !this.#enabled(active.thread.provider)) this.#dropPending(active)
     this.#flush(active)
     this.#cancelApprovals(active)
     const turnId = active.turnId
     const retry = active.retry
     let outcome = ended
-    if (retry && outcome.status === 'interrupted') {
-      retry.stopped = true
+    if (retry && outcome.status === 'interrupted' && (!active.stopRequested || retry.phase !== 'running')) {
       outcome = { status: 'failed', error: retry.error, failure: retry.failure }
-    }
-    if (outcome.status === 'failed') {
+    } else if (outcome.status === 'failed') {
       const original = outcome.failure ?? failureOf(outcome.error)
       const failure = active.recovering ? { ...original, retryable: false, recoveryFailed: true } : original
       outcome = { ...outcome, failure }
-      if (this.#retries(active, failure)) {
+      if (allowRetry && !active.pendingMail && this.#retries(active, failure)) {
         this.#scheduleRetry(active, turnId, outcome.error, failure)
         return
       }
     }
+    this.#finishTurn(active, turnId, outcome)
+  }
+
+  #finishTurn(active: ActiveThread, turnId: string, outcome: TurnOutcome) {
+    const retry = active.retry
     if (retry?.timer) clearTimeout(retry.timer)
+    const pendingMail = active.pendingMail
+    active.pendingMail = null
+    if (outcome.status === 'completed' && !active.stopRequested && typeof pendingMail === 'function') pendingMail()
     active.retry = null
     active.recovering = false
-    const retried = retry ? { retries: retry.attempt } : {}
+    if (active.returningToDfs && outcome.status === 'completed' && !active.stopRequested)
+      this.store.setCodexSource(active.thread, null)
+    active.returningToDfs = false
+    const retried = retry ? { retries: retry.phase === 'waiting' ? retry.attempt - 1 : retry.attempt } : {}
     const data: TurnEvent =
       outcome.status === 'completed'
         ? retry
@@ -1133,6 +1222,7 @@ export class Conversations {
               ...(outcome.failure ? { failure: outcome.failure } : {}),
               ...retried,
             }
+    if (outcome.status !== 'completed' || active.stopRequested || active.quiet || retry) active.prediction = undefined
     this.#append(active.thread.id, { kind: 'turn', itemId: turnId, turnId, data })
     active.lastTurnId = turnId
     active.stopTarget = undefined
@@ -1154,26 +1244,29 @@ export class Conversations {
     for (const observe of this.turnObservers) observe(active.thread, turnId, outcome)
     this.#publish(active.thread.id)
     this.#notifyWaiters(active.thread.id)
-    const resend = active.resend
-    active.resend = null
-    if (!this.#canContinue(active.thread)) {
-      if (resend) this.#markSteer(active, resend, 'dropped')
+    if (active.turnId || active.detached || this.#shuttingDown) return
+    if ((active.steer?.state === 'resent' || active.queued.length) && !this.#canContinue(active.thread)) {
+      if (active.steer?.state === 'resent') this.#dropSteer(active)
       active.queued = []
       return
     }
-    if (resend) this.#resend(active, resend)
-    if (active.turnId) return
+    if (active.steer?.state === 'resent') return this.#resend(active, active.steer)
     const queued = active.queued.shift()
     if (queued) {
       void this.#startTurn(active, queued, null).catch(() => {})
       return
     }
-    if (outcome.status !== 'interrupted' && !active.stopRequested) this.#wakeActive(active)
+    if (
+      outcome.status === 'completed' ||
+      (outcome.status === 'failed' && !pendingMail) ||
+      (outcome.status === 'interrupted' && active.stopRequested && active.mailBoundary)
+    )
+      this.wake(active.thread.id)
   }
 
   #retries(active: ActiveThread, failure: AgentFailure) {
     if (active.thread.id.startsWith(delegatedPrefix)) return false
-    if (!failure.retryable || active.stopRequested || active.retry?.stopped) return false
+    if (!failure.retryable || active.stopRequested || active.retry?.phase === 'waiting') return false
     if ((active.retry?.attempt ?? 0) >= this.#retryDelays.length) return false
     if (this.#shuttingDown || this.#closing.has(active.thread.projectId)) return false
     return this.#enabled(active.thread.provider) && !this.#remoteStore.closedThread(active.thread.id)
@@ -1182,7 +1275,14 @@ export class Conversations {
   #scheduleRetry(active: ActiveThread, turnId: string, error: string, failure: AgentFailure) {
     const attempt = (active.retry?.attempt ?? 0) + 1
     const delayMs = this.#retryDelays[attempt - 1] ?? 0
-    const retry: PendingRetry = { attempt, error, failure, timer: null, checking: false, stopped: false }
+    const retry: PendingRetry = {
+      attempt,
+      error,
+      failure,
+      timer: null,
+      requestId: `${turnId}:retry${attempt}`,
+      phase: 'waiting',
+    }
     active.retry = retry
     this.#appendRetry(active, turnId, retry, true)
     retry.timer = setTimeout(() => void this.#runRetry(active, turnId, retry), delayMs)
@@ -1207,7 +1307,7 @@ export class Conversations {
   }
 
   async #runRetry(active: ActiveThread, turnId: string, retry: PendingRetry) {
-    if (active.detached || active.turnId !== turnId || active.retry !== retry) return
+    if (active.detached || active.retry !== retry) return
     if (!this.#enabled(active.thread.provider)) {
       this.#stopRetry(active)
       return
@@ -1215,26 +1315,29 @@ export class Conversations {
     retry.timer = null
     this.#appendRetry(active, turnId, retry, false)
     const thread = active.thread
-    retry.checking = true
     const rechecked = await this.#recheck(thread, active.turnCards).catch(() => null)
-    if (active.detached || active.turnId !== turnId || active.retry !== retry || retry.stopped) return
+    if (active.detached || active.retry !== retry) return
     try {
       if (this.#isRemote(thread.projectId)) {
         await this.#requireRemoteReady(thread.projectId, thread.provider, thread.id)
-        if (active.detached || active.turnId !== turnId || active.retry !== retry || retry.stopped) return
+        if (active.detached || active.retry !== retry) return
       }
       this.#requireEnabled(thread.provider)
-      retry.checking = false
+      const check = this.#beforeSend(thread)
+      retry.phase = this.#isRemote(thread.projectId) ? 'verifying' : 'running'
       await active.session.startTurn({
-        beforeSend: this.#beforeSend(thread),
-        turnId: `${turnId}:retry${retry.attempt}`,
-        text: [continueText(thread.language), rechecked].filter(Boolean).join('\n\n'),
+        beforeSend: () => {
+          check()
+          retry.phase = 'running'
+        },
+        turnId: retry.requestId,
+        text: [continueText(thread.language), rechecked?.text].filter(Boolean).join('\n\n'),
         model: thread.model,
         permissionMode: thread.permissionMode,
         traits: { effort: thread.effort, fast: thread.fast, ultracode: thread.ultracode },
       })
     } catch (error) {
-      if (active.detached || active.turnId !== turnId || active.retry !== retry) return
+      if (active.detached || active.retry !== retry) return
       if (active.stopRequested && this.#isRemote(thread.projectId)) {
         this.#notice(thread.id, turnId, (error as Error).message)
         this.#endTurn(active, { status: 'interrupted', reason: null })
@@ -1246,24 +1349,23 @@ export class Conversations {
 
   #stopRetry(active: ActiveThread) {
     const retry = active.retry
-    if (!retry || (!retry.timer && !retry.checking) || retry.stopped) return false
-    if (retry.timer) clearTimeout(retry.timer)
-    retry.timer = null
-    retry.stopped = true
-    retry.attempt -= 1
+    if (!active.turnId || retry?.phase !== 'waiting') return false
     this.#endTurn(active, { status: 'failed', error: retry.error, failure: retry.failure })
     return true
   }
 
-  #wakeActive(active: ActiveThread) {
-    if (
-      active.detached ||
-      active.turnId ||
-      !this.orchestration?.hasMail(active.thread.id) ||
-      this.#paused(active.thread)
-    )
+  wake(threadId: string) {
+    const active = this.#active.get(threadId)
+    if (this.#shuttingDown || active?.turnId || (active?.stopRequested && !active.mailBoundary)) return false
+    if (typeof active?.stopRequested === 'object') {
+      active.stopRequested.wake = true
       return false
-    if (this.#closing.has(active.thread.projectId) || !this.#enabled(active.thread.provider)) return false
+    }
+    const boundary = active?.mailBoundary ?? this.store.mailBoundary(threadId)
+    if (!this.orchestration || (!boundary && !this.orchestration.hasMail(threadId))) return false
+    const thread = this.store.get(threadId)
+    if (!thread || this.#closing.has(thread.projectId) || !this.#canContinue(thread)) return false
+    if (boundary && !this.orchestration.hasMail(threadId, boundary)) return false
     const empty: OutgoingMessage = {
       text: '',
       cards: [],
@@ -1274,20 +1376,9 @@ export class Conversations {
       contextSummary: null,
       from: null,
     }
-    void this.#startTurn(active, empty, null).catch(() => {})
-    return true
-  }
-
-  wake(threadId: string) {
-    const thread = this.store.get(threadId)
-    if (!thread || this.#shuttingDown) return false
-    const existing = this.#active.get(threadId)
-    if (existing?.turnId) return false
-    if (this.#closing.has(thread.projectId) || !this.#enabled(thread.provider)) return false
-    if (!this.orchestration?.hasMail(threadId)) return false
     try {
-      this.#requireRemoteAccess(thread.projectId, thread.id)
-      return this.#wakeActive(this.#activate(thread))
+      void this.#startTurn(this.#activate(thread), empty, null).catch(() => {})
+      return true
     } catch {
       return false
     }
@@ -1402,8 +1493,8 @@ export class Conversations {
       approval: (itemId, request, signal) => this.#approval(active, itemId, request, signal),
       providerSession: (sessionId) => {
         if (active.detached) return
-        active.thread.providerSessionId = sessionId
         this.store.setProviderSession(active.thread.id, sessionId)
+        active.thread.providerSessionId = sessionId
       },
       providerModel: (sessionId, model) => {
         const thread = active.thread
@@ -1413,8 +1504,51 @@ export class Conversations {
         this.store.updateSettings(thread.id, thread)
         this.#publish(thread.id)
       },
-      turnEnded: (outcome) => this.#endTurn(active, outcome),
+      turnEnded: (outcome, requestId) => {
+        const current = active.retry ? active.retry.requestId : active.turnId
+        if (active.retry?.phase === 'waiting' || active.starting || (requestId && current !== requestId)) return
+        this.#endTurn(active, outcome)
+      },
     }
+  }
+
+  async prediction(threadId: string, turnId: string) {
+    const active = this.#active.get(threadId)
+    const offer = active?.prediction
+    if (!active || !offer || offer.turnId !== turnId) return null
+    const current = () =>
+      active.prediction === offer &&
+      !active.detached &&
+      !active.turnId &&
+      active.lastTurnId === turnId &&
+      this.#now() - active.idleSince < 15000 &&
+      !active.approvals.size &&
+      !active.queued.length &&
+      !active.steer &&
+      !this.#shuttingDown &&
+      this.#predictions() &&
+      this.#canContinue(active.thread) &&
+      this.threadAccess(active.thread) === 'current' &&
+      this.store.get(threadId)?.archivedAt === null
+    if (!current()) return null
+    const generate = async () => {
+      const reply = this.store.turnReply(threadId, turnId)
+      if (!reply) return null
+      const { provider, codexLocal } = active.thread
+      const result =
+        provider === 'antigravity' || provider === 'pi' || (provider === 'codex' && codexLocal)
+          ? suggestedStep(reply)
+          : await active.session.predict?.(turnId, current)
+      return cleanPrediction(result ?? null, offer.message)
+    }
+    offer.result ??= withTimeout(generate(), 8000, 'prediction').catch(() => {
+      if (active.prediction === offer) active.prediction = undefined
+      return null
+    })
+    const text = await offer.result
+    if (!text || !current()) return null
+    if (active.thread.provider === 'codex' && !active.session.predictionCurrent?.(turnId)) return null
+    return text
   }
 
   #provider(id: ProviderId) {
@@ -1431,7 +1565,10 @@ export class Conversations {
     const existing = this.#active.get(thread.id)
     if (existing) return existing
     const project = this.#resolve(thread.projectId)
-    const provider = this.#provider(thread.provider)
+    const base = this.#provider(thread.provider)
+    const provider = thread.codexLocal ? base.localCodex : base
+    if (!provider || (thread.codexLocal && this.#isRemote(thread.projectId)))
+      throw new ThreadError(409, copyOf(codexCopy).localOnly)
     const remote = this.#remote?.owns(thread.projectId) ? this.#remote : null
     const place = remote ? remote.place(thread.id) : null
     if (remote && (thread.provider !== 'codex' || thread.worktree))
@@ -1441,10 +1578,16 @@ export class Conversations {
     const worktree: WorktreePlace | null = thread.worktree
       ? { branch: thread.worktree.branch, dir: cwd, mainDir: project.dir }
       : null
+    const sources = remote ? [] : this.#agentSources()
+    const inUse = new Set([...this.#active.values()].flatMap((each) => (each.skillsDir ? [each.skillsDir] : [])))
+    const skills = remote ? null : this.#skillsFor(sources, thread.language, inUse)
+    const mcpServers = remote
+      ? remote.servers(thread.id, project.id, thread.language)
+      : (this.#tools?.serversFor(thread.id, project.id, thread.language) ?? [])
     const active: ActiveThread = {
       thread,
       cwd,
-      skillsDir: null,
+      skillsDir: skills?.pluginDir ?? null,
       session: undefined as unknown as AgentSession,
       turnId: null,
       lastTurnId: null,
@@ -1456,80 +1599,82 @@ export class Conversations {
       lastWriteAt: 0,
       starting: false,
       stopRequested: false,
+      mailBoundary: this.store.mailBoundary(thread.id),
       recording: null,
       unrecorded: null,
       finalizing: null,
       turnStart: Promise.resolve(),
       steer: null,
-      resend: null,
       queued: [],
       quiet: false,
       recovering: false,
       retry: null,
+      pendingMail: null,
       turnCards: [],
-      servers: new Set(),
-      scopes: this.#scopes(thread.projectId),
+      servers: new Set(mcpServers.map((server) => server.name)),
+      ...this.#remoteTools(thread.projectId),
     }
-    const sources = remote ? [] : this.#agentSources()
-    const inUse = new Set([...this.#active.values()].flatMap((each) => (each.skillsDir ? [each.skillsDir] : [])))
-    const skills = remote ? null : this.#skillsFor(sources, thread.language, inUse)
-    active.skillsDir = skills?.pluginDir ?? null
-    const mcpServers = remote
-      ? remote.servers(thread.id, project.id, thread.language)
-      : (this.#tools?.serversFor(thread.id, project.id, thread.language) ?? [])
-    active.servers = new Set(mcpServers.map((server) => server.name))
-    if (remote && place) {
-      active.session = provider.open({
-        threadId: thread.id,
-        cwd,
-        providerSessionId: thread.providerSessionId,
-        resume: this.store.hasTurns(thread.id),
-        model: thread.model,
-        permissionMode: thread.permissionMode,
-        mcpServers,
-        language: thread.language,
-        instructions: remote.instructions(project.id, thread.language),
-        skills: null,
-        readDirs: [],
-        remote: place,
-        sink: this.#sink(active),
-      })
-      this.#active.set(thread.id, active)
-      return active
-    }
-    active.session = provider.open({
+    const context = {
       threadId: thread.id,
       cwd,
       providerSessionId: thread.providerSessionId,
+      codexLocalOnly: thread.codexLocalOnly,
       resume: this.store.hasTurns(thread.id),
       model: thread.model,
       permissionMode: thread.permissionMode,
       mcpServers,
-      mcpToolAllowed: async (server, name) => {
-        if (!active.servers.has(server) || !this.#tools?.toolsFor || this.#tools.listFailed?.(thread.id, server))
-          return false
-        const lists = await this.#tools.toolsFor(thread.id, project.id, [server], new Set())
-        const list = lists.get(server)
-        return list?.ok === true && list.tools.has(name)
-      },
       language: thread.language,
-      instructions: agentInstructions({
-        language: thread.language,
-        threadId: thread.id,
-        windows: this.#windows?.() ?? [],
-        sources,
-        engine: this.#engineOf(project.dir),
-        worktree,
-      }),
       skills,
-      readDirs: [this.#threadFiles?.dirFor(thread.id)].filter((dir): dir is string => Boolean(dir)),
       sink: this.#sink(active),
-    })
+    }
+    active.session =
+      remote && place
+        ? provider.open({
+            ...context,
+            instructions: remote.instructions(project.id, thread.language),
+            readDirs: [],
+            remote: place,
+          })
+        : provider.open({
+            ...context,
+            mcpToolAllowed: async (server, name) => {
+              if (!active.servers.has(server) || !this.#tools?.toolsFor || this.#tools.listFailed?.(thread.id, server))
+                return false
+              const lists = await this.#tools.toolsFor(thread.id, project.id, [server], new Set())
+              const list = lists.get(server)
+              return list?.ok === true && list.tools.has(name)
+            },
+            instructions: agentInstructions({
+              language: thread.language,
+              threadId: thread.id,
+              windows: this.#windows?.() ?? [],
+              sources,
+              engine: this.#readEngineProject(project.dir)?.engine ?? null,
+              worktree,
+            }),
+            readDirs: [this.#threadFiles?.dirFor(thread.id)].filter((dir): dir is string => Boolean(dir)),
+          })
     this.#active.set(thread.id, active)
     return active
   }
 
+  checkContinuation(thread: ThreadRecord, turnId?: string) {
+    this.#requireOpen(thread.projectId)
+    this.#requireEnabled(thread.provider)
+    const active = this.#active.get(thread.id)
+    if (active?.steer) throw new ThreadError(409, STEER_BUSY_MESSAGE())
+    if (
+      active?.queued.length ||
+      active?.approvals.size ||
+      (turnId
+        ? active?.turnId !== turnId || active.starting !== 'continuation' || active.stopRequested
+        : active?.turnId)
+    )
+      throw new ThreadError(409, TURN_BUSY_MESSAGE())
+  }
+
   #requireOpen(projectId: string) {
+    if (this.#shuttingDown) throw new ThreadError(409, SHUTDOWN_REASON())
     if (this.#closing.has(projectId)) throw new ThreadError(409, PROJECT_CLOSING_MESSAGE())
   }
 
@@ -1549,6 +1694,7 @@ export class Conversations {
     if (this.#isRemote(input.projectId) && (subtask || input.worktree || input.parentId))
       throw new ThreadError(409, copyOf(conversationsCopy).remoteNoSubtasks)
     await this.#requireRemoteReady(input.projectId, input.provider)
+    this.#requireOpen(input.projectId)
     this.#requireRemoteAccess(input.projectId)
     const message = {
       ...this.#prepare({ text: input.text, images: input.images, cards: input.cards }, input.from),
@@ -1571,6 +1717,15 @@ export class Conversations {
         input.language ?? (input.parentId ? this.store.get(input.parentId)?.language : undefined) ?? this.#language(),
       now: this.#now(),
     })
+    const origin = input.parentId ?? input.from?.threadId
+    if (
+      origin &&
+      input.provider === 'codex' &&
+      !input.delegated &&
+      !this.#isRemote(input.projectId) &&
+      this.store.get(origin)?.codexLocal
+    )
+      this.store.setCodexSource(thread, true)
     const record = subtask
       ? this.store.createSubtask({
           threadId: thread.id,
@@ -1593,6 +1748,9 @@ export class Conversations {
     this.#requireEnabled(body.provider)
     await this.#requireRemoteReady(projectId, body.provider)
     await this.#precheck(project.id, body.cards ?? [])
+    if (body.codexLocal && (!provider.localSelected || this.#isRemote(project.id)))
+      throw new ThreadError(409, copyOf(codexCopy).localStale)
+    this.#requireOpen(projectId)
     this.#requireRemoteAccess(projectId)
     const traits: ModelTraits = {
       effort: body.effort ?? null,
@@ -1610,6 +1768,7 @@ export class Conversations {
       language: this.#language(),
       now: this.#now(),
     })
+    if (body.codexLocal) this.store.setCodexSource(thread, true)
     if (body.remember === true) {
       this.store.remember({
         provider: body.provider,
@@ -1622,14 +1781,8 @@ export class Conversations {
     const opening = { text: body.text, cards: (body.cards ?? []).map((card) => card.title).filter(Boolean) }
     for (const observe of this.createObservers) observe(thread, opening)
     try {
-      await this.send(thread.id, {
-        text: body.text,
-        cards: body.cards,
-        pick: body.pick,
-        images: body.images,
-        context: body.context,
-        contextSummary: body.contextSummary,
-      })
+      const sent = await this.send(thread.id, body, { codexLocal: body.codexLocal })
+      return sent.thread
     } catch (error) {
       if (error instanceof CardsBlocked && this.threadAccess(thread) === 'current' && !this.store.hasTurns(thread.id)) {
         this.store.delete(thread.id)
@@ -1638,7 +1791,6 @@ export class Conversations {
       }
       throw error
     }
-    return this.summary(this.get(thread.id))
   }
 
   async #precheck(projectId: string, cards: readonly HandoffCardInput[]) {
@@ -1774,12 +1926,9 @@ export class Conversations {
   async #rebuild(threadId: string) {
     const active = this.#active.get(threadId)
     if (!active) return
-    if (active.turnId || active.approvals.size || active.starting)
+    if (active.turnId || active.steer || active.approvals.size)
       throw new CardsBlocked(409, copyOf(assetCardsCopy).afterTurn)
-    this.#active.delete(threadId)
-    active.detached = true
-    if (active.flushTimer) clearTimeout(active.flushTimer)
-    active.flushTimer = null
+    this.#detach(active)
     await active.session.close().catch(() => {})
   }
 
@@ -1832,15 +1981,6 @@ export class Conversations {
     }
   }
 
-  #turnCards(threadId: string, turnId: string | null | undefined): HandoffCard[] {
-    if (!turnId) return []
-    return this.store
-      .threadItems(threadId)
-      .flatMap(({ item, turnId: at }) =>
-        at === turnId && item.type === 'user' && !item.from ? (item.cards ?? (item.card ? [item.card] : [])) : [],
-      )
-  }
-
   async #recheck(thread: ThreadRecord, cards: readonly HandoffCard[]) {
     if (!this.#cards) return null
     const sources = cards.flatMap((card) =>
@@ -1851,18 +1991,27 @@ export class Conversations {
     if (!sources.length) return null
     const say = assetCardsAgentText[thread.language]
     const parts: string[] = []
+    const verified = new Set<string>()
+    const seen = new Set<string>()
     for (const { source, title } of sources) {
+      const id = AssetId.safeParse(source.params[ASSET_ITEM_KEY])
+      if (id.success) {
+        if (seen.has(id.data)) continue
+        seen.add(id.data)
+      }
       const now = await this.#cards.fresh(thread.projectId, source, thread.language).catch((error: Error) => ({
         ok: false as const,
         error: error.message,
         gone: false,
       }))
-      parts.push(now.ok ? now.text : say.stale(title, now.error))
+      if (now.ok && id.success) verified.add(id.data)
+      parts.push(now.ok ? now.text : say.unverified(title, id.data ?? '', now.error))
     }
     const tools = await this.#toolNames(thread, parts, new Set(sources.map(({ source }) => source.window))).catch(
       () => null,
     )
-    return [say.rechecked, ...parts.map((part) => (tools ? tools.rewrite(part) : part))].join('\n\n')
+    const text = [say.rechecked, ...parts.map((part) => (tools ? tools.rewrite(part) : part))].join('\n\n')
+    return { verified, text }
   }
 
   #saveImage(image: ToolImageData) {
@@ -1877,51 +2026,120 @@ export class Conversations {
   async send(
     threadId: string,
     input: string | MessageInput,
-    options: { delegated?: DelegatedTurn; steer?: boolean; from?: ThreadSender | null; recovery?: InputRecovery } = {},
+    options: {
+      delegated?: DelegatedTurn
+      steer?: boolean
+      from?: ThreadSender | null
+      codexLocal?: boolean
+      verifySource?: () => void
+      recovery?: InputRecovery
+      continuation?: Continuation
+    } = {},
   ): Promise<SendResult> {
     if (threadId.startsWith(delegatedPrefix) && !options.delegated) throw unverifiedTask()
     const before = this.get(threadId)
     this.#requireOpen(before.projectId)
     this.#requireEnabled(before.provider)
     this.#requireRemoteAccess(before.projectId, before.id)
+    const recovery = options.recovery
+    const generation = this.#disabledAt.get(before.provider)
+    if (recovery && (options.from || this.currentTurn(threadId) || recovery.turnId !== this.#recoveryTurn(before)))
+      throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
+    const continuation = options.continuation
+    if (continuation) {
+      continuation.verify()
+      await continuation.ready()
+      this.#requireOpen(before.projectId)
+    }
     const given = typeof input === 'string' ? { text: input } : input
     const checked = await this.#checkCards(before, given.cards ?? [])
-    const rechecked = options.recovery
-      ? await this.#recheck(before, this.#turnCards(threadId, options.recovery.turnId))
-      : null
+    let history: StoredItem[] | undefined
+    let through = 0
+    let rechecked: RecheckedAssets | null = null
+    if (recovery && this.#cards) {
+      history = this.store.threadItems(threadId)
+      const cards: HandoffCard[] = []
+      for (const { item, turnId, seq } of history) {
+        through = Math.max(through, seq)
+        if (turnId === recovery.turnId && recoveryUser(item))
+          cards.push(...(item.cards ?? (item.card ? [item.card] : [])))
+      }
+      rechecked = await this.#recheck(before, cards)
+    }
+    if (checked.stale) this.checkAccess(before, true)
+    if (checked.stale || this.#rescoped(before.id, before.projectId)) await this.#rebuild(threadId)
     const thread = this.get(threadId)
     this.#requireOpen(thread.projectId)
     this.#requireEnabled(thread.provider)
-    if (checked.stale) {
-      this.checkAccess(thread, true)
-      await this.#rebuild(thread.id)
-    }
-    if (this.#rescoped(thread.id, thread.projectId)) await this.#rebuild(thread.id)
     this.#requireRemoteAccess(thread.projectId, thread.id)
-    const active = this.#activate(thread)
-    const recovery = options.recovery
+    if (generation !== this.#disabledAt.get(before.provider))
+      throw new ThreadError(409, providerDisabledMessage(before.provider))
+    if (
+      recovery &&
+      (before.projectId !== thread.projectId ||
+        before.provider !== thread.provider ||
+        before.providerSessionId !== thread.providerSessionId ||
+        before.model !== thread.model ||
+        before.permissionMode !== thread.permissionMode)
+    )
+      throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
+    continuation?.verify()
+    options.verifySource?.()
+    if (thread.codexLocalOnly && options.from && !this.store.get(options.from.threadId)?.codexLocal)
+      throw new ThreadError(409, copyOf(codexCopy).localOnly)
     const expected = this.#recoveryTurn(thread)
     if (
       recovery?.turnId !== expected ||
-      (recovery && (active.turnId || options.from)) ||
+      (recovery && this.currentTurn(threadId)) ||
       (options.from && this.#paused(thread))
     ) {
       throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
     }
+    if (options.codexLocal !== undefined && thread.provider === 'codex' && !this.#isRemote(thread.projectId)) {
+      const local = options.codexLocal
+      if (
+        (local || thread.codexLocalOnly) &&
+        !thread.providerSessionId &&
+        this.store.lastTurn(threadId)?.outcome === 'completed'
+      )
+        throw new ThreadError(409, copyOf(codexCopy).localHistory)
+      const existing = this.#active.get(threadId)
+      if (existing?.turnId && local !== !!existing.thread.codexLocal) throw new ThreadError(409, TURN_BUSY_MESSAGE())
+      if (!existing?.turnId && local !== !!thread.codexLocal) {
+        if (existing) {
+          if (existing.steer || existing.queued.length || existing.approvals.size)
+            throw new ThreadError(409, TURN_BUSY_MESSAGE())
+          this.#detach(existing)
+          this.#track(existing.session.close().catch(() => {}))
+        }
+        this.store.setCodexSource(thread, local)
+      }
+    }
+    const active = this.#activate(thread)
+    if (active.starting === 'continuation') throw new ThreadError(409, TURN_BUSY_MESSAGE())
     this.#stopRetry(active)
     if (active.turnId && (!options.steer || active.recovering || active.session.retryingInput))
       throw new ThreadError(409, TURN_BUSY_MESSAGE())
-    if (active.turnId && (active.steer || active.resend)) throw new ThreadError(409, STEER_BUSY_MESSAGE())
+    if (active.turnId && active.steer) throw new ThreadError(409, STEER_BUSY_MESSAGE())
     const body = checked.cards.length ? { ...given, cards: checked.cards } : given
     const message = this.#prepare(body, options.from ?? null)
+    if (continuation) message.continuation = continuation
     for (const [index, card] of message.cards.entries())
       if (checked.assets.has(index)) card.prompt.text = checked.rewrite(card.prompt.text)
     if (recovery) {
-      const result = recoveryPrompt(this.store.threadItems(threadId), recovery, body, thread.language)
+      if (!history) history = this.store.threadItems(threadId)
+      else if (this.store.hasNewItems(threadId, through)) {
+        history = this.store.threadItems(threadId)
+        if (
+          history.some(({ seq, turnId, item }) => seq > through && turnId === recovery.turnId && item.type === 'user')
+        )
+          throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
+      }
+      const result = recoveryPrompt(history, recovery, body, thread.language, rechecked)
       if (result.error) throw new RecoveryBlocked(409, result.error)
-      message.recoveryPrompt = [result.prompt, rechecked].filter(Boolean).join('\n\n')
+      message.recoveryPrompt = result.prompt
     }
-    if (!options.from) this.store.act(threadId, this.#now())
+    if (!options.from && !continuation) this.store.act(threadId, this.#now())
     if (thread.archivedAt !== null) {
       this.store.setArchived(threadId, null)
       active.thread.archivedAt = null
@@ -1931,29 +2149,22 @@ export class Conversations {
       this.#steer(active, message)
       return { thread: this.summary(this.get(threadId)), delivery: 'steer' }
     }
+    active.returningToDfs = options.codexLocal === false && !!active.thread.codexLocalOnly
     await this.#startTurn(active, message, null, options.delegated)
     return { thread: this.summary(this.get(threadId)), delivery: 'turn' }
   }
 
-  #scopes(projectId: string) {
-    const scopes = this.#remote?.owns(projectId) ? this.#remote.scopes(projectId) : null
-    return scopes ? [...scopes].sort().join(',') : null
+  #remoteTools(projectId: string) {
+    const access = this.#remote?.owns(projectId) ? this.#remote.scopes(projectId) : null
+    return { scopes: access ? [...access.scopes].sort().join(',') : null, blockedPlugins: access?.blockedPlugins ?? '' }
   }
 
   #rescoped(threadId: string, projectId: string) {
     const active = this.#active.get(threadId)
-    const scopes = this.#scopes(projectId)
-    if (!active || scopes === null || scopes === active.scopes) return false
-    return !(
-      active.turnId ||
-      active.approvals.size ||
-      active.starting ||
-      active.steer ||
-      active.resend ||
-      active.queued.length ||
-      active.retry?.timer ||
-      active.retry?.checking
-    )
+    const { scopes, blockedPlugins } = this.#remoteTools(projectId)
+    if (!active || scopes === null || (scopes === active.scopes && blockedPlugins === active.blockedPlugins))
+      return false
+    return !(active.turnId || active.approvals.size || active.steer || active.queued.length)
   }
 
   #told(active: ActiveThread, message: OutgoingMessage): { start: string | null; note: string | null } {
@@ -1963,7 +2174,7 @@ export class Conversations {
       this.#toldScopes.set(thread.id, active.scopes)
       return { start: active.scopes, note: null }
     }
-    if (this.#scopes(thread.projectId) !== active.scopes) return { start: null, note: null }
+    if (this.#remoteTools(thread.projectId).scopes !== active.scopes) return { start: null, note: null }
     const told = this.#toldScopes.get(thread.id) ?? this.store.toldScopes(thread.id)
     if (told !== null) this.#toldScopes.set(thread.id, told)
     return { start: null, note: told === active.scopes ? null : active.scopes }
@@ -1976,7 +2187,10 @@ export class Conversations {
     this.#requireEnabled(thread.provider)
     this.#requireRemoteAccess(thread.projectId, thread.id)
     const active = this.#activate(thread)
+    if (active.starting === 'continuation') throw new ThreadError(409, TURN_BUSY_MESSAGE())
     if (this.#paused(thread)) throw new ThreadError(409, copyOf(conversationsCopy).staleRecovery)
+    if (thread.codexLocalOnly && !this.store.get(from.threadId)?.codexLocal)
+      throw new ThreadError(409, copyOf(codexCopy).localOnly)
     const message = this.#prepare({ text }, from)
     if (!active.turnId) {
       void this.#startTurn(active, message, null).catch(() => {})
@@ -1996,80 +2210,99 @@ export class Conversations {
     if (thread.id.startsWith(delegatedPrefix) && !delegated) throw unverifiedTask()
     const beforeSend = this.#beforeSend(thread)
     const turnId = delegated?.turn ?? `turn_${randomUUID()}`
+    active.prediction = undefined
     active.turnId = turnId
     active.recovering = Boolean(message.recoveryPrompt)
-    active.starting = true
+    active.starting = message.continuation ? 'continuation' : true
     active.stopRequested = false
     let started = () => {}
     active.turnStart = new Promise<void>((resolve) => {
       started = resolve
     })
     try {
-      try {
-        await this.#requireRemoteReady(thread.projectId, thread.provider, thread.id)
-      } catch (error) {
-        if (active.turnId === turnId) active.turnId = null
+      await this.#requireRemoteReady(thread.projectId, thread.provider, thread.id)
+      await this.#beginTurn(active, turnId, message, steer, beforeSend, delegated)
+    } finally {
+      if (active.turnId === turnId && active.starting) {
+        if (active.recording && this.#checkpoints) {
+          active.finalizing = this.#track(
+            this.#checkpoints.finish(active.recording).then(
+              () => {},
+              () => {},
+            ),
+          )
+          active.recording = null
+        }
+        active.unrecorded = null
+        active.pendingMail = null
+        active.turnId = null
         active.starting = false
         active.recovering = false
-        throw error
+        active.quiet = false
+        if (message.continuation && !active.detached) this.#publish(thread.id)
+        this.#notifyWaiters(thread.id)
       }
-      await this.#beginTurn(active, thread, turnId, message, steer, beforeSend, delegated)
-    } finally {
       started()
     }
   }
 
   async #beginTurn(
     active: ActiveThread,
-    thread: ThreadRecord,
     turnId: string,
     message: OutgoingMessage,
     steer: PendingSteer | null,
     beforeSend: () => void,
     delegated?: DelegatedTurn,
   ) {
+    const thread = active.thread
     const threadId = thread.id
+    const continuation = message.continuation
     await active.finalizing
     await this.#undoing.get(thread.projectId)?.catch(() => {})
+    continuation?.verify(turnId)
+    if (active.detached || active.turnId !== turnId) return
     const pending = this.#checkpoints?.pendingNote(threadId) ?? this.#remoteNotes.get(threadId) ?? null
     const note = pending
       ? undoNote(pending.turnIds.length, pending.files, pending.plugins, pending.kept, thread.language)
       : null
-    const mail = message.recoveryPrompt ? null : ((await this.orchestration?.mailFor(threadId)) ?? null)
-    if (!mail && !message.text && !message.cards.length) {
-      if (active.turnId === turnId) {
-        active.turnId = null
-        active.starting = false
-      }
+    const automatic = !message.text && !message.cards.length
+    const mail = message.recoveryPrompt
+      ? null
+      : ((await this.orchestration?.mailFor(threadId, automatic ? active.mailBoundary : 0)) ?? null)
+    if (!mail && automatic) return
+    if (delegated) await delegated.verify()
+    if (active.detached || active.turnId !== turnId) {
+      if (continuation) throw new ThreadError(409, TURN_BUSY_MESSAGE())
       return
     }
-    try {
-      if (delegated) await delegated.verify()
-      this.#requireRemoteAccess(thread.projectId, threadId)
-    } catch (error) {
-      if (active.turnId === turnId) {
-        active.turnId = null
-        active.starting = false
-        active.recovering = false
-      }
-      throw error
-    }
-    this.orchestration?.turnStarting(thread)
+    this.#requireRemoteAccess(thread.projectId, threadId)
     const told = this.#told(active, message)
     const itemId = `user:${turnId}`
     const user = {
-      ...userItem(message, { ...(note ? { note } : {}), ...(mail ? { subtasks: mail.notes } : {}) }),
+      ...userItem(message, {
+        ...(note ? { note } : {}),
+        ...(mail ? { subtasks: mail.notes.map(({ resultSeq: _, ...note }) => note) } : {}),
+      }),
       ...(told.start ? { toldScopes: told.start } : {}),
     }
     let delivered = user
-    const confirm = (extra: { cardsDelivered?: true; toldScopes?: string }) => {
+    const confirm = (extra: { cardsDelivered?: true; toldScopes?: string; subtasks?: SubtaskNote[] }) => {
       delivered = { ...delivered, ...extra }
       this.#append(threadId, { kind: 'item', itemId, turnId, data: delivered })
     }
-    this.#append(threadId, { kind: 'item', itemId, turnId, data: user })
-    this.#append(threadId, { kind: 'turn', itemId: turnId, turnId, data: { type: 'started' } })
-    this.store.touch(threadId, this.#now())
-    this.#publish(threadId)
+    const commit = () => {
+      if (!automatic && !active.stopRequested && active.mailBoundary) {
+        this.store.resumeMail(threadId)
+        active.mailBoundary = 0
+      }
+      this.orchestration?.turnStarting(thread)
+      if (continuation) this.store.act(threadId, this.#now())
+      this.#append(threadId, { kind: 'item', itemId, turnId, data: user })
+      this.#append(threadId, { kind: 'turn', itemId: turnId, turnId, data: { type: 'started' } })
+      this.store.touch(threadId, this.#now())
+      this.#publish(threadId)
+    }
+    if (!continuation) commit()
     let recording: TurnRecording | null = null
     let unrecorded: unknown = null
     if (this.#checkpoints && !this.#isRemote(thread.projectId)) {
@@ -2089,21 +2322,26 @@ export class Conversations {
         unrecorded = error ?? new Error()
       }
     }
-    if (active.turnId !== turnId) {
+    if (active.detached || active.turnId !== turnId) {
       if (recording) this.#track(this.#finalize(threadId, turnId, recording))
+      if (continuation) throw new ThreadError(409, TURN_BUSY_MESSAGE())
       return
     }
     active.recording = recording
     active.unrecorded = unrecorded ? { error: unrecorded, wrote: false } : null
     active.turnCards = message.cards.map((card) => card.shown)
+    if (continuation && (active.finalizing || recording || unrecorded)) await continuation.ready()
+    continuation?.verify(turnId)
     if (active.stopRequested) {
       this.#endTurn(active, { status: 'interrupted', reason: null })
       return
     }
-    active.starting = false
+    active.pendingMail = mail ? 'preparing' : null
+    if (!continuation) active.starting = false
     try {
       beforeSend()
     } catch (error) {
+      if (continuation) throw error
       this.#endTurn(active, failedTurn(error))
       return
     }
@@ -2114,53 +2352,142 @@ export class Conversations {
     const regranted = told.note ? (this.#remote?.regranted(thread.projectId, thread.language) ?? null) : null
     const cards = this.#cardReceipt(active, turnId, message, () => confirm({ cardsDelivered: true }))
     const noted = regranted ? told.note : null
-    const onAccepted = noted
-      ? () => {
-          cards.onAccepted?.()
-          this.#toldScopes.set(threadId, noted)
-          confirm({ toldScopes: noted })
-        }
-      : cards.onAccepted
-    const text = [regranted, note, mail?.text, message.recoveryPrompt, agentText(message, thread.language)]
-      .filter(Boolean)
-      .join('\n\n')
     let preparing = () => {}
     const waiting = new Promise<void>((resolve) => {
       preparing = resolve
     })
-    const starting = active.session
-      .startTurn({
-        beforeSend,
+    const start = (batch: SubtaskMail | null) => {
+      const accepted = () => {
+        batch?.accepted()
+        if (batch?.notes.some((note) => note.resultSeq)) confirm({ subtasks: batch.notes })
+      }
+      if (
+        this.#predictions() &&
+        !this.#isRemote(thread.projectId) &&
+        !delegated &&
+        !delegatedSession(thread.id) &&
+        !thread.parentId &&
+        !thread.audience &&
+        !thread.worktree &&
+        !batch &&
+        !continuation &&
+        !steer &&
+        message.text &&
+        !message.from &&
+        !message.delegated &&
+        !message.recoveryPrompt &&
+        !message.cards.length &&
+        !message.pick &&
+        !message.context &&
+        !message.agentImages.length
+      )
+        active.prediction = { turnId, message: message.text }
+      return active.session.startTurn({
+        ...(active.prediction && thread.provider === 'claude' ? { promptSuggestions: true } : {}),
+        beforeSend: () => {
+          beforeSend()
+          const origin = continuation?.verify(turnId)
+          if (batch) {
+            if (active.detached || active.stopRequested || active.turnId !== turnId)
+              throw new ThreadError(409, TURN_BUSY_MESSAGE())
+            batch.submit()
+            active.pendingMail = accepted
+          }
+          if (origin) {
+            user.subtaskOrigin = origin
+            commit()
+            active.starting = false
+          }
+        },
         turnId,
-        text,
+        text: [
+          regranted,
+          note,
+          batch?.text,
+          message.recoveryPrompt,
+          delegated?.question
+            ? remoteBridgeText[thread.language].reply(delegated.question, message.text)
+            : agentText(message, thread.language),
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
         images: message.agentImages,
         ...(message.recoveryPrompt ? { freshThread: true } : {}),
         ...(steer ? { steerId: steer.id } : {}),
         model: active.thread.model,
         permissionMode: active.thread.permissionMode,
         traits: { effort: active.thread.effort, fast: active.thread.fast, ultracode: active.thread.ultracode },
-        onPreparing: preparing,
-        ...(onAccepted ? { onAccepted } : {}),
+        onPreparing: continuation ? undefined : preparing,
+        onAccepted:
+          batch || noted || cards.onAccepted
+            ? () => {
+                if (
+                  active.pendingMail === accepted &&
+                  !active.detached &&
+                  !active.stopRequested &&
+                  active.turnId === turnId
+                ) {
+                  active.pendingMail = null
+                  accepted()
+                }
+                cards.onAccepted?.()
+                if (noted) {
+                  this.#toldScopes.set(threadId, noted)
+                  confirm({ toldScopes: noted })
+                }
+              }
+            : undefined,
       })
-      .then(
-        () => {
-          if (pending) this.#checkpoints?.markNoted(pending.turnIds)
-          this.#remoteNotes.delete(threadId)
-        },
-        (error) => {
-          if (steer && !active.detached && this.#enabled(thread.provider) && !this.#canContinue(thread))
-            this.#markSteer(active, steer, 'dropped')
-          if (active.turnId === turnId) this.#endTurn(active, failedTurn(error))
-        },
-      )
+    }
+    const submit = start(mail)
+    const sending =
+      automatic && mail
+        ? submit.catch(async (error) => {
+            if (
+              !(error instanceof StaleMail) ||
+              active.detached ||
+              active.pendingMail !== 'preparing' ||
+              active.turnId !== turnId ||
+              active.stopRequested
+            )
+              throw error
+            const remaining = await this.orchestration?.mailFor(threadId, active.mailBoundary)
+            if (active.detached || active.turnId !== turnId || active.stopRequested) throw error
+            if (!remaining) {
+              active.quiet = true
+              this.#endTurn(active, { status: 'completed' })
+              return false as const
+            }
+            confirm({ subtasks: remaining.notes.map(({ resultSeq: _, ...note }) => note) })
+            return start(remaining)
+          })
+        : submit
+    const starting = sending.then(
+      (sent) => {
+        if (sent === false) return
+        if (continuation && active.starting === 'continuation') throw new ThreadError(409, TURN_BUSY_MESSAGE())
+        if (pending) this.#checkpoints?.markNoted(pending.turnIds)
+        this.#remoteNotes.delete(threadId)
+      },
+      (error) => {
+        if (continuation && active.starting === 'continuation') throw error
+        if (steer && !active.detached && this.#enabled(thread.provider) && !this.#canContinue(thread))
+          this.#markSteer(active, steer, 'dropped')
+        if (active.turnId === turnId && !active.retry) {
+          if (mail && active.stopRequested) this.#endTurn(active, { status: 'interrupted', reason: null })
+          else this.#endTurn(active, failedTurn(error), !continuation)
+        }
+        if (continuation) throw new ThreadError(502, copyOf(conversationsCopy).uncertainAction)
+      },
+    )
     await Promise.race([starting, waiting])
   }
 
   #steer(active: ActiveThread, message: OutgoingMessage) {
+    active.prediction = undefined
     const id = `steer_${randomUUID()}`
-    const steer: PendingSteer = { id, itemId: `user:${id}`, turnId: active.turnId as string, message }
+    const steer: PendingSteer = { state: 'pending', id, itemId: `user:${id}`, turnId: active.turnId as string, message }
     active.steer = steer
-    active.turnCards = [...active.turnCards, ...message.cards.map((card) => card.shown)]
     this.#flush(active)
     this.#append(active.thread.id, {
       kind: 'item',
@@ -2186,27 +2513,27 @@ export class Conversations {
     }
     deliver().then(
       (outcome) => this.#steerSettled(active, steer, outcome),
-      () => this.#steerSettled(active, steer, 'missed'),
+      () => this.#steerSettled(active, steer, 'unknown'),
     )
   }
 
   #steerSettled(active: ActiveThread, steer: PendingSteer, outcome: SteerOutcome) {
-    if (active.steer !== steer) return
+    if (active.detached || active.steer !== steer) return
+    if (outcome === 'delivered') {
+      active.steer = null
+      if (active.turnId === steer.turnId) active.turnCards.push(...steer.message.cards.map((card) => card.shown))
+      this.#markSteer(active, steer, 'delivered')
+    } else if (outcome === 'missed' && steer.state === 'pending' && this.#canContinue(active.thread)) {
+      steer.state = 'resent'
+      this.#markSteer(active, steer, 'resent')
+      if (!active.turnId) this.#resend(active, steer)
+    } else this.#dropSteer(active)
+  }
+
+  #dropSteer(active: ActiveThread) {
+    const steer = active.steer
     active.steer = null
-    if (active.detached) return
-    const state: SteerState =
-      outcome === 'delivered'
-        ? 'delivered'
-        : !steer.cancelled && this.#canContinue(active.thread)
-          ? 'resent'
-          : 'dropped'
-    this.#markSteer(active, steer, state)
-    if (state !== 'resent') return
-    if (active.turnId) {
-      active.resend = steer
-      return
-    }
-    this.#resend(active, steer)
+    if (steer) this.#markSteer(active, steer, 'dropped')
   }
 
   #markSteer(active: ActiveThread, steer: PendingSteer, state: SteerState) {
@@ -2222,7 +2549,7 @@ export class Conversations {
   }
 
   #resend(active: ActiveThread, steer: PendingSteer) {
-    if (active.detached) return
+    active.steer = null
     void this.#startTurn(active, steer.message, steer).catch(() => {
       if (!active.detached) this.#markSteer(active, steer, 'dropped')
     })
@@ -2253,29 +2580,39 @@ export class Conversations {
     this.checkAccess(thread, !this.currentTurn(threadId) || this.#remoteStore.removedProject(thread.projectId))
     if (target !== undefined && !sameStopTarget(this.#stopTarget(thread), target))
       throw new ThreadError(409, copyOf(conversationsCopy).staleStop)
-    const running = this.#busyDescendants(threadId)
+    const descendants = this.descendants(threadId)
+    if (descendants.length) {
+      const parents = new Set(descendants.flatMap(({ parentId }) => parentId ?? []))
+      const boundary = this.store.pauseMail([...parents])
+      for (const id of parents) {
+        const active = this.#active.get(id)
+        if (active) active.mailBoundary = boundary
+      }
+    }
+    const running = descendants.filter((child) => this.state(child.id) !== 'idle')
     await Promise.all([this.#stopOne(threadId, false), ...running.map((child) => this.#stopOne(child.id, true))])
   }
 
   async #stopOne(threadId: string, quiet: boolean) {
     const active = this.#active.get(threadId)
-    if (!active) return
+    if (!active || typeof active.stopRequested === 'object') return
     active.queued = []
-    const remote = this.#isRemote(active.thread.projectId)
-    if (active.starting || remote) active.stopRequested = true
-    if (remote) {
-      const pending = active.steer ?? active.resend
-      active.steer = null
-      active.resend = null
-      if (pending) this.#markSteer(active, pending, 'dropped')
-    }
+    active.stopRequested = true
+    if (this.#isRemote(active.thread.projectId)) this.#dropSteer(active)
     if (!active.turnId) return
     this.#onStop?.(threadId)
     if (quiet) active.quiet = true
     if (this.#stopRetry(active)) return
     if (active.starting) return
+    const stopping = active.mailBoundary ? { wake: false } : null
+    if (stopping) active.stopRequested = stopping
     this.#cancelApprovals(active)
-    await active.session.stop()
+    try {
+      await active.session.stop()
+    } finally {
+      if (active.stopRequested === stopping) active.stopRequested = true
+    }
+    if (stopping?.wake && !active.detached && active.stopRequested === true) this.wake(threadId)
   }
 
   #requireCheckpoint(turnId: string) {
@@ -2701,12 +3038,7 @@ export class Conversations {
     const blocked = this.#blocked(thread, 'delete')
     if (blocked) return { ok: false, error: blocked }
     const active = this.#active.get(threadId)
-    if (active) {
-      this.#active.delete(threadId)
-      active.detached = true
-      if (active.flushTimer) clearTimeout(active.flushTimer)
-      active.flushTimer = null
-    }
+    if (active) this.#detach(active)
     const orphans = this.store.delete(threadId)
     this.bus.end(threadId)
     this.#hub.publish({ type: 'thread-deleted', threadId, projectId: thread.projectId })
@@ -2731,7 +3063,7 @@ export class Conversations {
 
   projectBusy(projectId: string): BusyThread[] {
     return this.store.list(projectId).flatMap((thread) => {
-      const reason = busyReason(this.summary(thread).state, 'delete')
+      const reason = busyReason(this.state(thread.id), 'delete')
       return reason ? [{ threadId: thread.id, title: thread.title, reason }] : []
     })
   }
@@ -2776,6 +3108,31 @@ export class Conversations {
     return { ok: false, error: busyProjectMessage(busy), busy }
   }
 
+  async reserveEngineChange(projectId: string, commit: boolean) {
+    if (this.projectBlocked(projectId) || this.projectBusy(projectId).length) return null
+    if (!commit) return () => {}
+    const { dir } = this.#resolve(projectId)
+    const locked = await this.closeProject(projectId)
+    if (!locked.ok) return null
+    const before = this.#readEngineProject(dir)
+    return () => {
+      try {
+        const after = this.#readEngineProject(dir)
+        if (before?.engine !== after?.engine || before?.dir !== after?.dir) this.#refreshProjectSessions(projectId)
+      } finally {
+        this.reopenProject(projectId)
+      }
+    }
+  }
+
+  #refreshProjectSessions(projectId: string) {
+    for (const active of this.#active.values()) {
+      if (active.thread.projectId !== projectId || active.turnId || active.thread.worktree) continue
+      this.#detach(active)
+      void active.session.close().catch(() => {})
+    }
+  }
+
   reopenProject(projectId: string) {
     this.#closing.delete(projectId)
   }
@@ -2786,10 +3143,7 @@ export class Conversations {
     for (const thread of threads) {
       const active = this.#active.get(thread.id)
       if (active) {
-        this.#active.delete(thread.id)
-        active.detached = true
-        if (active.flushTimer) clearTimeout(active.flushTimer)
-        active.flushTimer = null
+        this.#detach(active)
         sessions.push(active.session)
       }
       this.store.delete(thread.id)
@@ -2813,6 +3167,8 @@ export class Conversations {
       if (problem || !answers) throw new ThreadError(400, problem ?? ANSWERS_MISMATCH())
       checked = { ...rest, feedback: null, answers: answers.map(cleanAnswer) }
     }
+    const active = this.#active.get(threadId)
+    if (active && checked.decision === 'cancel') active.stopRequested = true
     if (!this.#resolveApproval(approvalId, checked, checked.decision, answeredBy))
       throw new ThreadError(404, copyOf(conversationsCopy).requestGone)
     if (request.kind === 'question' && !answeredBy && this.store.get(threadId)) {
@@ -2896,8 +3252,8 @@ export class Conversations {
         data: { type: 'failed', error: RESTART_TURN_ERROR(), failure: failureOf(RESTART_TURN_ERROR()) },
       })
     }
-    for (const record of this.store.allSubtasks()) {
-      if (record.status !== 'running' || frozen(record.threadId)) continue
+    for (const record of this.store.recoverSubtasks()) {
+      if (frozen(record.threadId)) continue
       this.store.updateSubtask(record.id, {
         status: 'interrupted',
         result: RESTART_TURN_ERROR(),
@@ -2931,10 +3287,16 @@ export class Conversations {
         return thread ? { archivedAt: thread.archivedAt } : null
       }, now)
     }
-    for (const [threadId, active] of [...this.#active]) {
-      if (active.turnId || active.approvals.size || now - active.idleSince < olderThan) continue
-      this.#active.delete(threadId)
-      active.detached = true
+    for (const active of [...this.#active.values()]) {
+      if (
+        active.detached ||
+        active.turnId ||
+        active.steer ||
+        active.approvals.size ||
+        now - active.idleSince < olderThan
+      )
+        continue
+      this.#detach(active)
       await active.session.close().catch(() => {})
     }
   }
@@ -2946,10 +3308,10 @@ export class Conversations {
     this.#sweeper = null
     const actives = [...this.#active.values()]
     for (const active of actives) {
-      if (active.turnId) this.#endTurn(active, { status: 'interrupted', reason: SHUTDOWN_REASON() })
-      active.detached = true
+      if (active.turnId && active.starting !== 'continuation')
+        this.#endTurn(active, { status: 'interrupted', reason: SHUTDOWN_REASON() })
+      this.#detach(active)
     }
-    this.#active.clear()
     await Promise.all(actives.map((active) => active.session.close().catch(() => {})))
     await Promise.all(this.providers.map((provider) => provider.shutdown().catch(() => {})))
     while (this.#background.size) await Promise.all([...this.#background])

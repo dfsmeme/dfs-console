@@ -1,7 +1,8 @@
+import { ASSET_A, ASSET_B } from '@dfs/plugin-server/testing'
 import { expect, it } from 'vitest'
 import { openDatabase } from './db.ts'
 import { itemUses } from './item-uses.ts'
-import { ASSET_A, ASSET_B, STYLE_A, STYLE_B } from './testing.ts'
+import { STYLE_A, STYLE_B } from './testing.ts'
 
 function boards(docs: Record<string, unknown>) {
   const db = openDatabase(':memory:')

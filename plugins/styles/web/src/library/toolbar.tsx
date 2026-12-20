@@ -9,7 +9,15 @@ import { SHELF_SORTS, type ShelfSort } from './shelf'
 
 const TYPING_MS = 150
 
-export function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function SearchBox({
+  compact,
+  value,
+  onChange,
+}: {
+  compact: boolean
+  value: string
+  onChange: (value: string) => void
+}) {
   const copy = useCopy(libraryCopy)
   const [draft, setDraft] = useState(value)
   const sent = useRef(value)
@@ -38,7 +46,7 @@ export function SearchBox({ value, onChange }: { value: string; onChange: (value
       <InputGroupInput
         size="sm"
         value={draft}
-        placeholder={copy.search}
+        placeholder={compact ? copy.shortSearch : copy.search}
         aria-label={copy.search}
         autoComplete="off"
         onChange={(event) => setDraft(event.currentTarget.value)}

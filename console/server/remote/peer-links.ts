@@ -51,6 +51,7 @@ interface Retry {
   timer?: ReturnType<typeof setTimeout>
   socket?: WebSocket
   problem?: string
+  upgrade?: RemotePeerView['upgrade']
 }
 
 interface ProjectHost {
@@ -305,10 +306,19 @@ export class PeerLinks {
 
   view(peer: PeerRow): RemotePeerView {
     const relation = this.#relation(peer.id)
-    const online = this.#active.has(relation.granteeId)
+    const greeting = this.#active.get(relation.granteeId)?.greeting
+    const online = !!greeting
+    const retry = this.#retries.get(relation.granteeId)
+    const write = this.#deps.writeProtocol ?? REMOTE_WRITE_PROTOCOL
+    let upgrade = online ? undefined : retry?.upgrade
+    if (greeting && greeting.write !== write) {
+      upgrade =
+        greeting.write < write
+          ? { side: 'peer', version: this.#deps.version?.() }
+          : { side: 'local', version: greeting.version }
+    }
     const state = peer.role === 'grantee' && !relation.confirmed ? this.#additions.status(relation) : null
-    const problem =
-      this.#retries.get(relation.granteeId)?.problem ?? (peer.lastSeenAt ? say().offline(peer.name) : null)
+    const problem = retry?.problem ?? (peer.lastSeenAt ? say().offline(peer.name) : null)
     const setupProblem = state === 'interrupted' ? say().additionInterrupted : null
     return {
       id: peer.id,
@@ -317,6 +327,7 @@ export class PeerLinks {
       confirmed: relation.confirmed,
       ...(state === 'adding' ? { adding: true } : {}),
       online,
+      ...(upgrade ? { upgrade } : {}),
       lastSeenAt: peer.lastSeenAt,
       address: peer.address ?? this.#store.peer(relation.grantorId)?.address ?? null,
       problem: state ? setupProblem : online ? null : problem,
@@ -352,6 +363,7 @@ export class PeerLinks {
     retry.timer = setTimeout(
       () => {
         retry.timer = undefined
+        retry.upgrade = undefined
         void verifiedAddress(address, this.#check)
           .then((target) => {
             if (this.#retries.get(id) !== retry) return
@@ -403,9 +415,12 @@ export class PeerLinks {
     const timer = setTimeout(() => ws.terminate(), AUTH_TIMEOUT_MS)
     let link: Link | undefined
     let remote: Greeting | undefined
-    const problem = (text: string) => {
+    const problem = (text: string, upgrade?: RemotePeerView['upgrade']) => {
       const retry = outgoing && this.#retries.get(outgoing.granteeId)
-      if (retry?.socket === ws) retry.problem = text
+      if (retry?.socket === ws) {
+        retry.problem = text
+        retry.upgrade = upgrade
+      }
     }
     ws.on('error', (error) => problem(say().cantReach(error.message)))
     ws.once('close', () => {
@@ -438,8 +453,8 @@ export class PeerLinks {
         else ws.close()
         return
       }
-      const refuse = (code: string, error: string) => {
-        problem(error)
+      const refuse = (code: string, error: string, upgrade?: RemotePeerView['upgrade']) => {
+        problem(error, upgrade)
         send(ws, { t: 'refuse', code, error })
         ws.close()
       }
@@ -448,11 +463,19 @@ export class PeerLinks {
         return ws.close()
       }
       if (message.t === 'challenge' || message.t === 'hello') {
-        if (message.protocol !== REMOTE_PROTOCOL)
+        if (message.protocol !== REMOTE_PROTOCOL) {
+          const knownPeer =
+            outgoing &&
+            message.t === 'challenge' &&
+            message.publicKey === outgoing.publicKey &&
+            Number.isSafeInteger(message.protocol) &&
+            message.protocol > 0
           return refuse(
             'version',
             say().versionMismatch(REMOTE_PROTOCOL, typeof message.protocol === 'number' ? message.protocol : 0),
+            knownPeer ? { side: message.protocol < REMOTE_PROTOCOL ? 'peer' : 'local' } : undefined,
           )
+        }
         if (!validGreeting(message)) return refuse('bad-reply', say().badReply)
       }
       if (outgoing) {

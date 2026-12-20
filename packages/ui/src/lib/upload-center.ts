@@ -79,11 +79,12 @@ export interface UploadSnapshot {
   batches: UploadBatchView[]
   items: Readonly<Record<string, UploadSession[]>>
   local: Readonly<Record<string, LocalItem>>
+  localByBatch: ReadonlyMap<string, readonly LocalItem[]>
   moving: boolean
   error: string | null
   cancelWarning?: string | null
   resumable: readonly string[]
-  unmatched: Readonly<Record<string, readonly string[]>>
+  unmatched: Readonly<Record<string, readonly UploadSession[]>>
   sender: string | null
 }
 
@@ -100,8 +101,6 @@ interface Entry {
   state: UploadSession['state']
   file: File
   priority: number
-  order: number
-  ordinal: number
   offset: number
   chunk: number
   attempts: number
@@ -111,17 +110,15 @@ interface Entry {
   hashed: boolean
 }
 
-interface Held {
-  id: string
-  target: UploadTarget
+interface Held extends HeldBatch {
   roots: readonly FileSystemHandle[]
-  files: PickedFile[]
-  items: LocalItem[]
+  files: Map<string, { picked: PickedFile; index: number }>
+  count: number
+  phase: 'reading' | 'retrying' | 'failed'
+  error: string | null
   attempts: number
   timer: ReturnType<typeof setTimeout> | null
   onResult?: (result: SubmitResult) => void
-  cancelled: Set<string>
-  flushing: boolean
 }
 
 interface RelayAnswer {
@@ -325,7 +322,6 @@ export class UploadCenter {
   #moving = false
   #error: string | null = null
   #active: Entry | null = null
-  #order = 0
   #snapshot: UploadSnapshot
   #started = false
   #socket: Closable | null = null
@@ -527,7 +523,7 @@ export class UploadCenter {
 
   hasLocalWork() {
     for (const entry of this.#entries.values()) if (entry.local.phase !== 'failed') return true
-    return [...this.#held.values()].some((held) => held.items.some((item) => item.phase !== 'failed'))
+    return [...this.#held.values()].some((held) => held.phase !== 'failed')
   }
 
   heldIds() {
@@ -613,7 +609,24 @@ export class UploadCenter {
       else byBatch.set(item.batchId, [item])
     }
     for (const entry of this.#entries.values()) addLocal({ ...entry.local, pageOnly: this.#desktop !== null })
-    for (const held of this.#held.values()) for (const item of held.items) addLocal({ ...item })
+    for (const held of this.#held.values()) {
+      const { target, phase, error } = held
+      for (const [id, { picked, index }] of held.files) {
+        addLocal({
+          id,
+          ...(target.kind === 'thread' && target.selectionIds && { selectionId: target.selectionIds[index] }),
+          batchId: held.id,
+          name: picked.file.name,
+          size: picked.file.size,
+          sent: 0,
+          speed: null,
+          phase,
+          error,
+          fixes: [],
+          pageOnly: true,
+        })
+      }
+    }
     for (const item of this.#desktopItems) {
       if (local[item.id]) continue
       const { offset: _, problem, ...rest } = item
@@ -633,6 +646,7 @@ export class UploadCenter {
       batches: batches.sort((a, b) => a.createdAt - b.createdAt),
       items: { ...this.#items },
       local,
+      localByBatch: byBatch,
       moving: this.#moving,
       error: this.#error,
       cancelWarning: this.#cancelWarning,
@@ -643,11 +657,11 @@ export class UploadCenter {
   }
 
   #unmatchedNow() {
-    const out: Record<string, string[]> = {}
+    const out: Record<string, UploadSession[]> = {}
     for (const [batchId, ids] of this.#unmatched) {
-      const left = (this.#items[batchId] ?? [])
-        .filter((item) => ids.has(item.id) && isWaiting(item) && !this.#entries.has(item.id))
-        .map((item) => item.id)
+      const left = (this.#items[batchId] ?? []).filter(
+        (item) => ids.has(item.id) && isWaiting(item) && !this.#entries.has(item.id),
+      )
       if (left.length) out[batchId] = left
       else if (this.#items[batchId]) this.#unmatched.delete(batchId)
     }
@@ -872,7 +886,7 @@ export class UploadCenter {
         this.#batches.delete(event.batchId)
         this.#moved.delete(event.batchId)
         delete this.#items[event.batchId]
-        for (const entry of [...this.#entries.values()]) if (entry.local.batchId === event.batchId) this.#drop(entry)
+        for (const entry of this.#entries.values()) if (entry.local.batchId === event.batchId) this.#drop(entry)
       }
       this.#pruneHandles()
       this.#emit()
@@ -964,29 +978,17 @@ export class UploadCenter {
       id,
       target,
       roots,
-      files: [...files],
-      items: files.map((picked, index) => ({
-        id: `${id}-${index}`,
-        ...(target.kind === 'thread' && target.selectionIds && { selectionId: target.selectionIds[index] }),
-        batchId: id,
-        name: picked.file.name,
-        size: picked.file.size,
-        sent: 0,
-        speed: null,
-        phase: 'retrying',
-        error: this.#offlineText(),
-        fixes: [],
-        pageOnly: true,
-      })),
+      files: new Map(files.map((picked, index) => [`${id}-${index}`, { picked, index }])),
+      count: files.length,
+      phase: 'retrying',
+      error: this.#offlineText(),
       attempts: 1,
       timer: null,
-      cancelled: new Set(),
-      flushing: false,
     }
     this.#held.set(id, held)
     this.#retryHeldLater(held)
     this.#emit()
-    return { batchId: id, itemIds: held.items.map((item) => item.id) }
+    return { batchId: id, itemIds: [...held.files.keys()] }
   }
 
   onHeldResult(heldId: string, listener: (result: SubmitResult) => void) {
@@ -1008,47 +1010,39 @@ export class UploadCenter {
   async #flushHeld(held: Held) {
     if (held.timer) clearTimeout(held.timer)
     held.timer = null
-    if (!this.#held.has(held.id) || held.flushing || held.items.every((item) => item.phase === 'failed')) return
-    const kept = held.files.flatMap((file, index) =>
-      held.cancelled.has(`${held.id}-${index}`) ? [] : [{ file, index, id: `${held.id}-${index}` }],
-    )
-    held.flushing = true
-    for (const item of held.items) {
-      item.phase = 'reading'
-      item.error = null
-    }
+    if (!this.#held.has(held.id) || held.phase !== 'retrying') return
+    const kept = [...held.files]
+    held.phase = 'reading'
+    held.error = null
     this.#emit()
     let result: SubmitResult
     try {
       const target = held.target
       const selectionIds = target.kind === 'thread' ? target.selectionIds : undefined
       result = await this.#create(
-        kept.map((entry) => entry.file),
+        kept.map(([, entry]) => entry.picked),
         target.kind === 'thread' && selectionIds
-          ? { ...target, selectionIds: kept.map(({ index }) => selectionIds[index]) }
+          ? { ...target, selectionIds: kept.map(([, { index }]) => selectionIds[index]) }
           : target,
         held.roots,
-        (index) => held.cancelled.has(kept[index].id),
+        (index) => !held.files.has(kept[index][0]),
       )
     } catch (error) {
-      held.flushing = false
       if (!this.#held.has(held.id)) {
         this.#settleHeld(held, { batchId: held.id, itemIds: [] })
         return
       }
       held.attempts += 1
       const retry = !(error instanceof Refused)
-      for (const item of held.items) {
-        item.phase = retry ? 'retrying' : 'failed'
-        item.error = error instanceof NetworkError ? this.#offlineText() : (error as Error).message
-      }
+      held.phase = retry ? 'retrying' : 'failed'
+      held.error = error instanceof NetworkError ? this.#offlineText() : (error as Error).message
       if (retry) this.#retryHeldLater(held)
       else this.#settleHeld(held, { batchId: held.id, itemIds: [] })
       this.#emit()
       return
     }
-    const itemIds = held.files.map((): string | null => null)
-    kept.forEach((entry, index) => {
+    const itemIds = new Array<string | null>(held.count).fill(null)
+    kept.forEach(([, entry], index) => {
       itemIds[entry.index] = result.itemIds[index]
     })
     this.#held.delete(held.id)
@@ -1088,7 +1082,6 @@ export class UploadCenter {
       entry.local.batchId = batchId
       entry.local.sent = Math.max(entry.local.sent, item.offset)
       entry.offset = Math.max(entry.offset, item.offset)
-      entry.ordinal = item.ordinal
       entry.priority = priority
       entry.state = item.state
     }
@@ -1412,8 +1405,6 @@ export class UploadCenter {
       state: session.state,
       file,
       priority,
-      order: ++this.#order,
-      ordinal: session.ordinal,
       offset: session.offset,
       chunk: UPLOAD_FIRST_CHUNK,
       attempts: 0,
@@ -1463,14 +1454,10 @@ export class UploadCenter {
 
   async retry(ref: BatchRef) {
     const held =
-      'batch' in ref
-        ? this.#held.get(ref.batch)
-        : [...this.#held.values()].find((each) => each.items.some((item) => item.id === ref.item))
+      'batch' in ref ? this.#held.get(ref.batch) : [...this.#held.values()].find((each) => each.files.has(ref.item))
     if (held) return this.#flushHeld(held)
-    const local = [...this.#entries.values()].filter((entry) =>
-      'batch' in ref ? entry.local.batchId === ref.batch : entry.local.id === ref.item,
-    )
-    for (const entry of local) {
+    for (const entry of this.#entries.values()) {
+      if ('batch' in ref ? entry.local.batchId !== ref.batch : entry.local.id !== ref.item) continue
       if (entry.local.phase !== 'failed') continue
       entry.local.phase = 'pending'
       entry.local.error = null
@@ -1540,20 +1527,19 @@ export class UploadCenter {
     if (this.#desktop && 'itemId' in ref) return this.#cancelDesktopItem(this.#desktop, ref)
     const held = this.#held.get(batchId)
     if (held) {
-      if ('batch' in ref) for (const item of held.items) held.cancelled.add(item.id)
-      else held.cancelled.add(ref.itemId)
-      held.items = held.items.filter((item) => !held.cancelled.has(item.id))
-      if (!held.items.length) {
+      if ('batch' in ref) held.files.clear()
+      else held.files.delete(ref.itemId)
+      if (!held.files.size) {
         if (held.timer) clearTimeout(held.timer)
         this.#held.delete(held.id)
-        if (!held.flushing) this.#settleHeld(held, { batchId: held.id, itemIds: [] })
+        if (held.phase !== 'reading') this.#settleHeld(held, { batchId: held.id, itemIds: [] })
       }
       this.#emit()
       return
     }
     if ('itemId' in ref) this.#cancelling.add(ref)
     const cancelled = this.#sendCancel(ref)
-    for (const entry of [...this.#entries.values()]) {
+    for (const entry of this.#entries.values()) {
       if (entry.local.batchId === batchId && ('batch' in ref || entry.local.id === ref.itemId)) this.#drop(entry)
     }
     if ('itemId' in ref) this.#removeItem(batchId, ref.itemId)
@@ -1613,19 +1599,21 @@ export class UploadCenter {
     this.#pump()
   }
 
-  #candidates() {
+  #nextEntry(before = Infinity) {
     const now = Date.now()
-    return [...this.#entries.values()]
-      .filter((entry) => {
-        if (entry.local.phase !== 'pending' || entry.leasedUntil > now) return false
-        return entry.state !== 'paused' && entry.state !== 'done' && entry.state !== 'failed'
-      })
-      .sort((a, b) => a.priority - b.priority || a.order - b.order || a.ordinal - b.ordinal)
+    let next: Entry | undefined
+    for (const entry of this.#entries.values()) {
+      if (entry.priority >= before || entry.local.phase !== 'pending' || entry.leasedUntil > now) continue
+      if (entry.state === 'paused' || entry.state === 'done' || entry.state === 'failed') continue
+      next = entry
+      before = entry.priority
+    }
+    return next
   }
 
   #pump() {
     if (this.#active || this.#moving) return
-    const [next] = this.#candidates()
+    const next = this.#nextEntry()
     if (!next) return
     this.#active = next
     void this.#run(next).finally(() => {
@@ -1756,11 +1744,6 @@ export class UploadCenter {
     return false
   }
 
-  #yieldTo(entry: Entry) {
-    const [best] = this.#candidates()
-    return best !== undefined && best !== entry && best.priority < entry.priority
-  }
-
   async #run(entry: Entry) {
     const { local } = entry
     local.phase = 'sending'
@@ -1807,7 +1790,7 @@ export class UploadCenter {
             this.#applyItem(body.session)
             return
           }
-          if (this.#yieldTo(entry)) {
+          if (this.#nextEntry(entry.priority)) {
             local.phase = 'pending'
             return
           }

@@ -30,7 +30,12 @@ export function tailscaleExecutable(
   platform: NodeJS.Platform = process.platform,
   exists: (file: string) => boolean = existsSync,
 ) {
-  if (!isWindows(platform) || findExecutable('tailscale', { env, platform, isExecutable: exists })) return 'tailscale'
+  if (findExecutable('tailscale', { env, platform, isExecutable: exists })) return 'tailscale'
+  if (platform === 'darwin') {
+    const app = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+    return exists(app) ? app : 'tailscale'
+  }
+  if (!isWindows(platform)) return 'tailscale'
   const installed = win32.join(
     envValue(env, 'ProgramFiles', platform) || 'C:\\Program Files',
     'Tailscale',
@@ -51,7 +56,10 @@ export function spawnTailscale(executable?: string): TailscaleRunner {
         reject(new TailscaleCommandError('missing', `spawn ${file} ENOENT`))
         return
       }
-      const child = spawnCommand(file, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawnCommand(file, args, {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, TAILSCALE_BE_CLI: '1' },
+      })
       let stdout = ''
       let stderr = ''
       let timedOut = false

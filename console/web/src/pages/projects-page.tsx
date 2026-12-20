@@ -50,6 +50,7 @@ import { openDeleteProject } from '@/lib/project-delete'
 import { PROJECT_MENU_ATTR, type ProjectMenuAction, projectMenuModel } from '@/lib/project-menu'
 import { DIR_SHARE, type ProjectTableLayout, projectTableLayout, showsHeader } from '@/lib/project-table'
 import { openAddProject, removeProject, useProjectList } from '@/lib/projects'
+import { useRemote } from '@/lib/remote'
 import { Link, navigate, useMediaQuery } from '@/lib/router'
 import { draftPath, projectPath } from '@/lib/routes'
 import { type ProjectThreadCount, projectThreadCounts } from '@/lib/thread-list'
@@ -482,6 +483,7 @@ export function ProjectsPage() {
   const tx = useCopy(projectsPageCopy)
 
   const { list, error, refresh } = useProjectList()
+  const remote = useRemote()
   const [query, setQuery] = useState('')
   const term = query.trim().toLowerCase()
   const filtered = list && {
@@ -525,7 +527,7 @@ export function ProjectsPage() {
             />
           </div>
         ) : null}
-        {list && list.projects.length > 0 ? <AgentWorkspace projects={list.projects} /> : null}
+        {list && list.projects.length > 0 ? <AgentWorkspace projects={list.projects} remote={remote} /> : null}
         {list === null ? (
           <div className="flex h-full min-h-0 flex-col">
             {error === null ? (
@@ -538,7 +540,7 @@ export function ProjectsPage() {
           <div className="flex h-full min-h-0 flex-col">
             {errorLine}
             <EmptyProjects />
-            <RemoteProjects />
+            <RemoteProjects remote={remote} />
           </div>
         ) : (
           <>
@@ -549,7 +551,7 @@ export function ProjectsPage() {
             {filtered && !filtered.projects.length && !matches.length ? (
               <p className="px-4 text-muted-foreground text-sm">{tx.noMatch}</p>
             ) : null}
-            <RemoteProjects term={term} />
+            <RemoteProjects remote={remote} term={term} />
             <LocalHistoryList sessions={matches} />
           </>
         )}

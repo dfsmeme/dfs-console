@@ -2,8 +2,7 @@ import { remoteMachineFingerprint, remoteMachineLabel } from '@dfs/contracts'
 import { IconAction } from '@dfs/ui/components/icon-action'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
-import { RadioGroupPrimitive, RadioPrimitive } from '@dfs/ui/components/ui/radio-group'
-import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
@@ -15,6 +14,7 @@ import { fetchRemoteAssets, remotePreviewUrl, remoteThumbUrl, requestRemotePrevi
 import { formatBytes, formatDate, formatDuration, formatResolution } from '@/lib/format'
 import { composeInHost, useHostVisible, useShownInHost } from '@/lib/host'
 import type { AssetKind, RemoteAssetItem, RemoteMachineAssets, RemotePreviewStatus } from '../../../shared/api'
+import { prepareCopy } from '../copy/library/offline'
 import { remoteAssetsCopy } from '../copy/library/remote-assets'
 import { MediaPlayer } from './media-player'
 import { NO_REMOTE, notePreview, type RemoteListed, refusedPreview } from './remote-open'
@@ -66,10 +66,16 @@ function MachineName({ who, className }: { who: RemoteWho; className?: string })
   )
 }
 
-export function useRemoteAssets(query: string, kind: AssetKind | null): RemoteListed {
+export function useRemoteAssets(
+  query: string,
+  kind: AssetKind | null,
+  enabled: boolean,
+  project: string | null,
+  revision: number,
+): RemoteListed {
   const [listed, setListed] = useState(NO_REMOTE)
   const [tick, setTick] = useState(0)
-  const visible = useHostVisible()
+  const visible = useHostVisible() && enabled
   const shown = useShownInHost()
   const asked = useRef(false)
   useEffect(() => {
@@ -84,12 +90,13 @@ export function useRemoteAssets(query: string, kind: AssetKind | null): RemoteLi
   }, [visible])
   useEffect(() => {
     void tick
+    void revision
     if (!visible) return
     const controller = new AbortController()
     const wait = setTimeout(
       () => {
         asked.current = true
-        fetchRemoteAssets({ q: query, kind }, controller.signal)
+        fetchRemoteAssets({ q: query, kind, project }, controller.signal)
           .then((reply) => setListed({ machines: reply.machines, query, kind, confirmed: true }))
           .catch(() => {})
       },
@@ -99,8 +106,8 @@ export function useRemoteAssets(query: string, kind: AssetKind | null): RemoteLi
       clearTimeout(wait)
       controller.abort()
     }
-  }, [query, kind, tick, visible])
-  return listed
+  }, [query, kind, tick, visible, project, revision])
+  return enabled ? listed : NO_REMOTE
 }
 
 export function MachineFilter({
@@ -114,36 +121,47 @@ export function MachineFilter({
 }) {
   const copy = useCopy(remoteAssetsCopy)
   if (!machines.length) return null
+  const selected = machines.find((entry) => entry.machine === value)
   return (
-    <div className="flex min-w-0 items-center gap-2 px-4 pt-3" data-machine-filter>
-      <Monitor className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-      <SegmentedControl
-        size="sm"
-        className="min-w-0 max-w-full flex-wrap justify-start"
-        aria-label={copy.byMachine}
-        render={<RadioGroupPrimitive value={value} onValueChange={(next) => onChange(String(next))} />}
+    <div className="flex min-w-0 flex-1 basis-40 items-center gap-2" data-machine-filter>
+      <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          if (next) onChange(next)
+        }}
       >
-        <SegmentedControlItem render={<RadioPrimitive.Root value={ALL_MACHINES} />}>
-          {copy.allMachines}
-        </SegmentedControlItem>
-        <SegmentedControlItem render={<RadioPrimitive.Root value={THIS_MACHINE} />}>
-          {copy.thisMachine}
-        </SegmentedControlItem>
-        {machines.map((machine) => {
-          const who = remoteWho(machine, machines)
-          return (
-            <SegmentedControlItem
-              key={machine.machine}
-              className="max-w-full"
-              aria-label={who.label}
-              data-machine-option={machine.machine}
-              render={<RadioPrimitive.Root value={machine.machine} />}
-            >
-              <MachineName who={who} className="max-w-48" />
-            </SegmentedControlItem>
-          )
-        })}
-      </SegmentedControl>
+        <SelectTrigger size="sm" className="min-w-0 max-w-md" aria-label={copy.byMachine}>
+          <SelectValue className="flex items-center gap-2">
+            {selected ? (
+              <MachineName who={remoteWho(selected, machines)} />
+            ) : value === THIS_MACHINE ? (
+              copy.thisMachine
+            ) : (
+              copy.allMachines
+            )}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup alignItemWithTrigger={false} className="w-(--anchor-width)">
+          <SelectItem value={ALL_MACHINES}>{copy.allMachines}</SelectItem>
+          <SelectItem value={THIS_MACHINE}>{copy.thisMachine}</SelectItem>
+          {machines.map((machine) => {
+            const who = remoteWho(machine, machines)
+            return (
+              <SelectItem
+                key={machine.machine}
+                value={machine.machine}
+                aria-label={who.label}
+                data-machine-option={machine.machine}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <MachineName who={who} />
+                </span>
+              </SelectItem>
+            )
+          })}
+        </SelectPopup>
+      </Select>
     </div>
   )
 }
@@ -199,6 +217,7 @@ function RemoteCard({
 }) {
   const copy = useCopy(remoteAssetsCopy)
   const handOff = useHandOff(asset, who)
+  const offline = useCopy(prepareCopy)
   return (
     <li
       className={cn(
@@ -224,6 +243,19 @@ function RemoteCard({
           </span>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
             <KindBadge kind={asset.kind} />
+            {!online || asset.missing ? (
+              <span>
+                {asset.localId
+                  ? offline.ready
+                  : asset.missing
+                    ? offline.missing
+                    : asset.previewCached
+                      ? offline.preview
+                      : asset.thumbCached
+                        ? offline.thumbnail
+                        : offline.info}
+              </span>
+            ) : null}
             <Badge variant="secondary" className="min-w-0 max-w-full font-normal" data-remote-machine title={who.label}>
               <span className="min-w-0 truncate">{copy.onMachine(who.name)}</span>
             </Badge>
@@ -418,21 +450,25 @@ export function RemoteAssetGroups({
         return (
           <section
             key={machine.machine}
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-2 border-t pt-3 first:border-0 first:pt-0"
             aria-label={who.label}
             data-remote-group={machine.machine}
           >
-            <header className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
-              <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <MachineName who={who} className="font-medium" />
-              <Badge
-                variant={machine.online ? 'success' : 'warning'}
-                className="font-normal"
-                data-remote-status={machine.online ? 'online' : 'offline'}
-              >
-                {machine.online ? copy.online : copy.offline}
-              </Badge>
-              <span className="text-muted-foreground text-xs tabular-nums">{copy.count(machine.total)}</span>
+            <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="flex min-w-0 max-w-full items-center gap-2">
+                <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <MachineName who={who} className="font-medium" />
+              </span>
+              <span className="flex items-center gap-2">
+                <Badge
+                  variant={machine.online ? 'success' : 'warning'}
+                  className="font-normal"
+                  data-remote-status={machine.online ? 'online' : 'offline'}
+                >
+                  {machine.online ? copy.online : copy.offline}
+                </Badge>
+                <span className="text-muted-foreground text-xs tabular-nums">{copy.count(machine.total)}</span>
+              </span>
               {!machine.online ? (
                 <span className="text-muted-foreground text-xs">
                   {machine.seenAt ? copy.lastSeen(formatDate(machine.seenAt)) : copy.neverSeen}
@@ -440,7 +476,7 @@ export function RemoteAssetGroups({
               ) : null}
             </header>
             {machine.assets.length ? (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-3">
                 {machine.assets.map((asset) => (
                   <RemoteCard
                     key={asset.ref}

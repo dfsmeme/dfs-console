@@ -1,12 +1,14 @@
 const LONG_CHARS = 600
 const LONG_LINES = 14
 
-export function messageLength(text: string) {
-  return Array.from(text.trim()).length
-}
-
-export function isLongMessage(text: string) {
-  return messageLength(text) > LONG_CHARS || text.trim().split('\n').length > LONG_LINES
+export function longMessageLength(text: string) {
+  let chars = 0
+  let lines = 1
+  for (const char of text.trim()) {
+    chars++
+    if (char === '\n') lines++
+  }
+  return chars > LONG_CHARS || lines > LONG_LINES ? chars : null
 }
 
 export const COLLAPSED_LINES = 12
@@ -35,16 +37,20 @@ export function cutHeight(boxes: readonly LineBox[], limit: number) {
 export function clippedHeight(body: HTMLElement, lines: number) {
   const style = getComputedStyle(body)
   const lineHeight = Number.parseFloat(style.lineHeight) || 24
-  const origin = body.getBoundingClientRect().top + (Number.parseFloat(style.paddingTop) || 0)
-  const boxes = [...body.querySelectorAll<HTMLElement>(BLOCKS)].map((element) => {
+  const padding = Number.parseFloat(style.paddingTop) || 0
+  const origin = body.getBoundingClientRect().top + padding
+  const limit = lines * lineHeight
+  const boxes: LineBox[] = []
+  for (const element of body.querySelectorAll<HTMLElement>(BLOCKS)) {
     const rect = element.getBoundingClientRect()
+    if (rect.top - origin >= limit) break
     const own = getComputedStyle(element)
-    return {
+    boxes.push({
       top: rect.top - origin + (Number.parseFloat(own.paddingTop) || 0),
       bottom: rect.bottom - origin,
       lineHeight: Number.parseFloat(own.lineHeight) || lineHeight,
       text: !['HR', 'PRE', 'TABLE'].includes(element.tagName) && !element.querySelector(BLOCKS),
-    }
-  })
-  return Math.ceil(cutHeight(boxes, lines * lineHeight) + (Number.parseFloat(style.paddingTop) || 0))
+    })
+  }
+  return Math.ceil(cutHeight(boxes, limit) + padding)
 }

@@ -9,6 +9,7 @@ import {
   type StoryboardPanel,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
+import { sameJsonValue } from '@dfs/plugin-server/records'
 import { linesSeconds } from '../shared/animatic.ts'
 import {
   CLIMB_WHY_LIMIT,
@@ -18,7 +19,6 @@ import {
   type ItemEdits,
   type ItemKind,
 } from '../shared/climb.ts'
-import { sameJsonValue } from '../shared/json.ts'
 import { climbPlanText } from './agent-text/climb-plan.ts'
 import { baseline } from './mcp-guide.ts'
 import { applyOps, freshId, isStoryboardId, type Op } from './ops.ts'

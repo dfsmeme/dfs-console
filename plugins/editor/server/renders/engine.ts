@@ -1,13 +1,25 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { copyOf, ENGINE_NAMES, type EngineProject, engineDirLabel, HYPERFRAMES_ENTRY } from '@dfs/contracts'
+import {
+  copyOf,
+  ENGINE_NAMES,
+  type EngineProject,
+  engineDirLabel,
+  engineProjectSlug,
+  HYPERFRAMES_ENTRY,
+  listSeparator,
+} from '@dfs/contracts'
 import { findExecutable } from '@dfs/contracts/process'
-import type { RenderComposition, RenderTargetInfo } from '../../shared/renders.ts'
+import { resolutionChoices, resolutionLabel } from '../../shared/render-settings.ts'
+import type { RenderComposition, RenderSettings, RenderTargetInfo, StartRenderRequest } from '../../shared/renders.ts'
 import { RENDER_OUT_DIR } from '../../shared/renders.ts'
 import { renderEngineCopy } from '../copy/renders/engine.ts'
+import { renderManagerCopy } from '../copy/renders/manager.ts'
+import { projectRemotion } from '../remotion-bundle.ts'
 import { describeRepo, detectPackageManager, type RepoLayout } from '../repo.ts'
+import { hyperframesArgs } from './engine-args.ts'
+import type { EngineJob } from './job.ts'
 
 const PINNED = /(?<![\w@/.-])hyperframes@(\d+\.\d+\.\d+[\w.+-]*)/g
 const EXACT = /^[\^~]?(\d+\.\d+\.\d+[\w.+-]*)$/
@@ -317,19 +329,13 @@ export function remotionReady(repoDir: string, project: EngineProject): Remotion
   const described = describeRepo(repoDir, project.dir)
   if (!described.ok) return { ok: false, message: described.problem.message }
   const { layout } = described
-  const anchors = [
-    path.join(layout.remotionDir, 'node_modules', '@remotion', 'cli', 'package.json'),
-    path.join(layout.remotionDir, 'package.json'),
-  ]
-  for (const anchor of anchors) {
-    try {
-      const load = createRequire(realpathSync(anchor))
-      load.resolve('@remotion/bundler')
-      const pkg = load.resolve('@remotion/renderer/package.json')
-      const version = readJson(pkg)?.version
-      return { ok: true, layout, version: typeof version === 'string' ? version : '?' }
-    } catch {}
-  }
+  const version = projectRemotion(layout.remotionDir, (load) => {
+    const pkg = readJson(load.resolve('@remotion/renderer/package.json'))
+    if (!pkg || !existsSync(load.resolve('@remotion/bundler')) || !existsSync(load.resolve('@remotion/renderer')))
+      return null
+    return typeof pkg.version === 'string' ? pkg.version : '?'
+  })
+  if (version !== null) return { ok: true, layout, version }
   const manager = detectPackageManager(layout)
   return {
     ok: false,
@@ -357,41 +363,95 @@ export function hyperframesRoot(engineDir: string): RenderComposition | null {
   return { id: HYPERFRAMES_ENTRY, width, height, fps, durationInFrames: Math.round(duration * fps) }
 }
 
-const DOWNLOAD_NOTES = {
-  remotion: (): string => copyOf(renderEngineCopy).remotionDownload,
-  hyperframes: (): string => copyOf(renderEngineCopy).npxDownload,
-  hyperframesLocal: (): string => copyOf(renderEngineCopy).hfDownload,
-}
-
-export function targetInfo(
-  repoDir: string,
-  project: EngineProject,
-  env: NodeJS.ProcessEnv = process.env,
-): RenderTargetInfo {
-  const engineDir = path.join(repoDir, project.dir)
+export function resolveTarget(repoDir: string, project: EngineProject, env: NodeJS.ProcessEnv = process.env) {
   const outDir = path.posix.join(project.dir, RENDER_OUT_DIR)
+  const copy = copyOf(renderEngineCopy)
   if (project.engine === 'remotion') {
     const ready = remotionReady(repoDir, project)
-    return {
+    const info: RenderTargetInfo = {
       ...project,
       outDir,
       canChangeFps: false,
-      runner: ready.ok ? copyOf(renderEngineCopy).projectRemotion(ready.version) : null,
-      network: DOWNLOAD_NOTES.remotion(),
+      runner: ready.ok ? copy.projectRemotion(ready.version) : null,
+      network: copy.remotionDownload,
       problem: ready.ok ? null : ready.message,
     }
+    return { info, remotion: ready }
   }
-  const command = hyperframesCommand(engineDir, env)
-  return {
+  const command = hyperframesCommand(path.join(repoDir, project.dir), env)
+  const info: RenderTargetInfo = {
     ...project,
     outDir,
     canChangeFps: true,
     runner: command.ok ? command.label : null,
-    network: command.ok && command.downloads ? DOWNLOAD_NOTES.hyperframes() : DOWNLOAD_NOTES.hyperframesLocal(),
+    network: command.ok && command.downloads ? copy.npxDownload : copy.hfDownload,
     problem: command.ok ? null : command.message,
   }
+  return { info, hyperframes: command }
 }
 
 export function targetLabel(project: Pick<EngineProject, 'engine' | 'dir'>) {
   return copyOf(renderEngineCopy).dirEngine(engineDirLabel(project.dir), ENGINE_NAMES[project.engine])
+}
+
+function hyperframesPreset(engineDir: string, settings: RenderSettings): { preset: string | null } | string {
+  if (settings.resolution === null) return { preset: null }
+  const size = hyperframesRoot(engineDir)
+  if (!size) return copyOf(renderManagerCopy).hfSizeFailed(HYPERFRAMES_ENTRY)
+  if (Math.min(size.width, size.height) === settings.resolution) return { preset: null }
+  const choices = resolutionChoices('hyperframes', size)
+  const choice = choices.find((entry) => entry.value === settings.resolution)
+  if (choice) return { preset: choice.preset }
+  const offered = choices.map((entry) => resolutionLabel(entry.value))
+  return copyOf(renderManagerCopy).sizeUnsupported(
+    size.width,
+    size.height,
+    resolutionLabel(settings.resolution),
+    offered.join(listSeparator()),
+  )
+}
+
+export function prepareRender(
+  target: ReturnType<typeof resolveTarget>,
+  request: StartRenderRequest,
+  engineDir: string,
+  cacheDir: string,
+  remote: { machine: string; env: NodeJS.ProcessEnv; findBrowser?: BrowserFinder } | null,
+) {
+  const settings = target.info.canChangeFps ? request.settings : { ...request.settings, fps: null }
+  if (target.remotion) {
+    const ready = target.remotion
+    if (!ready.ok) return ready.message
+    const composition = request.composition.trim()
+    if (!composition || composition.length > 200 || /[\0\r\n/]/.test(composition))
+      return copyOf(renderManagerCopy).pickComposition
+    const { entryFile, publicDir } = ready.layout
+    const webpackCacheDir = path.join(cacheDir, 'render-webpack', engineProjectSlug(target.info.dir))
+    return {
+      composition,
+      settings,
+      publicDir,
+      remoteCommand: null,
+      runner: (): EngineJob => ({
+        engine: 'remotion',
+        remotion: { entryFile, publicDir, webpackCacheDir },
+      }),
+    }
+  }
+  const remoteCommand =
+    remote && remoteToolchain(engineDir, remote.machine, remote.env, process.platform, remote.findBrowser)
+  if (remoteCommand && !remoteCommand.ok) return remoteCommand.message
+  const command = remoteCommand ?? target.hyperframes
+  if (!command.ok) return command.message
+  const preset = hyperframesPreset(engineDir, settings)
+  if (typeof preset === 'string') return preset
+  return {
+    composition: HYPERFRAMES_ENTRY,
+    settings,
+    remoteCommand,
+    runner: (source: string, output: string): EngineJob => ({
+      engine: 'hyperframes',
+      hyperframes: { command: command.command, args: hyperframesArgs(source, output, settings, preset.preset) },
+    }),
+  }
 }

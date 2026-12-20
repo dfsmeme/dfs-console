@@ -64,6 +64,12 @@ let env: ReturnType<typeof makeLibrary>
 let jobs: ImportJob[]
 let importer: Importer
 
+async function startWhileMoving(dir: string) {
+  await env.gate.apply({ config: env.gate.config, moving: true })
+  await importer.start(dir, null)
+  while (importer.job?.state !== 'waiting') await new Promise((resolve) => setTimeout(resolve, 20))
+}
+
 beforeEach(() => {
   env = makeLibrary(path.join(scratch.dir, `storage-${Math.random().toString(36).slice(2)}`), ffprobe)
   jobs = []
@@ -89,10 +95,50 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
       'voice/v01.wav',
     ])
     expect(scanned.skipped).toEqual([
+      { path: '.cache', kind: 'ignored', reason: '隐藏项' },
+      { path: '.DS_Store', kind: 'ignored', reason: '隐藏项' },
       { path: 'clips.json', kind: 'not-media', reason: '不是媒体文件（.json）' },
-      { path: 'link.png', kind: 'problem', reason: '软链接，已跳过' },
+      { path: 'link.png', kind: 'ignored', reason: '软链接，已跳过' },
       { path: 'notes.txt', kind: 'not-media', reason: '不是媒体文件（.txt）' },
     ])
+  })
+
+  it('按预扫选择收取，重名不覆盖，重复内容保留多条路径，失败后重试', async () => {
+    const root = path.join(scratch.dir, '同名')
+    for (const [name, text] of [
+      ['a/1.png', 'a'],
+      ['b/1.png', 'b'],
+      ['c/1.png', 'b'],
+      ['cache/1.png', 'x'],
+      ['~1.png', 'x'],
+    ])
+      writeFile(path.join(root, name), text)
+    expect((await scanDirectory(root, 1)).more).toBe(true)
+    const scanned = await scanDirectory(root)
+    expect(scanned.files).toHaveLength(3)
+    const selected = ['a/1.png', 'b/1.png', 'd/2.png']
+    await importer.start(root, PROJECT, { confirmed: true, selected })
+    await importer.whenIdle()
+    expect(importer.job?.skipped).toContainEqual(expect.objectContaining({ path: 'd/2.png', kind: 'problem' }))
+    expect(env.library.count()).toBe(2)
+    expect(env.library.list({ query: 'c/1.png' }).total).toBe(0)
+    expect(env.library.list({ project: PROJECT }).total).toBe(2)
+    expect(env.library.list({ project: PROJECT, remote: true }).total).toBe(0)
+    writeFile(path.join(root, 'd/2.png'), 'd')
+    await importer.start(root, PROJECT)
+    await importer.whenIdle()
+    expect(env.library.count()).toBe(3)
+    const [match] = env.library.list({ query: 'c/1.png' }).records
+    expect(env.library.locations(match.id).map((item) => item.path)).toEqual(['同名/b/1.png', '同名/c/1.png'])
+    expect(env.library.folders()[0].count).toBe(3)
+    expect(env.library.inFolder('同名/c', env.library.folders()[0].source)).toMatchObject([
+      { id: match.id, folderPath: '同名/c/1.png' },
+    ])
+    expect(env.library.inFolder('同名/c', 'device')).toEqual([])
+    const scope = { source: env.library.folders()[0].source, folder: '同名/c', project: PROJECT }
+    expect(env.library.list(scope).total).toBe(1)
+    expect(env.library.list({ ...scope, query: 'c/1.png' }).total).toBe(1)
+    expect(env.library.list({ ...scope, query: 'b/1.png' }).total).toBe(0)
   })
 
   it('导入完列出导入了几个、跳过了哪些和为什么，不改原目录', async () => {
@@ -127,9 +173,11 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
     expect(readdirSync(env.gate.path('imports'))).toEqual([])
   })
 
-  it('再导一次全是重复的，记下这个项目也带进来过', async () => {
+  it('再导一次全是重复的，记下这个项目也带进来过，修正旧记录里不符的大小', async () => {
     await importer.start(source, null)
     await importer.whenIdle()
+    const [record] = env.library.all()
+    env.db.prepare('UPDATE assets SET size = 0 WHERE id = ?').run(record.id)
     const other = 'prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'
     await importer.start(path.join(scratch.dir, 'spare'), other)
     await importer.whenIdle()
@@ -137,6 +185,7 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
     expect(job?.imported).toEqual([])
     expect(job?.linked.map((item) => item.path).sort()).toEqual(['clip.mp4', 'pro.mov', 'still.png', 'voice.wav'])
     expect(env.library.list({ project: other }).total).toBe(4)
+    expect(env.library.get(record.id)?.size).toBe(record.size)
   })
 
   it('猜种类时导入的那个目录自己的名字也算：选"二月录屏"导入，里面的视频是录屏', async () => {
@@ -177,16 +226,22 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
     expect(await importer.start('relative', null)).toEqual({ ok: false, error: '需为绝对路径' })
   })
 
-  it('存储在换目录时等着，换完接着导', async () => {
-    await env.gate.apply({ config: env.gate.config, moving: true })
-    await importer.start(path.join(source, 'rec'), null)
-    while (importer.job?.state !== 'waiting') await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(importer.job?.state).toBe('waiting')
+  it('存储在换目录时等着，换完接着导，按实际拷入的大小入库和计进度', async () => {
+    const dir = path.join(scratch.dir, 'recording')
+    copyMedia(dir)
+    const voice = path.join(dir, path.basename(media.voice))
+    writeFile(voice, Buffer.alloc(0))
+    await startWhileMoving(dir)
     expect(env.library.all()).toHaveLength(0)
+    copyFileSync(media.voice, voice)
     await env.gate.apply({ config: env.gate.config, moving: false })
     await importer.whenIdle()
     expect(importer.job?.state).toBe('done')
     expect(env.library.all()).toHaveLength(4)
+    const total = Object.values(media).reduce((sum, file) => sum + statSync(file).size, 0)
+    expect(env.library.all().find((record) => record.sourcePath === voice)?.size).toBe(statSync(voice).size)
+    expect(importer.job).toMatchObject({ bytesDone: total, bytesTotal: total })
+    expect(jobs.every((job) => job.bytesDone <= job.bytesTotal)).toBe(true)
   })
 
   it('看过结果记在这一次导入上：还在跑的、不是这一次的不记，记过推一次', async () => {
@@ -221,7 +276,7 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
     expect(isLargeImport({ ...estimate, bytes: LARGE_IMPORT.bytes + 1 })).toBe(true)
   })
 
-  it('目录很大时先回个数和大小、不开始，确认了才导', async () => {
+  it('大目录先回个数和大小，并发确认只开始一次', async () => {
     const strict = new Importer({
       gate: env.gate,
       ingest: env.ingest,
@@ -235,16 +290,31 @@ describe('整批导入', { timeout: FFMPEG_WORK_MS }, () => {
     expect(jobs).toEqual([])
     expect(await strict.start(path.join(source, 'voice'), null)).toMatchObject({ ok: true })
     await strict.whenIdle()
-    const confirmed = await strict.start(source, PROJECT, { confirmed: true })
-    expect(confirmed).toMatchObject({ ok: true, job: { dir: source } })
+    const confirm = () => strict.start(source, PROJECT, { confirmed: true })
+    const starts = await Promise.all([confirm(), confirm()])
     await strict.whenIdle()
-    expect(strict.job?.state).toBe('done')
+    expect(starts.filter((result) => result.ok)).toMatchObject([{ job: { dir: source, id: strict.job?.id } }])
+    expect(starts.find((result) => !result.ok)?.error).toContain('已有导入正在进行')
+    expect(strict.job).toMatchObject({ state: 'done', processed: 8 })
   })
 
-  it('能停掉', async () => {
+  it('停止时只算已处理的文件，等待存储时中断的仍未处理', async () => {
     await importer.start(source, null)
     importer.cancel()
     await importer.whenIdle()
-    expect(importer.job?.state).toBe('cancelled')
+    expect(importer.job).toMatchObject({ state: 'cancelled', processed: 0 })
+
+    const dir = path.join(source, 'rec')
+    await startWhileMoving(dir)
+    importer.cancel()
+    await importer.whenIdle()
+    expect(importer.job).toMatchObject({ state: 'cancelled', found: 4, processed: 0, imported: [], skipped: [] })
+
+    await env.gate.apply({ config: env.gate.config, moving: false })
+    env.library.onChange(() => importer.cancel())
+    await importer.start(dir, null)
+    await importer.whenIdle()
+    expect(importer.job).toMatchObject({ state: 'cancelled', processed: 1, imported: [{ name: 'clip.mp4' }] })
+    expect(env.library.count()).toBe(1)
   })
 })

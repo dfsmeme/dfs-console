@@ -104,6 +104,7 @@ vi.mock('../components/chat/long-message', async () => ({
 vi.mock('../components/chat/file-drop-zone', () => ({ useDropZone: () => ({ active: false, handlers: {} }) }))
 vi.mock('../components/chat/use-approval-scroll', () => ({ useApprovalScroll: () => ({}) }))
 vi.mock('./providers', () => ({ useProviders: () => ({ refreshing: false, response: null }) }))
+vi.mock('./settings', () => ({ useSettings: () => ({ snapshot: null }) }))
 vi.mock('./global-plugins', () => ({ useGlobalPlugins: () => null }))
 vi.mock('./view-context', () => ({ useViewContext: () => ({}) }))
 vi.mock('./thread-seen', () => ({ useThreadSeen: () => {} }))
@@ -259,6 +260,20 @@ it('只读历史回放只有开始事件，服务端已空闲的对话面板不�
   expect.soft(html).not.toContain('typing-indicator')
   expect.soft(html).not.toContain('stop-action')
   expect.soft(html).not.toContain('input-box')
+})
+
+it('曾用本机登录的会话未确认本机权限时仍保留历史，不开放输入、批准和停止', () => {
+  const html = pane({
+    ...saved,
+    projectId: 'p',
+    historyThrough: undefined,
+    codexLocalOnly: true,
+    state: 'waiting',
+    stopTarget: firstTarget,
+  })
+  expect(html).toContain('data-remote-history')
+  expect(html).toContain('expired')
+  expect(html).not.toMatch(/input-box|approve-action|stop-action/)
 })
 
 it.each(['running', 'waiting'] as const)('只读时服务端确有 %s 任务，面板仍提供停止', (state) => {

@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { createHash, type KeyObject } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
 import {
   copyFileSync,
-  createReadStream,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -13,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join } from 'node:path'
+import { sha256Of } from '@dfs/updater/download'
 import {
   fingerprintOf,
   MANIFEST_VALID_MS,
@@ -48,12 +48,6 @@ export interface PackageInfo {
   size: number
   sha256: string
   keys: string[]
-}
-
-export async function sha256Of(file: string) {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
-  return hash.digest('hex')
 }
 
 function fromArchive(file: string, root: string, entry: string) {

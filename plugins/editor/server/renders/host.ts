@@ -1,6 +1,13 @@
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
-import { ASSET_API, ASSETS_PLUGIN_ID, copyOf, EDITOR_PLUGIN_ID, ProjectId, StoreRenderResponse } from '@dfs/contracts'
+import {
+  ASSET_API,
+  ASSETS_PLUGIN_ID,
+  AssetId,
+  copyOf,
+  EDITOR_PLUGIN_ID,
+  RenderOrigin,
+  StoreRenderResponse,
+} from '@dfs/contracts'
+import { projectIdFrom } from '@dfs/plugin-server/project-files'
 import type { RenderCompositionsResponse } from '../../shared/renders.ts'
 import { renderHostCopy } from '../copy/renders/host.ts'
 import { describeFailure } from '../frames/bundle-problems.ts'
@@ -8,24 +15,34 @@ import type { CompositionListing } from '../frames/grabber.ts'
 import type { HostClient } from '../host-client.ts'
 import type { RenderLibrary } from './manager.ts'
 
-export const PROJECT_FILE = '.dfs/project.json'
+export function orderedRenderRefresh<T>(read: () => Promise<T>, apply: (reply: T) => void) {
+  let requested = 0
+  let applied = 0
+  return async () => {
+    const sequence = ++requested
+    const reply = await read()
+    if (sequence < applied) return
+    applied = sequence
+    apply(reply)
+  }
+}
 
 export function projectIdReader(repoDir: string) {
-  let cached: string | null | undefined
-  return async () => {
-    if (cached !== undefined) return cached
-    const text = await readFile(path.join(repoDir, PROJECT_FILE), 'utf8').catch(() => null)
-    let id: unknown = null
-    try {
-      id = text ? (JSON.parse(text) as { id?: unknown }).id : null
-    } catch {}
-    cached = ProjectId.safeParse(id).success ? (id as string) : null
-    return cached
-  }
+  const id = projectIdFrom('/', repoDir)
+  return async () => (projectIdFrom('/', repoDir) === id ? id : null)
 }
 
 export function hostRenderLibrary(host: HostClient): RenderLibrary {
   return {
+    origins: async (id, signal) => {
+      const reply = await host.json<{ asset?: { id: string; renders: unknown } }>(
+        null,
+        ASSETS_PLUGIN_ID,
+        ASSET_API.asset(AssetId.parse(id)),
+        { signal },
+      )
+      return reply?.asset?.id === id ? RenderOrigin.array().parse(reply.asset.renders) : []
+    },
     store: async (request) => {
       const res = await host.call(null, ASSETS_PLUGIN_ID, ASSET_API.renders, {
         method: 'POST',

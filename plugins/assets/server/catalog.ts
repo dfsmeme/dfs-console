@@ -25,6 +25,7 @@ import type {
   ProjectRefName,
   UnusedCount,
 } from '../shared/api.ts'
+import { sourceCopy } from '../shared/copy/sources.ts'
 import { projectText } from '../shared/project-text.ts'
 import { catalogCopy } from './copy/catalog.ts'
 import { usesCopy } from './copy/uses.ts'
@@ -33,10 +34,13 @@ import type { AssetFilter, AssetRecord, Library, ProjectRef } from './library.ts
 import { cleanName } from './library.ts'
 import { originalPlayable } from './probe.ts'
 import type { ProjectNames } from './projects.ts'
+import type { Sources } from './sources.ts'
 import { isMovingError, STORAGE_MOVING, type StorageGate } from './storage.ts'
 import type { AssetUses } from './uses.ts'
 
 export interface CatalogOptions {
+  sources?: Sources
+  hosted?: boolean
   library: Library
   derived: DerivedFiles
   names: ProjectNames
@@ -76,6 +80,7 @@ export class Catalog {
     record: AssetRecord,
     labelOf: LabelOf,
     marks: ItemMarks = this.#options.library.collections.marks([record.id])(record.id),
+    online?: ReadonlySet<string>,
   ): AssetItem {
     const project = labelOf(record.projectId)
     return {
@@ -95,7 +100,10 @@ export class Catalog {
       media: record.media,
       projectName: project?.name ?? null,
       projectDir: project?.dir ?? null,
-      imported: record.sourcePath !== null,
+      ...(record.preservation
+        ? { onDemand: record.preservation !== 'external' || !online || online.has(record.id) }
+        : {}),
+      imported: record.sourcePath !== null || !!record.preservation,
       originalPlayable: originalPlayable(record.media, record.ext, record.info),
       derived: this.#options.derived.status(record),
       ...marks,
@@ -104,6 +112,7 @@ export class Catalog {
 
   brief(record: AssetRecord, labelOf: LabelOf): AssetBrief {
     const {
+      onDemand: _onDemand,
       media: _media,
       derived: _derived,
       projectDir: _projectDir,
@@ -116,12 +125,18 @@ export class Catalog {
     return brief
   }
 
-  async inFolder(folder: string): Promise<AssetItem[]> {
+  async inFolder(folder: string, source?: string): Promise<AssetItem[]> {
     const labelOf = await this.#options.names.lookup()
-    return this.#options.library.inFolder(folder).map((record) => this.item(record, labelOf))
+    return this.#options.library.inFolder(folder, source).map((record) => this.item(record, labelOf))
   }
 
   async registerRefs(projectId: string, refs: readonly ProjectRef[]): Promise<AssetRefsResponse> {
+    const { sources, library } = this.#options
+    if (sources)
+      for (const id of new Set(refs.map((r) => r.assetId))) {
+        const record = library.get(id)
+        if (record && (record.preservation || sources.tracking(id))) await sources.originals.preserve(record)
+      }
     this.#options.library.replaceRefs(projectId, refs)
     const labelOf = await this.#options.names.lookup()
     const assets: AssetRefsResponse['assets'] = {}
@@ -133,16 +148,28 @@ export class Catalog {
     return { ok: true, assets }
   }
 
-  async content(id: string): Promise<AssetContent> {
-    return this.#content(this.#options.library.get(id))
+  async content(id: string, preserve = false): Promise<AssetContent> {
+    const { sources, library } = this.#options
+    let record = library.get(id)
+    if (sources && preserve && record && (record.preservation || sources.tracking(id))) {
+      record = await sources.originals.preserve(record)
+      record = await sources.originals.inspect(record)
+    }
+    return this.#content(record)
   }
 
   async contentByHash(hash: string): Promise<AssetContent> {
     return this.#content(this.#options.library.byHash(hash))
   }
 
+  async #available(record: AssetRecord) {
+    const { sources, library, gate } = this.#options
+    if (sources) return sources.originals.available(record)
+    return (await library.files.stored(gate.root, record, gate.readSignal()).catch(() => null)) === 'ready'
+  }
+
   async #content(record: AssetRecord | undefined): Promise<AssetContent> {
-    if (!record) return { asset: null, localPath: null }
+    if (!record || !(await this.#available(record))) return { asset: null, localPath: null }
     const labelOf = await this.#options.names.lookup()
     const { gate, derived } = this.#options
     return {
@@ -150,7 +177,13 @@ export class Catalog {
       ...(record.media === 'video' && derived.status(record).preview === 'ready'
         ? { previewPath: derived.previewFile(record) }
         : {}),
-      localPath: gate.config.kind === 'local' ? gate.path(record.fileKey) : null,
+      ...(record.preservation ? { independent: true } : {}),
+      localPath:
+        gate.config.kind === 'local'
+          ? this.#options.sources
+            ? this.#options.sources.originals.path(record)
+            : gate.path(record.fileKey)
+          : null,
     }
   }
 
@@ -193,7 +226,12 @@ export class Catalog {
     const unused = asked.show === 'unused' && !asked.collection ? await this.#unusedAmong() : null
     const filter = unused ? { ...asked, among: unused.ids } : asked
     const { records, total } = library.list(filter)
+    if (filter.folder && filter.source) {
+      const paths = library.folderPaths(filter.folder, filter.source)
+      for (const record of records) record.folderPath = paths.get(record.id) ?? record.folderPath
+    }
     const marksOf = library.collections.marks(records.map((record) => record.id))
+    const online = records.some((r) => r.preservation === 'external') ? this.#options.sources?.onlineIds() : undefined
     const counts = library.projectCounts()
     if (filter.project && !counts.some((entry) => entry.projectId === filter.project)) {
       counts.push({ projectId: filter.project, count: 0 })
@@ -202,10 +240,12 @@ export class Catalog {
       .map((entry) => ({ ...refName(entry.projectId, labelOf), count: entry.count }))
       .sort(byProjectName)
     return {
+      sources: this.#options.sources?.list(),
+      folders: library.folders(),
       facets: library.facets(filter),
       collections: library.collections.list().map(({ id, name }) => ({ id, name })),
       unanswered: unused?.unanswered ?? [],
-      assets: records.map((record) => this.item(record, labelOf, marksOf(record.id))),
+      assets: records.map((record) => this.item(record, labelOf, marksOf(record.id), online)),
       total,
       libraryTotal: library.count(),
       projects,
@@ -226,14 +266,50 @@ export class Catalog {
     })
   }
 
+  async destinations() {
+    const { names } = this.#options
+    names.invalidate()
+    const labelOf = await names.lookup()
+    return names
+      .ids()
+      .map((id) => refName(id, labelOf))
+      .sort(byProjectName)
+  }
+
+  async associate(ids: string[], projectId: string, follow?: { id: string; folder: string }) {
+    const { library, names } = this.#options
+    names.invalidate()
+    await names.refresh()
+    if (!names.known || !names.label(projectId) || library.existing(ids).length !== ids.length) return false
+    if (follow) {
+      const { sources } = this.#options
+      const members = library.folderPaths(follow.folder, follow.id)
+      if (!sources?.get(follow.id) || members.size !== ids.length || !ids.every((id) => members.has(id))) return false
+      sources.follow(follow.id, follow.folder.split('/').slice(1).join('/'), projectId)
+      library.sourceChanged()
+    }
+    library.associate(ids, projectId, !!follow)
+    return true
+  }
+
   async detail(id: string): Promise<AssetDetail | null> {
-    const record = this.#options.library.get(id)
+    const { sources, library, derived } = this.#options
+    let record = library.get(id)
     if (!record) return null
+    const available = await this.#available(record)
+    if (available && sources && record.preservation) {
+      record = await sources.originals.inspect(record)
+      if (sources.originals.path(record)) derived.ensure(record)
+    }
     const labelOf = await this.#options.names.lookup()
     return {
       ...this.item(record, labelOf),
       info: record.info,
       sourcePath: record.sourcePath,
+      associations: library.associations(id),
+      preservation: record.preservation,
+      locations: sources?.locations(id) ?? library.locations(id),
+      available,
       projects: this.#options.library.projectsOf(record.id).map((projectId) => refName(projectId, labelOf)),
       usedBy: this.#uses(record, labelOf),
       renders: this.#options.library.rendersOf(record.id).map((render) => ({
@@ -265,16 +341,31 @@ export class Catalog {
     return { error: copyOf(catalogCopy).stillUsed(names), usedBy }
   }
 
-  async remove(id: string): Promise<AssetDeleteResponse> {
+  async #protected(ids: readonly string[]) {
+    if (!this.#options.hosted) return new Set<string>()
+    const check = await this.#options.uses?.view(ids)
+    return new Set(!check || check.unanswered.length ? ids : check.uses.map((use) => use.assetId))
+  }
+  async remove(id: string) {
+    return this.#remove(id, await this.#protected([id]))
+  }
+  async #remove(id: string, protectedIds: ReadonlySet<string>): Promise<AssetDeleteResponse> {
     const { library, derived, gate, names } = this.#options
     const record = library.get(id)
     if (!record) return { ok: true }
     const labelOf = await names.lookup()
+    if (library.pinned(id)) return { ok: false, error: copyOf(sourceCopy).pinned, usedBy: [] }
+    if (library.downloaded(id)) return { ok: false, error: copyOf(sourceCopy).downloaded, usedBy: [] }
+    if (this.#options.sources?.tracking(id)) return { ok: false, error: copyOf(sourceCopy).linked, usedBy: [] }
+    if (protectedIds.has(id)) return { ok: false, error: copyOf(sourceCopy).blocked, usedBy: [] }
     const locked = this.#lockedBy(record, labelOf)
     if (locked) return { ok: false, ...locked }
     try {
       await gate.write(async () => {
-        library.remove(id, () => rmSync(gate.path(record.fileKey), { force: true }))
+        library.remove(
+          id,
+          () => record.preservation !== 'external' && rmSync(gate.path(record.fileKey), { force: true }),
+        )
       })
     } catch (error) {
       const taken = this.#lockedBy(record, labelOf)
@@ -309,21 +400,31 @@ export class Catalog {
       if (record.kind === 'render' || library.rendersOf(id).length) plan.renders.push(id)
       const usedBy = this.#uses(record, labelOf)
       if (usedBy.length) plan.locked.push({ id, name: record.name, usedBy })
-      else open.push(id)
+      else if (library.pinned(id) || library.downloaded(id)) {
+        plan.offline ??= []
+        plan.offline.push(id)
+      } else if (this.#options.sources?.tracking(id)) {
+        plan.tracked ??= []
+        plan.tracked.push(id)
+      } else open.push(id)
     }
     if (uses && open.length) plan.used = (await uses.view(open)) satisfies AssetUsesResponse
     const inUse = new Set(plan.used.uses.map((use) => use.assetId))
-    plan.free = open.filter((id) => !inUse.has(id))
+    plan.free = this.#options.hosted && plan.used.unanswered.length ? [] : open.filter((id) => !inUse.has(id))
     return plan
   }
 
   removeMany(ids: readonly string[]): Promise<AssetsDeleteResponse> {
     const { library } = this.#options
     return library.together(async () => {
+      const protectedIds = await this.#protected(ids)
       const result: AssetsDeleteResponse = { deleted: [], kept: [] }
       for (const id of new Set(ids)) {
         const name = library.get(id)?.name ?? id
-        const answer = await this.remove(id).catch((error: Error) => ({ ok: false as const, error: error.message }))
+        const answer = await this.#remove(id, protectedIds).catch((error: Error) => ({
+          ok: false as const,
+          error: error.message,
+        }))
         if (answer.ok) result.deleted.push(id)
         else result.kept.push({ id, name, error: answer.error })
       }

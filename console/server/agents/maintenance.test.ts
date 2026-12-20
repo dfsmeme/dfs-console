@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { tempDir, writeText } from '../testing.ts'
 import {
   compareVersions,
@@ -56,6 +56,13 @@ describe('安装方式和更新命令', () => {
       '--allow-scripts=@anthropic-ai/claude-code',
       '@anthropic-ai/claude-code@latest',
     ])
+    vi.stubEnv('DFS_CONSOLE_HOME', 'C:/张 三')
+    try {
+      expect(plan('codex', 'C:/张 三/tools/codex/codex.cmd').command?.args).toContain('C:/张 三/tools/codex')
+      expect(plan('codex', 'C:/other/tools/codex/codex.cmd').method).toBe('unknown')
+    } finally {
+      vi.unstubAllEnvs()
+    }
     expect(plan('codex', '/a/node_modules/x/lib/node_modules/@openai/codex/bin/codex.js').method).toBe('unknown')
   })
 

@@ -1,5 +1,5 @@
 import { DESKTOP_UPLOADS_KEY } from '@dfs/contracts/uploads'
-import type { PickedFile } from './pick-files'
+import type { PickedFile, PickScan } from './pick-files'
 
 type Permission = 'granted' | 'denied' | 'prompt'
 
@@ -35,33 +35,45 @@ function isFileHandle(handle: FileSystemHandle): handle is FileSystemFileHandle 
   return handle.kind === 'file'
 }
 
-async function walk(handle: FileSystemHandle, folder: string | null, root: FileSystemHandle, out: PickedFile[]) {
-  if (folder && handle.name.startsWith('.')) return
+async function walk(
+  handle: FileSystemHandle,
+  folder: string | null,
+  root: FileSystemHandle,
+  out: PickedFile[],
+  scan?: PickScan,
+) {
+  const path = folder ? `${folder}/${handle.name}` : handle.name
+  if (scan ? scan.skip(path, handle.kind === 'directory') : folder && handle.name.startsWith('.')) return
   if (isFileHandle(handle)) {
     const file = await handle.getFile().catch(() => null)
+    if (!file) scan?.unreadable(path)
     if (file) out.push({ file, folderPath: folder ? `${folder}/${file.name}` : null, root })
     return
   }
-  const path = folder ? `${folder}/${handle.name}` : handle.name
   const children: FileSystemHandle[] = []
-  for await (const child of (handle as FileSystemDirectoryHandle).values()) children.push(child)
+  try {
+    for await (const child of (handle as FileSystemDirectoryHandle).values()) children.push(child)
+  } catch (error) {
+    if (!scan) throw error
+    scan.unreadable(path)
+  }
   children.sort((a, b) => a.name.localeCompare(b.name))
-  for (const child of children) await walk(child, path, root, out)
+  for (const child of children) await walk(child, path, root, out, scan)
 }
 
-export async function pickedFromHandles(roots: readonly FileSystemHandle[]) {
+export async function pickedFromHandles(roots: readonly FileSystemHandle[], scan?: PickScan) {
   const out: PickedFile[] = []
-  for (const root of roots) await walk(root, null, root, out)
+  for (const root of roots) await walk(root, null, root, out, scan)
   return out
 }
 
-export async function pickWithHandles(directory: boolean): Promise<PickedFile[]> {
+export async function pickWithHandles(directory: boolean, scan?: PickScan): Promise<PickedFile[]> {
   const picker = window as unknown as PickerWindow
   try {
     const roots: FileSystemHandle[] = directory
       ? [await (picker.showDirectoryPicker as NonNullable<PickerWindow['showDirectoryPicker']>)({ mode: 'read' })]
       : await (picker.showOpenFilePicker as NonNullable<PickerWindow['showOpenFilePicker']>)({ multiple: true })
-    return await pickedFromHandles(roots)
+    return await pickedFromHandles(roots, scan)
   } catch (error) {
     if ((error as Error).name === 'AbortError') return []
     throw error

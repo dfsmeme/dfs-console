@@ -1,6 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>DFS Console</title>
-  <rect x="24" y="24" width="464" height="464" rx="104" fill="#18181b"/>
-  <rect x="112" y="144" width="288" height="224" rx="36" fill="none" stroke="#fafafa" stroke-width="28"/>
-  <path d="M228 206 L310 256 L228 306 Z" fill="#f43f5e"/>
+  <defs>
+    <radialGradient id="porcelain" cx="49%" cy="46%" r="66%">
+      <stop stop-color="#fff"/>
+      <stop offset=".68" stop-color="#f7f8fb"/>
+      <stop offset=".88" stop-color="#ebedf2"/>
+      <stop offset="1" stop-color="#d6d9e1"/>
+    </radialGradient>
+    <clipPath id="ribbon">
+      <path d="M136 104 H256 C341 104 404 169 404 256 S341 408 256 408 H136 Q116 408 116 388 V124 Q116 104 136 104 Z"/>
+    </clipPath>
+    <radialGradient id="coral" cx="364" cy="188" r="263" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff6047"/>
+      <stop offset=".49" stop-color="#fa3939"/>
+      <stop offset=".8" stop-color="#df1739"/>
+      <stop offset="1" stop-color="#b40932"/>
+    </radialGradient>
+    <radialGradient id="upperShade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"
+                    gradientTransform="translate(186 196) rotate(-22) scale(198 60)">
+      <stop stop-color="#730000" stop-opacity=".85"/>
+      <stop offset=".54" stop-color="#960a00" stop-opacity=".44"/>
+      <stop offset="1" stop-color="#b00f00" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lowerShade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1"
+                    gradientTransform="translate(184 311) rotate(26) scale(156 50)">
+      <stop stop-color="#71001d" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#93001c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gold" cx="276" cy="174" r="156" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd476"/>
+      <stop offset=".57" stop-color="#ffa137"/>
+      <stop offset="1" stop-color="#ff6316"/>
+    </radialGradient>
+    <radialGradient id="berry" cx="216" cy="348" r="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e91d63"/>
+      <stop offset=".68" stop-color="#bb0844"/>
+      <stop offset="1" stop-color="#8b0022"/>
+    </radialGradient>
+  </defs>
+
+  <path fill="url(#porcelain)" stroke="#d6d9e1" stroke-width="2"
+        d="M184 41 H328 C375 41 394 41 417 55 C434 65 447 78 457 95 C471 118 471 137 471 184
+           V328 C471 375 471 394 457 417 C447 434 434 447 417 457 C394 471 375 471 328 471
+           H184 C137 471 118 471 95 457 C78 447 65 434 55 417 C41 394 41 375 41 328
+           V184 C41 137 41 118 55 95 C65 78 78 65 95 55 C118 41 137 41 184 41 Z"/>
+  <g style="isolation:isolate" clip-path="url(#ribbon)">
+    <rect width="512" height="512" fill="url(#coral)"/>
+    <rect width="512" height="512" fill="url(#upperShade)"/>
+    <rect width="512" height="512" fill="url(#lowerShade)"/>
+    <path fill="url(#gold)" stroke="#ffdf8c" stroke-width=".7"
+          d="M116 256 C116 220 204 194 316 150 Q357 134 380 165 V96 H108 V256 Z"/>
+    <path fill="url(#berry)" stroke="#ef3864" stroke-width=".6"
+          d="M116 256 C116 281 234 338 303 359 Q352 376 377 351 V416 H108 V256 Z"/>
+  </g>
+  <path fill="#fff" d="M196 204 Q196 185 213 194 L302 246 Q319 256 302 266 L213 318 Q196 327 196 308 Z"/>
 </svg>

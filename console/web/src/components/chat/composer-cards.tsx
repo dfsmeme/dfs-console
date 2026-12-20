@@ -5,7 +5,7 @@ import { type PickedFile, pickedFromInput } from '@dfs/ui/lib/pick-files'
 import type { UploadCenter } from '@dfs/ui/lib/upload-center'
 import { formatUploadPercent } from '@dfs/ui/lib/upload-format'
 import { cn } from '@dfs/ui/lib/utils'
-import { FileUp, Play, RotateCw, TriangleAlert, Upload, X } from 'lucide-react'
+import { FileUp, Play, TriangleAlert, Upload, X } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type HandoffDraft, imageBudget, stackNotes } from '@/lib/handoff'
 import type { UploadDraft } from '@/lib/uploads/card-state'
@@ -55,7 +55,7 @@ function ComposerCard({
   )
 }
 
-function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel: PanelCopy) {
+function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel: PanelCopy, lost: boolean) {
   if (upload.attachment)
     return upload.attachment === 'failed' ? (upload.error ?? copy.attachmentFailed) : copy.attaching
   switch (upload.status) {
@@ -70,7 +70,7 @@ function statusText(upload: UploadDraft, percent: string, copy: FileCopy, panel:
     case 'problem':
       return upload.error ?? panel.waiting
     case 'stopped':
-      return upload.resumable ? copy.stopped(percent) : copy.stoppedNoSource
+      return lost ? copy.stoppedNoSource : copy.stopped(percent)
     case 'expired':
       return panel.expired
     default:
@@ -131,15 +131,26 @@ function StoppedActions({ upload, center }: { upload: UploadDraft; center: Uploa
   )
 }
 
-function UploadingCard({
+function keepUploadFocus(button: HTMLButtonElement | null) {
+  if (!button) return
+  const card = button.closest<HTMLElement>('[data-upload-card]')
+  if (document.activeElement === card) button.focus({ preventScroll: true })
+  return () => {
+    if (document.activeElement === button) card?.focus({ preventScroll: true })
+  }
+}
+
+export function UploadingCard({
   upload,
-  center,
+  reselectCenter,
+  disabled = false,
   onCancel,
   onResume,
   onRetry,
 }: {
   upload: UploadDraft
-  center: UploadCenter
+  reselectCenter?: UploadCenter
+  disabled?: boolean
   onCancel: () => void
   onResume: () => void
   onRetry: () => void
@@ -151,18 +162,18 @@ function UploadingCard({
   const percent = formatUploadPercent(fraction)
   const moving = upload.status === 'sending' || upload.status === 'reading' || upload.status === 'verifying'
   const removeOnly = !!upload.attachment || upload.status === 'expired'
-  const lost = upload.status === 'expired' || (upload.status === 'stopped' && !upload.resumable)
-  const held =
-    upload.status === 'paused' ||
-    upload.status === 'stopped' ||
-    upload.status === 'problem' ||
-    upload.status === 'expired'
+  const stopped = upload.status === 'stopped'
+  const lost = upload.status === 'expired' || (stopped && (!reselectCenter || !upload.resumable))
+  const paused = upload.status === 'paused'
+  const problem = upload.status === 'problem'
+  const held = paused || stopped || problem || upload.status === 'expired'
   return (
     <section
       aria-label={upload.name}
+      tabIndex={-1}
       data-upload-card={upload.status}
       data-attachment={upload.attachment}
-      className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-muted text-xs"
+      className="relative min-w-0 overflow-hidden rounded-xl border border-border bg-muted text-xs focus-visible:ring-2 focus-visible:ring-primary/60"
     >
       <div className="flex min-w-0 items-start gap-0.5 p-1">
         <div className="flex min-w-0 flex-1 items-start gap-2 px-1.5 py-1">
@@ -176,43 +187,31 @@ function UploadingCard({
             </span>
             <span
               className={cn(
-                'tabular-nums',
-                upload.status === 'problem'
-                  ? 'text-warning-foreground'
+                'wrap-anywhere tabular-nums',
+                paused || problem
+                  ? 'text-foreground'
                   : upload.status === 'expired'
                     ? 'text-destructive-foreground'
                     : 'text-muted-foreground',
               )}
             >
-              {statusText(upload, percent, copy, panel)}
+              {statusText(upload, percent, copy, panel, lost)}
+              {paused || problem ? ` · ${percent}` : null}
               {lost ? null : ` · ${formatBytes(upload.size)}`}
             </span>
           </span>
         </div>
-        {upload.status === 'paused' ? (
+        {paused || problem ? (
           <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onResume}
-            aria-label={panel.resume}
-            title={panel.resume}
-            className="text-muted-foreground"
-            data-upload-card-continue
+            variant="outline"
+            size="xs"
+            ref={keepUploadFocus}
+            onClick={paused ? onResume : onRetry}
+            disabled={disabled}
+            data-upload-card-continue={paused || undefined}
+            data-upload-card-retry={problem || undefined}
           >
-            <Play />
-          </Button>
-        ) : null}
-        {upload.status === 'problem' ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={onRetry}
-            aria-label={panel.retry}
-            title={panel.retry}
-            className="text-muted-foreground"
-            data-upload-card-retry
-          >
-            <RotateCw />
+            {paused ? panel.resume : panel.retry}
           </Button>
         ) : null}
         <Button
@@ -226,9 +225,10 @@ function UploadingCard({
           <X />
         </Button>
       </div>
-      {upload.status === 'stopped' ? <StoppedActions upload={upload} center={center} /> : null}
+      {stopped && reselectCenter ? <StoppedActions upload={upload} center={reselectCenter} /> : null}
       <div
         role="progressbar"
+        aria-label={upload.name}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.floor(fraction * 100)}
@@ -310,7 +310,7 @@ export function ComposerCards({
           <li key={`${upload.batchId}:${upload.key}`} className="min-w-0">
             <UploadingCard
               upload={upload}
-              center={center}
+              reselectCenter={center}
               onCancel={() => onCancelUpload?.(upload.key)}
               onResume={() => onResumeUpload?.(upload.key)}
               onRetry={() => onRetryUpload?.(upload.key)}

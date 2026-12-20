@@ -12,7 +12,7 @@ import {
   pickerLayout,
   providerUsable,
 } from '@/lib/model-picker'
-import { useProviderPreferences } from '@/lib/providers'
+import { codexSignInLabel, useProviderPreferences } from '@/lib/providers'
 import { useMediaQuery } from '@/lib/router'
 import { saveSetting } from '@/lib/settings'
 import {
@@ -120,9 +120,10 @@ export function ProviderModelPicker({
   }
 
   const choose = !lockedProvider && !states[provider].usable
+  const source = codexSignInLabel(states[provider].status)
   const ariaLabel = choose
     ? copy.choose
-    : [copy.modelLabel(PROVIDER_NAMES[provider], label), effort.detail].filter(Boolean).join(copy.labelSep)
+    : [copy.modelLabel(PROVIDER_NAMES[provider], label), effort.detail, source].filter(Boolean).join(copy.labelSep)
 
   return (
     <Popover open={open} onOpenChange={changeOpen}>
@@ -133,7 +134,7 @@ export function ProviderModelPicker({
             size={size}
             data-chat-provider-model-picker
             aria-label={ariaLabel}
-            title={choose ? copy.choose : [label, effort.detail].filter(Boolean).join(' · ')}
+            title={choose ? copy.choose : [label, effort.detail, source].filter(Boolean).join(' · ')}
             data-label-level={labelLevel}
             className={cn(
               'group/model-trigger justify-between whitespace-nowrap data-popup-open:bg-accent data-popup-open:text-foreground',

@@ -46,6 +46,7 @@ export const intentSchema = target.extend({
   assets: z.array(z.string().regex(new RegExp(`^${ASSET_ID_PATTERN}$`))).max(32),
 })
 export type Intent = z.infer<typeof intentSchema>
+const questions = { questions: z.literal(true).optional(), answerTo: z.uuid().optional() }
 export const TaskRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('check'), target }),
   z.strictObject({ action: z.literal('register'), intent: intentSchema }),
@@ -58,9 +59,10 @@ export const TaskRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('valid'), id: z.uuid(), finalizing: z.boolean() }),
   z.strictObject({ action: z.literal('invalidate'), id: z.uuid() }),
   z.strictObject({ action: z.literal('release'), id: z.uuid() }),
-  z.strictObject({ action: z.literal('inspect'), target, session: session.optional() }),
+  z.strictObject({ action: z.literal('inspect'), target, session: session.optional(), task: z.uuid().optional() }),
   z.strictObject({
     action: z.literal('submit'),
+    ...questions,
     intent: intentSchema,
     text: z.string().trim().min(1).max(64000),
     language: z.enum(['zh', 'en']),
@@ -89,13 +91,16 @@ export const Availability = z.strictObject({
 })
 export type Availability = z.infer<typeof Availability>
 
-export const Selection = z.strictObject({
+const Selection = z.strictObject({
   project: z.string().min(1).max(200),
   agent: z.string().min(1).max(80),
   grant: epoch,
   session: session.optional(),
 })
+export const Inspection = Selection.extend({ task: z.uuid().optional() })
 export const Submission = Selection.extend({
+  ...questions,
+  media: z.array(z.string().min(1).max(120)).max(32).optional(),
   session,
   id: z.uuid(),
   text: z.string().trim().min(1).max(64000),

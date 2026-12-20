@@ -1,6 +1,7 @@
 import type { ItemCited, ItemsFound, ItemsRequest, ItemsResolved } from '@dfs/contracts'
+import { cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, expect, it } from 'vitest'
-import { agent, cleanTempDirs, HUB, STYLE_A, setup } from './testing.ts'
+import { agent, HUB, STYLE_A, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 

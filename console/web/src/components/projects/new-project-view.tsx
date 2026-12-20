@@ -303,7 +303,7 @@ export function NewProjectView({
               </Label>
             ))}
           </RadioGroup>
-          <FieldDescription>{copy.noChange}</FieldDescription>
+          <FieldDescription>{copy.changeEngine}</FieldDescription>
         </Field>
         {progress && (submitting || error?.retry) ? <CreationSteps progress={progress} failed={!submitting} /> : null}
         {error ? (

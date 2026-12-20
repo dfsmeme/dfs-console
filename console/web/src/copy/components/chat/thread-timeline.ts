@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const threadTimelineCopy = bilingual({
   zh: {
+    generateImage: '生成图片',
     kindAdd: '新建',
     kindUpdate: '修改',
     kindDelete: '删除',
@@ -53,9 +54,7 @@ export const threadTimelineCopy = bilingual({
     editFiles: '修改文件',
     callTool: (name: string | number | null | undefined) => `调用工具 ${name}`,
     morePermissions: '授予更多权限',
-    answerQuestions: '回答问题',
     permissions: '更多权限',
-    questions: '问题',
     waitingApproval: '等待批准：',
     waitingApprovalEdit: '等待批准：修改',
     processing: '正在处理…',
@@ -74,6 +73,7 @@ export const threadTimelineCopy = bilingual({
     moreFiles: (total: number) => ` 等 ${total} 个文件`,
   },
   en: {
+    generateImage: 'Generate image',
     kindAdd: 'New',
     kindUpdate: 'Edit',
     kindDelete: 'Delete',
@@ -125,9 +125,7 @@ export const threadTimelineCopy = bilingual({
     editFiles: 'Edit files',
     callTool: (name: string | number | null | undefined) => `Call tool ${name}`,
     morePermissions: 'Grant more permissions',
-    answerQuestions: 'Answer questions',
     permissions: 'More permissions',
-    questions: 'Questions',
     waitingApproval: 'Waiting for approval: ',
     waitingApprovalEdit: 'Waiting for approval: edit ',
     processing: 'Working on it…',

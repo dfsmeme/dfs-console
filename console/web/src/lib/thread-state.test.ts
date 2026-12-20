@@ -3,10 +3,9 @@ import type { AgentFailure, ThreadEvent, ThreadItem, TurnEvent, TurnFile } from 
 import {
   applyEvent,
   applyMessages,
-  approvalOutcomes,
   continuableTurn,
   EMPTY_THREAD,
-  pendingApprovals,
+  receiptKey,
   stopTarget,
   type ThreadState,
   undoableTurn,
@@ -106,41 +105,6 @@ describe('undoableTurn', () => {
   })
 })
 
-describe('approvalOutcomes', () => {
-  const approval = (
-    seq: number,
-    itemId: string,
-    data: Extract<ThreadEvent, { kind: 'approval' }>['data'],
-  ): ThreadEvent => ({
-    seq,
-    threadId: 't1',
-    kind: 'approval',
-    itemId,
-    turnId: 'a',
-    at: seq,
-    data,
-  })
-  const request = {
-    state: 'pending',
-    turnId: 'a',
-    itemId: null,
-    kind: 'command',
-    command: 'ls',
-    cwd: null,
-    reason: null,
-  } as const
-
-  it('记下每条处理过的批准是批准、拒绝还是作废；没处理的不算', () => {
-    let state = applyEvent(EMPTY_THREAD, approval(1, 'p1', request))
-    state = applyEvent(state, approval(2, 'p2', request))
-    state = applyEvent(state, approval(3, 'p3', request))
-    state = applyEvent(state, approval(4, 'p1', { state: 'resolved', decision: 'accept', feedback: null }))
-    state = applyEvent(state, approval(5, 'p2', { state: 'resolved', decision: 'decline', feedback: '不要' }))
-    expect(approvalOutcomes(state)).toEqual({ p1: 'accept', p2: 'decline' })
-    expect(pendingApprovals(state).map((entry) => entry.key)).toEqual(['approval:p3'])
-  })
-})
-
 describe('分不清是谁改的文件', () => {
   it('改动卡片带上分不清是谁改的文件，撤销后记下哪些留着没撤', () => {
     let state = play([{ id: 'a', files: [FILE] }])
@@ -177,6 +141,35 @@ describe('补发', () => {
   })
   const say = (seq: number, itemId: string, text: string) =>
     item(seq, itemId, { type: 'assistant', text, streaming: false })
+  it('同帧跨轮和乱序补发都按子会话与任务保留最新确认，截断后只认可见事件', () => {
+    const note = { threadId: 'child', taskId: 'task', title: '镜头', status: 'completed' } as const
+    const pending = item(1, 'user:a', { type: 'user', text: '', subtasks: [note] })
+    const start = turnEvent(2, 'a', { type: 'started' })
+    const confirmed = item(3, 'user:a', {
+      type: 'user',
+      text: '',
+      subtasks: [
+        { ...note, resultSeq: 9 },
+        { ...note, resultSeq: 7 },
+        { ...note, status: 'question', resultSeq: 12 },
+        { ...note, taskId: 'other', resultSeq: 10 },
+        { ...note, threadId: 'other', resultSeq: 11 },
+      ],
+    })
+    const next = [turnEvent(4, 'a', { type: 'completed' }), turnEvent(5, 'b', { type: 'started' })]
+    const frame = applyMessages(EMPTY_THREAD, [pending, start, confirmed, ...next])
+    const backlog = { kind: 'backlog' as const, seq: 5, events: [confirmed, start, ...next] }
+    expect(frame.receipts).toEqual({
+      [receiptKey('child', 'task')]: 9,
+      [receiptKey('child', 'other')]: 10,
+      [receiptKey('other', 'task')]: 11,
+    })
+    expect(applyMessages(EMPTY_THREAD, [backlog]).receipts).toEqual(frame.receipts)
+    expect(applyEvent(frame, say(6, 'msg', 'a')).receipts).toBe(frame.receipts)
+    expect(applyMessages(frame, [pending, start, confirmed], 2).receipts).toEqual({})
+    expect(EMPTY_THREAD.receipts).toEqual({})
+  })
+
   it('回复的时间取新一次事件，补发刷新也不改成现在', () => {
     const state = applyMessages(EMPTY_THREAD, [say(1, 'msg', 'a'), say(2, 'msg', 'ab')])
     expect(state.entries).toMatchObject([{ kind: 'item', at: 2 }])
@@ -241,6 +234,21 @@ describe('补发', () => {
     ])
     expect(resumed.entries[1]).toMatchObject({ item: { text: '改好了' } })
     expect(applyMessages(resumed, [{ kind: 'backlog', seq: 11, events: [] }])).toBe(resumed)
+  })
+
+  it('重叠补发和连续增量只换掉更新过的消息，保留历史和索引的引用', () => {
+    const before = applyMessages(EMPTY_THREAD, events.slice(0, 4))
+    const resumed = applyMessages(before, [
+      { kind: 'backlog', seq: 5, events: events.slice(2, 5) },
+      say(5, 'm', '过期帧'),
+      say(6, 'm', '定稿'),
+    ])
+    expect(resumed.index).toBe(before.index)
+    expect(resumed.entries).toHaveLength(3)
+    expect(resumed.entries[0]).toBe(before.entries[0])
+    expect(resumed.entries[2]).toBe(before.entries[2])
+    expect(resumed.entries[1]).toMatchObject({ item: { text: '定稿' }, at: 6 })
+    expect(before.entries[1]).toMatchObject({ item: { text: '改' } })
   })
 
   it('一批里套多条不改动传进来的状态', () => {

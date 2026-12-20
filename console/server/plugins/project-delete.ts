@@ -1,4 +1,5 @@
 import {
+  ASSETS_PLUGIN_ID,
   copyOf,
   type LocalizedText,
   localized,
@@ -26,6 +27,7 @@ export interface DeleteTarget {
   id: ProjectId
   dir: string
   opens: boolean
+  prepareOnly?: boolean
 }
 
 export interface PluginDeleteSource {
@@ -92,6 +94,10 @@ export class PluginProjectDelete implements PluginDeleteSource {
     const reached = await this.#reach(plugin, project)
     if ('error' in reached) return { ...base, report: null, error: reached.error }
     const request: ProjectDeleteRequest = { projectId: project.id, action }
+    if (manifest.id === ASSETS_PLUGIN_ID) {
+      request.projectDir = project.dir
+      if (project.prepareOnly) request.prepareOnly = true
+    }
     try {
       const res = await fetch(
         `http://127.0.0.1:${reached.target.port}${pluginBase(global ? null : project.id, manifest.id)}${manifest.projectDelete}`,
@@ -132,10 +138,19 @@ export class PluginProjectDelete implements PluginDeleteSource {
     }
   }
 
-  ask(project: DeleteTarget, action: ProjectDeleteRequest['action'], only?: ReadonlySet<string>) {
+  async ask(project: DeleteTarget, action: ProjectDeleteRequest['action'], only?: ReadonlySet<string>) {
     const plugins = this.#host.plugins.filter(
       (plugin) => plugin.manifest.projectDelete !== undefined && (!only || only.has(plugin.manifest.id)),
     )
+    const assets = plugins.find((plugin) => plugin.manifest.id === ASSETS_PLUGIN_ID)
+    if (action === 'apply' && assets) {
+      const result = await this.#ask(assets, project, action)
+      if (!result.report || result.report.blocked) return [result]
+      const rest = await Promise.all(
+        plugins.filter((plugin) => plugin !== assets).map((plugin) => this.#ask(plugin, project, action)),
+      )
+      return [result, ...rest]
+    }
     return Promise.all(plugins.map((plugin) => this.#ask(plugin, project, action)))
   }
 }

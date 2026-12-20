@@ -16,7 +16,7 @@ import type {
   ViewLinkTarget,
 } from '@dfs/contracts'
 import { REMOTE_REF_PREFIX, remoteRef } from '@dfs/contracts'
-import type { IdleReason, UpdateState } from '@dfs/contracts/desktop'
+import { AGENT_TOOLS, type IdleReason, type ToolChecks, type UpdateState } from '@dfs/contracts/desktop'
 import type { BuildInfo } from './build.ts'
 
 export type { MessageDelivery, PickInfo, SettingApplies, SettingInput, SettingValue, UpdateState }
@@ -173,6 +173,7 @@ export interface OnboardingItem {
 }
 
 export interface OnboardingReport {
+  tools: ToolChecks
   items: OnboardingItem[]
   projectsDir: { path: string; problem: string | null }
   checkedAt: number
@@ -447,6 +448,7 @@ export const CONSOLE_SETTINGS = {
   lanDirect: 'console.lanDirect',
   language: 'console.language',
   autoTitles: 'console.autoTitles',
+  composerPredictions: 'console.composerPredictions',
   machineName: 'console.machineName',
 } as const
 
@@ -525,6 +527,7 @@ export interface AgentInstructionsView {
 
 export interface SettingsSnapshot {
   canManageLocalService?: boolean
+  canSelectCodexLocal?: boolean
   sections: SettingsSectionInfo[]
   settings: SettingInfo[]
 }
@@ -541,7 +544,7 @@ export interface ApiError {
 
 export const THREAD_TITLE_MAX = 200
 
-export const PROVIDER_IDS = ['claude', 'codex', 'antigravity', 'pi'] as const
+export const PROVIDER_IDS = AGENT_TOOLS
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export const PERMISSION_MODES = ['supervised', 'auto-accept-edits', 'auto', 'full-access'] as const
@@ -654,6 +657,13 @@ export interface ProviderStatus {
   advisory: ProviderVersionAdvisory | null
   update: ProviderUpdateState | null
   codexAuth?: CodexAuthState
+  codexLocal?: {
+    selected: boolean
+    status: Pick<
+      ProviderStatus,
+      'installed' | 'loggedIn' | 'account' | 'models' | 'defaultModel' | 'problem' | 'problemAction' | 'preparing'
+    > | null
+  }
   codexTestLogin?: boolean
 }
 
@@ -739,6 +749,8 @@ export interface ThreadStopTarget {
 }
 
 export interface ThreadSummary extends ModelTraits {
+  codexLocal?: boolean
+  codexLocalOnly?: boolean
   stopTarget?: ThreadStopTarget
   recoveryTurnId?: string
   historyThrough?: number
@@ -764,7 +776,13 @@ export interface ThreadSummary extends ModelTraits {
   worktree: ThreadWorktree | null
 }
 
+export interface SubtaskOrigin {
+  parentId: string
+  taskId: string
+}
+
 export interface SubtaskNote {
+  resultSeq?: number
   taskId: string
   threadId: string
   title: string
@@ -786,6 +804,8 @@ export interface FileChange {
   kind: 'add' | 'update' | 'delete'
   diff: string | null
 }
+
+export const CODEX_IMAGE_TOOL = 'image_gen.imagegen'
 
 export interface ToolImage {
   hash: string
@@ -813,6 +833,7 @@ export type ThreadItem =
       context?: string
       contextSummary?: string
       subtasks?: SubtaskNote[]
+      subtaskOrigin?: SubtaskOrigin
       from?: ThreadSender
     }
   | { type: 'assistant'; text: string; streaming: boolean }
@@ -1067,6 +1088,7 @@ export interface MessageInput {
 }
 
 export interface CreateThreadBody extends ThreadSettings, MessageInput {
+  codexLocal?: boolean
   provider: ProviderId
   remember?: boolean
 }
@@ -1081,6 +1103,7 @@ export interface InputRecovery {
 }
 
 export interface SendMessageBody extends MessageInput {
+  codexLocal?: boolean
   recovery?: InputRecovery
   steer?: boolean
 }
@@ -1194,6 +1217,7 @@ export interface RemotePeerView {
   fingerprint: string
   confirmed: boolean
   adding?: boolean
+  upgrade?: { side: 'local' | 'peer'; version?: string }
   online: boolean
   lastSeenAt: number | null
   address: string | null
@@ -1212,7 +1236,24 @@ export interface RemoteGrantView {
 
 export type RemoteProjectStatus = 'online' | 'offline' | 'revoked' | 'expired' | 'unconfirmed'
 
+export const REMOTE_PLUGIN_VERSIONS = Object.freeze({ storyboard: 1, shotlist: 1, editor: 1 })
+export type RemotePlugin = keyof typeof REMOTE_PLUGIN_VERSIONS
+export type RemotePluginVersions = Record<RemotePlugin, number>
+
+export interface RemotePluginIssue {
+  plugin: RemotePlugin
+  caller: number | null
+  host: number | null
+}
+
+export function availableRemoteScopes(scopes: readonly RemoteScope[], issues?: RemotePluginIssue[]) {
+  if (!issues?.some((item) => item.plugin === 'editor')) return scopes
+  const shotlist = !issues.some((item) => item.plugin === 'shotlist')
+  return scopes.filter((scope) => scope !== 'render' && (scope !== 'check' || shotlist))
+}
+
 export interface RemoteProjectView {
+  pluginIssues?: RemotePluginIssue[]
   generation: number
   fingerprint: string
   peerId: string
@@ -1242,7 +1283,7 @@ export interface RemoteGrantorView {
 
 export interface RemoteView {
   agentSyncPending?: string[]
-  agents?: { peerId: string; grant: string }[]
+  agents?: { peerId: string; grant: string; pluginIssues?: RemotePluginIssue[] }[]
   pendingRemovals?: string[]
   identity: RemoteIdentityView
   grantors: RemotePeerView[]
@@ -1286,6 +1327,8 @@ export interface AgentSelection {
 }
 
 export interface AgentSessionView {
+  question?: { task: string; seq: number; ready: boolean }
+  outcome?: TurnEnding
   id: string
   title: string
   state: ThreadState
@@ -1306,6 +1349,9 @@ export interface AgentHistory {
 }
 
 export interface AgentChoice extends AgentHistory {
+  receiptUnavailable?: true
+  accepted?: string
+  pluginIssues?: RemotePluginIssue[]
   stamp: string | null
   scopes: RemoteScope[]
   problem: string | null

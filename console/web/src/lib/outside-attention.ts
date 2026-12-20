@@ -1,17 +1,17 @@
 import { desktopWindow } from '@dfs/contracts/desktop'
 import { useEffect, useRef } from 'react'
-import type { LastReply, PendingApprovalView, ThreadState, ThreadSummary } from '../../../shared/api'
-import { api } from './api'
+import type { ThreadSummary } from '../../../shared/api'
 import {
   finishedLead,
   notificationTag,
+  sameActivity,
   type TabPresence,
-  type ThreadChanges,
+  type ThreadActivity,
   threadChanges,
-  threadStates,
   unattended,
   waitingLead,
 } from './attention'
+import { fetchReplyLead } from './needs-reason'
 import {
   notifiesFromPage,
   notifyActive,
@@ -20,9 +20,11 @@ import {
   settleNotifyPreference,
   startNotifyWorker,
 } from './notify'
+import { pendingApprovals } from './pending-approvals'
 import { navigate } from './router'
 import { parseRoute, threadPath } from './routes'
 import { shortTitle } from './thread-title'
+import { listedThread } from './threads'
 
 const PRESENCE_CHANNEL = 'dfs-console-presence'
 const SENDER_LOCK = 'dfs-console-notifier'
@@ -79,18 +81,6 @@ async function allTabs() {
   return [own, ...replies]
 }
 
-async function waitingBody(threadId: string) {
-  const pending = await api<PendingApprovalView[]>(`/api/threads/${encodeURIComponent(threadId)}/approvals`).catch(
-    () => [],
-  )
-  return waitingLead(pending[0]?.request ?? null)
-}
-
-async function finishedBody(threadId: string) {
-  const reply = await api<LastReply>(`/api/threads/${encodeURIComponent(threadId)}/last-reply`).catch(() => null)
-  return finishedLead(reply?.lead ?? null)
-}
-
 function openThread(threadId: string) {
   const path = threadPath(threadId)
   if (location.pathname !== path) navigate(path)
@@ -125,30 +115,51 @@ export function showFromPage(title: string, body: string, threadId: string) {
   })
 }
 
-async function show(thread: ThreadSummary, body: string) {
-  const title = shortTitle(thread.title)
-  if (notifiesFromPage()) return showFromPage(title, body, thread.id)
-  const registration = await notifyWorker()
-  await registration.showNotification(title, {
-    body,
-    tag: notificationTag(thread.id),
-    renotify: true,
-    data: { threadId: thread.id },
-  } as NotificationOptions)
+async function show(current: () => ThreadSummary | undefined) {
+  const registration = notifiesFromPage() ? null : await notifyWorker()
+  let thread = current()
+  while (thread) {
+    let body: string
+    if (thread.state === 'waiting') {
+      const pending = await pendingApprovals(thread)
+      const latest = current()
+      if (latest !== thread) {
+        thread = latest
+        continue
+      }
+      if (!pending?.length) return
+      body = waitingLead(pending[0].request)
+    } else {
+      const lead = await fetchReplyLead(thread)
+      thread = current()
+      if (!thread || lead === undefined) return
+      body = finishedLead(lead)
+    }
+    const title = shortTitle(thread.title)
+    if (!registration) await showFromPage(title, body, thread.id)
+    else
+      await registration.showNotification(title, {
+        body,
+        tag: notificationTag(thread.id),
+        renotify: true,
+        data: { threadId: thread.id },
+      } as NotificationOptions)
+    reportDelivery(true)
+    return
+  }
 }
 
-async function notifyChanges(changes: ThreadChanges) {
+async function notifyChanges(notices: ThreadActivity[], active: (activity: ThreadActivity) => boolean) {
   if (!sender || !notifyActive()) return
   const tabs = await allTabs()
-  const jobs = [
-    ...changes.waiting.map((thread) => ({ thread, body: () => waitingBody(thread.id) })),
-    ...changes.finished.map((thread) => ({ thread, body: () => finishedBody(thread.id) })),
-  ].filter(({ thread }) => unattended(tabs, thread.id))
-  for (const job of jobs) {
-    await show(job.thread, await job.body()).then(
-      () => reportDelivery(true),
-      () => reportDelivery(false),
-    )
+  for (const notice of notices) {
+    if (!unattended(tabs, notice.id)) continue
+    const current = () => {
+      if (!active(notice) || !notifyActive() || !unattended([presence()], notice.id)) return
+      const thread = listedThread(notice.id)
+      if (thread && sameActivity(notice, thread)) return thread
+    }
+    if (current()) await show(current).catch(() => reportDelivery(false))
   }
 }
 
@@ -158,22 +169,23 @@ function onWorkerMessage(event: MessageEvent<{ type?: string; threadId?: unknown
 }
 
 export function useOutsideAttention(threads: ThreadSummary[] | null) {
-  const previous = useRef<Map<string, ThreadState> | null>(null)
+  const previous = useRef<Map<string, ThreadActivity>>(new Map())
 
   useEffect(() => {
     startPresence()
     void settleNotifyPreference().then(startNotifyWorker)
     const workers = navigator.serviceWorker
-    if (!workers) return
-    workers.addEventListener('message', onWorkerMessage)
-    workers.startMessages()
-    return () => workers.removeEventListener('message', onWorkerMessage)
+    workers?.addEventListener('message', onWorkerMessage)
+    workers?.startMessages()
+    return () => {
+      previous.current.clear()
+      workers?.removeEventListener('message', onWorkerMessage)
+    }
   }, [])
 
   useEffect(() => {
-    if (!threads) return
-    const changes = threadChanges(previous.current, threads)
-    previous.current = threadStates(threads)
-    if (changes.waiting.length || changes.finished.length) void notifyChanges(changes)
+    const { states, notices } = threadChanges(previous.current, threads ?? [])
+    previous.current = states
+    if (notices.length) void notifyChanges(notices, (notice) => previous.current.get(notice.id) === notice)
   }, [threads])
 }

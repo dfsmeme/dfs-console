@@ -558,3 +558,11 @@ describe('卡片缩略图', () => {
     expect(CardPreview.safeParse({ icon: 'image', extra: 1 }).success).toBe(false)
   })
 })
+
+it('新建项目由工作台收集输入，回项目和名字或取消', () => {
+  const request = { id: 1, method: 'ui/create-project', params: {} }
+  expect(parseViewRequest(request)).toEqual(request)
+  expect(parseViewRequest({ ...request, params: { path: '/tmp' } })).toBeNull()
+  const result = { projectId: 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV', name: '测评' }
+  expect(parseHostResponse({ id: 1, result })).toEqual({ id: 1, result })
+})

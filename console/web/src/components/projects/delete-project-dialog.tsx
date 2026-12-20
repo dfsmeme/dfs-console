@@ -208,10 +208,11 @@ export function DeleteProjectDialog() {
     if (!preview || blocker || pending || !label) return
     setPending(true)
     setError(null)
-    markDeletedHere(preview.project.id)
+    const undoMark = markDeletedHere(preview.project.id)
     try {
       const result = await deleteProject(preview.project.id, input)
       if (!result.ok) {
+        undoMark()
         setError(result.error)
         if (result.busy.length) setLoaded({ kind: 'ready', preview: { ...preview, busy: result.busy } })
         return
@@ -219,6 +220,7 @@ export function DeleteProjectDialog() {
       forgetProject(preview.project.id)
       finished(preview.project.id, label, result.failures)
     } catch (e) {
+      undoMark()
       setError((e as Error).message)
     } finally {
       setPending(false)

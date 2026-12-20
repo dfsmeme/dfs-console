@@ -1,3 +1,4 @@
+import { copyOf } from '@dfs/contracts'
 import { useSyncExternalStore } from 'react'
 import {
   type CustomModel,
@@ -7,9 +8,11 @@ import {
   type ProvidersResponse,
   providerSettingKey,
   type SettingsSnapshot,
+  type ThreadSummary,
   type UpdateProviderResponse,
 } from '../../../shared/api'
 import { EMPTY_MODEL_PREFERENCES, type ModelPreferences } from '../../../shared/provider-models'
+import { codexAccountCopy } from '../copy/components/settings/codex-account'
 import { api } from './api'
 import { subscribeConsoleEvents } from './events'
 import { useSettings } from './settings'
@@ -85,6 +88,39 @@ function subscribe(listener: () => void) {
 
 export function useProviders() {
   return useSyncExternalStore(subscribe, () => state)
+}
+
+export function codexSignInLabel(provider?: ProviderStatus) {
+  if (provider?.id !== 'codex' || provider.codexTestLogin) return null
+  const copy = copyOf(codexAccountCopy)
+  if (provider.codexLocal?.selected) return copy.localSignIn
+  if (!provider.codexAuth) return null
+  const method = provider.codexAuth.method
+  return method ? `${copy.consoleSignIn} · ${method === 'apiKey' ? 'API key' : 'ChatGPT'}` : copy.consoleSignIn
+}
+
+export function providerForSession(
+  provider: ProviderStatus,
+  localProject = true,
+  thread?: Pick<ThreadSummary, 'state' | 'codexLocal'> | null,
+): ProviderStatus {
+  const local = provider.codexLocal
+  if (provider.id !== 'codex' || !local) return provider
+  const selected = localProject && (thread && thread.state !== 'idle' ? !!thread.codexLocal : local.selected)
+  if (!selected) return local.selected ? { ...provider, codexLocal: { ...local, selected } } : provider
+  const status = local.status
+  return {
+    ...provider,
+    codexLocal: { ...local, selected },
+    installed: status?.installed ?? provider.installed,
+    loggedIn: status?.loggedIn ?? null,
+    account: status?.account ?? null,
+    models: status?.models ?? [],
+    defaultModel: status?.defaultModel ?? null,
+    problem: status ? status.problem : copyOf(codexAccountCopy).checkLocal,
+    problemAction: status?.problemAction,
+    preparing: status?.preparing,
+  }
 }
 
 export function refreshProviders() {

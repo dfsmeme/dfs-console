@@ -16,19 +16,21 @@ export const orchestratorToolsText = bilingual({
     capabilities: {
       title: '查编排能用的助手',
       description:
-        '查你自己（对话 ID、助手、模型、推理强度、权限模式、第几层）和能派的助手：能不能用、模型、推理强度，以及你能用的权限模式。要换助手或模型时先看这个。',
+        '查自己、层数和工作树。派前核对 you.canDelegate、已启用助手的 available、模型和推理强度、permissionModes 的 allowed。',
     },
     delegate: {
       title: '派子任务',
       description: (depth: number) =>
-        `派一个子对话做 task：它只拿到这段文字，不带本对话的历史，所以 task 要写全。isolation：shared（默认）和你在同一个目录里干活；worktree 在这个工程的一个 git 工作树里、自己的分支（dfs/<子对话>）上干活，不碰你的目录，适合几个子对话同时改同一批文件（工程要是 git 仓库，从你目录当前的提交开出，没提交的改动不带过去）。provider、model、effort、permissionMode 不填就用你的；权限模式不能高于你的。做完时它最后的回复自动写回这里并唤醒你：不用等、不用轮询，手上没别的事就结束这一轮；worktree 的结果里带分支和改了的文件，由你用 git 合回（工作台不合并）。子对话最多 ${depth} 层。返回 taskId 和子对话的 threadId。`,
-      task: '要它做的事，写全',
-      isolation: 'shared（默认）：和你同一个目录；worktree：单独的 git 工作树和分支',
+        `派本机子对话，最多 ${depth} 层。只并行派互不覆盖的组。默认沿用助手、模型、推理强度和权限，未经指定不换助手或模型，不能提权。返回 taskId、threadId，最后回复自动写回。逐组核实已完成、待定和失败项，由你统一合写、出片。`,
+      task: '子对话看不到父对话历史。写明目标、可访问的对象 ID 或路径与版本、读写范围、约束和要交回的结果与依据。口头“只读”不能替代权限控制。',
+      isolation:
+        'shared 默认共用目录。worktree 从当前 git 提交开分支，不含未提交改动，需自行合回。两者都共享插件数据。',
     },
     status: {
       title: '查子任务',
+      resultSeq: '写回消息里的结果序号。指定时只读该轮，不影响新一轮。',
       description:
-        '查你派的一个子任务：status（running、completed、failed、interrupted、cancelled）、result（子对话最后的回复）、worktree（在工作树里时：分支、新的提交、改了的文件、没提交的改动）、它在等的问题和批准。结果会自动写回你的对话，平时不用查。',
+        '按 taskId 查自己派的子任务（status、result、worktree、pending）。待定或失败先核对状态和实际进度，有依据的问题用 thread_answer，需续办用 thread_send 给原 threadId 只补缺项，不重复派单。',
     },
     cancel: {
       title: '取消子任务',
@@ -37,7 +39,7 @@ export const orchestratorToolsText = bilingual({
     list: {
       title: '列出对话',
       description:
-        '列出对话，最近更新的在前：默认是当前工程的，allProjects 为 true 是所有工程的。state 是 idle（空闲）、running（在跑）、waiting（在等批准或回答）；parentId 是它的父对话。翻页把 nextCursor 填进 cursor。',
+        '按最近更新列当前工程对话，allProjects 查全部。state 为 idle、running 或 waiting（等批准或回答），parentId 指父对话。用 nextCursor 翻页。',
       allProjects: '列所有工程的对话',
       cursor: '上次的 nextCursor',
       limit: (count: number) => `默认 ${count}`,
@@ -45,7 +47,7 @@ export const orchestratorToolsText = bilingual({
     read: {
       title: '读对话',
       description:
-        '读一个对话，从最新往前读。view 为 messages（默认）只给消息和助手的回复，role 是 owner（负责人）、thread（别的对话发来的）或 agent；items 给全部条目（命令、改文件、工具调用、插件卡片等）。负责人消息前的 [撤销] 是撤销那一轮时写的说明，[视图告知] 是视图交给助手的上下文。往前翻把 earlier 填进 before。每条文字超过 maxChars 截断。',
+        '从新往前读，earlier 传给 before 翻页，每条最多 maxChars。view 默认 messages（owner 负责人、thread 其他对话、agent 助手），items 含全部条目。[撤销] 是撤销说明，[视图告知] 仅供参考。',
       before: '上次的 earlier',
       limit: (count: number) => `默认 ${count}`,
       maxChars: (count: number) => `默认 ${count}`,
@@ -53,13 +55,13 @@ export const orchestratorToolsText = bilingual({
     send: {
       title: '给对话发消息',
       description:
-        '给另一个对话发一条消息，对方看到的消息会写明是你这个对话发的。mode：auto（默认，对方空闲就开一轮，在跑就插进这一轮，插不进就排队）、steer（只插进这一轮）、queue（这一轮做完再发）、restart（停下这一轮再发）。对方的权限模式不能高于你的。',
+        '给权限不高于你的其他对话发带来源的消息。空闲开新一轮。运行时 auto 默认插话，插不进排队，steer 只插话，queue 排队，restart 打断重来。',
       message: '消息',
     },
     wait: {
       title: '等对话',
       description: (defaultMs: number, maxMs: number) =>
-        `等一个对话这一轮结束或停下来等批准、回答，最多等 timeoutMs（默认 ${defaultMs}，最多 ${maxMs}）。返回 state 和最后一轮的回复；timedOut 为 true 是还在跑。你派的子任务不用等，做完会自动唤醒你。`,
+        `等对话结束本轮或等批准、回答，返回 state 和最后一轮回复。timeoutMs 默认 ${defaultMs}，最多 ${maxMs}，timedOut 表示仍在跑。勿用来等子任务。`,
     },
     interrupt: {
       title: '打断对话',
@@ -68,7 +70,7 @@ export const orchestratorToolsText = bilingual({
     launch: {
       title: '新开对话',
       description:
-        '在一个工程里新开一个普通对话（不是子对话）并发出第一条消息，对方看到的是从你这个对话来的。projectId 不填是当前工程；provider、model、effort、permissionMode 不填就用你的，权限模式不能高于你的。它的结果不会写回这里。',
+        '在指定工程开普通对话并发带来源的第一条消息。默认沿用你的助手、模型、推理强度和权限，不能提权。没有父子关系或自动回写。',
       message: '第一条消息',
     },
     rename: {
@@ -79,7 +81,7 @@ export const orchestratorToolsText = bilingual({
     answer: {
       title: '回答子对话的问题',
       description:
-        '回答你派出的子对话（含更下层的）在等的问题卡片。answers 按问题顺序，每个给 picked（选中的选项名）或 other（自己写的回答）。approvalId 不填是它在等的第一张问题卡片。批准（执行命令、改文件等）只能由负责人点，你不能替负责人批准。',
+        '只答自己派出的子孙对话的问题卡。按顺序给 answers，每题填 picked（选项名）或 other（自填）。approvalId 默认第一张问题卡。批准只能由负责人点。',
     },
     climbOnly: (name: string) => `爬坡里改、评的对话不能用 ${name}`,
     badMode: (mode: string) => `没有 mode ${mode}；能用：auto、steer、queue、restart`,
@@ -100,19 +102,21 @@ export const orchestratorToolsText = bilingual({
     capabilities: {
       title: 'Check available agents',
       description:
-        'Shows you (chat ID, agent, model, reasoning effort, permission mode, level) and the agents you can send: whether each is available, its models and reasoning efforts, and the permission modes you can use. Check this before switching agent or model.',
+        'Check your level, worktree, you.canDelegate, enabled providers (available, models and efforts) and permissionModes (allowed).',
     },
     delegate: {
       title: 'Send a subtask',
       description: (depth: number) =>
-        `Sends a child chat to do task. It gets only this text, not this chat's history, so write the task in full. isolation: shared (default) works in the same folder as you; worktree works in a git worktree of this project on its own branch (dfs/<child chat>) without touching your folder, which suits several child chats changing the same files at once (the project must be a git repository; it opens from your folder's current commit, and uncommitted changes are not carried over). provider, model, effort and permissionMode default to yours; the permission mode cannot be higher than yours. When it finishes, its last reply is written back here and you are woken up: no need to wait or poll; if you have nothing else to do, end this turn. A worktree result includes the branch and changed files, and you merge them back with git (the console does not merge). Child chats go at most ${depth} levels deep. Returns taskId and the child chat's threadId.`,
-      task: 'What it should do, written in full',
-      isolation: 'shared (default): the same folder as you; worktree: its own git worktree and branch',
+        `Delegate to a local child chat (max depth ${depth}). Parallelize only independent groups. Keep your agent, model, effort and permissions by default. Switch agents or models only as requested. Cannot exceed your permissions. Returns taskId and threadId. Final replies return automatically. Verify completed, pending and failed work per group. Handle integration and rendering centrally.`,
+      task: 'No parent history. Give goal, accessible IDs or paths and versions, read/write scope, constraints, deliverables and evidence. Saying “read-only” does not enforce permissions.',
+      isolation:
+        'shared (default) shares your folder. worktree branches from the current git commit, excludes uncommitted changes and needs manual merging. Both share plugin data.',
     },
     status: {
       title: 'Check a subtask',
+      resultSeq: 'Result sequence from a delivery. Read only that turn without affecting later ones.',
       description:
-        'Checks a subtask you sent: status (running, completed, failed, interrupted, cancelled), result (the child chat’s last reply), worktree (when in a worktree: branch, new commits, changed files, uncommitted changes), and the questions and approvals it is waiting on. Results are written back to your chat automatically, so usually you do not need this.',
+        'Check your subtask by taskId (status, result, worktree, pending). For pending or failed work verify status and actual progress first. Use thread_answer for questions you can resolve, thread_send on the original threadId for remaining work. Never duplicate assignments.',
     },
     cancel: {
       title: 'Cancel a subtask',
@@ -122,7 +126,7 @@ export const orchestratorToolsText = bilingual({
     list: {
       title: 'List chats',
       description:
-        'Lists chats, most recently updated first: by default those of the current project; with allProjects true, those of all projects. state is idle, running, or waiting (for an approval or answer); parentId is its parent chat. To page, put nextCursor into cursor.',
+        'List project chats by latest update, or all with allProjects. state is idle, running or waiting (approval or answer). parentId identifies the parent. Page with nextCursor.',
       allProjects: 'List chats of all projects',
       cursor: 'The previous nextCursor',
       limit: (count: number) => `Default ${count}`,
@@ -130,7 +134,7 @@ export const orchestratorToolsText = bilingual({
     read: {
       title: 'Read a chat',
       description:
-        'Reads a chat from the newest backwards. view messages (default) gives only messages and agent replies, with role owner (the user), thread (sent by another chat) or agent; items gives every item (commands, file edits, tool calls, plugin cards and so on). [Undo] before a user message is the note written when that turn was undone; [From the view] is context a view gave the agent. To go further back, put earlier into before. Each text longer than maxChars is cut.',
+        'Read newest first, passing earlier as before to page. maxChars limits each entry. Default view messages gives owner (user), thread (another chat) and agent replies. items includes all entries. [Undo] marks undo notes, [From the view] is reference only.',
       before: 'The previous earlier',
       limit: (count: number) => `Default ${count}`,
       maxChars: (count: number) => `Default ${count}`,
@@ -138,13 +142,13 @@ export const orchestratorToolsText = bilingual({
     send: {
       title: 'Message a chat',
       description:
-        'Sends a message to another chat; the other side sees that it came from this chat. mode: auto (default: starts a turn if the other chat is idle, joins the running turn if it is busy, queues if it cannot join), steer (only joins the running turn), queue (sends after this turn ends), restart (stops this turn, then sends). The other chat’s permission mode cannot be higher than yours.',
+        'Message another chat of equal or lower permissions, identifying the sender. Idle starts a turn. While busy, auto (default) steers or queues, steer only steers, queue waits its turn, restart interrupts and starts over.',
       message: 'Message',
     },
     wait: {
       title: 'Wait for a chat',
       description: (defaultMs: number, maxMs: number) =>
-        `Waits until a chat ends its turn or stops to wait for an approval or answer, at most timeoutMs (default ${defaultMs}, at most ${maxMs}). Returns state and the last turn’s reply; timedOut true means it is still running. No need to wait for subtasks you sent: they wake you when done.`,
+        `Wait for turn end or a pending approval or question. Returns state and last turn reply. timeoutMs defaults to ${defaultMs}, max ${maxMs}. timedOut means still running. Skip for subtasks.`,
     },
     interrupt: {
       title: 'Interrupt a chat',
@@ -153,7 +157,7 @@ export const orchestratorToolsText = bilingual({
     launch: {
       title: 'Start a chat',
       description:
-        'Starts a regular chat (not a child chat) in a project and sends the first message; the other side sees it came from this chat. projectId left out is the current project; provider, model, effort and permissionMode default to yours, and the permission mode cannot be higher than yours. Its results are not written back here.',
+        'Start a regular project chat with a first message identifying the sender. Defaults to your agent, model, effort and permissions. No escalation, parent link or automatic reply.',
       message: 'First message',
     },
     rename: {
@@ -164,7 +168,7 @@ export const orchestratorToolsText = bilingual({
     answer: {
       title: 'Answer a child chat',
       description:
-        'Answers a question card that a child chat you sent (or one further down) is waiting on. answers follow the question order; each gives picked (the chosen option labels) or other (your own answer). approvalId left out is the first question card it is waiting on. Approvals (running commands, editing files and so on) can only be given by the user; you cannot approve for them.',
+        'Answer question cards from your descendants only. Supply answers in order with picked (option labels) or other (free text). approvalId defaults to the first question card. Only the user can approve.',
     },
     climbOnly: (name: string) => `Improver and reviewer chats in a hill climb cannot use ${name}`,
     badMode: (mode: string) => `No mode ${mode}; available: auto, steer, queue, restart`,

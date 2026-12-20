@@ -1,8 +1,9 @@
+import { ASSET_A, cleanTempDirs, PNG } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FRAME_THUMB_STEP, frameThumbWidth } from '../shared/api.ts'
 import type { ThumbTimings } from './frame-thumbs.ts'
 import type { Setup } from './testing.ts'
-import { ASSET_A, agent, cleanTempDirs, HUB, PNG, setup } from './testing.ts'
+import { agent, HUB, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -160,7 +161,7 @@ describe('写好关键帧时在后台截', () => {
 
   it('用到的素材换了重截；只是读到了素材的信息不截', async () => {
     const s = await started()
-    s.host.addAsset(ASSET_A, '图')
+    s.host.library.addAsset(ASSET_A, '图')
     await agent(s, [{ op: 'update_shot', id: 's1', html: `<img src="asset:${ASSET_A}">` }])
     s.thumbs.watch()
     await drained(s)
@@ -168,7 +169,7 @@ describe('写好关键帧时在后台截', () => {
     await s.service.refreshAssets()
     await drained(s)
     expect(s.snapshots.requests).toHaveLength(0)
-    const asset = s.host.assets.get(ASSET_A)
+    const asset = s.host.library.assets.get(ASSET_A)
     if (asset) asset.brief.hash = 'b'.repeat(64)
     await s.service.refreshAssets()
     await drained(s)

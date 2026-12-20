@@ -1,5 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>DFS Console</title>
-  <rect x="6" y="12" width="52" height="40" rx="8" fill="none" stroke="#a1a1aa" stroke-width="6"/>
-  <path d="M27 22 L42 32 L27 42 Z" fill="#f43f5e"/>
+  <path fill="#f43740" d="M13 4 H32 C48 4 60 16 60 32 S48 60 32 60 H13 Q8 60 8 55 V9 Q8 4 13 4 Z"/>
+  <path fill="#ff921c" d="M8 32 V9 Q8 4 13 4 H32 Q46 4 54 15 Q50 10 41 14 C20 21 9 25 8 32 Z"/>
+  <path fill="#be1048" d="M8 32 C8 37 26 46 40 50 Q48 53 54 49 Q46 60 32 60 H13 Q8 60 8 55 Z"/>
+  <path fill="#fff" d="M24 21 Q24 17 28 19 L46 30 Q49 32 46 34 L28 45 Q24 47 24 43 Z"/>
 </svg>

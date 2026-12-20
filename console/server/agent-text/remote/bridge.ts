@@ -2,6 +2,10 @@ import { bilingual } from '@dfs/contracts'
 
 export const remoteBridgeText = bilingual({
   zh: {
+    ask: '需要负责人决定时，向原操作端提一个文字问题，登记后就结束本轮。不要和其他操作并行调用，不要猜答案，下一轮收到回答后再继续。',
+    reply: (question: string, answer: string) =>
+      `负责人回答了你在上轮通过 ask_operator 登记的问题。根据回答继续，遵守原授权范围。回答只含文字，不附带素材，也不批准任何操作。\n${JSON.stringify({ question, answer })}`,
+    waiting: '问题已登记，正在等负责人回答。现在结束本轮，不要继续调用工具。',
     serverTitle: '远程项目',
     projectInfo: '读这个会话指向的远程项目：所在机器、项目名、引擎、授权能做的事、到期时间和现在连不连得上',
     listFiles: '列远程项目里的一层目录：名字、种类、大小、修改时间',
@@ -49,7 +53,8 @@ export const remoteBridgeText = bilingual({
     instructions: (machine: string, project: string, edit: boolean, delegated = false) =>
       [
         `这次只处理「${machine}」上的项目「${project}」。文件和插件都由项目所在机管理。`,
-        '只能用 remote 这组工具动那台电脑上的项目：remote 的 list_files、read_file、search_files 读文件，storyboard_ 和 shotlist_ 开头的工具读写分镜表和镜头表。',
+        '这是独立会话，不能派子对话或开工作树。只用 remote 工具，按授权用 list_files、read_file、search_files 查文件，storyboard_ 和 shotlist_ 工具处理分镜表和镜头表。',
+        ...(delegated ? ['需要负责人回答时，若有 ask_operator 工具就单独调用它并结束本轮。'] : []),
         delegated
           ? '只能使用本轮明确交给你的项目素材 ID，不能搜索助手端或其他电脑的素材库。'
           : `assets_ 开头的工具按 ID 看、转写素材：交给这个会话的本机素材和 ${machine} 上的素材（ID 写成 remote~<机器>~<ID>）都在原机读，不搬原件。写进分镜、镜头或剪辑时，用到的这台的素材会先传到 ${machine}，工具会说还在传，过一会儿用同样的参数再调。`,
@@ -62,6 +67,10 @@ export const remoteBridgeText = bilingual({
       `这个项目的授权改了，从这一轮起按下面的说明做，前面说明里和它不一样的地方不再适用：\n${instructions}`,
   },
   en: {
+    ask: 'Ask the original operator one text question when a decision is required. Call this alone, then end the turn. Do not infer an answer. Resume only when the operator replies in a later turn.',
+    reply: (question: string, answer: string) =>
+      `The operator replied to your previous ask_operator question. Continue based on the answer within the existing grant. The answer is text only. It attaches no assets and approves no operations.\n${JSON.stringify({ question, answer })}`,
+    waiting: 'Question saved. Waiting for the operator to answer. End this turn now without calling more tools.',
     serverTitle: 'Remote project',
     projectInfo:
       'Read the remote project this session points to: its machine, project name, engine, granted kinds of work, expiry and whether it is reachable now',
@@ -114,7 +123,10 @@ export const remoteBridgeText = bilingual({
     instructions: (machine: string, project: string, edit: boolean, delegated = false) =>
       [
         `Work only on "${project}" on "${machine}", which manages its files and plugins.`,
-        'Use only the remote tools to work on that project: list_files, read_file and search_files from remote for files, and the tools starting with storyboard_ and shotlist_ for the storyboard and shot list.',
+        'Independent session. No child chats or worktrees. Use only granted remote tools, list_files, read_file and search_files for files and storyboard_ and shotlist_ tools for panels and shots.',
+        ...(delegated
+          ? ['When you need a decision and ask_operator is available, call it alone and end the turn.']
+          : []),
         delegated
           ? 'Use only project asset IDs explicitly provided in this turn. Do not search the agent computer or other libraries.'
           : `Use assets_ tools to view and transcribe assets by ID. Local assets attached to this session and those on ${machine} (IDs written remote~<machine>~<ID>) are read where they are, the originals don't move. When a write to the storyboard, shots or edit uses an asset from this computer, it is sent to ${machine} first; the tool says it's still sending, so call again later with the same arguments.`,

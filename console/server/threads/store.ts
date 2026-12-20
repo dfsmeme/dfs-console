@@ -29,6 +29,8 @@ import { delegatedSession } from '../remote/task-protocol.ts'
 import { parseWorktree, type WorktreeRecord } from '../worktrees.ts'
 
 export interface ThreadRecord extends ModelTraits {
+  codexLocal?: boolean
+  codexLocalOnly?: boolean
   id: string
   projectId: string
   provider: ProviderId
@@ -71,6 +73,20 @@ interface SubtaskRow {
 
 const SUBTASK_COLUMNS = 'id, thread_id, isolation, status, result, created_at, finished_at, delivered_at, hand_off'
 
+const CHILD_TASKS = 'FROM threads JOIN subtasks ON subtasks.thread_id = threads.id'
+const PENDING = 'subtasks.finished_at IS NOT NULL AND subtasks.delivered_at IS NULL'
+const EARLIER = `preferences ON preferences.key >= 'subtask-mail:' || subtasks.id || ':'
+  AND preferences.key < 'subtask-mail:' || subtasks.id || ';'`
+
+interface ResultKey {
+  id: string
+  seq: number
+}
+
+function subtaskStatus(status: string): SubtaskStatus {
+  return SUBTASK_STATUSES.includes(status as SubtaskStatus) ? (status as SubtaskStatus) : 'interrupted'
+}
+
 function toSubtask(row: SubtaskRow): SubtaskRecord {
   return {
     id: row.id,
@@ -78,13 +94,20 @@ function toSubtask(row: SubtaskRow): SubtaskRecord {
     isolation: SUBTASK_ISOLATIONS.includes(row.isolation as SubtaskIsolation)
       ? (row.isolation as SubtaskIsolation)
       : 'shared',
-    status: SUBTASK_STATUSES.includes(row.status as SubtaskStatus) ? (row.status as SubtaskStatus) : 'interrupted',
+    status: subtaskStatus(row.status),
     result: row.result,
     createdAt: row.created_at,
     finishedAt: row.finished_at,
     deliveredAt: row.delivered_at,
     handOff: row.hand_off,
   }
+}
+
+export interface SubtaskResultSource {
+  started: number
+  seq: number
+  turnId: string
+  text: string
 }
 
 export interface StoredItem {
@@ -96,6 +119,7 @@ export interface StoredItem {
 }
 
 interface ThreadRow {
+  codex_local?: string | null
   id: string
   project_id: string
   provider: string
@@ -133,7 +157,13 @@ export type NewEvent = Omit<ThreadEvent, 'seq' | 'threadId' | 'at'>
 const THREAD_COLUMNS =
   'id, project_id, provider, model, permission_mode, provider_session_id, title, created_at, updated_at, effort, fast, ultracode, pinned_at, archived_at, parent_id, worktree, audience, language, acted_at, title_source, attention_dismissed_at'
 
+const CODEX_LOCAL = `CASE WHEN threads.provider = 'codex' THEN
+  (SELECT value FROM preferences WHERE key = 'codex-local:' || threads.id) END AS codex_local`
+
 const ENDED_TURNS = "('completed', 'failed', 'interrupted')"
+
+const RESULT_SEQ = `coalesce((SELECT seq FROM events WHERE thread_id = subtasks.thread_id
+  AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1), 0)`
 
 const DEFAULTS_KEY = 'composer-defaults'
 
@@ -152,6 +182,7 @@ export function isPermissionMode(value: unknown): value is PermissionMode {
 function toThread(row: ThreadRow): ThreadRecord {
   return {
     id: row.id,
+    ...(row.codex_local ? { codexLocalOnly: true, codexLocal: row.codex_local === 'local' } : {}),
     projectId: row.project_id,
     provider: isProviderId(row.provider) ? row.provider : 'claude',
     model: row.model,
@@ -234,14 +265,58 @@ export function threadTitle(text: string, card?: { title: string } | null) {
   return titleFrom(cardSubject(card.title))
 }
 
+export class StaleMail extends Error {}
+
 export class ThreadStore {
   readonly #db: Database
   readonly #remote: RemoteStore
+  readonly #insertEvent
+  readonly #getThread
+  readonly #getSubtask
+  readonly #hasResults
+  readonly #getResults
+  readonly #resultSources
+  readonly #lastTurn
+  readonly #updateSubtask
   readonly #lastTurns = new Map<string, LastTurn | null>()
 
   constructor(db: Database, remote = new RemoteStore(db)) {
     this.#db = db
     this.#remote = remote
+    this.#insertEvent = db.prepare('INSERT INTO events (thread_id, kind, item_id, data, at) VALUES (?, ?, ?, ?, ?)')
+    this.#getThread = db.prepare(`SELECT ${THREAD_COLUMNS}, ${CODEX_LOCAL} FROM threads WHERE id = ?`)
+    this.#getSubtask = db.prepare(`SELECT ${SUBTASK_COLUMNS} FROM subtasks WHERE thread_id = ?`)
+    this.#hasResults = db.prepare(`SELECT 1 ${CHILD_TASKS} LEFT JOIN ${EARLIER}
+      WHERE threads.parent_id = ? AND ((${PENDING}) OR preferences.key IS NOT NULL) LIMIT 1`)
+    const source =
+      'subtasks.id, subtasks.hand_off, threads.id AS thread_id, threads.title, threads.worktree, threads.created_at AS created, threads.rowid AS position'
+    this.#getResults = db.prepare(`SELECT ${source}, subtasks.status, subtasks.result, ${RESULT_SEQ} AS seq
+      ${CHILD_TASKS} WHERE threads.parent_id = ? AND ${PENDING}
+      UNION ALL SELECT ${source}, preferences.value ->> 'status', preferences.value ->> 'result', preferences.value ->> 'seq'
+      ${CHILD_TASKS} CROSS JOIN ${EARLIER} WHERE threads.parent_id = ?
+      ORDER BY created, position, seq`)
+    this.#resultSources = db.prepare(`
+      SELECT ended.seq, first.seq AS started, ended.item_id AS turnId, first.data ->> '$.body.text' AS text
+      FROM json_each(?) batch
+      CROSS JOIN events ended ON ended.seq = (batch.value ->> 'seq')
+      CROSS JOIN subtasks ON subtasks.id = (batch.value ->> 'id') AND subtasks.thread_id = ended.thread_id
+      CROSS JOIN threads child ON child.id = ended.thread_id
+      CROSS JOIN events first ON first.seq = (
+        SELECT seq FROM events WHERE thread_id = child.id AND seq < ended.seq
+          AND kind = 'item' AND item_id = 'user:' || ended.item_id ORDER BY seq DESC LIMIT 1)
+      WHERE child.parent_id = ? AND child.project_id = ? AND subtasks.hand_off IS NULL
+        AND ended.kind = 'turn' AND (json_extract(ended.data, '$.body.type') IN ${ENDED_TURNS}
+          OR (batch.value ->> 'question' = 1 AND ended.data ->> '$.body.type' IN ('started', 'retrying')))
+        AND first.data ->> '$.body.type' = 'user' AND first.data ->> '$.turnId' = ended.item_id
+        AND first.data ->> '$.body.subtaskOrigin.parentId' = child.parent_id
+        AND first.data ->> '$.body.subtaskOrigin.taskId' = subtasks.id
+        AND first.data ->> '$.body.from' IS NULL
+    `)
+    this.#lastTurn = db.prepare(
+      `SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND seq <= ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1`,
+    )
+    this.#updateSubtask = db.prepare(`UPDATE subtasks SET status = coalesce(?, status), result = iif(?, ?, result),
+      finished_at = iif(?, ?, finished_at), delivered_at = ? WHERE id = ?`)
   }
 
   create(input: {
@@ -314,20 +389,39 @@ export class ThreadStore {
   }
 
   get(id: string) {
-    const row = this.#db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`).get(id) as ThreadRow | undefined
+    const row = this.#getThread.get(id) as ThreadRow | undefined
     return row ? toThread(row) : undefined
   }
 
   list(projectId: string) {
     const rows = this.#db
-      .prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE project_id = ? ORDER BY updated_at DESC, created_at DESC`)
+      .prepare(
+        `SELECT ${THREAD_COLUMNS}, ${CODEX_LOCAL} FROM threads WHERE project_id = ? ORDER BY updated_at DESC, created_at DESC`,
+      )
       .all(projectId) as unknown as ThreadRow[]
     return rows.map(toThread)
   }
 
-  all() {
-    const rows = this.#db.prepare(`SELECT ${THREAD_COLUMNS} FROM threads`).all() as unknown as ThreadRow[]
-    return rows.map(toThread)
+  all(projectId?: string) {
+    const query = `SELECT threads.*, ${CODEX_LOCAL}, seen_at, subtasks.id AS task_id, status, result, finished_at
+      FROM threads LEFT JOIN thread_seen ON thread_seen.thread_id = threads.id
+      LEFT JOIN subtasks ON subtasks.thread_id = threads.id`
+    const rows =
+      projectId === undefined
+        ? this.#db.prepare(query).all()
+        : this.#db.prepare(`${query} WHERE project_id = ? ORDER BY updated_at DESC, threads.rowid DESC`).all(projectId)
+    type Listed = ThreadRow &
+      Pick<SubtaskRow, 'status' | 'result' | 'finished_at'> & {
+        seen_at: number | null
+        task_id: string | null
+      }
+    return (rows as unknown as Listed[]).map((row) => ({
+      ...toThread(row),
+      seenAt: row.seen_at,
+      subtask: row.task_id
+        ? { id: row.task_id, status: subtaskStatus(row.status), result: row.result, finishedAt: row.finished_at }
+        : undefined,
+    }))
   }
 
   updateSettings(id: string, settings: { model: string; permissionMode: PermissionMode } & ModelTraits) {
@@ -375,12 +469,8 @@ export class ThreadStore {
   lastTurn(threadId: string, through?: number): LastTurn | null {
     const cached = through === undefined ? this.#lastTurns.get(threadId) : undefined
     if (cached !== undefined) return cached
-    const row = this.#db
-      .prepare(
-        `SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND seq <= ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ${ENDED_TURNS} ORDER BY seq DESC LIMIT 1`,
-      )
-      .get(threadId, through ?? Number.MAX_SAFE_INTEGER) as EventRow | undefined
-    const last = row ? lastTurnOf(toEvent(row)) : null
+    const event = this.lastOutcome(threadId, through)
+    const last = event ? lastTurnOf(event) : null
     if (through === undefined) this.#lastTurns.set(threadId, last)
     return last
   }
@@ -395,22 +485,40 @@ export class ThreadStore {
 
   worktreeUsers(owner: string) {
     const rows = this.#db
-      .prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE json_extract(worktree, '$.owner') = ?`)
+      .prepare(`SELECT ${THREAD_COLUMNS}, ${CODEX_LOCAL} FROM threads WHERE json_extract(worktree, '$.owner') = ?`)
       .all(owner) as unknown as ThreadRow[]
     return rows.map(toThread)
   }
 
   children(parentId: string) {
     const rows = this.#db
-      .prepare(`SELECT ${THREAD_COLUMNS} FROM threads WHERE parent_id = ? ORDER BY created_at`)
+      .prepare(`SELECT ${THREAD_COLUMNS}, ${CODEX_LOCAL} FROM threads WHERE parent_id = ? ORDER BY created_at`)
       .all(parentId) as unknown as ThreadRow[]
     return rows.map(toThread)
   }
 
+  setCodexSource(thread: ThreadRecord, local: boolean | null) {
+    const key = `codex-local:${thread.id}`
+    if (local === null) this.#db.prepare('DELETE FROM preferences WHERE key = ?').run(key)
+    else
+      this.#db
+        .prepare('INSERT OR REPLACE INTO preferences(key,value) VALUES (?,?)')
+        .run(key, local ? 'local' : 'returning')
+    thread.codexLocal = local === true
+    thread.codexLocalOnly = local !== null
+  }
+
   delete(id: string) {
     return transaction(this.#db, () => {
+      this.resumeMail(id)
+      this.#db.prepare('DELETE FROM preferences WHERE key = ?').run(`codex-local:${id}`)
       const orphans = this.children(id).map((child) => child.id)
-      for (const child of orphans) this.#db.prepare('DELETE FROM subtasks WHERE thread_id = ?').run(child)
+      this.#db
+        .prepare(`DELETE FROM preferences WHERE key IN (
+        SELECT preferences.key ${CHILD_TASKS} CROSS JOIN ${EARLIER} WHERE threads.id = ? OR threads.parent_id = ?
+      )`)
+        .run(id, id)
+      this.#db.prepare('DELETE FROM subtasks WHERE thread_id IN (SELECT id FROM threads WHERE parent_id = ?)').run(id)
       this.#db.prepare('UPDATE threads SET parent_id = NULL WHERE parent_id = ?').run(id)
       this.#db.prepare('DELETE FROM subtasks WHERE thread_id = ?').run(id)
       this.#db.prepare('DELETE FROM events WHERE thread_id = ?').run(id)
@@ -464,28 +572,147 @@ export class ThreadStore {
   }
 
   subtaskOf(threadId: string) {
-    const row = this.#db.prepare(`SELECT ${SUBTASK_COLUMNS} FROM subtasks WHERE thread_id = ?`).get(threadId) as
-      | SubtaskRow
-      | undefined
+    const row = this.#getSubtask.get(threadId) as SubtaskRow | undefined
     return row ? toSubtask(row) : undefined
   }
 
-  allSubtasks() {
-    const rows = this.#db.prepare(`SELECT ${SUBTASK_COLUMNS} FROM subtasks`).all() as unknown as SubtaskRow[]
-    return rows.map(toSubtask)
+  resultSources(parent: ThreadRecord, keys: ResultKey[]) {
+    const sources = new Map<number, SubtaskResultSource>()
+    if (!keys.length) return sources
+    const rows = this.#resultSources.all(
+      JSON.stringify(keys),
+      parent.id,
+      parent.projectId,
+    ) as unknown as SubtaskResultSource[]
+    for (const row of rows) sources.set(row.seq, row)
+    return sources
+  }
+
+  pauseMail(parents: string[]) {
+    const row = this.#db
+      .prepare(`INSERT OR REPLACE INTO preferences(key,value)
+      SELECT 'subtask-stop:' || value, (SELECT coalesce(MAX(seq), 0) FROM events) FROM json_each(?) RETURNING value`)
+      .get(JSON.stringify(parents))
+    return Number(row?.value ?? 0)
+  }
+
+  mailBoundary(parentId: string) {
+    const row = this.#db.prepare('SELECT value FROM preferences WHERE key = ?').get(`subtask-stop:${parentId}`)
+    return Number(row?.value ?? 0)
+  }
+
+  resumeMail(parentId: string) {
+    this.#db.prepare('DELETE FROM preferences WHERE key = ?').run(`subtask-stop:${parentId}`)
+  }
+
+  hasResults(parentId: string) {
+    return Boolean(this.#hasResults.get(parentId))
+  }
+
+  restartSubtask(record: SubtaskRecord, inlineLimit: number) {
+    const start = () =>
+      this.updateSubtask(record.id, { status: 'running', result: null, finishedAt: null, deliveredAt: null })
+    if (record.finishedAt === null || record.deliveredAt !== null) return start()
+    const last = this.lastOutcome(record.threadId)
+    const seq = last?.seq ?? 0
+    const result = record.result?.slice(0, inlineLimit + 1) ?? null
+    transaction(this.#db, () => {
+      this.#db
+        .prepare('INSERT INTO preferences (key, value) VALUES (?, ?)')
+        .run(
+          `subtask-mail:${record.id}:${seq}`,
+          JSON.stringify({ seq, turnId: last?.turnId, status: record.status, result }),
+        )
+      start()
+    })
+  }
+
+  pendingResults(parentId: string) {
+    const rows = this.#getResults.all(parentId, parentId) as unknown as (Pick<
+      SubtaskRow,
+      'id' | 'thread_id' | 'hand_off' | 'status' | 'result'
+    > &
+      Pick<ThreadRow, 'title' | 'worktree'> & { seq: number })[]
+    return rows.map((row) => ({
+      child: { id: row.thread_id, title: row.title, worktree: parseWorktree(row.worktree) },
+      record: { id: row.id, handOff: row.hand_off, status: subtaskStatus(row.status), result: row.result },
+      seq: row.seq,
+    }))
+  }
+
+  submitResults(keys: ResultKey[]) {
+    if (!keys.length) return
+    const batch = JSON.stringify(keys)
+    transaction(this.#db, () => {
+      const marked = this.#db
+        .prepare(`UPDATE subtasks SET delivered_at = -1 - batch.seq
+        FROM (SELECT value ->> 'id' AS task, value ->> 'seq' AS seq FROM json_each(?)) AS batch
+        WHERE subtasks.id = batch.task AND ${PENDING} AND batch.seq = ${RESULT_SEQ}`)
+        .run(batch)
+      if (marked.changes === keys.length) return
+      const earlier = this.#db
+        .prepare(`DELETE FROM preferences WHERE key IN (
+        SELECT 'subtask-mail:' || (value ->> 'id') || ':' || (value ->> 'seq') FROM json_each(?)
+      )`)
+        .run(batch)
+      if (Number(marked.changes) + Number(earlier.changes) !== keys.length)
+        throw new StaleMail(copyOf(storeCopy).staleMail)
+    })
+  }
+
+  confirmResults(keys: ResultKey[], now: number) {
+    if (!keys.length) return
+    this.#db
+      .prepare(`UPDATE subtasks SET delivered_at = ? WHERE (id, delivered_at) IN (
+      SELECT value ->> 'id', -1 - (value ->> 'seq') FROM json_each(?)
+    )`)
+      .run(now, JSON.stringify(keys))
+  }
+
+  readEarlier(id: string, turnIds: string[], repliesOnly = false) {
+    if (!turnIds.length) return
+    this.#db
+      .prepare(`DELETE FROM preferences WHERE key >= ? AND key < ?
+       AND (? = 0 OR value ->> 'status' = 'completed') AND json_extract(value, '$.turnId') IN (SELECT value FROM json_each(?))`)
+      .run(`subtask-mail:${id}:`, `subtask-mail:${id};`, Number(repliesOnly), JSON.stringify(turnIds))
+  }
+
+  recoverSubtasks() {
+    this.#db
+      .prepare(`DELETE FROM preferences WHERE key GLOB 'subtask-stop:thr_*'
+      AND NOT EXISTS (SELECT 1 FROM threads WHERE id = substr(key, length('subtask-stop:') + 1))`)
+      .run()
+    this.#db
+      .prepare(`DELETE FROM preferences WHERE key GLOB 'subtask-mail:task_*:[0-9]*'
+      AND NOT EXISTS (SELECT 1 FROM subtasks WHERE id =
+        substr(key, length('subtask-mail:') + 1, instr(substr(key, length('subtask-mail:') + 1), ':') - 1))`)
+      .run()
+    return this.#db
+      .prepare("SELECT id, thread_id AS threadId FROM subtasks WHERE status = 'running'")
+      .all() as unknown as Pick<SubtaskRecord, 'id' | 'threadId'>[]
   }
 
   updateSubtask(
     id: string,
-    patch: Partial<Pick<SubtaskRecord, 'status' | 'result' | 'finishedAt' | 'deliveredAt'>>,
-  ): SubtaskRecord | undefined {
-    const current = this.subtask(id)
-    if (!current) return undefined
-    const next = { ...current, ...patch }
-    this.#db
-      .prepare('UPDATE subtasks SET status = ?, result = ?, finished_at = ?, delivered_at = ? WHERE id = ?')
-      .run(next.status, next.result, next.finishedAt, next.deliveredAt, id)
-    return next
+    patch: Pick<SubtaskRecord, 'deliveredAt'> & Partial<Pick<SubtaskRecord, 'status' | 'result' | 'finishedAt'>>,
+  ) {
+    this.#updateSubtask.run(
+      patch.status ?? null,
+      Number(patch.result !== undefined),
+      patch.result ?? null,
+      Number(patch.finishedAt !== undefined),
+      patch.finishedAt ?? null,
+      patch.deliveredAt,
+      id,
+    )
+  }
+
+  hasNewItems(threadId: string, seq: number) {
+    return Boolean(
+      this.#db
+        .prepare("SELECT 1 FROM events WHERE thread_id = ? AND seq > ? AND kind = 'item' LIMIT 1")
+        .get(threadId, seq),
+    )
   }
 
   threadItems(threadId: string): StoredItem[] {
@@ -551,13 +778,10 @@ export class ThreadStore {
     return event.kind === 'item' && event.data.type === 'assistant' ? event.data.text.trim() : null
   }
 
-  turnOutcomes(threadId: string) {
-    const rows = this.#db
-      .prepare(
-        "SELECT seq, thread_id, kind, item_id, data, at FROM events WHERE thread_id = ? AND kind = 'turn' AND json_extract(data, '$.body.type') IN ('completed', 'failed', 'interrupted') ORDER BY seq",
-      )
-      .all(threadId) as unknown as EventRow[]
-    return rows.map(toEvent).flatMap((event) => (event.kind === 'turn' ? [event] : []))
+  lastOutcome(threadId: string, through = Number.MAX_SAFE_INTEGER) {
+    const row = this.#lastTurn.get(threadId, through) as EventRow | undefined
+    const event = row && toEvent(row)
+    return event?.kind === 'turn' ? event : null
   }
 
   latestFailureId(threadId: string) {
@@ -582,12 +806,12 @@ export class ThreadStore {
     this.#db.prepare('UPDATE threads SET updated_at = ? WHERE id = ?').run(now, id)
   }
 
-  append(threadId: string, event: NewEvent, now = Date.now()): ThreadEvent {
-    this.#remote.expireThread(threadId)
+  append(thread: string | ThreadRecord, event: NewEvent, now = Date.now()): ThreadEvent {
+    const threadId = typeof thread === 'string' ? thread : thread.id
+    if (typeof thread === 'string') this.#remote.expireThread(thread)
+    else this.#remote.expireProject(thread.projectId)
     const data = JSON.stringify({ turnId: event.turnId, body: event.data })
-    const result = this.#db
-      .prepare('INSERT INTO events (thread_id, kind, item_id, data, at) VALUES (?, ?, ?, ?, ?)')
-      .run(threadId, event.kind, event.itemId, data, now)
+    const result = this.#insertEvent.run(threadId, event.kind, event.itemId, data, now)
     const appended = { ...event, seq: Number(result.lastInsertRowid), threadId, at: now } as ThreadEvent
     const ended = lastTurnOf(appended)
     if (ended) this.#lastTurns.set(threadId, ended)
@@ -631,7 +855,18 @@ export class ThreadStore {
 
   delegatedBacklog(session: string, projectId: string) {
     if (!delegatedSession(session) || this.get(session)?.projectId !== remoteProjectId(session, projectId)) return []
-    return this.#backlog(session, 0, Number.MAX_SAFE_INTEGER)
+    const rows = this.#db
+      .prepare(
+        `WITH recent AS (
+          SELECT MAX(seq) AS seq FROM events WHERE thread_id = ? AND kind = 'item' GROUP BY item_id
+          UNION ALL
+          SELECT seq FROM events WHERE thread_id = ? AND kind <> 'item'
+          ORDER BY seq DESC LIMIT 200
+        )
+        SELECT events.seq, thread_id, kind, item_id, data, at FROM recent JOIN events USING (seq) ORDER BY events.seq`,
+      )
+      .all(session, session) as unknown as EventRow[]
+    return rows.map(toEvent)
   }
 
   #backlog(threadId: string, seq: number, through: number) {

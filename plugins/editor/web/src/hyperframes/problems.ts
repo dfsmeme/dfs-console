@@ -57,7 +57,11 @@ export function blockedUrls(faults: readonly FrameFault[]) {
 
 const SYNTAX = /SyntaxError|Failed to execute 'appendChild'/
 
-export function visibleFaults(faults: readonly FrameFault[], issues: readonly HyperframesIssue[] = []) {
+export function visibleFaults(
+  faults: readonly FrameFault[],
+  issues: readonly HyperframesIssue[] = [],
+  page: string | null = null,
+) {
   const blocked = new Set(blockedUrls(faults))
   const known = issues
     .map(({ message }) => /^(\u5408\u6210|\u811a\u672c|Composition|Script) \S+/.exec(message)?.[0])
@@ -65,6 +69,10 @@ export function visibleFaults(faults: readonly FrameFault[], issues: readonly Hy
   const located = issues.some(({ line }) => line !== null)
   return faults.filter(({ kind, url, message }) => {
     if (kind === 'blocked' || (kind === 'resource' && url && blocked.has(url))) return false
+    if (kind === 'resource' && page) {
+      const file = frameFileOf(url, page)
+      if (file && issues.some((issue) => issue.missingScript === file)) return false
+    }
     if (located && SYNTAX.test(message)) return false
     return !known.some((start) => start && message.startsWith(`${start} `))
   })

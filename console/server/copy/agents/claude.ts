@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const claudeCopy = bilingual({
   zh: {
     settingsChanged: 'Claude 的设置已更改，从本轮起按新设置重新开启会话',
-    releaseNeedsKey: '发布版的 Claude 要用 API key 或云厂商：在设置 › Provider › Claude 选好登录方式并填写',
+    releaseNeedsKey: 'Claude 需要 API key 或云厂商。请在设置 › Provider › Claude 选择登录方式并填写配置',
     badCommand: (command: string | number | null | undefined) =>
       `找不到设置里的可执行文件 ${command}或无法执行：请在设置中改为本机安装的 claude`,
     notInstalled: (claudeInstallCommand: string | number | null | undefined) =>
@@ -34,7 +34,7 @@ export const claudeCopy = bilingual({
   en: {
     settingsChanged: 'Claude settings changed. A new session starts with the new settings from this turn',
     releaseNeedsKey:
-      'The release build of Claude needs an API key or a cloud provider. Choose the sign-in method and fill it in under Settings › Provider › Claude',
+      'Claude requires an API key or cloud provider. Choose a sign-in method and enter the details under Settings › Provider › Claude.',
     badCommand: (command: string | number | null | undefined) =>
       `The executable ${command} from Settings can't be found or run. Change it in Settings to the claude installed on this machine`,
     notInstalled: (claudeInstallCommand: string | number | null | undefined) =>

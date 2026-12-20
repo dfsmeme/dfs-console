@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
-import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { copyOf } from '@dfs/contracts'
-import { spawnCommand } from '@dfs/contracts/process'
+import { copyOf, PROJECT_FILE, renderFileVersion } from '@dfs/contracts'
 import type { RenderFailureCode, RenderStage } from '../../shared/renders.ts'
+import { renderManagerCopy } from '../copy/renders/manager.ts'
 import { renderRunnerCopy } from '../copy/renders/runner.ts'
+import { spawnWithChromeTemp } from '../hyperframes-process.ts'
+import { type Bundler, bundleProject, projectRemotion, type VideoConfig } from '../remotion-bundle.ts'
 import {
   HF_PROGRESS_BAR,
   HYPERFRAMES_ENV,
@@ -18,31 +19,11 @@ import {
 } from './engine-args.ts'
 import { advance, emptyProgress, finishProgress, type ProgressUpdate, type RunnerJob } from './job.ts'
 
-interface VideoConfig {
-  id: string
-  width: number
-  height: number
-  fps: number
-  durationInFrames: number
-}
-
 interface RenderMediaProgress {
   renderedFrames: number
   encodedFrames: number
   renderedDoneIn: number | null
   stitchStage: 'encoding' | 'muxing'
-}
-
-interface Bundler {
-  bundle(options: {
-    entryPoint: string
-    outDir: string
-    publicDir: string
-    rootDir: string
-    enableCaching: boolean
-    onProgress: (percent: number) => void
-    webpackOverride: (config: { plugins?: unknown[] }) => { plugins?: unknown[] }
-  }): Promise<string>
 }
 
 interface Renderer {
@@ -104,61 +85,24 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-class WebpackCacheDirectory {
-  readonly dir: string
-
-  constructor(dir: string) {
-    this.dir = dir
-  }
-
-  apply(compiler: { options: { cache?: unknown } }) {
-    const cache = compiler.options.cache
-    if (cache && typeof cache === 'object') (cache as { cacheDirectory?: string }).cacheDirectory = this.dir
-  }
-}
-
-function loadRemotion() {
-  const anchors = [
-    path.join(job.engineDir, 'node_modules', '@remotion', 'cli', 'package.json'),
-    path.join(job.engineDir, 'package.json'),
-  ]
-  for (const anchor of anchors) {
-    try {
-      const load = createRequire(realpathSync(anchor))
-      const renderer = load('@remotion/renderer') as Renderer
-      const bundler = load('@remotion/bundler') as Bundler
-      const version = (load('@remotion/renderer/package.json') as { version?: string }).version ?? '?'
-      return { renderer, bundler, version }
-    } catch {}
-  }
-  throw new Failure('dependencies', copyOf(renderRunnerCopy).notInstalled)
-}
-
-async function renderRemotion(output: string) {
+async function renderRemotion(job: RunnerJob & { engine: 'remotion' }) {
   const options = job.remotion
   if (!options) throw new Failure('start', copyOf(renderRunnerCopy).noEntry)
-  const { renderer, bundler, version } = loadRemotion()
+  const modules = projectRemotion(job.engineDir, (load) => ({
+    renderer: load('@remotion/renderer') as Renderer,
+    bundler: load('@remotion/bundler') as Bundler,
+    version: (load('@remotion/renderer/package.json') as { version?: string }).version ?? '?',
+  }))
+  if (!modules) throw new Failure('dependencies', copyOf(renderRunnerCopy).notInstalled)
+  const { renderer, bundler, version } = modules
   log(copyOf(renderRunnerCopy).remotionVersion(version))
   log(copyOf(renderRunnerCopy).bundling)
   let serveUrl: string
   try {
-    serveUrl = await bundler.bundle({
-      entryPoint: options.entryFile,
-      outDir: path.join(job.workDir, 'bundle'),
-      publicDir: options.publicDir,
-      rootDir: job.engineDir,
-      enableCaching: true,
-      onProgress: () => {},
-      webpackOverride: (config) => ({
-        ...config,
-        plugins: [...(config.plugins ?? []), new WebpackCacheDirectory(options.webpackCacheDir)],
-      }),
-    })
+    serveUrl = await bundleProject(bundler, job.engineDir, path.join(job.workDir, 'bundle'), options)
   } catch (error) {
     log(messageOf(error))
     throw new Failure('composition', copyOf(renderRunnerCopy).bundleFailed)
-  } finally {
-    process.chdir(job.engineDir)
   }
   let composition: VideoConfig
   try {
@@ -196,7 +140,7 @@ async function renderRemotion(output: string) {
       serveUrl,
       composition,
       codec: 'h264',
-      outputLocation: output,
+      outputLocation: job.engineOutput,
       inputProps: {},
       overwrite: true,
       scale: size.scale,
@@ -220,7 +164,7 @@ function forward(chunk: string, rest: string, onLine: (line: string) => void) {
   return tail
 }
 
-async function renderHyperframes() {
+async function renderHyperframes(job: RunnerJob & { engine: 'hyperframes' }) {
   const options = job.hyperframes
   if (!options) throw new Failure('start', copyOf(renderRunnerCopy).noHfCommand)
   const [command, ...prefix] = options.command as [string, ...string[]]
@@ -230,7 +174,11 @@ async function renderHyperframes() {
   const env: NodeJS.ProcessEnv = { ...process.env, ...HYPERFRAMES_ENV }
   delete env.HYPERFRAMES_STDOUT_IS_TTY
   const code = await new Promise<number | null>((resolve, reject) => {
-    const child = spawnCommand(command, args, { cwd: job.engineDir, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnWithChromeTemp(command, args, path.join(job.workDir, 'tmp'), {
+      cwd: job.engineDir,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     let rest = ''
     let errRest = ''
     const onLine = (line: string) => {
@@ -330,6 +278,9 @@ async function normalizeLoudness(input: string, output: string, target: number) 
 function placeOutput() {
   update({ stage: 'finish' })
   try {
+    if (job.projectId && JSON.parse(readFileSync(path.join(job.repoDir, PROJECT_FILE), 'utf8')).id !== job.projectId)
+      throw new Failure('start', copyOf(renderManagerCopy).projectChanged)
+    progress.outputVersion = renderFileVersion(statSync(job.part, { bigint: true }))
     linkSync(job.part, job.out)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'EEXIST')
@@ -344,8 +295,8 @@ async function main() {
   mkdirSync(path.dirname(job.part), { recursive: true })
   for (const note of job.notes) log(note)
   update({ stage: 'prepare' })
-  if (job.engine === 'remotion') await renderRemotion(job.engineOutput)
-  else await renderHyperframes()
+  if (job.engine === 'remotion') await renderRemotion(job)
+  else await renderHyperframes(job)
   if (job.settings.loudness !== null) await normalizeLoudness(job.engineOutput, job.part, job.settings.loudness)
   placeOutput()
   progress = finishProgress(progress, Date.now())

@@ -35,6 +35,7 @@ export function useDeleteProjectTarget() {
 
 export function markDeletedHere(projectId: string) {
   deletedHere.add(projectId)
+  return () => deletedHere.delete(projectId)
 }
 
 export function wasDeletedHere(projectId: string) {

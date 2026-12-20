@@ -1,5 +1,6 @@
 import {
   ASSET_API,
+  ASSET_ID_PATTERN,
   ASSETS_PLUGIN_ID,
   AssetCardResponse,
   assetSource,
@@ -99,6 +100,13 @@ export function fallbackCard(assetId: string, name: string): UploadedCard {
     text: [agent.intro(name), agent.idLine(assetId), agent.toolNote].join('\n'),
     handoff: refHandoffId('asset', assetId),
   }
+}
+
+export function delegatedCard(title: string, assetId: string, projectId: string | null) {
+  const peer = projectId && parseRemoteRef(projectId)?.machine
+  const label = title.replace(new RegExp(ASSET_ID_PATTERN, 'g'), (id) => id.replace('_', '\\_'))
+  const ref = peer ? remoteRef(peer, assetId) : assetId
+  return { source: assetSource(ref), text: `${label}\n${ref}` }
 }
 
 export async function remoteLibraryCard(

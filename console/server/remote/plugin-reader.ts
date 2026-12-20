@@ -17,19 +17,17 @@ import type { RemoteScope } from '../../shared/api.ts'
 import { remoteCopy } from '../copy/remote.ts'
 import { isGlobal, type PluginHost } from '../plugins/host.ts'
 import { RemoteError } from './files.ts'
-
-export const REMOTE_READ_PLUGINS = ['storyboard', 'shotlist', 'editor'] as const
+import { REMOTE_READ_PLUGINS, REMOTE_RENDER_STATUS } from './plugin-versions.ts'
 
 const TOOL_SCOPES: Record<string, RemoteScope> = {
   'shotlist/look_at_keyframes': 'check',
   'editor/check_video': 'check',
   'editor/grab_frames': 'check',
   'editor/render': 'render',
-  'editor/render_status': 'render',
+  [REMOTE_RENDER_STATUS]: 'render',
   'editor/cancel_render': 'render',
 }
 
-export const REMOTE_RENDER_STATUS = 'editor/render_status'
 export const REMOTE_CANCEL_RENDER = 'editor/cancel_render'
 export const REMOTE_STATUS_WAIT_SECONDS = 15
 

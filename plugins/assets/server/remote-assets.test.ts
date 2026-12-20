@@ -7,40 +7,23 @@ import { withAgentLanguage } from '@dfs/plugin-server/agent-language'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AssetRecord } from './library.ts'
 import { type AssetTools, callTool, FIND_ASSETS, GET_ASSET, LOOK_AT_ASSET } from './mcp.ts'
+import { Originals } from './originals.ts'
 import { answerRemoteRead, type OriginDeps, RemoteAssets } from './remote-assets.ts'
 import { RemotePreviews } from './remote-preview.ts'
-import { makeLibrary, tempDir, videoInfo } from './testing.ts'
+import { makeLibrary, tempDir, videoRecord } from './testing.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 const B = 'prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'
-let time = 1000
 
-function record(name: string, projectId: string, patch: Partial<AssetRecord> = {}): AssetRecord {
-  time += 1
-  const hash = `${time.toString(16)}`.padEnd(64, '0')
-  return {
-    id: newAssetId(time),
-    hash,
-    name,
+function record(name: string, projectId: string, patch?: Partial<AssetRecord>) {
+  return videoRecord(name, projectId, {
     kind: 'footage',
     guessedKind: 'footage',
-    fileKey: `files/${hash}.mp4`,
     ext: '.mp4',
     mimeType: 'video/mp4',
-    media: 'video',
-    size: 10,
-    duration: 2,
-    width: 320,
-    height: 180,
-    info: videoInfo,
-    projectId,
-    sourcePath: null,
-    folderPath: null,
-    uploadedAt: time,
-    updatedAt: time,
     ...patch,
-  }
+  })
 }
 
 let scratch: ReturnType<typeof tempDir>
@@ -51,7 +34,7 @@ const toolCalls: unknown[] = []
 
 function originTools(): AssetTools {
   return {
-    find: async () => {
+    find: () => {
       throw new Error('unused')
     },
     collections: () => [],
@@ -105,13 +88,19 @@ beforeEach(() => {
   env.library.insert(hidden)
 })
 
-afterEach(() => scratch.remove())
+afterEach(() => {
+  env.db.close()
+  scratch.remove()
+})
 
 const origin = () => ({ library: env.library, tools: originTools(), thumbnail: async () => null })
 const ask = (request: unknown) => answerRemoteRead(origin(), { projects: [A], machine: '剪辑电脑', request })
 
 describe('原机回答（0209）', () => {
   it('只列授权了读的项目里的素材，同名的别的项目的不给', async () => {
+    env.library.associate([hidden.id], A)
+    expect(env.library.list({ project: A }).total).toBe(2)
+    expect(env.library.usesOf(hidden.id)).toEqual([])
     const found = (await ask({ op: 'find', query: '开箱' })) as { assets: { id: string }[]; total: number }
     expect(found.assets.map((asset) => asset.id)).toEqual([granted.id])
     expect(found.total).toBe(1)
@@ -122,6 +111,27 @@ describe('原机回答（0209）', () => {
     expect(await ask({ op: 'get', id: granted.id })).toMatchObject({
       asset: { id: granted.id, name: '开箱.mp4', machine: '剪辑电脑', projects: [A] },
     })
+  })
+
+  it('只按获读的项目和版本取分块，候选关联和其他项目拒绝，覆盖后拒绝旧版本', async () => {
+    const originals = new Originals(env.db, env.library, env.gate)
+    const incoming = record('a.mp4', A, {
+      hash: createHash('sha256').update('0123456789').digest('hex'),
+      folderPath: '公开/a.mp4',
+    })
+    env.library.insert(incoming)
+    env.library.associate([incoming.id], B)
+    const file = env.gate.path(incoming.fileKey)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, '0123456789')
+    const read = (request: unknown) =>
+      answerRemoteRead({ ...origin(), originals }, { projects: [A, B], machine: 'studio', request })
+    const input = { op: 'original', id: incoming.id, project: A, hash: incoming.hash, offset: 5 }
+    expect(await read({ ...input, project: B })).toMatchObject({ code: 'not-shared' })
+    expect(await read({ ...input, hash: hidden.hash })).toMatchObject({ code: 'not-shared' })
+    expect(await read(input)).toMatchObject({ data: Buffer.from('56789').toString('base64') })
+    writeFileSync(file, 'changed!!!')
+    expect(await read(input)).toHaveProperty('error')
   })
 
   it('看画面、转写在原机做，只回结果；别的工具不接', async () => {
@@ -227,6 +237,28 @@ describe('在这台看别的机器的素材（0209）', () => {
     expect((await remote.thumb('peer_2', granted.id))?.data.toString()).toBe('img')
   })
 
+  it('按本机项目、收藏或合集找不到时不补入远端同名素材，指定远端也不能忽略筛选', async () => {
+    const { host, sent } = fakeHost(() => ({
+      machines: [
+        { machine: 'peer_2', name: '剪辑电脑', online: true, ok: true, result: answerRemoteSync(), error: null },
+      ],
+    }))
+    const local = {
+      ...originTools(),
+      find: emptyPage,
+      collections: () => [{ id: 'col_city', name: '城市' }],
+      remote: new RemoteAssets(host, path.join(scratch.dir, 'cache')),
+    }
+    for (const filter of [{ project: 'current' }, { favorite: true }, { collection: '城市' }]) {
+      const result = await callTool(local, FIND_ASSETS, { query: '开箱', ...filter }, A)
+      expect((result.content[0] as { text: string }).text).toMatch(/没有找到$/)
+      expect((await callTool(local, FIND_ASSETS, { machine: '剪辑电脑', ...filter }, A)).isError).toBe(true)
+    }
+    expect(sent).toHaveLength(0)
+    const all = await callTool(local, FIND_ASSETS, { favorite: false }, A)
+    expect((all.content[0] as { text: string }).text).toContain(`remote~peer_2~${granted.id}`)
+  })
+
   it('助手的工具：找的时候带上别的机器，读别的机器的素材转到原机做，取原件写明原件在哪', async () => {
     const { host, sent } = fakeHost((input) => {
       const request = input.request as { op: string; name?: string }
@@ -239,7 +271,7 @@ describe('在这台看别的机器的素材（0209）', () => {
       return { machines: [{ machine: 'peer_2', name: '剪辑电脑', online: true, ok: true, result, error: null }] }
     })
     const remote = new RemoteAssets(host, path.join(scratch.dir, 'cache'))
-    const local = { ...originTools(), find: async () => emptyList(), remote }
+    const local = { ...originTools(), find: emptyPage, remote }
     const ref = `remote~peer_2~${granted.id}`
     const found = await callTool(local, FIND_ASSETS, { query: '开箱' }, null)
     const text = (found.content[0] as { text: string }).text
@@ -313,7 +345,7 @@ describe('两台同名的机器（0129）', () => {
     expect((await remote.thumb('peer_B', granted.id))?.data.toString()).toBe('B')
     expect((await remote.thumb('peer_C', granted.id))?.data.toString()).toBe('C')
 
-    const local = { ...originTools(), find: async () => emptyList(), remote }
+    const local = { ...originTools(), find: emptyPage, remote }
     const found = (await callTool(local, FIND_ASSETS, {}, null)).content[0] as { text: string }
     expect(found.text).toContain(`syn-remote · ${FP_B} 上的素材`)
     expect(found.text).toContain(`syn-remote · ${FP_C} 上的素材`)
@@ -857,18 +889,8 @@ function answerRemoteSync() {
   }
 }
 
-function emptyList() {
-  return {
-    facets: { all: 0, favorites: 0, loose: 0, collections: {}, kinds: {}, projects: {} },
-    collections: [],
-    unanswered: [],
-    assets: [],
-    total: 0,
-    libraryTotal: 0,
-    projects: [],
-    currentProject: null,
-    projectNamesKnown: true,
-  }
+function emptyPage() {
+  return { assets: [], counts: new Map(), total: 0, remaining: 0 }
 }
 
 describe('别的机器上的素材的预览（0209）', { timeout: 60_000 }, () => {

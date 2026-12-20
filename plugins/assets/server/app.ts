@@ -63,18 +63,27 @@ import { SAVE_FILES } from './file-actions.ts'
 import type { HostClient } from './host-client.ts'
 import { AssetItems } from './items.ts'
 import { type AssetFilter, LIST_LIMIT, type Library } from './library.ts'
+import type { OfflineAssets } from './offline.ts'
+import type { Sources } from './sources.ts'
 import type { StorageGate } from './storage.ts'
 import { type BatchAction, type ItemAction, LOCAL_DEVICE, type Uploads } from './uploads.ts'
 import type { AssetUses } from './uses.ts'
 
 export interface RemoteAssetRoutes {
   answer(body: RemotePluginRead): Promise<unknown>
-  list(filter: { machine: string | null; query: string | null; kind: AssetKind | null }): Promise<RemoteAssetsResponse>
+  list(filter: {
+    project?: string | null
+    machine: string | null
+    query: string | null
+    kind: AssetKind | null
+  }): Promise<RemoteAssetsResponse>
   thumb(machine: string, id: string): Promise<{ data: Buffer; type: string } | null>
   preview(machine: string, id: string, duration: number | null): Promise<RemotePreviewStatus>
 }
 
 export interface AppDeps {
+  offline?: OfflineAssets
+  sources?: Sources
   remote?: RemoteAssetRoutes
   cachedWords?: (id: string) => Promise<AssetWords>
   catalog: Catalog
@@ -83,7 +92,11 @@ export interface AppDeps {
   uploads: Uploads
   gate: StorageGate
   imports: {
-    start(dir: string, projectId: string | null, options: { confirmed: boolean }): Promise<StartImportResponse>
+    start(
+      dir: string,
+      projectId: string | null,
+      options: { confirmed: boolean; selected?: string[] },
+    ): Promise<StartImportResponse>
     current(): ImportJob | null
     cancel(): void
     markSeen(id: string): boolean
@@ -122,6 +135,8 @@ function filterParams(query: Record<string, string | undefined>): AssetFilter {
     project: projectParam(query.project),
     kind: isAssetKind(query.kind) ? query.kind : null,
     query: query.q ?? null,
+    source: query.source || null,
+    folder: query.folder || null,
     show: ASSET_SHOWS.find((show) => show === query.show) ?? null,
     collection: query.collection || null,
   }
@@ -141,7 +156,7 @@ async function askEditor<T>(
   host: Pick<HostClient, 'callPlugin'>,
   projectId: string,
   path: string,
-  request: { assetId: string; path?: string; conflict?: AssetConflict },
+  request: { assetId: string; path?: string; conflict?: AssetConflict; adopt?: 'reference' },
   parse: (value: unknown) => T | null,
 ): Promise<T | { ok: false; error: string }> {
   try {
@@ -159,6 +174,17 @@ async function askEditor<T>(
 }
 
 const parseAdded = (value: unknown) => AddProjectAssetResponse.safeParse(value).data ?? null
+export async function adoptOffline(host: Pick<HostClient, 'callPlugin'>, project: string, assetId: string) {
+  const reply = await askEditor(
+    host,
+    project,
+    `${PROJECT_ASSETS_API.add}?wait=1`,
+    { assetId, adopt: 'reference' },
+    parseAdded,
+  )
+  if (!reply.ok) throw new Error(reply.error)
+  if (!reply.pulled) throw new Error(copyOf(appCopy).editorBadResponse(200))
+}
 const parseRemoved = (value: unknown) => RemoveProjectAssetResponse.safeParse(value).data ?? null
 
 export type AssetPlacesAnswer = AssetPlacesResponse & { error: string | null; sameDisk: boolean | null }
@@ -226,11 +252,16 @@ export function createApp(deps: AppDeps) {
       if (!deps.remote || !body.success) return c.json({ error: copyOf(appCopy).needJsonObject }, 400)
       return c.json(await deps.remote.answer(body.data), 200, NO_CACHE)
     })
+    .post('/offline', async (c) => {
+      if (!deps.offline || peerScopeOf(callerDevice(c))) return c.json({ ok: false, error: NOT_IN_HOST_ADD() })
+      return c.json(await deps.offline.execute(await jsonBody(c)), 200, NO_CACHE)
+    })
     .get('/remote-assets', async (c) => {
       if (!deps.remote) return c.json({ machines: [] } satisfies RemoteAssetsResponse, 200, NO_CACHE)
       const kind = c.req.query('kind')
       return c.json(
         await deps.remote.list({
+          project: c.req.query('project') || null,
           machine: c.req.query('machine') || null,
           query: c.req.query('q')?.trim() || null,
           kind: isAssetKind(kind) ? kind : null,
@@ -287,6 +318,57 @@ export function createApp(deps: AppDeps) {
     .get('/unused-count', async (c) =>
       c.json(await deps.catalog.unusedCount(filterParams(c.req.query())), 200, NO_CACHE),
     )
+    .get('/destinations', async (c) => c.json(await deps.catalog.destinations(), 200, NO_CACHE))
+    .post('/project-file-protection', async (c) => {
+      if (c.req.header(PLUGIN_CALLER_HEADER) !== EDITOR_PLUGIN_ID || peerScopeOf(callerDevice(c)))
+        return c.json({ error: PLUGINS_ONLY() }, 403)
+      const body = z
+        .object({
+          file: z.string().refine(path.isAbsolute),
+          created: z.string().min(1).optional(),
+          identity: z
+            .string()
+            .regex(/^\d+-\d+$/)
+            .nullable(),
+        })
+        .safeParse(await jsonBody(c))
+      if (!body.success || !deps.sources) return c.json({ error: PLUGINS_ONLY() }, 400)
+      const { file, identity, created } = body.data
+      const projectId = projectParam(c.req.header(PLUGIN_PROJECT_HEADER))
+      if (created && identity) {
+        if (!projectId) return c.json({ error: PLUGINS_ONLY() }, 403)
+        await deps.sources.rememberCopy(projectId, file, created, identity)
+      }
+      return c.json({ protected: deps.sources.protectedFile(file, identity, projectId) })
+    })
+    .post('/sources', async (c) => {
+      if (peerScopeOf(callerDevice(c))) return c.json({ ok: false, error: copyOf(appCopy).needDir })
+      const input = await jsonBody(c)
+      if (
+        input?.action === 'link' &&
+        input.projectId &&
+        deps.hosted &&
+        !(await deps.catalog.destinations()).some((p) => p.id === input.projectId)
+      )
+        return c.json({ ok: false, error: copyOf(appCopy).needProject })
+      return c.json((await deps.sources?.execute(input)) ?? { ok: false, error: copyOf(appCopy).needDir })
+    })
+    .post('/assets/:id/visual', (c) => {
+      const record = deps.library.get(c.req.param('id'))
+      if (record?.preservation && deps.sources?.originals.path(record)) deps.derived.ensure(record, true)
+      return c.json({ ok: !!record })
+    })
+    .post('/assets/associate', async (c) => {
+      const body = IdsBody.extend({
+        projectId: ProjectId,
+        source: z.string().optional(),
+        folder: z.string().optional(),
+      }).safeParse(await c.req.json().catch(() => null))
+      if (!body.success) return c.json({ ok: false })
+      const { ids, projectId, source, folder } = body.data
+      const ok = await deps.catalog.associate(ids, projectId, source && folder ? { id: source, folder } : undefined)
+      return c.json({ ok })
+    })
     .post('/assets/favorite', async (c) => {
       const body = FavoriteBody.safeParse(await c.req.json().catch(() => null))
       if (!body.success) return c.json({ error: copyOf(appCopy).needIds }, 400)
@@ -358,7 +440,14 @@ export function createApp(deps: AppDeps) {
     })
     .get('/assets/:id/content', async (c) => {
       if (!c.req.header(PLUGIN_CALLER_HEADER)) return c.json({ error: PLUGINS_ONLY() }, 403)
-      return c.json(await deps.catalog.content(c.req.param('id')), 200, NO_CACHE)
+      return c.json(
+        await deps.catalog.content(
+          c.req.param('id'),
+          c.req.header(PLUGIN_CALLER_HEADER) === EDITOR_PLUGIN_ID && c.req.query('preserve') === '1',
+        ),
+        200,
+        NO_CACHE,
+      )
     })
     .post('/assets/:id/add-to-project', async (c) => {
       const body = await jsonBody(c)
@@ -409,7 +498,7 @@ export function createApp(deps: AppDeps) {
     .get('/folder-assets', async (c) => {
       const folder = c.req.query('folder') ?? ''
       if (!folder) return c.json({ assets: [] }, 200, NO_CACHE)
-      return c.json({ assets: await deps.catalog.inFolder(folder) }, 200, NO_CACHE)
+      return c.json({ assets: await deps.catalog.inFolder(folder, c.req.query('source')) }, 200, NO_CACHE)
     })
     .get('/refs', (c) => {
       const projectId = projectParam(c.req.query('project'))
@@ -443,7 +532,7 @@ export function createApp(deps: AppDeps) {
       const request = ProjectDeleteRequest.safeParse(await c.req.json().catch(() => null))
       if (!request.success) return c.json({ error: copyOf(appCopy).needDeleteAction }, 400)
       const report = await deps.deleteProject(request.data)
-      if (request.data.action === 'apply') deps.onProjectRemoved?.()
+      if (request.data.action === 'apply' && !report.blocked) deps.onProjectRemoved?.()
       return c.json(report, 200, NO_CACHE)
     })
     .post('/host-events', async (c) => {
@@ -549,13 +638,19 @@ export function createApp(deps: AppDeps) {
       return c.json({ ok: true, cancelled })
     })
     .get('/home', (c) => c.json({ home: deps.home ?? homedir() }))
-    .get('/browse', (c) => c.json(browseDirectory(c.req.query('path') ?? '~', deps.home), 200, NO_CACHE))
+    .get('/browse', async (c) =>
+      c.json(await browseDirectory(c.req.query('path') ?? '~', deps.home, c.req.raw.signal), 200, NO_CACHE),
+    )
     .post('/imports', async (c) => {
       const body = await jsonBody(c)
       if (!body || typeof body.dir !== 'string') return c.json({ ok: false, error: copyOf(appCopy).needDir })
       const target = expandHome(body.dir, deps.home)
       const projectId = typeof body.projectId === 'string' ? projectParam(body.projectId) : null
-      return c.json(await deps.imports.start(target, projectId, { confirmed: body.confirmed === true }))
+      const selected = z.array(z.string().min(1)).min(1).max(LIST_LIMIT).optional().safeParse(body.selected)
+      if (!selected.success) return c.json({ ok: false, error: copyOf(appCopy).needDir })
+      return c.json(
+        await deps.imports.start(target, projectId, { confirmed: body.confirmed === true, selected: selected.data }),
+      )
     })
     .get('/imports/current', (c) => c.json({ job: deps.imports.current() }, 200, NO_CACHE))
     .post('/imports/current/cancel', (c) => {

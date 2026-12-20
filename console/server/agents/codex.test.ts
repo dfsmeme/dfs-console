@@ -12,7 +12,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApprovalRequest, ThreadItem } from '../../shared/api.ts'
 import { openDataDir } from '../db.ts'
+import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
+import { SecretStore } from '../secrets.ts'
 import { grantedTestProject } from '../test-fixtures/remote-project.ts'
 import { addProject, makeVideoRepo, startTestConsole, tempDir, until, writeText } from '../testing.ts'
 import { Conversations } from '../threads/conversations.ts'
@@ -29,6 +31,8 @@ import {
   codexStartupFailure,
   codexUserInput,
 } from './codex.ts'
+import { CodexAuth } from './codex-auth.ts'
+import { CodexLocalLogin, visibleProviders } from './codex-local.ts'
 import {
   CODEX_MCP_STARTUP_TIMEOUT_SEC,
   CODEX_MCP_TOOL_TIMEOUT_SEC,
@@ -49,7 +53,7 @@ import { skillIndexText } from './skills.ts'
 const LINK_NOTE = '关于回复里的链接：这个对话是 /t/thr。'
 
 import { buildSessionConfig, type CodexConfig } from './session-config.ts'
-import type { AgentSink, ApprovalAnswer, ToolImageData, TurnOutcome } from './types.ts'
+import type { AgentSink, ApprovalAnswer, SessionContext, ToolImageData, TurnOutcome } from './types.ts'
 
 type Fields = Record<string, unknown>
 type Recorded = { notification?: string; request?: string; params: Fields }
@@ -60,8 +64,9 @@ function loadFixture(name: string) {
 
 class RpcFailure {
   readonly message: string
-
-  constructor(message: string) {
+  readonly code: number
+  constructor(message: string, code = -32600) {
+    this.code = code
     this.message = message
   }
 }
@@ -88,7 +93,7 @@ function fakeCodex(respond: (message: Fields) => unknown) {
           rpc.receive(
             JSON.stringify(
               result instanceof RpcFailure
-                ? { id: message.id, error: { code: -32600, message: result.message } }
+                ? { id: message.id, error: { code: result.code, message: result.message } }
                 : { id: message.id, result },
             ),
           ),
@@ -207,6 +212,19 @@ async function replay(server: FakeServer, fixture: Recorded[]) {
   }
 }
 
+function codexContext(sink: AgentSink): SessionContext {
+  return {
+    threadId: 'thr',
+    cwd: '/work/video',
+    providerSessionId: null,
+    resume: false,
+    model: 'gpt-6-luna',
+    permissionMode: 'supervised',
+    mcpServers: [],
+    sink,
+  }
+}
+
 describe('Codex 适配器（录下来的一轮）', () => {
   it('initialize 写我们自己的客户端名，不带 jsonrpc 字段，也不设改写身份的变量', async () => {
     const fixture = loadFixture('codex-turn.json')
@@ -232,22 +250,73 @@ describe('Codex 适配器（录下来的一轮）', () => {
     await provider.shutdown()
   })
 
+  it('预测只接本轮成功的更新，跳过或失败不采样，方法不存在才在同一连接降级', async () => {
+    let source = 'first'
+    const fake = fakeCodex((message) => {
+      if (message.method === 'thread/prediction/request' && source === 'old')
+        return new RpcFailure('not implemented', -32601)
+      if (message.method === 'thread/prediction/request' && source === 'failed') return new RpcFailure('unavailable')
+      if (message.method === 'thread/sample')
+        return source === 'old' ? { sourceTurnId: source, text: '拆分镜' } : new RpcFailure('missing', -32601)
+      return responder('native', source)(message)
+    })
+    const auth = new CodexAuth({ secrets: new SecretStore(join(bin.dir, 'secrets')) })
+    auth.setApiKey('fixture')
+    const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn, auth })
+    const session = provider.open(codexContext(recordingSink().sink))
+    const run = async (id: string) => {
+      source = id
+      await session.startTurn({ turnId: id, text: '整理口播', model: 'gpt-6-luna', permissionMode: 'supervised' })
+      fake.server.notify('turn/completed', { threadId: 'native', turn: { id, status: 'completed' } })
+      const result = session.predict?.(id, () => true)
+      if (id === 'first' || id === 'empty') {
+        for (const sourceTurnId of ['stale', id])
+          fake.server.notify('thread/prediction/updated', {
+            threadId: 'native',
+            sourceTurnId,
+            result: { type: 'completed', text: sourceTurnId === 'empty' ? null : sourceTurnId },
+          })
+      }
+      return result
+    }
+    expect(await run('first')).toBe('first')
+    expect(session.predictionCurrent?.('first')).toBe(true)
+    auth.setApiKey('changed')
+    expect(session.predictionCurrent?.('first')).toBe(false)
+    expect(await session.predict?.('first', () => true)).toBeNull()
+    auth.setApiKey('fixture')
+    const late = run('pending')
+    await until(() =>
+      fake.server.sent.some(
+        (message) =>
+          message.method === 'thread/prediction/request' && (message.params as Fields).sourceTurnId === 'pending',
+      ),
+    )
+    expect(await run('empty')).toBeNull()
+    expect(await late).toBeNull()
+    expect(await run('failed')).toBeNull()
+    expect(await run('old')).toBe('拆分镜')
+    expect(await run('missing')).toBeNull()
+    expect(await run('skip')).toBeNull()
+    provider.disconnect()
+    expect(await session.predict?.('skip', () => true)).toBeNull()
+    expect(fake.server.spawns).toBe(1)
+    expect(fake.server.sent.filter((m) => m.method === 'thread/prediction/request')).toHaveLength(5)
+    expect(fake.server.sent.filter((m) => m.method === 'thread/sample').map((m) => m.params)).toEqual(
+      ['old', 'missing'].map((expectedTurnId) =>
+        expect.objectContaining({ threadId: 'native', expectedTurnId, disableMcp: true }),
+      ),
+    )
+    await provider.shutdown()
+  })
+
   it('命令：开会话、开一轮、批准往返，最后这一轮完成', async () => {
     const fixture = loadFixture('codex-turn.json')
     const { threadId, turnId } = threadAndTurn(fixture)
     const fake = fakeCodex(responder(threadId, turnId))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink()
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open(codexContext(recorded.sink))
     await session.startTurn({
       turnId: 'turn_1',
       text: '跑个命令',
@@ -295,16 +364,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
     const fake = fakeCodex(responder(threadId, turnId))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink(() => ({ decision: 'decline', feedback: '不要改这个文件' }))
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: threadId,
-      resume: true,
-      model: 'gpt-6-luna',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open({ ...codexContext(recorded.sink), providerSessionId: threadId, resume: true })
     await session.startTurn({ turnId: 'turn_1', text: '改文件', model: 'gpt-6-luna', permissionMode: 'supervised' })
     expect(fake.server.sent.some((message) => message.method === 'thread/resume')).toBe(true)
     await replay(fake.server, fixture)
@@ -336,16 +396,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
     )
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink()
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'full-access',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open({ ...codexContext(recorded.sink), permissionMode: 'full-access' })
     const delta = fixture.find((entry) => entry.notification === 'item/agentMessage/delta') as Recorded
     const starting = session.startTurn({
       turnId: 'turn_1',
@@ -383,16 +434,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
     const fake = fakeCodex(responder(threadId, turnId))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink()
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open(codexContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '长任务', model: 'gpt-6-luna', permissionMode: 'supervised' })
     fake.server.notify('item/commandExecution/outputDelta', { threadId, turnId, itemId: 'exec-1', delta: 'tick 1\n' })
     fake.server.notify('item/started', {
@@ -406,9 +448,22 @@ describe('Codex 适配器（录下来的一轮）', () => {
       turnId,
       item: { type: 'commandExecution', id: 'exec-2', command: 'pnpm dev', processId: null, status: 'inProgress' },
     })
+    const answer = deferred<ApprovalAnswer>()
+    const approval = vi.spyOn(recorded.sink, 'approval').mockReturnValue(answer.promise)
+    const reply = fake.server.request(900, 'item/commandExecution/requestApproval', {
+      threadId,
+      turnId,
+      itemId: 'exec-3',
+      command: 'git status',
+    })
+    const [, , signal] = await until(() => approval.mock.calls[0])
+    expect(signal?.aborted).toBe(false)
     const stopping = session.stop()
     const interrupt = await until(() => fake.server.sent.find((message) => message.method === 'turn/interrupt'))
     expect(interrupt.params).toEqual({ threadId, turnId })
+    expect.soft(signal?.aborted).toBe(true)
+    answer.resolve({ decision: 'cancel', feedback: null })
+    expect((await reply).result).toEqual({ decision: 'cancel' })
     await until(
       () =>
         fake.server.sent.filter((message) => message.method === 'thread/backgroundTerminals/terminate').length === 2,
@@ -420,6 +475,7 @@ describe('Codex 适配器（录下来的一轮）', () => {
       { threadId, processId: '4242' },
       { threadId, processId: '777' },
     ])
+    expect(recorded.outcomes).toEqual([])
     fake.server.notify('turn/completed', { threadId, turn: { id: turnId, status: 'interrupted', error: null } })
     await stopping
     expect(recorded.outcomes).toEqual([{ status: 'interrupted', reason: null }])
@@ -519,7 +575,13 @@ describe('共享订阅不支持输入', () => {
         end('failed', rejected)
         notify('error', { willRetry: false, error: rejected })
         expect(starts()).toHaveLength(1)
-        expect(chats.store.turnOutcomes(id)).toHaveLength(1)
+        const outcomes = () =>
+          chats.store
+            .eventsAfter(id, 0)
+            .filter(
+              (event) => event.kind === 'turn' && ['completed', 'failed', 'interrupted'].includes(event.data.type),
+            )
+        expect(outcomes()).toHaveLength(1)
         expect(summary().lastTurn?.failure).toMatchObject({ retryable: false, codexInputSession: 'native-1' })
         expect(summary().lastTurn?.failure?.detail).toContain(raw)
         const turnId = summary().recoveryTurnId as string
@@ -543,7 +605,7 @@ describe('共享订阅不支持输入', () => {
         await chats.send(id, '下一句')
         expect(starts()[2]).toMatchObject({ threadId: 'native-2', input: [{ text: '下一句' }] })
         end('completed')
-        expect(chats.store.turnOutcomes(id)[0].data).toMatchObject({ type: 'failed' })
+        expect(outcomes()[0].data).toMatchObject({ type: 'failed' })
       } finally {
         await close()
       }
@@ -640,16 +702,7 @@ describe('Codex 一轮出错', () => {
     const fake = fakeCodex(responder(threadId, turnId))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink()
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'supervised',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open(codexContext(recorded.sink))
     await session.startTurn({ turnId: 'turn_1', text: '调研', model: 'gpt-6-luna', permissionMode: 'supervised' })
     const error = { message: BAD_REQUEST, codexErrorInfo: 'badRequest', additionalDetails: 'request id abc' }
     fake.server.notify('error', {
@@ -695,6 +748,114 @@ describe('Codex 一轮出错', () => {
       error: BAD_REQUEST,
       failure: { kind: 'badRequest' },
     })
+  })
+})
+
+describe('本机 Codex 登录（0127）', () => {
+  const threadId = '01a29492-332e-7c62-87db-882c92f386d3'
+  function setup() {
+    const data = join(bin.dir, 'data')
+    const db = openDataDir(data)
+    const managed = new CodexLocalLogin(db, data)
+    const config = buildSessionConfig({
+      provider: 'codex',
+      command: 'codex',
+      configDir: join(bin.dir, 'official'),
+      base: { PATH: bin.dir },
+      launchArgs: [],
+      variables: [
+        { name: 'ACCESS_TOKEN', value: 'fixture' },
+        { name: 'openai_api_key', value: 'fixture' },
+      ],
+      generation: 0,
+    })
+    mkdirSync(join(bin.dir, 'official'))
+    return { db, data, managed, config }
+  }
+
+  it('只在本机显示授权，原订阅失效也能派生。新一轮重新核对账号，缺失、换号和非 ChatGPT 均不发出', async () => {
+    const { db, data, managed, config } = setup()
+    let account: unknown = { type: 'chatgpt', email: 'user@example.invalid', planType: 'plus' }
+    const base = responder('cx', 'turn')
+    const { spawn, server } = fakeCodex((message) => {
+      if (message.method === 'account/read') return { account }
+      if (message.method === 'thread/read') return { thread: { id: threadId, modelProvider: 'openai_chatgpt_plan' } }
+      if (message.method === 'thread/fork')
+        return { thread: { id: 'cx', modelProvider: 'openai' }, modelProvider: 'openai' }
+      return base(message)
+    })
+    const localCodex = new CodexProvider({ managed, spawn, config: () => config })
+    const provider = new CodexProvider({ localCodex, spawn, env: { PATH: bin.dir } })
+    try {
+      expect(provider.localSelected).toBe(false)
+      managed.select(true)
+      const status = await provider.status()
+      expect(status.codexLocal?.status?.loggedIn).toBe(true)
+      expect(visibleProviders([status], false)[0].codexLocal).toBeUndefined()
+      expect(new CodexLocalLogin(db, data).selected).toBe(true)
+      const { sink, sessions } = recordingSink()
+      const session = localCodex.open({
+        ...codexContext(sink),
+        resume: true,
+        providerSessionId: threadId,
+        codexLocalOnly: true,
+      })
+      const request = { turnId: 't', model: 'gpt-6-luna', text: '继续', permissionMode: 'supervised' as const }
+      await session.startTurn(request)
+      expect(sessions).toEqual(['cx'])
+      const env = server.env.at(-1)
+      expect(env).toMatchObject({ CODEX_HOME: config.configDir, CODEX_SQLITE_HOME: join(data, 'codex-local-state') })
+      expect(env).not.toHaveProperty('ACCESS_TOKEN')
+      expect(env).not.toHaveProperty('openai_api_key')
+      server.notify('turn/completed', { threadId: 'cx', turn: { id: 'turn', status: 'completed' } })
+      const sent = server.sent.length
+      expect(session.predictionCurrent?.('t')).toBe(true)
+      expect(await session.predict?.('t', () => true)).toBeNull()
+      expect(server.sent).toHaveLength(sent)
+      server.notify('account/updated', { authMode: null })
+      expect(session.predictionCurrent?.('t')).toBe(false)
+      for (account of [null, { type: 'apiKey' }, { type: 'chatgpt', email: 'other@example.invalid' }]) {
+        await expect(session.startTurn(request)).rejects.toThrow(/本机/)
+      }
+      managed.select(false)
+      await expect(session.startTurn(request)).rejects.toThrow(/本机/)
+      expect(server.sent.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+      expect(server.sent.filter((m) => m.method === 'thread/fork')).toHaveLength(1)
+      expect(server.sent.some((m) => m.method === 'account/logout')).toBe(false)
+    } finally {
+      await provider.shutdown()
+      db.close()
+    }
+  })
+
+  it('只接续 ID 匹配的私有记录，不覆盖已存在的文件或导入其他会话', async () => {
+    const { db, data, managed, config } = setup()
+    const day = join('sessions', '2026', '12', '21')
+    const name = `rollout-2026-12-21T01-48-59-${threadId}.jsonl`
+    const source = join(data, 'codex-home', day, name)
+    const dest = join(bin.dir, 'official', day, name)
+    const header = JSON.stringify({ type: 'session_meta', payload: { session_id: threadId } })
+    try {
+      writeText(source, JSON.stringify({ type: 'session_meta', payload: { id: 'other', parent: { id: threadId } } }))
+      writeText(join(data, 'codex-home', day, 'other.jsonl'), header)
+      expect(await managed.importSession(config, threadId, true)).toBe(false)
+      writeText(source, header)
+      const adjacent = join('sessions', '2026', '12', '20', name.replace('21T', '20T'))
+      for (const root of [join(data, 'codex-home'), join(bin.dir, 'official')]) {
+        const duplicate = join(root, adjacent)
+        writeText(duplicate, header)
+        expect(await managed.importSession(config, threadId, true)).toBe(false)
+        rmSync(duplicate)
+      }
+      expect(await managed.importSession(config, threadId, true)).toBe(true)
+      expect(readFileSync(source, 'utf8')).toBe(header)
+      expect(readdirSync(join(bin.dir, 'official', day))).toEqual([name])
+      writeText(dest, 'existing')
+      expect(await managed.importSession(config, threadId, true)).toBe(false)
+      expect(readFileSync(dest, 'utf8')).toBe('existing')
+    } finally {
+      db.close()
+    }
   })
 })
 
@@ -1400,6 +1561,46 @@ describe('Codex 用插件的工具（MCP）', () => {
     await provider.shutdown()
   })
 
+  it('原生生图只保存有效的完成结果一次，不读取路径，也不把内容写进工作记录', async () => {
+    const fake = fakeCodex(responder('cx-thread', 'cx-turn'))
+    const recorded = recordingSink()
+    const save = vi.fn(() => ({ hash: 'f'.repeat(64), mimeType: 'image/png', caption: null }))
+    recorded.sink.image = save
+    const { provider, session } = openWithTools(fake, recorded, null)
+    await session.startTurn({ turnId: 'turn_1', text: '生图', model: 'gpt-6.3-astra', permissionMode: 'supervised' })
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    const emit = (id: string, fields: Fields, phase = 'completed') =>
+      fake.server.notify(`item/${phase}`, {
+        threadId: 'cx-thread',
+        turnId: 'cx-turn',
+        item: {
+          type: 'imageGeneration',
+          id,
+          status: 'completed',
+          savedPath: 'C:/Users/example/generated_images/other.png',
+          ...fields,
+        },
+      })
+    emit('img', { status: 'in_progress', result: '' }, 'started')
+    expect(recorded.items.get('img')).toMatchObject({ status: 'running' })
+    emit('img', { result: png })
+    emit('img', { result: png })
+    emit('empty', { result: '' })
+    emit('invalid', { result: png.slice(0, 60) })
+    emit('limit', { failure: { type: 'usageLimitExceeded' }, result: png })
+    emit('stop', { status: 'cancelled', result: png })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(recorded.items.get('img')).toMatchObject({ status: 'completed', images: [{ mimeType: 'image/png' }] })
+    for (const id of ['empty', 'invalid', 'limit'])
+      expect(recorded.items.get(id)).toMatchObject({ status: 'failed', output: expect.any(String) })
+    expect(recorded.items.get('stop')).toMatchObject({ status: 'interrupted' })
+    recorded.sink.image = () => null
+    emit('storage', { result: png })
+    expect(recorded.items.get('storage')).toMatchObject({ status: 'failed', output: expect.stringContaining('存储') })
+    expect(JSON.stringify([...recorded.items.values()])).not.toMatch(/iVBOR|generated_images/)
+    await provider.shutdown()
+  })
+
   it('mcpToolCall 结束时把返回的图片存成引用', async () => {
     const fake = fakeCodex(responder('cx-thread', 'cx-turn'))
     const saved: ToolImageData[] = []
@@ -1455,16 +1656,7 @@ describe('Codex 插话', () => {
     const fake = fakeCodex((message) => (message.method === 'turn/steer' ? steerReply(message) : base(message)))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
     const recorded = recordingSink()
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'full-access',
-      mcpServers: [],
-      sink: recorded.sink,
-    })
+    const session = provider.open({ ...codexContext(recorded.sink), permissionMode: 'full-access' })
     return { fake, provider, session, recorded, threadId, turnId }
   }
 
@@ -1478,16 +1670,7 @@ describe('Codex 插话', () => {
     const base = responder('thread', 'turn')
     const fake = fakeCodex((msg) => (msg.method === target ? gate.then(() => base(msg)) : base(msg)))
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn: fake.spawn })
-    const session = provider.open({
-      threadId: 'thr',
-      cwd: '/work/video',
-      providerSessionId: null,
-      resume: false,
-      model: 'gpt-6-luna',
-      permissionMode: 'full-access',
-      mcpServers: [],
-      sink: recordingSink().sink,
-    })
+    const session = provider.open({ ...codexContext(recordingSink().sink), permissionMode: 'full-access' })
     const beforeSend = () => {
       if (!allowed) throw new Error('已封存')
     }
@@ -1545,6 +1728,16 @@ describe('Codex 插话', () => {
       clientUserMessageId: 'steer_1',
     })
     await provider.shutdown()
+  })
+
+  it('插话发出后回执不明确，不当成可以补发的轮次结束', async () => {
+    const { provider, session } = setup(() => new RpcFailure('internal error'))
+    try {
+      await session.startTurn({ turnId: 'turn_1', text: '改字幕', model: 'gpt-6-luna', permissionMode: 'full-access' })
+      await expect(session.steer({ steerId: 'steer_1', text: '顺便改小', images: [] })).resolves.toBe('unknown')
+    } finally {
+      await provider.shutdown()
+    }
   })
 
   it('这一轮已经结束（no active turn to steer）算没送到', async () => {
@@ -1823,17 +2016,6 @@ describe('Codex 的设置', () => {
 
 describe('Codex 启动等回填（0163）', () => {
   const timing = { quietMs: 1_000, maxMs: 3_000, preparingMs: 20, pollMs: 5, respawnMs: 10 }
-  const context = (sink: AgentSink) => ({
-    threadId: 'thr',
-    cwd: '/work/video',
-    providerSessionId: null,
-    resume: false,
-    model: 'gpt-6-luna',
-    permissionMode: 'full-access' as const,
-    mcpServers: [],
-    sink,
-  })
-
   it('initialize 回得慢：状态先写"准备中"，这一轮写"Codex 准备中"，好了接着跑、不判失败', async () => {
     let release = () => {}
     const ready = new Promise<void>((resolve) => {
@@ -1849,7 +2031,7 @@ describe('Codex 启动等回填（0163）', () => {
       onChange: () => changes++,
     })
     const recorded = recordingSink()
-    const session = provider.open(context(recorded.sink))
+    const session = provider.open({ ...codexContext(recorded.sink), permissionMode: 'full-access' })
     let told = 0
     const turn = session.startTurn({
       turnId: 'turn_1',
@@ -1949,7 +2131,7 @@ describe('Codex 启动等回填（0163）', () => {
     }
     const provider = new CodexProvider({ env: { PATH: bin.dir }, spawn, startupTiming: { ...timing, maxMs: 60 } })
     const recorded = recordingSink()
-    const session = provider.open(context(recorded.sink))
+    const session = provider.open({ ...codexContext(recorded.sink), permissionMode: 'full-access' })
     const error = await session
       .startTurn({ turnId: 'turn_1', text: 'hi', model: 'gpt-6-luna', permissionMode: 'full-access' })
       .catch((e) => e)
@@ -2215,6 +2397,45 @@ describe('远程项目的会话（0206）', () => {
       }
     },
   )
+
+  it('远程自动续发已提交再停止，记停止且不再续发', async () => {
+    const { fake, provider } = remoteProvider(async () => ({
+      thread: {
+        id: 'thr_codex',
+        cwd: process.platform === 'win32' ? '/work' : join(bin.dir, 'work'),
+        environments: [],
+      },
+    }))
+    const { db, project, conversations } = remoteChats(provider)
+    try {
+      const { id } = await conversations.create(project, {
+        provider: 'codex',
+        model: turn.model,
+        permissionMode: 'supervised',
+        text: '开始',
+      })
+      const starts = () => fake.server.sent.filter((message) => message.method === 'turn/start').length
+      await until(() => starts() === 1)
+      fake.server.notify('turn/completed', {
+        threadId: 'thr_codex',
+        turn: {
+          id: 'turn_codex',
+          status: 'failed',
+          error: { message: 'overloaded', codexErrorInfo: 'serverOverloaded' },
+        },
+      })
+      await until(() => starts() === 2)
+      const stopping = conversations.stop(id)
+      await until(() => fake.server.sent.some((message) => message.method === 'turn/interrupt'))
+      fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id: 'turn_2', status: 'interrupted' } })
+      await stopping
+      expect(conversations.store.lastTurn(id)?.outcome).toBe('stopped')
+      expect(starts()).toBe(2)
+    } finally {
+      await conversations.shutdown()
+      db.close()
+    }
+  })
 
   it.each([true, false])('自动续发读回缺少执行环境（主动停止 %s）', async (stopped) => {
     let release = () => {}

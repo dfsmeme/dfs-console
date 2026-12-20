@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { AssetBrief, StoreRenderRequest, StoreRenderResponse } from '@dfs/contracts'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, renderFileVersion } from '@dfs/contracts'
 import { rendersCopy } from './copy/renders.ts'
 import { storageCopy } from './copy/storage.ts'
 import type { Ingest } from './ingest.ts'
@@ -30,20 +30,22 @@ export async function storeRender(
 ): Promise<StoreRenderResponse> {
   const { gate, library } = options
   if (!path.isAbsolute(request.file)) return { ok: false, reason: 'missing', error: copyOf(rendersCopy).needAbsolute }
-  let size: number
   try {
     const info = await stat(request.file)
     if (!info.isFile()) return { ok: false, reason: 'missing', error: copyOf(rendersCopy).notFile(request.file) }
-    size = info.size
   } catch {
     return { ok: false, reason: 'missing', error: copyOf(rendersCopy).missing(request.file) }
   }
   if (gate.moving) return { ok: false, reason: 'moving', error: STORAGE_MOVING() }
   try {
     const result = await takeFile(options, {
-      open: () => openFile(request.file),
+      open: async () => {
+        const source = await openFile(request.file)
+        if (request.fileVersion === undefined || renderFileVersion(source.opened) === request.fileVersion) return source
+        await source.close()
+        throw new Error(copyOf(rendersCopy).goneWhileReading(request.file))
+      },
       name: request.name,
-      size,
       projectId,
       relativePath: null,
       kind: 'render',

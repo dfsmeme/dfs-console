@@ -12,11 +12,10 @@ import {
 } from './console-settings.ts'
 import { openDataDir } from './db.ts'
 import { ConsoleListener, LAN_HOST, LOCAL_HOST } from './listener.ts'
-import { issuePairingCode } from './pairing-codes.ts'
 import { expandHome } from './paths.ts'
 import { type Env, Settings } from './settings.ts'
 import { TailscaleCommandError } from './tailscale.ts'
-import { openEventClient, startTestConsole, type TestConsole, tempDir, until } from './testing.ts'
+import { openEventClient, pairCookie, startTestConsole, type TestConsole, tempDir, until } from './testing.ts'
 
 const cleanups: (() => unknown)[] = []
 
@@ -71,13 +70,7 @@ describe('目录的检查', () => {
 async function start(options: { env?: Env } = {}) {
   const c = await startTestConsole({ env: { DFS_CONSOLE_PROJECTS_DIR: undefined, ...options.env } })
   cleanups.push(c.close)
-  const { code } = issuePairingCode(c.db)
-  const res = await fetch(`${c.origin}/api/pair`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) Chrome/142.0' },
-    body: JSON.stringify({ token: code }),
-  })
-  const cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]
+  const cookie = await pairCookie(c)
   return { c, cookie }
 }
 
@@ -124,8 +117,10 @@ describe('设置的接口', () => {
       'console.lanDirect',
       'console.language',
       'console.autoTitles',
+      'console.composerPredictions',
       'console.machineName',
     ])
+    expect(info(snapshot, 'console.composerPredictions').value).toBe(false)
     expect(info(snapshot, 'console.autoTitles')).toMatchObject({ value: true, source: 'default', note: null })
     expect(info(snapshot, 'console.lanDirect')).toMatchObject({ value: true, source: 'default', note: null })
     expect(info(snapshot, 'console.newProjectsDir')).toMatchObject({

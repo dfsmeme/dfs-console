@@ -1,7 +1,7 @@
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loginPathRefresher, parseWindowsPath, readLoginPath } from './login-path.ts'
+import { includeInstalledTools, loginPathRefresher, parseWindowsPath, readLoginPath } from './login-path.ts'
 import { tempDir } from './testing.ts'
 
 describe('重新读登录 shell 的 PATH', () => {
@@ -20,6 +20,22 @@ describe('重新读登录 shell 的 PATH', () => {
     const noShell: NodeJS.ProcessEnv = { PATH: '/usr/bin' }
     expect(await loginPathRefresher(noShell, async () => '/x')()).toBe(false)
     expect(noShell.PATH).toBe('/usr/bin')
+    const temp = tempDir()
+    try {
+      const node = join(temp.dir, 'tools/node/bin')
+      const codex = join(temp.dir, 'tools/codex/bin')
+      mkdirSync(node, { recursive: true })
+      mkdirSync(codex, { recursive: true })
+      includeInstalledTools(temp.dir, noShell)
+      includeInstalledTools(temp.dir, noShell)
+      expect(noShell.PATH?.split(':').filter((item) => [node, '/usr/bin', codex].includes(item))).toEqual([
+        node,
+        '/usr/bin',
+        codex,
+      ])
+    } finally {
+      temp.remove()
+    }
   })
 
   it('真的去跑登录 shell；卡住的 shell 到时间就放弃', async () => {

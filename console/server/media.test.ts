@@ -3,13 +3,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ThreadEvent, ToolImage } from '../shared/api.ts'
 import { MediaStore } from './media.ts'
-import { issuePairingCode } from './pairing-codes.ts'
 import {
   addProject,
   echoPlugin,
   FakeProvider,
   type FakeSession,
   makeVideoRepo,
+  pairCookie,
   startTestConsole,
   type TestConsole,
   tempDir,
@@ -72,18 +72,8 @@ describe('会话里的工具图片', () => {
     await c.close()
   })
 
-  async function pair() {
-    const { code } = issuePairingCode(c.db)
-    const res = await fetch(`${c.origin}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: code }),
-    })
-    return (res.headers.get('set-cookie') ?? '').split(';')[0]
-  }
-
   it('事件里只记引用，图片经 /api/media 取，要会话', async () => {
-    const cookie = await pair()
+    const cookie = await pairCookie(c)
     makeVideoRepo(c.root, '003_test')
     const projectId = addProject(c, '003_test')
     const thread = await c.conversations.create(projectId, {

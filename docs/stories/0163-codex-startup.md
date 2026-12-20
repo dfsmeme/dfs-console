@@ -21,6 +21,7 @@ Codex 启动要整理会话记录时，工作台等它做完，告诉负责人�
 - 失败时详情带 Codex stderr 的最后几行：`initialize` 超时和进程退出走同一条路。按 stderr 认出常见原因，标题写一句中文、给下一步：等回填超时（另一个 Codex 进程在整理会话记录）、别的 Codex 进程占着本地数据（库被锁）、本地库损坏；都归进 0162 的统一归类（"助手启动失败"），不另起一套
 - 不在回填途中硬杀：放弃时先关 stdin（实测 Codex 会做完回填、放掉租约再退），还没动静再 SIGTERM（Windows 上不加 `/F`）；不留死租约
 - 同一个 `CODEX_HOME` 同时只起一个 app-server："重新检查"、对话的下一轮、换了令牌的新指纹，都等正在启动的那个，能共用就共用
+- 0127 明确选用本机 Codex 登录时，官方程序直接使用它自己的目录和登录，工作台另指定独立状态库。工作台自己的两种登录继续按下述白名单。
 - 共用改成白名单，会话记录照旧共用：链 `config.toml`、`AGENTS.md`、`hooks.json`、`skills/`、`plugins/`、`packages/` 和目录 `sessions/`、`archived_sessions/`；全部 sqlite 用 Codex 自带的环境变量 `CODEX_SQLITE_HOME` 放到数据目录的 `codex-state/`，启动参数另加同一个目录的 `-c sqlite_home=…`（实测官方 `config.toml` 里的 `sqlite_home` 会盖过环境变量，`-c` 盖过它）；`session_index.jsonl*`、`.sqlite-maintenance.lock`、`thread-writer-locks/`、`ipc/`、`.tmp/`、`tmp/`、`cache/`、`installation_id`、`.codex-global-state.json`、`history.jsonl` 和白名单以外的都是工作台自己的；`auth*`、`models_cache*.json` 照旧不碰。不改、也不靠官方的 `~/.codex/config.toml`
 - 升级时删掉 `codex-home` 里现有的 sqlite 链接、硬链接和拷贝，以及白名单以外指向官方目录的链接，让 Codex 回填一次；只删 `codex-home` 里的，官方目录里的原文件不动（单测证明删硬链接不影响原文件）
 - 实测（临时 `CODEX_HOME` 和临时数据目录，官方 codex 不登录只做 `initialize`，会话记录自己造）：冷启动先"准备中"再自动就绪、第一轮不失败；租约新鲜时详情看得到 Codex 原话、工作台不反复杀进程、过期后自动恢复；工作台回填时同一个官方目录的 CLI 照常能用，`codex-home` 下没有 sqlite；官方换了 `state_N` 不影响工作台。假 app-server 覆盖 60 秒不出声判失败、延迟回应、回填日志，和 Windows 分支的路径逻辑

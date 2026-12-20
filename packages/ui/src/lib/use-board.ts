@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useBoardCopy } from '../copy/lib/use-board'
 import { returnGate, stampGate } from './board-gates'
 import { eventsLost } from './event-socket'
-import { errorFailure, UNREACHABLE } from './failure'
+import { errorFailure, type Failure, UNREACHABLE } from './failure'
 import { onHostHidden, onHostShown } from './host'
 import { useCopy } from './language'
 import { VersionChain } from './versions'
@@ -27,6 +27,7 @@ export interface BoardOp {
 
 export interface WriteOptions {
   quietConflict?: boolean
+  onFailure?: (failure: Failure) => void
 }
 
 export type BoardResponse<S> =
@@ -135,8 +136,9 @@ export function useBoard<S extends { revision: number }>(source: BoardSource<S>)
         const response = await turn
         const stamp = sourceRef.current.stampOf?.(response.state)
         if (stamp !== undefined) stamps.current.loaded(stamp)
-        setState(response.state)
-        if (!response.ok && !(response.conflict && options.quietConflict))
+        setState((current) => (current && current.revision > response.state.revision ? current : response.state))
+        if (!response.ok && options.onFailure) options.onFailure({ reason: response.error, detail: null })
+        else if (!response.ok && !(response.conflict && options.quietConflict))
           setNotice({
             tone: response.conflict ? 'warning' : 'error',
             text: response.conflict ? copy.updated(response.error) : response.error,
@@ -153,12 +155,14 @@ export function useBoard<S extends { revision: number }>(source: BoardSource<S>)
         return response
       } catch (error) {
         const failure = errorFailure(error, UNREACHABLE())
-        setNotice({
-          tone: 'error',
-          text: copy.writeFailed(failure.reason),
-          detail: failure.detail,
-          sticky: failure.detail !== null,
-        })
+        if (options.onFailure) options.onFailure({ ...failure, reason: copy.writeFailed(failure.reason) })
+        else
+          setNotice({
+            tone: 'error',
+            text: copy.writeFailed(failure.reason),
+            detail: failure.detail,
+            sticky: failure.detail !== null,
+          })
         return null
       }
     },

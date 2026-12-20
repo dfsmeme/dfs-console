@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import type { UploadItemInput } from '@dfs/contracts'
@@ -413,6 +413,30 @@ describe('上传批次', () => {
     })
   })
 
+  it('从添加入口关联项目，首次上传和哈希复用都不授予跨机读取权限', async () => {
+    for (const name of ['a.mov', 'b.mov']) {
+      const created = await uploads.createBatch(
+        {
+          target: { ...target, availableOnly: true },
+          projectId: PROJECT,
+          folder: null,
+          backend: 'browser',
+          items: [item(name, content)],
+        },
+        'dev-a',
+      )
+      if (!created.ok) throw new Error(created.error)
+      const id = created.items[0]?.id as string
+      if (name === 'a.mov') await uploads.append(id, 0, chunks(content), 'dev-a')
+      else expect(await uploads.precheck(id, sha(content))).toMatchObject({ state: 'done', duplicate: true })
+      expect(env.library.list({ project: PROJECT }).total).toBe(1)
+      expect(env.library.list({ project: PROJECT, remote: true }).total).toBe(0)
+    }
+    const [asset] = env.library.list({ project: PROJECT }).records
+    env.library.linkProject(asset.id, PROJECT)
+    expect(env.library.list({ project: PROJECT, remote: true }).total).toBe(1)
+  })
+
   it('预报哈希：素材库已有相同内容就直接记成已有，不收字节；没有的收尾时核对哈希', async () => {
     const first = await batch([item('a.mov', content)])
     const firstId = (first.items[0] as { id: string }).id
@@ -428,6 +452,37 @@ describe('上传批次', () => {
     expect(await uploads.precheck(freshId, sha(content.subarray(1)))).toMatchObject({ state: 'queued' })
     const result = await uploads.append(freshId, 0, chunks(other), 'dev-a')
     expect(result).toMatchObject({ ok: false, reason: 'failed' })
+  })
+
+  it('预检核实实际字节，保留同大小错版，补回丢失文件后才按原编号复用', async () => {
+    async function next(name: string) {
+      const id = (await batch([item(name, content)])).items[0]?.id
+      if (!id) throw new Error('missing item')
+      return id
+    }
+    const first = await uploads.append(await next('first.mov'), 0, chunks(content), 'dev-a')
+    if (!first.ok) throw new Error(first.error)
+    const record = env.library.byHash(sha(content))
+    if (!record) throw new Error('missing')
+    const file = env.gate.path(record.fileKey)
+    expect(await uploads.precheck(await next('same.mov'), record.hash)).toMatchObject({ duplicate: true })
+    const wrong = Buffer.alloc(content.length)
+    writeFileSync(file, wrong)
+    const second = await next('second.mov')
+    expect(await uploads.precheck(second, record.hash)).toMatchObject({ state: 'queued' })
+    expect(await uploads.append(second, 0, chunks(content), 'dev-a')).toMatchObject({ ok: false })
+    expect(readFileSync(file)).toEqual(wrong)
+    rmSync(file)
+    expect(await uploads.itemAction(second, 'retry')).toMatchObject({
+      state: 'done',
+      assetId: record.id,
+      duplicate: false,
+    })
+    expect(readFileSync(file)).toEqual(content)
+    expect(await uploads.precheck(await next('fourth.mov'), record.hash)).toMatchObject({
+      assetId: record.id,
+      duplicate: true,
+    })
   })
 
   it('同一文件只在相同对端、项目和连续授权内续传，重启和改走中转仍认原归属', async () => {

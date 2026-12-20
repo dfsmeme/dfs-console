@@ -4,7 +4,7 @@ import type { HandoffCardInput } from '../../shared/api.ts'
 import { type Database, openDataDir } from '../db.ts'
 import { EventHub } from '../events.ts'
 import type { ToolList } from '../plugins/agent-tools.ts'
-import { FakeProvider, type FakeSession, tempDir } from '../testing.ts'
+import { FakeProvider, type FakeSession, tempDir, until } from '../testing.ts'
 import type { FreshCard } from './asset-cards.ts'
 import { CardsBlocked, Conversations, ThreadError } from './conversations.ts'
 
@@ -229,6 +229,25 @@ describe('发出的素材卡片按现状交给助手（0203）', () => {
     expect(session.steers[0]?.request.text).toContain('mcp__assets__transcribe_asset')
   })
 
+  it.each(['unknown', 'delivered'] as const)('自动接回只核实确认送达的插话卡片 %s', async (outcome) => {
+    const { thread, session } = await newThread([])
+    await conversations.send(thread.id, { text: '再听', cards: [card('旧')] }, { steer: true })
+    session.steers[0]?.settle(outcome)
+    await until(() =>
+      conversations.store
+        .threadItems(thread.id)
+        .some(({ item }) => item.type === 'user' && item.steer === (outcome === 'delivered' ? 'delivered' : 'dropped')),
+    )
+    asked = []
+    session.ctx.sink.turnEnded({
+      status: 'failed',
+      error: '{"error":{"message":"Bad Request","type":null,"code":null,"param":null},"status":400}',
+    })
+    await until(() => session.turns.length === 2)
+    expect(asked).toHaveLength(outcome === 'delivered' ? 1 : 0)
+    expect(session.turns[1]?.text.includes(VOICE)).toBe(outcome === 'delivered')
+  })
+
   it('会话连插件工具出过错，下一条带素材卡片的消息先重建会话再发', async () => {
     const { thread, session } = await newThread([], '开始')
     session.ctx.sink.turnEnded({ status: 'completed' })
@@ -299,7 +318,7 @@ describe('发出的素材卡片按现状交给助手（0203）', () => {
 })
 
 describe('旧消息的卡片重发时按正文里的素材 ID 核实（0203）', () => {
-  it('没有来源的旧卡片，codex 重发时把核实过的现状接在恢复的话后面', async () => {
+  async function failed(cards: HandoffCardInput[]) {
     const codex = Object.assign(new FakeProvider(), {
       id: 'codex',
       sharesSubscription: () => true,
@@ -311,12 +330,7 @@ describe('旧消息的卡片重发时按正文里的素材 ID 核实（0203）',
       model: 'haiku',
       permissionMode: 'supervised',
       text: '听',
-      cards: [
-        {
-          title: '素材 · 12月14日(1).mp3',
-          text: `素材库里的素材「12月14日(1).mp3」\n- 素材 ID：${VOICE}\n要看详情用 get_asset`,
-        },
-      ],
+      cards,
     })
     const session = codex.sessions[0] as FakeSession
     const turnId = session.turns[0]?.turnId as string
@@ -334,11 +348,98 @@ describe('旧消息的卡片重发时按正文里的素材 ID 核实（0203）',
     const summary = conversations.summary(conversations.get(thread.id))
     expect(summary.recoveryTurnId).toBe(turnId)
     asked = []
+    return { thread, session, turnId }
+  }
+
+  it.each([false, true])('核实失败的素材保留历史约束和失败原因，只精简成功的卡片，混合成功 %s', async (mixed) => {
+    fresh.set(OTHER, { ok: true, title: '同名', text: '历史约束：只听开头' })
+    const { thread, session, turnId } = await failed([
+      card('旧', assetSource(OTHER)),
+      ...(mixed ? [card('旧'), card('重复')] : []),
+    ])
+    fresh.set(OTHER, { ok: false, gone: false, error: '存储离线' })
+    fresh.set(VOICE, { ok: true, title: '同名', text: '最新状态' })
     await conversations.send(thread.id, '接着做', { recovery: { turnId, intent: 'continue' } })
+    const prompt = session.turns.at(-1)?.text ?? ''
+    expect(prompt).toContain('历史约束：只听开头')
+    expect(prompt).toContain(OTHER)
+    expect(prompt).toContain('存储离线')
+    expect(prompt).not.toContain('还没加到这个项目')
+    expect(prompt.match(/最新状态/g) ?? []).toHaveLength(mixed ? 1 : 0)
+    expect(asked.map(({ id }) => id)).toEqual(mixed ? [OTHER, VOICE] : [OTHER])
+  })
+
+  it('旧单卡保留历史说明，未送达的插话不进入核实或恢复', async () => {
+    const { thread, session, turnId } = await failed([])
+    conversations.store.append(thread.id, {
+      kind: 'item',
+      turnId,
+      itemId: 'legacy',
+      data: { type: 'user', text: '核对', card: { title: '旧', text: `历史约束 ${VOICE}` } },
+    })
+    conversations.store.append(thread.id, {
+      kind: 'item',
+      turnId,
+      itemId: 'dropped',
+      data: {
+        type: 'user',
+        text: '不要交给助手',
+        steer: 'dropped',
+        cards: [{ title: '插话', text: '旧', source: assetSource(OTHER) }],
+      },
+    })
+    await conversations.send(thread.id, '接着做', { recovery: { turnId, intent: 'continue' } })
+    const prompt = session.turns.at(-1)?.text ?? ''
+    expect(prompt).toContain(`历史约束 ${VOICE}`)
+    expect(prompt).not.toContain('不要交给助手')
     expect(asked).toEqual([{ projectId: PROJECT, id: VOICE }])
-    const prompt = (codex.sessions.at(-1) as FakeSession).turns.at(-1)?.text ?? ''
+  })
+
+  it('重新核实期间权限变化，原恢复请求不能沿用新权限发送', async () => {
+    const { thread, session, turnId } = await failed([card('旧')])
+    let release = () => {}
+    gate = new Promise((resolve) => {
+      release = resolve
+    })
+    const pending = conversations.send(thread.id, '接着做', { recovery: { turnId, intent: 'continue' } })
+    await until(() => asked.length === 1)
+    await conversations.updateSettings(thread.id, { permissionMode: 'full-access' })
+    release()
+    await expect(pending).rejects.toThrow('会话状态')
+    expect(session.turns).toHaveLength(1)
+  })
+
+  it('没有来源的旧卡片，codex 重发时把核实过的现状接在恢复的话后面', async () => {
+    const { thread, session, turnId } = await failed([
+      {
+        title: '素材 · 12月14日(1).mp3',
+        text: `素材库里的素材「12月14日(1).mp3」\n- 素材 ID：${VOICE}\n要看详情用 get_asset`,
+      },
+      { title: '镜头', text: '只核对 s1 第三版' },
+    ])
+    fresh.set(VOICE, { ok: true, title: '录音', text: FRESH.replace('还没加到这个项目', '已在项目中') })
+    let release = () => {}
+    gate = new Promise((resolve) => {
+      release = resolve
+    })
+    const recovery = { turnId, intent: 'continue' } as const
+    const pending = conversations.send(thread.id, '接着做', { recovery })
+    await until(() => asked.length === 1)
+    const command = { type: 'command', command: 'write', output: '', exitCode: null, status: 'running' } as const
+    session.ctx.sink.item('late', command)
+    release()
+    await expect(pending).rejects.toThrow('结果')
+    expect(session.turns).toHaveLength(1)
+    session.ctx.sink.item('late', { ...command, status: 'completed', exitCode: 0 })
+    asked = []
+    await conversations.send(thread.id, '接着做', { recovery })
+    expect(asked).toEqual([{ projectId: PROJECT, id: VOICE }])
+    const prompt = session.turns.at(-1)?.text ?? ''
     expect(prompt).toContain('重新核实')
     expect(prompt).toContain('mcp__assets__transcribe_asset')
+    expect(prompt).toContain('只核对 s1 第三版')
+    expect(prompt).toContain('已在项目中')
+    expect(prompt).not.toMatch(/还没加到这个项目|assets\/transcribe_asset/)
   })
 })
 

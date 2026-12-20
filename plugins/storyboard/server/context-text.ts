@@ -8,9 +8,9 @@ import {
   segmentText,
 } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
-import { sameJsonValue } from '../shared/json.ts'
+import { changedFields, type Diff, type Fields, sameJsonValue } from '@dfs/plugin-server/records'
 import { contextText } from './agent-text/context.ts'
-import { changedFields, type Diff, type Fields, isOrderField, type PanelFields, parseKey } from './records.ts'
+import { ORDER_FIELDS, type PanelFields, parseKey } from './records.ts'
 
 const say = () => agentCopy(contextText)
 
@@ -72,7 +72,9 @@ function reordered(before: Fields, after: Fields) {
 }
 
 function onlyOrder(entry: { before: Fields | null; after: Fields | null }) {
-  return entry.before && entry.after && changedFields(entry.before, entry.after).every(isOrderField)
+  return (
+    entry.before && entry.after && changedFields(entry.before, entry.after).every((field) => ORDER_FIELDS.has(field))
+  )
 }
 
 export function fieldChanges(before: Fields, after: Fields) {

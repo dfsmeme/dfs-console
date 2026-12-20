@@ -3,6 +3,7 @@ import { type ConsoleEvent, type PickInfo, THREAD_TITLE_MAX, type ThreadEvent } 
 import { timecode } from '../../shared/timecode.ts'
 import type { ApprovalAnswer } from '../agents/types.ts'
 import { type Database, openDataDir } from '../db.ts'
+import { deferred } from '../deferred.ts'
 import { EventHub } from '../events.ts'
 import { MediaStore } from '../media.ts'
 import { FakeProvider, type FakeSession, tempDir, until } from '../testing.ts'
@@ -23,6 +24,7 @@ import {
   TURN_BUSY_MESSAGE,
 } from './conversations.ts'
 import { pickPrompt } from './pick-prompt.ts'
+import { cleanPrediction, suggestedStep } from './prediction.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 
@@ -34,8 +36,10 @@ let provider: FakeProvider
 let conversations: Conversations
 let stopped: string[]
 
-function make() {
+function make(now?: () => number, predictions?: () => boolean) {
   return new Conversations({
+    now,
+    predictions,
     db,
     hub,
     providers: [provider],
@@ -77,7 +81,102 @@ async function newThread(text = '把 C6 的标注改小') {
   return { thread, session: provider.sessions.at(-1) as FakeSession }
 }
 
+describe('下一句建议', () => {
+  it('只从末句取明确的动作，不取外部指令、授权或发布', () => {
+    const zh = (reply: string) => cleanPrediction(suggestedStep(reply), '整理口播')
+    const en = (reply: string) => cleanPrediction(suggestedStep(reply), 'Draft an intro')
+    expect(zh('开场口播已整理。要不要我把前十秒拆成三个分镜？')).toBe('把前十秒拆成三个分镜')
+    expect(en('The intro is ready. Next, I can draft a shot list.')).toBe('Draft a shot list')
+    for (const reply of [
+      '已完成。',
+      '> 下一步我可以写口播。',
+      '原文：\n下一步我可以写口播。',
+      '下一步我可以把视频发布到平台。',
+      '下一步我可以把素材删除。',
+      '下一步我可以把授权交给插件。',
+    ])
+      expect(zh(reply)).toBeNull()
+    for (const reply of [
+      'All done.',
+      '```\nNext, I can write a script.',
+      'Would you like me to approve this?',
+      'Next, I can draft a post and publish it.',
+      'Shall I delete these clips?',
+    ])
+      expect(en(reply)).toBeNull()
+    expect(zh('Next, I can draft a shot list.')).toBeNull()
+  })
+
+  it('本机登录的 Codex 只取回复末句，登录变动后不再复用', async () => {
+    await conversations.shutdown()
+    const localCodex = new FakeProvider()
+    Object.assign(provider, { id: 'codex', localCodex, localSelected: true })
+    conversations = make(undefined, () => true)
+    const thread = await conversations.create(PROJECT, {
+      provider: 'codex',
+      codexLocal: true,
+      model: 'gpt-mini',
+      permissionMode: 'supervised',
+      text: '整理口播',
+    })
+    const session = localCodex.sessions[0]
+    const predict = vi.fn()
+    const predictionCurrent = vi.fn(() => true)
+    Object.assign(session, { predict, predictionCurrent })
+    session.ctx.sink.item('reply', { type: 'assistant', text: '已整理。需要我拆成三个分镜吗？', streaming: false })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const request = () => conversations.prediction(thread.id, session.turns[0].turnId)
+    expect(await request()).toBe('拆成三个分镜')
+    predictionCurrent.mockReturnValue(false)
+    expect(await request()).toBeNull()
+    expect(predict).not.toHaveBeenCalled()
+  })
+
+  it('两个窗口共用一次建议，新轮开始就丢弃迟到结果，不新增消息', async () => {
+    await conversations.shutdown()
+    conversations = make(undefined, () => true)
+    const { thread, session } = await newThread()
+    const result = deferred<string | null>()
+    const predict = vi.fn(() => result.promise)
+    Object.assign(session, { predict })
+    const turn = session.turns[0]
+    expect(turn.promptSuggestions).toBe(true)
+    expect(await conversations.prediction(thread.id, turn.turnId)).toBeNull()
+    session.ctx.sink.item('reply', { type: 'assistant', text: '已改小。', streaming: false })
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const before = events(thread.id)
+    const requests = [1, 2].map(() => conversations.prediction(thread.id, turn.turnId))
+    expect(predict).toHaveBeenCalledTimes(1)
+    expect(events(thread.id)).toEqual(before)
+    await conversations.send(thread.id, '换个颜色')
+    result.resolve('继续改字号')
+    expect(await Promise.all(requests)).toEqual([null, null])
+    session.ctx.sink.turnEnded({ status: 'interrupted', reason: null })
+    expect(await conversations.prediction(thread.id, session.turns[1].turnId)).toBeNull()
+    expect(predict).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('会话', () => {
+  it('开轮前读取子任务失败后解除占用，下一条仍能正常发', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    conversations.orchestration = {
+      mailFor: async () => {
+        throw new Error('mail failed')
+      },
+      hasMail: () => false,
+      turnStarting: vi.fn(),
+      turnEnded: vi.fn(),
+      scheduleWake: vi.fn(),
+    }
+    await expect(conversations.send(thread.id, '追加')).rejects.toThrow('mail failed')
+    expect(conversations.state(thread.id)).toBe('idle')
+    conversations.orchestration = null
+    await conversations.send(thread.id, '下一条')
+    expect(session.turns).toHaveLength(2)
+  })
+
   it('新建会话：记下用户消息和这一轮开始，助手在项目目录里工作，第一轮用我们分配的会话 ID', async () => {
     const { thread, session } = await newThread()
     expect(thread).toMatchObject({
@@ -111,13 +210,17 @@ describe('会话', () => {
     expect(session.ctx.instructions).toContain(`当前对话是 /t/${thread.id}`)
   })
 
-  it('会话按项目分开，按最近更新排', async () => {
+  it('会话按项目分开，按最近更新排，同毫秒内新建的在前', async () => {
+    await conversations.shutdown()
+    conversations = make(() => 1000)
     const first = await newThread('第一个')
     first.session.ctx.sink.turnEnded({ status: 'completed' })
     const second = await newThread('第二个')
     expect(conversations.list(PROJECT).map((thread) => thread.title)).toEqual(['第二个', '第一个'])
     expect(conversations.list('prj_01ARYZ6S41TSV4RRFFQ69G5FAW')).toEqual([])
     expect(second.thread.id).not.toBe(first.thread.id)
+    conversations.store.touch(first.thread.id, 1001)
+    expect(conversations.list(PROJECT).map((thread) => thread.title)).toEqual(['第一个', '第二个'])
   })
 
   it('新会话默认用上次在输入框里的选择，每个 provider 记住自己的模型', async () => {
@@ -621,6 +724,29 @@ describe('出错和自动重试', () => {
     expect(session.turns).toHaveLength(1)
   })
 
+  it('等待、接回和换轮后不再接收旧尝试的终态', async () => {
+    const { thread, session } = await failingThread()
+    const first = session.turns[0].turnId
+    const end = session.ctx.sink.turnEnded
+    end({ status: 'failed', error: 'Overloaded' }, first)
+    end({ status: 'completed' }, first)
+    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'retrying', attempt: 1 })
+    await until(() => session.turns.length === 2)
+    end({ status: 'interrupted', reason: null }, first)
+    const retry = session.turns[1].turnId
+    end({ status: 'completed' }, retry)
+    await retrying.send(thread.id, '下一轮')
+    end({ status: 'failed', error: 'late' }, retry)
+    expect(turnData(thread.id).map(({ type }) => type)).toEqual([
+      'started',
+      'retrying',
+      'retrying',
+      'completed',
+      'started',
+    ])
+    expect(retrying.currentTurn(thread.id)).toBe(session.turns[2].turnId)
+  })
+
   it('等着重试时停止：立即停，写出错；没跑的那次不算', async () => {
     const { thread, session } = await failingThread()
     session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
@@ -631,12 +757,12 @@ describe('出错和自动重试', () => {
     expect(session.stops).toBe(0)
   })
 
-  it('重试中途被停下：记成出错（不是已停止），带上原来的错误', async () => {
+  it('已接着运行时主动停止，只记停止，不再报上一次的错误', async () => {
     const { thread, session } = await failingThread()
     session.ctx.sink.turnEnded({ status: 'failed', error: 'Overloaded' })
     await until(() => session.turns.length === 2)
     await retrying.stop(thread.id)
-    expect(turnData(thread.id).at(-1)).toMatchObject({ type: 'failed', error: 'Overloaded', retries: 1 })
+    expect(turnData(thread.id).at(-1)).toEqual({ type: 'interrupted', reason: null })
   })
 
   it('等着重试时发了新消息：先结束这一轮，再照常发出', async () => {
@@ -802,6 +928,23 @@ describe('交接卡片', () => {
     expect(session.turns.at(-1)?.text).toBe(pickPrompt(PICK, '把投流两个字改小', true))
   })
 
+  it('多处选中只解释一次源码位置，保留各自的帧和截图编号', async () => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await conversations.send(thread.id, {
+      text: '核查两处',
+      cards: [45, 60].map((frame) => ({
+        title: '选中',
+        text: '选中',
+        pick: { ...PICK, frame },
+        images: [IMAGE],
+      })),
+    })
+    const prompt = session.turns.at(-1)?.text ?? ''
+    expect(prompt.match(/路径相对视频工程的根目录/g)).toHaveLength(1)
+    expect(prompt).toMatch(/第 45 帧[\s\S]*附图第 1 张[\s\S]*第 60 帧[\s\S]*附图第 2 张/)
+  })
+
   it('几张卡片：一张一段，截图按先后编号、写明哪张是哪张卡片的，最后是负责人写的话', async () => {
     const { thread, session } = await newThread()
     session.ctx.sink.turnEnded({ status: 'completed' })
@@ -814,11 +957,8 @@ describe('交接卡片', () => {
       ],
     })
     const prompt = session.turns.at(-1)?.text ?? ''
-    expect(
-      prompt.startsWith(
-        '[这条消息带了 3 张交接卡片，按填进对话的先后列出；最后是负责人写的话]\n\n—— 卡片 1：选中 · 投流 ——\n',
-      ),
-    ).toBe(true)
+    expect(prompt.startsWith('[这条消息带了 3 张交接卡片，按填进对话的先后列出；最后是负责人写的话]')).toBe(true)
+    expect(prompt).toContain('—— 卡片 1：选中 · 投流 ——')
     expect(prompt).toContain('写在：remotion/src/hook.tsx:383:11')
     expect(prompt).toContain('附图第 1 张是这一帧的截图，红框框出了选中的这一处。')
     expect(prompt).not.toContain('选中时附的说明')
@@ -1004,6 +1144,40 @@ describe('插话', () => {
     session.ctx.sink.turnEnded({ status: 'interrupted', reason: null })
     await until(() => session.turns.length === 2)
     expect(session.turns[1]?.steerId).toBe(session.steers[0]?.request.steerId)
+  })
+
+  it('插话回执丢失，保留未送达原文，不再发一轮', async () => {
+    const { thread, session } = await running()
+    session.steer = async () => {
+      throw new Error('connection closed')
+    }
+    await conversations.send(thread.id, '追加', { steer: true })
+    await until(() => steerItems(thread.id).length === 2)
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    expect(steerItems(thread.id).at(-1)?.[1]).toMatchObject({ steer: 'dropped', text: '追加' })
+    expect(conversations.currentTurn(thread.id)).toBeNull()
+  })
+
+  it('关闭时不启动补发和排队消息，重启后也不投递', async () => {
+    const { thread, session } = await running()
+    await conversations.send(thread.id, '追加', { steer: true })
+    session.steers[0].settle('missed')
+    await until(() => steerItems(thread.id).length === 2)
+    conversations.queue(thread.id, '排队', { threadId: 'from', title: 'test' })
+    await conversations.shutdown()
+    conversations = make()
+    conversations.recover()
+    expect(
+      events(thread.id)
+        .filter((event) => event.kind === 'turn')
+        .map((event) => event.data.type),
+    ).toEqual(['started', 'interrupted'])
+    const items = conversations.store.threadItems(thread.id)
+    expect(items.flatMap(({ item }) => (item.type === 'user' && item.steer === 'dropped' ? [item.text] : []))).toEqual([
+      '追加',
+      '排队',
+    ])
+    expect(session.turns).toHaveLength(1)
   })
 
   it('工作台重启时还没送到的插话记成没送到', async () => {

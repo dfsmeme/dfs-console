@@ -25,3 +25,7 @@ export const RenderRevision = z.object({
 })
 
 export type RenderRevision = z.infer<typeof RenderRevision>
+
+export function renderFileVersion(file: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint }) {
+  return `${file.dev}:${file.ino}:${file.size}:${file.mtimeNs}`
+}

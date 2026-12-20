@@ -1,5 +1,5 @@
-import type { ApprovalDecision } from '../../../shared/api'
 import type { SendGrant } from './projects'
+import { approvalKey, type ThreadState } from './thread-state'
 
 export interface ApprovalDraft {
   approvalId: string | null
@@ -13,20 +13,26 @@ export function initialApprovalDraft(approvalId: string | null, restored = false
   return { approvalId, early: approvalId !== null && restored, held: null }
 }
 
-export type ApprovalOutcome = ApprovalDecision | 'expired' | null
-
 export type HeldOutcome = 'wait' | 'send' | 'declined' | 'ended'
 
 export function heldOutcome(
   draft: ApprovalDraft,
   approvalId: string | null,
-  running: boolean,
-  outcome: ApprovalOutcome,
+  thread: ThreadState,
+  activeTurn: string | null,
 ): HeldOutcome | null {
   if (!draft.held || draft.approvalId === null || approvalId === draft.approvalId) return null
-  if (outcome !== 'accept') return 'declined'
-  if (approvalId !== null) return 'wait'
-  return running ? 'send' : 'ended'
+  const start = thread.index[approvalKey(draft.approvalId)]
+  const first = thread.entries[start]
+  if (first?.kind !== 'approval' || first.resolution?.decision !== 'accept') return 'declined'
+  const turn = first.request.turnId
+  if (turn !== thread.runningTurn || turn !== activeTurn) return 'ended'
+  for (let i = start + 1; i < thread.entries.length; i++) {
+    const entry = thread.entries[i]
+    if (entry.kind !== 'approval' || entry.request.turnId !== turn) continue
+    if (entry.resolution && entry.resolution.decision !== 'accept') return 'declined'
+  }
+  return approvalId === null ? 'send' : 'wait'
 }
 
 export function draftForGrant(draft: ApprovalDraft, grant: SendGrant | null): ApprovalDraft {
@@ -37,16 +43,12 @@ export function approvalChanged(
   draft: ApprovalDraft,
   approvalId: string | null,
   hasText: boolean,
-  outcome: ApprovalOutcome = null,
+  held: HeldOutcome | null = null,
 ): ApprovalDraft {
-  if (approvalId === draft.approvalId) return draft
-  if (heldOutcome(draft, approvalId, true, outcome) === 'wait') return { ...draft, approvalId }
-  if (approvalId === null) return initialApprovalDraft(null)
-  return { approvalId, early: hasText, held: null }
-}
-
-export function textChanged(draft: ApprovalDraft, hasText: boolean): ApprovalDraft {
-  return hasText || (!draft.early && !draft.held) ? draft : { ...draft, early: false, held: null }
+  if (approvalId !== draft.approvalId) {
+    return held === 'wait' ? { ...draft, approvalId } : initialApprovalDraft(approvalId, hasText)
+  }
+  return hasText || (!draft.early && !draft.held) ? draft : initialApprovalDraft(approvalId)
 }
 
 export type ApprovalKind = 'approval' | 'question'

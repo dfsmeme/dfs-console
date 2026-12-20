@@ -1,9 +1,18 @@
 import { ASSET_NAME_LIMIT, type AssetId, AssetKind } from '@dfs/contracts'
-import { Collections } from '@dfs/plugin-server/collections'
-import type { AssetShow, LibraryFacets, MediaClass, MediaInfo } from '../shared/api.ts'
+import { Collections, type ItemMarks } from '@dfs/plugin-server/collections'
+import type {
+  AssetLocation,
+  AssetShow,
+  LibraryFacets,
+  MediaClass,
+  MediaInfo,
+  Preservation,
+  SourceFolder,
+} from '../shared/api.ts'
 import { type AssetOrder, DEFAULT_ORDER } from '../shared/asset-sort.ts'
 import { type Database, transaction } from './db.ts'
 import { EMPTY_INFO } from './probe.ts'
+import { VerifiedFiles } from './verified-files.ts'
 
 export interface AssetRecord {
   id: AssetId
@@ -11,6 +20,7 @@ export interface AssetRecord {
   name: string
   kind: AssetKind
   guessedKind: AssetKind
+  preservation?: Preservation
   fileKey: string
   ext: string
   mimeType: string
@@ -28,6 +38,9 @@ export interface AssetRecord {
 }
 
 export interface AssetFilter {
+  source?: string | null
+  folder?: string | null
+  remote?: boolean
   project?: string | null
   kind?: AssetKind | null
   query?: string | null
@@ -63,6 +76,7 @@ interface AssetRow {
   name: string
   kind: string
   guessed_kind: string
+  preservation: Preservation
   file_key: string
   ext: string
   mime_type: string
@@ -112,15 +126,19 @@ function parseInfo(text: string): MediaInfo {
   }
 }
 
+function kindOf(value: string): AssetKind {
+  const kind = AssetKind.safeParse(value)
+  return kind.success ? kind.data : 'other'
+}
+
 function toRecord(row: AssetRow): AssetRecord {
-  const kind = AssetKind.safeParse(row.kind)
-  const guessed = AssetKind.safeParse(row.guessed_kind)
   return {
     id: row.id as AssetId,
     hash: row.hash,
     name: row.name,
-    kind: kind.success ? kind.data : 'other',
-    guessedKind: guessed.success ? guessed.data : 'other',
+    kind: kindOf(row.kind),
+    guessedKind: kindOf(row.guessed_kind),
+    ...(row.preservation === 'managed' ? {} : { preservation: row.preservation }),
     fileKey: row.file_key,
     ext: row.ext,
     mimeType: row.mime_type,
@@ -142,19 +160,32 @@ function likePattern(query: string) {
   return `%${query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`
 }
 
-const PROJECT_SCOPE = `(project_id = :project
-  OR id IN (SELECT asset_id FROM asset_projects WHERE project_id = :project)
-  OR id IN (SELECT asset_id FROM asset_refs WHERE project_id = :project))`
+function projectScope(remote: boolean, multiple = false) {
+  const match = multiple ? 'IN (SELECT value FROM json_each(:project))' : '= :project'
+  return `(project_id ${match}
+    OR id IN (SELECT asset_id FROM asset_projects WHERE project_id ${match} ${remote ? 'AND available_only = 0' : ''})
+    OR id IN (SELECT asset_id FROM asset_refs WHERE project_id ${match}))`
+}
 
 const FAVORITE = 'id IN (SELECT asset_id FROM asset_favorites)'
 const LOOSE = 'id NOT IN (SELECT asset_id FROM collection_items)'
+const IN_FOLDER = 'source = :source AND substr(path, 1, length(:prefix)) = :prefix'
 
-function filtered(filter: AssetFilter) {
+type QueryFilter = Omit<AssetFilter, 'project'> & { project?: string | readonly string[] | null }
+type FindRow = Pick<AssetRecord, 'id' | 'name' | 'kind' | 'duration' | 'width' | 'height' | 'uploadedAt'>
+export type FoundAsset = FindRow & ItemMarks
+
+function filtered(filter: QueryFilter) {
   const clauses: string[] = []
   const params: Record<string, string | number> = {}
   if (filter.project) {
-    clauses.push(PROJECT_SCOPE)
-    params.project = filter.project
+    clauses.push(projectScope(!!filter.remote, typeof filter.project !== 'string'))
+    params.project = typeof filter.project === 'string' ? filter.project : JSON.stringify(filter.project)
+  }
+  if (filter.source) {
+    clauses.push(`id IN (SELECT asset_id FROM asset_locations WHERE ${IN_FOLDER})`)
+    params.source = filter.source
+    params.prefix = filter.folder ? `${filter.folder}/` : ''
   }
   if (filter.kind) {
     clauses.push('kind = :kind')
@@ -162,7 +193,9 @@ function filtered(filter: AssetFilter) {
   }
   const query = filter.query?.trim()
   if (query) {
-    clauses.push("(name LIKE :query ESCAPE '\\' OR folder_path LIKE :query ESCAPE '\\')")
+    const name = "name LIKE :query ESCAPE '\\'"
+    const path = `path LIKE :query ESCAPE '\\'${filter.source ? ` AND ${IN_FOLDER}` : ''}`
+    clauses.push(filter.remote ? name : `(${name} OR id IN (SELECT asset_id FROM asset_locations WHERE ${path}))`)
     params.query = likePattern(query)
   }
   if (filter.collection) {
@@ -184,9 +217,11 @@ export function cleanName(name: string) {
 }
 
 export class Library {
+  readonly files = new VerifiedFiles()
   readonly #db: Database
   readonly #now: () => number
   #revision = 0
+  #folders: SourceFolder[] | null = null
   readonly #listeners = new Set<(revision: number) => void>()
   readonly collections: Collections
   #held = 0
@@ -202,6 +237,48 @@ export class Library {
       changed: () => this.#changed(),
       now,
     })
+  }
+
+  sourceChanged() {
+    this.#changed()
+  }
+
+  preserve(id: string, mode: Preservation) {
+    if (this.#db.prepare('UPDATE assets SET preservation=? WHERE id=? AND preservation<>?').run(mode, id, mode).changes)
+      this.#changed()
+  }
+
+  pinned(id: string) {
+    return !!this.#db.prepare('SELECT 1 FROM offline_pins WHERE asset_id=?').get(id)
+  }
+
+  downloaded(id: string) {
+    return !!this.#db.prepare('SELECT 1 FROM offline_cache WHERE asset_id=?').get(id)
+  }
+
+  restored(id: string, stamp: string, origin: string) {
+    this.#db.prepare('UPDATE offline_cache SET stamp=?,origin=? WHERE asset_id=?').run(stamp, origin, id)
+    this.#changed()
+  }
+
+  retain(id: string) {
+    this.#db.prepare('DELETE FROM offline_cache WHERE asset_id=?').run(id)
+  }
+
+  associations(id: string) {
+    return this.#db
+      .prepare('SELECT project_id FROM asset_projects WHERE asset_id=? AND available_only=1')
+      .all(id)
+      .map((row) => String(row.project_id))
+  }
+
+  detach(id: string, project: string) {
+    if (
+      this.#db
+        .prepare('DELETE FROM asset_projects WHERE asset_id=? AND project_id=? AND available_only=1')
+        .run(id, project).changes
+    )
+      this.#changed()
   }
 
   get revision() {
@@ -227,6 +304,7 @@ export class Library {
   }
 
   #changed() {
+    this.#folders = null
     if (this.#held > 0) {
       this.#waiting = true
       return
@@ -235,12 +313,17 @@ export class Library {
     for (const listener of this.#listeners) listener(this.#revision)
   }
 
-  insert(record: AssetRecord) {
-    transaction(this.#db, () => {
+  insert(
+    record: AssetRecord,
+    location: AssetLocation = { source: 'device', root: '', path: record.folderPath ?? record.name },
+    availableTo: string | null = null,
+    cache?: { stamp: string; origin: string },
+  ) {
+    const write = () => {
       this.#db
         .prepare(
-          `INSERT INTO assets (id, hash, name, kind, guessed_kind, file_key, ext, mime_type, media, size, duration, width, height, info, project_id, source_path, folder_path, uploaded_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO assets (id, hash, name, kind, guessed_kind, file_key, preservation, ext, mime_type, media, size, duration, width, height, info, project_id, source_path, folder_path, uploaded_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           record.id,
@@ -249,6 +332,7 @@ export class Library {
           record.kind,
           record.guessedKind,
           record.fileKey,
+          record.preservation ?? 'managed',
           record.ext,
           record.mimeType,
           record.media,
@@ -263,8 +347,16 @@ export class Library {
           record.uploadedAt,
           record.updatedAt,
         )
+      if (cache)
+        this.#db
+          .prepare('INSERT INTO offline_cache(asset_id,stamp,origin) VALUES(?,?,?)')
+          .run(record.id, cache.stamp, cache.origin)
+      this.#addLocation(record.id, location)
       if (record.projectId) this.#link(record.id, record.projectId)
-    })
+      if (availableTo) this.#link(record.id, availableTo, true)
+    }
+    if (this.#db.isTransaction) write()
+    else transaction(this.#db, write)
     this.#changed()
   }
 
@@ -311,6 +403,37 @@ export class Library {
     return { records: rows.map(toRecord), total }
   }
 
+  findPage(
+    filter: Pick<QueryFilter, 'project' | 'query' | 'kind' | 'favorite' | 'collection'>,
+    cursor: { uploadedAt: number; id: string } | null,
+    limit: number,
+  ) {
+    const { where, params } = filtered(filter)
+    const after = cursor ? '(uploaded_at, id) < (:uploadedAt, :id)' : '1'
+    const bindings = { ...params, ...cursor }
+    const groups = this.#db
+      .prepare(`SELECT kind, COUNT(*) AS count, COUNT(*) FILTER (WHERE ${after}) AS remaining
+        FROM assets ${where} GROUP BY kind`)
+      .all(bindings) as { kind: string; count: number; remaining: number }[]
+    const counts = new Map<AssetKind, number>()
+    let total = 0
+    let remaining = 0
+    for (const group of groups) {
+      const kind = kindOf(group.kind)
+      counts.set(kind, (counts.get(kind) ?? 0) + group.count)
+      total += group.count
+      remaining += group.remaining
+    }
+    const rows = this.#db
+      .prepare(`SELECT id, name, kind, duration, width, height, uploaded_at AS uploadedAt
+        FROM assets ${where} ${where ? 'AND' : 'WHERE'} ${after}
+        ORDER BY uploaded_at DESC, id DESC LIMIT :limit`)
+      .all({ ...bindings, limit }) as FindRow[]
+    const marks = this.collections.marks(rows.map((row) => row.id))
+    const assets: FoundAsset[] = rows.map((row) => ({ ...row, kind: kindOf(row.kind), ...marks(row.id) }))
+    return { assets, counts, total, remaining }
+  }
+
   #listByName(where: string, params: Record<string, string | number>, sign: 1 | -1, limit: number) {
     const keys = this.#db
       .prepare(`SELECT id, name, uploaded_at FROM assets ${where}`)
@@ -348,7 +471,7 @@ export class Library {
       )
       .get(params) as { total: number; favorites: number; loose: number }
     return {
-      all: shows.total,
+      all: filter.source ? this.matching({ ...place, source: null, folder: null }) : shows.total,
       favorites: shows.favorites,
       loose: shows.loose,
       collections: record(
@@ -414,31 +537,100 @@ export class Library {
     return this.get(id)
   }
 
-  keepFolderPath(id: string, folderPath: string) {
-    const result = this.#db
-      .prepare('UPDATE assets SET folder_path = ? WHERE id = ? AND folder_path IS NULL')
-      .run(folderPath, id)
-    if (result.changes > 0) this.#changed()
+  correctSize(id: string, size: number) {
+    this.#db.prepare('UPDATE assets SET size = ?, updated_at = ? WHERE id = ?').run(size, this.#now(), id)
+    this.#changed()
   }
 
-  inFolder(folder: string) {
+  #addLocation(id: string, location: AssetLocation) {
+    return (
+      this.#db
+        .prepare('INSERT OR IGNORE INTO asset_locations (asset_id,source,root,path) VALUES (?,?,?,?)')
+        .run(id, location.source, location.root, location.path).changes > 0
+    )
+  }
+
+  rememberLocation(id: string, location: AssetLocation) {
+    if (!this.#addLocation(id, location)) return
+    if (location.path.includes('/'))
+      this.#db.prepare('UPDATE assets SET folder_path = ? WHERE id = ? AND folder_path IS NULL').run(location.path, id)
+    this.#changed()
+  }
+
+  locations(id: string) {
+    return this.#db
+      .prepare('SELECT source, root, path FROM asset_locations WHERE asset_id = ? ORDER BY source, path')
+      .all(id) as unknown as AssetLocation[]
+  }
+
+  folders(): SourceFolder[] {
+    if (this.#folders) return this.#folders
+    const folders = new Map<string, SourceFolder>()
+    const seen = new Set<string>()
+    let previous = ''
+    for (const row of this.#db
+      .prepare('SELECT asset_id, source, root, path FROM asset_locations WHERE instr(path, ?) > 0 ORDER BY asset_id')
+      .iterate('/')) {
+      const { asset_id, source, root, path } = row as unknown as AssetLocation & { asset_id: string }
+      if (asset_id !== previous) seen.clear()
+      previous = asset_id
+      for (let i = path.indexOf('/'); i >= 0; i = path.indexOf('/', i + 1)) {
+        const folder = path.slice(0, i)
+        const key = `${source}/${folder}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const entry = folders.get(key)
+        if (entry) entry.count++
+        else folders.set(key, { source, root, path: folder, count: 1 })
+      }
+    }
+    this.#folders = [...folders.values()].sort((a, b) => a.path.localeCompare(b.path))
+    return this.#folders
+  }
+
+  associate(ids: readonly string[], projectId: string, fromSource = false) {
+    const result = this.#db
+      .prepare(`INSERT INTO asset_projects(asset_id,project_id,added_at,available_only,from_source)
+      SELECT id, ?, ?, 1,? FROM assets WHERE id IN (SELECT value FROM json_each(?))
+      ON CONFLICT(asset_id,project_id) DO UPDATE SET from_source=0 WHERE from_source=1 AND excluded.from_source=0`)
+      .run(projectId, this.#now(), Number(fromSource), JSON.stringify(ids))
+    if (result.changes) this.#changed()
+  }
+
+  folderPaths(folder: string, source?: string) {
+    const prefix = `${folder}/`
     const rows = this.#db
-      .prepare(
-        "SELECT * FROM assets WHERE folder_path LIKE :prefix ESCAPE '\\' ORDER BY folder_path, uploaded_at LIMIT :limit",
-      )
-      .all({ prefix: `${folder.replace(/[\\%_]/g, (ch) => `\\${ch}`)}/%`, limit: LIST_LIMIT }) as unknown as AssetRow[]
-    return rows.map(toRecord)
+      .prepare(`SELECT asset_id, MIN(path) AS path FROM asset_locations
+      WHERE (:source IS NULL OR source = :source) AND substr(path, 1, length(:prefix)) = :prefix
+      GROUP BY asset_id ORDER BY path`)
+      .all({ source: source ?? null, prefix }) as { asset_id: string; path: string }[]
+    return new Map(rows.map(({ asset_id, path }) => [asset_id, path]))
   }
 
-  #link(id: string, projectId: string) {
+  inFolder(folder: string, source?: string) {
+    const paths = this.folderPaths(folder, source)
+    const ids = [...paths.keys()].slice(0, LIST_LIMIT)
+    const rows = this.#db
+      .prepare('SELECT * FROM assets WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids)) as unknown as AssetRow[]
+    const records = new Map(rows.map((row) => [row.id, toRecord(row)]))
+    return ids.flatMap((id) => {
+      const record = records.get(id)
+      return record ? [{ ...record, folderPath: paths.get(id) ?? record.folderPath }] : []
+    })
+  }
+
+  #link(id: string, projectId: string, availableOnly = false, fromSource = false) {
     const result = this.#db
-      .prepare('INSERT OR IGNORE INTO asset_projects (asset_id, project_id, added_at) VALUES (?, ?, ?)')
-      .run(id, projectId, this.#now())
+      .prepare(`INSERT INTO asset_projects (asset_id, project_id, added_at, available_only,from_source) VALUES (?, ?, ?, ?,?)
+         ON CONFLICT(asset_id,project_id) DO UPDATE SET available_only = excluded.available_only,from_source=0
+         WHERE available_only = 1 AND (excluded.available_only = 0 OR (from_source=1 AND excluded.from_source=0))`)
+      .run(id, projectId, this.#now(), Number(availableOnly), Number(fromSource))
     return result.changes > 0
   }
 
-  linkProject(id: string, projectId: string) {
-    if (this.#link(id, projectId)) this.#changed()
+  linkProject(id: string, projectId: string, availableOnly = false, fromSource = false) {
+    if (this.#link(id, projectId, availableOnly, fromSource)) this.#changed()
   }
 
   projectsOf(id: string) {
@@ -455,6 +647,19 @@ export class Library {
     return rows.map((row) => ({ projectId: row.project_id, path: row.path }))
   }
 
+  hasUnverifiedSource(project: string) {
+    return !!this.#db
+      .prepare(
+        `SELECT 1 FROM assets WHERE ${projectScope(false)}
+         AND id IN (SELECT asset_id FROM asset_locations WHERE state IS NOT NULL AND root_identity IS NULL) LIMIT 1`,
+      )
+      .get({ project })
+  }
+
+  projectCopy(file: string, stamp: string) {
+    return !!this.#db.prepare('SELECT 1 FROM asset_refs WHERE copy_file=? AND copy_stamp=?').get(file, stamp)
+  }
+
   refsOfProject(projectId: string): ProjectRef[] {
     const rows = this.#db
       .prepare('SELECT asset_id, path FROM asset_refs WHERE project_id = ? ORDER BY path')
@@ -466,10 +671,18 @@ export class Library {
     const unknown = new Set<string>()
     const before = JSON.stringify(this.refsOfProject(projectId))
     transaction(this.#db, () => {
+      const previous = new Map(
+        this.#db
+          .prepare(
+            'SELECT asset_id,path,copy_file,copy_stamp FROM asset_refs WHERE project_id=? AND copy_file IS NOT NULL',
+          )
+          .all(projectId)
+          .map((row) => [row.path, row]),
+      )
       this.#db.prepare('DELETE FROM asset_refs WHERE project_id = ?').run(projectId)
       const exists = this.#db.prepare('SELECT 1 FROM assets WHERE id = ?')
       const insert = this.#db.prepare(
-        'INSERT OR IGNORE INTO asset_refs (asset_id, project_id, path, registered_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO asset_refs (asset_id, project_id, path, registered_at, copy_file, copy_stamp) VALUES (?, ?, ?, ?, ?, ?)',
       )
       const at = this.#now()
       const paths = new Set<string>()
@@ -477,7 +690,12 @@ export class Library {
         if (paths.has(ref.path)) continue
         paths.add(ref.path)
         if (!exists.get(ref.assetId)) unknown.add(ref.assetId)
-        else insert.run(ref.assetId, projectId, ref.path, at)
+        else {
+          this.retain(ref.assetId)
+          const copy = previous.get(ref.path)
+          const keep = copy?.asset_id === ref.assetId ? copy : null
+          insert.run(ref.assetId, projectId, ref.path, at, keep?.copy_file ?? null, keep?.copy_stamp ?? null)
+        }
       }
     })
     if (JSON.stringify(this.refsOfProject(projectId)) !== before) this.#changed()
@@ -566,7 +784,15 @@ export class Library {
       const record = toRecord(row)
       const usedBy = (users.all(record.id, projectId) as { project_id: string }[]).map((use) => use.project_id)
       const broughtBy = (bringers.all(record.id, projectId) as { project_id: string }[]).map((use) => use.project_id)
-      if (usedBy.length || broughtBy.length || record.projectId === null) plan.keep.push({ record, usedBy, broughtBy })
+      if (
+        usedBy.length ||
+        broughtBy.length ||
+        this.pinned(record.id) ||
+        record.projectId === null ||
+        record.preservation ||
+        this.#db.prepare('SELECT 1 FROM asset_locations WHERE asset_id=? AND state IS NOT NULL').get(record.id)
+      )
+        plan.keep.push({ record, usedBy, broughtBy })
       else plan.remove.push(record)
     }
     return plan
@@ -583,6 +809,10 @@ export class Library {
 
   forgetProject(projectId: string, keep: readonly string[] = []) {
     const kept = JSON.stringify(keep)
+    this.#db.prepare('DELETE FROM source_projects WHERE project_id=?').run(projectId)
+    this.#db.prepare('DELETE FROM offline_links WHERE project_id=?').run(projectId)
+    this.#db.prepare('DELETE FROM offline_pins WHERE project_id=?').run(projectId)
+    this.#db.prepare('DELETE FROM offline_jobs WHERE project_id=?').run(projectId)
     const others = 'NOT IN (SELECT value FROM json_each(?))'
     transaction(this.#db, () => {
       this.#db.prepare(`DELETE FROM asset_refs WHERE project_id = ? AND asset_id ${others}`).run(projectId, kept)

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { normalizePath, type UserConfig } from 'vite'
 import { withoutRemotion } from './scripts/without-remotion.ts'
 import { RELEASE_FLAG, RELEASE_MODE } from './shared/edition.ts'
 import { sourceLocationsForProjectCode } from './web/src/pick/source-plugin.ts'
@@ -10,13 +10,19 @@ const webDir = fileURLToPath(new URL('./web', import.meta.url))
 const editorDir = fileURLToPath(new URL('.', import.meta.url))
 const sourceRuntime = fileURLToPath(new URL('./web/src/pick/jsx-dev-runtime.ts', import.meta.url))
 
-export default defineConfig(({ mode }) => ({
+function reactForPreview(entryFile?: string) {
+  if (!entryFile) return react()
+  const entry = normalizePath(entryFile).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return react({ exclude: [/\/node_modules\//, new RegExp(`^${entry}$`)] })
+}
+
+export default ({ mode, entryFile }: { mode: string; entryFile?: string }): UserConfig => ({
   root: webDir,
   publicDir: false,
   plugins: [
     ...(mode === RELEASE_MODE ? [withoutRemotion()] : []),
     sourceLocationsForProjectCode(editorDir, sourceRuntime),
-    react(),
+    reactForPreview(entryFile),
     tailwindcss(),
   ],
   optimizeDeps: {
@@ -60,4 +66,4 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     chunkSizeWarningLimit: 1024,
   },
-}))
+})

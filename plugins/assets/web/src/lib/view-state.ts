@@ -12,6 +12,8 @@ export interface ViewState {
   project: string | null
   scope: 'project' | 'all'
   filterProject: string | null
+  source?: string | null
+  folder?: string | null
   show: AssetShow | null
   collection: string | null
   kind: AssetKind | null
@@ -46,6 +48,8 @@ export function readViewState(search: string): ViewState {
   return {
     project: project || null,
     scope: project && params.get('scope') !== 'all' ? 'project' : 'all',
+    source: params.get('source') || null,
+    folder: params.get('folder') || null,
     filterProject: params.get('in') || null,
     show: ASSET_SHOWS.find((show) => show === params.get('show')) ?? null,
     collection: params.get('collection') || null,
@@ -67,6 +71,8 @@ export function writeViewState(state: ViewState, search = '') {
   set('in', state.scope === 'all' ? state.filterProject : null)
   set('show', state.collection ? null : state.show)
   set('collection', state.collection)
+  set('source', state.source ?? null)
+  set('folder', state.source ? (state.folder ?? null) : null)
   set('kind', state.kind)
   set('q', state.query.trim() || null)
   set('asset', state.asset)
@@ -75,7 +81,7 @@ export function writeViewState(state: ViewState, search = '') {
   return text ? `?${text}` : ''
 }
 
-const SHOWN_KEYS = ['in', 'show', 'collection', 'kind', 'q', 'asset'] as const
+const SHOWN_KEYS = ['source', 'folder', 'in', 'show', 'collection', 'kind', 'q', 'asset'] as const
 
 export function shownParams(state: ViewState) {
   const params = new URLSearchParams(writeViewState(state))
@@ -88,6 +94,10 @@ export function listQuery(state: ViewState, order: AssetOrder = DEFAULT_ORDER) {
   if (project) params.set('project', project)
   if (state.collection) params.set('collection', state.collection)
   else if (state.show) params.set('show', state.show)
+  if (state.source) {
+    params.set('source', state.source)
+    if (state.folder) params.set('folder', state.folder)
+  }
   if (state.kind) params.set('kind', state.kind)
   if (state.query.trim()) params.set('q', state.query.trim())
   if (state.project) params.set('current', state.project)

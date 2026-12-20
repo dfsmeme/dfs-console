@@ -1,3 +1,4 @@
+import { ASSET_A, ASSET_B, cleanTempDirs, writeFile } from '@dfs/plugin-server/testing'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMcpHandler, StoryboardTools, TOOL, toolsFor } from './mcp.ts'
 import {
@@ -10,20 +11,7 @@ import {
   noMain,
   noStyle,
 } from './mcp-guide.ts'
-import {
-  ASSET_A,
-  ASSET_B,
-  agent,
-  cleanTempDirs,
-  HUB,
-  owner,
-  panelOf,
-  STYLE_A,
-  STYLE_B,
-  STYLE_C,
-  setup,
-  writeFile,
-} from './testing.ts'
+import { agent, HUB, owner, panelOf, STYLE_A, STYLE_B, STYLE_C, setup } from './testing.ts'
 
 afterEach(cleanTempDirs)
 
@@ -273,7 +261,7 @@ describe('给助手的工具', () => {
 
   it('配图素材带起止：几段分别挂上，读出来写成时刻；换了素材去掉起止和存疑；超出时长写明', async () => {
     const { s, call } = started()
-    s.host.addAsset(ASSET_B, '04_商品上身图与回填.mp4', null, 'screen', 1109.5)
+    s.host.library.addAsset(ASSET_B, '04_商品上身图与回填.mp4', null, 'screen', 1109.5)
     const ref = `asset:${ASSET_B}`
     await call(TOOL.updatePanel, {
       panel: 'hub1',

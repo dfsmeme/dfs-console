@@ -4,9 +4,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } fr
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { ProjectId } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AGY_DEFAULT_MODEL, type PermissionMode } from '../../shared/api.ts'
+import { threadAttention } from '../../shared/thread-attention.ts'
+import { openDatabase } from '../db.ts'
+import { EventHub } from '../events.ts'
 import { tempDir, until, writeText } from '../testing.ts'
+import { Conversations } from '../threads/conversations.ts'
 import { Titler } from '../titles/titler.ts'
 import { AGY_CATALOG_TTL_MS, AGY_LOGIN_HINT, AntigravityProvider } from './antigravity.ts'
 import { defaultSessionConfig } from './session-config.ts'
@@ -118,6 +123,62 @@ describe.runIf(process.platform === 'linux')('Antigravity 业务进程', () => {
   function untouched(id: string) {
     for (const event of ['configure', 'prompt', 'close', 'cancel', 'resume']) expect(count(`${event} ${id}`)).toBe(0)
   }
+
+  it.each(['停止', '再次退出'])('长轮次退出后在原会话接着运行，再%s只记一次终态', async (action) => {
+    const db = openDatabase(':memory:')
+    const chats = new Conversations({
+      db,
+      hub: new EventHub(),
+      providers: [provider],
+      projects: { resolve: (id) => ({ id: ProjectId.parse(id), name: 'mock', dir: path('chat') }) },
+      retryDelays: [10],
+    })
+    try {
+      const prompt = `prompt ${chat}`
+      hold(prompt)
+      const { id } = await chats.create('prj_01ARYZ6S41TSV4RRFFQ69G5FAV', {
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        permissionMode: 'supervised',
+        text: 'test',
+      })
+      await seen(`A ${prompt}`)
+      hold(`crash ${prompt}`)
+      await until(() => count(prompt) === 2)
+      expect(count(`resume ${chat}`)).toBe(1)
+      const summary = () => chats.summary(chats.get(id))
+      const stopped = action === '停止'
+      if (stopped) {
+        const stopping = chats.stop(id, summary().stopTarget)
+        await seen(`A cancel ${chat}`)
+        release(prompt)
+        await stopping
+      } else {
+        hold(`crash ${prompt}`)
+        await until(() => summary().state === 'idle')
+      }
+      const turns = chats.store.eventsAfter(id, 0).filter((event) => event.kind === 'turn')
+      expect(turns[1].data).toMatchObject({
+        type: 'retrying',
+        error: expect.stringContaining('agy acp'),
+        failure: { kind: 'exited' },
+      })
+      expect(turns.map((event) => event.data.type)).toEqual([
+        'started',
+        'retrying',
+        'retrying',
+        stopped ? 'interrupted' : 'failed',
+      ])
+      expect(turns.at(-1)?.data).toMatchObject(
+        stopped ? { type: 'interrupted', reason: null } : { type: 'failed', retries: 1, failure: { kind: 'exited' } },
+      )
+      expect(summary().lastTurn?.outcome).toBe(stopped ? 'stopped' : 'failed')
+      expect(threadAttention(summary(), Date.now() + 5000)).toBe(stopped ? null : 'failed')
+    } finally {
+      await chats.shutdown()
+      db.close()
+    }
+  })
 
   it('未发消息，首次、重启、换版、换配置、清单过期、重查和标题预选都不启动 ACP', async () => {
     hold('auth chat')

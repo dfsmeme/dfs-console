@@ -1,16 +1,11 @@
 import { assetSource, refHandoffId } from '@dfs/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addHandoff } from '../handoff'
-import { fallbackCard, libraryCard, libraryUrl, remoteLibraryCard } from './library'
+import { delegatedCard, fallbackCard, libraryCard, libraryUrl, remoteLibraryCard } from './library'
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-  vi.useRealTimers()
-})
+afterEach(() => vi.unstubAllGlobals())
 
 describe('上传完的交接卡片', () => {
-  afterEach(() => vi.unstubAllGlobals())
-
   it('请素材库按当前项目和界面语言写，和素材库里"引用到会话"的一样', async () => {
     const card = { title: '素材 · 录屏 01.mp4', text: '素材库里的素材「录屏 01.mp4」', handoff: 'asset-ast1' }
     const fetchMock = vi.fn(async (_url: string) => Response.json({ card }))
@@ -48,4 +43,14 @@ it('普通远程取卡携带批次原代次，被拒或无法核实时不能拿�
   expect(await card()).toBeNull()
   request.mockResolvedValueOnce(Response.json({ card: { text: 'Asset ID: ast_a', title: 'A', handoff: 'asset-A' } }))
   expect((await card())?.text).toContain('Asset ID: remote~peer_one~ast_a')
+})
+
+it('委托只交卡片标题和上传所得的项目素材引用，文件名里的编号不另交', () => {
+  const id = 'ast_01H00000000000000000000001'
+  const title = '素材 · 录音 (2).wav'
+  expect(delegatedCard(title, id, 'p')).toEqual({ source: assetSource(id), text: `${title}\n${id}` })
+  const ref = `remote~peer_one~${id}`
+  expect(delegatedCard(title, id, 'remote~peer_one~p')).toEqual({ source: assetSource(ref), text: `${title}\n${ref}` })
+  const other = 'ast_01H00000000000000000000002'
+  expect(delegatedCard(`Asset · remote~other~${other}.wav`, id, 'p').text).not.toContain(other)
 })

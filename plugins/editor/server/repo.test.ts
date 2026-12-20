@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { createServer, normalizePath } from 'vite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import editorConfig from '../vite.config.ts'
 import {
   describeRepo,
   detectPackageManager,
@@ -68,6 +70,27 @@ describe('describeRepo', () => {
     write('src/remotion/index.ts')
     write('src/index.mjs')
     expect(describeRepo(root, '.')).toMatchObject({ ok: true, layout: { entry: 'src/index.mjs' } })
+  })
+
+  it('JSX 入口只能整页重载，同名组件仍由 React Refresh 更新', async () => {
+    const files = ['src/[main]/index.tsx', 'src/other/index.tsx']
+    for (const file of files) write(file, 'export function Scene() { return <div /> }')
+    const [entryFile, component] = files.map((file) => normalizePath(path.join(root, file)))
+    const vite = await createServer({
+      ...editorConfig({ mode: 'development', entryFile }),
+      configFile: false,
+      cacheDir: path.join(root, 'cache'),
+      optimizeDeps: { noDiscovery: true },
+      server: { middlewareMode: true, watch: null, ws: false, fs: { allow: [root] } },
+    })
+    try {
+      for (const file of [entryFile, component]) {
+        await vite.transformRequest(`/@fs/${file}`)
+        expect(vite.moduleGraph.getModuleById(file)?.isSelfAccepting).toBe(file === component)
+      }
+    } finally {
+      await vite.close()
+    }
   })
 
   it('remotion.config 指定入口和 public，只用正则读', () => {

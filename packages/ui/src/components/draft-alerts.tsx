@@ -1,58 +1,58 @@
 import { cellDraftsCopy } from '../copy/components/cell-drafts'
-import type { CellDraft, useCellDrafts } from '../lib/cell-drafts'
+import { cellEditCopy } from '../copy/components/cell-edit'
+import type { CellDraft, CellKey, Cells } from '../lib/cell-drafts'
 import { useCopy } from '../lib/language'
-import type { CellKey } from './cell-edit'
+import { FailureDetail } from './failure-detail'
 import { Button } from './ui/button'
 
 export function DraftAlerts<K extends CellKey>({
-  drafts,
+  cells,
   where,
-  disabled,
-  stop,
 }: {
-  drafts: ReturnType<typeof useCellDrafts<K>>
+  cells: Cells<K> & { failed: CellDraft<K>[] }
   where: (key: K) => string
-  disabled: boolean
-  stop: (key: K) => void
 }) {
   const copy = useCopy(cellDraftsCopy)
-  if (!drafts.failed.length) return null
-  const retry = async (draft: CellDraft<K>) => {
-    const reply = await drafts.save(draft.key, draft.text, draft.version)
-    if (reply?.ok) stop(draft.key)
-  }
+  const edit = useCopy(cellEditCopy)
+  if (!cells.failed.length) return null
   return (
     <div className="max-h-32 shrink-0 overflow-auto">
-      {drafts.failed.map((draft) => (
+      {cells.failed.map((draft) => (
         <div
           key={`${draft.key.id}:${draft.key.field}`}
           role="alert"
           data-testid="unsaved"
           className="flex shrink-0 flex-wrap items-center gap-1 bg-warning/10 px-3 py-1 text-sm text-warning-foreground"
         >
-          <details className="min-w-0 flex-1">
+          <details className="min-w-0 flex-[1_1_10rem]" open={draft.conflict || undefined}>
             <summary className="cursor-pointer truncate">
               {copy.failed} · {where(draft.key)}
             </summary>
+            {draft.failure ? (
+              <div className="text-xs wrap-anywhere">
+                {draft.failure.reason}
+                <FailureDetail detail={draft.failure.detail} />
+              </div>
+            ) : null}
             <p className="max-h-16 select-text overflow-auto whitespace-pre-wrap wrap-anywhere">{draft.text}</p>
           </details>
           <Button
             size="xs"
             variant="outline"
             onMouseDown={(event) => event.preventDefault()}
-            disabled={disabled}
-            onClick={() => void retry(draft)}
+            disabled={cells.disabled}
+            onClick={() => cells.save(draft, draft.conflict)}
             data-testid="draft-retry"
           >
-            {copy.retry}
+            {draft.conflict ? edit.keepLocal : copy.retry}
           </Button>
           <Button
             size="xs"
             variant="ghost"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => stop(draft.key)}
+            onClick={() => cells.discard(draft)}
           >
-            {copy.discard}
+            {draft.conflict ? edit.viewLatest : copy.discard}
           </Button>
         </div>
       ))}

@@ -78,7 +78,12 @@ export function codexSandboxNote(language: Language) {
   return modesAgentText[language].sandboxNote
 }
 
-export function codexDeveloperInstructions(extra: string | undefined, language: Language) {
-  const note = codexSandboxNote(language)
-  return extra ? `${note}\n\n${extra}` : note
+export function codexDeveloperInstructions(
+  extra: string | undefined,
+  language: Language,
+  login?: 'local' | 'apiKey' | 'chatgpt',
+) {
+  const copy = modesAgentText[language]
+  const image = login === 'local' ? copy.nativeImage : login ? copy.consoleImage : null
+  return [codexSandboxNote(language), image, extra].filter(Boolean).join('\n\n')
 }

@@ -12,7 +12,7 @@ import {
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@dfs/ui/components/ui/tabs'
+import { Tabs, TabsPanel } from '@dfs/ui/components/ui/tabs'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
 import { MessageSquare, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
@@ -27,6 +27,7 @@ import { AreaFailure, AreaWait } from './area'
 import { curatingTitle, isCurationBroken, THREAD_POLL_MS } from './curating-state'
 import { CurationList } from './curation'
 import { DetailBar } from './detail-bar'
+import { DetailTab, DetailTabList } from './detail-tabs'
 import { ErrorAlert } from './error-alert'
 import { draftFiles } from './file-source'
 import { curationHandoff } from './hand-off'
@@ -311,22 +312,11 @@ export function DraftPage({ view, revision }: { view: StyleView; revision: numbe
             </div>
           </div>
           <Tabs value={tab} onValueChange={(next) => show(next as DraftTab, null)} className="gap-4">
-            <TabsList variant="underline" aria-label={copy.contents} className="-ms-2" data-style-tabs>
-              <TabsTab value="originals" className="grow-0 gap-1.5" data-tab="originals">
-                {copy.originals}
-                <span className="text-muted-foreground text-xs tabular-nums">{draft.originals.files}</span>
-              </TabsTab>
-              <TabsTab value="materials" className="grow-0 gap-1.5" data-tab="materials">
-                {copy.draftMaterials}
-                <span className="text-muted-foreground text-xs tabular-nums">{draft.materials.files}</span>
-              </TabsTab>
-              <TabsTab value="curation" className="grow-0 gap-1.5" data-tab="curation">
-                {copy.record}
-                {draft.record.entries.length ? (
-                  <span className="text-muted-foreground text-xs tabular-nums">{draft.record.entries.length}</span>
-                ) : null}
-              </TabsTab>
-            </TabsList>
+            <DetailTabList aria-label={copy.contents} data-style-tabs>
+              <DetailTab value="originals" name={copy.originals} count={draft.originals.files} showZero />
+              <DetailTab value="materials" name={copy.draftMaterials} count={draft.materials.files} showZero />
+              <DetailTab value="curation" name={copy.record} count={draft.record.entries.length} />
+            </DetailTabList>
             <TabsPanel value="originals">
               {tab === 'originals' ? (
                 <MaterialsTab source={originals} selected={view.file} onOpen={(path) => show('originals', path)} />

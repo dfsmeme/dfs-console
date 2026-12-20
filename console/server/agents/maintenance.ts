@@ -1,15 +1,11 @@
 import { realpathSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
+import { NPM_PACKAGES } from '@dfs/contracts/desktop'
 import type { ProviderId, ProviderVersionAdvisory } from '../../shared/api.ts'
 import { maintenanceCopy } from '../copy/agents/maintenance.ts'
 
 type Env = Record<string, string | undefined>
-
-export const PROVIDER_PACKAGES: Partial<Record<ProviderId, string>> = {
-  claude: '@anthropic-ai/claude-code',
-  codex: '@openai/codex',
-}
 
 export type InstallMethod =
   | 'mise'
@@ -84,6 +80,15 @@ export function npmGlobalPrefix(realPath: string, packageName: string) {
   return index === 0 ? '/' : slashPath.slice(0, index)
 }
 
+export function desktopNpmPrefix(path: string, provider: ProviderId) {
+  const file = path.replaceAll('\\', '/')
+  const suffix = file.toLowerCase().endsWith('.cmd') ? `/${provider}.cmd` : `/bin/${provider}`
+  const home = process.env.DFS_CONSOLE_HOME?.replaceAll('\\', '/')
+  if (!home) return null
+  const prefix = `${home}/tools/${provider}`
+  return file === prefix + suffix ? prefix : null
+}
+
 export function homebrewOwner(realPath: string): { kind: 'formula' | 'cask'; name: string } | null {
   const match = /\/(cellar|caskroom)\/([^/]+)\/[^/]+\//i.exec(realPath.replaceAll('\\', '/'))
   if (!match) return null
@@ -156,7 +161,7 @@ export function resolveUpdatePlan({
   pnpmVersion,
   channel = 'latest',
 }: ResolvePlanOptions): UpdatePlan {
-  const packageName = PROVIDER_PACKAGES[provider] ?? provider
+  const packageName = provider === 'antigravity' ? provider : NPM_PACKAGES[provider]
   const tag = provider === 'claude' ? channel : 'latest'
   const spec = `${packageName}@${tag}`
   const npmLatest: LatestSource = { kind: 'npm', packageName, tag }
@@ -183,7 +188,7 @@ export function resolveUpdatePlan({
   })
   if (candidates.some(isMise)) return manual('mise', `mise upgrade ${provider}`)
   if (candidates.some((path) => normalizeCommandPath(path).startsWith('/nix/store/'))) return manual('nix', null)
-  const npmPrefix = npmGlobalPrefix(paths.real, packageName)
+  const npmPrefix = npmGlobalPrefix(paths.real, packageName) ?? desktopNpmPrefix(paths.resolved, provider)
   if (provider === 'claude' && candidates.some(isClaudeNative) && !npmPrefix) {
     return { ...run('native', paths.resolved, ['update']), latest: { kind: 'claude-native', channel } }
   }

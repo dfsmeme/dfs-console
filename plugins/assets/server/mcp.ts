@@ -23,7 +23,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import type { AssetDetail, AssetItem, AssetList, AssetUsesResponse, CollectionName } from '../shared/api.ts'
+import type { AssetDetail, AssetItem, AssetUsesResponse, CollectionName } from '../shared/api.ts'
 import { usingProjectText } from '../shared/project-text.ts'
 import { assetFileText } from './agent-text/asset-file.ts'
 import { mcpText } from './agent-text/mcp.ts'
@@ -32,6 +32,7 @@ import { type AssetFileSource, assetFileTool, callAssetFile } from './asset-file
 import { isAssetKind } from './catalog.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { thumbnailTime } from './derive.ts'
+import type { FoundAsset, Library } from './library.ts'
 import type { RemoteAssets } from './remote-assets.ts'
 import { assetLink, callSave, namesSubject, SAVE_TO_LIBRARY, type SaveTools, saveTool } from './save-tool.ts'
 import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
@@ -56,13 +57,7 @@ export const mcpInstructions = () => say().k83
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
 
 export interface AssetTools {
-  find(filter: {
-    query: string | null
-    kind: AssetKind | null
-    project: string | null
-    favorites: boolean
-    collection: string | null
-  }): Promise<AssetList>
+  find: Library['findPage']
   collections(): CollectionName[]
   detail(id: string): Promise<AssetDetail | null>
   uses(id: string): Promise<AssetUsesResponse>
@@ -418,7 +413,7 @@ function collectionNames(collections: readonly CollectionName[]): NamesOf {
   return (ids) => ids.flatMap((id) => names.get(id) ?? [])
 }
 
-export function assetLine(item: AssetItem, namesOf: NamesOf) {
+function assetLine(item: FoundAsset, namesOf: NamesOf) {
   const inside = namesOf(item.collections)
   const facts = [
     item.id,
@@ -432,40 +427,33 @@ export function assetLine(item: AssetItem, namesOf: NamesOf) {
   return facts.filter(Boolean).join(' | ')
 }
 
-export function kindCounts(items: readonly AssetItem[]) {
-  const counts = new Map<AssetKind, number>()
-  for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1)
+function kindCounts(counts: Map<AssetKind, number>) {
   return [...counts]
     .sort((a, b) => b[1] - a[1] || ASSET_KINDS.indexOf(a[0]) - ASSET_KINDS.indexOf(b[0]))
     .map(([kind, count]) => `${copyOf(ASSET_KIND_LABELS)[kind]} ${count}`)
     .join(say().k21)
 }
 
-export function cursorOf(item: Pick<AssetItem, 'id' | 'uploadedAt'>) {
+function cursorOf(item: Pick<AssetItem, 'id' | 'uploadedAt'>) {
   return `${item.uploadedAt}.${item.id}`
 }
 
-function pageOf(items: readonly AssetItem[], limit: number, namesOf: NamesOf) {
-  const page: AssetItem[] = []
+function pageOf(items: readonly FoundAsset[], namesOf: NamesOf) {
+  const page: string[] = []
   let bytes = 0
-  for (const item of items.slice(0, limit)) {
-    bytes += Buffer.byteLength(assetLine(item, namesOf)) + 1
+  for (const item of items) {
+    const line = assetLine(item, namesOf)
+    bytes += Buffer.byteLength(line) + 1
     if (page.length > 0 && bytes > FIND_PAGE_BYTES) break
-    page.push(item)
+    page.push(line)
   }
   return page
 }
 
-function newestFirst(a: AssetItem, b: AssetItem) {
-  return b.uploadedAt - a.uploadedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
-}
-
-function afterCursor(items: readonly AssetItem[], cursor: string) {
+function parseCursor(cursor: string) {
   const match = /^(\d+)\.(\S+)$/.exec(cursor.trim())
-  if (!match) return null
-  const at = Number(match[1])
-  const id = match[2] as string
-  return items.filter((item) => item.uploadedAt < at || (item.uploadedAt === at && item.id < id))
+  if (!match || !Number.isSafeInteger(Number(match[1]))) return null
+  return { uploadedAt: Number(match[1]), id: match[2] as string }
 }
 
 async function remoteLines(tools: AssetTools, fields: Record<string, unknown>, machine: string | null) {
@@ -506,13 +494,18 @@ async function find(
   currentProject: string | null,
 ): Promise<CallToolResult> {
   const machine = typeof fields.machine === 'string' && fields.machine.trim() ? fields.machine.trim() : null
+  const localOnly =
+    (typeof fields.project === 'string' && !!fields.project.trim()) ||
+    fields.favorite === true ||
+    fields.collection !== undefined
   if (machine && machine !== 'this') {
+    if (localOnly) return errorResult(agentCopy(remoteText).localFilters)
     const remote = await remoteLines(tools, fields, machine)
     if (!remote.found) return errorResult(agentCopy(remoteText).noSuchMachine(machine))
     return { content: [{ type: 'text', text: remote.lines.join('\n').trim() }] }
   }
   const local = await findLocal(tools, fields, currentProject)
-  if (machine === 'this' || local.isError || fields.cursor !== undefined) return local
+  if (localOnly || machine === 'this' || local.isError || fields.cursor !== undefined) return local
   const remote = await remoteLines(tools, fields, null)
   if (!remote.lines.length) return local
   const first = local.content[0]
@@ -539,7 +532,9 @@ async function findLocal(
   const limit = Number.isInteger(fields.limit)
     ? Math.min(FIND_PAGE_MAX, Math.max(1, fields.limit as number))
     : FIND_PAGE
-  let projects: (string | null)[] = [null]
+  const cursor = typeof fields.cursor === 'string' ? parseCursor(fields.cursor) : null
+  if (fields.cursor !== undefined && !cursor) return errorResult(say().k15)
+  let projects: string[] | null = null
   let scope = wholeLibrary()
   if (typeof fields.project === 'string' && fields.project.trim()) {
     const wanted = fields.project.trim()
@@ -566,20 +561,20 @@ async function findLocal(
       return errorResult(names ? say().k105(wanted, names) : say().k106)
     }
   }
-  const lists = await Promise.all(
-    projects.map((project) => tools.find({ query, kind, project, favorites, collection: collection?.id ?? null })),
+  const { assets, counts, total, remaining } = tools.find(
+    {
+      query,
+      kind,
+      project: projects?.length === 1 ? projects[0] : projects,
+      favorite: favorites,
+      collection: collection?.id ?? null,
+    },
+    cursor,
+    limit,
   )
   const namesOf = collectionNames(collections)
-  const seen = new Set<string>()
-  const all = lists
-    .flatMap((list) => list.assets)
-    .filter((asset) => !seen.has(asset.id) && seen.add(asset.id))
-    .sort(newestFirst)
-  const capped = lists.some((list) => list.total > list.assets.length)
-  const rest = fields.cursor === undefined ? all : afterCursor(all, fields.cursor)
-  if (!rest) return errorResult(say().k15)
-  const page = pageOf(rest, limit, namesOf)
-  const first = all.length - rest.length + 1
+  const page = pageOf(assets, namesOf)
+  const first = total - remaining + 1
   const filters = [
     query ? say().k14(query) : '',
     kind ? say().k13(copyOf(ASSET_KIND_LABELS)[kind]) : '',
@@ -588,17 +583,17 @@ async function findLocal(
   ]
   const lines = [
     say().k88([scope, ...filters].filter(Boolean).join(say().k12)),
-    say().k87(all.length, all.length ? say().k11(kindCounts(all)) : '', capped ? say().k10 : ''),
+    say().k87(total, total ? say().k11(kindCounts(counts)) : ''),
   ]
-  if (page.length === 0) lines.push(all.length ? say().k9 : say().k8)
+  if (page.length === 0) lines.push(total ? say().k9 : say().k8)
   else {
-    const last = page.at(-1) as AssetItem
-    const more = rest.length > page.length
+    const last = assets[page.length - 1]
+    const more = remaining > page.length
     lines.push(
       say().k86(first, first + page.length - 1, more ? say().k7(cursorOf(last)) : say().k6),
       say().k5(assetLink('ID').replace(/ID$/, '<ID>')),
       say().k4,
-      ...page.map((item) => assetLine(item, namesOf)),
+      ...page,
     )
   }
   const subject = [query, collection?.name, kind ? copyOf(ASSET_KIND_LABELS)[kind] : null].filter(Boolean).join(' · ')

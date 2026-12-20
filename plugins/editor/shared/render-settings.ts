@@ -71,10 +71,6 @@ export function resolutionLabel(value: number) {
   return value === 2160 ? '4K' : `${value}p`
 }
 
-export function applicableSettings(engine: Engine, settings: RenderSettings): RenderSettings {
-  return engine === 'remotion' ? { ...settings, fps: null } : settings
-}
-
 function isQuality(value: unknown): value is RenderQuality {
   return RENDER_QUALITIES.includes(value as RenderQuality)
 }

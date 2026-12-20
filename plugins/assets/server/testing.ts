@@ -3,12 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { ASSETS_PLUGIN_ID, storagePrefix } from '@dfs/contracts'
+import { ASSETS_PLUGIN_ID, newAssetId, storagePrefix } from '@dfs/contracts'
 import type { MediaInfo } from '../shared/api.ts'
 import { openDatabase } from './db.ts'
 import type { FfmpegRun } from './derive.ts'
+import { fileKeyFor, sha256Text } from './hash.ts'
 import { Ingest } from './ingest.ts'
-import { Library } from './library.ts'
+import { type AssetRecord, Library } from './library.ts'
 import { EMPTY_INFO, type Prober } from './probe.ts'
 import { StorageGate } from './storage.ts'
 
@@ -33,6 +34,36 @@ export const videoInfo: MediaInfo = {
   audioCodec: 'aac',
   hasVideo: true,
   hasAudio: true,
+}
+
+let recordTime = 1000
+
+export function videoRecord(name: string, projectId: string, patch: Partial<AssetRecord> = {}): AssetRecord {
+  const time = ++recordTime
+  const hash = patch.hash ?? sha256Text(String(time))
+  const ext = patch.ext ?? '.mov'
+  return {
+    id: newAssetId(time),
+    hash,
+    name,
+    kind: 'screen',
+    guessedKind: 'screen',
+    fileKey: fileKeyFor(hash, ext),
+    ext,
+    mimeType: 'video/quicktime',
+    media: 'video',
+    size: 10,
+    duration: videoInfo.duration,
+    width: videoInfo.width,
+    height: videoInfo.height,
+    info: videoInfo,
+    projectId,
+    sourcePath: null,
+    folderPath: null,
+    uploadedAt: time,
+    updatedAt: time,
+    ...patch,
+  }
 }
 
 export const fakeProbe: Prober = async (file) => {

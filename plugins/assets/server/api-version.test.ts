@@ -8,11 +8,7 @@ describe('接口版本', () => {
     expect(manifest.apiVersion).toBe(PLUGIN_API_VERSION)
   })
 
-  it('普通会话按选择标识建批后，旧页面须先保存再刷新', () => {
+  it('单件取消按批次定位、普通会话按选择标识建批后，旧页面须先保存再刷新', () => {
     expect(PLUGIN_API_VERSION).toBeGreaterThan(2)
-  })
-
-  it('单件取消改为按批次和条目定位后，不再兼容只传上传编号的第一版', () => {
-    expect(PLUGIN_API_VERSION).toBeGreaterThan(1)
   })
 })

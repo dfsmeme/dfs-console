@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ProjectDeleteRequest } from '@dfs/contracts'
@@ -44,7 +44,10 @@ function seed() {
   const data = dirs.data[0] as string
   const cache = dirs.cache[2] as string
   mkdirSync(path.join(data, 'renders'), { recursive: true })
-  writeFileSync(path.join(data, 'renders', 'records.json'), '[]')
+  writeFileSync(
+    path.join(data, 'renders', 'records.json'),
+    JSON.stringify({ version: 1, projectId: PROJECT, records: [] }),
+  )
   mkdirSync(cache, { recursive: true })
   writeFileSync(path.join(cache, 'thumb.jpg'), Buffer.alloc(2048))
   const neighbour = dataDirFor(path.join(root, 'other-repo'), {
@@ -65,6 +68,39 @@ describe('删除项目时剪辑这边', () => {
     expect(existsSync(data)).toBe(false)
     expect(existsSync(cache)).toBe(false)
     expect(existsSync(neighbour)).toBe(true)
+  })
+
+  it('原路径换项目后只删新项目的出片数据', async () => {
+    const { data } = seed()
+    const cache = source.cacheDirFor(source.repoDir)
+    const other = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8SA'
+    for (const dir of [cache, `${data}-${other}`, `${cache}-${other}`]) mkdirSync(dir, { recursive: true })
+    await editorProjectDelete({ ...source, projectId: async () => other }, request('apply', other))
+    for (const dir of [data, cache]) {
+      expect(existsSync(dir)).toBe(true)
+      expect(existsSync(`${dir}-${other}`)).toBe(false)
+    }
+  })
+
+  it('清理已收尾的项目时留下同一文件里的旧记录和日志，重试也不误删', async () => {
+    const dir = path.join(seed().data, 'renders')
+    const file = path.join(dir, 'records.json')
+    const legacy = [{ id: 'rnd_old', note: 'A' }]
+    writeFileSync(file, JSON.stringify({ version: 1, projectId: PROJECT, records: [{ id: 'rnd_new' }], legacy }))
+    mkdirSync(path.join(dir, 'logs'))
+    const previous = path.join(dir, 'logs/rnd_old.log')
+    const current = path.join(dir, 'logs/rnd_new.log')
+    const settings = path.join(dir, 'settings.json')
+    writeFileSync(previous, 'A')
+    writeFileSync(current, 'B')
+    writeFileSync(settings, '{}')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await editorProjectDelete(source, request('apply'))).failures).toEqual([])
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ version: 1, records: legacy })
+      expect(readFileSync(previous, 'utf8')).toBe('A')
+      expect(existsSync(current)).toBe(false)
+      expect(existsSync(settings)).toBe(false)
+    }
   })
 
   it('正在出片时不删；别的项目的请求不理', async () => {

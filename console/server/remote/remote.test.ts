@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import {
   DEFAULT_MODEL_TRAITS,
+  REMOTE_PLUGIN_VERSIONS,
   type RemoteConnectResponse,
   type RemoteInviteResponse,
+  type RemoteScope,
   type RemoteView,
   remoteProjectId,
 } from '../../shared/api.ts'
@@ -19,14 +21,14 @@ import { type Database, openDataDir } from '../db.ts'
 import { EventHub } from '../events.ts'
 import { Projects } from '../projects.ts'
 import { plainSecrets, SecretStore } from '../secrets.ts'
-import { closeServer, FakeProvider, listen, makeVideoRepo, tempDir, until, writeJson, writeText } from '../testing.ts'
+import { closeServer, FakeProvider, listen, makeVideoRepo, tempDir, until, writeText } from '../testing.ts'
 import { Conversations } from '../threads/conversations.ts'
 import { ThreadStore } from '../threads/store.ts'
 import type { AssetShipper } from './asset-transfer.ts'
 import { DirectTickets, isDirectPath } from './assets-relay.ts'
 import { mountAssetsRelayRoutes } from './assets-route.ts'
 import { RemoteBridge } from './bridge.ts'
-import { RemoteError, relativeParts } from './files.ts'
+import { fileHash, RemoteError, relativeParts } from './files.ts'
 import { RemoteGrantee } from './grantee.ts'
 import { RemoteGrantor } from './grantor.ts'
 import { fingerprintOf, loadIdentity } from './identity.ts'
@@ -47,7 +49,7 @@ import {
 } from './service.ts'
 import { RemoteStore } from './store.ts'
 import { RemoteThreads } from './threads.ts'
-import { ABSENT, lockedPart, RemoteWrites } from './writes.ts'
+import { ABSENT, lockedPart, OP_KEEP_MS, RemoteWrites } from './writes.ts'
 
 interface Side {
   db: Database
@@ -105,6 +107,7 @@ function makeSide(
     now,
     agentAllowed: () => side.agentAllowed,
     callTimeoutMs: 3000,
+    pluginVersions: { ...REMOTE_PLUGIN_VERSIONS },
     version: () => (writeProtocol ? '0.9.0' : '0.8.0'),
     writeProtocol,
   })
@@ -250,6 +253,13 @@ async function connected() {
   return { granteeId: peer.id, grantorId: grantor.id }
 }
 
+async function granted(scopes: RemoteScope[]) {
+  const ids = await connected()
+  editRig.service.grantor.setGrant(ids.granteeId, { projectIds: [projectId], scopes, expiresAt: clock + 86400_000 })
+  await until(() => host.service.grantee.projects()[0]?.status === 'online')
+  return ids
+}
+
 beforeEach(async () => {
   pluginCalls.length = 0
   remoteReads.length = 0
@@ -282,6 +292,7 @@ describe('逐台互连（0129）', () => {
     side.service.grantor.setGrant(id, { projectIds: [project], scopes: ['read'], expiresAt: clock + 86400_000 })
 
   it('只有剪辑电脑能拨出，双方同时按本地身份读对方，重复添加不换关系', async () => {
+    editRig.service.grantee.pluginVersions.storyboard = 2
     const { granteeId, grantorId } = await connected()
     const remote = host.service.store.relationship(grantorId)
     const local = editRig.service.store.relationship(granteeId)
@@ -303,6 +314,8 @@ describe('逐台互连（0129）', () => {
     grant(host, remote.granteeId, other.id)
     grant(editRig, granteeId, projectId)
     await until(() => editRig.service.grantee.projects().length && host.service.grantee.projects().length)
+    expect(host.service.grantee.projects()[0].pluginIssues).toEqual([{ plugin: 'storyboard', caller: 1, host: 2 }])
+    expect(editRig.service.grantee.projects()[0].pluginIssues).toEqual([{ plugin: 'storyboard', caller: 2, host: 1 }])
     const reads = await Promise.all([
       host.service.grantee.call(grantorId, projectId, 'files.read', { path: 'index.html' }),
       editRig.service.grantee.call(local.grantorId, other.id, 'files.read', { path: 'index.html' }),
@@ -321,6 +334,7 @@ describe('逐台互连（0129）', () => {
     const third = makeSide('剪辑电脑', now)
     third.service.grantor.start()
     try {
+      editRig.service.grantee.pluginVersions.shotlist = 2
       const { grantorId } = await connected()
       const other = await third.service.grantor.connect(address, host.service.grantee.invite().code)
       third.service.grantor.confirm(other.id)
@@ -339,6 +353,8 @@ describe('逐台互连（0129）', () => {
       grant(third, other.id, otherProject.id)
       await until(() => host.service.grantee.projects()[0]?.status === 'online')
       expect(editRig.service.grantee.projects()).toEqual([])
+      expect(host.service.grantee.pluginIssues(grantorId)).toHaveLength(1)
+      expect(host.service.grantee.projects()[0].pluginIssues).toEqual([])
       host.service.grantee.forget(grantorId)
       await expect(host.service.grantee.call(incoming.id, otherProject.id, 'files.list', {})).resolves.toBeTruthy()
     } finally {
@@ -1179,13 +1195,7 @@ describe('配对和授权（0205）', () => {
   })
 
   it('收回后新的请求被拒，主机上显示已收回；重新授权代次加一，旧代次的请求被拒', async () => {
-    const { granteeId, grantorId } = await connected()
-    editRig.service.grantor.setGrant(granteeId, {
-      projectIds: [projectId],
-      scopes: ['read'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    const { granteeId, grantorId } = await granted(['read'])
     editRig.service.grantor.revoke(granteeId)
     await until(() => host.service.grantee.projects()[0]?.status === 'revoked')
     await expect(host.service.grantee.call(grantorId, projectId, 'files.list', {})).rejects.toThrow('已收回')
@@ -1303,13 +1313,7 @@ describe('配对和授权（0205）', () => {
   })
 
   it('连不上剪辑电脑时请求马上失败，写明连不上谁', async () => {
-    const { granteeId, grantorId } = await connected()
-    editRig.service.grantor.setGrant(granteeId, {
-      projectIds: [projectId],
-      scopes: ['read'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    const { grantorId } = await granted(['read'])
     editRig.service.grantor.close()
     await until(() => host.service.grantee.projects()[0]?.status === 'offline')
     await expect(host.service.grantee.call(grantorId, projectId, 'files.list', {})).rejects.toThrow('连不上 剪辑电脑')
@@ -1319,14 +1323,7 @@ describe('配对和授权（0205）', () => {
 describe('读剪辑电脑的工程（0207 的读）', () => {
   let grantorId: string
   beforeEach(async () => {
-    const ids = await connected()
-    grantorId = ids.grantorId
-    editRig.service.grantor.setGrant(ids.granteeId, {
-      projectIds: [projectId],
-      scopes: ['read'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    grantorId = (await granted(['read'])).grantorId
   })
 
   const call = (op: Parameters<RemoteGrantee['call']>[2], args: Record<string, unknown>) =>
@@ -1411,15 +1408,7 @@ describe('在剪辑电脑上检查、截帧、出片（0208）', () => {
   let grantorId: string
   let granteeId: string
   beforeEach(async () => {
-    const ids = await connected()
-    grantorId = ids.grantorId
-    granteeId = ids.granteeId
-    editRig.service.grantor.setGrant(ids.granteeId, {
-      projectIds: [projectId],
-      scopes: ['read', 'check'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    ;({ grantorId, granteeId } = await granted(['read', 'check']))
   })
 
   const editorCall = (tool: string, args: Record<string, unknown> = {}, opId?: string) =>
@@ -1544,7 +1533,7 @@ describe('主机上的远程出片页（0208）', () => {
     expect(audit).not.toContain('renders/state')
   })
 
-  it('连不上时停止写明未确认，可以去那台本机停', async () => {
+  it('断线时已打开的出片页不补发新出片，停止写明未确认', async () => {
     grant(['read', 'render'])
     await until(() => host.service.grantee.projects()[0]?.scopes.includes('render') === true)
     const page = new RemoteRendersPage(host.service.grantee)
@@ -1552,39 +1541,75 @@ describe('主机上的远程出片页（0208）', () => {
     editRig.service.grantor.close()
     await until(() => host.service.grantee.projects()[0]?.status === 'offline')
     expect(page.machineOf(id)).toBe('剪辑电脑')
-    const reply = await page.call(id, { action: 'cancel' })
-    expect(reply).toMatchObject({ ok: false })
-    expect((reply as { error: string }).error).toContain('停止未确认')
+    const start = page.call(id, {
+      action: 'start',
+      request: { engine: 'hyperframes', dir: '.', composition: 'index', name: '样片' },
+    })
+    const cancel = page.call(id, { action: 'cancel' })
+    editRig.service.grantor.start()
+    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    await expect(start).resolves.toMatchObject({
+      ok: false,
+      code: 'offline',
+      error: expect.stringContaining('连不上 剪辑电脑'),
+    })
+    await expect(cancel).resolves.toMatchObject({
+      ok: false,
+      code: 'offline',
+      error: expect.stringContaining('停止未确认'),
+    })
     expect(pageCalls).toEqual([])
-  }, 20_000)
+    expect(editRig.db.prepare('SELECT 1 FROM remote_ops').get()).toBeUndefined()
+  })
 })
 
 describe('收回时在跑的出片（0211）', () => {
-  it('默认让在跑的那片做完；勾了"马上停"才停，而且只停这台主机的会话出的', async () => {
-    const { granteeId } = await connected()
-    const grant = { projectIds: [projectId], scopes: ['read', 'render'] as const, expiresAt: clock + 86400_000 }
-    editRig.service.grantor.setGrant(granteeId, { ...grant, scopes: [...grant.scopes] })
+  it('默认让原片做完，重授不能追停，续期和撤权按同一授权期停片', async () => {
+    const { granteeId, grantorId } = await granted(['read', 'render'])
+    const page = new RemoteRendersPage(host.service.grantee)
+    const id = remoteProjectId(grantorId, projectId)
+    await page.call(id, { action: 'start', request: {} })
     await editRig.service.grantor.revoke(granteeId)
     expect(pluginCalls).toEqual([])
-    editRig.service.grantor.setGrant(granteeId, { ...grant, scopes: [...grant.scopes] })
+    const grant = async (days: number) => {
+      const next = editRig.service.grantor.setGrant(granteeId, {
+        projectIds: [projectId],
+        scopes: ['read', 'render'],
+        expiresAt: clock + days * 86400_000,
+      })
+      await until(() => host.service.grantee.projects()[0]?.generation === next.generation)
+    }
+    await grant(2)
+    await page.call(id, { action: 'cancel' })
+    await grant(3)
+    await page.call(id, { action: 'start', request: {} })
+    expect(pageCalls.map(({ turn }) => turn)).toMatchObject([
+      { thread: `remote:${granteeId}:page` },
+      { thread: `remote:${granteeId}~2:page` },
+      { thread: `remote:${granteeId}~2:page` },
+    ])
     await editRig.service.grantor.revoke(granteeId, { stopRenders: true })
     expect(pluginCalls).toEqual([
-      { params: { name: 'cancel_render', arguments: {} }, turn: { thread: `remote:${granteeId}:revoke`, turn: '' } },
+      { params: { name: 'cancel_render', arguments: {} }, turn: { thread: `remote:${granteeId}~2:revoke`, turn: '' } },
     ])
+    await grant(1)
+    clock += 86400_000
+    await grant(1)
+    await host.service.grantee.call(
+      grantorId,
+      projectId,
+      'plugin.call',
+      { plugin: 'editor', tool: 'cancel_render', turn: 'turn_1', opId: 'op_after_expiry' },
+      'thr_1',
+    )
+    expect(pluginCalls.at(-1)?.turn).toMatchObject({ thread: expect.stringMatching(`^remote:${granteeId}~5:`) })
   })
 })
 
 describe('改剪辑电脑的工程（0207 的写）', () => {
   let grantorId: string
   beforeEach(async () => {
-    const ids = await connected()
-    grantorId = ids.grantorId
-    editRig.service.grantor.setGrant(ids.granteeId, {
-      projectIds: [projectId],
-      scopes: ['read', 'edit'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    grantorId = (await granted(['read', 'edit'])).grantorId
   })
 
   const read = async (path: string) =>
@@ -1704,34 +1729,13 @@ describe('改剪辑电脑的工程（0207 的写）', () => {
     expect(lockedPart(['src', '.claude', 'settings.json'], 'linux')).toBeNull()
   })
 
-  it('撤销过的一轮不再写进来；断线等重连时这一轮结束了就不重发', async () => {
+  it('撤销过的一轮不再写进来', async () => {
     await once('files.write', { path: 'src/u.js', content: 'u\n', expect: ABSENT }, 'turn_u')
     await host.service.grantee.call(grantorId, projectId, 'turn.undo', { turn: 'turn_u' }, 'thr_1')
     await expect(
       once('files.write', { path: 'src/u2.js', content: 'u\n', expect: ABSENT }, 'turn_u'),
     ).rejects.toMatchObject({ code: 'turn-undone' })
     expect(existsSync(join(projectDir, 'src', 'u2.js'))).toBe(false)
-    editRig.service.grantor.close()
-    await until(() => host.service.grantee.projects()[0]?.status === 'offline')
-    let asked = 0
-    const resend = host.service.grantee.callOnce(
-      grantorId,
-      projectId,
-      'files.write',
-      { path: 'src/u3.js', content: 'u\n', expect: ABSENT, turn: 'turn_v' },
-      'thr_1',
-      {
-        waitMs: 5000,
-        still: () => {
-          asked++
-          return false
-        },
-      },
-    )
-    editRig.service.grantor.start()
-    await expect(resend).rejects.toMatchObject({ code: 'turn-over' })
-    expect(asked).toBe(1)
-    expect(existsSync(join(projectDir, 'src', 'u3.js'))).toBe(false)
   })
 
   it.each([true, false])(
@@ -2109,9 +2113,7 @@ describe('拖进远程项目的素材进剪辑电脑的库（0210）', () => {
     host.service.grantee.call(ids.grantorId, projectId, 'assets.upload', args, 'thr_1')
 
   beforeEach(async () => {
-    ids = await connected()
-    grant(['read', 'edit'])
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    ids = await granted(['read', 'edit'])
   })
 
   it.each([true, false])('浏览器中转单次请求分块时仍用初始授权，首块返回前撤权重授 %s', async (replace) => {
@@ -2309,14 +2311,7 @@ describe('远程会话用上主机库里的素材（0210）', () => {
   const localCalls: { tool: string; args: unknown }[] = []
 
   beforeEach(async () => {
-    const ids = await connected()
-    grantorId = ids.grantorId
-    editRig.service.grantor.setGrant(ids.granteeId, {
-      projectIds: [projectId],
-      scopes: ['read', 'edit'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    grantorId = (await granted(['read', 'edit'])).grantorId
     ships = []
     localCalls.length = 0
     shipAnswer = { ok: true, id: SHIPPED }
@@ -2480,34 +2475,36 @@ describe('剪辑电脑重启后结果不明的操作（0211）', () => {
     const root = projectDir
     const peer = 'peer-a'
     const key = { peerId: peer, projectId, session: 's1', turn: 't1' }
-    const file = (session: string, turn: string) => ({ kind: 'file', root, projectId, session, turn }) as const
+    const file = { kind: 'file', root, projectId, session: key.session, turn: key.turn } as const
     const hang = () => new Promise<never>(() => {})
-    const before = new RemoteWrites({ db, dir, name: () => '剪辑电脑' })
-    void before.once(
-      peer,
-      'op-written-1',
-      'd1',
-      async () => {
-        before.write(root, key, { path: 'a.txt', content: 'A\n', expect: ABSENT, opId: 'op-written-1' } as never)
-        return hang()
-      },
-      file('s1', 't1'),
-    )
-    void before.once(peer, 'op-not-run-1', 'd2', hang, file('s1', 't1'))
-    void before.once(
-      peer,
-      'op-changed-1',
-      'd3',
-      async () => {
-        before.write(root, key, { path: 'b.txt', content: 'B\n', expect: ABSENT, opId: 'op-changed-1' } as never)
-        return hang()
-      },
-      file('s1', 't1'),
-    )
+    const before = editRig.writes
+    const interrupt = (opId: string, path: string) => {
+      const args = { path, content: 'A\n', expect: ABSENT, opId }
+      void before.once(
+        peer,
+        opId,
+        opId,
+        () => {
+          before.write(root, key, args)
+          return hang()
+        },
+        file,
+      )
+    }
+    interrupt('op-written-1', 'a.txt')
+    interrupt('op-changed-1', 'b.txt')
+    interrupt('op-planned-1', 'planned')
+    interrupt('op-restored', 'restored')
+    void before.once(peer, 'op-not-run-1', 'd2', hang, file)
     void before.once(peer, 'op-render-1', 'd4', hang, { kind: 'plugin', plugin: 'editor', tool: 'render' })
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    db.prepare("DELETE FROM remote_turn_writes WHERE path = 'a.txt'").run()
+    await until(() => existsSync(join(root, 'restored')))
+    db.prepare("DELETE FROM remote_turn_writes WHERE path IN ('a.txt', 'planned')").run()
+    const staged = db
+      .prepare("SELECT check_info ->> '$.plan.staged' AS name FROM remote_ops WHERE op_id = 'op-planned-1'")
+      .get()
+    renameSync(join(root, 'planned'), join(root, String(staged?.name)))
     writeText(join(root, 'b.txt'), 'someone else\n')
+    rmSync(join(root, 'restored'))
 
     const after = new RemoteWrites({ db, dir, name: () => '剪辑电脑' })
     expect(after.lookup(peer, 'op-written-1')).toMatchObject({
@@ -2515,16 +2512,80 @@ describe('剪辑电脑重启后结果不明的操作（0211）', () => {
       ok: true,
       result: { path: 'a.txt', created: true },
     })
+    expect(after.lookup(peer, 'op-restored')).toMatchObject({ state: 'done', ok: false, code: 'needs-confirm' })
     expect((await after.changes(key)).files.map((row) => row.path)).toContain('a.txt')
+    expect(after.lookup(peer, 'op-planned-1')).toMatchObject({ state: 'not-started' })
+    expect(existsSync(join(root, String(staged?.name)))).toBe(false)
     expect(after.lookup(peer, 'op-not-run-1')).toMatchObject({ state: 'not-started' })
-    expect(await after.once(peer, 'op-not-run-1', 'd2', async () => 'ran again', file('s1', 't1'))).toBe('ran again')
+    expect(await after.once(peer, 'op-not-run-1', 'd2', async () => 'ran again', file)).toBe('ran again')
     expect(after.lookup(peer, 'op-changed-1')).toMatchObject({ state: 'done', ok: false, code: 'needs-confirm' })
     expect(after.lookup(peer, 'op-changed-1')?.error).toContain('b.txt')
     expect(after.lookup(peer, 'op-render-1')).toMatchObject({ state: 'done', ok: false, code: 'needs-confirm' })
     expect(after.lookup(peer, 'op-render-1')?.error).toContain('render_status')
-    await expect(after.once(peer, 'op-changed-1', 'd3', async () => 'again')).rejects.toMatchObject({
+    await expect(after.once(peer, 'op-changed-1', 'op-changed-1', async () => 'again')).rejects.toMatchObject({
       code: 'needs-confirm',
     })
+  })
+
+  it('同一轮写回先前内容，重启只补缺的那一笔，撤销保留后来被改过的文件', async () => {
+    const { db, writes } = editRig
+    const key = { peerId: 'peer-a', projectId, session: 's1', turn: 't1' }
+    const file = { kind: 'file', root: projectDir, projectId, session: key.session, turn: key.turn } as const
+    const write = (path: string, from: string, to: string, opId: string, interrupt = false) => {
+      const args = { path, content: to, expect: fileHash(Buffer.from(from)), opId }
+      return writes.once(
+        key.peerId,
+        opId,
+        opId,
+        async () => {
+          const result = writes.write(projectDir, key, args)
+          return interrupt ? new Promise<never>(() => {}) : result
+        },
+        file,
+      )
+    }
+    for (const path of ['repeat', 'same', 'legacy', 'saved', 'recorded']) {
+      writeText(join(projectDir, path), 'A\n')
+      await write(path, 'A\n', 'B\n', `${path}-first`)
+      const repeated = path === 'repeat' || path === 'saved'
+      if (repeated) await write(path, 'B\n', 'C\n', `${path}-second`)
+      else writeText(join(projectDir, path), 'A\n')
+      void write(path, repeated ? 'C\n' : 'A\n', 'B\n', `${path}-last`, true)
+    }
+    await until(() => readFileSync(join(projectDir, 'recorded'), 'utf8') === 'B\n')
+    db.prepare("DELETE FROM remote_ops WHERE op_id = 'same-first'").run()
+    db.prepare(
+      "UPDATE remote_ops SET check_info = json_remove(check_info, '$.plan.lastWriteId', '$.plan.staged', '$.plan.original') WHERE op_id LIKE 'legacy-%'",
+    ).run()
+    writeText(join(projectDir, 'saved'), 'C\n')
+    for (const path of ['repeat', 'same', 'legacy', 'saved'])
+      db.prepare(
+        'DELETE FROM remote_turn_writes WHERE id = (SELECT max(id) FROM remote_turn_writes WHERE path = ?)',
+      ).run(path)
+
+    const restart = (now = Date.now) =>
+      new RemoteWrites({ db, now, dir: join(editRig.data.dir, 'home', 'remote', 'writes'), name: () => '剪辑电脑' })
+    expect(restart().lookup(key.peerId, 'repeat-last')).toMatchObject({ state: 'done', ok: true })
+    const reopened = restart()
+    expect(reopened.lookup(key.peerId, 'saved-last')).toMatchObject({ state: 'done', code: 'needs-confirm' })
+    expect((await reopened.changes(key)).files).toMatchObject([
+      { path: 'repeat', additions: 3, deletions: 3 },
+      { path: 'same', additions: 2, deletions: 2 },
+      { path: 'legacy', additions: 2, deletions: 2 },
+      { path: 'saved', additions: 2, deletions: 2 },
+      { path: 'recorded', additions: 2, deletions: 2 },
+    ])
+    expect(reopened.patchOf(key, 'repeat').patch).toContain('-C\n+B')
+    writeText(join(projectDir, 'same'), 'later\n')
+    const expired = restart(() => Date.now() + OP_KEEP_MS + 1)
+    expect(expired.lookup(key.peerId, 'saved-last')).toBeNull()
+    expect(await expired.undo(projectDir, key, false)).toMatchObject({
+      paths: ['repeat', 'legacy', 'recorded'],
+      kept: ['same', 'saved'],
+    })
+    expect(readFileSync(join(projectDir, 'repeat'), 'utf8')).toBe('A\n')
+    expect(readFileSync(join(projectDir, 'saved'), 'utf8')).toBe('C\n')
+    expect(readFileSync(join(projectDir, 'same'), 'utf8')).toBe('later\n')
   })
 })
 
@@ -2563,6 +2624,106 @@ describe('远程操作算进有活在跑（0211、0195）', () => {
 })
 
 describe('版本对不上（0211）', () => {
+  it('重连查到同号镜头写入未执行，接口已变就不补发，分镜和出片结果仍可读', async () => {
+    const { grantorId, granteeId } = await granted(['read', 'edit', 'render'])
+    const { grantee } = host.service
+    const { grantor, store } = editRig.service
+    editRig.busy = '本机正在改'
+    const pending = grantee.callOnce(
+      grantorId,
+      projectId,
+      'plugin.call',
+      { plugin: 'shotlist', tool: 'update_shot', turn: 't1', arguments: { frame_html: 'D', seconds: 4 } },
+      'mine',
+    )
+    const op = await until(() => editRig.db.prepare("SELECT op_id FROM remote_ops WHERE state='running'").get())
+    const opId = String(op.op_id)
+    grantor.close()
+    await until(() => editRig.writes.lookup(granteeId, opId)?.state === 'not-started')
+    editRig.service.grantee.pluginVersions.shotlist = 2
+    editRig.busy = null
+    grantor.start()
+    await expect(pending).rejects.toMatchObject({ code: 'plugin-version' })
+    const audit = store.auditLog()
+    expect(audit[0]).toMatchObject({ kind: 'ops.result', target: opId })
+    expect(audit.filter((entry) => entry.kind === 'plugin.call')).toHaveLength(1)
+    expect(pluginCalls).toHaveLength(0)
+    for (const [plugin, tool] of [
+      ['storyboard', 'get_shots'],
+      ['editor', 'render_status'],
+    ])
+      await expect(grantee.call(grantorId, projectId, 'plugin.call', { plugin, tool }, 'mine')).resolves.toMatchObject({
+        content: expect.any(Array),
+      })
+    expect(pluginCalls).toHaveLength(2)
+  })
+
+  it('同名镜头工具换版后旧参数不发送，旧端漏报也不执行，其他工具与结果可读', async () => {
+    const { grantorId, granteeId } = await granted(['read', 'edit', 'check', 'render'])
+    const { grantee } = host.service
+    const { grantor } = editRig.service
+    const bridge = new RemoteBridge(grantee)
+    bridge.turnOf = () => 't1'
+    const key = { peerId: grantorId, projectId }
+    const names = async () => (await bridge.tools(key, 'thr', 'zh')).map((tool) => tool.name)
+    const call = (tool: string) =>
+      bridge.call(key, 'thr', tool, { shot: 's3', version: 3, frame_html: 'D', seconds: 4 }, 'zh')
+    const reconnect = async (version: number) => {
+      grantor.close()
+      await until(() => !grantee.online(grantorId))
+      Object.assign(editRig.service.grantee.pluginVersions, { shotlist: version, editor: version })
+      grantor.start()
+      await until(() => grantee.online(grantorId))
+    }
+    expect(await names()).toContain('shotlist_update_shot')
+    await reconnect(2)
+    const before = editRig.service.store.auditLog().length
+    expect((await call('shotlist_update_shot')).content[0]).toMatchObject({
+      text: expect.stringMatching(/镜头表.*助手端 1.*项目端 2.*升级助手端/),
+    })
+    for (const name of ['editor_check_video', 'editor_render', 'editor_cancel_render'])
+      expect((await call(name)).isError).toBe(true)
+    const page = new RemoteRendersPage(grantee)
+    const id = remoteProjectId(grantorId, projectId)
+    expect(page.machineOf(id)).toBeNull()
+    for (const action of ['start', 'cancel'] as const)
+      expect(await page.call(id, { action })).toMatchObject({ code: 'plugin-version' })
+    expect(editRig.service.store.auditLog()).toHaveLength(before)
+    const legacy = (args: Record<string, unknown>, op = 'plugin.call') =>
+      editRig.service.grantee.links.host?.answer(
+        granteeId,
+        {
+          t: 'req',
+          id: 'old',
+          op,
+          projectId,
+          generation: 1,
+          session: 'thr',
+          args: { opId: 'legacy_001', turn: 't1', ...args },
+        },
+        new AbortController().signal,
+      )
+    const rejected = { ok: false, code: 'plugin-version' }
+    await expect(legacy({ plugin: 'shotlist', tool: 'update_shot' })).resolves.toMatchObject(rejected)
+    await expect(legacy({ plugin: 'storyboard', tool: 'update_shot', pluginVersion: null })).resolves.toMatchObject(
+      rejected,
+    )
+    await expect(legacy({ action: 'cancel' }, 'renders.page')).resolves.toMatchObject(rejected)
+    expect(pageCalls).toHaveLength(0)
+    expect(pluginCalls).toHaveLength(0)
+    const listed = await names()
+    expect(listed.filter((name) => name.startsWith('shotlist_') || name.startsWith('editor_'))).toEqual([
+      'editor_render_status',
+    ])
+    expect(listed).toEqual(expect.arrayContaining(['storyboard_get_shots', 'write_file']))
+    expect((await call('editor_render_status')).isError).toBeFalsy()
+    await reconnect(1)
+    expect(grantee.projects()[0].pluginIssues).toEqual([])
+    expect((await call('shotlist_update_shot')).isError).toBeFalsy()
+    expect(pluginCalls).toHaveLength(2)
+    await expect(legacy({ plugin: 'storyboard', tool: 'get_shots' })).resolves.toMatchObject({ ok: true })
+  })
+
   it('剪辑电脑的远程写协议更新时，主机只能读和看出片结果，写明哪边要升到什么版本', async () => {
     editRig.service.grantor.close()
     editRig.db.close()
@@ -2627,13 +2788,7 @@ describe('版本对不上（0211）', () => {
 
 describe('按机器读全局插件（0209）', () => {
   it('只交给授权了读的项目；连不上的机器照列、标连不上；没授权读就不列这台', async () => {
-    const { granteeId, grantorId } = await connected()
-    editRig.service.grantor.setGrant(granteeId, {
-      projectIds: [projectId],
-      scopes: ['read'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    const { granteeId, grantorId } = await granted(['read'])
     const machines = new MachinesRead(host.service.grantee)
     const reply = await machines.read('assets', { machine: null, request: { op: 'find', query: '开箱' } })
     expect(reply.machines).toEqual([
@@ -2676,13 +2831,7 @@ describe('按机器读全局插件（0209）', () => {
 
 describe('原机插件读了但没给内容（0205 第 8 项、0209）', () => {
   it('送达后插件拒绝、预览转不出、工具报错都记失败并写明已送达和插件的原因，页面和 CSV 一样；在转和读到的照旧记成功', async () => {
-    const { granteeId, grantorId } = await connected()
-    editRig.service.grantor.setGrant(granteeId, {
-      projectIds: [projectId],
-      scopes: ['read'],
-      expiresAt: clock + 86400_000,
-    })
-    await until(() => host.service.grantee.projects()[0]?.status === 'online')
+    const { grantorId } = await granted(['read'])
     const answers: Record<string, unknown> = {
       refused: { error: 'not shared with this computer', code: 'not-shared' },
       failed: { preview: { state: 'failed', reason: 'no ffmpeg', code: 'no-ffmpeg' } },
@@ -2886,7 +3035,6 @@ describe('身份', () => {
       const b = loadIdentity(new SecretStore(join(data.dir, 's'), plainSecrets))
       expect(a.fingerprint).toBe(b.fingerprint)
       expect(a.fingerprint).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/)
-      writeJson(join(data.dir, 'x.json'), {})
     } finally {
       data.remove()
     }
@@ -3300,10 +3448,12 @@ describe('分机操作的项目权限（0205，真实直连，模拟已核实的
     ).resolves.toMatchObject({ created: true })
   })
 
-  it.each(['recover', 'revoke', 'unknown'])(
+  it.each(['recover', 'revoke', 'unknown', 'plugin-upgrade'])(
     '写入后回执丢失，重连只查同一任务的结果，不重放 %s',
     async (mode) => {
       bind('lost')
+      const op = mode === 'plugin-upgrade' ? 'plugin.call' : 'files.write'
+      const data = op === 'plugin.call' ? { plugin: 'shotlist', tool: 'update_shot', turn: 't1' } : args('receipt')
       const links = editRig.service.grantee.links
       const handler = links.host
       if (!handler) throw new Error('host')
@@ -3313,23 +3463,29 @@ describe('分机操作的项目权限（0205，真实直连，模拟已核实的
         const reply = await answer(id, request, signal)
         if (id !== b) return reply
         seen.push({ taskId: request.taskId, op: request.op, turn: request.args.turn })
-        if (request.op === 'files.write' && seen.length === 1) {
+        if (request.op === op && seen.length === 1) {
           links.link(b)?.socket.terminate()
+          if (mode === 'plugin-upgrade') editRig.service.grantee.pluginVersions.shotlist = 2
           if (mode === 'revoke') grant(a, false)
           if (mode === 'unknown') editRig.db.prepare('DELETE FROM remote_ops WHERE peer_id=?').run(b)
         }
         return reply
       }
-      const first = third.service.grantee.callOnce(thirdProject, projectId, 'files.write', args('receipt'), 'shared', {
+      const first = third.service.grantee.callOnce(thirdProject, projectId, op, data, 'shared', {
         taskId: 'lost',
         waitMs: 6000,
       })
-      if (mode === 'recover') await expect(first).resolves.toMatchObject({ created: true })
+      if (mode === 'plugin-upgrade') await expect(first).resolves.toMatchObject({ content: expect.any(Array) })
+      else if (mode === 'recover') await expect(first).resolves.toMatchObject({ created: true })
       else await expect(first).rejects.toMatchObject({ code: mode === 'revoke' ? 'stale-generation' : 'op-unfinished' })
       expect(seen).toEqual([
-        { taskId: 'lost', op: 'files.write', turn: 't1' },
+        { taskId: 'lost', op, turn: 't1' },
         { taskId: 'lost', op: 'ops.result', turn: 't1' },
       ])
+      if (mode === 'plugin-upgrade') {
+        expect(pluginCalls).toHaveLength(1)
+        return
+      }
       expect(readFileSync(join(projectDir, 'receipt'), 'utf8')).toBe('ok')
       expect(editRig.db.prepare('SELECT * FROM remote_turn_writes WHERE peer_id=?').all(b)).toHaveLength(1)
     },

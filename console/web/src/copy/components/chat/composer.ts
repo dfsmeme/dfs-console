@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const composerCopy = bilingual({
   zh: {
+    prediction: (text: string) => `按 Tab 或点按采纳建议：${text}`,
     add: '添加',
     cite: '引用当前内容',
     stopping: '正在停止…',
@@ -50,6 +51,7 @@ export const composerCopy = bilingual({
     send: '发送',
   },
   en: {
+    prediction: (text: string) => `Press Tab or tap to accept: ${text}`,
     add: 'Add',
     cite: 'Reference current selection',
     stopping: 'Stopping…',

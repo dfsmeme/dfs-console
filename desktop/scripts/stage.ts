@@ -14,6 +14,7 @@ const { values } = parseArgs({
     edition: { type: 'string', default: 'personal' },
     platform: { type: 'string', default: process.platform === 'darwin' ? 'mac' : 'linux' },
     arch: { type: 'string', default: process.arch === 'arm64' ? 'arm64' : 'x64' },
+    main: { type: 'boolean', default: false },
     'skip-build': { type: 'boolean', default: false },
     version: { type: 'string' },
     'update-feed': { type: 'string' },
@@ -22,6 +23,8 @@ const { values } = parseArgs({
 })
 const edition = values.edition as Edition
 if (!EDITIONS.includes(edition)) throw new Error(`没有这个版本：${values.edition}（personal 或 release）`)
+if (values.main && (edition !== 'personal' || values['skip-build'] || values.platform === 'windows'))
+  throw new Error('--main 只用于完整构建 Linux 或 Mac 自用桌面包')
 const appManifest = stageAppManifest(readJson(join(desktopDir, 'package.json')), edition, {
   ...(values.version ? { version: values.version.replace(/^v/, '') } : {}),
   ...(values['update-feed'] ? { updateFeed: values['update-feed'] } : {}),
@@ -33,7 +36,7 @@ const appManifest = stageAppManifest(readJson(join(desktopDir, 'package.json')),
 })
 
 if (!values['skip-build']) {
-  buildConsoleAndPlugins(repoDir, edition)
+  buildConsoleAndPlugins(repoDir, values.main ? 'main' : edition)
   run(repoDir, 'pnpm', ['--filter', '@dfs/desktop', 'build'], repoDir)
 }
 

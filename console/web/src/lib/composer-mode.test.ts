@@ -6,8 +6,8 @@ import {
   draftForGrant,
   heldOutcome,
   initialApprovalDraft,
-  textChanged,
 } from './composer-mode'
+import { EMPTY_THREAD } from './thread-state'
 
 describe('等批准时的发送', () => {
   it('批准出现以后才写的话，发送就是拒绝并附上理由', () => {
@@ -26,47 +26,26 @@ describe('等批准时的发送', () => {
     const draft = approvalChanged(initialApprovalDraft(null), 'a1', true)
     expect(composerMode(draft, true)).toBe('choose')
     expect(canSubmit('choose', { ready: true, sending: false, hasText: true, hasCard: false })).toBe(false)
-    expect(composerMode(textChanged(draft, false), true)).toBe('decline')
+    expect(composerMode(approvalChanged(draft, 'a1', false), true)).toBe('decline')
   })
 
-  it('选了留着：批准以后、这一轮还在做时作为插话发出；接着又来一条批准就接着等', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
-    expect(composerMode(held, true)).toBe('held')
-    expect(heldOutcome(held, 'a1', true, null)).toBeNull()
-    expect(heldOutcome(held, null, true, 'accept')).toBe('send')
-    expect(heldOutcome(held, 'a2', true, 'accept')).toBe('wait')
-    const next = approvalChanged(held, 'a2', true, 'accept')
-    expect(composerMode(next, true)).toBe('held')
-    expect(heldOutcome(next, null, true, 'accept')).toBe('send')
-    expect(approvalChanged(held, null, true, 'accept')).toEqual(initialApprovalDraft(null))
-  })
-
-  it('选了留着，那一步却被拒绝、取消或作废：不发，字留在输入框里', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
-    for (const outcome of ['decline', 'cancel', 'expired', null] as const) {
-      expect(heldOutcome(held, null, true, outcome)).toBe('declined')
-    }
-    expect(composerMode(approvalChanged(held, null, true, 'decline'), true)).toBe('steer')
-    const again = approvalChanged(held, 'a2', true, 'decline')
-    expect(composerMode(again, true)).toBe('choose')
+  it('上一项的拒绝回执清空文字后，不能继续暂存空草稿', () => {
+    const next = approvalChanged(initialApprovalDraft('a1', true), 'a2', true)
+    expect(composerMode(next, true)).toBe('choose')
+    expect(composerMode(approvalChanged(next, 'a2', false), true)).toBe('decline')
   })
 
   it('清单失效或重授只取消暂存，不把草稿当作拒绝理由，恢复也不补发', () => {
     const grant = { generation: 1 }
     const draft = { ...initialApprovalDraft('a1', true), held: grant }
-    expect(heldOutcome(draftForGrant(draft, grant), null, true, 'accept')).toBe('send')
+    expect(draftForGrant(draft, grant)).toBe(draft)
     for (const interrupted of [null, { generation: 1 }, { generation: 2 }]) {
       const released = draftForGrant(draft, interrupted)
       expect(composerMode(released, true)).toBe('choose')
-      expect(heldOutcome(released, null, true, 'accept')).toBeNull()
-      expect(heldOutcome(draftForGrant(released, grant), null, true, 'accept')).toBeNull()
-      expect(composerMode(approvalChanged(released, null, true, 'accept'), true)).toBe('steer')
+      expect(heldOutcome(released, null, EMPTY_THREAD, null)).toBeNull()
+      expect(heldOutcome(draftForGrant(released, grant), null, EMPTY_THREAD, null)).toBeNull()
+      expect(composerMode(approvalChanged(released, null, true), true)).toBe('steer')
     }
-  })
-
-  it('批准了但这一轮已经结束，也不发', () => {
-    const held = { ...approvalChanged(initialApprovalDraft(null), 'a1', true), held: 'local' as const }
-    expect(heldOutcome(held, null, false, 'accept')).toBe('ended')
   })
 
   it('打开会话时已经在等批准的，输入框是空的，按拒绝理由处理', () => {
@@ -86,7 +65,7 @@ it('恢复的字先于批准或晚于批准挂载，都要求明确选择，不�
   for (const initial of [null, 'a1']) {
     const restored = approvalChanged(initialApprovalDraft(initial, true), 'a1', true)
     expect(composerMode(restored, true)).toBe('choose')
-    expect(heldOutcome(restored, null, true, 'accept')).toBeNull()
-    expect(composerMode(textChanged(restored, false), true)).toBe('decline')
+    expect(heldOutcome(restored, null, EMPTY_THREAD, null)).toBeNull()
+    expect(composerMode(approvalChanged(restored, 'a1', false), true)).toBe('decline')
   }
 })

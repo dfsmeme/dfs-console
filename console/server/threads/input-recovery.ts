@@ -1,8 +1,9 @@
-import { copyOf, type Language } from '@dfs/contracts'
-import type { InputRecovery, MessageInput } from '../../shared/api.ts'
+import { ASSET_ITEM_KEY, AssetId, copyOf, type Language } from '@dfs/contracts'
+import type { InputRecovery, MessageInput, ThreadItem } from '../../shared/api.ts'
 import { continueText } from '../../shared/continue-text.ts'
 import { conversationsAgentText } from '../agent-text/threads/conversations.ts'
 import { conversationsCopy } from '../copy/threads/conversations.ts'
+import { isAssetSource } from './fresh-cards.ts'
 import type { StoredItem } from './store.ts'
 
 const OMIT_BLOCK =
@@ -29,11 +30,25 @@ const FILE_REFERENCE =
 const PREVIOUS_FILE =
   /(?:\u4e0a(?:\u6b21|\u9762|\u4e00\u8f6e)|\u521a\u624d|\u4e4b\u524d|\u539f\u6765|\u90a3[\u5f20\u4efd\u4e2a])[^\u3002\n]{0,12}(?:\u9644\u4ef6|\u56fe|\u6587\u4ef6|\u622a\u56fe)|(?:previous|earlier|last|that)\s+(?:image|attachment|file|screenshot)/i
 
+function userExcerpt(parts: string[]) {
+  return parts.filter(Boolean).join('\n').slice(0, 800)
+}
+
+export interface RecheckedAssets {
+  verified: ReadonlySet<string>
+  text: string
+}
+
+export function recoveryUser(item: ThreadItem): item is Extract<ThreadItem, { type: 'user' }> {
+  return item.type === 'user' && !item.from && (!item.steer || item.steer === 'delivered')
+}
+
 export function recoveryPrompt(
   items: StoredItem[],
   recovery: InputRecovery,
   message: MessageInput,
   language: Language,
+  rechecked: RecheckedAssets | null = null,
 ) {
   const copy = copyOf(conversationsCopy)
   const continuing =
@@ -45,10 +60,10 @@ export function recoveryPrompt(
   let goal = false
   for (const { item, turnId } of items) {
     const latest = turnId === recovery.turnId
-    if (item.type === 'user' && !item.from && (!item.steer || item.steer === 'delivered')) {
+    if (recoveryUser(item)) {
       const cards = item.cards ?? (item.card ? [item.card] : [])
-      const user = [item.text, ...cards.map((card) => card.text)].map(excerpt).filter(Boolean).join('\n').slice(0, 800)
-      if (user) history.push({ user })
+      const parts = [item.text, ...cards.map((card) => card.text)].map(excerpt)
+      let user = userExcerpt(parts)
       if (latest) {
         goal ||= Boolean(user)
         const attached = item.images?.length || item.cards?.some((card) => card.images?.length || card.omittedImages)
@@ -56,6 +71,15 @@ export function recoveryPrompt(
           !IGNORE_FILES.test(user) &&
           (PREVIOUS_FILE.test(user) || Boolean(attached && (!user || FILE_REFERENCE.test(user))))
       }
+      if (latest && rechecked && item.cards) {
+        for (const [index, { source }] of item.cards.entries()) {
+          if (!source || !isAssetSource(source)) continue
+          const id = AssetId.safeParse(source.params[ASSET_ITEM_KEY])
+          if (id.success && rechecked.verified.has(id.data)) parts[index + 1] = id.data
+        }
+        user = userExcerpt(parts)
+      }
+      if (user) history.push({ user })
     } else if (item.type === 'assistant') {
       const assistant = excerpt(item.text)
       if (assistant) history.push({ assistant })
@@ -68,7 +92,7 @@ export function recoveryPrompt(
       if (item.status === 'completed') completedOperations++
       else if (
         item.status !== 'declined' &&
-        !(item.type === 'command' && item.exitCode !== null) &&
+        !(item.type === 'command' && typeof item.exitCode === 'number') &&
         !(item.type === 'tool' && item.name === 'webSearch')
       )
         uncertain = true
@@ -87,6 +111,7 @@ export function recoveryPrompt(
       text.history,
       JSON.stringify({ excerpts: history.filter((entry) => selected.has(entry)), completedOperations }),
       recovery.intent === 'continue' ? text.resumeTask : text.newTask,
+      ...(rechecked ? ['', rechecked.text] : []),
     ].join('\n'),
   }
 }

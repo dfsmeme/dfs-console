@@ -108,6 +108,7 @@ export class ProviderRegistry {
         checkedAt: known?.checkedAt ?? this.#now(),
         advisory: null,
         enabled: false,
+        ...(provider.localCodex ? { codexLocal: { selected: !!provider.localSelected, status: null } } : {}),
         ...(provider.codexTestLogin ? { codexTestLogin: true } : {}),
         problem: disabledProblem(provider.id),
         update,
@@ -130,6 +131,7 @@ export class ProviderRegistry {
         defaultModel: null,
         checkedAt: this.#now(),
         advisory: null,
+        ...(provider.localCodex ? { codexLocal: { selected: !!provider.localSelected, status: null } } : {}),
         problem: (error as Error).message,
         update,
       }

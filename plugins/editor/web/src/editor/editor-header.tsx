@@ -1,15 +1,15 @@
 import { Button } from '@dfs/ui/components/ui/button'
-import { useWindowBar } from '@dfs/ui/lib/host'
 import { FolderKanban, Moon } from 'lucide-react'
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { ToneBadge } from '@/components/tone'
-import { embedded } from '@/lib/host'
+import { useEngineChoice } from '@/engines/choose-engine'
+import { embedded, useWindowBarStyle } from '@/lib/host'
 import type { AnyComposition } from '@/remotion/internals'
 import { CompositionFaceCopy, CompositionSelect } from './composition-select'
 import { ActionButton, type HeaderAction, MoreButtonCopy, MoreMenu } from './header-actions'
-import { actionLayout, fitHeader, type HeaderFit, type HeaderWidths, ROOMY, sameFit } from './header-fit'
+import { actionLayout, fitHeader, HEADER_GAP, type HeaderFit, type HeaderWidths, ROOMY, sameFit } from './header-fit'
 import type { StatusLevel } from './status'
 
 export interface HeaderHint {
@@ -48,6 +48,7 @@ function readWidths(bar: HTMLElement, ids: readonly string[]): HeaderWidths {
   const icons = byId('action-icon')
   const full = one('composition-full')
   const named = one('composition-named')
+  const meta = one('frame-meta')
   const statusFull = one('status-full')
   const statusBrief = one('status-brief')
   const statusIcon = one('status-icon')
@@ -55,8 +56,12 @@ function readWidths(bar: HTMLElement, ids: readonly string[]): HeaderWidths {
     title: one('title'),
     composition: full !== null && named !== null ? { full, named } : null,
     status:
-      statusFull !== null && statusBrief !== null && statusIcon !== null
-        ? { full: statusFull, brief: statusBrief, icon: statusIcon }
+      meta !== null || statusFull !== null
+        ? {
+            full: (statusFull ?? 0) + (meta ?? 0) + (meta !== null && statusFull !== null ? HEADER_GAP : 0),
+            brief: statusBrief ?? 0,
+            icon: statusIcon ?? 0,
+          }
         : null,
     hints: [...bar.querySelectorAll('[data-fit="hint"]')].map(naturalWidth),
     actions: ids.map((id) => ({ label: labels.get(id) ?? 0, icon: icons.get(id) ?? 0 })),
@@ -154,7 +159,7 @@ export function EditorHeader({
   composition,
   status,
   hints,
-  actions,
+  actions: tools,
 }: {
   project: { name: string; repoDir: string }
   composition: HeaderComposition | null
@@ -162,8 +167,10 @@ export function EditorHeader({
   hints: readonly HeaderHint[]
   actions: readonly HeaderAction[]
 }) {
+  const choice = useEngineChoice()
+  const actions = choice.action ? [choice.action, ...tools] : tools
   const { header, fit } = useHeaderFit(actions)
-  const bar = useWindowBar()
+  const barStyle = useWindowBarStyle()
   const { step } = fit
   const layout = actionLayout(
     step,
@@ -175,7 +182,7 @@ export function EditorHeader({
     <header
       ref={header}
       className="relative flex h-12 shrink-0 items-center gap-1.5 overflow-hidden border-b bg-background px-4"
-      style={bar ? { height: bar.height, paddingInlineStart: bar.left, paddingInlineEnd: bar.right } : undefined}
+      style={barStyle}
       data-testid="editor-header"
       data-fit-step={step.name}
     >
@@ -233,6 +240,7 @@ export function EditorHeader({
           )}
         </div>
       </div>
+      {choice.dialog}
     </header>
   )
 }

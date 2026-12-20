@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ambientLanguage,
@@ -14,6 +14,13 @@ import {
   withDetail,
 } from '@dfs/contracts'
 import { isWindows } from '@dfs/contracts/process'
+import {
+  type CommandRunner,
+  GSAP_LOCAL_SCRIPT,
+  installGsap,
+  runCommand,
+  scaffoldEngine,
+} from '@dfs/plugin-server/engine-scaffold'
 import type {
   ConsoleEvent,
   CreateProjectBody,
@@ -35,7 +42,6 @@ import { agentEnvironment } from './agents/env.ts'
 import { newProjectsDirProblem } from './console-settings.ts'
 import { projectCreationCopy } from './copy/project-creation.ts'
 import type { Database } from './db.ts'
-import { type CommandRunner, GSAP_LOCAL_SCRIPT, installGsap, runCommand, scaffoldEngine } from './engine-scaffold.ts'
 import { PROJECT_FILE, ProjectError, type Projects } from './projects.ts'
 
 type Env = Record<string, string | undefined>
@@ -339,6 +345,7 @@ export class ProjectCreator {
     }
     const scaffold = { projectDir: dir, engineDir: NEW_ENGINE_DIR, env, run: this.#run }
     this.#progress(creation, 'engine')
+    rmSync(join(dir, NEW_ENGINE_DIR), { recursive: true, force: true })
     const engineProblem = await scaffoldEngine({
       ...scaffold,
       engine,

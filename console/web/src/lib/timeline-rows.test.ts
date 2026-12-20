@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEvent, ThreadItem, TurnEvent } from '../../../shared/api'
-import { applyEvent, EMPTY_THREAD, type ThreadState } from './thread-state'
+import { approvalChanged, composerMode, heldOutcome, initialApprovalDraft } from './composer-mode'
+import { miniRows } from './mini-chat'
+import { applyEvent, applyMessages, EMPTY_THREAD, isPendingApproval, type ThreadState } from './thread-state'
 import {
   buildTimelineRows,
   foldLabel,
@@ -8,6 +10,7 @@ import {
   groupWorkRows,
   stoppedLabel,
   type TimelineRow,
+  timelineInfo,
 } from './timeline-rows'
 
 let seq = 0
@@ -72,20 +75,19 @@ describe('buildTimelineRows', () => {
     expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:a2', 'changes:r1'])
     const fold = rows[1]
     expect(fold.kind === 'fold' && foldLabel(fold)).toBe('用时 1 分 3 秒')
+    const expanded = buildTimelineRows(state, new Set(['r1']))
+    expect(describeRows(expanded)).toEqual(['item:u1', 'fold:r1', 'item:a1', 'item:c1', 'item:a2', 'changes:r1'])
+    expect(expanded[1]).toMatchObject({ expanded: true })
   })
 
-  it('展开后原样放回被收起的条目', () => {
+  it('原生生图结果留在对话里，不与普通工具一起收起', () => {
     const state = build([
       turn('r1', { type: 'started' }, 0),
-      item('r1', 'u1', { type: 'user', text: 'hi' }),
       item('r1', 'c1', command('completed')),
-      item('r1', 'a1', { type: 'assistant', text: 'done', streaming: false }),
-      turn('r1', { type: 'completed' }, 5_000),
+      item('r1', 'image', { type: 'tool', name: 'image_gen.imagegen', input: '', output: '', status: 'completed' }),
+      turn('r1', { type: 'completed' }, 1000),
     ])
-    const rows = buildTimelineRows(state, new Set(['r1']))
-    expect(describeRows(rows)).toEqual(['item:u1', 'fold:r1', 'item:c1', 'item:a1'])
-    expect(rows[1]).toMatchObject({ kind: 'fold', expanded: true })
-    expect(rows[2]).toMatchObject({ kind: 'entry', folded: true })
+    expect(describeRows(groupWorkRows(buildTimelineRows(state, new Set()), null))).toEqual(['fold:r1', 'item:image'])
   })
 
   it('没有可收的就不出折叠行', () => {
@@ -129,43 +131,22 @@ describe('buildTimelineRows', () => {
     expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1'])
   })
 
-  it('等批准的请求留在外面，处理过的一起收起', () => {
+  it('待批请求保留，结束后收起已处理的请求，展开仍能看到结果', () => {
     const state = build([
       turn('r1', { type: 'started' }, 0),
       item('r1', 'u1', { type: 'user', text: 'hi' }),
-      {
-        seq: ++seq,
-        threadId: 't',
-        kind: 'approval',
-        itemId: 'p1',
-        turnId: 'r1',
-        at: 0,
-        data: {
-          state: 'pending',
-          turnId: 'r1',
-          itemId: null,
-          kind: 'command',
-          command: 'rm x',
-          cwd: null,
-          reason: null,
-        },
-      },
+      approvalEvent('p1', null),
     ])
     expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
     const resolved = [
-      {
-        seq: ++seq,
-        threadId: 't',
-        kind: 'approval',
-        itemId: 'p1',
-        turnId: 'r1',
-        at: 0,
-        data: { state: 'resolved', decision: 'accept', feedback: null },
-      } satisfies ThreadEvent,
+      approvalEvent('p1', null, 'accept'),
       item('r1', 'a1', { type: 'assistant', text: 'ok', streaming: false }),
       turn('r1', { type: 'completed' }, 2_000),
     ].reduce(applyEvent, state)
     expect(describeRows(buildTimelineRows(resolved, new Set()))).toEqual(['item:u1', 'fold:r1', 'item:a1'])
+    expect(buildTimelineRows(resolved, new Set(['r1']))[2]).toMatchObject({
+      entry: { resolution: { decision: 'accept' } },
+    })
   })
 
   it('停止的一轮只留一行：已停止、用了多久、做完的步骤保留', () => {
@@ -199,7 +180,11 @@ describe('buildTimelineRows', () => {
   })
 })
 
-function approvalEvent(approvalId: string, itemId: string | null, decision?: 'accept' | 'decline'): ThreadEvent {
+function approvalEvent(
+  approvalId: string,
+  itemId: string | null,
+  decision?: 'accept' | 'decline' | 'cancel' | 'expired',
+): ThreadEvent {
   return {
     seq: ++seq,
     threadId: 't',
@@ -214,7 +199,51 @@ function approvalEvent(approvalId: string, itemId: string | null, decision?: 'ac
 }
 
 describe('批准和它对应的工具调用', () => {
-  it('等批准时只有批准卡片，工具调用那一行先不画', () => {
+  const held = { ...initialApprovalDraft('p1', true), held: 'local' as const }
+
+  it('暂存跟到同一轮的下一项，全部批准才发，原轮结束或被换掉就保留文字', () => {
+    const state = build([turn('r1', { type: 'started' }, 0), approvalEvent('p1', null)])
+    expect(heldOutcome(held, 'p1', state, 'r1')).toBeNull()
+    const accepted = applyEvent(state, approvalEvent('p1', null, 'accept'))
+    const sent = heldOutcome(held, null, accepted, 'r1')
+    expect(sent).toBe('send')
+    expect(approvalChanged(held, null, true, sent)).toEqual(initialApprovalDraft(null))
+    expect(heldOutcome(held, null, accepted, null)).toBe('ended')
+    const second = applyEvent(accepted, approvalEvent('p2', null))
+    const result = heldOutcome(held, 'p2', second, 'r1')
+    expect(result).toBe('wait')
+    const next = approvalChanged(held, 'p2', true, result)
+    expect(composerMode(next, true)).toBe('held')
+    const done = applyEvent(second, approvalEvent('p2', null, 'accept'))
+    expect(heldOutcome(next, null, done, 'r1')).toBe('send')
+    expect(heldOutcome(held, null, done, 'r1')).toBe('send')
+    const changed = applyEvent(done, turn('r2', { type: 'started' }, 100))
+    expect(heldOutcome(held, 'p3', changed, 'r2')).toBe('ended')
+  })
+
+  it('补发中有拒绝、取消或作废，后续批准也不发暂存，只有当前请求能回应', () => {
+    const state = build([turn('r1', { type: 'started' }, 0), approvalEvent('p1', null)])
+    expect(heldOutcome(held, null, EMPTY_THREAD, null)).toBe('declined')
+    for (const decision of ['decline', 'cancel', 'expired'] as const) {
+      const rejected = applyEvent(state, approvalEvent('p1', null, decision))
+      expect(heldOutcome(held, null, rejected, 'r1')).toBe('declined')
+      const events = [
+        approvalEvent('p1', null, 'accept'),
+        approvalEvent('p2', null),
+        approvalEvent('p2', null, decision),
+      ]
+      const caughtUp = applyMessages(state, [{ kind: 'backlog', seq, events }])
+      expect(heldOutcome(held, null, caughtUp, 'r1')).toBe('declined')
+      const next = applyEvent(caughtUp, approvalEvent('p3', null))
+      expect(timelineInfo(next).pending.map((entry) => entry.approvalId)).toEqual(['p3'])
+      expect(isPendingApproval(next, 'p1')).toBe(false)
+      expect(isPendingApproval(next, 'p3')).toBe(true)
+      const result = heldOutcome(held, 'p3', next, 'r1')
+      expect(composerMode(approvalChanged(held, 'p3', true, result), true)).toBe('choose')
+    }
+  })
+
+  it('等待时只画批准卡，处理后工具行带着结果回来', () => {
     const state = build([
       turn('r1', { type: 'started' }, 0),
       item('r1', 'u1', { type: 'user', text: 'hi' }),
@@ -222,17 +251,10 @@ describe('批准和它对应的工具调用', () => {
       approvalEvent('p1', 'c1'),
     ])
     expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
-  })
-
-  it('处理完、这一轮还在进行时，工具调用那一行回来，行尾标结果', () => {
-    const state = build([
-      turn('r1', { type: 'started' }, 0),
-      item('r1', 'u1', { type: 'user', text: 'hi' }),
-      item('r1', 'c1', command('running')),
-      approvalEvent('p1', 'c1'),
-      approvalEvent('p1', null, 'decline'),
-    ])
-    const rows = buildTimelineRows(state, new Set())
+    expect(miniRows(state).map((row) => row.kind)).toEqual(['user', 'approval'])
+    const rejected = applyEvent(state, approvalEvent('p1', null, 'decline'))
+    expect(miniRows(rejected).at(-1)).toMatchObject({ kind: 'tools', count: 0, unapproved: 1 })
+    const rows = buildTimelineRows(rejected, new Set())
     expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:c1'])
     expect(rows[2]).toMatchObject({ approval: { resolution: { decision: 'decline' } } })
   })
@@ -416,6 +438,23 @@ describe('groupWorkRows', () => {
     expect(rows.at(-1)?.kind === 'work' && rows.at(-1)).toMatchObject({
       rows: [{ key: 'item:c1' }, { key: 'item:c2' }],
     })
+  })
+
+  it('夹着别轮迟到的条目时只把当前轮最后一组标成进行中', () => {
+    const state = build([
+      turn('r1', { type: 'started' }, 0),
+      item('r1', 'a', command('completed')),
+      item('r1', 'b', command('completed')),
+      item('other', 'x', say('上轮结果')),
+      item('r1', 'c', command('completed')),
+      item('r1', 'd', command('running')),
+      item('other', 'y', { type: 'notice', tone: 'info', text: '通知' }),
+    ])
+    const rows = groupWorkRows(buildTimelineRows(state, new Set()), 'r1')
+    expect(rows.filter((row) => row.kind === 'work')).toMatchObject([
+      { key: 'work:item:a', live: false },
+      { key: 'work:item:c', live: true },
+    ])
   })
 
   it('展开的已结束的一轮里也收，且不算正在进行', () => {

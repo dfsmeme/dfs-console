@@ -30,6 +30,20 @@ describe('地址里的筛选', () => {
     )
   })
 
+  it('目录和项目、种类、搜索、收藏叠加，刷新不丢来源', () => {
+    const state = readViewState(`?project=${A}&source=device&folder=实拍/A&show=favorites&kind=screen&q=r01`)
+    expect(readViewState(writeViewState(state))).toEqual(state)
+    expect(Object.fromEntries(new URLSearchParams(listQuery(state)))).toEqual({
+      project: A,
+      current: A,
+      source: 'device',
+      folder: '实拍/A',
+      show: 'favorites',
+      kind: 'screen',
+      q: 'r01',
+    })
+  })
+
   it('排序不是默认的按添加时间从新到旧时带上 sort、order', () => {
     const state = readViewState('?kind=audio')
     expect(listQuery(state, { sort: 'added', order: 'desc' })).toBe('kind=audio')

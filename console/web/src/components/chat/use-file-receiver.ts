@@ -21,13 +21,13 @@ import {
   markDelivered,
   newThreadKey,
   remoteCenterOf,
-  threadBatchIds,
-  threadItems,
   threadSnapshot,
+  threadUploads,
   wasDelivered,
 } from '@/lib/uploads/center'
 import { newChoiceId } from '@/lib/uploads/choice-store'
 import {
+  delegatedCard,
   ensureLibrary,
   ensureLibraryRunning,
   fallbackCard,
@@ -36,7 +36,7 @@ import {
   remoteLibraryCard,
 } from '@/lib/uploads/library'
 import { PendingFiles } from '@/lib/uploads/pending-files'
-import { threadChoices, threadSelection } from '@/lib/uploads/thread-selection'
+import { threadSelection } from '@/lib/uploads/thread-selection'
 import type { Reviews } from '@/lib/use-reviews'
 import { HANDOFF_CARD_LIMIT } from '../../../../shared/api'
 import { fileReceiverCopy } from '../../copy/components/chat/file-receiver'
@@ -122,7 +122,8 @@ export function useFileReceiver({
     [outcomes, owner],
   )
   const included = useSyncExternalStore(threadSelection.subscribe, threadSelection.snapshot)
-  const choices = useMemo(() => (access ? null : threadChoices(snapshot, threadKeys)), [access, snapshot, threadKeys])
+  const scoped = useMemo(() => threadUploads(snapshot, threadKeys), [snapshot, threadKeys])
+  const choices = access ? null : scoped.choices
   const selected = useCallback(
     (batchId: string | null, id: string) =>
       access
@@ -179,7 +180,7 @@ export function useFileReceiver({
     }
   }, [center, check, complete, allowed, sendGrant, threadKeys, visible, foreground])
 
-  const uploads = files.drafts(access?.threadKey ?? '', uploadDrafts(snapshot, threadKeys, state, selected))
+  const uploads = files.drafts(access?.threadKey ?? '', uploadDrafts(scoped, state, selected))
   if (!complete)
     for (const { selectionId, name, size } of missing)
       uploads.push({
@@ -217,9 +218,8 @@ export function useFileReceiver({
     }
   }, [savedCards, center, projectId, remote, access, sendGrant, snapshot])
 
-  const batches = threadBatchIds(snapshot, threadKeys)
-  const batchIds = batches.join(' ')
-  const listedTarget = snapshot.batches.find((batch) => batches.includes(batch.id))?.target
+  const batchIds = [...scoped.batches].join(' ')
+  const { listedTarget } = scoped
   useEffect(() => {
     if (!access && listedTarget && threadSelection.unsaved(projectId)) void threadSelection.sync()
   }, [access, projectId, listedTarget])
@@ -247,7 +247,7 @@ export function useFileReceiver({
 
   useEffect(() => {
     if (!allowed() || (access && (!access.allowed() || !pending.length))) return
-    for (const item of threadItems(snapshot, threadKeys)) {
+    for (const item of scoped.items) {
       if (!selected(item.batchId, item.id)) continue
       const key = `${item.batchId}:${item.id}`
       if (item.state === 'failed' && item.error && !warned.current.has(key)) {
@@ -297,10 +297,10 @@ export function useFileReceiver({
             if (!access.allowed()) return
           } else await threadSelection.sync()
           if (!ready()) return
-          const current = selectSnapshot(center.snapshot(), projectId, grantGeneration)
-          if (remote && !access && upload.selectionId !== threadChoices(current, threadKeys).get(key)) return
+          const current = threadUploads(selectSnapshot(center.snapshot(), projectId, grantGeneration), threadKeys)
+          if (remote && !access && upload.selectionId !== current.choices.get(key)) return
           if (
-            !threadItems(current, threadKeys).some(
+            !current.items.some(
               (entry) =>
                 entry.id === id &&
                 entry.batchId === item.batchId &&
@@ -311,7 +311,14 @@ export function useFileReceiver({
             return
           if (!card) return settle('failed')
           const added = await addCard(
-            { key: `upload-${id}`, ...card, images: [], pick: null, draft: '', ...(!access && { upload }) },
+            {
+              key: `upload-${id}`,
+              ...card,
+              images: [],
+              pick: null,
+              draft: '',
+              ...(access ? delegatedCard(card.title, assetId, projectId) : { upload }),
+            },
             id,
           )
           if (added) {
@@ -330,7 +337,7 @@ export function useFileReceiver({
       })()
     }
   }, [
-    snapshot,
+    scoped,
     selectSnapshot,
     choices,
     threadKeys,
@@ -452,7 +459,7 @@ export function useFileReceiver({
             finishRegistration = threadSelection.registering(
               project,
               threadKey,
-              threadBatchIds(target.snapshot(), threadKeys),
+              threadUploads(target.snapshot(), threadKeys).batches,
             )
           submittedKeys = drafts.map((draft) => draft.key)
           const result = await target.submit(
@@ -471,7 +478,7 @@ export function useFileReceiver({
             },
           )
           const removed = files.submitted(submittedKeys, result)
-          const mapped = permit ? null : threadChoices(target.snapshot(), threadKeys)
+          const mapped = permit ? null : threadUploads(target.snapshot(), threadKeys).choices
           if (choices && mapped)
             for (const row of previous) {
               if (!row.batchId || row.batchId === result.batchId) continue

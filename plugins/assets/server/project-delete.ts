@@ -23,7 +23,8 @@ import type { Uploads } from './uploads.ts'
 import type { AssetUses } from './uses.ts'
 
 export interface AssetsDeleteDeps {
-  library: Pick<Library, 'projectDeletion' | 'removeForProject' | 'forgetProject'>
+  containsSource?: (projectId: string, projectDir?: string) => Promise<boolean>
+  library: Pick<Library, 'projectDeletion' | 'removeForProject' | 'forgetProject' | 'hasUnverifiedSource'>
   derived: Pick<DerivedFiles, 'forget'>
   gate: Pick<StorageGate, 'moving' | 'write' | 'path'>
   names: Pick<ProjectNames, 'lookup' | 'known'>
@@ -72,21 +73,28 @@ export async function assetsProjectDelete(
   request: ProjectDeleteRequest,
 ): Promise<ProjectDeleteReport> {
   const { projectId } = request
+  const sourceProblem = async () => {
+    if (!(await deps.containsSource?.(projectId, request.projectDir))) return null
+    const copy = copyOf(projectDeleteCopy)
+    return deps.library.hasUnverifiedSource(projectId) ? copy.unverifiedSource : copy.linkedSource
+  }
+  if (request.prepareOnly) return { blocked: await sourceProblem(), deletes: [], keeps: [], failures: [] }
   const plan = await withElsewhere(deps, projectId)
   const labelOf = await deps.names.lookup()
   const broughtName = (id: string) => projectText(labelOf(id)?.name ?? null, deps.names.known)
   const userName = (id: string) => usingProjectText(labelOf(id)?.name ?? null, deps.names.known)
   const pending = await deps.uploads.ofProject(projectId)
   const job = deps.importing()
-  const blocked = deps.gate.moving
-    ? MOVING_BLOCKED()
-    : job && job.projectId === projectId && RUNNING_IMPORT.has(job.state)
+  const sourceBlocked = deps.gate.moving ? MOVING_BLOCKED() : await sourceProblem()
+  const blocked =
+    sourceBlocked ??
+    (job && job.projectId === projectId && RUNNING_IMPORT.has(job.state)
       ? copyOf(projectDeleteCopy).importing
       : deps.collecting(projectId)
         ? copyOf(projectDeleteCopy).collecting
         : pending.some((upload) => upload.state === 'finishing')
           ? copyOf(projectDeleteCopy).uploadFinishing
-          : null
+          : null)
   const bytes = plan.remove.reduce((sum, record) => sum + record.size, 0)
   const deletes: ProjectDeleteLine[] = plan.remove.length
     ? [

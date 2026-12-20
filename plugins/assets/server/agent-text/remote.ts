@@ -12,7 +12,8 @@ export const remoteText = bilingual({
       `原件在 ${name}，这里拿不到原件；要看内容用 look_at_asset 或 transcribe_asset，会在 ${name} 上做`,
     stillWorking: (name: string) => `${name} 上还在做；过一会儿用同样的参数再调一次`,
     machineParam:
-      '在哪台机器上找：this 是这台，或者写机器的名字（两台同名时写名字后面带的指纹）；不写就把这台和获授权的机器一起找',
+      'this 表示本机，也可以写机器名（同名时写指纹）。默认同时查本机和获授权的机器。按项目、收藏或合集筛选时只查本机。',
+    localFilters: '项目、收藏和合集只能在本机筛选。查其他机器时请去掉 project、favorite: true 和 collection。',
     remoteSection: (name: string, count: number) => `${name} 上的素材（${count} 个，ID 带机器）`,
     remoteOffline: (name: string, count: number) => `${name} 暂时连不上，下面是最后一次看到的 ${count} 个，不能读`,
     noSuchMachine: (name: string) => `没有叫 ${name} 的机器`,
@@ -31,7 +32,9 @@ export const remoteText = bilingual({
       `The original is on ${name} and can't be fetched here. To see what's in it, use look_at_asset or transcribe_asset; they run on ${name}`,
     stillWorking: (name: string) => `Still working on ${name}. Call again with the same arguments in a little while`,
     machineParam:
-      'Which machine to search: this for this one, or a machine name (when two share a name, use the fingerprint shown after it); leave it out to search this machine and every granted one',
+      'Use this for this machine or give a machine name (fingerprint for duplicate names). Defaults to this machine and all shared machines. Project, favorite and collection filters search this machine only.',
+    localFilters:
+      'Project, favorite and collection filters apply only to this machine. Omit project, favorite: true and collection to search another machine.',
     remoteSection: (name: string, count: number) => `Assets on ${name} (${count}; IDs include the machine)`,
     remoteOffline: (name: string, count: number) =>
       `Can't reach ${name} right now; these are the ${count} seen last time and can't be read`,

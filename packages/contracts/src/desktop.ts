@@ -80,16 +80,19 @@ export interface UpdateRelease {
   migration: string | null
 }
 
-export type UpdateFailureKind =
-  | 'denied'
-  | 'rate-limited'
-  | 'not-found'
-  | 'unreachable'
-  | 'bad-status'
-  | 'bad-content'
-  | 'bad-signature'
-  | 'expired'
-  | 'rollback'
+export const UPDATE_FAILURE_KINDS = [
+  'denied',
+  'rate-limited',
+  'not-found',
+  'unreachable',
+  'bad-status',
+  'bad-content',
+  'bad-signature',
+  'expired',
+  'rollback',
+] as const
+
+export type UpdateFailureKind = (typeof UPDATE_FAILURE_KINDS)[number]
 
 export interface UpdateFailure {
   kind: UpdateFailureKind
@@ -315,6 +318,13 @@ export function directAddressKind(address: string | undefined): DirectAddressKin
 
 export const DESKTOP_BRIDGE = 'dfsDesktop'
 
+export const REVEAL_FILE = 'desktop:reveal-file'
+
+export interface FileReveal {
+  platform: 'darwin' | 'win32' | 'linux'
+  show(projectId: string, path: string): Promise<boolean>
+}
+
 export const OPEN_CONNECTIONS = 'desktop:open-connections'
 
 export const DESKTOP_WINDOW_KEY = 'dfsWindow'
@@ -336,7 +346,42 @@ export function desktopWindow(): DesktopWindowApi | null {
   return api && typeof api === 'object' ? (api as DesktopWindowApi) : null
 }
 
+export const NPM_PACKAGES = {
+  codex: '@openai/codex',
+  claude: '@anthropic-ai/claude-code',
+  pi: '@earendil-works/pi-coding-agent',
+}
+export const INSTALL_TOOL = 'desktop:install-tool'
+export const AGENT_TOOLS = ['claude', 'codex', 'antigravity', 'pi'] as const
+export const SETUP_TOOLS = ['node', 'git', 'ffmpeg', 'tailscale', ...AGENT_TOOLS] as const
+export type SetupTool = (typeof SETUP_TOOLS)[number]
+export type ToolState = 'ready' | 'missing' | 'old' | 'permission' | 'broken' | 'custom'
+export type ToolChecks = Partial<Record<SetupTool | 'npm' | 'npx', ToolState>>
+export type InstallResult =
+  | 'installed'
+  | 'cancelled'
+  | 'occupied'
+  | 'manual'
+  | 'failed'
+  | 'permission'
+  | 'unavailable'
+  | 'busy'
+
+export function neededTool(checks: ToolChecks, tool: SetupTool): SetupTool | null {
+  if (tool === 'node') {
+    if (checks.node === 'old' || checks.node === 'missing') return 'node'
+    return checks.node === 'ready' && (checks.npm === 'missing' || checks.npx === 'missing') ? 'node' : null
+  }
+  if (checks[tool] !== 'missing') return null
+  if (Object.hasOwn(NPM_PACKAGES, tool)) {
+    if (checks.node !== 'ready' || checks.npm !== 'ready' || checks.npx !== 'ready') return neededTool(checks, 'node')
+  }
+  return tool
+}
+
 export interface DesktopBridge {
+  revealFile?: FileReveal
+  installTool?(tool: SetupTool): Promise<InstallResult>
   openConnections?(): Promise<void>
   pathForFile(file: File): string
 }

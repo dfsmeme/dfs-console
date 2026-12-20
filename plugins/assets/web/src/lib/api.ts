@@ -5,6 +5,7 @@ import {
   type AssetPlacesResponse,
   type RemoveProjectAssetResponse,
 } from '@dfs/contracts'
+import { appUrl } from '@dfs/ui/lib/app-url'
 import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type {
@@ -21,17 +22,25 @@ import type {
   CollectionResponse,
   DeletePlan,
   ImportJob,
+  ProjectRefName,
   ProjectUses,
   RemoteAssetsResponse,
   RemotePreviewStatus,
   ServerEvent,
   ServerEventType,
+  SourceAction,
+  SourceResponse,
   StartImportResponse,
   UnusedCount,
 } from '../../../shared/api'
-import { appUrl } from './app-url'
+import type { OfflineReply, OfflineRequest } from '../../../shared/offline'
 import { getJson, sendJson } from './request'
 
+export async function offlineAction(body: OfflineRequest) {
+  const result = await sendJson<OfflineReply>('POST', 'api/offline', body)
+  if (!result.ok) throw new Error(result.error)
+  return result
+}
 export function fetchAssets(query: string, signal?: AbortSignal) {
   return getJson<AssetList>(`api/assets${query ? `?${query}` : ''}`, signal)
 }
@@ -122,10 +131,10 @@ export function fetchProjectUses(projectId: string, signal?: AbortSignal) {
   return getJson<ProjectUses>(`api/project-uses?project=${encodeURIComponent(projectId)}`, signal)
 }
 
-export function fetchFolderAssets(folder: string, signal?: AbortSignal) {
-  return getJson<{ assets: AssetItem[] }>(`api/folder-assets?folder=${encodeURIComponent(folder)}`, signal).then(
-    (body) => body.assets,
-  )
+export function fetchFolderAssets(folder: string, source?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ folder })
+  if (source) params.set('source', source)
+  return getJson<{ assets: AssetItem[] }>(`api/folder-assets?${params}`, signal).then((body) => body.assets)
 }
 
 export function retryDerived(id: string) {
@@ -140,8 +149,25 @@ export function browse(path: string, signal?: AbortSignal) {
   return getJson<BrowseResponse>(`api/browse?path=${encodeURIComponent(path)}`, signal)
 }
 
-export function startImport(dir: string, projectId: string | null, confirmed = false) {
-  return sendJson<StartImportResponse>('POST', 'api/imports', { dir, projectId, confirmed })
+export function fetchDestinations(signal?: AbortSignal) {
+  return getJson<ProjectRefName[]>('api/destinations', signal)
+}
+
+export function sourceAction(request: SourceAction) {
+  return sendJson<SourceResponse>('POST', 'api/sources', request).then((reply) => {
+    if (!reply.ok) throw new Error(reply.error)
+    return reply
+  })
+}
+export function requestVisual(id: string) {
+  return sendJson('POST', `api/assets/${encodeURIComponent(id)}/visual`, {})
+}
+export function associateAssets(ids: string[], projectId: string, follow?: { source: string; folder: string }) {
+  return sendJson<{ ok: boolean }>('POST', 'api/assets/associate', { ids, projectId, ...follow })
+}
+
+export function startImport(dir: string, projectId: string | null, selected: string[]) {
+  return sendJson<StartImportResponse>('POST', 'api/imports', { dir, projectId, confirmed: true, selected })
 }
 
 export function cancelImport() {
@@ -244,9 +270,13 @@ export function useHome() {
   return useSyncExternalStore(subscribeHome, () => home)
 }
 
-export function fetchRemoteAssets(query: { q: string; kind: AssetKind | null }, signal?: AbortSignal) {
+export function fetchRemoteAssets(
+  query: { project: string | null; q: string; kind: AssetKind | null },
+  signal?: AbortSignal,
+) {
   const params = new URLSearchParams()
   if (query.q.trim()) params.set('q', query.q.trim())
+  if (query.project) params.set('project', query.project)
   if (query.kind) params.set('kind', query.kind)
   const text = params.toString()
   return getJson<RemoteAssetsResponse>(`api/remote-assets${text ? `?${text}` : ''}`, signal)

@@ -1,6 +1,14 @@
-import { type AgentSelection, type ProjectSummary, type RemoteView, remoteProjectId } from '../../../../shared/api'
+import {
+  type AgentChoice,
+  type AgentSelection,
+  type ProjectSummary,
+  type RemotePluginIssue,
+  type RemoteView,
+  remoteProjectId,
+} from '../../../../shared/api'
 
 interface ProjectGrant {
+  plugins?: string
   fingerprint?: string
   generation: number
   expiresAt: number
@@ -11,11 +19,18 @@ export interface Inspection {
   choice: AgentSelection
   grant: ProjectGrant | null
   stale?: boolean
+  received?: { answered?: boolean; view?: AgentChoice; retainedDraft?: string }
+  discarded?: true
 }
 
 export function projectGrant(view: RemoteView, choice: AgentSelection, project: ProjectSummary): ProjectGrant | null {
   const remote = project.remote
   if (project.problem || project.id !== choice.project) return null
+  const offer = view.agents?.find((item) => item.peerId === choice.agent)
+  const plugins = (host?: RemotePluginIssue[]) =>
+    offer && (offer.pluginIssues?.length || host?.length)
+      ? JSON.stringify([offer.pluginIssues ?? [], host ?? []])
+      : undefined
   if (remote) {
     const row = view.projects.find((p) => remoteProjectId(p.peerId, p.projectId) === project.id)
     if (
@@ -27,14 +42,14 @@ export function projectGrant(view: RemoteView, choice: AgentSelection, project: 
       !remote.scopes.includes('read')
     )
       return null
-    return readable(row, remote.scopes.includes('edit'))
+    return readable(row, remote.scopes.includes('edit'), plugins(row.pluginIssues))
   }
   const agent = view.grantors.find((peer) => peer.id === choice.agent && peer.confirmed && peer.online)
   const peer = view.grantor?.peers.find(
     (peer) => peer.fingerprint === agent?.fingerprint && peer.confirmed && peer.online,
   )
   const row = view.grantor?.grants.find((g) => g.peerId === peer?.id && g.projectId === project.id)
-  return row && row.revokedAt === null ? readable(row, true) : null
+  return row && row.revokedAt === null ? readable(row, true, plugins()) : null
 }
 
 export function localAgentGrant(view: RemoteView, choice: AgentSelection, project: ProjectSummary) {
@@ -50,24 +65,31 @@ export function localAgentGrant(view: RemoteView, choice: AgentSelection, projec
 function readable(
   row: { generation: number; expiresAt: number; scopes: string[] },
   edit: boolean,
+  plugins: string | undefined,
 ): ProjectGrant | null {
   const { generation, expiresAt, scopes } = row
   if (!Number.isSafeInteger(generation) || generation <= 0 || !(expiresAt > Date.now()) || !scopes.includes('read'))
     return null
-  return { generation, expiresAt, edit: edit && scopes.includes('edit') }
+  return { generation, expiresAt, plugins, edit: edit && scopes.includes('edit') }
 }
 
-export function alignInspection(request: Inspection, choice: AgentSelection, grant: ProjectGrant | null): Inspection {
+export function alignInspection(
+  request: Inspection,
+  choice: AgentSelection,
+  grant: ProjectGrant | null,
+  suspended = false,
+): Inspection {
+  if (suspended) return request.choice === choice && request.stale ? request : { choice, grant: null, stale: true }
   if (request.choice !== choice) return { choice, grant }
+  if (request.stale) return choice.agent === 'local' ? request : { choice, grant }
   if (
-    request.stale ||
-    (request.grant?.fingerprint === grant?.fingerprint &&
-      request.grant?.generation === grant?.generation &&
-      request.grant?.expiresAt === grant?.expiresAt &&
-      request.grant?.edit === grant?.edit)
+    request.grant?.fingerprint === grant?.fingerprint &&
+    request.grant?.generation === grant?.generation &&
+    request.grant?.expiresAt === grant?.expiresAt &&
+    request.grant?.edit === grant?.edit
   )
-    return request
-  return { choice, grant: null, stale: true }
+    return request.grant?.plugins === grant?.plugins ? request : { choice, grant }
+  return choice.agent === 'local' ? { choice, grant: null, stale: true } : { choice, grant }
 }
 
 export function currentInspection(request: Inspection, result: Inspection | null | undefined) {

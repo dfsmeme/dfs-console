@@ -111,6 +111,14 @@ export function defineConsoleSettings(
       },
     },
     {
+      key: CONSOLE_SETTINGS.composerPredictions,
+      section: GENERAL_SECTION,
+      label: bothOf(consoleSettingsCopy, 'composerPredictions'),
+      description: bothOf(consoleSettingsCopy, 'composerPredictionsDescription'),
+      input: { type: 'boolean' },
+      defaultValue: false,
+    },
+    {
       key: CONSOLE_SETTINGS.machineName,
       section: GENERAL_SECTION,
       label: bothOf(consoleSettingsCopy, 'machineName'),

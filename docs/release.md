@@ -20,14 +20,14 @@
 
 - `vX.Y.Z`，tag 和 `desktop/package.json` 的 `version` 一致；CI 打包时传 `--version vX.Y.Z`，脚本去掉前缀 `v`
 - 只发正式版：草稿、预发布不在 `releases/latest` 里，装好的程序查不到
-- 从 main 装到自己电脑的用 `X.Y.Z-main.<UTC 年月日时分>.g<提交号>`，`X.Y.Z` 是公开最新版的下一个补丁号。它比公开最新版新、比下一个正式版旧，正式版发布后程序照常发现它；前后两次从 main 打的按时间排先后
+- 从 main 装到自己电脑的用 `X.Y.Z-main.<UTC 年月日时分>.g<提交号>`，`X.Y.Z` 是公开最新版的下一个补丁号。构建脚本仍核验公开清单来确定版本号，装好的自用版不查公开更新。前后两次从 main 打的按时间排先后
 
 ## 装到自己的电脑
 
-负责人的电脑装发布版桌面程序（`decisions/0057`）。每个改动验证并合入 main 后，由合入的工作者直接装到负责人的每台电脑，不等另外安排。只改文档、测试等不进安装包的内容不用装。在仓库根运行：
+负责人的 Linux 和 Mac 各自从源码构建带 Remotion 的自用桌面包，Claude 仍限 API key 或云厂商（[决策 0071](decisions/0071-main-desktop.md)）。只供本人使用，不发布、不放进试用包。每个改动验证并合入 main 后，由合入的工作者直接装到负责人的每台电脑，不等另外安排。只改文档、测试等不进安装包的内容不用装。在仓库根运行：
 
 ```sh
-pnpm install:main --mac <Mac 的 SSH 主机名>
+pnpm install:main --mac <Mac 的 SSH 主机名> --wait
 ```
 
 - 打的是本地 main 已提交的内容（`--ref` 换别的提交），工作区里没提交的不算。两台同时各打各的包，都打好才依次安装，任一台失败就暂停后面的安装。不给 `--mac` 就只装本机；`--build-only` 只打包不装
@@ -35,7 +35,12 @@ pnpm install:main --mac <Mac 的 SSH 主机名>
 - 同时有几个改动要装就排队，一次装完再装下一个。后装的要包含先合入的：从最新的本地 main 装，不用 `--ref` 指更早的提交。几个改动挨着合入时，最后一个装一次就够
 - 装之前看各台有没有没用完的连接码、刚开始的登录或配对，有就等它用掉或过期：重启会打断它们
 - 装完核对在跑的版本，没过就报错，把上一个能用的程序留在旁边的 `.previous`，不自动换回：新版可能已经改过库。原来开着窗口的会重新打开，`--open` 一律打开。数据、连接、登录、自启都不动
-- Linux 装在 `~/Applications/dfs-console.AppImage`，带应用菜单项和 `~/.local/bin/dfs-console`，文件名不带版本，自动更新在原处换，自启项和菜单一直有效。选 AppImage 是因为下一个正式版能自己下载安装，也不用 sudo；要 libfuse2。Mac 装在 `/Applications/dfs-console.app`，显示为 DFS Console，正式版发布后照发布版的规矩提醒去下载
+- Linux 装在 `~/Applications/dfs-console.AppImage`，带应用菜单项和 `~/.local/bin/dfs-console`，文件名不带版本，需要 libfuse2。Mac 装在 `/Applications/dfs-console.app`，显示为 DFS Console。两台后续都用上述命令更新。切换时停服务后先持有安装锁再退出旧外壳，防止其抢装公开更新。保留更新设置。手动改装公开版将无法新建或剪辑 Remotion 工程，工程文件仍保留，重新从 main 安装即可继续使用
+- Mac 日常更新保留 `/Applications/dfs-console.app` 目录本身。程序坞的书签记录目录的文件编号，同路径整包改名仍会改变编号。安装器先核验暂存包签名，将它移到 `.previous`，用 `renamex_np(RENAME_SWAP)` 一次交换两包的 `Contents`，再核验安装位置的签名。原程序这时在 `.previous` 里，待运行版本和数据库核验通过才删除。正式版下载 dmg 后手工覆盖不经过这个流程
+- Mac 安装器在停服务前，按单实例锁里的进程号核对应用标识、安装路径和窗口进程是否已启动完成。只请求停止核对前的服务实例。拿到安装锁后重新核对窗口，再通过 [NSRunningApplication.terminate](https://developer.apple.com/documentation/appkit/nsrunningapplication/terminate%28%29) 请求正常退出。包内 `--quit` 会短暂启动第二个外壳，程序坞也能收到它的就绪通知，安装器不走这个入口。
+- 核对失败、退出请求遭拒或原进程和锁未在限时内退出时，安装器不强退、不换包。若此时服务已停，旧窗口会显示断开。安装器无法确认服务是否由用户主动停止，不自动重启。等安装命令结束，确认仍是旧包且没有待恢复的换版后，可从程序坞或托盘重新打开，或只用包内命令 `start` 起服务。
+- Mac 自动恢复由系统自带的 `osascript` 调用 [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/activates)，关闭激活和加入[最近项目菜单](https://developer.apple.com/documentation/appkit/nsworkspace/openconfiguration/addstorecentitems)，只请求启动指定位置的应用一次。窗口首次显示不拿焦点。启动报错或超时仍保留旧包，先核对进程与日志，不重发启动请求。`--open` 沿用原来的打开方式。只有服务时用包内 `start`，原先都没开时核验后再 `stop`。后台服务不继承打包用的临时目录。
+- Mac 的最近项目菜单和程序坞分开核对。安装前、退出后、重开后和至少 75 秒后复查程序坞的固定项和最近使用的应用。逐项核对 GUID 和书签指向的文件编号，同一有效目录也可能对应多个图标。安装器不改已有记录，旧的重复项可等系统自然替换，或只把最近使用区域里多余的图标拖出程序坞，看到“移除”再松开
 - 打包日志在每台的 `~/.cache/dfs-console-build/`。Mac 上要有 Node 24 以上和 pnpm（Homebrew 的即可）
 - 不签清单、不上传，也不动公开发布和自用通道
 

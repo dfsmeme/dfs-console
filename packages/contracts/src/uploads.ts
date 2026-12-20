@@ -44,7 +44,7 @@ const ThreadTarget = z.object({
 })
 
 export const UploadTarget = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('library'), projectId: ProjectRef }),
+  z.object({ kind: z.literal('library'), projectId: ProjectRef, availableOnly: z.boolean().optional() }),
   z.object({ kind: z.literal('pick'), projectId: ProjectRef, requestId: z.string().min(1).max(100) }),
   ThreadTarget,
 ])

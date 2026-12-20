@@ -1,5 +1,6 @@
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
 import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
+import { allFavorite } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
 import { useCopy } from '@dfs/ui/lib/language'
 import type { Picked } from '@dfs/ui/lib/multi-select'
@@ -27,7 +28,6 @@ import { organizeCopy } from '../copy/library/organize'
 import { copyAsNew, copyLook, itemCard, openItem } from './item-actions'
 import { COLLECTION_MENU_ATTR } from './library-nav'
 import type { ShelfItem } from './shelf'
-import { allFavorite } from './use-organize'
 
 type Menu = ReturnType<typeof useContextMenu>
 

@@ -20,7 +20,8 @@ import { useCopy } from '../lib/language'
 export function OnboardingDialog() {
   const copy = useCopy(onboardingDialogCopy)
 
-  const { report, checking, recheck } = useOnboarding()
+  const setup = useOnboarding()
+  const { report, checking, recheck } = setup
   const home = useCachedProjectList()?.home ?? null
   const [open, setOpen] = useState(false)
   const start = useRef<HTMLButtonElement>(null)
@@ -36,14 +37,19 @@ export function OnboardingDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
-      <DialogPopup className="sm:max-w-lg" initialFocus={start} data-onboarding-dialog>
+      <DialogPopup className="sm:max-w-xl" initialFocus={start} data-onboarding-dialog>
         <DialogHeader>
           <DialogTitle>{copy.welcome}</DialogTitle>
           <DialogDescription>{report ? onboardingSummary(report.items) : copy.checking}</DialogDescription>
         </DialogHeader>
         <DialogPanel className="divide-y">
+          {setup.error ? (
+            <p role="alert" className="text-destructive-foreground text-sm">
+              {setup.error}
+            </p>
+          ) : null}
           {report?.items.map((item) => (
-            <OnboardingItemRow key={item.id} item={item} className="px-0" onManage={close} />
+            <OnboardingItemRow key={item.id} setup={setup} item={item} className="px-0" onManage={close} />
           ))}
           {report ? <ProjectsDirRow report={report} home={home} className="px-0" /> : null}
         </DialogPanel>

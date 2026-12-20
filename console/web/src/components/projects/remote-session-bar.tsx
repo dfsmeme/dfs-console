@@ -1,23 +1,22 @@
-import { Badge } from '@dfs/ui/components/ui/badge'
 import { useEffect, useState } from 'react'
 import { remoteSessionProblem, useProjectSendGrant } from '@/lib/projects'
 import { useRemote } from '@/lib/remote'
 import { remoteMachineName } from '@/lib/remote-project-label'
 import { type RemoteProjectRef, remoteProjectId, type ThreadSummary } from '../../../../shared/api'
-import { remoteProjectsCopy } from '../../copy/components/projects/remote-projects'
 import { remoteSessionBarCopy } from '../../copy/components/projects/remote-session-bar'
 import { useCopy } from '../../lib/language'
+import { RemoteStatus } from './remote-status'
 
 function Machine({ label, name, fingerprint }: { label: string; name?: string; fingerprint?: string }) {
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-x-1.5 @max-[17rem]:grid @max-[17rem]:grid-cols-[auto_minmax(0,1fr)]">
       <span className="shrink-0">{label}</span>
       {name ? (
         <bdi className="max-w-44 truncate text-foreground" title={name}>
           {name}
         </bdi>
       ) : null}
-      {fingerprint ? <span className="shrink-0 font-mono text-foreground">{fingerprint}</span> : null}
+      {fingerprint ? <span className="col-span-2 shrink-0 font-mono text-foreground">{fingerprint}</span> : null}
     </span>
   )
 }
@@ -41,7 +40,6 @@ interface Props {
 
 export function RemoteSessionBar({ projectId, remote, threadId, threads }: Props) {
   const copy = useCopy(remoteSessionBarCopy)
-  const projects = useCopy(remoteProjectsCopy)
   const { view, error } = useRemote()
   const grant = useProjectSendGrant(projectId, threadId)
   const thread = threads?.find((item) => item.id === threadId)
@@ -59,14 +57,10 @@ export function RemoteSessionBar({ projectId, remote, threadId, threads }: Props
     return remoteSessionProblem(remote, grant) ?? remoteSessionProblem(row, grant) ?? 'online'
   }
   const status = sessionStatus()
-  const labels = { ...projects.status, history: copy.history, unavailable: copy.unavailable }
-  const scopes =
-    status === 'online' && row
-      ? remote.scopes.filter((scope) => row.scopes.includes(scope) && (!row.limited || scope === 'read'))
-      : []
+  const scopes = status === 'online' && row ? remote.scopes.filter((scope) => row.scopes.includes(scope)) : []
   return (
     <div
-      className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b bg-muted/60 px-4 py-1.5 text-muted-foreground text-xs"
+      className="@container flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b bg-muted/60 px-4 py-1.5 text-muted-foreground text-xs"
       data-remote-session-bar
     >
       <Machine label={copy.agent} name={view?.identity.name} fingerprint={view?.identity.fingerprint} />
@@ -75,12 +69,9 @@ export function RemoteSessionBar({ projectId, remote, threadId, threads }: Props
         name={row?.peerName ?? remoteMachineName(remote)}
         fingerprint={remote.fingerprint}
       />
-      <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
-        {scopes.length ? (
-          <span className="text-foreground">{scopes.map((scope) => projects.scopeNames[scope]).join(' · ')}</span>
-        ) : null}
-        {status ? <Badge variant={status === 'online' ? 'success' : 'warning'}>{labels[status]}</Badge> : null}
-      </span>
+      <div role="status" className="ms-auto min-w-0">
+        {status ? <RemoteStatus view={view} project={row} status={status} scopes={scopes} /> : null}
+      </div>
     </div>
   )
 }

@@ -61,6 +61,7 @@ import {
 } from '../shared/api.ts'
 import { firstSentence } from '../shared/first-sentence.ts'
 import { threadGoneMessage } from '../shared/thread-actions.ts'
+import { type CodexLocalLogin, visibleProviders } from './agents/codex-local.ts'
 import type { ProviderRegistry } from './agents/registry.ts'
 import { browseDirectory, browsePlaces, checkDirectory, expandedStart, makeDirectory } from './browse.ts'
 import type { Climbs } from './climbs/climbs.ts'
@@ -69,6 +70,7 @@ import { type CodexAuthRoutesDeps, codexAuthRoutes } from './codex-auth-routes.t
 import type { Connections } from './connections.ts'
 import { claimLanguage } from './console-settings.ts'
 import { forwardedProto, sessionCookie } from './cookies.ts'
+import { codexCopy } from './copy/agents/codex.ts'
 import { appCopy } from './copy/app.ts'
 import { browseCopy } from './copy/browse.ts'
 import { conversationsCopy } from './copy/threads/conversations.ts'
@@ -84,7 +86,7 @@ import { type LocalService, mountLocalServiceRoutes } from './local-service.ts'
 import { isMediaHash, type MediaStore } from './media.ts'
 import { isLoopbackHost, type NativePicker } from './native-picker.ts'
 import type { Onboarding } from './onboarding.ts'
-import { type Orchestrator, OrchestratorError } from './orchestrator/orchestrator.ts'
+import { AwaitingResultError, type Orchestrator, OrchestratorError } from './orchestrator/orchestrator.ts'
 import { type ConsumeFailure, consumePairingCode, issuePairingCode } from './pairing-codes.ts'
 import { pairingOffer } from './pairing-links.ts'
 import { HOST_PLATFORM } from './paths.ts'
@@ -125,8 +127,9 @@ export interface AppDeps {
   nativePicker?: Pick<NativePicker, 'pick'> | null
   deletion?: Pick<ProjectDeletion, 'preview' | 'delete' | 'retry'>
   climbs?: Climbs
-  orchestrator?: Pick<Orchestrator, 'handOff'>
+  orchestrator?: Pick<Orchestrator, 'handOff' | 'checkSubtask' | 'continueSubtask'>
   codexAuth?: CodexAuthRoutesDeps
+  codexLocal?: CodexLocalLogin
   reachability?: () => Reachability
   onboarding?: Pick<Onboarding, 'report' | 'markSeen'>
   updates?: UpdatesBridge | null
@@ -203,13 +206,29 @@ const CreateThreadBody = z
     permissionMode: z.enum(PERMISSION_MODES),
     ...TraitFields,
     ...MessageFields,
+    codexLocal: z.boolean().optional(),
     remember: z.boolean().optional(),
   })
   .refine(hasContent)
   .refine(withinImageLimit)
+const SubtaskTarget = z.strictObject({
+  threadId: z.string().min(1).max(100),
+  taskId: z.string().min(1).max(100),
+  seq: z.int().positive(),
+  finishedAt: z.int().nonnegative(),
+  provider: z.enum(PROVIDER_IDS),
+  model: ModelId,
+  permissionMode: z.enum(PERMISSION_MODES),
+})
+const ContinueSubtaskBody = z.union([
+  SubtaskTarget.extend({ checkOnly: z.literal(true) }),
+  SubtaskTarget.extend({ text: z.string().trim().min(1).max(COMPOSE_TEXT_LIMIT) }),
+])
+
 const SendMessageBody = z
   .object({
     ...MessageFields,
+    codexLocal: z.boolean().optional(),
     steer: z.boolean().optional(),
     recovery: z.object({ turnId: z.string().min(1), intent: z.enum(['continue', 'message']) }).optional(),
   })
@@ -232,6 +251,7 @@ const StopThreadBody = z.strictObject({
   seq: z.int().positive(),
   waiting: z.boolean(),
 })
+const PredictionBody = StopThreadBody.pick({ turnId: true })
 const DeleteThreadBody = z.object({ confirmed: z.boolean().optional() })
 const DefaultsBody = z.object({
   provider: z.enum(PROVIDER_IDS),
@@ -288,6 +308,7 @@ export function createApp({
   climbs,
   orchestrator,
   codexAuth,
+  codexLocal,
   reachability,
   onboarding,
   updates = null,
@@ -431,7 +452,11 @@ export function createApp({
   })
 
   app.get('/settings', (c) =>
-    c.json({ ...settings.snapshot(), canManageLocalService: c.env?.onHost === true && localService !== null }),
+    c.json({
+      ...settings.snapshot(),
+      ...(codexLocal ? { canSelectCodexLocal: c.env?.onHost === true } : {}),
+      canManageLocalService: c.env?.onHost === true && localService !== null,
+    }),
   )
 
   const instructionsView = (language: string | undefined) =>
@@ -455,10 +480,15 @@ export function createApp({
   })
 
   const isProviderSwitch = (key: string) => PROVIDER_IDS.some((id) => providerSettingKey(id, 'enabled') === key)
+  const localRuntime = new Set(
+    ['binaryPath', 'homePath', 'launchArgs', 'environment'].map((name) => `providers.codex.${name}`),
+  )
   app.post('/settings/:key', async (c) => {
     const body = SettingBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
     const key = c.req.param('key')
+    if (codexLocal && !c.env?.onHost && localRuntime.has(key))
+      return c.json({ error: copyOf(codexCopy).localOnly }, 403)
     if (isProviderSwitch(key) && (typeof settings.get(key) !== 'boolean' || typeof body.data.value !== 'boolean')) {
       return c.json({ error: copyOf(appCopy).providerChanged }, 409)
     }
@@ -478,6 +508,8 @@ export function createApp({
 
   app.post('/settings/:key/reset', (c) => {
     const key = c.req.param('key')
+    if (codexLocal && !c.env?.onHost && localRuntime.has(key))
+      return c.json({ error: copyOf(codexCopy).localOnly }, 403)
     if (isProviderSwitch(key)) return c.json({ error: copyOf(appCopy).providerChanged }, 409)
     return c.json({ ok: true, setting: settings.reset(key) } satisfies SettingResponse)
   })
@@ -731,7 +763,10 @@ export function createApp({
   app.get('/providers', async (c) => {
     const refresh = c.req.query('refresh') === '1'
     const providers = refresh ? await registry.refresh({ refresh }) : await registry.list()
-    return c.json({ providers, defaults: conversations.defaults() } satisfies ProvidersResponse)
+    return c.json({
+      providers: visibleProviders(providers, c.env?.onHost),
+      defaults: conversations.defaults(),
+    } satisfies ProvidersResponse)
   })
 
   app.post('/providers/:id/:action{add|remove}', async (c) => {
@@ -759,6 +794,34 @@ export function createApp({
   })
 
   if (codexAuth) codexAuthRoutes(app, codexAuth)
+  if (codexLocal)
+    app.post('/providers/codex/local-login', async (c) => {
+      if (!c.env?.onHost) return c.json({ error: copyOf(codexCopy).localOnly }, 403)
+      const parsed = z.object({ selected: z.boolean() }).safeParse(await readBody(c))
+      if (!parsed.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+      codexLocal.select(parsed.data.selected)
+      registry.changed('codex')
+      return c.json({ ok: true })
+    })
+
+  function checkLocalAccess(onHost: boolean | undefined, id: string | undefined | null) {
+    if (!onHost && id && conversations.store.get(id)?.codexLocalOnly)
+      throw new ThreadError(409, copyOf(codexCopy).localOnly)
+  }
+
+  function source(
+    onHost: boolean | undefined,
+    requested: boolean | undefined,
+    provider: string,
+    project: string,
+    threadId?: string,
+  ) {
+    const eligible = provider === 'codex' && !isRemoteProject(project) && !!codexLocal && !!onHost
+    const running = threadId && conversations.currentTurn(threadId)
+    const expected = eligible && !!(running ? conversations.store.get(threadId)?.codexLocal : codexLocal?.selected)
+    if (expected !== !!requested) throw new ThreadError(409, copyOf(codexCopy).localStale)
+    return eligible ? expected : undefined
+  }
 
   app.post('/providers/:id/update', async (c) => {
     const id = c.req.param('id')
@@ -784,6 +847,7 @@ export function createApp({
   app.post('/threads/:id/stop', async (c) => {
     const id = c.req.param('id')
     conversations.checkAccess(conversations.get(id))
+    checkLocalAccess(c.env?.onHost, id)
     if ((await c.req.arrayBuffer()).byteLength === 0) {
       const current = conversations.get(id)
       if (conversations.checkAccess(current) === 'history' && !conversations.summary(current).stopTarget)
@@ -802,7 +866,15 @@ export function createApp({
   app.use('/threads/:id/*', async (c, next) => {
     const thread = conversations.store.get(c.req.param('id'))
     if (thread) conversations.checkAccess(thread, true)
+    if (c.req.method === 'POST' && !c.req.path.endsWith('/seen')) checkLocalAccess(c.env?.onHost, thread?.id)
     await next()
+  })
+
+  app.post('/threads/:id/prediction', async (c) => {
+    const body = PredictionBody.safeParse(await readBody(c))
+    const id = c.req.param('id')
+    if (!body.success || delegatedSession(id)) return c.json({ text: null })
+    return c.json({ text: await conversations.prediction(id, body.data.turnId) })
   })
 
   const withKnownSources = <T extends MessageFieldsBody>(body: T): T =>
@@ -818,6 +890,7 @@ export function createApp({
   app.post('/projects/:id/threads', async (c) => {
     const body = CreateThreadBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).needMessage }, 400)
+    source(c.env?.onHost, body.data.codexLocal, body.data.provider, c.req.param('id'))
     return c.json(await conversations.create(c.req.param('id'), withKnownSources(body.data)))
   })
 
@@ -826,6 +899,7 @@ export function createApp({
     const body = HandOffBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ ok: false, error: copyOf(appCopy).handOffEmpty } satisfies HandOffResponse, 400)
     const { parentId, projectId, title, text, stoppedNote, audience } = body.data
+    checkLocalAccess(c.env?.onHost, parentId)
     if (delegatedSession(parentId) || delegatedProject(projectId)) throw unavailable()
     try {
       const opened = await orchestrator.handOff({
@@ -843,12 +917,43 @@ export function createApp({
     }
   })
 
+  app.post('/threads/:id/continue-subtask', async (c) => {
+    const body = ContinueSubtaskBody.safeParse(await readBody(c))
+    if (!body.success) return c.json({ error: copyOf(appCopy).needMessage }, 400)
+    checkLocalAccess(c.env?.onHost, body.data.threadId)
+    if (!orchestrator || delegatedSession(body.data.threadId)) throw unavailable()
+    try {
+      if ('checkOnly' in body.data) {
+        const { checkOnly, ...target } = body.data
+        orchestrator.checkSubtask(c.req.param('id'), target)
+        return c.json({ ok: true })
+      }
+      return c.json(await orchestrator.continueSubtask(c.req.param('id'), body.data))
+    } catch (error) {
+      if ('checkOnly' in body.data && error instanceof AwaitingResultError)
+        return c.json({ ok: false, waiting: true, error: error.message })
+      if (error instanceof OrchestratorError) return c.json({ error: error.message }, 409)
+      throw error
+    }
+  })
+
   app.post('/threads/:id/messages', async (c) => {
     const body = SendMessageBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).emptyMessage }, 400)
-    const { steer, recovery, ...message } = body.data
+    const { steer, recovery, codexLocal: requested, ...message } = body.data
+    const thread = conversations.get(c.req.param('id'))
+    checkLocalAccess(c.env?.onHost, thread.id)
+    const local = source(c.env?.onHost, requested, thread.provider, thread.projectId, thread.id)
     try {
-      const sent = await conversations.send(c.req.param('id'), withKnownSources(message), { steer, recovery })
+      const sent = await conversations.send(c.req.param('id'), withKnownSources(message), {
+        steer,
+        recovery,
+        codexLocal: local,
+        verifySource: () => {
+          checkLocalAccess(c.env?.onHost, thread.id)
+          source(c.env?.onHost, requested, thread.provider, thread.projectId, thread.id)
+        },
+      })
       return c.json(sent satisfies SendMessageResponse)
     } catch (error) {
       if (error instanceof RecoveryBlocked) return c.json({ needsInput: error.message } satisfies SendMessageResponse)
@@ -927,6 +1032,7 @@ export function createApp({
     if (!body.success) return c.json({ error: copyOf(appCopy).badDecision }, 400)
     const threadId = conversations.approvalThread(c.req.param('id'))
     if (delegatedSession(threadId)) throw unavailable()
+    checkLocalAccess(c.env?.onHost, threadId)
     if (threadId) conversations.checkAccess(conversations.get(threadId), true)
     conversations.respond(c.req.param('id'), {
       decision: body.data.decision,

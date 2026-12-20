@@ -43,7 +43,22 @@ export interface AgentSink {
   approval(itemId: string | null, request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalAnswer>
   providerSession(sessionId: string): void
   providerModel?(sessionId: string, model: string): void
-  turnEnded(outcome: TurnOutcome): void
+  turnEnded(outcome: TurnOutcome, requestId?: string): void
+}
+
+export async function requestApproval(
+  sink: AgentSink,
+  aborts: Set<AbortController>,
+  itemId: string | null,
+  request: ApprovalRequest,
+) {
+  const abort = new AbortController()
+  aborts.add(abort)
+  try {
+    return await sink.approval(itemId, request, abort.signal)
+  } finally {
+    aborts.delete(abort)
+  }
 }
 
 export interface AgentImage {
@@ -53,6 +68,7 @@ export interface AgentImage {
 }
 
 export interface TurnRequest {
+  promptSuggestions?: boolean
   beforeSend?: () => void
   onAccepted?: () => void
   freshThread?: boolean
@@ -74,9 +90,11 @@ export interface SteerRequest {
   images: AgentImage[]
 }
 
-export type SteerOutcome = 'delivered' | 'missed'
+export type SteerOutcome = 'delivered' | 'missed' | 'unknown'
 
 export interface AgentSession {
+  predictionCurrent?(turnId: string): boolean
+  predict?(turnId: string, current: () => boolean): Promise<string | null>
   readonly retryingInput?: boolean
   startTurn(request: TurnRequest): Promise<void>
   steer(request: SteerRequest): Promise<SteerOutcome>
@@ -94,6 +112,7 @@ export interface RemoteCodexPlace {
 }
 
 export interface SessionContext {
+  codexLocalOnly?: boolean
   threadId: string
   cwd: string
   providerSessionId: string | null
@@ -113,6 +132,8 @@ export interface SessionContext {
 export interface AgentProvider {
   readonly id: ProviderId
   readonly codexTestLogin?: boolean
+  readonly localCodex?: AgentProvider
+  readonly localSelected?: boolean
   status(options?: { refresh?: boolean }): Promise<ProviderStatus>
   invalidate(): void
   config(): SessionConfig

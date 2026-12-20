@@ -1,17 +1,20 @@
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import type { EngineProject, StoreRenderRequest, StoreRenderResponse } from '@dfs/contracts'
+import { type EngineProject, ProjectId, type StoreRenderRequest, type StoreRenderResponse } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ENGINE_DEFAULTS,
@@ -20,7 +23,7 @@ import {
   type StartRenderRequest,
 } from '../../shared/renders.ts'
 import type { RunnerJob } from './job.ts'
-import { BUSY, RenderManager, type RenderManagerOptions } from './manager.ts'
+import { BUSY, RenderManager, type RenderManagerOptions, RUNNER_FILE } from './manager.ts'
 import { isAlive, spawnRender } from './process.ts'
 
 const FAKE_RUNNER = `
@@ -115,15 +118,6 @@ function makeManager(mode = 'ok', extra: Partial<RenderManagerOptions> = {}) {
       truePeak: -1.6,
     }),
     revision: async () => ({ commit: 'c1', dirty: false, fingerprint: 'v4:f1' }),
-    target: (project) => ({
-      ...project,
-      outDir: `${project.dir}/out`,
-      canChangeFps: project.engine === 'hyperframes',
-      runner: 'fake',
-      network: null,
-      problem: null,
-    }),
-    hyperframesSize: () => ({ id: 'index.html', width: 1080, height: 1920, fps: 30, durationInFrames: 300 }),
     freeBytes: async () => 100 * 1024 ** 3,
     env: { ...process.env, FAKE_MODE: mode, PATH: `${path.join(root, 'bin')}:${process.env.PATH}` },
     runner: [process.execPath, runnerFile],
@@ -155,7 +149,7 @@ function lastJob() {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), 'dfs-renders-'))
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), 'dfs-renders-')))
   repoDir = path.join(root, '003_demo')
   remotionDir = path.join(repoDir, 'remotion')
   hyperframesDir = path.join(repoDir, 'hf')
@@ -234,7 +228,6 @@ describe('RenderManager', () => {
       composition: 'Main',
       settings: { ...settings, fps: null },
       remotion: { entryFile: path.join(remotionDir, 'src', 'index.ts') },
-      hyperframes: null,
     })
     expect(job.engineOutput).toBe(path.join(job.workDir, 'engine.mp4'))
     await until(() => manager.state().records[0]?.store.state === 'stored')
@@ -272,13 +265,25 @@ describe('RenderManager', () => {
 
   it('runs HyperFrames through the version the project pins, with its own flags', async () => {
     project = HYPERFRAMES
-    const { manager } = makeManager()
+    write(
+      path.join(root, 'bin', 'npx'),
+      `#!/usr/bin/env node
+const fs = require('node:fs')
+const temp = process.env.TMPDIR
+const out = process.argv[process.argv.indexOf('--output') + 1]
+if (process.platform === 'linux' && Buffer.byteLength(temp + '/com.google.Chrome.XXXXXX/SingletonSocket') > 107) process.exit(1)
+fs.mkdirSync(require('node:path').dirname(out), {recursive:true})
+fs.writeFileSync(out,fs.realpathSync(temp))
+`,
+    )
+    const { manager } = makeManager('ok', { runner: [process.execPath, RUNNER_FILE] })
     const settings: RenderSettings = { resolution: 2160, fps: 60, quality: 'draft', loudness: null }
     const started = await manager.start(request('demo_r1', { ...HYPERFRAMES, composition: 'x', settings }), 'agent')
     expect(started).toMatchObject({ ok: true, job: { engine: 'hyperframes', dir: 'hf', composition: 'index.html' } })
     const job = lastJob()
-    const part = path.join(hyperframesDir, 'out', '.demo_r1.part.mp4')
+    const part = path.join(hyperframesDir, 'out', `.${path.basename(job.workDir)}.part.mp4`)
     expect(job.engineOutput).toBe(part)
+    if (job.engine !== 'hyperframes') throw new Error(job.engine)
     expect(job.hyperframes).toEqual({
       command: [path.join(root, 'bin', 'npx'), '--yes', 'hyperframes@0.10.4'],
       args: [
@@ -297,7 +302,7 @@ describe('RenderManager', () => {
       ],
     })
     await until(() => manager.state().records[0]?.store.state === 'stored')
-    expect(existsSync(path.join(hyperframesDir, 'out', 'demo_r1.mp4'))).toBe(true)
+    expect(readFileSync(path.join(hyperframesDir, 'out', 'demo_r1.mp4'), 'utf8')).toBe(path.join(job.workDir, 'tmp'))
     expect(stored[0]).toMatchObject({ composition: 'hf/index.html' })
   })
 
@@ -360,10 +365,11 @@ describe('RenderManager', () => {
     const job = lastJob()
     const snapshot = job.engineDir
     expect(snapshot.startsWith(path.join(cacheDir, 'renders'))).toBe(true)
-    expect(job.hyperframes?.command[1]).toBe(bin)
+    if (job.engine !== 'hyperframes') throw new Error(job.engine)
+    expect(job.hyperframes.command[1]).toBe(bin)
     expect(job.notes.join('\n')).toContain(bin)
     expect(job.notes.join('\n')).toContain('/opt/chrome')
-    expect(job.hyperframes?.args.slice(0, 2)).toEqual(['render', snapshot])
+    expect(job.hyperframes.args.slice(0, 2)).toEqual(['render', snapshot])
     expect(readdirSync(snapshot).sort()).toEqual([
       'assets',
       'hyperframes.json',
@@ -394,23 +400,29 @@ describe('RenderManager', () => {
       error: expect.stringContaining('不是 gone'),
     })
     expect(manager.state().records).toEqual([])
+    const switched = makeManager('ok', {
+      revision: async () => {
+        project = REMOTION
+        return { commit: null, dirty: false, fingerprint: null }
+      },
+    }).manager
+    await switched.load()
+    expect(await switched.start(request('demo_r1', HYPERFRAMES), 'owner')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('不是 hf'),
+    })
+    expect(switched.state().active).toBeNull()
+    expect(spawned).toEqual([])
   })
 
-  it('says what to do when the engine cannot run', async () => {
-    const { manager } = makeManager('ok', {
-      target: (project) => ({
-        ...project,
-        outDir: `${project.dir}/out`,
-        canChangeFps: false,
-        runner: null,
-        network: null,
-        problem: 'remotion 还没装依赖：在剪辑里打开这份工程点"安装依赖"',
-      }),
-    })
-    expect(await manager.start(request('demo_r1'), 'owner')).toEqual({
-      ok: false,
-      error: 'remotion 还没装依赖：在剪辑里打开这份工程点"安装依赖"',
-    })
+  it('出片前依赖被移走，更新目标说明并拒绝启动', async () => {
+    const { manager } = makeManager()
+    await manager.load()
+    rmSync(path.join(remotionDir, 'node_modules'), { recursive: true })
+    const result = await manager.start(request('demo_r1'), 'owner')
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/未安装依赖.*install/) })
+    expect(manager.state().targets[0]?.problem).toEqual(!result.ok && result.error)
+    expect(spawned).toEqual([])
   })
 
   it('reports the stage and frames while rendering and allows only one render', async () => {
@@ -476,18 +488,20 @@ describe('RenderManager', () => {
     await until(() => existsSync(path.join(workDir, 'pid')))
     const runnerPid = Number(readFileSync(path.join(workDir, 'pid'), 'utf8'))
     expect(existsSync(path.join(workDir, 'tmp', 'x'))).toBe(true)
-    write(path.join(remotionDir, 'out', '.demo_r1.part.mp4'), 'half')
+    const { part, out } = lastJob()
+    write(part, 'half')
+    write(out, 'another video')
     expect(await manager.cancel()).toEqual({ ok: true })
     const record = manager.state().records[0]
     expect(record).toMatchObject({ result: 'canceled', failure: null, store: { state: 'unavailable' } })
     expect(isAlive(runnerPid, null)).toBe(false)
     expect(existsSync(workDir)).toBe(false)
-    expect(existsSync(path.join(remotionDir, 'out', '.demo_r1.part.mp4'))).toBe(false)
-    expect(existsSync(path.join(remotionDir, 'out', 'demo_r1.mp4'))).toBe(false)
+    expect(existsSync(part)).toBe(false)
+    expect(readFileSync(out, 'utf8')).toBe('another video')
     for (const kind of ['exit', 'progress', 'jobs'])
       expect(readdirSync(path.join(dataDir, 'renders', kind))).toEqual([])
     expect(stored).toEqual([])
-    expect(manager.state().nextRound).toBe(1)
+    expect(manager.state().nextRound).toBe(2)
   })
 
   it('returns from cancel only after a wrap-up the poll already began has written the record', async () => {
@@ -631,15 +645,35 @@ describe('RenderManager', () => {
     expect(second.manager.state().records[0]).toMatchObject({ id, result: 'canceled' })
   })
 
-  it('recognises a render that ended while the editor was down', async () => {
-    const first = makeManager()
-    await first.manager.start(request('demo_r1'), 'owner')
-    first.manager.close()
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    const second = makeManager()
-    await second.manager.load()
-    await until(() => second.manager.state().records[0]?.store.state === 'stored')
-    expect(second.manager.state().records[0]).toMatchObject({ result: 'done', round: 1 })
+  it('同路径换项目后各自收尾，原项目回来仍能接管退出的任务', async () => {
+    const a = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
+    const b = 'prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'
+    const identify = (id: string) => write(path.join(repoDir, '.dfs/project.json'), JSON.stringify({ id }))
+    identify(a)
+    const first = makeManager('ok', { projectId: a }).manager
+    await first.start(request('demo_r1', { note: 'A' }), 'owner')
+    first.close()
+    const job = lastJob()
+    await until(() => readdirSync(path.join(dataDir, 'renders', 'exit')).some((name) => !name.endsWith('.tmp')))
+    renameSync(repoDir, path.join(root, 'original'))
+    identify(b)
+    cpSync(path.join(root, 'original', 'remotion'), remotionDir, { recursive: true })
+    write(job.out, 'B')
+    const other = makeManager('ok', { projectId: b }).manager
+    await other.load()
+    expect(other.state()).toMatchObject({ records: [], active: null })
+    expect(await other.start(request('demo_r2', { note: 'B' }), 'owner')).toMatchObject({ ok: true })
+    await until(() => !other.rendering && other.state().records[0]?.store.state === 'stored')
+    other.close()
+    expect(readFileSync(job.out, 'utf8')).toBe('B')
+    expect(existsSync(job.workDir)).toBe(true)
+    renameSync(repoDir, path.join(root, 'other'))
+    renameSync(path.join(root, 'original'), repoDir)
+    const second = makeManager('ok', { projectId: a }).manager
+    await second.load()
+    await until(() => !second.rendering && second.state().records[0]?.store.state === 'stored')
+    expect(second.state().records).toMatchObject([{ result: 'done', round: 1, note: 'A' }])
+    expect(stored.map((row) => row.note)).toEqual(['B', 'A'])
   })
 
   it('marks a render whose process vanished as failed', async () => {
@@ -667,8 +701,18 @@ describe('RenderManager', () => {
     storeAnswer = { ok: false, reason: 'full', error: '素材库的盘满了' }
     const { manager } = makeManager()
     await manager.start(request('demo_r1'), 'owner')
-    await until(() => manager.state().records[0]?.store.state === 'failed')
-    expect(manager.state().records[0]).toMatchObject({ outExists: true, store: { error: '素材库的盘满了' } })
+    await until(() => manager.state().records[0]?.store.state === 'failed' && !manager.rendering)
+    expect(existsSync(path.join(dataDir, 'renders', 'storing.json'))).toBe(false)
+    const record = manager.state().records[0]
+    if (!record) throw new Error('missing record')
+    expect(record).toMatchObject({ outExists: true, store: { error: '素材库的盘满了' } })
+    const file = path.join(repoDir, record.out)
+    renameSync(file, `${file}.saved`)
+    write(file, 'replacement')
+    expect(manager.outPath(record.id)).toBeNull()
+    expect(await manager.storeRecord(record.id)).toMatchObject({ ok: false })
+    expect(stored).toHaveLength(1)
+    renameSync(`${file}.saved`, file)
     storeAnswer = { ok: true, duplicate: false, asset: { id: 'ast_01ARYZ6S41TSV4RRFFQ69G5FAW' } as never }
     expect(await manager.storeRecord(manager.state().records[0]?.id as string)).toEqual({ ok: true })
     expect(manager.state().records[0]?.store).toMatchObject({
@@ -692,11 +736,42 @@ describe('RenderManager', () => {
     })
     await manager.start(request('demo_r1'), 'owner')
     await until(() => stored.length === 1)
+    expect(manager.rendering).toBe(true)
+    expect(existsSync(path.join(dataDir, 'renders', 'storing.json'))).toBe(true)
     const retry = manager.storeRecord(manager.state().records[0]?.id as string)
     release({ ok: false, reason: 'full', error: '素材库的盘满了' })
     expect(await retry).toEqual({ ok: true })
+    expect(manager.rendering).toBe(false)
+    expect(existsSync(path.join(dataDir, 'renders', 'storing.json'))).toBe(false)
     expect(stored).toHaveLength(2)
     expect(manager.state().records[0]?.store).toMatchObject({ state: 'stored' })
+  })
+
+  it('keeps the project busy until both rounds have finished storing and clears a stale marker on restart', async () => {
+    const releases: ((answer: StoreRenderResponse) => void)[] = []
+    const { manager } = makeManager('ok', {
+      library: { store: () => new Promise((resolve) => releases.push(resolve)) },
+    })
+    const marker = path.join(dataDir, 'renders', 'storing.json')
+    await manager.start(request('first'), 'owner')
+    await until(() => releases.length === 1)
+    await manager.start(request('second'), 'owner')
+    await until(() => releases.length === 2)
+    const last = readFileSync(marker, 'utf8')
+    releases[0]?.(storeAnswer)
+    expect(await manager.storeRecord(manager.state().records[1]?.id as string)).toEqual({ ok: true })
+    expect(readFileSync(marker, 'utf8')).toBe(last)
+    releases[1]?.(storeAnswer)
+    await until(() => !manager.rendering)
+    expect(existsSync(marker)).toBe(false)
+    manager.close()
+    writeFileSync(marker, last)
+    const next = makeManager()
+    await next.manager.load()
+    expect(next.manager.state().records.map((record) => record.store.state)).toEqual(['stored', 'stored'])
+    expect(next.manager.rendering).toBe(false)
+    expect(existsSync(marker)).toBe(false)
+    expect(stored).toHaveLength(0)
   })
 
   it('stores outputs left unstored when the editor stopped', async () => {
@@ -715,6 +790,59 @@ describe('RenderManager', () => {
     await second.manager.load()
     await until(() => second.manager.state().records[0]?.store.state === 'stored')
     expect(stored).toHaveLength(2)
+  })
+
+  it('旧记录按素材库的成片来源逐条核对，暂时查不到可重开，不能带上无标记的待入库记录', async () => {
+    const projectId = ProjectId.parse('prj_01ARYZ6S41TSV4RRFFQ69G5FAV')
+    write(path.join(repoDir, '.dfs/project.json'), JSON.stringify({ id: projectId }))
+    const origin = { projectId, round: 4, renderedAt: 10, note: 'draft', composition: 'remotion/Main' }
+    const row = {
+      ...REMOTION,
+      id: 'rnd_old',
+      revision: { commit: null, dirty: false, fingerprint: null },
+      round: 4,
+      result: 'done',
+      finishedAt: 10,
+      note: 'draft',
+      name: 'clip',
+      out: 'remotion/out/clip.mp4',
+      composition: 'Main',
+      settings: { ...ENGINE_DEFAULTS, quality: 'draft' },
+      store: { state: 'stored', assetId: 'ast_01ARYZ6S41TSV4RRFFQ69G5FAV' },
+    }
+    const file = path.join(dataDir, 'renders', 'records.json')
+    const original = JSON.stringify({
+      version: 1,
+      records: [
+        { ...row, id: 'rnd_missing', store: { state: 'stored', assetId: 'ast_01ARYZ6S41TSV4RRFFQ69G5FAX' } },
+        { ...row, id: 'rnd_other', round: 3 },
+        row,
+        { ...row, id: 'rnd_pending', store: { state: 'pending' } },
+      ],
+    })
+    write(file, original)
+    const offline = makeManager('ok', { projectId }).manager
+    await offline.load()
+    expect(offline.state().records).toEqual([])
+    offline.close()
+    const asked: string[] = []
+    const library = {
+      origins: async (id: string) => {
+        asked.push(id)
+        if (id !== row.store.assetId) throw new Error('素材详情读取失败')
+        return [{ ...origin, projectId: ProjectId.parse('prj_01BX5ZZKBKACTAV9WEVGEMMVRZ'), round: 3 }, origin]
+      },
+      store: async () => storeAnswer,
+    }
+    const manager = makeManager('ok', { projectId, library }).manager
+    await manager.load()
+    expect(asked.filter((id) => id === row.store.assetId)).toHaveLength(1)
+    expect(manager.state()).toMatchObject({
+      records: [{ id: 'rnd_old' }],
+      nextRound: 5,
+      settings: { quality: 'draft' },
+    })
+    expect(readFileSync(file, 'utf8')).toBe(original)
   })
 
   it('reads records written before engine projects and settings were recorded', async () => {
@@ -768,5 +896,9 @@ describe('RenderManager', () => {
     manager.noteSourceChange()
     await until(() => manager.state().lastDone?.changed === true)
     expect(new Set(asked)).toEqual(new Set(['hf']))
+    project = REMOTION
+    manager.noteEnginesChange()
+    expect(manager.state().lastDone).toBeNull()
+    expect(manager.state().records[0]?.dir).toBe('hf')
   })
 })

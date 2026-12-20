@@ -1,8 +1,8 @@
-import { mkdirSync, realpathSync, rmSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { frameWorkerCopy } from '../copy/frames/worker.ts'
+import { type Bundler, bundleProject, projectRemotion, type VideoConfig } from '../remotion-bundle.ts'
 import { bundleProblems, problemsFromMessage } from './bundle-problems.ts'
 import { type ProbeFrame, parseProbeLog, probeEnv } from './probe.ts'
 import type {
@@ -25,22 +25,8 @@ interface Browser {
   close(options: { silent: boolean }): Promise<void>
 }
 
-interface VideoConfig {
-  id: string
-  width: number
-  height: number
-  fps: number
-  durationInFrames: number
-}
-
 interface WebpackCompiler {
-  options: { cache?: unknown }
   hooks: { done: { tap(name: string, callback: (stats: { compilation: { errors: unknown[] } }) => void): void } }
-}
-
-interface WebpackConfig {
-  plugins?: unknown[]
-  entry?: unknown
 }
 
 interface BrowserLog {
@@ -56,19 +42,6 @@ interface CheckOptions {
   onBrowserLog: (log: BrowserLog) => void
   timeoutInMilliseconds: number
   logLevel: 'error'
-}
-
-interface Bundler {
-  bundle(options: {
-    entryPoint: string
-    outDir: string
-    publicDir: string
-    rootDir: string
-    enableCaching: boolean
-    symlinkPublicDir: boolean
-    onProgress: () => void
-    webpackOverride: (config: WebpackConfig) => WebpackConfig
-  }): Promise<string>
 }
 
 interface Renderer {
@@ -141,26 +114,17 @@ const BROWSER_CLOSE_MS = 5000
 const WATCHDOG_MARGIN_MS = 5000
 const BROWSER_GONE =
   /target closed|session closed|browser has disconnected|browser closed|protocol error|connection closed/i
-const MISSING_REMOTION = (): string => copyOf(frameWorkerCopy).noBundler
-
 const remotionDir = process.argv[2] ?? process.cwd()
 let remotion: Remotion | null = null
 let browser: Browser | null = null
 
 function loadRemotion(): Remotion {
-  if (remotion) return remotion
-  const anchors = [
-    path.join(remotionDir, 'node_modules', '@remotion', 'cli', 'package.json'),
-    path.join(remotionDir, 'package.json'),
-  ]
-  for (const anchor of anchors) {
-    try {
-      const load = createRequire(realpathSync(anchor))
-      remotion = { bundler: load('@remotion/bundler') as Bundler, renderer: load('@remotion/renderer') as Renderer }
-      return remotion
-    } catch {}
-  }
-  throw new Failure({ kind: 'dependencies', message: MISSING_REMOTION() })
+  remotion ??= projectRemotion(remotionDir, (load) => ({
+    bundler: load('@remotion/bundler') as Bundler,
+    renderer: load('@remotion/renderer') as Renderer,
+  }))
+  if (!remotion) throw new Failure({ kind: 'dependencies', message: copyOf(frameWorkerCopy).noBundler })
+  return remotion
 }
 
 function messageOf(error: unknown) {
@@ -215,19 +179,6 @@ async function ensureBrowser() {
   return browser
 }
 
-class WebpackCacheDirectory {
-  readonly dir: string
-
-  constructor(dir: string) {
-    this.dir = dir
-  }
-
-  apply(compiler: WebpackCompiler) {
-    const cache = compiler.options.cache
-    if (cache && typeof cache === 'object') (cache as { cacheDirectory?: string }).cacheDirectory = this.dir
-  }
-}
-
 class CaptureErrors {
   errors: unknown[] = []
 
@@ -238,33 +189,15 @@ class CaptureErrors {
   }
 }
 
-function withProbe(entry: unknown, probeFile: string | null) {
-  if (!probeFile) return entry
-  if (Array.isArray(entry)) return [probeFile, ...entry]
-  if (typeof entry === 'string') return [probeFile, entry]
-  return entry
-}
-
 async function bundle(request: BundleRequest) {
   const { bundler } = loadRemotion()
   rmSync(request.outDir, { recursive: true, force: true })
   mkdirSync(path.dirname(request.outDir), { recursive: true })
   const capture = new CaptureErrors()
-  const cacheDirectory = new WebpackCacheDirectory(request.webpackCacheDir)
   try {
-    await bundler.bundle({
-      entryPoint: request.entryFile,
-      outDir: request.outDir,
-      publicDir: request.publicDir,
-      rootDir: request.remotionDir,
-      enableCaching: true,
-      symlinkPublicDir: true,
-      onProgress: () => {},
-      webpackOverride: (config) => ({
-        ...config,
-        entry: withProbe(config.entry, request.probeFile),
-        plugins: [...(config.plugins ?? []), cacheDirectory, capture],
-      }),
+    await bundleProject(bundler, request.remotionDir, request.outDir, request, {
+      probeFile: request.probeFile,
+      captureErrors: capture,
     })
   } catch (error) {
     rmSync(request.outDir, { recursive: true, force: true })
@@ -272,8 +205,6 @@ async function bundle(request: BundleRequest) {
       ? bundleProblems(capture.errors, request.remotionDir)
       : problemsFromMessage(messageOf(error), request.remotionDir)
     throw new Failure({ kind: 'bundle', message: copyOf(frameWorkerCopy).bundleFailed, problems })
-  } finally {
-    process.chdir(remotionDir)
   }
   await closeBrowser()
   return { ok: true as const }

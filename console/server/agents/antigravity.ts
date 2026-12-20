@@ -11,6 +11,7 @@ import {
   type ThreadItem,
 } from '../../shared/api.ts'
 import { antigravityCopy } from '../copy/agents/antigravity.ts'
+import { type Deferred, deferred } from '../deferred.ts'
 import {
   AGY_MIN_VERSION,
   AGY_SERVICE,
@@ -65,6 +66,7 @@ import {
   type AgentProvider,
   type AgentSession,
   type ApprovalAnswer,
+  requestApproval,
   type SessionContext,
   type SteerOutcome,
   type SteerRequest,
@@ -204,15 +206,17 @@ interface AgyTurn {
   items: Map<string, ThreadItem>
   aborts: Set<AbortController>
   interrupted: boolean
-  started: Promise<void>
-  resolveStarted: () => void
-  done: Promise<void>
-  resolveDone: () => void
+  started: Deferred
+  done: Deferred
 }
 
 function toolItemId(turn: AgyTurn, update: Fields) {
   const id = text(update.toolCallId)
   return id ? `${turn.id}:tool:${id}` : null
+}
+
+function declineRequest(method: string) {
+  return method === AGY_ELICITATION_METHOD ? { action: 'decline' } : { outcome: { outcome: 'cancelled' } }
 }
 
 export class AntigravitySession implements AgentSession {
@@ -262,14 +266,6 @@ export class AntigravitySession implements AgentSession {
     if (this.#turn) throw new Error(copyOf(antigravityCopy).turnRunning)
     this.#model = request.model
     this.#mode = request.permissionMode
-    let resolveDone = () => {}
-    const done = new Promise<void>((resolve) => {
-      resolveDone = resolve
-    })
-    let resolveStarted = () => {}
-    const started = new Promise<void>((resolve) => {
-      resolveStarted = resolve
-    })
     const turn: AgyTurn = {
       id: request.turnId,
       effort: request.traits?.effort ?? null,
@@ -281,10 +277,8 @@ export class AntigravitySession implements AgentSession {
       items: new Map(),
       aborts: new Set(),
       interrupted: false,
-      started,
-      resolveStarted,
-      done,
-      resolveDone,
+      started: deferred(),
+      done: deferred(),
     }
     this.#turn = turn
     try {
@@ -317,8 +311,8 @@ export class AntigravitySession implements AgentSession {
     } catch (error) {
       if (this.#turn === turn) this.#turn = null
       this.#provider.sweep()
-      turn.resolveStarted()
-      turn.resolveDone()
+      turn.started.resolve()
+      turn.done.resolve()
       if (agyNeedsLogin(error)) this.#provider.signedOut(this.#conn)
       throw agyNeedsLogin(error) ? new Error(AGY_LOGIN_HINT()) : error
     }
@@ -334,7 +328,7 @@ export class AntigravitySession implements AgentSession {
     }
     const token = ++turn.prompts
     turn.prompted = true
-    turn.resolveStarted()
+    turn.started.resolve()
     conn.rpc.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt }).then(
       (result) => {
         if (turn.prompts !== token) {
@@ -364,7 +358,7 @@ export class AntigravitySession implements AgentSession {
   async steer(request: SteerRequest): Promise<SteerOutcome> {
     const turn = this.#turn
     if (!turn) return 'missed'
-    if (!turn.prompted) await Promise.race([turn.started, turn.done])
+    if (!turn.prompted) await turn.started.promise
     const sessionId = this.#sessionId
     if (this.#turn !== turn || !turn.prompted || !sessionId || turn.interrupted) return 'missed'
     try {
@@ -554,28 +548,21 @@ export class AntigravitySession implements AgentSession {
     request: Parameters<SessionContext['sink']['approval']>[1],
     respond: (answer: ApprovalAnswer) => T,
   ) {
-    const abort = new AbortController()
-    turn.aborts.add(abort)
-    let answer: ApprovalAnswer
-    try {
-      answer = await this.#ctx.sink.approval(itemId, request, abort.signal)
-    } finally {
-      turn.aborts.delete(abort)
-    }
-    if (answer.decision === 'cancel' && this.#turn === turn) void this.stop()
+    const answer = await requestApproval(this.#ctx.sink, turn.aborts, itemId, request)
+    if (answer.decision === 'cancel' && this.#turn === turn && !turn.interrupted) void this.stop()
     return respond(answer)
   }
 
   async request(method: string, params: Fields): Promise<unknown> {
     const turn = this.#turn
+    if (!turn || turn.interrupted) return declineRequest(method)
     if (method === AGY_ELICITATION_METHOD) {
       const form: AgyForm | null = agyForm(params)
-      if (!turn || !form) return { action: 'decline' }
+      if (!form) return declineRequest(method)
       return this.#ask(turn, null, { kind: 'question', questions: form.questions }, (answer) =>
         agyFormResponse(form, answer),
       )
     }
-    if (!turn) return { outcome: { outcome: 'cancelled' } }
     if (agyIsQuestionPermission(params)) {
       return this.#ask(turn, null, { kind: 'question', questions: [agyInteractionQuestion(params)] }, (answer) =>
         agyInteractionResponse(params, answer),
@@ -589,7 +576,7 @@ export class AntigravitySession implements AgentSession {
       const call = agyRegisteredTool(toolCall, this.#servers)
       if (call) {
         const allowed = await this.#ctx.mcpToolAllowed(call.server, call.tool).catch(() => false)
-        if (this.#turn !== turn || turn.interrupted) return { outcome: { outcome: 'cancelled' } }
+        if (this.#turn !== turn || turn.interrupted) return declineRequest(method)
         if (allowed && !turn.raw.get(itemId)?.conflict) return agyAllow(params)
       }
     }
@@ -628,22 +615,27 @@ export class AntigravitySession implements AgentSession {
       this.#ctx.sink.item(itemId, { ...item, status: settledStatus(outcome.status) } as ThreadItem)
     }
     for (const abort of turn.aborts) abort.abort()
-    this.#ctx.sink.turnEnded(outcome)
-    turn.resolveStarted()
-    turn.resolveDone()
+    this.#ctx.sink.turnEnded(outcome, turn.id)
+    turn.started.resolve()
+    turn.done.resolve()
     this.#provider.sweep()
+  }
+
+  #interrupt(turn: AgyTurn) {
+    const first = !turn.interrupted
+    turn.interrupted = true
+    for (const abort of turn.aborts) abort.abort()
+    const sessionId = this.#sessionId
+    if (first && turn.prompted && sessionId) this.#conn?.rpc.notify('session/cancel', { sessionId })
   }
 
   async stop() {
     const turn = this.#turn
     if (!turn) return
-    turn.interrupted = true
-    for (const abort of turn.aborts) abort.abort()
-    const sessionId = this.#sessionId
-    if (!turn.prompted || !sessionId || !this.#conn) return
-    this.#conn.rpc.notify('session/cancel', { sessionId })
+    this.#interrupt(turn)
+    if (!turn.prompted || !this.#sessionId || !this.#conn) return
     try {
-      await withTimeout(turn.done, CANCEL_TIMEOUT_MS, copyOf(antigravityCopy).notStopped)
+      await withTimeout(turn.done.promise, CANCEL_TIMEOUT_MS, copyOf(antigravityCopy).notStopped)
     } catch {
       this.#finish(turn, { status: 'interrupted', reason: null })
     }
@@ -675,8 +667,7 @@ export class AntigravitySession implements AgentSession {
   async close() {
     const turn = this.#turn
     if (turn) {
-      turn.interrupted = true
-      if (turn.prompted && this.#sessionId) this.#conn?.rpc.notify('session/cancel', { sessionId: this.#sessionId })
+      this.#interrupt(turn)
       this.#finish(turn, { status: 'interrupted', reason: copyOf(antigravityCopy).threadClosed })
     }
     this.#leave()
@@ -1154,9 +1145,7 @@ export class AntigravityProvider implements AgentProvider {
       throw new CodexRpcError({ code: METHOD_NOT_FOUND, message: `${CLIENT_NAME} does not handle ${method}` })
     }
     const session = conn?.sessions.get(text(params.sessionId))
-    if (!session)
-      return method === AGY_ELICITATION_METHOD ? { action: 'decline' } : { outcome: { outcome: 'cancelled' } }
-    return session.request(method, params)
+    return session ? session.request(method, params) : declineRequest(method)
   }
 
   open(context: SessionContext): AgentSession {

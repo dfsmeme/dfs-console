@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CreatedTargets, PluginCard } from './console-links.ts'
 import { LANGUAGE_CHANGED_EVENT, Language } from './i18n.ts'
 import { ProjectId } from './ids.ts'
-import { ItemKindId, pluginBase } from './plugin.ts'
+import { ItemKindId, pluginBase, splitPluginPath } from './plugin.ts'
 import { ToolAudience } from './tool-audience.ts'
 
 export const HOST_API_PREFIX = '/host/'
@@ -24,9 +24,6 @@ export function hostPluginPath(projectId: string | null, pluginId: string, path 
   return `${HOST_API_PREFIX.slice(0, -1)}${pluginBase(projectId, pluginId)}${path}`
 }
 
-const HOST_GLOBAL_PLUGIN = /^\/host\/plugins\/([^/]+)(\/.*)?$/
-const HOST_PROJECT_PLUGIN = /^\/host\/projects\/([^/]+)\/plugins\/([^/]+)(\/.*)?$/
-
 export interface HostPluginCall {
   projectId: string | null
   pluginId: string
@@ -34,20 +31,10 @@ export interface HostPluginCall {
 }
 
 export function parseHostPluginPath(pathname: string): HostPluginCall | null {
-  try {
-    const global = HOST_GLOBAL_PLUGIN.exec(pathname)
-    if (global?.[1])
-      return { projectId: null, pluginId: decodeURIComponent(global[1]), path: (global[2] ?? '/').slice(1) }
-    const project = HOST_PROJECT_PLUGIN.exec(pathname)
-    if (!project?.[1] || !project[2]) return null
-    return {
-      projectId: decodeURIComponent(project[1]),
-      pluginId: decodeURIComponent(project[2]),
-      path: (project[3] ?? '/').slice(1),
-    }
-  } catch {
-    return null
-  }
+  if (!pathname.startsWith(HOST_API_PREFIX)) return null
+  const parsed = splitPluginPath(pathname.slice(HOST_API_PREFIX.length - 1))
+  if (!parsed) return null
+  return { projectId: parsed.projectId, pluginId: parsed.pluginId, path: parsed.suffix.slice(1) }
 }
 
 export const HostEvent = z.discriminatedUnion('type', [

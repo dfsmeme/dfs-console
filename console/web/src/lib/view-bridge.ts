@@ -11,6 +11,7 @@ import {
   LOCALES,
   MODEL_CONTEXT_SENT,
   NO_SAFE_AREA_INSETS,
+  ProjectId,
   parseViewRequest,
   REVIEW_CHANGED,
   type RequestId,
@@ -18,6 +19,7 @@ import {
   type ReviewResult,
   VIEW_BOOKMARK,
   VIEW_COMPOSE,
+  VIEW_CREATE_PROJECT,
   VIEW_DELEGATE,
   VIEW_OPEN,
   VIEW_OPEN_LINK,
@@ -45,6 +47,7 @@ import {
 } from '@dfs/contracts'
 import { viewBridgeCopy } from '../copy/lib/view-bridge'
 import { openDirectoryPicker } from './directory-picker'
+import { createProjectForView, refreshProjectList } from './projects'
 import { navigate } from './router'
 import { parseRoute } from './routes'
 import { tabRefOf } from './work-panel'
@@ -329,6 +332,21 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
       if (!open) return failure(id, OPEN_NOT_READY_MESSAGE())
       const error = open(request.params)
       return error ? failure(id, error) : { id, result: { opened: true } }
+    }
+    if (request.method === VIEW_CREATE_PROJECT) {
+      const projectId = await createProjectForView()
+      if (!projectId) return { id, result: { cancelled: true } }
+      const project = await refreshProjectList().then(
+        (list) => list.projects.find((item) => item.id === projectId),
+        () => null,
+      )
+      return {
+        id,
+        result: {
+          projectId: ProjectId.parse(projectId),
+          name: project?.title || project?.name || projectId,
+        },
+      }
     }
     if (request.method === VIEW_PICK_DIRECTORY) {
       const { params } = request

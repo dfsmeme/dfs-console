@@ -1,6 +1,7 @@
 import type { KeyObject } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
+import { sha256Of } from '@dfs/updater/download'
 import {
   buildTrialManifest,
   checkServerManifest,
@@ -14,7 +15,7 @@ import {
   verifyTrialManifest,
 } from '@dfs/updater/server-manifest'
 import { extractTar, writeTar } from '@dfs/updater/tar'
-import { readPackage, sha256Of, signerKeys } from './server-channel.ts'
+import { readPackage, signerKeys } from './server-channel.ts'
 
 export function trialFileName(version: string, build: string) {
   return `dfs-console-${releaseOf(version, build)}${TRIAL_EXTENSION}`

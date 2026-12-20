@@ -27,6 +27,8 @@
 
 ## 接入 agent
 
+2026-12-21 核对至 [3e684674](https://github.com/pingdotgg/t3code/commit/3e68467487c8efcc6b54c7e68069416cf28e8016)。T3 Code 的 ChatGPT 共享订阅增加登录写入时的锁检查，Windows 不再给 SQLite 建第二条链接路径。工作台继续按 0163 使用自己的状态库。
+
 2026-12-18 核对至 `24fd6198`。Codex 更新前关闭闲置助手进程，避免 Windows 锁住程序文件。已替换的实例不再更新当前状态。登录、配对和远程接法未变。
 
 | agent | 接法 | 登录 |
@@ -84,3 +86,7 @@ agent 写的网页（HTML 文件、对话里的可视化、MCP App）放在 `san
 - 个人用，配对链接加 Tailscale HTTPS 就够了，不自建中继
 - 适配器边界：先只接 Claude，把边界留好，以后再接 Codex
 - 驱动官方原版程序，凭据不经过我们的代码
+
+## 下一句建议（0227）
+
+2026-12-21 对照只读参考 7e868f302 的 CodexAdapterV2 和 ClaudeAdapterV2。前者按原会话和 expectedTurnId 调 thread/sample，后者在 result 后继续接 prompt_suggestion。工作台优先试官方预测接口，两家都要主动开启。ACP 草案中的 prompt_suggestions_update 不能证明本机 agy 会发；现有起标题用的 session/prompt 也不能保证关掉内置工具。Pi 另起无工具进程仍需新的模型请求。两家先用本地提取。

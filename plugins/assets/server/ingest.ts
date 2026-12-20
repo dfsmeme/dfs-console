@@ -1,19 +1,26 @@
-import { mkdir, rename, rm } from 'node:fs/promises'
+import { lstat, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { type AssetKind, copyOf, newAssetId } from '@dfs/contracts'
+import { sourceCopy } from '../shared/copy/sources.ts'
 import { ingestCopy } from './copy/ingest.ts'
-import { fileKeyFor } from './hash.ts'
+import { fileKeyFor, sha256Text } from './hash.ts'
 import { type AssetRecord, cleanName, type Library } from './library.ts'
+import type { Origin } from './offline-index.ts'
+import { fingerprint } from './open-file.ts'
 import { EMPTY_INFO, extensionOf, ffprobe, guessKind, mediaClassOf, mimeOf, type Prober } from './probe.ts'
+import { type freeBytes, PlacementError, placeNewFile } from './storage.ts'
 
 export interface IngestInput {
   tempKey: string
   hash: string
   name: string
-  size: number
   projectId: string | null
   sourcePath: string | null
   relativePath: string | null
+  offline?: Origin
+  free?: typeof freeBytes
+  availableOnly?: boolean
+  sourceRoot?: string
   folderPath?: string | null
   kind?: AssetKind
 }
@@ -34,6 +41,16 @@ function keyPath(root: string, key: string) {
   return path.join(root, ...key.split('/'))
 }
 
+type Incoming = Pick<IngestInput, 'hash' | 'projectId' | 'folderPath' | 'sourceRoot' | 'availableOnly' | 'offline'> & {
+  name?: string
+}
+
+function locationOf(input: Incoming) {
+  const root = input.sourceRoot ?? ''
+  const path = input.folderPath ?? input.name
+  return path ? { source: root ? sha256Text(root) : 'device', root, path } : undefined
+}
+
 export class Ingest {
   readonly #library: Library
   readonly #probe: Prober
@@ -47,28 +64,62 @@ export class Ingest {
     this.#onAdded = options.onAdded ?? (() => {})
   }
 
-  #duplicate(root: string, input: IngestInput, existing: AssetRecord): Promise<IngestResult> {
-    if (input.projectId) this.#library.linkProject(existing.id, input.projectId)
-    if (input.folderPath) this.#library.keepFolderPath(existing.id, input.folderPath)
-    return rm(keyPath(root, input.tempKey), { force: true }).then(() => ({ record: existing, duplicate: true }))
-  }
-
-  adopt(input: { hash: string; projectId: string | null; folderPath: string | null }) {
-    const existing = this.#library.byHash(input.hash)
-    if (!existing) return null
-    if (input.projectId) this.#library.linkProject(existing.id, input.projectId)
-    if (input.folderPath) this.#library.keepFolderPath(existing.id, input.folderPath)
+  #use(existing: AssetRecord, input: Incoming) {
+    if (!input.offline) this.#library.retain(existing.id)
+    if (input.projectId) this.#library.linkProject(existing.id, input.projectId, input.availableOnly)
+    const location = locationOf(input)
+    if (location) this.#library.rememberLocation(existing.id, location)
     return existing
   }
 
-  async commit(root: string, input: IngestInput): Promise<IngestResult> {
+  async adopt(root: string, input: Incoming, size: number, signal: AbortSignal, options?: { current: () => boolean }) {
     const existing = this.#library.byHash(input.hash)
-    if (existing) return this.#duplicate(root, input, existing)
-    const ext = extensionOf(input.name)
+    if (!existing || existing.preservation === 'external' || existing.size !== size) return null
+    if ((await this.#library.files.stored(root, existing, signal).catch(() => null)) !== 'ready') return null
+    if (signal.aborted || options?.current() === false) return null
+    if (!this.#library.get(existing.id)) return null
+    return this.#use(existing, input)
+  }
+
+  readonly #pending = new Map<string, Promise<IngestResult>>()
+
+  async commit(root: string, input: IngestInput): Promise<IngestResult> {
+    while (this.#pending.has(input.hash)) await this.#pending.get(input.hash)?.catch(() => {})
+    const work = this.#commit(root, input).finally(() => this.#pending.delete(input.hash))
+    this.#pending.set(input.hash, work)
+    return work
+  }
+
+  async #commit(root: string, input: IngestInput): Promise<IngestResult> {
+    const temp = keyPath(root, input.tempKey)
+    const { size } = await stat(temp)
+    const existing = this.#library.byHash(input.hash)
+    if (existing) {
+      const current = { ...existing, size }
+      const state = await this.#library.files.stored(root, current)
+      const file = keyPath(root, existing.fileKey)
+      if (state === 'conflict') throw new PlacementError('EEXIST')
+      if (state === 'missing') {
+        await placeNewFile(temp, file, input.hash, input.free)
+        if ((await this.#library.files.stored(root, current)) !== 'ready') throw new Error(copyOf(sourceCopy).changed)
+      } else await rm(temp, { force: true })
+      if (existing.size !== size) this.#library.correctSize(existing.id, size)
+      if (existing.preservation === 'external')
+        this.#library.preserve(existing.id, input.offline ? 'protected' : 'archived')
+      if (input.offline && state === 'missing')
+        this.#library.restored(
+          existing.id,
+          fingerprint(await lstat(file, { bigint: true })),
+          JSON.stringify(input.offline),
+        )
+      const record = this.#library.get(existing.id)
+      if (!record) throw new Error(copyOf(sourceCopy).stale)
+      return { record: this.#use(record, input), duplicate: state === 'ready' }
+    }
+    const ext = extensionOf(input.offline ? `file${input.offline.ext}` : input.name)
     const fileKey = fileKeyFor(input.hash, ext)
     const dest = keyPath(root, fileKey)
-    await mkdir(path.dirname(dest), { recursive: true })
-    await rename(keyPath(root, input.tempKey), dest)
+    await placeNewFile(temp, dest, input.hash, input.free)
     const info = await this.#probe(dest)
     const media = mediaClassOf(ext, info)
     const now = this.#now()
@@ -83,24 +134,21 @@ export class Ingest {
       ext,
       mimeType: mimeOf(ext),
       media,
-      size: input.size,
+      size,
       duration: media === 'video' || media === 'audio' ? (info?.duration ?? null) : null,
       width: media === 'video' || media === 'image' ? (info?.width ?? null) : null,
       height: media === 'video' || media === 'image' ? (info?.height ?? null) : null,
       info: info ?? EMPTY_INFO,
-      projectId: input.projectId,
+      projectId: input.availableOnly ? null : input.projectId,
       sourcePath: input.sourcePath,
       folderPath: input.folderPath ?? null,
       uploadedAt: now,
       updatedAt: now,
     }
-    try {
-      this.#library.insert(record)
-    } catch (error) {
-      const raced = this.#library.byHash(input.hash)
-      if (raced) return this.#duplicate(root, input, raced)
-      throw error
-    }
+    const cache = input.offline
+      ? { stamp: fingerprint(await lstat(dest, { bigint: true })), origin: JSON.stringify(input.offline) }
+      : undefined
+    this.#library.insert(record, locationOf(input), input.availableOnly ? input.projectId : null, cache)
     this.#onAdded(record)
     return { record, duplicate: false }
   }

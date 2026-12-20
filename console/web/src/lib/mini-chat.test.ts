@@ -28,6 +28,22 @@ function approval(key: string, resolved: boolean, turnId = 'turn'): TimelineEntr
 }
 
 describe('miniRows', () => {
+  it('同组多个提问的写回记录各自有键，独立待办均保留', () => {
+    const note = { taskId: 't1', threadId: 'thr_child', title: '镜头', status: 'question' } as const
+    const rows = miniRows([
+      item('u', { type: 'user', text: '', subtasks: [note, note] }),
+      approval('first', false),
+      approval('second', false),
+    ])
+    const cards = rows[0]?.kind === 'user' ? rows[0].cards : []
+    expect(cards).toHaveLength(2)
+    expect(new Set(cards.map((card) => card.key)).size).toBe(2)
+    expect(rows.slice(1)).toMatchObject([
+      { kind: 'approval', key: 'first' },
+      { kind: 'approval', key: 'second' },
+    ])
+  })
+
   it('负责人的话、助手的回复照排，连着的工具调用合成一行、数工具不数思考', () => {
     const rows = miniRows([
       user('u1', '把第 4 条改短'),
@@ -91,11 +107,6 @@ describe('miniRows', () => {
       { kind: 'card', key: 'k1', title: '风格提议' },
       { kind: 'card', key: 'ch1', title: '已修改 2 个文件' },
     ])
-  })
-
-  it('等着的批准、提问放进列表，处理过的算一步', () => {
-    const rows = miniRows([user('u1', '删掉 out'), approval('a1', false)])
-    expect(rows.map((row) => row.kind)).toEqual(['user', 'approval'])
   })
 })
 

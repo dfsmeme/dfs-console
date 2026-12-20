@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type BundleFiles,
   DevBundle,
@@ -16,7 +16,6 @@ import {
 const files = (name: string): BundleFiles => new Map([[`assets/${name}.js`, new Uint8Array([1])]])
 
 function setup() {
-  const timers = new Set<{ ms: number; run: () => void }>()
   const state = { signature: 'a', failed: [] as string[], builds: 0, kept: null as KeptBundle | null }
   const waiting: { done: (files: BundleFiles) => void; fail: (error: Error) => void }[] = []
   const bundle = new DevBundle({
@@ -32,44 +31,38 @@ function setup() {
       state.kept = kept
     },
     failed: (error) => state.failed.push(error.message),
-    schedule: (run, ms) => {
-      const timer = { ms, run }
-      timers.add(timer)
-      return () => {
-        timers.delete(timer)
-      }
-    },
   })
-  const settle = () => new Promise((resolve) => setImmediate(resolve))
-  const fire = (ms: number) => {
-    for (const timer of [...timers])
-      if (timer.ms === ms) {
-        timers.delete(timer)
-        timer.run()
-      }
-  }
+  const settle = () => vi.advanceTimersByTimeAsync(0)
   const finish = async (name: string) => {
     await settle()
     waiting.shift()?.done(files(name))
     await settle()
   }
-  return { bundle, state, waiting, settle, fire, finish }
+  return { bundle, state, waiting, settle, finish }
 }
 
 describe('开发模式的预先打包', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('第一次打包没好时等它，好了就用', async () => {
     const { bundle, finish } = setup()
     void bundle.start()
     const asked = bundle.current()
     await finish('one')
     expect((await asked)?.files.has('assets/one.js')).toBe(true)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('等得太久或打包失败就不用，照原来的路径加载', async () => {
     const slow = setup()
     void slow.bundle.start()
     const asked = slow.bundle.current()
-    slow.fire(FIRST_BUILD_WAIT_MS)
+    await vi.advanceTimersByTimeAsync(FIRST_BUILD_WAIT_MS)
     expect(await asked).toBeNull()
 
     const broken = setup()
@@ -82,7 +75,7 @@ describe('开发模式的预先打包', () => {
   })
 
   it('源码一变马上不用旧包，停手以后重新打包；旧包的文件留给还开着的页面', async () => {
-    const { bundle, state, fire, finish } = setup()
+    const { bundle, state, finish } = setup()
     void bundle.start()
     await finish('one')
     const first = await bundle.current()
@@ -90,10 +83,10 @@ describe('开发模式的预先打包', () => {
     bundle.changed()
     expect(await bundle.current()).toBeNull()
     expect(state.builds).toBe(1)
-    fire(QUIET_MS)
+    await vi.advanceTimersByTimeAsync(QUIET_MS)
     await finish('two')
     const second = await bundle.current()
-    expect(second?.id).not.toBe(first?.id)
+    expect(second?.signature).not.toBe(first?.signature)
     expect(second?.files.has('assets/two.js')).toBe(true)
     expect(bundle.file('assets/one.js')).not.toBeNull()
   })
@@ -107,7 +100,7 @@ describe('开发模式的预先打包', () => {
   })
 
   it('打包途中源码变了，这一份不用', async () => {
-    const { bundle, state, settle, fire, finish } = setup()
+    const { bundle, state, settle, finish } = setup()
     void bundle.start()
     await settle()
     state.signature = 'b'
@@ -115,7 +108,7 @@ describe('开发模式的预先打包', () => {
     await finish('mixed')
     expect(await bundle.current()).toBeNull()
     expect(bundle.file('assets/mixed.js')).toBeNull()
-    fire(QUIET_MS)
+    await vi.advanceTimersByTimeAsync(QUIET_MS)
     await finish('two')
     expect((await bundle.current())?.files.has('assets/two.js')).toBe(true)
   })
@@ -137,12 +130,13 @@ describe('开发模式的预先打包', () => {
   })
 
   it('关掉以后不再打包', async () => {
-    const { bundle, state, fire, finish } = setup()
+    const { bundle, state, finish } = setup()
     void bundle.start()
     await finish('one')
+    bundle.changed()
     bundle.close()
     bundle.changed()
-    fire(QUIET_MS)
+    await vi.advanceTimersByTimeAsync(QUIET_MS)
     expect(state.builds).toBe(1)
   })
 })
@@ -164,10 +158,9 @@ describe('存下的包', () => {
 })
 
 describe('源码有没有变', () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'dfs-dev-bundle-'))
-  afterEach(() => rmSync(dir, { recursive: true, force: true }))
-
-  it('改内容、加文件、删文件都算变，没动就不变', async () => {
+  it('改内容、加文件、删文件都算变，没动就不变', async ({ onTestFinished }) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dfs-dev-bundle-'))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     const nested = path.join(dir, 'web', 'src')
     const config = path.join(dir, 'vite.config.ts')
     mkdirSync(nested, { recursive: true })

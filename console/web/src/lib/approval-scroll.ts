@@ -14,9 +14,19 @@ export function approvalRevealDelta(view: VerticalSpan, card: VerticalSpan, marg
   return 0
 }
 
-export function jumpCoversActions(view: VerticalSpan, actions: readonly VerticalSpan[], zone = JUMP_BUTTON_ZONE) {
-  const zoneTop = view.bottom - zone
-  return actions.some((row) => row.bottom > zoneTop && row.top < view.bottom)
+interface Measurable {
+  getBoundingClientRect(): VerticalSpan
+}
+
+export function jumpCoversActions(viewport: Measurable, actions: ArrayLike<Measurable>) {
+  const count = actions.length
+  if (!count) return false
+  const { bottom } = viewport.getBoundingClientRect()
+  for (let i = 0; i < count; i++) {
+    const row = actions[i].getBoundingClientRect()
+    if (row.bottom > bottom - JUMP_BUTTON_ZONE && row.top < bottom) return true
+  }
+  return false
 }
 
 export const FOLLOW_SLACK = 64
@@ -31,7 +41,12 @@ export function distanceToEnd(box: ScrollBox) {
   return box.scrollHeight - box.scrollTop - box.clientHeight
 }
 
-export function keepsFollowing(following: boolean, previousTop: number, box: ScrollBox, slack = FOLLOW_SLACK) {
-  if (distanceToEnd(box) < slack) return true
-  return following && box.scrollTop >= previousTop
+export function keepsFollowing(
+  following: boolean,
+  previousTop: number,
+  box: ScrollBox,
+  jumpTarget: number | null = null,
+) {
+  if (jumpTarget !== null) return box.scrollTop >= jumpTarget - 1 || distanceToEnd(box) < 1
+  return box.scrollTop >= previousTop && (following || distanceToEnd(box) < FOLLOW_SLACK)
 }

@@ -28,6 +28,7 @@ import {
 import {
   LOUDNESS_MAX,
   LOUDNESS_MIN,
+  latestRender,
   RENDER_FPS,
   RENDER_QUALITIES,
   RENDER_RESOLUTIONS,
@@ -255,6 +256,7 @@ function describeRecord(record: RenderRecord, projectId: string | null, remote: 
 
 export function describeState(state: RendersState, projectId: string | null, now: number, remote = false): string[] {
   const job = state.active
+  const latest = job ? null : latestRender(state)
   const lines: string[] = []
   if (job) {
     const elapsed = now - job.startedAt
@@ -270,17 +272,16 @@ export function describeState(state: RendersState, projectId: string | null, now
     const line = linkLine(rendersLink(projectId), remote, say().k11)
     if (line) lines.push(line)
   } else {
-    const latest = state.records[0]
     lines.push(...(latest ? describeRecord(latest, projectId, remote) : [say().k10]))
   }
-  const history = state.records.slice(job ? 0 : 1, HISTORY_LINES + 1)
+  const history = state.records.filter((record) => record !== latest).slice(0, HISTORY_LINES)
   if (history.length) lines.push('', say().k9, ...history.map((record) => `- ${recordLine(record)}`))
   if (state.lastDone?.changed) lines.push('', say().k8)
   return lines
 }
 
 async function withThumbnail(result: CallToolResult, tools: RenderTools, state: RendersState) {
-  const latest = state.active ? null : state.records[0]
+  const latest = state.active ? null : latestRender(state)
   if (latest?.result !== 'done' || !latest.outExists || !tools.thumbnail) return result
   const image = await tools.thumbnail(latest.id).catch(() => null)
   if (!image) return result

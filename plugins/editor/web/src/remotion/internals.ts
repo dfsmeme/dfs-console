@@ -17,7 +17,19 @@ export const SequenceContext = Internals.SequenceContext
 export const RemotionContextProvider = Internals.RemotionContextProvider
 
 export function getRegisteredRoot() {
-  return Internals.getRoot()
+  const registered = Internals.getRoot()
+  if (registered) return Promise.resolve(registered)
+  return new Promise<React.FC | null>((resolve) => {
+    const stop = Internals.waitForRoot((root) => {
+      clearTimeout(timer)
+      stop()
+      resolve(root)
+    })
+    const timer = setTimeout(() => {
+      stop()
+      resolve(null)
+    }, 3000)
+  })
 }
 
 export function useRegisteredCompositions() {

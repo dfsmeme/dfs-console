@@ -214,23 +214,30 @@ export function threadSnapshot(snapshot: UploadSnapshot, project: string | null,
   return { ...draft, items }
 }
 
-export function threadBatchIds(snapshot: UploadSnapshot, threadKeys: readonly string[]) {
-  const held = snapshot.held
-    .filter(({ target }) => target.kind === 'thread' && threadKeys.includes(target.threadKey))
-    .map((batch) => batch.id)
-  return [
-    ...held,
-    ...snapshot.batches
-      .filter((batch) => {
-        const target = batchTarget(batch)
-        return target?.kind === 'thread' && threadKeys.includes(target.threadKey) && batch.deviceId === snapshot.device
-      })
-      .map((batch) => batch.id),
-  ]
-}
-
-export function threadItems(snapshot: UploadSnapshot, threadKeys: readonly string[]): UploadSession[] {
-  return threadBatchIds(snapshot, threadKeys).flatMap((id) => snapshot.items[id] ?? [])
+export function threadUploads(snapshot: UploadSnapshot, threadKeys: readonly string[]) {
+  const batches = new Set<string>()
+  const items: UploadSession[] = []
+  const choices = new Map<string, string>()
+  let listedTarget: UploadSnapshot['batches'][number]['target'] | undefined
+  for (const { id, target } of snapshot.held) {
+    if (target.kind !== 'thread' || !threadKeys.includes(target.threadKey)) continue
+    batches.add(id)
+    for (const item of snapshot.localByBatch.get(id) ?? [])
+      if (item.selectionId) choices.set(`${id}:${item.id}`, item.selectionId)
+  }
+  for (const batch of snapshot.batches) {
+    if (batch.deviceId !== snapshot.device) continue
+    const target = batchTarget(batch)
+    if (target?.kind !== 'thread' || !threadKeys.includes(target.threadKey)) continue
+    batches.add(batch.id)
+    listedTarget ??= batch.target
+    for (const item of snapshot.items[batch.id] ?? []) {
+      items.push(item)
+      const selectionId = target.selectionIds?.[item.ordinal]
+      if (selectionId && item.batchId === batch.id) choices.set(`${batch.id}:${item.id}`, selectionId)
+    }
+  }
+  return { snapshot, batches, items, choices, listedTarget }
 }
 
 const DELIVERED_KEY = 'dfs-upload-delivered'

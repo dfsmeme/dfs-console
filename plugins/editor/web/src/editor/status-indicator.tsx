@@ -184,7 +184,7 @@ export function StatusIndicator({
                   <span className={cn('ml-auto tabular-nums', TONE_TEXT[entry.tone])}>{entry.label}</span>
                 </div>
                 {entry.detail ? (
-                  <p className="max-h-40 overflow-auto text-[11px] text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                  <p className="max-h-40 overflow-auto text-xs text-muted-foreground leading-relaxed whitespace-pre-line break-words">
                     {entry.detail}
                   </p>
                 ) : null}

@@ -7,48 +7,21 @@ import { useCitation } from '@dfs/ui/lib/host'
 import { useCopy } from '@dfs/ui/lib/language'
 import { BookOpen, Clapperboard, Repeat, Square, X } from 'lucide-react'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import type { FrameStore } from '@/editor/frame-store'
 import { useProjectAssets } from '@/lib/api'
 import { composeInHost, embedded } from '@/lib/host'
-import type { MediaProject } from '../../../shared/api'
 import { focusCopy } from '../copy/timeline/focus'
 import { type FocusFacts, focusCard, focusFace, focusOf } from './focus'
 import { canLoop } from './loop'
 import { openSegmentInStoryboard } from './panel-ruler'
 import { finestSegmentAt } from './panels'
-import type { PathOf } from './references'
-import type { TimelineItem } from './tracks'
 import { contextOf } from './use-reference-context'
 import type { TimelineDesk } from './use-timeline-desk'
 
 const HANDOFF = 'timeline'
 
-export interface DeskBarProps extends FocusFacts {
-  desk: TimelineDesk
-  store: FrameStore
-  project: MediaProject
-  composition: string | null
-  item: TimelineItem | null
-  pathOf: PathOf
-  ready: boolean
-  returnable: boolean
-}
-
-export function DeskBar({
-  desk,
-  store,
-  project,
-  composition,
-  item,
-  pathOf,
-  ready,
-  returnable,
-  rows,
-  tracks,
-  spans,
-  fps,
-  total,
-}: DeskBarProps) {
+export function DeskBar({ desk, returnable }: { desk: TimelineDesk; returnable: boolean }) {
+  const { store, project, composition, selected, pathOf, ready, rows, tracks, spans, fps, total } = desk.options
+  const item = selected?.item ?? null
   const copy = useCopy(focusCopy)
   const assets = useProjectAssets()
   const range = useSyncExternalStore(desk.range.subscribe, desk.range.get)

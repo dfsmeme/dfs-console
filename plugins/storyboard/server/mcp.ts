@@ -24,6 +24,8 @@ import {
 } from '@dfs/contracts'
 import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
 import { agentCopy, requestAgentLanguage, withAgentLanguage } from '@dfs/plugin-server/agent-language'
+import { sameJsonValue } from '@dfs/plugin-server/records'
+import { type AgentTurn, agentTurnOf } from '@dfs/plugin-server/turns'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import {
@@ -32,7 +34,6 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
-import { sameJsonValue } from '../shared/json.ts'
 import { mcpText } from './agent-text/mcp.ts'
 import { ClimbFault, type ClimbProposals } from './climb-service.ts'
 import { fieldChanges } from './context-text.ts'
@@ -50,7 +51,7 @@ import {
 } from './mcp-guide.ts'
 import { type Op, styleIdsIn } from './ops.ts'
 import { unplacedSentences } from './script.ts'
-import { type AgentTurn, agentTurnOf, type Service } from './service.ts'
+import type { Service } from './service.ts'
 
 const say = () => agentCopy(mcpText)
 

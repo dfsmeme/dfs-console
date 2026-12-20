@@ -4,6 +4,7 @@ import type { MigrationProgress } from '@dfs/contracts'
 import {
   acceptLanguageOf,
   copyOf,
+  EDITOR_PLUGIN_ID,
   envLanguage,
   LANGUAGE_CHANGED_EVENT,
   localized,
@@ -13,6 +14,7 @@ import {
 import { DATABASE_EXIT_CODE, isMaintenanceBlock, SERVICE_ENV } from '@dfs/contracts/desktop'
 import { desktopExecutable } from '@dfs/contracts/local-console'
 import { formatPageApi } from '@dfs/contracts/page-version'
+import { pathOf } from '@dfs/contracts/process'
 import { ownerOf, pluginDatabases, pluginFormats } from '@dfs/updater/formats'
 import { finishUpgrade, readInventory } from '@dfs/updater/upgrade'
 import { CONSOLE_SETTINGS, providerSettingKey, UPDATES_SECTION } from '../shared/api.ts'
@@ -22,6 +24,7 @@ import { AntigravityProvider } from './agents/antigravity.ts'
 import { ClaudeProvider } from './agents/claude.ts'
 import { CodexProvider } from './agents/codex.ts'
 import { CodexAuth } from './agents/codex-auth.ts'
+import { CodexLocalLogin } from './agents/codex-local.ts'
 import { CodexTestLogin } from './agents/codex-test-login.ts'
 import { PiProvider } from './agents/pi.ts'
 import { ProviderRegistry } from './agents/registry.ts'
@@ -41,6 +44,7 @@ import {
   wireConsoleSettings,
 } from './console-settings.ts'
 import { type ControlAction, ControlSocket } from './control-socket.ts'
+import { codexCopy } from './copy/agents/codex.ts'
 import { mainCopy } from './copy/main.ts'
 import { serverUpdateCopy } from './copy/server-update.ts'
 import { titlesCopy } from './copy/titles.ts'
@@ -53,14 +57,14 @@ import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
 import { createConsoleServer } from './http-server.ts'
-import { IdleCheck, rendersOutside } from './idle.ts'
+import { IdleCheck, rendersOutside, rendersToResume } from './idle.ts'
 import { Bookmarks } from './items/bookmarks.ts'
 import { ItemUses } from './items/item-uses.ts'
 import { PluginItems } from './items/plugin-items.ts'
 import { ProjectItems } from './items/project-items.ts'
 import { ConsoleListener, directOrigins } from './listener.ts'
 import { controlStop, LocalService, packageRelease } from './local-service.ts'
-import { loginPathRefresher } from './login-path.ts'
+import { includeInstalledTools, loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
 import { openWorkspace, runtimeMigrations } from './migration-start.ts'
 import { NativePicker, pickerTool } from './native-picker.ts'
@@ -82,7 +86,7 @@ import { PluginTurnUndo } from './plugins/turn-undo.ts'
 import { ProjectCreator } from './project-creation.ts'
 import { ProjectDeletion } from './project-deletion.ts'
 import { FilesHub } from './project-watch.ts'
-import { Projects, projectEngineOf } from './projects.ts'
+import { Projects, readEngineProject } from './projects.ts'
 import { defineProviderSettings, ProviderConfigs, wireProviderSettings } from './provider-settings.ts'
 import { addressForHost, formatReachability, reachability } from './reachability.ts'
 import { releaseOf } from './release.ts'
@@ -142,7 +146,11 @@ const config = loadConfig()
 const desktopPort = takeDesktopFlag(process.env) ? new WindowPort() : null
 const nodeRuntime = takeNodeRuntime(process.env)
 const resident = !desktopPort && process.env[SERVICE_ENV] === '1'
-if (resident || desktopPort) mirrorOutputToLog(config.dataDir)
+const refreshLoginPath = loginPathRefresher(process.env)
+if (resident || desktopPort) {
+  includeInstalledTools(config.dataDir)
+  mirrorOutputToLog(config.dataDir)
+}
 setAmbientLanguage(envLanguage(process.env))
 async function openingFailure(error: unknown): Promise<never> {
   const code = error instanceof DataLockError ? error.exitCode : DATABASE_EXIT_CODE
@@ -282,7 +290,16 @@ const codexAuth = testLogin
         void registry.refresh().catch(() => {})
       },
     })
+const codexLocal = testLogin || config.isolated ? undefined : new CodexLocalLogin(db, config.dataDir)
+const localCodex: CodexProvider | undefined = codexLocal
+  ? new CodexProvider({
+      config: () => providerConfigs.codex(),
+      managed: codexLocal,
+      onChange: () => void registry.refresh().catch(() => {}),
+    })
+  : undefined
 const codexProvider = new CodexProvider({
+  localCodex,
   config: () => providerConfigs.codex(),
   auth: codexAuth,
   testLogin,
@@ -383,6 +400,7 @@ const conversations = new Conversations({
   hub,
   providers,
   enabled: (provider) => providerConfigs.enabled(provider),
+  predictions: () => settings.get(CONSOLE_SETTINGS.composerPredictions) === true,
   initialEffort: (provider) => providerConfigs.initialEffort(provider),
   checkpoints: new Checkpoints({ db, dir: join(config.dataDir, 'checkpoints') }),
   worktrees,
@@ -403,7 +421,7 @@ const conversations = new Conversations({
   windows: () => panelWindows(host.plugins.map((plugin) => plugin.manifest)),
   agentSources: () => readAgentSources(host.plugins, removedSkills(db)),
   skillsFor: (sources, language, inUse) => materializeSkills(skillsDir, sources, language, inUse),
-  engineOf: projectEngineOf,
+  readEngineProject,
   onStop: (threadId) => void host.notify({ type: TURN_STOPPED_EVENT, threadId }).catch(() => {}),
 })
 pluginTurns.languageOf = (threadId) => conversations.store.get(threadId)?.language ?? 'zh'
@@ -422,15 +440,18 @@ const orchestrator = new Orchestrator({
 conversations.orchestration = orchestrator
 const activeTitler = new Titler({
   backends: {
-    status: async (vendor) => {
+    status: async (vendor, local) => {
       const check = registry.guard(vendor)
       check()
-      const status = await providers.find((provider) => provider.id === vendor)?.status()
+      const status = await (local ? localCodex : providers.find((provider) => provider.id === vendor))?.status()
       check()
       return status ?? null
     },
-    codex: (request) =>
-      codexProvider.oneShot({ ...request, schema: TITLE_SCHEMA, beforeSend: registry.guard('codex') }),
+    codex: (request) => {
+      const provider = request.local ? localCodex : codexProvider
+      if (!provider) throw new Error(copyOf(codexCopy).localOnly)
+      return provider.oneShot({ ...request, schema: TITLE_SCHEMA, beforeSend: registry.guard('codex') })
+    },
     agy: (request) => antigravityProvider.oneShot({ ...request, beforeSend: registry.guard('antigravity') }),
   },
   enabled: () => settings.get(CONSOLE_SETTINGS.autoTitles) === true,
@@ -533,6 +554,7 @@ const nativeTool = desktopPort ? pickerTool() : null
 const nativePicker = nativeTool ? new NativePicker(nativeTool) : null
 const desktop = desktopPort ? new DesktopChannel(desktopPort) : null
 const transfers = new Transfers((threadId, list) => hub.publish({ type: 'transfers', threadId, transfers: list }))
+const editorDataDir = join(config.pluginDataDir, EDITOR_PLUGIN_ID)
 const idle =
   desktop || resident || development
     ? new IdleCheck({
@@ -541,7 +563,7 @@ const idle =
         transfers: () => transfers.running() > 0,
         climbs: () => climbs.store.withStatus('running').length > 0,
         storage: () => storage.moving,
-        renders: () => rendersOutside(join(config.pluginDataDir, 'editor')),
+        renders: () => rendersOutside(editorDataDir),
         unsaved: () => eventSockets.askUnsaved(),
       })
     : null
@@ -626,6 +648,14 @@ const remoteGrantee = new RemoteGrantee({
   version: consoleVersion,
   tailnet: tailnetCheck(config.tailscaleAllowed ? spawnTailscale() : refuseTailscale()),
 })
+const remoteWrites = new RemoteWrites({
+  db,
+  dir: join(config.dataDir, 'remote', 'writes'),
+  name: machineName,
+  pluginTurns,
+  localWriter: (projectId) => conversations.projectBlocked(projectId) ?? conversations.runningIn(projectId),
+  activity: () => idle?.beginWrite() ?? (() => {}),
+})
 const remote: RemoteService = {
   store: remoteStore,
   identity: remoteIdentity,
@@ -642,14 +672,7 @@ const remote: RemoteService = {
     assetsRelay: hostAssetsRelay(host),
     tickets: new DirectTickets(),
     directOrigins: () => directUploadOrigins(currentReachability().addresses),
-    writes: new RemoteWrites({
-      db,
-      dir: join(config.dataDir, 'remote', 'writes'),
-      name: machineName,
-      pluginTurns,
-      localWriter: (projectId) => conversations.runningIn(projectId),
-      activity: () => idle?.beginWrite() ?? (() => {}),
-    }),
+    writes: remoteWrites,
     publish: publishRemote,
     version: consoleVersion,
   }),
@@ -703,14 +726,22 @@ const server = createConsoleServer({
     deletion,
     climbs,
     orchestrator,
+    codexLocal,
     codexAuth: codexAuth ? { auth: codexAuth, disconnect: () => codexProvider.disconnect() } : undefined,
     onboarding: new Onboarding({
       db,
       probe: probeCommand(),
       tailscaleAllowed: config.tailscaleAllowed,
       tailscale: tailscaleExecutable,
-      providers: (refresh) => registry.list({ refresh }),
-      ...(desktopPort || resident ? { refreshPath: loginPathRefresher(process.env) } : {}),
+      providers: (refresh) => (refresh ? registry.refresh({ refresh }) : registry.list()),
+      agentTool: (id) => providerConfigs.toolState(id),
+      refreshPath: async () => {
+        if (!desktopPort && !resident) return false
+        const before = pathOf(process.env)
+        await refreshLoginPath()
+        includeInstalledTools(config.dataDir)
+        return pathOf(process.env) !== before
+      },
       projectsDir: () => {
         const dir = newProjectsDir()
         return { path: dir, problem: newProjectsDirProblem(dir) }
@@ -731,6 +762,8 @@ const server = createConsoleServer({
   eventSockets,
   agentTools,
   hostProjects: () => projects.list(),
+  reserveEngineChange: (projectId, commit) =>
+    remoteWrites.holder(projectId) ? null : conversations.reserveEngineChange(projectId, commit),
   hostClimbs: { source: climbs, mediaPath: (image) => media.path(image) },
   hostCreated,
   hostThreads,
@@ -920,6 +953,9 @@ if (desktop) {
   })
 }
 
+const interruptedRenders = await rendersToResume(editorDataDir, join(config.cacheDir, EDITOR_PLUGIN_ID), () =>
+  projects.list(),
+)
 const checkingStart = upgrading && !maintenance.locked
 if (checkingStart) maintenance.begin('verify', consoleVersion())
 startConsoleListener(settings, consoleListener).then(
@@ -942,6 +978,7 @@ startConsoleListener(settings, consoleListener).then(
     serverUpdates?.start()
     autoUpdate?.start()
     remote.grantor.start()
+    for (const projectId of interruptedRenders) void host.ensureStarted(projectId, EDITOR_PLUGIN_ID)
     if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && idle)
       developmentHost({
         idle,

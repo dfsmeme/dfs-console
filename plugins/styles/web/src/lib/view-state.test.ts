@@ -19,6 +19,7 @@ describe('地址里的状态', () => {
       { ...FIRST, collection: 'col_1', item: 'eff_1' },
       { page: 'new' },
       styleView('sty_1'),
+      styleView('sty_1', 'usage', '案例/参考图 1.jpg'),
       styleView('sty_1', 'examples'),
       styleView('sty_1', 'materials', '案例/参考图 1.jpg'),
       styleView('sty_1', 'history', null, 7, 3),

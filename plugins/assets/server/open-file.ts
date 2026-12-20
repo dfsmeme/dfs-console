@@ -24,7 +24,7 @@ export interface OpenFile {
   file: string
   opened: FileIdentity
   now(): Promise<FileIdentity>
-  stream(): Readable
+  stream(start?: number, end?: number): Readable
   close(): Promise<void>
 }
 
@@ -51,6 +51,13 @@ export class FileProblem extends Error {
   }
 }
 
+export function identity(info: Pick<FileIdentity, 'dev' | 'ino'>) {
+  return `${info.dev}-${info.ino}`
+}
+export function fingerprint(info: FileIdentity) {
+  return [identity(info), info.size, info.mtimeNs, info.ctimeNs].join(':')
+}
+
 export function sameContent(a: FileIdentity, b: FileIdentity) {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs
 }
@@ -60,7 +67,7 @@ function handleFile(file: string, handle: FileHandle, opened: BigIntStats): Open
     file,
     opened,
     now: () => handle.stat({ bigint: true }),
-    stream: () => handle.createReadStream({ start: 0, autoClose: false }),
+    stream: (start = 0, end) => handle.createReadStream({ start, end, autoClose: false }),
     close: () => handle.close(),
   }
 }
@@ -135,6 +142,16 @@ const READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants
 
 export async function openProjectFile(root: string, rel: string): Promise<OpenFile> {
   const { full } = await inspectProjectFile(root, rel)
+  return openChecked(root, rel, full)
+}
+
+export async function openStoredFile(root: string, rel: string): Promise<OpenFile> {
+  const { full, info } = await walkedStat(root, rel.split('/'))
+  if (!info.isFile()) throw new FileProblem('notFile')
+  return openChecked(root, rel, full)
+}
+
+async function openChecked(root: string, rel: string, full: string): Promise<OpenFile> {
   const handle = await open(full, READ_FLAGS).catch((error: unknown) => {
     throw problemOf(error)
   })

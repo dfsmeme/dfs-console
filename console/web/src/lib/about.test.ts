@@ -7,6 +7,7 @@ describe('关于', () => {
   it('隐私写明联网做什么、连哪里，两种语言条数一样，发布版不提 Remotion', () => {
     expect(ABOUT_COPY.zh.network.length).toBe(ABOUT_COPY.en.network.length)
     for (const language of LANGUAGES) {
+      expect(ABOUT_COPY[language].edition.personal.includes('main')).toBe(import.meta.env.MODE === 'main')
       const text = ABOUT_COPY[language].network.join('\n')
       for (const host of [
         'downloads.claude.ai',

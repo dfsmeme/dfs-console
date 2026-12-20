@@ -69,6 +69,18 @@ describe('告诉助手视图链接怎么写', () => {
     expect(short).not.toContain('png')
   })
 
+  it('文件示例的链接文字和地址都用清单支持的第一种扩展名', () => {
+    const audio = PluginManifest.parse({
+      ...editor,
+      windows: [{ id: 'audio', name: '声音', view: 'audio', key: 'file', files: { extensions: ['wav'] } }],
+    })
+    for (const language of ['zh', 'en'] as const) {
+      const prompt = viewLinkInstructions('thr_1', panelWindows([audio]), language)
+      expect(prompt).toContain('[clip.wav](/t/thr_1?tab=editor.audio&key=example%2Fclip.wav)')
+      expect(prompt).not.toContain('mp4')
+    }
+  })
+
   it('没有插件时照样写会话的地址，不写例子', () => {
     const text = viewLinkInstructions('thr_2', [])
     expect(text).toContain('当前对话是 /t/thr_2')

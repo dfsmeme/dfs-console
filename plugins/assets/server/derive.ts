@@ -429,10 +429,10 @@ export class DerivedFiles {
     this.#options.onChange?.(record, this.status(record))
   }
 
-  ensure(record: AssetRecord) {
+  ensure(record: AssetRecord, light = false) {
     const needs = needsFor(record)
     for (const work of ['thumbnail', 'waveform', 'preview'] as const) {
-      if (!needs[work]) continue
+      if (!needs[work] || (light && work === 'preview')) continue
       const key = this.#key(record, work)
       if (this.#tasks.has(key) || existsSync(this.#file(record, work))) continue
       const task: Task = { state: 'pending', progress: null, error: null }
@@ -454,7 +454,7 @@ export class DerivedFiles {
   }
 
   ensureAll(records: AssetRecord[]) {
-    for (const record of records) this.ensure(record)
+    for (const record of records) if (!record.preservation) this.ensure(record)
   }
 
   async #make(record: AssetRecord, work: Work, task: Task): Promise<void> {

@@ -180,7 +180,9 @@ describe('把素材拉进项目', () => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(path.join(dir, `.r01.mov${PULL_TEMP_MARK}abcd.part`), 'x')
     writeFileSync(path.join(dir, 'keep.mov'), 'x')
-    await removeStaleTemps([dir, path.join(repo, 'missing')])
-    expect(readdirSync(dir)).toEqual(['keep.mov'])
+    const alias = `.keep.mov${PULL_TEMP_MARK}4321.part`
+    writeFileSync(path.join(dir, alias), 'original')
+    await removeStaleTemps([dir, path.join(repo, 'missing')], async (file) => file.endsWith(alias))
+    expect(readdirSync(dir).sort()).toEqual([alias, 'keep.mov'])
   })
 })

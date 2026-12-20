@@ -6,7 +6,7 @@ import { ClimbApp } from '@/climb/climb-app'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
 import { AreaFailure } from '@/components/area-failure'
 import { PageShell } from '@/components/page-shell'
-import { ChooseEngine } from '@/engines/choose-engine'
+import { EngineButton } from '@/engines/choose-engine'
 import { entryUrl, uiRouteOf } from '@/engines/engines'
 import { enterFrameEvents, fetchHyperframes, fetchSettings, useEnginesState, useServerEvent } from '@/lib/api'
 import { appUrl } from '@/lib/app-url'
@@ -14,6 +14,7 @@ import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '
 import { setComposeContext } from '@/lib/host'
 import { notePublicChange } from '@/remotion/static-files'
 import { RendersApp } from '@/renders/renders-app'
+import { InstallScreen } from '@/screens/install-screen'
 import { VIEWER_PATH } from '@/viewer/viewer'
 import type { HyperframesInfo } from '../../../shared/api'
 import { CLIMB_PATH } from '../../../shared/climb'
@@ -50,7 +51,7 @@ function NoEngine() {
           description={state.problem ?? undefined}
           data-testid="no-engine"
         >
-          {state.canChoose ? <ChooseEngine state={state} /> : null}
+          {state.canChoose ? <EngineButton state={state} /> : null}
         </AreaEmpty>
       ) : (
         <AreaLoading title={copy.opening} testId="booting" />
@@ -93,6 +94,7 @@ function HyperframesBoot({ slug }: { slug: string }) {
   const copy = useCopy(hyperframesAppCopy)
 
   const [boot, setBoot] = useState<Boot>({ kind: 'loading' })
+  const [dependencyView, setDependencyView] = useState<'preview' | 'review'>()
   const { path, error, retry } = useSandboxPass(slug)
   const refresh = useCallback(
     (keep: boolean) =>
@@ -103,6 +105,22 @@ function HyperframesBoot({ slug }: { slug: string }) {
   )
   useEffect(() => refresh(false), [refresh])
   useServerEvent('hyperframes', () => refresh(true))
+  useServerEvent('engines', () => {
+    if (boot.kind === 'ready' && boot.project.dependencies) refresh(true)
+  })
+  useServerEvent('install', ({ status }) => {
+    if (status.state === 'succeeded' && dependencyView === 'preview') window.location.reload()
+  })
+  const dependencies = boot.kind === 'ready' ? boot.project.dependencies : undefined
+  const review = dependencyView ? dependencyView === 'review' : Boolean(dependencies?.action)
+  if (boot.kind === 'ready' && dependencies && review)
+    return (
+      <InstallScreen
+        project={boot.project}
+        dependencies={dependencies}
+        onPreview={() => setDependencyView('preview')}
+      />
+    )
   if (boot.kind === 'ready' && path)
     return (
       <HyperframesEditor
@@ -111,6 +129,7 @@ function HyperframesBoot({ slug }: { slug: string }) {
         page={path}
         versions={boot.versions}
         initialOriginal={boot.original}
+        onReviewDependencies={() => setDependencyView('review')}
       />
     )
   const failure: Boot =

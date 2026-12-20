@@ -1,7 +1,14 @@
 import { lstatSync, realpathSync } from 'node:fs'
 import { lstat, opendir, readdir, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
-import { copyOf, localized, PROJECT_REMOVED_EVENT, type ProjectId, projectDeleteErrorReason } from '@dfs/contracts'
+import {
+  ASSETS_PLUGIN_ID,
+  copyOf,
+  localized,
+  PROJECT_REMOVED_EVENT,
+  type ProjectId,
+  projectDeleteErrorReason,
+} from '@dfs/contracts'
 import type {
   ConsoleEvent,
   DeleteFailure,
@@ -132,6 +139,7 @@ export interface ProjectDeletionOptions {
 interface Leftover {
   project: ProjectSummary
   plugins: Set<string>
+  guard: boolean
   checkpoints: boolean
   worktrees: boolean
   dir: boolean
@@ -156,7 +164,7 @@ function pluginOutcome(answers: readonly PluginDeleteReport[]) {
   const failures: DeleteFailure[] = []
   const left = new Set<string>()
   for (const answer of answers) {
-    const own = answer.report && !answer.error && !answer.report.blocked ? answer.report.failures : null
+    const own = answer.report && !answer.error ? answer.report.failures : null
     if (own && !own.length) continue
     left.add(answer.plugin)
     failures.push(
@@ -171,8 +179,15 @@ function pluginOutcome(answers: readonly PluginDeleteReport[]) {
   return { failures, left }
 }
 
-function blockedOf(answers: readonly PluginDeleteReport[]) {
-  return answers.find((answer) => answer.report?.blocked)?.report?.blocked ?? null
+const ASSET_GUARD = new Set([ASSETS_PLUGIN_ID])
+
+function blockedOf(answers: readonly PluginDeleteReport[], requireAssets = false) {
+  const blocked = answers.find((answer) => answer.report?.blocked)?.report?.blocked
+  if (blocked) return blocked
+  const assets = answers.find((answer) => answer.plugin === ASSETS_PLUGIN_ID)
+  return (assets || requireAssets) && (!assets?.report || assets.error)
+    ? copyOf(projectDeletionCopy).assetsUnchecked
+    : null
 }
 
 const ID_DIR = dirname(PROJECT_FILE)
@@ -288,22 +303,43 @@ export class ProjectDeletion {
     }
   }
 
+  async #apply(target: DeleteTarget, removeDir: boolean, left?: Leftover) {
+    const { plugins } = this.#options
+    const only = left?.plugins
+    const checks = only && new Set(only)
+    let guard = left?.guard ?? false
+    if (removeDir) {
+      const prepared = await plugins.ask({ ...target, prepareOnly: true }, 'apply', ASSET_GUARD)
+      const refused = blockedOf(prepared, guard)
+      if (refused) return { ok: false as const, error: refused, busy: [] }
+      guard = prepared.some((answer) => answer.plugin === ASSETS_PLUGIN_ID)
+      checks?.add(ASSETS_PLUGIN_ID)
+    }
+    const checked = !checks || checks.size ? await plugins.ask(target, 'check', checks) : []
+    const blocked = blockedOf(checked, guard && (!checks || checks.has(ASSETS_PLUGIN_ID)))
+    if (blocked) return { ok: false as const, error: blocked, busy: [] }
+    guard ||= checked.some((answer) => answer.plugin === ASSETS_PLUGIN_ID)
+    const answers = !only || only.size ? await plugins.ask(target, 'apply', only) : []
+    const refused = blockedOf(answers, guard && (!only || only.has(ASSETS_PLUGIN_ID)))
+    if (refused) return { ok: false as const, error: refused, busy: [] }
+    return { ok: true as const, guard, ...pluginOutcome(answers) }
+  }
+
   async #delete(project: ProjectSummary): Promise<DeleteProjectResponse> {
-    const { conversations, plugins, host, projects } = this.#options
+    const { conversations, host, projects } = this.#options
     const projectId = project.id as ProjectId
     const closed = await conversations.closeProject(projectId)
     if (!closed.ok) return closed
     try {
       const target = this.#target(project, true)
-      const checked = await plugins.ask(target, 'check')
-      const blocked = blockedOf(checked)
-      if (blocked) return { ok: false, error: blocked, busy: [] }
       const dirProblem = this.#dirProblem(project)
-      const applied = pluginOutcome(await plugins.ask(target, 'apply'))
+      const applied = await this.#apply(target, dirProblem === null)
+      if (!applied.ok) return applied
       await host.stopProject(projectId, PROJECT_DELETED_REASON())
       projects.remove(projectId)
       this.#options.publish({ type: 'project-deleted', projectId })
       const rest = await this.#cleanUp(project, {
+        guard: applied.guard,
         checkpoints: true,
         worktrees: true,
         dir: dirProblem === null ? null : false,
@@ -319,10 +355,11 @@ export class ProjectDeletion {
   }
 
   async #finish(project: ProjectSummary, left: Leftover): Promise<DeleteProjectResponse> {
-    const applied = left.plugins.size
-      ? pluginOutcome(await this.#options.plugins.ask(this.#target(project, false), 'apply', left.plugins))
-      : { failures: [], left: new Set<string>() }
+    const target = this.#target(project, false)
+    const applied = await this.#apply(target, left.dir, left)
+    if (!applied.ok) return applied
     const rest = await this.#cleanUp(project, {
+      guard: applied.guard,
       checkpoints: left.checkpoints,
       worktrees: left.worktrees,
       dir: left.dir ? this.#dirProblem(project) : false,
@@ -343,10 +380,10 @@ export class ProjectDeletion {
 
   async #cleanUp(
     project: ProjectSummary,
-    todo: { checkpoints: boolean; worktrees: boolean; dir: string | null | false },
+    todo: { guard: boolean; checkpoints: boolean; worktrees: boolean; dir: string | null | false },
   ) {
     const failures: DeleteFailure[] = []
-    const leftover = { checkpoints: false, worktrees: false, dir: false }
+    const leftover = { guard: todo.guard, checkpoints: false, worktrees: false, dir: false }
     if (todo.checkpoints) {
       const { checkpoints } = await this.#options.conversations.deleteProjectThreads(project.id)
       if (checkpoints?.error) {
@@ -364,7 +401,8 @@ export class ProjectDeletion {
       }
     }
     if (todo.dir === false || todo.dir === DIR_GONE()) return { failures, leftover }
-    let reason = todo.dir
+    let reason = todo.dir ?? this.#dirProblem(project)
+    if (reason === DIR_GONE()) return { failures, leftover }
     if (reason === null)
       try {
         await removeDir(project.dir)

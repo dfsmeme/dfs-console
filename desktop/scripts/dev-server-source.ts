@@ -5,6 +5,7 @@ import { bundlePlugin, commandEntry, compiledCommand } from './bundle-plugin.ts'
 import { directory, inside, location, plainFile, sha256 } from './dev-files.ts'
 import { foreignNativePackages } from './inspect-windows-installer.ts'
 import { dropWorkspaceLinks } from './portable-package.ts'
+import { SERVER_TARGETS } from './server-package-plan.ts'
 import { checkStaged, pluginIdsOf, readJson, run, stageRuntimeDependencies, writeJson } from './stage-server-dir.ts'
 
 const repo = join(import.meta.dirname, '../..')
@@ -32,8 +33,7 @@ function dependencies(state: string, platform: Platform) {
       repoDir: repo,
       serverDir: app,
       edition: 'personal',
-      platform: platform === 'win32' ? 'windows' : 'linux',
-      arch: 'x64',
+      ...SERVER_TARGETS[platform],
       version: readJson<{ version: string }>(join(repo, 'desktop/package.json')).version,
       electronVersion: null,
       development: true,

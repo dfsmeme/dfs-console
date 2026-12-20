@@ -153,14 +153,13 @@ describe('renders page helpers', () => {
     expect(nameProblem('a/b', state, remotion)).toContain('仅限字母')
   })
 
-  it('opens the dialog on the engine project asked for, else the one rendered last, else the first', () => {
-    const targets = [
-      { engine: 'remotion' as const, dir: 'remotion' },
-      { engine: 'hyperframes' as const, dir: 'hf' },
-    ]
-    expect(pickTarget({ targets, records: [] }, targets[1] ?? null)).toBe(targets[1])
-    expect(pickTarget({ targets, records: [record({ engine: 'hyperframes', dir: 'hf' })] }, null)).toBe(targets[1])
-    expect(pickTarget({ targets, records: [] }, { engine: 'remotion', dir: 'gone' })).toBe(targets[0])
+  it('只用当前工程，原目标失效时不替换成另一份', () => {
+    const target = { engine: 'hyperframes' as const, dir: 'video' }
+    expect(pickTarget([target], target)).toBe(target)
+    expect(pickTarget([target], null)).toBeNull()
+    expect(pickTarget([], target)).toBeNull()
+    expect(pickTarget([{ ...target, dir: 'other' }], target)).toBeNull()
+    expect(pickTarget([{ ...target, engine: 'remotion' }], target)).toBeNull()
     expect(remotionTarget({ repoDir: '/p/003', remotionDir: '/p/003/remotion2' })).toEqual({
       engine: 'remotion',
       dir: 'remotion2',

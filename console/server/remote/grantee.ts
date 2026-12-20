@@ -2,7 +2,9 @@ import { randomBytes } from 'node:crypto'
 import { copyOf } from '@dfs/contracts'
 import type { WebSocket } from 'ws'
 import {
+  REMOTE_PLUGIN_VERSIONS,
   type RemotePeerView,
+  type RemotePluginVersions,
   type RemoteProjectStatus,
   type RemoteProjectView,
   remoteProjectId,
@@ -13,6 +15,7 @@ import { RemoteError } from './files.ts'
 import { fingerprintOf } from './identity.ts'
 import { type PeerDeps, validNonce } from './peer-handshake.ts'
 import { PeerLinks } from './peer-links.ts'
+import { checkPlugin, pluginIssues, requestPlugin } from './plugin-versions.ts'
 import { unverifiedTask } from './project-access.ts'
 import { ProjectListSync } from './project-list.ts'
 import { CALL_TIMEOUT_MS, type LinkMessage, type RemoteOp } from './protocol.ts'
@@ -32,6 +35,7 @@ export interface GranteeDeps extends PeerDeps {
     phase: 'accept' | 'continue',
   ) => boolean
   callTimeoutMs?: number
+  pluginVersions?: RemotePluginVersions
 }
 
 interface Pending {
@@ -43,6 +47,7 @@ interface Pending {
 export class RemoteGrantee {
   readonly #deps: GranteeDeps
   readonly links: PeerLinks
+  readonly pluginVersions: RemotePluginVersions
   readonly offers = new Map<string, string | null>()
   bindTasks(allowed: NonNullable<GranteeDeps['agentAllowed']>) {
     this.#deps.agentAllowed = allowed
@@ -55,6 +60,7 @@ export class RemoteGrantee {
 
   constructor(deps: GranteeDeps) {
     this.#deps = deps
+    this.pluginVersions = deps.pluginVersions ?? REMOTE_PLUGIN_VERSIONS
     this.links = new PeerLinks(deps, {
       receive: (id, message) => this.#onMessage(id, message),
       drop: (id) => this.#drop(id),
@@ -114,19 +120,25 @@ export class RemoteGrantee {
       if (!socket) return
       const sync = this.#lists.get(socket) ?? new ProjectListSync()
       this.#lists.set(socket, sync)
-      const status = sync.update(message.sequence, message.projects, () =>
-        this.#deps.store.replaceGrantedProjects(
-          peerId,
-          message.projects.map((project) => ({
-            ...project,
-            name: project.name.slice(0, 200),
-            title: typeof project.title === 'string' ? project.title.slice(0, 200) : null,
-            engine: typeof project.engine === 'string' ? project.engine : null,
-          })),
-          this.#now,
-        ),
+      const status = sync.update(
+        message.sequence,
+        message.projects,
+        () =>
+          this.#deps.store.replaceGrantedProjects(
+            peerId,
+            message.projects.map((project) => ({
+              ...project,
+              name: project.name.slice(0, 200),
+              title: typeof project.title === 'string' ? project.title.slice(0, 200) : null,
+              engine: typeof project.engine === 'string' ? project.engine : null,
+            })),
+            this.#now,
+          ),
+        message.pluginVersions,
       )
       if (status === 'older') return
+      sync.agentQuestions = status === 'accepted' && message.agentQuestions === true
+      sync.agentOutcomes = status === 'accepted' && message.agentOutcomes === true
       if (status === 'uncertain') {
         this.#direct.delete(peerId)
         this.offers.delete(peerId)
@@ -175,13 +187,35 @@ export class RemoteGrantee {
     return peer
   }
 
-  #socket(peerId: string) {
+  #connection(peerId: string) {
     const socket = this.links.socket(peerId)
-    return socket && socket.readyState === socket.OPEN && this.#lists.get(socket)?.ready ? socket : undefined
+    if (!socket || socket.readyState !== socket.OPEN) return
+    const versions = this.#lists.get(socket)?.versions
+    return versions && { socket, versions }
+  }
+
+  pluginIssues(host?: string, agent?: string) {
+    const versions = (id?: string) => {
+      if (!id) return this.pluginVersions
+      return this.#connection(id)?.versions
+    }
+    const caller = versions(agent)
+    const project = versions(host)
+    return caller && project ? pluginIssues(caller, project) : []
+  }
+
+  supportsAgentQuestions(peerId: string) {
+    const socket = this.links.socket(peerId)
+    return !!socket && this.#lists.get(socket)?.agentQuestions === true
+  }
+
+  supportsAgentOutcomes(peerId: string) {
+    const socket = this.links.socket(peerId)
+    return !!socket && this.#lists.get(socket)?.agentOutcomes === true
   }
 
   online(peerId: string) {
-    return Boolean(this.#socket(peerId))
+    return Boolean(this.#connection(peerId))
   }
 
   direct(peerId: string) {
@@ -203,9 +237,11 @@ export class RemoteGrantee {
 
   projects(): RemoteProjectView[] {
     const now = this.#now
-    return this.#deps.store.peers('grantor').flatMap((peer) =>
-      this.#deps.store.grantedProjects(peer.id).map((project) => {
-        let status: RemoteProjectStatus = this.online(peer.id) ? 'online' : 'offline'
+    return this.#deps.store.peers('grantor').flatMap((peer) => {
+      const connection = this.#connection(peer.id)
+      const issues = connection && pluginIssues(this.pluginVersions, connection.versions)
+      return this.#deps.store.grantedProjects(peer.id).map((project) => {
+        let status: RemoteProjectStatus = connection ? 'online' : 'offline'
         if (peer.confirmedAt === null) status = 'unconfirmed'
         else if (project.expiresAt <= now && (project.revokedAt === null || project.revokedAt >= project.expiresAt))
           status = 'expired'
@@ -222,10 +258,11 @@ export class RemoteGrantee {
           scopes: project.scopes,
           expiresAt: project.expiresAt,
           status,
+          pluginIssues: status === 'online' ? issues : undefined,
           limited: this.#limited.get(`${peer.id}\n${project.projectId}`) ?? null,
         }
-      }),
-    )
+      })
+    })
   }
 
   readScope(peerId: string) {
@@ -291,8 +328,18 @@ export class RemoteGrantee {
         new RemoteError('project-not-granted', project ? say().revoked(peer.name) : say().projectNotGranted),
       )
     if (project.expiresAt <= this.#now) return Promise.reject(new RemoteError('expired', say().expired(peer.name)))
-    const socket = this.#socket(peer.id)
-    if (!socket) return Promise.reject(new RemoteError('offline', say().offline(peer.name)))
+    const connection = this.#connection(peer.id)
+    if (!connection) return Promise.reject(new RemoteError('offline', say().offline(peer.name)))
+    const plugin = requestPlugin(op, args)
+    if (plugin) {
+      const issue = pluginIssues(this.pluginVersions, connection.versions).find((item) => item.plugin === plugin)
+      try {
+        checkPlugin(issue, op, args.tool)
+      } catch (error) {
+        return Promise.reject(error)
+      }
+      args = { ...args, pluginVersion: this.pluginVersions[plugin] }
+    }
     const id = randomBytes(12).toString('base64url')
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(
@@ -315,7 +362,7 @@ export class RemoteGrantee {
         session,
         args,
       }
-      socket.send(JSON.stringify(message), (error) => {
+      connection.socket.send(JSON.stringify(message), (error) => {
         if (!error) return
         clearTimeout(timer)
         calls.delete(id)
@@ -373,13 +420,10 @@ export class RemoteGrantee {
     const lost = (error: unknown) =>
       error instanceof RemoteError && (error.code === 'offline' || error.code === 'timeout')
     let last: unknown = null
-    let submitted = false
     const { taskId } = retry
     for (let attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0) {
         if (!(await this.#online(peerId, waitMs))) break
-      }
-      if (submitted) {
         recheck()
         let stored: { state: string; ok: boolean; result: unknown; code: string | null; error: string | null } | null
         try {
@@ -408,12 +452,12 @@ export class RemoteGrantee {
         if (stored?.state !== 'not-started') throw new RemoteError('op-unfinished', say().opUnfinished)
       }
       recheck()
+      const onlineAtSend = this.online(peerId)
       try {
-        submitted = this.online(peerId)
         return await this.call(peerId, projectId, op, { ...args, opId }, session, undefined, taskId)
       } catch (error) {
+        if (!onlineAtSend || !lost(error)) throw error
         last = error
-        if (!lost(error)) throw error
       }
     }
     throw last ?? new RemoteError('offline', say().offline(this.#deps.store.peer(peerId)?.name ?? ''))

@@ -45,7 +45,3 @@ export function checkName(name: string): string | null {
 export function outFileOf(outDir: string, name: string) {
   return path.join(outDir, `${name}.mp4`)
 }
-
-export function partFileOf(out: string) {
-  return path.join(path.dirname(out), `.${path.basename(out, '.mp4')}.part.mp4`)
-}

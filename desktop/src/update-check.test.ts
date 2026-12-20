@@ -2,24 +2,23 @@ import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { UpdateState } from '@dfs/contracts/desktop'
 import {
   attentionOf,
   BACKOFF_MS,
   CHECK_INTERVAL_MS,
   EMPTY_RECORD,
   FIRST_CHECK_DELAY_MS,
-  parseRecord,
   rateLimitOf,
   readRecord,
   startupCheckAt,
 } from '@dfs/updater/check-record'
 import type { Fetch } from '@dfs/updater/download'
 import { publicKeyOf, trustedKey } from '@dfs/updater/envelope'
-import type { Updater } from '@dfs/updater/updater'
+import { CheckFailure } from '@dfs/updater/errors'
+import { fetchRelease, type Updater } from '@dfs/updater/updater'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildManifest, latestPageOf, signManifest, type UpdateManifest } from './update-manifest.ts'
-import { type DesktopUpdaterOptions, desktopUpdater, fetchManifest, updateMenuLabel } from './updates.ts'
+import { type DesktopUpdaterOptions, desktopSource, desktopUpdater, updateMenuLabel } from './updates.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -76,24 +75,21 @@ const fakeFetch: Fetch = async () => {
 }
 
 function make(patch: Partial<DesktopUpdaterOptions> = {}) {
-  const states: UpdateState[] = []
   const updater = desktopUpdater({
     current: '0.4.0',
     feed: FEED,
-    platform: 'mac',
+    platform: 'darwin',
     arch: 'x64',
-    install: 'download',
-    kind: 'dmg',
     keys: KEYS,
     dir: join(dir, 'updates'),
     fetch: fakeFetch,
     store,
     random: () => 0.5,
-    onChange: (state) => states.push(state),
+    onChange: () => {},
     ...patch,
   })
   live.push(updater)
-  return { updater, states }
+  return updater
 }
 
 async function advance(ms: number) {
@@ -119,15 +115,11 @@ describe('分清失败的种类', () => {
   async function failureOf(r: Reply) {
     reply = r
     try {
-      await fetchManifest({ fetch: fakeFetch, feed: FEED, keys: KEYS, current: '0.4.0', seen: null })
+      const source = desktopSource({ feed: FEED, keys: KEYS, platform: 'mac', arch: 'x64', kind: 'dmg' })
+      await fetchRelease({ fetch: fakeFetch, source, current: '0.4.0', seen: null })
     } catch (error) {
-      return error as {
-        kind: string
-        status: number | null
-        waitUntil: number | null
-        message: string
-        reason: string | null
-      }
+      if (error instanceof CheckFailure) return error
+      throw error
     }
     throw new Error('没有失败')
   }
@@ -194,7 +186,7 @@ describe('分清失败的种类', () => {
 
 describe('多久查一次', () => {
   it('从没查过：启动后 10 秒查；成功后 24 小时加随机数再查，重启不提前', async () => {
-    const first = make().updater
+    const first = make()
     first.start()
     await advance(FIRST_CHECK_DELAY_MS - 1)
     expect(calls).toHaveLength(0)
@@ -205,7 +197,7 @@ describe('多久查一次', () => {
     first.stop()
 
     await advance(HOUR)
-    const second = make().updater
+    const second = make()
     second.start()
     await advance(next - Date.now() - 1)
     expect(calls).toHaveLength(1)
@@ -221,7 +213,7 @@ describe('多久查一次', () => {
   })
 
   it('5 分钟内的手动检查复用上次的结果，过了才再请求', async () => {
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     await advance(4 * MINUTE)
     await updater.check({ manual: true })
@@ -237,7 +229,7 @@ describe('多久查一次', () => {
       new Promise((resolveReply) => {
         release = () => resolveReply(ok()())
       })
-    const { updater } = make()
+    const updater = make()
     const all = Promise.all([...Array.from({ length: 31 }, () => updater.check({ manual: true })), updater.check()])
     await advance(0)
     release()
@@ -249,13 +241,13 @@ describe('多久查一次', () => {
 describe('失败以后', () => {
   it('429 带 Retry-After：到点前手动、重启都不请求，到点后才请求', async () => {
     reply = status(429, { 'retry-after': '600' })
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     expect(updater.state.check).toMatchObject({ blockedUntil: T0 + 600_000, failure: { kind: 'rate-limited' } })
     await advance(6 * MINUTE)
     await updater.check({ manual: true })
     updater.stop()
-    const restarted = make().updater
+    const restarted = make()
     restarted.start()
     await advance(4 * MINUTE - 1)
     await restarted.check({ manual: true })
@@ -270,7 +262,7 @@ describe('失败以后', () => {
 
   it('403 剩余 0：到 reset 前手动点击和重启都不发请求', async () => {
     reply = status(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((T0 + 40 * MINUTE) / 1000) })
-    const { updater } = make()
+    const updater = make()
     updater.start()
     await advance(FIRST_CHECK_DELAY_MS)
     expect(calls).toHaveLength(1)
@@ -282,7 +274,7 @@ describe('失败以后', () => {
       await updater.check({ manual: true })
     }
     updater.stop()
-    const restarted = make().updater
+    const restarted = make()
     restarted.start()
     await advance(FIRST_CHECK_DELAY_MS)
     await restarted.check({ manual: true })
@@ -296,10 +288,10 @@ describe('失败以后', () => {
 
   it('限流没给时间：等 1 小时；给的时间太长：最多等 24 小时', async () => {
     reply = status(429)
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     expect(updater.state.check.blockedUntil).toBe(T0 + HOUR)
-    const later = make().updater
+    const later = make()
     reply = status(429, { 'retry-after': String(7 * 24 * 3600) })
     await advance(HOUR)
     await later.check({ manual: true })
@@ -308,7 +300,7 @@ describe('失败以后', () => {
 
   it('普通失败按 15 分钟、1 小时、4 小时、12 小时、24 小时退避自动重试；手动只受 5 分钟复用限制', async () => {
     reply = offline
-    const { updater } = make()
+    const updater = make()
     updater.start()
     await advance(FIRST_CHECK_DELAY_MS)
     const gaps: number[] = []
@@ -327,12 +319,12 @@ describe('失败以后', () => {
 
   it('重启不绕过退避', async () => {
     reply = status(403)
-    const first = make().updater
+    const first = make()
     first.start()
     await advance(FIRST_CHECK_DELAY_MS)
     const next = first.state.check.nextCheckAt ?? 0
     first.stop()
-    const second = make().updater
+    const second = make()
     second.start()
     await advance(next - Date.now() - 1)
     expect(calls).toHaveLength(1)
@@ -341,7 +333,7 @@ describe('失败以后', () => {
   })
 
   it('每种失败后，上次查到的版本、说明、发布页都还在，不显示已是最新', async () => {
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     expect(updater.state).toMatchObject({ status: 'available', release: { version: '0.5.0', notes: '改了什么' } })
     for (const r of [status(403), status(429), status(404), offline, status(502), () => new Response('{}')]) {
@@ -359,7 +351,7 @@ describe('失败以后', () => {
 
   it('已是最新后失败：状态不是已是最新，是失败', async () => {
     reply = ok({ version: '0.4.0' })
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     expect(updater.state.status).toBe('none')
     reply = status(404)
@@ -370,11 +362,10 @@ describe('失败以后', () => {
   })
 
   it('重启后从存下的发布接着显示，不请求', async () => {
-    make().updater.check({ manual: true })
-    await advance(0)
-    const restarted = make().updater
+    await make().check({ manual: true })
+    const restarted = make()
     expect(restarted.state).toMatchObject({ status: 'available', release: { version: '0.5.0' } })
-    const upgraded = make({ current: '0.5.0' }).updater
+    const upgraded = make({ current: '0.5.0' })
     expect(upgraded.state).toMatchObject({ status: 'none', release: null })
     expect(calls).toHaveLength(1)
   })
@@ -382,7 +373,7 @@ describe('失败以后', () => {
 
 describe('主动提醒', () => {
   it('上次成功超过 72 小时且失败至少 3 次才提醒，成功后消失', async () => {
-    const { updater } = make()
+    const updater = make()
     await updater.check({ manual: true })
     reply = offline
     for (let i = 0; i < 3; i++) {
@@ -410,26 +401,28 @@ describe('主动提醒', () => {
 
 describe('存下的记录', () => {
   it('坏了、读不了：当作没查过，不报错', () => {
-    writeFileSync(store, '{not json')
     expect(readRecord(store, T0)).toEqual(EMPTY_RECORD)
-    expect(readRecord(join(dir, 'missing.json'), T0)).toEqual(EMPTY_RECORD)
-    expect(parseRecord('[1,2]', T0)).toEqual(EMPTY_RECORD)
-    expect(parseRecord('{"failures":"x","failure":{"kind":"weird","at":1},"release":5}', T0)).toEqual(EMPTY_RECORD)
-    const { updater } = make()
+    for (const text of ['{not json', '[1,2]', '{"failures":"x","failure":{"kind":"weird","at":1},"release":5}']) {
+      writeFileSync(store, text)
+      expect(readRecord(store, T0)).toEqual(EMPTY_RECORD)
+    }
+    const updater = make()
     expect(updater.state).toMatchObject({ status: 'idle', check: { lastSuccessAt: null } })
   })
 
   it('时间比现在晚得离谱（改过系统时钟）：按 24 小时截断', () => {
     const far = T0 + 365 * 24 * HOUR
-    const record = parseRecord(JSON.stringify({ nextCheckAt: far, blockedUntil: far }), T0)
+    writeFileSync(store, JSON.stringify({ nextCheckAt: far, blockedUntil: far }))
+    const record = readRecord(store, T0)
     expect(record).toMatchObject({ nextCheckAt: T0 + 24 * HOUR, blockedUntil: T0 + 24 * HOUR })
     const jittered = T0 + 24 * HOUR + 50 * MINUTE
-    expect(parseRecord(JSON.stringify({ nextCheckAt: jittered }), T0).nextCheckAt).toBe(jittered)
+    writeFileSync(store, JSON.stringify({ nextCheckAt: jittered }))
+    expect(readRecord(store, T0).nextCheckAt).toBe(jittered)
   })
 
   it('时钟往回拨了：5 分钟复用不挡请求', async () => {
     writeFileSync(store, JSON.stringify({ lastAttemptAt: T0 + 10 * HOUR }))
-    await make().updater.check({ manual: true })
+    await make().check({ manual: true })
     expect(calls).toHaveLength(1)
   })
 })
@@ -437,7 +430,7 @@ describe('存下的记录', () => {
 describe('Windows 走同一套', () => {
   it('限流、复用、退避和别的平台一样', async () => {
     reply = status(429, { 'retry-after': '600' })
-    const { updater } = make({ platform: 'windows', install: 'restart' })
+    const updater = make({ platform: 'win32' })
     await updater.check({ manual: true })
     await advance(6 * MINUTE)
     await updater.check({ manual: true })
