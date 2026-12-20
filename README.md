@@ -31,15 +31,15 @@
 
 **更新**：AppImage 和 Windows 安装包默认"自动下载并安装"：关窗口到托盘不装，从托盘或菜单退出时静默装上，下次打开就是新版（Windows 关机前没退出的，下次打开时先装）。设置里可以改成"自动下载，手动安装"或"仅检查更新"；客户端在连接列表页的"本机更新"里改，那是这台电脑的，主机页面里的"更新"是主机的。迁移数据不可逆、要手动迁移或要额外权限的版本不自动装，等你确认。
 
-升级后第一次打开会先把数据目录（`~/.dfs-console`）里的库备份到 `backups/` 再迁移，迁移失败会退回备份。
+升级前请备份数据并留足磁盘空间。桌面程序在换包前或新版首次迁移前，把本机工作台和已有的素材、风格、特效、分镜、镜头 SQLite 库一起备份到数据目录（默认 `~/.dfs-console`）的 `backups/upgrade-<时间>-<编号>/`。视频工程、素材原件、插件文件、登录信息、密钥和外部存储要另行备份。迁移失败会保留现场，不会自动用备份覆盖现库。
 
 ### 退回旧版本
 
-装新版时旧程序留着，新版打开、核验正常后才删掉；新版起不来、库还没迁移的，自动换回旧版本并写明原因。库已经迁移成新版的格式时不换回，也不动库：
+AppImage 和 Windows 自动更新会保留旧程序，直到新版核验通过。新版启动失败时，只有原有库完整且版本未变、新增库都是空白第 0 版，才能自动换回旧程序。库已升级时请勿直接降级。
 
-1. 先别再打开新版本；`~/.dfs-console/logs/desktop.log` 里有原因
-2. 想回到旧版本：从发布页下载旧版本的安装包装上，把 `~/.dfs-console/backups/` 里迁移前的那份 `console-v<旧>-to-v<新>-<时间>.db` 拷成 `~/.dfs-console/console.db`（先把现在的 `console.db` 连同 `-wal`、`-shm` 挪到别处留着）。备份之后在新版本里写的东西会没有
-3. 拿不准就在 issue 里贴日志问
+1. 停止写入，退出程序、停掉对应服务和自启，保留程序和完整数据目录，包括数据库旁的 `-wal`、`-shm`、`-journal` 文件。查看 `logs/desktop.log` 和 `logs/console.log`，排除空间、权限等问题后优先重试新版。
+2. 确需回退时，按迁移前同一份快照里的 `snapshot.json`，在独立目录恢复并核验整套库，用匹配的旧版检查项目、会话和设置。不要只换 `console.db`，也不要混入现库的日志文件。
+3. 恢复会丢失快照之后的写入。确认能接受后，保持停服，切换到验证过的副本和对应程序。详见[桌面数据库保护](docs/release.md#桌面数据库保护)。
 
 ### 需要的账号和命令行
 
@@ -108,15 +108,15 @@ The same installation includes `dfs-console`. On Linux, use `dfs-console` with a
 
 **Updates**: the AppImage and the Windows installer default to "Download and install automatically": closing the window to the tray doesn't install, quitting from the tray or menu installs silently, and the next launch is the new version (on Windows, if you shut down without quitting, it installs on the next launch). Settings can switch to "Download automatically, install manually" or "Only check for updates"; a client changes this under "Updates for this computer" on the connection list, while "Update" inside the host's pages belongs to the host. Versions whose data migration can't be undone, needs manual steps or needs extra permissions wait for your OK.
 
-The first launch after an upgrade backs up the database in the data directory (`~/.dfs-console`) to `backups/` before migrating it, and restores the backup if the migration fails.
+Back up your data and check available disk space before upgrading. Before replacing the app or migrating data on first launch, the desktop app saves the local workspace and existing asset, style, effect, storyboard and shot list SQLite databases together under `backups/upgrade-<time>-<id>/` in the data directory (default `~/.dfs-console`). Back up video projects, original media, plugin files, sign-in data, keys and external storage separately. If migration fails, the app leaves the databases in place and never restores a backup automatically.
 
 ### Going back to an older version
 
-The old program is kept while a new version installs and deleted only after the new version opens and passes its checks. If the new version fails to start before the database is migrated, it switches back on its own and says why. Once the database is in the new format it doesn't switch back and leaves the database alone:
+Automatic updates on AppImage and Windows keep the old app until the new one passes its checks. If startup fails, the updater can switch back only if all original databases are intact at their original versions and any new ones are empty at version 0. Do not run an older app against upgraded databases.
 
-1. Don't open the new version again; `~/.dfs-console/logs/desktop.log` has the reason
-2. To go back: install the older version from the releases page, then copy the pre-migration backup `console-v<old>-to-v<new>-<time>.db` from `~/.dfs-console/backups/` to `~/.dfs-console/console.db` (move the current `console.db` and its `-wal`, `-shm` aside first). Anything written in the new version after the backup is lost
-3. When unsure, open an issue with the log
+1. Stop writes, quit the app, stop its service and disable auto-start. Preserve the app and the entire data directory, including any `-wal`, `-shm` and `-journal` files. Check `logs/desktop.log` and `logs/console.log`. Try the new version again after resolving issues such as disk space or permissions.
+2. If you must go back, use `snapshot.json` from a single pre-migration snapshot to restore and verify the entire set of databases in a separate directory. Check projects, conversations and settings with the matching older version in isolation. Never replace just `console.db` or mix in journal files from the current databases.
+3. Restoring loses writes made after the snapshot. If you accept that loss, switch to the verified copy and matching app with the service stopped. See [desktop database protection (Chinese)](docs/release.md#桌面数据库保护).
 
 ### Accounts and command-line tools
 

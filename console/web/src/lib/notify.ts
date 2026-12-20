@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { desktopWindow } from '@dfs/contracts/desktop'
 import { useSyncExternalStore } from 'react'
 import { notifyCopy } from '../copy/lib/notify'
 
@@ -8,7 +9,9 @@ export const NOTIFY_SCOPE = '/notify-sw/'
 
 export const NOTIFY_DENIED = (): string => copyOf(notifyCopy).denied
 
-export const NOTIFY_DISMISSED = (): string => copyOf(notifyCopy).dismissed
+export const NOTIFY_NEEDS_PERMISSION = (): string => copyOf(notifyCopy).needsPermission
+
+export const NOTIFY_UNDELIVERED = (): string => copyOf(notifyCopy).undelivered
 
 export type NotifySupport = { ok: true } | { ok: false; reason: string }
 
@@ -16,7 +19,10 @@ export interface NotifyState {
   support: NotifySupport
   enabled: boolean
   permission: NotificationPermission | null
+  undelivered: boolean
 }
+
+export type NotifyPreference = 'on' | 'off' | 'default'
 
 export function notifySupport(env: {
   secure: boolean
@@ -33,27 +39,36 @@ export function notifySupport(env: {
   return { ok: true }
 }
 
+export function notifiesFromPage(userAgent = navigator.userAgent) {
+  return /\bElectron\//.test(userAgent)
+}
+
 function currentSupport() {
   return notifySupport({
     secure: window.isSecureContext,
     origin: location.origin,
     notification: 'Notification' in window,
-    serviceWorker: 'serviceWorker' in navigator,
+    serviceWorker: notifiesFromPage() || 'serviceWorker' in navigator,
   })
 }
 
-function readEnabled() {
+function readPreference(): NotifyPreference | null {
   try {
-    return localStorage.getItem(NOTIFY_KEY) === 'on'
+    const value = localStorage.getItem(NOTIFY_KEY)
+    return value === 'on' || value === 'off' || value === 'default' ? value : null
   } catch {
-    return false
+    return null
   }
 }
 
-function writeEnabled(on: boolean) {
+function readEnabled() {
+  const preference = readPreference()
+  return preference === 'on' || preference === 'default'
+}
+
+function writePreference(preference: NotifyPreference) {
   try {
-    if (on) localStorage.setItem(NOTIFY_KEY, 'on')
-    else localStorage.removeItem(NOTIFY_KEY)
+    localStorage.setItem(NOTIFY_KEY, preference)
     return true
   } catch {
     return false
@@ -64,15 +79,22 @@ function readPermission() {
   return 'Notification' in window ? Notification.permission : null
 }
 
+let undelivered = false
 let snapshot: NotifyState | null = null
 const listeners = new Set<() => void>()
 
 function refresh() {
-  const next: NotifyState = { support: currentSupport(), enabled: readEnabled(), permission: readPermission() }
+  const next: NotifyState = {
+    support: currentSupport(),
+    enabled: readEnabled(),
+    permission: readPermission(),
+    undelivered,
+  }
   if (
     snapshot &&
     snapshot.enabled === next.enabled &&
     snapshot.permission === next.permission &&
+    snapshot.undelivered === next.undelivered &&
     snapshot.support.ok === next.support.ok
   )
     return
@@ -121,31 +143,57 @@ export async function notifyWorker() {
   return (await navigator.serviceWorker.getRegistration(NOTIFY_SCOPE)) ?? registerWorker()
 }
 
-export type EnableResult = { ok: true } | { ok: false; error: string }
-
-export async function enableNotify(): Promise<EnableResult> {
-  const support = currentSupport()
-  if (!support.ok) return { ok: false, error: support.reason }
-  const permission =
-    Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
+export async function settleNotifyPreference() {
+  if (readPreference()) return
+  const closedBefore = await navigator.serviceWorker?.getRegistration(NOTIFY_SCOPE).catch(() => undefined)
+  if (readPreference()) return
+  writePreference(closedBefore ? 'off' : 'default')
   refresh()
-  if (permission === 'default') return { ok: false, error: NOTIFY_DISMISSED() }
-  if (permission !== 'granted') return { ok: false, error: NOTIFY_DENIED() }
+}
+
+export type NotifyResult = { ok: true } | { ok: false; error: string }
+
+export async function allowNotify(): Promise<NotifyResult> {
+  if (readPermission() === 'default') await Notification.requestPermission()
+  refresh()
+  if (!notifyActive() || notifiesFromPage()) return { ok: true }
   try {
     await registerWorker()
+    return { ok: true }
   } catch (error) {
     return { ok: false, error: copyOf(notifyCopy).swFailed((error as Error).message) }
   }
-  if (!writeEnabled(true)) return { ok: false, error: copyOf(notifyCopy).saveFailed }
-  refresh()
-  return { ok: true }
 }
 
-export function disableNotify() {
-  writeEnabled(false)
+function askDesktop(byHand: boolean) {
+  if (!readEnabled() || !currentSupport().ok) return
+  void desktopWindow()
+    ?.askNotify?.(byHand)
+    .catch(() => {})
+}
+
+export function askNotifyAfterSend() {
+  askDesktop(false)
+}
+
+export async function enableNotify(): Promise<NotifyResult> {
+  if (!writePreference('on')) return { ok: false, error: copyOf(notifyCopy).saveFailed }
   refresh()
+  askDesktop(true)
+  return allowNotify()
+}
+
+export function disableNotify(): NotifyResult {
+  const saved = writePreference('off')
+  refresh()
+  return saved ? { ok: true } : { ok: false, error: copyOf(notifyCopy).saveFailed }
 }
 
 export function startNotifyWorker() {
-  if (notifyActive()) registerWorker().catch(() => {})
+  if (notifyActive() && !notifiesFromPage()) registerWorker().catch(() => {})
+}
+
+export function reportDelivery(delivered: boolean) {
+  undelivered = !delivered
+  refresh()
 }

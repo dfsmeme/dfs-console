@@ -1,7 +1,6 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import { copyOf, EFFECT_ID_PATTERN, listSeparator, newEffectId } from '@dfs/contracts'
+import { openPluginDatabase } from '@dfs/plugin-server/database'
 import {
   EFFECT_DESCRIPTION_LIMIT,
   EFFECT_DURATION_DEFAULT,
@@ -130,11 +129,9 @@ interface VersionRow {
 export type Done<T> = { ok: true; value: T } | { ok: false; error: string; current?: EffectDetail }
 
 export function openEffectsDatabase(file: string) {
-  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
-  const db = new DatabaseSync(file, { timeout: 5000 })
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
-  db.exec(SCHEMA)
-  return db
+  return openPluginDatabase(file, 'effects', (db) => {
+    db.exec(SCHEMA)
+  })
 }
 
 function transaction<T>(db: DatabaseSync, run: () => T): T {

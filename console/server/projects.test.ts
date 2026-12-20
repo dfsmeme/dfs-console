@@ -58,6 +58,26 @@ function expectProjectError(run: () => unknown, status: number, message?: string
 }
 
 describe('视频项目', () => {
+  it('旧目录和同短名的新项目重启后仍按各自 ID 打开，原文件不改写', () => {
+    const entries = ['001_demo', '002_demo', 'demo'].map((name) => {
+      const dir = realpathSync(makeVideoRepo(root, name))
+      const { id } = projects.add(dir)
+      const file = join(dir, PROJECT_FILE)
+      const text = JSON.stringify({ id, title: 'Demo', engine: 'hyperframes', engineDir: 'video' })
+      writeText(file, text)
+      return { name, dir, id, file, text }
+    })
+    db.close()
+    db = openDataDir(data.dir)
+    projects = new Projects(db, { home: root })
+    expect(projects.list()).toHaveLength(3)
+    for (const { name, dir, id, file, text } of entries) {
+      expect(projects.open(id)).toEqual({ id, dir, name })
+      expect(projects.add(dir)).toEqual({ id, name, existed: true })
+      expect(readFileSync(file, 'utf8')).toBe(text)
+    }
+  })
+
   it('联调实例在写项目标识之前拒绝外部目录，只打开独立目录里的副本', () => {
     const copies = join(realpathSync(root), 'copies')
     const original = join(root, 'original')

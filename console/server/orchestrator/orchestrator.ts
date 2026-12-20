@@ -605,27 +605,29 @@ export class Orchestrator implements OrchestrationHooks {
         canDelegate: depth < MAX_SUBTASK_DEPTH,
         worktree: caller.worktree ? { branch: caller.worktree.branch, dir: caller.worktree.dir } : null,
       },
-      providers: statuses.map((status) => ({
-        provider: status.id,
-        name: status.name,
-        available: status.enabled && status.installed && status.loggedIn === true,
-        problem: status.problem,
-        defaultModel: status.defaultModel,
-        models: [
-          ...status.models.map((model) => ({
-            id: model.id,
-            name: model.name,
-            efforts: model.efforts,
-            defaultEffort: model.defaultEffort,
-          })),
-          ...this.#customModels(status.id).map((model) => ({
-            id: model.id,
-            name: model.name || model.id,
-            efforts: [],
-            defaultEffort: null,
-          })),
-        ],
-      })),
+      providers: statuses
+        .filter((status) => status.enabled)
+        .map((status) => ({
+          provider: status.id,
+          name: status.name,
+          available: status.installed && status.loggedIn === true,
+          problem: status.problem,
+          defaultModel: status.defaultModel,
+          models: [
+            ...status.models.map((model) => ({
+              id: model.id,
+              name: model.name,
+              efforts: model.efforts,
+              defaultEffort: model.defaultEffort,
+            })),
+            ...this.#customModels(status.id).map((model) => ({
+              id: model.id,
+              name: model.name || model.id,
+              efforts: [],
+              defaultEffort: null,
+            })),
+          ],
+        })),
       permissionModes: PERMISSION_MODES.map((mode) => ({
         mode,
         name: permissionName(mode),

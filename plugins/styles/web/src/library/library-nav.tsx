@@ -1,6 +1,5 @@
 import { IconAction } from '@dfs/ui/components/icon-action'
-import { LibraryNavGroup, LibraryNavItem } from '@dfs/ui/components/library-nav'
-import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { LibraryNavGroup, LibraryNavItem, LibraryNavLoading } from '@dfs/ui/components/library-nav'
 import { useCopy } from '@dfs/ui/lib/language'
 import {
   BadgeCheck,
@@ -76,7 +75,7 @@ export function StyleLibraryNav({
           ) : null
         }
       >
-        {library ? null : <Spinner className="ms-2.5 size-4" />}
+        {library ? null : <LibraryNavLoading />}
         {library?.collections.map((collection) => (
           <LibraryNavItem
             key={collection.id}

@@ -13,7 +13,9 @@ import { ChevronsUpDown, Plus, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { climbAction, updateClimb, useClimbScope } from '@/lib/climbs'
 import { useProviders } from '@/lib/providers'
-import { PROVIDER_IDS, type ProviderId, type ProviderStatus } from '../../../../shared/api'
+import { navigate } from '@/lib/router'
+import { settingsPath } from '@/lib/settings-sections'
+import { PROVIDER_IDS, PROVIDERS_SECTION, type ProviderId, type ProviderStatus } from '../../../../shared/api'
 import {
   CLIMB_SOURCE_NAMES,
   type ClimbAgent,
@@ -22,6 +24,7 @@ import {
   type UpdateClimbBody,
 } from '../../../../shared/climbs'
 import { climbSetupCopy } from '../../copy/components/chat/climb-setup'
+import { manageAgentsCopy } from '../../copy/components/settings/manage-agents'
 import { useCopy } from '../../lib/language'
 
 const AGENT_SEPARATOR = '\u0000'
@@ -37,7 +40,7 @@ function agentOf(value: string): ClimbAgent | null {
   return { provider: provider as ProviderId, model, effort: null }
 }
 
-function agentOptions(providers: readonly ProviderStatus[] | undefined, current: readonly ClimbAgent[]) {
+function agentOptions(providers: readonly ProviderStatus[] | undefined) {
   const options = (providers ?? [])
     .filter((provider) => provider.enabled && provider.installed)
     .flatMap((provider) =>
@@ -46,9 +49,6 @@ function agentOptions(providers: readonly ProviderStatus[] | undefined, current:
         label: `${provider.name} · ${model.name}`,
       })),
     )
-  for (const agent of current)
-    if (!options.some((option) => option.value === agentValue(agent)))
-      options.push({ value: agentValue(agent), label: `${agent.provider} · ${agent.model}` })
   return options
 }
 
@@ -203,7 +203,10 @@ export function ClimbSetup({ climb, onClimb }: { climb: ClimbView; onClimb: (cli
   const busy = pending !== null
   const dimensionName = (id: string | null) =>
     id ? (climb.target.dimensions.find((dimension) => dimension.id === id)?.name ?? id) : null
-  const options = agentOptions(providers, [climb.settings.improver, climb.settings.reviewer])
+  const agents = useCopy(manageAgentsCopy)
+  const options = agentOptions(providers)
+  const disabled = (agent: ClimbAgent) => providers?.some((p) => p.id === agent.provider && !p.enabled)
+  const unavailable = [climb.settings.improver, climb.settings.reviewer].some(disabled)
 
   const run = async (label: string, work: () => Promise<ClimbView>) => {
     setPending(label)
@@ -353,7 +356,14 @@ export function ClimbSetup({ climb, onClimb }: { climb: ClimbView; onClimb: (cli
               aria-label={role === 'improver' ? copy.improverAgent : copy.reviewerAgent}
             >
               <SelectValue>
-                {options.find((option) => option.value === agentValue(climb.settings[role]))?.label}
+                {options.find((option) => option.value === agentValue(climb.settings[role]))?.label ??
+                  [
+                    climb.settings[role].provider,
+                    climb.settings[role].model,
+                    disabled(climb.settings[role]) ? agents.disabled : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -366,10 +376,15 @@ export function ClimbSetup({ climb, onClimb }: { climb: ClimbView; onClimb: (cli
           </Select>
         </Row>
       ))}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        {unavailable ? (
+          <Button variant="outline" onClick={() => navigate(settingsPath(PROVIDERS_SECTION))}>
+            {agents.manage}
+          </Button>
+        ) : null}
         <Button
           onClick={() => void start()}
-          disabled={busy || !climb.settings.dimensions.length || !climb.target.available}
+          disabled={busy || unavailable || !climb.settings.dimensions.length || !climb.target.available}
           data-climb-start
         >
           {pending === copy.start ? <Spinner aria-hidden="true" /> : null}

@@ -1,3 +1,4 @@
+import { desktopWindow } from '@dfs/contracts/desktop'
 import { useEffect, useRef } from 'react'
 import type { LastReply, PendingApprovalView, ThreadState, ThreadSummary } from '../../../shared/api'
 import { api } from './api'
@@ -11,7 +12,14 @@ import {
   unattended,
   waitingLead,
 } from './attention'
-import { notifyActive, notifyWorker, startNotifyWorker } from './notify'
+import {
+  notifiesFromPage,
+  notifyActive,
+  notifyWorker,
+  reportDelivery,
+  settleNotifyPreference,
+  startNotifyWorker,
+} from './notify'
 import { navigate } from './router'
 import { parseRoute, threadPath } from './routes'
 import { shortTitle } from './thread-title'
@@ -19,6 +27,7 @@ import { shortTitle } from './thread-title'
 const PRESENCE_CHANNEL = 'dfs-console-presence'
 const SENDER_LOCK = 'dfs-console-notifier'
 const PRESENCE_WAIT_MS = 250
+const SHOWN_WAIT_MS = 5000
 const OPEN_THREAD_MESSAGE = 'dfs-open-thread'
 
 type PresenceMessage = { type: 'ask'; id: string } | { type: 'presence'; id: string; presence: TabPresence }
@@ -82,9 +91,45 @@ async function finishedBody(threadId: string) {
   return finishedLead(reply?.lead ?? null)
 }
 
+function openThread(threadId: string) {
+  const path = threadPath(threadId)
+  if (location.pathname !== path) navigate(path)
+}
+
+const pageNotices = new Map<string, Notification>()
+
+export function showFromPage(title: string, body: string, threadId: string) {
+  pageNotices.get(threadId)?.close()
+  const notice = new Notification(title, { body })
+  pageNotices.set(threadId, notice)
+  notice.onclose = () => {
+    if (pageNotices.get(threadId) === notice) pageNotices.delete(threadId)
+  }
+  notice.onclick = () => {
+    notice.close()
+    const shell = desktopWindow()
+    if (shell) void shell.show().catch(() => window.focus())
+    else window.focus()
+    openThread(threadId)
+  }
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Not shown')), SHOWN_WAIT_MS)
+    notice.onshow = () => {
+      window.clearTimeout(timer)
+      resolve()
+    }
+    notice.onerror = () => {
+      window.clearTimeout(timer)
+      reject(new Error('Not shown'))
+    }
+  })
+}
+
 async function show(thread: ThreadSummary, body: string) {
+  const title = shortTitle(thread.title)
+  if (notifiesFromPage()) return showFromPage(title, body, thread.id)
   const registration = await notifyWorker()
-  await registration.showNotification(shortTitle(thread.title), {
+  await registration.showNotification(title, {
     body,
     tag: notificationTag(thread.id),
     renotify: true,
@@ -99,13 +144,17 @@ async function notifyChanges(changes: ThreadChanges) {
     ...changes.waiting.map((thread) => ({ thread, body: () => waitingBody(thread.id) })),
     ...changes.finished.map((thread) => ({ thread, body: () => finishedBody(thread.id) })),
   ].filter(({ thread }) => unattended(tabs, thread.id))
-  for (const job of jobs) await show(job.thread, await job.body()).catch(() => {})
+  for (const job of jobs) {
+    await show(job.thread, await job.body()).then(
+      () => reportDelivery(true),
+      () => reportDelivery(false),
+    )
+  }
 }
 
 function onWorkerMessage(event: MessageEvent<{ type?: string; threadId?: unknown }>) {
   if (event.data?.type !== OPEN_THREAD_MESSAGE || typeof event.data.threadId !== 'string') return
-  const path = threadPath(event.data.threadId)
-  if (location.pathname !== path) navigate(path)
+  openThread(event.data.threadId)
 }
 
 export function useOutsideAttention(threads: ThreadSummary[] | null) {
@@ -113,7 +162,7 @@ export function useOutsideAttention(threads: ThreadSummary[] | null) {
 
   useEffect(() => {
     startPresence()
-    startNotifyWorker()
+    void settleNotifyPreference().then(startNotifyWorker)
     const workers = navigator.serviceWorker
     if (!workers) return
     workers.addEventListener('message', onWorkerMessage)

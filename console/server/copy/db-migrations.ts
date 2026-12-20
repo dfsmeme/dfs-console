@@ -19,12 +19,7 @@ export const dbMigrationsCopy = bilingual({
     migrateFailed: (step: string | number | null | undefined, error: string | number | null | undefined) =>
       `升级后迁移库失败：${step}失败：${error}`,
     restored: (backup: string | number | null | undefined) => `已回退到升级前的库，数据保持旧版；备份在 ${backup}`,
-    restoreFailed: (
-      restoreError: string | number | null | undefined,
-      backup: string | number | null | undefined,
-      file: string | number | null | undefined,
-    ) => `回退备份失败（${restoreError}）：暂勿打开工作台，手动将 ${backup} 复制回 ${file}，删除同目录 -wal、-shm 文件`,
-    fallback: '装回旧版本可照常用，或等修复后的新版本',
+    fallback: '请保留现库和备份，核对所有库的版本后再尝试恢复',
   },
   en: {
     newer: (dbVersion: string | number | null | undefined, appVersion: string | number | null | undefined) =>
@@ -45,12 +40,6 @@ export const dbMigrationsCopy = bilingual({
       `Migrating the database after the upgrade failed: ${step} failed: ${error}`,
     restored: (backup: string | number | null | undefined) =>
       `The database was restored to before the upgrade, so the data is as it was; the backup is at ${backup}`,
-    restoreFailed: (
-      restoreError: string | number | null | undefined,
-      backup: string | number | null | undefined,
-      file: string | number | null | undefined,
-    ) =>
-      `Restoring the backup also failed (${restoreError}). Don't open the console yet. Copy ${backup} back to ${file} manually and delete the -wal and -shm files in the same folder`,
-    fallback: 'The previous version works as before, or wait for a fixed new version',
+    fallback: 'Keep the databases and backups. Verify all database versions before recovery',
   },
 })

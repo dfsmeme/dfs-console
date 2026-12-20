@@ -53,6 +53,8 @@ export class ProviderRegistry {
   readonly #updateTimeoutMs: number | undefined
   readonly #now: () => number
   readonly #updates = new Map<ProviderId, ProviderUpdateState>()
+  #generation = 0
+  readonly #disabledAt = new Map<ProviderId, number>()
   readonly #known = new Map<ProviderId, ProviderStatus>()
   readonly #running = new Set<ProviderId>()
 
@@ -71,11 +73,25 @@ export class ProviderRegistry {
     return this.#enabled(provider)
   }
 
-  async list(options: { refresh?: boolean } = {}) {
-    return Promise.all([...this.#providers.values()].map((provider) => this.#status(provider, options.refresh)))
+  guard(provider: ProviderId) {
+    const generation = this.#disabledAt.get(provider)
+    return () => {
+      if (!this.#enabled(provider) || generation !== this.#disabledAt.get(provider))
+        throw new Error(disabledProblem(provider))
+    }
   }
 
-  async #status(provider: AgentProvider, refresh = false): Promise<ProviderStatus> {
+  async list(options: { refresh?: boolean } = {}) {
+    for (;;) {
+      const generation = this.#generation
+      const statuses = await Promise.all(
+        [...this.#providers.values()].map((provider) => this.#status(provider, generation, options.refresh)),
+      )
+      if (generation === this.#generation) return statuses
+    }
+  }
+
+  async #status(provider: AgentProvider, generation: number, refresh = false): Promise<ProviderStatus> {
     const update = this.#updates.get(provider.id) ?? null
     if (!this.#enabled(provider.id)) {
       const known = this.#known.get(provider.id)
@@ -97,10 +113,31 @@ export class ProviderRegistry {
         update,
       }
     }
-    const status = await provider.status({ refresh })
+    let status: ProviderStatus
+    try {
+      status = await provider.status({ refresh })
+    } catch (error) {
+      return {
+        id: provider.id,
+        name: PROVIDER_NAMES[provider.id],
+        enabled: true,
+        installed: false,
+        executable: null,
+        version: null,
+        loggedIn: false,
+        account: null,
+        models: [],
+        defaultModel: null,
+        checkedAt: this.#now(),
+        advisory: null,
+        problem: (error as Error).message,
+        update,
+      }
+    }
+    if (generation !== this.#generation) return status
     const advisory = await this.#advise(provider, status, refresh).catch(() => null)
     const full: ProviderStatus = { ...status, enabled: true, advisory, update }
-    this.#known.set(provider.id, full)
+    if (generation === this.#generation) this.#known.set(provider.id, full)
     return full
   }
 
@@ -122,22 +159,27 @@ export class ProviderRegistry {
     if (!status.executable) return null
     if (provider.advise) return provider.advise(status)
     const plan = await this.#plan(provider, status.executable)
+    if (!this.#enabled(provider.id)) return null
     const latest = await this.#latest.get(plan.latest, { fresh: refresh })
     return versionAdvisory(plan, status.version, latest)
   }
 
   async refresh(options: { refresh?: boolean } = {}) {
+    const generation = this.#generation
     const providers = await this.list(options)
-    this.#publish({ type: 'providers', providers })
+    if (generation === this.#generation) this.#publish({ type: 'providers', providers })
     return providers
   }
 
   relabel() {
+    this.#generation++
     for (const provider of this.#providers.values()) provider.invalidate()
     void this.refresh().catch(() => {})
   }
 
   changed(provider: ProviderId) {
+    this.#generation++
+    if (!this.#enabled(provider)) this.#disabledAt.set(provider, this.#generation)
     this.#providers.get(provider)?.invalidate()
     void this.refresh().catch(() => {})
   }
@@ -158,7 +200,9 @@ export class ProviderRegistry {
     if (this.#running.has(id)) return { ok: false, error: copyOf(registryCopy).updating(PROVIDER_NAMES[id]) }
     this.#running.add(id)
     try {
+      const check = this.guard(id)
       const status = await provider.status()
+      check()
       if (!status.executable) {
         this.#running.delete(id)
         return { ok: false, error: status.problem ?? copyOf(registryCopy).notInstalled(id) }
@@ -179,6 +223,7 @@ export class ProviderRegistry {
         }
       }
       const plan = await this.#plan(provider, status.executable)
+      check()
       if (!plan.automatic || !plan.command) {
         this.#running.delete(id)
         return {
@@ -230,6 +275,7 @@ export class ProviderRegistry {
       }
       this.#updates.set(id, running(copyOf(registryCopy).checkingVersion))
       provider.invalidate()
+      if (!this.#enabled(id)) throw new Error(disabledProblem(id))
       const after = await provider.status({ refresh: true })
       const changed = Boolean(after.version && after.version !== before)
       if (changed) this.#bump(id)

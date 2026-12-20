@@ -1,4 +1,5 @@
 import { bilingual } from '@dfs/contracts'
+import type { TailnetProblem } from '../tailnet.ts'
 
 export const reachabilityCopy = bilingual({
   zh: {
@@ -25,6 +26,28 @@ export const reachabilityCopy = bilingual({
     lanOff: '内网直连关着：打开后同一网络的桌面客户端能连',
     tailnetDirectOff: '内网直连关着：打开后 tailnet 里的桌面客户端能直连这个地址',
     noLan: '这台电脑现在没有内网地址：连上 Wi-Fi 或网线后会出现',
+    peerLocal: '只能连接这台电脑上的其他工作台',
+    peerLan: '局域网地址不加密，不能用于互连',
+    peerDirectOff: '内网直连关着：打开后可用这个地址互连',
+    peerDirectProblem: '内网直连未能开启',
+    peerRemoteOff: '远程访问关着：打开后可用',
+    peerEnvOff: '已用 DFS_CONSOLE_TAILSCALE=off 停用 Tailscale',
+    peerNoCommand: '找不到 tailscale 命令，安装后可用',
+    peerTailnet: {
+      missing: '未安装 Tailscale',
+      'not-running': 'Tailscale 未登录或未运行',
+      'no-dns-name': '未开启 MagicDNS',
+      'https-disabled': 'tailnet 未开启 HTTPS 证书',
+      'permission-denied': '没有权限配置 Tailscale',
+      'port-occupied': 'HTTPS 端口已被其他程序占用',
+      timeout: 'Tailscale 没有响应',
+      'status-failed': '读取 Tailscale 状态失败',
+      'serve-status-failed': '读取 Tailscale 转发配置失败',
+      'serve-failed': '配置 Tailscale 转发失败',
+      failed: '配置 Tailscale 失败',
+      'not-published': '还没有发布到 tailnet',
+      'still-served': '远程访问已关闭，转发还没撤掉',
+    } satisfies Record<TailnetProblem, string>,
   },
   en: {
     header: 'Console addresses:',
@@ -52,5 +75,27 @@ export const reachabilityCopy = bilingual({
     lanOff: 'LAN direct is off. Turn it on so desktop clients on the same network can connect',
     tailnetDirectOff: 'LAN direct is off. Turn it on so desktop clients in the tailnet can connect to this address',
     noLan: 'This computer has no LAN address right now. One appears once Wi-Fi or Ethernet is connected',
+    peerLocal: 'Only for other consoles on this computer',
+    peerLan: "LAN addresses aren't encrypted, so computers can't connect over them",
+    peerDirectOff: 'LAN direct is off. Turn it on to connect computers over this address',
+    peerDirectProblem: "LAN direct couldn't be turned on",
+    peerRemoteOff: 'Remote access is off. Turn it on to use this address',
+    peerEnvOff: 'Tailscale is turned off by DFS_CONSOLE_TAILSCALE=off',
+    peerNoCommand: "The tailscale command wasn't found. Install it to use this address",
+    peerTailnet: {
+      missing: "Tailscale isn't installed",
+      'not-running': "Tailscale isn't signed in or running",
+      'no-dns-name': 'MagicDNS is off',
+      'https-disabled': 'HTTPS certificates are off for the tailnet',
+      'permission-denied': 'No permission to configure Tailscale',
+      'port-occupied': 'The HTTPS port is in use by another program',
+      timeout: "Tailscale isn't responding",
+      'status-failed': "Couldn't read the Tailscale status",
+      'serve-status-failed': "Couldn't read the Tailscale serve config",
+      'serve-failed': "Couldn't set up Tailscale serve",
+      failed: "Couldn't set up Tailscale",
+      'not-published': 'Not published to the tailnet yet',
+      'still-served': "Remote access is off, but the forward isn't removed yet",
+    } satisfies Record<TailnetProblem, string>,
   },
 })

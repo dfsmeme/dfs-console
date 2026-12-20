@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   ambientLanguage,
   copyOf,
@@ -10,7 +10,7 @@ import {
   type Language,
   NEW_ENGINE_DIR,
   newProjectId,
-  type ProjectId,
+  ProjectId,
   withDetail,
 } from '@dfs/contracts'
 import { isWindows } from '@dfs/contracts/process'
@@ -25,8 +25,6 @@ import { tildePath } from '../shared/home-path.ts'
 import {
   ENGINE_RULE,
   NO_REMOTION,
-  NUMBER_PATTERN,
-  NUMBER_RULE,
   newProjectEngine,
   SLUG_PATTERN,
   SLUG_RULE,
@@ -46,7 +44,6 @@ const GIT_TIMEOUT_MS = 60_000
 const INHERITED_GIT_VARIABLES = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR']
 const GITIGNORE = ['node_modules/', '.DS_Store', '.env']
 const HYPERFRAMES_STATE_DIR = '.hyperframes/'
-const NAME_PATTERN = /^\d{3}_[a-z0-9_]+$/
 const LAST_ENGINE_KEY = 'newProjectEngine'
 
 export function lastNewProjectEngine(db: Database): Engine | null {
@@ -74,15 +71,6 @@ export function projectGitConfig(platform: NodeJS.Platform = process.platform) {
 
 export function firstCommitMessage(name: string, language: Language = ambientLanguage()) {
   return projectCreationAgentText[language].commit(name)
-}
-
-export function nextProjectNumber(names: string[]) {
-  let max = 0
-  for (const name of names) {
-    const match = /^(\d{3})_/.exec(name)
-    if (match) max = Math.max(max, Number(match[1]))
-  }
-  return String(max + 1).padStart(3, '0')
 }
 
 function engineLines(engine: Engine, language: Language) {
@@ -164,6 +152,7 @@ function failed(error: string, cleanup: string | null, step: CreationStep | null
 }
 
 interface Creation {
+  id: ProjectId
   dir: string
   name: string
   title: string | null
@@ -171,10 +160,20 @@ interface Creation {
   shown: string
 }
 
-function recordedEngineOf(text: string | null): Engine | null {
+const RETRY_FILE = join('.dfs', 'creation-failed')
+
+function retryMarker({ dir, id }: Pick<Creation, 'dir' | 'id'>) {
+  return JSON.stringify({ dir, id })
+}
+
+function unfinishedProject(dir: string, name: string, shown: string): Creation | null {
   try {
-    const { engine } = JSON.parse(text ?? '') as { engine?: unknown }
-    return ENGINES.find((name) => name === engine) ?? null
+    const data = JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8'))
+    const id = ProjectId.parse(data.id)
+    const engine = ENGINES.find((item) => item === data.engine)
+    if (!engine || data.engineDir !== NEW_ENGINE_DIR) return null
+    if (readFileSync(join(dir, RETRY_FILE), 'utf8') !== retryMarker({ dir, id })) return null
+    return { dir, id, name, shown, engine, title: typeof data.title === 'string' ? data.title : null }
   } catch {
     return null
   }
@@ -203,28 +202,21 @@ export class ProjectCreator {
     return problem ? copyOf(projectCreationCopy).badDir(problem) : null
   }
 
-  #nextNumber(dir: string) {
-    let names: string[] = []
-    try {
-      names = readdirSync(dir)
-    } catch {}
-    return nextProjectNumber([...names, ...this.#projects.dirs().map((path) => basename(path))])
-  }
-
   info(): NewProjectInfo {
     const dir = this.#newProjectsDir()
     const problem = this.#problem(dir)
     return {
       dir,
-      nextNumber: this.#nextNumber(dir),
       problem,
       problemInSettings: problem !== null,
       lastEngine: lastNewProjectEngine(this.#db),
     }
   }
 
-  #target(name: string) {
+  #target(name: string, expectedParent?: string) {
     const parent = this.#newProjectsDir()
+    if (expectedParent !== undefined && parent !== expectedParent)
+      throw new ProjectError(409, copyOf(projectCreationCopy).dirChanged)
     const problem = this.#problem(parent)
     if (problem) throw new ProjectError(400, problem)
     const dir = join(parent, name)
@@ -233,19 +225,23 @@ export class ProjectCreator {
   }
 
   async create(body: CreateProjectBody): Promise<CreateProjectResponse> {
-    const number = body.number.trim()
-    const slug = body.slug.trim()
+    const name = body.slug.trim()
     const title = cleanTitle(body.title)
-    if (!NUMBER_PATTERN.test(number)) throw new ProjectError(400, NUMBER_RULE())
-    if (!SLUG_PATTERN.test(slug)) throw new ProjectError(400, SLUG_RULE())
+    if (!SLUG_PATTERN.test(name)) throw new ProjectError(400, SLUG_RULE())
     if (title && (title.length > TITLE_LIMIT || /[\r\n]/.test(title))) {
       throw new ProjectError(400, copyOf(projectCreationCopy).titleLimit(TITLE_LIMIT))
     }
     if (!ENGINES.includes(body.engine)) throw new ProjectError(400, ENGINE_RULE())
     if (!newProjectEngine(body.engine)) throw new ProjectError(400, NO_REMOTION())
-    const name = `${number}_${slug}`
-    const dir = this.#target(name)
-    const creation: Creation = { dir, name, title, engine: body.engine, shown: tildePath(dir, this.#projects.home) }
+    const dir = this.#target(name, body.dir)
+    const creation: Creation = {
+      id: newProjectId(),
+      dir,
+      name,
+      title,
+      engine: body.engine,
+      shown: tildePath(dir, this.#projects.home),
+    }
     const taken = copyOf(projectCreationCopy).exists(creation.shown)
     if (existsSync(dir) || this.#running.has(name)) throw new ProjectError(409, taken)
     this.#progress(creation, 'files')
@@ -261,9 +257,9 @@ export class ProjectCreator {
       )
     }
     try {
-      for (const [file, text] of Object.entries(projectFiles(newProjectId(), title, name, body.engine))) {
+      for (const [file, text] of Object.entries(projectFiles(creation.id, title, name, body.engine))) {
         mkdirSync(join(dir, file, '..'), { recursive: true })
-        writeFileSync(join(dir, file), text)
+        writeFileSync(join(dir, file), text, { flag: 'wx' })
       }
     } catch (error) {
       return failed(
@@ -276,27 +272,25 @@ export class ProjectCreator {
     return this.#build(creation)
   }
 
-  async retry(name: string): Promise<CreateProjectResponse> {
-    if (!NAME_PATTERN.test(name)) throw new ProjectError(400, copyOf(projectCreationCopy).badRetryDir)
-    const dir = this.#target(name)
+  async retry(name: string, expectedParent?: string): Promise<CreateProjectResponse> {
+    if (!SLUG_PATTERN.test(name)) throw new ProjectError(400, copyOf(projectCreationCopy).badRetryDir)
+    const dir = this.#target(name, expectedParent)
     const shown = tildePath(dir, this.#projects.home)
     if (this.#running.has(name)) throw new ProjectError(409, copyOf(projectCreationCopy).creating(shown))
     if (this.#projects.dirs().includes(dir))
       throw new ProjectError(409, copyOf(projectCreationCopy).alreadyListed(shown))
-    let text: string | null = null
-    try {
-      text = readFileSync(join(dir, PROJECT_FILE), 'utf8')
-    } catch {}
-    const recorded = recordedEngineOf(text)
-    if (!recorded) throw new ProjectError(409, copyOf(projectCreationCopy).notRetryable(shown))
-    if (!newProjectEngine(recorded)) throw new ProjectError(409, NO_REMOTION())
+    const creation = unfinishedProject(dir, name, shown)
+    const refused = new ProjectError(409, copyOf(projectCreationCopy).notRetryable(shown))
+    if (!creation) throw refused
+    if (!newProjectEngine(creation.engine)) throw new ProjectError(409, NO_REMOTION())
     if (await this.#committed(dir)) throw new ProjectError(409, copyOf(projectCreationCopy).committed(shown))
-    let title: string | null = null
+    if (this.#projects.dirs().includes(dir) || unfinishedProject(dir, name, shown)?.id !== creation.id) throw refused
     try {
-      const parsed = JSON.parse(text ?? '') as { title?: unknown }
-      title = typeof parsed.title === 'string' ? parsed.title : null
-    } catch {}
-    return this.#build({ dir, name, title, engine: recorded, shown })
+      unlinkSync(join(dir, RETRY_FILE))
+    } catch {
+      throw refused
+    }
+    return this.#build(creation)
   }
 
   async #committed(dir: string) {
@@ -328,7 +322,14 @@ export class ProjectCreator {
   async #steps(creation: Creation): Promise<CreateProjectResponse> {
     const { dir, name, title, engine } = creation
     const env = gitEnvironment(this.#env)
-    const stop = (step: CreationStep, error: string) => failed(error, this.#retryable(creation), step, name)
+    const stop = (step: CreationStep, error: string) => {
+      try {
+        writeFileSync(join(dir, RETRY_FILE), retryMarker(creation), { flag: 'wx' })
+      } catch {
+        return failed(error, this.#leftover(creation), step, null)
+      }
+      return failed(error, this.#retryable(creation), step, name)
+    }
     this.#progress(creation, 'git')
     const init = await runGit(['init', '-q', '-b', 'main'], dir, env)
     if (init) return stop('git', copyOf(projectCreationCopy).gitInitFailed(init))

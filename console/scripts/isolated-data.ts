@@ -11,10 +11,6 @@ import { CONSOLE_DB_FILE, openDataDir } from '../server/db.ts'
 import { sourceDigest, sourceProjects } from '../server/dev-version.ts'
 import { freePort } from '../server/plugins/ports.ts'
 import { isInside, PROJECT_FILE, Projects, readIdFile } from '../server/projects.ts'
-import { defineProviderSettings } from '../server/provider-settings.ts'
-import { SecretStore } from '../server/secrets.ts'
-import { Settings } from '../server/settings.ts'
-import { PROVIDER_IDS, providerSettingKey } from '../shared/api.ts'
 
 const slots = ['a', 'b', 'c'] as const
 export const repo = resolve(import.meta.dirname, '../..')
@@ -209,9 +205,6 @@ function seed(item: Instance, source: string) {
     if (db.prepare('SELECT count(*) AS n FROM threads WHERE provider_session_id IS NOT NULL').get()?.n !== 0)
       throw new Error('Unexpected provider sessions')
     new Projects(db, { home: item.home, isolatedRoot: item.projects }).add(project)
-    const settings = new Settings({ db, env: {} })
-    defineProviderSettings(settings, { home: item.home, secrets: new SecretStore(join(item.data, 'secrets')) })
-    for (const provider of PROVIDER_IDS) settings.set(providerSettingKey(provider, 'enabled'), false)
   } finally {
     db.close()
   }

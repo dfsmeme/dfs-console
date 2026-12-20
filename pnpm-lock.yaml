@@ -176,6 +176,9 @@ importers:
       '@dfs/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@dfs/updater':
+        specifier: workspace:*
+        version: link:../updater
       ws:
         specifier: ^8.23.0
         version: 8.23.0
@@ -439,6 +442,9 @@ importers:
       '@dfs/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@dfs/updater':
+        specifier: workspace:*
+        version: link:../../packages/updater
       '@hono/node-server':
         specifier: ^2.1.6
         version: 2.1.6(hono@4.13.16)

@@ -101,10 +101,6 @@ export class ConsoleListener {
     return this.#state
   }
 
-  get host() {
-    return this.#host
-  }
-
   directOrigins() {
     return directOrigins(this.#port, this.#interfaces)
   }
@@ -124,7 +120,6 @@ export class ConsoleListener {
       this.#host = LAN_HOST
       this.#set({ kind: 'on' })
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') throw error
       await listenOn(this.#server, this.#port, this.#localHost)
       this.#set({ kind: 'problem', message: this.#failure(error as Error) })
     }
@@ -138,7 +133,7 @@ export class ConsoleListener {
   async #switch(lan: boolean) {
     const target = lan ? LAN_HOST : this.#localHost
     if (target === this.#host) {
-      if (lan) this.#set({ kind: 'on' })
+      if (this.#state.kind === 'problem') this.#set({ kind: 'off' })
       return
     }
     this.#server.close()

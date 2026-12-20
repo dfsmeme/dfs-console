@@ -96,6 +96,7 @@ describe('会话', () => {
         permissionMode: 'supervised',
         traits: { effort: null, fast: false, ultracode: false },
         onPreparing: expect.any(Function),
+        beforeSend: expect.any(Function),
       },
     ])
     expect(events(thread.id).map((event) => [event.kind, event.data])).toEqual([
@@ -431,6 +432,104 @@ describe('服务重启', () => {
     await restarted.send(thread.id, '接着做')
     expect(provider.sessions.at(-1)?.ctx).toMatchObject({ resume: true, providerSessionId: 'session-1' })
     await restarted.shutdown()
+  })
+})
+
+describe('停用后的待发消息', () => {
+  let enabled = true
+
+  beforeEach(async () => {
+    await conversations.shutdown()
+    enabled = true
+    conversations = new Conversations({
+      db,
+      hub,
+      providers: [provider],
+      enabled: () => enabled,
+      retryDelays: [10],
+      projects: { resolve: (id: string) => ({ id, name: 'video', path: 'video', dir: '/work/video' }) as never },
+    })
+  })
+
+  function disable() {
+    enabled = false
+    hub.publish({ type: 'settings', settings: [{ key: 'providers.claude.enabled', value: false } as never] })
+  }
+
+  it.each([true, false])('排队和插话留在原会话，重启也不重放，停用前已收到未送达结果 %s', async (early) => {
+    const { thread, session } = await newThread()
+    conversations.queue(thread.id, '第一条', { threadId: 'a', title: '来源' })
+    conversations.queue(thread.id, '第二条', { threadId: 'a', title: '来源' })
+    await conversations.send(thread.id, '追加', { steer: true })
+    if (early) {
+      session.steers[0].settle('missed')
+      await until(() =>
+        conversations.store.threadItems(thread.id).some(({ item }) => item.type === 'user' && item.steer === 'resent'),
+      )
+    }
+    disable()
+    expect(conversations.queuedCount()).toBe(0)
+    expect(conversations.state(thread.id)).toBe('running')
+    enabled = true
+    if (!early) session.steers[0].settle('missed')
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    const dropped = () =>
+      conversations.store
+        .threadItems(thread.id)
+        .flatMap(({ item }) => (item.type === 'user' && item.steer === 'dropped' ? [item.text] : []))
+    await until(() => dropped().length === 3)
+    expect(session.turns).toHaveLength(1)
+    await conversations.shutdown()
+    conversations = make()
+    conversations.recover()
+    expect(dropped().sort()).toEqual(['第一条', '第二条', '追加'].sort())
+    expect(conversations.state(thread.id)).toBe('idle')
+    await conversations.send(thread.id, '手动重发')
+    expect(provider.sessions.at(-1)?.turns.map((turn) => turn.text)).toEqual(['手动重发'])
+  })
+
+  it('补发已进入适配器但还没交给模型，停用后只显示一次原文', async () => {
+    const { thread, session } = await newThread()
+    let release = () => {}
+    const wait = new Promise<void>((done) => {
+      release = done
+    })
+    let preparing = false
+    session.startTurn = async (request) => {
+      preparing = true
+      await wait
+      request.beforeSend?.()
+      session.turns.push(request)
+    }
+    await conversations.send(thread.id, '追加', { steer: true })
+    session.steers[0].settle('missed')
+    session.ctx.sink.turnEnded({ status: 'completed' })
+    await until(() => preparing)
+    disable()
+    release()
+    await until(() => conversations.state(thread.id) === 'idle')
+    expect(session.turns).toHaveLength(1)
+    const visible = conversations.store
+      .threadItems(thread.id)
+      .filter(({ item }) => item.type === 'user' && item.text === '追加' && item.steer !== 'resent')
+    expect(visible).toHaveLength(1)
+    expect(events(thread.id).at(-1)?.data).toMatchObject({
+      type: 'failed',
+      error: providerDisabledMessage(provider.id),
+    })
+  })
+
+  it.each([true, false])('中止已安排的自动重试，是否收到设置事件 %s', async (event) => {
+    const { thread, session } = await newThread()
+    session.ctx.sink.turnEnded({ status: 'failed', error: 'read ECONNRESET' })
+    if (event) {
+      disable()
+      enabled = true
+    } else enabled = false
+    await until(() => conversations.state(thread.id) === 'idle')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(session.turns).toHaveLength(1)
+    expect(events(thread.id).at(-1)?.data).toMatchObject({ type: 'failed', error: 'read ECONNRESET' })
   })
 })
 

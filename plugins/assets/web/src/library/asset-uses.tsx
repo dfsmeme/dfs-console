@@ -2,6 +2,8 @@ import { copyOf } from '@dfs/contracts'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { fetchAssetUses } from '@/lib/api'
@@ -85,8 +87,12 @@ function Group({ group, folded, namesKnown }: { group: UseGroup; folded: boolean
 
 export function UsesLoading() {
   const copy = useCopy(assetUsesCopy)
+  const revealed = useRevealed()
   return (
-    <span className="flex items-center gap-1.5 text-muted-foreground" data-uses="loading">
+    <span
+      className={cn('flex items-center gap-1.5 text-muted-foreground', !revealed && 'invisible')}
+      data-uses="loading"
+    >
       <Spinner className="size-3.5" aria-hidden="true" />
       {copy.loading}
     </span>

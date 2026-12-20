@@ -5,6 +5,7 @@ import { copyOf, UPLOAD_OFFSET_HEADER } from '@dfs/contracts'
 import { CLIENT_USER_AGENT_MARK, SESSION_COOKIE } from '@dfs/contracts/desktop'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shellCopy } from '../copy/client/shell.ts'
+import { NotifyPermission } from '../notify-permission.ts'
 import { ConnectionStore } from './connections.ts'
 import { ClientShell } from './shell.ts'
 import { identityOf } from './uploads/files.ts'
@@ -14,7 +15,13 @@ const { windows, register, unlock, resume, loadURL } = vi.hoisted(() => ({
   windows: vi.fn(
     class {
       setVisible = vi.fn()
-      webContents = { setWindowOpenHandler: vi.fn(), on: vi.fn(), loadURL, isDestroyed: () => true }
+      webContents = {
+        setWindowOpenHandler: vi.fn(),
+        on: vi.fn(),
+        loadURL,
+        ipc: { handle: vi.fn() },
+        isDestroyed: () => true,
+      }
     },
   ),
   loadURL: vi.fn(async () => {}),
@@ -47,6 +54,8 @@ vi.mock('electron', () => ({
 }))
 
 let dir: string
+const notifyPermission = (userDataDir: string) =>
+  new NotifyPermission({ appId: 'test', userDataDir, request: vi.fn(), openUrl: vi.fn(), log: vi.fn() })
 let client: ClientShell | undefined
 
 afterEach(() => {
@@ -98,6 +107,7 @@ async function fixture() {
       userDataDir: dir,
       store,
       secureOrigins: [],
+      notifyPermission: notifyPermission(dir),
       log,
       relaunch: vi.fn(),
       uploadsChanged: vi.fn(),

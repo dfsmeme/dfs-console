@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@dfs/contracts": "workspace:*",
+    "@dfs/updater": "workspace:*",
     "ws": "^8.23.0"
   },
   "devDependencies": {

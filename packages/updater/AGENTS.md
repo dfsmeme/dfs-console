@@ -1,6 +1,6 @@
 # updater
 
-桌面程序和自用版常驻服务共用的更新模块（`docs/decisions/0057`、`0066`）：查版的频率和退避、签名清单、续传下载、库的版本和兼容判断、换版前的快照。只放两边都用的；桌面特有的（AppImage 和 Windows 怎么换、托盘和弹窗）留在 `desktop/`，常驻服务怎么换版留在 `console/server/server-update/`。
+桌面程序、工作台和插件共用的更新模块（`docs/decisions/0057`、`0066`）：查版的频率和退避、签名清单、续传下载、库的版本和兼容判断、换版前的快照。只放两边都用的；桌面特有的（AppImage 和 Windows 怎么换、托盘和弹窗）留在 `desktop/`，常驻服务怎么换版留在 `console/server/server-update/`。
 
 ## 命令
 
@@ -26,6 +26,9 @@ src/updater.ts          Updater：定时查、下载、状态（`UpdateState`）
 src/server-manifest.ts  自用通道的服务包清单（server-v1.json）：格式、签名、版本加构建号比新旧、通道目录里的包
 src/file-fetch.ts       读本地目录的 Fetch：file:// 地址，带 Range、If-Range、ETag
 src/data.ts             数据目录里的库：版本、换版前后兼不兼容、SQLite 在线备份的快照
+src/data-lock.ts        数据目录独占锁和进程存活检查
+src/formats.ts          插件库的相对路径、版本和结构检查，改库格式时与各插件的迁移一起维护
+src/upgrade.ts          已有库清单、升级前快照和恢复检查，CONSOLE_FORMAT 与工作台最新版同步
 src/copy/               说明的字，中英两份
 ```
 

@@ -1,7 +1,6 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, copyOf } from '@dfs/contracts'
 import { IconAction } from '@dfs/ui/components/icon-action'
-import { LibraryNavFold, LibraryNavGroup, LibraryNavItem } from '@dfs/ui/components/library-nav'
-import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { LibraryNavFold, LibraryNavGroup, LibraryNavItem, LibraryNavLoading } from '@dfs/ui/components/library-nav'
 import { useCopy } from '@dfs/ui/lib/language'
 import { CircleDashed, Clapperboard, Folder, FolderMinus, Layers, Plus, Star, TriangleAlert } from 'lucide-react'
 import { KindDot } from '@/components/kind-badge'
@@ -126,7 +125,7 @@ export function AssetNav({
             ) : undefined
           }
         >
-          {list ? null : <Spinner className="ms-2.5 size-4" />}
+          {list ? null : <LibraryNavLoading />}
           {list?.collections.map((collection) => (
             <LibraryNavItem
               key={collection.id}

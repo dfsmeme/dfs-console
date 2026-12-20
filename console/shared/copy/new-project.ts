@@ -2,7 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const newProjectCopy = bilingual({
   zh: {
-    badNumber: '编号须为三位数字，如 003',
     badSlug: '短名只能包含小写字母、数字和下划线，如 ai_meeting',
     chooseEngine: '请选择引擎：Remotion 或 HyperFrames',
     chooseHyperFrames: '请选择引擎：HyperFrames',
@@ -15,7 +14,6 @@ export const newProjectCopy = bilingual({
     stepCommit: '提交并加入项目列表',
   },
   en: {
-    badNumber: 'The number is three digits, such as 003',
     badSlug: 'The short name uses lowercase letters, digits and underscores, such as ai_meeting',
     chooseEngine: 'Choose an engine: Remotion or HyperFrames',
     chooseHyperFrames: 'Choose an engine: HyperFrames',

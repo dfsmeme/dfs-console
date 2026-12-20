@@ -14,6 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { DirectoryPickerHost } from '@/components/directory-picker'
 import { FirstRun } from '@/components/first-run'
 import { DeleteProjectDialog } from '@/components/projects/delete-project-dialog'
@@ -62,7 +63,7 @@ function useElementWidth(ref: RefObject<HTMLElement | null>) {
     if (!element) return
     setWidth(element.getBoundingClientRect().width)
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width)
+      if (entry) flushSync(() => setWidth(entry.contentRect.width))
     })
     observer.observe(element)
     return () => observer.disconnect()
@@ -108,6 +109,8 @@ export function ShellFrame(props: FrameProps) {
         {
           '--sidebar-width': `${windowWidth - workspaceSpace(windowWidth, false)}px`,
           '--sidebar-width-icon': `${railWidth(windowWidth)}px`,
+          '--page-width': wide ? `${workspaceSpace(windowWidth, true)}px` : '100%',
+          '--workspace-width': wide ? `${workspaceSpace(windowWidth, sidebarCollapsed)}px` : '100%',
         } as CSSProperties
       }
       className="h-svh min-h-0 overflow-hidden bg-background"
@@ -240,7 +243,7 @@ export function ContentFrame({
       aria-hidden={!shown || undefined}
       className={cn(
         'absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-background',
-        !shown && 'pointer-events-none invisible',
+        !shown && 'pointer-events-none invisible w-(--page-width)',
       )}
     >
       {wide ? (

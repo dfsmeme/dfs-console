@@ -317,6 +317,25 @@ export const DESKTOP_BRIDGE = 'dfsDesktop'
 
 export const OPEN_CONNECTIONS = 'desktop:open-connections'
 
+export const DESKTOP_WINDOW_KEY = 'dfsWindow'
+
+export const SHOW_WINDOW = 'desktop:show-window'
+
+export const ASK_NOTIFY = 'desktop:ask-notify'
+
+export const OPEN_NOTIFY_SETTINGS = 'desktop:open-notify-settings'
+
+export interface DesktopWindowApi {
+  show(): Promise<void>
+  askNotify?(byHand: boolean): Promise<void>
+  openNotifySettings?(): Promise<void>
+}
+
+export function desktopWindow(): DesktopWindowApi | null {
+  const api = (globalThis as Record<string, unknown>)[DESKTOP_WINDOW_KEY]
+  return api && typeof api === 'object' ? (api as DesktopWindowApi) : null
+}
+
 export interface DesktopBridge {
   openConnections?(): Promise<void>
   pathForFile(file: File): string

@@ -43,7 +43,7 @@ export function OnboardingDialog() {
         </DialogHeader>
         <DialogPanel className="divide-y">
           {report?.items.map((item) => (
-            <OnboardingItemRow key={item.id} item={item} className="px-0" />
+            <OnboardingItemRow key={item.id} item={item} className="px-0" onManage={close} />
           ))}
           {report ? <ProjectsDirRow report={report} home={home} className="px-0" /> : null}
         </DialogPanel>
@@ -53,7 +53,9 @@ export function OnboardingDialog() {
             {copy.recheck}
           </Button>
           <Button ref={start} onClick={close} data-onboarding-start>
-            {copy.start}
+            {report?.items.some((item) => item.id === 'assistant' && !item.ok && item.optional)
+              ? copy.skip
+              : copy.start}
           </Button>
         </DialogFooter>
       </DialogPopup>

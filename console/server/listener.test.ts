@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { createServer as createNetServer, type Socket } from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { directAccessOf } from './http-server.ts'
 import { ConsoleListener, directOrigins, isHostRequest, LAN_HOST, LOCAL_HOST } from './listener.ts'
 
@@ -52,7 +52,7 @@ describe('内网直连的地址', () => {
 })
 
 describe('监听', () => {
-  it('默认只监听本机；打开后换到所有网卡，关掉换回来，接着收请求', async () => {
+  it('关着时只监听本机，打开后换到所有网卡，关掉换回来，接着收请求', async () => {
     const port = await freePort()
     server = createServer((_req, res) => res.end('ok'))
     const listener = new ConsoleListener({ server, port, interfaces })
@@ -83,6 +83,42 @@ describe('监听', () => {
     await listener.start(true)
     expect(server.address()).toMatchObject({ address: LAN_HOST, port })
     expect(listener.state).toEqual({ kind: 'on' })
+  })
+
+  it('启动时其他网卡的端口被占，退回本机并写明问题，关闭后清除错误，重开能恢复', async () => {
+    const port = await freePort()
+    const http = createServer()
+    server = http
+    vi.spyOn(http, 'listen').mockImplementationOnce(() => {
+      queueMicrotask(() => http.emit('error', Object.assign(new Error(), { code: 'EADDRINUSE' })))
+      return http
+    })
+    const listener = new ConsoleListener({ server, port, interfaces })
+    await listener.start(true)
+    expect(http.address()).toMatchObject({ address: LOCAL_HOST, port })
+    expect(listener.state).toMatchObject({ kind: 'problem', message: expect.stringContaining(String(port)) })
+    const changed = vi.fn()
+    listener.onChange(changed)
+    await listener.apply(false)
+    expect(listener.state.kind).toBe('off')
+    expect(changed).toHaveBeenCalledOnce()
+    await listener.apply(true)
+    expect(http.address()).toMatchObject({ address: LAN_HOST, port })
+    expect(listener.state.kind).toBe('on')
+  })
+
+  it('启动时本机端口也被占，仍报告启动失败', async () => {
+    const port = await freePort()
+    const other = createNetServer()
+    await new Promise<void>((resolve) => other.listen(port, LOCAL_HOST, resolve))
+    try {
+      server = createServer()
+      const listener = new ConsoleListener({ server, port, interfaces })
+      await expect(listener.start(true)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+      expect(server.listening).toBe(false)
+    } finally {
+      await new Promise((done) => other.close(done))
+    }
   })
 
   it('开着时只收本机、内网和 tailnet 来的连接，别的直接断开', async () => {
@@ -132,10 +168,10 @@ describe('请求是不是主机本机发的', () => {
     expect(isHostRequest(req('127.0.0.1', { host: '127.0.0.1:9010' }))).toBe(true)
     expect(isHostRequest(req('::1', { host: 'localhost:9010' }))).toBe(true)
     expect(isHostRequest(req('100.64.0.2', { host: '127.0.0.1:9010' }))).toBe(false)
-    expect(isHostRequest(req('127.0.0.1', { host: 'tim01.example.ts.net', 'x-forwarded-for': '100.64.0.2' }))).toBe(
+    expect(isHostRequest(req('127.0.0.1', { host: 'desk1.example.ts.net', 'x-forwarded-for': '100.64.0.2' }))).toBe(
       false,
     )
     expect(isHostRequest(req('127.0.0.1', { host: '127.0.0.1:9010', 'x-forwarded-for': '100.64.0.2' }))).toBe(false)
-    expect(isHostRequest(req('127.0.0.1', { host: 'tim01.example.ts.net' }))).toBe(false)
+    expect(isHostRequest(req('127.0.0.1', { host: 'desk1.example.ts.net' }))).toBe(false)
   })
 })

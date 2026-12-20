@@ -1,5 +1,6 @@
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { MigrationProgress } from '@dfs/contracts'
 import {
   acceptLanguageOf,
   copyOf,
@@ -12,6 +13,8 @@ import {
 import { DATABASE_EXIT_CODE, isMaintenanceBlock, SERVICE_ENV } from '@dfs/contracts/desktop'
 import { desktopExecutable } from '@dfs/contracts/local-console'
 import { formatPageApi } from '@dfs/contracts/page-version'
+import { ownerOf, pluginDatabases, pluginFormats } from '@dfs/updater/formats'
+import { finishUpgrade, readInventory } from '@dfs/updater/upgrade'
 import { CONSOLE_SETTINGS, providerSettingKey, UPDATES_SECTION } from '../shared/api.ts'
 import { CONSOLE_API_VERSION } from '../shared/build.ts'
 import { RELEASE_BUILD } from '../shared/edition.ts'
@@ -34,8 +37,8 @@ import {
   newProjectsDirProblem,
   prepareDefaultProjectsDir,
   settleProjectsDirDefault,
+  startConsoleListener,
   wireConsoleSettings,
-  wireLanDirect,
 } from './console-settings.ts'
 import { type ControlAction, ControlSocket } from './control-socket.ts'
 import { mainCopy } from './copy/main.ts'
@@ -49,7 +52,6 @@ import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
 import { renderGatePages } from './gate-page.ts'
-import { openLockedHome } from './home.ts'
 import { createConsoleServer } from './http-server.ts'
 import { IdleCheck, rendersOutside } from './idle.ts'
 import { Bookmarks } from './items/bookmarks.ts'
@@ -60,6 +62,7 @@ import { ConsoleListener, directOrigins } from './listener.ts'
 import { controlStop, LocalService, packageRelease } from './local-service.ts'
 import { loginPathRefresher } from './login-path.ts'
 import { MediaStore } from './media.ts'
+import { openWorkspace, runtimeMigrations } from './migration-start.ts'
 import { NativePicker, pickerTool } from './native-picker.ts'
 import { takeNodeRuntime } from './node-runtime.ts'
 import { Onboarding, probeCommand } from './onboarding.ts'
@@ -116,8 +119,8 @@ import { workspacePeers } from './service/workspace-peers.ts'
 import { mirrorOutputToLog, reportOpeningFailure } from './service-log.ts'
 import { Settings } from './settings.ts'
 import { Storage } from './storage.ts'
-import { refuseTailscale, Tailnet } from './tailnet.ts'
-import { spawnTailscale, tailscaleExecutable } from './tailscale.ts'
+import { refuseTailscale, serveMarkStore, Tailnet, watchAddresses } from './tailnet.ts'
+import { spawnTailscale, tailscaleExecutable, tailscaleFound } from './tailscale.ts'
 import { clearSkills, materializeSkills, readAgentSources } from './threads/agent-instructions.ts'
 import { AssetCards } from './threads/asset-cards.ts'
 import { Conversations } from './threads/conversations.ts'
@@ -218,9 +221,13 @@ if (serverLayout && openSwitch?.step === 'recovery') {
   process.on('SIGINT', leave)
   await new Promise(() => {})
 }
-const { hadDatabase, opening } = await Promise.resolve()
-  .then(() => openLockedHome(config, lock, (moved) => console.log(copyOf(mainCopy).moved(moved))))
-  .catch(openingFailure)
+const manifests = loadPluginManifests(config.pluginManifests)
+const consoleVersion = () =>
+  serverLayout?.release || (desktopPort && process.env.DFS_DESKTOP_VERSION) || packageRelease(packageRoot) || 'dev'
+const context = { config, lock, plugins: manifests.plugins, runtime: nodeRuntime, release: consoleVersion() }
+const { hadDatabase, opening, ready, upgrading } = await openWorkspace(context, openSwitch, (moved) =>
+  console.log(copyOf(mainCopy).moved(moved)),
+).catch(openingFailure)
 if (!opening.ok) {
   console.error(opening.message)
   if (desktopPort) reportOpeningFailure(config.dataDir, opening.message)
@@ -238,12 +245,13 @@ if (opening.migrated) {
   else console.log(copyOf(mainCopy).migrated(from, to, steps.join(copyOf(mainCopy).stepSeparator), backup))
 }
 const existingInstall = settleProjectsDirDefault(db, hadDatabase)
-const manifests = loadPluginManifests(config.pluginManifests)
 const hub = new EventHub()
 const settings = new Settings({ db, publish: (event) => hub.publish(event) })
 const tailnet = new Tailnet({
   run: config.tailscaleAllowed ? spawnTailscale() : refuseTailscale(),
   localPort: config.port,
+  allowed: config.tailscaleAllowed,
+  marks: serveMarkStore(db),
 })
 let listener: ConsoleListener | null = null
 let titler: Titler | null = null
@@ -310,11 +318,29 @@ const currentReachability = () =>
     local: localOrigin,
     tailnet: tailnet.state,
     tailscaleAllowed: config.tailscaleAllowed,
+    tailscaleFound: tailscaleFound(),
     lan: listener?.state ?? { kind: 'off' },
     direct: listener?.directOrigins() ?? directOrigins(config.port),
   })
 let remoteRendersPage: RemoteRendersPage | null = null
+let migration: MigrationProgress | null = null
 const host = new PluginHost({
+  beforeStart: runtimeMigrations(context, (value) => {
+    migration = value
+    hub.publish({ type: 'migration', migration })
+  }),
+  afterStart: (plugin) => {
+    const state = readInventory(config.home)
+    if (
+      state &&
+      !state.pending &&
+      pluginDatabases.some(
+        (id) =>
+          ownerOf(id) === plugin.manifest.id && state.databases[pluginFormats[id].name] !== pluginFormats[id].version,
+      )
+    )
+      finishUpgrade(config.home, consoleVersion())
+  },
   plugins: manifests.plugins,
   resolveRepoDir: (id) => projects.resolve(id).dir,
   cacheDir: config.cacheDir,
@@ -396,12 +422,16 @@ const orchestrator = new Orchestrator({
 conversations.orchestration = orchestrator
 const activeTitler = new Titler({
   backends: {
-    status: async (vendor) =>
-      providerConfigs.enabled(vendor)
-        ? ((await providers.find((provider) => provider.id === vendor)?.status()) ?? null)
-        : null,
-    codex: (request) => codexProvider.oneShot({ ...request, schema: TITLE_SCHEMA }),
-    agy: (request) => antigravityProvider.oneShot(request),
+    status: async (vendor) => {
+      const check = registry.guard(vendor)
+      check()
+      const status = await providers.find((provider) => provider.id === vendor)?.status()
+      check()
+      return status ?? null
+    },
+    codex: (request) =>
+      codexProvider.oneShot({ ...request, schema: TITLE_SCHEMA, beforeSend: registry.guard('codex') }),
+    agy: (request) => antigravityProvider.oneShot({ ...request, beforeSend: registry.guard('antigravity') }),
   },
   enabled: () => settings.get(CONSOLE_SETTINGS.autoTitles) === true,
   workDir: join(config.dataDir, 'titles'),
@@ -473,6 +503,7 @@ const eventSockets = new EventSockets({
   threads: conversations,
   greeting: () => [
     { type: 'build', build: web.build(), release, api: buildApi },
+    { type: 'migration', migration },
     ...(maintenance.view ? [{ type: 'maintenance' as const, maintenance: maintenance.view }] : []),
   ],
 })
@@ -546,8 +577,6 @@ const autoUpdate =
       })
     : null
 if (serverUpdates) serverUpdates.auto = autoUpdate
-const consoleVersion = () =>
-  serverLayout?.release || (desktop && process.env.DFS_DESKTOP_VERSION) || packageRelease(packageRoot) || 'dev'
 const localService = resident || desktop ? localServiceOf() : null
 
 function localServiceOf() {
@@ -692,7 +721,10 @@ const server = createConsoleServer({
     remote,
     remoteThreads,
     transfers,
-    reachability: currentReachability,
+    reachability: () => {
+      tailnet.check()
+      return currentReachability()
+    },
   }),
   host,
   connections,
@@ -734,10 +766,16 @@ const server = createConsoleServer({
 })
 const consoleListener = new ConsoleListener({ server, port: config.port, localHost: config.host })
 listener = consoleListener
-wireLanDirect(settings, consoleListener)
 const publishReachability = () => hub.publish({ type: 'reachability', reachability: currentReachability() })
 consoleListener.onChange(publishReachability)
 tailnet.onChange(publishReachability)
+watchAddresses(
+  () => consoleListener.directOrigins(),
+  (tailnetChanged) => {
+    publishReachability()
+    if (tailnetChanged) tailnet.check()
+  },
+)
 
 async function announce() {
   const pluginNames = manifests.plugins.map((plugin) =>
@@ -752,7 +790,7 @@ async function announce() {
   for (const plugin of manifests.plugins) if (plugin.settingsProblem) console.warn(plugin.settingsProblem)
   const lanState = consoleListener.state
   if (lanState.kind === 'problem') console.warn(lanState.message)
-  if (settings.get(CONSOLE_SETTINGS.tailnet)) await tailnet.apply(true)
+  await tailnet.apply(settings.get(CONSOLE_SETTINGS.tailnet) === true)
   if (desktopPort || config.isolated) return
   if (resident) {
     console.log(formatPairingLinks(currentReachability(), null, copyOf(mainCopy).residentPairHint))
@@ -882,8 +920,23 @@ if (desktop) {
   })
 }
 
-consoleListener.start(settings.get(CONSOLE_SETTINGS.lanDirect) === true).then(
+const checkingStart = upgrading && !maintenance.locked
+if (checkingStart) maintenance.begin('verify', consoleVersion())
+startConsoleListener(settings, consoleListener).then(
   () => {
+    try {
+      if (upgrading) {
+        db.prepare('SELECT id FROM threads LIMIT 1').get()
+        if (!server.listening || (RELEASE_BUILD && !hasBuiltWeb(distDir)))
+          throw new Error(copyOf(mainCopy).noRelease(distDir))
+      }
+      ready()
+      if (checkingStart) maintenance.end()
+    } catch (error) {
+      server.close()
+      void openingFailure(error)
+      return
+    }
     announce().catch((error) => console.error(copyOf(mainCopy).pairNotPrinted, error))
     control.start().catch((error) => console.error(copyOf(mainCopy).controlFailed, error))
     serverUpdates?.start()

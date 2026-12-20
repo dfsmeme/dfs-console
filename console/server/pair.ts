@@ -5,13 +5,16 @@ import { consoleLanguage, defineConsoleSettings, settleProjectsDirDefault } from
 import { callControl, controlTarget } from './control-socket.ts'
 import { pairCopy } from './copy/pair.ts'
 import { processAlive, readDataDirLock, takeDataLock } from './data-dir-lock.ts'
-import { openLockedHome } from './home.ts'
 import { directOrigins } from './listener.ts'
+import { openWorkspace } from './migration-start.ts'
+import { takeNodeRuntime } from './node-runtime.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { formatPairingLinks } from './pairing-links.ts'
+import { loadPluginManifests } from './plugins/manifests.ts'
 import { reachability } from './reachability.ts'
 import { Settings } from './settings.ts'
 import { readTailnet } from './tailnet.ts'
+import { tailscaleFound } from './tailscale.ts'
 
 const config = loadConfig()
 setAmbientLanguage(envLanguage(process.env))
@@ -33,13 +36,25 @@ async function pair() {
   const lock = takeDataLock(config.dataDir, config.port, 'service')
   try {
     if (await delegate()) return
-    const { hadDatabase, opening } = openLockedHome(config, lock, (moved) => console.log(copyOf(pairCopy).moved(moved)))
+    const { hadDatabase, opening, ready } = await openWorkspace(
+      {
+        config,
+        lock,
+        plugins: loadPluginManifests(config.pluginManifests).plugins,
+        runtime: takeNodeRuntime(process.env),
+        release: 'dev',
+      },
+      null,
+      (moved) => console.log(copyOf(pairCopy).moved(moved)),
+      false,
+    )
     if (!opening.ok) throw new Error(opening.message)
     const db = opening.db
     try {
+      ready()
       const existingInstall = settleProjectsDirDefault(db, hadDatabase)
       const settings = new Settings({ db })
-      defineConsoleSettings(settings, { existingInstall })
+      defineConsoleSettings(settings, { existingInstall, isolated: config.isolated })
       setAmbientLanguage(consoleLanguage(settings))
       const tailnetEnabled = config.tailscaleAllowed && settings.get(CONSOLE_SETTINGS.tailnet) === true
       const lanDirect = settings.get(CONSOLE_SETTINGS.lanDirect) === true
@@ -61,6 +76,7 @@ try {
       local: `http://${config.host}:${config.port}`,
       tailnet: await readTailnet(tailnetEnabled, config.port),
       tailscaleAllowed: config.tailscaleAllowed,
+      tailscaleFound: tailscaleFound(),
       lan: lanDirect ? { kind: 'on' } : { kind: 'off' },
       direct: directOrigins(config.port),
     })

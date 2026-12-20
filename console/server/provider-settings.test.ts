@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, ProvidersResponse, SettingResponse, SettingsSnapshot } from '../shared/api.ts'
 import { CLAUDE_SUBSCRIPTION } from '../shared/edition.ts'
 import { tokenizeCliArgs } from './agents/cli-args.ts'
+import { ProviderRegistry } from './agents/registry.ts'
 import { CLAUDE_AUTH_MODE_KEY, CLAUDE_CREDENTIALS_KEY, credentialSecretName } from './claude-auth-settings.ts'
 import { openDataDir } from './db.ts'
 import { issuePairingCode } from './pairing-codes.ts'
@@ -18,7 +19,16 @@ import {
 } from './provider-settings.ts'
 import { SecretStore } from './secrets.ts'
 import { type Env, Settings } from './settings.ts'
-import { FakeProvider, openEventClient, startTestConsole, type TestConsole, tempDir, writeText } from './testing.ts'
+import {
+  addProject,
+  FakeProvider,
+  makeVideoRepo,
+  openEventClient,
+  startTestConsole,
+  type TestConsole,
+  tempDir,
+  writeText,
+} from './testing.ts'
 
 const SECRET = 'sk-ant-test-0123456789-secret'
 
@@ -388,4 +398,98 @@ describe('Claude 的登录方式', () => {
     settings.set(CLAUDE_CREDENTIALS_KEY, [{ name: 'AWS_REGION', sensitive: false, value: 'us-east-1' }])
     expect(changed).toEqual(['claude', 'claude'])
   })
+})
+
+it.each(['关闭', '重开', '旧检查失败'])('刷新晚返回不覆盖新的启用状态 %s', async (scenario) => {
+  const provider = new FakeProvider()
+  const events: ConsoleEvent[] = []
+  let enabled = true
+  const registry = new ProviderRegistry({
+    providers: [provider],
+    enabled: () => enabled,
+    publish: (event) => events.push(event),
+  })
+  const original = await provider.status()
+  let settle!: () => void
+  const pending = new Promise<typeof original>((resolve, reject) => {
+    settle = () => (scenario === '旧检查失败' ? reject(new Error('failed')) : resolve(original))
+  })
+  provider.status = () => pending
+  const check = registry.guard(provider.id)
+  const old = registry.refresh({ refresh: true })
+  enabled = false
+  registry.changed(provider.id)
+  expect(await registry.list()).toMatchObject([{ enabled: false }])
+  if (scenario !== '关闭') {
+    enabled = true
+    provider.status = async () => ({ ...original, executable: null, version: '2' })
+    registry.changed(provider.id)
+    await registry.refresh()
+  }
+  settle()
+  expect(check).toThrow()
+  expect(await old).toMatchObject([enabled ? { enabled: true, version: '2' } : { enabled: false }])
+  expect(events.at(-1)).toMatchObject({ type: 'providers', providers: [{ enabled }] })
+})
+
+it('只允许明确添加和恢复，移除不改变模型和敏感设置', async () => {
+  const { c, cookie } = await start()
+  const api = client(c, cookie)
+  const path = '/api/providers/codex'
+  const key = 'providers.codex.enabled'
+  const add = (restore: boolean, enabled = true) => api.post(`${path}/add`, { restore, enabled })
+  expect(c.settings.info(key)).toMatchObject({ source: 'default', value: null })
+  expect(c.providerConfigs.enabled('codex')).toBe(false)
+  expect((await api.setting(key, true)).status).toBe(409)
+  expect((await add(false, false)).status).toBe(409)
+  expect((await add(false)).status).toBe(200)
+  expect((await add(false)).status).toBe(409)
+  expect(c.providerConfigs.enabled('codex')).toBe(true)
+  await api.setting('providers.codex.favoriteModels', ['a'])
+  await api.setting('providers.codex.environment', [{ name: 'KEEP', sensitive: true, value: SECRET }])
+  const original = c.settings.get('providers.codex.environment')
+  expect((await api.setting(key, false)).status).toBe(200)
+  expect((await api.post(`${path}/remove`)).status).toBe(200)
+  expect(c.settings.info(key)).toMatchObject({ source: 'stored', value: null })
+  expect((await api.post(`/api/settings/${key}/reset`)).status).toBe(409)
+  expect((await api.setting(key, true)).status).toBe(409)
+  expect((await api.post(`${path}/remove`)).status).toBe(409)
+  expect((await add(false)).status).toBe(409)
+  expect((await add(true, false)).status).toBe(200)
+  expect(c.providerConfigs.enabled('codex')).toBe(false)
+  expect((await api.setting(key, true)).status).toBe(200)
+  expect((await api.post(`${path}/remove`)).status).toBe(200)
+  expect(c.providerConfigs.enabled('codex')).toBe(false)
+  expect((await add(true)).status).toBe(200)
+  expect(c.providerConfigs.enabled('codex')).toBe(true)
+  expect(c.settings.get('providers.codex.favoriteModels')).toEqual(['a'])
+  expect(c.settings.get('providers.codex.environment')).toEqual(original)
+  expect(c.secrets.get(secretName('codex', 'KEEP'))).toBe(SECRET)
+  expect(storedRows(c)).not.toContain(SECRET)
+})
+
+it('移除不删除历史、不换助手或偏好，恢复后只能手动在原会话继续', async () => {
+  const { c, cookie } = await start()
+  const api = client(c, cookie)
+  makeVideoRepo(c.root, 'example')
+  const project = addProject(c, 'example')
+  const original = { provider: 'claude', model: 'haiku', permissionMode: 'supervised' } as const
+  c.conversations.rememberDefaults(original)
+  const thread = await c.conversations.create(project, { ...original, text: 'before' })
+  const provider = c.conversations.providers[0] as FakeProvider
+  const session = provider.sessions[0]
+  c.conversations.queue(thread.id, 'queued', { threadId: 'sender', title: 'sender' })
+  expect((await api.post('/api/providers/claude/remove')).status).toBe(200)
+  expect(c.conversations.queuedCount()).toBe(0)
+  session.ctx.sink.turnEnded({ status: 'completed' })
+  expect(c.conversations.get(thread.id)).toMatchObject(original)
+  expect(c.conversations.defaults()).toMatchObject({ provider: 'claude', models: { claude: 'haiku' } })
+  await expect(c.conversations.send(thread.id, 'later')).rejects.toMatchObject({ status: 409 })
+  await expect(c.conversations.updateSettings(thread.id, { model: 'other' })).rejects.toMatchObject({ status: 409 })
+  expect(c.conversations.get(thread.id)).toMatchObject(original)
+  expect((await c.registry.update('claude')).ok).toBe(false)
+  expect((await api.post('/api/providers/claude/add', { restore: true, enabled: true })).status).toBe(200)
+  expect(session.turns).toHaveLength(1)
+  await c.conversations.send(thread.id, 'manual')
+  expect(session.turns.map((turn) => turn.text)).toEqual(['before', 'manual'])
 })

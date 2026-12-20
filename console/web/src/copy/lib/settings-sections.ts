@@ -3,7 +3,10 @@ import { bilingual } from '@dfs/contracts'
 export const settingsSectionsCopy = bilingual({
   zh: {
     console: '工作台',
+    connections: '连接',
+    maintenance: '维护',
     agents: '助手',
+    manageAgents: '管理助手',
     plugins: '插件',
     general: '基础',
     onboarding: '上手检查',
@@ -23,13 +26,16 @@ export const settingsSectionsCopy = bilingual({
   },
   en: {
     console: 'Console',
+    connections: 'Connections',
+    maintenance: 'Maintenance',
     agents: 'Agents',
+    manageAgents: 'Manage agents',
     plugins: 'Plugins',
     general: 'General',
     onboarding: 'Onboarding checks',
     updates: 'Updates',
     localService: 'Local service',
-    remote: 'Computers',
+    remote: 'Computers & projects',
     storage: 'Storage',
     devices: 'Addresses & devices',
     about: 'About',

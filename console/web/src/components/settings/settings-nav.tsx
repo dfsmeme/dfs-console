@@ -1,4 +1,3 @@
-import { copyOf } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -9,6 +8,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/too
 import { useRevealed } from '@dfs/ui/lib/loading-delay'
 import { cn } from '@dfs/ui/lib/utils'
 import {
+  Bot,
   ChevronRight,
   HardDrive,
   Info,
@@ -16,26 +16,20 @@ import {
   MonitorSmartphone,
   RotateCw,
   ScrollText,
+  Server,
   Settings2,
   Smartphone,
   Sparkles,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
+import { ProviderIcon } from '@/components/chat/provider-icons'
 import { pluginIcon } from '@/components/plugin-icon'
-import { ProviderNavLeading } from '@/components/settings/provider-settings'
 import { useDevices } from '@/lib/devices'
 import { providerPreferences, useProviders } from '@/lib/providers'
 import { Link } from '@/lib/router'
 import { reloadSettings } from '@/lib/settings'
-import {
-  groupSettingsSections,
-  type PendingSettingsGroup,
-  type SettingsSectionEntry,
-  sectionBadge,
-  settingsPath,
-} from '@/lib/settings-sections'
+import { type SettingsGroupEntry, type SettingsSectionEntry, sectionBadge, settingsPath } from '@/lib/settings-sections'
 import { useSettingsSection } from '@/lib/use-settings-section'
-import type { SettingsSnapshot } from '../../../../shared/api'
 import { settingsNavCopy } from '../../copy/components/settings/settings-nav'
 import { useCopy } from '../../lib/language'
 
@@ -43,6 +37,7 @@ const FROM_SETTINGS_LIST = { fromSettingsList: true }
 
 const SECTION_ICONS = {
   general: Settings2,
+  providers: Bot,
   onboarding: ListChecks,
   storage: HardDrive,
   devices: Smartphone,
@@ -50,16 +45,16 @@ const SECTION_ICONS = {
   about: Info,
   'agent-instructions': ScrollText,
   updates: Sparkles,
+  'local-service': Server,
 }
 
-function SectionLeading({ section, snapshot }: { section: SettingsSectionEntry; snapshot: SettingsSnapshot | null }) {
-  if (section.provider) {
-    const preferences = providerPreferences(snapshot, section.provider)
+function SectionLeading({ section, dimmed }: { section: SettingsSectionEntry; dimmed: boolean }) {
+  if (section.panel === 'provider') {
     return (
-      <ProviderNavLeading id={section.provider} enabled={preferences.enabled} accentColor={preferences.accentColor} />
+      <ProviderIcon provider={section.provider} className={cn('size-4 text-foreground/80', dimmed && 'opacity-50')} />
     )
   }
-  const Icon = SECTION_ICONS[section.id as keyof typeof SECTION_ICONS] ?? pluginIcon(section.icon)
+  const Icon = section.panel === 'declared' ? pluginIcon(section.icon) : SECTION_ICONS[section.panel]
   return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 }
 
@@ -81,18 +76,42 @@ function SectionDot({ section }: { section: SettingsSectionEntry }) {
 }
 
 const SECTION_ITEM_CLASS =
-  'flex w-full min-w-0 items-center gap-2 text-left text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring'
+  'flex w-full min-w-0 items-center gap-2 text-left text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
 
 const COLUMN_ITEM_CLASS =
   'h-8 rounded-lg px-2 text-sm hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium'
 
 const LIST_ITEM_CLASS = 'h-12 px-3 text-base hover:bg-accent sm:text-sm'
 
-const PLUGIN_SECTIONS_FAILED = (): string => copyOf(settingsNavCopy).pluginSectionsFailed
+function moveSectionFocus(event: KeyboardEvent<HTMLElement>) {
+  if (event.defaultPrevented || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return
+  if (!(event.target instanceof HTMLAnchorElement) || !event.target.hasAttribute('data-settings-section')) return
+  const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>('a[data-settings-section]'))
+  const index = links.indexOf(event.target)
+  let next: number
+  switch (event.key) {
+    case 'ArrowUp':
+      next = Math.max(0, index - 1)
+      break
+    case 'ArrowDown':
+      next = Math.min(links.length - 1, index + 1)
+      break
+    case 'Home':
+      next = 0
+      break
+    case 'End':
+      next = links.length - 1
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  links[next]?.focus()
+}
 
 function NavGroup({ heading, list, children }: { heading: string; list?: boolean; children: ReactNode }) {
   return (
-    <section aria-label={heading} className={list ? 'pt-5 first:pt-1' : 'pt-4 first:pt-0'}>
+    <section aria-label={heading} className={list ? 'pt-5 first:pt-1' : 'pt-3 first:pt-0'}>
       <h2 className={cn('flex h-8 items-center font-medium text-muted-foreground text-xs', !list && 'px-2')}>
         {heading}
       </h2>
@@ -106,27 +125,28 @@ function PendingGroup({
   list,
   failedAside,
 }: {
-  group: PendingSettingsGroup
+  group: SettingsGroupEntry
   list?: boolean
   failedAside?: boolean
 }) {
   const copy = useCopy(settingsNavCopy)
 
+  const error = group.pending?.error
   const revealed = useRevealed()
-  if (!group.error && !revealed) return null
+  if (!error && !revealed) return null
   const body =
-    group.error && failedAside ? (
+    error && failedAside ? (
       <p className="flex h-8 items-center px-2 text-muted-foreground text-xs" data-settings-group-failed={group.id}>
         {copy.loadFailed}
       </p>
-    ) : group.error ? (
+    ) : error ? (
       <div
         className={cn('flex flex-col items-start gap-2 text-muted-foreground text-xs', list ? 'p-3' : 'px-2 py-1.5')}
         data-settings-group-failed={group.id}
       >
         <p className="break-keep wrap-break-word">
-          {PLUGIN_SECTIONS_FAILED()}
-          <ErrorText text={group.error} />
+          {copy.pluginSectionsFailed}
+          <ErrorText text={error} />
         </p>
         <Button variant="outline" size={list ? 'default' : 'xs'} onClick={reloadSettings}>
           <RotateCw aria-hidden="true" />
@@ -152,14 +172,15 @@ function PendingGroup({
 
 export function SettingsNav({ list }: { list?: boolean }) {
   const copy = useCopy(settingsNavCopy)
-  const { snapshot, sections, pending, state } = useSettingsSection()
+  const { snapshot, groups, state } = useSettingsSection()
   const { devices } = useDevices()
   const active = state.kind === 'missing' ? null : state.section?.id
   const failedAside = state.kind === 'failed' && state.source === 'settings'
 
   return (
-    <nav aria-label={copy.sections} data-settings-nav={list ? 'list' : 'column'}>
-      {groupSettingsSections(sections).map((group) => {
+    <nav aria-label={copy.sections} onKeyDown={moveSectionFocus} data-settings-nav={list ? 'list' : 'column'}>
+      {groups.map((group) => {
+        if (group.pending) return <PendingGroup key={group.id} group={group} list={list} failedAside={failedAside} />
         const items = group.sections.map((section) => {
           const current = section.id === active
           const dimmed = section.provider ? !providerPreferences(snapshot, section.provider).enabled : false
@@ -174,7 +195,7 @@ export function SettingsNav({ list }: { list?: boolean }) {
                 data-settings-section={section.id}
                 className={cn(SECTION_ITEM_CLASS, list ? LIST_ITEM_CLASS : COLUMN_ITEM_CLASS)}
               >
-                <SectionLeading section={section} snapshot={snapshot} />
+                <SectionLeading section={section} dimmed={dimmed} />
                 <span className={cn('min-w-0 flex-1 truncate', dimmed && 'opacity-60')}>{section.title}</span>
                 {section.panel === 'devices' && devices ? (
                   <span className="shrink-0 text-muted-foreground text-xs tabular-nums" data-section-count>
@@ -199,7 +220,6 @@ export function SettingsNav({ list }: { list?: boolean }) {
           </NavGroup>
         )
       })}
-      {pending ? <PendingGroup group={pending} list={list} failedAside={failedAside} /> : null}
     </nav>
   )
 }

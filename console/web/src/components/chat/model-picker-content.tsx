@@ -34,6 +34,7 @@ const NAME_SEPARATOR = ' · '
 
 export interface PickerProviderState {
   status: ProviderStatus | undefined
+  added: boolean
   usable: boolean
 }
 
@@ -150,31 +151,33 @@ function ModelPickerSidebar({
             <StarIcon aria-hidden="true" className="size-5 shrink-0 fill-current" />
           </SidebarButton>
           <div className="border-border/70 border-b" aria-hidden="true" />
-          {ordered.map((provider) => {
-            const lockedOut = locked !== null && provider !== locked
-            const state = states[provider]
-            const disabled = lockedOut || !state.usable
-            const tooltip = lockedOut
-              ? lockedTooltip(provider, locked)
-              : !state.usable
-                ? copy.providerDisabled(PROVIDER_NAMES[provider])
-                : state.status?.problem
-                  ? copy.providerProblem(PROVIDER_NAMES[provider], state.status.problem)
-                  : PROVIDER_NAMES[provider]
-            return (
-              <SidebarButton
-                key={provider}
-                tab={provider}
-                selected={tab === provider}
-                disabled={disabled}
-                label={PROVIDER_NAMES[provider]}
-                tooltip={tooltip}
-                onSelect={() => onSelect(provider)}
-              >
-                <ProviderIcon provider={provider} className="size-5" badgeClassName="h-3 min-w-3 px-0.5 text-[6px]" />
-              </SidebarButton>
-            )
-          })}
+          {ordered
+            .filter((id) => states[id].added)
+            .map((provider) => {
+              const lockedOut = locked !== null && provider !== locked
+              const state = states[provider]
+              const disabled = lockedOut || !state.usable
+              const tooltip = lockedOut
+                ? lockedTooltip(provider, locked)
+                : !state.usable
+                  ? copy.providerDisabled(PROVIDER_NAMES[provider])
+                  : state.status?.problem
+                    ? copy.providerProblem(PROVIDER_NAMES[provider], state.status.problem)
+                    : PROVIDER_NAMES[provider]
+              return (
+                <SidebarButton
+                  key={provider}
+                  tab={provider}
+                  selected={tab === provider}
+                  disabled={disabled}
+                  label={PROVIDER_NAMES[provider]}
+                  tooltip={tooltip}
+                  onSelect={() => onSelect(provider)}
+                >
+                  <ProviderIcon provider={provider} className="size-5" badgeClassName="h-3 min-w-3 px-0.5 text-[6px]" />
+                </SidebarButton>
+              )
+            })}
         </div>
       </div>
     </Toolbar>
@@ -306,7 +309,11 @@ export function ModelPickerContent({
   const copy = useCopy(modelPickerContentCopy)
 
   const [query, setQuery] = useState('')
-  const [tab, setTab] = useState<PickerTab>(() => initialTab(entries, current.provider, locked))
+  const [selectedTab, setTab] = useState<PickerTab>(() => initialTab(entries, current.provider, locked))
+  const tab =
+    selectedTab === 'favorites' || states[selectedTab].usable
+      ? selectedTab
+      : (PICKER_PROVIDERS.find((id) => states[id].usable) ?? 'favorites')
   const highlighted = useRef<string | null>(null)
   const mac = isMacPlatform(typeof navigator === 'undefined' ? '' : navigator.platform)
   const searching = query.trim().length > 0

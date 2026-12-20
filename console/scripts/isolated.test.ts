@@ -126,8 +126,8 @@ describe.runIf(process.platform === 'linux')('Linux 联调实例', () => {
       await expect(creator.retry('002_retry')).rejects.toMatchObject({ status: 400 })
       renameSync(root, join(scratch.dir, 'saved'))
       symlinkSync(outside, root)
-      await expect(creator.create({ number: '003', slug: 'new', engine: 'hyperframes' })).rejects.toThrow(ProjectError)
-      expect(existsSync(join(outside, '003_new'))).toBe(false)
+      await expect(creator.create({ slug: 'new', engine: 'hyperframes' })).rejects.toThrow(ProjectError)
+      expect(existsSync(join(outside, 'new'))).toBe(false)
     } finally {
       db.close()
     }

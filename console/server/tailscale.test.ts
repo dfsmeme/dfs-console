@@ -159,6 +159,7 @@ describe('setupTailscaleServe', () => {
     const result = await setupTailscaleServe({ run, localPort: 9010 })
     expect(result).toMatchObject({ ok: false, problem: 'port-occupied' })
     expect(!result.ok && result.message).toContain('http://127.0.0.1:3000')
+    expect(!result.ok && result.message).toMatch(/撤销会关掉那个程序的入口.*--https=443 off/)
     expect(calls.some((c) => c.args.includes('--bg'))).toBe(false)
   })
 
@@ -239,6 +240,11 @@ describe('inspectTailscale', () => {
 })
 
 describe('找 tailscale', () => {
+  it('没装时直接说没装', async () => {
+    const { spawnTailscale } = await import('./tailscale.ts')
+    await expect(spawnTailscale('/nowhere/tailscale')(['status'], 1000)).rejects.toMatchObject({ kind: 'missing' })
+  })
+
   it('Windows 上不在 PATH 时认默认安装位置，Linux、mac 照旧用 PATH 上的', async () => {
     const { tailscaleExecutable } = await import('./tailscale.ts')
     const installed = 'D:\\Program Files\\Tailscale\\tailscale.exe'

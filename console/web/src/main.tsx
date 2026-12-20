@@ -3,6 +3,7 @@ import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CONSOLE_SETTINGS } from '../../shared/api'
 import { App } from './App'
+import { MigrationBar } from './components/migration-progress'
 import { ThemeProvider } from './components/theme-provider'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
@@ -34,6 +35,7 @@ function Root() {
         <ToastProvider toastManager={buildUpdateToasts} position="top-center">
           <LanguageFollower />
           <App />
+          <MigrationBar />
         </ToastProvider>
       </ToastProvider>
     </ThemeProvider>

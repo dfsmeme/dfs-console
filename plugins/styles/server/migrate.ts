@@ -34,16 +34,8 @@ function shotNames(row: OldRow) {
   }
 }
 
-function openOld(file: string) {
-  try {
-    return new DatabaseSync(file, { readOnly: true })
-  } catch {
-    return new DatabaseSync(file)
-  }
-}
-
 function readOldRows(file: string) {
-  const old = openOld(file)
+  const old = new DatabaseSync(file, { readOnly: true })
   try {
     const tables = old.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'prompts'").all()
     if (!tables.length) return []

@@ -7,6 +7,7 @@ import type {
   Language,
   LocalizedText,
   MessageDelivery,
+  MigrationProgress,
   PickInfo,
   PluginManifest,
   SettingApplies,
@@ -124,20 +125,20 @@ export type NativePickResponse = { ok: true; path: string | null } | { ok: false
 
 export interface NewProjectInfo {
   dir: string
-  nextNumber: string
   problem: string | null
   problemInSettings: boolean
   lastEngine: Engine | null
 }
 
 export interface CreateProjectBody {
-  number: string
+  dir?: string
   slug: string
   title?: string
   engine: Engine
 }
 
 export interface RetryCreationBody {
+  dir?: string
   name: string
 }
 
@@ -190,6 +191,7 @@ export interface ConsoleAddress {
   audience: ConsoleAddressAudience
   state: ConsoleAddressState
   problem: string | null
+  peerProblem: string | null
 }
 
 export interface TailnetIdentity {
@@ -397,6 +399,7 @@ export type ConsoleEvent =
   | { type: 'climb'; climbId: string; projectId: string; threadId: string }
   | ({ type: 'build' } & BuildInfo)
   | { type: 'maintenance'; maintenance: MaintenanceView | null }
+  | { type: 'migration'; migration: MigrationProgress | null }
   | { type: 'unsaved-query'; id: number }
   | { type: 'remote' }
   | { type: 'transfers'; threadId: string; transfers: AssetTransferView[] }

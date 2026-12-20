@@ -7,7 +7,7 @@ import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTit
 import { Progress, ProgressIndicator, ProgressTrack } from '@dfs/ui/components/ui/progress'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { cn } from '@dfs/ui/lib/utils'
-import { CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, TriangleAlert } from 'lucide-react'
+import { CircleAlert, CircleCheck, FolderOpen, Info, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { openDirectoryPicker } from '@/lib/directory-picker'
 import { refreshProjectList, useCachedProjectList } from '@/lib/projects'
@@ -22,10 +22,18 @@ import {
   removeOldStorage,
   useStorage,
 } from '@/lib/storage'
-import type { StorageMove, StorageOldFiles, StoragePlan, StorageStatus } from '../../../../shared/api'
+import {
+  CONSOLE_SETTINGS,
+  type SettingsSnapshot,
+  type StorageMove,
+  type StorageOldFiles,
+  type StoragePlan,
+  type StorageStatus,
+} from '../../../../shared/api'
 import { platformOfHome, tildePath } from '../../../../shared/home-path'
 import { storageSettingsCopy } from '../../copy/components/settings/storage-settings'
 import { useCopy } from '../../lib/language'
+import { SettingFieldRow } from './setting-field'
 import { SettingResetButton, SettingsRow, SettingsSection } from './settings-layout'
 
 function Fact({ tone, children }: { tone: 'ok' | 'info' | 'warning' | 'error'; children: ReactNode }) {
@@ -379,7 +387,7 @@ function DirRow({
   )
 }
 
-export function StorageSettingsPanel() {
+export function StorageSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot | null }) {
   const copy = useCopy(storageSettingsCopy)
   const { status } = useStorage()
   const list = useCachedProjectList()
@@ -407,17 +415,16 @@ export function StorageSettingsPanel() {
 
   const platform = platformOfHome(home)
   const running = moveRunning(status.move)
+  const newProjectsDir = snapshot?.settings.find((setting) => setting.key === CONSOLE_SETTINGS.newProjectsDir)
   return (
     <>
-      <SettingsSection
-        title={copy.storage}
-        icon={<HardDrive className="size-4 text-muted-foreground" aria-hidden="true" />}
-      >
+      <SettingsSection title={copy.folders}>
         <DirRow status={status} home={home} onChange={(dir) => (dir ? setPlanFor(dir) : void pick())} />
         {status.move ? <MoveProgress move={status.move} home={home} /> : null}
         {status.old.map((old) => (
           <OldFilesRow key={old.dir} old={old} home={home} disabled={running} />
         ))}
+        {newProjectsDir ? <SettingFieldRow setting={newProjectsDir} /> : null}
       </SettingsSection>
       <SettingsSection title={copy.users}>
         {status.users.length === 0 ? (

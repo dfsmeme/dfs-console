@@ -16,7 +16,7 @@ export const mainCopy = bilingual({
     shellPathFailed: (message: string | number | null | undefined) => `读登录 shell 的 PATH 失败：${message}`,
     starting: '工作台正在启动…',
     serverReady: (origin: string | number | null | undefined) => `工作台服务就绪：${origin}`,
-    notOpened: (message: string | number | null | undefined) => `工作台启动失败：${message}\n\n托盘里可查更新、退出`,
+    notOpened: (message: string | number | null | undefined) => `${message}\n\n托盘里可查更新、退出`,
     quit: '退出',
     shellExit: '桌面程序退出',
     cancel: '取消',
@@ -96,7 +96,7 @@ export const mainCopy = bilingual({
     starting: 'Console is starting…',
     serverReady: (origin: string | number | null | undefined) => `Console server ready: ${origin}`,
     notOpened: (message: string | number | null | undefined) =>
-      `The console didn't open: ${message}\n\nUse the tray to check for updates or quit`,
+      `${message}\n\nUse the tray to check for updates or quit`,
     quit: 'Quit',
     shellExit: 'Desktop app exited',
     cancel: 'Cancel',

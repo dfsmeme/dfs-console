@@ -39,10 +39,19 @@ export function tailscaleExecutable(
   return exists(installed) ? installed : 'tailscale'
 }
 
+export function tailscaleFound() {
+  return findExecutable(tailscaleExecutable()) !== null
+}
+
 export function spawnTailscale(executable?: string): TailscaleRunner {
   return (args, timeoutMs) =>
     new Promise((resolve, reject) => {
-      const child = spawnCommand(executable ?? tailscaleExecutable(), args, { stdio: ['ignore', 'pipe', 'pipe'] })
+      const file = executable ?? tailscaleExecutable()
+      if (!findExecutable(file)) {
+        reject(new TailscaleCommandError('missing', `spawn ${file} ENOENT`))
+        return
+      }
+      const child = spawnCommand(file, args, { stdio: ['ignore', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
       let timedOut = false
@@ -222,7 +231,7 @@ export function problemMessage(problem: TailscaleProblem, context: MessageContex
         ? copyOf(tailscaleCopy).noOperator(RETRY())
         : copyOf(tailscaleCopy).noPermission(manual)
     case 'port-occupied':
-      return copyOf(tailscaleCopy).portTaken(SERVE_PORT, context.target, SERVE_PORT, RETRY())
+      return copyOf(tailscaleCopy).portTaken(SERVE_PORT, context.target, SERVE_PORT)
     case 'timeout':
       return copyOf(tailscaleCopy).timedOut(context.command ?? 'tailscale', RETRY())
     case 'status-failed':
@@ -289,9 +298,12 @@ export async function inspectTailscale({ run, localPort, platform = process.plat
   return { ok: true as const, url: tailnetUrl(parsed.dnsName), published: root.kind === 'ours' }
 }
 
-export async function setupTailscaleServe(options: SetupOptions): Promise<TailscaleResult> {
+export async function setupTailscaleServe(
+  options: SetupOptions,
+  mayServe: () => boolean = () => true,
+): Promise<TailscaleResult> {
   const inspected = await inspectTailscale(options)
-  if (!inspected.ok || inspected.published) return inspected
+  if (!inspected.ok || inspected.published || !mayServe()) return inspected
   const context: MessageContext = { localPort: options.localPort, platform: options.platform ?? process.platform }
   const serve = await runChecked(options.run, serveCommand(options.localPort), SERVE_TIMEOUT_MS)
   if (serve.error) {
@@ -301,4 +313,21 @@ export async function setupTailscaleServe(options: SetupOptions): Promise<Tailsc
     return fail(problemFromStderr(serve.result.stderr, 'serve-failed'), { ...context, exitCode: serve.result.code })
   }
   return { ok: true, url: inspected.url, published: true }
+}
+
+export type UnserveOutcome = 'gone' | 'missing' | 'not-running' | 'unreadable' | 'failed'
+
+export async function removeTailscaleServe({ run, localPort }: SetupOptions): Promise<UnserveOutcome> {
+  const status = await runChecked(run, ['status', '--json'], STATUS_TIMEOUT_MS)
+  if (status.error) return status.error.kind === 'missing' ? 'missing' : 'unreadable'
+  const parsed = status.result.code === 0 ? parseTailscaleStatus(status.result.stdout) : undefined
+  if (!parsed) return classifyStderr(status.result.stderr) === 'not-running' ? 'not-running' : 'unreadable'
+  if (parsed.running === false) return 'not-running'
+  const serveStatus = await runChecked(run, ['serve', 'status', '--json'], STATUS_TIMEOUT_MS)
+  if (serveStatus.error || serveStatus.result.code !== 0) return 'unreadable'
+  const root = parseServeRoot(serveStatus.result.stdout || 'null', localPort)
+  if (!root) return 'unreadable'
+  if (root.kind !== 'ours') return 'gone'
+  const unserve = await runChecked(run, unserveCommand(), SERVE_TIMEOUT_MS)
+  return unserve.result?.code === 0 ? 'gone' : 'failed'
 }

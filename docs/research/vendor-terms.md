@@ -16,7 +16,7 @@
 
 - Codex：用工作台已经接好的 `codex app-server` 和"用 ChatGPT 登录"（或 API key）。开源应用用 ChatGPT 套餐的说明里，套餐额度给的是应用发出的、合格的 Responses API 请求，没有限定只能用在编程对话上；起标题是同一个 app-server 上的又一个回合，`thread/start` 的 `ephemeral`（不进会话列表）、`threadSource`（本机 0.177.3 的协议定义里有），`turn/start` 的 `outputSchema`（官方文档写明只作用于这一回合）都是它公开的参数。不用 `codex exec`（它读 `~/.codex` 的登录）
 - Gemini：在工作台已经接好的 `agy acp --disable-telemetry` 上多开一个会话。2026-12-13 的条款在允许的一句里比 12-05 多写了两种："calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode"，起标题正是这种。它仍用负责人自己在 `agy` 里的登录，工作台不碰凭据。不用打印模式（`agy -p`，官方的 headless 文档 https://antigravity.google/docs/cli/headless ）：它不认 `--disable-telemetry`，文档只说遥测的选择跟着账号存、没有给打印模式关遥测的参数或环境变量，用它会比对话多报一份使用数据
-- 不用 Claude、Pi 起标题，不另接 API key。第一条消息会多发给 OpenAI 或 Google 一次（对话本身是那家的除外），设置里写明、能关
+- 不用 Claude、Pi 起标题，不另接 API key。第一条消息会多发给 OpenAI 或 Google 一次（对话本身是那家的除外）。设置里写明会调用智能体、用到第一条消息，选定后显示用的是哪家哪个模型，能关
 
 ## 公开发布
 

@@ -25,7 +25,7 @@ import {
 } from './server-package-plan.ts'
 
 describe('服务包', () => {
-  it.each(['personal', 'release'] as const)('%s 只认本版目录中齐全且非空的三个服务入口', (edition) => {
+  it.each(['personal', 'release'] as const)('%s 只认本版目录中齐全且非空的四个服务入口', (edition) => {
     const root = mkdtempSync(join(tmpdir(), 'dfs-service-entries-'))
     try {
       const dist = `console/${distOf(edition)}`
@@ -34,8 +34,14 @@ describe('服务包', () => {
       mkdirSync(join(root, dist), { recursive: true })
       mkdirSync(join(root, 'console', other))
       writeFileSync(join(root, 'console', other, 'resume-monitor.js'), 'other')
-      expect(missingServiceEntries(root, edition)).toEqual([`${dist}/server.js`, `${dist}/service.js`, monitor])
-      for (const entry of ['server.js', 'service.js']) writeFileSync(join(root, dist, entry), entry)
+      expect(missingServiceEntries(root, edition)).toEqual([
+        `${dist}/server.js`,
+        `${dist}/service.js`,
+        monitor,
+        `${dist}/migration-listener.js`,
+      ])
+      for (const entry of ['server.js', 'service.js', 'migration-listener.js'])
+        writeFileSync(join(root, dist, entry), entry)
       expect(missingServiceEntries(root, edition)).toEqual([monitor])
       mkdirSync(join(root, monitor))
       expect(missingServiceEntries(root, edition)).toEqual([monitor])

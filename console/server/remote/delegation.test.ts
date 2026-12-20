@@ -128,8 +128,16 @@ async function machine(label: string, projectId?: string) {
     },
   })
   const ready = vi.spyOn(threads, 'ready').mockResolvedValue(null)
+  const providerState = { enabled: true }
   const open = () => {
-    const opened = new Conversations({ db, projects, providers: [provider], hub: new EventHub(), remote: threads })
+    const opened = new Conversations({
+      db,
+      projects,
+      providers: [provider],
+      hub: new EventHub(),
+      remote: threads,
+      enabled: () => providerState.enabled,
+    })
     bridge.turnOf = (session) => opened.currentTurn(session)
     running.conversations = opened
     return opened
@@ -141,7 +149,7 @@ async function machine(label: string, projectId?: string) {
       threads,
       conversations,
       media,
-      enabled: () => true,
+      enabled: () => providerState.enabled,
       model: async () => 'mock',
     })
   const tasks = restartTasks()
@@ -170,6 +178,7 @@ async function machine(label: string, projectId?: string) {
     db,
     origin,
     provider,
+    providerState,
     grantee,
     grantor,
     tasks,
@@ -275,6 +284,19 @@ function deferred<T>() {
 }
 
 describe('0217 双向验签、真实授权和桥接，模拟 Codex 和自检', () => {
+  it('受托机停用后拒绝旧选择，新检查不可用，重新启用无需重新授权', async () => {
+    const { a, b, input, choice } = await setup('operator')
+    b.providerState.enabled = false
+    expect((await a.tasks.inspect(choice)).problem).toBeTruthy()
+    await expect(a.tasks.submit(input)).rejects.toThrow()
+    expect(b.provider.sessions).toHaveLength(0)
+    b.providerState.enabled = true
+    const selection = await a.tasks.inspect(choice)
+    expect(selection.problem).toBeNull()
+    await a.tasks.submit({ ...input, id: randomUUID(), stamp: selection.stamp ?? '' })
+    expect(b.provider.sessions).toHaveLength(1)
+  })
+
   it.each(['separate', 'operator', 'agent'])('只改目标副本，拒绝重复提交、直接降级和改报轮次 %s', async (mode) => {
     const { a, b, c, choice, input, key, write } = await setup(mode)
     await a.tasks.submit(input)

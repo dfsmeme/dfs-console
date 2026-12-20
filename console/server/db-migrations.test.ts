@@ -419,3 +419,55 @@ it('第 13 版不给没有送达记录的旧委托会话推定可见历史', () 
     result.db.close()
   }
 })
+
+describe('0015 按需添加助手', () => {
+  const switches = (db: DatabaseSync) =>
+    Object.fromEntries(
+      db
+        .prepare("SELECT key, value FROM settings WHERE key LIKE 'providers.%.enabled'")
+        .all()
+        .map(({ key, value }) => [key, value]),
+    )
+
+  it('空库不添加，重开仍为空', () => {
+    for (let i = 0; i < 2; i++) {
+      const opening = prepareDataDir(tmp.dir)
+      if (!opening.ok) throw new Error(opening.message)
+      expect(switches(opening.db)).toEqual({})
+      opening.db.close()
+    }
+  })
+
+  it.each([false, true])('旧版即使无任何值也保留原助手，显式值 %s', (explicit) => {
+    const db = openDatabase(
+      file,
+      MIGRATIONS.filter((m) => m.version <= 14),
+    )
+    if (explicit)
+      db.exec(
+        "INSERT INTO settings VALUES ('providers.codex.enabled','false',12),('providers.pi.enabled','true',13),('providers.codex.favoriteModels','[1]',14)",
+      )
+    db.close()
+    const opening = prepareDataDir(tmp.dir)
+    if (!opening.ok) throw new Error(opening.message)
+    expect(opening.migrated?.from).toBe(14)
+    expect(versionOf(opening.migrated?.backup ?? '')).toBe(14)
+    expect(switches(opening.db)).toEqual({
+      'providers.claude.enabled': 'true',
+      'providers.codex.enabled': explicit ? 'false' : 'true',
+      'providers.antigravity.enabled': 'true',
+      'providers.pi.enabled': 'true',
+    })
+    if (explicit)
+      expect(
+        opening.db.prepare("SELECT value FROM settings WHERE key='providers.codex.favoriteModels'").get()?.value,
+      ).toBe('[1]')
+    opening.db.exec("UPDATE settings SET value='null' WHERE key LIKE 'providers.%.enabled'")
+    opening.db.close()
+    for (let i = 0; i < 2; i++) {
+      const reopened = openDatabase(file)
+      expect(Object.values(switches(reopened))).toEqual(['null', 'null', 'null', 'null'])
+      reopened.close()
+    }
+  })
+})

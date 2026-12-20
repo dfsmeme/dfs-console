@@ -19,6 +19,8 @@ import {
 } from 'electron'
 import { shellCopy } from '../copy/client/shell.ts'
 import { opensExternally } from '../external.ts'
+import type { NotifyPermission } from '../notify-permission.ts'
+import { allowShowWindow } from '../show-window.ts'
 import { ConnectionStore } from './connections.ts'
 import { KeyringCheck } from './keyring.ts'
 import {
@@ -108,6 +110,7 @@ export interface ClientShellOptions {
   userDataDir: string
   store: ConnectionStore
   secureOrigins: readonly string[]
+  notifyPermission: NotifyPermission
   log: (line: string) => void
   relaunch: () => void
   uploadsChanged: () => void
@@ -505,6 +508,20 @@ export class ClientShell {
     this.#window?.contentView.addChildView(view)
     this.#layout()
     const contents = view.webContents
+    allowShowWindow(
+      contents,
+      () => origin,
+      () => {
+        if (this.#remote?.view !== view) return
+        this.show()
+        if (this.#view.kind !== 'open') void this.open(id)
+      },
+    )
+    this.#options.notifyPermission.allow(
+      contents,
+      () => origin,
+      () => this.#remote?.view === view && this.#view.kind === 'open' && Boolean(this.#window?.isFocused()),
+    )
     contents.setWindowOpenHandler(({ url }) => {
       if (matchesOrigin(url, origin)) return { action: 'allow' }
       openExternal(url)

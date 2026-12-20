@@ -483,7 +483,10 @@ export function ProjectSlot({
       data-visible={visible}
       inert={!visible}
       aria-hidden={visible ? undefined : true}
-      className={cn('absolute inset-0 flex flex-col bg-background', !visible && 'pointer-events-none invisible')}
+      className={cn(
+        'absolute inset-0 flex flex-col bg-background',
+        !visible && 'pointer-events-none invisible w-(--workspace-width)',
+      )}
     >
       <ShellContext.Provider value={shell}>
         {wide ? null : (

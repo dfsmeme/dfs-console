@@ -1,7 +1,11 @@
 import { localized } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
+import { Button } from '@dfs/ui/components/ui/button'
 import { CircleCheck, CircleDashed, CircleX, ExternalLink, FolderOpen } from 'lucide-react'
+import { navigate } from '@/lib/router'
+import { settingsPath } from '@/lib/settings-sections'
 import type { OnboardingItem, OnboardingReport } from '../../../shared/api'
+import { PROVIDERS_SECTION } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
 import { onboardingChecksCopy } from '../copy/components/onboarding-checks'
 import { useCopy } from '../lib/language'
@@ -15,7 +19,15 @@ function ItemIcon({ item }: { item: OnboardingItem }) {
   return <CircleX className="size-4 shrink-0 text-destructive" aria-label={copy.missing} />
 }
 
-export function OnboardingItemRow({ item, className = 'px-4' }: { item: OnboardingItem; className?: string }) {
+export function OnboardingItemRow({
+  item,
+  className = 'px-4',
+  onManage,
+}: {
+  item: OnboardingItem
+  className?: string
+  onManage?: () => void
+}) {
   const copy = useCopy(onboardingChecksCopy)
 
   return (
@@ -40,6 +52,18 @@ export function OnboardingItemRow({ item, className = 'px-4' }: { item: Onboardi
             >
               {item.missing}
             </p>
+            {item.id === 'assistant' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onManage?.()
+                  navigate(settingsPath(PROVIDERS_SECTION))
+                }}
+              >
+                {copy.manageAgents}
+              </Button>
+            ) : null}
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
               {item.links.map((link) => (
                 <a

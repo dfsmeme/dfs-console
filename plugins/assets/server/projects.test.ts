@@ -13,7 +13,7 @@ describe('项目在素材里叫什么', () => {
     })
   })
 
-  it('没有标题、标题是空的、或者就是默认的"编号 短名"时照旧用目录名', () => {
+  it('没有标题、标题是空的、或者与目录名相同时照旧用目录名', () => {
     expect(projectLabel({ name: '003_editor_tour' })).toEqual({ name: '003_editor_tour', dir: null })
     expect(projectLabel({ name: '003_editor_tour', title: null })).toEqual({ name: '003_editor_tour', dir: null })
     expect(projectLabel({ name: '003_editor_tour', title: '  ' })).toEqual({ name: '003_editor_tour', dir: null })

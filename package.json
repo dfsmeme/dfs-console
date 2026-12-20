@@ -17,6 +17,7 @@
     "notices": "node console/scripts/third-party.ts --notices THIRD_PARTY_NOTICES.md",
     "export:public": "node scripts/public/export.ts",
     "stage:server": "pnpm --filter @dfs/desktop stage:server",
+    "install:main": "pnpm --filter @dfs/desktop install:main",
     "publish:server": "pnpm --filter @dfs/desktop publish:server"
   },
   "devDependencies": {

@@ -103,7 +103,7 @@ export function readInstallFile(file: string): InstallFile {
 export function writeInstallFile(file: string, value: InstallFile) {
   mkdirSync(dirname(file), { recursive: true })
   const staging = `${file}.tmp`
-  writeFileSync(staging, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(staging, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flush: true })
   renameSync(staging, file)
 }
 

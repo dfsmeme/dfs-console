@@ -26,10 +26,7 @@ export function nextRoundOf(doneRounds: readonly number[], fileRounds: readonly 
 
 export function slugOf(repoDir: string) {
   const dir = path.basename(repoDir)
-  const slug = dir
-    .replace(/^\d+_/, '')
-    .replace(/[^A-Za-z0-9_.-]+/g, '_')
-    .replace(/^[^A-Za-z0-9]+/, '')
+  const slug = dir.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^[^A-Za-z0-9]+/, '')
   return slug || 'video'
 }
 

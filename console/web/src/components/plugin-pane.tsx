@@ -46,7 +46,13 @@ import {
 } from '@/lib/view-bridge'
 import { modalDismissMessage, viewModalChange } from '@/lib/view-modal'
 import { pageActionMessage, viewPageActions } from '@/lib/view-page-actions'
-import { VIEW_LOAD_TIMEOUT_MS, VIEW_LOADING, type ViewLook, watchViewLoad } from '@/lib/view-ready'
+import {
+  VIEW_LOAD_TIMEOUT_MS,
+  VIEW_LOADING,
+  VIEW_LOADING_DELAY_MS,
+  type ViewLook,
+  watchViewLoad,
+} from '@/lib/view-ready'
 import type { ViewDelivery } from '@/lib/work-panel'
 import type { PluginStatus } from '../../../shared/api'
 import { pluginPaneCopy } from '../copy/components/plugin-pane'
@@ -135,7 +141,7 @@ function StalledView({ title, bar, onReload }: { title: string; bar: ViewBarInfo
 }
 
 function LoadingView({ title, bar, starting }: { title: string; bar: ViewBarInfo | null; starting: boolean }) {
-  const revealed = useRevealed()
+  const revealed = useRevealed(VIEW_LOADING_DELAY_MS)
   if (!starting && !revealed) return null
   return (
     <div className="absolute inset-0 flex flex-col bg-background" data-plugin-loading>

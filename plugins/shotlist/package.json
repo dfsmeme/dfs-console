@@ -16,6 +16,7 @@
     "@dfs/contracts": "workspace:*",
     "@dfs/plugin-server": "workspace:*",
     "@dfs/ui": "workspace:*",
+    "@dfs/updater": "workspace:*",
     "@hono/node-server": "^2.1.6",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@tailwindcss/vite": "^4.3.5",

@@ -33,7 +33,7 @@
 | `web/src/lib/file-drop.ts`、`web/src/components/chat/file-drop-zone.tsx` | `apps/web/src/components/chat/workspaceFileDrop.ts`（只接带文件的拖放、拆出文件和文件夹、在区域里移动不算离开）、`folderDrop.ts`（`resolveLocalFilePath`） |
 | `web/src/lib/timeline-rows.ts` | `apps/web/src/components/chat/MessagesTimeline.logic.ts`（一轮结束后的折叠） |
 | `web/src/components/settings/settings-layout.tsx` | `apps/web/src/components/settings/settingsLayout.tsx`（`SettingsSection`、`SettingsRow`、`SettingResetButton`、`SettingsPageContainer`，去掉搜索、作用范围和继承）、`SettingsGroup.tsx` |
-| `web/src/components/settings/settings-nav.tsx` | `apps/web/src/components/settings/SettingsSidebarNav.tsx`（去掉搜索；窄屏改成分区列表） |
+| `web/src/components/settings/settings-nav.tsx` | `apps/web/src/components/settings/SettingsSidebarNav.tsx`、`settingsSectionNavigation.ts`（分组和键盘导航参照 7e868f302；去掉搜索，窄屏改成分区列表） |
 | `web/src/components/settings/devices-settings.tsx` | `apps/web/src/components/settings/AuthorizedClientsSettings.tsx`（`ConnectedClientListRow`） |
 | `web/src/pages/settings-page.tsx` | `apps/web/src/routes/_chat.settings.tsx`、`components/settings/SettingsBreadcrumb.tsx`、`components/WorkspaceBreadcrumb.tsx`、`components/WorkspacePageContainer.tsx` |
 | `web/src/components/projects/palette.tsx` | `apps/web/src/components/ui/command.tsx`、`CommandPaletteContent.tsx`、`ui/dialog-styles.ts`（命令面板的外框、输入框、行、底栏的快捷键提示） |
@@ -43,7 +43,7 @@
 | `web/src/lib/browse-path.ts` | `packages/client-runtime/src/state/projects.ts`（浏览路径的拆分和上一级，只留 Unix 路径）、`state/filesystem.ts`（`filterFilesystemBrowseEntries`、`getFilesystemBrowseTabCompletion`）、`packages/shared/src/searchRanking.ts`（`scoreQueryMatch`、`scoreSubsequenceMatch`） |
 | `server/browse.ts` | `apps/server/src/workspace/WorkspaceEntries.ts`（`browse`） |
 | `web/src/components/settings/setting-field.tsx` 里的选项输入 | `apps/web/src/components/settings/AppearanceSettingsPanel.tsx`（设置行里的 `Select`） |
-| `web/src/components/settings/provider-settings.tsx` | `apps/web/src/components/settings/ProviderSettingsPanel.tsx`（列表和编辑两栏、刷新和上次检查）、`ProviderInstanceCard.tsx`（列表行、状态、版本提示的弹层、运行设置和模型分组；去掉多实例、显示名、项目覆盖、登录、管理员策略）、`apps/web/src/components/ProviderUpdatesAction.tsx`（全部更新） |
+| `web/src/components/settings/provider-settings.tsx`、`provider-updates.tsx` | `apps/web/src/components/settings/ProviderSettingsPanel.tsx`（列表和编辑两栏、刷新和上次检查）、`ProviderInstanceCard.tsx`（列表行、状态、版本提示的弹层、运行设置和模型分组；去掉多实例、显示名、项目覆盖、登录、管理员策略）、`apps/web/src/components/ProviderUpdatesAction.tsx`（全部更新） |
 | `web/src/components/settings/provider-status.ts` | `apps/web/src/components/settings/providerStatus.ts` |
 | `web/src/components/settings/provider-environment.tsx` | `apps/web/src/components/settings/ProviderInstanceCard.tsx`（`ProviderEnvironmentSection`）、`SecretSourceInput.tsx`（只留敏感/明文开关，不接密钥服务） |
 | `web/src/components/settings/provider-models.tsx` | `apps/web/src/components/settings/ProviderModelsSection.tsx`、`CustomModelEditor.tsx`（只留显示的名字，不编辑模型选项） |

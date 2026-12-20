@@ -63,6 +63,27 @@ const settings: SidebarActive = { kind: 'settings' }
 
 beforeEach(() => stored.clear())
 
+describe('换页', () => {
+  it('侧栏和它的占位直接到位，不做宽度动画', () => {
+    const html = open('/', 1440, { kind: 'projects' })
+    for (const slot of ['sidebar-gap', 'sidebar-container'])
+      expect(tag(html, `data-slot="${slot}"`)).toMatch(/class="(?!.*transition)/)
+  })
+
+  it.each([
+    ['展开', null, 1440, '1380px', '1140px'],
+    ['收起', '1', 1440, '1380px', '1380px'],
+    ['手机', null, 390, '100%', '100%'],
+  ])('项目栏%s时，藏着的整页和会话按各自显示时的宽度排', (_, collapsed, width, page, workspace) => {
+    if (collapsed) stored.set(SIDEBAR_COLLAPSED_KEY, collapsed)
+    for (const active of [{ kind: 'projects' }, { kind: 'page', pluginId: 'assets' }, settings] as SidebarActive[]) {
+      const frame = tag(open('/', width, active), 'data-slot="sidebar-wrapper"')
+      expect(frame).toContain(`--page-width:${page}`)
+      expect(frame).toContain(`--workspace-width:${workspace}`)
+    }
+  })
+})
+
 describe('设置页的侧栏', () => {
   it.each([
     ['展开', null, 1440],

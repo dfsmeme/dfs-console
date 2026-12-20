@@ -230,8 +230,8 @@ export function defineProviderSettings(settings: Settings, { secrets, home = hom
           zh: copyOf(providerSettingsCopy, 'zh').enable(name),
           en: copyOf(providerSettingsCopy, 'en').enable(name),
         },
-        input: { type: 'boolean' },
-        defaultValue: true,
+        input: { type: 'json', schema: z.boolean().nullable() },
+        defaultValue: null,
       },
       {
         key: key('binaryPath'),
@@ -357,7 +357,7 @@ export class ProviderConfigs {
   }
 
   enabled(provider: ProviderId) {
-    return this.#get<boolean>(provider, 'enabled') !== false
+    return this.#get<boolean | null>(provider, 'enabled') === true
   }
 
   accentColor(provider: ProviderId) {

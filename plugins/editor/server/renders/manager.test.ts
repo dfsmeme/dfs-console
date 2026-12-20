@@ -220,7 +220,7 @@ describe('RenderManager', () => {
   it('renders, records the round, the engine project and the settings, and stores the output in the library', async () => {
     const { manager } = makeManager()
     await manager.load()
-    expect(manager.state()).toMatchObject({ nextRound: 1, defaultName: 'demo_r1', projectName: '003_demo' })
+    expect(manager.state()).toMatchObject({ nextRound: 1, defaultName: '003_demo_r1', projectName: '003_demo' })
     expect(manager.state().targets.map(({ engine, dir }) => `${engine}:${dir}`)).toEqual(['remotion:remotion'])
     const settings: RenderSettings = { resolution: 720, fps: 60, quality: 'high', loudness: -14 }
     const started = await manager.start(request('demo_r1', { note: ' 改了\n开头 ', settings }), 'owner')
@@ -263,7 +263,7 @@ describe('RenderManager', () => {
       }),
     ])
     expect(readdirSync(path.join(cacheDir, 'renders'))).toEqual([])
-    expect(manager.state()).toMatchObject({ active: null, nextRound: 2, defaultName: 'demo_r2', settings })
+    expect(manager.state()).toMatchObject({ active: null, nextRound: 2, defaultName: '003_demo_r2', settings })
     const saved = JSON.parse(readFileSync(path.join(dataDir, 'renders', 'records.json'), 'utf8'))
     expect(saved.records).toHaveLength(1)
     expect(JSON.parse(readFileSync(path.join(dataDir, 'renders', 'settings.json'), 'utf8'))).toEqual(settings)
@@ -595,7 +595,7 @@ describe('RenderManager', () => {
       logTail: expect.arrayContaining(['Error: 第 50 帧出错']),
       outExists: false,
     })
-    expect(manager.state()).toMatchObject({ nextRound: 1, defaultName: 'demo_r1' })
+    expect(manager.state()).toMatchObject({ nextRound: 1, defaultName: '003_demo_r1' })
     expect(await manager.logText(manager.state().records[0]?.id as string)).toContain('渲 Main')
   })
 
@@ -655,7 +655,7 @@ describe('RenderManager', () => {
     write(path.join(hyperframesDir, 'out', 'demo_r30.mp4'), 'x')
     const { manager } = makeManager()
     await manager.load()
-    expect(manager.state()).toMatchObject({ nextRound: 16, defaultName: 'demo_r16' })
+    expect(manager.state()).toMatchObject({ nextRound: 16, defaultName: '003_demo_r16' })
     expect(await manager.start(request('demo_r14'), 'owner')).toMatchObject({
       ok: false,
       error: expect.stringContaining('已存在'),

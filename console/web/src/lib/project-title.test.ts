@@ -9,7 +9,7 @@ describe('项目的标题', () => {
     expect(projectHint(project)).toBe('第四轮的测试片 · 001_r4test')
   })
 
-  it('没填标题（默认是"编号 短名"）、没有标题时只用目录名', () => {
+  it('标题与目录名相同或没有标题时只用目录名', () => {
     expect(shownTitle({ name: '001_r4test', title: '001 r4test' })).toBeNull()
     expect(shownTitle({ name: '002_city_walk', title: '002 city_walk' })).toBeNull()
     expect(shownTitle({ name: '003_x', title: null })).toBeNull()

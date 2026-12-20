@@ -75,6 +75,7 @@ async function bundle(entry: string, out: string, format: 'esm' | 'cjs' = 'esm')
 }
 
 await bundle('server/main.ts', outfile)
+await bundle('server/migration-listener.ts', join(dirname(outfile), 'migration-listener.js'))
 if (!development) {
   await bundle('server/service/cli.ts', join(dirname(outfile), 'service.js'))
   await bundle('server/service/resume-monitor.ts', join(dirname(outfile), 'resume-monitor.js'))
@@ -88,6 +89,7 @@ if (release) {
   const files = [
     setupCheck,
     outfile,
+    join(dirname(outfile), 'migration-listener.js'),
     join(dirname(outfile), 'service.js'),
     join(dirname(outfile), 'launcher.js'),
     join(dirname(outfile), 'resume-monitor.js'),

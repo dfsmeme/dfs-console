@@ -17,7 +17,7 @@ export const pairingCopy = bilingual({
     notConsole: '这个地址上不是工作台',
     pairFailed: (status: string | number | null | undefined) => `配对失败：主机返回 ${status}`,
     noSession: '配对失败：未返回登录',
-    refused: '连接被拒绝：主机工作台未运行，或未开启内网直连',
+    refused: '连接被拒绝，请检查主机工作台是否在运行，以及“地址和设备”中这个地址是否可用',
     noHost: '找不到这个地址：检查地址拼写，或这台电脑有没有连上 tailnet',
     timeout: '连接超时：主机可能已关机、睡眠，或不在同一网络',
     unreachable: '网络不通：本机已断网，或与主机不在同一网络',
@@ -42,7 +42,8 @@ export const pairingCopy = bilingual({
     notConsole: "There's no console at this address",
     pairFailed: (status: string | number | null | undefined) => `Pairing failed: host returned ${status}`,
     noSession: "Pairing failed: host didn't return a session",
-    refused: "Connection refused: the console on the host isn't running, or the host hasn't turned on LAN direct",
+    refused:
+      'Connection refused. Check that the host console is running and that this address is available in “Addresses & devices”.',
     noHost: 'Address not found. Check the spelling, or whether this computer is on the tailnet',
     timeout: 'Connection timed out: the host may be off, asleep, or on another network',
     unreachable: 'Network unreachable: this computer is offline, or not on the same network as the host',

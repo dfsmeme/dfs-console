@@ -31,7 +31,7 @@ function fakeProbe(missing: string[] = []): ProbeCommand {
 }
 
 function provider(name: string, installed: boolean, version: string | null = null) {
-  return { name, installed, version } as ProviderStatus
+  return { name, installed, version, enabled: true } as ProviderStatus
 }
 
 function onboarding(
@@ -52,6 +52,16 @@ function onboarding(
 }
 
 describe('上手检查', () => {
+  it('全停用时不把旧安装记录当作就绪，允许暂不添加', async () => {
+    const report = await onboarding(fakeProbe(), [{ ...provider('Codex', true), enabled: false }]).report()
+    expect(report.items.find((item) => item.id === 'assistant')).toMatchObject({
+      optional: true,
+      ok: false,
+      found: null,
+      links: [],
+    })
+  })
+
   it('都装了时逐项写版本', async () => {
     const report = await onboarding(fakeProbe()).report()
     expect(report.items.map((item) => [item.id, item.ok, item.found])).toEqual([

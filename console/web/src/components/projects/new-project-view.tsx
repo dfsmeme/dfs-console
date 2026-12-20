@@ -1,4 +1,4 @@
-import { copyOf, ENGINE_NAMES, type Engine } from '@dfs/contracts'
+import { copyOf, ENGINE_NAMES, type Engine, withTrailingSeparator } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -15,8 +15,8 @@ import { useConsoleEvents } from '@/lib/events'
 import { createProject, newProjectInfo, retryCreation } from '@/lib/projects'
 import { Link } from '@/lib/router'
 import type { CreateProjectResponse, CreationStep, NewProjectInfo } from '../../../../shared/api'
-import { tildePath } from '../../../../shared/home-path'
-import { NEW_PROJECT_ENGINES, numberProblem, slugProblem, suggestSlug } from '../../../../shared/new-project'
+import { platformOfHome, tildePath } from '../../../../shared/home-path'
+import { NEW_PROJECT_ENGINES, slugProblem, suggestSlug } from '../../../../shared/new-project'
 import { newProjectViewCopy } from '../../copy/components/projects/new-project-view'
 import { useCopy } from '../../lib/language'
 import { PaletteHeader, PalettePanel } from './palette'
@@ -28,7 +28,7 @@ const ENGINE_OPTION =
 
 function formDescription(dir: string | null, name: string | null, infoError: string | null) {
   if (!dir) return infoError ?? copyOf(newProjectViewCopy).loading
-  return name ? `${dir}/${name}` : `${dir}/`
+  return dir + (name ?? '')
 }
 
 interface Failure {
@@ -79,6 +79,44 @@ function RequiredMark() {
   )
 }
 
+export function ProjectsDirProblem({
+  problem,
+  inSettings,
+  onLeave,
+}: {
+  problem: string
+  inSettings: boolean
+  onLeave: () => void
+}) {
+  const copy = useCopy(newProjectViewCopy)
+
+  return (
+    <Alert variant="warning">
+      <TriangleAlert />
+      <AlertTitle className="font-normal">
+        {inSettings ? (
+          <>
+            {problem}
+            {copy.colon}
+            <Link
+              to="/settings/storage"
+              className="font-medium underline underline-offset-2"
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+                onLeave()
+              }}
+            >
+              {copy.goSettings}
+            </Link>
+          </>
+        ) : (
+          problem
+        )}
+      </AlertTitle>
+    </Alert>
+  )
+}
+
 export function NewProjectView({
   home,
   onBack,
@@ -95,7 +133,6 @@ export function NewProjectView({
   const [info, setInfo] = useState<NewProjectInfo | null>(null)
   const [infoError, setInfoError] = useState<string | null>(null)
   const [slug, setSlug] = useState('')
-  const [number, setNumber] = useState('')
   const [title, setTitle] = useState('')
   const [engine, setEngine] = useState<Engine | null>(soleEngine)
   const [submitting, setSubmitting] = useState(false)
@@ -118,22 +155,18 @@ export function NewProjectView({
     newProjectInfo()
       .then((next) => {
         setInfo(next)
-        setNumber((current) => current || next.nextNumber)
         setEngine((current) => current ?? next.lastEngine ?? soleEngine)
       })
       .catch((e: Error) => setInfoError(e.message))
   }, [])
 
-  const dir = info ? tildePath(info.dir, home) : null
-  const name = `${number || '___'}_${slug || copy.slug}`
+  const dir = info ? withTrailingSeparator(tildePath(info.dir, home), platformOfHome(home)) : null
+  const name = slug.trim()
   const problem = info?.problem ?? null
   const slugError = slugProblem(slug)
   const slugSuggestion = slugError ? suggestSlug(slug) : null
-  const numberError = numberProblem(number)
   const locked = submitting || Boolean(error?.retry)
-  const canSubmit = Boolean(
-    info && !problem && slug.trim() && number.trim() && engine && !slugError && !numberError && !locked,
-  )
+  const canSubmit = Boolean(info && !problem && name && engine && !slugError && !locked)
 
   const settle = (request: Promise<CreateProjectResponse>) => {
     setSubmitting(true)
@@ -157,16 +190,15 @@ export function NewProjectView({
 
   const submit = () => {
     if (!canSubmit || !engine) return
-    const trimmed = { number: number.trim(), slug: slug.trim() }
-    setProgress({ name: `${trimmed.number}_${trimmed.slug}`, engine, step: null, line: null })
-    settle(createProject({ ...trimmed, title: title.trim() || undefined, engine }))
+    setProgress({ name, engine, step: null, line: null })
+    settle(createProject({ dir: info?.dir, slug: name, title: title.trim() || undefined, engine }))
   }
 
   const retry = () => {
     const name = error?.retry
     if (!name || submitting) return
     setProgress((current) => (current ? { ...current, step: null, line: null } : current))
-    settle(retryCreation({ name }))
+    settle(retryCreation({ dir: info?.dir, name }))
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -181,27 +213,12 @@ export function NewProjectView({
     <>
       <PaletteHeader
         title={copy.newProject}
-        description={formDescription(dir, slugError || numberError ? null : name, infoError)}
+        description={formDescription(dir, slugError ? null : name || copy.slug, infoError)}
         onBack={onBack}
       />
       <PalettePanel panelClassName="mt-2" className="flex flex-col gap-5 p-4">
         {problem ? (
-          <Alert variant="warning">
-            <TriangleAlert />
-            <AlertTitle className="font-normal">
-              {info?.problemInSettings ? (
-                <>
-                  {problem}
-                  {copy.colon}
-                  <Link to="/settings/general" className="font-medium underline underline-offset-2">
-                    {copy.goSettings}
-                  </Link>
-                </>
-              ) : (
-                problem
-              )}
-            </AlertTitle>
-          </Alert>
+          <ProjectsDirProblem problem={problem} inSettings={info?.problemInSettings === true} onLeave={onClose} />
         ) : null}
         <Field>
           <FieldLabel>
@@ -247,27 +264,6 @@ export function NewProjectView({
                 </>
               ) : null}
             </FieldDescription>
-          ) : null}
-        </Field>
-        <Field>
-          <FieldLabel>{copy.number}</FieldLabel>
-          <Input
-            id="new-project-number"
-            value={number}
-            disabled={locked}
-            aria-invalid={numberError ? true : undefined}
-            inputMode="numeric"
-            maxLength={3}
-            placeholder="003"
-            className="w-24 font-mono"
-            onChange={(event) => {
-              setNumber(event.currentTarget.value)
-              setError(null)
-            }}
-            onKeyDown={onKeyDown}
-          />
-          {numberError ? (
-            <FieldDescription className="text-destructive-foreground">{numberError}</FieldDescription>
           ) : null}
         </Field>
         <Field>

@@ -19,7 +19,7 @@ import {
   timeField,
   verifyEnvelope,
 } from '@dfs/updater/envelope'
-import { compareVersions } from '@dfs/updater/version'
+import { compareVersions, parseVersion } from '@dfs/updater/version'
 import { manifestCopy } from './copy/update-manifest.ts'
 
 export const MANIFEST_FILE = 'update-v1.json'
@@ -165,7 +165,7 @@ export function checkManifest(
   const copy = copyOf(manifestCopy)
   const { manifest, digest } = verified
   checkFreshness(manifest, digest, context)
-  if (compareVersions(manifest.version, context.current) < 0)
+  if (!parseVersion(context.current)?.pre && compareVersions(manifest.version, context.current) < 0)
     rollback(copy.olderVersion(manifest.version, context.current))
   const prefix = packagePrefixOf(context.feed, manifest.version)
   if (!prefix) badContent(copy.badFeed)

@@ -92,7 +92,7 @@ export async function startDesktop(target: LocalConsole) {
     })
     child.unref()
   }
-  const deadline = Date.now() + 60000
+  const deadline = Date.now() + 120000
   do {
     const state = await workspace(dataDir)
     holder = activeLock(dataDir)
@@ -100,7 +100,7 @@ export async function startDesktop(target: LocalConsole) {
       if (state.executable !== desktopExecutable()) throw new Error(copy.notOurs(describeDataDirLock(holder, dataDir)))
       return state
     }
-    if (holder && holder.kind === 'desktop' && !state && Date.now() - holder.startedAt > 60000) break
+    if (holder && holder.kind === 'desktop' && !state && Date.now() - holder.startedAt > 120000) break
     if (holder && holder.kind !== 'desktop') throw new Error(describeDataDirLock(holder, dataDir))
     if (failure) break
     await sleep(150)

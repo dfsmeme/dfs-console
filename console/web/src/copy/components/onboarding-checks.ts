@@ -3,6 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const onboardingChecksCopy = bilingual({
   zh: {
     installed: '已装',
+    manageAgents: '添加或启用助手',
     optionalMissing: '可选，未装',
     missing: '缺少',
     optional: '可选',
@@ -10,6 +11,7 @@ export const onboardingChecksCopy = bilingual({
   },
   en: {
     installed: 'Installed',
+    manageAgents: 'Add or enable an agent',
     optionalMissing: 'Optional, not installed',
     missing: 'Missing',
     optional: 'Optional',

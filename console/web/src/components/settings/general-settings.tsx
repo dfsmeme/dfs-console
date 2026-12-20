@@ -1,18 +1,27 @@
 import { localized } from '@dfs/contracts'
-import { DESKTOP_BRIDGE, type DesktopBridge } from '@dfs/contracts/desktop'
+import { DESKTOP_BRIDGE, type DesktopBridge, desktopWindow } from '@dfs/contracts/desktop'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Switch } from '@dfs/ui/components/ui/switch'
 import { cn } from '@dfs/ui/lib/utils'
 import { useState } from 'react'
 import { useTheme } from '@/components/theme-provider'
-import { disableNotify, enableNotify, NOTIFY_DENIED, NOTIFY_DISMISSED, useNotifyState } from '@/lib/notify'
+import {
+  allowNotify,
+  disableNotify,
+  enableNotify,
+  NOTIFY_DENIED,
+  NOTIFY_NEEDS_PERMISSION,
+  NOTIFY_UNDELIVERED,
+  type NotifyResult,
+  useNotifyState,
+} from '@/lib/notify'
 import { DEFAULT_THEME, isTheme, THEME_OPTIONS } from '@/lib/theme'
 import type { SettingsSnapshot } from '../../../../shared/api'
 import { CONSOLE_SETTINGS } from '../../../../shared/api'
 import { generalSettingsCopy } from '../../copy/components/settings/general-settings'
 import { useCopy } from '../../lib/language'
-import { ProvidersOverviewRow } from './provider-settings'
+import { ProvidersOverviewRow } from './provider-updates'
 import { SettingFieldRow } from './setting-field'
 import { SettingResetButton, SettingsRow, SettingsSection } from './settings-layout'
 
@@ -80,26 +89,26 @@ function ThemeRow() {
 function NotifyRow() {
   const copy = useCopy(generalSettingsCopy)
 
-  const { support, enabled, permission } = useNotifyState()
+  const { support, enabled, permission, undelivered } = useNotifyState()
+  const openSystemSettings = desktopWindow()?.openNotifySettings
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const on = support.ok && enabled && permission === 'granted'
+  const on = support.ok && enabled
+  const askable = on && permission === 'default'
   const problem = !support.ok
     ? support.reason
     : (error ??
-      (enabled && permission === 'denied'
+      (on && permission === 'denied'
         ? NOTIFY_DENIED()
-        : enabled && permission === 'default'
-          ? NOTIFY_DISMISSED()
-          : null))
-  const change = async (checked: boolean) => {
+        : askable
+          ? NOTIFY_NEEDS_PERMISSION()
+          : on && undelivered
+            ? NOTIFY_UNDELIVERED()
+            : null))
+  const run = async (action: () => NotifyResult | Promise<NotifyResult>) => {
     setError(null)
-    if (!checked) {
-      disableNotify()
-      return
-    }
     setBusy(true)
-    const result = await enableNotify()
+    const result = await action()
     setBusy(false)
     if (!result.ok) setError(result.error)
   }
@@ -107,22 +116,35 @@ function NotifyRow() {
     <SettingsRow
       data-setting="notify"
       title={copy.notify}
-      description={copy.notifyDesc}
+      inline={!askable && !openSystemSettings}
+      description={openSystemSettings ? copy.notifyDescMac : undefined}
       status={
         problem ? (
-          <p role="alert" className={support.ok ? 'text-destructive-foreground' : undefined}>
+          <p role="alert" className={support.ok && !askable ? 'text-destructive-foreground' : undefined}>
             {problem}
           </p>
         ) : null
       }
       control={
-        <Switch
-          checked={on}
-          disabled={!support.ok || busy}
-          aria-label={copy.notify}
-          className={cn(!support.ok && 'data-disabled:data-unchecked:bg-foreground/20 data-disabled:opacity-80')}
-          onCheckedChange={(checked) => void change(checked)}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          {askable ? (
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(allowNotify)}>
+              {copy.allowNotify}
+            </Button>
+          ) : null}
+          {openSystemSettings ? (
+            <Button variant="outline" size="sm" onClick={() => void openSystemSettings().catch(() => {})}>
+              {copy.openNotifySettings}
+            </Button>
+          ) : null}
+          <Switch
+            checked={on}
+            disabled={!support.ok || busy}
+            aria-label={copy.notify}
+            className={cn(!support.ok && 'data-disabled:data-unchecked:bg-foreground/20 data-disabled:opacity-80')}
+            onCheckedChange={(checked) => void run(checked ? enableNotify : disableNotify)}
+          />
+        </div>
       }
     />
   )
@@ -132,44 +154,36 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
   const copy = useCopy(generalSettingsCopy)
 
   const find = (key: string) => snapshot.settings.find((setting) => setting.key === key)
-  const newProjectsDir = find(CONSOLE_SETTINGS.newProjectsDir)
   const language = find(CONSOLE_SETTINGS.language)
   const autoTitles = find(CONSOLE_SETTINGS.autoTitles)
   const machineName = find(CONSOLE_SETTINGS.machineName)
   const openConnections = (globalThis as { [DESKTOP_BRIDGE]?: DesktopBridge })[DESKTOP_BRIDGE]?.openConnections
   return (
     <>
-      <SettingsSection title={copy.appearance}>
-        {language ? <SettingFieldRow setting={language} /> : null}
+      <SettingsSection title={copy.client}>
         <ThemeRow />
+        <NotifyRow />
+        {openConnections ? (
+          <SettingsRow
+            title={copy.paired}
+            control={
+              <Button variant="outline" size="sm" onClick={() => void openConnections()}>
+                {copy.connections}
+              </Button>
+            }
+          />
+        ) : null}
       </SettingsSection>
-      {machineName || openConnections ? (
-        <SettingsSection title={copy.thisComputer}>
+      {language || machineName ? (
+        <SettingsSection title={copy.console}>
+          {language ? <SettingFieldRow setting={language} /> : null}
           {machineName ? <SettingFieldRow setting={machineName} /> : null}
-          {openConnections ? (
-            <SettingsRow
-              title={copy.paired}
-              control={
-                <Button variant="outline" size="sm" onClick={() => void openConnections()}>
-                  {copy.connections}
-                </Button>
-              }
-            />
-          ) : null}
         </SettingsSection>
       ) : null}
-      <SettingsSection title={copy.notifications}>
-        <NotifyRow />
-      </SettingsSection>
       <SettingsSection title={copy.agents}>
         {autoTitles ? <SettingFieldRow setting={autoTitles} /> : null}
         <ProvidersOverviewRow />
       </SettingsSection>
-      {newProjectsDir ? (
-        <SettingsSection title={copy.newProjects}>
-          <SettingFieldRow setting={newProjectsDir} />
-        </SettingsSection>
-      ) : null}
     </>
   )
 }

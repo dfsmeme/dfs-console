@@ -2,7 +2,9 @@ import type { LucideIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { libraryShellCopy } from '../copy/components/library'
 import { useCopy } from '../lib/language'
+import { useRevealed } from '../lib/loading-delay'
 import { cn } from '../lib/utils'
+import { Spinner } from './ui/spinner'
 
 export function LibraryNavItem({
   icon: Icon,
@@ -68,6 +70,10 @@ export function LibraryNavGroup({
       {children}
     </section>
   )
+}
+
+export function LibraryNavLoading() {
+  return useRevealed() ? <Spinner className="ms-2.5 size-4" /> : null
 }
 
 export function foldedItems<T>(items: readonly T[], limit: number, isActive: (item: T) => boolean) {

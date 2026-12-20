@@ -1,9 +1,6 @@
-const NUMBERED = /^(\d{3})(?:[_\-\s.]+(.*))?$/
 const SEPARATORS = /[_\-\s.]+/
 
 export function projectBadge(name: string) {
-  const numbered = NUMBERED.exec(name)
-  if (numbered?.[1]) return numbered[1]
   const chars = Array.from(name.trim().replace(/^[_\-\s.]+/, ''))
   return chars.slice(0, 2).join('').toUpperCase() || '?'
 }
@@ -13,11 +10,6 @@ function firstLetter(text: string) {
 }
 
 function distinctBadge(name: string) {
-  const numbered = NUMBERED.exec(name)
-  if (numbered?.[1]) {
-    const letter = firstLetter(numbered[2] ?? '')
-    return letter ? `${numbered[1].slice(1)}${letter}` : numbered[1]
-  }
   const words = name.trim().split(SEPARATORS).filter(Boolean)
   const last = words.length > 1 ? words[words.length - 1] : ''
   const letter = firstLetter(last ?? '')
@@ -81,8 +73,4 @@ export function projectBadges(projects: readonly BadgeOf[]) {
 
 export function projectBadgeLook(project: BadgeOf, looks: ReadonlyMap<string, BadgeLook> | null = null): BadgeLook {
   return looks?.get(project.id) ?? { label: projectBadge(project.name), tone: preferredTone(project) }
-}
-
-export function labelBesideBadge(label: string) {
-  return NUMBERED.exec(label)?.[2]?.trim() || label
 }

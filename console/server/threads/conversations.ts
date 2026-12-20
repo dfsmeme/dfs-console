@@ -28,6 +28,7 @@ import {
   type PluginTurnUndone,
   PROVIDER_IDS,
   type ProviderId,
+  providerSettingKey,
   type SteerState,
   type SubtaskIsolation,
   type SubtaskNote,
@@ -234,6 +235,7 @@ interface OutgoingMessage {
 }
 
 interface PendingSteer {
+  cancelled?: true
   cardsDelivered?: true
   id: string
   itemId: string
@@ -530,6 +532,7 @@ export class Conversations {
   ) => AgentSkills | null
   readonly #language: () => Language
   readonly #engineOf: (dir: string) => Engine | null
+  readonly #disabledAt = new Map<ProviderId, number>()
   readonly #enabled: (provider: ProviderId) => boolean
   readonly #initialEffort: (provider: ProviderId) => string | null
   readonly #undoing = new Map<string, Promise<unknown>>()
@@ -557,6 +560,18 @@ export class Conversations {
     this.#hub = options.hub
     this.#unsubscribe = this.#hub.subscribe((event) => {
       if (event.type === 'remote') this.#detachRemoved()
+      if (event.type === 'settings') {
+        for (const id of PROVIDER_IDS) {
+          if (event.settings.some((s) => s.key === providerSettingKey(id, 'enabled') && s.value !== true)) {
+            this.#disabledAt.set(id, (this.#disabledAt.get(id) ?? 0) + 1)
+            for (const active of this.#active.values()) {
+              if (active.thread.provider !== id) continue
+              this.#dropPending(active)
+              this.#stopRetry(active)
+            }
+          }
+        }
+      }
     })
     this.#providers = new Map(options.providers.map((provider) => [provider.id, provider]))
     this.#checkpoints = options.checkpoints ?? null
@@ -619,6 +634,7 @@ export class Conversations {
     permissionMode: PermissionMode
     effort?: string | null
   }): ComposerDefaults {
+    this.#requireEnabled(choice.provider)
     this.store.remember(choice)
     return this.defaults()
   }
@@ -716,12 +732,17 @@ export class Conversations {
   }
 
   #beforeSend(thread: ThreadRecord) {
-    if (!this.#isRemote(thread.projectId)) return undefined
-    return () => this.#requireRemoteAccess(thread.projectId, thread.id)
+    const generation = this.#disabledAt.get(thread.provider)
+    return () => {
+      this.#requireEnabled(thread.provider)
+      if (generation !== this.#disabledAt.get(thread.provider))
+        throw new ThreadError(409, providerDisabledMessage(thread.provider))
+      if (this.#isRemote(thread.projectId)) this.#requireRemoteAccess(thread.projectId, thread.id)
+    }
   }
 
   #canContinue(thread: ThreadRecord) {
-    if (this.#paused(thread)) return false
+    if (!this.#enabled(thread.provider) || this.#paused(thread)) return false
     try {
       this.#requireRemoteAccess(thread.projectId, thread.id)
       return true
@@ -1059,8 +1080,24 @@ export class Conversations {
     }
   }
 
+  #dropPending(active: ActiveThread) {
+    if (active.steer) active.steer.cancelled = true
+    if (active.resend) this.#markSteer(active, active.resend, 'dropped')
+    active.resend = null
+    if (!active.turnId) return
+    for (const message of active.queued.splice(0)) {
+      this.#append(active.thread.id, {
+        kind: 'item',
+        itemId: `user:queued_${randomUUID()}`,
+        turnId: active.turnId,
+        data: userItem(message, { steer: 'dropped' }),
+      })
+    }
+  }
+
   #endTurn(active: ActiveThread, ended: TurnOutcome) {
     if (active.detached || !active.turnId) return
+    if (!this.#enabled(active.thread.provider)) this.#dropPending(active)
     this.#flush(active)
     this.#cancelApprovals(active)
     const turnId = active.turnId
@@ -1170,8 +1207,12 @@ export class Conversations {
   }
 
   async #runRetry(active: ActiveThread, turnId: string, retry: PendingRetry) {
-    retry.timer = null
     if (active.detached || active.turnId !== turnId || active.retry !== retry) return
+    if (!this.#enabled(active.thread.provider)) {
+      this.#stopRetry(active)
+      return
+    }
+    retry.timer = null
     this.#appendRetry(active, turnId, retry, false)
     const thread = active.thread
     retry.checking = true
@@ -1182,6 +1223,7 @@ export class Conversations {
         await this.#requireRemoteReady(thread.projectId, thread.provider, thread.id)
         if (active.detached || active.turnId !== turnId || active.retry !== retry || retry.stopped) return
       }
+      this.#requireEnabled(thread.provider)
       retry.checking = false
       await active.session.startTurn({
         beforeSend: this.#beforeSend(thread),
@@ -1952,6 +1994,7 @@ export class Conversations {
   ) {
     const thread = active.thread
     if (thread.id.startsWith(delegatedPrefix) && !delegated) throw unverifiedTask()
+    const beforeSend = this.#beforeSend(thread)
     const turnId = delegated?.turn ?? `turn_${randomUUID()}`
     active.turnId = turnId
     active.recovering = Boolean(message.recoveryPrompt)
@@ -1970,7 +2013,7 @@ export class Conversations {
         active.recovering = false
         throw error
       }
-      await this.#beginTurn(active, thread, turnId, message, steer, delegated)
+      await this.#beginTurn(active, thread, turnId, message, steer, beforeSend, delegated)
     } finally {
       started()
     }
@@ -1982,6 +2025,7 @@ export class Conversations {
     turnId: string,
     message: OutgoingMessage,
     steer: PendingSteer | null,
+    beforeSend: () => void,
     delegated?: DelegatedTurn,
   ) {
     const threadId = thread.id
@@ -2057,6 +2101,12 @@ export class Conversations {
       return
     }
     active.starting = false
+    try {
+      beforeSend()
+    } catch (error) {
+      this.#endTurn(active, failedTurn(error))
+      return
+    }
     if (message.recoveryPrompt) {
       thread.providerSessionId = null
       this.store.setProviderSession(threadId, null)
@@ -2080,7 +2130,7 @@ export class Conversations {
     })
     const starting = active.session
       .startTurn({
-        beforeSend: this.#beforeSend(thread),
+        beforeSend,
         turnId,
         text,
         images: message.agentImages,
@@ -2098,7 +2148,8 @@ export class Conversations {
           this.#remoteNotes.delete(threadId)
         },
         (error) => {
-          if (steer && !active.detached && !this.#canContinue(thread)) this.#markSteer(active, steer, 'dropped')
+          if (steer && !active.detached && this.#enabled(thread.provider) && !this.#canContinue(thread))
+            this.#markSteer(active, steer, 'dropped')
           if (active.turnId === turnId) this.#endTurn(active, failedTurn(error))
         },
       )
@@ -2118,11 +2169,11 @@ export class Conversations {
       data: userItem(message, { steer: 'pending' }),
     })
     this.store.touch(active.thread.id, this.#now())
+    const beforeSend = this.#beforeSend(active.thread)
     const deliver = async (): Promise<SteerOutcome> => {
       await active.turnStart
       if (active.detached || active.steer !== steer || active.turnId !== steer.turnId) return 'missed'
-      const beforeSend = this.#beforeSend(active.thread)
-      beforeSend?.()
+      beforeSend()
       return active.session.steer({
         beforeSend,
         steerId: id,
@@ -2144,7 +2195,11 @@ export class Conversations {
     active.steer = null
     if (active.detached) return
     const state: SteerState =
-      outcome === 'delivered' ? 'delivered' : this.#canContinue(active.thread) ? 'resent' : 'dropped'
+      outcome === 'delivered'
+        ? 'delivered'
+        : !steer.cancelled && this.#canContinue(active.thread)
+          ? 'resent'
+          : 'dropped'
     this.#markSteer(active, steer, state)
     if (state !== 'resent') return
     if (active.turnId) {
@@ -2487,6 +2542,7 @@ export class Conversations {
   ) {
     const thread = this.get(threadId)
     this.checkAccess(thread, true)
+    this.#requireEnabled(thread.provider)
     const next = {
       model: settings.model ?? thread.model,
       permissionMode: settings.permissionMode ?? thread.permissionMode,
@@ -2512,6 +2568,7 @@ export class Conversations {
       active.thread.ultracode = next.ultracode
       if (settings.model !== undefined && settings.model !== thread.model) await active.session.setModel(next.model)
       if (settings.permissionMode !== undefined && settings.permissionMode !== thread.permissionMode) {
+        this.#requireEnabled(thread.provider)
         await active.session.setPermissionMode(next.permissionMode)
       }
     }

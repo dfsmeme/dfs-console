@@ -285,6 +285,7 @@ export {
 } from './ids.ts'
 export * from './item-uses.ts'
 export * from './main-style.ts'
+export { MIGRATION_PATH, type MigrationProgress, progressText } from './migration.ts'
 export {
   AGENT_ENGLISH_SUFFIX,
   AGENT_GUIDE_PART_LIMIT,

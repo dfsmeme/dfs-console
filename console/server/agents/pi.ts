@@ -259,6 +259,7 @@ export class PiSession implements AgentSession {
         this.#finish(turn, { status: 'interrupted', reason: null })
         return
       }
+      request.beforeSend?.()
       this.#prompt(turn, running, request)
     } catch (error) {
       if (this.#turn === turn) this.#turn = null
@@ -443,6 +444,7 @@ export class PiSession implements AgentSession {
     const running = this.#running
     if (this.#turn !== turn || !turn.prompted || !running || turn.interrupted) return 'missed'
     try {
+      request.beforeSend?.()
       await running.process.request({
         type: 'prompt',
         ...piPrompt(request.text, request.images),

@@ -1,12 +1,10 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
+import { openPluginDatabase } from '@dfs/plugin-server/database'
 
 export type Database = DatabaseSync
 
 export const DB_FILE = 'style-library.db'
 export const OLD_DB_FILE = 'prompts.db'
-const SCHEMA_VERSION = 5
 
 const ADDED_COLUMNS = [
   { table: 'examples', column: 'counter', type: 'INTEGER NOT NULL DEFAULT 0' },
@@ -197,16 +195,13 @@ CREATE INDEX IF NOT EXISTS examples_blob ON examples (blob);
 `
 
 export function openDatabase(file: string): Database {
-  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
-  const db = new DatabaseSync(file, { timeout: 5000 })
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
-  db.exec(SCHEMA)
-  for (const { table, column, type } of ADDED_COLUMNS) {
-    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[]
-    if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
-  }
-  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
-  return db
+  return openPluginDatabase(file, 'styles', (db) => {
+    db.exec(SCHEMA)
+    for (const { table, column, type } of ADDED_COLUMNS) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[]
+      if (!columns.some((item) => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
+  })
 }
 
 export function transaction<T>(db: Database, run: () => T): T {

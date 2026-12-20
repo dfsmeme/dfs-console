@@ -3,6 +3,8 @@ import { IconAction } from '@dfs/ui/components/icon-action'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
+import { useRevealed } from '@dfs/ui/lib/loading-delay'
+import { cn } from '@dfs/ui/lib/utils'
 import { ArrowUpRight, RotateCw, TriangleAlert } from 'lucide-react'
 import { embedded, openLinkInHost } from '@/lib/host'
 import type { UsesResponse, UsingProject } from '../../../shared/api'
@@ -21,8 +23,12 @@ export function openProjectStyle(projectId: string) {
 
 export function UsesLoading() {
   const copy = useCopy(usesCopy)
+  const revealed = useRevealed()
   return (
-    <span className="flex items-center gap-1.5 text-muted-foreground text-sm" data-uses="loading">
+    <span
+      className={cn('flex items-center gap-1.5 text-muted-foreground text-sm', !revealed && 'invisible')}
+      data-uses="loading"
+    >
       <Spinner className="size-3.5" aria-hidden="true" />
       {copy.loading}
     </span>

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { labelBesideBadge, PROJECT_BADGE_TONES, projectBadge, projectBadgeLook, projectBadges } from './project-badge'
+import { PROJECT_BADGE_TONES, projectBadge, projectBadgeLook, projectBadges } from './project-badge'
 
 describe('projectBadge', () => {
-  it('编号开头的取编号', () => {
-    expect(projectBadge('002_city_walk')).toBe('002')
-    expect(projectBadge('014')).toBe('014')
+  it('数字开头也只取头两个字', () => {
+    expect(projectBadge('002_city_walk')).toBe('00')
+    expect(projectBadge('014')).toBe('01')
   })
 
-  it('没有编号的取名字的头两个字', () => {
+  it('取名字的头两个字', () => {
     expect(projectBadge('citywalk')).toBe('CI')
     expect(projectBadge('短剧合集')).toBe('短剧')
     expect(projectBadge('_draft')).toBe('DR')
@@ -65,28 +65,18 @@ describe('项目图标的颜色和字在同一个列表里分得开', () => {
     for (const project of first) expect(after.get(project.id)).toEqual(before.get(project.id))
   })
 
-  it('编号一样的几个，字里再加名字的头一个字母分开', () => {
+  it('头两个字相同时取首尾两段的首字', () => {
     const looks = projectBadges([
       { id: 'prj_01A', name: '001_deck' },
       { id: 'prj_01B', name: '001_r4test' },
-      { id: 'prj_01C', name: '002_deck' },
+      { id: 'prj_01C', name: '012_deck' },
       { id: 'prj_01D', name: 'scratch-a' },
       { id: 'prj_01E', name: 'scratch-b' },
     ])
-    expect(looks.get('prj_01A')?.label).toBe('01D')
-    expect(looks.get('prj_01B')?.label).toBe('01R')
-    expect(looks.get('prj_01C')?.label).toBe('002')
+    expect(looks.get('prj_01A')?.label).toBe('0D')
+    expect(looks.get('prj_01B')?.label).toBe('0R')
+    expect(looks.get('prj_01C')?.label).toBe('01')
     expect(looks.get('prj_01D')?.label).toBe('SA')
     expect(looks.get('prj_01E')?.label).toBe('SB')
-  })
-})
-
-describe('徽标旁边的项目名', () => {
-  it('徽标写了编号时去掉名字开头的编号和下划线；没有编号的照旧', () => {
-    expect(labelBesideBadge('007_iphone_teardown')).toBe('iphone_teardown')
-    expect(labelBesideBadge('003 aroll')).toBe('aroll')
-    expect(labelBesideBadge('007')).toBe('007')
-    expect(labelBesideBadge('scratch-a')).toBe('scratch-a')
-    expect(labelBesideBadge('键盘测评')).toBe('键盘测评')
   })
 })

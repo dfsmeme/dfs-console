@@ -1,6 +1,4 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import {
   BoardStyle,
   boardBeforeShotList,
@@ -10,6 +8,7 @@ import {
   type StoryboardAuthor,
   type StoryboardPanel,
 } from '@dfs/contracts'
+import { openPluginDatabase } from '@dfs/plugin-server/database'
 import { dbCopy } from './copy/db.ts'
 import { type Diff, panelContent, parseKey } from './records.ts'
 import { addUsedIds, emptyUsedIds, type UsedId, type UsedIds, usedInContent, usedInPanels } from './used-ids.ts'
@@ -19,7 +18,6 @@ export type Database = DatabaseSync
 export const DB_FILE = 'storyboard.db'
 export const PANEL_VERSIONS_KEPT = 100
 export const TURNS_KEPT = 200
-const SCHEMA_VERSION = 7
 const MAIN_STYLE_VERSION = 5
 const SEEN_VERSION = 6
 const USED_IDS_VERSION = 7
@@ -102,17 +100,15 @@ CREATE TABLE IF NOT EXISTS asset_names (
 `
 
 export function openDatabase(file: string, now = Date.now()): Database {
-  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
-  const db = new DatabaseSync(file, { timeout: 5000 })
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
-  db.exec(SCHEMA)
-  db.prepare('INSERT INTO style_inherit_since (at) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM style_inherit_since)').run(
-    now,
-  )
-  markAllSeen(db)
-  markUsedIds(db)
-  markMainStylePending(db)
-  return db
+  return openPluginDatabase(file, 'storyboard', (db) => {
+    db.exec(SCHEMA)
+    db.prepare(
+      'INSERT INTO style_inherit_since (at) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM style_inherit_since)',
+    ).run(now)
+    markMainStylePending(db)
+    markAllSeen(db)
+    markUsedIds(db)
+  })
 }
 
 function userVersion(db: Database) {
@@ -122,17 +118,15 @@ function userVersion(db: Database) {
 const SEE =
   'INSERT INTO panel_seen (project_id, item_id, version) VALUES (?, ?, ?) ON CONFLICT (project_id, item_id) DO UPDATE SET version = max(version, excluded.version)'
 
-export function markAllSeen(db: Database) {
+function markAllSeen(db: Database) {
   if (userVersion(db) >= SEEN_VERSION) return
-  transaction(db, () => {
-    const see = db.prepare(SEE)
-    const rows = db.prepare('SELECT project_id, doc FROM panel_boards').all() as { project_id: string; doc: string }[]
-    for (const row of rows) {
-      const parsed = Storyboard.safeParse(JSON.parse(row.doc))
-      if (!parsed.success) continue
-      for (const panel of parsed.data.panels) see.run(row.project_id, panel.id, panel.version)
-    }
-  })
+  const see = db.prepare(SEE)
+  const rows = db.prepare('SELECT project_id, doc FROM panel_boards').all() as { project_id: string; doc: string }[]
+  for (const row of rows) {
+    const parsed = Storyboard.safeParse(JSON.parse(row.doc))
+    if (!parsed.success) continue
+    for (const panel of parsed.data.panels) see.run(row.project_id, panel.id, panel.version)
+  }
 }
 
 const USE = 'INSERT OR IGNORE INTO used_ids (project_id, kind, id, mark) VALUES (?, ?, ?, ?)'
@@ -158,47 +152,42 @@ function usedInDiff(entry: unknown): UsedId[] {
   })
 }
 
-export function markUsedIds(db: Database) {
+function markUsedIds(db: Database) {
   if (userVersion(db) >= USED_IDS_VERSION) return
-  transaction(db, () => {
-    const use = db.prepare(USE)
-    const collect = (sql: string, usedIn: (row: Record<string, string>) => UsedId[]) => {
-      for (const row of db.prepare(sql).iterate() as Iterable<Record<string, string>>)
-        for (const { kind, id, mark } of usedIn(row)) use.run(row.project_id as string, kind, id, mark)
-    }
-    const text = (row: Record<string, string>, field: string) => parsedJson(row[field] ?? '')
-    collect('SELECT project_id, doc FROM panel_boards', (row) =>
-      usedInPanels((text(row, 'doc') as { panels?: unknown } | null)?.panels),
-    )
-    collect('SELECT project_id, panel_id, content FROM panel_versions', (row) => [
-      { kind: 'panel', id: row.panel_id as string, mark: '' },
-      ...usedInContent(text(row, 'content')),
-    ])
-    collect('SELECT project_id, entry FROM panel_turns', (row) => usedInDiff(text(row, 'entry')))
-    collect('SELECT project_id, item_id FROM panel_seen', (row) => [
-      { kind: 'panel', id: row.item_id as string, mark: '' },
-    ])
-    collect('SELECT project_id, base FROM climb_bases', (row) =>
-      usedInPanels((text(row, 'base') as { panels?: unknown } | null)?.panels),
-    )
-    collect('SELECT project_id, mapping FROM climb_decisions', (row) =>
-      Object.values((text(row, 'mapping') ?? {}) as Record<string, string>).map((id) => ({
-        kind: 'panel',
-        id,
-        mark: '',
-      })),
-    )
-  })
+  const use = db.prepare(USE)
+  const collect = (sql: string, usedIn: (row: Record<string, string>) => UsedId[]) => {
+    for (const row of db.prepare(sql).iterate() as Iterable<Record<string, string>>)
+      for (const { kind, id, mark } of usedIn(row)) use.run(row.project_id as string, kind, id, mark)
+  }
+  const text = (row: Record<string, string>, field: string) => parsedJson(row[field] ?? '')
+  collect('SELECT project_id, doc FROM panel_boards', (row) =>
+    usedInPanels((text(row, 'doc') as { panels?: unknown } | null)?.panels),
+  )
+  collect('SELECT project_id, panel_id, content FROM panel_versions', (row) => [
+    { kind: 'panel', id: row.panel_id as string, mark: '' },
+    ...usedInContent(text(row, 'content')),
+  ])
+  collect('SELECT project_id, entry FROM panel_turns', (row) => usedInDiff(text(row, 'entry')))
+  collect('SELECT project_id, item_id FROM panel_seen', (row) => [
+    { kind: 'panel', id: row.item_id as string, mark: '' },
+  ])
+  collect('SELECT project_id, base FROM climb_bases', (row) =>
+    usedInPanels((text(row, 'base') as { panels?: unknown } | null)?.panels),
+  )
+  collect('SELECT project_id, mapping FROM climb_decisions', (row) =>
+    Object.values((text(row, 'mapping') ?? {}) as Record<string, string>).map((id) => ({
+      kind: 'panel',
+      id,
+      mark: '',
+    })),
+  )
 }
 
-export function markMainStylePending(db: Database) {
-  transaction(db, () => {
-    const was = userVersion(db)
-    if (was < MAIN_STYLE_VERSION)
-      db.exec(`INSERT OR IGNORE INTO main_style_pending (project_id)
+function markMainStylePending(db: Database) {
+  const was = userVersion(db)
+  if (was < MAIN_STYLE_VERSION)
+    db.exec(`INSERT OR IGNORE INTO main_style_pending (project_id)
         SELECT project_id FROM panel_boards WHERE json_array_length(doc, '$.style.styleIds') > 0`)
-    if (was < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
-  })
 }
 
 function transaction<T>(db: Database, run: () => T): T {

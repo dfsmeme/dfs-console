@@ -6,6 +6,7 @@ const everything = reachability({
   local: 'http://127.0.0.1:9010',
   tailnet: { kind: 'on', url: 'https://desk.example.ts.net/' },
   tailscaleAllowed: true,
+  tailscaleFound: true,
   lan: { kind: 'on' },
   direct: { lan: ['http://192.168.1.5:9010'], tailnet: ['http://100.80.1.2:9010'] },
 })
@@ -29,6 +30,7 @@ describe('配对新设备的链接', () => {
         local: 'http://127.0.0.1:9010',
         tailnet: { kind: 'off' },
         tailscaleAllowed: true,
+        tailscaleFound: true,
         lan: { kind: 'off' },
         direct: { lan: ['http://192.168.1.5:9010'], tailnet: [] },
       }),

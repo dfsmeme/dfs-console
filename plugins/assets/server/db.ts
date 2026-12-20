@@ -1,11 +1,9 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
+import { openPluginDatabase } from '@dfs/plugin-server/database'
 
 export type Database = DatabaseSync
 
 export const DB_FILE = 'assets.db'
-const SCHEMA_VERSION = 1
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS assets (
@@ -140,14 +138,12 @@ function addMissingColumns(db: Database) {
 }
 
 export function openDatabase(file: string): Database {
-  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
-  const db = new DatabaseSync(file, { timeout: 5000 })
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
+  const db = openPluginDatabase(file, 'assets', (db) => {
+    db.exec(SCHEMA)
+    addMissingColumns(db)
+    db.exec('CREATE INDEX IF NOT EXISTS uploads_by_batch ON uploads (batch_id, ordinal)')
+  })
   db.exec('PRAGMA foreign_keys = ON')
-  db.exec(SCHEMA)
-  addMissingColumns(db)
-  db.exec('CREATE INDEX IF NOT EXISTS uploads_by_batch ON uploads (batch_id, ordinal)')
-  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
   return db
 }
 

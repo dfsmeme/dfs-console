@@ -18,6 +18,7 @@
 
 ```
 src/auth.ts            鉴权，唯一的入口：单独运行时令牌换 Cookie（名字 `dfs-<插件>-<端口>`）、写请求查 Origin；由工作台启动时只认插件令牌；WebSocket 升级同样；`AuthConfig` 带插件的 ID 和名字（拒绝的说明以名字开头）
+src/database.ts        SQLite 开库、核验备份、事务迁移和只迁库的启动入口；路径和版本见 updater 的 formats.ts
 src/routing.ts         去掉前缀、分路径、开发模式 Vite 允许读的目录、从别的机器来的请求（`isRemoteRequest`，只看 `X-Forwarded-Host`）
 src/events.ts          进程里的事件：订阅、发布，按插件自己的事件类型
 src/dev-pages.ts       开发模式的插件页面：新打开的用打好的包，源码变了通知开着的页面刷新，其余交给 Vite

@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { DATA_DIR_LOCK_FILE, parseDataDirLock } from '@dfs/contracts/desktop'
 import { killChildTree, pathOf, spawnCommand } from '@dfs/contracts/process'
 import { databaseFiles, databaseVersions, SNAPSHOT_FILE, snapshotDatabases } from '@dfs/updater/data'
+import { INVENTORY } from '@dfs/updater/upgrade'
 import { atomicWrite, directory, plainFile } from './dev-files.ts'
 import type { DevelopmentBuild } from './dev-sync.ts'
 
@@ -227,15 +228,21 @@ export function recoverData(root: string, current: DevelopmentBuild | null) {
         files.some((name) => found[name] < 0 || found[name] !== expected[name])
       )
         throw new Error('Incomplete development snapshot')
-      for (const name of new Set([...databaseFiles(dataDir), ...files])) {
+      for (const name of files) {
         let parent = dataDir
         for (const part of name.split('/').slice(0, -1)) parent = directory(join(parent, part), true)
+      }
+      const state = join(snapshot, INVENTORY)
+      if (existsSync(state)) plainFile(state)
+      for (const name of new Set([...databaseFiles(dataDir), ...files])) {
         const dest = join(dataDir, name)
         for (const suffix of ['', '-shm', '-wal', '-journal']) rmSync(dest + suffix, { force: true })
         if (files.includes(name)) {
           copyFileSync(join(snapshot, name), dest)
         }
       }
+      rmSync(join(dataDir, INVENTORY), { force: true })
+      if (existsSync(state)) copyFileSync(state, join(dataDir, INVENTORY))
     }
     rmSync(marker)
   }
@@ -291,6 +298,11 @@ export async function workbench(instance: Instance, initial: DevelopmentBuild | 
       }
       try {
         await snapshotDatabases({ dataDir, target })
+        const state = join(dataDir, INVENTORY)
+        if (existsSync(state)) {
+          plainFile(state)
+          copyFileSync(state, join(target, INVENTORY))
+        }
         atomicWrite(marker, next.version)
         running = await startWorkbench(instance, next, true)
         candidate = true

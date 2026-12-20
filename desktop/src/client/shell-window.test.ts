@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotifyPermission } from '../notify-permission.ts'
 import { ConnectionStore } from './connections.ts'
 import { ClientShell } from './shell.ts'
 import { CLIENT_CHANNELS } from './ui-state.ts'
@@ -157,6 +158,13 @@ function start(development?: ConstructorParameters<typeof ClientShell>[0]['devel
     userDataDir: fake.dir,
     store,
     secureOrigins: [],
+    notifyPermission: new NotifyPermission({
+      appId: 'test',
+      userDataDir: fake.dir,
+      request: () => {},
+      openUrl: async () => {},
+      log: () => {},
+    }),
     log: () => {},
     relaunch: () => {},
     uploadsChanged: () => {},

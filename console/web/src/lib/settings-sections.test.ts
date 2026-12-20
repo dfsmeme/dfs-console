@@ -1,34 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import type { ProviderStatus, SettingInfo } from '../../../shared/api'
+import type { ProviderStatus, SettingInfo, SettingsSnapshot } from '../../../shared/api'
 import { RELEASE_BUILD } from '../../../shared/edition'
 import {
-  groupSettingsSections,
   parseSettingsPath,
-  pendingSettingsGroup,
   sectionBadge,
   settingPanels,
+  settingsGroups,
   settingsPath,
   settingsSectionState,
-  settingsSections,
 } from './settings-sections'
 
 const UPDATES = RELEASE_BUILD ? ['updates'] : []
 
-describe('settingsSections', () => {
-  it('还没取到设置时也有基础、上手检查、（发布版的）更新、存储、已配对的设备、关于、每个 provider 一个分区和给助手的说明', () => {
+const settingsSections = (snapshot: SettingsSnapshot | null) =>
+  settingsGroups(snapshot).flatMap((group) => group.sections)
+
+describe('settingsGroups', () => {
+  it('还没取到设置时也有上手检查、基础、（发布版的）更新、存储、已配对的设备、关于、助手管理入口和给助手的说明', () => {
     expect(settingsSections(null).map((section) => section.id)).toEqual([
-      'general',
       'onboarding',
-      ...UPDATES,
+      'general',
       'storage',
       'devices',
       'remote',
-      'about',
-      'providers/claude',
-      'providers/codex',
-      'providers/antigravity',
-      'providers/pi',
+      'providers',
       'agent-instructions',
+      ...UPDATES,
+      'about',
     ])
   })
 
@@ -44,7 +42,7 @@ describe('settingsSections', () => {
       settings: [],
       canManageLocalService: true,
     }).map((section) => section.id)
-    expect(ids.slice(0, 5)).toEqual(['general', 'onboarding', 'updates', 'local-service', 'storage'])
+    expect(ids.slice(-3)).toEqual(['updates', 'local-service', 'about'])
   })
 
   it('本机服务还在问时直接打开它的地址写载入中，问完没有才说没有这个分区', () => {
@@ -83,51 +81,53 @@ describe('settingsSections', () => {
   })
 
   it('服务端多出来的分区按声明画，排在插件组里', () => {
-    const sections = settingsSections({
+    const snapshot = {
       sections: [
         { id: 'general', title: '基础', problem: null },
         { id: 'providers', title: 'Provider', problem: null },
         { id: 'plugin:editor', title: '剪辑', problem: '设置的声明读不出来', icon: 'clapperboard' },
       ],
       settings: [],
-    })
-    expect(sections.map((section) => [section.id, section.panel, section.group])).toEqual([
-      ['general', 'general', '工作台'],
-      ['onboarding', 'onboarding', '工作台'],
-      ...UPDATES.map((id) => [id, 'updates', '工作台']),
-      ['storage', 'storage', '工作台'],
-      ['devices', 'devices', '工作台'],
-      ['remote', 'remote', '工作台'],
-      ['about', 'about', '工作台'],
-      ['providers/claude', 'provider', '助手'],
-      ['providers/codex', 'provider', '助手'],
-      ['providers/antigravity', 'provider', '助手'],
-      ['providers/pi', 'provider', '助手'],
-      ['agent-instructions', 'agent-instructions', '助手'],
-      ['plugin:editor', 'declared', '插件'],
+    }
+    const groups = settingsGroups(snapshot)
+    expect(groups.map((group) => [group.id, group.heading, group.sections.map((section) => section.id)])).toEqual([
+      ['console', '工作台', ['onboarding', 'general', 'storage']],
+      ['connections', '连接', ['devices', 'remote']],
+      ['providers', '助手', ['providers', 'agent-instructions']],
+      ['plugins', '插件', ['plugin:editor']],
+      ['maintenance', '维护', [...UPDATES, 'about']],
     ])
-    expect(sections.at(-1)?.problem).toBe('设置的声明读不出来')
-    expect(sections.at(-1)?.icon).toBe('clapperboard')
-    expect(groupSettingsSections(sections).map((group) => [group.id, group.heading, group.sections.length])).toEqual([
-      ['console', '工作台', 6 + UPDATES.length],
-      ['providers', '助手', 5],
-      ['plugins', '插件', 1],
-    ])
-  })
-})
-
-describe('pendingSettingsGroup', () => {
-  it('设置还没读到或读不出来时，插件这一组留着位置，带着读不出来的原因', () => {
-    expect(pendingSettingsGroup(null, null)).toEqual({ id: 'plugins', heading: '插件', error: null })
-    expect(pendingSettingsGroup(null, '连不上工作台')).toEqual({
-      id: 'plugins',
-      heading: '插件',
-      error: '连不上工作台',
+    const sections = settingsSections(snapshot)
+    expect(sections.find((section) => section.id === 'plugin:editor')).toMatchObject({
+      panel: 'declared',
+      problem: '设置的声明读不出来',
+      icon: 'clapperboard',
     })
+    for (const section of sections) {
+      const path = parseSettingsPath(settingsPath(section.id))
+      expect(
+        settingsSectionState({
+          section: path?.section,
+          sections,
+          snapshot,
+          settingsError: null,
+          storageReady: true,
+          storageError: null,
+        }),
+      ).toEqual({ kind: 'ready', section })
+    }
   })
 
-  it('读到以后按服务端的分区画，不再留位置', () => {
-    expect(pendingSettingsGroup({ sections: [], settings: [] }, null)).toBeNull()
+  it('插件读取中和失败时在维护前留位置，读完没有插件设置就隐藏该组', () => {
+    for (const error of [null, '连不上工作台']) {
+      expect(settingsGroups(null, error).at(-2)).toEqual({
+        id: 'plugins',
+        heading: '插件',
+        sections: [],
+        pending: { error },
+      })
+    }
+    expect(settingsGroups({ sections: [], settings: [] }).some((group) => group.id === 'plugins')).toBe(false)
   })
 })
 
@@ -205,9 +205,12 @@ describe('settingsSectionState', () => {
     expect(failed).toMatchObject({ kind: 'failed', source: 'storage', error: '磁盘读不出来' })
   })
 
-  it('没选分区、旧的 providers 地址等跳转；地址不对是没有这个分区', () => {
+  it('管理助手和未添加助手的旧链接可访问，地址不对是没有这个分区', () => {
     expect(state(null)).toEqual(['loading', null])
-    expect(state('providers')).toEqual(['loading', null])
+    expect(state('providers')).toEqual(['loading', 'providers'])
+    expect(state('providers', { snapshot: read })).toEqual(['ready', 'providers'])
+    expect(state('providers/codex', { snapshot: read })).toEqual(['ready', 'providers/codex'])
+    expect(state('providers/unknown', { snapshot: read })).toEqual(['missing'])
     expect(state(undefined, { snapshot: read })).toEqual(['missing'])
   })
 })

@@ -1,6 +1,4 @@
-import { mkdirSync } from 'node:fs'
-import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync } from 'node:sqlite'
 import {
   copyOf,
   type Motion,
@@ -11,6 +9,7 @@ import {
   type StoryboardAuthor,
   StoryboardBrief,
 } from '@dfs/contracts'
+import { openPluginDatabase } from '@dfs/plugin-server/database'
 import { dbCopy } from './copy/db.ts'
 import { type Diff, motionContent, shotContent } from './records.ts'
 
@@ -19,7 +18,6 @@ export type Database = DatabaseSync
 export const DB_FILE = 'shotlist.db'
 export const VERSIONS_KEPT = 100
 export const TURNS_KEPT = 200
-const SCHEMA_VERSION = 1
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS shot_lists (
@@ -75,13 +73,9 @@ CREATE TABLE IF NOT EXISTS asset_names (
 `
 
 export function openDatabase(file: string): Database {
-  if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true })
-  const db = new DatabaseSync(file, { timeout: 5000 })
-  if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
-  db.exec(SCHEMA)
-  const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-  if (user_version < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
-  return db
+  return openPluginDatabase(file, 'shotlist', (db) => {
+    db.exec(SCHEMA)
+  })
 }
 
 export function transaction<T>(db: Database, run: () => T): T {

@@ -1,13 +1,14 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { copyOf } from '@dfs/contracts'
+import { assertIntegrity, verifiedVersion } from '@dfs/updater/data'
 import { dbMigrationsCopy } from './copy/db-migrations.ts'
 
 export interface Migration {
   version: number
   name: string
-  up: (db: DatabaseSync) => void
+  up: (db: DatabaseSync, from: number) => void
 }
 
 export interface MigrationReport {
@@ -58,10 +59,10 @@ export function newerDatabaseMessage(dbVersion: number, appVersion: number) {
   return copyOf(dbMigrationsCopy).newer(dbVersion, appVersion)
 }
 
-function runStep(db: DatabaseSync, migration: Migration) {
+function runStep(db: DatabaseSync, migration: Migration, from: number) {
   db.exec('BEGIN IMMEDIATE')
   try {
-    migration.up(db)
+    migration.up(db, from)
     db.exec(`PRAGMA user_version = ${migration.version}`)
     db.exec('COMMIT')
   } catch (error) {
@@ -74,7 +75,7 @@ export function migrateInPlace(db: DatabaseSync, migrations: Migration[]) {
   const from = userVersion(db)
   const to = schemaVersionOf(migrations)
   if (from > to) throw new Error(newerDatabaseMessage(from, to))
-  for (const migration of pendingOf(migrations, from)) runStep(db, migration)
+  for (const migration of pendingOf(migrations, from)) runStep(db, migration, from)
 }
 
 function stamp(now: Date) {
@@ -97,15 +98,6 @@ function backUp(file: string, target: string) {
     source.close()
   }
   chmodSync(target, 0o600)
-}
-
-function removeSidecars(file: string) {
-  for (const suffix of ['-wal', '-shm']) rmSync(`${file}${suffix}`, { force: true })
-}
-
-function restore(backup: string, file: string) {
-  removeSidecars(file)
-  copyFileSync(backup, file)
 }
 
 export function pruneBackups(dir: string, keep = KEPT_BACKUPS) {
@@ -135,14 +127,21 @@ function readVersion(file: string) {
   }
 }
 
-export function prepareDatabase(options: {
-  file: string
-  backupDir: string
-  migrations: Migration[]
-  connect: (file: string) => DatabaseSync
-  now?: () => Date
-  keepBackups?: number
-}): DatabaseOpening {
+export interface MigrationContext {
+  snapshot?: string
+  progress?: (version: number) => void
+}
+
+export function prepareDatabase(
+  options: MigrationContext & {
+    file: string
+    backupDir: string
+    migrations: Migration[]
+    connect: (file: string) => DatabaseSync
+    now?: () => Date
+    keepBackups?: number
+  },
+): DatabaseOpening {
   const appVersion = schemaVersionOf(options.migrations)
   const existed = existsSync(options.file)
   let from = 0
@@ -175,12 +174,15 @@ export function prepareDatabase(options: {
   if (existed && pending.length) {
     const target = backupPath(options.backupDir, from, appVersion, (options.now ?? (() => new Date()))())
     try {
-      mkdirSync(options.backupDir, { recursive: true, mode: 0o700 })
-      backUp(options.file, target)
-      backup = target
-      pruneBackups(options.backupDir, options.keepBackups)
+      if (!options.snapshot) {
+        mkdirSync(options.backupDir, { recursive: true, mode: 0o700 })
+        backUp(options.file, target)
+      }
+      backup = options.snapshot ?? target
+      if (verifiedVersion(backup) !== from) throw new Error(copyOf(dbMigrationsCopy).unreadable(backup, from))
+      if (!options.snapshot) pruneBackups(options.backupDir, options.keepBackups)
     } catch (error) {
-      rmSync(target, { force: true })
+      if (!options.snapshot) rmSync(target, { force: true })
       const reason = noSpace(error) ? copyOf(dbMigrationsCopy).noSpace : errorText(error)
       return {
         ok: false,
@@ -196,7 +198,17 @@ export function prepareDatabase(options: {
   const steps: string[] = []
   for (const [index, migration] of pending.entries()) {
     try {
-      runStep(db, migration)
+      if (index === 0) {
+        db.exec('BEGIN IMMEDIATE')
+        if (userVersion(db) !== from) throw new Error(copyOf(dbMigrationsCopy).unreadable(options.file, from))
+      }
+      options.progress?.(migration.version)
+      migration.up(db, from)
+      db.exec(`PRAGMA user_version = ${migration.version}`)
+      if (index === pending.length - 1) {
+        assertIntegrity(db, options.file)
+        db.exec('COMMIT')
+      }
       steps.push(migration.name)
     } catch (error) {
       db.close()
@@ -208,14 +220,7 @@ export function prepareDatabase(options: {
         migration.version,
       )
       const lines = [copyOf(dbMigrationsCopy).migrateFailed(step, errorText(error))]
-      if (backup) {
-        try {
-          restore(backup, options.file)
-          lines.push(copyOf(dbMigrationsCopy).restored(backup))
-        } catch (restoreError) {
-          lines.push(copyOf(dbMigrationsCopy).restoreFailed(errorText(restoreError), backup, options.file))
-        }
-      }
+      if (backup) lines.push(copyOf(dbMigrationsCopy).restored(backup))
       lines.push(copyOf(dbMigrationsCopy).fallback)
       return { ok: false, kind: 'failed', message: lines.join('\n'), dbVersion: from, appVersion, backup }
     }

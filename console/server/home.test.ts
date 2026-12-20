@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadConfig, testCodexHomeFrom } from './config.ts'
 import { OWNER_GUARD, takeDataLock } from './data-dir-lock.ts'
-import { migrateLegacyHome as migrate, openLockedHome } from './home.ts'
+import { inspectLockedHome, migrateLegacyHome as migrate } from './home.ts'
 import { tempDir } from './testing.ts'
 
 describe('Codex 测试登录', () => {
@@ -159,7 +159,7 @@ describe('第一次启动时把旧目录挪过来', () => {
     const journal = join(home, 'console.db-wal')
     write(journal, 'old')
     try {
-      expect(() => openLockedHome({ home, cacheDir, legacy: null, port: 43211 }, target, () => {})).toThrow()
+      expect(() => inspectLockedHome({ home, cacheDir, legacy: null, port: 43211 }, target, () => {})).toThrow()
       expect(readFileSync(journal, 'utf8')).toBe('old')
       expect(existsSync(join(home, 'console.db'))).toBe(false)
     } finally {

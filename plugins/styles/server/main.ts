@@ -8,6 +8,7 @@ import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { migrateOnly } from '@dfs/plugin-server/database'
 import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -39,6 +40,8 @@ import { Shelf } from './shelf.ts'
 import { Stages } from './stages.ts'
 import { StyleUses } from './uses.ts'
 
+migrateOnly('styles', openDatabase)
+migrateOnly('effects', openEffectsDatabase)
 const writes = new WriteGuard({ name: 'styles', api: PLUGIN_API_VERSION })
 
 const listenHost = '127.0.0.1'

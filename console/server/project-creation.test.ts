@@ -15,13 +15,7 @@ import {
   scaffoldCommand,
 } from './engine-scaffold.ts'
 import { issuePairingCode } from './pairing-codes.ts'
-import {
-  gitEnvironment,
-  lastNewProjectEngine,
-  nextProjectNumber,
-  projectAgentsText,
-  projectGitignore,
-} from './project-creation.ts'
+import { gitEnvironment, lastNewProjectEngine, projectAgentsText, projectGitignore } from './project-creation.ts'
 import { PROJECT_FILE } from './projects.ts'
 import { echoPlugin, makeVideoRepo, startTestConsole, type TestConsole, tempDir, writeText } from './testing.ts'
 
@@ -205,12 +199,6 @@ function git(dir: string, ...args: string[]) {
 }
 
 describe('新建要用的信息', () => {
-  it('下一个编号取放在哪和项目列表里最大的加一', () => {
-    expect(nextProjectNumber([])).toBe('001')
-    expect(nextProjectNumber(['001_a', '_template', '002_b', 'tools_v1', '1234_x', '010x'])).toBe('003')
-    expect(nextProjectNumber(['009_a', '041_far_away'])).toBe('042')
-  })
-
   it('git 的环境去掉指向别的仓库的变量和工作台的变量', () => {
     expect(
       gitEnvironment({
@@ -224,12 +212,11 @@ describe('新建要用的信息', () => {
     ).toEqual({ PATH: '/bin', GIT_AUTHOR_NAME: 'me' })
   })
 
-  it('接口给出放在哪、下一个编号；别处加进来的项目也算编号', async () => {
+  it('接口只给出根目录、可用性和上次的引擎', async () => {
     makeVideoRepo(dest, '004_d')
     c.projects.add(makeVideoRepo(scratch.dir, 'elsewhere/007_far'))
     expect(await info()).toEqual({
       dir: dest,
-      nextNumber: '008',
       problem: null,
       problemInSettings: false,
       lastEngine: null,
@@ -336,10 +323,10 @@ function steps() {
 
 describe('新建', () => {
   it('HyperFrames：写项目文件、官方命令建项目、装 GSAP，提交一次，加进列表', async () => {
-    const created = await create({ number: '003', slug: 'ai_meeting', title: ' AI 开会 ', engine: 'hyperframes' })
-    expect(created).toMatchObject({ ok: true, name: '003_ai_meeting' })
+    const created = await create({ slug: 'ai_meeting', title: ' AI 开会 ', engine: 'hyperframes' })
+    expect(created).toMatchObject({ ok: true, name: 'ai_meeting' })
     const id = created.ok ? created.id : ''
-    const dir = join(dest, '003_ai_meeting')
+    const dir = join(dest, 'ai_meeting')
     expect(readdirSync(dir).sort()).toEqual(['.dfs', '.git', '.gitignore', 'AGENTS.md', 'CLAUDE.md', 'video'])
     expect(JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8'))).toEqual({
       id,
@@ -397,21 +384,20 @@ describe('新建', () => {
     expect([...new Set(steps())]).toEqual(['files', 'git', 'engine', 'gsap', 'commit'])
     expect(c.projects.resolve(id).dir).toBe(dir)
     expect(c.projects.list().find((p) => p.id === id)?.title).toBe('AI 开会')
-    expect((await info()).nextNumber).toBe('004')
   })
 
   it.runIf(REMOTION_ENGINE)('Remotion：create-video 建工程并装好依赖，不另装 GSAP；不写标题时用目录名', async () => {
-    const created = await create({ number: '005', slug: 'plain', title: '  ', engine: 'remotion' })
+    const created = await create({ slug: 'plain', title: '  ', engine: 'remotion' })
     expect(created.ok).toBe(true)
-    const dir = join(dest, '005_plain')
+    const dir = join(dest, 'plain')
     expect(JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8'))).toMatchObject({
       engine: 'remotion',
       engineDir: 'video',
     })
     expect(Object.keys(JSON.parse(readFileSync(join(dir, PROJECT_FILE), 'utf8')))).not.toContain('title')
-    expect(readFileSync(join(dir, 'AGENTS.md'), 'utf8')).toBe(projectAgentsText('005_plain', 'remotion'))
-    expect(projectAgentsText('005_plain', 'remotion')).not.toContain('GSAP')
-    expect(projectAgentsText('005_plain', 'remotion')).not.toContain('截帧')
+    expect(readFileSync(join(dir, 'AGENTS.md'), 'utf8')).toBe(projectAgentsText('plain', 'remotion'))
+    expect(projectAgentsText('plain', 'remotion')).not.toContain('GSAP')
+    expect(projectAgentsText('plain', 'remotion')).not.toContain('截帧')
     expect(projectGitignore('remotion')).toBe('node_modules/\n.DS_Store\n.env\n')
     expect(readFileSync(fakeLog, 'utf8')).toBe(
       'npx --yes create-video@4.0.537 --yes --blank video\nnpx --no-install remotion upgrade --version 4.0.537 --skip-skills\n',
@@ -425,7 +411,7 @@ describe('新建', () => {
     expect(git(dir, 'ls-files')).not.toContain('node_modules')
     expect(readFileSync(join(dir, 'video/src/Composition.tsx'), 'utf8')).toContain('width={1080}\n      height={1920}')
     expect(git(dir, 'status', '--porcelain')).toBe('')
-    expect(git(dir, 'log', '--format=%s')).toBe('chore: 新建项目 (005_plain)\n')
+    expect(git(dir, 'log', '--format=%s')).toBe('chore: 新建项目 (plain)\n')
     expect([...new Set(steps())]).toEqual(['files', 'git', 'engine', 'commit'])
     expect(events.some((event) => event.type === 'creation' && event.creation.line === 'added 337 packages')).toBe(true)
     expect(c.projects.list()[0]?.title).toBeNull()
@@ -433,66 +419,106 @@ describe('新建', () => {
 
   it.runIf(REMOTION_ENGINE)('记下上次新建用的引擎，表单默认选它；没建成的不算', async () => {
     expect((await info()).lastEngine).toBeNull()
-    expect((await create({ number: '001', slug: 'a', engine: 'hyperframes' })).ok).toBe(true)
+    expect((await create({ slug: 'a', engine: 'hyperframes' })).ok).toBe(true)
     expect((await info()).lastEngine).toBe('hyperframes')
-    expect((await create({ number: '002', slug: 'b', engine: 'remotion' })).ok).toBe(true)
+    expect((await create({ slug: 'b', engine: 'remotion' })).ok).toBe(true)
     expect(lastNewProjectEngine(c.db)).toBe('remotion')
     writeText(join(fakeBin, 'npx'), '#!/bin/sh\nexit 1\n')
-    expect((await create({ number: '003', slug: 'c', engine: 'hyperframes' })).ok).toBe(false)
+    expect((await create({ slug: 'c', engine: 'hyperframes' })).ok).toBe(false)
     expect((await info()).lastEngine).toBe('remotion')
   })
 
   it.runIf(REMOTION_ENGINE)('官方模板里找不到尺寸时写明，能重试', async () => {
     writeText(join(fakeBin, 'npx'), FAKE_NPX.replace('width={1280}', ''))
-    const created = await create({ number: '006', slug: 'odd', engine: 'remotion' })
-    expect(created).toMatchObject({ ok: false, step: 'engine', retry: '006_odd' })
+    const created = await create({ slug: 'odd', engine: 'remotion' })
+    expect(created).toMatchObject({ ok: false, step: 'engine', retry: 'odd' })
     expect(created.ok ? '' : created.error).toBe(
       '设置 Remotion 项目的画幅（1080×1920）失败：video/src 里要有且只有一个带 width、height 的 <Composition>',
     )
   })
 
   it.each([
-    [{ number: '3', slug: 'a', engine: 'hyperframes' }, '编号须为三位数字，如 003'],
-    [{ number: '003', slug: 'AI Meeting', engine: 'hyperframes' }, '短名只能包含小写字母、数字和下划线，如 ai_meeting'],
-    [{ number: '003', slug: 'a', title: '两\n行', engine: 'hyperframes' }, '标题只能有一行，最多 100 个字'],
+    [{ slug: 'AI Meeting', engine: 'hyperframes' }, '短名只能包含小写字母、数字和下划线，如 ai_meeting'],
+    [{ slug: 'a', title: '两\n行', engine: 'hyperframes' }, '标题只能有一行，最多 100 个字'],
   ])('不合格的不建：%j', async (body, error) => {
     expect(await create(body)).toEqual({ ok: false, error, cleanup: null, step: null, retry: null })
     expect(readdirSync(dest)).toEqual([])
   })
 
-  it('没选引擎不建', async () => {
-    const res = await fetch(`${c.origin}/api/projects/new`, {
-      method: 'POST',
-      headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ number: '003', slug: 'a' }),
-    })
-    expect(res.status).toBe(400)
-    expect(readdirSync(dest)).toEqual([])
-  })
+  it.each([{ slug: 'a' }, { number: '003', slug: 'a', engine: 'hyperframes' }])(
+    '缺引擎或旧版请求不建：%j',
+    async (body) => {
+      const res = await fetch(`${c.origin}/api/projects/new`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      expect(res.status).toBe(400)
+      expect(readdirSync(dest)).toEqual([])
+    },
+  )
 
   it.runIf(!REMOTION_ENGINE)('发布版不建 Remotion，上次是 Remotion 时当没有', async () => {
-    const refused = await create({ number: '001', slug: 'a', engine: 'remotion' })
+    const refused = await create({ slug: 'a', engine: 'remotion' })
     expect(refused).toMatchObject({ ok: false, error: NO_REMOTION() })
     expect(readdirSync(dest)).toEqual([])
     c.db.prepare("INSERT INTO preferences (key, value) VALUES ('newProjectEngine', 'remotion')").run()
     expect((await info()).lastEngine).toBeNull()
   })
 
-  it('目标目录已经有了不建', async () => {
-    mkdirSync(join(dest, '003_taken'))
-    expect(await create({ number: '003', slug: 'taken', engine: 'hyperframes' })).toEqual({
+  it('预览后根目录变了不在新位置建', async () => {
+    expect(await create({ dir: scratch.dir, slug: 'demo', engine: 'hyperframes' })).toMatchObject({
       ok: false,
-      error: `${join(dest, '003_taken')} 已存在，请更换编号或短名`,
+      error: '新建项目的目录已更改，请重新打开新建项目',
+    })
+    expect(readdirSync(dest)).toEqual([])
+  })
+
+  it('同名并发只建一份，保留短名里的数字和下划线', async () => {
+    const slug = '007__demo_'
+    const request = { slug: `  ${slug} `, engine: 'hyperframes', dir: dest }
+    const results = await Promise.all([create(request), create(request)])
+    expect(results).toContainEqual(expect.objectContaining({ ok: true, name: slug }))
+    expect(results).toContainEqual(
+      expect.objectContaining({ ok: false, retry: null, error: `${join(dest, slug)} 已存在，请更换短名` }),
+    )
+    expect(readdirSync(dest)).toEqual([slug])
+    expect(c.projects.list().map((p) => p.dir)).toEqual([join(dest, slug)])
+    expect(events.filter((event) => event.type === 'creation').every((event) => event.creation.name === slug)).toBe(
+      true,
+    )
+  })
+
+  it('未入列表的已有工程即使没有提交也不能被重试接管', async () => {
+    const dir = makeVideoRepo(dest, 'demo')
+    const { id } = c.projects.add(dir)
+    c.projects.remove(id)
+    writeText(join(dir, PROJECT_FILE), JSON.stringify({ id, engine: 'hyperframes', engineDir: 'video' }))
+    writeText(join(dir, 'video/keep'), 'original')
+    expect(await create({ name: 'demo' }, '/api/projects/new/retry')).toMatchObject({ ok: false, retry: null })
+    expect(readFileSync(join(dir, 'video/keep'), 'utf8')).toBe('original')
+    expect(c.projects.list()).toEqual([])
+  })
+
+  it('目标目录已经有了不建', async () => {
+    mkdirSync(join(dest, 'taken'))
+    writeText(join(dest, 'taken/keep'), 'original')
+    expect(await create({ slug: 'taken', engine: 'hyperframes' })).toEqual({
+      ok: false,
+      error: `${join(dest, 'taken')} 已存在，请更换短名`,
       cleanup: null,
       step: null,
       retry: null,
     })
+    expect(readdirSync(dest)).toEqual(['taken'])
+    expect(readdirSync(join(dest, 'taken'))).toEqual(['keep'])
+    expect(readFileSync(join(dest, 'taken/keep'), 'utf8')).toBe('original')
   })
 
   it.skipIf(process.getuid?.() === 0)('放在哪写不进去时不建', async () => {
     chmodSync(dest, 0o500)
     try {
-      expect(await create({ number: '003', slug: 'a', engine: 'hyperframes' })).toEqual({
+      expect(await create({ slug: 'a', engine: 'hyperframes' })).toEqual({
         ok: false,
         error: `新建项目的目录不可用：无法写入目录（没有权限）：${dest}，请在设置中修改`,
         cleanup: null,
@@ -511,13 +537,13 @@ describe('新建失败和重试', () => {
     const empty = join(scratch.dir, 'empty-bin')
     mkdirSync(empty)
     await startWith(empty)
-    const dir = join(dest, '003_no_git')
-    expect(await create({ number: '003', slug: 'no_git', engine: 'hyperframes' })).toEqual({
+    const dir = join(dest, 'no_git')
+    expect(await create({ slug: 'no_git', engine: 'hyperframes' })).toEqual({
       ok: false,
       error: '初始化 git 仓库失败：未安装 git，请安装后重试',
       cleanup: `留下未完成的项目目录 ${dir}（项目文件已写入，项目未建完），排除问题后点"重试"继续，不需要时删除：rm -rf "${dir}"`,
       step: 'git',
-      retry: '003_no_git',
+      retry: 'no_git',
     })
     expect(existsSync(join(dir, PROJECT_FILE))).toBe(true)
     expect(c.projects.list()).toEqual([])
@@ -526,9 +552,9 @@ describe('新建失败和重试', () => {
   it('没有网：写明连不上 npm 和命令的输出；有网了重试接着建好', async () => {
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_NPX_FAIL: '1' })
-    const dir = join(dest, '003_offline')
-    const failed = await create({ number: '003', slug: 'offline', engine: 'hyperframes' })
-    expect(failed).toMatchObject({ ok: false, step: 'engine', retry: '003_offline' })
+    const dir = join(dest, 'offline')
+    const failed = await create({ slug: 'offline', engine: 'hyperframes' })
+    expect(failed).toMatchObject({ ok: false, step: 'engine', retry: 'offline' })
     expect(failed.ok ? '' : failed.error).toBe(
       '用 hyperframes init 创建 HyperFrames 项目失败：无法连接 npm，请检查网络后重试\nnpm error code ENOTFOUND\nnpm error getaddrinfo ENOTFOUND registry.npmjs.org',
     )
@@ -537,13 +563,22 @@ describe('新建失败和重试', () => {
     writeText(join(dir, 'video/half.txt'), 'x')
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`)
-    const retried = await create({ name: '003_offline' }, '/api/projects/new/retry')
-    expect(retried).toMatchObject({ ok: true, name: '003_offline' })
+    const original = readFileSync(join(dir, PROJECT_FILE), 'utf8')
+    writeText(
+      join(dir, PROJECT_FILE),
+      JSON.stringify({ ...JSON.parse(original), id: 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV' }),
+    )
+    expect(await create({ name: 'offline' }, '/api/projects/new/retry')).toMatchObject({ ok: false, retry: null })
+    expect(readFileSync(join(dir, 'video/half.txt'), 'utf8')).toBe('x')
+    writeText(join(dir, PROJECT_FILE), original)
+    const retried = await create({ name: 'offline' }, '/api/projects/new/retry')
+    expect(retried).toMatchObject({ ok: true, name: 'offline' })
     expect(existsSync(join(dir, 'video/half.txt'))).toBe(false)
+    expect(readdirSync(join(dir, '.dfs'))).toEqual(['project.json'])
     expect(existsSync(join(dir, 'video/node_modules/gsap/dist/gsap.min.js'))).toBe(true)
-    expect(git(dir, 'log', '--format=%s')).toBe('chore: 新建项目 (003_offline)\n')
+    expect(git(dir, 'log', '--format=%s')).toBe('chore: 新建项目 (offline)\n')
     expect(c.projects.list().map((p) => p.dir)).toEqual([dir])
-    expect(await create({ name: '003_offline' }, '/api/projects/new/retry')).toMatchObject({
+    expect(await create({ name: 'offline' }, '/api/projects/new/retry')).toMatchObject({
       ok: false,
       error: `${dir} 已新建并在项目列表中`,
     })
@@ -552,16 +587,16 @@ describe('新建失败和重试', () => {
   it.runIf(REMOTION_ENGINE)('Remotion 换不成剪辑用的版本时写明，能重试', async () => {
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_PIN_FAIL: '1' })
-    expect(await create({ number: '003', slug: 'no_pin', engine: 'remotion' })).toMatchObject({
+    expect(await create({ slug: 'no_pin', engine: 'remotion' })).toMatchObject({
       ok: false,
       step: 'engine',
-      retry: '003_no_pin',
+      retry: 'no_pin',
       error:
         '将 Remotion 换成剪辑使用的 4.0.537（remotion upgrade）失败：命令失败，输出见详情\nnpm error ETARGET No matching version',
     })
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_PIN_NOOP: '1' })
-    expect(await create({ name: '003_no_pin' }, '/api/projects/new/retry')).toMatchObject({
+    expect(await create({ name: 'no_pin' }, '/api/projects/new/retry')).toMatchObject({
       ok: false,
       step: 'engine',
       error:
@@ -573,7 +608,7 @@ describe('新建失败和重试', () => {
   it('装 GSAP 失败时写 npm 的输出', async () => {
     await c.close()
     await startWith(`${fakeBin}:${process.env.PATH}`, { FAKE_NPM_FAIL: '1' })
-    expect(await create({ number: '003', slug: 'no_gsap', engine: 'hyperframes' })).toMatchObject({
+    expect(await create({ slug: 'no_gsap', engine: 'hyperframes' })).toMatchObject({
       ok: false,
       step: 'gsap',
       error: '安装 GSAP（3.15.0）失败：命令失败，输出见详情\nnpm error 404 Not Found',
@@ -581,10 +616,10 @@ describe('新建失败和重试', () => {
   })
 
   it('不是建了一半的目录不重试', async () => {
-    mkdirSync(join(dest, '003_other'))
-    expect(await create({ name: '003_other' }, '/api/projects/new/retry')).toMatchObject({
+    mkdirSync(join(dest, 'other'))
+    expect(await create({ name: 'other' }, '/api/projects/new/retry')).toMatchObject({
       ok: false,
-      error: `${join(dest, '003_other')} 不是未完成的新建项目，无法重试，请删除后重新新建`,
+      error: `${join(dest, 'other')} 不是未完成的新建项目，无法重试，请检查目录`,
     })
     expect(await create({ name: '../x' }, '/api/projects/new/retry')).toMatchObject({
       ok: false,
@@ -602,7 +637,7 @@ describe('新建失败和重试', () => {
     )
     chmodSync(join(bin, 'git'), 0o755)
     await startWith(`${bin}:${fakeBin}:${process.env.PATH}`)
-    const failed = await create({ number: '003', slug: 'no_identity', engine: 'hyperframes' })
+    const failed = await create({ slug: 'no_identity', engine: 'hyperframes' })
     expect(failed).toMatchObject({
       ok: false,
       step: 'commit',

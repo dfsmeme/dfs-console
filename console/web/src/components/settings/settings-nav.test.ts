@@ -1,18 +1,18 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { pendingSettingsGroup, settingsSectionState, settingsSections } from '@/lib/settings-sections'
+import { settingsGroups, settingsSectionState } from '@/lib/settings-sections'
 import type { SettingsSnapshot } from '../../../../shared/api'
 import { SettingsNav } from './settings-nav'
 
 const page = vi.hoisted(() => ({ value: {} }))
 vi.mock('@/lib/use-settings-section', () => ({ useSettingsSection: () => page.value }))
+vi.mock('@/lib/settings', () => ({ useSetting: () => undefined, reloadSettings: vi.fn() }))
 vi.mock('@/lib/devices', () => ({ useDevices: () => ({ devices: [{}, {}], error: null, refresh: () => {} }) }))
 vi.mock('@/lib/providers', async (load) => ({
   ...(await load<typeof import('@/lib/providers')>()),
   useProviders: () => ({ response: null }),
 }))
-vi.mock('./provider-settings', () => ({ ProviderNavLeading: () => null }))
 
 const plugins: SettingsSnapshot = {
   sections: [
@@ -23,16 +23,16 @@ const plugins: SettingsSnapshot = {
 }
 
 function show(section: string | null, snapshot: SettingsSnapshot | null, error: string | null = null) {
-  const sections = settingsSections(snapshot)
+  const groups = settingsGroups(snapshot, error)
   const state = settingsSectionState({
     section,
-    sections,
+    sections: groups.flatMap((group) => group.sections),
     snapshot,
     settingsError: error,
     storageReady: true,
     storageError: null,
   })
-  page.value = { snapshot, sections, state, pending: pendingSettingsGroup(snapshot, error) }
+  page.value = { snapshot, groups, state }
 }
 
 const render = (list?: boolean) => renderToStaticMarkup(createElement(SettingsNav, { list }))
@@ -60,4 +60,24 @@ it('正文已经写了读取失败时，插件一组只占一行', () => {
   expect(render()).toContain('<button')
   show(null, null, 'offline')
   expect(render(true)).toContain('<button')
+})
+
+it('手机列表和宽屏侧栏使用同一组链接，只有获准的请求能看到本机服务', () => {
+  const links = (list: boolean) => Array.from(render(list).matchAll(/href="(\/settings\/[^"]+)"/g), (match) => match[1])
+  expect(links(false)).not.toContain('/settings/local-service')
+  show('local-service', { ...plugins, canManageLocalService: true })
+  expect(links(true)).toEqual(links(false))
+  expect(links(true)).toContain('/settings/local-service')
+  expect(links(true)).toContain('/settings/providers')
+  expect(links(true)).not.toContain('/settings/providers/codex')
+  show('providers', {
+    ...plugins,
+    settings: [
+      { key: 'providers.codex.enabled', value: false },
+      { key: 'providers.pi.enabled', value: null },
+    ] as SettingsSnapshot['settings'],
+  })
+  expect(links(true)).toContain('/settings/providers/codex')
+  expect(links(false)).not.toContain('/settings/providers/pi')
+  expect(links(true)).toContain('/settings/plugin%3Aa')
 })

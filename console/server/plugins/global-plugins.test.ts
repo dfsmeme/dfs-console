@@ -126,7 +126,7 @@ describe('插件用工作台的 /host/ 接口', () => {
     ])
   })
 
-  it('项目带着界面上用的标题：没填或是默认的"编号 短名"时是 null', async () => {
+  it('项目带着界面上用的标题：没填或与目录名相同时是 null', async () => {
     writeJson(join(c.root, '003_a', PROJECT_FILE), { id: projectId, title: '003 a' })
     makeVideoRepo(c.root, '004_b')
     writeJson(join(c.root, '004_b', PROJECT_FILE), { id: 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV', title: '第四条 标题' })

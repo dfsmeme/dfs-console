@@ -14,6 +14,13 @@ import { api } from './api'
 import { subscribeConsoleEvents } from './events'
 import { useSettings } from './settings'
 
+export const PROVIDER_NAMES: Record<ProviderId, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  pi: 'Pi',
+}
+
 export interface ProvidersState {
   response: ProvidersResponse | null
   error: string | null
@@ -23,6 +30,7 @@ export interface ProvidersState {
 let state: ProvidersState = { response: null, error: null, refreshing: false }
 let stopEvents: (() => void) | null = null
 let loading: Promise<void> | null = null
+let pushed: ProviderStatus[] | null = null
 const listeners = new Set<() => void>()
 
 function setState(next: ProvidersState) {
@@ -32,10 +40,17 @@ function setState(next: ProvidersState) {
 
 function load(refresh: boolean) {
   if (loading && !refresh) return loading
+  pushed = null
   setState({ ...state, refreshing: true })
   const request = api<ProvidersResponse>(`/api/providers${refresh ? '?refresh=1' : ''}`)
-    .then((response) => setState({ response, error: null, refreshing: false }))
-    .catch((error: Error) => setState({ ...state, error: error.message, refreshing: false }))
+    .then((response) => {
+      if (loading === request)
+        setState({ response: pushed ? { ...response, providers: pushed } : response, error: null, refreshing: false })
+    })
+    .catch((error: Error) => {
+      if (loading === request)
+        setState({ ...state, error: pushed && state.response ? null : error.message, refreshing: false })
+    })
     .finally(() => {
       if (loading === request) loading = null
     })
@@ -44,8 +59,9 @@ function load(refresh: boolean) {
 }
 
 function merge(providers: ProviderStatus[]) {
+  pushed = providers
   if (!state.response) return
-  setState({ ...state, response: { ...state.response, providers } })
+  setState({ ...state, error: null, response: { ...state.response, providers } })
 }
 
 function subscribe(listener: () => void) {
@@ -84,11 +100,19 @@ export function updateProvider(provider: ProviderId) {
 }
 
 export interface ProviderPreferences extends ModelPreferences {
+  added: boolean
+  removed: boolean
   enabled: boolean
   accentColor: string | null
 }
 
-const DEFAULT_PREFERENCES: ProviderPreferences = { ...EMPTY_MODEL_PREFERENCES, enabled: true, accentColor: null }
+const DEFAULT_PREFERENCES: ProviderPreferences = {
+  ...EMPTY_MODEL_PREFERENCES,
+  added: false,
+  removed: false,
+  enabled: false,
+  accentColor: null,
+}
 
 function list(value: unknown) {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
@@ -98,10 +122,13 @@ export function providerPreferences(snapshot: SettingsSnapshot | null, provider:
   if (!snapshot) return DEFAULT_PREFERENCES
   const value = (name: Parameters<typeof providerSettingKey>[1]) =>
     snapshot.settings.find((setting) => setting.key === providerSettingKey(provider, name))?.value
+  const access = snapshot.settings.find((setting) => setting.key === providerSettingKey(provider, 'enabled'))
   const custom = value('customModels')
   const accent = value('accentColor')
   return {
-    enabled: value('enabled') !== false,
+    added: typeof access?.value === 'boolean',
+    removed: access?.value === null && access.source === 'stored',
+    enabled: access?.value === true,
     accentColor: typeof accent === 'string' && accent ? accent : null,
     hidden: list(value('hiddenModels')),
     order: list(value('modelOrder')),

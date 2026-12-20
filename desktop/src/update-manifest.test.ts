@@ -227,6 +227,11 @@ describe('序号、有效期、版本', () => {
     expect(check(text, { current: '0.6.0' }).version).toBe('0.6.0')
   })
 
+  it('正在用的是从 main 打的预发布版本：公开版比它旧不算回退', () => {
+    const text = signManifest(manifest(), [privateKey])
+    expect(check(text, { current: '0.6.1-main.202612191420.g6ed7bbe3' }).version).toBe('0.6.0')
+  })
+
   it('包的地址只认这个版本的固定 tag 地址', () => {
     const moved = manifest()
     moved.packages = moved.packages.map((item) => ({

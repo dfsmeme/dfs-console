@@ -50,7 +50,7 @@ export function publishedVariables(rows: DraftRow[]): ProviderEnvironmentVariabl
   return published
 }
 
-export function ProviderEnvironmentSection({
+export function ProviderEnvironmentRow({
   settingKey,
   stored,
   disabled,
@@ -108,35 +108,22 @@ export function ProviderEnvironmentSection({
       }
     >
       {rows.length > 0 || error ? (
-        <div className="mt-3 min-w-0 space-y-2 pb-2">
+        <div className="mt-3 min-w-0 space-y-3 pb-1">
           {rows.map((row, index) => (
             <div
               key={row.id}
-              className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-muted/40 p-2"
+              className="grid min-w-0 gap-1.5 @min-[32rem]/settings-row:grid-cols-[2fr_3fr]"
               data-env-variable={row.name}
             >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <DraftInput
-                  className="min-w-0 flex-1 font-mono text-xs sm:text-xs"
-                  value={row.name}
-                  onCommit={(name) => update(row.id, { name: name.trim() })}
-                  disabled={disabled || row.saved}
-                  placeholder="VARIABLE_NAME"
-                  spellCheck={false}
-                  aria-label={copy.nameOf(index + 1)}
-                />
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive-foreground"
-                  disabled={disabled}
-                  onClick={() => publish(rows.filter((candidate) => candidate.id !== row.id))}
-                  aria-label={copy.removeVariable(row.name || index + 1)}
-                >
-                  <XIcon />
-                </Button>
-              </div>
+              <DraftInput
+                className="min-w-0 font-mono text-xs sm:text-xs"
+                value={row.name}
+                onCommit={(name) => update(row.id, { name: name.trim() })}
+                disabled={disabled || row.saved}
+                placeholder="VARIABLE_NAME"
+                spellCheck={false}
+                aria-label={copy.nameOf(index + 1)}
+              />
               <div className="flex min-w-0 items-start gap-1.5">
                 <DraftInput
                   type={row.sensitive ? 'password' : 'text'}
@@ -171,6 +158,17 @@ export function ProviderEnvironmentSection({
                     {row.saved ? copy.enterNewValue : row.sensitive ? copy.sensitive : copy.plain}
                   </TooltipPopup>
                 </Tooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-destructive-foreground"
+                  disabled={disabled}
+                  onClick={() => publish(rows.filter((candidate) => candidate.id !== row.id))}
+                  aria-label={copy.removeVariable(row.name || index + 1)}
+                >
+                  <XIcon />
+                </Button>
               </div>
             </div>
           ))}

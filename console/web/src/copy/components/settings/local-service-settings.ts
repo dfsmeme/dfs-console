@@ -2,14 +2,13 @@ import { bilingual } from '@dfs/contracts'
 
 export const localServiceSettingsCopy = bilingual({
   zh: {
-    service: '服务',
+    service: '运行与启动',
     running: '运行中',
     resident: '常驻',
     onDemand: '普通',
     version: '版本',
     stop: '停止',
     autostart: '登录后自启',
-    startup: '启动',
     autostartUnknown: (reason: string) => `查不到登录后自启的状态：${reason}`,
     confirmTitle: '停止本机服务？',
     confirmBody: '停了以后，这台电脑和别的设备都打不开工作台，直到再次打开。',
@@ -29,14 +28,13 @@ export const localServiceSettingsCopy = bilingual({
     loading: '正在读取本机服务…',
   },
   en: {
-    service: 'Service',
+    service: 'Status & startup',
     running: 'Running',
     resident: 'Always on',
     onDemand: 'On demand',
     version: 'Version',
     stop: 'Stop',
     autostart: 'Start at login',
-    startup: 'Startup',
     autostartUnknown: (reason: string) => `Couldn't read the start-at-login state: ${reason}`,
     confirmTitle: 'Stop the local service?',
     confirmBody:

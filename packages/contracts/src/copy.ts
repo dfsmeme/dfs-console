@@ -423,3 +423,38 @@ export const PAGE_VERSION_COPY = bilingual({
     stopping: "The host is about to stop, so this wasn't saved. Try again once it is back; what you entered is kept",
   },
 })
+
+export const MIGRATION_COPY = bilingual({
+  zh: {
+    backup: '正在备份数据库',
+    migrate: '正在迁移数据库',
+    verify: '正在核验数据库',
+    start: '正在启动工作台',
+    failed: '数据库升级未完成',
+    console: '工作台',
+    assets: '素材',
+    styles: '风格',
+    effects: '特效',
+    storyboard: '分镜',
+    shotlist: '镜头',
+    other: '插件',
+    steps: (done: number, total: number) => `已完成 ${done} / ${total} 步`,
+    retry: '请在主机检查数据目录、备份和日志，处理后重新打开工作台。',
+  },
+  en: {
+    backup: 'Backing up databases',
+    migrate: 'Migrating databases',
+    verify: 'Checking databases',
+    start: 'Starting console',
+    failed: 'Database upgrade incomplete',
+    console: 'Console',
+    assets: 'Assets',
+    styles: 'Styles',
+    effects: 'Effects',
+    storyboard: 'Storyboard',
+    shotlist: 'Shot list',
+    other: 'Plugin',
+    steps: (done: number, total: number) => `${done} of ${total} steps complete`,
+    retry: 'Check the data folder, backups and logs on the host. Resolve the issue and reopen the console.',
+  },
+})

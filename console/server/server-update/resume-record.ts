@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { processAlive } from '../process-alive.ts'
+import { processAlive } from '@dfs/updater/data-lock'
 import type { SwitchRecord } from './switch-record.ts'
 
 export const RESUME_TICKET = 'DFS_UPDATE_RESUME_TICKET'

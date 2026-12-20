@@ -1,23 +1,27 @@
+import { isDeepStrictEqual } from 'node:util'
 import { copyOf, withDetail } from '@dfs/contracts'
 import { tailnetCopy } from './copy/tailnet.ts'
+import type { Database } from './db.ts'
 import {
   inspectTailscale,
-  SERVE_TIMEOUT_MS,
+  removeTailscaleServe,
   setupTailscaleServe,
   spawnTailscale,
   TailscaleCommandError,
+  type TailscaleProblem,
   type TailscaleResult,
   type TailscaleRunner,
+  type UnserveOutcome,
   unserveCommand,
 } from './tailscale.ts'
 
-const UNSERVE_FAILED = (): string => copyOf(tailnetCopy).unserveFailed(unserveCommand().join(' '))
+export type TailnetProblem = TailscaleProblem | 'failed' | 'not-published' | 'still-served'
 
 export type TailnetState =
   | { kind: 'off' }
   | { kind: 'busy'; enabling: boolean }
   | { kind: 'on'; url: string }
-  | { kind: 'problem'; message: string }
+  | { kind: 'problem'; reason: TailnetProblem; message: string }
 
 export function refuseTailscale(): TailscaleRunner {
   return async () => {
@@ -25,11 +29,47 @@ export function refuseTailscale(): TailscaleRunner {
   }
 }
 
+export type ServeMark = 'published' | 'removing' | 'checking'
+
+export interface ServeMarkStore {
+  read(): ServeMark | null
+  write(mark: ServeMark | null): void
+}
+
+const SERVE_MARK_KEY = 'tailnetServe'
+const SERVE_MARKS: readonly unknown[] = ['published', 'removing', 'checking'] satisfies ServeMark[]
+
+export function serveMarkStore(db: Database): ServeMarkStore {
+  return {
+    read: () => {
+      const row = db.prepare('SELECT value FROM preferences WHERE key = ?').get(SERVE_MARK_KEY) as
+        | { value: string }
+        | undefined
+      return SERVE_MARKS.includes(row?.value) ? (row?.value as ServeMark) : null
+    },
+    write: (mark) => {
+      if (mark === null) db.prepare('DELETE FROM preferences WHERE key = ?').run(SERVE_MARK_KEY)
+      else
+        db.prepare(
+          'INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        ).run(SERVE_MARK_KEY, mark)
+    },
+  }
+}
+
 export interface TailnetOptions {
   run: TailscaleRunner
   localPort: number
+  allowed?: boolean
+  marks?: ServeMarkStore
   platform?: NodeJS.Platform
 }
+
+export const FIRST_CHECK_MS = 5_000
+export const SLOWEST_CHECK_MS = 5 * 60_000
+export const ADDRESS_WATCH_MS = 10_000
+
+const NOT_READY = new Set<TailscaleProblem>(['missing', 'not-running', 'no-dns-name', 'https-disabled'])
 
 export class Tailnet {
   readonly #options: TailnetOptions
@@ -37,10 +77,18 @@ export class Tailnet {
   #state: TailnetState = { kind: 'off' }
   #desired = false
   #applied: boolean | null = false
+  #mark: ServeMark | null
+  #applyWanted = false
+  #checkWanted = false
+  #serveWhenReady = false
   #draining: Promise<void> | null = null
+  #timer: NodeJS.Timeout | undefined
+  #nextCheckMs = FIRST_CHECK_MS
+  #lastLookAt = 0
 
   constructor(options: TailnetOptions) {
     this.#options = options
+    this.#mark = options.marks?.read() ?? null
   }
 
   get state() {
@@ -56,73 +104,175 @@ export class Tailnet {
 
   apply(enabled: boolean) {
     this.#desired = enabled
+    const served = this.#mark === 'published' || this.#mark === 'removing'
+    if (enabled) this.#remember(served ? 'published' : null)
+    else if (this.#applied !== false || this.#mark) {
+      this.#remember(served ? 'removing' : 'checking')
+      this.#applied = null
+    }
+    if (this.#options.allowed === false) {
+      if (this.#removing) this.#set(stillServed(copyOf(tailnetCopy).removeEnvOff))
+      return Promise.resolve()
+    }
+    this.#applyWanted = true
+    return this.#startDraining()
+  }
+
+  get #removing() {
+    return this.#mark === 'removing' || this.#mark === 'checking'
+  }
+
+  get #watching() {
+    return this.#desired || this.#removing
+  }
+
+  #remember(mark: ServeMark | null) {
+    if (mark === this.#mark) return
+    this.#mark = mark
+    this.#options.marks?.write(mark)
+  }
+
+  check() {
+    if (!this.#watching || this.#options.allowed === false) return
+    this.#nextCheckMs = FIRST_CHECK_MS
+    if (this.#draining) return
+    if (performance.now() - this.#lastLookAt < FIRST_CHECK_MS) this.#scheduleCheck()
+    else this.#checkNow()
+  }
+
+  #checkNow() {
+    this.#checkWanted = true
+    void this.#startDraining()
+  }
+
+  #scheduleCheck() {
+    clearTimeout(this.#timer)
+    if (!this.#watching) return
+    this.#timer = setTimeout(() => this.#checkNow(), this.#nextCheckMs)
+    this.#timer.unref()
+    this.#nextCheckMs = Math.min(this.#nextCheckMs * 2, SLOWEST_CHECK_MS)
+  }
+
+  #startDraining() {
     this.#draining ??= this.#drainLater()
     return this.#draining
   }
 
   async #drainLater() {
+    clearTimeout(this.#timer)
     await null
     try {
       await this.#drain()
     } finally {
       this.#draining = null
+      this.#lastLookAt = performance.now()
+      this.#scheduleCheck()
     }
   }
 
   #set(state: TailnetState) {
     this.#state = state
+    this.#nextCheckMs = FIRST_CHECK_MS
     for (const listener of this.#listeners) listener(state)
   }
 
   async #drain() {
-    while (this.#applied !== this.#desired) {
-      const target = this.#desired
-      this.#set({ kind: 'busy', enabling: target })
-      let next: TailnetState
-      try {
-        next = target ? await this.#publish() : await this.#unpublish()
-      } catch (error) {
-        next = {
-          kind: 'problem',
-          message: withDetail(copyOf(tailnetCopy).failed, (error as Error).message),
-        }
-      }
-      this.#applied = next.kind === 'problem' ? null : target
-      this.#set(next)
-      if (this.#applied === null && this.#desired === target) return
+    while (this.#applyWanted || this.#checkWanted) {
+      const switching = this.#applyWanted && this.#applied !== this.#desired
+      const checking = this.#checkWanted && this.#watching
+      this.#applyWanted = false
+      this.#checkWanted = false
+      if (switching) await this.#switch(this.#desired)
+      else if (checking) await this.#recheck()
+    }
+  }
+
+  async #switch(target: boolean) {
+    this.#set({ kind: 'busy', enabling: target })
+    this.#serveWhenReady = target
+    this.#applied = null
+    const next = await this.#attempt(target)
+    this.#applied = next.kind === 'problem' ? null : target
+    this.#set(next)
+    if (this.#desired === target) this.#applyWanted = false
+  }
+
+  async #recheck() {
+    const target = this.#desired
+    const next = await this.#attempt(target)
+    if (this.#desired !== target) return
+    this.#applied = next.kind === 'problem' ? null : target
+    if (!isDeepStrictEqual(next, this.#state)) this.#set(next)
+  }
+
+  async #attempt(target: boolean): Promise<TailnetState> {
+    try {
+      return await (target ? this.#publish() : this.#unpublish())
+    } catch (error) {
+      const copy = copyOf(tailnetCopy)
+      const detail = (error as Error).message
+      if (!target) return stillServed(withDetail(copy.removeUnreadable, detail))
+      return { kind: 'problem', reason: 'failed', message: withDetail(copy.failed, detail) }
     }
   }
 
   async #publish(): Promise<TailnetState> {
-    const result = await setupTailscaleServe({
-      run: this.#options.run,
-      localPort: this.#options.localPort,
-      platform: this.#options.platform,
-    })
-    return result.ok ? { kind: 'on', url: result.url } : { kind: 'problem', message: result.message }
+    const result = await setupTailscaleServe(this.#options, () => this.#serveWhenReady)
+    if (result.ok || result.problem === 'port-occupied') {
+      this.#serveWhenReady = false
+      if (this.#desired) this.#remember(result.ok && result.published ? 'published' : null)
+    } else if (NOT_READY.has(result.problem)) this.#serveWhenReady = true
+    return tailnetStateOf(result)
   }
 
   async #unpublish(): Promise<TailnetState> {
-    const inspected = await inspectTailscale({
-      run: this.#options.run,
-      localPort: this.#options.localPort,
-      platform: this.#options.platform,
-    })
-    if (!inspected.ok || !inspected.published) return { kind: 'off' }
-    try {
-      const result = await this.#options.run(unserveCommand(), SERVE_TIMEOUT_MS)
-      return result.code === 0 ? { kind: 'off' } : { kind: 'problem', message: UNSERVE_FAILED() }
-    } catch (error) {
-      if (error instanceof TailscaleCommandError) return { kind: 'problem', message: UNSERVE_FAILED() }
-      throw error
+    const outcome = await removeTailscaleServe(this.#options)
+    if (outcome === 'gone' || (outcome === 'missing' && this.#mark === 'checking')) {
+      this.#remember(null)
+      return { kind: 'off' }
     }
+    return stillServed(removalReason(outcome))
   }
+}
+
+function removalReason(outcome: Exclude<UnserveOutcome, 'gone'>) {
+  const copy = copyOf(tailnetCopy)
+  switch (outcome) {
+    case 'missing':
+      return copy.removeMissing
+    case 'not-running':
+      return copy.removeNotRunning
+    case 'unreadable':
+      return copy.removeUnreadable
+    case 'failed':
+      return copy.removeFailed(unserveCommand().join(' '))
+  }
+}
+
+function stillServed(reason: string): TailnetState {
+  return { kind: 'problem', reason: 'still-served', message: copyOf(tailnetCopy).stillServed(reason) }
+}
+
+export function watchAddresses(
+  read: () => { lan: string[]; tailnet: string[] },
+  changed: (tailnetChanged: boolean) => void,
+) {
+  let known = read()
+  const timer = setInterval(() => {
+    const now = read()
+    const tailnetChanged = !isDeepStrictEqual(now.tailnet, known.tailnet)
+    if (!tailnetChanged && isDeepStrictEqual(now.lan, known.lan)) return
+    known = now
+    changed(tailnetChanged)
+  }, ADDRESS_WATCH_MS)
+  timer.unref()
+  return () => clearInterval(timer)
 }
 
 export function tailnetStateOf(result: TailscaleResult | undefined): TailnetState {
   if (!result) return { kind: 'off' }
-  if (!result.ok) return { kind: 'problem', message: result.message }
-  if (!result.published) return { kind: 'problem', message: copyOf(tailnetCopy).notPublished }
+  if (!result.ok) return { kind: 'problem', reason: result.problem, message: result.message }
+  if (!result.published) return { kind: 'problem', reason: 'not-published', message: copyOf(tailnetCopy).notPublished }
   return { kind: 'on', url: result.url }
 }
 

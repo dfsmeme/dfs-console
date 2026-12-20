@@ -191,7 +191,7 @@ export function LibraryLayer({
 
   return (
     <div
-      className="fade-in-0 fixed inset-0 z-30 flex animate-in bg-black/32 backdrop-blur-sm duration-200 sm:px-[clamp(12px,calc(18vw-150px),112px)] sm:py-[clamp(12px,5vh,56px)]"
+      className="fade-in-0 fixed inset-0 z-30 flex animate-in bg-black/32 backdrop-blur-sm duration-200 motion-reduce:animate-none sm:px-[clamp(12px,calc(18vw-150px),112px)] sm:py-[clamp(12px,5vh,56px)]"
       data-library-layer={shownId ?? ''}
     >
       <div aria-hidden="true" className="absolute inset-0" onClick={onClose} data-library-layer-backdrop />

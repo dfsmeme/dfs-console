@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { SettingInfo } from '../../../shared/api'
-import { applySettingUpdates, eventIsNewer, shownSettingValue } from './settings'
+import { api } from './api'
+import { applySettingUpdates, eventIsNewer, resetSetting, saveSetting, shownSettingValue } from './settings'
 
 function setting(key: string, value: string): SettingInfo {
   return {
@@ -52,4 +53,24 @@ describe('shownSettingValue', () => {
     expect(shownSettingValue({ path: true }, '/home/me/x', null)).toBe('/home/me/x')
     expect(shownSettingValue({ path: false }, '/home/me/x', '/home/me')).toBe('/home/me/x')
   })
+})
+
+vi.mock('./api', async (load) => ({ ...(await load<typeof import('./api')>()), api: vi.fn() }))
+
+it('保留设置键和原始值类型，保存失败向行返回原因，恢复默认走对应键的重置接口', async () => {
+  const key = 'console.lanDirect'
+  const saved = { ...setting(key, ''), value: false }
+  const reset = { ...saved, value: true, source: 'default' }
+  vi.mocked(api)
+    .mockResolvedValueOnce({ ok: true, setting: saved })
+    .mockResolvedValueOnce({ ok: false, error: '目录不存在' })
+    .mockResolvedValueOnce({ ok: true, setting: reset })
+  await expect(saveSetting(key, false)).resolves.toEqual(saved)
+  await expect(saveSetting('console.newProjectsDir', '/missing')).rejects.toThrow('目录不存在')
+  await expect(resetSetting(key)).resolves.toEqual(reset)
+  expect(vi.mocked(api).mock.calls).toEqual([
+    ['/api/settings/console.lanDirect', { method: 'POST', body: { value: false } }],
+    ['/api/settings/console.newProjectsDir', { method: 'POST', body: { value: '/missing' } }],
+    ['/api/settings/console.lanDirect/reset', { method: 'POST' }],
+  ])
 })

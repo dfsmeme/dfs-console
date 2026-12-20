@@ -119,7 +119,8 @@ export class AgentTasks {
 
   async localProblem(project: string) {
     if (!this.#runtime.enabled()) return problem('disabled').message
-    return this.#runtime.threads.ready('codex', project)
+    const reason = await this.#runtime.threads.ready('codex', project)
+    return this.#runtime.enabled() ? reason : problem('disabled').message
   }
 
   invalidate() {
@@ -335,8 +336,9 @@ export class AgentTasks {
       if (previous ? previous.binding !== this.#binding(intent) || thread?.projectId !== virtual : !!thread)
         throw problem('changed')
       await this.#ready(peer, intent)
+      if (!this.#runtime.enabled()) throw problem('disabled')
       const model = thread?.model ?? (await this.#runtime.model())
-      if (!model) throw problem('disabled')
+      if (!model || !this.#runtime.enabled()) throw problem('disabled')
       this.#authorized(peer, intent)
       const host = this.#host(intent)
       const connection = host ? this.#service.grantee.links.link(host.granteeId)?.gone.signal : undefined
@@ -347,6 +349,7 @@ export class AgentTasks {
           : this.#projects.claim(null, intent, new AbortController().signal),
       )
       this.#authorized(peer, intent)
+      if (!this.#runtime.enabled()) throw problem('disabled')
       if (
         (host && (!connection || connection.aborted)) ||
         view.stamp !== intent.stamp ||

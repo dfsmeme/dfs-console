@@ -4,7 +4,7 @@ export const addressesSettingsCopy = bilingual({
   zh: {
     local: '本机',
     tailscale: 'Tailscale',
-    lan: '内网直连',
+    lan: '局域网',
     identity: (tailnet: string | number | null | undefined, machine: string | number | null | undefined) =>
       `${tailnet} · ${machine}`,
     copyAddress: (label: string | number | null | undefined) => `复制${label}地址`,
@@ -15,7 +15,7 @@ export const addressesSettingsCopy = bilingual({
   en: {
     local: 'This computer',
     tailscale: 'Tailscale',
-    lan: 'LAN direct',
+    lan: 'Local network',
     identity: (tailnet: string | number | null | undefined, machine: string | number | null | undefined) =>
       `${tailnet} · ${machine}`,
     copyAddress: (label: string | number | null | undefined) => `Copy ${label} address`,

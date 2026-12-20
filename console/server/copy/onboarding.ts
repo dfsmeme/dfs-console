@@ -13,6 +13,7 @@ export const onboardingCopy = bilingual({
     nodeNoNpm: '已找到 node，未找到 npm：npm 随 Node.js 一同安装，从官网重装 Node.js 即可',
     noNpm: '未找到 npm：npm 随 Node.js 一同安装，安装 Node.js 即可',
     agents: '助手的命令行',
+    chooseAgent: '还没有开启的助手。可以按需添加或启用，也可以稍后在设置中选择。',
     separator: '、',
     noAgents: '未找到可用助手：按官方说明安装其一（Claude Code、Codex、Antigravity、Pi），在终端登录后重新检查',
     noTailscale: '未找到 tailscale：要在其他设备使用时从官网安装并登录，再在"基础"里打开远程访问',
@@ -42,6 +43,7 @@ export const onboardingCopy = bilingual({
     nodeNoNpm: "node was found but npm wasn't. npm comes with Node.js, so reinstall Node.js from the website",
     noNpm: 'npm not found. It comes with Node.js, so install Node.js to get it',
     agents: 'Agent command line',
+    chooseAgent: 'No agents are enabled. Add or enable one now, or choose later in Settings.',
     separator: ', ',
     noAgents:
       'None found. Install one following its official guide (Claude Code, Codex, Antigravity or Pi), sign in in a terminal, then check again',

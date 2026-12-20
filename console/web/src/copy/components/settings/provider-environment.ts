@@ -3,7 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const providerEnvironmentCopy = bilingual({
   zh: {
     badName: '变量名只能包含字母、数字和下划线，且不能以数字开头',
-    variables: '变量',
+    variables: '环境变量',
     addVariable: '添加变量',
     nameOf: (value: string | number | null | undefined) => `第 ${value} 个变量的名称`,
     removeVariable: (value: string | number | null | undefined) => `删除变量 ${value}`,
@@ -17,7 +17,7 @@ export const providerEnvironmentCopy = bilingual({
   },
   en: {
     badName: "Names can only contain letters, digits and underscores, and can't start with a digit",
-    variables: 'Variables',
+    variables: 'Environment variables',
     addVariable: 'Add variable',
     nameOf: (value: string | number | null | undefined) => `Name of variable ${value}`,
     removeVariable: (value: string | number | null | undefined) => `Remove variable ${value}`,

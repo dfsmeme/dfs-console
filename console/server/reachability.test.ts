@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { addressForHost, reachability } from './reachability.ts'
+import { normalizeAddress } from './remote/peer-address.ts'
 
 const base = {
   local: 'http://127.0.0.1:9010',
   tailscaleAllowed: true,
+  tailscaleFound: true,
   direct: { lan: ['http://192.168.1.5:9010'], tailnet: ['http://100.80.1.2:9010'] },
 }
 
@@ -11,16 +13,16 @@ describe('访问地址', () => {
   it('都开着：本机、Tailscale、Tailscale 直连、内网直连，写出 tailnet 名和机器名', () => {
     const found = reachability({
       ...base,
-      tailnet: { kind: 'on', url: 'https://tim01.tail8e4d7f.ts.net/' },
+      tailnet: { kind: 'on', url: 'https://desk1.example.ts.net/' },
       lan: { kind: 'on' },
     })
     expect(found.addresses.map((entry) => [entry.kind, entry.url, entry.audience, entry.state])).toEqual([
       ['local', 'http://127.0.0.1:9010', 'this-computer', 'ok'],
-      ['tailnet', 'https://tim01.tail8e4d7f.ts.net/', 'browser', 'ok'],
+      ['tailnet', 'https://desk1.example.ts.net/', 'browser', 'ok'],
       ['tailnet-direct', 'http://100.80.1.2:9010', 'desktop-client', 'ok'],
       ['lan', 'http://192.168.1.5:9010', 'desktop-client', 'ok'],
     ])
-    expect(found.tailnet).toEqual({ machine: 'tim01', tailnet: 'tail8e4d7f.ts.net' })
+    expect(found.tailnet).toEqual({ machine: 'desk1', tailnet: 'example.ts.net' })
   })
 
   it('关着、配置中、有问题时各写原因和修法；内网直连关着时照样列出地址', () => {
@@ -38,7 +40,7 @@ describe('访问地址', () => {
 
     const broken = reachability({
       ...base,
-      tailnet: { kind: 'problem', message: 'Tailscale 没在运行' },
+      tailnet: { kind: 'problem', reason: 'not-running', message: 'Tailscale 没在运行' },
       lan: { kind: 'problem', message: '端口被占' },
     })
     expect(broken.addresses.map((entry) => [entry.state, entry.problem])).toEqual([
@@ -69,16 +71,59 @@ describe('访问地址', () => {
   it('按请求的主机名找到当前地址', () => {
     const { addresses } = reachability({
       ...base,
-      tailnet: { kind: 'on', url: 'https://tim01.tail8e4d7f.ts.net/' },
+      tailnet: { kind: 'on', url: 'https://desk1.example.ts.net/' },
       lan: { kind: 'on' },
     })
-    expect(addressForHost(addresses, 'tim01.tail8e4d7f.ts.net')?.kind).toBe('tailnet')
-    expect(addressForHost(addresses, 'TIM01.tail8e4d7f.ts.net')?.kind).toBe('tailnet')
+    expect(addressForHost(addresses, 'desk1.example.ts.net')?.kind).toBe('tailnet')
+    expect(addressForHost(addresses, 'DESK1.example.ts.net')?.kind).toBe('tailnet')
     expect(addressForHost(addresses, '127.0.0.1:9010')?.kind).toBe('local')
     expect(addressForHost(addresses, 'localhost:9010')?.kind).toBe('local')
     expect(addressForHost(addresses, 'localhost:9011')).toBeNull()
     expect(addressForHost(addresses, '192.168.1.5:9010')?.kind).toBe('lan')
     expect(addressForHost(addresses, 'evil.example')).toBeNull()
     expect(addressForHost(addresses, undefined)).toBeNull()
+  })
+
+  it('互连只能用 Tailscale 地址，和连接时的检查一致；局域网地址不因内网直连开着而变', () => {
+    const { addresses } = reachability({
+      ...base,
+      tailnet: { kind: 'on', url: 'https://desk1.example.ts.net/' },
+      lan: { kind: 'on' },
+    })
+    const usable = addresses.filter((entry) => entry.peerProblem === null)
+    expect(usable.map((entry) => entry.kind)).toEqual(['tailnet', 'tailnet-direct'])
+    for (const entry of usable) expect(() => normalizeAddress(entry.url ?? '')).not.toThrow()
+    const lan = addresses.find((entry) => entry.kind === 'lan')
+    expect(lan?.peerProblem).toContain('不能用于互连')
+    expect(() => normalizeAddress(lan?.url ?? '')).toThrow()
+  })
+
+  it('443 被占只影响 HTTPS，100.x 能否互连取决于实际监听状态', () => {
+    const input = {
+      ...base,
+      tailnet: { kind: 'problem', reason: 'port-occupied', message: '执行 tailscale serve --https=443 off' },
+      lan: { kind: 'off' },
+    } as const
+    const problems = (change = {}) =>
+      Object.fromEntries(
+        reachability({ ...input, ...change }).addresses.map((entry) => [entry.kind, entry.peerProblem]),
+      )
+    const found = problems()
+    expect(found.tailnet).toBe('HTTPS 端口已被其他程序占用')
+    expect(problems({ lan: { kind: 'on' } })['tailnet-direct']).toBeNull()
+    expect(problems({ tailnet: { kind: 'off' } }).tailnet).toBe('远程访问关着：打开后可用')
+    expect(found['tailnet-direct']).toContain('打开后可用这个地址互连')
+    expect(found.lan).not.toContain('内网直连')
+    expect(problems({ lan: { kind: 'problem', message: '端口被占' } })['tailnet-direct']).toBe('内网直连未能开启')
+  })
+
+  it('核实不了对方时，内网直连开着 100.x 也不能用来互连', () => {
+    const direct = (change: object) =>
+      reachability({ ...base, tailnet: { kind: 'off' }, lan: { kind: 'on' }, ...change }).addresses.find(
+        (entry) => entry.kind === 'tailnet-direct',
+      )
+    expect(direct({})).toMatchObject({ state: 'ok', peerProblem: null })
+    expect(direct({ tailscaleFound: false })?.peerProblem).toContain('找不到 tailscale 命令')
+    expect(direct({ tailscaleAllowed: false })?.peerProblem).toContain('DFS_CONSOLE_TAILSCALE=off')
   })
 })

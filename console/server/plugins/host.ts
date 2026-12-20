@@ -59,6 +59,8 @@ export interface PluginTarget {
 }
 
 export interface PluginHostOptions {
+  beforeStart?: (plugin: LoadedPlugin) => Promise<NodeJS.ProcessEnv | undefined>
+  afterStart?: (plugin: LoadedPlugin) => void
   plugins: LoadedPlugin[]
   resolveRepoDir: (projectId: string) => string
   cacheDir?: string
@@ -226,6 +228,8 @@ export class PluginHost {
   constructor(options: PluginHostOptions) {
     this.#plugins = new Map(options.plugins.map((plugin) => [plugin.manifest.id, plugin]))
     this.#options = {
+      beforeStart: options.beforeStart ?? (async () => {}),
+      afterStart: options.afterStart ?? (() => {}),
       resolveRepoDir: options.resolveRepoDir,
       cacheDir: options.cacheDir,
       dataDir: options.dataDir,
@@ -471,12 +475,15 @@ export class PluginHost {
     instance.deliveredStorage = JSON.stringify(storage)
     this.#set(instance, 'starting', null)
     let repoDir: string | undefined
+    let checked: NodeJS.ProcessEnv | undefined
     const remoteMachine = this.#remoteMachine(instance.projectId, instance.plugin)
     if (remoteMachine === null) {
       this.#set(instance, 'failed', copyOf(pluginHostCopy).remoteRendersOff)
       return
     }
     try {
+      checked = await this.#options.beforeStart(instance.plugin)
+      if (cancelled()) return
       if (instance.deleteOnlyDir !== null) repoDir = instance.deleteOnlyDir
       else if (remoteMachine !== undefined)
         repoDir = remoteRendersDir(this.#options.cacheDir, instance.projectId as string)
@@ -507,6 +514,7 @@ export class PluginHost {
             storage,
             instance.deleteOnlyDir !== null,
           ),
+          ...checked,
           [LANGUAGE_ENV]: ambientLanguage(),
           ...(remoteMachine ? { [PLUGIN_REMOTE_RENDERS_ENV]: remoteMachine } : {}),
           ...runtime.env,
@@ -561,6 +569,12 @@ export class PluginHost {
       return
     }
     instance.lastActivity = this.#options.now()
+    try {
+      this.#options.afterStart(instance.plugin)
+    } catch (error) {
+      await this.#stop(instance, (error as Error).message)
+      return
+    }
     this.#set(instance, 'running', null)
     this.#deliver(instance)
     void this.#pushStorage(instance, this.#options.storageTimeoutMs)

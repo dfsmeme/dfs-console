@@ -1,3 +1,4 @@
+import { localized } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -7,12 +8,16 @@ import { Label } from '@dfs/ui/components/ui/label'
 import { ChevronDown, KeyRound, Link2, ShieldCheck } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { formatDate } from '@/lib/format'
-import { useReachability } from '@/lib/reachability'
+import { ADDRESS_LABELS, STATE_LABELS } from '@/lib/pairing'
+import { type PeerAddress, peerAddresses, useReachability } from '@/lib/reachability'
 import { confirmGrantee, connectToConsole, createInvite, forgetGrantee } from '@/lib/remote'
+import { Link } from '@/lib/router'
+import { settingsPath } from '@/lib/settings-sections'
 import { useArmedConfirm } from '@/lib/use-armed-confirm'
 import type { RemoteGrantorView, RemoteInviteResponse, RemotePeerView, RemoteView } from '../../../../shared/api'
 import { remoteSettingsCopy } from '../../copy/components/settings/remote-settings'
 import { useCopy } from '../../lib/language'
+import { CopyButton } from './copy-button'
 import { SettingsRow, SettingsSection } from './settings-layout'
 
 export function useAction() {
@@ -171,15 +176,49 @@ function PeerRow({
   )
 }
 
+function PeerAddressRow({ entry }: { entry: PeerAddress }) {
+  const copy = useCopy(remoteSettingsCopy)
+  const label =
+    entry.kind === 'tailnet'
+      ? copy.tailscaleHttps
+      : entry.kind === 'lan'
+        ? copy.lan
+        : localized(ADDRESS_LABELS[entry.kind])
+  const usable = entry.problem === null
+  return (
+    <div data-peer-address={entry.kind} data-peer-address-usable={usable}>
+      <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-xs">{label}</span>
+        {entry.urls.map((url) => (
+          <span key={url} className="break-all font-mono text-xs">
+            {url}
+          </span>
+        ))}
+        {entry.state ? (
+          <Badge variant={usable ? 'success' : 'secondary'}>
+            {entry.state === 'unusable' ? copy.unusable : localized(STATE_LABELS[entry.state])}
+          </Badge>
+        ) : null}
+        {usable || entry.kind === 'local'
+          ? entry.urls.map((url) => <CopyButton key={url} text={url} label={copy.copyAddress(label)} />)
+          : null}
+      </div>
+      {entry.problem ? (
+        <div className="break-keep wrap-break-word max-w-2xl text-muted-foreground text-xs">
+          <ErrorText text={entry.problem} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function InviteRow() {
   const copy = useCopy(remoteSettingsCopy)
   const action = useAction()
   const [invite, setInvite] = useState<RemoteInviteResponse | null>(null)
-  const { found } = useReachability()
-  const addresses =
-    found?.addresses.filter(
-      (a) => a.state === 'ok' && a.url && (a.kind === 'tailnet' || a.kind === 'tailnet-direct'),
-    ) ?? []
+  const { found, error: addressError } = useReachability()
+  const { addresses, reachable } = peerAddresses(found?.addresses ?? [])
+  const stuck = found !== null && !reachable
   useEffect(() => {
     if (!invite) return
     const timer = setTimeout(() => setInvite(null), Math.max(0, invite.expiresAt - Date.now()))
@@ -188,8 +227,19 @@ function InviteRow() {
   return (
     <SettingsRow
       title={copy.invite}
-      description={copy.inviteDescription}
-      status={action.error ? <ErrorText text={action.error} /> : undefined}
+      description={stuck ? undefined : copy.inviteDescription}
+      status={
+        stuck || action.error ? (
+          <>
+            {stuck ? (
+              <p className="max-w-2xl text-warning-foreground" data-peer-unreachable>
+                {copy.noUsableAddress}
+              </p>
+            ) : null}
+            {action.error ? <ErrorText text={action.error} /> : null}
+          </>
+        ) : undefined
+      }
       control={
         <Button
           variant="outline"
@@ -203,30 +253,48 @@ function InviteRow() {
         </Button>
       }
     >
-      {invite ? (
-        <dl className="mt-3 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]" data-remote-invite>
-          <dt className="text-muted-foreground">{copy.codeTitle}</dt>
-          <dd className="font-mono font-semibold tracking-wider" data-remote-code>
-            {invite.code.match(/.{1,4}/g)?.join('-')}
-            <span className="ms-2 font-normal font-sans text-muted-foreground text-xs tracking-normal">
-              {copy.codeExpires(formatDate(invite.expiresAt))}
-            </span>
-          </dd>
-          <dt className="text-muted-foreground">{copy.addressTitle}</dt>
-          <dd className="break-all font-mono text-xs">
-            {addresses.map((a) => (
-              <div key={a.url}>{a.url}</div>
-            ))}
-            <div>
-              {location.origin} <span className="font-sans text-muted-foreground">{copy.localOnly}</span>
-            </div>
-          </dd>
-          <dt className="text-muted-foreground">{copy.fingerprint}</dt>
-          <dd>
-            <Fingerprint value={invite.identity.fingerprint} />
-          </dd>
-        </dl>
-      ) : null}
+      <dl
+        className="mt-3 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]"
+        data-remote-invite={invite ? '' : undefined}
+      >
+        {invite ? (
+          <>
+            <dt className="text-muted-foreground">{copy.codeTitle}</dt>
+            <dd className="font-mono font-semibold tracking-wider" data-remote-code>
+              {invite.code.match(/.{1,4}/g)?.join('-')}
+              <span className="ms-2 font-normal font-sans text-muted-foreground text-xs tracking-normal">
+                {copy.codeExpires(formatDate(invite.expiresAt))}
+              </span>
+            </dd>
+          </>
+        ) : null}
+        {found || addressError ? (
+          <>
+            <dt className="text-muted-foreground sm:pt-1">{copy.addressTitle}</dt>
+            <dd className="min-w-0 space-y-2">
+              {addresses.map((entry) => (
+                <PeerAddressRow key={`${entry.kind}:${entry.urls.join()}`} entry={entry} />
+              ))}
+              {addressError ? <ErrorText text={addressError} /> : null}
+              <Link
+                to={settingsPath('devices')}
+                className="inline-block text-muted-foreground text-xs underline underline-offset-4 hover:text-foreground"
+                data-peer-address-settings
+              >
+                {copy.addressSettings}
+              </Link>
+            </dd>
+          </>
+        ) : null}
+        {invite ? (
+          <>
+            <dt className="text-muted-foreground">{copy.fingerprint}</dt>
+            <dd>
+              <Fingerprint value={invite.identity.fingerprint} />
+            </dd>
+          </>
+        ) : null}
+      </dl>
     </SettingsRow>
   )
 }

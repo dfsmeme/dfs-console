@@ -1,8 +1,11 @@
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { parseArgs } from 'node:util'
+import { snapshotDatabases, verifySnapshot } from '@dfs/updater/data'
+import { acquireDataDirLock } from '@dfs/updater/data-lock'
+import { CONSOLE_FORMAT, finishUpgrade, inspectDatabases, readInventory } from '@dfs/updater/upgrade'
 import { DB_FILE, openDatabase } from '../server/db.ts'
 import {
   type ProjectInfo,
@@ -15,8 +18,8 @@ import {
 } from '../server/storyboard-migration.ts'
 
 const USAGE = `用法：pnpm --filter @dfs/shotlist migrate [--home <工作台的数据目录>] [--project <项目 ID>]… [--apply]
-不加 --apply 只预演、列出问题；--apply 先把分镜和镜头表两个库备份到 <home>/backups，再写。
-先停掉工作台（或至少分镜、镜头表两个插件）再 --apply。只搬工作台项目列表里的项目；--project 只搬列出的几个。`
+不加 --apply 只预演、列出问题；--apply 先把工作台和插件库备份到 <home>/backups，再写。
+先停掉工作台再 --apply。只搬工作台项目列表里的项目；--project 只搬列出的几个。`
 
 const { values } = parseArgs({
   options: {
@@ -43,6 +46,21 @@ for (const file of [files.console, files.storyboard])
     process.exit(2)
   }
 
+if (values.apply) {
+  const lock = acquireDataDirLock(home, {
+    port: 9010,
+    kind: 'service',
+    command: 'shotlist migrate',
+    cwd: process.cwd(),
+  })
+  if (!lock.ok) throw new Error('请先停掉工作台并核对数据目录锁')
+  process.once('exit', lock.release)
+  const state = readInventory(home)
+  if (state?.pending) throw new Error(`工作台升级未完成，请先核对 ${state.pending.snapshot.dir}`)
+  const { pending } = inspectDatabases(home, state, CONSOLE_FORMAT)
+  if (pending.includes('shotlist')) throw new Error('镜头表库需要迁移，请先用新版工作台完成升级')
+}
+
 const now = Date.now()
 const readOnly = (file: string) => new DatabaseSync(file, { readOnly: true })
 const consoleDb = readOnly(files.console)
@@ -57,9 +75,10 @@ const stylesDb = existsSync(files.styles) ? readOnly(files.styles) : null
 const styles = readStyles(stylesDb)
 stylesDb?.close()
 
-const storyboard = values.apply ? new DatabaseSync(files.storyboard, { timeout: 5000 }) : readOnly(files.storyboard)
-const plan = planMigration(storyboard, projects, styles, now)
-const stored = storyboard.prepare('SELECT project_id FROM panel_boards').all() as { project_id: string }[]
+const source = readOnly(files.storyboard)
+const plan = planMigration(source, projects, styles, now)
+const stored = source.prepare('SELECT project_id FROM panel_boards').all() as { project_id: string }[]
+source.close()
 const unlisted = stored.filter((row) => !listed.some((project) => project.id === row.project_id))
 
 console.log(`分镜库：${files.storyboard}\n镜头表库：${files.shotlist}\n`)
@@ -92,11 +111,12 @@ const backupDir = path.join(
   'backups',
   `before-shotlist-migration-${new Date(now).toISOString().replace(/[:.]/g, '-')}`,
 )
-mkdirSync(backupDir, { recursive: true })
-const quoted = (file: string) => `'${file.replaceAll("'", "''")}'`
-storyboard.exec(`VACUUM INTO ${quoted(path.join(backupDir, 'storyboard.db'))}`)
+const snapshot = await snapshotDatabases({ dataDir: home, target: backupDir })
+verifySnapshot(backupDir, snapshot.databases)
+const storyboard = new DatabaseSync(files.storyboard, { timeout: 5000 })
 const shotlist = openDatabase(files.shotlist)
-shotlist.exec(`VACUUM INTO ${quoted(path.join(backupDir, DB_FILE))}`)
+const state = readInventory(home)
+if (state) finishUpgrade(home, state.release)
 console.log(`\n已备份到 ${backupDir}`)
 
 let failed = false

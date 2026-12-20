@@ -25,6 +25,7 @@ import { MAINTENANCE_UPLOAD_MS } from '@dfs/contracts/desktop'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { migrateOnly } from '@dfs/plugin-server/database'
 import { serveDevPages } from '@dfs/plugin-server/dev-pages'
 import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
@@ -65,6 +66,7 @@ import { ModelStore } from './transcribe-model.ts'
 import { drain, LOCAL_DEVICE, UPLOAD_GONE, Uploads } from './uploads.ts'
 import { AssetUses } from './uses.ts'
 
+migrateOnly('assets', openDatabase)
 const writes = new WriteGuard({ name: 'assets', api: PLUGIN_API_VERSION })
 
 const host = '127.0.0.1'

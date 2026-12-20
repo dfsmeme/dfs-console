@@ -46,6 +46,7 @@ import {
   type ProjectDeletePreviewResponse,
   type ProjectList,
   type ProvidersResponse,
+  providerSettingKey,
   type Reachability,
   type SendMessageResponse,
   type SessionInfo,
@@ -156,13 +157,13 @@ const HandOffBody = z.object({
   audience: ToolAudience.optional(),
 })
 const AddProjectBody = z.object({ path: z.string().trim().min(1).max(4096) })
-const CreateProjectBody = z.object({
-  number: z.string().max(16),
+const CreateProjectBody = z.strictObject({
+  dir: z.string().optional(),
   slug: z.string().max(128),
   title: z.string().max(400).optional(),
   engine: z.enum(ENGINES),
 })
-const RetryCreationBody = z.object({ name: z.string().max(200) })
+const RetryCreationBody = z.object({ dir: z.string().optional(), name: z.string().max(200) })
 const ModelId = z.string().trim().min(1).max(200)
 const Effort = z.string().trim().min(1).max(40).nullable()
 const TraitFields = { effort: Effort.optional(), fast: z.boolean().optional(), ultracode: z.boolean().optional() }
@@ -453,11 +454,16 @@ export function createApp({
     return c.json(instructionsView(c.req.query('language')))
   })
 
+  const isProviderSwitch = (key: string) => PROVIDER_IDS.some((id) => providerSettingKey(id, 'enabled') === key)
   app.post('/settings/:key', async (c) => {
     const body = SettingBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+    const key = c.req.param('key')
+    if (isProviderSwitch(key) && (typeof settings.get(key) !== 'boolean' || typeof body.data.value !== 'boolean')) {
+      return c.json({ error: copyOf(appCopy).providerChanged }, 409)
+    }
     try {
-      return c.json({ ok: true, setting: settings.set(c.req.param('key'), body.data.value) } satisfies SettingResponse)
+      return c.json({ ok: true, setting: settings.set(key, body.data.value) } satisfies SettingResponse)
     } catch (error) {
       if (!(error instanceof SettingError) || error.status !== 400) throw error
       return c.json({ ok: false, error: error.message } satisfies SettingResponse)
@@ -470,9 +476,11 @@ export function createApp({
     return c.json({ ok: true, setting: claimLanguage(settings, body.data.language) } satisfies SettingResponse)
   })
 
-  app.post('/settings/:key/reset', (c) =>
-    c.json({ ok: true, setting: settings.reset(c.req.param('key')) } satisfies SettingResponse),
-  )
+  app.post('/settings/:key/reset', (c) => {
+    const key = c.req.param('key')
+    if (isProviderSwitch(key)) return c.json({ error: copyOf(appCopy).providerChanged }, 409)
+    return c.json({ ok: true, setting: settings.reset(key) } satisfies SettingResponse)
+  })
 
   app.post('/settings/:key/restart', (c) =>
     c.json({ restarted: settings.restart(c.req.param('key')) } satisfies SettingRestartResponse),
@@ -643,7 +651,7 @@ export function createApp({
     const body = RetryCreationBody.safeParse(await readBody(c))
     if (!body.success) return c.json({ error: copyOf(appCopy).noProjectDir }, 400)
     try {
-      return c.json((await creator.retry(body.data.name)) satisfies CreateProjectResponse)
+      return c.json((await creator.retry(body.data.name, body.data.dir)) satisfies CreateProjectResponse)
     } catch (error) {
       return c.json(creationFailed(error))
     }
@@ -724,6 +732,24 @@ export function createApp({
     const refresh = c.req.query('refresh') === '1'
     const providers = refresh ? await registry.refresh({ refresh }) : await registry.list()
     return c.json({ providers, defaults: conversations.defaults() } satisfies ProvidersResponse)
+  })
+
+  app.post('/providers/:id/:action{add|remove}', async (c) => {
+    const id = PROVIDER_IDS.find((id) => id === c.req.param('id'))
+    if (!id) return c.json({ error: copyOf(appCopy).noProvider }, 404)
+    const add = c.req.param('action') === 'add'
+    const body = add ? z.object({ restore: z.boolean(), enabled: z.boolean() }).safeParse(await readBody(c)) : null
+    if (body && !body.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+    const key = providerSettingKey(id, 'enabled')
+    const current = settings.info(key)
+    const restore = current.source === 'stored'
+    if (
+      add !== (current.value === null) ||
+      (body && (body.data.restore !== restore || (!restore && !body.data.enabled)))
+    ) {
+      return c.json({ error: copyOf(appCopy).providerChanged }, 409)
+    }
+    return c.json({ ok: true, setting: settings.set(key, body?.data.enabled ?? null) } satisfies SettingResponse)
   })
 
   app.post('/providers/defaults', async (c) => {

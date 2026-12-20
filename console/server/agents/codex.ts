@@ -210,6 +210,7 @@ export interface CodexConnection {
 }
 
 export interface CodexOneShot {
+  beforeSend?: () => void
   model: string
   effort: string | null
   prompt: string
@@ -1783,6 +1784,7 @@ export class CodexProvider implements AgentProvider {
   }
 
   async oneShot(request: CodexOneShot): Promise<string> {
+    request.beforeSend?.()
     const conn = await this.connectForTurn()
     conn.holds = (conn.holds ?? 0) + 1
     let threadId: string | null = null
@@ -1824,6 +1826,7 @@ export class CodexProvider implements AgentProvider {
           }
         })
       })
+      request.beforeSend?.()
       const response = await withTimeout(
         conn.rpc.request<{ turn: { id: string } }>('turn/start', {
           threadId: id,

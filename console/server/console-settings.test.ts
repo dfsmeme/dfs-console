@@ -1,4 +1,5 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, SettingInfo, SettingResponse, SettingsSnapshot } from '../shared/api.ts'
@@ -7,8 +8,10 @@ import {
   defineConsoleSettings,
   prepareDefaultProjectsDir,
   settleProjectsDirDefault,
+  startConsoleListener,
 } from './console-settings.ts'
 import { openDataDir } from './db.ts'
+import { ConsoleListener, LAN_HOST, LOCAL_HOST } from './listener.ts'
 import { issuePairingCode } from './pairing-codes.ts'
 import { expandHome } from './paths.ts'
 import { type Env, Settings } from './settings.ts'
@@ -124,7 +127,7 @@ describe('设置的接口', () => {
       'console.machineName',
     ])
     expect(info(snapshot, 'console.autoTitles')).toMatchObject({ value: true, source: 'default', note: null })
-    expect(info(snapshot, 'console.lanDirect')).toMatchObject({ value: false, source: 'default', note: null })
+    expect(info(snapshot, 'console.lanDirect')).toMatchObject({ value: true, source: 'default', note: null })
     expect(info(snapshot, 'console.newProjectsDir')).toMatchObject({
       source: 'default',
       env: 'DFS_CONSOLE_PROJECTS_DIR',
@@ -220,6 +223,68 @@ describe('原来的根目录', () => {
     const again = new Settings({ db, env: {} })
     defineConsoleSettings(again, { home: data.dir })
     expect(again.info('console.newProjectsDir').source).toBe('default')
+  })
+})
+
+describe('内网直连的开关', () => {
+  const key = 'console.lanDirect'
+
+  it.each([undefined, false, true])('旧工作台升级，保留存过的值（%s），没存过才默认开', (stored) => {
+    const home = scratch()
+    const db = openDataDir(home)
+    cleanups.push(() => db.close())
+    if (stored !== undefined)
+      db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)').run(key, JSON.stringify(stored))
+    const settings = new Settings({ db, env: {} })
+    defineConsoleSettings(settings, { existingInstall: true, home })
+    expect(settings.info(key)).toMatchObject({
+      defaultValue: true,
+      value: stored ?? true,
+      source: stored === undefined ? 'default' : 'stored',
+    })
+  })
+
+  it('新装默认直连，手动关闭立即改为只监听本机，重启仍关着，恢复默认后重新直连', async () => {
+    const home = scratch()
+    async function boot() {
+      const db = openDataDir(home)
+      const settings = new Settings({ db, env: {} })
+      defineConsoleSettings(settings, { home })
+      const server = createServer()
+      const listener = new ConsoleListener({ server, port: 0 })
+      const close = async () => {
+        if (server.listening) await new Promise((done) => server.close(done))
+        if (db.isOpen) db.close()
+      }
+      cleanups.push(close)
+      await startConsoleListener(settings, listener)
+      return { settings, server, listener, close }
+    }
+
+    const first = await boot()
+    expect(first.server.address()).toMatchObject({ address: LAN_HOST })
+    first.settings.set(key, false)
+    await until(() => first.listener.state.kind === 'off')
+    expect(first.server.address()).toMatchObject({ address: LOCAL_HOST })
+    await first.close()
+
+    const again = await boot()
+    expect(again.settings.info(key)).toMatchObject({ value: false, source: 'stored' })
+    expect(again.server.address()).toMatchObject({ address: LOCAL_HOST })
+    expect(again.settings.reset(key)).toMatchObject({ value: true, source: 'default' })
+    await until(() => again.listener.state.kind === 'on')
+    expect(again.server.address()).toMatchObject({ address: LAN_HOST })
+  })
+
+  it('隔离联调始终关着，已存的开启值不生效，也不能从页面改', () => {
+    const home = scratch()
+    const db = openDataDir(home)
+    cleanups.push(() => db.close())
+    db.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, 'true', 1)").run(key)
+    const settings = new Settings({ db, env: { DFS_CONSOLE_ISOLATED_HOST: '127.2.3.4' } })
+    defineConsoleSettings(settings, { isolated: true, home })
+    expect(settings.info(key)).toMatchObject({ value: false, source: 'env' })
+    expect(() => settings.set(key, true)).toThrow('DFS_CONSOLE_ISOLATED_HOST')
   })
 })
 

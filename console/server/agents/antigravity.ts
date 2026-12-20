@@ -179,6 +179,7 @@ export interface AgyConnection {
 }
 
 export interface AgyOneShot {
+  beforeSend?: () => void
   model: string
   effort: string | null
   prompt: string
@@ -310,6 +311,7 @@ export class AntigravitySession implements AgentSession {
       }
       const intro = this.#intro
       const prompt = intro ? `${intro}\n\n${request.text}` : request.text
+      request.beforeSend?.()
       this.#prompt(turn, sessionId, agyPrompt(prompt, request.images))
       this.#intro = null
     } catch (error) {
@@ -366,6 +368,7 @@ export class AntigravitySession implements AgentSession {
     const sessionId = this.#sessionId
     if (this.#turn !== turn || !turn.prompted || !sessionId || turn.interrupted) return 'missed'
     try {
+      request.beforeSend?.()
       this.#closeSegment(turn)
       this.#prompt(turn, sessionId, agyPrompt(request.text, request.images))
       return 'delivered'
@@ -1094,6 +1097,7 @@ export class AntigravityProvider implements AgentProvider {
   }
 
   async oneShot(request: AgyOneShot): Promise<string> {
+    request.beforeSend?.()
     const conn = await this.acquire()
     let sessionId: string | null = null
     let prompted = false
@@ -1114,6 +1118,7 @@ export class AntigravityProvider implements AgentProvider {
           const chunk = text(fields(update.content).text)
           if (chunk && !RETRY_NOTICE.test(chunk)) reply += chunk
         })
+        request.beforeSend?.()
         prompted = true
         return withTimeout(
           conn.rpc.request<{ stopReason?: string }>('session/prompt', {

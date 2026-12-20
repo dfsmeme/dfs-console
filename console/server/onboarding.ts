@@ -116,21 +116,29 @@ function ffmpegItem(output: string | null, platform: NodeJS.Platform): Onboardin
 }
 
 function assistantItem(providers: ProviderStatus[], platform: NodeJS.Platform): OnboardingItem {
-  const installed = providers.filter((provider) => provider.installed)
+  const enabled = providers.filter((provider) => provider.enabled)
+  const installed = enabled.filter((provider) => provider.installed)
+  const choose = providers.length > 0 && enabled.length === 0
   return {
     id: 'assistant',
     name: copyOf(onboardingCopy).agents,
-    optional: false,
+    optional: choose,
     ok: installed.length > 0,
     found: installed.length
       ? installed
           .map((provider) => [provider.name, provider.version].filter(Boolean).join(' '))
           .join(copyOf(onboardingCopy).separator)
       : null,
-    missing: windows(platform) ? copyOf(onboardingCopy).noAgentsWindows : copyOf(onboardingCopy).noAgents,
-    links: windows(platform)
-      ? [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex]
-      : [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex, ONBOARDING_LINKS.antigravity, ONBOARDING_LINKS.pi],
+    missing: choose
+      ? copyOf(onboardingCopy).chooseAgent
+      : windows(platform)
+        ? copyOf(onboardingCopy).noAgentsWindows
+        : copyOf(onboardingCopy).noAgents,
+    links: choose
+      ? []
+      : windows(platform)
+        ? [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex]
+        : [ONBOARDING_LINKS.claude, ONBOARDING_LINKS.codex, ONBOARDING_LINKS.antigravity, ONBOARDING_LINKS.pi],
   }
 }
 
@@ -179,7 +187,12 @@ export class Onboarding {
 
   async #providers(refresh: boolean) {
     const list = await this.#options.providers(refresh).catch(() => [])
-    if (refresh || list.some((provider) => provider.installed)) return list
+    if (
+      refresh ||
+      list.every((provider) => !provider.enabled) ||
+      list.some((provider) => provider.enabled && provider.installed)
+    )
+      return list
     return this.#options.providers(true).catch(() => list)
   }
 

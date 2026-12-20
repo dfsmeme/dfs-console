@@ -15,7 +15,7 @@ import { copyOf } from '@dfs/contracts'
 import { DATA_DIR_LOCK_FILE } from '@dfs/contracts/desktop'
 import { mainCopy } from './copy/main.ts'
 import { DataLockError, type HeldLock, OWNER_GUARD, takeDataLock } from './data-dir-lock.ts'
-import { CONSOLE_DB_FILE as DATABASE_FILE, prepareDataDir } from './db.ts'
+import { CONSOLE_DB_FILE as DATABASE_FILE } from './db.ts'
 
 export interface LegacyDirs {
   data: string
@@ -104,7 +104,7 @@ function moveCaches(cacheDir: string, legacyCache: string) {
 
 type HomeOptions = { home: string; cacheDir: string; legacy: LegacyDirs | null; port: number }
 
-export function openLockedHome(options: HomeOptions, target: HeldLock, report: (moved: string) => void) {
+export function inspectLockedHome(options: HomeOptions, target: HeldLock, report: (moved: string) => void) {
   for (const moved of migrateLegacyHome(options, target)) report(moved)
   const { home } = options
   if (!target.owns(home)) throw new DataLockError(copyOf(mainCopy).uncertainLock(join(home, DATA_DIR_LOCK_FILE)))
@@ -114,7 +114,7 @@ export function openLockedHome(options: HomeOptions, target: HeldLock, report: (
     if (lstatSync(path, { throwIfNoEntry: false }) && (!hadDatabase || !databaseIdentity(path)))
       throw new DataLockError(copyOf(mainCopy).unverifiedDatabase(path))
   }
-  return { hadDatabase, opening: prepareDataDir(home) }
+  return hadDatabase
 }
 
 export function migrateLegacyHome(options: HomeOptions, target: HeldLock) {

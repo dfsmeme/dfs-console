@@ -4,23 +4,15 @@ import { newProjectCopy } from './copy/new-project.ts'
 import { personalCopy } from './copy/personal.ts'
 import { REMOTION_ENGINE } from './edition.ts'
 
-export const NUMBER_PATTERN = /^\d{3}$/
 export const SLUG_PATTERN = /^[a-z0-9_]+$/
 export const TITLE_LIMIT = 100
 
-export const NUMBER_RULE = (): string => copyOf(newProjectCopy).badNumber
 export const SLUG_RULE = (): string => copyOf(newProjectCopy).badSlug
 
 export function slugProblem(slug: string) {
   const trimmed = slug.trim()
   if (!trimmed) return null
   return SLUG_PATTERN.test(trimmed) ? null : SLUG_RULE()
-}
-
-export function numberProblem(number: string) {
-  const trimmed = number.trim()
-  if (!trimmed) return null
-  return NUMBER_PATTERN.test(trimmed) ? null : NUMBER_RULE()
 }
 
 export function suggestSlug(slug: string) {

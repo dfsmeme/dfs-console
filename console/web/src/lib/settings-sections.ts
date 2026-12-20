@@ -1,6 +1,7 @@
 import { copyOf, localized } from '@dfs/contracts'
 import {
   PROVIDER_IDS,
+  PROVIDERS_SECTION,
   type ProviderId,
   type ProviderStatus,
   type SettingInfo,
@@ -8,179 +9,94 @@ import {
   UPDATES_SECTION,
 } from '../../../shared/api'
 import { RELEASE_BUILD } from '../../../shared/edition'
-
-export { UPDATES_SECTION }
-
 import { settingsSectionsCopy } from '../copy/lib/settings-sections'
+import { PROVIDER_NAMES, providerPreferences } from './providers'
 
-export type SettingsPanelKind =
-  | 'general'
-  | 'onboarding'
-  | 'storage'
-  | 'provider'
-  | 'devices'
-  | 'agent-instructions'
-  | 'updates'
-  | 'local-service'
-  | 'remote'
-  | 'declared'
-  | 'about'
-
-export interface SettingsSectionEntry {
-  id: string
-  title: string
-  group: string
-  panel: SettingsPanelKind
-  problem: string | null
-  provider?: ProviderId
-  icon?: string | null
-}
-
-export interface SettingsGroupEntry {
-  id: string
-  heading: string
-  sections: SettingsSectionEntry[]
-}
-
-const CONSOLE_GROUP = () => copyOf(settingsSectionsCopy).console
-const PROVIDER_GROUP = () => copyOf(settingsSectionsCopy).agents
-const PLUGIN_GROUP = () => copyOf(settingsSectionsCopy).plugins
-
-function groupId(heading: string) {
-  if (heading === CONSOLE_GROUP()) return 'console'
-  if (heading === PROVIDER_GROUP()) return 'providers'
-  if (heading === PLUGIN_GROUP()) return 'plugins'
-  return heading
-}
-
-export const PROVIDERS_SECTION = 'providers'
-export const LOCAL_SERVICE_SECTION = 'local-service'
-export const AGENT_INSTRUCTIONS_SECTION = 'agent-instructions'
-
-const PROVIDER_TITLES: Record<ProviderId, string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  antigravity: 'Antigravity',
-  pi: 'Pi',
-}
+export const DEFAULT_SECTION = 'general'
 
 export function providerSectionId(provider: ProviderId) {
   return `${PROVIDERS_SECTION}/${provider}`
 }
 
-const builtIn = (updates: boolean, localService: boolean): SettingsSectionEntry[] => [
-  {
-    id: 'general',
-    title: copyOf(settingsSectionsCopy).general,
-    group: CONSOLE_GROUP(),
-    panel: 'general',
-    problem: null,
-  },
-  {
-    id: 'onboarding',
-    title: copyOf(settingsSectionsCopy).onboarding,
-    group: CONSOLE_GROUP(),
-    panel: 'onboarding',
-    problem: null,
-  },
-  ...(updates
-    ? [
-        {
-          id: UPDATES_SECTION,
-          title: copyOf(settingsSectionsCopy).updates,
-          group: CONSOLE_GROUP(),
-          panel: 'updates' as const,
-          problem: null,
-        },
-      ]
-    : []),
-  ...(localService
-    ? [
-        {
-          id: LOCAL_SERVICE_SECTION,
-          title: copyOf(settingsSectionsCopy).localService,
-          group: CONSOLE_GROUP(),
-          panel: 'local-service' as const,
-          problem: null,
-        },
-      ]
-    : []),
-  {
-    id: 'storage',
-    title: copyOf(settingsSectionsCopy).storage,
-    group: CONSOLE_GROUP(),
-    panel: 'storage',
-    problem: null,
-  },
-  {
-    id: 'devices',
-    title: copyOf(settingsSectionsCopy).devices,
-    group: CONSOLE_GROUP(),
-    panel: 'devices',
-    problem: null,
-  },
-  { id: 'remote', title: copyOf(settingsSectionsCopy).remote, group: CONSOLE_GROUP(), panel: 'remote', problem: null },
-  { id: 'about', title: copyOf(settingsSectionsCopy).about, group: CONSOLE_GROUP(), panel: 'about', problem: null },
-  ...PROVIDER_IDS.map(
-    (provider): SettingsSectionEntry => ({
-      id: providerSectionId(provider),
-      title: PROVIDER_TITLES[provider],
-      group: PROVIDER_GROUP(),
-      panel: 'provider',
-      problem: null,
-      provider,
-    }),
-  ),
-  {
-    id: AGENT_INSTRUCTIONS_SECTION,
-    title: copyOf(settingsSectionsCopy).agentInstructions,
-    group: PROVIDER_GROUP(),
-    panel: 'agent-instructions',
-    problem: null,
-  },
-]
+const SECTION_LABELS = {
+  onboarding: 'onboarding',
+  general: 'general',
+  storage: 'storage',
+  devices: 'devices',
+  remote: 'remote',
+  [PROVIDERS_SECTION]: 'manageAgents',
+  'agent-instructions': 'agentInstructions',
+  [UPDATES_SECTION]: 'updates',
+  'local-service': 'localService',
+  about: 'about',
+} as const
 
-const SERVER_BUILT_IN = new Set([
-  'general',
-  'onboarding',
-  'storage',
-  'devices',
-  'about',
-  UPDATES_SECTION,
-  PROVIDERS_SECTION,
-  AGENT_INSTRUCTIONS_SECTION,
-  LOCAL_SERVICE_SECTION,
-])
+type BuiltInSection = keyof typeof SECTION_LABELS
 
-export function settingsSections(snapshot: SettingsSnapshot | null): SettingsSectionEntry[] {
-  const declared = (snapshot?.sections ?? [])
-    .filter((section) => !SERVER_BUILT_IN.has(section.id))
+export type SettingsSectionEntry = {
+  id: string
+  title: string
+  problem: string | null
+  icon?: string | null
+} & ({ panel: 'provider'; provider: ProviderId } | { panel: BuiltInSection | 'declared'; provider?: never })
+
+export interface SettingsGroupEntry {
+  id: 'console' | 'connections' | 'providers' | 'plugins' | 'maintenance'
+  heading: string
+  sections: SettingsSectionEntry[]
+  pending?: { error: string | null }
+}
+
+function providerPage(provider: ProviderId): SettingsSectionEntry {
+  return {
+    id: providerSectionId(provider),
+    panel: 'provider',
+    title: PROVIDER_NAMES[provider],
+    provider,
+    problem: null,
+  }
+}
+
+export function settingsGroups(snapshot: SettingsSnapshot | null, error: string | null = null): SettingsGroupEntry[] {
+  const copy = copyOf(settingsSectionsCopy)
+  const page = (id: BuiltInSection): SettingsSectionEntry => ({
+    id,
+    panel: id,
+    title: copy[SECTION_LABELS[id]],
+    problem: null,
+  })
+  const providers = PROVIDER_IDS.filter((id) => providerPreferences(snapshot, id).added).map(providerPage)
+  const plugins = (snapshot?.sections ?? [])
+    .filter(({ id }) => id !== PROVIDERS_SECTION && !Object.hasOwn(SECTION_LABELS, id))
     .map(
       (section): SettingsSectionEntry => ({
         id: section.id,
-        title: localized(section.title),
-        group: PLUGIN_GROUP(),
         panel: 'declared',
+        title: localized(section.title),
         problem: section.problem,
-        icon: section.icon ?? null,
+        icon: section.icon,
       }),
     )
-  const updates = RELEASE_BUILD || Boolean(snapshot?.sections.some((section) => section.id === UPDATES_SECTION))
-  return [...builtIn(updates, snapshot?.canManageLocalService === true), ...declared]
-}
+  const maintenance: SettingsSectionEntry[] = []
+  if (RELEASE_BUILD || snapshot?.sections.some(({ id }) => id === UPDATES_SECTION))
+    maintenance.push(page(UPDATES_SECTION))
+  if (snapshot?.canManageLocalService === true) maintenance.push(page('local-service'))
+  maintenance.push(page('about'))
 
-export interface PendingSettingsGroup {
-  id: string
-  heading: string
-  error: string | null
-}
-
-export function pendingSettingsGroup(
-  snapshot: SettingsSnapshot | null,
-  error: string | null,
-): PendingSettingsGroup | null {
-  if (snapshot) return null
-  return { id: groupId(PLUGIN_GROUP()), heading: PLUGIN_GROUP(), error }
+  const groups: SettingsGroupEntry[] = [
+    { id: 'console', heading: copy.console, sections: [page('onboarding'), page(DEFAULT_SECTION), page('storage')] },
+    { id: 'connections', heading: copy.connections, sections: [page('devices'), page('remote')] },
+    {
+      id: 'providers',
+      heading: copy.agents,
+      sections: [page(PROVIDERS_SECTION), ...providers, page('agent-instructions')],
+    },
+  ]
+  if (!snapshot || plugins.length) {
+    groups.push({ id: 'plugins', heading: copy.plugins, sections: plugins, pending: snapshot ? undefined : { error } })
+  }
+  groups.push({ id: 'maintenance', heading: copy.maintenance, sections: maintenance })
+  return groups
 }
 
 export type SettingsSectionState =
@@ -205,8 +121,9 @@ export function settingsSectionState({
   storageError: string | null
 }): SettingsSectionState {
   if (section === undefined) return { kind: 'missing' }
-  if (section === null || section === PROVIDERS_SECTION) return { kind: 'loading', section: null }
-  const entry = sections.find((candidate) => candidate.id === section) ?? null
+  if (section === null) return { kind: 'loading', section: null }
+  const provider = PROVIDER_IDS.find((id) => providerSectionId(id) === section)
+  const entry = sections.find((candidate) => candidate.id === section) ?? (provider ? providerPage(provider) : null)
   if (!entry && snapshot) return { kind: 'missing' }
   if (entry?.panel === 'storage') {
     if (storageReady) return { kind: 'ready', section: entry }
@@ -227,16 +144,6 @@ export function settingsSectionState({
   return settingsError
     ? { kind: 'failed', section: entry, source: 'settings', error: settingsError }
     : { kind: 'loading', section: entry }
-}
-
-export function groupSettingsSections(sections: SettingsSectionEntry[]): SettingsGroupEntry[] {
-  const groups: SettingsGroupEntry[] = []
-  for (const section of sections) {
-    const group = groups.find((candidate) => candidate.heading === section.group)
-    if (group) group.sections.push(section)
-    else groups.push({ id: groupId(section.group), heading: section.group, sections: [section] })
-  }
-  return groups
 }
 
 const SETTINGS_PATH = /^\/settings(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/

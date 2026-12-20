@@ -63,7 +63,7 @@ describe('填进来的地址和链接', () => {
     expect(originKind('https://example.com')).toBe('https')
     expect(defaultName('https://desk.x.ts.net', null)).toBe('desk')
     expect(defaultName('http://192.168.1.5:9010', null)).toBe('192.168.1.5')
-    expect(defaultName('http://192.168.1.5:9010', 'tim-desktop')).toBe('tim-desktop')
+    expect(defaultName('http://192.168.1.5:9010', 'studio-desktop')).toBe('studio-desktop')
     expect(normalizeCode(' ab-cd ef ')).toBe('ABCDEF')
   })
 })

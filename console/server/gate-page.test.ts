@@ -73,12 +73,13 @@ describe('配对页和需要配对页', () => {
     const pages = renderGatePages()
     const tailnet = lockedPage(pages, 'zh', {
       kind: 'tailnet',
-      url: 'https://tim01.tail8e4d7f.ts.net/',
+      url: 'https://desk1.example.ts.net/',
       audience: 'browser',
       state: 'ok',
       problem: null,
+      peerProblem: null,
     })
-    expect(tailnet).toContain('当前地址 <code>https://tim01.tail8e4d7f.ts.net/</code>')
+    expect(tailnet).toContain('当前地址 <code>https://desk1.example.ts.net/</code>')
     expect(tailnet).toContain('Tailscale · 手机和别的电脑的浏览器用')
     expect(tailnet).not.toContain('127.0.0.1')
     const english = lockedPage(pages, 'en', {
@@ -87,6 +88,7 @@ describe('配对页和需要配对页', () => {
       audience: 'this-computer',
       state: 'ok',
       problem: null,
+      peerProblem: null,
     })
     expect(english).toContain('This computer · Only on this computer')
     const unknown = lockedPage(pages, 'zh', null)

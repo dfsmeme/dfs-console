@@ -5,9 +5,10 @@ import { isDeepStrictEqual } from 'node:util'
 import { copyOf } from '@dfs/contracts'
 import type { IdleReason, UpdateOutcome } from '@dfs/contracts/desktop'
 import type { StoredRelease } from '@dfs/updater/check-record'
-import { type DataVerdict, databaseVersions, dataCompatible, snapshotDatabases } from '@dfs/updater/data'
+import { type DataVerdict, databaseVersions, snapshotDatabases } from '@dfs/updater/data'
 import { verifyFile } from '@dfs/updater/download'
 import { VerifyError } from '@dfs/updater/errors'
+import { rollbackCheck } from '@dfs/updater/upgrade'
 import type { ControlReply } from '../control-socket.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
 import {
@@ -386,7 +387,7 @@ async function afterVerify(deps: SwitchDeps, record: SwitchRecord, problem: stri
   checkedRecord(deps.layout, record)
   deps.log(copy.verifyFailed(problem))
   await stopService(deps)
-  const verdict = dataCompatible(record.databases ?? {}, databaseVersions(deps.layout.dataDir))
+  const verdict = rollbackCheck(deps.layout.dataDir, record.databases ?? {})
   if (verdict.compatible) {
     save(deps, record, 'rolling-back', { reason: problem, verdict })
     return rollBack(deps, record)
@@ -592,7 +593,9 @@ export async function runSwitch(
     }
   }
   await stopService(deps)
-  save(deps, record, 'stopped', { databases: databaseVersions(layout.dataDir) })
+  if (!isDeepStrictEqual(snapshot.databases, databaseVersions(layout.dataDir)))
+    throw new SwitchError(copy.verifyFailed(snapshot.dir))
+  save(deps, record, 'stopped', { databases: snapshot.databases })
   deps.log(copy.stepStopped)
   pointAt(layout, 'previous', fromDir)
   pointAt(layout, 'current', toDir)
@@ -623,7 +626,7 @@ export async function leaveRecovery(deps: SwitchDeps) {
   await prepareRecovery(deps, record)
   await stopService(deps)
   checkRecovery(deps, record, 'original')
-  const verdict = dataCompatible(record.databases ?? {}, databaseVersions(deps.layout.dataDir))
+  const verdict = rollbackCheck(deps.layout.dataDir, record.databases ?? {})
   if (!verdict.compatible) {
     await restoreService(deps, record, true)
     throw new SwitchError(copy.stillIncompatible(verdictText(verdict)))

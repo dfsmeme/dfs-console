@@ -1,3 +1,4 @@
+export const VIEW_LOADING_DELAY_MS = 1_000
 export const VIEW_LOAD_TIMEOUT_MS = 15_000
 export const VIEW_READY_CHECK_MS = 50
 export const VIEW_STALLED_CHECK_MS = 1_000

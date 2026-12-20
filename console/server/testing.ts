@@ -202,6 +202,7 @@ export async function startTestConsole(
   })
   const secrets = new SecretStore(join(data.dir, 'secrets'))
   defineProviderSettings(settings, { secrets, home: options.home ?? data.dir })
+  for (const provider of options.providers ?? []) settings.set(`providers.${provider.id}.enabled`, true)
   const providerConfigs = new ProviderConfigs({
     settings,
     secrets,
@@ -335,6 +336,7 @@ export async function startTestConsole(
             local: 'http://127.0.0.1:9010',
             tailnet: tailnet.state,
             tailscaleAllowed: false,
+            tailscaleFound: false,
             lan: { kind: 'off' },
             direct: { lan: [], tailnet: [] },
           }),

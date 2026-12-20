@@ -46,6 +46,7 @@ import { useGlobalPlugins } from '@/lib/global-plugins'
 import type { Outgoing } from '@/lib/handoff'
 import { lastReplyLead, type MiniRow, miniAnchor, miniRows } from '@/lib/mini-chat'
 import { nextChoice, traitsOf } from '@/lib/model-picker'
+import { askNotifyAfterSend } from '@/lib/notify'
 import { referFiles } from '@/lib/project-files/chat'
 import { projectSendGrant, useCachedProjectList, useDraftAccess, useProjectSendGrant } from '@/lib/projects'
 import { refreshProviders, reloadProviders, useProviders as useProviderStore } from '@/lib/providers'
@@ -438,6 +439,7 @@ export function ConversationPane({
           return false
         }
         upsert(sent.thread)
+        askNotifyAfterSend()
         for (const handoff of handoffs) notifyComposeSent(owner, handoff, sent.thread.id)
         if (taken) await viewContext.sent(taken, sent.thread.id)
         return true
@@ -448,6 +450,7 @@ export function ConversationPane({
         method: 'POST',
         body,
       })
+      askNotifyAfterSend()
       reloadProviders()
       await reviews.settle(thread.id)
       onSettled(thread)
@@ -574,6 +577,7 @@ export function ConversationPane({
           })
           if ('needsInput' in sent) throw new Error(sent.needsInput)
           putThread(sent.thread)
+          askNotifyAfterSend()
           if (taken) await latest.current.viewContext.sent(taken, sent.thread.id)
           return { threadId: sent.thread.id, delivery: sent.delivery }
         }
@@ -588,6 +592,7 @@ export function ConversationPane({
           method: 'POST',
           body,
         })
+        askNotifyAfterSend()
         latest.current.reloadProviders()
         await latest.current.reviews.settle(thread.id)
         latest.current.onSettled(thread)

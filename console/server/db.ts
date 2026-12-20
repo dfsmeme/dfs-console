@@ -1,11 +1,14 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { readUserVersion, regularDatabase } from '@dfs/updater/data'
 import { CONSOLE_SETTINGS } from '../shared/api.ts'
 import {
   type DatabaseOpening,
   type Migration,
+  type MigrationContext,
   migrateInPlace,
+  newerDatabaseMessage,
   prepareDatabase,
   schemaVersionOf,
 } from './db-migrations.ts'
@@ -427,6 +430,17 @@ CREATE TABLE remote_project_receipts (
 );`)
     },
   },
+  {
+    version: 15,
+    name: 'Keep existing agent preferences when switching to opt-in agents (0015)',
+    up: (db, from) => {
+      if (from === 0 && !hadData(db)) return
+      const insert = db.prepare('INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, ?)')
+      for (const id of ['claude', 'codex', 'antigravity', 'pi']) {
+        insert.run(`providers.${id}.enabled`, 'true', Date.now())
+      }
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']
@@ -449,6 +463,11 @@ function connect(path: string) {
 }
 
 export function openDatabase(path: string, migrations: Migration[] = MIGRATIONS): Database {
+  if (path !== ':memory:' && regularDatabase(path)) {
+    const from = readUserVersion(path)
+    const to = schemaVersionOf(migrations)
+    if (from > to) throw new Error(newerDatabaseMessage(from, to))
+  }
   const db = connect(path)
   try {
     migrateInPlace(db, migrations)
@@ -459,9 +478,14 @@ export function openDatabase(path: string, migrations: Migration[] = MIGRATIONS)
   return db
 }
 
-export function prepareDataDir(dataDir: string, migrations: Migration[] = MIGRATIONS): DatabaseOpening {
+export function prepareDataDir(
+  dataDir: string,
+  migrations: Migration[] = MIGRATIONS,
+  context: MigrationContext = {},
+): DatabaseOpening {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   return prepareDatabase({
+    ...context,
     file: join(dataDir, CONSOLE_DB_FILE),
     backupDir: join(dataDir, BACKUP_DIR),
     migrations,

@@ -1,6 +1,20 @@
-import { type Dirent, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import {
+  type Dirent,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
+import { copyOf } from '@dfs/contracts'
+import { databaseCopy } from './copy/database.ts'
 
 const NESTED_DEPTH = 2
 
@@ -13,15 +27,50 @@ export function readUserVersion(file: string, timeout = 5000) {
   }
 }
 
-function databasesIn(dir: string, prefix: string, depth: number, files: string[]) {
-  let entries: Dirent[]
+export function assertIntegrity(db: DatabaseSync, file: string) {
+  const rows = db.prepare('PRAGMA integrity_check(1)').all()
+  if (rows.length !== 1 || rows[0]?.integrity_check !== 'ok') throw new Error(copyOf(databaseCopy).invalid(file))
+}
+
+export function verifiedVersion(file: string) {
+  const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 })
   try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return
+    assertIntegrity(db, file)
+    const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
+    if (version < 0) throw new Error(copyOf(databaseCopy).invalid(file))
+    return version
+  } finally {
+    db.close()
   }
+}
+
+export function regularDatabase(file: string) {
+  const stat = lstatSync(file, { throwIfNoEntry: false })
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    const item = suffix ? lstatSync(file + suffix, { throwIfNoEntry: false }) : stat
+    if (item && (!stat || !item.isFile() || item.nlink !== 1))
+      throw new Error(copyOf(databaseCopy).invalid(file + suffix))
+  }
+  return stat
+}
+
+function entriesIn(dir: string) {
+  const stat = lstatSync(dir, { throwIfNoEntry: false })
+  if (!stat) return []
+  if (!stat.isDirectory()) throw new Error(copyOf(databaseCopy).invalid(dir))
+  return readdirSync(dir, { withFileTypes: true })
+}
+
+function databasesIn(dir: string, prefix: string, depth: number, files: string[]) {
+  const entries: Dirent[] = entriesIn(dir)
   const sorted = entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-  for (const entry of sorted) if (entry.isFile() && entry.name.endsWith('.db')) files.push(`${prefix}${entry.name}`)
+  for (const entry of sorted) {
+    if (/\.db(?:-(?:wal|shm|journal))?$/.test(entry.name)) {
+      const name = entry.name.replace(/-(wal|shm|journal)$/, '')
+      regularDatabase(join(dir, name))
+      if (name === entry.name) files.push(`${prefix}${name}`)
+    }
+  }
   if (depth <= 0) return
   for (const entry of sorted)
     if (entry.isDirectory() && !entry.name.startsWith('.'))
@@ -31,13 +80,13 @@ function databasesIn(dir: string, prefix: string, depth: number, files: string[]
 export function databaseFiles(dataDir: string) {
   const files: string[] = []
   databasesIn(dataDir, '', 0, files)
-  let plugins: string[] = []
-  try {
-    plugins = readdirSync(join(dataDir, 'data'), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()
-  } catch {}
+  const plugins = entriesIn(join(dataDir, 'data'))
+    .filter((entry) => {
+      if (entry.isSymbolicLink()) throw new Error(copyOf(databaseCopy).invalid(entry.name))
+      return entry.isDirectory()
+    })
+    .map((entry) => entry.name)
+    .sort()
   for (const plugin of plugins) databasesIn(join(dataDir, 'data', plugin), `data/${plugin}/`, NESTED_DEPTH, files)
   return files
 }
@@ -97,20 +146,57 @@ function settleCopy(file: string) {
   const db = new DatabaseSync(file)
   try {
     db.exec('PRAGMA journal_mode = DELETE')
+    assertIntegrity(db, file)
     return (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
   } finally {
     db.close()
   }
 }
 
-export async function snapshotDatabases(options: { dataDir: string; target: string; now?: () => number }) {
+export function checkSpace(dir: string, files: string[]) {
+  const bytes = files.reduce(
+    (sum, file) => sum + statSync(file).size + (lstatSync(`${file}-wal`, { throwIfNoEntry: false })?.size ?? 0),
+    0,
+  )
+  const stat = statfsSync(dir)
+  if (stat.bavail * stat.bsize < bytes + 1024 * 1024) throw new Error(copyOf(databaseCopy).space(dir))
+}
+
+export function verifySnapshot(
+  dir: string,
+  expected: Record<string, number>,
+  progress?: (name: string, index: number) => void,
+) {
+  const info = JSON.parse(readFileSync(join(dir, SNAPSHOT_FILE), 'utf8')) as Snapshot
+  const files = databaseFiles(dir)
+  if (files.length !== Object.keys(expected).length || files.length !== Object.keys(info.databases).length)
+    throw new Error(copyOf(databaseCopy).invalid(dir))
+  for (const [index, name] of files.entries()) {
+    progress?.(name, index)
+    if (info.databases[name] !== expected[name] || verifiedVersion(join(dir, name)) !== expected[name])
+      throw new Error(copyOf(databaseCopy).invalid(name))
+  }
+}
+
+export async function snapshotDatabases(options: {
+  dataDir: string
+  target: string
+  now?: () => number
+  progress?: (name: string, done: number, total: number) => void
+}) {
   const { dataDir, target } = options
-  const partial = `${target}.partial`
-  rmSync(partial, { recursive: true, force: true })
+  const files = databaseFiles(dataDir)
+  const partial = `${target}.${randomUUID()}.partial`
+  if (lstatSync(target, { throwIfNoEntry: false })) throw new Error(copyOf(databaseCopy).invalid(target))
+  checkSpace(
+    dataDir,
+    files.map((name) => join(dataDir, name)),
+  )
   mkdirSync(partial, { recursive: true, mode: 0o700 })
   const databases: Record<string, number> = {}
   try {
-    for (const name of databaseFiles(dataDir)) {
+    for (const [index, name] of files.entries()) {
+      options.progress?.(name, index, files.length)
       const copy = join(partial, name)
       mkdirSync(dirname(copy), { recursive: true, mode: 0o700 })
       const source = new DatabaseSync(join(dataDir, name), { readOnly: true, timeout: 10_000 })
@@ -120,9 +206,16 @@ export async function snapshotDatabases(options: { dataDir: string; target: stri
         source.close()
       }
       databases[name] = settleCopy(copy)
+      if (databases[name] < 0 || databases[name] !== readUserVersion(join(dataDir, name)))
+        throw new Error(copyOf(databaseCopy).invalid(name))
     }
     const at = (options.now ?? Date.now)()
-    writeFileSync(join(partial, SNAPSHOT_FILE), `${JSON.stringify({ at, databases }, null, 2)}\n`, { mode: 0o600 })
+    writeFileSync(join(partial, SNAPSHOT_FILE), `${JSON.stringify({ at, databases }, null, 2)}\n`, {
+      mode: 0o600,
+      flush: true,
+    })
+    if (JSON.stringify(databaseFiles(dataDir)) !== JSON.stringify(files))
+      throw new Error(copyOf(databaseCopy).invalid(dataDir))
     renameSync(partial, target)
     return { dir: target, at, databases } satisfies Snapshot
   } catch (error) {

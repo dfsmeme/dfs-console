@@ -4,7 +4,7 @@
 
 ## 进程和数据
 
-- 常驻 Node 服务（`server/`），只监听 127.0.0.1:9010，打开内网直连时改成监听所有网卡（见"内网直连"）；Hono 处理 `/api`，`/projects/<项目>/plugins/<插件>/` 转发给插件，其余交给界面（`server/web.ts`）
+- 常驻 Node 服务（`server/`），默认监听 0.0.0.0:9010，关闭内网直连时只监听本机（见"内网直连"）；Hono 处理 `/api`，`/projects/<项目>/plugins/<插件>/` 转发给插件，其余交给界面（`server/web.ts`）
 - 界面（0111）：默认读 `console/dist/`（`pnpm build` 的产物），不起 Vite、页面不带热更新客户端；`/assets/` 下带哈希的文件 `Cache-Control: public, max-age=31536000, immutable`，`dist/` 根上的别的文件（如 `notify-sw.js`）`no-cache`，其余浏览器打开的页面地址都回 `index.html`（`no-store`），找不到的资源回 404 不回入口页，写请求 405，WebSocket 升级直接断开。开发模式（`DFS_CONSOLE_DEV=1`，旧的 `DFS_CONSOLE_PLUGIN_DEV=1` 等同）才起中间件模式的 Vite，热更新的 WebSocket 挂在一个不监听的 `http.Server` 上，由 `http-server.ts` 校验会话后再交给它；同一个开关让插件也走开发模式（`DFS_PLUGIN_DEV=1`）。不在开发模式而 `dist/index.html` 不在时照旧用 Vite，终端打一行警告说明要 `pnpm build`
 - 界面的版本：`index.html` 内容的 sha256 前 16 位（文件改了按修改时间重新算），给出入口页时写进 `<meta name="dfs-build">`，各插件的接口版本写进 `<meta name="dfs-plugin-api">`（`assets=1;editor=1`）；`/api/events` 每次连上先发一条 `{type: 'build', build, release, api}`（开发模式下 `build` 是 null；`release` 是服务包的 `版本+构建`，不是装好的包时 null；`api` 是工作台和各插件的接口版本）。页面（`lib/build-update.ts`）按接口版本判断兼不兼容：工作台的 `CONSOLE_API_VERSION` 和页面打开时各插件的版本都没变，是兼容，`build` 不一样时在顶部居中弹一条不自动消失的提示"工作台已更新"，按钮"刷新"，点了才重载（单独一个 toast 管理器，不和右下角的提示叠在一起、不挡输入框；同一个版本只提示一次，开发模式下页面没有版本、不提示）；不兼容见"换版后的旧页面"
 - 换版后的旧页面（0193，contracts 的 `page-version.ts`、`write-guard.ts`，ui 的 `lib/page-version.ts`）：
@@ -18,9 +18,10 @@
 - 数据目录锁（0128，`server/data-dir-lock.ts`）：开库、迁移之前，在 `console.owner.sqlite` 持有独立写事务至退出，独占创建 `console.lock/` 目录，在里面原子发布 `owner.json`（启动标识、进程号、端口、程序类型、命令、启动目录和时间）。不要求硬链接。旧启动器按旧判断删除文件、覆盖文件的两条路都不能替换目录。旧单文件锁只读不抢，独立的旧启动器彼此之间无法约束，须先停用或升级，旧命令也可能认不出新锁。默认迁移只移动首次检查已存在的离线旧库。迁移期间同时锁住来源和目标，逐项核对目录、源库文件身份及目标空缺，互斥文件和边文件不搬，缓存不覆盖。首次没有源库即跳过本次搬迁。主程序和源码离线配对开库前都复核目标归属。可以给整个目录起别名，不接受单独链接的数据库或边文件，也不拿遗留边文件新建空库。仍能独立运行的旧版默认入口不遵守源锁，继续使用 XDG 旧目录前须先停用旧版服务、自启项和桌面入口或升级到同一套程序。旧源码的 `pnpm pair` 在控制通道不可用时会直接开库，默认入口还可能迁移活动库，显式指定数据目录也不能防止它绕开目录锁写入。须同步升级或停用旧检出的配对命令。已安装命令只走管理通道，安装、登录和回退均不执行源码配对，服务单元和监督进程显式传入数据目录，不能约束外部旧程序。正常退出删掉本次的记录和锁目录，保留互斥用的 SQLite 文件。异常退出后系统释放写锁。互斥库保留启动时对原始记录、数据目录、锁目录及两个文件身份的联合摘要。只有原始字段与 UUID 全部有效、文件为单链接、摘要一致、原进程已退出且本次取得写锁才可接续。兼容显示所补的默认值不参与接管判断。没有锁目录时也只读检查互斥库。互斥库只用默认回滚日志。打开前先检查 SQLite 文件头里的读写版本，遇到外部 WAL 格式就保留并拒绝，避免只读查询在原目录生成边文件。本进程已持有的互斥库按文件身份复用连接，避免另开文件再关闭时释放 POSIX 写锁。此限制不涉及业务库。互斥库无效、格式不支持或只有边文件时，状态和启动均提示故障文件路径，原件留在原位。遇到活锁报告占用者并以 3 退出，旧残锁、记录无法确认或文件系统不支持时以 4 退出并给出路径和处理步骤。不要在运行期间移动锁或互斥文件。
 - 库的版本和迁移（0133，`server/db-migrations.ts`、`server/db.ts` 的 `MIGRATIONS`）：版本记在 `PRAGMA user_version`；每一步迁移有版本号和名字，只往末尾加，发布过的步骤不改。打开时先只读打开读版本：
   - 比程序认的新（降级）：不建会话、不写库，终端写明"库是第 N 版，这个程序只认到第 M 版，装回新版本"；桌面程序经 IPC 发 `database`，退出码 4
-  - 比程序认的旧、库已经有了：先用 `VACUUM INTO` 拷一份到 `<数据目录>/backups/console-v<旧>-to-v<新>-<时间>.db`（0600），备份不了（如空间不够）就不迁、写明原因；再一步一个事务地迁，每步连同 `user_version` 一起提交；有一步失败就关库、删掉 `-wal`、`-shm`，把备份拷回去，写明第几步、哪一步、错误和备份在哪，同样不开会话；都成了只留最近三份备份，终端打印从第几版迁到第几版和备份的位置
-  - 新装的库直接迁到最新，不备份；读不了的库写明、不动它。0133 以前的库没有版本（第 0 版），第 1 步补齐表和列；第 2 步给 `devices` 加 `notice_version`（0130，列已经在就跳过）
-  - `pnpm pair` 先经本机管理通道问正在跑的工作台要码（见"常驻服务"），没有在跑的工作台时才照同样的规矩自己开库；测试里的 `openDatabase` 只迁不备份
+  - 通过数据目录锁后只读检查版本、文件类型、关键表列和上次登记的库。空白库直接初始化；0133 以前的库可能有数据但没有版本（第 0 版）。工作台各步都在同一写事务内按序执行，保留原始起点供升级步骤判断，失败让 SQLite 回滚，不删日志或覆盖文件。测试和独立调用的单库快照仍用 `VACUUM INTO`，只轮换 `console-v<旧>-to-v<新>-<时间>.db` 最近三份。
+  - 现有库跨程序版本、首次接管或有待迁移的库时由 `migration-start.ts` 组织，快照和中断处理见[桌面数据库保护](../release.md#桌面数据库保护)。常驻和试用包切换中复核并沿用换版记录里的快照。正常启动按现库版本判定，未升级不重复备份、全库校验或起迁移进程。`pnpm pair` 优先走管理通道，离线开库也经目录锁和相同检查。
+  - 插件按 `packages/updater/src/formats.ts` 声明数据目录内的路径和支持版本。工作台借插件原命令只运行目标库迁移（`DFS_PLUGIN_MIGRATE`），不创建项目、登录或打开插件页面。插件在自己的工程维护建表、补列、数据转换；`plugin-server/database` 在取得写事务后重新检查，结构和版本一起提交。素材 v1 和风格 v5 还要识别历史同版本新增的结构，特效 v0 有表时先备份再登记 v1。分镜 v7 的主风格、已读和用过的编号按原版本依次补齐，镜头表 v1。剪辑没有独立 SQLite 库。旧提示词库只读导入。项目插件多个进程共用各自同一份库，延迟启动、清理入口也先串行检查。
+  - 启动时 `migration-progress.json` 原子记录持锁实例、当前库、阶段和已完成/总步骤。Electron 先画原启动窗口再启服务，只跟随本目录当前锁。迁移期间 `migration-listener.js` 在独立线程暂用原端口，沿用局域网设置、直连限制和设备会话，仅读取进度，主线程同步迁移不阻塞它；就绪前让回端口。工作台页面平时从已有事件流接收迁移事件，断线时临时查同源进度，重连问候重置状态。进度不含项目、路径或会话信息。静默安装不主动开窗。
 - 启动时（工作台和 `pnpm pair` 都一样）没给 `DFS_CONSOLE_HOME`、新目录里还没有 `console.db`、旧的 `${XDG_DATA_HOME:-~/.local/share}/dfs-console` 里有，先取得两份目录锁并核对库和目录身份，再移动用户数据，锁和互斥用的文件留在原位；旧的缓存 `${XDG_CACHE_HOME:-~/.cache}/dfs-console/<插件>/` 挪进 `cache/`，新目录里已有的不覆盖；挪了什么打印在终端
 - 添加的工程里只写一个文件：根目录的 `.dfs/project.json`（`{"id": "prj_…", "title": "…", "engine": "hyperframes", "engineDir": "video"}`，标题可以没有；`engine` 和 `engineDir` 是项目的工程，新建时写；已有的项目读不到时在剪辑的"没有项目"那里指定项目目录写一次，见 `specs/editor.md` 的"项目的工程"）。它跟着工程提交进 git（负责人提交，工作台只在新建时跑一次 git），工程克隆到别处、换台机器加进来，项目 ID、标题和会话都还对得上
 
@@ -57,14 +58,19 @@
 - 满足就先读 `tailscale serve status --json`（超时 3.5 秒）：443 的根路径已经指向工作台就不再执行；空着才 `tailscale serve --bg --https=443 http://127.0.0.1:9010`（超时 10 秒）；指向别的服务或是 TCP 转发就不覆盖，写明原因。读本机的 serve 配置，不请求自己的 MagicDNS 地址（本机常常连不上自己）。配置会一直保留，工作台退出不撤
 - `DFS_CONSOLE_TAILSCALE=off` 时一律不碰 tailscale，隔离副本默认用它（`tailscale serve` 会持久改动 tailnet 的配置）。`pnpm pair` 只读状态，远程访问开着且已发布时才打印 tailnet 链接，没发布时地址列表里写原因
 - 执行 tailscale 的部分做成可替换的接口，解析、命令和报错分类用录下来的输出（去掉真实的机器名）做单元测试
-- 不满足或失败时，按情况给出提示：没装；没登录或没运行；没有 MagicDNS 名（`tailscale up` 并打开 MagicDNS）；tailnet 没开 HTTPS 证书（到管理后台打开）；Linux 上没有权限（执行一次 `sudo tailscale set --operator=$USER`）；443 被占；超时；其他失败给出手动执行的命令。改好后在设置页把远程访问关掉再打开就重试，或者重启工作台
+- 不满足或失败时，按情况给出提示：没装；没登录或没运行；没有 MagicDNS 名（`tailscale up` 并打开 MagicDNS）；tailnet 没开 HTTPS 证书（到管理后台打开）；Linux 上没有权限（执行一次 `sudo tailscale set --operator=$USER`）；443 被占（先写明撤销会关掉正在用它的程序的入口，再给命令）；超时；其他失败给出手动执行的命令
+- 开着时自己复查（`server/tailnet.ts`），Tailscale 晚启动、中途断开、登录或装好后不用重启工作台，状态变了才推事件：
+  - 状态变了、网卡上的 100.x 地址变了（每 10 秒读一次网卡，不执行命令）、有人读访问地址时，从头排：5 秒后查，之后间隔翻倍，最慢 5 分钟一次。两次复查至少隔 5 秒。PATH 里找不到 tailscale 时不起进程
+  - 复查先只读。没装、没运行、没有 MagicDNS 名、没开 HTTPS 之后第一次就绪，照启动时的规矩配 serve（443 空着才配）。配失败的下次复查再试。已经配好后转发被撤掉，或 443 被别的服务占过，只写明，不自己配回去，要在设置页关掉再打开
+- 关掉时 Tailscale 没运行、读不出转发配置或撤销失败，就算没撤掉：设置页的 Tailscale 一行写"有问题"、转发还没确认撤掉和原因，照上面的间隔复查，能撤时撤掉再写"关着"。撤之前都先读，443 的根路径仍指向这台工作台才撤，指向别的服务的不动、算撤完，读不出来的不动、接着等。Tailscale 重新连上到撤掉之间仍能打开，平常十几秒以内
+  - 记号在库的 `preferences` 表 `tailnetServe`：`published` 配好过，`removing`、`checking` 等着撤（后一种不确定配没配过，没装 tailscale 就当没有）。关掉的同时写下，重启后接着撤；期间又打开就按打开算。`DFS_CONSOLE_TAILSCALE=off` 时只写明，不撤
 
 ## 访问地址（0140）
 
 这台工作台从哪些地址能连上，设置页、配对新设备、"需要配对"页和终端用同一份（`server/reachability.ts` 的 `reachability()`，接口 `GET /api/reachability`，变了推 `reachability` 事件）。
 
-- 每条（`ConsoleAddress`）：种类（本机 `local`、Tailscale HTTPS `tailnet`、Tailscale 直连 `tailnet-direct`、内网直连 `lan`）、地址本身（不带配对码；还不知道时为空）、给谁用（只在这台电脑、浏览器、只给桌面客户端）、状态（能用、关着、配置中、有问题）、不能用时的原因和修法
-- 本机总能用。Tailscale HTTPS 跟着远程访问的状态（见"Tailscale"）：关着写怎么打开（环境变量关的写去掉 `DFS_CONSOLE_TAILSCALE=off`），出问题照搬"Tailscale"一节的提示。Tailscale 直连和内网直连来自网卡（`directOrigins`，见"内网直连"），内网直连关着时也列出来、状态是关着；没有内网地址时写明。tailnet 名和这台机器在 tailnet 里的名字从 Tailscale 地址的主机名拆出来，只用来显示
+- 每条（`ConsoleAddress`）：种类（本机 `local`、Tailscale HTTPS `tailnet`、Tailscale 直连 `tailnet-direct`、内网直连 `lan`）、地址本身（不带配对码；还不知道时为空）、给谁用（只在这台电脑、浏览器、只给桌面客户端）、状态（能用、关着、配置中、有问题）、不能用时的原因和修法、不能用来互连的原因（`peerProblem`，为空就是能用，规则见 `specs/remote.md` 的“这台的地址”）
+- 本机总能用。Tailscale HTTPS 跟着远程访问的状态（见"Tailscale"）：关着写怎么打开（环境变量关的写去掉 `DFS_CONSOLE_TAILSCALE=off`），出问题照搬"Tailscale"一节的提示。Tailscale 直连和内网直连来自网卡（`directOrigins`，见"内网直连"），内网直连关着时也列出来、状态是关着；没有内网地址时写明。每 10 秒检查网卡，局域网或 Tailscale 地址变了就推送，只有 Tailscale 地址变了才触发远程访问复查。tailnet 名和这台机器在 tailnet 里的名字从 Tailscale 地址的主机名拆出来，只用来显示
 - 终端打印（`formatReachability`）每行：种类、地址、能用写给谁用，不能用写原因
 - 桌面程序拉起的服务不打印，照样配好远程访问
 
@@ -213,6 +219,7 @@
 - 藏起来满 10 分钟卸掉，插件的空闲停止照旧。插件停了或出错、`project` 指的工程不在列表里了，藏着的那份立刻卸掉
 - 没载入出来的不留（iframe 载完 1 秒还是空的、15 秒没等到内容、载到的是一段报错文字）：离开时就卸掉，离开以后才失败的当时卸掉，再打开重新载入一次，不自己反复重试。视图里自己报的接口失败不算，照样留着，再显示时重取
 - 换了 `project`，或地址带的 `view` 和离开时的不同，重新挂，不用留着的
+- 藏着的整页和会话各自保持自己显示时的宽度（整页按项目栏收起算，会话按项目栏现在的收放算，`ShellFrame` 的 `--page-width`、`--workspace-width`），再显示时不重排
 - 藏着时 `visibility: hidden`、`inert`、`aria-hidden`，收到 `visibility-changed` 的 `visible: false`：停下播放和轮询，列表有变化只记着，再显示时重取。别的机器的素材再显示时先不列，问到那台机器还给看以后才列，开着的详情也一样，问到不给看了就不再出现。藏着的视图不改地址，它的打开视图、交给助手的请求不受理
 
 ### 留着的会话（0034）
@@ -262,11 +269,17 @@
 
 - 前台：标签页可见（`visibilityState`）且有焦点（`document.hasFocus()`，焦点在视图的 iframe 里也算）；不满足就是后台。看着一个会话：可见的标签页正显示它（`/t/<会话>`）
 - 标签页标题（0189）：一直是 `web/index.html` 里写的"DFS Console"，代码不改 `document.title`（`tab-title.test.ts` 查）；会话名、等待回应、做完未看只在页面里和系统通知里写。桌面程序的窗口标题跟着网页标题
-- 系统通知：设置"基础"里"通知"一块的开关"助手等待回应或完成时发系统通知"，默认关；和主题一样每台设备各自记（localStorage `dfs-notify`），不是设置。打开时才 `Notification.requestPermission()`，允许了才注册 service worker、记下开；没允许写"没有允许通知：…"，被拒写明在地址栏左侧网站信息里把"通知"改为允许；记着开、权限后来没了，开关显示关、写明原因。不能用时开关灰着并写原因：不是安全上下文（tailnet 的 https、localhost 行，局域网 IP 的 http 不行），或没有 `Notification`、service worker（iPhone 的 Safari 没装成主屏应用时）
+- 系统通知：设置"基础"里"当前客户端"一组的开关"助手等待回应或完成时发系统通知"，默认开；和主题一样各端自己记，不是设置。localStorage `dfs-notify`：`on`、`off` 是负责人选的，`default` 是没选过（按开算）。第一次打开页面时没有记录就定下来：已经注册过通知的 service worker 说明旧版本里开过又关掉（旧版本关掉时删记录），记 `off`，否则记 `default`
+- 权限和开关分开：开关只显示负责人要不要发，权限不够时开关照样开着、下面写原因。还没问过（`default`）写"尚未生效：需要在浏览器里允许通知"，旁边按钮"允许通知"；只在点这个按钮或打开开关时 `Notification.requestPermission()`，别的时候不问。被拒写明在网站信息里把"通知"改为允许，不再问。上一条没能显示（发送出错，或桌面程序里 5 秒没等到系统确认）写"上一条通知未能显示：…"，下一条显示了就去掉。不能用时开关灰着、显示关并写原因：不是安全上下文（tailnet 的 https、localhost 行，局域网 IP 的 http 不行），或没有 `Notification`、service worker（iPhone 的 Safari 没装成主屏应用时）
 - 发什么：会话变成等待回应（`waiting`）、做完一轮（`running` 变回 `idle`，子会话不算）时各一条；标题是会话名（缩短，`shortTitle`），正文一句：提问取第一个问题的头一句，批准写"等待批准：运行 <命令>"（去掉 `bash -lc` 外壳）、"修改 N 个文件"、"使用 <工具>"，做完取最后一条回复的头一句（`GET /api/threads/:id/last-reply`，和小会话展开条同一个 `firstSentence`，`shared/first-sentence.ts`），没有写"这一轮已完成"；最长 120 字。`tag` 是 `thread:<会话>`、`renotify`，同一个会话新的替换旧的
 - 什么时候发：开关开着、权限是允许，并且没有一个工作台标签页在前台、也没有可见的标签页正看着这个会话。同一个浏览器几个标签页只由一个发：用 Web Locks 抢 `dfs-console-notifier`，拿到的标签页是发送者，一直拿着到关掉；发之前经 `BroadcastChannel`（`dfs-console-presence`）问一遍各标签页在不在前台、看着哪个会话，等 250ms 收齐再定
-- 经 service worker 发（`registration.showNotification`，安卓 Chrome 只认这个）：`web/public/notify-sw.js`，作用域 `/notify-sw/`（没有页面在这个作用域里，它不接管任何页面和请求，不和插件的 service worker 冲突）；只处理 `notificationclick`：关掉通知，在同源的工作台标签页（顶层窗口，插件、接口地址除外）里挑正显示这个会话的、否则最近用过的，聚焦它并 `postMessage` `{type: 'dfs-open-thread', threadId}`，页面换到 `/t/<会话>`；一个都没有就新开 `/t/<会话>`
-- 标签页关掉以后收不到（要推送服务器，不做）
+- 浏览器里（含 Chrome 的独立窗口）经 service worker 发（`registration.showNotification`，安卓 Chrome 只认这个）：`web/public/notify-sw.js`，作用域 `/notify-sw/`（没有页面在这个作用域里，它不接管任何页面和请求，不和插件的 service worker 冲突）；只处理 `notificationclick`：关掉通知，在同源的工作台标签页（顶层窗口，插件、接口地址除外）里挑正显示这个会话的、否则最近用过的，聚焦它并 `postMessage` `{type: 'dfs-open-thread', threadId}`，页面换到 `/t/<会话>`；一个都没有就新开 `/t/<会话>`
+- 桌面程序里（User-Agent 带 `Electron/`）从页面发（`new Notification`）：Electron 不支持 service worker 的通知，`showNotification` 照样成功但什么都不弹。不给 `tag`，自己关掉同一个会话的上一条：Electron 拿 `tag` 当通知的标识，被替换的那条关闭时会连新的一条的点击一起去掉。点了调 `dfsWindow.show()` 叫出窗口（藏在托盘里时 `window.focus()` 叫不出来；没有这个桥的旧外壳退回 `window.focus()`），页面换到 `/t/<会话>`
+- 桌面程序里 `Notification.permission` 一直是允许，不代表操作系统允许。Linux 和 Windows 的系统不问，行为照旧
+- macOS 的询问（`desktop/src/notify-permission.ts`）：Electron 没有请求通知权限的接口，但第一次建立通知呈现器时会调系统的 `requestAuthorization`，`Notification.isSupported()` 就会建立它，不用发通知。每次运行只请求一次，系统已经有答复时什么也不弹。因此别处不要调 `isSupported()`、`getHistory()` 等主进程的通知接口，否则询问会提前。升级 Electron 时核对 `notification_presenter_mac.mm` 还是这样；不是了就退回发第一条通知时才问
+- 什么时候问：preload 只在 macOS 上露出 `dfsWindow.askNotify(byHand)` 和 `dfsWindow.openNotifySettings()`，别的平台、旧外壳没有，页面就不调。对话栏发消息成功后（含视图代发的），开关开着就调 `askNotify(false)`；主进程看窗口有没有焦点、这台问过没有（数据目录 `desktop/notify-asked.json`，主窗口和连接窗口共用），没有焦点不算问过。打开开关时调 `askNotify(true)`，不看这两样
+- macOS 的授权状态读不到：Electron 不提供，系统存在私有文件里、别的应用去读会另弹一次询问，所以不显示，也不加原生模块。设置里这一项在 macOS 的桌面程序里说明写"只对此桌面程序生效，能否弹出由 macOS 的通知设置决定"，开关旁有按钮"打开系统通知设置"，打开 `x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=<应用标识>`。被拒后发通知显示不出来，照上面写"上一条通知未能显示"
+- 标签页关掉、桌面程序退出以后收不到（要推送服务器，不做）；桌面程序关窗口只是藏起来，照样收得到
 
 ### 全部项目
 
@@ -286,8 +299,8 @@
 - 排序：打开过的按最近打开在前，没打开过的按目录名倒序（编号大的在前）
 - 列表里每项带问题：目录不在了、`project.json` 里的 ID 对不上时写明，这一项打不开、能移除；挪了地方的从新位置重新添加
 - 打开、转发、会话都按 ID 找库里记的目录（同上检查），不在列表里的 ID 一律 404
-- 标题：新建时填的标题写在 `.dfs/project.json` 的 `title`，只从这里读，不读 `console.json`。列表每项带上它（没写、不是字符串、读不出、超过 100 字是空的；多行合成一行）。有标题、又不是默认的"编号 短名"时，它是工程在界面上的名字（术语表）：项目栏顶上、项目切换菜单、手机的顶栏、浏览器标签页的标题、空会话的占位（"在 <标题> 中新建会话"）、整页插件路径一条里的工程名、全部项目表格的名字一列都写标题，目录名作次要信息：选单和全部项目的表格里用小字写在标题后面（表格里一行放不下就折到标题下面；目录一列藏了时不写，下面一行的目录里有），别处悬停写"标题 · 目录名"；没有标题或是默认的时照旧写目录名（`shared/project-title.ts` 的 `projectLabel`、`projectHint`，工作台的页面和 `/host/projects` 共用）。工程的图标照旧按目录名取字
-- 项目的图标（`lib/project-badge.ts`）：名字以三位编号开头的写编号，别的写名字的头两个字；项目列表里有两个写出来一样的（编号相同、头两个字相同），各自换成编号的后两位加编号后面名字的头一个字母（`001_deck` 写 `01D`），没编号的是头一个字加最后一段的头一个字母（`scratch-a` 写 `SA`）。颜色是六种项目色（`--badge-1…6`）之一，整个项目列表一起分（`projectBadges`）：按项目 ID 的先后，每个先看名字散列到的那种，被前面的占了就往后找用得最少的，列表里不超过六个时颜色都不一样，多了每种最多差一个；先加进来的不因为后加的变色。所有地方都按同一份项目列表算，在哪里显示都一样；不在列表里的按名字散列
+- 标题：新建时填的标题写在 `.dfs/project.json` 的 `title`，只从这里读，不读 `console.json`。列表每项带上它（没写、不是字符串、读不出、超过 100 字是空的；多行合成一行）。有标题、又与目录名不同（忽略大小写、空白、下划线和短横线的区别）时，它是工程在界面上的名字（术语表）：项目栏顶上、项目切换菜单、手机的顶栏、浏览器标签页的标题、空会话的占位（"在 <标题> 中新建会话"）、整页插件路径一条里的工程名、全部项目表格的名字一列都写标题，目录名作次要信息：选单和全部项目的表格里用小字写在标题后面（表格里一行放不下就折到标题下面；目录一列藏了时不写，下面一行的目录里有），别处悬停写"标题 · 目录名"；没有标题或与目录名相同时照旧写目录名（`shared/project-title.ts` 的 `projectLabel`、`projectHint`，工作台的页面和 `/host/projects` 共用）。工程的图标照旧按目录名取字
+- 项目的图标（`lib/project-badge.ts`）：用目录名的头两个字，重名的徽标用首段和末段的首字（`scratch-a` 写 `SA`）；旁边的项目名保留完整的标题或目录名。颜色是六种项目色（`--badge-1…6`）之一，整个项目列表一起分（`projectBadges`）：按项目 ID 的先后，每个先看名字散列到的那种，被前面的占了就往后找用得最少的，列表里不超过六个时颜色都不一样，多了每种最多差一个；先加进来的不因为后加的变色。所有地方都按同一份项目列表算，在哪里显示都一样；不在列表里的按名字散列
 
 ### 添加
 
@@ -311,18 +324,17 @@
 ### 新建
 
 - 新建时选引擎（自用版 Remotion 和 HyperFrames；发布版只有 HyperFrames，打包变量关掉 Remotion：接口不收 `remotion`、上次的引擎是 Remotion 时当没有，页面上只有一张卡片、直接选上，0128），工作台用引擎官方的命令建好一份工程、装好依赖（`decisions/0050`），不用自己的模板；建在项目目录下的 `video/`（`NEW_ENGINE_DIR`；不叫 `remotion`，npm 不让包名和依赖同名）
-- `GET /api/projects/new`：放在哪、下一个编号、问题（放在哪不能用，同设置的检查，页面给"前往设置"；有问题时新建不了）、上次新建用的引擎（`lastEngine`，没建成过是 `null`）
+- `GET /api/projects/new`：放在哪、问题（放在哪不能用，同设置的检查，页面给"前往设置"，点了收起弹框、到设置的"存储"，按着修饰键在新标签页打开时弹框不动；有问题时新建不了）、上次新建用的引擎（`lastEngine`，没建成过是 `null`）
   - 上次新建用的引擎（0099）：存在表 `preferences` 的 `newProjectEngine`（同新会话的默认选择，不是设置、不进设置页），新建成功提交后记下；失败、重试没建成的不记
-  - 下一个编号：放在哪的目录里、项目列表里，目录名以三位数字加 `_` 开头的取最大的加一，没有就是 `001`
-- `POST /api/projects/new`（编号、短名、可选的标题、引擎 `remotion` 或 `hyperframes`，必填）：编号三位数字、短名只用小写字母数字下划线，标题一行、最长 100；`<放在哪>/<编号>_<短名>` 已存在（或正在建）、放在哪有问题时不建，回 `{ok: false, error, cleanup: null, step: null, retry: null}`。请求等建完才回（一两分钟），每进一步在 `/api/events` 推 `creation`（目录名、引擎、步骤、命令输出的最后一行）：
+- `POST /api/projects/new`（短名、可选的标题、引擎 `remotion` 或 `hyperframes`，必填）：页面附上预览的根目录 `dir`，新建和重试都核对它与当前设置一致；短名只用小写字母数字下划线，标题一行、最长 100；`<放在哪>/<短名>` 已存在（或正在建）、放在哪有问题时不建，回 `{ok: false, error, cleanup: null, step: null, retry: null}`。请求等建完才回（一两分钟），每进一步在 `/api/events` 推 `creation`（目录名、引擎、步骤、命令输出的最后一行）：
   1. `files`：建目录（不建上级），写 `.dfs/project.json`（新的项目 ID，填了标题才有 `title`，`engine` 和 `engineDir: "video"`）、`AGENTS.md`、`CLAUDE.md`（一行 `@AGENTS.md`）、`.gitignore`（`node_modules/`、`.DS_Store`、`.env`；HyperFrames 再加 `.hyperframes/`，是 `hyperframes snapshot`、`check` 在工程里写的状态和截图，剪辑截帧、检查时会写）。`AGENTS.md` 只写项目事实（`project-creation.ts` 的 `projectAgentsText`）：标题（没填写目录名）、这是一条视频的项目；视频工程用哪种引擎、在 `video/`、是官方命令建的；HyperFrames 再写 GSAP 装在工程里、页面里引哪个文件，并写一句 `video/AGENTS.md`、`video/CLAUDE.md` 里的预览、截帧、render、publish 命令不用、截帧出片发布照工作台说明（0146）；Remotion 不写截帧命令（截帧用剪辑的 `grab_frames`，0123）；分镜在分镜插件里，用它的工具读写；预览、出片在剪辑里，用剪辑的工具。不写做片子的规矩，不提 skill。HyperFrames 脚手架跑完后，若生成了 `video/AGENTS.md`、`video/CLAUDE.md`，在两者开头各加一句同样的工作台覆盖说明（幂等，保留原正文；已有项目不迁移，0146）
   2. `git`：`git init -b main`。git 用负责人自己的配置，只去掉继承的 `GIT_DIR` 这类指向别的仓库的变量和助手子进程也去掉的那些
   3. `engine`：在项目目录里跑官方命令（`server/engine-scaffold.ts`），版本锁定：Remotion 是 `npx --yes create-video@4.0.537 --yes --blank video`（它自己用 npm 装好依赖，`remotion` 装的是当时最新的版本），装完版本不是剪辑用的就在 `video/` 里跑官方的 `npx --no-install remotion upgrade --version 4.0.537 --skip-skills`（npm 精确版本装回 `remotion`、`@remotion/*`；不动它的 skills），版本是 contracts 的 `REMOTION_VERSION`，剪辑的 `package.json` 跟着它（剪辑有测试核对）；HyperFrames 是 `npx --yes hyperframes@0.10.6 init video --non-interactive --skip-skills`（和剪辑带的运行时同一版本；不装它的 skills，`research/vendor-terms.md`）。先删掉上次没建完的 `video/`。环境同 git，再去掉 `npm_` 开头的变量和 `INIT_CWD`（工作台由 pnpm 起，不去掉时 create-video 会改用 pnpm），加 `NO_COLOR`；HyperFrames 带上关掉上报、查新版本、自动装新版的四个变量。命令 5 分钟没完就停掉整个进程组。跑完查 `video/node_modules/remotion/package.json`（Remotion，版本要是 `REMOTION_VERSION`）或 `video/index.html`（HyperFrames）在不在。最后把工程的画幅改成分镜表默认的（contracts 的 `DEFAULT_FRAME_SIZE`，1080×1920，0099），只用引擎自己的写法、只动尺寸（`engine-scaffold.ts` 的 `frameHyperframes`、`frameRemotion`）：HyperFrames 改 `index.html` 里根合成的 `data-width`、`data-height`（官方文档定合成尺寸的写法），页面的 viewport 和 `html, body` 的宽高跟着改；Remotion 改 `src/` 里唯一一个 `<Composition>` 的 `width`、`height`。找不到这几处（官方模板变了）时写明哪个文件里缺什么，能重试；别的照官方命令建出来的不动
   4. `gsap`（只有 HyperFrames）：官方模板从 jsDelivr 引 GSAP，剪辑的预览不连外网、引了也加载不了：在 `video/` 里 `npm install --save-exact gsap@<模板引的版本>`，再把 `index.html` 里那个地址换成 `node_modules/gsap/dist/gsap.min.js`（`hyperframes render` 也认）
   5. `commit`：`git add -A`、提交一次，说明 `chore: 新建项目 (<标题或目录名>)`；按"添加"加进列表，回 `{ok: true, id, name}`，页面换到这个项目的新会话（`/new/<项目>`，工作面板不先开窗口）
 - 失败回 `{ok: false, error, cleanup, step, retry}`：`error` 第一行是原因（没装 git、没找到 npx/npm 写先装好；命令输出里有 `ENOTFOUND`、`ETIMEDOUT` 这类写"无法连接 npm，请检查网络后重试"；超时写几分钟），换行后是命令输出的最后 40 行（`@dfs/contracts` 的 `withDetail`）。目录建不了写"未留下文件"；写项目文件失败写明留下了半个目录和 `rm -rf` 命令；git、建工程、装 GSAP、提交失败时 `retry` 是目录名，`cleanup` 写明留下了半个目录、修好原因后点"重试"、不要了怎么删；加不进列表写明在"添加项目"里加。工作台不替负责人删
-- `POST /api/projects/new/retry`（`name`：目录名）：只认放在哪下面、有 `.dfs/project.json` 记着引擎、还没提交过、不在列表里、不在建的目录，从第 2 步接着建（引擎从项目文件读），回的和新建一样
-- 页面：标题"新建项目"，下面一行是要建的目录"<放在哪>/<编号>_<短名>"（短名或编号不合法时写"<放在哪>/"）；表单竖着排、每项带标签：短名（必填，带 *；边输边查，不是小写字母、数字、下划线时输入框红边、下面红字写规则、"新建"不能点，规则后面给一键"改为 <转成小写和下划线的写法>"）、编号（默认下一个，不是三位数字时同样标红）、标题（选填）、引擎（必填，带 *，两张单选卡片，只写名字，默认选上次新建用的那种，从没建过时不选，下面写"新建后不能更换"）；没有风格、画幅（在分镜里定，工程照分镜表默认的画幅建）。底下是"取消"和主按钮"新建"，在输入框里按 Enter 也是新建，没选引擎不能点；建的时候表单灰掉、按钮转圈写"正在新建"，表单下面列这个引擎的几步（做完的打勾、正在做的转圈并在下面一行用等宽小字写命令输出的最后一行、没到的空心圆，`lib/creation.ts`），"取消"不能点；建好直接进项目；失败时写原因（详情里是命令输出）和怎么收拾，填的内容还在；能重试时失败的那步标红叉，主按钮换成"重试"、"取消"换成"关闭"
+- `POST /api/projects/new/retry`（`name`：目录名）：只认放在哪下面、失败标记（可重试的失败才写入 `.dfs/creation-failed`，重试前取走）与目录及项目 ID 相符、有 `.dfs/project.json` 记着引擎、还没提交过、不在列表里、不在建的目录，从第 2 步接着建（引擎从项目文件读），回的和新建一样
+- 页面：标题"新建项目"，下面一行是要建的目录"<放在哪>/<短名>"（短名不合法时写"<放在哪>/"）；表单竖着排、每项带标签：短名（必填，带 *；边输边查，不是小写字母、数字、下划线时输入框红边、下面红字写规则、"新建"不能点，规则后面给一键"改为 <转成小写和下划线的写法>"）、标题（选填）、引擎（必填，带 *，两张单选卡片，只写名字，默认选上次新建用的那种，从没建过时不选，下面写"新建后不能更换"）；没有风格、画幅（在分镜里定，工程照分镜表默认的画幅建）。底下是"取消"和主按钮"新建"，在输入框里按 Enter 也是新建，没选引擎不能点；建的时候表单灰掉、按钮转圈写"正在新建"，表单下面列这个引擎的几步（做完的打勾、正在做的转圈并在下面一行用等宽小字写命令输出的最后一行、没到的空心圆，`lib/creation.ts`），"取消"不能点；建好直接进项目；失败时写原因（详情里是命令输出）和怎么收拾，填的内容还在；能重试时失败的那步标红叉，主按钮换成"重试"、"取消"换成"关闭"
 
 ### 移除
 
@@ -378,7 +390,7 @@
   - 验：地址在这一段下面的 GET、HEAD、OPTIONS 不看会话只看标记，每次都回库查设备：标记认得、没过期、是发给这个项目这个插件的、设备没撤销、会话没过期（最近使用在 Cookie 的期限内）。有一条不对就 401，不转发，带着会话也一样。通过了去掉 Cookie、`Authorization` 和标记的请求头再转，插件没运行是 503；不算使用，不延长插件的闲置
   - 路径按原样比：有 `.`、`..`、反斜杠、整条地址、编码绕写的都不算隔离框，照常要会话；别的方法也是
   - 正在发的响应按设备记下，撤销时断开；按响应断，不按连接（远程的几台设备可能共用代理的连接）
-- 插件用工作台的接口（`/host/`，路径在 `packages/contracts` 的 `host.ts`）：在会话检查之前处理，只认正在运行（或正在启动）的插件实例的令牌（请求头 `x-dfs-plugin-token`），不对就 401。有 `GET /host/projects`（项目列表归工作台代管；每项是项目 ID、目录名 `name`、界面上用的标题 `title`（照"项目列表"的"标题"，没有或是默认的"编号 短名"时是 `null`，插件写工程名时用 `title`，是 `null` 时用 `name`）和项目目录的绝对路径 `dir`（全局插件往项目里拷文件用））、`GET /host/stages`（各插件清单声明的环节，见上）、`POST /host/created`（建成声明，见下）、`POST /host/cards`（插件卡片，见下）、`GET /host/threads/<会话>`（`{id, projectId, title, parentId, state, worktree}`，`state` 是助手在不在做：`running`、`waiting`（等负责人批准、回答）、`idle`；`worktree` 是会话在爬坡工作树里时那个目录的绝对路径，不在时 `null`；插件写会话的标题、做来源的链接、看交出去的事停没停用、按会话找工作目录（剪辑截帧）用；跟着项目的插件只能查自己工程的会话，别的 403，没有的 404）、`POST /host/hand-offs`（0124：插件的工具在某个会话下开子会话交卡片，`{threadId, title, text, stoppedNote?, audience?}`，同视图的 `ui/delegate`，挂在 `threadId` 下面，回 `{threadId, title, link}`；跟着项目的插件只能给自己工程的会话开，别的 403，会话不存在 404，卡片写错 400，开不出来（层数满了这类）409）和下面的插件之间的调用
+- 插件用工作台的接口（`/host/`，路径在 `packages/contracts` 的 `host.ts`）：在会话检查之前处理，只认正在运行（或正在启动）的插件实例的令牌（请求头 `x-dfs-plugin-token`），不对就 401。有 `GET /host/projects`（项目列表归工作台代管；每项是项目 ID、目录名 `name`、界面上用的标题 `title`（照"项目列表"的"标题"，没有或与目录名相同时是 `null`，插件写工程名时用 `title`，是 `null` 时用 `name`）和项目目录的绝对路径 `dir`（全局插件往项目里拷文件用））、`GET /host/stages`（各插件清单声明的环节，见上）、`POST /host/created`（建成声明，见下）、`POST /host/cards`（插件卡片，见下）、`GET /host/threads/<会话>`（`{id, projectId, title, parentId, state, worktree}`，`state` 是助手在不在做：`running`、`waiting`（等负责人批准、回答）、`idle`；`worktree` 是会话在爬坡工作树里时那个目录的绝对路径，不在时 `null`；插件写会话的标题、做来源的链接、看交出去的事停没停用、按会话找工作目录（剪辑截帧）用；跟着项目的插件只能查自己工程的会话，别的 403，没有的 404）、`POST /host/hand-offs`（0124：插件的工具在某个会话下开子会话交卡片，`{threadId, title, text, stoppedNote?, audience?}`，同视图的 `ui/delegate`，挂在 `threadId` 下面，回 `{threadId, title, link}`；跟着项目的插件只能给自己工程的会话开，别的 403，会话不存在 404，卡片写错 400，开不出来（层数满了这类）409）和下面的插件之间的调用
 - 建成声明（0056，contracts 的 `console-links.ts`）：插件说明助手在某个会话里刚建了东西、该开哪种窗口定位到它，工作台照它推 `created`（见"工作面板"），不认识具体插件，只认两个来源：
   - 工具的返回：`tools/call` 的结果 `_meta` 里写 `dfs/created`（`createdMeta`），值是 `ViewLinkTarget` 的列表（1 到 8 个；窗口 ID、可选的窗口键 `key`、定位参数 `params`）。工作台在转发助手的工具请求时（`/agent/mcp/<插件>`，见"截帧"）边转边读插件的响应（JSON 或事件流，32 MiB 以内；出错的状态、`isError` 的结果、写错的声明不算），会话和这一轮按工具令牌和那时正在进行的一轮定，不在一轮里的不推（`plugins/created.ts`）。返回原样交给助手
   - 不是工具建的（如助手用命令建了一份视频工程）：插件自己发现后 `POST /host/created`（`{targets}`，同上），只给跟着项目的插件（全局插件 400）。工作台把它交给这个项目里正在进行一轮、或一轮结束不到 10 秒的会话（`Conversations.creatorOf`），有几个时取最近跑过命令、改过文件的那个，回 `{threadId}`；没有这样的会话回 `{threadId: null}`、不推
@@ -395,7 +407,7 @@
 - 插件手上的活（0185，contracts 的 `work.ts`）：清单可选的 `work`（相对插件前缀的路径，五个插件都是 `api/work`）。工作台 `PluginHost.work()` 对声明了它、状态是在跑的实例 `GET <前缀><work>`（带插件令牌，5 秒超时），回 `PluginWork`：`kinds` 是 `upload`、`render`、`trial`、`transcribe`、`engine`、`model`、`write` 里正在有的；没回、回错、格式不对的算"有插件没回话"。插件用 `@dfs/plugin-server/work` 的 `WorkTracker`：`begin(kind)` 返回结束函数、`run(kind, fn)`、`add(source)` 登记现算的来源；`writes(path)` 中间件让非 GET 请求在处理时算 `write`（问活的请求本身不算）。素材：最近 10 分钟有块到达的上传（`Uploads.receivedWithin`）、转写和模型下载（`Transcriber.busy`）、导入和存储写入（`gate.tasks`）；剪辑：正在出片（`RenderManager.rendering`）、装依赖（`installsRunning`）；风格：效果试跑和样片（`EffectService.trying`）；分镜、镜头表只有写请求
 - 插件没起来或中途退出：视图的位置（工作面板里是这个标签，整页是内容）放空状态（照 `specs/ui.md` 的"空状态"）写"<插件>异常停止"和原因，原因以插件名开头，不写退出码（退出码 0 写"<插件>意外退出，可能被其他程序关闭"，别的退出码写"<插件>出错退出，原因见日志"，被信号结束写"<插件>被系统结束，可能是内存不足或被其他程序关闭"；启动时就退出的写"<插件>启动时…"），主按钮"重启<插件>"；原因下面是"详情"（`specs/ui.md`），原因带的原始报错和日志的最后几行都在里面；退出码或信号由工作台记成日志的一行（"进程已退出，退出码 N"），日志行首 12 小时制的时间（如 Vite 的"9:10:25 am"）记成 24 小时制；再次打开项目（全局插件是再次打开它的页面）也会重新启动
 - 整页的插件闲置停了：再打开时直接显示"正在启动"，不先闪"已停止"；正停在这一页上时（如电脑睡醒）自己重新启动，页面不在前台时等回到前台；启动请求没成才显示"已停止"和启动按钮（`lib/page-opening.ts`）
-- 视图载入中：视图首次画出内容以前 iframe 透明，盖着内容区底色，0.3 秒后写"正在打开<插件>…"（`specs/ui.md` 的载入中）；插件正在启动时写"正在启动<插件>…"，启动完接着载入时不闪断。每 50 毫秒看一次视图有没有内容，有了立刻收掉，之后每半秒看一次；视图自己重新载入、或画出过内容又整页变空时重新算（`lib/view-ready.ts`）
+- 视图载入中：视图首次画出内容以前 iframe 透明，盖着内容区底色，1 秒后写"正在打开<插件>…"（`specs/ui.md` 的载入中）；插件正在启动时写"正在启动<插件>…"，启动完接着载入时不闪断。每 50 毫秒看一次视图有没有内容，有了立刻收掉，之后每半秒看一次；视图自己重新载入、或画出过内容又整页变空时重新算（`lib/view-ready.ts`）
 - 插件在运行、视图却没加载出来（本机网络抖一下、视图的脚本没取到）：iframe 挂上 15 秒后视图还是空白（页面里没有文字，也没有图片、SVG、画布、视频；取不到页面（如浏览器的错误页）也算），内容区盖上和上面一样居中的错误态，写"<插件>读取失败"和"等待 15 秒仍为空白"，主按钮"重新载入"（只重新载入这个视图的 iframe，不重启插件）；之后视图出了内容就收掉
 - 视图的归属：工作面板里的视图地址带 `?owner=<项目的归属>`（`packages/contracts` 的 `PLUGIN_OWNER_QUERY`，见"留着的会话"），整页的视图不带。插件按它记自己的东西（剪辑的直接修改，见 `specs/editor.md`）；工作台据此把视图发来的请求交给这个项目正显示的会话（见"视图发来的消息"）
 - 视图和工作台之间用 postMessage 通信，消息格式在 `packages/contracts`（命名照 MCP Apps），只收同源、来自自己 iframe 的。工作台发给视图（开着几个视图时每个各发各的）：载入时、主题切换时和布局切换时发 `ui/notifications/host-context-changed`，`params.theme` 是 `light` 或 `dark`，`params.layout`（视图布局）是 `desktop` 或 `mobile`（工作台自己是手机布局（< 768px）时是 `mobile`），`params.safeAreaInsets`（安全区，`{top, right, bottom, left}`，像素，照 MCP Apps）是视图四边被工作台的东西盖住多高，现在只有小会话盖住底边（见"小会话"），别的边和没有小会话时是 0，变了就重发。视图照它给滚动区留底、把自己浮在那条边上的东西挪到上方（剪辑整页让出这一截，分镜见 `specs/storyboard.md`）；会话里的插件卡片不带这一项。视图按 `layout` 定组件尺寸，不按自己 iframe 的宽度（iframe 窄不等于是手机）；没收到时按 `desktop`，单独打开（不在工作台里）时按自己的窗口宽度；视图已经开着、又被打开并带了参数时发 `ui/notifications/view-params`（见"工作面板"的"定位参数"）；工作面板里的和整页的视图载入时和显示状态变了时发 `ui/notifications/visibility-changed`（见"工作面板"的"视图显示没显示"）；整页的视图报了页面操作后，负责人点了路径一条上的哪个按钮发 `ui/notifications/page-action`（`{id}`）。整页的视图发 `ui/notifications/page-actions`（`{actions}`，不带 `id`、不用回）报这一页的操作按钮：最多 4 个，每个有 `id`、`label`、`icon`（工作台认的图标名，如 `upload`、`folder-input`、`plus`）、`primary`（主按钮）、`busy`（图标换成转圈）、`dot`（右上角的提示点：`info`、`success`、`warning`、`error`）、`note`（只给读屏的补充）；变了整份重发，发 `[]` 是不放；iframe 重新载入、视图卸下时工作台清掉。"从库选用"那一层里的视图也收这两条，还能发 `ui/notifications/request-teardown`（不带 `params`）请工作台关掉那一层，别处不理。按钮在工作台的页面里，点的那一下的用户激活同源的 iframe 也有，视图收到后能直接开选文件的框。工作面板里的视图不收 `page-actions`，按钮在自己的顶栏里。视图发给工作台：`ui/message`、`ui/compose`、`ui/update-model-context`、`ui/delegate`（都是带 `id` 的请求，工作台回 `{id, result}` 或 `{id, error}`），见"指着改"
@@ -882,9 +894,9 @@ Codex 的状态库缺了、换了版本（`state_N`）或坏了时，app-server 
 
 ## 内网直连（0129）
 
-给同一个家里网络或 tailnet 里的桌面客户端直接连，不经 `tailscale serve`。设置 `console.lanDirect`（在"地址和设备"），默认关。
+给同一个家里网络或 tailnet 里的桌面客户端直接连，不经 `tailscale serve`。设置 `console.lanDirect`（在"地址和设备"），默认开。新装或升级时没有存值就用默认值，显式开关都保留，恢复默认时删除存值。隔离联调（0212）仍强制关闭。只用本机或 Tailscale HTTPS 时可以关闭。电脑互连只在对方用这台的 100.x 地址连时需要它，局域网地址开着也不能互连。
 
-- 监听（`server/listener.ts` 的 `ConsoleListener`）：关着时监听 127.0.0.1，开着时 0.0.0.0，同一个 `http.Server` 关掉再换地址监听，连着切换时排队、以最后一次为准。换不过去（如端口被别的程序在那张网卡上占着）就退回 127.0.0.1，说明里写原因；启动时 127.0.0.1 也被占就照旧退出
+- 监听（`server/listener.ts` 的 `ConsoleListener`）：关着时监听 127.0.0.1，开着时 0.0.0.0，同一个 `http.Server` 关掉再换地址监听，连着切换时排队、以最后一次为准。启动或切换时监听所有网卡失败（如另一网卡的端口被占）就退回 127.0.0.1，保留开关选择，地址标出问题和重试办法。此时关掉开关，地址改为关着。启动时 127.0.0.1 也被占就退出
 - 只收这些地址来的连接（contracts 的 `directAddressKind`，IPv4 映射的 IPv6 先还原）：本机（127.0.0.0/8、::1）、内网（10/8、172.16/12、192.168/16、169.254/16、fe80::/10）、tailnet（100.64.0.0/10、fd7a:115c:a1e0::/48）；别的连接一建立就断开，不回任何内容
 - 不是本机来的请求：给助手的 `/agent/`、给插件的 `/host/` 一律 403；UA 里没有客户端标记的（浏览器）接口回 403 JSON、页面回"只给桌面客户端用"页（403，和"需要配对"页同一套样子：两种办法，用桌面客户端，或在浏览器里用 Tailscale 的地址；底下写明明文 HTTP 的问题）、别的 403 纯文本，WebSocket 升级也 403。这个标记只用来提醒走错了路，挡人的照旧是配对和会话：带了标记的请求和本机来的一样要会话
 - 访问地址里列出这些地址（`directOrigins`：IPv4、去掉 docker、veth、网桥这些虚拟网卡；内网的放在"内网直连"一组，tailnet 的 100.x 放在"Tailscale"一组、标明只给桌面客户端），配对新设备的链接也用这些地址；不带界面启动时终端也打印
@@ -903,7 +915,7 @@ Codex 的状态库缺了、换了版本（`state_N`）或坏了时，app-server 
 - 不替用户装，只给官网的链接；"重新检查"再跑一次
 - 看过没有存在表 `preferences` 的 `onboardingSeen`（`POST /api/onboarding/seen` 记下时间，只记第一次）
 - 第一次打开（没看过）时，在使用须知之后（见"使用须知"）弹窗"欢迎使用工作台"（`onboarding-dialog.tsx`）：一句总结（"必需的都装好了"或"还缺 N 项：…"）、每项一行（状态图标、名字、找到的版本或"未找到"、可选的标"可选"，缺的下面写做什么用、怎么办和链接）、新建工程的目录一行（"前往设置"）；底下"重新检查"和"开始使用"，关掉就记看过
-- 设置页"上手检查"分区（工作台组，基础后面）随时能看：一句总结，一块面板"工作台要用的程序"（标题条右边"重新检查"）逐项同弹窗，一块面板"项目"写新建工程的目录
+- 设置页"上手检查"分区（工作台组，排第一）随时能看：一句总结，一块面板"工作台要用的程序"（标题条右边"重新检查"）逐项同弹窗，一块面板"项目"写新建工程的目录
 
 ## 使用须知（0130）
 
@@ -915,14 +927,14 @@ Codex 的状态库缺了、换了版本（`state_N`）或坏了时，app-server 
 
 ## 关于（0130）
 
-设置页工作台组最后一个分区（`settings/about-settings.tsx`），不等设置读到：
+设置页维护组最后一个分区（`settings/about-settings.tsx`），不等设置读到：
 
 - 版本（`desktop/package.json` 的版本，打包时写进第三方列表）、构建（自用版或发布版）
 - 隐私：什么都不收集、不上报；联网只为这几件，各写地址：助手和模型的请求（各家命令行用用户自己的账号直连）；Codex 用 ChatGPT 登录（授权页、换令牌、续期、撤销都在 auth.openai.com，Codex 拿令牌连 api.openai.com，见"Codex 的登录"）；查新版本（downloads.claude.ai、releases.openai.com、registry.npmjs.org；发布版的桌面程序再从 github.com 上自己的发布页读签名的版本清单、自动更新也从那里下载，见"桌面程序"）；下载引擎（npx 从 registry.npmjs.org 拉 HyperFrames、GSAP，自用版还有 Remotion；Chrome Headless Shell 由引擎自己下：HyperFrames 从 storage.googleapis.com，Remotion 从 remotion.media）；下载模型（github.com/k2-fsa/sherpa-onnx 的发布页）。发布版不提 Remotion，`build:release` 查 `remotion.media` 没进包
 - 使用须知的要点
 - 许可：仓库根目录 `LICENSE`（MIT）全文，构建时打进界面
 - 第三方许可：GSAP（风格插件的效果预览随程序带着，按 GSAP 标准许可、不算进 MIT、保留版权声明）、SenseVoice-Small（带 Remotion 的构建加 Remotion）单独写条件和链接（照 `research/vendor-terms.md` 的"公开发布"）；下面是随程序带的包（名字、版本、许可，名字链到主页），能按名字或许可筛；带 Electron 时加一句 Chromium 等组件的许可在安装目录的 `LICENSES.chromium.html`
-- 宽的时候铺开：分区不受 48rem 的限制，内容区够宽（容器 72rem 以上）时版本、隐私、须知一栏，许可一栏；包的列表按宽度排 1 到 4 列
+- 宽的时候铺开：分区最宽 98rem，内容区够宽（容器 72rem 以上）时版本、隐私、须知一栏，许可一栏；包的列表按宽度排 1 到 4 列
 
 第三方列表 `third-party.json`（`scripts/third-party.ts`）放在界面的打包目录里，页面直接读 `/third-party.json`：
 
@@ -950,7 +962,7 @@ Codex 的状态库缺了、换了版本（`state_N`）或坏了时，app-server 
 - 本机管理通道（`server/control-socket.ts`）：工作台拿到数据目录锁、开始监听后，在 `<数据目录>/run/console.sock` 开一个 Unix 套接字（目录 0700、套接字 0600，起之前删掉上次留下的；路径超过 100 字节时放到 `$XDG_RUNTIME_DIR/dfs-console-<数据目录的哈希>.sock`），退出时删掉。Windows 上（0198）是命名管道 `\\.\pipe\dfs-console-<数据目录转小写后的哈希>`（管道的默认权限只让本用户和管理员能写），另在 `<数据目录>/run/control-token` 写一个随机令牌（每次起换一个，退出时删掉）；每个请求带 `x-dfs-control-token`，对不上回 403、不做事，读不到令牌文件的当没在跑。只收 `POST /ping`、`POST /pair`（写一条新配对码，回和终端一样格式的地址列表加链接），常驻服务再收 `addresses`（只回地址列表，不写配对码）、`idle`（在跑的活，0195 的 `IdleCheck`）、`stop-begin`/`stop-end`（`stop --wait` 用的维护锁，原因 `stop`，页面写"主机要停了"）、`shutdown`（回了话就照 SIGTERM 的流程退出，退出码 0）和换版用的几个（见下面"常驻主机换版"）。不经 HTTP 端口、不看会话：能连上这个套接字的就是这台机器上的同一个用户
 - `dfs-console pair`、`pnpm pair`：先问管理通道；连不上（没有套接字、拒绝连接）时，源码命令 `pnpm pair` 先取得与服务相同的目录锁，再问一次管理通道。确认离线后才按同一套迁移流程开库、写码，关库之后再释放锁（`dfs-console pair` 写明工作台没在跑、不开库）；锁里的进程还活着却问不通，写明并让重启，不另开库
 - `dfs-console`（`server/service/cli.ts`，0197）：start、stop、restart、status、open、pair、update、install、uninstall。两种模式用同一个用户级单元：普通模式单元在、不启用，常驻模式启用；`install` 只多一步 `systemctl enable`（从解开的服务包运行时先装：拷版本、写 `install.json` 和单元；`--port` 改端口时重写单元），`uninstall` 只 `disable`，不停在跑的、不删文件。没装过时 `start` 先装、不启用；装着的版本和这份不同时不装，让用 `update` 或 `install`
-- 设置页"本机服务"（0201，`server/local-service.ts`、`settings/local-service-settings.tsx`）：已鉴权的 `GET /api/settings` 按这次请求的 `onHost` 和实际的 `localService` 返回 `canManageLocalService`，不存入设置或随事件广播。旧连接窗口即使通过回环地址访问也视作远端。旧连接分区拦截直接的本机服务管理请求，普通请求和事件连接都带上基线也识别的转发头（`Forwarded: for=unknown`）。`/api/local-service` 的四个接口（`GET` 状态，`POST stop`（`mode` 是 `check`、`wait`、`now`）、`cancel`、`autostart`）都先看 `onHost`（同"自动安装"的本机判断；经事件流转的请求带着原连接的地址和头），不是本机回 403，没有管理能力回 404。页面只在能力为真时查询状态并在工作台组"更新"后面加这一节。直达链接等设置读完，字段缺失或为假时显示没有该节，读取失败显示错误。状态：版本、平台、登录后自启（`LoginItem`：桌面包见下文的登录自启，Linux 独立服务包用单元的 `is-enabled`、`enable`、`disable`，和 `dfs-console install`、`uninstall` 是同一件事）、现在拦停的活（`BLOCKING_REASONS`）、在等的活。停止：`check` 空闲就停，不空闲只回在跑的；`wait` 上维护锁（原因 `stop`），每 5 秒查一次，没有拦停的活、也没有别的写请求在进行时停，`cancel` 放锁不停；`now` 立刻停，日志写明打断了哪些；正在换版、核验时回 409。停是经 `shutdown()` 正常退出（退出码 0，单元不重起）。这几个接口不受维护锁的 503 拦（要能取消）。跨电脑传输也算上传。等着停时允许已有条目继续查重、收片、暂停和取消，不允许新开批次或添加条目，换版时仍拦截写入。页面停了以后盖一层"本机服务已停止"和按平台怎么再打开；等着的时候每 2 秒问一次，问不通就当已停
+- 设置页"本机服务"（0201，`server/local-service.ts`、`settings/local-service-settings.tsx`）：已鉴权的 `GET /api/settings` 按这次请求的 `onHost` 和实际的 `localService` 返回 `canManageLocalService`，不存入设置或随事件广播。旧连接窗口即使通过回环地址访问也视作远端。旧连接分区拦截直接的本机服务管理请求，普通请求和事件连接都带上基线也识别的转发头（`Forwarded: for=unknown`）。`/api/local-service` 的四个接口（`GET` 状态，`POST stop`（`mode` 是 `check`、`wait`、`now`）、`cancel`、`autostart`）都先看 `onHost`（同"自动安装"的本机判断；经事件流转的请求带着原连接的地址和头），不是本机回 403，没有管理能力回 404。页面只在能力为真时查询状态并在维护组"更新"后面加这一节。直达链接等设置读完，字段缺失或为假时显示没有该节，读取失败显示错误。状态：版本、平台、登录后自启（`LoginItem`：桌面包见下文的登录自启，Linux 独立服务包用单元的 `is-enabled`、`enable`、`disable`，和 `dfs-console install`、`uninstall` 是同一件事）、现在拦停的活（`BLOCKING_REASONS`）、在等的活。停止：`check` 空闲就停，不空闲只回在跑的；`wait` 上维护锁（原因 `stop`），每 5 秒查一次，没有拦停的活、也没有别的写请求在进行时停，`cancel` 放锁不停；`now` 立刻停，日志写明打断了哪些；正在换版、核验时回 409。停是经 `shutdown()` 正常退出（退出码 0，单元不重起）。这几个接口不受维护锁的 503 拦（要能取消）。跨电脑传输也算上传。等着停时允许已有条目继续查重、收片、暂停和取消，不允许新开批次或添加条目，换版时仍拦截写入。页面停了以后盖一层"本机服务已停止"和按平台怎么再打开；等着的时候每 2 秒问一次，问不通就当已停
   - "这份安装的"工作台：数据目录锁里的进程就是单元的 `MainPID`。锁被别的进程占着（桌面版、开发用的服务、别的安装）时 start、stop 都只写明是谁
   - start：已在跑就只打印地址；端口被别的进程占着（先试着在 127.0.0.1 上监听）就写明占用的程序（`ss -ltnp`），不起；`reset-failed` 后 `systemctl start`，等锁里的进程是单元的 `MainPID` 且管理通道回话，再打印地址（管理通道 `addresses`）
   - stop：经管理通道 `instance-stop` 按进程、启动标识和本次命令的随机标识建立停止操作。先拦截新工作，再检查进行中的写入和手动换版的那套条件（`BLOCKING_REASONS`：会话、爬坡、上传、出片、效果试跑、转写、下载引擎或模型、搬素材存储、插件的活、插件没回话）判断；有就列出、退出码 2；`--wait` 每 5 秒复查，Ctrl-C 取消本次命令，连接中断或超过一分钟没有续期就放锁，过期结果不触发停止；`--force` 写明打断了哪些。服务在同一次操作里确认停机，命令等进程没了、单元不再 active；退出码 0，`Restart=on-failure` 不会拉起。管理通道问不通时只有 `--force` 才按进程停，而且先核对 `/proc/<pid>` 的程序路径加参数等于锁里的命令行、启动时间在锁的 `startedAt` 之前 10 分钟内，对不上不动
@@ -988,7 +1000,7 @@ Codex 的状态库缺了、换了版本（`state_N`）或坏了时，app-server 
   4. 停服务、等进程退出，记下每个库的版本，记 `stopped`
   5. `previous` 指向旧版、`current` 指向新版，记 `switched`，起服务。新版起来时读到 `switched` 且是自己，就带着维护锁起（页面写"在核验新版"）
   6. 两分钟内核验（`POST /health`）：版本对、单元没挂、五个插件起得来（跟着项目的用第一个项目，没有项目时跳过）、每个库能打开、`/pair` 回 200。过了记 `verified`，再次核对记录和指针后记 `done`，清理更早的版本（只留 `previous` 一份）和下载的包，放开写入
-  7. 没过：停新版，比对库：原有库都在、前后版本可读且没比换之前新，新增库可读且版本为 0，就换回旧版（记 `rolling-back`，`current` 指回，核实原服务、版本、健康和页面，收到页面应答后再次核对管理器和同一持锁实例，才记完成并删掉新版目录。归属改变就保留事务、候选和备份），否则进恢复模式（记 `recovery`）。从不拿快照盖库
+  7. 没过：停新版，比对库：原有库都在、完整且版本没变，新增库确为空白第 0 版，就换回旧版（记 `rolling-back`，`current` 指回，核实原服务、版本、健康和页面，收到页面应答后再次核对管理器和同一持锁实例，才记完成并删掉新版目录。归属改变就保留事务、候选和备份），否则进恢复模式（记 `recovery`）。从不拿快照盖库
 - 半路停下：监督进程启动清理时保留未结事务中的原版本、候选和此前的上一版，读不清记录时先不清理。开机或服务再起时 `--boot` 读记录。发起换版和接续核验的命令固定到发起者自己的安装版本，不能因为当前指针变化转交给另一版的启动器。检测到目录被占用或归属不明时，启动钩子不切换指针。切换前中断就将指针恢复原位，委托独立进程核对原服务健康、页面和归属，成功后才结束事务并报告未换版，重启受理后失败仍可接续；`switched` 另起独立进程接着核验；`verified` 收尾；`rolling-back` 换回。同一时间只有一个版本开库（数据目录锁）
   - 新建换版事务从 `prepared` 起记录 `resumeProtocol: 1`，表示发起命令遵守同一套准入和登记规则。只在安装的当前目录与发起版本相符时开始。每次推进前核对原记录，核验期间事务或步骤改变就停下，不替另一条命令写完成或清理候选。已完成的旧记录继续用作历史记录。因忙或等待写请求超时而取消换版时，保留上次完成记录及其原协议，不能让旧版的回退或未安装结果失去就绪未核实的提醒。对已被早期程序转记的结果，若版本与本次不符、结果早于本次开始或没有切换时间却记了回退，也提示单独核实。
   - 接续前检查步骤所需的记录，包括开始和更新时间、原指针、备份路径、停服时的库版本和切换时间。回退或恢复还要有相应的失败原因和兼容判断。`switched` 和 `verified` 时，`current`、`previous` 必须分别指向本次候选和原版在 `versions/` 下的真实目录，原版和候选各自的 `version.json` 需与相应版本及构建相符，平台、架构和类别须一致。复用已有候选和新解包用相同判据。即使由候选自身重新进入，也须与原版目录独立核对，缺少原版依据就停止接续。候选服务受检还须从该目标目录运行。取换版锁和推进步骤时都复核，手动、自动和启动钩子共用收尾检查。`verified` 沿用已通过的核验，不重做健康检查。缺少依据或目标错位就保留现场，不记已安装、不解维护、不清理。
@@ -1033,7 +1045,7 @@ Electron 外壳（`desktop/`）只管窗口、托盘、单实例、接入本机�
 - 启动服务。外壳调用同一份 `service.js desktop start`。需要新开服务时，命令用包内 Electron 当 Node 跑 `console/dist-<版本>/server.js`，启动独立进程并等待管理通道确认身份。AppImage 从映像重新进入。无 FUSE、用解压模式运行时，把服务的解压目录放在数据目录下的 `run/appimage/`，避免命令退出时清理掉服务仍要读的程序文件。环境变量加 `DFS_CONSOLE_DESKTOP=1`（服务读到后删掉，不传给插件和助手）；PATH 先读登录 shell 的（`$SHELL -ilc`，5 秒超时，前后加标记取出），再接上自己的，去重：从桌面、Dock 打开的程序拿不到用户在 shell 配置里加的路径。Windows 不读登录 shell：开始菜单打开的程序本来就带系统和用户的 `Path`；上手检查前改用 PowerShell 读注册表里系统和用户的 `Path`，接在自己的后面
 - 服务这一侧（`server/desktop.ts`、`server/node-runtime.ts`）：带 `ELECTRON_RUN_AS_NODE` 启动时记下自己的可执行文件，清单命令是 `node` 的插件用它跑（同样带 `ELECTRON_RUN_AS_NODE=1`），别的子进程（助手、git、npm）不带这个变量。窗口接入时收到语言、本机地址和会话数，之后双向传递忙闲查询和更新操作。配对单独使用管理通道 `/pair`。窗口断开时清除旧的桌面更新状态。
 - 窗口配对：`ready` 后用窗口的会话请求 `/api/session`，401 就经本机管理通道要一条配对码，窗口打开 `/pair#token=<码>`，照普通配对换会话（设备名"桌面程序"）；Cookie 存在 Electron 的数据目录（`<数据目录>/desktop/`），之后直接打开
-- 窗口：关掉只是藏起来，服务和正在进行的轮次不停；同源的新窗口照开，别的地址只有 http、https、mailto 交给系统浏览器，`file:` 这类（文件拖到页面外）只拦下、什么都不开（`external.ts`）；隔离上下文、开沙箱、不开 Node 集成；preload（`host-preload.ts`）只露出 `dfsDesktop.pathForFile`（Electron 的 `webUtils.getPathForFile`，拿拖进来的文件在本机的路径，0143）、`dfsDesktop.openConnections` 和主框架里的 `dfsUploads`（和客户端同一个桥，`client/upload-api.ts`），不给别的；从它打开的同源新窗口换成只露出路径的 `host-path-preload.ts`，上传走网页。主机窗口里的上传（会话、素材库页）都由主进程按本机文件送（`host-uploads.ts`：连接 ID `host`，队列在 `desktop/host-uploads/`，令牌取默认会话里的会话 Cookie，只认这个窗口主框架、工作台来源发的 IPC，同源插件页面经 `window.top` 调的也算），续传、先算哈希、去重和客户端一样；退出时两个窗口没传完的一起写进确认框，下次启动外壳自动恢复两边的队列，无须打开连接列表或远端页面；有没传完的，夜里的自动更新照"在上传"推迟；服务还没好时显示"工作台正在启动…"
+- 窗口：关掉只是藏起来，服务和正在进行的轮次不停；同源的新窗口照开，别的地址只有 http、https、mailto 交给系统浏览器，`file:` 这类（文件拖到页面外）只拦下、什么都不开（`external.ts`）；隔离上下文、开沙箱、不开 Node 集成；preload（`host-preload.ts`）只露出 `dfsDesktop.pathForFile`（Electron 的 `webUtils.getPathForFile`，拿拖进来的文件在本机的路径，0143）、`dfsDesktop.openConnections` 和主框架里的 `dfsUploads`（和客户端同一个桥，`client/upload-api.ts`）、`dfsWindow.show`（叫出自己的窗口，要有用户操作，主进程只认这个窗口同源主框架，`show-window.ts`，0102），不给别的；从它打开的同源新窗口换成只露出路径的 `host-path-preload.ts`，上传走网页。主机窗口里的上传（会话、素材库页）都由主进程按本机文件送（`host-uploads.ts`：连接 ID `host`，队列在 `desktop/host-uploads/`，令牌取默认会话里的会话 Cookie，只认这个窗口主框架、工作台来源发的 IPC，同源插件页面经 `window.top` 调的也算），续传、先算哈希、去重和客户端一样；退出时两个窗口没传完的一起写进确认框，下次启动外壳自动恢复两边的队列，无须打开连接列表或远端页面；有没传完的，夜里的自动更新照"在上传"推迟；服务还没好时显示"工作台正在启动…"
 - 托盘可打开本机和已配对的工作台、看会话和上传状态、管理更新和退出。若退出会打断任务，先提示。只请求停止这个窗口启动的同一进程，接入前就在运行的服务照常运行。更新桌面程序前单独检查忙闲并停止它管理的服务。
 - 单实例。Electron 的数据目录在 `<数据目录>/desktop/`，单实例锁跟着目录走。再次打开把原窗口提到前面。`dfs-console --quit` 只请求退出外壳，空闲时一起停止由它启动的服务，有活时保留服务。需要完全停止时用 `dfs-console stop` 或本机服务设置。
 - 服务生命周期独立于窗口。本机主窗口的设置页收到 `stopped: true` 后通知外壳。外壳在断开时显示“本机服务已停止”和本平台的重开方法（Linux 可再次打开桌面程序或运行 `dfs-console start`），“马上停”还列出打断的活。这个结果只供当前页显示一次，换页、断开或重新接入就清除。没有收到明确回执时（包括等待中失联）仍提示已断开，用户再次打开时可启动。外壳观察数据目录锁只为接回同一安装已经就绪的服务，不会在显式停止后再次启动它。服务输出写到 `logs/console.log`，外壳写到 `logs/desktop.log`。
@@ -1056,11 +1068,11 @@ Electron 外壳（`desktop/`）只管窗口、托盘、单实例、接入本机�
   - 退出时装（`update-runner.ts`）：档位是 `auto`、包下好了、不用确认、不是上次换回过的版本（`skip`）时，桌面程序从托盘或系统退出时，停完服务后再核对一次包，AppImage 换包、Windows 起上面的 PowerShell（不带 `--force-run`），都不重新打开；会不会在退出时装由桌面程序算好放在 `state.onQuit`，菜单、弹窗和页面都照它写"退出时安装"还是"重启后更新"。Windows 收到窗口的 `session-end`（注销、关机）时不装；下次打开时有下好、不用确认的包，先开一个小窗"正在更新到 vX…"，核对包后照"重启并更新"装，装完打开新版；包不对就照常打开
   - 凌晨维护（0185，`maintenance.ts`，设置存在 `update-settings.json` 的 `maintenance: {enabled, startHour}`，记录存在 `<数据目录>/desktop/maintenance.json`）：只有主机、有三档（AppImage、Windows 安装版）时有，`state.maintenance` 才不是 null；mac、deb、无界面服务、自用版没有。默认关、开始 03:00、时长 2 小时（`MAINTENANCE_HOURS`），按主机本地时间，跨午夜的算到前一天开始的那段，结束那一刻不算。档位不是 `auto` 时 `available` 是 false，开着也不做。时段里每 10 分钟看一次（打开、改时间时马上看一次）：有要退出时装的包（同 `state.onQuit`，不在核验中）才往下，问工作台空不空（IPC `idle-query`/`idle`，15 秒没回算"工作台没回话"）→ 核对包的 sha256 → 再问一次 → 记下这次（`attempt`：时间、从哪版到哪版）→ 照"重启并更新"装（不弹窗；装不上就重新起服务，算包核对不过）。任何一步不过记下原因（`lastBlock`、`lastBlockAt`）和这一晚，等下个 10 分钟；时段过了还没装成，这一晚算顺延（`deferredNights` 加一；程序没开着，下次读到时也算）。下次打开装的结果（`onOutcome`）：核验通过且是这一次的版本，写"上次维护"（`last`）、顺延清零；换回了记原因"新版本启动失败，已换回"。任何一次装成（含退出时装）顺延清零；时段里没有要装的新版也清零。顺延满 3 晚（`MAINTENANCE_NOTICE_NIGHTS`）托盘多一项"凌晨维护已顺延 N 晚：<原因>"，点了打开设置页的"更新"
   - 主机空着（0185，工作台 `server/idle.ts` 的 `IdleCheck`，桌面程序起的和常驻服务有）：不空的原因按顺序列出：`turn`（有会话在跑、等批准或排着队，子会话也算）、`climb`（有爬坡在跑）、插件报的活（见"插件手上的活"）、`render` 也算剪辑插件数据目录里还有 `renders/active.json` 的（插件停了、出片进程还在或没收尾）、`storage`（在搬素材存储）、`write`（工作台正在处理配对设备的写请求，经插件转发的上传块也算）、`unsaved`（开着的页面有没保存的编辑：经主事件流的 WebSocket 发 `unsaved-query`，页面照 0193 问自己和每个插件框架，经同一条连接回 `{type:"unsaved", id, unsaved}`；5 秒没回的算有，已经断开的页面不算）、`plugin`（有插件没回话）、`activity`（最近 30 分钟有人操作：任何已配对设备的写请求，或页面报的键盘、鼠标、触摸、滚轮——网页 `useActivityPing` 对主页面和点进去的插件页面监听，每分钟最多 `POST /api/activity` 一次；只开着没人动的页面不算）。工作台刚起来时没有操作记录
-  - 留着旧程序、核验、换回（`update-install.ts`）：装之前在 `<数据目录>/desktop/update-install.json` 记下从哪版到哪版、旧程序在哪、各个库（数据目录下的 `*.db` 和 `data/<插件>/*.db`）的 `user_version`（只读打开，读不了记 -1）。下次启动的是新版本：2 分钟内要等到服务就绪、`/api/health` 回 200（库打开、迁移完都在就绪之前；窗口还没配对上时回 401，每秒再问一次），过了就删掉旧程序、记"已从 vX 更新到 vY"。服务退出、库打不开、健康检查不过或超时算没过。照装之前记的看库（`dataCompatible`）：每个都还在、读得出、版本不比记的大，记里没有的库是第 0 版，算兼容；有库版本变大、记里有的库不见了、读不出（坏了、被占着；装之前就读不出的也算）算不兼容。兼容时先停服务再读一遍（免得停之前迁移刚做完），还兼容就把旧程序换回来（AppImage 把 `.previous` 改回原名；Windows 起 PowerShell 等新程序退出、换回目录）、打开旧程序，旧程序弹窗"vX 没装上，已回到 vY"和原因，这一版不再自动装（手动还能装）；不兼容就不换回、不动库，弹窗"vX 启动失败，没有换回旧程序"，下面写原因（数据已经是新版的格式、哪个库不见了或读不出）、备份目录和日志；旧程序留着、记进 `leftovers`，下一次哪版核验过时一起删掉，所以最多多留一份。启动的还是旧版本（Windows 安装包没装成）：弹窗"vX 没装上"和安装包的退出码，这一版不再自动装。设置页（主机）、旧连接窗口的"本机更新"把这次的结果写在顶上（`state.outcome`），换了版本就清掉
+  - 留着旧程序、核验、换回（`update-install.ts`）：装之前在 `<数据目录>/desktop/update-install.json` 记下从哪版到哪版、旧程序在哪、各个库（含风格目录中的特效库，范围见[数据库保护](../release.md#桌面数据库保护)）的 `user_version`（取自核验过的快照，无法核实就不换）。下次启动的是新版本：2 分钟内要等到服务就绪、`/api/health` 回 200（库打开、迁移完都在就绪之前；窗口还没配对上时回 401，每秒再问一次），过了就删掉旧程序、记"已从 vX 更新到 vY"。服务退出、库打不开、健康检查不过或超时算没过。照装之前记的看库（`dataCompatible`）：每个都还在、完整且版本没变，记里没有的库是空白第 0 版，算兼容；有库版本变大、记里有的库不见了、读不出（坏了、被占着；装之前就读不出的也算）算不兼容。兼容时先停服务再读一遍（免得停之前迁移刚做完），还兼容就把旧程序换回来（AppImage 把 `.previous` 改回原名；Windows 起 PowerShell 等新程序退出、换回目录）、打开旧程序，旧程序弹窗"vX 没装上，已回到 vY"和原因，这一版不再自动装（手动还能装）；不兼容就不换回、不动库，弹窗"vX 启动失败，没有换回旧程序"，下面写原因（数据已经是新版的格式、哪个库不见了或读不出）、备份目录和日志；旧程序留着、记进 `leftovers`，下一次哪版核验过时一起删掉，所以最多多留一份。启动的还是旧版本（Windows 安装包没装成）：弹窗"vX 没装上"和安装包的退出码，这一版不再自动装。设置页（主机）、旧连接窗口的"本机更新"把这次的结果写在顶上（`state.outcome`），换了版本就清掉
   - mac 和 deb：只写明有新版本、发布说明和"去下载"（发布页）；mac 加一段第一次打开怎么点"仍要打开"（contracts 的 `MAC_FIRST_OPEN_NOTE`）
   - 托盘：有新版本时多一项（"正在下载新版本 vX（N%）"、`auto` 下好后"新版本 vX：退出时安装…"、"新版本 vX：重启并更新…"、"新版本 vX 要你确认…"、"新版本 vX：去下载…"、没下好时"新版本 vX 没下载好…"），点了弹窗写版本号、发布说明（系统弹窗不认 Markdown：去掉标记和 HTML，列表换成"•"，链接写成"文字（地址）"），按钮"重启并更新"或"去下载"和"以后再说"；提示里加一行
 - 服务这一侧（`server/updates.ts`）：`GET /api/updates` 回 `{state}`（不是桌面程序、或桌面程序还没报时是 null），`POST /api/updates/check`、`POST /api/updates/install`、`POST /api/updates/mode`（`{mode}`）、`POST /api/updates/maintenance`（`{enabled?, startHour?}`）经 IPC 转给外壳（还没下好、不是 AppImage 或 Windows 安装版回 409，不认得的档位 400）；发布版的桌面程序和常驻服务挂这几条的状态（别的 `state` 是 null；常驻服务读不到公钥时另带 `problem`），常驻服务没有档位和凌晨维护；凌晨维护在 `state.maintenance` 是 null 时 409，要打开但档位不是 `auto` 时 409，开始时间不是 0–23 的整数 400
-- 设置页"更新"分区（发布版才有，工作台组，上手检查后面，`settings/update-settings.tsx`）：和"关于"一样不限宽，容器够宽（72rem 以上）时下面两块左右并排，窄了上下叠。持续失败时顶上一条警示，只有标题"3 天没能检查更新"；新版本要迁移数据时顶上一条警示"vX 要迁移数据"和清单里的说明；一句"本机 vX"（主机自己的窗口里，看 `dfsDesktop` 在不在）或"主机 <名字>：vX"（配对设备和浏览器，名字取 `/api/session`）；有三档时面板"更新方式"（配对设备上是"主机 <名字> 的更新方式"，改之前确认一次，写明改的是主机）；要确认的版本顶上警示原因、说明、备份目录和"怎么退回"；上次装的结果一条；面板"新版本"（标题条右边"检查更新"）：一行写状态（还没查过、正在查、已经是最新、检查更新失败、有新版本 vX、正在下载（进度条）、已经下载好、没下载好和原因）、有新版本时写怎么换（AppImage 自动下、点了才换、换前备份库；mac 去下载 dmg；deb 去下载 deb），右边"重启并更新"（要确认的是"确认并安装"；配对设备上是"重启主机并更新"，点了先确认，写明重启的是主机、所有设备会断开一会儿）或"去下载"（自动下载失败时是"重新下载"，清单里没有这台电脑的包时是"去下载"）；下面"vX 改了什么"和发布日期，发布说明按 Markdown 显示（标题、列表、链接，GitHub 风格；原始 HTML 不画，链接在系统浏览器打开）；mac 再加一行第一次打开。正在查、正在下载时 1.5 秒取一次状态，平时 30 秒；面板"检查记录"：上次成功检查（没成功过写"还没查到过"）、上次失败（拒绝访问、被限流、找不到发布、连不上、出错、返回内容不对、签名不对、清单过期、版本回退，没失败不显示）、下次自动检查或"被限流 … 后再查"（今天的写时刻，明天的写"明天 HH:MM"，再往后写日期）、发布页"手动下载"（打开发布页，不调接口）
+- 设置页"更新"分区（发布版或服务端声明时可见，维护组第一项，`settings/update-settings.tsx`）：和"关于"一样最宽 98rem，容器够宽（72rem 以上）时下面两块左右并排，窄了上下叠。持续失败时顶上一条警示，只有标题"3 天没能检查更新"；新版本要迁移数据时顶上一条警示"vX 要迁移数据"和清单里的说明；一句"本机 vX"（主机自己的窗口里，看 `dfsDesktop` 在不在）或"主机 <名字>：vX"（配对设备和浏览器，名字取 `/api/session`）；有三档时面板"更新方式"（配对设备上是"主机 <名字> 的更新方式"，改之前确认一次，写明改的是主机）；要确认的版本顶上警示原因、说明、备份目录和"怎么退回"；上次装的结果一条；面板"新版本"（标题条右边"检查更新"）：一行写状态（还没查过、正在查、已经是最新、检查更新失败、有新版本 vX、正在下载（进度条）、已经下载好、没下载好和原因）、有新版本时写怎么换（AppImage 自动下、点了才换、换前备份库；mac 去下载 dmg；deb 去下载 deb），右边"重启并更新"（要确认的是"确认并安装"；配对设备上是"重启主机并更新"，点了先确认，写明重启的是主机、所有设备会断开一会儿）或"去下载"（自动下载失败时是"重新下载"，清单里没有这台电脑的包时是"去下载"）；下面"vX 改了什么"和发布日期，发布说明按 Markdown 显示（标题、列表、链接，GitHub 风格；原始 HTML 不画，链接在系统浏览器打开）；mac 再加一行第一次打开。正在查、正在下载时 1.5 秒取一次状态，平时 30 秒；面板"检查记录"：上次成功检查（没成功过写"还没查到过"）、上次失败（拒绝访问、被限流、找不到发布、连不上、出错、返回内容不对、签名不对、清单过期、版本回退，没失败不显示）、下次自动检查或"被限流 … 后再查"（今天的写时刻，明天的写"明天 HH:MM"，再往后写日期）、发布页"手动下载"（打开发布页，不调接口）
 - 设置页"更新"里的凌晨维护（0185，`state.maintenance` 不是 null 时）：右栏"更新方式"下面一块"凌晨维护"（配对设备上是"主机 <名字> 的凌晨维护"）：开关"没人用时自己更新"（档位不是 `auto` 时关着、点不了，写"更新方式是"自动下载并安装"时才能打开"）、"开始时间"（00:00–23:00 的整点，下面写时长和主机的时区）、"上次维护"（"<时间> 从 vX 升到 vY"或"还没有"）。顺延满 3 晚时面板顶上一条警示"凌晨维护已顺延 N 晚"，说明写最近一次的原因和时间
 
 ### 版本清单（0183）
@@ -1073,13 +1085,13 @@ Electron 外壳（`desktop/`）只管窗口、托盘、单实例、接入本机�
 - 正文字段：`schema`（1）、`product`（`dfs-console`）、`version`（不带 v）、`sequence`（正整数，只增不减，每签一次加一）、`issuedAt`、`expiresAt`（签发后 60 天）、`releaseUrl`（这一版的发布页）、`publishedAt`、`notes`（发布页正文，Markdown）、`migration`（`null` 或 `{"note": "一句说明"}`，迁移不可逆的加 `"irreversible": true`、要手动迁移的加 `"manual": true`，没有就不写）、`permission`（换新版要额外权限时的一句说明，没有就不写）、`packages`（每项 `platform`：`linux`、`mac`、`windows`；`arch`：`x64`、`arm64`；`kind`：`appimage`、`deb`、`dmg`、`nsis`；`name`、`url`、`size`（字节）、`sha256`（小写十六进制））。同一个平台、架构、种类只能有一项。`SHA256SUMS.txt` 不进 `packages`
 - 加字段：认不得的字段忽略，要加的字段直接加，`schema` 不变（0183 的程序读到 `irreversible`、`manual`、`permission` 照常，只是不认）；改了已有字段的含义才换 `update-v2.json`，旧程序照旧读 v1
 - 公钥：base64 的 32 字节 Ed25519 公钥，`keyId` 是公钥 sha256 的前 16 位十六进制，指纹是整串 sha256、四个一组。程序里可以有几把（`desktop/update-keys.json`），任一把验过就认；清单可以带几个签名
-- 程序这一边按顺序查：外层能解析、有认得的签名且验过（否则签名不对）→ 正文字段齐全（否则内容不对）→ 没过期、签发时间不比本机晚一天以上（否则清单过期）→ 序号不比见过的小、相同时 payload 的 sha256 也相同、版本不比正在用的旧（否则版本回退）→ 包的地址都在固定 tag 下、没有重复的平台架构（否则内容不对）。都过了才记下序号和 sha256、用里面的内容；不回退到没签名的来源
+- 程序这一边按顺序查：外层能解析、有认得的签名且验过（否则签名不对）→ 正文字段齐全（否则内容不对）→ 没过期、签发时间不比本机晚一天以上（否则清单过期）→ 序号不比见过的小、相同时 payload 的 sha256 也相同、版本不比正在用的旧（否则版本回退；正在用的是[从 main 装的版本](../release.md#装到自己的电脑)时不查这一项，公开的正式版可以比它旧）→ 包的地址都在固定 tag 下、没有重复的平台架构（否则内容不对）。都过了才记下序号和 sha256、用里面的内容；不回退到没签名的来源
 
 ### 已配对的工作台（旧连接，0166、0216）
 
 旧连接窗口（`desktop/src/client/`）仍显示所连工作台提供的页面，和本机主窗口并存。外壳取得单实例锁后即启动旧连接上传队列，只在用户操作时创建旧窗口。队列按连接取回原会话，没有待传文件时不访问旧工作台。来自旧连接的上传状态在托盘单独标注。断线时按连接退避，素材插件未启动时请求打开，恢复时用原条目和整份哈希核对进度与重复内容。上传收到 401 时用原会话复核，确认撤销才清除对应队列，不切换其他窗口。
 
-- 窗口：一个 `BaseWindow`，里面两块。本地页面（`build/shell/ui/`，不经网络，preload 只露出 `dfsClient` 几个调用，IPC 只认这块页面发的）画连接列表、正在连接、连不上、被撤销几种画面；连上后主机的页面放在另一块 `WebContentsView` 里盖满窗口：不开 Node 集成、隔离上下文、开沙箱，preload 只露出 `dfsUploads`（0060，见"上传"），每个连接一个独立的会话分区（`persist:connection-<ID>`）。主机页面里同源的新窗口照开，别的地址（含要跳出去的导航）只有 http、https、mailto 交给系统浏览器，别的只拦下；拖进会话的文件交给客户端上传（0143、0166）；权限只给通知、写剪贴板、全屏，且只给这个主机的来源
+- 窗口：一个 `BaseWindow`，里面两块。本地页面（`build/shell/ui/`，不经网络，preload 只露出 `dfsClient` 几个调用，IPC 只认这块页面发的）画连接列表、正在连接、连不上、被撤销几种画面；连上后主机的页面放在另一块 `WebContentsView` 里盖满窗口：不开 Node 集成、隔离上下文、开沙箱，preload 只露出 `dfsUploads`（0060，见"上传"）和 `dfsWindow`（同主窗口，见"页外提醒"），每个连接一个独立的会话分区（`persist:connection-<ID>`）。主机页面里同源的新窗口照开，别的地址（含要跳出去的导航）只有 http、https、mailto 交给系统浏览器，别的只拦下；拖进会话的文件交给客户端上传（0143、0166）；权限只给通知、写剪贴板、全屏，且只给这个主机的来源
 - 本机更新（0184）沿用同一外壳的更新器和库兼容检查。已配对工作台页面里的更新仍属于该工作台。
 - 打开时若本机解不开登录或无法更新密文，保留原登录、待传条目和暂存，提示读取失败并允许手动重试。取得登录前不请求主机，不载入远端页面。恢复后只唤醒该连接的待传队列，暂停的条目保持暂停。
 - 连接存在 `<数据目录>/desktop/connections.json`（0600，写临时文件再改名）：ID、名字、地址、主机上这台设备的 ID、加密后的会话、配对时间、上次打开、最近连上、上次的错误。会话用 Electron 的 safeStorage 加密（macOS 钥匙串、Linux 的 libsecret 或 KWallet），解开后只放在内存里，请求这个主机时在 `onBeforeSendHeaders` 里加进 Cookie 头、UA 加客户端标记，主机回的会话 `Set-Cookie` 在 `onHeadersReceived` 里去掉，不进分区的 Cookie 库；日志只写地址。Linux 上没有系统钥匙串（safeStorage 只剩简单加密）时照样能配对，列表上方写明这一点、装好钥匙串后删掉重配；启动时 10 秒查不出能不能加密（钥匙串可能在等解锁）就先按不能算，配对时再等最多 60 秒，还是不行就不让配对、写明原因
@@ -1265,7 +1277,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - 写入：先按输入校验，再跑这一项自己的检查（如目录存在、读得了），通不过不存，回 `{ok: false, error}`（和撤销一样不算请求出错，浏览器控制台不报错）
 - 路径的写法：工作台显示家目录下的路径一律写成 `~/…`（`shared/home-path.ts` 的 `tildePath`；页面用项目列表带的 `home`，服务端拼进提示的目录用工作台的家目录），包括设置的值、存储目录、项目的目录和它的问题、添加和新建时的报错、provider 找到的可执行文件。存路径的设置项声明 `path`（新建工程的目录、provider 的可执行文件和配置目录）：输入框里显示成 `~/…`，输入时也认 `~/…`，存下的是展开后的绝对路径
 - 改完：写库 → 在 `/api/events` 推 `settings` 事件 → 调这一项的生效函数。生效是这一项自己的事（如配 tailscale）；生效过程的状态（正在配置、地址、出了什么问题）放在这一项的说明（`note`：语气、文字、可选的链接）里，变了再推一次
-- 所有设备、所有项目共用一份，不按设备、不按项目分；主题不是设置，每台设备各自记（见"基础"）
+- 所有设备、所有项目共用一份，不按设备、不按项目分；主题、通知由每台设备各自记（见"基础"）
 
 ### 接口和事件
 
@@ -1284,28 +1296,28 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 |---|---|---|---|---|
 | `console.newProjectsDir`（新建工程的目录） | 文字（目录） | `~/Documents/DFS Console` | `DFS_CONSOLE_PROJECTS_DIR` | 下一次新建 |
 | `console.tailnet` | 开关 | 开 | `DFS_CONSOLE_TAILSCALE`（`off` 是关，别的值是开） | 马上配置或撤掉 tailscale serve |
-| `console.lanDirect`（内网直连，0129） | 开关 | 关 | — | 马上换监听的地址（见"内网直连"） |
+| `console.lanDirect`（内网直连，0129） | 开关 | 开 | — | 马上换监听的地址（见"内网直连"） |
 | `console.autoTitles`（自动给会话起标题，0171） | 开关 | 开 | — | 下一个新会话（见"起标题"） |
 
 - 新建工程的目录：`~` 展开，展开后要是绝对路径；目录不存在、不是目录、读不了、写不进去都不存，写明是哪一种；存的是展开后的路径。环境变量给的或存下的目录后来不能用了，说明里写明"无法新建工程"
 - 默认的新建目录（0128）：`~/Documents/DFS Console`，取的是默认值时启动就建好（没有才建，建不了写在终端）。已经在用的工作台（启动时数据目录里已有 `console.db`）没存过这一项时，把原来的默认 `~/Projects/dfs` 存进去，不换地方；`pnpm pair` 一样
 - 没有"用哪个模板工程"：新建不用模板（`decisions/0049`）。库里存过的旧键 `console.templateDir` 留着不用
 - 库里存过的旧键 `console.projectsRoot`（原来的根目录）在 `console.newProjectsDir` 没存过时搬过去；旧键 `console.theme` 留在库里不用
-- 基础页面依次是：外观（主题）、通知（系统通知的开关，每台设备各自记，见"页外提醒"）、助手（"自动给会话起标题"，说明写"新会话的第一条消息会发给 OpenAI（Codex）或 Google（Gemini）起一个短标题"和这次用的模型；一行"全部助手"：多久前检查、"重新检查"，有能执行的更新时"更新 Claude 和 Codex"，写出要更新的是哪几个，点了先确认，见"Provider 的设置"的页面）、新建项目（新建工程的目录）。桌面主窗口在"这台电脑"里提供"已配对的工作台"入口。远程访问、内网直连的开关在"地址和设备"。
+- 基础页面依次是：当前客户端（主题、系统通知、桌面主窗口的"已配对的工作台"，通知默认开，见"页外提醒"）、当前工作台（语言、电脑名）、会话与助手（"自动给会话起标题"，说明写"调用对应的智能体，根据新会话的第一条消息生成简短标题。"，不写厂商、产品和模型，选定后下面另起一行写现在用的是哪家哪个模型；一行"全部助手"：多久前检查、"重新检查"，有能执行的更新时"更新 Claude 和 Codex"，写出要更新的是哪几个，点了先确认，见"Provider 的设置"的页面）。新建工程的目录在"存储"。远程访问、内网直连的开关在"地址和设备"。
 - 主题（亮、暗、跟随系统，默认亮）每台设备各自记，和 T3 Code 一样：存在浏览器的 localStorage（`dfs-theme`），`web/index.html` 的防闪烁脚本读它画第一帧；不经服务端、不随 `settings` 事件同步，同一个浏览器的别的标签页经 `storage` 事件跟着换。设置页"基础"里的主题行就改这台设备的，改过才有恢复默认。地址里的 `?theme=` 只改这个标签页（存进 sessionStorage 的 `dfs-theme-preview`，优先于这台设备记的），截图用
-- 远程访问：打开时照"Tailscale"一节检查并配 serve（443 空着才执行），状态和地址写在"地址和设备"的 Tailscale 一组；关掉时读 serve 配置，443 的根路径指向工作台才执行 `tailscale serve --https=443 off`，指向别的服务、读不出来都不动。连着切换时排队执行，以最后一次为准。启动时开着才配，存的是关就不碰 tailscale；环境变量 `DFS_CONSOLE_TAILSCALE=off` 时一律不碰
+- 远程访问：打开时照"Tailscale"一节检查并配 serve（443 空着才执行），状态和地址写在"地址和设备"的 Tailscale 一组；关掉时读 serve 配置，443 的根路径指向工作台才执行 `tailscale serve --https=443 off`，指向别的服务、读不出来都不动，没撤掉的恢复后自动撤。连着切换时排队执行，以最后一次为准。启动时开着才配，存的是关、也没有等着撤的转发就不碰 tailscale；环境变量 `DFS_CONSOLE_TAILSCALE=off` 时一律不碰
 
 ### 界面
 
 面板和表单用 coss ui 的卡片、表单组件（`decisions/0037`）：
 
-- 地址 `/settings/<分区>`；`/settings` 转到第一个分区；`/devices` 转到 `/settings/devices`。插件的分区（`plugin:<插件>`）要等设置读到才认得出：直接打开它的地址时，还没读到写"正在读取…"（过 300ms 才出现），读不出来写"设置读取失败"、原因和"重试"，读到了还没有才写"分区不存在"
-- 宽屏上分区列在侧栏里项目栏的位置（`settings/settings-nav.tsx` 的 `SettingsSidebar`，同宽、同底色，放不下时自己滚），一直展开，没有收起按钮，收起侧栏的快捷键在这里不起作用，不动项目栏记下的收放；项目栏只是藏起来，不卸载，回去时滚动位置和筛选还在。按组列出分区，组名是小号灰字：工作台（基础、上手检查、更新（发布版才有）、存储、地址和设备（带已配对的台数）、关于）、助手（Claude、Codex、Antigravity、Pi、给助手的说明）、插件（服务端多出来的分区），当前的浅灰底高亮；内容区直接是这个分区的内容，没有页头（见"内容"），换分区时从顶上开始显示（手机上一样）。provider 的项带图标（有强调色时带角标），停用的半透明，有新版本时带小徽章"有更新"（更新时写"更新中"，插件分区有问题时写"需处理"），悬停写明哪个、新版本号
+- 地址 `/settings/<分区>`；`/settings` 在宽屏上转到基础，手机上是分区列表；`/devices` 转到 `/settings/devices`。插件的分区（`plugin:<插件>`）要等设置读到才认得出：直接打开它的地址时，还没读到写"正在读取…"（过 300ms 才出现），读不出来写"设置读取失败"、原因和"重试"，读到了还没有才写"分区不存在"
+- 宽屏上分区列在侧栏里项目栏的位置（`settings/settings-nav.tsx` 的 `SettingsSidebar`，同宽、同底色，放不下时自己滚），一直展开，没有收起按钮，收起侧栏的快捷键在这里不起作用，不动项目栏记下的收放；项目栏只是藏起来，不卸载，回去时滚动位置和筛选还在。按组列出分区，组名是小号灰字：工作台（上手检查、基础、存储）、连接（地址和设备，带已配对的台数；电脑与远程项目）、助手（管理助手、已添加的各个助手、给助手的说明）、插件（服务端多出来的分区）、维护（更新、本机服务、关于）。分组用固定 ID，宽窄屏共用顺序和可见条件。上下方向键、Home 和 End 只移动焦点，回车进入，当前的浅灰底高亮；内容区直接是这个分区的内容，没有页头（见"内容"），换分区时从顶上开始显示（手机上一样）。provider 的项带图标（有强调色时带角标），停用的半透明，有新版本时带小徽章"有更新"（更新时写"更新中"，插件分区有问题时写"需处理"），悬停写明哪个、新版本号
 - 手机上侧栏照旧是项目栏，内容里先列分区，点进去整屏是这个分区（从顶上开始），页头是返回（回到分区列表）和分区名（页标题）：手机顶上一条只写路径的第一段"设置"，分区名只在这里
 - 插件那一组要等设置读到：还没读到时在这一组的位置转圈（过 300ms 才出现），读不出来写原因和"重试"，不让这一组直接不见；手机的分区列表和宽屏的侧栏一样。宽屏内容区已经整块写了"设置读取失败"时，侧栏里这一组只占一行写"读取失败"，不再写原因和"重试"
-- 分区里是几块面板（`SettingsPanel`：coss 的 `CardFrame`，灰底的标题条，下面一张卡片里是行），面板最宽 48rem（`SettingsPageContainer`），从左起挨着分区那一栏、不居中，各分区（含插件的分区）一样，只有"关于"跟着宽度铺开（见"关于"）；一行（`SettingsRow`）左边是名字、说明、状态，名字旁是恢复默认，改过才有，右边是输入，窄的时候换到下面。输入右对齐、宽度一致：数字、选项都是 160px，数字的单位写在输入框里面靠右，开关靠右。环境变量指定的项输入不可用，状态写"由环境变量 X 指定"，没有恢复默认
+- 分区按任务分组（`SettingsSection`：标题和操作在上方，下面一张 coss 的 `Card` 里按行分隔），面板最宽 48rem（`SettingsPageContainer`），在分区右边的内容区里水平居中、不按整个窗口居中，窄了占满、两边各留 16px，各分区（含插件的分区）一样，"关于"和"更新"可排两栏（见"关于"）；一行（`SettingsRow`）左边是名字、说明、状态，名字旁是恢复默认，改过才有，右边是输入，窄的时候换到下面。输入右对齐、宽度一致：数字、选项都是 160px，数字的单位写在输入框里面靠右，开关靠右。环境变量指定的项输入不可用，状态写"由环境变量 X 指定"，没有恢复默认
 - 改了马上存：开关、选项一改就存；文字在回车或离开输入框时存，Esc 放弃。存不了时在这一行写原因，输入框里留着写的内容，存下的值不变
-- 地址和设备（`settings/devices-settings.tsx`、`addresses-settings.tsx`）：上面是访问地址，三块面板：本机；Tailscale（标题条右边写 tailnet 名 · 机器名，第一行是远程访问的开关，下面是 HTTPS 地址和 100.x 直连地址）；内网直连（第一行是开关，下面是内网地址）。每个地址一行：地址（等宽字，不知道时写种类）、状态的小徽章、给谁用；不能用时写原因（有问题是黄字），关着的、开关就在同一块的不重复写；右边"复制"，能用的（本机除外）还有"二维码"，点了在这一行下面显示地址本身的二维码。下面是"已配对的设备"：一块面板，每台一行（名字、"本机"、配对时间、最近使用、撤销），撤销要再点一次确认；面板的标题条右边是"配对新设备"
+- 地址和设备（`settings/devices-settings.tsx`、`addresses-settings.tsx`）：上面是访问地址，三块面板：本机；Tailscale（标题条右边写 tailnet 名 · 机器名，第一行是远程访问的开关，下面是 HTTPS 地址和 100.x 直连地址）；局域网（第一行是内网直连开关，下面是内网地址）。每个地址一行：地址（等宽字，不知道时写种类）、状态的小徽章、给谁用；不能用时写原因（有问题是黄字），关着的、开关就在同一块的不重复写；右边"复制"，能用的（本机除外）还有"二维码"，点了在这一行下面显示地址本身的二维码。下面是"已配对的设备"：一块面板，每台一行（名字、"本机"、配对时间、最近使用、撤销），撤销要再点一次确认；面板的标题条右边是"配对新设备"
 - 配对新设备（`settings/pair-device-dialog.tsx`）：点了弹窗、马上生成一条；Tailscale 不能用时顶上一条黄框写原因；能用的地址不止一个时列成单选（种类 · 给谁用、地址），默认选第一个；下面是选中地址的配对链接的二维码（本机没有）、配对链接和"复制"、"配对后用这个地址打开"和地址、"复制"，再下面是短码（大号等宽字、"复制"）和"10 分钟内有效，只能用一次，到 HH:MM 失效"，过期了写"已过期"。底下"重新生成"和"完成"；生成失败写原因和"重试"
 
 ### 本地缓存（0016）
@@ -1340,7 +1352,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - 没搬成或不搬了时，这次为新目录建的空目录也删掉（只删空的）
 - 搬之前在 `settings` 表记一个标记（从哪、到哪、哪些前缀），搬完删掉；工作台启动时看到标记说明上次没搬完：原来的不在、新的在就挪回来，两边都在就删掉新目录里没搬完的，打印在终端
 - 同时只搬一次，搬的时候再改回"正在更换存储目录，请等待完成后再修改"。状态（`StorageStatus`：目录、存的值、读不出来的原因、旧文件、搬的阶段、同盘挪还是拷、字节和文件数、当前文件、错误、在等什么）只在内存里，经 `/api/events` 的 `storage` 事件推（最多 200 毫秒一次），`GET /api/storage` 取整份。状态带递增的 `revision`，页面只收比手上新的（`lib/storage.ts` 的 `newerStatus`），`POST` 回得比事件晚时不把进度倒回去
-- 设置页"存储"分区（工作台组，在基础后面）：一块面板"存储"，一行"存储目录"：所在的盘还剩多少，右边"换目录…"打开选目录的弹框（用途 `storage`），选好后弹预检：从哪到哪、几个文件多大、同盘还是跨盘、剩多少、插件在做的事、挡路的问题，按钮"搬过去"（没有要搬的是"换过去"）、"换一个"、"取消"。下面是搬的进度、在等的事和"接着等""不搬了"、错误；旧文件一行"删掉旧文件"。另一块面板"使用存储的插件"列出用存储的插件和各自的目录
+- 设置页"存储"分区（工作台组，在基础后面）：一块面板"工作台目录"，第一行"存储目录"：所在的盘还剩多少，右边"换目录…"打开选目录的弹框（用途 `storage`），选好后弹预检：从哪到哪、几个文件多大、同盘还是跨盘、剩多少、插件在做的事、挡路的问题，按钮"搬过去"（没有要搬的是"换过去"）、"换一个"、"取消"。下面是搬的进度、在等的事和"接着等""不搬了"、错误；旧文件一行"删掉旧文件"。同组的最后一行是新建工程的目录（`console.newProjectsDir`，普通的一项设置，和搬存储无关），新建项目的弹框里说这个目录不能用时，"前往设置"收起弹框、到这里。下一组"使用存储的插件"列出插件和各自的目录
 
 ### 0014 怎么接
 
@@ -1350,7 +1362,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 
 ## Provider 的设置（0015）
 
-照搬 T3 Code 的 provider 设置页和它服务端的做法（`research/t3code.md`），只有 Claude、Codex、Antigravity、Pi 四个、各一个实例。代码在 `server/provider-settings.ts`（设置项、环境变量、会话配置）、`server/secrets.ts`（敏感值）、`server/agents/registry.ts`（状态、启用、事件）、`server/agents/maintenance.ts`（安装方式、最新版本）、`server/agents/updates.ts`（立即更新）。
+参照 T3 Code 的助手管理（`research/t3code.md`）。每台工作台可按需添加 Claude、Codex、Antigravity、Pi，每种一份（决策 0070）。代码在 `server/provider-settings.ts`（设置项、环境变量、会话配置）、`server/secrets.ts`（敏感值）、`server/agents/registry.ts`（状态、启用、事件）、`server/agents/maintenance.ts`（安装方式、最新版本）、`server/agents/updates.ts`（立即更新）。
 
 ### 设置项
 
@@ -1358,7 +1370,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 
 | 名字 | 输入 | 默认 | 生效 |
 |---|---|---|---|
-| `enabled` | 开关 | 开 | 马上，见"停用" |
+| `enabled` | JSON 布尔值或 null | null | 马上，见"停用" |
 | `binaryPath` | 文字：命令名（从合并后的 `PATH` 找）或绝对路径（可以 `~` 开头） | `claude`、`codex`、`agy`、`pi` | 下一轮重开会话 |
 | `homePath` | 文字，可空：已存在的目录 | 空（官方程序自己的默认目录） | 下一轮重开会话；Claude 设 `CLAUDE_CONFIG_DIR`；Codex 的共用目录，白名单里的配置和会话记录链进工作台自己的 `CODEX_HOME`（见"Codex 的登录"）；Antigravity、Pi 没有这一项 |
 | `launchArgs` | 文字，可空 | 空 | 下一轮重开会话 |
@@ -1392,10 +1404,16 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 - Codex：按指纹开 `app-server`，指纹变了新的一轮在新进程上 `thread/resume`；旧进程上没有进行中的一轮了就停掉（每一轮结束时查）
 - 状态检查也用现在的会话配置；会话配置或启用改了，后台重新检查，推 `providers` 事件
 
+### 添加和移除
+
+- `providers.<id>.enabled` 缺省表示从未添加，存入 `null` 表示已移除，布尔值表示已添加，只有 `true` 可以调用。数据库 v15 沿用原开库前备份和逐步事务。旧库只给当时的四种助手补缺省的 `true`，保留显式值。新库不补，后续启动不重跑。既有模型选择、敏感引用、会话、授权留在本机
+- `POST /api/providers/:id/add` 提交 `{restore, enabled}`。首次添加必须明确启用，重加必须确认取回原配置，可以先停用。重复添加、与当前状态不符的操作拒绝。确认 `POST /api/providers/:id/remove` 只写入 null。通用设置接口只允许对已添加项切换布尔值，不允许重置该键。移除与停用有相同的调用限制，不影响单独的登出、卸载、撤权
+- 空列表、全停用和上次选择不可用时，提供去管理或选择模型的入口，不自动切到另一助手。旧对话仍绑定原种类。重新添加须显示原有配置和授权的影响
+
 ### 停用
 
-- 新建会话、发消息、插话、视图发来的消息都回 409"X 已停用，请在设置中启用后再发送"；已经开着的会话不主动关（闲置 30 分钟照常关），进行中的一轮照常做完
-- 停用的 provider 不检查状态、不起进程，状态写"已停用"；输入框的模型列表里这一组写"已停用"、不能选；新会话的默认选择跳过它；用它开的会话，输入框上面写明已停用，带去设置的链接，发送按钮不可用
+- 新建会话、发消息、插话、视图发来的消息都回 409"X 已停用，请在设置中启用后再发送"；已经开着的会话不主动关（闲置 30 分钟照常关），进行中的一轮照常做完。停用时取消等待中的重试，未发的排队消息和补发插话在原对话记为未送达。收到送达确认仍按已送达处理。每次实际交给助手前再检查开关，关后立即重开也不重放旧消息。刷新按设置变更作废旧请求，检查失败不能覆盖较新的开关
+- 停用的 provider 不检查状态、不起进程，状态写"已停用"；输入框的模型列表里这一组写"已停用"、不能选；新会话保留上次选择，不自动切换；用它开的会话，输入框上面写明已停用，带去设置的链接，发送按钮不可用
 
 ### 状态
 
@@ -1456,7 +1474,7 @@ provider 的设置（0015）、插件的设置（0014）接在同一套上，见
 
 能改的项照搬 T3 Code 的 `ProviderInstanceCard`、`ProviderModelsSection`、`ProviderSettingsForm` 的环境变量和运行设置部分、`ProviderAccentColorPicker`、`RedactedSensitiveText`、`ProviderUpdatesAction`、`providerStatus.ts`，去掉多实例和显示名、项目覆盖、在工作台里登录、用量、文本生成模型、高级（健康检查间隔、闲置压缩）、管理员策略、多台机器、自定义模型的选项编辑；排布照上面"设置"的界面：
 
-- 每个 provider 一个分区：`/settings/providers/claude`、`/settings/providers/codex`、`/settings/providers/antigravity`、`/settings/providers/pi`；`/settings/providers` 转到第一个
+- 每个 provider 一个分区：`/settings/providers/claude`、`/settings/providers/codex`、`/settings/providers/antigravity`、`/settings/providers/pi`；`/settings/providers` 集中管理；未添加项的详情链接只提供该项的添加入口
 - "状态"面板的标题条右边（宽屏手机都一样）：灰字"N 分钟前已检查"（检查中写"正在检查…"）、按钮"重新检查"；这个 provider 自己的"立即更新"在版本提示里，一起更新两个的按钮不放在这里，放在基础的"助手"一行
 - 一起更新（基础的"助手"一行）：按钮写出要更新的是哪几个（"更新 Claude 和 Codex"），有能执行的更新时才有；点了先弹一个确认框（`AlertDialog`）：每个要更新的写出版本从哪到哪和要执行的命令，"取消"和"开始更新"
 - 面板"状态"：图标、名字、版本和版本提示（有新版本时直接写"有新版本 v… · 立即更新"，不能执行的写"· 更新方法"，进行中写"正在更新"，没成写"更新失败 · 查看原因"；点了弹出下面的版本信息）、启用开关，开关左边写"启用"；状态一行（"已登录为 <打码的邮箱> · 套餐"，或问题的原因和在终端里怎么做）；强调色（没选时按钮写"＋ 选择颜色"，选了写色块和十六进制；弹出饱和度明度平面、色相条、十六进制输入、清除）

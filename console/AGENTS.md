@@ -8,7 +8,7 @@
 
 | 命令 | 作用 |
 |---|---|
-| `pnpm dev` | 启动服务，默认 `http://127.0.0.1:9010`；只监听本机。终端打印配对链接和二维码。改 `server/` 自动重启；界面默认读 `dist/`，改 `web/` 后要 `pnpm build`，开发模式（`DFS_CONSOLE_DEV=1`）下才热更新 |
+| `pnpm dev` | 启动服务，默认 `http://127.0.0.1:9010`。默认开启内网直连，关闭后只监听本机。终端打印配对链接和二维码。改 `server/` 自动重启；界面默认读 `dist/`，改 `web/` 后要 `pnpm build`，开发模式（`DFS_CONSOLE_DEV=1`）下才热更新 |
 | `pnpm pair` | 优先向正在运行的工作台申请配对码，离线时持锁写库。环境变量要和服务的一致。不要从旧检出运行此命令，控制通道不通时旧版可能绕开锁写入活动库 |
 | `pnpm lint` | Biome 检查加注释检查 |
 | `pnpm typecheck` | 检查 server 和 web 的类型 |
@@ -32,7 +32,7 @@
 ## 库
 
 - 改 `console.db` 的结构（加表、加列、改数据）只在 `server/db.ts` 的 `MIGRATIONS` 末尾加一步（版本号加 1、写清名字）；发布过的步骤不改不删，`SCHEMA` 和 `ADDED_COLUMNS` 是第 1 步的内容，不再往里加
-- 每步在一个事务里跑，要能在旧版本的真实库上跑通；测试里用旧结构建库再 `prepareDataDir`，失败、降级的情况见 `server/db-migrations.test.ts`
+- 工作台启动时待执行的步骤在同一个事务里按序跑，要能在旧版本的真实库上跑通；测试里用旧结构建库再 `prepareDataDir`，失败、降级的情况见 `server/db-migrations.test.ts`
 - 迁移前的备份在数据目录的 `backups/`，规矩见 `docs/specs/console.md` 的"进程和数据"
 
 ## 环境变量
@@ -130,10 +130,12 @@ server/web.ts          界面：默认读 dist/（入口页带版本、资源长
 server/event-sockets.ts 事件流的 WebSocket：/api/events 和对话的事件流、心跳
 server/app.ts          Hono 应用，接口都挂在 /api 下
 server/pair.ts         pnpm pair
-server/data-dir-lock.ts 数据目录锁：写锁、认出谁占着、退出时删
+server/data-dir-lock.ts 数据目录锁：复用 updater 的写锁，说明占用和异常，退出时释放
 server/desktop.ts      通过本机管理通道接入桌面窗口，传就绪、会话数、语言、空闲检查和更新消息。服务端口和登录自启见 service/desktop-instance.ts、service/desktop-login.ts
 server/updates.ts      /api/updates：把桌面程序报的更新状态给页面，检查、重启更新转给桌面程序（只有发布版）
-server/db-migrations.ts 库的版本和迁移：读版本、降级不开、迁移前备份、一步一个事务、失败退回备份
+server/db-migrations.ts 库的版本和迁移：读版本、降级不开、核验备份、失败回滚事务
+server/migration-start.ts 启动和延迟打开插件时核对库、协调快照、按库迁移并同步进度
+server/migration-listener.ts 启动期间给已连接设备只读显示进度
 server/node-runtime.ts 清单命令是 node 的插件用哪个程序跑（桌面程序里是它自己的 Electron）
 server/onboarding.ts   上手检查：逐项跑命令、写明缺什么
 server/gate-page.ts    不经 Vite 的配对页和"需要配对"页
@@ -151,7 +153,7 @@ server/storage-move.ts 搬存储目录：同盘改名、跨盘拷和核对、失
 server/provider-settings.ts provider 的设置项、环境变量的存储钩子、按设置拼出会话配置（ProviderConfigs）
 server/claude-auth-settings.ts Claude 的登录方式和登录配置：设置项、敏感值的存储、换进会话的环境
 server/secrets.ts      敏感值：数据目录 secrets/ 下一个变量一个文件（0600）
-server/tailnet.ts      远程访问的开关：排队配置或撤掉 tailscale serve，记下状态
+server/tailnet.ts      远程访问的开关：排队配置或撤掉 tailscale serve，记下状态，开着时自己复查
 server/reachability.ts 访问地址：本机、Tailscale、Tailscale 直连、内网直连各一条的种类、给谁用、状态和原因，设置页、配对、"需要配对"页和终端共用
 server/tailscale.ts    tailscale 的解析、命令和报错分类
 server/plugins/        插件清单、进程（项目插件和全局插件）、交设置的值和存储配置（host.ts）、插件的设置注册成设置页的分区（settings.ts）、转发（proxy.ts）、助手用插件工具的路由和工具令牌（agent-tools.ts）、建成声明：读工具返回里的 `dfs/created`、`/host/created` 交给哪个对话、推 `created`，工具返回里的插件卡片 `dfs/card`（created.ts）、插件卡片记成对话的条目（cards.ts）、插件用工作台的接口 `/host/`（host-api.ts：项目列表、对话的标题和工程、建成声明、插件卡片、插件之间的调用）、项目移除时推给插件的事件（host.ts 的 notify）、删除工程时问插件、项目目录打不开时以只清理的方式起项目插件（project-delete.ts、host.ts 的 launchDeleteOnly）
@@ -198,7 +200,7 @@ web/                   Vite + React 页面，@ 指向 web/src
   src/components/key-hint.tsx 键盘提示的按键（`Kbd`、`KbdHint`）：只在主指针是精细指针时显示，工作台里画按键都用它
   src/components/projects/ 添加项目的弹框照 T3 Code 的命令面板（coss 的 CommandDialog）：本机目录（浏览）、新建；删除工程的确认弹框（delete-project-dialog.tsx）
   src/components/items/ 项目栏的项目书签（bookmarks-section.tsx）、查找和添加的面板（items-dialog.tsx）、书签按钮（bookmark-toggle.tsx）；取数和存在 lib/project-items.ts，打开和引用在 lib/item-open.ts
-  src/components/settings/ 设置页：分区列表（settings-nav.tsx：宽屏在侧栏，手机在页里）、给助手的说明（agent-instructions-settings.tsx：skill、对话开头的说明一行一项，skill 能删除、恢复，点开弹窗看全文；限定引擎的标签、弹窗里去掉和名字重复的标题在 lib/agent-instructions.ts）、面板和行（settings-layout.tsx，面板是 coss 的 CardFrame）、按声明画输入的一行（setting-field.tsx）、插件的分区和"重启插件"（declared-settings.tsx）、各分区的面板（存储是 storage-settings.tsx：目录、浏览、搬的进度）；每个 provider 一个分区（provider-settings.tsx 和它的环境变量、模型、强调色、打码，Claude 的登录方式是 claude-auth-settings.tsx）；插件分区下面这个浏览器的本地缓存（local-cache-panel.tsx，只用 @dfs/contracts/local-cache）
+  src/components/settings/ 设置页：分区列表（settings-nav.tsx：宽屏在侧栏，手机在页里）、给助手的说明（agent-instructions-settings.tsx：skill、对话开头的说明一行一项，skill 能删除、恢复，点开弹窗看全文；限定引擎的标签、弹窗里去掉和名字重复的标题在 lib/agent-instructions.ts）、面板和行（settings-layout.tsx，每组一张 coss 的 Card）、按声明画输入的一行（setting-field.tsx）、插件的分区和"重启插件"（declared-settings.tsx）、各分区的面板（存储是 storage-settings.tsx：目录、浏览、搬的进度）；每个 provider 一个分区（provider-settings.tsx 和它的环境变量、模型、强调色、打码，Claude 的登录方式是 claude-auth-settings.tsx）；插件分区下面这个浏览器的本地缓存（local-cache-panel.tsx，只用 @dfs/contracts/local-cache）
   src/components/chat/ 对话这一栏（爬坡的卡片是 climb-card.tsx，设置是 climb-setup.tsx，取数和说法在 lib/climbs.ts）：排布照 T3 Code，部件用 coss 的 Chat UI（ui/chat/）和组件；时间线和工作记录、批准、问题卡片和它的记录（question-card.tsx）、输入框（coss 的 Composer）、模型选框（provider-model-picker.tsx 是按钮和弹出层，model-picker-content.tsx 是左边一列和模型列表，composer-model-effort.tsx 是推理强度和底下一条，composer-permissions.tsx 是权限模式）、工具图片和大图（tool-images.tsx）、选中信息的卡片（pick-card.tsx）、交接卡片（handoff-card.tsx，输入框上方和对话里共用；输入框上方叠着的几张是 composer-cards.tsx）、插件卡片（plugin-card.tsx：视图的 iframe、跟着视图报的高度、插件没在运行时的一行）、长消息的收起展开和复制原文（long-message.tsx）、助手回复里指向本机文件的链接（file-link.tsx）和视图链接（view-link.tsx）、对话里的右键菜单（chat-menu.tsx：每个对话栏一份，元素登记自己是什么，右键时按 ID 取）、工作面板最大化时浮在视图上的小对话（mini-chat.tsx：展开条、紧凑的消息列表，输入框是对话栏挪过来的那一个）；搬自 T3 Code 的文件见 THIRD_PARTY_NOTICES.md
   src/lib/             换手机布局的宽度（layout.ts 的 `WIDE_QUERY`，和 `index.css` 里 coss 的 `sm` 断点同是 768）、地址的解析、对话页的查询参数、进工程和整页的地址（routes.ts）、留着的对话（deck.ts：最近 5 个、按归属挂、新对话变成对话）、所有工程的对话列表和这个页面见过的已删对话、已删工程（threads.ts）、平铺的对话列表：置顶、草稿、按负责人动作时间的次序，更早的、已归档、子对话挂父对话（thread-list.ts），项目筛选按设备记（thread-filter.ts），默认项目（default-project.ts），指针在侧栏里时先按原次序摆（held-order.ts），看过和标为未看（thread-seen.ts），状态到点重算（attention-clock.ts）、收件箱收哪些、先后和变淡（needs-you.ts），每行的状态字和摘要（needs-reason.ts）、右键菜单的项和复制完的提示（context-menu.ts）、对话右键菜单的项和灰掉的原因（thread-menu.ts）、全部项目一行的菜单（project-menu.ts）、删除工程的弹框开哪个工程、能不能点删除、这个标签页删过哪些（project-delete.ts）、侧栏插件项的菜单（plugin-menu.ts）、工作面板标签的菜单和窗口的链接（tab-menu.ts）、对话里的消息、链接、改动卡片、交接卡片、工作记录的菜单和复制的内容（chat-menu.ts）、改名置顶归档删除的请求（thread-actions.ts）、留着的对话里有没有写了一半的东西（draft-content.ts）、工程的插件状态（project-plugins.ts，对话和侧栏共用）、这个标签页最近显示的对话（last-conversation.ts）、页外提醒：哪些变化要提醒、有没有标签页看着、通知的一句话（attention.ts），前台后台、几个标签页里谁发、发通知、点通知换对话（outside-attention.ts），通知开关按设备记、能不能用、要权限、注册 service worker（notify.ts）、全局插件的状态（global-plugins.ts，侧栏和页面共用）、存储目录的状态和换目录（storage.ts）、布局按设备记的值：侧栏收起、展开的子对话、工作面板的比例和最大化收起、每个对话的标签记录的 key（layout-prefs.ts）、工作面板的标签规则、标签 ID（窗口和窗口键）、标题和图标、每个对话的记录、地址和标签的互相转换（work-panel.ts）、标签栏里其余标签放得下哪几个、固定组改不改图标、放工具的视图给标签多宽、滚轮换算（tab-strip.ts）、已配对的设备（devices.ts，侧栏和设备面板共用）、设置页现在是哪个分区、读到没有（use-settings-section.ts）、访问地址（reachability.ts，跟着 reachability 事件更新）、配对和地址的名字、二维码（pairing.ts）、项目的图标（project-badge.ts）、项目列表、添加弹框的状态（projects.ts）、全部项目的表格放不下时藏哪几列（project-table.ts）、浏览目录的路径和筛选（browse-path.ts）、主题存在本机（theme.ts）、provider 的状态（providers.ts，跟着 providers 事件更新）、模型选框的宽度和几列怎么分、列表、快捷键和换模型时推理强度等怎么跟着变（model-picker.ts）、对话栏的标题、消息和输入框共用的一列（chat-column.ts）、负责人的长消息算不算长和收起时切在哪（long-message.ts）、时间线的事件归并（thread-state.ts）和折叠（timeline-rows.ts）、对话栏顶上的标题（thread-switcher.ts）、事件流的连接和重连（console-socket.ts：`@dfs/ui/lib/event-socket` 加上查 `/api/session` 和对话不存在的 4404）、视图发来的消息（发消息、填输入框、给助手的上下文、打开视图、换到工作台里的地址）按归属转给视图所属的对话、发出后告诉这个对话的视图（view-bridge.ts），插件卡片的地址和高度（plugin-card.ts），给助手的上下文按对话、按交它的视图记着、随这个对话的下一条消息带上（view-context.ts），视图请求打开别的视图时开哪种窗口、在工作面板里开还是换页面、对话里的视图链接、视图 iframe 的地址带的工程和归属（view-open.ts，每个对话和整页按归属接请求的是 components/use-view-open.ts），交接卡片和发出去的消息（handoff.ts）、助手回复里指向本机文件的链接怎么认、在哪种窗口里开（file-links.ts，换成的工程路径按页面记在 located-files.ts）、等批准时输入框是拒绝还是插话（composer-mode.ts）、问题卡片的草稿和交上去的回答（question-draft.ts）、空对话的例句按项目取一次记着（thread-examples.ts）、小对话的消息列表怎么排、展开条写的头一句、"在完整对话里看"停在哪一条（mini-chat.ts）、助手建了东西时按对话、按一轮自动开哪些窗口，负责人动过标签后这一轮不再开（created-open.ts）、本地缓存面板的行和大小（local-cache.ts）、新建的几步和各步的状态（creation.ts）
 vite.config.ts         root 是 web/，打包输出到 dist/（`--mode release` 时到 dist-release/web/），按模式定义打包变量

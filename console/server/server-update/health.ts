@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { databaseFiles, readUserVersion } from '@dfs/updater/data'
+import { databaseFiles, verifiedVersion } from '@dfs/updater/data'
 import type { PluginHost } from '../plugins/host.ts'
 
 export interface HealthReport {
@@ -29,7 +29,7 @@ export async function healthReport(deps: {
   )
   const databases = databaseFiles(deps.dataDir).map((name) => {
     try {
-      return { name, version: readUserVersion(join(deps.dataDir, name)), error: null }
+      return { name, version: verifiedVersion(join(deps.dataDir, name)), error: null }
     } catch (error) {
       return { name, version: null, error: (error as Error).message }
     }

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync, readFileSync, type WriteStream } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { ambientLanguage, copyOf, LOCALES, localized, setAmbientLanguage } from '@dfs/contracts'
+import { ambientLanguage, copyOf, LOCALES, localized, progressText, setAmbientLanguage } from '@dfs/contracts'
 import {
   type ConsoleToDesktop,
   type IdleReason,
@@ -20,7 +20,8 @@ import { localChoices, localLock } from '@dfs/contracts/local-console'
 import { callControl, connectWindow, controlTarget, type LocalWorkspace } from '@dfs/contracts/local-control'
 import { failureText } from '@dfs/updater/errors'
 import { MAINTENANCE_FILE, Maintenance } from '@dfs/updater/maintenance'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } from 'electron'
+import { PROGRESS } from '@dfs/updater/upgrade'
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, nativeImage, session, shell, Tray } from 'electron'
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
 import type { UploadHub } from './client/uploads/hub.ts'
 import { matchesOrigin } from './client/web-session.ts'
@@ -43,7 +44,9 @@ import {
   updateFeedOf,
   updateKeysOf,
 } from './launch.ts'
+import { NotifyPermission } from './notify-permission.ts'
 import { disconnectText, watchServiceStop } from './service-stop.ts'
+import { allowShowWindow } from './show-window.ts'
 import { outcomeDetail, outcomeLine, UpdateRunner } from './update-runner.ts'
 import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
 import { updateDialog, updateMenuLabel } from './updates.ts'
@@ -88,6 +91,14 @@ function openLog() {
 function writeLog(line: string) {
   log?.write(`[${new Date().toISOString()}] ${line}\n`)
 }
+
+const notifyPermission = new NotifyPermission({
+  appId: APP_ID,
+  userDataDir,
+  request: () => Notification.isSupported(),
+  openUrl: (url) => shell.openExternal(url),
+  log: writeLog,
+})
 
 let window: BrowserWindow | null = null
 let takeServiceStop: ReturnType<typeof watchServiceStop> | undefined
@@ -153,6 +164,12 @@ function createWindow() {
     webPreferences: { contextIsolation: true, sandbox: true, preload: join(__dirname, 'host-preload.cjs') },
   })
   takeServiceStop = watchServiceStop(window.webContents, () => origin)
+  allowShowWindow(window.webContents, () => origin, showWindow)
+  notifyPermission.allow(
+    window.webContents,
+    () => origin,
+    () => Boolean(window?.isFocused()),
+  )
   window.once('ready-to-show', () => window?.show())
   window.on('close', (event) => {
     if (quitting) return
@@ -194,8 +211,8 @@ function escapeHtml(text: string) {
 
 function messagePage(text: string) {
   return `<!doctype html><html lang="${LOCALES[ambientLanguage()]}"><meta charset="utf-8"><title>${APP_NAME}</title>
-<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.7 system-ui,sans-serif;background:Canvas;color:CanvasText}p{max-width:42rem;padding:0 24px;white-space:pre-wrap}</style>
-<body><p>${escapeHtml(text)}</p></body></html>`
+<style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.7 system-ui,sans-serif;background:Canvas;color:CanvasText}p{max-width:42rem;padding:0 24px;white-space:pre-wrap;overflow-wrap:anywhere}section{width:min(84vw,24rem)}small{display:block;opacity:.72;margin:4px 0 14px}progress{display:block;width:100%;height:10px;accent-color:#328378}@media(prefers-color-scheme:dark){progress{accent-color:#5ad2bd}}</style>
+<body><p>${escapeHtml(text)}</p><section hidden role="status"><strong></strong><small></small><progress></progress></section></body></html>`
 }
 
 function showMessage(text: string) {
@@ -332,14 +349,25 @@ async function runCommand(action: string, extra: string[] = [], options: Record<
   })
 }
 
+function showMigration() {
+  if (!window || origin || !window.webContents.getURL().startsWith('data:')) return
+  try {
+    const { instance, value } = JSON.parse(readFileSync(join(dataDir, PROGRESS), 'utf8'))
+    if (instance && instance === localLock(dataDir)?.instanceId)
+      window.webContents.send('dfs-migration', { ...progressText(value), done: value.done, total: value.total })
+  } catch {}
+}
+
 async function startServer() {
   if (starting) return starting
+  const watching = setInterval(showMigration, 100)
   starting = attach()
     .catch(async (error: Error) => {
       writeLog(error.message)
       if (!(await failVerification(error.message))) showDatabaseProblem(error.message)
     })
     .finally(() => {
+      clearInterval(watching)
       starting = null
     })
   return starting
@@ -389,6 +417,7 @@ async function observeService() {
     disconnected()
   }
   if (!stopped || !holder) return
+  showMigration()
   if (!(await verifiedWorkspace(holder))) return
   if (!stopped || quitting || starting || localLock(dataDir)?.pid !== holder.pid) return
   starting = connectTo(holder)
@@ -690,6 +719,8 @@ function startUpdater() {
   maintenance?.stop()
   maintenance = null
   runner = new UpdateRunner({
+    managedService: Boolean(selection.selected?.prefix),
+    port,
     dataDir,
     userDataDir,
     feed: updateFeed,
@@ -798,6 +829,11 @@ function startHost() {
     startConnections()
     createTray()
     createWindow()
+    if (window?.webContents.isLoading())
+      await new Promise<void>((resolve) => {
+        const done = () => resolve()
+        window?.webContents.once('did-stop-loading', done)
+      })
     announceOutcome()
     setInterval(() => void observeService(), 1500).unref()
     await startServer()
@@ -818,6 +854,7 @@ function startConnections() {
     store: connections,
     uploadsChanged: updateTray,
     secureOrigins,
+    notifyPermission,
     log: writeLog,
     relaunch,
     updates: {

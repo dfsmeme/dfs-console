@@ -3,7 +3,6 @@ import { useSidebar } from '@dfs/ui/components/ui/sidebar'
 import { cn } from '@dfs/ui/lib/utils'
 import { Filter, FolderKanban, SquarePen } from 'lucide-react'
 import { useCallback } from 'react'
-import { labelBesideBadge } from '@/lib/project-badge'
 import { useDraftAccess } from '@/lib/projects'
 import { navigate } from '@/lib/router'
 import { draftPath } from '@/lib/routes'
@@ -57,7 +56,7 @@ export function ProjectMenu({
           project={{ id: projectId, name: label }}
           className="h-3.5 w-4 shrink-0 rounded-[4px] text-[7.5px]"
         />
-        {compact ? null : <span className="min-w-0 truncate">{labelBesideBadge(label)}</span>}
+        {compact ? null : <span className="min-w-0 truncate">{label}</span>}
       </MenuTrigger>
       <MenuPopup align="start" className="w-[min(16rem,calc(100vw-2rem))]">
         <MenuItem onClick={() => showThreads(projectId)} data-project-menu-item="only-project">

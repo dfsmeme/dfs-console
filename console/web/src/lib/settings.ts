@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type {
+  ProviderId,
   SettingInfo,
   SettingJson,
   SettingResponse,
@@ -32,7 +33,7 @@ export function applySettingUpdates(snapshot: SettingsSnapshot, updates: Setting
 }
 
 let state: SettingsState = { snapshot: null, error: null }
-let loading = false
+let loadSeq = 0
 let stopEvents: (() => void) | null = null
 const listeners = new Set<() => void>()
 
@@ -42,13 +43,16 @@ function setState(next: SettingsState) {
 }
 
 function load() {
-  if (loading) return
-  loading = true
+  const request = ++loadSeq
+  const sentAt = eventSeq
   api<SettingsSnapshot>('/api/settings')
-    .then((snapshot) => setState({ snapshot, error: null }))
-    .catch((error: Error) => setState({ ...state, error: error.message }))
-    .finally(() => {
-      loading = false
+    .then((snapshot) => {
+      if (request !== loadSeq) return
+      const updates = [...eventSeen.values()].filter((entry) => entry.seq > sentAt).map((entry) => entry.setting)
+      setState({ snapshot: applySettingUpdates(snapshot, updates), error: null })
+    })
+    .catch((error: Error) => {
+      if (request === loadSeq) setState({ ...state, error: error.message })
     })
 }
 
@@ -65,11 +69,11 @@ export function eventIsNewer(seen: SeenEvent | undefined, sentAt: number, value:
   return seen !== undefined && seen.seq > sentAt && JSON.stringify(seen.value) === JSON.stringify(value)
 }
 
-const eventSeen = new Map<string, SeenEvent>()
+const eventSeen = new Map<string, SeenEvent & { setting: SettingInfo }>()
 let eventSeq = 0
 
 function mergeEvent(updates: SettingInfo[]) {
-  for (const update of updates) eventSeen.set(update.key, { seq: ++eventSeq, value: update.value })
+  for (const update of updates) eventSeen.set(update.key, { seq: ++eventSeq, value: update.value, setting: update })
   merge(updates)
 }
 
@@ -106,7 +110,9 @@ export function useSetting(key: string) {
 
 function accept(response: SettingResponse, sentAt: number) {
   if (!response.ok) throw new ApiError(400, response.error)
-  if (!eventIsNewer(eventSeen.get(response.setting.key), sentAt, response.setting.value)) merge([response.setting])
+  const seen = eventSeen.get(response.setting.key)
+  if (!seen || seen.seq <= sentAt) mergeEvent([response.setting])
+  else if (!eventIsNewer(seen, sentAt, response.setting.value)) load()
   return response.setting
 }
 
@@ -116,6 +122,20 @@ export async function saveSetting(key: string, value: SettingJson) {
     await api<SettingResponse>(`/api/settings/${encodeURIComponent(key)}`, { method: 'POST', body: { value } }),
     sentAt,
   )
+}
+
+export async function changeProvider(id: ProviderId, addition: { restore: boolean; enabled: boolean } | null) {
+  const sentAt = eventSeq
+  try {
+    const result = await api<SettingResponse>(`/api/providers/${id}/${addition ? 'add' : 'remove'}`, {
+      method: 'POST',
+      body: addition ?? undefined,
+    })
+    return accept(result, sentAt)
+  } catch (error) {
+    reloadSettings()
+    throw error
+  }
 }
 
 export async function resetSetting(key: string) {

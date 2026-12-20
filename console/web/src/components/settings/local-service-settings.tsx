@@ -151,7 +151,7 @@ export function LocalServiceSettingsPanel({ service }: { service: LocalServiceSt
     setAsking(false)
   }
   return (
-    <div className="@container flex flex-col gap-6" data-local-service>
+    <div className="flex flex-col gap-6" data-local-service>
       {view.waiting ? (
         <Alert variant="warning" data-local-service-waiting>
           <Hourglass aria-hidden="true" />
@@ -167,59 +167,56 @@ export function LocalServiceSettingsPanel({ service }: { service: LocalServiceSt
         </Alert>
       ) : null}
       {error ? <ErrorText text={error} /> : null}
-      <div className="grid items-start gap-6 @6xl:grid-cols-2">
-        <SettingsSection title={copy.service} className="min-w-0">
-          <SettingsRow
-            title={
-              <span className="inline-flex items-center gap-2" data-local-service-state="running">
-                <span className="size-2 rounded-full bg-success" aria-hidden="true" />
-                {copy.running}
-                <span
-                  className="font-normal text-muted-foreground"
-                  data-local-service-mode={resident ? 'resident' : 'on-demand'}
-                >
-                  {resident ? copy.resident : copy.onDemand}
-                </span>
-              </span>
-            }
-            control={
-              <Button
-                variant="destructive-outline"
-                size="sm"
-                disabled={acting || Boolean(view.waiting)}
-                onClick={() => void openStop()}
-                data-local-service-stop
+      <SettingsSection title={copy.service}>
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-2" data-local-service-state="running">
+              <span className="size-2 rounded-full bg-success" aria-hidden="true" />
+              {copy.running}
+              <span
+                className="font-normal text-muted-foreground"
+                data-local-service-mode={resident ? 'resident' : 'on-demand'}
               >
-                <Power aria-hidden="true" />
-                {copy.stop}
-              </Button>
-            }
-          />
-          <SettingsRow
-            title={copy.version}
-            control={
-              <span className="break-all font-mono text-muted-foreground text-xs" data-local-service-version>
-                {view.version}
+                {resident ? copy.resident : copy.onDemand}
               </span>
-            }
-          />
-        </SettingsSection>
-        <SettingsSection title={copy.startup} className="min-w-0">
-          <SettingsRow
-            title={copy.autostart}
-            status={view.problem ? <ErrorText text={copy.autostartUnknown(view.problem)} /> : undefined}
-            control={
-              <Switch
-                checked={resident}
-                disabled={acting || view.autostart === null}
-                aria-label={copy.autostart}
-                onCheckedChange={(enabled) => service.setAutostart(enabled)}
-                data-local-service-autostart
-              />
-            }
-          />
-        </SettingsSection>
-      </div>
+            </span>
+          }
+          control={
+            <Button
+              variant="destructive-outline"
+              size="sm"
+              disabled={acting || Boolean(view.waiting)}
+              onClick={() => void openStop()}
+              data-local-service-stop
+            >
+              <Power aria-hidden="true" />
+              {copy.stop}
+            </Button>
+          }
+        />
+        <SettingsRow
+          title={copy.version}
+          control={
+            <span className="break-all font-mono text-muted-foreground text-xs" data-local-service-version>
+              {view.version}
+            </span>
+          }
+        />
+        <SettingsRow
+          inline
+          title={copy.autostart}
+          status={view.problem ? <ErrorText text={copy.autostartUnknown(view.problem)} /> : undefined}
+          control={
+            <Switch
+              checked={resident}
+              disabled={acting || view.autostart === null}
+              aria-label={copy.autostart}
+              onCheckedChange={(enabled) => service.setAutostart(enabled)}
+              data-local-service-autostart
+            />
+          }
+        />
+      </SettingsSection>
       <StopDialog
         open={asking}
         busy={busy}

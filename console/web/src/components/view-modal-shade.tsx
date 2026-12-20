@@ -57,7 +57,7 @@ export function ViewModalShade({
           data-view-modal-shade-side={side}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onDismiss('outside')}
-          className="fade-in-0 fixed z-50 animate-in bg-black/32 backdrop-blur-sm duration-200"
+          className="fade-in-0 fixed z-50 animate-in bg-black/32 backdrop-blur-sm duration-200 motion-reduce:animate-none"
           style={rect}
         />
       ))}

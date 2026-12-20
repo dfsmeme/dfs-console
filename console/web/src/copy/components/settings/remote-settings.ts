@@ -15,7 +15,12 @@ export const remoteSettingsCopy = bilingual({
     incomingFrom: (address: string) => `连入来源 ${address}`,
     retry: '重试',
     grantTitle: '项目和助手授权',
-    localOnly: '仅限本机',
+    noUsableAddress: '别的电脑连不上这台。请在另一台电脑上生成连接码，再填到下面的“用连接码添加”。',
+    tailscaleHttps: 'Tailscale HTTPS',
+    lan: '局域网',
+    copyAddress: (label: string) => `复制${label}地址`,
+    unusable: '不能用',
+    addressSettings: '在“地址和设备”里查看或修改',
     notNotified: (fingerprint: string) => `本机已解除与 ${fingerprint} 的连接。尚未通知对方，重连时会自动通知。`,
     directOnly: (a: string, b: string) =>
       `如果 ${a} 和 ${b} 还没互连，请在这两台电脑之间直接添加。其他电脑不会代为转发。`,
@@ -114,7 +119,13 @@ export const remoteSettingsCopy = bilingual({
     incomingFrom: (address: string) => `Incoming from ${address}`,
     retry: 'Retry',
     grantTitle: 'Project and agent access',
-    localOnly: 'This computer only',
+    noUsableAddress:
+      'Other computers can’t reach this one. Create a connection code on the other computer, then enter it below under “Enter a connection code”.',
+    tailscaleHttps: 'Tailscale HTTPS',
+    lan: 'LAN',
+    copyAddress: (label: string) => `Copy ${label} address`,
+    unusable: 'Not usable',
+    addressSettings: 'View or change in “Addresses & devices”',
     notNotified: (fingerprint: string) =>
       `Removed ${fingerprint} here. The other computer has yet to be notified. We’ll notify it when it reconnects.`,
     directOnly: (a: string, b: string) =>

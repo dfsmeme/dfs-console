@@ -8,6 +8,7 @@ import { openWhileShown } from './while-shown'
 export interface ConsoleEventSubscriber {
   onEvent: (event: ConsoleEvent) => void
   onReconnect?: () => void
+  onDrop?: () => void
 }
 
 const subscribers = new Set<ConsoleEventSubscriber>()
@@ -24,6 +25,9 @@ function connect(reopened: boolean) {
         return
       }
       for (const subscriber of subscribers) subscriber.onEvent(event)
+    },
+    onDrop: () => {
+      for (const subscriber of subscribers) subscriber.onDrop?.()
     },
     onOpen: (reconnected) => {
       if (reconnected) for (const subscriber of subscribers) subscriber.onReconnect?.()

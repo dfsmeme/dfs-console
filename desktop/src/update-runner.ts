@@ -1,12 +1,13 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { accessSync, constants, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import type { UpdateMode, UpdateOutcome, UpdateState } from '@dfs/contracts/desktop'
 import { UPDATE_CHECK_FILE } from '@dfs/updater/check-record'
-import { type DataVerdict, databaseVersions, dataCompatible } from '@dfs/updater/data'
+import type { DataVerdict } from '@dfs/updater/data'
 import { type TrustedKey, trustedKey } from '@dfs/updater/envelope'
 import type { Updater } from '@dfs/updater/updater'
+import { readInventory, requireDatabases, rollbackCheck, withInstallSnapshot } from '@dfs/updater/upgrade'
 import { app, BrowserWindow } from 'electron'
 import { mainCopy } from './copy/main.ts'
 import {
@@ -20,6 +21,7 @@ import {
   readInstallResult,
   removeLeftovers,
   removePrevious,
+  replacementTarget,
   rollbackAppImage,
   startupCase,
   swapAppImage,
@@ -33,7 +35,9 @@ import { UPDATE_SETTINGS_FILE } from './update-settings.ts'
 import { desktopUpdater, feedAllowed, installKindOf, packageKindOf, updatePlatformOf } from './updates.ts'
 
 export interface RunnerOptions {
+  managedService: boolean
   dataDir: string
+  port: number
   userDataDir: string
   feed: string | null
   keys: readonly string[]
@@ -152,6 +156,11 @@ export class UpdateRunner {
   verified() {
     const record = this.#verifying
     if (!record) return
+    if (!this.#options.managedService) {
+      const state = readInventory(this.#options.dataDir)
+      if (!state || state.release !== record.to || state.pending) throw new Error(copyOf(mainCopy).disconnected)
+      requireDatabases(this.#options.dataDir, record.databases)
+    }
     this.#verifying = null
     if (this.#verifyTimer) clearTimeout(this.#verifyTimer)
     this.#verifyTimer = null
@@ -177,11 +186,22 @@ export class UpdateRunner {
     this.#verifying = null
     if (this.#verifyTimer) clearTimeout(this.#verifyTimer)
     this.#verifyTimer = null
-    const verdict = () => dataCompatible(record.databases, databaseVersions(this.#options.dataDir))
+    const verdict = (): DataVerdict => {
+      if (this.#options.managedService) return { compatible: true, newer: [], missing: [], unreadable: [] }
+      try {
+        return rollbackCheck(this.#options.dataDir, record.databases)
+      } catch {
+        return { compatible: false, unreadable: [this.#options.dataDir], missing: [], newer: [] }
+      }
+    }
     let data = verdict()
     if (data.compatible) {
-      await stop?.()
-      data = verdict()
+      try {
+        await stop?.()
+        data = verdict()
+      } catch (error) {
+        data = { compatible: false, unreadable: [(error as Error).message], missing: [], newer: [] }
+      }
     }
     this.#options.log(copyOf(mainCopy).verifyFailedLog(record.to, reason, dataNote(data)))
     const backups = join(this.#options.dataDir, 'backups')
@@ -289,7 +309,13 @@ export class UpdateRunner {
     this.updater?.setMode(mode)
   }
 
-  #record(kind: InstallRecord['kind'], appPath: string, target: string, previous: string): InstallRecord {
+  #record(
+    kind: InstallRecord['kind'],
+    appPath: string,
+    target: string,
+    previous: string,
+    databases: Record<string, number>,
+  ): InstallRecord {
     const updater = this.updater
     return {
       from: app.getVersion(),
@@ -299,7 +325,7 @@ export class UpdateRunner {
       app: appPath,
       target,
       previous,
-      databases: databaseVersions(this.#options.dataDir),
+      databases,
     }
   }
 
@@ -321,57 +347,62 @@ export class UpdateRunner {
     if (!file) return false
     const appImage = process.env.APPIMAGE
     const version = updater.state.release?.version ?? ''
-    if (this.#windows) {
-      const record = this.#record('windows', process.execPath, process.execPath, windowsPreviousOf(process.execPath))
-      rmSync(this.#resultFile, { force: true })
-      this.#file.record = record
-      this.#save()
-      const script = windowsInstallScript({
-        installer: file,
-        app: process.execPath,
-        result: this.#resultFile,
-        pid: process.pid,
-        relaunch,
-      })
-      const command = powerShellCommand(script, process.env)
-      this.#options.log(copyOf(mainCopy).updateInstalling(file))
-      try {
-        await new Promise<void>((resolveSpawn, rejectSpawn) => {
-          const child = detached(command.file, command.args)
-          child.once('error', rejectSpawn)
-          child.once('spawn', () => {
-            child.unref()
-            resolveSpawn()
-          })
+    const install = async (databases: Record<string, number>) => {
+      if (this.#windows) {
+        const record = this.#record(
+          'windows',
+          process.execPath,
+          process.execPath,
+          windowsPreviousOf(process.execPath),
+          databases,
+        )
+        rmSync(this.#resultFile, { force: true })
+        this.#file.record = record
+        writeInstallFile(this.#installFile, this.#file)
+        const script = windowsInstallScript({
+          installer: file,
+          app: process.execPath,
+          result: this.#resultFile,
+          pid: process.pid,
+          relaunch,
         })
-      } catch (error) {
-        this.#file.record = null
-        this.#save()
-        throw error
+        const command = powerShellCommand(script, process.env)
+        this.#options.log(copyOf(mainCopy).updateInstalling(file))
+        try {
+          await new Promise<void>((resolveSpawn, rejectSpawn) => {
+            const child = detached(command.file, command.args)
+            child.once('error', rejectSpawn)
+            child.once('spawn', () => {
+              child.unref()
+              resolveSpawn()
+            })
+          })
+        } catch (error) {
+          this.#file.record = null
+          this.#save()
+          throw error
+        }
+        app.releaseSingleInstanceLock()
+        return true
       }
-      app.releaseSingleInstanceLock()
+      if (!appImage) return false
+      const target = replacementTarget(appImage, app.getVersion(), basename(file))
+      this.#file.record = this.#record('appimage', appImage, target, `${appImage}.previous`, databases)
+      writeInstallFile(this.#installFile, this.#file)
+      swapAppImage({ appImage, current: app.getVersion(), downloaded: file })
+      this.#options.log(
+        relaunch ? copyOf(mainCopy).updateSwapped(target) : copyOf(mainCopy).updateSwappedOnQuit(target),
+      )
+      if (relaunch) {
+        app.releaseSingleInstanceLock()
+        detached(target, process.argv.slice(1)).unref()
+      }
       return true
     }
-    if (!appImage) return false
-    const databases = databaseVersions(this.#options.dataDir)
-    const { target, previous } = swapAppImage({ appImage, current: app.getVersion(), downloaded: file })
-    this.#file.record = {
-      from: app.getVersion(),
-      to: version,
-      at: Date.now(),
-      kind: 'appimage',
-      app: appImage,
-      target,
-      previous,
-      databases,
-    }
-    this.#save()
-    this.#options.log(relaunch ? copyOf(mainCopy).updateSwapped(target) : copyOf(mainCopy).updateSwappedOnQuit(target))
-    if (relaunch) {
-      app.releaseSingleInstanceLock()
-      detached(target, process.argv.slice(1)).unref()
-    }
-    return true
+    if (this.#options.managedService) return install({})
+    return withInstallSnapshot(this.#options.dataDir, this.#options.port, version, ({ databases }) =>
+      install(databases),
+    )
   }
 
   launchInstallPending() {

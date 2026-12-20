@@ -26,7 +26,7 @@ export function distOf(edition: ServerEdition) {
 
 export function missingServiceEntries(appDir: string, edition: ServerEdition) {
   const dir = `console/${distOf(edition)}`
-  return ['server.js', 'service.js', 'resume-monitor.js']
+  return ['server.js', 'service.js', 'resume-monitor.js', 'migration-listener.js']
     .map((entry) => `${dir}/${entry}`)
     .filter((path) => {
       const file = lstatSync(join(appDir, path), { throwIfNoEntry: false })

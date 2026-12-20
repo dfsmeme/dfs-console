@@ -263,6 +263,7 @@ export function SettingFieldRow({ setting, status }: { setting: SettingInfo; sta
   return (
     <SettingsRow
       data-setting={setting.key}
+      inline={setting.input.type === 'boolean'}
       title={localized(setting.label)}
       description={localized(setting.description)}
       resetAction={

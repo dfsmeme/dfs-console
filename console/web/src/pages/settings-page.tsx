@@ -9,6 +9,7 @@ import { DeclaredSettingsPanel } from '@/components/settings/declared-settings'
 import { DevicesSettingsPanel } from '@/components/settings/devices-settings'
 import { GeneralSettingsPanel } from '@/components/settings/general-settings'
 import { LocalServiceSettingsPanel, LocalServiceStoppedScreen } from '@/components/settings/local-service-settings'
+import { ManageAgentsPanel } from '@/components/settings/manage-agents'
 import { OnboardingSettingsPanel } from '@/components/settings/onboarding-settings'
 import { ProviderSettingsPanel } from '@/components/settings/provider-settings'
 import { RemoteSettingsPanel } from '@/components/settings/remote-settings'
@@ -22,12 +23,13 @@ import { type DeviceList, useDevices } from '@/lib/devices'
 import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
 import { type LocalServiceState, useLocalService } from '@/lib/local-service'
+import { providerPreferences } from '@/lib/providers'
 import { navigate, useMediaQuery } from '@/lib/router'
 import { reloadSettings } from '@/lib/settings'
-import { PROVIDERS_SECTION, providerSectionId, type SettingsSectionEntry, settingsPath } from '@/lib/settings-sections'
+import { DEFAULT_SECTION, type SettingsSectionEntry, settingsPath } from '@/lib/settings-sections'
 import { reloadStorage } from '@/lib/storage'
 import { useSettingsSection } from '@/lib/use-settings-section'
-import { PROVIDER_IDS, type SettingsSnapshot } from '../../../shared/api'
+import { PROVIDERS_SECTION, type SettingsSnapshot } from '../../../shared/api'
 import { settingsPageCopy } from '../copy/pages/settings-page'
 import { useCopy } from '../lib/language'
 
@@ -35,7 +37,7 @@ function BackToList() {
   const copy = useCopy(settingsPageCopy)
 
   const back = () => {
-    if ((history.state as { fromSettingsList?: boolean } | null)?.fromSettingsList) history.back()
+    if (history.state?.fromSettingsList || history.state?.fromAgentList) history.back()
     else navigate('/settings', { replace: true })
   }
   return (
@@ -66,14 +68,17 @@ function Panel({
   if (section.panel === 'local-service') return <LocalServiceSettingsPanel service={localService} />
   if (section.panel === 'remote') return <RemoteSettingsPanel />
   if (section.panel === 'devices') return <DevicesSettingsPanel list={devices} snapshot={snapshot} />
-  if (section.panel === 'storage') return <StorageSettingsPanel />
+  if (section.panel === 'storage') return <StorageSettingsPanel snapshot={snapshot} />
   if (section.panel === 'onboarding') return <OnboardingSettingsPanel />
   if (section.panel === 'about') return <AboutSettingsPanel />
   if (section.panel === 'updates') return <UpdateSettingsPanel />
   if (section.panel === 'agent-instructions') return <AgentInstructionsPanel />
   if (!snapshot) return null
   if (section.panel === 'general') return <GeneralSettingsPanel snapshot={snapshot} />
-  if (section.panel === 'provider' && section.provider) {
+  if (section.panel === PROVIDERS_SECTION) return <ManageAgentsPanel snapshot={snapshot} />
+  if (section.panel === 'provider') {
+    if (!providerPreferences(snapshot, section.provider).added)
+      return <ManageAgentsPanel snapshot={snapshot} target={section.provider} />
     return <ProviderSettingsPanel key={section.provider} provider={section.provider} snapshot={snapshot} />
   }
   return <DeclaredSettingsPanel snapshot={snapshot} section={section} />
@@ -84,18 +89,16 @@ export function SettingsPage() {
 
   const wide = useMediaQuery(WIDE_QUERY)
   const devices = useDevices()
-  const { path, snapshot, sections, state } = useSettingsSection()
+  const { path, snapshot, state } = useSettingsSection()
   const section = path?.section
-  const first = sections[0]?.id
   const localService = useLocalService(
     snapshot?.canManageLocalService === true,
     state.kind === 'ready' && state.section.panel === 'local-service',
   )
 
   useLayoutEffect(() => {
-    if (section === PROVIDERS_SECTION) navigate(settingsPath(providerSectionId(PROVIDER_IDS[0])), { replace: true })
-    else if (wide && section === null && first) navigate(settingsPath(first), { replace: true })
-  }, [wide, section, first])
+    if (wide && section === null) navigate(settingsPath(DEFAULT_SECTION), { replace: true })
+  }, [wide, section])
 
   const missing = state.kind === 'missing'
   const current = state.kind === 'missing' ? null : state.section
@@ -116,12 +119,7 @@ export function SettingsPage() {
       <LoadingArea title={copy.loading} className="h-full" data-settings-loading />
     ) : (
       <SettingsPageContainer
-        wide={
-          state.kind === 'ready' &&
-          (state.section.panel === 'about' ||
-            state.section.panel === 'updates' ||
-            state.section.panel === 'local-service')
-        }
+        wide={state.kind === 'ready' && (state.section.panel === 'about' || state.section.panel === 'updates')}
       >
         {state.kind === 'ready' ? (
           <Panel section={state.section} snapshot={snapshot} devices={devices} localService={localService} />

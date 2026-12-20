@@ -572,3 +572,13 @@ describe('读会话时每条的文字', () => {
     expect(itemText({ ...card, params: {} })).toBe('[插件卡片「风格提议」] styles styles')
   })
 })
+
+it('停用的助手和它的自定义模型不列入编排能力，当前对话身份不变', async () => {
+  const { thread } = await owner()
+  const status = await provider.status()
+  provider.status = async () => ({ ...status, enabled: false })
+  expect(await orchestrator.capabilities(thread.id)).toMatchObject({
+    you: { provider: thread.provider },
+    providers: [],
+  })
+})

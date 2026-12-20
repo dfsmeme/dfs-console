@@ -1,6 +1,7 @@
 import { copyOf } from '@dfs/contracts'
 import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
 import { cn } from '@dfs/ui/lib/utils'
+import { Bot } from 'lucide-react'
 import { useRef, useState } from 'react'
 import {
   modelCapabilities,
@@ -94,7 +95,7 @@ export function ProviderModelPicker({
   const states = Object.fromEntries(
     PROVIDER_IDS.map((id) => {
       const status = providers?.find((candidate) => candidate.id === id)
-      return [id, { status, usable: providerUsable(status, settings[id]) }]
+      return [id, { status, added: preferences[id].added, usable: providerUsable(status, settings[id]) }]
     }),
   ) as Record<ProviderId, PickerProviderState>
   const layout = pickerLayout(panel?.width ?? null)
@@ -118,9 +119,10 @@ export function ProviderModelPicker({
     void saveSetting(providerSettingKey(target.provider, 'favoriteModels'), next).catch(() => {})
   }
 
-  const ariaLabel = [copy.modelLabel(PROVIDER_NAMES[provider], label), effort.detail]
-    .filter(Boolean)
-    .join(copy.labelSep)
+  const choose = !lockedProvider && !states[provider].usable
+  const ariaLabel = choose
+    ? copy.choose
+    : [copy.modelLabel(PROVIDER_NAMES[provider], label), effort.detail].filter(Boolean).join(copy.labelSep)
 
   return (
     <Popover open={open} onOpenChange={changeOpen}>
@@ -131,7 +133,7 @@ export function ProviderModelPicker({
             size={size}
             data-chat-provider-model-picker
             aria-label={ariaLabel}
-            title={[label, effort.detail].filter(Boolean).join(' · ')}
+            title={choose ? copy.choose : [label, effort.detail].filter(Boolean).join(' · ')}
             data-label-level={labelLevel}
             className={cn(
               'group/model-trigger justify-between whitespace-nowrap data-popup-open:bg-accent data-popup-open:text-foreground',
@@ -142,13 +144,17 @@ export function ProviderModelPicker({
         }
       >
         <span className={cn('flex min-w-0 flex-1 items-center', size === 'xs' ? 'gap-1' : 'gap-1.5')}>
-          <ProviderIcon provider={provider} className={size === 'xs' ? 'size-3.5' : 'size-4'} />
+          {choose ? (
+            <Bot className="size-4" />
+          ) : (
+            <ProviderIcon provider={provider} className={size === 'xs' ? 'size-3.5' : 'size-4'} />
+          )}
           {labelLevel === 'full' ? (
             <span className="min-w-0 max-w-56 flex-1 truncate" data-chat-provider-model-picker-label>
-              {label}
+              {choose ? copy.choose : label}
             </span>
           ) : null}
-          {labelLevel === 'icon' ? null : effort.suffix}
+          {choose || labelLevel === 'icon' ? null : effort.suffix}
         </span>
       </PopoverTrigger>
       <PopoverPopup
@@ -179,38 +185,42 @@ export function ProviderModelPicker({
                 onRequestClose={() => setOpen(false)}
               />
             </div>
-            <section
-              aria-label={copy.effort}
-              data-model-picker-effort
-              className={cn(
-                'flex min-h-0 flex-col border-border/70 bg-muted/40',
-                stacked ? 'max-h-64 w-full shrink border-t' : 'shrink-0 border-l',
-              )}
-              style={stacked ? undefined : { width: layout.effortWidth }}
-              onKeyDownCapture={(event) => {
-                if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey) return
-                event.preventDefault()
-                event.stopPropagation()
-                searchInputRef.current?.focus()
-              }}
-            >
-              <ComposerEffortColumn
-                modelLabel={label}
-                checkEffort={checkEffort}
-                capabilities={capabilities}
-                traits={traits}
-                onEffortChange={(next) => onChoice({ effort: next })}
-              />
-            </section>
+            {!choose ? (
+              <section
+                aria-label={copy.effort}
+                data-model-picker-effort
+                className={cn(
+                  'flex min-h-0 flex-col border-border/70 bg-muted/40',
+                  stacked ? 'max-h-64 w-full shrink border-t' : 'shrink-0 border-l',
+                )}
+                style={stacked ? undefined : { width: layout.effortWidth }}
+                onKeyDownCapture={(event) => {
+                  if (event.key !== 'ArrowLeft' || event.altKey || event.ctrlKey || event.metaKey) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  searchInputRef.current?.focus()
+                }}
+              >
+                <ComposerEffortColumn
+                  modelLabel={label}
+                  checkEffort={checkEffort}
+                  capabilities={capabilities}
+                  traits={traits}
+                  onEffortChange={(next) => onChoice({ effort: next })}
+                />
+              </section>
+            ) : null}
           </div>
-          <ComposerPickerFooter
-            provider={provider}
-            capabilities={capabilities}
-            traits={traits}
-            permissionMode={choice.permissionMode}
-            onTraitsChange={(next) => onChoice(next)}
-            onPermissionModeChange={(permissionMode) => onChoice({ permissionMode })}
-          />
+          {!choose ? (
+            <ComposerPickerFooter
+              provider={provider}
+              capabilities={capabilities}
+              traits={traits}
+              permissionMode={choice.permissionMode}
+              onTraitsChange={(next) => onChoice(next)}
+              onPermissionModeChange={(permissionMode) => onChoice({ permissionMode })}
+            />
+          ) : null}
         </div>
       </PopoverPopup>
     </Popover>

@@ -82,7 +82,7 @@ export function defineConsoleSettings(
       label: bothOf(consoleSettingsCopy, 'lanDirect'),
       description: bothOf(consoleSettingsCopy, 'lanDirectDescription'),
       input: { type: 'boolean' },
-      defaultValue: false,
+      defaultValue: !isolated,
       env: isolated ? { name: 'DFS_CONSOLE_ISOLATED_HOST', parse: () => false } : undefined,
     },
     {
@@ -162,7 +162,7 @@ export function claimLanguage(settings: Settings, language: Language) {
   return settings.set(CONSOLE_SETTINGS.language, language)
 }
 
-export function wireLanDirect(settings: Settings, listener: Pick<ConsoleListener, 'apply' | 'onChange'>) {
+export function startConsoleListener(settings: Settings, listener: ConsoleListener) {
   settings.onChange(CONSOLE_SETTINGS.lanDirect, (value) => void listener.apply(value === true))
-  listener.onChange(() => settings.refresh(CONSOLE_SETTINGS.lanDirect))
+  return listener.start(settings.get(CONSOLE_SETTINGS.lanDirect) === true)
 }

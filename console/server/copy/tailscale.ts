@@ -7,7 +7,7 @@ export const tailscaleCopy = bilingual({
     text: '固定文本',
     unknownHandler: '未知的处理方式',
     tcp: (TCPForward: string | number | null | undefined) => `TCP 转发到 ${TCPForward}`,
-    retry: '然后在设置中关闭再开启远程访问，或重启工作台',
+    retry: '之后会自动恢复；想立即重试，在设置中关闭再开启远程访问',
     notInstalled: (retry: string | number | null | undefined) =>
       `未安装 tailscale：安装 Tailscale 并登录，${retry}；仅在本机使用时可忽略`,
     notRunning: (retry: string | number | null | undefined) =>
@@ -24,9 +24,8 @@ export const tailscaleCopy = bilingual({
       servePort: string | number | null | undefined,
       target: string | number | null | undefined,
       servePort2: string | number | null | undefined,
-      retry: string | number | null | undefined,
     ) =>
-      `tailnet 的 HTTPS ${servePort} 端口已发布其他服务（${target}），未覆盖：如需改为工作台，先用 tailscale serve status 确认，再执行 tailscale serve --https=${servePort2} off 撤销，${retry}`,
+      `tailnet 的 HTTPS ${servePort} 端口已被其他程序占用（${target}），未覆盖。撤销会关掉那个程序的入口，确认不再需要后再执行 tailscale serve --https=${servePort2} off，然后在设置中关闭再开启远程访问`,
     timedOut: (value: string | number | null | undefined, retry: string | number | null | undefined) =>
       `${value} 超时：执行 tailscale status 检查 Tailscale 是否正常，${retry}`,
     statusFailed: '读取 tailscale status 失败：执行 tailscale status --json 查看原因',
@@ -41,7 +40,7 @@ export const tailscaleCopy = bilingual({
     text: 'Fixed text',
     unknownHandler: 'Unknown handler',
     tcp: (TCPForward: string | number | null | undefined) => `TCP forward to ${TCPForward}`,
-    retry: 'then turn remote access off and on again in Settings, or restart the console',
+    retry: 'and it recovers on its own. To retry right away, turn remote access off and on again in Settings',
     notInstalled: (retry: string | number | null | undefined) =>
       `tailscale is not installed. Install Tailscale and sign in, ${retry}. Ignorable if only using this machine`,
     notRunning: (retry: string | number | null | undefined) =>
@@ -58,9 +57,8 @@ export const tailscaleCopy = bilingual({
       servePort: string | number | null | undefined,
       target: string | number | null | undefined,
       servePort2: string | number | null | undefined,
-      retry: string | number | null | undefined,
     ) =>
-      `The tailnet HTTPS port ${servePort} already serves something else (${target}), so it wasn't overwritten. To use it for the console, check with tailscale serve status, then run tailscale serve --https=${servePort2} off, ${retry}`,
+      `The tailnet HTTPS port ${servePort} is in use by another program (${target}), so it wasn't overwritten. Removing it closes that program's address. If you no longer need it, run tailscale serve --https=${servePort2} off, then turn remote access off and on again in Settings`,
     timedOut: (value: string | number | null | undefined, retry: string | number | null | undefined) =>
       `${value} timed out. Run tailscale status to check Tailscale, ${retry}`,
     statusFailed: 'Failed to read tailscale status. Run tailscale status --json to see why',

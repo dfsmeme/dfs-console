@@ -14,6 +14,7 @@ export interface ReachabilityInput {
   local: string
   tailnet: TailnetState
   tailscaleAllowed: boolean
+  tailscaleFound: boolean
   lan: LanState
   direct: { lan: string[]; tailnet: string[] }
 }
@@ -27,11 +28,32 @@ export const ADDRESS_AUDIENCE: Record<ConsoleAddressKind, ConsoleAddressAudience
 
 const PAIRING_ORDER: ConsoleAddressKind[] = ['tailnet', 'lan', 'tailnet-direct', 'local']
 
+type BareAddress = Omit<ConsoleAddress, 'peerProblem'>
+
 function address(kind: ConsoleAddressKind, url: string | null, state: ConsoleAddress['state'], problem: string | null) {
-  return { kind, url, audience: ADDRESS_AUDIENCE[kind], state, problem } satisfies ConsoleAddress
+  return { kind, url, audience: ADDRESS_AUDIENCE[kind], state, problem } satisfies BareAddress
 }
 
-function tailnetAddress(state: TailnetState, allowed: boolean): ConsoleAddress {
+function peerProblem(entry: BareAddress, input: ReachabilityInput): string | null {
+  const copy = copyOf(reachabilityCopy)
+  switch (entry.kind) {
+    case 'local':
+      return copy.peerLocal
+    case 'lan':
+      return copy.peerLan
+    case 'tailnet':
+      if (input.tailnet.kind === 'problem') return copy.peerTailnet[input.tailnet.reason]
+      if (input.tailnet.kind === 'off') return input.tailscaleAllowed ? copy.peerRemoteOff : copy.peerEnvOff
+      return entry.problem
+    case 'tailnet-direct':
+      if (!input.tailscaleAllowed) return copy.peerEnvOff
+      if (!input.tailscaleFound) return copy.peerNoCommand
+      if (entry.state === 'ok') return null
+      return entry.state === 'off' ? copy.peerDirectOff : copy.peerDirectProblem
+  }
+}
+
+function tailnetAddress(state: TailnetState, allowed: boolean): BareAddress {
   const copy = copyOf(reachabilityCopy)
   switch (state.kind) {
     case 'on':
@@ -45,7 +67,7 @@ function tailnetAddress(state: TailnetState, allowed: boolean): ConsoleAddress {
   }
 }
 
-function directAddresses(kind: 'lan' | 'tailnet-direct', origins: string[], lan: LanState): ConsoleAddress[] {
+function directAddresses(kind: 'lan' | 'tailnet-direct', origins: string[], lan: LanState): BareAddress[] {
   const copy = copyOf(reachabilityCopy)
   const off = kind === 'lan' ? copy.lanOff : copy.tailnetDirectOff
   const state = lan.kind === 'on' ? 'ok' : lan.kind
@@ -69,13 +91,14 @@ export function tailnetIdentity(url: string | null): TailnetIdentity | null {
 
 export function reachability(input: ReachabilityInput): Reachability {
   const tailnet = tailnetAddress(input.tailnet, input.tailscaleAllowed)
+  const addresses = [
+    address('local', input.local, 'ok', null),
+    tailnet,
+    ...directAddresses('tailnet-direct', input.direct.tailnet, input.lan),
+    ...directAddresses('lan', input.direct.lan, input.lan),
+  ]
   return {
-    addresses: [
-      address('local', input.local, 'ok', null),
-      tailnet,
-      ...directAddresses('tailnet-direct', input.direct.tailnet, input.lan),
-      ...directAddresses('lan', input.direct.lan, input.lan),
-    ],
+    addresses: addresses.map((entry) => ({ ...entry, peerProblem: peerProblem(entry, input) })),
     tailnet: tailnetIdentity(tailnet.url),
   }
 }

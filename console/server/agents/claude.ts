@@ -450,6 +450,7 @@ class ClaudeSession implements AgentSession {
         this.#open(config)
         if (RELEASE_BUILD) await this.#confirmAuth(config, resumed)
       } else await this.#applySettings(config)
+      if (!adopted) request.beforeSend?.()
     } catch (error) {
       this.#turn = null
       throw error
@@ -470,6 +471,7 @@ class ClaudeSession implements AgentSession {
     const turn = this.#turn
     const prompts = this.#prompts
     if (!turn || !prompts || this.#queuedSteer) return 'missed'
+    request.beforeSend?.()
     const uuid = randomUUID()
     return new Promise<SteerOutcome>((resolve) => {
       turn.steers.set(uuid, { steerId: request.steerId, uuid, resolve })

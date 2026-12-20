@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { Configuration } from 'electron-builder'
 import type { Edition } from '../src/launch.ts'
 import { installDesktopCommand } from './desktop-command.ts'
+import { MAC_NAME_INFO, writeMacDisplayName } from './mac-name.ts'
 import { APP_ID, LINUX_INSTALL_NAME, PRODUCT_NAME } from './stage-plan.ts'
 
 export type TargetPlatform = 'linux' | 'mac' | 'windows'
@@ -49,7 +50,10 @@ export function builderConfig(options: {
     nodeGypRebuild: false,
     buildDependenciesFromSource: false,
     extraResources: [{ from: options.stageDir, to: '.', filter: ['server/**'] }],
-    afterPack: async (context) => installDesktopCommand(context, options.platform, options.edition),
+    afterPack: async (context) => {
+      installDesktopCommand(context, options.platform, options.edition)
+      if (options.platform === 'mac') writeMacDisplayName(context.packager.getResourcesDir(context.appOutDir))
+    },
     linux: {
       target: ['AppImage', 'deb'],
       category: 'AudioVideo',
@@ -68,6 +72,7 @@ export function builderConfig(options: {
       hardenedRuntime: false,
       gatekeeperAssess: false,
       extendInfo: {
+        ...MAC_NAME_INFO,
         NSLocalNetworkUsageDescription: '连接同一个家里网络里另一台电脑上的工作台（内网直连），或者让这样的电脑连进来',
       },
     },

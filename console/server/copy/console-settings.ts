@@ -8,12 +8,13 @@ export const consoleSettingsCopy = bilingual({
     newProjectsDir: '新建项目的目录',
     remoteAccess: '远程访问',
     lanDirect: '内网直连',
-    lanDirectDescription: '打开后监听所有网卡，只接受内网和 tailnet 的连接',
+    lanDirectDescription:
+      '桌面客户端可通过局域网或 Tailscale IP 直连，工作台之间可通过 Tailscale IP 互连。只用本机或 Tailscale HTTPS 时可关闭。',
     machineName: '这台电脑的名字',
     machineNameDescription: '远程项目里别的工作台看到的这台电脑的名字',
     machineNameEmpty: '名字不能空着',
     autoTitles: '自动给会话起标题',
-    autoTitlesDescription: '新会话的第一条消息会发给 OpenAI（Codex）或 Google（Gemini）起一个短标题',
+    autoTitlesDescription: '调用对应的智能体，根据新会话的第一条消息生成简短标题。',
     autoTitlesModel: (model: string) => `现在用的是 ${model}`,
   },
   en: {
@@ -23,13 +24,13 @@ export const consoleSettingsCopy = bilingual({
     newProjectsDir: 'New projects folder',
     remoteAccess: 'Remote access',
     lanDirect: 'LAN direct',
-    lanDirectDescription: 'Listens on all network interfaces and accepts only LAN and tailnet connections',
+    lanDirectDescription:
+      'Desktop clients can connect over the LAN or via a Tailscale IP. Other consoles can connect via a Tailscale IP. You can turn this off if you only use this computer or Tailscale HTTPS.',
     machineName: 'Name of this computer',
     machineNameDescription: 'How other consoles show this computer in remote projects',
     machineNameEmpty: "The name can't be empty",
     autoTitles: 'Name chats automatically',
-    autoTitlesDescription:
-      "A new chat's first message is sent to OpenAI (Codex) or Google (Gemini) to write a short title",
+    autoTitlesDescription: "Calls the corresponding agent to generate a short title from a new chat's first message.",
     autoTitlesModel: (model: string) => `Currently uses ${model}`,
   },
 })

@@ -164,12 +164,7 @@ export function PiIcon({ className, ...props }: IconProps) {
   )
 }
 
-export const PROVIDER_NAMES: Record<ProviderId, string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  antigravity: 'Antigravity',
-  pi: 'Pi',
-}
+export { PROVIDER_NAMES } from '@/lib/providers'
 
 const PROVIDER_INITIALS: Record<ProviderId, string> = { claude: 'CL', codex: 'CO', antigravity: 'AG', pi: 'PI' }
 

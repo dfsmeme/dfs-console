@@ -2,13 +2,14 @@ import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { copyOf, setAmbientLanguage } from '@dfs/contracts'
-import { app, dialog, protocol } from 'electron'
+import { app, dialog, Notification, protocol, shell } from 'electron'
 import { directory, inside, location, plainFile, requirePublicKey } from '../../scripts/dev-files.ts'
 import { ClientShell, connectionStore, secureOriginsOf } from '../client/shell.ts'
 import { developmentCopy } from '../copy/client/development.ts'
 import { mainCopy } from '../copy/main.ts'
 import { readLanguage } from '../language.ts'
 import { isQuitRequest, quitWarning, takeShellLock } from '../launch.ts'
+import { NotifyPermission } from '../notify-permission.ts'
 import { pageLoader, SCHEME } from './page.ts'
 import { QuitFlow } from './quit.ts'
 import { ClientSync, type Enrollment } from './sync.ts'
@@ -73,6 +74,8 @@ function launch() {
   void app.whenReady().then(() => {
     setAmbientLanguage(readLanguage(userDataDir, [...app.getPreferredSystemLanguages(), app.getLocale()]))
     const version = app.getVersion()
+    const log = (line: string) =>
+      appendFileSync(join(home, 'desktop.log'), `[${new Date().toISOString()}] ${line}\n`, { mode: 0o600 })
     let sync: ClientSync
     const client: ClientShell = new ClientShell({
       appName: name,
@@ -82,8 +85,14 @@ function launch() {
       userDataDir,
       store,
       secureOrigins,
-      log: (line) =>
-        appendFileSync(join(home, 'desktop.log'), `[${new Date().toISOString()}] ${line}\n`, { mode: 0o600 }),
+      notifyPermission: new NotifyPermission({
+        appId: 'com.dfs.console.dev',
+        userDataDir,
+        request: () => Notification.isSupported(),
+        openUrl: (url) => shell.openExternal(url),
+        log,
+      }),
+      log,
       relaunch: () => {
         app.relaunch()
         app.quit()

@@ -75,6 +75,7 @@ import {
 } from '@/lib/handoff'
 import { modelCapabilities, type PickerChoice, traitsForNewChoice } from '@/lib/model-picker'
 import type { SendGrant } from '@/lib/projects'
+import { useProviderPreferences } from '@/lib/providers'
 import { planNotes } from '@/lib/review'
 import { navigate } from '@/lib/router'
 import { providerSectionId, settingsPath } from '@/lib/settings-sections'
@@ -87,6 +88,7 @@ import {
   type ApprovalDecision,
   type ComposerDefaults,
   canSendToProvider,
+  PROVIDERS_SECTION,
   type ProviderStatus,
   type ThreadSummary,
 } from '../../../../shared/api'
@@ -146,11 +148,7 @@ function useComposeTarget(
 export type ComposerChoice = PickerChoice
 
 export function initialChoice(defaults: ComposerDefaults, providers: ProviderStatus[]): ComposerChoice {
-  const preferred = providers.find((candidate) => candidate.id === defaults.provider)
-  const provider =
-    preferred?.enabled === false
-      ? (providers.find((candidate) => candidate.enabled)?.id ?? defaults.provider)
-      : defaults.provider
+  const provider = defaults.provider
   const status = providers.find((candidate) => candidate.id === provider)
   const remembered = defaults.models[provider]
   if (provider === 'antigravity')
@@ -305,7 +303,7 @@ function ProviderPreparing({ status }: { status: ProviderStatus }) {
   )
 }
 
-function ProviderDisabled({ status, inThread }: { status: ProviderStatus; inThread: boolean }) {
+function ProviderDisabled({ status, removed }: { status: ProviderStatus; removed: boolean }) {
   const copy = useCopy(composerCopy)
 
   return (
@@ -317,7 +315,7 @@ function ProviderDisabled({ status, inThread }: { status: ProviderStatus; inThre
         </Button>
       }
     >
-      {inThread ? copy.disabledCantSend(status.name) : copy.disabled(status.name)}
+      {removed ? copy.removedAgent(status.name) : copy.disabledCantSend(status.name)}
     </ComposerAlert>
   )
 }
@@ -608,7 +606,11 @@ export function Composer({
   const [sending, setSending] = useState(false)
   const { ref: formRef, compact } = useFooterWidth()
   const status = providers?.find((provider) => provider.id === choice?.provider)
-  const disabled = status?.enabled === false
+  const preferences = useProviderPreferences()
+  const added = Object.values(preferences).some((pref) => pref.added)
+  const noneEnabled = !Object.values(preferences).some((pref) => pref.enabled)
+  const disabled = status?.enabled === false || Boolean(choice && !preferences[choice.provider].enabled)
+  const manage = () => navigate(settingsPath(PROVIDERS_SECTION))
   const ready = Boolean(!disabled && canSendToProvider(status) && choice?.model)
   const hasText = text.trim().length > 0
   const plan = useMemo(() => planNotes(reviews.notes, cards), [reviews.notes, cards])
@@ -739,8 +741,19 @@ export function Composer({
       className={cn('min-h-0 shrink-0', !mini && [CHAT_COLUMN, 'pb-3 sm:pb-2.5'])}
       data-composer-mini={mini || undefined}
     >
-      {status && disabled ? (
-        <ProviderDisabled status={status} inThread={thread !== null} />
+      {thread && status && disabled ? (
+        <ProviderDisabled status={status} removed={!preferences[status.id].added} />
+      ) : !thread && disabled ? (
+        <ComposerAlert
+          icon={<CircleSlash />}
+          action={
+            <Button size="xs" variant="outline" onClick={manage}>
+              {copy.goSettings}
+            </Button>
+          }
+        >
+          {noneEnabled ? (added ? copy.allDisabled : copy.noAgents) : copy.pickAgent}
+        </ComposerAlert>
       ) : status?.preparing ? (
         <ProviderPreparing status={status} />
       ) : status && !ready && status.problem ? (
@@ -887,7 +900,16 @@ export function Composer({
               ref={footer.ref}
               className={cn('flex min-w-0 flex-1 items-center justify-end gap-0.5', mini && 'hidden')}
             >
-              {choice ? (
+              {choice && (thread ? disabled : noneEnabled) ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  data-manage-agents
+                  onClick={thread ? () => navigate(settingsPath(providerSectionId(thread.provider))) : manage}
+                >
+                  {(thread ? preferences[thread.provider].added : added) ? copy.enableAgent : copy.addAgent}
+                </Button>
+              ) : choice ? (
                 <>
                   <ProviderModelPicker
                     choice={choice}
@@ -897,13 +919,15 @@ export function Composer({
                     labelLevel={footer.fit.model}
                     onChoice={onChoice}
                   />
-                  <ComposerPermissionModeControl
-                    size={size}
-                    iconOnly={footer.fit.permission === 'icon'}
-                    permissionMode={choice.permissionMode}
-                    provider={choice.provider}
-                    onPermissionModeChange={(permissionMode) => onChoice({ permissionMode })}
-                  />
+                  {!disabled ? (
+                    <ComposerPermissionModeControl
+                      size={size}
+                      iconOnly={footer.fit.permission === 'icon'}
+                      permissionMode={choice.permissionMode}
+                      provider={choice.provider}
+                      onPermissionModeChange={(permissionMode) => onChoice({ permissionMode })}
+                    />
+                  ) : null}
                 </>
               ) : (
                 <span className="flex items-center gap-1.5 px-2 text-muted-foreground text-xs">
