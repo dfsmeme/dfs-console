@@ -197,6 +197,8 @@ export async function openPage(
         `--user-data-dir=${profile}`,
         '--no-first-run',
         '--no-default-browser-check',
+        '--test-type',
+        '--disable-infobars',
         '--mute-audio',
         '--hide-scrollbars',
         '--autoplay-policy=no-user-gesture-required',

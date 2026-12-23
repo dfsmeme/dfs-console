@@ -56,6 +56,7 @@
 - **驱动**（`server/web/driver.ts`，`index.html` 发出去时插在最前面，预览和出片同一份）：等 `ready`，叫 `seek`，再等画面里的 `<video>` 解码到这一刻、图片和字体载入，才算这一帧画好。等不到或报错时写明原因和代码位置，预览停在上一张画好的画面。快速跳转只画最后要的那一刻
 - **预览**：页面在 HyperFrames 工程同一套隔离框、通行证、CSP 和素材交接里跑，时钟在驱动里。播放时 `<video>` 连续播放、按偏差调速，声音按 `media` 排；停下和跳转时精确定位。播放器是 `web-player.ts`，走带、点选、查看文件、爬坡对比和 HyperFrames 工程共用
 - **截帧、检查、出片**（`server/web/film.ts`）：本机起一个只给这一次用的页面服务，用无头 Chrome 打开，逐帧 `seek` 后截图，PNG 直接喂给 FFmpeg 编码，不录屏、不落中间图。片长较长时几个页面轮流画，按帧号拼回顺序。浏览器除了这个服务哪都连不上，页面跳出去就停下并写明地址
+- 断网用的 `--host-resolver-rules` 会让完整版 Chrome 顶上弹出“不受支持的命令行标志”提示条，提示条改了窗口布局，截图请求就不再返回；headless shell 没有这个问题。`server/checks/cdp.ts` 启动时固定带 `--test-type`、`--disable-infobars`。改截图或启动参数后，两种浏览器都要跑一遍用例（`HYPERFRAMES_BROWSER_PATH=/usr/bin/google-chrome`）
 - 没有显卡时，Chrome 的软件合成会把 WebGL 画布裁错：上面盖着视频或别的不透明层，画布就在这一层的上下镜像处漏掉一块。无头 Chrome 固定用 ANGLE 的 SwiftShader 合成避开；预览在播放器外壳上加 `filter: opacity(1)`，让整片画面单独合成一遍，不改工程自己的样式，HyperFrames 工程的预览也一样
 - 找浏览器的顺序同 HyperFrames（环境变量、它和 puppeteer 的缓存、系统的 Chrome），macOS 和 Windows 再认 Chromium、Edge；找不到时写明要装 Chrome，不自动下载
 - 不执行工程里的命令，不往工程里写东西。写着别的地址的 `media` 预览能看出问题，出片时拒绝

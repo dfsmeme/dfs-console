@@ -9,6 +9,8 @@ type Fields = Record<string, unknown>
 type Listener = (params: Fields) => void
 
 const CALL_TIMEOUT_MS = 30_000
+const SOCKET_PATH_BYTES = 107
+const SOCKET_SUFFIX = '/com.google.Chrome.XXXXXX/SingletonSocket'
 
 export class Chrome {
   readonly #child: ChildProcess
@@ -34,6 +36,7 @@ export class Chrome {
 
   static async launch(executable: string, width: number, height: number, scale: number) {
     const profile = await mkdtemp(path.join(tmpdir(), 'dfs-topics-test-'))
+    const ownTemp = process.platform === 'linux' && Buffer.byteLength(profile + SOCKET_SUFFIX) <= SOCKET_PATH_BYTES
     const child = spawn(
       executable,
       [
@@ -53,7 +56,11 @@ export class Chrome {
         '--hide-scrollbars',
         'about:blank',
       ],
-      { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' },
+      {
+        stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+        env: ownTemp ? { ...process.env, TMPDIR: profile } : process.env,
+      },
     )
     const chrome = new Chrome(child, profile)
     try {
@@ -141,7 +148,7 @@ export class Chrome {
   async close() {
     if (!this.#closed) {
       const gone = new Promise<void>((resolve) => this.#child.once('exit', () => resolve()))
-      killChildTree(this.#child, 'SIGTERM')
+      void this.#send('Browser.close', {}, '').catch(() => {})
       const timer = setTimeout(() => killChildTree(this.#child, 'SIGKILL'), 3000)
       if (this.#child.pid) await gone
       clearTimeout(timer)
