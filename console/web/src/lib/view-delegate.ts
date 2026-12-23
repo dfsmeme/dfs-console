@@ -9,6 +9,10 @@ export interface DelegateTarget {
   projectId: string | null
 }
 
+export function delegateTarget(target: DelegateTarget, project: string | undefined): DelegateTarget {
+  return project === undefined || project === target.projectId ? target : { parentId: null, projectId: project }
+}
+
 export async function delegateFromView(
   target: DelegateTarget,
   params: ViewDelegate,
@@ -16,7 +20,7 @@ export async function delegateFromView(
   const response = await api<HandOffResponse>('/api/hand-offs', {
     method: 'POST',
     body: {
-      ...target,
+      ...delegateTarget(target, params.project),
       title: params.title,
       text: params.text,
       ...(params.stoppedNote ? { stoppedNote: params.stoppedNote } : {}),

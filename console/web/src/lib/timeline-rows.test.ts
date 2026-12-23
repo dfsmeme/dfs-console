@@ -100,35 +100,53 @@ describe('buildTimelineRows', () => {
     expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'item:a1'])
   })
 
-  it('进行中的一轮不收，用户消息后面放"正在工作"', () => {
+  it('进行中的一轮不收', () => {
     const state = build([
       turn('r1', { type: 'started' }, 0),
       item('r1', 'u1', { type: 'user', text: 'hi' }),
       item('r1', 'c1', command('running')),
     ])
-    const rows = buildTimelineRows(state, new Set())
-    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:c1'])
-    expect(rows[1]).toMatchObject({ kind: 'working', startedAt: 0 })
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'item:c1'])
   })
 
-  it('等批准时"正在工作"那一行记着从最早那条请求起等了多久，批完就不记', () => {
+  it('等批准时从最早那条请求起算等待时长，批完就不记', () => {
     const state = build([
       turn('r1', { type: 'started' }, 0),
       item('r1', 'u1', { type: 'user', text: 'hi' }),
       { ...approvalEvent('p1', null), at: 7_000 },
       { ...approvalEvent('p2', null), at: 9_000 },
     ])
-    expect(buildTimelineRows(state, new Set())[1]).toMatchObject({ kind: 'working', startedAt: 0, waitingSince: 7_000 })
+    expect(timelineInfo(state).waitingSince).toBe(7_000)
     const answered = [approvalEvent('p1', null, 'accept'), approvalEvent('p2', null, 'accept')].reduce(
       applyEvent,
       state,
     )
-    expect(buildTimelineRows(answered, new Set())[1]).toMatchObject({ kind: 'working', waitingSince: null })
+    expect(timelineInfo(answered).waitingSince).toBeNull()
   })
 
-  it('刚开始还没有条目时，"正在工作"放在最后', () => {
-    const state = build([turn('r1', { type: 'started' }, 0), item('r1', 'u1', { type: 'user', text: 'hi' })])
-    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1'])
+  it('一轮的图标和时间只写一次：收起时并进"用时"，展开后留给最后的回复，进行中写在第一段', () => {
+    const say = (text: string): ThreadItem => ({ type: 'assistant', text, streaming: false })
+    const running = build([
+      turn('r1', { type: 'started' }, 1_000),
+      item('r1', 'u1', { type: 'user', text: '改小标注' }),
+      item('r1', 'a1', say('先看看'), 2_000),
+      item('r1', 'c1', command('completed')),
+      item('r1', 'a2', say('改好了'), 3_000),
+    ])
+    const heads = (state: ThreadState, expanded = new Set<string>()) =>
+      buildTimelineRows(state, expanded).flatMap((row) =>
+        row.kind === 'fold' ? [['fold', row.reply?.at]] : row.kind === 'entry' && row.head ? [[row.key, row.head]] : [],
+      )
+    expect(heads(running)).toEqual([['item:a1', 'own']])
+    const done = applyEvent(running, turn('r1', { type: 'completed' }, 4_000))
+    expect(heads(done)).toEqual([
+      ['fold', 3_000],
+      ['item:a2', 'fold'],
+    ])
+    expect(heads(done, new Set(['r1']))).toEqual([
+      ['fold', undefined],
+      ['item:a2', 'own'],
+    ])
   })
 
   it('待批请求保留，结束后收起已处理的请求，展开仍能看到结果', () => {
@@ -137,7 +155,7 @@ describe('buildTimelineRows', () => {
       item('r1', 'u1', { type: 'user', text: 'hi' }),
       approvalEvent('p1', null),
     ])
-    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'approval:p1'])
     const resolved = [
       approvalEvent('p1', null, 'accept'),
       item('r1', 'a1', { type: 'assistant', text: 'ok', streaming: false }),
@@ -250,13 +268,13 @@ describe('批准和它对应的工具调用', () => {
       item('r1', 'c1', command('running')),
       approvalEvent('p1', 'c1'),
     ])
-    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'working:r1', 'approval:p1'])
+    expect(describeRows(buildTimelineRows(state, new Set()))).toEqual(['item:u1', 'approval:p1'])
     expect(miniRows(state).map((row) => row.kind)).toEqual(['user', 'approval'])
     const rejected = applyEvent(state, approvalEvent('p1', null, 'decline'))
     expect(miniRows(rejected).at(-1)).toMatchObject({ kind: 'tools', count: 0, unapproved: 1 })
     const rows = buildTimelineRows(rejected, new Set())
-    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:c1'])
-    expect(rows[2]).toMatchObject({ approval: { resolution: { decision: 'decline' } } })
+    expect(describeRows(rows)).toEqual(['item:u1', 'item:c1'])
+    expect(rows[1]).toMatchObject({ approval: { resolution: { decision: 'decline' } } })
   })
 
   it('处理过以后合成一行：不再单列"已批准"，结果标在工具调用那一行上', () => {
@@ -298,7 +316,7 @@ describe('没赶上的插话', () => {
       item('r2', 'user:r2', { type: 'user', text: '最后再加一句' }),
     ])
     const rows = buildTimelineRows(state, new Set())
-    expect(describeRows(rows)).toEqual(['item:u1', 'item:a1', 'item:user:r2', 'working:r2'])
+    expect(describeRows(rows)).toEqual(['item:u1', 'item:a1', 'item:user:r2'])
     expect(rows.find((row) => row.key === 'item:user:r2')).toMatchObject({ resent: true })
     expect(rows.find((row) => row.key === 'item:u1')).not.toHaveProperty('resent')
   })
@@ -375,19 +393,14 @@ function questionEvent(
 }
 
 describe('问题卡片', () => {
-  it('等回答时"正在工作"那一行写的是等回答；有批准一起等时按批准写', () => {
+  it('等回答和等批准一起时，从最早的一条起算等待时长', () => {
     const asking = build([
       turn('r1', { type: 'started' }, 0),
       item('r1', 'u1', { type: 'user', text: '先选风格' }),
       questionEvent('q1'),
     ])
-    expect(buildTimelineRows(asking, new Set())[1]).toMatchObject({
-      kind: 'working',
-      waitingSince: 3_000,
-      waitingFor: 'answer',
-    })
-    const both = applyEvent(asking, approvalEvent('p1', null))
-    expect(buildTimelineRows(both, new Set())[1]).toMatchObject({ kind: 'working', waitingFor: 'approval' })
+    expect(timelineInfo(asking).waitingSince).toBe(3_000)
+    expect(timelineInfo(applyEvent(asking, { ...approvalEvent('p1', null), at: 9_000 })).waitingSince).toBe(3_000)
   })
 
   it('答完的问题记着回答，这一轮结束后也不收进"工作了 X"', () => {
@@ -422,8 +435,8 @@ describe('groupWorkRows', () => {
       item('r1', 'c3', command('running')),
     ])
     const rows = groupWorkRows(buildTimelineRows(state, new Set()), 'r1')
-    expect(describeRows(rows)).toEqual(['item:u1', 'working:r1', 'item:a1', 'work:item:c1', 'item:a2', 'item:c3'])
-    expect(rows[3]).toMatchObject({ kind: 'work', live: false })
+    expect(describeRows(rows)).toEqual(['item:u1', 'item:a1', 'work:item:c1', 'item:a2', 'item:c3'])
+    expect(rows[2]).toMatchObject({ kind: 'work', live: false })
   })
 
   it('这一轮正在做、后面没有别的的那一段算正在进行', () => {

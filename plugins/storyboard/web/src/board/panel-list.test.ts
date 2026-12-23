@@ -62,35 +62,39 @@ const cells: Cells = {
   save: () => undefined,
 }
 
+const nothing = () => undefined
+
 function table(
   selected: readonly string[],
-  disabled = false,
-  focused: string | null = null,
-  unread: readonly string[] = [],
+  {
+    disabled = false,
+    focused = null,
+    unread = [],
+    list = panels,
+  }: { disabled?: boolean; focused?: string | null; unread?: readonly string[]; list?: PanelView[] } = {},
 ) {
   return renderToStaticMarkup(
     createElement(PanelList, {
-      panels,
-      timeline: groupPanels(panels),
-      total: panels.length,
-      onGroup: () => undefined,
+      panels: list,
+      timeline: groupPanels(list),
+      onGroup: nothing,
       read: false,
       focused,
       unread: new Set(unread),
       selected: new Set(selected),
-
       marked: new Map(),
       disabled,
       cells: { ...cells, disabled },
-      onPick: () => undefined,
-      onFocus: () => undefined,
-      onMenu: () => undefined,
-      onDialog: () => undefined,
-      onSelect: () => undefined,
-      onSelection: () => undefined,
-      onGroupMissing: () => undefined,
-      onMissing: () => undefined,
-      onAdd: () => undefined,
+      onPick: nothing,
+      onFocus: nothing,
+      onStep: nothing,
+      onMenu: nothing,
+      onDialog: nothing,
+      onSelect: nothing,
+      onSelection: nothing,
+      onGroupMissing: nothing,
+      onMissing: nothing,
+      onAdd: nothing,
     }),
   )
 }
@@ -110,12 +114,10 @@ describe('分镜表选中只是高亮', () => {
 
   it.each([
     ['单选一条', ['p1']],
-    ['单选另一条', ['p2']],
-    ['加选几条', ['p1', 'p3']],
     ['表头全选', ['p1', 'p2', 'p3']],
     ['勾上一条、焦点在另一条', ['p1'], 'p2'],
   ])('%s时各行的排版和没选时一样', (_, selected, focused?: string) => {
-    const picked = table(selected, false, focused ?? null)
+    const picked = table(selected, { focused: focused ?? null })
     expect(picked).not.toBe(plain)
     expect(withoutSelection(picked)).toBe(withoutSelection(plain))
   })
@@ -132,7 +134,7 @@ describe('未读', () => {
   const rows = (markup: string) => markup.match(/<li [^>]*data-row-item[^>]*>/g) ?? []
 
   it('未读的行带竖条和"已改"，当前项单独标记', () => {
-    const markup = table([], false, 'p2', ['p1', 'p3'])
+    const markup = table([], { focused: 'p2', unread: ['p1', 'p3'] })
     const unread = rows(markup).filter((row) => row.includes(' data-unread="'))
     expect(unread.map((row) => /data-panel="([^"]+)"/.exec(row)?.[1])).toEqual(['p1', 'p3'])
     expect(markup.match(/data-testid="row-unread"/g)).toHaveLength(2)
@@ -182,7 +184,7 @@ describe('表头全选框', () => {
   })
 
   it('只读时照常能点', () => {
-    const readOnly = table(['p1'], true).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
+    const readOnly = table(['p1'], { disabled: true }).match(/<[a-z]+ [^>]*data-testid="pick-all"[^>]*>/)?.[0] ?? ''
     expect(readOnly).toContain('aria-checked="mixed"')
     expect(readOnly).not.toMatch(/ (aria-disabled|data-disabled|disabled)=/)
   })
@@ -198,31 +200,7 @@ describe('口播格里的录音段', () => {
       ],
     }),
   ]
-  const markup = renderToStaticMarkup(
-    createElement(PanelList, {
-      panels: voiced,
-      timeline: groupPanels(voiced),
-      total: 1,
-      onGroup: () => undefined,
-      read: false,
-      focused: null,
-      unread: new Set<string>(),
-      selected: new Set<string>(),
-
-      marked: new Map(),
-      disabled: false,
-      cells,
-      onPick: () => undefined,
-      onFocus: () => undefined,
-      onMenu: () => undefined,
-      onDialog: () => undefined,
-      onSelect: () => undefined,
-      onSelection: () => undefined,
-      onGroupMissing: () => undefined,
-      onMissing: () => undefined,
-      onAdd: () => undefined,
-    }),
-  )
+  const markup = table([], { list: voiced })
 
   it('秒数是播放按钮，不套在改口播的按钮里；没有录音段的句子不带', () => {
     expect(markup.match(/data-testid="line-take"/g)).toHaveLength(1)

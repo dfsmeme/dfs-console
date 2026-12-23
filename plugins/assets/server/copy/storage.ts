@@ -11,8 +11,8 @@ export const storageCopy = bilingual({
     upload: '上传',
     import: '导入',
     render: '成片存入素材库',
+    made: '生成的视频存入素材库',
     collect: '加入素材库',
-    remove: '删除素材',
   },
   en: {
     moving: "The storage folder is being changed. This continues automatically when it's done",
@@ -24,7 +24,7 @@ export const storageCopy = bilingual({
     upload: 'Upload',
     import: 'Import',
     render: 'Saving a render to the library',
+    made: 'Saving a generated video to the library',
     collect: 'Adding to the asset library',
-    remove: 'Deleting assets',
   },
 })

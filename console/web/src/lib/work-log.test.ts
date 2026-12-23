@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  approvalCommand,
   firstSentence,
   liveWork,
   mergeToolRuns,
@@ -51,6 +52,17 @@ describe('去掉命令的 shell 外壳', () => {
     expect(unwrapShell('ls -la')).toBe('ls -la')
     expect(unwrapShell('bash -lc "a" && echo "b"')).toBe('bash -lc "a" && echo "b"')
     expect(unwrapShell("bash -c 'a' 'b'")).toBe("bash -c 'a' 'b'")
+  })
+
+  it('双引号里由外层 shell 先展开的 $ 和反引号，不去掉外壳', () => {
+    expect(unwrapShell('bash -lc "echo \\\\$(rm -rf out)"')).toBe('bash -lc "echo \\\\$(rm -rf out)"')
+    expect(unwrapShell('bash -lc "echo `whoami`"')).toBe('bash -lc "echo `whoami`"')
+    expect(unwrapShell('bash -lc "echo \\$HOME"')).toBe('echo $HOME')
+  })
+
+  it('批准时只去掉系统自带的 shell，别处的同名程序照原样写全', () => {
+    expect(approvalCommand("/bin/bash -lc 'git status'")).toBe('git status')
+    expect(approvalCommand("./tools/bash -c 'git status'")).toBe("./tools/bash -c 'git status'")
   })
 })
 

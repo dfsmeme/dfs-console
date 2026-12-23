@@ -25,7 +25,7 @@ import { CAN_REFER, referInChat } from '@/lib/refer'
 import { referCopy } from '../copy/lib/refer'
 import { itemActionsCopy } from '../copy/library/item-actions'
 import { organizeCopy } from '../copy/library/organize'
-import { copyAsNew, copyLook, itemCard, openItem } from './item-actions'
+import { copyAsNew, copyLook, itemCard, noteExport, openItem } from './item-actions'
 import { COLLECTION_MENU_ATTR } from './library-nav'
 import type { ShelfItem } from './shelf'
 
@@ -153,7 +153,14 @@ function ManageEntries({ item, deps }: { item: ShelfItem; deps: ItemMenuDeps }) 
               disabled={item.look.trim() ? null : copy.lookEmptyShort}
               onRun={() => copyLook(item.name, item.look)}
             />
-            <ItemMenuEntry icon={Download} label={copy.export} action="export" href={exportUrl(item.id)} download />
+            <ItemMenuEntry
+              icon={Download}
+              label={copy.export}
+              action="export"
+              href={exportUrl(item.id)}
+              download
+              onRun={() => void noteExport(item.id)}
+            />
           </ContextMenuGroup>
           <ContextMenuSeparator />
         </>

@@ -2,6 +2,7 @@ import { copyOf } from '@dfs/contracts'
 import type { ViewState } from '@/lib/view-state'
 import type { AssetList } from '../../../shared/api'
 import { listCountCopy } from '../copy/library/list-count'
+import { folderCount } from './folder-view'
 
 export function isFiltered(state: ViewState) {
   return Boolean(
@@ -14,7 +15,16 @@ export function isFiltered(state: ViewState) {
   )
 }
 
-export function listCountText(list: Pick<AssetList, 'total' | 'libraryTotal' | 'projects'>, state: ViewState) {
+export function listCountText(
+  list: Pick<AssetList, 'total' | 'libraryTotal' | 'projects' | 'folders'>,
+  state: ViewState,
+) {
+  const inFolder = state.source && state.folder ? folderCount(list, state.source, state.folder) : null
+  if (inFolder !== null) {
+    const narrowed = isFiltered({ ...state, source: null }) || (state.scope === 'project' && state.project)
+    const copy = copyOf(listCountCopy)
+    return narrowed ? copy.filtered(list.total, inFolder) : copy.total(list.total)
+  }
   if (!isFiltered(state)) return copyOf(listCountCopy).total(list.total)
   const scopeTotal =
     state.scope === 'project' && state.project

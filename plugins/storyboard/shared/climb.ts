@@ -1,14 +1,8 @@
 import type { ClimbSeverity, ClimbStatus, HostClimbIssue } from '@dfs/contracts'
-import { copyOf } from '@dfs/contracts'
-import { climbCopy } from './copy/climb.ts'
 
 export const CLIMB_TARGET = 'storyboard'
-export const CLIMB_WINDOW = 'climb'
 export const CLIMB_PARAM = 'climb'
-export const CLIMB_SCOPE_PATH = 'api/climb/scope'
-export const CLIMB_CAPTURE_PATH = 'api/climb/capture'
 export const CLIMB_WHY_LIMIT = 600
-export const CLIMB_ACTION = (): string => copyOf(climbCopy).climb
 
 export interface DraftMaterial {
   id: string | null

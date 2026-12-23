@@ -14,6 +14,7 @@ import { windowApi } from './window-api.ts'
 
 let clicked: string | undefined
 const bridge: DesktopBridge = {
+  asksBeforeLeaving: true,
   installTool: (tool) => {
     if (!clicked || clicked !== tool || !navigator.userActivation.isActive) return Promise.resolve('cancelled')
     clicked = undefined

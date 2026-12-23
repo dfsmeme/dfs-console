@@ -13,6 +13,7 @@ import {
   nonce,
   type OutgoingOffer,
   type PeerDeps,
+  refusalText,
   relationshipFor,
   requestHandshake,
   validEpoch,
@@ -459,7 +460,7 @@ export class PeerLinks {
         ws.close()
       }
       if (message.t === 'refuse') {
-        problem(say().linkRefused(typeof message.error === 'string' ? message.error.slice(0, 500) : say().badReply))
+        problem(say().linkRefused(refusalText(message.code, message.error)))
         return ws.close()
       }
       if (message.t === 'challenge' || message.t === 'hello') {

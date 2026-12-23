@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import {
   AlertDialog,
@@ -166,13 +167,18 @@ export function DeleteItemsDialog({
           </ScrollArea>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />} disabled={busy}>
+          <AlertDialogClose
+            key={result ? 'close' : 'cancel'}
+            autoFocus={result !== null}
+            render={<Button variant="ghost" />}
+            disabled={busy}
+          >
             {result ? copy.close : copy.cancel}
           </AlertDialogClose>
           {result ? null : (
-            <Button variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
+            <BusyButton variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
               {anyway ? copy.anyway : one ? copy.confirmOne : copy.confirm(items.length)}
-            </Button>
+            </BusyButton>
           )}
         </AlertDialogFooter>
       </AlertDialogPopup>

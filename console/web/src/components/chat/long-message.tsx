@@ -1,5 +1,4 @@
 import { Button } from '@dfs/ui/components/ui/button'
-import type { ChatScrollController } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { copyText } from '@dfs/ui/lib/clipboard'
 import { cn } from '@dfs/ui/lib/utils'
@@ -19,9 +18,10 @@ import { flushSync } from 'react-dom'
 import { COLLAPSED_LINES, clippedHeight } from '@/lib/long-message'
 import { threadTimelineCopy } from '../../copy/components/chat/thread-timeline'
 import { useCopy } from '../../lib/language'
-import { Markdown } from './markdown'
+import { Markdown, READING } from './markdown'
+import type { TimelineScroll } from './use-approval-scroll'
 
-export const TimelineScrollContext = createContext<RefObject<ChatScrollController> | null>(null)
+export const TimelineScrollContext = createContext<RefObject<TimelineScroll> | null>(null)
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
@@ -139,7 +139,7 @@ export function LongUserMessage({
         className={cn('min-w-0 px-4 pt-1 leading-relaxed', !open && 'overflow-hidden')}
         data-long-message-body
       >
-        <Markdown text={text} className="wrap-anywhere" />
+        <Markdown text={text} className={cn('wrap-anywhere', READING)} />
       </div>
       <div className="px-2 pt-1 pb-2">
         <Button

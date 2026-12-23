@@ -78,7 +78,9 @@ export function visibleFaults(
   })
 }
 
-export function versionNote({ project, editor }: { project: string[]; editor: string }) {
+export function versionNote(versions: { project: string[]; editor: string } | null) {
+  if (!versions) return null
+  const { project, editor } = versions
   const others = project.filter((version) => version !== editor)
   return others.length ? copyOf(problemsCopy).versions(others.join(listSeparator()), editor) : null
 }

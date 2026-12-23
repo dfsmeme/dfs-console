@@ -52,7 +52,7 @@ export const mcpText = bilingual({
     k79: '不写：整个素材库（默认）；current：只查当前对话所在的项目；也能写项目 ID 或项目名字',
     k78: (FIND_PAGE: unknown) => `一页几个，默认 ${FIND_PAGE}`,
     k77: '下一页从哪接着：照上一页写的原样填，其余参数不变',
-    k76: '按素材 ID 看一个素材的详细信息：名字、种类、时长、分辨率、帧率、编码、大小、上传时间、传的时候在哪个项目、还被哪些项目带进来过、导入自哪个文件、能放的压缩版做好没有、被哪些工程用着（usedBy 是放进工程里的，usedIn 是哪些项目的分镜、镜头在用，usesNotChecked 是没查到的地方）。',
+    k76: '按素材 ID 看一个素材的详细信息：名字、种类、时长、分辨率、帧率、编码、大小、上传时间、传的时候在哪个项目、还被哪些项目带进来过、导入自哪个文件、能放的压缩版做好没有、被哪些工程用着（usedBy 是放进工程里的，usedIn 是哪些项目的分镜、镜头在用，usesNotChecked 是没查到的地方）。cutFrom 是从哪段录音剪来的，aiMade 是在哪个视频平台生成的、用了什么。',
     k75: '素材 ID，ast_ 开头',
     k74: (LOOK_MANY: unknown, limit: unknown, LOOK_COUNT: unknown) =>
       `看图片和视频素材的画面，只看，不往工程里加东西。看几个素材：给 asset_ids（最多 ${LOOK_MANY} 个，size: large 时最多 ${limit} 个），一个素材一张小图，视频取素材库缩略图那一刻（10% 处，最多第 10 秒），录音和找不到的跳过并写明。看一个视频几个时刻：给 asset_id 和 times，或者 from、to、count 在这一段里等间隔取（都不写是整个素材 ${LOOK_COUNT} 张），优先复用缓存或压缩版，没有时按需读取原片；asset_id 是图片时回这一张。要看清界面上的小字用 size: large。时刻写秒数或 3:59.5 这种写法。`,
@@ -186,7 +186,7 @@ export const mcpText = bilingual({
     k79: 'Leave out: the whole asset library (default); current: only the project of the current chat; or a project ID or project name',
     k78: (FIND_PAGE: unknown) => `How many per page, default ${FIND_PAGE}`,
     k77: 'Where the next page continues: copy it exactly from the previous page and keep the other parameters',
-    k76: 'Details of one asset by asset ID: name, kind, duration, resolution, frame rate, codec, size, upload time, which project it was uploaded in, which projects brought it in, which file it was imported from, whether the playable compressed copy is ready, and where it is used (usedBy: files placed in projects; usedIn: panels and shots that use it, by project; usesNotChecked: places that could not be checked).',
+    k76: 'Details of one asset by asset ID: name, kind, duration, resolution, frame rate, codec, size, upload time, which project it was uploaded in, which projects brought it in, which file it was imported from, whether the playable compressed copy is ready, and where it is used (usedBy: files placed in projects; usedIn: panels and shots that use it, by project; usesNotChecked: places that could not be checked). cutFrom: which recording it was cut from; aiMade: which video platform generated it and from what.',
     k75: 'Asset ID, starting with ast_',
     k74: (LOOK_MANY: unknown, limit: unknown, LOOK_COUNT: unknown) =>
       `Look at the picture of image and video assets; only looks, adds nothing to the engine. To look at several assets: give asset_ids (at most ${LOOK_MANY}, at most ${limit} with size: large), one small image per asset; videos use the asset library thumbnail moment (at 10%, at most second 10); audio and assets that can't be found are skipped and listed. To look at several moments of one video: give asset_id with times, or from, to and count to take evenly spaced frames in that range (with none of them, ${LOOK_COUNT} frames over the whole asset); uses cached frames or a compressed copy when available, otherwise reads the required frames from the original; when asset_id is an image, that image is returned. Use size: large to read small text on screen. Write moments as seconds or like 3:59.5.`,

@@ -68,6 +68,7 @@ export function useDropZone({
         const kind = dropKindOf(event.dataTransfer.types)
         if (!kind) return
         event.preventDefault()
+        event.stopPropagation()
         setActive(null)
         if (kind === 'ref') onRef(event.dataTransfer)
         else if (kind === 'project-file') onProjectFiles(event.dataTransfer)

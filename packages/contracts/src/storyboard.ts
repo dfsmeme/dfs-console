@@ -79,6 +79,10 @@ export const MaterialSegment = z
 
 export type MaterialSegment = z.infer<typeof MaterialSegment>
 
+export const MATERIAL_MAKES = ['code', 'footage', 'model'] as const
+export const MaterialMake = z.enum(MATERIAL_MAKES)
+export type MaterialMake = z.infer<typeof MaterialMake>
+
 export const StoryboardMaterial = z
   .object({
     id: StoryboardId,
@@ -90,6 +94,7 @@ export const StoryboardMaterial = z
       .trim()
       .max(MATERIAL_DOUBT_LIMIT, { error: () => copyOf(CONTRACTS_COPY).storyboard.doubtLimit(MATERIAL_DOUBT_LIMIT) })
       .default(''),
+    make: MaterialMake.optional(),
   })
   .refine((material) => material.ref !== null || material.what.length > 0, {
     error: () => copyOf(CONTRACTS_COPY).storyboard.missingWhat,
@@ -112,8 +117,6 @@ export const StoryboardStyle = z.object({
 })
 
 export type StoryboardStyle = z.infer<typeof StoryboardStyle>
-
-export const EMPTY_STORYBOARD_STYLE: StoryboardStyle = { styleIds: [], notes: '' }
 
 export const STYLE_FREEDOMS = ['strict', 'balanced', 'free'] as const
 export const StyleFreedom = z.enum(STYLE_FREEDOMS)

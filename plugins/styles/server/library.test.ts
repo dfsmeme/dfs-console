@@ -1,7 +1,6 @@
-import { STYLE_LOOK, STYLE_OVERVIEW } from '@dfs/contracts'
+import { STYLE_LOOK, STYLE_NAME_LIMIT, STYLE_OVERVIEW, STYLE_SECTION_LIMIT } from '@dfs/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MATERIAL_EXAMPLE_KEPT } from '../shared/api.ts'
-import { firstSentence, lookSummary } from '../shared/sentence.ts'
 import { JPEG, PNG, testLibrary } from './testing.ts'
 
 let lib: ReturnType<typeof testLibrary> | null = null
@@ -69,6 +68,39 @@ describe('一条风格', () => {
     expect(library.detail(style.id)?.version).toBe(3)
   })
 
+  it('名字超过上限的旧风格：不改名就能存别的，原名不动；改名照新的上限', () => {
+    const { library, style } = setup()
+    const long = '长'.repeat(STYLE_NAME_LIMIT + 1)
+    const old = library.add({ name: long, brand: false, sections: {}, cover: null, materials: [], examples: [] })
+    if (!old.ok) throw new Error(old.error)
+    const { id } = old.style
+    expect(library.update(id, { name: long, sections: { [STYLE_LOOK]: '深底' } }, 1)).toMatchObject({
+      ok: true,
+      style: { name: long, look: '深底' },
+    })
+    expect(library.update(id, { name: `${long}长` }, 2)).toMatchObject({ ok: false, reason: 'invalid' })
+    expect(library.update(style.id, { name: long }, 1)).toMatchObject({ ok: false, reason: 'invalid' })
+    expect(library.update(id, { name: '长'.repeat(STYLE_NAME_LIMIT) }, 2)).toMatchObject({ ok: true })
+  })
+
+  it('用法超过上限的旧风格：没改的一节原文不动、能存别的；改了的照新的上限', () => {
+    const { library } = setup()
+    const long = `\n- 深底\r\n${'长'.repeat(STYLE_SECTION_LIMIT)}\n`
+    const sections = { [STYLE_LOOK]: long, rough: '照 05 章拆。' }
+    const old = library.add({ name: '旧长相', brand: false, sections: {}, cover: null, materials: [], examples: [] })
+    if (!old.ok) throw new Error(old.error)
+    const { id } = old.style
+    lib?.db.prepare('INSERT INTO sections (style_id, section, text) VALUES (?, ?, ?)').run(id, STYLE_LOOK, long)
+    const saved = library.update(id, { sections: { ...sections, [STYLE_LOOK]: long.trim() } }, 1)
+    if (!saved.ok) throw new Error(saved.error)
+    expect(saved.style.sections).toEqual(sections)
+    expect(library.detail(id)?.look).toBe(long)
+    for (const text of [`${long.trim()}长`, long.trim().slice(1)])
+      expect(library.update(id, { sections: { [STYLE_LOOK]: text } }, 2)).toMatchObject({ reason: 'invalid' })
+    expect(library.update(id, { sections: { rough: long } }, 2)).toMatchObject({ reason: 'invalid' })
+    expect(library.update(id, { sections: { [STYLE_LOOK]: '长'.repeat(STYLE_SECTION_LIMIT) } }, 2).ok).toBe(true)
+  })
+
   it('加、去掉示例；资料里的示例不能删；去掉的文件以前的版本还用着，留着', () => {
     const { library, blobs, style } = setup()
     const added = blobs.putBytes(PNG)
@@ -120,21 +152,5 @@ describe('一条风格', () => {
     expect(library.create({ name: '' })).toMatchObject({ ok: false, error: '名字不能为空' })
     expect(library.create({ name: 'a', coverPng: JPEG.toString('base64') })).toMatchObject({ ok: false })
     expect(library.create({ name: 'a', brand: 'yes' })).toMatchObject({ ok: false, error: 'brand 要是 true 或 false' })
-  })
-})
-
-describe('长相的第一句', () => {
-  it('到第一个句号为止，太长的截断', () => {
-    expect(firstSentence('深底，粒子。白字。')).toBe('深底，粒子。')
-    expect(firstSentence('Dark. Bright.')).toBe('Dark.')
-    expect(firstSentence('一'.repeat(100))).toBe(`${'一'.repeat(80)}…`)
-    expect(firstSentence('')).toBe('')
-    expect(lookSummary('照「深底」这种风格定画面长什么样。\n深底，一个强调色。\n适合：讲解片。')).toBe(
-      '深底，一个强调色。',
-    )
-    expect(lookSummary('照「深底」这种风格定画面长什么样。')).toBe('')
-    expect(lookSummary('照「琥珀」这种风格定画面长什么样：炭黑底，琥珀色读数。适合终端。')).toBe('炭黑底，琥珀色读数。')
-    expect(lookSummary('照「DFS」这种风格做画面。\n黑底卡片。')).toBe('黑底卡片。')
-    expect(lookSummary('照着成片做。深底。')).toBe('照着成片做。')
   })
 })

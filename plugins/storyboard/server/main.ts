@@ -1,29 +1,24 @@
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
 import path from 'node:path'
-import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
 import { assetAdopter } from '@dfs/plugin-server/adopt'
-import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { type AuthConfig, generateToken } from '@dfs/plugin-server/auth'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom } from '@dfs/plugin-server/config'
-import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { serveDevPages } from '@dfs/plugin-server/dev-pages'
+import { EventSockets } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { servePluginFront } from '@dfs/plugin-server/front'
 import { LibraryClient } from '@dfs/plugin-server/host-client'
 import { itemsNotice, itemUsesRoute } from '@dfs/plugin-server/items'
 import { Media } from '@dfs/plugin-server/media'
 import { projectIdFrom } from '@dfs/plugin-server/project-files'
-import {
-  isUnder,
-  linkedPackageDir,
-  normalizeBase,
-  storeRootOf,
-  stripBase,
-  viteAllowList,
-} from '@dfs/plugin-server/routing'
+import { normalizeBase } from '@dfs/plugin-server/routing'
+import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
 import { PLUGIN_API_VERSION } from '../shared/api.ts'
@@ -31,17 +26,25 @@ import { createApp } from './app.ts'
 import { ClimbProposals } from './climb-service.ts'
 import { mainCopy } from './copy/main.ts'
 import { DB_FILE, openDatabase } from './db.ts'
-import { ClimbHostClient, ProjectsClient, ShotListClient, STANDALONE_LIBRARY, StylesClient } from './host-client.ts'
+import {
+  ClimbHostClient,
+  ProjectsClient,
+  ShotListClient,
+  STANDALONE_LIBRARY,
+  StylesClient,
+  TopicsClient,
+  VideoClient,
+} from './host-client.ts'
 import { ITEM_USES_PATH, itemUses } from './item-uses.ts'
 import { createMcpHandler } from './mcp.ts'
 import { PLUGIN } from './plugin.ts'
 import { Service } from './service.ts'
+import { Visuals } from './visuals.ts'
 
 const writes = new WriteGuard({ name: 'storyboard', api: PLUGIN_API_VERSION })
 
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
-const MCP_PATH = 'mcp'
 
 const { values } = parseArgs({
   options: { repo: { type: 'string' }, port: { type: 'string' }, base: { type: 'string' } },
@@ -86,7 +89,28 @@ const service = new Service({
 })
 if (service.waitsForInheritedStyle) service.inheritStyle(await new ProjectsClient(hostOptions).list())
 const climbs = new ClimbProposals({ service, db, host: new ClimbHostClient(hostOptions) })
-const app = createApp({ service, library, media, climbs, shotList: new ShotListClient(hostOptions, projectId) })
+const video = new VideoClient(hostOptions)
+const visuals = new Visuals({
+  db,
+  projectId,
+  service,
+  workDir: path.join(dataDir, 'visuals'),
+  platform: (asked) => video.platform(asked),
+  content: (assetId) => library.content(assetId),
+  store: (request) => video.store(request),
+})
+const work = new WorkTracker()
+work.add(() => (visuals.busy ? ['write'] : []))
+const app = createApp({
+  service,
+  library,
+  media,
+  climbs,
+  shotList: new ShotListClient(hostOptions, projectId),
+  visuals,
+  hosted: auth.mode === 'hosted',
+  work,
+})
 app.post(ITEM_USES_PATH, itemUsesRoute(itemUses(db)))
 const events = new EventHub<ServerEvent>()
 service.subscribe((stamp) => events.publish({ type: 'changed', stamp }))
@@ -98,76 +122,30 @@ function snapshot(): ServerEvent[] {
 
 const eventSockets = new EventSockets({ events, snapshot })
 const handleApi = getRequestListener(app.fetch)
-const handleMcp = auth.mode === 'hosted' ? getRequestListener(createMcpHandler(service, undefined, climbs)) : null
-
-function sendText(res: ServerResponse, status: number, text: string) {
-  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(text)
-}
+const extras = { topics: new TopicsClient(hostOptions, projectId), visuals }
+const handleMcp =
+  auth.mode === 'hosted' ? getRequestListener(createMcpHandler(service, undefined, climbs, extras)) : null
 
 const httpServer = createServer()
-const hmrGate = createServer()
-const dev = pluginDevEnabled(auth.mode, process.env)
-const vite = dev
-  ? await (await import('vite')).createServer({
-      configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
-      base,
-      appType: 'spa',
-      server: {
-        middlewareMode: true,
-        hmr: { overlay: false },
-        ws: { server: hmrGate },
-        fs: {
-          allow: viteAllowList([
-            pluginDir,
-            storeRootOf(pluginDir),
-            linkedPackageDir(pluginDir, '@dfs/contracts'),
-            linkedPackageDir(pluginDir, '@dfs/ui'),
-          ]),
-        },
-      },
-    })
+const devPages = pluginDevEnabled(auth.mode, process.env)
+  ? serveDevPages({ tools: () => import('vite'), pluginDir, plugin: PLUGIN.id, base, cacheDir, bundled: false })
   : null
+await devPages?.ready()
 const page = getRequestListener(
-  builtPluginPage(base, 'storyboard', (file) => readFile(path.join(pluginDir, 'dist', file))),
+  builtPluginPage(base, PLUGIN.id, (file) => readFile(path.join(pluginDir, 'dist', file))),
 )
 
-httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
-  const decision = checkRequest(gateRequestOf(req), auth)
-  if (decision.kind === 'deny') return sendText(res, decision.status, decision.message)
-  if (decision.kind === 'redirect') {
-    res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie, 'Cache-Control': 'no-store' })
-    res.end()
-    return
-  }
-  const inner = stripBase(req.url ?? '/', base)
-  if (inner === null) return vite ? vite.middlewares(req, res) : sendText(res, 404, 'not found')
-  if (isUnder(inner, 'api')) {
-    req.url = inner
-    writes.handle(req, res, () => handleApi(req, res))
-    return
-  }
-  if (isUnder(inner, MCP_PATH)) {
-    if (!handleMcp) return sendText(res, 404, copyOf(mainCopy).toolsHosted)
-    req.url = inner
-    handleMcp(req, res)
-    return
-  }
-  if (vite) vite.middlewares(req, res)
-  else page(req, res)
+servePluginFront(httpServer, {
+  auth,
+  base,
+  writes,
+  events: eventSockets,
+  api: handleApi,
+  mcp: handleMcp,
+  toolsRefused: () => copyOf(mainCopy).toolsHosted,
+  page,
+  devPages,
 })
-
-httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
-  routeUpgrade(req, socket, head, {
-    auth,
-    base,
-    events: eventSockets,
-    hmr: (hmrReq, hmrSocket, hmrHead) => {
-      if (vite) hmrGate.emit('upgrade', hmrReq, hmrSocket, hmrHead)
-      else hmrSocket.destroy()
-    },
-  }),
-)
 
 httpServer.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portTaken(port) : error)
@@ -181,6 +159,7 @@ httpServer.listen(port, host, () => {
   console.log(copyOf(mainCopy).project(projectId ?? null))
   console.log(copyOf(mainCopy).dataDir(dataDir))
   service.start()
+  visuals.start()
 })
 
 let stopping = false
@@ -188,8 +167,9 @@ async function shutdown() {
   if (stopping) return
   stopping = true
   eventSockets.close()
+  await visuals.stop()
   await service.whenIdle().catch(() => {})
-  await vite?.close().catch(() => {})
+  await devPages?.close()
   httpServer.close()
   db.close()
   process.exit(0)

@@ -7,24 +7,22 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/too
 import { cn } from '@dfs/ui/lib/utils'
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, StarIcon, XIcon } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
-import { saveSetting } from '@/lib/settings'
-import {
-  type CustomModel,
-  type ModelOption,
-  type ProviderId,
-  providerSettingKey,
-  type SettingJson,
-} from '../../../../shared/api'
+import { providerPreferences } from '@/lib/providers'
+import { focusSoon } from '@/lib/refocus'
+import { editModelSettings } from '@/lib/settings'
+import type { ModelOption, ProviderId } from '../../../../shared/api'
 import {
   type DisplayModel,
   displayModels,
+  type ModelEdit,
   type ModelPreferences,
   modelGroup,
   moveModel,
-  toggleAllHidden,
 } from '../../../../shared/provider-models'
 import { providerModelsCopy } from '../../copy/components/settings/provider-models'
 import { useCopy } from '../../lib/language'
+import { useActionError } from './agent-controls'
+import { SoftButton } from './soft-button'
 
 const FILTER_THRESHOLD = 8
 const CUSTOM_PLACEHOLDERS: Record<ProviderId, string> = {
@@ -37,13 +35,13 @@ const CUSTOM_PLACEHOLDERS: Record<ProviderId, string> = {
 function IconButton({
   label,
   tip,
-  disabled,
+  inactive = false,
   onClick,
   children,
 }: {
   label: string
   tip: string
-  disabled?: boolean
+  inactive?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -51,12 +49,11 @@ function IconButton({
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button
-            type="button"
+          <SoftButton
             size="icon-xs"
             variant="ghost"
             className="text-muted-foreground hover:text-foreground"
-            disabled={disabled}
+            inactive={inactive}
             onClick={onClick}
             aria-label={label}
           />
@@ -134,7 +131,7 @@ function ModelRow({
             <IconButton
               label={copy.moveUpName(model.name)}
               tip={copy.moveUp}
-              disabled={!canMoveUp}
+              inactive={!canMoveUp}
               onClick={() => onMove(-1)}
             >
               <ArrowUpIcon />
@@ -142,7 +139,7 @@ function ModelRow({
             <IconButton
               label={copy.moveDownName(model.name)}
               tip={copy.moveDown}
-              disabled={!canMoveDown}
+              inactive={!canMoveDown}
               onClick={() => onMove(1)}
             >
               <ArrowDownIcon />
@@ -240,8 +237,9 @@ export function ProviderModelsSection({
   const [draftId, setDraftId] = useState('')
   const [draftName, setDraftName] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useActionError()
   const listRef = useRef<HTMLDivElement>(null)
+  const addRef = useRef<HTMLButtonElement>(null)
   const scrollTo = useRef<string | null>(null)
   const models = displayModels(reported, preferences)
   const favoriteCount = models.filter((model) => model.favorite).length
@@ -264,54 +262,40 @@ export function ProviderModelsSection({
     row.scrollIntoView({ block: 'nearest' })
   })
 
-  const save = (name: Parameters<typeof providerSettingKey>[1], value: unknown) =>
-    saveSetting(providerSettingKey(provider, name), value as SettingJson).catch((caught: Error) =>
-      setError(caught.message),
-    )
+  const editingGone = editing !== null && !models.some((model) => model.id === editing)
+  useEffect(() => {
+    if (!editingGone) return
+    setEditing(null)
+    focusSoon(() => addRef.current)
+  }, [editingGone])
 
-  const toggleFavorite = (id: string) =>
-    void save(
-      'favoriteModels',
-      preferences.favorites.includes(id)
-        ? preferences.favorites.filter((candidate) => candidate !== id)
-        : [...preferences.favorites, id],
-    )
-
-  const setHidden = (id: string, hidden: boolean) =>
-    void save(
-      'hiddenModels',
-      hidden ? [...preferences.hidden, id] : preferences.hidden.filter((candidate) => candidate !== id),
-    )
-
-  const move = (id: string, direction: -1 | 1) => {
-    const next = moveModel(models, id, direction)
-    if (next) void save('modelOrder', next)
-  }
-
-  const remove = (id: string) => {
-    if (editing === id) setEditing(null)
-    void save(
-      'customModels',
-      preferences.custom.filter((model) => model.id !== id),
-    )
-    if (preferences.order.includes(id))
-      void save(
-        'modelOrder',
-        preferences.order.filter((candidate) => candidate !== id),
-      )
-    if (preferences.favorites.includes(id)) {
-      void save(
-        'favoriteModels',
-        preferences.favorites.filter((candidate) => candidate !== id),
-      )
+  const save = async (plan: ModelEdit | Parameters<typeof editModelSettings>[1]) => {
+    setError(null)
+    try {
+      await editModelSettings(provider, typeof plan === 'function' ? plan : () => plan)
+      return true
+    } catch (caught) {
+      setError((caught as Error).message)
+      return false
     }
   }
 
-  const rename = (id: string, name: string) => {
-    void save(
-      'customModels',
-      preferences.custom.map((model) => (model.id === id ? { ...model, name } : model)),
-    ).then(() => setEditing(null))
+  const move = (id: string, direction: -1 | 1) =>
+    void save((snapshot) => moveModel(displayModels(reported, providerPreferences(snapshot, provider)), id, direction))
+
+  const remove = async (id: string) => {
+    if (!(await save({ type: 'remove', id }))) return
+    setEditing((current) => (current === id ? null : current))
+    focusSoon(() => addRef.current)
+  }
+
+  const rename = async (id: string, name: string) => {
+    if (await save({ type: 'rename', id, name })) closeEditor(id)
+  }
+
+  const closeEditor = (id: string) => {
+    setEditing(null)
+    focusSoon(() => listRef.current?.querySelector<HTMLElement>(`[data-model-id="${CSS.escape(id)}"] button`))
   }
 
   const cancelAdd = () => {
@@ -319,6 +303,7 @@ export function ProviderModelsSection({
     setDraftId('')
     setDraftName('')
     setError(null)
+    focusSoon(() => addRef.current)
   }
 
   const add = async () => {
@@ -326,14 +311,7 @@ export function ProviderModelsSection({
     if (!id) return setError(copy.needId)
     if (id.length > 200) return setError(copy.idTooLong)
     if (reported.some((model) => model.id === id)) return setError(copy.reported)
-    if (preferences.custom.some((model) => model.id === id)) return setError(copy.added)
-    const next: CustomModel[] = [...preferences.custom, { id, name: draftName.trim() || id }]
-    try {
-      await saveSetting(providerSettingKey(provider, 'customModels'), next as unknown as SettingJson)
-    } catch (caught) {
-      setError((caught as Error).message)
-      return
-    }
+    if (!(await save({ type: 'add', id, name: draftName.trim() || id }))) return
     scrollTo.current = id
     setFilter('')
     cancelAdd()
@@ -372,7 +350,7 @@ export function ProviderModelsSection({
               type="button"
               variant="ghost"
               className="text-muted-foreground"
-              onClick={() => void save('hiddenModels', toggleAllHidden(models, preferences.hidden))}
+              onClick={() => void save({ type: 'hidden', ids: builtIn.map((model) => model.id), on: !allHidden })}
             >
               {allHidden ? copy.showAll : copy.hideAll}
             </Button>
@@ -385,6 +363,7 @@ export function ProviderModelsSection({
         </div>
         {!adding ? (
           <Button
+            ref={addRef}
             type="button"
             variant="ghost"
             className="-me-2 ml-auto text-muted-foreground"
@@ -394,44 +373,6 @@ export function ProviderModelsSection({
             {copy.addCustom}
           </Button>
         ) : null}
-      </div>
-      <div ref={listRef} className="-mx-2 mt-2 overflow-x-hidden">
-        {visible.length === 0 ? (
-          <p className="px-2 py-2 text-muted-foreground text-xs">{filtering ? copy.noMatch : copy.noModels}</p>
-        ) : null}
-        {visible.map((model, index) => {
-          const group = modelGroup(model)
-          const previous = visible[index - 1]
-          const starts = previous === undefined || modelGroup(previous) !== group
-          const position = models.indexOf(model)
-          const before = models[position - 1]
-          const after = models[position + 1]
-          return (
-            <div key={`${provider}:${model.id}`}>
-              {starts && favoriteCount > 0 && group === 'favorite' ? groupLabel(copy.favorites, index === 0) : null}
-              {starts && favoriteCount > 0 && group === 'visible' ? groupLabel(copy.all, index === 0) : null}
-              {starts && group === 'hidden' ? groupLabel(copy.hidden, index === 0) : null}
-              <ModelRow
-                model={model}
-                canMoveUp={!filtering && before !== undefined && modelGroup(before) === group}
-                canMoveDown={!filtering && after !== undefined && modelGroup(after) === group}
-                filtering={filtering}
-                onToggleFavorite={() => toggleFavorite(model.id)}
-                onMove={(direction) => move(model.id, direction)}
-                onSetHidden={(hidden) => setHidden(model.id, hidden)}
-                onEdit={() => setEditing((current) => (current === model.id ? null : model.id))}
-                onRemove={() => remove(model.id)}
-              />
-              {editing === model.id && model.custom ? (
-                <CustomModelNameEditor
-                  model={model}
-                  onSave={(name) => rename(model.id, name)}
-                  onCancel={() => setEditing(null)}
-                />
-              ) : null}
-            </div>
-          )
-        })}
       </div>
       {adding ? (
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -471,6 +412,44 @@ export function ProviderModelsSection({
           <ErrorText text={error} />
         </p>
       ) : null}
+      <div ref={listRef} className="-mx-2 mt-2 overflow-x-hidden">
+        {visible.length === 0 ? (
+          <p className="px-2 py-2 text-muted-foreground text-xs">{filtering ? copy.noMatch : copy.noModels}</p>
+        ) : null}
+        {visible.map((model, index) => {
+          const group = modelGroup(model)
+          const previous = visible[index - 1]
+          const starts = previous === undefined || modelGroup(previous) !== group
+          const position = models.indexOf(model)
+          const before = models[position - 1]
+          const after = models[position + 1]
+          return (
+            <div key={`${provider}:${model.id}`}>
+              {starts && favoriteCount > 0 && group === 'favorite' ? groupLabel(copy.favorites, index === 0) : null}
+              {starts && favoriteCount > 0 && group === 'visible' ? groupLabel(copy.all, index === 0) : null}
+              {starts && group === 'hidden' ? groupLabel(copy.hidden, index === 0) : null}
+              <ModelRow
+                model={model}
+                canMoveUp={!filtering && before !== undefined && modelGroup(before) === group}
+                canMoveDown={!filtering && after !== undefined && modelGroup(after) === group}
+                filtering={filtering}
+                onToggleFavorite={() => void save({ type: 'favorite', ids: [model.id], on: !model.favorite })}
+                onMove={(direction) => move(model.id, direction)}
+                onSetHidden={(on) => void save({ type: 'hidden', ids: [model.id], on })}
+                onEdit={() => setEditing((current) => (current === model.id ? null : model.id))}
+                onRemove={() => void remove(model.id)}
+              />
+              {editing === model.id && model.custom ? (
+                <CustomModelNameEditor
+                  model={model}
+                  onSave={(name) => void rename(model.id, name)}
+                  onCancel={() => closeEditor(model.id)}
+                />
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

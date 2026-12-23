@@ -13,7 +13,6 @@ export function GroupHead({
   group,
   panels,
   selected,
-  total,
   prev,
   next,
   onToggle,
@@ -22,7 +21,6 @@ export function GroupHead({
   group: PanelGroup
   panels: PanelView[]
   selected: ReadonlySet<string>
-  total: number
   prev: (() => void) | null
   next: (() => void) | null
   onToggle: () => void
@@ -34,20 +32,24 @@ export function GroupHead({
   const count = panels.filter((p) => selected.has(p.id)).length
   const missing = missingItems({ panels }).length + emptyPanels(panels).length
   return (
-    <li id={`group-${group.number}`} data-testid="group">
-      <div className="flex h-14 items-center gap-1 px-2 @min-[540px]:gap-2 @min-[700px]:px-3">
-        <span className="rounded-md bg-muted px-1.5 py-0.5 font-semibold text-muted-foreground text-sm tabular-nums">
+    <>
+      <div className="group-bar" data-testid="group-bar">
+        <Checkbox
+          checked={count === panels.length}
+          indeterminate={count > 0 && count < panels.length}
+          onCheckedChange={onToggle}
+          aria-label={copy.groupAll}
+          data-testid="pick-all"
+        />
+        <span className="rounded-md bg-muted px-1.5 font-semibold text-muted-foreground text-xs tabular-nums leading-5">
           {String(group.number).padStart(2, '0')}
         </span>
-        <h2 className="min-w-0 truncate font-semibold text-base @min-[700px]:text-xl" title={group.title}>
+        <h2 className="min-w-0 truncate font-semibold text-base" title={group.title}>
           {group.title}
         </h2>
         {group.range ? (
-          <span className="shrink-0 text-muted-foreground text-xs tabular-nums @max-[460px]:hidden">{group.range}</span>
+          <span className="group-range shrink-0 text-muted-foreground text-xs tabular-nums">{group.range}</span>
         ) : null}
-        <span className="shrink-0 text-muted-foreground text-xs @max-[520px]:hidden @min-[700px]:hidden">
-          {labels.summary(total)}
-        </span>
         <span className="flex-1" />
         {missing ? (
           <Button
@@ -84,21 +86,11 @@ export function GroupHead({
           </Button>
         ))}
       </div>
-      <div className="panel-columns panel-head board-head text-muted-foreground text-xs" data-testid="panel-heads">
-        <span className="flex items-center gap-1.5">
-          <Checkbox
-            checked={count === panels.length}
-            indeterminate={count > 0 && count < panels.length}
-            onCheckedChange={onToggle}
-            aria-label={copy.groupAll}
-            data-testid="pick-all"
-          />
-          {columns.number}
-        </span>
-        {columns.heads.map((head) => (
+      <div className="panel-columns panel-head text-muted-foreground text-xs" data-testid="panel-heads">
+        {[columns.number, ...columns.heads].map((head) => (
           <span key={head}>{head}</span>
         ))}
       </div>
-    </li>
+    </>
   )
 }

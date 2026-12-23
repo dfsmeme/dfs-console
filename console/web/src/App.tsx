@@ -178,7 +178,7 @@ export function App() {
         : route.kind === 'page'
           ? { kind: 'page', pluginId: route.pluginId }
           : route.kind === 'files'
-            ? { kind: 'files' }
+            ? { kind: 'files', projectId: route.projectId }
             : current
               ? {
                   kind: 'conversation',

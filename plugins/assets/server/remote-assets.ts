@@ -177,7 +177,7 @@ export async function answerRemoteRead(deps: OriginDeps, body: RemotePluginRead)
         total: all.length,
         from,
         incomplete,
-        revision: `${originals.catalogId}-${originals.library.revision}`,
+        revision: `${originals.library.run}-${originals.library.revision}`,
       }
     }
     const assets = await Promise.all(

@@ -18,7 +18,6 @@ export const collectorCopy = bilingual({
     failed: (reason: string) => `读取失败：${reason}`,
     stopped: '已停止',
     noProject: '未找到项目目录',
-    tooMany: (limit: number) => `一次最多 ${limit} 个文件`,
   },
   en: {
     outside: 'Outside the project folder',
@@ -37,6 +36,5 @@ export const collectorCopy = bilingual({
     failed: (reason: string) => `Couldn't read it: ${reason}`,
     stopped: 'Stopped',
     noProject: "Couldn't find this project's folder",
-    tooMany: (limit: number) => `At most ${limit} files at a time`,
   },
 })

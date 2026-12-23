@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
@@ -132,9 +133,9 @@ function DiscardDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button variant="destructive" loading={busy} onClick={confirm} data-confirm-discard>
+          <BusyButton variant="destructive" loading={busy} onClick={confirm} data-confirm-discard>
             {copy.discard}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -201,7 +202,7 @@ export function EffectCuratingBanner({
             </Button>
           </>
         ) : null}
-        <Button
+        <BusyButton
           size="sm"
           variant={broken || !thread ? 'default' : 'outline'}
           loading={busy}
@@ -210,7 +211,7 @@ export function EffectCuratingBanner({
         >
           <Sparkles />
           {thread ? copy.handAgain : copy.hand}
-        </Button>
+        </BusyButton>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDiscarding(true)} data-curating-discard>
           <Trash2 />
           {copy.discard}

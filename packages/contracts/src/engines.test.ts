@@ -26,12 +26,12 @@ describe('projectEngine', () => {
     expect(projectEngine('{"id":"x"}', isDir)).toMatchObject({
       ok: false,
       kind: 'unknown-engine',
-      reason: '.dfs/project.json 里未写引擎和项目目录',
+      reason: '.dfs/project.json 里还没有指定项目目录',
       canChoose: true,
     })
     expect(projectEngine('{"engine":"flash","engineDir":"video"}', isDir)).toMatchObject({
       kind: 'unknown-engine',
-      reason: '.dfs/project.json 里不支持引擎 flash（支持 remotion、hyperframes）',
+      reason: '.dfs/project.json 里不支持引擎 flash（支持 web、remotion、hyperframes）',
     })
     expect(projectEngine('{"engine":"remotion","engineDir":"gone"}', isDir)).toMatchObject({
       kind: 'dir-missing',
@@ -74,6 +74,10 @@ describe('engineLookOf', () => {
     expect(engineLookOf(reader({ 'package.json': '{"dependencies":{"remotion":"4"}}' }))).toBe('remotion')
     expect(engineLookOf(reader({ 'hyperframes.json': '{}', 'index.html': '' }))).toBe('hyperframes')
     expect(engineLookOf(reader({ 'hyperframes.json': '{}' }))).toBeNull()
+    const web = '<meta name="dfs-video" content="width=2,height=2,fps=30,duration=1">'
+    expect(engineLookOf(reader({ 'index.html': web }))).toBe('web')
+    expect(engineLookOf(reader({ 'index.html': web, 'hyperframes.json': '{}' }))).toBe('hyperframes')
+    expect(engineLookOf(reader({ 'index.html': '<p>' }))).toBeNull()
     expect(engineLookOf(reader({ 'package.json': '{"dependencies":{"react":"1"}}' }))).toBeNull()
   })
 })

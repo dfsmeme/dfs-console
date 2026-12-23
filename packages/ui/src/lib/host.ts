@@ -1,6 +1,7 @@
 import {
   CITATION_AVAILABILITY,
   CITE,
+  type CiteRef,
   COMPOSE_SENT,
   type ComposeSent,
   copyOf,
@@ -17,16 +18,24 @@ import {
   REVIEW_CHANGED,
   type ReviewMark,
   VIEW_COMPOSE,
+  VIEW_CREATE_PROJECT,
+  VIEW_DELEGATE,
   VIEW_MODAL_CHANGED,
   VIEW_OPEN,
+  VIEW_OPEN_LINK,
   VIEW_PARAMS,
+  VIEW_PARAMS_CHANGED,
+  VIEW_PICK_DIRECTORY,
   VIEW_REVIEW,
   VIEW_UPDATE_MODEL_CONTEXT,
   VIEW_VISIBILITY,
   VIEW_WINDOW_BAR,
   type ViewComposeRequest,
+  type ViewDelegateRequest,
+  ViewDelegateResult,
   type ViewOpenRequest,
   type ViewParams,
+  type ViewPickDirectoryRequest,
   type ViewRequest,
   type ViewReviewRequest,
   type ViewTheme,
@@ -77,7 +86,7 @@ const shownListeners = new Set<() => void>()
 const hiddenListeners = new Set<() => void>()
 let cite: ReturnType<typeof citationReceiver> | null = null
 
-export function useCitation(handler: (() => void) | null) {
+export function useCitation(handler: ((cite: CiteRef) => void) | null) {
   const current = useRef(handler)
   useLayoutEffect(() => {
     current.current = handler
@@ -93,7 +102,7 @@ export function useCitation(handler: (() => void) | null) {
         { method: CITATION_AVAILABILITY, params: { registration, enabled } },
         window.location.origin,
       )
-    const receive = citationReceiver(registration, () => current.current?.())
+    const receive = citationReceiver(registration, (request) => current.current?.(request))
     cite = receive
     const unsubscribe = onHostContext(() => notify(true))
     return () => {
@@ -204,6 +213,10 @@ export function useWindowBar() {
   return bar
 }
 
+export function postViewParams(params: ViewParams) {
+  if (embedded) window.parent.postMessage({ method: VIEW_PARAMS_CHANGED, params: { params } }, window.location.origin)
+}
+
 export function onViewParams(listener: (params: ViewParams) => void) {
   viewParamsListeners.add(listener)
   if (unclaimedViewParams) {
@@ -243,13 +256,16 @@ export function onModelContextSent(listener: (params: ModelContextSent['params']
   }
 }
 
-function requestHost(request: ViewRequest) {
+function requestHost(request: ViewRequest, timeoutMs: number | null = HOST_TIMEOUT_MS) {
   return new Promise<HostResponse>((resolve, reject) => {
     const key = String(request.id)
-    const timer = setTimeout(() => {
-      pending.delete(key)
-      reject(new Error(copyOf(hostCopy).silent))
-    }, HOST_TIMEOUT_MS)
+    const timer =
+      timeoutMs === null
+        ? undefined
+        : setTimeout(() => {
+            pending.delete(key)
+            reject(new Error(copyOf(hostCopy).silent))
+          }, timeoutMs)
     pending.set(key, (response) => {
       clearTimeout(timer)
       resolve(response)
@@ -299,4 +315,29 @@ export async function openViewInHost(params: ViewOpenRequest['params']) {
   if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
   const response = await requestHost({ method: VIEW_OPEN, id: nextId(), params })
   if (!('result' in response)) throw new Error(response.error.message)
+}
+
+async function resultFromHost(request: ViewRequest, timeoutMs?: number | null) {
+  if (!embedded) throw new Error(NOT_EMBEDDED_MESSAGE())
+  const response = await requestHost(request, timeoutMs)
+  if (!('result' in response)) throw new Error(response.error.message)
+  return response.result
+}
+
+export async function delegateInHost(params: ViewDelegateRequest['params']) {
+  return ViewDelegateResult.parse(await resultFromHost({ method: VIEW_DELEGATE, id: nextId(), params }))
+}
+
+export async function openLinkInHost(url: string) {
+  await resultFromHost({ method: VIEW_OPEN_LINK, id: nextId(), params: { url } })
+}
+
+export async function createProjectInHost() {
+  const result = await resultFromHost({ method: VIEW_CREATE_PROJECT, id: nextId(), params: {} }, null)
+  return 'projectId' in result ? { projectId: result.projectId, name: result.name } : null
+}
+
+export async function pickDirectoryInHost(params: ViewPickDirectoryRequest['params']) {
+  const result = await resultFromHost({ method: VIEW_PICK_DIRECTORY, id: nextId(), params }, null)
+  return 'path' in result ? result.path : null
 }

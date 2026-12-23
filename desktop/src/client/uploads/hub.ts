@@ -130,6 +130,8 @@ export class UploadHub {
 
   stop() {
     for (const engine of this.#engines.values()) engine.stop()
+    if (this.#pushTimer) clearTimeout(this.#pushTimer)
+    this.#pushTimer = null
     if (this.#blocker !== null) powerSaveBlocker.stop(this.#blocker)
     this.#blocker = null
   }

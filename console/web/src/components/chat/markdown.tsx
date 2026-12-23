@@ -14,6 +14,9 @@ import { useViewLinkFacts, ViewLink } from './view-link'
 export const ViewOwnerContext = createContext<string | null>(null)
 export const ConversationProjectContext = createContext<string | null>(null)
 
+export const READING =
+  'gap-3 [&>div]:gap-3 [&_:is(h1,h2)]:mt-3 [&_:is(h1,h2)]:text-base [&_:is(h3,h4,h5,h6)]:mt-2 [&>div:first-child>:first-child]:mt-0 [&_li+li]:mt-1 [&_:is(ul,ol)_:is(ul,ol)]:mt-1 @min-[28rem]/messages:[&_table]:text-sm [&_pre]:px-3'
+
 function MarkdownLink({ href, children }: { href: string | undefined; children?: ReactNode }) {
   const owner = useContext(ViewOwnerContext)
   const projectId = useContext(ConversationProjectContext)

@@ -57,6 +57,11 @@ function Marked({ range, total }: { range: ValueStore<FrameRange | null>; total:
   )
 }
 
+function CellName({ view, children }: { view: ValueStore<ViewWindow>; children: string }) {
+  const { full } = useSyncExternalStore(view.subscribe, view.get)
+  return full ? null : <span className="truncate">{children}</span>
+}
+
 function cellReads(label: string, width: number) {
   return width >= Math.min(NAME_WIDTH, textWidth(label) + CELL_CHROME)
 }
@@ -179,7 +184,7 @@ export const Overview = memo(function Overview({
             style={{ left: `${(cell.from / total) * 100}%`, width: `${((cell.to - cell.from) / total) * 100}%` }}
           >
             {cellReads(cell.label, (cell.to - cell.from) * (width / total)) ? (
-              <span className="truncate">{cell.label}</span>
+              <CellName view={view}>{cell.label}</CellName>
             ) : null}
           </div>
         ))}

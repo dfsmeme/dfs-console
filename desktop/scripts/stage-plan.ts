@@ -15,7 +15,7 @@ export const LINUX_INSTALL_NAME = 'dfs-console'
 
 export const HOMEPAGE = 'https://github.com/dfsmeme'
 
-const DEV_ONLY = new Set(['tsx', 'shadcn'])
+const DEV_ONLY = new Set(['tsx'])
 
 export const REMOTION_PACKAGE = /^(remotion|@remotion\/.+)$/
 
@@ -106,13 +106,9 @@ export function remotionLeftovers(serverDir: string) {
     }
     if (isDir) return true
     if (name.includes('node_modules')) return false
-    if (name.startsWith('packages/plugin-server/') && base === 'engine-scaffold.ts') found.push(`脚手架源码：${name}`)
     if (/\/dist-server\/.*\.js$/.test(name) || /^console\/dist-release\/server\.js$/.test(name)) {
       const text = readFileSync(path, 'utf8')
-      if (
-        REMOTION_IMPORT.test(text) ||
-        /create-video@|["']remotion["'],\s*["']upgrade["']|editor:check-compositions/.test(text)
-      )
+      if (REMOTION_IMPORT.test(text) || /["']remotion["'],\s*["']upgrade["']|editor:check-compositions/.test(text))
         found.push(`代码引用：${name}`)
     }
     return false

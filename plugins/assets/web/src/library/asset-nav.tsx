@@ -1,25 +1,9 @@
 import { IconAction } from '@dfs/ui/components/icon-action'
 import { LibraryNavFold, LibraryNavGroup, LibraryNavItem, LibraryNavLoading } from '@dfs/ui/components/library-nav'
 import { useCopy } from '@dfs/ui/lib/language'
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleDashed,
-  Clapperboard,
-  Folder,
-  FolderMinus,
-  FolderOpen,
-  FolderUp,
-  HardDrive,
-  Layers,
-  Plus,
-  Star,
-  TriangleAlert,
-} from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { CircleDashed, Clapperboard, Folder, FolderMinus, Layers, Plus, Star, TriangleAlert } from 'lucide-react'
 import type { ViewState } from '@/lib/view-state'
-import type { AssetList, AssetShow, SourceFolder, UnusedCount } from '../../../shared/api'
-import { addCopy } from '../copy/library/add'
+import type { AssetList, AssetShow, UnusedCount } from '../../../shared/api'
 import { assetNavCopy } from '../copy/library/asset-nav'
 import {
   ALL_PROJECTS,
@@ -28,6 +12,7 @@ import {
   projectScopeOptions,
   projectScopeValue,
 } from './project-scope'
+import { SourceTree } from './source-tree'
 import { unansweredText } from './use-groups'
 
 export const COLLECTION_MENU_ATTR = 'data-collection-menu'
@@ -41,12 +26,14 @@ const SHOWS = [
 
 export function AssetNav({
   list,
+  offline,
   state,
   unused,
   onChange,
   onNewCollection,
 }: {
   list: AssetList | null
+  offline: ReadonlySet<string>
   state: ViewState
   unused: UnusedCount | null
   onChange: (patch: Partial<ViewState>) => void
@@ -107,7 +94,9 @@ export function AssetNav({
           />
         ))}
       </LibraryNavGroup>
-      {list?.folders?.length ? <SourceTree folders={list.folders} state={state} onChange={onChange} /> : null}
+      {list?.folders?.length ? (
+        <SourceTree folders={list.folders} offline={offline} state={state} onChange={onChange} />
+      ) : null}
       {projects.length ? (
         <LibraryNavGroup title={copy.projects} testId="projects">
           <LibraryNavFold items={projects} limit={PROJECTS_SHOWN} isActive={(option) => option.value === chosen}>
@@ -146,98 +135,7 @@ export function AssetNav({
 }
 
 export function placeName(list: AssetList | null, state: ViewState, copy: { all: string } & Record<AssetShow, string>) {
-  if (state.folder) return state.folder
+  if (state.folder) return state.folder.slice(state.folder.lastIndexOf('/') + 1)
   if (state.collection) return list?.collections.find(({ id }) => id === state.collection)?.name ?? ''
   return state.show ? copy[state.show] : copy.all
-}
-
-function SourceTree({
-  folders,
-  state,
-  onChange,
-}: {
-  folders: SourceFolder[]
-  state: ViewState
-  onChange: (patch: Partial<ViewState>) => void
-}) {
-  const copy = useCopy(addCopy)
-  const [expanded, setExpanded] = useState(new Map<string, boolean>())
-  const tree = useMemo(() => {
-    const branches = new Map<string, SourceFolder[]>()
-    for (const entry of folders) {
-      const slash = entry.path.lastIndexOf('/')
-      const parent = slash < 0 ? '' : `${entry.source}/${entry.path.slice(0, slash)}`
-      const children = branches.get(parent)
-      if (children) children.push(entry)
-      else branches.set(parent, [entry])
-    }
-    return branches
-  }, [folders])
-  const render = (entry: SourceFolder): React.ReactNode => {
-    const { source, path, root, count } = entry
-    const key = `${source}/${path}`
-    const label = path.split('/').at(-1) ?? path
-    const children = tree.get(key)
-    const active = source === state.source && path === state.folder
-    const open = expanded.get(key) ?? (source === state.source && !!state.folder?.startsWith(`${path}/`))
-    return (
-      <div key={key}>
-        <div className="flex min-w-0 items-center">
-          {children ? (
-            <IconAction
-              size="icon-xs"
-              label={`${copy.expand} ${label}`}
-              aria-expanded={open}
-              onClick={() => setExpanded((prev) => new Map(prev).set(key, !open))}
-            >
-              {open ? <ChevronDown /> : <ChevronRight />}
-            </IconAction>
-          ) : (
-            <span className="w-6 shrink-0" />
-          )}
-          <div className="min-w-0 flex-1">
-            <LibraryNavItem
-              label={label}
-              icon={!path.includes('/') ? (root ? HardDrive : FolderUp) : open || active ? FolderOpen : Folder}
-              title={root || `${copy.device} · ${path}`}
-              count={count}
-              active={active}
-              attrs={{ 'data-source-folder': path }}
-              onSelect={() => {
-                if (children) setExpanded((prev) => new Map(prev).set(key, true))
-                onChange({ source: active ? null : source, folder: active ? null : path, asset: null })
-              }}
-            />
-          </div>
-        </div>
-        {children && open ? (
-          <div className="ms-3 border-s">
-            <LibraryNavFold
-              items={children}
-              limit={8}
-              isActive={(item) =>
-                item.source === state.source &&
-                (state.folder === item.path || !!state.folder?.startsWith(`${item.path}/`))
-              }
-            >
-              {render}
-            </LibraryNavFold>
-          </div>
-        ) : null}
-      </div>
-    )
-  }
-  return (
-    <LibraryNavGroup title={copy.sources} testId="sources">
-      <LibraryNavFold
-        items={tree.get('') ?? []}
-        limit={6}
-        isActive={(item) =>
-          item.source === state.source && (state.folder === item.path || !!state.folder?.startsWith(`${item.path}/`))
-        }
-      >
-        {render}
-      </LibraryNavFold>
-    </LibraryNavGroup>
-  )
 }

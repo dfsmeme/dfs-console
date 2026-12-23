@@ -1,17 +1,15 @@
-import { copyOf, localized, STYLE_NAME_LIMIT } from '@dfs/contracts'
+import { copyOf, localized } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
-import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from '@dfs/ui/components/ui/menu'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
-import { Switch } from '@dfs/ui/components/ui/switch'
 import { Tabs, TabsPanel } from '@dfs/ui/components/ui/tabs'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ClipboardCopy, Copy, Download, Ellipsis, FileUp, Info, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   addExample,
   coverUrl,
@@ -30,7 +28,7 @@ import { type CurationEntry, type CurationMention, EXAMPLE_BYTES_LIMIT, type Sty
 import { sectionList } from '../../../shared/sections'
 import { stylePageCopy } from '../copy/library/style-page'
 import { AreaFailure, AreaWait } from './area'
-import { CoverField, fileProblem } from './cover-field'
+import { fileProblem } from './cover-field'
 import { CuratingBadge, CuratingBanner, DraftPage, useCurationThread } from './curating'
 import { isCurationBroken } from './curating-state'
 import { RevertDialog, StyleCuration } from './curation'
@@ -38,18 +36,19 @@ import { DeleteItemsDialog } from './delete-items-dialog'
 import { DetailBar } from './detail-bar'
 import { DetailTab, DetailTabList } from './detail-tabs'
 import { RestoreDialog } from './dialogs'
-import { canSave, type Draft, draftOf, type Loaded, lookOf, nameProblem, receive, sameDraft, updateBody } from './draft'
+import { canSave, type Draft, draftOf, type Loaded, lookOf, receive, sameDraft, updateBody } from './draft'
 import { ErrorAlert } from './error-alert'
 import { ExampleRail } from './example-rail'
 import { ExamplesTab } from './examples'
 import { styleFiles } from './file-source'
 import { CHECK_LABEL, checkHandoff, DRAFT_LABEL, HANDED_OFF_TITLE, usageHandoff } from './hand-off'
 import { HistoryTab } from './history'
-import { copyAsNew, copyLook } from './item-actions'
+import { copyAsNew, copyLook, noteExport } from './item-actions'
 import { MaterialsTab } from './materials'
 import { PackageDialog } from './package-dialog'
 import { ProposalsTab, useProposals } from './proposals'
 import { SHOWN_COVER_NOTES, ShownCover } from './shown-cover'
+import { StyleHead } from './style-head'
 import { UsageTab } from './usage'
 import { useStages } from './use-stages'
 import { keptKey, keptOf, useUnsaved } from './use-unsaved'
@@ -64,53 +63,6 @@ type Reverting = { entry: CurationEntry; mention: CurationMention | undefined }
 export function exampleFileProblem(file: { type: string; size: number }) {
   if (!/^(image|video|audio)\//.test(file.type)) return EXAMPLE_NOT_MEDIA()
   return file.size > EXAMPLE_BYTES_LIMIT ? EXAMPLE_TOO_BIG() : null
-}
-
-function Header({
-  cover,
-  draft,
-  readOnly,
-  onChange,
-}: {
-  cover: ReactNode
-  draft: Draft
-  readOnly: boolean
-  onChange: (draft: Draft) => void
-}) {
-  const tx = useCopy(stylePageCopy)
-
-  const problem = nameProblem(draft.name)
-  return (
-    <div className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-start gap-4 min-[40rem]:grid-cols-[14rem_minmax(0,1fr)]">
-      {cover}
-      <div className="flex min-w-0 max-w-xl flex-col gap-3">
-        <Field className="items-stretch">
-          <FieldLabel>{tx.name}</FieldLabel>
-          <Input
-            value={draft.name}
-            readOnly={readOnly}
-            maxLength={STYLE_NAME_LIMIT}
-            aria-invalid={problem || !draft.name.trim() ? true : undefined}
-            autoComplete="off"
-            onChange={(event) => onChange({ ...draft, name: event.currentTarget.value })}
-            data-style-name
-          />
-          {problem ? <FieldDescription className="text-destructive-foreground">{problem}</FieldDescription> : null}
-        </Field>
-        <Field>
-          <FieldLabel>
-            <Switch
-              checked={draft.brand}
-              disabled={readOnly}
-              onCheckedChange={(brand) => onChange({ ...draft, brand })}
-              data-style-brand
-            />
-            {tx.brand}
-          </FieldLabel>
-        </Field>
-      </div>
-    </div>
-  )
 }
 
 interface KeptStyle {
@@ -362,15 +314,15 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
           <TooltipPopup>{tx.copyLook}</TooltipPopup>
         </Tooltip>
         {deleted ? null : (
-          <Button
+          <BusyButton
             size="sm"
             loading={busy === 'save'}
-            disabled={!dirty || conflict || busy !== null || !canSave(draft)}
+            disabled={!dirty || conflict || busy !== null || !canSave(draft, base)}
             onClick={() => void save()}
             data-save
           >
             {tx.save}
-          </Button>
+          </BusyButton>
         )}
         <Menu>
           <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={tx.more} className="-me-1.5" />}>
@@ -381,7 +333,7 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
               <Copy />
               {tx.duplicate}
             </MenuItem>
-            <MenuLinkItem href={exportUrl(id)} download="" data-menu-export>
+            <MenuLinkItem href={exportUrl(id)} download="" onClick={() => void noteExport(id)} data-menu-export>
               <Download />
               {tx.export}
             </MenuLinkItem>
@@ -425,64 +377,72 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
           </MenuPopup>
         </Menu>
       </DetailBar>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="@container flex flex-col gap-4 p-4">
-          <div className="flex max-w-300 flex-col gap-4 empty:hidden">
-            {notice}
-            {base.draft && !deleted ? (
-              <CuratingBanner
-                draft={base.draft}
-                state={curation}
-                onChanged={() => setAttempt((n) => n + 1)}
-                onAbandoned={() => setAttempt((n) => n + 1)}
-              />
-            ) : null}
-          </div>
-          <Header
-            draft={draft}
-            readOnly={deleted || busy === 'save'}
-            onChange={change}
-            cover={
-              <CoverField
-                url={base.cover ? coverUrl(base) : null}
-                fallback={<ShownCover style={base} alt={tx.shownCover} />}
-                fallbackNote={localized(SHOWN_COVER_NOTES[base.shownCover ?? 'cover'])}
-                busy={busy === 'cover'}
-                readOnly={locked}
-                error={coverError}
-                onPick={pickCover}
-                onDrop={() => void run('cover', () => dropCover(id, base.version), setCoverError, tx.removeFailed)}
-              />
-            }
-          />
-          <Tabs value={view.tab} onValueChange={(tab) => show(tab as StyleTab)} className="gap-4">
-            <DetailTabList aria-label={tx.contents} data-style-tabs>
-              <DetailTab value="usage" name={tx.usage} />
-              <DetailTab value="materials" name={tx.materials} count={base.materials.files} />
-              <DetailTab value="originals" name={tx.originals} count={base.originals.files} />
-              <DetailTab value="curation" name={tx.record} count={base.curation} />
-              <DetailTab value="examples" name={tx.examples} count={base.examples.length} />
-              <DetailTab value="proposals" name={tx.proposals} count={waiting} />
-              <DetailTab value="history" name={tx.history} />
-            </DetailTabList>
+      <Tabs value={view.tab} onValueChange={(tab) => show(tab as StyleTab)} className="min-h-0 flex-1 gap-0">
+        <div className="shrink-0 border-b px-4">
+          <DetailTabList aria-label={tx.contents} data-style-tabs>
+            <DetailTab value="usage" name={tx.usage} />
+            <DetailTab value="materials" name={tx.materials} count={base.materials.files} />
+            <DetailTab value="originals" name={tx.originals} count={base.originals.files} />
+            <DetailTab value="curation" name={tx.record} count={base.curation} />
+            <DetailTab value="examples" name={tx.examples} count={base.examples.length} />
+            <DetailTab value="proposals" name={tx.proposals} count={waiting} />
+            <DetailTab value="history" name={tx.history} />
+          </DetailTabList>
+        </div>
+        <ScrollArea key={view.tab} className="min-h-0 flex-1">
+          <div className="@container flex flex-col gap-4 p-4">
+            <div className="flex max-w-300 flex-col gap-4 empty:hidden">
+              {notice}
+              {base.draft && !deleted ? (
+                <CuratingBanner
+                  draft={base.draft}
+                  state={curation}
+                  onChanged={() => setAttempt((n) => n + 1)}
+                  onAbandoned={() => setAttempt((n) => n + 1)}
+                />
+              ) : null}
+            </div>
             <TabsPanel value="usage">
               {stages ? (
                 <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 @min-[70rem]:grid-cols-[45rem_minmax(0,1fr)]">
-                  <UsageTab
-                    sections={sections}
-                    draft={draft}
-                    readOnly={deleted || busy === 'save'}
-                    stagesError={stages.error}
-                    exampleCounts={exampleCounts}
-                    draftReason={draftReason}
-                    drafting={busy === 'draft'}
-                    stale={base.staleUsage}
-                    onChange={(section, text) => change({ ...draft, sections: { ...draft.sections, [section]: text } })}
-                    onDraft={askDraft}
-                    onCheck={() => askCheck()}
-                    onShowExamples={() => show('examples')}
-                    onFocusSection={setFocused}
-                  />
+                  <div className="flex min-w-0 max-w-[45rem] flex-col gap-5">
+                    <StyleHead
+                      value={draft}
+                      kept={base.name}
+                      required
+                      readOnly={deleted || busy === 'save'}
+                      onChange={(next) => change({ ...draft, ...next })}
+                      cover={{
+                        url: base.cover ? coverUrl(base) : null,
+                        fallback: <ShownCover style={base} alt={tx.shownCover} />,
+                        fallbackNote: localized(SHOWN_COVER_NOTES[base.shownCover ?? 'cover']),
+                        busy: busy === 'cover',
+                        readOnly: locked,
+                        error: coverError,
+                        onPick: pickCover,
+                        onDrop: () =>
+                          void run('cover', () => dropCover(id, base.version), setCoverError, tx.removeFailed),
+                      }}
+                    />
+                    <UsageTab
+                      sections={sections}
+                      draft={draft}
+                      kept={base.sections}
+                      readOnly={deleted || busy === 'save'}
+                      stagesError={stages.error}
+                      exampleCounts={exampleCounts}
+                      draftReason={draftReason}
+                      drafting={busy === 'draft'}
+                      stale={base.staleUsage}
+                      onChange={(section, text) =>
+                        change({ ...draft, sections: { ...draft.sections, [section]: text } })
+                      }
+                      onDraft={askDraft}
+                      onCheck={() => askCheck()}
+                      onShowExamples={() => show('examples')}
+                      onFocusSection={setFocused}
+                    />
+                  </div>
                   <div className="hidden self-stretch @min-[70rem]:block">
                     <ExampleRail
                       styleId={id}
@@ -573,9 +533,9 @@ export function StylePage({ view, revision }: { view: StyleView; revision: numbe
                 />
               ) : null}
             </TabsPanel>
-          </Tabs>
-        </div>
-      </ScrollArea>
+          </div>
+        </ScrollArea>
+      </Tabs>
       <DeleteItemsDialog
         items={[{ ...(newer ?? base), type: 'style' }]}
         open={deleting}

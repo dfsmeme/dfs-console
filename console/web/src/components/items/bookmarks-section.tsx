@@ -6,6 +6,7 @@ import { cn } from '@dfs/ui/lib/utils'
 import { ChevronDown, MessageSquarePlus, Plus, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { pluginIcon } from '@/components/plugin-icon'
+import { SECTION_HEAD, SECTION_TITLE } from '@/components/shell/sidebar-section'
 import { BOOKMARKS_COLLAPSED_KEY, useBooleanPref } from '@/lib/layout-prefs'
 import { setBookmarkWithToast } from '@/lib/project-items'
 import { Link } from '@/lib/router'
@@ -146,23 +147,25 @@ export function BookmarksSection({
   }
 
   return (
-    <SidebarGroup aria-label={tx.bookmarks} className="py-1" data-project-bookmarks>
-      <div className="mb-1 flex h-8 min-w-0 items-center text-muted-foreground">
-        <button
-          type="button"
-          className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-xs outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed(!collapsed)}
-          data-bookmarks-toggle
-        >
-          <span className="truncate">{tx.bookmarks}</span>
-          {count ? (
-            <span className="tabular-nums" data-bookmarks-count>
+    <SidebarGroup aria-label={tx.bookmarks} className="py-0" data-project-bookmarks>
+      <div className={SECTION_HEAD}>
+        {count ? (
+          <button
+            type="button"
+            className={SECTION_TITLE}
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(!collapsed)}
+            data-bookmarks-toggle
+          >
+            <span className="truncate">{tx.bookmarks}</span>
+            <span className="font-normal tabular-nums" data-bookmarks-count>
               {count}
             </span>
-          ) : null}
-          <ChevronDown className={cn('size-3 shrink-0 transition-transform', collapsed && '-rotate-90')} />
-        </button>
+            <ChevronDown className={cn('size-3 shrink-0 transition-transform', collapsed && '-rotate-90')} />
+          </button>
+        ) : (
+          <span className="truncate px-2 font-medium text-xs">{tx.bookmarks}</span>
+        )}
         <Button
           ref={addRef}
           variant="ghost"
@@ -176,7 +179,7 @@ export function BookmarksSection({
           <Plus />
         </Button>
       </div>
-      {collapsed || !bookmarks ? null : bookmarks.length ? (
+      {bookmarks?.length && !collapsed ? (
         <ul
           ref={listRef}
           aria-label={tx.bookmarks}
@@ -194,16 +197,7 @@ export function BookmarksSection({
             />
           ))}
         </ul>
-      ) : (
-        <button
-          type="button"
-          className="flex h-8 w-full items-center rounded-lg px-2 text-start text-muted-foreground text-xs outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={onAdd}
-          data-bookmarks-first
-        >
-          {tx.first}
-        </button>
-      )}
+      ) : null}
     </SidebarGroup>
   )
 }

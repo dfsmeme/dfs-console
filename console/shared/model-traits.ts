@@ -4,8 +4,6 @@ import { modelTraitsCopy } from './copy/model-traits.ts'
 
 export type ModelCapabilities = Pick<ModelOption, 'efforts' | 'defaultEffort' | 'fast' | 'ultracode'>
 
-export const NO_CAPABILITIES: ModelCapabilities = { efforts: [], defaultEffort: null, fast: false, ultracode: false }
-
 export const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const
 
 const EFFORT_LABELS: Record<string, LocalizedText> = {

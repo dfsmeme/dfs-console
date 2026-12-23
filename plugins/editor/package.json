@@ -36,12 +36,14 @@
     "vite": "^8.3.6",
     "wawoff2": "2.0.1",
     "ws": "^8.23.0",
-    "zod": "4.5.4"
+    "yazl": "3.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/yazl": "3.3.0",
     "fake-indexeddb": "^6.2.8",
     "typescript": "~7.0.2",
     "vitest": "^5.1.0"

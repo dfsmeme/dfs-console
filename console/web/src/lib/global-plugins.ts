@@ -75,8 +75,8 @@ function put(status: PluginStatus) {
   return status
 }
 
-export function openGlobalPlugin(pluginId: string) {
-  return api<PluginStatus>(`/api/plugins/${encodeURIComponent(pluginId)}/open`, { method: 'POST' }).then(put)
+export function openGlobalPlugin(pluginId: string, signal?: AbortSignal) {
+  return api<PluginStatus>(`/api/plugins/${encodeURIComponent(pluginId)}/open`, { method: 'POST', signal }).then(put)
 }
 
 export function restartGlobalPlugin(pluginId: string) {

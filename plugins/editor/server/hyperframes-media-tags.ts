@@ -1,6 +1,7 @@
 import path from 'node:path'
+import { type EngineProject, WEB_ENTRY } from '@dfs/contracts'
 import type { MediaTag, MediaTagName } from '../shared/api.ts'
-import { isLocal, readSources, relativeTo } from './hyperframes-check.ts'
+import { isLocal, readSources, relativeTo } from './film-check.ts'
 import { parseSourceTree, positionAt, type SourceNode, walk } from './hyperframes-elements.ts'
 
 const MEDIA_TAGS: ReadonlySet<string> = new Set<MediaTagName>(['video', 'audio', 'img'])
@@ -47,7 +48,21 @@ export function mediaTagsOf(file: string, text: string, prefix: string): MediaTa
   return tags
 }
 
-export async function hyperframesMediaTags(repoDir: string, dir: string): Promise<MediaTag[]> {
-  const { sources } = await readSources(path.join(repoDir, dir))
+const QUOTED_MEDIA = /(["'`])([^"'`\n]+\.(?:(mp4|mov|m4v|webm|mkv|avi)|mp3|wav|m4a|aac|flac|ogg|opus))\1/gi
+
+export function quotedMediaOf(file: string, text: string, prefix: string): MediaTag[] {
+  return [...text.matchAll(QUOTED_MEDIA)].map((match) => ({
+    file: path.posix.join(prefix, file),
+    ...positionAt(text, match.index),
+    tag: match[3] ? 'video' : 'audio',
+    id: null,
+    src: mediaSrcOf(WEB_ENTRY, match[2] ?? null),
+    muted: false,
+  }))
+}
+
+export async function filmMediaTags(repoDir: string, { engine, dir }: EngineProject): Promise<MediaTag[]> {
+  const { sources } = await readSources(path.join(repoDir, dir), undefined, engine)
+  if (engine === 'web') return sources.flatMap(({ file, text }) => quotedMediaOf(file, text, dir))
   return sources.flatMap(({ file, text }) => (/\.html?$/i.test(file) ? mediaTagsOf(file, text, dir) : []))
 }

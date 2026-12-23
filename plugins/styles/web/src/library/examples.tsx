@@ -1,11 +1,12 @@
 import { copyOf, localized } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ItemMenu, ItemMenuEntry, ItemMenuTitle } from '@dfs/ui/components/item-menu'
 import { Badge } from '@dfs/ui/components/ui/badge'
-import { Button } from '@dfs/ui/components/ui/button'
 import { ContextMenuGroup, ContextMenuSeparator } from '@dfs/ui/components/ui/context-menu'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Progress } from '@dfs/ui/components/ui/progress'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
+import { focusStop, keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { cn } from '@dfs/ui/lib/utils'
@@ -142,10 +143,11 @@ function ExampleCard({
     <li
       ref={card}
       className={cn(
-        'flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs/5',
+        'flex min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected && 'border-primary ring-2 ring-primary/24',
       )}
       aria-current={selected || undefined}
+      {...focusStop}
       data-example={example.id}
       data-example-kind={example.kind}
       data-example-source={example.source}
@@ -163,7 +165,7 @@ function ExampleCard({
             {example.name}
           </span>
           {readOnly || example.source === 'materials' ? null : (
-            <Button
+            <BusyButton
               size="icon-xs"
               variant="ghost"
               className="-me-1 shrink-0"
@@ -173,7 +175,7 @@ function ExampleCard({
               data-drop-example
             >
               <X />
-            </Button>
+            </BusyButton>
           )}
         </div>
         <Input
@@ -244,6 +246,8 @@ export function ExamplesTab({
   const readOnly = lockReason !== null
   return (
     <FileDropArea
+      ref={keepFocus}
+      tabIndex={-1}
       accept={EXAMPLE_ACCEPT}
       multiple
       disabled={readOnly || busy}
@@ -254,10 +258,16 @@ export function ExamplesTab({
     >
       {readOnly ? null : (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" loading={busy} onClick={() => input.current?.click()} data-pick-examples>
+          <BusyButton
+            variant="outline"
+            loading={busy}
+            onClick={() => input.current?.click()}
+            data-focus-stop
+            data-pick-examples
+          >
             <Plus />
             {copy.add}
-          </Button>
+          </BusyButton>
           {progress !== null ? (
             <Progress
               value={Math.round(progress * 100)}

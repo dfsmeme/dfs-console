@@ -9,18 +9,26 @@ import {
   MenuTrigger,
 } from '@dfs/ui/components/ui/menu'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, FolderKanban, TriangleAlert } from 'lucide-react'
+import { Check, ChevronDown, FolderKanban, Search, TriangleAlert } from 'lucide-react'
+import { useMemo } from 'react'
+import { Kbd } from '@/components/key-hint'
+import { primaryModifierLabel } from '@/components/projects/palette'
+import { useAttentionNow } from '@/lib/attention-clock'
 import { refreshProjectList, remoteSessionProblem, useCachedProjectList, useDraftAccess } from '@/lib/projects'
 import { remoteMachineName, remoteProjectName } from '@/lib/remote-project-label'
 import { navigate } from '@/lib/router'
 import { projectPath } from '@/lib/routes'
+import { type ProjectThreadCount, projectThreadCounts } from '@/lib/thread-list'
+import { useThreads } from '@/lib/threads'
 import type { ProjectSummary } from '../../../../shared/api'
 import { projectHint, projectLabel, shownTitle } from '../../../../shared/project-title'
 import { remoteProjectsCopy } from '../../copy/components/projects/remote-projects'
 import { newThreadMenuCopy } from '../../copy/components/shell/new-thread-menu'
+import { sidebarCopy } from '../../copy/components/shell/sidebar'
 import { useCopy } from '../../lib/language'
 import { ProjectBadge } from './project-badge'
 import { useShell } from './shell-context'
+import { ThreadStatus } from './thread-list'
 
 export const NEW_THREAD_LABEL = (): string => copyOf(newThreadMenuCopy).newThread
 
@@ -53,13 +61,16 @@ function ProjectChoiceLabel({ project, status }: { project: ProjectSummary; stat
 interface ChoiceProps {
   purpose: 'draft' | 'navigate'
   current?: string | null
+  counts?: ReadonlyMap<string, ProjectThreadCount>
   onChoose: (project: ProjectSummary) => void
 }
 
-function ProjectChoice({ project, purpose, current, onChoose }: ChoiceProps & { project: ProjectSummary }) {
+function ProjectChoice({ project, purpose, current, counts, onChoose }: ChoiceProps & { project: ProjectSummary }) {
   const copy = useCopy(remoteProjectsCopy)
   const access = useDraftAccess(project.id)
   const problem = project.remote ? remoteSessionProblem(project.remote, access.grant) : null
+  const chosen = project.id === current
+  const threads = counts?.get(project.id)
   const disabled = Boolean(project.problem) || (purpose === 'draft' && (!access.grant || problem !== null))
   return (
     <MenuItem
@@ -69,8 +80,8 @@ function ProjectChoice({ project, purpose, current, onChoose }: ChoiceProps & { 
         onChoose(project)
       }}
       title={project.problem ?? `${projectHint(project)}\n${project.dir}`}
-      aria-current={project.id === current ? 'true' : undefined}
-      className={cn(project.id === current && 'bg-accent')}
+      aria-current={chosen ? 'true' : undefined}
+      className={cn(chosen && 'font-medium')}
       data-new-thread-project={project.id}
     >
       {project.problem ? (
@@ -79,6 +90,15 @@ function ProjectChoice({ project, purpose, current, onChoose }: ChoiceProps & { 
         <ProjectBadge project={project} className="size-6 rounded-[5px] text-[10px]" />
       )}
       <ProjectChoiceLabel project={project} status={copy.status[problem ?? 'online']} />
+      {threads?.urgent ? (
+        <span className="flex shrink-0 items-center gap-1.5 font-normal text-muted-foreground text-xs tabular-nums">
+          <ThreadStatus kind={threads.urgent} />
+          {threads.urgentCount}
+        </span>
+      ) : null}
+      {current === undefined ? null : (
+        <Check aria-hidden="true" className={cn('size-4 shrink-0', !chosen && 'invisible')} />
+      )}
     </MenuItem>
   )
 }
@@ -103,8 +123,12 @@ export function ProjectChoices({
   )
 }
 
-export function ProjectSwitcher({ current }: { current: ProjectSummary | null }) {
+export function ProjectSwitcher({ current, onFind }: { current: ProjectSummary | null; onFind: () => void }) {
   const copy = useCopy(newThreadMenuCopy)
+  const tx = useCopy(sidebarCopy)
+  const { threads } = useThreads()
+  const now = useAttentionNow(threads)
+  const counts = useMemo(() => projectThreadCounts(threads, now), [threads, now])
   const list = useCachedProjectList()
   const { closeDrawer } = useShell()
   const go = (path: string) => {
@@ -120,7 +144,7 @@ export function ProjectSwitcher({ current }: { current: ProjectSummary | null })
       <MenuTrigger
         title={current ? projectHint(current) : copy.chooseProject}
         data-project-switcher
-        className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 font-semibold text-foreground text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex h-9 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 font-semibold text-foreground text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {current ? (
           <ProjectBadge project={current} className="size-6 shrink-0 rounded-md max-[1199px]:hidden" />
@@ -128,17 +152,23 @@ export function ProjectSwitcher({ current }: { current: ProjectSummary | null })
           <FolderKanban className="size-4" />
         )}
         <span className="truncate">{current ? projectLabel(current) : copy.allProjects}</span>
-        <ChevronDown className="size-3 shrink-0" />
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </MenuTrigger>
       <MenuPopup align="start" className="w-[min(20rem,calc(100vw-2rem))]">
         <ProjectChoices
           purpose="navigate"
           projects={list?.projects ?? []}
           loading={!list}
-          current={current?.id}
+          current={current?.id ?? null}
+          counts={counts}
           onChoose={(p) => go(projectPath(p.id))}
         />
         <MenuSeparator />
+        <MenuItem data-find-projects onClick={onFind}>
+          <Search />
+          <span className="flex-1">{tx.find}</span>
+          <Kbd>{primaryModifierLabel()} K</Kbd>
+        </MenuItem>
         <MenuItem data-sidebar-item="projects" onClick={() => go('/')}>
           <FolderKanban />
           {copy.allProjects}

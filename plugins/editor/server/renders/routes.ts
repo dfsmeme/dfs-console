@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   copyOf,
@@ -10,6 +11,7 @@ import {
 } from '@dfs/contracts'
 import { splitUrl } from '@dfs/plugin-server/routing'
 import { Hono } from 'hono'
+import { COVER_MAX_BYTES, COVER_RATIOS, type CoverRatio, PublishingChange } from '../../shared/publishing.ts'
 import { parseRenderSettings } from '../../shared/render-settings.ts'
 import {
   RENDER_OUT_PATH,
@@ -19,13 +21,19 @@ import {
   type StartRenderRequest,
   type StartRenderResponse,
 } from '../../shared/renders.ts'
+import { publishingCopy } from '../copy/publishing.ts'
 import { renderRoutesCopy } from '../copy/renders/routes.ts'
+import type { PublishingStore } from '../publishing/store.ts'
 import { sendFile, sendMissing } from '../static.ts'
 import type { RenderManager } from './manager.ts'
 
 export interface RendersApi {
-  manager: Pick<RenderManager, 'load' | 'state' | 'start' | 'cancel' | 'storeRecord' | 'logText' | 'outPath'> &
+  manager: Pick<
+    RenderManager,
+    'load' | 'state' | 'start' | 'cancel' | 'storeRecord' | 'logText' | 'outPath' | 'recheck'
+  > &
     Partial<Pick<RenderManager, 'thumbnail'>>
+  publishing?: Pick<PublishingStore, 'view' | 'change' | 'addCover' | 'coverFile'>
   compositions?: (engine: Engine, dir: string) => Promise<RenderCompositionsResponse>
 }
 
@@ -60,6 +68,7 @@ export function renderRoutes(api: () => RendersApi | null) {
       const renders = api()
       if (!renders) return c.json({ error: NOT_OPENED() }, 404)
       await renders.manager.load()
+      void renders.manager.recheck()
       return c.json(renders.manager.state(), 200, NO_STORE)
     })
     .post('/', async (c) => {
@@ -112,6 +121,39 @@ export function renderRoutes(api: () => RendersApi | null) {
       const text = await renders.manager.logText(c.req.param('id'))
       if (text === null) return c.body(null, 204, NO_STORE)
       return c.text(text, 200, NO_STORE)
+    })
+    .get('/:id/publishing', async (c) => {
+      const store = api()?.publishing
+      if (!store) return c.json({ ok: false, error: NOT_OPENED() }, 200, NO_STORE)
+      return c.json(await store.view(c.req.param('id')), 200, NO_STORE)
+    })
+    .patch('/:id/publishing', async (c) => {
+      const store = api()?.publishing
+      if (!store) return c.json({ ok: false, error: NOT_OPENED() }, 200, NO_STORE)
+      const change = PublishingChange.safeParse(await c.req.json().catch(() => null))
+      if (!change.success) return c.json({ ok: false, error: copyOf(publishingCopy).badChange }, 200, NO_STORE)
+      return c.json(await store.change(c.req.param('id'), change.data), 200, NO_STORE)
+    })
+    .post('/:id/covers', async (c) => {
+      const store = api()?.publishing
+      if (!store) return c.json({ ok: false, error: NOT_OPENED() }, 200, NO_STORE)
+      const ratio = c.req.query('ratio') as CoverRatio
+      const length = Number(c.req.header('content-length'))
+      if (!COVER_RATIOS.includes(ratio) || !(length > 0 && length <= COVER_MAX_BYTES))
+        return c.json({ ok: false, error: copyOf(publishingCopy).badImage }, 200, NO_STORE)
+      const bytes = Buffer.from(await c.req.arrayBuffer())
+      const cover = { ratio, from: null, source: 'upload', note: '', by: 'owner' } as const
+      return c.json(await store.addCover(c.req.param('id'), bytes, cover), 200, NO_STORE)
+    })
+    .get('/:id/covers/:cover', async (c) => {
+      const file = await api()?.publishing?.coverFile(c.req.param('id'), c.req.param('cover'))
+      const bytes = file ? await readFile(file).catch(() => null) : null
+      if (!bytes) return c.body(null, 404, NO_STORE)
+      return c.body(new Uint8Array(bytes), 200, {
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'Content-Type': 'image/png',
+        'X-Content-Type-Options': 'nosniff',
+      })
     })
     .get('/:id/thumbnail', async (c) => {
       const renders = api()

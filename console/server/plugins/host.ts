@@ -43,6 +43,7 @@ import type { LoadedPlugin } from './manifests.ts'
 import { freePort, waitForHealth } from './ports.ts'
 
 const LAUNCH_FAILED = (): string => copyOf(pluginHostCopy).startFailedRestart
+const REMOTE_RENDERS_OFF = (): string => copyOf(pluginHostCopy).remoteRendersOff
 
 export const IDLE_STOP_MS = 30 * 60 * 1000
 export const SETTINGS_PUSH_TIMEOUT_MS = 5000
@@ -98,11 +99,13 @@ export interface PluginCaller {
   projectId: string | null
 }
 
+type Reason = () => string
+
 interface Instance {
   projectId: string | null
   plugin: LoadedPlugin
   state: PluginStatus['state']
-  reason: string | null
+  reason: Reason | null
   logs: string[]
   port: number | null
   token: string
@@ -333,7 +336,7 @@ export class PluginHost {
     await this.#start(instance)
     const stop = () => this.#stop(instance, null)
     if (instance.state !== 'running' || instance.port === null) {
-      const reason = instance.reason ?? copyOf(pluginHostCopy).notStarted
+      const reason = instance.reason?.() ?? copyOf(pluginHostCopy).notStarted
       await stop()
       return { ok: false, reason }
     }
@@ -365,15 +368,22 @@ export class PluginHost {
         files: window.files ? { extensions: window.files.extensions, dirs: window.files.dirs ?? null } : null,
       })),
       fileActions: instance.plugin.manifest.fileActions?.actions,
-      reason: instance.reason,
+      reason: instance.reason?.() ?? null,
       logTail: instance.state === 'failed' ? instance.logs.slice(-STATUS_LOG_LINES) : [],
     }
   }
 
-  #set(instance: Instance, state: PluginStatus['state'], reason: string | null) {
+  #set(instance: Instance, state: PluginStatus['state'], reason: Reason | null) {
     instance.state = state
     instance.reason = reason
-    if (instance.deleteOnlyDir !== null) return
+    if (instance.deleteOnlyDir === null) this.#publish(instance)
+  }
+
+  relabel() {
+    for (const instance of this.#instances.values()) if (instance.reason) this.#publish(instance)
+  }
+
+  #publish(instance: Instance) {
     const status = this.#status(instance)
     for (const listener of this.#listeners) listener(status)
   }
@@ -394,7 +404,7 @@ export class PluginHost {
     await Promise.all(
       [...this.#instances.values()]
         .filter((instance) => isActive(instance) && this.#remoteMachine(instance.projectId, instance.plugin) === null)
-        .map((instance) => this.#stop(instance, copyOf(pluginHostCopy).remoteRendersOff)),
+        .map((instance) => this.#stop(instance, REMOTE_RENDERS_OFF)),
     )
   }
 
@@ -461,7 +471,7 @@ export class PluginHost {
     try {
       await this.#launch(instance)
     } catch (error) {
-      await this.#stop(instance, withDetail(LAUNCH_FAILED(), (error as Error).message))
+      await this.#stop(instance, () => withDetail(LAUNCH_FAILED(), (error as Error).message))
     }
   }
 
@@ -477,7 +487,7 @@ export class PluginHost {
     instance.deliveredSettings = JSON.stringify(settings)
     const storageProblem = manifest.storage ? this.#options.storageProblem() : null
     if (storageProblem) {
-      this.#set(instance, 'failed', storageProblem)
+      this.#set(instance, 'failed', () => this.#options.storageProblem() ?? storageProblem)
       return
     }
     const storage = manifest.storage ? this.#options.storage(instance.plugin) : null
@@ -487,7 +497,7 @@ export class PluginHost {
     let checked: NodeJS.ProcessEnv | undefined
     const remoteMachine = this.#remoteMachine(instance.projectId, instance.plugin)
     if (remoteMachine === null) {
-      this.#set(instance, 'failed', copyOf(pluginHostCopy).remoteRendersOff)
+      this.#set(instance, 'failed', REMOTE_RENDERS_OFF)
       return
     }
     try {
@@ -498,7 +508,7 @@ export class PluginHost {
         repoDir = remoteRendersDir(this.#options.cacheDir, instance.projectId as string)
       else if (instance.projectId !== null) repoDir = this.#options.resolveRepoDir(instance.projectId)
     } catch (error) {
-      this.#set(instance, 'failed', (error as Error).message)
+      this.#set(instance, 'failed', () => (error as Error).message)
       return
     }
     const port = await freePort()
@@ -507,8 +517,8 @@ export class PluginHost {
     const [filled, ...args] = fillCommand(manifest.command, { repoDir, port: String(port), base })
     const runtime = runtimeCommand(filled, this.#options.nodeRuntime)
     const command = runtime.command
-    let exitReason: string | undefined
-    let spawnError: string | undefined
+    let exitReason: Reason | undefined
+    let spawnError: Reason | undefined
     let child: ChildProcess
     try {
       child = spawnCommand(command, args, {
@@ -532,7 +542,7 @@ export class PluginHost {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (error) {
-      this.#set(instance, 'failed', withDetail(LAUNCH_FAILED(), (error as Error).message))
+      this.#set(instance, 'failed', () => withDetail(LAUNCH_FAILED(), (error as Error).message))
       return
     }
     instance.child = child
@@ -543,45 +553,45 @@ export class PluginHost {
       child.once('error', (error: NodeJS.ErrnoException) => {
         spawnError =
           error.code === 'ENOENT'
-            ? copyOf(pluginHostCopy).noCommand(command)
-            : withDetail(LAUNCH_FAILED(), error.message)
+            ? () => copyOf(pluginHostCopy).noCommand(command)
+            : () => withDetail(LAUNCH_FAILED(), error.message)
         exitReason = spawnError
         resolve()
       })
       child.once('exit', (code, signal) => {
         this.#log(instance, exitLogLine(code, signal))
-        exitReason ??= describeExit(code)
+        exitReason ??= () => describeExit(code)
         killGroup(child, 'SIGTERM')
         resolve()
       })
     })
-    void instance.exited.then(() => this.#onExit(instance, child, exitReason ?? ''))
+    void instance.exited.then(() => this.#onExit(instance, child, exitReason ?? (() => '')))
     const health = await waitForHealth({
       url: `http://127.0.0.1:${port}${base}${manifest.health}`,
       headers: { [PLUGIN_TOKEN_HEADER]: instance.token },
       timeoutMs: this.#options.startTimeoutMs,
       intervalMs: this.#options.healthIntervalMs,
       aborted: () =>
-        cancelled() || instance.child !== child ? exitReason || copyOf(pluginHostCopy).stopped : undefined,
+        cancelled() || instance.child !== child ? (exitReason ?? (() => copyOf(pluginHostCopy).stopped)) : undefined,
     })
     if (cancelled()) return instance.halting ?? undefined
     if (instance.child !== child) {
       this.#set(
         instance,
         'failed',
-        spawnError ?? copyOf(pluginHostCopy).startExit(localized(manifest.name), exitReason),
+        spawnError ?? (() => copyOf(pluginHostCopy).startExit(localized(manifest.name), exitReason?.())),
       )
       return
     }
     if (!health.ok) {
-      await this.#stop(instance, copyOf(pluginHostCopy).startFailed(health.reason))
+      await this.#stop(instance, () => copyOf(pluginHostCopy).startFailed(health.reason()))
       return
     }
     instance.lastActivity = this.#options.now()
     try {
       this.#options.afterStart(instance.plugin)
     } catch (error) {
-      await this.#stop(instance, (error as Error).message)
+      await this.#stop(instance, () => (error as Error).message)
       return
     }
     this.#set(instance, 'running', null)
@@ -819,17 +829,20 @@ export class PluginHost {
     return outdated.length
   }
 
-  #onExit(instance: Instance, child: ChildProcess, reason: string) {
+  #onExit(instance: Instance, child: ChildProcess, reason: Reason) {
     if (instance.child !== child) return
     instance.child = null
     instance.port = null
     instance.exited = null
     for (const socket of instance.sockets) socket.destroy()
     if (instance.stopping) return
-    if (instance.state === 'running') this.#set(instance, 'failed', `${instance.plugin.manifest.name}${reason}`)
+    if (instance.state === 'running')
+      this.#set(instance, 'failed', () =>
+        copyOf(pluginHostCopy).exited(localized(instance.plugin.manifest.name), reason()),
+      )
   }
 
-  async #stop(instance: Instance, failure: string | null) {
+  async #stop(instance: Instance, failure: Reason | null) {
     const run = this.#halt(instance, failure)
     instance.halting = run
     try {
@@ -839,7 +852,7 @@ export class PluginHost {
     }
   }
 
-  async #halt(instance: Instance, failure: string | null) {
+  async #halt(instance: Instance, failure: Reason | null) {
     instance.launchId++
     const { child, exited } = instance
     if (child && exited) {
@@ -881,7 +894,7 @@ export class PluginHost {
     )
     await Promise.all(
       instances.map(async (instance) => {
-        await this.#stop(instance, reason)
+        await this.#stop(instance, () => reason)
         if (instance.starting) await instance.starting
       }),
     )

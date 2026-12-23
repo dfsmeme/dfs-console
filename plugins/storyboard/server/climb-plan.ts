@@ -444,11 +444,6 @@ export function checkReport(check: VoiceCheck) {
   return { report: lines.join('\n'), failed: check.altered.length + check.unplaced.length }
 }
 
-export interface PanelLabel {
-  id: string
-  number: number
-}
-
 export function panelSeconds(panel: Pick<StoryboardPanel, 'lines'>) {
   return linesSeconds(panel.lines)
 }

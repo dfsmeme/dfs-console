@@ -11,6 +11,11 @@ export interface Reveal {
   at: number
 }
 
+function focusedAsset(box: HTMLElement | null) {
+  const at = document.activeElement
+  return at instanceof HTMLElement && box?.contains(at) ? (at.dataset.asset ?? null) : null
+}
+
 export function useListFocus(
   box: RefObject<HTMLElement | null>,
   blocks: readonly RowBlock[],
@@ -22,6 +27,8 @@ export function useListFocus(
   latest.current = { blocks, placeOf, onKeyDown }
   const wanted = useRef<string | null>(null)
   const inside = useRef(false)
+  const held = useRef<string | null>(null)
+  held.current = focusedAsset(box.current)
 
   const show = useRef((id: string, centered: boolean) => {
     const node = box.current
@@ -59,6 +66,8 @@ export function useListFocus(
   }, [box])
 
   useLayoutEffect(() => {
+    const at = document.activeElement
+    if (at !== document.body && !box.current?.contains(at)) wanted.current = null
     if (wanted.current) {
       const row = rowOf(wanted.current)
       if (row) {
@@ -67,7 +76,14 @@ export function useListFocus(
         return
       }
     }
-    if (inside.current && document.activeElement === document.body) box.current?.focus({ preventScroll: true })
+    if (at !== document.body) return
+    const lost = held.current
+    const row = lost ? rowOf(lost) : null
+    if (row) row.focus({ preventScroll: true })
+    else if (lost || inside.current) {
+      wanted.current = lost && latest.current.placeOf(lost) ? lost : null
+      box.current?.focus({ preventScroll: true })
+    }
   })
 
   useLayoutEffect(() => {

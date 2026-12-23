@@ -45,10 +45,6 @@ function mediaQuery(media: PublicMedia, extra: Record<string, string> = {}) {
   return params.toString()
 }
 
-export function posterUrl(media: PublicMedia) {
-  return mediaApiUrl(`thumbnails?${mediaQuery(media, { from: '1', to: '2', count: '1' })}`)
-}
-
 export function waveformUrl(media: PublicMedia) {
   return mediaApiUrl(`waveform?${mediaQuery(media)}`)
 }

@@ -466,8 +466,8 @@ export function ProjectSlot({
     () =>
       registered && shownOwner && tab
         ? () => {
-            noteCite(shownOwner, tab)
-            registered()
+            const request = registered()
+            if (request) noteCite(shownOwner, tab, request)
           }
         : null,
     [registered, shownOwner, tab],

@@ -78,6 +78,16 @@ export function useTransport({
   return navigation
 }
 
+function Timecode({ text }: { text: string }) {
+  const lead = /^(?:00:){0,2}/.exec(text)?.[0] ?? ''
+  return (
+    <span className="font-semibold text-foreground text-sm" data-testid="timecode">
+      <span className="font-normal text-muted-foreground">{lead}</span>
+      {text.slice(lead.length)}
+    </span>
+  )
+}
+
 export function FrameReadout({ store, durationInFrames, fps }: Timing) {
   const copy = useCopy(transportCopy)
   const frame = useSyncExternalStore(store.subscribe, store.get)
@@ -88,9 +98,7 @@ export function FrameReadout({ store, durationInFrames, fps }: Timing) {
       data-testid="frame-readout"
     >
       <div className="flex flex-col @[43rem]/transport:flex-row @[43rem]/transport:items-baseline @[43rem]/transport:gap-1.5">
-        <span className="font-semibold text-foreground text-sm" data-testid="timecode">
-          {timecode(frame, fps)}
-        </span>
+        <Timecode text={timecode(frame, fps)} />
         <span
           className="hidden text-muted-foreground @[16rem]/transport:inline @[31rem]/transport:hidden @[37.5rem]/transport:inline"
           data-testid="timecode-total"
@@ -99,13 +107,9 @@ export function FrameReadout({ store, durationInFrames, fps }: Timing) {
           {timecode(last, fps)}
         </span>
       </div>
-      <span className="flex items-baseline gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
+      <span className="flex items-baseline gap-1 text-muted-foreground">
         <span className="font-sans">{copy.frame}</span>
-        <span
-          className="font-semibold text-foreground"
-          style={{ minWidth: `${String(last).length}ch` }}
-          data-testid="frame-number"
-        >
+        <span className="text-foreground" style={{ minWidth: `${String(last).length}ch` }} data-testid="frame-number">
           {frame}
         </span>
       </span>

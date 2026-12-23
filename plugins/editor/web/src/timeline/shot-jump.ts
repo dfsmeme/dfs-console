@@ -1,9 +1,7 @@
-import { copyOf, EDITOR_SHOT_PARAM, shotMarkerName, shotOfMarker } from '@dfs/contracts'
+import { copyOf, shotMarkerName, shotOfMarker } from '@dfs/contracts'
 import { type FrameMarker, type FrameTimeline, shotMarkers } from '@/hyperframes/timeline-message'
 import { shotJumpCopy } from '../copy/timeline/shot-jump'
 import type { ObservedElement } from './observed'
-
-export const SHOT_PARAM = EDITOR_SHOT_PARAM
 
 export interface NamedStart {
   name: string

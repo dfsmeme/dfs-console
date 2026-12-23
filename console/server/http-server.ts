@@ -22,10 +22,19 @@ import { threadGoneMessage } from '../shared/thread-actions.ts'
 import type { AppEnv } from './app.ts'
 import { compressResponses } from './compression.ts'
 import type { Connections } from './connections.ts'
-import { forwardedProto, readCookie, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, sessionCookie } from './cookies.ts'
+import {
+  EMBED_COOKIE,
+  embedCookie,
+  forwardedProto,
+  readCookie,
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_SECONDS,
+  sessionCookie,
+} from './cookies.ts'
 import { httpServerCopy } from './copy/http-server.ts'
 import type { Database } from './db.ts'
 import { type Device, findDeviceBySession, TOUCH_INTERVAL_MS, touchDevice } from './devices.ts'
+import { EMBED_ANCESTORS, EMBED_PATH } from './embed.ts'
 import { type EventSockets, eventRouteOf } from './event-sockets.ts'
 import { type GatePages, lockedPage } from './gate-page.ts'
 import { send, sendJson } from './http-response.ts'
@@ -67,7 +76,9 @@ export interface ConsoleServerDeps {
   hostRemoteRead?: HostApiDeps['remoteRead']
   hostRemoteRenders?: HostApiDeps['remoteRenders']
   hostTransfers?: HostApiDeps['transfers']
+  hostVideoPlatform?: HostApiDeps['videoPlatform']
   hostHandOff?: HostApiDeps['handOff']
+  hostGenerate?: HostApiDeps['generate']
   activity?: Pick<IdleCheck, 'beginWrite'> | null
   maintenance?: { readonly locked: boolean; readonly view?: { readonly reason: string } | null } | null
   now?: () => number
@@ -165,7 +176,9 @@ export function createConsoleServer({
   hostRemoteRead,
   hostRemoteRenders,
   hostTransfers,
+  hostVideoPlatform,
   hostHandOff,
+  hostGenerate,
   activity = null,
   maintenance = null,
   now = Date.now,
@@ -180,16 +193,26 @@ export function createConsoleServer({
   )
 
   const authenticate = (req: IncomingMessage) => {
-    const token = readCookie(req.headers.cookie, SESSION_COOKIE)
-    const device = findDeviceBySession(db, token, now() - SESSION_MAX_AGE_SECONDS * 1000)
-    return device && token ? { device, token } : undefined
+    for (const name of [SESSION_COOKIE, EMBED_COOKIE]) {
+      const token = readCookie(req.headers.cookie, name)
+      const device = findDeviceBySession(db, token, now() - SESSION_MAX_AGE_SECONDS * 1000)
+      if (device && token) return { device, token, embedded: name === EMBED_COOKIE }
+    }
+    return undefined
   }
 
-  const refresh = (req: IncomingMessage, res: ServerResponse, device: Device, token: string) => {
+  const refresh = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    { device, token, embedded }: NonNullable<ReturnType<typeof authenticate>>,
+  ) => {
     const at = now()
     if (at - device.lastUsedAt < TOUCH_INTERVAL_MS) return
     touchDevice(db, device.id, at)
-    res.setHeader('set-cookie', sessionCookie(token, forwardedProto(req.headers) === 'https'))
+    res.setHeader(
+      'set-cookie',
+      embedded ? embedCookie(token) : sessionCookie(token, forwardedProto(req.headers) === 'https'),
+    )
   }
 
   const languageOf = (req: IncomingMessage) =>
@@ -304,6 +327,10 @@ export function createConsoleServer({
     if (pathname === '/pair' && (req.method === 'GET' || req.method === 'HEAD')) {
       return send(res, 200, 'text/html', authenticate(req) ? pagesFor(req).paired : pagesFor(req).pair)
     }
+    if (pathname === EMBED_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.setHeader('content-security-policy', EMBED_ANCESTORS)
+      return send(res, 200, 'text/html', pagesFor(req).embed)
+    }
     if (pathname === '/api/pair') return handleApi(req, res)
     if (isAgentPath(pathname)) {
       if (!agentTools) return sendJson(res, 404, { error: copyOf(httpServerCopy).noAgentTools })
@@ -325,10 +352,12 @@ export function createConsoleServer({
           itemsChanged: hostItemsChanged,
           itemUses: hostItemUses,
           handOff: hostHandOff,
+          generate: hostGenerate,
           remoteAdoption: remote?.grantor.remoteAdoption,
           remoteRead: hostRemoteRead,
           remoteRenders: hostRemoteRenders,
           transfers: hostTransfers,
+          videoPlatform: hostVideoPlatform,
         },
         req,
         res,
@@ -337,7 +366,7 @@ export function createConsoleServer({
     }
     const session = authenticate(req)
     if (!session) return unauthorized(req, res, pathname)
-    refresh(req, res, session.device, session.token)
+    refresh(req, res, session)
     devices.set(req, session.device)
     if (
       maintenance?.locked &&
@@ -359,6 +388,7 @@ export function createConsoleServer({
     if (pathname === ACTIVITY_PATH) return handleApi(req, res)
     if (isApi(pathname)) return writes.handle(req, res, () => handleApi(req, res))
     if (isPluginPath(pathname)) return proxyToPlugin(req, res, pathname, session.device.id)
+    if (session.embedded) res.setHeader('content-security-policy', EMBED_ANCESTORS)
     web.handle(req, res)
   })
 

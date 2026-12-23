@@ -89,7 +89,8 @@ export class AgentFrames {
       root = place.dir
     }
     if (root && !existsSync(path.join(root, project.dir))) return { ok: false, error: say().k4(root, project.dir) }
-    if (root && !existsSync(path.join(root, project.dir, 'node_modules')))
+    const installed = project.engine !== 'web' || existsSync(path.join(this.#deps.repoDir, project.dir, 'node_modules'))
+    if (root && installed && !existsSync(path.join(root, project.dir, 'node_modules')))
       return {
         ok: false,
         error: say().k3(root, project.dir),

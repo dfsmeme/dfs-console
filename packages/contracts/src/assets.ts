@@ -70,10 +70,6 @@ export const AssetBrief = AssetSummary.extend({
 
 export type AssetBrief = z.infer<typeof AssetBrief>
 
-export const AssetListResponse = z.object({ assets: z.array(AssetBrief), total: z.number().int().nonnegative() })
-
-export type AssetListResponse = z.infer<typeof AssetListResponse>
-
 export const AssetRef = z.object({ assetId: AssetId, path: z.string().refine(isAssetPath) })
 
 export type AssetRef = z.infer<typeof AssetRef>
@@ -280,7 +276,6 @@ export const ASSET_API = {
   sources: 'api/sources',
   words: (id: string) => `${assetPath(id)}/words`,
   health: 'api/health',
-  list: 'api/assets',
   briefs: 'api/assets/briefs',
   refs: 'api/refs',
   protectedFile: 'api/project-file-protection',
@@ -294,6 +289,7 @@ export const ASSET_API = {
   frame: (id: string) => `${assetPath(id)}/frame`,
   waveform: (id: string) => `${assetPath(id)}/waveform`,
   renders: 'api/renders',
+  made: 'api/made',
   upload: (id: string) => `api/uploads/${encodeURIComponent(id)}`,
   uploadAction: (id: string, action: 'pause' | 'resume' | 'retry' | 'restart' | 'precheck') =>
     `api/uploads/${encodeURIComponent(id)}/${action}`,
@@ -473,3 +469,27 @@ export const StoreRenderResponse = z.union([
 ])
 
 export type StoreRenderResponse = z.infer<typeof StoreRenderResponse>
+
+export const MADE_KINDS = ['aroll', 'broll'] as const
+
+export const MADE_INPUT_ROLES = ['photo', 'audio', 'image'] as const
+
+export const MadeOrigin = z.object({
+  platform: z.string().min(1).max(64),
+  model: z.string().min(1).max(200),
+  kind: z.enum(MADE_KINDS),
+  prompt: z.string().max(4000),
+  seconds: z.number().positive().nullable(),
+  inputs: z.array(z.object({ role: z.enum(MADE_INPUT_ROLES), assetId: AssetId, hash: z.string() })).max(3),
+  madeAt: z.number(),
+})
+
+export type MadeOrigin = z.infer<typeof MadeOrigin>
+
+export const StoreMadeRequest = z.object({
+  file: z.string().min(1).max(4096),
+  name: z.string().min(1).max(ASSET_NAME_LIMIT),
+  made: MadeOrigin,
+})
+
+export type StoreMadeRequest = z.infer<typeof StoreMadeRequest>

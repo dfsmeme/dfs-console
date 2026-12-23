@@ -42,7 +42,7 @@ import type { BoardWrite } from './use-board'
 
 type Material = PanelView['materials'][number]
 
-const bare = ({ id, what, ref, segment, doubt }: Material) => ({ id, what, ref, segment, doubt })
+const bare = ({ id, what, ref, segment, doubt, make }: Material) => ({ id, what, ref, segment, doubt, make })
 
 function mediaKind(material: Material): 'video' | 'audio' | 'image' {
   const mime = material.media?.mimeType ?? ''
@@ -240,7 +240,7 @@ export function MaterialDialog({
           version: panel.version,
           materials: list.map((item) =>
             item.id === material.id
-              ? { ...bare(item), ref: materialRefOf(picked), segment: null, doubt: '' }
+              ? { ...bare(item), ref: materialRefOf(picked), segment: null, doubt: '', make: undefined }
               : bare(item),
           ),
         },

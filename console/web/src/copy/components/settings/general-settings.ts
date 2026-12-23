@@ -15,7 +15,7 @@ export const generalSettingsCopy = bilingual({
     connections: '打开连接列表',
     client: '当前客户端',
     console: '当前工作台',
-    agents: '会话与助手',
+    chats: '会话',
   },
   en: {
     theme: 'Theme',
@@ -31,6 +31,6 @@ export const generalSettingsCopy = bilingual({
     connections: 'Open connections',
     client: 'This client',
     console: 'This console',
-    agents: 'Chats & agents',
+    chats: 'Chats',
   },
 })

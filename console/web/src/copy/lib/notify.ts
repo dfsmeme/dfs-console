@@ -7,7 +7,7 @@ export const notifyCopy = bilingual({
     needsPermission: '尚未生效：需在浏览器中允许通知',
     undelivered: '上一条通知未显示，请在系统设置中检查此应用的通知权限',
     needsHttps: (origin: string | number | null | undefined) =>
-      `系统通知需要通过 HTTPS 或 localhost 打开工作台，当前地址为 ${origin}（不支持通过 HTTP 访问局域网 IP）`,
+      `系统通知需要通过 HTTPS 或 localhost 打开工作台，当前地址为 ${origin}（不支持通过 HTTP 访问内网 IP）`,
     unsupported: '此浏览器不支持网页通知（在 iPhone 上需先通过 Safari 的“添加到主屏幕”安装应用）',
     swFailed: (message: string | number | null | undefined) => `通知服务注册失败：${message}`,
     saveFailed: '保存失败：浏览器禁止存储',

@@ -549,7 +549,7 @@ export function Preview({
   )
 
   const stage = (
-    <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted/70">
+    <div ref={stageRef} className="relative min-h-0 min-w-0 flex-1 bg-muted/70">
       <div
         ref={attachBox}
         className={cn('absolute flex items-center justify-center', fullscreenBoxClass(fullscreen.active, idle))}

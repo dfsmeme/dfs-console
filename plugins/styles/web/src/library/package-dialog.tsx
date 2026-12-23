@@ -1,3 +1,4 @@
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
@@ -148,7 +149,7 @@ export function PackageDialog({
         </DialogPanel>
         <DialogFooter>
           {handed ? (
-            <Button onClick={close} data-package-done>
+            <Button autoFocus onClick={close} data-package-done>
               {copy.done}
             </Button>
           ) : (
@@ -156,9 +157,9 @@ export function PackageDialog({
               <Button variant="ghost" disabled={sending} onClick={close}>
                 {copy.cancel}
               </Button>
-              <Button loading={sending} disabled={!ready} onClick={send} data-confirm-package>
+              <BusyButton loading={sending} disabled={!ready} onClick={send} data-confirm-package>
                 {copy.import}
-              </Button>
+              </BusyButton>
             </>
           )}
         </DialogFooter>

@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { CODEX_REMOTE_CONFIG, CodexProvider, CodexSession } from '../agents/codex.ts'
-import { spawnAppServer } from '../agents/codex-rpc.ts'
+import { type CodexProcess, processReleased, spawnAppServer } from '../agents/codex-rpc.ts'
 import { withTimeout } from '../agents/env.ts'
 import type { CodexConfig } from '../agents/session-config.ts'
 import type { AgentSink, RemoteCodexPlace, TurnOutcome } from '../agents/types.ts'
@@ -32,6 +32,7 @@ export const SELF_CHECK_FILE = 'codex-selfcheck.json'
 const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
 const TURN_TIMEOUT_MS = 120_000
+const EXIT_TIMEOUT_MS = 20_000
 
 export interface SelfCheckResult {
   version: string | null
@@ -145,12 +146,14 @@ export async function runCodexSelfCheck(options: {
       const beforeRequests = mock.requests.length
       const resumeId: string | null = name === 'projectCwd' ? null : previous
       const modelProvider = name === 'fork' || name === 'reconnect' ? 'mock_fork' : 'mock'
+      const processes: CodexProcess[] = []
       const provider = new CodexProvider({
         config: () => ({ ...options.config, env: {}, launchArgs: [] }),
         remoteArgs: [...mockArgs(url), '-c', `model_provider="${modelProvider}"`],
         remoteModelProvider: modelProvider,
         spawn: (...args) => {
           const proc = spawnAppServer(...args)
+          processes.push(proc)
           if (name === 'projectCwd') {
             const request = proc.rpc.request.bind(proc.rpc)
             proc.rpc.request = (method, params) =>
@@ -198,6 +201,7 @@ export async function runCodexSelfCheck(options: {
         await session.close()
         await provider.shutdown()
       }
+      await withTimeout(Promise.all(processes.map(processReleased)), EXIT_TIMEOUT_MS, say().notExited)
       if (mock.leaked(secret)) throw new Error(say().leaked)
       if (mock.requests.some((body) => JSON.stringify(body).includes('"input_image"'))) throw new Error(say().imageSent)
       const written = readdirSync(canaryDir).filter((file) => !paths.includes(join(canaryDir, file)))

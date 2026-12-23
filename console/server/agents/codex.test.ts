@@ -2813,8 +2813,14 @@ describe('远程项目的会话（0206）', () => {
     await session.startTurn(turn)
     complete('turn_codex')
     const old = provider.connections[0]
+    const exit = fake.server.exit
     token = 'second'
-    await session.startTurn({ ...turn, turnId: 'turn_2', text: '再读一次' })
+    const next = session.startTurn({ ...turn, turnId: 'turn_2', text: '再读一次' })
+    await until(() => old.retiring)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(fake.server.sent.filter((msg) => msg.method === 'thread/resume')).toHaveLength(0)
+    exit?.('')
+    await next
     complete('turn_2')
     expect(launches.map((launch) => launch.env.ACCESS_TOKEN)).toEqual(['first', 'second'])
     expect(launches.every((launch) => !launch.env.OPENAI_API_KEY)).toBe(true)
@@ -2830,6 +2836,66 @@ describe('远程项目的会话（0206）', () => {
     ])
     expect(outcomes.map((outcome) => outcome.status)).toEqual(['completed', 'completed'])
     await provider.shutdown()
+  })
+
+  it('改授权重开同一远程会话时，新会话也等旧进程退出再接原线程', async () => {
+    const { fake, provider } = remoteProvider([])
+    const { sink } = recordingSink()
+    const session = open(provider, sink)
+    const resumes = () => fake.server.sent.filter((msg) => msg.method === 'thread/resume')
+    try {
+      await session.startTurn(turn)
+      fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id: 'turn_codex', status: 'completed' } })
+      const exit = fake.server.exit
+      await session.close()
+      const next = open(provider, sink, 'thr_codex').startTurn({ ...turn, turnId: 'turn_2' })
+      await until(() => fake.server.spawns === 2 && provider.connections.length === 1)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(resumes()).toHaveLength(0)
+      exit?.('')
+      await next
+      expect(resumes()).toMatchObject([{ params: { threadId: 'thr_codex' } }])
+    } finally {
+      await provider.shutdown()
+    }
+  })
+
+  it.each(['停止', '超时'])('远程登录轮换后旧进程没退出时不接原线程，也不发出本轮：%s', async (scenario) => {
+    let token = 'first'
+    const { fake, provider } = remoteProvider([], {
+      credential: async () => ({ method: 'chatgpt', token, clientId: null }),
+    })
+    const { sink, outcomes } = recordingSink()
+    const session = open(provider, sink)
+    const calls = (method: string) => fake.server.sent.filter((msg) => msg.method === method)
+    try {
+      await session.startTurn(turn)
+      fake.server.notify('turn/completed', { threadId: 'thr_codex', turn: { id: 'turn_codex', status: 'completed' } })
+      const old = provider.connections[0]
+      const exit = fake.server.exit
+      token = 'second'
+      if (scenario === '超时') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const beforeSend = vi.fn()
+      const next = session.startTurn({ ...turn, turnId: 'turn_2', beforeSend })
+      const settled = scenario === '超时' ? expect(next).rejects.toThrow('原来的 Codex 进程还没退出') : next
+      await vi.waitUntil(() => old.retiring)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      if (scenario === '停止') await session.stop()
+      else await vi.advanceTimersByTimeAsync(20_001)
+      await settled
+      if (scenario === '停止') expect(outcomes.map((outcome) => outcome.status)).toEqual(['completed', 'interrupted'])
+      expect(beforeSend).not.toHaveBeenCalled()
+      expect(calls('thread/resume')).toHaveLength(0)
+      expect(calls('turn/start')).toHaveLength(1)
+      vi.useRealTimers()
+      exit?.('')
+      await session.startTurn({ ...turn, turnId: 'turn_3' })
+      expect(calls('thread/resume')).toMatchObject([{ params: { threadId: 'thr_codex' } }])
+      expect(calls('turn/start')).toHaveLength(2)
+    } finally {
+      vi.useRealTimers()
+      await provider.shutdown()
+    }
   })
 
   it('每一轮都关掉本机环境并读回核对；沙箱里只带自己的数据目录，图片按内容交', async () => {

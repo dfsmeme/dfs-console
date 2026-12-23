@@ -10,6 +10,8 @@ export const sourceCopy = bilingual({
     changed: '文件已变化或尚未写完，请稍后检查更新。',
     unavailable: '原件暂不可用，请重连来源或检查更新。',
     blocked: '仍在使用或无法核实引用，已保护原件。',
+    unreadable: (n: number) => `${n} 个素材的原件或独立副本读不到，暂不能移除来源。请重连来源并检查更新，或先转托管。`,
+    checking: '正在检查来源更新，请稍后重试。',
     linked: '仍在跟踪原位置，请先转托管或移除来源。',
     stale: '来源已变化，请重新检查。',
     watch: '部分目录无法监听，请手动检查更新。',
@@ -26,6 +28,9 @@ export const sourceCopy = bilingual({
     changed: 'File changed or is still being written. Check again later.',
     unavailable: 'Original unavailable. Reconnect or check for updates.',
     blocked: 'Original protected because it is in use or references could not be verified.',
+    unreadable: (n: number) =>
+      `Cannot remove the source: originals or separate copies of ${n} ${n === 1 ? 'asset' : 'assets'} cannot be read. Reconnect the source and check for updates, or archive first.`,
+    checking: 'Checking the source for updates. Try again shortly.',
     linked: 'Still tracking the original. Archive it or remove the source first.',
     stale: 'Source changed. Check again.',
     watch: 'Some folders cannot be monitored. Check manually for updates.',

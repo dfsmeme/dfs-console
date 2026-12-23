@@ -1,7 +1,8 @@
 import { type RefKind, startRefDrag, VIEW_DRAG_ENDED } from '@dfs/contracts'
-import { type DragEvent, useSyncExternalStore } from 'react'
+import type { DragEvent } from 'react'
+import { useMediaQuery } from './media-query'
+import { pluginId } from './plugin-page'
 
-const PLUGIN = 'storyboard'
 const COARSE_POINTER = '(pointer: coarse)'
 export const REF_DRAG_ATTR = 'data-ref-drag'
 
@@ -34,7 +35,7 @@ export function refDragProps(target: RefTarget, drop: () => void): RefDragProps 
     [REF_DRAG_ATTR]: '',
     onDragStart: (event) => {
       event.stopPropagation()
-      const started = startRefDrag(event, { plugin: PLUGIN, ...target })
+      const started = startRefDrag(event, { plugin: pluginId(), ...target })
       if (!started) return
       token = started.params.token
       pending = { token, drop }
@@ -46,13 +47,7 @@ export function refDragProps(target: RefTarget, drop: () => void): RefDragProps 
   }
 }
 
-function subscribePointer(onChange: () => void) {
-  const list = window.matchMedia(COARSE_POINTER)
-  list.addEventListener('change', onChange)
-  return () => list.removeEventListener('change', onChange)
-}
-
 export function useCanDragRefs(enabled: boolean) {
-  const coarse = useSyncExternalStore(subscribePointer, () => window.matchMedia(COARSE_POINTER).matches)
+  const coarse = useMediaQuery(COARSE_POINTER)
   return enabled && !coarse && window.parent !== window
 }

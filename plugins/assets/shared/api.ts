@@ -83,7 +83,7 @@ export interface ProjectLabel {
   dir: string | null
 }
 
-export interface AssetItem extends AssetSummary {
+export interface AssetItem extends Omit<AssetSummary, 'hash'> {
   onDemand?: boolean
   folderPath: string | null
   media: MediaClass
@@ -120,6 +120,11 @@ export interface AssetUsesResponse {
   uses: AssetItemUse[]
   unanswered: UnansweredUses[]
   projectNamesKnown: boolean
+}
+
+export interface ProjectRefs {
+  version?: LibraryVersion
+  refs: { assetId: string; path: string }[]
 }
 
 export interface ProjectUses {
@@ -167,6 +172,7 @@ export interface SourcePlan {
   bytes: number
   free: number | null
   protected: number
+  unreadable?: number
   canRestore: boolean
   restoreProjects?: string[]
   unknown: boolean
@@ -185,6 +191,7 @@ export interface SourceFolder extends AssetLocation {
 }
 
 export interface AssetDetail extends AssetItem {
+  hash: string
   preservation?: Preservation
   associations?: string[]
   locations?: AssetLocation[]
@@ -214,7 +221,19 @@ export interface LibraryFacets {
   projects: Record<string, number>
 }
 
+export interface LibraryVersion {
+  run: string
+  revision: number
+  derived: number
+}
+
+export interface AssetProbe
+  extends Pick<AssetItem, 'id' | 'kind' | 'media' | 'duration' | 'width' | 'height' | 'originalPlayable' | 'derived'> {
+  previousKind: AssetKind
+}
+
 export interface AssetList {
+  version?: LibraryVersion
   sources?: LinkedSource[]
   folders?: SourceFolder[]
   facets: LibraryFacets
@@ -230,7 +249,13 @@ export interface AssetList {
 
 export type AssetEditResponse = { ok: true; asset: AssetDetail } | { ok: false; error: string }
 
+export interface AssetDetailResponse {
+  version?: LibraryVersion
+  asset: AssetDetail | null
+}
+
 export interface UnusedCount {
+  version?: LibraryVersion
   count: number
   unanswered: UnansweredUses[]
 }
@@ -297,8 +322,8 @@ export interface AssetsSettings {
 
 export type ServerEvent =
   | UploadEvent
-  | { type: 'library'; revision: number }
-  | { type: 'derived'; id: string; derived: DerivedStatus }
+  | { type: 'library'; revision: number; run?: string; derived?: number; probe?: AssetProbe }
+  | { type: 'derived'; id: string; derived: DerivedStatus; seq?: number }
   | { type: 'import'; job: ImportJob | null }
   | { type: 'storage'; moving: boolean }
   | {

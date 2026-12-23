@@ -163,38 +163,42 @@ function FrameOwnScanner({
   const pageRef = useRef(path)
   pageRef.current = path
   const loaded = useRef<string | null>(null)
-  const attach = useCallback((host: HTMLDivElement | null) => {
-    playerRef.current?.destroy()
-    playerRef.current = null
-    loaded.current = null
-    const page = pageRef.current
-    if (!host || !page) return
-    const player = new FramePlayer(
-      host,
-      {
-        onTimeline: setTimeline,
-        onFacts: setFacts,
-        onFrame: () => {},
-        onPlaying: () => {},
-        onEnded: () => {},
-        onFaults: (faults) => setFailure(faults.find((fault) => fault.kind === 'error')?.message ?? null),
-        onWaiting: () => {},
-      },
-      { frame: 0, muted: true },
-    )
-    playerRef.current = player
-    loaded.current = page
-    player.load(page)
-  }, [])
+  const { engine } = project
+  const attach = useCallback(
+    (host: HTMLDivElement | null) => {
+      playerRef.current?.destroy()
+      playerRef.current = null
+      loaded.current = null
+      const page = pageRef.current
+      if (!host || !page) return
+      const player = new FramePlayer(
+        host,
+        {
+          onTimeline: setTimeline,
+          onFacts: setFacts,
+          onFrame: () => {},
+          onPlaying: () => {},
+          onEnded: () => {},
+          onFaults: (faults) => setFailure(faults.find((fault) => fault.kind === 'error')?.message ?? null),
+          onWaiting: () => {},
+        },
+        { frame: 0, muted: true },
+      )
+      playerRef.current = player
+      loaded.current = page
+      player.load(page, engine)
+    },
+    [engine],
+  )
   useEffect(() => {
     if (!path || !playerRef.current || loaded.current === path) return
     loaded.current = path
-    playerRef.current.load(path)
-  }, [path])
+    playerRef.current.load(path, engine)
+  }, [path, engine])
   useServerEvent('hyperframes', (event) => {
     if (event.dir !== project.dir || !pageRef.current) return
     version.current += 1
-    playerRef.current?.load(`${pageRef.current}?v=${version.current}`)
+    playerRef.current?.load(`${pageRef.current}?v=${version.current}`, engine)
   })
   const { tracks } = useFrameTracks(slug, project.dir, path, timeline, facts)
   const panels = usePanelSpans(tracks.panels)

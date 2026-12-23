@@ -2,24 +2,26 @@ import { ASSET_KIND_LABELS, copyOf } from '@dfs/contracts'
 import { FavoriteMark, PickMark } from '@dfs/ui/components/card-marks'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@dfs/ui/components/ui/table'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { useCopy, useLanguage } from '@dfs/ui/lib/language'
+import { useCopy } from '@dfs/ui/lib/language'
+import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { useViewSpan, visibleRows } from '@dfs/ui/lib/row-window'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Unplug } from 'lucide-react'
 import { memo, type ReactNode, type KeyboardEvent as RowKeyEvent, useMemo, useRef } from 'react'
+import { KeptTail } from '@/components/kept-tail'
 import { KindDot } from '@/components/kind-badge'
 import { formatBytes, formatDate, formatDay, formatDuration, formatResolution } from '@/lib/format'
-import type { RefDragProps } from '@/lib/ref-drag'
 import type { AssetItem } from '../../../shared/api'
 import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
+import { addCopy } from '../copy/library/add'
 import { assetTableCopy } from '../copy/library/asset-table'
 import type { AssetMark } from './add-to-project'
-import { ASSET_MENU_ATTR, AssetVisual, NameEditor } from './asset-card'
+import { ASSET_MENU_ATTR, AssetVisual, isUnavailable, NameEditor, placeOf } from './asset-card'
 import { shownAssets, steppedId } from './asset-groups'
 import { type AssetViewProps, cursorOf, SectionTitle, sectionClosed } from './asset-sections'
+import { splitTail } from './kept-tail'
 import { ProjectMark } from './project-bar'
-import { originText, projectTitle } from './project-name'
 import { columnCount, type TableColumns, tableColumns } from './table-columns'
 import { useListFocus } from './use-list-focus'
 
@@ -79,6 +81,7 @@ const AssetRow = memo(function AssetRow({
   asset,
   columns,
   selected,
+  within,
   projectNamesKnown,
   mark,
   renaming,
@@ -87,7 +90,7 @@ const AssetRow = memo(function AssetRow({
   onActivate,
   onRenamed,
   drag,
-}: Pick<AssetViewProps, 'projectNamesKnown' | 'picking' | 'onActivate' | 'onRenamed'> & {
+}: Pick<AssetViewProps, 'within' | 'projectNamesKnown' | 'picking' | 'onActivate' | 'onRenamed'> & {
   asset: AssetItem
   columns: TableColumns
   selected: boolean
@@ -96,11 +99,11 @@ const AssetRow = memo(function AssetRow({
   renaming: boolean
   drag: RefDragProps | null
 }) {
-  useLanguage()
+  const words = useCopy(addCopy)
+  const unavailable = isUnavailable(asset)
   const timed = asset.media === 'video' || asset.media === 'audio'
   const framed = asset.media === 'video' || asset.media === 'image'
-  const project = originText(asset, projectNamesKnown)
-  const projectHover = asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project
+  const place = placeOf(asset, within, projectNamesKnown)
   const onKeyDown = (event: RowKeyEvent<HTMLTableRowElement>) => {
     if (event.target !== event.currentTarget || renaming) return
     if (event.key !== 'Enter' && event.key !== ' ') return
@@ -127,7 +130,7 @@ const AssetRow = memo(function AssetRow({
         <div className="flex items-center gap-3">
           {picking ? <PickMark picked={picked} className="shrink-0" /> : null}
           <div className="h-8 w-14 shrink-0 overflow-hidden rounded-md border bg-muted">
-            <AssetVisual asset={asset} small />
+            <AssetVisual asset={asset} small className={unavailable ? 'opacity-50' : undefined} />
           </div>
         </div>
       </TableCell>
@@ -136,9 +139,17 @@ const AssetRow = memo(function AssetRow({
           <NameEditor asset={asset} onDone={onRenamed} />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-medium" title={asset.name}>
-              {asset.name}
-            </span>
+            <KeptTail parts={splitTail(asset.name)} title={asset.name} className="font-medium" />
+            {unavailable ? (
+              <span
+                className="flex shrink-0 items-center gap-1 text-warning-foreground text-xs"
+                title={words.missing}
+                data-unavailable
+              >
+                <Unplug className="size-3.5" aria-hidden="true" />
+                <span className={cn(!columns.kindLabel && 'sr-only')}>{words.missing}</span>
+              </span>
+            ) : null}
             {asset.favorite ? <FavoriteMark /> : null}
             {mark ? <ProjectMark mark={mark} /> : null}
           </span>
@@ -175,7 +186,7 @@ const AssetRow = memo(function AssetRow({
       ) : null}
       {columns.project ? (
         <TableCell className={CELL}>
-          <Muted title={projectHover}>{project}</Muted>
+          {place ? <KeptTail parts={place.parts} title={place.title} className="text-muted-foreground" /> : null}
         </TableCell>
       ) : null}
       <TableCell className="p-0" />
@@ -188,6 +199,7 @@ export function AssetTable({
   collapsed,
   onToggleSection,
   selected,
+  within,
   showProject,
   projectNamesKnown,
   markOf,
@@ -234,7 +246,7 @@ export function AssetTable({
     if (event.altKey || event.metaKey || event.ctrlKey || (event.shiftKey && !picking)) return
     if (isEditableField(event.target instanceof Element ? event.target : null)) return
     const assets = shownAssets(sections, collapsed)
-    const from = picking ? (cursorOf(event.target) ?? cursor.current) : selected
+    const from = cursorOf(event.target) ?? (picking ? cursor.current : selected)
     const next = steppedId(
       assets.map((asset) => asset.id),
       from,
@@ -273,7 +285,7 @@ export function AssetTable({
             {columns.added ? (
               <SortHead sort="added" label={copy.addedAt} order={order} onSort={onSort} className="w-24" />
             ) : null}
-            {columns.project ? <TableHead className="w-40">{copy.project}</TableHead> : null}
+            {columns.project ? <TableHead className="w-52">{copy.from}</TableHead> : null}
             <TableHead className="w-1.5 p-0" />
           </TableRow>
         </TableHeader>
@@ -303,6 +315,7 @@ export function AssetTable({
                   selected={asset.id === selected}
                   picking={picking}
                   picked={picked.has(asset.id)}
+                  within={within}
                   projectNamesKnown={projectNamesKnown}
                   mark={markOf?.(asset.id) ?? null}
                   renaming={asset.id === renaming}

@@ -3,12 +3,13 @@ import { copyOf, ProjectId } from '@dfs/contracts'
 import { z } from 'zod'
 import type { AssetLocation, LinkedSource, SourceMode, SourcePlan, SourceResponse } from '../shared/api.ts'
 import { sourceCopy } from '../shared/copy/sources.ts'
+import { planProblem } from '../shared/source-plan.ts'
 import { type HistoricalLocation, recoverLocation, transaction } from './db.ts'
 import { sha256Text } from './hash.ts'
 import type { Importer } from './importer.ts'
 import { LIST_LIMIT } from './library.ts'
 import type { Originals } from './originals.ts'
-import { SourceIndex } from './source-index.ts'
+import { SourceIndex, warningText } from './source-index.ts'
 import { freeBytes } from './storage.ts'
 import type { AssetUses } from './uses.ts'
 
@@ -44,6 +45,8 @@ const command = z.discriminatedUnion('action', [
   }),
   z.object({ action: z.literal('detach'), id, projectId: ProjectId, folder: z.string().optional() }),
 ])
+const SETTLE_ATTEMPTS = 3
+
 export class Sources extends SourceIndex {
   readonly #uses?: Pick<AssetUses, 'find'>
   constructor(
@@ -63,7 +66,7 @@ export class Sources extends SourceIndex {
       id: row.id,
       root: row.root,
       offline: !!row.offline,
-      warning: row.warning,
+      warning: warningText(row.warning),
       added: row.added,
       ...(stats.get(row.id) as { remaining: number; missing: number; changed: number }),
       projects: this.db
@@ -144,14 +147,17 @@ export class Sources extends SourceIndex {
       return record && (mode !== 'used' || used.has(key)) ? [record] : []
     })
     let endangered = 0
+    let unreadable = 0
     let bytes = 0
     for (const record of records) {
       if (record.preservation === 'external') {
         bytes += record.size
-        if (mode === 'remove' && (unknown || used.has(record.id) || !this.originals.path(record))) endangered++
+        if (mode !== 'remove') continue
+        if (unknown || used.has(record.id)) endangered++
+        else if (!this.originals.path(record)) unreadable++
       } else if (!(await this.originals.verified(record, this.originals.gate.readSignal()).catch(() => false))) {
         bytes += record.size
-        if (mode === 'remove') endangered++
+        if (mode === 'remove') unreadable++
       }
     }
     const recovery = mode === 'all' ? this.#recovery(id) : null
@@ -159,7 +165,8 @@ export class Sources extends SourceIndex {
       canRestore: !!recovery?.source,
       restoreProjects: recovery?.projects,
       count: records.length,
-      protected: endangered,
+      protected: endangered + unreadable,
+      unreadable,
       unknown,
       bytes,
       free: await freeBytes(this.originals.gate.root),
@@ -172,11 +179,22 @@ export class Sources extends SourceIndex {
           unknown,
           bytes,
           endangered,
+          unreadable,
           records.map((r) => r.preservation),
         ]),
       ),
     }
     return { records, plan, recovery }
+  }
+  async #settledPlan(id: string, mode: SourceMode) {
+    for (let left = SETTLE_ATTEMPTS; left; left--) {
+      await this.importer.whenBackgroundDone()
+      if (this.importer.running) return null
+      const { revision } = this.library
+      const found = await this.plan(id, mode)
+      if (revision === this.library.revision && !this.importer.running) return found
+    }
+    return null
   }
   async execute(input: unknown): Promise<SourceResponse> {
     const bad = (error: string) => ({ ok: false as const, error })
@@ -184,6 +202,7 @@ export class Sources extends SourceIndex {
     const parsed = command.safeParse(input)
     if (!parsed.success) return bad(copy.invalid)
     const req = parsed.data
+    if (req.action === 'link' || req.action === 'scan') await this.importer.whenBackgroundDone()
     if (req.action === 'link') {
       return this.importer.startWork(req.selections[0].root, req.projectId, 'link', async (job, signal) => {
         for (const selection of req.selections) {
@@ -223,18 +242,14 @@ export class Sources extends SourceIndex {
         await this.scan(source, job, signal, req)
         job.state = 'done'
       })
-    const revision = this.library.revision
-    const { records, plan, recovery } = await this.plan(req.id, req.mode)
-    if (req.action === 'plan') return { ok: true, plan }
-    if (
-      revision !== this.library.revision ||
-      req.version !== plan.version ||
-      !this.get(req.id) ||
-      this.importer.running
-    )
-      return bad(copy.stale)
+    if (req.action === 'plan') return { ok: true, plan: (await this.plan(req.id, req.mode)).plan }
+    const settled = await this.#settledPlan(req.id, req.mode)
+    if (this.importer.busy) return bad(this.importer.busy)
+    if (!settled || req.version !== settled.plan.version || !this.get(req.id)) return bad(copy.stale)
+    const { records, plan, recovery } = settled
+    const problem = planProblem(req.mode, plan, copy)
+    if (problem) return bad(problem)
     if (req.mode === 'remove') {
-      if (plan.protected || plan.unknown) return bad(copy.blocked)
       this.unwatch(req.id)
       await this.library.together(async () =>
         transaction(this.db, () => {
@@ -257,8 +272,6 @@ export class Sources extends SourceIndex {
       )
       return { ok: true }
     }
-    if (req.mode === 'used' && plan.unknown) return bad(copy.blocked)
-    if (plan.free !== null && plan.bytes > plan.free) return bad(copy.space)
     return this.importer.startWork(source.root, null, 'archive', async (job, signal) => {
       job.archive = { source: source.id, saved: 0, matched: [] }
       const paths = new Map<string, ReturnType<typeof this.entries>>()

@@ -67,6 +67,7 @@ export const REMOTE_OPS = {
   'renders.page': 'render',
   'assets.upload': 'edit',
   'assets.ticket': 'edit',
+  'assets.cut': 'edit',
 } as const satisfies Record<string, RemoteScope>
 
 export type RemoteOp = keyof typeof REMOTE_OPS

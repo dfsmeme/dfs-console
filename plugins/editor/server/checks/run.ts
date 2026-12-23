@@ -1,5 +1,6 @@
 import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
+import type { Engine } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import type { EditorBoard } from '../../shared/panels.ts'
 import { checksText } from '../agent-text/checks.ts'
@@ -52,10 +53,10 @@ export const CHECK_LIMIT_MS = 10 * 60 * 1000
 export const ANALYSIS_LIMIT_MS = 2 * 60 * 1000
 const DISCOVER_LIMIT_MS = 3 * 60 * 1000
 const CUT_CONTEXT_SECONDS = 1
-const CHUNK_SECONDS = { remotion: 10, hyperframes: 30 } as const
+const CHUNK_SECONDS: Record<Engine, number> = { web: 10, remotion: 10, hyperframes: 30 }
 
 export interface CheckRequest {
-  engine: 'remotion' | 'hyperframes'
+  engine: Engine
   shots: string[] | null
   kinds: CheckKind[]
   thresholds: Thresholds

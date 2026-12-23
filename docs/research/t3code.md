@@ -27,6 +27,8 @@
 
 ## 接入 agent
 
+2026-12-23 复核本地参照 7e868f302 的 `CodexAdapterV2.emitImageGenerationItem`。它将原生事件归为 `image_gen.imagegen` 并记录结果路径。DFS 页面经有权限的媒体接口读副本，不接收本机文件路径。
+
 2026-12-21 核对至 [3e684674](https://github.com/pingdotgg/t3code/commit/3e68467487c8efcc6b54c7e68069416cf28e8016)。T3 Code 的 ChatGPT 共享订阅增加登录写入时的锁检查，Windows 不再给 SQLite 建第二条链接路径。工作台继续按 0163 使用自己的状态库。
 
 2026-12-18 核对至 `24fd6198`。Codex 更新前关闭闲置助手进程，避免 Windows 锁住程序文件。已替换的实例不再更新当前状态。登录、配对和远程接法未变。

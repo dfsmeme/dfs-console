@@ -19,6 +19,7 @@ import {
   answerViewRequest,
   appendComposerText,
   BAD_REQUEST_MESSAGE,
+  CITE_GONE_MESSAGE,
   CITE_WAIT_MS,
   contextSummary,
   contextText,
@@ -27,6 +28,7 @@ import {
   inAppLink,
   joinWorkspace,
   leaveWorkspace,
+  libraryLayerSource,
   NOT_READY_MESSAGE,
   noteCite,
   notifyBookmarks,
@@ -456,6 +458,25 @@ it('引用来源必须匹配发送窗口，不能借整页或另一个窗口交�
   }
 })
 
+it('从库选用那一层交的卡片能指回库的主窗口，不能借别的窗口', async () => {
+  const received: ViewCompose[] = []
+  unregisters.push(
+    registerViewHandler(A, 'compose', async (params) => {
+      received.push(params)
+      return { composed: true }
+    }),
+  )
+  const layer = libraryLayerSource('styles')
+  const style: CitationSource = { window: 'styles', params: { style: 'sty_1' } }
+  const send = (params: object, source: string) =>
+    answerViewRequest({ method: VIEW_COMPOSE, id: '5', params: { text: 'body', ...params } }, A, source)
+  await send({ source: style }, layer)
+  await send({ handoff: 'style-sty_1' }, layer)
+  expect(received.map((params) => params.source)).toEqual([style, undefined])
+  for (const source of ['assets|library', 'styles.compare|library', 'styles|other'])
+    expect(await send({ source: style }, source)).toEqual({ id: '5', error: { message: BAD_REQUEST_MESSAGE() } })
+})
+
 describe('视图里的书签', () => {
   const panel: CitationSource = { window: 'storyboard', params: { panel: 'p1' } }
   const shot: CitationSource = { window: 'shotlist', params: { shot: 's01' } }
@@ -518,26 +539,48 @@ describe('一个项目的工作面板交给这个项目正显示的会话', () =
     expect(seen).toEqual([A, B])
   })
 
-  it('从输入框发起的引用回到发起的会话，切走后迟到的结果不进别的会话', async () => {
+  const cite = (sequence: number) => ({ registration: 'registered', sequence })
+  const reply = (id: string, sequence: number) => ({
+    ...compose(id),
+    params: { ...compose(id).params, cite: cite(sequence) },
+  })
+  const gone = (id: string) => ({ id, error: { message: CITE_GONE_MESSAGE() } })
+
+  it('@ 的应答回到发起的会话，只认一次；@ 没应答时手动引用照样给正显示的会话', async () => {
     const seen: string[] = []
     composers(seen)
     showInWorkspace(W, A)
-    noteCite(A, 'storyboard')
+    noteCite(A, 'storyboard', cite(1))
     showInWorkspace(W, B)
     await answerViewRequest(compose('1'), W, 'storyboard')
-    await answerViewRequest(compose('2'), W, 'storyboard')
-    expect(seen).toEqual([A, B])
+    await answerViewRequest(reply('2', 1), W, 'storyboard')
+    expect(await answerViewRequest(reply('3', 1), W, 'storyboard')).toEqual(gone('3'))
+    expect(seen).toEqual([B, A])
   })
 
-  it('过期的引用请求、别的窗口交来的不算', async () => {
+  it('连着几次 @，应答乱序也各回各的会话', async () => {
+    const seen: string[] = []
+    composers(seen)
+    noteCite(A, 'storyboard', cite(1))
+    noteCite(B, 'storyboard', cite(2))
+    showInWorkspace(W, B)
+    await answerViewRequest(reply('2', 2), W, 'storyboard')
+    await answerViewRequest(reply('1', 1), W, 'storyboard')
+    expect(seen).toEqual([B, A])
+  })
+
+  it('过期的、别的窗口或项目交来的、发起的会话已卸掉的应答都不收，也不给别的会话', async () => {
     const seen: string[] = []
     composers(seen)
     showInWorkspace(W, B)
-    noteCite(A, 'storyboard', Date.now() - CITE_WAIT_MS - 1)
-    await answerViewRequest(compose('1'), W, 'storyboard')
-    noteCite(A, 'storyboard')
-    await answerViewRequest(compose('2'), W, 'shotlist')
-    expect(seen).toEqual([B, B])
+    noteCite(A, 'storyboard', cite(1), Date.now() - CITE_WAIT_MS - 1)
+    expect(await answerViewRequest(reply('1', 1), W, 'storyboard')).toEqual(gone('1'))
+    noteCite(A, 'storyboard', cite(2))
+    expect(await answerViewRequest(reply('2', 2), W, 'shotlist')).toEqual(gone('2'))
+    expect(await answerViewRequest(reply('3', 2), workspaceOwner('prj_2'), 'storyboard')).toEqual(gone('3'))
+    noteCite('new-closed', 'storyboard', cite(3))
+    expect(await answerViewRequest(reply('4', 3), W, 'storyboard')).toEqual(gone('4'))
+    expect(seen).toEqual([])
   })
 
   it('会话里点的链接由项目的工作面板打开', async () => {

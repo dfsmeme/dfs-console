@@ -16,6 +16,7 @@ export const codexCopy = bilingual({
     remoteBridge: '远程会话只能连接本机的远程项目桥接服务',
     remoteEnvironmentUnknown: '无法读取 Codex 会话的执行环境。为保护本机文件，本轮未发送',
     remoteEnvironmentOpen: '无法关闭 Codex 会话的本机执行环境。为保护本机文件，本轮未发送',
+    remoteWriter: '本会话原来的 Codex 进程还没退出，本轮未发送。请稍后重试',
     remoteSignedOut: '远程项目会话需要工作台的 Codex 登录。需先在设置 → Codex 中登录',
     remoteLoginChanged: '这台工作台的 Codex 登录已变，这一轮已停止。请先核对远程项目的操作记录，再发新消息',
     remoteBreach: (kind: string) =>
@@ -77,6 +78,8 @@ export const codexCopy = bilingual({
       "Couldn't read the Codex session's execution environment, so this turn wasn't sent to keep this computer's files untouched",
     remoteEnvironmentOpen:
       "The Codex session's local execution environment couldn't be turned off, so this turn wasn't sent to keep this computer's files untouched",
+    remoteWriter:
+      "This conversation's previous Codex process hasn't exited, so this turn wasn't sent. Try again shortly",
     remoteSignedOut:
       'Remote project sessions use the Codex sign-in in the console: sign in under Settings → Codex first',
     remoteLoginChanged:

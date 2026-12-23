@@ -164,6 +164,12 @@ function makeSide(
           res.writeHead(200, { ...headers, 'content-type': 'application/json' }).end('{"ok":true}')
         },
       },
+      cutVoiceover: async (args, { recheck, ...context }) => {
+        await side.pluginReply
+        recheck()
+        cutCalls.push({ args, ...context })
+        return { content: [{ type: 'text', text: `剪好了 ${CUT_MADE}` }] }
+      },
       tickets: new DirectTickets(now),
       directOrigins: () => ['http://127.0.0.1:1'],
       publish,
@@ -204,6 +210,8 @@ const pluginCalls: { params: unknown; turn: unknown }[] = []
 const remoteReads: { pluginId: string; body: RemotePluginRead }[] = []
 const pageCalls: { projectId: string; call: unknown; turn: unknown }[] = []
 const relayCalls: { context: unknown; input: unknown }[] = []
+const cutCalls: { args: unknown; projectId: string; threadId: string }[] = []
+const CUT_MADE = 'ast_01FX5ZZKBKACTAV9WEVGEMMVRZ'
 
 const fakeRpc = async (_projectId: string, pluginId: string, method: string, params: unknown, turn?: unknown) => {
   if (method === 'tools/call') {
@@ -265,6 +273,7 @@ beforeEach(async () => {
   remoteReads.length = 0
   pageCalls.length = 0
   relayCalls.length = 0
+  cutCalls.length = 0
   clock = Date.parse('2026-12-17T00:00:00Z')
   host = makeSide('主机', now)
   editRig = makeSide('剪辑电脑', now, fakeRpc)
@@ -1142,7 +1151,7 @@ describe('配对和授权（0205）', () => {
     expect(host.service.grantee.online(host.service.grantee.peers()[0].id)).toBe(false)
   })
 
-  it('只连加密或本机的地址：明文的局域网地址拒绝，https、Tailscale 和本机放行', () => {
+  it('只连加密或本机的地址：明文的内网地址拒绝，https、Tailscale 和本机放行', () => {
     for (const address of ['http://192.168.1.5:9010', 'http://example.com', 'http://10.0.0.2:9010'])
       expect(() => normalizeAddress(address)).toThrow(expect.objectContaining({ code: 'plain-address' }))
     for (const address of [
@@ -1192,6 +1201,26 @@ describe('配对和授权（0205）', () => {
     const late = host.service.grantee.invite()
     clock += 11 * 60_000
     await expect(editRig.service.grantor.connect(address, late.code)).rejects.toThrow('过期')
+  })
+
+  it('对方的语言不同时按本机语言写原因；版本号从本机看，认不出的原因照原文', async () => {
+    const refusal = {
+      ok: false as const,
+      protocol: REMOTE_PROTOCOL,
+      code: 'code-used',
+      error: 'This code was already used',
+    }
+    const handshake = vi.spyOn(host.service.grantee, 'handshake').mockImplementation(() => refusal)
+    const failure = () => expect(editRig.service.grantor.connect(address, 'ZZZZ-ZZZZ-ZZZZ')).rejects
+    try {
+      await failure().toThrow('连接码已使用')
+      Object.assign(refusal, { code: 'future', error: 'Something new' })
+      await failure().toThrow('Something new')
+      Object.assign(refusal, { code: 'version', protocol: REMOTE_PROTOCOL + 1 })
+      await failure().toThrow(`本机 ${REMOTE_PROTOCOL}，对方 ${REMOTE_PROTOCOL + 1}`)
+    } finally {
+      handshake.mockRestore()
+    }
   })
 
   it('收回后新的请求被拒，主机上显示已收回；重新授权代次加一，旧代次的请求被拒', async () => {
@@ -2366,6 +2395,98 @@ describe('远程会话用上主机库里的素材（0210）', () => {
     expect(localCalls).toEqual([])
     await get('thr_1', 'transcribe_asset', { asset_id: LOCAL })
     expect(localCalls).toEqual([{ tool: 'transcribe_asset', args: { asset_id: LOCAL } }])
+  })
+
+  describe('剪口播（0235）', () => {
+    const segments = [{ start: 0, end: 1.5, text: '开头' }]
+    const cut = (asset_id: string, thread = 'thr_1') =>
+      bridge.call(key(), thread, 'assets_cut_voiceover', { asset_id, segments, gap: 0.2 }, 'zh')
+    const setScopes = async (scopes: RemoteScope[]) => {
+      const peer = editRig.service.store.peers('grantee')[0]
+      const before = host.service.grantee.projects()[0].generation
+      editRig.service.grantor.setGrant(peer.id, { projectIds: [projectId], scopes, expiresAt: clock + 90000 })
+      await until(() => host.service.grantee.projects()[0].generation > before)
+    }
+    const cutTool = { name: 'cut_voiceover', description: '剪', inputSchema: { type: 'object' as const } }
+
+    beforeEach(() => {
+      editRig.visible = (projects, id) => projects.includes(projectId) && [THERE, SHIPPED].includes(id)
+      if (bridge.assets) bridge.assets.local.tools = async () => [cutTool]
+    })
+
+    it('项目那台的录音就地剪，新录音的 ID 写明在那台', async () => {
+      const result = await cut(`remote~${grantorId}~${THERE}`)
+      expect(result.isError).toBeFalsy()
+      expect(text(result)).toBe(`剪好了 remote~${grantorId}~${CUT_MADE}`)
+      expect(ships).toEqual([])
+      expect(localCalls).toEqual([])
+      expect(cutCalls).toHaveLength(1)
+      expect(cutCalls[0]).toMatchObject({ projectId, args: { asset_id: THERE, segments, gap: 0.2 } })
+      expect(cutCalls[0].threadId).not.toBe('thr_1')
+      expect(editRig.service.store.auditLog()[0]).toMatchObject({
+        kind: 'assets.cut',
+        ok: true,
+        target: 'assets/cut_voiceover',
+      })
+    })
+
+    it('交给会话的本机录音先传到项目那台再剪，没传完不剪', async () => {
+      shipAnswer = { ok: false, kind: 'pending', name: 'a.wav', bytes: 25, total: 100 }
+      expect((await cut(LOCAL)).isError).toBe(true)
+      expect(cutCalls).toEqual([])
+      shipAnswer = { ok: true, id: SHIPPED }
+      expect((await cut(LOCAL)).isError).toBeFalsy()
+      expect(cutCalls[0]).toMatchObject({ args: { asset_id: SHIPPED } })
+      expect(localCalls).toEqual([])
+    })
+
+    it('没交给会话的、第三台的、项目那台没共享的录音都不剪', async () => {
+      expect((await cut(LOCAL, 'thr_2')).isError).toBe(true)
+      expect((await cut(`remote~third~${THERE}`)).isError).toBe(true)
+      expect((await cut(`remote~${grantorId}~ast_01HX5ZZKBKACTAV9WEVGEMMVRZ`)).isError).toBe(true)
+      expect(ships).toEqual([])
+      expect(cutCalls).toEqual([])
+    })
+
+    it('只授权读时不列也不能剪，绕过助手端直接发也被项目那台拒绝', async () => {
+      expect((await bridge.tools(key(), 'thr_1', 'zh')).map((tool) => tool.name)).toContain('assets_cut_voiceover')
+      await setScopes(['read'])
+      expect((await bridge.tools(key(), 'thr_1', 'zh')).map((tool) => tool.name)).not.toContain('assets_cut_voiceover')
+      expect(text(await cut(`remote~${grantorId}~${THERE}`))).toBe(remoteBridgeText.zh.cutNotGranted('剪辑电脑'))
+      await expect(
+        host.service.grantee.call(
+          grantorId,
+          projectId,
+          'assets.cut',
+          { arguments: { asset_id: THERE, segments }, turn: 'turn_1', opId: 'op_cut_0001' },
+          'thr_1',
+        ),
+      ).rejects.toMatchObject({ code: 'scope' })
+      expect(cutCalls).toEqual([])
+    })
+
+    it('等素材插件时授权被收回，不剪', async () => {
+      let release = () => {}
+      editRig.pluginReply = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      const pending = cut(`remote~${grantorId}~${THERE}`)
+      await until(() => remoteReads.length > 0)
+      await setScopes(['read'])
+      release()
+      expect((await pending).isError).toBe(true)
+      expect(cutCalls).toEqual([])
+    })
+
+    it('那台的工作台没有这个操作时写明要升级', async () => {
+      const call = host.service.grantee.callOnce.bind(host.service.grantee)
+      vi.spyOn(host.service.grantee, 'callOnce').mockImplementation((peer, project, op, ...rest) =>
+        op === 'assets.cut'
+          ? Promise.reject(new RemoteError('unknown-op', '未知操作'))
+          : call(peer, project, op, ...rest),
+      )
+      expect(text(await cut(`remote~${grantorId}~${THERE}`))).toBe(remoteBridgeText.zh.cutUnsupported('剪辑电脑'))
+    })
   })
 
   it('跨机的 get_asset_file 照 0209 故事的说法：原件在哪台，用上时会传到项目那台；项目那台的直接用', async () => {
@@ -3778,7 +3899,7 @@ describe('远程项目的会话与授权同步', () => {
     }
     handler.push = () => {}
     grantor.start()
-    await until(() => grantee.links.socket(grantorId))
+    await until(() => grantee.links.socket(grantorId) && editRig.service.grantee.links.link(granteeId))
     const client = grantee.links.socket(grantorId)
     const server = editRig.service.grantee.links.link(granteeId)?.socket
     if (!client || !server) throw new Error('link')

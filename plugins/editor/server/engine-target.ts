@@ -11,13 +11,12 @@ import {
   ROOT_ENGINE_DIR,
 } from '@dfs/contracts'
 import { REMOTION_ENGINE } from '@dfs/plugin-server/edition'
-import { installGsap, runCommand, type ScaffoldOptions, scaffoldEngine } from '@dfs/plugin-server/engine-scaffold'
 import { storeRootOf, viteAllowList } from '@dfs/plugin-server/routing'
 import { build, normalizePath } from 'vite'
 import type { EngineOption } from '../shared/api.ts'
 import { NO_REMOTION_CHOICE } from '../shared/edition.ts'
 import { enginesCopy } from './copy/engines.ts'
-import { checkHyperframes } from './hyperframes-check.ts'
+import { checkFilm } from './film-check.ts'
 import { publicFileNames } from './project.ts'
 import { hyperframesRoot } from './renders/engine.ts'
 import { CONFIG_FILES, describeRepo, missingDependencies } from './repo.ts'
@@ -59,34 +58,6 @@ export function vacant(root: string, dir: string) {
   if (lstatSync(path.join(root, dir), { throwIfNoEntry: false })) throw new Error(copyOf(enginesCopy).occupied)
 }
 
-export async function createTarget(
-  projectDir: string,
-  engine: EngineProject['engine'],
-  signal: AbortSignal,
-  onLine: (line: string) => void,
-) {
-  const env = { ...process.env }
-  for (const key of Object.keys(env)) if (/^GIT_/i.test(key)) delete env[key]
-  env.GIT_CEILING_DIRECTORIES = path.dirname(projectDir)
-  const opts: ScaffoldOptions = {
-    projectDir,
-    engineDir: 'video',
-    engine,
-    env,
-    onLine,
-    run: (cmd, args, options) => {
-      signal.throwIfAborted()
-      return runCommand(cmd, args, { ...options, signal })
-    },
-  }
-  if (REMOTION_ENGINE && engine === 'remotion') {
-    const init = await opts.run('git', ['init', '--quiet', '--template='], { cwd: projectDir, env, onLine })
-    if (!init.ok && !init.missing) throw new Error(init.output || copyOf(enginesCopy).invalid)
-  }
-  const problem = (await scaffoldEngine(opts)) ?? (engine === 'hyperframes' ? await installGsap(opts) : null)
-  if (problem) throw new Error(problem)
-}
-
 function checkedFiles(dir: string) {
   const versions = new Map<string, string>()
   const version = (file: string) => {
@@ -108,11 +79,11 @@ export async function checkTarget(repo: string, project: EngineProject) {
   const dir = path.join(repo, project.dir)
   const copy = copyOf(enginesCopy)
   const checked = checkedFiles(dir)
-  if (project.engine === 'hyperframes') {
+  if (project.engine !== 'remotion') {
     const files = new Set<string>()
-    const [issue] = await checkHyperframes(dir, files)
+    const [issue] = await checkFilm(dir, project.engine, files)
     if (issue) throw new Error(`${issue.file} · ${issue.message}`)
-    if (!hyperframesRoot(dir)) throw new Error(copy.invalidEntry)
+    if (project.engine === 'hyperframes' && !hyperframesRoot(dir)) throw new Error(copy.invalidEntry)
     for (const file of files) checked.add(path.join(dir, file))
     return { ready: checked.unchanged, probe: null }
   }

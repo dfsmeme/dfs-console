@@ -31,6 +31,7 @@ export interface JsonInput {
 export interface SettingStorage {
   write(value: SettingJson, previous: SettingJson): SettingJson
   reset(previous: SettingJson): void
+  revisions?(value: SettingJson): string[]
 }
 
 export interface SettingDefinition {
@@ -42,6 +43,7 @@ export interface SettingDefinition {
   input: SettingInput | JsonInput
   path?: boolean
   pick?: 'projects' | 'config'
+  secret?: boolean
   defaultValue: SettingJson
   applies?: SettingApplies
   env?: { name: string; parse: (raw: string) => SettingJson }
@@ -93,6 +95,7 @@ export class Settings {
   readonly #definitions = new Map<string, SettingDefinition>()
   readonly #sections: SettingsSectionInfo[] = []
   readonly #listeners = new Map<string, Set<Listener>>()
+  readonly #savedBy = new Map<string, Map<string, string>>()
 
   constructor({ db, env = process.env, publish = () => {}, now = Date.now }: SettingsOptions) {
     this.#db = db
@@ -163,6 +166,8 @@ export class Settings {
   info(key: string): SettingInfo {
     const definition = this.#definition(key)
     const { value, source } = this.#resolve(definition)
+    const revisions = definition.storage?.revisions?.(value)
+    const savedBy = this.#savedBy.get(key)
     return {
       key: definition.key,
       section: definition.section,
@@ -172,6 +177,7 @@ export class Settings {
       input: definition.input.type === 'json' ? { type: 'json' } : definition.input,
       path: definition.path ?? false,
       pick: definition.pick ?? null,
+      ...(definition.secret ? { secret: true } : {}),
       defaultValue: definition.defaultValue,
       applies: definition.applies ?? 'now',
       env: definition.env?.name ?? null,
@@ -179,6 +185,7 @@ export class Settings {
       source,
       note: definition.note?.(value) ?? null,
       pendingRestarts: definition.restart?.pending() ?? 0,
+      ...(revisions ? { revisions, savedBy: revisions.map((revision) => savedBy?.get(revision) ?? null) } : {}),
     }
   }
 
@@ -197,20 +204,56 @@ export class Settings {
     return definition
   }
 
-  set(key: string, value: unknown): SettingInfo {
-    const definition = this.#writable(key)
+  #checked(definition: SettingDefinition, value: unknown) {
     const checked = checkDefinitionValue(definition.input, value)
     if (!checked.ok) throw new SettingError(400, checked.error)
     const extra = definition.check ? definition.check(checked.value) : checked
     if (!extra.ok) throw new SettingError(400, extra.error)
-    const previous = this.get(key)
-    const stored = definition.storage ? definition.storage.write(extra.value, previous) : extra.value
+    return extra.value
+  }
+
+  #write(key: string, value: SettingJson) {
     this.#db
       .prepare(
         'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
       )
-      .run(key, JSON.stringify(stored), this.#now())
-    return this.#changed(key, previous)
+      .run(key, JSON.stringify(value), this.#now())
+  }
+
+  set(key: string, value: unknown, attempt?: string): SettingInfo {
+    const definition = this.#writable(key)
+    const checked = this.#checked(definition, value)
+    const previous = this.get(key)
+    const revisions = definition.storage?.revisions?.(previous)
+    this.#write(key, definition.storage ? definition.storage.write(checked, previous) : checked)
+    if (revisions) this.#noteAttempt(definition, revisions, attempt)
+    return this.#changed([[key, previous, revisions]])[0] as SettingInfo
+  }
+
+  #noteAttempt({ key, storage }: SettingDefinition, previous: string[], attempt?: string) {
+    const known = this.#savedBy.get(key)
+    const savedBy = new Map<string, string>()
+    for (const revision of storage?.revisions?.(this.get(key)) ?? []) {
+      const author = previous.includes(revision) ? known?.get(revision) : attempt
+      if (author) savedBy.set(revision, author)
+    }
+    this.#savedBy.set(key, savedBy)
+  }
+
+  outdated(key: string, revisions: string[]) {
+    const current = this.info(key).revisions
+    return current !== undefined && !sameSettingValue(current, revisions)
+  }
+
+  setTogether(values: Record<string, unknown>): SettingInfo[] {
+    const changes = Object.entries(values)
+      .map(([key, value]) => ({ key, value: this.#checked(this.#writable(key), value), previous: this.get(key) }))
+      .filter((change) => !sameSettingValue(change.value, change.previous))
+    if (!changes.length) return []
+    transaction(this.#db, () => {
+      for (const { key, value } of changes) this.#write(key, value)
+    })
+    return this.#changed(changes.map(({ key, previous }) => [key, previous]))
   }
 
   reset(key: string): SettingInfo {
@@ -218,22 +261,24 @@ export class Settings {
     const previous = this.get(key)
     definition.storage?.reset(previous)
     this.#db.prepare('DELETE FROM settings WHERE key = ?').run(key)
-    return this.#changed(key, previous)
+    return this.#changed([[key, previous]])[0] as SettingInfo
   }
 
-  #changed(key: string, previous: SettingJson) {
-    const info = this.info(key)
-    this.#publish({ type: 'settings', settings: [info] })
-    if (!sameSettingValue(info.value, previous)) {
+  #changed(changes: [key: string, previous: SettingJson, revisions?: string[]][]) {
+    const settings = changes.map(([key]) => this.info(key))
+    this.#publish({ type: 'settings', settings })
+    for (const [index, [key, previous, before]] of changes.entries()) {
+      const { value, revisions = [] } = settings[index] as SettingInfo
+      if (sameSettingValue(value, previous) && (!before || sameSettingValue(revisions, before))) continue
       for (const listener of this.#listeners.get(key) ?? []) {
         try {
-          listener(info.value)
+          listener(value)
         } catch (error) {
           console.error(`Setting ${key} failed to apply:`, error)
         }
       }
     }
-    return info
+    return settings
   }
 
   moveStored(from: string, to: string) {

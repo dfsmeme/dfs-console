@@ -1,8 +1,6 @@
-import { copyOf, ENGINE_NAMES, ENGINES, type Engine } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
 import type { CreationStep } from './api.ts'
 import { newProjectCopy } from './copy/new-project.ts'
-import { personalCopy } from './copy/personal.ts'
-import { REMOTION_ENGINE } from './edition.ts'
 
 export const SLUG_PATTERN = /^[a-z0-9_]+$/
 export const TITLE_LIMIT = 100
@@ -26,34 +24,14 @@ export function suggestSlug(slug: string) {
   return suggestion && suggestion !== slug.trim() ? suggestion : null
 }
 
-export const NEW_PROJECT_ENGINES: readonly Engine[] = REMOTION_ENGINE ? ENGINES : ['hyperframes']
+export const CREATION_STEPS: readonly CreationStep[] = ['files', 'git', 'commit']
 
-export const ENGINE_RULE = REMOTION_ENGINE
-  ? (): string => copyOf(newProjectCopy).chooseEngine
-  : (): string => copyOf(newProjectCopy).chooseHyperFrames
-
-export const NO_REMOTION = (): string => copyOf(newProjectCopy).noRemotion
-
-export function newProjectEngine(engine: Engine | null | undefined) {
-  return NEW_PROJECT_ENGINES.find((choice) => choice === engine) ?? null
-}
-
-export function creationSteps(engine: Engine): CreationStep[] {
-  return engine === 'hyperframes' ? ['files', 'git', 'engine', 'gsap', 'commit'] : ['files', 'git', 'engine', 'commit']
-}
-
-export function creationStepLabel(step: CreationStep, engine: Engine) {
+export function creationStepLabel(step: CreationStep) {
   switch (step) {
     case 'files':
       return copyOf(newProjectCopy).stepFiles
     case 'git':
       return copyOf(newProjectCopy).stepGit
-    case 'engine':
-      return REMOTION_ENGINE && engine === 'remotion'
-        ? copyOf(personalCopy).stepRemotion(ENGINE_NAMES.remotion)
-        : copyOf(newProjectCopy).stepHyperFrames(ENGINE_NAMES.hyperframes)
-    case 'gsap':
-      return copyOf(newProjectCopy).stepGsap
     case 'commit':
       return copyOf(newProjectCopy).stepCommit
   }

@@ -1,5 +1,6 @@
-import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf, listSeparator } from '@dfs/contracts'
+import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetKind, copyOf } from '@dfs/contracts'
 import { BookmarkButton } from '@dfs/ui/components/bookmark-button'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { IconAction } from '@dfs/ui/components/icon-action'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
@@ -28,16 +29,19 @@ import { cn } from '@dfs/ui/lib/utils'
 import {
   ArrowLeft,
   ArrowUpRight,
+  Clapperboard,
   Download,
   FileQuestion,
   Folder,
   FolderPlus,
+  FolderSymlink,
   OctagonX,
   RotateCw,
   ScanEye,
   Star,
   Trash2,
   TriangleAlert,
+  Unplug,
   X,
 } from 'lucide-react'
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
@@ -152,7 +156,44 @@ function usePeaks(asset: AssetDetail) {
   return peaks
 }
 
-function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment | null }) {
+function Unavailable({ asset, onShowSource }: { asset: AssetDetail; onShowSource: ((source: string) => void) | null }) {
+  const add = useCopy(addCopy)
+  const words = useCopy(sourcesCopy)
+  const location = asset.locations?.find(({ root, state }) => root && state && state !== 'online')
+  return (
+    <div className="flex flex-col gap-2" data-unavailable>
+      {asset.derived.thumbnail === 'ready' ? (
+        <img
+          src={assetFileUrl(asset.id, 'thumbnail')}
+          alt=""
+          className="aspect-video w-full rounded-xl border bg-muted object-contain opacity-60"
+        />
+      ) : null}
+      <Alert variant="warning">
+        <Unplug />
+        <AlertTitle>{add.missing}</AlertTitle>
+        {location?.state ? <AlertDescription>{words[location.state]}</AlertDescription> : null}
+        {location && onShowSource ? (
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={() => onShowSource(location.source)} data-show-source>
+              {words.show}
+            </Button>
+          </AlertAction>
+        ) : null}
+      </Alert>
+    </div>
+  )
+}
+
+function Player({
+  asset,
+  segment,
+  onShowSource,
+}: {
+  asset: AssetDetail
+  segment: PlaySegment | null
+  onShowSource: ((source: string) => void) | null
+}) {
   const copy = useCopy(assetDetailCopy)
 
   const [chosen, setChosen] = useState<PlaySource | null>(null)
@@ -171,9 +212,8 @@ function Player({ asset, segment }: { asset: AssetDetail; segment: PlaySegment |
       />
     ) : null
   const zoomedToOriginal = useRef(false)
-  const add = useCopy(addCopy)
   if (asset.available === false && asset.derived.preview !== 'ready')
-    return <p className="rounded-lg bg-muted p-4 text-center text-muted-foreground text-xs">{add.missing}</p>
+    return <Unavailable asset={asset} onShowSource={onShowSource} />
   let body: ReactNode
   if (!src) {
     const other = asset.media === 'other'
@@ -426,9 +466,9 @@ export function DeleteAssetDialog({
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{blocked ? copy.close : copy.cancel}</AlertDialogClose>
           {blocked ? null : (
-            <Button variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
+            <BusyButton variant="destructive" loading={busy} disabled={!uses} onClick={remove} data-confirm-delete>
               {copy.confirmDelete}
-            </Button>
+            </BusyButton>
           )}
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -551,7 +591,6 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
   const add = useCopy(addCopy)
   const { info } = asset
   const codecs = [info.videoCodec, info.audioCodec].filter(Boolean).join(' / ')
-  const others = asset.projects.filter((project) => project.id !== asset.projectId)
   const timed = asset.media === 'video' || asset.media === 'audio'
   const visual = asset.media === 'video' || asset.media === 'image'
   return (
@@ -612,17 +651,6 @@ function AssetInfo({ asset, onShowFolder }: { asset: AssetDetail; onShowFolder?:
               </span>
             </InfoRow>
           ))}
-          {others.length ? (
-            <InfoRow label={copy.alsoIn}>
-              {others.map((project, index) => (
-                <span key={project.id}>
-                  {index > 0 ? listSeparator() : null}
-                  <ProjectNameText name={project.name} dir={project.dir} namesKnown={asset.projectNamesKnown} />
-                  {asset.associations?.includes(project.id) ? <Detach id={asset.id} projectId={project.id} /> : null}
-                </span>
-              ))}
-            </InfoRow>
-          ) : null}
           {asset.locations?.map(({ source, root, path, state, candidate }) =>
             !root && path === asset.name ? null : (
               <InfoRow key={`${source}/${path}`} label={root ? copy.importedFrom : copy.folderPath}>
@@ -657,6 +685,39 @@ export interface DetailOrganize {
   collections: readonly CollectionName[]
   onCollections: ((asset: AssetItem) => void) | null
   onOpenCollection: (id: string) => void
+  onAssociate: ((asset: AssetItem) => void) | null
+}
+
+function ProjectsOf({ asset, organize }: { asset: AssetDetail; organize: DetailOrganize }) {
+  const copy = useCopy(assetDetailCopy)
+  const add = useCopy(addCopy)
+  const others = asset.projects.filter((project) => project.id !== asset.projectId)
+  const { onAssociate } = organize
+  if (!others.length && !onAssociate) return null
+  return (
+    <section className="flex flex-col gap-2" aria-label={copy.alsoIn} data-asset-projects>
+      <h3 className="m-0 font-medium text-sm">{copy.alsoIn}</h3>
+      {others.map((project) => (
+        <div key={project.id} className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+          <Clapperboard className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <ProjectNameText name={project.name} dir={project.dir} namesKnown={asset.projectNamesKnown} />
+          {asset.associations?.includes(project.id) ? <Detach id={asset.id} projectId={project.id} /> : null}
+        </div>
+      ))}
+      {onAssociate ? (
+        <Button
+          size="xs"
+          variant="outline"
+          className="self-start"
+          onClick={() => onAssociate(asset)}
+          data-associate-one
+        >
+          <FolderSymlink />
+          {add.choose}
+        </Button>
+      ) : null}
+    </section>
+  )
 }
 
 function CollectionsOf({ asset, organize }: { asset: AssetDetail; organize: DetailOrganize }) {
@@ -747,6 +808,7 @@ export function AssetDetailBody({
   onChanged,
   onDeleted,
   onShowFolder = null,
+  onShowSource = null,
   organize,
   className,
 }: {
@@ -756,15 +818,17 @@ export function AssetDetailBody({
   onChanged: (next: AssetDetail) => void
   onDeleted: (() => void) | null
   onShowFolder?: ShowFolder | null
+  onShowSource?: ((source: string) => void) | null
   className?: string
 }) {
   return (
     <div className={cn('flex flex-col gap-5 p-4', className)} data-asset-detail={asset.id}>
-      <Player key={asset.id} asset={asset} segment={segment} />
+      <Player key={asset.id} asset={asset} segment={segment} onShowSource={onShowSource} />
       <div className="flex flex-wrap items-start gap-3">
         <NameField key={asset.id} asset={asset} onSaved={onChanged} />
         <KindField asset={asset} onSaved={onChanged} />
       </div>
+      <ProjectsOf asset={asset} organize={organize} />
       <CollectionsOf asset={asset} organize={organize} />
       <AssetInfo asset={asset} onShowFolder={onShowFolder} />
       {onDeleted ? <DeleteAsset asset={asset} onDeleted={onDeleted} /> : null}

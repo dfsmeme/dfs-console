@@ -30,7 +30,7 @@ export function PaletteDialog({
     <CommandDialog open={open} onOpenChange={onOpenChange}>
       <CommandDialogPopup
         initialFocus={initialFocus ?? true}
-        className={cn('max-h-full', wide && 'h-[min(38rem,calc(100dvh-2rem))] max-h-none sm:max-w-3xl')}
+        className={cn('max-h-full overflow-hidden', wide && 'h-[min(38rem,calc(100dvh-2rem))] max-h-none sm:max-w-3xl')}
         {...marks}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
@@ -63,7 +63,7 @@ export function PaletteInput({
   }, [hasAccessory, input])
   return (
     <div className="relative px-2.5 py-1.5">
-      <InputGroup className="border-transparent! bg-transparent! shadow-none before:hidden has-focus-visible:ring-0">
+      <InputGroup className="border-transparent! bg-transparent! shadow-none before:hidden has-[input:focus-visible,textarea:focus-visible]:ring-0">
         <InputGroupAddon>{startAddon}</InputGroupAddon>
         <InputGroupInput
           ref={input}
@@ -184,7 +184,7 @@ export function PaletteItem({
   )
 }
 
-export function PaletteFooter({ children }: { children: ReactNode }) {
+export function PaletteFooter({ children }: { children?: ReactNode }) {
   const copy = useCopy(paletteCopy)
 
   return (

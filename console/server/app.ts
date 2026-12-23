@@ -7,7 +7,6 @@ import {
   COMPOSE_TITLE_LIMIT,
   copyOf,
   DELEGATE_NOTE_LIMIT,
-  ENGINES,
   Language,
   MODEL_CONTEXT_SUMMARY_LIMIT,
   MODEL_CONTEXT_TEXT_LIMIT,
@@ -60,6 +59,7 @@ import {
   type UpdateProviderResponse,
 } from '../shared/api.ts'
 import { firstSentence } from '../shared/first-sentence.ts'
+import type { ModelEditResponse } from '../shared/provider-models.ts'
 import { threadGoneMessage } from '../shared/thread-actions.ts'
 import { type CodexLocalLogin, visibleProviders } from './agents/codex-local.ts'
 import type { ProviderRegistry } from './agents/registry.ts'
@@ -69,7 +69,7 @@ import { mountClimbRoutes } from './climbs/routes.ts'
 import { type CodexAuthRoutesDeps, codexAuthRoutes } from './codex-auth-routes.ts'
 import type { Connections } from './connections.ts'
 import { claimLanguage } from './console-settings.ts'
-import { forwardedProto, sessionCookie } from './cookies.ts'
+import { embedCookie, forwardedProto, sessionCookie } from './cookies.ts'
 import { codexCopy } from './copy/agents/codex.ts'
 import { appCopy } from './copy/app.ts'
 import { browseCopy } from './copy/browse.ts'
@@ -78,6 +78,7 @@ import { titlesCopy } from './copy/titles.ts'
 import { type Database, transaction } from './db.ts'
 import { developmentVersion } from './dev-version.ts'
 import { acceptedNoticeVersion, acceptNotice, createDevice, type Device, listDevices, revokeDevice } from './devices.ts'
+import { type EmbedCodes, pairEmbedded } from './embed.ts'
 import { FileWriteError } from './file-writes.ts'
 import { type FilesRoutesDeps, mountFilesRoutes } from './files-routes.ts'
 import type { ProjectItems } from './items/project-items.ts'
@@ -96,6 +97,7 @@ import type { ProjectCreator } from './project-creation.ts'
 import type { ProjectDeletion } from './project-deletion.ts'
 import { locateProjectFile } from './project-files.ts'
 import { ProjectError, type Projects, projectEngineOf } from './projects.ts'
+import { editProviderModels, ModelEditBody } from './provider-settings.ts'
 import { mountAssetsRelayRoutes } from './remote/assets-route.ts'
 import { mountRemoteRoutes, type RemoteService } from './remote/service.ts'
 import { delegatedProject, delegatedSession, delegatedTurn } from './remote/task-protocol.ts'
@@ -114,6 +116,7 @@ import { mountUpdateRoutes, type UpdatesBridge } from './updates.ts'
 
 export interface AppDeps {
   db: Database
+  embedCodes?: Pick<EmbedCodes, 'consume'>
   projects: Projects
   host: PluginHost
   connections: Connections
@@ -145,8 +148,7 @@ export interface AppDeps {
 export type AppEnv = { Bindings: { device: Device | null; onHost?: boolean } }
 
 function pairFailure(reason: ConsumeFailure) {
-  const copy = copyOf(appCopy)
-  return { unknown: copy.pairUnknown, used: copy.pairUsed, expired: copy.pairExpired }[reason]
+  return { ok: false, reason, error: copyOf(appCopy).pairFailures[reason] } satisfies PairResponse
 }
 
 const PairBody = z.object({ token: z.string().min(1).max(64) })
@@ -164,7 +166,6 @@ const CreateProjectBody = z.strictObject({
   dir: z.string().optional(),
   slug: z.string().max(128),
   title: z.string().max(400).optional(),
-  engine: z.enum(ENGINES),
 })
 const RetryCreationBody = z.object({
   dir: z.string().optional(),
@@ -273,7 +274,13 @@ const BrowseCheckBody = z.object({
 const MakeDirectoryBody = z.object({ parent: z.string().trim().min(1).max(4096), name: z.string().max(255) })
 const NativePickBody = z.object({ start: z.string().max(4096).optional() })
 const DeleteProjectBody = z.object({ confirm: z.string().max(500) })
-const SettingBody = z.object({ value: z.unknown() }).refine((body) => body.value !== undefined)
+const SettingBody = z
+  .object({
+    value: z.unknown(),
+    revisions: z.array(z.string().max(100)).max(200).optional(),
+    attempt: z.string().min(1).max(100).optional(),
+  })
+  .refine((body) => body.value !== undefined)
 const LanguageClaimBody = z.object({ language: Language })
 const QuestionAnswerBody = z.object({
   picked: z.array(z.string().max(500)).max(10),
@@ -298,6 +305,7 @@ function userError(error: unknown) {
 
 export function createApp({
   db,
+  embedCodes,
   projects,
   host,
   connections,
@@ -344,14 +352,21 @@ export function createApp({
 
   app.post('/pair', async (c) => {
     const body = PairBody.safeParse(await c.req.json().catch(() => null))
-    if (!body.success) return c.json({ error: pairFailure('unknown') }, 400)
+    if (!body.success) return c.json(pairFailure('unknown'), 400)
     const userAgent = c.req.header('user-agent') ?? ''
+    const secure = forwardedProto({ 'x-forwarded-proto': c.req.header('x-forwarded-proto') }) === 'https'
+    if (secure && embedCodes?.consume(body.data.token)) {
+      const paired = pairEmbedded(db, c.req.header('cookie'), userAgent)
+      for (const id of paired.revoked) setImmediate(() => connections.disconnect(id))
+      c.header('set-cookie', embedCookie(paired.token))
+      c.header('cache-control', 'no-store')
+      return c.json({ ok: true, device: { id: paired.device.id, name: paired.device.name } } satisfies PairResponse)
+    }
     const result = transaction(db, () => {
       const consumed = consumePairingCode(db, body.data.token)
       return consumed.ok ? { ok: true as const, ...createDevice(db, userAgent) } : consumed
     })
-    if (!result.ok) return c.json({ ok: false, error: pairFailure(result.reason) } satisfies PairResponse)
-    const secure = forwardedProto({ 'x-forwarded-proto': c.req.header('x-forwarded-proto') }) === 'https'
+    if (!result.ok) return c.json(pairFailure(result.reason))
     c.header('set-cookie', sessionCookie(result.token, secure))
     c.header('cache-control', 'no-store')
     return c.json({ ok: true, device: { id: result.device.id, name: result.device.name } } satisfies PairResponse)
@@ -497,8 +512,15 @@ export function createApp({
     if (isProviderSwitch(key) && (typeof settings.get(key) !== 'boolean' || typeof body.data.value !== 'boolean')) {
       return c.json({ error: copyOf(appCopy).providerChanged }, 409)
     }
+    const { value, revisions, attempt } = body.data
     try {
-      return c.json({ ok: true, setting: settings.set(key, body.data.value) } satisfies SettingResponse)
+      if (revisions && settings.outdated(key, revisions))
+        return c.json({
+          ok: false,
+          error: copyOf(appCopy).settingChanged,
+          setting: settings.info(key),
+        } satisfies SettingResponse)
+      return c.json({ ok: true, setting: settings.set(key, value, attempt) } satisfies SettingResponse)
     } catch (error) {
       if (!(error instanceof SettingError) || error.status !== 400) throw error
       return c.json({ ok: false, error: error.message } satisfies SettingResponse)
@@ -791,6 +813,19 @@ export function createApp({
       return c.json({ error: copyOf(appCopy).providerChanged }, 409)
     }
     return c.json({ ok: true, setting: settings.set(key, body?.data.enabled ?? null) } satisfies SettingResponse)
+  })
+
+  app.post('/providers/:id/models', async (c) => {
+    const id = PROVIDER_IDS.find((id) => id === c.req.param('id'))
+    if (!id) return c.json({ error: copyOf(appCopy).noProvider }, 404)
+    const edit = ModelEditBody.safeParse(await readBody(c))
+    if (!edit.success) return c.json({ error: copyOf(appCopy).noValue }, 400)
+    try {
+      return c.json({ ok: true, settings: editProviderModels(settings, id, edit.data) } satisfies ModelEditResponse)
+    } catch (error) {
+      if (!(error instanceof SettingError) || error.status !== 400) throw error
+      return c.json({ ok: false, error: error.message } satisfies ModelEditResponse)
+    }
   })
 
   app.post('/providers/defaults', async (c) => {

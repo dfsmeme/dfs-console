@@ -3,8 +3,6 @@ import { editionCopy } from './copy/edition.ts'
 
 declare const __DFS_RELEASE__: boolean | undefined
 
-export const RELEASE_BUILD: boolean = typeof __DFS_RELEASE__ !== 'undefined' && __DFS_RELEASE__ === true
-
 export const REMOTION_ENGINE: boolean = typeof __DFS_RELEASE__ === 'undefined' || __DFS_RELEASE__ !== true
 
 export const RELEASE_MODE = 'release'

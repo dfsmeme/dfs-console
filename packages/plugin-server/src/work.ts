@@ -66,8 +66,3 @@ export class WorkTracker {
     return (): Response => Response.json({ kinds: this.kinds() } satisfies PluginWork)
   }
 }
-
-export function recentlyActive(times: Iterable<number>, now: number, windowMs: number) {
-  for (const at of times) if (now - at < windowMs) return true
-  return false
-}

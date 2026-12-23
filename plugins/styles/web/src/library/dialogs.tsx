@@ -1,3 +1,4 @@
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -8,6 +9,7 @@ import {
   AlertDialogTitle,
 } from '@dfs/ui/components/ui/alert-dialog'
 import { Button } from '@dfs/ui/components/ui/button'
+import { parkedFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useHostModal } from '@/lib/host'
 import { answerLeave, useLeaveQuestion } from '@/lib/view-state'
@@ -37,7 +39,7 @@ export function RestoreDialog({
   })
   return (
     <AlertDialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <AlertDialogPopup data-restore-dialog={target ?? undefined}>
+      <AlertDialogPopup finalFocus={parkedFocus} data-restore-dialog={target ?? undefined}>
         <AlertDialogHeader>
           <AlertDialogTitle className="text-lg leading-7">{copy.revertTitle(target ?? 0)}</AlertDialogTitle>
           <AlertDialogDescription>{copy.revertBody(target ?? 0, latest + 1)}</AlertDialogDescription>
@@ -45,9 +47,9 @@ export function RestoreDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button loading={busy} onClick={() => target !== null && onConfirm(target)} data-confirm-restore>
+          <BusyButton loading={busy} onClick={() => target !== null && onConfirm(target)} data-confirm-restore>
             {copy.revert}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

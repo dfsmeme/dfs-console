@@ -123,6 +123,7 @@ describe('用 ffmpeg 做派生文件', { timeout: FFMPEG_WORK_MS }, () => {
   it('ProRes 的 .mov 转一份浏览器能放的 H.264 压缩版，还有缩略图', async () => {
     const record = byName('pro.mov')
     expect(await settle(record)).toMatchObject({ thumbnail: 'ready', preview: 'ready', waveform: 'none' })
+    expect(derived.revision).toBe(changes.length)
     const preview = await ffprobe(derived.previewFile(record))
     expect(preview).toMatchObject({ videoCodec: 'h264', width: 160, height: 90 })
     expect(readFileSync(derived.thumbnailFile(record)).subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]))

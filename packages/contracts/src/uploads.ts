@@ -126,10 +126,6 @@ export interface ViewUploadRequest {
   params: { files: File[]; folderPaths: (string | null)[]; target: UploadTarget; roots: UploadRoot[] }
 }
 
-export interface ViewOpenUploadsRequest {
-  method: typeof VIEW_OPEN_UPLOADS
-}
-
 export type UploadReply = { ok: true; batchId: string; itemIds: (string | null)[] } | { ok: false; error: string }
 
 export interface UploadResultMessage {
@@ -196,15 +192,6 @@ export async function uploadSample(file: Blob) {
     base64Of(file.slice(file.size - length, file.size)),
   ])
   return { head, tail }
-}
-
-export function uploadMatchKey(item: {
-  name: string
-  size: number
-  lastModified: number | null
-  folderPath: string | null
-}) {
-  return [item.folderPath ?? item.name, item.size, item.lastModified ?? ''].join('\0')
 }
 
 export const DESKTOP_UPLOADS_KEY = 'dfsUploads'

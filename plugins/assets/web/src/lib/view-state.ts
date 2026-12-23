@@ -88,6 +88,10 @@ export function shownParams(state: ViewState) {
   return Object.fromEntries(SHOWN_KEYS.flatMap((key) => (params.has(key) ? [[key, params.get(key) ?? '']] : [])))
 }
 
+export function panelParams(state: ViewState) {
+  return { ...shownParams(state), scope: state.scope }
+}
+
 export function listQuery(state: ViewState, order: AssetOrder = DEFAULT_ORDER) {
   const params = new URLSearchParams()
   const project = state.scope === 'project' ? state.project : state.filterProject

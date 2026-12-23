@@ -25,11 +25,13 @@ import { CompressionManager } from './compression/manager.ts'
 import { requestVersion, sendPublicFile } from './compression/serve.ts'
 import type { FindPreview } from './compression/video-previews.ts'
 import { remotionInstanceCopy } from './copy/remotion-instance.ts'
+import type { EditService } from './edit/service.ts'
 import { describeFailure } from './frames/bundle-problems.ts'
 import { FrameGrabber } from './frames/grabber.ts'
 import type { HostClient } from './host-client.ts'
 import { UnreachableModules } from './hot-graph.ts'
 import { Installer } from './install.ts'
+import type { JianyingExports } from './jianying/manager.ts'
 import { checkStaticVersions, loopbackStaticProbe, ServiceWorkerScript } from './local-cache.ts'
 import type { FrameTools } from './mcp.ts'
 import { compressedStateOf, MediaInfoReader } from './media-info.ts'
@@ -95,6 +97,8 @@ export interface ServerContext {
   panels: PanelsSource
   assets: ProjectAssetsApi
   climbs: ClimbViews | null
+  edit: EditService
+  jianying: JianyingExports
   log: (line: string) => void
 }
 

@@ -11,8 +11,6 @@ export type Route =
   | { kind: 'redirect'; to: string }
   | { kind: 'notFound' }
 
-export type ConversationRoute = Extract<Route, { kind: 'thread' | 'draft' }>
-
 export const THREAD_QUERY = 't'
 export const TAB_QUERY = 'tab'
 export const TAB_KEY_QUERY = 'key'
@@ -61,10 +59,6 @@ export function parseRoute(pathname: string, search = ''): Route {
   if (project[2] && pluginId === null) return { kind: 'notFound' }
   if (pluginId) return { kind: 'redirect', to: projectPath(projectId) + panelSearch(search, { tab: pluginId }) }
   return { kind: 'project', projectId, threadId: new URLSearchParams(search).get(THREAD_QUERY) }
-}
-
-export function isConversationRoute(route: Route): route is ConversationRoute {
-  return route.kind === 'thread' || route.kind === 'draft'
 }
 
 export function threadPath(threadId: string) {

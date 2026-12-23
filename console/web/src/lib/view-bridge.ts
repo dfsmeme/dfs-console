@@ -2,6 +2,7 @@ import {
   ambientLanguage,
   BOOKMARKS_CHANGED,
   type CitationSource,
+  type CiteRef,
   COMPOSE_SENT,
   copyOf,
   HOST_CONTEXT_CHANGED,
@@ -50,7 +51,7 @@ import { openDirectoryPicker } from './directory-picker'
 import { createProjectForView, refreshProjectList } from './projects'
 import { navigate } from './router'
 import { parseRoute } from './routes'
-import { tabRefOf } from './work-panel'
+import { tabIdOf, tabRefOf } from './work-panel'
 
 export type ViewMessageHandler = (message: ViewUserMessage) => Promise<ViewMessageResult>
 export type ViewCompose = ViewComposeRequest['params']
@@ -69,6 +70,7 @@ export type ViewDelegateHandler = (delegate: ViewDelegate) => Promise<ViewDelega
 export const NOT_READY_MESSAGE = (): string => copyOf(viewBridgeCopy).notReady
 export const BAD_REQUEST_MESSAGE = (): string => copyOf(viewBridgeCopy).badRequest
 export const OPEN_NOT_READY_MESSAGE = (): string => copyOf(viewBridgeCopy).openNotReady
+export const CITE_GONE_MESSAGE = (): string => copyOf(viewBridgeCopy).citeGone
 export const LINK_REFUSED_MESSAGE = (): string => copyOf(viewBridgeCopy).linkRefused
 export const PAGE_OWNER = ''
 
@@ -93,6 +95,17 @@ export function notifyBookmarks(owner: string, bookmarked: readonly CitationSour
     poster({ method: BOOKMARKS_CHANGED, params: { sources: ownSources(source, bookmarked) } })
 }
 
+const LIBRARY_LAYER_KEY = 'library'
+
+export function libraryLayerSource(plugin: string) {
+  return tabIdOf(plugin, LIBRARY_LAYER_KEY)
+}
+
+function layerWindow(source: string) {
+  const ref = tabRefOf(source)
+  return ref?.key === LIBRARY_LAYER_KEY && ref.window === windowPlugin(ref.window) ? ref.window : null
+}
+
 interface ViewHandlers {
   bookmark: (params: ViewBookmarkRequest['params']) => Promise<CitationSource[]>
   review: (params: ViewReviewRequest['params']) => Promise<ReviewResult>
@@ -107,7 +120,7 @@ const handlers = new Map<string, Partial<ViewHandlers>>()
 const viewPosters = new Map<string, Map<string, ViewPoster>>()
 const workspaceOfConversation = new Map<string, string>()
 const shownConversation = new Map<string, string>()
-const pendingCites = new Map<string, { source: string; owner: string; until: number }>()
+const pendingCites = new Map<string, { workspace: string; source: string; conversation: string; until: number }>()
 export const CITE_WAIT_MS = 30_000
 
 export function workspaceOwner(projectId: string) {
@@ -132,23 +145,30 @@ export function showInWorkspace(workspace: string, conversation: string) {
 
 export function leaveWorkspace(workspace: string) {
   shownConversation.delete(workspace)
-  pendingCites.delete(workspace)
+  for (const [key, pending] of pendingCites) if (pending.workspace === workspace) pendingCites.delete(key)
 }
 
-export function shownIn(workspace: string) {
-  return shownConversation.get(workspace) ?? null
+export function viewServes(viewOwner: string, conversation: string) {
+  if (viewOwner === conversation) return true
+  return workspaceOfConversation.get(conversation) === viewOwner && shownConversation.get(viewOwner) === conversation
 }
 
-export function noteCite(conversation: string, source: string, now = Date.now()) {
+function citeKey({ registration, sequence }: CiteRef) {
+  return `${registration}:${sequence}`
+}
+
+export function noteCite(conversation: string, source: string, cite: CiteRef, now = Date.now()) {
+  for (const [key, pending] of pendingCites) if (pending.until < now) pendingCites.delete(key)
   const workspace = workspaceOfConversation.get(conversation)
-  if (workspace) pendingCites.set(workspace, { source, owner: conversation, until: now + CITE_WAIT_MS })
+  if (workspace) pendingCites.set(citeKey(cite), { workspace, source, conversation, until: now + CITE_WAIT_MS })
 }
 
-function citeTarget(owner: string, source: string, now = Date.now()) {
-  const pending = pendingCites.get(owner)
-  if (!pending || pending.source !== source) return owner
-  pendingCites.delete(owner)
-  return pending.until >= now ? pending.owner : owner
+function takeCite(owner: string, source: string, cite: CiteRef, now = Date.now()) {
+  const key = citeKey(cite)
+  const pending = pendingCites.get(key)
+  if (!pending || pending.workspace !== owner || pending.source !== source) return null
+  pendingCites.delete(key)
+  return pending.until >= now ? pending.conversation : null
 }
 
 function handlerOf<K extends keyof ViewHandlers>(owner: string, kind: K): ViewHandlers[K] | undefined {
@@ -318,7 +338,6 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
   if (id === null) return null
   const request = parseViewRequest(data)
   if (!request) return failure(id, BAD_REQUEST_MESSAGE())
-  const compose = handlerOf(request.method === VIEW_COMPOSE ? citeTarget(owner, source) : owner, 'compose')
   const message = handlerOf(owner, 'message')
   try {
     if (request.method === VIEW_UPDATE_MODEL_CONTEXT) {
@@ -379,9 +398,13 @@ export async function answerViewRequest(data: unknown, owner: string, source = '
       return { id, result }
     }
     if (request.method === VIEW_COMPOSE) {
-      if (request.params.source && (!owner || source !== request.params.source.window))
+      if (request.params.source && (!owner || (layerWindow(source) ?? source) !== request.params.source.window))
         return failure(id, BAD_REQUEST_MESSAGE())
-      return compose ? { id, result: await compose(request.params) } : failure(id, NOT_READY_MESSAGE())
+      const { cite, ...params } = request.params
+      const target = cite ? takeCite(owner, source, cite) : owner
+      if (target === null) return failure(id, CITE_GONE_MESSAGE())
+      const compose = handlerOf(target, 'compose')
+      return compose ? { id, result: await compose(params) } : failure(id, NOT_READY_MESSAGE())
     }
     if (request.method === VIEW_DELEGATE) {
       const delegate = handlerOf(owner, 'delegate')

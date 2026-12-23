@@ -113,6 +113,7 @@ export function ItemMenuEntry({
       <ContextMenuLinkItem
         href={href}
         {...(download ? { download: '' } : { target: '_blank', rel: 'noopener noreferrer' })}
+        onClick={onRun}
         data-item-menu-item={action}
       >
         {content}

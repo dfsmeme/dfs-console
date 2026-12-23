@@ -148,7 +148,7 @@ export class ChromePage {
 }
 
 function killGroup(child: ChildProcess) {
-  killChildTree(child, 'SIGKILL')
+  if (!killChildTree(child, 'SIGKILL')) child.kill('SIGKILL')
 }
 
 function devtoolsUrl(child: ChildProcess) {
@@ -174,7 +174,18 @@ function devtoolsUrl(child: ChildProcess) {
   })
 }
 
-export async function openPage(executable: string, tempDir: string, size: PageSize): Promise<ChromePage> {
+export interface PageOptions {
+  args?: readonly string[]
+  group?: boolean
+  scale?: number
+}
+
+export async function openPage(
+  executable: string,
+  tempDir: string,
+  size: PageSize,
+  { args = [], group = true, scale = 1 }: PageOptions = {},
+): Promise<ChromePage> {
   const profile = await mkdtemp(path.join(tempDir, 'chrome-'))
   let child: ChildProcess | undefined
   try {
@@ -190,10 +201,11 @@ export async function openPage(executable: string, tempDir: string, size: PageSi
         '--hide-scrollbars',
         '--autoplay-policy=no-user-gesture-required',
         `--window-size=${size.width},${size.height}`,
+        ...args,
         'about:blank',
       ],
       profile,
-      { stdio: ['ignore', 'ignore', 'pipe'], group: true },
+      { stdio: ['ignore', 'ignore', 'pipe'], group },
     )
     const url = await devtoolsUrl(child)
     const base = url.replace(/^ws:/, 'http:').replace(/\/devtools\/.*$/, '')
@@ -215,7 +227,7 @@ export async function openPage(executable: string, tempDir: string, size: PageSi
     await page.send('Emulation.setDeviceMetricsOverride', {
       width: size.width,
       height: size.height,
-      deviceScaleFactor: 1,
+      deviceScaleFactor: scale,
       mobile: false,
     })
     return page

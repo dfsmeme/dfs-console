@@ -2,7 +2,7 @@ import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ArrowLeft } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef } from 'react'
 import { backToList } from '@/lib/view-state'
 import { detailBarCopy } from '../copy/library/detail-bar'
 
@@ -18,9 +18,19 @@ export function DetailBar({
   children?: ReactNode
 }) {
   const copy = useCopy(detailBarCopy)
+  const bar = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const at = document.activeElement
+    if (!at || at === document.body || at.closest('[inert]')) bar.current?.focus({ preventScroll: true })
+  }, [])
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4" data-detail-bar>
+    <header
+      ref={bar}
+      tabIndex={-1}
+      className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4 outline-none"
+      data-detail-bar
+    >
       <Button
         size="icon-sm"
         variant="ghost"

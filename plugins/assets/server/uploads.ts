@@ -82,8 +82,6 @@ export type UploadResult =
   | { ok: true; session: UploadSession; record: AssetRecord | null }
   | { ok: false; reason: UploadFailure; error: string; session: UploadSession | null }
 
-export type CreateResult = { ok: true; session: UploadSession } | { ok: false; error: string }
-
 class TooManyBytes extends Error {}
 
 export function describeWriteError(error: unknown) {

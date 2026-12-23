@@ -1,3 +1,4 @@
+import { ASSETS_PLUGIN_ID } from '@dfs/contracts'
 import { ThemeProvider } from '@dfs/ui/components/theme-provider'
 import { ToastProvider } from '@dfs/ui/components/ui/toast'
 import { TooltipProvider } from '@dfs/ui/components/ui/tooltip'
@@ -7,9 +8,12 @@ import { App } from './App'
 import './index.css'
 import { installFileDropGuard } from '@dfs/ui/lib/file-drop-guard'
 import { installPageVersion } from '@dfs/ui/lib/page-version'
+import { setPluginPage } from '@dfs/ui/lib/plugin-page'
 import { PLUGIN_API_VERSION } from '../../shared/api'
+import { pageNames } from './copy/page'
 import { useHostTheme } from './lib/host'
 
+setPluginPage(ASSETS_PLUGIN_ID, pageNames)
 installPageVersion({ assets: PLUGIN_API_VERSION })
 installFileDropGuard()
 const root = document.getElementById('root')

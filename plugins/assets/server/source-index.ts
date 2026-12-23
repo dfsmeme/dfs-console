@@ -9,6 +9,7 @@ import {
   newAssetId,
   assetScanCopy as scanCopy,
 } from '@dfs/contracts'
+import { z } from 'zod'
 import type { ImportJob, LocationState, SourceScope, SourceSelection } from '../shared/api.ts'
 import { sourceCopy } from '../shared/copy/sources.ts'
 import { importerCopy } from './copy/importer.ts'
@@ -41,6 +42,29 @@ type Entry = {
 }
 type Found = { rel: string; hash: string; size: number; stamp: string; directories: string }
 export type Acceptance = { path: string; hash: string }
+const WARNING_PATHS_KEPT = 20
+const WARNING_PATHS_SHOWN = 3
+const StoredWarning = z.object({
+  reason: z.enum(['unavailable', 'mismatch', 'watch']),
+  paths: z.array(z.string()).optional(),
+})
+type StoredWarning = z.infer<typeof StoredWarning>
+const storeWarning = (warning: StoredWarning) => JSON.stringify(warning)
+function readWarning(stored: string | null) {
+  if (!stored?.startsWith('{')) return null
+  try {
+    return StoredWarning.safeParse(JSON.parse(stored)).data ?? null
+  } catch {
+    return null
+  }
+}
+export function warningText(stored: string | null) {
+  const warning = readWarning(stored)
+  if (!warning) return stored
+  const text = copyOf(sourceCopy)[warning.reason]
+  const paths = warning.paths?.slice(0, WARNING_PATHS_SHOWN).join(', ')
+  return paths ? `${text} ${paths}` : text
+}
 function under(rel: string, tree: string) {
   return !tree || rel === tree || rel.startsWith(`${tree}/`)
 }
@@ -64,6 +88,7 @@ function range(scope: SourceScope) {
 export class SourceIndex {
   readonly #watchers = new Map<string, Map<string, FSWatcher>>()
   readonly #dirty = new Map<string, Set<string>>()
+  readonly #blind = new Map<string, Set<string>>()
   #timer?: NodeJS.Timeout
   #closed = false
   readonly originals: Originals
@@ -267,10 +292,11 @@ export class SourceIndex {
     if (!target || (!relocate && (target.identity !== source.identity || target.root !== source.root))) {
       if (!relocate) {
         this.unwatch(source.id)
-        this.db
-          .prepare('UPDATE linked_sources SET offline=1,warning=? WHERE id=?')
-          .run(target ? copyOf(sourceCopy).mismatch : null, source.id)
-        this.library.sourceChanged()
+        const warning = target ? storeWarning({ reason: 'mismatch' }) : null
+        const offline = this.db
+          .prepare('UPDATE linked_sources SET offline=1,warning=? WHERE id=? AND (offline=0 OR warning IS NOT ?)')
+          .run(warning, source.id, warning)
+        if (offline.changes) this.library.sourceChanged()
       }
       throw new Error(target ? copyOf(sourceCopy).mismatch : copyOf(sourceCopy).unavailable)
     }
@@ -379,19 +405,25 @@ export class SourceIndex {
       const key = `${item.hash}:${item.stamp.split(':')[0]}`
       moves.set(key, moves.has(key) ? null : item)
     }
-    const warning = [...errors].slice(0, 3).join(', ')
+    const pending = dirty
+      ? (readWarning(source.warning)?.paths ?? []).filter((rel) => rel !== '.' && !touched(rel))
+      : []
+    const paths = [...new Set([...errors, ...pending])].slice(0, WARNING_PATHS_KEPT)
+    const unwatched = [...(this.#blind.get(source.id) ?? [])].some((dir) => dirs.has(dir))
+    const warning = paths.length
+      ? storeWarning({ reason: 'unavailable', paths })
+      : unwatched
+        ? storeWarning({ reason: 'watch' })
+        : null
+    const written = () => Number(this.db.prepare('SELECT total_changes() AS n').get()?.n)
     await this.library.together(async () =>
       transaction(this.db, () => {
+        const before = written()
         this.db
           .prepare(`INSERT INTO linked_sources(id,root,identity,scope,warning) VALUES(?,?,?,?,?)
- ON CONFLICT(id) DO UPDATE SET root=excluded.root,identity=excluded.identity,offline=0,warning=excluded.warning`)
-          .run(
-            source.id,
-            root,
-            target.identity,
-            source.scope,
-            warning ? `${copyOf(sourceCopy).unavailable} ${warning}` : null,
-          )
+ ON CONFLICT(id) DO UPDATE SET root=excluded.root,identity=excluded.identity,offline=0,warning=excluded.warning
+ WHERE offline<>0 OR root IS NOT excluded.root OR identity IS NOT excluded.identity OR warning IS NOT excluded.warning`)
+          .run(source.id, root, target.identity, source.scope, warning)
         if (job.projectId) this.follow(source.id, '', job.projectId)
         if (relocate) {
           const name = path.basename(root)
@@ -414,7 +446,9 @@ export class SourceIndex {
             )
             .run(root, target.identity, name, source.id)
         }
-        const change = this.db.prepare('UPDATE asset_locations SET state=? WHERE source=? AND asset_id=? AND path=?')
+        const change = this.db.prepare(
+          'UPDATE asset_locations SET state=?1 WHERE source=?2 AND asset_id=?3 AND path=?4 AND state IS NOT ?1',
+        )
         const moved = new Set<string>()
         for (const [rel, e] of previous) {
           const match = moves.get(`${e.hash}:${e.fingerprint.split(':')[0]}`)
@@ -444,7 +478,8 @@ export class SourceIndex {
             else {
               this.db
                 .prepare(
-                  "UPDATE asset_locations SET state='changed',candidate=?,candidate_identity=?,directories=? WHERE source=? AND asset_id=? AND path=?",
+                  `UPDATE asset_locations SET state='changed',candidate=?1,candidate_identity=?2,directories=?3 WHERE source=?4 AND asset_id=?5 AND path=?6
+                  AND (state IS NOT 'changed' OR candidate IS NOT ?1 OR candidate_identity IS NOT ?2 OR directories IS NOT ?3)`,
                 )
                 .run(item.hash, item.stamp.split(':')[0], item.directories, source.id, e.asset_id, filePath)
               byRel.delete(rel)
@@ -463,8 +498,9 @@ export class SourceIndex {
               )
               .run(item.stamp, item.directories, source.id, prev.asset_id, `${path.basename(root)}/${item.rel}`)
         }
-        if (added || !dirty) this.db.prepare('UPDATE linked_sources SET added=? WHERE id=?').run(added, source.id)
-        this.library.sourceChanged()
+        if (added || !dirty)
+          this.db.prepare('UPDATE linked_sources SET added=?1 WHERE id=?2 AND added<>?1').run(added, source.id)
+        if (written() !== before) this.library.sourceChanged()
       }),
     )
     if (!dirty && !selected) {
@@ -491,8 +527,12 @@ export class SourceIndex {
     const failed = () => {
       watchers.get(rel)?.close()
       watchers.delete(rel)
-      this.db.prepare('UPDATE linked_sources SET warning=? WHERE id=?').run(copyOf(sourceCopy).watch, source.id)
-      this.library.sourceChanged()
+      const blind = this.#blind.get(source.id) ?? new Set<string>()
+      this.#blind.set(source.id, blind.add(rel))
+      const warned = this.db
+        .prepare('UPDATE linked_sources SET warning=? WHERE id=? AND warning IS NULL')
+        .run(storeWarning({ reason: 'watch' }), source.id)
+      if (warned.changes) this.library.sourceChanged()
     }
     try {
       const watcher = watch(path.join(source.root, rel), { persistent: false }, (_, file) => {
@@ -504,6 +544,7 @@ export class SourceIndex {
         this.queue(source.id, changed)
       })
       watchers.set(rel, watcher)
+      this.#blind.get(source.id)?.delete(rel)
       watcher.on('error', failed)
     } catch {
       failed()
@@ -513,6 +554,7 @@ export class SourceIndex {
     for (const watcher of this.#watchers.get(id)?.values() ?? []) watcher.close()
     this.#watchers.delete(id)
     this.#dirty.delete(id)
+    this.#blind.delete(id)
   }
   queue(id: string, rel: string) {
     if (this.#closed) return

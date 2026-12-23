@@ -35,7 +35,7 @@ pnpm install:main --mac <Mac 的 SSH 主机名> --wait
 - 同时有几个改动要装就排队，一次装完再装下一个。后装的要包含先合入的：从最新的本地 main 装，不用 `--ref` 指更早的提交。几个改动挨着合入时，最后一个装一次就够
 - 装之前看各台有没有没用完的连接码、刚开始的登录或配对，有就等它用掉或过期：重启会打断它们
 - 装完核对在跑的版本，没过就报错，把上一个能用的程序留在旁边的 `.previous`，不自动换回：新版可能已经改过库。原来开着窗口的会重新打开，`--open` 一律打开。数据、连接、登录、自启都不动
-- Linux 装在 `~/Applications/dfs-console.AppImage`，带应用菜单项和 `~/.local/bin/dfs-console`，文件名不带版本，需要 libfuse2。Mac 装在 `/Applications/dfs-console.app`，显示为 DFS Console。两台后续都用上述命令更新。切换时停服务后先持有安装锁再退出旧外壳，防止其抢装公开更新。保留更新设置。手动改装公开版将无法新建或剪辑 Remotion 工程，工程文件仍保留，重新从 main 安装即可继续使用
+- Linux 装在 `~/Applications/dfs-console.AppImage`，带应用菜单项和 `~/.local/bin/dfs-console`，文件名不带版本，需要 libfuse2。Mac 装在 `/Applications/dfs-console.app`，显示为 DFS Console。两台后续都用上述命令更新。切换时停服务后先持有安装锁再退出旧外壳，防止其抢装公开更新。保留更新设置。手动改装公开版将无法打开已有的 Remotion 工程，工程文件仍保留，重新从 main 安装即可继续使用
 - Mac 日常更新保留 `/Applications/dfs-console.app` 目录本身。程序坞的书签记录目录的文件编号，同路径整包改名仍会改变编号。安装器先核验暂存包签名，将它移到 `.previous`，用 `renamex_np(RENAME_SWAP)` 一次交换两包的 `Contents`，再核验安装位置的签名。原程序这时在 `.previous` 里，待运行版本和数据库核验通过才删除。正式版下载 dmg 后手工覆盖不经过这个流程
 - Mac 安装器在停服务前，按单实例锁里的进程号核对应用标识、安装路径和窗口进程是否已启动完成。只请求停止核对前的服务实例。拿到安装锁后重新核对窗口，再通过 [NSRunningApplication.terminate](https://developer.apple.com/documentation/appkit/nsrunningapplication/terminate%28%29) 请求正常退出。包内 `--quit` 会短暂启动第二个外壳，程序坞也能收到它的就绪通知，安装器不走这个入口。
 - 核对失败、退出请求遭拒或原进程和锁未在限时内退出时，安装器不强退、不换包。若此时服务已停，旧窗口会显示断开。安装器无法确认服务是否由用户主动停止，不自动重启。等安装命令结束，确认仍是旧包且没有待恢复的换版后，可从程序坞或托盘重新打开，或只用包内命令 `start` 起服务。

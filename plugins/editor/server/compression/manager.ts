@@ -14,6 +14,7 @@ import {
   keepOriginalMarkerFor,
   kindOf,
   OUTPUT_EXTENSIONS,
+  outputFileFor,
   PART_SUFFIX,
   type Profile,
   profileKey,
@@ -426,7 +427,7 @@ export class CompressionManager {
   }
 
   private outputFor(rel: string, kind: MediaKind, key: string) {
-    return `${path.join(this.compressedDir, key, ...rel.split('/'))}${OUTPUT_EXTENSIONS[kind]}`
+    return outputFileFor(this.compressedDir, rel, kind, key)
   }
 
   private waitForChange(rel: string, deadline: number, signal?: AbortSignal) {

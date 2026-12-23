@@ -104,6 +104,12 @@ describe('能不能存', () => {
     expect(canSave({ ...draftOf(base), sections: {} })).toBe(true)
     expect(canSave({ ...draftOf(base), name: ' ' })).toBe(false)
     expect(draftProblem({ ...draftOf(base), name: 'A'.repeat(61) })).toEqual({ field: 'name' })
+    const look = 'x'.repeat(20001)
+    const old = { ...base, name: 'A'.repeat(61), sections: { look } }
+    expect(canSave({ ...draftOf(old), brand: true }, old)).toBe(true)
+    expect(canSave({ ...draftOf(old), name: 'A'.repeat(62) }, old)).toBe(false)
+    expect(canSave({ ...draftOf(old), sections: { look: `${look}x` } }, old)).toBe(false)
+    expect(canSave({ ...draftOf(old), sections: { look, rough: look } }, old)).toBe(false)
     expect(draftProblem({ ...draftOf(base), sections: { rough: 'x'.repeat(20001) } })).toEqual({
       field: 'section',
       id: 'rough',

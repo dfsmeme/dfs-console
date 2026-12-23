@@ -58,7 +58,7 @@ function seed() {
 }
 
 describe('删除项目时剪辑这边', () => {
-  it('确认框里不列；删掉这个项目的几份目录，别的项目的不动', async () => {
+  it('没有封面和发布内容时确认框里不列；删掉这个项目的几份目录，别的项目的不动', async () => {
     const { data, cache, neighbour } = seed()
     const checked = await editorProjectDelete(source, request('check'))
     expect(checked).toEqual({ blocked: null, deletes: [], keeps: [], failures: [] })
@@ -68,6 +68,58 @@ describe('删除项目时剪辑这边', () => {
     expect(existsSync(data)).toBe(false)
     expect(existsSync(cache)).toBe(false)
     expect(existsSync(neighbour)).toBe(true)
+  })
+
+  const publish = (dataDir: string, renderId: string, counts: [covers: number, ideas: number, activities: number]) => {
+    const dir = path.join(dataDir, 'renders/publishing', renderId)
+    mkdirSync(dir, { recursive: true })
+    const [covers, ideas, activities] = counts.map((count) => Array.from({ length: count }, (_, at) => ({ id: at })))
+    writeFileSync(path.join(dir, 'publishing.json'), JSON.stringify({ version: 1, covers, ideas, activities }))
+    return dir
+  }
+  const linesOf = async (projectId = PROJECT) =>
+    (
+      await editorProjectDelete({ ...source, projectId: async () => projectId }, request('check', projectId))
+    ).deletes.map((line) => line.text)
+
+  it('确认框里合计各轮的封面、发布备选和平台活动，没有的不写，只问不删', async () => {
+    const { data, neighbour } = seed()
+    const first = publish(data, 'rnd_1', [3, 0, 0])
+    publish(neighbour, 'rnd_9', [9, 9, 9])
+    expect(await linesOf()).toEqual(['3 张封面'])
+    publish(data, 'rnd_2', [4, 10, 2])
+    expect(await linesOf()).toEqual(['7 张封面、10 组发布备选、2 条平台活动'])
+    rendering = '第 3 轮'
+    const blocked = await editorProjectDelete(source, request('check'))
+    expect(blocked.blocked).toContain('正在出片')
+    expect(blocked.deletes).toHaveLength(1)
+    expect(existsSync(first)).toBe(true)
+    rendering = null
+    await editorProjectDelete(source, request('apply'))
+    expect(existsSync(first)).toBe(false)
+    expect(existsSync(path.join(neighbour, 'renders/publishing/rnd_9'))).toBe(true)
+  })
+
+  it('发布内容读不出来时按封面文件计数，不挡确认框', async () => {
+    const dir = publish(seed().data, 'rnd_1', [1, 1, 1])
+    writeFileSync(path.join(dir, 'publishing.json'), '{')
+    for (const name of ['cov_a.png', 'cov_b.png']) writeFileSync(path.join(dir, name), '')
+    expect(await linesOf()).toEqual(['2 张封面'])
+  })
+
+  it('同一路径上有别的项目的旧记录时，只数会跟着删的', async () => {
+    const { data } = seed()
+    const other = 'prj_01JBQ7Z8J3X6V2M4N5P6Q7R8SA'
+    publish(data, 'rnd_1', [5, 5, 5])
+    publish(`${data}-${other}`, 'rnd_2', [1, 2, 0])
+    expect(await linesOf(other)).toEqual(['1 张封面、2 组发布备选'])
+    const legacy = [{ id: 'rnd_old' }]
+    publish(data, 'rnd_old', [6, 6, 6])
+    writeFileSync(
+      path.join(data, 'renders/records.json'),
+      JSON.stringify({ version: 1, projectId: PROJECT, records: [{ id: 'rnd_1' }], legacy }),
+    )
+    expect(await linesOf()).toEqual(['5 张封面、5 组发布备选、5 条平台活动'])
   })
 
   it('原路径换项目后只删新项目的出片数据', async () => {

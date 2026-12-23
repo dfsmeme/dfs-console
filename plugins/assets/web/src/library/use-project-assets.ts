@@ -1,7 +1,14 @@
 import { type AssetConflict, copyOf, isReferencePath, type PathTaken, referenceAssetPath } from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { addToProject, fetchProjectRefs, fetchProjectUses, removeFromProject, useServerEvent } from '@/lib/api'
+import {
+  addToProject,
+  fetchProjectRefs,
+  fetchProjectUses,
+  libraryFeed,
+  removeFromProject,
+  useServerEvent,
+} from '@/lib/api'
 import { useHostVisible } from '@/lib/host'
 import type { AssetItem, ProjectUses } from '../../../shared/api'
 import { projectBarCopy } from '../copy/library/project-bar'
@@ -16,6 +23,7 @@ import {
   removedNote,
 } from './add-to-project'
 import type { AddedResult } from './add-to-project-dialog'
+import { useLibraryFollower } from './use-assets'
 
 const REFRESH_MS = 250
 
@@ -46,38 +54,47 @@ export function useProjectAssets(project: CurrentProject | null, withUses: boole
   const projectId = project?.id ?? null
   const [paths, setPaths] = useState<ReadonlyMap<string, readonly string[]> | null>(null)
   const [uses, setUses] = useState<ProjectUses>(NO_USES)
-  const [revision, setRevision] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [taken, setTaken] = useState<ProjectAssets['taken']>(null)
   const [kept, setKept] = useState<ProjectAssets['kept']>(null)
   const [pulls, setPulls] = useState<ReadonlyMap<string, Pull>>(new Map())
   const visible = useHostVisible()
-  const reload = useCallback(() => setRevision((value) => value + 1), [])
+  const { follower, revision, refresh, reload } = useLibraryFollower(REFRESH_MS, () => true)
+  useServerEvent('library', (event) => {
+    if (withUses && libraryFeed.resumes(event)) reload()
+  })
 
   useEffect(() => {
     void revision
     if (!projectId || !visible) return
     const controller = new AbortController()
-    fetchProjectRefs(projectId, controller.signal)
-      .then((refs) => setPaths(pathsByAsset(refs)))
-      .catch(() => {})
-    if (withUses)
-      fetchProjectUses(projectId, controller.signal)
-        .then(setUses)
-        .catch(() => {})
-    return () => controller.abort()
-  }, [projectId, withUses, revision, visible])
+    const request = follower.begin()
+    const refs = fetchProjectRefs(projectId, controller.signal).then(({ refs, version }) => {
+      setPaths(pathsByAsset(refs))
+      return version
+    })
+    const answered = withUses
+      ? fetchProjectUses(projectId, controller.signal).then((found) => {
+          setUses(found)
+          return !found.unanswered.length
+        })
+      : true
+    Promise.all([refs, answered])
+      .then(([version, complete]) => request.loaded(complete ? version : undefined))
+      .catch(() => {
+        if (!controller.signal.aborted) request.failed()
+      })
+    return () => {
+      controller.abort()
+      request.cancel()
+    }
+  }, [follower, projectId, withUses, revision, visible])
 
   const undo = useRef<string | null>(null)
   const closeUndo = () => {
     if (undo.current) toastManager.close(undo.current)
     undo.current = null
   }
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useServerEvent('library', () => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(reload, REFRESH_MS)
-  })
   useServerEvent('pull', (event) => {
     if (event.projectId === projectId) setPulls((current) => new Map(current).set(event.path, pullOf(event)))
   })
@@ -99,7 +116,7 @@ export function useProjectAssets(project: CurrentProject | null, withUses: boole
         const note = removedNote(result.path, result.file)
         setKept(note ? { assetId, note } : null)
         toastManager.add({ type: 'success', title: copy.removed, ...(note ? { description: note } : {}) })
-        reload()
+        refresh()
       })
       .catch(failed(copy.removeFailed))
       .finally(() => setBusy(null))
@@ -126,7 +143,7 @@ export function useProjectAssets(project: CurrentProject | null, withUses: boole
           }
         : {}),
     })
-    reload()
+    refresh()
   }
   const add = (asset: AssetItem, conflict?: AssetConflict) => {
     const path = taken?.assetId === asset.id && conflict ? taken.question.path : referenceAssetPath(asset)

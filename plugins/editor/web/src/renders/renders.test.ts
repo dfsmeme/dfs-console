@@ -83,8 +83,8 @@ describe('renders page helpers', () => {
     expect(isRendersPath('/projects/p/plugins/editor/viewer', '/projects/p/plugins/editor/')).toBe(false)
     expect(rendersOpenRequest()).toEqual({ plugin: 'editor', window: 'renders' })
     expect(rendersOpenRequest({ round: '3' })).toEqual({ plugin: 'editor', window: 'renders', params: { round: '3' } })
-    expect(rendersParamsOf(new URLSearchParams('round=3&owner=x'))).toEqual({ round: 3 })
-    expect(rendersParamsOf({ round: 'x' })).toEqual({ round: null })
+    expect(rendersParamsOf(new URLSearchParams('round=3&owner=x'))).toEqual({ round: 3, section: null })
+    expect(rendersParamsOf({ round: 'x' })).toEqual({ round: null, section: null })
     expect(withoutRendersParams('?round=3&owner=x')).toBe('?owner=x')
   })
 

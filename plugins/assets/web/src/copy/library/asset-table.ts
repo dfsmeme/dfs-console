@@ -10,7 +10,7 @@ export const assetTableCopy = bilingual({
     resolution: '分辨率',
     size: '大小',
     addedAt: '添加时间',
-    project: '项目',
+    from: '来源',
   },
   en: {
     assets: 'Assets',
@@ -21,6 +21,6 @@ export const assetTableCopy = bilingual({
     resolution: 'Resolution',
     size: 'Size',
     addedAt: 'Added',
-    project: 'Project',
+    from: 'Source',
   },
 })

@@ -18,13 +18,13 @@
 | `pnpm build:main` | 从 main 装到本人桌面时用的自用版（0071），目录同 `build:personal`，Claude 登录限制同发布版。用 `vitest run --mode main` 验证 |
 | `pnpm build:personal` | 打自用版的服务 `dist-personal/server.js`（界面照旧是 `dist/`），桌面程序的自用版用它 |
 | `pnpm start:personal` | 跑打好的自用版服务 |
-| `pnpm test` | 跑 `server/` 和 `web/src/` 下的 vitest 测试（界面只测纯逻辑），自用版、发布版各跑一遍（`vitest run --mode release` 是发布版） |
+| `pnpm test` | 跑 `server/` 和 `web/src/` 下的 vitest 测试（界面只测纯逻辑），自用版、发布版各跑一遍（`vitest run --mode release` 是发布版）。测试库关掉 SQLite 的落盘同步（`scripts/test-setup.ts`），产品照常落盘 |
 
 ## 自用版和发布版
 
 两版服务都把 `resume-monitor.js` 放在 `service.js` 旁边。Linux、macOS 和 Windows 的换版启动钩子和服务内观察器用它登记接续命令、复核归属并记录异常退出。单独复制构建产物复测时也要一起带上。
 
-打包变量 `__DFS_EDITION__`（`decisions/0057`、`shared/edition.ts`）构建时写死：`pnpm dev`、`pnpm build`、`pnpm test` 是自用版（没定义时也按自用版）；`pnpm build:release` 和测试的 `--mode release` 是发布版，关掉 Claude 的订阅登录（`docs/specs/console.md` 的"Claude"）和 Remotion（新建只有 HyperFrames）。
+打包变量 `__DFS_EDITION__`（`decisions/0057`、`shared/edition.ts`）构建时写死：`pnpm dev`、`pnpm build`、`pnpm test` 是自用版（没定义时也按自用版）；`pnpm build:release` 和测试的 `--mode release` 是发布版，关掉 Claude 的订阅登录（`docs/specs/console.md` 的"Claude"）和 Remotion（已有的 Remotion 工程打不开）。
 
 - 代码里只用 `shared/edition.ts` 的 `SOURCE_BUILD`、`MAIN_BUILD`、`RELEASE_BUILD`、`CLAUDE_SUBSCRIPTION`、`REMOTION_ENGINE` 判断，不另读环境变量；判断写成 `if (CLAUDE_SUBSCRIPTION) { … }`、`CLAUDE_SUBSCRIPTION && …`、`CLAUDE_SUBSCRIPTION ? … : …` 这几种，发布版打包时整段去掉（打完再过一遍 esbuild 的语法压缩，跨文件的常量才折得掉）
 - 发布版的服务在 `dist-release/server.js`，和 `server/` 同一层深度，`import.meta.url` 往上找仓库、`web/` 源文件的路径照旧；界面读 `dist-release/web/`，不退回 Vite
@@ -50,12 +50,13 @@
 | `DFS_CONSOLE_TAILSCALE` | 开 | 远程访问（设置）；`off` 时一律不碰 tailscale，设置页也开不了 |
 | `DFS_CONSOLE_CODEX_EFFORT` | 模型自己的 | Codex 新对话的初始推理强度（如 `low`），只在没选过时用；之后以输入框的模型选框为准，每个对话各记各的。不是设置 |
 | `DFS_CONSOLE_TEST_CODEX_HOME` | 关 | 源码运行的测试副本共用的 Codex 测试登录目录，见下文。服务包、桌面安装包一律忽略并警告一次 |
+| `DFS_CONSOLE_TEST_VIDEO_URL` | 关 | 把视频平台换成本机的模拟服务，只收 `http://127.0.0.1:<端口>`。测试生成画面时用，设置里填假的 key。只在源码运行时有用，打包后忽略 |
 
 对话里的助手驱动本机装的 `claude`、`codex`、`agy` 和 `pi`（默认从 `PATH` 找，设置页的 Provider 分区能改可执行文件、配置目录（agy、pi 没有）、启动参数和环境变量），登录由负责人自己在终端完成（Claude 也能在设置页的"登录"里改用自己填的 API key 或云厂商，发布版只能这样；Codex 两版默认在设置页里用 ChatGPT 登录或填 API key，令牌存在数据目录的 `secrets/`。也能在本机明确选用由官方 Codex 自己管理的 ChatGPT 登录，远程项目和跨机委托仍用工作台登录），工作台不读写它们自己存的凭据和钥匙串；子进程的环境去掉 `CLAUDECODE` 这类外层会话的变量和 `DFS_*`、`PORT`，再盖上设置里的环境变量。测试配置目录时只指到空的临时目录；测"立即更新"只用临时目录里的假 `claude`/`codex`，把可执行文件指过去，不在测试里更新本机装的。
 
 ## 实测与数据隔离
 
-- **按任务选环境**。在授权和现有权限内可以打开真实项目或会话，先核对实例、项目路径、会话和允许的操作。查看不包括代发消息、改数据或改登录。试写、迁移、破坏性用例优先用隔离副本。添加工程会写 `.dfs/project.json`，新建会联网跑官方命令并在项目目录 `git init`。试新建把 `DFS_CONSOLE_PROJECTS_DIR` 指到临时空目录，自动化用 PATH 里的假 `npx`、`npm`。没有真插件时可用 `DFS_CONSOLE_PLUGINS=$PWD/server/test-fixtures/echo-plugin`。
+- **按任务选环境**。在授权和现有权限内可以打开真实项目或会话，先核对实例、项目路径、会话和允许的操作。查看不包括代发消息、改数据或改登录。试写、迁移、破坏性用例优先用隔离副本。添加工程会写 `.dfs/project.json`，新建会在项目目录 `git init` 并提交，不联网。试新建把 `DFS_CONSOLE_PROJECTS_DIR` 指到临时空目录。没有真插件时可用 `DFS_CONSOLE_PLUGINS=$PWD/server/test-fixtures/echo-plugin`。
 - **选助手**。DFS 内部真实助手实测只用 Codex 或 Antigravity（`agy`），禁用 Claude。按场景和成本选模型、推理强度。这只约束实测，不改变产品支持、适配器测试或开发工作者的选择。用已有授权，需登录、填 key 或授权时由账号持有人操作，不读、打印或复制凭据。
 - **选连接方式**。本地可用正常登录，源码隔离副本另可选下文的共用 Codex 测试登录。远程项目会话目前只支持 Linux 助手端的 Codex，走工作台登录、项目授权、bubblewrap 隔离和自检（[0215](../docs/stories/0215-remote-test-session.md)）。连两台工作台与把页面发布到网络是两件事。普通副本设 `DFS_CONSOLE_TAILSCALE=off`，已有授权的远程入口按需使用，勿改正式转发（`tailscale serve` 会持久改配置）。
 
@@ -144,8 +145,7 @@ server/projects.ts     项目列表：添加（认视频工程、分配项目 ID
 server/project-deletion.ts 删除工程：列出会删掉什么、按顺序删（关上工程、问插件、对话和检查点、项目目录），删目录前的核对、量目录大小，没删掉的记着、重试
 server/browse.ts       浏览目录：列出一个目录下的子目录
 server/project-files.ts 助手回复里的文件路径换成工程里的路径：相对工程根、按后半段找、工程外的不找；在浏览器里打开原文件（只给工程里的、浏览器能显示的种类，分段读）
-server/project-creation.ts 新建：建目录，写项目 ID、标题和项目的工程、AGENTS.md、CLAUDE.md、.gitignore，git init，建工程，第一次提交，加进列表，记下这次用的引擎；每步推进度，失败后能接着重试
-@dfs/plugin-server/engine-scaffold 新建时跑引擎官方的命令建工程（版本锁定；Remotion 再用 `remotion upgrade --version` 换成剪辑用的版本）、HyperFrames 装 GSAP 并改引工程里的那份、把画幅改成分镜表默认的（只改引擎自己写尺寸的地方）；命令的环境、超时、输出的最后几行和失败原因
+server/project-creation.ts 新建：建目录，写项目 ID、标题和项目的工程、AGENTS.md、CLAUDE.md、.gitignore 和空白网页工程（@dfs/plugin-server/new-video），git init，第一次提交，加进列表；每步推进度，失败后能接着重试
 server/paths.ts        ~ 展开、目录能不能用
 server/settings.ts     设置的存取：声明、取值顺序（环境变量 > 存下的 > 默认）、校验、恢复默认、推事件
 server/console-settings.ts 工作台自己的设置项（新建的工程放在哪、远程访问、内网直连、语言）和它们怎么生效
@@ -157,7 +157,7 @@ server/secrets.ts      敏感值：数据目录 secrets/ 下一个变量一个�
 server/tailnet.ts      远程访问的开关：排队配置或撤掉 tailscale serve，记下状态，开着时自己复查
 server/reachability.ts 访问地址：本机、Tailscale、Tailscale 直连、内网直连各一条的种类、给谁用、状态和原因，设置页、配对、"需要配对"页和终端共用
 server/tailscale.ts    tailscale 的解析、命令和报错分类
-server/plugins/        插件清单、进程（项目插件和全局插件）、交设置的值和存储配置（host.ts）、插件的设置注册成设置页的分区（settings.ts）、转发（proxy.ts）、助手用插件工具的路由和工具令牌（agent-tools.ts）、建成声明：读工具返回里的 `dfs/created`、`/host/created` 交给哪个对话、推 `created`，工具返回里的插件卡片 `dfs/card`（created.ts）、插件卡片记成对话的条目（cards.ts）、插件用工作台的接口 `/host/`（host-api.ts：项目列表、对话的标题和工程、建成声明、插件卡片、插件之间的调用）、项目移除时推给插件的事件（host.ts 的 notify）、删除工程时问插件、项目目录打不开时以只清理的方式起项目插件（project-delete.ts、host.ts 的 launchDeleteOnly）
+server/plugins/        插件清单、进程（项目插件和全局插件）、交设置的值和存储配置（host.ts）、插件的设置注册成设置页的分区（settings.ts）、转发（proxy.ts）、助手用插件工具的路由和工具令牌（agent-tools.ts）、建成声明：读工具返回里的 `dfs/created`、`/host/created` 交给哪个对话、推 `created`，工具返回里的插件卡片 `dfs/card`（created.ts）、插件卡片记成对话的条目（cards.ts）、插件用工作台的接口 `/host/`（host-api.ts：项目列表、对话的标题和工程、建成声明、插件卡片、插件之间的调用）、项目移除时推给插件的事件（host.ts 的 notify）、删除工程时问插件、项目目录打不开时以只清理的方式起项目插件（project-delete.ts、host.ts 的 launchDeleteOnly）、每天叫醒声明了 `daily` 的全局插件（daily.ts）、请默认助手按格式写一次内容（generate.ts）
 server/plugins/file-actions.ts 文件菜单里插件的项：照清单转给插件；向跑着的插件发一次请求在 plugins/ask.ts
 server/items/          项目内容和书签（`docs/specs/console.md` 的"项目书签和查找"）：合各插件的结果、认定位（project-items.ts），书签的库表（bookmarks.ts），问插件（plugin-items.ts），谁在用（item-uses.ts），工程文件（file-items.ts），接口（routes.ts）
 server/media.ts        工具返回的图片：按内容哈希存进数据目录的 media/
@@ -201,7 +201,7 @@ web/                   Vite + React 页面，@ 指向 web/src
   src/components/key-hint.tsx 键盘提示的按键（`Kbd`、`KbdHint`）：只在主指针是精细指针时显示，工作台里画按键都用它
   src/components/projects/ 添加项目的弹框照 T3 Code 的命令面板（coss 的 CommandDialog）：本机目录（浏览）、新建；删除工程的确认弹框（delete-project-dialog.tsx）
   src/components/items/ 项目栏的项目书签（bookmarks-section.tsx）、查找和添加的面板（items-dialog.tsx）、书签按钮（bookmark-toggle.tsx）；取数和存在 lib/project-items.ts，打开和引用在 lib/item-open.ts
-  src/components/settings/ 设置页：分区列表（settings-nav.tsx：宽屏在侧栏，手机在页里）、给助手的说明（agent-instructions-settings.tsx：skill、对话开头的说明一行一项，skill 能删除、恢复，点开弹窗看全文；限定引擎的标签、弹窗里去掉和名字重复的标题在 lib/agent-instructions.ts）、面板和行（settings-layout.tsx，每组一张 coss 的 Card）、按声明画输入的一行（setting-field.tsx）、插件的分区和"重启插件"（declared-settings.tsx）、各分区的面板（存储是 storage-settings.tsx：目录、浏览、搬的进度）；每个 provider 一个分区（provider-settings.tsx 和它的环境变量、模型、强调色、打码，Claude 的登录方式是 claude-auth-settings.tsx）；插件分区下面这个浏览器的本地缓存（local-cache-panel.tsx，只用 @dfs/contracts/local-cache）
+  src/components/settings/ 设置页：分区列表（settings-nav.tsx：宽屏在侧栏，手机在页里）、给助手的说明（agent-instructions-settings.tsx：skill、对话开头的说明一行一项，skill 能删除、恢复，点开弹窗看全文；限定引擎的标签、弹窗里去掉和名字重复的标题在 lib/agent-instructions.ts）、面板和行（settings-layout.tsx，每组一张 coss 的 Card）、按声明画输入的一行（setting-field.tsx）、插件的分区和"重启插件"（declared-settings.tsx）、各分区的面板（存储是 storage-settings.tsx：目录、浏览、搬的进度）；管理助手（manage-agents.tsx，开关、移除、状态点在 agent-controls.tsx，和各 provider 的分区共用）；每个 provider 一个分区（provider-settings.tsx 和它的环境变量、模型、强调色、打码，Claude 的登录方式是 claude-auth-settings.tsx）；插件分区下面这个浏览器的本地缓存（local-cache-panel.tsx，只用 @dfs/contracts/local-cache）
   src/components/chat/ 对话这一栏（爬坡的卡片是 climb-card.tsx，设置是 climb-setup.tsx，取数和说法在 lib/climbs.ts）：排布照 T3 Code，部件用 coss 的 Chat UI（ui/chat/）和组件；时间线和工作记录、批准、问题卡片和它的记录（question-card.tsx）、输入框（coss 的 Composer）、模型选框（provider-model-picker.tsx 是按钮和弹出层，model-picker-content.tsx 是左边一列和模型列表，composer-model-effort.tsx 是推理强度和底下一条，composer-permissions.tsx 是权限模式）、工具图片和大图（tool-images.tsx）、选中信息的卡片（pick-card.tsx）、交接卡片（handoff-card.tsx，输入框上方和对话里共用；输入框上方叠着的几张是 composer-cards.tsx）、插件卡片（plugin-card.tsx：视图的 iframe、跟着视图报的高度、插件没在运行时的一行）、长消息的收起展开和复制原文（long-message.tsx）、助手回复里指向本机文件的链接（file-link.tsx）和视图链接（view-link.tsx）、对话里的右键菜单（chat-menu.tsx：每个对话栏一份，元素登记自己是什么，右键时按 ID 取）、工作面板最大化时浮在视图上的小对话（mini-chat.tsx：展开条、紧凑的消息列表，输入框是对话栏挪过来的那一个）；搬自 T3 Code 的文件见 THIRD_PARTY_NOTICES.md
   src/lib/             换手机布局的宽度（layout.ts 的 `WIDE_QUERY`，和 `index.css` 里 coss 的 `sm` 断点同是 768）、地址的解析、对话页的查询参数、进工程和整页的地址（routes.ts）、留着的对话（deck.ts：最近 5 个、按归属挂、新对话变成对话）、所有工程的对话列表和这个页面见过的已删对话、已删工程（threads.ts）、平铺的对话列表：置顶、草稿、按负责人动作时间的次序，更早的、已归档、子对话挂父对话（thread-list.ts），项目筛选按设备记（thread-filter.ts），默认项目（default-project.ts），指针在侧栏里时先按原次序摆（held-order.ts），看过和标为未看（thread-seen.ts），状态到点重算（attention-clock.ts）、收件箱收哪些、先后和变淡（needs-you.ts），每行的状态字和摘要（needs-reason.ts）、右键菜单的项和复制完的提示（context-menu.ts）、对话右键菜单的项和灰掉的原因（thread-menu.ts）、全部项目一行的菜单（project-menu.ts）、删除工程的弹框开哪个工程、能不能点删除、这个标签页删过哪些（project-delete.ts）、侧栏插件项的菜单（plugin-menu.ts）、工作面板标签的菜单和窗口的链接（tab-menu.ts）、对话里的消息、链接、改动卡片、交接卡片、工作记录的菜单和复制的内容（chat-menu.ts）、改名置顶归档删除的请求（thread-actions.ts）、留着的对话里有没有写了一半的东西（draft-content.ts）、工程的插件状态（project-plugins.ts，对话和侧栏共用）、这个标签页最近显示的对话（last-conversation.ts）、页外提醒：哪些变化要提醒、有没有标签页看着、通知的一句话（attention.ts），前台后台、几个标签页里谁发、发通知、点通知换对话（outside-attention.ts），通知开关按设备记、能不能用、要权限、注册 service worker（notify.ts）、全局插件的状态（global-plugins.ts，侧栏和页面共用）、存储目录的状态和换目录（storage.ts）、布局按设备记的值：侧栏收起、展开的子对话、工作面板的比例和最大化收起、每个对话的标签记录的 key（layout-prefs.ts）、工作面板的标签规则、标签 ID（窗口和窗口键）、标题和图标、每个对话的记录、地址和标签的互相转换（work-panel.ts）、标签栏里其余标签放得下哪几个、固定组改不改图标、放工具的视图给标签多宽、滚轮换算（tab-strip.ts）、已配对的设备（devices.ts，侧栏和设备面板共用）、设置页现在是哪个分区、读到没有（use-settings-section.ts）、访问地址（reachability.ts，跟着 reachability 事件更新）、配对和地址的名字、二维码（pairing.ts）、项目的图标（project-badge.ts）、项目列表、添加弹框的状态（projects.ts）、全部项目的表格放不下时藏哪几列（project-table.ts）、浏览目录的路径和筛选（browse-path.ts）、主题存在本机（theme.ts）、provider 的状态（providers.ts，跟着 providers 事件更新）、模型选框的宽度和几列怎么分、列表、快捷键和换模型时推理强度等怎么跟着变（model-picker.ts）、对话栏的标题、消息和输入框共用的一列（chat-column.ts）、负责人的长消息算不算长和收起时切在哪（long-message.ts）、时间线的事件归并（thread-state.ts）和折叠（timeline-rows.ts）、对话栏顶上的标题（thread-switcher.ts）、事件流的连接和重连（console-socket.ts：`@dfs/ui/lib/event-socket` 加上查 `/api/session` 和对话不存在的 4404）、视图发来的消息（发消息、填输入框、给助手的上下文、打开视图、换到工作台里的地址）按归属转给视图所属的对话、发出后告诉这个对话的视图（view-bridge.ts），插件卡片的地址和高度（plugin-card.ts），给助手的上下文按对话、按交它的视图记着、随这个对话的下一条消息带上（view-context.ts），视图请求打开别的视图时开哪种窗口、在工作面板里开还是换页面、对话里的视图链接、视图 iframe 的地址带的工程和归属（view-open.ts，每个对话和整页按归属接请求的是 components/use-view-open.ts），交接卡片和发出去的消息（handoff.ts）、助手回复里指向本机文件的链接怎么认、在哪种窗口里开（file-links.ts，换成的工程路径按页面记在 located-files.ts）、等批准时输入框是拒绝还是插话（composer-mode.ts）、问题卡片的草稿和交上去的回答（question-draft.ts）、空对话的例句按项目取一次记着（thread-examples.ts）、小对话的消息列表怎么排、展开条写的头一句、"在完整对话里看"停在哪一条（mini-chat.ts）、助手建了东西时按对话、按一轮自动开哪些窗口，负责人动过标签后这一轮不再开（created-open.ts）、本地缓存面板的行和大小（local-cache.ts）、新建的几步和各步的状态（creation.ts）
 vite.config.ts         root 是 web/，打包输出到 dist/（`--mode release` 时到 dist-release/web/），按模式定义打包变量

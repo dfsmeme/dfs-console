@@ -112,6 +112,7 @@ export function PluginPage({ page, shown }: { page: KeptPage; shown: boolean }) 
         onBroken={(broken) => notePageBroken(pageKey, broken)}
         onPageActions={setActions}
         onViewParams={(params) => {
+          if (!params) return
           const view = viewParamsQuery(params)
           notePageParams(pageKey, view)
           if (shown) writeViewParams(view)
@@ -124,7 +125,6 @@ export function PluginPage({ page, shown }: { page: KeptPage; shown: boolean }) 
     (globals === null ? copy.opening : missingPlugin(localized(plugin?.name) ?? null).title)
   return (
     <ContentFrame
-      tall
       crumbs={projectName ? [{ label: name }, { label: projectName }] : [{ label: name }]}
       actions={running ? actions : []}
       shown={shown}

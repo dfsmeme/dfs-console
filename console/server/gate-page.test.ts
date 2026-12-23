@@ -119,7 +119,10 @@ describe('两种语言的页', () => {
     const pages = renderGatePages()
     expect(pages.en.locked).toContain('<html lang="en">')
     expect(pages.en.locked).toContain('Pairing required')
-    expect(pages.en.locked).not.toMatch(/[一-鿿]/)
+    for (const html of [pages.en.locked, pages.en.pair]) {
+      expect(html).toContain('"used":"Pairing link or code already used"')
+      expect(html).not.toMatch(/[一-鿿]/)
+    }
     expect(pages.zh.locked).toContain('<html lang="zh-CN">')
   })
 

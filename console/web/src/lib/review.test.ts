@@ -5,6 +5,7 @@ import { refreshProjectList } from './projects'
 import { planNotes, sortedNotes } from './review'
 import { type Note, remaining, reviewKey, reviewScope } from './review-store'
 import { newChoiceId } from './uploads/choice-store'
+import { pendingFilesForDraft } from './uploads/pending-files'
 import { ThreadSelection, threadSelection } from './uploads/thread-selection'
 
 const api = vi.hoisted(() => vi.fn())
@@ -117,7 +118,14 @@ it('文字不等异步清单，发送和旧窗口不能回写别的版本', asyn
   expect(reviewScope('p', null).readText().text).toBe('')
   expect(reviewScope('q', 'new').readText().text).toBe('')
   const sent = reviewScope('p', 'new')
+  const pendingFiles = pendingFilesForDraft(sent.key)
+  const key = newChoiceId('p')
+  pendingFiles.add('', [
+    { key, name: 'a.mp3', size: 1, sent: 0, status: 'waiting', error: null, batchId: null, resumable: false },
+  ])
   await sent.discard()
+  expect(pendingFiles.has(key)).toBe(false)
+  expect(threadSelection.selectionStatus('p', key)).toBe('removed')
   a.saveText(first)
   await a.change(() => [note('late')])
   expect(reviewScope('p', 'new').readText().text).toBe('')

@@ -202,7 +202,7 @@ class Draft {
       const given = record(item, copyOf(opsCopy).aMaterial)
       const id = this.givenMaterial(given, taken) ?? this.fresh('material', 'm', taken)
       taken.add(id)
-      return { ...only(given, ['what', 'ref', 'segment', 'doubt']), id }
+      return { ...only(given, ['what', 'ref', 'segment', 'doubt', 'make']), id }
     })
   }
 
@@ -307,7 +307,7 @@ const HANDLERS: Record<string, Handler> = {
       const doubt = has(op, 'doubt') ? String(op.doubt ?? '').trim() : same ? material.doubt : ''
       panel.materials[at] = parsed(
         StoryboardMaterial,
-        { ...material, ref, segment, doubt },
+        { ...material, ref, segment, doubt, make: ref ? undefined : material.make },
         copyOf(opsCopy).materialLabel(id),
       )
       found = true
@@ -326,7 +326,7 @@ const HANDLERS: Record<string, Handler> = {
           to.kind === 'asset'
             ? ({ kind: 'asset', assetId: to.assetId } as const)
             : ({ kind: 'file', path: to.path } as const)
-        return { ...material, ref }
+        return { ...material, ref, make: undefined }
       })
     }
   },

@@ -1,10 +1,10 @@
 import { STYLE_NAME_LIMIT, STYLE_SECTION_LIMIT } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { FailureText } from '@dfs/ui/components/failure-detail'
 import { Field } from '@dfs/ui/components/side'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@dfs/ui/components/ui/dialog'
 import { Input } from '@dfs/ui/components/ui/input'
-import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useHostModal } from '@dfs/ui/lib/host'
@@ -94,14 +94,14 @@ export function SaveStyleDialog({
           <Button variant="outline" onClick={close}>
             {copy.cancel}
           </Button>
-          <Button
-            disabled={saving || !draft?.name.trim() || !draft.look.trim()}
+          <BusyButton
+            loading={saving}
+            disabled={!draft?.name.trim() || !draft.look.trim()}
             onClick={() => void save()}
             data-testid="save-style-submit"
           >
-            {saving ? <Spinner className="size-4" /> : null}
             {copy.save}
-          </Button>
+          </BusyButton>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

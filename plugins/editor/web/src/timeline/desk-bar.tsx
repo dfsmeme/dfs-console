@@ -1,4 +1,4 @@
-import { sourceKey } from '@dfs/contracts'
+import { type CiteRef, sourceKey } from '@dfs/contracts'
 import { BoardBar } from '@dfs/ui/components/board-bar'
 import type { BoardAction } from '@dfs/ui/components/board-tools'
 import { toastManager } from '@dfs/ui/components/ui/toast'
@@ -41,39 +41,45 @@ export function DeskBar({ desk, returnable }: { desk: TimelineDesk; returnable: 
   )
   const face = focusFace(focus, facts)
 
-  const refer = useCallback(() => {
-    const now = focusOf(rows, { range: desk.range.get(), item, segmentKey, frame: store.get() })
-    const clip =
-      now.kind === 'clip' ? contextOf({ project, item: now.item, tracks, panels: spans, fps, pathOf }, assets) : null
-    const { title, text, source } = focusCard(now, facts, {
+  const refer = useCallback(
+    (cite?: CiteRef) => {
+      const now = focusOf(rows, { range: desk.range.get(), item, segmentKey, frame: store.get() })
+      const clip =
+        now.kind === 'clip' ? contextOf({ project, item: now.item, tracks, panels: spans, fps, pathOf }, assets) : null
+      const { title, text, source } = focusCard(now, facts, {
+        pathOf,
+        roots: [project.repoDir, project.remotionDir],
+        composition,
+        clip,
+      })
+      composeInHost({
+        title,
+        text,
+        handoff: groupHandoff(HANDOFF, [sourceKey(source)]),
+        ...(returnable ? { source } : {}),
+        ...(cite ? { cite } : {}),
+      }).catch((error: Error) =>
+        toastManager.add({ title: copy.referFailed, description: error.message, type: 'error' }),
+      )
+    },
+    [
+      rows,
+      desk.range,
+      item,
+      segmentKey,
+      store,
+      project,
+      tracks,
+      spans,
+      fps,
       pathOf,
-      roots: [project.repoDir, project.remotionDir],
+      assets,
+      facts,
       composition,
-      clip,
-    })
-    composeInHost({
-      title,
-      text,
-      handoff: groupHandoff(HANDOFF, [sourceKey(source)]),
-      ...(returnable ? { source } : {}),
-    }).catch((error: Error) => toastManager.add({ title: copy.referFailed, description: error.message, type: 'error' }))
-  }, [
-    rows,
-    desk.range,
-    item,
-    segmentKey,
-    store,
-    project,
-    tracks,
-    spans,
-    fps,
-    pathOf,
-    assets,
-    facts,
-    composition,
-    returnable,
-    copy,
-  ])
+      returnable,
+      copy,
+    ],
+  )
   const citable = embedded && ready
   useCitation(citable ? refer : null)
 
@@ -114,7 +120,7 @@ export function DeskBar({ desk, returnable }: { desk: TimelineDesk; returnable: 
         onOpen: () => desk.show({ from: focus.from, to: focus.to }),
       }}
       actions={actions}
-      onRefer={citable ? refer : null}
+      onRefer={citable ? () => refer() : null}
       compact
     />
   )

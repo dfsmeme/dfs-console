@@ -517,7 +517,7 @@ export function ProjectsPage() {
       <ContentPage title={tx.allProjects}>
         <ProjectDrop page onDrop={(dropped) => setAddProjectDialog({ open: true, view: 'new', dropped })}>
           {list && !empty ? (
-            <div className="mb-4 px-4">
+            <div className="px-4 pt-4 pb-3">
               <Input
                 type="search"
                 className="max-w-sm"

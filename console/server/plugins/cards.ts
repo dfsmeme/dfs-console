@@ -30,6 +30,7 @@ export function wireCards(
         worktree: thread.worktree?.dir ?? null,
       }
     },
+    generated: (projectId, hash) => conversations.store.generatedImage(projectId, hash),
     addCard: (threadId, plugin, card) => conversations.addCard(threadId, null, cardItemOf(plugin, card)),
   }
 }

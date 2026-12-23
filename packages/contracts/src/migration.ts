@@ -3,7 +3,7 @@ import { ambientLanguage } from './i18n.ts'
 
 export interface MigrationProgress {
   phase: 'backup' | 'migrate' | 'verify' | 'start' | 'failed'
-  database: 'console' | 'assets' | 'styles' | 'effects' | 'storyboard' | 'shotlist' | 'other'
+  database: 'console' | 'assets' | 'styles' | 'effects' | 'storyboard' | 'shotlist' | 'topics' | 'other'
   done: number
   total: number
 }

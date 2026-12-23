@@ -26,8 +26,12 @@ export const sourcesCopy = bilingual({
     unreadable: '暂时无法读取',
     previous: '原版本',
     archived: '已托管',
-    status: (n: number, added: number, missing: number, changed: number) =>
-      `跟踪 ${n} · 新增 ${added} · 缺失或不可读 ${missing} · 变化 ${changed}`,
+    trackedCount: (n: number) => `跟踪 ${n}`,
+    addedCount: (n: number) => `新增 ${n}`,
+    missingCount: (n: number) => `缺失或不可读 ${n}`,
+    changedCount: (n: number) => `变化 ${n}`,
+    attention: '来源需检查',
+    show: '查看来源',
     impact: (n: number, bytes: string, free: string) =>
       `共 ${n} 个素材，需复制 ${bytes}，可用空间 ${free}。校验成功后解除对应依赖，原文件不受影响`,
     stop: (n: number) =>
@@ -81,8 +85,12 @@ export const sourcesCopy = bilingual({
     unreadable: 'Unreadable',
     previous: 'Previous version',
     archived: 'Managed',
-    status: (n: number, added: number, missing: number, changed: number) =>
-      `Tracking ${n} · Added ${added} · Missing or unreadable ${missing} · Changed ${changed}`,
+    trackedCount: (n: number) => `Tracking ${n}`,
+    addedCount: (n: number) => `Added ${n}`,
+    missingCount: (n: number) => `Missing or unreadable ${n}`,
+    changedCount: (n: number) => `Changed ${n}`,
+    attention: 'Check source',
+    show: 'View source',
     impact: (n: number, bytes: string, free: string) =>
       `${n} ${n === 1 ? 'asset' : 'assets'}. Copy size: ${bytes}. Free space: ${free}. Only verified copies become independent. Originals are unaffected`,
     stop: (n: number) =>

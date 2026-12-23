@@ -7,16 +7,15 @@ export const rendersText = bilingual({
     k48: (out: unknown, v1: unknown, v2: unknown) => `成片：${out}${v1}${v2}`,
     k47: (durationText: unknown, v1: unknown) => `用了 ${durationText}${v1}`,
     k45: (RENDER_STATUS: unknown) =>
-      `把项目的工程渲成成片（Remotion 出一个合成，HyperFrames 出 index.html），放在 out/<成片名>.mp4，出完存进素材库、记进出片记录。出片要求不写时沿用上次。后台出、马上返回，用 ${RENDER_STATUS} 查进度；一个项目同时只出一片，用的是调用这一刻的工程。`,
-    k44: (DEFAULT_COMPOSITION: unknown) =>
-      `Remotion 工程的合成 id，不写是 ${DEFAULT_COMPOSITION}；HyperFrames 工程只出根合成，不用写`,
+      `把项目的视频工程渲成成片，放在 out/<成片名>.mp4，出完存进素材库、记进出片记录。出片要求不写时沿用上次。后台出、马上返回，用 ${RENDER_STATUS} 查进度；一个项目同时只出一片，用的是调用这一刻的工程。`,
+    k44: (DEFAULT_COMPOSITION: unknown) => `工程里有几个合成时才写：合成 id，不写是 ${DEFAULT_COMPOSITION}`,
     k43: '成片名（不带 .mp4，只用字母、数字、_、-、.），不写是 <短名>_r<下一轮>；不能和 out/ 里已有的重名',
     k42: '一句话：这一轮改了什么',
     k41: (ORIGINAL: unknown) =>
-      `分辨率：${ORIGINAL} 是合成的原样，别的是短边的像素（HyperFrames 只能出和合成同比例的 1080p、1440p、4k，放大只能整数倍）`,
-    k40: (DEFAULT: unknown) => `帧率：${DEFAULT} 是合成的帧率；只有 HyperFrames 能改，Remotion 工程写了也按合成的`,
+      `分辨率：${ORIGINAL} 是工程的原样，别的是短边的像素，比例不变；这个工程出不了的会报错并写明能选哪些`,
+    k40: (DEFAULT: unknown) => `帧率：${DEFAULT} 是工程的帧率；有的工程不能在出片时改，写了也按工程的`,
     k39: (DEFAULT: unknown) =>
-      `画质：${DEFAULT} 照引擎的默认（Remotion CRF 18，HyperFrames CRF 16），draft 草稿（CRF 28，快），standard 标准（CRF 18），high 高（CRF 15）`,
+      `画质：${DEFAULT} 照工程的默认，draft 草稿（CRF 28，快），standard 标准（CRF 18），high 高（CRF 15）`,
     k38: (OFF: unknown, LOUDNESS_MIN: unknown, LOUDNESS_MAX: unknown) =>
       `响度：${OFF} 不处理，或者要统一到的 LUFS（${LOUDNESS_MIN} 到 ${LOUDNESS_MAX}，比如 -14），出完用 ffmpeg 两遍 loudnorm 统一`,
     k37: (WAIT_LIMIT_SECONDS: unknown) =>
@@ -73,17 +72,17 @@ export const rendersText = bilingual({
     k48: (out: unknown, v1: unknown, v2: unknown) => `Render: ${out}${v1}${v2}`,
     k47: (durationText: unknown, v1: unknown) => `Took ${durationText}${v1}`,
     k45: (RENDER_STATUS: unknown) =>
-      `Render the project's engine into a finished video (Remotion renders one composition, HyperFrames renders index.html) at out/<render name>.mp4; when done it is saved to the asset library and logged in the render history. Settings you leave out keep last time's values. Runs in the background and returns right away; check progress with ${RENDER_STATUS}. A project renders one video at a time, using the engine as it is at the moment of the call.`,
+      `Render the project's video project into a finished video at out/<render name>.mp4; when done it is saved to the asset library and logged in the render history. Settings you leave out keep last time's values. Runs in the background and returns right away; check progress with ${RENDER_STATUS}. A project renders one video at a time, using the project as it is at the moment of the call.`,
     k44: (DEFAULT_COMPOSITION: unknown) =>
-      `Composition id of a Remotion engine, default ${DEFAULT_COMPOSITION}; HyperFrames engines only render the root composition, leave it out`,
+      `Only when the project has several compositions: the composition id, default ${DEFAULT_COMPOSITION}`,
     k43: 'Render name (without .mp4; only letters, digits, _, -, .), default <short name>_r<next round>; must not match a file already in out/',
     k42: 'One sentence: what this round changed',
     k41: (ORIGINAL: unknown) =>
-      `Resolution: ${ORIGINAL} keeps the composition's size, the others are short-side pixels (HyperFrames only renders 1080p, 1440p and 4k at the composition's aspect ratio, and only scales up by whole multiples)`,
+      `Resolution: ${ORIGINAL} keeps the project's size, the others are short-side pixels at the same aspect ratio; one this project can't render fails and lists the ones it can`,
     k40: (DEFAULT: unknown) =>
-      `Frame rate: ${DEFAULT} is the composition's frame rate; only HyperFrames can change it, Remotion engines always use the composition's`,
+      `Frame rate: ${DEFAULT} is the project's frame rate; some projects can't change it when rendering and always use their own`,
     k39: (DEFAULT: unknown) =>
-      `Quality: ${DEFAULT} follows the engine's default (Remotion CRF 18, HyperFrames CRF 16), draft (CRF 28, fast), standard (CRF 18), high (CRF 15)`,
+      `Quality: ${DEFAULT} follows the project's default, draft (CRF 28, fast), standard (CRF 18), high (CRF 15)`,
     k38: (OFF: unknown, LOUDNESS_MIN: unknown, LOUDNESS_MAX: unknown) =>
       `Loudness: ${OFF} leaves it alone, or a target LUFS (${LOUDNESS_MIN} to ${LOUDNESS_MAX}, e.g. -14) normalized after rendering with a two-pass ffmpeg loudnorm`,
     k37: (WAIT_LIMIT_SECONDS: unknown) =>

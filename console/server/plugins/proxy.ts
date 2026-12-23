@@ -13,7 +13,7 @@ import {
   TURN_ID_HEADER,
   TURN_THREAD_HEADER,
 } from '@dfs/contracts'
-import { forwardedProto, isSessionCookie, SESSION_COOKIE, withoutCookie } from '../cookies.ts'
+import { forwardedProto, isSessionCookie, withoutSessionCookies } from '../cookies.ts'
 import { proxyCopy } from '../copy/plugins/proxy.ts'
 import type { PluginTarget } from './host.ts'
 
@@ -88,7 +88,7 @@ export function forwardRequestHeaders(
     if (!upgrade && HOP_BY_HOP.includes(name)) continue
     headers[name] = value
   }
-  const cookie = withoutCookie(req.headers.cookie, SESSION_COOKIE)
+  const cookie = withoutSessionCookies(req.headers.cookie)
   if (cookie && !dropHeaders.includes('cookie')) headers.cookie = cookie
   else delete headers.cookie
   headers['x-forwarded-host'] = req.headers['x-forwarded-host'] ?? req.headers.host ?? ''

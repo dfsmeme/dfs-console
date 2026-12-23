@@ -1,4 +1,4 @@
-import { ENGINE_NAMES, ENGINES, type Engine, engineDirLabel } from '@dfs/contracts'
+import { ENGINE_NAMES, engineDirLabel, NEW_PROJECT_ENGINE } from '@dfs/contracts'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Dialog, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '@dfs/ui/components/ui/dialog'
@@ -12,19 +12,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FailureDetail } from '@/components/failure-detail'
 import { SegmentedChoice } from '@/components/segmented-choice'
 import type { HeaderAction } from '@/editor/header-actions'
-import { useEnginesState, useInstallStatus, useRendersEvent, useServerEvent } from '@/lib/api'
+import { useEnginesState, useInstallStatus, useRendersEvent } from '@/lib/api'
 import { type Failure, failureOf } from '@/lib/failure'
 import { useHostModal } from '@/lib/host'
 import type { EngineOption, EnginesState } from '../../../shared/api'
-import { REMOTION_ENGINE } from '../../../shared/edition'
 import { chooseEngineCopy } from '../copy/engines/choose-engine'
 import { chooseEngine, currentEngine, engineLabel, entryUrl, fetchEngineChoices } from './engines'
-
-const ENGINE_OPTIONS = ENGINES.filter((engine) => REMOTION_ENGINE || engine !== 'remotion').map((engine) => ({
-  value: engine,
-  label: ENGINE_NAMES[engine],
-  testId: `engine-${engine}`,
-}))
 
 export function useEngineChoice() {
   const copy = useCopy(chooseEngineCopy)
@@ -36,6 +29,7 @@ export function useEngineChoice() {
     ? {
         id: 'engine',
         kind: 'button',
+        place: 'menu',
         rank: 9,
         icon: <FolderSync />,
         label: ENGINE_NAMES[current.engine],
@@ -71,14 +65,10 @@ function ChooseEngine({ state, close }: { state: EnginesState; close: () => void
   const [selected, setSelected] = useState<EngineOption | null>(null)
   const [mode, setMode] = useState<'create' | 'existing'>('existing')
   const create = mode === 'create'
-  const [engine, setEngine] = useState<Engine>(
-    REMOTION_ENGINE && state.project?.engine === 'hyperframes' ? 'remotion' : 'hyperframes',
-  )
   const [name, setName] = useState('')
   const [path, setPath] = useState('')
   const [phase, setPhase] = useState<'loading' | 'ready' | 'checking' | 'writing'>('loading')
   const [error, setError] = useState<Failure | null>(null)
-  const [line, setLine] = useState('')
   const request = useRef<AbortController | null>(null)
   const installing = useInstallStatus()?.state === 'running'
   const blocked = useRendersEvent()?.active || installing
@@ -92,9 +82,6 @@ function ChooseEngine({ state, close }: { state: EnginesState; close: () => void
     close()
   }
   useHostModal(true, dismiss)
-  useServerEvent('engine-progress', (event) => {
-    if (saving) setLine(event.line)
-  })
   const load = useCallback(
     async (dir?: string) => {
       const controller = new AbortController()
@@ -127,13 +114,12 @@ function ChooseEngine({ state, close }: { state: EnginesState; close: () => void
     return () => request.current?.abort()
   }, [load])
   const save = async () => {
-    const target = create ? engine : selected?.looks
+    const target = create ? NEW_PROJECT_ENGINE : selected?.looks
     if (busy || blocked || !dir || !target || occupied) return
     const controller = new AbortController()
     request.current = controller
     setPhase('checking')
     setError(null)
-    setLine('')
     try {
       await chooseEngine(
         state.base,
@@ -183,35 +169,20 @@ function ChooseEngine({ state, close }: { state: EnginesState; close: () => void
             }}
           />
           {create ? (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>{copy.engine}</span>
-                <SegmentedChoice
-                  value={engine}
-                  label={copy.engine}
-                  options={ENGINE_OPTIONS}
-                  disabled={busy}
-                  onChange={(next) => {
-                    setEngine(next)
-                    setError(null)
-                  }}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="engine-name">{copy.folder}</Label>
-                <Input
-                  id="engine-name"
-                  disabled={busy}
-                  placeholder={`video-${engine}`}
-                  value={name}
-                  onChange={(event) => {
-                    setName(event.target.value)
-                    setError(null)
-                  }}
-                />
-                <p className="text-muted-foreground text-xs">{copy.newHint}</p>
-              </div>
-            </>
+            <div className="grid gap-2">
+              <Label htmlFor="engine-name">{copy.folder}</Label>
+              <Input
+                id="engine-name"
+                disabled={busy}
+                placeholder="video-2"
+                value={name}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setError(null)
+                }}
+              />
+              <p className="text-muted-foreground text-xs">{copy.newHint}</p>
+            </div>
           ) : (
             <>
               {existing.length ? (
@@ -278,9 +249,6 @@ function ChooseEngine({ state, close }: { state: EnginesState; close: () => void
                       ? copy.preparing
                       : copy.checking}
               </span>
-              {line ? (
-                <p className="mt-1 max-h-16 overflow-auto font-mono text-muted-foreground text-xs break-all">{line}</p>
-              ) : null}
             </div>
           ) : null}
           {error || occupied || blocked ? (

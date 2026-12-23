@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { renameSync } from 'node:fs'
-import { copyOf, STYLE_COVER_BYTES_LIMIT } from '@dfs/contracts'
+import { copyOf, listSeparator, localized, STYLE_COVER_BYTES_LIMIT, STYLE_SECTION_LIMIT } from '@dfs/contracts'
 import {
   CURATION_ENTRY_PATTERN,
   type CurationRecord,
@@ -12,6 +12,7 @@ import {
   type StyleDetail,
   type StyleResult,
 } from '../shared/api.ts'
+import { FIXED_SECTIONS, overlongSections } from '../shared/sections.ts'
 import { readHead } from './blobs.ts'
 import { importerCopy } from './copy/importer.ts'
 import { newEntryId } from './curation.ts'
@@ -26,7 +27,6 @@ import {
   type NewMaterial,
   type NewStyle,
   nameProblem,
-  sectionsProblem,
 } from './library.ts'
 import { materialExamples } from './material-examples.ts'
 import type { Media } from './media.ts'
@@ -41,6 +41,7 @@ import {
   parseUsage,
   readManifest,
   USAGE_BYTES_LIMIT,
+  usageNames,
 } from './package-format.ts'
 import { type PackageFile, type PackageRead, readPackage, readPackageFile } from './zip.ts'
 
@@ -75,6 +76,14 @@ function sourceLabel(source: Source) {
 function emptyError(source: Source, skipped: readonly Skipped[]) {
   const reasons = skipped.length ? copyOf(importerCopy).skipped(skipped.length) : ''
   return `${source.kind === 'zip' ? EMPTY_PACKAGE() : EMPTY_FOLDER()}${reasons}`
+}
+
+function overlongError(usage: string, sections: Record<string, string>) {
+  const copy = copyOf(importerCopy)
+  const names = usageNames(usage)
+  const nameOf = (id: string) => localized(FIXED_SECTIONS.find((section) => section.id === id)?.name ?? names[id] ?? id)
+  const long = overlongSections(sections).map(({ id, length }) => copy.sectionLength(nameOf(id), length))
+  return long.length ? copy.sectionsTooLong(long.join(listSeparator()), STYLE_SECTION_LIMIT) : null
 }
 
 function importedRecord(record: Manifest['curation']): CurationRecord {
@@ -216,8 +225,9 @@ export class Importer {
     const byPath = new Map(files.map((file) => [file.path, file]))
     const usageFile = byPath.get(manifest.usage)
     const usageBytes = usageFile && usageFile.size <= USAGE_BYTES_LIMIT ? blobs.read(usageFile.hash) : null
-    const sections = usageBytes ? parseUsage(decodeText(usageBytes).text) : {}
-    const problem = sectionsProblem(sections)
+    const usage = usageBytes ? decodeText(usageBytes).text : ''
+    const sections = parseUsage(usage)
+    const problem = overlongError(usage, sections)
     if (problem) return { ok: false, error: problem }
     const skipped: Skipped[] = []
     const used = new Set([MANIFEST_FILE, manifest.usage, PROPOSALS_FILE, CURATION_FILE])

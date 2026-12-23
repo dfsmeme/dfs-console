@@ -32,7 +32,7 @@ const editor = {
   version: '0.0.0',
   type: 'module',
   scripts: { dev: 'tsx watch server/main.ts' },
-  dependencies: { remotion: '4', '@remotion/player': '4', vite: '8', tsx: '4', shadcn: '4' },
+  dependencies: { remotion: '4', '@remotion/player': '4', vite: '8', tsx: '4' },
   devDependencies: { vitest: '5' },
 }
 

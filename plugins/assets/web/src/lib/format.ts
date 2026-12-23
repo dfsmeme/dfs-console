@@ -15,10 +15,6 @@ export function formatDay(time: number, now = Date.now()) {
   return formatDate(time).slice(5, 10)
 }
 
-export function formatSpeed(bytesPerSecond: number) {
-  return `${formatBytes(bytesPerSecond)}/s`
-}
-
 export function formatPercent(fraction: number) {
   return `${Math.floor(Math.max(0, Math.min(1, fraction)) * 100)}%`
 }

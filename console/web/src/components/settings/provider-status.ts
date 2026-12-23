@@ -41,6 +41,23 @@ export function providerSummary(provider: ProviderStatus | undefined): { headlin
   }
 }
 
+export function agentState(status: ProviderStatus | undefined, enabled: boolean) {
+  if (!enabled) return { key: 'disabled' as const, headline: copyOf(providerStatusCopy).disabled, detail: null }
+  const current = status?.enabled ? status : undefined
+  return { key: providerStatusKey(current), ...providerSummary(current) }
+}
+
+export function neverSignedIn(status: ProviderStatus | undefined) {
+  const auth = status?.codexAuth
+  return Boolean(
+    auth &&
+      status.problemAction === 'settings' &&
+      !status.codexLocal?.selected &&
+      !auth.accounts.length &&
+      !auth.apiKey,
+  )
+}
+
 export function providerVersionLabel(version: string | null | undefined) {
   if (!version) return null
   return /^\d/.test(version) ? `v${version}` : version

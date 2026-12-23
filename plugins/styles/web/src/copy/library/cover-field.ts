@@ -7,7 +7,7 @@ export const coverFieldCopy = bilingual({
     cover: '封面',
     change: '更换封面',
     upload: '上传封面',
-    remove: '移除',
+    remove: '移除封面',
   },
   en: {
     badType: 'The cover must be a PNG, JPEG or WebP image',
@@ -15,6 +15,6 @@ export const coverFieldCopy = bilingual({
     cover: 'Cover',
     change: 'Change cover',
     upload: 'Upload cover',
-    remove: 'Remove',
+    remove: 'Remove cover',
   },
 })

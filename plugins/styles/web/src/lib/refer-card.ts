@@ -1,7 +1,9 @@
 import {
   type CardPreview,
   type CitationSource,
+  COMPOSE_TITLE_LIMIT,
   copyOf,
+  lookSummary,
   pluginBase,
   refHandoffId,
   STYLES_API,
@@ -9,7 +11,6 @@ import {
   type StyleBrief,
 } from '@dfs/contracts'
 import type { EffectBrief } from '../../../shared/effects'
-import { lookSummary } from '../../../shared/sentence'
 import { referAgentText } from '../agent-text/lib/refer'
 import { referCopy } from '../copy/lib/refer'
 import { handOffCopy } from '../copy/library/hand-off'
@@ -42,7 +43,7 @@ export function styleCard(style: Pick<StyleBrief, 'id' | 'name' | 'look' | 'vers
   const say = copyOf(referAgentText)
   const look = lookSummary(style.look)
   return {
-    title: copyOf(handOffCopy).style(style.name),
+    title: copyOf(handOffCopy).style(style.name).slice(0, COMPOSE_TITLE_LIMIT),
     text: [
       say.styleIntro(style.name),
       say.styleId(style.id),

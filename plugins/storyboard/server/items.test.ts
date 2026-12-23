@@ -1,4 +1,4 @@
-import type { ItemCited, ItemsFound, ItemsRequest, ItemsResolved } from '@dfs/contracts'
+import { ItemCited, ItemsFound, type ItemsRequest, type ItemsResolved } from '@dfs/contracts'
 import { cleanTempDirs } from '@dfs/plugin-server/testing'
 import { afterEach, expect, it } from 'vitest'
 import { agent, HUB, STYLE_A, setup } from './testing.ts'
@@ -55,6 +55,18 @@ it('项目风格显示当前的名字，名字跟着风格库变；去掉后找�
   expect((await ask<ItemsResolved>({ action: 'resolve', refs })).items).toMatchObject([{ id: STYLE_A, name: '杂志' }])
   const { card } = await ask<ItemCited>({ action: 'cite', ref: { kind: 'style', id: STYLE_A } })
   expect(card).toMatchObject({ handoff: `style-${STYLE_A}`, title: '风格 · 杂志' })
+})
+
+it('名字特别长的风格：分镜和风格照样列出、能引用', async () => {
+  const { s, ask, find } = started()
+  s.host.addStyle(STYLE_A, '长'.repeat(400), '')
+  agent(s, [{ op: 'update_board', style: { styleIds: [STYLE_A] } }])
+  const { kinds, items } = ItemsFound.parse(await find())
+  expect(kinds.map((kind) => kind.total)).toEqual([1, s.service.board.panels.length])
+  expect(items.some((item) => item.id === STYLE_A)).toBe(true)
+  expect(ItemCited.parse(await ask({ action: 'cite', ref: { kind: 'style', id: STYLE_A } })).card?.text).toContain(
+    STYLE_A,
+  )
 })
 
 it('请求写错回 400', async () => {

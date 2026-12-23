@@ -11,9 +11,12 @@ import {
   utimesSync,
 } from 'node:fs'
 import path from 'node:path'
+import { setAmbientLanguage } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SourceMode } from '../shared/api.ts'
+import { sourceCopy } from '../shared/copy/sources.ts'
 import { Catalog } from './catalog.ts'
+import { importerCopy } from './copy/importer.ts'
 import { openDatabase } from './db.ts'
 import { DerivedFiles } from './derive.ts'
 import { Importer } from './importer.ts'
@@ -95,6 +98,18 @@ async function archive(id: string, mode: SourceMode) {
   const { plan } = await sources.plan(id, mode)
   return run({ action: 'confirm', id, mode, version: plan.version })
 }
+function rescan(id: string, dirty?: string) {
+  const source = sources.get(id)
+  if (!source) throw new Error()
+  const started = sources.importer.startWork(
+    source.root,
+    null,
+    'scan',
+    (job, signal) => sources.scan(source, job, signal, { dirty: dirty ? new Set([dirty]) : undefined }),
+    true,
+  )
+  expect(started.ok).toBe(true)
+}
 async function closeWithoutDirectoryIds() {
   sources.db.exec(
     'ALTER TABLE asset_locations DROP COLUMN root_identity; ALTER TABLE asset_locations DROP COLUMN directories',
@@ -125,6 +140,42 @@ describe('原位置来源', () => {
     expect(sources.library.list({ project: B }).total).toBe(3)
     expect(existsSync(sources.originals.gate.root)).toBe(false)
   }, 14000)
+  it('打开详情才探测原件，只推这一个的变化，详情的版本已包含它', async () => {
+    const tone = Buffer.alloc(44 + 16_000)
+    tone.write('RIFF', 0)
+    tone.writeUInt32LE(tone.length - 8, 4)
+    tone.write('WAVEfmt ', 8)
+    for (const [offset, value] of [
+      [16, 16],
+      [24, 8000],
+      [28, 16_000],
+      [40, 16_000],
+    ])
+      tone.writeUInt32LE(value, offset)
+    for (const [offset, value] of [
+      [20, 1],
+      [22, 1],
+      [32, 2],
+      [34, 16],
+    ])
+      tone.writeUInt16LE(value, offset)
+    tone.write('data', 36)
+    writeFile(path.join(root, 'A/配音.wav'), tone)
+    await link()
+    const { library } = sources
+    const voice = library.list({ kind: 'audio' }).records[0]
+    expect(voice.duration).toBeNull()
+    const events: unknown[] = []
+    library.onChange((revision, probed) => events.push([revision, probed && catalog.probe(probed)]))
+    const { version, asset } = await catalog.detailResponse(voice.id)
+    expect(asset?.duration).toBe(1)
+    expect(version?.revision).toBe(library.revision)
+    expect(events).toEqual([
+      [library.revision, expect.objectContaining({ id: voice.id, duration: 1, kind: 'audio', previousKind: 'audio' })],
+    ])
+    await catalog.detailResponse(voice.id)
+    expect(events).toHaveLength(1)
+  })
   it('正式使用先存独立副本，覆盖后保留旧项目和整理信息，确认接纳新内容后仅托管已用', async () => {
     const id = await link()
     const { library, originals } = sources
@@ -279,6 +330,93 @@ describe('原位置来源', () => {
     expect(sources.library.get(record.id)?.name).toBe('保留显示名')
     expect(sources.originals.require(record)).toBe(path.join(dir, '改名.png'))
     expect(sources.list()[0].missing).toBe(0)
+  })
+})
+
+describe('后台重扫和手动操作相遇', () => {
+  it('重扫没查到变化时不推进版本，正撞上的确认和检查等它结束后照常完成', async () => {
+    const id = await link()
+    rescan(id)
+    await sources.importer.whenIdle()
+    const { revision } = sources.library
+    rescan(id)
+    await sources.importer.whenIdle()
+    expect(sources.library.revision).toBe(revision)
+    rescan(id)
+    expect((await scan(id))?.state).toBe('done')
+    const { plan } = await sources.plan(id, 'all')
+    rescan(id, 'A')
+    expect((await run({ action: 'confirm', id, mode: 'all', version: plan.version }))?.archive?.saved).toBe(2)
+    expect(sources.list()).toHaveLength(0)
+  })
+  it.each(['all', 'remove'] as const)('重扫查到补拍或覆盖时，按旧预检确认仍被拒绝（%s）', async (mode) => {
+    const id = await link()
+    for (const [rel, data] of [
+      ['A/补拍.png', 'more'],
+      ['A/实拍.png', 'new'],
+    ]) {
+      const { plan } = await sources.plan(id, mode)
+      put(rel, data)
+      rescan(id, rel)
+      const confirm = { action: 'confirm', id, mode, version: plan.version }
+      expect(await sources.execute(confirm)).toEqual({ ok: false, error: sourceCopy.zh.stale })
+      expect(sources.list()[0].remaining).toBe(3)
+    }
+    expect(sources.list()[0].changed).toBe(1)
+  })
+  it('用户自己开始的任务没完时，确认写明在等哪个任务，不说来源已变化', async () => {
+    const id = await link()
+    const { plan } = await sources.plan(id, 'remove')
+    await sources.execute({ action: 'scan', id })
+    const confirm = { action: 'confirm', id, mode: 'remove', version: plan.version }
+    expect(await sources.execute(confirm)).toEqual({ ok: false, error: importerCopy.zh.importRunning })
+    await sources.importer.whenIdle()
+    expect(await sources.execute(confirm)).toEqual({ ok: true })
+  })
+})
+
+describe('来源的警告和移除的提示', () => {
+  it('别处的变动不清掉还读不到的文件，恢复后才清，换语言时跟着换', async () => {
+    const id = await link()
+    const locked = put('A/镜头/锁住.png')
+    chmodSync(locked, 0)
+    await scan(id)
+    const warning = () => sources.list()[0].warning
+    expect(warning()).toBe(`${sourceCopy.zh.unavailable} A/镜头/锁住.png`)
+    put('A/补拍.png')
+    rescan(id, 'A/补拍.png')
+    await sources.importer.whenIdle()
+    expect(warning()).toBe(`${sourceCopy.zh.unavailable} A/镜头/锁住.png`)
+    setAmbientLanguage('en')
+    try {
+      expect(warning()).toBe(`${sourceCopy.en.unavailable} A/镜头/锁住.png`)
+    } finally {
+      setAmbientLanguage('zh')
+    }
+    chmodSync(locked, 0o644)
+    rescan(id, 'A/镜头/锁住.png')
+    await sources.importer.whenIdle()
+    expect(warning()).toBeNull()
+  })
+  it('旧库里已写成文字的警告照原样显示', async () => {
+    const id = await link()
+    sources.db.prepare('UPDATE linked_sources SET warning=? WHERE id=?').run('旧的提示', id)
+    expect(sources.list()[0].warning).toBe('旧的提示')
+  })
+  it('原件读不到和仍在使用分开写，两样都有时都写', async () => {
+    const id = await link()
+    const [record, other] = sources.library.all()
+    rmSync(sources.originals.require(record))
+    const blocked = async () => {
+      const { plan } = await sources.plan(id, 'remove')
+      const reply = await sources.execute({ action: 'confirm', id, mode: 'remove', version: plan.version })
+      return [plan.protected, plan.unreadable, reply.ok ? null : reply.error]
+    }
+    expect(await blocked()).toEqual([1, 1, sourceCopy.zh.unreadable(1)])
+    sources.db
+      .prepare('INSERT INTO asset_refs(project_id,asset_id,path,registered_at) VALUES(?,?,?,1)')
+      .run(A, other.id, 'x')
+    expect(await blocked()).toEqual([2, 1, `${sourceCopy.zh.blocked} ${sourceCopy.zh.unreadable(1)}`])
   })
 })
 

@@ -29,6 +29,12 @@ export const pluginFormats = {
     table: 'shot_lists',
     fields: 'project_id, revision, doc, updated_at',
   },
+  topics: {
+    name: 'data/topics/topics.db',
+    version: 1,
+    table: 'topics',
+    fields: 'project_id, revision, title, brief, kind, selected, created_at, updated_at',
+  },
 } as const
 export type PluginDatabase = keyof typeof pluginFormats
 export const pluginDatabases = Object.keys(pluginFormats) as PluginDatabase[]
@@ -40,6 +46,7 @@ const baseTables: Record<PluginDatabase, string[]> = {
   effects: ['effect_versions', 'effect_drafts'],
   storyboard: ['panel_versions', 'panel_turns'],
   shotlist: ['shot_versions', 'motion_versions', 'shot_turns'],
+  topics: ['leads', 'lead_seen', 'sources', 'runs', 'outlines', 'materials', 'jobs', 'note_folders'],
 }
 const currentTables: Record<PluginDatabase, string[]> = {
   assets: [
@@ -64,6 +71,7 @@ const currentTables: Record<PluginDatabase, string[]> = {
     'asset_names',
   ],
   shotlist: ['shot_seen', 'storyboard_briefs', 'asset_names'],
+  topics: [],
 }
 
 export function inspectFormat(db: DatabaseSync, id: PluginDatabase) {
@@ -119,6 +127,7 @@ export function inspectFormat(db: DatabaseSync, id: PluginDatabase) {
   }
   const pending =
     from < version ||
+    (id === 'storyboard' && !tables.has('visual_jobs')) ||
     (id === 'assets' &&
       ([
         'asset_renders',

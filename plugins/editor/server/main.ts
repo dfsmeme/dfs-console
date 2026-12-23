@@ -11,6 +11,8 @@ import {
   ENGINES,
   type EngineProject,
   envLanguage,
+  HostEvent,
+  LANGUAGE_CHANGED_EVENT,
   noEngineName,
   PLUGIN_DEVICE_HEADER,
   PLUGIN_HOST_URL_ENV,
@@ -38,7 +40,7 @@ import { z } from 'zod'
 import { type InstallStatus, PLUGIN_API_VERSION } from '../shared/api.ts'
 import { NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
 import { SERVICE_WORKER_PATH } from '../shared/local-cache.ts'
-import { AgentFrames, type Discovered } from './agent-frames.ts'
+import { AgentFrames, type Discovered, type Worktree } from './agent-frames.ts'
 import { assetPlaceOf, assetPlaces, assetTargetOf, repoDevice } from './asset-places.ts'
 import { assetRoutes, type ProjectAssetsApi } from './asset-routes.ts'
 import { HyperframesSession } from './checks/hyperframes-session.ts'
@@ -57,23 +59,29 @@ import { ClimbViews } from './climb/view.ts'
 import { libraryPreview } from './compression/video-previews.ts'
 import { enginesCopy } from './copy/engines.ts'
 import { mainCopy } from './copy/main.ts'
+import { EditService, storyboardSource } from './edit/service.ts'
 import { EffectSites, effectEntrySlug } from './effect-sites.ts'
 import { effectRoutes } from './effects.ts'
 import { entryLocation, routeOf } from './engine-routes.ts'
-import { enginePath, ProjectEngineFile } from './engines.ts'
+import { ENGINE_PREFIXES, enginePath, ProjectEngineFile } from './engines.ts'
 import { restoreFrameDependencies } from './frame-dependencies.ts'
+import { serveSandbox } from './frame-site.ts'
 import { IDLE_CLOSE_MS } from './frames/grabber.ts'
 import { HostClient } from './host-client.ts'
-import { serveSandbox } from './hyperframes.ts'
 import { installsRunning } from './install.ts'
+import { JianyingExports } from './jianying/manager.ts'
 import { createMcpHandler } from './mcp.ts'
 import { storyboardPanels } from './panels.ts'
 import { PLUGIN } from './plugin.ts'
 import { cacheDirFor, dataDirFor } from './project.ts'
 import { hostLibrary, ProjectAssets } from './project-assets.ts'
 import { type EditorDeleteSource, editorProjectDelete, recordEngineDirs, recordedEngineDirs } from './project-delete.ts'
+import { readAgentImage } from './publishing/cover-image.ts'
+import { filmFrames, readTopicBrief, spokenLines } from './publishing/evidence.ts'
+import { PublishingStore } from './publishing/store.ts'
+import type { PublishingTools } from './publishing/tools.ts'
 import type { RemotionInstance, ServerContext } from './remotion-instance.ts'
-import { hyperframesRoot } from './renders/engine.ts'
+import { hyperframesRoot, webRoot } from './renders/engine.ts'
 import { hostRenderLibrary, projectIdReader, renderCompositions, selfKeepAlive } from './renders/host.ts'
 import { RenderManager } from './renders/manager.ts'
 import { type RendersApi, renderRoutes } from './renders/routes.ts'
@@ -81,6 +89,7 @@ import type { RenderTools } from './renders/tools.ts'
 import { SANDBOX_PATH, SandboxPasses } from './sandbox.ts'
 import { EditorSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { openUi, type UiInstance } from './ui-instance.ts'
+import { WebSession } from './web/session.ts'
 
 const writes = new WriteGuard({ name: 'editor', api: PLUGIN_API_VERSION })
 
@@ -156,14 +165,20 @@ work.add(() => [
 
 const NO_COMPOSITIONS = (): string => copyOf(mainCopy).listNeedConsole
 
+const publishing = new PublishingStore({
+  renders: renderManager,
+  onChange: (renderId) => publishAll({ type: 'publishing', renderId, at: Date.now() }),
+})
+
 const rendersApi: RendersApi = {
   manager: renderManager,
+  publishing,
   compositions: async (kind, dir) => {
     const project = engine.project
     if (!project || project.engine !== kind || project.dir !== dir)
       return { ok: false, error: copyOf(mainCopy).notProject(dir), compositions: [] }
-    if (kind === 'hyperframes') {
-      const root = hyperframesRoot(path.join(repoDir, dir))
+    if (kind !== 'remotion') {
+      const root = kind === 'web' ? webRoot(path.join(repoDir, dir)) : hyperframesRoot(path.join(repoDir, dir))
       return root
         ? { ok: true, compositions: [root] }
         : { ok: false, error: copyOf(mainCopy).rootSizeFailed, compositions: [] }
@@ -177,6 +192,7 @@ const rendersApi: RendersApi = {
 const renderTools: RenderTools = {
   state: async () => {
     await renderManager.load()
+    if (!renderManager.rendering) await renderManager.recheck()
     return renderManager.state()
   },
   start: (request, by, options) => renderManager.start(request, by, options),
@@ -226,9 +242,7 @@ async function changeEngine(req: IncomingMessage, res: ServerResponse, inner: st
       }
       const change = EngineChange.safeParse(body)
       if (!change.success) return sendJson(res, 400, { error: copyOf(enginesCopy).stale })
-      const prepared = await engine.prepare(change.data, owner, cannotSwitch, controller.signal, (line) =>
-        publishAll({ type: 'engine-progress', line }),
-      )
+      const prepared = await engine.prepare(change.data, owner, cannotSwitch, controller.signal)
       return sendJson(res, 200, prepared)
     }
     const parsed = z.object({ id: z.string(), composition: z.string().optional() }).safeParse(body)
@@ -296,8 +310,35 @@ const deleteSource: EditorDeleteSource = {
   ],
   dataDirFor: (key) => dataDirFor(key),
   cacheDirFor: (key) => cacheDirFor(key),
-  rendering: () => renderManager.state().active?.name ?? null,
+  rendering: () => renderManager.state().active?.name ?? jianying.active?.name ?? null,
 }
+
+const edit = new EditService({
+  repoDir,
+  project: () => engine.project,
+  worktree: (threadId) => worktreeOf(threadId),
+  addAsset: (request, { threadId, writes }) =>
+    projectAssets.add(request, { wait: true, threadId, ...(writes ? { writes } : {}) }),
+  board: storyboardSource(hostClient, projectIdReader(repoDir)),
+})
+
+const projectTitle = async () => {
+  const id = hostClient ? await projectIdReader(repoDir)() : null
+  const found = id
+    ? await hostClient?.projects().then(
+        (projects) => projects.find((project) => project.id === id),
+        () => null,
+      )
+    : null
+  return found?.title || found?.name || path.basename(repoDir)
+}
+
+const jianying = new JianyingExports({
+  edit,
+  workDir: path.join(cacheDirFor(repoDir), 'jianying'),
+  title: () => projectTitle(),
+  log: (line) => console.error(line),
+})
 
 const climbViews = new ClimbViews({
   host: hostClient,
@@ -324,6 +365,8 @@ const context: ServerContext = {
   assets: assetsApi,
   findPreview: hostClient ? libraryPreview(hostClient, repoDir, projectAssets.hashes) : undefined,
   climbs: climbViews,
+  edit,
+  jianying,
   log: (line) => console.log(line),
 }
 
@@ -340,7 +383,7 @@ function realDirOf(dir: string) {
   }
 }
 
-const findHyperframes = (slug: string) => engine.find('hyperframes', slug)
+const findFramed = (slug: string) => engine.find(ENGINE_PREFIXES.web, slug)
 
 async function remotionInstance(project: EngineProject): Promise<RemotionInstance> {
   const slug = enginePath(project)
@@ -374,7 +417,7 @@ function uiInstance() {
     base: `${base}h/`,
     pluginBase: base as string,
     passes,
-    find: findHyperframes,
+    find: findFramed,
     install: () => frameInstall,
     effects: effectSites,
   }).then((opened) => {
@@ -423,12 +466,10 @@ async function checkSession(request: CheckJobRequest, tempDir: string) {
   const { project } = engine
   if (!project || project.engine !== request.engine || project.dir !== request.dir)
     return copyOf(mainCopy).notProject(request.dir)
+  const engineDir = path.join(request.root ?? repoDir, project.dir)
+  if (project.engine === 'web') return new WebSession(engineDir, tempDir, copyOf(mainCopy).pageOf(project.dir))
   if (project.engine === 'hyperframes')
-    return new HyperframesSession(
-      path.join(request.root ?? repoDir, project.dir),
-      tempDir,
-      copyOf(mainCopy).rootOf(project.dir),
-    )
+    return new HyperframesSession(engineDir, tempDir, copyOf(mainCopy).rootOf(project.dir))
   if (request.root) {
     const variant = variants.open(request.root, project)
     if (typeof variant === 'string') return variant
@@ -509,17 +550,19 @@ function releaseLater(root: string) {
   worktreeReleases.set(root, timer)
 }
 
+const worktreeOf = async (threadId: string): Promise<Worktree> => {
+  if (!hostClient) return { ok: true, dir: null }
+  try {
+    return { ok: true, dir: (await hostClient.thread(threadId)).worktree }
+  } catch (error) {
+    return { ok: false, error: copyOf(mainCopy).cwdFailed((error as Error).message) }
+  }
+}
+
 const agentFrames = new AgentFrames({
   repoDir,
   project: () => engine.project,
-  worktree: async (threadId) => {
-    if (!hostClient) return { ok: true, dir: null }
-    try {
-      return { ok: true, dir: (await hostClient.thread(threadId)).worktree }
-    } catch (error) {
-      return { ok: false, error: copyOf(mainCopy).cwdFailed((error as Error).message) }
-    }
-  },
+  worktree: worktreeOf,
   remotion: async (root, project) => {
     if (root) {
       const variant = variants.open(root, project)
@@ -539,6 +582,23 @@ const checkTools: CheckTools = {
   project: () => engine.project,
 }
 
+const publishingTools: PublishingTools = {
+  store: publishing,
+  image: (file, threadId) =>
+    readAgentImage(repoDir, file, async (hash) =>
+      hostClient && threadId ? hostClient.generatedImage(threadId, hash) : false,
+    ),
+  evidence: async (record) => {
+    const dir = renderManager.publishingDir(record.id)
+    const [topic, lines, frames] = await Promise.all([
+      projectIdReader(repoDir)().then((id) => readTopicBrief(hostClient, id)),
+      spokenLines(context.panels),
+      dir ? filmFrames(renderManager.outPath(record.id), record, dir) : [],
+    ])
+    return { topic, lines, frames }
+  },
+}
+
 const handleMcp =
   auth.mode === 'hosted'
     ? getRequestListener(
@@ -550,6 +610,9 @@ const handleMcp =
           },
           renders: renderTools,
           checks: checkTools,
+          edit,
+          publishing: publishingTools,
+          jianying,
           assets: {
             add: (request, threadId, writes) => projectAssets.add(request, { wait: true, threadId, writes }),
             places: () => (engine.project ? [assetPlaceOf(repoDir, engine.project)] : []),
@@ -597,6 +660,13 @@ async function handleRootApi(req: IncomingMessage, res: ServerResponse, inner: s
   const { pathname } = splitUrl(inner)
   if (pathname === '/api/health') return sendJson(res, 200, { ok: true, name: 'editor' })
   if (pathname === WORK_PATH) return sendJson(res, 200, { kinds: work.kinds() })
+  if (pathname === '/api/host-events') {
+    if (req.method !== 'POST') return sendJson(res, 405, { error: copyOf(mainCopy).usePost })
+    const event = HostEvent.safeParse(await readJson(req))
+    if (!event.success) return sendJson(res, 400, { error: 'bad event' })
+    if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
+    return sendJson(res, 200, { ok: true })
+  }
   if (pathname === '/api/engines') return sendJson(res, 200, engine.state())
   if (pathname === `/${PROJECT_ENGINE_PATH}`) return changeEngine(req, res, inner)
   if (pathname === '/api/settings') {
@@ -648,7 +718,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, inner: string) 
   const route = routeOf(inner)
   if (route.kind === 'remotion') {
     engine.refresh()
-    const project = engine.find('remotion', route.slug)
+    const project = engine.find(ENGINE_PREFIXES.remotion, route.slug)
     if (!project) return pageGone(req, res, inner)
     return (await remotionInstance(project)).handle(req, res, route.inner)
   }
@@ -656,7 +726,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, inner: string) 
     const page = splitUrl(inner).pathname === `${route.prefix}${route.slug}/`
     if (page && wantsPage(req)) {
       engine.refresh()
-      if (route.slug && engine.find('hyperframes', route.slug)) void projectAssets.refresh({ force: true })
+      if (route.slug && findFramed(route.slug)) void projectAssets.refresh({ force: true })
     }
     return (await uiInstance()).handle(req, res, route.inner)
   }
@@ -697,7 +767,7 @@ const httpServer = createServer((req, res) => {
       base,
       repoDir,
       passes,
-      find: findHyperframes,
+      find: findFramed,
       media: frameMediaOf,
       variant: (slug) => climbViews.variant(slug) ?? effectSites.site(slug),
     }).catch(fail)
@@ -722,7 +792,7 @@ const httpServer = createServer((req, res) => {
 async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
   const route = routeOf(stripBase(req.url ?? '/', base as string) ?? '')
   if (route.kind === 'remotion') {
-    const project = engine.find('remotion', route.slug)
+    const project = engine.find(ENGINE_PREFIXES.remotion, route.slug)
     if (project) return (await remotionInstance(project)).upgrade(req, socket, head)
   }
   if (route.kind === 'ui') return (await uiInstance()).upgrade(req, socket, head)
@@ -763,6 +833,7 @@ async function shutdown() {
   stopping = true
   engine.close()
   renderManager.close()
+  await jianying.close()
   checkManager.close()
   await variants.close()
   await projectAssets.close()

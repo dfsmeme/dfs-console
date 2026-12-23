@@ -46,7 +46,13 @@ import { LogTail } from './log-tail.ts'
 import { freeBytes, lastFrameThumbnail, probeRender } from './media.ts'
 import { checkName, defaultNameOf, nextRoundOf, outDirOf, outFileOf, roundsInOutDir } from './names.ts'
 import { isAlive, killTree, type RenderSpawn, type SpawnedRender, spawnRender } from './process.ts'
-import { LEGACY_FINGERPRINT_MARK, readRevision, sameAsRecorded, UNKNOWN_REVISION } from './revision.ts'
+import {
+  HYPERFRAMES_GENERATED,
+  LEGACY_FINGERPRINT_MARK,
+  readRevision,
+  sameAsRecorded,
+  UNKNOWN_REVISION,
+} from './revision.ts'
 import { makeSnapshot, removeWork } from './snapshot.ts'
 
 export interface RenderLibrary {
@@ -227,6 +233,11 @@ export class RenderManager {
   outPath(id: string) {
     const record = this.#records.find((entry) => entry.id === id && entry.result === 'done')
     return record && this.#current() ? (this.#output(record)?.file ?? null) : null
+  }
+
+  publishingDir(id: string) {
+    const record = this.#records.find((entry) => entry.id === id && entry.result === 'done')
+    return record && this.#current() ? path.join(this.#dir, 'publishing', id) : null
   }
 
   #output(record: StoredRecord) {
@@ -540,7 +551,7 @@ export class RenderManager {
     if (!this.#current()) return copyOf(renderManagerCopy).projectChanged
     const project = this.#options.engine()
     if (!project) return copyOf(renderManagerCopy).noProject(noEngineName())
-    if (remote && project.engine !== 'hyperframes') return copyOf(renderEngineCopy).remoteRemotion
+    if (remote && project.engine === 'remotion') return copyOf(renderEngineCopy).remoteRemotion
     if (project.engine !== request.engine || project.dir !== request.dir)
       return copyOf(renderManagerCopy).wrongProject(
         project.dir,
@@ -735,9 +746,13 @@ export class RenderManager {
     const ignored = publicDir
       ? { dir: publicDir, skip: [] }
       : { dir: engineDir, skip: ['node_modules', RENDER_OUT_DIR, 'renders'] }
-    return readRevision(this.#options.repoDir, engineDir, ignored, this.#revisionOutputs(project, recorded)).catch(
-      () => UNKNOWN_REVISION,
-    )
+    return readRevision(
+      this.#options.repoDir,
+      engineDir,
+      ignored,
+      this.#revisionOutputs(project, recorded),
+      project.engine === 'hyperframes' ? HYPERFRAMES_GENERATED : null,
+    ).catch(() => UNKNOWN_REVISION)
   }
 
   #owns(active: ActiveFile) {
@@ -1000,15 +1015,18 @@ export class RenderManager {
     })()
   }
 
+  async recheck() {
+    const before = this.#changed
+    const targetsChanged = this.#refreshTargets()
+    await this.#checkChanged()
+    if (this.#changed !== before || targetsChanged) this.#publish(true)
+  }
+
   noteSourceChange() {
     if (this.#sourceTimer) clearTimeout(this.#sourceTimer)
     this.#sourceTimer = setTimeout(() => {
       this.#sourceTimer = null
-      const before = this.#changed
-      const targetsChanged = this.#refreshTargets()
-      void this.#checkChanged().then(() => {
-        if (this.#changed !== before || targetsChanged) this.#publish(true)
-      })
+      void this.recheck()
     }, this.#options.sourceDebounceMs ?? SOURCE_DEBOUNCE_MS)
   }
 

@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import {
   clipProjectDeleteText,
   copyOf,
   type ProjectDeleteFailure,
+  type ProjectDeleteLine,
   type ProjectDeleteReport,
   type ProjectDeleteRequest,
   projectDeleteErrorReason,
@@ -12,6 +13,7 @@ import {
 import { renderDeletion } from '@dfs/plugin-server/render-files'
 import { writeAtomically } from './atomic-write.ts'
 import { projectDeleteCopy } from './copy/project-delete.ts'
+import { DATA_FILE } from './publishing/store.ts'
 import { engineKey } from './repo.ts'
 
 export const ENGINE_DIRS_FILE = 'engine-dirs.json'
@@ -81,6 +83,54 @@ async function removeAll(dirs: readonly string[], text: string, failures: Projec
   }
 }
 
+function deletion(source: EditorDeleteSource, projectId: string) {
+  const { data, cache } = editorDataDirs(source)
+  const record = source.dataDirFor(source.repoDir)
+  const recordCache = source.cacheDirFor(source.repoDir)
+  const suffix = `-${projectId}`
+  if (renderDeletion(record + suffix, projectId) === 'all') {
+    data.push(record + suffix)
+    cache.push(recordCache + suffix)
+  }
+  const root = renderDeletion(record, projectId)
+  return {
+    record,
+    root,
+    data: data.filter((dir) => dir !== record),
+    cache: cache.filter((dir) => root !== 'keep' || dir !== recordCache),
+  }
+}
+
+const publishingOf = (dataDir: string) => path.join(dataDir, 'renders', 'publishing')
+const recordPublishing = (record: string, logs: readonly string[]) =>
+  logs.map((name) => path.join(publishingOf(record), path.basename(name, '.log')))
+
+async function countPublishing(dir: string) {
+  try {
+    const { covers, ideas, activities } = JSON.parse(await readFile(path.join(dir, DATA_FILE), 'utf8'))
+    return [covers.length, ideas.length, activities.length].map(Number)
+  } catch {
+    const files = await readdir(dir).catch(() => [])
+    return [files.filter((name) => /^cov_.*\.png$/.test(name)).length, 0, 0]
+  }
+}
+
+async function publishingLines({ record, root, data }: ReturnType<typeof deletion>): Promise<ProjectDeleteLine[]> {
+  const whole = root === 'all' ? [record, ...data] : data
+  const dirs = typeof root === 'object' ? recordPublishing(record, root.logs) : []
+  for (const parent of whole.map(publishingOf)) {
+    const names = await readdir(parent).catch(() => [])
+    dirs.push(...names.map((name) => path.join(parent, name)))
+  }
+  const total = [0, 0, 0]
+  for (const counts of await Promise.all(dirs.map(countPublishing))) {
+    for (const [at, count] of counts.entries()) total[at] = (total[at] ?? 0) + count
+  }
+  const [covers = 0, ideas = 0, activities = 0] = total
+  const text = copyOf(projectDeleteCopy).publishing(covers, ideas, activities)
+  return text ? [{ text, items: [] }] : []
+}
+
 export async function editorProjectDelete(
   source: EditorDeleteSource,
   request: ProjectDeleteRequest,
@@ -89,28 +139,14 @@ export async function editorProjectDelete(
   if ((await source.projectId()) !== request.projectId) return { ...empty, blocked: OTHER_PROJECT() }
   const rendering = source.rendering()
   const blocked = rendering ? clipProjectDeleteText(copyOf(projectDeleteCopy).rendering(rendering)) : null
-  if (request.action === 'check' || blocked) return { ...empty, blocked }
-  const dirs = editorDataDirs(source)
-  const record = source.dataDirFor(source.repoDir)
-  const cache = source.cacheDirFor(source.repoDir)
-  const suffix = `-${request.projectId}`
-  if (renderDeletion(record + suffix, request.projectId) === 'all') {
-    dirs.data.push(record + suffix)
-    dirs.cache.push(cache + suffix)
-  }
-  const root = renderDeletion(record, request.projectId)
+  const plan = deletion(source, request.projectId)
+  if (request.action === 'check') return { ...empty, blocked, deletes: await publishingLines(plan) }
+  if (blocked) return { ...empty, blocked }
+  const { record, root } = plan
   const failures: ProjectDeleteFailure[] = []
-  await removeAll(
-    dirs.cache.filter((dir) => root !== 'keep' || dir !== cache),
-    copyOf(projectDeleteCopy).cacheFailed,
-    failures,
-  )
+  await removeAll(plan.cache, copyOf(projectDeleteCopy).cacheFailed, failures)
   const text = copyOf(projectDeleteCopy).recordsFailed
-  await removeAll(
-    dirs.data.filter((dir) => dir !== record),
-    text,
-    failures,
-  )
+  await removeAll(plan.data, text, failures)
   if (root === 'all' && !failures.length) await removeAll([record], text, failures)
   if (typeof root === 'object' && !failures.length) {
     const dir = path.join(record, 'renders')
@@ -118,6 +154,7 @@ export async function editorProjectDelete(
     for (const file of [...logs, path.join(dir, 'settings.json')]) {
       await clean(file, text, failures, () => rm(file, { force: true }))
     }
+    await removeAll(recordPublishing(record, root.logs), text, failures)
     if (!failures.length) {
       const file = path.join(dir, 'records.json')
       await clean(file, text, failures, () =>

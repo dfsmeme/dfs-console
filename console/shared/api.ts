@@ -71,7 +71,9 @@ export interface SessionInfo {
   host: { name: string; version?: string }
 }
 
-export type PairResponse = { ok: true; device: { id: string; name: string } } | { ok: false; error: string }
+export type PairResponse =
+  | { ok: true; device: { id: string; name: string } }
+  | { ok: false; reason: 'unknown' | 'used' | 'expired'; error: string }
 
 export type AddProjectResponse = { ok: true; id: string; name: string; existed: boolean } | { ok: false; error: string }
 
@@ -127,14 +129,12 @@ export interface NewProjectInfo {
   dir: string
   problem: string | null
   problemInSettings: boolean
-  lastEngine: Engine | null
 }
 
 export interface CreateProjectBody {
   dir?: string
   slug: string
   title?: string
-  engine: Engine
 }
 
 export interface RetryCreationBody {
@@ -144,13 +144,11 @@ export interface RetryCreationBody {
   recover?: boolean
 }
 
-export type CreationStep = 'files' | 'git' | 'engine' | 'gsap' | 'commit'
+export type CreationStep = 'files' | 'git' | 'commit'
 
 export interface CreationProgress {
   name: string
-  engine: Engine
   step: CreationStep
-  line: string | null
 }
 
 export type CreateProjectResponse =
@@ -165,7 +163,7 @@ export type CreateProjectResponse =
       step: CreationStep | null
     }
 
-export type OnboardingItemId = 'git' | 'node' | 'npm' | 'ffmpeg' | 'assistant' | 'tailscale'
+export type OnboardingItemId = 'git' | 'node' | 'npm' | 'ffmpeg' | 'browser' | 'assistant' | 'tailscale'
 
 export interface OnboardingLink {
   label: LocalizedText
@@ -487,6 +485,7 @@ export interface SettingInfo {
   input: SettingInputInfo
   path: boolean
   pick: 'projects' | 'config' | null
+  secret?: boolean
   defaultValue: SettingJson
   applies: SettingApplies
   env: string | null
@@ -494,6 +493,8 @@ export interface SettingInfo {
   source: SettingSource
   note: SettingNote | null
   pendingRestarts: number
+  revisions?: string[]
+  savedBy?: (string | null)[]
 }
 
 export const UPDATES_SECTION = 'updates'
@@ -543,7 +544,7 @@ export interface SettingsSnapshot {
   settings: SettingInfo[]
 }
 
-export type SettingResponse = { ok: true; setting: SettingInfo } | { ok: false; error: string }
+export type SettingResponse = { ok: true; setting: SettingInfo } | { ok: false; error: string; setting?: SettingInfo }
 
 export interface SettingRestartResponse {
   restarted: number

@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     maxWorkers,
     globalSetup: ['../scripts/test-tmpdir.ts'],
+    setupFiles: ['./scripts/test-setup.ts'],
     include: ['server/**/*.test.ts', 'web/src/**/*.test.ts', 'scripts/**/*.test.ts'],
     css: { include: [/index\.css/] },
   },

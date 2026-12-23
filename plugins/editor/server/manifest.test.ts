@@ -61,8 +61,9 @@ describe('清单', () => {
       expect(extensions).toContain(extension)
   })
 
-  it('给助手的几段都挂在「在剪辑里改」这一步上；爬坡的细则是 skill『样片爬坡』', () => {
-    expect(new Set(manifest.agentGuide.map((part) => part.stage))).toEqual(new Set(['edit']))
+  it('给助手的几段挂在「在剪辑里改」这一步上，封面和发布准备挂在「出片」上；爬坡的细则是 skill『样片爬坡』', () => {
+    const later = manifest.agentGuide.filter((part) => part.stage !== 'edit')
+    expect(later.map((part) => [part.file, part.stage])).toEqual([['agent/publishing.md', 'render']])
     expect(manifest.skills).toBe('skills')
     const skill = readFileSync(new URL('../skills/video-climb/SKILL.md', import.meta.url), 'utf8')
     expect(skill).toMatch(

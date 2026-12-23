@@ -48,14 +48,7 @@ import { contentDisposition, exportStyle } from './exporter.ts'
 import { contentTypeOf, decodeText, exampleKindOf, extensionOf, kindByName } from './files.ts'
 import type { MaterialRecord } from './history.ts'
 import type { Importer } from './importer.ts'
-import {
-  BRAND_NOT_BOOLEAN,
-  COVER_TOO_BIG,
-  examplesProblem,
-  type Library,
-  type StoredFile,
-  sectionsProblem,
-} from './library.ts'
+import { BRAND_NOT_BOOLEAN, COVER_TOO_BIG, type Library, type StoredFile } from './library.ts'
 import type { Thumb } from './media.ts'
 import { type ProjectStyle, projectStyleRoutes } from './project-style.ts'
 import { type Shelf, shelfRoutes } from './shelf.ts'
@@ -242,8 +235,6 @@ export function createApp({
     const sections =
       body.sections && typeof body.sections === 'object' ? (body.sections as Record<string, unknown>) : {}
     const examples = Array.isArray(body.examples) ? body.examples : []
-    const problem = sectionsProblem(sections) ?? examplesProblem(examples)
-    if (problem) return c.json(invalid(problem))
     if (version === null) return c.json(invalid(NO_VERSION()))
     const change = {
       name: body.name,

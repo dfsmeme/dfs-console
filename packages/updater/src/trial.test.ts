@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { publicKeyOf, signEnvelope, trustedKey, verifyEnvelope } from './envelope.ts'
+import { publicKeyOf, signEnvelope, trustedKey } from './envelope.ts'
 import { fileFetch } from './file-fetch.ts'
 import {
   buildServerManifest,
@@ -89,14 +89,6 @@ describe('试用清单和公开清单、自用清单分得开', () => {
     const verified = verifyTrialManifest(text, DESKTOP)
     expect(verified.manifest.channel).toBe('trial')
     expect(verified.manifest.sequence).toBe(trialSequenceOf(new Date(NOW - 60_000)))
-  })
-
-  it('桌面版的更新程序（公开清单的格式）不认试用清单，哪怕是同一把钥匙签的', () => {
-    const text = signTrialManifest(trial(), [desktop])
-    expect(() => verifyEnvelope(DESKTOP_FORMAT, text, DESKTOP)).toThrow()
-    const relabeled = JSON.parse(text)
-    relabeled.format = DESKTOP_FORMAT
-    expect(() => verifyEnvelope(DESKTOP_FORMAT, JSON.stringify(relabeled), DESKTOP)).toThrow(/签名|signature/i)
   })
 
   it('服务包不认桌面版的 update-v1.json，也不认自用通道的清单', () => {

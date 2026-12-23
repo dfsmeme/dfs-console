@@ -1,0 +1,26 @@
+{
+  "agent/topics.md": {
+    "zh": "5125bb375d0d1c73",
+    "en": "8f6b7be1f27fd962"
+  },
+  "server/agent-text/mcp.ts": {
+    "zh": "8b6fdc07bdf281e9",
+    "en": "12339b8fd1a3329c"
+  },
+  "server/agent-text/screen.ts": {
+    "zh": "6c929369ab7d35df",
+    "en": "c5d8e8f7caa802b8"
+  },
+  "skills/topic-outlines/SKILL.md": {
+    "zh": "dbb3f769d5fbbf37",
+    "en": "cc195cf5d751abc5"
+  },
+  "skills/topic-research/SKILL.md": {
+    "zh": "0a19fc1025ba2e62",
+    "en": "5259cb109dec0864"
+  },
+  "web/src/agent-text/hand-off.ts": {
+    "zh": "1c56aac40ca6a481",
+    "en": "e36012502f398d1a"
+  }
+}

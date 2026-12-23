@@ -15,6 +15,10 @@ export const itemActionsCopy = bilingual({
     lookEmptyShort: '长相为空',
     compare: '对比风格',
     export: '导出',
+    cantReimport: '这个包无法再导入',
+    sectionLength: (name: string, length: number) => `「${name}」${length} 个字`,
+    exportTooLong: (sections: string, limit: number) =>
+      `${sections}，超过每节 ${limit} 个字的上限。原文已完整导出；缩短后重新导出的包才能导入`,
     remove: '删除',
     more: '更多',
   },
@@ -32,6 +36,10 @@ export const itemActionsCopy = bilingual({
     lookEmptyShort: 'The look is empty',
     compare: 'Compare styles',
     export: 'Export',
+    cantReimport: "This package can't be imported again",
+    sectionLength: (name: string, length: number) => `“${name}” has ${length} characters`,
+    exportTooLong: (sections: string, limit: number) =>
+      `${sections}, over the limit of ${limit} per section. The full text is in the package. To get one you can import, shorten it and export again`,
     remove: 'Delete',
     more: 'More',
   },

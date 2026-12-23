@@ -5,17 +5,18 @@ import path from 'node:path'
 import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import type { PluginWorkKind } from '@dfs/contracts'
 import {
   ASSET_SIZE_QUERY,
   copyOf,
   envLanguage,
   isSmallAssetSize,
+  MadeOrigin,
   PLUGIN_DEVICE_HEADER,
   PLUGIN_PROJECT_HEADER,
   PLUGIN_SETTINGS_ENV,
   PLUGIN_STORAGE_ENV,
   PLUGIN_TOKEN_ENV,
+  type PluginWorkKind,
   peerScopeOf,
   readPluginSettings,
   type SettingDeclaration,
@@ -36,10 +37,12 @@ import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent, UploadPatchResponse } from '../shared/api.ts'
 import { PLUGIN_API_VERSION, UPLOAD_OFFSET_HEADER, UPLOAD_SENDER_HEADER } from '../shared/api.ts'
 import { adoptOffline, createApp } from './app.ts'
+import { AssetNotes } from './asset-notes.ts'
 import { Catalog } from './catalog.ts'
 import { Collector } from './collector.ts'
 import { cacheDirFrom, dataDirFrom, hostUrlFrom, storageFrom } from './config.ts'
 import { mainCopy } from './copy/main.ts'
+import { toolTitlesCopy } from './copy/tool-titles.ts'
 import { DB_FILE, openDatabase } from './db.ts'
 import { DerivedFiles, THUMB_WIDTH, thumbnailTime } from './derive.ts'
 import { SaveFiles } from './file-actions.ts'
@@ -53,22 +56,25 @@ import { Library } from './library.ts'
 import { type AssetTools, createMcpHandler } from './mcp.ts'
 import { OfflineAssets } from './offline.ts'
 import { projectCatalog } from './offline-index.ts'
+import { openFile } from './open-file.ts'
 import { Originals } from './originals.ts'
 import { PLUGIN } from './plugin.ts'
 import { mimeOf } from './probe.ts'
 import { assetsProjectDelete } from './project-delete.ts'
 import { ProjectNames } from './projects.ts'
+import { decodeSegment, fail, handleRawRoute, sendJson, sendText } from './raw-routes.ts'
 import { answerRemoteRead, RemoteAssets } from './remote-assets.ts'
 import { RemotePreviews } from './remote-preview.ts'
-import { storeRender } from './renders.ts'
+import { storeMade, storeRender } from './renders.ts'
 import { AssetsSettingsStore, loadSettingDeclarations } from './settings.ts'
 import { Sources } from './sources.ts'
 import { STORAGE_MOVING, StorageGate } from './storage.ts'
-import { STALE_PART_MS, sweepStaleParts } from './take-file.ts'
+import { STALE_PART_MS, sweepStaleParts, takeFile } from './take-file.ts'
 import { Transcriber } from './transcribe.ts'
 import { ModelStore } from './transcribe-model.ts'
 import { drain, LOCAL_DEVICE, UPLOAD_GONE, Uploads } from './uploads.ts'
 import { AssetUses } from './uses.ts'
+import { cutVoice, VoiceCut } from './voice-cut.ts'
 
 migrateOnly('assets', openDatabase)
 const writes = new WriteGuard({ name: 'assets', api: PLUGIN_API_VERSION })
@@ -76,9 +82,7 @@ const writes = new WriteGuard({ name: 'assets', api: PLUGIN_API_VERSION })
 const host = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
 const MCP_PATH = 'mcp'
-const UPLOAD_ROUTE = /^\/api\/uploads\/([^/]+)$/
 const FILE_ROUTE = /^\/api\/assets\/([^/]+)\/(file|preview|thumbnail|frame)$/
-const REMOTE_PREVIEW_ROUTE = /^\/api\/remote-assets\/([^/]+)\/([^/]+)\/preview-file$/
 
 const { values } = parseArgs({
   options: { port: { type: 'string' }, base: { type: 'string' }, storage: { type: 'string' } },
@@ -130,7 +134,7 @@ const derived = new DerivedFiles({
   storage: gate,
   source: (record) => originals.require(record),
   settings: () => settings.current,
-  onChange: (record, status) => events.publish({ type: 'derived', id: record.id, derived: status }),
+  onChange: (record, status, seq) => events.publish({ type: 'derived', id: record.id, derived: status, seq }),
 })
 const frames = new Frames({
   cacheDir,
@@ -167,14 +171,21 @@ const importer = new Importer({ gate, ingest, known, publish: (job) => events.pu
 const sources = new Sources(originals, importer, auth.mode === 'hosted' ? uses : undefined, (id) => names.dirOf(id))
 const catalog = new Catalog({ library, derived, names, gate, uses, sources, hosted: auth.mode === 'hosted' })
 
-library.onChange((revision) => events.publish({ type: 'library', revision }))
+library.onChange((revision, probed) =>
+  events.publish({
+    type: 'library',
+    run: library.run,
+    revision,
+    ...(probed ? { probe: catalog.probe(probed) } : {}),
+  }),
+)
 library.onChange(itemsNotice({ hostUrl, token: pluginToken ?? null, projectId: null }))
 gate.onChange((moving) => events.publish({ type: 'storage', moving }))
 settings.onChange(() => derived.ensureAll(library.all()))
 
 function snapshot(): ServerEvent[] {
   return [
-    { type: 'library', revision: library.revision },
+    { type: 'library', ...catalog.version() },
     { type: 'storage', moving: gate.moving },
     { type: 'import', job: importer.job },
   ]
@@ -192,6 +203,9 @@ const offline = new OfflineAssets({
   forget: (record) => derived.forget(record),
   add: (project, id) => adoptOffline(hostClient, project, id),
 })
+const voiceCuts = new AssetNotes(path.join(dataDir, 'voice-cuts'), VoiceCut)
+const madeOrigins = new AssetNotes(path.join(dataDir, 'made'), MadeOrigin)
+const renderStore = { gate, ingest, known, library, briefOf: (id: string) => catalog.briefOf(id) }
 const handleApi = getRequestListener(
   createApp({
     offline: hostClient.available ? offline : undefined,
@@ -223,7 +237,7 @@ const handleApi = getRequestListener(
     saveFiles: new SaveFiles(collector),
     onProjectRemoved: () => {
       names.invalidate()
-      events.publish({ type: 'library', revision: library.revision })
+      library.sourceChanged()
     },
     uses,
     deleteProject: (request) =>
@@ -268,8 +282,8 @@ const handleApi = getRequestListener(
       thumb: (machine, id) => remoteAssets.thumb(machine, id),
       preview: (machine, id, duration) => remoteAssets.preview(machine, id, duration),
     },
-    storeRender: (projectId, request) =>
-      storeRender({ gate, ingest, known, library, briefOf: (id) => catalog.briefOf(id) }, projectId, request),
+    storeRender: (projectId, request) => storeRender(renderStore, projectId, request),
+    storeMade: (projectId, request) => storeMade({ ...renderStore, origins: madeOrigins }, projectId, request),
   }).fetch,
 )
 
@@ -312,6 +326,31 @@ const assetTools: AssetTools = {
     const record = library.get(id)
     return record ? transcriber.view(record, waitMs) : null
   },
+  cutOf: (id) => voiceCuts.read(id),
+  madeOf: (id) => madeOrigins.read(id),
+  cutVoice: async (id, { segments, gap, name }, projectId) => {
+    const record = library.get(id)
+    if (!record) throw new Error(copyOf(mainCopy).noSuchAsset)
+    const source = { id: record.id, file: originals.require(record) }
+    const made = await cutVoice(source, segments, { gap, workDir: path.join(cacheDir, 'voice-cut') })
+    try {
+      const stored = await takeFile(
+        { gate, ingest, known },
+        {
+          open: () => openFile(made.file),
+          name,
+          projectId,
+          relativePath: null,
+          kind: 'audio',
+          label: copyOf(toolTitlesCopy).cutVoiceover,
+        },
+      )
+      await voiceCuts.save(stored.record.id, made.cut)
+      return { id: stored.record.id, name: stored.record.name, seconds: made.seconds, cut: made.cut }
+    } finally {
+      await made.discard()
+    }
+  },
   files: {
     cacheDir,
     record: (id) => {
@@ -347,21 +386,6 @@ const assetTools: AssetTools = {
 
 const handleMcp =
   auth.mode === 'hosted' ? getRequestListener(createMcpHandler(assetTools, PLUGIN_PROJECT_HEADER)) : null
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  const text = JSON.stringify(body)
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Content-Length': Buffer.byteLength(text),
-  })
-  res.end(text)
-}
-
-function sendText(res: ServerResponse, status: number, text: string) {
-  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(text)
-}
 
 async function patchUpload(req: IncomingMessage, res: ServerResponse, id: string) {
   const offset = Number(req.headers[UPLOAD_OFFSET_HEADER])
@@ -402,7 +426,9 @@ function downloadName(name: string, ext: string) {
 
 async function serveAssetFile(req: IncomingMessage, res: ServerResponse, id: string, what: string, query: string) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 405, 'method not allowed')
-  const record = library.get(decodeURIComponent(id))
+  const assetId = decodeSegment(id)
+  if (assetId === null) return sendText(res, 400, copyOf(mainCopy).badPath)
+  const record = library.get(assetId)
   if (!record && what !== 'file') {
     res.writeHead(204, { 'Cache-Control': 'no-store' })
     res.end()
@@ -483,10 +509,7 @@ const devPages = pluginDevEnabled(auth.mode, process.env)
 await devPages?.ready()
 const page = getRequestListener(builtPluginPage(base, 'assets', (file) => readFile(path.join(pluginDir, 'dist', file))))
 
-function fail(res: ServerResponse, error: Error) {
-  if (!res.headersSent) sendText(res, 500, error.message)
-  else res.destroy()
-}
+const rawRoutes = { patchUpload, previewFile: (machine: string, id: string) => remoteAssets.previewFile(machine, id) }
 
 httpServer.on('request', (req, res) => {
   const decision = checkRequest(gateRequestOf(req), auth)
@@ -499,25 +522,12 @@ httpServer.on('request', (req, res) => {
   const inner = stripBase(req.url ?? '/', base)
   if (inner === null) return devPages ? devPages.handle(req, res) : sendText(res, 404, 'not found')
   const { pathname, query } = splitUrl(inner)
-  const upload = UPLOAD_ROUTE.exec(pathname)
-  if (upload?.[1] && req.method === 'PATCH') {
-    patchUpload(req, res, decodeURIComponent(upload[1])).catch((error: Error) => fail(res, error))
-    return
-  }
   const file = FILE_ROUTE.exec(pathname)
   if (file?.[1] && file[2]) {
     serveAssetFile(req, res, file[1], file[2], query).catch((error: Error) => fail(res, error))
     return
   }
-  const remotePreview = req.method === 'GET' ? REMOTE_PREVIEW_ROUTE.exec(pathname) : null
-  if (remotePreview?.[1] && remotePreview[2]) {
-    const found = remoteAssets.previewFile(decodeURIComponent(remotePreview[1]), decodeURIComponent(remotePreview[2]))
-    if (!found) return sendText(res, 404, copyOf(mainCopy).noSuchAsset)
-    sendFile(req, res, found, { mimeType: 'video/mp4', etag: `r-${path.basename(found)}`, immutable: false }).catch(
-      (error: Error) => fail(res, error),
-    )
-    return
-  }
+  if (handleRawRoute(req, res, pathname, rawRoutes)) return
   if (isUnder(inner, 'api')) {
     req.url = inner
     writes.handle(req, res, () => handleApi(req, res))

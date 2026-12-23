@@ -11,6 +11,7 @@ export const mainCopy = bilingual({
     notProject: (dir: string | number | null | undefined) => `项目目录不是 ${dir}`,
     rootSizeFailed: 'index.html 根合成的宽高（data-width、data-height）读取失败',
     rootOf: (dir: string | number | null | undefined) => `HyperFrames 工程 ${dir} 的根合成 index.html`,
+    pageOf: (dir: string | number | null | undefined) => `工程 ${dir} 的 index.html`,
     cantOpen: (dir: string | number | null | undefined) => `无法打开 Remotion 工程 ${dir}`,
     noBoard: (error: string | number | null | undefined) => `分镜读取失败（${error}），镜头只显示代码名称`,
     cwdFailed: (message: string | number | null | undefined) => `问工作台这个会话的工作目录失败：${message}`,
@@ -41,6 +42,7 @@ export const mainCopy = bilingual({
     notProject: (dir: string | number | null | undefined) => `The video project directory isn't ${dir}`,
     rootSizeFailed: "Couldn't read the width and height (data-width, data-height) of the index.html root composition",
     rootOf: (dir: string | number | null | undefined) => `Root composition index.html of HyperFrames project ${dir}`,
+    pageOf: (dir: string | number | null | undefined) => `index.html of project ${dir}`,
     cantOpen: (dir: string | number | null | undefined) => `Can't open the Remotion project ${dir}`,
     noBoard: (error: string | number | null | undefined) =>
       `Couldn't get the storyboard (${error}). Shots use only the names in the code`,

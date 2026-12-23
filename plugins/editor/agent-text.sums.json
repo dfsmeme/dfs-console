@@ -4,32 +4,64 @@
     "en": "2cb95b913a6b43d9"
   },
   "agent/edit.md": {
-    "zh": "d32701b53e309474",
-    "en": "8cd54476eddb82b6"
+    "zh": "469cce3a04842ceb",
+    "en": "1be98f9f6c649e85"
   },
   "agent/frames.md": {
-    "zh": "d4c3b92788ed958d",
-    "en": "9c59cb116e9ca58f"
+    "zh": "f78a48d37a9ae065",
+    "en": "6a2cdc26893ccd22"
+  },
+  "agent/hyperframes.md": {
+    "zh": "023a8f56b0dbf621",
+    "en": "b93963165f96d0af"
+  },
+  "agent/layers.md": {
+    "zh": "37fd60b19c4381da",
+    "en": "a45207fa09f92e81"
+  },
+  "agent/publishing.md": {
+    "zh": "3a50f7e5cb61fe7e",
+    "en": "106d6b0eac9f6d2b"
+  },
+  "agent/remotion.md": {
+    "zh": "0146f64337a3de9a",
+    "en": "1df0611f80ed8e24"
+  },
+  "agent/web.md": {
+    "zh": "a7ee7f80a9175679",
+    "en": "faecd12bd2d47088"
   },
   "server/agent-text/checks.ts": {
-    "zh": "6544bfee38f155b6",
-    "en": "5924a38130b16e95"
+    "zh": "7062530cf9fd38e8",
+    "en": "fd8234c157d71361"
+  },
+  "server/agent-text/edit.ts": {
+    "zh": "4ad86b2c355d2e29",
+    "en": "38161c30ae000be9"
   },
   "server/agent-text/frames.ts": {
     "zh": "534c884a60a9eb13",
     "en": "f2530c870839d4ce"
   },
+  "server/agent-text/jianying.ts": {
+    "zh": "f9fc35ca286fdd6a",
+    "en": "0ebf3921c564f81e"
+  },
   "server/agent-text/mcp.ts": {
-    "zh": "097731b6aa705ffa",
-    "en": "62a31d0b2e9d4616"
+    "zh": "5832f4525a65bae5",
+    "en": "741b0d8c6da18326"
+  },
+  "server/agent-text/publishing.ts": {
+    "zh": "ce515f7068f0b084",
+    "en": "8e29e6298e2251ca"
   },
   "server/agent-text/renders.ts": {
-    "zh": "5d2e773f746a274b",
-    "en": "64932120020fd6bc"
+    "zh": "7b0ccde3a66ba112",
+    "en": "ecaf85dc188618f8"
   },
   "server/agent-text/stills.ts": {
-    "zh": "31ec4f827a5ecbae",
-    "en": "caf850810dfafdd9"
+    "zh": "93cddbf374e958c9",
+    "en": "24795ae225f7f29c"
   },
   "shared/agent-text/render-text.ts": {
     "zh": "183521cfdbafad85",
@@ -50,6 +82,10 @@
   "web/src/agent-text/hyperframes/effect-site.ts": {
     "zh": "fda40e252a2478eb",
     "en": "6c3cc4421ce816d8"
+  },
+  "web/src/agent-text/publishing/publishing.ts": {
+    "zh": "fd1dda06a34814f6",
+    "en": "48e4407d774e6552"
   },
   "web/src/agent-text/renders/renders.ts": {
     "zh": "67faef4da48fb37a",

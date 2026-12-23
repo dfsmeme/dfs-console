@@ -1,12 +1,11 @@
 import { lookup } from 'node:dns/promises'
 import { readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { ambientLanguage, copyOf, localized } from '@dfs/contracts'
+import { ambientLanguage, bothOf, copyOf, type LocalizedText, localized } from '@dfs/contracts'
 import { CLIENT_USER_AGENT_MARK, UPDATE_MODES, type UpdateMode, type UpdateState } from '@dfs/contracts/desktop'
 import {
   app,
   BaseWindow,
-  dialog,
   type IpcMainInvokeEvent,
   ipcMain,
   Menu,
@@ -17,8 +16,10 @@ import {
   shell,
   WebContentsView,
 } from 'electron'
+import { pairingCopy } from '../copy/client/pairing.ts'
 import { shellCopy } from '../copy/client/shell.ts'
 import { opensExternally } from '../external.ts'
+import { askBeforeLeaving } from '../leave-page.ts'
 import type { NotifyPermission } from '../notify-permission.ts'
 import { allowShowWindow } from '../show-window.ts'
 import { ConnectionStore } from './connections.ts'
@@ -64,6 +65,7 @@ const KEYRING_ADD_TIMEOUT_MS = 60_000
 const OFFLINE_AFTER = 2
 const CONNECTED_WRITE_MS = 60_000
 const LEAVE_TIMEOUT_MS = 3_000
+const UNREADABLE = bothOf(pairingCopy, 'unreadable')
 
 export const CONNECTIONS_FILE = 'connections.json'
 
@@ -148,12 +150,11 @@ export class ClientShell {
   #remoteDead = false
   #unreachable: string | null = null
   #onStay: (() => void) | null = null
-  #view: ClientView = { kind: 'list' }
-  #notice: string | null = null
+  #view: ClientView<LocalizedText> = { kind: 'list' }
+  #notice: (() => string) | null = null
   #heartbeat: NodeJS.Timeout | null = null
   #retry: NodeJS.Timeout | null = null
   #offlineStreak = 0
-  #lastConnectedWrite = 0
   #http: Http = { fetch: globalThis.fetch.bind(globalThis), userAgent: '' }
   #quitting = false
   #keyringState: KeyringState = 'none'
@@ -206,7 +207,7 @@ export class ClientShell {
           const connection = this.#activeConnection(id)
           if (!connection) throw new Error(copyOf(shellCopy).gone)
           const token = this.#tokens.get(id) ?? (await this.#store.session(id))
-          if (!token) throw new Error(copyOf(shellCopy).unreadable)
+          if (!token) throw new Error(localized(UNREADABLE))
           if (this.#activeConnection(id)?.deviceId !== connection.deviceId) throw new Error(copyOf(shellCopy).gone)
           this.#tokens.set(id, token)
           const headers = clientRequestHeaders(
@@ -248,12 +249,14 @@ export class ClientShell {
   }
 
   #state(): ClientState {
+    const view = this.#view
     return {
-      view: this.#view,
+      view: view.kind === 'offline' ? { ...view, error: localized(view.error) } : view,
       connections: this.#store.list().map((connection) => {
         const kind = originKind(connection.origin)
         return {
           ...connection,
+          lastError: localized(connection.lastError),
           kind,
           kindName: localized(ORIGIN_KIND_NAMES[kind]),
           host: this.#hosts.get(connection.id),
@@ -263,7 +266,7 @@ export class ClientShell {
       keyring: this.#keyringState,
       version: this.#options.version,
       language: ambientLanguage(),
-      notice: this.#notice,
+      notice: this.#notice?.() ?? null,
       update: this.#options.updates?.state() ?? null,
       development: this.#options.development?.state(),
     }
@@ -277,7 +280,7 @@ export class ClientShell {
     return this.#uploads.trayItems()
   }
 
-  updatesChanged() {
+  refresh() {
     this.#updateTitle()
     this.#push()
   }
@@ -313,7 +316,7 @@ export class ClientShell {
     this.#updateMenus()
   }
 
-  #setView(view: ClientView) {
+  #setView(view: ClientView<LocalizedText>) {
     this.#view = view
     const showRemote = view.kind === 'list' ? false : this.#remote !== null && this.#remoteVisible(view)
     this.#ui?.setVisible(!showRemote)
@@ -323,7 +326,7 @@ export class ClientShell {
     this.#push()
   }
 
-  #remoteVisible(view: ClientView) {
+  #remoteVisible(view: ClientView<LocalizedText>) {
     return view.kind === 'open' && this.#remote?.id === view.id && this.#remoteLoaded
   }
 
@@ -475,21 +478,6 @@ export class ClientShell {
     })
   }
 
-  #confirmLeave() {
-    const options = {
-      type: 'question' as const,
-      title: this.#options.appName,
-      message: copyOf(shellCopy).leaveTitle,
-      detail: copyOf(shellCopy).leaveBody,
-      buttons: [copyOf(shellCopy).leave, copyOf(shellCopy).stay],
-      defaultId: 0,
-      cancelId: 1,
-    }
-    const window = this.#window
-    const choice = window ? dialog.showMessageBoxSync(window, options) : dialog.showMessageBoxSync(options)
-    return choice === 0
-  }
-
   #createRemote(id: string, origin: string) {
     this.#closeRemote()
     const ses = this.#configureSession(id, origin)
@@ -555,9 +543,9 @@ export class ClientShell {
         if (ready && this.#remote?.view === view && this.#view.kind === 'open') void this.open(id)
       })
     })
-    contents.on('will-prevent-unload', (event) => {
-      if (this.#confirmLeave()) event.preventDefault()
-      else this.#onStay?.()
+    askBeforeLeaving(contents, () => this.#window, {
+      title: this.#options.appName,
+      stayed: () => this.#onStay?.(),
     })
     void contents.loadURL(`${origin}/`).catch(() => {})
   }
@@ -568,20 +556,17 @@ export class ClientShell {
     if (this.#remote && this.#remote.id !== id && !(await this.#leaveRemote())) return
     this.#stopTimers()
     this.#notice = null
-    if (this.#remoteAlive(id)) {
-      if (this.#view.kind === 'offline' && this.#view.id === id) {
-        const ready = await this.#check(id, false)
-        if (!ready || !this.#remoteAlive(id) || this.#view.kind !== 'offline' || this.#view.id !== id) return
-      }
-      this.#setView({ kind: 'open', id })
-      this.#startHeartbeat(id)
-      return
+    const offline = this.#view.kind === 'offline' && this.#view.id === id ? this.#view : null
+    if (offline || connection.lastError || !this.#remoteAlive(id)) {
+      if (!this.#remoteAlive(id)) this.#closeRemote()
+      const checking: ClientView<LocalizedText> = offline
+        ? { ...offline, retryAt: null, retrying: true }
+        : { kind: 'open', id }
+      this.#setView(checking)
+      if (!(await this.#check(id, false)) || this.#view !== checking) return
     }
-    this.#closeRemote()
     this.#setView({ kind: 'open', id })
-    const ready = await this.#check(id, false)
-    if (!ready || this.#view.kind !== 'open' || this.#view.id !== id) return
-    this.#createRemote(id, connection.origin)
+    if (!this.#remoteAlive(id)) this.#createRemote(id, connection.origin)
     this.#startHeartbeat(id)
   }
 
@@ -592,11 +577,17 @@ export class ClientShell {
     const token = this.#tokens.get(id) ?? (await this.#store.session(id))
     if (this.#view !== view || this.#activeConnection(id)?.deviceId !== connection.deviceId) return false
     if (!token) {
-      const error = copyOf(shellCopy).unreadable
       try {
-        this.#store.failed(id, error)
+        this.#store.failed(id, UNREADABLE)
       } catch {}
-      this.#setView({ kind: 'offline', id, error, retryAt: null })
+      this.#setView({
+        kind: 'offline',
+        id,
+        error: UNREADABLE,
+        retryAt: null,
+        retrying: false,
+        kept: this.#remoteAlive(id),
+      })
       return false
     }
     if (!fromPage) this.#store.opened(id)
@@ -613,7 +604,7 @@ export class ClientShell {
         const last = this.#hosts.get(id)
         if (last?.version !== probe.version || last.hostName !== probe.hostName) {
           this.#hosts.set(id, { hostName: probe.hostName, version: probe.version })
-          this.updatesChanged()
+          this.refresh()
         }
       }
       this.#offlineStreak = 0
@@ -624,8 +615,7 @@ export class ClientShell {
       }
       if (connection.lastError !== null) this.#uploads.wake(id)
       const at = Date.now()
-      if (at - this.#lastConnectedWrite > CONNECTED_WRITE_MS || connection.lastError) {
-        this.#lastConnectedWrite = at
+      if (at - (connection.lastConnectedAt ?? 0) > CONNECTED_WRITE_MS || connection.lastError) {
         this.#store.connected(id)
         this.#push()
       }
@@ -641,7 +631,7 @@ export class ClientShell {
     this.#options.log(copyOf(shellCopy).sessionExpired(this.#store.get(id)?.origin ?? id))
     this.#tokens.delete(id)
     this.#uploads.forget(id)
-    this.#store.failed(id, copyOf(shellCopy).revokedOrExpired)
+    this.#store.failed(id, bothOf(pairingCopy, 'revokedOrExpired'), true)
     if (this.#remote?.id === id) this.#closeRemote()
     if (this.#view.kind === 'list' || this.#view.id !== id) {
       this.#push()
@@ -651,16 +641,16 @@ export class ClientShell {
     this.#setView({ kind: 'revoked', id })
   }
 
-  #offline(id: string, error: string) {
+  #offline(id: string, error: LocalizedText) {
     if (this.#unreachable !== id) {
       this.#unreachable = id
-      this.#options.log(copyOf(shellCopy).cantReach(this.#store.get(id)?.origin ?? id, error))
+      this.#options.log(copyOf(shellCopy).cantReach(this.#store.get(id)?.origin ?? id, localized(error)))
     }
     this.#stopTimers()
     if (!this.#remoteAlive(id)) this.#closeRemote()
     this.#store.failed(id, error)
     const retryAt = Date.now() + RETRY_MS
-    this.#setView({ kind: 'offline', id, error, retryAt })
+    this.#setView({ kind: 'offline', id, error, retryAt, retrying: false, kept: this.#remoteAlive(id) })
     this.#retry = setTimeout(() => {
       this.#retry = null
       if (this.#view.kind === 'offline' && this.#view.id === id) void this.open(id)
@@ -681,9 +671,9 @@ export class ClientShell {
     this.#retry = null
   }
 
-  showList() {
+  showList(updates = false) {
     this.#stopTimers()
-    this.#setView({ kind: 'list' })
+    this.#setView({ kind: 'list', updates })
     this.show()
   }
 
@@ -722,7 +712,7 @@ export class ClientShell {
     this.#options.log(copyOf(shellCopy).paired(parsed.origin))
     this.#store.opened(connection.id)
     if (isSecureOriginCandidate(parsed.origin) && !this.#options.secureOrigins.includes(parsed.origin)) {
-      this.#notice = copyOf(shellCopy).reopenHint
+      this.#notice = () => copyOf(shellCopy).reopenHint
       this.#push()
       setTimeout(() => this.#options.relaunch(), 1200)
       return { ok: true }
@@ -753,7 +743,7 @@ export class ClientShell {
       this.#tokens.delete(id)
       revoke = token
         ? await revokeSelf(this.#http, connection.origin, token, connection.deviceId)
-        : { kind: 'unreachable', error: copyOf(shellCopy).unreadable }
+        : { kind: 'unreachable', error: UNREADABLE }
       this.#store.remove(id)
       this.#hosts.delete(id)
     } finally {
@@ -763,10 +753,10 @@ export class ClientShell {
     const ses = session.fromPartition(partitionOf(id))
     await ses.clearStorageData().catch(() => {})
     await ses.clearCache().catch(() => {})
-    this.#notice =
+    this.#notice = () =>
       revoke.kind === 'revoked'
         ? copyOf(shellCopy).removedRevoked(connection.name)
-        : copyOf(shellCopy).removedLocal(connection.name, revoke.error)
+        : copyOf(shellCopy).removedLocal(connection.name, localized(revoke.error))
     this.#options.log(copyOf(shellCopy).removedLog(connection.origin, revoke.kind === 'revoked'))
     if (this.#view.kind !== 'list' && this.#view.id !== id) this.#push()
     else this.#setView({ kind: 'list' })
@@ -846,7 +836,7 @@ export class ClientShell {
         ...(this.#store.list().length ? [{ type: 'separator' as const }] : []),
         { label: copyOf(shellCopy).connections, accelerator: 'CmdOrCtrl+Shift+L', click: () => this.showList() },
         ...(this.#options.updates?.state()
-          ? [{ label: copyOf(shellCopy).localUpdates, click: () => this.#showUpdates() }]
+          ? [{ label: copyOf(shellCopy).localUpdates, click: () => this.showList(true) }]
           : []),
         { label: copyOf(shellCopy).reconnect, click: () => void this.retry() },
         ...this.#uploads.trayItems(),
@@ -878,10 +868,5 @@ export class ClientShell {
     const menu = Menu.buildFromTemplate(template)
     if (process.platform === 'darwin') Menu.setApplicationMenu(menu)
     else this.#window.setMenu(menu)
-  }
-
-  #showUpdates() {
-    this.show()
-    this.showList()
   }
 }

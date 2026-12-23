@@ -1,7 +1,7 @@
-import type { StyleLayer } from '@dfs/contracts'
+import type { StyleBrief, StyleLayer } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import type { StyleView } from '../../../shared/api'
-import { firstSentence, lookSummary, styleDraftOf } from './style-text'
+import { styleDraftOf, stylesMatching } from './style-text'
 
 const view = (id: string, patch: Partial<StyleView>): StyleView => ({
   id,
@@ -36,13 +36,13 @@ describe('存成库里新的一条', () => {
   })
 })
 
-describe('长相的第一句', () => {
-  it('取到第一个句号，过长截断，空白压成一个', () => {
-    expect(firstSentence('黑底，粒子。第二句')).toBe('黑底，粒子。')
-    expect(firstSentence('  深色\n  粒子  ')).toBe('深色 粒子')
-    expect(firstSentence('字'.repeat(100))).toBe(`${'字'.repeat(80)}…`)
-    expect(lookSummary('照「琥珀」这种风格定画面长什么样。 琥珀色字。适合终端。')).toBe('琥珀色字。')
-    expect(lookSummary('黑底，粒子。第二句')).toBe('黑底，粒子。')
-    expect(lookSummary('照「琥珀」这种风格定画面长什么样：炭黑底。适合终端。')).toBe('炭黑底。')
+describe('选主风格', () => {
+  it('品牌风格不列，按名字和长相搜，几个词都要有', () => {
+    const style = (name: string, look: string, brand = false) => ({ id: name, name, look, brand }) as StyleBrief
+    const styles = [style('深底粒子', '底色 #07090F'), style('Paper', '米色纸底'), style('品牌规范', '蓝底', true)]
+    const names = (query: string) => stylesMatching(styles, query).map(({ name }) => name)
+    expect(names('')).toEqual(['深底粒子', 'Paper'])
+    expect(names('paper 纸底')).toEqual(['Paper'])
+    expect(names('蓝')).toEqual([])
   })
 })

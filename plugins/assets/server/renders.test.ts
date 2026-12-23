@@ -1,12 +1,13 @@
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
-import { PLUGIN_CALLER_HEADER, PLUGIN_PROJECT_HEADER, type StoreRenderRequest } from '@dfs/contracts'
+import { MadeOrigin, PLUGIN_CALLER_HEADER, PLUGIN_PROJECT_HEADER, type StoreRenderRequest } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from './app.ts'
+import { AssetNotes } from './asset-notes.ts'
 import { Catalog } from './catalog.ts'
 import { DerivedFiles } from './derive.ts'
 import { ProjectNames } from './projects.ts'
-import { storeRender } from './renders.ts'
+import { storeMade, storeRender } from './renders.ts'
 import { makeLibrary, storageFor, tempDir, writeFile } from './testing.ts'
 
 const PROJECT = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
@@ -144,5 +145,50 @@ describe('POST /api/renders', () => {
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ ok: false, reason: 'failed' })
+  })
+})
+
+describe('storeMade', () => {
+  const made: MadeOrigin = {
+    platform: 'fal',
+    model: 'some/model',
+    kind: 'aroll',
+    prompt: '自然地说话',
+    seconds: 4,
+    inputs: [{ role: 'photo', assetId: 'ast_01JBQ7Z8J3X6V2M4N5P6Q7R8S9' as never, hash: 'a'.repeat(64) }],
+    madeAt: 1000,
+  }
+
+  it('存成这个项目的素材，不当实拍也不当成片，记下来处，内容重复时不改原来的', async () => {
+    const origins = new AssetNotes(path.join(scratch.dir, 'made'), MadeOrigin)
+    const store = (patch: Partial<MadeOrigin> = {}) =>
+      storeMade({ ...options(), origins }, PROJECT, { file: output, name: '夜景.mp4', made: { ...made, ...patch } })
+    const stored = await store()
+    if (!stored.ok) throw new Error(stored.error)
+    expect(stored.asset).toMatchObject({ name: '夜景.mp4', kind: 'other', projectId: PROJECT })
+    expect((await catalog.detail(stored.asset.id))?.renders).toEqual([])
+    expect(await origins.read(stored.asset.id)).toEqual(made)
+    expect(await store({ prompt: '另一次' })).toMatchObject({ ok: true, duplicate: true })
+    expect(await origins.read(stored.asset.id)).toEqual(made)
+  })
+
+  it('接口只收插件调用，格式不对的不存', async () => {
+    const seen: string[] = []
+    const app = createApp({
+      library: env.library,
+      catalog,
+      storeMade: async (projectId: string) => {
+        seen.push(projectId)
+        return { ok: false, reason: 'moving', error: 'moving' }
+      },
+    } as unknown as Parameters<typeof createApp>[0])
+    const post = (headers: Record<string, string>, body: unknown) =>
+      app.request('/api/made', { method: 'POST', headers, body: JSON.stringify(body) })
+    const plugin = { [PLUGIN_CALLER_HEADER]: 'storyboard', [PLUGIN_PROJECT_HEADER]: PROJECT }
+    const body = { file: output, name: '夜景.mp4', made }
+    expect((await post({}, body)).status).toBe(403)
+    expect((await post(plugin, { ...body, made: { ...made, kind: 'other' } })).status).toBe(400)
+    expect(await (await post(plugin, body)).json()).toMatchObject({ ok: false, reason: 'moving' })
+    expect(seen).toEqual([PROJECT])
   })
 })

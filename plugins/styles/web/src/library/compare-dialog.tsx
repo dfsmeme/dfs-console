@@ -10,7 +10,6 @@ import { Fragment, type ReactNode, useState } from 'react'
 import { useHostModal } from '@/lib/host'
 import type { StyleDetail } from '../../../shared/api'
 import { sectionList } from '../../../shared/sections'
-import { lookSummary } from '../../../shared/sentence'
 import { compareCopy } from '../copy/library/compare'
 import { openItem } from './item-actions'
 import { loadStyle, useLoaded } from './item-detail'
@@ -27,7 +26,8 @@ export type ComparePair = readonly [string, string]
 export function comparePair(styles: readonly StyleShelfItem[], chosen: readonly ShelfItem[]): ComparePair | null {
   const [first, second] = chosen
   const left = first?.id ?? styles[0]?.id
-  const right = second?.id ?? styles.find(({ id }) => id !== left)?.id
+  const others = styles.filter(({ id }) => id !== left)
+  const right = second?.id ?? (others.find(({ look }) => look.trim()) ?? others[0])?.id
   return left && right ? [left, right] : null
 }
 
@@ -133,7 +133,6 @@ export function CompareDialog({
                   {value ? (
                     <>
                       <Shots key={value.id} style={value} />
-                      <p className="m-0 text-sm leading-5 wrap-anywhere">{lookSummary(value.look)}</p>
                       {item?.colors.length ? <ColorDots colors={item.colors} limit={16} /> : null}
                     </>
                   ) : error ? (

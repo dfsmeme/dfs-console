@@ -6,7 +6,6 @@ export const itemsCopy = bilingual({
   zh: {
     bookmarks: '项目书签',
     add: '添加项目书签',
-    first: '添加第一条书签',
     find: '查找项目内容',
     findTitle: (project: Text) => `${project} · 项目内容`,
     placeholder: '名称、编号或口播',
@@ -32,7 +31,6 @@ export const itemsCopy = bilingual({
   en: {
     bookmarks: 'Bookmarks',
     add: 'Add bookmarks',
-    first: 'Add your first bookmark',
     find: 'Find in this project',
     findTitle: (project: Text) => `${project} · Content`,
     placeholder: 'Name, number or voiceover',

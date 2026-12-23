@@ -115,6 +115,24 @@ export function acceptHandshake(
   }
 }
 
+const REFUSALS = {
+  'code-unknown': 'codeUnknown',
+  'code-used': 'codeUsed',
+  'code-expired': 'codeExpired',
+  'bad-reply': 'badReply',
+  'bad-signature': 'badSignature',
+  identity: 'badSignature',
+  self: 'selfConnect',
+  'peer-unknown': 'peerUnknown',
+  unconfirmed: 'waitingPeer',
+  'handshake-pending': 'reversePending',
+} as const
+
+export function refusalText(code: unknown, sent: unknown) {
+  if (typeof code === 'string' && Object.hasOwn(REFUSALS, code)) return say()[REFUSALS[code as keyof typeof REFUSALS]]
+  return typeof sent === 'string' ? sent.slice(0, 500) : say().badReply
+}
+
 export function identify(identity: Identity, challenge: string) {
   return {
     'x-dfs-key': identity.publicKey,
@@ -189,11 +207,9 @@ export async function requestHandshake(
     throw new RemoteError('unreachable', say().cantReach((error as Error).message))
   }
   if (!reply || typeof reply.ok !== 'boolean') throw new RemoteError('bad-reply', say().badReply)
-  if (!reply.ok && reply.code === 'handshake-pending') throw new RemoteError(reply.code, say().reversePending)
-  if (!reply.ok)
-    throw new RemoteError(reply.code ?? 'refused', typeof reply.error === 'string' ? reply.error : say().badReply)
-  if (reply.protocol !== REMOTE_PROTOCOL)
+  if (reply.protocol !== REMOTE_PROTOCOL && (reply.ok || reply.code === 'version'))
     throw new RemoteError('version', say().versionMismatch(REMOTE_PROTOCOL, reply.protocol))
+  if (!reply.ok) throw new RemoteError(reply.code ?? 'refused', refusalText(reply.code, reply.error))
   const { publicKey, name: peerName, epoch, confirmed } = reply
   if (publicKey === identity.publicKey) throw new RemoteError('self', say().selfConnect)
   if (

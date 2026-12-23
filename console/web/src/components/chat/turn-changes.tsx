@@ -21,7 +21,7 @@ import {
   TriangleAlert,
   Undo2,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { api } from '@/lib/api'
 import { undoBlocker } from '@/lib/chat-menu'
 import type { TimelineEntry } from '@/lib/thread-state'
@@ -449,7 +449,7 @@ function KeepList({
   )
 }
 
-export function TurnChanges({
+export const TurnChanges = memo(function TurnChanges({
   entry,
   undoable,
   running,
@@ -570,4 +570,4 @@ export function TurnChanges({
       </Collapsible>
     </Card>
   )
-}
+})

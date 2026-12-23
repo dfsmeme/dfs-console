@@ -19,7 +19,7 @@ import { enginesCopy } from './copy/engines.ts'
 import { installCopy } from './copy/install.ts'
 import { candidate, identity } from './engine-target.ts'
 import { type ProjectEngineFile, stage } from './engines.ts'
-import { checkHyperframes } from './hyperframes-check.ts'
+import { checkFilm } from './film-check.ts'
 import { Installer, installsRunning } from './install.ts'
 import { LOCKFILES, type PackageJson } from './repo.ts'
 
@@ -122,7 +122,7 @@ export function frameDependencies(
     if (!revision || realpathSync(project) !== project) return blocked('unsafe')
     for (const target of [project, path.dirname(project), folder]) accessSync(target, constants.W_OK)
     const source = candidate(root, dir)
-    if (source.looks !== 'hyperframes') return blocked('unsafe')
+    if (source.looks !== 'hyperframes' && source.looks !== 'web') return blocked('unsafe')
     const version = createHash('sha256')
       .update(JSON.stringify([revision, source.version, scripts, file, text, content]))
       .digest('hex')
@@ -147,14 +147,14 @@ export async function restoreFrameDependencies(
   const copy = copyOf(installCopy)
   engine.refresh()
   const project = engine.project
-  if (project?.engine !== 'hyperframes') throw new Error(copy.stale)
+  if (!project || project.engine === 'remotion') throw new Error(copy.stale)
   const folder = path.join(root, project.dir)
-  const issues = await checkHyperframes(folder)
+  const issues = await checkFilm(folder, project.engine)
   const verify = () => {
     engine.refresh()
     if (busy() || engine.changing) throw new Error(copyOf(enginesCopy).busy)
     const state = engine.state()
-    if (state.project?.engine !== 'hyperframes' || state.project.dir !== project.dir) throw new Error(copy.stale)
+    if (state.project?.engine !== project.engine || state.project.dir !== project.dir) throw new Error(copy.stale)
     const plan = frameDependencies(root, project.dir, state.revision, issues)
     if (!plan?.action || plan.action.version !== version) throw new Error(copy.stale)
     return { ...plan.action, scripts: plan.scripts }

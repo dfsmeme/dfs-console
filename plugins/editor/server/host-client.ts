@@ -1,9 +1,13 @@
 import {
   copyOf,
   HOST_CREATED_PATH,
+  HOST_PROJECTS_PATH,
   HOST_TRANSFERS_PATH,
+  HostGeneratedImage,
+  HostProjects,
   HostThread,
   HostTransferReply,
+  hostGeneratedImagePath,
   hostPluginPath,
   hostThreadPath,
   PLUGIN_TOKEN_HEADER,
@@ -42,6 +46,12 @@ export class HostClient {
     return this.#fetch(`${this.#options.hostUrl}${path}`, { ...init, headers })
   }
 
+  async projects() {
+    const res = await this.host(HOST_PROJECTS_PATH, { signal: AbortSignal.timeout(THREAD_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return HostProjects.parse(await res.json()).projects
+  }
+
   async declareCreated(targets: readonly ViewLinkTarget[]) {
     const headers = new Headers({ 'content-type': 'application/json' })
     headers.set(PLUGIN_TOKEN_HEADER, this.#options.token)
@@ -74,6 +84,17 @@ export class HostClient {
     if (!res.ok)
       throw new Error(typeof body?.error === 'string' ? body.error : copyOf(hostClientCopy).consoleBad(res.status))
     return HostThread.parse(body)
+  }
+
+  async generatedImage(threadId: string, hash: string) {
+    const res = await this.host(hostGeneratedImagePath(threadId, hash), {
+      signal: AbortSignal.timeout(THREAD_TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      await res.body?.cancel()
+      return false
+    }
+    return HostGeneratedImage.parse(await res.json()).generated
   }
 
   async json<T>(projectId: string | null, pluginId: string, path: string, init: RequestInit = {}): Promise<T> {

@@ -11,6 +11,7 @@ import type {
 } from '../shared/api.ts'
 import { type AssetOrder, DEFAULT_ORDER } from '../shared/asset-sort.ts'
 import { type Database, transaction } from './db.ts'
+import { randomId } from './hash.ts'
 import { EMPTY_INFO } from './probe.ts'
 import { VerifiedFiles } from './verified-files.ts'
 
@@ -178,6 +179,13 @@ function projectScope(remote: boolean, multiple = false) {
     OR id IN (SELECT asset_id FROM asset_refs WHERE project_id ${match}))`
 }
 
+export interface ProbedAsset {
+  record: AssetRecord
+  previousKind: AssetKind
+}
+
+type LibraryListener = (revision: number, probed?: ProbedAsset) => void
+
 const FAVORITE = 'id IN (SELECT asset_id FROM asset_favorites)'
 const LOOSE = 'id NOT IN (SELECT asset_id FROM collection_items)'
 const IN_FOLDER = 'source = :source AND substr(path, 1, length(:prefix)) = :prefix'
@@ -251,12 +259,13 @@ export function cleanName(name: string) {
 }
 
 export class Library {
+  readonly run = randomId('catalog')
   readonly files = new VerifiedFiles()
   readonly #db: Database
   readonly #now: () => number
   #revision = 0
   #folders: SourceFolder[] | null = null
-  readonly #listeners = new Set<(revision: number) => void>()
+  readonly #listeners = new Set<LibraryListener>()
   readonly collections: Collections
   #held = 0
   #waiting = false
@@ -275,6 +284,19 @@ export class Library {
 
   sourceChanged() {
     this.#changed()
+  }
+
+  probed(id: string, info: MediaInfo, media: MediaClass, guessedKind: AssetKind) {
+    const previous = this.get(id)
+    if (!previous) return undefined
+    this.#db
+      .prepare(
+        `UPDATE assets SET media=?, info=?,duration=?,width=?,height=?,kind=CASE WHEN kind=guessed_kind THEN ? ELSE kind END,guessed_kind=? WHERE id=?`,
+      )
+      .run(media, JSON.stringify(info), info.duration, info.width, info.height, guessedKind, guessedKind, id)
+    const record = this.get(id) ?? previous
+    this.#changed({ record, previousKind: previous.kind })
+    return record
   }
 
   preserve(id: string, mode: Preservation) {
@@ -319,7 +341,7 @@ export class Library {
     return this.#revision
   }
 
-  onChange(listener: (revision: number) => void) {
+  onChange(listener: LibraryListener) {
     this.#listeners.add(listener)
     return () => this.#listeners.delete(listener)
   }
@@ -337,14 +359,14 @@ export class Library {
     }
   }
 
-  #changed() {
-    this.#folders = null
+  #changed(probed?: ProbedAsset) {
+    if (!probed) this.#folders = null
     if (this.#held > 0) {
       this.#waiting = true
       return
     }
     this.#revision += 1
-    for (const listener of this.#listeners) listener(this.#revision)
+    for (const listener of this.#listeners) listener(this.#revision, probed)
   }
 
   insert(

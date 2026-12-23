@@ -1,9 +1,57 @@
 import { assetSource, refHandoffId } from '@dfs/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addHandoff } from '../handoff'
-import { delegatedCard, fallbackCard, libraryCard, libraryUrl, remoteLibraryCard } from './library'
+import {
+  delegatedCard,
+  ensureLibraryRunning,
+  fallbackCard,
+  libraryCard,
+  libraryUrl,
+  remoteLibraryCard,
+} from './library'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+describe('本机素材库请求停滞', () => {
+  it.each(['列表', '列表正文', '启动', '启动正文', '健康检查', '轮询正文', '卡片', '卡片正文'])(
+    '%s 无回应时释放请求，下一次操作照常，不重发启动',
+    async (step) => {
+      vi.useFakeTimers()
+      const card = step.startsWith('卡片')
+      const status = (state: string) => Response.json([{ pluginId: 'assets', state }])
+      let signal: AbortSignal | undefined
+      const request = vi.fn(async (url: string, init: RequestInit) => {
+        if (url === '/api/plugins' && !step.startsWith('列表') && request.mock.calls.length === 1)
+          return status(step.startsWith('启动') ? 'stopped' : step === '轮询正文' ? 'starting' : 'running')
+        signal = init.signal ?? undefined
+        const stalled = new Promise<never>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal?.reason), { once: true })
+        })
+        if (!step.endsWith('正文')) return stalled
+        const response = new Response()
+        response.json = () => stalled
+        return response
+      })
+      vi.stubGlobal('fetch', request)
+      const result = vi.fn()
+      const work = card ? libraryCard('ast1', null) : ensureLibraryRunning()
+      void work.then(result, result)
+      await vi.advanceTimersByTimeAsync(card ? 10_000 : 30_000)
+      expect(result).toHaveBeenCalledOnce()
+      expect(result.mock.calls[0][0]).toMatchObject(
+        card ? { name: 'AbortError' } : { message: '素材库启动超时，文件未上传，请稍后重试' },
+      )
+      expect(signal?.aborted).toBe(true)
+      expect(request.mock.calls.filter(([url]) => url.endsWith('/open'))).toHaveLength(step.startsWith('启动') ? 1 : 0)
+      request.mockResolvedValueOnce(status('running')).mockResolvedValueOnce(new Response())
+      await ensureLibraryRunning()
+      expect(vi.getTimerCount()).toBe(0)
+    },
+  )
+})
 
 describe('上传完的交接卡片', () => {
   it('请素材库按当前项目和界面语言写，和素材库里"引用到会话"的一样', async () => {

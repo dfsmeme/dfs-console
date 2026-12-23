@@ -2,7 +2,7 @@ import { AssetId, ProjectId } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import { handOffAgentText } from '../../../shared/agent-text/hand-off'
 import type { AssetDetail } from '../../../shared/api'
-import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-off'
+import { assetHandoff, assetPreview, assetSource, handOffCard, usedInProject } from './hand-off'
 
 const NOT_IN_PROJECT = () => handOffAgentText.zh.notInProject
 const SAY = () => handOffAgentText.zh
@@ -127,4 +127,8 @@ it('引用卡片能回到素材库里的这一个；视频、图片带缩略图�
   expect(assetPreview({ id: ID, media: 'image' }).icon).toBe('image')
   expect(assetPreview({ id: ID, media: 'audio' })).toEqual({ icon: 'music' })
   expect(assetPreview({ id: ID, media: 'other' })).toEqual({ icon: 'file' })
+})
+
+it('交给会话的卡片带着素材窗口里的位置，能返回这一个', () => {
+  expect(handOffCard(asset({}), P3).source).toEqual(assetSource(asset({}).id))
 })

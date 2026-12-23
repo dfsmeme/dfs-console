@@ -128,7 +128,7 @@ function launch() {
         },
       },
     })
-    sync = new ClientSync({ root, preview: pageLoader(client, __dirname), changed: () => client.updatesChanged() })
+    sync = new ClientSync({ root, preview: pageLoader(client, __dirname), changed: () => client.refresh() })
     const quit = new QuitFlow({
       confirm: () => confirmQuit(client),
       accept: () => client.quit(),

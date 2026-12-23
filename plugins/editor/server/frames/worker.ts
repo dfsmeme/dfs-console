@@ -3,6 +3,7 @@ import path from 'node:path'
 import { copyOf } from '@dfs/contracts'
 import { frameWorkerCopy } from '../copy/frames/worker.ts'
 import { type Bundler, bundleProject, projectRemotion, type VideoConfig } from '../remotion-bundle.ts'
+import { serveOnLoopback } from '../remotion-loopback.ts'
 import { bundleProblems, problemsFromMessage } from './bundle-problems.ts'
 import { type ProbeFrame, parseProbeLog, probeEnv } from './probe.ts'
 import type {
@@ -471,6 +472,8 @@ async function handle(request: WorkerRequest) {
 function reply(message: WorkerReply) {
   process.send?.(message)
 }
+
+serveOnLoopback()
 
 let queue = Promise.resolve()
 

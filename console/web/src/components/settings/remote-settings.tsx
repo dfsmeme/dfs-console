@@ -8,6 +8,7 @@ import { useRemote } from '@/lib/remote'
 import { agentChoiceCopy } from '../../copy/components/projects/agent-choice'
 import { remoteSettingsCopy } from '../../copy/components/settings/remote-settings'
 import { useCopy } from '../../lib/language'
+import { LoadFailure } from './load-failure'
 import { PeerSettings } from './peer-settings'
 import { ProjectAudit, ProjectGrants } from './project-grants'
 
@@ -43,23 +44,19 @@ function AgentGrant({ id, name, allowed }: { id: string; name: string; allowed: 
 
 export function RemoteSettingsPanel() {
   const copy = useCopy(remoteSettingsCopy)
-  const { view, error } = useRemote()
+  const { view, error, reload } = useRemote()
   if (!view)
-    return (
+    return error ? (
+      <LoadFailure error={error} onRetry={reload} />
+    ) : (
       <p className="flex items-center gap-2 text-muted-foreground text-sm">
-        {error ? (
-          <ErrorText text={error} />
-        ) : (
-          <>
-            <Spinner aria-hidden="true" className="size-3.5" />
-            {copy.loading}
-          </>
-        )}
+        <Spinner aria-hidden="true" className="size-3.5" />
+        {copy.loading}
       </p>
     )
   return (
     <div className="flex flex-col gap-6" data-remote-settings>
-      {error ? <ErrorText text={error} /> : null}
+      {error ? <LoadFailure error={error} onRetry={reload} /> : null}
       <PeerSettings
         view={view}
         renderGrants={(peer, grantor) => (

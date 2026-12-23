@@ -13,9 +13,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { EngineProject } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { bundledVersion, hyperframesInfo, pinnedVersions, serveSandbox } from './hyperframes.ts'
-import { checkHyperframes, locateLine } from './hyperframes-check.ts'
-import { framePolicy, frameSource, HOST_PAGE_POLICY, preparePage } from './hyperframes-page.ts'
+import { checkFilm, locateLine } from './film-check.ts'
+import { framePolicy, frameSource, HOST_PAGE_POLICY, preparePage } from './frame-page.ts'
+import { serveSandbox } from './frame-site.ts'
+import { bundledVersion, hyperframesInfo, pinnedVersions } from './hyperframes.ts'
 import { FrameStills } from './hyperframes-stills.ts'
 import { grantOf, PASS_TTL_MS, SandboxPasses } from './sandbox.ts'
 
@@ -56,11 +57,11 @@ console.log(JSON.stringify({ ok: true, frames: [{ path: file }] }))
   )
   chmodSync(path.join(engine, bin), 0o755)
   const before = process.env.TMPDIR
-  const take = (seconds: number) => new FrameStills(cache).still(engine, seconds, '1')
+  const take = (seconds: number) => new FrameStills(cache).still(PROJECT.engine, engine, seconds, '1')
   expect((await take(0)).ok).toBe(false)
   const [first, second] = await Promise.all([take(1), take(2)])
   const dirs = [first, second].map((frame) => frame.ok && Buffer.from(frame.png).toString())
-  const parent = path.join(cache, 'hf-stills')
+  const parent = path.join(cache, 'stills')
   for (const dir of dirs) expect(dir).toEqual(expect.stringContaining(parent + path.sep))
   expect(dirs[0]).not.toBe(dirs[1])
   expect(readdirSync(parent)).toEqual([])
@@ -85,14 +86,23 @@ describe('页面', () => {
   it('守卫和运行时插在最前面，不改行号；连外网的提示和项目自己的运行时去掉', () => {
     const html =
       '<!doctype html>\n<html>\n<!-- <head> -->\n<head lang="x">\n<link rel="preconnect" href="https://a.com">\n<script src="https://cdn/x/hyperframe.runtime.iife.js"></script>\n<script>1</script></head>'
-    const page = preparePage(html, '/s/')
+    const page = preparePage(html, '/s/', 'hyperframes')
     expect(page).toContain(
-      '<head lang="x"><script src="/s/=dfs/guard.js"></script><script data-hyperframes-preview-runtime src="/s/=dfs/runtime.js"></script>',
+      '<head lang="x"><script data-engine="hyperframes" src="/s/=dfs/guard.js"></script><script data-hyperframes-preview-runtime src="/s/=dfs/runtime.js"></script>',
     )
     expect(page).not.toContain('preconnect')
     expect(page).not.toContain('https://cdn')
     expect(page.split('\n')).toHaveLength(html.split('\n').length)
-    expect(preparePage('<p>a</p>', '/s/').startsWith('<script src="/s/=dfs/guard.js">')).toBe(true)
+    const film = '<meta name="dfs-video" content="width=1080, height=1920, fps=30, duration=2">'
+    expect(preparePage(film, '/s/', 'web', 60)).toContain(
+      `<script data-video='{"width":1080,"height":1920,"fps":60,"duration":2}' src="/s/=dfs/runtime.js"></script>`,
+    )
+    expect(preparePage('<p>a</p>', '/s/', 'web')).not.toContain('runtime.js')
+    expect(
+      preparePage('<p>a</p>', '/s/', 'hyperframes').startsWith(
+        '<script data-engine="hyperframes" src="/s/=dfs/guard.js">',
+      ),
+    ).toBe(true)
   })
 
   it('只许取这一份项目的文件，不透明来源', () => {
@@ -115,7 +125,7 @@ describe('检查', () => {
     )
     write('compositions/a.html', '<template>\n<script>\n  let a = (1\n</script>\n</template>')
     write('lib/kit.js', 'const ok = 1\nconst = 2\n')
-    const issues = await checkHyperframes(path.join(root, 'hf'))
+    const issues = await checkFilm(path.join(root, 'hf'), 'hyperframes')
     expect(issues.map(({ file, line }) => [file, line])).toEqual(
       expect.arrayContaining([
         ['index.html', 3],
@@ -132,12 +142,12 @@ describe('检查', () => {
 
   it('没有根合成时写明；写对了没有问题；JSON 脚本不查', async () => {
     write('index.html', '<p></p>')
-    expect((await checkHyperframes(path.join(root, 'hf')))[0]?.message).toContain('缺少根合成')
+    expect((await checkFilm(path.join(root, 'hf'), 'hyperframes'))[0]?.message).toContain('缺少根合成')
     write(
       'index.html',
       '<div data-composition-id="m"></div><script type="application/json">{</script><script data-src="node_modules/unused/a.js">1</script>',
     )
-    expect(await checkHyperframes(path.join(root, 'hf'))).toEqual([])
+    expect(await checkFilm(path.join(root, 'hf'), 'hyperframes')).toEqual([])
   })
 
   it('按一行代码找它在哪个文件哪一行，不唯一的不认', async () => {
@@ -147,9 +157,9 @@ describe('检查', () => {
     )
     write('a.html', '<script>\n  other.call()\n</script>')
     const dir = path.join(root, 'hf')
-    expect(await locateLine(dir, ['dup()', 'other.call()'])).toEqual({ file: 'a.html', line: 2 })
-    expect(await locateLine(dir, ['boom()'])).toEqual({ file: 'index.html', line: 3 })
-    expect(await locateLine(dir, ['dup()'])).toBeNull()
+    expect(await locateLine(dir, 'hyperframes', ['dup()', 'other.call()'])).toEqual({ file: 'a.html', line: 2 })
+    expect(await locateLine(dir, 'hyperframes', ['boom()'])).toEqual({ file: 'index.html', line: 3 })
+    expect(await locateLine(dir, 'hyperframes', ['dup()'])).toBeNull()
   })
 })
 

@@ -50,31 +50,37 @@ export function sameDraft(a: Draft, b: Draft) {
   )
 }
 
+type Kept = Pick<StyleDetail, 'name' | 'sections'>
+
 export type DraftProblem = { field: 'name' } | { field: 'section'; id: string } | { field: 'example'; id: string }
 
-export function sectionProblem(text: string) {
+export function sectionProblem(text: string, kept = '') {
   const length = text.trim().length
-  return length > STYLE_SECTION_LIMIT ? copyOf(draftCopy).tooLong(STYLE_SECTION_LIMIT, length) : null
+  return length > STYLE_SECTION_LIMIT && text.trim() !== kept.trim()
+    ? copyOf(draftCopy).tooLong(STYLE_SECTION_LIMIT, length)
+    : null
 }
 
 export function captionProblem(text: string) {
   return text.trim().length > CAPTION_LIMIT ? copyOf(draftCopy).captionTooLong(CAPTION_LIMIT) : null
 }
 
-export function nameProblem(name: string) {
-  return name.trim().length > STYLE_NAME_LIMIT ? copyOf(draftCopy).nameTooLong(STYLE_NAME_LIMIT) : null
+export function nameProblem(name: string, kept = '') {
+  return name.trim() !== kept.trim() && name.trim().length > STYLE_NAME_LIMIT
+    ? copyOf(draftCopy).nameTooLong(STYLE_NAME_LIMIT)
+    : null
 }
 
-export function draftProblem(draft: Draft): DraftProblem | null {
-  if (nameProblem(draft.name)) return { field: 'name' }
-  const section = Object.entries(draft.sections).find(([, text]) => sectionProblem(text))
+export function draftProblem(draft: Draft, base?: Kept): DraftProblem | null {
+  if (nameProblem(draft.name, base?.name)) return { field: 'name' }
+  const section = Object.entries(draft.sections).find(([id, text]) => sectionProblem(text, base?.sections[id]))
   if (section) return { field: 'section', id: section[0] }
   const example = Object.entries(draft.examples).find(([, meta]) => captionProblem(meta.caption))
   return example ? { field: 'example', id: example[0] } : null
 }
 
-export function canSave(draft: Draft) {
-  return Boolean(draft.name.trim() && !draftProblem(draft))
+export function canSave(draft: Draft, base?: Kept) {
+  return Boolean(draft.name.trim() && !draftProblem(draft, base))
 }
 
 export function isUsageEmpty(sections: Record<string, string>) {

@@ -1,4 +1,6 @@
 import {
+  ASSET_API,
+  ASSETS_PLUGIN_ID,
   copyOf,
   EFFECTS_API,
   EffectId,
@@ -9,6 +11,8 @@ import {
   type HostClimbsResponse,
   type HostProject,
   HostProjects,
+  HostVideoPlatform,
+  hostVideoPlatformPath,
   PLUGIN_TOKEN_HEADER,
   SHOTLIST_PLUGIN_ID,
   SHOTLIST_SHOTS_PATH,
@@ -16,12 +20,19 @@ import {
   type ShotThumbQuery,
   STYLES_API,
   STYLES_PLUGIN_ID,
+  type StoreMadeRequest,
+  StoreRenderResponse,
   type StyleBrief,
   type StyleCreate,
   StyleId,
   StyleList,
   StyleResponse,
   shotThumbPath,
+  TOPICS_PLUGIN_ID,
+  type TopicBrief,
+  TopicBriefResponse,
+  topicBriefPath,
+  type VideoPlatform,
 } from '@dfs/contracts'
 import { HostCaller, type HostClientOptions, imageThrough } from '@dfs/plugin-server/host-client'
 import type { EffectsResponse, StylesResponse } from '../shared/api.ts'
@@ -165,6 +176,58 @@ export class ProjectsClient {
     } catch {
       return null
     }
+  }
+}
+
+export class TopicsClient {
+  readonly #host: HostCaller
+  readonly #projectId: string | null
+
+  constructor(options: HostClientOptions, projectId: string | null) {
+    this.#host = new HostCaller(options, TOPICS_PLUGIN_ID)
+    this.#projectId = projectId
+  }
+
+  async brief(): Promise<TopicBrief | null> {
+    if (!this.#host.available || this.#projectId === null) return null
+    try {
+      const answer = await this.#host.json(topicBriefPath(this.#projectId), { signal: AbortSignal.timeout(3000) })
+      const { brief } = TopicBriefResponse.parse(answer)
+      return brief?.projectId === this.#projectId ? brief : null
+    } catch {
+      return null
+    }
+  }
+}
+
+export class VideoClient {
+  readonly #options: HostClientOptions
+  readonly #assets: HostCaller
+
+  constructor(options: HostClientOptions) {
+    this.#options = options
+    this.#assets = new HostCaller(options, ASSETS_PLUGIN_ID)
+  }
+
+  async platform(asked: VideoPlatform | null): Promise<HostVideoPlatform> {
+    const { hostUrl, token } = this.#options
+    if (!hostUrl || !token) throw new Error(copyOf(hostClientCopy).noVideo)
+    const res = await (this.#options.fetch ?? fetch)(hostUrl + hostVideoPlatformPath(asked), {
+      headers: { [PLUGIN_TOKEN_HEADER]: token },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) throw new Error(copyOf(hostClientCopy).consoleBad(res.status))
+    return HostVideoPlatform.parse(await res.json())
+  }
+
+  async store(request: StoreMadeRequest): Promise<StoreRenderResponse> {
+    const answer = await this.#assets.json(ASSET_API.made, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(5 * 60_000),
+    })
+    return StoreRenderResponse.parse(answer)
   }
 }
 

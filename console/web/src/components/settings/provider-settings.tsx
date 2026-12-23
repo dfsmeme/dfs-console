@@ -1,8 +1,6 @@
 import { ErrorText } from '@dfs/ui/components/error-text'
-import { Label } from '@dfs/ui/components/ui/label'
-import { Switch } from '@dfs/ui/components/ui/switch'
+import { Button } from '@dfs/ui/components/ui/button'
 import { cn } from '@dfs/ui/lib/utils'
-import { useId, useState } from 'react'
 import { ProviderIcon } from '@/components/chat/provider-icons'
 import { useCachedProjectList } from '@/lib/projects'
 import {
@@ -12,9 +10,11 @@ import {
   providerPreferences,
   useProviders,
 } from '@/lib/providers'
-import { reloadSettings, saveSetting } from '@/lib/settings'
+import { navigate } from '@/lib/router'
+import { saveSetting } from '@/lib/settings'
+import { settingsPath } from '@/lib/settings-sections'
 import {
-  type ProviderEnvironmentVariable,
+  PROVIDERS_SECTION,
   type ProviderId,
   type ProviderStatus,
   providerSettingKey,
@@ -22,34 +22,29 @@ import {
   type SettingsSnapshot,
 } from '../../../../shared/api'
 import { tildePath } from '../../../../shared/home-path'
+import { manageAgentsCopy } from '../../copy/components/settings/manage-agents'
 import { providerSettingsCopy } from '../../copy/components/settings/provider-settings'
 import { useCopy } from '../../lib/language'
 import { AccentColorPicker } from './accent-color-picker'
+import { EnabledSwitch, RemoveAgent, StatusDot, useActionError } from './agent-controls'
 import { ClaudeAuthSection } from './claude-auth-settings'
 import { CodexAccountSection } from './codex-account'
 import { ProviderEnvironmentRow } from './provider-environment'
 import { ProviderModelsSection } from './provider-models'
-import { PROVIDER_STATUS_DOTS, providerStatusKey, providerSummary, providerVersionLabel } from './provider-status'
+import { agentState, neverSignedIn, providerVersionLabel } from './provider-status'
 import { ProviderRefreshActions, VersionAdvisory } from './provider-updates'
 import { RedactedText } from './redacted-text'
 import { SettingFieldRow } from './setting-field'
 import { SettingsRow, SettingsSection } from './settings-layout'
-
-function StatusDot({ status }: { status: ProviderStatus | undefined }) {
-  const key = providerStatusKey(status)
-  if (key !== 'warning' && key !== 'error') return null
-  return <span className={cn('size-1.5 shrink-0 rounded-full', PROVIDER_STATUS_DOTS[key])} aria-hidden="true" />
-}
 
 function StatusContent({ status, enabled }: { status: ProviderStatus | undefined; enabled: boolean }) {
   const copy = useCopy(providerSettingsCopy)
 
   const home = useCachedProjectList()?.home ?? null
   const executable = status?.executable ? tildePath(status.executable, home) : null
-  const summary = enabled ? providerSummary(status) : { headline: copy.turnedOff, detail: null }
-  const key = enabled ? providerStatusKey(status) : 'disabled'
-  const attention = key === 'warning' || key === 'error'
-  const email = enabled && status?.loggedIn && !status.preparing ? status.account?.email : null
+  const { headline, detail } = agentState(status, enabled)
+  const reason = neverSignedIn(status) ? null : detail
+  const email = enabled && status?.enabled && status.loggedIn && !status.preparing ? status.account?.email : null
   const plan = status?.account?.plan
   const update = status?.update
   return (
@@ -57,8 +52,8 @@ function StatusContent({ status, enabled }: { status: ProviderStatus | undefined
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
         {email ? (
           <>
-            {attention ? <StatusDot status={status} /> : null}
             <span className="min-w-0 max-w-full">
+              <StatusDot status={status} enabled={enabled} />
               {copy.signedInAs}{' '}
               <RedactedText
                 key={email}
@@ -68,22 +63,17 @@ function StatusContent({ status, enabled }: { status: ProviderStatus | undefined
               />
             </span>
             {plan ? <span>· {plan}</span> : null}
-            {attention && summary.detail ? (
+            {reason ? (
               <span className="min-w-0 [overflow-wrap:anywhere]">
-                · <ErrorText text={summary.detail} />
+                · <ErrorText text={reason} />
               </span>
             ) : null}
           </>
         ) : (
-          <>
-            <StatusDot status={enabled ? status : undefined} />
-            <span>{summary.headline}</span>
-            {summary.detail ? (
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                · <ErrorText text={summary.detail} />
-              </span>
-            ) : null}
-          </>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <StatusDot status={status} enabled={enabled} />
+            <ErrorText text={reason ?? headline} />
+          </span>
         )}
       </div>
       {executable ? (
@@ -103,49 +93,17 @@ function StatusContent({ status, enabled }: { status: ProviderStatus | undefined
   )
 }
 
-function settingOf(snapshot: SettingsSnapshot, id: ProviderId, name: Parameters<typeof providerSettingKey>[1]) {
-  return snapshot.settings.find((setting) => setting.key === providerSettingKey(id, name)) as SettingInfo | undefined
+function SaveError({ error }: { error: string | null }) {
+  if (!error) return null
+  return (
+    <p role="alert" className="text-destructive-foreground">
+      <ErrorText text={error} />
+    </p>
+  )
 }
 
-export function EnabledSwitch({ id, enabled }: { id: ProviderId; enabled: boolean }) {
-  const copy = useCopy(providerSettingsCopy)
-
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const controlId = useId()
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <span className="flex items-center gap-2 text-sm">
-        <Label
-          htmlFor={controlId}
-          className={cn('cursor-pointer font-normal', enabled ? 'text-foreground' : 'text-muted-foreground')}
-        >
-          {copy.enable}
-        </Label>
-        <Switch
-          id={controlId}
-          checked={enabled}
-          disabled={saving}
-          onCheckedChange={(checked) => {
-            setError(null)
-            setSaving(true)
-            saveSetting(providerSettingKey(id, 'enabled'), Boolean(checked))
-              .catch((caught: Error) => {
-                setError(caught.message)
-                reloadSettings()
-              })
-              .finally(() => setSaving(false))
-          }}
-          aria-label={copy.enableName(PROVIDER_NAMES[id])}
-        />
-      </span>
-      {error ? (
-        <span className="text-destructive-foreground text-xs">
-          <ErrorText text={error} />
-        </span>
-      ) : null}
-    </span>
-  )
+function settingOf(snapshot: SettingsSnapshot, id: ProviderId, name: Parameters<typeof providerSettingKey>[1]) {
+  return snapshot.settings.find((setting) => setting.key === providerSettingKey(id, name)) as SettingInfo | undefined
 }
 
 export function ProviderSettingsPanel({
@@ -156,12 +114,15 @@ export function ProviderSettingsPanel({
   snapshot: SettingsSnapshot
 }) {
   const copy = useCopy(providerSettingsCopy)
+  const manageCopy = useCopy(manageAgentsCopy)
 
   const { response, error } = useProviders()
   const provider = response?.providers.find((candidate) => candidate.id === id)
   const status = provider && providerForSession(provider)
   const preferences = providerPreferences(snapshot, id)
-  const [accentError, setAccentError] = useState<string | null>(null)
+  const [switchError, setSwitchError] = useActionError()
+  const [accentError, setAccentError] = useActionError()
+  const [removeError, setRemoveError] = useActionError()
   const version = providerVersionLabel(status?.version)
   const source = preferences.enabled ? codexSignInLabel(status) : null
   const runtime = (
@@ -176,7 +137,7 @@ export function ProviderSettingsPanel({
   return (
     <>
       {error ? (
-        <p className="text-destructive-foreground text-xs">
+        <p role="alert" className="px-4 text-destructive-foreground text-sm">
           <ErrorText text={error} />
         </p>
       ) : null}
@@ -193,30 +154,14 @@ export function ProviderSettingsPanel({
               {status ? <VersionAdvisory status={status} /> : null}
             </span>
           }
-          status={<StatusContent status={status} enabled={preferences.enabled} />}
-          control={<EnabledSwitch id={id} enabled={preferences.enabled} />}
-        />
-        <SettingsRow
-          title={copy.accent}
+          inline
           status={
-            accentError ? (
-              <p className="text-destructive-foreground">
-                <ErrorText text={accentError} />
-              </p>
-            ) : null
+            <>
+              <StatusContent status={status} enabled={preferences.enabled} />
+              <SaveError error={switchError} />
+            </>
           }
-          control={
-            <AccentColorPicker
-              name={PROVIDER_NAMES[id]}
-              value={preferences.accentColor}
-              onCommit={(value) => {
-                setAccentError(null)
-                saveSetting(providerSettingKey(id, 'accentColor'), value).catch((caught: Error) =>
-                  setAccentError(caught.message),
-                )
-              }}
-            />
-          }
+          control={<EnabledSwitch id={id} enabled={preferences.enabled} onError={setSwitchError} />}
         />
       </SettingsSection>
       {id === 'codex' ? (
@@ -230,16 +175,44 @@ export function ProviderSettingsPanel({
         {runtime.map((setting) => (
           <SettingFieldRow key={setting.key} setting={setting} />
         ))}
-        <ProviderEnvironmentRow
-          key={id}
-          settingKey={providerSettingKey(id, 'environment')}
-          stored={(environment?.value ?? []) as unknown as ProviderEnvironmentVariable[]}
-        />
+        <ProviderEnvironmentRow key={id} settingKey={providerSettingKey(id, 'environment')} setting={environment} />
       </SettingsSection>
       <SettingsSection title={copy.model}>
         <div className="px-4 py-4">
           <ProviderModelsSection key={id} provider={id} reported={status?.models ?? []} preferences={preferences} />
         </div>
+      </SettingsSection>
+      <SettingsSection title={copy.manage}>
+        <SettingsRow
+          title={copy.accent}
+          inline
+          status={accentError ? <SaveError error={accentError} /> : null}
+          control={
+            <AccentColorPicker
+              name={PROVIDER_NAMES[id]}
+              value={preferences.accentColor}
+              onCommit={(value) => {
+                setAccentError(null)
+                saveSetting(providerSettingKey(id, 'accentColor'), value).catch((caught: Error) =>
+                  setAccentError(caught.message),
+                )
+              }}
+            />
+          }
+        />
+        <SettingsRow
+          title={copy.removeAgent}
+          inline
+          status={removeError ? <SaveError error={removeError} /> : null}
+          control={
+            <RemoveAgent
+              id={id}
+              onError={setRemoveError}
+              onRemoved={() => navigate(settingsPath(PROVIDERS_SECTION), { replace: true })}
+              trigger={<Button variant="outline">{manageCopy.removeOpen}</Button>}
+            />
+          }
+        />
       </SettingsSection>
     </>
   )

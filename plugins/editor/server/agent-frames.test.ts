@@ -163,9 +163,9 @@ describe('助手截帧', () => {
     expect(grabs).toEqual([])
   })
 
-  it('HyperFrames 不收合成', async () => {
-    deps.project = () => ({ engine: 'hyperframes', dir: 'video' })
+  it.each(['web', 'hyperframes'] as const)('%s 工程不收合成', async (engine) => {
+    deps.project = () => ({ engine, dir: 'video' })
     const result = await new AgentFrames(deps).grab({ composition: 'Main', seconds: [1], shots: [] }, null)
-    expect(!result.ok && result.error).toContain('只有根合成 index.html')
+    expect(!result.ok && result.error).toContain('只有 index.html 一条片子')
   })
 })

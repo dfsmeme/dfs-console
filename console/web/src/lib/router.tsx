@@ -1,5 +1,4 @@
 import { type MouseEvent, type ReactNode, useSyncExternalStore } from 'react'
-import { withSearch } from './routes'
 
 const NAVIGATE_EVENT = 'dfs:navigate'
 
@@ -22,10 +21,6 @@ function subscribe(onChange: () => void) {
 
 export function usePathname() {
   return useSyncExternalStore(subscribe, () => location.pathname)
-}
-
-export function useSearchParam(name: string) {
-  return useSyncExternalStore(subscribe, () => new URLSearchParams(location.search).get(name))
 }
 
 export function useSearch() {
@@ -51,12 +46,6 @@ export function rewriteUrl(path: string) {
   if (path === location.pathname + location.search + location.hash) return
   history.replaceState(history.state, '', path)
   window.dispatchEvent(new Event(NAVIGATE_EVENT))
-}
-
-export function updateSearch(updates: Record<string, string | null>, options: { replace?: boolean } = {}) {
-  const next = withSearch(location.pathname, location.search, updates)
-  if (next === location.pathname + location.search) return
-  navigate(next, { replace: options.replace, state: options.replace ? history.state : undefined })
 }
 
 export function useMediaQuery(query: string) {

@@ -3,7 +3,7 @@ import type { ShelfItem } from './shelf'
 export const SHELF_GAP = 16
 export const SHELF_PADDING = 16
 export const SECTION_HEAD = 40
-export const CAPTION_HEIGHT = { style: 88, effect: 72 } as const
+export const CAPTION_HEIGHT = 72
 export const COVER_RATIO = { style: 9 / 16, effect: 4 / 3 } as const
 
 const CARD_MIN = { style: 200, effect: 148 } as const
@@ -37,7 +37,7 @@ function partGrid(width: number, part: GridPart, scale: number): PartGrid {
 
 function partHeight(part: GridPart, grid: PartGrid) {
   const rows = Math.ceil(part.count / grid.columns)
-  const row = grid.cover + CAPTION_HEIGHT[part.type]
+  const row = grid.cover + CAPTION_HEIGHT
   return (part.titled ? SECTION_HEAD : 0) + rows * row + Math.max(0, rows - 1) * SHELF_GAP
 }
 

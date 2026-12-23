@@ -8,7 +8,7 @@ import { Label } from '@dfs/ui/components/ui/label'
 import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { cn } from '@dfs/ui/lib/utils'
 import { Check, CircleHelp, CircleSlash, MessageSquareText } from 'lucide-react'
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react'
 import { ChatAccessContext } from '@/lib/chat-access'
 import {
   type AnswerSheet,
@@ -269,8 +269,14 @@ export function QuestionScope({
   useEffect(() => {
     setSheets((before) => retainAnswers(before, pending))
   }, [pending])
-  const save = (id: string, sheet: AnswerSheet) => setSheets((before) => new Map(before).set(id, sheet))
-  return <QuestionContext.Provider value={{ sheets, save }}>{children}</QuestionContext.Provider>
+  const scope = useMemo(
+    () => ({
+      sheets,
+      save: (id: string, sheet: AnswerSheet) => setSheets((before) => new Map(before).set(id, sheet)),
+    }),
+    [sheets],
+  )
+  return <QuestionContext.Provider value={scope}>{children}</QuestionContext.Provider>
 }
 
 export function PendingQuestion({

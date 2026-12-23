@@ -1,5 +1,5 @@
 import '@hyperframes/player'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, type EditDoc, type Engine, editScene } from '@dfs/contracts'
 import type { HyperframesPlayer } from '@hyperframes/player'
 import type { PlaybackRange } from '@/editor/playback'
 import { framePlayerCopy } from '../copy/hyperframes/frame-player'
@@ -14,6 +14,7 @@ import {
   parseTimeline,
   sameTimeline,
 } from './timeline-message'
+import { createWebPlayer } from './web-player'
 
 export interface FrameFault {
   kind: 'error' | 'resource' | 'blocked'
@@ -22,6 +23,31 @@ export interface FrameFault {
   line: number | null
   column: number | null
   lines: string[]
+}
+
+export interface FilmElement extends HTMLElement {
+  readonly iframeElement: HTMLIFrameElement
+  readonly ready: boolean
+  readonly assetsReady: boolean
+  muted: boolean
+  playbackRate: number
+  loop: boolean
+  rangeStart: number | null
+  rangeEnd: number | null
+  open(src: string): void
+  play(): void
+  pause(): void
+  seek(time: number, options?: { keepPlaying?: boolean }): void
+  edit?(layers: readonly unknown[]): void
+}
+
+function createHyperframesPlayer(): FilmElement {
+  const element = document.createElement('hyperframes-player') as HyperframesPlayer
+  for (const name of ['src-carries-runtime', 'disable-click-to-play', 'disable-fullscreen', 'no-load-timeout'])
+    element.setAttribute(name, '')
+  element.setAttribute('sandbox-origin', 'opaque')
+  element.setAttribute('assets-loading-ui', 'none')
+  return Object.assign(element, { open: (src: string) => element.setAttribute('src', src) })
 }
 
 export interface FrameHandlers {
@@ -40,6 +66,7 @@ const SEEK_GRACE_MS = 4000
 const BUFFER_TIMEOUT_MS = 30_000
 const PICK_TIMEOUT_MS = 2000
 const LOAD_FAILED = (): string => copyOf(framePlayerCopy).loadFailed
+const FILM_STYLE = 'position:absolute;inset:0;width:100%;height:100%;z-index:0;filter:opacity(1)'
 const NO_MEDIA: FrameMediaPayload = { files: [], versions: {}, original: false }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -80,7 +107,7 @@ export function faultKey({ kind, message, url, line }: FrameFault) {
 }
 
 interface Loaded {
-  element: HyperframesPlayer
+  element: FilmElement
   timeline: FrameTimeline | null
   faults: Map<string, FrameFault>
   stopWaiting: () => void
@@ -104,6 +131,7 @@ export class FramePlayer {
   #previewTimer: number | null = null
   readonly #picks = new Map<number, (reply: FramePickReply | null) => void>()
   readonly #media: FrameMediaBridge | null
+  #doc: EditDoc | null = null
 
   constructor(
     host: HTMLElement,
@@ -119,12 +147,12 @@ export class FramePlayer {
     document.addEventListener('securitypolicyviolation', this.#onViolation)
   }
 
-  load(src: string) {
+  load(src: string, engine: Engine) {
     this.#stopPreviewCheck()
     this.#media?.pauseDownloads(true)
     this.#pendingFrame = null
     this.#next?.dispose()
-    this.#next = this.#create(src)
+    this.#next = this.#create(src, engine)
     if (!this.#current) this.#handlers.onWaiting(true)
   }
 
@@ -191,6 +219,15 @@ export class FramePlayer {
     if (this.#next && this.#media) this.#prepareFrame(this.#next)
   }
 
+  setLayers(doc: EditDoc | null) {
+    this.#doc = doc
+    for (const loaded of [this.#current, this.#next]) if (loaded) this.#drawLayers(loaded)
+  }
+
+  #drawLayers({ element, timeline }: Loaded) {
+    if (this.#doc && timeline) element.edit?.(editScene(this.#doc, timeline))
+  }
+
   setMuted(muted: boolean) {
     this.#muted = muted
     for (const loaded of [this.#current, this.#next]) if (loaded) loaded.element.muted = muted
@@ -226,13 +263,9 @@ export class FramePlayer {
     this.#next = null
   }
 
-  #create(src: string): Loaded {
-    const element = document.createElement('hyperframes-player') as HyperframesPlayer
-    for (const name of ['src-carries-runtime', 'disable-click-to-play', 'disable-fullscreen', 'no-load-timeout'])
-      element.setAttribute(name, '')
-    element.setAttribute('sandbox-origin', 'opaque')
-    element.setAttribute('assets-loading-ui', 'none')
-    element.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:0'
+  #create(src: string, engine: Engine): Loaded {
+    const element = engine === 'web' ? createWebPlayer() : createHyperframesPlayer()
+    element.style.cssText = FILM_STYLE
     element.muted = this.#muted
     element.playbackRate = this.#rate
     const faults = new Map<string, FrameFault>()
@@ -273,7 +306,9 @@ export class FramePlayer {
       else if (this.#current === loaded && !this.#next) this.#checkPreview()
     })
     element.addEventListener('error', (event) => {
-      this.#fault(loaded, { message: (event as CustomEvent<{ message?: string }>).detail?.message ?? LOAD_FAILED() })
+      this.#fault(loaded, {
+        message: (event as Event as CustomEvent<{ message?: string }>).detail?.message ?? LOAD_FAILED(),
+      })
       if (!this.#current || !this.#media) swap()
     })
     element.addEventListener(
@@ -288,7 +323,7 @@ export class FramePlayer {
       here(() => this.#fault(loaded, { message: copyOf(framePlayerCopy).audioBlocked })),
     )
     this.#host.prepend(element)
-    element.setAttribute('src', src)
+    element.open(src)
     return loaded
   }
 
@@ -397,7 +432,8 @@ export class FramePlayer {
     )
     if (!loaded || !event.source || !isRecord(event.data)) return
     if (event.data.source === 'dfs-frame') this.#onFrameMessage(loaded, event.data)
-    else if (event.data.source === 'hf-preview') this.#onRuntimeMessage(loaded, event.data)
+    else if (event.data.source === 'hf-preview' || event.data.source === 'dfs-video')
+      this.#onRuntimeMessage(loaded, event.data)
   }
 
   #onFrameMessage(loaded: Loaded, data: Record<string, unknown>) {
@@ -454,6 +490,7 @@ export class FramePlayer {
       if (!timeline || sameTimeline(loaded.timeline, timeline)) return
       const first = !loaded.timeline
       loaded.timeline = timeline
+      if (first) this.#drawLayers(loaded)
       this.#applyRange(loaded)
       if (this.#current === loaded) {
         this.#announce(loaded)

@@ -16,6 +16,9 @@ export const pairingCopy = bilingual({
     hostReplied: (status: string | number | null | undefined) => `主机返回 ${status}`,
     notConsole: '该地址未运行工作台',
     pairFailed: (status: string | number | null | undefined) => `配对失败：主机返回 ${status}`,
+    codeUnknown: '配对链接或配对码无效',
+    codeUsed: '配对链接或配对码已使用',
+    codeExpired: '配对链接或配对码已过期（有效期 10 分钟）',
     noSession: '配对失败：主机未返回登录信息',
     refused: '连接被拒绝。检查主机工作台是否正在运行，并在“地址和设备”中确认地址可用',
     noHost: '无法解析地址：检查地址拼写，并确认本机已连接到 tailnet',
@@ -23,6 +26,8 @@ export const pairingCopy = bilingual({
     unreachable: '网络不可达：本机已断网，或与主机不在同一网络',
     reset: '与主机的连接已中断',
     badCert: '主机的 HTTPS 证书无效：确认使用工作台的 Tailscale 地址',
+    unreadable: '无法读取本机登录信息',
+    revokedOrExpired: '主机已撤销本机配对，或登录已过期',
     cantConnect: (reason: string | null) => `无法连接：${reason ?? '原因未知'}`,
   },
   en: {
@@ -41,6 +46,9 @@ export const pairingCopy = bilingual({
     hostReplied: (status: string | number | null | undefined) => `Host returned ${status}`,
     notConsole: "There's no console at this address",
     pairFailed: (status: string | number | null | undefined) => `Pairing failed: host returned ${status}`,
+    codeUnknown: 'Invalid pairing link or code',
+    codeUsed: 'Pairing link or code already used',
+    codeExpired: 'Pairing link or code expired (valid for 10 minutes)',
     noSession: "Pairing failed: host didn't return a session",
     refused:
       'Connection refused. Check that the host console is running and that this address is available in “Addresses & devices”',
@@ -49,6 +57,8 @@ export const pairingCopy = bilingual({
     unreachable: 'Network unreachable: this computer is offline, or not on the same network as the host',
     reset: 'Connection to the host lost',
     badCert: "The host's HTTPS certificate is invalid. Make sure to use the console's Tailscale address",
+    unreadable: "Can't read the session saved on this computer",
+    revokedOrExpired: "The host revoked this computer's pairing, or the session expired",
     cantConnect: (reason: string | null) => `Can't connect: ${reason ?? 'unknown reason'}`,
   },
 })

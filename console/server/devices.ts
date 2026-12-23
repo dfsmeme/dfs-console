@@ -61,11 +61,16 @@ export function deviceNameFromUserAgent(ua: string) {
   return parts.length ? parts.join(' · ') : copyOf(devicesCopy).unknownDevice
 }
 
-export function createDevice(db: Database, userAgent: string, now = Date.now()) {
+export function createDevice(
+  db: Database,
+  userAgent: string,
+  now = Date.now(),
+  name = deviceNameFromUserAgent(userAgent),
+) {
   const token = randomToken(32)
   const device: Device = {
     id: randomUUID(),
-    name: deviceNameFromUserAgent(userAgent),
+    name,
     userAgent,
     pairedAt: now,
     lastUsedAt: now,

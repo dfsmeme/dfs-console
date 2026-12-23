@@ -8,7 +8,7 @@
 
 ## 中文
 
-面向科技类短视频博主的视频生产控制台。在对话里让你自己的 AI 助手（Claude、Codex、Antigravity、Pi）读素材、写分镜、做画面、剪辑出片；视频工程是你电脑上的一个普通 git 仓库，引擎用 HyperFrames。工作台跑在你自己的电脑上，手机和别的电脑配对后可以远程用。只管到出片，不做发布。
+面向科技类短视频博主的视频生产控制台。在对话里让你自己的 AI 助手（Claude、Codex、Antigravity、Pi）找选题、读素材、写分镜、做画面、剪辑出片；视频工程是你电脑上的一个普通 git 仓库，新建的是一个不绑框架的网页，已有的 HyperFrames 工程照常打开。工作台跑在你自己的电脑上，手机和别的电脑配对后可以远程用。管到出片并备好封面和发布文案，不登录平台、不代发，也不自动写口播稿。
 
 ### 安装
 
@@ -31,7 +31,7 @@
 
 **更新**：AppImage 和 Windows 安装包默认"自动下载并安装"：关窗口到托盘不装，从托盘或菜单退出时静默装上，下次打开就是新版（Windows 关机前没退出的，下次打开时先装）。设置里可以改成"自动下载，手动安装"或"仅检查更新"；客户端在连接列表页的"本机更新"里改，那是这台电脑的，主机页面里的"更新"是主机的。迁移数据不可逆、要手动迁移或要额外权限的版本不自动装，等你确认。
 
-升级前请备份数据并留足磁盘空间。桌面程序在换包前或新版首次迁移前，把本机工作台和已有的素材、风格、特效、分镜、镜头 SQLite 库一起备份到数据目录（默认 `~/.dfs-console`）的 `backups/upgrade-<时间>-<编号>/`。视频工程、素材原件、插件文件、登录信息、密钥和外部存储要另行备份。迁移失败会保留现场，不会自动用备份覆盖现库。
+升级前请备份数据并留足磁盘空间。桌面程序在换包前或新版首次迁移前，把本机工作台和已有的素材、风格、特效、分镜、镜头、选题 SQLite 库一起备份到数据目录（默认 `~/.dfs-console`）的 `backups/upgrade-<时间>-<编号>/`。视频工程、素材原件、插件文件、登录信息、密钥和外部存储要另行备份。迁移失败会保留现场，不会自动用备份覆盖现库。
 
 ### 退回旧版本
 
@@ -45,19 +45,22 @@ AppImage 和 Windows 自动更新会保留旧程序，直到新版核验通过�
 
 工作台不提供模型，也不替你装程序。第一次打开时的"上手检查"会逐项告诉你缺什么：
 
-- **git**、**Node.js 22.19 以上和 npm**：新建视频工程、预览、截帧、出片要用
+- **git**：新建和管理视频工程要用
+- **Chrome 或 Chromium** 和 **FFmpeg**：截帧、检查和出片要用，FFmpeg 也用于转写和抽帧
+- **Node.js 22.19 以上和 npm**：安装助手的命令行，以及恢复和渲染已有的 HyperFrames 工程要用
 - **至少一个助手的命令行**，用你自己的账号：
   - Claude Code（`claude`）：发布版只能用你自己的 Anthropic API key，或 Amazon Bedrock、Google Vertex AI、Microsoft Foundry，在设置里填；不支持 Claude 订阅登录
   - Codex（`codex`）：在设置里"用 ChatGPT 登录"，或填 OpenAI API key
   - Antigravity（`agy`）：在终端里用它自己的登录
   - Pi（`pi`）：只能用允许第三方客户端的那几家登录
 - **Tailscale**（可选）：手机和别的电脑经 Tailscale HTTPS 远程打开工作台
+- **fal 或 HeyGen 的 API key**（可选）：生成缺的画面，默认不选，按平台计费
 
 ### 条款提醒
 
 - 用你自己的账号和 key，费用由各家直接收；遵守各家的使用条款
 - 工作台和配对的设备只给你自己用，不要共用账号、额度或把工作台开给别人
-- 工作台什么都不收集，没有遥测和崩溃上报；联网只为助手的请求、查新版本、下载引擎和模型（设置的"关于"里列了地址）
+- 工作台什么都不收集，没有遥测和崩溃上报；联网只为助手的请求、查新版本、下载引擎和模型，以及你启用的选题信息源、网页实测和视频平台（设置的"关于"里逐项列出）
 - 第三方组件各按自己的许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：GSAP 按 Webflow 的 GSAP 标准许可；转写用的 SenseVoice-Small 由工作台在你的电脑上下载，按 FunASR 模型开源协议；发布版不带 Remotion
 - 从源码自己打的自用版带 Claude 订阅登录和 Remotion，只能给你自己用；用 Remotion 出片的公司超过 3 人要自己买 Remotion 的公司许可
 
@@ -69,7 +72,7 @@ AppImage 和 Windows 自动更新会保留旧程序，直到新版核验通过�
 |---|---|
 | `console/` | 工作台（核心）：对话、配对、插件的启动和转发 |
 | `desktop/` | 桌面程序：Electron 外壳和打包脚本 |
-| `plugins/` | 插件：剪辑 `editor`、素材 `assets`、分镜 `storyboard`、风格 `styles` |
+| `plugins/` | 插件：选题 `topics`、素材 `assets`、分镜 `storyboard`、镜头 `shotlist`、剪辑 `editor`、风格 `styles` |
 | `packages/contracts/` | 工作台和插件共用的约定 |
 | `docs/` | 需求、用户故事、架构、术语、决策、功能设计（中文） |
 
@@ -85,7 +88,7 @@ AppImage 和 Windows 自动更新会保留旧程序，直到新版核验通过�
 
 ## English
 
-A video production console for tech short-video creators. In a conversation, your own AI assistant (Claude, Codex, Antigravity or Pi) reads your footage, writes the storyboard, builds the shots and edits the cut. Each video project is a plain git repository on your computer, rendered with HyperFrames. The console runs on your own computer; your phone and other computers pair with it for remote use. It stops at the finished video and does not publish.
+A video production console for tech short-video creators. In a conversation, your own AI assistant (Claude, Codex, Antigravity or Pi) researches topics, reads your footage, writes the storyboard, builds the shots and edits the cut. Each video project is a plain git repository on your computer. New projects are framework-free web pages, and existing HyperFrames projects still open. The console runs on your own computer; your phone and other computers pair with it for remote use. It covers the finished video plus cover images and publishing copy. It does not sign in to platforms, post for you or write voice-over scripts automatically.
 
 ### Install
 
@@ -108,7 +111,7 @@ The same installation includes `dfs-console`. On Linux, use `dfs-console` with a
 
 **Updates**: the AppImage and the Windows installer default to "Download and install automatically": closing the window to the tray doesn't install, quitting from the tray or menu installs silently, and the next launch is the new version (on Windows, if you shut down without quitting, it installs on the next launch). Settings can switch to "Download automatically, install manually" or "Only check for updates"; a client changes this under "Updates for this computer" on the connection list, while "Update" inside the host's pages belongs to the host. Versions whose data migration can't be undone, needs manual steps or needs extra permissions wait for your OK.
 
-Back up your data and check available disk space before upgrading. Before replacing the app or migrating data on first launch, the desktop app saves the local workspace and existing asset, style, effect, storyboard and shot list SQLite databases together under `backups/upgrade-<time>-<id>/` in the data directory (default `~/.dfs-console`). Back up video projects, original media, plugin files, sign-in data, keys and external storage separately. If migration fails, the app leaves the databases in place and never restores a backup automatically.
+Back up your data and check available disk space before upgrading. Before replacing the app or migrating data on first launch, the desktop app saves the local workspace and existing asset, style, effect, storyboard, shot list and topic SQLite databases together under `backups/upgrade-<time>-<id>/` in the data directory (default `~/.dfs-console`). Back up video projects, original media, plugin files, sign-in data, keys and external storage separately. If migration fails, the app leaves the databases in place and never restores a backup automatically.
 
 ### Going back to an older version
 
@@ -122,19 +125,22 @@ Automatic updates on AppImage and Windows keep the old app until the new one pas
 
 The console provides no models and installs nothing for you. The onboarding checks on first launch list what is missing:
 
-- **git**, **Node.js 22.19 or later and npm**: creating video projects, previews, frame grabs and renders
+- **git**: creating and tracking video projects
+- **Chrome or Chromium** and **FFmpeg**: frame grabs, checks and renders. FFmpeg is also needed for transcripts
+- **Node.js 22.19 or later and npm**: installing assistant CLIs, and restoring and rendering existing HyperFrames projects
 - **At least one assistant CLI**, signed in with your own account:
   - Claude Code (`claude`): the release build only works with your own Anthropic API key, or Amazon Bedrock, Google Vertex AI or Microsoft Foundry, entered in Settings; Claude subscription sign-in is not supported
   - Codex (`codex`): Sign in with ChatGPT in Settings, or an OpenAI API key
   - Antigravity (`agy`): its own sign-in in your terminal
   - Pi (`pi`): only the providers that allow third-party clients
 - **Tailscale** (optional): opening the console remotely over Tailscale HTTPS
+- **A fal or HeyGen API key** (optional): generating missing visuals. Off by default and billed by the platform
 
 ### Terms
 
 - Use your own accounts and keys; each provider bills you directly. Follow each provider's terms of use
 - The console and the devices paired with it are for you alone: do not share accounts or quotas, and do not open your console to others
-- The console collects nothing: no telemetry, no crash reports. It goes online only for assistant requests, update checks and downloading engines and models (Settings → About lists the addresses)
+- The console collects nothing: no telemetry, no crash reports. It goes online only for assistant requests, update checks, engine and model downloads, and the topic sources, web tests and video platforms you turn on (listed under Settings → About)
 - Third-party components keep their own licenses, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): GSAP under the Webflow GSAP Standard License; SenseVoice-Small for transcripts is downloaded on your computer, under the FunASR Model License; release builds do not include Remotion
 - A personal build you make from source includes Claude subscription sign-in and Remotion and is for your own use only; a company of more than 3 people that renders with Remotion needs its own Remotion company license
 

@@ -1,8 +1,6 @@
-import type { StoryboardAuthor } from '@dfs/contracts'
-import { ambientLanguage, bothOf, formatDateTime, type LocalizedText } from '@dfs/contracts'
+import { ambientLanguage, formatDateTime, type MaterialMake } from '@dfs/contracts'
 import type { PanelView, StoryboardState } from '../../../shared/api'
 import { titleAt } from '../../../shared/panel-text'
-import { formatCopy } from '../copy/board/format'
 
 export { panelCode, titleAt, voiceOf } from '../../../shared/panel-text'
 
@@ -13,10 +11,6 @@ export function linesOfText(text: string) {
     .filter(Boolean)
 }
 
-export function fileName(path: string) {
-  return path.split('/').at(-1) || path
-}
-
 export function materialName(material: PanelView['materials'][number]) {
   return material.what || material.state?.label || material.id
 }
@@ -25,11 +19,6 @@ export function panelTitle(panels: readonly Pick<PanelView, 'id' | 'name'>[], id
   const at = panels.findIndex((panel) => panel.id === id)
   if (at < 0) return id
   return titleAt(panels[at] as Pick<PanelView, 'name'>, at)
-}
-
-export const AUTHOR: Record<StoryboardAuthor, LocalizedText> = {
-  owner: bothOf(formatCopy, 'owner'),
-  agent: bothOf(formatCopy, 'agent'),
 }
 
 export function clock(at: number, now = Date.now()) {
@@ -62,6 +51,7 @@ export interface MissingItem {
   what: string
   name: string
   gone: boolean
+  make?: MaterialMake | undefined
   target: { kind: 'material'; id: string } | { kind: 'ref'; ref: string }
 }
 
@@ -80,6 +70,7 @@ export function missingItems(state: Pick<StoryboardState, 'panels'>): MissingIte
           what: material.what,
           name: material.what || material.id,
           gone: false,
+          make: material.make,
           target: { kind: 'material', id: material.id },
         })
     for (const ref of panel.materials.flatMap((item) => item.state ?? []))

@@ -4,9 +4,8 @@ export const styleFieldsCopy = bilingual({
   zh: {
     cantConnect: '无法连接风格库',
     add: (label: string | number | null | undefined) => `添加${label}`,
-    none: '无',
+    noBrand: '未添加品牌风格',
     notes: '风格描述',
-    layers: '叠加',
     saveAs: '保存为风格',
     inheritedFrom: (name: string | number | null | undefined) => `沿用自《${name}》`,
     inheritedPrev: '沿用自上一个项目',
@@ -29,9 +28,8 @@ export const styleFieldsCopy = bilingual({
   en: {
     cantConnect: "Can't connect to the style library",
     add: (label: string | number | null | undefined) => `Add ${label}`,
-    none: 'None',
+    noBrand: 'No brand styles added',
     notes: 'Style notes',
-    layers: 'Layers',
     saveAs: 'Save as style',
     inheritedFrom: (name: string | number | null | undefined) => `Inherited from "${name}"`,
     inheritedPrev: 'Inherited from the previous project',

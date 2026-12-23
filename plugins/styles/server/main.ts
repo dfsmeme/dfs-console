@@ -1,19 +1,19 @@
 import { readFile } from 'node:fs/promises'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer } from 'node:http'
 import path from 'node:path'
-import type { Duplex } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { copyOf, envLanguage, PLUGIN_TOKEN_ENV, setAmbientLanguage } from '@dfs/contracts'
 import { builtPluginPage, pluginDevEnabled } from '@dfs/contracts/plugin-page'
 import { WriteGuard } from '@dfs/contracts/write-guard'
-import { type AuthConfig, checkRequest, gateRequestOf, generateToken } from '@dfs/plugin-server/auth'
+import { type AuthConfig, generateToken } from '@dfs/plugin-server/auth'
 import { migrateOnly } from '@dfs/plugin-server/database'
 import { serveDevPages } from '@dfs/plugin-server/dev-pages'
-import { EventSockets, routeUpgrade } from '@dfs/plugin-server/event-socket'
+import { EventSockets } from '@dfs/plugin-server/event-socket'
 import { EventHub } from '@dfs/plugin-server/events'
+import { servePluginFront } from '@dfs/plugin-server/front'
 import { itemsNotice } from '@dfs/plugin-server/items'
-import { isUnder, normalizeBase, stripBase } from '@dfs/plugin-server/routing'
+import { normalizeBase } from '@dfs/plugin-server/routing'
 import { WorkTracker } from '@dfs/plugin-server/work'
 import { getRequestListener } from '@hono/node-server'
 import type { ServerEvent } from '../shared/api.ts'
@@ -46,7 +46,6 @@ const writes = new WriteGuard({ name: 'styles', api: PLUGIN_API_VERSION })
 
 const listenHost = '127.0.0.1'
 const USAGE = (): string => copyOf(mainCopy).usage
-const MCP_PATH = 'mcp'
 const EFFECTS_DIR = 'effects'
 
 const { values } = parseArgs({ options: { port: { type: 'string' }, base: { type: 'string' } }, strict: true })
@@ -154,11 +153,6 @@ const handleMcp =
       )
     : null
 
-function sendText(res: ServerResponse, status: number, text: string) {
-  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(text)
-}
-
 const httpServer = createServer()
 const devPages = pluginDevEnabled(auth.mode, process.env)
   ? serveDevPages({
@@ -172,44 +166,21 @@ const devPages = pluginDevEnabled(auth.mode, process.env)
     })
   : null
 await devPages?.ready()
-const page = getRequestListener(builtPluginPage(base, 'styles', (file) => readFile(path.join(pluginDir, 'dist', file))))
-
-httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
-  const decision = checkRequest(gateRequestOf(req), auth)
-  if (decision.kind === 'deny') return sendText(res, decision.status, decision.message)
-  if (decision.kind === 'redirect') {
-    res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie, 'Cache-Control': 'no-store' })
-    res.end()
-    return
-  }
-  const inner = stripBase(req.url ?? '/', base)
-  if (inner === null) return devPages ? devPages.handle(req, res) : sendText(res, 404, 'not found')
-  if (isUnder(inner, 'api')) {
-    req.url = inner
-    writes.handle(req, res, () => handleApi(req, res))
-    return
-  }
-  if (isUnder(inner, MCP_PATH)) {
-    if (!handleMcp) return sendText(res, 404, copyOf(mainCopy).toolsHostedOnly)
-    req.url = inner
-    handleMcp(req, res)
-    return
-  }
-  if (devPages) devPages.handle(req, res)
-  else page(req, res)
-})
-
-httpServer.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
-  routeUpgrade(req, socket, head, {
-    auth,
-    base,
-    events: eventSockets,
-    hmr: (hmrReq, hmrSocket, hmrHead) => {
-      if (devPages) devPages.upgrade(hmrReq, hmrSocket, hmrHead)
-      else hmrSocket.destroy()
-    },
-  }),
+const page = getRequestListener(
+  builtPluginPage(base, PLUGIN.id, (file) => readFile(path.join(pluginDir, 'dist', file))),
 )
+
+servePluginFront(httpServer, {
+  auth,
+  base,
+  writes,
+  events: eventSockets,
+  api: handleApi,
+  mcp: handleMcp,
+  toolsRefused: () => copyOf(mainCopy).toolsHostedOnly,
+  page,
+  devPages,
+})
 
 httpServer.on('error', (error: NodeJS.ErrnoException) => {
   console.error(error.code === 'EADDRINUSE' ? copyOf(mainCopy).portInUse(port) : error)

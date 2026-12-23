@@ -383,5 +383,6 @@ export interface DesktopBridge {
   revealFile?: FileReveal
   installTool?(tool: SetupTool): Promise<InstallResult>
   openConnections?(): Promise<void>
+  asksBeforeLeaving?: true
   pathForFile(file: File): string
 }

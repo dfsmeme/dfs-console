@@ -25,7 +25,7 @@ skills/<名字>/SKILL.md 给助手的 skill：拆分镜、分镜爬坡的细则�
 server/launch.ts       入口（`@dfs/plugin-server/launch`）：工作台以只清理的方式起时（`DFS_PLUGIN_DELETE_ONLY`）进 delete-only.ts，平时进 main.ts
 server/delete-only.ts  只清理的方式：不碰项目目录，只开库、按前缀里的项目 ID 回 health 和删除工程
 server/project-delete.ts 删除工程时：列出分镜几条，删掉这个项目在库里的行
-server/main.ts         Node HTTP 服务：先过鉴权，按 --base 去掉前缀；/api 交给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite
+server/main.ts         启动：开库，拼起服务，请求交给 `@dfs/plugin-server/front`；页面默认读 dist/，开发模式用包里的 dev-pages.ts
 server/plugin.ts       插件的 ID 和名字（同素材插件）
 @dfs/plugin-server/config、project-files  数据目录、缓存目录、工作台地址、项目 ID、项目文件与视频工程
 server/db.ts           库 storyboard.db：整份、分镜的历史、撤销一轮的差别、素材的名字、看过的版本；还没搬去镜头表的旧数据（带镜头的）只读打开，等 `plugins/shotlist` 的搬数据命令
@@ -45,15 +45,19 @@ server/inherit-style.ts 新项目的分镜表沿用上一个项目的主风格�
 server/mcp.ts、mcp-guide.ts  给助手的工具；总说明（只说工具）、点名 skill 的情况提示
 server/app.ts          给页面和别的插件的接口（镜头表读 `api/brief`，页面读 `api/shots`，风格库读设 `api/main-style`）
 server/main-style-route.ts 给风格库从库选用读、设主风格和自由度（`api/main-style`），走 update_board
+server/visuals.ts      在视频平台上生成缺的画面：请求、负责人确认后提交、等结果、取消、存进素材库并关联回配图素材
+server/visual-platforms.ts 各视频平台的接口（fal、HeyGen）：型号、上限、提交、查进度、取消。对照的官方文档见 docs/research/vendor-terms.md
+server/visual-testing.ts 测试用的模拟平台
 server/item-uses.ts    所有项目里哪些分镜（配图素材、录音段）在用哪些素材，哪些项目的主风格、品牌风格在用哪些风格
 server/items.ts        登记分镜和风格：查找的条目、现在的名字、交接卡片
 server/testing.ts      测试用的：假的风格库，临时项目和假素材库用 @dfs/plugin-server/testing
 shared/api.ts          server 和 web 共用的接口类型
 shared/animatic.ts     口播的时长：有录音段的按录音段，别的按字数估（工具返回用，数和镜头表 skill『做样片』里写的对上）
+shared/visuals.ts      生成请求的状态和页面看到的内容
 shared/climb.ts        爬坡的路径、存下的一轮和按处列出的类型
 web/                   Vite + React 页面，@ 指向 web/src
-  src/board/page.tsx   分镜页：窗口工具、目录与定位（header.tsx）、按口播时长分组（groups.ts、group-head.tsx）、表格和文案（panel-list.tsx、index.css）、底部操作（picked-bar.tsx）、单个与多选引用（refer.ts、ref-card.ts）、配图素材缩略图（material-thumb.tsx、material-strip.ts）。行内编辑（cell-edit.tsx、table-cells.tsx）复用 @dfs/ui 的编辑器，失败或刷新后恢复（包里的 cell-drafts.ts、draft-alerts.tsx）；框选、展开收起、详情栏与分隔线用 @dfs/ui。意见的描述和定位在 comments.ts，清单由工作台管理
-  src/board/           右边一栏：一条分镜（panel-side.tsx）、历史和写一句（side-parts.tsx）、整份和缺素材（board-side.tsx）、文案（script-side.tsx）、爬坡建议（climb-side.tsx，列表 use-climbs.ts，交接卡片 climb-text.ts）；落在哪几个镜头（shot-ranges.ts 读 `api/shots` 并在镜头表里打开，shot-links.tsx）；表上写一句怎么改（comment-dialog.tsx）；表上的弹窗（壳是包里的 board-dialog.tsx，关联素材、历史、试听口播 item-dialogs.tsx，看素材 material-dialog.tsx、试听口播 take-dialog.tsx（一串句子 takes.ts，播放按钮 take-button.tsx）、播放 media-player.tsx、player-time.ts（进度条只铺片段时的范围；"整段"开关在这一页里记着 whole-scrub.ts），在素材窗口里打开 play-material.ts、play-request.ts）；关联素材（materials.tsx）、序号下标记的气泡（包里的 mark-tip.tsx）、未读的"已改"和详情里的"上次看过以后"（unread.tsx）；右键菜单（一条、选中的几条：panel-menu.tsx，挪到哪、一组还是一条：panel-menu-model.ts；缺素材的一项在 board-side.tsx）、自动存的文本框和挑素材在 `@dfs/ui`（auto-field.tsx、ref-picker.tsx）、风格的列表和叠好的层（style-list.tsx、style-fields.tsx）、填进对话的文字（comments.ts、design.ts 交给镜头表的『做设计』）
+  src/board/page.tsx   分镜页：窗口工具、目录与定位（header.tsx）、按口播时长分组（groups.ts、group-head.tsx）、表格和文案（panel-list.tsx、index.css）、行上的方向键和焦点（包里的 row-keys.ts）、底部操作（picked-bar.tsx）、单个与多选引用（refer.ts、ref-card.ts）、配图素材缩略图（material-thumb.tsx、material-strip.ts）。行内编辑（cell-edit.tsx、table-cells.tsx）复用 @dfs/ui 的编辑器，失败或刷新后恢复（包里的 cell-drafts.ts、draft-alerts.tsx）；框选、展开收起、详情栏与分隔线用 @dfs/ui。意见的描述和定位在 comments.ts，清单由工作台管理
+  src/board/           右边一栏：一条分镜（panel-side.tsx）、历史和写一句（side-parts.tsx）、整份和缺素材（board-side.tsx）、文案（script-side.tsx）、爬坡建议（climb-side.tsx，列表 use-climbs.ts，交接卡片 climb-text.ts）；落在哪几个镜头（shot-ranges.ts 读 `api/shots` 并在镜头表里打开，shot-links.tsx）；表上写一句怎么改（comment-dialog.tsx）；表上的弹窗（壳是包里的 board-dialog.tsx，关联素材、历史、试听口播 item-dialogs.tsx，看素材 material-dialog.tsx、试听口播 take-dialog.tsx（一串句子 takes.ts，播放按钮 take-button.tsx）、播放 media-player.tsx、player-time.ts（进度条只铺片段时的范围；"整段"开关在这一页里记着 whole-scrub.ts），在素材窗口里打开 play-material.ts、play-request.ts）；关联素材（materials.tsx）、序号下标记的气泡（包里的 mark-tip.tsx）、未读的"已改"和详情里的"上次看过以后"（unread.tsx）；右键菜单（一条、选中的几条：panel-menu.tsx，挪到哪、一组还是一条：panel-menu-model.ts；缺素材的一项在 board-side.tsx）、自动存的文本框和挑素材在 `@dfs/ui`（auto-field.tsx、ref-picker.tsx）、主风格卡片和选择（main-style.tsx）、风格的列表和叠好的层（style-list.tsx、style-fields.tsx）、填进对话的文字（comments.ts、design.ts 交给镜头表的『做设计』）
   src/main.tsx         `setPluginPage('storyboard', …)` 告诉 `@dfs/ui` 插件 ID 和叫法（包里出错说明、返回按钮的字）；和工作台的消息往来、出错说明、空状态这些共用件在 `@dfs/ui`
 vite.config.ts         root 是 web/，打包输出到 dist/
 ```

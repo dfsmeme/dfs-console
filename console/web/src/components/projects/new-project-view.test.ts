@@ -46,7 +46,7 @@ it('不在设置里改的问题不给链接', () => {
   expect(links).toEqual([])
 })
 
-it('新建表单只输入短名和可选标题，保留引擎选择', () => {
+it('新建表单只输入短名和可选标题，不选制作方式', () => {
   const html = renderToStaticMarkup(
     createElement(NewProjectView, {
       home: '/home/me',
@@ -58,5 +58,5 @@ it('新建表单只输入短名和可选标题，保留引擎选择', () => {
   )
   expect(html.match(/data-slot="input"/g)).toHaveLength(2)
   expect(html).toContain('placeholder="ai_meeting"')
-  expect(html).toContain('data-engine-option="hyperframes"')
+  expect(html).not.toContain('role="radio"')
 })

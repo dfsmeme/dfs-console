@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { exampleFileName, parseUsage, proposalsMarkdown, readManifest, usageMarkdown } from './package-format.ts'
+import {
+  exampleFileName,
+  parseUsage,
+  proposalsMarkdown,
+  readManifest,
+  usageMarkdown,
+  usageNames,
+} from './package-format.ts'
 
 describe('导出的用法', () => {
   it('写成 Markdown，每节一个标题；读回来照原样，节里自己的标题不打断', () => {
@@ -14,12 +21,17 @@ describe('导出的用法', () => {
     expect(parseUsage(markdown)).toEqual({ overview: '先读 00。\n\n## 资料里的小节\n照抄。', rough: '一条一个主语。' })
     expect(parseUsage(markdown.replaceAll('\n', '\r\n'))).toEqual(parseUsage(markdown))
     expect(parseUsage('# 只有标题')).toEqual({})
+    expect(usageNames(markdown)).toEqual({ overview: '总述', rough: '拆粗分镜' })
   })
 
   it('style.json：不是这个格式的当普通文件；是这个格式但不对的写原因', () => {
     expect(readManifest(Buffer.from('{"name":"x"}'))).toBeNull()
     expect(readManifest(Buffer.from('nope'))).toBeNull()
     expect(readManifest(Buffer.from('{"format":"dfs-style","formatVersion":2}'))).toMatchObject({ ok: false })
+    const name = '长'.repeat(61)
+    const old = { format: 'dfs-style', formatVersion: 2, id: 'sty_01M8SPMJK9KNY0ASCG9XMC0NK2', name, brand: false }
+    const rest = { cover: null, version: 1, exportedAt: 1, usage: 'usage.md', examples: [] }
+    expect(readManifest(Buffer.from(JSON.stringify({ ...old, ...rest })))).toMatchObject({ manifest: { name } })
   })
 
   it('另外加的示例按先后编号，文件名里不能当路径的字换掉', () => {

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { PairResponse } from '../shared/api.ts'
 import type { Database } from './db.ts'
 import { sha256 } from './hash.ts'
 
@@ -6,7 +7,7 @@ export const PAIRING_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 export const PAIRING_CODE_LENGTH = 12
 export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000
 
-export type ConsumeFailure = 'unknown' | 'used' | 'expired'
+export type ConsumeFailure = Extract<PairResponse, { ok: false }>['reason']
 export type ConsumeResult = { ok: true } | { ok: false; reason: ConsumeFailure }
 
 export function generatePairingCode() {

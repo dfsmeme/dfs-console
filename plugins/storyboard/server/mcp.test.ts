@@ -234,6 +234,22 @@ describe('给助手的工具', () => {
     expect(panelOf(s, 'hub1')).toMatchObject({ visual: 'x', lines: [{ text: '负责人改的' }] })
   })
 
+  it('还没有的素材能写怎么补，换说明时留着，关联上就去掉', async () => {
+    const { s, call } = started()
+    const version = () => panelOf(s, 'hub1').version
+    const material = () => panelOf(s, 'hub1').materials[0]
+    await call(TOOL.updatePanel, {
+      panel: 'hub1',
+      version: version(),
+      materials: [{ id: 'm1', what: '数字弹出', make: 'code' }],
+    })
+    await call(TOOL.updatePanel, { panel: 'hub1', version: version(), materials: [{ id: 'm1', what: '数字弹出来' }] })
+    expect(material()).toMatchObject({ what: '数字弹出来', make: 'code' })
+    expect((await call(TOOL.getStoryboard)).panels[0].materials[0].make).toBe('code')
+    await call(TOOL.linkMaterial, { material: 'm1', ref: `asset:${ASSET_A}` })
+    expect(material()?.make).toBeUndefined()
+  })
+
   it('素材没写 ref 的留着原来的', async () => {
     const { s, call } = started()
     owner(s, [

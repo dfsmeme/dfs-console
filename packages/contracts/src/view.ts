@@ -182,10 +182,14 @@ export const BOOKMARKS_CHANGED = 'ui/notifications/bookmarks-changed'
 export const BookmarksChanged = z.object({ method: z.literal(BOOKMARKS_CHANGED), params: ViewBookmarks })
 
 const Registration = z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/)
+export const CiteRef = z.object({ registration: Registration, sequence: z.number().int().positive() })
+
+export type CiteRef = z.infer<typeof CiteRef>
+
 export const HostMessage = z.discriminatedUnion('method', [
   z.object({
     method: z.literal(CITE),
-    params: z.object({ registration: Registration, sequence: z.number().int().positive() }),
+    params: CiteRef,
   }),
   ReviewChanged,
   BookmarksChanged,
@@ -322,6 +326,7 @@ export const ViewComposeRequest = z.object({
     preview: CardPreview.optional(),
     handoff: z.string().min(1).max(100).optional(),
     draft: z.string().max(COMPOSE_TEXT_LIMIT).optional(),
+    cite: CiteRef.optional(),
   }),
 })
 
@@ -383,6 +388,7 @@ export const ViewDelegateRequest = z.object({
     text: z.string().trim().min(1).max(COMPOSE_TEXT_LIMIT),
     stoppedNote: z.string().trim().min(1).max(DELEGATE_NOTE_LIMIT).optional(),
     audience: ToolAudience.optional(),
+    project: ProjectId.optional(),
   }),
 })
 

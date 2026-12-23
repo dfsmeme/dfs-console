@@ -1,5 +1,5 @@
 import { Button } from '@dfs/ui/components/ui/button'
-import { FolderKanban, Moon } from 'lucide-react'
+import { FolderKanban, Moon, TriangleAlert } from 'lucide-react'
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -8,16 +8,19 @@ import { useEngineChoice } from '@/engines/choose-engine'
 import { embedded, useWindowBarStyle } from '@/lib/host'
 import type { AnyComposition } from '@/remotion/internals'
 import { CompositionFaceCopy, CompositionSelect } from './composition-select'
-import { ActionButton, type HeaderAction, MoreButtonCopy, MoreMenu } from './header-actions'
-import { actionLayout, fitHeader, HEADER_GAP, type HeaderFit, type HeaderWidths, ROOMY, sameFit } from './header-fit'
+import { ActionButton, type HeaderAction, type HeaderHint, MoreButtonCopy, MoreMenu } from './header-actions'
+import {
+  actionLayout,
+  fitHeader,
+  HEADER_GAP,
+  type HeaderFit,
+  type HeaderWidths,
+  type HintFace,
+  headerGroups,
+  ROOMY,
+  sameFit,
+} from './header-fit'
 import type { StatusLevel } from './status'
-
-export interface HeaderHint {
-  key: string
-  text: string
-  title: string
-  testId: string
-}
 
 export interface HeaderComposition {
   compositions: AnyComposition[]
@@ -25,13 +28,7 @@ export interface HeaderComposition {
   onChange: (id: string) => void
 }
 
-function naturalWidth(element: Element) {
-  let width = element.getBoundingClientRect().width
-  for (const cut of element.querySelectorAll('.truncate')) width += cut.scrollWidth - cut.clientWidth
-  return width
-}
-
-function readWidths(bar: HTMLElement, ids: readonly string[]): HeaderWidths {
+function readWidths(bar: HTMLElement, ids: readonly string[], menu: boolean): HeaderWidths {
   const width = (element: Element) => element.getBoundingClientRect().width
   const one = (name: string) => {
     const element = bar.querySelector(`[data-fit="${name}"]`)
@@ -63,31 +60,36 @@ function readWidths(bar: HTMLElement, ids: readonly string[]): HeaderWidths {
             icon: statusIcon ?? 0,
           }
         : null,
-    hints: [...bar.querySelectorAll('[data-fit="hint"]')].map(naturalWidth),
+    hints: [...bar.querySelectorAll('[data-fit="hint"]')].map((element) => {
+      const [text, icon] = [...element.children].map(width)
+      return { text: text ?? 0, icon: icon ?? 0 }
+    }),
     actions: ids.map((id) => ({ label: labels.get(id) ?? 0, icon: icons.get(id) ?? 0 })),
     more: one('more') ?? 0,
+    menu,
     trailing: [...bar.querySelectorAll('[data-fit="trailing"]')].map(width),
   }
 }
 
-const OBSERVED = '[data-fit]:not([data-fit="hint"])'
+const OBSERVED = '[data-fit]'
 
-function useHeaderFit(actions: readonly HeaderAction[]) {
+function useHeaderFit(actions: readonly HeaderAction[], menu: boolean) {
   const header = useRef<HTMLElement>(null)
   const [fit, setFit] = useState<HeaderFit>(ROOMY)
-  const latest = useRef(actions)
-  latest.current = actions
+  const latest = useRef({ actions, menu })
+  latest.current = { actions, menu }
   const apply = useCallback((sync: boolean) => {
     const bar = header.current
     if (!bar) return
     const style = getComputedStyle(bar)
     const space = bar.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
-    const list = latest.current
+    const { actions: list, menu: always } = latest.current
     const next = fitHeader(
       space,
       readWidths(
         bar,
         list.map((action) => action.id),
+        always,
       ),
       list.map((action) => action.rank),
     )
@@ -154,6 +156,22 @@ function ProjectTitle({ name, repoDir, fit }: { name: string; repoDir?: string; 
   )
 }
 
+function HintBadge({ hint, face, live }: { hint: HeaderHint; face: HintFace; live?: boolean }) {
+  const icon = face === 'icon'
+  return (
+    <ToneBadge
+      tone="warning"
+      className={icon ? 'shrink-0' : 'min-w-0 shrink-[100] justify-start'}
+      title={live ? hint.title : undefined}
+      role={icon ? 'img' : undefined}
+      aria-label={icon ? hint.text : undefined}
+      data-testid={live ? hint.testId : undefined}
+    >
+      {icon ? <TriangleAlert /> : <span className="truncate">{hint.text}</span>}
+    </ToneBadge>
+  )
+}
+
 export function EditorHeader({
   project,
   composition,
@@ -168,8 +186,8 @@ export function EditorHeader({
   actions: readonly HeaderAction[]
 }) {
   const choice = useEngineChoice()
-  const actions = choice.action ? [choice.action, ...tools] : tools
-  const { header, fit } = useHeaderFit(actions)
+  const { row: actions, menu } = headerGroups(choice.action ? [...tools, choice.action] : tools)
+  const { header, fit } = useHeaderFit(actions, menu.length > 0)
   const barStyle = useWindowBarStyle()
   const { step } = fit
   const layout = actionLayout(
@@ -177,7 +195,14 @@ export function EditorHeader({
     actions.map((action) => action.rank),
   )
   const inline = actions.filter((_, index) => layout[index]?.inline)
+  const buttons = (main: boolean) =>
+    inline
+      .filter((action) => (action.place === 'main') === main)
+      .map((action) => (
+        <ActionButton key={action.id} action={action} labeled={layout[actions.indexOf(action)]?.labeled ?? false} />
+      ))
   const folded = actions.filter((_, index) => !layout[index]?.inline)
+  const tucked = step.hints === 'menu' ? hints : []
   return (
     <header
       ref={header}
@@ -197,24 +222,14 @@ export function EditorHeader({
           />
         ) : null}
         {status(step.status)}
-        {hints.map((hint) => (
-          <ToneBadge
-            key={hint.key}
-            tone="warning"
-            className="min-w-0 shrink-[100] justify-start"
-            title={hint.title}
-            data-testid={hint.testId}
-            data-fit="hint"
-          >
-            <span className="truncate">{hint.text}</span>
-          </ToneBadge>
-        ))}
+        {step.hints === 'menu'
+          ? null
+          : hints.map((hint) => <HintBadge key={hint.key} hint={hint} face={step.hints} live />)}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        {inline.map((action) => (
-          <ActionButton key={action.id} action={action} labeled={layout[actions.indexOf(action)]?.labeled ?? false} />
-        ))}
-        {folded.length > 0 ? <MoreMenu actions={folded} /> : null}
+        {buttons(false)}
+        {folded.length + menu.length + tucked.length > 0 ? <MoreMenu groups={[folded, menu]} hints={tucked} /> : null}
+        {buttons(true)}
         <ThemeToggle />
       </div>
       <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden">
@@ -226,6 +241,12 @@ export function EditorHeader({
               <CompositionFaceCopy compositions={composition.compositions} value={composition.value} face="named" />
             </>
           ) : null}
+          {hints.map((hint) => (
+            <div key={hint.key} className="flex w-max" data-fit="hint">
+              <HintBadge hint={hint} face="text" />
+              <HintBadge hint={hint} face="icon" />
+            </div>
+          ))}
           {actions.map((action) => (
             <ActionButton key={`${action.id}-label`} action={action} labeled fit="action-label" />
           ))}

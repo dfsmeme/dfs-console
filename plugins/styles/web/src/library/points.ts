@@ -33,4 +33,14 @@ export function pointsOf(
   return points
 }
 
+export function bySection(points: readonly Point[]) {
+  const groups: { section: string; points: Point[] }[] = []
+  for (const point of points) {
+    const last = groups.at(-1)
+    if (last?.section === point.section) last.points.push(point)
+    else groups.push({ section: point.section, points: [point] })
+  }
+  return groups
+}
+
 export const filledTiers = (points: TierPoints) => STYLE_TIERS.filter((tier) => points[tier].length)

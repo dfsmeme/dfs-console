@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FramePlayer, READY_TIMEOUT_MS } from './frame-player'
+import { createWebPlayer } from './web-player'
 
 vi.mock('@hyperframes/player', () => ({}))
+vi.mock('./web-player', () => ({ createWebPlayer: vi.fn() }))
 
 class Player extends EventTarget {
   style = {}
@@ -56,7 +58,7 @@ function setup(preview = true) {
     media: preview ? media : undefined,
   })
   const load = () => {
-    player.load('index.html')
+    player.load('index.html', 'hyperframes')
     return host.prepend.mock.lastCall?.[0] as Player
   }
   const first = load()
@@ -201,4 +203,14 @@ it('只给确实正在定位的当前视频一次宽限，解码后即换，定�
   expect(handlers.onFaults).toHaveBeenLastCalledWith([expect.objectContaining({ kind: 'error' })], true)
   player.destroy()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['web', 'hyperframes'] as const)('%s 工程的画面单独合成一遍', (engine) => {
+  const film = new Player()
+  vi.mocked(createWebPlayer).mockReturnValue(film as unknown as ReturnType<typeof createWebPlayer>)
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { createElement: () => film }))
+  const { player } = setup()
+  player.load('index.html', engine)
+  expect(film.style).toMatchObject({ cssText: expect.stringContaining('filter:opacity(1)') })
+  player.destroy()
 })

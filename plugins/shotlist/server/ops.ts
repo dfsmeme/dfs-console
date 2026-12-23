@@ -13,7 +13,6 @@ import {
   Shot,
   ShotList,
   type StoryboardAuthor,
-  StoryboardId,
   semicolon,
   shotListIssues,
 } from '@dfs/contracts'
@@ -417,8 +416,4 @@ export function stamped(before: ShotList, after: ShotList, stamp: Stamp, last: L
   })
   const order = (list: ShotList) => [list.shots.map((shot) => shot.id), list.motions.map((motion) => motion.id)]
   return { shots, motions, ...(sameJsonValue(order(before), order(after)) ? trace(before) : fresh) }
-}
-
-export function isItemId(value: unknown): value is string {
-  return StoryboardId.safeParse(value).success
 }

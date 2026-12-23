@@ -1,5 +1,13 @@
-import type { AssetBrief, Engine, EngineCandidate, PullMethod, SourceLocation } from '@dfs/contracts'
+import type { AssetBrief, EditDoc, Engine, EngineCandidate, PullMethod, SourceLocation, WebVideo } from '@dfs/contracts'
 import type { RendersState } from './renders.ts'
+
+export type EditResponse = { ok: true; doc: EditDoc; revision: string; video: WebVideo } | { ok: false; error: string }
+
+export type EditSaveResponse =
+  | { ok: true; doc: EditDoc; revision: string; video: WebVideo; extended: boolean }
+  | { ok: false; conflict: boolean; error: string }
+
+export type RoughCutResponse = EditSaveResponse & { notes: string[] }
 
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm'
 
@@ -219,11 +227,13 @@ export interface FrameDependencies {
 
 export interface HyperframesInfo {
   dependencies?: FrameDependencies
+  engine: Engine
+  video: WebVideo | null
   id: string
   name: string
   dir: string
   repoDir: string
-  versions: { project: string[]; editor: string }
+  versions: { project: string[]; editor: string } | null
   issues: HyperframesIssue[]
   effect?: EffectSiteInfo
 }
@@ -285,7 +295,6 @@ export interface MediaTagsResponse {
 }
 
 export type ServerEvent =
-  | { type: 'engine-progress'; line: string }
   | { type: 'engines'; state: EnginesState }
   | { type: 'hyperframes'; dir: string; files: string[] }
   | { type: 'assets'; state: ProjectAssetsState }
@@ -297,6 +306,7 @@ export type ServerEvent =
   | { type: 'public'; files: Record<string, number>; sourceChanged?: boolean }
   | { type: 'source'; files: string[] }
   | { type: 'renders'; state: RendersState }
+  | { type: 'publishing'; renderId: string; at: number }
   | { type: 'frame-compression'; dir: string; status: CompressionStatus }
   | { type: 'frame-public'; dir: string; files: Record<string, number>; sourceChanged?: boolean }
 

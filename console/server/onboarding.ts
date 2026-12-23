@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { basename } from 'node:path'
 import { bothOf, copyOf } from '@dfs/contracts'
 import { AGENT_TOOLS, type ToolChecks, type ToolState } from '@dfs/contracts/desktop'
 import { execFileCommand, findExecutable } from '@dfs/contracts/process'
@@ -55,6 +56,7 @@ export const ONBOARDING_LINKS = {
   pi: { label: 'Pi', url: 'https://pi.dev' },
   tailscale: { label: bothOf(onboardingCopy, 'tailscaleSite'), url: 'https://tailscale.com/download' },
   ffmpeg: { label: bothOf(onboardingCopy, 'ffmpegSite'), url: 'https://ffmpeg.org/download.html' },
+  browser: { label: bothOf(onboardingCopy, 'browserSite'), url: 'https://www.google.com/chrome/' },
 } satisfies Record<string, OnboardingLink>
 
 function windows(platform: NodeJS.Platform) {
@@ -130,6 +132,18 @@ function ffmpegItem(version: string | null, platform: NodeJS.Platform): Onboardi
   }
 }
 
+function browserItem(path: string | null): OnboardingItem {
+  return {
+    id: 'browser',
+    name: copyOf(onboardingCopy).browser,
+    optional: false,
+    ok: path !== null,
+    found: path && basename(path),
+    missing: copyOf(onboardingCopy).noBrowser,
+    links: [ONBOARDING_LINKS.browser],
+  }
+}
+
 function assistantItem(providers: ProviderStatus[], tools: ToolChecks): OnboardingItem {
   const enabled = providers.filter((provider) => provider.enabled)
   const installed = enabled.filter(
@@ -166,6 +180,7 @@ function tailscaleItem(version: string | null, platform: NodeJS.Platform): Onboa
 export interface OnboardingOptions {
   db: Database
   probe: ProbeCommand
+  browser: () => string | null
   providers: (refresh: boolean) => Promise<ProviderStatus[]>
   agentTool?: (provider: ProviderId) => ToolState
   refreshPath?: () => Promise<boolean>
@@ -238,6 +253,7 @@ export class Onboarding {
         nodeItem(nodeVersion, platform),
         npmItem(npxVersion ? npmVersion : null, nodeVersion !== null),
         ffmpegItem(check('ffmpeg', ffmpeg), platform),
+        browserItem(this.#options.browser()),
         assistantItem(providers, tools),
         ...(tailscaleAllowed ? [tailscaleItem(check('tailscale', tailscale), platform)] : []),
       ],

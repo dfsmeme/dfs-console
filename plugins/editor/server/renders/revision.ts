@@ -81,6 +81,9 @@ export function countsIgnored(inside: string, skip: readonly string[]) {
   return !/\.(part|tmp)$/i.test(inside)
 }
 
+export const HYPERFRAMES_GENERATED =
+  /^\.hyperframes\/(?:(?:artifacts|cache)(?:\/|$)|(?:history-|render-outputs|video-state|project\.lock))/
+
 async function walk(dir: string, rel: string, found: string[]) {
   const entries = await readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => [])
   for (const entry of entries) {
@@ -132,6 +135,7 @@ export async function readRevision(
   scopeDir: string,
   ignored?: IgnoredScope,
   outputs?: { files: ReadonlySet<string>; legacy: boolean },
+  generated: RegExp | null = null,
 ): Promise<RenderRevision> {
   const scope = path.relative(repoDir, scopeDir).split(path.sep).join('/') || '.'
   const commit = (await git(repoDir, ['rev-parse', '--verify', '--quiet', 'HEAD']))?.trim() || null
@@ -147,7 +151,13 @@ export async function readRevision(
   const files = parseStaged(staged)
   const changed = parseStatusPaths(status)
   for (const file of untracked.split('\0')) if (file) changed.add(file)
-  for (const file of outputs?.files ?? []) {
+  const prefix = scope === '.' ? '' : `${scope}/`
+  const byEngine = generated
+    ? [...files.keys(), ...changed].filter(
+        (file) => file.startsWith(prefix) && generated.test(file.slice(prefix.length)),
+      )
+    : []
+  for (const file of [...(outputs?.files ?? []), ...byEngine]) {
     files.delete(file)
     changed.delete(file)
     ignoredMap.delete(file)

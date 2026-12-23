@@ -9,6 +9,8 @@ export const hostApiCopy = bilingual({
     ownThreads: '跟着项目的插件只能读、写自己这个项目的会话',
     noOrchestrator: '工作台没有开子会话的功能',
     ownWindows: '卡片只能用这个插件自己的窗口',
+    generateGlobal: '只有全局插件能请工作台生成内容',
+    videoStoryboardOnly: '只有项目的分镜表能用视频平台',
     noPlugin: (pluginId: string | number | null | undefined) => `没有叫 ${pluginId} 的插件`,
     globalPath: (name: string | number | null | undefined, pluginId: string | number | null | undefined) =>
       `${name}是全局插件，路径是 /host/plugins/${pluginId}/…`,
@@ -21,6 +23,7 @@ export const hostApiCopy = bilingual({
     reason: (reason: string | number | null | undefined) => `：${reason}`,
   },
   en: {
+    generateGlobal: 'Only global plugins can ask the console to generate content',
     badToken: 'Invalid plugin token: only plugins started by the console can use /host/',
     ownProject: 'Project plugins can only call plugins of their own project and global plugins',
     createdProjectOnly:
@@ -29,6 +32,7 @@ export const hostApiCopy = bilingual({
     ownThreads: 'Project plugins can only read and write chats of their own project',
     noOrchestrator: 'Child chats are not available in this console',
     ownWindows: "Cards can only use this plugin's own windows",
+    videoStoryboardOnly: "Only a project's storyboard can use the video platform",
     noPlugin: (pluginId: string | number | null | undefined) => `No plugin named ${pluginId}`,
     globalPath: (name: string | number | null | undefined, pluginId: string | number | null | undefined) =>
       `${name} is a global plugin. Its path is /host/plugins/${pluginId}/…`,

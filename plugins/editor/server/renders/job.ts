@@ -1,10 +1,12 @@
 import type { RenderFailureCode, RenderSettings, RenderStage, RenderStageTimes } from '../../shared/renders.ts'
+import type { Encoding } from '../web/film.ts'
 
 export type EngineJob =
   | {
       engine: 'remotion'
       remotion: { entryFile: string; publicDir: string; webpackCacheDir: string }
     }
+  | { engine: 'web'; web: { fps: number | null; shortSide: number | null; encoding: Encoding } }
   | { engine: 'hyperframes'; hyperframes: { command: string[]; args: string[] } }
 
 export type RunnerJob = EngineJob & {

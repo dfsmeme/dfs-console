@@ -32,6 +32,8 @@ export function disabledProblem(provider: ProviderId) {
   return copyOf(registryCopy).disabled(PROVIDER_NAMES[provider])
 }
 
+type UpdateTarget = Pick<ProviderStatus, 'executable' | 'version'>
+
 export interface ProviderRegistryOptions {
   providers: AgentProvider[]
   enabled?: (provider: ProviderId) => boolean
@@ -53,6 +55,7 @@ export class ProviderRegistry {
   readonly #updateTimeoutMs: number | undefined
   readonly #now: () => number
   readonly #updates = new Map<ProviderId, ProviderUpdateState>()
+  readonly #updated = new Map<ProviderId, UpdateTarget>()
   #generation = 0
   readonly #disabledAt = new Map<ProviderId, number>()
   readonly #known = new Map<ProviderId, ProviderStatus>()
@@ -92,7 +95,7 @@ export class ProviderRegistry {
   }
 
   async #status(provider: AgentProvider, generation: number, refresh = false): Promise<ProviderStatus> {
-    const update = this.#updates.get(provider.id) ?? null
+    let update = this.#updates.get(provider.id) ?? null
     if (!this.#enabled(provider.id)) {
       const known = this.#known.get(provider.id)
       return {
@@ -133,14 +136,23 @@ export class ProviderRegistry {
         advisory: null,
         ...(provider.localCodex ? { codexLocal: { selected: !!provider.localSelected, status: null } } : {}),
         problem: (error as Error).message,
-        update,
+        update: update?.status === 'running' ? update : null,
       }
     }
     if (generation !== this.#generation) return status
+    if (this.#outdated(provider.id, status)) update = null
     const advisory = await this.#advise(provider, status, refresh).catch(() => null)
     const full: ProviderStatus = { ...status, enabled: true, advisory, update }
     if (generation === this.#generation) this.#known.set(provider.id, full)
     return full
+  }
+
+  #outdated(id: ProviderId, { executable, version }: UpdateTarget) {
+    const target = this.#updated.get(id)
+    if (!target || (executable === target.executable && (!version || version === target.version))) return false
+    this.#updated.delete(id)
+    this.#updates.delete(id)
+    return true
   }
 
   async #plan(provider: AgentProvider, executable: string): Promise<UpdatePlan> {
@@ -211,7 +223,7 @@ export class ProviderRegistry {
       }
       const custom = provider.updatePlan?.(status)
       if (custom?.automatic && custom.command) {
-        void this.#run(provider, custom, status.version)
+        void this.#run(provider, custom, status)
         return { ok: true }
       }
       const own = provider.advise?.(status)
@@ -239,7 +251,7 @@ export class ProviderRegistry {
             : copyOf(registryCopy).unknownMethod(PROVIDER_NAMES[id]),
         }
       }
-      void this.#run(provider, plan, status.version)
+      void this.#run(provider, plan, status)
       return { ok: true }
     } catch (error) {
       this.#running.delete(id)
@@ -247,7 +259,7 @@ export class ProviderRegistry {
     }
   }
 
-  async #run(provider: AgentProvider, plan: UpdatePlan, before: string | null) {
+  async #run(provider: AgentProvider, plan: UpdatePlan, before: UpdateTarget) {
     const id = provider.id
     const command = plan.command as NonNullable<UpdatePlan['command']>
     const startedAt = this.#now()
@@ -258,6 +270,7 @@ export class ProviderRegistry {
       startedAt,
       finishedAt: null,
     })
+    this.#updated.delete(id)
     this.#setUpdate(id, running(copyOf(registryCopy).running(plan.display)))
     try {
       const result = await runUpdateCommand(command, {
@@ -266,6 +279,7 @@ export class ProviderRegistry {
       })
       const output = commandOutput(result)
       if (result.timedOut || result.exitCode !== 0) {
+        this.#updated.set(id, before)
         this.#setUpdate(id, {
           status: 'failed',
           message: failureMessage(result),
@@ -279,9 +293,10 @@ export class ProviderRegistry {
       provider.invalidate()
       if (!this.#enabled(id)) throw new Error(disabledProblem(id))
       const after = await provider.status({ refresh: true })
-      const changed = Boolean(after.version && after.version !== before)
+      const changed = Boolean(after.version && after.version !== before.version)
       if (changed) this.#bump(id)
       provider.invalidate()
+      this.#updated.set(id, after)
       this.#setUpdate(id, {
         status: changed ? 'succeeded' : 'unchanged',
         message: changed ? copyOf(registryCopy).updated(after.version) : copyOf(registryCopy).unchanged,
@@ -290,6 +305,7 @@ export class ProviderRegistry {
         finishedAt: this.#now(),
       })
     } catch (error) {
+      this.#updated.set(id, before)
       this.#setUpdate(id, {
         status: 'failed',
         message: withDetail(copyOf(registryCopy).updateFailed, (error as Error).message),

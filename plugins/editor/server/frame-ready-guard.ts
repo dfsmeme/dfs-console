@@ -11,7 +11,7 @@ export const FRAME_READY_GUARD = `
     const decoding = new Map()
     let seeking = false
     const ready = () => {
-      const time = window.__player?.getTime?.()
+      const time = (window.__dfsFilm ?? window.__player)?.getTime?.()
       if (!media.ready || !Number.isFinite(time) || Math.abs(time - target.time) > 0.5 / target.fps) return false
       let complete = true
       for (const el of document.querySelectorAll('video,img')) {

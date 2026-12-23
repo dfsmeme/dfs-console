@@ -2,6 +2,8 @@ import type { IncomingHttpHeaders } from 'node:http'
 import { SESSION_COOKIE } from '@dfs/contracts/desktop'
 
 export { SESSION_COOKIE }
+export const EMBED_COOKIE = '__Host-dfs-embed'
+const SESSION_COOKIES = [SESSION_COOKIE, EMBED_COOKIE]
 export const SESSION_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
 
 function cookieParts(header: string | undefined) {
@@ -30,8 +32,8 @@ export function readCookie(header: string | undefined, name: string) {
   return undefined
 }
 
-export function withoutCookie(header: string | undefined, name: string) {
-  const kept = cookieParts(header).filter((part) => cookieName(part) !== name)
+export function withoutSessionCookies(header: string | undefined) {
+  const kept = cookieParts(header).filter((part) => !SESSION_COOKIES.includes(cookieName(part)))
   return kept.length ? kept.join('; ') : undefined
 }
 
@@ -57,6 +59,18 @@ export function sessionCookie(token: string, secure: boolean) {
   return attributes.join('; ')
 }
 
+export function embedCookie(token: string) {
+  return [
+    `${EMBED_COOKIE}=${token}`,
+    'Path=/',
+    `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+    'HttpOnly',
+    'SameSite=None',
+    'Secure',
+    'Partitioned',
+  ].join('; ')
+}
+
 export function isSessionCookie(setCookie: string) {
-  return cookieName(setCookie.split(';')[0] ?? '') === SESSION_COOKIE
+  return SESSION_COOKIES.includes(cookieName(setCookie.split(';')[0] ?? ''))
 }

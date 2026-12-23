@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filledTiers, plainPoint, pointsOf } from './points'
+import { bySection, filledTiers, plainPoint, pointsOf } from './points'
 
 describe('详情里的要点', () => {
   it('各节的要点按级别归到一起，没写级别的照这一节默认的算', () => {
@@ -13,6 +13,10 @@ describe('详情里的要点', () => {
     expect(points.must.map(({ text }) => text)).toEqual(['暗底', '卡片圆角 12px', '短句'])
     expect(points.reference).toEqual([{ section: 'sb-copy', text: '口吻' }])
     expect(filledTiers(points)).toEqual(['must', 'reference'])
+    expect(bySection(points.must).map((group) => [group.section, group.points.length])).toEqual([
+      ['look', 2],
+      ['sb-copy', 1],
+    ])
   })
 
   it('没写的一节不出要点，去掉列表和标题的记号', () => {

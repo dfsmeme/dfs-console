@@ -84,6 +84,7 @@ export function useRenderAction(
       action: {
         kind: 'button',
         id: 'render',
+        place: 'main',
         rank: 0,
         icon: <Spinner className="size-3.5" />,
         label: buttonText(job),
@@ -103,6 +104,7 @@ export function useRenderAction(
     action: {
       kind: 'button',
       id: 'render',
+      place: 'main',
       rank: 0,
       icon: <MonitorPlay />,
       label: copy.render,

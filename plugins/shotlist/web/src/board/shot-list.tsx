@@ -19,14 +19,14 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { ROW_MENU_ATTR, rangeOf, rowOrder, useMarquee } from '@dfs/ui/lib/marquee'
 import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { Anchor, FOLD_ROOT_ATTR, FOLDED_ATTR, useRowFold } from '@dfs/ui/lib/row-fold'
+import { type StepRow, useRowKeys, useSteady } from '@dfs/ui/lib/row-keys'
 import type { PickAll } from '@dfs/ui/lib/select-all'
 import { cn } from '@dfs/ui/lib/utils'
 import { Maximize2, Sparkles, TriangleAlert, Unlink } from 'lucide-react'
-import { type CSSProperties, Fragment, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, Fragment, memo, useMemo, useRef, useState } from 'react'
 import {
   frameCellRem,
   type MotionView,
-  type PanelMark,
   type ScriptLineView,
   type ShotListState,
   type ShotView,
@@ -180,6 +180,7 @@ function Motions({
             key={motion.id}
             className="flex min-w-0 flex-col gap-0.5"
             data-testid="row-motion"
+            data-starts={starts || undefined}
             data-lead={motion === lead || undefined}
             {...(motion === lead ? {} : { [FOLDED_ATTR]: '' })}
           >
@@ -239,11 +240,28 @@ function Motions({
   )
 }
 
-function ShotRow({
+const NONE: ReadonlySet<string> = new Set()
+
+function within(ids: ReadonlySet<string>, shot: ShotView) {
+  return ids.has(shot.id) || shot.motions.some((id) => ids.has(id)) ? ids : NONE
+}
+
+interface RowActions {
+  pick: (id: string, event: PickEvent) => void
+  pickMotion: (id: string, event: PickEvent) => void
+  focus: (id: string) => void
+  menu: ShotListProps['onMenu']
+  check: (id: string, checked: boolean) => void
+  fold: (id: string) => void
+  zoom: (id: string) => void
+  openMotion: (id: string) => void
+  drag: (id: string) => RefDragProps | null
+}
+
+const ShotRow = memo(function ShotRow({
   entry,
   state,
   lines,
-  panels,
   focused,
   segment,
   gap,
@@ -252,20 +270,12 @@ function ShotRow({
   full,
   cells,
   anchor,
-  onFull,
-  onPick,
-  onFocus,
-  onMenu,
-  onSelect,
-  onZoom,
-  onOpenMotion,
-  onPickMotion,
-  drag,
+  draggable,
+  act,
 }: {
   entry: TimedShot<ShotView>
   state: ShotListState
   lines: ReadonlyMap<string, ScriptLineView>
-  panels: readonly PanelMark[]
   focused: boolean
   segment: boolean
   gap: string | null
@@ -274,25 +284,20 @@ function ShotRow({
   full: boolean
   cells: Cells<MotionCell>
   anchor: Anchor
-  onFull: () => void
-  onPick: (event: PickEvent) => void
-  onFocus: (id: string) => void
-  onMenu: (element: Element, keyboard: boolean) => void
-  onSelect: (checked: boolean) => void
-  onZoom: () => void
-  onOpenMotion: (id: string) => void
-  onPickMotion: (id: string, event: PickEvent) => void
-  drag: RefDragProps | null
+  draggable: boolean
+  act: RowActions
 }) {
   const copy = useCopy(shotListCopy)
 
   const { shot, at } = entry
+  const panels = shotPanels(state, shot)
+  const onPick = (event: PickEvent) => act.pick(shot.id, event)
   const title = shotCode(shot.number - 1)
   const picked = selected.has(shot.id)
   const row = useRef<HTMLLIElement>(null)
   const editing = cells.editing && shot.motions.includes(cells.editing.key.id) ? cells.editing.key.id : ''
   const more = useRowFold(row, `${full}|${editing}`, anchor)
-  useFocusOnClick(row, shot.id, onFocus)
+  useFocusOnClick(row, shot.id, act.focus)
   const codes = panels.map((panel) => panelCode(panel.number - 1)).join(listSeparator())
   return (
     <li
@@ -322,23 +327,23 @@ function ShotRow({
         data-row-pick=""
       />
       <div
-        className="shot-mark flex min-w-0 flex-col gap-1 text-muted-foreground text-xs tabular-nums"
+        className="shot-mark flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs tabular-nums"
         {...{ [MARK_CELL_ATTR]: '' }}
       >
         <span className="flex items-center gap-1.5">
           <span className="relative z-10 flex">
             <Checkbox
               checked={picked}
-              onCheckedChange={(checked) => onSelect(checked === true)}
+              onCheckedChange={(checked) => act.check(shot.id, checked === true)}
               aria-label={copy.pick(title)}
               data-testid="shot-select"
             />
           </span>
-          <RowNumber drag={drag} className="board-code rounded-md font-semibold">
+          <RowNumber drag={draggable ? act.drag(shot.id) : null} className="board-code rounded-md font-semibold">
             {shotCode(at)}
           </RowNumber>
         </span>
-        <span className="shot-start pointer-events-none ms-5">{startText(entry)}</span>
+        <span className="shot-start pointer-events-none whitespace-nowrap">{startText(entry)}</span>
         <span className="shot-flags pointer-events-none flex flex-wrap items-center gap-1.5 empty:hidden">
           {unread.has(shot.id) ? <UnreadMark own={shot.unread} onPick={onPick} /> : null}
           <TargetNotes id={shot.id} onPick={onPick} />
@@ -350,9 +355,12 @@ function ShotRow({
             </span>
           ) : null}
         </span>
-        <span className="board-row-actions flex flex-wrap">
-          <RowMenuButton label={copy.menuOf(title)} onMenu={onMenu} />
-          {more || full ? <FullTextButton full={full} onToggle={onFull} /> : null}
+        <span className="board-row-actions flex">
+          {more || full ? <FullTextButton full={full} onToggle={() => act.fold(shot.id)} /> : null}
+          <RowMenuButton
+            label={copy.menuOf(title)}
+            onMenu={(element, keyboard) => act.menu(shot.id, element, keyboard)}
+          />
         </span>
       </div>
       <div className="shot-frame min-w-0">
@@ -381,7 +389,7 @@ function ShotRow({
           title={copy.zoom(title)}
           onClick={(event) => {
             event.stopPropagation()
-            onZoom()
+            act.zoom(shot.id)
           }}
           data-testid="shot-zoom"
         >
@@ -407,11 +415,14 @@ function ShotRow({
           full={full}
           selected={selected}
           unread={unread}
-          onOpen={onOpenMotion}
-          onPick={onPickMotion}
+          onOpen={act.openMotion}
+          onPick={act.pickMotion}
         />
       </div>
-      <span className="shot-seconds text-muted-foreground text-xs tabular-nums" data-testid="row-seconds">
+      <span
+        className="shot-seconds whitespace-nowrap text-muted-foreground text-xs tabular-nums"
+        data-testid="row-seconds"
+      >
         {copy.seconds(secondsOf(entry), entry.estimated ? ESTIMATED : '')}
       </span>
       <span className="shot-panel truncate text-muted-foreground text-xs" data-testid="card-panel">
@@ -419,13 +430,13 @@ function ShotRow({
       </span>
     </li>
   )
-}
+})
 
 function PanelStart({ overlap }: { overlap: PanelOverlap }) {
   const { panel, start, end, estimated } = overlap
   return (
     <li
-      className="panel-start flex min-w-0 items-baseline gap-2 px-3 pt-4 pb-1 text-sm"
+      className="panel-start flex min-w-0 items-baseline gap-2 px-3 pt-2.5 pb-0.5 text-sm"
       data-testid="panel-start"
       data-panel={panel.id}
     >
@@ -443,7 +454,7 @@ function PanelStart({ overlap }: { overlap: PanelOverlap }) {
 function SeamGap({ text }: { text: string }) {
   return (
     <li
-      className="seam-open flex min-w-0 items-center gap-1.5 rounded-md bg-warning/6 px-3 py-1 text-warning-foreground text-xs"
+      className="seam-open flex min-w-0 items-center gap-1.5 px-3 py-0.5 text-warning-foreground text-xs"
       data-testid="seam-open"
     >
       <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
@@ -465,6 +476,7 @@ export interface ShotListProps {
   cells: Cells<MotionCell>
   onPick: (id: string, adding: boolean) => void
   onFocus: (id: string) => void
+  onStep: StepRow
   onMenu: (id: string, element: Element, keyboard: boolean) => void
   onSelect: (id: string, checked: boolean) => void
   onSelection: (next: ReadonlySet<string>) => void
@@ -487,6 +499,7 @@ export function ShotList({
   cells,
   onPick,
   onFocus,
+  onStep,
   onMenu,
   onSelect,
   onSelection,
@@ -501,6 +514,7 @@ export function ShotList({
   const [full, setFull] = useState<ReadonlySet<string>>(new Set())
   const [anchor] = useState(() => new Anchor())
   const ref = useRef<HTMLDivElement>(null)
+  const rows = useRef<HTMLOListElement>(null)
   const box = useMarquee(ref, selected, onSelection)
   useUncoverEdited(box ? null : (sole ?? null), cells.editing?.key.id ?? null)
   const starts = useMemo(() => panelStarts(state), [state])
@@ -524,6 +538,29 @@ export function ShotList({
     anchor.set(id)
     setFull((now) => toggled(now, id))
   }
+  useRowKeys(rows, focused, onStep, () =>
+    mode === 'grid' && rows.current ? getComputedStyle(rows.current).gridTemplateColumns.split(' ').length : 1,
+  )
+  const act = useSteady({
+    pick,
+    pickMotion: (id: string, event: PickEvent) => {
+      if (adding(event)) onPick(id, true)
+    },
+    focus: onFocus,
+    menu: onMenu,
+    check: (id: string, checked: boolean) => {
+      onFocus(id)
+      onSelect(id, checked)
+    },
+    fold,
+    zoom: onZoom,
+    openMotion: onOpenMotion,
+    drag: (id: string) => dragOf?.(id) ?? null,
+  })
+  const { disabled } = cells
+  const draft = useSteady({ start: cells.start, discard: cells.discard, save: cells.save })
+  const resting = useMemo<Cells<MotionCell>>(() => ({ editing: null, disabled, ...draft }), [disabled, draft])
+  const edited = cells.editing?.key.id
   return (
     <div
       ref={ref}
@@ -549,7 +586,7 @@ export function ShotList({
           </span>
         ))}
       </div>
-      <ol className="shot-rows" data-testid="shot-rows">
+      <ol ref={rows} className="shot-rows" data-testid="shot-rows">
         {shots.map((entry) => {
           const { shot, at } = entry
           const start = whole ? starts.get(shot.id) : undefined
@@ -565,29 +602,16 @@ export function ShotList({
                 entry={entry}
                 state={state}
                 lines={lines}
-                panels={shotPanels(state, shot)}
                 focused={shot.id === focused}
                 segment={shot.panels.some((panel) => here.has(panel))}
                 gap={gapBefore ? copy.seam(shotCode(at - 1), shotCode(at)) : null}
-                unread={unread}
-                selected={selected}
+                unread={within(unread, shot)}
+                selected={within(selected, shot)}
                 full={full.has(shot.id)}
-                cells={cells}
+                cells={edited && shot.motions.includes(edited) ? cells : resting}
                 anchor={anchor}
-                onFull={() => fold(shot.id)}
-                onPick={(event) => pick(shot.id, event)}
-                onFocus={onFocus}
-                onMenu={(element, keyboard) => onMenu(shot.id, element, keyboard)}
-                onSelect={(checked) => {
-                  onFocus(shot.id)
-                  onSelect(shot.id, checked)
-                }}
-                onZoom={() => onZoom(shot.id)}
-                onOpenMotion={onOpenMotion}
-                onPickMotion={(id, event) => {
-                  if (adding(event)) onPick(id, true)
-                }}
-                drag={dragOf?.(shot.id) ?? null}
+                draggable={Boolean(dragOf)}
+                act={act}
               />
               {gapAfter ? <SeamGap text={copy.seam(shotCode(at), shotCode(at + 1))} /> : null}
             </Fragment>

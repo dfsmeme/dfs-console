@@ -1,25 +1,29 @@
 import { Input } from '@dfs/ui/components/ui/input'
-import { type ComponentProps, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react'
+import { useUnsaved } from '@/lib/unsaved-guard'
 
 export function DraftInput({
   value,
   onCommit,
+  onEdit,
   onKeyDown,
   ...props
 }: Omit<ComponentProps<typeof Input>, 'value' | 'onChange' | 'defaultValue'> & {
   value: string
-  onCommit: (next: string) => void
+  onCommit: (next: string) => unknown
+  onEdit?: () => void
 }) {
   const [draft, setDraft] = useState(value)
   const editing = useRef(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editing.current) setDraft(value)
   }, [value])
+  useUnsaved(draft !== value)
 
   const commit = () => {
     editing.current = false
-    if (draft !== value) onCommit(draft)
+    if (draft !== value && onCommit(draft) === false) setDraft(value)
   }
 
   return (
@@ -27,6 +31,7 @@ export function DraftInput({
       {...props}
       value={draft}
       onChange={(event) => {
+        if (!editing.current) onEdit?.()
         editing.current = true
         setDraft(event.currentTarget.value)
       }}

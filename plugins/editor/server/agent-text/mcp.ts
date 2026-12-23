@@ -2,12 +2,12 @@ import { bilingual } from '@dfs/contracts'
 
 export const mcpText = bilingual({
   zh: {
-    k43: (paths: unknown) => `素材清单里原来已有 ${paths} 那份，引擎不直接读那里，这次在工程里另放了一份。`,
+    k43: (paths: unknown) => `素材清单里原来已有 ${paths} 那份，工程不直接读那里，这次在工程里另放了一份。`,
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}，放在项目的 ${path}${v2}。`,
-    k41: '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
+    k41: '剪辑插件：给项目的视频工程用的工具；各工具做什么见工具说明。',
     k39: (folder: unknown) => `：${folder}/`,
     k38: (folder: unknown) =>
-      `把素材库里的一个素材加进当前项目（素材 ID 用 find_assets 找），返回放在哪、代码里怎么读和 link。不写 path 时放在引擎读素材的地方（Remotion 的 public/，HyperFrames 的 assets/）${folder}；path 相对项目目录，不能带 ..，不能放进 .dfs/、.git/。已经在项目里时直接返回已有的路径。`,
+      `把素材库里的一个素材加进当前项目（素材 ID 用 find_assets 找），返回放在哪、代码里怎么读和 link。不写 path 时放在工程读素材的地方${folder}；path 相对项目目录，不能带 ..，不能放进 .dfs/、.git/。已经在项目里时直接返回已有的路径。`,
     k37: '素材 ID（ast_ 开头）',
     k36: '放在项目里的路径（相对项目目录），不写时按工程和素材名字给',
     k35: (engineProjectName: unknown) =>
@@ -15,14 +15,14 @@ export const mcpText = bilingual({
     k34: (noEngineName: unknown, problem: unknown) =>
       `${noEngineName}：${problem}。动手写样片、成片前请负责人在时间线里指定项目目录，不自己建、不自己挑。`,
     k33: (maxImageSide: unknown) =>
-      `把项目的工程（Remotion 或 HyperFrames）某几刻的画面渲染成图片返回（JPEG，长边 ${maxImageSide} 像素），用来自己检查画面：文字有没有被挡住、有没有出画、改动生效没有。`,
+      `把项目的视频工程某几刻的画面渲染成图片返回（JPEG，长边 ${maxImageSide} 像素），用来自己检查画面：文字有没有被挡住、有没有出画、改动生效没有。`,
     k32: '渲染的是磁盘上现在的代码，改完文件直接调用，不用等预览刷新；在爬坡工作树里的对话截的是工作树里的那一份。',
     k31: (GRAB_LIMIT: unknown) =>
       `seconds 按秒截；shots 按镜头截，每个镜头截停住的那一刻（镜头结束前 0.5 秒，镜头不到 1 秒时取中间），镜头的写法同 check_video 的 shots；两者可以一起给，一次最多 ${GRAB_LIMIT} 张。`,
-    k30: '只给 seconds 时不找镜头、只写秒，要第几个镜头就用 shots。某一张出错只写一行，其他照常；打包失败、合成写错时整次报错。',
+    k30: '只给 seconds 时不找镜头、只写秒，要第几个镜头就用 shots。某一张出错只写一行，其他照常；工程打不开时整次报错。',
     k29: '要截的时间点（秒），从 0 开始',
     k28: '要截的镜头：第几个镜头（"第 6 个镜头"或 6）、镜头 ID、第几条分镜（"第 3 条"，即落在这条里的所有镜头）、分镜 ID，或代码里的段名',
-    k27: 'Remotion 工程有几个合成时才写：合成 id，不写是 Main（没有就用第一个），写错时报错并列出有哪些；HyperFrames 不用写',
+    k27: '工程里有几个合成时才写：合成 id，不写是 Main（没有就用第一个），写错时报错并列出有哪些',
     k26: 'composition 要是合成 id（字符串）',
     k25: '没有 frames 参数了：按秒用 seconds，按镜头用 shots',
     k24: 'seconds 要是秒数的数组，每个都是不小于 0 的数',
@@ -37,9 +37,9 @@ export const mcpText = bilingual({
     k15: '；',
     k14: 'asset_id 要是素材 ID（ast_ 开头）',
     k13: 'path 要是字符串',
-    k12: (inside: unknown) => `Remotion 工程里这样用：staticFile('${inside}')。`,
-    k11: (inside: unknown) => `HyperFrames 工程里相对 index.html 引用：${inside}。`,
-    k10: (repoPath: unknown) => `它不在工程里引擎读素材的地方，引擎不直接读；脚本从项目目录读 ${repoPath}。`,
+    k12: (inside: unknown) => `代码里这样用：staticFile('${inside}')。`,
+    k11: (inside: unknown) => `相对 index.html 引用：${inside}。`,
+    k10: (repoPath: unknown) => `它不在工程读素材的地方，工程不直接读；脚本从项目目录读 ${repoPath}。`,
     k9: (assetId: unknown) => `已把素材 ${assetId} 加进素材清单`,
     k8: (assetId: unknown) => `素材清单里已经有素材 ${assetId}`,
     k7: '，文件已经拉到本机',
@@ -55,10 +55,10 @@ export const mcpText = bilingual({
     k43: (paths: unknown) =>
       `The asset manifest already had it at ${paths}, which the engine doesn't read, so another copy was put in the engine project.`,
     k42: (v0: unknown, path: unknown, v2: unknown) => `${v0}, at ${path} in the project${v2}.`,
-    k41: "Editor plugin: tools for the project's engine project (Remotion or HyperFrames); what each tool does is in its description.",
+    k41: "Editor plugin: tools for the project's video project; what each tool does is in its description.",
     k39: (folder: unknown) => `: ${folder}/`,
     k38: (folder: unknown) =>
-      `Adds an asset from the asset library to the current project (find asset IDs with find_assets) and returns where it went, how to load it in code, and a link. Without path, it goes where the engine reads assets (public/ for Remotion, assets/ for HyperFrames)${folder}; path is relative to the project folder, cannot contain .., and cannot be inside .dfs/ or .git/. If it is already in the project, returns the existing path.`,
+      `Adds an asset from the asset library to the current project (find asset IDs with find_assets) and returns where it went, how to load it in code, and a link. Without path, it goes where the video project reads assets${folder}; path is relative to the project folder, cannot contain .., and cannot be inside .dfs/ or .git/. If it is already in the project, returns the existing path.`,
     k37: 'Asset ID (starts with ast_)',
     k36: 'Path in the project (relative to the project folder); left out, it is chosen from the engine and the asset name',
     k35: (engineProjectName: unknown) =>
@@ -66,14 +66,14 @@ export const mcpText = bilingual({
     k34: (noEngineName: unknown, problem: unknown) =>
       `${noEngineName}: ${problem}. Before writing the sample or the final video, ask the user to choose the project folder in the timeline; do not create or pick one yourself.`,
     k33: (maxImageSide: unknown) =>
-      `Renders the project's engine project (Remotion or HyperFrames) at a few moments and returns the images (JPEG, long side ${maxImageSide} px), so you can check the frames yourself: whether text is covered, whether anything is out of frame, whether your change took effect.`,
+      `Renders the project's video project at a few moments and returns the images (JPEG, long side ${maxImageSide} px), so you can check the frames yourself: whether text is covered, whether anything is out of frame, whether your change took effect.`,
     k32: " It renders the code on disk now, so call it right after editing files without waiting for the preview to refresh; chats in a hill climb worktree grab that worktree's copy.",
     k31: (GRAB_LIMIT: unknown) =>
       ` seconds grabs by second; shots grabs by shot, each at the moment it holds still (0.5s before the shot ends, or its middle if the shot is shorter than 1s); shots are written as in check_video's shots; both can be given together, at most ${GRAB_LIMIT} images at a time.`,
-    k30: ' With only seconds, no shots are looked up and only seconds are written; use shots for shot numbers. A failed image gets one line and the others go on; a bundling failure or a wrong composition fails the whole call.',
+    k30: ' With only seconds, no shots are looked up and only seconds are written; use shots for shot numbers. A failed image gets one line and the others go on; if the project can’t be opened the whole call fails.',
     k29: 'Moments to grab (seconds), starting at 0',
     k28: 'Shots to grab: shot number ("shot 6" or 6), shot ID, panel number ("panel 3", meaning every shot falling in it), panel ID, or a section name in the code',
-    k27: 'Only for Remotion projects with several compositions: the composition id; left out, it is Main (or the first one if there is none); a wrong id fails and lists the available ones. Not needed for HyperFrames',
+    k27: 'Only when the project has several compositions: the composition id; left out, it is Main (or the first one if there is none); a wrong id fails and lists the available ones',
     k26: 'composition must be a composition id (string)',
     k25: 'There is no frames parameter any more: use seconds for seconds and shots for shots',
     k24: 'seconds must be an array of seconds, each a number not below 0',
@@ -89,8 +89,8 @@ export const mcpText = bilingual({
     k15: '; ',
     k14: 'asset_id must be an asset ID (starts with ast_)',
     k13: 'path must be a string',
-    k12: (inside: unknown) => `In a Remotion project, use it like this: staticFile('${inside}').`,
-    k11: (inside: unknown) => `In a HyperFrames project, reference it relative to index.html: ${inside}.`,
+    k12: (inside: unknown) => `Use it in code like this: staticFile('${inside}').`,
+    k11: (inside: unknown) => `Reference it relative to index.html: ${inside}.`,
     k10: (repoPath: unknown) =>
       `It is not where the engine reads assets, so the engine does not read it directly; scripts read ${repoPath} from the project folder.`,
     k9: (assetId: unknown) => `Added asset ${assetId} to the asset list`,

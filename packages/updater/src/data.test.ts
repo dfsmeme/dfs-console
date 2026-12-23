@@ -19,7 +19,10 @@ function makeDb(path: string, version: number, rows = 0) {
   mkdirSync(join(path, '..'), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('CREATE TABLE IF NOT EXISTS t (v TEXT)')
-  for (let i = 0; i < rows; i++) db.prepare('INSERT INTO t VALUES (?)').run(`row ${i}`)
+  db.exec('BEGIN')
+  const insert = db.prepare('INSERT INTO t VALUES (?)')
+  for (let i = 0; i < rows; i++) insert.run(`row ${i}`)
+  db.exec('COMMIT')
   db.exec(`PRAGMA user_version = ${version}`)
   return db
 }

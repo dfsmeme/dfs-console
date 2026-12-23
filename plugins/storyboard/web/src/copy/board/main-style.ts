@@ -11,6 +11,9 @@ export const mainStyleCopy = bilingual({
     pick: '选择主风格',
     cantConnect: '无法连接风格库',
     noMain: '不用主风格',
+    search: '搜索名字和描述',
+    noMatch: '没有匹配项',
+    noStyles: '暂无风格',
   },
   en: {
     needConsole: 'Open the storyboard in the console',
@@ -22,5 +25,8 @@ export const mainStyleCopy = bilingual({
     pick: 'Choose main style',
     cantConnect: "Can't connect to the style library",
     noMain: 'No main style',
+    search: 'Search names and descriptions',
+    noMatch: 'No matches',
+    noStyles: 'No styles yet',
   },
 })

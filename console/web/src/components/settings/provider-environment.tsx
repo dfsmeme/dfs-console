@@ -1,184 +1,132 @@
-import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { cn } from '@dfs/ui/lib/utils'
 import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from 'lucide-react'
-import { useState } from 'react'
-import { saveSetting } from '@/lib/settings'
-import type { ProviderEnvironmentVariable, SettingJson } from '../../../../shared/api'
+import { useRef } from 'react'
+import { rowSaved } from '@/lib/environment-draft'
+import { focusSoon } from '@/lib/refocus'
+import type { SettingInfo } from '../../../../shared/api'
 import { providerEnvironmentCopy } from '../../copy/components/settings/provider-environment'
 import { useCopy } from '../../lib/language'
 import { DraftInput } from './draft-input'
 import { SettingsRow } from './settings-layout'
-
-const NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-interface DraftRow {
-  id: string
-  name: string
-  value: string
-  sensitive: boolean
-  saved: boolean
-}
-
-let draftId = 0
-const nextDraftId = () => `provider-env-${draftId++}`
-
-function rowsFrom(stored: ProviderEnvironmentVariable[], previous: DraftRow[]): DraftRow[] {
-  const idsByName = new Map(previous.filter((row) => row.name).map((row) => [row.name, row.id]))
-  return stored.map((variable) => ({
-    id: idsByName.get(variable.name) ?? nextDraftId(),
-    name: variable.name,
-    value: variable.sensitive ? '' : (variable.value ?? ''),
-    sensitive: variable.sensitive,
-    saved: variable.sensitive,
-  }))
-}
-
-export function publishedVariables(rows: DraftRow[]): ProviderEnvironmentVariable[] | null {
-  const published: ProviderEnvironmentVariable[] = []
-  for (const row of rows) {
-    const name = row.name.trim()
-    if (!NAME_PATTERN.test(name)) {
-      if (name || row.value) return null
-      continue
-    }
-    if (!row.sensitive) published.push({ name, sensitive: false, value: row.value })
-    else if (row.value) published.push({ name, sensitive: true, value: row.value })
-    else if (row.saved) published.push({ name, sensitive: true })
-  }
-  return published
-}
+import { useVariablesDraft, VariablesProblems } from './variables-draft'
 
 export function ProviderEnvironmentRow({
   settingKey,
-  stored,
-  disabled,
+  setting,
 }: {
   settingKey: string
-  stored: ProviderEnvironmentVariable[]
-  disabled?: boolean
+  setting: SettingInfo | undefined
 }) {
   const copy = useCopy(providerEnvironmentCopy)
+  const { draft, view } = useVariablesDraft(settingKey, setting)
+  const { rows } = view
+  const addRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
-  const storedKey = JSON.stringify(stored)
-  const [state, setState] = useState(() => ({ seen: storedKey, rows: rowsFrom(stored, []) }))
-  const [error, setError] = useState<string | null>(null)
-  let current = state
-  if (state.seen !== storedKey) {
-    const names = new Set(stored.map((variable) => variable.name))
-    const drafts = state.rows.filter((row) => !names.has(row.name.trim()))
-    current = { seen: storedKey, rows: [...rowsFrom(stored, state.rows), ...drafts] }
-    setState(current)
-  }
-  const rows = current.rows
-  const setRows = (next: DraftRow[]) => setState({ seen: current.seen, rows: next })
-
-  const publish = (next: DraftRow[]) => {
-    setRows(next)
-    const published = publishedVariables(next)
-    if (!published) {
-      setError(copy.badName)
-      return
-    }
-    setError(null)
-    saveSetting(settingKey, published as unknown as SettingJson).catch((caught: Error) => setError(caught.message))
+  const add = () => {
+    draft.add()
+    focusSoon(() => listRef.current?.querySelector<HTMLElement>(':scope > [data-env-variable]:last-of-type input'), {
+      steal: true,
+    })
   }
 
-  const update = (id: string, patch: Partial<Omit<DraftRow, 'id'>>) =>
-    publish(
-      rows.map((row) =>
-        row.id === id ? { ...row, ...patch, ...(patch.value !== undefined ? { saved: false } : {}) } : row,
-      ),
-    )
+  const remove = (id: string) => {
+    draft.remove(id)
+    focusSoon(() => addRef.current)
+  }
 
   return (
     <SettingsRow
       title={copy.variables}
+      inline
       control={
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => setRows([...rows, { id: nextDraftId(), name: '', value: '', sensitive: true, saved: false }])}
-        >
+        <Button ref={addRef} type="button" variant="outline" onClick={add}>
           <PlusIcon />
           {copy.addVariable}
         </Button>
       }
     >
-      {rows.length > 0 || error ? (
-        <div className="mt-3 min-w-0 space-y-3 pb-1">
-          {rows.map((row, index) => (
-            <div
-              key={row.id}
-              className="grid min-w-0 gap-1.5 @min-[32rem]/settings-row:grid-cols-[2fr_3fr]"
-              data-env-variable={row.name}
-            >
-              <DraftInput
-                className="min-w-0 font-mono text-xs sm:text-xs"
-                value={row.name}
-                onCommit={(name) => update(row.id, { name: name.trim() })}
-                disabled={disabled || row.saved}
-                placeholder="VARIABLE_NAME"
-                spellCheck={false}
-                aria-label={copy.nameOf(index + 1)}
-              />
-              <div className="flex min-w-0 items-start gap-1.5">
+      {rows.length > 0 ? (
+        <div ref={listRef} className="mt-3 min-w-0 space-y-3 pb-1">
+          {rows.map((row, index) => {
+            const saved = rowSaved(row)
+            return (
+              <fieldset
+                key={row.id}
+                aria-label={copy.variable(row.name || index + 1)}
+                onChange={() => draft.hold(row.id)}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) draft.hold(null)
+                }}
+                className="grid min-w-0 gap-1.5 @min-[32rem]/settings-row:grid-cols-[2fr_3fr]"
+                data-env-variable={row.name}
+              >
                 <DraftInput
-                  type={row.sensitive ? 'password' : 'text'}
-                  autoComplete="off"
-                  className={cn(
-                    'min-w-0 flex-1 font-mono text-xs sm:text-xs',
-                    row.saved && '[&_input]:placeholder:text-success-foreground',
-                  )}
-                  value={row.value}
-                  onCommit={(value) => update(row.id, { value })}
-                  disabled={disabled}
-                  placeholder={row.saved ? copy.saved : copy.value}
+                  className="min-w-0 font-mono text-xs sm:text-xs"
+                  value={row.name}
+                  onCommit={(name) => draft.update(row.id, { name: name.trim() })}
+                  disabled={saved}
+                  placeholder="VARIABLE_NAME"
                   spellCheck={false}
-                  aria-label={copy.valueOf(index + 1)}
+                  aria-label={copy.nameOf(index + 1)}
                 />
-                <Tooltip>
-                  <TooltipTrigger render={<span className="flex shrink-0" />}>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="text-muted-foreground"
-                      disabled={disabled || row.saved}
-                      onClick={() => update(row.id, { sensitive: !row.sensitive })}
-                      aria-pressed={row.sensitive}
-                      aria-label={copy.markSensitive(row.name || index + 1)}
-                    >
-                      {row.sensitive ? <LockIcon /> : <LockOpenIcon />}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipPopup side="top">
-                    {row.saved ? copy.enterNewValue : row.sensitive ? copy.sensitive : copy.plain}
-                  </TooltipPopup>
-                </Tooltip>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive-foreground"
-                  disabled={disabled}
-                  onClick={() => publish(rows.filter((candidate) => candidate.id !== row.id))}
-                  aria-label={copy.removeVariable(row.name || index + 1)}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            </div>
-          ))}
-          {error ? (
-            <p role="alert" className="text-destructive-foreground text-xs">
-              <ErrorText text={error} />
-            </p>
-          ) : null}
+                <div className="flex min-w-0 items-start gap-1.5">
+                  <DraftInput
+                    type={row.sensitive ? 'password' : 'text'}
+                    autoComplete="off"
+                    className={cn(
+                      'min-w-0 flex-1 font-mono text-xs sm:text-xs',
+                      saved && '[&_input]:placeholder:text-success-foreground',
+                    )}
+                    value={row.value}
+                    onCommit={(value) => draft.update(row.id, { value })}
+                    placeholder={saved ? copy.saved : copy.value}
+                    spellCheck={false}
+                    aria-label={copy.valueOf(index + 1)}
+                  />
+                  <Tooltip>
+                    <TooltipTrigger render={<span className="flex shrink-0" />}>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="text-muted-foreground"
+                        disabled={saved}
+                        onClick={() => draft.update(row.id, { sensitive: !row.sensitive })}
+                        aria-pressed={row.sensitive}
+                        aria-label={copy.markSensitive(row.name || index + 1)}
+                      >
+                        {row.sensitive ? <LockIcon /> : <LockOpenIcon />}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipPopup side="top">
+                      {saved ? copy.enterNewValue : row.sensitive ? copy.sensitive : copy.plain}
+                    </TooltipPopup>
+                  </Tooltip>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive-foreground"
+                    onClick={() => remove(row.id)}
+                    aria-label={copy.removeVariable(row.name || index + 1)}
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+              </fieldset>
+            )
+          })}
         </div>
       ) : null}
+      <VariablesProblems
+        draft={draft}
+        view={view}
+        className="mt-3 pb-1"
+        onSettled={() => focusSoon(() => addRef.current)}
+      />
     </SettingsRow>
   )
 }

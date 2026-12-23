@@ -1,4 +1,5 @@
 import { copyOf, type MainStyleState, STYLE_FREEDOMS, type StyleFreedom } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { SegmentedChoice } from '@dfs/ui/components/segmented-choice'
 import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import {
@@ -15,7 +16,7 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { useCopy } from '@dfs/ui/lib/language'
 import { ArrowUpRight, MessageSquarePlus, Palette, RotateCw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useHostModal } from '@/lib/host'
 import { referInChat } from '@/lib/refer'
 import { referCopy } from '../copy/lib/refer'
@@ -116,6 +117,8 @@ export function PickBar({
   const copy = useCopy(projectStyleCopy)
   const refer = useCopy(referCopy)
   const [setting, setSetting] = useState(false)
+  const referButton = useRef<HTMLButtonElement>(null)
+  const setButton = useRef<HTMLButtonElement>(null)
   const project = style.answer?.project
   const blocked = item.type === 'style' ? blockedOf(item, style, curating) : null
   return (
@@ -131,12 +134,19 @@ export function PickBar({
       </p>
       {blocked && blocked !== 'main' ? <BlockedLine blocked={blocked} style={style} /> : null}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" className="flex-1" onClick={() => referInChat(itemCard(item))} data-detail-refer>
+        <Button
+          ref={referButton}
+          variant="outline"
+          className="flex-1"
+          onClick={() => referInChat(itemCard(item))}
+          data-detail-refer
+        >
           <MessageSquarePlus />
           {refer.refer}
         </Button>
         {item.type === 'style' ? (
           <Button
+            ref={setButton}
             className="flex-1"
             disabled={blocked !== null}
             title={blocked === 'main' ? copy.main : undefined}
@@ -156,6 +166,7 @@ export function PickBar({
           nameOf={nameOf}
           onSet={style.set}
           onOpenChange={setSetting}
+          backTo={() => (setButton.current?.disabled ? referButton.current : setButton.current)}
         />
       ) : null}
     </div>
@@ -169,6 +180,7 @@ function SetStyleDialog({
   nameOf,
   onSet,
   onOpenChange,
+  backTo,
 }: {
   item: ShelfItem
   open: boolean
@@ -176,6 +188,7 @@ function SetStyleDialog({
   nameOf: NameOf
   onSet: ProjectStyle['set']
   onOpenChange: (open: boolean) => void
+  backTo: () => HTMLElement | null
 }) {
   const copy = useCopy(projectStyleCopy)
   const [seen, setSeen] = useState<MainStyleState | null>(null)
@@ -217,7 +230,7 @@ function SetStyleDialog({
   const now = nowText(shown, nameOf)
   return (
     <AlertDialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
-      <AlertDialogPopup data-set-main-dialog={item.id}>
+      <AlertDialogPopup finalFocus={backTo} data-set-main-dialog={item.id}>
         <AlertDialogHeader className="text-start">
           <AlertDialogTitle className="text-lg leading-7">{copy.title}</AlertDialogTitle>
           <AlertDialogDescription render={<div />}>
@@ -261,9 +274,9 @@ function SetStyleDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" disabled={busy} />}>{copy.cancel}</AlertDialogClose>
-          <Button loading={busy} disabled={same} onClick={confirm} data-confirm-set-main>
+          <BusyButton loading={busy} disabled={same} onClick={confirm} data-confirm-set-main>
             {copy.confirm}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

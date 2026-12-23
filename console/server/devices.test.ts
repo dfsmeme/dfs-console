@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { readCookie, SESSION_COOKIE, sessionCookie, withoutCookie } from './cookies.ts'
+import { EMBED_COOKIE, readCookie, SESSION_COOKIE, sessionCookie, withoutSessionCookies } from './cookies.ts'
 import { type Database, openDataDir } from './db.ts'
 import {
   createDevice,
@@ -92,10 +92,10 @@ describe('会话 Cookie', () => {
     expect(sessionCookie('abc', true)).toMatch(/; Secure$/)
   })
 
-  it('读取和去掉指定的 Cookie', () => {
+  it('读取指定的 Cookie，去掉两种会话的', () => {
     const header = `theme=dark; ${SESSION_COOKIE}=tok%2Ben; other=1`
     expect(readCookie(header, SESSION_COOKIE)).toBe('tok+en')
-    expect(withoutCookie(header, SESSION_COOKIE)).toBe('theme=dark; other=1')
-    expect(withoutCookie(`${SESSION_COOKIE}=x`, SESSION_COOKIE)).toBeUndefined()
+    expect(withoutSessionCookies(`${header}; ${EMBED_COOKIE}=y`)).toBe('theme=dark; other=1')
+    expect(withoutSessionCookies(`${SESSION_COOKIE}=x`)).toBeUndefined()
   })
 })

@@ -15,7 +15,12 @@ export function formatRelative(time: number, now = Date.now()) {
 }
 
 export function formatListTime(time: number, now = Date.now()) {
-  if (now - time < 30 * DAY) return formatRelative(time, now)
+  const copy = copyOf(formatCopy)
+  const diff = Math.max(0, now - time)
+  if (diff < MINUTE) return copy.nowShort
+  if (diff < HOUR) return copy.minutesShort(Math.floor(diff / MINUTE))
+  if (diff < DAY) return copy.hoursShort(Math.floor(diff / HOUR))
+  if (diff < 30 * DAY) return copy.daysShort(Math.floor(diff / DAY))
   const sameYear = new Date(time).getFullYear() === new Date(now).getFullYear()
   return formatDateTime(
     time,

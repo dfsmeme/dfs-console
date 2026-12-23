@@ -1,11 +1,11 @@
 import path from 'node:path'
-import type { EngineProject } from '@dfs/contracts'
+import type { Engine, EngineProject } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { stillsText } from '../agent-text/stills.ts'
 import { describeFailure } from '../frames/bundle-problems.ts'
 import type { FrameGrab, GrabRequest } from '../frames/grabber.ts'
-import { hyperframesStills } from '../hyperframes-stills.ts'
-import { hyperframesRoot } from '../renders/engine.ts'
+import { hyperframesStills, webStills } from '../hyperframes-stills.ts'
+import { hyperframesRoot, webRoot } from '../renders/engine.ts'
 import { FRAME_LONG_SIDE, jpegOf, type Stills } from './capture.ts'
 import type { RemotionVariants } from './variants.ts'
 
@@ -72,27 +72,33 @@ async function remotionFrames(grabber: RemotionGrabber, request: FramesRequest):
   return { ok: true, composition: heading, frames }
 }
 
-async function shotsOf(engineDir: string, seconds: readonly number[], request: FramesRequest): Promise<FrameShot[]> {
-  const taken = await hyperframesStills(engineDir, seconds, request.workDir)
+async function shotsOf(
+  engine: Engine,
+  engineDir: string,
+  seconds: readonly number[],
+  request: FramesRequest,
+): Promise<FrameShot[]> {
+  const take = engine === 'web' ? webStills : hyperframesStills
+  const taken = await take(engineDir, seconds, request.workDir)
   if (taken.ok)
     return Promise.all(
       taken.pngs.map(async (png) => ({ ok: true as const, image: await jpegOf(png, request.maxSide), frame: null })),
     )
   if (seconds.length === 1) return [{ ok: false, error: taken.error, frame: null }]
   const one: FrameShot[] = []
-  for (const value of seconds) one.push(...(await shotsOf(engineDir, [value], request)))
+  for (const value of seconds) one.push(...(await shotsOf(engine, engineDir, [value], request)))
   return one
 }
 
-async function hyperframesFrames(engineDir: string, request: FramesRequest): Promise<EngineFrames> {
+async function pageFrames(engine: Engine, engineDir: string, request: FramesRequest): Promise<EngineFrames> {
   if (request.composition) return { ok: false, error: say().k4 }
-  const root = hyperframesRoot(engineDir)
+  const root = engine === 'web' ? webRoot(engineDir) : hyperframesRoot(engineDir)
   const duration = root && root.durationInFrames > 0 ? root.durationInFrames / root.fps : null
   const heading = root
     ? say().k6(root.width, root.height, root.fps, duration ? say().k3(round(duration)) : '')
     : say().k2
   const inside = request.seconds.filter((value) => duration === null || value < duration)
-  const taken = inside.length ? await shotsOf(engineDir, inside, request) : []
+  const taken = inside.length ? await shotsOf(engine, engineDir, inside, request) : []
   let next = 0
   const frames = request.seconds.map((value): FrameShot => {
     if (duration !== null && value >= duration)
@@ -109,8 +115,9 @@ export async function engineFrames(
   openRemotion: () => Promise<RemotionGrabber | string> | RemotionGrabber | string,
 ): Promise<EngineFrames> {
   switch (project.engine) {
+    case 'web':
     case 'hyperframes':
-      return hyperframesFrames(path.join(root, project.dir), request)
+      return pageFrames(project.engine, path.join(root, project.dir), request)
     case 'remotion': {
       const grabber = await openRemotion()
       return typeof grabber === 'string' ? { ok: false, error: grabber } : remotionFrames(grabber, request)

@@ -7,10 +7,11 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@df
 import { Switch } from '@dfs/ui/components/ui/switch'
 import { cn } from '@dfs/ui/lib/utils'
 import { FolderOpen } from 'lucide-react'
-import { type ChangeEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ChangeEvent, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { openDirectoryPicker } from '@/lib/directory-picker'
 import { useCachedProjectList } from '@/lib/projects'
 import { resetSetting, saveSetting, shownSettingValue } from '@/lib/settings'
+import { useUnsaved } from '@/lib/unsaved-guard'
 import type { SettingInfo, SettingJson, SettingNote, SettingValue } from '../../../../shared/api'
 import { directoryPickerCopy } from '../../copy/components/directory-picker/directory-picker'
 import { settingFieldCopy } from '../../copy/components/settings/setting-field'
@@ -39,7 +40,7 @@ function DraftInput({
   suffix,
 }: ControlProps & {
   parse: (draft: string) => SettingValue
-  type: 'text' | 'number'
+  type: 'text' | 'password' | 'number'
   className: string
   suffix?: string
 }) {
@@ -52,9 +53,10 @@ function DraftInput({
   const editing = useRef(false)
   const committing = useRef(false)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editing.current) setDraft(value)
   }, [value])
+  useUnsaved(draft.trim() !== value)
 
   const commit = async () => {
     if (committing.current) return
@@ -91,12 +93,18 @@ function DraftInput({
     disabled,
     'aria-label': suffix ? copy.withUnit(localized(setting.label), suffix) : localized(setting.label),
     'aria-invalid': invalid || undefined,
-    placeholder: setting.input.type === 'string' ? (localized(setting.input.placeholder) ?? undefined) : undefined,
+    placeholder: setting.secret
+      ? setting.value
+        ? copy.secretSaved
+        : copy.secretEmpty
+      : setting.input.type === 'string'
+        ? (localized(setting.input.placeholder) ?? undefined)
+        : undefined,
     min: setting.input.type === 'number' ? setting.input.min : undefined,
     max: setting.input.type === 'number' ? setting.input.max : undefined,
     step: setting.input.type === 'number' ? (setting.input.step ?? 'any') : undefined,
     spellCheck: false,
-    autoComplete: 'off',
+    autoComplete: type === 'password' ? 'new-password' : 'off',
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
       editing.current = true
       setDraft(event.currentTarget.value)
@@ -104,7 +112,7 @@ function DraftInput({
     onBlur: () => void commit(),
     onKeyDown,
   }
-  if (type === 'text') {
+  if (type !== 'number') {
     return <Input {...inputProps} className={cn('w-full min-w-0 font-mono text-xs sm:text-xs', className)} />
   }
   return (
@@ -141,7 +149,7 @@ function SettingControl(props: ControlProps) {
     case 'enum': {
       const current = input.options.find((option) => option.value === setting.value)
       return (
-        <div className="w-full @min-[32rem]/settings-row:w-40">
+        <div className="w-36 @min-[32rem]/settings-row:w-40">
           <Select
             value={String(setting.value)}
             disabled={disabled}
@@ -171,13 +179,20 @@ function SettingControl(props: ControlProps) {
           {...props}
           type="number"
           parse={(draft) => (draft.trim() === '' ? Number.NaN : Number(draft))}
-          className="@min-[32rem]/settings-row:w-40"
+          className="w-32 @min-[32rem]/settings-row:w-40"
           suffix={localized(input.unit) ?? undefined}
         />
       )
     case 'string':
       if (setting.pick) return <PickedDirInput {...props} />
-      return <DraftInput {...props} type="text" parse={(draft) => draft} className="@min-[32rem]/settings-row:w-80" />
+      return (
+        <DraftInput
+          {...props}
+          type={setting.secret ? 'password' : 'text'}
+          parse={(draft) => (setting.secret ? draft.trim() : draft)}
+          className="@min-[32rem]/settings-row:w-80"
+        />
+      )
   }
 }
 
@@ -263,7 +278,7 @@ export function SettingFieldRow({ setting, status }: { setting: SettingInfo; sta
   return (
     <SettingsRow
       data-setting={setting.key}
-      inline={setting.input.type === 'boolean'}
+      inline={setting.input.type !== 'string'}
       title={localized(setting.label)}
       description={localized(setting.description)}
       resetAction={

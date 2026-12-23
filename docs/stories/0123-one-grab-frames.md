@@ -1,4 +1,4 @@
-# 0123 截帧只有一个工具，两种引擎、爬坡工作树都一样用
+# 0123 截帧只有一个工具，各种工程、爬坡工作树都一样用
 
 - 状态：已实现
 - 步骤：2 工作台
@@ -14,7 +14,7 @@ HyperFrames 的 001_demo_studio 做样片时，助手要核对五镜的关键帧
 
 ## 验收
 
-- 剪辑的 `grab_frames` 对 Remotion 和 HyperFrames 工程都给：`seconds` 按秒、`shots` 按镜头（镜头标记处关键帧停住的那一刻，和 `check_video` 的 `shots` 一样从工程结构认），可以一起给；`composition` 只在 Remotion 有几个合成时用，不写就是 Main
+- 剪辑的 `grab_frames` 对各种工程都给：`seconds` 按秒、`shots` 按镜头（镜头标记处关键帧停住的那一刻，和 `check_video` 的 `shots` 一样从工程结构认），可以一起给；`composition` 只在 Remotion 有几个合成时用，不写就是 Main
 - 一次最多 16 张；每张前一行写"4.20 秒 · 镜头 4.2"（Remotion 再带帧号），再附图，格式照 `look_at_asset`；某一张出错只写一行，其他照常
 - 图写在剪辑的缓存目录，不写 /tmp，不留在工程目录；不弹审批
 - 负责人在预览里点选截图时，即使助手正在截帧也及时出图（点选优先）

@@ -29,10 +29,6 @@ export function setPageApi(next: Readonly<Record<string, number>>) {
   for (const [name, version] of Object.entries(next)) if (!(name in versions)) versions[name] = version
 }
 
-export function pageApi(): Readonly<Record<string, number>> {
-  return versions
-}
-
 export function newWriteId() {
   return typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()

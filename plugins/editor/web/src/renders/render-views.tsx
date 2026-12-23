@@ -14,7 +14,6 @@ import {
   FileText,
   Library,
   LoaderCircle,
-  MonitorPlay,
   RotateCcw,
   Send,
   UserRound,
@@ -25,7 +24,6 @@ import { Hint } from '@/components/hint'
 import { menuTarget } from '@/components/page-menu'
 import { Detail } from '@/components/page-shell'
 import { PathText, TextWithPath } from '@/components/path-text'
-import { SectionBody, SectionFrame, SectionHeader } from '@/components/section-frame'
 import { type Tone, ToneBadge } from '@/components/tone'
 import { appUrl } from '@/lib/app-url'
 import { embedded, openViewInHost, useHostVisible } from '@/lib/host'
@@ -100,16 +98,15 @@ function LogTail({ lines }: { lines: readonly string[] }) {
 function StageSteps({ job }: { job: RenderJob }) {
   const steps = stageSteps(job)
   return (
-    <ol className="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-xs" data-testid="render-stages">
+    <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-testid="render-stages">
       {steps.map(({ stage, step }, index) => (
-        <li key={stage} className="flex items-center gap-1">
+        <li key={stage} className="flex items-center gap-2">
           <span
             className={cn(
-              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
-              step === 'current' && 'border-primary bg-primary/8 font-medium text-foreground',
-              step === 'done' && 'text-muted-foreground',
-              step === 'todo' && 'border-dashed text-muted-foreground/72',
+              'inline-flex items-center gap-1',
+              step === 'current' ? 'font-medium text-foreground' : 'text-muted-foreground',
             )}
+            aria-current={step === 'current' ? 'step' : undefined}
             data-step={step}
           >
             {step === 'done' ? <Check className="size-3" /> : null}
@@ -120,6 +117,15 @@ function StageSteps({ job }: { job: RenderJob }) {
         </li>
       ))}
     </ol>
+  )
+}
+
+function Heading({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-7 items-center gap-2">
+      <h2 className="min-w-0 truncate font-medium text-sm">{title}</h2>
+      {children}
+    </div>
   )
 }
 
@@ -141,59 +147,60 @@ export function ActiveRender({ job, now }: { job: RenderJob; now: number }) {
     if (!result.ok) setError(result.error)
   }
   return (
-    <SectionFrame data-testid="render-active" {...menuTarget(RENDER_MENU, ACTIVE_RENDER_KEY)}>
-      <SectionHeader>
-        <MonitorPlay className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate font-semibold text-xs">{copy.renderingTitle(job.round, job.name)}</span>
-        <ToneBadge tone="info" className="ml-auto shrink-0">
+    <section
+      className="flex flex-col gap-3 border-b pb-4 last:border-b-0 last:pb-0"
+      data-testid="render-active"
+      {...menuTarget(RENDER_MENU, ACTIVE_RENDER_KEY)}
+    >
+      <Heading title={copy.renderingTitle(job.round, job.name)}>
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
           <ByIcon by={job.by} />
           {byText(job)}
-        </ToneBadge>
-      </SectionHeader>
-      <SectionBody className="flex flex-col gap-3">
-        <StageSteps job={job} />
-        {job.percent !== null && job.stage === 'video' ? (
-          <Progress value={job.percent} aria-label={copy.frameProgress} data-testid="render-progress" />
-        ) : null}
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-          <span className="font-medium" data-testid="render-stage-text">
+        </span>
+        <Hint label={job.phase === 'finishing' ? copy.finishing : null} className="ms-auto">
+          <Button
+            variant={confirm.armed ? 'destructive' : 'outline'}
+            size="sm"
+            className="ms-auto shrink-0"
+            onClick={() => void stop()}
+            disabled={job.phase !== 'rendering'}
+            data-testid="render-cancel"
+          >
+            {job.phase === 'canceling' ? <Spinner /> : <CircleStop />}
+            {job.phase === 'canceling' ? copy.stopping : confirm.armed ? confirm.label(copy.stop) : copy.stop}
+          </Button>
+        </Hint>
+      </Heading>
+      {error ? <p className="text-destructive-foreground text-xs">{error}</p> : null}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+          <span className="font-semibold text-base" data-testid="render-stage-text">
             {jobStageText(job)}
           </span>
           {job.stage === 'video' && job.frames !== null && job.total !== null ? (
-            <span className="text-muted-foreground tabular-nums">{framesText(job.frames, job.total)}</span>
+            <span className="text-muted-foreground text-xs">{framesText(job.frames, job.total)}</span>
           ) : null}
+          <span className="ms-auto text-xs" data-testid="render-time">
+            {copy.elapsed(durationText(elapsed))}
+            {eta ? <span className="text-muted-foreground">{copy.eta(eta)}</span> : null}
+          </span>
         </div>
-        <p className="text-sm tabular-nums" data-testid="render-time">
-          {copy.elapsed(durationText(elapsed))}
-          {eta ? <span className="text-muted-foreground">{copy.eta(eta)}</span> : null}
-        </p>
-        <dl className="flex flex-col">
-          <InfoRow label={copy.projectComposition}>{whereText(job)}</InfoRow>
-          <SettingsRows engine={job.engine} settings={job.settings} />
-          <InfoRow label={copy.video}>
-            <PathText path={job.out} />
-          </InfoRow>
-          {job.note ? <InfoRow label={copy.roundNote}>{job.note}</InfoRow> : null}
-          <InfoRow label={copy.startedAt}>{clockText(job.startedAt, now)}</InfoRow>
-        </dl>
-        <div className="flex flex-wrap items-center gap-2">
-          <Hint label={job.phase === 'finishing' ? copy.finishing : null}>
-            <Button
-              variant={confirm.armed ? 'destructive' : 'outline'}
-              size="sm"
-              onClick={() => void stop()}
-              disabled={job.phase !== 'rendering'}
-              data-testid="render-cancel"
-            >
-              {job.phase === 'canceling' ? <Spinner /> : <CircleStop />}
-              {job.phase === 'canceling' ? copy.stopping : confirm.armed ? confirm.label(copy.stop) : copy.stop}
-            </Button>
-          </Hint>
-          {error ? <span className="text-destructive-foreground text-xs">{error}</span> : null}
-        </div>
-        <LogTail lines={job.logTail} />
-      </SectionBody>
-    </SectionFrame>
+        {job.percent !== null && job.stage === 'video' ? (
+          <Progress value={job.percent} aria-label={copy.frameProgress} data-testid="render-progress" />
+        ) : null}
+        <StageSteps job={job} />
+      </div>
+      <dl className="flex flex-col">
+        <InfoRow label={copy.projectComposition}>{whereText(job)}</InfoRow>
+        <SettingsRows engine={job.engine} settings={job.settings} />
+        <InfoRow label={copy.video}>
+          <PathText path={job.out} />
+        </InfoRow>
+        {job.note ? <InfoRow label={copy.roundNote}>{job.note}</InfoRow> : null}
+        <InfoRow label={copy.startedAt}>{clockText(job.startedAt, now)}</InfoRow>
+      </dl>
+      <LogTail lines={job.logTail} />
+    </section>
   )
 }
 
@@ -216,15 +223,11 @@ function StoreRow({ record }: { record: RenderRecord }) {
   if (store.state === 'stored' && store.assetId) {
     const assetId = store.assetId
     return (
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="flex items-center gap-1 text-success-foreground">
-          <Check className="size-3.5" />
-          {copy.stored}
-        </span>
+      <>
         <Hint label={embedded ? null : NOT_EMBEDDED_JUMP()}>
           <Button
             variant="outline"
-            size="xs"
+            size="sm"
             disabled={!embedded}
             onClick={() =>
               openViewInHost({ plugin: ASSETS_PLUGIN_ID, params: { asset: assetId } }).catch((caught: Error) =>
@@ -237,8 +240,12 @@ function StoreRow({ record }: { record: RenderRecord }) {
             {copy.openInAssets}
           </Button>
         </Hint>
-        {error ? <span className="text-destructive-foreground">{error}</span> : null}
-      </div>
+        <span className="flex items-center gap-1 text-success-foreground text-xs">
+          <Check className="size-3.5" />
+          {copy.stored}
+        </span>
+        {error ? <span className="basis-full text-destructive-foreground text-xs">{error}</span> : null}
+      </>
     )
   }
   if (store.state === 'pending' || store.state === 'storing') {
@@ -250,7 +257,7 @@ function StoreRow({ record }: { record: RenderRecord }) {
     )
   }
   return (
-    <Alert variant="warning" data-testid="render-store-problem">
+    <Alert variant="warning" className="basis-full" data-testid="render-store-problem">
       <CircleAlert />
       <AlertTitle>{copy.storeFailed}</AlertTitle>
       <AlertDescription>
@@ -277,13 +284,11 @@ function DoneRecord({
   record,
   latest,
   changed,
-  now,
   remote,
 }: {
   record: RenderRecord
   latest: boolean
   changed: boolean | null
-  now: number
   remote: string | null
 }) {
   const copy = useCopy(renderViewsCopy)
@@ -293,6 +298,9 @@ function DoneRecord({
   const media = record.media
   return (
     <div className="flex flex-col gap-3">
+      {latest && changed ? (
+        <p className={cn('text-warning-foreground text-xs', WRAP_AT_PUNCTUATION)}>{copy.stale}</p>
+      ) : null}
       {remote ? (
         <figure className="flex flex-col gap-1.5" data-testid="remote-render-thumbnail">
           <img
@@ -343,49 +351,15 @@ function DoneRecord({
           </AlertDescription>
         </Alert>
       )}
-      {latest && changed ? (
-        <p className={cn('text-warning-foreground text-xs', WRAP_AT_PUNCTUATION)}>{copy.stale}</p>
-      ) : null}
-      <dl className="flex flex-col">
-        <InfoRow label={copy.outName}>{record.name}.mp4</InfoRow>
-        <InfoRow label={copy.projectComposition}>{whereText(record)}</InfoRow>
-        <InfoRow label={copy.duration}>
-          {media?.duration !== null && media?.duration !== undefined
-            ? durationText(media.duration * 1000)
-            : copy.readFailed}
-        </InfoRow>
-        <InfoRow label={copy.resolution}>
-          {media?.width && media.height
-            ? `${media.width}×${media.height}${media.fps ? ` · ${media.fps} fps` : ''}`
-            : copy.readFailed}
-        </InfoRow>
-        <InfoRow label={copy.size}>{media ? sizeText(media.size) : copy.readFailed}</InfoRow>
-        <InfoRow label={copy.loudness}>
-          {media?.lufs !== null && media?.lufs !== undefined
-            ? `${media.lufs.toFixed(1)} LUFS${media.truePeak !== null ? copy.peak(media.truePeak.toFixed(1)) : ''}`
-            : copy.silent}
-        </InfoRow>
-        <SettingsRows engine={record.engine} settings={record.settings} />
-        <InfoRow label={copy.roundNote}>
-          {record.note || <span className="text-muted-foreground">{copy.notFilled}</span>}
-        </InfoRow>
-        <InfoRow label={copy.by}>{byText(record)}</InfoRow>
-        <InfoRow label={copy.finishedAt}>
-          {copy.finishedTook(clockText(record.finishedAt, now), durationText(record.finishedAt - record.startedAt))}
-        </InfoRow>
-        <InfoRow label={copy.pathInProject}>
-          <TextWithPath text={record.outExists ? record.out : copy.goneOut(record.out)} path={record.out} />
-        </InfoRow>
-      </dl>
-      {remote ? null : <StoreRow record={record} />}
-      {source ? (
-        <div>
+      <div className="flex flex-wrap items-center gap-2">
+        {source ? (
           <Button variant="outline" size="sm" render={<a href={source.download} download={`${record.name}.mp4`} />}>
             <Download />
             {copy.download}
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+        {remote ? null : <StoreRow record={record} />}
+      </div>
     </div>
   )
 }
@@ -417,14 +391,6 @@ function FailedRecord({ record, onRetry }: { record: RenderRecord; onRetry: () =
         </AlertTitle>
         <AlertDescription>{record.failure?.reason ?? copy.unknown}</AlertDescription>
       </Alert>
-      {record.logTail.length ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-muted-foreground text-xs">
-            {copy.logLast(Math.min(LOG_LINES_SHOWN, record.logTail.length))}
-          </p>
-          <Detail className="max-h-64 text-[11px]">{record.logTail.slice(-LOG_LINES_SHOWN).join('\n')}</Detail>
-        </div>
-      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Hint label={embedded ? null : NOT_EMBEDDED_HANDOFF}>
           <Button size="sm" onClick={() => void handOff()} disabled={!embedded || busy} data-testid="render-handoff">
@@ -458,17 +424,66 @@ function FailedRecord({ record, onRetry }: { record: RenderRecord; onRetry: () =
           {note.text}
         </p>
       ) : null}
+      {record.logTail.length ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-xs">
+            {copy.logLast(Math.min(LOG_LINES_SHOWN, record.logTail.length))}
+          </p>
+          <Detail className="max-h-64">{record.logTail.slice(-LOG_LINES_SHOWN).join('\n')}</Detail>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function RecordFacts({ record, now }: { record: RenderRecord; now: number }) {
+  const copy = useCopy(renderViewsCopy)
+
+  const media = record.media
+  const done = record.result === 'done'
+  return (
+    <section className="flex flex-col gap-1.5" data-testid="render-facts">
+      <Heading title={done ? copy.videoInfo : copy.runInfo} />
       <dl className="flex flex-col">
-        <InfoRow label={copy.target}>{copy.roundName(record.round, record.name)}</InfoRow>
+        {done ? (
+          <>
+            <InfoRow label={copy.duration}>
+              {media?.duration !== null && media?.duration !== undefined
+                ? durationText(media.duration * 1000)
+                : copy.readFailed}
+            </InfoRow>
+            <InfoRow label={copy.resolution}>
+              {media?.width && media.height
+                ? `${media.width}×${media.height}${media.fps ? ` · ${media.fps} fps` : ''}`
+                : copy.readFailed}
+            </InfoRow>
+            <InfoRow label={copy.size}>{media ? sizeText(media.size) : copy.readFailed}</InfoRow>
+            <InfoRow label={copy.loudness}>
+              {media?.lufs !== null && media?.lufs !== undefined
+                ? `${media.lufs.toFixed(1)} LUFS${media.truePeak !== null ? copy.peak(media.truePeak.toFixed(1)) : ''}`
+                : copy.silent}
+            </InfoRow>
+            <InfoRow label={copy.outName}>{record.name}.mp4</InfoRow>
+          </>
+        ) : (
+          <InfoRow label={copy.target}>{copy.roundName(record.round, record.name)}</InfoRow>
+        )}
         <InfoRow label={copy.projectComposition}>{whereText(record)}</InfoRow>
         <SettingsRows engine={record.engine} settings={record.settings} />
         <InfoRow label={copy.roundNote}>
           {record.note || <span className="text-muted-foreground">{copy.notFilled}</span>}
         </InfoRow>
         <InfoRow label={copy.by}>{byText(record)}</InfoRow>
-        <InfoRow label={copy.took}>{durationText(record.finishedAt - record.startedAt)}</InfoRow>
+        <InfoRow label={copy.finishedAt}>
+          {copy.finishedTook(clockText(record.finishedAt, now), durationText(record.finishedAt - record.startedAt))}
+        </InfoRow>
+        {done ? (
+          <InfoRow label={copy.pathInProject}>
+            <TextWithPath text={record.outExists ? record.out : copy.goneOut(record.out)} path={record.out} />
+          </InfoRow>
+        ) : null}
       </dl>
-    </div>
+    </section>
   )
 }
 
@@ -490,39 +505,35 @@ export function RecordView({
   const copy = useCopy(renderViewsCopy)
 
   return (
-    <SectionFrame data-testid="render-record" data-result={record.result} {...menuTarget(RENDER_MENU, record.id)}>
-      <SectionHeader>
-        <span className="min-w-0 truncate font-semibold text-xs">
-          {recordTitle(record)} · {record.name}
-        </span>
-        <ToneBadge tone={RESULT_TONES[record.result]} className="ml-auto shrink-0">
+    <section
+      className="flex flex-col gap-3"
+      data-testid="render-record"
+      data-result={record.result}
+      {...menuTarget(RENDER_MENU, record.id)}
+    >
+      <Heading title={`${recordTitle(record)} · ${record.name}`}>
+        <ToneBadge tone={RESULT_TONES[record.result]} className="shrink-0">
           {localized(RESULT_LABELS[record.result])}
         </ToneBadge>
-      </SectionHeader>
-      <SectionBody>
-        {record.result === 'done' ? (
-          <DoneRecord record={record} latest={latest} changed={changed} now={now} remote={remote} />
-        ) : record.result === 'failed' ? (
-          <FailedRecord record={record} onRetry={onRetry} />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p className={cn('text-muted-foreground text-sm', WRAP_AT_PUNCTUATION)}>
-              {clockText(record.finishedAt, now)} {copy.canceled}
-            </p>
-            <dl className="flex flex-col">
-              <InfoRow label={copy.projectComposition}>{whereText(record)}</InfoRow>
-              <SettingsRows engine={record.engine} settings={record.settings} />
-            </dl>
-            <div>
-              <Button variant="outline" size="sm" onClick={onRetry}>
-                <RotateCcw />
-                {copy.rerender}
-              </Button>
-            </div>
+      </Heading>
+      {record.result === 'done' ? (
+        <DoneRecord record={record} latest={latest} changed={changed} remote={remote} />
+      ) : record.result === 'failed' ? (
+        <FailedRecord record={record} onRetry={onRetry} />
+      ) : (
+        <>
+          <p className={cn('text-muted-foreground text-sm', WRAP_AT_PUNCTUATION)}>
+            {clockText(record.finishedAt, now)} {copy.canceled}
+          </p>
+          <div>
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              <RotateCcw />
+              {copy.rerender}
+            </Button>
           </div>
-        )}
-      </SectionBody>
-    </SectionFrame>
+        </>
+      )}
+    </section>
   )
 }
 
@@ -540,24 +551,21 @@ export function RenderHistory({
   const copy = useCopy(renderViewsCopy)
 
   return (
-    <SectionFrame data-testid="render-history">
-      <SectionHeader>
-        <span className="font-semibold text-xs">{copy.records}</span>
-        <span className="ml-auto shrink-0 text-muted-foreground text-xs">{copy.times(records.length)}</span>
-      </SectionHeader>
+    <section className="flex flex-col gap-1.5" data-testid="render-history">
+      <Heading title={copy.records}>
+        <span className="ms-auto shrink-0 text-muted-foreground text-xs">{copy.times(records.length)}</span>
+      </Heading>
       {records.length === 0 ? (
-        <SectionBody>
-          <p className="text-muted-foreground text-xs">{copy.noRecords}</p>
-        </SectionBody>
+        <p className="text-muted-foreground text-xs">{copy.noRecords}</p>
       ) : (
-        <ul className="flex flex-col divide-y">
+        <ul className="-mx-2 flex flex-col gap-0.5">
           {records.map((record) => (
             <li key={record.id}>
               <button
                 type="button"
                 onClick={() => onSelect(record.id)}
                 className={cn(
-                  'flex w-full flex-col gap-0.5 px-3 py-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent',
+                  'flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring',
                   record.id === selected && 'bg-accent',
                 )}
                 aria-current={record.id === selected || undefined}
@@ -600,6 +608,6 @@ export function RenderHistory({
           ))}
         </ul>
       )}
-    </SectionFrame>
+    </section>
   )
 }

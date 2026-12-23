@@ -584,7 +584,7 @@ export class Drafts {
 
   async update(id: string, change: DraftUpdate): Promise<DraftWrite> {
     if (change.name !== undefined) {
-      const problem = nameProblem(change.name)
+      const problem = nameProblem(change.name, this.#row(id)?.name)
       if (problem) return { ok: false, error: problem }
     }
     if (change.sections) {

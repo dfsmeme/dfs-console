@@ -1,4 +1,5 @@
 import {
+  AssetId,
   audienceMeta,
   type BoardStyle,
   CLIMB_AUDIENCE,
@@ -7,6 +8,8 @@ import {
   ENGINE_NAMES,
   type FrameRef,
   frameRefText,
+  MADE_KINDS,
+  MATERIAL_MAKES,
   pageViewLink,
   parseClock,
   parseFrameRef,
@@ -20,6 +23,7 @@ import {
   type StoryboardMaterial,
   type StoryboardPanel,
   segmentText,
+  type TopicBrief,
   withSubject,
 } from '@dfs/contracts'
 import { withRemoteAdoption } from '@dfs/plugin-server/adopt'
@@ -35,9 +39,11 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import { mcpText } from './agent-text/mcp.ts'
+import { visualsText } from './agent-text/visuals.ts'
 import { ClimbFault, type ClimbProposals } from './climb-service.ts'
 import { fieldChanges } from './context-text.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
+import { problemText, visualsCopy } from './copy/visuals.ts'
 import {
   brandLayer,
   freedomNote,
@@ -52,8 +58,10 @@ import {
 import { type Op, styleIdsIn } from './ops.ts'
 import { unplacedSentences } from './script.ts'
 import type { Service } from './service.ts'
+import { VisualFault, type Visuals, visualView } from './visuals.ts'
 
 const say = () => agentCopy(mcpText)
+const visualSay = () => agentCopy(visualsText)
 
 export const TOOL = {
   getStoryboard: 'get_storyboard',
@@ -67,6 +75,9 @@ export const TOOL = {
   revert: 'revert',
   getClimbRound: 'get_climb_round',
   saveClimbRound: 'save_climb_round',
+  requestVisual: 'request_visual',
+  getVisuals: 'get_visuals',
+  cancelVisual: 'cancel_visual',
 } as const
 
 const READ_TOOLS: ReadonlySet<string> = new Set([
@@ -75,6 +86,7 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   TOOL.history,
   TOOL.getClimbRound,
   TOOL.saveClimbRound,
+  TOOL.getVisuals,
 ])
 
 const READ_LIMIT = 20
@@ -125,12 +137,13 @@ function schemas() {
     additionalProperties: false,
   } as const
   const DOUBT = { type: 'string', description: say().k94 } as const
+  const MAKE = { type: ['string', 'null'], enum: [...MATERIAL_MAKES, null], description: say().make } as const
   const MATERIALS = {
     type: 'array',
     description: say().k93,
     items: {
       type: 'object',
-      properties: { id: TEXT, what: TEXT, ref: REF, segment: SEGMENT, doubt: DOUBT },
+      properties: { id: TEXT, what: TEXT, ref: REF, segment: SEGMENT, doubt: DOUBT, make: MAKE },
       additionalProperties: false,
     },
   } as const
@@ -328,10 +341,45 @@ export function toolsFor(): Tool[] {
       },
       ['climb', 'round', 'panels'],
     ),
+    tool(
+      TOOL.requestVisual,
+      copyOf(toolTitlesCopy).requestVisual,
+      visualSay().request,
+      {
+        material: { type: 'string', description: visualSay().material },
+        kind: { type: 'string', enum: MADE_KINDS, description: visualSay().kind },
+        photo: { type: 'string', description: visualSay().photo },
+        audio: { type: 'string', description: visualSay().audio },
+        image: { type: 'string', description: visualSay().image },
+        prompt: { type: 'string', description: visualSay().prompt },
+        seconds: { type: 'integer', description: visualSay().seconds },
+        purpose: { type: 'string', description: visualSay().purpose },
+      },
+      ['material', 'kind', 'purpose'],
+    ),
+    tool(
+      TOOL.getVisuals,
+      copyOf(toolTitlesCopy).getVisuals,
+      visualSay().get,
+      { id: { type: 'string', description: visualSay().id } },
+      [],
+      { readOnly: true },
+    ),
+    tool(
+      TOOL.cancelVisual,
+      copyOf(toolTitlesCopy).cancelVisual,
+      visualSay().cancel,
+      { id: { type: 'string', description: visualSay().id } },
+      ['id'],
+    ),
   ]
 }
 
 type Args = Record<string, unknown>
+
+function present(fields: Args) {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null && value !== ''))
+}
 
 function styleLink(id: string) {
   return pageViewLink(STYLES_PLUGIN_ID, { params: { style: id } })
@@ -346,6 +394,10 @@ function errorResult(message: string): CallToolResult {
 }
 
 class ToolError extends Error {}
+
+function topicView({ title, brief, outline, materials }: TopicBrief) {
+  return { note: say().topic, title, ...(brief ? { brief } : {}), outline, materials }
+}
 
 function str(args: Args, field: string): string {
   const value = args[field]
@@ -407,6 +459,7 @@ export function materialFields(item: Args, before: StoryboardMaterial | undefine
     ref,
     segment: item.segment !== undefined ? segmentOf(item.segment, what) : same ? before.segment : null,
     doubt: item.doubt !== undefined ? String(item.doubt ?? '') : same ? before.doubt : '',
+    make: ref ? undefined : item.make === undefined ? before?.make : (item.make ?? undefined),
   }
 }
 
@@ -429,15 +482,22 @@ function ids(args: Args, field: string): string[] {
   return value.map(String)
 }
 
+export interface ToolExtras {
+  topics?: { brief(): Promise<TopicBrief | null> }
+  visuals?: Visuals
+}
+
 export class StoryboardTools {
   readonly #service: Service
   readonly #turn: AgentTurn | null
   readonly #climbs: ClimbProposals | null
+  readonly #extras: ToolExtras
 
-  constructor(service: Service, turn: AgentTurn | null, climbs: ClimbProposals | null = null) {
+  constructor(service: Service, turn: AgentTurn | null, climbs: ClimbProposals | null = null, extras: ToolExtras = {}) {
     this.#service = service
     this.#turn = turn
     this.#climbs = climbs
+    this.#extras = extras
   }
 
   async call(name: string, raw: unknown): Promise<CallToolResult> {
@@ -451,6 +511,7 @@ export class StoryboardTools {
       return withSubject(await this.#run(name, args), subject)
     } catch (error) {
       if (error instanceof ToolError || error instanceof ClimbFault) return errorResult(error.message)
+      if (error instanceof VisualFault) return errorResult(problemText(agentCopy(visualsCopy), error.problem))
       throw error
     }
   }
@@ -476,11 +537,65 @@ export class StoryboardTools {
     return textResult(saved)
   }
 
+  #visuals() {
+    const { visuals } = this.#extras
+    if (!visuals) throw new VisualFault('noProject')
+    return visuals
+  }
+
+  #visual(job: Parameters<typeof visualView>[0]) {
+    const { files, test, linked, at, problem, cancel, assetId, seconds, aspect, progress, ahead, what, ...rest } =
+      visualView(job, agentCopy(visualsCopy))
+    const { panelId, materialId, canCancel: _canCancel, leftover: _leftover, ...shown } = rest
+    return {
+      ...shown,
+      ...present({ what, seconds, aspect, progress, ahead, cancel, problem, assetId }),
+      panel: panelId,
+      material: materialId,
+      ...Object.fromEntries(files.map((file) => [file.role, file.assetId])),
+      ...(assetId ? { linked } : {}),
+      ...(test ? { note: visualSay().testService } : {}),
+      requestedAt: new Date(at).toISOString(),
+    }
+  }
+
+  async #requestVisual(args: Args) {
+    const kind = args.kind
+    if (kind !== 'aroll' && kind !== 'broll') throw new ToolError(visualSay().needKind)
+    const roles = kind === 'aroll' ? (['photo', 'audio'] as const) : (['image'] as const)
+    const given = (field: string) => String(args[field] ?? '').trim()
+    for (const field of ['photo', 'audio', 'image', 'seconds']) {
+      const used = (roles as readonly string[]).includes(field) || (field === 'seconds' && kind === 'broll')
+      if (!used && given(field)) throw new ToolError(visualSay().notFor(field, kind))
+    }
+    const files = roles.flatMap((role) => {
+      const assetId = given(role).replace(/^asset:/, '')
+      if (!assetId && role === 'image') return []
+      if (!AssetId.safeParse(assetId).success) throw new ToolError(visualSay().needAsset(role))
+      return [{ role, assetId }]
+    })
+    const purpose = given('purpose')
+    if (!purpose) throw new ToolError(visualSay().needText('purpose'))
+    const job = await this.#visuals().request(
+      {
+        material: str(args, 'material'),
+        kind,
+        files,
+        prompt: given('prompt'),
+        purpose,
+        seconds: args.seconds === undefined || args.seconds === null ? null : Number(args.seconds),
+      },
+      this.#turn?.threadId ?? null,
+    )
+    return textResult({ ...this.#visual(job), next: visualSay().waiting, ...this.#link(job.panelId) })
+  }
+
   async #run(name: string, args: Args): Promise<CallToolResult> {
     switch (name) {
-      case TOOL.getStoryboard:
-        await this.#service.refreshStyles()
-        return textResult(this.#storyboard())
+      case TOOL.getStoryboard: {
+        const [topic] = await Promise.all([this.#extras.topics?.brief(), this.#service.refreshStyles()])
+        return textResult({ ...this.#storyboard(), ...(topic ? { topic: topicView(topic) } : {}) })
+      }
       case TOOL.getPanels: {
         const wanted = [...new Set(ids(args, 'panels').map((id) => this.#panel(id).id))]
         await this.#service.refreshStyles()
@@ -534,6 +649,15 @@ export class StoryboardTools {
         return this.#climbRound(args)
       case TOOL.saveClimbRound:
         return this.#saveClimbRound(args)
+      case TOOL.requestVisual:
+        return this.#requestVisual(args)
+      case TOOL.getVisuals: {
+        const visuals = this.#visuals()
+        const jobs = args.id === undefined ? visuals.recent() : [visuals.get(str(args, 'id'))]
+        return textResult({ visuals: jobs.map((job) => this.#visual(job)) })
+      }
+      case TOOL.cancelVisual:
+        return textResult(this.#visual(this.#visuals().cancel(str(args, 'id'))))
       default:
         return errorResult(say().k29(name))
     }
@@ -693,7 +817,7 @@ export class StoryboardTools {
 
   #materials(panel: StoryboardPanel) {
     return panel.materials.map((material) => {
-      const { id, what, ref, segment, doubt } = material
+      const { id, what, ref, segment, doubt, make } = material
       const problem = this.#service.segmentProblemOf(material)
       return {
         id,
@@ -703,6 +827,7 @@ export class StoryboardTools {
         ...(segment ? { segment: { ...segment, text: segmentText(segment) } } : {}),
         ...(problem ? { segmentProblem: problem } : {}),
         ...(doubt ? { doubt } : {}),
+        ...(make ? { make } : {}),
       }
     })
   }
@@ -825,14 +950,19 @@ function boardStyleOf(before: BoardStyle, given: Args): BoardStyle {
   } as BoardStyle
 }
 
-export function createMcpHandler(service: Service, version = '0.0.0', climbs: ClimbProposals | null = null) {
+export function createMcpHandler(
+  service: Service,
+  version = '0.0.0',
+  climbs: ClimbProposals | null = null,
+  extras: ToolExtras = {},
+) {
   return (request: Request): Promise<Response> =>
     withAgentLanguage(requestAgentLanguage(request.headers), () =>
       withRemoteAdoption(request.headers, () => handle(request)),
     )
   async function handle(request: Request): Promise<Response> {
     if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } })
-    const tools = new StoryboardTools(service, agentTurnOf(request.headers), climbs)
+    const tools = new StoryboardTools(service, agentTurnOf(request.headers), climbs, extras)
     const server = new Server(
       { name: 'dfs-storyboard', title: say().k0, version },
       { capabilities: { tools: {} }, instructions: mcpInstructions() },

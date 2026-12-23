@@ -72,6 +72,12 @@ export interface GrantorDeps {
   remoteRead?: ((pluginId: string, body: RemotePluginRead) => Promise<unknown>) | null
   rendersPage?: RendersPage | null
   assetsRelay?: AssetsRelay | null
+  cutVoiceover?:
+    | ((
+        args: Record<string, unknown>,
+        context: { projectId: string; threadId: string; recheck: () => void },
+      ) => Promise<unknown>)
+    | null
   tickets?: DirectTickets | null
   directOrigins?: () => string[]
   publish: () => void
@@ -402,17 +408,19 @@ export class RemoteGrantor {
     const target =
       request.op === 'plugin.call' && typeof request.args?.plugin === 'string' && typeof request.args.tool === 'string'
         ? `${request.args.plugin}/${request.args.tool}`
-        : request.op === 'renders.page' && typeof request.args?.action === 'string'
-          ? `renders/${request.args.action}`
-          : request.op === 'plugin.remoteRead' && typeof request.args?.plugin === 'string'
-            ? remoteReadTarget(request.args.plugin, request.args.request)
-            : typeof request.args?.path === 'string'
-              ? request.args.path
-              : typeof request.args?.plugin === 'string'
-                ? request.args.plugin
-                : typeof request.args?.opId === 'string'
-                  ? request.args.opId
-                  : null
+        : request.op === 'assets.cut'
+          ? 'assets/cut_voiceover'
+          : request.op === 'renders.page' && typeof request.args?.action === 'string'
+            ? `renders/${request.args.action}`
+            : request.op === 'plugin.remoteRead' && typeof request.args?.plugin === 'string'
+              ? remoteReadTarget(request.args.plugin, request.args.request)
+              : typeof request.args?.path === 'string'
+                ? request.args.path
+                : typeof request.args?.plugin === 'string'
+                  ? request.args.plugin
+                  : typeof request.args?.opId === 'string'
+                    ? request.args.opId
+                    : null
     let executed: AuditResult | null = null
     const record = ({ ok, detail }: AuditResult) =>
       store.audit({
@@ -961,6 +969,23 @@ export class RemoteGrantor {
           device: relayDevice(peer.id, project.id, request.generation, args.device),
           generation: request.generation,
         })
+      }
+      case 'assets.cut': {
+        const cut = this.#deps.cutVoiceover
+        if (request.taskId !== undefined || !cut) throw new RemoteError('unknown-op', say().unknownOp)
+        const input = args.arguments as Record<string, unknown> | null | undefined
+        const id = input && typeof input === 'object' ? input.asset_id : null
+        if (!input || typeof id !== 'string') throw new RemoteError('bad-args', say().badArgs)
+        const checkAssets = this.#assetCheck(access, stillGranted)
+        const threadId = pluginThreadKey(peer.id, turnKey().session)
+        return write(
+          async () => {
+            const recheck = await checkAssets([id])
+            recheck()
+            return cut(input, { projectId: project.id, threadId, recheck })
+          },
+          { plugin: 'assets', tool: 'cut_voiceover' },
+        )
       }
       case 'renders.page': {
         const page = this.#deps.rendersPage

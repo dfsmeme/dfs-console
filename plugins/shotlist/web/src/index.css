@@ -39,6 +39,9 @@ html {
   background: color-mix(in srgb, var(--foreground) 38%, transparent);
   pointer-events: none;
 }
+.shot-mark .board-row-actions {
+  margin-inline-start: -5px;
+}
 .shot-frame {
   position: relative;
 }
@@ -112,9 +115,8 @@ html {
 [data-mode="compact"] {
   --segment-line: 130px;
 }
-[data-mode="compact"] .shot-start,
-[data-mode="grid"] .shot-mark > * {
-  margin-inline-start: 0;
+[data-mode="compact"] .shot-head > :nth-child(2) {
+  visibility: hidden;
 }
 [data-mode="compact"] .shot-row {
   padding-block: 4px;
@@ -239,8 +241,15 @@ html {
     grid-row: 1 / span 2;
   }
   :is([data-mode="list"], [data-mode="compact"]) .shot-motions {
-    grid-column: 3;
+    grid-column: 3 / -1;
     grid-row: 2;
+  }
+  [data-mode="list"] [data-testid="row-motions"] {
+    flex-flow: row wrap;
+    column-gap: 8px;
+  }
+  [data-mode="list"] [data-testid="row-motion"][data-starts] {
+    flex-basis: 100%;
   }
   :is([data-mode="list"], [data-mode="compact"]) .shot-seconds {
     grid-column: 4;
@@ -252,5 +261,24 @@ html {
   }
   [data-mode="compact"] .shot-row {
     row-gap: 0;
+  }
+}
+
+@container (width < 400px) {
+  [data-testid="board-header"] [data-testid^="view-"] {
+    padding-inline: 6px;
+  }
+}
+@container (width < 200px) {
+  [data-testid="board-header"] > * + * {
+    margin-inline-start: -4px;
+  }
+  [data-testid="board-header"] [data-testid^="view-"] {
+    padding-inline: 5px;
+  }
+}
+@container (width < 172px) {
+  [data-testid="board-header"] [data-testid^="view-"] {
+    padding-inline: 3.5px;
   }
 }

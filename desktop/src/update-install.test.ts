@@ -27,7 +27,6 @@ import {
   startupCase,
   swapAppImage,
   UPDATE_FAILED_FLAG,
-  updateFailedCode,
   windowsInstallerArgs,
   windowsInstallScript,
   windowsPreviousOf,
@@ -373,11 +372,5 @@ describe('Windows 的安装和换回', () => {
     const command = powerShellCommand(script, { SystemRoot: 'C:\\Windows' })
     expect(command.file).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
     expect(Buffer.from(command.args.at(-1) as string, 'base64').toString('utf16le')).toContain(script)
-  })
-
-  it('装不上时原来的程序读出退出码', () => {
-    expect(updateFailedCode(['dfs-console.exe', '--update-failed=2'])).toBe('2')
-    expect(updateFailedCode(['dfs-console.exe', '--update-failed'])).toBe('?')
-    expect(updateFailedCode(['dfs-console.exe'])).toBeNull()
   })
 })

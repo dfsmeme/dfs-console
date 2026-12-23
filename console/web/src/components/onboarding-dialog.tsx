@@ -8,7 +8,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from '@dfs/ui/components/ui/dialog'
-import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { OnboardingItemRow, ProjectsDirRow } from '@/components/onboarding-checks'
@@ -16,6 +15,7 @@ import { markOnboardingSeen, onboardingSummary, useOnboarding } from '@/lib/onbo
 import { useCachedProjectList } from '@/lib/projects'
 import { onboardingDialogCopy } from '../copy/components/onboarding-dialog'
 import { useCopy } from '../lib/language'
+import { SoftButton } from './settings/soft-button'
 
 export function OnboardingDialog() {
   const copy = useCopy(onboardingDialogCopy)
@@ -54,10 +54,10 @@ export function OnboardingDialog() {
           {report ? <ProjectsDirRow report={report} home={home} className="px-0" /> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={recheck} disabled={checking}>
-            {checking ? <Spinner aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
+          <SoftButton variant="ghost" onClick={recheck} busy={checking}>
+            {checking ? null : <RotateCw aria-hidden="true" />}
             {copy.recheck}
-          </Button>
+          </SoftButton>
           <Button ref={start} onClick={close} data-onboarding-start>
             {report?.items.some((item) => item.id === 'assistant' && !item.ok && item.optional)
               ? copy.skip

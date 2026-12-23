@@ -58,14 +58,14 @@ describe.each(['zh', 'en'] as const)('添加电脑（%s）', (lang) => {
     expect(stopped).toContain('incomplete setup')
     expect(stopped).not.toContain(copy.waitingConfirm)
     expect(forgetButton(stopped)).toContain(copy.remove)
-    expect(control(stopped)).toMatch(/\sdisabled=""/)
-    expect(control(render({ adding: true }))).toMatch(/\sdisabled=""/)
+    expect(control(stopped)).toMatch(/\saria-disabled="true"/)
+    expect(control(render({ adding: true }))).toMatch(/\saria-disabled="true"/)
     const ready = render({})
     expect(ready).toContain(copy.waitingConfirm)
     expect(ready).toContain(copy.restartSetup)
     expect(forgetButton(ready)).toContain(copy.notThis)
     expect(copy.restartSetup).not.toContain(copy.notThis)
-    expect(control(ready)).not.toMatch(/\sdisabled=""/)
+    expect(control(ready)).not.toMatch(/\saria-disabled="true"/)
   })
 
   it('仅在本机核对后说明尚未连通，提供重新互认的步骤，已有连接不受影响', () => {
@@ -131,7 +131,7 @@ describe.each(['zh', 'en'] as const)('这台的地址（%s）', (lang) => {
     expect(copies).toBe(1)
   })
 
-  it('有能用的：排在前面、能复制，不列本机，局域网地址写明不能用、不给复制', () => {
+  it('有能用的：排在前面、能复制，不列本机，内网地址写明不能用、不给复制', () => {
     setAmbientLanguage(lang)
     const copy = remoteSettingsCopy[lang]
     const { html, kinds, copies } = shown([

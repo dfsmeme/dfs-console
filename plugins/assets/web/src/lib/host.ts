@@ -28,10 +28,10 @@ import {
 } from '@dfs/contracts'
 import { createModalStack } from '@dfs/ui/lib/host-modal'
 import { followHostLocale } from '@dfs/ui/lib/language'
+import { refDropped } from '@dfs/ui/lib/ref-drag'
 import { applyViewLayout, DEFAULT_VIEW_LAYOUT, hostLayout } from '@dfs/ui/lib/view-layout'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { hostCopy } from '../copy/lib/host'
-import { refDropped } from './ref-drag'
 
 export const embedded = window.parent !== window
 export const OPEN_TIMEOUT_MS = 10_000

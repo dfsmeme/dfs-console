@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { copyOf, type Language, parseLanguage } from '@dfs/contracts'
 import {
+  CODEX_IMAGE_TOOL,
   type ComposerDefaults,
   type LastTurn,
   type ModelTraits,
@@ -828,6 +829,19 @@ export class ThreadStore {
             WHERE image.type='object' AND json_extract(image.value,'$.hash')=?)
         ) GROUP BY t.id`)
       .all(hash, hash, hash) as unknown as { id: string; projectId: string; seq: number }[]
+  }
+
+  generatedImage(projectId: string, hash: string) {
+    return (
+      this.#db
+        .prepare(`SELECT 1 FROM events e JOIN threads t ON t.id=e.thread_id
+        WHERE t.project_id=? AND e.kind='item' AND instr(e.data,?)>0
+          AND json_extract(e.data,'$.body.type')='tool' AND json_extract(e.data,'$.body.name')=?
+          AND EXISTS (SELECT 1 FROM json_each(e.data,'$.body.images') image
+            WHERE image.type='object' AND json_extract(image.value,'$.hash')=?)
+        LIMIT 1`)
+        .get(projectId, hash, CODEX_IMAGE_TOOL, hash) !== undefined
+    )
   }
 
   eventsAfter(threadId: string, seq: number) {

@@ -1,6 +1,7 @@
 import { localized } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
+import { keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useEffect, useRef } from 'react'
 import { reportHeight, tellHost } from '@/lib/host'
@@ -20,6 +21,9 @@ export function ProposalCard({ batch, revision }: { batch: string; revision: num
 
   useEffect(() => {
     if (root.current) return reportHeight(root.current)
+  }, [])
+  useEffect(() => {
+    if (root.current) return keepFocus(root.current)
   }, [])
 
   const sections = sectionList(stages?.stages ?? [], proposals?.map((proposal) => proposal.section) ?? [])

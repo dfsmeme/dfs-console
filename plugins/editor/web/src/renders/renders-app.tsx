@@ -7,18 +7,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
 import { AreaFailure } from '@/components/area-failure'
 import { Hint } from '@/components/hint'
-import { PageShell } from '@/components/page-shell'
-import { ThemeToggle } from '@/components/theme-toggle'
+import { PageShell, ViewBar } from '@/components/page-shell'
 import { useRendersEvent } from '@/lib/api'
 import { type Failure, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
 import { embedded, onViewParams } from '@/lib/host'
 import { WRAP_AT_PUNCTUATION } from '@/lib/text'
+import type { PublishSection } from '../../../shared/publishing'
 import { currentRender, latestRender, type RenderRecord, type RendersState } from '../../../shared/renders'
 import { rendersAppCopy } from '../copy/renders/renders-app'
+import { PublishingSections } from '../publishing/publishing'
 import { fetchRenders, useNow } from './api'
 import { RenderMenu } from './render-menu'
-import { ActiveRender, RecordView, RenderHistory } from './render-views'
-import { recordOfRound, rendersParamsOf, withoutRendersParams } from './renders'
+import { ActiveRender, RecordFacts, RecordView, RenderHistory } from './render-views'
+import { latestDone, recordOfRound, rendersParamsOf, withoutRendersParams } from './renders'
 import { type StartInitial, StartRenderDialog } from './start-dialog'
 
 type DialogState = { open: boolean; initial: StartInitial | null }
@@ -33,8 +34,13 @@ function Renders({ state }: { state: RendersState }) {
   const copy = useCopy(rendersAppCopy)
 
   const [initial] = useState(() => rendersParamsOf(new URLSearchParams(window.location.search)))
-  const [selected, setSelected] = useState<string | null>(() => recordOfRound(state.records, initial.round)?.id ?? null)
-  const [follow, setFollow] = useState(initial.round === null)
+  const wanted = ({ round, section }: ReturnType<typeof rendersParamsOf>) =>
+    section && round === null ? latestDone(state.records) : recordOfRound(state.records, round)
+  const [selected, setSelected] = useState<string | null>(() => wanted(initial)?.id ?? null)
+  const [follow, setFollow] = useState(initial.round === null && !(initial.section && wanted(initial)))
+  const [focus, setFocus] = useState<{ section: PublishSection } | null>(
+    initial.section ? { section: initial.section } : null,
+  )
   const [dialog, setDialog] = useState<DialogState>({ open: false, initial: null })
   const now = useNow(Boolean(state.active))
   const latestId = latestRender(state)?.id ?? null
@@ -49,10 +55,12 @@ function Renders({ state }: { state: RendersState }) {
     () =>
       onViewParams((params) => {
         const next = rendersParamsOf(params)
-        if (next.round !== null) {
+        const target = next.section && next.round === null ? latestDone(state.records) : null
+        if (next.round !== null || target) {
           setFollow(false)
-          setSelected(recordOfRound(state.records, next.round)?.id ?? null)
+          setSelected((target ?? recordOfRound(state.records, next.round))?.id ?? null)
         }
+        if (next.section) setFocus({ section: next.section })
       }),
     [state.records],
   )
@@ -79,7 +87,7 @@ function Renders({ state }: { state: RendersState }) {
     })
   }, [])
   const start = () => setDialog({ open: true, initial: null })
-  const notices = state.remote ? (
+  const environment = state.remote ? (
     <p
       className={cn(
         'text-xs',
@@ -94,25 +102,37 @@ function Renders({ state }: { state: RendersState }) {
     <p className={cn('text-muted-foreground text-xs', WRAP_AT_PUNCTUATION)}>{copy.noAssets}</p>
   ) : null
   const nothing = !state.active && state.records.length === 0
+  const notices =
+    focus && !state.remote && !latestDone(state.records) ? (
+      <>
+        <p className={cn('text-sm', WRAP_AT_PUNCTUATION)} data-testid="publishing-needs-film">
+          {copy.publishNeedsFilm}
+        </p>
+        {environment}
+      </>
+    ) : (
+      environment
+    )
 
   return (
     <div className="@container/renders flex h-view flex-col bg-background">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-        <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
-        <h1 className="font-heading font-medium text-sm">{copy.render}</h1>
+      <ViewBar icon={MonitorPlay} view={copy.render}>
         {!embedded ? <span className="min-w-0 truncate text-muted-foreground text-sm">{state.projectName}</span> : null}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          {nothing ? null : (
-            <Hint label={blocker}>
-              <Button size="sm" onClick={start} disabled={Boolean(blocker)} data-testid="renders-start">
-                <MonitorPlay />
-                {copy.render}
-              </Button>
-            </Hint>
-          )}
-          {embedded ? null : <ThemeToggle />}
-        </div>
-      </header>
+        {nothing ? null : (
+          <Hint label={blocker} className="ms-auto">
+            <Button
+              size="sm"
+              className="ms-auto shrink-0"
+              onClick={start}
+              disabled={Boolean(blocker)}
+              data-testid="renders-start"
+            >
+              <MonitorPlay />
+              {copy.render}
+            </Button>
+          </Hint>
+        )}
+      </ViewBar>
       {nothing ? (
         <main className="flex min-h-0 flex-1 flex-col">
           {notices ? <div className="flex flex-col gap-3 px-4 pt-4">{notices}</div> : null}
@@ -126,9 +146,9 @@ function Renders({ state }: { state: RendersState }) {
           </AreaEmpty>
         </main>
       ) : (
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="grid w-full max-w-[calc(75rem+--spacing(8))] gap-3 p-4 @3xl/renders:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] @3xl/renders:gap-4">
-            <div className="flex min-w-0 flex-col gap-3">
+        <main className="min-h-0 flex-1 overflow-y-auto @3xl/renders:overflow-hidden">
+          <div className="grid w-full @3xl/renders:h-full @3xl/renders:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+            <div className="flex min-w-0 flex-col gap-4 p-4 @3xl/renders:overflow-y-auto">
               {notices}
               {state.active ? <ActiveRender job={state.active} now={now} /> : null}
               {record ? (
@@ -152,14 +172,19 @@ function Renders({ state }: { state: RendersState }) {
                   {copy.noSelection}
                 </p>
               )}
+              {record?.result === 'done' && !state.remote ? (
+                <PublishingSections key={`publishing-${record.id}`} record={record} now={now} focus={focus} />
+              ) : null}
             </div>
-            <aside className="min-w-0">
+            <aside className="flex min-w-0 flex-col gap-4 border-t p-4 @3xl/renders:overflow-y-auto @3xl/renders:border-s @3xl/renders:border-t-0">
+              {record ? <RecordFacts record={record} now={now} /> : null}
               <RenderHistory
                 records={state.records}
                 selected={record?.id ?? null}
                 onSelect={(id) => {
                   setFollow(id === latestId)
                   setSelected(id)
+                  setFocus(null)
                 }}
                 now={now}
               />

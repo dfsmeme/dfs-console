@@ -50,7 +50,7 @@ export const projectCreationCopy = bilingual({
     leftoverDir: (shown: string | number | null | undefined, dir: string | number | null | undefined) =>
       `The unfinished project folder ${shown} was left and can't be used. Fix the problem, delete it and create it again: rm -rf "${dir}"`,
     leftoverRetry: (shown: string | number | null | undefined, dir: string | number | null | undefined) =>
-      `The unfinished project folder ${shown} was left (the project file is written, the engine project isn't finished). Fix the problem and click "Retry" to continue, or delete it if not needed: rm -rf "${dir}"`,
+      `The unfinished project folder ${shown} was left (the project file is written, the project isn't finished). Fix the problem and click "Retry" to continue, or delete it if not needed: rm -rf "${dir}"`,
     gitInitFailed: (init: string | number | null | undefined) => `Failed to initialize the git repository: ${init}`,
     commitFailed: (gitProblem: string | number | null | undefined) => `Commit failed: ${gitProblem}`,
     listFailed: 'The project was created, but adding it to the project list failed',

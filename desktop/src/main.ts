@@ -46,7 +46,9 @@ import {
   takeShellLock,
   updateFeedOf,
   updateKeysOf,
+  updateWarning,
 } from './launch.ts'
+import { askBeforeLeaving } from './leave-page.ts'
 import { NotifyPermission } from './notify-permission.ts'
 import { allowFileReveal } from './reveal-file.ts'
 import { disconnectText, watchServiceStop } from './service-stop.ts'
@@ -117,6 +119,8 @@ let server: Awaited<ReturnType<typeof connectWindow>> | null = null
 let origin: string | null = null
 let busy: Busy = { running: 0, waiting: 0 }
 let quitting = false
+let confirmingUpdate = false
+let replacing: symbol | null = null
 let stopped = false
 let problem: string | null = null
 let runner: UpdateRunner | null = null
@@ -187,6 +191,10 @@ function createWindow(inactive = false) {
     event.preventDefault()
     window?.hide()
   })
+  askBeforeLeaving(window.webContents, () => window, { title: APP_NAME, decide: decideLeave })
+  window.webContents.on('did-navigate', () => {
+    replacing = null
+  })
   window.on('session-end', () => runner?.markSessionEnd())
   window.on('closed', () => {
     takeServiceStop = undefined
@@ -213,7 +221,7 @@ function createWindow(inactive = false) {
     if (opensExternally(url)) void shell.openExternal(url)
   })
   if (origin) void openConsole()
-  else showMessage(problem ?? copyOf(mainCopy).starting)
+  else void showMessage(problem ?? copyOf(mainCopy).starting)
 }
 
 function escapeHtml(text: string) {
@@ -226,8 +234,33 @@ function messagePage(text: string) {
 <body><p>${escapeHtml(text)}</p><section hidden role="status"><strong></strong><small></small><progress></progress></section></body></html>`
 }
 
+function decideLeave() {
+  if (quitting) return 'stay'
+  if (!replacing) return null
+  const page = window?.webContents.getURL() ?? ''
+  return origin && !matchesOrigin(page, origin) ? 'leave' : 'stay'
+}
+
+async function openPage(url: string) {
+  if (!window) return true
+  return window.loadURL(url).then(
+    () => true,
+    () => false,
+  )
+}
+
+async function replacePage(url: string) {
+  const turn = Symbol()
+  replacing = turn
+  try {
+    return await openPage(url)
+  } finally {
+    if (replacing === turn) replacing = null
+  }
+}
+
 function showMessage(text: string) {
-  void window?.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(messagePage(text))}`)
+  return replacePage(`data:text/html;charset=utf-8,${encodeURIComponent(messagePage(text))}`)
 }
 
 async function paired() {
@@ -243,15 +276,15 @@ async function paired() {
 async function openConsole() {
   if (!origin || !window) return
   if (await paired()) {
-    await window.loadURL(`${origin}/`)
+    await replacePage(`${origin}/`)
     return
   }
   const response = await callControl<{ code: string }>(control, '/pair')
   if (!response.ok || !response.value.code) {
-    showMessage(copyOf(mainCopy).disconnected)
+    void showMessage(copyOf(mainCopy).disconnected)
     return
   }
-  await window.loadURL(`${origin}/pair#token=${response.value.code}`)
+  await replacePage(`${origin}/pair#token=${response.value.code}`)
 }
 
 function onServerMessage(message: ConsoleToDesktop) {
@@ -268,6 +301,7 @@ function onServerMessage(message: ConsoleToDesktop) {
     setAmbientLanguage(message.language)
     writeLanguage(userDataDir, message.language)
     updateTray()
+    clientShell?.refresh()
     return
   }
   if (message.type === 'busy') {
@@ -302,8 +336,11 @@ function onServerMessage(message: ConsoleToDesktop) {
 
 function showDatabaseProblem(text: string, inactive: boolean) {
   stopped = true
-  problem = copyOf(mainCopy).notOpened(text)
-  showMessage(problem)
+  const message = copyOf(mainCopy).notOpened(text)
+  problem = message
+  void showMessage(message).then((shown) => {
+    if (!shown && !inactive && problem === message) dialog.showErrorBox(APP_NAME, message)
+  })
   if (!inactive) showWindow()
 }
 
@@ -408,7 +445,7 @@ function disconnected() {
   origin = null
   if (!quitting && !stopped) {
     stopped = true
-    showMessage(disconnectText(interrupted))
+    void showMessage(disconnectText(interrupted))
     if (runner?.verifying) void failVerification(copyOf(mainCopy).disconnected)
   }
 }
@@ -556,7 +593,7 @@ function maintenanceItems(): Electron.MenuItemConstructorOptions[] {
 
 function showUpdateSettings() {
   showWindow()
-  if (origin && window) void window.loadURL(`${origin}/settings/updates`)
+  if (origin) void openPage(`${origin}/settings/updates`)
 }
 
 async function showUpdate() {
@@ -578,26 +615,34 @@ async function showUpdate() {
   else if (state.release?.url) void shell.openExternal(state.release.url)
 }
 
+async function confirmUpdate(): Promise<{ force: boolean } | null> {
+  const warning = updateWarning(busy, origin ? await askIdle() : [])
+  if (!warning) return { force: false }
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    title: APP_NAME,
+    message: warning,
+    detail: copyOf(mainCopy).updateBody,
+    buttons: [copyOf(mainCopy).restartUpdate, copyOf(mainCopy).cancel],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  return response === 0 ? { force: true } : null
+}
+
 async function installUpdate() {
   const current = runner
-  if (!current?.canInstall() || quitting) return
-  if (busy.running) {
-    const { response } = await dialog.showMessageBox({
-      type: 'warning',
-      title: APP_NAME,
-      message: copyOf(mainCopy).updateBusy(busy.running),
-      detail: copyOf(mainCopy).updateBusyDetail,
-      buttons: [copyOf(mainCopy).restartUpdate, copyOf(mainCopy).cancel],
-      defaultId: 1,
-      cancelId: 1,
-    })
-    if (response !== 0) return
-  }
+  if (!current?.canInstall() || quitting || confirmingUpdate) return
+  confirmingUpdate = true
+  const confirmed = await confirmUpdate().finally(() => {
+    confirmingUpdate = false
+  })
+  if (!confirmed || quitting || !current.canInstall()) return
   quitting = true
   updateTray()
   writeLog(copyOf(mainCopy).updateStopping(current.updater?.state.release?.version))
   try {
-    await stopServer()
+    await stopServer(confirmed.force)
   } catch (error) {
     writeLog((error as Error).message)
     quitting = false
@@ -621,7 +666,7 @@ async function installUpdate() {
   quitting = false
   updateTray()
   dialog.showErrorBox(copyOf(mainCopy).noUpdate, message)
-  showMessage(copyOf(mainCopy).starting)
+  void showMessage(copyOf(mainCopy).starting)
   await startServer()
 }
 
@@ -647,7 +692,7 @@ function onUpdate(state: UpdateState) {
   }
   server?.send({ type: 'update', state: publishedState(state) })
   updateTray()
-  clientShell?.updatesChanged()
+  clientShell?.refresh()
 }
 
 async function askIdle(): Promise<IdleReason[]> {

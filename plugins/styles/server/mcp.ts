@@ -3,6 +3,7 @@ import {
   copyOf,
   createdMeta,
   defaultStyleTier,
+  firstSentence,
   localized,
   PLUGIN_PROJECT_HEADER,
   pageViewLink,
@@ -29,7 +30,6 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import type { FileKind, MaterialFile, StagesResponse, StyleDetail, StyleExample, StyleResult } from '../shared/api.ts'
 import { type SectionInfo, sectionList } from '../shared/sections.ts'
-import { firstSentence } from '../shared/sentence.ts'
 import { unifiedDiff } from '../shared/text-diff.ts'
 import { AUTHOR_NAMES, describeVersion } from '../shared/versions.ts'
 import { mcpText } from './agent-text/mcp.ts'

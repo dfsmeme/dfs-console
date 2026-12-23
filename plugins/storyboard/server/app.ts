@@ -5,6 +5,7 @@ import {
   HostEvent,
   isSmallAssetSize,
   LANGUAGE_CHANGED_EVENT,
+  PLUGIN_DEVICE_HEADER,
   panelBriefs,
   ShotThumbQuery,
   STORYBOARD_BRIEF_PATH,
@@ -32,13 +33,16 @@ import type {
   WriteResponse,
 } from '../shared/api.ts'
 import type { ClimbProposalsResponse } from '../shared/climb.ts'
+import { VISUAL_ACTIONS, type VisualsResponse } from '../shared/visuals.ts'
 import { ClimbFault, type ClimbProposals, parseEdits } from './climb-service.ts'
 import { appCopy } from './copy/app.ts'
+import { problemText, visualsCopy } from './copy/visuals.ts'
 import { type ShotListClient, STANDALONE_SHOT_LIST } from './host-client.ts'
 import { StoryboardItems } from './items.ts'
 import { mainStyleRoutes } from './main-style-route.ts'
 import { type Op, styleIdsIn } from './ops.ts'
 import type { Service } from './service.ts'
+import { VisualFault, type Visuals, visualView } from './visuals.ts'
 
 const NO_CACHE = { 'Cache-Control': 'no-store' }
 const FILES_LIMIT = 200
@@ -51,6 +55,8 @@ export interface AppDeps {
   climbs?: ClimbProposals | null
   shotList?: ShotListClient | null
   base?: string
+  visuals?: Visuals | null
+  hosted?: boolean
   work?: WorkTracker
 }
 
@@ -87,6 +93,33 @@ async function climbCall<T>(run: () => Promise<T>): Promise<Response> {
     if (!(error instanceof ClimbFault)) throw error
     return Response.json({ ok: false, error: error.message }, { status: 200, headers: NO_CACHE })
   }
+}
+
+function visualRoutes({ visuals = null, hosted = false }: Pick<AppDeps, 'visuals' | 'hosted'>) {
+  const view = (): VisualsResponse => {
+    const copy = copyOf(visualsCopy)
+    return { jobs: (visuals?.shown() ?? []).map((job) => visualView(job, copy)) }
+  }
+  return new Hono()
+    .get('/visuals', (c) => c.json(view(), 200, NO_CACHE))
+    .post('/visuals/:id', async (c) => {
+      const device = hosted ? c.req.header(PLUGIN_DEVICE_HEADER) : 'standalone'
+      if (!device) return c.json({ error: copyOf(appCopy).ownerOnly }, 403, NO_CACHE)
+      const id = c.req.param('id')
+      const { action } = await jsonBody(c.req.raw)
+      if (!visuals || !(VISUAL_ACTIONS as readonly unknown[]).includes(action))
+        return c.json({ error: copyOf(appCopy).needDecision }, 400, NO_CACHE)
+      try {
+        if (action === 'approve') await visuals.approve(id, device)
+        else if (action === 'reject') visuals.reject(id, device)
+        else if (action === 'cancel') visuals.cancel(id)
+        else visuals.dismiss(id)
+      } catch (error) {
+        if (!(error instanceof VisualFault)) throw error
+        return c.json({ error: problemText(copyOf(visualsCopy), error.problem) }, 409, NO_CACHE)
+      }
+      return c.json(view(), 200, NO_CACHE)
+    })
 }
 
 function climbRoutes(climbs: ClimbProposals | null) {
@@ -146,6 +179,8 @@ export function createApp({
   media,
   climbs = null,
   shotList = null,
+  visuals = null,
+  hosted = false,
   work = new WorkTracker(),
 }: AppDeps) {
   const reply = (body: WriteResponse) => Response.json(body, { headers: NO_CACHE })
@@ -188,6 +223,7 @@ export function createApp({
       return shotList.thumb(query.data)
     })
     .route('/', climbRoutes(climbs))
+    .route('/', visualRoutes({ visuals, hosted }))
     .route('/', mainStyleRoutes(service))
     .post(
       '/project-delete',

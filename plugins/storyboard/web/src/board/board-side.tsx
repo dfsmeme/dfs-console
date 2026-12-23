@@ -12,6 +12,7 @@ import { Eye, Link2 } from 'lucide-react'
 import { useState } from 'react'
 import type { PanelView, StoryboardState } from '../../../shared/api'
 import { boardSideCopy } from '../copy/board/board-side'
+import { FillIcon, fillLabel } from './fill'
 import { emptyPanels, type MissingItem, missingIn, missingItems, panelCode, panelTitle } from './format'
 import { MISSING_MENU_ATTR } from './panel-menu-model'
 import { BoardStyleFields, type Styles } from './style-fields'
@@ -213,6 +214,12 @@ export function MissingSide({
             {...{ [MISSING_MENU_ATTR]: item.key }}
           >
             <p className="text-sm wrap-anywhere">{item.what}</p>
+            {item.make ? (
+              <span className="flex items-center gap-1 text-muted-foreground text-xs">
+                <FillIcon make={item.make} className="size-3.5" />
+                {fillLabel(item.make)}
+              </span>
+            ) : null}
             <div className="flex items-center gap-1">
               <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-muted-foreground text-xs tabular-nums">
                 {item.panels.slice(0, PANELS_SHOWN).map((panel) => (

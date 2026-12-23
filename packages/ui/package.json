@@ -8,7 +8,6 @@
     "./board.css": "./src/board.css",
     "./plugin-layout.css": "./src/plugin-layout.css",
     "./components/ui/chat/hooks/*": "./src/components/ui/chat/hooks/*.ts",
-    "./components/ui/chat/lib/*": "./src/components/ui/chat/lib/*.ts",
     "./components/ui/hooks/*": "./src/components/ui/hooks/*.ts",
     "./components/ui/lib/*": "./src/components/ui/lib/*.ts",
     "./copy/*": "./src/copy/*.ts",

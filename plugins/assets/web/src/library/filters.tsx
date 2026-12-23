@@ -38,7 +38,6 @@ function kindValue(value: unknown, kinds: readonly AssetKind[]) {
   return value === ALL_KINDS ? null : kinds.find((kind) => kind === value)
 }
 
-const SHORT_WHEN_NARROW_KIND = '@max-[5.5em]/kind:hidden'
 const NAME_ONLY_WHEN_NARROW_SCOPE = '@max-[10.75em]/scope:hidden'
 
 function KindLabel({ kind }: { kind: AssetKind | null }) {
@@ -47,8 +46,8 @@ function KindLabel({ kind }: { kind: AssetKind | null }) {
   if (!kind)
     return (
       <>
-        <span className={SHORT_WHEN_NARROW_KIND}>{copy.all}</span>
-        {copy.kind}
+        <span className="@max-[7em]/kind:hidden">{copy.allKinds}</span>
+        <span className="@min-[7em]/kind:hidden">{copy.kind}</span>
       </>
     )
   return (

@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setAmbientLanguage } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyPermission } from '../notify-permission.ts'
 import { ConnectionStore } from './connections.ts'
 import { ClientShell } from './shell.ts'
-import { CLIENT_CHANNELS } from './ui-state.ts'
+import { CLIENT_CHANNELS, type ClientState } from './ui-state.ts'
 
 const fake = vi.hoisted(() => {
   type Handler = (...args: unknown[]) => unknown
@@ -27,6 +28,7 @@ const fake = vi.hoisted(() => {
   }
   class Contents extends Emitter {
     readonly mainFrame = {}
+    readonly ipc = { handle() {} }
     destroyed = false
     readonly sent: unknown[][] = []
     setWindowOpenHandler() {}
@@ -115,7 +117,15 @@ vi.mock('electron', () => ({
   app: { getPath: () => fake.dir },
   session: {
     defaultSession: { getUserAgent: () => 'desktop' },
-    fromPartition: () => ({ clearStorageData: async () => {}, clearCache: async () => {} }),
+    fromPartition: () => ({
+      clearStorageData: async () => {},
+      clearCache: async () => {},
+      getUserAgent: () => 'desktop',
+      setUserAgent: () => {},
+      webRequest: { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {}, onHeadersReceived: () => {} },
+      setPermissionRequestHandler: () => {},
+      setPermissionCheckHandler: () => {},
+    }),
   },
   safeStorage: {
     isAsyncEncryptionAvailable: async () => true,
@@ -142,6 +152,8 @@ beforeEach(() => {
 afterEach(() => {
   client?.quit()
   client = undefined
+  vi.unstubAllGlobals()
+  setAmbientLanguage('zh')
   rmSync(fake.dir, { recursive: true, force: true })
 })
 
@@ -175,7 +187,7 @@ function start(development?: ConstructorParameters<typeof ClientShell>[0]['devel
   const ui = window?.children[0]
   if (!window || !ui) throw new Error('no window')
   ui.webContents.emit('did-finish-load')
-  return { client, window, ui }
+  return { client, window, ui, store }
 }
 
 function development() {
@@ -217,6 +229,56 @@ describe('旧连接窗口的关窗和退出', () => {
     expect(() => client.previewUi(preview as never)).toThrow('Unavailable')
     expect(preview.webContents.destroyed).toBe(true)
     expect(call(CLIENT_CHANNELS.state, ui.webContents)).toMatchObject({ development: undefined })
+  })
+})
+
+describe('连不上时的画面', () => {
+  it('重试期间留在同一画面，主机不再接受时列表记为已撤销', async () => {
+    const fetch = vi.fn(async (): Promise<Response> => Promise.reject(new TypeError('fetch failed')))
+    vi.stubGlobal('fetch', fetch)
+    const { client, ui, store } = start()
+    const peer = await store.add({ origin: 'https://peer.invalid', name: 'Peer', deviceId: 'a', session: 'token' })
+    const state = () => call(CLIENT_CHANNELS.state, ui.webContents) as ClientState
+    await client.open(peer.id)
+    expect(state().view).toMatchObject({ kind: 'offline', id: peer.id, retrying: false, kept: false })
+
+    let answer!: (response: Response) => void
+    fetch.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    const retry = client.retry()
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'))
+    expect(state().view).toMatchObject({ kind: 'offline', id: peer.id, retryAt: null, retrying: true })
+    answer(new Response(null, { status: 401 }))
+    await retry
+    expect(state().view).toEqual({ kind: 'revoked', id: peer.id })
+    client.showList()
+    expect(state().connections).toMatchObject([{ id: peer.id, revoked: true }])
+  })
+
+  it('换语言后，画面、列表和菜单里的原因都换成新语言', async () => {
+    vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('ECONNREFUSED')))
+    const { client, window, ui, store } = start()
+    const peer = await store.add({ origin: 'https://peer.invalid', name: 'Peer', deviceId: 'a', session: 'token' })
+    await client.open(peer.id)
+    setAmbientLanguage('en')
+    client.refresh()
+    const shown = ui.webContents.sent.at(-1)?.[1] as ClientState
+    expect(shown).toMatchObject({ language: 'en', view: { error: expect.stringMatching(/^Connection refused/) } })
+    expect(shown.connections[0]?.lastError).toMatch(/^Connection refused/)
+    expect(menuLabels(window)).toEqual(['Connection', 'View'])
+  })
+
+  it('上次没连上、页面还留着的，重新打开先核对，连上就清掉原因', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ host: { name: 'desk' } }))
+    const { client, ui, store } = start()
+    const peer = await store.add({ origin: 'https://peer.invalid', name: 'Peer', deviceId: 'a', session: 'token' })
+    await client.open(peer.id)
+    const remote = fake.windows[0]?.children[1]
+    remote?.webContents.emit('did-finish-load')
+    client.showList()
+    store.failed(peer.id, '连接超时')
+    await client.open(peer.id)
+    expect(call(CLIENT_CHANNELS.state, ui.webContents)).toMatchObject({ connections: [{ lastError: null }] })
+    expect(fake.windows[0]?.children[1]).toBe(remote)
   })
 })
 

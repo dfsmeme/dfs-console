@@ -195,6 +195,7 @@ const FITS = {
     mode: '@max-[335px]:hidden',
     find: '@max-[370px]:hidden',
     counts: '@max-[448px]:hidden @max-[700px]/board:hidden',
+    pad: 'px-2',
   },
   four: {
     directory: '@max-[290px]:hidden',
@@ -202,6 +203,7 @@ const FITS = {
     mode: '@max-[340px]:hidden',
     find: '@max-[440px]:hidden',
     counts: '@max-[660px]:hidden',
+    pad: 'px-2 @max-[200px]:px-1.5',
   },
 } as const
 
@@ -267,7 +269,7 @@ export function BoardTools<M extends string>({
             key={value}
             variant="ghost"
             size="xs"
-            className={cn('px-2', value === mode ? 'bg-background font-semibold shadow-xs' : 'text-muted-foreground')}
+            className={cn(fit.pad, value === mode ? 'bg-background font-semibold shadow-xs' : 'text-muted-foreground')}
             title={label}
             aria-label={label}
             aria-pressed={value === mode}

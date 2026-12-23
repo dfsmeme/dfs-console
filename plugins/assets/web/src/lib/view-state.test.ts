@@ -4,6 +4,7 @@ import {
   listQuery,
   missingAssetLines,
   opensAsPage,
+  panelParams,
   picksFromLibrary,
   readViewState,
   segmentOf,
@@ -102,6 +103,12 @@ describe('播一段', () => {
       ),
     ).toBeNull()
   })
+})
+
+it('在工作面板里报的参数带范围，去整页的不带', () => {
+  expect(panelParams(readViewState(`?project=${A}&q=r01`))).toEqual({ q: 'r01', scope: 'project' })
+  expect(panelParams(readViewState(`?project=${A}&scope=all&in=${B}`))).toEqual({ in: B, scope: 'all' })
+  expect(shownParams(readViewState(`?project=${A}`))).toEqual({})
 })
 
 describe('临时选用', () => {

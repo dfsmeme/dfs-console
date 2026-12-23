@@ -5,7 +5,7 @@ export const climbCaptureCopy = bilingual({
     notRun: '量化检查未执行',
     failed: (error: string | number | null | undefined) => `量化检查失败：${error}`,
     prepare: '准备',
-    noProject: '项目里没有 Remotion 或 HyperFrames 工程',
+    noProject: '项目里没有视频工程',
     checking: (engine: string | number | null | undefined, dir: string | number | null | undefined) =>
       `量化检查：${engine} 工程 ${dir}`,
     progress: (progress: string | number | null | undefined) => `量化检查：${progress}`,
@@ -17,7 +17,7 @@ export const climbCaptureCopy = bilingual({
     notRun: "Measured checks didn't run",
     failed: (error: string | number | null | undefined) => `Measured checks failed: ${error}`,
     prepare: 'Preparing',
-    noProject: 'The project has no Remotion or HyperFrames project',
+    noProject: 'The project has no video project',
     checking: (engine: string | number | null | undefined, dir: string | number | null | undefined) =>
       `Measured checks: ${engine} project ${dir}`,
     progress: (progress: string | number | null | undefined) => `Measured checks: ${progress}`,

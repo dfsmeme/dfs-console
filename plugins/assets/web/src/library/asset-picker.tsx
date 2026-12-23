@@ -1,6 +1,5 @@
 import { ASSET_KIND_LABELS, ASSET_KINDS, type AssetPickMedia, copyOf } from '@dfs/contracts'
 import { AreaLoading } from '@dfs/ui/components/area-loading'
-import { ErrorText } from '@dfs/ui/components/error-text'
 import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -22,12 +21,13 @@ import { readViewState, type ViewState } from '@/lib/view-state'
 import type { AssetItem, UploadSession } from '../../../shared/api'
 import { DEFAULT_ORDER } from '../../../shared/asset-sort'
 import { assetPickerCopy } from '../copy/library/asset-picker'
+import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, StaleListAlert } from './area-states'
 import { AssetVisual } from './asset-card'
 import { PICK_GAP, PICK_PADDING, pickGrid } from './card-grid'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
-import { AREA_EMPTY, AREA_EMPTY_TITLE, AreaCenter, AreaFailure, useAssetList } from './library'
 import { listEmpty } from './list-count'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
+import { useAssetList } from './use-assets'
 
 const sessions = new PickSessions()
 listenPickSession(sessions)
@@ -247,14 +247,7 @@ export function AssetPicker({ media }: { media: AssetPickMedia[] }) {
                   <AlertDescription className="text-warning-foreground">{copy.movingPaused}</AlertDescription>
                 </Alert>
               ) : null}
-              {error && list ? (
-                <Alert variant="error">
-                  <TriangleAlert />
-                  <AlertDescription className="text-destructive-foreground">
-                    <ErrorText text={error} />
-                  </AlertDescription>
-                </Alert>
-              ) : null}
+              {error && list ? <StaleListAlert error={error} onRetry={refresh} /> : null}
               <UploadsLine />
             </div>
           ) : null}

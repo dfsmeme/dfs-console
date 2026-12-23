@@ -28,6 +28,9 @@ src/file-fetch.ts       读本地目录的 Fetch：file:// 地址，带 Range、
 src/data.ts             数据目录里的库：版本、换版前后兼不兼容、SQLite 在线备份的快照
 src/data-lock.ts        数据目录独占锁和进程存活检查
 src/formats.ts          插件库的相对路径、版本和结构检查，改库格式时与各插件的迁移一起维护
+src/store.ts            更新用的 JSON 记录：读出对象、先写临时文件再换上去
+src/maintenance.ts      凌晨维护：时段、忙时顺延、每次的结果
+src/tar.ts              试用包文件的写入、列出和解开，不认往上跳的路径
 src/upgrade.ts          已有库清单、升级前快照和恢复检查，CONSOLE_FORMAT 与工作台最新版同步
 src/copy/               说明的字，中英两份
 ```

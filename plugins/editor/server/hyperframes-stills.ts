@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { copyOf } from '@dfs/contracts'
+import { copyOf, type Engine } from '@dfs/contracts'
 import { hyperframesStillsCopy } from './copy/hyperframes-stills.ts'
 import { lastLines, runHyperframes } from './hyperframes-process.ts'
 import { hyperframesCommand } from './renders/engine.ts'
+import { filmStills } from './web/film.ts'
 
 export type FrameStill = { ok: true; png: Uint8Array } | { ok: false; error: string }
 
@@ -59,11 +60,11 @@ export class FrameStills {
     this.#cacheDir = cacheDir
   }
 
-  still(engineDir: string, seconds: number, version: string): Promise<FrameStill> {
-    const key = JSON.stringify([engineDir, seconds, version])
+  still(engine: Engine, engineDir: string, seconds: number, version: string): Promise<FrameStill> {
+    const key = JSON.stringify([engine, engineDir, seconds, version])
     const known = this.#recent.get(key)
     if (known) return known
-    const result = this.#queue.then(() => this.#capture(engineDir, seconds))
+    const result = this.#queue.then(() => this.#capture(engine, engineDir, seconds))
     this.#queue = result.catch(() => null)
     this.#recent.set(key, result)
     void result.then((still) => {
@@ -73,9 +74,27 @@ export class FrameStills {
     return result
   }
 
-  async #capture(engineDir: string, seconds: number): Promise<FrameStill> {
-    const result = await hyperframesStills(engineDir, [seconds], path.join(this.#cacheDir, 'hf-stills'), TIMEOUT_MS)
+  async #capture(engine: Engine, engineDir: string, seconds: number): Promise<FrameStill> {
+    const workDir = path.join(this.#cacheDir, 'stills')
+    const result =
+      engine === 'web'
+        ? await webStills(engineDir, [seconds], workDir)
+        : await hyperframesStills(engineDir, [seconds], workDir, TIMEOUT_MS)
     return result.ok ? { ok: true, png: result.pngs[0] as Uint8Array } : result
+  }
+}
+
+export async function webStills(
+  engineDir: string,
+  seconds: readonly number[],
+  workDir: string,
+): Promise<{ ok: true; pngs: Uint8Array[] } | { ok: false; error: string }> {
+  try {
+    await mkdir(workDir, { recursive: true })
+    const pngs = await filmStills(engineDir, seconds, await mkdtemp(path.join(workDir, 'web-')))
+    return { ok: true, pngs }
+  } catch (error) {
+    return { ok: false, error: (error as Error).message }
   }
 }
 

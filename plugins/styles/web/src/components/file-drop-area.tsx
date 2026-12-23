@@ -2,7 +2,7 @@ import { copyOf, listSeparator } from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { acceptsFile, isFileDrag } from '@dfs/ui/lib/file-drop-guard'
 import { cn } from '@dfs/ui/lib/utils'
-import { type DragEvent, type ReactNode, useState } from 'react'
+import { type DragEvent, type ReactNode, type RefCallback, useState } from 'react'
 import { fileDropAreaCopy } from '../copy/components/file-drop-area'
 
 function movedWithin(event: DragEvent<HTMLElement>) {
@@ -25,6 +25,8 @@ export function FileDropArea({
   onFiles: (files: File[]) => void
   className?: string
   children: ReactNode
+  ref?: RefCallback<HTMLElement>
+  tabIndex?: number
   'aria-label'?: string
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const [active, setActive] = useState(false)

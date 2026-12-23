@@ -1,9 +1,11 @@
 import { copyOf, localized, type StyleTier } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@dfs/ui/components/ui/collapsible'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
+import { focusStop, keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { Check, ChevronRight, PenLine, X } from 'lucide-react'
@@ -270,7 +272,8 @@ export function ProposalItem({
 
   return (
     <li
-      className="flex min-w-0 flex-col gap-2 border-b py-3 last:border-b-0"
+      className="flex min-w-0 flex-col gap-2 border-b py-3 outline-none last:border-b-0 focus-visible:rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+      {...focusStop}
       data-proposal={proposal.id}
       data-proposal-kind={proposal.kind}
     >
@@ -309,7 +312,7 @@ export function ProposalItem({
       ) : null}
       {pending ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          <BusyButton
             size="sm"
             loading={busy === 'adopt'}
             disabled={busy !== null || proposal.stale || tooLong || empty}
@@ -318,7 +321,7 @@ export function ProposalItem({
           >
             <Check />
             {copy.adopt}
-          </Button>
+          </BusyButton>
           {editing === null ? (
             <Button
               size="sm"
@@ -339,7 +342,7 @@ export function ProposalItem({
             </Button>
           )}
           {editing === null ? (
-            <Button
+            <BusyButton
               size="sm"
               variant="ghost"
               loading={busy === 'reject'}
@@ -349,7 +352,7 @@ export function ProposalItem({
             >
               <X />
               {copy.reject}
-            </Button>
+            </BusyButton>
           ) : null}
         </div>
       ) : null}
@@ -440,7 +443,9 @@ export function ProposalsTab({
     .sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0))
   return (
     <section
-      className="flex min-w-0 max-w-3xl flex-col gap-2"
+      ref={keepFocus}
+      tabIndex={-1}
+      className="flex min-w-0 max-w-3xl flex-col gap-2 outline-none"
       aria-label={copy.proposals}
       data-proposals={waiting.length}
     >

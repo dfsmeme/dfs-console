@@ -94,4 +94,10 @@ describe('keepsFollowing', () => {
   it('本来没跟着的，内容变了也不拉回去', () => {
     expect(keepsFollowing(false, 200, box(200, 1240))).toBe(false)
   })
+
+  it('在底部附近停住不恢复跟随，往下滚或内容缩短压到底部才恢复', () => {
+    expect(keepsFollowing(false, 390, box(390, 1000))).toBe(false)
+    expect(keepsFollowing(false, 390, box(391, 1000))).toBe(true)
+    expect(keepsFollowing(true, 400, box(200, 800))).toBe(true)
+  })
 })

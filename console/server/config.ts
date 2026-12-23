@@ -57,6 +57,19 @@ export function testCodexHomeFrom(env: Env) {
   return undefined
 }
 
+export function testVideoUrlFrom(env: Env, fromSource = SOURCE_BUILD) {
+  const raw = env.DFS_CONSOLE_TEST_VIDEO_URL
+  if (raw === undefined) return null
+  if (!fromSource) {
+    console.warn('DFS_CONSOLE_TEST_VIDEO_URL is ignored in packaged builds')
+    return null
+  }
+  const url = URL.parse(raw)
+  if (url?.protocol !== 'http:' || url.hostname !== '127.0.0.1')
+    throw new Error('DFS_CONSOLE_TEST_VIDEO_URL must be an http://127.0.0.1 address')
+  return url.origin
+}
+
 export function devModeFrom(env: Env) {
   return env[DEV_ENV] === '1' || env[LEGACY_PLUGIN_DEV_ENV] === '1'
 }

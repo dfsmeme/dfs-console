@@ -2,18 +2,19 @@ import { ASSET_KIND_LABELS, type AssetKind, copyOf } from '@dfs/contracts'
 import { isArrow, steppedCard } from '@dfs/ui/lib/card-steps'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import type { Picked, PickKeys } from '@dfs/ui/lib/multi-select'
+import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { useViewSpan, visibleRows } from '@dfs/ui/lib/row-window'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import { KindDot } from '@/components/kind-badge'
-import type { RefDragProps } from '@/lib/ref-drag'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
 import type { AssetMark } from './add-to-project'
 import { AssetCard } from './asset-card'
 import { type AssetSection, shownAssets } from './asset-groups'
 import { CAPTION_HEIGHT, cardBlocks, cardGrid, GRID_GAP, GRID_PADDING } from './card-grid'
+import { useScrollAnchor } from './scroll-anchor'
 import { type Reveal, useListFocus } from './use-list-focus'
 
 export interface AssetViewProps {
@@ -21,6 +22,7 @@ export interface AssetViewProps {
   collapsed: readonly AssetKind[]
   onToggleSection: (kind: AssetKind) => void
   selected: string | null
+  within: string | null
   showProject: boolean
   projectNamesKnown: boolean
   markOf: ((id: string) => AssetMark | null) | null
@@ -80,6 +82,7 @@ export function AssetCards({
   collapsed,
   onToggleSection,
   selected,
+  within,
   showProject,
   projectNamesKnown,
   markOf,
@@ -95,12 +98,17 @@ export function AssetCards({
 }: AssetViewProps & { opensAside: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const grid = cardGrid(useWidth(box))
-  const open = sections.map((section) => (sectionClosed(section, collapsed) ? [] : section.assets))
+  const open = useMemo(
+    () => sections.map((section) => (sectionClosed(section, collapsed) ? [] : section.assets)),
+    [sections, collapsed],
+  )
   const blocks = cardBlocks(
     sections.map((section, at) => ({ titled: section.kind !== null, count: open[at]?.length ?? 0 })),
     grid,
   )
   const ranges = visibleRows(blocks, useViewSpan(box))
+  const ids = useMemo(() => open.map((assets) => assets.map((asset) => asset.id)), [open])
+  useScrollAnchor(box, { blocks, columns: grid.columns, ids }, selected)
   const cursor = useRef<string | null>(null)
   const focus = useListFocus(
     box,
@@ -119,7 +127,6 @@ export function AssetCards({
     if (!isArrow(event.key) || event.altKey || event.metaKey || event.ctrlKey) return
     if (isEditableField(event.target instanceof Element ? event.target : null)) return
     const from = cursorOf(event.target) ?? cursor.current ?? selected
-    const ids = open.map((assets) => assets.map((asset) => asset.id))
     const next = steppedCard(ids, grid.columns, from, event.key)
     if (!next) return
     event.preventDefault()
@@ -172,6 +179,8 @@ export function AssetCards({
                       selected={asset.id === selected}
                       picking={picking}
                       picked={picked.has(asset.id)}
+                      showKind={section.kind === null}
+                      within={within}
                       showProject={showProject}
                       projectNamesKnown={projectNamesKnown}
                       mark={markOf?.(asset.id) ?? null}

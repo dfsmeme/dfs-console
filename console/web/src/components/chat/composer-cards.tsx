@@ -5,7 +5,7 @@ import { type PickedFile, pickedFromInput } from '@dfs/ui/lib/pick-files'
 import type { UploadCenter } from '@dfs/ui/lib/upload-center'
 import { formatUploadPercent } from '@dfs/ui/lib/upload-format'
 import { cn } from '@dfs/ui/lib/utils'
-import { FileUp, Play, TriangleAlert, Upload, X } from 'lucide-react'
+import { FileUp, Play, TriangleAlert, Upload } from 'lucide-react'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type HandoffDraft, imageBudget, stackNotes } from '@/lib/handoff'
 import type { UploadDraft } from '@/lib/uploads/card-state'
@@ -161,7 +161,6 @@ export function UploadingCard({
   const fraction = upload.size ? Math.min(1, upload.sent / upload.size) : 0
   const percent = formatUploadPercent(fraction)
   const moving = upload.status === 'sending' || upload.status === 'reading' || upload.status === 'verifying'
-  const removeOnly = !!upload.attachment || upload.status === 'expired'
   const stopped = upload.status === 'stopped'
   const lost = upload.status === 'expired' || (stopped && (!reselectCenter || !upload.resumable))
   const paused = upload.status === 'paused'
@@ -214,15 +213,8 @@ export function UploadingCard({
             {paused ? panel.resume : panel.retry}
           </Button>
         ) : null}
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={onCancel}
-          aria-label={removeOnly ? `${panel.remove} ${upload.name}` : copy.cancelUploadOf(upload.name)}
-          title={removeOnly ? panel.remove : copy.cancelUpload}
-          className="text-muted-foreground"
-        >
-          <X />
+        <Button variant="outline" size="xs" onClick={onCancel} aria-label={`${panel.remove} ${upload.name}`}>
+          {panel.remove}
         </Button>
       </div>
       {stopped && reselectCenter ? <StoppedActions upload={upload} center={reselectCenter} /> : null}

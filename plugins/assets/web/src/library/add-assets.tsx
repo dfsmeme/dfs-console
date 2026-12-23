@@ -52,9 +52,11 @@ export function AddAssets({
   const [result, setResult] = useState<BrowseResponse | null>(null)
   const [target, setTarget] = useState(projectId)
   const [destinations, setDestinations] = useState<ProjectRefName[]>([])
+  const [asked, setAsked] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
+    void asked
     if (!embedded || (!dir && !device && !ids)) return
     const controller = new AbortController()
     fetchDestinations(controller.signal)
@@ -63,7 +65,7 @@ export function AddAssets({
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [dir, device, ids])
+  }, [dir, device, ids, asked])
   const words = useCopy(sourcesCopy)
   const current = destinations.find((p) => p.id === target)
   useEffect(() => {
@@ -212,8 +214,16 @@ export function AddAssets({
                 {ids && options.follow ? <p className="text-muted-foreground text-xs">{words.follow}</p> : null}
                 {embedded ? (
                   <div className="flex items-center gap-2">
-                    <Select value={target ?? ''} onValueChange={(v) => setTarget(v || null)}>
-                      <SelectTrigger aria-label={copy.project} className="min-w-0 flex-1">
+                    <Select
+                      value={target ?? ''}
+                      onValueChange={(v) => setTarget(v || null)}
+                      onOpenChange={(open) => {
+                        if (!open || destinations.length) return
+                        setError('')
+                        setAsked((n) => n + 1)
+                      }}
+                    >
+                      <SelectTrigger aria-label={copy.target} className="min-w-0 flex-1">
                         <SelectValue>
                           {current?.name ?? (target ? copy.current : ids ? copy.choose : copy.only)}
                         </SelectValue>

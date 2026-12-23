@@ -106,11 +106,6 @@ export const remoteCopy = bilingual({
     sandboxLink: '远程会话的目录经过符号链接，无法确认隔离，已停止启动 Codex',
     sandboxNoBwrap: '未安装 bubblewrap（bwrap），无法启动远程项目会话。需使用系统包管理器安装 bubblewrap',
     uploadOffline: (machine: string) => `无法连接 ${machine}，文件尚未传输`,
-    auditKinds: {
-      connect: '已连接',
-      disconnect: '已断开',
-      refused: '拒绝连接',
-    },
   },
   en: {
     unverifiedTask: 'Could not verify the initiating computer, agent or permission to use the agent for this task',
@@ -227,10 +222,5 @@ export const remoteCopy = bilingual({
     sandboxNoBwrap:
       "bubblewrap (bwrap) isn't installed, so remote project sessions can't open. Install bubblewrap with the system package manager",
     uploadOffline: (machine: string) => `Can't connect to ${machine}. File not transferred`,
-    auditKinds: {
-      connect: 'Connected',
-      disconnect: 'Disconnected',
-      refused: 'Connection refused',
-    },
   },
 })

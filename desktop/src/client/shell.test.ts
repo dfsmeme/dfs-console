@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copyOf, UPLOAD_OFFSET_HEADER } from '@dfs/contracts'
+import { bothOf, copyOf, UPLOAD_OFFSET_HEADER } from '@dfs/contracts'
 import { CLIENT_USER_AGENT_MARK, SESSION_COOKIE } from '@dfs/contracts/desktop'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pairingCopy } from '../copy/client/pairing.ts'
 import { shellCopy } from '../copy/client/shell.ts'
 import { NotifyPermission } from '../notify-permission.ts'
 import { ConnectionStore } from './connections.ts'
@@ -165,12 +166,13 @@ describe('打开已保存的工作台', () => {
       const fetch = vi.fn(async (url: string, init: RequestInit) => {
         requests.push(`${init.method ?? 'GET'} ${url}`)
         if (url.endsWith('/api/session')) return Response.json({})
-        if (url.endsWith('/precheck')) return Response.json({ session: { state: 'uploading', offset: 2 } })
+        const session = { id: 'image', batchId: 'batch', size: 6 }
+        if (url.endsWith('/precheck')) return Response.json({ session: { ...session, state: 'uploading', offset: 2 } })
         chunks.push({
           offset: new Headers(init.headers).get(UPLOAD_OFFSET_HEADER),
           text: await new Response(init.body).text(),
         })
-        return Response.json({ ok: true, session: { state: 'done', offset: 6 } })
+        return Response.json({ ok: true, session: { ...session, state: 'done', offset: 6 } })
       })
       vi.stubGlobal('fetch', fetch)
       client = start()
@@ -183,7 +185,7 @@ describe('打开已保存的工作台', () => {
       expect(readFileSync(path, 'utf8')).toBe('sample')
       expect(saved()).toBe(original)
       expect(store.lastOpenedId).toBe(other.id)
-      expect(store.get(peer.id)).toEqual({ ...peer, lastError: copyOf(shellCopy).unreadable })
+      expect(store.get(peer.id)).toEqual({ ...peer, lastError: bothOf(pairingCopy, 'unreadable') })
       expect(store.get(other.id)).toEqual(other)
       expect(requests).toEqual([])
       expect(windows).not.toHaveBeenCalled()
@@ -269,7 +271,9 @@ describe('已配对工作台的后台续传', () => {
 
   it('没有打开连接窗口时，沿用队列所属连接的登录，只送一次', async () => {
     const { start, store, peer, other, queue } = await fixture()
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ session: { state: 'done' } }))
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ session: { id: 'item', batchId: 'batch', state: 'done', size: 6, offset: 6 } }),
+    )
     vi.stubGlobal('fetch', fetch)
     client = start()
     expect(client.pending).toBe(1)

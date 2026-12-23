@@ -28,6 +28,10 @@ export const remoteBridgeText = bilingual({
     attachmentOnly: '只能按 ID 读取这个会话交出的素材或目标电脑授权的素材，不能搜索本机素材库或获取原件路径',
     assetTool: (here: string, description: string) =>
       `（素材库：这台 ${here} 的素材 ID 不带机器，别的机器的写成 remote~<机器>~<ID>，读和分析都在素材所在的那台做）${description}`,
+    cutTool: (machine: string) =>
+      `（剪在 ${machine} 上做，新录音存进 ${machine} 的素材库、算这个项目的，返回的 ID 写成 remote~<机器>~<ID>。用交给这个会话的本机录音时先传过去，还在传就过一会儿用同样的参数再调）`,
+    cutNotGranted: (machine: string) => `${machine} 上的这个项目没有授权改，不能剪出新录音，这次没有剪`,
+    cutUnsupported: (machine: string) => `${machine} 的工作台版本还不能剪录音，这次没有剪。告诉负责人先升级 ${machine}`,
     noLocalAsset: (id: string) => `这台的素材库里没有素材 ${id}，这次没有写`,
     shipPending: (name: string, machine: string, percent: string) =>
       `正在把素材「${name}」传到 ${machine}（${percent}），传完前这次写入还没做。过一会儿用完全一样的参数再调一次；负责人在会话里看得到进度、可以停`,
@@ -57,7 +61,7 @@ export const remoteBridgeText = bilingual({
         ...(delegated ? ['需要负责人回答时，若有 ask_operator 工具就单独调用它并结束本轮。'] : []),
         delegated
           ? '只能使用本轮明确交给你的项目素材 ID，不能搜索助手端或其他电脑的素材库。'
-          : `assets_ 开头的工具按 ID 看、转写素材：交给这个会话的本机素材和 ${machine} 上的素材（ID 写成 remote~<机器>~<ID>）都在原机读，不搬原件。写进分镜、镜头或剪辑时，用到的这台的素材会先传到 ${machine}，工具会说还在传，过一会儿用同样的参数再调。`,
+          : `assets_ 开头的工具按 ID 看、转写素材，授权了改时还能用 assets_cut_voiceover 剪口播：交给这个会话的本机素材和 ${machine} 上的素材（ID 写成 remote~<机器>~<ID>）都在原机读，不搬原件。写进分镜、镜头或剪辑时，用到的这台的素材会先传到 ${machine}，工具会说还在传，过一会儿用同样的参数再调。`,
         '你的工作目录是一个空目录，不是项目；这台电脑上的命令、补丁、看图工具在这个会话里都用不了，也不要试图在这台电脑上找同名的项目。',
         edit
           ? '路径一律写项目里的相对路径。改文件用 remote 的 edit_file 或 write_file，带上读到时的 sha256；被拒说文件改过了，就重读再改，不要硬写。改分镜、镜头时带上读到的版本号。操作结果不明时先查实际结果，不能再次提交同一改动或出片。'
@@ -96,6 +100,12 @@ export const remoteBridgeText = bilingual({
       'Use the ID of an asset attached to this session or shared by the target computer. Local library search and original file paths are unavailable.',
     assetTool: (here: string, description: string) =>
       `(Asset library: assets on this computer, ${here}, have plain IDs; other machines' are written remote~<machine>~<ID>; reading and analysis run on the machine that holds the asset) ${description}`,
+    cutTool: (machine: string) =>
+      `(The cut runs on ${machine}; the new recording goes into the library there and belongs to this project, and its ID comes back as remote~<machine>~<ID>. A recording attached to this session from this computer is sent there first; if it's still sending, call again later with the same arguments) `,
+    cutNotGranted: (machine: string) =>
+      `Editing isn't granted for this project on ${machine}, so no new recording can be made; nothing was cut`,
+    cutUnsupported: (machine: string) =>
+      `The console on ${machine} is too old to cut recordings; nothing was cut. Ask the owner to update ${machine} first`,
     noLocalAsset: (id: string) => `There's no asset ${id} in this computer's library; nothing was written`,
     shipPending: (name: string, machine: string, percent: string) =>
       `Sending asset "${name}" to ${machine} (${percent}); the write hasn't happened yet. Call again in a little while with exactly the same arguments; the owner sees the progress in the session and can stop it`,
@@ -129,7 +139,7 @@ export const remoteBridgeText = bilingual({
           : []),
         delegated
           ? 'Use only project asset IDs explicitly provided in this turn. Do not search the agent computer or other libraries.'
-          : `Use assets_ tools to view and transcribe assets by ID. Local assets attached to this session and those on ${machine} (IDs written remote~<machine>~<ID>) are read where they are, the originals don't move. When a write to the storyboard, shots or edit uses an asset from this computer, it is sent to ${machine} first; the tool says it's still sending, so call again later with the same arguments.`,
+          : `Use assets_ tools to view and transcribe assets by ID, and assets_cut_voiceover to cut a voiceover when editing is granted. Local assets attached to this session and those on ${machine} (IDs written remote~<machine>~<ID>) are read where they are, the originals don't move. When a write to the storyboard, shots or edit uses an asset from this computer, it is sent to ${machine} first; the tool says it's still sending, so call again later with the same arguments.`,
         "Your working folder is an empty folder, not the project. This computer's command, patch and image tools don't work in this session, and don't look for a project with the same name on this computer.",
         edit
           ? 'Always use paths relative to the project. Change files with edit_file or write_file from remote and give the sha256 you read; if a change is refused because the file changed, read it again and redo the edit instead of forcing it. Give the version you read when changing the storyboard or shots. If an outcome is unknown, check the actual result before proceeding. Do not resubmit the edit or render.'

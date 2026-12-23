@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { DESKTOP_UPLOADS_KEY } from '@dfs/contracts/uploads'
+import { describe, expect, it, vi } from 'vitest'
 import {
   dropMediaOf,
   isInside,
@@ -36,6 +37,19 @@ describe('splitTransfer', () => {
       items: [{ ...item(clip), getAsFileSystemHandle: async () => handle }],
     })
     expect(await dropped.handles?.get(clip)).toBe(handle)
+  })
+
+  it('桌面接手原文件，不申请也不等浏览器的续传句柄', () => {
+    const clip = file('录音(1).wav')
+    const getAsFileSystemHandle = vi.fn(() => new Promise<null>(() => {}))
+    vi.stubGlobal(DESKTOP_UPLOADS_KEY, {})
+    try {
+      const dropped = splitTransfer({ files: [clip], items: [{ ...item(clip), getAsFileSystemHandle }] })
+      expect(dropped.files).toEqual([clip])
+      expect(getAsFileSystemHandle).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('reads files when items are missing, as on paste in some browsers', () => {

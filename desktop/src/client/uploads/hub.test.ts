@@ -58,7 +58,10 @@ it.each([true, false])('上传桥明示能力，旧页面取消单件时由桌�
     expect(request).not.toHaveBeenCalled()
     expect(await act(event, 'cancel', { batchId: 'b', itemId: 'u' })).toBe('not-in-batch')
     expect(request).toHaveBeenCalledTimes(1)
-    expect(request).toHaveBeenCalledWith('/plugins/assets/api/upload-batches/b/items/u', { method: 'DELETE' })
+    expect(request).toHaveBeenCalledWith('/plugins/assets/api/upload-batches/b/items/u', {
+      method: 'DELETE',
+      signal: expect.any(AbortSignal),
+    })
   } finally {
     hub.stop()
     handlers.clear()

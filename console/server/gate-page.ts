@@ -16,8 +16,10 @@ import TriangleAlert from 'lucide-react/icons/triangle-alert'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ConsoleAddress } from '../shared/api.ts'
+import { appCopy } from './copy/app.ts'
 import { gatePageCopy } from './copy/gate-page.ts'
 import { reachabilityCopy } from './copy/reachability.ts'
+import { EMBED_READY } from './embed-ready.ts'
 
 const webDir = new URL('../web/', import.meta.url)
 const require = createRequire(import.meta.url)
@@ -225,6 +227,15 @@ function clientOnlyWays(copy: GateCopy) {
 `
 }
 
+type PairFailures = (typeof appCopy)['zh']['pairFailures']
+
+function failureScript(copy: GateCopy, failures: PairFailures) {
+  return `
+const failures = ${JSON.stringify(failures)};
+const failureText = (body) => failures[body.reason] || body.error || ${JSON.stringify(copy.pairFailed)};
+`
+}
+
 function codeScript(copy: GateCopy) {
   return `
 for (const form of document.querySelectorAll('[data-pair-code]')) {
@@ -244,7 +255,7 @@ for (const form of document.querySelectorAll('[data-pair-code]')) {
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (res.ok && body.ok) return location.replace('/');
-        throw new Error(body.error || ${JSON.stringify(copy.pairFailed)});
+        throw new Error(failureText(body));
       })
       .catch((failure) => {
         error.textContent = failure instanceof TypeError ? ${JSON.stringify(copy.cantConnect)} : failure.message;
@@ -256,10 +267,21 @@ for (const form of document.querySelectorAll('[data-pair-code]')) {
 `
 }
 
-function pairScript(copy: GateCopy) {
-  return `
+const TARGET_SCRIPT = `
 const params = new URLSearchParams(location.hash.slice(1));
 const token = params.get('token');
+const target = (() => {
+  try {
+    const url = new URL(params.get('to') || '/', location.origin);
+    return url.origin === location.origin ? url.href : '/';
+  } catch {
+    return '/';
+  }
+})();
+`
+
+function pairScript(copy: GateCopy, ready = '') {
+  return `${TARGET_SCRIPT}${ready}
 history.replaceState(null, '', location.pathname + location.search);
 const pending = document.getElementById('pending');
 const failed = document.getElementById('failed');
@@ -280,18 +302,19 @@ if (!token) {
   })
     .then(async (res) => {
       const body = await res.json().catch(() => ({}));
-      if (res.ok && body.ok) return location.replace('/');
-      showError(body.error || ${JSON.stringify(copy.pairFailed)});
+      if (res.ok && body.ok) return location.replace(target);
+      showError(failureText(body));
     })
     .catch(() => showError(${JSON.stringify(copy.cantConnect)}));
 }
 `
 }
 
-const PAIRED_SCRIPT = `
-const hadToken = new URLSearchParams(location.hash.slice(1)).has('token');
+const PAIRED_SCRIPT = `${TARGET_SCRIPT}
+const hadToken = Boolean(token);
 history.replaceState(null, '', location.pathname + location.search);
-document.getElementById('unused').hidden = !hadToken;
+if (params.has('to')) location.replace(target);
+else document.getElementById('unused').hidden = !hadToken;
 `
 
 function page(theme: { script: string; css: string }, copy: GateCopy, title: string, body: string, script = '') {
@@ -336,12 +359,14 @@ export interface GatePageSet {
   clientOnly: string
   pair: string
   paired: string
+  embed: string
 }
 
 export type GatePages = Record<Language, GatePageSet>
 
-function renderSet(theme: { script: string; css: string }, copy: GateCopy): GatePageSet {
+function renderSet(theme: { script: string; css: string }, copy: GateCopy, failures: PairFailures): GatePageSet {
   const pairing = howToPair(copy)
+  const failure = failureScript(copy, failures)
   return {
     clientOnly: page(
       theme,
@@ -358,7 +383,7 @@ ${clientOnlyWays(copy)}`,
       `${media(LockKeyhole)}<h1>${copy.lockedTitle}</h1>
 ${ADDRESS_SLOT}
 ${pairing}`,
-      codeScript(copy),
+      `${failure}${codeScript(copy)}`,
     ),
     pair: page(
       theme,
@@ -366,7 +391,7 @@ ${pairing}`,
       copy.pairTitle,
       `<div id="pending">${media(LoaderCircle, '', 'spin')}<h1>${copy.pairing}</h1><p class="desc">${copy.pairingDesc}</p></div>
 <div id="failed" hidden>${media(TriangleAlert, 'destructive')}<h1>${copy.pairFailed}</h1><p class="desc error" id="reason"></p>${pairing}</div>`,
-      `${pairScript(copy)}${codeScript(copy)}`,
+      `${failure}${pairScript(copy)}${codeScript(copy)}`,
     ),
     paired: page(
       theme,
@@ -377,13 +402,24 @@ ${pairing}`,
 <a class="button" href="/">${copy.back}</a>`,
       PAIRED_SCRIPT,
     ),
+    embed: page(
+      theme,
+      copy,
+      copy.pairTitle,
+      `<div id="pending">${media(LoaderCircle, '', 'spin')}<h1>${copy.pairing}</h1></div>
+<div id="failed" hidden>${media(TriangleAlert, 'destructive')}<h1>${copy.pairFailed}</h1><p class="desc error" id="reason"></p><p class="note">${copy.embedRetry}</p></div>`,
+      `${failure}${pairScript(copy, `parent.postMessage({ type: ${JSON.stringify(EMBED_READY)} }, '*');`)}`,
+    ),
   }
 }
 
 export function renderGatePages(theme = loadTheme(), options: { resident?: boolean } = {}): GatePages {
   const pick = (copy: GateCopy): GateCopy =>
     options.resident ? { ...copy, headlessDesc: copy.residentHeadlessDesc } : copy
-  return { zh: renderSet(theme, pick(gatePageCopy.zh)), en: renderSet(theme, pick(gatePageCopy.en)) }
+  return {
+    zh: renderSet(theme, pick(gatePageCopy.zh), appCopy.zh.pairFailures),
+    en: renderSet(theme, pick(gatePageCopy.en), appCopy.en.pairFailures),
+  }
 }
 
 export interface RecoveryInfo {

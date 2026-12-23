@@ -1,15 +1,25 @@
 import { EDITOR_EFFECT_KEY, PLUGIN_OWNER_QUERY } from '@dfs/contracts'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { TriangleAlert } from 'lucide-react'
+import { Film, Layers2, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { climbAction } from '@/climb/climb-action'
 import { menuTarget } from '@/components/page-menu'
+import { AddMedia } from '@/edit/add-media'
+import { onlyLayers } from '@/edit/edit-store'
+import { addMedia } from '@/edit/layer-actions'
+import { LayerBox } from '@/edit/layer-box'
+import { LayerPanel } from '@/edit/layer-panel'
+import { LayerTimeline } from '@/edit/layer-timeline'
+import { RoughCut } from '@/edit/rough-cut'
+import { useEdit } from '@/edit/use-edit'
 import { setCompositionMedia } from '@/editor/composition-media'
 import { EditorBody, useEditorLayout } from '@/editor/editor-body'
-import { EditorHeader, type HeaderHint } from '@/editor/editor-header'
+import { EditorHeader } from '@/editor/editor-header'
 import { useFrameStore } from '@/editor/frame-store'
+import type { HeaderHint } from '@/editor/header-actions'
 import { MomentNote } from '@/editor/moment-note'
 import { type PlaybackRange, usePlayback } from '@/editor/playback'
 import {
@@ -27,6 +37,7 @@ import { clampFrame, clockSeconds, fitContain } from '@/editor/timecode'
 import { Transport, useTransport } from '@/editor/transport'
 import { useElementSize } from '@/editor/use-element-size'
 import { usePreviewTools } from '@/editor/use-preview-tools'
+import { useJianyingAction } from '@/jianying/export-action'
 import { locateHyperframes, useEditorSettings, useFrameCompression, useProjectAssets, useServerEvent } from '@/lib/api'
 import { viewOwner } from '@/lib/app-url'
 import {
@@ -57,6 +68,7 @@ import { momentAt, type RulerSegment } from '@/timeline/panels'
 import type { PathOf } from '@/timeline/references'
 import { SelectionEmpty, SelectionPanel } from '@/timeline/selection-panel'
 import { Timeline } from '@/timeline/timeline'
+import type { TimelineTool } from '@/timeline/timeline-tools'
 import { isDefaultKind, type TimelineItem, type Track } from '@/timeline/tracks'
 import { useClipSelection } from '@/timeline/use-clip-selection'
 import { useNarration } from '@/timeline/use-narration'
@@ -67,6 +79,7 @@ import { useShowAll } from '@/timeline/use-timeline-tracks'
 import { useScanProvider } from '@/viewer/use-shared-scan'
 import type { HyperframesInfo } from '../../../shared/api'
 import { resolutionLabel } from '../../../shared/render-settings'
+import { layersCopy } from '../copy/edit/layers'
 import { hyperframesEditorCopy } from '../copy/hyperframes/hyperframes-editor'
 import { framePayload } from './frame-cache'
 import { type FrameMediaBridge, type FrameMediaUse, type FrameVersions, frameRelOf, frameTargets } from './frame-media'
@@ -162,6 +175,7 @@ export function HyperframesEditor({
   onReviewDependencies: () => void
 }) {
   const copy = useCopy(hyperframesEditorCopy)
+  const layerCopy = useCopy(layersCopy)
   const store = useFrameStore(project.id, MAIN)
   const [timeline, setTimeline] = useState<FrameTimeline | null>(null)
   const [facts, setFacts] = useState<FrameFacts | null>(null)
@@ -177,8 +191,17 @@ export function HyperframesEditor({
   const reload = useCallback(() => {
     version.current += 1
     setReloads(version.current)
-    playerRef.current?.load(`${pageRef.current}?v=${version.current}`)
-  }, [])
+    playerRef.current?.load(`${pageRef.current}?v=${version.current}`, project.engine)
+  }, [project.engine])
+  const layered = project.engine === 'web' && !project.effect
+  const edit = useEdit(slug, layered, (doc) => playerRef.current?.setLayers(doc))
+  const [timelineView, setTimelineView] = useState<'layers' | 'code' | null>(null)
+  const [addingMedia, setAddingMedia] = useState(false)
+  const [roughNotes, setRoughNotes] = useState<readonly string[]>([])
+  const showLayers =
+    layered &&
+    (timelineView === 'layers' ||
+      (timelineView === null && (edit.state.phase === 'broken' || edit.state.doc.layers.length > 0)))
   const [clipNoting, setClipNoting] = useState(false)
   const [motionNote, setMotionNote] = useState<RulerSegment | null>(null)
   const [pickAt, setPickAt] = useState<PickAt | null>(null)
@@ -280,12 +303,14 @@ export function HyperframesEditor({
   rangeRef.current = range
   const siteAssets = useProjectAssets()
   const projectAssets = project.effect ? null : siteAssets
-  const renderTarget = useMemo(() => ({ engine: 'hyperframes' as const, dir: project.dir }), [project.dir])
+  const renderTarget = useMemo(() => ({ engine: project.engine, dir: project.dir }), [project.engine, project.dir])
   const renderCompositions = useMemo(
     () => (timeline ? [{ id: MAIN, width, height, fps, durationInFrames }] : []),
     [timeline, width, height, fps, durationInFrames],
   )
   const renderAction = useRenderAction(renderTarget, renderCompositions)
+  const hasLayers = edit.state.phase === 'ready' && edit.state.doc.layers.some((layer) => !layer.hidden)
+  const jianyingAction = useJianyingAction(layered, hasLayers)
 
   const attach = useCallback(
     (host: HTMLDivElement | null) => {
@@ -319,19 +344,21 @@ export function HyperframesEditor({
       )
       playerRef.current = player
       player.setRange(rangeRef.current)
-      player.load(pageRef.current)
+      player.load(pageRef.current, project.engine)
     },
-    [store, bridge, noteTimeline, ended],
+    [store, bridge, noteTimeline, ended, project.engine],
   )
 
   useEffect(() => {
     if (pageRef.current === page) return
     pageRef.current = page
-    playerRef.current?.load(page)
-  }, [page])
+    playerRef.current?.load(page, project.engine)
+  }, [page, project.engine])
 
   useServerEvent('hyperframes', (event) => {
     if (event.dir !== project.dir) return
+    if (layered) void edit.store.refresh()
+    if (layered && edit.state.phase === 'ready' && onlyLayers(event.files)) return
     setDismissed(false)
     reload()
   })
@@ -360,6 +387,7 @@ export function HyperframesEditor({
 
   const side = useSideView()
   const panelOpen = side.side === 'selection'
+  const layerLength = useCallback((src: string) => lengthOf(encodePublicPath(src)) ?? null, [lengthOf])
   const { selected, select, selectFromMenu, restore, dropSegment, closePanel, revealJumpNote } = useClipSelection(
     lanes,
     side,
@@ -460,7 +488,7 @@ export function HyperframesEditor({
     transportHeight: transportSize.height,
     width,
     height,
-    panelOpen,
+    panelOpen: side.side === (showLayers ? 'layer' : 'selection'),
     timelineContent: content,
   })
 
@@ -488,21 +516,56 @@ export function HyperframesEditor({
       testId: 'blocked-chip',
     })
 
-  if (dismissed && project.issues.some((issue) => issue.missingScript))
+  if (dismissed && problems.length > 0)
     actions.push({
       kind: 'button',
       id: 'problems',
       rank: 0,
       icon: <TriangleAlert className="text-destructive-foreground" />,
-      label: copy.problems,
-      hint: copy.problems,
-      ariaLabel: copy.problems,
+      label: copy.problems(problems.length),
+      hint: copy.problems(problems.length),
+      ariaLabel: copy.problems(problems.length),
       testId: 'show-problems',
       onClick: () => setDismissed(false),
     })
   if (!project.effect) {
     if (renderAction.action) actions.push(renderAction.action)
+    if (jianyingAction.action) actions.push(jianyingAction.action)
     actions.push(climbAction())
+  }
+
+  const viewTool: TimelineTool = {
+    id: 'timeline-view',
+    icon: showLayers ? <Film /> : <Layers2 />,
+    label: showLayers ? layerCopy.showCode : layerCopy.showLayers,
+    hint: showLayers ? layerCopy.showCodeHint : layerCopy.showLayersHint,
+    labeled: true,
+    rank: 0,
+    onClick: () => {
+      setTimelineView(showLayers ? 'code' : 'layers')
+      side.close()
+    },
+  }
+  const addMediaFile = (src: string) => {
+    setAddingMedia(false)
+    addMedia(edit, src, store.get() / fps).then(
+      () => side.show('layer'),
+      (error: Error) => toastManager.add({ title: layerCopy.addFailed, description: error.message, type: 'error' }),
+    )
+  }
+  const selectedLayer = edit.selected
+  const layerTab: SideTab = {
+    id: 'layer',
+    label: layerCopy.tab,
+    content: (
+      <LayerPanel
+        edit={edit}
+        canvas={{ width, height }}
+        filmSeconds={durationInFrames / fps}
+        notes={roughNotes}
+        lengthOf={layerLength}
+      />
+    ),
   }
 
   const sideTabs: SideTab[] = [
@@ -532,7 +595,7 @@ export function HyperframesEditor({
   ]
   const sidePanel = (
     <SidePanel
-      tabs={sideTabs}
+      tabs={showLayers ? [layerTab] : sideTabs}
       active={side.side}
       mode={layout.panelMode}
       width={layout.panelWidth}
@@ -564,18 +627,33 @@ export function HyperframesEditor({
                 )}
               </span>
             ) : null}
-            <StatusIndicator level={level} assets={projectAssets} typecheck={null} compression={compression} />
+            <StatusIndicator
+              level={level}
+              assets={projectAssets}
+              typecheck={null}
+              compression={compression}
+              faulty={problems.length > 0}
+            />
           </>
         )}
         hints={hints}
         actions={actions}
       />
       {renderAction.dialog}
+      {jianyingAction.dialog}
+      {layered ? (
+        <AddMedia
+          open={addingMedia}
+          assets={projectAssets}
+          onPick={addMediaFile}
+          onClose={() => setAddingMedia(false)}
+        />
+      ) : null}
       <EditorBody
         rootRef={rootRef}
         layout={layout}
         stage={
-          <div ref={stageRef} className="relative min-h-0 flex-1 bg-muted/70">
+          <div ref={stageRef} className="relative min-h-0 min-w-0 flex-1 bg-muted/70">
             <div
               ref={attachBox}
               className={cn('absolute flex items-center justify-center', fullscreenBoxClass(fullscreen.active, idle))}
@@ -599,6 +677,21 @@ export function HyperframesEditor({
                   data-testid="stage-toggle"
                 />
                 <div ref={attach} className="absolute -inset-px" data-testid="frame-host" />
+                {showLayers &&
+                selectedLayer &&
+                selectedLayer.kind !== 'audio' &&
+                !playing &&
+                !picking &&
+                !fullscreen.active ? (
+                  <LayerBox
+                    edit={edit}
+                    layer={selectedLayer}
+                    canvas={{ width, height }}
+                    scale={width ? fitted.width / width : 0}
+                    fps={fps}
+                    store={store}
+                  />
+                ) : null}
                 {buffering ? (
                   <div
                     role="status"
@@ -742,22 +835,51 @@ export function HyperframesEditor({
           />
         }
         timeline={
-          <Timeline
-            desk={desk}
-            playing={playing}
-            mediaOf={mediaOf}
-            play={segmentPlay}
-            toolsSlot={toolsSlot}
-            onScrubStart={onScrubStart}
-            onScrubEnd={onScrubEnd}
-            onPlaySegment={playSegment}
-            onNoteSegment={noteSegment}
-            onSelect={select}
-            onMenuSelect={selectFromMenu}
-            revealSelected={layout.sheetOpen}
-            onContentHeight={setContent}
-            clipMenu={clipMenu}
-          />
+          showLayers ? (
+            <LayerTimeline
+              edit={edit}
+              store={store}
+              fps={fps}
+              total={durationInFrames}
+              playing={playing}
+              toolsSlot={toolsSlot}
+              viewTool={viewTool}
+              lengthOf={layerLength}
+              empty={
+                <RoughCut
+                  edit={edit}
+                  onNotes={(notes) => {
+                    setRoughNotes(notes)
+                    if (notes.length) side.show('layer')
+                  }}
+                />
+              }
+              onSeek={seek}
+              onScrubStart={onScrubStart}
+              onScrubEnd={onScrubEnd}
+              onOpenLayer={() => side.show('layer')}
+              onAddMedia={() => setAddingMedia(true)}
+              onContentHeight={setContent}
+            />
+          ) : (
+            <Timeline
+              leadTool={layered ? viewTool : null}
+              desk={desk}
+              playing={playing}
+              mediaOf={mediaOf}
+              play={segmentPlay}
+              toolsSlot={toolsSlot}
+              onScrubStart={onScrubStart}
+              onScrubEnd={onScrubEnd}
+              onPlaySegment={playSegment}
+              onNoteSegment={noteSegment}
+              onSelect={select}
+              onMenuSelect={selectFromMenu}
+              revealSelected={layout.sheetOpen}
+              onContentHeight={setContent}
+              clipMenu={clipMenu}
+            />
+          )
         }
         sidePanel={sidePanel}
       >

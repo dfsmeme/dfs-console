@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
@@ -266,7 +267,7 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
         </DialogPanel>
         <DialogFooter>
           {handed ? (
-            <Button onClick={() => openDraft(handed.draft)} data-open-effect>
+            <Button autoFocus onClick={() => openDraft(handed.draft)} data-open-effect>
               {copy.open}
             </Button>
           ) : (
@@ -274,9 +275,9 @@ export function NewEffectDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <Button variant="ghost" disabled={sending} onClick={close}>
                 {copy.cancel}
               </Button>
-              <Button loading={sending} onClick={() => void send()} data-confirm-new-effect>
+              <BusyButton loading={sending} onClick={() => void send()} data-confirm-new-effect>
                 {copy.handToCurate}
-              </Button>
+              </BusyButton>
             </>
           )}
         </DialogFooter>

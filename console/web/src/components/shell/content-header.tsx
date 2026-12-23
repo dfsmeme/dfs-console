@@ -23,17 +23,15 @@ export function PathRow({
   crumbs,
   leading,
   actions = [],
-  tall = false,
 }: {
   crumbs: Crumb[]
   leading?: ReactNode
   actions?: readonly PageActionItem[]
-  tall?: boolean
 }) {
   const copy = useCopy(contentHeaderCopy)
 
   return (
-    <div className={cn('flex shrink-0 items-center gap-2.5 border-b px-4', tall ? 'h-14' : 'h-12')} data-path-bar>
+    <div className="flex h-14 shrink-0 items-center gap-2.5 border-b px-4" data-path-bar>
       {leading}
       <Breadcrumb aria-label={copy.location} className="min-w-0 flex-1" data-path-row>
         <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-1.5">

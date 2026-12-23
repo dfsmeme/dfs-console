@@ -340,7 +340,7 @@ describe('开着时自己复查', () => {
     expect(tailnet.state.kind).toBe('off')
   })
 
-  it('局域网和 Tailscale 地址变化都通知，只有 Tailscale 地址变了才要求复查', async () => {
+  it('内网和 Tailscale 地址变化都通知，只有 Tailscale 地址变了才要求复查', async () => {
     let addresses = { lan: [] as string[], tailnet: [] as string[] }
     const changed = vi.fn()
     const stop = watchAddresses(() => addresses, changed)

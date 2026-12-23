@@ -27,6 +27,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 const A = 'sty_01M8SPMJK9KNY0ASCG9XMC0NK2'
 const B = 'sty_01M8W3NENFAK5BC88JVX9NKY65'
 const C = 'sty_01M8W3NENFAK5BC88JVX9NKY66'
+const OLD_NAME = '琥珀终端'.repeat(20)
 
 function snapshot(dir: string): Record<string, string> {
   return Object.fromEntries(
@@ -50,7 +51,7 @@ function writeOldLibrary(dir: string) {
   const insert = old.prepare(
     'INSERT INTO prompts (id, name, prompt, brand, cover, shots, version, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
-  insert.run(A, '琥珀终端', '深底，琥珀色的字。', 0, null, '[]', 2, 1, 2, null)
+  insert.run(A, OLD_NAME, '深底，琥珀色的字。', 0, null, '[]', 2, 1, 2, null)
   insert.run(
     B,
     'DFS 暗底卡片',
@@ -87,7 +88,7 @@ describe('旧的提示词库变成新的风格库', () => {
     expect(list.map((item) => item.id)).toEqual([B, A])
     for (const item of list) expect(StyleBrief.safeParse(item).success).toBe(true)
     expect(list.find((item) => item.id === A)).toMatchObject({
-      name: '琥珀终端',
+      name: OLD_NAME,
       look: '深底，琥珀色的字。',
       brand: false,
     })

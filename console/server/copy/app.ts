@@ -2,9 +2,11 @@ import { bilingual } from '@dfs/contracts'
 
 export const appCopy = bilingual({
   zh: {
-    pairUnknown: '配对链接或配对码无效',
-    pairUsed: '配对链接或配对码已使用',
-    pairExpired: '配对链接或配对码已过期（有效期 10 分钟）',
+    pairFailures: {
+      unknown: '配对链接或配对码无效',
+      used: '配对链接或配对码已使用',
+      expired: '配对链接或配对码已过期（有效期 10 分钟）',
+    },
     projectRemoved: '项目已从列表中移除',
     internalError: '工作台内部错误',
     needsPairing: '需要配对',
@@ -19,7 +21,7 @@ export const appCopy = bilingual({
     noEnginePath: '缺少项目的路径',
     noDeletion: '工作台未接入删除功能',
     needName: '需输入项目名',
-    needNewProject: '需填写短名并选择引擎',
+    needNewProject: '需填写短名',
     noProjectDir: '缺少项目目录名',
     noPath: '缺少路径',
     noPlugin: '插件不存在',
@@ -27,6 +29,7 @@ export const appCopy = bilingual({
     noPermission: '缺少 provider 或权限模式',
     noProvider: 'provider 不存在',
     providerChanged: '助手状态已变化，请回到管理助手确认后再试',
+    settingChanged: '设置已在别处修改，请重试',
     needMessage: '需填写消息并选择 provider、模型和权限模式',
     noOrchestrator: '工作台未启用子会话',
     handOffEmpty: '交接卡片需包含标题和内容',
@@ -40,9 +43,11 @@ export const appCopy = bilingual({
     noImage: '图片不存在',
   },
   en: {
-    pairUnknown: 'Invalid pairing link or code',
-    pairUsed: 'Pairing link or code already used',
-    pairExpired: 'Pairing link or code expired (valid for 10 minutes)',
+    pairFailures: {
+      unknown: 'Invalid pairing link or code',
+      used: 'Pairing link or code already used',
+      expired: 'Pairing link or code expired (valid for 10 minutes)',
+    },
     projectRemoved: 'Project removed from the list',
     internalError: 'Internal console error',
     needsPairing: 'Pairing required',
@@ -57,7 +62,7 @@ export const appCopy = bilingual({
     noEnginePath: 'Missing project path',
     noDeletion: 'Deletion is not available in this console',
     needName: 'Enter the project name',
-    needNewProject: 'Enter a short name and choose an engine',
+    needNewProject: 'Enter a short name',
     noProjectDir: 'Missing project folder name',
     noPath: 'Missing path',
     noPlugin: 'Plugin not found',
@@ -65,6 +70,7 @@ export const appCopy = bilingual({
     noPermission: 'Missing provider or permission mode',
     noProvider: 'Provider not found',
     providerChanged: 'Agent status changed. Check Manage agents and try again.',
+    settingChanged: 'Setting changed elsewhere. Try again.',
     needMessage: 'Enter a message and choose a provider, model and permission mode',
     noOrchestrator: 'Child chats are not available in this console',
     handOffEmpty: 'A handoff card needs a title and content',

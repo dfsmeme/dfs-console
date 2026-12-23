@@ -264,9 +264,3 @@ export function windowsRollbackScript(options: { app: string; pid: number }) {
 export function powerShellCommand(script: string, env?: Record<string, string | undefined>) {
   return { file: windowsPowerShell(env), args: powerShellArgs(script) }
 }
-
-export function updateFailedCode(argv: readonly string[]) {
-  const flag = argv.find((arg) => arg === UPDATE_FAILED_FLAG || arg.startsWith(`${UPDATE_FAILED_FLAG}=`))
-  if (!flag) return null
-  return flag.slice(UPDATE_FAILED_FLAG.length + 1) || '?'
-}

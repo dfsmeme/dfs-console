@@ -11,7 +11,6 @@ import { effectSitesCopy } from './copy/effect-sites.ts'
 import type { HostClient } from './host-client.ts'
 
 export const EFFECT_SLUG_PREFIX = 'fx-'
-export const EFFECT_PAGE = 'effect'
 export const EFFECT_PARAM = 'effect'
 export const STANDALONE_EFFECTS = (): string => copyOf(effectSitesCopy).needConsole
 export const NOT_AN_EFFECT = (): string => copyOf(effectSitesCopy).badAddress

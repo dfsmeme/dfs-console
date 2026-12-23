@@ -84,7 +84,7 @@ describe('访问地址', () => {
     expect(addressForHost(addresses, undefined)).toBeNull()
   })
 
-  it('互连只能用 Tailscale 地址，和连接时的检查一致；局域网地址不因内网直连开着而变', () => {
+  it('互连只能用 Tailscale 地址，和连接时的检查一致；内网地址不因内网直连开着而变', () => {
     const { addresses } = reachability({
       ...base,
       tailnet: { kind: 'on', url: 'https://desk1.example.ts.net/' },

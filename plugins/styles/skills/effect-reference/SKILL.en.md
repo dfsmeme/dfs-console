@@ -34,13 +34,13 @@ An effect is a piece of motion kept in the effect library: the description is th
 - What changes is the project's own work (keyframes, the sample's code): change it the way shots and the sample are normally changed; don't start a separate copy
 - Set the description's tunable parameters for this shot's content and duration, and say what values you used
 
-## Different engines
+## Rebuild it the project's way
 
-The test bench is HyperFrames (one GSAP main timeline); the project's engine may not be:
+The test bench has its own fixed scaffold (one GSAP main timeline); the video project may not be built that way:
 
-- HyperFrames: put the animation on the project root composition's one GSAP main timeline, in whole-video time between these shots' markers, using the GSAP installed in the engine; randomness uses a fixed seed
-- Remotion: port the description and demo to Remotion's style, computing every frame from the current frame (useCurrentFrame, interpolate, spring and the like), without GSAP playing by itself, CSS animations and transitions, requestAnimationFrame or timers; randomness uses Remotion's random(seed); convert each beat the demo times in seconds into frames (seconds × frame rate)
-- For both: scrubbing previews and frame-by-frame rendering draw the same, and the same frame drawn twice is the same
+- From the description and demo, rebuild it the way the video project already works (its rules are in the section on the current project in the Editor instructions); don't install GSAP or change the project's approach just to reuse the demo's code
+- Place each beat the demo times in seconds between these shots' markers, in whole-video time
+- Scrubbing previews and frame-by-frame rendering draw the same, and the same moment drawn twice is the same; randomness uses a fixed seed
 
 ## What to report
 

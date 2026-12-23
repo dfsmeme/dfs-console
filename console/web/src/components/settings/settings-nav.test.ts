@@ -48,9 +48,16 @@ it('插件分区跟着设置列出，只高亮当前的，带台数和问题', (
   expect(html.match(/data-section-dot/g)).toHaveLength(1)
 })
 
-it('分区不存在时一项也不高亮', () => {
+it('分区不存在时一项也不高亮，侧栏仍只有一项能用 Tab 停到', () => {
+  const stops = (html: string) =>
+    Array.from(html.matchAll(/<a [^>]*data-settings-section="([^"]+)"[^>]*>/g))
+      .filter(([tag]) => !tag.includes('tabindex="-1"'))
+      .map((match) => match[1])
+  expect(stops(render())).toEqual(['plugin:a'])
   show('plugin:gone', plugins)
   expect(render()).not.toContain('aria-current')
+  expect(stops(render())).toEqual(['general'])
+  expect(stops(render(true)).length).toBeGreaterThan(2)
 })
 
 it('正文已经写了读取失败时，插件一组只占一行', () => {

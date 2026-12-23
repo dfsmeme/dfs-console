@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ElementRef } from '../shared/api.ts'
+import { GUARD_SCRIPT } from './frame-page.ts'
 import { FRAME_PICK_GUARD } from './frame-pick-guard.ts'
 import { locateElements, parseElementsRequest, parseSourceTree, sourceFileOf } from './hyperframes-elements.ts'
-import { GUARD_SCRIPT } from './hyperframes-page.ts'
 import { parseSnapshots, snapshotArgs } from './hyperframes-stills.ts'
 
 const INDEX = [

@@ -13,7 +13,6 @@ export const STYLE_COVER_BYTES_LIMIT = 5_000_000
 
 export const STYLE_OVERVIEW = 'overview'
 export const STYLE_LOOK = 'look'
-export const STYLE_FIXED_SECTIONS = [STYLE_OVERVIEW, STYLE_LOOK] as const
 
 export const STYLES_API = {
   list: 'api/styles',
@@ -40,11 +39,11 @@ export type ShownCover = z.infer<typeof ShownCover>
 
 export const StyleBrief = z.object({
   id: StyleId,
-  name: StyleName,
+  name: z.string(),
   brand: z.boolean(),
   cover: z.boolean(),
   shownCover: ShownCover,
-  look: SectionText,
+  look: z.string(),
   sectionExamples: z.record(z.string(), z.int().nonnegative()),
   version: z.int().positive(),
   updatedAt: z.int(),

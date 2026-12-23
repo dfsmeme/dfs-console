@@ -153,17 +153,18 @@ function invalid(error: string): StyleResult {
   return { ok: false, reason: 'invalid', error }
 }
 
-export function nameProblem(name: string) {
+export function nameProblem(name: string, kept?: string) {
+  if (name.trim() === kept?.trim()) return null
   if (!name.trim()) return copyOf(libraryCopy).emptyName
   if (name.trim().length > STYLE_NAME_LIMIT) return copyOf(libraryCopy).nameTooLong(STYLE_NAME_LIMIT)
   return null
 }
 
-export function sectionsProblem(sections: Record<string, unknown>) {
+export function sectionsProblem(sections: Record<string, unknown>, kept: Record<string, string> = {}) {
   for (const [section, text] of Object.entries(sections)) {
     if (!SECTION_ID_PATTERN.test(section)) return copyOf(libraryCopy).badSection(section)
     if (typeof text !== 'string') return copyOf(libraryCopy).sectionText(section)
-    if (text.trim().length > STYLE_SECTION_LIMIT)
+    if (text.trim().length > STYLE_SECTION_LIMIT && text.trim() !== kept[section]?.trim())
       return copyOf(libraryCopy).sectionTooLong(STYLE_SECTION_LIMIT, section)
   }
   return null
@@ -634,11 +635,11 @@ export class Library {
 
   update(id: string, change: StyleChange, version: number, by: Author = 'owner'): StyleResult {
     if (change.name !== undefined) {
-      const problem = nameProblem(change.name)
+      const problem = nameProblem(change.name, this.#row(id)?.name)
       if (problem) return invalid(problem)
     }
     if (change.sections) {
-      const problem = sectionsProblem(change.sections)
+      const problem = sectionsProblem(change.sections, this.#sections(id))
       if (problem) return invalid(problem)
     }
     if (change.examples) {
@@ -654,7 +655,9 @@ export class Library {
             .prepare('UPDATE styles SET name = COALESCE(?, name), brand = COALESCE(?, brand) WHERE id = ?')
             .run(change.name?.trim() ?? null, change.brand === undefined ? null : Number(change.brand), id)
         }
+        const kept = this.#sections(id)
         for (const [section, text] of Object.entries(change.sections ?? {})) {
+          if (text.trim() === kept[section]?.trim()) continue
           if (text.trim())
             this.#db
               .prepare('INSERT OR REPLACE INTO sections (style_id, section, text) VALUES (?, ?, ?)')

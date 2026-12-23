@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { codexForkedNotice } from '../../shared/codex-auth.ts'
 import { type CodexAuthSource, CodexProvider, CodexSession } from '../agents/codex.ts'
 import type { CodexCredential } from '../agents/codex-auth.ts'
-import { spawnAppServer } from '../agents/codex-rpc.ts'
+import { processReleased, spawnAppServer } from '../agents/codex-rpc.ts'
 import { defaultSessionConfig } from '../agents/session-config.ts'
 import type { RemoteCodexPlace, TurnOutcome } from '../agents/types.ts'
 import { tempDir } from '../testing.ts'
@@ -79,7 +79,7 @@ describe.skipIf(!runnable)('换登录方式后接着用 Codex 会话（0206，�
   let data: ReturnType<typeof tempDir>
   let models: Record<Method, FakeModel>
   let urls: Record<Method, string>
-  let exits: Promise<string>[]
+  let exits: Promise<unknown>[]
 
   beforeEach(async () => {
     data = tempDir('dfs-codex-login-switch-')
@@ -132,7 +132,7 @@ describe.skipIf(!runnable)('换登录方式后接着用 Codex 会话（0206，�
         log.launchers.push(basename(executable))
         log.providers.push(launched.flatMap((arg) => /^model_provider="(.+)"$/.exec(arg)?.slice(1) ?? []).join(','))
         const proc = spawnAppServer(executable, env, handlers, launched, cwd)
-        exits.push(proc.exited)
+        exits.push(processReleased(proc))
         const request = proc.rpc.request.bind(proc.rpc)
         proc.rpc.request = (name, params) => {
           log.methods.push(name)

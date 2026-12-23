@@ -13,8 +13,8 @@ import {
 import { Hono } from 'hono'
 import type { ClimbPlayResponse, ClimbsResponse } from '../../shared/climb.ts'
 import { climbViewCopy } from '../copy/climb/view.ts'
+import { sandboxSlugBase } from '../frame-site.ts'
 import type { HostClient } from '../host-client.ts'
-import { sandboxSlugBase } from '../hyperframes.ts'
 import { grantOf, type SandboxPasses } from '../sandbox.ts'
 import { ROOT_OUTSIDE, sameRepository } from './routes.ts'
 
@@ -96,7 +96,7 @@ export class ClimbViews {
   async play(id: string, n: number, grant: string, given: unknown): Promise<ClimbPlayResponse> {
     const project = this.#options.target()
     if (!project) throw new ClimbViewError(NO_TARGET, 409)
-    if (project.engine !== 'hyperframes') throw new ClimbViewError(FRAMES_ONLY(), 409)
+    if (project.engine === 'remotion') throw new ClimbViewError(FRAMES_ONLY(), 409)
     const checkout = await hostJson<HostClimbCheckout>(
       await this.#host().host(hostClimbCheckoutPath(id, n), { method: 'POST' }),
     )
@@ -110,7 +110,11 @@ export class ClimbViews {
       this.#variants.delete(old)
     }
     const issued = this.#options.passes.issue(given, grant)
-    return { ...issued, path: `${sandboxSlugBase(this.#options.base, grant, issued.pass, slug)}${HYPERFRAMES_ENTRY}` }
+    return {
+      ...issued,
+      engine: project.engine,
+      path: `${sandboxSlugBase(this.#options.base, grant, issued.pass, slug)}${HYPERFRAMES_ENTRY}`,
+    }
   }
 
   grant(header: string | undefined) {

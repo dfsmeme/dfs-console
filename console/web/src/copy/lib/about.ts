@@ -55,9 +55,11 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
         ? '检查更新：Claude（downloads.claude.ai）、Codex（releases.openai.com）和 npm 包（registry.npmjs.org）。桌面程序还从 github.com 上的 dfsmeme/dfs-console 发布页读取已签名的版本清单，自动更新时从同一页面下载安装包。'
         : '检查更新：Claude（downloads.claude.ai）、Codex（releases.openai.com）和 npm 包（registry.npmjs.org）。',
       REMOTION_ENGINE
-        ? '下载引擎：新建项目和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames、Remotion 和 GSAP。渲染所需的 Chrome Headless Shell 由 HyperFrames 从 Google 的 storage.googleapis.com 下载，或由 Remotion 从 remotion.media 下载。'
-        : '下载引擎：新建项目和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames 和 GSAP。HyperFrames 从 Google 的 storage.googleapis.com 下载渲染所需的 Chrome Headless Shell。',
+        ? '下载引擎：已有的 HyperFrames、Remotion 项目安装依赖和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames、Remotion 和 GSAP。渲染所需的 Chrome Headless Shell 由 HyperFrames 从 Google 的 storage.googleapis.com 下载，或由 Remotion 从 remotion.media 下载。'
+        : '下载引擎：已有的 HyperFrames 项目安装依赖和出片时，通过 npx 和 npm 从 registry.npmjs.org 下载 HyperFrames 和 GSAP。HyperFrames 从 Google 的 storage.googleapis.com 下载渲染所需的 Chrome Headless Shell。',
       '下载模型：首次转写时，从 GitHub 上的 sherpa-onnx 发布页（github.com/k2-fsa/sherpa-onnx）下载 SenseVoice-Small 和 silero VAD。',
+      '选题：启用信息源后，每天读取一次所启用的 RSS 或 Atom 地址，默认都不启用。实测时，本机的独立浏览器或桌面软件会访问所测的网页或服务。',
+      '生成缺的画面：在设置中选择视频平台并填写 API key 后，每次在分镜表上确认才向所选平台 fal 或 HeyGen 提交提示词、照片和录音，并查询、下载结果。默认不选平台。',
     ],
     noticePanel: NOTICE_COPY.zh.title,
     licensePanel: '许可',
@@ -124,9 +126,11 @@ export const ABOUT_COPY: Record<Language, AboutCopy> = {
         ? 'Update checks: Claude (downloads.claude.ai), Codex (releases.openai.com) and npm packages (registry.npmjs.org). The desktop app also reads the signed update manifest from the dfsmeme/dfs-console releases page on github.com and downloads automatic updates from the same page.'
         : 'Update checks: Claude (downloads.claude.ai), Codex (releases.openai.com) and npm packages (registry.npmjs.org).',
       REMOTION_ENGINE
-        ? 'Engine downloads: When creating projects and rendering videos, DFS Console uses npx and npm to download HyperFrames, Remotion and GSAP from registry.npmjs.org. For rendering, HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) and Remotion downloads it from remotion.media.'
-        : 'Engine downloads: When creating projects and rendering videos, DFS Console uses npx and npm to download HyperFrames and GSAP from registry.npmjs.org. HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) for rendering.',
+        ? 'Engine downloads: When installing dependencies or rendering in existing HyperFrames and Remotion projects, DFS Console uses npx and npm to download HyperFrames, Remotion and GSAP from registry.npmjs.org. For rendering, HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) and Remotion downloads it from remotion.media.'
+        : 'Engine downloads: When installing dependencies or rendering in existing HyperFrames projects, DFS Console uses npx and npm to download HyperFrames and GSAP from registry.npmjs.org. HyperFrames downloads Chrome Headless Shell from Google (storage.googleapis.com) for rendering.',
       'Model downloads: For the first transcription, DFS Console downloads SenseVoice-Small and silero VAD from the sherpa-onnx releases page on GitHub (github.com/k2-fsa/sherpa-onnx).',
+      'Topics: Once you enable a source, DFS Console reads its RSS or Atom address once a day. All sources are off by default. During tests, an isolated browser or desktop app on this computer connects to the page or service being tested.',
+      'Generated visuals: After you choose a video platform and enter its API key in Settings, each request is sent only when you approve it on the storyboard. DFS Console then sends the prompt, photo and recording to fal or HeyGen, whichever you chose, and checks for and downloads the result. No platform is selected by default.',
     ],
     noticePanel: NOTICE_COPY.en.title,
     licensePanel: 'License',

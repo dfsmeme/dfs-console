@@ -8,7 +8,6 @@ import { GeneralSettingsPanel } from './general-settings'
 vi.mock('@/components/theme-provider', () => ({ useTheme: () => ({ stored: null }) }))
 vi.mock('@/lib/notify', () => ({ useNotifyState: () => ({ support: { ok: true } }) }))
 vi.mock('@/lib/projects', () => ({ useCachedProjectList: () => null }))
-vi.mock('./provider-updates', () => ({ ProvidersOverviewRow: () => null }))
 
 afterEach(() => vi.unstubAllGlobals())
 

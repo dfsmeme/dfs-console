@@ -429,7 +429,7 @@ export function MaterialsTab({
       <nav
         aria-label={copy.folderOf(source.name)}
         className={cn(
-          'min-w-0 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100svh-4rem)] @min-[48rem]:overflow-y-auto',
+          'min-w-0 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100svh-7rem)] @min-[48rem]:overflow-y-auto',
           chosen && '@max-[48rem]:hidden',
         )}
         data-material-tree={files.length}

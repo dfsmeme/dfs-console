@@ -119,10 +119,6 @@ export function shotListIssues(list: Pick<ShotList, 'shots' | 'motions'>): ShotL
   return issues
 }
 
-export function shotNumber(at: number) {
-  return at + 1
-}
-
 export interface MotionSpan {
   from: number
   to: number
@@ -338,14 +334,6 @@ export function shotOfMarker(name: string): string | null {
   if (!name.startsWith(SHOT_MARKER_PREFIX)) return null
   const id = name.slice(SHOT_MARKER_PREFIX.length)
   return StoryboardId.safeParse(id).success ? id : null
-}
-
-export function motionMarkerName(motionId: string) {
-  return `${MOTION_MARKER_PREFIX}${motionId}`
-}
-
-export function motionEndMarkerName(motionId: string) {
-  return `${MOTION_MARKER_PREFIX}${motionId}${MOTION_END_SUFFIX}`
 }
 
 export function motionOfMarker(name: string): { id: string; end: boolean } | null {

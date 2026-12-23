@@ -358,7 +358,7 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     project = REMOTION
     expect(await noChrome.start(request('demo_r1'), 'agent', remote)).toMatchObject({
       ok: false,
-      error: expect.stringContaining('只支持 HyperFrames'),
+      error: expect.stringContaining('Remotion 工程不支持远程出片'),
     })
     project = HYPERFRAMES
     const { manager } = makeManager('slow', remoteEnv('/opt/chrome'))
@@ -898,6 +898,16 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     write(source, original)
     manager.noteSourceChange()
     await until(() => manager.state().lastDone?.changed === false)
+    const motion = path.join(hyperframesDir, '.hyperframes', 'studio-motion.json')
+    write(path.join(hyperframesDir, '.hyperframes', 'video-state.json'), '{}')
+    await manager.recheck()
+    expect(manager.state().lastDone?.changed).toBe(false)
+    write(motion, '{}')
+    await manager.recheck()
+    expect(manager.state().lastDone?.changed).toBe(true)
+    rmSync(motion)
+    await manager.recheck()
+    expect(manager.state().lastDone?.changed).toBe(false)
     write(path.join(hyperframesDir, 'out', 'demo_r1.mp4'), 'replacement')
     manager.noteSourceChange()
     await until(() => manager.state().lastDone?.changed === true)

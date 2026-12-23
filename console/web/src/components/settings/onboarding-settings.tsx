@@ -1,5 +1,4 @@
 import { ErrorText } from '@dfs/ui/components/error-text'
-import { Button } from '@dfs/ui/components/ui/button'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { RotateCw } from 'lucide-react'
 import { OnboardingItemRow, ProjectsDirRow } from '@/components/onboarding-checks'
@@ -8,6 +7,7 @@ import { useCachedProjectList } from '@/lib/projects'
 import { onboardingSettingsCopy } from '../../copy/components/settings/onboarding-settings'
 import { useCopy } from '../../lib/language'
 import { SettingsSection } from './settings-layout'
+import { SoftButton } from './soft-button'
 
 export function OnboardingSettingsPanel() {
   const copy = useCopy(onboardingSettingsCopy)
@@ -25,10 +25,10 @@ export function OnboardingSettingsPanel() {
       <SettingsSection
         title={copy.programs}
         headerAction={
-          <Button variant="outline" size="sm" onClick={recheck} disabled={checking} data-onboarding-recheck>
-            {checking ? <Spinner aria-hidden="true" /> : <RotateCw aria-hidden="true" />}
+          <SoftButton variant="outline" size="sm" onClick={recheck} busy={checking} data-onboarding-recheck>
+            {checking ? null : <RotateCw aria-hidden="true" />}
             {copy.recheck}
-          </Button>
+          </SoftButton>
         }
       >
         {error ? (

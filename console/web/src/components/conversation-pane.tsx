@@ -3,7 +3,6 @@ import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
 import { ChatConversation } from '@dfs/ui/components/ui/chat/chat-conversation'
 import { ChatStatusBar } from '@dfs/ui/components/ui/chat/chat-states'
-import { ChatTypingIndicator } from '@dfs/ui/components/ui/chat/chat-typing-indicator'
 import { useChatScroll } from '@dfs/ui/components/ui/chat/hooks/use-chat-scroll'
 import { Input } from '@dfs/ui/components/ui/input'
 import { useSidebar } from '@dfs/ui/components/ui/sidebar'
@@ -27,7 +26,7 @@ import { TimelineScrollContext } from '@/components/chat/long-message'
 import { MiniChat } from '@/components/chat/mini-chat'
 import { QuestionScope } from '@/components/chat/question-card'
 import { SubtaskContext } from '@/components/chat/subtask-card'
-import { ThreadTimeline } from '@/components/chat/thread-timeline'
+import { ThreadTimeline, WorkingStatus } from '@/components/chat/thread-timeline'
 import { useApprovalScroll } from '@/components/chat/use-approval-scroll'
 import type { FileTarget } from '@/components/chat/use-file-receiver'
 import { WorktreeBranch } from '@/components/chat/worktree-branch'
@@ -662,7 +661,7 @@ export function ConversationPane({
       registerViewHandler(owner, 'delegate', async (params) => {
         const parentId = latest.current.threadId
         const { result, thread } = await delegateFromView({ parentId, projectId }, params)
-        if (!parentId) {
+        if (!parentId && thread.projectId === projectId) {
           latest.current.reloadProviders()
           await latest.current.reviews.settle(thread.id)
           latest.current.onSettled(thread)
@@ -749,8 +748,9 @@ export function ConversationPane({
   )
   const lead = useMemo(() => (miniActive ? lastReplyLead(view) : null), [miniActive, view])
   const fullView = useCallback(
-    (shownRows: readonly MiniRow[], index: number) => {
-      const key = miniAnchor(shownRows, index, (candidate) => entryPresent(root.current, candidate))
+    (shownRows: readonly MiniRow[], index: number | null) => {
+      const key =
+        index === null ? null : miniAnchor(shownRows, index, (candidate) => entryPresent(root.current, candidate))
       reveal.current = key
       atBottomRef.current = key === null
       setMiniOpen(false)
@@ -770,6 +770,13 @@ export function ConversationPane({
   }, [miniActive])
   const respondFromList = (approvalId: string, decision: ApprovalDecision, answers?: QuestionAnswer[]) =>
     void respond(approvalId, decision, '', answers)
+  const acting = useRef({ respond: respondFromList, send, stop })
+  acting.current = { respond: respondFromList, send, stop }
+  const [timelineActions] = useState(() => ({
+    respond: (...args: Parameters<typeof respondFromList>) => acting.current.respond(...args),
+    resume: () => void acting.current.send({ message: { text: continueText() }, handoffs: [] }, 'continue'),
+    stop: (retry: TurnEntry) => void acting.current.stop(retry),
+  }))
   const shownError =
     typeof error === 'string'
       ? error
@@ -905,18 +912,18 @@ export function ConversationPane({
                     continueTurn={running || !sendGrant ? null : continuableTurn(view)}
                     recoveryTurn={current?.recoveryTurnId}
                     running={running}
-                    onRespond={respondFromList}
+                    onRespond={timelineActions.respond}
                     onToggleTurn={expanded.toggle}
-                    onContinue={() => void send({ message: { text: continueText() }, handoffs: [] }, 'continue')}
-                    onStopRetry={stop}
+                    onContinue={timelineActions.resume}
+                    onStopRetry={timelineActions.stop}
                   />
                 </TimelineScrollContext.Provider>
-                <ChatTypingIndicator
-                  visible={running && pending.length === 0 && !waiting}
-                  label={copy.working}
-                  data-chat-working
-                  className="px-1 pt-1 pb-3"
-                />
+                {(running || view.runningTurn) && !waiting ? (
+                  <WorkingStatus
+                    startedAt={(view.runningTurn && view.turnTimes[view.runningTurn]?.startedAt) || null}
+                    waitingSince={info.waitingSince}
+                  />
+                ) : null}
               </>
             )}
           </ChatConversation>

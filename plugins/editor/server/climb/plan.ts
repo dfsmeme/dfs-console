@@ -1,14 +1,8 @@
-import { bothOf, CLIMB_FRAMES_LIMIT, type ClimbDimension, type ClimbScopeItem, copyOf } from '@dfs/contracts'
+import { CLIMB_FRAMES_LIMIT, type ClimbScopeItem, copyOf } from '@dfs/contracts'
 import type { EditorBoard } from '../../shared/panels.ts'
 import type { CheckedGroup } from '../checks/run.ts'
 import type { CheckKind } from '../checks/types.ts'
 import { climbPlanCopy } from '../copy/climb/plan.ts'
-
-export const CLIMB_DIMENSIONS: ClimbDimension[] = [
-  { id: 'ui', name: bothOf(climbPlanCopy, 'ui') },
-  { id: 'motion', name: bothOf(climbPlanCopy, 'motion') },
-  { id: 'alignment', name: bothOf(climbPlanCopy, 'alignment') },
-]
 
 export const DIMENSION_KINDS: Record<string, CheckKind[]> = {
   ui: ['brightness', 'layout'],

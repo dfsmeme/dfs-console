@@ -48,5 +48,6 @@ export function keepsFollowing(
   jumpTarget: number | null = null,
 ) {
   if (jumpTarget !== null) return box.scrollTop >= jumpTarget - 1 || distanceToEnd(box) < 1
-  return box.scrollTop >= previousTop && (following || distanceToEnd(box) < FOLLOW_SLACK)
+  if (distanceToEnd(box) < 1) return true
+  return following ? box.scrollTop >= previousTop : box.scrollTop > previousTop && distanceToEnd(box) < FOLLOW_SLACK
 }

@@ -5,6 +5,7 @@ import { newProjectId, type RemoteReadRequest, remoteRef } from '@dfs/contracts'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { type OfflineAction, offlineTotals } from '../shared/offline.ts'
 import { sha256Text } from './hash.ts'
+import { Library } from './library.ts'
 import type { AssetTools } from './mcp.ts'
 import { OfflineAssets } from './offline.ts'
 import type { OfflineDeps } from './offline-index.ts'
@@ -252,7 +253,7 @@ it('搜索子集不能代替已用或全部，核实过的自选项仍可用，�
   online = false
   expect(await list(R)).toMatchObject({ incomplete: false, usedIncomplete: false })
   online = true
-  origin = new Originals(source.db, source.library, source.gate)
+  origin = new Originals(source.db, new Library(source.db), source.gate)
   await deps.remote.list({ machine: null, query: movie.name, kind: null, catalog: true })
   online = false
   expect(await list(R)).toMatchObject({ incomplete: true, usedIncomplete: true })

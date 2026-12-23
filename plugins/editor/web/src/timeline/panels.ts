@@ -263,8 +263,6 @@ export function segmentIndexAt(segments: readonly { from: number; to: number }[]
   return segments.findIndex((segment) => frame >= segment.from && frame < segment.to)
 }
 
-export const panelIndexAt = segmentIndexAt
-
 export function findSegment(rows: readonly RulerRow[], key: string | null) {
   if (key === null) return null
   for (const row of rows) for (const segment of row.segments) if (segment.key === key) return segment

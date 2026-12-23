@@ -129,6 +129,23 @@ interface RelayAnswer {
 }
 
 const POLL_MS = 4000
+const DESKTOP_READ_MS = 10_000
+const DESKTOP_START_MS = 45_000
+
+async function desktopPreparation<T>(work: Promise<T>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(copyOf(uploadCenterCopy).preparationTimeout)), ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 let heldCount = 0
 
 export interface UploadCenterOptions {
@@ -322,6 +339,7 @@ export class UploadCenter {
   #moving = false
   #error: string | null = null
   #active: Entry | null = null
+  #runId = 0
   #snapshot: UploadSnapshot
   #started = false
   #socket: Closable | null = null
@@ -334,6 +352,8 @@ export class UploadCenter {
   #canCancelBatchItem: boolean | null = null
   readonly #desktopAdds = new Set<DesktopHandoff>()
   readonly #desktopChecks = new Set<string>()
+  readonly #pendingDetails = new Map<string, Promise<void> | null>()
+  #canUploadSelections = false
   #desktopRevision = 0
   #desktopItems: DesktopUploadItem[] = []
   #desktopReady: Promise<void> | null = null
@@ -389,7 +409,7 @@ export class UploadCenter {
 
   async #readDesktop(desktop: DfsUploadsApi) {
     const revision = ++this.#desktopRevision
-    const state = await desktop.state().catch(() => null)
+    const state = await desktopPreparation(desktop.state(), DESKTOP_READ_MS).catch(() => null)
     if (revision !== this.#desktopRevision) return
     if (state) this.#setDesktop(state)
     else if (this.#desktopChecks.size) {
@@ -398,10 +418,11 @@ export class UploadCenter {
     }
   }
 
-  #setDesktop({ items, canCancelBatchItem }: DesktopUploadState) {
+  #setDesktop({ items, canCancelBatchItem, canUploadSelections }: DesktopUploadState) {
     this.#desktopRevision++
     this.#desktopChecks.clear()
     this.#canCancelBatchItem = canCancelBatchItem === true
+    this.#canUploadSelections = canUploadSelections === true
     const before = new Set(this.#desktopItems.map((item) => item.id))
     this.#desktopItems = items
     const now = new Set(items.map((item) => item.id))
@@ -628,7 +649,7 @@ export class UploadCenter {
       }
     }
     for (const item of this.#desktopItems) {
-      if (local[item.id]) continue
+      if (local[item.id] || this.#moved.get(item.batchId)?.has(item.id)) continue
       const { offset: _, problem, ...rest } = item
       addLocal({ ...rest, error: problemText(problem) ?? item.error, pageOnly: false })
     }
@@ -683,6 +704,7 @@ export class UploadCenter {
     try {
       res = await fetch(this.#url(path, generation), {
         cache: 'no-store',
+        signal: this.#desktop && !init?.method ? AbortSignal.timeout(DESKTOP_READ_MS) : undefined,
         credentials: 'same-origin',
         ...init,
         headers: {
@@ -806,9 +828,10 @@ export class UploadCenter {
   }
 
   async refresh() {
-    if (this.#remote) this.#listRevision++
+    if (this.#remote || this.#desktop) this.#listRevision++
     const revision = this.#listRevision
-    await Promise.all([this.#listenDesktop(), this.#loadHandles()])
+    void this.#listenDesktop()
+    await this.#loadHandles()
     try {
       const body = await this.#json<UploadBatchesResponse>(ASSET_API.uploadBatches)
       if (revision !== this.#listRevision) return
@@ -820,13 +843,14 @@ export class UploadCenter {
       this.#batches = new Map(body.batches.map((batch) => [batch.id, batch]))
       for (const id of this.#moved.keys()) if (!this.#batches.has(id)) this.#moved.delete(id)
       this.#pruneHandles()
-      for (const id of Object.keys(this.#items)) {
+      for (const id of new Set([...Object.keys(this.#items), ...this.#pendingDetails.keys()])) {
+        this.#pendingDetails.delete(id)
         if (this.#batches.has(id)) void this.loadItems(id)
         else delete this.#items[id]
       }
       this.#loaded = true
       this.#error = null
-      if (!Object.keys(this.#items).length) this.#reloads = 0
+      if (!Object.keys(this.#items).length && !this.#pendingDetails.size) this.#reloads = 0
     } catch (error) {
       if (revision !== this.#listRevision) return
       this.#error = (error as Error).message
@@ -836,7 +860,7 @@ export class UploadCenter {
   }
 
   #reloadLater() {
-    if (this.#reload || !this.#wantsSocket()) return
+    if (this.#reload || (!this.#pendingDetails.size && !this.#wantsSocket())) return
     this.#reloads += 1
     this.#reload = setTimeout(() => {
       this.#reload = null
@@ -844,19 +868,49 @@ export class UploadCenter {
     }, backoffMs(this.#reloads))
   }
 
-  async loadItems(batchId: string) {
+  loadItems(batchId: string): Promise<void> {
+    if (!this.#desktop) return this.#readItems(batchId)
+    const pending = this.#pendingDetails.get(batchId)
+    if (pending) return pending
+    const read = this.#readItems(batchId, (): boolean => this.#pendingDetails.get(batchId) === read)
+    this.#pendingDetails.set(batchId, read)
+    return read
+  }
+
+  async #readItems(batchId: string, current?: () => boolean) {
     const previous = this.#items[batchId]
     let all: UploadSession[]
     try {
       all = await this.#batchItems(batchId)
     } catch {
+      if (current && !current()) return
+      if (this.#desktop) this.#pendingDetails.set(batchId, null)
       this.#reloadLater()
       return
     }
-    if (previous !== this.#items[batchId] || ((this.#desktop || this.#remote) && !this.#batches.has(batchId))) return
+    if (current && !current()) return
+    this.#pendingDetails.delete(batchId)
+    if ((this.#desktop || this.#remote) && !this.#batches.has(batchId)) return
+    if (previous !== this.#items[batchId]) {
+      if (this.#desktop && this.#missingDetails(batchId)) {
+        this.#pendingDetails.set(batchId, null)
+        this.#reloadLater()
+      }
+      return
+    }
     this.#reloads = 0
     this.#items[batchId] = all
     this.#emit()
+  }
+
+  #missingDetails(batchId: string) {
+    const batch = this.#batches.get(batchId)
+    const items = this.#items[batchId]
+    return (
+      !items ||
+      items.length !== batch?.counts.total ||
+      (batch.state === 'done' && items.some((item) => isWaiting(item) || item.state === 'finishing'))
+    )
   }
 
   #isThreadSelection(batchId: string) {
@@ -868,6 +922,7 @@ export class UploadCenter {
   forgetItems(batchId: string) {
     if (this.#isThreadSelection(batchId)) return
     for (const item of this.#items[batchId] ?? []) this.#setClosing(batchId, item.id, item)
+    this.#pendingDetails.delete(batchId)
     delete this.#items[batchId]
     this.#emit()
   }
@@ -881,9 +936,20 @@ export class UploadCenter {
       return
     }
     if (event.type === 'uploads-changed') {
-      if (event.batch) this.#batches.set(event.batchId, event.batch)
-      else {
+      if (event.batch) {
+        this.#batches.set(event.batchId, event.batch)
+        if (
+          this.#desktop &&
+          event.batch.state === 'done' &&
+          this.#isThreadSelection(event.batchId) &&
+          this.#missingDetails(event.batchId)
+        ) {
+          this.#pendingDetails.delete(event.batchId)
+          void this.loadItems(event.batchId)
+        }
+      } else {
         this.#batches.delete(event.batchId)
+        this.#pendingDetails.delete(event.batchId)
         this.#moved.delete(event.batchId)
         delete this.#items[event.batchId]
         for (const entry of this.#entries.values()) if (entry.local.batchId === event.batchId) this.#drop(entry)
@@ -1272,16 +1338,16 @@ export class UploadCenter {
   async #submitDesktop(desktop: DfsUploadsApi, files: readonly PickedFile[], target: UploadTarget) {
     const destination = uploadBatchTarget(target)
     try {
-      await this.#ensure()
+      await desktopPreparation(this.#ensure(), DESKTOP_START_MS)
+      if (destination.kind === 'thread-selection' && !this.#canUploadSelections) {
+        const state = await desktopPreparation(desktop.state(), DESKTOP_READ_MS)
+        if (!this.#canUploadSelections && state.canUploadSelections !== true)
+          throw new Error(copyOf(uploadCenterCopy).desktopSelectionUnsupported)
+      }
     } catch (error) {
       if (destination.kind === 'thread-selection') throw new UploadBatchNotCreated((error as Error).message)
       throw error
     }
-    if (
-      destination.kind === 'thread-selection' &&
-      (await desktop.state().catch(() => null))?.canUploadSelections !== true
-    )
-      throw new UploadBatchNotCreated(copyOf(uploadCenterCopy).desktopSelectionUnsupported)
     const add = desktopHandoff(files, target, this.#batches.keys())
     if (this.#loaded) this.#desktopAdds.add(add)
     let reply: DesktopUploadReply
@@ -1295,16 +1361,24 @@ export class UploadCenter {
       if (!reply.ok) throw new Error(reply.error)
       add.batchId = reply.batchId
       for (const pending of this.#desktopAdds) pending.known.add(reply.batchId)
-      if (reply.pageIndexes.length) {
-        const sessions = await this.#batchItems(reply.batchId)
-        const byId = new Map(sessions.map((session) => [session.id, session]))
-        const priority = uploadPriority(target)
-        for (const index of reply.pageIndexes) {
-          const id = reply.itemIds[index]
-          const session = id ? byId.get(id) : undefined
-          const picked = files[index]
-          if (session && picked) this.#hold(session, picked.file, priority)
-        }
+      const { batchId } = reply
+      if (destination.kind === 'thread-selection' && !this.#pendingDetails.has(batchId))
+        this.#pendingDetails.set(batchId, null)
+      for (const id of reply.itemIds) {
+        const previous = id && this.#entries.get(id)
+        if (!previous || previous.local.batchId === batchId) continue
+        this.#markMoved(previous.local.batchId, previous.local.id)
+        this.#drop(previous)
+      }
+      for (const index of reply.pageIndexes) {
+        const id = reply.itemIds[index]
+        const file = files[index]?.file
+        if (id && file)
+          this.#hold(
+            { id, batchId, name: file.name, size: file.size, state: 'queued', offset: 0 },
+            file,
+            uploadPriority(target),
+          )
       }
       if (
         this.#desktopReady &&
@@ -1318,8 +1392,9 @@ export class UploadCenter {
       this.#desktopAdds.delete(add)
       if (this.#snapshot.batches.some((batch) => batch.handingOff)) this.#emit()
     }
-    await this.refresh()
     this.#pump()
+    if (destination.kind === 'thread-selection') void this.refresh()
+    else await this.refresh()
     return { batchId: reply.batchId, itemIds: reply.itemIds }
   }
 
@@ -1386,7 +1461,12 @@ export class UploadCenter {
     }
   }
 
-  #hold(session: UploadSession, file: File, priority: number, generation?: number) {
+  #hold(
+    session: Pick<UploadSession, 'id' | 'batchId' | 'name' | 'size' | 'state' | 'offset'>,
+    file: File,
+    priority: number,
+    generation?: number,
+  ) {
     if (session.state === 'done' || session.state === 'failed' || this.#entries.has(session.id)) return
     this.#entries.set(session.id, {
       generation,
@@ -1476,15 +1556,23 @@ export class UploadCenter {
   }
 
   async #cancelDesktopItem(desktop: DfsUploadsApi, ref: Extract<UploadCancelRef, { itemId: string }>) {
-    if (this.#canCancelBatchItem === null) await this.#listenDesktop()
+    if (this.#canCancelBatchItem === null) {
+      if (this.#desktopReady) await this.#readDesktop(desktop)
+      else await this.#listenDesktop()
+    }
     const copy = copyOf(uploadCenterCopy)
     if (this.#canCancelBatchItem === null) return this.#warnCancel(copy.cancelUnconfirmed)
     if (!this.#canCancelBatchItem) return this.#warnCancel(copy.cancelUnsupported)
     const { batchId, itemId } = ref
     const entry = this.#entries.get(itemId)
-    const sending = entry?.local.batchId === batchId && (entry.local.phase === 'pending' || entry === this.#active)
-    if (sending) this.#stop(entry, 'waiting')
+    const sending = entry?.local.batchId === batchId && entry.local.phase !== 'failed'
+    if (sending) {
+      this.#cancelling.add(ref)
+      this.#stop(entry, 'waiting')
+      this.#pump()
+    }
     const result = await desktop.act('cancel', ref).catch(() => undefined)
+    this.#cancelling.delete(ref)
     const absent = result === 'cancelled' || result === 'not-in-batch'
     if (entry && entry.local.batchId === batchId && this.#entries.get(itemId) === entry) {
       if (absent) this.#drop(entry)
@@ -1495,7 +1583,10 @@ export class UploadCenter {
       this.#desktopRevision++
       if (this.#desktopChecks.size) void this.#readDesktop(desktop)
       this.#desktopItems = this.#desktopItems.filter((item) => item.batchId !== batchId || item.id !== itemId)
-      if (absent) this.#removeItem(batchId, itemId)
+      if (absent) {
+        this.#markMoved(batchId, itemId)
+        this.#removeItem(batchId, itemId)
+      }
       this.#listRevision++
       this.#emit()
       void this.refresh()
@@ -1605,6 +1696,14 @@ export class UploadCenter {
     for (const entry of this.#entries.values()) {
       if (entry.priority >= before || entry.local.phase !== 'pending' || entry.leasedUntil > now) continue
       if (entry.state === 'paused' || entry.state === 'done' || entry.state === 'failed') continue
+      if (
+        this.#desktop &&
+        this.#cancelling.size &&
+        [...this.#cancelling].some(
+          ({ itemId, batchId }) => itemId === entry.local.id && batchId === entry.local.batchId,
+        )
+      )
+        continue
       next = entry
       before = entry.priority
     }
@@ -1616,7 +1715,9 @@ export class UploadCenter {
     const next = this.#nextEntry()
     if (!next) return
     this.#active = next
-    void this.#run(next).finally(() => {
+    const runId = ++this.#runId
+    void this.#run(next, runId).finally(() => {
+      if (this.#runId !== runId) return
       if (this.#active === next) this.#active = null
       this.#emit()
       this.#pump()
@@ -1647,14 +1748,28 @@ export class UploadCenter {
       xhr.setRequestHeader(UPLOAD_SENDER_HEADER, this.#sender)
       xhr.responseType = 'json'
       const started = performance.now()
+      let idle: ReturnType<typeof setTimeout> | undefined
+      const watch = () => {
+        if (!this.#desktop) return
+        clearTimeout(idle)
+        idle = setTimeout(() => {
+          if (entry.xhr !== xhr) return
+          reject(new NetworkError(this.#offlineText()))
+          entry.xhr = null
+          xhr.abort()
+        }, UPLOAD_LEASE_MS)
+      }
       xhr.upload.onprogress = (event) => {
         if (entry.xhr !== xhr) return
+        if (offset + event.loaded > entry.local.sent) watch()
         entry.local.sent = offset + event.loaded
         const seconds = (performance.now() - started) / 1000
         if (seconds > 0.5) entry.local.speed = event.loaded / seconds
         this.#emit()
       }
       xhr.onload = () => {
+        clearTimeout(idle)
+        if (entry.xhr !== xhr) return
         entry.xhr = null
         try {
           if (xhr.status === 200) this.#relayed(xhr.response)
@@ -1676,12 +1791,18 @@ export class UploadCenter {
         resolve({ kind: 'response', body: xhr.response as UploadPatchResponse })
       }
       xhr.onerror = () => {
+        clearTimeout(idle)
+        if (entry.xhr !== xhr) return
         entry.xhr = null
         this.#onNetworkError()
         reject(new NetworkError(copyOf(uploadCenterCopy).offline))
       }
-      xhr.onabort = () => resolve({ kind: 'aborted' })
+      xhr.onabort = () => {
+        clearTimeout(idle)
+        resolve({ kind: 'aborted' })
+      }
       xhr.send(blob)
+      watch()
     })
   }
 
@@ -1744,17 +1865,22 @@ export class UploadCenter {
     return false
   }
 
-  async #run(entry: Entry) {
+  async #run(entry: Entry, runId: number) {
     const { local } = entry
     local.phase = 'sending'
     local.error = null
     this.#emit()
     try {
-      if (entry.attempts > 0) {
+      if (this.#desktop || entry.attempts > 0) {
         const session = await this.#current(entry)
-        if (this.#active !== entry) return
+        if (this.#active !== entry || runId !== this.#runId) return
         if (!session) return this.#drop(entry)
-        entry.offset = session.offset
+        if (this.#desktop) {
+          if (session.id !== local.id || session.batchId !== local.batchId) return this.#drop(entry)
+          if (this.#settled(entry, session)) return
+          if (session.state === 'paused') return this.#applyItem(session)
+          if (session.state === 'finishing') return this.#later(entry, 'waiting', POLL_MS, null)
+        } else entry.offset = session.offset
       }
       if (!entry.hashed) {
         const done = await this.#hashAndAsk(entry)
@@ -1826,8 +1952,12 @@ export class UploadCenter {
         throw new Error(body.error)
       }
     } catch (error) {
-      if (this.#active !== entry) return
-      if (error instanceof NetworkError || error instanceof TypeError) {
+      if (this.#active !== entry || runId !== this.#runId) return
+      if (
+        error instanceof NetworkError ||
+        error instanceof TypeError ||
+        (this.#desktop && error instanceof DOMException && error.name === 'TimeoutError')
+      ) {
         entry.attempts += 1
         return this.#later(entry, 'retrying', backoffMs(entry.attempts), this.#offlineText())
       }

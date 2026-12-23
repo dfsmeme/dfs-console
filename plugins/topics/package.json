@@ -1,0 +1,38 @@
+{
+  "name": "@dfs/topics",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch server/main.ts",
+    "lint": "biome check . && node ../../scripts/check-comments.ts . && node ../../scripts/check-copy.ts . && node ../../scripts/check-agent-text.ts .",
+    "typecheck": "tsc -b",
+    "build": "tsc -b && vite build --base ./",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@dfs/contracts": "workspace:*",
+    "@dfs/plugin-server": "workspace:*",
+    "@dfs/ui": "workspace:*",
+    "@hono/node-server": "^2.1.6",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.1.2",
+    "hono": "^4.13.16",
+    "lucide-react": "^1.70.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "vite": "^8.3.6",
+    "ws": "^8.23.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

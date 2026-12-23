@@ -10,6 +10,9 @@ function appWith(manager: Partial<RendersApi['manager']>) {
     renders: () => ({
       manager: {
         load: async () => {},
+        recheck: async () => {
+          calls.push('recheck')
+        },
         state: () => ({ settings: { resolution: null, fps: null, quality: 'high', loudness: null } }) as never,
         start: async (request, by, options) => {
           calls.push(options ? [request, by, options] : [request, by])
@@ -68,6 +71,12 @@ describe('render routes', () => {
       body: JSON.stringify({ engine: 'remotion', dir: 'r', composition: 'Main', name: 'x', settings: { fps: 7 } }),
     })
     expect(((await wrong.json()) as { error: string }).error).toContain('帧率')
+  })
+
+  it('rechecks the source whenever the state is read', async () => {
+    const { app, calls } = appWith({})
+    expect((await app.request('/api/renders')).status).toBe(200)
+    expect(calls).toEqual(['recheck'])
   })
 
   it('serves the full log and stores again on request', async () => {

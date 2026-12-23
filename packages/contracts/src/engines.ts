@@ -1,9 +1,13 @@
 import { CONTRACTS_COPY } from './copy.ts'
 import { copyOf, formatList, type Language, textLanguage } from './i18n.ts'
-export const ENGINES = ['remotion', 'hyperframes'] as const
+import { declaresWebVideo, WEB_ENTRY } from './web-video.ts'
+
+export const ENGINES = ['web', 'remotion', 'hyperframes'] as const
 export type Engine = (typeof ENGINES)[number]
 
-export const ENGINE_NAMES: Record<Engine, string> = { remotion: 'Remotion', hyperframes: 'HyperFrames' }
+export const NEW_PROJECT_ENGINE = 'web' satisfies Engine
+
+export const ENGINE_NAMES: Record<Engine, string> = { web: 'Web', remotion: 'Remotion', hyperframes: 'HyperFrames' }
 
 export const REMOTION_VERSION = '4.0.537'
 
@@ -142,6 +146,7 @@ function dependsOnRemotion(pkg: unknown) {
 
 export function engineLookOf(read: (file: string) => string | null): Engine | null {
   if (read(HYPERFRAMES_CONFIG) !== null && read(HYPERFRAMES_ENTRY) !== null) return 'hyperframes'
+  if (declaresWebVideo(read(WEB_ENTRY) ?? '')) return 'web'
   const pkg = read(REMOTION_PACKAGE)
   const parsed = pkg === null ? null : parseJson(pkg)
   return parsed && dependsOnRemotion(parsed.value) ? 'remotion' : null
@@ -150,9 +155,4 @@ export function engineLookOf(read: (file: string) => string | null): Engine | nu
 export interface EngineCandidate {
   dir: string
   looks: Engine | null
-}
-
-export interface ProjectEngineState {
-  engine: ProjectEngine
-  candidates: EngineCandidate[]
 }

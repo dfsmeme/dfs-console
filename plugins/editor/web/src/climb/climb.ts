@@ -4,16 +4,14 @@ import {
   type ClimbSeverity,
   climbRoundName,
   copyOf,
-  EDITOR_PLUGIN_ID,
   type HostClimb,
   type HostClimbFrame,
   type HostClimbIssue,
   type HostClimbRound,
   type ViewComposeRequest,
-  type ViewOpenRequest,
 } from '@dfs/contracts'
 import type { Tone } from '@/components/tone'
-import { CLIMB_A_PARAM, CLIMB_B_PARAM, CLIMB_PARAM, CLIMB_PATH, CLIMB_WINDOW } from '../../../shared/climb'
+import { CLIMB_A_PARAM, CLIMB_B_PARAM, CLIMB_PARAM, CLIMB_PATH } from '../../../shared/climb'
 import { climbAgentText } from '../agent-text/climb/climb'
 import { climbCopy } from '../copy/climb/climb'
 
@@ -44,10 +42,6 @@ export function climbParamsOf(params: Readonly<Record<string, string>>): ClimbPa
     a: roundParam(params[CLIMB_A_PARAM]),
     b: roundParam(params[CLIMB_B_PARAM]),
   }
-}
-
-export function climbOpenRequest(climbId: string): ViewOpenRequest['params'] {
-  return { plugin: EDITOR_PLUGIN_ID, window: CLIMB_WINDOW, params: { [CLIMB_PARAM]: climbId } }
 }
 
 export function viewable(climb: HostClimb) {

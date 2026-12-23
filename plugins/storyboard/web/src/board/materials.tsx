@@ -10,7 +10,9 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { Link2, Play, Plus, TriangleAlert, Unlink, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import type { PanelView, RefState } from '../../../shared/api'
+import { fillCopy } from '../copy/board/fill'
 import { materialsCopy } from '../copy/board/materials'
+import { FillSelect } from './fill'
 import { Picture } from './material-thumb'
 import { playMaterial } from './play-material'
 import { playLabel, playRequest } from './play-request'
@@ -18,9 +20,9 @@ import type { BoardWrite } from './use-board'
 
 type Material = PanelView['materials'][number]
 
-const bare = ({ id, what, ref, segment, doubt }: Material) => ({ id, what, ref, segment, doubt })
+const bare = ({ id, what, ref, segment, doubt, make }: Material) => ({ id, what, ref, segment, doubt, make })
 
-const relinked = (ref: Material['ref']) => ({ ref, segment: null, doubt: '' })
+const relinked = (ref: Material['ref']) => ({ ref, segment: null, doubt: '', make: undefined })
 
 function RefLine({ state }: { state: RefState }) {
   return (
@@ -81,6 +83,7 @@ export function Materials({
   wrap?: (add: ReactNode, body: ReactNode) => ReactNode
 }) {
   const copy = useCopy(materialsCopy)
+  const fill = useCopy(fillCopy)
 
   const [picking, setPicking] = useState(choose)
   const [what, setWhat] = useState('')
@@ -166,13 +169,20 @@ export function Materials({
               </Hint>
             </div>
             <div className="flex items-center gap-1">
-              <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 {material.state ? (
                   <RefLine state={material.state} />
                 ) : (
-                  <Badge variant="warning" size="sm">
-                    {copy.notYet}
-                  </Badge>
+                  <>
+                    <Badge variant="warning" size="sm">
+                      {copy.notYet}
+                    </Badge>
+                    <FillSelect
+                      make={material.make}
+                      disabled={disabled}
+                      onChange={(make) => change(material.id, { make }, fill.change)}
+                    />
+                  </>
                 )}
               </span>
               {material.ref && material.what ? (

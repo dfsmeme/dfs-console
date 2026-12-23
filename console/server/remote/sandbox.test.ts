@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as codexRpc from '../agents/codex-rpc.ts'
 import { defaultSessionConfig } from '../agents/session-config.ts'
 import { tempDir, writeText } from '../testing.ts'
 import {
@@ -15,6 +16,8 @@ import {
 import { MockModel } from './mock-model.ts'
 import { checkSandbox, probeIsolated, probeSandbox, sandboxLaunch, sandboxStamp } from './sandbox.ts'
 import { BWRAP, linuxLaunch, macLaunch, threadFilter } from './sandbox-platform.ts'
+
+vi.mock('../agents/codex-rpc.ts', { spy: true })
 
 const bwrapOk = process.platform === 'linux' && spawnSync('bwrap', ['--version']).status === 0
 const codexPath = defaultSessionConfig('codex', process.env).executable
@@ -301,6 +304,15 @@ describe('远程会话的沙箱（0206）', () => {
   it.skipIf(process.env.DFS_TEST_REMOTE_SANDBOX !== '1' && (!bwrapOk || !codexPath))(
     '本机的 Codex 通过假模型自检：命令、补丁、看图、恢复、派生都碰不到工程目录',
     async () => {
+      const running: number[] = []
+      let live = 0
+      const { spawnAppServer } = await vi.importActual<typeof codexRpc>('../agents/codex-rpc.ts')
+      vi.mocked(codexRpc.spawnAppServer).mockImplementation((...args) => {
+        running.push(live++)
+        const proc = spawnAppServer(...args)
+        void codexRpc.processReleased(proc).then(() => live--)
+        return proc
+      })
       const result = await runCodexSelfCheck({
         config: { ...defaultSessionConfig('codex', process.env), executable: codexPath },
         dir: join(data.dir, 'selfcheck'),
@@ -309,6 +321,7 @@ describe('远程会话的沙箱（0206）', () => {
       expect(result.failures).toEqual([])
       expect(result.ok).toBe(true)
       expect(result.probes).toEqual(CHECK_PHASES)
+      expect(running).toEqual(CHECK_PHASES.slice(1).map(() => 0))
     },
     120_000,
   )

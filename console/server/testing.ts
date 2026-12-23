@@ -24,6 +24,7 @@ import { Checkpoints } from './checkpoints/checkpoints.ts'
 import { Connections } from './connections.ts'
 import { defineConsoleSettings, wireConsoleSettings } from './console-settings.ts'
 import { type Database, openDataDir } from './db.ts'
+import { EmbedCodes } from './embed.ts'
 import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
@@ -136,6 +137,7 @@ export interface TestConsole {
   restartServer: () => Promise<{ origin: string; close: () => Promise<void> }>
   origin: string
   db: Database
+  embedCodes: EmbedCodes
   root: string
   projects: Projects
   host: PluginHost
@@ -194,7 +196,6 @@ export async function startTestConsole(
   const newProjectsDir = () => settings.get<string>(CONSOLE_SETTINGS.newProjectsDir)
   const projects = new Projects(db, { home })
   const creator = new ProjectCreator({
-    db,
     projects,
     newProjectsDir,
     env: options.creatorEnv,
@@ -217,6 +218,7 @@ export async function startTestConsole(
     latest: new LatestVersions({ fetch: async () => null }),
   })
   wireProviderSettings({ settings, changed: (provider) => registry.changed(provider) })
+  const embedCodes = new EmbedCodes()
   const connections = new Connections()
   let origin = ''
   const host = new PluginHost({
@@ -314,6 +316,7 @@ export async function startTestConsole(
     createConsoleServer({
       db,
       app: createApp({
+        embedCodes,
         files: { projects, seen: fileSeen, hub: filesHub },
         items: projectItems,
         db,
@@ -390,6 +393,7 @@ export async function startTestConsole(
     creator,
     storage,
     dataDir: data.dir,
+    embedCodes,
     webUpgrades,
     restartServer: async () => {
       const again = createServer()

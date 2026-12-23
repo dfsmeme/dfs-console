@@ -10,6 +10,7 @@ import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useMediaQuery } from '@dfs/ui/lib/media-query'
 import { allPicked, type PickKeys, useMultiSelect } from '@dfs/ui/lib/multi-select'
+import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
 import { overlayOpen, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { readStored, writeStored } from '@dfs/ui/lib/stored'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
@@ -20,7 +21,6 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { NewEffectDialog } from '@/effects/new-dialog'
 import { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection } from '@/lib/api'
 import { closeInHost, embedded, type PageActionInput, useHostModal, usePageActions } from '@/lib/host'
-import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { CAN_REFER, PICKING, referInChat } from '@/lib/refer'
 import { type ListShow, type ListState, navigate, opensAsPage, updateList } from '@/lib/view-state'
 import { itemDetailCopy } from '../copy/library/item-detail'
@@ -36,7 +36,16 @@ import { CollectionMenu, ShelfItemMenu } from './item-menu'
 import { COLLECTION_MENU_ATTR, placeName, StyleLibraryNav } from './library-nav'
 import { PickBar } from './pick-bar'
 import { mainFirst, mainOf, markIn } from './project-marks'
-import { countsOf, SHELF_SORTS, type ShelfItem, type ShelfSort, sectionsIn, shelfOf } from './shelf'
+import {
+  countsOf,
+  revisionsOf,
+  SHELF_SORTS,
+  type ShelfDraft,
+  type ShelfItem,
+  type ShelfSort,
+  sectionsIn,
+  shelfOf,
+} from './shelf'
 import { ITEM_MENU_ATTR, ShelfCards } from './shelf-cards'
 import { ShelfVisual } from './shelf-visual'
 import { SearchBox, SortMenu } from './toolbar'
@@ -98,14 +107,7 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
     () => (shelf?.items ?? []).filter((item): item is StyleShelfItem => item.type === 'style'),
     [shelf],
   )
-  const curating = useMemo(
-    () =>
-      new Set([
-        ...(library?.styleDrafts ?? []).filter(({ kind }) => kind === 'package').map(({ id }) => id),
-        ...(library?.effects ?? []).filter(({ revising }) => revising).map(({ id }) => id),
-      ]),
-    [library],
-  )
+  const curating = useMemo(() => (library ? revisionsOf(library) : new Map<string, ShelfDraft>()), [library])
 
   const first = wide && !asideClosed && !multi.active ? (listed[0]?.id ?? null) : null
   const shownId = state.item ?? first
@@ -138,13 +140,24 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
     if (viewport) viewport.scrollTop = 0
   }, [placeKey])
 
+  const cardAt = useRef((id: string) =>
+    areaRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`),
+  ).current
+  const refocus = useRef<readonly string[]>([])
+  useEffect(() => {
+    if (!refocus.current.length || overlayOpen()) return
+    const next = refocus.current.map(cardAt).find(Boolean)
+    refocus.current = []
+    if (document.activeElement === document.body) next?.focus({ preventScroll: true })
+  })
+
   const wasHidden = useRef(hidden)
   useEffect(() => {
     const returned = wasHidden.current && !hidden
     wasHidden.current = hidden
     if (!returned || !shownId) return
-    areaRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(shownId)}"]`)?.focus({ preventScroll: true })
-  }, [hidden, shownId])
+    cardAt(shownId)?.focus({ preventScroll: true })
+  }, [hidden, shownId, cardAt])
 
   const organize = useOrganize<ShelfItem>({
     api: { assignCollections, createCollection, deleteCollection, favoriteItems, renameCollection },
@@ -421,11 +434,15 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
       actions={selectionActions}
     />
   )
-  const close = () => select(null)
+  const close = () => {
+    if (wide && shownId) refocus.current = [shownId]
+    select(null)
+  }
   const detailSide = (
     <>
       <ItemDetailHeader
         item={shown}
+        revising={shown ? (curating.get(shown.id) ?? null) : null}
         compact={!wide}
         onClose={close}
         onFavorite={organize.favorite}
@@ -439,7 +456,6 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
           revision={revision}
           uses={uses}
           onRetryUses={retryUses}
-          curating={shown !== null && curating.has(shown.id)}
           organize={
             PICKING
               ? null
@@ -545,6 +561,11 @@ export function StyleLibrary({ state, hidden, revision }: { state: ListState; hi
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         onDeleted={(ids) => {
+          const at = listed.findIndex(({ id }) => ids.includes(id))
+          const left = (item: ShelfItem) => !ids.includes(item.id)
+          refocus.current = [...listed.slice(at).filter(left), ...listed.slice(0, at).filter(left).reverse()]
+            .slice(0, 1)
+            .map(({ id }) => id)
           multi.drop(ids)
           if (state.item && ids.includes(state.item)) updateList({ item: null })
           refresh()

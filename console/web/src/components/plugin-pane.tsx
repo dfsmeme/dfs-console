@@ -101,7 +101,7 @@ function useViewLoad(frameRef: RefObject<HTMLIFrameElement | null>) {
       { once: true },
     )
   }, [frameRef])
-  return { ...report, watchReload }
+  return { ...report, documents, watchReload }
 }
 
 export interface ViewBarInfo {
@@ -178,14 +178,14 @@ function PluginView({
   onBroken?: (broken: boolean) => void
   onReload: () => void
   onPageActions?: (actions: PageActionItem[]) => void
-  onViewParams?: (params: ViewParams) => void
+  onViewParams?: (params: ViewParams | null) => void
   onLeave?: (method: string) => void
   onSharedBar?: (shared: boolean) => void
 }) {
   const { resolvedTheme } = useTheme()
   const { wide } = useShell()
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const { load, broken, watchReload } = useViewLoad(frameRef)
+  const { load, broken, documents, watchReload } = useViewLoad(frameRef)
   const painted = useRef(false)
   if (load === 'ready') painted.current = true
   const loadingRef = useRef(onLoading)
@@ -268,6 +268,10 @@ function PluginView({
 
   const viewParamsRef = useRef(onViewParams)
   viewParamsRef.current = onViewParams
+  useEffect(() => {
+    void documents
+    return () => viewParamsRef.current?.(null)
+  }, [documents])
   const leaveRef = useRef(onLeave)
   leaveRef.current = onLeave
 
@@ -276,7 +280,7 @@ function PluginView({
     citation.current = null
     loaded.current = true
     watchReload()
-    forgetRefDrags(owner)
+    forgetRefDrags(owner, source)
     setModal(false)
     pageActionsRef.current?.([])
     context.loaded()
@@ -329,7 +333,12 @@ function PluginView({
       const drag = viewRefDrag(event.data)
       if (drag) {
         if (drag.kind === 'started') {
-          noteRefDrag({ ref: drag.ref, owner, post: (message) => frame.postMessage(message, window.location.origin) })
+          noteRefDrag({
+            ref: drag.ref,
+            owner,
+            source,
+            post: (message) => frame.postMessage(message, window.location.origin),
+          })
         } else endRefDrag(drag.token)
         return
       }
@@ -351,7 +360,7 @@ function PluginView({
       citation.current?.clear()
       citation.current = null
       window.removeEventListener('message', onMessage)
-      forgetRefDrags(owner)
+      forgetRefDrags(owner, source)
     }
   }, [owner, source, registry])
 
@@ -404,7 +413,7 @@ export function PluginPane({
   bar?: ViewBarInfo | null
   onBroken?: (broken: boolean) => void
   onPageActions?: (actions: PageActionItem[]) => void
-  onViewParams?: (params: ViewParams) => void
+  onViewParams?: (params: ViewParams | null) => void
   onLeave?: (method: string) => void
   onSharedBar?: (shared: boolean) => void
 }) {

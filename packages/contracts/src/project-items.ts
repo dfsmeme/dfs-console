@@ -40,7 +40,7 @@ export const ItemKindCount = z.object({
   id: ItemKindId,
   total: z.number().int().nonnegative(),
   count: z.number().int().nonnegative(),
-  text: z.string().max(ITEM_NAME_LIMIT).optional(),
+  text: clipped(ITEM_NAME_LIMIT).optional(),
 })
 
 export type ItemKindCount = z.infer<typeof ItemKindCount>
@@ -116,11 +116,6 @@ export function isPlace(manifest: Pick<PluginManifest, 'id' | 'places'>, source:
 
 export function sourceKey(source: CitationSource) {
   return JSON.stringify([source.window, ...Object.entries(source.params).sort(([a], [b]) => (a < b ? -1 : 1))])
-}
-
-export function parseCitationSource(value: unknown): CitationSource | null {
-  const parsed = CitationSource.safeParse(value)
-  return parsed.success ? parsed.data : null
 }
 
 export interface ItemEntry {

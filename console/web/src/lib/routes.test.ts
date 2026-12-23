@@ -3,7 +3,6 @@ import {
   conversationPath,
   draftPath,
   filesPath,
-  isConversationRoute,
   pagePath,
   panelSearch,
   panelUrl,
@@ -25,9 +24,6 @@ describe('parseRoute', () => {
     expect(parseRoute('/t/thr_1')).toEqual({ kind: 'thread', threadId: 'thr_1' })
     expect(parseRoute('/t/thr_1/')).toEqual({ kind: 'thread', threadId: 'thr_1' })
     expect(parseRoute('/new/prj%3A1')).toEqual({ kind: 'draft', projectId: 'prj:1' })
-    expect(isConversationRoute(parseRoute('/t/thr_1'))).toBe(true)
-    expect(isConversationRoute(parseRoute('/new/prj_1'))).toBe(true)
-    expect(isConversationRoute(parseRoute('/g/assets'))).toBe(false)
   })
 
   it('进项目：带着会话就是这个会话，没带就等会话列表定', () => {

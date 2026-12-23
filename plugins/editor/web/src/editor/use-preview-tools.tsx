@@ -27,6 +27,7 @@ export function usePreviewTools(ready: boolean, original: boolean, onOriginal?: 
     actions.push({
       kind: 'toggle',
       id: 'original',
+      place: 'menu',
       rank: 6,
       icon: <ScanEye />,
       label: original ? copy.viewingSource : copy.viewSource,

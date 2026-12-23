@@ -34,6 +34,13 @@ describe('列表的数量', () => {
     expect(listCountText(list, { ...base, filterProject: 'prj_b' })).toBe('筛出 4 个，共 230 个')
   })
 
+  it('进了文件夹，一共是这个文件夹的', () => {
+    const inside = { ...base, source: 'src_a', folder: '工程/实拍' }
+    const folders = [{ source: 'src_a', path: '工程/实拍', root: '', count: 4 }]
+    expect(listCountText({ ...list, folders }, inside)).toBe('共 4 个')
+    expect(listCountText({ ...list, total: 1, folders }, { ...inside, query: 'C0001' })).toBe('筛出 1 个，共 4 个')
+  })
+
   it('在"这个项目"里筛时，一共是这个项目的', () => {
     expect(listCountText(list, { ...base, project: 'prj_a', scope: 'project', kind: 'audio' })).toBe(
       '筛出 4 个，共 12 个',

@@ -23,6 +23,7 @@ import { EMPTY_INFO } from './probe.ts'
 import { assetLink, SAVE_TO_LIBRARY } from './save-tool.ts'
 import { makeLibrary, videoRecord } from './testing.ts'
 import { TRANSCRIBE_ASSET } from './transcribe-tool.ts'
+import { CUT_VOICEOVER } from './voice-cut-tool.ts'
 
 const A = 'prj_01ARYZ6S41TSV4RRFFQ69G5FAV'
 const item: AssetItem = {
@@ -36,7 +37,6 @@ const item: AssetItem = {
   height: 2160,
   projectId: A as AssetItem['projectId'],
   uploadedAt: Date.UTC(2026, 10, 3),
-  hash: 'a'.repeat(64),
   ext: '.mov',
   folderPath: null,
   media: 'video',
@@ -111,6 +111,7 @@ function tools(calls: unknown[] = [], library: AssetItem[] = [item, photo, voice
       return found
         ? {
             ...found,
+            hash: 'a'.repeat(64),
             info: { ...EMPTY_INFO, fps: 30, videoCodec: 'prores' },
             sourcePath: '/x/r01.mov',
             projects: [],
@@ -172,12 +173,13 @@ function textOf(result: Awaited<ReturnType<typeof callTool>>) {
 }
 
 describe('给助手的工具', () => {
-  it('五个只读工具', () => {
+  it('五个只读工具，另有剪录音和存进素材库', () => {
     expect(toolsFor().map((tool) => [tool.name, tool.annotations?.readOnlyHint])).toEqual([
       [FIND_ASSETS, true],
       [GET_ASSET, true],
       [LOOK_AT_ASSET, true],
       [TRANSCRIBE_ASSET, true],
+      [CUT_VOICEOVER, false],
       ['get_asset_file', true],
       [SAVE_TO_LIBRARY, false],
     ])

@@ -338,11 +338,14 @@ function StageFrame({
   filled?: boolean
   children: ReactNode
 }) {
+  const ratio = aspect === 'content' ? null : (aspect ?? 16 / 9)
   return (
     <div
-      className={cn('relative w-full overflow-hidden bg-black', filled ? 'absolute inset-0' : 'rounded-xl')}
+      className={cn('relative mx-auto w-full overflow-hidden bg-black', filled ? 'absolute inset-0' : 'rounded-xl')}
       style={
-        filled || aspect === 'content' ? undefined : { aspectRatio: aspect ?? 16 / 9, maxHeight: STAGE_MAX_HEIGHT }
+        filled || ratio === null
+          ? undefined
+          : { aspectRatio: ratio, maxWidth: `calc(${STAGE_MAX_HEIGHT} * ${ratio.toFixed(4)})` }
       }
       data-testid="viewer-stage"
     >

@@ -58,6 +58,7 @@ vi.mock('../components/shell/thread-menu', () => ({ CurrentThreadMenu: () => nul
 vi.mock('../components/shell/project-menu', () => ({ ProjectMenu: () => null }))
 let stopRetry: () => Promise<void>
 vi.mock('../components/chat/thread-timeline', () => ({
+  WorkingStatus: () => 'working',
   ThreadTimeline: ({
     rows,
     onStopRetry,

@@ -1,6 +1,5 @@
-import type { Engine } from '@dfs/contracts'
 import type { CreationStep } from '../../../shared/api'
-import { creationStepLabel, creationSteps } from '../../../shared/new-project'
+import { CREATION_STEPS, creationStepLabel } from '../../../shared/new-project'
 
 export type StepState = 'done' | 'running' | 'failed' | 'waiting'
 
@@ -10,12 +9,11 @@ export interface StepRow {
   state: StepState
 }
 
-export function creationRows(engine: Engine, current: CreationStep | null, failed: boolean): StepRow[] {
-  const steps = creationSteps(engine)
-  const at = current ? steps.indexOf(current) : -1
-  return steps.map((step, index) => ({
+export function creationRows(current: CreationStep | null, failed: boolean): StepRow[] {
+  const at = current ? CREATION_STEPS.indexOf(current) : -1
+  return CREATION_STEPS.map((step, index) => ({
     step,
-    label: creationStepLabel(step, engine),
+    label: creationStepLabel(step),
     state: index < at ? 'done' : index === at ? (failed ? 'failed' : 'running') : 'waiting',
   }))
 }

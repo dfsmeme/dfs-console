@@ -6,7 +6,6 @@ import {
   keepUnsavedHere,
   onMaintenance,
   onStalePage,
-  pageApi,
   registerUnsaved,
   setPageApi,
   stampHeaders,
@@ -27,7 +26,6 @@ describe('page version', () => {
   it('keeps the first versions it was given and stamps them with a fresh write id', () => {
     setPageApi({ console: 1 })
     setPageApi({ console: 2, assets: 3 })
-    expect(pageApi()).toEqual({ console: 1, assets: 3 })
     const first = stampHeaders({ 'content-type': 'application/json' })
     const second = stampHeaders(undefined)
     expect(first.get('x-dfs-page-api')).toBe('console=1;assets=3')

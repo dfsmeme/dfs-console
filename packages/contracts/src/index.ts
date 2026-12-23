@@ -71,7 +71,6 @@ export {
   AssetConflict,
   AssetContent,
   AssetKind,
-  AssetListResponse,
   AssetPlace,
   AssetPlacesResponse,
   AssetRef,
@@ -88,6 +87,9 @@ export {
   isAssetPath,
   isReferencePath,
   isSmallAssetSize,
+  MADE_INPUT_ROLES,
+  MADE_KINDS,
+  MadeOrigin,
   PathTaken,
   PEER_DEVICE_PREFIX,
   PEER_PROJECT_MARK,
@@ -108,6 +110,7 @@ export {
   referenceAssetPath,
   renamedAssetPath,
   STORE_RENDER_FAILURES,
+  StoreMadeRequest,
   StoreRenderRequest,
   StoreRenderResponse,
   UPLOAD_CHUNK_LIMIT,
@@ -192,6 +195,7 @@ export {
   UPLOAD_SELECTION_COPY,
 } from './copy.ts'
 export * from './drag-ref.ts'
+export * from './edit.ts'
 export * from './effects.ts'
 export {
   ENGINE_NAMES,
@@ -207,6 +211,7 @@ export {
   HYPERFRAMES_CONFIG,
   HYPERFRAMES_ENTRY,
   NEW_ENGINE_DIR,
+  NEW_PROJECT_ENGINE,
   NO_ENGINE_KINDS,
   type NoEngineKind,
   noEngineName,
@@ -214,7 +219,6 @@ export {
   PROJECT_ENGINE_PATH,
   PROJECT_FILE,
   type ProjectEngine,
-  type ProjectEngineState,
   projectEngine,
   REMOTION_PACKAGE,
   REMOTION_VERSION,
@@ -228,6 +232,9 @@ export {
   HOST_API_PREFIX,
   HOST_CARDS_PATH,
   HOST_CREATED_PATH,
+  HOST_GENERATE_PATH,
+  HOST_GENERATE_PROMPT_LIMIT,
+  HOST_GENERATE_TIMEOUT_MS,
   HOST_HAND_OFF_TEXT_LIMIT,
   HOST_HAND_OFFS_PATH,
   HOST_PROJECTS_PATH,
@@ -238,6 +245,9 @@ export {
   HostCardAdded,
   HostCreated,
   HostEvent,
+  HostGenerate,
+  HostGenerated,
+  HostGeneratedImage,
   HostHandedOff,
   HostHandOff,
   type HostPluginCall,
@@ -246,9 +256,11 @@ export {
   HostThread,
   HostTransfer,
   HostTransferReply,
+  hostGeneratedImagePath,
   hostPluginPath,
   hostThreadPath,
   PLUGIN_CALLER_HEADER,
+  PluginDailyReply,
   PROJECT_REMOVED_EVENT,
   parseHostPluginPath,
   TURN_STOPPED_EVENT,
@@ -368,6 +380,8 @@ export {
   WindowFiles,
   type WindowKind,
   WindowName,
+  WORKSPACE_SHORTCUTS_LIMIT,
+  WorkspaceShortcut,
   windowId,
   windowKinds,
   windowOpensFile,
@@ -458,6 +472,7 @@ export {
   storagePrefix,
 } from './storage.ts'
 export * from './storyboard.ts'
+export { firstSentence, lookSummary } from './style-summary.ts'
 export {
   defaultStyleTier,
   parseStyleTiers,
@@ -473,6 +488,7 @@ export {
 } from './style-tiers.ts'
 export * from './styles.ts'
 export * from './tool-audience.ts'
+export * from './topics.ts'
 export {
   clipTurnUndoItems,
   clipTurnUndoText,
@@ -496,11 +512,19 @@ export {
   TurnUndoRequest,
 } from './turn-undo.ts'
 export {
+  HOST_VIDEO_PLATFORM_PATH,
+  HostVideoPlatform,
+  hostVideoPlatformPath,
+  VIDEO_PLATFORMS,
+  VideoPlatform,
+} from './video-platform.ts'
+export {
   BOOKMARKS_CHANGED,
   CardPreview,
   CITATION_AVAILABILITY,
   CITE,
   CitationSource,
+  CiteRef,
   COMPOSE_SENT,
   COMPOSE_TEXT_LIMIT,
   COMPOSE_TITLE_LIMIT,
@@ -605,4 +629,13 @@ export {
   viewParamsQuery,
   viewRequestId,
 } from './view.ts'
+export {
+  declaresWebVideo,
+  readWebVideo,
+  WEB_ENTRY,
+  WEB_VIDEO_META,
+  type WebVideo,
+  type WebVideoRead,
+  webVideoFrames,
+} from './web-video.ts'
 export { PLUGIN_WORK_KINDS, PluginWork, PluginWorkKind, parsePluginWork } from './work.ts'

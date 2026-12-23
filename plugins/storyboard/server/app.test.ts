@@ -32,6 +32,23 @@ describe('接口', () => {
     expect((await get(s, '/api/styles/..%2Fapi%2Fstyles/cover')).status).toBe(204)
   })
 
+  it('风格库里有超过新建上限的旧名字：整份照样列出，原名、关联不变，能设成主风格', async () => {
+    const s = started()
+    const long = '长'.repeat(400)
+    s.host.addStyle(STYLE_A, long, '深底').addStyle(STYLE_B, '白纸', '白底', true)
+    expect(await (await get(s, '/api/styles')).json()).toMatchObject({
+      ok: true,
+      styles: [{ name: long }, { name: '白纸' }],
+    })
+    agent(s, [{ op: 'update_board', style: { main: STYLE_A, noMain: false, styleIds: [STYLE_B] } }])
+    await s.service.refreshStyles()
+    expect(s.service.board.style).toMatchObject({ main: STYLE_A, styleIds: [STYLE_B] })
+    expect(s.service.style(STYLE_A)).toMatchObject({ name: long, problem: null })
+    expect(await (await post(s, '/api/styles', { name: '长'.repeat(61), look: 'x' })).json()).toMatchObject({
+      ok: false,
+    })
+  })
+
   it('给别的插件的：每条分镜、给镜头表的整份', async () => {
     const s = started()
     expect((await get(s, '/api/builds')).status).toBe(404)

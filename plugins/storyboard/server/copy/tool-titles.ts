@@ -13,6 +13,9 @@ export const toolTitlesCopy = bilingual({
     revertVersion: '退回一版',
     readClimbRound: '读爬坡的一轮',
     saveClimbRound: '存爬坡的一轮',
+    requestVisual: '请求生成画面',
+    getVisuals: '看生成进度',
+    cancelVisual: '取消生成',
     panelSubject: (number: number) => `第 ${number} 个分镜`,
   },
   en: {
@@ -27,6 +30,9 @@ export const toolTitlesCopy = bilingual({
     revertVersion: 'Revert to a version',
     readClimbRound: 'Read a hill climb round',
     saveClimbRound: 'Save a hill climb round',
+    requestVisual: 'Request a generated visual',
+    getVisuals: 'Check generation',
+    cancelVisual: 'Cancel generation',
     panelSubject: (number: number) => `Panel ${number}`,
   },
 })

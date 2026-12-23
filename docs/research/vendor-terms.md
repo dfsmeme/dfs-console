@@ -1,6 +1,6 @@
-# 第三方条款：模型厂商、Remotion、动画库、界面组件、口播转写和别的库
+# 第三方条款：模型厂商、Remotion、动画库、界面组件、口播转写、视频平台和别的库
 
-调研日期 2026-11-19（Codex app-server 补查于同日；动画和特效库、Remotion 官方 skills 查于 2026-11-20；Fast、Ultracode、Codex 速度档查于 2026-11-23；新建用的 `create-video`、`hyperframes init` 查于 2026-12-04（定合成尺寸的写法补查于 2026-12-09）；口播转写用的 sherpa-onnx、SenseVoice、silero VAD 查于 2026-12-09；Google Antigravity 重查于 2026-12-05；Pi 和它能登录的各家订阅查于 2026-12-07；公开发布要守的查于 2026-12-10；工作台自己起标题用的 Codex 临时会话和 agy 的打印模式、ACP 会话查于 2026-12-13）。这些条款 2026 年内改过多次（Anthropic 2 月收紧、6 月暂停 Agent SDK 单独计费、10 月给套餐附带 API 额度），接一个厂商或换认证方式之前，按文末链接重新核对。
+调研日期 2026-11-19（Codex app-server 补查于同日；动画和特效库、Remotion 官方 skills 查于 2026-11-20；Fast、Ultracode、Codex 速度档查于 2026-11-23；口播转写用的 sherpa-onnx、SenseVoice、silero VAD 查于 2026-12-09；Google Antigravity 重查于 2026-12-05；Pi 和它能登录的各家订阅查于 2026-12-07；公开发布要守的查于 2026-12-10；工作台自己起标题用的 Codex 临时会话和 agy 的打印模式、ACP 会话查于 2026-12-13）。这些条款 2026 年内改过多次（Anthropic 2 月收紧、6 月暂停 Agent SDK 单独计费、10 月给套餐附带 API 额度），接一个厂商或换认证方式之前，按文末链接重新核对。
 
 ## 在本机安装助手（0015、0128）
 
@@ -22,6 +22,31 @@
 - Gemini：在工作台已经接好的 `agy acp --disable-telemetry` 上多开一个会话。2026-12-13 的条款在允许的一句里比 12-05 多写了两种："calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode"，起标题正是这种。它仍用负责人自己在 `agy` 里的登录，工作台不碰凭据。不用打印模式（`agy -p`，官方的 headless 文档 https://antigravity.google/docs/cli/headless ）：它不认 `--disable-telemetry`，文档只说遥测的选择跟着账号存、没有给打印模式关遥测的参数或环境变量，用它会比对话多报一份使用数据
 - 不用 Claude、Pi 起标题，不另接 API key。第一条消息会多发给 OpenAI 或 Google 一次（对话本身是那家的除外）。设置里写明会调用智能体、用到第一条消息，选定后显示用的是哪家哪个模型，能关
 
+## 插件请助手写一次
+
+查于 2026-12-23（故事 0228，`/host/generate`）。选题插件的初筛是第一个用处。
+
+- Codex：[官方认证说明](https://developers.openai.com/codex/auth)和[非交互用法](https://learn.chatgpt.com/docs/non-interactive-mode.md)把 API key 定为自动化的默认做法。给脚本和定时任务用的 ChatGPT 访问令牌只有 Business、Enterprise 和 Education 有（[价格页](https://learn.chatgpt.com/docs/pricing)），Plus、Pro 没有
+- Antigravity：[FAQ](https://antigravity.google/docs/faq/) 允许以无头方式运行原版程序、由别的程序当工具调用，没有写第三方程序定时调用算不算
+- 结论：负责人在用时照"起标题"的边界走已有登录。没有人在场的定时任务只用 Codex 的 API key，不用任何订阅登录
+
+## 选题的信息源
+
+查于 2026-12-23（故事 0228）。预置的是 OpenAI、Google AI、Hugging Face 和 GitHub Changelog 自己公开的 RSS，都不用登录。
+
+- 各家没有找到专门写 RSS 的条款，按公开订阅的通常用法：一天读一次，失败最多再试三次，只读信息源地址，不抓原文页
+- 只在本机存标题、摘要、链接和时间，界面和简报保留出处和原文链接，不转发全文
+- 负责人自己加的地址由负责人确认能用。不接要登录的来源，不读第三方账号的凭据
+- 网页实测只由负责人发起的任务打开公开网页，遇到人机验证和登录就停，不绕过
+
+## 桌面软件的实测
+
+查于 2026-12-23（故事 0230）。
+
+- Codex 的 Computer Use 只写了 macOS 和 Windows，是 Codex 桌面程序里的插件。Linux 上没有（openai/codex 的 [#20851](https://github.com/openai/codex/issues/20851)、[#42846](https://github.com/openai/codex/issues/42846)），命令行和 app-server 也没有列为支持的用法（[#38115](https://github.com/openai/codex/issues/38115)）。不装社区做的替代插件
+- 选题插件的桌面实测不依赖它：用本机自带的 GNOME 开一个独立桌面，助手只拿到截图和操作工具，不碰任何厂商的登录
+- 被测软件的条款由负责人确认，要登录的不在里面做
+
 ## 公开发布
 
 查于 2026-12-10，打包成桌面程序公开发布（`decisions/0057`）：MIT 开源、免费，每个用户自己装、只给自己用。上面写的"个人自用"罩不住分发出去的程序，按下面的来。
@@ -32,7 +57,7 @@
 | Codex | 本机可让官方程序自行管理 ChatGPT 登录。默认及跨机用工作台的"用 ChatGPT 登录"（开源应用的动态注册：`dynamic_agent_client`、`ext_agent_host_id`、`agent_name_hint` 和 `clientInfo.name` 一致；工作台存令牌、经 `ACCESS_TOKEN` 交给 `codex app-server`），或 API key | app-server 页：本地、开源的应用"can continue using" app-server 认证，但建议迁到"用 ChatGPT 登录"；"App-server authentication has never been permitted for commercial or hosted services"。开源应用的令牌共享：https://developers.openai.com/siwc/token-sharing-open-source |
 | Antigravity | 维持：只经 ACP 驱动原版 `agy`，不碰凭据，额度不多人共用 | 见"Google" |
 | Pi | 维持：按登录方式筛 | 见"Pi" |
-| Remotion | 发布版不带（打包变量关掉），自用版照旧 | 见下 |
+| Remotion | 发布版不带（打包变量关掉），自用版只用来打开已有工程 | 见下 |
 | GSAP | 可以：风格插件的效果预览随程序带着 GSAP（`styles/server/effects/bench.ts` 读 `gsap/dist/gsap.min.js`），视频工程自己从 npm 装；按 GSAP 标准许可，不算进 MIT，不再授权，保留它的版权声明，"关于"里单独写明；不做不写代码就能做动画的可视化编辑器 | 见下 |
 | SenseVoice-Small | 可以：在用户机器上替用户下载，不随程序分发；"关于"里写明出处和许可 | 见下 |
 
@@ -78,7 +103,9 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 
 ## OpenAI：Codex
 
-2026-12-21 核对[开源应用的 app-server 接法](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)和[共享套餐的限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。这条路径支持图片输入，明确不支持生成图片。官方 [0.179.0 的生图工具条件](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/spec_plan.rs)另查认证、套餐、功能开关、提供方能力和模型图片输入。工作台的两种正式登录配置均不满足其认证条件，不能据此建议改填 API key。
+2026-12-23 核对[开源应用的 app-server 接法](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server)和[共享套餐的限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。这条路径支持图片输入，明确不支持生成图片。官方 [0.179.0 的生图工具条件](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/spec_plan.rs)另查认证、套餐、功能开关、提供方能力和模型图片输入。工作台管理的共享订阅和 API key 均不满足其认证条件，不能据此建议改填 API key。
+
+[CLI](https://developers.openai.com/codex/cli/) 是命令行客户端，DFS 由同一可执行文件启动 [App Server](https://developers.openai.com/codex/app-server/) 并通过 stdio JSON-RPC 开启、续接会话和提交回合。原生工具由当轮 Codex 提供，无需改成命令行对话。官方 [App Server 测试](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/tests/suite/v2/imagegen_extension.rs)覆盖这一链路。[完成事件](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/ext/image-generation/src/tool.rs)可能返回文件标识或内联内容，[本机落盘路径](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/ext/image-generation/src/artifact.rs)按会话与调用确定。协议支持不保证特定账号可用。2026-12-23 用 0.179.0 和官方 Codex 管理的 ChatGPT 登录实测，App Server 能调 `image_gen`，完成事件同时带内联 `result` 和 `savedPath`。
 
 - 2026-12-17 复核[开源应用的授权和主机身份](https://developers.openai.com/siwc/token-sharing-open-source)。每份独立运行的联调工作台沿用自己的 `ext_agent_host_id`，重启或换代码时保持不变。只在运行助手的副本上走独立的工作台授权，不从别的环境移入注册信息或登录。
 - 2026-12-21 再核对 [app-server 认证](https://learn.chatgpt.com/docs/app-server#auth-endpoints)和[官方登录](https://learn.chatgpt.com/docs/auth)。两版作为本地个人应用，可由用户在本机明确选用 Codex 管理的 ChatGPT 登录。工作台仅查 `account/read`，不获取凭据，不用于商业、托管或跨机委托。以下测试登录仍限源码。
@@ -89,6 +116,24 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 - 第三方应用要用用户的 ChatGPT 套餐，走官方的"用 ChatGPT 登录"：开源应用用动态注册（`dynamic_agent_client`），用户在 OpenAI 页面授权共享套餐，额度上限由用户在 ChatGPT 设置里定；令牌按密码对待，访问令牌一小时、刷新令牌 30 天，经 `ACCESS_TOKEN` 交给 app-server；界面用官方的"Continue with ChatGPT"按钮，能列出、删掉几个账号的登录。工作台照这个做（`specs/console.md` 的"Codex 的登录"）
 
 - 2026-12-14 核对 [OpenAI 共享订阅错误处理](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery)：遇到 `subscription_sharing_unsupported_capability` 按 `error.param` 区分，不重试原请求。仅 `input` 在负责人下一次明确操作时用新原生会话交接文字（0162），不换计费方式。
+
+## Codex 插件和 ChatGPT 桌面端
+
+2026-12-23 核对[插件](https://learn.chatgpt.com/docs/plugins)、[构建插件](https://developers.openai.com/plugins/build/plugins)、[界面扩展](https://developers.openai.com/plugins/build/extensions)和[长时间任务](https://learn.chatgpt.com/docs/long-running-work)。本机市场和 `codex plugin` 命令是官方给自己做插件用的路径，不用提交审核，也不碰登录。工作台只当插件的内容，不转发模型请求（`decisions/0074`）。
+
+Codex 和 ChatGPT 桌面端是两个程序，依据要分开看：
+
+| 能力 | codex-cli 0.179.0（Linux） | ChatGPT 桌面端 26.1111.71025（Linux） |
+|---|---|---|
+| 装、列出、卸下本机插件 | 实测可用 | 读同一份 Codex 配置，装完重开才出现 |
+| 侧栏入口和插件页 | 没有界面，只能用工具 | 实测在“更多”菜单里，能打开整页 |
+| 嵌 `http://127.0.0.1` | 不适用 | 实测被拦，是隔离页的安全策略 |
+| 嵌 HTTPS 的本机工作台 | 不适用 | 实测可操作。要在插件的 Device access 里允许 Apps on device |
+| `openai/occludingRects` | 不适用 | 文档有，这一版没有给 |
+| Persistent | `goals` 功能标为稳定，`/persistent` 和 `/goal` 是同一个模式 | 默认关，在 Settings › General 打开，只限支持的模型（GPT-6.3 Astra） |
+
+- 以上在没有登录的隔离环境里测。登录后由 Codex 调用 `open_workbench`、真实的 Persistent 任务、macOS 和 Windows 的桌面端都没有实测
+- Persistent 是模型连续工作的方式，照常受权限和批准约束，用量明显更多。它不是插件能力，工作台的会话里对应推理强度的“持续”，由负责人自己选，工作台不替人打开
 
 ## 速度和编排：Claude 的 Fast、Ultracode，Codex 的快速档
 
@@ -154,14 +199,14 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 - 直接改画面属性（0025）不加新包：用 `remotion` 的可交互写法（`Interactive.*`、属性格式、拖动的临时值）和 `@remotion/codemods` 的 `getNodes`、`getNodeProps`、`updateNodeProps`，都在上面的包里、锁 4.0.537。`@remotion/sdk`（给别的编辑界面用的画布，package.json 写 Remotion License，标着实验性）没用；以后要用照 Remotion 许可对待。Remotion 许可不限制在自己的工具里用这些包改自己的工程，限制的是把 Remotion 的代码拿去卖、出租、授权，所以只调依赖、不拷 Studio 的源码
 - Player 不需要许可证 key，`acknowledgeRemotionLicense` 只是关掉控制台的提示；`renderStill` 传了 `licenseKey` 会上报用量，我们不传
 - 出片（0043）用工程自己装的 `@remotion/bundler`、`@remotion/renderer` 的 `renderMedia`，同样不传 `licenseKey`；渲染用的 Chrome Headless Shell 不在本机时 Remotion 第一次会自己下载（要联网），界面写明
-- 新建项目（0019）跑官方的 `npx create-video@4.0.537 --yes --blank`（`create-video` 包），它从 npm 下载空白模板、用 npm 装当时最新的 `remotion`、`@remotion/cli`；它没有指定版本的参数，工作台接着在工程里跑官方的 `npx remotion upgrade --version 4.0.537 --skip-skills`（4.0.537 的帮助写明能指定版本、降级，`--skip-skills` 不动 skills），把 `remotion`、`@remotion/*` 精确装回剪辑用的版本；再把 `<Composition>` 的 `width`、`height` 改成分镜表默认的画幅 1080×1920（0099）；除此之外不改它建出来的代码。它结尾提示 3 人以上的公司要买许可，同上
 
 ## 动画和特效库
 
 | 库 | 许可 | 要注意的 |
 |---|---|---|
-| GSAP（Webflow） | 标准许可（2025-04-30 起）：全部免费，含插件，可商用 | 禁止用在"让用户不写代码就能做可视化动画、和 Webflow 的可视化动画功能竞争"的工具里；不得为做竞品逆向；不得去掉版权声明；违反时 Webflow 可以终止许可。官方 FAQ：AI 生成的代码不算禁止用途。HyperFrames 工程用它（新建时用 npm 把 `gsap` 包装进工程，不改它的代码）；风格插件的效果预览随程序带着 `gsap` 包（原样带，不算进 MIT，保留版权声明，"关于"里单独写明）；工作台只预览和出片，不做可视化地编辑 GSAP 动画（`decisions/0048`）；Remotion 工程不用（`decisions/0035`） |
-| HyperFrames（HeyGen，`heygen-com/hyperframes`，`@hyperframes/*`） | Apache-2.0 | 查于 2026-12-02（0.10.6）。新建项目（0019）跑 `npx hyperframes@0.10.6 init <目录> --non-interactive --skip-skills`（查于 2026-12-04）：不加 `--skip-skills` 会往本机装官方 skills，所以不装；模板从 jsDelivr 引 GSAP，新建时改成 npm 装进工程的那份；模板是 1920×1080 横屏，新建时把根合成的 `data-width`、`data-height`（官方文档定合成尺寸的写法）和页面的 viewport、`html, body` 宽高改成分镜表默认的 1080×1920（0099），除此之外不改它建出来的代码。命令行默认上报使用数据，`HYPERFRAMES_NO_TELEMETRY=1` 或 `DO_NOT_TRACK=1` 关掉；默认还会查 npm 上的新版本、在后台自己装新版，`HYPERFRAMES_NO_UPDATE_CHECK=1`、`HYPERFRAMES_NO_AUTO_INSTALL=1` 关掉；工作台启动它（新建的 `init`、出片的 `hyperframes render`）时这四个一律带上。出片用工程写的版本经 `npx` 跑：本机没有这个版本时 npx 从 npm 下载，渲染用的 Chrome Headless Shell 不在本机时它自己下载到 `~/.cache/hyperframes/`（0.10.4 核对于 2026-12-02），界面和日志写明要联网；播放器默认从 jsDelivr 拉运行时，改成自己带；官方 skills 会让助手发使用记录和反馈，不拷进工程 |
+| GSAP（Webflow） | 标准许可（2025-04-30 起）：全部免费，含插件，可商用 | 禁止用在"让用户不写代码就能做可视化动画、和 Webflow 的可视化动画功能竞争"的工具里；不得为做竞品逆向；不得去掉版权声明；违反时 Webflow 可以终止许可。官方 FAQ：AI 生成的代码不算禁止用途。已有的 HyperFrames 工程用它，工作台只按工程的锁文件恢复，不替新工程安装；风格插件的效果预览随程序带着 `gsap` 包（原样带，不算进 MIT，保留版权声明，"关于"里单独写明）；工作台只预览和出片，不做可视化地编辑 GSAP 动画（`decisions/0048`）；能在界面上调参数的动效图层（`decisions/0075`）不用 GSAP；Remotion 工程不用（`decisions/0035`） |
+| 剪映（`@capcut/jianying-mcp`、草稿文件） | 官方 MCP 走剪映账号和积分 | 查于 2026-12-23。工作台不装、不调官方 MCP，不登录剪映，不读它的凭据和别的草稿。导出是照公开的 pyJianYingDraft（Apache-2.0，只作格式参照，不带进程序）自己写一份新的草稿文件，见 `research/jianying.md`、`decisions/0075` |
+| HyperFrames（HeyGen，`heygen-com/hyperframes`，`@hyperframes/*`） | Apache-2.0 | 查于 2026-12-02（0.10.6）。工作台不再新建它的工程（决策 0072），只打开已有的。命令行默认上报使用数据，`HYPERFRAMES_NO_TELEMETRY=1` 或 `DO_NOT_TRACK=1` 关掉；默认还会查 npm 上的新版本、在后台自己装新版，`HYPERFRAMES_NO_UPDATE_CHECK=1`、`HYPERFRAMES_NO_AUTO_INSTALL=1` 关掉；工作台启动它时这四个一律带上。出片用工程写的版本经 `npx` 跑：本机没有这个版本时 npx 从 npm 下载，渲染用的 Chrome Headless Shell 不在本机时它自己下载到 `~/.cache/hyperframes/`（0.10.4 核对于 2026-12-02），界面和日志写明要联网；播放器默认从 jsDelivr 拉运行时，改成自己带；官方 skills 会让助手发使用记录和反馈，不拷进工程 |
 | MotionSites（motionsites.ai） | 商业条款（2026-11-22 版） | 提示词不许转发、收录、抓取。风格库只参照"一条风格是一段提示词"的形式，不放它的内容 |
 | `@remotion/three`、`@remotion/effects`、`@remotion/transitions` 等官方包 | 按 Remotion 许可对待（同上） | 和 `remotion` 锁同一版本 |
 | three、@react-three/fiber、drei | MIT | |
@@ -213,6 +258,23 @@ T3 Code、Orca 都用 Agent SDK 并让用户走订阅，是它们自己的判断
 | sherpa-onnx（k2-fsa），npm 包 `sherpa-onnx-node` 和它带的 `sherpa-onnx-linux-x64` | 2.0.3（写死） | Apache-2.0 | 预编译包，自带 onnxruntime（MIT），不编译、不要系统权限；模型从它在 GitHub 的发布页下 |
 | SenseVoice-Small 模型（阿里 FunAudioLLM，sherpa-onnx 转好的 int8 版 2024-07-17） | 写死大小和 sha256 | FunASR 模型开源协议 1.1（模型包里的 `LICENSE` 指向 modelscope/FunASR 的 MODEL_LICENSE） | 能自由使用、复制、修改、分享，没有禁止商用；使用时要注明出处和作者、保留模型名，所以工具说明和 `specs/assets.md` 写明"阿里 FunAudioLLM 的 SenseVoice-Small"；协议说只供参考和学习、阿里不担责；"无理贬低、恶意抹黑"模型的自动失去许可；阿里能单方改协议，改了在官方仓库发布即生效，换版本前重看。代码仓库 FunAudioLLM/SenseVoice 是 MIT，我们不用它的代码 |
 | silero VAD（`snakers4/silero-vad`，sherpa-onnx 发布页的 `silero_vad.onnx`） | 写死大小和 sha256 | MIT | |
+
+## 视频平台：fal、HeyGen（0239）
+
+2026-12-23 核对官方文档和条款。负责人自己开通、自己填 key，工作台不代注册、不转售、不多人共用。
+
+| | fal | HeyGen |
+|---|---|---|
+| 真人画面 | [Kling AI Avatar v2 Standard](https://fal.ai/models/fal-ai/kling-video/ai-avatar/v2/standard)，每秒 $0.0562 | [Avatar 6](https://developers.heygen.com/docs/models/avatar-6) |
+| 空镜 | [Kling v3 Standard](https://fal.ai/models/fal-ai/kling-video/v3/standard/text-to-video)，不带声音每秒 $0.084，3–15 秒 | HeyGen Video 1，5–30 秒 |
+| 上传的内容 | [条款](https://fal.ai/legal/terms-of-service)（2026-09-08）：内容归用户，只授权用来提供服务；用量数据可用来改进产品和模型 | [条款](https://www.heygen.com/terms)（2026-10-16）：可用来改进服务、训练模型，授权不可撤回 |
+| 照片和声音 | 要有权利和同意，满 18 岁 | 上传别人的照片、录音，用别人的长相、声音要有许可 |
+| 取消 | [有接口](https://fal.ai/docs/documentation/model-apis/inference/queue)：排队中的移出，正在做的只发信号 | 没有，提交后会做完 |
+| 留存 | `X-Fal-Store-IO: 0` 不存请求内容，`X-Fal-Object-Lifecycle-Preference` 定结果多久过期 | 传上去的素材一直留着，要用 [`DELETE /v3/assets/{id}`](https://developers.heygen.com/docs/assets) 删 |
+
+- 只用上表的型号和官方接口，key 只发给对应平台。照片和录音只在负责人对这一次确认后上传
+- fal 不建议把大文件放在请求里，所以图片、录音各限 10 MB。fal 的结果链接默认谁有链接都能看
+- 价格会变，不写进界面。换型号或加平台前重新核对条款、取消和留存
 
 ## 来源
 

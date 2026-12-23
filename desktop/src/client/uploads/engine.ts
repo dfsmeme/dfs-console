@@ -35,6 +35,7 @@ export const ASSETS_BASE = '/plugins/assets/'
 const BUSY_RETRY_MS = 30_000
 const PAUSED_POLL_MS = 30_000
 const PROGRESS_MS = 250
+const IDLE_MS = 30_000
 const PIECE = 256 * 1024
 
 export interface UploadInput {
@@ -66,11 +67,61 @@ interface Live {
   speed: number | null
   phase: DesktopUploadPhase
   problem: DesktopUploadProblem | null
+  attempts?: number
+  retriedAt?: number
 }
 
 class NetworkError extends Error {}
 
-class Stop extends Error {}
+function verificationMs(size: number) {
+  return Math.min(300_000, Math.floor(size / (16 * 1024 * 1024)) * 1000)
+}
+
+function matchesProgress(entry: QueueEntry, session: UploadSession) {
+  return (
+    session.id === entry.itemId &&
+    session.size === entry.size &&
+    Number.isSafeInteger(session.offset) &&
+    session.offset >= 0 &&
+    session.offset <= entry.size &&
+    (session.state !== 'done' || session.offset === entry.size)
+  )
+}
+
+async function watchProgress<T>(
+  run: (signal: AbortSignal, progress: () => void) => Promise<T>,
+  parent: AbortSignal,
+  extraMs = 0,
+): Promise<T> {
+  parent.throwIfAborted()
+  const controller = new AbortController()
+  const signal = AbortSignal.any([parent, controller.signal])
+  const timer = setTimeout(
+    () => controller.abort(new NetworkError(copyOf(desktopUploadsCopy).stalled)),
+    IDLE_MS + extraMs,
+  )
+  let rejectAbort: (reason: unknown) => void
+  const interrupted = new Promise<never>((_, reject) => {
+    rejectAbort = reject
+  })
+  const abort = () => rejectAbort(signal.reason)
+  signal.addEventListener('abort', abort)
+  try {
+    return await Promise.race([interrupted, run(signal, () => timer.refresh())])
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', abort)
+  }
+}
+
+function inspectSource(source: string, signal: AbortSignal) {
+  return watchProgress(async (current) => {
+    const identity = await identityOf(source)
+    current.throwIfAborted()
+    const sample = identity ? await sampleOf(source, identity.size).catch(() => null) : null
+    return { identity, sample }
+  }, signal)
+}
 
 function folderOf(inputs: readonly { folderPath: string | null }[]) {
   const tops = new Set(inputs.map((input) => input.folderPath?.split('/')[0] ?? null))
@@ -92,9 +143,10 @@ export class UploadEngine {
   #abort: AbortController | null = null
   readonly #timers = new Map<string, ReturnType<typeof setTimeout>>()
   #pausedTimer: ReturnType<typeof setInterval> | null = null
-  #hashing: Promise<void> | null = null
+  #hashing: { entry: QueueEntry; controller: AbortController; done: Promise<void> } | null = null
+  #lifetime = new AbortController()
+  #offline: { id: string; attempts: number } | null = null
   #registering = Promise.resolve()
-  #attempts = 0
   #chunk = UPLOAD_FIRST_CHUNK
   #lastProgress = 0
   #stopped = false
@@ -125,12 +177,15 @@ export class UploadEngine {
   start() {
     this.#stopped = false
     this.#syncPausedPoll()
-    this.#pump()
+    this.wake()
   }
 
   stop() {
     this.#stopped = true
     this.#abort?.abort()
+    this.#hashing?.controller.abort()
+    this.#lifetime.abort()
+    this.#lifetime = new AbortController()
     this.#clearTimers()
     if (this.#pausedTimer) clearInterval(this.#pausedTimer)
     this.#pausedTimer = null
@@ -143,10 +198,11 @@ export class UploadEngine {
 
   wake() {
     this.#clearTimers()
+    this.#offline = null
     for (const [id, live] of this.#live) {
-      if (live.phase === 'retrying' || live.phase === 'waiting') this.#live.set(id, { ...live, phase: 'pending' })
+      if (live.phase === 'retrying' || live.phase === 'waiting')
+        this.#live.set(id, { ...live, phase: 'pending', attempts: 0, problem: null })
     }
-    this.#attempts = 0
     this.#pump()
   }
 
@@ -180,46 +236,50 @@ export class UploadEngine {
     this.#live.set(entry.itemId, { ...current, ...patch })
   }
 
-  async #request<T>(path: string, init?: RequestInit): Promise<T> {
-    let res: Response
-    try {
-      res = await this.#options.http.request(`${ASSETS_BASE}${path}`, init)
-    } catch (error) {
-      if ((error as Error).name === 'AbortError') throw new Stop()
-      throw new NetworkError((error as Error).message)
-    }
+  async #fetch<T>(path: string, init: RequestInit, signal: AbortSignal): Promise<T> {
+    const plugin = !path.startsWith('/')
+    const res = await this.#options.http.request(plugin ? ASSETS_BASE + path : path, { ...init, signal })
+    signal.throwIfAborted()
     this.lastResponseAt = this.#now()
-    if (res.status === 503 && !this.#stopped) await this.#ensureAssets()
-    if (!res.ok) throw new NetworkError(copyOf(desktopUploadsCopy).serverStatus(res.status))
+    this.#offline = null
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {})
+      if (plugin && res.status === 503 && !this.#stopped) await this.#ensureAssets(signal)
+      throw new NetworkError(copyOf(desktopUploadsCopy).serverStatus(res.status))
+    }
     return (await res.json()) as T
   }
 
-  #json<T>(path: string, method: string, body?: unknown, signal?: AbortSignal) {
-    return this.#request<T>(path, {
-      method,
-      signal,
-      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
-    })
+  #request<T>(path: string, init: RequestInit, extraMs = 0) {
+    return watchProgress((signal) => this.#fetch<T>(path, init, signal), init.signal ?? this.#lifetime.signal, extraMs)
   }
 
-  async #ensureAssets() {
-    const http = this.#options.http
-    const open = await http.request('/api/plugins/assets/open', { method: 'POST' }).catch(() => null)
-    if (!open?.ok) return
-    const plugin = (await open.json()) as { state: string }
+  #json<T>(path: string, method: string, body?: unknown, signal?: AbortSignal, extraMs = 0) {
+    return this.#request<T>(
+      path,
+      {
+        method,
+        signal,
+        ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+      },
+      extraMs,
+    )
+  }
+
+  async #ensureAssets(signal: AbortSignal) {
+    const plugin = await this.#json<{ state: string }>('/api/plugins/assets/open', 'POST', undefined, signal)
     if (plugin.state !== 'starting') return
     const deadline = Date.now() + 15000
     while (!this.#stopped && Date.now() < deadline) {
-      await sleep(250)
-      const response = await http.request('/api/plugins')
-      if (!response.ok) return
-      const statuses = (await response.json()) as { pluginId: string; state: string }[]
+      await sleep(250, undefined, { signal })
+      const statuses = await this.#json<{ pluginId: string; state: string }[]>('/api/plugins', 'GET', undefined, signal)
       if (statuses.find((entry) => entry.pluginId === 'assets')?.state !== 'starting') return
     }
   }
 
   add(inputs: UploadInput[], target: UploadBatchTarget, pageIndexes: number[]) {
-    const registration = this.#registering.then(() => this.#register(inputs, target, pageIndexes))
+    const { signal } = this.#lifetime
+    const registration = this.#registering.then(() => this.#register(inputs, target, pageIndexes, signal))
     this.#registering = registration.then(
       () => {},
       () => {},
@@ -231,12 +291,16 @@ export class UploadEngine {
     inputs: UploadInput[],
     target: UploadBatchTarget,
     pageIndexes: number[],
+    signal: AbortSignal,
   ): Promise<DesktopUploadReply> {
+    signal.throwIfAborted()
     const items = await Promise.all(
       inputs.map(async (input, index) => {
         const source = input.path ?? (input.spool ? this.#options.store.spoolPath(input.spool) : null)
-        const identity = source && !pageIndexes.includes(index) ? await identityOf(source) : null
-        const sample = identity && source ? await sampleOf(source, identity.size).catch(() => null) : null
+        const { identity, sample } =
+          source && !pageIndexes.includes(index)
+            ? await inspectSource(source, signal)
+            : { identity: null, sample: null }
         return { input, source, identity, sample }
       }),
     )
@@ -248,23 +312,33 @@ export class UploadEngine {
       folderPath: input.folderPath,
       ...(sample ?? {}),
     }))
-    await this.#ensureAssets()
-    const created = await this.#json<CreateUploadBatchResponse>(ASSET_API.uploadBatches, 'POST', {
-      target,
-      projectId: target.projectId,
-      folder: folderOf(inputs),
-      backend: 'desktop',
-      items: body.slice(0, UPLOAD_BATCH_LIMIT),
-    })
+    await this.#ensureAssets(signal)
+    const created = await this.#json<CreateUploadBatchResponse>(
+      ASSET_API.uploadBatches,
+      'POST',
+      {
+        target,
+        projectId: target.projectId,
+        folder: folderOf(inputs),
+        backend: 'desktop',
+        items: body.slice(0, UPLOAD_BATCH_LIMIT),
+      },
+      signal,
+    )
     if (!created.ok) return { ok: false, error: created.error }
     if (target.kind === 'thread-selection' && !matchesUploadSelection(target, created))
       return { ok: false, error: copyOf(desktopUploadsCopy).selectionMismatch }
     const batchId = created.batch.id
     const sessions: UploadSession[] = [...created.items]
     for (let start = UPLOAD_BATCH_LIMIT; start < body.length; start += UPLOAD_BATCH_LIMIT) {
-      const more = await this.#json<CreateUploadBatchResponse>(ASSET_API.uploadBatch(batchId, 'items'), 'POST', {
-        items: body.slice(start, start + UPLOAD_BATCH_LIMIT),
-      })
+      const more = await this.#json<CreateUploadBatchResponse>(
+        ASSET_API.uploadBatch(batchId, 'items'),
+        'POST',
+        {
+          items: body.slice(start, start + UPLOAD_BATCH_LIMIT),
+        },
+        signal,
+      )
       if (!more.ok) return { ok: false, error: more.error }
       sessions.push(...more.items)
     }
@@ -313,12 +387,17 @@ export class UploadEngine {
     return entry.path ?? (entry.spool ? this.#options.store.spoolPath(entry.spool) : null)
   }
 
-  #detach(entry: QueueEntry) {
+  #interrupt(entry: QueueEntry) {
+    if (this.#hashing?.entry === entry) this.#hashing.controller.abort()
     if (this.#active === entry) this.#abort?.abort()
     clearTimeout(this.#timers.get(entry.itemId))
     this.#timers.delete(entry.itemId)
-    this.#entries = this.#entries.filter((candidate) => candidate !== entry)
     this.#live.delete(entry.itemId)
+  }
+
+  #detach(entry: QueueEntry) {
+    this.#interrupt(entry)
+    this.#entries = this.#entries.filter((candidate) => candidate !== entry)
   }
 
   #drop(entry: QueueEntry) {
@@ -340,7 +419,6 @@ export class UploadEngine {
       if ('item' in ref) return 'unsupported'
       if (targets.length) {
         for (const entry of targets) this.#drop(entry)
-        this.#attempts = 0
         this.#save()
         this.#pump()
       }
@@ -358,9 +436,15 @@ export class UploadEngine {
     }
     if ('itemId' in ref) return
     if (action === 'pause') {
-      for (const entry of targets) if (entry.state === 'queued') entry.state = 'paused'
-      if (this.#active && targets.includes(this.#active)) this.#abort?.abort()
+      for (const entry of targets) {
+        if (entry.state !== 'queued') continue
+        entry.state = 'paused'
+        this.#interrupt(entry)
+      }
+      this.#save()
+      this.#pump()
       await this.#post(ref, 'pause')
+      return
     } else if (action === 'resume') {
       for (const entry of targets) if (entry.state === 'paused') entry.state = 'queued'
       await this.#post(ref, 'resume')
@@ -380,22 +464,23 @@ export class UploadEngine {
         await this.#json(ASSET_API.uploadAction(entry.itemId, 'restart'), 'POST', changed).catch(() => {})
       }
     }
-    this.#attempts = 0
     this.#save()
     this.#pump()
   }
 
   async #restartLocal(entry: QueueEntry) {
     const source = this.#sourceOf(entry)
-    const identity = source ? await identityOf(source).catch(() => null) : null
+    const { identity, sample } = source
+      ? await inspectSource(source, this.#lifetime.signal)
+      : { identity: null, sample: null }
     if (!source || !identity) {
       this.#fail(entry, 'missing')
       return
     }
-    if (this.#active === entry) this.#abort?.abort()
+    this.#interrupt(entry)
     entry.identity = identity
     entry.size = identity.size
-    entry.sample = await sampleOf(source, identity.size).catch(() => null)
+    entry.sample = sample
     entry.sha256 = null
     entry.state = 'queued'
     entry.problem = null
@@ -406,8 +491,7 @@ export class UploadEngine {
   async reselect(itemId: string, path: string) {
     const entry = this.#entries.find((candidate) => candidate.itemId === itemId)
     if (!entry) return null
-    const identity = await identityOf(path)
-    const sample = identity ? await sampleOf(path, identity.size).catch(() => null) : null
+    const { identity, sample } = await inspectSource(path, this.#lifetime.signal)
     const sameContent =
       identity?.size === entry.size &&
       (!entry.sample || (sample?.head === entry.sample.head && sample?.tail === entry.sample.tail))
@@ -473,19 +557,19 @@ export class UploadEngine {
   }
 
   #next() {
+    const queuedAt = (entry: QueueEntry) => this.#live.get(entry.itemId)?.retriedAt ?? entry.addedAt
     return this.#entries
       .filter((entry) => entry.state === 'queued')
       .filter((entry) => {
         const phase = this.#live.get(entry.itemId)?.phase
         return phase !== 'retrying' && phase !== 'waiting'
       })
-      .sort((a, b) => a.priority - b.priority || a.addedAt - b.addedAt)[0]
+      .sort((a, b) => a.priority - b.priority || queuedAt(a) - queuedAt(b))[0]
   }
 
   #pump() {
     if (this.#stopped || this.#active) return
-    if (this.#entries.some((entry) => entry.state === 'queued' && this.#live.get(entry.itemId)?.phase === 'retrying'))
-      return
+    if (this.#offline && this.#timers.has(this.#offline.id)) return
     const next = this.#next()
     if (!next) return
     this.#active = next
@@ -493,14 +577,13 @@ export class UploadEngine {
     void this.#run(next, this.#abort.signal).finally(() => {
       if (this.#active === next) this.#active = null
       this.#abort = null
-      this.#options.onChange()
       this.#pump()
     })
   }
 
-  #later(entry: QueueEntry, phase: 'retrying' | 'waiting', ms: number, problem: DesktopUploadProblem) {
+  #later(entry: QueueEntry, phase: 'retrying' | 'waiting', ms: number, problem: DesktopUploadProblem | null) {
     if (this.#stopped) return
-    this.#setLive(entry, { phase, problem, speed: null })
+    this.#setLive(entry, { phase, problem, speed: null, sent: this.#live.get(entry.itemId)?.offset ?? 0 })
     clearTimeout(this.#timers.get(entry.itemId))
     this.#timers.set(
       entry.itemId,
@@ -515,33 +598,46 @@ export class UploadEngine {
   #prehash(after: QueueEntry) {
     if (this.#hashing) return
     const next = this.#entries
-      .filter((entry) => entry !== after && entry.state === 'queued' && !entry.sha256)
+      .filter(
+        (entry) => entry !== after && entry.state === 'queued' && !entry.sha256 && !this.#timers.has(entry.itemId),
+      )
       .sort((a, b) => a.priority - b.priority || a.addedAt - b.addedAt)[0]
     const source = next && this.#sourceOf(next)
     if (!next || !source) return
-    this.#hashing = hashFile(source)
+    const controller = new AbortController()
+    const done = watchProgress((signal, progress) => hashFile(source, signal, progress), controller.signal)
       .then((hash) => {
-        next.sha256 = hash
+        if (!controller.signal.aborted) next.sha256 = hash
       })
       .catch(() => {})
       .finally(() => {
         this.#hashing = null
       })
+    this.#hashing = { entry: next, controller, done }
+  }
+
+  #retry(entry: QueueEntry, disconnected = false) {
+    const attempts = ((disconnected ? this.#offline : this.#live.get(entry.itemId))?.attempts ?? 0) + 1
+    if (disconnected) this.#offline = { id: entry.itemId, attempts }
+    this.#setLive(entry, { attempts, retriedAt: this.#now() })
+    this.#later(entry, 'retrying', backoffMs(attempts), 'offline')
   }
 
   async #run(entry: QueueEntry, signal: AbortSignal) {
     const source = this.#sourceOf(entry)
     try {
       if (!source || !entry.identity) return this.#fail(entry, 'missing')
+      const identity = entry.identity
       this.#setLive(entry, { phase: 'reading', problem: null })
       this.#options.onChange()
-      const problem = await checkFile(source, entry.identity, entry.sample)
+      const problem = await watchProgress(() => checkFile(source, identity, entry.sample), signal)
       if (signal.aborted) return
       if (problem === 'busy') return this.#later(entry, 'waiting', BUSY_RETRY_MS, 'busy')
       if (problem) return this.#fail(entry, problem)
       if (!entry.sha256) {
-        if (this.#hashing) await this.#hashing
-        if (!entry.sha256) entry.sha256 = await hashFile(source, signal)
+        if (this.#hashing?.entry === entry) await this.#hashing.done
+        if (!entry.sha256)
+          entry.sha256 = await watchProgress((current, progress) => hashFile(source, current, progress), signal)
       }
       if (signal.aborted) return
       const { session } = await this.#json<{ session: UploadSession | null }>(
@@ -549,9 +645,14 @@ export class UploadEngine {
         'POST',
         { sha256: entry.sha256 },
         signal,
+        verificationMs(entry.size),
       )
       if (signal.aborted) return
-      if (!session || session.state === 'done') return this.#drop(entry)
+      if (session === null) return this.#drop(entry)
+      if (!session || !matchesProgress(entry, session)) return this.#retry(entry)
+      if (session.batchId !== entry.batchId) return this.#drop(entry)
+      if (session.state === 'done') return this.#drop(entry)
+      if (session.state === 'finishing') return this.#later(entry, 'waiting', BUSY_RETRY_MS, null)
       if (session.state === 'paused') {
         entry.state = 'paused'
         return
@@ -562,27 +663,30 @@ export class UploadEngine {
       this.#prehash(entry)
       for (;;) {
         if (signal.aborted) return
-        const again = await checkFile(source, entry.identity, null)
+        const again = await watchProgress(() => checkFile(source, identity, null), signal)
         if (signal.aborted) return
         if (again === 'busy') return this.#later(entry, 'waiting', BUSY_RETRY_MS, 'busy')
         if (again) return this.#fail(entry, again)
         const length = Math.min(this.#chunk, entry.size - offset)
         const started = this.#now()
-        const body = await this.#patch(entry, source, offset, length, signal)
+        const body = await watchProgress(
+          (current, progress) => this.#patch(entry, source, offset, length, current, progress),
+          signal,
+          offset + length === entry.size ? verificationMs(entry.size) : 0,
+        )
         if (signal.aborted) return
-        this.#attempts = 0
+        if (body.session && !matchesProgress(entry, body.session)) return this.#retry(entry)
+        if (body.session && body.session.batchId !== entry.batchId) return this.#drop(entry)
         if (body.ok) {
+          if (body.session.state === 'done') return this.#drop(entry)
+          if (body.session.offset <= offset) return this.#retry(entry)
           this.#chunk = nextChunkSize(length, this.#now() - started)
           offset = body.session.offset
-          this.#setLive(entry, { offset, sent: offset })
-          if (body.session.state === 'done') return this.#drop(entry)
+          this.#setLive(entry, { offset, sent: offset, attempts: 0 })
           if (this.#yieldTo(entry)) return this.#setLive(entry, { phase: 'pending', speed: null })
           continue
         }
-        if (body.reason === 'offset' && body.session) {
-          offset = body.session.offset
-          continue
-        }
+        if (body.reason === 'offset' && body.session) return this.#retry(entry)
         if (body.reason === 'paused') {
           entry.state = 'paused'
           return
@@ -593,21 +697,18 @@ export class UploadEngine {
         return this.#fail(entry, 'server', body.error)
       }
     } catch (error) {
-      if (error instanceof Stop || signal.aborted) return
-      if (error instanceof NetworkError || (error as Error).name === 'TypeError') {
-        this.#attempts += 1
-        return this.#later(entry, 'retrying', backoffMs(this.#attempts), 'offline')
-      }
+      if (signal.aborted) return
+      if (error instanceof TypeError) return this.#retry(entry, true)
+      if (error instanceof NetworkError) return this.#retry(entry)
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT') return this.#fail(entry, 'missing')
       if (code === 'ECHANGED') return this.#fail(entry, 'changed')
       if (code) return this.#later(entry, 'waiting', BUSY_RETRY_MS, 'busy')
-      this.#attempts += 1
       this.#options.log((error as Error).message)
-      return this.#later(entry, 'retrying', backoffMs(this.#attempts), 'offline')
+      return this.#retry(entry)
     } finally {
-      if (entry.state !== 'queued') this.#live.delete(entry.itemId)
-      this.#save()
+      if (entry.state !== 'queued' && this.#entries.includes(entry)) this.#live.delete(entry.itemId)
+      if (!this.#stopped) this.#save()
     }
   }
 
@@ -616,18 +717,28 @@ export class UploadEngine {
     return best !== undefined && best !== entry && best.priority < entry.priority
   }
 
-  async #patch(entry: QueueEntry, source: string, offset: number, length: number, signal: AbortSignal) {
+  async #patch(
+    entry: QueueEntry,
+    source: string,
+    offset: number,
+    length: number,
+    signal: AbortSignal,
+    progress: () => void,
+  ) {
     const handle = await open(source, 'r')
     let sent = 0
     const started = this.#now()
     const stream = new ReadableStream<Uint8Array>({
       pull: async (controller) => {
+        signal.throwIfAborted()
         if (sent >= length) {
           controller.close()
           return
         }
         const piece = Buffer.alloc(Math.min(PIECE, length - sent))
         const { bytesRead } = await handle.read(piece, 0, piece.length, offset + sent)
+        signal.throwIfAborted()
+        progress()
         if (bytesRead === 0) {
           controller.error(Object.assign(new Error('short read'), { code: 'ECHANGED' }))
           return
@@ -643,16 +754,23 @@ export class UploadEngine {
         }
       },
     })
+    const close = () => handle.close().catch(() => {})
+    signal.addEventListener('abort', close, { once: true })
     try {
-      return await this.#request<UploadPatchResponse>(ASSET_API.upload(entry.itemId), {
-        method: 'PATCH',
-        headers: { [UPLOAD_OFFSET_HEADER]: String(offset), 'content-type': 'application/octet-stream' },
-        body: stream,
+      signal.throwIfAborted()
+      return await this.#fetch<UploadPatchResponse>(
+        ASSET_API.upload(entry.itemId),
+        {
+          method: 'PATCH',
+          headers: { [UPLOAD_OFFSET_HEADER]: String(offset), 'content-type': 'application/octet-stream' },
+          body: stream,
+          duplex: 'half',
+        } as RequestInit,
         signal,
-        duplex: 'half',
-      } as RequestInit)
+      )
     } finally {
-      await handle.close().catch(() => {})
+      signal.removeEventListener('abort', close)
+      await close()
     }
   }
 }

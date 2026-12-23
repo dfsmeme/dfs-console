@@ -1,4 +1,4 @@
-import { copyOf, localized } from '@dfs/contracts'
+import { copyOf, errorParts, localized } from '@dfs/contracts'
 import {
   PROVIDER_IDS,
   PROVIDERS_SECTION,
@@ -9,8 +9,9 @@ import {
   UPDATES_SECTION,
 } from '../../../shared/api'
 import { RELEASE_BUILD } from '../../../shared/edition'
+import { agentState } from '../components/settings/provider-status'
 import { settingsSectionsCopy } from '../copy/lib/settings-sections'
-import { PROVIDER_NAMES, providerPreferences } from './providers'
+import { PROVIDER_NAMES, providerForSession, providerPreferences } from './providers'
 
 export const DEFAULT_SECTION = 'general'
 
@@ -77,20 +78,20 @@ export function settingsGroups(snapshot: SettingsSnapshot | null, error: string 
         icon: section.icon,
       }),
     )
-  const maintenance: SettingsSectionEntry[] = []
+  const maintenance: SettingsSectionEntry[] = [page('onboarding')]
   if (RELEASE_BUILD || snapshot?.sections.some(({ id }) => id === UPDATES_SECTION))
     maintenance.push(page(UPDATES_SECTION))
   if (snapshot?.canManageLocalService === true) maintenance.push(page('local-service'))
   maintenance.push(page('about'))
 
   const groups: SettingsGroupEntry[] = [
-    { id: 'console', heading: copy.console, sections: [page('onboarding'), page(DEFAULT_SECTION), page('storage')] },
-    { id: 'connections', heading: copy.connections, sections: [page('devices'), page('remote')] },
+    { id: 'console', heading: copy.console, sections: [page(DEFAULT_SECTION), page('storage')] },
     {
       id: 'providers',
       heading: copy.agents,
       sections: [page(PROVIDERS_SECTION), ...providers, page('agent-instructions')],
     },
+    { id: 'connections', heading: copy.connections, sections: [page('devices'), page('remote')] },
   ]
   if (!snapshot || plugins.length) {
     groups.push({ id: 'plugins', heading: copy.plugins, sections: plugins, pending: snapshot ? undefined : { error } })
@@ -195,6 +196,7 @@ export interface SectionBadge {
   label: string
   tip: string
   tone: 'warning' | 'primary'
+  dot?: boolean
 }
 
 function versionLabel(version: string | null) {
@@ -211,6 +213,9 @@ export function sectionBadge(problem: string | null, status: ProviderStatus | nu
       tip: copyOf(settingsSectionsCopy).updatingName(status.name),
       tone: 'primary',
     }
+  const { key, headline, detail } = agentState(providerForSession(status), true)
+  if (key === 'warning' || key === 'error')
+    return { label: headline, tip: errorParts(detail ?? headline).message, tone: 'warning', dot: true }
   if (status.advisory?.status !== 'behind') return null
   const latest = versionLabel(status.advisory.latestVersion)
   return {

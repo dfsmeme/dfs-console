@@ -26,7 +26,7 @@ skills/effect-curate/ skill『整理效果』：收效果、写描述、在试�
 skills/effect-reference/ skill『参照效果』：负责人改片子时点名一条效果，读描述和演示、照要点改，以效果为准参照风格实现，Remotion 照演示移植
 bench/              试做台的骨架（index.html、bench.js、bench.css、占位内容 content.js、placeholder.svg）：竖屏 1080×1920、一条 GSAP 主时间线、固定种子；每条效果的每一份在缓存里拷一套，只写效果自己的 effect/
 skills/style-reinforce/ skill『加固风格』：什么时候提风格提议、怎么写、复盘、资料换了新版本后核对采纳过的加固
-server/main.ts       Node HTTP 服务：鉴权、去前缀；/api 给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite；启动时清上传的临时文件、变旧库
+server/main.ts       启动：拼起服务，请求交给 `@dfs/plugin-server/front`；页面默认读 dist/，开发模式用包里的 dev-pages.ts；启动时清上传的临时文件、变旧库
 server/plugin.ts     插件的 ID 和名字（同素材插件）
 server/config.ts     数据、缓存的目录
 server/db.ts         style-library.db 的表
@@ -61,7 +61,7 @@ server/app.ts        接口（/api）
 server/mcp.ts        给助手的工具
 server/effects/      效果库：表和各版（library.ts）、试做台的拷出、截帧和渲演示（bench.ts）、新建暂存交整理存下（service.ts）、接口（routes.ts）、整理效果的八个工具，普通对话固定的 save_as_effect、list_effects、get_effect（tools.ts）
 shared/              server 和 web 共用：类型和上限（api.ts）、用法的节（sections.ts）、各版的说明（versions.ts）、逐行对比（text-diff.ts）、提议改字、同一条的判断和告诉助手的话（proposals.ts）、默认名字、第一句、字节数
-web/src/library/     整页（library.tsx）：左栏（library-nav.tsx）、卡片（shelf-cards.tsx，大小 shelf-grid.ts）、分段和个数（shelf.ts）、右键菜单（item-menu.tsx）、详情（item-detail.tsx，封面和示例 shots.tsx，各级要点 points.ts）、对比（compare-dialog.tsx）、收藏和合集（`@dfs/ui` 的 use-organize）、谁在用（use-uses.ts、uses-list.tsx）、从库选用时的项目风格标记、详情底部和确认框（use-project-style.ts、pick-bar.tsx）、删除（delete-items-dialog.tsx）；导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
+web/src/library/     整页（library.tsx）：左栏（library-nav.tsx）、卡片（shelf-cards.tsx，大小 shelf-grid.ts）、分段和个数（shelf.ts）、右键菜单（item-menu.tsx）、详情（item-detail.tsx，封面和示例 shots.tsx，各级要点 points.ts、tier-points.tsx）、整理新版本的标记（revising-badge.tsx）、对比（compare-dialog.tsx）、收藏和合集（`@dfs/ui` 的 use-organize）、谁在用（use-uses.ts、uses-list.tsx）、从库选用时的项目风格标记、详情底部和确认框（use-project-style.ts、pick-bar.tsx）、删除（delete-items-dialog.tsx）；导入（import-dialog.tsx）、新建（new-page.tsx）、一条的页面（style-page.tsx，顶栏 detail-bar.tsx，封面和名字 style-head.tsx）、整理中的页面和那一条提示（curating.tsx）、整理记录和恢复原样（curation.tsx）、用法（usage.tsx）、资料和原件（materials.tsx，目录树 material-tree.ts，读哪边 file-source.ts）、示例和它的右键菜单（examples.tsx）、封面（cover-field.tsx，显示的封面 shown-cover.tsx）、改到一半的判断（draft.ts）、交给对话的卡片（hand-off.ts）、历史和两版的对比（history.tsx，逐行差别 text-diff-view.tsx）、导入新版本（package-dialog.tsx）、退回和离开的弹框（dialogs.tsx）、提议的一条、提议页和对话里的提议卡片（proposals.tsx、proposal-card.tsx）
 web/src/effects/     效果：新建（new-dialog.tsx）、一条的页面（effect-page.tsx）、历史（history.tsx）、整理的横幅（curating.tsx）、在剪辑里看演示（demo.ts）
 web/src/lib/         照素材插件：请求和带进度的上传、事件流、工作台消息（host.ts，含 ui/compose、ui/delegate、ui/open-link、ui/update-model-context、卡片报高度）；地址里的状态和离开前的确认（view-state.ts）
 ```

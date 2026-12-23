@@ -32,12 +32,12 @@
     "en": "ee4263492a895d55"
   },
   "server/agent-text/project-creation.ts": {
-    "zh": "4d7bbd10c751d17d",
-    "en": "5b8ba5ee5a95142c"
+    "zh": "c48469841342173d",
+    "en": "ae427f07c2ffdd47"
   },
   "server/agent-text/remote/bridge.ts": {
-    "zh": "d5e7a8eb191ddfe1",
-    "en": "18b98db0863c2fd2"
+    "zh": "4fc9fc153b9a1fe1",
+    "en": "cfeb94283bd758aa"
   },
   "server/agent-text/threads/asset-cards.ts": {
     "zh": "04ed496af026c220",
@@ -48,8 +48,8 @@
     "en": "d0cb0483c5d4b1ee"
   },
   "server/agent-text/threads/instructions.ts": {
-    "zh": "5c1873c27a6c2a7f",
-    "en": "bca462138b3ec1ac"
+    "zh": "bc4dc0173d5c074f",
+    "en": "e83f6694d1fecfba"
   },
   "server/agent-text/titles/titles.ts": {
     "zh": "2f4e42220a86d75f",

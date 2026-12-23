@@ -7,8 +7,28 @@ import { useEngineChoice } from '@/engines/choose-engine'
 import { embedded, useWindowBarStyle } from '@/lib/host'
 import { ThemeToggle } from './theme-toggle'
 
+export function ViewBar({ icon: Icon, view, children }: { icon: LucideIcon; view: string; children?: ReactNode }) {
+  const barStyle = useWindowBarStyle()
+  return (
+    <header
+      className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4"
+      style={barStyle}
+      data-testid="view-bar"
+    >
+      {barStyle ? null : <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+      <h1 className={barStyle ? 'sr-only' : 'shrink-0 font-heading font-medium text-sm'}>{view}</h1>
+      {children}
+      {embedded ? null : (
+        <div className="ml-auto">
+          <ThemeToggle />
+        </div>
+      )}
+    </header>
+  )
+}
+
 export function PageShell({
-  icon: Icon,
+  icon,
   view,
   project,
   children,
@@ -18,17 +38,10 @@ export function PageShell({
   project?: { name: string; repoDir: string } | null
   children: ReactNode
 }) {
-  const barStyle = useWindowBarStyle()
   const choice = useEngineChoice()
   return (
     <div className="flex h-view flex-col">
-      <header
-        className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-4"
-        style={barStyle}
-        data-testid="view-bar"
-      >
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h1 className="shrink-0 font-heading font-medium text-sm">{view}</h1>
+      <ViewBar icon={icon} view={view}>
         {project && !embedded ? (
           <span className="min-w-0 truncate text-muted-foreground text-sm" title={project.repoDir}>
             {project.name}
@@ -41,12 +54,7 @@ export function PageShell({
           </Button>
         ) : null}
         {choice.dialog}
-        {embedded ? null : (
-          <div className="ml-auto">
-            <ThemeToggle />
-          </div>
-        )}
-      </header>
+      </ViewBar>
       <main className="flex min-h-0 flex-1 flex-col overflow-auto bg-background">{children}</main>
     </div>
   )

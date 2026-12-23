@@ -22,6 +22,7 @@
 manifest.json        给工作台的清单：全局、侧栏里有一项且整页打开（`sidebar: "page"`）、要用存储、给助手的工具、压缩版的两项设置、给助手的流程和目录
 agent/find.md        给助手的流程和目录：先查再答、怎么找一段
 server/main.ts       Node HTTP 服务：先过鉴权，按 --base 去掉前缀；上传的 PATCH 和文件（原文件、压缩版、缩略图）自己处理，其余 /api 交给 Hono，/mcp 给助手，页面默认读 dist/，开发模式交给 Vite
+server/raw-routes.ts 上传的 PATCH 和远程素材预览文件的地址：解开 ID、解不开的回 400
 server/plugin.ts     插件的 ID 和名字（名字在 copy/plugin.ts），鉴权的 Cookie 名和拒绝的说明用；鉴权、路径、事件流、启动、给助手的语言在 `@dfs/plugin-server`
 server/config.ts     数据、缓存目录，工作台地址，存储配置（工作台给的或单独运行时的默认）
 server/storage.ts    存储的闸门：当前目录、写存储都经它；换目录时打断能打断的写、等别的写完再回、不开始新的写
@@ -53,26 +54,30 @@ server/items.ts      登记"这个项目"里的素材：查找的条目、现在
 server/uses.ts       经工作台问哪些项目的分镜、镜头在用，算"未使用"也从它的答案来
 server/project-delete.ts 删除工程时：列出、删掉只给这个项目用的素材和没传完的上传，别的工程在用的留着并写明被谁用着，去掉这个项目的引用和来历；原文件删不掉的留着记录，下次接着删
 server/host-client.ts 凭插件令牌经工作台调别的插件（加入项目、问工程放素材的地方，都转给剪辑）
-server/mcp.ts        给助手的工具（MCP，只在由工作台启动时开）：find_assets、get_asset、look_at_asset、transcribe_asset、save_to_library
+server/mcp.ts        给助手的工具（MCP，只在由工作台启动时开）：find_assets、get_asset、look_at_asset、transcribe_asset、cut_voiceover、save_to_library
 server/transcribe.ts 转写：按内容哈希存结果、同一个素材同时只转一次、一次转一个，每次起一个子进程跑 transcribe-worker.ts（ffmpeg 解成 16 kHz 单声道，silero VAD 切段，SenseVoice-Small 识别，经 sherpa-onnx-node）
 server/transcribe-model.ts 识别模型：第一次用时下载到 cache/assets/models/，校验大小和 sha256、解压，失败的原因和怎么重试
 server/transcript.ts 转写的句子：按标点切句、句子起止、逐字起点；子进程的消息格式
 server/transcribe-tool.ts transcribe_asset 的说明、参数、进度和分页的回话
+server/voice-cut.ts  口播精剪：按给的几段逐样本接成一段新录音，段在原录音和新录音里的起止按素材 ID 存着
+server/voice-cut-tool.ts cut_voiceover 的说明、参数和回话
 server/sherpa-onnx-node.d.ts sherpa-onnx-node 用到的那几样的类型（包里没带）
 server/settings.ts   设置：读清单里的声明，按 DFS_PLUGIN_SETTINGS 或工作台推来的值取值
 server/testing.ts    测试用的工具：临时目录、假的 ffprobe、现做小媒体文件、不降优先级的 ffmpeg
 shared/api.ts        server 和 web 共用的接口类型
 shared/bytes.ts      字节数的写法，server 和 web 共用
 shared/asset-sort.ts 列表的排序（名字、添加时间、大小，正序倒序）和它在地址里的写法，server 和 web 共用
+shared/source-plan.ts 转托管、移除来源能不能确认和不能的原因，server 和 web 共用
 shared/project-text.ts 写到项目时没有名字的写法（已移除的项目、某个项目），server 和 web 共用
 web/                 Vite + React 页面，@ 指向 web/src
-  src/library/       素材库：列表（library.tsx，外壳用 `@dfs/ui` 的 library-frame）、来源树和左栏（asset-nav.tsx）、收藏和合集（`@dfs/ui` 的 use-organize）、一次删几个（delete-assets-dialog.tsx，分成几份在 delete-plan.ts）、搜、项目的下拉、种类的筛（filters.tsx，种类那一排放不放得下在 kind-row.ts）、挑素材（asset-picker.tsx：地址带 pick=1 时整页只画它，给别的插件嵌在弹框里用）、显示方式和排序的控件（view-options.tsx）、按种类分段（asset-groups.ts，段标题和卡片墙在 asset-sections.tsx）、列表视图（asset-table.tsx，按宽度留哪几列在 table-columns.ts）、卡片（asset-card.tsx，几列多高和方向键在 card-grid.ts，缩略图铺满还是放全在 thumb-fit.ts）、滚到选中的和焦点（use-list-focus.ts）、详情（asset-detail.tsx）、哪些分镜和镜头在用（asset-uses.tsx，分项目和收起在 use-groups.ts）、视频和音频的播放控件（media-player.tsx，时间、按键和循环一段在 player-time.ts）、上传进度和没传完的（upload-panel.tsx）、添加和关联项目（add-assets.tsx，和工作台共用 `@dfs/ui` 的 asset-scan、source-selection）、准备离线使用和管理副本（offline.tsx）、原位置和转托管（source-actions.tsx）、导入进度（import-dialog.tsx，命令面板的部件在 palette.tsx，进度和结果的文字、打开时先看什么在 import-result.ts）、临时选用时的项目条和标记（project-bar.tsx，本项目的清单和谁在用在 use-project-assets.ts）、加入项目时改位置（add-to-project-dialog.tsx：放在哪、路径、同名时替换还是另存、整个文件夹一起加；结果、默认路径、标记在 add-to-project.ts）、交给助手的交接卡片（hand-off.ts）、卡片的右键菜单（asset-menu.tsx，卡片上改名先选中的那段在 name-stem.ts）
+  src/library/       素材库：列表（library.tsx，外壳用 `@dfs/ui` 的 library-frame，读列表和详情在 use-assets.ts，整块的空和出错在 area-states.tsx，拖进来在 use-file-drop.ts）、位置一条和来源状态（location-bar.tsx）、文件夹一排（folder-strip.tsx，层级在 folder-view.ts）、左栏（asset-nav.tsx）和来源树（source-tree.tsx）、收藏和合集（`@dfs/ui` 的 use-organize）、一次删几个（delete-assets-dialog.tsx，分成几份在 delete-plan.ts）、搜、项目的下拉、种类的筛（filters.tsx，种类那一排放不放得下在 kind-row.ts）、挑素材（asset-picker.tsx：地址带 pick=1 时整页只画它，给别的插件嵌在弹框里用）、显示方式和排序的控件（view-options.tsx）、按种类分段（asset-groups.ts，段标题和卡片墙在 asset-sections.tsx）、列表视图（asset-table.tsx，按宽度留哪几列在 table-columns.ts）、卡片（asset-card.tsx，几列多高和方向键在 card-grid.ts，缩略图铺满还是放全在 thumb-fit.ts，长名字留住结尾在 kept-tail.ts）、列数变了时留住位置（scroll-anchor.ts）、滚到选中的和焦点（use-list-focus.ts）、详情（asset-detail.tsx）、哪些分镜和镜头在用（asset-uses.tsx，分项目和收起在 use-groups.ts）、视频和音频的播放控件（media-player.tsx，时间、按键和循环一段在 player-time.ts）、上传进度和没传完的（upload-panel.tsx）、添加和关联项目（add-assets.tsx，和工作台共用 `@dfs/ui` 的 asset-scan、source-selection）、准备离线使用和管理副本（offline.tsx）、原位置和转托管（source-actions.tsx）、导入进度（import-dialog.tsx，命令面板的部件在 palette.tsx，进度和结果的文字、打开时先看什么在 import-result.ts）、临时选用时的项目条和标记（project-bar.tsx，本项目的清单和谁在用在 use-project-assets.ts）、加入项目时改位置（add-to-project-dialog.tsx：放在哪、路径、同名时替换还是另存、整个文件夹一起加；结果、默认路径、标记在 add-to-project.ts）、交给助手的交接卡片（hand-off.ts）、卡片的右键菜单（asset-menu.tsx，卡片上改名先选中的那段在 name-stem.ts）
   src/lib/pick-session.ts 挑素材：打开它的插件说的开关、哪次打开时开始的上传传完要交回、交回和取消的消息
   src/lib/upload-client.ts 交给工作台的上传队列，设备文件选择和拖放共用 @dfs/ui 的 pick-files、upload-handles
   src/lib/view-state.ts 地址里的来源和目录、看哪一部分、项目、种类、搜索和选中的素材，播一段的 from、to（只用一次）；整页打开（有页头）还是在工作面板里（`opensAsPage`）
   src/lib/view-prefs.ts 每个浏览器记住的显示方式、排序、分组和收起的段（localStorage，整页和工作面板共用）
   src/lib/browse-path.ts 本机路径的显示
   src/lib/api.ts     接口和事件流
+  src/lib/library-feed.ts 列表、详情和事件流按版本衔接：回复包含了事件就不重读，探测结果只更新一个素材
   src/lib/request.ts 发请求：连不上、回的不是 JSON 时照出错说明的写法给出中文的原因
   src/lib/host.ts    嵌在工作台里时收工作台发来的主题、视图布局（布局记在 <html data-layout>）和显示没显示（`useHostVisible`），发 ui/create-project 请求新建项目、ui/open-view 跳到工程的剪辑、ui/compose 把素材交给助手，弹框开着时告诉工作台、收工作台转来的关弹框（`useHostModal`）
   src/components/    种类的小标、波形、路径前面换成 ~（path-text.tsx，包一层 `@dfs/ui` 的 PathText）

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { hyperframesMediaTags, mediaSrcOf, mediaTagsOf } from './hyperframes-media-tags.ts'
+import { filmMediaTags, mediaSrcOf, mediaTagsOf } from './hyperframes-media-tags.ts'
 
 const INDEX = [
   '<!doctype html>',
@@ -74,7 +74,7 @@ describe('HyperFrames 媒体标签', () => {
       await mkdir(path.join(repo, 'video', 'compositions'), { recursive: true })
       await writeFile(path.join(repo, 'video', 'index.html'), INDEX)
       await writeFile(path.join(repo, 'video', 'compositions', 'outro.html'), OUTRO)
-      const tags = await hyperframesMediaTags(repo, 'video')
+      const tags = await filmMediaTags(repo, { engine: 'hyperframes', dir: 'video' })
       expect(tags.map(({ file, id }) => `${file}#${id}`)).toEqual([
         'video/index.html#screen',
         'video/index.html#null',

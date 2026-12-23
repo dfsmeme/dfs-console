@@ -242,6 +242,20 @@ function Stepper({ tracks, selected, onSelect }: SelectionPanelProps) {
   )
 }
 
+function DetailHeader({ kind, ...props }: SelectionPanelProps & { kind: string }) {
+  return (
+    <header className="flex items-start gap-2">
+      <h2 className="min-w-0 break-all py-0.5 font-medium text-sm" data-testid="reference-name">
+        {props.selected.item.label}
+      </h2>
+      <ToneBadge tone="muted" className="mt-0.5 shrink-0">
+        {kind}
+      </ToneBadge>
+      <Stepper {...props} />
+    </header>
+  )
+}
+
 export function SelectionPanel(props: SelectionPanelProps) {
   return (
     <div
@@ -442,15 +456,7 @@ function ImageDetail(props: SelectionPanelProps & { item: TimelineItem }) {
   const range: LoopRange = { key: item.key, from: item.from, to: item.to, label: item.label }
   return (
     <>
-      <header className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <ToneBadge tone="muted">{copy.image}</ToneBadge>
-          <Stepper {...props} />
-        </div>
-        <h2 className="break-all text-sm font-medium" data-testid="reference-name">
-          {item.label}
-        </h2>
-      </header>
+      <DetailHeader {...props} kind={copy.image} />
       {media ? <SoloPreview title={item.label} media={media} ranges={[]} rangesLabel="" fps={fps} /> : null}
       <div className={BUTTON_ROW}>
         {path ? (
@@ -497,21 +503,19 @@ function AssistantButton({
   const copy = useCopy(selectionPanelCopy)
 
   return (
-    <div className={BUTTON_ROW}>
-      <Hint label={blocked ?? (open ? copy.closeHand : null)}>
-        <Toggle
-          size="sm"
-          className={TOGGLE_PADDING}
-          pressed={open && blocked === null}
-          disabled={blocked !== null}
-          onPressedChange={onChange}
-          data-testid="clip-assistant"
-        >
-          <MessageSquarePlus />
-          {copy.hand}
-        </Toggle>
-      </Hint>
-    </div>
+    <Hint label={blocked ?? (open ? copy.closeHand : null)}>
+      <Toggle
+        size="sm"
+        className={TOGGLE_PADDING}
+        pressed={open && blocked === null}
+        disabled={blocked !== null}
+        onPressedChange={onChange}
+        data-testid="clip-assistant"
+      >
+        <MessageSquarePlus />
+        {copy.hand}
+      </Toggle>
+    </Hint>
   )
 }
 
@@ -533,15 +537,7 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
   const panelLabelText = panelsText(context?.panels ?? panelsOverlapping(panels, item.from, item.to))
   return (
     <>
-      <header className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <ToneBadge tone="muted">{kindLabel(item)}</ToneBadge>
-          <Stepper {...props} />
-        </div>
-        <h2 className="break-all text-sm font-medium" data-testid="reference-name">
-          {item.label}
-        </h2>
-      </header>
+      <DetailHeader {...props} kind={kindLabel(item)} />
       {path && solo && soloMedia ? (
         <SoloPreview
           key={repoPath}
@@ -553,22 +549,25 @@ function ReferenceDetail(props: SelectionPanelProps & { item: TimelineItem }) {
           length={item.fileLength ?? null}
           onClose={() => setSolo(false)}
         />
-      ) : path ? (
-        <div className={BUTTON_ROW}>
-          <SoloButton onOpen={openSolo} />
-          <OpenViewerButton request={viewerRequestFor(project, item, path)} />
-        </div>
-      ) : (
-        <div className={BUTTON_ROW}>
-          <BlockedButton icon={<Eye />} label={copy.solo} />
-          <BlockedButton icon={<FileSearch />} label={copy.viewInPanel} />
-        </div>
-      )}
-      <AssistantButton
-        blocked={context ? null : UNKNOWN_FILE()}
-        open={props.clipNoteOpen}
-        onChange={(open) => props.onClipNote(item, open)}
-      />
+      ) : null}
+      <div className={BUTTON_ROW}>
+        <AssistantButton
+          blocked={context ? null : UNKNOWN_FILE()}
+          open={props.clipNoteOpen}
+          onChange={(open) => props.onClipNote(item, open)}
+        />
+        {path ? (
+          <>
+            {solo && soloMedia ? null : <SoloButton onOpen={openSolo} />}
+            <OpenViewerButton request={viewerRequestFor(project, item, path)} />
+          </>
+        ) : (
+          <>
+            <BlockedButton icon={<Eye />} label={copy.solo} />
+            <BlockedButton icon={<FileSearch />} label={copy.viewInPanel} />
+          </>
+        )}
+      </div>
       {path ? <FileSection path={path} kind={soloKind} /> : null}
       {repoPath ? <AssetLocate repoPath={repoPath} /> : null}
       <Section title={copy.usage} testId="reference-usage">

@@ -1,4 +1,5 @@
 import { CLIMB_SEVERITY_NAMES, CLIMB_STATUS_NAMES, climbRoundName, copyOf, type HostClimbIssue } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { type Choice, ChoiceSelect } from '@dfs/ui/components/choice-select'
 import { Notice } from '@dfs/ui/components/notice'
 import { Field, Side } from '@dfs/ui/components/side'
@@ -8,6 +9,7 @@ import { Input } from '@dfs/ui/components/ui/input'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Textarea } from '@dfs/ui/components/ui/textarea'
 import { errorFailure, UNREACHABLE } from '@dfs/ui/lib/failure'
+import { focusStop, keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { Check, CheckCheck, PencilLine, RotateCcw, X } from 'lucide-react'
@@ -203,7 +205,11 @@ function ItemCard({
   const canEdit = item.proposals.length > 0
   return (
     <li
-      className={cn('@container flex flex-col gap-2.5 rounded-xl border p-3', !open && 'opacity-72')}
+      className={cn(
+        '@container flex flex-col gap-2.5 rounded-xl border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        !open && 'opacity-72',
+      )}
+      {...focusStop}
       data-testid="climb-item"
       data-item={item.key}
       data-decision={item.decision ?? undefined}
@@ -240,9 +246,10 @@ function ItemCard({
       ) : null}
       {open ? (
         <div className="flex flex-wrap gap-1.5">
-          <Button
+          <BusyButton
             size="sm"
-            disabled={disabled || busy || item.blocked !== null}
+            loading={busy}
+            disabled={disabled || item.blocked !== null}
             onClick={() =>
               void onAdopt(edits ?? {}).then((done) => {
                 if (done) setEdits(null)
@@ -250,9 +257,9 @@ function ItemCard({
             }
             data-testid="climb-adopt"
           >
-            {busy ? <Spinner /> : <Check />}
+            <Check />
             {copy.adopt}
-          </Button>
+          </BusyButton>
           {edits ? (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEdits(null)}>
               <X />
@@ -271,18 +278,18 @@ function ItemCard({
             </Button>
           ) : null}
           {edits ? null : (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={onReject} data-testid="climb-reject">
+            <BusyButton variant="ghost" size="sm" disabled={busy} onClick={onReject} data-testid="climb-reject">
               <X />
               {copy.reject}
-            </Button>
+            </BusyButton>
           )}
         </div>
       ) : item.decision === 'rejected' ? (
         <div className="flex">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onRestore} data-testid="climb-restore">
+          <BusyButton variant="ghost" size="sm" disabled={busy} onClick={onRestore} data-testid="climb-restore">
             <RotateCcw />
             {copy.restore}
-          </Button>
+          </BusyButton>
         </div>
       ) : null}
     </li>
@@ -407,7 +414,7 @@ export function ClimbSide({
       {error ? <Notice tone="error" title={error} testId="climb-error" /> : null}
       {view?.problem ? <Notice tone="warning" title={view.problem} /> : null}
       {view && chosen ? (
-        <>
+        <div ref={keepFocus} tabIndex={-1} className="flex min-w-0 flex-col gap-3 outline-none">
           <div className="flex flex-wrap items-center gap-2">
             {choices.length > 1 ? (
               <ChoiceSelect
@@ -425,9 +432,10 @@ export function ClimbSide({
               {copy.openCount(open.length, decided)}
             </span>
             {adoptable.length > 1 && !running ? (
-              <Button
+              <BusyButton
                 size="sm"
                 variant="outline"
+                loading={busy === 'all'}
                 disabled={disabled || busy !== null}
                 onClick={() =>
                   void settle('all', () =>
@@ -440,9 +448,9 @@ export function ClimbSide({
                 }
                 data-testid="climb-adopt-all"
               >
-                {busy === 'all' ? <Spinner /> : <CheckCheck />}
+                <CheckCheck />
                 {copy.adoptAll}
-              </Button>
+              </BusyButton>
             ) : null}
           </div>
           {view.checks.some((check) => check.includes(copy.failed)) ? (
@@ -460,7 +468,7 @@ export function ClimbSide({
           <ul className="flex flex-col gap-2 empty:hidden">
             {[...open, ...items.filter((item) => item.decision !== null)].map((item) => (
               <ItemCard
-                key={`${view.round}-${item.key}`}
+                key={`${view.round}-${item.key}-${item.decision}`}
                 item={item}
                 busy={busy === item.key}
                 disabled={disabled || running || (busy !== null && busy !== item.key)}
@@ -477,7 +485,7 @@ export function ClimbSide({
             ))}
           </ul>
           <Issues title={copy.otherIssues} issues={view.other} />
-        </>
+        </div>
       ) : null}
     </Side>
   )

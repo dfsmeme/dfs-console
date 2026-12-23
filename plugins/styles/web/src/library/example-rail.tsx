@@ -169,7 +169,7 @@ export function ExampleRail({
   return (
     <aside
       aria-label={copy.examples}
-      className="sticky top-0 max-h-[calc(100svh-5rem)] min-w-0 overflow-y-auto"
+      className="sticky top-0 max-h-[calc(100svh-8rem)] min-w-0 overflow-y-auto"
       data-example-rail={ordered.length}
     >
       {ordered.length ? (

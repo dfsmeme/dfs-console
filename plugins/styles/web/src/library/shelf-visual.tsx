@@ -38,9 +38,17 @@ export function ShelfVisual({ item, small = false }: { item: ShelfItem; small?: 
   )
 }
 
-export function ColorDots({ colors, limit = 8 }: { colors: readonly string[]; limit?: number }) {
+export function ColorDots({
+  colors,
+  limit = 8,
+  className,
+}: {
+  colors: readonly string[]
+  limit?: number
+  className?: string
+}) {
   return (
-    <span className="flex items-center gap-1" aria-hidden="true" data-color-dots={colors.length}>
+    <span className={cn('flex items-center gap-1', className)} aria-hidden="true" data-color-dots={colors.length}>
       {colors.slice(0, limit).map((color) => (
         <span
           key={color}

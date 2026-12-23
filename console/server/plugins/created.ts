@@ -39,16 +39,6 @@ function metaOfMessage(message: unknown): ResultMeta[] {
   return meta && typeof meta === 'object' ? [{ id: (message as { id?: unknown }).id, meta }] : []
 }
 
-function resultMetas(body: string, contentType: string | undefined) {
-  return messagesOf(body, (contentType ?? '').toLowerCase())
-    .flatMap(parsed)
-    .flatMap(metaOfMessage)
-}
-
-export function metasInMcpResponse(body: string, contentType: string | undefined): unknown[] {
-  return resultMetas(body, contentType).map((found) => found.meta)
-}
-
 export interface ResultSubject {
   id: string | number
   subject: string
@@ -59,18 +49,6 @@ function subjectsOf(found: readonly ResultMeta[]): ResultSubject[] {
     const subject = subjectOf(meta)
     return subject && (typeof id === 'string' || typeof id === 'number') ? [{ id, subject }] : []
   })
-}
-
-export function subjectsInMcpResponse(body: string, contentType: string | undefined): ResultSubject[] {
-  return subjectsOf(resultMetas(body, contentType))
-}
-
-export function createdInMcpResponse(body: string, contentType: string | undefined): ViewLinkTarget[] {
-  return metasInMcpResponse(body, contentType).flatMap(createdTargetsOf)
-}
-
-export function cardsInMcpResponse(body: string, contentType: string | undefined): PluginCard[] {
-  return cardsOf(metasInMcpResponse(body, contentType))
 }
 
 function cardsOf(metas: readonly unknown[]) {

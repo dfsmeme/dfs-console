@@ -13,7 +13,6 @@ import { hashing, PARTS_DIR } from './take-file.ts'
 import { unchanged } from './verified-files.ts'
 
 export class Originals {
-  readonly catalogId = randomId('catalog')
   readonly db: Database
   readonly library: Library
   readonly gate: StorageGate
@@ -78,13 +77,7 @@ export class Originals {
     if (!info || file !== this.path(record)) return record
     const media = mediaClassOf(record.ext, info)
     const kind = guessKind(record.name, record.folderPath, info, media)
-    this.db
-      .prepare(
-        `UPDATE assets SET media=?, info=?,duration=?,width=?,height=?,kind=CASE WHEN kind=guessed_kind THEN ? ELSE kind END,guessed_kind=? WHERE id=?`,
-      )
-      .run(media, JSON.stringify(info), info.duration, info.width, info.height, kind, kind, record.id)
-    this.library.sourceChanged()
-    return this.library.get(record.id) ?? record
+    return this.library.probed(record.id, info, media, kind) ?? record
   }
   async openVerified(record: AssetRecord, signal = this.gate.readSignal()): Promise<OpenFile | null> {
     if (record.fileKey !== fileKeyFor(record.hash, record.ext)) return null

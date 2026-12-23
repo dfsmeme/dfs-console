@@ -24,16 +24,19 @@ import { mediaRoutes } from './app.ts'
 import { assetRoutes } from './asset-routes.ts'
 import { climbViewRoutes } from './climb/view.ts'
 import { uiInstanceCopy } from './copy/ui-instance.ts'
+import { editRoutes } from './edit/routes.ts'
 import { type EffectSite, type EffectSites, effectSiteName } from './effect-sites.ts'
 import { effectRoutes } from './effects.ts'
+import { locateLine } from './film-check.ts'
 import { frameDependencies } from './frame-dependencies.ts'
 import { type FrameMedia, frameStaticBase, frameStaticPath, openFrameMedia } from './frame-media.ts'
-import { hyperframesInfo, sandboxBase, sandboxSlugBase } from './hyperframes.ts'
-import { locateLine } from './hyperframes-check.ts'
+import { HOST_PAGE_POLICY } from './frame-page.ts'
+import { sandboxBase, sandboxSlugBase } from './frame-site.ts'
+import { hyperframesInfo } from './hyperframes.ts'
 import { locateHyperframesElements, parseElementsRequest } from './hyperframes-elements.ts'
-import { hyperframesMediaTags } from './hyperframes-media-tags.ts'
-import { HOST_PAGE_POLICY } from './hyperframes-page.ts'
+import { filmMediaTags } from './hyperframes-media-tags.ts'
 import { FrameStills } from './hyperframes-stills.ts'
+import { jianyingRoutes } from './jianying/routes.ts'
 import { parseCheckRequest } from './local-cache.ts'
 import { panelRoutes } from './panels.ts'
 import { cacheDirFor } from './project.ts'
@@ -144,22 +147,26 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
     if (typeof site === 'string' || !Array.isArray(body?.lines))
       return c.json({ error: copyOf(uiInstanceCopy).badFormat }, 400)
     const lines = body.lines.filter((line): line is string => typeof line === 'string').slice(0, LOCATE_LIMIT)
-    const found: LocateResponse = await locateLine(path.join(site.root, site.project.dir), lines)
+    const found: LocateResponse = await locateLine(path.join(site.root, site.project.dir), site.project.engine, lines)
     return c.json(found)
   })
   app.post('/hyperframes/:slug/elements', async (c) => {
     const site = await siteOf(c.req.param('slug'))
     const refs = parseElementsRequest(await c.req.json().catch(() => null))
     if (typeof site === 'string' || !refs) return c.json({ error: copyOf(uiInstanceCopy).badFormat }, 400)
-    const body: ElementsResponse = { at: await locateHyperframesElements(site.root, site.project.dir, refs) }
+    const body: ElementsResponse = { at: await locateHyperframesElements(site.root, site.project, refs) }
     return c.json(body, 200, { 'Cache-Control': 'no-store' })
   })
   app.get('/hyperframes/:slug/media-tags', async (c) => {
     const site = await siteOf(c.req.param('slug'))
     if (typeof site === 'string') return c.json({ error: site }, 404)
-    const body: MediaTagsResponse = { tags: await hyperframesMediaTags(site.root, site.project.dir) }
+    const body: MediaTagsResponse = { tags: await filmMediaTags(site.root, site.project) }
     return c.json(body, 200, { 'Cache-Control': 'no-store' })
   })
+  app.route(
+    '/hyperframes/:slug/edit',
+    editRoutes((slug) => (find(slug)?.engine === 'web' ? context.edit : null)),
+  )
   app.route(
     '/hyperframes/:slug',
     mediaRoutes((c) => media.get(c.req.param('slug') ?? '')?.media ?? null),
@@ -170,7 +177,12 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
     const seconds = Number(c.req.query('seconds'))
     if (typeof site === 'string' || !Number.isFinite(seconds) || seconds < 0)
       return c.json({ error: copyOf(uiInstanceCopy).badFormat }, 400)
-    const result = await stills.still(path.join(site.root, site.project.dir), seconds, String(versions.get(slug) ?? 0))
+    const result = await stills.still(
+      site.project.engine,
+      path.join(site.root, site.project.dir),
+      seconds,
+      String(versions.get(slug) ?? 0),
+    )
     if (!result.ok)
       return c.json({ ok: false, error: result.error } satisfies StillFailure, 200, { 'Cache-Control': 'no-store' })
     return c.body(new Uint8Array(result.png), 200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' })
@@ -186,6 +198,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
     '/renders',
     renderRoutes(() => renders.api),
   )
+  app.route('/jianying', jianyingRoutes(context.jianying))
   app.route('/panels', panelRoutes(panels))
   app.route('/effects', effectRoutes(context.hostClient))
   app.route('/climbs', climbViewRoutes(context.climbs))
@@ -254,7 +267,7 @@ export async function openUi(context: ServerContext, options: UiOptions): Promis
 
   function watchProject(project: EngineProject | null) {
     const wanted = new Map(
-      project?.engine === 'hyperframes' ? [[engineProjectSlug(project.dir), project] as const] : [],
+      project && project.engine !== 'remotion' ? [[engineProjectSlug(project.dir), project] as const] : [],
     )
     for (const [slug, watcher] of watching) {
       if (wanted.has(slug)) continue

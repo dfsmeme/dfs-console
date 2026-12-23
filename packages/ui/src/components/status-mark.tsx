@@ -3,8 +3,6 @@ import { cn } from '../lib/utils'
 
 export type StatusKind = 'waiting' | 'failed' | 'running' | 'unseen' | 'pinned'
 
-export const STATUS_ORDER: readonly StatusKind[] = ['waiting', 'failed', 'running', 'unseen', 'pinned']
-
 export const STATUS_TONE: Record<StatusKind, string> = {
   waiting: 'bg-warning',
   failed: 'bg-destructive',

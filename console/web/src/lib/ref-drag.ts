@@ -8,10 +8,12 @@ import {
   VIEW_DRAG_ENDED,
   VIEW_DRAG_STARTED,
 } from '@dfs/contracts'
+import { viewServes } from './view-bridge'
 
 export interface RefDrag {
   ref: DragRef
   owner: string
+  source: string
   post: (message: RefDropped) => void
 }
 
@@ -34,8 +36,8 @@ export function endRefDrag(token: string) {
   if (current?.ref.token === token) current = null
 }
 
-export function forgetRefDrags(owner: string) {
-  if (current?.owner === owner) current = null
+export function forgetRefDrags(owner: string, source: string) {
+  if (current?.owner === owner && current.source === source) current = null
 }
 
 export function activeRefDrag() {
@@ -44,10 +46,10 @@ export function activeRefDrag() {
 
 export type RefDropResult = 'dropped' | 'lost'
 
-export function dropRef(transfer: Pick<DataTransfer, 'getData'>, owner: string): RefDropResult {
+export function dropRef(transfer: Pick<DataTransfer, 'getData'>, conversation: string): RefDropResult {
   const ref = parseDragRef(transfer.getData(DRAG_REF_TYPE))
   const drag = current
-  if (!ref || !drag || drag.ref.token !== ref.token || drag.owner !== owner) return 'lost'
+  if (!ref || !drag || drag.ref.token !== ref.token || !viewServes(drag.owner, conversation)) return 'lost'
   current = null
   drag.post({ method: REF_DROPPED, params: { token: ref.token, kind: ref.kind, id: ref.id } })
   return 'dropped'

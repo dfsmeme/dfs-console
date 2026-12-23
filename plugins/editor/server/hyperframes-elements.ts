@@ -1,8 +1,8 @@
 import path from 'node:path'
-import { HYPERFRAMES_ENTRY, type SourceLocation } from '@dfs/contracts'
+import { type EngineProject, HYPERFRAMES_ENTRY, type SourceLocation } from '@dfs/contracts'
 import { ELEMENT_REF_LIMIT, type ElementRef } from '../shared/api.ts'
-import { readSources } from './hyperframes-check.ts'
-import { withoutComments } from './hyperframes-page.ts'
+import { readSources } from './film-check.ts'
+import { withoutComments } from './frame-page.ts'
 
 export interface SourceNode {
   tag: string
@@ -167,8 +167,12 @@ export function locateElements(
   })
 }
 
-export async function locateHyperframesElements(repoDir: string, dir: string, refs: readonly ElementRef[]) {
-  const { sources } = await readSources(path.join(repoDir, dir))
+export async function locateHyperframesElements(
+  repoDir: string,
+  { engine, dir }: EngineProject,
+  refs: readonly ElementRef[],
+) {
+  const { sources } = await readSources(path.join(repoDir, dir), undefined, engine)
   return locateElements(sources, refs, dir)
 }
 

@@ -43,7 +43,12 @@ function ProjectSwitcher({ projects, current }: { projects: readonly ProjectSumm
         if (typeof value === 'string' && value !== current.id) navigate(filesPath(value))
       }}
     >
-      <SelectTrigger size="sm" className="w-auto min-w-0 max-w-44 shrink" aria-label={tx.project} data-files-project>
+      <SelectTrigger
+        size="sm"
+        className="w-auto min-w-0 max-w-[30%] shrink @[28rem]:max-w-44"
+        aria-label={tx.project}
+        data-files-project
+      >
         <SelectValue>{projectLabel(current)}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="start" alignItemWithTrigger={false}>

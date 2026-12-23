@@ -18,13 +18,18 @@ const LIST_MARK = /^([-*+] )/
 
 type Row = StyleTierItem & { key: number }
 
+const markOf = (text: string) => LIST_MARK.exec(text)?.[1] ?? ''
+const bodyOf = (text: string) => text.slice(markOf(text).length)
+
 export function TierTag({
   tier,
   disabled,
+  className,
   onChange,
 }: {
   tier: StyleTier
   disabled?: boolean
+  className?: string
   onChange: (tier: StyleTier) => void
 }) {
   const copy = useCopy(tiersCopy)
@@ -36,7 +41,10 @@ export function TierTag({
         render={
           <button
             type="button"
-            className="shrink-0 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+            className={cn(
+              'shrink-0 cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default',
+              className,
+            )}
             aria-label={copy.tierOf(copy[tier])}
             data-tier={tier}
           />
@@ -131,34 +139,33 @@ export function TierLines({
     const row = rows[at]
     if (!row) return
     const { selectionStart: start, selectionEnd: end } = field
+    const mark = markOf(row.text)
+    const body = bodyOf(row.text)
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      const before = row.text.slice(0, start)
-      let after = row.text.slice(end)
-      const mark = LIST_MARK.exec(before)?.[1] ?? ''
-      if (mark && !LIST_MARK.test(after)) after = `${mark}${after.trimStart()}`
-      const added: Row = { tier: row.tier, text: after, key: counter.current++ }
-      focusAt.current = { key: added.key, at: mark.length }
-      commit([...rows.slice(0, at), { ...row, text: before }, added, ...rows.slice(at + 1)])
+      const after = mark ? body.slice(end).trimStart() : body.slice(end)
+      const added: Row = { tier: row.tier, text: `${mark}${after}`, key: counter.current++ }
+      focusAt.current = { key: added.key, at: 0 }
+      commit([...rows.slice(0, at), { ...row, text: `${mark}${body.slice(0, start)}` }, added, ...rows.slice(at + 1)])
       return
     }
     if (event.key === 'Backspace' && start === 0 && end === 0 && at > 0) {
       const previous = rows[at - 1]
       if (!previous) return
       event.preventDefault()
-      focusAt.current = { key: previous.key, at: previous.text.length }
-      commit([...rows.slice(0, at - 1), { ...previous, text: previous.text + row.text }, ...rows.slice(at + 1)])
+      focusAt.current = { key: previous.key, at: bodyOf(previous.text).length }
+      commit([...rows.slice(0, at - 1), { ...previous, text: previous.text + body }, ...rows.slice(at + 1)])
       return
     }
     const target =
       event.key === 'ArrowUp' && start === 0
         ? rows[at - 1]
-        : event.key === 'ArrowDown' && end === row.text.length
+        : event.key === 'ArrowDown' && end === body.length
           ? rows[at + 1]
           : null
     if (target) {
       event.preventDefault()
-      focusAt.current = { key: target.key, at: event.key === 'ArrowUp' ? target.text.length : 0 }
+      focusAt.current = { key: target.key, at: event.key === 'ArrowUp' ? bodyOf(target.text).length : 0 }
       setRows([...rows])
     }
   }
@@ -174,19 +181,25 @@ export function TierLines({
       {rows.map((row, at) => {
         const tier = row.tier ?? fallback
         const previous = rows[at - 1]
-        const grouped = at > 0 && previous && (previous.tier ?? fallback) !== tier
+        const leads = !previous || (previous.tier ?? fallback) !== tier
+        const mark = markOf(row.text)
         return (
           <div
             key={row.key}
-            className={cn('flex items-start gap-2 px-2 py-0.5', grouped && 'mt-1 border-t pt-1.5')}
+            className={cn('group/line flex items-start gap-2 px-2 py-0.5', previous && leads && 'mt-1 border-t pt-1.5')}
             data-tier-line={tier}
           >
-            <span className="flex h-6 items-center">
+            <span className={cn('flex h-6 shrink-0 items-center', ui === 'en' ? 'w-16' : 'w-9')}>
               <TierTag
                 tier={tier}
                 disabled={readOnly}
+                className={
+                  leads
+                    ? undefined
+                    : 'opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within/line:opacity-100 group-hover/line:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-64'
+                }
                 onChange={(next) => {
-                  focusAt.current = { key: row.key, at: row.text.length }
+                  focusAt.current = { key: row.key, at: bodyOf(row.text).length }
                   commit(rows.map((item) => (item.key === row.key ? { ...item, tier: next } : item)))
                 }}
               />
@@ -196,14 +209,18 @@ export function TierLines({
                 if (node) fields.current.set(row.key, node)
                 else fields.current.delete(row.key)
               }}
-              value={row.text}
+              value={row.text.slice(mark.length)}
               rows={1}
               readOnly={readOnly}
               placeholder={rows.length === 1 ? placeholder : undefined}
               aria-invalid={invalid ? true : undefined}
               className="field-sizing-content min-h-6 w-full min-w-0 resize-none bg-transparent text-base text-foreground leading-6 outline-none placeholder:text-muted-foreground/72 sm:text-sm sm:leading-6"
               onChange={(event) =>
-                commit(rows.map((item) => (item.key === row.key ? { ...item, text: event.currentTarget.value } : item)))
+                commit(
+                  rows.map((item) =>
+                    item.key === row.key ? { ...item, text: mark + event.currentTarget.value } : item,
+                  ),
+                )
               }
               onKeyDown={(event) => keyDown(event, at)}
               onFocus={onFocus}

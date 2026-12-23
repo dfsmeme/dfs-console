@@ -125,12 +125,10 @@ describe('镜头表给助手的说明和 skill', () => {
     expect(design).toMatch(/不编不存在的素材 ID，material:<id> 只用分镜表里挂了的素材/)
   })
 
-  it('样片的动效标记：HyperFrames 开头和结尾各一个标签，Remotion 一个只占时间的 Sequence', () => {
+  it('样片的镜头和动效标记只写名字，怎么标由当前工程那一节写', () => {
     const writing = section(skills['shotlist-animatic'] ?? '', '写法')
-    expect(writing).toMatch(/motion: 加动效 ID[^\n]*结尾一个 motion: 加动效 ID 再加 :end/)
-    expect(writing).toMatch(
-      /Remotion 是一个只占时间、里面什么都不放的 Sequence，name 写 motion: 加动效 ID，可以和别的重叠/,
-    )
+    expect(writing).toMatch(/motion: 加动效 ID[^\n]*可以和别的重叠[^\n]*怎么标照当前工程那一节/)
+    expect(writing).not.toMatch(/hyperframes|remotion|gsap/i)
     expect(writing).toContain('shot: 加镜头 ID')
     expect(section(skills['shotlist-animatic'] ?? '', '从哪做到哪')).toMatch(/最后一个有标记的镜头的下一个起/)
   })

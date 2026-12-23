@@ -13,6 +13,7 @@ export function hostRequest(options: HostRequestOptions) {
     const origin = options.origin()
     if (!origin) throw new Error(copyOf(mainCopy).starting)
     const token = await options.token(origin)
+    init.signal?.throwIfAborted()
     const headers = { ...(init.headers as Record<string, string> | undefined) }
     if (token) headers.Cookie = withSessionCookie(headers.Cookie, token)
     return options.fetch(`${origin}${path}`, { ...init, headers, redirect: 'manual' })

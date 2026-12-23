@@ -28,7 +28,8 @@ import {
 } from "./tooltip";
 
 const SIDEBAR_WIDTH: string = "16rem";
-const SIDEBAR_WIDTH_MOBILE: string = "18rem";
+// coss: 18rem. Wider here because the drawer also holds the 3.5rem rail.
+const SIDEBAR_WIDTH_MOBILE: string = "20rem";
 const SIDEBAR_WIDTH_ICON: string = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT: string = "b";
 

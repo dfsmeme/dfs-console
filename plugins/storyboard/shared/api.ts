@@ -2,6 +2,7 @@ import type {
   AssetBrief,
   BoardStyle,
   EffectBrief,
+  Engine,
   InheritedStyle,
   PanelLine,
   ShotTime,
@@ -70,7 +71,7 @@ export interface PanelView {
 
 export interface VideoRepoView {
   dir: string
-  engine: 'remotion' | 'hyperframes'
+  engine: Engine
 }
 
 export interface EngineView {
@@ -112,11 +113,6 @@ export type WriteResponse =
   | { ok: false; conflict: boolean; error: string; target: string | null; state: StoryboardState }
 
 export type ServerEvent = { type: 'changed'; stamp: number }
-
-export interface LibraryReadyResponse {
-  ok: boolean
-  error: string | null
-}
 
 export interface FilesResponse {
   files: string[]

@@ -219,6 +219,7 @@ describe('视图请工作台把一段话填进输入框', () => {
     ['空的', { method: VIEW_COMPOSE, id: 1, params: { text: '   ' } }],
     ['太长', { method: VIEW_COMPOSE, id: 1, params: { text: 'x'.repeat(COMPOSE_TEXT_LIMIT + 1) } }],
     ['没有 id', { method: VIEW_COMPOSE, params: { text: 'a' } }],
+    ['引用标识不全', { method: VIEW_COMPOSE, id: 1, params: { text: 'a', cite: { sequence: 1 } } }],
   ])('拒绝%s', (_, data) => {
     expect(parseViewRequest(data)).toBeNull()
   })

@@ -58,6 +58,7 @@ import {
   CodexRpcError,
   type JsonLineRpc,
   METHOD_NOT_FOUND,
+  processReleased,
   type RequestId,
   type RpcHandlers,
   spawnAppServer,
@@ -197,6 +198,7 @@ export function codexAccount(response: { account?: unknown }): ProviderAccount |
 }
 
 export interface CodexConnection {
+  imageHome?: string
   sampleUnsupported?: boolean
   fingerprint: string
   settings?: string
@@ -464,7 +466,6 @@ export class CodexSession implements AgentSession {
     cancel?: () => void
   } | null = null
   #conn: CodexConnection | null = null
-  #localWriter?: { id: string; conn: CodexConnection }
   readonly #finished = new Set<string>()
 
   get remote() {
@@ -542,12 +543,8 @@ export class CodexSession implements AgentSession {
     conn.sessions.delete(this)
     const id = this.#codexThreadId
     if (id && conn.threads.get(id) === this) {
-      if (this.#ctx.codexLocalOnly && !this.remote && conn.modelProvider === 'openai' && conn.loaded.has(id)) {
-        this.#localWriter = { id, conn }
-        void conn.process.exited.then(() => {
-          if (this.#localWriter?.conn === conn) this.#localWriter = undefined
-        })
-      }
+      const local = this.#ctx.codexLocalOnly && conn.modelProvider === 'openai'
+      if ((this.remote || local) && conn.loaded.has(id)) this.#provider.trackWriter(id, conn)
       conn.threads.delete(id)
     }
   }
@@ -627,14 +624,14 @@ export class CodexSession implements AgentSession {
       this.#conn = conn
       conn.sessions.add(this)
       if (previous && previous !== conn) this.#provider.sweep()
-      const writer = this.#localWriter
-      if (writer && writer.id === this.#codexThreadId && writer.conn.retiring) {
+      const writer = this.#codexThreadId ? this.#provider.retiringWriter(this.#codexThreadId) : null
+      if (writer) {
         if (!turn.interrupted) {
           turn.waitingForWriter = true
           await withTimeout(
-            Promise.race([writer.conn.process.exited, turn.done.promise]),
+            Promise.race([writer, turn.done.promise]),
             REQUEST_TIMEOUT_MS,
-            copyOf(codexCopy).localHistory,
+            this.remote ? copyOf(codexCopy).remoteWriter : copyOf(codexCopy).localHistory,
           )
           turn.waitingForWriter = false
         }
@@ -1122,7 +1119,9 @@ export class CodexSession implements AgentSession {
           item = { ...item, status: 'interrupted', output: '' }
         if (!item) return
         if (item.type === 'tool' && phase === 'completed' && item.status !== 'interrupted') {
-          const returned = codexToolImages(raw)
+          const home = this.#conn?.imageHome
+          const thread = this.#codexThreadId
+          const returned = codexToolImages(raw, home && thread ? { home, thread } : undefined)
           const images = storeImages(this.#ctx.sink, returned)
           if (images.length) item = { ...item, images }
           else if (raw.type === 'imageGeneration' && item.status === 'completed')
@@ -1410,6 +1409,7 @@ export class CodexProvider implements AgentProvider {
   readonly id = 'codex' as const
   readonly #spawn: Spawn
   readonly #config: () => CodexConfig
+  readonly #writers = new Map<string, { conn: CodexConnection; released: Promise<unknown> }>()
   readonly #connections = new Map<string, CodexConnection>()
   readonly #starting = new Map<
     string,
@@ -1823,6 +1823,19 @@ export class CodexProvider implements AgentProvider {
     return this.#models.get(model)
   }
 
+  trackWriter(threadId: string, conn: CodexConnection) {
+    const released = processReleased(conn.process)
+    this.#writers.set(threadId, { conn, released })
+    void released.then(() => {
+      if (this.#writers.get(threadId)?.conn === conn) this.#writers.delete(threadId)
+    })
+  }
+
+  retiringWriter(threadId: string) {
+    const writer = this.#writers.get(threadId)
+    return writer?.conn.retiring ? writer.released : null
+  }
+
   forget(session: CodexSession) {
     this.#allSessions.delete(session)
     this.sweep()
@@ -1962,6 +1975,7 @@ export class CodexProvider implements AgentProvider {
       settings: extra.settings ?? config.fingerprint,
       credential: extra.credential ?? null,
       modelProvider: config.modelProvider ?? null,
+      imageHome: (this.#managed || this.#testLogin) && !config.launch ? config.env.CODEX_HOME : undefined,
       catalog: extra.catalog ?? null,
       process: started,
       rpc: started.rpc,

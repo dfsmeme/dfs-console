@@ -3,6 +3,7 @@ export const FRAME_MEDIA_REPORT_MS = 300
 
 export const FRAME_MEDIA_GUARD = String.raw`
   const guardSrc = document.currentScript ? document.currentScript.src : ''
+  const anonymous = document.currentScript?.dataset.engine === 'web'
   const GUARD_TAIL = '=dfs/guard.js'
   const projectBase = guardSrc.endsWith(GUARD_TAIL) ? guardSrc.slice(0, -GUARD_TAIL.length) : null
   const projectUrl = projectBase ? new URL(projectBase) : null
@@ -60,6 +61,7 @@ export const FRAME_MEDIA_GUARD = String.raw`
     return record
   }
   const apply = (element, name, value) => {
+    if (anonymous && name === 'src' && !element.hasAttribute('crossorigin')) nativeSet.call(element, 'crossorigin', 'anonymous')
     const record = shown.get(element)
     if (!media.ready && fileOfUrl(String(value))) {
       recordOf(element).set(name, { authored: String(value), written: null })
@@ -171,6 +173,16 @@ export const FRAME_MEDIA_GUARD = String.raw`
       },
     })
   }
+  const waiting = (image) => held.has(image) && shown.get(image)?.get('src')?.written === null
+  const nativeDecode = HTMLImageElement.prototype.decode
+  HTMLImageElement.prototype.decode = function () {
+    return waiting(this) ? readyNow.then(() => nativeDecode.call(this)) : nativeDecode.call(this)
+  }
+  const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete')
+  Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+    ...complete,
+    get() { return !waiting(this) && complete.get.call(this) },
+  })
   const rewriteCss = (text) => text.replace(CSS_URL, (whole, quote, value) => {
     const found = target(value.trim())
     if (!found) return whole
@@ -298,6 +310,7 @@ export const FRAME_MEDIA_GUARD = String.raw`
   const readyNow = new Promise((resolve) => {
     markReady = resolve
   })
+  window.__dfsMedia = readyNow
   const fetchNow = function (input, init) {
     const request = input instanceof Request ? input : null
     const raw = request ? request.url : String(input)

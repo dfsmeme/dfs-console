@@ -22,7 +22,7 @@ export async function waitForHealth(options: {
   headers: Record<string, string>
   timeoutMs: number
   intervalMs: number
-  aborted: () => string | undefined
+  aborted: () => (() => string) | undefined
 }) {
   const deadline = Date.now() + options.timeoutMs
   while (Date.now() < deadline) {
@@ -40,5 +40,5 @@ export async function waitForHealth(options: {
   }
   const abortReason = options.aborted()
   if (abortReason) return { ok: false as const, reason: abortReason }
-  return { ok: false as const, reason: copyOf(portsCopy).healthTimeout(Math.round(options.timeoutMs / 1000)) }
+  return { ok: false as const, reason: () => copyOf(portsCopy).healthTimeout(Math.round(options.timeoutMs / 1000)) }
 }

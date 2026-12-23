@@ -82,11 +82,13 @@ export function StatusIndicator({
   assets = null,
   typecheck,
   compression,
+  faulty = false,
 }: {
   level: StatusLevel
   assets?: ProjectAssetsState | null
   typecheck: TypecheckStatus | null
   compression: CompressionStatus | null
+  faulty?: boolean
 }) {
   const copy = useCopy(statusIndicatorCopy)
 
@@ -114,6 +116,7 @@ export function StatusIndicator({
   if (entries.length === 0) return null
   const chips = chipEntries(entries)
   const overall = overallStatus(entries)
+  if (faulty && overall === 'ok') return null
   const summary =
     overall === 'ok' ? copy.ok : overall === 'busy' ? copy.busy : chips.map((entry) => entry.chip).join(comma())
   const percent = progressText(entries)

@@ -3,7 +3,6 @@ import { Button } from '@dfs/ui/components/ui/button'
 import {
   SidebarContent,
   SidebarGroup,
-  SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -28,7 +27,7 @@ import {
   Settings,
   X,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   copyWithToast,
   ItemMenu,
@@ -41,10 +40,13 @@ import {
 import { BookmarksSection } from '@/components/items/bookmarks-section'
 import { ItemsDialog, type ItemsDialogMode } from '@/components/items/items-dialog'
 import { pluginIcon } from '@/components/plugin-icon'
+import { primaryModifierLabel } from '@/components/projects/palette'
 import { SettingsSidebar } from '@/components/settings/settings-nav'
+import { useAttentionNow } from '@/lib/attention-clock'
 import { defaultProject } from '@/lib/default-project'
 import { useGlobalPlugins } from '@/lib/global-plugins'
 import { quoteItem, sourcePath } from '@/lib/item-open'
+import { showsContent, usePanelParams } from '@/lib/panel-params'
 import {
   type FilesMenuAction,
   filesMenuModel,
@@ -60,6 +62,7 @@ import { conversationPath, filesPath, pagePath, panelUrl, projectPath } from '@/
 import { useSettings } from '@/lib/settings'
 import { settingsPath } from '@/lib/settings-sections'
 import { useThreadFilter } from '@/lib/thread-filter'
+import { showsWorkflow, workflowEntries } from '@/lib/workflow'
 import type { PluginStatus } from '../../../../shared/api'
 import { itemKindId, type ProjectItemInfo } from '../../../../shared/items'
 import { pluginSectionId } from '../../../../shared/plugin-sections'
@@ -69,9 +72,12 @@ import { itemsCopy } from '../../copy/components/items/items'
 import { sidebarCopy } from '../../copy/components/shell/sidebar'
 import { useCopy } from '../../lib/language'
 import { pickLibraries } from './library-layer'
+import { RailNeedsYou, useNeedsRows } from './needs-you'
 import { ProjectSwitcher } from './new-thread-menu'
+import { ProjectFind } from './project-find'
 import { useShell } from './shell-context'
-import { ThreadRail, ThreadsSection, useSidebarThreads } from './thread-list'
+import { SECTION_HEAD, SECTION_TITLE } from './sidebar-section'
+import { type SidebarThreads, ThreadsSection, useSidebarThreads } from './thread-list'
 import { SidebarUploads } from './upload-badge'
 
 export interface SidebarConversation {
@@ -83,21 +89,11 @@ export type SidebarActive =
   | { kind: 'projects' }
   | { kind: 'settings' }
   | { kind: 'page'; pluginId: string }
-  | { kind: 'files' }
+  | { kind: 'files'; projectId: string | null }
   | { kind: 'conversation'; projectId: string; threadId: string | null; tab: string | null }
   | null
 
 const HINT_DELAY_MS = 300
-
-function NavGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <SidebarGroup aria-label={label} className="py-1">
-      <SidebarGroupContent>
-        <SidebarMenu className="gap-0.5">{children}</SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
-  )
-}
 
 function NavLink({
   to,
@@ -123,7 +119,10 @@ function NavLink({
       <SidebarMenuButton
         {...rest}
         isActive={current}
-        className={cn('gap-2.5 text-foreground/85', className)}
+        className={cn(
+          'gap-2.5 text-foreground/80 max-sm:h-10 data-[active=true]:bg-sidebar-current data-[active=true]:nav-current',
+          className,
+        )}
         aria-current={current ? 'page' : undefined}
         title={value ? `${label} · ${value}` : label}
         onClick={() => {
@@ -135,7 +134,10 @@ function NavLink({
         <Icon aria-hidden="true" />
         <span className={cn('min-w-0 flex-1 truncate', value && 'shrink-0 flex-none')}>{label}</span>
         {value ? (
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs tabular-nums" data-nav-value>
+          <span
+            className="ms-auto min-w-0 truncate font-normal text-muted-foreground text-xs tabular-nums"
+            data-nav-value
+          >
             {value}
           </span>
         ) : null}
@@ -162,7 +164,7 @@ function pluginLink(plugin: PluginStatus, conversation: SidebarConversation | nu
   })
 }
 
-const PLUGIN_ROW = cn(MENU_ROW_CLASS, 'data-[menu-open=true]:bg-sidebar-accent')
+const PLUGIN_ROW = cn(MENU_ROW_CLASS, 'data-[menu-open=true]:not-data-[active=true]:bg-sidebar-accent')
 
 function filesPanelPath(conversation: SidebarConversation) {
   return panelUrl(conversationPath(conversation.projectId, conversation.threadId), '', {
@@ -171,29 +173,30 @@ function filesPanelPath(conversation: SidebarConversation) {
   })
 }
 
-function filesLink(active: SidebarActive, conversation: SidebarConversation | null) {
-  return active?.kind === 'conversation' ? filesPanelPath(active) : filesPath(conversation?.projectId ?? null)
+function filesLink(active: SidebarActive, projectId: string | null) {
+  return active?.kind === 'conversation' ? filesPanelPath(active) : filesPath(projectId)
 }
 
 function FilesItem({
   active,
-  conversation,
+  projectId,
   value,
 }: {
   active: SidebarActive
-  conversation: SidebarConversation | null
+  projectId: string | null
   value: string | null
 }) {
   const tx = useCopy(sidebarCopy)
   const { showPanel } = useShell()
   const inConversation = active?.kind === 'conversation' ? active : null
-  const to = filesLink(active, conversation)
+  const to = filesLink(active, projectId)
+  const onPage = active?.kind === 'files' && (active.projectId === null || active.projectId === projectId)
   return (
     <NavLink
       to={to}
       label={tx.files}
       icon={FolderTree}
-      current={active?.kind === 'files' || inConversation?.tab === FILES_WINDOW}
+      current={onPage || inConversation?.tab === FILES_WINDOW}
       onSelect={inConversation ? showPanel : undefined}
       className={PLUGIN_ROW}
       value={value}
@@ -220,15 +223,17 @@ const FILES_MENU_ICONS: Record<FilesMenuAction, LucideIcon> = {
 function FilesMenuContent({
   menu,
   active,
+  projectId,
   conversation,
 }: {
   menu: ItemMenuState<string>
   active: SidebarActive
+  projectId: string | null
   conversation: SidebarConversation | null
 }) {
   const tx = useCopy(sidebarCopy)
   const { showPanel, closeDrawer } = useShell()
-  const to = filesLink(active, conversation)
+  const to = filesLink(active, projectId)
   const run = (action: FilesMenuAction) => {
     if (action === 'copy-link') {
       copyWithToast(new URL(to, location.origin).href, tx.link)
@@ -303,7 +308,18 @@ function PluginMenuContent({
 }
 
 const railLink =
-  'flex min-h-15 flex-col items-center justify-center gap-1 rounded-xl text-muted-foreground text-xs outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-background aria-[current=page]:font-semibold aria-[current=page]:text-foreground aria-[current=page]:shadow-xs'
+  'flex min-h-15 flex-col items-center justify-center gap-1 rounded-xl text-muted-foreground text-xs outline-none hover:bg-sidebar-current/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:nav-current'
+
+const railIcon =
+  'grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-sidebar-current/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:nav-current'
+
+function RailInbox({ data }: { data: SidebarThreads }) {
+  const { threads, list, currentThread } = data
+  const now = useAttentionNow(threads)
+  const rows = useNeedsRows(threads, now, currentThread)
+  const projects = useMemo(() => new Map(list?.projects.map((project) => [project.id, project])), [list])
+  return <RailNeedsYou rows={rows} projects={projects} currentThread={currentThread} />
+}
 
 export function Sidebar({ active, conversation }: { active: SidebarActive; conversation: SidebarConversation | null }) {
   const tx = useCopy(sidebarCopy)
@@ -334,6 +350,9 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
   const content = (projectId ? [...(globals ?? []), ...(plugins ?? [])] : []).filter(
     (plugin) => plugin.panel && plugin.workspace?.content,
   )
+  const workflow = projectId ? workflowEntries([...(globals ?? []), ...(plugins ?? [])], projectId) : []
+  const activeTab = active?.kind === 'conversation' && active.projectId === projectId ? active.tab : null
+  const panelParams = usePanelParams(projectId, activeTab)
   const picks = projectId ? pickLibraries(globals).length > 0 : false
   const remoteProject = Boolean(project?.remote)
   const items = useProjectItems(remoteProject ? null : projectId)
@@ -352,6 +371,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
   const pluginMenu = useItemMenu(PLUGIN_MENU_ATTR, parseId)
   const threadData = useSidebarThreads(active)
   const [pointerInside, setPointerInside] = useState(false)
+  const [searching, setSearching] = useState(false)
   const collapsed = !isMobile && state === 'collapsed'
   const inPage = active?.kind === 'page'
   const inSettings = !isMobile && active?.kind === 'settings'
@@ -418,49 +438,61 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
             aria-label={tx.console}
             className="flex w-[var(--sidebar-width-icon,50px)] shrink-0 flex-col gap-1 overflow-y-auto overflow-x-hidden bg-foreground/[0.045] px-1 pb-3 max-sm:w-14"
           >
-            <div className="flex h-13 shrink-0 items-center justify-center">
-              {collapsed && !inPage ? (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  title={tx.expandSidebar}
-                  aria-label={tx.expandSidebar}
-                  data-sidebar-toggle
-                  onClick={toggleSidebar}
-                >
-                  <PanelLeftOpen />
-                </Button>
-              ) : (
-                <Link
-                  to="/"
-                  title={tx.allProjects}
-                  aria-label={tx.allProjects}
-                  onClick={closeDrawer}
-                  className="grid size-8 place-items-center rounded-lg outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="size-5 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]"
-                  />
-                </Link>
-              )}
+            <div className="flex h-14 shrink-0 items-center justify-center">
+              <Link
+                to="/"
+                title={tx.allProjects}
+                aria-label={tx.allProjects}
+                aria-current={active?.kind === 'projects' ? 'page' : undefined}
+                onClick={closeDrawer}
+                className={railIcon}
+                data-sidebar-item="projects-home"
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-5 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]"
+                />
+              </Link>
             </div>
+            {collapsed && !inPage ? (
+              <button
+                type="button"
+                title={tx.expandSidebar}
+                aria-label={tx.expandSidebar}
+                data-sidebar-toggle
+                onClick={toggleSidebar}
+                className={cn(railIcon, 'mx-auto cursor-pointer')}
+              >
+                <PanelLeftOpen className="size-4.5" />
+              </button>
+            ) : null}
             {rail}
             {collapsed && !inPage && pickFromLibrary ? (
               <button
                 type="button"
                 onClick={pickFromLibrary}
-                title={tx.pick}
+                title={tx.pickTitle}
+                aria-label={tx.pickTitle}
                 className={cn(railLink, 'cursor-pointer')}
                 data-project-pick="rail"
               >
                 <Plus className="size-4.5" />
-                <span className="max-w-full truncate">{tx.pick}</span>
+                {tx.pickShort}
               </button>
             ) : null}
-            <div className="mt-auto flex flex-col items-center gap-3 pt-4">
+            <div className="mt-auto flex flex-col items-center gap-1.5 pt-4">
               {collapsed ? <SidebarUploads /> : null}
-              <ThreadRail data={threadData} />
+              <button
+                type="button"
+                title={`${tx.find} (${primaryModifierLabel()} K)`}
+                aria-label={tx.find}
+                data-find-threads
+                onClick={() => setSearching(true)}
+                className={cn(railIcon, 'cursor-pointer')}
+              >
+                <Search className="size-4.5" />
+              </button>
+              <RailInbox data={threadData} />
               <Link
                 to="/settings"
                 title={tx.settings}
@@ -468,7 +500,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                 data-sidebar-item="settings"
                 onClick={closeDrawer}
                 aria-current={active?.kind === 'settings' ? 'page' : undefined}
-                className="grid size-9 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-background/50 focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-background"
+                className={railIcon}
               >
                 <Settings className="size-4.5" />
               </Link>
@@ -478,7 +510,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
             {inSettings ? <SettingsSidebar /> : null}
             <div data-project-sidebar className={cn('flex min-h-0 flex-1 flex-col', inSettings && 'hidden')}>
               <SidebarHeader className="h-14 shrink-0 flex-row items-center gap-0 px-2 py-0">
-                <ProjectSwitcher current={project} />
+                <ProjectSwitcher current={project} onFind={() => setSearching(true)} />
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -492,20 +524,45 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                 </Button>
               </SidebarHeader>
               <SidebarContent
-                className="gap-5 pb-2"
+                className="gap-3 pb-2"
                 onPointerEnter={(e) => {
                   if (e.pointerType === 'mouse') setPointerInside(true)
                 }}
                 onPointerLeave={() => setPointerInside(false)}
               >
-                <div hidden={remoteProject}>
-                  <div className="flex h-9 items-center justify-between gap-1 px-4 text-muted-foreground text-xs">
-                    <span className="me-auto truncate">{tx.content}</span>
+                {workflow.length && !remoteProject ? (
+                  <SidebarGroup aria-label={tx.workflow} className="py-0" data-project-workflow>
+                    <div className={SECTION_HEAD}>
+                      <span className="me-auto truncate px-2 font-medium text-xs">{tx.workflow}</span>
+                    </div>
+                    <SidebarMenu className="gap-0.5">
+                      {workflow.map((entry) => (
+                        <NavLink
+                          key={entry.key}
+                          label={localized(entry.shortcut.name)}
+                          icon={pluginIcon(entry.shortcut.icon ?? entry.plugin.icon)}
+                          to={panelPath(entry.plugin, entry.params)}
+                          current={showsWorkflow(entry, activeTab, panelParams)}
+                          data-workflow-entry={entry.key}
+                          onSelect={showPanel}
+                        />
+                      ))}
+                    </SidebarMenu>
+                  </SidebarGroup>
+                ) : null}
+                <SidebarGroup aria-label={tx.content} className="py-0" hidden={remoteProject}>
+                  <div className={SECTION_HEAD}>
+                    <span className="me-auto truncate px-2 font-medium text-xs">{tx.content}</span>
                     {pickFromLibrary ? (
                       <button
                         type="button"
                         onClick={pickFromLibrary}
-                        className="flex cursor-pointer outline-none shrink-0 items-center gap-0.5 rounded-md py-1 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        title={tx.pickTitle}
+                        aria-label={tx.pickTitle}
+                        className={cn(
+                          SECTION_TITLE,
+                          'shrink-0 cursor-pointer px-1.5 font-normal hover:text-foreground',
+                        )}
                         data-project-pick
                       >
                         <Plus className="size-3.5" />
@@ -516,7 +573,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                       <Button
                         variant="ghost"
                         size="icon-sm"
-                        className="-me-2 shrink-0"
+                        className="shrink-0"
                         aria-label={ix.find}
                         title={ix.find}
                         onClick={() => setFinding('find')}
@@ -526,10 +583,10 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                       </Button>
                     ) : null}
                   </div>
-                  <NavGroup label={tx.content}>
+                  <SidebarMenu className="gap-0.5">
                     <FilesItem
                       active={active}
-                      conversation={target}
+                      projectId={projectId}
                       value={projectId && kindTotals(items.kinds, itemKindId(FILES_WINDOW, 'file'))}
                     />
                     {content.map((plugin) => {
@@ -540,7 +597,7 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                           label={localized(item.name)}
                           icon={pluginIcon(item.icon ?? plugin.icon)}
                           to={panelPath(plugin, item.params)}
-                          current={false}
+                          current={showsContent(plugin, activeTab, panelParams)}
                           value={item.items ? kindTotals(items.kinds, itemKindId(plugin.pluginId, item.items)) : null}
                           data-project-content={plugin.pluginId}
                           onSelect={showPanel}
@@ -553,14 +610,14 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                         label={localized(plugin.name)}
                         icon={pluginIcon(plugin.icon)}
                         to={pluginLink(plugin, target) ?? panelPath(plugin)}
-                        current={active?.kind === 'conversation' && active.tab === plugin.pluginId}
+                        current={activeTab === plugin.pluginId}
                         onSelect={plugin.sidebar === 'panel' ? showPanel : undefined}
                         data-sidebar-item={`plugin:${plugin.pluginId}`}
                         {...{ [PLUGIN_MENU_ATTR]: plugin.pluginId }}
                       />
                     ))}
-                  </NavGroup>
-                </div>
+                  </SidebarMenu>
+                </SidebarGroup>
                 {projectId && !remoteProject ? (
                   <BookmarksSection
                     projectId={projectId}
@@ -574,19 +631,24 @@ export function Sidebar({ active, conversation }: { active: SidebarActive; conve
                 <ThreadsSection data={threadData} pointerInside={pointerInside} projectId={projectId} />
               </SidebarContent>
             </div>
-            {collapsed ? null : <SidebarUploads />}
+            {collapsed ? null : (
+              <div className="px-2 pb-2 empty:hidden">
+                <SidebarUploads />
+              </div>
+            )}
           </div>
         </div>
         <ItemMenu menu={pluginMenu.menu} close={pluginMenu.close} attr={PLUGIN_MENU_ATTR}>
           {(shown) =>
             shown.target === FILES_WINDOW ? (
-              <FilesMenuContent menu={shown} active={active} conversation={target} />
+              <FilesMenuContent menu={shown} active={active} projectId={projectId} conversation={target} />
             ) : (
               <PluginMenuContent menu={shown} plugins={[...projectItems, ...globalItems]} conversation={target} />
             )
           }
         </ItemMenu>
       </SidebarRoot>
+      <ProjectFind data={threadData} open={searching} onOpenChange={setSearching} />
       {projectId && project ? (
         <ItemsDialog
           projectId={projectId}

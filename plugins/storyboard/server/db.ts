@@ -93,6 +93,14 @@ CREATE TABLE IF NOT EXISTS used_ids (
   mark TEXT NOT NULL,
   PRIMARY KEY (project_id, kind, id, mark)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS visual_jobs (
+  project_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  doc TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (project_id, id)
+);
 CREATE TABLE IF NOT EXISTS asset_names (
   asset_id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -254,6 +262,7 @@ const PROJECT_TABLES = [
   'climb_decisions',
   'panel_seen',
   'used_ids',
+  'visual_jobs',
 ] as const
 
 export class Store {

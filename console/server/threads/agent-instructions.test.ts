@@ -292,9 +292,12 @@ describe('流程和目录', () => {
       '镜头表数据模型',
       '找素材',
       '风格库',
+      '选题和资料',
       '在剪辑里改',
       '截帧',
       '量化检查',
+      'HyperFrames 工程',
+      '封面和发布准备',
     ])
     expect(text).toContain('3. 做样片：')
     expect(text).toMatch(
@@ -307,6 +310,18 @@ describe('流程和目录', () => {
       /^2\. 设计镜头：[^\n]*镜头多时照 skill 分组派子对话并行做。先读 skill『做设计』（shotlist-design）$/m,
     )
     expect(guideText(readAgentSources(plugins), null)).not.toMatch(/\d\. 做样片/)
+  })
+
+  it.each(['zh', 'en'] as const)('新项目的开头和技能不提旧引擎；各引擎的写法只差最后一段（%s）', (language) => {
+    const { plugins } = loadPluginManifests([join(CONSOLE_REPO, 'plugins')])
+    const sources = readAgentSources(plugins)
+    const web = guideText(sources, 'web', language)
+    expect(web).not.toMatch(/hyperframes|remotion|gsap/i)
+    expect(web).toContain('window.dfsVideo')
+    const old = guideText(sources, 'hyperframes', language)
+    const shared = web.slice(0, web.indexOf(language === 'zh' ? '## Web 工程' : '## Web project'))
+    expect(old.startsWith(shared)).toBe(true)
+    expect(old).not.toContain('window.dfsVideo')
   })
 
   it('页面记下的变化包在标签里', () => {

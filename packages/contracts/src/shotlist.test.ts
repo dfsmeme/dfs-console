@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkLines,
-  motionEndMarkerName,
-  motionMarkerName,
   motionOfMarker,
   motionSpan,
   openSeams,
@@ -127,8 +125,6 @@ describe('样片里的标记', () => {
   })
 
   it('动效开头是 motion: 加 ID，结尾再加 :end', () => {
-    expect(motionMarkerName('m3')).toBe('motion:m3')
-    expect(motionEndMarkerName('m3')).toBe('motion:m3:end')
     expect(motionOfMarker('motion:m3')).toEqual({ id: 'm3', end: false })
     expect(motionOfMarker('motion:m3:end')).toEqual({ id: 'm3', end: true })
     expect(motionOfMarker('shot:m3')).toBeNull()

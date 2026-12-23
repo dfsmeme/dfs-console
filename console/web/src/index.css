@@ -7,6 +7,7 @@
 }
 
 @theme inline {
+  --color-sidebar-current: var(--sidebar-current);
   --color-provider-claude: var(--provider-claude);
   --color-badge-1: var(--badge-1);
   --color-badge-2: var(--badge-2);
@@ -19,6 +20,7 @@
 :root {
   --sidebar: color-mix(in oklab, var(--background), var(--color-slate-500) 8%);
   --sidebar-accent: color-mix(in oklab, var(--sidebar), var(--foreground) 6%);
+  --sidebar-current: var(--background);
   --provider-claude: #d97757;
   --badge-1: color-mix(in oklab, var(--color-blue-600) 64%, var(--color-slate-500));
   --badge-2: color-mix(in oklab, var(--color-red-700) 66%, var(--color-stone-500));
@@ -30,6 +32,8 @@
 }
 
 .dark {
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 80%, var(--color-white));
+  --sidebar-current: color-mix(in oklab, var(--sidebar), var(--foreground) 13%);
   --badge-1: color-mix(in oklab, var(--color-blue-700) 62%, var(--color-slate-600));
   --badge-2: color-mix(in oklab, var(--color-red-800) 64%, var(--color-stone-600));
   --badge-3: color-mix(in oklab, var(--color-lime-900) 70%, var(--color-stone-600));
@@ -46,6 +50,14 @@
 .dark .badge-soft {
   color: color-mix(in oklab, var(--badge-tone), white 66%);
   background: color-mix(in oklab, var(--badge-tone) 32%, var(--popover));
+}
+
+@utility nav-current {
+  @apply bg-sidebar-current font-semibold text-foreground shadow-xs inset-ring inset-ring-sidebar-border;
+}
+
+@utility row-fade {
+  mask-image: linear-gradient(to left, transparent 1.25rem, #000 2.25rem);
 }
 
 @utility shimmer-text {

@@ -1,16 +1,22 @@
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Checkbox } from '@dfs/ui/components/ui/checkbox'
 import { Input } from '@dfs/ui/components/ui/input'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { useCopy } from '@dfs/ui/lib/language'
-import { useState } from 'react'
+import { cn } from '@dfs/ui/lib/utils'
+import { Clapperboard, TriangleAlert } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { PathText } from '@/components/path-text'
 import { sourceAction } from '@/lib/api'
 import { formatBytes } from '@/lib/format'
 import { embedded, pickDirectoryInHost } from '@/lib/host'
 import type { AssetLocation, LinkedSource, ProjectRefName, SourceMode, SourcePlan } from '../../../shared/api'
 import { sourceCopy } from '../../../shared/copy/sources'
+import { planProblem } from '../../../shared/source-plan'
 import { sourcesCopy } from '../copy/library/sources'
+
+const BUSY = 'aria-disabled:pointer-events-none aria-disabled:opacity-64'
 
 function failure(e: Error) {
   toastManager.add({ type: 'error', title: e.message })
@@ -84,11 +90,13 @@ export function LocationStatus({ location }: { location: AssetLocation }) {
 }
 
 export function SourceActions({
+  panel,
   source,
   projects,
   onJob,
   onRemove,
 }: {
+  panel: string
   source: LinkedSource
   projects: ProjectRefName[]
   onJob: () => void
@@ -100,7 +108,9 @@ export function SourceActions({
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
   const [locating, setLocating] = useState(false)
+  const last = useRef<SourceMode | 'relocate' | null>(null)
   const run = async (action: () => Promise<void>) => {
+    if (busy) return
     setBusy(true)
     try {
       await action()
@@ -110,7 +120,7 @@ export function SourceActions({
       setBusy(false)
     }
   }
-  const { id, root, offline, added, remaining, changed, missing, warning } = source
+  const { id, root, added, remaining, changed, missing, warning } = source
   const scan = async (relocate?: string) => {
     await sourceAction({ action: 'scan', id, relocate })
     setLocating(false)
@@ -119,34 +129,41 @@ export function SourceActions({
   const nameOf = (id: string) => projects.find((pr) => pr.id === id)?.name ?? id
   const plan = ask?.plan
   const mode = ask?.mode
-  const problem =
-    plan && mode
-      ? (mode === 'remove' && (plan.protected || plan.unknown)) || (mode === 'used' && plan.unknown)
-        ? errors.blocked
-        : mode !== 'remove' && plan.free !== null && plan.bytes > plan.free
-          ? errors.space
-          : null
-      : null
+  const problem = plan && mode ? planProblem(mode, plan, errors) : null
+  const openPlan = async (mode: SourceMode) => {
+    const response = await sourceAction({ action: 'plan', mode, id })
+    if ('plan' in response && response.plan) setAsk({ mode, plan: response.plan })
+  }
   return (
     <section
-      className="mx-4 mt-3 flex max-h-[40%] shrink-0 flex-col gap-2 overflow-auto rounded-lg border bg-muted/30 p-3 text-xs"
+      id={panel}
+      aria-label={words.external}
+      className="flex max-h-[45svh] shrink-0 flex-col gap-2 overflow-auto border-b bg-muted/40 px-4 py-3 text-xs"
       data-linked-source
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-medium">{words.external}</span>
-        <span className="break-all text-muted-foreground" title={root}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="min-w-0 break-all" title={root}>
+          <span className="me-2 text-muted-foreground">{words.external}</span>
           <PathText path={root} />
         </span>
-        <span className="ms-auto tabular-nums">{words.status(remaining, added, missing, changed)}</span>
+        <span className="flex flex-wrap gap-x-3 text-muted-foreground tabular-nums sm:ms-auto">
+          <span>{words.trackedCount(remaining)}</span>
+          {added ? <span>{words.addedCount(added)}</span> : null}
+          {missing ? <span className="text-warning-foreground">{words.missingCount(missing)}</span> : null}
+          {changed ? <span className="text-warning-foreground">{words.changedCount(changed)}</span> : null}
+        </span>
       </div>
-      {offline || warning ? (
-        <p role="alert" className="text-warning-foreground">
-          {offline ? words.offline : null} {warning}
+      {warning ? (
+        <p role="alert" className="flex items-start gap-1.5 text-warning-foreground">
+          <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 wrap-anywhere">{warning}</span>
         </p>
       ) : null}
       {source.projects.map((p) => (
-        <div className="flex flex-wrap items-center gap-1" key={p.folder + p.projectId}>
-          {nameOf(p.projectId)} {p.folder}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5" key={p.folder + p.projectId}>
+          <Clapperboard className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate">{nameOf(p.projectId)}</span>
+          {p.folder ? <span className="min-w-0 truncate text-muted-foreground">{p.folder}</span> : null}
           <Detach id={id} {...p} />
         </div>
       ))}
@@ -174,16 +191,21 @@ export function SourceActions({
             <span role="alert">{words.ambiguous}</span>
           ) : null}
           {problem ? <span role="alert">{problem}</span> : null}
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => setAsk(undefined)}>
+          <Button size="xs" variant="outline" disabled={busy} autoFocus onClick={() => setAsk(undefined)}>
             {words.cancel}
           </Button>
-          <Button
+          <BusyButton
             size="xs"
             disabled={!!problem || (!plan.count && mode !== 'remove')}
             loading={busy}
             onClick={() =>
               run(async () => {
-                await sourceAction({ action: 'confirm', id, mode, version: plan.version, restore: ask?.restore })
+                try {
+                  await sourceAction({ action: 'confirm', id, mode, version: plan.version, restore: ask?.restore })
+                } catch (e) {
+                  await openPlan(mode).catch(() => {})
+                  throw e
+                }
                 setAsk(undefined)
                 if (mode === 'remove') onRemove()
                 else onJob()
@@ -191,7 +213,7 @@ export function SourceActions({
             }
           >
             {words.confirm}
-          </Button>
+          </BusyButton>
         </div>
       ) : locating ? (
         <form
@@ -202,6 +224,7 @@ export function SourceActions({
           }}
         >
           <Input
+            autoFocus
             value={typed}
             aria-label={words.relocate}
             placeholder={root}
@@ -210,21 +233,24 @@ export function SourceActions({
           <Button variant="outline" onClick={() => setLocating(false)}>
             {words.cancel}
           </Button>
-          <Button type="submit" disabled={!typed} loading={busy}>
+          <BusyButton type="submit" disabled={!typed} loading={busy}>
             {words.confirm}
-          </Button>
+          </BusyButton>
         </form>
       ) : (
-        <div className="flex flex-wrap items-center gap-1">
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => run(() => scan())}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button size="xs" variant="outline" className={BUSY} aria-disabled={busy} onClick={() => run(() => scan())}>
             {words.scan}
           </Button>
           <Button
             size="xs"
-            variant="ghost"
-            disabled={busy}
+            variant="outline"
+            className={BUSY}
+            aria-disabled={busy}
+            autoFocus={last.current === 'relocate'}
             onClick={() =>
               run(async () => {
+                last.current = 'relocate'
                 if (!embedded) return setLocating(true)
                 const dir = await pickDirectoryInHost({
                   purpose: 'read',
@@ -241,12 +267,14 @@ export function SourceActions({
             <Button
               size="xs"
               key={mode}
-              variant={mode === 'remove' ? 'ghost' : 'outline'}
-              disabled={busy}
+              variant={mode === 'remove' ? 'destructive-outline' : 'ghost'}
+              className={cn(BUSY, mode === 'remove' && 'ms-auto')}
+              aria-disabled={busy}
+              autoFocus={last.current === mode}
               onClick={() =>
                 run(async () => {
-                  const response = await sourceAction({ action: 'plan', mode, id })
-                  if ('plan' in response && response.plan) setAsk({ mode, plan: response.plan })
+                  last.current = mode
+                  await openPlan(mode)
                 })
               }
             >

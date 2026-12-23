@@ -14,8 +14,9 @@ import {
 import { Label } from '@dfs/ui/components/ui/label'
 import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
+import { cn } from '@dfs/ui/lib/utils'
 import { QrCode, RotateCw, TriangleAlert } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { ADDRESS_LABELS, AUDIENCE_LABELS, pairingExpiry, qrSvgDataUrl } from '@/lib/pairing'
 import type { PairingLink, PairingOffer } from '../../../../shared/api'
@@ -23,11 +24,11 @@ import { pairDeviceDialogCopy } from '../../copy/components/settings/pair-device
 import { useCopy } from '../../lib/language'
 import { CopyButton } from './copy-button'
 
-type OfferState = { kind: 'loading' } | { kind: 'failed'; error: string } | { kind: 'ready'; offer: PairingOffer }
-
-function linkLabel(link: PairingLink) {
-  return `${localized(ADDRESS_LABELS[link.kind])} · ${localized(AUDIENCE_LABELS[link.audience])}`
-}
+type OfferState =
+  | { kind: 'loading' }
+  | { kind: 'failed'; error: string }
+  | { kind: 'expired' }
+  | { kind: 'ready'; offer: PairingOffer }
 
 function AddressChoice({
   links,
@@ -35,29 +36,32 @@ function AddressChoice({
   onSelect,
 }: {
   links: PairingLink[]
-  selected: number
-  onSelect: (index: number) => void
+  selected: PairingLink
+  onSelect: (address: string) => void
 }) {
   const tx = useCopy(pairDeviceDialogCopy)
 
   return (
     <RadioGroup
-      aria-label={tx.address}
-      value={String(selected)}
-      onValueChange={(value) => onSelect(Number(value))}
-      className="gap-2"
+      aria-label={tx.openAfter}
+      value={selected.address}
+      onValueChange={(value) => onSelect(String(value))}
+      className="gap-0 divide-y rounded-lg border"
       data-pairing-addresses
     >
-      {links.map((link, index) => (
+      {links.map((link) => (
         <Label
           key={link.address}
-          className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 has-data-checked:border-primary/48 has-data-checked:bg-accent/50"
+          className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 has-data-checked:bg-accent/50"
           data-pairing-address={link.kind}
         >
-          <Radio value={String(index)} className="mt-0.5" />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-foreground text-sm">{linkLabel(link)}</span>
-            <span className="truncate font-mono text-muted-foreground text-xs">{link.address}</span>
+          <Radio value={link.address} />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-foreground text-sm leading-5">
+              {localized(ADDRESS_LABELS[link.kind])}
+              <span className="font-normal text-muted-foreground"> · {localized(AUDIENCE_LABELS[link.audience])}</span>
+            </span>
+            <span className="truncate font-mono font-normal text-muted-foreground text-xs">{link.address}</span>
           </span>
         </Label>
       ))}
@@ -65,29 +69,54 @@ function AddressChoice({
   )
 }
 
-function CopyLine({ text, label, ...props }: { text: string; label: string; [data: `data-${string}`]: boolean }) {
+function CopyLine({
+  title,
+  text,
+  label,
+  large = false,
+  ...props
+}: {
+  title: string
+  text: string
+  label: string
+  large?: boolean
+  [data: `data-${string}`]: boolean
+}) {
   return (
-    <div className="flex items-center gap-2">
-      <code
-        className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 font-mono text-foreground text-xs"
-        title={text}
-        {...props}
-      >
-        {text}
-      </code>
-      <CopyButton text={text} label={label} />
+    <div className="flex flex-col gap-1.5">
+      <p className="font-medium text-foreground text-sm">{title}</p>
+      <div className="flex items-center gap-2">
+        <code
+          className={cn(
+            'min-w-0 flex-1 truncate rounded-md bg-muted px-2 font-mono text-foreground',
+            large ? 'py-0.5 text-base tracking-widest' : 'py-1.5 text-xs',
+          )}
+          title={text}
+          {...props}
+        >
+          {text}
+        </code>
+        <CopyButton text={text} label={label} />
+      </div>
     </div>
   )
 }
 
-function OfferBody({ offer }: { offer: PairingOffer }) {
+function OfferBody({
+  offer,
+  address,
+  onSelect,
+}: {
+  offer: PairingOffer
+  address: string | null
+  onSelect: (address: string) => void
+}) {
   const tx = useCopy(pairDeviceDialogCopy)
 
-  const [selected, setSelected] = useState(0)
-  const link = offer.links[selected] ?? offer.links[0]
+  const link = offer.links.find((candidate) => candidate.address === address) ?? offer.links[0]
   const tailnetUsable = offer.links.some((candidate) => candidate.kind === 'tailnet')
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       {offer.tailnetProblem && !tailnetUsable ? (
         <Alert variant="warning" data-pairing-tailnet-problem>
           <TriangleAlert />
@@ -96,44 +125,31 @@ function OfferBody({ offer }: { offer: PairingOffer }) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {offer.links.length > 1 ? <AddressChoice links={offer.links} selected={selected} onSelect={setSelected} /> : null}
       {link ? (
-        <div className="flex flex-col gap-2" data-pairing-link={link.kind}>
-          {offer.links.length === 1 ? <p className="font-medium text-foreground text-sm">{linkLabel(link)}</p> : null}
-          {link.qrSvg ? (
-            <img
-              className="mx-auto size-48 rounded-lg border bg-white p-2"
-              src={qrSvgDataUrl(link.qrSvg)}
-              alt={tx.qr}
-              data-pairing-qr
-            />
-          ) : null}
-          <p className="font-medium text-foreground text-sm">{tx.link}</p>
-          <CopyLine text={link.url} label={tx.copyLink} data-pairing-url />
-        </div>
+        <>
+          <div className="flex flex-col gap-1.5" data-pairing-open>
+            <p className="font-medium text-foreground text-sm">{tx.openAfter}</p>
+            <AddressChoice links={offer.links} selected={link} onSelect={onSelect} />
+          </div>
+          <div className="flex flex-col gap-3" data-pairing-link={link.kind}>
+            {link.qrSvg ? (
+              <img
+                className="mx-auto size-44 rounded-lg border bg-white p-2"
+                src={qrSvgDataUrl(link.qrSvg)}
+                alt={tx.qr}
+                data-pairing-qr
+              />
+            ) : null}
+            <CopyLine title={tx.link} text={link.url} label={tx.copyLink} data-pairing-url />
+          </div>
+        </>
       ) : null}
-      {link ? (
-        <div className="flex flex-col gap-2">
-          <p className="font-medium text-foreground text-sm">{tx.openAfter}</p>
-          <CopyLine text={link.address} label={tx.copyAddress} data-pairing-open />
-        </div>
-      ) : null}
-      <div className="flex flex-col gap-2">
-        <p className="font-medium text-foreground text-sm">{tx.code}</p>
-        <div className="flex items-center gap-2">
-          <span
-            className="min-w-0 flex-1 rounded-md bg-muted px-2 py-1.5 text-center font-medium font-mono text-foreground text-lg tracking-widest"
-            data-pairing-code
-          >
-            {offer.code}
-          </span>
-          <CopyButton text={offer.code} label={tx.copyCode} />
-        </div>
+      <div className="flex flex-col gap-1.5">
+        <CopyLine title={tx.code} text={offer.code} label={tx.copyCode} large data-pairing-code />
         <p className="text-muted-foreground text-xs">{tx.codeHint}</p>
       </div>
       <p className="text-muted-foreground text-xs" data-pairing-expiry>
         {pairingExpiry(offer.expiresAt)}
-        {tx.oneUse}
       </p>
     </div>
   )
@@ -144,6 +160,15 @@ export function PairDeviceDialog({ onPaired }: { onPaired?: () => void }) {
 
   const [open, setOpen] = useState(false)
   const [state, setState] = useState<OfferState>({ kind: 'loading' })
+  const [address, setAddress] = useState<string | null>(null)
+  const done = useRef<HTMLButtonElement>(null)
+  const stale = state.kind === 'failed' || state.kind === 'expired'
+
+  useEffect(() => {
+    if (state.kind !== 'ready') return
+    const timer = setTimeout(() => setState({ kind: 'expired' }), Math.max(0, state.offer.expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [state])
 
   const generate = () => {
     setState({ kind: 'loading' })
@@ -162,6 +187,7 @@ export function PairDeviceDialog({ onPaired }: { onPaired?: () => void }) {
     >
       <Button
         variant="outline"
+        size="sm"
         onClick={() => {
           setOpen(true)
           generate()
@@ -171,7 +197,7 @@ export function PairDeviceDialog({ onPaired }: { onPaired?: () => void }) {
         <QrCode aria-hidden="true" />
         {tx.pairNew}
       </Button>
-      <DialogPopup className="sm:max-w-md" data-pair-device-dialog>
+      <DialogPopup className="sm:max-w-md" initialFocus={done} data-pair-device-dialog>
         <DialogHeader>
           <DialogTitle>{tx.pairNew}</DialogTitle>
         </DialogHeader>
@@ -182,19 +208,25 @@ export function PairDeviceDialog({ onPaired }: { onPaired?: () => void }) {
               {tx.generating}
             </p>
           ) : null}
-          {state.kind === 'failed' ? (
-            <p className="text-destructive-foreground text-sm">
-              <ErrorText text={state.error} />
+          {stale ? (
+            <p role="alert" className="text-destructive-foreground text-sm" data-pairing-stale={state.kind}>
+              {state.kind === 'failed' ? <ErrorText text={state.error} /> : tx.expired}
             </p>
           ) : null}
-          {state.kind === 'ready' ? <OfferBody offer={state.offer} /> : null}
+          {state.kind === 'ready' ? <OfferBody offer={state.offer} address={address} onSelect={setAddress} /> : null}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" onClick={generate} disabled={state.kind === 'loading'}>
+          <Button
+            variant={stale ? 'default' : 'ghost'}
+            onClick={state.kind === 'loading' ? undefined : generate}
+            aria-disabled={state.kind === 'loading'}
+            className="aria-disabled:opacity-64"
+            data-pairing-regenerate
+          >
             <RotateCw aria-hidden="true" />
             {tx.regenerate}
           </Button>
-          <DialogClose render={<Button />}>{tx.done}</DialogClose>
+          <DialogClose render={<Button ref={done} variant={stale ? 'ghost' : 'default'} />}>{tx.done}</DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

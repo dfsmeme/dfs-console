@@ -1,4 +1,5 @@
 import { listSeparator } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import { useCopy } from '@dfs/ui/lib/language'
 import { PackageOpen, Scissors } from 'lucide-react'
@@ -89,15 +90,15 @@ export function InstallScreen(
         <div className="flex flex-col items-center gap-3" aria-live="polite">
           <div className="flex flex-wrap justify-center gap-2">
             {frame && !action ? null : (
-              <Button
+              <BusyButton
                 size="lg"
                 onClick={install}
                 loading={running}
-                disabled={running || state === 'succeeded' || Boolean(frame && !engines)}
+                disabled={state === 'succeeded' || Boolean(frame && !engines)}
                 data-testid="install-button"
               >
                 {running ? copy.installing : state === 'failed' ? copy.reinstall : action ? copy.confirm : copy.install}
-              </Button>
+              </BusyButton>
             )}
             {'onPreview' in props && !running && state !== 'succeeded' ? (
               <>

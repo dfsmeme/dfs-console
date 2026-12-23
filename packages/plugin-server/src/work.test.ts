@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recentlyActive, WorkTracker } from './work.ts'
+import { WorkTracker } from './work.ts'
 
 describe('插件报手上的活', () => {
   it('开始和结束成对，同一种活有几件都算到最后一件做完', () => {
@@ -62,11 +62,5 @@ describe('插件报手上的活', () => {
     work.begin('engine')
     const res = work.route()()
     expect(await res.json()).toEqual({ kinds: ['engine'] })
-  })
-
-  it('最近一段时间里有没有动静', () => {
-    expect(recentlyActive([1000, 5000], 9000, 5000)).toBe(true)
-    expect(recentlyActive([1000, 4000], 9000, 5000)).toBe(false)
-    expect(recentlyActive([], 9000, 5000)).toBe(false)
   })
 })

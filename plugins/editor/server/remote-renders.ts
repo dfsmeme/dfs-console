@@ -32,8 +32,8 @@ import type {
 import { RENDERS_PATH } from '../shared/renders.ts'
 import { remoteRendersCopy } from './copy/remote-renders.ts'
 import { ENGINE_PREFIXES } from './engines.ts'
+import { HOST_PAGE_POLICY } from './frame-page.ts'
 import { HostClient } from './host-client.ts'
-import { HOST_PAGE_POLICY } from './hyperframes-page.ts'
 import { PLUGIN } from './plugin.ts'
 import { orderedRenderRefresh } from './renders/host.ts'
 import { type RendersApi, renderRoutes } from './renders/routes.ts'
@@ -116,8 +116,9 @@ const refresh = orderedRenderRefresh(
   },
 )
 
-const manager = {
+const manager: RendersApi['manager'] = {
   load: () => refresh(),
+  recheck: async () => {},
   state: () => current(),
   start: async (request: unknown) => {
     const answer = await ask<StartRenderResponse>('start', { request })
@@ -142,7 +143,7 @@ const manager = {
 }
 
 const rendersApi: RendersApi = {
-  manager: manager as unknown as RendersApi['manager'],
+  manager,
   compositions: async (engine, dir): Promise<RenderCompositionsResponse> => {
     const answer = await ask<RenderCompositionsResponse>('compositions', { engine, dir })
     return answer.ok ? answer.value : { ok: false, error: answer.error, compositions: [] }

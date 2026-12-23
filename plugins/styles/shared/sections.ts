@@ -1,4 +1,11 @@
-import { bothOf, type LocalizedText, STYLE_FIXED_SECTION_NAMES, STYLE_LOOK, STYLE_OVERVIEW } from '@dfs/contracts'
+import {
+  bothOf,
+  type LocalizedText,
+  STYLE_FIXED_SECTION_NAMES,
+  STYLE_LOOK,
+  STYLE_OVERVIEW,
+  STYLE_SECTION_LIMIT,
+} from '@dfs/contracts'
 import type { Stage } from './api.ts'
 
 export interface SectionInfo {
@@ -25,6 +32,12 @@ export const FIXED_SECTIONS: SectionInfo[] = [
     declared: true,
   },
 ]
+
+export function overlongSections(sections: Readonly<Record<string, string>>) {
+  return Object.entries(sections)
+    .map(([id, text]) => ({ id, length: text.trim().length }))
+    .filter(({ length }) => length > STYLE_SECTION_LIMIT)
+}
 
 export function sectionList(stages: readonly Stage[], present: Iterable<string>): SectionInfo[] {
   const known = [

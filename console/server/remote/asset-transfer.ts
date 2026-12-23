@@ -66,6 +66,19 @@ export function rewriteAssetRefs<T>(value: T, projectPeer: string, shipped: Read
   return value
 }
 
+export function qualifyAssetRefs<T>(value: T, projectPeer: string): T {
+  if (typeof value === 'string')
+    return value.replace(ASSET_REF, (whole, machine: string | undefined, id: string) =>
+      machine ? whole : `${REMOTE_REF_PREFIX}${projectPeer}~${id}`,
+    ) as T
+  if (Array.isArray(value)) return value.map((item) => qualifyAssetRefs(item, projectPeer)) as T
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, qualifyAssetRefs(item, projectPeer)]),
+    ) as T
+  return value
+}
+
 export type ShipResult =
   | { ok: true; id: string }
   | { ok: false; kind: 'pending'; name: string; bytes: number; total: number }

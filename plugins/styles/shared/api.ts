@@ -219,7 +219,6 @@ export interface VersionEntry {
 
 export const PROPOSAL_KINDS = ['rule', 'check', 'example', 'counter'] as const
 export type ProposalKind = (typeof PROPOSAL_KINDS)[number]
-export const PROPOSAL_TEXT_KINDS: readonly ProposalKind[] = ['rule', 'check']
 export const PROPOSAL_STATUSES = ['pending', 'adopted', 'rejected'] as const
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number]
 export const SOURCE_KINDS = ['message', 'feedback', 'undo', 'check', 'render', 'other'] as const
@@ -232,8 +231,6 @@ export const PROPOSAL_SOURCE_LABEL_LIMIT = 300
 export const PROPOSAL_BATCH_LIMIT = 12
 export const PROPOSAL_CONFLICT_LIMIT = 300
 export const PROPOSAL_CARD_PARAM = 'proposals'
-export const PROPOSAL_ID_PATTERN = /^prp_[0-9a-f]{8}$/
-export const PROPOSAL_BATCH_PATTERN = /^prb_[0-9a-f]{8}$/
 
 export interface ProposalSource {
   kind: SourceKind
@@ -356,22 +353,10 @@ export type ImportResult =
   | { ok: true; token: string; existing: StyleDetail }
   | { ok: false; error: string }
 
-export interface FolderImportBody {
-  path: string
-  name?: string
-  version?: number
-}
-
 export const IMPORT_CHOICES = ['version', 'new'] as const
 export type ImportChoice = (typeof IMPORT_CHOICES)[number]
 
 export type PackageResult = { ok: true; draft: DraftDetail; skipped: Skipped[] } | Extract<StyleResult, { ok: false }>
-
-export interface DraftThreadBody {
-  threadId: string
-  title: string
-  link: string
-}
 
 export interface RestoreBody {
   to: number

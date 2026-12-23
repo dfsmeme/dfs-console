@@ -77,10 +77,6 @@ export function fileNameProblem(name: string): FileNameProblem | null {
   return null
 }
 
-export function isSafeFileName(name: string) {
-  return fileNameProblem(name) === null
-}
-
 export function relPathSegments(path: string, { colon = false }: { colon?: boolean } = {}): string[] | null {
   if (path === '') return []
   if (path.startsWith('/') || path.endsWith('/') || path.includes('\\') || hasControl(path)) return null

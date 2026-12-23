@@ -121,6 +121,6 @@ describe('爬坡的截帧和检查', () => {
       dimensions: ['ui'],
       waitSeconds: 1,
     })
-    expect(result).toMatchObject({ done: true, problem: '项目里没有 Remotion 或 HyperFrames 工程' })
+    expect(result).toMatchObject({ done: true, problem: '项目里没有视频工程' })
   })
 })

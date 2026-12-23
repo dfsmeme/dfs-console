@@ -1,7 +1,6 @@
-import { bothOf, comma, copyOf, type LocalizedText, listSeparator, localized } from '@dfs/contracts'
+import { bothOf, comma, copyOf, firstSentence, type LocalizedText, listSeparator, localized } from '@dfs/contracts'
 import type { FileKind } from './api.ts'
 import { effectsCopy } from './copy/effects.ts'
-import { firstSentence } from './sentence.ts'
 
 export const EFFECT_NAME_LIMIT = 60
 export const EFFECT_DESCRIPTION_LIMIT = 20000
@@ -65,7 +64,6 @@ export interface EffectBrief {
   unbuildable: boolean
   version: number
   updatedAt: number
-  revising: boolean
 }
 
 export interface EffectDetail {

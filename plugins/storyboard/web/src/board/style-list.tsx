@@ -8,7 +8,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/me
 import { useCopy } from '@dfs/ui/lib/language'
 import { dropIndex, moved } from '@dfs/ui/lib/sort'
 import { cn } from '@dfs/ui/lib/utils'
-import { GripVertical, Plus, TriangleAlert, X } from 'lucide-react'
+import { ChevronRight, GripVertical, Plus, TriangleAlert, X } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { StylesResponse, StyleView } from '../../../shared/api'
 import { styleListCopy } from '../copy/board/style-list'
@@ -157,12 +157,12 @@ export function StyleList({
                 size="icon-xs"
                 disabled={disabled}
                 aria-label={copy.removeStyle(styleName(style))}
-                onClick={() =>
+                onClick={() => {
                   onIds(
                     current.filter((other) => other !== id),
                     copy.removeShort,
                   )
-                }
+                }}
                 data-testid="style-remove"
               >
                 <X />
@@ -223,52 +223,74 @@ export function LayerList({ layers, styleOf }: { layers: readonly StyleLayer[]; 
   const copy = useCopy(styleListCopy)
 
   const [open, setOpen] = useState<string | null>(null)
+  const [unfolded, setUnfolded] = useState(false)
+  const nameOf = (layer: StyleLayer) => (layer.kind === 'notes' ? copy.notes : styleName(styleOf(layer.styleId)))
+  const row =
+    'flex min-h-8 w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
   return (
-    <ol className="overflow-hidden rounded-lg border" data-testid="style-layers">
-      {layers.map((layer, at) => {
-        const id = layer.kind === 'notes' ? 'notes' : layer.styleId
-        const style = layer.kind === 'notes' ? undefined : styleOf(layer.styleId)
-        const text = layer.kind === 'notes' ? layer.notes : style?.look
-        return (
-          <li key={id} className="border-t first:border-t-0" data-testid="style-layer">
-            <button
-              type="button"
-              className="flex min-h-8 w-full cursor-pointer items-center gap-1.5 px-2 py-1 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              aria-expanded={open === id}
-              onClick={() => setOpen(open === id ? null : id)}
-            >
-              <span className="w-4 shrink-0 text-muted-foreground text-xs tabular-nums">{at + 1}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {layer.kind === 'notes' ? (
-                  <>
-                    {copy.notes}
-                    <span className="ms-1.5 text-muted-foreground text-xs">{layer.notes}</span>
-                  </>
-                ) : (
-                  styleName(style)
-                )}
-              </span>
-              {layer.kind === 'style' && layer.main ? (
-                <Badge variant="secondary" size="sm">
-                  {copy.main}
-                </Badge>
-              ) : null}
-              {layer.kind === 'style' ? <StyleMarks style={style} /> : null}
-            </button>
-            {open === id ? (
-              <p className="max-h-60 select-text overflow-y-auto whitespace-pre-wrap border-t bg-muted/50 px-2 py-1.5 text-xs wrap-anywhere">
-                {text ?? (
-                  <span className="flex items-center gap-1 text-warning-foreground">
-                    <TriangleAlert className="size-3.5 shrink-0" />
-                    {style?.problem ?? copy.fullFailed}
-                    {copy.unsureBrand}
+    <div className="overflow-hidden rounded-lg border" data-testid="style-layers">
+      <button
+        type="button"
+        className={row}
+        aria-expanded={unfolded}
+        onClick={() => setUnfolded(!unfolded)}
+        data-testid="style-layers-toggle"
+      >
+        <ChevronRight
+          className={cn('size-4 shrink-0 text-muted-foreground transition-transform', unfolded && 'rotate-90')}
+          aria-hidden="true"
+        />
+        <span className="shrink-0 text-muted-foreground text-xs">{copy.layers}</span>
+        <span className="min-w-0 flex-1 truncate text-xs">{layers.map(nameOf).join(' › ')}</span>
+      </button>
+      {unfolded ? (
+        <ol className="border-t">
+          {layers.map((layer, at) => {
+            const id = layer.kind === 'notes' ? 'notes' : layer.styleId
+            const style = layer.kind === 'notes' ? undefined : styleOf(layer.styleId)
+            const text = layer.kind === 'notes' ? layer.notes : style?.look
+            return (
+              <li key={id} className="border-t first:border-t-0" data-testid="style-layer">
+                <button
+                  type="button"
+                  className={row}
+                  aria-expanded={open === id}
+                  onClick={() => setOpen(open === id ? null : id)}
+                >
+                  <span className="w-4 shrink-0 text-muted-foreground text-xs tabular-nums">{at + 1}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {layer.kind === 'notes' ? (
+                      <>
+                        {copy.notes}
+                        <span className="ms-1.5 text-muted-foreground text-xs">{layer.notes}</span>
+                      </>
+                    ) : (
+                      styleName(style)
+                    )}
                   </span>
-                )}
-              </p>
-            ) : null}
-          </li>
-        )
-      })}
-    </ol>
+                  {layer.kind === 'style' && layer.main ? (
+                    <Badge variant="secondary" size="sm">
+                      {copy.main}
+                    </Badge>
+                  ) : null}
+                  {layer.kind === 'style' ? <StyleMarks style={style} /> : null}
+                </button>
+                {open === id ? (
+                  <p className="max-h-60 select-text overflow-y-auto whitespace-pre-wrap border-t bg-muted/50 px-2 py-1.5 text-xs wrap-anywhere">
+                    {text ?? (
+                      <span className="flex items-center gap-1 text-warning-foreground">
+                        <TriangleAlert className="size-3.5 shrink-0" />
+                        {style?.problem ?? copy.fullFailed}
+                        {copy.unsureBrand}
+                      </span>
+                    )}
+                  </p>
+                ) : null}
+              </li>
+            )
+          })}
+        </ol>
+      ) : null}
+    </div>
   )
 }

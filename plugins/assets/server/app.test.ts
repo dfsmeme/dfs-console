@@ -20,6 +20,7 @@ import type {
 import { createApp } from './app.ts'
 import { Catalog } from './catalog.ts'
 import { DerivedFiles } from './derive.ts'
+import { sha256Text } from './hash.ts'
 import { ProjectNames } from './projects.ts'
 import { chunks, makeLibrary, tempDir, videoRecord, writeFile } from './testing.ts'
 import { Uploads } from './uploads.ts'
@@ -203,6 +204,11 @@ describe('素材的接口', () => {
     const list = (await (await app.request(`/api/assets?project=${PROJECT}&current=${PROJECT}`)).json()) as AssetList
     expect(list.assets.map((asset) => asset.name)).toEqual(['r01.mov'])
     const id = list.assets[0]?.id ?? ''
+    expect(list.assets[0]).not.toHaveProperty('hash')
+    expect(await (await app.request(`/api/assets/${id}`)).json()).toMatchObject({
+      version: list.version,
+      asset: { id, hash: sha256Text('hello') },
+    })
     expect((await (await app.request('/api/assets?kind=audio')).json()) as AssetList).toMatchObject({ total: 0 })
     const second = await createUpload('R00.mov', 'second')
     await uploads.append(second.session.id, 0, chunks('second'))
@@ -217,7 +223,7 @@ describe('素材的接口', () => {
     })
     expect(await (await app.request(`/api/assets/${id}`)).json()).toMatchObject({ asset: { id, name: '第一段' } })
     expect(await (await json('DELETE', `/api/assets/${id}`)).json()).toEqual({ ok: true })
-    expect(await (await app.request(`/api/assets/${id}`)).json()).toEqual({ asset: null })
+    expect(await (await app.request(`/api/assets/${id}`)).json()).toMatchObject({ asset: null })
   })
 
   it('项目内容：只列这个项目的，改名后跟着变；在库里还在就找得到，引用卡片带编号', async () => {
@@ -315,7 +321,10 @@ describe('和项目打交道', () => {
     expect((await json('PUT', '/api/refs', { refs: [{ assetId: id, path: '../x' }] }, FROM_EDITOR)).status).toBe(400)
     const answer = await (await json('PUT', '/api/refs', refs, FROM_EDITOR)).json()
     expect(answer).toMatchObject({ ok: true, assets: { [id]: { id, name: 'r01.mov', ext: '.mov' } } })
-    expect(await (await app.request(`/api/refs?project=${PROJECT}`)).json()).toEqual({ refs: refs.refs })
+    expect(await (await app.request(`/api/refs?project=${PROJECT}`)).json()).toMatchObject({
+      version: { revision: expect.any(Number) },
+      refs: refs.refs,
+    })
     expect(await (await json('DELETE', `/api/assets/${id}`)).json()).toMatchObject({ ok: false })
   })
 

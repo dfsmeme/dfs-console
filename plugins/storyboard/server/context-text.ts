@@ -38,7 +38,8 @@ function takes(fields: Fields) {
 }
 
 function materialText(material: StoryboardMaterial) {
-  const ref = material.ref ? frameRefText({ ...material.ref, at: null }) : say().k65
+  const missing = `${say().k65}${material.make ? say().make(material.make) : ''}`
+  const ref = material.ref ? frameRefText({ ...material.ref, at: null }) : missing
   const segment = material.segment ? ` ${segmentText(material.segment)}` : ''
   const doubt = material.doubt ? say().k64(material.doubt) : ''
   return say().k63(material.id, material.what ? ` ${material.what}` : '', ref, segment, doubt)

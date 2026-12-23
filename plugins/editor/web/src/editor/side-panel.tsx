@@ -9,7 +9,7 @@ import { ICON_XS_GHOST_AT_END } from '@/lib/ghost-edge'
 import { sidePanelCopy } from '../copy/editor/side-panel'
 import type { SidePanelMode } from './layout'
 
-export type SideView = 'selection' | 'pick'
+export type SideView = 'selection' | 'pick' | 'layer'
 
 export interface SideTab {
   id: SideView
@@ -53,7 +53,7 @@ export function SidePanel({
     <aside
       className={cn(
         'flex min-h-0 flex-col bg-background',
-        (mode === 'side' || mode === 'below') && 'shrink-0 border-l',
+        mode !== 'sheet' && 'shrink-0 border-l',
         mode === 'sheet' && 'relative z-40 flex-1 border-t shadow-[0_-12px_24px_-12px_--theme(--color-black/24%)]',
       )}
       style={mode === 'sheet' ? undefined : { width: width ?? 340 }}

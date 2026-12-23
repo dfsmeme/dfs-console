@@ -5,6 +5,7 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@dfs/ui/components/ui/select'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { focusStop, keepFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useRevealed } from '@dfs/ui/lib/loading-delay'
 import { cn } from '@dfs/ui/lib/utils'
@@ -577,13 +578,15 @@ export function HistoryTab({
 
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 @min-[48rem]:grid-cols-[16rem_minmax(0,1fr)]"
+      className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 outline-none @min-[48rem]:grid-cols-[16rem_minmax(0,1fr)]"
+      ref={keepFocus}
+      tabIndex={-1}
       data-history={versions.length}
     >
       <nav
         aria-label={copy.versions}
         className={cn(
-          'min-w-0 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100svh-4rem)] @min-[48rem]:overflow-y-auto',
+          'min-w-0 @min-[48rem]:sticky @min-[48rem]:top-0 @min-[48rem]:max-h-[calc(100svh-7rem)] @min-[48rem]:overflow-y-auto',
           chosen && '@max-[48rem]:hidden',
         )}
       >
@@ -612,7 +615,12 @@ export function HistoryTab({
             <ArrowLeft />
           </Button>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 className="font-medium text-sm leading-5">{copy.version(shown.version)}</h2>
+            <h2
+              className="rounded-sm font-medium text-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              {...focusStop}
+            >
+              {copy.version(shown.version)}
+            </h2>
             <p className="text-muted-foreground text-xs">
               {localized(AUTHOR_NAMES[shown.by])} · {clock(shown.at)} ·{' '}
               {describeVersion(inSectionOrder(shown, sections), sectionName)}

@@ -33,6 +33,29 @@ describe('Codex 的 stdio 协议', () => {
     await expect(child.rpc.request('test', {})).rejects.toThrow('SIGKILL')
   })
 
+  it.runIf(process.platform !== 'win32')('外层先退、里层还占着管道时，closed 等到里层也退出', async () => {
+    const inner =
+      "process.on('SIGTERM', () => {}); process.stdin.on('end', () => {}).resume(); console.error('ready ' + process.pid); setInterval(() => {}, 1000)"
+    const outer = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(inner)}], { stdio: 'inherit' })`
+    const child = spawnJsonRpc(process.execPath, {}, { notification() {}, request: async () => ({}) }, ['-e', outer], {
+      name: 'mock',
+    })
+    let closed = false
+    void child.closed?.then(() => {
+      closed = true
+    })
+    const pid = Number((await until(() => /ready (\d+)/.exec(child.tail?.() ?? '')))[1])
+    try {
+      child.kill()
+      await child.exited
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(closed).toBe(false)
+    } finally {
+      process.kill(pid, 'SIGKILL')
+    }
+    await child.closed
+  })
+
   it('每行一个 JSON 对象，没有 jsonrpc 字段，按 id 配对回复', async () => {
     const { rpc, lines, sent } = harness()
     const first = rpc.request<{ ok: number }>('model/list', { cursor: null })

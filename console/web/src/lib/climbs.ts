@@ -1,6 +1,6 @@
 import { bothOf, CLIMB_SEVERITY_NAMES, climbRoundName, copyOf, localized } from '@dfs/contracts'
 import { useCallback, useEffect, useState } from 'react'
-import { CONSOLE_MCP_NAME, type PluginWindowStatus } from '../../../shared/api'
+import type { PluginWindowStatus } from '../../../shared/api'
 import {
   CLIMB_STATUS_NAMES,
   CLIMB_STOP_REASON_NAMES,
@@ -16,7 +16,6 @@ import { climbsCopy } from '../copy/lib/climbs'
 import { api } from './api'
 import { useConsoleEvents } from './events'
 
-export const CLIMB_WINDOW_SUFFIX = CLIMB_WINDOW.slice(CONSOLE_MCP_NAME.length + 1)
 export const CLIMB_WINDOW_KEY = 'climb'
 export const CLIMB_WINDOW_NAME = bothOf(climbsCopy, 'climbWindow')
 export const CLIMB_WINDOW_ICON = 'mountain'

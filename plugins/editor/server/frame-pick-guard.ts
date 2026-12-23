@@ -40,7 +40,10 @@ export const FRAME_PICK_GUARD = String.raw`
     if (alphaOf(style.backgroundColor) > 0.02 || style.backgroundImage !== 'none') return true
     return textAt(element, x, y)
   }
-  const compositionRoot = () => document.querySelector('[data-composition-id]') || document.documentElement
+  const compositionRect = () => {
+    const root = window.__dfsFilm ? null : document.querySelector('[data-composition-id]') || document.documentElement
+    return root ? root.getBoundingClientRect() : { x: 0, y: 0, width: innerWidth, height: innerHeight }
+  }
   const hitAt = (x, y) => {
     let fallback = null
     for (const element of document.elementsFromPoint(x, y)) {
@@ -95,7 +98,7 @@ export const FRAME_PICK_GUARD = String.raw`
     }
   }
   const answerPick = (data) => {
-    const root = compositionRoot().getBoundingClientRect()
+    const root = compositionRect()
     const fx = Number(data.x)
     const fy = Number(data.y)
     const reply = { type: 'pick', id: data.id, root: { x: root.x, y: root.y, width: root.width, height: root.height }, chain: [] }

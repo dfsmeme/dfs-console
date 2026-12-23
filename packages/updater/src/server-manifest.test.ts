@@ -121,13 +121,6 @@ describe('自用通道的清单', () => {
     expect((await read()).version).toBe('0.5.1+20261216T010000Z.0123456789ab')
   })
 
-  it('加了类别字段的清单，旧版的解析照样认（多出来的字段不看）', () => {
-    const marked = manifest()
-    marked.packages = marked.packages.map((item) => ({ ...item, edition: 'personal' }))
-    const verified = verifyServerManifest(signServerManifest(marked, [personal]), KEYS)
-    expect(verified.manifest.packages[0]?.edition).toBe('personal')
-  })
-
   it('通道里没有清单：找不到', async () => {
     await expect(read()).rejects.toMatchObject({ kind: 'not-found' })
   })

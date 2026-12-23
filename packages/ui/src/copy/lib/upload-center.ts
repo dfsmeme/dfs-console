@@ -2,6 +2,7 @@ import { bilingual } from '@dfs/contracts'
 
 export const uploadCenterCopy = bilingual({
   zh: {
+    preparationTimeout: '准备上传超时，请检查素材库和桌面程序后重新选择文件',
     selectionUnsupported: '无法确认会话附件。请更新项目所在电脑的工作台和素材插件，保存后刷新，再重新选择文件',
     desktopSelectionUnsupported: '请更新桌面程序，保存后刷新，再重新选择会话附件',
     cancelUnsupported: '桌面程序不支持按原批次取消单个文件，文件仍可能上传。请更新桌面程序并重新打开工作台',
@@ -21,6 +22,8 @@ export const uploadCenterCopy = bilingual({
     leased: '另一台设备正在上传此文件',
   },
   en: {
+    preparationTimeout:
+      'Upload preparation timed out. Check the asset library and desktop app, then select the files again',
     selectionUnsupported:
       'Couldn’t verify attachments. Update the console and Assets plugin on the project computer, save changes, reload and select the files again',
     desktopSelectionUnsupported: 'Update the desktop app, save changes, reload and select the attachments again',

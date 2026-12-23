@@ -215,7 +215,8 @@ const Clip = memo(function Clip({
         width >= MIN_BAR_WIDTH &&
           "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-[1] before:w-[3px] before:content-['']",
         width >= MIN_BAR_WIDTH && KIND_BAR[kind],
-        active ? 'border-primary/35 bg-[color-mix(in_oklab,var(--primary)_7%,var(--muted))]' : 'border-border bg-muted',
+        'border-border',
+        active ? 'bg-[color-mix(in_oklab,var(--primary)_9%,var(--muted))]' : 'bg-muted',
         act && 'cursor-pointer outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring',
         (picked || selected) && 'z-[1] ring-2 ring-primary',
       )}
@@ -256,7 +257,7 @@ const Clip = memo(function Clip({
         <span
           className={cn(
             'sticky inline-flex max-w-full items-center gap-1 px-1 whitespace-nowrap',
-            thumbnails && 'rounded-br-sm bg-background/80',
+            (thumbnails || (waveform && !narration)) && 'rounded-br-sm bg-background/80',
           )}
           style={{ left: stickyLeft }}
         >

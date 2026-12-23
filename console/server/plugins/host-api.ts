@@ -6,6 +6,7 @@ import {
   HOST_API_PREFIX,
   HOST_CARDS_PATH,
   HOST_CREATED_PATH,
+  HOST_GENERATE_PATH,
   HOST_HAND_OFFS_PATH,
   HOST_ITEM_USES_PATH,
   HOST_ITEMS_CHANGED_PATH,
@@ -15,9 +16,13 @@ import {
   HOST_STAGES_PATH,
   HOST_THREADS_PATH,
   HOST_TRANSFERS_PATH,
+  HOST_VIDEO_PLATFORM_PATH,
   HostCard,
   type HostCardAdded,
   HostCreated,
+  HostGenerate,
+  type HostGenerated,
+  type HostGeneratedImage,
   type HostHandedOff,
   HostHandOff,
   HostItemsChanged,
@@ -29,6 +34,7 @@ import {
   type HostThread,
   HostTransfer,
   type HostTransferReply,
+  type HostVideoPlatform,
   isRemoteThread,
   localized,
   PLUGIN_CALLER_HEADER,
@@ -47,7 +53,9 @@ import {
   RemoteReadRequest,
   type RemoteRendersReply,
   RemoteRendersRequest,
+  STORYBOARD_PLUGIN_ID,
   TURN_THREAD_HEADER,
+  VideoPlatform,
   type ViewLinkTarget,
   windowPlugin,
 } from '@dfs/contracts'
@@ -71,14 +79,17 @@ export interface HostApiDeps {
   climbs?: { source: HostClimbSource; mediaPath: (image: { hash: string; mimeType: string }) => string | null }
   threads?: HostThreads
   handOff?: (input: HostHandOff) => Promise<HostHandedOff>
+  generate?: (pluginId: string, input: HostGenerate) => Promise<HostGenerated>
   remoteAdoption?: (caller: PluginCaller, key: string, thread: string, ids: string[]) => Promise<() => void>
   remoteRead?: (pluginId: string, input: RemoteReadRequest) => Promise<RemoteReadReply>
   remoteRenders?: (projectId: string, input: RemoteRendersRequest) => Promise<RemoteRendersReply>
   transfers?: (owner: string, report: HostTransfer) => HostTransferReply | null
+  videoPlatform?: (asked: VideoPlatform | null) => HostVideoPlatform
 }
 
 export interface HostThreads {
   get(threadId: string): HostThread | null
+  generated(projectId: string, hash: string): boolean
   addCard(threadId: string, plugin: string, card: PluginCard): string
 }
 
@@ -88,6 +99,7 @@ export const CARD_BODY_LIMIT = 64 * 1024
 export const THREAD_NOT_FOUND = (): string => copyOf(hostApiCopy).threadMissing
 export const OTHER_PROJECT_THREAD = (): string => copyOf(hostApiCopy).ownThreads
 export const HAND_OFF_BODY_LIMIT = 64 * 1024
+export const GENERATE_BODY_LIMIT = 512 * 1024
 export const ITEMS_CHANGED_BODY_LIMIT = 1024
 export const ITEM_USES_BODY_LIMIT = 1024 * 1024
 export const NO_HAND_OFF = (): string => copyOf(hostApiCopy).noOrchestrator
@@ -267,6 +279,17 @@ async function handleHandOff(deps: HostApiDeps, caller: PluginCaller, req: Incom
   }
 }
 
+async function handleGenerate(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
+  if (caller.projectId !== null) return sendJson(res, 403, { error: copyOf(hostApiCopy).generateGlobal })
+  if (!deps.generate) return sendJson(res, 404, { error: 'No such endpoint' })
+  const text = await readBody(req, GENERATE_BODY_LIMIT)
+  if (text === null) return sendJson(res, 413, { error: 'Request too large' })
+  const parsed = HostGenerate.safeParse(JSON.parse(text))
+  if (!parsed.success) return sendJson(res, 400, { error: `Invalid request: ${parsed.error.issues[0]?.message ?? ''}` })
+  sendJson(res, 200, await deps.generate(caller.pluginId, parsed.data))
+}
+
 async function handleItemsChanged(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
   if (req.method !== 'POST') return sendJson(res, 405, { error: 'POST only' })
   const text = await readBody(req, ITEMS_CHANGED_BODY_LIMIT)
@@ -322,6 +345,34 @@ function handleThread(deps: HostApiDeps, caller: PluginCaller, req: IncomingMess
   const found = threadFor(deps, caller, id)
   if (!('thread' in found)) return sendJson(res, found.status, { error: found.error })
   sendJson(res, 200, found.thread)
+}
+
+const GENERATED_IMAGE = /^\/([\w-]+)\/generated-images\/([0-9a-f]{64})$/
+
+function handleGeneratedImage(
+  deps: HostApiDeps,
+  caller: PluginCaller,
+  req: IncomingMessage,
+  res: ServerResponse,
+  [, id = '', hash = '']: RegExpExecArray,
+) {
+  if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET only' })
+  const found = threadFor(deps, caller, id)
+  if (!found.thread) return sendJson(res, found.status, { error: found.error })
+  const body: HostGeneratedImage = { generated: deps.threads?.generated(found.thread.projectId, hash) ?? false }
+  sendJson(res, 200, body)
+}
+
+function handleVideoPlatform(deps: HostApiDeps, caller: PluginCaller, req: IncomingMessage, res: ServerResponse) {
+  if (req.method !== 'GET') return sendJson(res, 405, { error: 'GET only' })
+  if (!deps.videoPlatform || caller.pluginId !== STORYBOARD_PLUGIN_ID || caller.projectId === null)
+    return sendJson(res, 403, { error: copyOf(hostApiCopy).videoStoryboardOnly })
+  const asked = new URLSearchParams(searchOf(req.url)).get('platform')
+  const platform = VideoPlatform.nullable().safeParse(asked)
+  if (!platform.success) return sendJson(res, 400, { error: 'No such video platform' })
+  deps.host?.acquire(caller.projectId, caller.pluginId)
+  res.setHeader('cache-control', 'no-store')
+  sendJson(res, 200, deps.videoPlatform(platform.data))
 }
 
 function threadIdOf(pathname: string) {
@@ -397,6 +448,13 @@ export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: Serv
     })
     return
   }
+  if (pathname === HOST_GENERATE_PATH) {
+    handleGenerate(deps, caller, req, res).catch((error: Error) => {
+      if (!res.headersSent) sendJson(res, 400, { error: error.message })
+      else res.destroy()
+    })
+    return
+  }
   if (pathname === HOST_ITEMS_CHANGED_PATH) {
     handleItemsChanged(deps, caller, req, res).catch((error: Error) => {
       if (!res.headersSent) sendJson(res, 400, { error: error.message })
@@ -418,6 +476,11 @@ export function handleHostApi(deps: HostApiDeps, req: IncomingMessage, res: Serv
     })
     return
   }
+  const image = pathname.startsWith(HOST_THREADS_PATH)
+    ? GENERATED_IMAGE.exec(pathname.slice(HOST_THREADS_PATH.length))
+    : null
+  if (image) return handleGeneratedImage(deps, caller, req, res, image)
+  if (pathname === HOST_VIDEO_PLATFORM_PATH) return handleVideoPlatform(deps, caller, req, res)
   const threadId = threadIdOf(pathname)
   if (threadId !== null) return handleThread(deps, caller, req, res, threadId)
   if (deps.climbs && isHostClimbPath(pathname))

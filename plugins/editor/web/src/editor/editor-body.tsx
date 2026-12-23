@@ -41,28 +41,30 @@ export function useEditorLayout({
     storedHeight(readStored(storageKeys.timelineHeight)),
   )
   const [sheetShare, setSheetShare] = useState(() => storedShare(readStored(storageKeys.sheetShare)))
-  const panelMode = sidePanelMode(root.width)
-  const panelWidth = sidePanelWidth(root.width)
-  const docked = panelOpen && panelMode === 'side'
-  const panelBelow = panelOpen && panelMode !== 'side'
-  const sheetOpen = panelOpen && panelMode === 'sheet'
-  const stageWidth = Math.max(0, root.width - (docked ? panelWidth : 0))
-  const padding = stagePadding(stageWidth)
   const aspect = width > 0 ? height / width : 0
   const chrome = transportHeight + DIVIDER_HEIGHT
+  const panelMode = sidePanelMode(root.width, { available: root.height, chrome, aspect })
+  const panelWidth = sidePanelWidth(root.width)
+  const docked = panelOpen && (panelMode === 'side' || panelMode === 'stage')
+  const panelBelow = panelOpen && !docked
+  const sheetOpen = panelOpen && panelMode === 'sheet'
+  const stageWidth = Math.max(0, root.width - (docked ? panelWidth : 0))
+  const pictureRoom = panelMode === 'stage' ? root.width : stageWidth
+  const padding = stagePadding(pictureRoom)
   const timelineHeight = timelinePanelHeight({
     stored: storedTimelineHeight,
     available: root.height,
     chrome,
-    stageWidth,
+    stageWidth: pictureRoom,
     aspect,
     panelBelow,
     sheet: sheetOpen,
     content: timelineContent,
   })
   const draggedHeight = useCallback(
-    (dragged: number) => timelinePanelHeight({ stored: dragged, available: root.height, chrome, stageWidth, aspect }),
-    [root.height, chrome, stageWidth, aspect],
+    (dragged: number) =>
+      timelinePanelHeight({ stored: dragged, available: root.height, chrome, stageWidth: pictureRoom, aspect }),
+    [root.height, chrome, pictureRoom, aspect],
   )
   const sheetTimelineHeight = sheetOpen ? sheetSplit(timelineHeight, sheetShare, timelineContent).timeline : null
 
@@ -199,7 +201,10 @@ export function EditorBody({
   return (
     <div ref={rootRef} className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        {stage}
+        <div className="flex min-h-0 flex-1">
+          {stage}
+          {panelMode === 'stage' ? sidePanel : null}
+        </div>
         <div className="flex min-h-0 shrink-0">
           <div className="flex min-w-0 flex-1 flex-col">
             {transport}
@@ -242,7 +247,7 @@ export function EditorBody({
                   </button>
                 </div>
               ) : null}
-              {panelMode === 'side' ? null : sidePanel}
+              {panelMode === 'below' || panelMode === 'sheet' ? sidePanel : null}
             </div>
           </div>
         </div>

@@ -290,7 +290,15 @@ interface PickRequest {
 
 const PickContext = createContext<((request: PickRequest) => void) | null>(null)
 
-export function RefPickerHost({ projectId, children }: { projectId: string | null; children: ReactNode }) {
+export function RefPickerHost({
+  projectId,
+  files = true,
+  children,
+}: {
+  projectId: string | null
+  files?: boolean
+  children: ReactNode
+}) {
   const copy = useCopy(refPickerCopy)
 
   const [request, setRequest] = useState<PickRequest | null>(null)
@@ -329,16 +337,18 @@ export function RefPickerHost({ projectId, children }: { projectId: string | nul
           onClose={close}
           title={title}
           actions={
-            <SegmentedChoice<Source>
-              value={source}
-              label={copy.source}
-              className="me-1 shrink-0"
-              options={[
-                { value: 'library', label: copy.assets, testId: 'ref-picker-library-tab' },
-                { value: 'files', label: copy.projectFiles, testId: 'ref-picker-files' },
-              ]}
-              onChange={setSource}
-            />
+            files ? (
+              <SegmentedChoice<Source>
+                value={source}
+                label={copy.source}
+                className="me-1 shrink-0"
+                options={[
+                  { value: 'library', label: copy.assets, testId: 'ref-picker-library-tab' },
+                  { value: 'files', label: copy.projectFiles, testId: 'ref-picker-files' },
+                ]}
+                onChange={setSource}
+              />
+            ) : null
           }
           width="lg"
           keepMounted

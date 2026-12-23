@@ -162,6 +162,17 @@ describe('素材库的查询', () => {
     })
   })
 
+  it('读列表和未使用计数时库变了，回复里的版本停在读之前', async () => {
+    env.library.insert(record('r01.mov'))
+    const before = catalog.version()
+    const reading = Promise.all([catalog.list({}, null), catalog.unusedCount({})])
+    env.library.insert(record('r02.mov'))
+    const [list, unused] = await reading
+    expect(list.version).toEqual(before)
+    expect(unused.version).toEqual(before)
+    expect((await catalog.list({}, null)).version).toEqual({ ...before, revision: before.revision + 1 })
+  })
+
   it('改名字、改种类；空名字和不认识的种类不收', async () => {
     const item = record('r01.mov')
     env.library.insert(item)

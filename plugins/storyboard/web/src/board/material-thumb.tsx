@@ -3,12 +3,13 @@ import { Hint } from '@dfs/ui/components/hint'
 import { useCopy } from '@dfs/ui/lib/language'
 import { fileThumbnailUrl } from '@dfs/ui/lib/plugin-api'
 import { cn } from '@dfs/ui/lib/utils'
-import { AudioLines, ChevronDown, FileQuestion, Film, Plus, TriangleAlert } from 'lucide-react'
+import { AudioLines, ChevronDown, Film, Plus, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { assetFrameUrl, assetThumbnailUrl } from '@/lib/api'
 import type { PanelView } from '../../../shared/api'
 import { browseCopy } from '../copy/board/browse'
 import { materialThumbCopy } from '../copy/board/material-thumb'
+import { FillIcon, fillLabel } from './fill'
 import { materialName } from './format'
 import { stripLayout } from './material-strip'
 import { playRequest } from './play-request'
@@ -31,7 +32,7 @@ export function Picture({ material }: { material: Material }) {
   if (!material.ref)
     return (
       <span className={cn(BOX, 'border border-muted-foreground/48 border-dashed text-muted-foreground')}>
-        <FileQuestion className="size-3.5" aria-hidden="true" />
+        <FillIcon make={material.make} className="size-3.5" />
       </span>
     )
   if (material.state?.missing)
@@ -64,6 +65,7 @@ function hintOf(material: Material) {
     materialName(material),
     material.segment ? segmentText(material.segment) : '',
     !material.ref ? copyOf(materialThumbCopy).notYet : (material.state?.missing ?? ''),
+    material.ref ? '' : fillLabel(material.make),
     material.segmentProblem ?? '',
     material.doubt ? copyOf(materialThumbCopy).doubt(material.doubt) : '',
   ]

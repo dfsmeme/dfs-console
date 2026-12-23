@@ -173,6 +173,14 @@ describe('PluginManifest', () => {
     expect(PluginManifest.safeParse({ ...editor, sidebar: 'tab' }).success).toBe(false)
   })
 
+  it('每天叫一次只给全局插件', () => {
+    const command = ['tsx', 'server/main.ts', '--port', '{port}', '--base', '{base}']
+    const global = { ...editor, scope: 'global', command, daily: 'api/daily' }
+    expect(PluginManifest.parse(global).daily).toBe('api/daily')
+    const own = parsePluginManifest({ ...editor, daily: 'api/daily' })
+    expect(own.ok ? '' : own.problem).toContain('只给全局插件')
+  })
+
   it('视图的归属只用字母、数字、下划线和连字符', () => {
     expect(isViewOwner('thr_01J')).toBe(true)
     expect(isViewOwner('new-k3x9')).toBe(true)
@@ -218,6 +226,28 @@ describe('PluginManifest', () => {
     ['说明超过 60 个字', { description: '字'.repeat(61) }],
   ])('拒绝%s', (_, patch) => {
     expect(PluginManifest.safeParse({ ...editor, ...patch }).success).toBe(false)
+  })
+})
+
+describe('创作流程的入口', () => {
+  const lead = { name: { zh: '线索', en: 'Leads' }, order: 1, params: { section: 'leads' } }
+  const parse = (shortcuts: unknown, rest: Record<string, unknown> = {}) =>
+    parsePluginManifest({ ...editor, ...rest, workspace: { shortcuts } })
+
+  it('可选的一组，带双语名字、先后和打开哪一处，图标可以不写', () => {
+    const icon = { ...lead, icon: 'sparkles', order: 2 }
+    const parsed = parse([lead, icon])
+    expect(parsed.ok && parsed.manifest.workspace?.shortcuts).toEqual([lead, icon])
+    expect(PluginManifest.parse(editor).workspace).toBeUndefined()
+    expect(parse([{ ...lead, params: undefined }]).ok).toBe(false)
+    expect(parse([{ ...lead, order: -1 }]).ok).toBe(false)
+  })
+
+  it('顺序不重复，不自带项目，不能开窗口的插件不能写', () => {
+    expect(parse([lead, { ...lead, params: { section: 'topics' } }])).toMatchObject({ ok: false })
+    for (const key of ['project', 'owner'])
+      expect(parse([{ ...lead, params: { [key]: 'prj_1' } }])).toMatchObject({ ok: false })
+    expect(parse([lead], { panel: false })).toMatchObject({ ok: false })
   })
 })
 

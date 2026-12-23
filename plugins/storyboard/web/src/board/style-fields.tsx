@@ -6,8 +6,8 @@ import { Button } from '@dfs/ui/components/ui/button'
 import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/segmented-control'
 import { onHostShown } from '@dfs/ui/lib/host'
 import { useCopy } from '@dfs/ui/lib/language'
-import { BookmarkPlus } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Ban, BookmarkPlus, Palette } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { fetchStyles } from '@/lib/api'
 import type { StoryboardState, StylesResponse, WriteResponse } from '../../../shared/api'
 import { styleFieldsCopy } from '../copy/board/style-fields'
@@ -78,7 +78,7 @@ function AttachedStyles({
       }
     >
       <StyleList ids={ids} styleOf={(id) => state.styles[id]} disabled={disabled} onIds={onIds} />
-      {ids.length === 0 ? <p className="text-muted-foreground text-sm">{copy.none}</p> : null}
+      {ids.length === 0 ? <p className="text-muted-foreground text-sm">{copy.noBrand}</p> : null}
     </Field>
   )
 }
@@ -128,23 +128,20 @@ function Layers({
   if (!layers.length) return null
   const draft = styleDraftOf(layers, state.styles)
   return (
-    <Field
-      label={copy.layers}
-      extra={
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={disabled || !draft || !styles.styles?.ok}
-          onClick={() => onSaveAs(draft)}
-          data-testid="style-save-as"
-        >
-          <BookmarkPlus />
-          {copy.saveAs}
-        </Button>
-      }
-    >
-      <LayerList layers={layers} styleOf={(id) => state.styles[id]} />
-    </Field>
+    <div className="flex flex-col gap-2">
+      {layers.length > 1 ? <LayerList layers={layers} styleOf={(id) => state.styles[id]} /> : null}
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={disabled || !draft || !styles.styles?.ok}
+        onClick={() => onSaveAs(draft)}
+        data-testid="style-save-as"
+      >
+        <BookmarkPlus />
+        {copy.saveAs}
+      </Button>
+    </div>
   )
 }
 
@@ -190,15 +187,26 @@ export function BoardStyleFields({
 
   const [picking, setPicking] = useState(false)
   const { style } = state
+  const box = useRef<HTMLDivElement>(null)
+  const refocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!refocus.current || (document.activeElement && document.activeElement !== document.body)) return
+    const next = box.current?.querySelector<HTMLElement>(`[data-testid="${refocus.current}"]`)
+    refocus.current = null
+    next?.focus()
+  })
+  const leaveTo = (testId: string) => {
+    refocus.current = testId
+  }
   const save = (patch: Partial<BoardStyle>, label: string, version = state.version) =>
     onStyle({ ...style, ...patch }, version, label)
   return (
-    <>
+    <div ref={box} className="flex min-w-0 flex-col gap-4">
       <Field
         label={copy.main}
         extra={
           <Button
-            variant="ghost"
+            variant="outline"
             size="xs"
             disabled={disabled || !styles.styles?.ok}
             onClick={() => setPicking(true)}
@@ -213,15 +221,29 @@ export function BoardStyleFields({
             id={style.main}
             style={state.styles[style.main]}
             disabled={disabled}
-            onRemove={() => void save({ main: null }, copy.removeMain)}
+            onRemove={() => {
+              leaveTo('main-style-pick')
+              void save({ main: null }, copy.removeMain)
+            }}
           />
         ) : (
-          <p className="text-muted-foreground text-sm" data-testid="main-style-empty">
+          <p
+            className="flex min-h-12 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground text-sm"
+            data-testid="main-style-empty"
+          >
+            {style.noMain ? <Ban className="size-4" /> : <Palette className="size-4" />}
             {style.noMain ? copy.noMain : copy.unpicked}
           </p>
         )}
         {state.inheritedStyle && (style.main || style.noMain) ? (
-          <InheritedLine name={state.inheritedStyle.name} disabled={disabled} onConfirm={onConfirmInherited} />
+          <InheritedLine
+            name={state.inheritedStyle.name}
+            disabled={disabled}
+            onConfirm={() => {
+              leaveTo('main-style-pick')
+              onConfirmInherited()
+            }}
+          />
         ) : null}
         <LibraryFailure styles={styles.styles} />
       </Field>
@@ -252,13 +274,15 @@ export function BoardStyleFields({
         styles={styles.styles}
         disabled={disabled}
         onClose={() => setPicking(false)}
-        onPick={(id) =>
-          void save(
-            { main: id, noMain: false, styleIds: style.styleIds.filter((other) => other !== id) },
-            copy.changeMain,
-          )
-        }
-        onNone={() => void save({ main: null, noMain: true }, copy.noMain)}
+        onPick={(id) => {
+          leaveTo('main-style-pick')
+          void (id
+            ? save(
+                { main: id, noMain: false, styleIds: style.styleIds.filter((other) => other !== id) },
+                copy.changeMain,
+              )
+            : save({ main: null, noMain: true }, copy.noMain))
+        }}
       />
       <AttachedStyles
         label={copy.brand}
@@ -267,7 +291,10 @@ export function BoardStyleFields({
         styles={styles}
         disabled={disabled}
         only={(brief) => brief.brand && brief.id !== style.main}
-        onIds={(styleIds, label) => void save({ styleIds }, label)}
+        onIds={(styleIds, label) => {
+          if (styleIds.length < style.styleIds.length) leaveTo('style-add')
+          void save({ styleIds }, label)
+        }}
       />
       <NotesField
         notes={style.notes}
@@ -276,6 +303,6 @@ export function BoardStyleFields({
         onSave={(notes, version) => save({ notes }, copy.editNotes, version)}
       />
       <Layers layers={state.layers} state={state} styles={styles} disabled={disabled} onSaveAs={onSaveAs} />
-    </>
+    </div>
   )
 }

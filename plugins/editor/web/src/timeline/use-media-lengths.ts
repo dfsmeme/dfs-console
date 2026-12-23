@@ -73,11 +73,6 @@ export function usePathLengthMap(paths: readonly string[]) {
   return lengths
 }
 
-export function usePathLengths(paths: readonly string[]) {
-  const lengths = usePathLengthMap(paths)
-  return useCallback((path: string | null) => (path ? (lengths.get(path) ?? null) : null), [lengths])
-}
-
 export function useMediaLengths(elements: readonly ObservedElement[], pathOf: PathOf) {
   const paths = useMemo(() => mediaPaths(elements, pathOf), [elements, pathOf])
   const lengths = usePathLengthMap(paths)

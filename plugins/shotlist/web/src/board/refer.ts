@@ -1,4 +1,4 @@
-import { COMPOSE_TEXT_LIMIT, copyOf, listSeparator } from '@dfs/contracts'
+import { type CiteRef, COMPOSE_TEXT_LIMIT, copyOf, listSeparator } from '@dfs/contracts'
 import { compose } from '@dfs/ui/lib/compose'
 import { groupHandoff } from '@dfs/ui/lib/group-handoff'
 import type { ShotListState } from '../../../shared/api'
@@ -39,10 +39,10 @@ export function groupCard(state: ShotListState, ids: readonly string[]) {
   }
 }
 
-export function referInChat(state: ShotListState, ids: readonly string[]): Promise<boolean> {
+export function referInChat(state: ShotListState, ids: readonly string[], cite?: CiteRef): Promise<boolean> {
   const card = groupCard(state, ids)
   if (!card) return Promise.resolve(false)
-  const extra = { source: shotSource(card.first), handoff: card.handoff, showToast: false }
+  const extra = { source: shotSource(card.first), handoff: card.handoff, showToast: false, ...(cite ? { cite } : {}) }
   if (card.text.length > COMPOSE_TEXT_LIMIT) return compose({ ok: false, error: copyOf(referCopy).tooLong }, extra)
   return compose({ ok: true, title: card.title, text: card.text }, extra)
 }

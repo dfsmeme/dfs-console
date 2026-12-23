@@ -1,8 +1,8 @@
-import { CITE, type HostMessage } from '@dfs/contracts'
+import { CITE, type CiteRef, type HostMessage } from '@dfs/contracts'
 import { createContext } from 'react'
 
 export function citationRegistry() {
-  const entries = new Map<string, () => void>()
+  const entries = new Map<string, () => CiteRef | null>()
   const listeners = new Set<() => void>()
   let sequence = 0
   function changed() {
@@ -20,7 +20,10 @@ export function citationRegistry() {
     },
     register(tab: string, registration: string, post: (message: HostMessage) => void) {
       const cite = () => {
-        if (entries.get(tab) === cite) post({ method: CITE, params: { registration, sequence: ++sequence } })
+        if (entries.get(tab) !== cite) return null
+        const params = { registration, sequence: ++sequence }
+        post({ method: CITE, params })
+        return params
       }
       entries.set(tab, cite)
       changed()

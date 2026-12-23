@@ -25,8 +25,8 @@ export function IssuesBar({
   if (!rows.length) return null
   const Chevron = open ? ChevronUp : ChevronDown
   return (
-    <section className="rounded-lg border border-warning/32 bg-warning/4 px-2 text-sm" data-testid="issues-notice">
-      <div className="flex min-h-9 items-center gap-2">
+    <section className="text-sm" data-testid="issues-notice">
+      <div className="flex min-h-7 items-center gap-1">
         <button
           type="button"
           className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -39,7 +39,7 @@ export function IssuesBar({
           <span className="truncate">{copy.issues(issueCount(state))}</span>
           <Chevron className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </button>
-        <Button variant="outline" size="xs" disabled={disabled} onClick={onFill} data-testid="issues-fill">
+        <Button variant="ghost" size="xs" disabled={disabled} onClick={onFill} data-testid="issues-fill">
           <MessageSquarePlus />
           {copy.handFill}
         </Button>
@@ -47,7 +47,7 @@ export function IssuesBar({
       {open ? (
         <ul
           id={list}
-          className="flex max-h-32 select-text flex-col gap-0.5 overflow-y-auto px-1 pb-2 text-muted-foreground"
+          className="flex max-h-32 select-text flex-col gap-0.5 overflow-y-auto rounded-lg bg-warning/4 px-3 py-2 text-muted-foreground"
           data-testid="issues-list"
         >
           {rows.map(({ text, where }) => (

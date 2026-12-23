@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ConsoleEvent, ProviderStatus } from '../../shared/api.ts'
@@ -242,6 +242,11 @@ describe('立即更新（假的 claude，不碰本机装的）', () => {
     })
     expect(status.version).toBe('1.0.0')
     expect(bumps).toEqual([])
+    provider.invalidate()
+    expect((await registry.list({ refresh: true }))[0].update?.status).toBe('failed')
+    writeFileSync(join(fake.state, 'version'), '1.1.0')
+    provider.invalidate()
+    expect((await registry.list({ refresh: true }))[0].update).toBeNull()
   })
 
   it('命令跑完版本没变：unchanged', async () => {
@@ -256,6 +261,19 @@ describe('立即更新（假的 claude，不碰本机装的）', () => {
       status: 'unchanged',
       message: '命令已完成，但版本未变',
     })
+  })
+
+  it('失败后程序找不到了：不再带着旧的失败，装回来也不带', async () => {
+    const dir = scratch()
+    const fake = fakeNativeClaude(dir)
+    writeFileSync(join(fake.state, 'fail'), '')
+    const { registry } = registryFor(new ScriptProvider(fake.link, { PATH: process.env.PATH }))
+    await registry.update('claude')
+    await until(() => !registry.isUpdating('claude'), 15_000)
+    renameSync(fake.link, `${fake.link}.gone`)
+    expect((await registry.list({ refresh: true }))[0]).toMatchObject({ executable: null, update: null })
+    renameSync(`${fake.link}.gone`, fake.link)
+    expect((await registry.list({ refresh: true }))[0]).toMatchObject({ version: '1.0.0', update: null })
   })
 
   it('认不出的安装方式不执行，只说用安装它的工具更新', async () => {

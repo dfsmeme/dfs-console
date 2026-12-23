@@ -1,12 +1,10 @@
-import { copyOf, ENGINE_NAMES, type Engine, ProjectId, withTrailingSeparator } from '@dfs/contracts'
+import { copyOf, ProjectId, withTrailingSeparator } from '@dfs/contracts'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
 import { CommandFooter } from '@dfs/ui/components/ui/command'
 import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
 import { Input } from '@dfs/ui/components/ui/input'
-import { Label } from '@dfs/ui/components/ui/label'
-import { Radio, RadioGroup } from '@dfs/ui/components/ui/radio-group'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import type { DeviceSelection } from '@dfs/ui/lib/asset-scan'
 import { Check, Circle, CircleX, TriangleAlert } from 'lucide-react'
@@ -19,17 +17,12 @@ import { Link } from '@/lib/router'
 import type { CreateProjectResponse, CreationStep, NewProjectInfo, RetryCreationBody } from '../../../../shared/api'
 import { newProjectCopy } from '../../../../shared/copy/new-project'
 import { platformOfHome, tildePath } from '../../../../shared/home-path'
-import { NEW_PROJECT_ENGINES, slugProblem, suggestSlug, TITLE_LIMIT } from '../../../../shared/new-project'
+import { slugProblem, suggestSlug, TITLE_LIMIT } from '../../../../shared/new-project'
 import { newProjectViewCopy } from '../../copy/components/projects/new-project-view'
 import { projectAssetsCopy } from '../../copy/components/projects/project-assets'
 import { useCopy } from '../../lib/language'
 import { PaletteHeader, PalettePanel } from './palette'
 import { ProjectDrop, useProjectAssets } from './project-assets'
-
-const soleEngine = NEW_PROJECT_ENGINES.length === 1 ? (NEW_PROJECT_ENGINES[0] ?? null) : null
-
-const ENGINE_OPTION =
-  'flex min-w-0 font-normal cursor-pointer items-start gap-2.5 rounded-lg border bg-background px-2.5 py-2 transition-colors hover:bg-accent/50 has-data-checked:border-info/48 has-data-checked:bg-info/4 has-disabled:cursor-not-allowed has-disabled:opacity-64'
 
 function formDescription(dir: string | null, name: string | null, infoError: string | null) {
   if (!dir) return infoError ?? copyOf(newProjectViewCopy).loading
@@ -44,9 +37,7 @@ interface Failure {
 
 interface Progress {
   name: string
-  engine: Engine
   step: CreationStep | null
-  line: string | null
 }
 
 function StepIcon({ state }: { state: StepRow['state'] }) {
@@ -59,17 +50,12 @@ function StepIcon({ state }: { state: StepRow['state'] }) {
 function CreationSteps({ progress, failed }: { progress: Progress; failed: boolean }) {
   return (
     <ol className="flex flex-col gap-1.5 text-sm" data-creation-steps>
-      {creationRows(progress.engine, progress.step, failed).map((row) => (
+      {creationRows(progress.step, failed).map((row) => (
         <li key={row.step} className="flex min-w-0 flex-col gap-0.5" data-state={row.state}>
           <span className="flex min-w-0 items-center gap-2">
             <StepIcon state={row.state} />
             <span className={row.state === 'waiting' ? 'text-muted-foreground' : undefined}>{row.label}</span>
           </span>
-          {row.state === 'running' && progress.line ? (
-            <span className="truncate ps-6 font-mono text-muted-foreground text-xs" title={progress.line}>
-              {progress.line}
-            </span>
-          ) : null}
         </li>
       ))}
     </ol>
@@ -151,7 +137,6 @@ export function NewProjectView({
     setTitle((current) => current || folder.slice(0, TITLE_LIMIT))
   })
   const [created, setCreated] = useState<string | null>(null)
-  const [engine, setEngine] = useState<Engine | null>(soleEngine)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<Failure | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
@@ -164,16 +149,13 @@ export function NewProjectView({
 
   useConsoleEvents((event) => {
     if (event.type !== 'creation') return
-    const { name: creating, engine: used, step, line } = event.creation
-    setProgress((current) => (current?.name === creating ? { name: creating, engine: used, step, line } : current))
+    const { name: creating, step } = event.creation
+    setProgress((current) => (current?.name === creating ? { name: creating, step } : current))
   })
 
   useEffect(() => {
     newProjectInfo()
-      .then((next) => {
-        setInfo(next)
-        setEngine((current) => current ?? next.lastEngine ?? soleEngine)
-      })
+      .then(setInfo)
       .catch((e: Error) => setInfoError(e.message))
   }, [])
 
@@ -183,7 +165,7 @@ export function NewProjectView({
   const slugError = slugProblem(slug)
   const slugSuggestion = slugError ? suggestSlug(slug) : null
   const locked = submitting || Boolean(error?.retry) || !!created
-  const canSubmit = Boolean(info && !problem && name && engine && !slugError && !locked && !assets.blocked)
+  const canSubmit = Boolean(info && !problem && name && !slugError && !locked && !assets.blocked)
 
   const working = (value: boolean) => {
     busy.current = value
@@ -225,7 +207,7 @@ export function NewProjectView({
         }
         const retry = response.retry && id ? { dir: info?.dir, name, id, recover: response.running } : null
         setError({ text: response.error, cleanup: response.cleanup, retry })
-        if (response.step) setProgress((current) => (current ? { ...current, step: response.step, line: null } : null))
+        if (response.step) setProgress((current) => (current ? { ...current, step: response.step } : null))
         else setProgress(null)
         working(false)
       })
@@ -238,9 +220,9 @@ export function NewProjectView({
   }
 
   const submit = () => {
-    if (busy.current || !canSubmit || !engine) return
-    setProgress({ name, engine, step: null, line: null })
-    settle(createProject({ dir: info?.dir, slug: name, title: title.trim() || undefined, engine }))
+    if (busy.current || !canSubmit) return
+    setProgress({ name, step: null })
+    settle(createProject({ dir: info?.dir, slug: name, title: title.trim() || undefined }))
   }
 
   const retry = () => {
@@ -250,7 +232,7 @@ export function NewProjectView({
       return
     }
     if (!error?.retry) return
-    setProgress((current) => (current ? { ...current, step: null, line: null } : current))
+    setProgress((current) => (current ? { ...current, step: null } : current))
     settle(retryCreation(error.retry))
   }
 
@@ -332,31 +314,6 @@ export function NewProjectView({
             }}
             onKeyDown={onKeyDown}
           />
-        </Field>
-        <Field>
-          <FieldLabel>
-            {copy.engine}
-            <RequiredMark />
-          </FieldLabel>
-          <RadioGroup
-            aria-label={copy.engine}
-            aria-required="true"
-            className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2"
-            value={engine}
-            disabled={locked}
-            onValueChange={(value) => {
-              setEngine(value as Engine)
-              setError(null)
-            }}
-          >
-            {NEW_PROJECT_ENGINES.map((choice) => (
-              <Label key={choice} className={ENGINE_OPTION} data-engine-option={choice}>
-                <Radio className="mt-0.5" value={choice} />
-                <span className="font-medium">{ENGINE_NAMES[choice]}</span>
-              </Label>
-            ))}
-          </RadioGroup>
-          <FieldDescription>{copy.changeEngine}</FieldDescription>
         </Field>
         {withAssets && !created ? <div inert={locked}>{assets.content}</div> : null}
         {!created && progress && (submitting || error?.retry) ? (

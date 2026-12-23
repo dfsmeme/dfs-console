@@ -5,7 +5,6 @@ export const shellCopy = bilingual({
     cleanupFailed: (name: string | number | null | undefined, message: string | number | null | undefined) =>
       `删不掉删除了的连接留下的数据 ${name}：${message}`,
     sessionExpired: (id: string | number | null | undefined) => `连接 ${id} 的登录已失效（被主机撤销或过期）`,
-    revokedOrExpired: '主机已撤销本机配对，或登录已过期',
     cantReach: (id: string | number | null | undefined, error: string | number | null | undefined) =>
       `连不上 ${id}：${error}`,
     needCode: '输入主机“配对新设备”中的配对码',
@@ -14,7 +13,6 @@ export const shellCopy = bilingual({
     reopenHint: '已配对。重启客户端后，此内网地址可使用通知和剪贴板',
     needName: '名称不能为空',
     gone: '这条连接已删除',
-    unreadable: '无法读取本机登录信息',
     removedRevoked: (name: string | number | null | undefined) => `已删除「${name}」，主机已同步撤销`,
     removedLocal: (name: string | number | null | undefined, error: string | number | null | undefined) =>
       `已删除「${name}」的本机记录；主机撤销失败（${error}），到主机"设置 › 地址和设备"手动撤销"桌面客户端"`,
@@ -32,10 +30,6 @@ export const shellCopy = bilingual({
     fullScreen: '全屏',
     removedLog: (origin: string, revoked: boolean) => `删掉连接 ${origin}：${revoked ? '主机已撤销' : '只删了本机'}`,
     reconnected: (id: string | number | null | undefined) => `重新连上 ${id}`,
-    leaveTitle: '离开这个页面？',
-    leaveBody: '页面可能有未保存的更改或未完成的上传',
-    leave: '离开',
-    stay: '留在此页',
     localUpdates: '本机更新…',
   },
   en: {
@@ -43,7 +37,6 @@ export const shellCopy = bilingual({
       `Couldn't delete data left by removed connection ${name}: ${message}`,
     sessionExpired: (id: string | number | null | undefined) =>
       `Session for ${id} is no longer valid (revoked by the host or expired)`,
-    revokedOrExpired: "The host revoked this computer's pairing, or the session expired",
     cantReach: (id: string | number | null | undefined, error: string | number | null | undefined) =>
       `Can't reach ${id}: ${error}`,
     needCode: 'Enter the pairing code from the host\'s "Pair new device"',
@@ -52,7 +45,6 @@ export const shellCopy = bilingual({
     reopenHint: 'Paired. Restart the client to enable notifications and clipboard access for this LAN address',
     needName: "Name can't be empty",
     gone: 'This connection was already deleted',
-    unreadable: "Can't read the session saved on this computer",
     removedRevoked: (name: string | number | null | undefined) =>
       `Removed "${name}". The host revoked this computer too`,
     removedLocal: (name: string | number | null | undefined, error: string | number | null | undefined) =>
@@ -72,10 +64,6 @@ export const shellCopy = bilingual({
     removedLog: (origin: string, revoked: boolean) =>
       `Removed connection ${origin}: ${revoked ? 'host revoked' : 'local only'}`,
     reconnected: (id: string | number | null | undefined) => `Reconnected to ${id}`,
-    leaveTitle: 'Leave this page?',
-    leaveBody: 'The page may have unsaved changes or unfinished uploads',
-    leave: 'Leave',
-    stay: 'Stay',
     localUpdates: 'Updates for this computer…',
   },
 })

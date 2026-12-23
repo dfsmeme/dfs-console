@@ -1,4 +1,5 @@
 import { type AddProjectAssetResponse, type AssetConflict, copyOf, ENGINE_NAMES, engineDirLabel } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Alert, AlertDescription, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -99,9 +100,15 @@ export function TakenChoice({
           </span>
         ) : null}
         <span className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" loading={busy} onClick={() => onChoose('replace')} data-taken="replace">
+          <BusyButton
+            size="sm"
+            variant="outline"
+            loading={busy}
+            onClick={() => onChoose('replace')}
+            data-taken="replace"
+          >
             {replaceLabel}
-          </Button>
+          </BusyButton>
           <Button
             size="sm"
             variant="outline"
@@ -380,7 +387,7 @@ function AddToProjectForm({
     void refsRevision
     const controller = new AbortController()
     fetchProjectRefs(projectId, controller.signal)
-      .then(setRefs)
+      .then((found) => setRefs(found.refs))
       .catch(() => setRefs([]))
     fetchAssetPlaces(projectId, controller.signal)
       .then(setPlaces)
@@ -479,7 +486,7 @@ function AddToProjectForm({
           onCancel={() => setForm(ADD_FORM)}
         />
       ) : (
-        <Button
+        <BusyButton
           className="self-start"
           onClick={() => {
             if (canAdd(form, path, taken)) send()
@@ -490,7 +497,7 @@ function AddToProjectForm({
         >
           <FolderInput />
           {tx.add}
-        </Button>
+        </BusyButton>
       )}
       {form.error ? (
         <Alert variant="error" data-add-outcome="error">

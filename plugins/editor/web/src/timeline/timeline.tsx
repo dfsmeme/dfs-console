@@ -59,6 +59,7 @@ interface TimelineProps {
   play: SegmentPlay | null
   pickedKeys?: ReadonlySet<string> | null
   toolsSlot: HTMLElement | null
+  leadTool?: TimelineTool | null
   onScrubStart: () => void
   onScrubEnd: (gesture: Gesture) => void
   onPlaySegment: (segment: RulerSegment | null, loop: boolean, gesture?: SyntheticEvent) => void
@@ -552,6 +553,7 @@ export function Timeline(props: TimelineProps) {
     )
   const toolRun = useRef<Record<string, () => void>>({})
   const toolList: TimelineTool[] = [
+    ...(props.leadTool ? [props.leadTool] : []),
     {
       id: 'select-range',
       icon: <TextSelect />,

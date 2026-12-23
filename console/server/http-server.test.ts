@@ -148,29 +148,23 @@ describe('配对', () => {
     expect(await page.text()).toContain('界面')
   })
 
-  it('配对链接只能用一次', async () => {
-    const { code } = await pair()
-    const again = await fetch(`${c.origin}/api/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: code }),
-    })
-    expect(again.status).toBe(200)
-    expect(await again.json()).toEqual({ ok: false, error: '配对链接或配对码已使用' })
-    expect(again.headers.get('set-cookie')).toBeNull()
-  })
-
-  it('配对码写成分组、小写、带空格也认，用过一次就作废', async () => {
+  it('配对码写成分组、小写、带空格也认，用过一次就作废，失败带原因代号', async () => {
     const { code } = issuePairingCode(c.db)
     const typed = ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4, 8)} ${code.slice(8)} `
-    const send = () =>
+    const send = (token = typed) =>
       fetch(`${c.origin}/api/pair`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: typed }),
+        body: JSON.stringify({ token }),
       })
     expect(await (await send()).json()).toMatchObject({ ok: true })
-    expect(await (await send()).json()).toEqual({ ok: false, error: '配对链接或配对码已使用' })
+    const again = await send()
+    expect(again.status).toBe(200)
+    expect(again.headers.get('set-cookie')).toBeNull()
+    expect(await again.json()).toEqual({ ok: false, reason: 'used', error: '配对链接或配对码已使用' })
+    const malformed = await send('')
+    expect(malformed.status).toBe(400)
+    expect(await malformed.json()).toMatchObject({ ok: false, reason: 'unknown' })
   })
 
   it('按会话停止的旧页面在进入停止路由前收到换版提示', async () => {
@@ -256,7 +250,7 @@ describe('配对', () => {
       fetch(`${c.origin}/api/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body })
     const wrong = await send(JSON.stringify({ token: 'ABCDEFGHJKLM' }))
     expect(wrong.status).toBe(200)
-    expect(await wrong.json()).toEqual({ ok: false, error: '配对链接或配对码无效' })
+    expect(await wrong.json()).toEqual({ ok: false, reason: 'unknown', error: '配对链接或配对码无效' })
     expect(wrong.headers.get('set-cookie')).toBeNull()
     expect((await send('{')).status).toBe(400)
   })

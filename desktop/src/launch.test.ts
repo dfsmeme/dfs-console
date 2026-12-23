@@ -17,6 +17,7 @@ import {
   takeShellLock,
   updateFeedOf,
   updateKeysOf,
+  updateWarning,
 } from './launch.ts'
 
 it('并发启动只认本窗口发起的那次启动，接入已有服务不取得停止权', () => {
@@ -140,6 +141,24 @@ describe('busy state', () => {
       '有 1 个会话正在进行，退出将中断它们',
       '2 个文件尚未上传完成，下次打开时将继续上传',
     ])
+  })
+})
+
+describe('重启并更新前的确认', () => {
+  it('没有会话在跑，页面有未保存的更改也要问', () => {
+    expect(updateWarning({ running: 0, waiting: 0 }, ['unsaved'])).toBe('有页面存在未保存的更改或未响应')
+  })
+
+  it('会话在跑时照旧写个数，不重复列会话，其他原因接在后面', () => {
+    expect(updateWarning({ running: 2, waiting: 0 }, ['turn', 'render', 'unsaved'])?.split('\n')).toEqual([
+      '有 2 个会话正在进行，重启更新将中断它们',
+      '出片进行中',
+      '有页面存在未保存的更改或未响应',
+    ])
+  })
+
+  it('点按钮这一下的写入和操作不算，空闲时直接装', () => {
+    expect(updateWarning({ running: 0, waiting: 0 }, ['write', 'activity'])).toBeNull()
   })
 })
 

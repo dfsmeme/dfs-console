@@ -17,12 +17,12 @@ import {
   useIdle,
   useStageClick,
 } from '@dfs/ui/lib/fullscreen'
+import { GHOST_ICON_AT_START } from '@dfs/ui/lib/ghost-edge'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronFirst, Pause, Play, Repeat, Volume2, VolumeX } from 'lucide-react'
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Waveform } from '@/components/waveform'
-import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { useHostVisible } from '@/lib/host'
 import type { PlaySegment } from '@/lib/view-state'
 import { mediaPlayerCopy } from '../copy/library/media-player'
@@ -449,7 +449,7 @@ export function MediaPlayer({
           </>
         )}
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-          <div className={cn('flex items-center gap-0.5', ICON_SM_GHOST_AT_START)}>
+          <div className={cn('flex items-center gap-0.5', GHOST_ICON_AT_START)}>
             <IconAction label={copy.toStart} disabled={!element} onClick={() => seekTo(0)}>
               <ChevronFirst />
             </IconAction>

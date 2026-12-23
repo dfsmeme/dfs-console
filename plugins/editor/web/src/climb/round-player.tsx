@@ -1,4 +1,4 @@
-import { climbRoundName, type HostClimbRound } from '@dfs/contracts'
+import { climbRoundName, type Engine, type HostClimbRound } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Slider } from '@dfs/ui/components/ui/slider'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
@@ -22,25 +22,28 @@ export interface SeekRequest {
 }
 
 interface Page {
+  engine: Engine | null
   path: string | null
   error: string | null
 }
 
+const NO_PAGE: Page = { engine: null, path: null, error: null }
+
 function useRoundPage(climbId: string, n: number): Page {
-  const [page, setPage] = useState<Page>({ path: null, error: null })
+  const [page, setPage] = useState<Page>(NO_PAGE)
   const pass = useRef<string | null>(null)
   useEffect(() => {
     let live = true
     pass.current = null
-    setPage({ path: null, error: null })
+    setPage(NO_PAGE)
     const renew = async () => {
       try {
         const issued = await requestClimbPlay(climbId, n, pass.current)
         if (!live) return
         pass.current = issued.pass
-        setPage({ path: issued.path, error: null })
+        setPage({ engine: issued.engine, path: issued.path, error: null })
       } catch (error) {
-        if (live && pass.current === null) setPage({ path: null, error: (error as Error).message })
+        if (live && pass.current === null) setPage({ ...NO_PAGE, error: (error as Error).message })
       }
     }
     void renew()
@@ -61,11 +64,11 @@ interface SideEvents {
   waiting: (side: Side, waiting: boolean) => void
 }
 
-function useSidePlayer(side: Side, path: string | null, events: RefObject<SideEvents>) {
+function useSidePlayer(side: Side, { engine, path }: Page, events: RefObject<SideEvents>) {
   const player = useRef<FramePlayer | null>(null)
   const loaded = useRef<string | null>(null)
-  const pathRef = useRef(path)
-  pathRef.current = path
+  const pageRef = useRef({ engine, path })
+  pageRef.current = { engine, path }
   const attach = useCallback(
     (host: HTMLDivElement | null) => {
       player.current?.destroy()
@@ -87,18 +90,19 @@ function useSidePlayer(side: Side, path: string | null, events: RefObject<SideEv
         { frame: 0, muted: true },
       )
       player.current = created
-      if (pathRef.current) {
-        loaded.current = pathRef.current
-        created.load(pathRef.current)
+      const page = pageRef.current
+      if (page.path && page.engine) {
+        loaded.current = page.path
+        created.load(page.path, page.engine)
       }
     },
     [side, events],
   )
   useEffect(() => {
-    if (!path || !player.current || loaded.current === path) return
+    if (!path || !engine || !player.current || loaded.current === path) return
     loaded.current = path
-    player.current.load(path)
-  }, [path])
+    player.current.load(path, engine)
+  }, [engine, path])
   return { attach, player }
 }
 
@@ -148,8 +152,8 @@ export function RoundPlayer({
     waiting: (which, next) => setWaiting((current) => ({ ...current, [which]: next })),
   })
   const players: Record<Side, ReturnType<typeof useSidePlayer>> = {
-    a: useSidePlayer('a', pages.a.path, events),
-    b: useSidePlayer('b', pages.b.path, events),
+    a: useSidePlayer('a', pages.a, events),
+    b: useSidePlayer('b', pages.b, events),
   }
   const playersRef = useRef(players)
   playersRef.current = players

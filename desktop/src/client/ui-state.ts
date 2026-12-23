@@ -1,15 +1,16 @@
-import type { Language } from '@dfs/contracts'
+import type { Language, LocalizedText } from '@dfs/contracts'
 import type { UpdateMode, UpdateState } from '@dfs/contracts/desktop'
 import type { Connection } from './connections.ts'
 import type { HostInfo, OriginKind } from './pairing.ts'
 
-export type ClientView =
-  | { kind: 'list' }
+export type ClientView<Message extends LocalizedText = string> =
+  | { kind: 'list'; updates?: boolean }
   | { kind: 'open'; id: string }
-  | { kind: 'offline'; id: string; error: string; retryAt: number | null }
+  | { kind: 'offline'; id: string; error: Message; retryAt: number | null; retrying: boolean; kept: boolean }
   | { kind: 'revoked'; id: string }
 
-export interface ConnectionItem extends Connection {
+export interface ConnectionItem extends Omit<Connection, 'lastError'> {
+  lastError: string | null
   kind: OriginKind
   kindName: string
   host?: HostInfo

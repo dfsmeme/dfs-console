@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   displayModels,
   EMPTY_MODEL_PREFERENCES,
+  editModels,
   filterModels,
+  type ModelEdit,
+  type ModelPreferences,
   moveModel,
   pickerModels,
-  toggleAllHidden,
 } from '../../../shared/provider-models'
 
 const reported = [
@@ -45,19 +47,46 @@ describe('模型列表', () => {
 
   it('上移下移只在同一组里', () => {
     const models = displayModels(reported, { ...EMPTY_MODEL_PREFERENCES, favorites: ['haiku'] })
-    expect(moveModel(models, 'opus', 1)).toEqual(['haiku', 'sonnet', 'opus'])
+    expect(moveModel(models, 'opus', 1)).toMatchObject({ id: 'opus', beside: 'sonnet', after: true })
     expect(moveModel(models, 'sonnet', 1)).toBeNull()
     expect(moveModel(models, 'opus', -1)).toBeNull()
     expect(moveModel(models, 'haiku', -1)).toBeNull()
   })
+})
 
-  it('全部显示、全部隐藏只动 provider 报的', () => {
-    const models = displayModels(reported, { ...EMPTY_MODEL_PREFERENCES, custom: [{ id: 'x', name: 'x' }] })
-    const hidden = toggleAllHidden(models, ['opus'])
-    expect(hidden).toEqual(['opus', 'sonnet', 'haiku'])
-    expect(toggleAllHidden(models, hidden)).toEqual([])
+describe('改模型偏好', () => {
+  const apply = (preferences: ModelPreferences, edit: ModelEdit | null) => {
+    const next = edit && editModels(preferences, edit)
+    if (!next || typeof next === 'string') throw new Error(String(next))
+    return { ...preferences, ...next }
+  }
+
+  it('移动接在最新的顺序上：先后移两个、别处刚加的都留着', () => {
+    const shown = displayModels(reported, EMPTY_MODEL_PREFERENCES)
+    const first = apply(EMPTY_MODEL_PREFERENCES, moveModel(shown, 'opus', 1))
+    expect(first.order).toEqual(['sonnet', 'opus', 'haiku'])
+    expect(apply(first, moveModel(shown, 'haiku', -1)).order).toEqual(['haiku', 'sonnet', 'opus'])
+    expect(apply({ ...first, order: ['x', ...first.order] }, moveModel(shown, 'opus', 1)).order).toContain('x')
+  })
+
+  it('收藏、隐藏只增减点到的，重复做结果一样', () => {
+    const on: ModelEdit = { type: 'favorite', ids: ['opus'], on: true }
+    const once = apply({ ...EMPTY_MODEL_PREFERENCES, favorites: ['haiku'] }, on)
+    expect(once.favorites).toEqual(['haiku', 'opus'])
+    expect(apply(once, on)).toEqual(once)
+    const hidden = apply(EMPTY_MODEL_PREFERENCES, { type: 'hidden', ids: ['opus', 'sonnet'], on: true })
+    expect(apply(hidden, { type: 'hidden', ids: ['opus'], on: false }).hidden).toEqual(['sonnet'])
+  })
+
+  it('删自定义模型连带收藏、顺序；已在别处删的不能改名，重复的不能加', () => {
+    const preferences = { hidden: [], order: ['x', 'opus'], favorites: ['x', 'opus'], custom: [{ id: 'x', name: 'X' }] }
+    const removed = apply(preferences, { type: 'remove', id: 'x' })
+    expect(removed).toEqual({ hidden: [], order: ['opus'], favorites: ['opus'], custom: [] })
+    expect(editModels(removed, { type: 'rename', id: 'x', name: 'Y' })).toBe('gone')
+    expect(editModels(preferences, { type: 'add', id: 'x', name: 'Y' })).toBe('exists')
   })
 })
+
 describe('filterModels', () => {
   const models = [
     { id: 'claude-opus-5-5', name: 'Opus 5.5' },

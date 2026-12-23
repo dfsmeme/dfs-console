@@ -26,6 +26,7 @@ import {
   CircleDashed,
   CircleDot,
   CircleHelp,
+  Clock,
   CornerDownRight,
   Eye,
   Hammer,
@@ -42,7 +43,17 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import { Fragment, memo, type ReactNode, useContext, useEffect, useState } from 'react'
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  startTransition,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { ChatAccessContext } from '@/lib/chat-access'
 import { failureDetail, failureText } from '@/lib/error-text'
 import { refillCards, shownCards } from '@/lib/handoff'
@@ -51,10 +62,11 @@ import { changedFilesHeading } from '@/lib/path-parts'
 import { Link } from '@/lib/router'
 import { threadPath } from '@/lib/routes'
 import type { ApprovalEntry, TurnEntry, TurnRow } from '@/lib/thread-state'
-import { foldLabel, formatDuration, stoppedLabel, type TimelineRow, type WaitingFor } from '@/lib/timeline-rows'
+import { foldLabel, formatDuration, stoppedLabel, type TimelineRow } from '@/lib/timeline-rows'
 import { undoNoteSummary, undoNoteText, undoneNotice } from '@/lib/undo-note'
 import { contextSummary } from '@/lib/view-bridge'
 import {
+  approvalCommand,
   firstSentence,
   isWorkItem,
   liveWork,
@@ -90,7 +102,7 @@ import { DiffBlock } from './diff-block'
 import { DiffStatLabel } from './diff-stat-label'
 import { HandoffCardView } from './handoff-card'
 import { CopyRawButton, LongUserMessage, MessageTime, REVEAL_ON_HOVER, TimelineScrollContext } from './long-message'
-import { Markdown } from './markdown'
+import { Markdown, READING } from './markdown'
 import { MiddlePath } from './middle-path'
 import { PickCard } from './pick-card'
 import { PluginCard } from './plugin-card'
@@ -567,22 +579,30 @@ function UserMessage({
       {long ? (
         <LongUserMessage length={long} text={words} at={at} {...menu} className={cn(steerBorder, bubbleMenu)} />
       ) : !shown && words ? (
-        <ChatBubble
-          align="end"
-          {...menu}
-          className={cn(
-            'max-w-full whitespace-pre-wrap wrap-anywhere leading-relaxed @min-[28rem]/messages:max-w-[83%] @max-[18rem]/messages:px-2.5 @max-[18rem]/messages:py-2',
-            steerBorder,
-            bubbleMenu,
-          )}
-        >
-          <SlashBreaks text={words} />
-        </ChatBubble>
-      ) : null}
-      {!shown && words && !long ? (
-        <div className={cn('flex items-center gap-1 pe-1', REVEAL_ON_HOVER)} data-message-meta>
-          <MessageTime at={at} />
-          <CopyRawButton text={words} />
+        <div className="relative flex w-full min-w-0 flex-col items-end gap-1 @min-[28rem]/messages:flex-row-reverse @min-[28rem]/messages:gap-1.5">
+          <ChatBubble
+            align="end"
+            {...menu}
+            className={cn(
+              'max-w-full whitespace-pre-wrap wrap-anywhere leading-relaxed @min-[28rem]/messages:max-w-[83%] @max-[18rem]/messages:px-2.5 @max-[18rem]/messages:py-2',
+              steerBorder,
+              bubbleMenu,
+            )}
+          >
+            <SlashBreaks text={words} />
+          </ChatBubble>
+          <div
+            className={cn(
+              'flex shrink-0 items-center gap-1',
+              !footer &&
+                '@max-[28rem]/messages:[@media(hover:hover)]:absolute @max-[28rem]/messages:[@media(hover:hover)]:end-0 @max-[28rem]/messages:[@media(hover:hover)]:top-full',
+              REVEAL_ON_HOVER,
+            )}
+            data-message-meta
+          >
+            <MessageTime at={at} />
+            <CopyRawButton text={words} />
+          </div>
         </div>
       ) : null}
     </ChatMessage>
@@ -608,20 +628,54 @@ const renderChildApproval: ChildApprovalRenderer = (entry, responding, onRespond
   <PendingApproval entry={entry} responding={responding} onRespond={onRespond} />
 )
 
-function AssistantReply({ text, at }: { text: string; at?: number }) {
+type ReplyHead = 'own' | 'fold' | undefined
+
+const HEAD_ROW = 'flex min-h-6 min-w-0 items-center gap-2'
+
+function AgentMark() {
+  return (
+    <span
+      aria-hidden="true"
+      className="size-3.5 shrink-0 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]"
+    />
+  )
+}
+
+function AssistantReply({
+  text,
+  at,
+  head,
+  streaming,
+}: {
+  text: string
+  at?: number
+  head: ReplyHead
+  streaming: boolean
+}) {
   const copy = useCopy(threadTimelineCopy)
 
   const menu = useChatMenu({ kind: 'reply', markdown: text })
   return (
-    <article aria-label={copy.agent} className="group/message min-w-0 py-0.5">
-      <div className="mb-2 flex items-center gap-2 font-semibold text-sm">
-        <span className="size-3.5 rounded-e-full bg-foreground [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,46%_50%)]" />
-        <MessageTime at={at} />
-        <CopyRawButton text={text} className={cn('-my-1 ms-auto', REVEAL_ON_HOVER)} />
-      </div>
+    <article aria-label={copy.agent} className="group/message relative flex min-w-0 flex-col">
+      {head === 'own' ? (
+        <div className={cn(HEAD_ROW, 'mb-1.5')}>
+          <AgentMark />
+          <MessageTime at={at} />
+          <CopyRawButton text={text} className={cn('ms-auto', REVEAL_ON_HOVER)} />
+        </div>
+      ) : null}
       <div {...menu} className={cn('min-w-0 rounded-lg', CHAT_MENU_OPEN)}>
-        <Markdown text={text} className="wrap-anywhere" />
+        <Markdown text={text} className={cn('wrap-anywhere', READING)} />
       </div>
+      {head || streaming ? null : (
+        <CopyRawButton
+          text={text}
+          className={cn(
+            'absolute end-0 bottom-0 bg-popover shadow-xs/5 ring-1 ring-border [@media(hover:none)]:static [@media(hover:none)]:self-end [@media(hover:none)]:bg-transparent [@media(hover:none)]:shadow-none [@media(hover:none)]:ring-0',
+            REVEAL_ON_HOVER,
+          )}
+        />
+      )}
     </article>
   )
 }
@@ -637,12 +691,14 @@ const ItemView = memo(function ItemView({
   itemId,
   approval,
   resent,
+  head,
 }: {
   at?: number
   item: ThreadItem
   itemId: string
   approval: ApprovalEntry | undefined
   resent: boolean
+  head?: ReplyHead
 }) {
   const copy = useCopy(threadTimelineCopy)
 
@@ -658,7 +714,7 @@ const ItemView = memo(function ItemView({
         return <SubtaskWake notes={item.subtasks} />
       return <UserMessage item={item} resent={resent} at={at} />
     case 'assistant':
-      return item.text ? <AssistantReply at={at} text={item.text} /> : null
+      return item.text ? <AssistantReply at={at} text={item.text} head={head} streaming={item.streaming} /> : null
     case 'reasoning':
       if (!item.text.trim()) return null
       return (
@@ -774,13 +830,18 @@ const ItemView = memo(function ItemView({
           }
           status={mark}
           trailing={<ApprovalMark approval={approval} />}
-          after={generated ? previews : approvalAfter}
+          after={
+            generated
+              ? (previews ??
+                (item.output ? <p className="text-destructive-foreground text-xs">{item.output}</p> : null))
+              : approvalAfter
+          }
         >
-          {item.input || item.output || (!generated && previews) ? (
+          {item.input || (!generated && (item.output || previews)) ? (
             <>
               <OutputBlock label={copy.args} text={item.input} />
               {generated ? null : previews}
-              <OutputBlock label={copy.returned} text={item.output} />
+              {generated ? null : <OutputBlock label={copy.returned} text={item.output} />}
             </>
           ) : null}
         </ExpandableRow>
@@ -824,7 +885,7 @@ function approvalTitle(request: DecisionRequest) {
 function approvalDetail(request: DecisionRequest) {
   switch (request.kind) {
     case 'command':
-      return request.command
+      return approvalCommand(request.command)
     case 'file_change':
       return request.changes.some((change) => change.diff)
         ? null
@@ -839,7 +900,7 @@ function approvalDetail(request: DecisionRequest) {
 function approvalSummary(request: DecisionRequest) {
   switch (request.kind) {
     case 'command':
-      return request.command
+      return approvalCommand(request.command)
     case 'file_change':
       return request.changes.length ? fileNames(request.changes) : copyOf(threadTimelineCopy).editFiles
     case 'tool':
@@ -985,42 +1046,32 @@ function useNow(active: boolean) {
   return now
 }
 
-function waitedLabel(ms: number) {
-  return ms < 1000 ? copyOf(threadTimelineCopy).justNow : copyOf(threadTimelineCopy).waited(formatDuration(ms))
-}
-
-function WorkingRow({
-  startedAt,
-  waitingSince,
-  waitingFor,
-}: {
-  startedAt: number | null
-  waitingSince: number | null
-  waitingFor: WaitingFor | null
-}) {
+export function WorkingStatus({ startedAt, waitingSince }: { startedAt: number | null; waitingSince: number | null }) {
   const copy = useCopy(threadTimelineCopy)
 
-  const now = useNow(startedAt !== null || waitingSince !== null)
-  const elapsed = startedAt === null ? null : formatDuration(Math.max(0, now - startedAt))
+  const since = waitingSince ?? startedAt
+  const now = useNow(since !== null)
+  const waiting = waitingSince !== null
+  const elapsed = since === null ? null : formatDuration(Math.max(waiting ? 1000 : 0, now - since))
   return (
-    <div className="pt-1 pb-2">
-      <div className="flex min-h-6 min-w-0 items-baseline gap-2 text-muted-foreground text-sm tabular-nums leading-relaxed">
-        {waitingSince === null ? (
-          <Shimmer active>{elapsed ? copy.working(elapsed) : copy.workingNow}</Shimmer>
-        ) : (
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-            {waitingFor === 'answer' ? (
-              <CircleHelp aria-hidden="true" className="size-3.5 shrink-0 self-center text-muted-foreground" />
-            ) : (
-              <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 self-center text-warning-foreground" />
-            )}
-            <span className={waitingFor === 'answer' ? 'text-muted-foreground' : 'text-warning-foreground'}>
-              {waitingFor === 'answer' ? copy.waitingAnswer : copy.waitingApprovalShort}
-            </span>
-            <span>· {waitedLabel(now - waitingSince)}</span>
-          </span>
-        )}
-      </div>
+    <div
+      className="flex min-h-6 min-w-0 items-center gap-1.5 pt-3 text-muted-foreground text-xs tabular-nums"
+      data-chat-working={!waiting || undefined}
+      data-chat-waiting={waiting || undefined}
+    >
+      {waiting ? (
+        <Clock aria-hidden="true" className="size-3.5 shrink-0" />
+      ) : (
+        <Spinner aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
+      {waiting ? null : (
+        <span role="status" className="sr-only">
+          {copy.agentWorking}
+        </span>
+      )}
+      <span aria-hidden={!waiting || undefined}>
+        {elapsed === null ? copy.workingNow : waiting ? copy.waited(elapsed) : copy.working(elapsed)}
+      </span>
     </div>
   )
 }
@@ -1029,11 +1080,15 @@ const FoldRow = memo(function FoldRow({
   turnId,
   label,
   expanded,
+  replyText,
+  replyAt,
   onToggle,
 }: {
   turnId: string
   label: string
   expanded: boolean
+  replyText: string | undefined
+  replyAt: number | undefined
   onToggle: (turnId: string) => void
 }) {
   const scrollRef = useContext(TimelineScrollContext)
@@ -1045,16 +1100,26 @@ const FoldRow = memo(function FoldRow({
     onToggle(turnId)
   }
   return (
-    <Button
-      variant="ghost"
-      size="xs"
-      aria-expanded={expanded}
-      onClick={toggle}
-      className="-ms-2 font-normal text-muted-foreground tabular-nums hover:text-foreground"
-    >
-      {label}
-      {expanded ? <ChevronDown /> : <ChevronRight />}
-    </Button>
+    <div className={HEAD_ROW}>
+      <AgentMark />
+      <MessageTime at={replyAt} />
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={expanded}
+        onClick={toggle}
+        className="-mx-1 min-w-0 shrink px-1.5 font-normal text-muted-foreground text-xs sm:px-1.5 tabular-nums hover:text-foreground"
+      >
+        <span className="truncate">{label}</span>
+        {expanded ? <ChevronDown /> : <ChevronRight />}
+      </Button>
+      {replyText === undefined ? null : (
+        <CopyRawButton
+          text={replyText}
+          className="ms-auto opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-has-[+div:hover]/row:opacity-100 [@media(hover:none)]:opacity-100"
+        />
+      )}
+    </div>
   )
 })
 
@@ -1216,27 +1281,33 @@ function ToolRun({
   )
 }
 
-type RowGroup = 'message' | 'work' | 'divider' | 'card'
+type RowGroup = 'user' | 'reply' | 'work' | 'fold' | 'card'
 
 function rowGroup(row: TimelineRow): RowGroup {
-  if (row.kind === 'work') return 'work'
-  if (row.kind !== 'entry') return 'divider'
+  if (row.kind !== 'entry') return row.kind
   const { entry } = row
   if (entry.kind === 'changes') return 'card'
   if (entry.kind === 'item') {
-    if (entry.item.type === 'user' || entry.item.type === 'assistant') return 'message'
+    if (entry.item.type === 'user') return 'user'
+    if (entry.item.type === 'assistant') return 'reply'
     if (entry.item.type === 'plan' || entry.item.type === 'card') return 'card'
   }
   return 'work'
 }
 
 function rowSpacing(row: TimelineRow, next: TimelineRow | undefined) {
+  if (!next) return undefined
   const group = rowGroup(row)
-  const nextGroup = next ? rowGroup(next) : null
-  if (group === 'divider') return row.kind === 'fold' ? 'pt-0.5 pb-2' : 'pb-1.5'
-  if (group === 'work') return !next || nextGroup === 'work' ? 'pb-0' : 'pb-3'
-  if (group === 'card') return 'pb-4'
-  return nextGroup === 'work' ? 'pb-2' : 'pb-6 @max-[18rem]/messages:pb-3'
+  const nextGroup = rowGroup(next)
+  if (nextGroup === 'user') return group === 'user' ? 'pb-3' : 'pb-8 @max-[28rem]/messages:pb-6'
+  if (group === 'user') return 'pb-4'
+  if (group === 'work') return nextGroup === 'work' ? undefined : 'pb-3'
+  if (group === 'fold') return 'pb-1.5'
+  return nextGroup === 'work' ? 'pb-2' : 'pb-3'
+}
+
+function inProcess(row: TimelineRow) {
+  return row.kind !== 'fold' && row.process === true
 }
 
 type TimelineProps = {
@@ -1252,22 +1323,61 @@ type TimelineProps = {
   onStopRetry: (entry: TurnEntry) => void
 }
 
-export function ThreadTimeline(props: TimelineProps) {
+const FIRST_ROWS = 40
+
+function useFirstRows(rows: readonly TimelineRow[]) {
+  const scrollRef = useContext(TimelineScrollContext)
+  const root = useRef<HTMLDivElement>(null)
+  const [firstKey] = useState(() => (rows.length > FIRST_ROWS ? rows.at(-FIRST_ROWS)?.key : undefined))
+  const [whole, setWhole] = useState(firstKey === undefined)
+  const restored = useRef(whole)
+  const start = whole
+    ? 0
+    : Math.max(
+        0,
+        rows.findIndex((row) => row.key === firstKey),
+      )
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!element || restored.current) return
+    if (!whole) {
+      element.style.overflowAnchor = 'none'
+      startTransition(() => setWhole(true))
+      return
+    }
+    restored.current = true
+    const first = [...element.children].find((child) => child.getAttribute('data-row') === firstKey)
+    if (first) scrollRef?.current.shift(first.getBoundingClientRect().top - element.getBoundingClientRect().top)
+    requestAnimationFrame(() => {
+      element.style.overflowAnchor = ''
+    })
+  }, [whole, firstKey, scrollRef])
+  return { root, start }
+}
+
+export const ThreadTimeline = memo(function ThreadTimeline(props: TimelineProps) {
+  useLanguage()
   const { rows } = props
+  const { root, start } = useFirstRows(rows)
   return (
-    <div className="@container/messages flex min-w-0 flex-col *:isolate">
-      {rows.map((row, index) => (
+    <div ref={root} className="@container/messages flex min-w-0 flex-col *:isolate">
+      {rows.slice(start).map((row, offset) => (
         <div
           key={row.key}
+          data-row={row.key}
           data-entry-key={row.kind === 'entry' ? row.key : undefined}
-          className={rowSpacing(row, rows[index + 1])}
+          className={cn(
+            row.kind === 'fold' && 'group/row',
+            inProcess(row) && 'ms-1.5 border-s ps-3.5',
+            rowSpacing(row, rows[start + offset + 1]),
+          )}
         >
           {renderRow(row, props)}
         </div>
       ))}
     </div>
   )
-}
+})
 
 function renderRow(
   row: TimelineRow,
@@ -1283,10 +1393,17 @@ function renderRow(
     onStopRetry,
   }: TimelineProps,
 ) {
-  if (row.kind === 'working')
-    return <WorkingRow startedAt={row.startedAt} waitingSince={row.waitingSince} waitingFor={row.waitingFor} />
   if (row.kind === 'fold')
-    return <FoldRow turnId={row.turnId} label={foldLabel(row)} expanded={row.expanded} onToggle={onToggleTurn} />
+    return (
+      <FoldRow
+        turnId={row.turnId}
+        label={foldLabel(row)}
+        expanded={row.expanded}
+        replyText={row.reply?.text}
+        replyAt={row.reply?.at}
+        onToggle={onToggleTurn}
+      />
+    )
   if (row.kind === 'work') return <WorkGroup row={row} />
   const { entry } = row
   switch (entry.kind) {
@@ -1298,6 +1415,7 @@ function renderRow(
           itemId={entry.itemId}
           approval={row.approval}
           resent={row.resent === true}
+          head={row.head}
         />
       )
     case 'approval':

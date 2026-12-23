@@ -1,6 +1,6 @@
 import { LANGUAGE_STORAGE_KEY, type Language, parseLanguage } from '@dfs/contracts'
 import { applyLanguage as applyAmbientLanguage, systemLanguage } from '@dfs/ui/lib/language'
-import { CONSOLE_SETTINGS, type SettingInfo, type SettingResponse } from '../../../shared/api'
+import type { SettingInfo, SettingResponse } from '../../../shared/api'
 import { api } from './api'
 
 export { useCopy, useLanguage } from '@dfs/ui/lib/language'
@@ -49,8 +49,4 @@ export function followLanguageSetting(setting: SettingInfo | undefined) {
     .finally(() => {
       claiming = false
     })
-}
-
-export function languageSetting(settings: readonly SettingInfo[] | undefined) {
-  return settings?.find((setting) => setting.key === CONSOLE_SETTINGS.language)
 }

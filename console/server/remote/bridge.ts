@@ -15,7 +15,7 @@ export { REMOTE_PROJECT_PREFIX, remoteProjectId }
 import { pluginIssueText, remotePluginsCopy } from '../../shared/copy/remote-plugins.ts'
 import { remoteBridgeText } from '../agent-text/remote/bridge.ts'
 import type { AgentTasks } from './agent-tasks.ts'
-import { type AssetShipper, assetRefsIn, rewriteAssetRefs } from './asset-transfer.ts'
+import { type AssetShipper, assetRefsIn, qualifyAssetRefs, rewriteAssetRefs } from './asset-transfer.ts'
 import type { RemoteGrantee } from './grantee.ts'
 import type { LocalAssets } from './local-assets.ts'
 import { fixedToolScope, REMOTE_CANCEL_RENDER, type RemoteToolInfo } from './plugin-reader.ts'
@@ -171,6 +171,7 @@ const FILE_OPS: Record<string, RemoteOp> = {
 
 export const BRIDGED_ASSET_TOOLS = ['get_asset', 'look_at_asset', 'transcribe_asset']
 export const BRIDGED_ASSET_PREFIX = 'assets_'
+export const CUT_VOICEOVER = 'cut_voiceover'
 
 export interface BridgeAssets {
   attached?: (threadId: string, id: string) => boolean
@@ -275,19 +276,21 @@ export class RemoteBridge {
     return listed
   }
 
-  async #assetTools(language: Language): Promise<Tool[]> {
+  async #assetTools(language: Language, cutOn: string | null): Promise<Tool[]> {
     const assets = this.assets
     if (!assets) return []
     const t = remoteBridgeText[language]
     const listed = await assets.local.tools(language).catch(() => [] as Tool[])
-    return listed
-      .filter((tool) => BRIDGED_ASSET_TOOLS.includes(tool.name))
-      .map((tool) => ({
+    return listed.flatMap((tool) => {
+      const cut = tool.name === CUT_VOICEOVER && cutOn !== null
+      if (!cut && !BRIDGED_ASSET_TOOLS.includes(tool.name)) return []
+      return {
         ...tool,
         name: `${BRIDGED_ASSET_PREFIX}${tool.name}`,
-        description: t.assetTool(assets.here(), tool.description ?? ''),
-        annotations: READ_ONLY,
-      }))
+        description: (cut ? t.cutTool(cutOn) : '') + t.assetTool(assets.here(), tool.description ?? ''),
+        annotations: cut ? WRITES : READ_ONLY,
+      }
+    })
   }
 
   async #assetCall(
@@ -330,6 +333,44 @@ export class RemoteBridge {
       }
     }
     return assets.local.call(tool, args, { projectId: remoteProjectId(key.peerId, key.projectId), threadId, language })
+  }
+
+  async #cutVoiceover(
+    key: RemoteProjectKey,
+    threadId: string,
+    args: Record<string, unknown>,
+    project: RemoteProjectView,
+    language: Language,
+  ): Promise<CallToolResult> {
+    const t = remoteBridgeText[language]
+    if (!this.assets || !this.#canEdit(key)) return errorResult(t.cutNotGranted(project.peerName))
+    const ref = typeof args.asset_id === 'string' ? parseRemoteRef(args.asset_id) : null
+    const id = ref?.id ?? args.asset_id
+    if (
+      !AssetId.safeParse(id).success ||
+      (ref ? ref.machine !== key.peerId : !this.assets.attached?.(threadId, id as string))
+    )
+      return errorResult(t.attachmentOnly)
+    const turn = this.#turn(threadId)
+    const still = () => {
+      const current = this.project(key)
+      return (
+        this.turnOf(threadId) === turn &&
+        !this.closedThread(threadId) &&
+        current?.status === 'online' &&
+        current.generation === project.generation
+      )
+    }
+    const prepared = await this.#assetArgs(key, threadId, { asset_id: args.asset_id }, true, language, still)
+    if ('result' in prepared) return prepared.result
+    const request = { arguments: { ...args, ...prepared.args }, turn }
+    try {
+      const result = await this.#request(key, threadId, 'assets.cut', request, true, project.generation)
+      return qualifyAssetRefs(result as CallToolResult, key.peerId)
+    } catch (error) {
+      if ((error as { code?: unknown }).code === 'unknown-op') return errorResult(t.cutUnsupported(project.peerName))
+      throw error
+    }
   }
 
   async #assetArgs(
@@ -378,7 +419,7 @@ export class RemoteBridge {
     const machine = project.peerName
     const [plugins, assetTools] = await Promise.all([
       this.#pluginTools(key, threadId),
-      threadId.startsWith(delegatedPrefix) ? [] : this.#assetTools(language),
+      threadId.startsWith(delegatedPrefix) ? [] : this.#assetTools(language, this.#canEdit(key) ? machine : null),
     ])
     const current = this.project(key)
     if (this.closedThread(threadId) || current?.status !== 'online' || current.generation !== project.generation)
@@ -449,6 +490,8 @@ export class RemoteBridge {
           await this.#request(key, threadId, write.op, { ...write.args(args), turn }, true, project.generation),
         )
       }
+      if (name === `${BRIDGED_ASSET_PREFIX}${CUT_VOICEOVER}`)
+        return await this.#cutVoiceover(key, threadId, args, project, language)
       if (name.startsWith(BRIDGED_ASSET_PREFIX))
         return this.#assetCall(key, threadId, name.slice(BRIDGED_ASSET_PREFIX.length), args, language)
       for (const plugin of REMOTE_READ_PLUGINS) {

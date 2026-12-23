@@ -14,6 +14,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '@df
 import { useCopy } from '@dfs/ui/lib/language'
 import { CloudDownload, Folder, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { BarAction } from '@/components/bar-action'
 import { offlineAction } from '@/lib/api'
 import { formatBytes } from '@/lib/format'
 import { useHostModal } from '@/lib/host'
@@ -447,10 +448,12 @@ function OfflinePanel({ initial, onOpen }: { initial: string; onOpen: (id: strin
 }
 
 export function OfflineButton({
+  labelled,
   project,
   onOpen,
   onClose,
 }: {
+  labelled: boolean
   onClose: () => void
   project: string | null
   onOpen: (id: string) => void
@@ -466,10 +469,13 @@ export function OfflineButton({
   })
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)} data-prepare-offline>
-        <CloudDownload />
-        {t.title}
-      </Button>
+      <BarAction
+        icon={<CloudDownload />}
+        label={t.title}
+        labelled={labelled}
+        onClick={() => setOpen(true)}
+        data-prepare-offline
+      />
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogPopup className="max-w-xl" data-offline>
           {open ? (

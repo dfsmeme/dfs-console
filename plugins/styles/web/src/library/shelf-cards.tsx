@@ -4,12 +4,12 @@ import { isArrow, steppedCard } from '@dfs/ui/lib/card-steps'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
 import type { Picked, PickKeys } from '@dfs/ui/lib/multi-select'
+import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { Sparkles } from 'lucide-react'
 import { type MouseEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { effectCoverUrl } from '@/effects/api'
 import { effectCuratingLine, useEffectThread } from '@/effects/curating'
 import { draftCoverUrl } from '@/lib/api'
-import type { RefDragProps } from '@/lib/ref-drag'
 import { effectView, navigate, styleView } from '@/lib/view-state'
 import { libraryCopy } from '../copy/library/library'
 import { CuratingBadge, useCurationThread } from './curating'
@@ -17,6 +17,7 @@ import { curatingLine, isCurationBroken } from './curating-state'
 import { openItem } from './item-actions'
 import { ProjectMarkBadge } from './pick-bar'
 import type { ProjectMark } from './project-marks'
+import { RevisingBadge } from './revising-badge'
 import { type ShelfDraft, type ShelfItem, type ShelfSection, summaryOf } from './shelf'
 import { CAPTION_HEIGHT, SECTION_HEAD, SHELF_GAP, SHELF_PADDING, shelfGrid } from './shelf-grid'
 import { ColorDots, EffectCover, ShelfVisual } from './shelf-visual'
@@ -140,7 +141,7 @@ function EffectDraftCard({ draft, cover }: { draft: Extract<ShelfDraft, { type: 
 function ItemCard({
   item,
   cover,
-  curating,
+  revising,
   selected,
   picking,
   picked,
@@ -150,7 +151,7 @@ function ItemCard({
 }: {
   item: ShelfItem
   cover: number
-  curating: boolean
+  revising: ShelfDraft | null
   selected: boolean
   picking: boolean
   picked: boolean
@@ -161,6 +162,7 @@ function ItemCard({
   const copy = useCopy(libraryCopy)
   const marked = picking ? picked : selected
   const summary = summaryOf(item)
+  const dots = item.type === 'style' && item.shownCover !== 'swatch' ? item.colors : []
   return (
     <button
       type="button"
@@ -169,7 +171,11 @@ function ItemCard({
       data-type={item.type}
       data-marked={marked || undefined}
       aria-pressed={marked}
-      onClick={(event) => onActivate(item, event)}
+      onClick={(event) => {
+        const pressed = event.detail === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey
+        if (pressed && selected && !picking) openItem(item)
+        else onActivate(item, event)
+      }}
       onDoubleClick={() => {
         if (!picking) openItem(item)
       }}
@@ -182,7 +188,7 @@ function ItemCard({
       <span className="flex min-w-0 flex-col gap-1 px-0.5 pt-2">
         <NameRow name={item.name}>
           <ProjectMarkBadge mark={mark} />
-          {curating ? <CuratingBadge /> : null}
+          {revising ? <RevisingBadge draft={revising} /> : null}
           {item.type === 'style' && item.brand ? <Badge data-brand>{copy.brandMark}</Badge> : null}
           {item.type === 'effect' && item.unbuildable ? (
             <Badge variant="outline" data-unbuildable>
@@ -191,13 +197,11 @@ function ItemCard({
           ) : null}
           {item.favorite ? <FavoriteMark /> : null}
         </NameRow>
-        {summary ? (
+        {summary || dots.length ? (
           <span className="line-clamp-2 text-muted-foreground text-xs leading-4 wrap-break-word" data-card-summary>
+            {dots.length ? <ColorDots colors={dots} className="me-1.5 inline-flex align-[-2px]" limit={5} /> : null}
             {summary}
           </span>
-        ) : null}
-        {item.type === 'style' && item.colors.length && item.shownCover !== 'swatch' ? (
-          <ColorDots colors={item.colors} />
         ) : null}
       </span>
     </button>
@@ -230,7 +234,7 @@ export function ShelfCards({
 }: {
   frame: RefObject<HTMLElement | null>
   sections: readonly ShelfSection[]
-  curating: ReadonlySet<string>
+  curating: ReadonlyMap<string, ShelfDraft>
   selected: string | null
   picking: boolean
   picked: Picked<ShelfItem>
@@ -267,7 +271,7 @@ export function ShelfCards({
       key={item.id}
       item={item}
       cover={cover}
-      curating={curating.has(item.id)}
+      revising={curating.get(item.id) ?? null}
       selected={item.id === selected}
       picking={picking}
       picked={picked.has(item.id)}
@@ -327,7 +331,7 @@ export function ShelfCards({
                   style={{
                     gap: SHELF_GAP,
                     gridTemplateColumns: `repeat(${grid.columns}, ${grid.tile}px)`,
-                    gridAutoRows: grid.cover + CAPTION_HEIGHT[section.type],
+                    gridAutoRows: grid.cover + CAPTION_HEIGHT,
                   }}
                 >
                   {first ? cardOf(first, grid.cover) : null}

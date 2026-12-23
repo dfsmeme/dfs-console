@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
+import type { LocalizedText } from '@dfs/contracts'
+import { savedError } from './pairing.ts'
 
 export interface Connection {
   id: string
@@ -9,7 +12,8 @@ export interface Connection {
   deviceId: string
   addedAt: number
   lastConnectedAt: number | null
-  lastError: string | null
+  lastError: LocalizedText | null
+  revoked: boolean
 }
 
 interface StoredConnection extends Connection {
@@ -73,7 +77,8 @@ export class ConnectionStore {
           ...item,
           addedAt: typeof item.addedAt === 'number' ? item.addedAt : 0,
           lastConnectedAt: typeof item.lastConnectedAt === 'number' ? item.lastConnectedAt : null,
-          lastError: typeof item.lastError === 'string' ? item.lastError : null,
+          lastError: savedError(item.lastError),
+          revoked: item.revoked === true,
         })),
       }
     } catch {
@@ -131,7 +136,13 @@ export class ConnectionStore {
     const session = (await this.#cipher.encrypt(input.session)).toString('base64')
     const existing = this.#data.connections.find((item) => item.origin === input.origin)
     if (existing) {
-      Object.assign(existing, { deviceId: input.deviceId, session, lastConnectedAt: at, lastError: null })
+      Object.assign(existing, {
+        deviceId: input.deviceId,
+        session,
+        lastConnectedAt: at,
+        lastError: null,
+        revoked: false,
+      })
       this.#write()
       return publicOf(existing)
     }
@@ -144,6 +155,7 @@ export class ConnectionStore {
       addedAt: at,
       lastConnectedAt: at,
       lastError: null,
+      revoked: false,
     }
     this.#data.connections.push(item)
     this.#write()
@@ -179,13 +191,15 @@ export class ConnectionStore {
     if (!item) return
     item.lastConnectedAt = this.#now()
     item.lastError = null
+    item.revoked = false
     this.#write()
   }
 
-  failed(id: string, error: string) {
+  failed(id: string, error: LocalizedText, revoked = false) {
     const item = this.#find(id)
-    if (!item || item.lastError === error) return
+    if (!item || (isDeepStrictEqual(item.lastError, error) && (item.revoked || !revoked))) return
     item.lastError = error
+    item.revoked ||= revoked
     this.#write()
   }
 }

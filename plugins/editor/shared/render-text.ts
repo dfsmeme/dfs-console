@@ -183,6 +183,7 @@ export function fpsText(engine: Engine, settings: Pick<RenderSettings, 'fps'>) {
 }
 
 export const ENGINE_QUALITY_DEFAULTS: Record<Engine, string> = {
+  web: 'CRF 18',
   remotion: 'CRF 18',
   hyperframes: 'CRF 16',
 }

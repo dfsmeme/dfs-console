@@ -5,7 +5,8 @@ describe('给助手的说明', () => {
   it('限定引擎的话题带标签：所有引擎都给的写有项目时', () => {
     expect(engineTag(null)).toBeNull()
     expect(engineTag(['remotion'])).toBe('仅 Remotion')
-    expect(engineTag(['hyperframes', 'remotion'])).toBe('有项目时')
+    expect(engineTag(['hyperframes', 'remotion'])).toBe('仅 HyperFrames、Remotion')
+    expect(engineTag(['web', 'hyperframes', 'remotion'])).toBe('有项目时')
   })
 
   it('全文开头的标题和弹窗的标题一样时不再重复', () => {

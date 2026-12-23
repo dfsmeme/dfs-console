@@ -32,6 +32,12 @@ function panel(id: string, patch: Partial<PanelView> = {}): PanelView {
 const panels = [panel('hub1', { name: '神经中枢' }), panel('hub2'), panel('end1')]
 
 describe('意见填进会话', () => {
+  it('写给整份的不挂在某一条上', () => {
+    const entry = reviewEntry({ targets: [], text: '节奏快一点', effect: null }, panels)
+    expect(entry).toMatchObject({ targets: [], where: '分镜 · 整份', params: {}, cluster: 'board', text: '节奏快一点' })
+    expect(entry.detail).toContain('整份')
+  })
+
   it('一条或几条一起写一句，带上第几条和现在的内容，不附图、不提关键帧', () => {
     const rough = [
       panel('a', {
@@ -299,6 +305,14 @@ describe('引用到会话的卡片', () => {
       },
       { handoff: expect.stringMatching(/^panels-[0-9a-f]+$/), source, showToast: false },
     )
+    const cite = { registration: 'registered', sequence: 1 }
+    await referInChat(panels, ['hub2'], cite)
+    expect(compose).toHaveBeenLastCalledWith(expect.anything(), {
+      handoff: 'panel-hub2',
+      source,
+      showToast: false,
+      cite,
+    })
   })
   it('同组分镜与勾选顺序无关，换一条得到新标识，长编号组不超过交接长度上限', async () => {
     const ids = Array.from({ length: 80 }, (_, i) => `p${String(i).padStart(31, '0')}`)

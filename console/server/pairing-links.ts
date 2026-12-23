@@ -3,10 +3,15 @@ import type { PairingOffer, Reachability } from '../shared/api.ts'
 import { formatPairingCode } from './pairing-codes.ts'
 import { addressLabel, formatReachability, usableAddresses } from './reachability.ts'
 
-export function pairingUrl(origin: string, code: string) {
-  const url = new URL('/pair', origin)
-  url.hash = new URLSearchParams([['token', code]]).toString()
+export function linkWith(url: URL, code: string, path: string) {
+  const params = new URLSearchParams({ token: code })
+  if (path !== '/') params.set('to', path)
+  url.hash = params.toString()
   return url.toString()
+}
+
+export function pairingUrl(origin: string, code: string, path = '/') {
+  return linkWith(new URL('/pair', origin), code, path)
 }
 
 export function terminalQr(text: string) {

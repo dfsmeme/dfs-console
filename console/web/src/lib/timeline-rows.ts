@@ -11,11 +11,13 @@ type EntryRow = {
   entry: TimelineEntry
   approval?: ApprovalEntry
   resent?: true
+  head?: 'own' | 'fold'
+  process?: true
 }
 
 export type TimelineRow =
   | EntryRow
-  | { kind: 'work'; key: string; turnId: string; rows: EntryRow[]; live: boolean }
+  | { kind: 'work'; key: string; turnId: string; rows: EntryRow[]; live: boolean; process?: true }
   | {
       kind: 'fold'
       key: string
@@ -24,17 +26,8 @@ export type TimelineRow =
       durationMs: number | null
       reason: string | null
       expanded: boolean
+      reply?: { text: string; at: number | undefined }
     }
-  | {
-      kind: 'working'
-      key: string
-      turnId: string
-      startedAt: number | null
-      waitingSince: number | null
-      waitingFor: WaitingFor | null
-    }
-
-export type WaitingFor = 'approval' | 'answer'
 
 export function entryTurnId(entry: TimelineEntry) {
   return entry.kind === 'approval' ? entry.request.turnId : entry.turnId
@@ -80,7 +73,6 @@ export function timelineInfo({
   const pending: ApprovalEntry[] = []
   const byItem = new Map<string, ApprovalEntry>()
   let waitingSince: number | null = null
-  let waitingFor: WaitingFor | null = null
   for (const entry of entries) {
     if (entry.kind === 'approval') {
       const { request, requestedAt, resolution } = entry
@@ -88,8 +80,6 @@ export function timelineInfo({
       if (!resolution) {
         pending.push(entry)
         waitingSince = Math.min(waitingSince ?? requestedAt, requestedAt)
-        if (request.kind !== 'question') waitingFor = 'approval'
-        else waitingFor ??= 'answer'
       }
     }
     const turnId = entryTurnId(entry)
@@ -116,34 +106,18 @@ export function timelineInfo({
     if (fold.terminal) fold.entries.delete(fold.terminal)
     if (!fold.entries.size) folds.delete(id)
   }
-  return { folds, pending, byItem, waitingSince, waitingFor }
+  return { folds, pending, byItem, waitingSince }
 }
 
 export function buildTimelineRows(
   state: ThreadState,
   expandedTurns: ReadonlySet<string>,
-  { folds, byItem, waitingSince, waitingFor } = timelineInfo(state),
+  { folds, byItem } = timelineInfo(state),
 ): TimelineRow[] {
   const resentTexts: string[] = []
   const rows: TimelineRow[] = []
-  let workingPlaced = false
-  const placeWorking = () => {
-    if (workingPlaced || !state.runningTurn) return
-    workingPlaced = true
-    const time = state.turnTimes[state.runningTurn]
-    rows.push({
-      kind: 'working',
-      key: `working:${state.runningTurn}`,
-      turnId: state.runningTurn,
-      startedAt: time?.startedAt ?? null,
-      waitingSince,
-      waitingFor,
-    })
-  }
-
   for (const entry of state.entries) {
     const turnId = entryTurnId(entry)
-    if (turnId === state.runningTurn && !isUserMessage(entry)) placeWorking()
     const fold = folds.get(turnId)
     if (fold?.anchor === entry) {
       rows.push({
@@ -181,9 +155,35 @@ export function buildTimelineRows(
       entry,
       ...(approval ? { approval } : {}),
       ...(resentAt >= 0 ? { resent: true as const } : {}),
+      ...(fold?.entries.has(entry) ? { process: true as const } : {}),
     })
   }
-  placeWorking()
+  return headReplies(rows, state.runningTurn)
+}
+
+function replyOf(row: TimelineRow | undefined) {
+  if (row?.kind !== 'entry' || row.entry.kind !== 'item' || row.entry.item.type !== 'assistant') return null
+  return { text: row.entry.item.text, at: row.entry.at }
+}
+
+function headReplies(rows: TimelineRow[], runningTurn: string | null) {
+  let answered: string | null = null
+  for (const [index, row] of rows.entries()) {
+    if (row.kind === 'fold') {
+      const reply = row.expanded ? null : replyOf(rows[index + 1])
+      if (reply) row.reply = reply
+      continue
+    }
+    if (row.kind !== 'entry') continue
+    if (isUserMessage(row.entry)) answered = null
+    if (row.process || !replyOf(row)) continue
+    const previous = rows[index - 1]
+    const turnId = entryTurnId(row.entry)
+    const repeated = turnId === runningTurn && turnId === answered
+    if (previous?.kind === 'fold' && previous.reply) row.head = 'fold'
+    else if (!repeated) row.head = 'own'
+    answered = turnId
+  }
   return rows
 }
 
@@ -244,6 +244,7 @@ export function groupWorkRows(rows: readonly TimelineRow[], runningTurn: string 
       turnId,
       rows: members,
       live: turnId === runningTurn && end > lastRunningEntry,
+      ...(members[0]?.process ? { process: true as const } : {}),
     })
     index = end
   }

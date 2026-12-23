@@ -1,5 +1,8 @@
+import { COMPOSE_TITLE_LIMIT } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import { effectCard, styleCard } from './refer-card'
+
+const LONG = { id: 'sty_3', name: '长'.repeat(400), look: '', version: 1, shownCover: null }
 
 describe('引用到会话的卡片', () => {
   it('风格写名字、ID、长相和 get_style，交接 ID 和起草、核对的分开', () => {
@@ -21,6 +24,7 @@ describe('引用到会话的卡片', () => {
     expect(card.source).toEqual({ window: 'styles', params: { style: 'sty_1' } })
     expect(card.preview).toEqual({ icon: 'palette', thumb: '/plugins/styles/api/styles/sty_1/shown-cover?v=3' })
     expect(card.text).not.toContain('shown-cover')
+    expect(styleCard(LONG).title.length).toBeLessThanOrEqual(COMPOSE_TITLE_LIMIT)
     const bare = styleCard({ id: 'sty_2', name: '无封面', look: '', version: 1, shownCover: null })
     expect(bare.preview).toEqual({ icon: 'palette' })
   })

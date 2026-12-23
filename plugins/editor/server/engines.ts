@@ -18,20 +18,23 @@ import {
   type Engine,
   type EngineProject,
   engineProjectSlug,
+  NEW_ENGINE_DIR,
+  NEW_PROJECT_ENGINE,
   PROJECT_FILE,
   projectEngine,
   ROOT_ENGINE_DIR,
   withProjectEngine,
 } from '@dfs/contracts'
+import { writeNewVideo } from '@dfs/plugin-server/new-video'
 import type { EngineChange, EngineOption, EnginesState, PreparedEngine } from '../shared/api.ts'
 import { NO_REMOTION_CHOICE, NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
 import { enginesCopy } from './copy/engines.ts'
-import { candidate, checkTarget, createTarget, identity, vacant } from './engine-target.ts'
+import { candidate, checkTarget, identity, vacant } from './engine-target.ts'
 
 export const RESCAN_MS = 2000
 const SKIPPED_DIRS = new Set(['node_modules'])
 
-export const ENGINE_PREFIXES: Record<Engine, string> = { remotion: 'r', hyperframes: 'h' }
+export const ENGINE_PREFIXES: Record<Engine, string> = { web: 'h', remotion: 'r', hyperframes: 'h' }
 
 export function enginePath({ engine, dir }: EngineProject) {
   return `${ENGINE_PREFIXES[engine]}/${engineProjectSlug(dir)}/`
@@ -146,9 +149,11 @@ export class ProjectEngineFile {
     return this.#state
   }
 
-  find(engine: Engine, slug: string): EngineProject | null {
+  find(prefix: string, slug: string): EngineProject | null {
     const { project } = this
-    return project && project.engine === engine && engineProjectSlug(project.dir) === slug ? project : null
+    return project && ENGINE_PREFIXES[project.engine] === prefix && engineProjectSlug(project.dir) === slug
+      ? project
+      : null
   }
 
   candidates(dir: string | null = null) {
@@ -190,6 +195,7 @@ export class ProjectEngineFile {
     } catch {
       throw new Error(copy.readOnly)
     }
+    if (change.version === null && change.engine !== NEW_PROJECT_ENGINE) throw new Error(copy.wrong)
     if (change.version === null) vacant(this.#repoDir, change.dir)
     return file
   }
@@ -199,7 +205,6 @@ export class ProjectEngineFile {
     owner: string,
     busy: () => boolean,
     signal: AbortSignal,
-    onLine: (line: string) => void,
   ): Promise<PreparedEngine> {
     const copy = copyOf(enginesCopy)
     if (this.changing) throw new Error(copy.busy)
@@ -211,11 +216,11 @@ export class ProjectEngineFile {
     try {
       if (change.version === null) {
         temp = stage(path.dirname(file))
-        await createTarget(temp.dir, change.engine, stop, onLine)
+        writeNewVideo(path.join(temp.dir, NEW_ENGINE_DIR))
       }
       stop.throwIfAborted()
       const root = temp?.dir ?? this.#repoDir
-      const dir = temp ? 'video' : change.dir
+      const dir = temp ? NEW_ENGINE_DIR : change.dir
       const option = candidate(root, dir)
       if (option.looks !== change.engine) throw new Error(copy.wrong)
       if (change.version !== null && change.version !== option.version) throw new Error(copy.stale)
@@ -250,7 +255,7 @@ export class ProjectEngineFile {
     try {
       const file = this.#verify(change, busy)
       if (engine === 'remotion' && !composition) throw new Error(copy.invalidEntry)
-      const target = candidate(temp?.dir ?? this.#repoDir, temp ? 'video' : dir)
+      const target = candidate(temp?.dir ?? this.#repoDir, temp ? NEW_ENGINE_DIR : dir)
       if (target.looks !== engine || target.version !== version || !pending.ready()) throw new Error(copy.stale)
       const text = withProjectEngine(readText(file), { dir, engine })
       if (!text) throw new Error(copy.stale)
@@ -258,7 +263,7 @@ export class ProjectEngineFile {
       try {
         writeFileSync(next, text, { flag: 'wx', mode: statSync(file).mode, flush: true })
         this.#verify(change, busy)
-        if (temp) renameSync(path.join(temp.dir, 'video'), path.join(this.#repoDir, dir))
+        if (temp) renameSync(path.join(temp.dir, NEW_ENGINE_DIR), path.join(this.#repoDir, dir))
         renameSync(next, file)
       } finally {
         rmSync(next, { force: true })

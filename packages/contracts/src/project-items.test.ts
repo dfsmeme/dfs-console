@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PluginId, PluginManifest } from './plugin.ts'
-import { isPlace, itemKindOf, itemSource, parseCitationSource, sourceKey } from './project-items.ts'
+import { isPlace, itemKindOf, itemSource, sourceKey } from './project-items.ts'
+import { CitationSource } from './view.ts'
 
 const board = {
   id: 'board',
@@ -53,15 +54,15 @@ describe('定位', () => {
   })
 
   it('窗口名不对、没有参数、多出字段的不收', () => {
-    expect(parseCitationSource({ window: 'board', params: { panel: 'p1' } })).not.toBeNull()
-    expect(parseCitationSource({ window: 'console.files', params: { path: 'a' } })).not.toBeNull()
+    expect(CitationSource.safeParse({ window: 'board', params: { panel: 'p1' } }).success).toBe(true)
+    expect(CitationSource.safeParse({ window: 'console.files', params: { path: 'a' } }).success).toBe(true)
     for (const bad of [
       { window: '../x', params: { panel: 'p1' } },
       { window: 'board', params: {} },
       { window: 'board', params: { panel: 'p1' }, url: 'x' },
       null,
     ])
-      expect(parseCitationSource(bad)).toBeNull()
+      expect(CitationSource.safeParse(bad).success).toBe(false)
   })
 })
 

@@ -20,11 +20,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ProviderIcon } from '@/components/chat/provider-icons'
 import { formatRelative } from '@/lib/format'
 import { refreshProviders, updateProvider, useProviders } from '@/lib/providers'
+import { focusSoon } from '@/lib/refocus'
 import type { ProviderStatus } from '../../../../shared/api'
 import { providerSettingsCopy } from '../../copy/components/settings/provider-settings'
 import { useCopy } from '../../lib/language'
 import { lastCheckedAt, providerVersionLabel } from './provider-status'
-import { SettingsRow } from './settings-layout'
+import { SoftButton } from './soft-button'
 
 function useNow(intervalMs = 30_000) {
   const [now, setNow] = useState(() => Date.now())
@@ -79,7 +80,7 @@ export function VersionAdvisory({ status }: { status: ProviderStatus }) {
   const behind = advisory?.status === 'behind'
   const failed = !updating && (update?.status === 'failed' || update?.status === 'unchanged')
   if (!status.enabled || (!behind && !updating && !failed)) return null
-  const title = updating ? copy.updating : behind ? copy.newVersion : copy.updateFailed
+  const title = updating ? copy.updating : failed ? copy.updateFailed : copy.newVersion
   const run = async () => {
     setStarting(true)
     setError(null)
@@ -96,8 +97,8 @@ export function VersionAdvisory({ status }: { status: ProviderStatus }) {
   const problem = error ?? (failed ? (update?.message ?? null) : null)
   const progress = updating ? (update?.status === 'running' ? update.message : copy.starting) : null
   const latest = providerVersionLabel(advisory?.latestVersion)
-  const label = updating ? copy.updating : behind ? copy.newVersionOf(latest ? ` ${latest}` : '') : copy.updateFailed
-  const action = updating ? null : behind ? (canRun ? copy.updateNow : copy.howToUpdate) : copy.seeWhy
+  const label = updating || failed ? title : copy.newVersionOf(latest ? ` ${latest}` : '')
+  const action = updating ? null : failed ? copy.seeWhy : canRun ? copy.updateNow : copy.howToUpdate
   return (
     <Popover>
       <PopoverTrigger
@@ -111,7 +112,7 @@ export function VersionAdvisory({ status }: { status: ProviderStatus }) {
       >
         {updating ? <Spinner aria-hidden="true" /> : <ArrowUpCircleIcon aria-hidden="true" />}
         <span>{label}</span>
-        {action ? <span className="font-normal opacity-80">· {action}</span> : null}
+        {action ? <span className="font-normal opacity-80 max-sm:hidden">· {action}</span> : null}
       </PopoverTrigger>
       <PopoverPopup ref={popup} initialFocus={popup} side="bottom" align="end" className="w-80" aria-label={title}>
         <div className="grid min-w-0 gap-3">
@@ -134,17 +135,17 @@ export function VersionAdvisory({ status }: { status: ProviderStatus }) {
             ) : null}
           </div>
           {canRun ? (
-            <Button
+            <SoftButton
               type="button"
               size="sm"
               variant="outline"
               className="w-full"
-              disabled={updating}
+              inactive={updating}
               onClick={() => void run()}
             >
               {updating ? <Spinner aria-hidden="true" /> : <DownloadIcon />}
               {updating ? copy.updating : copy.updateNow}
-            </Button>
+            </SoftButton>
           ) : null}
           {progress || problem ? (
             <p
@@ -182,7 +183,7 @@ function updateAllLabel(names: readonly string[]) {
   )
 }
 
-function UpdateAllButton({ providers }: { providers: ProviderStatus[] }) {
+export function UpdateAllButton({ providers }: { providers: ProviderStatus[] }) {
   const copy = useCopy(providerSettingsCopy)
 
   const [open, setOpen] = useState(false)
@@ -194,7 +195,12 @@ function UpdateAllButton({ providers }: { providers: ProviderStatus[] }) {
       status.advisory.canUpdate &&
       status.update?.status !== 'running',
   )
-  if (!candidates.length && !pending) return null
+  const busy = pending || (!candidates.length && providers.some((status) => status.update?.status === 'running'))
+  const shown = busy || candidates.length > 0
+  useEffect(() => {
+    if (shown) return () => focusSoon(() => document.querySelector<HTMLElement>('[data-recheck]'))
+  }, [shown])
+  if (!shown) return null
   const label = updateAllLabel(candidates.map((status) => status.name))
   const run = () => {
     setOpen(false)
@@ -203,9 +209,9 @@ function UpdateAllButton({ providers }: { providers: ProviderStatus[] }) {
   }
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button variant="outline" disabled={pending} data-update-all />}>
-        {pending ? <Spinner aria-hidden="true" /> : <DownloadIcon />}
-        {pending ? copy.updatingAll : label}
+      <AlertDialogTrigger render={<SoftButton variant="outline" size="sm" inactive={busy} data-update-all />}>
+        {busy ? <Spinner aria-hidden="true" /> : <DownloadIcon />}
+        {busy ? copy.updatingAll : label}
       </AlertDialogTrigger>
       <AlertDialogPopup>
         <AlertDialogHeader>
@@ -242,58 +248,24 @@ function UpdateAllButton({ providers }: { providers: ProviderStatus[] }) {
   )
 }
 
-function RefreshButton({
-  providers,
-  refreshing,
-  size,
-}: {
-  providers: ProviderStatus[]
-  refreshing: boolean
-  size: 'sm' | 'default'
-}) {
+export function ProviderRefreshActions({ onRefresh = refreshProviders }: { onRefresh?: () => void }) {
   const copy = useCopy(providerSettingsCopy)
-
+  const { response, refreshing } = useProviders()
   const now = useNow()
-  const checked = lastCheckedAt(providers)
+  const checked = lastCheckedAt((response?.providers ?? []).filter((provider) => provider.enabled))
   return (
     <>
-      <span className="min-w-0 truncate font-normal text-muted-foreground text-xs" data-checked-at>
+      <span
+        aria-live="polite"
+        className="min-w-0 truncate font-normal text-muted-foreground text-xs"
+        data-checked-at={checked ?? ''}
+      >
         {refreshing ? copy.checking : checked ? copy.checkedAt(formatRelative(checked, now)) : null}
       </span>
-      <Button
-        variant="outline"
-        size={size}
-        disabled={refreshing}
-        aria-busy={refreshing}
-        onClick={() => void refreshProviders()}
-      >
+      <SoftButton variant="outline" size="sm" inactive={refreshing} onClick={() => onRefresh()} data-recheck>
         <RefreshCwIcon className={cn(refreshing && 'motion-safe:animate-spin')} aria-hidden="true" />
         {copy.recheck}
-      </Button>
+      </SoftButton>
     </>
-  )
-}
-
-export function ProviderRefreshActions() {
-  const { response, refreshing } = useProviders()
-  return <RefreshButton providers={response?.providers ?? []} refreshing={refreshing} size="sm" />
-}
-
-export function ProvidersOverviewRow() {
-  const copy = useCopy(providerSettingsCopy)
-
-  const { response, refreshing } = useProviders()
-  const providers = response?.providers ?? []
-  return (
-    <SettingsRow
-      data-providers-overview
-      title={copy.allAgents}
-      control={
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-          <RefreshButton providers={providers} refreshing={refreshing} size="default" />
-          <UpdateAllButton providers={providers} />
-        </div>
-      }
-    />
   )
 }

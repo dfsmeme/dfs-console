@@ -41,7 +41,7 @@ export function desktopCommand(platform: TargetPlatform, edition: Edition) {
       `exec "$exe" "$dir/Resources/server/console/${dist}/service.js" desktop "$@"`,
       '',
     ].join('\n')
-  const commands = 'start|stop|restart|open|status|pair|install|uninstall|help|-h|--help'
+  const commands = 'start|stop|restart|open|status|pair|codex|install|uninstall|help|-h|--help'
   return [
     '#!/bin/sh',
     'set -e',

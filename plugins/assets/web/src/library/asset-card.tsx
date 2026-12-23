@@ -1,24 +1,40 @@
+import { ASSET_KIND_LABELS, copyOf } from '@dfs/contracts'
 import { FavoriteMark, PickMark } from '@dfs/ui/components/card-marks'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
-import { useCopy, useLanguage } from '@dfs/ui/lib/language'
+import { useCopy } from '@dfs/ui/lib/language'
+import type { RefDragProps } from '@dfs/ui/lib/ref-drag'
 import { cn } from '@dfs/ui/lib/utils'
-import { FileQuestion, Image as ImageIcon, Music, TriangleAlert, Video } from 'lucide-react'
+import { FileQuestion, Image as ImageIcon, Music, TriangleAlert, Unplug, Video } from 'lucide-react'
 import { type KeyboardEvent, type MouseEvent, memo, type ReactNode, useEffect, useRef, useState } from 'react'
-import { KindBadge } from '@/components/kind-badge'
+import { KeptTail } from '@/components/kept-tail'
+import { KindDot } from '@/components/kind-badge'
 import { Waveform } from '@/components/waveform'
 import { assetFileUrl, editAsset, fetchWaveform, requestVisual, smallThumbnailUrl } from '@/lib/api'
 import { formatBytes, formatDate, formatDay, formatDuration, formatPercent, formatResolution } from '@/lib/format'
-import type { RefDragProps } from '@/lib/ref-drag'
 import type { AssetDetail, AssetItem } from '../../../shared/api'
+import { addCopy } from '../copy/library/add'
 import { assetCardCopy } from '../copy/library/asset-card'
 import type { AssetMark } from './add-to-project'
+import { folderWithin } from './folder-view'
+import { splitLastFolder, splitTail } from './kept-tail'
 import { stemLength } from './name-stem'
 import { ProjectMark } from './project-bar'
 import { originText, projectTitle } from './project-name'
 import { thumbFit } from './thumb-fit'
+
+export function placeOf(asset: AssetItem, within: string | null, projectNamesKnown: boolean) {
+  if (asset.folderPath?.includes('/')) {
+    const folder = folderWithin(asset.folderPath, within)
+    if (!folder) return null
+    return { folder: true, parts: splitLastFolder(folder), title: asset.folderPath }
+  }
+  const text = originText(asset, projectNamesKnown)
+  const title = asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : text
+  return { folder: false, parts: [text, ''] as [string, string], title }
+}
 
 function useVisible<T extends Element>() {
   const ref = useRef<T>(null)
@@ -152,6 +168,10 @@ function PreviewBadge({ asset }: { asset: AssetItem }) {
   return null
 }
 
+export function isUnavailable(asset: AssetItem) {
+  return asset.onDemand === false
+}
+
 export const ASSET_MENU_ATTR = 'data-asset-menu'
 
 export function NameEditor({ asset, onDone }: { asset: AssetItem; onDone: (saved: AssetDetail | null) => void }) {
@@ -221,6 +241,8 @@ export const AssetCard = memo(function AssetCard({
   selected,
   picking,
   picked,
+  showKind,
+  within,
   showProject,
   projectNamesKnown,
   mark,
@@ -235,6 +257,8 @@ export const AssetCard = memo(function AssetCard({
   selected: boolean
   picking: boolean
   picked: boolean
+  showKind: boolean
+  within: string | null
   showProject: boolean
   projectNamesKnown: boolean
   mark: AssetMark | null
@@ -243,13 +267,11 @@ export const AssetCard = memo(function AssetCard({
   onRenamed: (saved: AssetDetail | null) => void
   drag: RefDragProps | null
 }) {
-  useLanguage()
   const duration = formatDuration(asset.duration)
   const resolution = formatResolution(asset.width, asset.height)
-  const folder = asset.folderPath?.split('/').slice(0, -1).join('/')
-  const project = folder || originText(asset, projectNamesKnown)
-  const projectHover =
-    folder || (asset.projectId ? projectTitle(asset.projectName, asset.projectDir, projectNamesKnown) : project)
+  const copy = useCopy(addCopy)
+  const unavailable = isUnavailable(asset)
+  const place = placeOf(asset, within, projectNamesKnown)
   const marked = picking ? picked : selected
   const body = (
     <>
@@ -257,38 +279,49 @@ export const AssetCard = memo(function AssetCard({
         className="relative block w-full overflow-hidden rounded-xl border bg-muted transition-[box-shadow,border-color] group-hover:border-ring/40 group-focus-visible:ring-2 group-focus-visible:ring-ring group-data-marked:border-primary/60 group-data-marked:ring-2 group-data-marked:ring-primary/60"
         style={{ height: imageHeight }}
       >
-        <AssetVisual asset={asset} />
+        <AssetVisual asset={asset} className={unavailable ? 'opacity-50' : undefined} />
         {picking ? <PickMark picked={picked} className="absolute top-2 left-2" /> : <PreviewBadge asset={asset} />}
+        {unavailable ? (
+          <Overlay className="top-1.5 right-1.5">
+            <Unplug aria-hidden="true" />
+            {copy.missing}
+          </Overlay>
+        ) : null}
         {resolution ? <Overlay className="bottom-1.5 left-1.5 font-mono">{resolution}</Overlay> : null}
         {duration ? <Overlay className="right-1.5 bottom-1.5 font-mono">{duration}</Overlay> : null}
       </span>
-      <span className="flex min-w-0 flex-col gap-1 px-0.5 pt-2">
+      <span className="flex min-w-0 flex-col gap-0.5 px-0.5 pt-2">
         {renaming ? (
           <NameEditor asset={asset} onDone={onRenamed} />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate font-medium text-sm leading-5" title={asset.name}>
-              {asset.name}
-            </span>
+            <KeptTail
+              parts={splitTail(asset.name)}
+              title={asset.name}
+              className="flex-1 font-medium text-sm leading-5"
+            />
             {asset.favorite ? <FavoriteMark /> : null}
           </span>
         )}
         <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-          <KindBadge kind={asset.kind} />
-          <span className="ms-auto shrink-0 tabular-nums">{formatBytes(asset.size)}</span>
+          {showKind ? (
+            <>
+              <KindDot kind={asset.kind} />
+              <span className="min-w-0 truncate">{copyOf(ASSET_KIND_LABELS)[asset.kind]}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : null}
+          <span className="shrink-0 tabular-nums">{formatBytes(asset.size)}</span>
+          <span className="ms-auto shrink-0 tabular-nums" title={formatDate(asset.uploadedAt)}>
+            {formatDay(asset.uploadedAt)}
+          </span>
         </span>
         {renaming ? null : (
           <span className="flex h-4 min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-            <span className="shrink-0 tabular-nums" title={formatDate(asset.uploadedAt)}>
-              {formatDay(asset.uploadedAt)}
-            </span>
-            {showProject || folder ? (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="min-w-0 truncate" title={projectHover} data-card-project>
-                  {project}
-                </span>
-              </>
+            {place && (showProject || place.folder) ? (
+              <span className="flex min-w-0" data-card-project>
+                <KeptTail parts={place.parts} title={place.title} />
+              </span>
             ) : null}
             {mark ? <ProjectMark mark={mark} className="ms-auto" /> : null}
           </span>

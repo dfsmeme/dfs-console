@@ -16,6 +16,7 @@ export interface FrameClip {
   tagName: string | null
   playbackStart: number
   playbackRate: number
+  muted?: boolean
 }
 
 export interface FrameScene {
@@ -153,6 +154,7 @@ export function parseTimeline(data: Record<string, unknown>): FrameTimeline | nu
             tagName: text(entry.tagName),
             playbackStart: Math.max(0, number(entry.playbackStart) ?? 0),
             playbackRate: (number(entry.playbackRate) ?? 0) > 0 ? (entry.playbackRate as number) : 1,
+            ...(typeof entry.muted === 'boolean' ? { muted: entry.muted } : {}),
           }
         : null
     }),
@@ -294,7 +296,7 @@ function mediaItem(
     loops: null,
     at: tag ? { fileName: tag.file, lineNumber: tag.line, columnNumber: tag.column } : null,
     outerAt: null,
-    muted: tag?.muted ?? false,
+    muted: clip.muted ?? tag?.muted ?? false,
     sound: false,
     ...(length === null ? {} : { fileLength: length }),
   }

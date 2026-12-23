@@ -99,6 +99,9 @@ export function credentialsStorage(secrets: SecretStore): SettingStorage {
         if (claudeCredentialField(entry.name)?.sensitive) secrets.remove(credentialSecretName(entry.name))
       }
     },
+    revisions(value) {
+      return secrets.revisions(entriesOf(value), credentialSecretName)
+    },
   }
 }
 

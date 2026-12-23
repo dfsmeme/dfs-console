@@ -13,14 +13,7 @@ import {
 } from 'node:fs'
 import { basename, join } from 'node:path'
 import { sha256Of } from '@dfs/updater/download'
-import {
-  fingerprintOf,
-  MANIFEST_VALID_MS,
-  publicKeyOf,
-  RENEW_BEFORE_MS,
-  type TrustedKey,
-  trustedKey,
-} from '@dfs/updater/envelope'
+import { MANIFEST_VALID_MS, publicKeyOf, RENEW_BEFORE_MS, type TrustedKey, trustedKey } from '@dfs/updater/envelope'
 import {
   buildServerManifest,
   channelPackageOf,
@@ -259,10 +252,6 @@ export function channelStatus(options: { channel: string; trusted: readonly Trus
     daysLeft: Math.floor((expires - options.now) / (24 * 60 * 60 * 1000)),
     renewDue: expires - options.now < RENEW_BEFORE_MS,
   }
-}
-
-export function describeKey(publicKey: string) {
-  return { publicKey, fingerprint: fingerprintOf(publicKey) }
 }
 
 export function signerKeys(privateKeys: KeyObject[]) {

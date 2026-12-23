@@ -1,4 +1,4 @@
-import type { EffectBrief, LineTake, ShotLineState, StoryboardAuthor } from '@dfs/contracts'
+import type { EffectBrief, Engine, LineTake, ShotLineState, StoryboardAuthor } from '@dfs/contracts'
 
 export const STAGES = { design: 'design', animatic: 'animatic' } as const
 
@@ -115,7 +115,7 @@ export interface SeamView {
 
 export interface VideoRepoView {
   dir: string
-  engine: 'remotion' | 'hyperframes'
+  engine: Engine
 }
 
 export interface EngineView {
@@ -160,11 +160,6 @@ export type WriteResponse =
   | { ok: false; conflict: boolean; error: string; target: string | null; state: ShotListState }
 
 export type ServerEvent = { type: 'changed'; stamp: number }
-
-export interface LibraryReadyResponse {
-  ok: boolean
-  error: string | null
-}
 
 export interface FilesResponse {
   files: string[]

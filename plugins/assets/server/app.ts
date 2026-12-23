@@ -29,6 +29,7 @@ import {
   projectDeleteOnly,
   RemotePluginRead,
   RemoveProjectAssetResponse,
+  StoreMadeRequest,
   StoreRenderRequest,
   type StoreRenderResponse,
   setAmbientLanguage,
@@ -47,6 +48,7 @@ import {
   type AssetsSettings,
   type CreateUploadBatchBody,
   type ImportJob,
+  type ProjectRefs,
   type RemoteAssetsResponse,
   type RemotePreviewStatus,
   type ServerEvent,
@@ -114,6 +116,7 @@ export interface AppDeps {
   deleteProject?: (request: ProjectDeleteRequest) => Promise<ProjectDeleteReport>
   home?: string
   storeRender?: (projectId: string, request: StoreRenderRequest) => Promise<StoreRenderResponse>
+  storeMade?: (projectId: string, request: StoreMadeRequest) => Promise<StoreRenderResponse>
 }
 
 export const PLUGINS_ONLY = (): string => copyOf(appCopy).pluginsOnly
@@ -478,7 +481,7 @@ export function createApp(deps: AppDeps) {
       const body: AssetCardResponse = { card: language ? withAgentLanguage(language, build) : build() }
       return c.json(body, 200, NO_CACHE)
     })
-    .get('/assets/:id', async (c) => c.json({ asset: await deps.catalog.detail(c.req.param('id')) }, 200, NO_CACHE))
+    .get('/assets/:id', async (c) => c.json(await deps.catalog.detailResponse(c.req.param('id')), 200, NO_CACHE))
     .get('/assets/:id/words', async (c) => {
       if (!c.req.header(PLUGIN_CALLER_HEADER)) return c.json({ error: PLUGINS_ONLY() }, 403)
       return c.json((await deps.cachedWords?.(c.req.param('id'))) ?? [], 200, NO_CACHE)
@@ -551,7 +554,8 @@ export function createApp(deps: AppDeps) {
     })
     .get('/refs', (c) => {
       const projectId = projectParam(c.req.query('project'))
-      return c.json({ refs: projectId ? deps.library.refsOfProject(projectId) : [] }, 200, NO_CACHE)
+      const refs = projectId ? deps.library.refsOfProject(projectId) : []
+      return c.json({ version: deps.catalog.version(), refs } satisfies ProjectRefs, 200, NO_CACHE)
     })
     .put('/refs', async (c) => {
       const projectId = projectParam(c.req.header(PLUGIN_PROJECT_HEADER))
@@ -575,6 +579,14 @@ export function createApp(deps: AppDeps) {
         } satisfies StoreRenderResponse)
       return c.json(await deps.storeRender(projectId, request.data))
     })
+    .post('/made', async (c) => {
+      const projectId = projectParam(c.req.header(PLUGIN_PROJECT_HEADER))
+      if (!c.req.header(PLUGIN_CALLER_HEADER) || !projectId) return c.json({ error: PLUGINS_ONLY() }, 403)
+      const request = StoreMadeRequest.safeParse(await c.req.json().catch(() => null))
+      if (!request.success) return c.json({ error: copyOf(appCopy).badMade }, 400)
+      if (!deps.storeMade) return c.json({ error: copyOf(appCopy).libraryNotReady }, 503)
+      return c.json(await deps.storeMade(projectId, request.data))
+    })
     .post('/project-delete', async (c) => {
       if (!deps.hosted || !c.req.header(PROJECT_DELETE_HEADER) || !deps.deleteProject)
         return c.json({ error: projectDeleteOnly }, 403)
@@ -588,7 +600,10 @@ export function createApp(deps: AppDeps) {
       if (!deps.hosted) return c.json({ error: copyOf(appCopy).noEventsStandalone }, 404)
       const event = HostEvent.safeParse(await c.req.json().catch(() => null))
       if (!event.success) return c.json({ error: copyOf(appCopy).badEvent }, 400)
-      if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
+      if (event.data.type === LANGUAGE_CHANGED_EVENT) {
+        setAmbientLanguage(event.data.language)
+        deps.library.sourceChanged()
+      }
       if (event.data.type === TURN_STOPPED_EVENT) deps.onTurnStopped?.(event.data.threadId)
       if (event.data.type === PROJECT_REMOVED_EVENT) {
         deps.library.dropProjectRefs(event.data.projectId)

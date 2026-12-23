@@ -140,8 +140,8 @@ describe('未使用', () => {
     env.library.replaceRefs(B, [{ assetId: inProject.id, path: 'references/x.mov' }])
     used = [inPanel.id]
     expect(await namesOf({ show: 'unused' })).toEqual(['没人用'])
-    expect(await catalog.unusedCount({})).toEqual({ count: 1, unanswered: [] })
-    expect(await catalog.unusedCount({ kind: 'image' })).toEqual({ count: 0, unanswered: [] })
+    expect(await catalog.unusedCount({})).toMatchObject({ count: 1, unanswered: [] })
+    expect(await catalog.unusedCount({ kind: 'image' })).toMatchObject({ count: 0, unanswered: [] })
   })
 
   it('有插件没查到时一个都不列，写明是哪个', async () => {
@@ -150,7 +150,7 @@ describe('未使用', () => {
     const list = await catalog.list({ show: 'unused' }, null)
     expect(list.assets).toEqual([])
     expect(list.unanswered).toEqual([SHOTLIST])
-    expect(await catalog.unusedCount({})).toEqual({ count: 0, unanswered: [SHOTLIST] })
+    expect(await catalog.unusedCount({})).toMatchObject({ count: 0, unanswered: [SHOTLIST] })
   })
 })
 

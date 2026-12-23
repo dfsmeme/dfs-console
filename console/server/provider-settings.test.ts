@@ -27,6 +27,7 @@ import {
   startTestConsole,
   type TestConsole,
   tempDir,
+  until,
   writeText,
 } from './testing.ts'
 
@@ -72,8 +73,8 @@ function client(c: TestConsole, cookie: string) {
     })
     return { status: res.status, text: await res.text() }
   }
-  const setting = async (key: string, value: unknown) => {
-    const res = await post(`/api/settings/${key}`, { value })
+  const setting = async (key: string, value: unknown, revisions?: string[]) => {
+    const res = await post(`/api/settings/${key}`, { value, revisions })
     return { status: res.status, text: res.text, body: JSON.parse(res.text) as SettingResponse }
   }
   return { text, post, setting }
@@ -145,6 +146,45 @@ describe('敏感值', () => {
     expect((await api.post(`/api/settings/${key}/reset`)).status).toBe(200)
     expect(readdirSync(c.secrets.dir)).toEqual([])
     expect(c.providerConfigs.session('codex').env).not.toHaveProperty('TOKEN')
+  })
+
+  it('带着旧的修订号就不存，连同最新的一起退回；换了敏感值修订号就变，看不出值', async () => {
+    const { c, cookie } = await start()
+    const api = client(c, cookie)
+    const key = 'providers.codex.environment'
+    const token = (value?: string) => ({ name: 'TOKEN', sensitive: true, ...(value ? { value } : {}) })
+    const plain = { name: 'PLAIN', sensitive: false, value: '1' }
+    const revisions = (body: SettingResponse) => body.setting?.revisions ?? []
+
+    const first = await api.setting(key, [token(SECRET), plain], [])
+    const kept = await api.setting(key, [token(), plain], revisions(first.body))
+    expect(revisions(kept.body)).toEqual(revisions(first.body))
+    const second = await api.setting(key, [token('second'), plain], revisions(first.body))
+    expect(second.body.ok).toBe(true)
+    expect(revisions(second.body)[0]).not.toBe(revisions(first.body)[0])
+    expect(revisions(second.body)[1]).toBe(revisions(first.body)[1])
+
+    const stale = await api.setting(key, [token('third')], revisions(first.body))
+    expect(stale.body).toMatchObject({ ok: false, setting: { value: [token(), plain] } })
+    expect(revisions(stale.body)).toEqual(revisions(second.body))
+    expect(stale.text).not.toContain('second')
+    expect(c.providerConfigs.session('codex').env).toMatchObject({ TOKEN: 'second', PLAIN: '1' })
+    expect((await api.setting(key, [plain])).body.ok).toBe(true)
+  })
+
+  it('每个变量带着最近写它的那次保存的标识；没动的保留原来的，别处改过就换掉', async () => {
+    const { c, cookie } = await start()
+    const api = client(c, cookie)
+    const key = 'providers.codex.environment'
+    const token = (value?: string) => ({ name: 'TOKEN', sensitive: true, ...(value ? { value } : {}) })
+    const plain = { name: 'PLAIN', sensitive: false, value: '1' }
+    const authors = async (value: unknown, attempt?: string) => {
+      const { text } = await api.post(`/api/settings/${key}`, { value, attempt })
+      return (JSON.parse(text) as SettingResponse).setting?.savedBy
+    }
+    expect(await authors([token(SECRET)], 'first')).toEqual(['first'])
+    expect(await authors([token(), plain], 'second')).toEqual(['first', 'second'])
+    expect(await authors([token('other'), plain])).toEqual([null, 'second'])
   })
 
   it('变量名不合格、重复时不存，写明原因', async () => {
@@ -306,6 +346,32 @@ describe('provider 的接口', () => {
     expect(enabled.providers[0]).toMatchObject({ id: 'claude', enabled: true, loggedIn: true })
   })
 
+  it('改模型：几处同时改都留着，删自定义模型一次存完、只推一次', async () => {
+    const { c, cookie } = await start()
+    const api = client(c, cookie)
+    const edit = async (body: unknown) => JSON.parse((await api.post('/api/providers/codex/models', body)).text)
+    await Promise.all(['a', 'b', 'c'].map((id) => edit({ type: 'add', id, name: id })))
+    await Promise.all(['a', 'b', 'c'].map((id) => edit({ type: 'favorite', ids: [id], on: true })))
+    const value = (name: string) => c.settings.get(`providers.codex.${name}`)
+    expect((value('customModels') as unknown[]).length).toBe(3)
+    expect([...(value('favoriteModels') as string[])].sort()).toEqual(['a', 'b', 'c'])
+    await edit({ type: 'move', id: 'b', beside: 'a', after: false, shown: ['a', 'b', 'c'] })
+    const events = await openEventClient<ConsoleEvent>(`${c.origin}/api/events`, { cookie })
+    cleanups.push(events.close)
+    expect(await edit({ type: 'remove', id: 'b' })).toMatchObject({ ok: true })
+    expect(value('customModels')).toEqual([
+      { id: 'a', name: 'a' },
+      { id: 'c', name: 'c' },
+    ])
+    expect(value('modelOrder')).toEqual(['a', 'c'])
+    await until(() => events.messages.some((event) => event.type === 'settings'))
+    const pushed = events.messages.filter((event) => event.type === 'settings')
+    expect(pushed.map((event) => event.settings.length)).toEqual([3])
+    expect(await edit({ type: 'rename', id: 'b', name: 'B' })).toEqual({ ok: false, error: '此自定义模型已在别处删除' })
+    expect(await edit({ type: 'add', id: 'x'.repeat(201), name: '' })).toMatchObject({ ok: false })
+    expect((await api.post('/api/providers/codex/models', { type: 'favorite' })).status).toBe(400)
+  })
+
   it('设置分区里有 provider 的所有设置，JSON 的输入是 json', async () => {
     const { c, cookie } = await start()
     const snapshot = JSON.parse(await client(c, cookie).text('/api/settings')) as SettingsSnapshot
@@ -394,6 +460,29 @@ describe('Claude 的登录方式', () => {
     settings.set(CLAUDE_AUTH_MODE_KEY, 'bedrock')
     settings.set(CLAUDE_CREDENTIALS_KEY, [{ name: 'AWS_REGION', sensitive: false, value: 'us-east-1' }])
     expect(changed).toEqual(['claude', 'claude'])
+  })
+
+  it('换了敏感值也通知重新检查，原样再存不通知', () => {
+    const { settings } = local()
+    const key = (value?: string) => [{ name: 'ANTHROPIC_API_KEY', sensitive: true, ...(value ? { value } : {}) }]
+    settings.set(CLAUDE_CREDENTIALS_KEY, key(SECRET))
+    const changed: string[] = []
+    wireProviderSettings({ settings, changed: (provider) => changed.push(provider) })
+    settings.set(CLAUDE_CREDENTIALS_KEY, key('second'))
+    settings.set(CLAUDE_CREDENTIALS_KEY, key())
+    expect(changed).toEqual(['claude'])
+  })
+
+  it('两个页面各填一项：后存的带着旧修订号就不存，先存的密钥还在', async () => {
+    const { c, cookie } = await start()
+    const api = client(c, cookie)
+    const token = { name: 'AWS_BEARER_TOKEN_BEDROCK', sensitive: true, value: SECRET }
+    const region = { name: 'AWS_REGION', sensitive: false, value: 'fake-region' }
+    expect((await api.setting(CLAUDE_CREDENTIALS_KEY, [token], [])).body.ok).toBe(true)
+    const stale = await api.setting(CLAUDE_CREDENTIALS_KEY, [region], [])
+    expect(stale.body).toMatchObject({ ok: false, setting: { value: [{ name: token.name, sensitive: true }] } })
+    expect(stale.text).not.toContain(SECRET)
+    expect(c.secrets.get(credentialSecretName(token.name))).toBe(SECRET)
   })
 })
 

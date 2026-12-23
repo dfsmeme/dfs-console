@@ -2,6 +2,7 @@ import {
   ASSET_SIZE_QUERY,
   ASSET_SMALL_SIZE,
   copyOf,
+  ITEM_CARD_TITLE_LIMIT,
   type ItemCard,
   type ItemEntry,
   type ItemKindEntries,
@@ -132,7 +133,7 @@ export class StoryboardItems implements ItemsSource {
     const say = copyOf(styleCardAgentText)
     const name = style.name || style.id
     return {
-      title: copyOf(itemsCopy).styleTitle(name),
+      title: copyOf(itemsCopy).styleTitle(name).slice(0, ITEM_CARD_TITLE_LIMIT),
       text: [say.intro(name), say.idLine(style.id), say.toolNote].join('\n'),
       handoff: refHandoffId(STYLE_ITEM, style.id),
     }

@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isWindows, powerShellArgs, windowsPowerShell } from '@dfs/contracts/process'
+import type { ProviderEnvironmentVariable } from '../shared/api.ts'
+import { sha256 } from './hash.ts'
 
 const SECRET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/
 
@@ -101,6 +103,17 @@ export class SecretStore {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
       throw error
     }
+  }
+
+  #revision(name: string) {
+    const file = statSync(this.#path(name), { bigint: true, throwIfNoEntry: false })
+    return file ? `${file.ino}-${file.mtimeNs}` : ''
+  }
+
+  revisions(variables: ProviderEnvironmentVariable[], nameOf: (variable: string) => string) {
+    return variables.map(({ name, sensitive, value }) =>
+      sha256(JSON.stringify([name, sensitive, sensitive ? this.#revision(nameOf(name)) : (value ?? '')])).slice(0, 16),
+    )
   }
 
   set(name: string, value: string) {

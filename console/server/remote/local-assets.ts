@@ -31,6 +31,7 @@ export interface AssetCallContext {
   projectId: string
   threadId: string
   language: Language
+  recheck?: () => void
 }
 
 type Host = Pick<PluginHost, 'plugins' | 'ensureStarted' | 'acquire'>
@@ -53,8 +54,15 @@ export function hostLocalAssets(host: Host): LocalAssets {
     const found = status?.state === 'running' ? host.acquire(null, ASSETS_PLUGIN_ID) : undefined
     return found ? { ...found, mcp: plugin.manifest.mcp ?? null } : null
   }
-  const rpc = async (method: string, params: unknown, headers: Record<string, string>, timeoutMs: number) => {
+  const rpc = async (
+    method: string,
+    params: unknown,
+    headers: Record<string, string>,
+    timeoutMs: number,
+    recheck?: () => void,
+  ) => {
     const found = await target()
+    recheck?.()
     if (!found?.mcp) throw new Error(ASSETS_PLUGIN_ID)
     const res = await fetch(`http://127.0.0.1:${found.port}${pluginBase(null, ASSETS_PLUGIN_ID)}${found.mcp}`, {
       method: 'POST',
@@ -107,6 +115,7 @@ export function hostLocalAssets(host: Host): LocalAssets {
           [TURN_THREAD_HEADER]: context.threadId,
         },
         60_000,
+        context.recheck,
       )) as CallToolResult
     },
   }

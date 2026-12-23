@@ -104,8 +104,7 @@ describe('render tools', () => {
     expect(tools.map((tool) => tool.name)).toEqual([RENDER, RENDER_STATUS, CANCEL_RENDER])
     const render = tools[0]
     expect(render?.inputSchema.properties?.dir).toBeUndefined()
-    expect(render?.description).toContain('HyperFrames 出 index.html')
-    expect(render?.description).not.toContain('@remotion/renderer')
+    expect(JSON.stringify(tools)).not.toMatch(/hyperframes|remotion/i)
     expect(instructionsFor(true)).not.toContain('不要自己在终端里跑')
     expect(instructionsFor(true)).not.toContain('render_status')
   })

@@ -2,8 +2,8 @@ import type { RowBlock } from '@dfs/ui/lib/row-window'
 
 export const GRID_GAP = 16
 export const GRID_PADDING = 16
-export const CAPTION_HEIGHT = 72
-export const SECTION_HEAD = 48
+export const CAPTION_HEIGHT = 64
+export const SECTION_HEAD = 40
 export const SECTION_TAIL = 8
 const CARD_MIN = 190
 const CARD_MIN_NARROW = 148

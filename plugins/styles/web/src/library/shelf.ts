@@ -1,4 +1,4 @@
-import type { UnansweredUses } from '@dfs/contracts'
+import { lookSummary, type UnansweredUses } from '@dfs/contracts'
 import type { ListShow, ListState } from '@/lib/view-state'
 import type {
   DraftBrief,
@@ -9,7 +9,6 @@ import type {
   UsingProject,
 } from '../../../shared/api'
 import type { EffectDraftBrief } from '../../../shared/effects'
-import { lookSummary } from '../../../shared/sentence'
 
 export type ShelfItem = (StyleItem & { type: 'style' }) | (EffectItem & { type: 'effect' })
 export type ShelfDraft = (DraftBrief & { type: 'style' }) | (EffectDraftBrief & { type: 'effect' })
@@ -48,6 +47,17 @@ export function shelfOf(library: LibraryResponse): Shelf {
         .map((draft) => ({ ...draft, type: 'effect' as const })),
     ],
   }
+}
+
+export function revisionsOf(library: LibraryResponse): ReadonlyMap<string, ShelfDraft> {
+  return new Map<string, ShelfDraft>([
+    ...library.styleDrafts
+      .filter(({ kind }) => kind === 'package')
+      .map((draft) => [draft.id, { ...draft, type: 'style' as const }] as const),
+    ...library.effectDrafts
+      .filter(({ kind }) => kind === 'revise')
+      .map((draft) => [draft.id, { ...draft, type: 'effect' as const }] as const),
+  ])
 }
 
 export function summaryOf(item: ShelfItem) {

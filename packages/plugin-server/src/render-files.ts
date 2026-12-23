@@ -1,6 +1,14 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
-import { type EngineProject, normalEngineDir, ProjectId, RenderName, ROOT_ENGINE_DIR } from '@dfs/contracts'
+import {
+  ENGINES,
+  type Engine,
+  type EngineProject,
+  normalEngineDir,
+  ProjectId,
+  RenderName,
+  ROOT_ENGINE_DIR,
+} from '@dfs/contracts'
 import { projectIdFrom } from './project-files.ts'
 
 export interface RenderMarker {
@@ -25,7 +33,7 @@ export function renderTarget(marker: RenderMarker, repo: string, cache?: string)
     const dir = marker.dir ?? (path.relative(repo, path.dirname(path.dirname(marker.out))) || ROOT_ENGINE_DIR)
     const output = path.join(repo, dir, 'out')
     if (
-      (engine !== 'remotion' && engine !== 'hyperframes') ||
+      !ENGINES.includes(engine as Engine) ||
       normalEngineDir(dir) !== dir ||
       typeof marker.id !== 'string' ||
       !/^rnd_[a-z0-9]+$/.test(marker.id) ||
@@ -38,7 +46,7 @@ export function renderTarget(marker: RenderMarker, repo: string, cache?: string)
       (cache && realpathSync(output) !== output)
     )
       return null
-    return { engine, dir }
+    return { engine: engine as Engine, dir }
   } catch {
     return null
   }

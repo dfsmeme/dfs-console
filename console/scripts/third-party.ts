@@ -6,7 +6,7 @@ import type { ThirdPartyFile, ThirdPartyPackage } from '../shared/api.ts'
 
 export const THIRD_PARTY_FILE = 'third-party.json'
 
-const DEV_ONLY = new Set(['tsx', 'shadcn'])
+const DEV_ONLY = new Set(['tsx'])
 
 const REMOTION_PACKAGE = /^(remotion|@remotion\/.+)$/
 

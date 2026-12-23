@@ -1,7 +1,7 @@
 import { copyOf } from '@dfs/contracts'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Dialog, DialogClose, DialogPopup, DialogTitle } from '@dfs/ui/components/ui/dialog'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { type KeyboardEvent, useState } from 'react'
 import type { ToolImage } from '../../../../shared/api'
 import { toolImagesCopy } from '../../copy/components/chat/tool-images'
@@ -85,6 +85,14 @@ export function ImageLightbox({
                   <ChevronRight />
                 </Button>
               ) : null}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={copy.download}
+                render={<a href={image.src} download="" />}
+              >
+                <Download />
+              </Button>
               <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={copy.close} />}>
                 <X />
               </DialogClose>

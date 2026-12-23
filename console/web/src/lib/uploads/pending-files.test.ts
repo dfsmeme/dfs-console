@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AttachmentAccess } from './attachment-access'
-import { PendingFiles } from './pending-files'
+import { PendingFiles, pendingFilesForDraft } from './pending-files'
 
 const file = {
   key: 'pending-1',
@@ -12,6 +12,41 @@ const file = {
   batchId: null,
   resumable: false,
 }
+
+it('本机草稿重挂后仍能逐件移除，回执到明细之间不漏附件、不重复、不复活', () => {
+  const files = pendingFilesForDraft('draft')
+  const other = { ...file, key: 'other' }
+  files.add('', [file, other])
+  const back = pendingFilesForDraft('draft')
+  expect(pendingFilesForDraft('elsewhere').snapshot()).toEqual([])
+  const choices = new Map([['batch:item', file.key]])
+  back.confirm(choices)
+  expect(back.remove('', null, other.key)).toBe(true)
+  expect(files.submitted([file.key, other.key], { batchId: 'batch', itemIds: ['item', 'removed'] })).toEqual([
+    'removed',
+  ])
+  files.finish(new Set([file.key, other.key]), false)
+  const row = { ...file, batchId: 'batch', key: 'item' }
+  expect(back.drafts('', [])).toMatchObject([{ ...row, selectionId: file.key }])
+  expect(back.drafts('', [row])).toEqual([row])
+  expect(back.drafts('', [], () => false)).toEqual([])
+  back.confirm(choices)
+  expect(back.snapshot()).toEqual([])
+  expect(pendingFilesForDraft('draft')).not.toBe(back)
+})
+
+it('明细未到时先隐藏已移除的本机附件，桌面队列移除后再释放选择映射', () => {
+  const files = pendingFilesForDraft('early')
+  files.add('', [file])
+  files.submitted([file.key], { batchId: 'batch', itemIds: ['item'] })
+  files.finish(new Set([file.key]), false)
+  expect(files.drafts('', [], () => false)).toEqual([])
+  expect(pendingFilesForDraft('early').snapshot()).toMatchObject([{ selectionId: file.key }])
+  expect(files.remove('', 'batch', 'item')).toBe(true)
+  expect(pendingFilesForDraft('early')).not.toBe(files)
+  files.confirm(new Map([['batch:item', file.key]]))
+  expect(files.snapshot()).toEqual([])
+})
 
 describe('委托草稿的附件等待项', () => {
   it('同代核验不撤销等待，旧作用域结束后唤醒未返回的句柄且不再提交', async () => {
@@ -227,7 +262,7 @@ describe('委托草稿登记批次', () => {
     expect(files.owns(target, 'real', 'id')).toBe(true)
   })
 
-  it('断网暂存换成正式批次只映射未移除项，普通输入框沿用上传中心', () => {
+  it('断网暂存换成正式批次只映射未移除项，远程普通输入框沿用上传中心', () => {
     const files = new PendingFiles()
     files.add(target, [file, { ...file, key: 'second' }])
     files.submitted([file.key, 'second'], { batchId: 'held', itemIds: ['h1', 'h2'] })

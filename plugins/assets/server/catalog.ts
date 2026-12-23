@@ -14,13 +14,16 @@ import type { ItemMarks } from '@dfs/plugin-server/collections'
 import type {
   AssetDeleteResponse,
   AssetDetail,
+  AssetDetailResponse,
   AssetEditResponse,
   AssetItem,
   AssetList,
+  AssetProbe,
   AssetsDeleteResponse,
   AssetUse,
   AssetUsesResponse,
   DeletePlan,
+  LibraryVersion,
   ProjectLabel,
   ProjectRefName,
   UnusedCount,
@@ -30,7 +33,7 @@ import { projectText } from '../shared/project-text.ts'
 import { catalogCopy } from './copy/catalog.ts'
 import { usesCopy } from './copy/uses.ts'
 import type { DerivedFiles } from './derive.ts'
-import type { AssetFilter, AssetRecord, Library, ProjectRef } from './library.ts'
+import type { AssetFilter, AssetRecord, Library, ProbedAsset, ProjectRef } from './library.ts'
 import { cleanName } from './library.ts'
 import { originalPlayable } from './probe.ts'
 import type { ProjectNames } from './projects.ts'
@@ -76,6 +79,26 @@ export class Catalog {
     this.#options = options
   }
 
+  version(): LibraryVersion {
+    const { library, derived } = this.#options
+    return { run: library.run, revision: library.revision, derived: derived.revision }
+  }
+
+  probe({ record, previousKind }: ProbedAsset): AssetProbe {
+    const { id, kind, media, duration, width, height } = record
+    return {
+      id,
+      kind,
+      previousKind,
+      media,
+      duration,
+      width,
+      height,
+      originalPlayable: originalPlayable(media, record.ext, record.info),
+      derived: this.#options.derived.status(record),
+    }
+  }
+
   item(
     record: AssetRecord,
     labelOf: LabelOf,
@@ -94,7 +117,6 @@ export class Catalog {
       height: record.height,
       projectId: record.projectId as AssetItem['projectId'],
       uploadedAt: record.uploadedAt,
-      hash: record.hash,
       ext: record.ext,
       folderPath: record.folderPath,
       media: record.media,
@@ -122,7 +144,7 @@ export class Catalog {
       collections: _collections,
       ...brief
     } = this.item(record, labelOf, NO_MARKS)
-    return brief
+    return { ...brief, hash: record.hash }
   }
 
   async inFolder(folder: string, source?: string): Promise<AssetItem[]> {
@@ -215,13 +237,15 @@ export class Catalog {
   }
 
   async unusedCount(filter: AssetFilter): Promise<UnusedCount> {
+    const version = this.version()
     const { ids, unanswered } = await this.#unusedAmong()
     const count = this.#options.library.matching({ ...filter, show: null, collection: null, among: ids })
-    return { count, unanswered }
+    return { version, count, unanswered }
   }
 
   async list(asked: AssetFilter, current: string | null): Promise<AssetList> {
     const { library, names } = this.#options
+    const version = this.version()
     const labelOf = await names.lookup()
     const unused = asked.show === 'unused' && !asked.collection ? await this.#unusedAmong() : null
     const filter = unused ? { ...asked, among: unused.ids } : asked
@@ -240,6 +264,7 @@ export class Catalog {
       .map((entry) => ({ ...refName(entry.projectId, labelOf), count: entry.count }))
       .sort(byProjectName)
     return {
+      version,
       sources: this.#options.sources?.list(),
       folders: library.folders(),
       facets: library.facets(filter),
@@ -292,31 +317,43 @@ export class Catalog {
     return true
   }
 
-  async detail(id: string, derive = true): Promise<AssetDetail | null> {
+  async detail(id: string, derive = true) {
+    return (await this.detailResponse(id, derive)).asset
+  }
+
+  async detailResponse(id: string, derive = true): Promise<AssetDetailResponse> {
+    let version = this.version()
     const { sources, library, derived } = this.#options
     let record = library.get(id)
-    if (!record) return null
+    if (!record) return { version, asset: null }
     const available = await this.#available(record)
     if (available && sources && record.preservation) {
-      record = await sources.originals.inspect(record)
+      const inspected = await sources.originals.inspect(record)
+      const own = version.revision + Number(inspected !== record)
+      if (library.revision === own) version = { ...version, revision: own }
+      record = inspected
       if (derive && sources.originals.path(record)) derived.ensure(record)
     }
     const labelOf = await this.#options.names.lookup()
     return {
-      ...this.item(record, labelOf),
-      info: record.info,
-      sourcePath: record.sourcePath,
-      associations: library.associations(id),
-      preservation: record.preservation,
-      locations: sources?.locations(id) ?? library.locations(id),
-      available,
-      projects: this.#options.library.projectsOf(record.id).map((projectId) => refName(projectId, labelOf)),
-      usedBy: this.#uses(record, labelOf),
-      renders: this.#options.library.rendersOf(record.id).map((render) => ({
-        ...render,
-        project: refName(render.projectId, labelOf),
-      })),
-      projectNamesKnown: this.#options.names.known,
+      version,
+      asset: {
+        ...this.item(record, labelOf),
+        hash: record.hash,
+        info: record.info,
+        sourcePath: record.sourcePath,
+        associations: library.associations(id),
+        preservation: record.preservation,
+        locations: sources?.locations(id) ?? library.locations(id),
+        available,
+        projects: this.#options.library.projectsOf(record.id).map((projectId) => refName(projectId, labelOf)),
+        usedBy: this.#uses(record, labelOf),
+        renders: this.#options.library.rendersOf(record.id).map((render) => ({
+          ...render,
+          project: refName(render.projectId, labelOf),
+        })),
+        projectNamesKnown: this.#options.names.known,
+      },
     }
   }
 

@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import type { MigrationProgress } from '@dfs/contracts'
 import {
   acceptLanguageOf,
+  ambientLanguage,
   copyOf,
   EDITOR_PLUGIN_ID,
   envLanguage,
@@ -15,6 +16,7 @@ import { DATABASE_EXIT_CODE, isMaintenanceBlock, SERVICE_ENV } from '@dfs/contra
 import { desktopExecutable } from '@dfs/contracts/local-console'
 import { formatPageApi } from '@dfs/contracts/page-version'
 import { pathOf } from '@dfs/contracts/process'
+import { filmBrowser } from '@dfs/plugin-server/render-browser'
 import { ownerOf, pluginDatabases, pluginFormats } from '@dfs/updater/formats'
 import { finishUpgrade, readInventory } from '@dfs/updater/upgrade'
 import { CONSOLE_SETTINGS, providerSettingKey, UPDATES_SECTION } from '../shared/api.ts'
@@ -32,7 +34,8 @@ import { createApp } from './app.ts'
 import { Checkpoints } from './checkpoints/checkpoints.ts'
 import { Climbs } from './climbs/climbs.ts'
 import { PluginClimbTargets } from './climbs/targets.ts'
-import { loadConfig, testCodexHomeFrom } from './config.ts'
+import { httpsOrigin, workbenchActions } from './codex-plugin/control.ts'
+import { loadConfig, testCodexHomeFrom, testVideoUrlFrom } from './config.ts'
 import { Connections } from './connections.ts'
 import {
   consoleLanguage,
@@ -52,6 +55,7 @@ import { DataLockError, takeDataLock } from './data-dir-lock.ts'
 import { DesktopChannel, takeDesktopFlag, WindowPort } from './desktop.ts'
 import { developmentHost } from './dev-instance.ts'
 import { developmentVersion } from './dev-version.ts'
+import { EmbedCodes } from './embed.ts'
 import { EventSockets } from './event-sockets.ts'
 import { EventHub } from './events.ts'
 import { FileSeen } from './file-seen.ts'
@@ -77,6 +81,8 @@ import { formatPairingLinks } from './pairing-links.ts'
 import { AgentTools } from './plugins/agent-tools.ts'
 import { wireCards } from './plugins/cards.ts'
 import { wireCreatedNotices } from './plugins/created.ts'
+import { DailyPlugins } from './plugins/daily.ts'
+import { PluginGenerator } from './plugins/generate.ts'
 import { PluginHost } from './plugins/host.ts'
 import { loadPluginManifests } from './plugins/manifests.ts'
 import { PluginProjectDelete } from './plugins/project-delete.ts'
@@ -92,7 +98,7 @@ import { addressForHost, formatReachability, reachability } from './reachability
 import { releaseOf } from './release.ts'
 import { AssetShipper } from './remote/asset-transfer.ts'
 import { DirectTickets, directUploadOrigins, hostAssetsRelay } from './remote/assets-relay.ts'
-import { RemoteBridge } from './remote/bridge.ts'
+import { CUT_VOICEOVER, RemoteBridge } from './remote/bridge.ts'
 import { Delegation } from './remote/delegation.ts'
 import { RemoteGrantee } from './remote/grantee.ts'
 import { RemoteGrantor } from './remote/grantor.ts'
@@ -135,6 +141,7 @@ import { TITLE_SCHEMA } from './titles/prompt.ts'
 import { ThreadTitles } from './titles/thread-titles.ts'
 import { Titler } from './titles/titler.ts'
 import { reportedTransfers, Transfers } from './transfers.ts'
+import { defineVideoPlatformSettings, resolveVideoPlatform } from './video-platform.ts'
 import { builtWeb, hasBuiltWeb, MISSING_BUILD_WARNING, viteWeb } from './web.ts'
 import { Worktrees } from './worktrees.ts'
 
@@ -273,9 +280,12 @@ const preparedProjectsDir = prepareDefaultProjectsDir(settings)
 if (preparedProjectsDir) console.log(copyOf(mainCopy).projectsDir(preparedProjectsDir))
 const newProjectsDir = () => settings.get<string>(CONSOLE_SETTINGS.newProjectsDir)
 const projects = new Projects(db, { isolatedRoot: config.isolated || development ? newProjectsDir() : undefined })
-const creator = new ProjectCreator({ db, projects, newProjectsDir, publish: (event) => hub.publish(event) })
+const creator = new ProjectCreator({ projects, newProjectsDir, publish: (event) => hub.publish(event) })
 const secrets = new SecretStore(join(config.dataDir, 'secrets'))
 defineProviderSettings(settings, { secrets })
+defineVideoPlatformSettings(settings, secrets)
+const testVideoUrl = testVideoUrlFrom(process.env)
+if (testVideoUrl) console.warn(`Video platforms are replaced by the test service at ${testVideoUrl}`)
 const providerConfigs = new ProviderConfigs({ settings, secrets })
 const testHome = testCodexHomeFrom(process.env)
 const testLogin = testHome === undefined ? undefined : new CodexTestLogin(testHome, config.dataDir)
@@ -331,6 +341,7 @@ const registry = new ProviderRegistry({
 wireProviderSettings({ settings, changed: (provider) => registry.changed(provider) })
 const connections = new Connections()
 const localOrigin = `http://${config.host}:${config.port}`
+const embedCodes = new EmbedCodes()
 const currentReachability = () =>
   reachability({
     local: localOrigin,
@@ -459,6 +470,25 @@ const activeTitler = new Titler({
   workDir: join(config.dataDir, 'titles'),
 })
 titler = activeTitler
+const generator = new PluginGenerator({
+  usesLocalCodex: async () => (await codexProvider.status()).codexLocal?.selected === true,
+  usesApiKey: () => codexAuth?.state().method === 'apiKey',
+  choose: (local) => activeTitler.choose('claude', local),
+  effortFor: async (choice, local) => {
+    if (choice.vendor !== 'codex') return choice.effort
+    const status = await (local ? localCodex : codexProvider)?.status()
+    const efforts = status?.models.find((model) => model.id === choice.model)?.efforts ?? []
+    return efforts.includes('medium') ? 'medium' : choice.effort
+  },
+  codex: ({ local, ...request }) => {
+    const provider = local ? localCodex : codexProvider
+    if (!provider) throw new Error(copyOf(codexCopy).localOnly)
+    return provider.oneShot({ ...request, beforeSend: registry.guard('codex') })
+  },
+  agy: (request) => antigravityProvider.oneShot({ ...request, beforeSend: registry.guard('antigravity') }),
+  workDir: join(config.dataDir, 'generate'),
+})
+const daily = new DailyPlugins({ host, paused: () => maintenance.locked })
 const titles = new ThreadTitles({
   conversations,
   titler: activeTitler,
@@ -649,6 +679,7 @@ const remoteGrantee = new RemoteGrantee({
   version: consoleVersion,
   tailnet: tailnetCheck(config.tailscaleAllowed ? spawnTailscale() : refuseTailscale()),
 })
+const localAssets = hostLocalAssets(host)
 const remoteWrites = new RemoteWrites({
   db,
   dir: join(config.dataDir, 'remote', 'writes'),
@@ -671,6 +702,7 @@ const remote: RemoteService = {
     remoteRead: hostRemoteRead(host),
     rendersPage: hostRendersPage(host),
     assetsRelay: hostAssetsRelay(host),
+    cutVoiceover: (args, context) => localAssets.call(CUT_VOICEOVER, args, { ...context, language: ambientLanguage() }),
     tickets: new DirectTickets(),
     directOrigins: () => directUploadOrigins(currentReachability().addresses),
     writes: remoteWrites,
@@ -681,7 +713,6 @@ const remote: RemoteService = {
 }
 
 const remoteBridge = new RemoteBridge(remote.grantee)
-const localAssets = hostLocalAssets(host)
 remoteBridge.assets = {
   attached: (threadId, id) => conversations.hasDeliveredAsset(threadId, id),
   local: localAssets,
@@ -710,6 +741,7 @@ remote.delegation = new Delegation(db, remote, projects, remoteBridge, {
 const server = createConsoleServer({
   db,
   app: createApp({
+    embedCodes,
     files: { projects, seen: fileSeen, hub: filesHub },
     items: projectItems,
     titles,
@@ -732,6 +764,7 @@ const server = createConsoleServer({
     onboarding: new Onboarding({
       db,
       probe: probeCommand(),
+      browser: () => filmBrowser(),
       tailscaleAllowed: config.tailscaleAllowed,
       tailscale: tailscaleExecutable,
       providers: (refresh) => (refresh ? registry.refresh({ refresh }) : registry.list()),
@@ -775,6 +808,7 @@ const server = createConsoleServer({
   hostItemUses: (request) => itemUses.of(request),
   hostRemoteRead: (pluginId, input) => machinesRead.read(pluginId, input),
   hostTransfers: reportedTransfers(transfers),
+  hostVideoPlatform: (asked) => resolveVideoPlatform(settings, secrets, asked, testVideoUrl),
   hostRemoteRenders: (projectId, input) =>
     remoteRendersPage ? remoteRendersPage.call(projectId, input) : Promise.reject(new Error(projectId)),
   hostHandOff: async ({ threadId, title, text, stoppedNote, audience }) => {
@@ -787,6 +821,7 @@ const server = createConsoleServer({
     })
     return { threadId: opened.thread.id, title: opened.thread.title, link: opened.link }
   },
+  hostGenerate: (pluginId, input) => generator.generate(pluginId, input),
   activity: idle,
   maintenance,
   pages: renderGatePages(undefined, { resident }),
@@ -852,6 +887,15 @@ const control = new ControlSocket({
       return { text: formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHeader), code }
     },
     actions: (): Record<string, ControlAction> => ({
+      ...workbenchActions({
+        db,
+        embedCodes,
+        localOrigin,
+        embedOrigin: () => httpsOrigin(tailnet.state.kind === 'on' ? tailnet.state.url : null),
+        name: machineName,
+        language: () => consoleLanguage(settings),
+        projects: () => projects.list(),
+      }),
       ...(resident || desktop ? residentActions() : {}),
       ...(config.isolated
         ? {
@@ -943,9 +987,13 @@ settings.onChange(CONSOLE_SETTINGS.language, () => {
   hub.publish({ type: 'storage', storage: storage.status() })
   publishReachability()
   registry.relabel()
+  host.relabel()
   desktop?.language(language)
   agentTools.forgetTitles()
-  host.notify({ type: LANGUAGE_CHANGED_EVENT, language }).catch(() => {})
+  void host
+    .notify({ type: LANGUAGE_CHANGED_EVENT, language })
+    .catch(() => {})
+    .then(() => projectItems.itemsChanged(null))
 })
 
 if (desktop) {
@@ -979,6 +1027,7 @@ startConsoleListener(settings, consoleListener).then(
     serverUpdates?.start()
     autoUpdate?.start()
     remote.grantor.start()
+    daily.start()
     for (const projectId of interruptedRenders) void host.ensureStarted(projectId, EDITOR_PLUGIN_ID)
     if (typeof __DFS_DEVELOPMENT__ !== 'undefined' && __DFS_DEVELOPMENT__ && idle)
       developmentHost({
@@ -1007,6 +1056,7 @@ async function shutdown() {
   remote.grantee.close()
   serverUpdates?.stop()
   autoUpdate?.stop()
+  daily.stop()
   desktopPort?.close()
   control.close()
   eventSockets.close()

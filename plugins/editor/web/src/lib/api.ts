@@ -1,9 +1,11 @@
-import { type AssetBrief, PROJECT_ENGINE_PATH } from '@dfs/contracts'
+import { type AssetBrief, type EditDoc, PROJECT_ENGINE_PATH } from '@dfs/contracts'
 import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { encodePublicPath } from '@/remotion/static-files'
 import type {
   EditorSettings,
+  EditResponse,
+  EditSaveResponse,
   ElementsRequest,
   ElementsResponse,
   HyperframesResponse,
@@ -15,12 +17,14 @@ import type {
   MediaTagsResponse,
   ProjectAssetsState,
   ProjectResponse,
+  RoughCutResponse,
   SandboxPassResponse,
   ServerEvent,
   ServerEventType,
 } from '../../../shared/api'
 import { stateForPublicDir } from '../../../shared/asset-manifest'
 import type { ClimbPlayResponse, ClimbsResponse } from '../../../shared/climb'
+import type { JianyingReply, JianyingRequest, JianyingState } from '../../../shared/jianying'
 import { appUrl } from './app-url'
 import { enterFrameSite, mediaApiUrl, mediaSite } from './media-site'
 
@@ -277,6 +281,38 @@ export async function fetchVideoVersions() {
 
 export function fetchHyperframes(slug: string) {
   return engineJson<HyperframesResponse>(`api/hyperframes/${slug}`)
+}
+
+export function fetchEdit(slug: string) {
+  return engineJson<EditResponse>(`api/hyperframes/${slug}/edit`)
+}
+
+export function saveEdit(slug: string, request: { revision: string; doc: EditDoc; duration?: number | null }) {
+  return engineJson<EditSaveResponse>(`api/hyperframes/${slug}/edit`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+}
+
+export function requestRoughCut(slug: string, captions: boolean) {
+  return enginePost<RoughCutResponse>(`api/hyperframes/${slug}/edit/rough`, { captions })
+}
+
+export function fetchJianying() {
+  return engineJson<JianyingState>('api/jianying')
+}
+
+export function startJianying(request: JianyingRequest) {
+  return enginePost<JianyingReply>('api/jianying', request)
+}
+
+export function cancelJianying() {
+  return enginePost<JianyingState>('api/jianying/cancel', {})
+}
+
+export function jianyingZipUrl(id: string) {
+  return appUrl(`api/jianying/zip/${encodeURIComponent(id)}`)
 }
 
 export function fetchClimbs() {

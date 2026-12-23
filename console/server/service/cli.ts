@@ -14,14 +14,17 @@ import {
   MAINTENANCE_HOURS,
   maintenanceBlockText,
 } from '@dfs/contracts/desktop'
-import { canonicalDir, desktopExecutable, localChoices } from '@dfs/contracts/local-console'
+import { canonicalDir, desktopExecutable, type LocalConsole, localChoices } from '@dfs/contracts/local-console'
 import { readRecord } from '@dfs/updater/check-record'
 import { CheckFailure } from '@dfs/updater/errors'
 import { fileFetch } from '@dfs/updater/file-fetch'
 import { DEFAULT_SERVER_EDITION, serverSource, TRIAL_MANIFEST_FILE } from '@dfs/updater/server-manifest'
 import { extractTar } from '@dfs/updater/tar'
 import { fetchRelease } from '@dfs/updater/updater'
+import { codexRunner, installPlugin, type PluginCommand, removePlugin } from '../codex-plugin/install.ts'
+import { controlLink, serveWorkbench } from '../codex-plugin/mcp.ts'
 import { type ControlTarget, callControl, controlTarget } from '../control-socket.ts'
+import { codexPluginCopy } from '../copy/codex-plugin.ts'
 import { mainCopy } from '../copy/main.ts'
 import { serverUpdateCopy } from '../copy/server-update.ts'
 import { serviceCopy } from '../copy/service.ts'
@@ -1008,8 +1011,90 @@ async function stopDesktop(dataDir: string, flags: { wait: boolean; force: boole
   log(copy.stopped)
 }
 
+function ownCommand(target: LocalConsole): PluginCommand {
+  if (target.prefix) {
+    const [command = '', ...args] = commandIn(WINDOWS ? currentDir(target.prefix) : join(target.prefix, 'current'))
+    return { command, args }
+  }
+  if (process.env.APPIMAGE) return { command: process.env.APPIMAGE, args: [] }
+  const entry = fileURLToPath(new URL('./service.js', import.meta.url))
+  return process.versions.electron
+    ? { command: process.execPath, args: [entry, 'desktop'], env: { ELECTRON_RUN_AS_NODE: '1' } }
+    : { command: process.execPath, args: [entry, 'desktop'] }
+}
+
+const DESKTOP_VARIABLES = [
+  'DISPLAY',
+  'WAYLAND_DISPLAY',
+  'XAUTHORITY',
+  'XDG_RUNTIME_DIR',
+  'XDG_CURRENT_DESKTOP',
+  'XDG_CONFIG_HOME',
+  'XDG_DATA_HOME',
+  'DBUS_SESSION_BUS_ADDRESS',
+]
+
+function codexTarget(data: string | undefined) {
+  const remembered = localChoices()
+  if (!data) return remembered.selected
+  const dir = canonicalDir(data)
+  return (
+    remembered.choices.find((choice) => choice.dataDir === dir) ??
+    localChoices({ ...process.env, DFS_CONSOLE_HOME: dir }).selected
+  )
+}
+
+async function codex(argv: string[]) {
+  const plugin = copyOf(codexPluginCopy)
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { data: { type: 'string' } },
+  })
+  const [action] = positionals
+  if (positionals.length !== 1 || !action || !['install', 'remove', 'mcp'].includes(action)) fail(plugin.usage)
+  if (action === 'remove') {
+    await removePlugin(codexRunner())
+    return log(plugin.removed)
+  }
+  const target = codexTarget(values.data)
+  if (!target) fail(copy.chooseData)
+  const { command, args, env = {} } = ownCommand(target)
+  const data = ['--data', target.dataDir]
+  if (action === 'mcp') {
+    const start = () =>
+      new Promise<void>((done, reject) => {
+        const child = execFile(
+          command,
+          [...args, 'start', ...(target.prefix ? [] : [...data, '--port', String(target.port)])],
+          { env: { ...process.env, ...env }, windowsHide: true },
+          (error, stdout, stderr) =>
+            error ? reject(new Error(stderr.trim() || stdout.trim() || error.message)) : done(),
+        )
+        child.stdin?.end()
+      })
+    const browse = async (url: string) => (SUPERVISED || hasDesktop(process.env)) && (await openBrowser(url))
+    return serveWorkbench(
+      controlLink(controlTarget(target.dataDir), join(target.dataDir, 'codex-plugin', 'origin'), {
+        start,
+        openBrowser: browse,
+      }),
+      desktopVersion(),
+    )
+  }
+  const server = {
+    command,
+    args: [...args, 'codex', 'mcp', ...data],
+    env,
+    env_vars: process.platform === 'linux' ? DESKTOP_VARIABLES : [],
+  }
+  await installPlugin(join(target.dataDir, 'codex-plugin'), server, desktopVersion(), codexRunner())
+  log(plugin.installed)
+}
+
 async function desktopCommand(argv: string[]) {
   const [action, ...args] = argv
+  if (action === 'codex') return codex(args)
   if (!action || ['help', '-h', '--help'].includes(action)) return log(copy.desktopUsage)
   if (!['install', 'uninstall', 'start', 'status', 'stop', 'restart', 'open', 'pair'].includes(action))
     fail(copy.unknownCommand(action))
@@ -1112,6 +1197,7 @@ const commands: Record<string, (argv: string[]) => Promise<unknown>> = {
   status,
   open,
   pair,
+  codex,
   update,
   install,
   uninstall,

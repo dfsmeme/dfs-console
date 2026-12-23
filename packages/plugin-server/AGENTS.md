@@ -25,7 +25,9 @@ src/host-client.ts、media.ts  经工作台问素材库、转发图片和媒体�
 src/testing.ts、test-media.ts、test-agent.ts  测试用的临时目录、假素材库和缩图；在各插件的入口分别检查媒体路由、清单和双语工具
 src/records.ts、owners.ts、turns.ts  一轮的归属与记录的差别、冲突和合并、按归属记撤销和经过；各插件决定顺序字段和如何还原顺序
 src/render-files.ts     工作台和剪辑共用的出片目录、项目归属和接管路径核对
-src/engine-scaffold.ts  工作台新建项目和剪辑新建视频工程共用的官方命令、版本、画幅和依赖安装
+src/new-video.ts        工作台新建项目和剪辑另建工程共用的空白网页工程
+src/render-browser.ts   截帧、检查和出片用的浏览器怎么找，上手检查也用它
+src/front.ts           插件的请求入口：先过鉴权再去前缀，`api` 经写保护交给插件，`mcp` 给助手，其余是页面；WebSocket 升级分给事件流或热更新
 src/events.ts          进程里的事件：订阅、发布，按插件自己的事件类型
 src/dev-pages.ts       开发模式的插件页面：新打开的用打好的包，源码变了通知开着的页面刷新，其余交给 Vite
 src/dev-bundle.ts      这份包什么时候能用、重新打、按源码签名存下来
@@ -43,7 +45,7 @@ src/copy/              拒绝和合集出错的说明，中英两份
 
 - 插件的 `package.json` 依赖 `"@dfs/plugin-server": "workspace:*"`；按文件引入：`@dfs/plugin-server/auth`、`@dfs/plugin-server/event-socket`
 - 插件在 `server/plugin.ts` 定自己的 ID 和名字（`PluginIdentity`），建 `AuthConfig` 时带上
-- 直接导出 TypeScript 源码；开发时 tsx 直接跑，发布版由各插件的服务端打包一起打进去，第三方的包不打进去、从插件的 `node_modules` 找，所以用到这个包的插件的 `dependencies` 要有 `ws`
+- 直接导出 TypeScript 源码；开发时 tsx 直接跑，发布版由各插件的服务端打包一起打进去，第三方的包不打进去、从插件的 `node_modules` 找，所以用到这个包的插件的 `dependencies` 要有 `ws`，自己也声明 `zod` 等共用包要的依赖时，版本范围和共用包写一样（`desktop/scripts/bundle-plugin.test.ts` 核对），不然装好的插件会用另一个版本跑共用代码
 
 ## 写法约定
 

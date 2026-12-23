@@ -43,8 +43,14 @@ export function unwrapShell(command: string) {
     return inner.replaceAll(`'\\''`, '').includes(`'`) ? trimmed : inner.replaceAll(`'\\''`, `'`)
   }
   const inner = match[2] ?? ''
-  if (/(?<!\\)"/.test(inner.replace(/\\\\/g, ''))) return trimmed
+  if (/["$`]/.test(inner.replace(/\\[\s\S]/g, ''))) return trimmed
   return inner.replace(/\\(["\\$`])/g, '$1')
+}
+
+const SYSTEM_SHELL = /^\s*(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh\s/
+
+export function approvalCommand(command: string) {
+  return SYSTEM_SHELL.test(command) ? unwrapShell(command) : command
 }
 
 export function toolLabel(item: Extract<ThreadItem, { type: 'tool' }>) {

@@ -1,53 +1,39 @@
 import type { AssetKind } from '@dfs/contracts'
-import { copyOf, errorParts } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
 import { AreaLoading } from '@dfs/ui/components/area-loading'
-import { ErrorDetail, ErrorText } from '@dfs/ui/components/error-text'
 import { LibraryFrame, useLibraryLayout } from '@dfs/ui/components/library-frame'
 import { SelectionBar, SelectionPanel } from '@dfs/ui/components/selection-panel'
 import { Alert, AlertDescription } from '@dfs/ui/components/ui/alert'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@dfs/ui/components/ui/empty'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { allFavorite, useOrganize } from '@dfs/ui/components/use-organize'
 import { libraryShellCopy } from '@dfs/ui/copy/components/library'
-import { type DeviceSelection, deviceScan, droppedAssets } from '@dfs/ui/lib/asset-scan'
+import { type DeviceSelection, deviceScan } from '@dfs/ui/lib/asset-scan'
 import { copyText } from '@dfs/ui/lib/clipboard'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
 import { useCopy } from '@dfs/ui/lib/language'
 import { useRevealed } from '@dfs/ui/lib/loading-delay'
 import { allPicked, type PickKeys, useMultiSelect } from '@dfs/ui/lib/multi-select'
 import { pickedFromInput } from '@dfs/ui/lib/pick-files'
+import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
 import { overlayOpen, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { canPickHandles, pickWithHandles } from '@dfs/ui/lib/upload-handles'
 import { useContextMenu } from '@dfs/ui/lib/use-context-menu'
 import { useWidth } from '@dfs/ui/lib/use-width'
 import { cn } from '@dfs/ui/lib/utils'
 import { isMobileLayout } from '@dfs/ui/lib/view-layout'
-import {
-  FolderSymlink,
-  HardDriveUpload,
-  Images,
-  ListFilter,
-  Plus,
-  RotateCw,
-  SearchX,
-  SquareCheck,
-  TriangleAlert,
-  Upload,
-  X,
-} from 'lucide-react'
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { FolderSymlink, Images, ListFilter, Plus, SquareCheck, TriangleAlert, Upload, X } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { BarAction } from '@/components/bar-action'
 import {
   assignCollections,
   createCollection,
   deleteCollection,
   favoriteAssets as favoriteItems,
   fetchAsset,
-  fetchAssets,
   fetchExisting,
-  fetchUnusedCount,
   renameCollection,
   useImportJob,
   useServerEvent,
@@ -61,18 +47,15 @@ import {
   type PageActionInput,
   postViewParams,
   useHostModal,
-  useHostVisible,
   usePageActions,
 } from '@/lib/host'
-import { refDragProps, useCanDragRefs } from '@/lib/ref-drag'
 import { watchMobileLayout } from '@/lib/view-layout'
 import { sortedBy, toggledGroup, useViewPrefs, type ViewPrefs } from '@/lib/view-prefs'
 import {
   asksUnused,
   asLibrary,
-  listQuery,
-  missingAssetLines,
   opensAsPage,
+  panelParams,
   picksFromLibrary,
   readViewState,
   segmentOf,
@@ -80,14 +63,15 @@ import {
   type ViewState,
   writeViewState,
 } from '@/lib/view-state'
-import type { AssetDetail, AssetItem, AssetList, RemoteAssetItem, UnusedCount } from '../../../shared/api'
-import type { AssetOrder, AssetSort } from '../../../shared/asset-sort'
+import type { AssetDetail, AssetItem, RemoteAssetItem } from '../../../shared/api'
+import type { AssetSort } from '../../../shared/asset-sort'
 import { cardCopy } from '../../../shared/copy/hand-off'
 import { addCopy } from '../copy/library/add'
 import { assetNavCopy } from '../copy/library/asset-nav'
 import { libraryCopy } from '../copy/library/library'
 import { organizeCopy } from '../copy/library/organize'
 import { remoteAssetsCopy } from '../copy/library/remote-assets'
+import { AREA_EMPTY, AreaCenter, AreaFailure, DetailState, EmptyLibrary, StaleListAlert } from './area-states'
 import { ASSET_MENU_ATTR, AssetVisual } from './asset-card'
 import { AssetDetailBody, AssetDetailHeader, DeleteAssetDialog } from './asset-detail'
 import { assetSections, shownAssets } from './asset-groups'
@@ -97,10 +81,13 @@ import { AssetCards, type AssetViewProps } from './asset-sections'
 import { AssetTable } from './asset-table'
 import { DeleteAssetsDialog } from './delete-assets-dialog'
 import { KindFilter, ProjectScope, SearchBox } from './filters'
-import { assetHandoff, assetPreview, assetSource, usedInProject } from './hand-off'
+import { FolderStrip } from './folder-strip'
+import { childFolders, folderCount } from './folder-view'
+import { handOffCard, usedInProject } from './hand-off'
 import { ImportDialog } from './import-dialog'
 import { hasUnseenImportResult, importSummary, isImportRunning } from './import-result'
 import { listCountText, listEmpty } from './list-count'
+import { LocationTrail, SourceToggle, useCrumbFocus } from './location-bar'
 import { OfflineButton } from './offline'
 import { ProjectBar } from './project-bar'
 import {
@@ -115,6 +102,8 @@ import {
 import { remoteOpenGone, reopenRemote, shownMachines, shownRemote } from './remote-open'
 import { SourceActions } from './source-actions'
 import { StandaloneUploads, UploadsLine, useHasUploads } from './uploads-line'
+import { useAssetDetail, useAssetList, useUnusedCount } from './use-assets'
+import { useFileDrop } from './use-file-drop'
 import { unansweredText } from './use-groups'
 import type { Reveal } from './use-list-focus'
 import { type CurrentProject, useProjectAssets } from './use-project-assets'
@@ -143,6 +132,7 @@ function useViewState() {
   }, [])
   useEffect(() => {
     if (HOST_BAR) postViewParams(shownParams(PICKING ? asLibrary(state) : state))
+    else if (IN_CONVERSATION) postViewParams(panelParams(state))
   }, [state])
   useEffect(
     () =>
@@ -169,302 +159,12 @@ function useViewState() {
   return [state, update, located] as const
 }
 
-export function useAssetList(state: ViewState, order: AssetOrder) {
-  const query = listQuery(state, order)
-  const [list, setList] = useState<AssetList | null>(null)
-  const [loadedQuery, setLoadedQuery] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [revision, setRevision] = useState(0)
-  const visible = useHostVisible()
-  useEffect(() => {
-    void revision
-    if (!visible) return
-    const controller = new AbortController()
-    fetchAssets(query, controller.signal)
-      .then((next) => {
-        setList(next)
-        setLoadedQuery(query)
-        setError(null)
-      })
-      .catch((caught: Error) => {
-        if (!controller.signal.aborted) setError(caught.message)
-      })
-    return () => controller.abort()
-  }, [query, revision, visible])
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useServerEvent('library', () => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setRevision((value) => value + 1), 250)
-  })
-  useServerEvent('derived', (event) => {
-    setList((current) =>
-      current
-        ? {
-            ...current,
-            assets: current.assets.map((asset) =>
-              asset.id === event.id ? { ...asset, derived: event.derived } : asset,
-            ),
-          }
-        : current,
-    )
-  })
-  const patch = useCallback((items: readonly AssetItem[]) => {
-    const changed = new Map(items.map((item) => [item.id, item]))
-    setList((current) =>
-      current
-        ? {
-            ...current,
-            assets: current.assets.map((item) => {
-              const next = changed.get(item.id)
-              return next ? { ...item, ...next } : item
-            }),
-          }
-        : current,
-    )
-  }, [])
-  return { list, fresh: loadedQuery === query, error, refresh: () => setRevision((value) => value + 1), patch }
-}
-
-const UNUSED_REFRESH_MS = 1000
-
-function useUnusedCount(state: ViewState) {
-  const query = listQuery({ ...state, show: null, collection: null })
-  const [found, setFound] = useState<{ query: string; count: UnusedCount } | null>(null)
-  const [revision, setRevision] = useState(0)
-  const visible = useHostVisible()
-  useEffect(() => {
-    void revision
-    if (!visible) return
-    const controller = new AbortController()
-    fetchUnusedCount(query, controller.signal)
-      .then((count) => setFound({ query, count }))
-      .catch(() => {
-        if (!controller.signal.aborted) setFound(null)
-      })
-    return () => controller.abort()
-  }, [query, revision, visible])
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useServerEvent('library', () => {
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setRevision((value) => value + 1), UNUSED_REFRESH_MS)
-  })
-  return found?.query === query ? found.count : null
-}
-
-function useAssetDetail(id: string | null) {
-  const [detail, setDetail] = useState<AssetDetail | null>(null)
-  const [missing, setMissing] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-  const [revision, setRevision] = useState(0)
-  const visible = useHostVisible()
-  useEffect(() => {
-    void revision
-    if (!id) {
-      setDetail(null)
-      return
-    }
-    if (!visible) return
-    const controller = new AbortController()
-    setMissing(false)
-    setFailure(null)
-    fetchAsset(id, controller.signal)
-      .then((asset) => {
-        setDetail(asset)
-        setMissing(asset === null)
-      })
-      .catch((caught: Error) => {
-        if (controller.signal.aborted) return
-        setDetail(null)
-        setFailure(caught.message)
-      })
-    return () => controller.abort()
-  }, [id, revision, visible])
-  useServerEvent('library', () => setRevision((value) => value + 1))
-  useServerEvent('derived', (event) => {
-    if (event.id === id) setDetail((current) => (current ? { ...current, derived: event.derived } : current))
-  })
-  return {
-    detail: detail?.id === id ? detail : null,
-    missing,
-    failure,
-    retry: () => setRevision((value) => value + 1),
-    setDetail,
-  }
-}
-
 const UNSEEN_DOT = {
   success: 'bg-success',
   warning: 'bg-warning',
   error: 'bg-destructive',
   info: 'bg-info',
 } as const
-
-export function AreaCenter({ children }: { children: ReactNode }) {
-  return (
-    <div className="relative min-h-72 flex-1" data-area-center>
-      <div className="absolute inset-x-0 top-[40%] flex -translate-y-1/2 justify-center">{children}</div>
-    </div>
-  )
-}
-
-export const AREA_EMPTY = 'gap-6 px-4 py-0 md:py-0'
-export const AREA_EMPTY_TITLE = 'font-semibold text-lg leading-7'
-
-export function AreaFailure({ title, error, onRetry }: { title: string; error: string; onRetry: () => void }) {
-  const tx = useCopy(libraryCopy)
-
-  const { message, detail } = errorParts(error)
-  return (
-    <AreaCenter>
-      <Empty className={AREA_EMPTY} data-area-failure>
-        <EmptyHeader className="max-w-lg">
-          <EmptyMedia variant="icon" className="text-muted-foreground">
-            <TriangleAlert />
-          </EmptyMedia>
-          <EmptyTitle className={AREA_EMPTY_TITLE}>{title}</EmptyTitle>
-          <EmptyDescription>{message}</EmptyDescription>
-          {detail ? <ErrorDetail detail={detail} className="w-full" /> : null}
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="lg" onClick={onRetry}>
-            <RotateCw />
-            {tx.retry}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </AreaCenter>
-  )
-}
-
-function EmptyLibrary({
-  projectOnly,
-  onShowAll,
-  onImport,
-}: {
-  projectOnly: boolean
-  onShowAll: () => void
-  onImport: () => void
-}) {
-  const tx = useCopy(libraryCopy)
-
-  return (
-    <AreaCenter>
-      <Empty className={AREA_EMPTY} data-empty={projectOnly ? 'project' : 'library'}>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <HardDriveUpload />
-          </EmptyMedia>
-          <EmptyTitle className={AREA_EMPTY_TITLE}>{projectOnly ? tx.noneInProject : tx.noneInLibrary}</EmptyTitle>
-        </EmptyHeader>
-        <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-          {projectOnly ? (
-            <Button size="lg" variant="outline" onClick={onShowAll}>
-              {tx.viewAll}
-            </Button>
-          ) : null}
-          <Button size="lg" onClick={onImport} data-open-add>
-            <Plus />
-            {copyOf(addCopy).add}
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </AreaCenter>
-  )
-}
-
-function DetailState({
-  id,
-  missing,
-  failure,
-  onRetry,
-  onBack,
-}: {
-  id: string | null
-  missing: boolean
-  failure: string | null
-  onRetry: () => void
-  onBack: () => void
-}) {
-  const tx = useCopy(libraryCopy)
-
-  if (failure) {
-    return (
-      <div className="flex min-h-full flex-col">
-        <AreaFailure title={tx.loadFailed} error={failure} onRetry={onRetry} />
-      </div>
-    )
-  }
-  return (
-    <div className="flex min-h-full flex-col">
-      <AreaCenter>
-        {missing ? (
-          <Empty className={AREA_EMPTY} data-asset-missing>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <SearchX />
-              </EmptyMedia>
-              <EmptyTitle className={AREA_EMPTY_TITLE}>{tx.noSuchAsset}</EmptyTitle>
-              <EmptyDescription>
-                {missingAssetLines(id).map((line) => (
-                  <span key={line} className="block">
-                    {line}
-                  </span>
-                ))}
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button size="lg" variant="outline" onClick={onBack}>
-                {tx.backToList}
-              </Button>
-            </EmptyContent>
-          </Empty>
-        ) : (
-          <AreaLoading title={tx.loadingAsset} className={AREA_EMPTY} />
-        )}
-      </AreaCenter>
-    </div>
-  )
-}
-
-function hasFiles(event: DragEvent) {
-  return [...(event.dataTransfer?.types ?? [])].includes('Files')
-}
-
-function useFileDrop(onFiles: (files: DeviceSelection) => void) {
-  const [depth, setDepth] = useState(0)
-  const handler = useRef(onFiles)
-  handler.current = onFiles
-  useEffect(() => {
-    const enter = (event: DragEvent) => {
-      if (hasFiles(event)) setDepth((count) => count + 1)
-    }
-    const leave = (event: DragEvent) => {
-      if (hasFiles(event)) setDepth((count) => Math.max(0, count - 1))
-    }
-    const over = (event: DragEvent) => {
-      if (!hasFiles(event) || !event.dataTransfer) return
-      event.preventDefault()
-      event.dataTransfer.dropEffect = 'copy'
-    }
-    const drop = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      event.preventDefault()
-      setDepth(0)
-      void droppedAssets(event.dataTransfer).then((selection) => handler.current(selection))
-    }
-    window.addEventListener('dragenter', enter)
-    window.addEventListener('dragleave', leave)
-    window.addEventListener('dragover', over)
-    window.addEventListener('drop', drop)
-    return () => {
-      window.removeEventListener('dragenter', enter)
-      window.removeEventListener('dragleave', leave)
-      window.removeEventListener('dragover', over)
-      window.removeEventListener('drop', drop)
-    }
-  }, [])
-  return depth > 0
-}
 
 function Refreshing() {
   return useRevealed() ? <Spinner className="size-3" data-list-refreshing /> : null
@@ -474,10 +174,13 @@ function useMobileLayout() {
   return useSyncExternalStore((onChange) => watchMobileLayout(document.documentElement, onChange), isMobileLayout)
 }
 
+const PICKED_CHECK_MS = 250
 const DISPLAY_INLINE_WIDTH = 480
 const SORT_LABEL_WIDTH = 640
 const SORT_LABEL_WIDTH_MOBILE = 400
 const PICK_LABEL_WIDTH = 700
+const TRAIL_WIDTH = 640
+const BAR_LABEL_WIDTH = 860
 
 export function Library() {
   const tx = useCopy(libraryCopy)
@@ -490,7 +193,7 @@ export function Library() {
   const layout = useLibraryLayout(frameRef)
   const wide = layout.side
   const [navOpen, setNavOpen] = useState(false)
-  const unused = useUnusedCount(state)
+  const { unused, refreshUnused } = useUnusedCount(state)
   const multi = useMultiSelect<AssetItem>()
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [deletingPicked, setDeletingPicked] = useState<readonly string[]>([])
@@ -498,6 +201,10 @@ export function Library() {
   const collectionMenu = useContextMenu(COLLECTION_MENU_ATTR)
   const [prefs, setPrefs] = useViewPrefs()
   const { list, fresh, error, refresh, patch } = useAssetList(state, prefs)
+  const retryList = () => {
+    refresh()
+    if (!unused) refreshUnused()
+  }
   const scopeProject = state.scope === 'project' ? state.project : state.filterProject
   const [remoteRevision, refreshRemote] = useState(0)
   const remoteListed = useRemoteAssets(state.query, state.kind, !PICKING, scopeProject, remoteRevision)
@@ -510,7 +217,19 @@ export function Library() {
   const combined = !state.source && machine === ALL_MACHINES && remoteShown.length > 0
   const filterBarRef = useRef<HTMLDivElement>(null)
   const barWidth = useWidth(filterBarRef)
+  const roomy = barWidth >= TRAIL_WIDTH
   const gridRef = useRef<HTMLDivElement>(null)
+  const sourcePanel = useId()
+  const [sourceShown, setSourceShown] = useState<{ id: string; open: boolean } | null>(null)
+  const crumbFocus = useCrumbFocus(state.folder ?? null, fresh)
+  const openFolder = (source: string | null, folder: string | null) => {
+    crumbFocus.follow()
+    update({ source, folder, asset: null })
+  }
+  const offlineSources = useMemo(
+    () => new Set(list?.sources?.flatMap(({ id, offline }) => (offline ? [id] : []))),
+    [list],
+  )
   const revealing = useRef(false)
   const { detail, missing, failure, retry, setDetail } = useAssetDetail(state.asset)
   const hasUploads = useHasUploads()
@@ -550,6 +269,17 @@ export function Library() {
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   const select = useCallback((id: string | null) => update({ asset: id }), [update])
+  const closeDetail = () => {
+    const closed = state.asset
+    select(null)
+    if (!closed || !wide) return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return
+      gridRef.current
+        ?.querySelector<HTMLElement>(`[data-asset="${CSS.escape(closed)}"]`)
+        ?.focus({ preventScroll: true })
+    })
+  }
   const [remotePicked, setRemotePicked] = useState<RemoteAssetItem | null>(null)
   const remoteOpen = shownRemote(remotePicked, remoteListed)
   const remoteOnline = remoteOpen
@@ -679,7 +409,7 @@ export function Library() {
   useEffect(() => {
     if (collectionGone) update({ collection: null })
   }, [collectionGone, update])
-  const sections = list ? assetSections(list.assets, prefs.group) : []
+  const sections = useMemo(() => (list ? assetSections(list.assets, prefs.group) : []), [list, prefs.group])
   const listed = shownAssets(sections, prefs.collapsed)
   const { refresh: refreshPicked, drop: dropPicked } = multi
   useEffect(() => {
@@ -687,15 +417,20 @@ export function Library() {
   }, [list, refreshPicked])
   const pickedIds = useRef<readonly string[]>([])
   pickedIds.current = [...multi.picked.keys()]
-  useServerEvent('library', () => {
-    const ids = pickedIds.current
-    if (!ids.length) return
-    fetchExisting(ids)
-      .then((left) => {
-        const kept = new Set(left)
-        dropPicked(ids.filter((id) => !kept.has(id)))
-      })
-      .catch(() => {})
+  const pickedCheck = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useServerEvent('library', ({ probe }) => {
+    if (probe || !pickedIds.current.length) return
+    if (pickedCheck.current) clearTimeout(pickedCheck.current)
+    pickedCheck.current = setTimeout(() => {
+      const ids = pickedIds.current
+      if (!ids.length) return
+      fetchExisting(ids)
+        .then((left) => {
+          const kept = new Set(left)
+          dropPicked(ids.filter((id) => !kept.has(id)))
+        })
+        .catch(() => {})
+    }, PICKED_CHECK_MS)
   })
   useEscapeClear(multi.active || PICKING, multi.active ? multi.exit : closeInHost)
   const selectAll = () => multi.add(listed)
@@ -730,6 +465,7 @@ export function Library() {
         collapsed: prefs.collapsed,
         onToggleSection: toggleSection,
         selected: state.asset,
+        within: loaded.source ? (loaded.folder ?? null) : null,
         showProject,
         projectNamesKnown: list.projectNamesKnown,
         markOf: PICKING && projectAssets ? projectAssets.markOf : null,
@@ -761,19 +497,116 @@ export function Library() {
       onOpen={openRemote}
     />
   )
+  const picksUnanswered = PICKING && projectAssets?.unanswered.length ? unansweredText(projectAssets.unanswered) : null
+  const counted = list && !centerEmpty && !unknown ? listCountText(list, loaded) : null
+  const browsing = !loaded.show && !loaded.collection && !loaded.kind && !loaded.query.trim() && !loaded.filterProject
+  const countInBar = !combined && (roomy || browsing)
+  const subfolders =
+    list?.folders && browsing && !scopeProject && !peerOnly && !multi.active && (loaded.folder || !layout.nav)
+      ? childFolders(list.folders, loaded.source, loaded.folder)
+      : []
   const linked = list?.sources?.find((s) => s.id === loaded.source)
+  const sourceOpen = linked ? (sourceShown?.id === linked.id ? sourceShown.open : linked.offline) : false
+  const folderAssets = loaded.folder && list ? list.assets.map((asset) => asset.id) : []
+  const wholeFolder =
+    !!linked &&
+    !multi.active &&
+    browsing &&
+    !!list &&
+    folderCount(list, linked.id, loaded.folder) === list.assets.length
   const archiveSource = job?.archive?.source
-  const local = (
+  const place = placeName(list, state, navCopy)
+  const locationBar = (
     <>
-      {linked && !PICKING ? (
+      <div
+        className={cn(
+          'flex h-10 shrink-0 items-center gap-1.5 border-b px-4 max-sm:h-11',
+          !roomy && remoteShown.length && 'h-auto flex-wrap py-1.5 max-sm:h-auto',
+        )}
+        data-location-bar
+      >
+        <MachineFilter
+          machines={remoteShown}
+          value={state.source ? THIS_MACHINE : machine}
+          stacked={!roomy}
+          onChange={(id) => {
+            setMachine(id)
+            if (id !== THIS_MACHINE) update({ source: null, folder: null })
+          }}
+        />
+        {peerOnly ? null : (
+          <LocationTrail
+            folder={state.source ? (state.folder ?? null) : null}
+            place={place}
+            compact={!roomy}
+            tight={barWidth < BAR_LABEL_WIDTH}
+            current={crumbFocus.current}
+            onOpen={(folder) => openFolder(folder ? (state.source ?? null) : null, folder)}
+          />
+        )}
+        {countInBar && !peerOnly && counted ? (
+          <span className="ms-1 shrink-0 text-muted-foreground text-xs tabular-nums" data-asset-count>
+            {counted}
+          </span>
+        ) : null}
+        {fresh || error || peerOnly || !list ? null : <Refreshing />}
+        <div className="ms-auto flex shrink-0 items-center gap-1.5">
+          {linked && !PICKING && !peerOnly ? (
+            <SourceToggle
+              source={linked}
+              open={sourceOpen}
+              labelled={barWidth >= BAR_LABEL_WIDTH}
+              panel={sourcePanel}
+              onToggle={() => setSourceShown({ id: linked.id, open: !sourceOpen })}
+            />
+          ) : null}
+          {embedded && fresh && !PICKING && !peerOnly && (multi.active ? multi.picked.size : folderAssets.length) ? (
+            <BarAction
+              icon={<FolderSymlink />}
+              label={multi.active ? add.associate : add.project}
+              labelled={roomy}
+              onClick={() => associate(multi.active ? [...multi.picked.keys()] : folderAssets, wholeFolder)}
+              data-associate
+            />
+          ) : null}
+          {embedded ? (
+            <OfflineButton
+              labelled={barWidth >= BAR_LABEL_WIDTH}
+              project={scopeProject ?? state.project}
+              onClose={() => refreshRemote((n) => n + 1)}
+              onOpen={(id) => {
+                setMachine(THIS_MACHINE)
+                update({
+                  asset: id,
+                  scope: 'all',
+                  source: null,
+                  folder: null,
+                  filterProject: null,
+                  query: '',
+                  kind: null,
+                })
+              }}
+            />
+          ) : null}
+        </div>
+      </div>
+      {linked && !PICKING && !peerOnly && sourceOpen ? (
         <SourceActions
           key={linked.id}
+          panel={sourcePanel}
           source={linked}
           projects={list?.projects ?? []}
-          onJob={() => setImporting(true)}
-          onRemove={() => update({ source: null, folder: null, asset: null })}
+          onJob={() => {
+            setSourceShown({ id: linked.id, open: true })
+            setImporting(true)
+          }}
+          onRemove={() => openFolder(null, null)}
         />
       ) : null}
+    </>
+  )
+  const local = (
+    <>
       {moving || (error && !unread) || hasUploads ? (
         <div className="flex flex-col gap-3 px-4 pt-4">
           {moving ? (
@@ -782,14 +615,7 @@ export function Library() {
               <AlertDescription className="text-warning-foreground">{tx.movingPaused}</AlertDescription>
             </Alert>
           ) : null}
-          {error && !unread ? (
-            <Alert variant="error">
-              <TriangleAlert />
-              <AlertDescription className="text-destructive-foreground">
-                <ErrorText text={error} />
-              </AlertDescription>
-            </Alert>
-          ) : null}
+          {error && !unread ? <StaleListAlert error={error} onRetry={retryList} /> : null}
           <UploadsLine />
         </div>
       ) : null}
@@ -798,7 +624,7 @@ export function Library() {
           <AreaLoading title={tx.loading} className={AREA_EMPTY} />
         </AreaCenter>
       ) : null}
-      {unread ? <AreaFailure title={tx.listFailed} error={unread} onRetry={refresh} /> : null}
+      {unread ? <AreaFailure title={tx.listFailed} error={unread} onRetry={retryList} /> : null}
       {centerEmpty ? (
         <EmptyLibrary
           projectOnly={empty === 'project'}
@@ -809,61 +635,29 @@ export function Library() {
       {unknown ? <AreaFailure title={tx.unusedUnknown} error={unknown} onRetry={refresh} /> : null}
       {list && !centerEmpty && !unknown ? (
         <>
-          <p
-            className="flex items-center gap-1.5 px-4 pt-3 text-muted-foreground text-xs tabular-nums"
-            data-asset-count
-          >
-            {combined ? <span className="font-medium text-foreground text-sm">{sources.thisMachine}</span> : null}
-            {loaded.folder ? (
-              <Button
-                size="xs"
-                className="min-w-0 max-w-[45%]"
-                variant="secondary"
-                onClick={() => update({ source: null, folder: null })}
-              >
-                <span className="truncate">{loaded.folder}</span>
-                <X />
-              </Button>
-            ) : null}
-            {listCountText(list, loaded)}
-            {embedded &&
-            fresh &&
-            !PICKING &&
-            (multi.active ? multi.picked.size : loaded.folder && list.assets.length) ? (
-              <Button
-                size="xs"
-                className="ms-auto"
-                variant="outline"
-                data-associate
-                onClick={() =>
-                  associate(
-                    multi.active ? [...multi.picked.keys()] : list.assets.map((a) => a.id),
-                    !!linked &&
-                      !multi.active &&
-                      !loaded.show &&
-                      !loaded.collection &&
-                      !loaded.kind &&
-                      !loaded.query &&
-                      !loaded.filterProject &&
-                      list.folders?.find((f) => f.source === linked.id && f.path === loaded.folder)?.count ===
-                        list.assets.length,
-                  )
-                }
-              >
-                <FolderSymlink />
-                {add.project}
-              </Button>
-            ) : null}
-            {combined && empty === 'project' ? (
-              <Button size="xs" variant="ghost" onClick={() => update({ scope: 'all' })}>
-                {tx.viewAll}
-              </Button>
-            ) : null}
-            {fresh || error ? null : <Refreshing />}
-            {PICKING && projectAssets?.unanswered.length ? (
-              <span data-uses-unanswered>· {unansweredText(projectAssets.unanswered)}</span>
-            ) : null}
-          </p>
+          {!countInBar || picksUnanswered ? (
+            <p
+              className="flex flex-wrap items-center gap-1.5 px-4 pt-3 text-muted-foreground text-xs tabular-nums"
+              data-asset-count={countInBar ? undefined : ''}
+            >
+              {combined ? <span className="font-medium text-foreground text-sm">{sources.thisMachine}</span> : null}
+              {countInBar ? null : counted}
+              {combined && empty === 'project' ? (
+                <Button size="xs" variant="ghost" onClick={() => update({ scope: 'all' })}>
+                  {tx.viewAll}
+                </Button>
+              ) : null}
+              {picksUnanswered ? <span data-uses-unanswered>{picksUnanswered}</span> : null}
+            </p>
+          ) : null}
+          {subfolders.length ? (
+            <FolderStrip
+              key={`${loaded.source}/${loaded.folder}`}
+              folders={subfolders}
+              offline={offlineSources}
+              onOpen={openFolder}
+            />
+          ) : null}
           {areaEmpty ? null : empty === 'filtered' ? (
             <p className="px-4 pt-2 pb-4 text-muted-foreground" data-empty="filtered">
               {emptyText}
@@ -889,34 +683,6 @@ export function Library() {
       data-asset-grid
     >
       <div ref={gridRef} className="flex min-h-full flex-col">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2 empty:hidden">
-          <MachineFilter
-            machines={remoteShown}
-            value={state.source ? THIS_MACHINE : machine}
-            onChange={(id) => {
-              setMachine(id)
-              if (id !== THIS_MACHINE) update({ source: null, folder: null })
-            }}
-          />
-          {embedded ? (
-            <OfflineButton
-              project={scopeProject ?? state.project}
-              onClose={() => refreshRemote((n) => n + 1)}
-              onOpen={(id) => {
-                setMachine(THIS_MACHINE)
-                update({
-                  asset: id,
-                  scope: 'all',
-                  source: null,
-                  folder: null,
-                  filterProject: null,
-                  query: '',
-                  kind: null,
-                })
-              }}
-            />
-          ) : null}
-        </div>
         {peerOnly ? null : local}
         {peerOnly && !remoteListed.confirmed ? (
           <AreaCenter>
@@ -931,11 +697,7 @@ export function Library() {
 
   const handOff = (asset: AssetDetail) => {
     if (!state.project) return
-    composeInHost({
-      ...assetHandoff(asset, state.project),
-      source: assetSource(asset.id),
-      preview: assetPreview(asset),
-    }).catch((caught: Error) =>
+    composeInHost(handOffCard(asset, state.project)).catch((caught: Error) =>
       toastManager.add({ type: 'error', title: tx.handOffFailed, description: caught.message }),
     )
   }
@@ -982,29 +744,41 @@ export function Library() {
       asset={detail}
       compact={!wide}
       bookmarkable={detail !== null && usedInProject(detail, state.project)}
-      onClose={() => select(null)}
+      onClose={closeDetail}
       onFavorite={(asset) => organize.favorite([asset])}
     />
   )
+  const showFolder = (folder: string | null, source: string) =>
+    update({
+      folder,
+      source,
+      query: '',
+      scope: 'all',
+      filterProject: null,
+      kind: null,
+      show: null,
+      collection: null,
+    })
+  const sourceRoot = (source: string) =>
+    list?.folders?.find((entry) => entry.source === source && !entry.path.includes('/'))?.path ?? null
   const detailBody = detail ? (
     <AssetDetailBody
       asset={detail}
       segment={state.asset === detail.id ? state.segment : null}
-      onShowFolder={(folder, source) =>
-        update({
-          folder,
-          source,
-          query: '',
-          scope: 'all',
-          filterProject: null,
-          kind: null,
-          show: null,
-          collection: null,
-        })
+      onShowFolder={showFolder}
+      onShowSource={
+        PICKING
+          ? null
+          : (source) => {
+              setSourceShown({ id: source, open: true })
+              if (!wide) select(null)
+              showFolder(sourceRoot(source), source)
+            }
       }
       organize={{
         collections: list?.collections ?? [],
         onCollections: PICKING ? null : (asset) => organize.openCollections([asset]),
+        onAssociate: embedded && !PICKING ? (asset) => associate([asset.id]) : null,
         onOpenCollection: (collection) => update({ collection, show: null, scope: 'all', asset: null }),
       }}
       onChanged={setDetail}
@@ -1077,7 +851,6 @@ export function Library() {
       {PICKING ? null : pickToggle}
     </div>
   )
-  const place = placeName(list, state, navCopy)
   const navButton = (
     <Button
       variant="outline"
@@ -1122,12 +895,6 @@ export function Library() {
   const detailSide = (
     <>
       {detailHeader}
-      {embedded && detail && !PICKING ? (
-        <Button variant="outline" size="sm" className="mx-4 mt-3" onClick={() => associate([detail.id])}>
-          <FolderSymlink />
-          {add.project}
-        </Button>
-      ) : null}
       <ScrollArea key={detailKey} className="min-h-0 flex-1" fill={!detail} overscrollContain>
         {detailBody}
       </ScrollArea>
@@ -1234,6 +1001,7 @@ export function Library() {
         nav={
           <AssetNav
             list={list}
+            offline={offlineSources}
             state={state}
             unused={unknown && list ? { count: 0, unanswered: list.unanswered } : unused}
             onChange={(patch) => {
@@ -1245,7 +1013,12 @@ export function Library() {
         }
         navOpen={navOpen}
         onNavOpenChange={setNavOpen}
-        toolbar={filterBar}
+        toolbar={
+          <>
+            {filterBar}
+            {locationBar}
+          </>
+        }
         bar={multi.active && !wide ? selectionBar : null}
         side={multi.active ? (wide ? selectionPanel : null) : remoteOpen ? remoteSide : state.asset ? detailSide : null}
         sideLabel={multi.active ? shell.selected(multi.picked.size) : tx.assetDetails}
@@ -1272,8 +1045,7 @@ export function Library() {
               ? () =>
                   update({
                     source: archiveSource,
-                    folder:
-                      list.folders?.find((f) => f.source === archiveSource && !f.path.includes('/'))?.path ?? null,
+                    folder: sourceRoot(archiveSource),
                     asset: null,
                     scope: 'all',
                     filterProject: null,

@@ -72,6 +72,7 @@ export function defineConsoleSettings(
       key: CONSOLE_SETTINGS.tailnet,
       section: GENERAL_SECTION,
       label: bothOf(consoleSettingsCopy, 'remoteAccess'),
+      description: bothOf(consoleSettingsCopy, 'remoteAccessDescription'),
       input: { type: 'boolean' },
       defaultValue: true,
       env: { name: 'DFS_CONSOLE_TAILSCALE', parse: (raw) => raw !== 'off' },

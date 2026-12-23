@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EffectItem, LibraryResponse, StyleItem, UsesResponse } from '../../../shared/api'
-import { countsOf, deletePlan, sectionsIn, shelfOf } from './shelf'
+import { countsOf, deletePlan, revisionsOf, sectionsIn, shelfOf } from './shelf'
 
 const style = (id: string, patch: Partial<StyleItem> = {}): StyleItem => ({
   id: id as StyleItem['id'],
@@ -28,7 +28,6 @@ const effect = (id: string, patch: Partial<EffectItem> = {}): EffectItem => ({
   unbuildable: false,
   version: 1,
   updatedAt: 1,
-  revising: false,
   favorite: false,
   collections: [],
   ...patch,
@@ -82,6 +81,23 @@ describe('左边选了什么，中间列什么', () => {
   it('整理中的只在全部风格、全部效果里，排最前', () => {
     expect(listed({})).toEqual([['style', false, '刚导入的', '浅底', '品牌', '深底']])
     expect(listed({ show: 'loose' })[0]).toEqual(['style', true, '浅底', '品牌'])
+  })
+
+  it('在整理新版本、在调整的标在原来那张卡片上，刚导入的不算', () => {
+    const thread = { id: 'thr_1', title: '整理', link: '/t/1' }
+    const draft = { ...(library.styleDrafts[0] as LibraryResponse['styleDrafts'][number]), thread }
+    const revisions = revisionsOf({
+      ...library,
+      styleDrafts: [...library.styleDrafts, { ...draft, id: '深底', kind: 'package', base: 1 }],
+      effectDrafts: [
+        { id: '卡片', kind: 'revise', name: '卡片', base: 1, thread, cover: false, updatedAt: 1 },
+        { id: 'eff_new', kind: 'new', name: '新效果', base: null, thread, cover: false, updatedAt: 1 },
+      ],
+    })
+    expect([...revisions].map(([id, { type }]) => [id, type])).toEqual([
+      ['深底', 'style'],
+      ['卡片', 'effect'],
+    ])
   })
 
   it('收藏和合集里风格、效果分两段；搜索只在选中的范围里搜，长相也搜', () => {

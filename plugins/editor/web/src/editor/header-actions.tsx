@@ -1,14 +1,31 @@
 import { listSeparator } from '@dfs/contracts'
 import { BOARD_TOOL } from '@dfs/ui/components/board-tools'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuTrigger } from '@dfs/ui/components/ui/menu'
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from '@dfs/ui/components/ui/menu'
 import { Toggle } from '@dfs/ui/components/ui/toggle'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
-import { Ellipsis } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Ellipsis, TriangleAlert } from 'lucide-react'
+import { Fragment, type ReactNode } from 'react'
 import { Hint } from '@/components/hint'
+import { TONE_TEXT } from '@/components/tone'
 import { headerActionsCopy } from '../copy/editor/header-actions'
+
+export interface HeaderHint {
+  key: string
+  text: string
+  title: string
+  testId: string
+}
 
 interface ActionBase {
   id: string
@@ -20,6 +37,7 @@ interface ActionBase {
   hint: string
   ariaLabel: string
   testId: string
+  place?: 'menu' | 'main'
 }
 
 export type HeaderAction = ActionBase &
@@ -67,7 +85,7 @@ export function ActionButton({
       </Toggle>
     ) : (
       <Button
-        variant="ghost"
+        variant={action.place === 'main' ? 'outline' : 'ghost'}
         size={labeled ? 'sm' : 'icon-sm'}
         className={labeled ? BOARD_TOOL : undefined}
         onClick={live ? action.onClick : undefined}
@@ -88,46 +106,71 @@ export function MoreButtonCopy() {
   )
 }
 
-export function MoreMenu({ actions }: { actions: readonly HeaderAction[] }) {
+function MoreMenuItem({ action }: { action: HeaderAction }) {
+  const label = action.menuLabel ?? action.label
+  const shared = {
+    title: action.hint === label ? undefined : action.hint,
+    'data-testid': `${action.testId}-menu`,
+  }
+  const content = (
+    <>
+      {action.icon}
+      <span className="truncate tabular-nums">{label}</span>
+    </>
+  )
+  if (action.kind === 'button')
+    return (
+      <MenuItem onClick={action.onClick} {...shared}>
+        {content}
+      </MenuItem>
+    )
+  return (
+    <MenuCheckboxItem variant="switch" checked={action.pressed} onCheckedChange={action.onPressedChange} {...shared}>
+      <span className="flex min-w-0 items-center gap-2 [&>svg]:-mx-0.5 [&>svg]:opacity-80">{content}</span>
+    </MenuCheckboxItem>
+  )
+}
+
+export function MoreMenu({
+  groups,
+  hints,
+}: {
+  groups: readonly (readonly HeaderAction[])[]
+  hints: readonly HeaderHint[]
+}) {
   const copy = useCopy(headerActionsCopy)
 
-  const names = actions.map((action) => action.menuLabel ?? action.label).join(listSeparator())
+  const shown = groups.filter((group) => group.length > 0)
+  const names = [
+    ...hints.map((hint) => hint.text),
+    ...shown.flat().map((action) => action.menuLabel ?? action.label),
+  ].join(listSeparator())
   return (
     <Menu>
       <Hint label={copy.more(names)}>
         <MenuTrigger
           render={<Button variant="ghost" size="icon-sm" aria-label={copy.more(names)} data-testid="header-more" />}
         >
-          <Ellipsis />
+          <Ellipsis className={hints.length > 0 ? TONE_TEXT.warning : undefined} />
         </MenuTrigger>
       </Hint>
       <MenuPopup align="end" className="w-56">
-        {actions.map((action) =>
-          action.kind === 'toggle' ? (
-            <MenuCheckboxItem
-              key={action.id}
-              checked={action.pressed}
-              onCheckedChange={action.onPressedChange}
-              title={action.hint === (action.menuLabel ?? action.label) ? undefined : action.hint}
-              data-testid={`${action.testId}-menu`}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                {action.icon}
-                <span className="truncate">{action.menuLabel ?? action.label}</span>
-              </span>
-            </MenuCheckboxItem>
-          ) : (
-            <MenuItem
-              key={action.id}
-              onClick={action.onClick}
-              title={action.hint === (action.menuLabel ?? action.label) ? undefined : action.hint}
-              data-testid={`${action.testId}-menu`}
-            >
-              {action.icon}
-              <span className="truncate tabular-nums">{action.menuLabel ?? action.label}</span>
-            </MenuItem>
-          ),
-        )}
+        {hints.map((hint) => (
+          <MenuGroup key={hint.key}>
+            <MenuGroupLabel className={cn('flex gap-2', TONE_TEXT.warning)} data-testid={hint.testId}>
+              <TriangleAlert className="size-4 shrink-0" />
+              <span className="min-w-0 break-words">{hint.text}</span>
+            </MenuGroupLabel>
+          </MenuGroup>
+        ))}
+        {shown.map((group, index) => (
+          <Fragment key={group[0]?.id}>
+            {index > 0 || hints.length > 0 ? <MenuSeparator /> : null}
+            {group.map((action) => (
+              <MoreMenuItem key={action.id} action={action} />
+            ))}
+          </Fragment>
+        ))}
       </MenuPopup>
     </Menu>
   )

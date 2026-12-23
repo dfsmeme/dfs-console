@@ -8,6 +8,7 @@ import type {
   SettingsSnapshot,
 } from '../../../shared/api'
 import { tildePath } from '../../../shared/home-path'
+import type { ModelEdit, ModelEditResponse } from '../../../shared/provider-models'
 import { ApiError, api } from './api'
 import { subscribeConsoleEvents } from './events'
 
@@ -16,7 +17,12 @@ export interface SettingsState {
   error: string | null
 }
 
-export function shownSettingValue(setting: Pick<SettingInfo, 'path'>, value: SettingJson, home: string | null) {
+export function shownSettingValue(
+  setting: Pick<SettingInfo, 'path' | 'secret'>,
+  value: SettingJson,
+  home: string | null,
+) {
+  if (setting.secret) return ''
   return setting.path ? tildePath(String(value), home) : String(value)
 }
 
@@ -63,17 +69,28 @@ export function reloadSettings() {
 interface SeenEvent {
   seq: number
   value: SettingJson
+  revisions?: string[]
 }
 
-export function eventIsNewer(seen: SeenEvent | undefined, sentAt: number, value: SettingJson) {
-  return seen !== undefined && seen.seq > sentAt && JSON.stringify(seen.value) === JSON.stringify(value)
+export function eventIsNewer(seen: SeenEvent | undefined, sentAt: number, value: SettingJson, revisions?: string[]) {
+  return (
+    seen !== undefined &&
+    seen.seq > sentAt &&
+    JSON.stringify([seen.value, seen.revisions]) === JSON.stringify([value, revisions])
+  )
 }
 
 const eventSeen = new Map<string, SeenEvent & { setting: SettingInfo }>()
 let eventSeq = 0
 
 function mergeEvent(updates: SettingInfo[]) {
-  for (const update of updates) eventSeen.set(update.key, { seq: ++eventSeq, value: update.value, setting: update })
+  for (const update of updates)
+    eventSeen.set(update.key, {
+      seq: ++eventSeq,
+      value: update.value,
+      revisions: update.revisions,
+      setting: update,
+    })
   merge(updates)
 }
 
@@ -108,18 +125,38 @@ export function useSetting(key: string) {
   return useSettings().snapshot?.settings.find((setting) => setting.key === key)
 }
 
+function acceptSetting(setting: SettingInfo, sentAt: number) {
+  const seen = eventSeen.get(setting.key)
+  if (!seen || seen.seq <= sentAt) mergeEvent([setting])
+  else if (!eventIsNewer(seen, sentAt, setting.value, setting.revisions)) load()
+}
+
+export class SettingOutdated extends Error {
+  readonly setting: SettingInfo
+
+  constructor(message: string, setting: SettingInfo) {
+    super(message)
+    this.setting = setting
+  }
+}
+
 function accept(response: SettingResponse, sentAt: number) {
-  if (!response.ok) throw new ApiError(400, response.error)
-  const seen = eventSeen.get(response.setting.key)
-  if (!seen || seen.seq <= sentAt) mergeEvent([response.setting])
-  else if (!eventIsNewer(seen, sentAt, response.setting.value)) load()
+  if (!response.ok) {
+    if (!response.setting) throw new ApiError(400, response.error)
+    acceptSetting(response.setting, sentAt)
+    throw new SettingOutdated(response.error, response.setting)
+  }
+  acceptSetting(response.setting, sentAt)
   return response.setting
 }
 
-export async function saveSetting(key: string, value: SettingJson) {
+export async function saveSetting(key: string, value: SettingJson, revisions?: string[], attempt?: string) {
   const sentAt = eventSeq
   return accept(
-    await api<SettingResponse>(`/api/settings/${encodeURIComponent(key)}`, { method: 'POST', body: { value } }),
+    await api<SettingResponse>(`/api/settings/${encodeURIComponent(key)}`, {
+      method: 'POST',
+      body: { value, revisions, attempt },
+    }),
     sentAt,
   )
 }
@@ -136,6 +173,26 @@ export async function changeProvider(id: ProviderId, addition: { restore: boolea
     reloadSettings()
     throw error
   }
+}
+
+let modelEdits: Promise<unknown> = Promise.resolve()
+
+export function editModelSettings(id: ProviderId, plan: (snapshot: SettingsSnapshot | null) => ModelEdit | null) {
+  const run = modelEdits.then(async () => {
+    const edit = plan(state.snapshot)
+    if (!edit) return
+    const sentAt = eventSeq
+    try {
+      const response = await api<ModelEditResponse>(`/api/providers/${id}/models`, { method: 'POST', body: edit })
+      if (!response.ok) throw new ApiError(400, response.error)
+      for (const setting of response.settings) acceptSetting(setting, sentAt)
+    } catch (error) {
+      reloadSettings()
+      throw error
+    }
+  })
+  modelEdits = run.catch(() => {})
+  return run
 }
 
 export async function resetSetting(key: string) {

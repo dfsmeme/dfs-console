@@ -12,7 +12,6 @@
     "migrate": "tsx scripts/migrate-from-storyboard.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
     "@dfs/contracts": "workspace:*",
     "@dfs/plugin-server": "workspace:*",
     "@dfs/ui": "workspace:*",

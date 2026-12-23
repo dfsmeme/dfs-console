@@ -13,6 +13,7 @@ export const pluginHostCopy = bilingual({
     notStarted: '未启动',
     noCommand: (command: string | number | null | undefined) => `找不到启动命令：${command}`,
     stopped: '插件已停止',
+    exited: (name: string, exitReason: string) => `${name}${exitReason}`,
     startExit: (name: string | number | null | undefined, exitReason: string | number | null | undefined) =>
       `${name}启动时${exitReason}`,
     startFailed: (reason: string | number | null | undefined) => `插件启动失败：${reason}`,
@@ -26,9 +27,9 @@ export const pluginHostCopy = bilingual({
   },
   en: {
     startFailedRestart: 'Failed to start. Restart the plugin',
-    unexpectedExit: 'Exited unexpectedly, possibly closed by another program',
-    errorExit: 'Exited with an error. See the log for the reason',
-    killed: 'Ended by the system, possibly out of memory or closed by another program',
+    unexpectedExit: 'exited unexpectedly, possibly closed by another program',
+    errorExit: 'exited with an error. See the log for the reason',
+    killed: 'was ended by the system, possibly out of memory or closed by another program',
     exitCode: (code: string | number | null | undefined) => `Process exited with code ${code}`,
     exitSignal: (signal: string | number | null | undefined) => `Process ended by signal ${signal}`,
     notProjectPlugin: 'Not a project plugin',
@@ -37,8 +38,9 @@ export const pluginHostCopy = bilingual({
     notStarted: 'Not started',
     noCommand: (command: string | number | null | undefined) => `Command not found: ${command}`,
     stopped: 'Plugin stopped',
+    exited: (name: string, exitReason: string) => `${name} ${exitReason}`,
     startExit: (name: string | number | null | undefined, exitReason: string | number | null | undefined) =>
-      `${name} ${exitReason} while starting`,
+      `While starting, ${name} ${exitReason}`,
     startFailed: (reason: string | number | null | undefined) => `Plugin failed to start: ${reason}`,
     returned: (status: string | number | null | undefined) => `The plugin returned ${status}`,
     noResponse: 'Timed out without a response',

@@ -1,4 +1,4 @@
-import type { CustomModel, ModelOption } from './api.ts'
+import type { CustomModel, ModelOption, SettingInfo } from './api.ts'
 
 export interface ModelPreferences {
   hidden: readonly string[]
@@ -6,6 +6,21 @@ export interface ModelPreferences {
   favorites: readonly string[]
   custom: readonly CustomModel[]
 }
+
+export const MODEL_PREFERENCE_SETTINGS = {
+  hidden: 'hiddenModels',
+  order: 'modelOrder',
+  favorites: 'favoriteModels',
+  custom: 'customModels',
+} as const satisfies Record<keyof ModelPreferences, string>
+
+export type ModelEdit =
+  | { type: 'favorite' | 'hidden'; ids: string[]; on: boolean }
+  | { type: 'move'; id: string; beside: string; after: boolean; shown: string[] }
+  | { type: 'add' | 'rename'; id: string; name: string }
+  | { type: 'remove'; id: string }
+
+export type ModelEditResponse = { ok: true; settings: SettingInfo[] } | { ok: false; error: string }
 
 export interface DisplayModel {
   id: string
@@ -76,23 +91,52 @@ export function pickerModels(
   )
 }
 
-export function moveModel(models: readonly DisplayModel[], id: string, direction: -1 | 1): string[] | null {
+export function moveModel(models: readonly DisplayModel[], id: string, direction: -1 | 1): ModelEdit | null {
   const index = models.findIndex((model) => model.id === id)
-  const target = index + direction
-  if (index < 0 || target < 0 || target >= models.length) return null
-  if (modelGroup(models[index] as DisplayModel) !== modelGroup(models[target] as DisplayModel)) return null
-  const next = models.map((model) => model.id)
-  const moved = next[index] as string
-  next[index] = next[target] as string
-  next[target] = moved
-  return next
+  const model = models[index]
+  const beside = models[index + direction]
+  if (!model || !beside || modelGroup(model) !== modelGroup(beside)) return null
+  return { type: 'move', id, beside: beside.id, after: direction === 1, shown: models.map((entry) => entry.id) }
 }
 
-export function toggleAllHidden(models: readonly DisplayModel[], hidden: readonly string[]): string[] {
-  const reported = models.filter((model) => model.reported && !model.custom).map((model) => model.id)
-  const reportedSet = new Set(reported)
-  if (reported.every((id) => hidden.includes(id))) return hidden.filter((id) => !reportedSet.has(id))
-  return [...new Set([...hidden, ...reported])]
+function without(ids: readonly string[], removed: readonly string[]) {
+  return ids.filter((id) => !removed.includes(id))
+}
+
+export function editModels(
+  { hidden, order, favorites, custom }: ModelPreferences,
+  edit: ModelEdit,
+): Partial<ModelPreferences> | 'exists' | 'gone' {
+  switch (edit.type) {
+    case 'favorite':
+    case 'hidden': {
+      const list = edit.type === 'favorite' ? 'favorites' : 'hidden'
+      const current = list === 'favorites' ? favorites : hidden
+      return {
+        [list]: [...(edit.on ? current : without(current, edit.ids)), ...(edit.on ? without(edit.ids, current) : [])],
+      }
+    }
+    case 'move': {
+      const next = without([...order, ...without(edit.shown, order)], [edit.id])
+      const beside = next.indexOf(edit.beside)
+      if (beside < 0) return {}
+      next.splice(beside + (edit.after ? 1 : 0), 0, edit.id)
+      return { order: next }
+    }
+    case 'add':
+      if (custom.some((model) => model.id === edit.id)) return 'exists'
+      return { custom: [...custom, { id: edit.id, name: edit.name }] }
+    case 'rename':
+      if (!custom.some((model) => model.id === edit.id)) return 'gone'
+      return { custom: custom.map((model) => (model.id === edit.id ? { ...model, name: edit.name } : model)) }
+    case 'remove':
+      return {
+        custom: custom.filter((model) => model.id !== edit.id),
+        hidden: without(hidden, [edit.id]),
+        order: without(order, [edit.id]),
+        favorites: without(favorites, [edit.id]),
+      }
+  }
 }
 
 export function filterModels<T extends { id: string; name: string }>(models: readonly T[], query: string): T[] {

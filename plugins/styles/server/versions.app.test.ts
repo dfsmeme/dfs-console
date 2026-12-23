@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { STYLE_SECTION_LIMIT } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import type {
   CompareResponse,
@@ -363,6 +364,35 @@ describe('导出再导入', () => {
     const cancelled = await source.importZip(zip)
     if (!cancelled.ok || !('token' in cancelled)) throw new Error('没问')
     expect(await source.json('DELETE', `api/imports/${cancelled.token}`)).toEqual({ ok: true })
+  })
+
+  it('有一节超过上限的旧风格：原文完整导出；导入照旧不收，写明哪几节、各多少字和怎么办，库里不变', async () => {
+    const source = setup()
+    const style = await importedV1(source)
+    const texts = { look: `深底。${'长'.repeat(STYLE_SECTION_LIMIT)}`, rough: '拆'.repeat(STYLE_SECTION_LIMIT + 1) }
+    for (const [section, text] of Object.entries(texts))
+      source.lib.db
+        .prepare('UPDATE sections SET text = ? WHERE style_id = ? AND section = ?')
+        .run(text, style.id, section)
+    const zip = Buffer.from(await (await source.call('GET', `api/styles/${style.id}/export`)).arrayBuffer())
+    const read = await unpack(source.lib, zip)
+    const usage = source.lib.blobs.read(read.files.find((item) => item.path === USAGE_FILE)?.hash ?? '')?.toString()
+    expect(parseUsage(usage ?? '')).toMatchObject(texts)
+
+    const refused = {
+      ok: false,
+      error:
+        '「长相」20003 个字、「拆粗分镜」20001 个字，超过每节 20000 个字的上限。请在原来的风格里缩短，重新导出后再导入',
+    }
+    const other = setup()
+    expect(await other.importZip(zip)).toEqual(refused)
+    expect(other.library.detail(style.id)).toBeNull()
+    for (const as of ['new', 'version&version=2']) {
+      const asked = await source.importZip(zip)
+      if (!asked.ok || !('token' in asked)) throw new Error('没问')
+      expect(await source.json('POST', `api/imports/${asked.token}?as=${as}`)).toEqual(refused)
+    }
+    expect(source.library.detail(style.id)).toMatchObject({ version: 2, sections: texts })
   })
 
   it('整理过的导出带原件和整理记录；在别的工作台照旧直接建，原件、记录跟着来', async () => {

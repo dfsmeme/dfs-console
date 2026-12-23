@@ -1,0 +1,62 @@
+{
+  "id": "topics",
+  "apiVersion": 1,
+  "name": {
+    "zh": "选题",
+    "en": "Topics"
+  },
+  "description": {
+    "zh": "每日线索、选题大纲和资料实测",
+    "en": "Daily leads, topic outlines and research"
+  },
+  "icon": "lightbulb",
+  "workspace": {
+    "page": {
+      "zh": "选题",
+      "en": "Topics"
+    },
+    "shortcuts": [
+      {
+        "name": { "zh": "线索", "en": "Leads" },
+        "order": 1,
+        "params": { "section": "leads" }
+      },
+      {
+        "name": { "zh": "选题", "en": "Topic" },
+        "order": 2,
+        "params": { "section": "topics" }
+      },
+      {
+        "name": { "zh": "资料", "en": "Research" },
+        "order": 3,
+        "params": { "section": "research" }
+      }
+    ]
+  },
+  "scope": "global",
+  "sidebar": "page",
+  "command": ["tsx", "server/main.ts", "--port", "{port}", "--base", "{base}"],
+  "health": "api/health",
+  "work": "api/work",
+  "daily": "api/daily",
+  "events": {
+    "path": "api/host-events"
+  },
+  "projectDelete": "api/project-delete",
+  "view": "",
+  "mcp": "mcp",
+  "agentGuide": [
+    {
+      "file": "agent/topics.md",
+      "title": {
+        "zh": "选题和资料",
+        "en": "Topics & research"
+      },
+      "summary": {
+        "zh": "按选定大纲和商单要求做，取材照 skill",
+        "en": "Follow the chosen outline and brief"
+      }
+    }
+  ],
+  "skills": "skills"
+}

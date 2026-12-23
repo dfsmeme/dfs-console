@@ -143,12 +143,17 @@ export class JsonLineRpc {
 export interface CodexProcess {
   rpc: JsonLineRpc
   exited: Promise<string>
+  closed?: Promise<void>
   kill: () => void
   forceKill?: () => void
   tail?: (lines?: number) => string
   onOutput?: (listener: (chunk: string) => void) => () => void
   end?: () => void
   terminate?: () => void
+}
+
+export function processReleased(process: CodexProcess): Promise<unknown> {
+  return process.closed ?? process.exited
 }
 
 export const STDERR_TAIL_LINES = 5
@@ -215,9 +220,14 @@ export function spawnJsonRpc(
     child.once('error', (error) => finish(copyOf(codexRpcCopy).startFailed(options.name, error.message)))
     child.once('exit', (code, signal) => finish(copyOf(codexRpcCopy).exited(options.name, signal ?? code)))
   })
+  const closed = new Promise<void>((resolve) => {
+    child.once('error', () => child.pid === undefined && resolve())
+    child.once('close', () => resolve())
+  })
   return {
     rpc,
     exited,
+    closed,
     kill: () => (isWindows() && killChildTree(child, 'SIGTERM')) || child.kill('SIGTERM'),
     forceKill: () => child.kill('SIGKILL'),
     tail: (lines) => stderrTail(stderr, lines),

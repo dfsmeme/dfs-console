@@ -1,3 +1,4 @@
+import { localized } from '@dfs/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   checkOrigin,
@@ -11,6 +12,7 @@ import {
   parsePairingLink,
   probeSession,
   revokeSelf,
+  savedError,
   sessionFromSetCookie,
   withSessionCookie,
 } from './pairing.ts'
@@ -78,12 +80,23 @@ describe('连不上的原因', () => {
     ['ECONNRESET', '与主机的连接已中断'],
     ['CERT_HAS_EXPIRED', '证书无效'],
   ])('%s', (code, text) => {
-    expect(describeNetworkError(failure(code))).toContain(text)
+    expect(localized(describeNetworkError(failure(code)))).toContain(text)
   })
 
   it('超时和没见过的', () => {
-    expect(describeNetworkError(new DOMException('timeout', 'TimeoutError'))).toContain('连接超时')
-    expect(describeNetworkError(failure('EWHAT'))).toBe('无法连接：EWHAT')
+    expect(localized(describeNetworkError(new DOMException('timeout', 'TimeoutError')))).toContain('连接超时')
+    expect(describeNetworkError(failure('EWHAT'))).toEqual({ zh: '无法连接：EWHAT', en: "Can't connect: EWHAT" })
+  })
+
+  it('以前只存了一种语言的原因：认得的补成两种，认不出的照原文', () => {
+    const reset = describeNetworkError(failure('ECONNRESET'))
+    expect(savedError('与主机的连接已中断')).toEqual(reset)
+    expect(savedError('Connection to the host lost')).toEqual(reset)
+    expect(savedError(reset)).toEqual(reset)
+    expect(savedError("Can't connect: EWHAT")).toEqual(describeNetworkError(failure('EWHAT')))
+    expect(savedError('主机返回 502')).toEqual({ zh: '主机返回 502', en: 'Host returned 502' })
+    expect(savedError('数据库被占用')).toBe('数据库被占用')
+    for (const value of [null, undefined, '', 5, { zh: '只有中文' }]) expect(savedError(value)).toBeNull()
   })
 })
 
@@ -134,10 +147,11 @@ describe('和主机说话', () => {
     expect(headersOf(calls[1]).cookie).toBe('dfs_session=tok123')
   })
 
-  it('配对失败写主机给的原因；连不上写原因', async () => {
-    const { http } = fakeHttp({
-      'POST /api/pair': () => new Response(JSON.stringify({ ok: false, error: '配对链接或配对码已使用' })),
-    })
+  it('配对失败按本机语言写原因，旧主机没给代号时写主机的原话；连不上写原因', async () => {
+    const refusal: { ok: false; error: string; reason?: string } = { ok: false, error: 'Already used' }
+    const { http } = fakeHttp({ 'POST /api/pair': () => Response.json(refusal) })
+    expect(await pairWith(http, 'http://192.168.1.5:9010', 'X')).toEqual({ ok: false, error: 'Already used' })
+    refusal.reason = 'used'
     expect(await pairWith(http, 'http://192.168.1.5:9010', 'X')).toEqual({ ok: false, error: '配对链接或配对码已使用' })
     const { http: down } = fakeHttp({})
     expect(await pairWith(down, 'http://192.168.1.5:9010', 'X')).toMatchObject({

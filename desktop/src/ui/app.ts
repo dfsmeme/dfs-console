@@ -1,8 +1,8 @@
 import { ambientLanguage, copyOf, formatDateTime, setAmbientLanguage } from '@dfs/contracts'
-import type { UpdateMode, UpdateState } from '@dfs/contracts/desktop'
-import type { AddInput, ClientState, ConnectionItem, DesktopClientApi } from '../client/ui-state.ts'
+import type { AddInput, ClientState, ClientView, ConnectionItem, DesktopClientApi } from '../client/ui-state.ts'
 import { appCopy } from '../copy/ui/app.ts'
-import { ICONS, type IconName } from './icons.ts'
+import { type Child, h, icon, patchChildren } from './dom.ts'
+import { updatePanel } from './updates.ts'
 
 declare global {
   interface Window {
@@ -10,736 +10,608 @@ declare global {
   }
 }
 
-type Child = Node | string | null | false | undefined
-type Props = Record<string, string | boolean | ((event: Event) => void) | undefined>
-
-function h(tag: string, props: Props = {}, ...children: Child[]) {
-  const element = document.createElement(tag)
-  for (const [key, value] of Object.entries(props)) {
-    if (value === undefined || value === false) continue
-    if (typeof value === 'function') element.addEventListener(key.slice(2).toLowerCase(), value)
-    else if (value === true) element.setAttribute(key, '')
-    else element.setAttribute(key, value)
-  }
-  for (const child of children) {
-    if (child === null || child === false || child === undefined) continue
-    element.append(child)
-  }
-  return element
-}
-
-function icon(name: IconName, className?: string) {
-  const holder = document.createElement('span')
-  holder.innerHTML = ICONS[name]
-  const svg = holder.firstElementChild as SVGElement
-  if (className) svg.setAttribute('class', className)
-  return svg
-}
-
 const api = window.dfsClient
 const root = document.getElementById('app') as HTMLElement
+const mac = navigator.userAgent.includes('Mac')
 let state: ClientState | null = null
+let ticker: number | null = null
 
 const ui = {
-  tab: 'link' as 'link' | 'code',
+  dialog: null as { address: string } | null,
+  target: '',
+  code: '',
   adding: false,
   addError: null as string | null,
   renamingId: null as string | null,
   renameError: null as string | null,
-  confirmDeleteId: null as string | null,
-  removing: null as string | null,
+  confirmId: null as string | null,
+  removing: false,
   rowError: null as { id: string; text: string } | null,
   updateActing: false,
 }
 
-const linkInput = h('input', {
-  class: 'input mono',
-  id: 'pair-link',
-  placeholder: 'http://192.168.1.5:9010/pair#token=…',
-  spellcheck: 'false',
-  autocomplete: 'off',
-}) as HTMLInputElement
-const addressInput = h('input', {
-  class: 'input mono',
-  id: 'pair-address',
-  spellcheck: 'false',
-  autocomplete: 'off',
-}) as HTMLInputElement
-const codeInput = h('input', {
-  class: 'input code',
-  id: 'pair-code',
-  placeholder: 'XXXX-XXXX-XXXX',
-  spellcheck: 'false',
-  autocomplete: 'one-time-code',
-  maxlength: '20',
-}) as HTMLInputElement
-const renameInput = h('input', { class: 'input', maxlength: '80' }) as HTMLInputElement
+function setUi(patch: Partial<typeof ui>, focus?: string) {
+  Object.assign(ui, patch)
+  render()
+  if (!focus) return
+  const target = root.querySelector<HTMLElement>(focus)
+  target?.focus()
+  if (target instanceof HTMLInputElement) target.select()
+}
 
-function pad(n: number) {
-  return String(n).padStart(2, '0')
+function focusFirst(...selectors: string[]) {
+  for (const selector of selectors) {
+    const target = root.querySelector<HTMLElement>(selector)
+    if (target) return target.focus()
+  }
 }
 
 function when(at: number | null) {
-  if (!at) return copyOf(appCopy).never
+  const copy = copyOf(appCopy)
+  if (!at) return copy.never
   const date = new Date(at)
   const now = new Date()
   const diff = now.getTime() - at
-  if (diff < 60_000) return copyOf(appCopy).justNow
-  if (diff < 60 * 60_000) return copyOf(appCopy).minutesAgo(Math.floor(diff / 60_000))
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
+  if (diff < 60_000) return copy.justNow
+  if (diff < 60 * 60_000) return copy.minutesAgo(Math.floor(diff / 60_000))
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  if (at >= dayStart) return copyOf(appCopy).today(time)
-  if (at >= dayStart - 86_400_000) return copyOf(appCopy).yesterday(time)
-  const sameYear = date.getFullYear() === now.getFullYear()
-  if (ambientLanguage() === 'en')
-    return `${formatDateTime(date, 'en', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })} ${time}`
-  const day = `${date.getMonth() + 1}\u6708${date.getDate()}\u65e5 ${time}`
-  return sameYear ? day : `${date.getFullYear()}\u5e74${day}`
+  if (at >= dayStart) return copy.today(time)
+  if (at >= dayStart - 86_400_000) return copy.yesterday(time)
+  const year = date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' as const }
+  const language = ambientLanguage()
+  return `${formatDateTime(date, language, { month: language === 'en' ? 'short' : 'long', day: 'numeric', ...year })} ${time}`
 }
 
-function byId(id: string) {
-  return state?.connections.find((connection) => connection.id === id) ?? null
+const byId = (id: string) => state?.connections.find((connection) => connection.id === id)
+const inRow = (id: string, selector: string) => `[data-connection="${id}"] ${selector}`
+const isLink = (text: string) => text.includes('#token=')
+
+function showAdd(address = '') {
+  setUi({ dialog: { address }, target: address, code: '', addError: null })
 }
 
-function setUi(patch: Partial<typeof ui>) {
-  Object.assign(ui, patch)
-  render()
-}
-
-async function submitAdd(event: Event) {
-  event.preventDefault()
+async function submitAdd() {
   if (ui.adding) return
-  const input: AddInput =
-    ui.tab === 'link' ? { link: linkInput.value } : { address: addressInput.value, code: codeInput.value }
+  const link = isLink(ui.target)
+  const input: AddInput = link ? { link: ui.target } : { address: ui.target, code: ui.code }
   setUi({ adding: true, addError: null })
   const result = await api.add(input).catch((error: Error) => ({ ok: false as const, error: error.message }))
-  if (result.ok) {
-    linkInput.value = ''
-    codeInput.value = ''
-    addressInput.value = ''
-    setUi({ adding: false })
-  } else setUi({ adding: false, addError: result.error })
+  if (result.ok) setUi({ adding: false, dialog: null, target: '', code: '' })
+  else setUi({ adding: false, addError: result.error }, link || !ui.target.trim() ? '#pair-target' : '#pair-code')
 }
 
-function addForm() {
-  const tab = (id: 'link' | 'code', label: string) =>
+function addForm(cancel: Child) {
+  const copy = copyOf(appCopy)
+  const link = isLink(ui.target)
+  const field = (id: string, label: string, hint: string, props: Parameters<typeof h>[1]) =>
+    h(
+      'div',
+      { class: 'field' },
+      h('label', { for: id }, label),
+      h('input', {
+        id,
+        spellcheck: 'false',
+        autocomplete: 'off',
+        'aria-describedby': `${id}-hint${ui.addError ? ' pair-error' : ''}`,
+        ...props,
+      }),
+      h('p', { class: 'hint', id: `${id}-hint` }, hint),
+    )
+  return h(
+    'form',
+    {
+      'data-add-form': true,
+      onsubmit: (event) => {
+        event.preventDefault()
+        void submitAdd()
+      },
+    },
+    field('pair-target', copy.linkOrAddress, copy.linkHint, {
+      class: 'input mono',
+      placeholder: 'http://192.168.1.5:9010/pair#token=…',
+      value: ui.target,
+      readonly: ui.adding,
+      autofocus: !ui.dialog?.address,
+      oninput: (event) => setUi({ target: (event.currentTarget as HTMLInputElement).value }),
+    }),
+    field('pair-code', copy.code, link ? copy.codeInLink : copy.codeHint, {
+      class: 'input mono code',
+      placeholder: 'XXXX-XXXX-XXXX',
+      maxlength: '20',
+      value: ui.code,
+      disabled: link,
+      readonly: ui.adding,
+      autofocus: Boolean(ui.dialog?.address),
+      oninput: (event) => setUi({ code: (event.currentTarget as HTMLInputElement).value }),
+    }),
+    h('p', { class: 'form-error', id: 'pair-error', role: 'alert', 'data-add-error': true }, ui.addError),
+    h(
+      'div',
+      { class: 'form-actions' },
+      cancel,
+      h(
+        'button',
+        { type: 'submit', class: 'button primary', 'data-key': 'submit', disabled: ui.adding, 'data-add-submit': true },
+        ui.adding && icon('loader_circle', 'spin'),
+        ui.adding ? copy.pairing : copy.pairConnect,
+      ),
+    ),
+  )
+}
+
+function addDialog() {
+  if (!ui.dialog) return null
+  const copy = copyOf(appCopy)
+  return h(
+    'dialog',
+    {
+      class: 'dialog',
+      'data-key': 'dialog',
+      'aria-labelledby': 'add-title',
+      oncancel: (event) => {
+        if (ui.adding) event.preventDefault()
+      },
+      onclose: () => setUi({ dialog: null, addError: null }),
+    },
+    h('h1', { id: 'add-title' }, ui.dialog.address ? copy.repair : copy.addConsole),
+    addForm(
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'button ghost',
+          'data-key': 'cancel',
+          disabled: ui.adding,
+          onclick: () => root.querySelector('dialog')?.close(),
+        },
+        copy.cancel,
+      ),
+    ),
+  )
+}
+
+async function rename(id: string) {
+  const name = root.querySelector<HTMLInputElement>(inRow(id, 'input'))?.value ?? ''
+  const result = await api.rename(id, name)
+  if (result.ok) setUi({ renamingId: null, renameError: null }, inRow(id, '[data-rename]'))
+  else setUi({ renameError: result.error }, inRow(id, 'input'))
+}
+
+async function remove(id: string) {
+  setUi({ removing: true })
+  const index = state?.connections.findIndex((connection) => connection.id === id) ?? 0
+  const result = await api.remove(id).catch((error: Error) => ({ ok: false as const, error: error.message }))
+  const rest = state?.connections.filter((connection) => connection.id !== id) ?? []
+  const next = result.ok ? rest[Math.min(index, rest.length - 1)]?.id : id
+  setUi(
+    { removing: false, confirmId: null, rowError: result.ok ? null : { id, text: result.error } },
+    next ? inRow(next, '[data-open]') : '#pair-target',
+  )
+}
+
+function rowActions(connection: ConnectionItem, index: number, compact: boolean): Child[] {
+  const copy = copyOf(appCopy)
+  const { id } = connection
+  const current = state?.currentId === id
+  if (ui.confirmId === id && !compact)
+    return [
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'button ghost',
+          'data-key': 'keep',
+          'data-keep': true,
+          disabled: ui.removing,
+          onclick: () => setUi({ confirmId: null }, inRow(id, '[data-remove]')),
+        },
+        copy.cancel,
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'button danger',
+          'data-key': 'confirm',
+          'data-confirm-delete': true,
+          disabled: ui.removing,
+          onclick: () => void remove(id),
+        },
+        ui.removing ? copy.revoking : copy.removeRevoke,
+      ),
+    ]
+  const shortcut = index < 9 ? index + 1 : null
+  const open = h(
+    'button',
+    {
+      type: 'button',
+      class: `button${current && !compact ? ' primary' : ''}`,
+      'data-key': 'open',
+      'data-open': id,
+      'aria-label': `${connection.revoked ? copy.repair : current ? copy.backToConsole : copy.open} ${connection.name}`,
+      'aria-keyshortcuts': shortcut ? `${mac ? 'Meta' : 'Control'}+${shortcut}` : undefined,
+      onclick: () => (connection.revoked ? showAdd(connection.origin) : void api.open(id)),
+    },
+    connection.revoked ? copy.repair : current && !compact ? copy.backToConsole : copy.open,
+  )
+  if (compact) return [open]
+  const tool = (mark: string, name: 'pencil' | 'trash_2', label: string, onclick: () => void) =>
     h(
       'button',
       {
         type: 'button',
-        class: 'tab',
-        role: 'tab',
-        'aria-selected': String(ui.tab === id),
-        'data-tab': id,
-        onClick: () => setUi({ tab: id, addError: null }),
+        class: 'button ghost square',
+        'data-key': mark,
+        [`data-${mark}`]: true,
+        'aria-label': `${label} ${connection.name}`,
+        title: label,
+        onclick,
       },
-      label,
+      icon(name),
     )
-  const fields =
-    ui.tab === 'link'
-      ? [
-          h(
-            'div',
-            { class: 'field' },
-            h('label', { for: 'pair-link' }, copyOf(appCopy).pairLink),
-            linkInput,
-            h('p', { class: 'hint' }, copyOf(appCopy).pairLinkHint),
-          ),
-        ]
-      : [
-          h(
-            'div',
-            { class: 'field' },
-            h('label', { for: 'pair-address' }, copyOf(appCopy).address),
-            addressInput,
-            h('p', { class: 'hint' }, copyOf(appCopy).addressHint),
-          ),
-          h('div', { class: 'field' }, h('label', { for: 'pair-code' }, copyOf(appCopy).code), codeInput),
-        ]
+  return [
+    shortcut ? h('kbd', { 'data-key': 'shortcut', 'aria-hidden': 'true' }, `${mac ? '⌘' : 'Ctrl+'}${shortcut}`) : null,
+    open,
+    tool('rename', 'pencil', copy.rename, () =>
+      setUi({ renamingId: id, renameError: null, confirmId: null }, inRow(id, 'input')),
+    ),
+    tool('remove', 'trash_2', copy.remove, () =>
+      setUi({ confirmId: id, renamingId: null, rowError: null }, inRow(id, '[data-keep]')),
+    ),
+  ]
+}
+
+function renameForm(connection: ConnectionItem) {
+  const copy = copyOf(appCopy)
   return h(
     'form',
-    { onSubmit: (event) => void submitAdd(event), 'data-add-form': true },
-    h(
-      'div',
-      { class: 'tabs', role: 'tablist' },
-      tab('link', copyOf(appCopy).pairLink),
-      tab('code', copyOf(appCopy).addressAndCode),
-    ),
-    ...fields,
-    ui.addError ? h('p', { class: 'form-error', role: 'alert', 'data-add-error': true }, ui.addError) : null,
+    {
+      class: 'rename',
+      'data-key': 'rename-form',
+      onsubmit: (event) => {
+        event.preventDefault()
+        void rename(connection.id)
+      },
+    },
+    h('input', { class: 'input', maxlength: '80', value: connection.name, 'aria-label': copy.newName }),
+    h('button', { type: 'submit', class: 'button primary' }, copy.save),
     h(
       'button',
-      { type: 'submit', class: 'button primary', disabled: ui.adding, 'data-add-submit': true },
-      ui.adding ? icon('loader_circle', 'spin') : icon('link'),
-      ui.adding ? copyOf(appCopy).pairing : copyOf(appCopy).pairConnect,
+      {
+        type: 'button',
+        class: 'button ghost',
+        onclick: () => setUi({ renamingId: null, renameError: null }, inRow(connection.id, '[data-rename]')),
+      },
+      copy.cancel,
     ),
   )
 }
 
-function rowFor(connection: ConnectionItem, compact: boolean) {
-  const current = state?.currentId === connection.id
-  const renaming = ui.renamingId === connection.id && !compact
-  const confirming = ui.confirmDeleteId === connection.id
-  const removing = ui.removing === connection.id
-  const nameCell = renaming
-    ? h(
-        'form',
-        {
-          class: 'rename',
-          onSubmit: (event) => {
-            event.preventDefault()
-            void api.rename(connection.id, renameInput.value).then((result) => {
-              if (result.ok) setUi({ renamingId: null, renameError: null })
-              else setUi({ renameError: result.error })
-            })
-          },
-        },
-        renameInput,
-        h('button', { type: 'submit', class: 'button small primary' }, copyOf(appCopy).save),
-        h(
+function address(connection: ConnectionItem) {
+  return h(
+    'span',
+    { class: 'address', title: connection.origin },
+    `${connection.kindName} · `,
+    h('code', {}, connection.origin.replace(/^https?:\/\//, '')),
+  )
+}
+
+function connectionRow(connection: ConnectionItem, index: number, compact: boolean) {
+  const copy = copyOf(appCopy)
+  const { id, host } = connection
+  const renaming = ui.renamingId === id && !compact
+  const failure = (renaming && ui.renameError) || (ui.rowError?.id === id && ui.rowError.text)
+  const problem = failure || (!compact && connection.lastError)
+  return h(
+    'li',
+    {
+      class: 'row',
+      'data-key': id,
+      'data-connection': id,
+      onkeydown: (event) => {
+        if ((event as KeyboardEvent).key !== 'Escape' || ui.removing) return
+        if (ui.renamingId === id) setUi({ renamingId: null, renameError: null }, inRow(id, '[data-rename]'))
+        else if (ui.confirmId === id) setUi({ confirmId: null }, inRow(id, '[data-remove]'))
+      },
+    },
+    renaming
+      ? renameForm(connection)
+      : h(
+          'div',
+          { class: 'row-text', 'data-key': 'text' },
+          h('div', { class: 'name', title: connection.name }, connection.name),
+          h(
+            'div',
+            { class: 'meta' },
+            address(connection),
+            h('span', {}, copy.lastConnected(when(connection.lastConnectedAt))),
+          ),
+          state?.development &&
+            host &&
+            h(
+              'div',
+              { class: 'meta mono' },
+              `${host.hostName && connection.name !== host.hostName ? `${host.hostName} · ` : ''}${host.version ?? copy.unknownVersion}`,
+            ),
+        ),
+    !renaming && h('div', { class: 'actions', 'data-key': 'actions' }, ...rowActions(connection, index, compact)),
+    problem &&
+      h(
+        'div',
+        { class: 'problem', 'data-key': 'problem', role: failure ? 'alert' : undefined },
+        icon('circle_alert'),
+        h('span', {}, problem),
+      ),
+  )
+}
+
+function moveBetweenRows(event: Event) {
+  const { key, currentTarget, target } = event as KeyboardEvent
+  const step = { ArrowDown: 1, ArrowUp: -1 }[key]
+  if (!step || target instanceof HTMLInputElement) return
+  const buttons = [...(currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[data-open]')]
+  const row = (target as HTMLElement).closest('.row')
+  const next = buttons[buttons.findIndex((button) => row?.contains(button)) + step]
+  if (!next) return
+  event.preventDefault()
+  next.focus()
+}
+
+function rows(connections: ConnectionItem[], compact: boolean) {
+  const all = state?.connections ?? []
+  return h(
+    'ul',
+    { class: 'rows', 'data-key': 'rows', 'aria-label': copyOf(appCopy).consoles, onkeydown: moveBetweenRows },
+    ...connections.map((connection) => connectionRow(connection, all.indexOf(connection), compact)),
+  )
+}
+
+function alerts(): Child[] {
+  if (!state) return []
+  const copy = copyOf(appCopy)
+  const keyring = { system: null, weak: copy.basicStorage, none: copy.noEncryption }[state.keyring]
+  return [
+    state.notice &&
+      h(
+        'div',
+        { class: 'alert info', role: 'status', 'data-key': 'notice', 'data-notice': true },
+        icon('info'),
+        state.notice,
+      ),
+    keyring &&
+      h(
+        'div',
+        { class: 'alert warning', 'data-key': 'keyring', 'data-keyring': state.keyring },
+        icon('triangle_alert'),
+        keyring,
+      ),
+  ]
+}
+
+function topbar(list: boolean) {
+  const copy = copyOf(appCopy)
+  return h(
+    'header',
+    { class: 'topbar', 'data-key': 'topbar' },
+    list
+      ? h('h1', { 'data-key': 'title' }, copy.connections)
+      : h(
           'button',
           {
             type: 'button',
-            class: 'button small ghost',
-            onClick: () => setUi({ renamingId: null, renameError: null }),
+            class: 'button ghost',
+            'data-key': 'back',
+            'data-back': true,
+            onclick: () => void api.showList(),
           },
-          copyOf(appCopy).cancel,
+          icon('arrow_left'),
+          copy.connections,
         ),
-      )
-    : h(
-        'div',
-        { class: 'name' },
-        h('span', { class: 'name-text', title: connection.name }, connection.name),
-        current ? h('span', { class: 'badge success' }, copyOf(appCopy).current) : null,
-      )
-  const status =
-    renaming && ui.renameError
-      ? h('div', { class: 'status error', role: 'alert' }, ui.renameError)
-      : ui.rowError?.id === connection.id
-        ? h('div', { class: 'status error', role: 'alert' }, ui.rowError.text)
-        : connection.lastError
-          ? h(
-              'div',
-              { class: 'status error' },
-              copyOf(appCopy).errorSince(connection.lastError, when(connection.lastConnectedAt)),
-            )
-          : h('div', { class: 'status' }, copyOf(appCopy).lastConnected(when(connection.lastConnectedAt)))
-  const actions = compact
-    ? [h('button', { class: 'button small', onClick: () => void api.open(connection.id) }, copyOf(appCopy).switchTo)]
-    : renaming
-      ? []
-      : confirming
-        ? [
-            h(
-              'button',
-              { class: 'button small ghost', disabled: removing, onClick: () => setUi({ confirmDeleteId: null }) },
-              copyOf(appCopy).cancel,
-            ),
-            h(
-              'button',
-              {
-                class: 'button small danger-solid',
-                disabled: removing,
-                'data-confirm-delete': true,
-                onClick: () => {
-                  setUi({ removing: connection.id })
-                  void api.remove(connection.id).then((result) => {
-                    setUi({
-                      removing: null,
-                      confirmDeleteId: null,
-                      rowError: result.ok ? null : { id: connection.id, text: result.error },
-                    })
-                  })
-                },
-              },
-              removing ? copyOf(appCopy).revoking : copyOf(appCopy).removeRevoke,
-            ),
-          ]
-        : [
-            h(
-              'button',
-              {
-                class: 'button small primary',
-                'data-open': connection.id,
-                onClick: () => void api.open(connection.id),
-              },
-              current ? copyOf(appCopy).backToConsole : copyOf(appCopy).open,
-            ),
-            h(
-              'button',
-              {
-                class: 'button small ghost',
-                onClick: () => {
-                  renameInput.value = connection.name
-                  setUi({ renamingId: connection.id, renameError: null, confirmDeleteId: null })
-                  renameInput.focus()
-                  renameInput.select()
-                },
-              },
-              copyOf(appCopy).rename,
-            ),
-            h(
-              'button',
-              {
-                class: 'button small ghost danger',
-                onClick: () => setUi({ confirmDeleteId: connection.id, renamingId: null }),
-              },
-              copyOf(appCopy).remove,
-            ),
-          ]
-  return h(
-    'li',
-    { class: `row${current && !compact ? ' current' : ''}`, 'data-connection': connection.id },
-    nameCell,
-    h(
-      'div',
-      { class: 'address' },
-      h('span', { class: 'badge' }, connection.kindName),
-      h('code', { title: connection.origin }, connection.origin),
-    ),
-    state?.development && connection.host
-      ? h(
-          'div',
-          { class: 'host-version' },
-          connection.host.hostName && connection.name !== connection.host.hostName
-            ? `${connection.host.hostName} · `
-            : '',
-          connection.host.version ?? copyOf(appCopy).unknownVersion,
-        )
-      : null,
-    compact ? null : status,
-    h('div', { class: 'actions' }, ...actions),
-  )
-}
-
-function alerts() {
-  if (!state) return []
-  const items: HTMLElement[] = []
-  if (state.notice) {
-    items.push(h('div', { class: 'alert info', role: 'status', 'data-notice': true }, icon('info'), state.notice))
-  }
-  if (state.keyring === 'weak') {
-    items.push(
+    state?.development && h('code', { 'data-key': 'dev' }, `${copy.devClient} v${state.version}`),
+    list &&
+      Boolean(state?.connections.length) &&
       h(
-        'div',
-        { class: 'alert warning', 'data-keyring': 'weak' },
-        icon('triangle_alert'),
-        copyOf(appCopy).basicStorage,
+        'button',
+        { type: 'button', class: 'button end', 'data-key': 'add', 'data-add': true, onclick: () => showAdd() },
+        icon('plus'),
+        copy.addConsole,
       ),
-    )
-  }
-  if (state.keyring === 'none') {
-    items.push(
-      h(
-        'div',
-        { class: 'alert warning', 'data-keyring': 'none' },
-        icon('triangle_alert'),
-        copyOf(appCopy).noEncryption,
-      ),
-    )
-  }
-  return items
-}
-
-function topbar() {
-  return h(
-    'header',
-    { class: 'topbar' },
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('laptop')), 'DFS Console'),
-    h('span', { class: 'badge' }, state?.development ? copyOf(appCopy).devClient : copyOf(appCopy).client),
-    state?.development ? h('code', {}, `v${state.version}`) : null,
-    h('div', { class: 'spacer' }),
-    state && state.view.kind !== 'list'
-      ? h(
-          'button',
-          { class: 'button small ghost', onClick: () => void api.showList() },
-          icon('list'),
-          copyOf(appCopy).connections,
-        )
-      : null,
   )
 }
 
 function footer() {
+  const copy = copyOf(appCopy)
   const dev = state?.development
-  if (dev) {
-    const copy = copyOf(appCopy)
+  if (dev)
     return h(
       'footer',
-      { class: 'footer dev' },
+      { class: 'footer', 'data-key': 'footer' },
       h('span', { class: 'mono' }, dev.version ? copy.pageVersion(dev.version) : copy.builtIn),
-      h('span', { class: 'spacer' }),
       h('span', { role: 'status', 'data-sync': dev.status }, copy[dev.status]),
     )
-  }
-  return h(
-    'footer',
-    { class: 'footer' },
-    h('span', { class: 'spacer' }),
-    h('span', {}, copyOf(appCopy).version(state?.version ?? '')),
-  )
+  return state?.update
+    ? null
+    : h('footer', { class: 'footer', 'data-key': 'footer' }, copy.version(state?.version ?? ''))
 }
 
 function listView() {
+  const copy = copyOf(appCopy)
   const connections = state?.connections ?? []
-  const list = connections.length
-    ? h('ul', { class: 'rows' }, ...connections.map((connection) => rowFor(connection, false)))
-    : h(
-        'div',
-        { class: 'empty' },
-        h('span', { class: 'empty-icon' }, icon('server')),
-        h('h2', {}, copyOf(appCopy).emptyTitle),
-        h('p', {}, copyOf(appCopy).emptyBody),
-      )
+  const update = state?.update
   return h(
     'main',
-    { class: 'content' },
+    { class: 'content', 'data-key': 'list' },
     ...alerts(),
-    h(
-      'div',
-      { class: 'layout' },
+    connections.length
+      ? rows(connections, false)
+      : h(
+          'section',
+          { class: 'first', 'data-key': 'first', 'aria-labelledby': 'first-title' },
+          h('h2', { id: 'first-title' }, copy.addConsole),
+          addForm(null),
+        ),
+    update &&
+      updatePanel(
+        update,
+        api,
+        (run) => {
+          setUi({ updateActing: true })
+          void run().finally(() => setUi({ updateActing: false }))
+        },
+        ui.updateActing,
+      ),
+  )
+}
+
+function stateView(id: string, ...children: Child[]) {
+  const copy = copyOf(appCopy)
+  const rest = (state?.connections ?? []).filter((connection) => connection.id !== id)
+  return h(
+    'main',
+    { class: 'content state-page', 'data-key': `state-${id}` },
+    h('div', { class: 'state', 'data-key': 'state' }, ...children),
+    rest.length > 0 &&
       h(
         'section',
-        { class: 'panel', 'aria-label': copyOf(appCopy).consoles },
-        h(
-          'div',
-          { class: 'panel-head' },
-          copyOf(appCopy).consoles,
-          h('span', { class: 'count' }, copyOf(appCopy).consoleCount(connections.length)),
-        ),
-        h('div', { class: 'panel-body' }, list),
+        { class: 'others', 'data-key': 'others', 'aria-label': copy.otherConsoles },
+        h('h2', {}, copy.otherConsoles),
+        rows(rest, true),
       ),
-      h(
-        'div',
-        { class: 'side stack' },
-        h(
-          'section',
-          { class: 'panel', 'aria-label': copyOf(appCopy).addConsole },
-          h('div', { class: 'panel-head' }, icon('plus'), copyOf(appCopy).addConsole),
-          h('div', { class: 'panel-body padded' }, addForm()),
-        ),
-        updatePanel(),
-      ),
+  )
+}
+
+function connectingView(id: string) {
+  const connection = byId(id)
+  return h(
+    'main',
+    { class: 'content state-page', 'data-key': `state-${id}` },
+    h(
+      'div',
+      { class: 'state late', 'data-key': 'connecting', role: 'status' },
+      h('span', { class: 'state-icon' }, icon('loader_circle', 'spin')),
+      h('h1', {}, copyOf(appCopy).connecting(connection?.name ?? '')),
+      connection && h('p', { class: 'meta' }, address(connection)),
     ),
   )
 }
 
-function updateStatus(update: UpdateState) {
+function offlineView({ id, error, retryAt, retrying, kept }: Extract<ClientView, { kind: 'offline' }>) {
   const copy = copyOf(appCopy)
-  const version = update.release ? `v${update.release.version}` : ''
-  if (update.status === 'checking') return copy.updChecking
-  if (update.status === 'downloading') {
-    const total = update.progress?.total ?? 0
-    const percent = total ? Math.floor(((update.progress?.received ?? 0) / total) * 100) : 0
-    return copy.updDownloading(version, percent)
-  }
-  if (update.status === 'ready') {
-    if (update.confirm) return copy.updConfirm(version)
-    return update.onQuit ? copy.updOnQuit(version) : copy.updReady(version)
-  }
-  if (update.status === 'available') return copy.updAvailable(version)
-  if (update.status === 'error') return update.error ?? copy.updAvailable(version)
-  if (update.status === 'none') return copy.updLatest
-  return copy.updNotChecked
-}
-
-function outcomeText(update: UpdateState) {
-  const outcome = update.outcome
-  if (!outcome) return null
-  const copy = copyOf(appCopy)
-  if (outcome.kind === 'installed') return { warn: false, text: copy.updInstalled(outcome.from, outcome.to) }
-  if (outcome.kind === 'rolled-back')
-    return { warn: true, text: copy.updRolledBack(outcome.to, outcome.from, outcome.reason ?? '') }
-  if (outcome.kind === 'not-installed')
-    return { warn: true, text: copy.updNotInstalled(outcome.to, outcome.reason ?? '') }
-  return { warn: true, text: copy.updKeptNew(outcome.to) }
-}
-
-function updateAct(run: () => Promise<void>) {
-  setUi({ updateActing: true })
-  void run().finally(() => setUi({ updateActing: false }))
-}
-
-function updateButtons(update: UpdateState) {
-  const copy = copyOf(appCopy)
-  const buttons: HTMLElement[] = []
-  const busy = ui.updateActing || update.status === 'checking' || update.status === 'downloading'
-  if (update.status === 'ready' && update.install === 'restart')
-    buttons.push(
+  const connection = byId(id)
+  const seconds = retryAt === null ? 0 : Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
+  return stateView(
+    id,
+    h('span', { class: 'state-icon' }, icon('wifi_off')),
+    h(
+      'div',
+      { class: 'state-text', role: 'alert' },
+      h('h1', { 'data-offline': id }, copy.cantReach(connection?.name ?? '')),
+      h('p', {}, error),
+      kept && h('p', { 'data-kept': true }, copy.pageKept),
+    ),
+    connection &&
       h(
-        'button',
-        {
-          class: 'button small primary',
-          disabled: ui.updateActing,
-          'data-local-install': true,
-          onClick: () => updateAct(() => api.updateInstall()),
-        },
-        icon('refresh_cw'),
-        update.confirm ? copy.updConfirmInstall : copy.updRestart,
+        'p',
+        { class: 'meta' },
+        address(connection),
+        h('span', {}, copy.lastConnected(when(connection.lastConnectedAt))),
       ),
-    )
-  else if (update.status === 'error' && update.retry)
-    buttons.push(
-      h(
-        'button',
-        { class: 'button small primary', disabled: busy, onClick: () => updateAct(() => api.updateCheck()) },
-        copy.updRetry,
-      ),
-    )
-  else if (update.status === 'available' && update.install === 'restart' && update.mode === 'check')
-    buttons.push(
-      h(
-        'button',
-        {
-          class: 'button small primary',
-          disabled: busy,
-          'data-local-download': true,
-          onClick: () => updateAct(() => api.updateCheck()),
-        },
-        copy.updDownload,
-      ),
-    )
-  else if (update.release && update.install === 'download')
-    buttons.push(
-      h(
-        'button',
-        { class: 'button small primary', onClick: () => void api.openExternal(update.release?.url ?? '') },
-        copy.updGoDownload,
-      ),
-    )
-  buttons.push(
     h(
       'button',
       {
-        class: 'button small',
-        disabled: busy,
-        'data-local-check': true,
-        onClick: () => updateAct(() => api.updateCheck()),
+        type: 'button',
+        class: 'button primary large',
+        'data-key': 'retry',
+        'data-retry': true,
+        'aria-disabled': retrying ? 'true' : undefined,
+        onclick: () => {
+          if (!retrying) void api.retry()
+        },
       },
-      update.status === 'checking' ? icon('loader_circle', 'spin') : icon('refresh_cw'),
-      copy.updCheck,
+      icon(retrying ? 'loader_circle' : 'refresh_cw', retrying ? 'spin' : undefined),
+      retrying ? copy.retrying : copy.retry,
     ),
-  )
-  return buttons
-}
-
-function modeChoices(update: UpdateState) {
-  if (update.mode === null) return null
-  const copy = copyOf(appCopy)
-  const option = (mode: UpdateMode, label: string) =>
-    h(
-      'label',
-      { class: 'mode' },
-      h('input', {
-        type: 'radio',
-        name: 'local-update-mode',
-        value: mode,
-        checked: update.mode === mode,
-        'data-local-mode': mode,
-        onChange: () => void api.updateMode(mode),
-      }),
-      label,
-    )
-  return h(
-    'fieldset',
-    { class: 'modes' },
-    h('legend', {}, copy.updModeTitle),
-    option('auto', copy.updModeAuto),
-    option('download', copy.updModeDownload),
-    option('check', copy.updModeCheck),
-  )
-}
-
-function updatePanel() {
-  const update = state?.update
-  if (!update) return null
-  const copy = copyOf(appCopy)
-  const outcome = outcomeText(update)
-  const confirm = update.confirm
-  return h(
-    'section',
-    { class: 'panel', 'aria-label': copy.updTitle, 'data-local-updates': true },
-    h('div', { class: 'panel-head' }, icon('laptop'), copy.updTitle),
-    h(
-      'div',
-      { class: 'panel-body padded update' },
-      outcome
-        ? h(
-            'div',
-            { class: `alert ${outcome.warn ? 'warning' : 'info'}`, 'data-local-outcome': update.outcome?.kind ?? '' },
-            icon(outcome.warn ? 'triangle_alert' : 'info'),
-            outcome.text,
-          )
-        : null,
-      confirm
-        ? h(
-            'div',
-            { class: 'alert warning', 'data-local-confirm': true },
-            icon('triangle_alert'),
-            h('div', { class: 'lines' }, ...confirmTexts(update).map((line) => h('p', {}, line))),
-          )
-        : null,
-      h('p', { class: 'update-version' }, copy.updVersion(update.current)),
-      h('p', { class: 'update-status', 'data-local-status': update.status }, updateStatus(update)),
-      modeChoices(update),
-      h('div', { class: 'update-actions' }, ...updateButtons(update)),
-    ),
-  )
-}
-
-function confirmTexts(update: UpdateState) {
-  const confirm = update.confirm
-  if (!confirm) return []
-  const copy = copyOf(appCopy)
-  const reason = {
-    irreversible: copy.updWhyIrreversible,
-    manual: copy.updWhyManual,
-    permission: copy.updWhyPermission,
-    folder: copy.updWhyFolder,
-  }
-  return [
-    ...confirm.reasons.map((item) => reason[item]),
-    ...confirm.notes,
-    confirm.backups ? copy.updBackups(confirm.backups) : null,
-    confirm.recovery ? copy.updRecovery(confirm.recovery) : null,
-  ].filter((line): line is string => Boolean(line))
-}
-
-function others(currentId: string) {
-  const rest = (state?.connections ?? []).filter((connection) => connection.id !== currentId)
-  if (!rest.length) return null
-  return h(
-    'section',
-    { class: 'panel others', 'aria-label': copyOf(appCopy).otherConsoles },
-    h('div', { class: 'panel-head' }, copyOf(appCopy).switchConsole),
-    h('div', { class: 'panel-body' }, h('ul', { class: 'rows' }, ...rest.map((item) => rowFor(item, true)))),
-  )
-}
-
-function centered(...children: Child[]) {
-  return h('main', { class: 'content center' }, h('div', { class: 'state' }, ...children))
-}
-
-function openView(id: string) {
-  const connection = byId(id)
-  return centered(
-    h('span', { class: 'state-icon' }, icon('loader_circle', 'spin')),
-    h('h1', {}, copyOf(appCopy).connecting(connection?.name ?? '')),
-    h('p', { class: 'mono' }, connection?.origin ?? ''),
-  )
-}
-
-function offlineView(id: string, error: string, retryAt: number | null) {
-  const connection = byId(id)
-  const seconds = retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : null
-  return centered(
-    h('span', { class: 'state-icon destructive' }, icon('wifi_off')),
-    h('h1', { 'data-offline': id }, copyOf(appCopy).cantReach(connection?.name ?? '')),
-    h('p', { class: 'mono' }, connection?.origin ?? ''),
-    h('p', { class: 'reason' }, error),
-    h('p', {}, copyOf(appCopy).lastConnected(when(connection?.lastConnectedAt ?? null))),
-    seconds !== null
-      ? h('p', { 'data-retry-in': true }, seconds ? copyOf(appCopy).retryIn(seconds) : copyOf(appCopy).retrying)
-      : null,
-    h(
-      'div',
-      { class: 'state-buttons' },
-      h(
-        'button',
-        { class: 'button primary', onClick: () => void api.retry() },
-        icon('refresh_cw'),
-        copyOf(appCopy).retry,
-      ),
-      h('button', { class: 'button', onClick: () => void api.showList() }, copyOf(appCopy).connections),
-    ),
-    others(id),
+    h('p', { class: 'meta countdown', 'data-retry-in': true }, seconds > 0 && copy.retryIn(seconds)),
   )
 }
 
 function revokedView(id: string) {
+  const copy = copyOf(appCopy)
   const connection = byId(id)
-  return centered(
-    h('span', { class: 'state-icon destructive' }, icon('lock_keyhole')),
-    h('h1', { 'data-revoked': id }, copyOf(appCopy).revokedTitle(connection?.name ?? '')),
-    h('p', { class: 'mono' }, connection?.origin ?? ''),
-    h('p', {}, copyOf(appCopy).revokedBody),
+  return stateView(
+    id,
+    h('span', { class: 'state-icon' }, icon('lock_keyhole')),
     h(
       'div',
-      { class: 'state-buttons' },
-      h(
-        'button',
-        {
-          class: 'button primary',
-          onClick: () => {
-            addressInput.value = connection?.origin ?? ''
-            codeInput.value = ''
-            ui.tab = 'code'
-            ui.addError = null
-            void api.showList().then(() => codeInput.focus())
-          },
-        },
-        icon('key_round'),
-        copyOf(appCopy).repair,
-      ),
-      h('button', { class: 'button', onClick: () => void api.showList() }, copyOf(appCopy).connections),
+      { class: 'state-text', role: 'alert' },
+      h('h1', { 'data-revoked': id }, copy.revokedTitle(connection?.name ?? '')),
+      h('p', {}, copy.revokedBody),
     ),
-    others(id),
+    connection && h('p', { class: 'meta' }, address(connection)),
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'button primary large',
+        'data-key': 'repair',
+        'data-repair': true,
+        onclick: () => showAdd(connection?.origin),
+      },
+      icon('key_round'),
+      copy.repair,
+    ),
   )
 }
 
-let ticker: number | null = null
+function viewOf(view: ClientView) {
+  if (view.kind === 'open') return connectingView(view.id)
+  if (view.kind === 'offline') return offlineView(view)
+  if (view.kind === 'revoked') return revokedView(view.id)
+  return listView()
+}
 
 function render() {
   if (!state) return
-  setAmbientLanguage(state.language)
-  document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-CN'
-  addressInput.placeholder = copyOf(appCopy).addressPlaceholder
-  renameInput.setAttribute('aria-label', copyOf(appCopy).newName)
-  const view = state.view
-  const focused = document.activeElement
-  const body =
-    view.kind === 'open'
-      ? openView(view.id)
-      : view.kind === 'offline'
-        ? offlineView(view.id, view.error, view.retryAt)
-        : view.kind === 'revoked'
-          ? revokedView(view.id)
-          : listView()
-  root.replaceChildren(topbar(), body, footer())
+  const { view, language, development } = state
+  setAmbientLanguage(language)
+  document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'
+  const next = document.createDocumentFragment()
+  const list = view.kind === 'list'
+  next.append(...[topbar(list), viewOf(view), footer(), addDialog()].filter((part) => part !== null))
+  patchChildren(root, next)
+  const dialog = root.querySelector('dialog')
+  if (dialog && !dialog.open) dialog.showModal()
   root.setAttribute('aria-busy', 'false')
   root.dataset.view = view.kind
-  markEditing()
-  if (focused instanceof HTMLInputElement && focused.isConnected) focused.focus()
-  if (view.kind === 'offline' && ticker === null) ticker = window.setInterval(render, 1000)
-  if (view.kind !== 'offline' && ticker !== null) {
+  root.toggleAttribute(
+    'data-editing',
+    Boolean(development && (ui.dialog || ui.adding || ui.renamingId || ui.confirmId || ui.target || ui.code)),
+  )
+  const ticking = view.kind === 'offline' && view.retryAt !== null
+  if (ticking && ticker === null) ticker = window.setInterval(render, 1000)
+  if (!ticking && ticker !== null) {
     window.clearInterval(ticker)
     ticker = null
   }
 }
 
-function markEditing() {
-  if (!state?.development) return
-  root.toggleAttribute(
-    'data-editing',
-    Boolean(
-      ui.adding ||
-        ui.removing ||
-        ui.renamingId ||
-        ui.confirmDeleteId ||
-        linkInput.value ||
-        codeInput.value ||
-        addressInput.value,
-    ),
-  )
+function receive(next: ClientState) {
+  const before = state?.view
+  const moved = before?.kind !== next.view.kind
+  state = next
+  if (moved) Object.assign(ui, { renamingId: null, confirmId: null, rowError: null })
+  if (moved && next.view.kind === 'open') ui.dialog = null
+  render()
+  const { view } = next
+  const showUpdates = view.kind === 'list' && view.updates && !(before?.kind === 'list' && before.updates)
+  if (showUpdates) focusFirst('[data-local-check]')
+  else if (moved && !root.contains(document.activeElement))
+    focusFirst('[data-retry]', '[data-repair]', '.primary[data-open]', '[data-open]')
 }
 
-root.addEventListener('input', markEditing)
-
-api.onState((next) => {
-  state = next
-  render()
+window.addEventListener('online', () => {
+  if (state?.view.kind === 'offline') void api.retry()
 })
-void api.state().then((initial) => {
-  state = initial
-  render()
-})
+api.onState(receive)
+void api.state().then(receive)

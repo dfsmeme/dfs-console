@@ -1,4 +1,5 @@
 import { copyOf, STYLE_NAME_LIMIT } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Button } from '@dfs/ui/components/ui/button'
 import {
   Dialog,
@@ -18,7 +19,7 @@ import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { useCopy } from '@dfs/ui/lib/language'
 import { FileArchive, Folder } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { FileDropArea } from '@/components/file-drop-area'
 import { cancelImport, importFolder, importPackage, resolveImport } from '@/lib/api'
 import { useHostModal } from '@/lib/host'
@@ -207,9 +208,9 @@ function AsVersion({
   const copy = useCopy(importDialogCopy)
 
   const button = (
-    <Button loading={busy} disabled={disabled || reason !== null} onClick={onClick} data-import-as="version">
+    <BusyButton loading={busy} disabled={disabled || reason !== null} onClick={onClick} data-import-as="version">
       {copy.asNewVersion}
-    </Button>
+    </BusyButton>
   )
   if (!reason) return button
   return (
@@ -411,19 +412,19 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
         )}
         <DialogFooter>
           {done ? (
-            <Button onClick={() => openStyle(done.style)} data-open-imported>
+            <Button autoFocus onClick={() => openStyle(done.style)} data-open-imported>
               {copy.open}
             </Button>
           ) : handed ? (
-            <Button onClick={() => openDraft(handed.draft)} data-open-imported>
+            <Button autoFocus onClick={() => openDraft(handed.draft)} data-open-imported>
               {copy.open}
             </Button>
           ) : asking ? (
-            <>
-              <Button variant="ghost" disabled={sending} onClick={close}>
+            <Fragment key="ask">
+              <Button variant="ghost" autoFocus disabled={sending} onClick={close}>
                 {copy.cancel}
               </Button>
-              <Button
+              <BusyButton
                 variant="outline"
                 loading={asking.choice === 'new'}
                 disabled={sending}
@@ -431,22 +432,22 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 data-import-as="new"
               >
                 {copy.saveAsNew}
-              </Button>
+              </BusyButton>
               <AsVersion
                 reason={asking.existing.deleted ? copy.deleted : null}
                 busy={asking.choice === 'version'}
                 disabled={sending}
                 onClick={() => choose('version')}
               />
-            </>
+            </Fragment>
           ) : (
             <>
               <Button variant="ghost" disabled={sending} onClick={close}>
                 {copy.cancel}
               </Button>
-              <Button loading={sending} disabled={!ready || !name.trim()} onClick={send} data-confirm-import>
+              <BusyButton loading={sending} disabled={!ready || !name.trim()} onClick={send} data-confirm-import>
                 {copy.import}
-              </Button>
+              </BusyButton>
             </>
           )}
         </DialogFooter>

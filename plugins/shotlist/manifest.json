@@ -93,7 +93,7 @@
       },
       "order": 30,
       "skill": "shotlist-animatic",
-      "engines": ["hyperframes", "remotion"]
+      "engines": ["web", "hyperframes", "remotion"]
     }
   ],
   "skills": "skills"

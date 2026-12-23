@@ -11,6 +11,7 @@ export const HOST_CREATED_PATH = '/host/created'
 export const HOST_CARDS_PATH = '/host/cards'
 export const HOST_THREADS_PATH = '/host/threads'
 export const HOST_HAND_OFFS_PATH = '/host/hand-offs'
+export const HOST_GENERATE_PATH = '/host/generate'
 export const PLUGIN_CALLER_HEADER = 'x-dfs-caller-plugin'
 export const PROJECT_REMOVED_EVENT = 'project-removed'
 export const USED_ITEMS_CHANGED_EVENT = 'used-items-changed'
@@ -18,6 +19,10 @@ export const TURN_STOPPED_EVENT = 'turn-stopped'
 
 export function hostThreadPath(threadId: string) {
   return `${HOST_THREADS_PATH}/${encodeURIComponent(threadId)}`
+}
+
+export function hostGeneratedImagePath(threadId: string, hash: string) {
+  return `${hostThreadPath(threadId)}/generated-images/${hash}`
 }
 
 export function hostPluginPath(projectId: string | null, pluginId: string, path = '') {
@@ -100,6 +105,10 @@ export const HostThread = z.object({
 
 export type HostThread = z.infer<typeof HostThread>
 
+export const HostGeneratedImage = z.object({ generated: z.boolean() })
+
+export type HostGeneratedImage = z.infer<typeof HostGeneratedImage>
+
 export const HOST_TRANSFERS_PATH = '/host/transfers'
 
 export const HostTransfer = z.object({
@@ -117,3 +126,29 @@ export type HostTransfer = z.infer<typeof HostTransfer>
 export const HostTransferReply = z.object({ id: z.string(), stop: z.boolean() })
 
 export type HostTransferReply = z.infer<typeof HostTransferReply>
+
+export const HOST_GENERATE_PROMPT_LIMIT = 60_000
+export const HOST_GENERATE_TIMEOUT_MS = 240_000
+
+export const HostGenerate = z.object({
+  prompt: z.string().trim().min(1).max(HOST_GENERATE_PROMPT_LIMIT),
+  schema: z.record(z.string(), z.unknown()),
+  attended: z.boolean().default(false),
+})
+
+export type HostGenerate = z.infer<typeof HostGenerate>
+
+export const HostGenerated = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), value: z.unknown(), model: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.enum(['unavailable', 'unattended', 'busy', 'failed']),
+    error: z.string(),
+  }),
+])
+
+export type HostGenerated = z.infer<typeof HostGenerated>
+
+export const PluginDailyReply = z.object({ nextAt: z.number().int().nonnegative() })
+
+export type PluginDailyReply = z.infer<typeof PluginDailyReply>

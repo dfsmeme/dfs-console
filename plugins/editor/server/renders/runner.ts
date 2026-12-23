@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import path from 'node:path'
 import { copyOf, PROJECT_FILE, renderFileVersion } from '@dfs/contracts'
 import type { RenderFailureCode, RenderStage } from '../../shared/renders.ts'
@@ -7,6 +8,8 @@ import { renderManagerCopy } from '../copy/renders/manager.ts'
 import { renderRunnerCopy } from '../copy/renders/runner.ts'
 import { spawnWithChromeTemp } from '../hyperframes-process.ts'
 import { type Bundler, bundleProject, projectRemotion, type VideoConfig } from '../remotion-bundle.ts'
+import { serveOnLoopback } from '../remotion-loopback.ts'
+import { WebFilm } from '../web/film.ts'
 import {
   HF_PROGRESS_BAR,
   HYPERFRAMES_ENV,
@@ -58,6 +61,7 @@ class Failure extends Error {
 }
 
 const PROGRESS_INTERVAL_MS = 250
+const WEB_PAGES = 4
 const job = JSON.parse(readFileSync(process.argv[2] as string, 'utf8')) as RunnerJob
 let progress = emptyProgress()
 let writtenAt = 0
@@ -94,6 +98,7 @@ async function renderRemotion(job: RunnerJob & { engine: 'remotion' }) {
     version: (load('@remotion/renderer/package.json') as { version?: string }).version ?? '?',
   }))
   if (!modules) throw new Failure('dependencies', copyOf(renderRunnerCopy).notInstalled)
+  serveOnLoopback()
   const { renderer, bundler, version } = modules
   log(copyOf(renderRunnerCopy).remotionVersion(version))
   log(copyOf(renderRunnerCopy).bundling)
@@ -162,6 +167,43 @@ function forward(chunk: string, rest: string, onLine: (line: string) => void) {
   const tail = parts.pop() ?? ''
   for (const line of parts) onLine(line)
   return tail
+}
+
+async function renderWeb(job: RunnerJob & { engine: 'web' }) {
+  const { fps, shortSide, encoding } = job.web
+  const pages = Math.min(WEB_PAGES, Math.max(1, Math.floor(availableParallelism() / 4)))
+  const film = await WebFilm.open({
+    engineDir: job.engineDir,
+    tempDir: path.join(job.workDir, 'tmp'),
+    fps,
+    shortSide,
+    pages,
+    group: false,
+  }).catch((error) => {
+    throw new Failure('composition', messageOf(error))
+  })
+  try {
+    const { video, frames, size } = film
+    log(
+      copyOf(renderRunnerCopy).compositionInfo(
+        job.composition,
+        video.width,
+        video.height,
+        video.fps,
+        frames,
+        size.width,
+        size.height,
+      ),
+    )
+    const sound = await film.mix(path.join(job.workDir, 'sound.wav'))
+    update({ stage: 'video', frames: 0, total: frames })
+    const onFrame = (done: number) => update({ stage: 'video', frames: done, total: frames })
+    await film.record({ output: job.engineOutput, encoding, sound, onFrame })
+  } catch (error) {
+    throw error instanceof Failure ? error : new Failure('engine', messageOf(error))
+  } finally {
+    await film.close()
+  }
 }
 
 async function renderHyperframes(job: RunnerJob & { engine: 'hyperframes' }) {
@@ -296,6 +338,7 @@ async function main() {
   for (const note of job.notes) log(note)
   update({ stage: 'prepare' })
   if (job.engine === 'remotion') await renderRemotion(job)
+  else if (job.engine === 'web') await renderWeb(job)
   else await renderHyperframes(job)
   if (job.settings.loudness !== null) await normalizeLoudness(job.engineOutput, job.part, job.settings.loudness)
   placeOutput()

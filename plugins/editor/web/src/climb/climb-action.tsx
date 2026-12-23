@@ -22,6 +22,7 @@ export function climbAction(): HeaderAction {
   return {
     kind: 'button',
     id: 'climb',
+    place: 'menu',
     rank: 5,
     icon: <Mountain />,
     label: CLIMB_ACTION(),

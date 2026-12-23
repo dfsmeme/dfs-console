@@ -23,7 +23,7 @@ const fake = vi.hoisted(() => ({
     show: Mock
     open: Mock
     quit: Mock
-    updatesChanged: Mock
+    refresh: Mock
   }[],
   syncs: [] as {
     running: boolean
@@ -80,7 +80,7 @@ vi.mock('../client/shell.ts', () => ({
     show = vi.fn()
     open = vi.fn(async () => {})
     quit = vi.fn()
-    updatesChanged = vi.fn()
+    refresh = vi.fn()
     constructor(options: Record<string, unknown>) {
       this.options = options
       fake.clients.push(this as never)

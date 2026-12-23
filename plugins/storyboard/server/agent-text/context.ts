@@ -14,6 +14,7 @@ export const contextText = bilingual({
     k67: '、',
     k66: '（空）',
     k65: '还没有',
+    make: (make: unknown) => `，补画方式 ${make}`,
     k64: (doubt: unknown) => `，存疑：${doubt}`,
     k63: (id: unknown, v1: unknown, ref: unknown, segment: unknown, doubt: unknown) =>
       `${id}${v1}（${ref}${segment}${doubt}）`,
@@ -78,6 +79,7 @@ export const contextText = bilingual({
     k67: ', ',
     k66: '(empty)',
     k65: 'not yet',
+    make: (make: unknown) => `, make: ${make}`,
     k64: (doubt: unknown) => `, doubt: ${doubt}`,
     k63: (id: unknown, v1: unknown, ref: unknown, segment: unknown, doubt: unknown) =>
       `${id}${v1} (${ref}${segment}${doubt})`,

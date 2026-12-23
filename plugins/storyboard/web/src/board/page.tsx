@@ -13,11 +13,12 @@ import { EmptyContent } from '@dfs/ui/components/ui/empty'
 import { useAssistantContext } from '@dfs/ui/lib/assistant-context'
 import { compose } from '@dfs/ui/lib/compose'
 import { isEditableField } from '@dfs/ui/lib/context-menu'
-import { embedded, onViewParams, useCitation } from '@dfs/ui/lib/host'
+import { embedded, onViewParams, postViewParams, useCitation } from '@dfs/ui/lib/host'
 import { legacyKey, parseKept } from '@dfs/ui/lib/kept-comments'
 import { useCopy } from '@dfs/ui/lib/language'
 import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
 import { saveNotes, useLegacyNotes, useReviewMarks } from '@dfs/ui/lib/review'
+import { focusRow } from '@dfs/ui/lib/row-keys'
 import { scrollerOf } from '@dfs/ui/lib/scroller'
 import { useEscapeClear } from '@dfs/ui/lib/select-all'
 import { sideWidth, useSideShare } from '@dfs/ui/lib/side-share'
@@ -56,7 +57,8 @@ import { ClimbSide } from './climb-side'
 import { climbScope, climbText } from './climb-text'
 import { type Comment, commentPreview, commentWhere, reviewEntry } from './comments'
 import { designText } from './design'
-import { emptyPanels, findPanel, missingItems, panelTitle } from './format'
+import { FeedbackBar } from './feedback-bar'
+import { emptyPanels, findPanel, missingItems, panelCode, panelTitle } from './format'
 import { groupPanels } from './groups'
 import { BoardTitle, StoryTools } from './header'
 import { type ItemDialog, ItemDialogs } from './item-dialogs'
@@ -73,6 +75,8 @@ import { useStyles } from './style-fields'
 import { hasTakes, NO_TAKES, type TakeScope, takeCommentText } from './takes'
 import { useBoard } from './use-board'
 import { useClimbs } from './use-climbs'
+import { givenParams, paramsShown } from './view-params'
+import { VisualCards } from './visual-cards'
 
 const THROUGH_KEY = 'storyboardChangesThrough'
 
@@ -196,7 +200,9 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const timeline = useMemo(() => groupPanels(panels), [panels])
   const disabled = state.readOnlyReason !== null
   const styles = useStyles()
+  const [given, setGiven] = useState(() => givenParams(location.search))
   const [opened, setOpened] = useState<Opened | null>(openedAtStart)
+  const styleOpen = opened?.kind === 'board'
   const climbs = useClimbs()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [only, setOnly] = useState(false)
@@ -220,6 +226,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   useEffect(
     () =>
       onViewParams((params) => {
+        setGiven(params)
         setWanted(wantedOf(params))
         const climb = params[CLIMB_PARAM]
         if (params.section === 'style' && !wantedOf(params)) setOpened({ kind: 'board' })
@@ -227,6 +234,8 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
       }),
     [],
   )
+
+  useEffect(() => postViewParams(paramsShown(given, styleOpen)), [given, styleOpen])
 
   const openMissing = (panel: string) => {
     const row = document.getElementById(`panel-${panel}`)
@@ -280,11 +289,21 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const active = panels.find((p) => p.id === focused) ?? panels[0]
   const current = picked[0] ?? active
   const currentTime = current ? timeline.times.get(current.id) : null
+  const land = (id: string, block: ScrollLogicalPosition, cell?: string) => {
+    setFocused(id)
+    reveal(id, block)
+    focusRow(`panel-${id}`, cell)
+  }
   const locate = (id: string) => {
     setOpened(null)
     setOnly(false)
-    setFocused(id)
-    reveal(id, 'center')
+    land(id, 'center')
+  }
+  const step = (id: string, cell?: string) => {
+    land(id, 'nearest', cell)
+    if (opened?.kind !== 'panel') return
+    markRead([id])
+    setOpened({ kind: 'panel', id })
   }
   const goGroup = (number: number) => {
     const group = timeline.groups[number - 1]
@@ -295,6 +314,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     setOpened(null)
     setFocused(first.id)
     requestAnimationFrame(() => document.getElementById(`group-${number}`)?.scrollIntoView({ block: 'start' }))
+    focusRow(`panel-${first.id}`)
   }
   const canDrag = useCanDragRefs(CAN_REFER)
   const dragOf = canDrag
@@ -335,8 +355,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
     if (!id) return
     setOnly(false)
-    setFocused(id)
-    reveal(id, 'center')
+    land(id, 'center')
   }
 
   const cells = usePanelCells(state, write)
@@ -370,8 +389,9 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     )
   const pickedPanels = pickedCount ? picked : current ? [current] : []
   const pickedIds = pickedPanels.map((panel) => panel.id)
-  const referPicked = CAN_REFER && pickedIds.length > 0 ? () => void referInChat(panels, pickedIds) : null
-  useCitation(referPicked)
+  const citable = CAN_REFER && pickedIds.length > 0
+  const referPicked = citable ? () => void referInChat(panels, pickedIds) : null
+  useCitation(citable ? (cite) => void referInChat(panels, pickedIds, cite) : null)
   const listen = (scope: TakeScope) => setDialog({ kind: 'takes', scope })
   const select = (id: string, checked: boolean) =>
     setSelected((now) => {
@@ -501,7 +521,10 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   ]
 
   const saveStyle = (look: string) => setStyleDraft({ name: '', look })
-  const close = () => setOpened(null)
+  const close = () => {
+    setOpened(null)
+    if (active) focusRow(`panel-${active.id}`)
+  }
 
   const side = found ? (
     <PanelSide
@@ -615,8 +638,12 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
             where={(key) => `${panelTitle(panels, key.id)} · ${localized(CELL_LABELS[key.field])}`}
           />
           {absent ? <Notice tone="warning" title={copy.absent(absent)} onDismiss={() => setAbsent(null)} /> : null}
-          <div className="min-h-0 flex-1 overflow-y-auto" data-testid="panel-list">
+          <div
+            className={cn('min-h-0 flex-1 overflow-y-auto', panels.length === 0 && 'flex flex-col')}
+            data-testid="panel-list"
+          >
             <div className={cn('flex flex-col gap-2 pt-4 empty:hidden', BOARD_COLUMN)}>
+              <VisualCards panels={panels} onOpenPanel={openItem} />
               {state.readOnlyReason ? <Notice tone="warning" title={copy.readOnly(state.readOnlyReason)} /> : null}
               {panels.length && state.unplaced.length ? (
                 <Notice tone="warning" title={copy.unplaced(state.unplaced.length)} testId="unplaced-notice">
@@ -706,7 +733,6 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
                 <PanelList
                   panels={shown}
                   timeline={timeline}
-                  total={panels.length}
                   read={read}
                   onGroup={goGroup}
                   onGroupMissing={(members) =>
@@ -720,6 +746,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
                   cells={cells}
                   onPick={pick}
                   onFocus={focus}
+                  onStep={step}
                   onMenu={(id, element, keyboard) => panelMenu.openAt(id, element, keyboard ? 'keyboard' : 'mouse')}
                   onDialog={setDialog}
                   onSelect={select}
@@ -731,6 +758,13 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
               </div>
             )}
           </div>
+          {current && currentTime ? (
+            <FeedbackBar
+              picked={picked.map((panel) => panel.id)}
+              current={{ id: current.id, code: panelCode(currentTime.at) }}
+              onKeep={keepComment}
+            />
+          ) : null}
           {current && currentTime ? (
             <PickedBar
               current={current}

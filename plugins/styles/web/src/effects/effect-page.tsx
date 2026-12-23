@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
@@ -180,9 +181,9 @@ function DeleteEffectDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button variant="destructive" loading={busy} onClick={confirm} data-confirm-delete>
+          <BusyButton variant="destructive" loading={busy} onClick={confirm} data-confirm-delete>
             {copy.remove}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -463,7 +464,7 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
         status={revising ? <CuratingBadge broken={revising.thread !== null && isCurationBroken(thread)} /> : null}
       >
         {effect.deleted ? null : (
-          <Button
+          <BusyButton
             size="sm"
             loading={busy === 'save'}
             disabled={!dirty || busy !== null || nameProblem !== null || lockReason !== null}
@@ -471,7 +472,7 @@ function SavedEffect({ view, effect, onChanged }: { view: EffectView; effect: Ef
             data-save
           >
             {copy.save}
-          </Button>
+          </BusyButton>
         )}
         <Menu>
           <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={copy.more} className="-me-1.5" />}>

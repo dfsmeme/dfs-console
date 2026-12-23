@@ -21,7 +21,6 @@ import type { SettingsSnapshot } from '../../../../shared/api'
 import { CONSOLE_SETTINGS } from '../../../../shared/api'
 import { generalSettingsCopy } from '../../copy/components/settings/general-settings'
 import { useCopy } from '../../lib/language'
-import { ProvidersOverviewRow } from './provider-updates'
 import { SettingFieldRow } from './setting-field'
 import { SettingResetButton, SettingsRow, SettingsSection } from './settings-layout'
 
@@ -37,6 +36,7 @@ function ThemeRow() {
     <SettingsRow
       data-setting="theme"
       title={copy.theme}
+      inline
       resetAction={
         stored !== null && stored !== DEFAULT_THEME ? (
           <SettingResetButton label={copy.theme} onClick={() => save(null)} />
@@ -60,7 +60,7 @@ function ThemeRow() {
         ) : null
       }
       control={
-        <div className="w-full @min-[32rem]/settings-row:w-40">
+        <div className="w-36 @min-[32rem]/settings-row:w-40">
           <Select
             value={current}
             onValueChange={(value) => {
@@ -181,11 +181,12 @@ export function GeneralSettingsPanel({ snapshot }: { snapshot: SettingsSnapshot 
           {machineName ? <SettingFieldRow setting={machineName} /> : null}
         </SettingsSection>
       ) : null}
-      <SettingsSection title={copy.agents}>
-        {autoTitles ? <SettingFieldRow setting={autoTitles} /> : null}
-        {predictions ? <SettingFieldRow setting={predictions} /> : null}
-        <ProvidersOverviewRow />
-      </SettingsSection>
+      {autoTitles || predictions ? (
+        <SettingsSection title={copy.chats}>
+          {autoTitles ? <SettingFieldRow setting={autoTitles} /> : null}
+          {predictions ? <SettingFieldRow setting={predictions} /> : null}
+        </SettingsSection>
+      ) : null}
     </>
   )
 }

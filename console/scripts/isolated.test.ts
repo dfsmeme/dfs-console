@@ -106,10 +106,8 @@ describe.runIf(process.platform === 'linux')('Linux 联调实例', () => {
     try {
       const projects = new Projects(db, { isolatedRoot: root })
       const creator = new ProjectCreator({
-        db,
         projects,
         newProjectsDir: () => root,
-        run: async () => expect.fail('不得在外部工程执行脚手架'),
       })
       symlinkSync(outside, join(local, '.dfs'))
       expect(() => projects.add(local)).toThrow(ProjectError)
@@ -126,7 +124,7 @@ describe.runIf(process.platform === 'linux')('Linux 联调实例', () => {
       await expect(creator.retry('002_retry')).rejects.toMatchObject({ status: 400 })
       renameSync(root, join(scratch.dir, 'saved'))
       symlinkSync(outside, root)
-      await expect(creator.create({ slug: 'new', engine: 'hyperframes' })).rejects.toThrow(ProjectError)
+      await expect(creator.create({ slug: 'new' })).rejects.toThrow(ProjectError)
       expect(existsSync(join(outside, 'new'))).toBe(false)
     } finally {
       db.close()

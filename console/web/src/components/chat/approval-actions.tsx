@@ -1,4 +1,4 @@
-import { Button } from '@dfs/ui/components/ui/button'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Check, X } from 'lucide-react'
 import { memo } from 'react'
 import type { ApprovalDecision } from '../../../../shared/api'
@@ -26,14 +26,14 @@ export const ApprovalActions = memo(function ApprovalActions({
   }
   return (
     <div className="chat-approval-actions flex min-w-0 max-w-full flex-wrap items-center gap-2" data-approval-actions>
-      <Button loading={isResponding} disabled={blocked} onClick={() => respond('accept')}>
+      <BusyButton loading={isResponding} disabled={disabled} onClick={() => respond('accept')}>
         <Check className="@max-[18rem]/messages:hidden" />
         {copy.approve}
-      </Button>
-      <Button variant="outline" disabled={blocked} onClick={() => respond('decline')}>
+      </BusyButton>
+      <BusyButton variant="outline" disabled={blocked} onClick={() => respond('decline')}>
         <X className="@max-[18rem]/messages:hidden" />
         {copy.decline}
-      </Button>
+      </BusyButton>
     </div>
   )
 })

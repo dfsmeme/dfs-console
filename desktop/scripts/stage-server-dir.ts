@@ -35,7 +35,7 @@ export function writeJson(file: string, value: unknown) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`)
 }
 
-function copyProject(from: string, to: string, keep: (path: string) => boolean) {
+function copyProject(from: string, to: string, keep: (path: string) => boolean = () => true) {
   cpSync(from, to, {
     recursive: true,
     filter: (source) => {
@@ -106,11 +106,7 @@ export async function stageServerDir(options: StageOptions) {
   const missing = missingServiceEntries(serverDir, edition)
   if (missing.length) throw new Error(`工作台缺少有效的入口文件 ${missing.join('、')}，请重新构建`)
   for (const name of ['contracts', 'ui', 'plugin-server', 'updater']) {
-    copyProject(
-      join(repoDir, 'packages', name),
-      join(serverDir, 'packages', name),
-      (file) => name !== 'plugin-server' || basename(file) !== 'engine-scaffold.ts',
-    )
+    copyProject(join(repoDir, 'packages', name), join(serverDir, 'packages', name))
   }
 
   for (const id of pluginIds) {

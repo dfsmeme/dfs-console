@@ -1,5 +1,5 @@
 import { isIP } from 'node:net'
-import { bothOf, copyOf, type LocalizedText } from '@dfs/contracts'
+import { bothOf, copyOf, LocalizedText, localized } from '@dfs/contracts'
 import { directAddressKind, SESSION_COOKIE } from '@dfs/contracts/desktop'
 import { pairingCopy } from '../copy/client/pairing.ts'
 
@@ -88,22 +88,51 @@ export async function checkOrigin(origin: string, lookup: Lookup): Promise<strin
   return copyOf(pairingCopy).plainHttp
 }
 
-const NETWORK_REASONS: [RegExp, () => string][] = [
-  [/ECONNREFUSED|ERR_CONNECTION_REFUSED/, () => copyOf(pairingCopy).refused],
-  [/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED/, () => copyOf(pairingCopy).noHost],
+const NETWORK_REASONS: [RegExp, LocalizedText][] = [
+  [/ECONNREFUSED|ERR_CONNECTION_REFUSED/, bothOf(pairingCopy, 'refused')],
+  [/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED/, bothOf(pairingCopy, 'noHost')],
   [
     /ETIMEDOUT|CONNECT_TIMEOUT|TimeoutError|AbortError|ERR_TIMED_OUT|ERR_CONNECTION_TIMED_OUT/,
-    () => copyOf(pairingCopy).timeout,
+    bothOf(pairingCopy, 'timeout'),
   ],
-  [/EHOSTUNREACH|ENETUNREACH|ERR_ADDRESS_UNREACHABLE|ERR_INTERNET_DISCONNECTED/, () => copyOf(pairingCopy).unreachable],
+  [/EHOSTUNREACH|ENETUNREACH|ERR_ADDRESS_UNREACHABLE|ERR_INTERNET_DISCONNECTED/, bothOf(pairingCopy, 'unreachable')],
   [
     /ECONNRESET|UND_ERR_SOCKET|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_CONNECTION_CLOSED/,
-    () => copyOf(pairingCopy).reset,
+    bothOf(pairingCopy, 'reset'),
   ],
-  [/CERT|SSL|TLS/, () => copyOf(pairingCopy).badCert],
+  [/CERT|SSL|TLS/, bothOf(pairingCopy, 'badCert')],
 ]
 
-export function describeNetworkError(error: unknown) {
+const inBoth = (write: (copy: (typeof pairingCopy)['zh']) => string): LocalizedText => ({
+  zh: write(pairingCopy.zh),
+  en: write(pairingCopy.en),
+})
+const cantConnect = (reason: string | null) => inBoth((copy) => copy.cantConnect(reason))
+const hostReplied = (status: string | number) => inBoth((copy) => copy.hostReplied(status))
+
+const SAVED_ERRORS: LocalizedText[] = [
+  ...NETWORK_REASONS.map(([, reason]) => reason),
+  cantConnect(null),
+  bothOf(pairingCopy, 'unreadable'),
+  bothOf(pairingCopy, 'revokedOrExpired'),
+]
+
+export function savedError(value: unknown): LocalizedText | null {
+  const parsed = LocalizedText.safeParse(value)
+  if (!parsed.success) return null
+  if (typeof parsed.data !== 'string') return parsed.data
+  const text = parsed.data
+  const known = SAVED_ERRORS.find((error) => typeof error === 'object' && (error.zh === text || error.en === text))
+  if (known) return known
+  for (const write of [cantConnect, hostReplied]) {
+    for (const prefix of Object.values(write(''))) {
+      if (text.startsWith(prefix)) return write(text.slice(prefix.length))
+    }
+  }
+  return text
+}
+
+export function describeNetworkError(error: unknown): LocalizedText {
   const cause = (error as { cause?: { code?: string; name?: string; message?: string } } | null)?.cause
   const text = [
     (error as Error | null)?.name,
@@ -114,8 +143,8 @@ export function describeNetworkError(error: unknown) {
   ]
     .filter(Boolean)
     .join(' ')
-  for (const [pattern, reason] of NETWORK_REASONS) if (pattern.test(text)) return reason()
-  return copyOf(pairingCopy).cantConnect(cause?.code ?? (error as Error | null)?.message ?? null)
+  for (const [pattern, reason] of NETWORK_REASONS) if (pattern.test(text)) return reason
+  return cantConnect(cause?.code ?? (error as Error | null)?.message ?? null)
 }
 
 export function sessionFromSetCookie(values: string[]) {
@@ -158,9 +187,9 @@ function request(http: Http, url: string, init: RequestInit & { session?: string
   })
 }
 
-async function readError(res: Response) {
+async function readError(res: Response): Promise<LocalizedText> {
   const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-  return typeof body?.error === 'string' ? body.error : copyOf(pairingCopy).hostReplied(res.status)
+  return typeof body?.error === 'string' && body.error.trim() ? body.error : hostReplied(res.status)
 }
 
 export type PairResult = Parsed<{ session: string; deviceId: string; hostName: string | null }>
@@ -174,15 +203,24 @@ export async function pairWith(http: Http, origin: string, code: string): Promis
       body: JSON.stringify({ token: normalizeCode(code) }),
     })
   } catch (error) {
-    return { ok: false, error: describeNetworkError(error) }
+    return { ok: false, error: localized(describeNetworkError(error)) }
   }
   if (res.status === 404) return { ok: false, error: copyOf(pairingCopy).notConsole }
   const body = (await res.json().catch(() => null)) as {
     ok?: boolean
+    reason?: string
     error?: string
     device?: { id?: string }
   } | null
-  if (!res.ok || !body?.ok) return { ok: false, error: body?.error ?? copyOf(pairingCopy).pairFailed(res.status) }
+  if (!res.ok || !body?.ok) {
+    const { codeUnknown: unknown, codeUsed: used, codeExpired: expired, pairFailed } = copyOf(pairingCopy)
+    const known = new Map([
+      ['unknown', unknown],
+      ['used', used],
+      ['expired', expired],
+    ])
+    return { ok: false, error: known.get(body?.reason ?? '') ?? body?.error ?? pairFailed(res.status) }
+  }
   const session = sessionFromSetCookie(res.headers.getSetCookie())
   const deviceId = body.device?.id
   if (!session || !deviceId) return { ok: false, error: copyOf(pairingCopy).noSession }
@@ -195,7 +233,7 @@ export interface HostInfo {
   version: string | null
 }
 
-export type Probe = ({ kind: 'ok' } & HostInfo) | { kind: 'revoked' } | { kind: 'offline'; error: string }
+export type Probe = ({ kind: 'ok' } & HostInfo) | { kind: 'revoked' } | { kind: 'offline'; error: LocalizedText }
 
 export async function probeSession(http: Http, origin: string, session: string): Promise<Probe> {
   let res: Response
@@ -221,7 +259,7 @@ export async function probeSession(http: Http, origin: string, session: string):
   }
 }
 
-export type RevokeResult = { kind: 'revoked' } | { kind: 'unreachable'; error: string }
+export type RevokeResult = { kind: 'revoked' } | { kind: 'unreachable'; error: LocalizedText }
 
 export async function revokeSelf(http: Http, origin: string, session: string, deviceId: string): Promise<RevokeResult> {
   let res: Response

@@ -15,7 +15,9 @@ function cardOf(viewport: HTMLElement, approvalId: string) {
   return viewport.querySelector<HTMLElement>(`[${APPROVAL_CARD_ATTR}="${CSS.escape(approvalId)}"]`)
 }
 
-export function useApprovalScroll(scroll: ChatScrollController, pendingApproval: string | null): ChatScrollController {
+export type TimelineScroll = ChatScrollController & { shift: (delta: number) => void }
+
+export function useApprovalScroll(scroll: ChatScrollController, pendingApproval: string | null): TimelineScroll {
   const { active, viewportRef, atBottomRef, onScroll, scrollToLatest } = scroll
   const revealed = useRef<string | null>(null)
   const following = useRef<string | null>(null)
@@ -84,8 +86,20 @@ export function useApprovalScroll(scroll: ChatScrollController, pendingApproval:
     }
   }, [viewportRef, active])
 
+  const shift = useCallback(
+    (delta: number) => {
+      const viewport = viewportRef.current
+      if (!viewport) return
+      viewport.scrollTop += delta
+      lastTop.current += delta
+      if (jumpTarget.current !== null) jumpTarget.current += delta
+    },
+    [viewportRef],
+  )
+
   return {
     ...scroll,
+    shift,
     showJump: scroll.showJump && !covered,
     onResize: () => {
       stick()
@@ -94,14 +108,15 @@ export function useApprovalScroll(scroll: ChatScrollController, pendingApproval:
     },
     onScroll: () => {
       const viewport = viewportRef.current
-      if (viewport) {
-        if (keepsFollowing(atBottomRef.current, lastTop.current, viewport, jumpTarget.current)) {
-          jumpTarget.current = null
-          atBottomRef.current = true
-          stick()
-        } else lastTop.current = viewport.scrollTop
-      }
+      const follows =
+        viewport !== null && keepsFollowing(atBottomRef.current, lastTop.current, viewport, jumpTarget.current)
+      if (follows) {
+        jumpTarget.current = null
+        atBottomRef.current = true
+        stick()
+      } else if (viewport) lastTop.current = viewport.scrollTop
       onScroll()
+      atBottomRef.current = follows
       measure()
     },
     scrollToLatest: () => {

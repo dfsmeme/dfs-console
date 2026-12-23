@@ -1,4 +1,4 @@
-import { copyOf, HostEvent, LANGUAGE_CHANGED_EVENT, setAmbientLanguage } from '@dfs/contracts'
+import { copyOf } from '@dfs/contracts'
 import { agentLanguageMiddleware } from '@dfs/plugin-server/agent-language'
 import { isRemoteRequest } from '@dfs/plugin-server/routing'
 import { type Context, Hono } from 'hono'
@@ -124,12 +124,6 @@ export function createApp(deps: AppDeps) {
     .basePath('/api')
     .use(agentLanguageMiddleware)
     .get('/health', (c) => c.json({ ok: true, name: 'editor' }))
-    .post('/host-events', async (c) => {
-      const event = HostEvent.safeParse(await c.req.json().catch(() => null))
-      if (!event.success) return c.json({ error: 'bad event' }, 400)
-      if (event.data.type === LANGUAGE_CHANGED_EVENT) setAmbientLanguage(event.data.language)
-      return c.json({ ok: true })
-    })
     .get('/project', (c) => c.json(deps.project()))
     .get('/hot/unreachable', (c) =>
       c.json({ paths: deps.unreachableModules?.() ?? [] }, 200, { 'Cache-Control': 'no-store' }),

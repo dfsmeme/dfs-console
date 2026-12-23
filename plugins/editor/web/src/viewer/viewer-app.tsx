@@ -11,7 +11,7 @@ import { ToneBadge } from '@/components/tone'
 import { fetchProject, serverEvent, useServerEvent } from '@/lib/api'
 import { viewOwner } from '@/lib/app-url'
 import { cannotOpenText, failureOf, UNREACHABLE_TEXT, UNREACHABLE_TITLE } from '@/lib/failure'
-import { onViewParams, openViewInHost, useHostVisible } from '@/lib/host'
+import { onViewParams, openViewInHost, useHostVisible, useWindowBarStyle } from '@/lib/host'
 import { loadRoot } from '@/remotion/load-root'
 import { notePublicChange } from '@/remotion/static-files'
 import type { PathOf } from '@/timeline/references'
@@ -290,6 +290,7 @@ export function ViewerView({
     [file],
   )
 
+  const barStyle = useWindowBarStyle()
   const missing = info.kind === 'missing'
   const Icon = KIND_ICONS[kind]
 
@@ -299,15 +300,19 @@ export function ViewerView({
       data-testid="viewer"
       {...menuTarget(VIEWER_MENU)}
     >
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-        <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h1 className="min-w-0 truncate font-heading font-medium text-sm" title={file} data-testid="viewer-title">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4" style={barStyle}>
+        {barStyle ? null : <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        <h1
+          className={barStyle ? 'sr-only' : 'min-w-0 truncate font-heading font-medium text-sm'}
+          title={file}
+          data-testid="viewer-title"
+        >
           {fileNameOf(file)}
         </h1>
         <ToneBadge tone="muted" className="shrink-0">
           {localized(VIEWER_KIND_LABELS[kind])}
         </ToneBadge>
-        <span className="ms-auto hidden min-w-0 truncate font-mono text-[11px] text-muted-foreground @lg/viewer:block">
+        <span className="ms-auto hidden min-w-0 truncate font-mono text-muted-foreground text-xs @lg/viewer:block">
           {file}
         </span>
       </header>
@@ -317,7 +322,7 @@ export function ViewerView({
             <CircleAlert />
             <AlertTitle className="text-sm">{FILE_GONE()}</AlertTitle>
             <AlertDescription className="text-foreground text-xs leading-relaxed">
-              <span className="break-all font-mono text-[11px]">{file}</span>
+              <span className="break-all font-mono text-xs">{file}</span>
               <span>{copy.maybeRenamed}</span>
             </AlertDescription>
           </Alert>

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { copyOf, EFFECT_ID_PATTERN, listSeparator, newEffectId } from '@dfs/contracts'
+import { copyOf, listSeparator, newEffectId } from '@dfs/contracts'
 import { openPluginDatabase } from '@dfs/plugin-server/database'
 import {
   EFFECT_DESCRIPTION_LIMIT,
@@ -293,7 +293,6 @@ export class EffectLibrary {
       unbuildable: state.unbuildable !== null,
       version: row.version,
       updatedAt: row.updated_at,
-      revising: this.#draftRow(row.id) !== null,
     }
   }
 
@@ -641,8 +640,4 @@ export class EffectLibrary {
     const used = this.#used()
     for (const hash of wanted) if (!used.has(hash)) this.blobs.drop(hash)
   }
-}
-
-export function isEffectId(id: string) {
-  return EFFECT_ID_PATTERN.test(id)
 }

@@ -12,13 +12,13 @@ import {
   outermostSequences,
   type PanelSpan,
   panelDetail,
-  panelIndexAt,
   panelJumpTarget,
   panelLabel,
   panelsOverlapping,
   panelsText,
   panelTitle,
   rulerRows,
+  segmentIndexAt,
   segmentPlayAfterSeek,
 } from './panels'
 import { rulerMenuModel } from './ruler-menu-model'
@@ -151,10 +151,10 @@ describe('Remotion 按镜头的标记认镜头', () => {
 
 describe('分镜的标尺', () => {
   it('当前帧在哪一条', () => {
-    expect(panelIndexAt(spans, 0)).toBe(0)
-    expect(panelIndexAt(spans, 299)).toBe(0)
-    expect(panelIndexAt(spans, 300)).toBe(1)
-    expect(panelIndexAt(spans, 900)).toBe(-1)
+    expect(segmentIndexAt(spans, 0)).toBe(0)
+    expect(segmentIndexAt(spans, 299)).toBe(0)
+    expect(segmentIndexAt(spans, 300)).toBe(1)
+    expect(segmentIndexAt(spans, 900)).toBe(-1)
   })
 
   it('片段在哪几条', () => {

@@ -1,4 +1,5 @@
 import { ErrorText } from '@dfs/ui/components/error-text'
+import { StatusMark } from '@dfs/ui/components/status-mark'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Card } from '@dfs/ui/components/ui/card'
@@ -66,9 +67,15 @@ function SectionDot({ section }: { section: SettingsSectionEntry }) {
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<Badge data-section-dot variant={badge.tone === 'warning' ? 'warning' : 'info'} className="shrink-0" />}
+        render={
+          badge.dot ? (
+            <span data-section-dot className="flex size-4 shrink-0 items-center justify-center" />
+          ) : (
+            <Badge data-section-dot variant={badge.tone === 'warning' ? 'warning' : 'info'} className="shrink-0" />
+          )
+        }
       >
-        {badge.label}
+        {badge.dot ? <StatusMark kind="waiting" label={badge.label} /> : badge.label}
       </TooltipTrigger>
       <TooltipPopup side="right">{badge.tip}</TooltipPopup>
     </Tooltip>
@@ -78,8 +85,7 @@ function SectionDot({ section }: { section: SettingsSectionEntry }) {
 const SECTION_ITEM_CLASS =
   'flex w-full min-w-0 items-center gap-2 text-left text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
 
-const COLUMN_ITEM_CLASS =
-  'h-8 rounded-lg px-2 text-sm hover:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium'
+const COLUMN_ITEM_CLASS = 'h-8 rounded-lg px-2 text-sm hover:bg-sidebar-accent aria-[current=page]:nav-current'
 
 const LIST_ITEM_CLASS = 'h-12 px-3 text-base hover:bg-accent sm:text-sm'
 
@@ -175,6 +181,8 @@ export function SettingsNav({ list }: { list?: boolean }) {
   const { snapshot, groups, state } = useSettingsSection()
   const { devices } = useDevices()
   const active = state.kind === 'missing' ? null : state.section?.id
+  const sections = groups.flatMap((group) => group.sections)
+  const tabStop = sections.some((section) => section.id === active) ? active : sections[0]?.id
   const failedAside = state.kind === 'failed' && state.source === 'settings'
 
   return (
@@ -193,6 +201,7 @@ export function SettingsNav({ list }: { list?: boolean }) {
                 aria-current={current ? 'page' : undefined}
                 title={section.title}
                 data-settings-section={section.id}
+                tabIndex={list || section.id === tabStop ? undefined : -1}
                 className={cn(SECTION_ITEM_CLASS, list ? LIST_ITEM_CLASS : COLUMN_ITEM_CLASS)}
               >
                 <SectionLeading section={section} dimmed={dimmed} />
@@ -227,7 +236,7 @@ export function SettingsNav({ list }: { list?: boolean }) {
 export function SettingsSidebar() {
   return (
     <ScrollArea className="min-h-0 flex-1" overscrollContain scrollFade data-settings-sidebar>
-      <div className="p-2">
+      <div className="px-2 pt-3 pb-2">
         <SettingsNav />
       </div>
     </ScrollArea>

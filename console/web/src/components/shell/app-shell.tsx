@@ -156,7 +156,7 @@ function ShellBody({ active, conversation, children, wide }: FrameProps & { wide
       <div className="contents" inert={covered}>
         <Sidebar active={active} conversation={conversation} />
       </div>
-      <div data-main inert={covered} className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
+      <div data-main inert={covered} className="relative min-h-0 min-w-0 flex-1 overflow-clip bg-background">
         {children}
       </div>
       {library.target ? (
@@ -226,13 +226,11 @@ export function MobileBar({
 export function ContentFrame({
   crumbs,
   actions,
-  tall = false,
   shown = true,
   children,
 }: {
   crumbs: Crumb[]
   actions?: readonly PageActionItem[]
-  tall?: boolean
   shown?: boolean
   children: ReactNode
 }) {
@@ -248,7 +246,7 @@ export function ContentFrame({
       )}
     >
       {wide ? (
-        <PathRow crumbs={crumbs} actions={actions} tall={tall} />
+        <PathRow crumbs={crumbs} actions={actions} />
       ) : (
         <MobileBar title={crumbs[0]?.label ?? ''} actions={actions} />
       )}

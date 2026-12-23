@@ -451,28 +451,56 @@ const HELD_NOTICES: Record<Exclude<HeldOutcome, 'wait'>, LocalizedText> = {
 }
 
 const NOTICE_MS = 8000
+const NOTICE_LINES = 3
 
-function useNotice() {
-  const [notice, setNotice] = useState<{ text: string } | null>(null)
-  useEffect(() => {
-    if (!notice) return
-    const timer = setTimeout(() => setNotice(null), NOTICE_MS)
-    return () => clearTimeout(timer)
-  }, [notice])
-  const show = useCallback((text: string) => setNotice({ text }), [])
-  return [notice?.text ?? null, show] as const
+interface NoticeLine {
+  text: string
+  tone: 'info' | 'warning'
 }
 
-function ComposerNotice({ text }: { text: string }) {
+interface Notice {
+  source: 'composer' | 'files' | 'waiting'
+  lines: readonly NoticeLine[]
+}
+
+function noticeAfter(current: Notice | null, source: Notice['source'], line: NoticeLine): Notice {
+  const kept = source === 'files' && current?.source === 'files' ? current.lines : []
+  return { source, lines: [...kept.filter(({ text }) => text !== line.text), line].slice(-NOTICE_LINES) }
+}
+
+function useNoticeExpiry(notice: Notice | null, waitForFiles: boolean, clear: () => void) {
+  useLayoutEffect(() => {
+    if (!notice) return
+    if (notice.source === 'waiting' && !waitForFiles) {
+      clear()
+      return
+    }
+    const timer = setTimeout(clear, NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice, waitForFiles, clear])
+}
+
+function ComposerNotice({ lines, mini }: { lines: readonly NoticeLine[]; mini: boolean }) {
   return (
-    <p
+    <div
       role="status"
       data-composer-notice
-      className="mx-auto mb-1.5 flex w-full max-w-(--chat-content-max-width) items-start gap-1.5 text-foreground/80 text-xs"
+      className={cn(
+        'mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-1 text-foreground/80 text-xs',
+        mini ? 'px-3.5 py-2' : 'mb-1.5',
+      )}
     >
-      <CornerDownRight aria-hidden className="mt-px size-3.5 shrink-0" />
-      <span className="min-w-0 wrap-anywhere">{text}</span>
-    </p>
+      {lines.map(({ text, tone }) => (
+        <p key={text} className="flex items-start gap-1.5">
+          {tone === 'warning' ? (
+            <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0 text-warning-foreground" />
+          ) : (
+            <Info aria-hidden className="mt-px size-3.5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="min-w-0 wrap-anywhere">{text}</span>
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -544,7 +572,6 @@ export function Composer({
   const cardsRef = useRef(cards)
   cardsRef.current = cards
   const [draft, setDraft] = useState<ApprovalDraft>(() => initialApprovalDraft(approvalId, !!text.trim()))
-  const [notice, showNotice] = useNotice()
   const textareaRef = useComposeTarget(composeTarget, setText, addCard)
   const textRef = useRef(text)
   textRef.current = text
@@ -574,8 +601,25 @@ export function Composer({
     },
     [textareaRef, setText],
   )
+  const { ref: formRef, compact } = useFooterWidth()
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const clearNotice = useCallback(() => setNotice(null), [])
+  const showNotice = useCallback(
+    (text: string, source: Notice['source'] = 'composer', tone: NoticeLine['tone'] = 'info') =>
+      setNotice((current) => noticeAfter(current, source, { text, tone })),
+    [],
+  )
+  const showFileNotice = useCallback(
+    (text: string, tone: NoticeLine['tone']) => {
+      if (!formRef.current?.checkVisibility({ visibilityProperty: true })) return false
+      showNotice(text, 'files', tone)
+      return true
+    },
+    [formRef, showNotice],
+  )
   const files = useFileReceiver({
     visible,
+    onNotice: showFileNotice,
     reviews,
     projectId,
     thread,
@@ -611,7 +655,6 @@ export function Composer({
     files.receive(splitTransfer(data))
   }
   const [sending, setSending] = useState(false)
-  const { ref: formRef, compact } = useFooterWidth()
   const status = providers?.find((provider) => provider.id === choice?.provider)
   const preferences = useProviderPreferences()
   const added = Object.values(preferences).some((pref) => pref.added)
@@ -638,6 +681,7 @@ export function Composer({
     canSubmit(mode, { ready, sending, hasText, hasCard: pendingCards.length > 0 || waitingFiles })
   const submittable = sendable && !waitingFiles
   const waitForFiles = sendable && waitingFiles
+  useNoticeExpiry(notice, waitForFiles, clearNotice)
   const size = compact ? 'xs' : 'sm'
 
   const sendingRef = useRef(false)
@@ -686,7 +730,7 @@ export function Composer({
 
   const submit = async () => {
     if (waitForFiles) {
-      showNotice(fileCopy.waitUpload)
+      showNotice(fileCopy.waitUpload, 'waiting', 'warning')
       return
     }
     if (!submittable) return
@@ -788,7 +832,7 @@ export function Composer({
       ) : modelProblem ? (
         <ComposerAlert icon={<TriangleAlert />}>{modelProblem}</ComposerAlert>
       ) : null}
-      {notice ? <ComposerNotice text={notice} /> : null}
+      {notice ? <ComposerNotice lines={notice.lines} mini={mini} /> : null}
       <ComposerFrame
         ref={formRef}
         value={value}
@@ -804,16 +848,12 @@ export function Composer({
           mini
             ? 'max-w-none shadow-lg/8 [--composer-min-rows:1] md:[--composer-min-rows:1] md:[--composer-max-rows:6]'
             : 'max-w-(--chat-content-max-width) shadow-sm [--composer-padding:0.625rem] [--composer-max-height:24dvh]',
-          compactInput ? '[--composer-min-rows:1]' : !mini && '[@media(min-height:760px)]:[--composer-min-rows:4]',
+          compactInput && '[--composer-min-rows:1]',
           mini && dropActive && 'ring-2 ring-primary/40',
         )}
       >
         <div
-          className={cn(
-            'min-h-0 overflow-y-auto overscroll-contain',
-            mini ? 'max-h-[24dvh]' : 'max-h-[30dvh]',
-            mini && !compactInput && 'hidden',
-          )}
+          className={cn('max-h-[30dvh] min-h-0 overflow-y-auto overscroll-contain', mini && !compactInput && 'hidden')}
         >
           {paused ? (
             <ModeBanner tone="muted">

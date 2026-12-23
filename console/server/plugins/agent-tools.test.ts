@@ -1,6 +1,6 @@
 import type { HostHandOff } from '@dfs/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ConsoleEvent } from '../../shared/api.ts'
+import { CODEX_IMAGE_TOOL, type ConsoleEvent } from '../../shared/api.ts'
 import { SESSION_COOKIE } from '../cookies.ts'
 import { addProject, echoPlugin, makeVideoRepo, startTestConsole, type TestConsole, until } from '../testing.ts'
 import {
@@ -518,6 +518,35 @@ describe('插件卡片', () => {
     })
     expect((await callHost('/host/threads/thr_none', { method: 'GET' })).status).toBe(404)
     expect((await callHost(`/host/threads/${thread(otherProject).id}`, { method: 'GET' })).status).toBe(403)
+  })
+
+  it('只认会话所在项目里 Codex 原生生图的结果', async () => {
+    const [native, elsewhere, grabbed] = ['a', 'b', 'c'].map((letter) => letter.repeat(64)) as [string, string, string]
+    const record = thread(projectId)
+    const add = (to: string, name: string, hash: string) =>
+      c.conversations.store.append(to, {
+        kind: 'item',
+        itemId: hash,
+        turnId: 'turn_1',
+        data: {
+          type: 'tool',
+          name,
+          input: native,
+          output: '',
+          status: 'completed',
+          images: [{ hash, mimeType: 'image/png', caption: null }],
+        },
+      })
+    add(thread(projectId).id, CODEX_IMAGE_TOOL, native)
+    add(thread(otherProject).id, CODEX_IMAGE_TOOL, elsewhere)
+    add(record.id, 'editor/grab_frames', grabbed)
+    const ask = (id: string, hash: string) =>
+      callHost(`/host/threads/${id}/generated-images/${hash}`, { method: 'GET' })
+    expect(await ask(record.id, native)).toEqual({ status: 200, body: { generated: true } })
+    for (const hash of [elsewhere, grabbed])
+      expect(await ask(record.id, hash)).toEqual({ status: 200, body: { generated: false } })
+    expect((await ask(thread(otherProject).id, elsewhere)).status).toBe(403)
+    expect((await ask(record.id, 'x')).status).toBe(404)
   })
 })
 

@@ -10,7 +10,7 @@ import { openEventSocket, shareWhileShown } from '@dfs/ui/lib/event-socket'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type {
   AssetDeleteResponse,
-  AssetDetail,
+  AssetDetailResponse,
   AssetEditResponse,
   AssetItem,
   AssetKind,
@@ -23,6 +23,7 @@ import type {
   DeletePlan,
   ImportJob,
   ProjectRefName,
+  ProjectRefs,
   ProjectUses,
   RemoteAssetsResponse,
   RemotePreviewStatus,
@@ -34,6 +35,7 @@ import type {
   UnusedCount,
 } from '../../../shared/api'
 import type { OfflineReply, OfflineRequest } from '../../../shared/offline'
+import { LibraryFeed } from './library-feed'
 import { getJson, sendJson } from './request'
 
 export async function offlineAction(body: OfflineRequest) {
@@ -45,10 +47,12 @@ export function fetchAssets(query: string, signal?: AbortSignal) {
   return getJson<AssetList>(`api/assets${query ? `?${query}` : ''}`, signal)
 }
 
-export function fetchAsset(id: string, signal?: AbortSignal) {
-  return getJson<{ asset: AssetDetail | null }>(`api/assets/${encodeURIComponent(id)}`, signal).then(
-    (body) => body.asset,
-  )
+export function fetchAssetDetail(id: string, signal?: AbortSignal) {
+  return getJson<AssetDetailResponse>(`api/assets/${encodeURIComponent(id)}`, signal)
+}
+
+export function fetchAsset(id: string) {
+  return fetchAssetDetail(id).then((body) => body.asset)
 }
 
 export function editAsset(id: string, patch: { name?: string; kind?: AssetKind }) {
@@ -100,10 +104,7 @@ export function fetchAssetUses(ids: readonly string[]) {
 }
 
 export function fetchProjectRefs(projectId: string, signal?: AbortSignal) {
-  return getJson<{ refs: { assetId: string; path: string }[] }>(
-    `api/refs?project=${encodeURIComponent(projectId)}`,
-    signal,
-  ).then((body) => body.refs)
+  return getJson<ProjectRefs>(`api/refs?project=${encodeURIComponent(projectId)}`, signal)
 }
 
 export type AssetPlaces = AssetPlacesResponse & { error: string | null; sameDisk: boolean | null }
@@ -189,6 +190,7 @@ export function smallThumbnailUrl(id: string) {
 type Listener = (event: ServerEvent) => void
 type EventOf<T extends ServerEventType> = Extract<ServerEvent, { type: T }>
 
+export const libraryFeed = new LibraryFeed()
 const listeners = new Set<Listener>()
 const latest = new Map<ServerEventType, ServerEvent>()
 
@@ -196,8 +198,10 @@ const serverEvents = shareWhileShown(() =>
   openEventSocket<ServerEvent>({
     path: appUrl('api/events'),
     healthPath: appUrl('api/health'),
+    onDrop: () => libraryFeed.lost(),
     onMessage: (event) => {
       latest.set(event.type, event)
+      libraryFeed.receive(event)
       for (const listener of listeners) listener(event)
     },
   }),

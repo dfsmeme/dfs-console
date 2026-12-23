@@ -12,6 +12,8 @@ export const appCopy = bilingual({
     edit: '修改',
     needVersion: '要给 id、version 和 expected',
     needThrough: '要给 through',
+    ownerOnly: '只有负责人能处理这个请求',
+    needDecision: 'action 只能是 approve、reject、cancel 或 dismiss',
     needIds: '要给 ids 或 all',
   },
   en: {
@@ -25,6 +27,8 @@ export const appCopy = bilingual({
     edit: 'Edit',
     needVersion: 'id, version and expected are required',
     needThrough: 'through is required',
+    ownerOnly: 'Only the user can decide this request',
+    needDecision: 'action must be approve, reject, cancel or dismiss',
     needIds: 'ids or all is required',
   },
 })

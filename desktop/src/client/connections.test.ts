@@ -47,19 +47,24 @@ describe('连接列表', () => {
     expect(await reloaded.session(added.id)).toBe('SECRET-1')
   })
 
-  it('同一个地址重新配对：换会话，保留名字和 ID', async () => {
-    const store = new ConnectionStore(storeFile(), cipher)
+  it('撤销后重新配对：之后连不上也记得已撤销，重配后换会话，保留名字和 ID', async () => {
+    const file = storeFile()
+    const store = new ConnectionStore(file, cipher)
     const first = await store.add({ name: 'A', origin: 'https://desk.x.ts.net', deviceId: 'd1', session: 's1' })
-    store.failed(first.id, '主机撤销了这台电脑的配对')
+    expect(first.revoked).toBe(false)
+    store.failed(first.id, '主机撤销了这台电脑的配对', true)
+    store.failed(first.id, '连接超时')
+    expect(new ConnectionStore(file, cipher).get(first.id)).toMatchObject({ lastError: '连接超时', revoked: true })
     const again = await store.add({ name: 'B', origin: 'https://desk.x.ts.net', deviceId: 'd2', session: 's2' })
-    expect(again).toMatchObject({ id: first.id, name: 'A', deviceId: 'd2', lastError: null })
+    expect(again).toMatchObject({ id: first.id, name: 'A', deviceId: 'd2', lastError: null, revoked: false })
     expect(await store.session(first.id)).toBe('s2')
     expect(store.list()).toHaveLength(1)
   })
 
   it('改名、记最近打开、连上和连不上、删', async () => {
     let now = 10
-    const store = new ConnectionStore(storeFile(), cipher, () => now)
+    const file = storeFile()
+    const store = new ConnectionStore(file, cipher, () => now)
     const a = await store.add({ name: 'A', origin: 'http://10.0.0.2:9010', deviceId: 'd1', session: 's1' })
     const b = await store.add({ name: 'B', origin: 'http://10.0.0.3:9010', deviceId: 'd2', session: 's2' })
     expect(store.lastOpenedId).toBe(a.id)
@@ -69,6 +74,11 @@ describe('连接列表', () => {
     expect(store.rename(a.id, '书房')?.name).toBe('书房')
     store.failed(a.id, '连接超时')
     expect(store.get(a.id)?.lastError).toBe('连接超时')
+    store.failed(a.id, '与主机的连接已中断')
+    expect(new ConnectionStore(file, cipher).get(a.id)?.lastError).toEqual({
+      zh: '与主机的连接已中断',
+      en: 'Connection to the host lost',
+    })
     now = 99
     store.connected(a.id)
     expect(store.get(a.id)).toMatchObject({ lastError: null, lastConnectedAt: 99 })

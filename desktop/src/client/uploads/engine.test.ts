@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UploadSession } from '@dfs/contracts'
+import { UPLOAD_FIRST_CHUNK } from '@dfs/contracts/uploads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type EngineHttp, UploadEngine, type UploadInput } from './engine.ts'
 import { QueueStore } from './store.ts'
@@ -25,7 +26,7 @@ interface FakeItem {
   sha256: string | null
 }
 
-function fakeServer(options: { known?: Set<string>; paused?: boolean } = {}) {
+function fakeServer(options: { known?: Set<string>; paused?: boolean; onPiece?: () => void } = {}) {
   const items = new Map<string, FakeItem>()
   const calls: string[] = []
   let next = 0
@@ -79,7 +80,7 @@ function fakeServer(options: { known?: Set<string>; paused?: boolean } = {}) {
         const { sha256 } = JSON.parse(String(init.body)) as { sha256: string }
         item.sha256 = sha256
         if (options.known?.has(sha256)) {
-          item.session = { ...item.session, state: 'done', duplicate: true }
+          item.session = { ...item.session, state: 'done', offset: item.session.size, duplicate: true }
         }
         return json({ session: item.session })
       }
@@ -94,7 +95,10 @@ function fakeServer(options: { known?: Set<string>; paused?: boolean } = {}) {
         const offset = Number((init.headers as Record<string, string>)['upload-offset'])
         if (offset !== item.session.offset) return json({ ok: false, reason: 'offset', session: item.session })
         const chunks: Buffer[] = []
-        for await (const chunk of init.body as ReadableStream<Uint8Array>) chunks.push(Buffer.from(chunk))
+        for await (const chunk of init.body as ReadableStream<Uint8Array>) {
+          chunks.push(Buffer.from(chunk))
+          options.onPiece?.()
+        }
         item.bytes = Buffer.concat([item.bytes, ...chunks])
         const done = item.bytes.length >= item.session.size
         item.session = { ...item.session, offset: item.bytes.length, state: done ? 'done' : 'uploading' }
@@ -303,12 +307,92 @@ describe('桌面上传队列', () => {
     }
   })
 
-  it('本机文件整个传上去，传完从队列里去掉、队列文件删掉', async () => {
+  it('登记迟回时释放下一批，不自动重复建批或接手迟到的回执', async () => {
     const dir = tempDir()
-    const file = join(dir, 'a.bin')
-    const data = Buffer.alloc(300_000, 7)
+    const file = join(dir, 'a.wav')
+    writeFileSync(file, 'abc')
+    const server = fakeServer()
+    const send = server.http.request
+    let late: (() => void) | undefined
+    server.http.request = async (path, init) => {
+      const response = await send(path, init)
+      if (late || !path.endsWith('/upload-batches')) return response
+      return new Promise((resolve) => {
+        late = () => resolve(response)
+      })
+    }
+    const { engine } = makeEngine(server, dir)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const first = expect(engine.add([input(file, 3)], target, [])).rejects.toThrow('没有进展')
+      const next = engine.add([input(file, 3)], target, [])
+      await until(() => !!late)
+      await vi.advanceTimersByTimeAsync(30_000)
+      await first
+      expect(await next).toMatchObject({ itemIds: ['item-2'] })
+      late?.()
+      await until(() => !engine.sending && !engine.pending)
+      expect(server.items.size).toBe(2)
+      expect(server.items.get('item-1')?.bytes.length).toBe(0)
+      expect(server.items.get('item-2')?.bytes.toString()).toBe('abc')
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it.each([0, 17])('分段已收，回执正文停住，先送下一件再按原编号补齐剩余 %i 字节', async (remaining) => {
+    const dir = tempDir()
+    const file = join(dir, 'a.mp3')
+    const data = Buffer.alloc(UPLOAD_FIRST_CHUNK + remaining, 7)
     writeFileSync(file, data)
     const server = fakeServer()
+    const send = server.http.request
+    const offsets: number[] = []
+    const stalled: AbortSignal[] = []
+    server.http.request = async (path, init) => {
+      const response = await send(path, init)
+      if (init?.method !== 'PATCH' || !path.endsWith('/item-1')) return response
+      offsets.push(Number(new Headers(init.headers).get('upload-offset')))
+      if (offsets.length > 1) return response
+      stalled.push(init.signal as AbortSignal)
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{'))
+            init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason))
+          },
+        }),
+      )
+    }
+    const { engine, store } = makeEngine(server, dir)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await engine.add([input(file, data.length), input(file, data.length)], target, [])
+      await until(() => stalled.length > 0)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(stalled[0]?.aborted).toBe(true)
+      await until(() => !engine.sending && engine.pending === 1)
+      expect(store.load('conn-1')).toMatchObject([{ itemId: 'item-1', state: 'queued' }])
+      expect(server.items.get('item-2')?.bytes.equals(data)).toBe(true)
+      await vi.advanceTimersByTimeAsync(1000)
+      await until(() => !engine.sending && !engine.pending)
+      expect(server.calls.filter((call) => call.endsWith('/item-1/precheck'))).toHaveLength(2)
+      expect(offsets).toEqual(remaining ? [0, UPLOAD_FIRST_CHUNK] : [0])
+      expect(server.items.get('item-1')?.bytes.equals(data)).toBe(true)
+      expect(store.load('conn-1')).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      engine.stop()
+    }
+  })
+
+  it('一段传超过 30 秒仍有进展，不重发，传完从队列里去掉、队列文件删掉', async () => {
+    const dir = tempDir()
+    const file = join(dir, 'a.bin')
+    const data = Buffer.alloc(1024 * 1024, 7)
+    writeFileSync(file, data)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const server = fakeServer({ onPiece: () => vi.advanceTimersByTime(10_000) })
     const { engine, store } = makeEngine(server, dir)
     const reply = await engine.add([input(file, data.length)], target, [])
     expect(reply).toMatchObject({ ok: true, batchId: 'batch-1', pageIndexes: [] })
@@ -316,6 +400,7 @@ describe('桌面上传队列', () => {
     const item = [...server.items.values()][0] as FakeItem
     expect(item.bytes.equals(data)).toBe(true)
     expect(item.sha256).toBe(createHash('sha256').update(data).digest('hex'))
+    expect(server.calls.filter((call) => call.startsWith('PATCH'))).toHaveLength(1)
     expect(store.load('conn-1')).toEqual([])
     engine.stop()
   })

@@ -14,14 +14,13 @@ import {
 } from '@/lib/model-picker'
 import { codexSignInLabel, useProviderPreferences } from '@/lib/providers'
 import { useMediaQuery } from '@/lib/router'
-import { saveSetting } from '@/lib/settings'
+import { editModelSettings } from '@/lib/settings'
 import {
   AGY_DEFAULT_MODEL,
   type ModelTraits,
   PROVIDER_IDS,
   type ProviderId,
   type ProviderStatus,
-  providerSettingKey,
 } from '../../../../shared/api'
 import { providerModelPickerCopy } from '../../copy/components/chat/provider-model-picker'
 import { useCopy } from '../../lib/language'
@@ -114,9 +113,8 @@ export function ProviderModelPicker({
   }
 
   const toggleFavorite = (target: PickerModel) => {
-    const favorites = preferences[target.provider].favorites
-    const next = favorites.includes(target.id) ? favorites.filter((id) => id !== target.id) : [...favorites, target.id]
-    void saveSetting(providerSettingKey(target.provider, 'favoriteModels'), next).catch(() => {})
+    const on = !preferences[target.provider].favorites.includes(target.id)
+    editModelSettings(target.provider, () => ({ type: 'favorite', ids: [target.id], on })).catch(() => {})
   }
 
   const choose = !lockedProvider && !states[provider].usable

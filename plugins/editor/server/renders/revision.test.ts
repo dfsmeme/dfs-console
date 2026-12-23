@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { gitBlobId, parseStatusPaths, readRevision, sameAsRecorded } from './revision.ts'
+import { gitBlobId, HYPERFRAMES_GENERATED, parseStatusPaths, readRevision, sameAsRecorded } from './revision.ts'
 
 let repo: string
 
@@ -118,6 +118,41 @@ describe('readRevision', () => {
     write('hf/.hyperframes/state.json', '{}')
     expect((await read()).fingerprint).toBe(clean.fingerprint)
     write('hf/assets/video/a.mp4', 'two, longer')
+    expect((await read()).fingerprint).not.toBe(clean.fingerprint)
+  })
+
+  it.each(['hf', '.'])('leaves out only what HyperFrames writes for itself (%s)', async (dir) => {
+    const at = (file: string) => path.posix.join(dir, file)
+    write(at('index.html'), '<div></div>')
+    write(at('.hyperframes/history-id'), 'one')
+    git('add', '.')
+    git('commit', '-qm', 'hf')
+    const root = path.join(repo, dir)
+    const read = () =>
+      readRevision(
+        repo,
+        root,
+        { dir: root, skip: ['node_modules', 'out', 'renders'] },
+        undefined,
+        HYPERFRAMES_GENERATED,
+      )
+    const clean = await read()
+    expect(clean.dirty).toBe(false)
+    write(at('.hyperframes/history-id'), 'two')
+    write(at('.hyperframes/video-state.json'), '{}')
+    write(at('.hyperframes/video-state.json.bak'), '{}')
+    write(at('.hyperframes/history-clock'), '1')
+    write(at('.hyperframes/render-outputs.json'), '{}')
+    write(at('.hyperframes/artifacts/snapshots/a.png'), 'x')
+    expect(await read()).toEqual(clean)
+    for (const file of ['studio-motion.json', 'render-variables.json', 'requests/a.json']) {
+      write(at(`.hyperframes/${file}`), '{}')
+      const moved = await read()
+      expect(moved.dirty).toBe(true)
+      expect(moved.fingerprint).not.toBe(clean.fingerprint)
+      unlinkSync(path.join(root, '.hyperframes', file))
+    }
+    write(at('index.html'), '<p></p>')
     expect((await read()).fingerprint).not.toBe(clean.fingerprint)
   })
 

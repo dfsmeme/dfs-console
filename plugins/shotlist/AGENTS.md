@@ -25,7 +25,7 @@ agent/model.md         给助手的镜头表数据模型（对话开头给）
 skills/<名字>/SKILL.md 给助手的 skill：『做设计』（shotlist-design）、『做样片』（shotlist-animatic）
 server/launch.ts       入口（`@dfs/plugin-server/launch`）：只清理的方式进 delete-only.ts，平时进 main.ts
 @dfs/plugin-server/config、project-files  数据目录、缓存目录、工作台地址、项目 ID、项目文件与视频工程
-server/main.ts         Node HTTP 服务：鉴权、去掉 --base 前缀；/api 交给 Hono，/mcp 给助手，页面读 dist/，开发模式交给 Vite
+server/main.ts         启动：开库，拼起服务，请求交给 `@dfs/plugin-server/front`；页面读 dist/，开发模式用包里的 dev-pages.ts
 server/db.ts           库 shotlist.db：整张表、镜头和动效的历史、撤销一轮的差别、看过的版本
 server/ops.ts          镜头和动效的操作：整组成功或整组不写、对版本、自动起 ID、动效的范围检查
 server/records.ts 和 @dfs/plugin-server/records  整张表拆成一条条记录（表、镜头、动效）：比差别、倒回去、合并几次差别
@@ -41,7 +41,7 @@ server/asset-uses.ts   所有项目里哪些镜头的画面直接写了哪些素
 server/items.ts        登记镜头：查找的条目、现在的名字、交接卡片
 shared/timeline.ts     镜头和分镜的起止，页面和给别的插件的接口共用
 shared/api.ts          server 和 web 共用的接口类型
-web/src/board/page.tsx 镜头表页：窗口工具（header.tsx）、四种看法和各自的滚动位置、节奏条（rhythm-bar.tsx、rhythm.ts）、底栏和对应分镜（shot-bar.tsx、panel-links.ts）、引用（refer.ts）、镜头带（shot-strip.tsx、strip-layout.ts）、要补全的几处（交给助手补全 hand-off.ts）、按顺序排开的镜头（shot-list.tsx：分镜的边界画成分隔行，跨条的镜头写明跨了哪几条，没盖住的接缝画成一行提示；动效从它的第一个镜头起写字、能直接改，后面的镜头写"接上"）、右边一栏（镜头 shot-side.tsx、动效 motion-side.tsx）、右键菜单 shot-menu.tsx、意见的描述和定位（comments.ts，清单由工作台管理）
+web/src/board/page.tsx 镜头表页：窗口工具（header.tsx）、四种看法和各自的滚动位置、行上的方向键和焦点（包里的 row-keys.ts）、节奏条（rhythm-bar.tsx、rhythm.ts）、底栏和对应分镜（shot-bar.tsx、panel-links.ts）、引用（refer.ts）、镜头带（shot-strip.tsx、strip-layout.ts）、要补全的几处（交给助手补全 hand-off.ts）、按顺序排开的镜头（shot-list.tsx：分镜的边界画成分隔行，跨条的镜头写明跨了哪几条，没盖住的接缝画成一行提示；动效从它的第一个镜头起写字、能直接改，后面的镜头写"接上"）、右边一栏（镜头 shot-side.tsx、动效 motion-side.tsx）、右键菜单 shot-menu.tsx、意见的描述和定位（comments.ts，清单由工作台管理）
 web/src/board/         关键帧（frame-view.tsx，小格子用截图）、点选和改字（stage.tsx、hit.ts）、未读（unread.tsx）、跳到分镜表和剪辑（open.ts）、读状态和写入（use-board.ts）
 ```
 

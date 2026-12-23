@@ -12,6 +12,7 @@ import {
   PLUGIN_TOKEN_HEADER,
   PluginManifest,
   StoragePrefix,
+  setAmbientLanguage,
 } from '@dfs/contracts'
 import { PLUGIN_DEV_ENV } from '@dfs/contracts/plugin-page'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(async () => {
   await host?.stopAll()
   host = undefined
+  setAmbientLanguage('zh')
   repo.remove()
 })
 
@@ -109,7 +111,7 @@ describe('waitForHealth', () => {
       intervalMs: 20,
       aborted: () => undefined,
     })
-    expect(result).toEqual({ ok: false, reason: '0 秒内未通过健康检查' })
+    expect(!result.ok && result.reason()).toBe('0 秒内未通过健康检查')
   })
 
   it('进程退出时提前结束', async () => {
@@ -119,9 +121,9 @@ describe('waitForHealth', () => {
       headers: {},
       timeoutMs: 5000,
       intervalMs: 20,
-      aborted: () => '退出码 1',
+      aborted: () => () => '退出码 1',
     })
-    expect(result).toEqual({ ok: false, reason: '退出码 1' })
+    expect(!result.ok && result.reason()).toBe('退出码 1')
   })
 })
 
@@ -269,6 +271,10 @@ describe('PluginHost', () => {
     const status = await plugins.ensureStarted(PROJECT_A, 'hang')
     expect(status?.state).toBe('failed')
     expect(status?.reason).toBe('插件启动失败：1 秒内未通过健康检查')
+    setAmbientLanguage('en')
+    expect(plugins.status(PROJECT_A, 'hang')?.reason).toBe(
+      "Plugin failed to start: Health check didn't pass within 1 seconds",
+    )
     expect(status?.logTail.some((line) => line.startsWith('进程被信号'))).toBe(true)
     await until(() => !runningWith(marker))
   })
@@ -294,8 +300,10 @@ describe('PluginHost', () => {
     expect(plugins.acquire(PROJECT_A, 'echo')?.token).not.toBe(before)
   })
 
-  it('中途退出：变成失败，能重启', async () => {
-    const plugins = makeHost([echoPlugin()])
+  it('中途退出：变成失败，原因以界面语言的插件名开头，能重启', async () => {
+    const plugin = echoPlugin()
+    const manifest = { ...plugin.manifest, name: { zh: '回声', en: 'Echo' } }
+    const plugins = makeHost([{ ...plugin, manifest }])
     await plugins.ensureStarted(PROJECT_A, 'echo')
     const target = plugins.acquire(PROJECT_A, 'echo')
     await fetch(`http://127.0.0.1:${target?.port}/projects/${PROJECT_A}/plugins/echo/exit`, {
@@ -307,10 +315,35 @@ describe('PluginHost', () => {
       return status?.state === 'failed' && status
     })
     expect(failed.reason).toBe('回声异常退出，原因见日志')
+    setAmbientLanguage('en')
+    expect(plugins.status(PROJECT_A, 'echo')?.reason).toBe('Echo exited with an error. See the log for the reason')
     expect(failed.logTail.some((line) => line.includes('回声插件'))).toBe(true)
     expect(plugins.acquire(PROJECT_A, 'echo')).toBeUndefined()
     const restarted = await plugins.restart(PROJECT_A, 'echo')
     expect(restarted?.state).toBe('running')
+  })
+
+  it('换界面语言后，失败的原因跟着换并重新发出，运行中的不发', async () => {
+    const crash = inlinePlugin('crash', 'process.exit(2)')
+    crash.manifest.name = { zh: '回声', en: 'Echo' }
+    const missing = inlinePlugin('missing', '0')
+    missing.manifest.command = ['dfs-no-such-command']
+    const plugins = makeHost([crash, missing, echoPlugin()])
+    await Promise.all(['crash', 'missing', 'echo'].map((id) => plugins.ensureStarted(PROJECT_A, id)))
+    const sent: Record<string, string | null> = {}
+    plugins.onChange((status) => {
+      sent[status.pluginId] = status.reason
+    })
+    setAmbientLanguage('en')
+    plugins.relabel()
+    const reasons = {
+      crash: 'While starting, Echo exited with an error. See the log for the reason',
+      missing: 'Command not found: dfs-no-such-command',
+    }
+    expect(sent).toEqual(reasons)
+    expect(plugins.status(PROJECT_A, 'crash')?.reason).toBe(reasons.crash)
+    setAmbientLanguage('zh')
+    expect(plugins.status(PROJECT_A, 'crash')?.reason).toBe('回声启动时异常退出，原因见日志')
   })
 
   it('重启运行中的插件', async () => {

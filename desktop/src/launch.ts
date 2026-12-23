@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { bothOf, comma, copyOf, type LocalizedText } from '@dfs/contracts'
-import { DESKTOP_ENV } from '@dfs/contracts/desktop'
+import { DESKTOP_ENV, type IdleReason, maintenanceBlockText } from '@dfs/contracts/desktop'
 import { withPath } from '@dfs/contracts/process'
 import { launchCopy } from './copy/launch.ts'
 
@@ -107,6 +107,8 @@ export function serverEnv(env: Env, path: string): Env {
   return { ...withPath(env, path), ELECTRON_RUN_AS_NODE: '1', [DESKTOP_ENV]: '1' }
 }
 
+const INSTALL_CLICK: readonly IdleReason[] = ['write', 'activity']
+
 export interface Busy {
   running: number
   waiting: number
@@ -125,5 +127,14 @@ export function quitWarning(busy: Busy, uploads = 0) {
     busy.running ? copyOf(launchCopy).quitBusy(busy.running) : null,
     uploads ? copyOf(launchCopy).quitUploads(uploads) : null,
   ].filter(Boolean)
+  return lines.length ? lines.join('\n') : null
+}
+
+export function updateWarning(busy: Busy, work: readonly IdleReason[]) {
+  const others = work.filter((reason) => !(reason === 'turn' && busy.running) && !INSTALL_CLICK.includes(reason))
+  const lines = [
+    ...(busy.running ? [copyOf(launchCopy).updateBusy(busy.running)] : []),
+    ...others.map((reason) => maintenanceBlockText(reason)),
+  ]
   return lines.length ? lines.join('\n') : null
 }

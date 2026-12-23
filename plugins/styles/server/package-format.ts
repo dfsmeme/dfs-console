@@ -1,4 +1,4 @@
-import { localized, STYLE_NAME_LIMIT, STYLE_SECTION_LIMIT, StyleId } from '@dfs/contracts'
+import { localized, STYLE_SECTION_LIMIT, StyleId } from '@dfs/contracts'
 import { z } from 'zod'
 import {
   CAPTION_LIMIT,
@@ -123,7 +123,7 @@ export const Manifest = z.object({
   format: z.literal(PACKAGE_FORMAT),
   formatVersion: z.union([z.literal(1), z.literal(PACKAGE_FORMAT_VERSION)]),
   id: StyleId,
-  name: z.string().trim().min(1).max(STYLE_NAME_LIMIT),
+  name: z.string(),
   brand: z.boolean(),
   cover: z.string().min(1).max(2048).nullable(),
   version: z.int().positive(),
@@ -172,6 +172,17 @@ export function usageMarkdown(name: string, sections: readonly UsageSection[]) {
     parts.push(`## ${section.name}`, `<!-- dfs-style-section: ${section.id} -->`, section.text.trim())
   }
   return `${parts.join('\n\n')}\n`
+}
+
+export function usageNames(markdown: string): Record<string, string> {
+  const names: Record<string, string> = {}
+  let heading = ''
+  for (const line of markdown.split(/\r?\n/)) {
+    const id = SECTION_MARK.exec(line.trim())?.[1]
+    if (id && heading) names[id] = heading
+    if (line.trim()) heading = /^##\s+(.+)$/.exec(line)?.[1]?.trim() ?? ''
+  }
+  return names
 }
 
 export function parseUsage(markdown: string): Record<string, string> {

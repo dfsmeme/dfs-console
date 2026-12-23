@@ -1,12 +1,12 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { findRenderBrowser } from '@dfs/plugin-server/render-browser'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseRenderSettings, resolutionChoices } from '../../shared/render-settings.ts'
 import { ENGINE_DEFAULTS } from '../../shared/renders.ts'
 import {
   declaredCliVersion,
-  findRenderBrowser,
   hyperframesCommand,
   hyperframesRoot,
   installedHyperframes,

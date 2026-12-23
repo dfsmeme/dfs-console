@@ -226,6 +226,10 @@ export class Service {
     return (this.#options.now ?? Date.now)()
   }
 
+  changed() {
+    this.#bump()
+  }
+
   #bump() {
     this.#stamp += 1
     this.#events.publish(this.#stamp)
@@ -273,6 +277,11 @@ export class Service {
 
   #refreshAssets() {
     this.#names = this.#names.then(() => this.refreshAssets()).catch(() => {})
+  }
+
+  async assetNames(ids: readonly string[]): Promise<Map<string, string>> {
+    const answer = await this.#options.library.briefs([...new Set(ids)])
+    return new Map(ids.map((id) => [id, answer.assets[id]?.name ?? this.#assetName(id)]))
   }
 
   async refreshAssets() {

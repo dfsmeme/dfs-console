@@ -1,24 +1,35 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import {
   copyOf,
   ENGINE_NAMES,
+  type Engine,
   type EngineProject,
   engineDirLabel,
   engineProjectSlug,
   HYPERFRAMES_ENTRY,
   listSeparator,
+  readWebVideo,
+  WEB_ENTRY,
+  webVideoFrames,
 } from '@dfs/contracts'
-import { findExecutable } from '@dfs/contracts/process'
+import {
+  compareVersions,
+  filmBrowser,
+  findOnPath,
+  findRenderBrowser,
+  homeOf,
+  listDir,
+} from '@dfs/plugin-server/render-browser'
 import { resolutionChoices, resolutionLabel } from '../../shared/render-settings.ts'
 import type { RenderComposition, RenderSettings, RenderTargetInfo, StartRenderRequest } from '../../shared/renders.ts'
 import { RENDER_OUT_DIR } from '../../shared/renders.ts'
 import { renderEngineCopy } from '../copy/renders/engine.ts'
 import { renderManagerCopy } from '../copy/renders/manager.ts'
+import { webCopy } from '../copy/web.ts'
 import { projectRemotion } from '../remotion-bundle.ts'
 import { describeRepo, detectPackageManager, type RepoLayout } from '../repo.ts'
-import { hyperframesArgs } from './engine-args.ts'
+import { hyperframesArgs, QUALITY_ENCODING } from './engine-args.ts'
 import type { EngineJob } from './job.ts'
 
 const PINNED = /(?<![\w@/.-])hyperframes@(\d+\.\d+\.\d+[\w.+-]*)/g
@@ -54,16 +65,6 @@ function readJson(file: string): Record<string, unknown> | null {
   }
 }
 
-function compareVersions(a: string, b: string) {
-  const parts = (value: string) => value.split(/[.+-]/).map((part) => Number.parseInt(part, 10) || 0)
-  const [left, right] = [parts(a), parts(b)]
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const diff = (left[index] ?? 0) - (right[index] ?? 0)
-    if (diff) return diff
-  }
-  return 0
-}
-
 export function declaredCliVersion(pkg: Record<string, unknown> | null): string | null {
   if (!pkg) return null
   for (const field of ['dependencies', 'devDependencies']) {
@@ -77,10 +78,6 @@ export function declaredCliVersion(pkg: Record<string, unknown> | null): string 
     for (const match of script.matchAll(PINNED)) if (match[1]) found.push(match[1])
   }
   return found.sort(compareVersions).at(-1) ?? null
-}
-
-export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env) {
-  return findExecutable(name, { env })
 }
 
 export function hyperframesCommand(engineDir: string, env: NodeJS.ProcessEnv = process.env): HyperframesCommand {
@@ -128,22 +125,10 @@ function packageBin(dir: string) {
   return typeof file === 'string' && existsSync(path.join(dir, file)) ? path.join(dir, file) : null
 }
 
-function homeOf(env: NodeJS.ProcessEnv) {
-  return env.HOME || env.USERPROFILE || homedir()
-}
-
 function npxCacheDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
   if (env.npm_config_cache) return path.join(env.npm_config_cache, '_npx')
   if (platform === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'npm-cache', '_npx')
   return path.join(homeOf(env), '.npm', '_npx')
-}
-
-function listDir(dir: string) {
-  try {
-    return readdirSync(dir)
-  } catch {
-    return []
-  }
 }
 
 function cachedHyperframes(version: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
@@ -267,64 +252,6 @@ export function remoteToolchain(
   }
 }
 
-const BROWSER_ENV = ['HYPERFRAMES_BROWSER_PATH', 'PRODUCER_HEADLESS_SHELL_PATH']
-
-function systemChromes(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
-  if (platform === 'darwin') return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
-  if (platform === 'win32')
-    return [
-      path.win32.join(
-        env.ProgramW6432 ?? env.PROGRAMFILES ?? 'C:\\Program Files',
-        'Google',
-        'Chrome',
-        'Application',
-        'chrome.exe',
-      ),
-      path.win32.join(
-        env['PROGRAMFILES(X86)'] ?? 'C:\\Program Files (x86)',
-        'Google',
-        'Chrome',
-        'Application',
-        'chrome.exe',
-      ),
-      ...(env.LOCALAPPDATA ? [path.win32.join(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')] : []),
-    ]
-  if (platform !== 'linux') return []
-  return ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
-}
-
-export function findRenderBrowser(
-  env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
-  pinned: string | null = null,
-): string | null {
-  for (const name of BROWSER_ENV) {
-    const value = env[name]
-    if (value && existsSync(value)) return value
-  }
-  const home = homeOf(env)
-  const shell = platform === 'win32' ? 'chrome-headless-shell.exe' : 'chrome-headless-shell'
-  const caches = [
-    path.join(
-      env.HYPERFRAMES_CACHE_DIR ? path.resolve(env.HYPERFRAMES_CACHE_DIR) : path.join(home, '.cache', 'hyperframes'),
-      'chrome',
-      'chrome-headless-shell',
-    ),
-    path.join(home, '.cache', 'puppeteer', 'chrome-headless-shell'),
-  ]
-  for (const cache of caches)
-    for (const version of listDir(cache)
-      .filter((name) => !pinned || name === pinned || name.endsWith(`-${pinned}`))
-      .sort(compareVersions)
-      .reverse())
-      for (const build of listDir(path.join(cache, version))) {
-        const file = path.join(cache, version, build, shell)
-        if (existsSync(file)) return file
-      }
-  for (const file of systemChromes(env, platform)) if (existsSync(file)) return file
-  return findOnPath('google-chrome', env) ?? findOnPath('chromium', env)
-}
-
 export function remotionReady(repoDir: string, project: EngineProject): RemotionReady {
   const described = describeRepo(repoDir, project.dir)
   if (!described.ok) return { ok: false, message: described.problem.message }
@@ -363,6 +290,30 @@ export function hyperframesRoot(engineDir: string): RenderComposition | null {
   return { id: HYPERFRAMES_ENTRY, width, height, fps, durationInFrames: Math.round(duration * fps) }
 }
 
+export function readFilm(engineDir: string) {
+  try {
+    return readWebVideo(readFileSync(path.join(engineDir, WEB_ENTRY), 'utf8'))
+  } catch {
+    return { ok: false as const, error: `${WEB_ENTRY} · ${copyOf(webCopy).noFile}` }
+  }
+}
+
+export function webRoot(engineDir: string): RenderComposition | null {
+  const read = readFilm(engineDir)
+  if (!read.ok) return null
+  const { width, height, fps } = read.video
+  return { id: WEB_ENTRY, width, height, fps, durationInFrames: webVideoFrames(read.video) }
+}
+
+function webTarget(repoDir: string, project: EngineProject, env: NodeJS.ProcessEnv) {
+  const copy = copyOf(renderEngineCopy)
+  const read = readFilm(path.join(repoDir, project.dir))
+  const browser = filmBrowser(env)
+  const ffmpeg = findOnPath('ffmpeg', env) && findOnPath('ffprobe', env)
+  const problem = !read.ok ? read.error : !browser ? copy.noBrowser : !ffmpeg ? copy.noFfmpeg : null
+  return { browser, problem }
+}
+
 export function resolveTarget(repoDir: string, project: EngineProject, env: NodeJS.ProcessEnv = process.env) {
   const outDir = path.posix.join(project.dir, RENDER_OUT_DIR)
   const copy = copyOf(renderEngineCopy)
@@ -377,6 +328,18 @@ export function resolveTarget(repoDir: string, project: EngineProject, env: Node
       problem: ready.ok ? null : ready.message,
     }
     return { info, remotion: ready }
+  }
+  if (project.engine === 'web') {
+    const web = webTarget(repoDir, project, env)
+    const info: RenderTargetInfo = {
+      ...project,
+      outDir,
+      canChangeFps: true,
+      runner: web.browser ? copy.browser(web.browser) : null,
+      network: null,
+      problem: web.problem,
+    }
+    return { info, web }
   }
   const command = hyperframesCommand(path.join(repoDir, project.dir), env)
   const info: RenderTargetInfo = {
@@ -399,15 +362,18 @@ function hyperframesPreset(engineDir: string, settings: RenderSettings): { prese
   const size = hyperframesRoot(engineDir)
   if (!size) return copyOf(renderManagerCopy).hfSizeFailed(HYPERFRAMES_ENTRY)
   if (Math.min(size.width, size.height) === settings.resolution) return { preset: null }
-  const choices = resolutionChoices('hyperframes', size)
-  const choice = choices.find((entry) => entry.value === settings.resolution)
-  if (choice) return { preset: choice.preset }
-  const offered = choices.map((entry) => resolutionLabel(entry.value))
+  const choice = resolutionChoices('hyperframes', size).find((entry) => entry.value === settings.resolution)
+  return choice ? { preset: choice.preset } : sizeUnsupported('hyperframes', size, settings.resolution)
+}
+
+function sizeUnsupported(engine: Engine, size: RenderComposition, resolution: number) {
   return copyOf(renderManagerCopy).sizeUnsupported(
     size.width,
     size.height,
-    resolutionLabel(settings.resolution),
-    offered.join(listSeparator()),
+    resolutionLabel(resolution),
+    resolutionChoices(engine, size)
+      .map((entry) => resolutionLabel(entry.value))
+      .join(listSeparator()),
   )
 }
 
@@ -436,6 +402,22 @@ export function prepareRender(
         engine: 'remotion',
         remotion: { entryFile, publicDir, webpackCacheDir },
       }),
+    }
+  }
+  if (target.web) {
+    if (target.web.problem) return target.web.problem
+    const { resolution, fps, quality } = settings
+    const size = webRoot(engineDir)
+    if (!size) return copyOf(renderManagerCopy).hfSizeFailed(WEB_ENTRY)
+    const native = Math.min(size.width, size.height) === resolution
+    if (resolution !== null && !native && !resolutionChoices('web', size).some(({ value }) => value === resolution))
+      return sizeUnsupported('web', size, resolution)
+    const encoding = QUALITY_ENCODING[quality ?? 'standard']
+    return {
+      composition: WEB_ENTRY,
+      settings,
+      remoteCommand: null,
+      runner: (): EngineJob => ({ engine: 'web', web: { fps, shortSide: native ? null : resolution, encoding } }),
     }
   }
   const remoteCommand =

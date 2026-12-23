@@ -1,7 +1,7 @@
 import { defaultStyleTier, localized } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import { Badge } from '@dfs/ui/components/ui/badge'
-import { Button } from '@dfs/ui/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@dfs/ui/components/ui/field'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
 import { useCopy } from '@dfs/ui/lib/language'
@@ -29,7 +29,7 @@ export function DraftButton({
   testId?: string
 }) {
   const button = (
-    <Button
+    <BusyButton
       size={size}
       variant="outline"
       disabled={reason !== null}
@@ -39,7 +39,7 @@ export function DraftButton({
     >
       <Sparkles />
       {label}
-    </Button>
+    </BusyButton>
   )
   if (!reason) return button
   return (
@@ -53,6 +53,7 @@ export function DraftButton({
 export function UsageTab({
   sections,
   draft,
+  kept,
   readOnly,
   stagesError,
   exampleCounts,
@@ -67,6 +68,7 @@ export function UsageTab({
 }: {
   sections: readonly SectionInfo[]
   draft: Draft
+  kept: Readonly<Record<string, string>>
   readOnly: boolean
   stagesError: string | null
   exampleCounts: Readonly<Record<string, number>>
@@ -84,7 +86,7 @@ export function UsageTab({
   const empty = isUsageEmpty(draft.sections)
   const staleOf = new Map(stale.map((item) => [item.section, item]))
   return (
-    <div className="flex min-w-0 max-w-[45rem] flex-col gap-5" data-usage>
+    <div className="flex min-w-0 flex-col gap-5" data-usage>
       {stagesError ? (
         <Alert variant="warning" data-stages-error>
           <TriangleAlert />
@@ -114,7 +116,7 @@ export function UsageTab({
       ) : null}
       {sections.map((section) => {
         const text = draft.sections[section.id] ?? ''
-        const problem = sectionProblem(text)
+        const problem = sectionProblem(text, kept[section.id])
         const count = exampleCounts[section.id] ?? 0
         const gone = staleOf.get(section.id)
         return (

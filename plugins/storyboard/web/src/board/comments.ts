@@ -37,7 +37,7 @@ function clipped(text: string) {
 export function contentText(panel: PanelView) {
   const voice = voiceOf(panel)
   const materials = panel.materials.map((material) => {
-    if (!material.ref) return say().k28(material.what)
+    if (!material.ref) return `${say().k28(material.what)}${material.make ? say().make(material.make) : ''}`
     const segment = material.segment ? ` ${segmentText(material.segment)}` : ''
     const doubt = material.doubt ? say().k27(material.doubt) : ''
     return `${materialName(material)}${segment}${doubt}`
@@ -58,6 +58,7 @@ export function commentWhere(
   language: Language = ambientLanguage(),
 ) {
   const copy = copyOf(handOffCopy, language)
+  if (!ids.length) return copy.whole
   const separator = listSeparator(language)
   const rows = ids.flatMap((id) => findPanel(panels, id) ?? [])
   return rows.length ? copy.rows(rows.map((row) => panelCode(row.at)).join(separator)) : ids.join(separator)
@@ -80,6 +81,7 @@ export function reviewEntry(comment: Omit<Comment, 'id'>, panels: readonly Panel
     const found = targetLines(panels, id)
     return found ? say().k3(found.head, found.now) : id
   })
+  if (!ids.length) detail.push(say().whole)
   if (comment.effect) detail.push(effectLine(comment.effect))
   return {
     key: reviewId(),
@@ -87,11 +89,11 @@ export function reviewEntry(comment: Omit<Comment, 'id'>, panels: readonly Panel
     targets: ids,
     text: comment.text,
     where: `${say().heading} · ${commentWhere(panels, ids)}`,
-    params: { panel: first },
+    params: first ? { panel: first } : {},
     group: 1,
     heading: say().heading,
-    order: findPanel(panels, first)?.at ?? 0,
-    cluster: `panel:${first}`,
+    order: first ? (findPanel(panels, first)?.at ?? 0) : -1,
+    cluster: first ? `panel:${first}` : 'board',
     instructions: {
       order: reviewOrder(),
       panels: commentsIntro(),

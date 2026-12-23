@@ -10,6 +10,7 @@ import type {
   WriteResponse,
 } from '../../../shared/api'
 import type { ClimbProposalsResponse, ClimbsResponse, ItemEdits } from '../../../shared/climb'
+import type { VisualAction, VisualsResponse } from '../../../shared/visuals'
 
 const post = postJson
 
@@ -24,6 +25,10 @@ export const postSeen = (ids: readonly string[] | null) =>
 export const postSent = (through: number) => post<{ ok: true }>('api/storyboard/sent', { through })
 export const postRefresh = () => post<{ ok: true }>('api/storyboard/refresh')
 export const postStyle = (name: string, look: string) => post<StyleResponse>('api/styles', { name, look })
+
+export const fetchVisuals = () => getJson<VisualsResponse>('api/visuals')
+export const postVisual = (id: string, action: VisualAction) =>
+  post<VisualsResponse>(`api/visuals/${encodeURIComponent(id)}`, { action })
 
 export const fetchVersions = (id: string, signal?: AbortSignal) =>
   getJson<VersionsResponse>(`api/versions/${encodeURIComponent(id)}`, signal)

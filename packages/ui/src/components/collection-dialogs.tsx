@@ -2,6 +2,7 @@ import { Folder } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { libraryShellCopy } from '../copy/components/library'
 import { useCopy } from '../lib/language'
+import { BusyButton } from './busy-button'
 import { ErrorText } from './error-text'
 import {
   AlertDialog,
@@ -56,6 +57,7 @@ function useSubmit(open: boolean, onDone: () => void) {
     if (open) setError(null)
   }, [open])
   const run = (submit: Submit) => {
+    if (busy) return
     setBusy(true)
     setError(null)
     submit()
@@ -118,9 +120,9 @@ export function CollectionNameDialog({
           </DialogPanel>
           <DialogFooter variant="bare">
             <DialogClose render={<Button variant="ghost" type="button" />}>{copy.cancel}</DialogClose>
-            <Button type="submit" loading={busy} disabled={!name.trim()}>
+            <BusyButton type="submit" loading={busy} disabled={!name.trim()}>
               {initial === null ? copy.create : copy.save}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogPopup>
@@ -214,9 +216,9 @@ export function CollectionsDialog({
           </DialogPanel>
           <DialogFooter variant="bare">
             <DialogClose render={<Button variant="ghost" type="button" />}>{copy.cancel}</DialogClose>
-            <Button type="submit" loading={busy} disabled={idle} data-collections-save>
+            <BusyButton type="submit" loading={busy} disabled={idle} data-collections-save>
               {copy.save}
-            </Button>
+            </BusyButton>
           </DialogFooter>
         </form>
       </DialogPopup>
@@ -249,9 +251,14 @@ export function DeleteCollectionDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button variant="destructive" loading={busy} onClick={() => run(onConfirm)} data-confirm-delete-collection>
+          <BusyButton
+            variant="destructive"
+            loading={busy}
+            onClick={() => run(onConfirm)}
+            data-confirm-delete-collection
+          >
             {copy.confirmDelete}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

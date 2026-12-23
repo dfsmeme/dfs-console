@@ -1,7 +1,7 @@
 import { Button } from '@dfs/ui/components/ui/button'
 import { ScrollArea } from '@dfs/ui/components/ui/scroll-area'
 import { ChevronLeft } from 'lucide-react'
-import { useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { FailureArea, LoadingArea } from '@/components/empty-area'
 import { AboutSettingsPanel } from '@/components/settings/about-settings'
 import { AgentInstructionsPanel } from '@/components/settings/agent-instructions-settings'
@@ -24,6 +24,7 @@ import { ICON_SM_GHOST_AT_START } from '@/lib/ghost-edge'
 import { WIDE_QUERY } from '@/lib/layout'
 import { type LocalServiceState, useLocalService } from '@/lib/local-service'
 import { providerPreferences } from '@/lib/providers'
+import { focusSoon } from '@/lib/refocus'
 import { navigate, useMediaQuery } from '@/lib/router'
 import { reloadSettings } from '@/lib/settings'
 import { DEFAULT_SECTION, type SettingsSectionEntry, settingsPath } from '@/lib/settings-sections'
@@ -44,6 +45,7 @@ function BackToList() {
     <Button
       variant="ghost"
       size="icon-sm"
+      data-settings-back
       aria-label={copy.back}
       title={copy.back}
       onClick={back}
@@ -84,6 +86,28 @@ function Panel({
   return <DeclaredSettingsPanel snapshot={snapshot} section={section} />
 }
 
+function useSectionFocus(section: string | null | undefined, wide: boolean) {
+  const previous = useRef(section)
+  useEffect(() => {
+    const from = previous.current
+    previous.current = section
+    if (from === section || (wide && !from)) return
+    const agent = from?.startsWith(`${PROVIDERS_SECTION}/`) ? from.slice(PROVIDERS_SECTION.length + 1) : null
+    const selectors = [
+      section === PROVIDERS_SECTION && agent ? `[data-agent="${agent}"] :is(a, button)` : null,
+      section === null && from ? `[data-settings-section="${CSS.escape(from)}"]` : null,
+      wide ? '[data-settings-nav] [aria-current="page"]' : '[data-settings-back]',
+    ]
+    focusSoon(() => {
+      for (const selector of selectors) {
+        const found = selector ? document.querySelector<HTMLElement>(selector) : null
+        if (found) return found
+      }
+      return null
+    })
+  }, [section, wide])
+}
+
 export function SettingsPage() {
   const copy = useCopy(settingsPageCopy)
 
@@ -96,6 +120,7 @@ export function SettingsPage() {
     state.kind === 'ready' && state.section.panel === 'local-service',
   )
 
+  useSectionFocus(section, wide)
   useLayoutEffect(() => {
     if (wide && section === null) navigate(settingsPath(DEFAULT_SECTION), { replace: true })
   }, [wide, section])

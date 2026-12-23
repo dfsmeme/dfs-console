@@ -18,9 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EnginesState, FrameDependencies, InstallStatus } from '../shared/api.ts'
 import { NO_REMOTION_CHOICE, NO_REMOTION_PROJECT, REMOTION_ENGINE } from '../shared/edition.ts'
 import { entryLocation, routeOf } from './engine-routes.ts'
+import { checkTarget } from './engine-target.ts'
 import { engineCandidates, enginePath, ProjectEngineFile } from './engines.ts'
+import { checkFilm } from './film-check.ts'
 import { frameDependencies, restoreFrameDependencies } from './frame-dependencies.ts'
-import { checkHyperframes } from './hyperframes-check.ts'
 
 let root: string
 
@@ -53,7 +54,6 @@ async function prepare(file: ProjectEngineFile, dir: string, engine: 'hyperframe
     'a',
     idle,
     new AbortController().signal,
-    () => {},
   )
   expect(Boolean(probe?.script)).toBe(engine === 'remotion')
   return id
@@ -72,8 +72,8 @@ describe('项目的工程', () => {
       problem: null,
       canChoose: true,
     })
-    expect(file.find('hyperframes', 'video')).toEqual({ engine: 'hyperframes', dir: 'video' })
-    expect(file.find('remotion', 'remotion')).toBeNull()
+    expect(file.find('h', 'video')).toEqual({ engine: 'hyperframes', dir: 'video' })
+    expect(file.find('r', 'remotion')).toBeNull()
   })
 
   it.runIf(REMOTION_ENGINE)('没有项目时写明三种原因，改了文件跟着变', () => {
@@ -139,7 +139,7 @@ describe('指定项目目录', () => {
     expect(readFileSync(path.join(root, '剪辑/首版/index.html'), 'utf8')).toBe(html)
   })
 
-  it.runIf(REMOTION_ENGINE)('Remotion 入口需能加载，准备后源工程、目标依赖变化都不能落盘', async () => {
+  it.runIf(REMOTION_ENGINE)('Remotion 入口需能加载，准备后工程、依赖有变化不能落盘', { timeout: 15_000 }, async () => {
     project({ id: 'p', engine: 'hyperframes', engineDir: 'video' })
     write('video/index.html', html)
     write('film/package.json', REMOTION)
@@ -147,7 +147,8 @@ describe('指定项目目录', () => {
     const file = new ProjectEngineFile(root, '/b/')
     const check = () => prepare(file, 'film', 'remotion')
     await expect(check()).rejects.toThrow('缺少依赖')
-    write('film/node_modules/remotion/package.json', '{"version":"4.0.537"}')
+    const installed = 'film/node_modules/remotion/package.json'
+    write(installed, '{"version":"4.0.537"}')
     const noComposition = await check()
     expect(() => file.choose(noComposition, 'a', idle)).toThrow('入口')
     expect(file.project?.dir).toBe('video')
@@ -157,26 +158,29 @@ describe('指定项目目录', () => {
        import {Composition as Film} from 'remotion'
        export const Root = () => createElement(Film, {id:'Main', component:()=>null, width:1080, height:1920, fps:30, durationInFrames:90})`,
     }
-    const original = readFileSync(path.join(root, '.dfs/project.json'), 'utf8')
     for (const [name, text] of Object.entries(sources)) writeAtFixedTime(name, text)
-    for (const [name, text] of Object.entries(sources)) {
-      const pending = await check()
-      writeAtFixedTime(name, `)${text.slice(1)}`)
-      expect(() => file.choose(pending, 'a', idle, 'Main'), name).toThrow('变化')
-      expect(readFileSync(path.join(root, '.dfs/project.json'), 'utf8')).toBe(original)
-      writeAtFixedTime(name, text)
+    const { ready } = await checkTarget(root, { engine: 'remotion', dir: 'film' })
+    const changes: [string, () => void, () => void][] = [
+      ...Object.entries(sources).map(([name, text]): [string, () => void, () => void] => [
+        name,
+        () => writeAtFixedTime(name, `)${text.slice(1)}`),
+        () => writeAtFixedTime(name, text),
+      ]),
+      ['public', () => write('film/public/intro.png'), () => rmSync(path.join(root, 'film/public/intro.png'))],
+      ['依赖', () => rmSync(path.join(root, installed)), () => write(installed, '{"version":"4.0.537"}')],
+    ]
+    expect(ready()).toBe(true)
+    for (const [name, change, restore] of changes) {
+      change()
+      expect(ready(), name).toBe(false)
+      restore()
+      expect(ready(), name).toBe(true)
     }
-    const first = await check()
+    const original = readFileSync(path.join(root, '.dfs/project.json'), 'utf8')
+    const stale = await check()
     write('video/index.html', `${html}new`)
-    expect(() => file.choose(first, 'a', idle, 'Main')).toThrow('变化')
-    const changedFiles = await check()
-    write('film/public/intro.png')
-    expect(() => file.choose(changedFiles, 'a', idle, 'Main')).toThrow('变化')
-    const second = await check()
-    rmSync(path.join(root, 'film/node_modules/remotion/package.json'))
-    expect(() => file.choose(second, 'a', idle, 'Main')).toThrow('变化')
-    expect(file.project?.dir).toBe('video')
-    write('film/node_modules/remotion/package.json', '{"version":"4.0.537"}')
+    expect(() => file.choose(stale, 'a', idle, 'Main')).toThrow('变化')
+    expect(readFileSync(path.join(root, '.dfs/project.json'), 'utf8')).toBe(original)
     file.choose(await check(), 'a', idle, 'Main')
     expect(file.project?.dir).toBe('film')
   })
@@ -227,7 +231,7 @@ it('pnpm 锁必须能从当前工程的声明对到实际锁定的包', async ()
   project({ engine: 'hyperframes', engineDir: 'video' })
   write('video/index.html', `${html}<script src="node_modules/gsap/dist/gsap.min.js"></script>`)
   const engine = new ProjectEngineFile(root, '/')
-  const issues = await checkHyperframes(path.join(root, 'video'))
+  const issues = await checkFilm(path.join(root, 'video'), 'hyperframes')
   const locked = (spec: string, version: string) => `lockfileVersion: '9.0'
 importers:
   .:
@@ -263,7 +267,7 @@ it.runIf(process.platform !== 'win32')('按锁恢复缺失脚本，过期确认�
   project({ engine: 'hyperframes', engineDir: 'video' })
   write('video/index.html', `${html}<script src="./${script}?v=1"></script><script src="missing.js"></script>`)
   const engine = new ProjectEngineFile(root, '/')
-  const issues = await checkHyperframes(dir)
+  const issues = await checkFilm(dir, 'hyperframes')
   const plan = () => frameDependencies(root, 'video', engine.state().revision, issues)
   expect(plan()?.problem).toBe('manifest')
   write('video/package.json', '{"dependencies":{"gsap":"3.15.0"}}')

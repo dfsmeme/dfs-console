@@ -46,6 +46,7 @@ import { pluginIcon } from '@/components/plugin-icon'
 import { PluginPane, ViewBar } from '@/components/plugin-pane'
 import { ACTIVITY_LABELS, type ChatActivity } from '@/components/shell/chat-panel'
 import { useShell } from '@/components/shell/shell-context'
+import { reportPanelParams } from '@/lib/panel-params'
 import {
   type PageWindow,
   TAB_MENU_ATTR,
@@ -177,22 +178,18 @@ function TabChip({
         }}
         onKeyDown={onKeyDown}
         className={cn(
-          'flex h-full min-w-14 justify-center items-center gap-1.5 rounded-lg ps-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
-          closable && active ? 'pe-7' : 'pe-2',
-          active
-            ? 'bg-foreground font-semibold text-background'
-            : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-          pinned && !active && 'group-data-compact/pinned:min-w-0 group-data-compact/pinned:px-2',
+          'flex h-full items-center gap-1.5 rounded-lg ps-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+          closable ? 'pe-7.5' : 'pe-2',
+          active ? 'nav-current' : 'text-muted-foreground group-hover/tab:bg-accent/50 group-hover/tab:text-foreground',
+          pinned && !active && 'group-data-compact/pinned:px-2',
         )}
       >
         {icon}
         <TabName
           label={label}
-          data-tab-part
           data-tab-name
           className={cn(
             'min-w-0 max-w-[var(--tab-cap,11rem)]',
-            closable && !active && 'group-hover/tab:[mask-image:linear-gradient(to_left,transparent_16px,#000_30px)]',
             pinned && !active && 'group-data-compact/pinned:hidden',
           )}
         />
@@ -203,14 +200,10 @@ function TabChip({
           aria-label={tx.closeName(label)}
           title={tx.close}
           data-work-tab-close={tab}
-          data-tab-part={active || undefined}
           tabIndex={active ? 0 : -1}
           onClick={onClose}
           className={cn(
-            'absolute end-1 grid size-5 place-items-center rounded-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:visible focus-visible:ring-2 focus-visible:ring-ring',
-            active
-              ? 'text-background hover:text-background hover:bg-background/20'
-              : 'invisible group-hover/tab:visible',
+            'absolute end-1 grid size-6 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
             pinned && !active && 'group-data-compact/pinned:hidden',
           )}
         >
@@ -570,7 +563,6 @@ function TabRow({
       icon={
         pinned || tabRefOf(tab)?.key ? (
           <Icon
-            data-tab-part
             className={cn('size-4 shrink-0', pinned && 'hidden group-data-compact/pinned:block')}
             aria-hidden="true"
           />
@@ -658,7 +650,7 @@ function TabBar({
   useLayoutEffect(() => {
     if (!ready) onSpace(undefined)
   }, [ready, onSpace])
-  if (!state) return <div className="h-14 shrink-0" />
+  if (!state) return <div className="h-12 shrink-0 sm:h-14" />
   return (
     <TabRow
       owner={owner}
@@ -999,7 +991,11 @@ export function WorkPanel({
               data-active={shown}
               inert={!shown}
               aria-hidden={shown ? undefined : true}
-              className={cn('absolute inset-0 flex flex-col', shown ? 'z-[1]' : 'pointer-events-none invisible')}
+              className={cn(
+                'absolute inset-0 flex flex-col',
+                !sharing.has(key) && 'sm:overflow-clip',
+                shown ? 'z-[1]' : 'pointer-events-none invisible',
+              )}
             >
               {view?.key === CLIMB_WINDOW && found?.key && renderClimb ? (
                 renderClimb(found.key)
@@ -1022,6 +1018,7 @@ export function WorkPanel({
                     delivery={params === delivery.params ? delivery : { ...delivery, params }}
                     shown={shown && visible && panelShown}
                     onSharedBar={(shared) => onSharedBar(key, shared)}
+                    onViewParams={(reported) => reportPanelParams(projectId, key, reported)}
                     bar={{ name: localized(view?.name ?? tabLabel(key, views, state)), icon: <BarIcon /> }}
                   />
                 </WindowBarContext.Provider>
@@ -1030,7 +1027,7 @@ export function WorkPanel({
           )
         })}
         {state === null ? (
-          <div className="absolute inset-0 z-[1] flex flex-col bg-background">
+          <div className="absolute inset-0 z-[1] flex flex-col bg-background sm:rounded-2xl">
             {listError && onRetryList ? (
               <FailureArea data-window-list-error title={tx.listFailed} error={listError} onRetry={onRetryList} />
             ) : (
@@ -1042,7 +1039,7 @@ export function WorkPanel({
             role="tabpanel"
             id={slotId(owner, NEW_TAB)}
             aria-labelledby={tabId(owner, NEW_TAB)}
-            className="absolute inset-0 z-[1] bg-background"
+            className="absolute inset-0 z-[1] bg-background sm:rounded-2xl"
           >
             <NewTabPage views={views ?? []} openKeys={openKeys} onOpen={(key) => panel.open(key, null)} />
           </div>

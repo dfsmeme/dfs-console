@@ -102,9 +102,7 @@ describe('给助手的工具（MCP）', () => {
     expect(tool?.annotations?.destructiveHint).toBe(false)
     expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['seconds', 'shots', 'composition'])
     expect(tool?.description).toContain('要第几个镜头就用 shots')
-    expect(client.getInstructions()).toBe(
-      '剪辑插件：给项目的工程（Remotion 或 HyperFrames）用的工具；各工具做什么见工具说明。',
-    )
+    expect(client.getInstructions()).toBe('剪辑插件：给项目的视频工程用的工具；各工具做什么见工具说明。')
   })
 
   it('截帧工具的说明写着现在设置的长边', async () => {
@@ -259,7 +257,7 @@ describe('把素材加进项目（add_asset）', () => {
     places = remotionPlace
     const first = await callAssetTool(assets, { asset_id: ID }, null)
     expect(texts(first.content)[0]).toBe(
-      `已把素材 ${ID} 加进素材清单，放在项目的 remotion2/public/voice.wav，文件已经拉到本机。\nRemotion 工程里这样用：staticFile('voice.wav')。`,
+      `已把素材 ${ID} 加进素材清单，放在项目的 remotion2/public/voice.wav，文件已经拉到本机。\n代码里这样用：staticFile('voice.wav')。`,
     )
     places = [{ engine: 'hyperframes', dir: 'hyperframe1', folder: 'hyperframe1/assets' }]
     expect(first._meta).toEqual({
@@ -269,10 +267,10 @@ describe('把素材加进项目（add_asset）', () => {
     const second = await callAssetTool(assets, { asset_id: ID }, null)
     expect(second._meta).toEqual({ 'dfs/subject': 'r01.mov' })
     expect(texts(second.content)[0]).toContain('素材清单里已经有素材')
-    expect(texts(second.content)[0]).toContain('HyperFrames 工程里相对 index.html 引用：assets/r01.mov')
+    expect(texts(second.content)[0]).toContain('相对 index.html 引用：assets/r01.mov')
     const third = await callAssetTool(assets, { asset_id: ID }, null)
     expect(texts(third.content)[0]).toContain('文件还在拉')
-    expect(texts(third.content)[0]).toContain('引擎不直接读')
+    expect(texts(third.content)[0]).toContain('工程不直接读')
     expect((await callAssetTool(assets, { asset_id: ID }, null)).isError).toBe(true)
     expect(calls).toEqual(Array(4).fill({ assetId: ID, adopt: 'engine' }))
     expect(describeAddedAsset({ assetId: ID as never }, { ok: false, error: 'x' })).toBe('x')

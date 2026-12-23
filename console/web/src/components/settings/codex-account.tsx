@@ -6,9 +6,10 @@ import { SegmentedControl, SegmentedControlItem } from '@dfs/ui/components/ui/se
 import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { cn } from '@dfs/ui/lib/utils'
 import { ExternalLinkIcon, XIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { OpenAIIcon } from '@/components/chat/provider-icons'
 import { api } from '@/lib/api'
+import { focusSoon } from '@/lib/refocus'
 import type {
   CodexAccountInfo,
   CodexAuthActionResponse,
@@ -19,11 +20,15 @@ import type {
 import { CODEX_USAGE_URL } from '../../../../shared/codex-auth'
 import { codexAccountCopy } from '../../copy/components/settings/codex-account'
 import { useCopy } from '../../lib/language'
+import { useActionError } from './agent-controls'
 import { DraftInput } from './draft-input'
 import { RedactedText } from './redacted-text'
 import { SettingsRow, SettingsSection } from './settings-layout'
+import { SoftButton } from './soft-button'
 
 const LOGIN_PATH = '/api/providers/codex/login'
+const SIGN_IN = '[data-codex-sign-in] button'
+const API_KEY_INPUT = '[data-codex-api-key] input'
 
 async function act(path: string, body?: unknown) {
   const result = await api<CodexAuthActionResponse>(path, { method: 'POST', body: body ?? {} })
@@ -44,10 +49,10 @@ function ContinueWithChatGPT({
     <button
       type="button"
       data-oai-siwc-button
-      onClick={onClick}
-      disabled={busy}
+      onClick={busy ? undefined : onClick}
+      aria-disabled={busy || undefined}
       className={cn(
-        'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-black px-4 font-medium text-sm text-white outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-60 dark:bg-white dark:text-black',
+        'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-black px-4 font-medium text-sm text-white outline-none transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-default aria-disabled:opacity-60 dark:bg-white dark:text-black',
         className,
       )}
     >
@@ -89,7 +94,7 @@ function Message({ tone, children }: { tone: 'error' | 'warning' | 'muted'; chil
 
 function useAction() {
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useActionError()
   const [warning, setWarning] = useState<string | null>(null)
   const run = async (key: string, task: () => Promise<CodexAuthActionResponse | undefined>) => {
     setBusy(key)
@@ -98,8 +103,10 @@ function useAction() {
     try {
       const result = await task()
       if (result?.ok && result.warning) setWarning(result.warning)
+      return true
     } catch (caught) {
       setError((caught as Error).message)
+      return false
     } finally {
       setBusy(null)
     }
@@ -113,7 +120,19 @@ async function signIn(clientId?: string) {
   return result
 }
 
-function AccountRow({ account, action }: { account: CodexAccountInfo; action: ReturnType<typeof useAction> }) {
+type Landing = RefObject<string | null>
+
+function AccountRow({
+  account,
+  neighbor,
+  action,
+  landing,
+}: {
+  account: CodexAccountInfo
+  neighbor: string | null
+  action: ReturnType<typeof useAction>
+  landing: Landing
+}) {
   const copy = useCopy(codexAccountCopy)
 
   const [confirming, setConfirming] = useState(false)
@@ -125,9 +144,17 @@ function AccountRow({ account, action }: { account: CodexAccountInfo; action: Re
         ? copy.inUse
         : copy.signedInIdle
   const key = account.clientId
+  const deleting = action.busy === `delete:${key}`
+  const remove = async () => {
+    landing.current = neighbor ? `[data-codex-account="${CSS.escape(neighbor)}"] [data-delete]` : SIGN_IN
+    if (await action.run(`delete:${key}`, () => act(`/api/providers/codex/accounts/${encodeURIComponent(key)}/delete`)))
+      return
+    landing.current = null
+    setConfirming(false)
+  }
   return (
     <SettingsRow
-      data-codex-account
+      data-codex-account={key}
       title={
         <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
           <OpenAIIcon className="size-3.5 shrink-0 text-foreground/80" />
@@ -147,50 +174,52 @@ function AccountRow({ account, action }: { account: CodexAccountInfo; action: Re
       control={
         <span className="flex flex-wrap items-center justify-end gap-1.5">
           {account.signedIn && account.active ? (
-            <Button
+            <SoftButton
               size="sm"
               variant="outline"
-              loading={action.busy === `logout:${key}`}
+              busy={action.busy === `logout:${key}`}
               onClick={() => void action.run(`logout:${key}`, () => act('/api/providers/codex/logout'))}
             >
               {copy.signOut}
-            </Button>
+            </SoftButton>
           ) : (
-            <Button
+            <SoftButton
               size="sm"
               variant="outline"
-              loading={action.busy === `login:${key}`}
+              busy={action.busy === `login:${key}`}
               onClick={() => void action.run(`login:${key}`, () => signIn(account.clientId))}
             >
               {account.signedIn ? copy.useAccount : copy.signInAgain}
-            </Button>
+            </SoftButton>
           )}
-          {confirming ? (
-            <Button
-              size="sm"
-              variant="destructive-outline"
-              loading={action.busy === `delete:${key}`}
-              onClick={() =>
-                void action.run(`delete:${key}`, () =>
-                  act(`/api/providers/codex/accounts/${encodeURIComponent(key)}/delete`),
-                )
-              }
-              onBlur={() => setConfirming(false)}
-            >
-              {copy.confirmDelete}
-            </Button>
-          ) : (
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
-              {copy.delete}
-            </Button>
-          )}
+          <SoftButton
+            size="sm"
+            variant={confirming || deleting ? 'destructive-outline' : 'ghost'}
+            busy={deleting}
+            data-delete
+            onClick={() => (confirming ? void remove() : setConfirming(true))}
+            onBlur={() => setConfirming(false)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setConfirming(false)
+            }}
+          >
+            {confirming || deleting ? copy.confirmDelete : copy.delete}
+          </SoftButton>
         </span>
       }
     />
   )
 }
 
-function ApiKeyRow({ saved, action }: { saved: boolean; action: ReturnType<typeof useAction> }) {
+function ApiKeyRow({
+  saved,
+  action,
+  landing,
+}: {
+  saved: boolean
+  action: ReturnType<typeof useAction>
+  landing: Landing
+}) {
   const copy = useCopy(codexAccountCopy)
 
   const [round, setRound] = useState(0)
@@ -214,29 +243,33 @@ function ApiKeyRow({ saved, action }: { saved: boolean; action: ReturnType<typeo
             onCommit={(value) => {
               const apiKey = value.trim()
               if (!apiKey) return
-              void action.run('apiKey', async () => {
-                const result = await act('/api/providers/codex/api-key', { apiKey })
-                setRound((value) => value + 1)
-                return result
-              })
+              void action
+                .run('apiKey', async () => {
+                  const result = await act('/api/providers/codex/api-key', { apiKey })
+                  setRound((value) => value + 1)
+                  return result
+                })
+                .then(() => focusSoon(() => document.querySelector<HTMLElement>(API_KEY_INPUT)))
             }}
             disabled={action.busy === 'apiKey'}
             placeholder={saved ? copy.savedReplace : 'sk-…'}
             aria-label="OpenAI API key"
           />
           {saved ? (
-            <Button
-              type="button"
+            <SoftButton
               size="icon"
               variant="ghost"
               className="shrink-0 text-muted-foreground hover:text-destructive-foreground"
-              disabled={action.busy === 'apiKeyDelete'}
-              onClick={() => void action.run('apiKeyDelete', () => act('/api/providers/codex/api-key/delete'))}
+              inactive={action.busy === 'apiKeyDelete'}
+              onClick={() => {
+                landing.current = API_KEY_INPUT
+                void action.run('apiKeyDelete', () => act('/api/providers/codex/api-key/delete'))
+              }}
               aria-label={copy.deleteKey}
               title={copy.deleteKey}
             >
               <XIcon />
-            </Button>
+            </SoftButton>
           ) : null}
         </div>
       }
@@ -380,15 +413,29 @@ function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
   const copy = useCopy(codexAccountCopy)
   const action = useAction()
   const pending = auth.pending
+  const landing = useRef<string | null>(null)
+  const shape = JSON.stringify([auth.accounts.map((account) => account.clientId), !!pending, auth.apiKey])
+  useEffect(() => {
+    const selector = landing.current
+    if (!shape || !selector) return
+    landing.current = null
+    focusSoon(() => document.querySelector<HTMLElement>(selector))
+  }, [shape])
+  const signInAction = (key: string, task: () => Promise<CodexAuthActionResponse>) => {
+    landing.current = SIGN_IN
+    void action.run(key, task)
+  }
   const remote = !onHostBrowser(window.location.hostname)
   const hasPlanAccount = auth.accounts.some((account) => account.signedIn && account.planUsage)
   return (
     <>
       <SettingsRow
+        data-codex-sign-in
         title={copy.usePlan}
         description={
           <>
             {copy.planDesc}
+            {' · '}
             <ManageUsage />
             {auth.accounts.length ? copy.planDescSuffix : null}
           </>
@@ -422,28 +469,31 @@ function ConsoleSignInRows({ auth }: { auth: CodexAuthState }) {
         }
         control={
           pending ? (
-            <Button
+            <SoftButton
               size="sm"
               variant="outline"
-              loading={action.busy === 'cancel'}
-              onClick={() => void action.run('cancel', () => act(`${LOGIN_PATH}/cancel`))}
+              inactive={action.busy === 'cancel'}
+              onClick={() => signInAction('cancel', () => act(`${LOGIN_PATH}/cancel`))}
             >
               <Spinner aria-hidden="true" />
               {copy.cancelSignIn}
-            </Button>
+            </SoftButton>
           ) : (
-            <ContinueWithChatGPT
-              busy={action.busy === 'login'}
-              onClick={() => void action.run('login', () => signIn())}
-            />
+            <ContinueWithChatGPT busy={action.busy === 'login'} onClick={() => signInAction('login', () => signIn())} />
           )
         }
       />
       {pending && remote ? <PasteRow /> : null}
-      {auth.accounts.map((account) => (
-        <AccountRow key={account.clientId} account={account} action={action} />
+      {auth.accounts.map((account, index) => (
+        <AccountRow
+          key={account.clientId}
+          account={account}
+          neighbor={(auth.accounts[index + 1] ?? auth.accounts[index - 1])?.clientId ?? null}
+          action={action}
+          landing={landing}
+        />
       ))}
-      <ApiKeyRow saved={auth.apiKey} action={action} />
+      <ApiKeyRow saved={auth.apiKey} action={action} landing={landing} />
       {auth.apiKey && hasPlanAccount ? <MethodRow method={auth.method} action={action} /> : null}
       {action.error || action.warning ? (
         <div className="px-4 pb-3">

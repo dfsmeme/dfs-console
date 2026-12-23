@@ -1,4 +1,5 @@
 import { bothOf, copyOf, type LocalizedText, listSeparator, localized } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import {
   AlertDialog,
   AlertDialogClose,
@@ -11,6 +12,7 @@ import {
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
+import { focusStop, keepFocus, parkedFocus } from '@dfs/ui/lib/keep-focus'
 import { useCopy } from '@dfs/ui/lib/language'
 import { cn } from '@dfs/ui/lib/utils'
 import { ChevronRight, RotateCcw, TriangleAlert } from 'lucide-react'
@@ -214,7 +216,11 @@ function EntryRow({
   const title = entryTitle(entry)
   return (
     <li
-      className={cn('flex min-w-0 flex-col gap-1.5', compact ? 'py-1' : 'rounded-lg border p-3')}
+      className={cn(
+        'flex min-w-0 flex-col gap-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        compact ? 'rounded-md py-1' : 'rounded-lg border p-3',
+      )}
+      {...focusStop}
       data-curation-entry={entry.kind}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1.5">
@@ -547,7 +553,7 @@ export function RevertDialog({
   })
   return (
     <AlertDialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <AlertDialogPopup data-revert-dialog={entry?.id}>
+      <AlertDialogPopup finalFocus={parkedFocus} data-revert-dialog={entry?.id}>
         <AlertDialogHeader>
           <AlertDialogTitle className="text-lg leading-7">{copy.restoreTitle}</AlertDialogTitle>
           <AlertDialogDescription className="wrap-anywhere">
@@ -565,9 +571,9 @@ export function RevertDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button loading={busy} onClick={() => entry && onConfirm(entry)} data-confirm-revert>
+          <BusyButton loading={busy} onClick={() => entry && onConfirm(entry)} data-confirm-revert>
             {copy.restoreAction}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -611,7 +617,7 @@ export function StyleCuration({
   const body = loaded.body
   if (!body.ok) return <Failure title={copy.recordFailed} error={body.error} />
   return (
-    <div className={cn(loaded.key !== key && 'opacity-64')}>
+    <div ref={keepFocus} tabIndex={-1} className={cn('outline-none', loaded.key !== key && 'opacity-64')}>
       <CurationList
         record={body.record}
         mentions={body.mentions}

@@ -23,17 +23,14 @@ import { conversationOwner } from '@/lib/item-open'
 import { navigate } from '@/lib/router'
 import { conversationPath, pagePath } from '@/lib/routes'
 import { latestThreadOf, useThreads } from '@/lib/threads'
-import { composeReady } from '@/lib/view-bridge'
+import { composeReady, libraryLayerSource } from '@/lib/view-bridge'
 import { viewQuery } from '@/lib/view-open'
-import { tabIdOf } from '@/lib/work-panel'
 import type { PluginStatus } from '../../../../shared/api'
 import { libraryLayerCopy } from '../../copy/components/shell/library-layer'
 import { useCopy } from '../../lib/language'
 import { type PageActionItem, PageActions } from './page-actions'
 import { useShell } from './shell-context'
 import type { SidebarConversation } from './sidebar'
-
-const LAYER_KEY = 'library'
 
 export interface LibraryTarget {
   projectId: string
@@ -92,7 +89,7 @@ function LibraryPane({
   target: LibraryTarget
   active: boolean
   onActions: (actions: PageActionItem[]) => void
-  onParams: (params: ViewParams) => void
+  onParams: (params: ViewParams | null) => void
   onLeave: (method: string) => void
 }) {
   const [restarting, setRestarting] = useState(false)
@@ -118,7 +115,7 @@ function LibraryPane({
         restarting={restarting}
         query={viewQuery(target.projectId, viewParamsQuery(status.workspace?.pick), target.owner)}
         owner={target.owner}
-        source={tabIdOf(pluginId, LAYER_KEY)}
+        source={libraryLayerSource(pluginId)}
         shown={active}
         onPageActions={onActions}
         onViewParams={onParams}
@@ -261,7 +258,7 @@ export function LibraryLayer({
             active={plugin.pluginId === shownId}
             onActions={(next) => setActions((all) => ({ ...all, [plugin.pluginId]: next }))}
             onParams={(params) => {
-              shownParams.current[plugin.pluginId] = params
+              shownParams.current[plugin.pluginId] = params ?? {}
             }}
             onLeave={onLeave}
           />

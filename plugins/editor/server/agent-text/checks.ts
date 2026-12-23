@@ -258,11 +258,11 @@ export const checksText = bilingual({
     k251: (v0: unknown) =>
       `在后台查：wait_seconds 内没查完先回进度，用同样的参数再调接着等；整片 20 秒约一两分钟，限时 ${v0} 分钟。`,
     k250: (DEFAULT_COMPOSITION: unknown) =>
-      `Remotion 工程的合成 id，不写是 ${DEFAULT_COMPOSITION}（没有就用第一个）；HyperFrames 查根合成 index.html，不用写`,
+      `工程里有几个合成时才写：合成 id，不写是 ${DEFAULT_COMPOSITION}（没有就用第一个）`,
     k249: '只查这几段：第几个镜头（"第 6 个镜头"或 6）、镜头 ID、第几条分镜（"第 3 条"，即落在这条里的所有镜头）、分镜 ID，或代码里的段名；不写查整片',
     k248: (kindList: unknown) => `查哪几项：${kindList}；不写全查`,
     k247: '阈值，从主风格这一环节的用法里取数，只传用法里写了的',
-    k246: '哪几条声音是配音：HyperFrames 写元素 ID 或 src，Remotion 写 public 里的文件名；不写时按名字认（voice、vo、narration、口播、配音、旁白等），认不出时结果里写明，人声和切点两项不查',
+    k246: '哪几条声音是配音：写工程里读它用的路径，或元素 ID；不写时按名字认（voice、vo、narration、口播、配音、旁白等），认不出时结果里写明，人声和切点两项不查',
     k245: (CHECK_WAIT_DEFAULT_SECONDS: unknown, CHECK_WAIT_LIMIT_SECONDS: unknown) =>
       `最多等多少秒（默认 ${CHECK_WAIT_DEFAULT_SECONDS}，最多 ${CHECK_WAIT_LIMIT_SECONDS}）`,
     k244: (name: unknown) => `${name} 要是字符串的数组`,
@@ -557,11 +557,11 @@ export const checksText = bilingual({
     k251: (v0: unknown) =>
       `Runs in the background: if it isn't done within wait_seconds it returns progress first; call again with the same parameters to keep waiting. A 20 s video takes about a minute or two; the time limit is ${v0} min.`,
     k250: (DEFAULT_COMPOSITION: unknown) =>
-      `Composition id of a Remotion engine, default ${DEFAULT_COMPOSITION} (the first one if that doesn't exist); HyperFrames checks the root composition index.html, leave it out`,
+      `Only when the project has several compositions: the composition id, default ${DEFAULT_COMPOSITION} (the first one if that doesn't exist)`,
     k249: 'Check only these parts: shot numbers ("shot 6" or 6), shot IDs, panel numbers ("panel 3", meaning every shot falling in it), panel IDs, or the code\'s sequence names; leave out to check the whole video',
     k248: (kindList: unknown) => `Which checks: ${kindList}; leave out to run all`,
     k247: 'Thresholds, taken from the usage of the main style stage; pass only the ones it gives',
-    k246: "Which sounds are the voiceover: element ID or src for HyperFrames, file name in public for Remotion; when left out they're recognized by name (voice, vo, narration and the like); if none is recognized the result says so and the voice and cut checks are skipped",
+    k246: "Which sounds are the voiceover: the path the project loads each one from, or its element ID; when left out they're recognized by name (voice, vo, narration and the like); if none is recognized the result says so and the voice and cut checks are skipped",
     k245: (CHECK_WAIT_DEFAULT_SECONDS: unknown, CHECK_WAIT_LIMIT_SECONDS: unknown) =>
       `How many seconds to wait at most (default ${CHECK_WAIT_DEFAULT_SECONDS}, at most ${CHECK_WAIT_LIMIT_SECONDS})`,
     k244: (name: unknown) => `${name} must be an array of strings`,

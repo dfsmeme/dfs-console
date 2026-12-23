@@ -16,7 +16,7 @@ import { compositionSelectCopy } from '../copy/editor/composition-select'
 import { compositionMeta } from './compositions'
 import type { CompositionFace } from './header-fit'
 
-const TRIGGER = 'w-auto min-w-20 shrink gap-1.5'
+const TRIGGER = 'w-auto min-w-16 shrink gap-1.5'
 
 function TriggerFace({ value, size, face }: { value: string; size: string | null; face: CompositionFace }) {
   const copy = useCopy(compositionSelectCopy)

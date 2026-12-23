@@ -17,12 +17,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AreaEmpty, AreaLoading } from '@/components/area-empty'
 import { AreaFailure } from '@/components/area-failure'
 import { CompactSelect } from '@/components/compact-select'
+import { ViewBar } from '@/components/page-shell'
 import { SegmentedChoice } from '@/components/segmented-choice'
-import { ThemeToggle } from '@/components/theme-toggle'
 import { type Tone, ToneBadge } from '@/components/tone'
 import { climbMediaUrl, fetchClimbs } from '@/lib/api'
 import { type Failure, failureOf, UNREACHABLE_TEXT } from '@/lib/failure'
-import { embedded, onViewParams, useHostModal, useHostVisible } from '@/lib/host'
+import { onViewParams, useHostModal, useHostVisible } from '@/lib/host'
 import { CLIMB_PARAM } from '../../../shared/climb'
 import { climbAppCopy } from '../copy/climb/climb-app'
 import {
@@ -57,9 +57,7 @@ type Load = { kind: 'loading' } | { kind: 'failed'; failure: Failure } | { kind:
 function Shell({ climb, children }: { climb: HostClimb | null; children: React.ReactNode }) {
   return (
     <div className="@container/climb flex h-view flex-col bg-background">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-        <GitCompare className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <h1 className="shrink-0 font-heading font-medium text-sm">{CLIMB_VIEW_NAME()}</h1>
+      <ViewBar icon={GitCompare} view={CLIMB_VIEW_NAME()}>
         {climb ? (
           <span className="min-w-0 truncate text-muted-foreground text-sm" title={climb.title}>
             {climb.title}
@@ -70,12 +68,7 @@ function Shell({ climb, children }: { climb: HostClimb | null; children: React.R
             {copyOf(CLIMB_STATUS_NAMES)[climb.status]}
           </ToneBadge>
         ) : null}
-        {embedded ? null : (
-          <div className="ml-auto">
-            <ThemeToggle />
-          </div>
-        )}
-      </header>
+      </ViewBar>
       {children}
     </div>
   )

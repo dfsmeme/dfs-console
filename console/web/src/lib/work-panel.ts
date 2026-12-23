@@ -7,7 +7,6 @@ import { textWidth } from './text-width'
 export const NEW_TAB = '_new'
 const LEGACY_DRAFT = '_draft'
 export const REMEMBERED_PROJECTS_LIMIT = 30
-export const REMEMBERED_THREADS_LIMIT = 100
 export const TAB_KEY_SEPARATOR = '|'
 export const TAB_KEY_LIMIT = 1000
 

@@ -29,17 +29,16 @@ import { CAN_REFER, PICKING, referInChat } from '@/lib/refer'
 import type { LibraryResponse, StyleDetail, UsesResponse } from '../../../shared/api'
 import { type EffectDetail, originLine } from '../../../shared/effects'
 import { sectionList } from '../../../shared/sections'
-import { lookSummary } from '../../../shared/sentence'
 import { referCopy } from '../copy/lib/refer'
 import { itemActionsCopy } from '../copy/library/item-actions'
 import { itemDetailCopy } from '../copy/library/item-detail'
 import { libraryCopy } from '../copy/library/library'
 import { organizeCopy } from '../copy/library/organize'
 import { AreaFailure, AreaNone, AreaWait } from './area'
-import { CuratingBadge } from './curating'
-import { copyAsNew, copyLook, itemCard, openItem } from './item-actions'
+import { copyAsNew, copyLook, itemCard, noteExport, openItem } from './item-actions'
 import { filledTiers, pointsOf } from './points'
-import type { ShelfItem } from './shelf'
+import { RevisingBadge } from './revising-badge'
+import type { ShelfDraft, ShelfItem } from './shelf'
 import { ColorDots, EffectCover } from './shelf-visual'
 import { Shots } from './shots'
 import { TierPointsView } from './tier-points'
@@ -140,33 +139,19 @@ function StyleParts({ style, colors }: { style: StyleDetail; colors: readonly st
   const stages = useStages()
   const sections = sectionList(stages?.stages ?? [], Object.keys(style.sections))
   const written = sections.filter(({ id }) => style.sections[id]?.trim())
-  const look = lookSummary(style.look)
   const points = pointsOf(
     style,
     written.map(({ id }) => id),
   )
   return (
     <>
-      {look || colors.length ? (
-        <div className="flex min-w-0 flex-col gap-2">
-          {look ? (
-            <p className="m-0 text-sm leading-5 wrap-anywhere" data-detail-look>
-              {look}
-            </p>
-          ) : null}
-          {colors.length ? <ColorDots colors={colors} limit={16} /> : null}
-        </div>
-      ) : null}
+      {colors.length ? <ColorDots colors={colors} limit={16} className="flex-wrap" /> : null}
       {filledTiers(points).length ? <TierPointsView points={points} sections={sections} /> : null}
       {written.length ? (
         <Part title={copy.written} testId="written">
-          <div className="flex flex-wrap gap-1.5">
-            {written.map((section) => (
-              <Badge key={section.id} variant="outline" data-written={section.id}>
-                {localized(section.name)}
-              </Badge>
-            ))}
-          </div>
+          <p className="m-0 text-sm leading-5 wrap-anywhere" data-written={written.length}>
+            {written.map(({ name }) => localized(name)).join(' · ')}
+          </p>
         </Part>
       ) : null}
     </>
@@ -250,7 +235,6 @@ export function ItemDetailBody({
   uses,
   onRetryUses,
   organize,
-  curating,
   onClose,
 }: {
   item: ShelfItem | null
@@ -258,11 +242,9 @@ export function ItemDetailBody({
   uses: UsesResponse | null
   onRetryUses: () => void
   organize: DetailOrganize | null
-  curating: boolean
   onClose: () => void
 }) {
   const copy = useCopy(itemDetailCopy)
-  const list = useCopy(libraryCopy)
   const style = useLoaded(item?.type === 'style' ? item.id : null, revision, loadStyle)
   const effect = useLoaded(item?.type === 'effect' ? item.id : null, revision, loadEffect)
   if (!item) return <Missing onClose={onClose} />
@@ -281,12 +263,6 @@ export function ItemDetailBody({
   return (
     <div className="flex flex-col gap-5 p-4" data-item-detail={item.id}>
       {style.value ? <Shots style={style.value} /> : null}
-      {curating || (item.type === 'style' && item.brand) ? (
-        <div className="flex flex-wrap gap-1.5">
-          {item.type === 'style' && item.brand ? <Badge data-brand>{list.brand}</Badge> : null}
-          {curating ? <CuratingBadge /> : null}
-        </div>
-      ) : null}
       {style.value && item.type === 'style' ? <StyleParts style={style.value} colors={item.colors} /> : null}
       {effect.value && item.type === 'effect' ? <EffectParts effect={effect.value} /> : null}
       {item.type === 'style' ? (
@@ -301,6 +277,7 @@ export function ItemDetailBody({
 
 export function ItemDetailHeader({
   item,
+  revising,
   compact,
   onClose,
   onFavorite,
@@ -308,6 +285,7 @@ export function ItemDetailHeader({
   onCompare,
 }: {
   item: ShelfItem | null
+  revising: ShelfDraft | null
   compact: boolean
   onClose: () => void
   onFavorite: (items: readonly ShelfItem[]) => void
@@ -317,14 +295,23 @@ export function ItemDetailHeader({
   const copy = useCopy(itemDetailCopy)
   const actions = useCopy(itemActionsCopy)
   const shell = useCopy(libraryShellCopy)
+  const list = useCopy(libraryCopy)
   return (
     <div className="flex h-12 shrink-0 items-center gap-1 border-b px-4" data-detail-header>
       <IconAction label={compact ? copy.back : copy.close} className="-ms-1.5 me-1" onClick={onClose}>
         {compact ? <ArrowLeft /> : <X />}
       </IconAction>
-      <h2 className="m-0 min-w-0 flex-1 truncate font-medium text-sm leading-5" title={item?.name}>
-        {item?.name}
-      </h2>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <h2 className="m-0 min-w-0 truncate font-medium text-sm leading-5" title={item?.name}>
+          {item?.name}
+        </h2>
+        {item?.type === 'style' && item.brand ? (
+          <Badge className="shrink-0" data-brand>
+            {list.brandMark}
+          </Badge>
+        ) : null}
+        {revising ? <RevisingBadge draft={revising} /> : null}
+      </div>
       {item && PICKING ? (
         <>
           {onCompare ? (
@@ -368,7 +355,12 @@ export function ItemDetailHeader({
                     <ClipboardCopy />
                     {actions.copyLook}
                   </MenuItem>
-                  <MenuLinkItem href={exportUrl(item.id)} download="" data-more="export">
+                  <MenuLinkItem
+                    href={exportUrl(item.id)}
+                    download=""
+                    onClick={() => void noteExport(item.id)}
+                    data-more="export"
+                  >
                     <Download />
                     {actions.export}
                   </MenuLinkItem>

@@ -329,7 +329,7 @@ export function StartRenderDialog({
             ) : null}
             <Field>
               <FieldLabel>{copy.composition}</FieldLabel>
-              {engine === 'hyperframes' ? (
+              {engine !== 'remotion' ? (
                 <p className="text-sm" data-testid="render-composition">
                   {copy.rootComposition}
                   {size ? (
@@ -369,7 +369,7 @@ export function StartRenderDialog({
                   </SelectPopup>
                 </Select>
               )}
-              {engine === 'hyperframes' || !(compositions.loading || listFailure) ? null : (
+              {engine !== 'remotion' || !(compositions.loading || listFailure) ? null : (
                 <FieldDescription>
                   {compositions.loading ? copy.loadingCompositions : copy.listFailed(listFailure?.text)}
                 </FieldDescription>

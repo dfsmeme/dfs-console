@@ -324,7 +324,7 @@ export interface DerivedOptions {
   storage?: DerivedStorage
   source: (record: AssetRecord) => string
   settings: () => AssetsSettings
-  onChange?: (record: AssetRecord, status: DerivedStatus) => void
+  onChange?: (record: AssetRecord, status: DerivedStatus, revision: number) => void
   ffmpeg?: FfmpegRun
   previewConcurrency?: number
 }
@@ -339,6 +339,7 @@ export class DerivedFiles {
   readonly #inflight = new Set<Promise<void>>()
   readonly #smalls = new Map<string, Promise<string | null>>()
   readonly #smallFailed = new Set<string>()
+  #revision = 0
 
   constructor(options: DerivedOptions) {
     this.#options = options
@@ -425,8 +426,13 @@ export class DerivedFiles {
     }
   }
 
+  get revision() {
+    return this.#revision
+  }
+
   #emit(record: AssetRecord) {
-    this.#options.onChange?.(record, this.status(record))
+    this.#revision += 1
+    this.#options.onChange?.(record, this.status(record), this.#revision)
   }
 
   ensure(record: AssetRecord, light = false) {

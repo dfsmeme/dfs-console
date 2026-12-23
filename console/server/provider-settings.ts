@@ -15,6 +15,12 @@ import {
   type SettingJson,
 } from '../shared/api.ts'
 import { initialEffort } from '../shared/model-traits.ts'
+import {
+  editModels,
+  MODEL_PREFERENCE_SETTINGS,
+  type ModelEdit,
+  type ModelPreferences,
+} from '../shared/provider-models.ts'
 import { tokenizeCliArgs } from './agents/cli-args.ts'
 import {
   buildSessionConfig,
@@ -156,6 +162,9 @@ export function environmentStorage(provider: ProviderId, secrets: SecretStore): 
       for (const entry of previous as unknown as ProviderEnvironmentVariable[]) {
         if (entry.sensitive) secrets.remove(secretName(provider, entry.name))
       }
+    },
+    revisions(value) {
+      return secrets.revisions(value as unknown as ProviderEnvironmentVariable[], (name) => secretName(provider, name))
     },
   }
 }
@@ -332,6 +341,36 @@ export function defineProviderSettings(settings: Settings, { secrets, home = hom
     },
   )
   defineClaudeAuthSettings(settings, secrets)
+}
+
+const EditedModelIds = z.array(z.string().max(200)).max(MODEL_LIST_LIMIT)
+
+export const ModelEditBody: z.ZodType<ModelEdit> = z.discriminatedUnion('type', [
+  z.object({ type: z.enum(['favorite', 'hidden']), ids: EditedModelIds, on: z.boolean() }),
+  z.object({
+    type: z.literal('move'),
+    id: z.string(),
+    beside: z.string(),
+    after: z.boolean(),
+    shown: EditedModelIds,
+  }),
+  z.object({ type: z.enum(['add', 'rename']), id: z.string().trim(), name: z.string() }),
+  z.object({ type: z.literal('remove'), id: z.string() }),
+])
+
+export function editProviderModels(settings: Settings, provider: ProviderId, edit: ModelEdit) {
+  const names = Object.entries(MODEL_PREFERENCE_SETTINGS) as [keyof ModelPreferences, ProviderSettingName][]
+  const current = Object.fromEntries(
+    names.map(([list, name]) => [list, settings.get(providerSettingKey(provider, name))]),
+  ) as unknown as ModelPreferences
+  const next = editModels(current, edit)
+  if (next === 'exists') throw new SettingError(400, copyOf(providerSettingsCopy).customExists)
+  if (next === 'gone') throw new SettingError(400, copyOf(providerSettingsCopy).customGone)
+  return settings.setTogether(
+    Object.fromEntries(
+      names.filter(([list]) => next[list]).map(([list, name]) => [providerSettingKey(provider, name), next[list]]),
+    ),
+  )
 }
 
 export interface ProviderConfigsOptions {

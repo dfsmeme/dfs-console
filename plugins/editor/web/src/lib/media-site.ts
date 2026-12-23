@@ -1,5 +1,3 @@
-import { copyOf } from '@dfs/contracts'
-import { mediaSiteCopy } from '../copy/lib/media-site'
 import { appUrl } from './app-url'
 
 export interface MediaSite {
@@ -19,8 +17,4 @@ export function enterFrameSite(slug: string, dir: string) {
 
 export function mediaApiUrl(path: string) {
   return appUrl(`${current.api}${path}`)
-}
-
-export function inFilesText() {
-  return current.frameDir === null ? copyOf(mediaSiteCopy).inPublic : copyOf(mediaSiteCopy).inProject
 }

@@ -2,10 +2,10 @@ import { localized } from '@dfs/contracts'
 import { AGENT_TOOLS, neededTool, type SetupTool } from '@dfs/contracts/desktop'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Button } from '@dfs/ui/components/ui/button'
-import { Spinner } from '@dfs/ui/components/ui/spinner'
 import { CircleCheck, CircleDashed, CircleX, Download, ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
 import type { OnboardingState } from '@/lib/onboarding'
 import { PROVIDER_NAMES } from '@/lib/providers'
+import { focusSoon } from '@/lib/refocus'
 import { navigate } from '@/lib/router'
 import { settingsPath } from '@/lib/settings-sections'
 import type { OnboardingItem, OnboardingReport } from '../../../shared/api'
@@ -14,6 +14,7 @@ import { tildePath } from '../../../shared/home-path'
 import { onboardingChecksCopy } from '../copy/components/onboarding-checks'
 import { useCopy } from '../lib/language'
 import { ProviderIcon } from './chat/provider-icons'
+import { SoftButton } from './settings/soft-button'
 
 function ItemIcon({ item }: { item: OnboardingItem }) {
   const copy = useCopy(onboardingChecksCopy)
@@ -48,21 +49,32 @@ export function ToolAction({ row, setup }: { row: ToolRow; setup: OnboardingStat
   const recheck = result === 'manual' || result === 'occupied' || result === 'unavailable'
   const label = recheck ? copy.recheck : error ? copy.retry : row === 'npm' ? copy.repair : copy.install
   if (!tool && !hint && !error) return null
+  const run = async (button: HTMLElement) => {
+    if (!tool) return
+    const region = button.closest('[data-agent], [data-onboarding-item]')
+    await (recheck ? setup.recheck() : install(row, tool))
+    focusSoon(
+      () =>
+        region?.querySelector<HTMLElement>('a[href], button') ??
+        document.querySelector<HTMLElement>('[data-onboarding-recheck], [data-install]'),
+    )
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {tool ? (
-        <Button
+        <SoftButton
           size="sm"
           variant="outline"
           data-install={row}
           data-tool={tool}
           aria-label={`${label} · ${row === 'antigravity' ? 'Antigravity' : row}`}
-          disabled={checking}
-          onClick={() => (recheck ? setup.recheck() : void install(row, tool))}
+          busy={pending}
+          inactive={checking}
+          onClick={(event) => void run(event.currentTarget)}
         >
-          {pending ? <Spinner /> : recheck ? <RotateCw /> : <Download />}
+          {pending ? null : recheck ? <RotateCw /> : <Download />}
           {pending ? copy[result] : label}
-        </Button>
+        </SoftButton>
       ) : null}
       {error || hint ? (
         <span
@@ -149,7 +161,7 @@ export function OnboardingItemRow({
             >
               {copy.manageAgents}
             </Button>
-          ) : !item.ok ? (
+          ) : !item.ok && id !== 'browser' ? (
             <ToolAction row={id} setup={setup} />
           ) : null}
         </div>

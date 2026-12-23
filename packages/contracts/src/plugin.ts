@@ -323,6 +323,19 @@ export const FileAction = z.object({
 
 export type FileAction = z.infer<typeof FileAction>
 
+export const WORKSPACE_SHORTCUTS_LIMIT = 8
+
+export const WorkspaceShortcut = z.object({
+  name: LocalizedText,
+  icon: PluginIcon.optional(),
+  order: z.number().int().nonnegative(),
+  params: ViewParams.refine((params) => !(PLUGIN_PROJECT_QUERY in params) && !(PLUGIN_OWNER_QUERY in params), {
+    error: () => copyOf(CONTRACTS_COPY).manifest.shortcutProject,
+  }),
+})
+
+export type WorkspaceShortcut = z.infer<typeof WorkspaceShortcut>
+
 const FileActionsUse = z.object({
   path: RelativeUrlPath,
   actions: z
@@ -356,6 +369,13 @@ export const PluginManifest = z
           })
           .optional(),
         pick: ViewParams.optional(),
+        shortcuts: z
+          .array(WorkspaceShortcut)
+          .max(WORKSPACE_SHORTCUTS_LIMIT)
+          .refine((shortcuts) => new Set(shortcuts.map((shortcut) => shortcut.order)).size === shortcuts.length, {
+            error: () => copyOf(CONTRACTS_COPY).manifest.shortcutRepeated,
+          })
+          .optional(),
       })
       .optional(),
     panel: z.boolean().default(true),
@@ -371,6 +391,7 @@ export const PluginManifest = z
     remoteRenders: RelativeUrlPath.optional(),
     projectDelete: RelativeUrlPath.optional(),
     work: RelativeUrlPath.optional(),
+    daily: RelativeUrlPath.optional(),
     storage: StorageUse.optional(),
     events: EventsUse.optional(),
     items: ProjectItemsUse.optional(),
@@ -395,6 +416,8 @@ export const PluginManifest = z
       ctx.addIssue({ code: 'custom', path: ['command'], message })
     }
     for (const message of entryIssues(manifest)) ctx.addIssue({ code: 'custom', path: ['sidebar'], message })
+    if (manifest.daily !== undefined && manifest.scope !== 'global')
+      ctx.addIssue({ code: 'custom', path: ['daily'], message: copyOf(CONTRACTS_COPY).manifest.dailyGlobal })
     if (manifest.turnUndo !== undefined && manifest.mcp === undefined)
       ctx.addIssue({
         code: 'custom',
@@ -415,6 +438,12 @@ export const PluginManifest = z
         code: 'custom',
         path: ['workspace', 'content', 'items'],
         message: copyOf(CONTRACTS_COPY).manifest.contentItems(contentItems),
+      })
+    if (manifest.workspace?.shortcuts && !manifest.panel)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['workspace', 'shortcuts'],
+        message: copyOf(CONTRACTS_COPY).manifest.panelShortcuts,
       })
     if (manifest.items && !manifest.panel)
       ctx.addIssue({ code: 'custom', path: ['items'], message: copyOf(CONTRACTS_COPY).manifest.panelItems })

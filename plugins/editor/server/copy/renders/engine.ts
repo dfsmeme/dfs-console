@@ -24,7 +24,10 @@ export const renderEngineCopy = bilingual({
       `工程锁定 hyperframes@${pinned}，${machine} 上已安装 ${found}。远程出片不联网，版本必须完全一致：先在 ${machine} 上本地出片一次，或安装 hyperframes ${pinned}`,
     remoteNoBrowser: (machine: string, version: string) =>
       `远程出片不联网，${machine} 上缺少 hyperframes 所需的 Chrome${version ? ` ${version}` : ''}：先在 ${machine} 上本地出片一次，或安装 Chrome`,
-    remoteRemotion: '远程出片只支持 HyperFrames 工程，Remotion 工程需在工程所在电脑上本地出片',
+    browser: (file: string) => `本机浏览器 ${file}`,
+    noBrowser: '未找到 Chrome 或 Chromium，安装后重试',
+    noFfmpeg: '未找到 ffmpeg 和 ffprobe，安装 FFmpeg 后重试',
+    remoteRemotion: 'Remotion 工程不支持远程出片，需在工程所在电脑上本地出片',
     remoteNoFfmpeg: (machine: string) =>
       `远程出片不联网，${machine} 上未找到 FFmpeg（ffmpeg 和 ffprobe）：在 ${machine} 上安装 FFmpeg 后重试`,
     remoteNoNode: (machine: string) => `${machine} 的 PATH 中未找到 Node.js，需在该机器上安装 Node.js 后重试`,
@@ -57,8 +60,10 @@ export const renderEngineCopy = bilingual({
       `The project pins hyperframes@${pinned}, but ${machine} has ${found}. Remote renders run offline and require an exact match. Render once locally on ${machine} or install hyperframes ${pinned}`,
     remoteNoBrowser: (machine: string, version: string) =>
       `Remote renders run offline. HyperFrames requires Chrome${version ? ` ${version}` : ''} on ${machine}. Render once locally there or install Chrome`,
-    remoteRemotion:
-      'Remote rendering supports only HyperFrames. Render Remotion projects locally on the project computer',
+    browser: (file: string) => `browser on this computer: ${file}`,
+    noBrowser: 'Chrome or Chromium was not found. Install it and retry',
+    noFfmpeg: 'ffmpeg and ffprobe were not found. Install FFmpeg and retry',
+    remoteRemotion: 'Remotion projects cannot be rendered remotely. Render locally on the project computer',
     remoteNoFfmpeg: (machine: string) =>
       `Remote renders run offline. FFmpeg (ffmpeg and ffprobe) not found on ${machine}. Install FFmpeg there and retry`,
     remoteNoNode: (machine: string) => `Node.js not found in PATH on ${machine}. Install Node.js there and retry`,

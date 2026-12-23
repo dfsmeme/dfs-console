@@ -1,4 +1,5 @@
 import { copyOf } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { Alert, AlertAction, AlertTitle } from '@dfs/ui/components/ui/alert'
 import {
   AlertDialog,
@@ -129,9 +130,9 @@ function AbandonDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>{copy.cancel}</AlertDialogClose>
-          <Button variant="destructive" loading={busy} onClick={confirm} data-confirm-abandon>
+          <BusyButton variant="destructive" loading={busy} onClick={confirm} data-confirm-abandon>
             {copy.discard}
-          </Button>
+          </BusyButton>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -188,10 +189,10 @@ export function CuratingBanner({
             {copy.openChat}
           </Button>
         ) : null}
-        <Button size="sm" variant={broken ? 'default' : 'outline'} loading={busy} onClick={hand} data-curating-hand>
+        <BusyButton size="sm" variant={broken ? 'default' : 'outline'} loading={busy} onClick={hand} data-curating-hand>
           <Sparkles />
           {thread ? copy.handAgain : copy.hand}
-        </Button>
+        </BusyButton>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAbandoning(true)} data-curating-abandon>
           <Trash2 />
           {copy.discard}

@@ -1,5 +1,6 @@
 import { fileKindOf } from '@dfs/contracts'
 import { DESKTOP_BRIDGE, type DesktopBridge } from '@dfs/contracts/desktop'
+import { desktopUploads } from '@dfs/contracts/uploads'
 
 export interface TransferItem {
   readonly kind: string
@@ -24,6 +25,7 @@ export function splitTransfer(transfer: Pick<Transfer, 'files' | 'items'>): Rece
   if (!transfer.items) return { files: Array.from(transfer.files), folders: [] }
   const files: File[] = []
   const folders: File[] = []
+  const desktop = desktopUploads()
   const handles = new Map<File, Promise<FileSystemHandle | null>>()
   for (const item of Array.from(transfer.items)) {
     if (item.kind !== 'file') continue
@@ -32,7 +34,7 @@ export function splitTransfer(transfer: Pick<Transfer, 'files' | 'items'>): Rece
     if (item.webkitGetAsEntry?.()?.isDirectory === true) folders.push(file)
     else {
       files.push(file)
-      const handle = item.getAsFileSystemHandle?.()
+      const handle = desktop ? null : item.getAsFileSystemHandle?.()
       if (handle)
         handles.set(
           file,

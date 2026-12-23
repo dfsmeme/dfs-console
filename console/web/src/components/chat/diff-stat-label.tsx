@@ -3,10 +3,6 @@ import { memo } from 'react'
 import { diffStatLabelCopy } from '../../copy/components/chat/diff-stat-label'
 import { useCopy } from '../../lib/language'
 
-export function hasNonZeroStat(stat: { additions: number; deletions: number }) {
-  return stat.additions > 0 || stat.deletions > 0
-}
-
 export function formatCompactDiffCount(value: number) {
   if (value < 1000) return String(value)
   if (value < 999_500) {

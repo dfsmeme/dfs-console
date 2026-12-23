@@ -1,9 +1,10 @@
-import { copyOf } from '@dfs/contracts'
+import { copyOf, listSeparator, localized, STYLE_SECTION_LIMIT } from '@dfs/contracts'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { copyText } from '@dfs/ui/lib/clipboard'
-import { copyStyle } from '@/lib/api'
+import { copyStyle, fetchStages, fetchStyle } from '@/lib/api'
 import { effectCard, styleCard } from '@/lib/refer-card'
 import { effectView, navigate, styleView } from '@/lib/view-state'
+import { overlongSections, sectionList } from '../../../shared/sections'
 import { itemActionsCopy } from '../copy/library/item-actions'
 import type { ShelfItem } from './shelf'
 
@@ -11,6 +12,31 @@ export const openItem = (item: Pick<ShelfItem, 'type' | 'id'>) =>
   void navigate(item.type === 'style' ? styleView(item.id) : effectView(item.id))
 
 export const itemCard = (item: ShelfItem) => (item.type === 'style' ? styleCard(item) : effectCard(item))
+
+const EXPORT_NOTE_MS = 15_000
+
+export async function noteExport(id: string) {
+  const result = await fetchStyle(id).catch(() => null)
+  const long = result?.ok ? overlongSections(result.style.sections) : []
+  if (!long.length) return
+  const stages = await fetchStages().catch(() => null)
+  const sections = sectionList(
+    stages?.stages ?? [],
+    long.map((section) => section.id),
+  )
+  const copy = copyOf(itemActionsCopy)
+  const nameOf = (id: string) => localized(sections.find((section) => section.id === id)?.name ?? id)
+  toastManager.add({
+    type: 'warning',
+    id: `export:${id}`,
+    title: copy.cantReimport,
+    description: copy.exportTooLong(
+      long.map((section) => copy.sectionLength(nameOf(section.id), section.length)).join(listSeparator()),
+      STYLE_SECTION_LIMIT,
+    ),
+    timeout: EXPORT_NOTE_MS,
+  })
+}
 
 export function copyAsNew(id: string) {
   copyStyle(id)

@@ -1,4 +1,5 @@
 import { isReferencePath } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { IconAction } from '@dfs/ui/components/icon-action'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -189,7 +190,7 @@ export function ProjectBar({
             </Button>
           ) : (
             <>
-              <Button
+              <BusyButton
                 className="min-w-0 flex-auto"
                 loading={busy}
                 disabled={project.gone || paths === null}
@@ -199,7 +200,7 @@ export function ProjectBar({
               >
                 <FolderInput />
                 <span className="truncate">{copy.add}</span>
-              </Button>
+              </BusyButton>
               <IconAction
                 label={copy.place}
                 variant="outline"

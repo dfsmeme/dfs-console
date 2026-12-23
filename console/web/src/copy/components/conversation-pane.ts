@@ -18,7 +18,6 @@ export const conversationPaneCopy = bilingual({
     history: '会话记录',
     jumpLatest: '跳到最新',
     loading: '正在读取会话…',
-    working: '助手正在工作',
   },
   en: {
     manage: 'Manage current chat',
@@ -37,6 +36,5 @@ export const conversationPaneCopy = bilingual({
     history: 'Chat history',
     jumpLatest: 'Jump to latest',
     loading: 'Loading chat…',
-    working: 'The agent is working',
   },
 })

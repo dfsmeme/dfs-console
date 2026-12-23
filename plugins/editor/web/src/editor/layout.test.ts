@@ -30,6 +30,22 @@ describe('右侧面板放哪', () => {
     expect(719 - sidePanelWidth(719)).toBeLessThan(520)
   })
 
+  it('画面让出面板的宽度后仍是原来的大小时，面板放在预览右边，时间线保持整宽', () => {
+    const portrait = { available: 832, chrome: 57, aspect: 16 / 9 }
+    expect(sidePanelMode(809, portrait)).toBe('stage')
+    expect(sidePanelMode(1290, portrait)).toBe('stage')
+    expect(sidePanelMode(700, portrait)).toBe('stage')
+  })
+
+  it('横屏画面会被面板挤小、预览太矮或窗口很窄时，仍按宽度决定', () => {
+    const landscape = { available: 832, chrome: 57, aspect: 9 / 16 }
+    expect(sidePanelMode(809, landscape)).toBe('below')
+    expect(sidePanelMode(1000, landscape)).toBe('side')
+    expect(sidePanelMode(809, { available: 420, chrome: 57, aspect: 16 / 9 })).toBe('below')
+    expect(sidePanelMode(390, { available: 700, chrome: 97, aspect: 16 / 9 })).toBe('sheet')
+    expect(sidePanelMode(809, { available: 832, chrome: 57, aspect: 0 })).toBe('below')
+  })
+
   it('还没量出宽度时放旁边', () => {
     expect(sidePanelMode(0)).toBe('side')
   })

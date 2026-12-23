@@ -10,6 +10,7 @@ import {
   type EngineProject,
   encodeToolWrites,
   engineProjectName,
+  isRemoteThread,
   listSeparator,
   noEngineName,
   PLUGIN_PROJECT_HEADER,
@@ -36,7 +37,17 @@ import { mcpText } from './agent-text/mcp.ts'
 import { assetTargetOf } from './asset-places.ts'
 import { CHECK_VIDEO, type CheckTools, callCheckTool, checkTool } from './checks/tool.ts'
 import { toolTitlesCopy } from './copy/tool-titles.ts'
+import type { EditService } from './edit/service.ts'
+import { callEditTool, EDIT_TOOL_NAMES, editToolsList } from './edit/tools.ts'
 import type { CompositionListing, FrameGrab, GrabRequest } from './frames/grabber.ts'
+import type { JianyingExports } from './jianying/manager.ts'
+import { callJianyingTool, EXPORT_JIANYING, jianyingTool } from './jianying/tools.ts'
+import {
+  callPublishingTool,
+  PUBLISHING_TOOL_NAMES,
+  type PublishingTools,
+  publishingToolsList,
+} from './publishing/tools.ts'
 import { callRenderTool, RENDER_TOOL_NAMES, type RenderTools, renderToolsList } from './renders/tools.ts'
 
 const say = () => agentCopy(mcpText)
@@ -296,6 +307,9 @@ export interface EngineTools {
   renders?: RenderTools
   assets?: AssetTools
   checks?: CheckTools
+  edit?: EditService
+  publishing?: PublishingTools
+  jianying?: JianyingExports
 }
 
 function machineFrom(value: string | null) {
@@ -315,13 +329,14 @@ async function buildServer(
   machine: string | null,
   writes?: ToolFileWrite[],
 ) {
-  const { renders, assets, checks, frames } = engines
+  const { renders, assets, checks, frames, edit, jianying } = engines
+  const publishing = isRemoteThread(threadId) ? undefined : engines.publishing
   const server = new Server(
     { name: 'dfs-editor', title: say().k4, version },
     {
       capabilities: { tools: {} },
       instructions: instructionsFor(
-        Boolean(frames || renders || assets || checks),
+        Boolean(frames || renders || assets || checks || edit),
         engines.project ? projectEngineText(engines.project().project, engines.project().problem) : '',
       ),
     },
@@ -332,11 +347,20 @@ async function buildServer(
       ...(assets ? [addAssetTool(assets.places())] : []),
       ...(renders ? renderToolsList() : []),
       ...(checks ? [checkTool()] : []),
+      ...(edit ? editToolsList() : []),
+      ...(publishing ? publishingToolsList() : []),
+      ...(jianying ? [jianyingTool()] : []),
     ],
   }))
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (renders && RENDER_TOOL_NAMES.includes(request.params.name))
       return callRenderTool(renders, request.params.name, request.params.arguments, projectId, threadId, machine)
+    if (edit && EDIT_TOOL_NAMES.includes(request.params.name))
+      return callEditTool(edit, request.params.name, request.params.arguments, { threadId, writes })
+    if (publishing && PUBLISHING_TOOL_NAMES.includes(request.params.name))
+      return callPublishingTool(publishing, request.params.name, request.params.arguments, projectId, threadId)
+    if (jianying && request.params.name === EXPORT_JIANYING)
+      return callJianyingTool(jianying, request.params.arguments, threadId)
     if (request.params.name === CHECK_VIDEO)
       return checks ? callCheckTool(checks, request.params.arguments) : errorResult(say().k3)
     if (request.params.name === ADD_ASSET)

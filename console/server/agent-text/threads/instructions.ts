@@ -103,7 +103,7 @@ export const instructionsAgentText = bilingual({
       box: (x: number, y: number, width: number, height: number) =>
         `在画面上的位置（合成的像素）：x ${x}，y ${y}，宽 ${width}，高 ${height}`,
       source:
-        '路径相对视频工程的根目录，位置是写这个元素的地方（Remotion 工程是 JSX，HyperFrames 工程是 HTML 的标签）；画面上的值（文字、颜色、位置、大小）可能来自常量、数据文件、按帧算出来或动画脚本，不一定直接写在这一行，顺着用到的变量和选择器去找。',
+        '路径相对视频工程的根目录，位置是写这个元素的地方；画面上的值（文字、颜色、位置、大小）可能来自常量、数据文件、按帧算出来或动画脚本，不一定直接写在这一行，顺着用到的变量和选择器去找。',
       context: '选中时附的说明：',
       request: '要做的：',
     },
@@ -217,7 +217,7 @@ export const instructionsAgentText = bilingual({
       box: (x: number, y: number, width: number, height: number) =>
         `Position on the frame (composition pixels): x ${x}, y ${y}, width ${width}, height ${height}`,
       source:
-        'Paths are relative to the video project root; the location is where the element is written (JSX in a Remotion project, an HTML tag in a HyperFrames project). Values on screen (text, color, position, size) may come from constants, data files, per-frame calculations or animation scripts, so they are not always written on that line; follow the variables and selectors it uses.',
+        'Paths are relative to the video project root; the location is where the element is written. Values on screen (text, color, position, size) may come from constants, data files, per-frame calculations or animation scripts, so they are not always written on that line; follow the variables and selectors it uses.',
       context: 'Note attached when selected:',
       request: 'What to do:',
     },

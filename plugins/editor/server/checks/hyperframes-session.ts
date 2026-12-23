@@ -1,14 +1,14 @@
 import { existsSync } from 'node:fs'
 import { mkdir, readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { shotOfMarker } from '@dfs/contracts'
 import { agentCopy } from '@dfs/plugin-server/agent-language'
 import { checksText } from '../agent-text/checks.ts'
+import { GUARD_FILE, preparePage, RUNTIME_FILE } from '../frame-page.ts'
 import { MEASURE_SOURCE } from '../frames/probe.ts'
-import { GUARD_FILE, preparePage, RUNTIME_FILE } from '../hyperframes-page.ts'
 import { lastLines, runHyperframes } from '../hyperframes-process.ts'
+import { hyperframesRuntime } from '../hyperframes-runtime.ts'
 import { hyperframesCommand, hyperframesRoot } from '../renders/engine.ts'
 import { sendFile, statPublicFile } from '../static.ts'
 import { type ChromePage, openPage } from './cdp.ts'
@@ -24,7 +24,6 @@ import type { AudioClip, ChunkCapture, CodeSpan, Discovery, LayoutSample } from 
 
 const say = () => agentCopy(checksText)
 
-const RUNTIME_SCRIPT = createRequire(import.meta.url).resolve('@hyperframes/core/runtime')
 const READY_TIMEOUT_MS = 45_000
 const COMMAND_TIMEOUT_MS = 60_000
 const ENTRY = 'index.html'
@@ -205,7 +204,7 @@ export class HyperframesSession implements CheckSession {
     if (pathname === '/' || pathname === `/${ENTRY}`) {
       const source = await readFile(path.join(this.#engineDir, ENTRY), 'utf8')
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-      res.end(preparePage(source, '/'))
+      res.end(preparePage(source, '/', 'hyperframes'))
       return
     }
     if (pathname === `/${GUARD_FILE}`) {
@@ -213,7 +212,7 @@ export class HyperframesSession implements CheckSession {
       res.end(PAGE_PROBE)
       return
     }
-    if (pathname === `/${RUNTIME_FILE}`) return sendFile(req, res, RUNTIME_SCRIPT)
+    if (pathname === `/${RUNTIME_FILE}`) return sendFile(req, res, hyperframesRuntime())
     const found = await statPublicFile(this.#engineDir, (req.url ?? '/').split('?')[0]?.slice(1) ?? '')
     if (!found.ok) {
       res.writeHead(found.status)

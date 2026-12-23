@@ -35,9 +35,11 @@ export function useOnboarding() {
   }, [language])
   const recheck = useCallback(() => {
     setAction(null)
-    void load()
+    return load()
   }, [load])
-  useEffect(recheck, [recheck])
+  useEffect(() => {
+    void recheck()
+  }, [recheck])
   const busy = checking || action?.result === 'installing' || action?.result === 'checking'
   const install =
     bridge?.installTool && report?.tools

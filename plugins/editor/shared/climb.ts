@@ -1,7 +1,6 @@
-import type { HostClimb } from '@dfs/contracts'
+import type { Engine, HostClimb } from '@dfs/contracts'
 
 export const CLIMB_PATH = 'climb'
-export const CLIMB_WINDOW = 'climb'
 export const CLIMB_PARAM = 'climb'
 export const CLIMB_A_PARAM = 'a'
 export const CLIMB_B_PARAM = 'b'
@@ -11,6 +10,7 @@ export interface ClimbsResponse {
 }
 
 export interface ClimbPlayResponse {
+  engine: Engine
   pass: string
   renewed: boolean
   path: string

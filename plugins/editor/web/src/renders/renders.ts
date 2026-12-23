@@ -11,6 +11,7 @@ import {
 } from '@dfs/contracts'
 import { appUrl } from '@/lib/app-url'
 import type { ComposeParams } from '@/lib/host'
+import { isPublishSection, PUBLISH_SECTION_PARAM } from '../../../shared/publishing'
 import { durationText, failureText, failureTitle } from '../../../shared/render-text'
 import {
   RENDER_OUT_PATH,
@@ -42,12 +43,17 @@ export function rendersOpenRequest(params: Record<string, string> = {}): ViewOpe
 export function rendersParamsOf(search: URLSearchParams | Record<string, string>) {
   const get = (name: string) => (search instanceof URLSearchParams ? search.get(name) : (search[name] ?? null))
   const round = Number(get(RENDER_ROUND_PARAM))
-  return { round: Number.isInteger(round) && round > 0 ? round : null }
+  const section = get(PUBLISH_SECTION_PARAM)
+  return {
+    round: Number.isInteger(round) && round > 0 ? round : null,
+    section: isPublishSection(section) ? section : null,
+  }
 }
 
 export function withoutRendersParams(search: string) {
   const params = new URLSearchParams(search)
   params.delete(RENDER_ROUND_PARAM)
+  params.delete(PUBLISH_SECTION_PARAM)
   const text = params.toString()
   return text ? `?${text}` : ''
 }
@@ -94,6 +100,10 @@ export function recordOfRound(records: readonly RenderRecord[], round: number | 
     records.find((record) => record.round === round) ??
     null
   )
+}
+
+export function latestDone(records: readonly RenderRecord[]) {
+  return records.find((record) => record.result === 'done') ?? null
 }
 
 export interface RenderSource {

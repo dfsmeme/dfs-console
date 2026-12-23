@@ -1,4 +1,5 @@
 import { localized } from '@dfs/contracts'
+import { BusyButton } from '@dfs/ui/components/busy-button'
 import { ErrorText } from '@dfs/ui/components/error-text'
 import { Badge } from '@dfs/ui/components/ui/badge'
 import { Button } from '@dfs/ui/components/ui/button'
@@ -35,28 +36,33 @@ export function useAction() {
 
 export function ConfirmButton({
   label,
+  name,
   confirmLabel,
+  quiet = false,
   busy,
   onConfirm,
   ...data
 }: {
   label: string
+  name?: string
   confirmLabel: string
+  quiet?: boolean
   busy: boolean
   onConfirm: () => void
 } & Record<`data-${string}`, string>) {
   const confirm = useArmedConfirm<HTMLButtonElement>(busy)
   return (
-    <Button
+    <BusyButton
       ref={confirm.ref}
-      variant="destructive-outline"
+      variant={quiet && !confirm.armed ? 'ghost' : 'destructive-outline'}
       size="sm"
       loading={busy}
+      aria-label={name && !confirm.armed ? `${label} ${name}` : undefined}
       onClick={confirm.armed ? onConfirm : confirm.arm}
       {...data}
     >
       <span className="tabular-nums">{confirm.armed ? confirm.label(confirmLabel) : label}</span>
-    </Button>
+    </BusyButton>
   )
 }
 
@@ -127,7 +133,7 @@ function PeerRow({
         control={
           <span className="flex flex-wrap items-center justify-end gap-2">
             {!peer.confirmed ? (
-              <Button
+              <BusyButton
                 size="sm"
                 disabled={peer.adding || Boolean(peer.problem)}
                 loading={action.busy === 'confirm'}
@@ -136,10 +142,10 @@ function PeerRow({
               >
                 <ShieldCheck aria-hidden="true" />
                 {copy.sameFingerprint}
-              </Button>
+              </BusyButton>
             ) : null}
             {peer.confirmed && !peer.online && dialAddress ? (
-              <Button
+              <BusyButton
                 size="sm"
                 variant="outline"
                 loading={action.busy === 'retry'}
@@ -147,7 +153,7 @@ function PeerRow({
                 data-remote-retry
               >
                 {copy.retry}
-              </Button>
+              </BusyButton>
             ) : null}
             {children ? (
               <CollapsibleTrigger render={<Button size="sm" variant="outline" data-remote-grants-toggle />}>
@@ -241,7 +247,7 @@ function InviteRow() {
         ) : undefined
       }
       control={
-        <Button
+        <BusyButton
           variant="outline"
           size="sm"
           loading={action.busy === 'invite'}
@@ -250,7 +256,7 @@ function InviteRow() {
         >
           <KeyRound aria-hidden="true" />
           {copy.makeCode}
-        </Button>
+        </BusyButton>
       }
     >
       <dl
@@ -305,7 +311,8 @@ function ConnectRow() {
   const [address, setAddress] = useState('')
   const [code, setCode] = useState('')
   const [done, setDone] = useState<string | null>(null)
-  const submit = () =>
+  const submit = () => {
+    if (action.busy || !address.trim() || !code.trim()) return
     action.run('connect', async () => {
       setDone(null)
       const result = await connectToConsole(address.trim(), code.trim())
@@ -313,6 +320,7 @@ function ConnectRow() {
       setCode('')
       setDone(result.peer?.confirmed ? copy.alreadyAdded : copy.connected)
     })
+  }
   return (
     <SettingsRow
       title={copy.connectTitle}
@@ -358,7 +366,7 @@ function ConnectRow() {
             data-remote-code-input
           />
         </Label>
-        <Button
+        <BusyButton
           type="submit"
           size="sm"
           loading={action.busy === 'connect'}
@@ -367,7 +375,7 @@ function ConnectRow() {
         >
           <Link2 aria-hidden="true" />
           {copy.connect}
-        </Button>
+        </BusyButton>
       </form>
     </SettingsRow>
   )

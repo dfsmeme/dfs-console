@@ -10,9 +10,9 @@ export const consoleSettingsCopy = bilingual({
     language: '语言',
     newProjectsDir: '新建项目的目录',
     remoteAccess: '远程访问',
+    remoteAccessDescription: '手机和其他电脑的浏览器通过 Tailscale HTTPS 地址访问',
     lanDirect: '内网直连',
-    lanDirectDescription:
-      '桌面客户端可通过局域网或 Tailscale IP 直连，工作台之间可通过 Tailscale IP 互连。只用本机或 Tailscale HTTPS 时可关闭。',
+    lanDirectDescription: '桌面客户端通过内网或 Tailscale IP 连接，工作台互连仅使用 Tailscale IP',
     machineName: '本机名称',
     machineNameDescription: '其他工作台在远程项目中看到的本机名称',
     machineNameEmpty: '名称不能为空',
@@ -29,9 +29,10 @@ export const consoleSettingsCopy = bilingual({
     language: 'Language',
     newProjectsDir: 'New projects folder',
     remoteAccess: 'Remote access',
+    remoteAccessDescription: 'Browsers on phones and other computers use the Tailscale HTTPS address',
     lanDirect: 'LAN direct',
     lanDirectDescription:
-      'Desktop clients can connect over the LAN or via a Tailscale IP. Other consoles can connect via a Tailscale IP. You can turn this off if you only use this computer or Tailscale HTTPS.',
+      'Desktop clients connect over the LAN or a Tailscale IP. Other consoles only use a Tailscale IP',
     machineName: 'Name of this computer',
     machineNameDescription: 'How other consoles show this computer in remote projects',
     machineNameEmpty: "The name can't be empty",

@@ -27,7 +27,7 @@ export const reachabilityCopy = bilingual({
     tailnetDirectOff: '内网直连已关闭。开启后，tailnet 中的桌面客户端可直连此地址',
     noLan: '本机暂无内网地址，连接 Wi-Fi 或有线网络后可用',
     peerLocal: '只能连接这台电脑上的其他工作台',
-    peerLan: '局域网地址不加密，不能用于互连',
+    peerLan: '内网地址不加密，不能用于互连',
     peerDirectOff: '内网直连已关闭。开启后可使用此地址互连',
     peerDirectProblem: '内网直连未能开启',
     peerRemoteOff: '远程访问已关闭，开启后可用',

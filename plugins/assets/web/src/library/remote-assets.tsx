@@ -113,17 +113,22 @@ export function useRemoteAssets(
 export function MachineFilter({
   machines,
   value,
+  stacked,
   onChange,
 }: {
   machines: readonly RemoteMachineAssets[]
   value: string
+  stacked: boolean
   onChange: (next: string) => void
 }) {
   const copy = useCopy(remoteAssetsCopy)
   if (!machines.length) return null
   const selected = machines.find((entry) => entry.machine === value)
   return (
-    <div className="flex min-w-0 flex-1 basis-40 items-center gap-2" data-machine-filter>
+    <div
+      className={cn('flex min-w-0 items-center gap-2', stacked ? 'basis-full' : 'max-w-56 shrink-0')}
+      data-machine-filter
+    >
       <Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       <Select
         value={value}

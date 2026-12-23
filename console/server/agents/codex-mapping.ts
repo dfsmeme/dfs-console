@@ -11,6 +11,7 @@ import type {
 import { CODEX_IMAGE_TOOL } from '../../shared/api.ts'
 import { codexErrorLink } from '../../shared/codex-auth.ts'
 import { codexMappingCopy } from '../copy/agents/codex-mapping.ts'
+import { generatedArtifact, MAX_GENERATED_BYTES } from './codex-artifact.ts'
 import { failureOf, kindOf } from './failure.ts'
 import { type ApprovalAnswer, clipOutput, compactJson, contentImages, type ToolImageData } from './types.ts'
 
@@ -59,8 +60,6 @@ function mcpOutput(item: Fields) {
   return content.some((part) => part.type === 'image') ? '' : clipOutput(compactJson(result))
 }
 
-const MAX_GENERATED_BYTES = 32 * 1024 * 1024
-
 export function codexImageProblem(item: CodexItem, storageFailed: boolean) {
   const copy = copyOf(codexMappingCopy)
   if (storageFailed) return copy.imageStorage
@@ -87,10 +86,15 @@ function generatedImageType(bytes: Buffer) {
   return null
 }
 
-export function codexToolImages(item: CodexItem): ToolImageData[] {
+export function codexToolImages(item: CodexItem, local?: { home: string; thread: string }): ToolImageData[] {
   if (item.type === 'imageGeneration') {
     if (item.status !== 'completed' || item.failure) return []
     const data = text(item.result).trim()
+    if (!data && local && text(item.savedPath)) {
+      const bytes = generatedArtifact(local.home, local.thread, item.id, item.savedPath)
+      const mimeType = bytes && generatedImageType(bytes)
+      return bytes && mimeType ? [{ mimeType, data: bytes.toString('base64'), caption: null }] : []
+    }
     if (!data || Buffer.byteLength(data, 'base64') > MAX_GENERATED_BYTES) return []
     const bytes = Buffer.from(data, 'base64')
     if (bytes.toString('base64') !== data) return []

@@ -4,7 +4,6 @@ import { type StatusKind, StatusMark } from '@dfs/ui/components/status-mark'
 import { Button } from '@dfs/ui/components/ui/button'
 import { Input } from '@dfs/ui/components/ui/input'
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@dfs/ui/components/ui/menu'
-import { Popover, PopoverPopup, PopoverTrigger } from '@dfs/ui/components/ui/popover'
 import { SidebarGroup, SidebarGroupContent } from '@dfs/ui/components/ui/sidebar'
 import { toastManager } from '@dfs/ui/components/ui/toast'
 import { Tooltip, TooltipPopup, TooltipTrigger } from '@dfs/ui/components/ui/tooltip'
@@ -25,7 +24,7 @@ import { MENU_ROW_CLASS } from '@/components/item-menu'
 import { useAttentionNow } from '@/lib/attention-clock'
 import { keptDrafts, useDeck } from '@/lib/deck'
 import { useListedDrafts } from '@/lib/draft-content'
-import { formatListTime } from '@/lib/format'
+import { formatListTime, formatRelative } from '@/lib/format'
 import { useHeldOrder } from '@/lib/held-order'
 import { readPref, SIDEBAR_CHILDREN_OPEN_KEY, subscribePrefs, writePref } from '@/lib/layout-prefs'
 import { refreshProjectList, useCachedProjectList, useDraftAccess, useProjectListError } from '@/lib/projects'
@@ -54,16 +53,16 @@ import {
 import { beginRename } from '@/lib/thread-title'
 import { reloadThreads, useThreads } from '@/lib/threads'
 import { AGY_DEFAULT_MODEL, type ProjectSummary, THREAD_TITLE_MAX, type ThreadSummary } from '../../../../shared/api'
-import { projectHint, projectLabel } from '../../../../shared/project-title'
+import { projectHint } from '../../../../shared/project-title'
 import { providerModelPickerCopy } from '../../copy/components/chat/provider-model-picker'
 import { sidebarCopy } from '../../copy/components/shell/sidebar'
 import { threadListCopy } from '../../copy/components/shell/thread-list'
 import { useCopy } from '../../lib/language'
-import { RailNeedsYou, useNeedsRows } from './needs-you'
 import { NEW_THREAD_LABEL } from './new-thread-menu'
 import { useShowProjectThreads } from './project-menu'
 import { useShell } from './shell-context'
 import type { SidebarActive } from './sidebar'
+import { SECTION_HEAD, SECTION_TITLE } from './sidebar-section'
 import {
   menuRow,
   type ThreadConfirm,
@@ -132,7 +131,7 @@ function RenameRow({ thread, onDone }: { thread: ThreadSummary; onDone: () => vo
     })
   }
   return (
-    <li className="flex h-11 min-w-0 items-center">
+    <li className="flex h-8 min-w-0 items-center max-sm:h-10">
       <Input
         size="sm"
         ref={inputRef}
@@ -156,9 +155,9 @@ function RenameRow({ thread, onDone }: { thread: ThreadSummary; onDone: () => vo
   )
 }
 
-export const LIST_ROW = cn(
+const LIST_ROW = cn(
   MENU_ROW_CLASS,
-  'flex h-11 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-start text-foreground/90 outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[active=true]:bg-sidebar-accent data-[menu-open=true]:bg-sidebar-accent',
+  'flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-start text-foreground/80 text-sm outline-hidden ring-sidebar-ring transition-colors max-sm:h-10 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[active=true]:nav-current data-[menu-open=true]:not-data-[active=true]:bg-sidebar-accent',
 )
 
 function openMenuFrom(button: HTMLElement) {
@@ -183,7 +182,7 @@ export function MoreButton({ target, label, className }: { target: string; label
       data-thread-more
       onClick={(event) => openMenuFrom(event.currentTarget)}
       className={cn(
-        'absolute end-1 bottom-1 grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-colors pointer-coarse:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100',
+        'absolute inset-y-0 end-1 my-auto grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-0 outline-hidden transition-colors pointer-coarse:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100',
         className,
       )}
     >
@@ -210,11 +209,13 @@ function ThreadRow({
   status,
   ctx,
   lead,
+  count,
 }: {
   thread: ThreadSummary
   status: StatusKind | null
   ctx: RowContext
   lead?: ReactNode
+  count?: number
 }) {
   const tx = useCopy(threadListCopy)
   const { showChat, closeDrawer } = useShell()
@@ -232,7 +233,7 @@ function ThreadRow({
         ? copyOf(providerModelPickerCopy).agyDefault
         : thread.model,
     ),
-    status ? statusLabel(status) : null,
+    [status ? statusLabel(status) : null, formatRelative(thread.actedAt, ctx.now)].filter(Boolean).join(' · '),
   ].filter(Boolean)
   return (
     <li className="group/row relative min-w-0" data-thread-row={thread.id}>
@@ -251,9 +252,10 @@ function ThreadRow({
           }
           className={cn(
             LIST_ROW,
-            'h-9 gap-1.5 group-hover/row:bg-sidebar-accent sm:h-[34px] max-[1199px]:sm:h-8',
-            lead && 'ps-9',
-            closable && 'pointer-coarse:pe-10',
+            !current && 'group-hover/row:bg-sidebar-accent',
+            status && status !== 'pinned' && 'font-medium text-foreground',
+            lead && 'ps-7',
+            'pointer-coarse:pe-10',
           )}
           data-active={current ? 'true' : undefined}
           aria-current={current ? 'page' : undefined}
@@ -262,17 +264,30 @@ function ThreadRow({
           data-thread-status={status ?? undefined}
           {...{ [MENU_ATTR]: target }}
         >
-          <span className={cn('min-w-0 flex-1 truncate text-sm', current && 'font-semibold text-foreground')}>
-            {thread.title}
-          </span>
-          <ThreadStatus kind={status} />
           <span
             className={cn(
-              'shrink-0 text-end text-muted-foreground text-xs tabular-nums pointer-fine:group-hover/row:invisible',
-              closable && 'pointer-fine:min-w-11 pointer-fine:group-focus-within/row:invisible',
+              'min-w-0 flex-1 truncate',
+              closable
+                ? 'not-pointer-coarse:group-focus-within/row:row-fade not-pointer-coarse:group-hover/row:row-fade'
+                : 'not-pointer-coarse:group-hover/row:row-fade',
             )}
           >
-            {formatListTime(thread.actedAt, ctx.now)}
+            {thread.title}
+          </span>
+          <span
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 font-normal text-muted-foreground text-xs tabular-nums not-pointer-coarse:group-hover/row:invisible',
+              closable && 'not-pointer-coarse:group-focus-within/row:invisible',
+            )}
+          >
+            {count || null}
+            {status ? (
+              <span className="grid size-4 place-items-center">
+                <ThreadStatus kind={status} />
+              </span>
+            ) : (
+              <span className={cn(closable && 'pointer-coarse:hidden')}>{formatListTime(thread.actedAt, ctx.now)}</span>
+            )}
           </span>
         </TooltipTrigger>
         <TooltipPopup side="right" align="start" className="max-w-72">
@@ -288,7 +303,7 @@ function ThreadRow({
       <MoreButton
         target={target}
         label={tx.more}
-        className={closable ? 'end-7 top-1/2 -translate-y-1/2 group-focus-within/row:opacity-100' : undefined}
+        className={closable ? 'end-7 group-focus-within/row:opacity-100' : undefined}
       />
       {closable ? (
         <Tooltip>
@@ -299,7 +314,7 @@ function ThreadRow({
             data-thread-close={thread.id}
             {...{ [MENU_ATTR]: target }}
             onClick={(event) => ctx.onClose(thread, event.detail === 0)}
-            className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground pointer-fine:opacity-0 pointer-coarse:size-8 pointer-coarse:after:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+            className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground not-pointer-coarse:opacity-0 pointer-coarse:size-8 pointer-coarse:after:hidden hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground group-hover/row:opacity-100 group-focus-within/row:opacity-100"
           >
             <X aria-hidden="true" className="size-3.5 opacity-100" />
           </TooltipTrigger>
@@ -326,6 +341,7 @@ function ThreadNodeRow({ node, ctx }: { node: ThreadNode; ctx: RowContext }) {
         thread={thread}
         status={status}
         ctx={ctx}
+        count={node.descendantCount}
         lead={
           <button
             type="button"
@@ -334,10 +350,9 @@ function ThreadNodeRow({ node, ctx }: { node: ThreadNode; ctx: RowContext }) {
             aria-label={(open ? tx.collapseChildren : tx.expandChildren)(thread.title)}
             data-thread-children-toggle={thread.id}
             onClick={() => ctx.onToggleChildren(thread.id)}
-            className="absolute start-1.5 top-2 z-10 flex h-4 cursor-pointer items-center gap-0.5 rounded-sm px-0.5 text-xs text-muted-foreground tabular-nums leading-none outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground focus-visible:ring-2"
+            className="absolute inset-y-0 start-0.5 z-10 my-auto grid size-6 cursor-pointer place-items-center rounded-md text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-border/60 hover:text-sidebar-accent-foreground focus-visible:ring-2"
           >
-            {node.descendantCount}
-            <ChevronRight aria-hidden="true" className={cn('size-3 transition-transform', open && 'rotate-90')} />
+            <ChevronRight aria-hidden="true" className={cn('size-3.5 transition-transform', open && 'rotate-90')} />
           </button>
         }
       />
@@ -371,7 +386,7 @@ function DraftRow({ draft, current }: { draft: ListedDraft; current: boolean }) 
           showChat(true)
           closeDrawer()
         }}
-        className={cn(LIST_ROW, 'h-9 sm:h-[34px]')}
+        className={LIST_ROW}
         title={draftText(draft.snippet)}
         data-active={current ? 'true' : undefined}
         aria-current={current ? 'page' : undefined}
@@ -379,8 +394,14 @@ function DraftRow({ draft, current }: { draft: ListedDraft; current: boolean }) 
         data-thread-draft={draft.projectId}
         {...{ [MENU_ATTR]: target }}
       >
-        <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{draftText(draft.snippet)}</span>
-        <span className="size-4 shrink-0" />
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate not-pointer-coarse:group-hover/row:row-fade',
+            !current && 'text-muted-foreground',
+          )}
+        >
+          {draftText(draft.snippet)}
+        </span>
       </Link>
       <MoreButton target={target} label={tx.more} />
     </li>
@@ -450,90 +471,7 @@ export function useSidebarThreads(active: SidebarActive) {
   }
 }
 
-type SidebarThreads = ReturnType<typeof useSidebarThreads>
-export function ThreadRail({ data }: { data: SidebarThreads }) {
-  const tx = useCopy(sidebarCopy)
-  const { threads, list, currentThread, listedDrafts } = data
-  const { closeDrawer, showChat } = useShell()
-  const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
-  const now = useAttentionNow(threads)
-  const needs = useNeedsRows(threads, now, currentThread)
-  const projects = new Map(list?.projects.map((p) => [p.id, p]))
-  const results = [
-    ...[...projects.values()]
-      .filter((p) => !p.problem)
-      .map((p) => ({ projectId: p.id, title: projectLabel(p), path: projectPath(p.id) })),
-    ...listedDrafts.map((d) => ({ projectId: d.projectId, title: draftText(d.snippet), path: draftPath(d.projectId) })),
-    ...(threads ?? []).map((t) => ({ projectId: t.projectId, title: t.title, path: threadPath(t.id) })),
-  ]
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setOpen(true)
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
-  return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={
-            <Button
-              size="icon"
-              variant="ghost"
-              title={tx.find}
-              aria-label={tx.find}
-              data-find-threads
-              className="text-muted-foreground"
-            />
-          }
-        >
-          <Search />
-        </PopoverTrigger>
-        <PopoverPopup side="right" align="end" className="w-[min(22rem,calc(100vw-2rem))]">
-          <Input placeholder={tx.find} aria-label={tx.find} value={query} onChange={(e) => setQuery(e.target.value)} />
-          <div className="mt-2 max-h-[55svh] overflow-y-auto">
-            {results.map((result) => {
-              const project = projects.get(result.projectId)
-              if (
-                !project ||
-                ![result.title, projectLabel(project), project.name]
-                  .join(' ')
-                  .toLowerCase()
-                  .includes(query.trim().toLowerCase())
-              )
-                return null
-              return (
-                <Link
-                  to={result.path}
-                  key={result.path}
-                  onClick={() => {
-                    setOpen(false)
-                    showChat(true)
-                    closeDrawer()
-                  }}
-                  className="block rounded-lg p-2 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
-                  title={result.title}
-                >
-                  {result.path === projectPath(project.id) ? null : (
-                    <span className="block truncate text-muted-foreground text-xs">{projectLabel(project)}</span>
-                  )}
-                  <span className="block truncate">{result.title}</span>
-                </Link>
-              )
-            })}
-            <p className="hidden px-2 py-4 text-muted-foreground text-sm only:block">{copyOf(threadListCopy).empty}</p>
-          </div>
-        </PopoverPopup>
-      </Popover>
-      <RailNeedsYou rows={needs} projects={projects} currentThread={currentThread} />
-    </>
-  )
-}
+export type SidebarThreads = ReturnType<typeof useSidebarThreads>
 
 export function ThreadsSection({
   data,
@@ -641,13 +579,10 @@ export function ThreadsSection({
   }
   return (
     <>
-      <SidebarGroup ref={section} aria-label={tx.threads} className="py-1">
-        <div className="mb-1 flex h-8 min-w-0 items-center gap-0.5 text-muted-foreground">
+      <SidebarGroup ref={section} aria-label={tx.threads} className="py-0">
+        <div className={SECTION_HEAD}>
           <Menu>
-            <MenuTrigger
-              className="flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-xs hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring"
-              data-thread-filter={scope}
-            >
+            <MenuTrigger className={SECTION_TITLE} data-thread-filter={scope}>
               <span className="truncate">{all ? tx.threads : tx[scope]}</span>
               <ChevronDown className="size-3 shrink-0" />
             </MenuTrigger>
@@ -731,7 +666,7 @@ export function ThreadsSection({
             ) : null}
             {older?.length && (olderOpen || keyword) ? (
               <li className="min-w-0">
-                <ul id="thread-older">
+                <ul id="thread-older" className="flex flex-col gap-0.5">
                   {older.map((node) => (
                     <ThreadNodeRow key={node.thread.id} node={node} ctx={ctx} />
                   ))}

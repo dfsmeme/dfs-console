@@ -1452,20 +1452,48 @@ describe('桌面程序里的上传', () => {
     return { api, acts, push: (next: DesktopUploadState) => push?.(next) }
   }
 
+  const desktopTarget = {
+    kind: 'thread' as const,
+    title: null,
+    threadKey: 'new',
+    projectId: null,
+    selectionIds: ['a'.repeat(32)],
+  }
+  const desktopPairTarget = { ...desktopTarget, selectionIds: ['a'.repeat(32), 'b'.repeat(32)] }
+
   it.each([true, false])('准备素材库失败时尚未建批，桌面桥 %s', async (desktop) => {
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
     const ensure = vi.fn().mockRejectedValue(new Error('not ready'))
     const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop ? api : null, ensure })
-    const target = {
-      kind: 'thread' as const,
-      title: null,
-      threadKey: 'new',
-      projectId: null,
-      selectionIds: ['a'.repeat(32)],
-    }
+    const target = desktopTarget
     await expect(center.submit([file('a', 7)], target)).rejects.toBeInstanceOf(UploadBatchNotCreated)
     expect(fetch).not.toHaveBeenCalled()
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it.each(['ensure', 'state'] as const)('桌面上传前的 %s 失联后解除等待，迟到不建批', async (step) => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const { api } = fakeDesktop()
+    const add = vi.spyOn(api, 'add')
+    const wait = gate()
+    api.state = async () => {
+      if (step === 'state') await wait.promise
+      return { items: [], canUploadSelections: true }
+    }
+    const ensure = async () => {
+      if (step === 'ensure') await wait.promise
+    }
+    const center = new UploadCenter({ base: '/a/', live: false, desktop: api, ensure })
+    const result = center.submit([file('a', 7)], desktopTarget)
+    const failed = expect(result).rejects.toBeInstanceOf(UploadBatchNotCreated)
+    await vi.advanceTimersByTimeAsync(45_000)
+    await failed
+    wait.resolve()
+    await vi.advanceTimersByTimeAsync(0)
     expect(add).not.toHaveBeenCalled()
   })
 
@@ -1473,13 +1501,7 @@ describe('桌面程序里的上传', () => {
     const { api } = fakeDesktop()
     const add = vi.spyOn(api, 'add')
     const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
-    const target = {
-      kind: 'thread' as const,
-      title: null,
-      threadKey: 'new',
-      projectId: null,
-      selectionIds: ['a'.repeat(32), 'b'.repeat(32)],
-    }
+    const target = desktopPairTarget
     const files = [file('a', 7), file('b', 8)]
     const first = center.submit(files, target)
     await expect(first).rejects.toThrow(/桌面程序|desktop app/)
@@ -1685,8 +1707,9 @@ describe('桌面程序里的上传', () => {
       fixes: [],
     }
     push({ items: [item], canCancelBatchItem: true })
-    pending.resolve()
     await refresh
+    pending.resolve()
+    await settle()
     expect(center.snapshot().local.i?.sent).toBe(5)
     expect(await center.cancel({ batchId: 'b', itemId: 'i' })).toBe(true)
   })
@@ -1942,6 +1965,101 @@ describe('桌面程序里的上传', () => {
     expect(panelText(center)).toContain('1 / 1 个')
   })
 
+  it('会话已有进度时漏掉完成事件，批次汇总补查明细，不被更早的查询挡住', async () => {
+    const { center, announce } = await desktopHandoff()
+    await fakeFetch('/a/api/upload-batches', {
+      method: 'POST',
+      body: JSON.stringify({
+        target: { ...desktopTarget, kind: 'thread-selection' },
+        items: [{ name: 'take.wav', size: 10 }],
+      }),
+    })
+    const [batch] = batches.values()
+    const [item] = items.values()
+    batch.backend = 'desktop'
+    Object.assign(item, { state: 'uploading', offset: 5 })
+    announce(batch)
+    await center.loadItems(batch.id)
+    const hold = gate()
+    vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
+      const before = await fakeFetch(String(url), init)
+      await hold.promise
+      return before
+    })
+    const old = center.loadItems(batch.id)
+    Object.assign(item, { state: 'done', assetId: 'asset', offset: 10 })
+    announce({ ...batch, state: 'done', counts: { ...batch.counts, done: 1, queued: 0 } })
+    await settle()
+    expect(center.snapshot().items[batch.id]?.[0]?.assetId).toBe('asset')
+    hold.resolve()
+    await old
+    expect(center.snapshot().items[batch.id]?.[0]?.state).toBe('done')
+  })
+
+  it('桌面回执后列表卡在响应头、首次明细失败，仍交回批号并在原窗口恢复', async () => {
+    const { api } = fakeDesktop()
+    const add = vi.spyOn(api, 'add')
+    vi.spyOn(api, 'state').mockResolvedValue({ items: [], canUploadSelections: true, canCancelBatchItem: true })
+    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
+    const target = desktopPairTarget
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const hold = gate()
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const response = await fakeFetch(String(url), init)
+      if (String(url).endsWith('/upload-batches')) {
+        expect(init?.signal).toBeInstanceOf(AbortSignal)
+        const json = response.json.bind(response)
+        response.json = () => hold.promise.then(json)
+      }
+      return response
+    })
+    const submitted = vi.fn()
+    void center.submit([file('a.mov', 10), file('b.png', 10)], target).then(submitted)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitted).toHaveBeenCalledOnce()
+    const [native, page] = [...items.values()]
+    expect(submitted).toHaveBeenCalledWith({ batchId: native.batchId, itemIds: [native.id, page.id] })
+    expect(center.snapshot().local[page.id]).toMatchObject({ pageOnly: true })
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'))
+    hold.resolve()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(center.snapshot().items[native.batchId as string]).toHaveLength(2)
+    expect(patches.map(({ id }) => id)).toEqual([page.id])
+    expect(add).toHaveBeenCalledOnce()
+    patches[0].respond()
+  })
+
+  it('页面代传按无进度时长让出队列，重查断点后只送余下的字节', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    const { api } = fakeDesktop()
+    const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
+    const submit = () => center.submit([file('a.mov', 10), file('b.png', 10)], { kind: 'library', projectId: null })
+    const first = await submit()
+    const next = await submit()
+    const item = items.get(first.itemIds[1] as string) as Item
+    for (const bytes of [2, 4, 6]) {
+      await vi.advanceTimersByTimeAsync(40_000)
+      patches[0].progress(bytes)
+      expect(patches).toHaveLength(1)
+    }
+    item.offset = 5
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(patches[1]?.id).toBe(next.itemIds[1])
+    await center.cancel({ batchId: next.batchId, itemId: patches[1].id })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(patches[2]).toMatchObject({ id: item.id, offset: 5, size: 5 })
+    patches[2].respond()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(patches).toHaveLength(3)
+    expect(center.hasLocalWork()).toBe(false)
+  })
+
   it('有本机路径的交给桌面程序传，交回来的由页面传；暂停走桌面程序', async () => {
     const desktop = fakeDesktop()
     const center = new UploadCenter({ base: '/a/', live: false, desktop: desktop.api })
@@ -2086,9 +2204,10 @@ describe('桌面程序里的上传', () => {
   )
 
   it('取消前发出的旧明细迟到，不能恢复已确认取消的条目', async () => {
-    const { api } = fakeDesktop()
+    const { api, push } = fakeDesktop()
     const center = new UploadCenter({ base: '/a/', live: false, desktop: api })
     const { batchId, itemIds } = await center.submit([file('a.mov', 10)], { kind: 'library', projectId: null })
+    const stale = await api.state()
     await center.loadItems(batchId)
     const hold = gate()
     vi.mocked(fetch).mockImplementationOnce(async (url, init) => {
@@ -2100,6 +2219,9 @@ describe('桌面程序里的上传', () => {
     expect(await center.cancel({ batchId, itemId: itemIds[0] as string })).toBe(true)
     hold.resolve()
     await pending
+    await settle()
+    push(stale)
+    expect(center.snapshot().local[itemIds[0] as string]).toBeUndefined()
     expect(center.snapshot().items[batchId]).toEqual([])
   })
 

@@ -4,7 +4,7 @@ import { toastManager } from '@dfs/ui/components/ui/toast'
 import { reviewId } from '@dfs/ui/lib/review-entry'
 import { UploadBatchNotCreated } from '@dfs/ui/lib/upload-center'
 import { canPickHandles } from '@dfs/ui/lib/upload-handles'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { desktopPathOf, type FilePlan, planFiles, type Received, routeFiles } from '@/lib/file-drop'
 import { pathsText } from '@/lib/file-paths'
 import { useGlobalPlugins } from '@/lib/global-plugins'
@@ -35,7 +35,7 @@ import {
   libraryStatus,
   remoteLibraryCard,
 } from '@/lib/uploads/library'
-import { PendingFiles } from '@/lib/uploads/pending-files'
+import { pendingFilesForDraft } from '@/lib/uploads/pending-files'
 import { threadSelection } from '@/lib/uploads/thread-selection'
 import type { Reviews } from '@/lib/use-reviews'
 import { HANDOFF_CARD_LIMIT } from '../../../../shared/api'
@@ -50,12 +50,11 @@ function errorText(error: unknown) {
   return message.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
 }
 
-function warn(title: string, description?: string) {
-  toastManager.add({ title, ...(description ? { description } : {}), type: 'warning' })
-}
+type ShowNotice = (text: string, tone: 'info' | 'warning') => boolean
 
 export function useFileReceiver({
   visible,
+  onNotice,
   reviews,
   projectId,
   thread,
@@ -68,6 +67,7 @@ export function useFileReceiver({
   insertText,
 }: {
   visible?: boolean
+  onNotice?: ShowNotice
   reviews?: Pick<Reviews, 'scope' | 'uploads'>
   uploadOnly?: boolean
   access?: AttachmentAccess
@@ -79,6 +79,13 @@ export function useFileReceiver({
   addCard: (card: HandoffDraft, id: string) => Promise<boolean>
   insertText: (text: string) => void
 }) {
+  const warn = useCallback(
+    (title: string, description?: string) => {
+      if (onNotice?.(description ? `${title} · ${description}` : title, 'warning')) return
+      toastManager.add({ title, ...(description ? { description } : {}), type: 'warning' })
+    },
+    [onNotice],
+  )
   const plugins = useGlobalPlugins()
   const projects = useCachedProjectList()
   const { threads } = useThreads()
@@ -100,7 +107,8 @@ export function useFileReceiver({
     () => (generation !== null && threadKey !== draftKey ? [threadKey, draftKey] : [threadKey]),
     [threadKey, draftKey, generation],
   )
-  const [ordinary] = useState(() => new PendingFiles())
+  const localDraft = remote ? undefined : reviews?.scope.key
+  const ordinary = useMemo(() => pendingFilesForDraft(localDraft), [localDraft])
   const files = access?.files ?? ordinary
   const pending = useSyncExternalStore(files.subscribe, files.snapshot)
   const owner = access ?? sendGrant
@@ -109,7 +117,14 @@ export function useFileReceiver({
   const warned = useRef(new Set<string>())
   const projectDirs = [projectDir, worktreeDir].filter((dir): dir is string => Boolean(dir))
   const dirsKnown = projectId === null || projectDir !== null
-  const context = { files, projectId, thread, plugins, insertText, projectDirs, dirsKnown, threadKey, remote, access }
+  const context = { files, projectId, thread, plugins, insertText, projectDirs, dirsKnown, remote, access }
+  const shown = useRef<symbol | null>(null)
+  useLayoutEffect(() => {
+    shown.current = visible ? Symbol(localDraft ?? threadKey) : null
+    return () => {
+      shown.current = null
+    }
+  }, [visible, threadKey, localDraft])
   const latest = useRef(context)
   latest.current = context
 
@@ -123,7 +138,19 @@ export function useFileReceiver({
   )
   const included = useSyncExternalStore(threadSelection.subscribe, threadSelection.snapshot)
   const scoped = useMemo(() => threadUploads(snapshot, threadKeys), [snapshot, threadKeys])
-  const choices = access ? null : scoped.choices
+  const choices = useMemo(() => {
+    if (access) return null
+    if (!localDraft || !pending.length) return scoped.choices
+    const merged = new Map(scoped.choices)
+    for (const { batchId, key, selectionId } of pending) {
+      const item = `${batchId}:${key}`
+      if (selectionId && !merged.has(item)) merged.set(item, selectionId)
+    }
+    return merged
+  }, [access, localDraft, pending, scoped.choices])
+  useEffect(() => {
+    if (localDraft && pending.length) files.confirm(scoped.choices)
+  }, [localDraft, files, pending, scoped.choices])
   const selected = useCallback(
     (batchId: string | null, id: string) =>
       access
@@ -180,7 +207,7 @@ export function useFileReceiver({
     }
   }, [center, check, complete, allowed, sendGrant, threadKeys, visible, foreground])
 
-  const uploads = files.drafts(access?.threadKey ?? '', uploadDrafts(scoped, state, selected))
+  const uploads = files.drafts(access?.threadKey ?? '', uploadDrafts(scoped, state, selected), selected)
   if (!complete)
     for (const { selectionId, name, size } of missing)
       uploads.push({
@@ -324,8 +351,9 @@ export function useFileReceiver({
           if (added) {
             markDelivered(id)
             if (access) files.remove(access.threadKey, item.batchId, id)
-            if (item.duplicate)
-              toastManager.add({ title: copyOf(fileReceiverCopy).duplicate, description: item.name, type: 'info' })
+            const { duplicate } = copyOf(fileReceiverCopy)
+            if (item.duplicate && !onNotice?.(duplicate, 'info'))
+              toastManager.add({ title: duplicate, description: item.name, type: 'info' })
           } else if (ready()) warn(HANDOFF_LIMIT_MESSAGE())
           settle(added ? 'finished' : 'failed')
         } catch (error) {
@@ -354,10 +382,13 @@ export function useFileReceiver({
     projectId,
     allowed,
     remote,
+    warn,
+    onNotice,
   ])
 
   const receive = useCallback<FileTarget>(
     (received) => {
+      const view = shown.current
       const { access: permit, files } = latest.current
       if (permit && !permit.allowed()) return
       const { plugins: known, projectDirs: dirs, dirsKnown, insertText: insert, remote: elsewhere } = latest.current
@@ -440,7 +471,10 @@ export function useFileReceiver({
           if (!drafts.length) return
           if (!permit) {
             const ids = drafts.map((draft) => draft.key)
-            if (!(await threadSelection.reserve(project, ids))) return
+            if (!(await threadSelection.reserve(project, ids))) {
+              failed = !!localDraft
+              return
+            }
             if (isRemoteProject(project) && grantGeneration && scope)
               await scope.rememberUploads(
                 drafts.map(({ key, file }) => ({
@@ -494,8 +528,8 @@ export function useFileReceiver({
           }
           finishRegistration?.(result.batchId)
           finishRegistration = undefined
+          if (permit || localDraft) failed = !result.batchId || submittedKeys.some((_, index) => !result.itemIds[index])
           if (permit) {
-            failed = !result.batchId || submittedKeys.some((_, index) => !result.itemIds[index])
             target.onHeldResult(result.batchId, (settled) => {
               for (const itemId of files.submitted(result.itemIds, settled))
                 void target.cancel({ batchId: settled.batchId, itemId })
@@ -519,12 +553,18 @@ export function useFileReceiver({
             return
           }
           if (error instanceof UploadBatchNotCreated) submittedKeys = []
+          failed = !!localDraft
           const reason = errorText(error)
-          const others = picked.filter((file) => !takenMedia.some((entry) => entry.file === file))
-          if (takenMedia.length && !libraryReady && latest.current.threadKey === threadKey) {
-            insert(pathsText(takenMedia.map((entry) => entry.path)))
-            warn(copy.notInLibrary(names(takenMedia)), reason)
-          } else if (takenMedia.length) warn(copy.uploadFailed(names(takenMedia)), reason)
+          const remaining = new Map(
+            picked.map((file, index) => [file, waiting[index].key] as const).filter(([, key]) => files.has(key)),
+          )
+          const media = takenMedia.filter((entry) => remaining.has(entry.file))
+          const others = [...remaining.keys()].filter((file) => !media.some((entry) => entry.file === file))
+          if (media.length && !libraryReady && view && shown.current === view && scope?.active() !== false) {
+            insert(pathsText(media.map((entry) => entry.path)))
+            for (const [file, key] of remaining) if (!others.includes(file)) files.remove('', null, key)
+            warn(copy.notInLibrary(names(media)), reason)
+          } else if (media.length) warn(copy.uploadFailed(names(media)), reason)
           if (others.length) warn(copy.uploadFailed(others.map((file) => file.name).join(', ')), reason)
         } finally {
           finishRegistration?.()
@@ -533,7 +573,7 @@ export function useFileReceiver({
         }
       })()
     },
-    [cardsRef, threadKey, threadKeys, grantGeneration, uploadOnly, choices, scope],
+    [cardsRef, threadKey, threadKeys, grantGeneration, uploadOnly, choices, scope, localDraft, warn],
   )
 
   const cancel = (key: string) => {
@@ -552,7 +592,11 @@ export function useFileReceiver({
     if (!removed) return
     if (!access && !batchId) threadSelection.remove(projectId, null, key)
     const ref = uploadToCancel(center.snapshot(), upload, selectionId)
-    if (ref) void center.cancel(ref)
+    if (!ref) return
+    void center.cancel(ref).then(() => {
+      if (!access && localDraft && center.snapshot().local[key]?.batchId !== ref.batchId)
+        files.remove('', ref.batchId, key)
+    })
   }
 
   const resume = useCallback((key: string) => void center.resume({ item: key }), [center])

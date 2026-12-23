@@ -3,6 +3,7 @@ import { reviewId } from '@dfs/ui/lib/review-entry'
 import { addHandoff, type HandoffDraft } from './handoff'
 import { projectSendGrant, refreshProjectList, type SendGrant } from './projects'
 import { openReviewDatabase } from './review-db'
+import { pendingFilesForDraft } from './uploads/pending-files'
 import { threadSelection } from './uploads/thread-selection'
 import type { ContextPart } from './view-context'
 
@@ -310,6 +311,11 @@ export function reviewScope(
       localStorage.removeItem(`${key}:owner`)
       localStorage.removeItem(openedKey)
       localStorage.setItem(`${route}:list`, route + reviewId())
+      const pending = pendingFilesForDraft(key)
+      for (const item of pending.snapshot()) {
+        pending.remove('', item.batchId, item.key)
+        threadSelection.release(project, item.selectionId ?? item.key)
+      }
       changed(key)
       return lock(async () => {
         const { cards, uploads } = await read(key)

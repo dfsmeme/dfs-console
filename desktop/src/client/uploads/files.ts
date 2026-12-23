@@ -57,18 +57,15 @@ export async function checkFile(
   }
 }
 
-export function hashFile(path: string, signal?: AbortSignal) {
+export function hashFile(path: string, signal: AbortSignal, progress: () => void) {
   return new Promise<string>((resolve, reject) => {
     const hash = createHash('sha256')
     const stream = createReadStream(path, { signal })
-    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('data', (chunk) => {
+      hash.update(chunk)
+      progress()
+    })
     stream.on('error', reject)
     stream.on('end', () => resolve(hash.digest('hex')))
   })
-}
-
-export function problemOf(error: unknown): FileProblem {
-  const code = (error as NodeJS.ErrnoException)?.code ?? ''
-  if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
-  return 'busy'
 }

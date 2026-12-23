@@ -17,6 +17,7 @@ import { CardThumb, ReturnToSource } from './handoff-card'
 import { Markdown } from './markdown'
 import type { RespondHandler } from './question-card'
 import { PendingApproval } from './thread-timeline'
+import { useApprovalScroll } from './use-approval-scroll'
 
 export const MINI_CHAT_GAP = 12
 const INSET_CLEARANCE = 8
@@ -160,7 +161,7 @@ export function MiniChat({
   composerSlot: RefCallback<HTMLDivElement>
   responding: ReadonlySet<string>
   onRespond: RespondHandler
-  onFullView: (rows: readonly MiniRow[], index: number) => void
+  onFullView: (rows: readonly MiniRow[], index: number | null) => void
   onInset: (height: number) => void
 }) {
   const copy = useCopy(miniChatCopy)
@@ -171,7 +172,8 @@ export function MiniChat({
   if (open && !mounted) setMounted(true)
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const lines = useMemo<MiniLine[]>(() => miniLines(rows, expanded), [rows, expanded])
-  const scroll = useChatScroll({ active: open, itemCount: rows.length, layoutKey: rows.at(-1)?.key })
+  const followed = useChatScroll({ active: open, itemCount: rows.length, layoutKey: rows.at(-1)?.key })
+  const scroll = useApprovalScroll(followed, null)
   const [awayFromTop, setAwayFromTop] = useState(false)
   const { resetScroll } = scroll
   const toggle = useCallback((turnId: string) => {
@@ -235,8 +237,8 @@ export function MiniChat({
 
   const fullView = useCallback(() => {
     const viewport = scroll.viewportRef.current
-    let index = lines.length - 1
-    if (viewport) {
+    let index: number | null = null
+    if (viewport && !scroll.atBottomRef.current) {
       const top = viewport.getBoundingClientRect().top
       const items = [...viewport.querySelectorAll<HTMLElement>('[data-mini-row]')]
       const seen = items.findIndex((item) => item.getBoundingClientRect().bottom > top + 4)
@@ -246,7 +248,7 @@ export function MiniChat({
       lines.map((line) => line.row),
       index,
     )
-  }, [lines, onFullView, scroll.viewportRef])
+  }, [lines, onFullView, scroll.viewportRef, scroll.atBottomRef])
 
   const waiting = activity === 'waiting'
 

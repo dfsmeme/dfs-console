@@ -49,5 +49,5 @@ export function useReachability() {
       setError(null)
     }
   }, reload)
-  return { found, error }
+  return { found, error, reload }
 }

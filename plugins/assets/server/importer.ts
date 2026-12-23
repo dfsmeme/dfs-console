@@ -11,6 +11,7 @@ import {
   assetScanCopy as scanCopy,
 } from '@dfs/contracts'
 import type { ImportEstimate, ImportJob, ImportSkip, StartImportResponse } from '../shared/api.ts'
+import { sourceCopy } from '../shared/copy/sources.ts'
 import { importerCopy } from './copy/importer.ts'
 import { storageCopy } from './copy/storage.ts'
 import { randomId } from './hash.ts'
@@ -25,6 +26,7 @@ import { describeWriteError } from './uploads.ts'
 export const ESTIMATE_ENTRY_LIMIT = 20_000
 export const LARGE_IMPORT = { files: 200, bytes: 50 * 1024 ** 3 }
 const PUBLISH_INTERVAL_MS = 250
+const BACKGROUND_WAIT_MS = 5000
 
 export interface ImportCandidate {
   file: string
@@ -167,8 +169,23 @@ export class Importer {
     return this.#job ? structuredClone(this.#job) : null
   }
 
+  get busy() {
+    if (!this.#running) return null
+    return this.#running.background ? copyOf(sourceCopy).checking : copyOf(importerCopy).importRunning
+  }
+
   whenIdle() {
     return this.#running?.done ?? Promise.resolve()
+  }
+
+  async whenBackgroundDone() {
+    if (!this.#running?.background) return
+    let timer: NodeJS.Timeout | undefined
+    const waited = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, BACKGROUND_WAIT_MS)
+    })
+    await Promise.race([this.#running.done, waited])
+    clearTimeout(timer)
   }
 
   #publishNow() {
@@ -186,7 +203,8 @@ export class Importer {
   }
 
   async start(dir: string, projectId: string | null, options: StartImportOptions = {}): Promise<StartImportResponse> {
-    if (this.#running) return { ok: false, error: copyOf(importerCopy).importRunning }
+    await this.whenBackgroundDone()
+    if (this.busy) return { ok: false, error: this.busy }
     if (!path.isAbsolute(dir)) return { ok: false, error: copyOf(importerCopy).needAbsolute }
     let root = path.resolve(dir)
     const storageRoot = await realpath(this.#options.gate.root).catch(() => path.resolve(this.#options.gate.root))
@@ -205,7 +223,8 @@ export class Importer {
       return { ok: false, error: copyOf(importerCopy).dirOpenFailed(errorText(error), root) }
     }
     const estimate = options.confirmed ? null : await estimateImport(root)
-    if (this.#running) return { ok: false, error: copyOf(importerCopy).importRunning }
+    await this.whenBackgroundDone()
+    if (this.busy) return { ok: false, error: this.busy }
     if (estimate && isLargeImport(estimate, this.#options.large)) {
       return { ok: false, error: copyOf(importerCopy).largeDir, large: estimate }
     }
@@ -220,7 +239,7 @@ export class Importer {
     run: (job: ImportJob, signal: AbortSignal) => Promise<void>,
     background = false,
   ): StartImportResponse {
-    if (this.running) return { ok: false, error: copyOf(importerCopy).importRunning }
+    if (this.busy) return { ok: false, error: this.busy }
     const job: ImportJob = {
       operation,
       id: randomId('imp'),

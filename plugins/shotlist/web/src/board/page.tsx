@@ -21,6 +21,7 @@ import { useCopy } from '@dfs/ui/lib/language'
 import { ROW_MENU_ATTR } from '@dfs/ui/lib/marquee'
 import { refDragProps, useCanDragRefs } from '@dfs/ui/lib/ref-drag'
 import { saveNotes, useLegacyNotes, useReviewMarks } from '@dfs/ui/lib/review'
+import { focusRow } from '@dfs/ui/lib/row-keys'
 import { afterPickAll, pickAllOf, useEscapeClear } from '@dfs/ui/lib/select-all'
 import { sideWidth, useSideShare } from '@dfs/ui/lib/side-share'
 import { readStored, writeStored } from '@dfs/ui/lib/stored'
@@ -277,7 +278,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   const refer = CAN_REFER ? (ids: readonly string[]) => void referInChat(state, ids) : null
   const subject = picked.length ? picked : currentId ? [currentId] : []
   const referSubject = refer && subject.length ? () => refer(subject) : null
-  useCitation(referSubject)
+  useCitation(referSubject && ((cite) => void referInChat(state, subject, cite)))
   const dragOf = canDrag
     ? (id: string) => {
         const card = refCard(state, id)
@@ -304,14 +305,26 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     [state, reveal, focus],
   )
 
-  const locate = (id: string) => {
+  const locate = (id: string, block: ScrollLogicalPosition = 'center') => {
     if (showingPicked && !selected.has(id)) setOnly(false)
     setFocused(id)
     if (opened?.kind === 'shot') {
       markRead([id])
       setOpened({ kind: 'shot', id })
     }
-    reveal(id, 'center')
+    reveal(id, block)
+  }
+
+  const focusShot = (id: string, cell?: string) => focusRow(`${strips ? 'strip' : 'shot'}-${id}`, cell)
+
+  const land = (id: string) => {
+    locate(id)
+    focusShot(id)
+  }
+
+  const step = (id: string, cell?: string) => {
+    locate(id, 'nearest')
+    focusShot(id, cell)
   }
 
   const openMotion = useCallback(
@@ -337,7 +350,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
     const from = focused ? order.indexOf(focused) : -1
     const id = [...order.slice(from + 1), ...order.slice(0, from + 1)].find((candidate) => unread.has(candidate))
     if (!id) return
-    if (findShot(state, id)) locate(id)
+    if (findShot(state, id)) land(id)
     else openMotion(id)
   }
 
@@ -427,7 +440,10 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
   ]
 
   const stripShown = strips && shots.length > 0
-  const close = () => setOpened(null)
+  const close = () => {
+    setOpened(null)
+    if (currentId) focusShot(currentId)
+  }
   const foundShot = opened?.kind === 'shot' ? findShot(state, opened.id) : null
   const foundMotion = opened?.kind === 'motion' ? findMotion(state, opened.id) : null
 
@@ -478,7 +494,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
         }
         mode={mode}
         onMode={chooseMode}
-        onLocate={locate}
+        onLocate={land}
         actions={actions}
       />
       <div
@@ -562,6 +578,7 @@ function Board({ state, notice, setNotice, run, write }: BoardProps) {
                   cells={cells}
                   onPick={pick}
                   onFocus={focus}
+                  onStep={step}
                   onMenu={(id, element, keyboard) => shotMenu.openAt(id, element, keyboard ? 'keyboard' : 'mouse')}
                   onSelect={select}
                   onSelection={setSelected}

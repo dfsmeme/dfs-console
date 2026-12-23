@@ -6,6 +6,7 @@ import {
   copyOf,
   EDITOR_PLUGIN_ID,
   localized,
+  type MadeOrigin,
   mediaClock,
   parseClock,
   parseRemoteRef,
@@ -37,6 +38,8 @@ import type { FoundAsset, Library, SearchFilter } from './library.ts'
 import type { RemoteAssets } from './remote-assets.ts'
 import { assetLink, callSave, namesSubject, SAVE_TO_LIBRARY, type SaveTools, saveTool } from './save-tool.ts'
 import { callTranscribe, TRANSCRIBE_ASSET, type TranscribeView, transcribeTool } from './transcribe-tool.ts'
+import type { VoiceCut } from './voice-cut.ts'
+import { CUT_VOICEOVER, callVoiceCut, type VoiceCutTools, voiceCutTool } from './voice-cut-tool.ts'
 
 const say = () => agentCopy(mcpText)
 
@@ -71,6 +74,9 @@ export interface AssetTools {
   unreadable?(id: string): Promise<string | null>
   files?: AssetFileSource
   save: SaveTools
+  cutVoice?: VoiceCutTools['cut']
+  cutOf?(id: string): Promise<VoiceCut | null>
+  madeOf?(id: string): Promise<MadeOrigin | null>
   remote?: Pick<RemoteAssets, 'list' | 'get' | 'tool'>
 }
 
@@ -172,6 +178,7 @@ export function toolsFor(): Tool[] {
       annotations: { title: copyOf(toolTitlesCopy).viewAssetFrames, ...READ_ONLY },
     },
     transcribeTool(),
+    voiceCutTool(),
     assetFileTool(),
     saveTool(),
   ]
@@ -750,13 +757,23 @@ export async function callTool(
     if (!detail) return errorResult(say().k2(fields.id))
     const inside = collectionNames(tools.collections())(detail.collections)
     const marks = { favorite: detail.favorite, collections: inside }
+    const cut = await tools.cutOf?.(detail.id)
+    const made = await tools.madeOf?.(detail.id)
     return withSubject(
-      text({ ...describeDetail(detail), ...marks, ...describeUses(await tools.uses(detail.id)) }),
+      text({
+        ...describeDetail(detail),
+        ...marks,
+        ...(cut ? { cutFrom: cut } : {}),
+        ...(made ? { aiMade: { ...made, madeAt: new Date(made.madeAt).toISOString() } } : {}),
+        ...describeUses(await tools.uses(detail.id)),
+      }),
       detail.name,
     )
   }
   if (name === LOOK_AT_ASSET) return look(tools, fields)
   if (name === TRANSCRIBE_ASSET) return callTranscribe(tools, fields)
+  if (name === CUT_VOICEOVER && tools.cutVoice)
+    return callVoiceCut({ detail: tools.detail, cut: tools.cutVoice }, fields, currentProject)
   if (name === SAVE_TO_LIBRARY) return callSave(tools.save, fields, currentProject, threadId)
   if (name === ASSET_FILE_TOOL && tools.files) return callAssetFile(tools.files, fields, threadId)
   return errorResult(say().k1(name))

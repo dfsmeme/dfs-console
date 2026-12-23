@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProviderStatus, SettingInfo, SettingsSnapshot } from '../../../shared/api'
 import { RELEASE_BUILD } from '../../../shared/edition'
+import { agentState, neverSignedIn } from '../components/settings/provider-status'
 import {
   parseSettingsPath,
   sectionBadge,
@@ -16,15 +17,15 @@ const settingsSections = (snapshot: SettingsSnapshot | null) =>
   settingsGroups(snapshot).flatMap((group) => group.sections)
 
 describe('settingsGroups', () => {
-  it('还没取到设置时也有上手检查、基础、（发布版的）更新、存储、已配对的设备、关于、助手管理入口和给助手的说明', () => {
+  it('还没取到设置时自带的分区都在', () => {
     expect(settingsSections(null).map((section) => section.id)).toEqual([
-      'onboarding',
       'general',
       'storage',
-      'devices',
-      'remote',
       'providers',
       'agent-instructions',
+      'devices',
+      'remote',
+      'onboarding',
       ...UPDATES,
       'about',
     ])
@@ -91,11 +92,11 @@ describe('settingsGroups', () => {
     }
     const groups = settingsGroups(snapshot)
     expect(groups.map((group) => [group.id, group.heading, group.sections.map((section) => section.id)])).toEqual([
-      ['console', '工作台', ['onboarding', 'general', 'storage']],
-      ['connections', '连接', ['devices', 'remote']],
+      ['console', '工作台', ['general', 'storage']],
       ['providers', '助手', ['providers', 'agent-instructions']],
+      ['connections', '连接', ['devices', 'remote']],
       ['plugins', '插件', ['plugin:editor']],
-      ['maintenance', '维护', [...UPDATES, 'about']],
+      ['maintenance', '维护', ['onboarding', ...UPDATES, 'about']],
     ])
     const sections = settingsSections(snapshot)
     expect(sections.find((section) => section.id === 'plugin:editor')).toMatchObject({
@@ -225,6 +226,7 @@ describe('parseSettingsPath', () => {
 
   it('provider 各占一个分区', () => {
     expect(parseSettingsPath('/settings/providers')).toEqual({ section: 'providers' })
+    expect(settingsPath('providers/claude')).toBe('/settings/providers/claude')
     expect(parseSettingsPath('/settings/providers/claude')).toEqual({ section: 'providers/claude' })
     expect(parseSettingsPath('/settings/providers/codex/')).toEqual({ section: 'providers/codex' })
   })
@@ -235,15 +237,6 @@ describe('parseSettingsPath', () => {
     expect(parseSettingsPath('/settings/providers/a/b')).toBeUndefined()
     expect(parseSettingsPath('/settings/%E0%A4%A')).toBeUndefined()
     expect(parseSettingsPath('/devices')).toBeUndefined()
-  })
-})
-
-describe('settingsPath', () => {
-  it('和 parseSettingsPath 对得上', () => {
-    for (const section of ['general', 'devices', 'providers/claude', 'plugin:editor']) {
-      expect(parseSettingsPath(settingsPath(section))).toEqual({ section })
-    }
-    expect(settingsPath('providers/claude')).toBe('/settings/providers/claude')
   })
 })
 
@@ -274,6 +267,9 @@ describe('分区旁的徽章', () => {
     id: 'claude',
     name: 'Claude',
     enabled: true,
+    installed: true,
+    loggedIn: true,
+    problem: null,
     advisory: {
       status: 'behind',
       latestVersion: '2.1.329',
@@ -301,5 +297,39 @@ describe('分区旁的徽章', () => {
     expect(
       sectionBadge(null, { ...claude, advisory: { ...claude.advisory, status: 'current' } } as ProviderStatus),
     ).toBeNull()
+  })
+
+  it('没装、没登录的助手先标出来，说明取原因的第一行；停用的不标', () => {
+    const signedOut = { ...claude, loggedIn: false, problem: 'Claude 未登录：在终端中登录\nexit 1' } as ProviderStatus
+    expect(sectionBadge(null, signedOut)).toEqual({
+      label: '未登录',
+      tip: 'Claude 未登录：在终端中登录',
+      tone: 'warning',
+      dot: true,
+    })
+    expect(sectionBadge(null, { ...claude, installed: false } as ProviderStatus)?.label).toBe('未安装')
+    expect(sectionBadge(null, { ...signedOut, enabled: false })).toBeNull()
+  })
+
+  it('Codex 一次也没登录过时才省掉原因；有账号、用 API key 或选了本机登录时照写', () => {
+    const codexAuth = { accounts: [], apiKey: false }
+    const status = {
+      ...claude,
+      id: 'codex',
+      loggedIn: false,
+      problemAction: 'settings',
+      codexAuth,
+    } as unknown as ProviderStatus
+    expect(neverSignedIn(status)).toBe(true)
+    expect(neverSignedIn({ ...status, codexAuth: { ...codexAuth, apiKey: true } } as unknown as ProviderStatus)).toBe(
+      false,
+    )
+    expect(neverSignedIn({ ...status, codexLocal: { selected: true } } as ProviderStatus)).toBe(false)
+    expect(neverSignedIn({ ...claude, loggedIn: false } as ProviderStatus)).toBe(false)
+  })
+
+  it('刚启用、状态还是停用时的旧结果，写正在检查', () => {
+    expect(agentState({ ...claude, enabled: false }, true)).toMatchObject({ headline: '正在检查…', detail: null })
+    expect(agentState(claude, false)).toMatchObject({ key: 'disabled', headline: '已停用' })
   })
 })

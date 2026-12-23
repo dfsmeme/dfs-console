@@ -436,7 +436,71 @@
         "en": "Measure what can be measured with the tool; thresholds come from the main style"
       },
       "stage": "edit",
-      "engines": ["hyperframes", "remotion"]
+      "engines": ["web", "hyperframes", "remotion"]
+    },
+    {
+      "file": "agent/publishing.md",
+      "title": {
+        "zh": "封面和发布准备",
+        "en": "Covers and publishing prep"
+      },
+      "summary": {
+        "zh": "成片出好后做封面、发布备选，核对平台活动，不发布",
+        "en": "After a render, make covers and publishing options and verify platform activities; never post"
+      },
+      "stage": "render"
+    },
+    {
+      "file": "agent/web.md",
+      "title": {
+        "zh": "Web 工程",
+        "en": "Web project"
+      },
+      "summary": {
+        "zh": "网页怎么和预览、截帧、出片对接，做法不限",
+        "en": "How the page works with preview, grabs and renders; any technique"
+      },
+      "stage": "edit",
+      "engines": ["web"]
+    },
+    {
+      "file": "agent/layers.md",
+      "title": {
+        "zh": "图层和动效",
+        "en": "Layers and motion"
+      },
+      "summary": {
+        "zh": "剪辑、字幕和动效放进负责人能手调的图层",
+        "en": "Put cuts, captions and motion in layers the user can adjust by hand"
+      },
+      "stage": "edit",
+      "engines": ["web"]
+    },
+    {
+      "file": "agent/hyperframes.md",
+      "title": {
+        "zh": "HyperFrames 工程",
+        "en": "HyperFrames project"
+      },
+      "summary": {
+        "zh": "已有 HyperFrames 工程的写法",
+        "en": "How to edit an existing HyperFrames project"
+      },
+      "stage": "edit",
+      "engines": ["hyperframes"]
+    },
+    {
+      "file": "agent/remotion.md",
+      "title": {
+        "zh": "Remotion 工程",
+        "en": "Remotion project"
+      },
+      "summary": {
+        "zh": "已有 Remotion 工程的写法",
+        "en": "How to edit an existing Remotion project"
+      },
+      "stage": "edit",
+      "engines": ["remotion"]
     }
   ],
   "stages": [
@@ -455,7 +519,7 @@
         "en": "Shorten the opening shot to 3 seconds"
       },
       "order": 40,
-      "engines": ["hyperframes", "remotion"]
+      "engines": ["web", "hyperframes", "remotion"]
     },
     {
       "id": "render",
@@ -468,7 +532,7 @@
         "en": "Render the final video, check it and deliver"
       },
       "order": 50,
-      "engines": ["hyperframes", "remotion"]
+      "engines": ["web", "hyperframes", "remotion"]
     }
   ]
 }

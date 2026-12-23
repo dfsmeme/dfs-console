@@ -37,11 +37,12 @@ function provider(name: string, installed: boolean, version: string | null = nul
 function onboarding(
   probe: ProbeCommand,
   providers: ProviderStatus[] = [provider('Codex', true, '0.130.0')],
-  extra: Partial<Pick<OnboardingOptions, 'platform' | 'tailscale' | 'tailscaleAllowed'>> = {},
+  extra: Partial<Pick<OnboardingOptions, 'browser' | 'platform' | 'tailscale' | 'tailscaleAllowed'>> = {},
 ) {
   const db = openDataDir(scratchDir())
   return new Onboarding({
     db,
+    browser: () => '/usr/bin/google-chrome',
     probe,
     tailscaleAllowed: loadConfig({}).tailscaleAllowed,
     providers: async () => providers,
@@ -69,6 +70,7 @@ describe('上手检查', () => {
       ['node', true, 'Node.js 24.22.2'],
       ['npm', true, 'npm 11.6.2'],
       ['ffmpeg', true, 'ffmpeg 7.1.1'],
+      ['browser', true, 'google-chrome'],
       ['assistant', true, 'Codex 0.130.0'],
       ['tailscale', true, 'Tailscale 1.90.6'],
     ])
@@ -77,10 +79,11 @@ describe('上手检查', () => {
   })
 
   it('缺的写明做什么用、去哪装；Tailscale 是可选的', async () => {
-    const report = await onboarding(fakeProbe(['git', 'node', 'npm', 'npx', 'ffmpeg', 'tailscale']), [
-      provider('Claude', false),
-      provider('Codex', false),
-    ]).report()
+    const report = await onboarding(
+      fakeProbe(['git', 'node', 'npm', 'npx', 'ffmpeg', 'tailscale']),
+      [provider('Claude', false), provider('Codex', false)],
+      { browser: () => null },
+    ).report()
     const byId = Object.fromEntries(report.items.map((item) => [item.id, item]))
     expect(Object.values(byId).every((item) => !item.ok)).toBe(true)
     expect(byId.git?.missing).toContain('未找到 git')
@@ -88,6 +91,8 @@ describe('上手检查', () => {
     expect(byId.npm?.missing).toContain('随 Node.js 一同安装')
     expect(byId.ffmpeg?.missing).toContain('sudo apt install ffmpeg')
     expect(byId.ffmpeg?.links[0]?.url).toBe('https://ffmpeg.org/download.html')
+    expect(byId.browser?.missing).toContain('未找到 Chrome')
+    expect(byId.browser?.links[0]?.url).toBe('https://www.google.com/chrome/')
     expect(byId.assistant?.links.map((link) => link.label)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'Pi'])
     expect(byId.tailscale?.optional).toBe(true)
     expect(report.items.filter((item) => item.optional).map((item) => item.id)).toEqual(['tailscale'])
@@ -128,7 +133,7 @@ describe('上手检查', () => {
       expect(report.seen).toBe(seen)
       expect(tailscale).not.toHaveBeenCalled()
       expect(probe.mock.calls.map(([command]) => command)).toEqual(['git', 'node', 'npm', 'npx', 'ffmpeg'])
-      expect(report.items.map((item) => item.id)).toEqual(['git', 'node', 'npm', 'ffmpeg', 'assistant'])
+      expect(report.items.map((item) => item.id)).toEqual(['git', 'node', 'npm', 'ffmpeg', 'browser', 'assistant'])
       probe.mockClear()
     }
   })
@@ -167,6 +172,7 @@ describe('上手检查', () => {
       command === 'node' && !path.includes('nvm') ? null : (FOUND[command] ?? null)
     const check = new Onboarding({
       db: openDataDir(scratchDir()),
+      browser: () => '/usr/bin/google-chrome',
       probe,
       tailscaleAllowed: true,
       providers: async (refresh) => {
@@ -190,6 +196,7 @@ describe('上手检查', () => {
     let installed = false
     const check = new Onboarding({
       db: openDataDir(scratchDir()),
+      browser: () => '/usr/bin/google-chrome',
       probe: fakeProbe(),
       tailscaleAllowed: true,
       providers: async (refresh) => {

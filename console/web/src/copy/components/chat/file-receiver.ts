@@ -21,9 +21,7 @@ export const fileReceiverCopy = bilingual({
     dropProjectFiles: '松开后将文件引用到会话',
     wrongProject: '只能引用当前会话所属项目的文件',
     refLost: '引用失败：来源页面已关闭或刷新，请在来源页面的菜单中选择「引用到会话」',
-    cancelUpload: '取消上传',
-    cancelUploadOf: (name: string | number | null | undefined) => `取消上传 ${name}`,
-    waitUpload: '文件上传完成后才能发送',
+    waitUpload: '附件就绪或移除后才能发送',
     attaching: '正在添加素材卡片…',
     removalUnsaved:
       '移除记录保存失败，刷新或重新打开页面后附件可能重新出现。请保持页面打开，恢复浏览器存储后切回此页面重试',
@@ -53,9 +51,7 @@ export const fileReceiverCopy = bilingual({
     dropProjectFiles: 'Drop to add the files to the chat',
     wrongProject: 'Only files from this chat’s project can be added',
     refLost: 'Couldn’t add to chat. The source page closed or reloaded. Select “Add to chat” from its menu',
-    cancelUpload: 'Cancel upload',
-    cancelUploadOf: (name: string | number | null | undefined) => `Cancel uploading ${name}`,
-    waitUpload: 'Wait for uploads to finish before sending',
+    waitUpload: 'Wait for pending attachments or remove them to send',
     attaching: 'Adding asset card…',
     removalUnsaved:
       'Couldn’t save the removal. The attachment may reappear after a reload or when reopening this page. Keep this tab open and return to it after restoring browser storage to retry',

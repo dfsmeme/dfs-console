@@ -16,11 +16,12 @@ export const BAD_RESPONSE = (): string => copyOf(apiCopy).badResponse
 
 export async function api<T>(
   path: string,
-  init: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   let res: Response
   try {
     res = await fetchThroughEvents(path, {
+      signal: init.signal,
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       headers: init.body === undefined ? undefined : { 'content-type': 'application/json' },
@@ -34,6 +35,7 @@ export async function api<T>(
     throw new ApiError(401, copyOf(apiCopy).pairingRequired)
   }
   const body = (await res.json().catch(() => null)) as { error?: string } | null
+  init.signal?.throwIfAborted()
   if (!res.ok)
     throw new ApiError(res.status, body?.error ?? withDetail(BAD_RESPONSE(), `HTTP ${res.status} ${res.statusText}`))
   return body as T

@@ -2,9 +2,6 @@ import { bilingual } from '@dfs/contracts'
 
 export const climbPlanCopy = bilingual({
   zh: {
-    ui: 'UI 表现',
-    motion: '动效',
-    alignment: '素材对齐',
     panel: (value: string | number | null | undefined, name: string | number | null | undefined) =>
       `第 ${value} 条 ${name}`,
     panels: '分镜',
@@ -21,9 +18,6 @@ export const climbPlanCopy = bilingual({
     ) => `${before} → ${after} 转场${where} ${offset} 秒`,
   },
   en: {
-    ui: 'UI',
-    motion: 'Motion',
-    alignment: 'Material alignment',
     panel: (value: string | number | null | undefined, name: string | number | null | undefined) =>
       `Panel ${value} ${name}`,
     panels: 'Panels',
