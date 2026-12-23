@@ -42,7 +42,7 @@ export function recordedAt(frames: readonly Frame[], at: number) {
 
 export function colorFilter(width: number, height: number) {
   return [
-    `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos:in_range=full:in_color_matrix=bt601:out_range=limited:out_color_matrix=bt709`,
+    `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd+full_chroma_int:in_range=full:in_color_matrix=bt601:out_range=limited:out_color_matrix=bt709`,
     'format=yuv420p',
     `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:white`,
     `fps=${RECORDING_FPS}`,
