@@ -44,10 +44,18 @@ describe('录屏的时间', () => {
   it('很小的动静不算画面还在变，慢慢积累的算', () => {
     const recorder = newRecorder()
     const picture = (size: number, mark: string) => mark.repeat(size)
-    expect(recorder.add(picture(1000, 'a'), 0)).toBe(true)
-    expect(recorder.add(picture(1005, 'b'), 1)).toBe(false)
-    expect(recorder.add(picture(1009, 'c'), 2)).toBe(false)
-    expect(recorder.add(picture(1012, 'd'), 3)).toBe(true)
+    expect(recorder.add(picture(100_000, 'a'), 0)).toBe(true)
+    expect(recorder.add(picture(100_500, 'b'), 1)).toBe(false)
+    expect(recorder.add(picture(100_900, 'c'), 2)).toBe(false)
+    expect(recorder.add(picture(101_200, 'd'), 3)).toBe(true)
+  })
+
+  it('几乎空白的页面上小点一直闪，不算画面还在变', () => {
+    const recorder = newRecorder()
+    expect(recorder.add('a'.repeat(24_500), 0)).toBe(true)
+    for (let at = 1; at < 9; at += 1)
+      expect(recorder.add((at % 2 ? 'b' : 'c').repeat(at % 2 ? 24_800 : 24_500), at)).toBe(false)
+    expect(recorder.add('d'.repeat(26_500), 9)).toBe(true)
   })
 
   it('文件名写明是录屏，素材库才不会当成成片', () => {

@@ -1,4 +1,4 @@
-import { SMALL_CHANGE } from './recording.ts'
+import { SMALL_CHANGE, SMALL_CHANGE_BYTES } from './recording.ts'
 
 export const STAGE = String.raw`
 imports.gi.versions.Gst = '1.0'
@@ -66,7 +66,7 @@ const main = async () => {
       if (!mapped) continue
       last = Uint8Array.from(info.data)
       buffer.unmap(info)
-      if (Math.abs(last.length - settled) > settled * ${SMALL_CHANGE}) {
+      if (Math.abs(last.length - settled) > Math.max(settled * ${SMALL_CHANGE}, ${SMALL_CHANGE_BYTES})) {
         settled = last.length
         changed = GLib.get_monotonic_time()
       }

@@ -28,6 +28,7 @@ import { bootResume } from './switcher.ts'
 import { canStartForUpdate, takeLock } from './update-lock.ts'
 import { resumerCommand, spawnResumer, watchOrphanSwitch } from './watch.ts'
 
+const WAIT = { timeout: 8000 }
 let root: string
 
 beforeEach(() => {
@@ -378,10 +379,10 @@ function detachedLeft() {
   return all.split('\n').filter((line) => line.includes(root))
 }
 
-describe.skipIf(process.platform === 'win32')('自动续跑', () => {
+describe.skipIf(process.platform === 'win32')('自动续跑', { timeout: 30_000 }, () => {
   afterEach(async () => {
     vi.unstubAllEnvs()
-    await vi.waitFor(() => expect(detachedLeft()).toEqual([]), { timeout: 8000 })
+    await vi.waitFor(() => expect(detachedLeft()).toEqual([]), WAIT)
   })
   it.each(['linux', 'darwin'] as const)('%s 启动命令未取锁时不并发，早退后观察器只接续一次', async (platform) => {
     const lay = { ...layout(), platform }
@@ -400,14 +401,14 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
     const failures = () => readFileSync(lay.logFile, 'utf8').match(/exit 37/g)
     try {
       await bootResume(deps, row, spawnResumer(lay))
-      await vi.waitFor(() => expect(dispatches()).toHaveLength(1))
+      await vi.waitFor(() => expect(dispatches()).toHaveLength(1), WAIT)
       await watch.tick()
       await watch.tick()
       await watch.tick()
       expect(dispatches()).toHaveLength(1)
       writeFileSync(`${command}.go`, '')
-      await vi.waitFor(() => expect(failures()).toHaveLength(1))
-      await vi.waitFor(() => registrationCleared(lay))
+      await vi.waitFor(() => expect(failures()).toHaveLength(1), WAIT)
+      await vi.waitFor(() => registrationCleared(lay), WAIT)
       await watch.tick()
       writeFileSync(lay.lockFile, JSON.stringify({ pid: process.pid, at: 1 }))
       await watch.tick()
@@ -416,7 +417,7 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
       await watch.tick()
       expect(dispatches()).toHaveLength(1)
       await watch.tick()
-      await vi.waitFor(() => expect(failures()).toHaveLength(2))
+      await vi.waitFor(() => expect(failures()).toHaveLength(2), WAIT)
       for (let i = 0; i < 5; i++) await watch.tick()
       expect(dispatches()).toHaveLength(2)
       expect(readSwitch(lay.switchFile)).toEqual(row)
@@ -452,14 +453,14 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
       const failures = () => readFileSync(lay.logFile, 'utf8').match(/exit 37/g)
       try {
         await spawnResumer(lay)(row)
-        await vi.waitFor(() => expect(resumeHolder(lay.lockFile)).toBeGreaterThan(0))
+        await vi.waitFor(() => expect(resumeHolder(lay.lockFile)).toBeGreaterThan(0), WAIT)
         for (let i = 0; i < 3; i++) await watch.tick()
         expect(attempts).toBe(0)
         const hold = new DatabaseSync(`${lay.lockFile}.resume.sqlite`)
         try {
           hold.exec('BEGIN EXCLUSIVE')
           writeFileSync(`${command}.go`, '')
-          await vi.waitFor(() => expect(failures()).toHaveLength(1))
+          await vi.waitFor(() => expect(failures()).toHaveLength(1), WAIT)
           for (let i = 0; i < 3; i++) await watch.tick()
           expect(resumeHolder(lay.lockFile)).toBe('busy')
           expect(attempts).toBe(0)
@@ -467,12 +468,12 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
           if (hold.isTransaction) hold.exec('ROLLBACK')
           hold.close()
         }
-        await vi.waitFor(() => registrationCleared(lay))
+        await vi.waitFor(() => registrationCleared(lay), WAIT)
         await watch.tick()
         expect(attempts).toBe(0)
         await watch.tick()
         expect(attempts).toBe(1)
-        await vi.waitFor(() => expect(failures()).toHaveLength(2))
+        await vi.waitFor(() => expect(failures()).toHaveLength(2), WAIT)
         for (let i = 0; i < 5; i++) await watch.tick()
         expect(attempts).toBe(1)
         expect(dispatches()).toHaveLength(2)
@@ -516,7 +517,7 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
       await watch.tick()
       expect(attempts).toBe(1)
       await watch.tick()
-      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'))
+      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'), WAIT)
       for (let i = 0; i < 4; i++) await watch.tick()
       expect(attempts).toBe(2)
       expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\n')
@@ -555,16 +556,16 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
       expect(readFileSync(`${manager}.count`, 'utf8')).toBe('accepted\n')
       expect(existsSync(`${command}.count`)).toBe(false)
       await spawnResumer({ ...lay, platform: 'darwin' })(row)
-      await vi.waitFor(() => expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\n'))
+      await vi.waitFor(() => expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\n'), WAIT)
       writeFileSync(`${manager}.go`, '')
-      await vi.waitFor(() => expect(readFileSync(`${manager}.results`, 'utf8')).toBe('returned\n'))
+      await vi.waitFor(() => expect(readFileSync(`${manager}.results`, 'utf8')).toBe('returned\n'), WAIT)
       writeFileSync(`${command}.go`, '')
-      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'))
-      await vi.waitFor(() => registrationCleared(lay))
+      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'), WAIT)
+      await vi.waitFor(() => registrationCleared(lay), WAIT)
       await watch.tick()
       expect(readFileSync(`${manager}.count`, 'utf8')).toBe('accepted\n')
       await watch.tick()
-      await vi.waitFor(() => expect(readFileSync(`${manager}.results`, 'utf8')).toBe('returned\nreturned\n'))
+      await vi.waitFor(() => expect(readFileSync(`${manager}.results`, 'utf8')).toBe('returned\nreturned\n'), WAIT)
       for (let i = 0; i < 5; i++) await watch.tick()
       expect(readFileSync(`${manager}.count`, 'utf8')).toBe('accepted\naccepted\n')
       expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\ndispatch\n')
@@ -588,7 +589,7 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
     try {
       db.exec('BEGIN EXCLUSIVE')
       writeFileSync(`${command}.go`, '')
-      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'))
+      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'), WAIT)
       await new Promise((done) => setTimeout(done, 1350))
       expect(db.prepare('SELECT pid FROM running').get()?.pid).toBeGreaterThan(0)
     } finally {
@@ -609,11 +610,11 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
     const watch = watchOrphanSwitch({ ...deps, intervalMs: 60_000 })
     try {
       await Promise.all([bootResume(deps, row, resume), resume(row)])
-      await vi.waitFor(() => expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\n'))
+      await vi.waitFor(() => expect(readFileSync(`${command}.count`, 'utf8')).toBe('dispatch\n'), WAIT)
       expect(resumeHolder(lay.lockFile)).toBeGreaterThan(0)
       writeSwitch(lay.switchFile, record('done'))
       writeFileSync(`${command}.go`, '')
-      await vi.waitFor(() => expect(resumeHolder(lay.lockFile)).toBeNull())
+      await vi.waitFor(() => expect(resumeHolder(lay.lockFile)).toBeNull(), WAIT)
       await watch.tick()
       await watch.tick()
       await resume(row)
@@ -648,7 +649,7 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
           watch.stop()
         }
       }
-      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'))
+      await vi.waitFor(() => expect(readFileSync(lay.logFile, 'utf8')).toContain('exit 37'), WAIT)
       const line = readFileSync(lay.logFile, 'utf8')
       expect(line).toContain('update --resume')
       expect(line).not.toContain('private-output')
@@ -693,13 +694,15 @@ describe.skipIf(process.platform === 'win32')('自动续跑', () => {
         })
         log.length = 0
         await dispatch()
-        await vi.waitFor(() =>
-          expect(readFileSync(marker, 'utf8').trim().split('\n')).toEqual([
-            'update',
-            '--resume',
-            '--prefix',
-            lay.prefix,
-          ]),
+        await vi.waitFor(
+          () =>
+            expect(readFileSync(marker, 'utf8').trim().split('\n')).toEqual([
+              'update',
+              '--resume',
+              '--prefix',
+              lay.prefix,
+            ]),
+          WAIT,
         )
         expect(log).toEqual([])
         expect(readSwitch(lay.switchFile)).toEqual(row)

@@ -14,6 +14,7 @@ export const KEYFRAME_SECONDS = 1
 export const FRAMES_LIMIT = 20_000
 const RECENT_PICTURES = 4
 export const SMALL_CHANGE = 0.01
+export const SMALL_CHANGE_BYTES = 400
 const MIN_FRAME_SECONDS = 1 / 60
 
 export interface Frame {
@@ -81,8 +82,9 @@ export class Recorder {
     }
     const picture = createHash('sha1').update(data).digest('base64')
     const [third, second, last] = [this.#recent.at(-3), this.#recent.at(-2), this.#recent.at(-1)]
-    const changed = Math.abs(data.length - this.#settledSize) > this.#settledSize * SMALL_CHANGE
-    if (changed) this.#settledSize = data.length
+    const size = data.length * 0.75
+    const changed = Math.abs(size - this.#settledSize) > Math.max(this.#settledSize * SMALL_CHANGE, SMALL_CHANGE_BYTES)
+    if (changed) this.#settledSize = size
     if (picture === last || (picture === second && last === third)) return false
     this.#recent.push(picture)
     if (this.#recent.length > RECENT_PICTURES) this.#recent.shift()
