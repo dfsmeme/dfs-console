@@ -17,7 +17,7 @@ import {
 import { acquireDataDirLock } from './data-lock.ts'
 import { type PluginDatabase, pluginDatabases, pluginFormats, probePlugin } from './formats.ts'
 
-export const CONSOLE_FORMAT = 15
+export const CONSOLE_FORMAT = 16
 export const INVENTORY = 'database-state.json'
 export const PROGRESS = 'migration-progress.json'
 

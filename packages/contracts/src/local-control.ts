@@ -56,7 +56,7 @@ export function readToken(file: string) {
 export function callControl<T>(
   target: string | ControlTarget,
   path: string,
-  options: { body?: unknown; timeoutMs?: number } = {},
+  options: { body?: unknown; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<ControlReply<T>> {
   const socketPath = typeof target === 'string' ? target : target.path
   const tokenFile = typeof target === 'string' ? null : target.tokenFile
@@ -70,7 +70,8 @@ export function callControl<T>(
       ...(token ? { [CONTROL_TOKEN_HEADER]: token } : {}),
     }
     const timeout = options.timeoutMs ?? REQUEST_TIMEOUT_MS
-    const req = request({ socketPath, path, method: 'POST', timeout, headers }, (res) => {
+    const { signal } = options
+    const req = request({ socketPath, path, method: 'POST', timeout, headers, signal }, (res) => {
       const chunks: Buffer[] = []
       res.on('data', (chunk: Buffer) => chunks.push(chunk))
       res.on('end', () => {

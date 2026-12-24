@@ -1,3 +1,4 @@
+import { codexThreadKey } from '@dfs/contracts'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
 import { ENGINE_DEFAULTS, type RenderJob, type RenderRecord, type RendersState } from '../../shared/renders.ts'
@@ -215,5 +216,26 @@ describe('render tools', () => {
     const result = await callRenderTool(fakeTools({ value: state({ active: job }) }), CANCEL_RENDER, {}, PROJECT)
     expect(result.isError).toBe(false)
     expect(textOf(result)).toContain('停下了')
+  })
+
+  it('Codex 对话出的片记着是哪个对话，停也只停自己的；普通对话照旧', async () => {
+    const codex = codexThreadKey(PROJECT, '01a2a486-bbc5-7291')
+    const seen: unknown[] = []
+    const tools: RenderTools = {
+      ...fakeTools({ value: state() }),
+      start: async (_request, _by, origin) => {
+        seen.push(origin)
+        return { ok: true, job }
+      },
+      cancel: async (options) => {
+        seen.push(options)
+        return { ok: true }
+      },
+    }
+    for (const thread of [codex, 'thr_a']) {
+      await callRenderTool(tools, RENDER, {}, PROJECT, thread)
+      await callRenderTool(tools, CANCEL_RENDER, {}, PROJECT, thread)
+    }
+    expect(seen).toEqual([{ thread: codex }, { threadPrefix: codex }, undefined, undefined])
   })
 })

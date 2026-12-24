@@ -518,6 +518,12 @@
 | 配对 | pairing | 用一次性链接让一台设备（本机浏览器、手机、另一台电脑）换到访问工作台的登录 |
 | 配对码 | pairing code | 配对链接里的一次性码，换到登录就作废；和登录不同，它会出现在链接和终端里 |
 | Codex 入口 | Codex plugin（目录 `codex-plugin`） | 装进 Codex 的本机插件，从 ChatGPT 桌面端的侧栏打开工作台（0232） |
+| Codex 面板 | Codex panel（`codex-panel`） | Codex 侧栏和对话旁直接显示的项目内容：分镜、素材、时间线和出片（0232、0241） |
+| 引用到对话 | quote（`Selected`） | 把面板里选中的分镜、片段、时刻、素材或成片附到 Codex 的下一条消息，只带 ID、版本、名字和时间（0241） |
+| Codex 对话授权 | Codex access（`codex_access`） | 用户允许一个 Codex 对话使用一个项目，带权限（只看、能改、能出片）和是否包括整个素材库，随时能收回（0240） |
+| Codex 改动 | Codex change（`codex_changes`） | Codex 对话的一次成功写入，有自己的 ID，能单独撤销（0240） |
+| 按需启动 | on demand | Codex 第一次真正用到时启动本机服务，不开窗口，空闲后自己退出（0242） |
+| Codex 使用时自动启动 | background start（`background`） | 允不允许按需启动的开关，和登录后自启（autostart）分开（0242） |
 | 嵌入 | embed | 工作台显示在 Codex 插件页的框架里，用单独的一次性码和会话，设备名是“Codex 里的工作台”（`decisions/0074`） |
 | 登录 | session | 一台设备配对后拿到的访问凭据；工作台的每个请求都要带，撤销后立即失效。和 provider 的登录（账号、登录方式）是两回事 |
 | 适配器 | adapter | 工作台里驱动一种 agent 官方程序的那一层，把它的消息翻成统一的格式 |

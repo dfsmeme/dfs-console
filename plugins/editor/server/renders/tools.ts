@@ -3,6 +3,7 @@ import {
   EDITOR_PLUGIN_ID,
   isRemoteThread,
   noEngineName,
+  parseCodexThread,
   projectViewLink,
   RENDER_BY_LABELS,
   RENDER_NOTE_LIMIT,
@@ -301,6 +302,7 @@ export async function callRenderTool(
 ): Promise<CallToolResult> {
   const now = tools.now ?? Date.now
   const remote = isRemoteThread(threadId)
+  const codex = parseCodexThread(threadId) !== null
   if (name === RENDER) {
     const state = await tools.state()
     const request = parseRenderArguments(args, state)
@@ -308,7 +310,7 @@ export async function callRenderTool(
     const started = await tools.start(
       request,
       'agent',
-      remote ? { remote: true, thread: threadId, machine } : undefined,
+      remote ? { remote: true, thread: threadId, machine } : codex ? { thread: threadId } : undefined,
     )
     if (!started.ok) return text([say().k7(started.error)], true)
     const job = started.job
@@ -338,7 +340,8 @@ export async function callRenderTool(
     return remote ? withThumbnail(result, tools, state) : result
   }
   if (name === CANCEL_RENDER) {
-    const result = await tools.cancel(remote ? { threadPrefix: remotePeerPrefix(threadId as string) } : undefined)
+    const owner = remote ? remotePeerPrefix(threadId as string) : codex ? (threadId as string) : null
+    const result = await tools.cancel(owner ? { threadPrefix: owner } : undefined)
     if (!result.ok) return text([result.error], true)
     return text([say().k1])
   }

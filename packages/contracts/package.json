@@ -9,6 +9,7 @@
     "./local-cache": "./src/local-cache.ts",
     "./local-console": "./src/local-console.ts",
     "./local-control": "./src/local-control.ts",
+    "./codex-plugin": "./src/codex-plugin.ts",
     "./desktop": "./src/desktop.ts",
     "./process": "./src/process.ts",
     "./uploads": "./src/uploads.ts",

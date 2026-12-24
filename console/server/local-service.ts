@@ -20,6 +20,7 @@ export const STOP_LEASE_MS = 60_000
 
 interface StopAttempt {
   command?: string
+  unattended?: boolean
   reasons: IdleReason[]
   lock: MaintenanceView
 }
@@ -44,6 +45,7 @@ export interface LocalServiceOptions {
   idle: () => Promise<IdleReason[]>
   lock: StopLock
   shutdown: () => void
+  stoppedByUser?: () => void
   log: (line: string) => void
   pollMs?: number
 }
@@ -127,6 +129,14 @@ export class LocalService {
     }
   }
 
+  async release() {
+    if (this.#options.lock.view || this.#stopped || this.#pending) return false
+    if ((await this.#options.idle()).length) return false
+    const attempt = this.#begin()
+    attempt.unattended = true
+    return (await this.#poll(attempt, 'check')).stopped
+  }
+
   beginCommand(command: string, force: boolean) {
     if (force && this.#pending) this.cancel()
     const attempt = this.#begin(command)
@@ -172,6 +182,7 @@ export class LocalService {
       this.#stopped = true
       this.close()
       this.#options.log(copyOf(localServiceCopy).stopLog)
+      if (!attempt.command && !attempt.unattended) this.#options.stoppedByUser?.()
       this.#options.shutdown()
       return { stopped: true, reasons: busy }
     }

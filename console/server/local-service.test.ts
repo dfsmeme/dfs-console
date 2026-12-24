@@ -30,6 +30,7 @@ function setUp(
   let enabled = options.enabled ?? false
   const lock = fakeLock()
   const shutdown = vi.fn()
+  const stoppedByUser = vi.fn()
   const lines: string[] = []
   const service = new LocalService({
     version: '0.6.0+20261216T082428Z.bec6e69ce1a9',
@@ -44,6 +45,7 @@ function setUp(
     idle: options.idle ?? (async () => (queue.length > 1 ? (queue.shift() ?? []) : (queue[0] ?? []))),
     lock,
     shutdown,
+    stoppedByUser,
     log: (line) => lines.push(line),
     pollMs: 5000,
   })
@@ -60,11 +62,32 @@ function setUp(
       },
       { device: null, onHost: init.onHost ?? true },
     )
-  return { service, lock, shutdown, lines, call, isEnabled: () => enabled }
+  return { service, lock, shutdown, stoppedByUser, lines, call, isEnabled: () => enabled }
 }
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe('本机服务：谁停的', () => {
+  it('用户在设置里停的记下来，空闲释放和命令的停止不记；有活动时不释放', async () => {
+    const byHand = setUp()
+    await byHand.service.stop('now')
+    expect(byHand.stoppedByUser).toHaveBeenCalledOnce()
+
+    const idle = setUp({ reasons: [['activity'], []] })
+    expect(await idle.service.release()).toBe(false)
+    expect(idle.lock.begin).not.toHaveBeenCalled()
+    expect(await idle.service.release()).toBe(true)
+    expect(idle.shutdown).toHaveBeenCalledOnce()
+    expect(idle.stoppedByUser).not.toHaveBeenCalled()
+
+    const command = setUp()
+    command.service.beginCommand('a'.repeat(32), false)
+    expect(await command.service.release()).toBe(false)
+    expect(await command.service.pollCommand('a'.repeat(32), false)).toMatchObject({ stopped: true })
+    expect(command.stoppedByUser).not.toHaveBeenCalled()
+  })
 })
 
 describe('本机服务：只在本机', () => {

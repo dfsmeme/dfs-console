@@ -25,7 +25,7 @@ export interface ControlHandlers {
   actions?: () => Record<string, ControlAction>
 }
 
-const MAX_BODY_BYTES = 64 * 1024
+const MAX_BODY_BYTES = 1024 * 1024
 
 function readBody(req: IncomingMessage) {
   return new Promise<unknown>((resolve) => {

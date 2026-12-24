@@ -83,6 +83,7 @@ const source = (embedOrigin: string | null = 'https://desk.example.ts.net') => (
   embedCodes: c.embedCodes,
   localOrigin: 'http://127.0.0.1:9010',
   embedOrigin: () => embedOrigin,
+  host: { plugins: [], ensureStarted: async () => undefined, acquire: () => undefined },
   name: () => '书房',
   language: () => 'zh' as const,
   projects: () => [{ id: 'prj_1', name: '001', title: 'AI 工具实测' }],

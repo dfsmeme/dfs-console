@@ -1,0 +1,23 @@
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@import "@dfs/ui/theme.css";
+
+@source "./";
+
+@theme {
+  --breakpoint-sm: 0rem;
+}
+
+.dark {
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 80%, var(--color-white));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+}

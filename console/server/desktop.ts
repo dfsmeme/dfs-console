@@ -44,6 +44,10 @@ export class WindowPort implements DesktopPort {
     this.#stream = port
   }
 
+  get attached() {
+    return this.#stream !== null
+  }
+
   send(message: ConsoleToDesktop) {
     this.#stream?.send(message)
   }

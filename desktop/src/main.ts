@@ -3,8 +3,18 @@ import { randomBytes } from 'node:crypto'
 import { createWriteStream, mkdirSync, readFileSync, type WriteStream } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { ambientLanguage, copyOf, LOCALES, localized, progressText, setAmbientLanguage } from '@dfs/contracts'
 import {
+  ambientLanguage,
+  copyOf,
+  LANGUAGE_ENV,
+  LOCALES,
+  localized,
+  progressText,
+  setAmbientLanguage,
+} from '@dfs/contracts'
+import { backgroundAllowed, codexSessions } from '@dfs/contracts/codex-plugin'
+import {
+  CODEX_PLUGIN,
   type ConsoleToDesktop,
   type IdleReason,
   INSTALL_TOOL,
@@ -26,6 +36,7 @@ import { app, BrowserWindow, dialog, Menu, Notification, nativeImage, session, s
 import { ClientShell, connectionStore, secureOriginsOf } from './client/shell.ts'
 import type { UploadHub } from './client/uploads/hub.ts'
 import { matchesOrigin } from './client/web-session.ts'
+import { codexPluginActions } from './codex-plugin.ts'
 import { mainCopy } from './copy/main.ts'
 import { opensExternally } from './external.ts'
 import { hostUploads } from './host-uploads.ts'
@@ -298,8 +309,10 @@ function onServerMessage(message: ConsoleToDesktop) {
     return
   }
   if (message.type === 'language') {
+    const changed = message.language !== ambientLanguage()
     setAmbientLanguage(message.language)
     writeLanguage(userDataDir, message.language)
+    if (changed) void codexPlugin.refresh()
     updateTray()
     clientShell?.refresh()
     return
@@ -384,14 +397,14 @@ async function runCommand(action: string, extra: string[] = [], options: Record<
   const path = mergePath(await loginPath(), process.env.PATH)
   const env = serverEnv({ ...process.env, DFS_CONSOLE_HOME: dataDir, PORT: port ? String(port) : undefined }, path)
   Object.assign(env, options)
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     execFile(
       process.execPath,
       [join(layout.entry, '..', 'service.js'), 'desktop', action, ...extra],
       { windowsHide: true, cwd: layout.serverDir, env, timeout: 125000 },
       (error, stdout, stderr) => {
         if (error) reject(new Error(stderr.trim() || stdout.trim() || error.message))
-        else resolve()
+        else resolve(stdout)
       },
     )
   })
@@ -452,9 +465,16 @@ function disconnected() {
 
 type LocalHolder = NonNullable<ReturnType<typeof localLock>>
 
+const codexPlugin = codexPluginActions({
+  run: (action) => runCommand('codex', [action, '--json', '--data', dataDir], { [LANGUAGE_ENV]: ambientLanguage() }),
+  log: writeLog,
+})
+
 const verifiedWorkspace = workspaceVerifier(selection.selected, {
   workspace: () => callControl<LocalWorkspace>(control, '/workspace', { timeoutMs: 3000 }),
-  verifyLegacy: (signature) => runCommand('status', [], { DFS_DESKTOP_VERIFY: signature }),
+  verifyLegacy: async (signature) => {
+    await runCommand('status', [], { DFS_DESKTOP_VERIFY: signature })
+  },
 })
 
 async function observeService() {
@@ -520,6 +540,7 @@ function quitNow(force = false) {
   updateTray()
   void (async () => {
     await starting
+    if (keptForCodex() && (await callControl(control, '/on-demand', { body: { on: true } })).ok) return
     if ((owned && connectedId === owned && localLock(dataDir)?.instanceId === owned) || updaterOf()?.installsOnQuit())
       await stopServer(force)
     await installOnQuit()
@@ -529,6 +550,16 @@ function quitNow(force = false) {
       writeLog(copyOf(mainCopy).shellExit)
       app.exit(0)
     })
+}
+
+function keptForCodex() {
+  return (
+    owned !== null &&
+    connectedId === owned &&
+    !updaterOf()?.installsOnQuit() &&
+    backgroundAllowed(dataDir) &&
+    codexSessions(dataDir).length > 0
+  )
 }
 
 async function installOnQuit() {
@@ -552,7 +583,7 @@ function loadLanguage() {
 
 async function confirmQuit() {
   const holderId = owned ? localLock(dataDir)?.instanceId : undefined
-  const checkedId = holderId && holderId !== owned ? null : owned
+  const checkedId = (holderId && holderId !== owned) || keptForCodex() ? null : owned
   const work = checkedId ? await askServerIdle() : []
   const warning = [
     quitWarning(checkedId ? busy : { running: 0, waiting: 0 }, (uploads?.pending ?? 0) + (clientShell?.pending ?? 0)),
@@ -897,6 +928,7 @@ function startHost() {
     announceOutcome()
     setInterval(() => void observeService(), 1500).unref()
     await startServer(restore)
+    await codexPlugin.refresh()
   })
 }
 
@@ -939,6 +971,16 @@ function localActions(host: BrowserWindow) {
     () => origin,
     OPEN_CONNECTIONS,
     () => openConnections(),
+  )
+  handleFromPage(
+    contents,
+    () => origin,
+    CODEX_PLUGIN,
+    (value) => {
+      if (value !== 'status' && (!host.isVisible() || !host.isFocused()))
+        throw new Error(copyOf(mainCopy).codexUnfocused)
+      return codexPlugin.act(value)
+    },
   )
   handleFromPage(
     contents,

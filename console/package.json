@@ -8,12 +8,12 @@
     "pair": "tsx server/pair.ts",
     "lint": "biome check . && node ../scripts/check-comments.ts . && node ../scripts/check-copy.ts . && node ../scripts/check-agent-text.ts .",
     "typecheck": "tsc -b",
-    "build": "tsc -b && vite build",
-    "build:release": "tsc -b && vite build --mode release && node scripts/bundle-server.ts",
+    "build": "tsc -b && vite build && vite build -c vite.codex.config.ts",
+    "build:release": "tsc -b && vite build --mode release && vite build -c vite.codex.config.ts --mode release && node scripts/bundle-server.ts",
     "start:release": "node dist-release/server.js",
     "test": "vitest run && vitest run --mode release",
-    "build:main": "tsc -b && vite build --mode main && node scripts/bundle-server.ts --main",
-    "build:personal": "tsc -b && vite build && node scripts/bundle-server.ts --personal",
+    "build:main": "tsc -b && vite build --mode main && vite build -c vite.codex.config.ts --mode main && node scripts/bundle-server.ts --main",
+    "build:personal": "tsc -b && vite build && vite build -c vite.codex.config.ts && node scripts/bundle-server.ts --personal",
     "start:personal": "node dist-personal/server.js"
   },
   "dependencies": {

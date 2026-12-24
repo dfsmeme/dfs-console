@@ -3,6 +3,7 @@ import { bilingual } from '@dfs/contracts'
 export const renderManagerCopy = bilingual({
   zh: {
     notYours: '当前出片任务并非由此远程工作台的会话发起，无法在此停止。需在项目所在电脑上停止',
+    notThisChat: '正在出的这一片不是这个对话开始的，不能在这里停止。请在剪辑里停止',
     busy: '正在出片，完成或停止后可开始',
     noJob: '当前没有出片任务',
     projectChanged: '无法确认出片所属的项目，请重新打开剪辑',
@@ -47,6 +48,7 @@ export const renderManagerCopy = bilingual({
   en: {
     notYours:
       'This render was started outside this remote console’s chats. It can’t be stopped here. Stop it on the project computer',
+    notThisChat: 'Another chat or person started this render, so it can’t be stopped here. Stop it in Editor',
     busy: 'A render is running. Start after it finishes or stops',
     noJob: 'No render job right now',
     projectChanged: 'Cannot verify the project for this render. Reopen Editor.',

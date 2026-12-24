@@ -5,8 +5,21 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
-import { copyOf, envLanguage, setAmbientLanguage } from '@dfs/contracts'
+import { ambientLanguage, copyOf, envLanguage, LANGUAGE_ENV, setAmbientLanguage } from '@dfs/contracts'
 import {
+  backgroundAllowed,
+  clearOnDemand,
+  codexPluginDir,
+  codexPluginLanguage,
+  markStoppedByUser,
+  openCodexSession,
+  requestOnDemand,
+  setBackgroundAllowed,
+  setCodexPluginLanguage,
+  stoppedByUser,
+} from '@dfs/contracts/codex-plugin'
+import {
+  type CodexPluginStatus,
   DATA_DIR_LOCK_FILE,
   describeDataDirLock,
   type IdleReason,
@@ -21,8 +34,19 @@ import { fileFetch } from '@dfs/updater/file-fetch'
 import { DEFAULT_SERVER_EDITION, serverSource, TRIAL_MANIFEST_FILE } from '@dfs/updater/server-manifest'
 import { extractTar } from '@dfs/updater/tar'
 import { fetchRelease } from '@dfs/updater/updater'
-import { codexRunner, installPlugin, type PluginCommand, removePlugin } from '../codex-plugin/install.ts'
+import { wakeOnDemand } from '../codex-plugin/background.ts'
+import { WORKBENCH_ACTION, type WorkbenchState } from '../codex-plugin/control.ts'
+import {
+  installPlugin,
+  openCodex,
+  PLUGIN_VERSION_ENV,
+  type PluginCommand,
+  pluginPackage,
+  removePlugin,
+} from '../codex-plugin/install.ts'
 import { controlLink, serveWorkbench } from '../codex-plugin/mcp.ts'
+import { pluginStatus } from '../codex-plugin/status.ts'
+import { controlBackend } from '../codex-plugin/tool-module.ts'
 import { type ControlTarget, callControl, controlTarget } from '../control-socket.ts'
 import { codexPluginCopy } from '../copy/codex-plugin.ts'
 import { mainCopy } from '../copy/main.ts'
@@ -65,7 +89,7 @@ import {
   writeInstallRecord,
   writeUnit,
 } from './install.ts'
-import { blocking, hasDesktop, linuxProcessInfo, portFree, portOwner, sameProcess } from './instance.ts'
+import { blocking, hasDesktop, linuxProcessInfo, portAvailable, portOwner, sameProcess } from './instance.ts'
 import { runLauncher } from './launcher.ts'
 import { checkUnitWrite, managedLogin, withUnitLock } from './managed-login.ts'
 import { messageBox } from './message-box.ts'
@@ -150,6 +174,8 @@ const INSTALL_OPTIONS = {
   port: { type: 'string' },
   channel: { type: 'string' },
 } as const
+
+const START_OPTIONS = { 'on-demand': { type: 'boolean', default: false } } as const
 
 const STOP_OPTIONS = {
   wait: { type: 'boolean', default: false },
@@ -372,7 +398,7 @@ async function startInstance(instance: Instance) {
   if (holder) fail(describeDataDirLock(holder, instance.dataDir))
   const state = await unitState(instance.manager, instance.unit)
   if (state === 'active' || state === 'activating') return waitReady(instance)
-  if (!(await portFree(instance.port))) {
+  if (!(await portAvailable(instance.port, () => activeLock(instance.dataDir) !== null))) {
     const owner = await portOwner(instance.port)
     fail(copy.portTaken(instance.port, owner ? copy.portOwner(owner.name, owner.pid) : null))
   }
@@ -522,14 +548,29 @@ async function startTarget(values: InstallValues) {
   return instanceOf(plan.prefix, plan)
 }
 
+async function startAs(dataDir: string, onDemand: boolean, start: () => Promise<unknown>) {
+  if (activeLock(dataDir)) {
+    await start()
+    if (!onDemand && !process.env.DFS_DESKTOP_LAUNCH)
+      await callControl(controlTarget(dataDir), '/on-demand', { body: { on: false } })
+    return
+  }
+  if (onDemand) requestOnDemand(dataDir)
+  else clearOnDemand(dataDir)
+  await start()
+}
+
 async function start(argv: string[]) {
-  const { values } = parseArgs({ args: argv, options: INSTALL_OPTIONS })
-  await startInstance(await startTarget(values))
+  const { values } = parseArgs({ args: argv, options: { ...INSTALL_OPTIONS, ...START_OPTIONS } })
+  const instance = await startTarget(values)
+  await startAs(instance.dataDir, values['on-demand'], () => startInstance(instance))
 }
 
 async function stop(argv: string[]) {
   const { values } = parseArgs({ args: argv, options: { prefix: { type: 'string' }, ...STOP_OPTIONS } })
-  await stopInstance(await installedInstance(values.prefix), values)
+  const instance = await installedInstance(values.prefix)
+  await stopInstance(instance, values)
+  markStoppedByUser(instance.dataDir)
 }
 
 async function restart(argv: string[]) {
@@ -1044,52 +1085,109 @@ function codexTarget(data: string | undefined) {
   )
 }
 
+const CODEX_ACTIONS = ['install', 'refresh', 'remove', 'status', 'background-on', 'background-off', 'mcp']
+
+function serveCodex(target: LocalConsole, command: string, args: string[], env: Record<string, string>) {
+  const { dataDir, prefix, port } = target
+  const run = (extra: string[]) =>
+    new Promise<void>((done, reject) => {
+      const child = execFile(
+        command,
+        [...args, 'start', ...extra, ...(prefix ? [] : ['--data', dataDir, '--port', String(port)])],
+        { env: { ...process.env, ...env, [LANGUAGE_ENV]: ambientLanguage() }, windowsHide: true },
+        (error, stdout, stderr) =>
+          error ? reject(new Error(stderr.trim() || stdout.trim() || error.message)) : done(),
+      )
+      child.stdin?.end()
+    })
+  const held = async () => {
+    if (!prefix) return false
+    const instance = await installedInstance(prefix)
+    const resident = await managedLogin(instance)
+      .enabled()
+      .catch(() => false)
+    return resident && (await unitState(instance.manager, instance.unit)) === 'inactive'
+  }
+  setAmbientLanguage(codexPluginLanguage(dataDir) ?? ambientLanguage())
+  const close = openCodexSession(dataDir, process.env[PLUGIN_VERSION_ENV] ?? null)
+  process.once('exit', close)
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => process.exit(0))
+  return serveWorkbench(
+    controlLink(controlTarget(dataDir), join(codexPluginDir(dataDir), 'origin'), {
+      start: () => run([]),
+      wake: wakeOnDemand({ dataDir, start: () => run(['--on-demand']), held }),
+      openBrowser: async (url) => (SUPERVISED || hasDesktop(process.env)) && (await openBrowser(url)),
+    }),
+    desktopVersion(),
+    controlBackend(controlTarget(dataDir)),
+  ).then(() => process.exit(0))
+}
+
+async function codexLanguage(dataDir: string) {
+  const reply = await callControl<WorkbenchState>(controlTarget(dataDir), `/${WORKBENCH_ACTION}`)
+  const language = reply.ok ? reply.value.language : codexPluginLanguage(dataDir)
+  if (language) setAmbientLanguage(language)
+}
+
+async function serviceOf(target: LocalConsole): Promise<Pick<CodexPluginStatus, 'autostart' | 'service'>> {
+  const login = target.prefix
+    ? managedLogin(await installedInstance(target.prefix))
+    : desktopLoginItem(target.dataDir, target.port)
+  return {
+    autostart: await login.enabled().catch(() => null),
+    service: activeLock(target.dataDir) ? 'running' : stoppedByUser(target.dataDir) ? 'stopped-by-user' : 'stopped',
+  }
+}
+
 async function codex(argv: string[]) {
-  const plugin = copyOf(codexPluginCopy)
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { data: { type: 'string' } },
+    options: { data: { type: 'string' }, json: { type: 'boolean', default: false } },
   })
-  const [action] = positionals
-  if (positionals.length !== 1 || !action || !['install', 'remove', 'mcp'].includes(action)) fail(plugin.usage)
-  if (action === 'remove') {
-    await removePlugin(codexRunner())
-    return log(plugin.removed)
-  }
+  const [action = ''] = positionals
+  if (positionals.length !== 1 || !CODEX_ACTIONS.includes(action)) fail(copyOf(codexPluginCopy).usage)
   const target = codexTarget(values.data)
   if (!target) fail(copy.chooseData)
   const { command, args, env = {} } = ownCommand(target)
-  const data = ['--data', target.dataDir]
-  if (action === 'mcp') {
-    const start = () =>
-      new Promise<void>((done, reject) => {
-        const child = execFile(
-          command,
-          [...args, 'start', ...(target.prefix ? [] : [...data, '--port', String(target.port)])],
-          { env: { ...process.env, ...env }, windowsHide: true },
-          (error, stdout, stderr) =>
-            error ? reject(new Error(stderr.trim() || stdout.trim() || error.message)) : done(),
-        )
-        child.stdin?.end()
-      })
-    const browse = async (url: string) => (SUPERVISED || hasDesktop(process.env)) && (await openBrowser(url))
-    return serveWorkbench(
-      controlLink(controlTarget(target.dataDir), join(target.dataDir, 'codex-plugin', 'origin'), {
-        start,
-        openBrowser: browse,
-      }),
-      desktopVersion(),
-    )
+  if (action === 'mcp') return serveCodex(target, command, args, env)
+  const { dataDir } = target
+  const dir = codexPluginDir(dataDir)
+  await codexLanguage(dataDir)
+  const text = copyOf(codexPluginCopy)
+  const plugin = pluginPackage(
+    {
+      command,
+      args: [...args, 'codex', 'mcp', '--data', dataDir],
+      env,
+      env_vars: process.platform === 'linux' ? DESKTOP_VARIABLES : [],
+    },
+    desktopVersion(),
+  )
+  const status = () => pluginStatus(dataDir, plugin, () => openCodex(dataDir))
+  if (action === 'background-on' || action === 'background-off')
+    setBackgroundAllowed(dataDir, action === 'background-on')
+  if (action === 'install' || action === 'remove' || (action === 'refresh' && (await status()).state === 'outdated')) {
+    const found = await openCodex(dataDir)
+    if (!found) fail(text.noCodex)
+    if (action === 'remove') await removePlugin(dir, found.run)
+    else {
+      await installPlugin(dir, plugin, found.run)
+      setCodexPluginLanguage(dataDir, ambientLanguage())
+    }
   }
-  const server = {
-    command,
-    args: [...args, 'codex', 'mcp', ...data],
-    env,
-    env_vars: process.platform === 'linux' ? DESKTOP_VARIABLES : [],
+  if (!values.json && action === 'install') return log(text.installed)
+  if (!values.json && action === 'remove') return log(text.removed)
+  const current: CodexPluginStatus = {
+    ...(await status()),
+    ...(await serviceOf(target)),
+    background: backgroundAllowed(dataDir),
   }
-  await installPlugin(join(target.dataDir, 'codex-plugin'), server, desktopVersion(), codexRunner())
-  log(plugin.installed)
+  if (values.json) return log(JSON.stringify(current))
+  if (current.codex) log(`Codex ${current.codex.version ?? ''}`)
+  log(`${text.title} ${current.version ?? ''} · ${text.status[current.state]}`)
+  if (current.problem) log(current.problem)
+  log(text.background(current.background))
 }
 
 async function desktopCommand(argv: string[]) {
@@ -1100,7 +1198,12 @@ async function desktopCommand(argv: string[]) {
     fail(copy.unknownCommand(action))
   const { values } = parseArgs({
     args,
-    options: { ...INSTALL_OPTIONS, ...STOP_OPTIONS, 'no-start': { type: 'boolean', default: false } },
+    options: {
+      ...INSTALL_OPTIONS,
+      ...START_OPTIONS,
+      ...STOP_OPTIONS,
+      'no-start': { type: 'boolean', default: false },
+    },
   })
   const env = { ...process.env }
   if (values.prefix) env.DFS_CONSOLE_SERVER_PREFIX = values.prefix
@@ -1166,15 +1269,20 @@ async function desktopCommand(argv: string[]) {
     if (managed && process.env.DFS_DESKTOP_TARGET) fail(copy.notInstalled)
     if (managed) await stopInstance(managed, values)
     else await stopDesktop(dataDir, values)
-    if (action === 'stop') return
+    if (action === 'stop') {
+      if (!process.env.DFS_DESKTOP_TARGET) markStoppedByUser(dataDir)
+      return
+    }
   }
   let port = target.port
+  const onDemand = values['on-demand']
   if (managed) {
-    await startInstance(managed)
+    await startAs(dataDir, onDemand, () => startInstance(managed))
     if (!(await callControl(controlTarget(managed.dataDir), '/ping')).ok) await waitReady(managed)
   } else {
-    const state = await startDesktop(target)
-    port = state.port
+    await startAs(dataDir, onDemand, async () => {
+      port = (await startDesktop(target)).port
+    })
     if (values.port && !env.DFS_CONSOLE_LOGIN) await desktopLoginItem(dataDir, port).syncPort()
     log(copy.ready(`http://127.0.0.1:${port}`))
   }

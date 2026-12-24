@@ -1,0 +1,51 @@
+import { bilingual } from '@dfs/contracts'
+
+type Value = string | number
+
+export const codexPanelCopy = bilingual({
+  zh: {
+    noProject: '没有这个项目，可能已从工作台移除',
+    notRunning: (name: Value) => `「${name}」没有启动`,
+    noPlugin: (name: Value) => `没有「${name}」插件`,
+    failed: (name: Value, reason: Value) => `「${name}」读取失败：${reason}`,
+    noTimeline: '这个工程的引擎没有可编辑的时间线',
+    layerMoved: '时间线已经改过，请核对后再改',
+    noRender: '没有可以出片的画面',
+    tooLarge: '文件较大，在浏览器里打开观看',
+    noImage: '没有画面',
+    noMedia: '视频文件读不到',
+    noPage: '界面还没有构建，运行 pnpm build 后重新打开',
+    noThread: '当前页面不在 Codex 对话里，无法授权',
+    declined: '没有得到你的确认。没看到 Codex 的确认框时，把这个对话换成会询问的权限再试',
+    unsupported: '这个版本的 Codex 弹不出确认框，请更新后再试',
+    projectsTool: '页面列出项目和当前对话的授权',
+    accessTool: '页面请用户确认后授权，或收回当前对话对一个项目的权限',
+    viewTool: '页面读取一个项目的分镜、素材、时间线或出片状态',
+    changeTool: '页面保存用户在界面上做的一处修改',
+    imageTool: '页面读取一张缩略图或预览帧',
+    mediaTool: '页面分段读取要播放的视频',
+  },
+  en: {
+    noProject: 'No such project. It may have been removed from the console',
+    notRunning: (name: Value) => `${name} is not running`,
+    noPlugin: (name: Value) => `The ${name} plugin is missing`,
+    failed: (name: Value, reason: Value) => `Couldn't read ${name}: ${reason}`,
+    noTimeline: "This project's engine has no editable timeline",
+    layerMoved: 'The timeline has changed. Check it, then edit again',
+    noRender: 'Nothing to render',
+    tooLarge: 'The file is large. Open it in the browser to watch',
+    noImage: 'No picture',
+    noMedia: "The video file can't be read",
+    noPage: 'The interface is not built. Run pnpm build, then open again',
+    noThread: 'This page is not in a Codex conversation, so access cannot be granted',
+    declined:
+      "You didn't confirm it. If Codex showed no confirmation, switch this conversation to a permission mode that asks, then try again",
+    unsupported: "This version of Codex can't show a confirmation. Update it, then try again",
+    projectsTool: 'Page lists projects and the access of the current conversation',
+    accessTool: 'Page grants the current conversation access to a project once the user confirms, or revokes it',
+    viewTool: "Page reads a project's storyboard, assets, timeline or renders",
+    changeTool: 'Page saves one change the user made in the interface',
+    imageTool: 'Page reads a thumbnail or preview frame',
+    mediaTool: 'Page reads a video in parts for playback',
+  },
+})

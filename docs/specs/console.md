@@ -54,17 +54,74 @@
 
 ## 嵌在 Codex 里（0232）
 
-代码在 `server/codex-plugin/` 和 `server/embed.ts`，取舍见 `decisions/0074`。
+侧栏和对话旁的插件页见“Codex 里的面板”，这一节是它菜单里的“完整工作台”和共用的入口。代码在 `server/codex-plugin/` 和 `server/embed.ts`，取舍见 `decisions/0074`。
 
-- **装和卸**：`dfs-console codex install` 在 `<数据目录>/codex-plugin/` 写一个本机市场（`dfs-console-local`）和插件（`dfs-console`），再用 `codex plugin marketplace add`、`plugin add` 登记，重装先卸旧的。`codex remove` 反过来做。插件的 MCP 服务是同一个程序的 `codex mcp --data <目录>`，Linux 另把桌面会话和配置目录的环境变量名列进 `env_vars`，才能打开浏览器、找到记住的端口
-- **工具**：`open_workbench` 给模型和侧栏用，回项目的名字和 ID，可带 `project`。连接、取链接、在浏览器里打开、启动四个工具只给插件页用（`visibility: app`）。给模型的内容里没有链接和码
-- **状态**：经本机控制通道的 `codex-workbench` 读，`codex-link` 签发链接。没有套接字是没启动，不认这个接口是版本过旧。启动用数据目录记住的端口
+- **装和卸**：见“装进 Codex”
+- **工具**：`open_workbench` 给模型和侧栏用，回项目的名字和 ID，可带 `project` 和 `view`（`storyboard`、`assets`、`timeline`、`renders`）。连接、取链接、在浏览器里打开、启动四个工具只给插件页用（`visibility: app`）。取浏览器用的链接先经确认框问（`ask.ts` 的 `askLink`），嵌入用的不问，在浏览器里打开由 MCP 进程做、链接不进页面。给模型的内容里没有链接和码
+- **状态**：经本机控制通道的 `codex-workbench` 读，`codex-link` 签发链接。没有套接字是没启动，不认这个接口是版本过旧
 - **页面地址**：`ui://dfs-console/workbench-<内容哈希>`。桌面端按地址缓存插件页，重装和重启都不清，所以页面内容或能嵌的地址变了就换地址，并发 `tools/list_changed`。能嵌的地址在页面加载时定死，上次的 HTTPS 地址记在 `codex-plugin/origin`，工作台没启动时也按它放行
 - **嵌入**：页面框 `<HTTPS 地址>/embed#token=<码>&to=<站内路径>`。码只在内存里，2 分钟、一次，只有经 HTTPS 的 `POST /api/pair` 认。换到的 Cookie 是 `__Host-dfs-embed`（HttpOnly、Secure、SameSite=None、Partitioned），和浏览器的会话分开认、分开续期，转发给插件前两种都去掉。已有有效会话的沿用同一台设备，最多留 4 台，多的撤销最旧的
 - **框架来源**：只有 `/embed` 和用嵌入会话取的页面带 `frame-ancestors 'self' https://*.web-sandbox.oaiusercontent.com`
-- **8 秒没显示**：当作桌面端没允许访问本机，写明在插件的 Device access 里把 Apps on device 设为 Allow，同时给浏览器直达、复制链接和项目列表
-- **被挡住的地方**：桌面端给 `openai/occludingRects` 时按它让出底部，不给时默认留 112px，放得下展开的对话框。留白左侧的按钮可以改成只留 56px，给收起后的对话按钮用，选择记在插件页里。对话框聚焦或有对话时会再长高，可以收起或移到左右侧栏
+- **8 秒没显示**：当作桌面端没允许访问本机，写明在插件的 Device access 里把 Apps on device 设为 Allow，可以返回面板、重新连接或到浏览器里打开
 - **直达链接**：和配对链接同一种码（10 分钟、一次），可带 `to=<站内路径>`，换到会话后直接去那一页。只认本站路径
+
+## Codex 里的面板（0232、0241）
+
+取舍见 `decisions/0079`。页面在 `web/src/codex/`，由 `vite.codex.config.ts` 单独打成一个脚本和一份样式（`dist/codex/`，发布版 `dist-release/web/codex/`），`page.ts` 写进插件页。图标、脚本和样式都在页里，不向外取文件。
+
+- **数据通路**：页面 → 宿主的 `tools/call` → `page-tools.ts`（`panel_*`，`visibility: app`）→ 控制通道 `codex-panel` → `panel.ts` → 插件原有的接口。带 `callId` 的调用一律拒绝，请求按 `PanelRequest` 逐项核对，回给页面的内容去掉路径、端口和令牌
+- **读**：每个视图回内容和摘要（`stamp`），页面带上次的摘要来问，没变就只回摘要。页面可见时每 2.5 秒问一次，素材 10 秒，图片同时最多读 4 张。视频按 1 MB 分段取，拼成 `blob:` 播放，桌面端拦 `data:` 的视频
+- **写**：分镜走 `api/storyboard/ops`，撤销人用 `codex-panel`，和工作台里的撤销分开。时间线先核对 `revision`，只换改动的图层，对不上就回冲突，重新读
+- **两种入口**：侧栏打开时 `hostContext` 带站内的 `openai/deepLink`，对话旁没有。侧栏页的 `threadId` 是宿主自建的，不显示授权，上次的项目记在 `sidebar` 下。对话旁按对话记项目和内容
+- **授权**：`panel_access` 收紧和收回直接写。比现有的宽时由 `ask.ts` 的 `askAccess` 弹和 `use_project` 同一个确认框，照用户选的写。宿主只在有对话时显示确认框，草稿里点了就在面板上说明要先发出第一条消息。第一条消息发出后 `threadId` 会换，换之前没答完的请求不再显示结果
+- **授权的显示**：`listing.ts` 统一存项目和授权，按请求先后采用，收回之前发出的读取晚到时丢掉。权限每放开一次，给那个项目计一次数。授权被拒和链接被拒（结果带 `refused`）的提示记着当时的次数，次数变了就不再显示，其他错误不受影响
+- **只认真实输入**：`real-input.ts` 在最外层拦下 `isTrusted` 为假的点击、按键和输入，用户操作后 1 秒内控件自己补发的放行。电脑操作发的是合成事件，点了不生效，页面上写明原因。这一层只防顺手代点，权限仍由服务端守
+- **引用**：`ui/update-model-context` 只带一段文字，格式在 `agent-text/codex-selection.ts`，最多 12 项，名字压成一行、截到 60 字。内容更新时跟着换版本，删掉的去掉。宿主回 `openai/modelContext: null`（已发出或被移除）时清空，换项目、关页面时也清空
+- **Codex 改过的**：分镜看插件记的修改人，图层比对前后两次，去掉自己改的
+- **底部**：宿主给 `openai/occludingRects` 时照它让出。不给时只在侧栏留白：平常 112px，附着引用时 244px，用户选了收起是 56px
+- **`@` 引用**：桌面端 26.1111.71025 不调用插件声明的 `openai/mentions` 搜索工具，所以不提供
+
+## Codex 对话里的工具（0240）
+
+取舍见 `decisions/0078`。MCP 端在 `server/codex-plugin/`：`mcp.ts` 总装，`tool-module.ts` 是模块接口和到工作台的调用，`video-tools.ts` 是给模型的工具。服务端是 `tools.ts` 的 `CodexTools`，经本机控制通道收 `codex-access`、`codex-call`、`codex-changes`、`codex-undo`。
+
+- **认对话**：取 `tools/call` 的 `_meta.threadId`，没有就不能授权，只能打开界面。带 `callId` 的是模型调的，不能调 `visibility: app` 的工具。插件收到的会话键是 `codex:<项目 ID>:<threadId>`，`/host/threads/` 只在授权还在时认它
+- **授权**：表 `codex_access`。`use_project` 弹原生确认框，照用户选的写入，不照模型要的写。已有够用的授权就不再问。`ACCESS_VERSION` 变了旧授权全部作废，名单里的工具换了含义时加一
+- **名单**：`allowed.ts` 写明每个工具要的权限、写不写、怎么撤、要不要整个素材库。`catalog.json` 由 `node scripts/codex-catalog.ts` 从插件生成，改了插件的工具定义要重跑。给 Codex 的描述和 `agent-text/codex-plugin/` 里的说明不提工作台自己的说明段
+- **素材范围**：没允许整个素材库时，`find_assets` 固定查当前项目和本机。参数里出现的每个素材 ID 都要属于这个项目、被带进来过或正用着，写在文字里的也算。`get_asset` 去掉别的项目的用处和导入前的路径
+- **写入**：和远程写入共用 `RemoteWrites` 的排队和去重，本机会话正在写时最多等 20 秒。对话断开不打断已经开始的写入。拿到锁后、发给插件前各再核对一次授权。插件拒绝的和排队超时的可以用同一编号重试
+- **改动和撤销**：表 `codex_changes`，改动 ID 作为 `TURN_ID_HEADER` 交给插件。分镜和镜头走插件的 `turnUndo`，有重叠时经确认框问用户，要选了“盖掉”才撤。Codex 在完全访问模式下会自动答应没有字段的确认框，所以每个确认框都要有必填项。时间线和加素材在写前写后各存一份影子快照，按写入收据的摘要核对，对不上（用户同时在改）就写明不能撤销。撤销按三方合并，有冲突就不动并列出文件
+- **出片**：记住是哪个对话开始的，`cancel_render` 只停自己的。中断对话不停出片
+- **Skills**：正文在 `agent-text/codex-plugin/skills.ts`，由 `skills.ts` 的 `pluginSkills(language)` 拼成文件，随安装写进插件（0242）
+
+## 装进 Codex（0242）
+
+代码在 `server/codex-plugin/`、`server/on-demand.ts`、`packages/contracts` 的 `codex-plugin.ts` 和 `desktop/src/codex-plugin.ts`，取舍见 `decisions/0080`。
+
+- **命令**：`dfs-console codex install|refresh|remove|status|background-on|background-off`，`--json` 回 `CodexPluginStatus`。桌面端和设置页都走这一组命令，`refresh` 只换过期的。`codex mcp --data <目录>` 是插件的 MCP 服务
+- **找 Codex**（`find-codex.ts`）：先 PATH、`~/.local/bin` 和工作台装的命令行，再找 ChatGPT 桌面端自带的 `resources/codex`。挨个试 `--version`，用第一个能跑的
+- **登记**（`install.ts`）：在 `<数据目录>/codex-plugin/` 写市场 `dfs-console-local` 和插件 `dfs-console`，再 `plugin marketplace add`、`plugin add`。只查、只动自己的市场，同名市场指向别处时先卸再登记。写进 `.mcp.json` 的是当前程序的稳定路径，AppImage 写 AppImage 文件本身。Linux 另把桌面会话和配置目录的环境变量名列进 `env_vars`。Codex 自己缓存一份插件，改市场目录不会生效，要重新 `plugin add`
+- **语言**：插件的名字、说明和 skill 用装的时候的工作台语言，记在 `codex-plugin/language.json`，服务没开时也按它算版本
+- **状态**：每个 MCP 进程在 `codex-plugin/sessions/` 写带心跳的记录，100 秒没更新或进程没了就不算。按下表从上往下认
+
+| 状态 | 条件 |
+|---|---|
+| `no-codex` | 命令行和桌面端都没有 |
+| `unavailable` | 找到了但 `plugin` 命令失败，附原因 |
+| `not-installed` | 没有登记 |
+| `elsewhere` | 登记的是另一份数据目录 |
+| `disabled` | 在 Codex 里关掉了 |
+| `outdated` | 登记的版本和当前算出的不同 |
+| `connected` | 有当前版本的 MCP 进程 |
+| `reopen` | 只有旧版本的进程，或当前版本还没被 Codex 打开过 |
+| `idle` | 打开过，现在没有进程。ChatGPT 桌面端开着、还没用到插件时也是这样，不能当成 Codex 没运行 |
+
+- **桌面桥**（`dfsDesktop.codexPlugin`）：`status` 可随时读。`change` 只认带 `data-codex-change` 的按钮上的真实点击，主窗口要可见并在前台。操作排队执行。没有桥的页面不列 Codex 分区
+- **按需启动**（`background.ts`）：`tools/list`、`resources/list` 只读状态。`open_workbench`、工具调用和页面连接经 `ensure()` 执行 `start --on-demand`，不开窗口。同时启动靠数据目录锁留一个，其余接上它。端口短暂占用时重试，被别的程序占用就回它的名字
+- **不自动启动**：`run/stopped-by-user` 在用户经设置页、命令行停服务时写，正常启动时清。`codex-plugin/background.json` 是“Codex 使用时自动启动”的开关。设了自启的托管服务处于停止状态也算用户停的。这几种都回原因，插件页的“启动”照常可用
+- **空闲释放**：`start --on-demand` 起的服务每分钟看一次。没有打开的页面、桌面端没连着、没设登录后自启、空闲检查没有理由（对话、出片、上传、写入等，见 `server/idle.ts`，静默 30 分钟），就停下。这样停的不算用户停的，Codex 下次调用再起
+- **退出 DFS**：有 Codex 连着、没有待装的更新时，桌面端把自己起的服务转成按需服务再退，否则照旧停掉
+- **设置和首次启动**：设置的“连接”组有 Codex 分区，首次启动的上手检查末尾有一行，不装也能继续
 
 ## Tailscale（0004）
 

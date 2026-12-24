@@ -23,6 +23,14 @@
     "zh": "0fc454844ae95697",
     "en": "396e0ce373e89910"
   },
+  "server/agent-text/codex-plugin/skills.ts": {
+    "zh": "9d8412c30b93d5e4",
+    "en": "17b74e2c4c0380d1"
+  },
+  "server/agent-text/codex-plugin/tools.ts": {
+    "zh": "3851b695971e0795",
+    "en": "29d75840407fc597"
+  },
   "server/agent-text/orchestrator/orchestrator.ts": {
     "zh": "0f44ca9e24c143f4",
     "en": "56b5819ee9ae553b"
@@ -54,6 +62,10 @@
   "server/agent-text/titles/titles.ts": {
     "zh": "2f4e42220a86d75f",
     "en": "236d564895fe6859"
+  },
+  "web/src/agent-text/codex-selection.ts": {
+    "zh": "113fdf6c126e494d",
+    "en": "99097be29ea70511"
   },
   "web/src/agent-text/lib/review.ts": {
     "zh": "d61b9bd2e49693c4",

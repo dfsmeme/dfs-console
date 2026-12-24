@@ -1,16 +1,22 @@
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setAmbientLanguage } from '@dfs/contracts'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { CallToolResultSchema, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+import {
+  CallToolResultSchema,
+  ElicitRequestSchema,
+  type ElicitResult,
+  ToolListChangedNotificationSchema,
+} from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, describe, expect, it } from 'vitest'
+import { PANEL_TOOLS } from '../../shared/codex-panel.ts'
 import { ControlSocket, controlSocketPath, controlTarget } from '../control-socket.ts'
 import { tempDir } from '../testing.ts'
 import { WORKBENCH_ACTION } from './control.ts'
-import { installPlugin, MARKETPLACE, PLUGIN, removePlugin } from './install.ts'
 import { controlLink, OPEN_TOOL, resourceUri, type Workbench, type WorkbenchLink, workbenchServer } from './mcp.ts'
 import { CONNECT_TOOL, LINK_TOOL, OPEN_BROWSER_TOOL, START_TOOL } from './page.ts'
+import { appOnly, type CodexBackend } from './tool-module.ts'
 
 const ready: Workbench = {
   state: 'ready',
@@ -22,19 +28,38 @@ const ready: Workbench = {
 
 afterEach(() => setAmbientLanguage('zh'))
 
-async function connect(read: () => Workbench, extra: Partial<WorkbenchLink> = {}) {
+const refuse = async (): Promise<never> => {
+  throw new Error('backend')
+}
+const noBackend: CodexBackend = {
+  projects: refuse,
+  grant: refuse,
+  revoke: refuse,
+  tool: refuse,
+  changes: refuse,
+  undo: refuse,
+}
+
+async function connect(read: () => Workbench, extra: Partial<WorkbenchLink> = {}, answer?: () => ElicitResult) {
   const server = workbenchServer(
     {
       read: async () => read(),
+      ensure: async () => read(),
       link: async (kind, path) => `https://link.test/${kind}?${path}#token=SECRET`,
       start: async () => {},
       openBrowser: async () => true,
+      panel: async () => ({}),
       ...extra,
     },
     '1.0.0',
+    noBackend,
   )
   const [a, b] = InMemoryTransport.createLinkedPair()
-  const client = new Client({ name: 'codex', version: '1' })
+  const client = new Client(
+    { name: 'codex', version: '1' },
+    { capabilities: answer ? { elicitation: { form: {} } } : {} },
+  )
+  if (answer) client.setRequestHandler(ElicitRequestSchema, answer)
   await Promise.all([server.connect(a), client.connect(b)])
   return client
 }
@@ -54,8 +79,14 @@ describe('Codex 侧栏的工作台入口', () => {
       ui: { resourceUri: resourceUri('https://desk.example.ts.net') },
       'openai/ui': { entrypoints: [{ type: 'global' }, { type: 'thread' }] },
     })
-    const rest = tools.filter((tool) => tool.name !== OPEN_TOOL)
-    expect(rest.map((tool) => tool.name)).toEqual([CONNECT_TOOL, LINK_TOOL, OPEN_BROWSER_TOOL, START_TOOL])
+    const rest = tools.filter(appOnly)
+    expect(rest.map((tool) => tool.name)).toEqual([
+      CONNECT_TOOL,
+      LINK_TOOL,
+      OPEN_BROWSER_TOOL,
+      START_TOOL,
+      ...Object.values(PANEL_TOOLS),
+    ])
     for (const tool of rest) expect(tool._meta).toEqual({ ui: { visibility: ['app'] } })
   })
 
@@ -117,9 +148,33 @@ describe('Codex 侧栏的工作台入口', () => {
     expect(page?._meta).toMatchObject({ ui: { csp: { frameDomains: [ready.embedOrigin] } } })
     expect((await call(client, START_TOOL, { path: '/p/prj_1' })).structuredContent).toMatchObject({
       state: 'ready',
-      embedUrl: 'https://link.test/embed?/p/prj_1#token=SECRET',
+      embedOrigin: ready.embedOrigin,
     })
-    expect((await call(client, LINK_TOOL, { path: '//evil.test' })).isError).toBe(true)
+    const wrong = await call(client, LINK_TOOL, { path: '//evil.test' })
+    expect([wrong.isError, wrong.structuredContent]).toEqual([true, undefined])
+  })
+
+  it('浏览器用的登录链接要用户在确认框里选了才交给页面，连接时不带；嵌入用的不问', async () => {
+    let answer: ElicitResult = { action: 'decline' }
+    const client = await connect(
+      () => ready,
+      {},
+      () => answer,
+    )
+    expect(JSON.stringify(await call(client, CONNECT_TOOL))).not.toContain('SECRET')
+    for (const next of [{ action: 'decline' }, { action: 'accept', content: { link: 'keep' } }] as const) {
+      answer = next
+      const refused = await call(client, LINK_TOOL, { path: '/p/prj_1' })
+      expect(refused).toMatchObject({ isError: true, structuredContent: { refused: true } })
+      expect(JSON.stringify(refused)).not.toContain('SECRET')
+    }
+    expect((await call(await connect(() => ready), LINK_TOOL)).isError).toBe(true)
+    const url = (kind: string) => `https://link.test/${kind}?/p/prj_1#token=SECRET`
+    expect((await call(client, LINK_TOOL, { path: '/p/prj_1', kind: 'embed' })).structuredContent).toEqual({
+      url: url('embed'),
+    })
+    answer = { action: 'accept', content: { link: 'share' } }
+    expect((await call(client, LINK_TOOL, { path: '/p/prj_1' })).structuredContent).toEqual({ url: url('browser') })
   })
 
   it('已经在别处启动时，点启动直接连上，不再启动一次', async () => {
@@ -149,8 +204,10 @@ describe('Codex 侧栏的工作台入口', () => {
     try {
       const link = controlLink(controlTarget(data.dir), join(data.dir, 'origin'), {
         start: async () => {},
+        wake: async () => ({ reason: 'by-user' }),
         openBrowser: async () => false,
       })
+      expect(await link.ensure()).toEqual({ state: 'stopped', embedOrigin: null, reason: 'by-user' })
       expect(await link.read()).toEqual({ state: 'stopped', embedOrigin: null })
       const state = { name: '书房', language: 'zh', embedOrigin: ready.embedOrigin, projects: [] }
       const running = new ControlSocket({
@@ -171,31 +228,20 @@ describe('Codex 侧栏的工作台入口', () => {
       data.remove()
     }
   })
-})
 
-describe('装进 Codex', () => {
-  it('写出本机市场和插件，用官方命令登记；重装先卸旧的；卸下不留市场', async () => {
-    const dir = tempDir()
-    const ran: string[] = []
-    const codex = async (args: string[]) => {
-      ran.push(args.join(' '))
-      if (args[1] === 'remove' && ran.length < 4) throw new Error('not installed')
-    }
-    try {
-      const server = { command: '/opt/dfs-console', args: ['codex', 'mcp', '--data', '/data'] }
-      await installPlugin(dir.dir, server, '1.0.0', codex)
-      const selector = `${PLUGIN}@${MARKETPLACE}`
-      expect(ran).toEqual([`plugin marketplace add ${dir.dir}`, `plugin remove ${selector}`, `plugin add ${selector}`])
-      const read = (file: string) => JSON.parse(readFileSync(join(dir.dir, file), 'utf8'))
-      const { plugins } = read('.agents/plugins/marketplace.json')
-      expect(plugins[0].source.path).toBe('./plugins/dfs-console')
-      expect(read('plugins/dfs-console/.codex-plugin/plugin.json')).toMatchObject({ name: PLUGIN, version: '1.0.0' })
-      expect(read('plugins/dfs-console/.mcp.json')).toEqual({ mcpServers: { [PLUGIN]: server } })
-      ran.length = 3
-      await removePlugin(codex)
-      expect(ran.slice(3)).toEqual([`plugin remove ${selector}`, `plugin marketplace remove ${MARKETPLACE}`])
-    } finally {
-      dir.remove()
-    }
+  it('列工具和页面只读状态，真正打开才按需启动；没启动时说明为什么', async () => {
+    let woken = 0
+    const client = await connect(() => ({ state: 'stopped', embedOrigin: null }), {
+      ensure: async () => {
+        woken++
+        return woken === 1 ? { state: 'stopped', embedOrigin: null, reason: 'failed', message: '端口被占' } : ready
+      },
+    })
+    await client.listTools()
+    await client.listResources()
+    await client.readResource({ uri: resourceUri(null) })
+    expect(woken).toBe(0)
+    expect((await call(client, OPEN_TOOL)).text).toContain('端口被占')
+    expect((await call(client, OPEN_TOOL)).structuredContent).toMatchObject({ state: 'ready' })
   })
 })

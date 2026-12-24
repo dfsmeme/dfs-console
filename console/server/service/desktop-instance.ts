@@ -11,7 +11,7 @@ import { callControl, controlTarget, type LocalWorkspace } from '@dfs/contracts/
 import { serviceCopy } from '../copy/service.ts'
 import { processAlive, readDataDirLock } from '../data-dir-lock.ts'
 import { serviceLogPath, takeOpeningFailure } from '../service-log.ts'
-import { portFree, portOwner } from './instance.ts'
+import { portAvailable, portOwner } from './instance.ts'
 
 export function desktopVersion() {
   try {
@@ -43,11 +43,11 @@ export async function startDesktop(target: LocalConsole) {
   const { dataDir, port } = target
   const copy = copyOf(serviceCopy)
   let holder = activeLock(dataDir)
-  if (!holder && !(await portFree(port))) {
+  if (!holder && !(await portAvailable(port, () => activeLock(dataDir) !== null))) {
     const owner = await portOwner(port)
-    holder = activeLock(dataDir)
-    if (!holder) throw new Error(copy.portTaken(port, owner ? copy.portOwner(owner.name, owner.pid) : null, 'start'))
+    throw new Error(copy.portTaken(port, owner ? copy.portOwner(owner.name, owner.pid) : null, 'start'))
   }
+  holder ??= activeLock(dataDir)
   let failure: string | null = null
   if (!holder) {
     mkdirSync(dataDir, { recursive: true, mode: 0o700 })

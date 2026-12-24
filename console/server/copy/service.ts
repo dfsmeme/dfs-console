@@ -5,7 +5,7 @@ type Value = string | number | null | undefined
 export const serviceCopy = bilingual({
   zh: {
     desktopUsage:
-      'dfs-console start | status | open | pair | codex <install | remove> | stop [--wait | --force] | restart | install | uninstall | help\n--data <目录> 选择本机工作台，--port <端口> 设置端口。install 开启登录自启，uninstall 只关闭自启。',
+      'dfs-console start | status | open | pair | codex <install | remove | status> | stop [--wait | --force] | restart | install | uninstall | help\n--data <目录> 选择本机工作台，--port <端口> 设置端口。install 开启登录自启，uninstall 只关闭自启。',
     desktopFailed: (reason: Value, file: Value) => `工作台启动失败（${reason}），请查看 ${file}`,
     legacyService: '旧版本未提供工作台身份和受保护的停止命令。请从原安装停止并升级服务。',
     missingData: (path: string) => `找不到上次选择的数据目录 ${path}。请重新连接磁盘，或用 --data 指定其他位置。`,
@@ -24,7 +24,7 @@ export const serviceCopy = bilingual({
       '  status     看运行状态、模式、版本、地址',
       '  open       没在跑就先起，再在浏览器里打开本机地址',
       '  pair       问正在跑的工作台要一个配对链接和短码',
-      '  codex      install 把工作台入口装进 Codex 侧栏，remove 卸下；--data 数据目录',
+      '  codex      install 把 DFS 装进 Codex，remove 卸下，status 查看，background-on|off 开关自动启动；--data 数据目录',
       '  update     从自用通道换上新版；--check 只查不换，--confirm 确认要在主机上确认的版本，',
       '             --leave-recovery 库对上后离开恢复模式，--auto on|off 开关自动安装，--hour 时段的开始整点，',
       '             --from <试用包> 从收到的试用包换版',
@@ -119,7 +119,7 @@ export const serviceCopy = bilingual({
   },
   en: {
     desktopUsage:
-      'dfs-console start | status | open | pair | codex <install | remove> | stop [--wait | --force] | restart | install | uninstall | help\nUse --data <folder> to select a local console and --port <port> to set its port. Install starts it at login. Uninstall only disables startup.',
+      'dfs-console start | status | open | pair | codex <install | remove | status> | stop [--wait | --force] | restart | install | uninstall | help\nUse --data <folder> to select a local console and --port <port> to set its port. Install starts it at login. Uninstall only disables startup.',
     desktopFailed: (reason: Value, file: Value) => `Console failed to start (${reason}). See ${file}`,
     legacyService:
       'This older service lacks workspace identity and guarded stop commands. Stop and upgrade it from its original installation.',
@@ -141,7 +141,7 @@ export const serviceCopy = bilingual({
       '  status     Show whether it is running, the mode, version and addresses',
       '  open       Start it if needed, then open the local address in the browser',
       '  pair       Ask the running console for a pairing link and code',
-      '  codex      install adds the console to the Codex sidebar, remove takes it out; --data data dir',
+      '  codex      install adds DFS to Codex, remove takes it out, status checks it, background-on|off sets automatic start; --data data dir',
       '  update     Install the new version from the personal channel; --check only checks, --confirm confirms',
       '             a version that needs it, --leave-recovery leaves recovery mode once the databases match,',
       '             --auto on|off turns automatic install on or off, --hour sets the window start hour,',

@@ -56,6 +56,16 @@ AppImage 和 Windows 自动更新会保留旧程序，直到新版核验通过�
 - **Tailscale**（可选）：手机和别的电脑经 Tailscale HTTPS 远程打开工作台
 - **fal 或 HeyGen 的 API key**（可选）：生成缺的画面，默认不选，按平台计费
 
+### 在 Codex 里用（可选）
+
+需要电脑上装有 Codex 命令行或 ChatGPT 桌面端，用你自己的账号登录。不装插件，DFS Console 照常独立使用。
+
+1. 在桌面程序的"设置 → Codex"点"装进 Codex"，也可以运行 `dfs-console codex install`。首次启动的上手检查里也有这一项，可以跳过
+2. 重新打开 ChatGPT 桌面端或 Codex，开一个新对话，直接说要改哪个项目、改什么
+3. Codex 会弹确认框，由你选只看、能改分镜和时间线，或能改也能出片。授权只对这个对话和这个项目有效，随时能收回
+
+侧栏和对话旁的面板只在 ChatGPT 桌面端有，命令行里只有工具和确认框。Codex 用到时，工作台服务会在后台启动，没有任务和页面半小时后自己退出。你停过服务，或在设置里关掉"Codex 使用时自动启动"，它就不再自动启动。对话和面板不需要 Tailscale，在 Codex 里打开完整工作台才需要 Tailscale HTTPS。卸载 DFS Console 前，先在设置里移除插件。
+
 ### 条款提醒
 
 - 用你自己的账号和 key，费用由各家直接收；遵守各家的使用条款
@@ -135,6 +145,16 @@ The console provides no models and installs nothing for you. The onboarding chec
   - Pi (`pi`): only the providers that allow third-party clients
 - **Tailscale** (optional): opening the console remotely over Tailscale HTTPS
 - **A fal or HeyGen API key** (optional): generating missing visuals. Off by default and billed by the platform
+
+### Use it in Codex (optional)
+
+You need the Codex CLI or the ChatGPT desktop app on this computer, signed in with your own account. DFS Console works on its own without the plugin.
+
+1. In the desktop app, open Settings → Codex and click "Add to Codex", or run `dfs-console codex install`. The onboarding checks offer it too, and you can skip it
+2. Reopen the ChatGPT desktop app or Codex, start a new conversation, and say which project to change and how
+3. Codex asks you to confirm: read only, edit the storyboard and timeline, or edit and render. Access covers only that conversation and that project, and you can revoke it at any time
+
+The sidebar and the panel next to the conversation are only in the ChatGPT desktop app. The CLI has the tools and confirmation prompts only. When Codex needs it, the console service starts in the background and exits after half an hour with no tasks or open pages. It does not start by itself after you stop the service or turn off "Start automatically for Codex" in Settings. Conversations and the panel do not need Tailscale. Opening the full console inside Codex needs Tailscale HTTPS. Remove the plugin in Settings before uninstalling DFS Console.
 
 ### Terms
 

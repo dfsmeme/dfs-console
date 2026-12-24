@@ -126,14 +126,34 @@ Codex 和 ChatGPT 桌面端是两个程序，依据要分开看：
 | 能力 | codex-cli 0.179.0（Linux） | ChatGPT 桌面端 26.1111.71025（Linux） |
 |---|---|---|
 | 装、列出、卸下本机插件 | 实测可用 | 读同一份 Codex 配置，装完重开才出现 |
+| 自带的 `codex` 程序 | 不适用 | 实测 `resources/codex`（0.169.0-alpha.11.1）能执行 `plugin` 命令，不用另装命令行 |
 | 侧栏入口和插件页 | 没有界面，只能用工具 | 实测在“更多”菜单里，能打开整页 |
 | 嵌 `http://127.0.0.1` | 不适用 | 实测被拦，是隔离页的安全策略 |
 | 嵌 HTTPS 的本机工作台 | 不适用 | 实测可操作。要在插件的 Device access 里允许 Apps on device |
 | `openai/occludingRects` | 不适用 | 文档有，这一版没有给 |
+| 页面调用只给页面的工具 | 不适用 | 实测可用，不弹批准 |
+| 页面把选中的内容附到输入框 | 不适用 | 实测可用，发出或移除后通知页面 |
+| 侧栏页和对话旁的 `threadId` | 不适用 | 对话旁是真实对话的，侧栏页是宿主自建的 |
+| 显示方式 | 不适用 | 侧栏和对话旁都只有 `fullscreen` |
+| 页面里的图片和视频 | 不适用 | `data:` 图片可用，视频要用 `blob:` |
+| `openai/mentions` | 不适用 | 文档有，装好的插件声明后没有被调用 |
 | Persistent | `goals` 功能标为稳定，`/persistent` 和 `/goal` 是同一个模式 | 默认关，在 Settings › General 打开，只限支持的模型（GPT-6.3 Astra） |
 
+- `plugin add` 覆盖已装的版本时就地换，也会把用户关掉的插件重新打开。`plugin marketplace list` 在任意一个市场目录缺失时整体失败，`plugin list --marketplace <名字>` 只看这一个
+- 桌面端启动时起插件的 MCP 进程列工具，列完可能关掉，从侧栏打开插件页时再起
+- 桌面端自带程序的位置：Linux 在 `/usr/lib/chatgpt/resources/codex`，2026-12-24 实测。macOS 的 `ChatGPT.app/Contents/Resources/` 和 Windows 的 `%LOCALAPPDATA%\OpenAI\Codex\bin\` 是从 Linux 安装包里的代码读到的，没有实测
 - 以上在没有登录的隔离环境里测。登录后由 Codex 调用 `open_workbench`、真实的 Persistent 任务、macOS 和 Windows 的桌面端都没有实测
 - Persistent 是模型连续工作的方式，照常受权限和批准约束，用量明显更多。它不是插件能力，工作台的会话里对应推理强度的“持续”，由负责人自己选，工作台不替人打开
+
+插件页的规范是[界面扩展](https://developers.openai.com/plugins/build/extensions)里的 MCP Apps 和 OpenAI 扩展。页面装在 OpenAI 域名的隔离页里，打开时要联网。
+
+2026-12-24 用测试登录在 codex-cli 0.179.0 的 app-server 上核对，插件工具能依赖的行为：
+
+- `tools/call` 的 `_meta` 有 `threadId`、`callId` 和 `x-codex-turn-metadata.turn_id`，由 Codex 填，模型改不了。桌面端 26.1111.71025 的插件页发起的只有 `threadId`，新对话发出第一条消息后这个编号会换
+- `mcp_connection_sharing` 默认开，几个对话共用一个 MCP 进程，确认框仍回到发起的那个对话。`mcp_tool_list_changed` 默认关
+- 支持表单确认（elicitation）。`codex exec` 和审批设为“从不”时，Codex 不问用户，直接回取消或拒绝
+- 标了 `destructiveHint` 的工具每次先问批准，没标的写入工具不问
+- 插件的 `skills/` 会被发现，名字前加插件名，如 `dfs-console:dfs-video`
 
 ## 速度和编排：Claude 的 Fast、Ultracode，Codex 的快速档
 

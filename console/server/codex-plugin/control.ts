@@ -6,6 +6,7 @@ import type { Database } from '../db.ts'
 import { type EmbedCodes, embedUrl } from '../embed.ts'
 import { issuePairingCode } from '../pairing-codes.ts'
 import { pairingUrl } from '../pairing-links.ts'
+import { type PanelSource, panelActions } from './panel.ts'
 
 export const WORKBENCH_ACTION = 'codex-workbench'
 export const WORKBENCH_LINK_ACTION = 'codex-link'
@@ -30,6 +31,7 @@ export interface WorkbenchSource {
   embedCodes: Pick<EmbedCodes, 'issue'>
   localOrigin: string
   embedOrigin: () => string | null
+  host: PanelSource['host']
   name: () => string
   language: () => Language
   projects: () => { id: string; name: string; title: string | null }[]
@@ -43,6 +45,7 @@ export function httpsOrigin(url: string | null) {
 
 export function workbenchActions(source: WorkbenchSource): Record<string, ControlAction> {
   return {
+    ...panelActions(source),
     [WORKBENCH_ACTION]: (): WorkbenchState => ({
       name: source.name(),
       language: source.language(),

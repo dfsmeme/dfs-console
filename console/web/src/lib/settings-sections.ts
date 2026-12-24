@@ -11,6 +11,7 @@ import {
 import { RELEASE_BUILD } from '../../../shared/edition'
 import { agentState } from '../components/settings/provider-status'
 import { settingsSectionsCopy } from '../copy/lib/settings-sections'
+import { codexPluginBridge } from './codex-plugin'
 import { PROVIDER_NAMES, providerForSession, providerPreferences } from './providers'
 
 export const DEFAULT_SECTION = 'general'
@@ -25,6 +26,7 @@ const SECTION_LABELS = {
   storage: 'storage',
   devices: 'devices',
   remote: 'remote',
+  'codex-plugin': 'codexPlugin',
   [PROVIDERS_SECTION]: 'manageAgents',
   'agent-instructions': 'agentInstructions',
   [UPDATES_SECTION]: 'updates',
@@ -91,7 +93,11 @@ export function settingsGroups(snapshot: SettingsSnapshot | null, error: string 
       heading: copy.agents,
       sections: [page(PROVIDERS_SECTION), ...providers, page('agent-instructions')],
     },
-    { id: 'connections', heading: copy.connections, sections: [page('devices'), page('remote')] },
+    {
+      id: 'connections',
+      heading: copy.connections,
+      sections: [page('devices'), page('remote'), ...(codexPluginBridge() ? [page('codex-plugin')] : [])],
+    },
   ]
   if (!snapshot || plugins.length) {
     groups.push({ id: 'plugins', heading: copy.plugins, sections: plugins, pending: snapshot ? undefined : { error } })
@@ -138,6 +144,7 @@ export function settingsSectionState({
       entry.panel === 'agent-instructions' ||
       entry.panel === 'updates' ||
       entry.panel === 'local-service' ||
+      entry.panel === 'codex-plugin' ||
       entry.panel === 'about' ||
       snapshot)
   )

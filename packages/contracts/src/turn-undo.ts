@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CONTRACTS_COPY } from './copy.ts'
 import { copyOf } from './i18n.ts'
+import { ULID_PATTERN } from './ids.ts'
 
 export const TURN_THREAD_HEADER = 'x-dfs-thread-id'
 export const TURN_ID_HEADER = 'x-dfs-turn-id'
@@ -15,6 +16,18 @@ export function isRemoteThread(thread: string | null | undefined) {
 export function remotePeerPrefix(thread: string) {
   const end = thread.indexOf(':', REMOTE_THREAD_PREFIX.length)
   return end < 0 ? thread : thread.slice(0, end + 1)
+}
+
+export const CODEX_THREAD_PREFIX = 'codex:'
+const CODEX_THREAD = new RegExp(`^${CODEX_THREAD_PREFIX}(prj_${ULID_PATTERN}):([A-Za-z0-9_-]{8,80})$`)
+
+export function codexThreadKey(projectId: string, thread: string) {
+  return `${CODEX_THREAD_PREFIX}${projectId}:${thread}`
+}
+
+export function parseCodexThread(key: string | null | undefined) {
+  const match = CODEX_THREAD.exec(key ?? '')
+  return match ? { projectId: match[1] as string, thread: match[2] as string } : null
 }
 
 export const TURN_UNDO_ITEMS_LIMIT = 50
@@ -54,8 +67,18 @@ const WriteReceipt = z
   })
   .strict()
 
+function joined(files: readonly ToolFileWrite[]) {
+  const byPath = new Map<string, ToolFileWrite>()
+  for (const file of files) {
+    const earlier = byPath.get(file.path)
+    if (earlier && earlier.after !== file.before) return files
+    byPath.set(file.path, earlier ? { ...file, before: earlier.before } : file)
+  }
+  return [...byPath.values()]
+}
+
 export function encodeToolWrites(id: string, files: readonly ToolFileWrite[]) {
-  const parsed = WriteReceipt.safeParse({ id, files })
+  const parsed = WriteReceipt.safeParse({ id, files: joined(files) })
   if (!parsed.success) return null
   const header = encodeURIComponent(JSON.stringify(parsed.data))
   return header.length <= WRITES_HEADER_LIMIT ? header : null

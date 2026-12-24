@@ -1,5 +1,5 @@
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { type AddressInfo, createServer } from 'node:net'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { tempDir } from '../testing.ts'
@@ -10,6 +10,7 @@ import {
   parseBootTime,
   parsePortOwner,
   parseStartTicks,
+  portAvailable,
   portFree,
   sameProcess,
 } from './instance.ts'
@@ -92,6 +93,16 @@ describe('端口', () => {
     expect(await portFree(port)).toBe(false)
     await new Promise<void>((done) => server.close(() => done()))
     expect(await portFree(port)).toBe(true)
+  })
+
+  it('只是一时被占就再等等；一直占着才算占用；工作台自己起来了不用等', async () => {
+    const probe = createServer()
+    await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done))
+    const { port } = probe.address() as AddressInfo
+    expect(await portAvailable(port, () => false, 2, 1)).toBe(false)
+    expect(await portAvailable(port, () => true, 1)).toBe(true)
+    setTimeout(() => probe.close(), 20)
+    expect(await portAvailable(port, () => false, 50, 10)).toBe(true)
   })
 
   it('从 ss 的输出里取占用的程序和进程号', () => {

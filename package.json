@@ -9,7 +9,7 @@
   "scripts": {
     "isolated": "node console/scripts/isolated.ts",
     "lint": "pnpm -r --if-present lint && pnpm lint:scripts",
-    "lint:scripts": "biome check scripts/public scripts/test-tmpdir.ts && node scripts/check-comments.ts scripts/public",
+    "lint:scripts": "biome check scripts/public scripts/test-tmpdir.ts scripts/codex-catalog.ts && node scripts/codex-catalog.ts --check && node scripts/check-comments.ts scripts/public",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test": "pnpm -r --workspace-concurrency=1 --if-present test && pnpm test:scripts",

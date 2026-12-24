@@ -379,7 +379,36 @@ export function neededTool(checks: ToolChecks, tool: SetupTool): SetupTool | nul
   return tool
 }
 
+export const CODEX_PLUGIN = 'desktop:codex-plugin'
+export const CODEX_PLUGIN_CHANGES = ['install', 'remove', 'background-on', 'background-off'] as const
+export type CodexPluginChange = (typeof CODEX_PLUGIN_CHANGES)[number]
+export type CodexPluginState =
+  | 'no-codex'
+  | 'unavailable'
+  | 'not-installed'
+  | 'elsewhere'
+  | 'disabled'
+  | 'outdated'
+  | 'reopen'
+  | 'idle'
+  | 'connected'
+
+export interface CodexPluginStatus {
+  state: CodexPluginState
+  codex: { from: 'app' | 'command'; version: string | null } | null
+  version: string | null
+  latest: string
+  background: boolean
+  autostart: boolean | null
+  service: 'running' | 'stopped' | 'stopped-by-user'
+  problem: string | null
+}
+
 export interface DesktopBridge {
+  codexPlugin?: {
+    status(): Promise<CodexPluginStatus>
+    change(change: CodexPluginChange): Promise<CodexPluginStatus>
+  }
   revealFile?: FileReveal
   installTool?(tool: SetupTool): Promise<InstallResult>
   openConnections?(): Promise<void>

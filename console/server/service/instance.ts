@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync, readlinkSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { setTimeout as sleep } from 'node:timers/promises'
 import type { DataDirLock, IdleReason } from '@dfs/contracts/desktop'
 import { BLOCKING_REASONS } from '../server-update/switcher.ts'
 
@@ -54,6 +55,14 @@ export function sameProcess(holder: Pick<DataDirLock, 'command' | 'startedAt'>, 
   if (!info || !holder.command || !holder.startedAt) return false
   if (info.command !== holder.command) return false
   return info.startedAt <= holder.startedAt + START_SLACK_MS && holder.startedAt - info.startedAt < LOCK_AFTER_START_MS
+}
+
+export async function portAvailable(port: number, held: () => boolean, tries = 10, pauseMs = 150) {
+  for (let left = tries; ; left--) {
+    if (held() || (await portFree(port))) return true
+    if (left <= 1) return false
+    await sleep(pauseMs)
+  }
 }
 
 export function portFree(port: number, host = '127.0.0.1'): Promise<boolean> {

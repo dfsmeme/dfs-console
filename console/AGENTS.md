@@ -12,7 +12,7 @@
 | `pnpm pair` | 优先向正在运行的工作台申请配对码，离线时持锁写库。环境变量要和服务的一致。不要从旧检出运行此命令，控制通道不通时旧版可能绕开锁写入活动库 |
 | `pnpm lint` | Biome 检查加注释检查 |
 | `pnpm typecheck` | 检查 server 和 web 的类型 |
-| `pnpm build` | 类型检查后用 Vite 打包 web 到 `dist/`，平常打开的界面就是它（自用版） |
+| `pnpm build` | 类型检查后用 Vite 打包 web 到 `dist/`，平常打开的界面就是它（自用版）。Codex 面板另打到 `dist/codex/`，只重打它用 `pnpm exec vite build -c vite.codex.config.ts` |
 | `pnpm build:release` | 打发布版到 `dist-release/`：界面 `web/`，服务打成一个 `server.js`（esbuild，依赖不打进去）；查一遍包里没有用订阅的代码，有就失败 |
 | `pnpm start:release` | 跑打好的发布版（`node dist-release/server.js`），环境变量同 `pnpm dev` |
 | `pnpm build:main` | 从 main 装到本人桌面时用的自用版（0071），目录同 `build:personal`，Claude 登录限制同发布版。用 `vitest run --mode main` 验证 |

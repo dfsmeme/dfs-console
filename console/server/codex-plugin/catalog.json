@@ -1,0 +1,2241 @@
+{
+  "zh": {
+    "find_assets": {
+      "title": "找素材",
+      "description": "按名字、种类、项目、合集、收藏在素材库查素材，最新传的在前，每页默认 100、最多 200 个（不超过约 8 KB）。开头给范围、总数、分类计数和下一页 cursor，之后每行一个：ID | 名字 | 相对路径（如有） | 种类 | 时长 | 宽×高，收藏的和在合集里的写在后面。详情用 get_asset 看。范围：project 不写（默认）查整个素材库；写 current 只查当前项目，只在问\"这个工程、这个项目里的\"时用；写项目 ID 或名字查那个项目。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "名字或本机相对路径包含的字，不分大小写" },
+          "browse": {
+            "type": "boolean",
+            "description": "用 true 只列本机下一层目录与素材数量。先不填 source 和 folder，再把返回的两项原样传入。省略 browse 查该范围内的素材。"
+          },
+          "source": { "type": "string", "description": "本机素材来源 ID，用 browse 查" },
+          "folder": {
+            "type": "string",
+            "description": "来源下的目录路径，包含根目录名，必须同时传 source。按子树筛选"
+          },
+          "minSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "本机素材最短时长（秒，含）。省略 browse，按页补读未知时长"
+          },
+          "maxSeconds": { "type": "number", "minimum": 0, "description": "本机素材最长时长（秒，含）" },
+          "transcript": { "type": "string", "description": "只查本机已有转写含这些字的素材，不启动转写" },
+          "kind": {
+            "type": "string",
+            "enum": ["screen", "audio", "footage", "image", "render", "other"],
+            "description": "screen=录屏，audio=录音，footage=实拍，image=图片，render=成片，other=其他"
+          },
+          "project": {
+            "type": "string",
+            "description": "不写：整个素材库（默认）；current：只查当前对话所在的项目；也能写项目 ID 或项目名字"
+          },
+          "collection": { "type": "string", "description": "只查这个合集里的：合集名字或 col_ 开头的 ID" },
+          "favorite": { "type": "boolean", "description": "true：只查负责人收藏的" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "一页几个，默认 100" },
+          "cursor": { "type": "string", "description": "下一页从哪接着：照上一页写的原样填，其余参数不变" },
+          "machine": {
+            "type": "string",
+            "description": "this 表示本机，也可以写机器名（同名时写指纹）。默认同时查本机和获授权的机器。按项目、目录、时长、转写、收藏或合集筛选时只查本机。"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "找素材",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_asset": {
+      "title": "看素材的信息",
+      "description": "按素材 ID 看一个素材的详细信息：名字、种类、时长、分辨率、帧率、编码、大小、上传时间、传的时候在哪个项目、还被哪些项目带进来过、导入自哪个文件、能放的压缩版做好没有、被哪些工程用着（usedBy 是放进工程里的，usedIn 是哪些项目的分镜、镜头在用，usesNotChecked 是没查到的地方）。cutFrom 是从哪段录音剪来的，aiMade 是在哪个视频平台生成的、用了什么。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "素材 ID，ast_ 开头" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "看素材的信息",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "look_at_asset": {
+      "title": "看素材的画面",
+      "description": "看图片和视频素材的画面，只看，不往工程里加东西。看几个素材：给 asset_ids（最多 16 个，size: large 时最多 6 个），一个素材一张小图，视频取素材库缩略图那一刻（10% 处，最多第 10 秒），录音和找不到的跳过并写明。看一个视频几个时刻：给 asset_id 和 times，或者 from、to、count 在这一段里等间隔取（都不写是整个素材 12 张），优先复用缓存或压缩版，没有时按需读取原片；asset_id 是图片时回这一张。要看清界面上的小字用 size: large。时刻写秒数或 3:59.5 这种写法。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "asset_id": { "type": "string", "description": "看一个素材：素材 ID，ast_ 开头" },
+          "asset_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "一次看几个素材，每个一张小图；不和 asset_id、times、from、to、count 一起用"
+          },
+          "times": {
+            "type": "array",
+            "items": { "type": ["number", "string"] },
+            "maxItems": 16,
+            "description": "要看的几个时刻"
+          },
+          "from": { "type": ["number", "string"], "description": "从哪一刻起，不写从头" },
+          "to": { "type": ["number", "string"], "description": "到哪一刻，不写到尾" },
+          "count": { "type": "integer", "minimum": 1, "maximum": 16, "description": "取几张，默认 12" },
+          "size": {
+            "type": "string",
+            "enum": ["small", "large"],
+            "description": "small：宽 480（图片是长边），一次最多 16 张（默认）；large：宽 1280（图片是长边），看清小字，一次最多 6 张"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "看素材的画面",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_topic": {
+      "title": "查看选题",
+      "description": "读当前项目的选题，范围看 purpose。不写时照会话定：负责人交来写大纲、取材的会话给对应的范围，别的会话只给选定的大纲、商单要求（brief）和已采用的资料。写入前用 outlines 或 research 读，拿 revision。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "description": "make：做片子、封面和发布用，只有选定的大纲和已采用的资料；outlines：写大纲、改大纲用，有各版大纲；research：取材和处理补充用，有待处理和舍弃的资料。后两种只在负责人要做这件事时用",
+            "type": "string",
+            "enum": ["make", "outlines", "research"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "查看选题",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_storyboard": {
+      "title": "读分镜表",
+      "description": "读整份：画幅、文案（script）和文案里还没落进口播的句子（unplaced）、主风格（mainStyle；沿用自上个项目、负责人还没确认时带 inherited）和整份的风格、按顺序每个分镜的口播、画面描述、素材、备注、还缺的素材，和项目的工程（engine：用哪种引擎、在哪个目录，读自 .dfs/project.json；读不到时 engine 的 problem 写着原因，请负责人在时间线里指定项目目录）。选题里有选定的大纲时另带 topic。",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "读分镜表",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_panels": {
+      "title": "读取分镜",
+      "description": "读几个分镜的全部（一次最多 20 个）：主风格（mainStyle）、口播（带句 ID 和录音段 take）、画面描述、素材、备注和叠好的风格。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "panels": { "type": "array", "items": { "type": "string" }, "description": "分镜 ID" } },
+        "required": ["panels"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "读取分镜",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "add_panels": {
+      "title": "加分镜",
+      "description": "按顺序加一个或几个分镜：口播、画面描述、素材和备注。镜头和关键帧在镜头表里。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "panels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "description": "分镜 ID，字母、数字、_；不写自动起" },
+                "name": { "type": "string", "description": "名字，可不写" },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      { "type": "string" },
+                      {
+                        "type": "object",
+                        "description": "一句口播",
+                        "properties": {
+                          "id": { "type": "string", "description": "句 ID，沿用时写" },
+                          "text": { "type": "string" },
+                          "take": {
+                            "type": ["object", "null"],
+                            "description": "录音段：这一句用的是哪段录音的哪一段（口误、重录挑掉的不用），一句只对一段，要拼接就拆成两句；null 是去掉。assetId 写素材 ID（asset:<素材 ID> 也行）",
+                            "properties": {
+                              "assetId": { "type": "string" },
+                              "start": {
+                                "type": ["number", "string"],
+                                "description": "秒数，或 3:59.5、1:02:03 这种写法"
+                              },
+                              "end": {
+                                "type": ["number", "string"],
+                                "description": "秒数，或 3:59.5、1:02:03 这种写法"
+                              }
+                            },
+                            "required": ["assetId", "start", "end"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["text"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "description": "口播，一句一项，从文案里原样取；只写字时写成一段文字，要带录音段时写成 {text, take}。没变的句子留着原来的句 ID 和录音段；改了字的，只改了标点或几个错字时录音段留着，改多了去掉（返回的 removed 写明），要换就写 take"
+                },
+                "visual": { "type": "string", "description": "画面描述：这一条画面上是什么、说到哪个词时出什么" },
+                "materials": {
+                  "type": "array",
+                  "description": "这一条的关联素材，整份换；留下的带原来的 id，没写的 segment、doubt 照旧（换了 ref 时去掉）。what 写是什么，还没有的写要拍、要录什么",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "what": { "type": "string" },
+                      "ref": {
+                        "type": "string",
+                        "description": "asset:<素材 ID> 或 project:<项目里的路径>；还没有就不写"
+                      },
+                      "segment": {
+                        "type": ["object", "null"],
+                        "description": "素材的一段：只给素材库里的视频、音频（长录屏里用的那一段）；null 或不写是整个素材",
+                        "properties": {
+                          "start": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" },
+                          "end": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" }
+                        },
+                        "required": ["start", "end"],
+                        "additionalProperties": false
+                      },
+                      "doubt": { "type": "string", "description": "存疑：为什么、候选的几段；找准了写空的" },
+                      "make": {
+                        "type": ["string", "null"],
+                        "enum": ["code", "footage", "model", null],
+                        "description": "还没有的画面打算怎么补：code 代码动画，footage 实拍、录屏或搜集，model 视频模型生成；关联上素材就去掉，null 是没定"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "notes": { "type": "string", "description": "备注：节奏、注意事项" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "after": { "type": ["string", "null"], "description": "接在哪一条后面；null 最前，不写最后" }
+        },
+        "required": ["panels"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "加分镜",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_panel": {
+      "title": "改一个分镜",
+      "description": "改一个分镜，没给的不动；旧的一版留着，能退回。改了口播，镜头表里对着这几句的镜头会标出对不上的地方。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "panel": { "type": "string" },
+          "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+          "name": { "type": "string", "description": "名字，可不写" },
+          "lines": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                { "type": "string" },
+                {
+                  "type": "object",
+                  "description": "一句口播",
+                  "properties": {
+                    "id": { "type": "string", "description": "句 ID，沿用时写" },
+                    "text": { "type": "string" },
+                    "take": {
+                      "type": ["object", "null"],
+                      "description": "录音段：这一句用的是哪段录音的哪一段（口误、重录挑掉的不用），一句只对一段，要拼接就拆成两句；null 是去掉。assetId 写素材 ID（asset:<素材 ID> 也行）",
+                      "properties": {
+                        "assetId": { "type": "string" },
+                        "start": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" },
+                        "end": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" }
+                      },
+                      "required": ["assetId", "start", "end"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["text"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "口播，一句一项，从文案里原样取；只写字时写成一段文字，要带录音段时写成 {text, take}。没变的句子留着原来的句 ID 和录音段；改了字的，只改了标点或几个错字时录音段留着，改多了去掉（返回的 removed 写明），要换就写 take"
+          },
+          "visual": { "type": "string", "description": "画面描述：这一条画面上是什么、说到哪个词时出什么" },
+          "materials": {
+            "type": "array",
+            "description": "这一条的关联素材，整份换；留下的带原来的 id，没写的 segment、doubt 照旧（换了 ref 时去掉）。what 写是什么，还没有的写要拍、要录什么",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "what": { "type": "string" },
+                "ref": { "type": "string", "description": "asset:<素材 ID> 或 project:<项目里的路径>；还没有就不写" },
+                "segment": {
+                  "type": ["object", "null"],
+                  "description": "素材的一段：只给素材库里的视频、音频（长录屏里用的那一段）；null 或不写是整个素材",
+                  "properties": {
+                    "start": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" },
+                    "end": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" }
+                  },
+                  "required": ["start", "end"],
+                  "additionalProperties": false
+                },
+                "doubt": { "type": "string", "description": "存疑：为什么、候选的几段；找准了写空的" },
+                "make": {
+                  "type": ["string", "null"],
+                  "enum": ["code", "footage", "model", null],
+                  "description": "还没有的画面打算怎么补：code 代码动画，footage 实拍、录屏或搜集，model 视频模型生成；关联上素材就去掉，null 是没定"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "notes": { "type": "string", "description": "备注：节奏、注意事项" }
+        },
+        "required": ["panel", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "改一个分镜",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_storyboard": {
+      "title": "改整份",
+      "description": "改整份的文案、风格（主风格、品牌风格、风格描述）和画幅，没给的不动。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+          "script": { "type": "string", "description": "文案，整份换；改了不会自动改分镜" },
+          "style": {
+            "type": "object",
+            "description": "整份的风格，没给的不动：主风格 main（风格 ID；null 表示未定）、不用主风格 noMain（true）、品牌风格 styleIds（只放品牌风格，整份替换）、整份风格描述 notes、自由度 freedom（strict 照风格、balanced 平衡、free 放开，负责人说了才改）",
+            "properties": {
+              "main": { "type": ["string", "null"] },
+              "noMain": { "type": "boolean" },
+              "freedom": { "type": "string", "enum": ["strict", "balanced", "free"] },
+              "styleIds": { "type": "array", "items": { "type": "string" }, "maxItems": 8 },
+              "notes": { "type": "string" }
+            },
+            "additionalProperties": false
+          },
+          "width": { "type": "integer", "description": "画幅宽（px）" },
+          "height": { "type": "integer", "description": "画幅高（px）" }
+        },
+        "required": ["version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "改整份",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "arrange_storyboard": {
+      "title": "挪和删",
+      "description": "挪一个分镜的位置，或者删掉。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["move", "remove"] },
+          "id": { "type": "string", "description": "分镜 ID" },
+          "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+          "after": { "type": ["string", "null"], "description": "接在哪一条后面；null 最前，不写最后" }
+        },
+        "required": ["action", "id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "挪和删",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "link_material": {
+      "title": "关联素材",
+      "description": "负责人拍好、录好以后，把还没有的素材关联上（material 是关联素材的 id；几个分镜里有同一个 id 的一起关联，给 panel 只关联那一条）。ref 写 null 是取消关联。能一起写 segment、doubt。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "material": { "type": "string" },
+          "ref": { "type": ["string", "null"], "description": "asset:<素材 ID> 或 project:<项目里的路径>" },
+          "panel": { "type": "string" },
+          "segment": {
+            "type": ["object", "null"],
+            "description": "素材的一段：只给素材库里的视频、音频（长录屏里用的那一段）；null 或不写是整个素材",
+            "properties": {
+              "start": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" },
+              "end": { "type": ["number", "string"], "description": "秒数，或 3:59.5、1:02:03 这种写法" }
+            },
+            "required": ["start", "end"],
+            "additionalProperties": false
+          },
+          "doubt": { "type": "string", "description": "存疑：为什么、候选的几段；找准了写空的" }
+        },
+        "required": ["material", "ref"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "关联素材",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "storyboard_history": {
+      "title": "看历史",
+      "description": "列出一个分镜留下的每一版：版本、谁改的；最新一版不是你写的时，另带 sinceYours：这一版和你上次写的那一版差在哪（哪一处、改前、改后）。给 version 时带那一版的全部内容。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "分镜 ID" }, "version": { "type": "integer" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "看历史",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "list_styles": {
+      "title": "列出风格",
+      "description": "列出风格库里的全部风格：ID、名字、是不是品牌风格（brand）、长相的第一句、用法写了哪几节、资料几个文件、示例几个、link。",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "列出风格",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_style": {
+      "title": "看一条风格",
+      "description": "按 ID 看一条风格：名字、品牌标记、version（改的时候要带）、总述和长相全文、用法每一节的名字和字数、示例的列表（说明、挂在哪一节）、资料有几个文件和顶层目录；挂在长相上的示例图片一起给。删了的也读得到，deleted 是 true。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "风格 ID（sty_ 开头）" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "看一条风格",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_usage": {
+      "title": "读风格的用法",
+      "description": "读一条风格的工作台用法：给 section 读这一节（sections），总述不空时一起给在前面（overview）；不给读全部。每节按必守、倾向、参考分段给并带挂在其上的示例（用 view_example 看）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "风格 ID（sty_ 开头）" },
+          "section": {
+            "type": "string",
+            "description": "用法的哪一节：overview（总述）、look（长相），或环节 ID（get_style 的 usage 里列着）"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "读风格的用法",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_shot_list": {
+      "title": "读镜头表",
+      "description": "读镜头表：画幅、视频工程、分镜的边界、整片的口播句（句 ID、在第几条分镜）、镜头（顺序、对着的句、秒数、有没有关键帧、对不上的句）、动效（挂的镜头、文字、挂的效果；挂三个镜头以上的写一路留着的块），每处接缝接上了哪几个名字或断开，还有断开的接缝、没盖住的接缝、没落进镜头的句、没写秒数的镜头。关键帧全文用 get_shots 读。",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "读镜头表",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_shots": {
+      "title": "读镜头",
+      "description": "读几个镜头的全部内容，含关键帧 HTML 和用到的素材；一次最多 20 个。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "镜头 ID 或分镜 ID（读落在这条分镜里的镜头）"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "读镜头",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "look_at_keyframes": {
+      "title": "看关键帧",
+      "description": "看关键帧的截图，一次最多 8 张。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "镜头 ID 或分镜 ID（读落在这条分镜里的镜头）"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "看关键帧",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "update_shot": {
+      "title": "改一个镜头",
+      "description": "改镜头，没给的不动。重分口播可用 also 同时改相关镜头。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shot": { "type": "string" },
+          "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+          "lines": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "对着的口播句：句 ID（get_shot_list 的 script）或原样的句子，连续、按先后，相邻镜头接用同一句要给 startText；没有口播写 []"
+          },
+          "startText": {
+            "type": ["string", "null"],
+            "description": "接着前镜末句说时，首句写同一 ID，startText 抄从句中开始的几个原字，在这句里要唯一。整句不写，null 清除"
+          },
+          "panelId": {
+            "type": ["string", "null"],
+            "description": "仅无口播镜头可指定分镜 ID（纯画面请指定）。默认跟前镜末条，片头跟后镜首条。null 恢复默认"
+          },
+          "seconds": { "type": ["number", "null"], "description": "没有口播时这个镜头的秒数；有口播时不写" },
+          "html": { "type": "string", "description": "关键帧 HTML，格式见 add_shots 的说明" },
+          "also": {
+            "type": "array",
+            "description": "一并调整其他镜头的句引用、起点或空拍归属，每镜写一次，整组校验、一起保存",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shot": { "type": "string" },
+                "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+                "lines": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "对着的口播句：句 ID（get_shot_list 的 script）或原样的句子，连续、按先后，相邻镜头接用同一句要给 startText；没有口播写 []"
+                },
+                "startText": {
+                  "type": ["string", "null"],
+                  "description": "接着前镜末句说时，首句写同一 ID，startText 抄从句中开始的几个原字，在这句里要唯一。整句不写，null 清除"
+                },
+                "panelId": {
+                  "type": ["string", "null"],
+                  "description": "仅无口播镜头可指定分镜 ID（纯画面请指定）。默认跟前镜末条，片头跟后镜首条。null 恢复默认"
+                }
+              },
+              "required": ["shot", "version"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["shot", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "改一个镜头",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_motion": {
+      "title": "改一条动效",
+      "description": "改一条动效，没给的不动。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "motion": { "type": "string" },
+          "version": { "type": "integer", "description": "你读到的 version，对不上就不写" },
+          "from": { "type": "string", "description": "起的镜头 ID" },
+          "to": { "type": "string", "description": "止的镜头 ID，可以和起相同" },
+          "text": { "type": "string", "description": "这一段怎么动、怎么接：写明从哪一刻到哪一刻、哪样东西怎么变" },
+          "effect": {
+            "type": ["string", "null"],
+            "description": "参照效果的 ID（风格插件的效果库）；null 去掉。只在负责人点名效果改这一段时挂"
+          }
+        },
+        "required": ["motion", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "改一条动效",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "add_asset": {
+      "title": "把素材加进项目",
+      "description": "把素材库里的一个素材加进当前项目（素材 ID 用 find_assets 找），返回放在哪、代码里怎么读和 link。不写 path 时放在工程读素材的地方；path 相对项目目录，不能带 ..，不能放进 .dfs/、.git/。已经在项目里时直接返回已有的路径。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^ast_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "素材 ID（ast_ 开头）"
+          },
+          "path": { "type": "string", "description": "放在项目里的路径（相对项目目录），不写时按工程和素材名字给" }
+        },
+        "required": ["asset_id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "把素材加进项目",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_edit": {
+      "title": "读图层",
+      "description": "读网页工程的图层文件 edit.json：版本、片子的尺寸片长和每一层的内容。数组靠后的盖住靠前的，工程自己画的画面在最底下。负责人会在时间线上手改，改之前先读。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "title": "读图层"
+      }
+    },
+    "start_edit": {
+      "title": "按分镜铺初剪",
+      "description": "按分镜表铺初剪：口播按录音段接起来，画面用配图素材和选好的片段，素材自动加进工程，片长跟着变。没有录音的按语速估时间，缺画面的列出来。已经有图层时不做。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "captions": { "type": "boolean", "description": "是否给每句口播加一层字幕，默认不加" } },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "title": "按分镜铺初剪"
+      }
+    },
+    "edit_layers": {
+      "title": "改图层",
+      "description": "改图层。照 get_edit 给的 revision 写，期间被改过就拒绝，重读后再改。改动按顺序做，有一个不对就都不写。图层超出片长时片长自动变长。动效图层的写法见说明「图层和动效」。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "revision": { "type": "string", "description": "get_edit 或上次改完返回的 revision" },
+          "ops": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": { "type": "string", "enum": ["put", "remove", "split", "move", "shift"] },
+                "layer": {
+                  "type": "object",
+                  "properties": { "id": { "type": "string" } },
+                  "required": ["id"],
+                  "description": "共有字段 id（1–32 个字母、数字、_ 或 -）、kind、name、start、duration、hidden，单位秒和画布像素。video：src、from、speed（0.1–4）、volume（默认 0）、fit、crop。image：src、fit、crop。crop 只取素材的一块 {x,y,width,height}，按素材宽高的比例写 0–1，null 是整个素材，取出的那块再按 fit 放进 box。audio：src、from、speed、volume。text：text、size、color、bold、align、outline、background。motion：module、controls、params。除 audio 外都有 box（{x,y,width,height}，不写是整个画面）、opacity；都有 fadeIn、fadeOut。src、module 相对 index.html"
+                },
+                "above": { "type": ["string", "null"] },
+                "ids": { "type": "array", "items": { "type": "string" } },
+                "id": { "type": "string" },
+                "new_id": { "type": "string" },
+                "at": { "type": "number", "minimum": 0 },
+                "from": { "type": "number", "minimum": 0 },
+                "by": { "type": "number" }
+              },
+              "required": ["op"],
+              "additionalProperties": false
+            },
+            "description": "put 新建或改一层：已有的 ID 只写要改的字段，params 也只写要改的参数；新的要写 kind、start、duration，above 是放在哪一层上面（null 放最底）。remove 删。split 在 at 秒切成两段，后一段用 new_id。move 换上下顺序。shift 把 from 秒及以后开始的层整体挪 by 秒"
+          },
+          "duration": { "type": "number", "exclusiveMinimum": 0, "description": "要改片长时写，单位秒，不会短过图层" }
+        },
+        "required": ["revision"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "title": "改图层"
+      }
+    },
+    "grab_frames": {
+      "title": "截帧",
+      "description": "把项目的视频工程某几刻的画面渲染成图片返回（JPEG，长边 960 像素），用来自己检查画面：文字有没有被挡住、有没有出画、改动生效没有。渲染的是磁盘上现在的代码，改完文件直接调用，不用等预览刷新；在爬坡工作树里的对话截的是工作树里的那一份。seconds 按秒截；shots 按镜头截，每个镜头截停住的那一刻（镜头结束前 0.5 秒，镜头不到 1 秒时取中间），镜头的写法同 check_video 的 shots；两者可以一起给，一次最多 16 张。只给 seconds 时不找镜头、只写秒，要第几个镜头就用 shots。某一张出错只写一行，其他照常；工程打不开时整次报错。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "array",
+            "items": { "type": "number", "minimum": 0 },
+            "maxItems": 16,
+            "description": "要截的时间点（秒），从 0 开始"
+          },
+          "shots": {
+            "type": "array",
+            "items": { "type": "string" },
+            "maxItems": 16,
+            "description": "要截的镜头：第几个镜头（\"第 6 个镜头\"或 6）、镜头 ID、第几条分镜（\"第 3 条\"，即落在这条里的所有镜头）、分镜 ID，或代码里的段名"
+          },
+          "composition": {
+            "type": "string",
+            "description": "工程里有几个合成时才写：合成 id，不写是 Main（没有就用第一个），写错时报错并列出有哪些"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "截帧",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "check_video": {
+      "title": "量化检查",
+      "description": "按镜头量项目的工程：亮度、文字溢出/出画/互相压住、竖屏平台遮挡区、死帧和闪、响度和真峰值、人声比背景声、切点对停顿。只给数字、时刻和过没过，不评好不好看，不拦出片。不写 shots 查整片。在后台查：wait_seconds 内没查完先回进度，用同样的参数再调接着等；整片 20 秒约一两分钟，限时 10 分钟。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "type": "string",
+            "description": "工程里有几个合成时才写：合成 id，不写是 Main（没有就用第一个）"
+          },
+          "shots": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "只查这几段：第几个镜头（\"第 6 个镜头\"或 6）、镜头 ID、第几条分镜（\"第 3 条\"，即落在这条里的所有镜头）、分镜 ID，或代码里的段名；不写查整片"
+          },
+          "checks": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["brightness", "layout", "motion", "loudness", "voice", "cuts"] },
+            "description": "查哪几项：brightness（亮度）、layout（排版）、motion（死帧和闪）、loudness（响度）、voice（人声和背景声）、cuts（切点对停顿）；不写全查"
+          },
+          "thresholds": {
+            "type": "object",
+            "properties": {
+              "corner_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "四角亮度下限（默认 8）：四个角各自在镜头里的平均亮度（0–255）不低于它"
+              },
+              "brightness_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "整体亮度下限（默认 20）：整个画面在镜头里的平均亮度（0–255）不低于它"
+              },
+              "brightness_max": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "整体亮度上限（默认 235）：整个画面在镜头里的平均亮度（0–255）不高于它"
+              },
+              "layout_tolerance_px": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "排版容差（默认 2 px）：文字超出所在的框、超出画面、压住别的字、进平台遮挡区，超过这么多像素（按合成的尺寸）才算"
+              },
+              "dead_seconds": {
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 60,
+                "description": "死帧时长（默认 2 秒）：画面几乎不变（和这一段的第一帧比，变了的像素不到千分之一）连续这么久算死帧"
+              },
+              "flash_jump": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 255,
+                "description": "闪的亮度突跳（默认 40）：相邻两帧整体亮度（0–255）差这么多、0.25 秒内又变回来算闪（只变过去不变回来的是切换，不算）"
+              },
+              "loudness_min": {
+                "type": "number",
+                "minimum": -70,
+                "maximum": 0,
+                "description": "响度下限（默认 -16 LUFS）：整片（或查的这几段）的综合响度不低于它"
+              },
+              "loudness_max": {
+                "type": "number",
+                "minimum": -70,
+                "maximum": 0,
+                "description": "响度上限（默认 -12 LUFS）：整片（或查的这几段）的综合响度不高于它"
+              },
+              "true_peak_max": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 6,
+                "description": "真峰值上限（默认 -1 dBTP）：真峰值不高于它"
+              },
+              "voice_over_background_min": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 60,
+                "description": "人声比背景声至少高（默认 10 dB）：每个镜头里人声的响度减背景声（音乐、音效）的响度不小于它"
+              },
+              "voice_over_background_max": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 60,
+                "description": "人声比背景声至多高（默认不查）：每个镜头里人声的响度减背景声的响度不大于它；默认不查"
+              },
+              "pause_min_seconds": {
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 5,
+                "description": "停顿最短（默认 0.2 秒）：配音里安静这么久才算一个停顿"
+              },
+              "pause_level": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": -10,
+                "description": "停顿的音量（默认 -40 dBFS）：配音低于这个音量算安静"
+              },
+              "cut_offset_max_frames": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60,
+                "description": "切点离停顿最多（默认 2 帧）：镜头的切点落在停顿里算对上；在停顿外面时离停顿最近的一边不超过这么多帧也算"
+              }
+            },
+            "additionalProperties": false,
+            "description": "阈值，从主风格这一环节的用法里取数，只传用法里写了的"
+          },
+          "voice": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "哪几条声音是配音：写工程里读它用的路径，或元素 ID；不写时按名字认（voice、vo、narration、口播、配音、旁白等），认不出时结果里写明，人声和切点两项不查"
+          },
+          "wait_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "最多等多少秒（默认 45，最多 50）"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "量化检查",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "render": {
+      "title": "出片",
+      "description": "把项目的视频工程渲成成片，放在 out/<成片名>.mp4，出完存进素材库、记进出片记录。出片要求不写时沿用上次。后台出、马上返回，用 render_status 查进度；一个项目同时只出一片，用的是调用这一刻的工程。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "composition": { "type": "string", "description": "工程里有几个合成时才写：合成 id，不写是 Main" },
+          "name": {
+            "type": "string",
+            "description": "成片名（不带 .mp4，只用字母、数字、_、-、.），不写是 <短名>_r<下一轮>；不能和 out/ 里已有的重名"
+          },
+          "note": { "type": "string", "maxLength": 200, "description": "一句话：这一轮改了什么" },
+          "resolution": {
+            "type": "string",
+            "enum": ["original", "720p", "1080p", "1440p", "4k"],
+            "description": "分辨率：original 是工程的原样，别的是短边的像素，比例不变；这个工程出不了的会报错并写明能选哪些"
+          },
+          "fps": {
+            "type": "string",
+            "enum": ["default", "24", "25", "30", "50", "60"],
+            "description": "帧率：default 是工程的帧率；有的工程不能在出片时改，写了也按工程的"
+          },
+          "quality": {
+            "type": "string",
+            "enum": ["default", "draft", "standard", "high"],
+            "description": "画质：default 照工程的默认，draft 草稿（CRF 28，快），standard 标准（CRF 18），high 高（CRF 15）"
+          },
+          "loudness": {
+            "type": "string",
+            "description": "响度：off 不处理，或者要统一到的 LUFS（-40 到 -5，比如 -14），出完用 ffmpeg 两遍 loudnorm 统一"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "出片",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "render_status": {
+      "title": "出片的进度和结果",
+      "description": "看正在出的那一片在哪一步、画面渲到百分之几、用了多久、估计还要多久；没在出时看最近一次的结果：成片在哪、出片要求、时长分辨率大小响度、存进素材库没有，失败的写哪一步、原因和日志的最后几行；后面列最近几次出片。wait_seconds（最多 50）给了且正在出时，等到出完或这么久再回，方便等着出完。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wait_seconds": { "type": "number", "minimum": 0, "maximum": 50, "description": "正在出时最多等多少秒" }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "出片的进度和结果",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "cancel_render": {
+      "title": "停止出片",
+      "description": "停下正在出的那一片：结束出片的进程，删掉临时文件和没出完的成片，记进出片记录（停下了）。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "title": "停止出片",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "publishing_context": {
+      "title": "查看成片和发布准备",
+      "description": "做封面和发布备选前先调：取这次成片的信息、六张成片画面（带本机路径，能作生图参考）、商单和选定大纲（有才给）、口播稿（有才给），以及已有的封面、备选和活动。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "round": { "type": "integer", "minimum": 1, "description": "第几轮成片，不写是最近一次出好的" }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "查看成片和发布准备",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "save_publishing": {
+      "title": "保存发布备选和活动",
+      "description": "存这次成片的发布备选和平台活动，只存下来给负责人挑，不发布、不报名。ideas 至少 10 组，重存时替换没选用也没改过的旧备选；activities 重存时整份替换。只给其中一样时另一样不动。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ideas": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 30,
+            "description": "发布备选：标题各不相同，角度有差别；copy 是配套文案；tags 不带 #",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "copy": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["title", "copy", "tags"],
+              "additionalProperties": false
+            }
+          },
+          "activities": {
+            "type": "array",
+            "maxItems": 40,
+            "description": "平台的创作者活动，和官方推荐的话题标签。每条都要当场打开官方来源页核对过，没核对到的不写",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": { "type": "string" },
+                "name": { "type": "string" },
+                "detail": {
+                  "type": "string",
+                  "description": "怎么参加、有什么好处、对内容的要求；这条片不符合时写明差在哪"
+                },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "url": { "type": "string", "description": "核对用的来源页，能直接打开" },
+                "evidence": {
+                  "type": "string",
+                  "description": "来源页上的原文，照抄一句：活动抄时间或仍有效的说明，标签抄平台推荐它的那句"
+                },
+                "starts": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "开始日期，页面没写就不填"
+                },
+                "ends": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "截止日期，页面没写就不填，不要推测"
+                },
+                "checked_at": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "打开来源页核对的日期"
+                }
+              },
+              "required": ["platform", "name", "detail", "url", "evidence", "checked_at"],
+              "additionalProperties": false
+            }
+          },
+          "round": { "type": "integer", "minimum": 1, "description": "第几轮成片，不写是最近一次出好的" }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "保存发布备选和活动",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  },
+  "en": {
+    "find_assets": {
+      "title": "Find assets",
+      "description": "Search assets in the asset library by name, kind, project, collection and favorite, newest first (100 per page by default, max 200, under about 8 KB). Returns scope, totals, per-kind counts and next-page cursor, then one line per asset: ID | name | relative path if present | kind | duration | width×height, then favorite and collections if any. Use get_asset for details. Scope: leave project out (default) for the whole library; current for the current project only (only when asked about \"this engine\" or \"this project\"); or a project ID or name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "description": "Text in the name or local relative path, case-insensitive" },
+          "browse": {
+            "type": "boolean",
+            "description": "Set true to list one level of local folders and counts. Start without source or folder, then pass both values back as returned. Omit browse to list matching assets."
+          },
+          "source": { "type": "string", "description": "Local source ID returned by browse" },
+          "folder": {
+            "type": "string",
+            "description": "Folder path including the root name. Supply source as well. Includes subfolders."
+          },
+          "minSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Minimum duration in seconds, inclusive, local only. Omit browse. Reads missing durations in batches."
+          },
+          "maxSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Maximum duration in seconds, inclusive, local only"
+          },
+          "transcript": {
+            "type": "string",
+            "description": "Text to match in existing local transcripts. Never starts transcription."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["screen", "audio", "footage", "image", "render", "other"],
+            "description": "screen=Screen recording, audio=Audio, footage=Footage, image=Image, render=Render, other=Other"
+          },
+          "project": {
+            "type": "string",
+            "description": "Leave out: the whole asset library (default); current: only the project of the current chat; or a project ID or project name"
+          },
+          "collection": {
+            "type": "string",
+            "description": "Only assets in this collection: its name or ID starting with col_"
+          },
+          "favorite": { "type": "boolean", "description": "true: only the owner's favorites" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many per page, default 100" },
+          "cursor": {
+            "type": "string",
+            "description": "Where the next page continues: copy it exactly from the previous page and keep the other parameters"
+          },
+          "machine": {
+            "type": "string",
+            "description": "Use this for this machine or give a machine name (fingerprint for duplicate names). Defaults to this machine and all shared machines. Project, folder, duration, transcript, favorite and collection filters search this machine only."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Find assets",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_asset": {
+      "title": "View asset info",
+      "description": "Details of one asset by asset ID: name, kind, duration, resolution, frame rate, codec, size, upload time, which project it was uploaded in, which projects brought it in, which file it was imported from, whether the playable compressed copy is ready, and where it is used (usedBy: files placed in projects; usedIn: panels and shots that use it, by project; usesNotChecked: places that could not be checked). cutFrom: which recording it was cut from; aiMade: which video platform generated it and from what.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "Asset ID, starting with ast_" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View asset info",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "look_at_asset": {
+      "title": "View asset frames",
+      "description": "Look at the picture of image and video assets; only looks, adds nothing to the engine. To look at several assets: give asset_ids (at most 16, at most 6 with size: large), one small image per asset; videos use the asset library thumbnail moment (at 10%, at most second 10); audio and assets that can't be found are skipped and listed. To look at several moments of one video: give asset_id with times, or from, to and count to take evenly spaced frames in that range (with none of them, 12 frames over the whole asset); uses cached frames or a compressed copy when available, otherwise reads the required frames from the original; when asset_id is an image, that image is returned. Use size: large to read small text on screen. Write moments as seconds or like 3:59.5.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "asset_id": { "type": "string", "description": "One asset to look at: asset ID, starting with ast_" },
+          "asset_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "Several assets at once, one small image each; not together with asset_id, times, from, to or count"
+          },
+          "times": {
+            "type": "array",
+            "items": { "type": ["number", "string"] },
+            "maxItems": 16,
+            "description": "The moments to look at"
+          },
+          "from": { "type": ["number", "string"], "description": "From which moment, default the start" },
+          "to": { "type": ["number", "string"], "description": "To which moment, default the end" },
+          "count": { "type": "integer", "minimum": 1, "maximum": 16, "description": "How many frames, default 12" },
+          "size": {
+            "type": "string",
+            "enum": ["small", "large"],
+            "description": "small: 480 wide (long side for images), at most 16 per call (default); large: 1280 wide (long side for images), for reading small text, at most 6 per call"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View asset frames",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_topic": {
+      "title": "View topic",
+      "description": "Read the current project's topic; purpose sets how much. Without it the chat decides: chats the owner handed outlines or research to get that range, any other chat gets only the selected outline, the sponsor brief and the material in use. Before writing, read with outlines or research to get the revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "description": "make: for the video, cover and publishing, only the selected outline and material in use; outlines: for writing or changing outlines, all versions; research: for research and supplements, including waiting and dropped material. Use the last two only when the owner wants that work done",
+            "type": "string",
+            "enum": ["make", "outlines", "research"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View topic",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_storyboard": {
+      "title": "Read storyboard",
+      "description": "Read the whole storyboard: size, script and the script sentences not yet in any voiceover (unplaced), the main style (mainStyle; carries inherited when carried over from the previous project and not yet confirmed by the user) and the whole storyboard's styles, and in order each panel's voiceover, visual description, materials, notes and missing materials, and the project's engine (engine: which engine and folder, read from .dfs/project.json; when it can't be read, engine's problem says why, and the user should choose the project folder in the timeline). Carries topic when an outline was picked in topics.",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "Read storyboard",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_panels": {
+      "title": "Read panels",
+      "description": "Read everything of a few panels (at most 20 per call): mainStyle, voiceover (with sentence IDs and takes), visual description, materials, notes and stacked styles.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "panels": { "type": "array", "items": { "type": "string" }, "description": "Panel IDs" } },
+        "required": ["panels"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read panels",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "add_panels": {
+      "title": "Add panels",
+      "description": "Add one or more panels in order: voiceover, visual description, materials and notes. Shots and keyframes live in the shot list.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "panels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "description": "Panel ID: letters, digits, _; left out, one is made up" },
+                "name": { "type": "string", "description": "Name, optional" },
+                "lines": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      { "type": "string" },
+                      {
+                        "type": "object",
+                        "description": "One voiceover sentence",
+                        "properties": {
+                          "id": { "type": "string", "description": "Sentence ID, when keeping an existing one" },
+                          "text": { "type": "string" },
+                          "take": {
+                            "type": ["object", "null"],
+                            "description": "Take: which part of which recording this sentence uses (flubs and retakes left out), one part per sentence; to join parts, split it into two sentences; null removes it. assetId is the asset ID (asset:<asset ID> also works)",
+                            "properties": {
+                              "assetId": { "type": "string" },
+                              "start": {
+                                "type": ["number", "string"],
+                                "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                              },
+                              "end": {
+                                "type": ["number", "string"],
+                                "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                              }
+                            },
+                            "required": ["assetId", "start", "end"],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": ["text"],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "description": "Voiceover, one sentence per item, taken word for word from the script; plain text as a string, with a take as {text, take}. Unchanged sentences keep their sentence IDs and takes; for edited ones the take stays when only punctuation or a few typos changed and is dropped for bigger changes (removed in the result says so); write take to swap it"
+                },
+                "visual": {
+                  "type": "string",
+                  "description": "Visual description: what is on screen in this panel and what appears at which word"
+                },
+                "materials": {
+                  "type": "array",
+                  "description": "This panel's linked materials, replaced as a whole; kept ones carry their old id, and segment and doubt you don't write stay as they were (dropped when ref changes). what says what it is; for ones that don't exist yet, what to shoot or record",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string" },
+                      "what": { "type": "string" },
+                      "ref": {
+                        "type": "string",
+                        "description": "asset:<asset ID> or project:<path in the project>; leave out if it doesn't exist yet"
+                      },
+                      "segment": {
+                        "type": ["object", "null"],
+                        "description": "A part of the asset: only for videos and audio in the asset library (the part used from a long recording); null or left out means the whole asset",
+                        "properties": {
+                          "start": {
+                            "type": ["number", "string"],
+                            "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                          },
+                          "end": {
+                            "type": ["number", "string"],
+                            "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                          }
+                        },
+                        "required": ["start", "end"],
+                        "additionalProperties": false
+                      },
+                      "doubt": {
+                        "type": "string",
+                        "description": "Doubt: why, and the candidate parts; empty once pinned down"
+                      },
+                      "make": {
+                        "type": ["string", "null"],
+                        "enum": ["code", "footage", "model", null],
+                        "description": "How a missing visual will be made: code (code animation), footage (filmed, recorded or collected), model (generated by a video model); dropped once an asset is linked, null when undecided"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "notes": { "type": "string", "description": "Notes: pacing, things to watch" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "after": {
+            "type": ["string", "null"],
+            "description": "Which panel to insert after; null for the start, leave out for the end"
+          }
+        },
+        "required": ["panels"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Add panels",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_panel": {
+      "title": "Edit a panel",
+      "description": "Change a panel; what you don't give stays. The old version is kept and can be restored. When the voiceover changes, shots in the shot list covering those sentences show what no longer matches.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "panel": { "type": "string" },
+          "version": { "type": "integer", "description": "The version you read; leave it out if it doesn't match" },
+          "name": { "type": "string", "description": "Name, optional" },
+          "lines": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                { "type": "string" },
+                {
+                  "type": "object",
+                  "description": "One voiceover sentence",
+                  "properties": {
+                    "id": { "type": "string", "description": "Sentence ID, when keeping an existing one" },
+                    "text": { "type": "string" },
+                    "take": {
+                      "type": ["object", "null"],
+                      "description": "Take: which part of which recording this sentence uses (flubs and retakes left out), one part per sentence; to join parts, split it into two sentences; null removes it. assetId is the asset ID (asset:<asset ID> also works)",
+                      "properties": {
+                        "assetId": { "type": "string" },
+                        "start": {
+                          "type": ["number", "string"],
+                          "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                        },
+                        "end": {
+                          "type": ["number", "string"],
+                          "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                        }
+                      },
+                      "required": ["assetId", "start", "end"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["text"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "Voiceover, one sentence per item, taken word for word from the script; plain text as a string, with a take as {text, take}. Unchanged sentences keep their sentence IDs and takes; for edited ones the take stays when only punctuation or a few typos changed and is dropped for bigger changes (removed in the result says so); write take to swap it"
+          },
+          "visual": {
+            "type": "string",
+            "description": "Visual description: what is on screen in this panel and what appears at which word"
+          },
+          "materials": {
+            "type": "array",
+            "description": "This panel's linked materials, replaced as a whole; kept ones carry their old id, and segment and doubt you don't write stay as they were (dropped when ref changes). what says what it is; for ones that don't exist yet, what to shoot or record",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "what": { "type": "string" },
+                "ref": {
+                  "type": "string",
+                  "description": "asset:<asset ID> or project:<path in the project>; leave out if it doesn't exist yet"
+                },
+                "segment": {
+                  "type": ["object", "null"],
+                  "description": "A part of the asset: only for videos and audio in the asset library (the part used from a long recording); null or left out means the whole asset",
+                  "properties": {
+                    "start": {
+                      "type": ["number", "string"],
+                      "description": "Seconds, or written like 3:59.5 or 1:02:03"
+                    },
+                    "end": { "type": ["number", "string"], "description": "Seconds, or written like 3:59.5 or 1:02:03" }
+                  },
+                  "required": ["start", "end"],
+                  "additionalProperties": false
+                },
+                "doubt": {
+                  "type": "string",
+                  "description": "Doubt: why, and the candidate parts; empty once pinned down"
+                },
+                "make": {
+                  "type": ["string", "null"],
+                  "enum": ["code", "footage", "model", null],
+                  "description": "How a missing visual will be made: code (code animation), footage (filmed, recorded or collected), model (generated by a video model); dropped once an asset is linked, null when undecided"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "notes": { "type": "string", "description": "Notes: pacing, things to watch" }
+        },
+        "required": ["panel", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Edit a panel",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_storyboard": {
+      "title": "Edit whole storyboard",
+      "description": "Change the whole storyboard's script, styles (main style, brand styles, style notes) and size; what you don't give stays.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": { "type": "integer", "description": "The version you read; leave it out if it doesn't match" },
+          "script": {
+            "type": "string",
+            "description": "Script, replaced as a whole; changing it doesn't change the panels"
+          },
+          "style": {
+            "type": "object",
+            "description": "The whole storyboard's styles; omitted fields stay: main style ID (null means unset), noMain (true when user declines a main style), brand styleIds (brand styles only, replaced as a whole), whole-storyboard style notes, freedom (strict, balanced, free; change only when the user says)",
+            "properties": {
+              "main": { "type": ["string", "null"] },
+              "noMain": { "type": "boolean" },
+              "freedom": { "type": "string", "enum": ["strict", "balanced", "free"] },
+              "styleIds": { "type": "array", "items": { "type": "string" }, "maxItems": 8 },
+              "notes": { "type": "string" }
+            },
+            "additionalProperties": false
+          },
+          "width": { "type": "integer", "description": "Width (px)" },
+          "height": { "type": "integer", "description": "Height (px)" }
+        },
+        "required": ["version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Edit whole storyboard",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "arrange_storyboard": {
+      "title": "Move and delete",
+      "description": "Move a panel, or delete it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["move", "remove"] },
+          "id": { "type": "string", "description": "Panel ID" },
+          "version": { "type": "integer", "description": "The version you read; leave it out if it doesn't match" },
+          "after": {
+            "type": ["string", "null"],
+            "description": "Which panel to insert after; null for the start, leave out for the end"
+          }
+        },
+        "required": ["action", "id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Move and delete",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "link_material": {
+      "title": "Link assets",
+      "description": "After the user has shot or recorded them, link the missing materials (material is the id of a linked material; panels with the same id are linked together, give panel to link just that one). ref null unlinks. segment and doubt can be written along with it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "material": { "type": "string" },
+          "ref": { "type": ["string", "null"], "description": "asset:<asset ID> or project:<path in the project>" },
+          "panel": { "type": "string" },
+          "segment": {
+            "type": ["object", "null"],
+            "description": "A part of the asset: only for videos and audio in the asset library (the part used from a long recording); null or left out means the whole asset",
+            "properties": {
+              "start": { "type": ["number", "string"], "description": "Seconds, or written like 3:59.5 or 1:02:03" },
+              "end": { "type": ["number", "string"], "description": "Seconds, or written like 3:59.5 or 1:02:03" }
+            },
+            "required": ["start", "end"],
+            "additionalProperties": false
+          },
+          "doubt": { "type": "string", "description": "Doubt: why, and the candidate parts; empty once pinned down" }
+        },
+        "required": ["material", "ref"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Link assets",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "storyboard_history": {
+      "title": "View history",
+      "description": "List every kept version of a panel: version and who changed it; when the latest isn't yours, sinceYours tells how it differs from the one you last wrote (where, before, after). With version, gives that version's full content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "Panel ID" }, "version": { "type": "integer" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View history",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "list_styles": {
+      "title": "List styles",
+      "description": "List every style in the style library: ID, name, whether it's a brand style (brand), the first sentence of the look, which sections the usage has, how many material files and examples, and link.",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "List styles",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_style": {
+      "title": "View a style",
+      "description": "Look at a style by ID: name, brand flag, version (needed when changing it), full overview and look, each usage section's name and length, the examples (caption, which section they hang on), how many material files and the top-level folders; example images hung on the look come along. Deleted styles can still be read, with deleted true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "description": "Style ID (starting with sty_)" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View a style",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_usage": {
+      "title": "Read style usage",
+      "description": "Read a style's usage for the console: with section, read that section (sections) plus overview first when non-empty; without section, read everything. Each section comes split into must, prefer and reference, with attached examples (view with view_example).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "Style ID (starting with sty_)" },
+          "section": {
+            "type": "string",
+            "description": "Which section of the usage: overview (overview), look (look), or a stage ID (listed in usage from get_style)"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read style usage",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_shot_list": {
+      "title": "Read shot list",
+      "description": "Read the shot list: size, video project, panel boundaries, the whole voiceover (line IDs and which panel each is in), shots (order, lines, seconds, whether a keyframe exists, lines that no longer match), motions (shots they span, text, attached effect; for motions over three or more shots, the blocks kept all the way), for each seam the names it relays or that it is broken, plus broken seams, seams no motion covers, lines in no shot and shots with no seconds. Read full keyframes with get_shots.",
+      "inputSchema": { "type": "object", "properties": {}, "required": [], "additionalProperties": false },
+      "annotations": {
+        "title": "Read shot list",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_shots": {
+      "title": "Read shots",
+      "description": "Read everything in some shots, including keyframe HTML and materials used; up to 20 at a time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Shot IDs or panel IDs (reads the shots that fall in that panel)"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Read shots",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "look_at_keyframes": {
+      "title": "View keyframes",
+      "description": "See screenshots of keyframes, up to 8 at a time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Shot IDs or panel IDs (reads the shots that fall in that panel)"
+          }
+        },
+        "required": ["ids"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View keyframes",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "update_shot": {
+      "title": "Edit a shot",
+      "description": "Edit a shot. Omitted fields stay unchanged. Use also to reassign related shots together.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "shot": { "type": "string" },
+          "version": {
+            "type": "integer",
+            "description": "The version you read; the write is refused if it doesn't match"
+          },
+          "lines": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The voiceover lines this shot covers: line IDs (script in get_shot_list) or the exact sentences, contiguous and in order; use startText to continue a line across adjacent shots. [] for no voiceover"
+          },
+          "startText": {
+            "type": ["string", "null"],
+            "description": "To continue the previous shot’s last line, repeat its ID first and copy unique opening words from within it. Omit for whole lines, null to clear"
+          },
+          "panelId": {
+            "type": ["string", "null"],
+            "description": "Silent shots only. Specify the panel ID for a visual-only panel. Defaults to the previous last panel or the next first panel at the beginning. Null resets"
+          },
+          "seconds": {
+            "type": ["number", "null"],
+            "description": "Seconds for a shot with no voiceover; omit when it has voiceover"
+          },
+          "html": { "type": "string", "description": "Keyframe HTML, in the format described in add_shots" },
+          "also": {
+            "type": "array",
+            "description": "Adjust other shots’ lines, starts or silent panel assignments atomically. Include each shot once",
+            "items": {
+              "type": "object",
+              "properties": {
+                "shot": { "type": "string" },
+                "version": {
+                  "type": "integer",
+                  "description": "The version you read; the write is refused if it doesn't match"
+                },
+                "lines": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "The voiceover lines this shot covers: line IDs (script in get_shot_list) or the exact sentences, contiguous and in order; use startText to continue a line across adjacent shots. [] for no voiceover"
+                },
+                "startText": {
+                  "type": ["string", "null"],
+                  "description": "To continue the previous shot’s last line, repeat its ID first and copy unique opening words from within it. Omit for whole lines, null to clear"
+                },
+                "panelId": {
+                  "type": ["string", "null"],
+                  "description": "Silent shots only. Specify the panel ID for a visual-only panel. Defaults to the previous last panel or the next first panel at the beginning. Null resets"
+                }
+              },
+              "required": ["shot", "version"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["shot", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Edit a shot",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "update_motion": {
+      "title": "Edit a motion",
+      "description": "Edit one motion; fields left out stay as they are.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "motion": { "type": "string" },
+          "version": {
+            "type": "integer",
+            "description": "The version you read; the write is refused if it doesn't match"
+          },
+          "from": { "type": "string", "description": "ID of the first shot" },
+          "to": { "type": "string", "description": "ID of the last shot; may be the same as from" },
+          "text": {
+            "type": "string",
+            "description": "How this stretch moves and joins: from which moment to which, and what changes how"
+          },
+          "effect": {
+            "type": ["string", "null"],
+            "description": "ID of the reference effect (the styles plugin's effect library); null to remove. Attach only when the user names an effect for revising this stretch"
+          }
+        },
+        "required": ["motion", "version"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Edit a motion",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "add_asset": {
+      "title": "Add assets to project",
+      "description": "Adds an asset from the asset library to the current project (find asset IDs with find_assets) and returns where it went, how to load it in code, and a link. Without path, it goes where the video project reads assets; path is relative to the project folder, cannot contain .., and cannot be inside .dfs/ or .git/. If it is already in the project, returns the existing path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^ast_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "Asset ID (starts with ast_)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path in the project (relative to the project folder); left out, it is chosen from the engine and the asset name"
+          }
+        },
+        "required": ["asset_id"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Add assets to project",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "get_edit": {
+      "title": "Read layers",
+      "description": "Read the web project's layer file edit.json: revision, video size and duration, and every layer. Later layers cover earlier ones, and the project's own picture is at the bottom. The user edits these by hand on the timeline, so read before editing.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "title": "Read layers"
+      }
+    },
+    "start_edit": {
+      "title": "Lay a rough cut",
+      "description": "Lay a rough cut from the storyboard: voiceover joined from the recorded takes, pictures from the visual assets and their chosen segments. Assets are added to the project and the duration follows. Lines without a recording are estimated from speaking pace, and missing pictures are listed. Refused when there are layers already.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "captions": {
+            "type": "boolean",
+            "description": "Whether to add a caption layer for every line, off by default"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "title": "Lay a rough cut"
+      }
+    },
+    "edit_layers": {
+      "title": "Edit layers",
+      "description": "Edit layers against the revision from get_edit. If they changed since, the edit is refused: read again first. Changes run in order, and if one is wrong nothing is written. The duration grows when layers run past it. For motion layers see the \"Layers and motion\" guide.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "revision": { "type": "string", "description": "The revision from get_edit or the last edit" },
+          "ops": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": { "type": "string", "enum": ["put", "remove", "split", "move", "shift"] },
+                "layer": {
+                  "type": "object",
+                  "properties": { "id": { "type": "string" } },
+                  "required": ["id"],
+                  "description": "Shared fields: id (1–32 letters, digits, _ or -), kind, name, start, duration, hidden, in seconds and canvas pixels. video: src, from, speed (0.1–4), volume (0 by default), fit, crop. image: src, fit, crop. crop keeps one part of the source, {x,y,width,height} as 0–1 shares of its width and height, null for all of it; that part is then fitted into box. audio: src, from, speed, volume. text: text, size, color, bold, align, outline, background. motion: module, controls, params. All but audio have box ({x,y,width,height}, the full frame when omitted) and opacity; all have fadeIn and fadeOut. src and module are relative to index.html"
+                },
+                "above": { "type": ["string", "null"] },
+                "ids": { "type": "array", "items": { "type": "string" } },
+                "id": { "type": "string" },
+                "new_id": { "type": "string" },
+                "at": { "type": "number", "minimum": 0 },
+                "from": { "type": "number", "minimum": 0 },
+                "by": { "type": "number" }
+              },
+              "required": ["op"],
+              "additionalProperties": false
+            },
+            "description": "put creates or edits a layer: for an existing ID give only the fields to change, and only the params to change; a new one needs kind, start and duration, and above is the layer to sit on (null for the bottom). remove deletes. split cuts at second at, and the later part takes new_id. move changes the stacking order. shift moves every layer starting at or after from by by seconds"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Set to change the duration in seconds; never shorter than the layers"
+          }
+        },
+        "required": ["revision"],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "title": "Edit layers"
+      }
+    },
+    "grab_frames": {
+      "title": "Grab frames",
+      "description": "Renders the project's video project at a few moments and returns the images (JPEG, long side 960 px), so you can check the frames yourself: whether text is covered, whether anything is out of frame, whether your change took effect. It renders the code on disk now, so call it right after editing files without waiting for the preview to refresh; chats in a hill climb worktree grab that worktree's copy. seconds grabs by second; shots grabs by shot, each at the moment it holds still (0.5s before the shot ends, or its middle if the shot is shorter than 1s); shots are written as in check_video's shots; both can be given together, at most 16 images at a time. With only seconds, no shots are looked up and only seconds are written; use shots for shot numbers. A failed image gets one line and the others go on; if the project can’t be opened the whole call fails.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "array",
+            "items": { "type": "number", "minimum": 0 },
+            "maxItems": 16,
+            "description": "Moments to grab (seconds), starting at 0"
+          },
+          "shots": {
+            "type": "array",
+            "items": { "type": "string" },
+            "maxItems": 16,
+            "description": "Shots to grab: shot number (\"shot 6\" or 6), shot ID, panel number (\"panel 3\", meaning every shot falling in it), panel ID, or a section name in the code"
+          },
+          "composition": {
+            "type": "string",
+            "description": "Only when the project has several compositions: the composition id; left out, it is Main (or the first one if there is none); a wrong id fails and lists the available ones"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Grab frames",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "check_video": {
+      "title": "Measured checks",
+      "description": "Measure the project's engine shot by shot: brightness, text overflow / off frame / overlap, portrait platform overlay zones, frozen frames and flashes, loudness and true peak, voice over background, cuts against pauses.Gives only numbers, moments and pass/fail; doesn't judge how it looks and doesn't block rendering. Leave out shots to check the whole video.Runs in the background: if it isn't done within wait_seconds it returns progress first; call again with the same parameters to keep waiting. A 20 s video takes about a minute or two; the time limit is 10 min.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "type": "string",
+            "description": "Only when the project has several compositions: the composition id, default Main (the first one if that doesn't exist)"
+          },
+          "shots": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Check only these parts: shot numbers (\"shot 6\" or 6), shot IDs, panel numbers (\"panel 3\", meaning every shot falling in it), panel IDs, or the code's sequence names; leave out to check the whole video"
+          },
+          "checks": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["brightness", "layout", "motion", "loudness", "voice", "cuts"] },
+            "description": "Which checks: brightness (brightness), layout (layout), motion (frozen frames and flashes), loudness (loudness), voice (voice over background), cuts (cuts against pauses); leave out to run all"
+          },
+          "thresholds": {
+            "type": "object",
+            "properties": {
+              "corner_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Corner brightness minimum (default 8): Each of the four corners' average brightness (0–255) over the shot is not below this"
+              },
+              "brightness_min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Overall brightness minimum (default 20): The whole frame's average brightness (0–255) over the shot is not below this"
+              },
+              "brightness_max": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "Overall brightness maximum (default 235): The whole frame's average brightness (0–255) over the shot is not above this"
+              },
+              "layout_tolerance_px": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 200,
+                "description": "Layout tolerance (default 2 px): Text going past its box or the frame, overlapping other text, or entering the platform overlay zone only counts beyond this many pixels (at the composition's size)"
+              },
+              "dead_seconds": {
+                "type": "number",
+                "minimum": 0.2,
+                "maximum": 60,
+                "description": "Frozen duration (default 2 s): The picture barely changing (fewer than 1 in 1000 pixels differ from the part's first frame) for this long counts as frozen"
+              },
+              "flash_jump": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 255,
+                "description": "Flash brightness jump (default 40): Two neighbouring frames differing this much in overall brightness (0–255) and changing back within 0.25 s counts as a flash (changing and staying is a switch, not a flash)"
+              },
+              "loudness_min": {
+                "type": "number",
+                "minimum": -70,
+                "maximum": 0,
+                "description": "Loudness minimum (default -16 LUFS): The integrated loudness of the whole video (or the checked parts) is not below this"
+              },
+              "loudness_max": {
+                "type": "number",
+                "minimum": -70,
+                "maximum": 0,
+                "description": "Loudness maximum (default -12 LUFS): The integrated loudness of the whole video (or the checked parts) is not above this"
+              },
+              "true_peak_max": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 6,
+                "description": "True peak maximum (default -1 dBTP): The true peak is not above this"
+              },
+              "voice_over_background_min": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 60,
+                "description": "Voice above background at least (default 10 dB): In each shot, voice loudness minus background (music, effects) loudness is not less than this"
+              },
+              "voice_over_background_max": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 60,
+                "description": "Voice above background at most (not checked by default): In each shot, voice loudness minus background loudness is not more than this; not checked by default"
+              },
+              "pause_min_seconds": {
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 5,
+                "description": "Shortest pause (default 0.2 s): Silence in the voiceover this long counts as a pause"
+              },
+              "pause_level": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": -10,
+                "description": "Pause volume (default -40 dBFS): Voiceover below this volume counts as silent"
+              },
+              "cut_offset_max_frames": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 60,
+                "description": "Cut-to-pause distance at most (default 2 frames): A shot's cut inside a pause counts as matched; outside a pause, it also counts if the nearest side of the pause is no more than this many frames away"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Thresholds, taken from the usage of the main style stage; pass only the ones it gives"
+          },
+          "voice": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Which sounds are the voiceover: the path the project loads each one from, or its element ID; when left out they're recognized by name (voice, vo, narration and the like); if none is recognized the result says so and the voice and cut checks are skipped"
+          },
+          "wait_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "How many seconds to wait at most (default 45, at most 50)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Measured checks",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "render": {
+      "title": "Render",
+      "description": "Render the project's video project into a finished video at out/<render name>.mp4; when done it is saved to the asset library and logged in the render history. Settings you leave out keep last time's values. Runs in the background and returns right away; check progress with render_status. A project renders one video at a time, using the project as it is at the moment of the call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "composition": {
+            "type": "string",
+            "description": "Only when the project has several compositions: the composition id, default Main"
+          },
+          "name": {
+            "type": "string",
+            "description": "Render name (without .mp4; only letters, digits, _, -, .), default <short name>_r<next round>; must not match a file already in out/"
+          },
+          "note": { "type": "string", "maxLength": 200, "description": "One sentence: what this round changed" },
+          "resolution": {
+            "type": "string",
+            "enum": ["original", "720p", "1080p", "1440p", "4k"],
+            "description": "Resolution: original keeps the project's size, the others are short-side pixels at the same aspect ratio; one this project can't render fails and lists the ones it can"
+          },
+          "fps": {
+            "type": "string",
+            "enum": ["default", "24", "25", "30", "50", "60"],
+            "description": "Frame rate: default is the project's frame rate; some projects can't change it when rendering and always use their own"
+          },
+          "quality": {
+            "type": "string",
+            "enum": ["default", "draft", "standard", "high"],
+            "description": "Quality: default follows the project's default, draft (CRF 28, fast), standard (CRF 18), high (CRF 15)"
+          },
+          "loudness": {
+            "type": "string",
+            "description": "Loudness: off leaves it alone, or a target LUFS (-40 to -5, e.g. -14) normalized after rendering with a two-pass ffmpeg loudnorm"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Render",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    "render_status": {
+      "title": "Render progress and results",
+      "description": "While a render runs: which step it is on, what percent of frames are done, how long it has taken and roughly how long is left. When nothing is rendering: the latest result — where the video is, the settings, duration, resolution, size and loudness, whether it was saved to the asset library; for a failure, the step, the reason and the last log lines. Recent renders are listed after that. When wait_seconds (at most 50) is given and a render is running, it waits until the render finishes or that long, so you can wait for it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "wait_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "How many seconds to wait at most while rendering"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Render progress and results",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "cancel_render": {
+      "title": "Stop render",
+      "description": "Stop the render in progress: end the render process, delete temp files and the unfinished video, and log it in the render history (stopped).",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": {
+        "title": "Stop render",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "publishing_context": {
+      "title": "View render and publishing prep",
+      "description": "Call this before making covers or publishing options: returns the render info, six frames of the finished video (with local paths usable as image references), the commercial brief and chosen outline if any, the voiceover script if any, and existing covers, options and activities.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Which render round; defaults to the latest finished one"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "View render and publishing prep",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    "save_publishing": {
+      "title": "Save publishing options and activities",
+      "description": "Save publishing options and platform activities for this render. They are stored for the user to pick from; nothing is posted or entered. ideas needs at least 10 sets, and saving again replaces old ones the user neither picked nor edited; activities is replaced as a whole. Omit either one to leave it unchanged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ideas": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 30,
+            "description": "Publishing options: distinct titles and angles; copy is the matching caption; tags without #",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": { "type": "string" },
+                "copy": { "type": "string" },
+                "tags": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["title", "copy", "tags"],
+              "additionalProperties": false
+            }
+          },
+          "activities": {
+            "type": "array",
+            "maxItems": 40,
+            "description": "Creator programs and hashtags the platform recommends. Open the official source page and check every entry now; leave out anything you could not verify",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": { "type": "string" },
+                "name": { "type": "string" },
+                "detail": {
+                  "type": "string",
+                  "description": "How to take part, what creators get, content requirements, and what is missing if this video does not qualify"
+                },
+                "tags": { "type": "array", "items": { "type": "string" } },
+                "url": { "type": "string", "description": "The source page used for checking; must open directly" },
+                "evidence": {
+                  "type": "string",
+                  "description": "One sentence quoted from the source page: dates or active status for an activity, the recommendation for a hashtag"
+                },
+                "starts": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "Start date; leave out if the page does not say"
+                },
+                "ends": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "End date; leave out if the page does not say, never guess"
+                },
+                "checked_at": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "description": "The date you opened the source page"
+                }
+              },
+              "required": ["platform", "name", "detail", "url", "evidence", "checked_at"],
+              "additionalProperties": false
+            }
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Which render round; defaults to the latest finished one"
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "title": "Save publishing options and activities",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  }
+}

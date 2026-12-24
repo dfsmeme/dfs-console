@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { FailureArea, LoadingArea } from '@/components/empty-area'
 import { AboutSettingsPanel } from '@/components/settings/about-settings'
 import { AgentInstructionsPanel } from '@/components/settings/agent-instructions-settings'
+import { CodexPluginSettingsPanel } from '@/components/settings/codex-plugin-settings'
 import { DeclaredSettingsPanel } from '@/components/settings/declared-settings'
 import { DevicesSettingsPanel } from '@/components/settings/devices-settings'
 import { GeneralSettingsPanel } from '@/components/settings/general-settings'
@@ -68,6 +69,7 @@ function Panel({
   localService: LocalServiceState
 }) {
   if (section.panel === 'local-service') return <LocalServiceSettingsPanel service={localService} />
+  if (section.panel === 'codex-plugin') return <CodexPluginSettingsPanel />
   if (section.panel === 'remote') return <RemoteSettingsPanel />
   if (section.panel === 'devices') return <DevicesSettingsPanel list={devices} snapshot={snapshot} />
   if (section.panel === 'storage') return <StorageSettingsPanel snapshot={snapshot} />

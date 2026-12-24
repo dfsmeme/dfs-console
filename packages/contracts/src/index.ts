@@ -490,11 +490,14 @@ export * from './styles.ts'
 export * from './tool-audience.ts'
 export * from './topics.ts'
 export {
+  CODEX_THREAD_PREFIX,
   clipTurnUndoItems,
   clipTurnUndoText,
+  codexThreadKey,
   decodeToolWrites,
   encodeToolWrites,
   isRemoteThread,
+  parseCodexThread,
   REMOTE_ADOPTION_HEADER,
   REMOTE_MACHINE_HEADER,
   REMOTE_THREAD_PREFIX,

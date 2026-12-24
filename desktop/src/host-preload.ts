@@ -1,4 +1,5 @@
 import {
+  CODEX_PLUGIN,
   DESKTOP_BRIDGE,
   DESKTOP_WINDOW_KEY,
   type DesktopBridge,
@@ -13,8 +14,17 @@ import { isInterruptionList, SERVICE_STOPPED } from './service-stop.ts'
 import { windowApi } from './window-api.ts'
 
 let clicked: string | undefined
+let codexClicked: string | undefined
 const bridge: DesktopBridge = {
   asksBeforeLeaving: true,
+  codexPlugin: {
+    status: () => ipcRenderer.invoke(CODEX_PLUGIN, 'status'),
+    change: (change) => {
+      if (codexClicked !== change || !navigator.userActivation.isActive) return Promise.reject(new Error('no-click'))
+      codexClicked = undefined
+      return ipcRenderer.invoke(CODEX_PLUGIN, change)
+    },
+  },
   installTool: (tool) => {
     if (!clicked || clicked !== tool || !navigator.userActivation.isActive) return Promise.resolve('cancelled')
     clicked = undefined
@@ -30,8 +40,10 @@ if (window.top === window) {
     (event) => {
       if (!event.isTrusted || !(event.target instanceof Element)) return
       clicked = event.target.closest<HTMLButtonElement>('button[data-tool]')?.dataset.tool
+      codexClicked = event.target.closest<HTMLElement>('[data-codex-change]')?.dataset.codexChange
       setTimeout(() => {
         clicked = undefined
+        codexClicked = undefined
       }, 0)
     },
     true,

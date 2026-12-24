@@ -384,6 +384,9 @@ fs.writeFileSync(out,fs.realpathSync(temp))
     expect(readFileSync(path.join(snapshot, 'index.html'), 'utf8')).toContain('data-width')
     expect(existsSync(path.join(snapshot, 'node_modules', 'left-pad', 'index.js'))).toBe(true)
     expect(await manager.cancel({ threadPrefix: 'remote:peer_b:' })).toMatchObject({ ok: false })
+    expect(await manager.cancel({ threadPrefix: 'codex:prj_a:thread' })).toMatchObject({
+      error: expect.stringContaining('不是这个对话'),
+    })
     expect(await manager.cancel({ threadPrefix: 'remote:peer_a:' })).toEqual({ ok: true })
     expect(existsSync(snapshot)).toBe(false)
     expect(existsSync(path.join(hyperframesDir, 'node_modules', 'left-pad', 'index.js'))).toBe(true)

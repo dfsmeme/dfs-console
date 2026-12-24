@@ -8,6 +8,7 @@ import {
   ENGINE_NAMES,
   type Engine,
   type EngineProject,
+  isRemoteThread,
   noEngineName,
   RENDER_NOTE_LIMIT,
   type RenderBy,
@@ -642,7 +643,7 @@ export class RenderManager {
       pid: null,
       startTicks: null,
       canceling: false,
-      thread: remote ? thread : null,
+      thread,
     }
     this.#progress = emptyProgress()
     this.#log.reset()
@@ -832,8 +833,10 @@ export class RenderManager {
     await this.load()
     const active = this.#active
     if (!active || !this.#owns(active)) return { ok: false, error: NOT_RENDERING() }
-    if (options.threadPrefix !== undefined && !active.thread?.startsWith(options.threadPrefix))
-      return { ok: false, error: copyOf(renderManagerCopy).notYours }
+    if (options.threadPrefix !== undefined && !active.thread?.startsWith(options.threadPrefix)) {
+      const { notYours, notThisChat } = copyOf(renderManagerCopy)
+      return { ok: false, error: isRemoteThread(options.threadPrefix) ? notYours : notThisChat }
+    }
     if (active.canceling) return { ok: true }
     active.canceling = true
     await this.#saveActive()

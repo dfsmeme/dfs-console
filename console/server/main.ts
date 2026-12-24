@@ -12,6 +12,7 @@ import {
   setAmbientLanguage,
   TURN_STOPPED_EVENT,
 } from '@dfs/contracts'
+import { markStoppedByUser, takeOnDemand } from '@dfs/contracts/codex-plugin'
 import { DATABASE_EXIT_CODE, isMaintenanceBlock, SERVICE_ENV } from '@dfs/contracts/desktop'
 import { desktopExecutable } from '@dfs/contracts/local-console'
 import { formatPageApi } from '@dfs/contracts/page-version'
@@ -35,6 +36,7 @@ import { Checkpoints } from './checkpoints/checkpoints.ts'
 import { Climbs } from './climbs/climbs.ts'
 import { PluginClimbTargets } from './climbs/targets.ts'
 import { httpsOrigin, workbenchActions } from './codex-plugin/control.ts'
+import { CodexTools } from './codex-plugin/tools.ts'
 import { loadConfig, testCodexHomeFrom, testVideoUrlFrom } from './config.ts'
 import { Connections } from './connections.ts'
 import {
@@ -73,6 +75,7 @@ import { MediaStore } from './media.ts'
 import { openWorkspace, runtimeMigrations } from './migration-start.ts'
 import { NativePicker, pickerTool } from './native-picker.ts'
 import { takeNodeRuntime } from './node-runtime.ts'
+import { countActivity, OnDemand } from './on-demand.ts'
 import { Onboarding, probeCommand } from './onboarding.ts'
 import { ConsoleMcp } from './orchestrator/mcp.ts'
 import { Orchestrator } from './orchestrator/orchestrator.ts'
@@ -171,6 +174,11 @@ const lock = await Promise.resolve()
   .then(() => takeDataLock(config.dataDir, config.port, desktopPort ? 'desktop' : 'service'))
   .catch(openingFailure)
 process.once('exit', lock.release)
+const startedOnDemand = (resident || desktopPort !== null) && takeOnDemand(config.dataDir)
+if (startedOnDemand) {
+  await refreshLoginPath()
+  includeInstalledTools(config.dataDir)
+}
 const packageRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)))
 const { layout: serverLayout, record: openSwitch } = await Promise.resolve()
   .then(() =>
@@ -406,6 +414,7 @@ const skillsDir = join(config.dataDir, 'agent-skills')
 const worktrees = new Worktrees({ dir: join(config.dataDir, 'worktrees') })
 clearSkills(skillsDir)
 const pluginTurns = new PluginTurnUndo(host)
+const checkpoints = new Checkpoints({ db, dir: join(config.dataDir, 'checkpoints') })
 const conversations = new Conversations({
   db,
   projects,
@@ -414,7 +423,7 @@ const conversations = new Conversations({
   enabled: (provider) => providerConfigs.enabled(provider),
   predictions: () => settings.get(CONSOLE_SETTINGS.composerPredictions) === true,
   initialEffort: (provider) => providerConfigs.initialEffort(provider),
-  checkpoints: new Checkpoints({ db, dir: join(config.dataDir, 'checkpoints') }),
+  checkpoints,
   worktrees,
   media,
   tools: agentTools,
@@ -658,9 +667,20 @@ function localServiceOf() {
     idle: async () => (await idle?.reasons()) ?? [],
     lock: maintenance,
     shutdown: () => setTimeout(() => void shutdown(), 50),
+    stoppedByUser: () => markStoppedByUser(config.dataDir),
     log: (line) => console.log(line),
   })
 }
+
+const onDemand = localService
+  ? new OnDemand({
+      on: startedOnDemand,
+      idle: async () => (await idle?.reasons()) ?? [],
+      watched: () => eventSockets.size > 0 || desktopPort?.attached === true,
+      resident: async () => (await localService.view()).autostart !== false,
+      release: () => localService.release(),
+    })
+  : null
 
 const remoteStore = new RemoteStore(db)
 const remoteIdentity = loadIdentity(secrets)
@@ -688,6 +708,7 @@ const remoteWrites = new RemoteWrites({
   localWriter: (projectId) => conversations.projectBlocked(projectId) ?? conversations.runningIn(projectId),
   activity: () => idle?.beginWrite() ?? (() => {}),
 })
+const codexTools = new CodexTools({ db, host, projects, writes: remoteWrites, turns: pluginTurns, checkpoints })
 const remote: RemoteService = {
   store: remoteStore,
   identity: remoteIdentity,
@@ -800,7 +821,7 @@ const server = createConsoleServer({
     remoteWrites.holder(projectId) ? null : conversations.reserveEngineChange(projectId, commit),
   hostClimbs: { source: climbs, mediaPath: (image) => media.path(image) },
   hostCreated,
-  hostThreads,
+  hostThreads: codexTools.threads(hostThreads),
   hostItemsChanged: (projectId, pluginId) => {
     projectItems.itemsChanged(projectId)
     void itemUses.changed(pluginId)
@@ -887,15 +908,22 @@ const control = new ControlSocket({
       return { text: formatPairingLinks(currentReachability(), code, copyOf(mainCopy).pairHeader), code }
     },
     actions: (): Record<string, ControlAction> => ({
-      ...workbenchActions({
-        db,
-        embedCodes,
-        localOrigin,
-        embedOrigin: () => httpsOrigin(tailnet.state.kind === 'on' ? tailnet.state.url : null),
-        name: machineName,
-        language: () => consoleLanguage(settings),
-        projects: () => projects.list(),
-      }),
+      ...countActivity(
+        {
+          ...workbenchActions({
+            db,
+            embedCodes,
+            localOrigin,
+            embedOrigin: () => httpsOrigin(tailnet.state.kind === 'on' ? tailnet.state.url : null),
+            host,
+            name: machineName,
+            language: () => consoleLanguage(settings),
+            projects: () => projects.list(),
+          }),
+          ...codexTools.actions(),
+        },
+        idle,
+      ),
       ...(resident || desktop ? residentActions() : {}),
       ...(config.isolated
         ? {
@@ -971,6 +999,10 @@ function residentActions(): Record<string, ControlAction> {
     'instance-stop': (body, signal) => {
       if (!localService) throw new Error('local-service')
       return controlStop(localService, lock.instanceId, body, signal)
+    },
+    'on-demand': (body) => {
+      onDemand?.set((body as { on?: unknown } | null)?.on === true)
+      return { on: onDemand?.on === true }
     },
     ...supervisedActions(() => void shutdown()),
   }
@@ -1051,6 +1083,7 @@ async function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
   orphanWatch?.stop()
+  onDemand?.stop()
   localService?.close()
   remote.grantor.close()
   remote.grantee.close()

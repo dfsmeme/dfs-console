@@ -441,6 +441,35 @@ CREATE TABLE remote_project_receipts (
       }
     },
   },
+  {
+    version: 16,
+    name: 'Project access and undoable changes of native Codex conversations (0240)',
+    up: (db) => {
+      db.exec(`CREATE TABLE codex_access (
+  thread TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL CHECK (scope IN ('read', 'edit', 'render')),
+  library INTEGER NOT NULL,
+  version INTEGER NOT NULL,
+  granted_at INTEGER NOT NULL,
+  PRIMARY KEY (thread, project_id)
+);
+CREATE TABLE codex_changes (
+  id TEXT PRIMARY KEY,
+  thread TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  turn TEXT,
+  tool TEXT NOT NULL,
+  subject TEXT,
+  before_commit TEXT,
+  after_commit TEXT,
+  files TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  undone_at INTEGER
+);
+CREATE INDEX codex_changes_by_thread ON codex_changes (project_id, thread, created_at);`)
+    },
+  },
 ]
 
 const IN_USE_TABLES = ['devices', 'projects', 'threads', 'settings', 'preferences']

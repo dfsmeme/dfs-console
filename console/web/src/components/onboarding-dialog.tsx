@@ -15,6 +15,7 @@ import { markOnboardingSeen, onboardingSummary, useOnboarding } from '@/lib/onbo
 import { useCachedProjectList } from '@/lib/projects'
 import { onboardingDialogCopy } from '../copy/components/onboarding-dialog'
 import { useCopy } from '../lib/language'
+import { CodexPluginOnboardingRow } from './settings/codex-plugin-settings'
 import { SoftButton } from './settings/soft-button'
 
 export function OnboardingDialog() {
@@ -51,6 +52,7 @@ export function OnboardingDialog() {
           {report?.items.map((item) => (
             <OnboardingItemRow key={item.id} setup={setup} item={item} className="px-0" onManage={close} />
           ))}
+          {report ? <CodexPluginOnboardingRow /> : null}
           {report ? <ProjectsDirRow report={report} home={home} className="px-0" /> : null}
         </DialogPanel>
         <DialogFooter>

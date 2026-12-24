@@ -73,7 +73,7 @@ it('新装与正常重开不拍快照，主库格式与安装器一致', async (
   await start()
   await start()
   expect(existsSync(join(tmp.dir, 'backups'))).toBe(false)
-  expect(readInventory(tmp.dir)).toMatchObject({ release: 'new', pending: null, databases: { 'console.db': 15 } })
+  expect(readInventory(tmp.dir)).toMatchObject({ release: 'new', pending: null, databases: { 'console.db': 16 } })
 })
 
 it('先拒绝过新、损坏、未知格式的插件，不先写主库', async () => {
@@ -120,7 +120,7 @@ it('换包前独占快照，中断后继续迁移，已迁的库不能换回，�
   const snapshot = await withInstallSnapshot(tmp.dir, 9010, 'new', (s) => s)
   expect(rollbackCheck(tmp.dir, snapshot.databases).compatible).toBe(true)
   await expect(start('new', true)).rejects.toThrow(snapshot.dir)
-  expect(readUserVersion(main)).toBe(15)
+  expect(readUserVersion(main)).toBe(16)
   expect(readUserVersion(effects)).toBe(0)
   expect(rollbackCheck(tmp.dir, snapshot.databases).newer).toContain('console.db')
   await expect(start('old')).rejects.toThrow()
